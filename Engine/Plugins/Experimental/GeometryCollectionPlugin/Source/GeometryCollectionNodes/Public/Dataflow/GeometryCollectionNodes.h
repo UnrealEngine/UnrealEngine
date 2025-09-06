@@ -729,10 +729,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f), meta = (DataflowInput));
 	FVector Scale = FVector(1.0);
 
-	/** Shear */
-//	UPROPERTY(EditAnywhere, Category = "Transform");
-//	FVector Shear = FVector(0.0);
-
 	/** Uniform scale */
 	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f));
 	float UniformScale = 1.f;
@@ -749,16 +745,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "General");
 	bool bInvertTransformation = false;
 
-	FTransformCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&TransformSelection);
-		RegisterInputConnection(&Translate);
-		RegisterInputConnection(&Rotate);
-		RegisterInputConnection(&Scale);
-		RegisterOutputConnection(&Collection, &Collection);
-	}
+	FTransformCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
