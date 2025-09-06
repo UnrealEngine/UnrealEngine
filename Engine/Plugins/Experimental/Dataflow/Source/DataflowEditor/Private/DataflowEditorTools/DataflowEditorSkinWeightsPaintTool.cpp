@@ -233,6 +233,22 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 		const int32 VertexOffset = GetVertexOffset();
 		if(VertexOffset != INDEX_NONE)
 		{
+			// Save previous state for undo
+			if (TObjectPtr<UDataflow> Dataflow = DataflowEditorContextObject->GetDataflowAsset())
+			{
+				if (UInteractiveToolManager* ToolManager = GetToolManager())
+				{
+					if (IToolsContextTransactionsAPI* TransactionAPI = ToolManager->GetContextTransactionsAPI())
+					{
+						TransactionAPI->AppendChange(
+							Dataflow,
+							SkinWeightNode->MakeEditNodeToolChange(),
+							LOCTEXT("UDataflowEditorSkinWeightsPaintTool_ChangeDescription", "Update Skin Weight Node")
+						);
+					}
+				}
+			}
+
 			TArray<TArray<int32>> CurrentIndices;
 			TArray<TArray<float>> CurrentWeights;
 
