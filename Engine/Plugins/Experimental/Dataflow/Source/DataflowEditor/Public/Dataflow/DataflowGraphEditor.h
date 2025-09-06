@@ -188,13 +188,15 @@ private:
 	UE_API bool CanStartWatchingPin() const;
 	UE_API void OnStopWatchingPin();
 	UE_API bool CanStopWatchingPin() const;
+	UE_API void OnPromoteToVariable();
+	UE_API bool CanPromoteToVariable() const;
 
 	UE_API bool GetPinVisibility(SGraphEditor::EPinVisibility InVisibility) const;
 
 	/** Create a widget to display an overlaid message in the graph editor panel */
 	UE_API void InitGraphEditorMessageBar();
 
-	/** Create a widget to display teh progress of the evaluation of the graph */
+	/** Create a widget to display the progress of the evaluation of the graph */
 	UE_API void InitEvaluationProgressBar();
 
 	/** Text for overlay message in graph editor panel */
