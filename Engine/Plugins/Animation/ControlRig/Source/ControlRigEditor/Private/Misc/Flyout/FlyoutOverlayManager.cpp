@@ -210,6 +210,24 @@ void FFlyoutOverlayManager::HideWidget()
 	}
 }
 
+void FFlyoutOverlayManager::DestroyWidget()
+{
+	if (DragWidget)
+	{
+		if (bShouldShowWidget)
+		{
+			HideWidget(); //hide before destroying
+		}
+		Args.WidgetHost->RemoveWidgetFromHost();
+		ensureAlwaysMsgf(DragWidget.IsUnique(), TEXT("Widget not properly removed from hierarchy"));
+
+		// Defensive: if WidgetHost did not properly remove from the hierarchy, the widget life will be extended by our DragWidget referencing it.
+		// Clear it to give it a chance to die.
+		ContentWidget->ClearChildContent();
+		DragWidget.Reset();
+		ContentWidget.Reset();
+	}
+}
 TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::TryTemporarilyPositionWidgetAtCursor(ETemporaryFlyoutPositionFlags InFlags)
 {
 	// No double starting the operation

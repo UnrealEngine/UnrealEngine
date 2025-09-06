@@ -4277,6 +4277,16 @@ void FControlRigEditMode::PostUndo()
 
 }
 
+void FControlRigEditMode::ClearOutHidden(UControlRig* InControlRig)
+{
+	ControlRigEditMode::Shapes::ClearOutHidden(InControlRig);
+}
+
+void FControlRigEditMode::ShowControlRigControls(UControlRig* InControlRig, const TSet<FString>& InNames, bool bVal)
+{
+	ControlRigEditMode::Shapes::ShowControlRigControls(InControlRig, InNames, bVal);
+}
+
 void FControlRigEditMode::RequestToRecreateControlShapeActors(UControlRig* ControlRig)
 { 
 	if (ControlRig)
@@ -4322,9 +4332,11 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 	{
 		// not control needing shape so clear the shape actors
 		DestroyShapesActors(InControlRig);
+		ClearOutHidden(InControlRig);
 		return true;
 	}
 	
+
 	const TArray<TObjectPtr<AControlRigShapeActor>>& Shapes = *ShapeActors;
 	const int32 NumShapes = Shapes.Num();
 
@@ -5903,6 +5915,7 @@ void FControlRigEditMode::RemoveControlRig(UControlRig* InControlRig)
 		DelegateHelpers.Remove(InControlRig);
 	}
 	DestroyShapesActors(InControlRig);
+	ClearOutHidden(InControlRig);
 	if (RuntimeControlRigs.IsValidIndex(Index))
 	{
 		RuntimeControlRigs.RemoveAt(Index);
@@ -6111,7 +6124,8 @@ void FControlRigEditMode::DestroyShapesActors(UControlRig* InControlRig)
 		{
 			DestroyShapesActorsFromWorld(ShapeActors.Value);
 		}
-		
+		ControlRigEditMode::Shapes::ClearOutHidden(nullptr);
+		ClearOutHidden(nullptr);
 		ControlRigShapeActors.Reset();
 		ControlRigsToRecreate.Reset();
 		

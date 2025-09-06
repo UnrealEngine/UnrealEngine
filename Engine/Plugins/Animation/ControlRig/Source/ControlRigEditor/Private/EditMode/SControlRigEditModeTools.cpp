@@ -403,6 +403,34 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 		EUserInterfaceActionType::ToggleButton
 	);
 
+	// Selection Sets
+#if SELECTION_SETS_AS_TAB
+
+	ToolBarBuilder.AddToolBarButton(
+		FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::SelectionSetsTabName),
+		NAME_None,
+		LOCTEXT("SelectionSets", "Selection Sets"),
+		LOCTEXT("SelectionSetsTooltip", "Open Selection Sets"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SelectionSet")),
+		EUserInterfaceActionType::ToggleButton
+	);
+#else
+
+	ToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::SelectionSetsOverlayName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsOverlayName)
+		),
+		NAME_None,
+		LOCTEXT("SelectionSets", "Selection Sets"),
+		LOCTEXT("SelectionSetsTooltip", "Open Selection Sets"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SelectionSet")),
+		EUserInterfaceActionType::ToggleButton
+	);
+#endif
+	
+
 	/*  leaving this around for a bit to get animator feedback on the new menu system
 	// Motion Trail
 	ToolBarBuilder.AddToolBarButton(

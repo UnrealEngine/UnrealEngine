@@ -110,12 +110,17 @@ public:
 	/** Opens up the space picker widget */
 	TSharedPtr< FUICommandInfo > OpenSpacePickerWidget;
 
-	
 	/** Opens the tween slider widget and positions it at the mouse. */
 	TSharedPtr< FUICommandInfo > SummonTweenWidget;
 
 	/** Toggles the visibility of the tween widget. */
 	TSharedPtr< FUICommandInfo > ToggleTweenWidget;
+
+	/** Opens the selection sets slider widget and positions it at the mouse. */
+	TSharedPtr< FUICommandInfo > SummonSelectionSetsWidget;
+
+	/** Toggles the visibility of the selection sets widget. */
+	TSharedPtr< FUICommandInfo > ToggleSelectionSetsWidget;
 
 	/**
 	 * Initialize commands

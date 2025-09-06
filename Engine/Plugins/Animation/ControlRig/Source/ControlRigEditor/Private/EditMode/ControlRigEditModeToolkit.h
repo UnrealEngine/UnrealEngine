@@ -11,8 +11,16 @@
 #include "Constrain/ConstrainToolsManager.h"
 #include "EditMode/SControlRigEditModeTools.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "Sequencer/SelectionSets/SelectionSetsOverlayManager.h"
+
 #include "Tween/ControlRigTweenModel.h"
 #include "Tween/TweenOverlayManager.h"
+
+//when true selection sets will show up as a tab, 0 will be an overlay
+
+#ifndef SELECTION_SETS_AS_TAB
+#define SELECTION_SETS_AS_TAB 1
+#endif
 
 class SAnimDetailsView;
 class SControlRigOutliner;
@@ -73,6 +81,11 @@ public:
 	static const FName AnimLayerTabName;
 	static const FName TweenOverlayName;
 	static const FName ConstrainingTabName;
+#if SELECTION_SETS_AS_TAB
+	static const FName SelectionSetsTabName;
+#else
+	static const FName SelectionSetsOverlayName;
+#endif
 	static const FName SnapperTabName;
 	static const FName DetailsTabName;
 	static const FName OutlinerTabName;
@@ -96,8 +109,10 @@ protected:
 	static bool bPoseTabOpen;
 	static bool bSnapperTabOpen;
 	static bool bTweenOpen;
-	static bool bConstraintsOpen;
 	
+	static bool bConstraintsOpen;
+	static bool bSelectionSetsOpen;
+
 private:
 	
 	/** The edit mode we are bound to */
@@ -110,6 +125,7 @@ private:
 	TUniquePtr<UE::ControlRigEditor::FTweenOverlayManager> TweenOverlayManager;
 	/** Manages the constraining UI tools, which is a window containing tabs for spaces, constraining, and snapping. */
 	TUniquePtr<UE::ControlRigEditor::FConstrainToolsManager> ConstrainToolsManager;
+	TUniquePtr<UE::AIE::FSelectionSetsOverlayManager> SelectionSetsOverlayManager;
 
 	/** The tools widget */
 	TSharedPtr<SControlRigEditModeTools> ModeTools;
