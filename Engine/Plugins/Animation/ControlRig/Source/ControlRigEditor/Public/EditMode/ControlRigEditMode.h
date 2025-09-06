@@ -274,7 +274,9 @@ public:
 		return FRigElementTypeHelper::ToMask(ERigElementType::Control);
 	}
 
-
+	//show or hide the specified Controls on this Control Rig;
+	UE_API void ShowControlRigControls(UControlRig* InControlRig,const TSet<FString>& Names, bool bVal);
+	UE_API void ClearOutHidden(UControlRig* InControlRig);
 
 protected:
 
@@ -519,6 +521,7 @@ protected:
 
 	/** Shape actors */
 	TMap<TWeakObjectPtr<UControlRig>,TArray<TObjectPtr<AControlRigShapeActor>>> ControlRigShapeActors;
+
 
 	/** Manager for anim details proxies */
 	TObjectPtr<UAnimDetailsProxyManager> AnimDetailsProxyManager;

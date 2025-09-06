@@ -96,6 +96,10 @@ public:
 			Set("ControlRig.AnimLayers", new IMAGE_BRUSH_SVG("Slate/AnimLayers", Icon16x16));
 			Set("ControlRig.KeyAdd", new IMAGE_BRUSH_SVG("Slate/KeyAdd_14", Icon14x14));
 			Set("ControlRig.KeySpecial", new IMAGE_BRUSH_SVG("Slate/KeySpecial_14", Icon14x14));
+			Set("ControlRig.SelectionSet", new IMAGE_BRUSH_SVG("Slate/SectionSelection", Icon16x16));
+			Set("ControlRig.FilterSelected", new IMAGE_BRUSH_SVG("Slate/CurveEditorSettingsSelectionFilter", Icon16x16));
+
+
 
 		}
 		// Control Rig Editor styles

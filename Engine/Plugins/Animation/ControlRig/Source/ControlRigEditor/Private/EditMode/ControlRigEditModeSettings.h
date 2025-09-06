@@ -37,6 +37,12 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 			FToolWidget_DragBoxPosition(FVector2f(20.f, 30.f), HAlign_Right, VAlign_Bottom),
 			false
 		};
+
+		LastSelectionSetOverlayState = FToolWidget_FlyoutSavedState
+		{
+			FToolWidget_DragBoxPosition(FVector2f(20.f, 30.f), HAlign_Right, VAlign_Top),
+			false
+		};
 	}
 
 	// UObject interface
@@ -101,6 +107,9 @@ public:
 
 	UPROPERTY(config)
 	FToolWidget_FlyoutSavedState LastTweenOverlayState;
+
+	UPROPERTY(config)
+	FToolWidget_FlyoutSavedState LastSelectionSetOverlayState;
 
 	/** The tint to apply when the tween overlay is out of focus. */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")

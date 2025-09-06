@@ -4,6 +4,7 @@
 
 #include "ActorForWorldTransforms.h"
 #include "MovieSceneBinding.h"
+#include "Misc/Guid.h"
 
 #define UE_API CONTROLRIGEDITOR_API
 
@@ -18,6 +19,9 @@ class UMovieSceneTrack;
 class UMovieScene;
 struct FGuid;
 class UMovieScene3DTransformSection;
+class UMovieScenePropertyTrack;
+class UMovieSceneControlRigParameterTrack;
+
 namespace UE
 {
 namespace AIE
@@ -257,8 +261,26 @@ struct FEvalHelpers
 	static UE_API bool EvaluateSequencer(UWorld* World, ISequencer* Sequencer, const TSet<const UMovieSceneTrack*>& RelevantTracks);
 };
 
+struct FControlRigAndControlsAndTrack
+{
+	UMovieSceneControlRigParameterTrack* Track;
+	UControlRig* ControlRig;
+	TArray<FName> Controls;
+};
 
+struct FObjectAndTrack
+{
+	UMovieScenePropertyTrack* Track;
+	UObject* BoundObject;
+	FGuid SequencerGuid;
+};
 
+//helper to get selected items in sequencer, control rigs and properties
+struct FSequencerSelected
+{
+	static UE_API TArray<FGuid> GetSelectedOutlinerGuids(ISequencer* SequencerPtr);
+	static UE_API void GetSelectedControlRigsAndBoundObjects(ISequencer* SequencerPtr, TArray<FControlRigAndControlsAndTrack>& OutSelectedCRs, TArray<FObjectAndTrack>& OutBoundObjects);
+};
 
 } // namespace AIE
 } // namespace UE

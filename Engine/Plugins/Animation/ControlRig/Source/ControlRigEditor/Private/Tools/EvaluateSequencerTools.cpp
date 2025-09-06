@@ -31,6 +31,14 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Transform/TransformConstraintUtil.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/TrackRowModelStorageExtension.h"
+#include "MVVM/ViewModels/TrackModel.h"
+#include "MVVM/ViewModels/SectionModel.h"
+#include "MVVM/ViewModels/TrackRowModel.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/SequencerOutlinerViewModel.h"
+#include "MVVM/ViewModels/ObjectBindingModel.h"
 
 class UControlRig;
 
@@ -749,6 +757,99 @@ namespace AIE
 			CalculateTrackDependents(InSequencer, InTrack);
 		}
 	}
+
+	TArray<FGuid> FSequencerSelected::GetSelectedOutlinerGuids(ISequencer* SequencerPtr)
+	{
+		using namespace UE::Sequencer;
+		TArray<FGuid> SelectedObjects;// = SequencerPtr->GetViewModel()->GetSelection()->GetBoundObjectsGuids(); //this is not exposed :(
+
+		for (TViewModelPtr<FObjectBindingModel> ObjectBindingNode : SequencerPtr->GetViewModel()->GetSelection()->Outliner.Filter<FObjectBindingModel>())
+		{
+			FGuid Guid = ObjectBindingNode->GetObjectGuid();
+			SelectedObjects.Add(Guid);
+		}
+		return SelectedObjects;
+	}
+
+	void FSequencerSelected::GetSelectedControlRigsAndBoundObjects(ISequencer* SequencerPtr, TArray<FControlRigAndControlsAndTrack>& OutSelectedCRs, TArray<FObjectAndTrack>& OutBoundObjects)
+	{
+		if (SequencerPtr == nullptr || SequencerPtr->GetViewModel() == nullptr)
+		{
+			return;
+		}
+		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+		if (LevelSequence == nullptr)
+		{
+			return;
+		}
+
+		using namespace UE::Sequencer;
+		TArray<FGuid> SelectedObjects = GetSelectedOutlinerGuids(SequencerPtr);;// = SequencerPtr->GetViewModel()->GetSelection()->GetBoundObjectsGuids();
+
+		const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+		if (MovieScene)
+		{
+			const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
+			for (const FMovieSceneBinding& Binding : Bindings)
+			{
+				bool bHaveControlRig = false;
+				TArray<UMovieSceneTrack*> CRTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+				for (UMovieSceneTrack* AnyOleTrack : CRTracks)
+				{
+					if (UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack))
+					{
+						if (UControlRig* ControlRig = Track->GetControlRig())
+						{
+							FControlRigAndControlsAndTrack CRControls;
+							CRControls.ControlRig = ControlRig;
+							CRControls.Track = Track;
+							CRControls.Controls = ControlRig->CurrentControlSelection();
+							if (CRControls.Controls.Num() > 0)
+							{
+								bHaveControlRig = true;
+								OutSelectedCRs.Add(CRControls);
+							}
+						}
+					}
+				}
+				//if we have control rig controls don't add the base skel mesh for now
+				if (bHaveControlRig == false && SelectedObjects.Contains(Binding.GetObjectGuid()))
+				{
+					TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieScenePropertyTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+					if (Tracks.Num() < 1)
+					{
+						continue;
+					}
+					const FMovieSceneSequenceID& SequenceID = SequencerPtr->GetEvaluationState()->FindSequenceId(LevelSequence);
+
+					for (UMovieSceneTrack* AnyOleTrack : Tracks)
+					{
+						if (UMovieScenePropertyTrack* Track = Cast<UMovieScenePropertyTrack>(AnyOleTrack))
+						{
+							const FMovieSceneBlendTypeField SupportedBlendTypes = Track->GetSupportedBlendTypes();
+							if (SupportedBlendTypes.Num() == 0)
+							{
+								continue;
+							}
+							const TArrayView<TWeakObjectPtr<UObject>>& BoundObjects = SequencerPtr->FindBoundObjects(Binding.GetObjectGuid(), SequenceID);
+							for (const TWeakObjectPtr<UObject> CurrentBoundObject : BoundObjects)
+							{
+								if (UObject* BoundObject = CurrentBoundObject.Get())
+								{
+									FObjectAndTrack ObjectAndTrack;
+									ObjectAndTrack.BoundObject = BoundObject;
+									ObjectAndTrack.Track = Track;
+									ObjectAndTrack.SequencerGuid = Binding.GetObjectGuid();
+									OutBoundObjects.Add(ObjectAndTrack);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
 
 } // namespace AIE
 } // namespace UE
