@@ -112,6 +112,14 @@ void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphN
 				Section.AddMenuEntry(bConnectionWatched? FGraphEditorCommands::Get().StopWatchingPin: FGraphEditorCommands::Get().StartWatchingPin);
 			}
 		}
+		else if (Context->Pin && Context->Pin->Direction == EGPD_Input)
+		{
+			if (FDataflowConnection* Connection = UDataflowEdNode::GetConnectionFromPin(Context->Pin))
+			{
+				FToolMenuSection& Section = Menu->FindOrAddSection("Pin Actions");
+				Section.AddMenuEntry(FGraphEditorCommands::Get().PromoteToVariable);
+			}
+		}
 	}
 }
 bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::Dataflow::FFactoryParameters& NodeParameters)

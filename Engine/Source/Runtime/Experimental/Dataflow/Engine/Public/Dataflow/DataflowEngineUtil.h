@@ -7,6 +7,7 @@
 #include "Dataflow/DataflowEngineTypes.h"
 #include "Math/Transform.h"
 #include "ReferenceSkeleton.h"
+#include "StructUtils/PropertyBag.h"
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
 #include "UObject/Field.h"
@@ -14,6 +15,11 @@
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UnrealTypePrivate.h"
+
+#define UE_API DATAFLOWENGINE_API
+
+struct FDataflowConnection;
+struct FInstancedPropertyBag;
 
 namespace UE::Dataflow
 {
@@ -72,11 +78,20 @@ namespace UE::Dataflow
 
 	namespace Animation
 	{
-		void DATAFLOWENGINE_API GlobalTransforms(const FReferenceSkeleton&, TArray<FTransform>& GlobalTransforms);
+		UE_API void GlobalTransforms(const FReferenceSkeleton&, TArray<FTransform>& GlobalTransforms);
 	}
 
 	namespace Color
 	{
-		DATAFLOWENGINE_API FLinearColor GetRandomColor(const int32 RandomSeed, int32 Idx);
+		UE_API FLinearColor GetRandomColor(const int32 RandomSeed, int32 Idx);
+	}
+
+	namespace Type
+	{
+		UE_API FPropertyBagPropertyDesc GetPropertyBagPropertyDescFromDataflowType(const FName Name, const FName Type);
+		UE_API FPropertyBagPropertyDesc GetPropertyBagPropertyDescFromDataflowConnection(const FDataflowConnection& Connection);
+		UE_API FName MakeUniqueNameForPropertyBag(FName OriginalName, const FInstancedPropertyBag& PropertyBag);
 	}
 }
+
+#undef UE_API
