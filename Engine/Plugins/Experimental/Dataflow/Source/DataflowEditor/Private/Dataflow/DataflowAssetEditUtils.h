@@ -111,6 +111,12 @@ namespace UE::Dataflow
 		static FName AddNewVariable(UDataflow* DataflowAsset, FName BaseName = DefaultNewVariableBaseName);
 
 		/**
+		* Add a new Dataflow asset variable from a property bag description template 
+		* If BaseName already exists, use it to generate a unique name by adding an increment to it in the form of BaseName_##
+		*/
+		static FName AddNewVariable(UDataflow* DataflowAsset, FName BaseName, const FPropertyBagPropertyDesc& TemplateDesc);
+
+		/**
 		* Remove a Dataflow asset variable
 		*/
 		static void DeleteVariable(UDataflow* DataflowAsset, FName VariableName);
