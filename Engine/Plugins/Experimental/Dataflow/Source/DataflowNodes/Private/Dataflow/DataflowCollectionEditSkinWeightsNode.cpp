@@ -15,6 +15,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "InteractiveToolChange.h"
 
 #if WITH_EDITOR
 #include "StaticToSkeletalMeshConverter.h"
@@ -456,6 +457,58 @@ int32 FDataflowCollectionEditSkinWeightsNode::GetSkeletalMeshOffset(const TObjec
 	}
 #endif
 	return INDEX_NONE;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// 
+// Object encapsulating a change to the vertex skin weights values. Used for Undo/Redo.
+class FDataflowCollectionEditSkinWeightsNode::FEditNodeToolChange final : public FToolCommandChange
+{
+public:
+	FEditNodeToolChange(const FDataflowCollectionEditSkinWeightsNode& Node) :
+		NodeGuid(Node.GetGuid()),
+		SavedSkinWeightData(Node.SkinWeights)
+	{}
+
+private:
+	virtual FString ToString() const final
+	{
+		return TEXT("FDataflowCollectionEditSkinWeightsNode::FEditNodeToolChange");
+	}
+
+	virtual void Apply(UObject* Object) final
+	{
+		SwapApplyRevert(Object);
+	}
+
+	virtual void Revert(UObject* Object) final
+	{
+		SwapApplyRevert(Object);
+	}
+
+	void SwapApplyRevert(UObject* Object)
+	{
+		if (UDataflow* const Dataflow = Cast<UDataflow>(Object))
+		{
+			if (const TSharedPtr<FDataflowNode> BaseNode = Dataflow->GetDataflow()->FindBaseNode(NodeGuid))
+			{
+				if (FDataflowCollectionEditSkinWeightsNode* const Node = BaseNode->AsType<FDataflowCollectionEditSkinWeightsNode>())
+				{
+					Swap(SavedSkinWeightData, Node->SkinWeights);
+					Node->Invalidate();
+				}
+			}
+		}
+	}
+
+	FGuid NodeGuid;
+	TArray<FDataflowSkinWeightData> SavedSkinWeightData;
+};
+
+TUniquePtr<FToolCommandChange> FDataflowCollectionEditSkinWeightsNode::MakeEditNodeToolChange()
+{
+	return MakeUnique<FDataflowCollectionEditSkinWeightsNode::FEditNodeToolChange>(*this);
 }
 
 #undef LOCTEXT_NAMESPACE

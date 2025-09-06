@@ -115,6 +115,9 @@ public:
 	/** Return the collection offset given a skeletal mesh*/
 	UE_API int32 GetSkeletalMeshOffset(const TObjectPtr<USkeletalMesh>& SkeletalMesh) const;
 	
+	class FEditNodeToolChange;
+	UE_API TUniquePtr<class FToolCommandChange> MakeEditNodeToolChange();
+
 private:
 
 	//~ Begin FDataflowPrimitiveNode interface
