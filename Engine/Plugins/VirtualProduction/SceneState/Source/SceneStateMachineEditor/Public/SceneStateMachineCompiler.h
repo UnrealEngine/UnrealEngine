@@ -75,6 +75,7 @@ private:
 	/** Reference Graph that will build out the runtime State Machine object */
 	TObjectPtr<USceneStateMachineGraph> StateMachineGraph;
 
+	/** Blueprint owning the state machine graph, if any */
 	TObjectPtr<UBlueprint> Blueprint;
 
 	/** Context used for compiling the State Machine Graph */

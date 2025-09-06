@@ -28,7 +28,6 @@ private:
 	//~ End FKismetCompilerContext
 
 	//~ Begin ISceneStateMachineCompilerContext
-	virtual UBlueprint* GetBlueprint() const override;
 	virtual FSceneStateTemplateData* GetTemplateData() const override;
 	virtual UObject* GetTargetOuter() const override;
 	virtual FTransitionGraphCompileResult CompileTransitionGraph(USceneStateTransitionGraph* InTransitionGraph) override;
