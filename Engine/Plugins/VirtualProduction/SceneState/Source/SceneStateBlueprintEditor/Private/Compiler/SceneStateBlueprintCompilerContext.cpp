@@ -188,11 +188,6 @@ void FBlueprintCompilerContext::OnPostCDOCompiled(const UObject::FPostCDOCompile
 	NewGeneratedClass->ResolveBindings();
 }
 
-UBlueprint* FBlueprintCompilerContext::GetBlueprint() const
-{
-	return Blueprint;
-}
-
 FSceneStateTemplateData* FBlueprintCompilerContext::GetTemplateData() const
 {
 	return NewGeneratedClass
