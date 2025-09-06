@@ -138,8 +138,8 @@ void UAnimDetailsProxyScale::AdoptValues(const ERigControlValueType RigControlVa
 void UAnimDetailsProxyScale::ResetPropertyToDefault(const FName& PropertyName)
 {
 	using namespace UE::ControlRigEditor;
-
-	if (PropertyName == FAnimDetailsScale::StaticStruct()->GetFName())
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyScale, Scale);
+	if (PropertyName == StructName)
 	{
 		// Reset the whole scale struct
 		Scale = ScaleUtils::GetDefaultScale(*this);
@@ -169,7 +169,8 @@ bool UAnimDetailsProxyScale::HasDefaultValue(const FName& PropertyName) const
 
 	const FAnimDetailsScale DefaultScale = ScaleUtils::GetDefaultScale(*this);
 
-	if (PropertyName == FAnimDetailsScale::StaticStruct()->GetFName())
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyScale, Scale);
+	if (PropertyName == StructName)
 	{
 		return
 			Scale.SX == DefaultScale.SX &&

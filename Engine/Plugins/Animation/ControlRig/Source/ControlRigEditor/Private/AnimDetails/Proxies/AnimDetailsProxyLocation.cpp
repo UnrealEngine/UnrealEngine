@@ -130,7 +130,8 @@ void UAnimDetailsProxyLocation::AdoptValues(const ERigControlValueType RigContro
 void UAnimDetailsProxyLocation::ResetPropertyToDefault(const FName& PropertyName)
 {
 	using namespace UE::ControlRigEditor;
-	if (PropertyName == FAnimDetailsLocation::StaticStruct()->GetFName())
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyLocation, Location);
+	if (PropertyName == StructName)
 	{
 		Location = LocationUtils::GetDefaultLocation(*this);
 	}
@@ -159,7 +160,8 @@ bool UAnimDetailsProxyLocation::HasDefaultValue(const FName& PropertyName) const
 
 	const FAnimDetailsLocation DefaultLocation = LocationUtils::GetDefaultLocation(*this);
 
-	if (PropertyName == FAnimDetailsLocation::StaticStruct()->GetFName())
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyLocation, Location);
+	if (PropertyName == StructName)
 	{
 		return
 			Location.LX == DefaultLocation.LX &&

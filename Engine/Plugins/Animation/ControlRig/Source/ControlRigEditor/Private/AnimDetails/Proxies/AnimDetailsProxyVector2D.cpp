@@ -104,7 +104,8 @@ void UAnimDetailsProxyVector2D::AdoptValues(const ERigControlValueType RigContro
 
 void UAnimDetailsProxyVector2D::ResetPropertyToDefault(const FName& PropertyName)
 {
-	if (PropertyName == FAnimDetailsVector2D::StaticStruct()->GetFName())
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyVector2D, Vector2D);
+	if (PropertyName == StructName)
 	{
 		// Reset the whole vector 2D struct
 		AdoptValues(ERigControlValueType::Initial);
@@ -154,8 +155,9 @@ bool UAnimDetailsProxyVector2D::HasDefaultValue(const FName& PropertyName) const
 
 			return FAnimDetailsVector2D();
 		}();
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyVector2D, Vector2D);
 
-	if (PropertyName == FAnimDetailsVector2D::StaticStruct()->GetFName())
+	if (PropertyName == StructName)
 	{
 		return
 			Vector2D.X == DefaultVector2D.X &&
