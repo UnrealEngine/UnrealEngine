@@ -59,6 +59,8 @@ namespace UnrealBuildTool
 			/// </summary>
 			LogLevel? Verbosity;
 
+			uint Id = 0;
+
 			/// <summary>
 			/// Constructor
 			/// </summary>
@@ -75,6 +77,11 @@ namespace UnrealBuildTool
 				this.Logger = Logger;
 				this.Verbosity = Verbosity;
 				Span = TraceSpan.Create(Name);
+
+				if (OnEventBegin != null)
+				{
+					Id = OnEventBegin.Invoke(Name);
+				}
 			}
 
 			/// <summary>
@@ -84,6 +91,11 @@ namespace UnrealBuildTool
 			{
 				if (!FinishTime.HasValue)
 				{
+					if (Id != 0 && OnEventEnd != null)
+					{
+						OnEventEnd.Invoke(Id);
+					}
+
 					FinishTime = Stopwatch.Elapsed;
 					if (Logger != null && Verbosity != null)
 					{
@@ -102,6 +114,10 @@ namespace UnrealBuildTool
 				Finish();
 			}
 		}
+
+		public static Func<string, uint>? OnEventBegin;
+		public static Action<uint>? OnEventEnd;
+
 
 		/// <summary>
 		/// The stopwatch used for timing
@@ -319,6 +335,37 @@ namespace UnrealBuildTool
 		{
 			int TotalMilliseconds = (int)Time.TotalMilliseconds;
 			return String.Format("{0}.{1:000}", TotalMilliseconds / 1000, TotalMilliseconds % 1000);
+		}
+	}
+
+	/// <summary>
+	/// Will add and remove to OnEvent
+	/// </summary>
+	public readonly struct TimelineEventScope : IDisposable
+	{
+		readonly Func<string, uint>? _begin;
+		readonly Action<uint>? _end;
+
+		/// <summary>
+		/// Ctor
+		/// </summary>
+		/// <param name="begin">OnEventBegin</param>
+		/// <param name="end">OnEventEnd</param>
+		public TimelineEventScope(Func<string, uint>? begin, Action<uint>? end)
+		{
+			_begin = begin;
+			_end = end;
+			Timeline.OnEventBegin += _begin;
+			Timeline.OnEventEnd += _end;
+		}
+
+		/// <summary>
+		/// Dispose
+		/// </summary>
+		public void Dispose()
+		{
+			Timeline.OnEventBegin -= _begin;
+			Timeline.OnEventEnd -= _end;
 		}
 	}
 }

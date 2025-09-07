@@ -411,6 +411,32 @@ namespace UnrealBuildTool
                 Console.CancelKeyPress += CancelKeyPressAsync;
             }
 
+			// If command line contains -Session it is a recursive action and we don't want to report this trace to the default trace channel
+			string? traceChannel = "Default";
+			if (ArgumentsArray.FirstOrDefault(s => s.Contains("-Session=")) != null)
+				traceChannel = null;
+
+			// Setup trace file and backup old one
+			FileReference ubaTraceFile;
+			if (Unreal.IsBuildMachine())
+			{
+				ubaTraceFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "AutomationTool", "Saved", "Logs", "Trace.uba");
+			}
+			else if (Log.OutputFile != null)
+			{
+				ubaTraceFile = Log.OutputFile.ChangeExtension(".uba");
+			}
+			else
+			{
+				ubaTraceFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Trace.uba");
+			}
+			DirectoryReference.CreateDirectory(ubaTraceFile.Directory);
+			Log.BackupLogFile(ubaTraceFile);
+
+			// Attach timeline to uba trace
+			using EpicGames.UBA.ITrace trace = EpicGames.UBA.ITrace.Create("UnrealBuildTool", ubaTraceFile.FullName, true, traceChannel);
+			using TimelineEventScope _ = new((name) => trace.TaskBegin(name, ""), (id) => trace.TaskEnd(id));
+
 			bool bShowTimeline = false;
 			try
 			{
@@ -656,7 +682,7 @@ namespace UnrealBuildTool
 
 				// Execute the mode
 				MainScope.Finish();
-				using ITimelineEvent ExecuteScope = Timeline.ScopeEvent(ModeType.Name);
+				//using ITimelineEvent ExecuteScope = Timeline.ScopeEvent(ModeType.Name);
 				int Result = Mode.ExecuteAsync(Arguments, Logger).GetAwaiter().GetResult();
 				ApplicationResult = (CompilationResult)Result;
 				return Result;

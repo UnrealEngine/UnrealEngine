@@ -163,7 +163,14 @@ namespace EpicGames.UBA.Impl
 			SessionServer_SetRemoteProcessAvailable(_handle, _remoteProcessSlotAvailableCallbackDelegate, 0);
 			SessionServer_SetRemoteProcessReturned(_handle, _remoteProcessReturnedCallbackDelegate);
 
-			_trace = new TraceImpl(SessionServer_GetTrace(_handle));
+			if (TraceImpl.GlobalTrace != null)
+			{
+				_trace = TraceImpl.GlobalTrace;
+			}
+			else
+			{
+				_trace = new TraceImpl(SessionServer_GetTrace(_handle));
+			}
 
 			foreach (KeyValuePair<string, string> kv in Utils.CrossArchitecturePaths)
 			{
@@ -186,7 +193,10 @@ namespace EpicGames.UBA.Impl
 			{
 			}
 
-			_trace.Dispose();
+			if (TraceImpl.GlobalTrace == null)
+			{
+				_trace.Dispose();
+			}
 			
 			if (_handle != IntPtr.Zero)
 			{

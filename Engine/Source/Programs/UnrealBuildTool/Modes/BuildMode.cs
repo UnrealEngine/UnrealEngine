@@ -817,7 +817,7 @@ namespace UnrealBuildTool
 
 						ActionExecutor.SetMemoryPerActionOverride(Makefiles.Select(x => x.MemoryPerActionGB).Max());
 
-						using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
+						//using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
 						using (GlobalTracer.Instance.BuildSpan("ActionGraph.ExecuteActions()").StartActive())
 						{
 

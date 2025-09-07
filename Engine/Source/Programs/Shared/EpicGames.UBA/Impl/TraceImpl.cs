@@ -8,6 +8,7 @@ namespace EpicGames.UBA
 	internal class TraceImpl : ITrace
 	{
 		nint _handle = IntPtr.Zero;
+		readonly string? _traceFile;
 		readonly bool _ownsHandle = false;
 
 		#region DllImport
@@ -24,22 +25,39 @@ namespace EpicGames.UBA
 		static extern void Trace_UpdateStatus(nint trace, uint statusRow, uint statusColumn, string statusText, byte statusType, string? statusLink);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint Trace_Create(string? name);
+		static extern nint Trace_Create(string? name, string? channel);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void Trace_Destroy(nint server, string? writeFile);
+		static extern void Trace_Destroy(nint trace, string? writeFile);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void Trace_SetGlobal(nint trace);
 		#endregion
 
 		internal TraceImpl(nint handle)
 		{
 			_handle = handle;
-			_ownsHandle = false;
 		}
 
-		internal TraceImpl(string? name)
+		internal TraceImpl(string? name, string? traceFile, bool makeGlobal, string? channel)
 		{
-			_handle = Trace_Create(name);
+			_traceFile = traceFile;
+			_handle = Trace_Create(name, channel);
+			_ownsHandle = true;
+			if (makeGlobal)
+			{
+				try
+				{
+					Trace_SetGlobal(_handle);
+					GlobalTrace = this;
+				} catch (EntryPointNotFoundException)
+				{
+				}
+			}
+
 		}
+
+		internal static TraceImpl? GlobalTrace { set; get; }
 
 		#region IDisposable
 		~TraceImpl() => Dispose(false);
@@ -58,9 +76,14 @@ namespace EpicGames.UBA
 
 			if (_handle != IntPtr.Zero)
 			{
+				if (GlobalTrace == this)
+				{
+					GlobalTrace = null;
+				}
+
 				if (_ownsHandle)
 				{
-					Trace_Destroy(_handle, null);
+					Trace_Destroy(_handle, _traceFile);
 				}
 				_handle = IntPtr.Zero;
 			}
@@ -76,14 +99,5 @@ namespace EpicGames.UBA
 		public void TaskEnd(uint taskId) => Trace_TaskEnd(_handle, taskId, true);
 
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink) => Trace_UpdateStatus(_handle, statusRow, statusColumn, statusText, (byte)statusType, statusLink);
-
-		public void CloseAndWrite(string traceFileName)
-		{
-			if (_ownsHandle && _handle != IntPtr.Zero)
-			{
-				Trace_Destroy(_handle, traceFileName);
-				_handle = IntPtr.Zero;
-			}
-		}
 	}
 }
