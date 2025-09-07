@@ -1798,6 +1798,7 @@ void SAnimLayers::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 				AnimLayersPtr->AnimLayerListChanged().AddRaw(AnimLayerController.Get(), &FAnimLayerController::HandleOnAnimLayerListChanged);
 				AnimLayers = AnimLayersPtr;
 			}
+			AnimLayerController->RefreshSourceData(true);
 			AnimLayerController->RefreshSelectionData();
 		}
 	}
