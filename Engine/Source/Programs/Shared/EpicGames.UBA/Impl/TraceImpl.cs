@@ -100,4 +100,14 @@ namespace EpicGames.UBA
 
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink) => Trace_UpdateStatus(_handle, statusRow, statusColumn, statusText, (byte)statusType, statusLink);
 	}
+
+	internal class TraceNull : ITrace
+	{
+		public nint GetHandle() => 0;
+		public void Dispose() { }
+		public uint TaskBegin(string description, string details) => 0;
+		public void TaskHint(uint taskId, string hint) { }
+		public void TaskEnd(uint taskId) { }
+		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink = null) { }
+	}
 }

@@ -49,7 +49,14 @@ namespace EpicGames.UBA
 		/// <param name="channel">Set which channel this trace should be visible to</param>
 		public static ITrace Create(string? name = null, string? traceFile = null, bool makeGlobal = false, string? channel = "Default")
 		{
-			return new TraceImpl(name, traceFile, makeGlobal, channel);
+			if (name != null)
+			{
+				return new TraceImpl(name, traceFile, makeGlobal, channel);
+			}
+			else
+			{
+				return new TraceNull();
+			}
 		}
 	}
 

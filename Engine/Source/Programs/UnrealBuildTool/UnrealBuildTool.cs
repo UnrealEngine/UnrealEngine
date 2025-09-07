@@ -413,9 +413,12 @@ namespace UnrealBuildTool
 
 			// If command line contains -Session it is a recursive action and we don't want to report this trace to the default trace channel
 			string? traceChannel = "Default";
+			string? traceName = "UnrealBuildTool";
 			if (ArgumentsArray.FirstOrDefault(s => s.Contains("-Session=")) != null)
+			{
 				traceChannel = null;
-
+				traceName = null;
+			}
 			// Setup trace file and backup old one
 			FileReference ubaTraceFile;
 			if (Unreal.IsBuildMachine())
@@ -434,7 +437,7 @@ namespace UnrealBuildTool
 			Log.BackupLogFile(ubaTraceFile);
 
 			// Attach timeline to uba trace
-			using EpicGames.UBA.ITrace trace = EpicGames.UBA.ITrace.Create("UnrealBuildTool", ubaTraceFile.FullName, true, traceChannel);
+			using EpicGames.UBA.ITrace trace = EpicGames.UBA.ITrace.Create(traceName, ubaTraceFile.FullName, true, traceChannel);
 			using TimelineEventScope _ = new((name) => trace.TaskBegin(name, ""), (id) => trace.TaskEnd(id));
 
 			bool bShowTimeline = false;
