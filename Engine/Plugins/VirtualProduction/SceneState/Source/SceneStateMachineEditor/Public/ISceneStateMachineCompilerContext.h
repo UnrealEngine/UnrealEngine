@@ -5,7 +5,6 @@
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
 
-class UBlueprint;
 class USceneStateTransitionGraph;
 struct FSceneStateTemplateData;
 
@@ -41,8 +40,6 @@ struct FTransitionGraphCompileResult
 class IStateMachineCompilerContext
 {
 public:
-	virtual UBlueprint* GetBlueprint() const = 0;
-
 	/** Gets the template data to compile the objects to */
 	virtual FSceneStateTemplateData* GetTemplateData() const = 0;
 
