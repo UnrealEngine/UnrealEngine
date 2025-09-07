@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Misc/Build.h"
+
 #if !UE_BUILD_SHIPPING
 
 #include "HAL/IConsoleManager.h"

@@ -2,7 +2,7 @@
 
 #include "WindowsElectraDecodersPlatformResources.h"
 #include "ElectraDecodersModule.h"
-
+#include "WindowsPlatformHeaders_Video_DX.h"
 #include "ID3D12DynamicRHI.h"
 #include "Async/Async.h"
 
@@ -115,13 +115,13 @@ static void TriggerDataCopy(TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, 
 		[CmdList = D3DCmdList, CmdAllocator = D3DCmdAllocator, DestFence = D3DFence, DestFenceValue = FenceValue, OutputSync](ID3D12CommandQueue* D3DCmdQueue)
 		{
 			TRefCountPtr<ID3D12Fence> ResourceFence;
-	#if ALLOW_MFSAMPLE_WITH_DX12
+	#if ELECTRA_DECODERS_ENABLE_DX && ALLOW_MFSAMPLE_WITH_DX12
 			TRefCountPtr<IMFD3D12SynchronizationObjectCommands> DecoderSync;
 	#endif
 
 			if (OutputSync.Sync.IsValid())
 			{
-	#if ALLOW_MFSAMPLE_WITH_DX12
+	#if ELECTRA_DECODERS_ENABLE_DX && ALLOW_MFSAMPLE_WITH_DX12
 				if (OutputSync.Sync->QueryInterface(__uuidof(IMFD3D12SynchronizationObjectCommands), (void**)DecoderSync.GetInitReference()) != S_OK)
 	#endif
 				{
@@ -129,7 +129,7 @@ static void TriggerDataCopy(TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, 
 				}
 			}
 
-	#if ALLOW_MFSAMPLE_WITH_DX12
+	#if ELECTRA_DECODERS_ENABLE_DX && ALLOW_MFSAMPLE_WITH_DX12
 			if (DecoderSync)
 			{
 				// Sync queue to make sure decoder output is ready for us (WMF case)
@@ -146,7 +146,7 @@ static void TriggerDataCopy(TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, 
 			ID3D12CommandList* CmdLists[1] = { CmdList.GetReference() };
 			D3DCmdQueue->ExecuteCommandLists(1, CmdLists);
 
-	#if ALLOW_MFSAMPLE_WITH_DX12
+	#if ELECTRA_DECODERS_ENABLE_DX && ALLOW_MFSAMPLE_WITH_DX12
 			if (DecoderSync)
 			{
 				// Sync to end of copy operation and release MFSample once reached
