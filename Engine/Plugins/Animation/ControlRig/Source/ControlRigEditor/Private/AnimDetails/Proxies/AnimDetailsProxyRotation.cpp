@@ -153,7 +153,8 @@ void UAnimDetailsProxyRotation::ResetPropertyToDefault(const FName& PropertyName
 {
 	using namespace UE::ControlRigEditor;
 
-	if (PropertyName == FAnimDetailsRotation::StaticStruct()->GetFName())
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyRotation, Rotation);
+	if (PropertyName == StructName)
 	{
 		// Reset the whole rotation struct
 		Rotation = RotationUtils::GetDefaultRotation(*this);
@@ -176,14 +177,13 @@ void UAnimDetailsProxyRotation::ResetPropertyToDefault(const FName& PropertyName
 		Binding.CallFunction<FAnimDetailsRotation>(*this, Rotation);
 	}
 }
-
 bool UAnimDetailsProxyRotation::HasDefaultValue(const FName& PropertyName) const
 {
 	using namespace UE::ControlRigEditor;
 
 	const FAnimDetailsRotation DefaultRotation = RotationUtils::GetDefaultRotation(*this);
-
-	if (PropertyName == FAnimDetailsRotation::StaticStruct()->GetFName())
+	const FName StructName = GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyRotation, Rotation);
+	if (PropertyName == StructName)
 	{
 		return
 			Rotation.RX == DefaultRotation.RX &&
@@ -207,7 +207,6 @@ bool UAnimDetailsProxyRotation::HasDefaultValue(const FName& PropertyName) const
 
 	return true;
 }
-
 EControlRigContextChannelToKey UAnimDetailsProxyRotation::GetChannelToKeyFromPropertyName(const FName& PropertyName) const
 {
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimDetailsRotation, RX))
