@@ -62,7 +62,7 @@ public:
 	void ToggleVisibility() { if (IsShowingWidget()) { HideWidget(); } else { ShowWidget(); } }
 	void ShowWidget();
 	void HideWidget();
-
+	void DestroyWidget();
 	/** @return Whether the widget is temporarily repositioned. */
 	bool IsTemporarilyRepositioned() const { return TemporaryMoveOperation.IsSet(); }
 	/**

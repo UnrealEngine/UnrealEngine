@@ -8,8 +8,50 @@
 #include "ModularRig.h"
 #include "Rigs/RigHierarchyElements.h"
 
+
 namespace ControlRigEditMode::Shapes
 {
+
+struct FControls
+{
+	TSet<FString> ControlNames;
+};
+static TMap <TWeakObjectPtr<UControlRig>, FControls> HiddenControls;
+
+
+void ClearOutHidden(UControlRig* InControlRig)
+{
+	if (InControlRig == nullptr)
+	{
+		HiddenControls.Reset();
+	}
+	else
+	{
+		HiddenControls.Remove(InControlRig);
+	}
+}
+
+void ShowControlRigControls(UControlRig* InControlRig, const TSet<FString>& InNames, bool bVal)
+{
+	if (InControlRig)
+	{
+		FControls& Names = HiddenControls.FindOrAdd(InControlRig);
+		if (bVal)
+		{
+			for (const FString& Name : InNames)
+			{
+				Names.ControlNames.Remove(Name);
+			}
+		}
+		else //hide so we add them
+		{
+			for (const FString& Name : InNames)
+			{
+				Names.ControlNames.Add(Name);
+			}
+		}
+	}
+}
 
 bool IsSupportedControlType(const ERigControlType& ControlType)
 {
@@ -228,6 +270,14 @@ void UpdateControlShape(AControlRigShapeActor* InShapeActor, FRigControlElement*
 			{
 				bIsVisible = true;
 			}
+		}
+	}
+	//hidden possibly
+	if (bIsVisible)
+	{
+		if (FControls* HiddenControlNames = HiddenControls.Find(InShapeActor->ControlRig))
+		{
+			bIsVisible = HiddenControlNames->ControlNames.Contains(InControlElement->GetName()) == false;
 		}
 	}
 

@@ -20,13 +20,13 @@ namespace ControlRigEditMode::Shapes
 
 	// Returns true if the control type supports being modified using this widget mode
 	bool IsModeSupported(const ERigControlType& InControlType, const UE::Widget::EWidgetMode& InMode);
-	
+
 	// Returns the list of controls for which a shape is expected
 	void GetControlsEligibleForShapes(const UControlRig* InControlRig, TArray<FRigControlElement*>& OutControls);
 
 	// Destroys shape actors and removes them from their UWorld
 	void DestroyShapesActorsFromWorld(const TArray<TObjectPtr<AControlRigShapeActor>>& InShapeActorsToDestroy);
-	
+
 	// Parameters used to update shape actors (transform, visibility, etc.)
 	struct FShapeUpdateParams
 	{
@@ -44,4 +44,11 @@ namespace ControlRigEditMode::Shapes
 
 	// Updates shape actors transform, visibility, etc.
 	void UpdateControlShape(AControlRigShapeActor* InShapeActor, FRigControlElement* InControlElement, const FShapeUpdateParams& InUpdateParams);
+
+	//handle per control visibility by keeping list of hidden controls. We won't create these when requested
+	//clear out the hidden ones on this control rig or all if InControlRig is null
+	void ClearOutHidden(UControlRig* InControlRig);
+	// user is responsible to make sure we recreate them at some other point after the map is set up
+	void ShowControlRigControls(UControlRig* InControlRig, const TSet<FString>& Names, bool bVal);
+
 }

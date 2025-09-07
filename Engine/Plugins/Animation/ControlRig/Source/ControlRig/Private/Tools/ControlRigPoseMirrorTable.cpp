@@ -58,9 +58,8 @@ FControlRigToMirrorItems::FControlRigToMirrorItems(const UControlRig* InControlR
 	}
 }
 
-namespace UE::ControlRigPoseMirrorTable
-{
-FString GetMirrorString(const FString& InNameString, const TArray<FMirrorFindReplaceExpression>& MirrorFindReplaceExpressions)
+
+FString FControlRigPoseMirrorTable::GetMirrorString(const FString& InNameString, const TArray<FMirrorFindReplaceExpression>& MirrorFindReplaceExpressions)
 {
 	
 	for (const FMirrorFindReplaceExpression& RegExStr : MirrorFindReplaceExpressions)
@@ -109,7 +108,6 @@ FString GetMirrorString(const FString& InNameString, const TArray<FMirrorFindRep
 	}
 	return FString();
 }
-}
 
 TMap<const UControlRig*, FControlRigPoseMirrorTable::FMatchedControls> FControlRigPoseMirrorTable::MatchedControls;
 
@@ -131,7 +129,7 @@ void FControlRigPoseMirrorTable::SetUpMirrorTable(const UControlRig* ControlRig)
 			for (FRigControlElement* ControlElement : CurrentControls)
 			{
 				FString CurrentString = ControlElement->GetName();
-				FString NewString = UE::ControlRigPoseMirrorTable::GetMirrorString(CurrentString, AnimSettings->MirrorFindReplaceExpressions);
+				FString NewString = FControlRigPoseMirrorTable::GetMirrorString(CurrentString, AnimSettings->MirrorFindReplaceExpressions);
 				if (NewString.IsEmpty() == false && CurrentString != NewString)
 				{
 					FName CurrentName(*CurrentString);

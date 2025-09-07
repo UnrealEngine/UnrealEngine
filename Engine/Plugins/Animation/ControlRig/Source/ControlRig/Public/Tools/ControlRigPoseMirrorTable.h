@@ -11,10 +11,13 @@
 #include "UObject/Object.h"
 #include "Tools/MirrorCalculator.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 struct FRigControl;
 struct FRigControlCopy;
 struct FControlRigControlPose;
+struct FMirrorFindReplaceExpression;
 
 
 struct FControlRigPoseMirrorTable
@@ -24,15 +27,17 @@ public:
 	~FControlRigPoseMirrorTable() {};
 
 	/*Get the matched control with the given name*/
-	FRigControlCopy* GetControl(const UControlRig* ControlRig, FControlRigControlPose& Pose, FName ControlrigName, bool bDoMiror);
+	UE_API FRigControlCopy* GetControl(const UControlRig* ControlRig, FControlRigControlPose& Pose, FName ControlrigName, bool bDoMiror);
 
 	/*Whether or not the Control with this name is matched*/
-	bool IsMatched(const UControlRig* ControlRig,const FName& ControlName);
+	UE_API bool IsMatched(const UControlRig* ControlRig,const FName& ControlName);
 
 	/*Return the Mirrored Global(In Control Rig Space) Translation and Mirrored Local Rotation*/
-	void GetMirrorTransform(const FRigControlCopy& ControlCopy, bool bDoLocal, bool bIsMatched,FTransform& OutGlobalTransform, FTransform& OutLocalTransform) const;
+	UE_API void GetMirrorTransform(const FRigControlCopy& ControlCopy, bool bDoLocal, bool bIsMatched,FTransform& OutGlobalTransform, FTransform& OutLocalTransform) const;
 
-	void Reset();
+	UE_API void Reset();
+
+	UE_API static FString GetMirrorString(const FString& InNameString, const TArray<FMirrorFindReplaceExpression>& MirrorFindReplaceExpressions);
 private:
 	/*Set up the Mirror Table*/
 	void SetUpMirrorTable(const UControlRig* ControlRig);
@@ -45,3 +50,5 @@ private:
 	static TMap<const UControlRig*,FMatchedControls>  MatchedControls;
 
 };
+
+#undef UE_API
