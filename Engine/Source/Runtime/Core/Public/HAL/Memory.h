@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if PLATFORM_USES_FIXED_GMalloc_CLASS
+#if defined(PLATFORM_USES_FIXED_GMalloc_CLASS) && PLATFORM_USES_FIXED_GMalloc_CLASS
 #	if USE_MALLOC_BINNED2
 #		include "HAL/MallocBinned2.h" // HEADER_UNIT_IGNORE - Causes circular includes
 #		define FMEMORY_INLINE_GMalloc (FMallocBinned2::MallocBinned2)
