@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "NiagaraDefines.h"
+
 #include "NiagaraScalabilityState.generated.h"
 
 USTRUCT()
