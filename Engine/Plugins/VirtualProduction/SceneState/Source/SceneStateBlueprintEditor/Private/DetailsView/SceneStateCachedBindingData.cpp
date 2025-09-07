@@ -286,7 +286,7 @@ bool FSceneStateCachedBindingData::AddBindingInternal(TConstStructView<FProperty
 			return true; // continue
 		});
 
-	if (!ensure(FunctionInfo.FunctionType))
+	if (!ensure(FunctionInfo.FunctionTemplate.GetScriptStruct()))
 	{
 		return false;
 	}
