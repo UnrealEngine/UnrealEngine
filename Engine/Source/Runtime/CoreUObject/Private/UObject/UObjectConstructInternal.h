@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if !UE_WITH_CONSTINIT_UOBJECT
+#if !defined(UE_WITH_CONSTINIT_UOBJECT) || !UE_WITH_CONSTINIT_UOBJECT
 
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
