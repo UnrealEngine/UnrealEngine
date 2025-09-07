@@ -20,7 +20,7 @@ enum EAIESelectionSetItemType : int32
 {
 	ControlRig = 0x0,
 	Actor = 0x1,
-	Component = 0x2,
+//caussing mac issues not used yet so removing	Component = 0x2,
 };
 ENUM_CLASS_FLAGS(EAIESelectionSetItemType)
 
