@@ -24,6 +24,7 @@ public class RivermaxCore : ModuleRules
 				"Engine",
 				"Networking",
 				"RenderCore",
+				"Json"
 			}
 		);
 

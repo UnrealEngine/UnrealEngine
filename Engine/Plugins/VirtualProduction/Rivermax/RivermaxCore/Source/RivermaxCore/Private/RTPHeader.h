@@ -264,7 +264,11 @@ namespace UE::RivermaxCore::Private
 #if RIVERMAX_PACKET_DEBUG
 		FORCEINLINE void AddField(uint32 InFieldData, int32 InNumBits, const FString& DebugString)
 		{
-			Fields.Add({ InFieldData, InNumBits, DebugString });
+			FFieldInfo Field;
+			Field.Data = InFieldData;
+			Field.NumBits = InNumBits;
+			Field.FieldName = DebugString;
+			Fields.Add(MoveTemp(Field));
 		}
 #else
 		FORCEINLINE void AddField(uint32 InFieldData, int32 InNumBits)
@@ -431,8 +435,11 @@ namespace UE::RivermaxCore::Private
 
 
 #if RIVERMAX_PACKET_DEBUG
-				FFieldInfo Field { BitPosition, CurrentBitsToPack, DebugString };
-				FieldsInOrder[CurrentByte].Add(Field);
+				FFieldInfo Field;
+				Field.BitPosition = BitPosition;
+				Field.NumBits = CurrentBitsToPack;
+				Field.FieldName = DebugString;
+				FieldsInOrder[CurrentByte].Add(MoveTemp(Field));
 #endif
 
 				RemainingBitsInCurrentByte -= CurrentBitsToPack;

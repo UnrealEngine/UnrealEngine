@@ -182,7 +182,11 @@ namespace UE::RivermaxCore::Private::Utils
 		TArray<TSharedPtr<FJsonValue>> OutputFields;
 
 		const FBigEndianHeaderPacker::FFieldInfo* PreviousBitField = nullptr;
-		FBigEndianHeaderPacker::FFieldInfo Record {0, 0, ""};
+
+		FBigEndianHeaderPacker::FFieldInfo Record;
+		Record.Data = 0;
+		Record.NumBits = 0;
+		Record.FieldName = "";
 
 		const TArray<TArray<FBigEndianHeaderPacker::FFieldInfo>>& FieldsInOrder = HeaderPacker.GetFieldsInOrderByRef();
 		for (const TArray<FBigEndianHeaderPacker::FFieldInfo>& FieldsPerByte : FieldsInOrder)
