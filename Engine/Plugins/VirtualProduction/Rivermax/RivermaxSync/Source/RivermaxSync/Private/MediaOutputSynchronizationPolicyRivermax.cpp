@@ -164,9 +164,13 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::Synchronize()
 		FRivermaxOutputOptions OutputOptions = RmaxCapture->GetOutputOptions();
 
 		// Currently we only support synchronization with Video streams.
-		TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = OutputOptions.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::VIDEO_2110_20_STREAM);
+		TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = OutputOptions.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::ST2110_20);
 
-		check(VideoOptions.IsValid());
+		if (!ensure(VideoOptions.IsValid()))
+		{
+			return;
+		}
+
 		if (bTriggerDesync)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(RmaxSync::ForceBadSync);
@@ -197,10 +201,13 @@ double FMediaOutputSynchronizationPolicyRivermaxHandler::GetTimeBeforeNextSyncPo
 				// Get next alignment timepoint
 				FRivermaxOutputOptions Options = RmaxCapture->GetOutputOptions();
 
-				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions =
-					Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::VIDEO_2110_20_STREAM);
+				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::ST2110_20);
 
-				check(VideoOptions.IsValid());
+				if (!ensure(VideoOptions.IsValid()))
+				{
+					return 1.f;
+				}
+
 				const uint64 NextAlignmentTimeNanosec = GetNextAlignmentPoint(CurrentTimeNanosec, VideoOptions->FrameRate);
 
 				// Time left

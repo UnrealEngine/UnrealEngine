@@ -11,7 +11,7 @@
 
 namespace UE::RivermaxCore
 {
-	struct FRivermaxOutputVideoFrameInfo;
+	struct FRivermaxOutputInfoVideo;
 }
 
 

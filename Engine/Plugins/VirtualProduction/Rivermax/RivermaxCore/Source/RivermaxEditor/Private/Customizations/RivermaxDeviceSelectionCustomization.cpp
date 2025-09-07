@@ -4,33 +4,64 @@
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailChildrenBuilder.h"
+#include "IPropertyUtilities.h"
 #include "Widgets/SRivermaxInterfaceComboBox.h"
+#include "PropertyHandle.h"
 
 namespace UE::RivermaxCore::Utils
 {
+	void SetupDeviceSelectionCustomization(int32 InObjectIndex, const FString& InitialValue, TSharedPtr<IPropertyHandle> PropertyHandle, IDetailLayoutBuilder& DetailBuilder)
+	{
+		IDetailPropertyRow* Row = DetailBuilder.EditDefaultProperty(PropertyHandle);
 
-void SetupDeviceSelectionCustomization(int32 InObjectIndex, const FString& InitialValue, TSharedPtr<IPropertyHandle> PropertyHandle, IDetailLayoutBuilder& DetailBuilder)
-{
-	IDetailPropertyRow* Row = DetailBuilder.EditDefaultProperty(PropertyHandle);
-
-	TSharedPtr<SWidget> NameWidget;
-	TSharedPtr<SWidget> ValueWidget;
-	Row->GetDefaultWidgets(NameWidget, ValueWidget);
+		TSharedPtr<SWidget> NameWidget;
+		TSharedPtr<SWidget> ValueWidget;
+		Row->GetDefaultWidgets(NameWidget, ValueWidget);
 	
-	Row->CustomWidget()
-		.NameContent()
-		[
-			NameWidget->AsShared()
-		]
-		.ValueContent()
-		[
-			SNew(SRivermaxInterfaceComboBox)
-			.InitialValue(InitialValue)
-			.OnIPAddressSelected_Lambda([InObjectIndex, PropertyHandle](const FString& SelectedIp)
-			{
-				PropertyHandle->SetPerObjectValue(InObjectIndex, SelectedIp);
-			})
-		];
-}
+		Row->CustomWidget()
+			.NameContent()
+			[
+				NameWidget->AsShared()
+			]
+			.ValueContent()
+			[
+				SNew(SRivermaxInterfaceComboBox)
+				.InitialValue(InitialValue)
+				.OnIPAddressSelected_Lambda([InObjectIndex, PropertyHandle](const FString& SelectedIp)
+				{
+					PropertyHandle->SetPerObjectValue(InObjectIndex, SelectedIp);
+				})
+			];
+	}
 
+	void AddInterfaceAddressRow
+		( IDetailChildrenBuilder& ChildBuilder
+		, TSharedRef<IPropertyHandle> InterfaceHandle
+		, const FString& InitialValue
+		, IPropertyTypeCustomizationUtils& CustomizationUtils)
+	{
+		TWeakPtr<IPropertyHandle> WeakInterfaceHandle = InterfaceHandle;
+
+		ChildBuilder.AddCustomRow(InterfaceHandle->GetPropertyDisplayName())
+			.NameContent()
+			[
+				InterfaceHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			.MinDesiredWidth(260.f)
+			[
+				SNew(SRivermaxInterfaceComboBox)
+					.InitialValue(InitialValue)
+					.OnIPAddressSelected_Lambda([WeakInterfaceHandle](const FString& SelectedIp)
+						{
+							if (TSharedPtr<IPropertyHandle> Handle = WeakInterfaceHandle.Pin())
+							{
+								Handle->NotifyPreChange();
+								Handle->SetValue(SelectedIp, EPropertyValueSetFlags::DefaultFlags);
+								Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
+							}
+						})
+			];
+	}
 }

@@ -23,7 +23,7 @@ namespace UE::RivermaxCore::Private
 	struct FBaseDataCopySideCar;
 
 	using UE::RivermaxCore::FRivermaxOutputOptions;
-	using UE::RivermaxCore::FRivermaxOutputVideoFrameInfo;
+	using UE::RivermaxCore::FRivermaxOutputInfoVideo;
 
 
 	/** Struct holding configuration information with regards to stream memory and packetization */
@@ -101,8 +101,12 @@ namespace UE::RivermaxCore::Private
 		/** Array with each RTP header size */
 		TArray<uint16_t> HeaderSizes;
 
-		/** Contains RTP headers per memory block */
-		TArray<TArray<FVideoRTPHeader>> RTPHeaders;
+		/** 
+		* Contains raw memory intialized to contain RTP headers for each packet per memory block. 
+		* For example for Video this will store an array of FVideoRTPHeader's for each packet per memory block. 
+		* The exact stride for each header is represented by HeaderStrideSize.
+		*/
+		TArray<TSharedPtr<uint8>> RTPHeaders;
 
 		/** Start addresses of each buffer in memblock */
 		TArray<void*> BufferAddresses;
@@ -334,7 +338,7 @@ namespace UE::RivermaxCore::Private
 		virtual void GetNextChunk();
 
 		/** Fills RTP header for all packets to be sent for this chunk */
-		virtual void SetupRTPHeaders() = 0;
+		virtual void SetupRTPHeadersForChunk() = 0;
 
 		/** Copies part of frame memory in next memblock's chunk to be sent out */
 		virtual bool CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase) = 0;
@@ -375,9 +379,10 @@ namespace UE::RivermaxCore::Private
 		/** Initializes timing setup for this stream. TRO, frame interval etc... */
 		virtual void InitializeStreamTimingSettings();
 
-	protected:
 		/** Get frame rate according to the SDP file. */
 		virtual const FFrameRate& GetFrameRate() const;
+
+	protected:
 
 		/** Get stream address according to the SDP file. */
 		virtual const FString& GetStreamAddress() const;
@@ -395,9 +400,6 @@ namespace UE::RivermaxCore::Private
 		virtual void LogStreamDescriptionOnCreation() const = 0;
 
 	protected:
-
-		/** Destroys rivermax stream. Will wait until it's ready to be destroyed */
-		void DestroyStream_Internal();
 
 		/** Calculate next frame scheduling time for alignment points mode */
 		void CalculateNextScheduleTime_AlignementPoints(uint64 CurrentClockTimeNanosec, uint64 CurrentFrameNumber);
@@ -490,8 +492,8 @@ namespace UE::RivermaxCore::Private
 		/** Listener for this stream events */
 		IRivermaxOutputStreamListener* Listener = nullptr;
 
-		/** Type of stream created. Only 2110-20 (Video is supported now) */
-		ERivermaxStreamType StreamType = ERivermaxStreamType::VIDEO_2110_20_STREAM;
+		/** Type of stream created. */
+		ERivermaxStreamType StreamType = ERivermaxStreamType::ST2110_20;
 
 		/** TRoffset time calculated based on ST2110 - 21 Gapped(for now) method. This is added to next alignment point */
 		uint64 TransmitOffsetNanosec = 0;

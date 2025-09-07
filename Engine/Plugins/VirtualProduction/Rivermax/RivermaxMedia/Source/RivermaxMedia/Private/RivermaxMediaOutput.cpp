@@ -8,6 +8,30 @@
 #include "RivermaxMediaCapture.h"
 #include "RivermaxMediaLog.h"
 #include "RivermaxMediaUtils.h"
+#include "Serialization/CustomVersion.h"
+
+
+enum class ERivermaxMediaOutputVersion : int32
+{
+	BeforeAncTimecode = 0,
+	AncTimecode = 1,
+	Latest = AncTimecode
+};
+
+struct FRivermaxMediaOutputCustomVersion
+{
+	static const FGuid GUID;
+
+	static const int32 LatestVersion = (int32)ERivermaxMediaOutputVersion::Latest;
+};
+
+const FGuid FRivermaxMediaOutputCustomVersion::GUID(0xC9C9491C, 0x457EAE01, 0xAA0F1099, 0x94768AC0);
+
+FCustomVersionRegistration GRivermaxMediaOutputCustomVersion(
+	FRivermaxMediaOutputCustomVersion::GUID,
+	FRivermaxMediaOutputCustomVersion::LatestVersion,
+	TEXT("RivermaxMediaOutputVersion")
+);
 
 /* URivermaxMediaOutput
 *****************************************************************************/
@@ -24,9 +48,9 @@ bool URivermaxMediaOutput::Validate(FString& OutFailureReason) const
 
 FIntPoint URivermaxMediaOutput::GetRequestedSize() const
 {
-	if (bOverrideResolution)
+	if (VideoStream.bOverrideResolution)
 	{
-		return Resolution;
+		return VideoStream.Resolution;
 	}
 
 	return UMediaOutput::RequestCaptureSourceSize;
@@ -84,8 +108,8 @@ void URivermaxMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& Out
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PixelFormatLabel", "Pixel Format"), PixelFormatText));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StreamAddressLabel", "Stream Address"), FText::FromString(StreamAddress)));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PortLabel", "Port"), FText::AsNumber(Port, &NumberFormat)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StreamAddressLabel", "Stream Address"), FText::FromString(VideoStream.StreamAddress)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PortLabel", "Port"), FText::AsNumber(VideoStream.Port, &NumberFormat)));
 
 	const FText VideoSettingsHeader = LOCTEXT("VideoSettingsHeader", "Video Settings");
 	const FText EnabledText = LOCTEXT("Enabled", "Enabled");
@@ -131,15 +155,14 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaOutput::GenerateStreamOpt
 	UE::RivermaxCore::FRivermaxOutputOptions OutOutputOptions;
 
 	// Video configuration
-	if (bOutputVideo)
 	{
 		TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions
-			= StaticCastSharedPtr<FRivermaxVideoOutputOptions>(OutOutputOptions.StreamOptions[static_cast<uint8>(ERivermaxStreamType::VIDEO_2110_20_STREAM)]);
+			= StaticCastSharedPtr<FRivermaxVideoOutputOptions>(OutOutputOptions.StreamOptions[ERivermaxStreamType::ST2110_20]);
 
 		// Sanity check. Making sure that Video Options are not intialized prior.
 		check(!VideoOptions.IsValid());
 		VideoOptions = MakeShared<FRivermaxVideoOutputOptions>();
-		OutOutputOptions.StreamOptions[static_cast<uint8>(ERivermaxStreamType::VIDEO_2110_20_STREAM)] = VideoOptions;
+		OutOutputOptions.StreamOptions[ERivermaxStreamType::ST2110_20] = VideoOptions;
 
 		VideoOptions->InterfaceAddress = VideoStream.InterfaceAddress;
 		VideoOptions->StreamAddress = VideoStream.StreamAddress;
@@ -161,19 +184,40 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaOutput::GenerateStreamOpt
 		VideoOptions->AlignedResolution = GetAlignedResolution(Info, VideoOptions->Resolution);
 	}
 
-	if (bOutputAnc)
+	constexpr uint8 AncTimecodeDID = 0x60;
+	constexpr uint8 AncTimecodeSDID = 0x60;
+
+	// DID and SDID map that has ST291 values corresponding to the stream type.
+	// Contains DID and SDID values for each ERivermaxAncStreamType
+	const TMap<ERivermaxAncStreamType, TPair<uint8, uint8>> MapDIDSDID = 
+	{ 
+		{ ERivermaxAncStreamType::ST2110_40_TC, {AncTimecodeDID, AncTimecodeSDID}} 
+	};
+
+	for (const FRivermaxAncStream & AncStream : AncStreams)
 	{
+		if (AncStream.StreamType == ERivermaxAncStreamType::None || !MapDIDSDID.Contains(AncStream.StreamType))
+		{
+			continue;
+		}
+
+		UE::RivermaxCore::ERivermaxStreamType StreamType = static_cast<UE::RivermaxCore::ERivermaxStreamType>(AncStream.StreamType);
 		TSharedPtr<FRivermaxAncOutputOptions> AncOptions
-			= StaticCastSharedPtr<FRivermaxAncOutputOptions>(OutOutputOptions.StreamOptions[static_cast<uint8>(ERivermaxStreamType::ANC_2110_40_STREAM)]);
-		
+			= StaticCastSharedPtr<FRivermaxAncOutputOptions>(OutOutputOptions.StreamOptions[StreamType]);
+
 		// Sanity check. Making sure that Anc Options are not intialized prior.
 		check(!AncOptions.IsValid());
-		AncOptions = MakeShared<FRivermaxAncOutputOptions>();
-		OutOutputOptions.StreamOptions[static_cast<uint8>(ERivermaxStreamType::ANC_2110_40_STREAM)] = AncOptions;
+
+		TPair<uint8, uint8> DIDSDID = MapDIDSDID[AncStream.StreamType];
+		uint8 DID = DIDSDID.Key;
+		uint8 SDID = DIDSDID.Value;
+		AncOptions = MakeShared<FRivermaxAncOutputOptions>(DID, SDID);
+		OutOutputOptions.StreamOptions[StreamType] = AncOptions;
 
 		AncOptions->InterfaceAddress = AncStream.InterfaceAddress;
 		AncOptions->StreamAddress = AncStream.StreamAddress;
 		AncOptions->Port = AncStream.Port;
+		AncOptions->FrameRate = VideoStream.FrameRate;
 	}
 
 	return MoveTemp(OutOutputOptions);
@@ -184,21 +228,39 @@ UMediaCapture* URivermaxMediaOutput::CreateMediaCaptureImpl()
 	UMediaCapture* Result = NewObject<URivermaxMediaCapture>();
 	if (Result)
 	{
-		// The following is preparation for UE5.7
-		{
-			VideoStream.bOverrideResolution = bOverrideResolution;
-			VideoStream.Resolution = Resolution;
-			VideoStream.FrameRate = FrameRate;
-			VideoStream.PixelFormat = PixelFormat;
-			VideoStream.InterfaceAddress = InterfaceAddress;
-			VideoStream.StreamAddress = StreamAddress;
-			VideoStream.Port = Port;
-			VideoStream.bUseGPUDirect = bUseGPUDirect;
-		}
 		Result->SetMediaOutput(this);
 	}
 	return Result;
 }
+
+void URivermaxMediaOutput::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(FRivermaxMediaOutputCustomVersion::GUID);
+}
+
+void URivermaxMediaOutput::PostLoad()
+{
+	Super::PostLoad();
+	FGuid NewGuid = FGuid::NewGuid();
+	UE_LOG(LogTemp, Log, TEXT("Generated GUID: %s"), *NewGuid.ToString());
+
+	const int32 Version = GetLinkerCustomVersion(FRivermaxMediaOutputCustomVersion::GUID);
+	if (Version < (int32)ERivermaxMediaOutputVersion::AncTimecode)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		VideoStream.bOverrideResolution = bOverrideResolution_DEPRECATED;
+		VideoStream.Resolution = Resolution_DEPRECATED;
+		VideoStream.FrameRate = FrameRate_DEPRECATED; // ANC derives rate from video; keep only here
+		VideoStream.PixelFormat = PixelFormat_DEPRECATED;
+		VideoStream.InterfaceAddress = InterfaceAddress_DEPRECATED;
+		VideoStream.StreamAddress = StreamAddress_DEPRECATED;
+		VideoStream.Port = Port_DEPRECATED;
+		VideoStream.bUseGPUDirect = bUseGPUDirect_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
 
 #if WITH_EDITOR
 bool URivermaxMediaOutput::CanEditChange(const FProperty* InProperty) const
