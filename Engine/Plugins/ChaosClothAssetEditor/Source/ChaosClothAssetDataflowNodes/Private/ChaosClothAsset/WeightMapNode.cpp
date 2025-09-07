@@ -7,6 +7,8 @@
 #include "ChaosClothAsset/ClothDataflowViewModes.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
+#include "ChaosClothAsset/ClothDataflowViewModes.h"
+#include "Dataflow/DataflowRenderingViewMode.h"
 #include "ChaosClothAsset/WeightedValue.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowObject.h"
@@ -315,7 +317,42 @@ void FChaosClothAssetWeightMapNode::SetVertexAttributeValues(UE::Dataflow::FCont
 			InputAttributeValues = ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices);
 		}
 
-		UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, InValues, MapOverrideType, GetVertexWeights());
+		if (InWeightIndices.Num() == InValues.Num())
+		{
+			TArray<float> ValuesToApply;
+			ValuesToApply.Init(0.f, InWeightIndices.Num());
+			for (int32 Index = 0; Index < ValuesToApply.Num(); ++Index)
+			{
+				ValuesToApply[InWeightIndices[Index]] = InValues[Index];
+			}
+			UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, ValuesToApply, MapOverrideType, GetVertexWeights());
+		}
+		else
+		{
+			UE::Chaos::ClothAsset::Private::SetVertexWeights(InputAttributeValues, InValues, MapOverrideType, GetVertexWeights());
+		}
+	}
+}
+
+void FChaosClothAssetWeightMapNode::GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const
+{
+	OutMappingToWeight.Reset();
+	OutMappingFromWeight.Reset();
+
+	using namespace UE::Chaos::ClothAsset;
+	if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation)
+	{
+		if (SelectedViewMode == FCloth2DSimViewMode::Name || SelectedViewMode == UE::Dataflow::FDataflowConstruction2DViewMode::Name)
+		{
+			FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+			const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+			FCollectionClothConstFacade ClothFacade(ClothCollection);
+			if (ClothFacade.IsValid())  // Can only act on the collection if it is a valid cloth collection
+			{
+				OutMappingToWeight = ClothFacade.GetSimVertex3DLookup();
+				OutMappingFromWeight = ClothFacade.GetSimVertex2DLookup();
+			}
+		}
 	}
 }
 

@@ -103,6 +103,7 @@ private:
 	virtual void GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const override;
 	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const override;
 	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues, const TArray<int32>& InWeightIndices) override;
+	virtual void GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const override;
 	virtual const TArray<float>& GetStoredAttributeValues() const override { return VertexWeights; }
 	virtual void SwapStoredAttributeValuesWith(TArray<float>& OtherValues) override;
 	//~ End - FDataflowVertexAttributeEditableNode API
