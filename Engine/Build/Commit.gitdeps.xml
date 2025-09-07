@@ -106707,14 +106707,6 @@
     <File Name="Engine/Plugins/Experimental/PlainProps/Source/PlainProps.natvis" Hash="98eb62bc17ddc9e75e3af09cd0a01cb297c4c1a7" />
     <File Name="Engine/Plugins/Experimental/PlatformCrypto/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Experimental/PostProcessMaterialChainGraph/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/European_Beech_01/Instances/Beech_01.json" Hash="a0b9fb189e3b7f2195ff27c34e5c2ebec2ea26ee" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/European_Beech_01/Instances/Beech_02.json" Hash="46b1fa0960ed4c722ff49c9aa95d242fe9050e85" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/European_Beech_01/Instances/Beech_03.json" Hash="61278222aff10636a4685fff84bce16531fadd4c" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/European_Beech_01/Instances/Beech_04.json" Hash="3e56f72adac103c0895aa42eabe3ea59f724a4b6" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/Norway_Maple_01/NorwayMaple_01.json" Hash="a6c8de87d26b9fe3ca8b7bab0f00841a6ca1da20" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/Norway_Maple_01/NorwayMaple_02.json" Hash="283695077d3f05818022a1341c48392c02f84331" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/Norway_Maple_01/NorwayMaple_03.json" Hash="1223f0161039472f18e9333312452795473bd310" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Content/Norway_Maple_01/NorwayMaple_04.json" Hash="b349bebf98fb5290a5a7dcfd2356716474777fd8" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/M_UE4Man_Body.uasset" Hash="1f5f78b85956c835c2f46621f5579168b22079f3" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/M_UE4Man_ChestLogo.uasset" Hash="0efa3c3567ba3424b8a9c7093d3409a33c38652a" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/MaterialLayers/ML_GlossyBlack_Latex_UE4.uasset" Hash="d4d701f18558bfdbfdd7e08882757be44e3535db" />
