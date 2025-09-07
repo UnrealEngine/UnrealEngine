@@ -323,7 +323,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// This handles all running of the UnrealHeaderTool
 	/// </summary>
-	class ExternalExecution
+	class UHTExecution
 	{
 		static UHTModuleType GetEngineModuleTypeFromDescriptor(ModuleDescriptor Module)
 		{
@@ -1021,42 +1021,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Run an external native executable (and capture the output), given the executable path and the commandline.
-		/// </summary>
-		public static int RunExternalNativeExecutable(FileReference ExePath, string Commandline, ILogger Logger)
-		{
-			Logger.LogDebug("RunExternalExecutable {ExePathFullName} {Commandline}", ExePath.FullName, Commandline);
-
-			using LogEventParser Parser = new(Logger);
-			Parser.AddMatchersFromAssembly(Assembly.GetExecutingAssembly());
-
-			using Process GameProcess = new();
-			GameProcess.StartInfo.FileName = ExePath.FullName;
-			GameProcess.StartInfo.Arguments = Commandline;
-			GameProcess.StartInfo.UseShellExecute = false;
-			GameProcess.StartInfo.RedirectStandardOutput = true;
-			GameProcess.OutputDataReceived += (s, e) => PrintProcessOutputAsync(e, Parser);
-			GameProcess.Start();
-			GameProcess.BeginOutputReadLine();
-			GameProcess.WaitForExit();
-
-			return GameProcess.ExitCode;
-		}
-
-		/// <summary>
-		/// Simple function to pipe output asynchronously
-		/// </summary>
-		private static void PrintProcessOutputAsync(DataReceivedEventArgs Event, LogEventParser Parser)
-		{
-			// DataReceivedEventHandler is fired with a null string when the output stream is closed.  We don't want to
-			// print anything for that event.
-			if (!String.IsNullOrEmpty(Event.Data))
-			{
-				Parser.WriteLine(Event.Data);
-			}
-		}
-
-		/// <summary>
 		/// Builds and runs the header tool and touches the header directories.
 		/// Performs any early outs if headers need no changes, given the UObject modules, tool path, game name, and configuration
 		/// </summary>
@@ -1340,7 +1304,7 @@ namespace UnrealBuildTool
 
 					// Now that UHT has successfully finished generating code, we need to update all cached FileItems in case their last write time has changed.
 					// Otherwise UBT might not detect changes UHT made.
-					using (GlobalTracer.Instance.BuildSpan("ExternalExecution.ResetCachedHeaderInfo()").StartActive())
+					using (GlobalTracer.Instance.BuildSpan("UHTExecution.ResetCachedHeaderInfo()").StartActive())
 					{
 						ResetCachedHeaderInfo(Makefile.UObjectModules);
 					}
@@ -1354,7 +1318,7 @@ namespace UnrealBuildTool
 
 				Progress.Write(2, 3);
 
-				using (GlobalTracer.Instance.BuildSpan("ExternalExecution.UpdateTimestamps()").StartActive())
+				using (GlobalTracer.Instance.BuildSpan("UHTExecution.UpdateTimestamps()").StartActive())
 				{
 					using var uhtExecute = Timeline.ScopeEvent("UHTTimestamps");
 					UpdateTimestamps(Makefile.UObjectModules);

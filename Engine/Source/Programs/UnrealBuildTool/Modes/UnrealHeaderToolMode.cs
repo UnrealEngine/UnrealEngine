@@ -1227,10 +1227,10 @@ namespace UnrealBuildTool.Modes
 					// Create the makefile
 					TargetMakefile Makefile = await Target.BuildAsync(BuildConfiguration, WorkingSet, TargetDesc, Logger, true);
 
-					FileReference ModuleInfoFileName = ExternalExecution.GetUHTModuleInfoFileName(Makefile, Target.TargetName);
-					FileReference DepsFileName = ExternalExecution.GetUHTDepsFileName(ModuleInfoFileName);
+					FileReference ModuleInfoFileName = UHTExecution.GetUHTModuleInfoFileName(Makefile, Target.TargetName);
+					FileReference DepsFileName = UHTExecution.GetUHTDepsFileName(ModuleInfoFileName);
 					ManifestPath = ModuleInfoFileName.FullName;
-					ExternalExecution.WriteUHTManifest(Makefile, Target.TargetName, ModuleInfoFileName, DepsFileName);
+					UHTExecution.WriteUHTManifest(Makefile, Target.TargetName, ModuleInfoFileName, DepsFileName);
 
 					if (Target.ProjectFile != null)
 					{

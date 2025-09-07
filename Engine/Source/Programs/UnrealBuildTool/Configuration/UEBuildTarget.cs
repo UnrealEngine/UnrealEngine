@@ -2591,9 +2591,9 @@ namespace UnrealBuildTool
 			HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor = GatherDependencyModules(OriginalBinaries.ToList());
 
 			// Prepare cached data for UHT header generation
-			using (GlobalTracer.Instance.BuildSpan("ExternalExecution.SetupUObjectModules()").StartActive())
+			using (GlobalTracer.Instance.BuildSpan("UHTExecution.SetupUObjectModules()").StartActive())
 			{
-				ExternalExecution.SetupUObjectModules(
+				UHTExecution.SetupUObjectModules(
 					ModulesToGenerateHeadersFor, 
 					Rules.Platform,
 					ProjectDescriptor, 
@@ -2631,7 +2631,7 @@ namespace UnrealBuildTool
 			// files that are injected as top level prerequisites.  If UHT only emitted included header files, we wouldn't need to run it during the Gather phase at all.
 			if (Makefile.UObjectModules.Count > 0)
 			{
-				await ExternalExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger);
+				await UHTExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger);
 			}
 			
 			GatherExtraGeneratedCPPFileTypes(Makefile, TargetName, ref GlobalCompileEnvironment);
@@ -6456,7 +6456,7 @@ namespace UnrealBuildTool
 		private static void GatherExtraGeneratedCPPFileTypes(TargetMakefile Makefile, string TargetName, ref CppCompileEnvironment InCompileEnvironment)
 		{
 			UhtStdFileManager fileManager = new UhtStdFileManager();
-			FileReference moduleInfoFileName = ExternalExecution.GetUHTModuleInfoFileName(Makefile, TargetName);
+			FileReference moduleInfoFileName = UHTExecution.GetUHTModuleInfoFileName(Makefile, TargetName);
 			if (fileManager.ReadSource(moduleInfoFileName.FullName, out UhtSourceFragment fragment))
 			{
 				UHTManifest? manifest = System.Text.Json.JsonSerializer.Deserialize<UHTManifest>(fragment.Data.ToString());
