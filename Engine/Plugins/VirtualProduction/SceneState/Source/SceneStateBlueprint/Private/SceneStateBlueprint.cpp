@@ -174,8 +174,8 @@ bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FScen
 		BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Function);
 
 		UE::SceneState::FBindingFunctionInfo FunctionInfo;
-		FunctionInfo.FunctionType = Struct;
-		FunctionInfo.InstanceType = InstanceType;
+		FunctionInfo.FunctionTemplate = FConstStructView(Struct);
+		FunctionInfo.InstanceTemplate = FConstStructView(InstanceType);
 
 		if (!InFunc(BindingDesc, FunctionInfo))
 		{

@@ -6,8 +6,8 @@
 FSceneStateBindingFunction::FSceneStateBindingFunction(const UE::SceneState::FBindingFunctionInfo& InFunctionInfo)
 {
 	FunctionId = FGuid::NewGuid();
-	Function.InitializeAs(InFunctionInfo.FunctionType);
-	FunctionInstance.InitializeAs(InFunctionInfo.InstanceType);
+	Function = InFunctionInfo.FunctionTemplate;
+	FunctionInstance = InFunctionInfo.InstanceTemplate;
 }
 
 bool FSceneStateBindingFunction::IsValid() const

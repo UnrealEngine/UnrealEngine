@@ -86,8 +86,8 @@ void FSceneStateBindingCollection::CopyBindingsInternal(const FGuid InFromStruct
 				if (const FSceneStateBindingFunction* BindingFunction = InBinding.GetPropertyFunctionNode().GetPtr<const FSceneStateBindingFunction>())
 				{
 					FFunctionBindingCopyInfo& CopyInfo = FunctionBindingsToCopy.AddDefaulted_GetRef();
-					CopyInfo.FunctionInfo.FunctionType = BindingFunction->Function.GetScriptStruct();
-					CopyInfo.FunctionInfo.InstanceType = BindingFunction->FunctionInstance.GetScriptStruct();
+					CopyInfo.FunctionInfo.FunctionTemplate = BindingFunction->Function;
+					CopyInfo.FunctionInfo.InstanceTemplate = BindingFunction->FunctionInstance;
 					CopyInfo.SourcePath = InBinding.GetSourcePath();
 					CopyInfo.TargetPath = FPropertyBindingPath(ToStructId, InBinding.GetTargetPath().GetSegments());
 
