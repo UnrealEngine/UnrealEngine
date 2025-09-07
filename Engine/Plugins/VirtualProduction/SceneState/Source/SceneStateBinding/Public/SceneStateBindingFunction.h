@@ -3,6 +3,7 @@
 #pragma once
 
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
 #include "SceneStateBindingFunction.generated.h"
 
 #define UE_API SCENESTATEBINDING_API
@@ -14,8 +15,10 @@ namespace UE::SceneState
 /** Arguments to create a valid FSceneStateBindingFunction */
 struct FBindingFunctionInfo
 {
-	const UScriptStruct* FunctionType = nullptr;
-	const UScriptStruct* InstanceType = nullptr;
+	/** Info to create a new function. Struct type is required. The struct memory is optional and only used as a template to instantiate the function */
+	FConstStructView FunctionTemplate;
+	/** Info to create a new function instance. Struct type is required. The struct memory is optional and only used as a template to instantiate the function instance */
+	FConstStructView InstanceTemplate;
 };
 #endif
 
