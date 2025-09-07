@@ -116,7 +116,7 @@ namespace UnrealBuildBase
 		/// <param name="Location">Location of the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
 		public static FileItem GetItemByFileReference(FileReference Location)
-			=> UniqueSourceFileMap.GetOrAdd(Location, static loc => new FileItem(loc, loc.GetFileName(), null));
+			=> UniqueSourceFileMap.GetOrAdd(Location, static loc => new FileItem(loc, loc.GetFileName(), null, null));
 
 		/// <summary>
 		/// Deletes the file.
@@ -261,13 +261,20 @@ namespace UnrealBuildBase
 		#endregion
 
 
-		internal FileItem(FileReference Location, string name, Info? info)
+		internal FileItem(FileReference Location, string name, Info? info, DirectoryItem? directory)
 		{
 			this.Location = Location;
 			Name = name;
 			_info = info;
 
-			CachedDirectory = new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory)); // Take this in
+			if (directory != null)
+			{
+				CachedDirectory = new(directory);
+			}
+			else
+			{
+				CachedDirectory = new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory)); // Take this in
+			}
 		}
 
 		private Info Update()

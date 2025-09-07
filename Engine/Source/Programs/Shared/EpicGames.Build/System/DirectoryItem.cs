@@ -254,14 +254,11 @@ namespace UnrealBuildBase
 					{
 						FileItem.Info info = new() { Attributes = entry.Attributes, Length = entry.Size, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
 						FileReference loc = FileReference.Combine(Location, entry.Name);
-						FileItem file = FileItem.UniqueSourceFileMap.GetOrAdd(loc, loc => new FileItem(loc, entry.Name, info));
+						FileItem file = FileItem.UniqueSourceFileMap.GetOrAdd(loc, loc => new FileItem(loc, entry.Name, info, this));
 
 						// There are folders in linux sdk that has files with same name but different casing.
 						// Ideally FileReference.Comparer should be case sensitive on linux/mac but I don't dare changing that right now
-						if (newFiles.TryAdd(entry.Name, file))
-						{
-							file.UpdateCachedDirectory(this);
-						}
+						newFiles.TryAdd(entry.Name, file);
 					}
 				}
 
