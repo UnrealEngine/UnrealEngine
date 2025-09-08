@@ -86,6 +86,7 @@ namespace UE::Audio::Insights
 		virtual bool ClearSelectionOnClick() const override { return true; }
 		virtual bool EnableHorizontalScrollBox() const override { return false; }
 		UE_API virtual void OnListViewScrolled(double InScrollOffset) override;
+		UE_API virtual void OnFinishedScrolling();
 		UE_API virtual const FTableRowStyle* GetRowStyle() const override;
 
 #if WITH_EDITOR
@@ -98,12 +99,15 @@ namespace UE::Audio::Insights
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
 
 		void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
+		void BuildAutoStopCachingMenuContent(FMenuBuilder& MenuBuilder);
 
 		void SortByPredicate(TFunctionRef<bool(const class FAudioEventLogDashboardEntry&, const class FAudioEventLogDashboardEntry&)> Predicate);
 
 #if WITH_EDITOR
 		void OnReadEditorSettings(const FAudioEventLogSettings& InSettings);
 		void OnWriteEditorSettings(FAudioEventLogSettings& OutSettings);
+
+		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
 
 		void RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
 		void AddNewCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
@@ -113,10 +117,14 @@ namespace UE::Audio::Insights
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 
+		void UpdateCacheMessageProcessMethod();
+
 		void BindCommands();
 		void ResetInspectTimestamp();
 
 		void ClearActiveAudioDeviceEntries();
+
+		void OnUpdateAutoScroll();
 
 		TSharedPtr<FAudioEventLogTraceProvider> AudioEventLogTraceProvider;
 
@@ -131,11 +139,23 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<FVisibleColumnsSettingsMenu<FAudioEventLogVisibleColumns>> VisibleColumnsSettingsMenu;
 
+		TWeakPtr<IDashboardDataViewEntry> FocusedItem;
 		
 		const TMap<FString, TSet<FString>> InitEventTypeFilters;
 		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
 
 		bool bAutoScroll = true;
+
+#if WITH_EDITOR
+		enum class EAutoStopCachingMode
+		{
+			WhenInLastChunk,
+			OnInspect,
+			Never
+		};
+
+		EAutoStopCachingMode AutoStopCachingMode = EAutoStopCachingMode::WhenInLastChunk;
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 

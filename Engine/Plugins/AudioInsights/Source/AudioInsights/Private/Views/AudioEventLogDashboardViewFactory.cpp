@@ -159,6 +159,9 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		FAudioEventLogSettings::OnReadSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnReadEditorSettings);
 		FAudioEventLogSettings::OnWriteSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnWriteEditorSettings);
+
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		CacheManager.OnChunkOverwritten.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnCacheChunkOverwritten);
 #endif // WITH_EDITOR
 	}
 
@@ -167,6 +170,12 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		FAudioEventLogSettings::OnReadSettings.RemoveAll(this);
 		FAudioEventLogSettings::OnWriteSettings.RemoveAll(this);
+
+		if (FModuleManager::Get().IsModuleLoaded("AudioInsights"))
+		{
+			FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+			CacheManager.OnChunkOverwritten.RemoveAll(this);
+		}
 #endif // WITH_EDITOR
 
 		FAudioEventLogEditorCommands::Unregister();
@@ -182,11 +191,30 @@ namespace UE::Audio::Insights
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
 		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
 		CommandList->MapAction(Commands.GetResetInspectTimestampCommand(), FExecuteAction::CreateLambda([this]() { ResetInspectTimestamp(); }));
+
+		CommandList->MapAction(
+			Commands.GetAutoStopCachingWhenLastInCacheCommand(),
+			FExecuteAction::CreateLambda([this]() { AutoStopCachingMode = EAutoStopCachingMode::WhenInLastChunk; }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoStopCachingOnInspectCommand(),
+			FExecuteAction::CreateLambda([this]() { AutoStopCachingMode = EAutoStopCachingMode::OnInspect; }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoStopCachingMode == EAutoStopCachingMode::OnInspect; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoStopCachingDisabledCommand(),
+			FExecuteAction::CreateLambda([this]() { AutoStopCachingMode = EAutoStopCachingMode::Never; }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoStopCachingMode == EAutoStopCachingMode::Never; }));
 #endif // WITH_EDITOR
 	}
 
 	void FAudioEventLogDashboardViewFactory::ResetInspectTimestamp()
 	{
+		FocusedItem.Reset();
 		bAutoScroll = true;
 		if (FilteredEntriesListView.IsValid())
 		{
@@ -195,7 +223,7 @@ namespace UE::Audio::Insights
 		}
 
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().ResetTimeControlMethod();
+		AudioInsightsModule.GetTimingViewExtender().ResetMessageProcessType();
 	}
 
 	FName FAudioEventLogDashboardViewFactory::GetName() const
@@ -235,6 +263,7 @@ namespace UE::Audio::Insights
 			if (FilteredEntriesListView.IsValid())
 			{
 				FilteredEntriesListView->SetSelectionMode(ESelectionMode::SingleToggle);
+				FilteredEntriesListView->OnMouseWheelDetected.AddSP(this, &FAudioEventLogDashboardViewFactory::OnUpdateAutoScroll);
 			}
 
 			if (HeaderRowWidget.IsValid())
@@ -262,7 +291,22 @@ namespace UE::Audio::Insights
 	{
 		FTraceObjectTableDashboardViewFactory::RefreshFilteredEntriesListView();
 
-		if (FilteredEntriesListView.IsValid() && bAutoScroll)
+		if (!FilteredEntriesListView.IsValid())
+		{
+			return;
+		}
+
+		if (FilteredEntriesListView->IsUserScrolling())
+		{
+			return;
+		}
+
+		const TSharedPtr<IDashboardDataViewEntry> FocusedItemShared = FocusedItem.Pin();
+		if (FocusedItemShared.IsValid())
+		{
+			FilteredEntriesListView->RequestScrollIntoView(FocusedItemShared);
+		}
+		else if (bAutoScroll)
 		{
 			if (SortMode == EColumnSortMode::Ascending)
 			{
@@ -526,8 +570,36 @@ namespace UE::Audio::Insights
 			SAssignNew(SettingsAreaWidget, SHorizontalBox)
 			
 #if WITH_EDITOR
+			// Cache paused icon
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("AudioEventLog_CacheStats_PausedTooltip", "Caching has been paused - Audio Insights is no longer collecting data from the current session.\n\nClick/ESC to resume."))
+				.Visibility_Lambda([]()
+				{
+					FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+					return AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() == ECacheAndProcess::None ? EVisibility::Visible : EVisibility::Hidden;
+				})
+				.OnClicked_Lambda([this]()
+				{
+					ResetInspectTimestamp();
+					return FReply::Handled();
+				})
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Pause"))
+					.ColorAndOpacity(StatTitleColor)
+					.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+				]
+				
+			]
+
 			// Cache stats
 			+ SHorizontalBox::Slot()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 			.VAlign(VAlign_Center)
 			.AutoWidth()
 			[
@@ -654,6 +726,16 @@ namespace UE::Audio::Insights
 				LOCTEXT("AudioEventLog_Settings_VisibleColumnsTooltip", "Show/hide columns"),
 				FNewMenuDelegate::CreateRaw(this, &FAudioEventLogDashboardViewFactory::BuildVisibleColumnsMenuContent)
 			);
+
+#if WITH_EDITOR
+			// Auto-stop monitoring
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("AudioEventLog_Settings_AutoStopCaching", "Automatically Stop Caching"),
+				LOCTEXT("AudioEventLog_Settings_AutoStopCachingTooltip", "Choose if/how the event log automatically stops caching when inspecting an event."),
+				FNewMenuDelegate::CreateRaw(this, &FAudioEventLogDashboardViewFactory::BuildAutoStopCachingMenuContent)
+			);
+#endif // WITH_EDITOR
 		}
 
 		MenuBuilder.EndSection();
@@ -715,6 +797,29 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FAudioEventLogDashboardViewFactory::OnUpdateAutoScroll()
+	{
+		if (!FilteredEntriesListView.IsValid())
+		{
+			return;
+		}
+
+		const int32 NumItems = FilteredEntriesListView->GetNumItemsBeingObserved();
+		if (NumItems == 0)
+		{
+			return;
+		}
+
+		if (SortMode == EColumnSortMode::Ascending)
+		{
+			bAutoScroll = FilteredEntriesListView->IsItemVisible(FilteredEntriesListView->GetItems()[NumItems - 1]);
+		}
+		else if (SortMode == EColumnSortMode::Descending)
+		{
+			bAutoScroll = FilteredEntriesListView->IsItemVisible(FilteredEntriesListView->GetItems()[0]);
+		}
+	}
+
 	void FAudioEventLogDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
 	{
 		using namespace AudioEventLogPrivate;
@@ -726,14 +831,11 @@ namespace UE::Audio::Insights
 
 		if (!SelectedItem.IsValid())
 		{
-			FilteredEntriesListView->ClearHighlightedItems();
-
-			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-			AudioInsightsModule.GetTimingViewExtender().ResetTimeControlMethod();
-
-			bAutoScroll = true;
+			ResetInspectTimestamp();
 			return;
 		}
+
+		FocusedItem = SelectedItem;
 
 		const FAudioEventLogDashboardEntry& SelectedEventLogEntry = CastEntry(*SelectedItem);
 		if (SelectedEventLogEntry.PlayOrder == INDEX_NONE)
@@ -758,15 +860,64 @@ namespace UE::Audio::Insights
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 			AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(SelectedEventLogEntry.Timestamp);
 
-			bAutoScroll = false;
+			if (AutoStopCachingMode == EAutoStopCachingMode::OnInspect)
+			{
+				AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+				bAutoScroll = false;
+			}
+			else if (AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk)
+			{
+				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+				if (CacheManager.GetNumUsedChunks() == CacheManager.GetNumChunks() 
+					&& CacheManager.GetNumChunksFromStartForTimestamp(SelectedEventLogEntry.Timestamp) == 0u)
+				{
+					AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+					bAutoScroll = false;
+				}
+				else
+				{
+					AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
+				}
+			}
+			else
+			{
+				AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
+			}
 		}
 	}
 
 	void FAudioEventLogDashboardViewFactory::OnListViewScrolled(double InScrollOffset)
 	{
-		if (FilteredEntriesListView.IsValid() && FilteredEntriesListView->IsUserScrolling())
+		if (!FilteredEntriesListView.IsValid())
 		{
-			bAutoScroll = false;
+			return;
+		}
+
+		if (FilteredEntriesListView->IsUserScrolling())
+		{
+			OnUpdateAutoScroll();
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::OnFinishedScrolling()
+	{
+		if (FilteredEntriesListView.IsValid() && FilteredEntriesListView->GetNumItemsBeingObserved() > 0)
+		{
+			const TSharedPtr<IDashboardDataViewEntry> FocusedItemShared = FocusedItem.Pin();
+			
+			// Only set a focused item if the user has previously focused on a row
+			if (FocusedItemShared.IsValid())
+			{
+				for (const TSharedPtr<IDashboardDataViewEntry>& Entry : FilteredEntriesListView->GetItems())
+				{
+					if (FilteredEntriesListView->IsItemVisible(Entry))
+					{
+						FocusedItem = Entry;
+						break;
+					}
+				}
+			}
 		}
 	}
 
@@ -836,6 +987,15 @@ namespace UE::Audio::Insights
 		{
 			VisibleColumnsSettingsMenu->BuildVisibleColumnsMenuContent(MenuBuilder);
 		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::BuildAutoStopCachingMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
+
+		MenuBuilder.AddMenuEntry(Commands.GetAutoStopCachingWhenLastInCacheCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetAutoStopCachingOnInspectCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetAutoStopCachingDisabledCommand());
 	}
 
 	void FAudioEventLogDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FAudioEventLogDashboardEntry&, const FAudioEventLogDashboardEntry&)> Predicate)
@@ -911,6 +1071,18 @@ namespace UE::Audio::Insights
 		if (VisibleColumnsSettingsMenu.IsValid())
 		{
 			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::OnCacheChunkOverwritten(const double NewCacheStartTimestamp)
+	{
+		if (IsInGameThread())
+		{
+			UpdateCacheMessageProcessMethod();
+		}
+		else
+		{
+			ExecuteOnGameThread(TEXT("FAudioEventLogDashboardViewFactory::UpdateCacheMessageProcessMethod"), [this] { UpdateCacheMessageProcessMethod(); });
 		}
 	}
 
@@ -1057,6 +1229,38 @@ namespace UE::Audio::Insights
 			}
 		}
 #endif // !WITH_EDITOR
+	}
+
+	void FAudioEventLogDashboardViewFactory::UpdateCacheMessageProcessMethod()
+	{
+		using namespace AudioEventLogPrivate;
+
+		if (AutoStopCachingMode != EAutoStopCachingMode::WhenInLastChunk || !FilteredEntriesListView.IsValid())
+		{
+			return;
+		}
+
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::CacheLatestNoProcess)
+		{
+			return;
+		}
+
+		const TArray<TSharedPtr<IDashboardDataViewEntry>>& SelectedItems = FilteredEntriesListView->GetSelectedItems();
+		if (SelectedItems.Num() == 0 || !SelectedItems[0].IsValid())
+		{
+			return;
+		}
+
+		const FAudioEventLogDashboardEntry& SelectedEventLogEntry = CastEntry(*SelectedItems[0]);
+
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		if (CacheManager.GetNumUsedChunks() == CacheManager.GetNumChunks() 
+			&& CacheManager.GetNumChunksFromStartForTimestamp(SelectedEventLogEntry.Timestamp) == 0u)
+		{
+			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+		}
 	}
 
 } // namespace UE::Audio::Insights

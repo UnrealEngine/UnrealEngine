@@ -20,6 +20,9 @@ namespace UE::Audio::Insights
 
 		virtual void ClearActiveAudioDeviceEntries() override;
 
+	protected:
+		virtual bool IsMessageProcessingPaused() const override;
+
 	private:
 		virtual bool ProcessMessages() override;
 		virtual bool ProcessManuallyUpdatedEntries() override;

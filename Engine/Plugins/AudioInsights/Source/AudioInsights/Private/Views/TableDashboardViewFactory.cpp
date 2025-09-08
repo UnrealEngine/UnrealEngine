@@ -222,11 +222,12 @@ namespace UE::Audio::Insights
 		{
 			FilterBarButton = CreateFilterBarButtonWidget();
 
-			FilteredEntriesListView = SNew(SListView<TSharedPtr<IDashboardDataViewEntry>>)
+			FilteredEntriesListView = SNew(SScrollableListView<TSharedPtr<IDashboardDataViewEntry>>)
 			.ListItemsSource(&DataViewEntries)
 			.OnContextMenuOpening(this, &FTraceTableDashboardViewFactory::OnConstructContextMenu)
 			.OnSelectionChanged(this, &FTraceTableDashboardViewFactory::OnSelectionChanged)
 			.OnListViewScrolled(this, &FTraceTableDashboardViewFactory::OnListViewScrolled)
+			.OnFinishedScrolling(this, &FTraceTableDashboardViewFactory::OnFinishedScrolling)
 			.ClearSelectionOnClick(ClearSelectionOnClick())
 			.OnGenerateRow_Lambda([this](TSharedPtr<IDashboardDataViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
 			{

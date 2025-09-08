@@ -33,9 +33,9 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioInsightsTimingViewExtender::ResetTimeControlMethod()
+	void FAudioInsightsTimingViewExtender::ResetMessageProcessType()
 	{
-		TimeControlMethod = ETimeControlMethod::LatestMessageTime;
+		CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
 		OnTimeControlMethodReset.Broadcast();
 	}
 
@@ -46,8 +46,6 @@ namespace UE::Audio::Insights
 
 	void FAudioInsightsTimingViewExtender::SetTimeMarker(const double Timestamp)
 	{
-		TimeControlMethod = ETimeControlMethod::Manual;
-
 		// If you set the time marker on the TimingView, it will Broadcast OnTimingViewTimeMarkerChanged. Otherwise we gotta do it ourselves.
 		if (TimingView != nullptr)
 		{

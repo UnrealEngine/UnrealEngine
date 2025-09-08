@@ -22,7 +22,7 @@
 
 namespace UE::Audio::Insights
 {
-	enum class ETimeControlMethod;
+	enum class ECacheAndProcess;
 
 	class FTraceProviderBase : public TraceServices::IProvider, public TraceServices::IEditableProvider
 	{
@@ -79,8 +79,8 @@ namespace UE::Audio::Insights
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) { ++LastMessageId; };
 		virtual void OnTimeControlMethodReset() { };
 
-		ETimeControlMethod GetTimeControlMethod() const;
-		void ResetTimeControlMethod();
+		AUDIOINSIGHTS_API ECacheAndProcess GetMessageCacheAndProcessingStatus() const;
+		AUDIOINSIGHTS_API void ResetMessageProcessType();
 
 	protected:
 		class FTraceAnalyzerBase : public Trace::IAnalyzer
@@ -99,9 +99,16 @@ namespace UE::Audio::Insights
 			AUDIOINSIGHTS_API virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) = 0;
 
 			AUDIOINSIGHTS_API bool ShouldIgnoreNewEvents() const;
+			AUDIOINSIGHTS_API virtual bool ShouldProcessNewEvents() const;
 
 			template <typename TProviderType>
 			TProviderType& GetProvider()
+			{
+				return *StaticCastSharedRef<TProviderType>(Provider);
+			}
+
+			template <typename TProviderType>
+			const TProviderType& GetProvider() const
 			{
 				return *StaticCastSharedRef<TProviderType>(Provider);
 			}
@@ -115,8 +122,11 @@ namespace UE::Audio::Insights
 				TSharedPtr<T> Message = MakeShared<T>(Context);
 				CacheManager.AddMessageToCache(Message);
 
-				T MessageCopy = *Message;
-				OutMessageQueue.Enqueue(MoveTemp(MessageCopy));
+				if (ShouldProcessNewEvents())
+				{
+					T MessageCopy = *Message;
+					OutMessageQueue.Enqueue(MoveTemp(MessageCopy));
+				}
 			}
 #endif // WITH_EDITOR
 
@@ -131,7 +141,7 @@ namespace UE::Audio::Insights
 			return LastMessageId;
 		}
 
-		AUDIOINSIGHTS_API bool ProcessMessagesIsPaused() const;
+		AUDIOINSIGHTS_API virtual bool IsMessageProcessingPaused() const;
 
 		uint64 LastUpdateId = 0;
 		bool bForceUpdate = false;
@@ -158,7 +168,7 @@ namespace UE::Audio::Insights
 		{
 			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(*InName.ToString(), 0.0f, [this](float DeltaTime)
 			{
-				if (LastUpdateId != GetLastMessageId() && !ProcessMessagesIsPaused())
+				if (LastUpdateId != GetLastMessageId() && !IsMessageProcessingPaused())
 				{
 					ProcessMessages();
 				}
