@@ -1277,6 +1277,17 @@ bool UAnimBankData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& Out
 	return false;
 }
 
+uint32 UAnimBankData::GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
+{
+	const uint32 AnimationIndex = InstanceData.AnimationIndex;
+	if (ensure(AnimationIndex < uint32(AnimBankItems.Num())))
+	{
+		return AnimationIndex * 2u;
+	}
+	
+	return 0u;
+}
+
 FTransformProviderRenderProxy* UAnimBankData::CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
 {
 	FAnimBankDataRenderProxy* ProviderProxy = new FAnimBankDataRenderProxy(this, SceneProxy, Scene);

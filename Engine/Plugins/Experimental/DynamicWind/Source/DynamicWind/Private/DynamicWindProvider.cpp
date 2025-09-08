@@ -309,7 +309,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 				FSetElementId SkeletonId = SkeletonLookup.FindId(SkinnedAnimationBatch.SkeletonGuid);
 
-				for (uint32 AnimIndex = 0; AnimIndex < UniqueAnimationCount; ++AnimIndex)
+				for (uint32 DirectionalityIndex = 0; DirectionalityIndex < UniqueAnimationCount; ++DirectionalityIndex)
 				{
 					uint32 BoneOffset = 0;
 
@@ -319,7 +319,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 						BlockHeaders[BlockWrite].BlockDstTransformOffset = DstTransformOffset;
 						BlockHeaders[BlockWrite].BlockNumBones = BonesPerGroup;
 						BlockHeaders[BlockWrite].BlockBoneOffset = BoneOffset;
-						BlockHeaders[BlockWrite].BlockAnimIndex = AnimIndex;
+						BlockHeaders[BlockWrite].BlockDirectionalityIndex = DirectionalityIndex;
 						BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
 						
 						BoneOffset += BonesPerGroup;
@@ -333,7 +333,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 						BlockHeaders[BlockWrite].BlockDstTransformOffset = DstTransformOffset;
 						BlockHeaders[BlockWrite].BlockNumBones = PartialTransformCount;
 						BlockHeaders[BlockWrite].BlockBoneOffset = BoneOffset;
-						BlockHeaders[BlockWrite].BlockAnimIndex = AnimIndex;
+						BlockHeaders[BlockWrite].BlockDirectionalityIndex = DirectionalityIndex;
 						BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
 
 						BoneOffset += PartialTransformCount;
