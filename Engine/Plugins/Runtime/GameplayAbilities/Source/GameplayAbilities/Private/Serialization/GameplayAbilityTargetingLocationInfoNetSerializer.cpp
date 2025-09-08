@@ -191,6 +191,7 @@ void FGameplayAbilityTargetingLocationInfoNetSerializer::Deserialize(FNetSeriali
 		FNetFreeDynamicStateArgs FreeArgs;
 		FreeArgs.NetSerializerConfig = &StructNetSerializerConfig;
 		FreeArgs.Source = NetSerializerValuePointer(&Target);
+		StructNetSerializer->FreeDynamicState(Context, FreeArgs);
 	}
 
 	Target = TempValue;
