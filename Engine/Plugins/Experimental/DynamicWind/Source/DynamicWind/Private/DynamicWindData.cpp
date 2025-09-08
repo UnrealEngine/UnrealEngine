@@ -8,6 +8,7 @@
 #include "ScenePrivate.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 
 bool UDynamicWindData::IsEnabled() const
 {
@@ -27,7 +28,7 @@ bool UDynamicWindData::UsesSkeletonBatching() const
 
 const uint32 UDynamicWindData::GetUniqueAnimationCount() const
 {
-	return 1;
+	return DYNAMIC_WIND_DIRECTIONALITY_SLICES;
 }
 
 bool UDynamicWindData::HasAnimationBounds() const
@@ -38,6 +39,19 @@ bool UDynamicWindData::HasAnimationBounds() const
 bool UDynamicWindData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const
 {
 	return false;
+}
+
+uint32 UDynamicWindData::GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
+{
+	FTransform WorldSpaceTransform = FTransform(InstanceData.Transform) * ComponentTransform;
+	const FVector EulerRotation = WorldSpaceTransform.GetRotation().Euler();
+	int32 DirectionalityIndex = 0;
+	{
+		const int32 ZRoundDown = FMath::RoundToInt32(float(EulerRotation.Z) / 45.0f) * 45u;
+		DirectionalityIndex = ((ZRoundDown + 360u) % 360u) / 45u;
+	}
+
+	return DirectionalityIndex * 2u;
 }
 
 FTransformProviderRenderProxy* UDynamicWindData::CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)

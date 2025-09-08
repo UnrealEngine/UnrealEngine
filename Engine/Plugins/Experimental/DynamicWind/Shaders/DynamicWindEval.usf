@@ -54,9 +54,6 @@ float4 Debug;
 #define DYNAMIC_WIND_GUST_SPEED_MIN 0.05f
 #define DYNAMIC_WIND_GUST_SPEED_MAX 0.1f
 
-// TODO Use a cvar instead of a define
-#define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8.0f
-
 uint GetBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
 {
 	return (BoneDataOffset + BoneIndex) * uint(sizeof(FDynamicWindBoneData));
@@ -146,14 +143,14 @@ void WindEvalCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInde
 	float3 PositionAccumulation = float3(0.0f, 0.0f, 0.0f);
 	float3 LastBoneBindPosition = BoneData.BindPosePosition;
 
-	float SliceAngle = 2.0f * PI / DYNAMIC_WIND_DIRECTIONALITY_SLICES;
+	float SliceAngle = 2.0f * PI / float(DYNAMIC_WIND_DIRECTIONALITY_SLICES);
 
 	for (uint CurrentBoneDataAddress = BoneDataAddress, ParentBoneIndex = SkeletonBoneIndex; ParentBoneIndex != DYNAMIC_WIND_INVALID_BONE_INDEX;)
 	{
 		const FDynamicWindBoneData CurrentBoneData = BoneDataBuffer.Load<FDynamicWindBoneData>(CurrentBoneDataAddress);
 
 		// === ROTATION AXIS CALCULATIONS ========================================================================================================
-		const float3 SectionWindDirection = QuatRotateVector(QuatConjugate(QuatFromAxisAngle(float3(0.0f, 0.0f, 1.0f), Header.BlockAnimIndex * SliceAngle)), WindDirection);
+		const float3 SectionWindDirection = QuatRotateVector(QuatConjugate(QuatFromAxisAngle(float3(0.0f, 0.0f, 1.0f), Header.BlockDirectionalityIndex * SliceAngle)), WindDirection);
 		const float3 AdjustedBoneForward = QuatRotateVector(CurrentBoneData.BindPoseRotation, float3(1.0f, 0.0f, 0.0f));
 			
 		// Prevent error when the bone forward and wind direction are collinear
@@ -169,7 +166,7 @@ void WindEvalCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInde
 		const float HeightGrad = saturate(CurrentBoneData.BindPosePosition.z / SkeletonData.SkeletonHeight);
 		// RandBBSfloat(0) returns 0, which result in an uniform rotation for all branches
 		// SkeletonDataIndex is 0 for the first registered skeleton, hence the +1
-		const float RandomValue = RandBBSfloat(((Header.SkeletonDataIndex << 8) | Header.BlockAnimIndex) + 1);
+		const float RandomValue = RandBBSfloat(((Header.SkeletonDataIndex << 8) | Header.BlockDirectionalityIndex) + 1);
 			
 		float GustSpeed = lerp(DYNAMIC_WIND_GUST_SPEED_MIN, DYNAMIC_WIND_GUST_SPEED_MAX, WindSpeed / 100.0f);
 		float GustStrength = RampStrength(WindSpeed / 100.0f);

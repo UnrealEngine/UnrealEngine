@@ -9,6 +9,7 @@
 #include "TransformProviderData.generated.h"
 
 struct FRenderBounds;
+struct FSkinnedMeshInstanceData;
 class FSkinningSceneExtensionProxy;
 class FSceneInterface;
 class FRHICommandListBase;
@@ -67,6 +68,11 @@ public:
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const
 	{
 		return false;
+	}
+
+	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
+	{
+		return 0u;
 	}
 
 	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)

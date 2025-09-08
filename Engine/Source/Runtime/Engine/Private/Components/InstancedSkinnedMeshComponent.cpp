@@ -374,7 +374,7 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 	const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
 	const bool bValidTransformProvider = !bForceRefPose && TransformProvider != nullptr && TransformProvider->IsEnabled();
 
-	const uint32 UniqueAnimationCount = TransformProvider ? TransformProvider->GetUniqueAnimationCount() : 1;
+	const FTransform& ComponentTransform = GetComponentTransform();
 
 	Flags.bHasPerInstanceHierarchyOffset = false;
 	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
@@ -402,17 +402,18 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 		ChangeSet.GetSkinningDataWriter().Gather(
 			[&](int32 InstanceIndex) -> uint32 
 			{
-				const uint32 AnimationIndex = InstanceData[InstanceIndex].AnimationIndex;
-				if (bValidTransformProvider && AnimationIndex < UniqueAnimationCount)
+				if (bValidTransformProvider)
 				{
-					return AnimationIndex * 2u;
+					check(InstanceData.IsValidIndex(InstanceIndex));
+					const FSkinnedMeshInstanceData& Instance = InstanceData[InstanceIndex];
+					return TransformProvider->GetSkinningDataOffset(InstanceIndex, ComponentTransform, Instance);
 				}
 
 				return 0u;
 			});
 
 		ChangeSet.GetLocalBoundsWriter().Gather(
-			[&](int32 InstanceIndex) -> FRenderBounds 
+			[&](int32 InstanceIndex) -> FRenderBounds
 			{
 				const uint32 AnimationIndex = InstanceData[InstanceIndex].AnimationIndex;
 				if (bValidTransformProvider && Flags.bHasPerInstanceLocalBounds)
@@ -437,8 +438,6 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 		ChangeSet.SetEditorData(HitProxies, SelectedInstances);
 	}
 #endif
-
-
 	};
 
 	return ComponentDesc;
