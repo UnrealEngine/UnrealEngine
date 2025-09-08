@@ -168,6 +168,7 @@ public:
 #endif // WITH_EDITOR
 
 protected:
+	/** Name of the target layer to affect. */
 	UPROPERTY(EditAnywhere, Category = WeightPatch)
 	FName WeightmapLayerName;
 
@@ -182,28 +183,28 @@ protected:
 	TObjectPtr<UTexture> TextureAsset = nullptr;
 
 	/** Not directly settable via detail panel- for display/debugging purposes only. */
-	UPROPERTY(VisibleAnywhere, Category = WeightPatch, Instanced, AdvancedDisplay)
+	UPROPERTY(VisibleAnywhere, Category = WeightPatch, Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data"))
 	TObjectPtr<ULandscapeWeightTextureBackedRenderTarget> InternalData = nullptr;
 
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditConditionHides, EditCondition = "false"))
 	ELandscapeTexturePatchSourceMode SourceMode = ELandscapeTexturePatchSourceMode::None;
 
-	/**
-	 * How the heightmap of the patch is stored.
-	 */
+	/** How the weightmap of the patch is stored. */
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (DisplayName = "Source Mode"))
 	ELandscapeTexturePatchSourceMode DetailPanelSourceMode = ELandscapeTexturePatchSourceMode::None;
 
-	//~ We could refactor things such that we always have an InternalData pointer, even when we use
-	//~ a texture asset, and then we could use the boolean inside that instead (which needs to be there
-	//~ so that we know how many channels we need). Not clear whether that will be any cleaner though.
+	/**
+	 * When true, texture alpha channel will be used when applying the weight patch. Note that the source data needs to
+	 * have an alpha channel for this to have an effect.
+	 */
 	UPROPERTY(EditAnywhere, Category = WeightPatch)
 	bool bUseAlphaChannel = false;
 
-	// Can't make TOptional a UPROPERTY, hence these two.
-	UPROPERTY(EditAnywhere, Category = WeightPatch)
+	/** Allows to override the patch component's own blend node */
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (InlineEditConditionToggle))
 	bool bOverrideBlendMode = false;
-	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditConditionHides, EditCondition = "bOverrideBlendMode"))
+	/** Determines how the patch is combined with the previous state of the landscape (overrides the patch component's own blend node). */
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditCondition = "bOverrideBlendMode"))
 	ELandscapeTexturePatchBlendMode OverrideBlendMode = ELandscapeTexturePatchBlendMode::AlphaBlend;
 
 	// TODO: We could support having different per-layer falloff modes and falloff amounts as well, as
@@ -228,16 +229,13 @@ class ULandscapeTexturePatch : public ULandscapePatchComponent
 public:
 
 #if WITH_EDITOR
-	using FEditLayerTargetTypeState = UE::Landscape::EditLayers::FEditLayerTargetTypeState;
-	using FEditLayerRenderItem = UE::Landscape::EditLayers::FEditLayerRenderItem;
-
 	// ILandscapeEditLayerRenderer, via ULandscapePatchComponent
 	LANDSCAPEPATCH_API virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-		FEditLayerTargetTypeState& OutSupportedTargetTypeState,
-		FEditLayerTargetTypeState& OutEnabledTargetTypeState,
-		TArray<TBitArray<>>& OutTargetLayerGroups) const override;
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState,
+		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState,
+		TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const override;
 	LANDSCAPEPATCH_API virtual FString GetEditLayerRendererDebugName() const override;
-	LANDSCAPEPATCH_API virtual TArray<FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
+	LANDSCAPEPATCH_API virtual TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
 	LANDSCAPEPATCH_API virtual UE::Landscape::EditLayers::ERenderFlags GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
 	LANDSCAPEPATCH_API virtual bool CanGroupRenderLayerWith(TScriptInterface<ILandscapeEditLayerRenderer> InOtherRenderer) const override;
 	LANDSCAPEPATCH_API virtual bool RenderLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) override;
@@ -318,6 +316,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch, meta = (ResolutionMultiplier = "1.0"))
 	LANDSCAPEPATCH_API virtual UPARAM(DisplayName = "Success") bool GetInitResolutionFromLandscape(float ResolutionMultiplier, FVector2D& ResolutionOut) const;
 
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API float GetFalloff() const { return Falloff; }
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	void SetFalloff(float FalloffIn) 
@@ -330,6 +330,9 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API ELandscapeTexturePatchFalloffMode GetFalloffMode() const { return FalloffMode; }
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	void SetFalloffMode(ELandscapeTexturePatchFalloffMode FalloffModeIn) 
 	{
 		if (FalloffMode != FalloffModeIn)
@@ -338,6 +341,9 @@ public:
 			FalloffMode = FalloffModeIn;
 		}
 	}
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API ELandscapeTexturePatchBlendMode GetBlendMode() const { return BlendMode; }
 
 	/**
 	 * Determines how the height patch is blended into the existing terrain.
@@ -521,6 +527,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (UIMin = "0", ClampMin = "0"))
 	FVector2D UnscaledPatchCoverage = FVector2D(2000, 2000);
 
+	/** Determines how the patch is combined with the previous state of the landscape. */
 	UPROPERTY(EditAnywhere, Category = Settings)
 	ELandscapeTexturePatchBlendMode BlendMode = ELandscapeTexturePatchBlendMode::AlphaBlend;
 
@@ -551,7 +558,7 @@ protected:
 	ELandscapeTexturePatchSourceMode DetailPanelHeightSourceMode = ELandscapeTexturePatchSourceMode::None;
 
 	/** Not directly settable via detail panel- for display/debugging purposes only. */
-	UPROPERTY(VisibleAnywhere, Category = HeightPatch, Instanced)
+	UPROPERTY(VisibleAnywhere, Category = HeightPatch, Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data"))
 	TObjectPtr<ULandscapeHeightTextureBackedRenderTarget> HeightInternalData = nullptr;
 
 	/**

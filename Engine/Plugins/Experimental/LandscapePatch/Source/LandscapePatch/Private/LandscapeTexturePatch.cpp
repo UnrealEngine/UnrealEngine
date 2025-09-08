@@ -7,6 +7,7 @@
 #include "Landscape.h"
 #include "LandscapeDataAccess.h"
 #include "LandscapeEditLayerMergeRenderContext.h"
+#include "LandscapeEditLayerTargetTypeState.h"
 #include "LandscapeEditResourcesSubsystem.h" // ULandscapeScratchRenderTarget
 #include "LandscapePatchLogging.h"
 #include "LandscapePatchManager.h"
@@ -1464,7 +1465,7 @@ void ULandscapeTexturePatch::SnapToLandscape()
 	double PatchExtentY = PatchScale.Y * UnscaledPatchCoverage.Y;
 	if (Num90DegreeRotations % 2)
 	{
-		// Relative to the landscape, our lenght and width are backwards...
+		// Relative to the landscape, our length and width are backwards...
 		Swap(PatchExtentX, PatchExtentY);
 	}
 
@@ -2206,8 +2207,8 @@ void ULandscapeTexturePatch::SetEditVisibilityLayer(const FName& InWeightmapLaye
 
 #if WITH_EDITOR
 void ULandscapeTexturePatch::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-	FEditLayerTargetTypeState& OutSupported, FEditLayerTargetTypeState& OutEnabled,
-	TArray<TBitArray<>>& OutTargetLayerGroups) const
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupported, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabled,
+	TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const
 {
 	if (InMergeContext->IsHeightmapMerge())
 	{
@@ -2234,6 +2235,9 @@ void ULandscapeTexturePatch::GetRendererStateInfo(const UE::Landscape::EditLayer
 				}
 			}
 		}
+
+		// Build the target layer groups for this step. Since we use the generic blend, we can use BuildGenericBlendTargetLayerGroups
+		OutTargetLayerGroups = InMergeContext->BuildGenericBlendTargetLayerGroups(OutSupported.GetActiveWeightmapBitIndices());
 	}
 
 	if (IsEnabled())

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeEditLayerTargetTypeState.h"
+#include "LandscapeEditLayerTargetLayerGroup.h"
 #include "UObject/ScriptInterface.h"
 
 
@@ -155,7 +156,7 @@ public:
 	/** Returns the target layer groups associated with this renderer. A target layer group is a set of target layers (weightmaps) that depend on one another in order to produce the output target layers.
 	 This allows to implement "horizontal blending", where weightmaps can be blended with one another at each step of the landscape edit layers merge algorithm */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	TArray<TBitArray<>> GetTargetLayerGroups() const { return TargetLayerGroups; }
+	TArray<FTargetLayerGroup> GetTargetLayerGroups() const { return TargetLayerGroups; }
 
 private:
 	void UpdateActiveTargetTypeState();
@@ -184,7 +185,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	/* List of groups of target layers that this renderer requires to be rendered together. All target layers listed in SupportedTargetTypeState must belong to 1 (and 1 only) target layer group.
 	 *  Each target layer group is a bit array for which each bit corresponds to an entry in FMergeContext's AllTargetLayerNames
 	 */
-	TArray<TBitArray<>> TargetLayerGroups;
+	TArray<FTargetLayerGroup> TargetLayerGroups;
 };
 
 #endif // WITH_EDITOR

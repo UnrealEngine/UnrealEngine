@@ -144,10 +144,10 @@ void FWorldTileCollectionModel::UnloadLevels(const FLevelModelList& InLevelList)
 
 		// We need to unload all children of an dirty tiles,
 		// to make sure that relative positions will be correct after parent tile information is discarded
-		struct FHierachyCollector : public FLevelModelVisitor
+		struct FHierarchyCollector : public FLevelModelVisitor
 		{
 			FLevelModelList& DirtyHierarchy;
-			FHierachyCollector(FLevelModelList& LevelToUnload) : DirtyHierarchy(LevelToUnload) {}
+			FHierarchyCollector(FLevelModelList& LevelToUnload) : DirtyHierarchy(LevelToUnload) {}
 
 			virtual void Visit(FLevelModel& Item) override
 			{
@@ -155,14 +155,14 @@ void FWorldTileCollectionModel::UnloadLevels(const FLevelModelList& InLevelList)
 			}
 		};
 
-		FHierachyCollector HierachyCollector(LevelsToUnload);
+		FHierarchyCollector HierarchyCollector(LevelsToUnload);
 
 		for (TSharedPtr<FLevelModel> LevelModel : InLevelList)
 		{
 			ULevel* Level = LevelModel->GetLevelObject();
 			if (Level && Level->GetOutermost()->IsDirty())
 			{
-				LevelModel->Accept(HierachyCollector);
+				LevelModel->Accept(HierarchyCollector);
 			}
 		}
 	}
@@ -1590,8 +1590,7 @@ static void SetupLandscapeImportLayers(const FTiledLandscapeImportSettings& InIm
 		}
 
 		LayerImportInfo.LayerInfo = GetLandscapeLayerInfoObject(LayerImportInfo.LayerName, ContentPath);
-		LayerImportInfo.LayerInfo->Modify();
-		LayerImportInfo.LayerInfo->bNoWeightBlend = LayerSettings.bNoBlendWeight;
+		LayerImportInfo.LayerInfo->SetBlendMethod(LayerSettings.bNoBlendWeight ? ELandscapeTargetLayerBlendMethod::None : ELandscapeTargetLayerBlendMethod::FinalWeightBlending, /*bInModify = */true);
 
 		OutLayerInfo.Add(LayerImportInfo);
 	}

@@ -6,6 +6,7 @@
 #include "Landscape.h"
 #include "LandscapeInfo.h"
 #include "LandscapeLayerInfoObject.h"
+#include "LandscapeEditLayerTargetLayerGroup.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 
 namespace UE::Landscape::EditLayers
@@ -56,6 +57,9 @@ FMergeContext::FMergeContext(ALandscape* InLandscape, bool bInIsHeightmapMerge, 
 			ValidTargetLayerBitIndices.Add(true);
 		}
 		check(VisibilityTargetLayerIndex != INDEX_NONE);
+
+		// Now that we have all valid target layers ready, analyze them to prepare the target layer groups as they are declared within the layer infos : 
+		FinalizeTargetLayerGroupsPerBlendingMethod();
 
 		VisibilityTargetLayerMask = TBitArray<>(false, AllTargetLayerNames.Num());
 		VisibilityTargetLayerMask[VisibilityTargetLayerIndex] = true;
@@ -217,6 +221,85 @@ void FMergeContext::ForEachValidTargetLayer(TFunctionRef<bool(int32 /*InTargetLa
 TBitArray<> FMergeContext::BuildTargetLayerBitIndices(bool bInBitValue) const
 {
 	return TBitArray<>(bInBitValue, AllTargetLayerNames.Num());
+}
+
+TArray<FTargetLayerGroup> FMergeContext::BuildGenericBlendTargetLayerGroups(const TBitArray<>& InTargetLayerBitIndices) const
+{
+	// Only ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending is applied per renderer, so we only need to retrieve the target layer groups
+	//  for the specified target layers and trim them of all other target layers
+	const TArray<FTargetLayerGroup>& SourceTargetLayerGroups = TargetLayerGroupsPerBlendingMethod[static_cast<int32>(ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending)];
+
+	// First, intersect our layer groups with the specified target layers 
+	TArray<FTargetLayerGroup> FilteredTargetLayerGroups;
+	FilteredTargetLayerGroups.Reserve(SourceTargetLayerGroups.Num());
+	Algo::Transform(SourceTargetLayerGroups, FilteredTargetLayerGroups, [&InTargetLayerBitIndices](const FTargetLayerGroup& InTargetLayerGroup)
+		{
+			return FTargetLayerGroup(InTargetLayerGroup.GetName(), TBitArray<>::BitwiseAND(InTargetLayerGroup.GetWeightmapTargetLayerBitIndices(), InTargetLayerBitIndices, EBitwiseOperatorFlags::MinSize));
+		});
+	
+	// Then remove all those that are now empty : 
+	FilteredTargetLayerGroups.RemoveAllSwap([](const FTargetLayerGroup& InTargetLayerGroup) { return !InTargetLayerGroup.GetWeightmapTargetLayerBitIndices().Contains(true); });
+
+	return FilteredTargetLayerGroups;
+}
+
+void FMergeContext::FinalizeTargetLayerGroupsPerBlendingMethod()
+{
+	for (int32 Index = 0; Index < static_cast<int32>(ELandscapeTargetLayerBlendMethod::Count); ++Index)
+	{
+		TargetLayerGroupsPerBlendingMethod[Index] = GatherTargetLayerGroupsForBlendMethod(static_cast<ELandscapeTargetLayerBlendMethod>(Index));
+	}
+}
+
+TArray<FTargetLayerGroup> FMergeContext::GatherTargetLayerGroupsForBlendMethod(ELandscapeTargetLayerBlendMethod InBlendMethod) const
+{
+	TArray<FTargetLayerGroup> TargetLayerGroups;
+	switch (InBlendMethod)
+	{
+	case ELandscapeTargetLayerBlendMethod::None:
+	{
+		// Returning an empty layer group list for the no weight-blending case is fine because it will be treated as N independent layer groups (each with a single target layer)
+	}
+	break;
+	case ELandscapeTargetLayerBlendMethod::FinalWeightBlending:
+	{
+		TBitArray<> WeightBlendedWeightmapLayerBitIndices = BuildTargetLayerBitIndices(/*bInBitValue = */false);
+		ForEachValidTargetLayer(
+			[&WeightBlendedWeightmapLayerBitIndices](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+			{
+				check(InWeightmapLayerInfo != nullptr);
+				WeightBlendedWeightmapLayerBitIndices[InTargetLayerIndex] = (InWeightmapLayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
+				return true;
+			});
+		static const FName FinalWeightBlendingLayerGroupName(TEXT("FinalWeightBlendingLayerGroup"));
+		TargetLayerGroups.Emplace(FinalWeightBlendingLayerGroupName, WeightBlendedWeightmapLayerBitIndices);
+	}
+	break;
+	case ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending:
+	{
+		// Find all ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending layers and segregate them by blend group :
+		TMap<FName, TBitArray<>> TargetLayerGroupsMap;
+		const TBitArray<> DefaultTargetLayerBitIndices = BuildTargetLayerBitIndices(/*bInBitValue = */false);
+		ForEachValidTargetLayer(
+			[&TargetLayerGroupsMap, &DefaultTargetLayerBitIndices](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+			{
+				check(InWeightmapLayerInfo != nullptr);
+				if (InWeightmapLayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending)
+				{
+					TBitArray<>& TargetLayerGroup = TargetLayerGroupsMap.FindOrAdd(InWeightmapLayerInfo->GetBlendGroup(), DefaultTargetLayerBitIndices);
+					TargetLayerGroup[InTargetLayerIndex] = true;
+				}
+				return true;
+			});
+
+		Algo::Transform(TargetLayerGroupsMap, TargetLayerGroups, [](const TPair<FName, TBitArray<>>& InTargetLayerGroupPair) { return FTargetLayerGroup(InTargetLayerGroupPair.Key, InTargetLayerGroupPair.Value); });
+	}
+	break;
+	default:
+		check(false);
+	}
+
+	return TargetLayerGroups;
 }
 
 #endif // WITH_EDITOR

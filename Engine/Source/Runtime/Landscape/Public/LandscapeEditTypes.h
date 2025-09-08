@@ -34,6 +34,14 @@ enum class ELandscapeToolTargetTypeFlags : uint8
 };
 ENUM_CLASS_FLAGS(ELandscapeToolTargetTypeFlags);
 
+UENUM()
+enum class ELandscapeTargetLayerBlendMethod : uint8
+{
+	None = 0 UMETA(DisplayName = "No Weight Blending", Tooltip = "The target layer's weight is unaffected by other target layers."),
+	FinalWeightBlending UMETA(DisplayName = "Weight Blending (Legacy)", Tooltip = "The target layer's weight is adjusted against the weights of the other (legacy) weight-blended target layers such that their sum is 0. Doesn't work well when combined with edit layers, as this (horizontal) blend is only applied at the end of the edit layers (vertical) blending."),
+	PremultipliedAlphaBlending UMETA(DisplayName = "Advanced Weight Blending", Tooltip = "The target layer's weight is adjusted against the weights of the other advanced weight-blended target layers such that their sum is 0. Takes into account edit layers : the blending is applied at each edit layer, such that the target layer's weight will always be weight-blended but will also retain its relative weight against other edit layers underneath."),
+	Count UMETA(Hidden), // Only the elements above actually count as proper target types
+};
 
 namespace UE::Landscape
 {

@@ -73,6 +73,7 @@ enum class EWeightmapTargetLayerFlags : uint32
 	IsVisibilityLayer = (1 << 0), // This target layer is the visibility layer
 	IsWeightBlended = (1 << 1), // Blend the target layer's value with all the other target layers weights
 	Skip = (1 << 2), // This layer should be skipped from blending because it has not been rendered in this batch
+	IsPremultipliedAlphaWeightBlended = (1 << 3), // Blend the target layer's weight with other target layers' weights of the same target layer blend group, using the premultiplied alpha blend formula
 
 	None = 0
 };
@@ -81,10 +82,20 @@ ENUM_CLASS_FLAGS(EWeightmapTargetLayerFlags);
 
 // ----------------------------------------------------------------------------------
 
-// Must match FWeightmapTargetLayerInfo in LandscapeEditLayersWeightmaps.usf
-struct FWeightmapTargetLayerInfo
+// Must match FFinalWeightBlendingTargetLayerInfo in LandscapeEditLayersWeightmaps.usf
+struct FFinalWeightBlendingTargetLayerInfo
 {
 	EWeightmapTargetLayerFlags Flags = EWeightmapTargetLayerFlags::None; // Additional info about this target layer
+};
+
+
+// ----------------------------------------------------------------------------------
+
+// Must match FMergeEditLayerTargetLayerInfo in LandscapeEditLayersWeightmaps.usf
+struct FMergeEditLayerTargetLayerInfo
+{
+	EWeightmapTargetLayerFlags Flags = EWeightmapTargetLayerFlags::None; // Additional info about this target layer
+	int32 BlendGroupIndex = INDEX_NONE; // Defines the target layer blend group that this target layer belongs to in this blend operation. -1 if not applicable
 };
 
 

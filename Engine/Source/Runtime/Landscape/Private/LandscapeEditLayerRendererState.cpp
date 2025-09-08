@@ -41,14 +41,15 @@ FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeCon
 	InMergeContext->ForEachTargetLayer(SupportedTargetTypeState.GetActiveWeightmapBitIndices(),
 		[InMergeContext, InRenderer, this](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 		{
-			const int32 TargetLayerGroupCount = Algo::CountIf(TargetLayerGroups, [InTargetLayerIndex](const TBitArray<>& InTargetLayerGroup) { return InTargetLayerGroup[InTargetLayerIndex]; });
+			const int32 TargetLayerGroupCount = Algo::CountIf(TargetLayerGroups, [InTargetLayerIndex](const FTargetLayerGroup& InTargetLayerGroup) { return InTargetLayerGroup.GetWeightmapTargetLayerBitIndices()[InTargetLayerIndex]; });
 			checkf(TargetLayerGroupCount < 2, TEXT("Target layer %s belongs to more than 1 target layer group in edit layer renderer %s. This is forbidden: in the end, it must belong to 1 and 1 only."),
 				*InTargetLayerName.ToString(), *InRenderer->GetEditLayerRendererDebugName());
 			if (TargetLayerGroupCount == 0)
 			{
-				TBitArray<> TargetLayerGroup = InMergeContext->BuildTargetLayerBitIndices(false);
-				TargetLayerGroup[InTargetLayerIndex] = true;
-				TargetLayerGroups.Add(TargetLayerGroup);
+				static const FName SoloTargetLayerGroupName(TEXT("SoloTargetLayerGroup"));
+				TBitArray<> TargetLayerGroupBitIndices = InMergeContext->BuildTargetLayerBitIndices(false);
+				TargetLayerGroupBitIndices[InTargetLayerIndex] = true;
+				TargetLayerGroups.Add(FTargetLayerGroup(SoloTargetLayerGroupName, TargetLayerGroupBitIndices));
 			}
 			return true;
 		});

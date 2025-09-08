@@ -577,6 +577,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool GetIsPendingEditLayerConversion() const;
 	void SetIsPendingEditLayerConversion(bool bInPendingEditLayerConversion);
 
+	UE_INTERNAL LANDSCAPE_API ELandscapeEditLayersMergeMode GetEditLayersMergeMode() const;
+
 private:
 	FLandscapeLayer* GetLayerInternal(int32 InLayerIndex);
 	void OnLayerCreatedInternal(ULandscapeEditLayerBase* EditLayer);
@@ -584,7 +586,6 @@ private:
 
 	bool SupportsEditLayersLocalMerge();
 
-	ELandscapeEditLayersMergeMode GetEditLayersMergeMode() const;
 	bool CreateLayersRenderingResource(bool bInForceLayerResourceReset);
 	void PrepareEditLayersLocalMergeResources();
 	void UpdateLayersContent(bool bInWaitForStreaming = false, bool bInSkipMonitorLandscapeEdModeChanges = false, bool bIntermediateRender = false, bool bFlushRender = false);

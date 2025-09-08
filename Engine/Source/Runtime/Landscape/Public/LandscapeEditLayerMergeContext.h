@@ -13,6 +13,10 @@ class ALandscape;
 class ULandscapeInfo;
 class ULandscapeLayerInfoObject;
 
+namespace UE::Landscape::EditLayers
+{
+	class FTargetLayerGroup;
+} // namespace UE::Landscape::EditLayers
 
 // ----------------------------------------------------------------------------------
 
@@ -28,6 +32,8 @@ class FMergeContext
 {
 public:
 	friend ALandscape;
+
+	using FTargetLayerGroupsPerBlendingMethod = TStaticArray<TArray<FTargetLayerGroup>, static_cast<uint8>(ELandscapeTargetLayerBlendMethod::Count)>;
 
 	FMergeContext(ALandscape* InLandscape, bool bInIsHeightmapMerge, bool bInSkipProceduralRenderers);
 	virtual ~FMergeContext() = default;
@@ -208,6 +214,20 @@ public:
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TBitArray<> BuildTargetLayerBitIndices(bool bInBitValue) const;
 
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API const FTargetLayerGroupsPerBlendingMethod& GetTargetLayerGroupsPerBlendingMethod() const { return TargetLayerGroupsPerBlendingMethod; }
+
+	/** 
+	 * Return the target layer groups for the renderers performing the generic blend. This concerns only the blend methods that are applied per renderer
+	 * @param InTargetLayerBitIndices bit mask of the target layers that are concerned by this blend
+	 */
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API TArray<FTargetLayerGroup> BuildGenericBlendTargetLayerGroups(const TBitArray<>& InTargetLayerBitIndices) const;
+
+private:
+	void FinalizeTargetLayerGroupsPerBlendingMethod();
+	TArray<FTargetLayerGroup> GatherTargetLayerGroupsForBlendMethod(ELandscapeTargetLayerBlendMethod InBlendMethod) const;
+
 protected:
 	// COMMENT [jonathan.bard] : purposefully don't use ELandscapeToolTargetType here as ELandscapeToolTargetType::Weightmap and ELandscapeToolTargetType::Visibility have to be processed together (because of weightmap packing, 
 	//  which means a visibility weightmap could be another channel of a texture which contains weightmap up to 3 other weightmaps, so we have to resolve the 4 channels altogether). 
@@ -240,6 +260,9 @@ protected:
 
 	/** List of valid target layers. If a target layer name is present here, it's because it has a valid landscape layer info object. Each bit in that bit array corresponds to an entry in AllTargetLayerNames */
 	TBitArray<> ValidTargetLayerBitIndices;
+
+	/** Contains the list of target layer groups for each weight-blending method as defined by the landscape layer info objects */
+	FTargetLayerGroupsPerBlendingMethod TargetLayerGroupsPerBlendingMethod;
 
 	// Index of the visibility layer in AllTargetLayerNames (always valid for weightmap merges)
 	int32 VisibilityTargetLayerIndex = INDEX_NONE;

@@ -78,6 +78,17 @@ float GetFalloffAlpha(float FalloffWorldMargin, float2 PatchWorldDimensions, flo
 	
 	return Alpha;
 }
+
+float4 SamplePatchTexture(Texture2D<float4> InPatchTexture, SamplerState InPatchTextureSampler, float2 InPatchUVCoordinates)
+{
+	float4 TextureSample = 0.0f;
+	// We could have used a AM_Border sampler with a border color of 0, but this is not supported on all plaforms : 
+	if (all(InPatchUVCoordinates >= 0.0f) && all(InPatchUVCoordinates <= 1.0f))
+	{
+		TextureSample = InPatchTexture.Sample(InPatchTextureSampler, InPatchUVCoordinates);
+	}
+	return TextureSample;
+}
 #endif // APPLY_HEIGHT_PATCH || APPLY_WEIGHT_PATCH
 
 #if APPLY_HEIGHT_PATCH
@@ -131,7 +142,7 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	float2 HeightmapToPatchTranslate = InHeightmapToPatch._m03_m13;
 	
 	float2 PatchUVCoordinates = mul(HeightmapToPatchRotateScale, SVPos.xy) + HeightmapToPatchTranslate;
-	float4 PatchSampledValue = InHeightPatch.Sample(InHeightPatchSampler, PatchUVCoordinates);
+	float4 PatchSampledValue = SamplePatchTexture(InHeightPatch, InHeightPatchSampler, PatchUVCoordinates);
 	float PatchStoredHeight = bInputIsPackedHeight ? UnpackHeight(PatchSampledValue.xy) : PatchSampledValue.x;
 	
 	float PatchSignedHeight = InHeightScale * (PatchStoredHeight - InZeroInEncoding) + InHeightOffset;
@@ -268,7 +279,7 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	float2 WeightmapToPatchTranslate = InWeightmapToPatch._m03_m13;
 	
 	float2 PatchUVCoordinates = mul(WeightmapToPatchRotateScale, SVPos.xy) + WeightmapToPatchTranslate;
-	float4 PatchSampledValue = InWeightPatch.Sample(InWeightPatchSampler, PatchUVCoordinates);
+	float4 PatchSampledValue = SamplePatchTexture(InWeightPatch, InWeightPatchSampler, PatchUVCoordinates);
 	float PatchWeight = PatchSampledValue.x;
 	
 #if PERFORM_BLENDING

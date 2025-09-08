@@ -16,6 +16,8 @@ bool FApplyLandscapeTextureHeightPatchPSBase::ShouldCompilePermutation(const FGl
 
 void FApplyLandscapeTextureHeightPatchPSBase::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 	OutEnvironment.SetDefine(TEXT("APPLY_HEIGHT_PATCH"), 1);
 
 	// Make our flag choices match in the shader.
@@ -36,6 +38,8 @@ bool FOffsetHeightmapPS::ShouldCompilePermutation(const FGlobalShaderPermutation
 
 void FOffsetHeightmapPS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 	OutEnvironment.SetDefine(TEXT("OFFSET_HEIGHT_PATCH"), 1);
 }
 
@@ -62,6 +66,8 @@ bool FSimpleTextureCopyPS::ShouldCompilePermutation(const FGlobalShaderPermutati
 
 void FSimpleTextureCopyPS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 	OutEnvironment.SetDefine(TEXT("SIMPLE_TEXTURE_COPY"), 1);
 }
 
@@ -95,6 +101,8 @@ bool FConvertToNativeLandscapePatchPS::ShouldCompilePermutation(const FGlobalSha
 
 void FConvertToNativeLandscapePatchPS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 	OutEnvironment.SetDefine(TEXT("CONVERT_TO_NATIVE_LANDSCAPE_PATCH"), 1);
 }
 
@@ -130,6 +138,8 @@ bool FConvertBackFromNativeLandscapePatchPS::ShouldCompilePermutation(const FGlo
 
 void FConvertBackFromNativeLandscapePatchPS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 	OutEnvironment.SetDefine(TEXT("CONVERT_BACK_FROM_NATIVE_LANDSCAPE_PATCH"), 1);
 }
 
@@ -165,6 +175,8 @@ bool FApplyLandscapeTextureWeightPatchPSBase::ShouldCompilePermutation(const FGl
 
 void FApplyLandscapeTextureWeightPatchPSBase::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 	OutEnvironment.SetDefine(TEXT("APPLY_WEIGHT_PATCH"), 1);
 
 	// Make our flag choices match in the shader.
@@ -184,6 +196,8 @@ bool FReinitializeLandscapePatchPS::ShouldCompilePermutation(const FGlobalShader
 
 void FReinitializeLandscapePatchPS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 	OutEnvironment.SetDefine(TEXT("REINITIALIZE_PATCH"), 1);
 }
 

@@ -69680,6 +69680,7 @@
     <File Name="Engine/Content/Editor/Slate/Icons/icon_landscape_40x.png" Hash="5600fb047746a7b744d357c4de0332ed444237d6" />
     <File Name="Engine/Content/Editor/Slate/Icons/icon_landscape_sort_alphabetical.png" Hash="07800ddff4b22deb1c589acaf9a6292122365320" />
     <File Name="Engine/Content/Editor/Slate/Icons/icon_landscape_sort_base.png" Hash="0151201eac10ff2340918cae81b01ecbab9a5e72" />
+    <File Name="Engine/Content/Editor/Slate/Icons/icon_landscape_sort_byblendmethod.png" Hash="07800ddff4b22deb1c589acaf9a6292122365320" />
     <File Name="Engine/Content/Editor/Slate/Icons/icon_landscape_sort_custom.png" Hash="764494c1f06847913eeae1d76ed2620e57cd176a" />
     <File Name="Engine/Content/Editor/Slate/Icons/icon_layer_not_visible.png" Hash="4163ca0d6b7fd8775fb3f64d5e7c443f8f35b835" />
     <File Name="Engine/Content/Editor/Slate/Icons/icon_layer_not_visible_16x.png" Hash="6729e1bbac2fd9555aadbc512bba0f83c9a71691" />
