@@ -24,7 +24,6 @@
 #include "UI/SMetaHumanIdentityPromotedFramesEditor.h"
 #include "UI/SMetaHumanIdentityOutliner.h"
 #include "UI/MetaHumanIdentityViewportClient.h"
-#include "UI/SMetaHumanAuthenticationMenuButton.h"
 
 #include "SMetaHumanEditorViewport.h"
 
@@ -811,18 +810,6 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 							);
 						}
 
-						FToolMenuSection& AccountSection = InMenu->AddSection(TEXT("Authentication"));
-						{
-							AccountSection.AddEntry
-							(
-								FToolMenuEntry::InitWidget
-								(
-									TEXT("AuthenticationMenuButton"),
-									SNew(SMetaHumanAuthenticationMenuButton),
-									LOCTEXT("AuthenticationMenuButton_Label", "Authentication Menu")
-								)
-							);
-						}
 					}
 				})
 			);
