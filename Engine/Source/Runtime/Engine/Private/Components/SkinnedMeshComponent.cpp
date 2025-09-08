@@ -612,8 +612,8 @@ FPrimitiveSceneProxy* USkinnedMeshComponent::CreateSceneProxy()
 		{
 			if (MeshObject->IsNaniteMesh())
 			{
-				const FSkeletalMeshObjectNanite* NaniteMeshObject = static_cast<const FSkeletalMeshObjectNanite*>(MeshObject);
-				Result = ::new Nanite::FSkinnedSceneProxy(NaniteMeshObject->GetMaterials(), this, SkelMeshRenderData);
+				check(MeshObject->GetNaniteMaterials());
+				Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), this, SkelMeshRenderData);
 			}
 			else
 			{
