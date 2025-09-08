@@ -1,6 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#pragma once
-
 #include "AIAssistantConsole.h"
 
 #include "Async/UniqueLock.h"
