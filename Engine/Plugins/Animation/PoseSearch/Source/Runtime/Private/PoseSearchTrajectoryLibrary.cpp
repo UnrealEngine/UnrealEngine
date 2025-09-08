@@ -277,8 +277,7 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
                                                                   FVector CurrentPosition,
                                                                   FVector CurrentVelocity,
                                                                   const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-                                                                  float DeltaTime,
-                                                                  float CurrentTime)
+                                                                  float DeltaTime)
 {
 	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
 	if (NumHistorySamples > 0)
@@ -303,9 +302,9 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
 			}
 
 			// Adding a new history record
-			// Note we add current frame at delta time in the future since t = 0 should be the previous frame
-			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = CurrentTime;
-			Trajectory.Samples[NumHistorySamples - 1].Position = CurrentPosition;
+			// Copy over the last frame's current transform (stored at i == NumHistorySamples) into a sample at t = 0
+			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = 0.0f;
+			Trajectory.Samples[NumHistorySamples - 1].Position = Trajectory.Samples[NumHistorySamples].Position;
 			Trajectory.Samples[NumHistorySamples - 1].Facing = Trajectory.Samples[NumHistorySamples].Facing;
 		}
 		else
@@ -322,11 +321,8 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
 }
 
 void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(FTransformTrajectory& Trajectory,
-                                                            FVector CurrentPosition,
-                                                            FQuat CurrentRotation,
                                                             const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-                                                            float DeltaTime,
-                                                            float CurrentTime)
+                                                            float DeltaTime)
 {
 	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
 	if (NumHistorySamples > 0)
@@ -347,9 +343,9 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(FTransformTrajectory
 
 			// Adding a new history record
 			// Note we add current frame at delta time in the future since t = 0 should be the previous frame
-			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = CurrentTime;
-			Trajectory.Samples[NumHistorySamples - 1].Position = CurrentPosition;
-			Trajectory.Samples[NumHistorySamples - 1].Facing = CurrentRotation;
+			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = 0.0f;
+			Trajectory.Samples[NumHistorySamples - 1].Position = Trajectory.Samples[NumHistorySamples].Position;
+			Trajectory.Samples[NumHistorySamples - 1].Facing = Trajectory.Samples[NumHistorySamples].Facing;
 		}
 		else
 		{

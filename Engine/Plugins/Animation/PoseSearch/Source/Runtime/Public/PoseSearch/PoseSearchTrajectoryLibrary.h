@@ -188,49 +188,31 @@ public:
 	// that to the current world transform. This works well on moving platforms as it only stores a history of movement
 	// that results from character intent, not movement from platforms.
 	// Important: CurrentVelocity should be the velocity relative to the ground as reported by the character movement component or character mover etc
-	static UE_API void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
+	UE_DEPRECATED(5.7, "CurrentTime is no longer needed or used. Use UpdateHistory_TransformHistory with no CurrentTime")
+	static void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
 	                                           FVector CurrentPosition,
 	                                           FVector CurrentVelocity,
 	                                           const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 	                                           float DeltaTime,
-	                                           float CurrentTime);
+	                                           float CurrentTime)
+	{
+		UpdateHistory_TransformHistory(Trajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, DeltaTime);
+	}
 
-	static inline void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
+	static UE_API void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
 	                                                       FVector CurrentPosition,
 	                                                       FVector CurrentVelocity,
 	                                                       const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	                                                       float DeltaTime)
-	{
-		// Old behaviour: assume this is called after position has been updated (e.g. post Character Movement), so use DeltaTime for current time
-		UpdateHistory_TransformHistory(Trajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, DeltaTime, DeltaTime);
-	}
+	                                                       float DeltaTime);
 
 	// Update prediction by simulating the movement math for ground locomotion from UCharacterMovementComponent.
 	static UE_API void UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime);
 
 	// Experimental: Update the history purely based on current position, without taking into account ground velocities
-	// DeltaTime is the time since the last call to this method
-	UE_EXPERIMENTAL(5.6, "Experimental pose search function, API may change in the future")
+	UE_EXPERIMENTAL(5.7, "Experimental pose search function, API may change in the future")
 	static UE_API void UpdateHistory_WorldSpace(FTransformTrajectory& Trajectory,
-	                                     FVector CurrentPosition,
-	                                     FQuat CurrentRotation,
 	                                     const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	                                     float DeltaTime,
-	                                     float CurrentTime);
-
-	// Experimental: Update the history purely based on current position, without taking into account ground velocities
-	UE_EXPERIMENTAL(5.6, "Experimental pose search function, API may change in the future")
-	static void UpdateHistory_WorldSpace(FTransformTrajectory& Trajectory,
-	                                     FVector CurrentPosition,
-	                                     FQuat CurrentRotation,
-	                                     const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	                                     float DeltaTime)
-	{
-		// Old behaviour: assume this is called after position has been updated (e.g. post CMC)
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		UpdateHistory_WorldSpace(Trajectory, CurrentPosition, CurrentRotation, TrajectoryDataSampling, DeltaTime, DeltaTime);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-	}
+	                                     float DeltaTime);
 
 	// Generates a prediction trajectory based of the current character intent. For use with Character actors.
 	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch", meta = (BlueprintThreadSafe, DisplayName = "Pose Search Generate Trajectory (for Character)"))
