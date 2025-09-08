@@ -217,9 +217,9 @@ namespace Metasound::Frontend
 		public:
 			virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override
 			{
-				if (InEntry.Value.IsType<FNodeRegistryTransaction>())
+				if (InEntry.Value.IsType<FNodeClassRegistryTransaction>())
 				{
-					const FNodeClassRegistryKey& RegistryKey = InEntry.Value.Get<FNodeRegistryTransaction>().GetNodeRegistryKey();
+					const FNodeClassRegistryKey& RegistryKey = InEntry.Value.Get<FNodeClassRegistryTransaction>().GetNodeRegistryKey();
 					return CreateKeyFromFullClassNameAndMajorVersion(RegistryKey.ClassName, RegistryKey.Version.Major);
 				}
 				else
@@ -323,10 +323,10 @@ namespace Metasound::Frontend
 		FNodeRegistryKey Key = FNodeRegistryKey::GetInvalid();
 		for (const FFrontendQueryEntry& InEntry : InPartition)
 		{
-			if (InEntry.Value.IsType<FNodeRegistryTransaction>())
+			if (InEntry.Value.IsType<FNodeClassRegistryTransaction>())
 			{
-				const FNodeRegistryTransaction& Transaction = InEntry.Value.Get<FNodeRegistryTransaction>();
-				if (FNodeRegistryTransaction::ETransactionType::NodeRegistration == Transaction.GetTransactionType())
+				const FNodeClassRegistryTransaction& Transaction = InEntry.Value.Get<FNodeClassRegistryTransaction>();
+				if (FNodeClassRegistryTransaction::ETransactionType::NodeRegistration == Transaction.GetTransactionType())
 				{
 					const FNodeClassRegistryKey& TransactionKey = Transaction.GetNodeRegistryKey();
 					if (TransactionKey.Version > HighestVersionNumber)

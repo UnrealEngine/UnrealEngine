@@ -252,7 +252,7 @@ namespace Metasound
 
 		for (const FFrontendQueryEntry& Entry : InOutEntries)
 		{
-			const FNodeClassRegistryTransaction& Transaction = Entry.Value.Get<FNodeRegistryTransaction>();
+			const FNodeClassRegistryTransaction& Transaction = Entry.Value.Get<FNodeClassRegistryTransaction>();
 			switch (Transaction.GetTransactionType())
 			{
 				case FNodeClassRegistryTransaction::ETransactionType::NodeRegistration:
@@ -347,7 +347,10 @@ namespace Metasound
 			{
 				// It's possible that the node is no longer registered (we're processing removals) 
 				// but that's okay because the returned default FrontendClass will be processed out later
-				ClassInfo = IMetaSoundAssetManager::GetChecked().FindRegisteredClassInfo(FMetaSoundAssetKey(Transaction.GetNodeRegistryKey())).Last();
+				TArray<FMetaSoundClassInfo>ClassInfos = IMetaSoundAssetManager::GetChecked()
+					.FindRegisteredClassInfo(FMetaSoundAssetKey(Transaction.GetNodeRegistryKey()));
+				check(!ClassInfos.IsEmpty());
+				ClassInfo = ClassInfos.Last();
 			}
 		}
 		InValue.Set<FMetaSoundClassInfo>(MoveTemp(ClassInfo));

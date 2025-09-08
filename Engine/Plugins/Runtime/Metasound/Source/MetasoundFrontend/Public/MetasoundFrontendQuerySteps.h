@@ -85,9 +85,9 @@ namespace Metasound
 	public:
 		UE_API virtual void Reduce(const FFrontendQueryKey& InKey, FFrontendQueryPartition& InOutEntries) const override;
 	private:
-		using FTimeType = Frontend::FNodeRegistryTransaction::FTimeType;
+		using FTimeType = Frontend::FNodeClassRegistryTransaction::FTimeType;
 		static FTimeType GetTransactionTimestamp(const FFrontendQueryEntry& InEntry);
-		static bool IsValidTransactionOfType(Frontend::FNodeRegistryTransaction::ETransactionType InType, const FFrontendQueryEntry* InEntry);
+		static bool IsValidTransactionOfType(Frontend::FNodeClassRegistryTransaction::ETransactionType InType, const FFrontendQueryEntry* InEntry);
 	};
 
 	/** Transforms an asset registration event into a FMetaSoundClassInfo. */

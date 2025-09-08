@@ -238,7 +238,8 @@ namespace Metasound::Frontend
 		FNodeClassInfo NodeClassInfo;
 		FTimeType Timestamp;
 	};
-	using FNodeRegistryTransaction = FNodeClassRegistryTransaction;
+
+	using FNodeRegistryTransaction UE_DEPRECATED(5.8, "FNodeRegistryTransaction is now FNodeClassRegistryTransaction") = FNodeClassRegistryTransaction;
 
 	namespace NodeClassRegistryKey
 	{
