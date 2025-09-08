@@ -1685,13 +1685,27 @@ FName FIKRetargetProcessor::GetFirstChainMappedToChain(
 
 void FIKRetargetProcessor::DebugDrawAllOps(
 	FPrimitiveDrawInterface* InPDI,
-	const FTransform& InSourceTransform,
-	const FTransform& InComponentTransform,
-	const FIKRetargetDebugDrawState& EditorState,
-	const int32 InSelectedOpIndex) const
+	const FIKRetargetDebugDrawState& EditorState) const
 {
-	const float ComponentScale = static_cast<float>(InComponentTransform.GetScale3D().GetMax());
+	const UIKRetargeter* RetargetAsset = GetRetargetAsset();
+	if (!ensure(RetargetAsset))
+	{
+		return;
+	}
+
+	// construct the target preview transform
+	const double TargetScale = RetargetAsset->TargetMeshScale;
+	const FTransform TargetTransform = FTransform(FQuat::Identity, RetargetAsset->TargetMeshOffset, FVector(TargetScale));
 	
+	// NOTE: we cannot directly use the source mesh component transform because it has translation and scaling applied to preview the
+	// custom pivot source scaling results. The source pose bone transforms that the ops themselves have access to use scaled translations,
+	// but have scale at 1,1,1. We avoid actual bone scaling in the retargeter entirely, but if we visualized the source mesh in this manner,
+	// it would appear like the skin is stretched out and thin (when scaled up) and squished up and fat (when scaled down); hence the use of scaling.
+	//
+	// So to avoid double transforms in debug drawing, the ops should use the bone translations passed into them, and this source transform with NO scaling.
+	const FTransform SourceTransform = FTransform(FQuat::Identity, RetargetAsset->SourceMeshOffset, FVector::OneVector);
+
+	// debug draw each op in the stack
 	for (int32 OpIndex=0; OpIndex<OpStack.Num(); ++OpIndex)
 	{
 		// filter disabled or uninitialized ops
@@ -1701,7 +1715,7 @@ void FIKRetargetProcessor::DebugDrawAllOps(
 			continue;
 		}
 
-		Op->DebugDraw(InPDI, InSourceTransform, InComponentTransform, ComponentScale, EditorState);
+		Op->DebugDraw(InPDI, SourceTransform, TargetTransform, TargetScale, EditorState);
 	}
 }
 
