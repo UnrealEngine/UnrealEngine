@@ -147,7 +147,7 @@ FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, 
 
 			if (bIntersects)
 			{
-				RayHit.HitDepth = RayParam;
+				RayHit.HitDepth = RayParam + DepthBias;
 				OutLineTraceOutput.bIsSurfaceHit = true;
 			}
 
