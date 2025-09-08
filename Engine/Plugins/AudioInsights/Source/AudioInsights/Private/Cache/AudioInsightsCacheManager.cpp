@@ -18,36 +18,22 @@ namespace UE::Audio::Insights
 		check(CacheManagerPrivate::NumChunks > 0u);
 
 		CreateCache();
+
+		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FAudioInsightsCacheManager::ProcessPendingMessages"), 0.0f, [this](float DeltaTime)
+		{
+			ProcessPendingMessages(DeltaTime);
+			return true;
+		});
 	}
 
-	void FAudioInsightsCacheManager::AddMessageToCache(const TSharedPtr<IAudioCachedMessage> Message)
+	FAudioInsightsCacheManager::~FAudioInsightsCacheManager()
 	{
-		check(WriteIndex < Cache.Capacity());
+		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	}
 
-		FAudioCachedMessageChunk& Chunk = *Cache[WriteIndex].Get();
-
-		if (Chunk.IsChunkFull())
-		{
-			// Move to next chunk
-			WriteIndex = Cache.GetNextIndex(WriteIndex);
-
-			FAudioCachedMessageChunk& NextChunk = *Cache[WriteIndex].Get();
-
-			// If this new chunk already has data, clear it before we begin writing
-			if (NextChunk.HasAnyData())
-			{
-				StartIndex = Cache.GetNextIndex(WriteIndex);
-				NextChunk.ClearChunk();
-			}
-
-			NextChunk.AddMessageToChunk(Message);
-
-			OnChunkOverwritten.Broadcast(GetCacheStartTimeStamp());
-		}
-		else
-		{
-			Chunk.AddMessageToChunk(Message);
-		}
+	void FAudioInsightsCacheManager::AddMessageToCache(TSharedPtr<IAudioCachedMessage> Message)
+	{
+		NewMessageQueue.Enqueue(MoveTemp(Message));
 	}
 
 	void FAudioInsightsCacheManager::ClearCache()
@@ -106,5 +92,39 @@ namespace UE::Audio::Insights
 
 		WriteIndex = 0u;
 		StartIndex = 0u;
+	}
+
+	void FAudioInsightsCacheManager::ProcessPendingMessages(float DeltaTime)
+	{
+		check(WriteIndex < Cache.Capacity());
+
+		FAudioCachedMessageChunk* Chunk = Cache[WriteIndex].Get();
+
+		const TArray<TSharedPtr<IAudioCachedMessage>> NewMessages = NewMessageQueue.DequeueAll();
+		for (const TSharedPtr<IAudioCachedMessage>& Message : NewMessages)
+		{
+			if (Chunk->IsChunkFull())
+			{
+				// Move to next chunk
+				WriteIndex = Cache.GetNextIndex(WriteIndex);
+
+				Chunk = Cache[WriteIndex].Get();
+
+				// If this new chunk already has data, clear it before we begin writing
+				if (Chunk->HasAnyData())
+				{
+					StartIndex = Cache.GetNextIndex(WriteIndex);
+					Chunk->ClearChunk();
+				}
+
+				Chunk->AddMessageToChunk(Message);
+
+				OnChunkOverwritten.Broadcast(GetCacheStartTimeStamp());
+			}
+			else
+			{
+				Chunk->AddMessageToChunk(Message);
+			}
+		}
 	}
 } // namespace UE::Audio::Insights

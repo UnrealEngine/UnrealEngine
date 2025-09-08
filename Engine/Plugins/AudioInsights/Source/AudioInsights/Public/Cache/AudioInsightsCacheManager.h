@@ -4,6 +4,8 @@
 #include "Cache/AudioCachedMessageChunk.h"
 #include "Cache/IAudioCachedMessage.h"
 #include "Containers/CircularBuffer.h"
+#include "Containers/Ticker.h"
+#include "Messages/AnalyzerMessageQueue.h"
 #include "TraceServices/Containers/SlabAllocator.h"
 
 #define UE_API AUDIOINSIGHTS_API
@@ -14,9 +16,9 @@ namespace UE::Audio::Insights
 	{
 	public:
 		UE_API FAudioInsightsCacheManager();
-		virtual ~FAudioInsightsCacheManager() = default;
+		UE_API virtual ~FAudioInsightsCacheManager();
 
-		UE_API void AddMessageToCache(const TSharedPtr<IAudioCachedMessage> Message);
+		UE_API void AddMessageToCache(TSharedPtr<IAudioCachedMessage> Message);
 		UE_API void ClearCache();
 
 		UE_API float GetCacheDuration() const;
@@ -175,11 +177,17 @@ namespace UE::Audio::Insights
 	private:
 		void CreateCache();
 
+		void ProcessPendingMessages(float DeltaTime);
+
 		TraceServices::FSlabAllocator Allocator;
 		TCircularBuffer<TUniquePtr<FAudioCachedMessageChunk>> Cache;
 
+		TCacheMessageQueue<TSharedPtr<IAudioCachedMessage>> NewMessageQueue { 5.0 };
+
 		uint32 WriteIndex = 0u;
 		uint32 StartIndex = 0u;
+
+		FTSTicker::FDelegateHandle TickerHandle;
 	};
 } // namespace UE::Audio::Insights
 
