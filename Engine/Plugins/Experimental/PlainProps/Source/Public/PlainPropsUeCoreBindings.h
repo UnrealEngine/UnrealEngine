@@ -4,6 +4,7 @@
 
 #include "Algo/Find.h"
 #include "Containers/Set.h"
+#include "Math/IntPoint.h"
 #include "Math/Quat.h"
 #include "Math/Vector.h"
 #include "Math/Transform.h"
@@ -27,6 +28,7 @@ namespace UE::Math
 PP_REFLECT_STRUCT(, FVector, void, X, Y, Z);
 PP_REFLECT_STRUCT(, FVector4, void, X, Y, Z, W);
 PP_REFLECT_STRUCT(, FQuat, void, X, Y, Z, W);
+PP_REFLECT_STRUCT(, FIntPoint, void, X, Y);
 }
 
 template <typename T>
@@ -1139,13 +1141,19 @@ struct TVariantBinding : ICustomBinding
 	}
 };
 
+PLAINPROPS_API FEnumId DeclarePixelFormat();
+
 } // namespace PlainProps::UE
 
 namespace PlainProps
 {
 
 template <> struct TTypename<FName>					{ inline static constexpr std::string_view DeclName = "Name"; };
+template <> struct TTypename<FIntPoint>				{ inline static constexpr std::string_view DeclName = "IntPoint"; };
+template <> struct TTypename<FQuat>					{ inline static constexpr std::string_view DeclName = "Quat"; };
 template <> struct TTypename<FTransform>			{ inline static constexpr std::string_view DeclName = "Transform"; };
+template <> struct TTypename<FVector>				{ inline static constexpr std::string_view DeclName = "Vector"; };
+template <> struct TTypename<FVector4>				{ inline static constexpr std::string_view DeclName = "Vector4"; };
 template <> struct TTypename<FGuid>					{ inline static constexpr std::string_view DeclName = "Guid"; };
 template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
 template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
@@ -1262,6 +1270,7 @@ struct TRangeBind<TOptional<T>>
 
 template<> struct TOccupancyOf<FQuat> : FRequireAll {};
 template<> struct TOccupancyOf<FVector> : FRequireAll {};
+template<> struct TOccupancyOf<FIntPoint> : FRequireAll {};
 template<> struct TOccupancyOf<FGuid> : FRequireAll {};
 template<> struct TOccupancyOf<FColor> : FRequireAll {};
 template<> struct TOccupancyOf<FLinearColor> : FRequireAll {};

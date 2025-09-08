@@ -48,6 +48,7 @@ struct FCommonScopeIds
 	
 	FScopeId					Core;
 	FScopeId					CoreUObject;
+	FScopeId					Engine; // Move out?
 };
 
 struct FCommonTypenameIds
@@ -71,28 +72,35 @@ struct FCommonTypenameIds
 	FConcreteTypenameId			VerseString;
 };
 
+struct FCommonEnumIds
+{
+	explicit FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
+	
+	FEnumId						PixelFormat;
+};
+
 struct FCommonStructIds
 {
 	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
 	
-	FDualStructId			Name;
-	FDualStructId			Text;
-	FDualStructId			Guid;
-	FDualStructId			FieldPath;
-	FDualStructId			SoftObjectPath;
-	FDualStructId			ClassPtr;
-	FDualStructId			ObjectPtr;
-	FDualStructId			WeakObjectPtr;
-	FDualStructId			LazyObjectPtr;
-	FDualStructId			SoftObjectPtr;
-	FDualStructId			ScriptInterface;
-	FDualStructId			Delegate;
-	FDeclId					MulticastDelegate;
-	FBindId					MulticastInlineDelegate;
-	FDualStructId			MulticastSparseDelegate;
-	FDualStructId			VerseFunction;
-	FDualStructId			DynamicallyTypedValue;
-	FDualStructId			ReferencePropertyValue;
+	FDualStructId				Name;
+	FDualStructId				Text;
+	FDualStructId				Guid;
+	FDualStructId				FieldPath;
+	FDualStructId				SoftObjectPath;
+	FDualStructId				ClassPtr;
+	FDualStructId				ObjectPtr;
+	FDualStructId				WeakObjectPtr;
+	FDualStructId				LazyObjectPtr;
+	FDualStructId				SoftObjectPtr;
+	FDualStructId				ScriptInterface;
+	FDualStructId				Delegate;
+	FDeclId						MulticastDelegate;
+	FBindId						MulticastInlineDelegate;
+	FDualStructId				MulticastSparseDelegate;
+	FDualStructId				VerseFunction;
+	FDualStructId				DynamicallyTypedValue;
+	FDualStructId				ReferencePropertyValue;
 };
 
 struct FCommonMemberIds
@@ -122,6 +130,7 @@ struct FGlobals
 	FCustomBindingsBottom		Customs;
 	FDefaultStructs				Defaults;
 	FCommonScopeIds				Scopes;
+	FCommonEnumIds				EnumIds;
 	FCommonStructIds			Structs;
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
@@ -159,6 +168,12 @@ struct FDeltaRuntime : FDefaultRuntime
 
 	static IDefaultStructs*		GetDefaults()		{ return &GUE.Defaults; }
 };
+
+//////////////////////////////////////////////////////////////////////////
+
+static constexpr ESizeType DefaultRangeMax = RangeSizeOf(FDefaultAllocator::SizeType{});
+
+inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(DefaultRangeMax, Item); }
 
 template<uint32 N>
 using TPropertySpecifier = TCustomSpecifier<FRuntimeIds, N>;
@@ -251,7 +266,11 @@ template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FRefer
 template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 
 // Temporary way to tie certain types to /Script/Core scope
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FIntPoint>>()		{ return UE::GUE.Scopes.Core; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FQuat>>()			{ return UE::GUE.Scopes.Core; }
 template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.Core; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector>>()			{ return UE::GUE.Scopes.Core; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector4>>()			{ return UE::GUE.Scopes.Core; }
 template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.Core; }
 template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.Core; }
 template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FLinearColor>>()		{ return UE::GUE.Scopes.Core; }

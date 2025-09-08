@@ -78,10 +78,6 @@ DEFINE_LOG_CATEGORY(LogPlainPropsUObject);
 namespace PlainProps::UE
 {
 
-static constexpr ESizeType DefaultRangeMax = RangeSizeOf(FDefaultAllocator::SizeType{});
-
-inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(DefaultRangeMax, Item); }
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FDefaultStruct
@@ -256,6 +252,7 @@ const void* FDefaultStructs::Get(FBindId Id)
 FCommonScopeIds::FCommonScopeIds(TIdIndexer<FSensitiveName>& Names)
 : Core(						Names.MakeScope("/Script/Core"))
 , CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
+, Engine(					Names.MakeScope("/Script/Engine"))
 {}
 
 FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names)
@@ -274,6 +271,10 @@ FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names)
 , Utf8String(				Names.NameType("Utf8String"))
 , AnsiString(				Names.NameType("AnsiString"))
 , VerseString(				Names.NameType("VerseString"))
+{}
+
+FCommonEnumIds::FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
+: PixelFormat(Names.IndexEnum({Scopes.Core, Names.MakeTypename("PixelFormat")}))
 {}
 
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
@@ -318,6 +319,7 @@ FGlobals::FGlobals()
 , Schemas(FDebugIds(Names))
 , Customs(FDebugIds(Names))
 , Scopes(Names)
+, EnumIds(Scopes, Names)
 , Structs(Scopes, Names)
 , Typenames(Names)
 , Members(Names)
