@@ -25,6 +25,7 @@ UControlRigEditorSettings::UControlRigEditorSettings(const FObjectInitializer& O
 	bResetControlsOnPinValueInteraction = false;
 	bResetPoseWhenTogglingEventQueue = true;
 	bEnableUndoForPoseInteraction = true;
+	bEnableFlashlightInDependencyViewer = true;
 
 	ConstructionEventBorderColor = FLinearColor::Red;
 	BackwardsSolveBorderColor = FLinearColor::Yellow;

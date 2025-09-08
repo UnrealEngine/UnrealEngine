@@ -49,6 +49,7 @@ public:
 		const FVector2D Icon40x40(40.0f, 40.0f);
 		const FVector2D Icon128x128(128.0f, 128.0f);
 		const FString ControlRigPluginContentDir = FPaths::EnginePluginsDir() / TEXT("Animation/ControlRig/Content");
+		const FString EngineSlateDir = FPaths::EngineContentDir() / TEXT("Slate");
 		const FString EngineEditorSlateDir = FPaths::EngineContentDir() / TEXT("Editor/Slate");
 		SetContentRoot(ControlRigPluginContentDir);
 		SetCoreContentRoot(EngineEditorSlateDir);
@@ -191,7 +192,6 @@ public:
 				.SetPressedForeground(FLinearColor::White)
 				.SetPressedPadding(FMargin(0.0, 1.0, 0.0, 0.0));
 
-			const FString EngineSlateDir = FPaths::EngineContentDir() / TEXT("Slate");
 			FContentRootBracket Bracket(this, EngineSlateDir);		
 
 			FComboButtonStyle ConstraintComboButton = FComboButtonStyle()
@@ -209,6 +209,11 @@ public:
 				.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
 				.SetFont(DEFAULT_FONT("Regular", 8)));
 
+			{
+				FContentRootBracket Bracket(this, EngineSlateDir);		
+				Set("ControlRig.DependencyGraph.Menu", new IMAGE_BRUSH_SVG("Starship/Common/menu", Icon20x20));
+			}
+
 			Set( "ControlRig.DependencyGraph.NodeBody", new BOX_BRUSH( "Slate/DependencyGraphNode_Body", FMargin(16.f/64.f, 25.f/64.f, 16.f/64.f, 16.f/64.f) ) );
 
 			Set("ControlRig.DependencyGraph.Colors.Instruction", FLinearColor(FColor::FromHex(TEXT("#00AAAA"))));
@@ -221,13 +226,12 @@ public:
 			Set("ControlRig.DependencyGraph.Colors.Metadata", FLinearColor(FColor::FromHex(TEXT("#BB6BF0"))));
 			Set("ControlRig.DependencyGraph.Colors.Variable", FLinearColor(FColor::FromHex(TEXT("#CCCC00"))));
 
-			Set("ControlRig.DependencyGraph.SyncContent", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Undo", Icon16x16));
-			{
-				FContentRootBracket Bracket(this, EngineEditorSlateDir);
- 				Set( "ControlRig.DependencyGraph.HideUnrelated", new IMAGE_BRUSH_SVG( "Starship/GraphEditors/HideUnrelated", Icon16x16 ) );
- 				Set( "ControlRig.DependencyGraph.IsolateSelection", new IMAGE_BRUSH_SVG( "Sequencer/TrackIsolate", Icon16x16 ) );
-			}
-
+			Set( "ControlRig.DependencyGraph.HideUnrelated", new IMAGE_BRUSH_SVG( "Slate/GraphHideUnrelated_20", Icon20x20 ) );
+			Set( "ControlRig.DependencyGraph.IsolateSelection", new IMAGE_BRUSH_SVG( "Slate/GraphIsolate_20", Icon20x20 ) );
+			Set( "ControlRig.DependencyGraph.ParentChild", new IMAGE_BRUSH_SVG( "Slate/GraphParentChild_20", Icon20x20 ) );
+			Set( "ControlRig.DependencyGraph.VMRelationShips", new IMAGE_BRUSH_SVG( "Slate/GraphVMRelationships_20", Icon20x20 ) );
+			Set( "ControlRig.DependencyGraph.Cleanup", new IMAGE_BRUSH_SVG( "Slate/GraphCleanup_20", Icon20x20 ) );
+			Set( "ControlRig.DependencyGraph.Flashlight", new IMAGE_BRUSH_SVG( "Slate/Flashlight_20", Icon20x20 ) );
 		}
 
 		// Tabs

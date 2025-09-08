@@ -64,7 +64,6 @@ class URigDependencyGraphNode : public UEdGraphNode
 	const URigVMNode* GetRigVMNodeForInstruction() const;
 	const FRigVMExternalVariableDef* GetExternalVariable() const;
 
-	bool IsUnrelated() const;
 	bool IsFadedOut() const;
 	float GetFadedOutState() const;
 	void OverrideFadeOutState(TOptional<float> InFadedOutState);

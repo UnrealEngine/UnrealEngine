@@ -102,7 +102,14 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category = NodeGraph)
 	TMap<FString, FControlRigSettingsPerPinBool> RigUnitPinExpansion;
-	
+
+	/**
+	 * Whether or not to use a flash light effect around the mouse pointer
+	 * in the dependency viewer to brighten up faded out nodes
+	 */
+	UPROPERTY(EditAnywhere, config, Category = NodeGraph)
+	bool bEnableFlashlightInDependencyViewer;
+
 	/**
 	 * The border color of the viewport when entering "Construction Event" mode
 	 */
