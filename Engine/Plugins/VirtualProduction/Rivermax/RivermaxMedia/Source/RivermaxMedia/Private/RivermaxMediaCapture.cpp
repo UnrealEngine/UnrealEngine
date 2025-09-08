@@ -119,9 +119,10 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaCapture::GetOutputOptions
 
 void URivermaxMediaCapture::GetLastPresentedFrameInformation(UE::RivermaxCore::FPresentedFrameInfo& OutFrameInfo) const
 {
-	if (RivermaxVideoStream.IsValid())
+	using namespace UE::RivermaxCore;
+	if (Streams[ERivermaxStreamType::ST2110_20].IsValid())
 	{
-		RivermaxVideoStream->GetLastPresentedFrame(OutFrameInfo);
+		Streams[ERivermaxStreamType::ST2110_20]->GetLastPresentedFrame(OutFrameInfo);
 	}
 }
 
@@ -137,8 +138,6 @@ void URivermaxMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 		ShaderCompletedRenderingFence->Clear();
 		GPUWaitCompleteEvent->Trigger();
 	}
- 
- 
 }
 
 bool URivermaxMediaCapture::ValidateMediaOutput() const
@@ -161,7 +160,7 @@ bool URivermaxMediaCapture::InitializeCapture()
 #if WITH_EDITOR
 	if (bResult)
 	{
-		RivermaxMediaCaptureAnalytics::SendCaptureEvent(GetDesiredSize(), RivermaxOutput->FrameRate, GetCaptureSourceType());
+		RivermaxMediaCaptureAnalytics::SendCaptureEvent(GetDesiredSize(), RivermaxOutput->VideoStream.FrameRate, GetCaptureSourceType());
 	}
 #endif
 	return bResult;
@@ -181,24 +180,22 @@ void URivermaxMediaCapture::StopCaptureImpl(bool bAllowPendingFrameToBeProcess)
 {
 	bIsActive = false;
 
-	if (RivermaxVideoStream)
+	for (TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream>& Stream : Streams)
 	{
-		RivermaxVideoStream->Uninitialize();
-		RivermaxVideoStream.Reset();
-	}
-
-	if (RivermaxAncStream)
-	{
-		RivermaxAncStream->Uninitialize();
-		RivermaxAncStream.Reset();
+		if (Stream.IsValid())
+		{
+			Stream->Uninitialize();
+			Stream.Reset();
+		}
 	}
 }
 
 bool URivermaxMediaCapture::ShouldCaptureRHIResource() const
 {
-	if (RivermaxVideoStream)
+	using namespace UE::RivermaxCore;
+	if (Streams[ERivermaxStreamType::ST2110_20].IsValid())
 	{
-		return RivermaxVideoStream->IsGPUDirectSupported();
+		return Streams[ERivermaxStreamType::ST2110_20]->IsGPUDirectSupported();
 	}
 
 	return false;
@@ -212,32 +209,57 @@ bool URivermaxMediaCapture::HasFinishedProcessing() const
 bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOptions& InMediaOutputOptions)
 {
 	using namespace UE::RivermaxCore;
-	bIsActive = false;
 	Options = InMediaOutputOptions;
+	bIsActive = false;
+
 	IRivermaxCoreModule* Module = FModuleManager::GetModulePtr<IRivermaxCoreModule>("RivermaxCore");
-	if (Module)
+	if (!Module)
 	{
-		TArray<char> SDP;
-		if (ConfigureCapture() && UE::RivermaxMediaUtils::Private::StreamOptionsToSDPDescription(Options, SDP))
+		return false;
+	}
+
+	TArray<char> SDP;
+	if (!ConfigureCapture() || !UE::RivermaxMediaUtils::Private::StreamOptionsToSDPDescription(Options, SDP))
+	{
+		return false;
+	}
+
+	bool bStreamsInitialized = false;
+	for (uint8 StreamId = 0; StreamId < ERivermaxStreamType::MAX; ++StreamId)
+	{
+		const ERivermaxStreamType StreamType = static_cast<ERivermaxStreamType>(StreamId);
+		if (Options.GetStreamOptions(StreamType).IsValid())
 		{
-			using namespace UE::RivermaxCore;
+			// If this fails it means that we don't support this stream type yet.
+			Streams[StreamId] = Module->CreateOutputStream(StreamType, SDP);
 
-			RivermaxVideoStream = Module->CreateOutputStream(ERivermaxStreamType::VIDEO_2110_20_STREAM, SDP);
-			if (RivermaxVideoStream)
+			if (Streams[StreamId].IsValid())
 			{
-				bIsActive = RivermaxVideoStream->Initialize(Options, *this);
-			}
-
-			if (Options.GetStreamOptions(ERivermaxStreamType::ANC_2110_40_STREAM).IsValid())
-			{
-				RivermaxAncStream = Module->CreateOutputStream(ERivermaxStreamType::ANC_2110_40_STREAM, SDP);
-				if (RivermaxAncStream)
+				bStreamsInitialized = Streams[StreamId]->Initialize(Options, *this);
+				if (!bStreamsInitialized)
 				{
-					bIsActive = RivermaxAncStream->Initialize(Options, *this);
+					UE_LOG(LogRivermaxMedia, Error, TEXT("Couldn't initialize stream ERivermaxStreamType: %d"), StreamType);
+					break;
 				}
+			}
+			else
+			{
+				bStreamsInitialized = false;
+				UE_LOG(LogRivermaxMedia, Error, TEXT("Unable to create stream ERivermaxStreamType: %d"), StreamType);
+				break;
 			}
 		}
 	}
+
+	bIsActive = bStreamsInitialized;
+
+	// All streams should be initialized. If at least one fails - stop.
+	if (bStreamsInitialized == false)
+	{
+		StopCaptureImpl(false /*bAllowPendingFrameToBeProcess*/);
+		return false;
+	}
+	
 
 	ShaderCompletedRenderingFence = RHICreateGPUFence(TEXT("RmaxRenderingCompleteFence"));
 	GPUWaitCompleteEvent = MakeShareable(FPlatformProcess::GetSynchEventFromPool(true /*bIsManualReset*/), [](FEvent* EventToDelete)
@@ -268,7 +290,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 		return false;
 	}
 	TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions
-		= StaticCastSharedPtr<FRivermaxVideoOutputOptions>(Options.StreamOptions[static_cast<uint8>(ERivermaxStreamType::VIDEO_2110_20_STREAM)]);
+		= StaticCastSharedPtr<FRivermaxVideoOutputOptions>(Options.StreamOptions[ERivermaxStreamType::ST2110_20]);
 
 	// Video configuration
 	if (VideoOptions.IsValid())
@@ -294,7 +316,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 	}
 
 	TSharedPtr<FRivermaxAncOutputOptions> AncOptions
-		= StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[static_cast<uint8>(ERivermaxStreamType::ANC_2110_40_STREAM)]);
+		= StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[ERivermaxStreamType::ST2110_40_TC]);
 	if (AncOptions.IsValid())
 	{
 		const bool bFoundDevice = Module->GetRivermaxManager()->GetMatchingDevice(AncOptions->InterfaceAddress, AncOptions->InterfaceAddress);
@@ -323,12 +345,16 @@ void URivermaxMediaCapture::AddFrameReservationPass(FRDGBuilder& GraphBuilder)
 		TRACE_CPUPROFILER_EVENT_SCOPE(RmaxFrameReservation);
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*UE::RivermaxCore::FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[FrameCounter % 10]);
 
+		using namespace UE::RivermaxCore;
 		if (Capturer->bIsActive)
 		{
-			Capturer->RivermaxVideoStream->ReserveFrame(FrameCounter);
-			if (Capturer->RivermaxAncStream.IsValid())
+			using namespace UE::RivermaxCore;
+			for (uint8 StreamId = 0; StreamId < ERivermaxStreamType::MAX; ++StreamId)
 			{
-				Capturer->RivermaxAncStream->ReserveFrame(FrameCounter);
+				if (Capturer->Streams[StreamId].IsValid())
+				{
+					Capturer->Streams[StreamId]->ReserveFrame(FrameCounter);
+				}
 			}
 		}
 	});
@@ -339,19 +365,29 @@ void URivermaxMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBase
 	using namespace UE::RivermaxCore;
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[InBaseData.SourceFrameNumberRenderThread % 10]);
 
-	TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrame = MakeShared<FRivermaxOutputVideoFrameInfo>();
-	NewFrame->Height = Height;
-	NewFrame->Width = Width;
-	NewFrame->Stride = BytesPerRow;
-	NewFrame->CPUBuffer = InBuffer;
-	NewFrame->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
-	if (RivermaxVideoStream->PushFrame(NewFrame) == false)
+	TSharedPtr<FRivermaxOutputInfoVideo> NewFrameVideo = MakeShared<FRivermaxOutputInfoVideo>();
+	NewFrameVideo->Height = Height;
+	NewFrameVideo->Width = Width;
+	NewFrameVideo->Stride = BytesPerRow;
+	NewFrameVideo->CPUBuffer = InBuffer;
+	NewFrameVideo->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
+
+	// Video stream is the requirement for Media capture, therefore it is always valid.
+	if (!Streams[ERivermaxStreamType::ST2110_20].IsValid() || Streams[ERivermaxStreamType::ST2110_20]->PushFrame(NewFrameVideo) == false)
 	{
 		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to push captured frame"));
 	}
-	if (RivermaxAncStream.IsValid())
+
+	if (Streams[ERivermaxStreamType::ST2110_40_TC].IsValid())
 	{
-		RivermaxAncStream->PushFrame(NewFrame);
+		TSharedPtr<FRivermaxAncOutputOptions> AncOptions
+			= StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[ERivermaxStreamType::ST2110_40_TC]);
+		TSharedPtr<FRivermaxOutputInfoAncTimecode> NewFrameAnc = MakeShared<FRivermaxOutputInfoAncTimecode>();
+		NewFrameAnc->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
+		NewFrameAnc->Timecode = InBaseData.SourceFrameTimecode;
+		NewFrameAnc->FrameRate = AncOptions->FrameRate;
+
+		Streams[ERivermaxStreamType::ST2110_40_TC]->PushFrame(NewFrameAnc);
 	}
 }
 
@@ -359,16 +395,26 @@ void URivermaxMediaCapture::OnRHIResourceCapturedInternal_AnyThread(const FCaptu
 {
 	using namespace UE::RivermaxCore;
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[InBaseData.SourceFrameNumberRenderThread % 10]);
-	TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrame = MakeShared<FRivermaxOutputVideoFrameInfo>();
-	NewFrame->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
-	NewFrame->GPUBuffer = InBuffer;
-	if (RivermaxVideoStream->PushFrame(NewFrame) == false)
+	TSharedPtr<FRivermaxOutputInfoVideo> NewFrameVideo = MakeShared<FRivermaxOutputInfoVideo>();
+	NewFrameVideo->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
+	NewFrameVideo->GPUBuffer = InBuffer;
+
+	// Video stream is the requirement for Media capture, therefore it is always valid.
+	if (!Streams[ERivermaxStreamType::ST2110_20].IsValid() || Streams[ERivermaxStreamType::ST2110_20]->PushFrame(NewFrameVideo) == false)
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to pushed captured frame"));
+		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to push captured frame"));
 	}
-	if (RivermaxAncStream.IsValid())
+
+	if (Streams[ERivermaxStreamType::ST2110_40_TC].IsValid())
 	{
-		RivermaxAncStream->PushFrame(NewFrame);
+		TSharedPtr<FRivermaxAncOutputOptions> AncOptions
+			= StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[ERivermaxStreamType::ST2110_40_TC]);
+		TSharedPtr<FRivermaxOutputInfoAncTimecode> NewFrameAnc = MakeShared<FRivermaxOutputInfoAncTimecode>();
+		NewFrameAnc->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
+		NewFrameAnc->Timecode = InBaseData.SourceFrameTimecode;
+		NewFrameAnc->FrameRate = AncOptions->FrameRate;
+
+		Streams[ERivermaxStreamType::ST2110_40_TC]->PushFrame(NewFrameAnc);
 	}
 }
 
@@ -406,7 +452,7 @@ FIntPoint URivermaxMediaCapture::GetCustomOutputSize(const FIntPoint& InSize) co
 
 	uint32 BytesPerElement = 0;
 	uint32 ElementsPerFrame = 0;
-	UE::RivermaxMediaCaptureUtil::GetOutputEncodingInfo(RivermaxOutput->PixelFormat, InSize, BytesPerElement, ElementsPerFrame);
+	UE::RivermaxMediaCaptureUtil::GetOutputEncodingInfo(RivermaxOutput->VideoStream.PixelFormat, InSize, BytesPerElement, ElementsPerFrame);
 	return FIntPoint(ElementsPerFrame, 1);
 }
 
@@ -414,7 +460,7 @@ EMediaCaptureResourceType URivermaxMediaCapture::GetCustomOutputResourceType() c
 {
 	URivermaxMediaOutput* RivermaxOutput = CastChecked<URivermaxMediaOutput>(MediaOutput);
 
-	switch (RivermaxOutput->PixelFormat)
+	switch (RivermaxOutput->VideoStream.PixelFormat)
 	{
 	case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
 	case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
@@ -457,11 +503,17 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	URivermaxMediaOutput* RivermaxOutput = CastChecked<URivermaxMediaOutput>(MediaOutput);
 
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	TSharedPtr<FRivermaxVideoOutputOptions> StreamOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::ST2110_20);
+
+	if (!ensure(StreamOptions.IsValid()))
+	{
+		return;
+	}
 
 	// Rectangle area to use from source. This is used when source render target is bigger than output resolution
 	const FIntRect ViewRect(CopyInfo.GetSourceRect());
 	constexpr bool bDoLinearToSRGB = false;
-	const FIntPoint AlignedBufferSize = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::VIDEO_2110_20_STREAM)->AlignedResolution;
+	const FIntPoint AlignedBufferSize = StreamOptions->AlignedResolution;
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DesiredOutputSize.X, 64);
 
 	switch (RivermaxOutput->VideoStream.PixelFormat)

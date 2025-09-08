@@ -98,12 +98,7 @@ private:
 
 private:
 
-	/** Instance of the rivermax video stream opened for this capture */
-	TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> RivermaxVideoStream;
-
-	/** Instance of the rivermax ancillary stream opened for this capture */
-	TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> RivermaxAncStream;
-
+	TStaticArray<TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream>, static_cast<uint32>(UE::RivermaxCore::ERivermaxStreamType::MAX)> Streams;
 	/** Set of options used to configure output stream */
 	UE::RivermaxCore::FRivermaxOutputOptions Options;
 

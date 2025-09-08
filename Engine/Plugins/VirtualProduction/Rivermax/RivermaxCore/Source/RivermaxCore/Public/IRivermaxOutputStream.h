@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Timecode.h"
 
 #include "RHI.h"
 
@@ -11,7 +12,7 @@ namespace UE::RivermaxCore
 {
 	struct FRivermaxOutputOptions;
 
-	/** Description of video frame to be captured. */
+	/** Base struct with description of the frame to be captured, required by all stream types. */
 	struct RIVERMAXCORE_API IRivermaxOutputInfo
 	{
 		/** Incremental number identifying frame. Usually GFrameCounter */
@@ -23,24 +24,36 @@ namespace UE::RivermaxCore
 		/** Width of the frame */
 		uint32 Width = 0;
 
-		/** Stride of a line */
-		uint32 Stride = 0;
+		virtual ~IRivermaxOutputInfo() {};
 	};
 
 	/** Description of video frame to be captured. */
-	struct RIVERMAXCORE_API FRivermaxOutputVideoFrameInfo : public IRivermaxOutputInfo
+	struct RIVERMAXCORE_API FRivermaxOutputInfoVideo : public IRivermaxOutputInfo
 	{
 		/** Video frame data location in system memory */
 		void* CPUBuffer = nullptr;
 
 		/** Video frame data location when using GPUDirect */
 		FBufferRHIRef GPUBuffer;
+
+		/** Stride of a line */
+		uint32 Stride = 0;
+	};
+	
+	struct RIVERMAXCORE_API FRivermaxOutputInfoAnc : public IRivermaxOutputInfo
+	{
+		/** User data words to be put on the wire. */
+		TArray<uint16> UDWs;
 	};
 
-	/** Description of video frame to be captured. */
-	struct RIVERMAXCORE_API FRivermaxOutputAncInfo : public IRivermaxOutputInfo
+	/** Description of Anc timecode frame to be captured. */
+	struct RIVERMAXCORE_API FRivermaxOutputInfoAncTimecode : public FRivermaxOutputInfoAnc
 	{
+		/** Stream frame rate. */
+		FFrameRate FrameRate;
 
+		/** Frame's timecode. */
+		FTimecode Timecode;
 	};
 
 	/** Information about the last frame that was presented by the stream */
@@ -85,9 +98,9 @@ namespace UE::RivermaxCore
 
 		/** Pushes new video frame to the stream. Returns false if frame couldn't be pushed. */
 		UE_DEPRECATED(5.6, "This method is deprecated. Please use the PushFrame.")
-		virtual bool PushVideoFrame(const FRivermaxOutputVideoFrameInfo& NewFrame) { return false; };
+		virtual bool PushVideoFrame(const FRivermaxOutputInfoVideo& NewFrame) { return false; };
 
-		/** Pushes new video frame to the stream. Returns false if frame couldn't be pushed. */
+		/** Pushes new frame to the stream. Returns false if frame couldn't be pushed. */
 		virtual bool PushFrame(TSharedPtr<IRivermaxOutputInfo> FrameInfo) = 0;
 
 		/** Returns true if GPUDirect is supported */

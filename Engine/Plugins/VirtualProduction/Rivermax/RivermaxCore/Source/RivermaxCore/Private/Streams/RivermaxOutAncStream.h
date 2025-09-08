@@ -20,10 +20,11 @@ namespace UE::RivermaxCore::Private
 {
 	using UE::RivermaxCore::FRivermaxOutputOptions;
 
-	class FRivermaxOutAncStream : public FRivermaxOutStream
+	/** Generic ANC. */
+	class FRivermaxOutputStreamAnc : public FRivermaxOutStream
 	{
 	public:
-		FRivermaxOutAncStream(const TArray<char>& SDPDescription);
+		FRivermaxOutputStreamAnc(const TArray<char>& SDPDescription);
 
 	public:
 
@@ -41,7 +42,7 @@ namespace UE::RivermaxCore::Private
 		virtual bool SetupFrameManagement();
 		virtual void CleanupFrameManagement() override;
 		virtual void CompleteCurrentFrame(bool bReleaseFrame) override;
-		virtual void SetupRTPHeaders() override;
+		virtual void SetupRTPHeadersForChunk() override;
 		virtual void LogStreamDescriptionOnCreation() const override;
 		virtual TSharedPtr<FRivermaxOutputFrame> GetNextFrameToSend(bool bWait = false);
 		//~ End FRivermaxOutStream interface
@@ -49,7 +50,22 @@ namespace UE::RivermaxCore::Private
 	private:
 
 		/** All the information required for ANC data to be sent. */
-		TSharedPtr<FRivermaxOutputAncInfo> FrameInfoToSend;
+		TSharedPtr<FRivermaxOutputInfoAnc> FrameInfoToSend;
+
+		/** Next frame to send. */
+		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend;
+	};
+
+	/** Ancillary Timecode. */
+	class FRivermaxOutputStreamAncTimecode : public FRivermaxOutputStreamAnc
+	{
+	public:
+		FRivermaxOutputStreamAncTimecode(const TArray<char>& SDPDescription);
+	public:
+
+		//~ Begin IRivermaxOutputStream interface
+		virtual bool PushFrame(TSharedPtr<IRivermaxOutputInfo> FrameInfo) override;
+		//~ End IRivermaxOutputStream interface
 	};
 }
 

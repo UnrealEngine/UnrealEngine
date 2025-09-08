@@ -136,31 +136,60 @@ namespace UE::RivermaxCore
 		bool bUseGPUDirect = true;
 	};
 
-	struct FRivermaxAncOutputOptions : public FRivermaxOutputStreamOptions
+	struct RIVERMAXCORE_API FRivermaxAncOutputOptions : public FRivermaxOutputStreamOptions
 	{
-		/** DID value is specified by SMPTE 291 standard. 0x60 - Ancillary timecode. */
-		uint16 DID = 0x60;
+		/** This constructor is required to process and store DID and SDID according to ST291 standard to be ready to be used in RTP packet. */
+		FRivermaxAncOutputOptions(uint8 InDID, uint8 InSDID);
 
-		/** SDID value is specified by SMPTE 291 standard. 0x60 - Ancillary timecode. */
-		uint16 SDID = 0x60;
+		/** returns parity wrapped 10 bit DID value. */
+		uint16 GetDID() const { return DID; }
 
-		FRivermaxAncOutputOptions()
-		{
-			Port = 50010;
-		};
+		/** returns parity wrapped 10 bit SDID value. */
+		uint16 GetSDID() const { return SDID; };
+
+		/** returns raw DID value. */
+		uint8 GetDIDRaw() const { return DIDRaw; }
+
+		/** returns raw SDID value. */
+		uint8 GetSDIDRaw() const { return SDIDRaw; }
+
+	private:
+
+		/**
+		* User readable DID value as specified by ST291 https://www.smpte-ra.org/smpte-ancillary-data-smpte-st-291 
+		*/
+		uint8 DIDRaw = 0;
+
+		/**
+		* User readable SDID value as specified by ST291 https://www.smpte-ra.org/smpte-ancillary-data-smpte-st-291
+		*/
+		uint8 SDIDRaw = 0;
+
+		/** 
+		* DID value with Parity. For more information see MakeDataIdentificationWord.
+		*/
+		uint16 DID = 0;
+
+		/** SDID value with Parity. For more information see MakeDataIdentificationWord. */
+		uint16 SDID = 0;
 	};
 
-	enum class ERivermaxStreamType : uint8
+	enum ERivermaxStreamType : uint8
 	{
-		VIDEO_2110_20_STREAM,
-		AUDIO_2110_30_STREAM,
-		ANC_2110_40_STREAM,
+		/** Video. */
+		ST2110_20,
+		/** Audio. */
+		ST2110_30,
+		/** General Anc. */
+		ST2110_40,
+		/** Timecode Anc. */
+		ST2110_40_TC,
 		MAX
 	};
 
 	struct FRivermaxOutputOptions
 	{
-		/** If not nullptr indicates that anc stream needs to be created. Contains all anc stream related options. */
+		/** Contains a stream option for each ERivermaxStreamType. */
 		TStaticArray<TSharedPtr<FRivermaxOutputStreamOptions>, static_cast<uint32>(ERivermaxStreamType::MAX)> StreamOptions;
 
 		/** Sample count to buffer. */
@@ -182,12 +211,12 @@ namespace UE::RivermaxCore
 		template <typename T>
 		TSharedPtr<T> GetStreamOptions(ERivermaxStreamType InStreamType)
 		{
-			return StaticCastSharedPtr<T>(StreamOptions[static_cast<uint8>(InStreamType)]);
+			return StaticCastSharedPtr<T>(StreamOptions[InStreamType]);
 		}
 
 		TSharedPtr<FRivermaxOutputStreamOptions> GetStreamOptions(ERivermaxStreamType InStreamType)
 		{
-			return StreamOptions[static_cast<uint8>(InStreamType)];
+			return StreamOptions[InStreamType];
 		}
 	};
 }

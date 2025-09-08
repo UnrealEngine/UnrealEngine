@@ -23,10 +23,10 @@ namespace UE::RivermaxCore::Private
 
 	using UE::RivermaxCore::FRivermaxOutputOptions;
 
-	class FRivermaxOutVideoStream : public FRivermaxOutStream
+	class FRivermaxOutputStreamVideo : public FRivermaxOutStream
 	{
 	public:
-		FRivermaxOutVideoStream(const TArray<char>& SDPDescription);
+		FRivermaxOutputStreamVideo(const TArray<char>& SDPDescription);
 
 	public:
 
@@ -42,7 +42,7 @@ namespace UE::RivermaxCore::Private
 		virtual bool InitializeStreamMemoryConfig();
 		virtual bool CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase);
 		virtual bool SetupFrameManagement();
-		virtual void SetupRTPHeaders() override;
+		virtual void SetupRTPHeadersForChunk() override;
 		virtual void CleanupFrameManagement() override;
 		virtual void CompleteCurrentFrame(bool bReleaseFrame) override;
 		virtual void LogStreamDescriptionOnCreation() const override;

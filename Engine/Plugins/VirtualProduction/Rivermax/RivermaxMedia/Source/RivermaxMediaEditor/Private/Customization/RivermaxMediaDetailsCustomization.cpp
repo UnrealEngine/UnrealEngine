@@ -25,14 +25,10 @@ void FRivermaxMediaDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 	for (int32 ObjectIndex = 0; ObjectIndex < CustomizedObjects.Num(); ++ObjectIndex)
 	{
-		// For now, take care of both Rivermax source and output to customize their interface field
+		// For now, take care of Rivermax source to customize their interface field
 		const TWeakObjectPtr<UObject> Obj = CustomizedObjects[ObjectIndex];
 
-		if (URivermaxMediaOutput* Output = Cast<URivermaxMediaOutput>(Obj.Get()))
-		{
-			UE::RivermaxCore::Utils::SetupDeviceSelectionCustomization(ObjectIndex, Output->InterfaceAddress, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FRivermaxStream, InterfaceAddress)), DetailBuilder);
-		}
-		else  if (URivermaxMediaSource* Source = Cast<URivermaxMediaSource>(Obj.Get()))
+		if (URivermaxMediaSource* Source = Cast<URivermaxMediaSource>(Obj.Get()))
 		{
 			UE::RivermaxCore::Utils::SetupDeviceSelectionCustomization(ObjectIndex, Source->InterfaceAddress, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(URivermaxMediaSource, InterfaceAddress)), DetailBuilder);
 		}

@@ -243,7 +243,7 @@ namespace UE::RivermaxCore::Private
 		bool bIsFirstPacketReceived = false;
 
 		/** Type of stream we are creating. Only 2110-20 (video) supported at the moment */
-		ERivermaxStreamType RivermaxStreamType = ERivermaxStreamType::VIDEO_2110_20_STREAM;
+		ERivermaxStreamType RivermaxStreamType = ERivermaxStreamType::ST2110_20;
 
 		/** Information about the incoming frame we are receiving and general sequence numbering we are using for packet loss */
 		FInputStreamData StreamData;

@@ -37,17 +37,16 @@ TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> FRivermaxCoreModule::CreateIn
 
 TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> FRivermaxCoreModule::CreateOutputStream(UE::RivermaxCore::ERivermaxStreamType StreamType, const TArray<char>& InSDPDescription)
 {
-	using UE::RivermaxCore::Private::FRivermaxOutVideoStream;
-	using UE::RivermaxCore::Private::FRivermaxOutAncStream;
+	using namespace UE::RivermaxCore::Private;
 	switch (StreamType)
 	{
-	case UE::RivermaxCore::ERivermaxStreamType::VIDEO_2110_20_STREAM:
-		return MakeUnique<FRivermaxOutVideoStream>(InSDPDescription);
+	case UE::RivermaxCore::ERivermaxStreamType::ST2110_20:
+		return MakeUnique<FRivermaxOutputStreamVideo>(InSDPDescription);
 		break;
-	case UE::RivermaxCore::ERivermaxStreamType::ANC_2110_40_STREAM:
-		return MakeUnique<FRivermaxOutAncStream>(InSDPDescription);
+	case UE::RivermaxCore::ERivermaxStreamType::ST2110_40_TC:
+		return MakeUnique<FRivermaxOutputStreamAncTimecode>(InSDPDescription);
 		break;
-	case UE::RivermaxCore::ERivermaxStreamType::AUDIO_2110_30_STREAM:
+	case UE::RivermaxCore::ERivermaxStreamType::ST2110_30:
 	default:
 		return nullptr;
 		break;

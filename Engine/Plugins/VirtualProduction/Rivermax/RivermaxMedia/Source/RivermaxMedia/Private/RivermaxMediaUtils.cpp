@@ -414,7 +414,7 @@ namespace UE::RivermaxMediaUtils::Private
 
 		// Adding Video stream properties to the SDP
 		TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions 
-			= StaticCastSharedPtr<FRivermaxVideoOutputOptions>(Options.StreamOptions[static_cast<uint8>(ERivermaxStreamType::VIDEO_2110_20_STREAM)]);
+			= StaticCastSharedPtr<FRivermaxVideoOutputOptions>(Options.StreamOptions[ERivermaxStreamType::ST2110_20]);
 
 		if (VideoOptions.IsValid())
 		{
@@ -473,7 +473,7 @@ namespace UE::RivermaxMediaUtils::Private
 
 
 		TSharedPtr<FRivermaxAncOutputOptions> AncOptions
-			= StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[static_cast<uint8>(ERivermaxStreamType::ANC_2110_40_STREAM)]);
+			= StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[ERivermaxStreamType::ST2110_40_TC]);
 
 		// Adding Anc stream properties to the SDP
 		if (AncOptions.IsValid())
@@ -491,7 +491,7 @@ namespace UE::RivermaxMediaUtils::Private
 			SDPDescriptionBuilder.Appendf("a=rtpmap:97 smpte291/90000\n");
 
 			// RTP mapping attribute. Payload type and clock rate.
-			SDPDescriptionBuilder.Appendf("a=fmtp:97 DID_SDID={0x%X,0x%X}\n", AncOptions->DID, AncOptions->SDID);
+			SDPDescriptionBuilder.Appendf("a=fmtp:97 DID_SDID={0x%X,0x%X}\n", AncOptions->GetDIDRaw(), AncOptions->GetSDIDRaw());
 
 			// sets the identifier for this stream.
 			SDPDescriptionBuilder.Appendf("a=mid:M1\n");

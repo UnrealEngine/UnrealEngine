@@ -53,7 +53,7 @@ namespace UE::RivermaxMediaUtils::Private
 	FIntPoint GetAlignedResolution(const UE::RivermaxCore::FVideoFormatInfo& InFormatInfo, const FIntPoint& ResolutionToAlign);
 
 	/** 
-	* Convert a set of streaming option to its SDP description. Currently only support video type. 
+	* Convert a set of streaming option to its SDP description.
 	* Returns true if SDP could successfully be created from rivermax options.
 	*/
 	bool StreamOptionsToSDPDescription(const UE::RivermaxCore::FRivermaxOutputOptions& Options, TArray<char>& OutSDPDescription);

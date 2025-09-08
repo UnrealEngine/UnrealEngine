@@ -102,11 +102,28 @@ struct RIVERMAXMEDIA_API FRivermaxVideoStream : public FRivermaxStream
 	bool bUseGPUDirect = true;
 };
 
+/**
+* Anc specific reflection of UE::RivermaxCore::ERivermaxStreamType
+*/
+UENUM(BlueprintType)
+enum class ERivermaxAncStreamType : uint8
+{
+
+	None = 0 UMETA(DisplayName = "None"),
+
+	/** Timecode Anc. */
+	ST2110_40_TC = UE::RivermaxCore::ERivermaxStreamType::ST2110_40_TC UMETA(DisplayName = "ST 2110-40 (Timecode)")
+};
+
 /** All settings required to initialize ANC (2110-40) stream. */
 USTRUCT(BlueprintType)
 struct RIVERMAXMEDIA_API FRivermaxAncStream : public FRivermaxStream
 {
 	GENERATED_BODY()
+
+	/** Ancillary stream type such as Timecode.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	ERivermaxAncStreamType StreamType = ERivermaxAncStreamType::ST2110_40_TC;
 };
 
 /**
@@ -145,6 +162,8 @@ protected:
 
 public:
 	//~ UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -180,49 +199,49 @@ public:
 
 public:
 	/** If false, use the default source buffer size. If true, a specific resolution will be used. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Media", meta = (InlineEditConditionToggle))
-	bool bOverrideResolution = false;
+	UE_DEPRECATED(5.7, "Override Resolution is deprecated. Use (Video Stream)->(Override Resolution) instead.")
+	UPROPERTY()
+	bool bOverrideResolution_DEPRECATED = false;
 
 	/** Resolution of this output stream */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverrideResolution"))
-	FIntPoint Resolution = { 1920, 1080 };
+	UE_DEPRECATED(5.7, "Resolution is deprecated. Use (Video Stream)->(Resolution) instead.")
+	UPROPERTY()
+	FIntPoint Resolution_DEPRECATED = { 1920, 1080 };
 
 	/** Frame rate of this output stream */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	FFrameRate FrameRate = { 24,1 };
+	UE_DEPRECATED(5.7, "Frame Rate is deprecated. Use (Video Stream)->(Frame Rate) instead.")
+	UPROPERTY()
+	FFrameRate FrameRate_DEPRECATED = { 24,1 };
 
 	/** Pixel format for this output stream */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	ERivermaxMediaOutputPixelFormat PixelFormat = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
+	UE_DEPRECATED(5.7, "Pixel Format is deprecated. Use (Video Stream)->(Pixel Format) instead.")
+	UPROPERTY()
+	ERivermaxMediaOutputPixelFormat PixelFormat_DEPRECATED = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
 
-	/**
-	 * Network card interface to use to send data
-	 * Wildcards are supported to match against an interface found on the machine
-	 * 192.*.0.110
-	 * 192.168.0.1?0
-	 * 192.168.0.1*
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	FString InterfaceAddress = TEXT("*.*.*.*");
+	UE_DEPRECATED(5.7, "Interface Address is deprecated. Use (Anc Stream) or (Video Stream)->(Interface Address) instead.")
+	UPROPERTY()
+	FString InterfaceAddress_DEPRECATED = TEXT("*.*.*.*");
 
-	/** Address of the stream. Can be multicast, i.e. 228.1.1.1) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	FString StreamAddress = UE::RivermaxCore::DefaultStreamAddress;
+	UE_DEPRECATED(5.7, "Stream Address is deprecated. Use (Anc Stream) or (Video Stream)->(Stream Address) instead.")
+	UPROPERTY()
+	FString StreamAddress_DEPRECATED = UE::RivermaxCore::DefaultStreamAddress;
 
 	/** Port to use for this output */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	int32 Port = 50000;
+	UE_DEPRECATED(5.7, "Port is deprecated. Use (Anc Stream) or (Video Stream)->(Port) instead.")
+	UPROPERTY()
+	int32 Port_DEPRECATED = 50000;
 
 	/** Whether to use GPUDirect if available (Memcopy from GPU to NIC directly bypassing system) if available */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Video")
-	bool bUseGPUDirect = true;
+	UE_DEPRECATED(5.7, "Use GPU Direct is deprecated. Use Video->(GPU Direct) instead.")
+	UPROPERTY()
+	bool bUseGPUDirect_DEPRECATED = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Video")
+	FRivermaxVideoStream VideoStream;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anc")
+	TArray<FRivermaxAncStream> AncStreams;
 
 private:
 	friend class URivermaxMediaCapture;
-
-	bool bOutputVideo = true;
-	mutable FRivermaxVideoStream VideoStream;
-
-	bool bOutputAnc = false;
-	mutable FRivermaxAncStream AncStream;
 };
