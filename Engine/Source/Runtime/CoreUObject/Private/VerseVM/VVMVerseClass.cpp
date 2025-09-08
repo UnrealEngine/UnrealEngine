@@ -138,20 +138,10 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	bool bPropertiesChanged = false;
 
 	UEProperty_Private::FPropertyListBuilderDestructorLink DestructorLinkBuilder(&DestructorLink);
-	for (FProperty* Prop = DestructorLinkBuilder.GetListStart(); Prop;)
-	{
-		FProperty* NextProp = DestructorLinkBuilder.GetNext(*Prop);
-
+	bool bPropertiesChanges = DestructorLinkBuilder.RemoveAll([](FProperty* Prop) {
 		const UVerseClass* SolOwnerClass = Cast<UVerseClass>(Prop->GetOwnerClass());
-		if (SolOwnerClass && SolOwnerClass->IsNativeBound())
-		{
-			// property should be removed from linked list
-			DestructorLinkBuilder.Remove(*Prop);
-			bPropertiesChanged = true;
-		}
-
-		Prop = NextProp;
-	}
+		return SolOwnerClass && SolOwnerClass->IsNativeBound();
+	}) != 0;
 
 	if (HasAnyFlags(RF_WasLoaded))
 	{
