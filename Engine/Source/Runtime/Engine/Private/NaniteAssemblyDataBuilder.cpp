@@ -85,6 +85,7 @@ int32 FNaniteAssemblyDataBuilder::AddNode(
 	FNaniteAssemblyNode& Node = AssemblyData.Nodes.Emplace_GetRef();
 	Node.PartIndex = PartIndex;
 	Node.Transform = Transform;
+	Node.TransformSpace = TransformSpace;
 	Node.BoneInfluences = AttachWeights;
 
 	return NewNodeIndex;
