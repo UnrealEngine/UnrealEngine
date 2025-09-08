@@ -54,6 +54,9 @@ public:
 	/** Swap Asset References */
 	TSharedPtr< FUICommandInfo > SwapAssetReferences;
 
+	/** Toggle heatmap profiling for the graph */
+	TSharedPtr<FUICommandInfo> ToggleProfiling;
+
 	/**
 	 * Initialize commands
 	 */

@@ -1480,9 +1480,7 @@ void FRigVMEditorModule::GetNodeDisplayContextMenuActions(TScriptInterface<IRigV
 		{
 			FScopedTransaction Transaction(LOCTEXT("ToggleProfiler", "Toggle Profiler"));
 			Blueprint.GetObject()->Modify();
-			Blueprint->GetVMRuntimeSettings().bEnableProfiling = !Blueprint->GetVMRuntimeSettings().bEnableProfiling;
-			Blueprint->PropagateRuntimeSettingsFromBPToInstances();
-			Blueprint->RequestAutoVMRecompilation();
+			Blueprint->SetProfilingEnabled(!Blueprint->GetVMRuntimeSettings().bEnableProfiling);
 		}),
 		FCanExecuteAction(),
 		FGetActionCheckState::CreateLambda([Blueprint]() -> ECheckBoxState

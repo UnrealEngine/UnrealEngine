@@ -3687,6 +3687,13 @@ void IRigVMAssetInterface::BroadcastPostEditChangeChainProperty(FPropertyChanged
 	PostEditChangeChainPropertyEvent.Broadcast(PropertyChangedChainEvent);
 }
 
+void IRigVMAssetInterface::SetProfilingEnabled(const bool bEnabled)
+{
+	GetVMRuntimeSettings().bEnableProfiling = bEnabled;
+	PropagateRuntimeSettingsFromBPToInstances();
+	RequestAutoVMRecompilation();
+}
+
 void IRigVMAssetInterface::RefreshAllNodes()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
