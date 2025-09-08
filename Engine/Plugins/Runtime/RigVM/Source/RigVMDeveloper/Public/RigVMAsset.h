@@ -350,6 +350,10 @@ public:
 	virtual URigVMGraph* GetDefaultModel() const;
 	virtual TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() = 0;
 	virtual const TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() const { return const_cast<IRigVMAssetInterface*>(this)->GetUberGraphs(); };
+
+	/** Enables or disables profiling for this asset */
+	void SetProfilingEnabled(const bool bEnabled);
+
 protected:
 	IRigVMAssetInterface() {}
 	IRigVMAssetInterface(const FObjectInitializer& ObjectInitializer);

@@ -1435,6 +1435,11 @@ void FRigVMEditorBase::BindCommands()
 		EditorCommands.SwapAssetReferences,
 		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::SwapAssetReferences),
 		FCanExecuteAction());
+
+	ToolkitCommands->MapAction(
+		EditorCommands.ToggleProfiling,
+		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::ToggleProfiling),
+		FCanExecuteAction());
 }
 
 void FRigVMEditorBase::ToggleAutoCompileGraph()
@@ -3784,6 +3789,14 @@ void FRigVMEditorBase::SwapAssetReferences()
 		.WidgetArgs(WidgetArgs);
 
 	SwapFunctionsDialog->ShowNormal();
+}
+
+void FRigVMEditorBase::ToggleProfiling()
+{
+	if (TScriptInterface<IRigVMAssetInterface> Asset = GetRigVMAssetInterface())
+	{
+		Asset->SetProfilingEnabled(!Asset->GetVMRuntimeSettings().bEnableProfiling);
+	}
 }
 
 void FRigVMEditorBase::OnOpenSelectedNodesInNewTab()

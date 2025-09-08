@@ -540,6 +540,9 @@ protected:
 	UE_API void SwapFunctionForAssets(const TArray<FAssetData>& InAssets, bool bSetupUndo);
 	UE_API void SwapAssetReferences();
 
+	/** Enables or disables heat map profiling for the graph */
+	UE_API void ToggleProfiling();
+
 	UE_API void OnOpenSelectedNodesInNewTab();
 	UE_API bool CanOpenSelectedNodesInNewTab() const;
 
