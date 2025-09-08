@@ -2657,6 +2657,73 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 		);
 	}
 
+	{
+		FPersonaViewportNotificationOptions PreviewingNodeNotificationOptions(TAttribute<EVisibility>::CreateRaw(this, &FControlRigBaseEditor::GetPreviewingNodeVisibility));
+		PreviewingNodeNotificationOptions.OnGetBrushOverride = TAttribute<const FSlateBrush*>(FControlRigEditorStyle::Get().GetBrush("ControlRig.Viewport.Notification.PreviewingNode"));
+
+		InViewport->AddNotification(
+			EMessageSeverity::Info,
+			false,
+			SNew(SHorizontalBox)
+			.Visibility(SharedRef(), &FControlRigBaseEditor::GetPreviewingNodeVisibility)
+			.ToolTipText(LOCTEXT("PreviewingNodeTooltip", "Previewing Node in the graph,\nthe full rig is not running.\nClick here to jump to the node."))
+			+SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(4.0f, 4.0f)
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.TextStyle(FAppStyle::Get(), "AnimViewport.MessageText")
+					.Font(FAppStyle::Get().GetFontStyle("FontAwesome.9"))
+					.Text(FEditorFontGlyphs::Eye)
+				]
+				
+				+SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+					.OnClicked_Lambda([this]()
+					{
+						OnPreviewingNodeJumpTo();
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock)
+						.TextStyle(FAppStyle::Get(), "AnimViewport.MessageText")
+						.Text(LOCTEXT("PreviewingNode", "Previewing Node"))
+					]
+				]
+
+				+SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ToolTipText(LOCTEXT("CancelPreviewingNodeTooltip", "Stop previewing and run the full rig."))
+					.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+					.OnClicked_Lambda([this]()
+					{
+						OnPreviewingNodeCancel();
+						return FReply::Handled();
+					})
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FAppStyle::GetBrush("Icons.X"))
+					]
+				]
+			],
+			PreviewingNodeNotificationOptions
+		);
+	}
+
 	if(CVarControlRigShowTestingToolbar.GetValueOnAnyThread())
 	{
 		{
@@ -4107,7 +4174,7 @@ bool FControlRigBaseEditor::IsDirectManipulationEnabled() const
 
 EVisibility FControlRigBaseEditor::GetDirectManipulationVisibility() const
 {
-	return IsDirectManipulationEnabled() ? EVisibility::Visible : EVisibility::Hidden;
+	return IsDirectManipulationEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText FControlRigBaseEditor::GetDirectionManipulationText() const
@@ -4230,11 +4297,71 @@ void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 	}
 }
 
+EVisibility FControlRigBaseEditor::GetPreviewingNodeVisibility() const
+{
+	if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAssetInterface()->GetObjectBeingDebugged()))
+	{
+		if (DebuggedControlRig->GetDebugInfo().GetInstructionForEarlyExit() != INDEX_NONE)
+		{
+			return EVisibility::Visible;
+		}
+	}
+	return EVisibility::Collapsed;
+}
+
+void FControlRigBaseEditor::OnPreviewingNodeJumpTo()
+{
+	check(GetRigVMAssetInterface());
+
+	UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAssetInterface()->GetObjectBeingDebugged());
+	if (!DebuggedControlRig)
+	{
+		return;
+	}
+	const int32 InstructionToJumpTo = DebuggedControlRig->GetDebugInfo().GetInstructionForEarlyExit();
+	if (InstructionToJumpTo == INDEX_NONE)
+	{
+		return;
+	}
+
+	URigVM* VM = DebuggedControlRig->GetVM();
+	if (!VM)
+	{
+		return;
+	}
+
+	const URigVMNode* Subject = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(InstructionToJumpTo));
+	if (!Subject)
+	{
+		return;
+	}
+	
+	FRigVMClient* Client = GetRigVMAssetInterface()->GetRigVMClient();
+	if (!Client)
+	{
+		return;
+	}
+
+	URigVMController* Controller = Client->GetOrCreateController(Subject->GetGraph());
+	if (!Controller)
+	{
+		return;
+	}
+
+	Controller->RequestJumpToHyperLink(Subject);
+}
+
+void FControlRigBaseEditor::OnPreviewingNodeCancel()
+{
+	check(GetRigVMAssetInterface());
+	GetRigVMAssetInterface()->ResetEarlyExitInstruction();
+}
+
 EVisibility FControlRigBaseEditor::GetConnectorWarningVisibility() const
 {
 	if(GetConnectorWarningText().IsEmpty())
 	{
-		return EVisibility::Hidden;
+		return EVisibility::Collapsed;
 	}
 	return EVisibility::Visible;
 }
@@ -6765,7 +6892,7 @@ EVisibility FControlRigBaseEditor::GetReplayValidationErrorVisibility() const
 			return EVisibility::Visible;
 		}
 	}
-	return EVisibility::Hidden;
+	return EVisibility::Collapsed;
 }
 
 FText FControlRigBaseEditor::GetReplayValidationErrorTooltip() const

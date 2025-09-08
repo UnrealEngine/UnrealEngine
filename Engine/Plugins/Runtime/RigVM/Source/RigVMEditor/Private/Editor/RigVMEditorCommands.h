@@ -18,6 +18,8 @@ public:
 	)
 	{}
 
+	static TSharedPtr<const FRigVMEditorCommands> GetSharedPtr();
+
 	/** Compile the blueprint */
 	TSharedPtr<FUICommandInfo> Compile;
 	TSharedPtr<FUICommandInfo> SaveOnCompile_Never;
@@ -56,6 +58,12 @@ public:
 
 	/** Toggle heatmap profiling for the graph */
 	TSharedPtr<FUICommandInfo> ToggleProfiling;
+
+	/** Toggle the preview here state of the selected node */
+	TSharedPtr< FUICommandInfo > TogglePreviewHere;
+
+	/** Step to next node during preview */
+	TSharedPtr< FUICommandInfo > PreviewHereStepForward;
 
 	/**
 	 * Initialize commands

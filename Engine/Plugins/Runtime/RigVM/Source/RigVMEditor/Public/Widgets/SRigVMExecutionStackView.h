@@ -47,6 +47,11 @@ public:
 	ERigVMOpCode OpCode;
 	FString Label;
 	TArray<TSharedPtr<FRigStackEntry>> Children;
+	mutable TOptional<bool> ShowAsFadedOut;
+	mutable TOptional<FText> VisitedCountText;
+	mutable TOptional<FText> DurationText;
+	mutable double MicroSeconds;
+	mutable TArray<double> MicroSecondsFrames;
 };
 
 class SRigStackItem : public STableRow<TSharedPtr<FRigStackEntry>>
@@ -61,12 +66,9 @@ private:
 	TWeakInterfacePtr<IRigVMAssetInterface> WeakBlueprint;
 	TWeakPtr<FUICommandList> WeakCommandList;
 
-	mutable double MicroSeconds;
-	mutable TArray<double> MicroSecondsFrames;
-
 	FText GetIndexText() const;
 	FText GetLabelText() const;
-	FSlateFontInfo GetLabelFont() const;
+	FSlateColor GetLabelColorAndOpacity() const;
 	FText GetTooltip() const;
 	FText GetVisitedCountText() const;
 	FText GetDurationText() const;
@@ -117,6 +119,7 @@ private:
 	UE_API void UpdateTargetItemHighlighting();
 
 	UE_API void OnVMCompiled(UObject* InCompiledObject, URigVM* InCompiledVM, FRigVMExtendedExecuteContext& InVMContext);
+	UE_API void OnObjectBeingDebuggedChanged(UObject* InObjectBeingDebugged);
 
 	/** Search box widget */
 	TSharedPtr<SSearchBox> FilterBox;
@@ -128,11 +131,17 @@ private:
 	bool bSuspendControllerSelection;
 	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 	UE_API void HandleHostInitializedEvent(URigVMHost* InHost, const FName& InEventName);
+	UE_API void HandleHostExecutedEvent(URigVMHost* InHost, const FName& InEventName);
 	UE_API void HandlePreviewHostUpdated(IRigVMEditor* InEditor);
 	UE_API void HandleItemMouseDoubleClick(TSharedPtr<FRigStackEntry> InItem);
 
 	/** Populate the execution stack with descriptive names for each instruction */
 	UE_API void PopulateStackView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext);
+
+	void BindHostDelegates();
+	void BindHostDelegates(UObject* InObjectBeingDebugged);
+	void UnbindHostDelegates();
+	void UnbindAssetDelegates();
 
 	TSharedPtr<STreeView<TSharedPtr<FRigStackEntry>>> TreeView;
 
@@ -146,8 +155,11 @@ private:
 
 	FDelegateHandle OnModelModified;
 	FDelegateHandle OnHostInitializedHandle;
+	FDelegateHandle OnHostExecutedHandle;
 	FDelegateHandle OnVMCompiledHandle;
 	FDelegateHandle OnPreviewHostUpdatedHandle;
+	FDelegateHandle OnObjectBeingDebuggedChangedHandle;
+	TWeakObjectPtr<URigVMHost> PreviouslyDebuggedHost;
 };
 
 #undef UE_API

@@ -1007,6 +1007,8 @@ bool IRigVMAssetInterface::SetEarlyExitInstruction(int32 InInstructionIndex)
 			}
 		}
 	}
+
+	GetRigGraphDisplaySettings().bShowNodeRunCounts = true;
 	
 	return true;
 }
@@ -1031,13 +1033,13 @@ bool IRigVMAssetInterface::SetEarlyExitInstruction(URigVMNode* InNodeToExitEarly
 	}
 
 	// find the last consecutive instruction for a node in the first block
-	int32 Instruction = InstructionIndices[0];
-	while (Instruction < InstructionIndices.Num() - 1 && Instruction == InstructionIndices[Instruction + 1] - 1)
+	int32 IndexInArray = 0;
+	while (IndexInArray < InstructionIndices.Num() - 1 && InstructionIndices[IndexInArray] == InstructionIndices[IndexInArray + 1] - 1)
 	{
-		Instruction++;
+		IndexInArray++;
 	}
-	
-	return SetEarlyExitInstruction(Instruction);
+
+	return SetEarlyExitInstruction(InstructionIndices[IndexInArray]);
 }
 
 bool IRigVMAssetInterface::ResetEarlyExitInstruction()
@@ -1059,7 +1061,255 @@ bool IRigVMAssetInterface::ResetEarlyExitInstruction()
 		}
 	}
 
+	GetRigGraphDisplaySettings().bShowNodeRunCounts = false;;
 	return true;
+}
+
+void IRigVMAssetInterface::TogglePreviewHere(const URigVMGraph* InGraph)
+{
+	if (!InGraph)
+	{
+		return;
+	}
+
+	URigVMHost* DebuggedHost = Cast<URigVMHost>(GetObjectBeingDebugged());
+	if (!DebuggedHost)
+	{
+		return;
+	}
+
+	const int32 CurrentEarlyExistInstruction = DebuggedHost->GetDebugInfo().GetInstructionForEarlyExit();
+	if (CurrentEarlyExistInstruction != INDEX_NONE)
+	{
+		if (CurrentEarlyExistInstruction == GetPreviewNodeInstructionIndexFromSelection(InGraph))
+		{
+			ResetEarlyExitInstruction();
+			return;
+		}
+	}
+
+	const TArray<FName> SelectedNodeNames = InGraph->GetSelectNodes();
+	if (SelectedNodeNames.Num() == 0)
+	{
+		ResetEarlyExitInstruction();
+		return;
+	}
+
+	URigVMNode* Node = InGraph->FindNodeByName(SelectedNodeNames[0]);
+	if (!Node)
+	{
+		return;
+	}
+
+	if (!Node->IsMutable())
+	{
+		return;
+	}
+
+	SetEarlyExitInstruction(Node);
+}
+
+void IRigVMAssetInterface::PreviewHereStepForward()
+{
+	URigVMHost* DebuggedHost = Cast<URigVMHost>(GetObjectBeingDebugged());
+	if (!DebuggedHost)
+	{
+		return;
+	}
+
+	const int32 CurrentInstructionIndex =  DebuggedHost->GetDebugInfo().GetInstructionForEarlyExit();
+	if (CurrentInstructionIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	const URigVM* VM = DebuggedHost->GetVM();
+	if (!VM)
+	{
+		return;
+	}
+
+	URigVMNode* Node = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(CurrentInstructionIndex));
+	if (!Node)
+	{
+		return;
+	}
+
+	struct Local
+	{
+		static URigVMNode* FindNextNodeOnCompletedPin(URigVMNode* Node)
+		{
+			for (const URigVMPin* Pin : Node->GetPins())
+			{
+				if (Pin->GetDirection() == ERigVMPinDirection::Input || Pin->GetDirection() == ERigVMPinDirection::IO)
+				{
+					if (!Pin->IsExecuteContext())
+					{
+						continue;
+					}
+
+					const TArray<URigVMPin*> SourcePins = Pin->GetLinkedSourcePins();
+					if (SourcePins.IsEmpty())
+					{
+						continue;
+					}
+
+					URigVMNode* SourceNode = SourcePins[0]->GetNode();
+					if (SourcePins[0]->GetFName() == FRigVMStruct::ControlFlowCompletedName)
+					{
+						return FindNextNodeOnCompletedPin(SourceNode);
+					}
+
+					const URigVMPin* NextExecutePin = SourceNode->FindRootPinByName(FRigVMStruct::ControlFlowCompletedName);
+					if (!NextExecutePin)
+					{
+						// since we don't have a completed pin, try to the find the next execute pin after this one
+						const int32 SourcePinIndex = SourcePins[0]->GetPinIndex();
+						for (int32 Index = SourcePinIndex + 1; Index < SourceNode->GetPins().Num(); Index++)
+						{
+							NextExecutePin = SourceNode->GetPins()[Index];
+							if (NextExecutePin->GetDirection() != ERigVMPinDirection::Output || !NextExecutePin->IsExecuteContext())
+							{
+								NextExecutePin = nullptr;
+								continue;
+							}
+							break;
+						}
+					}
+
+					if (!NextExecutePin || !NextExecutePin->IsExecuteContext())
+					{
+						continue;
+					}
+					
+					const TArray<URigVMPin*> TargetPins = NextExecutePin->GetLinkedTargetPins();
+					if (TargetPins.IsEmpty())
+					{
+						continue;
+					}
+
+					return TargetPins[0]->GetNode();
+				}
+			}
+
+			return nullptr;
+		}
+
+		static URigVMNode* FindNextNode(URigVMNode* Node)
+		{
+			if (!Node->IsMutable())
+			{
+				return nullptr;
+			}
+
+			for (const URigVMPin* Pin : Node->GetPins())
+			{
+				if (Pin->GetDirection() == ERigVMPinDirection::Output || Pin->GetDirection() == ERigVMPinDirection::IO)
+				{
+					if (!Pin->IsExecuteContext())
+					{
+						continue;
+					}
+
+					const TArray<URigVMPin*> TargetPins = Pin->GetLinkedTargetPins();
+					if (TargetPins.IsEmpty())
+					{
+						continue;
+					}
+
+					if (!TargetPins[0]->IsExecuteContext())
+					{
+						continue;
+					}
+
+					return TargetPins[0]->GetNode();
+				}
+			}
+
+			return FindNextNodeOnCompletedPin(Node);
+		}
+	};
+
+	URigVMNode* NextNode = Local::FindNextNode(Node);
+	if (!NextNode)
+	{
+		return;
+	}
+
+	SetEarlyExitInstruction(NextNode);
+
+	FRigVMClient* Client = GetRigVMClient();
+	if (!Client)
+	{
+		return;
+	}
+
+	URigVMController* Controller = Client->GetOrCreateController(Node->GetGraph());
+	if (!Controller)
+	{
+		return;
+	}
+
+	Controller->RequestJumpToHyperLink(NextNode);
+}
+
+bool IRigVMAssetInterface::CanPreviewHereStepForward() const
+{
+	URigVMHost* DebuggedHost = Cast<URigVMHost>(GetObjectBeingDebugged());
+	if (!DebuggedHost)
+	{
+		return false;
+	}
+
+	return DebuggedHost->GetDebugInfo().GetInstructionForEarlyExit() != INDEX_NONE;
+
+}
+
+int32 IRigVMAssetInterface::GetPreviewNodeInstructionIndexFromSelection(const URigVMGraph* InGraph) const
+{
+	if (!InGraph)
+	{
+		return INDEX_NONE;
+	}
+	
+	URigVMHost* DebuggedHost = Cast<URigVMHost>(GetObjectBeingDebugged());
+	if (!DebuggedHost)
+	{
+		return INDEX_NONE;
+	}
+
+	const TArray<FName> SelectedNodeNames = InGraph->GetSelectNodes();
+	if (SelectedNodeNames.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	URigVMNode* Node = InGraph->FindNodeByName(SelectedNodeNames[0]);
+	if (!Node || !Node->IsMutable())
+	{
+		return INDEX_NONE;
+	}
+
+	const URigVM* VM = DebuggedHost->GetVM();
+	if (!VM)
+	{
+		return INDEX_NONE;
+	}
+
+	const TArray<int32>& InstructionIndices = VM->GetByteCode().GetAllInstructionIndicesForSubject(Node);
+	if (InstructionIndices.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
+	// find the last consecutive instruction for a node in the first block
+	int32 IndexInArray = 0;
+	while (IndexInArray < InstructionIndices.Num() - 1 && InstructionIndices[IndexInArray] == InstructionIndices[IndexInArray + 1] - 1)
+	{
+		IndexInArray++;
+	}
+
+	return InstructionIndices[IndexInArray];
 }
 
 IRigVMEditorModule* IRigVMAssetInterface::GetEditorModule() const

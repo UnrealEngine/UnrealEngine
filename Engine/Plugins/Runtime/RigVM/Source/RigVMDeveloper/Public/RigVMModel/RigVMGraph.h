@@ -250,6 +250,7 @@ private:
 	friend class FRigVMControllerCompileBracketScope;
 	friend class URigVMCompiler;
 	friend class URigVMSchema;
+	friend class URigVMNode;
 	friend struct FRigVMClient;
 	friend struct FRigVMControllerObjectFactory;
 };

@@ -1440,6 +1440,41 @@ void FRigVMEditorBase::BindCommands()
 		EditorCommands.ToggleProfiling,
 		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::ToggleProfiling),
 		FCanExecuteAction());
+
+	ToolkitCommands->MapAction(
+		EditorCommands.TogglePreviewHere,
+		FExecuteAction::CreateLambda([ThisRef]()
+		{
+			if (const FRigVMAssetInterfacePtr RigVMAsset = ThisRef->GetRigVMAssetInterface())
+			{
+				if (const FRigVMClient* Client = RigVMAsset->GetRigVMClient())
+				{
+					if (const URigVMGraph* Graph = Client->GetModel(ThisRef->GetFocusedGraph()))
+					{
+						RigVMAsset->TogglePreviewHere(Graph);
+					}
+				}
+			}
+		}),
+		FCanExecuteAction());
+
+	ToolkitCommands->MapAction(
+		EditorCommands.PreviewHereStepForward,
+		FExecuteAction::CreateLambda([ThisRef]()
+		{
+			if (const FRigVMAssetInterfacePtr RigVMAsset = ThisRef->GetRigVMAssetInterface())
+			{
+				RigVMAsset->PreviewHereStepForward();
+			}
+		}),
+		FCanExecuteAction::CreateLambda([ThisRef]() -> bool
+		{
+			if (const FRigVMAssetInterfacePtr RigVMAsset = ThisRef->GetRigVMAssetInterface())
+			{
+				return RigVMAsset->CanPreviewHereStepForward();
+			}
+			return false;
+		}));
 }
 
 void FRigVMEditorBase::ToggleAutoCompileGraph()

@@ -410,15 +410,7 @@ void URigVMEdGraphNode::PostReconstructNode()
 		}
 	}
 
-	if(IsOutDated())
-	{
-		static const FLinearColor WarningColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
-		SetColorFromModel(WarningColor);
-	}
-	else if(const URigVMNode* ModelNode = GetModelNode())
-	{
-		SetColorFromModel(ModelNode->GetNodeColor());
-	}
+	InvalidateNodeColor();
 }
 
 void URigVMEdGraphNode::SetColorFromModel(const FLinearColor& InColor)
@@ -2086,6 +2078,28 @@ void URigVMEdGraphNode::InvalidateNodeTitle() const
 	NodeTitle = FText();
 	FullNodeTitle = FText();
 	NodeTitleDirtied.Broadcast();
+}
+
+void URigVMEdGraphNode::InvalidateNodeColor()
+{
+	if(const URigVMNode* ModelNode = GetModelNode())
+	{
+		if (ModelNode->IsOutDated())
+		{
+			static const FLinearColor WarningColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
+			SetColorFromModel(WarningColor);
+		}
+		else if (ModelNode->HasEarlyExitMarker())
+		{
+			static constexpr FLinearColor PreviewColor = FLinearColor(0.f,0.f,1.f,1.f);
+			SetColorFromModel(PreviewColor);
+		}
+		else
+		{
+			SetColorFromModel(ModelNode->GetNodeColor());
+		}
+	}
+
 }
 
 bool URigVMEdGraphNode::CanCreateUnderSpecifiedSchema(const UEdGraphSchema* InSchema) const
