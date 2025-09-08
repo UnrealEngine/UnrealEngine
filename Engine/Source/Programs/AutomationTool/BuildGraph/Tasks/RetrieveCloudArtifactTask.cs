@@ -331,7 +331,7 @@ namespace AutomationTool.Tasks
 				queryWriter.EndObject();
 			}
 
-			if (_parameters.BuildGroup != null)
+			if (!String.IsNullOrEmpty(_parameters.BuildGroup))
 			{
 				queryWriter.BeginObject("buildgroup");
 				queryWriter.WriteString("$eq", _parameters.BuildGroup);
