@@ -48,7 +48,7 @@ class _Odsc(unrealcmd.MultiPlatformCmd):
 
         dpcvars="r.ShaderDevelopmentMode=1"
 
-        if self.symbols:
+        if self.args.symbols:
             dpcvars += ",r.Shaders.Symbols=1"
 
         commandlet_args = (
