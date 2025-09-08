@@ -21,14 +21,20 @@ public:
 	/* frames the selection in the graph */
 	TSharedPtr<FUICommandInfo> FrameSelection;
 
+	/* Jumps to the instruction node backing up the dependency node */
+	TSharedPtr<FUICommandInfo> JumpToSource;
+
 	/* Show parent-child relationships */
 	TSharedPtr< FUICommandInfo > ShowParentChildRelationships;
 
 	/* Show instruction based relationships */
 	TSharedPtr< FUICommandInfo > ShowInstructionRelationships;
 
-	/* Syncs the content with other views */
-	TSharedPtr< FUICommandInfo > SyncContent;
+	/* Locks the content of the view and stops syncing based on selection changes */
+	TSharedPtr< FUICommandInfo > LockContent;
+
+	/* Enable a flashlight around the mouse cursor to brighten up faded out nodes */
+	TSharedPtr< FUICommandInfo > EnableFlashlight;
 
 	/* select all nodes */
 	TSharedPtr<FUICommandInfo> SelectAllNodes;
@@ -53,9 +59,6 @@ public:
 
 	/* remove unrealted nodes */
 	TSharedPtr<FUICommandInfo> RemoveUnrelated;
-
-	/* sync the view with the hierarchy */
-	TSharedPtr<FUICommandInfo> SyncWithHierarchy;
 
 	/* starts a layout simulation to relax the nodes */
 	TSharedPtr<FUICommandInfo> RunLayoutSimulation;

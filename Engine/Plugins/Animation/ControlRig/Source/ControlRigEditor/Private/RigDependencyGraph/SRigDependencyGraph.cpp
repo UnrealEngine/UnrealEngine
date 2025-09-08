@@ -11,8 +11,8 @@
 #include "RigDependencyGraph/RigDependencyGraphCommands.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Algo/Transform.h"
 #include "Editor/ControlRigEditor.h"
@@ -21,6 +21,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Rigs/RigHierarchyController.h"
 #include "Editor/RigVMEditorStyle.h"
+#include "Settings/ControlRigSettings.h"
 
 #define LOCTEXT_NAMESPACE "RigDependencyGraph"
 
@@ -86,137 +87,16 @@ void SRigDependencyGraph::Construct(const FArguments& InArgs, const TSharedRef<I
 				.Visibility(EVisibility::Visible)
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButtonWithIcon"))
 				.ForegroundColor(FSlateColor::UseStyle())
-				.ContentPadding(0.0f)
-				.OnGetMenuContent(this, &SRigDependencyGraph::CreateFilterMenu)
+				.OnGetMenuContent(this, &SRigDependencyGraph::CreateTopLeftMenu)
+				.ContentPadding(2)
 				.ButtonContent()
 				[
 					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
+					.Image(FAppStyle::Get().GetBrush("Icons.Menu"))
+					.DesiredSizeOverride(FVector2D(20, 20))
 					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.Menu"))
 				 ]
-			]
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-			[
-				SNew(SCheckBox)
-				.Padding(FMargin(8.0f, 2.0f, 8.0f, 2.0f))
-				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-				.ToolTipText(LOCTEXT("SyncContentTooltip", "Sync the view with the selection in the hierarchy and / or rig graphs"))
-				.IsChecked_Lambda( [this] () -> ECheckBoxState
-				{
-					return GraphObj->bLockContent ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
-				})
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-				{
-					GraphObj->bLockContent = InCheckBoxState == ECheckBoxState::Unchecked;
-				})
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.DesiredSizeOverride(FVector2D(20, 20))
-					.Image_Lambda([this]() -> const FSlateBrush*
-					{
-						static const FSlateBrush* Unlocked = FAppStyle::GetBrush("Icons.Unlock");
-						static const FSlateBrush* Locked = FAppStyle::GetBrush("Icons.Lock");
-						return GraphObj->bLockContent ? Locked : Unlocked;
-					})
-				]
-			]
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-			[
-				SNew(SCheckBox)
-				.Padding(FMargin(8.0f, 2.0f, 8.0f, 2.0f))
-				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-				.ToolTipText(LOCTEXT("ShowParentChildRelationShips", "Show the parent-child relationships"))
-				.IsChecked_Lambda( [this] () -> ECheckBoxState
-				{
-					return GraphObj->bFollowParentRelationShips ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-				{
-					GraphObj->SetFollowParentRelationShips(InCheckBoxState != ECheckBoxState::Unchecked);
-				})
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.DesiredSizeOverride(FVector2D(20,20))
-					.Image(FAppStyle::Get().GetBrush("LevelEditor.CreateBlankBlueprintClass"))
-				]
-			]
-			
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-			[
-				SNew(SCheckBox)
-				.Padding(FMargin(8.0f, 2.0f, 8.0f, 2.0f))
-				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-				.ToolTipText(LOCTEXT("ShowVMRelationShips", "Show the relationships introduced by the rig nodes"))
-				.IsChecked_Lambda( [this] () -> ECheckBoxState
-				{
-					return GraphObj->bFollowVMRelationShips ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-				{
-					GraphObj->SetFollowVMRelationShips(InCheckBoxState != ECheckBoxState::Unchecked);
-				})
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.DesiredSizeOverride(FVector2D(20, 20))
-					.Image(FRigVMEditorStyle::Get().GetBrush("RigVM.ReleaseMode"))
-				]
-			]
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.OnClicked_Lambda([this]() -> FReply
-				{
-					GraphObj->RemoveUnrelatedNodes();
-					return FReply::Handled();
-				})
-				.ToolTipText(LOCTEXT("HideUnrelatedTooltip", "Removes unrelated nodes from the view"))
-				[
-					SNew(SImage)
-					.DesiredSizeOverride(FVector2D(20, 20))
-					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.HideUnrelated"))
-				]
-			]
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.OnClicked_Lambda([this]() -> FReply
-				{
-					GraphObj->RemoveUnselectedNodes();
-					return FReply::Handled();
-				})
-				.ToolTipText(LOCTEXT("IsolateSelectionTooltip", "Isolates the selection by removing unselected nodes"))
-				[
-					SNew(SImage)
-					.DesiredSizeOverride(FVector2D(20, 20))
-					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.IsolateSelection"))
-				]
 			]
 
 			+SHorizontalBox::Slot()
@@ -250,9 +130,11 @@ void SRigDependencyGraph::Construct(const FArguments& InArgs, const TSharedRef<I
 					return MatchIndex.Get(0) > 0;
 				})
 				.ToolTipText(LOCTEXT("SelectPreviousMatch", "Select the previous node matching the search"))
+				.ContentPadding(2)
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(FVector2D(16, 16))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::Get().GetBrush("Animation.Backward_Step"))
 				]
 			]
@@ -278,22 +160,249 @@ void SRigDependencyGraph::Construct(const FArguments& InArgs, const TSharedRef<I
 					return MatchIndex.Get(0) < NodesMatchingSearch.Num() - 1;
 				})
 				.ToolTipText(LOCTEXT("SelectNextMatch", "Select the next node matching the search"))
+				.ContentPadding(2)
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(FVector2D(16, 16))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::Get().GetBrush("Animation.Forward_Step"))
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 0.0f, 10.0f, 0.0f)
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+				.ToolTipText(LOCTEXT("LockContentTooltip", "Lock the content of this view / stop syncing content based on selection"))
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					GraphObj->bLockContent = !GraphObj->bLockContent;
+					return FReply::Handled();
+				})
+				.ContentPadding(2)
+				[
+					SNew(SImage)
+					.ColorAndOpacity_Lambda([this]()
+					{
+						if (GraphObj->bLockContent)
+						{
+							return FStyleColors::AccentBlue;
+						}
+						return FSlateColor::UseForeground();
+					})
+					.DesiredSizeOverride(FVector2D(20, 20))
+					.Image_Lambda([this]() -> const FSlateBrush*
+					{
+						static const FSlateBrush* Unlocked = FAppStyle::GetBrush("Icons.Unlock");
+						static const FSlateBrush* Locked = FAppStyle::GetBrush("Icons.Lock");
+						return GraphObj->bLockContent ? Locked : Unlocked;
+					})
+				]
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+				.ToolTipText(LOCTEXT("EnableFlashLight", "Enable a flashlight around the mouse cursor to brighten up faded out nodes"))
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					UControlRigEditorSettings::Get()->bEnableFlashlightInDependencyViewer = !UControlRigEditorSettings::Get()->bEnableFlashlightInDependencyViewer;
+					UControlRigEditorSettings::Get()->SaveConfig();
+					return FReply::Handled();
+				})
+				.ContentPadding(2)
+				[
+					SNew(SImage)
+					.ColorAndOpacity_Lambda([this]()
+					{
+						if (UControlRigEditorSettings::Get()->bEnableFlashlightInDependencyViewer)
+						{
+							return FStyleColors::AccentBlue;
+						}
+						return FSlateColor::UseForeground();
+					})
+					.DesiredSizeOverride(FVector2D(20,20))
+					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.Flashlight"))
+				]
+			]
+			
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+				.ToolTipText(LOCTEXT("ShowParentChildRelationShips", "Show the parent-child relationships"))
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					GraphObj->SetFollowParentRelationShips(!GraphObj->bFollowParentRelationShips);
+					return FReply::Handled();
+				})
+				.ContentPadding(2)
+				[
+					SNew(SImage)
+					.ColorAndOpacity_Lambda([this]()
+					{
+						if (GraphObj->bFollowParentRelationShips)
+						{
+							return FStyleColors::AccentBlue;
+						}
+						return FSlateColor::UseForeground();
+					})
+					.DesiredSizeOverride(FVector2D(20,20))
+					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.ParentChild"))
+				]
+			]
+			
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+				.ToolTipText(LOCTEXT("ShowVMRelationShips", "Show the relationships introduced by the rig nodes"))
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					GraphObj->SetFollowVMRelationShips(!GraphObj->bFollowVMRelationShips);
+					return FReply::Handled();
+				})
+				.ContentPadding(2)
+				[
+					SNew(SImage)
+					.ColorAndOpacity_Lambda([this]()
+					{
+						if (GraphObj->bFollowVMRelationShips)
+						{
+							return FStyleColors::AccentBlue;
+						}
+						return FSlateColor::UseForeground();
+					})
+					.DesiredSizeOverride(FVector2D(20,20))
+					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.VMRelationShips"))
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 0.0f, 10.0f, 0.0f)
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+			]
+		
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					GraphObj->RemoveUnrelatedNodes();
+					return FReply::Handled();
+				})
+				.ToolTipText(LOCTEXT("HideUnrelatedTooltip", "Hides unrelated nodes from the view"))
+				[
+					SNew(SImage)
+					.DesiredSizeOverride(FVector2D(20, 20))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.HideUnrelated"))
+				]
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					GraphObj->RemoveUnselectedNodes();
+					return FReply::Handled();
+				})
+				.ToolTipText(LOCTEXT("IsolateSelectionTooltip", "Isolates the selection by removing unselected nodes"))
+				[
+					SNew(SImage)
+					.DesiredSizeOverride(FVector2D(20, 20))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.IsolateSelection"))
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 0.0f, 10.0f, 0.0f)
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+				.Visibility_Lambda([this]() -> EVisibility
+				{
+					return GraphObj->LayoutIterationsLeft > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 0.0f, 10.0f, 0.0f)
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					GraphObj->RemoveAllNodes();
+					return FReply::Handled();
+				})
+				.ToolTipText(LOCTEXT("RemoveAllNodesTooltip", "Removes all of the nodes from the view"))
+				[
+					SNew(SImage)
+					.DesiredSizeOverride(FVector2D(20, 20))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.DependencyGraph.Cleanup"))
 				]
 			]
 
 			+SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Fill)
-			.Padding(4.f, 0.f, 4.f, 0.f)
+			.Padding(2.f, 0.f, 4.f, 0.f)
 			[
 				SAssignNew(LayoutProgressBar, SProgressBar)
 				.Visibility_Lambda([this]() -> EVisibility
 				{
-					return GraphObj->LayoutIterationsLeft > 0 ? EVisibility::Visible : EVisibility::Hidden;
+					return GraphObj->LayoutIterationsLeft > 0 ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				.Percent_Lambda([this]() -> TOptional<float>
 				{
@@ -313,13 +422,13 @@ void SRigDependencyGraph::Construct(const FArguments& InArgs, const TSharedRef<I
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(4)
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.Visibility_Lambda([this]() -> EVisibility
 				{
-					return GraphObj->LayoutIterationsLeft > 0 ? EVisibility::Visible : EVisibility::Hidden;
+					return GraphObj->LayoutIterationsLeft > 0 ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				.OnClicked_Lambda([this]() -> FReply
 				{
@@ -329,7 +438,8 @@ void SRigDependencyGraph::Construct(const FArguments& InArgs, const TSharedRef<I
 				.ToolTipText(LOCTEXT("CancelLayoutTooltip", "Cancels the layout simulation"))
 				[
 					SNew(SImage)
-					.DesiredSizeOverride(FVector2D(16, 16))
+					.DesiredSizeOverride(FVector2D(20, 20))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::Get().GetBrush("Icons.X"))
 				]
 			]
@@ -417,29 +527,6 @@ void SRigDependencyGraph::HandleNodeDoubleClicked(UEdGraphNode* InNode)
 		GraphObj->ConstructNodes(AllNodeIds, false);
 		return;
 	}
-
-	// if this is an instruction - also navigate to the instruction
-	const bool bIsShiftPressed = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-	if (RigDependencyGraphNode->GetNodeId().IsInstruction() && bIsShiftPressed)
-	{
-		TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakControlRigEditor.Pin();
-		if (ControlRigEditor.IsValid())
-		{
-			if (FControlRigAssetInterfacePtr ControlRigBlueprint = ControlRigEditor->GetControlRigAssetInterface())
-			{
-				if (FRigVMClient* Client = ControlRigBlueprint->GetRigVMClient())
-				{
-					if (URigVMController* Controller = Client->GetOrCreateController(Client->GetDefaultModel()))
-					{
-						if (const URigVMNode* Node = RigDependencyGraphNode->GetRigVMNodeForInstruction())
-						{
-							Controller->RequestJumpToHyperLink(Node);
-						}
-					}
-				}
-			}
-		}
-	}
 }
 
 void SRigDependencyGraph::OnClearNodeSelection()
@@ -450,7 +537,7 @@ void SRigDependencyGraph::OnClearNodeSelection()
 	}
 }
 
-TSharedRef<SWidget> SRigDependencyGraph::CreateFilterMenu()
+TSharedRef<SWidget> SRigDependencyGraph::CreateTopLeftMenu()
 {
 	const FRigDependencyGraphCommands& Actions = FRigDependencyGraphCommands::Get();
 
@@ -459,6 +546,8 @@ TSharedRef<SWidget> SRigDependencyGraph::CreateFilterMenu()
 
 	MenuBuilder.BeginSection("FilterOptions", LOCTEXT("OptionsMenuHeading", "Options"));
 	{
+		MenuBuilder.AddMenuEntry(Actions.LockContent);
+		MenuBuilder.AddMenuEntry(Actions.EnableFlashlight);
 		MenuBuilder.AddMenuEntry(Actions.ShowParentChildRelationships);
 		MenuBuilder.AddMenuEntry(Actions.ShowInstructionRelationships);
 	}
@@ -467,12 +556,12 @@ TSharedRef<SWidget> SRigDependencyGraph::CreateFilterMenu()
 	MenuBuilder.BeginSection("Navigation", LOCTEXT("NavigationMenuHeading", "Navigation"));
 	{
 		MenuBuilder.AddMenuEntry(Actions.FrameSelection);
+		MenuBuilder.AddMenuEntry(Actions.JumpToSource);
 	}
 	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection("Graph", LOCTEXT("GraphMenuHeading", "Graph"));
 	{
-		MenuBuilder.AddMenuEntry(Actions.SyncContent);
 		MenuBuilder.AddMenuEntry(Actions.SelectAllNodes);
 		MenuBuilder.AddMenuEntry(Actions.SelectInputNodes);
 		MenuBuilder.AddMenuEntry(Actions.SelectOutputNodes);
@@ -481,7 +570,6 @@ TSharedRef<SWidget> SRigDependencyGraph::CreateFilterMenu()
 		MenuBuilder.AddMenuEntry(Actions.RemoveSelected);
 		MenuBuilder.AddMenuEntry(Actions.IsolateSelected);
 		MenuBuilder.AddMenuEntry(Actions.RemoveUnrelated);
-		MenuBuilder.AddMenuEntry(Actions.SyncWithHierarchy);
 		MenuBuilder.AddMenuEntry(Actions.RunLayoutSimulation);
 		MenuBuilder.AddMenuEntry(Actions.CancelLayoutSimulation);
 	}
@@ -497,13 +585,64 @@ void SRigDependencyGraph::BindCommands()
 
 	CommandList = MakeShared<FUICommandList>();
 	
-	CommandList->MapAction(Commands.FrameSelection, FExecuteAction::CreateLambda([this] ()
-	{
-		if (GraphEditor)
+	CommandList->MapAction(Commands.FrameSelection,
+		FExecuteAction::CreateLambda([this] ()
 		{
-			GraphEditor->ZoomToFit(true);
-		}
-	}));
+			if (GraphEditor)
+			{
+				GraphEditor->ZoomToFit(true);
+			}
+		}),
+		FCanExecuteAction::CreateLambda([this] () -> bool
+		{
+			return GraphObj->GetSelectedNodeIds().Num() > 0;
+		})		
+	);
+
+	CommandList->MapAction(Commands.JumpToSource,
+		FExecuteAction::CreateLambda([this] ()
+		{
+			for (const FNodeId& SelectedNodeId : GraphObj->GetSelectedNodeIds())
+			{
+				if (SelectedNodeId.IsInstruction())
+				{
+					TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakControlRigEditor.Pin();
+					if (ControlRigEditor.IsValid())
+					{
+						if (FControlRigAssetInterfacePtr ControlRigBlueprint = ControlRigEditor->GetControlRigAssetInterface())
+						{
+							if (FRigVMClient* Client = ControlRigBlueprint->GetRigVMClient())
+							{
+								if (URigVMController* Controller = Client->GetOrCreateController(Client->GetDefaultModel()))
+								{
+									if (const URigDependencyGraphNode* RigDependencyGraphNode = GraphObj->FindNode(SelectedNodeId))
+									{
+										if (const URigVMNode* Node = RigDependencyGraphNode->GetRigVMNodeForInstruction())
+										{
+											Controller->RequestJumpToHyperLink(Node);
+											break;
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}),
+		FCanExecuteAction::CreateLambda([this] () -> bool
+		{
+			for (const FNodeId& SelectedNodeId : GraphObj->GetSelectedNodeIds())
+			{
+				if (SelectedNodeId.IsInstruction())
+				{
+					return true;
+				}
+				break;
+			}
+			return false;
+		})
+	);
 
 	CommandList->MapAction(Commands.SelectAllNodes, FExecuteAction::CreateLambda([this] ()
 	{
@@ -543,27 +682,6 @@ void SRigDependencyGraph::BindCommands()
 	CommandList->MapAction(Commands.RemoveUnrelated, FExecuteAction::CreateLambda([this] ()
 	{
 		GraphObj->RemoveUnrelatedNodes();
-	}));
-
-	CommandList->MapAction(Commands.SyncWithHierarchy, FExecuteAction::CreateLambda([this] ()
-	{
-		URigHierarchy* Hierarchy = GraphObj->GetRigHierarchy();
-		if (Hierarchy == nullptr)
-		{
-			return;
-		}
-
-		GraphObj->RemoveAllNodes();
-			
-		const TArray<FRigElementKey> SelectedElements = Hierarchy->GetSelectedKeys();
-
-		TArray<FNodeId> NodesToSelect;
-		for (const FRigElementKey& SelectedKey : SelectedElements)
-		{
-			NodesToSelect.Emplace(FNodeId::EType_RigElement, Hierarchy->GetIndex(SelectedKey), NAME_None);
-		}
-
-		GraphObj->ConstructNodes(NodesToSelect, false);
 	}));
 
 	CommandList->MapAction(Commands.RunLayoutSimulation,
@@ -625,7 +743,21 @@ void SRigDependencyGraph::BindCommands()
 	);
 
 	CommandList->MapAction(
-		Commands.SyncContent,
+		Commands.EnableFlashlight,
+		FExecuteAction::CreateLambda([this]()
+		{
+			UControlRigEditorSettings::Get()->bEnableFlashlightInDependencyViewer = !UControlRigEditorSettings::Get()->bEnableFlashlightInDependencyViewer;
+			UControlRigEditorSettings::Get()->SaveConfig();
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return UControlRigEditorSettings::Get()->bEnableFlashlightInDependencyViewer;
+		})
+	);
+
+	CommandList->MapAction(
+		Commands.LockContent,
 		FExecuteAction::CreateLambda([this]()
 		{
 			GraphObj->bLockContent = !GraphObj->bLockContent;
@@ -633,10 +765,10 @@ void SRigDependencyGraph::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([this]()
 		{
-			return !GraphObj->bLockContent;
+			return GraphObj->bLockContent;
 		})
 	);
-
+	
 	CommandList->MapAction(Commands.FindNodesByName,
 	FExecuteAction::CreateLambda([this] ()
 	{
@@ -805,7 +937,7 @@ void SRigDependencyGraph::OnGraphEditorTick(const FGeometry& AllottedGeometry, c
 
 	const float FlashLightRadius = FlashLightRadiusAttribute.Get();
 
-	if(PaintGeometry.IsUnderLocation(MousePosition) && FlashLightRadius > SMALL_NUMBER)
+	if(UControlRigEditorSettings::Get()->bEnableFlashlightInDependencyViewer && PaintGeometry.IsUnderLocation(MousePosition) && FlashLightRadius > SMALL_NUMBER)
 	{
 		FVector2f GraphEditorLocation = FVector2f::ZeroVector;
 		float GraphEditorZoomAmount = 0;

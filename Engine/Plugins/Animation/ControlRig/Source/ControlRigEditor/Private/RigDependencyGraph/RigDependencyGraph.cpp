@@ -982,11 +982,23 @@ void URigDependencyGraph::RemoveUnrelatedNodes()
 		return;
 	}
 
+	TArray<FGuid> Guids;
+	for (const FNodeId& NodeId : SelectedNodes)
+	{
+		if (const URigDependencyGraphNode* Node = FindNode(NodeId))
+		{
+			if (Node->IslandGuid.IsSet())
+			{
+				Guids.AddUnique(Node->IslandGuid.GetValue());
+			}
+		}
+	}
+
 	bool bRemovedAnyNodes = false;
 	TArray<TObjectPtr<URigDependencyGraphNode>> PreviousNodes = DependencyGraphNodes;
 	for (int32 NodeIndex = 0; NodeIndex < PreviousNodes.Num(); ++NodeIndex)
 	{
-		if (PreviousNodes[NodeIndex]->IsUnrelated())
+		if (!Guids.Contains(PreviousNodes[NodeIndex]->IslandGuid.Get(FGuid())))
 		{
 			DependencyGraphNodes.Remove(PreviousNodes[NodeIndex]);
 			SelectedNodes.Remove(PreviousNodes[NodeIndex]->NodeId);

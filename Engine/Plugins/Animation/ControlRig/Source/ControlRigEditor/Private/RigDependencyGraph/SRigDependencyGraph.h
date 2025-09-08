@@ -67,7 +67,7 @@ private:
 
 	void OnClearNodeSelection();
 
-	TSharedRef< SWidget > CreateFilterMenu();
+	TSharedRef< SWidget > CreateTopLeftMenu();
 
 	void BindCommands();
 

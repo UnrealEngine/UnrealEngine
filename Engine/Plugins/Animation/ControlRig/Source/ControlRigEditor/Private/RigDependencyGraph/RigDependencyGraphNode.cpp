@@ -374,11 +374,6 @@ const FRigVMExternalVariableDef* URigDependencyGraphNode::GetExternalVariable() 
 	return &CachedRigVMExternalVariableDef;
 }
 
-bool URigDependencyGraphNode::IsUnrelated() const
-{
-	return InputPin->bHidden && OutputPin->bHidden;
-}
-
 bool URigDependencyGraphNode::IsFadedOut() const
 {
 	return GetFadedOutState() < 1.f - SMALL_NUMBER;
