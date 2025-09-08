@@ -15,6 +15,13 @@ namespace UE::CoreUObject::Private
 	 */
 	struct FPackedObjectRef
 	{
+		[[nodiscard]] FPackedObjectRef() = default;
+
+		[[nodiscard]] explicit FPackedObjectRef(UPTRINT InEncodedRef)
+			: EncodedRef(InEncodedRef)
+		{
+		}
+
 		// Must be 0 for a reference to null.
 		// The least significant bit must always be 1 in a non-null reference.
 		UPTRINT EncodedRef;

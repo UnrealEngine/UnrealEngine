@@ -84,16 +84,16 @@ namespace UE::CoreUObject::Private
 	{
 	}
 	~FObjectHandlePrivate() = default;
-	constexpr FObjectHandlePrivate(const void* InPointer)
+	[[nodiscard]] constexpr explicit FObjectHandlePrivate(const void* InPointer)
 		: Pointer(InPointer)
 	{
 	}
-	FObjectHandlePrivate(UPTRINT Packed)
+	[[nodiscard]] explicit FObjectHandlePrivate(UPTRINT Packed)
 		: PointerOrRef(Packed)
 	{
 	}
 #if USING_THREAD_SANITISER || USING_INSTRUMENTATION
-	constexpr FObjectHandlePrivate(const FObjectHandlePrivate& Other)
+	[[nodiscard]] constexpr FObjectHandlePrivate(const FObjectHandlePrivate& Other)
 	{
 		UE_IF_CONSTEVAL
 		{
@@ -453,7 +453,7 @@ namespace UE::CoreUObject::Private
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	inline FPackedObjectRef ReadObjectHandlePackedObjectRefNoCheck(FObjectHandle Handle)
 	{
-		return { Handle.PointerOrRef };
+		return FPackedObjectRef{ Handle.PointerOrRef };
 	}
 #endif
 

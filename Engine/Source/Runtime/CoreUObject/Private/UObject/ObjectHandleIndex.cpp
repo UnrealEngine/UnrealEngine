@@ -180,7 +180,7 @@ namespace UE::CoreUObject::Private
 	static inline FPackedObjectRef Pack(FPackageId PackageId, FObjectId ObjectId, bool bHasPlaceholderType = false)
 	{
 		checkf(PackageId.ToIndex() <= PackageIdMask, TEXT("Package count exceeded the space permitted within packed object references.  This implies over %d packages are in use."), PackageIdMask);
-		return { static_cast<UPTRINT>(PackageId.ToIndex()) << PackageIdShift |
+		return FPackedObjectRef{ static_cast<UPTRINT>(PackageId.ToIndex()) << PackageIdShift |
 				static_cast<UPTRINT>(ObjectId.ToPackedIndex() << ObjectIdShift) |
 				static_cast<UPTRINT>(bHasPlaceholderType << TypeIdShift) | 1 };
 	}
@@ -360,7 +360,7 @@ namespace UE::CoreUObject::Private
 
 		if (PathId.IsNone())
 		{
-			return { 0 }; //return null for packages as they have no outer
+			return FPackedObjectRef{ 0 }; //return null for packages as they have no outer
 		}
 		else if (PathId.IsSimple())
 		{
@@ -523,7 +523,7 @@ namespace UE::CoreUObject::Private
 	{
 		if (ObjectRef.IsNull())
 		{
-			return { 0 };
+			return FPackedObjectRef{ 0 };
 		}
 
 		return MakePackedObjectRef(ObjectRef.PackageName, ObjectRef.ClassPackageName, ObjectRef.ClassName, ObjectRef.GetObjectPath());
@@ -561,13 +561,13 @@ namespace UE::CoreUObject::Private
 	{
 		if (!Object)
 		{
-			return { 0 };
+			return FPackedObjectRef{ 0 };
 		}
 
 		const bool bHasPlaceholderType = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object);
 		if (!bHasPlaceholderType && UE::LinkerLoad::FindLoadBehavior(*Object->GetClass()) == UE::LinkerLoad::EImportBehavior::Eager)
 		{
-			return { 0 };
+			return FPackedObjectRef{ 0 };
 		}
 
 		int32 ObjectIndex = GUObjectArray.ObjectToIndex(Object);

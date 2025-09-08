@@ -27,7 +27,7 @@ protected:
 	void TestResolveFailure(UE::CoreUObject::Private::FPackedObjectRef PackedRef)
 	{
 		FSnapshotObjectRefMetrics ObjectRefMetrics(*this);
-		FObjectHandle TargetHandle = { PackedRef.EncodedRef };
+		FObjectHandle TargetHandle = FObjectHandle{ PackedRef.EncodedRef };
 		UObject* ResolvedObject = FObjectPtr(TargetHandle).Get();
 		ObjectRefMetrics.TestNumResolves(TEXT("NumResolves should be incremented by one after a resolve attempt"), 1);
 		ObjectRefMetrics.TestNumReads(TEXT("NumReads should be incremented by one after a resolve attempt"), 1);
@@ -254,7 +254,7 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::TObjectPtr::Null Behavior"
 
 	FObjectRef TargetRef(FName("SomePackage"), FName("ClassPackageName"), FName("ClassName"), UE::CoreUObject::Private::FObjectPathId("ObjectName"));
 	UE::CoreUObject::Private::FPackedObjectRef PackedObjectRef = UE::CoreUObject::Private::MakePackedObjectRef(TargetRef);
-	FObjectPtr ObjectPtr({ PackedObjectRef.EncodedRef });
+	FObjectPtr ObjectPtr(FObjectHandle{ PackedObjectRef.EncodedRef });
 	REQUIRE(!ObjectPtr.IsResolved()); //make sure not resolved
 
 	//an unresolved pointers compared against nullptr should still not resolve
@@ -355,7 +355,7 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Resolve Mal
 
 	uint32 ObjectId = ~0u;
 	UPTRINT PackedId = ObjectId << 1 | 1;
-	UE::CoreUObject::Private::FPackedObjectRef PackedObjectRef = { PackedId };
+	UE::CoreUObject::Private::FPackedObjectRef PackedObjectRef{ PackedId };
 	TestResolveFailure(PackedObjectRef); // packed ref has a valid package id but invalid object id
 
 	TestResolveFailure(UE::CoreUObject::Private::FPackedObjectRef { 0xFFFF'FFFF'FFFF'FFFFull });
@@ -398,10 +398,10 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Type Safety
 	FObjectHandle TestSafeObjectHandle = UE::CoreUObject::Private::MakeObjectHandle(TestSafeObject);
 	FObjectHandle TestSafeInvalidAddressHandle = UE::CoreUObject::Private::MakeObjectHandle(TestInvalidAddress);
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-	FObjectHandle TestLateResolveSafeObjectHandle = { UE::CoreUObject::Private::MakePackedObjectRef(TestSafeObject).EncodedRef };
-	FObjectHandle TestLateResolveUnsafeObjectHandle = { UE::CoreUObject::Private::MakePackedObjectRef(TestUnsafeObject).EncodedRef };
-	FObjectHandle TestLateResolveSafeInvalidAddressHandle = { (UE::CoreUObject::Private::FPackedObjectRef { reinterpret_cast<UPTRINT>(TestInvalidAddress) | 1 }).EncodedRef };
-	FObjectHandle TestLateResolveUnsafeInvalidAddressHandle = { (UE::CoreUObject::Private::FPackedObjectRef { reinterpret_cast<UPTRINT>(TestInvalidAddress) | (1 << UE::CoreUObject::Private::TypeIdShift) | 1 }).EncodedRef };
+	FObjectHandle TestLateResolveSafeObjectHandle{ UE::CoreUObject::Private::MakePackedObjectRef(TestSafeObject).EncodedRef };
+	FObjectHandle TestLateResolveUnsafeObjectHandle{ UE::CoreUObject::Private::MakePackedObjectRef(TestUnsafeObject).EncodedRef };
+	FObjectHandle TestLateResolveSafeInvalidAddressHandle{ (UE::CoreUObject::Private::FPackedObjectRef { reinterpret_cast<UPTRINT>(TestInvalidAddress) | 1 }).EncodedRef };
+	FObjectHandle TestLateResolveUnsafeInvalidAddressHandle{ (UE::CoreUObject::Private::FPackedObjectRef { reinterpret_cast<UPTRINT>(TestInvalidAddress) | (1 << UE::CoreUObject::Private::TypeIdShift) | 1 }).EncodedRef };
 #endif
 
 	// NULL/type-safe object handles should report as being safe
