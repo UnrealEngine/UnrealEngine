@@ -1934,15 +1934,19 @@ USkeletalMesh* UMetaHumanIdentityFace::CreateFaceArchetypeSkelmesh(const FString
 #if WITH_EDITOR
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 	FString FaceDNAPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Face);
-	TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromFile(FaceDNAPath);
 
-	USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
-	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel))
+	TArray<uint8> DNADataAsBuffer;
+	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *FaceDNAPath))
 	{
-		DNAImportModule.SetSkelMeshDNAData(SkelMeshAsset, FaceDnaReader);
-		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(SkelMeshAsset, FMetaHumanCommonDataUtils::GetAnimatorPluginFacePostProcessABPPath());
-		SetSkeletalMeshMaterials(SkelMeshAsset);
-		return SkelMeshAsset;
+		TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All);
+		USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
+		if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel))
+		{
+			DNAImportModule.SetSkelMeshDNAData(SkelMeshAsset, FaceDnaReader);
+			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(SkelMeshAsset, FMetaHumanCommonDataUtils::GetAnimatorPluginFacePostProcessABPPath());
+			SetSkeletalMeshMaterials(SkelMeshAsset);
+			return SkelMeshAsset;
+		}
 	}
 
 #endif
