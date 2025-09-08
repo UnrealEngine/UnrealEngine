@@ -20,12 +20,15 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, PCGCOMPUTE_API)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InPackedGrassMaps)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutUnpackedHeight)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, OutUnpackedGrassMaps)
 		SHADER_PARAMETER_ARRAY(FIntVector4, InLinearTileIndexToComponentIndex, [MaxNumLandscapeComponents])
 		SHADER_PARAMETER(uint32, InNumTilesX)
 		SHADER_PARAMETER(uint32, InLandscapeComponentResolution)
 		SHADER_PARAMETER(uint32, InNumGrassMapPasses)
+		SHADER_PARAMETER(FVector3f, InLandscapeGridScale)
 		SHADER_PARAMETER(FUintVector2, InOutputResolution)
+		SHADER_PARAMETER(uint32, InOutputHeight)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
