@@ -3543,6 +3543,21 @@ void UAbilitySystemComponent::CurrentMontageSetNextSectionName(FName FromSection
 	}
 }
 
+FName UAbilitySystemComponent::CurrentMontageGetNextSectionName() const
+{
+	UAnimInstance* AnimInstance = AbilityActorInfo.IsValid() ? AbilityActorInfo->GetAnimInstance() : nullptr;
+	if (LocalAnimMontageInfo.AnimMontage && AnimInstance)
+	{
+		FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(LocalAnimMontageInfo.AnimMontage);
+		if (MontageInstance)
+		{
+			return MontageInstance->GetNextSection();
+		}
+	}
+
+	return NAME_None;
+}
+
 void UAbilitySystemComponent::CurrentMontageSetPlayRate(float InPlayRate)
 {
 	UAnimInstance* AnimInstance = AbilityActorInfo.IsValid() ? AbilityActorInfo->GetAnimInstance() : nullptr;

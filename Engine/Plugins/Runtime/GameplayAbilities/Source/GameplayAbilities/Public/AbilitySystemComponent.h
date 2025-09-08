@@ -1465,6 +1465,9 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	/** Sets current montages next section name. Expectation is caller should only be stopping it if they are the current animating ability (or have good reason not to check) */
 	UE_API virtual void CurrentMontageSetNextSectionName(FName FromSectionName, FName ToSectionName);
 
+	/** Returns the next section name for the current montage. */
+	UE_API FName CurrentMontageGetNextSectionName() const;
+
 	/** Sets current montage's play rate */
 	UE_API virtual void CurrentMontageSetPlayRate(float InPlayRate);
 
