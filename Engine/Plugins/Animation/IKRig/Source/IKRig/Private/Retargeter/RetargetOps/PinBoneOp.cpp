@@ -37,6 +37,20 @@ void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, co
     LocalRefPoseBoneToCopyTo = BoneToCopyToParentRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
 }
 
+void FPinBoneData::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::PinBoneTypeAndOffsetsUpgraded)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			BoneToCopyTo.BoneName = BoneToPin_DEPRECATED;
+			BoneToCopyFrom.BoneName = BoneToPinTo_DEPRECATED;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+}
+
 const UClass* FIKRetargetPinBoneOpSettings::GetControllerType() const
 {
 	return UIKRetargetPinBoneController::StaticClass();

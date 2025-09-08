@@ -56,6 +56,21 @@ USkeleton* FIKRetargetRootMotionOpSettings::GetSkeleton(const FName InPropertyNa
 }
 #endif
 
+void FIKRetargetRootMotionOpSettings::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::ModularRetargeterOps)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			SourceRoot.BoneName = SourceRootBone_DEPRECATED;
+			TargetRoot.BoneName = TargetRootBone_DEPRECATED;
+			TargetPelvis.BoneName = TargetPelvisBone_DEPRECATED;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+}
+
 bool FIKRetargetRootMotionOp::Initialize(
 	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
