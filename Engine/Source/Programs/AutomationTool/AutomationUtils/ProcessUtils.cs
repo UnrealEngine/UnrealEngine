@@ -562,7 +562,7 @@ namespace AutomationTool
 				}
 			}
 
-			int waitTimeBeforeExit = 1000;
+			int waitTimeBeforeExit = Timeout.Infinite;
 
 			if (!(bStdOutSignalReceived && bStdErrSignalReceived))
 			{
