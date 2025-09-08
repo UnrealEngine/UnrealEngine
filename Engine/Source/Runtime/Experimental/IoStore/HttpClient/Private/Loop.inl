@@ -391,10 +391,10 @@ void FWorkQueue::TickCancels(FTickState& State)
 	for (FActivityNode* Next; Activity != nullptr; Activity = Next)
 	{
 		Next = Activity->Next;
+		Activity->Next = nullptr;
 
 		if (uint64 Slot = (1ull << Activity->Slot); (State.Cancels & Slot) == 0)
 		{
-			Activity->Next = nullptr;
 			AddActivity(Activity);
 			continue;
 		}
