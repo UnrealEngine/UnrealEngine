@@ -127,7 +127,11 @@ TSharedRef<SWidget> SHierarchyTableRow::GenerateWidgetForColumn(const FName& Col
 				{
 					const FScopedTransaction Transaction(LOCTEXT("ToggleOverride", "Toggle Override"));
 					HierarchyTableWidget->HierarchyTable->Modify();
+					
+					// TODO: Update API to avoid having to manually regenerate guid
 					HierarchyTableWidget->HierarchyTable->GetMutableTableEntry(TreeItem->Index)->ToggleOverridden();
+					HierarchyTableWidget->HierarchyTable->RegenerateEntriesGuid();
+					
 					return FReply::Handled();
 				})
 			.ContentPadding(2.0f)

@@ -99,6 +99,7 @@ private:
 	TArray<float> DesiredBoneBlendWeights;
 	TArray<float> CurrentBoneBlendWeights;
 
+	UPROPERTY()
 	TObjectPtr<UBlendProfileStandalone> CachedBlendProfile;
 };
 
