@@ -9,6 +9,7 @@
 #include "PropertyBagDetails.h"
 #include "SceneStateBlueprintCompilerContext.h"
 #include "SceneStateMachineGraph.h"
+#include "SceneStateMachineGraphUtils.h"
 #include "SceneStateTransitionGraph.h"
 #include "Transition/SceneStateTransitionParametersNode.h"
 
@@ -255,7 +256,7 @@ UK2Node_CustomEvent* FTransitionGraphCompiler::CreateCustomEventNode()
 
 	for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyDescs)
 	{
-		const FEdGraphPinType PinType = UE::StructUtils::GetPropertyDescAsPin(PropertyDesc);
+		const FEdGraphPinType PinType = UE::SceneState::Graph::GetPropertyDescAsPin(PropertyDesc);
 		CustomEventNode->CreateUserDefinedPin(PropertyDesc.Name, PinType, EGPD_Output, /*bUseUniqueName*/false);
 	}
 

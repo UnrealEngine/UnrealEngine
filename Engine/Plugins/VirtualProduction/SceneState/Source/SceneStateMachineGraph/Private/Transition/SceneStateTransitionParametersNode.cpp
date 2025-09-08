@@ -6,6 +6,7 @@
 #include "Kismet2/KismetDebugUtilities.h"
 #include "Nodes/SceneStateMachineTransitionNode.h"
 #include "PropertyBagDetails.h"
+#include "SceneStateMachineGraphUtils.h"
 #include "SceneStateTransitionGraphSchema.h"
 
 #define LOCTEXT_NAMESPACE "SceneStateTransitionParametersNode"
@@ -50,9 +51,8 @@ void USceneStateTransitionParametersNode::BuildParameterPins()
 
 	for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyDescs)
 	{
-		const FEdGraphPinType PinType = UE::StructUtils::GetPropertyDescAsPin(PropertyDesc);
+		const FEdGraphPinType PinType = UE::SceneState::Graph::GetPropertyDescAsPin(PropertyDesc);
 		CreateUserDefinedPin(PropertyDesc.Name, PinType, EGPD_Output, /*bUseUniqueName*/false);
-		// todo: default values for pin
 	}
 }
 
