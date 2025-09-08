@@ -284,7 +284,7 @@ half4 SampleScreenSpaceShadowMask(float2 BufferUV, uint EyeIndex)
 	#if ALLOW_STATIC_LIGHTING
 		return Sample;
 	#else	
-		return half4(Sample.r, 1.0, 1.0, Sample.g); // PG_RG8 with a AO in g
+		return half4(Sample.r, 1.0, 1.0, 1.0); // PG_R8
 	#endif
 #endif
 	return 1.0;

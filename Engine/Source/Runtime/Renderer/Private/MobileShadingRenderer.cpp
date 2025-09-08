@@ -1448,6 +1448,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 		}
 
+		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresAmbientOcclusionPass is set to false in InitViews()
+		if (bRendererOutputFinalSceneColor)
+		{
+			BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
+		}
 
 		if (bEnableDistanceFieldAO && (!bDeferredShading || !bRequiresMultiPass))
 		{
@@ -1466,12 +1471,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjection");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
 			BasePassTextures.ScreenSpaceShadowMaskTexture = RenderMobileShadowProjections(GraphBuilder, SceneTextures.Config.Extent, bIsMobileMultiView);
-		}
-
-		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresAmbientOcclusionPass is set to false in InitViews()
-		if (bRendererOutputFinalSceneColor)
-		{
-			RenderAmbientOcclusion(GraphBuilder, SceneTextures, BasePassTextures.ScreenSpaceShadowMaskTexture);
 		}
 
 		// Local Light prepass
@@ -2548,6 +2547,11 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		}
 	}
 
+	if (!bIsFullDepthPrepassEnabled)
+	{
+		BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
+	}
+
 	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 	if (bEnableDistanceFieldAO)
 	{
@@ -2564,11 +2568,6 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjection");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
 		BasePassTextures.ScreenSpaceShadowMaskTexture = RenderMobileShadowProjections(GraphBuilder, SceneTextures.Config.Extent, bIsMobileMultiView);
-	}
-
-	if (!bIsFullDepthPrepassEnabled)
-	{
-		RenderAmbientOcclusion(GraphBuilder, SceneTextures, BasePassTextures.ScreenSpaceShadowMaskTexture);
 	}
 
 	const bool bSupportsSM5Nodes = MobileSupportsSM5MaterialNodes(ShaderPlatform);

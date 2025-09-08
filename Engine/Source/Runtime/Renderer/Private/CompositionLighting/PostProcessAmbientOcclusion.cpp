@@ -1648,9 +1648,6 @@ FScreenPassTexture AddGTAOUpsamplePass(
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);
 
-	// Mobile path writes to texture alpha channel only
-	FRHIBlendState* BlendState = (View.GetFeatureLevel() == ERHIFeatureLevel::ES3_1 ? TStaticBlendState<CW_ALPHA>::GetRHI() : TStaticBlendState<>::GetRHI());
-
 	// Pixel Shader
 	FGTAOUpsamplePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOUpsamplePS::FParameters>();
 
@@ -1670,7 +1667,7 @@ FScreenPassTexture AddGTAOUpsamplePass(
 		InputViewport,
 		VertexShader,
 		PixelShader,
-		BlendState,
+		TStaticBlendState<>::GetRHI(),
 		TStaticDepthStencilState<false, CF_Always>::GetRHI(),
 		PassParameters);
 

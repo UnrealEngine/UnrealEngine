@@ -205,15 +205,17 @@ void MobileDirectionalLightPS(
 
 	float4 ScreenPosition = SvPositionToScreenPosition(float4(SvPosition.xyz, GBuffer.Depth));
 
-	half4 ScreenSpaceShadowMaskSample = SampleScreenSpaceShadowMask(UVAndScreenPos.xy, EyeIndex);
-	half GatheredAmbientOcclusion = ScreenSpaceShadowMaskSample.a;
+	half GatheredAmbientOcclusion = 1;
+#if ENABLE_AMBIENT_OCCLUSION
+	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
 	#endif
 	GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+#endif
 
 	// Directional light
-	half4 DynamicShadowFactors = half4(ScreenSpaceShadowMaskSample.rgb, 1.0);
+	half4 DynamicShadowFactors = SampleScreenSpaceShadowMask(UVAndScreenPos.xy, EyeIndex);
 	float DirectionalLightShadow = 1.0f;
 	const float Dither = InterleavedGradientNoise(SvPosition.xy, View.StateFrameIndexMod8);
 	AccumulateDirectionalLighting(GBuffer, TranslatedWorldPosition, CameraVector, ScreenPosition, DynamicShadowFactors, Dither, DirectionalLightShadow, DirectLighting);
@@ -437,11 +439,14 @@ void MobileReflectionEnvironmentSkyLightingPS(
 	float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 
-	half GatheredAmbientOcclusion = SampleScreenSpaceShadowMask(UVAndScreenPos.xy, EyeIndex).a;
-#if ALLOW_STATIC_LIGHTING
-	GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
-#endif
+	half GatheredAmbientOcclusion = 1;
+#if ENABLE_AMBIENT_OCCLUSION
+	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
+	#if ALLOW_STATIC_LIGHTING
+		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
+	#endif
 	GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+#endif
 	
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
 	ReflectionEnvironmentSkyLighting(GBuffer, SvPosition, CameraVector, TranslatedWorldPosition, ReflectionVector, GridIndex, GatheredAmbientOcclusion, DirectLighting);
