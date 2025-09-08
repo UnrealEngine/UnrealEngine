@@ -250,12 +250,6 @@ namespace UE::MetaHuman
 		}
 	}
 
-	// True if TryAddObjectToEdit is running
-	// TODO: Make this a member of the subsystem
-	static bool bIsAddingObjectToEdit = false;
-
-
-
 	static TArray<uint8> GetTextureRawBytes(const UTexture2D* InTexture)
 	{
 		// get the raw data from the supplied texture
@@ -675,7 +669,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 		return false;
 	}
 
-	TGuardValue<bool> TryAddObjectGuard{ UE::MetaHuman::bIsAddingObjectToEdit, true };
+	TGuardValue<bool> TryAddObjectGuard{ bIsAddingObjectToEdit, true };
 
 	// Start loading the texture synthesis data in an async task
 	UE::Tasks::FTask FaceTextureSynthesizerLoadTask = {};
@@ -1051,7 +1045,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveObjectToEdit(const UMetaHumanChar
 	// being unloaded here. FaceTextureSynthesizer will eventually be released when this function is called for
 	// the new character being opened to edit
 
-	if (CharacterDataMap.IsEmpty() && !UE::MetaHuman::bIsAddingObjectToEdit)
+	if (CharacterDataMap.IsEmpty() && !bIsAddingObjectToEdit)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "Finalizing Face Texture Synthesizer");
 		FaceTextureSynthesizer.Clear();
