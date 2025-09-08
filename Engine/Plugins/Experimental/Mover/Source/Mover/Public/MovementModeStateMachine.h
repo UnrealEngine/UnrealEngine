@@ -63,6 +63,8 @@ public:
  	UE_API const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const;
  	UE_API const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const;
 
+	UE_API void CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch=false);
+
 	// This function is meant to be used only in async mode on the physics thread, not on the game thread
 	void QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
 protected:
@@ -102,6 +104,9 @@ protected:
  	/** Modifiers that are to be canceled at the start of the next sim subtick.  Access covered by lock. */
  	TArray<FMovementModifierHandle> ModifiersToCancel;
  	
+	/** Tags that are used to cancel any matching movement features (modifiers, layered moves, etc). Access covered by lock. */
+	TArray<TPair<FGameplayTag, bool>> TagCancellationRequests;
+
 	// Internal-use-only tick data structs, for efficiency since they typically have the same contents from frame to frame
 	FMoverTickStartData WorkingSubstepStartData;
 	FSimulationTickParams WorkingSimTickParams;
@@ -112,6 +117,7 @@ private:
 	mutable FRWLock InstantEffectsQueueLock;
 	mutable FRWLock ModifiersQueueLock;
 	mutable FRWLock ModifierCancelQueueLock;
+	mutable FRWLock TagCancellationRequestsLock;
 
 	UE_API void ConstructDefaultModes();
 	UE_API void AdvanceToNextMode();
@@ -120,6 +126,7 @@ private:
  	UE_API void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
  	UE_API void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
  	UE_API void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
+	UE_API void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState);
  	UE_API void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
 	UE_API bool HasAnyInstantEffectsQueued() const;
  	UE_API bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);

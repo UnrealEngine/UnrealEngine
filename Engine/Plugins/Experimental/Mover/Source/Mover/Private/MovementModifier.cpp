@@ -135,14 +135,29 @@ void FMovementModifierGroup::CancelModifierFromHandle(const FMovementModifierHan
 		}
 	}
 
-	for (TSharedPtr<FMovementModifierBase> QueuedModifier : QueuedModifiers)
-	{
-		if (HandleToCancel == QueuedModifier->GetHandle())
+	QueuedModifiers.RemoveAll([HandleToCancel](const TSharedPtr<FMovementModifierBase>& Modifier)
 		{
-			QueuedModifier->DurationMs = 0;
+			return (!Modifier.IsValid() || HandleToCancel == Modifier->GetHandle());
+		});
+
+}
+
+void FMovementModifierGroup::CancelModifiersByTag(FGameplayTag Tag, bool bRequiresExactMatch)
+{
+	for (TSharedPtr<FMovementModifierBase> ActiveModifier : ActiveModifiers)
+	{
+		if (ActiveModifier.IsValid() && ActiveModifier->HasGameplayTag(Tag, bRequiresExactMatch))
+		{
+			ActiveModifier->DurationMs = 0;
 		}
 	}
+
+	QueuedModifiers.RemoveAll([Tag, bRequiresExactMatch](const TSharedPtr<FMovementModifierBase>& Modifier)
+		{
+			return (!Modifier.IsValid() || Modifier->HasGameplayTag(Tag, bRequiresExactMatch));
+		});
 }
+
 
 TArray<TSharedPtr<FMovementModifierBase>> FMovementModifierGroup::GenerateActiveModifiers(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {

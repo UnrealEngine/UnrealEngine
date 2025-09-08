@@ -204,6 +204,9 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 		SubTimeStep.StepMs = TimeStep.StepMs - TotalUsedMs;		// TODO: convert this to an overridable function that can support MaxStepTime, MaxIterations, etc.
 
+		// Process any cancellation requests first, so we can catch any queued features before they're activated
+		FlushTagCancellationsToSyncState(WorkingSubstepStartData.SyncState);
+
 		// Transfer any queued moves into the starting state. They'll be started during the move generation.
 		FlushQueuedMovesToGroup(WorkingSubstepStartData.SyncState.LayeredMoves);
 		OutputState.SyncState.LayeredMoves = WorkingSubstepStartData.SyncState.LayeredMoves;
@@ -624,6 +627,43 @@ const FMovementModifierBase* UMovementModeStateMachine::FindQueuedModifierByType
 	return nullptr;
 }
 
+void UMovementModeStateMachine::CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
+{
+	// Cancel all matching queued movement features
+	{
+		FRWScopeLock QueueLock(ModifiersQueueLock, SLT_Write);
+		QueuedMovementModifiers.RemoveAll([TagToCancel, bRequireExactMatch] (const TSharedPtr<FMovementModifierBase>& Modifier)
+			{
+				return (Modifier.IsValid() && Modifier->HasGameplayTag(TagToCancel, bRequireExactMatch));
+			});
+	}
+
+	{
+		FRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
+		QueuedLayeredMoves.RemoveAll([TagToCancel, bRequireExactMatch](const TSharedPtr<FLayeredMoveBase>& LayeredMove)
+			{
+				return (LayeredMove.IsValid() && LayeredMove->HasGameplayTag(TagToCancel, bRequireExactMatch));
+			});
+	}
+
+	{
+		FRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
+		QueuedLayeredMoveInstances.RemoveAll([TagToCancel, bRequireExactMatch](const TSharedPtr<FLayeredMoveInstance>& LayeredMoveInstance)
+			{
+				return (LayeredMoveInstance.IsValid() && LayeredMoveInstance->HasGameplayTag(TagToCancel, bRequireExactMatch));
+			});
+	}
+
+	// TODO: also support cancellation of queued instant effects if they end up supporting gameplay tags
+
+	// Request cancelation of any matching ACTIVE movement features during the next simulation tick
+	{
+		FRWScopeLock QueueLock(ModifierCancelQueueLock, SLT_Write);
+		TagCancellationRequests.Add(TPair<FGameplayTag, bool>(TagToCancel, bRequireExactMatch));
+	}
+
+}
+
 
 void UMovementModeStateMachine::ConstructDefaultModes()
 {
@@ -730,6 +770,20 @@ void UMovementModeStateMachine::FlushModifierCancellationsToGroup(FMovementModif
 	}
 	
 	ModifiersToCancel.Empty();
+}
+
+void UMovementModeStateMachine::FlushTagCancellationsToSyncState(FMoverSyncState& SyncState)
+{
+	FRWScopeLock QueueLock(TagCancellationRequestsLock, SLT_Write);
+
+	for (TPair<FGameplayTag, bool> TagCancelRequest : TagCancellationRequests)
+	{
+		SyncState.MovementModifiers.CancelModifiersByTag(TagCancelRequest.Key, TagCancelRequest.Value);
+		SyncState.LayeredMoves.CancelMovesByTag(TagCancelRequest.Key, TagCancelRequest.Value);
+		SyncState.LayeredMoveInstances.CancelMovesByTag(TagCancelRequest.Key, TagCancelRequest.Value);
+	}
+
+	TagCancellationRequests.Empty();
 }
 
 void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState)

@@ -232,6 +232,7 @@ struct FMovementModifierGroup
 	UE_API void QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 
 	UE_API void CancelModifierFromHandle(const FMovementModifierHandle& HandleToCancel);
+	UE_API void CancelModifiersByTag(FGameplayTag Tag, bool bRequiresExactMatch=false);
 	
 	// Generates active modifier list (by calling FlushModifierArrays) and returns the an array of all currently active modifiers
 	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);

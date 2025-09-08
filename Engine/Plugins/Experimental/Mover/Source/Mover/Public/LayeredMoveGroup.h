@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GameplayTagContainer.h"
 #include "MoveLibrary/MovementUtilsTypes.h"
 #include "LayeredMoveGroup.generated.h"
 
@@ -91,6 +92,9 @@ struct FLayeredMoveInstanceGroup
 		return PrivateFindQueuedMove(MoveDataType);
 	}
 
+	/** Cancel any active or queued moves with a matching tag */
+	void CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch); 
+
 	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
 	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
 	
@@ -131,6 +135,9 @@ private:
 	 */
 	UPROPERTY(NotReplicated, VisibleAnywhere, BlueprintReadOnly, Category = Mover, meta = (AllowPrivateAccess))
 	FVector ResidualVelocity;
+
+	/** Used during simulation to cancel any moves that match a tag */
+	TArray<TPair<FGameplayTag, bool>> TagCancellationRequests;
 };
 
 template<>

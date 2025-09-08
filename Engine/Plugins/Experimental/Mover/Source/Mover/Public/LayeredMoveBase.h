@@ -256,7 +256,8 @@ struct FLayeredMoveInstance
 	UE_API EMoveMixMode GetMixMode() const;
 	uint8 GetPriority() const { return MoveLogic->GetPriority(); }
 	double GetStartingTimeMs() const { return InstanceMoveData->GetStartSimTimeMs(); }
-	
+	bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const { return InstanceMoveData->HasGameplayTag(TagToFind, bExactMatch); }
+
 	UE_API FLayeredMoveInstance Clone() const;
 	UScriptStruct* GetDataStructType() const { return InstanceMoveData->GetScriptStruct(); }
 	void AddReferencedObjects(FReferenceCollector& Collector) const { InstanceMoveData->AddReferencedObjects(Collector); } 
