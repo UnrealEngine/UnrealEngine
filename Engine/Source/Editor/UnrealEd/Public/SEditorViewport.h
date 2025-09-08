@@ -340,9 +340,11 @@ protected:
 	/** The client responsible for setting up the scene */
 	TSharedPtr<FEditorViewportClient> Client;
 	
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	/** The depth bar used by this viewport */
 	UE_EXPERIMENTAL(5.7, "Experimental interface to the Depth bar controls")
 	TSharedPtr<SDepthBar> DepthBar;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	
 	/** Commandlist used in the viewport (Maps commands to viewport specific actions) */
 	TSharedPtr<FUICommandList> CommandList;
@@ -392,12 +394,14 @@ private:
 	
 	/** @return The visibility of the viewport depth bar. */
 	EVisibility OnGetDepthBarVisibility() const;
-	
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS	
 	/** @return The current mode of the depth bar. */
 	SDepthBar::EMode GetDepthBarMode() const;
-	
+
 	/** @return The current depth space of the depth bar. */
 	TOptional<SDepthBar::FDepthSpace> GetDepthBarSpace() const;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	
 	/** @return The current near plane for the depth bar. */
 	TOptional<double> GetDepthBarNearPlane() const;
