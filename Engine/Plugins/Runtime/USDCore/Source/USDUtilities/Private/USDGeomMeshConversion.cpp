@@ -4169,11 +4169,15 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 			return {};
 		}
 
-		// Ignore this material if UsdToUnreal::ConvertMaterial would as well
-		pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(RenderContext);
-		if (!SurfaceShader)
+		if (RenderContext.GetString().c_str() != UnrealIdentifiers::MaterialXRenderContext)
 		{
-			return {};
+			// Ignore this material if UsdToUnreal::ConvertMaterial would as well 
+			// in a MaterialX context we can have any type of material though (surface/displacement/volume)
+			pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(RenderContext);
+			if (!SurfaceShader)
+			{
+				return {};
+			}
 		}
 
 		pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();
