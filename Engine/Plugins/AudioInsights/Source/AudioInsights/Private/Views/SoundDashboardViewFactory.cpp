@@ -1517,7 +1517,7 @@ namespace UE::Audio::Insights
 		{
 #if WITH_EDITOR
 			const FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-			if (AudioInsightsModule.GetTimingViewExtender().GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime)
+			if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::Latest)
 			{
 				return;
 			}

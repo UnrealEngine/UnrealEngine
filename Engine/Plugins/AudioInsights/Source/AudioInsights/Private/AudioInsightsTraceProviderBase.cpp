@@ -73,27 +73,32 @@ namespace UE::Audio::Insights
 
 	bool FTraceProviderBase::FTraceAnalyzerBase::ShouldIgnoreNewEvents() const
 	{
-		return Provider->ProcessMessagesIsPaused();
+		return Provider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::None;
 	}
 
-	bool FTraceProviderBase::ProcessMessagesIsPaused() const
+	bool FTraceProviderBase::FTraceAnalyzerBase::ShouldProcessNewEvents() const
+	{
+		return Provider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+	}
+
+	bool FTraceProviderBase::IsMessageProcessingPaused() const
 	{
 #if WITH_EDITOR
-		return GetTimeControlMethod() != ETimeControlMethod::LatestMessageTime;
+		return GetMessageCacheAndProcessingStatus() != ECacheAndProcess::Latest;
 #else
 		return false;
 #endif // WITH_EDITOR
 	}
 
-	ETimeControlMethod FTraceProviderBase::GetTimeControlMethod() const
+	ECacheAndProcess FTraceProviderBase::GetMessageCacheAndProcessingStatus() const
 	{
 		const FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		return AudioInsightsModule.GetTimingViewExtender().GetTimeControlMethod();
+		return AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
 	}
 
-	void FTraceProviderBase::ResetTimeControlMethod()
+	void FTraceProviderBase::ResetMessageProcessType()
 	{
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().ResetTimeControlMethod();
+		AudioInsightsModule.GetTimingViewExtender().ResetMessageProcessType();
 	}
 } // namespace UE::Audio::Insights
