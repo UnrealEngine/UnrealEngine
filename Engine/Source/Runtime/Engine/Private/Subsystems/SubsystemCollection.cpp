@@ -134,6 +134,37 @@ void FSubsystemCollectionBase::ForEachSubsystemOfClass(UClass* SubsystemClass, T
 	}
 }
 
+void FSubsystemCollectionBase::RemoveSubsystemsInPackages(TConstArrayView<UPackage*> Packages)
+{
+	// safety first
+	for (TPair<UClass*, TUniquePtr<FSubsystemArray>>& Pair : SubsystemArrayMap)
+	{
+		UE_CLOG(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal,
+			TEXT("FSubsystemCollectionBase::RemoveSubsystemsInPackages called while iterating subsystems of type %s"), *Pair.Key->GetPathName());
+	}
+
+	// release any subsystem class & instances that matches the packages being unloaded
+	for (auto Iter = SubsystemArrayMap.CreateIterator(); Iter; ++Iter)
+	{
+		const UClass* KeyClass = Iter.Key();
+
+		if (Packages.Contains(KeyClass->GetPackage()))
+		{
+			UE_LOG(LogSubsystemCollection, Verbose, TEXT("FSubsystemCollectionBase::RemoveSubsystemsInPackages: removing %s"), *KeyClass->GetFullName());
+			
+			for (USubsystem* Subsystem : Iter.Value()->Subsystems)
+			{
+				if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass)
+				{
+					Subsystem->Deinitialize();
+					Subsystem->InternalOwningSubsystem = nullptr;
+				}
+			}
+			Iter.RemoveCurrent();
+		}
+	}
+}
+
 void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 {
 	if (Outer != nullptr)
@@ -184,6 +215,8 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 			}
 		}
 
+		ModulesUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FSubsystemCollectionBase::RemoveSubsystemsInPackages);
+
 		// Statically track collections
 		GlobalSubsystemCollections.Add(this);
 	}
@@ -213,6 +246,12 @@ void FSubsystemCollectionBase::Deinitialize()
 	if (Outer == nullptr)
 	{
 		return;
+	}
+
+	if (ModulesUnloadedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
+		ModulesUnloadedHandle.Reset();
 	}
 	
 	// Remove static tracking 
