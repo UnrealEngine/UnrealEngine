@@ -70,6 +70,7 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionCon
 	}
 
 	InstanceData.ClaimedSlot.Invalidate();
+	InstanceData.ClaimedSlotTransform = FTransform::Identity;
 
 	// Setup MassSmartObject handler and claim
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
@@ -88,6 +89,7 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionCon
 		return EStateTreeRunStatus::Failed;
 	}
 
+	InstanceData.ClaimedSlotTransform = SmartObjectSubsystem.GetSlotTransform(InstanceData.ClaimedSlot).Get(FTransform::Identity);
 	return EStateTreeRunStatus::Running;
 }
 
@@ -152,6 +154,7 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::Tick(FStateTreeExecutionContext& 
 		if (!SmartObjectSubsystem.IsClaimedSmartObjectValid(InstanceData.ClaimedSlot))
 		{
 			InstanceData.ClaimedSlot.Invalidate();
+			InstanceData.ClaimedSlotTransform = FTransform::Identity;
 		}
 	}
 
