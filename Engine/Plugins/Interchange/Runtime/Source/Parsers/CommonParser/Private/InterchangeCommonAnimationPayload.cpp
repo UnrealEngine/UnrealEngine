@@ -2,8 +2,10 @@
 
 #include "InterchangeCommonAnimationPayload.h"
 
-#include "Animation/AnimTypes.h"
 #include "CoreMinimal.h"
+#if WITH_ENGINE
+#include "Animation/AnimTypes.h"
+#endif
 
 #include "InterchangeHelper.h"
 
