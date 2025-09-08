@@ -81,10 +81,9 @@
 #include "LevelEditorOutlinerSettings.h"
 #include "IWorldHierarchy.h"
 #include "LevelViewportActions.h"
-#include "EditorDragTools/DragToolsBehaviourSource.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Commands/GenericCommands.h"
-#include "ViewportInteractions/ViewportCommandsInteraction.h"
+#include "ViewportInteractions/LevelViewportClickSelection.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
@@ -800,6 +799,15 @@ void SLevelEditor::RegisterViewportInteractions() const
 			InputToolsSource->Reset();
 
 			UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(InputToolsSource);
+
+			// Left Mouse Click
+			InputToolsSource->AddInteraction<ULevelViewportClickSelection>();
+
+			// Right Mouse Click - summons context menu
+			InputToolsSource->AddInteraction<ULevelViewportClickContextMenu>();
+
+			// Double click
+			InputToolsSource->AddInteraction<ULevelViewportDoubleClick>();
 
 			// make sure to register all BehaviorSources
 			InputToolsSource->RegisterBehaviorSources();

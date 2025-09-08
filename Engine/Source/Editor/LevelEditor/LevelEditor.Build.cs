@@ -94,6 +94,7 @@ public class LevelEditor : ModuleRules
 				"Json",
 				"JsonUtilities", 
 				"EditorInteractiveToolsFramework",
+				"InteractiveToolsFramework"
 			}
 		);
 
