@@ -76,6 +76,7 @@ EStateTreeRunStatus FMassFindSmartObjectTargetTask::EnterState(FStateTreeExecuti
 		{
 			InstanceData.SmartObjectLocation.EndOfPathIntent = EMassMovementAction::Stand;
 			InstanceData.SmartObjectLocation.EndOfPathPosition = EntryLocation.Location;
+			InstanceData.SmartObjectLocation.EndOfPathRotation = EntryLocation.Rotation.Quaternion();
 			return EStateTreeRunStatus::Running;
 		}
 	}
@@ -85,6 +86,7 @@ EStateTreeRunStatus FMassFindSmartObjectTargetTask::EnterState(FStateTreeExecuti
 
 	InstanceData.SmartObjectLocation.EndOfPathIntent = EMassMovementAction::Stand;
 	InstanceData.SmartObjectLocation.EndOfPathPosition = Transform.GetLocation();
+	InstanceData.SmartObjectLocation.EndOfPathRotation = Transform.GetRotation();
 
 	return EStateTreeRunStatus::Running;
 }
