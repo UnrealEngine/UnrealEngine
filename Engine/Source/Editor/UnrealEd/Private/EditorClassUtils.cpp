@@ -233,21 +233,22 @@ TSharedRef<SWidget> FEditorClassUtils::GetSourceLink(const UClass* Class, const 
 			return false;
 		};
 
-		FText ClassNameText = FText::FromName(Class->GetFName());
+		const FText ClassDisplayNameText = Class->GetDisplayNameText();
+		const FText ClassNameText = FText::FromName(Class->GetFName());
 
 		FText FormattedText;
 		if (Params.CodeFormat)
 		{
-			FormattedText = FText::Format(*Params.CodeFormat, ClassNameText);
+			FormattedText = FText::Format(*Params.CodeFormat, ClassDisplayNameText);
 		}
 		else if (Params.bUseDefaultFormat)
 		{
 			const FText DefaultCodeFormat = NSLOCTEXT("SourceHyperlink", "GoToCode", "Open {0}");
-			FormattedText = FText::Format(DefaultCodeFormat, ClassNameText);
+			FormattedText = FText::Format(DefaultCodeFormat, ClassDisplayNameText);
 		}
 		else
 		{
-			FormattedText = ClassNameText;
+			FormattedText = ClassDisplayNameText;
 		}
 
 		TSharedRef<SWidget> NoLinkWidget = SNullWidget::NullWidget;
@@ -259,7 +260,7 @@ TSharedRef<SWidget> FEditorClassUtils::GetSourceLink(const UClass* Class, const 
 		else
 		{
 			NoLinkWidget = SNew(STextBlock)
-				.Text(Params.bUseFormatIfNoLink ? FormattedText : ClassNameText)
+				.Text(Params.bUseFormatIfNoLink ? FormattedText : ClassDisplayNameText)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.Visibility_Lambda([CanNavigateToClassCode]() { return CanNavigateToClassCode() ? EVisibility::Collapsed : EVisibility::Visible; });
 		}
@@ -273,7 +274,8 @@ TSharedRef<SWidget> FEditorClassUtils::GetSourceLink(const UClass* Class, const 
 				.Style(FAppStyle::Get(), "Common.GotoNativeCodeHyperlink")
 				.OnNavigate_Lambda(OnNavigateToClassCode)
 				.Text(FormattedText)
-				.ToolTipText(FText::Format(NSLOCTEXT("SourceHyperlink", "GoToCode_ToolTip", "Click to open this source file in {0}"), FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
+				.ToolTipText(FText::Format(NSLOCTEXT("SourceHyperlink", "GoToCode_ToolTip", "Click to open the source file for the underlying class ({0}) in {1}"), 
+					ClassNameText, FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
 				.Visibility_Lambda([CanNavigateToClassCode]() { return CanNavigateToClassCode() ? EVisibility::Visible : EVisibility::Collapsed; })
 			]
 			+ SHorizontalBox::Slot()

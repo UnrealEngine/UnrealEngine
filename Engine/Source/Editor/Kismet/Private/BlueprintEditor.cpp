@@ -2618,6 +2618,8 @@ void FBlueprintEditor::PostRegenerateMenusAndToolbars()
 
 	if ( BluePrint && !FBlueprintEditorUtils::IsLevelScriptBlueprint( BluePrint ) )
 	{
+		const FText NativeClassNameText = GetParentClassNativeNameText();
+
 		// build and attach the menu overlay
 		TSharedRef<SHorizontalBox> MenuOverlayBox = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -2691,7 +2693,8 @@ void FBlueprintEditor::PostRegenerateMenusAndToolbars()
 				.Visibility(this, &FBlueprintEditor::GetNativeParentClassButtonsVisibility)
 				.OnNavigate(this, &FBlueprintEditor::OnEditParentClassNativeCodeClicked)
 				.Text(this, &FBlueprintEditor::GetTextForNativeParentClassHeaderLink)
-				.ToolTipText(FText::Format(LOCTEXT("GoToCode_ToolTip", "Click to open this source file in {0}"), FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
+				.ToolTipText(FText::Format(LOCTEXT("GoToCode_ToolTip", "Click to open the source file for the underlying class ({0}) in {1}"), 
+					NativeClassNameText, FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -2709,6 +2712,12 @@ FText FBlueprintEditor::GetParentClassNameText() const
 {
 	UClass* ParentClass = (GetBlueprintObj() != nullptr) ? *GetBlueprintObj()->ParentClass : nullptr;
 	return (ParentClass != nullptr) ? ParentClass->GetDisplayNameText() : LOCTEXT("BlueprintEditor_NoParentClass", "None");
+}
+
+FText FBlueprintEditor::GetParentClassNativeNameText() const
+{
+	UClass* ParentClass = (GetBlueprintObj() != nullptr) ? *GetBlueprintObj()->ParentClass : nullptr;
+	return (ParentClass != nullptr) ? FText::FromName(ParentClass->GetFName()) : LOCTEXT("BlueprintEditor_NoParentClass", "None");
 }
 
 bool FBlueprintEditor::IsParentClassABlueprint() const
@@ -2777,7 +2786,7 @@ void FBlueprintEditor::OnEditParentClassNativeCodeClicked()
 FText FBlueprintEditor::GetTextForNativeParentClassHeaderLink() const
 {
 	// it could be done using FSourceCodeNavigation, but it could be slow
-	return FText::FromString(*GetParentClassNameText().ToString());
+	return GetParentClassNameText();
 }
 
 FReply FBlueprintEditor::OnFindParentClassInContentBrowserClicked()

@@ -846,6 +846,9 @@ protected:
 	/** Returns the name of the Blueprint's parent class */
 	UE_API FText GetParentClassNameText() const;
 
+	/** Returns the native name of the Blueprint's parent class */
+	UE_API FText GetParentClassNativeNameText() const;
+
 	/** Handler for "Find parent class in CB" button */
 	UE_API FReply OnFindParentClassInContentBrowserClicked();
 
