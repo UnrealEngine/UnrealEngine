@@ -41,6 +41,7 @@ namespace PV::AttributeNames
 	inline static const FName BudDevelopment = FName(TEXT("budDevelopment"));
 	inline static const FName TextureCoordV = FName(TEXT("uv_v"));
 	inline static const FName TextureCoordUOffset = FName(TEXT("uv_uOffset"));
+	inline static const FName URange = FName(TEXT("uv_uRange"));
 	
 	inline static const FName HullGradient = FName(TEXT("LOD_hullGradient"));
 	inline static const FName MainTrunkGradient = FName(TEXT("LOD_mainTrunkGradient"));

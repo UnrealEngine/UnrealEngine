@@ -606,11 +606,17 @@ void FPVMesher::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32
 	for (int32 Index = 0; Index <= MaxIndex; ++Index)
 	{
 		const int32& PointIndex = PrimitivePoints[Index];
-		const float NjordPixelId = PointIndex;//PointFacade.GetNjordPixelIndex(PointIndex);
+		const float NjordPixelId = PointIndex;
 
 		float TextureCoordV = PointFacade.GetTextureCoordV(PointIndex);
 		float TextureCoordUOffset = PointFacade.GetTextureCoordUOffset(PointIndex);
+		FVector2f OldRange = FVector2f(0, 1.0f);
+		FVector2f NewRange = PointFacade.GetURange(PointIndex);
 
+		float Interval = NewRange.GetMax() - NewRange.GetMin();
+		float URatio = FMath::IsNearlyZero(Interval) ? 1.0f : 1.0f / Interval;
+		TextureCoordV /= URatio;
+		
 		const int32 PointDivisions = TargetMeshDivisions[PointIndex];
 		const FVector3f& PointPosition = PointPositions[PointIndex];
 		const float PointScale = PointScales[PointIndex];
@@ -638,7 +644,8 @@ void FPVMesher::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32
 			const float RotationDelta = UE_TWO_PI / PointDivisions;
 			for (int32 Division = 0; Division < PointDivisions; ++Division)
 			{
-				const float UV_U = (1 - (static_cast<float>(Division) / PointDivisions)) + TextureCoordUOffset;
+				float UV_U = (1 - (static_cast<float>(Division) / PointDivisions)) + TextureCoordUOffset;
+				UV_U = FMath::GetMappedRangeValueUnclamped(OldRange, NewRange, FMath::Wrap(UV_U, OldRange.X, OldRange.Y));
 
 				float ProfileMultiplier = 1.0f;
 				if (bShouldApplyProfile)
@@ -681,7 +688,7 @@ void FPVMesher::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32
 		}
 
 		const FLocalDynamicMeshData::FVertex FirstVertex = OutLocalMeshData.Vertices[CurrentIndices[0]];
-		CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(FirstVertex.Position, FirstVertex.Normal, FVector2f(TextureCoordUOffset, TextureCoordV),
+		CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(FirstVertex.Position, FirstVertex.Normal, FVector2f(FMath::GetMappedRangeValueUnclamped(OldRange,NewRange, FMath::Wrap(TextureCoordUOffset, OldRange.X, OldRange.Y)), TextureCoordV),
 			NjordPixelId));
 
 		PreviousPosition = PointPosition;

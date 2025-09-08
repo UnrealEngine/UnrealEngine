@@ -47,23 +47,26 @@ struct FTrunkGenerationMaterialSetup
 	UPROPERTY(EditAnywhere, Category="Materials")
 	TObjectPtr<UMaterialInterface> Material;
 
-	UPROPERTY(EditAnywhere, Category="Materials")
+	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "Y Texture Mode"))
 	EYTextureMode YTextureMode = EYTextureMode::Default;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(EditCondition = "YTextureMode == EYTextureMode::Default"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Scale", EditCondition = "YTextureMode == EYTextureMode::Default"))
 	float YScale = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(EditCondition = "YTextureMode == EYTextureMode::Default"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Offset", EditCondition = "YTextureMode == EYTextureMode::Default"))
 	float YOffset = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(EditCondition = "YTextureMode == EYTextureMode::Default"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Offset Random", EditCondition = "YTextureMode == EYTextureMode::Default"))
 	float YOffsetRandom = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Materials")
 	float XOffset = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials")
+	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "X Offset Random"))
 	float XOffsetRandom = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "X Range"))
+	FFloatRange URange = FFloatRange(0,1);
 	
 };
 
