@@ -377,7 +377,8 @@ void DrawBonesInternal(
 	{
 		const int32 BoneIndex = RequiredBones[Index];
 		if ((!BoneColors.IsEmpty() && BoneIndex >= BoneColors.Num()) ||
-			BoneIndex >= WorldTransforms.Num())
+			BoneIndex >= WorldTransforms.Num() ||
+			!BonesToDraw.IsValidIndex(BoneIndex))
 		{
 			continue;
 		}
