@@ -1137,8 +1137,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 			SendClientMoveAdjustments();
 			ReplicationSystem->NetUpdate(DeltaSeconds);
 		}
-		else
-		if (ClientConnections.Num() > 0)
+		else if (ClientConnections.Num() > 0)
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			if (bReplicateTransactionally && !UE::Net::Private::bServerReplicateActorsGranularTransactions)
@@ -4523,9 +4522,7 @@ void UNetDriver::NotifyActorRenamed(AActor* ThisActor, UObject* PreviousOuter, F
 						Bridge->ActorChangedLevel(ThisActor, Cast<ULevel>(PreviousOuter));
 					}
 				}
-				else
-
-				if (UE::Net::Private::CleanUpRenamedDynamicActors)
+				else if (UE::Net::Private::CleanUpRenamedDynamicActors)
 				{
 					// Close the channel or send destruction info for connections that don't have the new level visible.
 					for (UNetConnection* Connection : ClientConnections)
