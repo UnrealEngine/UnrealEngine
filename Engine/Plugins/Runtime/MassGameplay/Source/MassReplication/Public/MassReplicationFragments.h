@@ -51,6 +51,15 @@ struct FMassReplicationViewerInfoFragment : public FMassFragment
 	TArray<float> DistanceToViewerSq;
 };
 
+template<>
+struct TMassFragmentTraits<FMassReplicationViewerInfoFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 USTRUCT()
 struct FMassReplicationLODFragment : public FMassFragment
 {

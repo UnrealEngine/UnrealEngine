@@ -123,6 +123,15 @@ struct FMassNavMeshCachedPathFragment : public FMassFragment
 	static constexpr uint8 NumLeadingPoints = 1;
 };
 
+template<>
+struct TMassFragmentTraits<FMassNavMeshCachedPathFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 USTRUCT()
 struct FMassNavMeshBoundaryFragment : public FMassFragment
 {

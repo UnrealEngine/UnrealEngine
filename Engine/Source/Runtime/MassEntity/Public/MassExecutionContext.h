@@ -303,7 +303,7 @@ public:
 	template<typename T>
 	bool DoesArchetypeHaveFragment() const
 	{
-		static_assert(UE::Mass::CFragment<T>, "Given struct is not of a valid fragment type.");
+		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
 		return CurrentArchetypeCompositionDescriptor.GetFragments().Contains<T>();
 	}
 

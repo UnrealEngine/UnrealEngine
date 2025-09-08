@@ -54,8 +54,7 @@ struct FMassEntityView
 	{
 		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(UE::Mass::CFragment<T>,
-			"Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types.");
+		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
 
 		return *((T*)GetFragmentPtrChecked(*T::StaticStruct()));
 	}
@@ -66,8 +65,7 @@ struct FMassEntityView
 	{
 		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(UE::Mass::CFragment<T>,
-			"Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types.");
+		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
 
 		return (T*)GetFragmentPtr(*T::StaticStruct());
 	}

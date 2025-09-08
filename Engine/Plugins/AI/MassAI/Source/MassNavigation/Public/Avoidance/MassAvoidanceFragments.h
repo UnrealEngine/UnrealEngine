@@ -4,6 +4,7 @@
 
 #include "MassEntityTypes.h"
 #include "MassEntityHandle.h"
+#include "MassExternalSubsystemTraits.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassNavigationSubsystem.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -205,6 +206,15 @@ struct FMassNavigationEdgesFragment : public FMassFragment
 	bool bExtrudedEdges = false;
 };
 
+template<>
+struct TMassFragmentTraits<FMassNavigationEdgesFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 USTRUCT()
 struct FMassAvoidanceEntitiesToIgnoreFragment : public FMassFragment
 {
@@ -212,4 +222,13 @@ struct FMassAvoidanceEntitiesToIgnoreFragment : public FMassFragment
 
 	static constexpr int EntityCount = 4;
 	TArray<FMassEntityHandle, TFixedAllocator<EntityCount>> EntitiesToIgnore;
+};
+
+template<>
+struct TMassFragmentTraits<FMassAvoidanceEntitiesToIgnoreFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
 };
