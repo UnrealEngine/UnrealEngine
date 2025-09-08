@@ -11,8 +11,16 @@
 
 struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemCompilationTask, ESPMode::ThreadSafe>
 {
+	struct FDataCacheRequestBase
+	{
+		FDataCacheRequestBase();
+
+	protected:
+		UE::DerivedData::FRequestOwner RequestOwner;
+	};
+
 	// helper for script DDC get requests
-	struct FDispatchAndProcessDataCacheGetRequests
+	struct FDispatchAndProcessDataCacheGetRequests : public FDataCacheRequestBase
 	{
 		void Launch(FNiagaraSystemCompilationTask* SystemCompileTask);
 
@@ -21,7 +29,7 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 	};
 
 	// helper for script DDC put requests
-	struct FDispatchDataCachePutRequests
+	struct FDispatchDataCachePutRequests : public FDataCacheRequestBase
 	{
 		void Launch(FNiagaraSystemCompilationTask* SystemCompileTask);
 
@@ -257,8 +265,6 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 	bool GenerateCompileMetaData() const;
 	const FGuid& GetCompilationTaskId() const;
-
-	UE::DerivedData::FRequestOwner DDCRequestOwner;
 
 private:
 	FNiagaraSystemCompilationTask() = delete;
