@@ -121,6 +121,7 @@ bool FRealtimeSpeechToAnimNode::Start(const TSharedPtr<FPipelineData>& InPipelin
 		return false;
 	}
 
+	InputBuffer.Reset();
 	AudioBuffer.SetNumZeroed(16000); // The first input to the model is 1.0s of audio (=16000 mono samples at 16kHz). Fill with zeros so first second of audio is not dead animation.
 	CurveValues.SetNumZeroed(81); // The second input to the model is state of the 81 curves from the previous iteration. Initially zero
 	Step.SetNumZeroed(1); // The 4th input to the model is a step counter that increments every frame. Initially zero.
@@ -224,6 +225,7 @@ bool FRealtimeSpeechToAnimNode::End(const TSharedPtr<FPipelineData>& InPipelineD
 {
 	AudioBuffer.Reset();
 	CurveValues.Reset();
+	Step.Reset();
 	InputBuffer.Reset();
 	FrameBuffer.Reset();
 
@@ -236,7 +238,7 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeAudio/rare-1-3250_blend-0v65.rare-1-3250_blend-0v65"));
+	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeAudio/solar-1-2700_blend-0v65.solar-1-2700_blend-0v65"));
 	if (!ModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));
