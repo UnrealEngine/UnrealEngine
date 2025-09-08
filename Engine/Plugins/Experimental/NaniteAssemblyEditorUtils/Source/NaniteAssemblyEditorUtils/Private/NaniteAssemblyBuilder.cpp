@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteAssemblyBuilder.h"
+#include "AssetToolsModule.h"
+#include "PackageTools.h"
 
 UNaniteAssemblyBuilder::UNaniteAssemblyBuilder(const FObjectInitializer& Initializer)
 	: Super(Initializer)
@@ -13,7 +15,7 @@ int32 UNaniteAssemblyBuilder::AddMaterialSlot(
 	FName SlotName
 )
 {
-	if (MaterialSlotGroup < 0 || MaterialSlotGroup >= Builder.NumMaterialSlotGroups())
+	if (!Builder.IsValidMaterialSlotGroup(MaterialSlotGroup))
 	{
 		return INDEX_NONE;
 	}
@@ -22,19 +24,107 @@ int32 UNaniteAssemblyBuilder::AddMaterialSlot(
 	return Builder.AddMaterialSlot(NewSlot);
 }
 
+bool UNaniteAssemblyBuilder::CreateMaterialMergeOptions(
+	FNaniteAssemblyMaterialMergeOptions& OutOptions,
+	int32 MaterialSlotGroup,
+	ENaniteAssemblyPartMaterialMerge MergeBehavior
+)
+{
+	if (!Builder.IsValidMaterialSlotGroup(MaterialSlotGroup))
+	{
+		return false;
+	}
+
+	OutOptions.MaterialSlotGroup = MaterialSlotGroup;
+	OutOptions.MergeBehavior = MergeBehavior;
+	OutOptions.MaterialOverrides.Reset();
+
+	return true;
+}
+
+bool UNaniteAssemblyBuilder::CreateMaterialMergeOptionsWithOverrides(
+	FNaniteAssemblyMaterialMergeOptions& OutOptions,
+	const TArray<UMaterialInterface*>& OverrideMaterials,
+	int32 MaterialSlotGroup,
+	ENaniteAssemblyPartMaterialMerge MergeBehavior
+)
+{
+	if (!CreateMaterialMergeOptions(OutOptions, MaterialSlotGroup, MergeBehavior))
+	{
+		return false;
+	}
+		
+	OutOptions.MaterialOverrides.Reserve(OverrideMaterials.Num());
+	for (auto MaterialInterface : OverrideMaterials)
+	{
+		OutOptions.MaterialOverrides.Emplace(MaterialInterface);
+	}
+
+	return true;
+}
+
+void UNaniteAssemblyBuilder::Reset()
+{
+	Builder.Reset();
+	PartMaterialMergeOptions.Reset();
+}
+
+UNaniteAssemblyBuilder::FAddPartsResult UNaniteAssemblyBuilder::FindOrAddPartMesh(
+	FSoftObjectPath MeshObjectPath,
+	const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions)
+{
+	const auto& Parts = Builder.GetData().Parts;
+	check(Parts.Num() == PartMaterialMergeOptions.Num());
+
+	int32 PartIndex = INDEX_NONE;
+	for (int32 i = 0; i < Parts.Num(); ++i)
+	{
+		if (Parts[i].MeshObjectPath == MeshObjectPath &&
+			PartMaterialMergeOptions[i] == MaterialMergeOptions)
+		{
+			PartIndex = i;
+			break;
+		}
+	}
+
+	const bool bNewPart = PartIndex == INDEX_NONE;
+	if (bNewPart)
+	{
+		PartIndex = Builder.AddPart(MeshObjectPath, MaterialMergeOptions.MaterialSlotGroup);
+		PartMaterialMergeOptions.Emplace(MaterialMergeOptions);
+	}
+
+	return { PartIndex, INDEX_NONE, bNewPart };
+}
+
 UNaniteAssemblyBuilder::FAddPartsResult UNaniteAssemblyBuilder::AddParts(
 	FSoftObjectPath MeshObjectPath,
-	int32 MaterialSlotGroup,
-	TArrayView<const FTransform> LocalTransforms
+	TArrayView<const FTransform> LocalTransforms,
+	const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions
 )
 {
 	check(LocalTransforms.Num() > 0);
-	bool bNewPart;
-	const int32 PartIndex = Builder.FindOrAddPart(MeshObjectPath, MaterialSlotGroup, bNewPart);
-	const int32 FirstNodeIndex = Builder.GetData().Nodes.Num();
+	auto [PartIndex, FirstNodeIndex, bNewPart] = FindOrAddPartMesh(MeshObjectPath, MaterialMergeOptions);
+	FirstNodeIndex = Builder.GetData().Nodes.Num();
 	for (const FTransform& Transform : LocalTransforms)
 	{
 		Builder.AddNode(PartIndex, FTransform3f(Transform));
+	}
+	return { PartIndex, FirstNodeIndex, bNewPart };
+}
+
+UNaniteAssemblyBuilder::FAddPartsResult UNaniteAssemblyBuilder::AddParts(
+	FSoftObjectPath MeshObjectPath,
+	TArrayView<const FNaniteAssemblySkeletalMeshPartBinding> Bindings,
+	const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions
+)
+{
+	check(Bindings.Num() > 0);
+	auto [PartIndex, FirstNodeIndex, bNewPart] = FindOrAddPartMesh(MeshObjectPath, MaterialMergeOptions);
+	FirstNodeIndex = Builder.GetData().Nodes.Num();
+	for (const auto& Binding : Bindings)
+	{
+		Builder.AddNode(PartIndex, FTransform3f(Binding.Transform), Binding.TransformSpace, Binding.BoneInfluences);
 	}
 	return { PartIndex, FirstNodeIndex, bNewPart };
 }
@@ -75,3 +165,99 @@ int32 UNaniteAssemblyBuilder::MergeMaterialSlot(
 
 	return DestSlotIndex;
 }
+
+bool UNaniteAssemblyBuilder::ValidateBuildStatus(const TCHAR* Label, bool bExpectedIsBuilding) const
+{
+	const bool bIsBuilding = IsBuildingAssembly();
+	if (bIsBuilding != bExpectedIsBuilding)
+	{
+		UE_LOG(LogNaniteAssemblyBuilder, Error,
+			TEXT("[%s] This builder is %scurrently building an assembly."),
+			Label, bIsBuilding ? TEXT("") : TEXT("not "));
+		return false;
+	}
+
+	return true;
+}
+
+UObject* UNaniteAssemblyBuilder::CreateNewMeshForAssemblyBuild(
+	const FNaniteAssemblyCreateNewParameters& Parameters,
+	const UClass* Class,
+	const UObject* ObjectToDuplicate
+)
+{
+	if (ObjectToDuplicate && !ObjectToDuplicate->IsA(Class))
+	{
+		UE_LOG(LogNaniteAssemblyBuilder, Error,
+			TEXT("[CreateNewMeshForAssemblyBuild] Cannot duplicate %s as a new %s asset. Incompatible types."),
+			*ObjectToDuplicate->GetName(),
+			*Class->GetName());
+		return nullptr;
+	}
+
+	FString DesiredPackageName = Parameters.TargetDirectory.Path / Parameters.AssetName;
+	FString PackageName;
+	FString AssetName;
+	if (Parameters.bOverwriteExisting)
+	{
+		PackageName = UPackageTools::SanitizePackageName(DesiredPackageName);
+		AssetName = FPaths::GetBaseFilename(PackageName);
+	}
+	else
+	{
+		static const FString Suffix = TEXT("");
+		const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+		AssetToolsModule.Get().CreateUniqueAssetName(
+			DesiredPackageName,
+			Suffix,
+			PackageName,
+			AssetName
+		);
+	}
+	
+	UPackage* Package = CreatePackage(*PackageName);
+
+	if (!Package)
+	{
+		UE_LOG(LogNaniteAssemblyBuilder, Error,
+			TEXT("[CreateNewMeshForAssemblyBuild] Failed to create new package for Nanite Assembly asset: %s"),
+			*PackageName);
+		return nullptr;
+	}
+
+	Package->FullyLoad();
+
+	// Create the new mesh
+	UObject* NewMesh = nullptr;
+	const FName NewAssetName { *AssetName };
+	if (ObjectToDuplicate)
+	{
+		NewMesh = DuplicateObject(ObjectToDuplicate, Package, NewAssetName);
+		if (NewMesh)
+		{
+			NewMesh->SetFlags(EObjectFlags::RF_Public | EObjectFlags::RF_Standalone);
+		}
+	}
+	else
+	{
+		NewMesh = NewObject<UObject>(
+			Package,
+			Class,
+			NewAssetName,
+			EObjectFlags::RF_Public | EObjectFlags::RF_Standalone
+		);
+	}
+
+	if (NewMesh == nullptr)
+	{
+		UE_LOG(LogNaniteAssemblyBuilder, Error,
+			TEXT("[CreateNewMeshForAssemblyBuild] Failed to create new %s for Nanite Assembly asset: %s.%s"),
+			*Class->GetName(),
+			*PackageName,
+			*AssetName);
+		return nullptr;
+	}
+
+	return NewMesh;
+}
+

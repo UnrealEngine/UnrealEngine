@@ -57,6 +57,7 @@ public:
 
 	int32 AddMaterialSlotGroup() { return MaterialSlotGroups.AddDefaulted(); }
 	int32 NumMaterialSlotGroups() const { return MaterialSlotGroups.Num(); }
+	int32 IsValidMaterialSlotGroup(int32 MaterialSlotGroup) const { return MaterialSlotGroups.IsValidIndex(MaterialSlotGroup); }
 	const TArray<FMaterialSlot>& GetMaterialSlots(int32 MaterialSlotGroup = 0) const { return MaterialSlotGroups[MaterialSlotGroup]; };
 
 	int32 AddMaterialSlot(const FMaterialSlot& NewSlot)

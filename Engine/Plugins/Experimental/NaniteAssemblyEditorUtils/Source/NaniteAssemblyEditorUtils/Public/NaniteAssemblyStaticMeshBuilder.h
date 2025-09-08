@@ -16,6 +16,8 @@ class NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblyStaticMeshBuilder : public UN
 
 public:	
 	UNaniteAssemblyStaticMeshBuilder(const FObjectInitializer& Initializer);
+
+	virtual UObject* GetTargetMeshObject() const override { return TargetMesh; }
 	
 	/**
 	 * Creates a Nanite Assembly Static Mesh builder to generate a new Static Mesh asset.
@@ -33,38 +35,35 @@ public:
 	bool BeginAssemblyBuild(UStaticMesh* InTargetMesh);
 
 	/** Finalizes the assembly build and returns the finished assembly mesh. */
-	UFUNCTION(BlueprintCallable, Category = "Static Mesh")
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh", meta = ( ReturnDisplayName = "Success" ))
 	bool FinishAssemblyBuild(UStaticMesh*& OutStaticMesh);
 
-	void AddAssemblyParts(
+	bool AddAssemblyParts(
 		const UStaticMesh* PartMesh,
 		TArrayView<const FTransform> LocalTransforms,
-		ENaniteAssemblyPartMaterialMerge MergeOption = ENaniteAssemblyPartMaterialMerge::MergeIdenticalMaterials,
-		int32 MaterialSlotGroup = 0
+		const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions = FNaniteAssemblyMaterialMergeOptions()
 	);
 
 	/** Adds instances of the specified mesh to the assembly with the specified local transforms */
-	UFUNCTION(BlueprintCallable, Category = "Assembly Parts")
-	void AddAssemblyParts(
+	UFUNCTION(BlueprintCallable, Category = "Assembly Parts", meta = ( ReturnDisplayName = "Success", AutoCreateRefTerm = "MaterialMergeOptions" ))
+	bool AddAssemblyParts(
 		const UStaticMesh* PartMesh,
 		const TArray<FTransform>& LocalTransforms,
-		ENaniteAssemblyPartMaterialMerge MergeOption = ENaniteAssemblyPartMaterialMerge::MergeIdenticalMaterials,
-		int32 MaterialSlotGroup = 0
+		const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions = FNaniteAssemblyMaterialMergeOptions()
 	)
 	{
-		AddAssemblyParts(PartMesh, TArrayView<const FTransform>(LocalTransforms), MergeOption, MaterialSlotGroup);
+		return AddAssemblyParts(PartMesh, TArrayView<const FTransform>(LocalTransforms), MaterialMergeOptions);
 	}
 
 	/** Adds an instance of the specified mesh to the assembly with the specified local transform */
-	UFUNCTION(BlueprintCallable, Category = "Assembly Parts")
-	void AddAssemblyPart(
+	UFUNCTION(BlueprintCallable, Category = "Assembly Parts", meta = ( ReturnDisplayName = "Success", AutoCreateRefTerm = "MaterialMergeOptions" ))
+	bool AddAssemblyPart(
 		const UStaticMesh* PartMesh,
 		const FTransform& LocalTransform,
-		ENaniteAssemblyPartMaterialMerge MergeOption = ENaniteAssemblyPartMaterialMerge::MergeIdenticalMaterials,
-		int32 MaterialSlotGroup = 0
+		const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions = FNaniteAssemblyMaterialMergeOptions()
 	)
 	{
-		AddAssemblyParts(PartMesh, MakeArrayView(&LocalTransform, 1));
+		return AddAssemblyParts(PartMesh, MakeConstArrayView(&LocalTransform, 1), MaterialMergeOptions);
 	}
 
 	/**
@@ -72,18 +71,15 @@ public:
 	 * If an origin object is specified, all instance transforms of the component will be made relative to that object's
 	 * world transform, and OriginTransform will be considered relative to the origin object's world-space transform.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Assembly Parts")
-	void AddAssemblyPartsFromComponent(
+	UFUNCTION(BlueprintCallable, Category = "Assembly Parts", meta = ( ReturnDisplayName = "Success", AutoCreateRefTerm = "OriginTransform, MaterialMergeOptions" ))
+	bool AddAssemblyPartsFromComponent(
 		const UStaticMeshComponent* PartComponent,
 		const FTransform& OriginTransform = FTransform(),
 		const USceneComponent* OriginObject = nullptr,
-		ENaniteAssemblyPartMaterialMerge MergeOption = ENaniteAssemblyPartMaterialMerge::MergeIdenticalMaterials,
-		int32 MaterialSlotGroup = 0
+		const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions = FNaniteAssemblyMaterialMergeOptions()
 	);
 
 private:
-	bool ValidateCandidatePartMesh(const UStaticMesh* PartMesh);
-
-private:
-	UStaticMesh* TargetMesh = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> TargetMesh;
 };

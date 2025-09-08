@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteAssemblyStaticMeshBuilder.h"
-#include "NaniteAssemblyEditorUtilsModule.h"
 #include "AssetToolsModule.h"
 #include "PackageTools.h"
 #include "Components/StaticMeshComponent.h"
@@ -16,53 +15,12 @@ UNaniteAssemblyStaticMeshBuilder* UNaniteAssemblyStaticMeshBuilder::BeginNewStat
 	const FNaniteAssemblyCreateNewParameters& Parameters
 )
 {
-	FString DesiredPackageName = Parameters.TargetDirectory.Path / Parameters.AssetName;
-	FString PackageName;
-	FString AssetName;
-	if (Parameters.bOverwriteExisting)
+	if (UStaticMesh* TargetMesh = CreateNewMeshForAssemblyBuild<UStaticMesh>(Parameters))
 	{
-		PackageName = UPackageTools::SanitizePackageName(DesiredPackageName);
-		AssetName = FPaths::GetBaseFilename(PackageName);
-	}
-	else
-	{
-		static const FString Suffix = TEXT("");
-		const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-		AssetToolsModule.Get().CreateUniqueAssetName(
-			DesiredPackageName,
-			Suffix,
-			PackageName,
-			AssetName
-		);
+		return BeginEditStaticMeshAssemblyBuild(TargetMesh);
 	}
 
-	UPackage* Package = CreatePackage(*PackageName);
-	if (!Package)
-	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[BeginNewStaticMeshAssemblyBuild] Failed to create new package for Nanite Assembly asset: %s"),
-			*PackageName);
-		return nullptr;
-	}
-
-	Package->FullyLoad();
-
-	// Create the new mesh
-	UStaticMesh* TargetMesh = NewObject<UStaticMesh>(
-		Package,
-		FName(*AssetName),
-		EObjectFlags::RF_Public | EObjectFlags::RF_Standalone
-	);
-
-	if (TargetMesh == nullptr)
-	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[BeginNewStaticMeshAssemblyBuild] Failed to create new Static Mesh for Nanite Assembly asset: %s"),
-			*AssetName);
-		return nullptr;
-	}
-	
-	return BeginEditStaticMeshAssemblyBuild(TargetMesh);
+	return nullptr;
 }
 
 UNaniteAssemblyStaticMeshBuilder* UNaniteAssemblyStaticMeshBuilder::BeginEditStaticMeshAssemblyBuild(UStaticMesh* TargetMesh)
@@ -87,11 +45,8 @@ bool UNaniteAssemblyStaticMeshBuilder::BeginAssemblyBuild(UStaticMesh* InTargetM
 {
 	check(InTargetMesh != nullptr);
 
-	if (TargetMesh != nullptr)
+	if (!ValidateBuildStatus(TEXT("BeginStaticMeshAssemblyBuild"), false))
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[BeginAssemblyBuild] Currently already building StaticMesh %s."),
-			*TargetMesh->GetPathName());
 		return false;
 	}
 
@@ -109,10 +64,8 @@ bool UNaniteAssemblyStaticMeshBuilder::BeginAssemblyBuild(UStaticMesh* InTargetM
 bool UNaniteAssemblyStaticMeshBuilder::FinishAssemblyBuild(UStaticMesh*& OutStaticMesh)
 {
 	OutStaticMesh = TargetMesh;
-	if (TargetMesh == nullptr)
+	if (!ValidateBuildStatus(TEXT("FinishStaticMeshAssemblyBuild"), true))
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Display,
-			TEXT("[FinishAssemblyBuild] Not currently building an assembly."));
 		return false;
 	}
 
@@ -135,23 +88,18 @@ bool UNaniteAssemblyStaticMeshBuilder::FinishAssemblyBuild(UStaticMesh*& OutStat
 	return true;
 }
 
-void UNaniteAssemblyStaticMeshBuilder::AddAssemblyParts(
+bool UNaniteAssemblyStaticMeshBuilder::AddAssemblyParts(
 	const UStaticMesh* PartMesh,
 	TArrayView<const FTransform> LocalTransforms,
-	ENaniteAssemblyPartMaterialMerge MergeOption,
-	int32 MaterialSlotGroup
+	const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions
 )
 {
 	if (!ValidateCandidatePartMesh(PartMesh))
 	{
-		return;
+		return false;
 	}
 
-	auto [PartIndex, FirstNodeIndex, bNewPart] = AddParts(
-		FSoftObjectPath(PartMesh),
-		MaterialSlotGroup,
-		LocalTransforms
-	);
+	auto [PartIndex, FirstNodeIndex, bNewPart] = AddParts(FSoftObjectPath(PartMesh), LocalTransforms, MaterialMergeOptions);
 
 	if (bNewPart)
 	{
@@ -159,31 +107,37 @@ void UNaniteAssemblyStaticMeshBuilder::AddAssemblyParts(
 		int32 SourceMaterialIndex = 0;
 		for (const auto& Material : PartMesh->GetStaticMaterials())
 		{
+			TObjectPtr<UMaterialInterface> MaterialInterface = Material.MaterialInterface;
+			if (MaterialMergeOptions.MaterialOverrides.IsValidIndex(SourceMaterialIndex))
+			{
+				MaterialInterface = MaterialMergeOptions.MaterialOverrides[SourceMaterialIndex];
+			}
 			const FNaniteAssemblyDataBuilder::FMaterialSlot NewSlot(
-				Material.MaterialInterface,
+				MaterialInterface,
 				Material.MaterialSlotName,
-				MaterialSlotGroup
+				MaterialMergeOptions.MaterialSlotGroup
 			);
-			const int32 MaterialIndex = MergeMaterialSlot(SourceMaterialIndex, NewSlot, MergeOption);
+			const int32 MaterialIndex = MergeMaterialSlot(SourceMaterialIndex, NewSlot, MaterialMergeOptions.MergeBehavior);
 			Builder.RemapPartMaterial(PartIndex, SourceMaterialIndex, MaterialIndex);
 
 			++SourceMaterialIndex;
 		}
 	}
+
+	return true;
 }
 
-void UNaniteAssemblyStaticMeshBuilder::AddAssemblyPartsFromComponent(
+bool UNaniteAssemblyStaticMeshBuilder::AddAssemblyPartsFromComponent(
 	const UStaticMeshComponent* PartComponent,
 	const FTransform& OriginTransform,
 	const USceneComponent* OriginObject,
-	ENaniteAssemblyPartMaterialMerge MergeOption,
-	int32 MaterialSlotGroup
+	const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions
 )
 {
 	UStaticMesh* PartMesh = PartComponent->GetStaticMesh();
 	if (!ValidateCandidatePartMesh(PartMesh))
 	{
-		return;
+		return false;
 	}
 
 	TArray<FTransform, TInlineAllocator<1>> LocalTransforms;
@@ -210,11 +164,7 @@ void UNaniteAssemblyStaticMeshBuilder::AddAssemblyPartsFromComponent(
 		Transform.SetToRelativeTransform(ParentTransform);
 	}
 
-	auto [PartIndex, FirstNodeIndex, bNewPart] = AddParts(
-		FSoftObjectPath(PartMesh),
-		MaterialSlotGroup,
-		LocalTransforms
-	);
+	auto [PartIndex, FirstNodeIndex, bNewPart] = AddParts(FSoftObjectPath(PartMesh), LocalTransforms, MaterialMergeOptions);
 
 	if (bNewPart)
 	{
@@ -223,46 +173,19 @@ void UNaniteAssemblyStaticMeshBuilder::AddAssemblyPartsFromComponent(
 		TArray<FName> MaterialSlotNames = PartComponent->GetMaterialSlotNames();
 		for (int32 SourceMaterialIndex = 0; SourceMaterialIndex < Materials.Num(); ++SourceMaterialIndex)
 		{
+			TObjectPtr<UMaterialInterface> MaterialInterface = Materials[SourceMaterialIndex];
+			if (MaterialMergeOptions.MaterialOverrides.IsValidIndex(SourceMaterialIndex))
+			{
+				MaterialInterface = MaterialMergeOptions.MaterialOverrides[SourceMaterialIndex];
+			}
 			const FNaniteAssemblyDataBuilder::FMaterialSlot NewSlot(
-				Materials[SourceMaterialIndex],
+				MaterialInterface,
 				MaterialSlotNames[SourceMaterialIndex],
-				MaterialSlotGroup
+				MaterialMergeOptions.MaterialSlotGroup
 			);
-			const int32 MaterialIndex = MergeMaterialSlot(SourceMaterialIndex, NewSlot, MergeOption);
+			const int32 MaterialIndex = MergeMaterialSlot(SourceMaterialIndex, NewSlot, MaterialMergeOptions.MergeBehavior);
 			Builder.RemapPartMaterial(PartIndex, SourceMaterialIndex, MaterialIndex);
 		}
-	}
-}
-
-bool UNaniteAssemblyStaticMeshBuilder::ValidateCandidatePartMesh(const UStaticMesh* PartMesh)
-{
-	if (TargetMesh == nullptr)
-	{
-		UE_LOG(LogNaniteAssemblyBuilder, Display,
-			TEXT("[AddAssemblyParts] Not currently building an assembly."));
-		return false;
-	}	
-
-	if (PartMesh == nullptr)
-	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[AddAssemblyParts] Part mesh is not valid."));
-		return false;
-	}
-
-	if (PartMesh == TargetMesh)
-	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[AddAssemblyParts] Adding target mesh as a part not supported."));
-		return false;
-	}
-
-	if (PartMesh->IsNaniteAssembly())
-	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[AddAssemblyParts] Adding Nanite Assembly mesh as a part not currently supported. Part Mesh: %s"),
-			*PartMesh->GetPathName());
-		return false;
 	}
 
 	return true;
