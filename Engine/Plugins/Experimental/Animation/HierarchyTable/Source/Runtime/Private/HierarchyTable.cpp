@@ -222,3 +222,15 @@ int32 UHierarchyTable::GetTableEntryIndex(const FName EntryIdentifier) const
 
 	return INDEX_NONE;
 }
+
+#if WITH_EDITOR
+FGuid UHierarchyTable::GetEntriesGuid()
+{
+	return EntriesGuid;
+}
+
+void UHierarchyTable::RegenerateEntriesGuid()
+{
+	EntriesGuid = FGuid::NewGuid(); 
+}
+#endif //WITH_EDITOR

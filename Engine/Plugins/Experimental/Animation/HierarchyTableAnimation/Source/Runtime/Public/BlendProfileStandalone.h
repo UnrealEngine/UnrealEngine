@@ -36,6 +36,8 @@ public:
 	UE_API void UpdateHierarchy();
 
 	UE_API void UpdateCachedData();
+	
+	UE_API bool IsCachedDataStale() const;
 #endif
 
 	UE_API TObjectPtr<USkeleton> GetSkeleton() const;
@@ -63,7 +65,11 @@ private:
 
 	UPROPERTY()
 	FGuid SkeletonVirtualBonesHierarchyGuid;
-
+	
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+    FGuid CachedEntriesGuid;
+#endif
 };
 
 #undef UE_API

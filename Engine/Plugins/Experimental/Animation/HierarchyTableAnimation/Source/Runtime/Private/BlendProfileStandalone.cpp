@@ -155,6 +155,13 @@ void UBlendProfileStandalone::UpdateHierarchy()
 
 void UBlendProfileStandalone::UpdateCachedData()
 {
+#if WITH_EDITORONLY_DATA
+	if (!IsCachedDataStale())
+	{
+		return;
+	}
+#endif
+
 	CachedBlendProfileData.Reset();
 
 	if (Table)
@@ -174,6 +181,15 @@ void UBlendProfileStandalone::UpdateCachedData()
 		const FHierarchyTable_TableType_Skeleton& Metadata = Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 		Skeleton = Metadata.Skeleton;
 	}
+	
+#if WITH_EDITORONLY_DATA
+	CachedEntriesGuid = Table ? Table->GetEntriesGuid() : FGuid();
+#endif
+}
+
+bool UBlendProfileStandalone::IsCachedDataStale() const
+{
+	return Table ? Table->GetEntriesGuid() != CachedEntriesGuid : false;
 }
 
 #endif // WITH_EDITOR

@@ -12,6 +12,8 @@
 void FBlendProfileStandaloneEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
 {
 	BlendProfile = CastChecked<UBlendProfileStandalone>(InObjects[0]);
+	
+	BlendProfile->Table->SetFlags(RF_Transactional);
 	BlendProfile->UpdateHierarchy();
 
 	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("BlendProfileStandaloneEditorToolkit")

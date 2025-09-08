@@ -195,11 +195,25 @@ public:
 
 	UE_API FGuid GetHierarchyGuid();
 
+#if WITH_EDITOR
+	// Returns a GUID encoding the state of the values of all entries
+	// i.e. this GUID is invalidated when values inside the table are modified
+	UE_API FGuid GetEntriesGuid();
+	
+	// TODO: Make private in subsequent API changes
+	UE_API void RegenerateEntriesGuid();
+#endif
+
 private:
 	UE_API void RegenerateHierarchyGuid();
 
 	UPROPERTY()
 	FGuid HierarchyGuid;
+	
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+    FGuid EntriesGuid;
+#endif
 };
 
 #undef UE_API
