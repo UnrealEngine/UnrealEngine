@@ -1142,10 +1142,6 @@ namespace EpicGames.Core
 			}
 		}
 
-		static Lazy<JsonSerializerOptions>ProcessJsonFileOptions = new(() => new() {
-			AllowTrailingCommas = true,
-			ReadCommentHandling = JsonCommentHandling.Skip,
-		});
 		private void ProcessJsonFile(FileReference SDKConfigFile, Dictionary<string, string> VersionMap, Dictionary<string, string[]> VersionArrayMap)
 		{
 			// load the json
