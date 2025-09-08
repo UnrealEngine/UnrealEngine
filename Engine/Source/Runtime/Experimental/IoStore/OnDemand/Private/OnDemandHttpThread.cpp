@@ -163,7 +163,7 @@ static FAutoConsoleVariableRef CVar_GIasHttpPollTimeoutMs(
 	TEXT("Http tick poll timeout in milliseconds")
 );
 
-bool GIaxEnableHttpCancellation = false;
+bool GIaxEnableHttpCancellation = true;
 static FAutoConsoleVariableRef CVar_IaxEnableHttpCancellation(
 	TEXT("iax.EnableHttpCancellation"),
 	GIaxEnableHttpCancellation,
