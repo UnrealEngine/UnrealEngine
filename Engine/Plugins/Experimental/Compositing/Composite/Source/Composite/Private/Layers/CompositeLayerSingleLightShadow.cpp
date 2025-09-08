@@ -183,7 +183,6 @@ void UCompositeLayerSingleLightShadow::BeginDestroy()
 	{
 		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
 	}
-
 	if (USceneCaptureComponent2D* CaptureComponent = CachedSceneDepthCapture.Get())
 	{
 		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
@@ -228,55 +227,42 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 		return false;
 	}
 
-	// Create new shadow map render scene capture (custom render pass) if needed
 	if (!CachedShadowMapCapture.IsValid())
 	{
-		CachedShadowMapCapture = CompositeActor->FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 0, FName("ShadowMapCapture"));
-		CachedShadowMapCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
-		CachedShadowMapCapture->CaptureSource = SCS_SceneDepth;
-		CachedShadowMapCapture->bRenderInMainRenderer = true;
-		CachedShadowMapCapture->bMainViewFamily = false;
-		CachedShadowMapCapture->bMainViewResolution = false;
-		CachedShadowMapCapture->bMainViewCamera = false;
-		CachedShadowMapCapture->bInheritMainViewCameraPostProcessSettings = false;
-		CachedShadowMapCapture->bUseRayTracingIfEnabled = false;
-		CachedShadowMapCapture->ProjectionType = ECameraProjectionMode::Orthographic;
+		CachedShadowMapCapture = FindOrCreateShadowMapCapture(*CompositeActor);
 	}
 
-	// Create new scene depth render without jitter
 	if (!CachedSceneDepthCapture.IsValid())
 	{
-		CachedSceneDepthCapture = CompositeActor->FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 1, FName("SceneDepthCapture"));
-		CachedSceneDepthCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
-		CachedSceneDepthCapture->CaptureSource = SCS_SceneDepth;
-		CachedSceneDepthCapture->bRenderInMainRenderer = true;
-		CachedSceneDepthCapture->bIgnoreScreenPercentage = true;
-		CachedSceneDepthCapture->HiddenActors = ShadowCastingActors;
+		CachedSceneDepthCapture = FindOrCreateSceneDepthCapture(*CompositeActor);
 	}
 
-	TStrongObjectPtr<USceneCaptureComponent2D> ShadowMapCapture = CachedShadowMapCapture.Pin();
-	TStrongObjectPtr<USceneCaptureComponent2D> SceneDepthCapture = CachedSceneDepthCapture.Pin();
+	// Both cached scene captures are now expected to be valid
+	if (!CachedShadowMapCapture.IsValid() || !CachedSceneDepthCapture.IsValid())
+	{
+		return false;
+	}
 
 	// Update properties that may be dynamic
 	{
 		// Keep exposed properties & transform in sync
-		ShadowMapCapture->OrthoWidth = OrthographicWidth;
-		ShadowMapCapture->SetWorldTransform(Light->GetTransform());
+		CachedShadowMapCapture->OrthoWidth = OrthographicWidth;
+		CachedShadowMapCapture->SetWorldTransform(Light->GetTransform());
 
 		// Acquire render target
-		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(ShadowMapCapture.Get(), ShadowMapCapture->TextureTarget, FIntPoint(ShadowMapResolution, ShadowMapResolution), RTF_R32f);
-		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(SceneDepthCapture.Get(), SceneDepthCapture->TextureTarget, GetRenderResolution(), RTF_R32f);
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedShadowMapCapture.Get(), CachedShadowMapCapture->TextureTarget, FIntPoint(ShadowMapResolution, ShadowMapResolution), RTF_R32f);
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedSceneDepthCapture.Get(), CachedSceneDepthCapture->TextureTarget, GetRenderResolution(), RTF_R32f);
 	}
 	
 	// Setup child shadow pass proxy
 	FCompositeSingleLightShadowProxy* ShadowProxy;
 	{
 		// Display-resolution scene depth without jitter as an external texture.
-		InContext.ExternalTextures.Add(FExternalTexture{ SceneDepthCapture->TextureTarget, FResourceMetadata{} });
+		InContext.ExternalTextures.Add(FExternalTexture{ CachedSceneDepthCapture->TextureTarget, FResourceMetadata{} });
 		const int32 SceneDepthIndex = InContext.ExternalTextures.Num() - 1;
 
 		// Shadow map texture
-		InContext.ExternalTextures.Add(FExternalTexture{ ShadowMapCapture->TextureTarget, FResourceMetadata{} });
+		InContext.ExternalTextures.Add(FExternalTexture{ CachedShadowMapCapture->TextureTarget, FResourceMetadata{} });
 		const int32 ShadowMapIndex = InContext.ExternalTextures.Num() - 1;
 
 		// Setup shadow pass inputs
@@ -291,7 +277,7 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 
 		ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
 		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, ShadowDepthBias, 0.0f, 0.0f);
-		GetShadowMatrices(*ShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
+		GetShadowMatrices(*CachedShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
 	}
 	ShadowProxy->LightWorldDirection = FVector3f(Light->GetTransform().TransformVector(FVector(1, 0, 0)));
 
@@ -304,20 +290,89 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 	return true;
 }
 
-const TArray<AActor*> UCompositeLayerSingleLightShadow::GetShadowCastingActors() const
+const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSingleLightShadow::GetShadowCastingActors() const
 {
 	return ShadowCastingActors;
 }
 
-void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<AActor*> InShadowCaster)
+void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<TSoftObjectPtr<AActor>> InShadowCaster)
 {
 	ShadowCastingActors = InShadowCaster;
 
-	TStrongObjectPtr<USceneCaptureComponent2D> SceneDepthCapture = CachedSceneDepthCapture.Pin();
-	if (SceneDepthCapture.IsValid())
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (!IsValid(CompositeActor))
 	{
-		SceneDepthCapture->HiddenActors = ShadowCastingActors;
+		return;
 	}
+
+	if (!CachedSceneDepthCapture.IsValid())
+	{
+		CachedSceneDepthCapture = FindOrCreateSceneDepthCapture(*CompositeActor);
+	}
+	
+	// Early exit if the cached scene depth capture is still not valid
+	if (!CachedSceneDepthCapture.IsValid())
+	{
+		return;
+	}
+
+	// First, we empty hidden actors since our previous logic used them
+	CachedSceneDepthCapture->HiddenActors.Empty();
+
+	// Collect & set hidden primitive components
+	TArray<TWeakObjectPtr<UPrimitiveComponent> > HiddenComponents;
+	HiddenComponents.Reserve(ShadowCastingActors.Num());
+
+	for (const TSoftObjectPtr<AActor>& SoftActor : ShadowCastingActors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					HiddenComponents.Add(PrimitiveComponent);
+				}
+			}
+		}
+	}
+
+	CachedSceneDepthCapture->HiddenComponents = HiddenComponents;
+}
+
+USceneCaptureComponent2D* UCompositeLayerSingleLightShadow::FindOrCreateSceneDepthCapture(ACompositeActor& InOuter) const
+{
+	USceneCaptureComponent2D* SceneDepthCapture = InOuter.FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 1, FName("SceneDepthCapture"));
+	
+	if (ensure(IsValid(SceneDepthCapture)))
+	{
+		SceneDepthCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+		SceneDepthCapture->CaptureSource = SCS_SceneDepth;
+		SceneDepthCapture->bRenderInMainRenderer = true;
+		SceneDepthCapture->bIgnoreScreenPercentage = true;
+	}
+
+	return SceneDepthCapture;
+}
+
+USceneCaptureComponent2D* UCompositeLayerSingleLightShadow::FindOrCreateShadowMapCapture(ACompositeActor& InOuter) const
+{
+	USceneCaptureComponent2D* ShadowMapCapture = InOuter.FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 0, FName("ShadowMapCapture"));
+
+	if (ensure(IsValid(ShadowMapCapture)))
+	{
+		ShadowMapCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+		ShadowMapCapture->CaptureSource = SCS_SceneDepth;
+		ShadowMapCapture->bRenderInMainRenderer = true;
+		ShadowMapCapture->bMainViewFamily = false;
+		ShadowMapCapture->bMainViewResolution = false;
+		ShadowMapCapture->bMainViewCamera = false;
+		ShadowMapCapture->bInheritMainViewCameraPostProcessSettings = false;
+		ShadowMapCapture->bUseRayTracingIfEnabled = false;
+		ShadowMapCapture->ProjectionType = ECameraProjectionMode::Orthographic;
+	}
+
+	return ShadowMapCapture;
 }
 
 void UCompositeLayerSingleLightShadow::GetShadowMatrices(USceneCaptureComponent2D& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const

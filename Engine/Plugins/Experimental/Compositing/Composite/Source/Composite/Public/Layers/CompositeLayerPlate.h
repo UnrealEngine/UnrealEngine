@@ -84,11 +84,11 @@ public:
 
 	/** Get composite meshes. */
 	UFUNCTION(BlueprintGetter)
-	UE_API const TArray<AActor*> GetCompositeMeshes() const;
+	UE_API const TArray<TSoftObjectPtr<AActor>> GetCompositeMeshes() const;
 
 	/** Set composite meshes. */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetCompositeMeshes(TArray<AActor*> InCompositeMeshes);
+	UE_API void SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes);
 
 	/** Get the plate sampling & rendering mode */
 	UFUNCTION(BlueprintGetter)
@@ -105,7 +105,7 @@ public:
 private:
 	/** Actors whose primitive mesh components will be marked as primitive alpha holdout, and rendered separately with the projected (media) texture. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeMeshes, BlueprintSetter = SetCompositeMeshes, Category = "", meta = (AllowPrivateAccess = true))
-	TArray<TObjectPtr<AActor>> CompositeMeshes;
+	TArray<TSoftObjectPtr<AActor>> CompositeMeshes;
 
 public:
 	/** Media texture for compositing layer. */
@@ -152,7 +152,7 @@ private:
 	void HandleEnabledStateChange(bool bInEnabled, UCompositeCoreSubsystem* InSubsystem) const;
 
 	/** Convenience function verify if the composite mesh actor is already in use by another layer. */
-	bool IsCompositeMeshActorAlreadyInUse(AActor* InCompositeMeshActor) const;
+	bool IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const;
 
 	/** Convenience function to get or create the specified render target at composite actor resolution. */
 	TObjectPtr<UTextureRenderTarget2D> GetOrCreateRenderTarget(TObjectPtr<UTextureRenderTarget2D>& InRenderTarget) const;
@@ -185,7 +185,7 @@ private:
 
 #if WITH_EDITOR
 	/** Pre-edit list of registered composite meshes. */
-	TArray<TObjectPtr<AActor>> PreEditCompositeMeshes;
+	TArray<TSoftObjectPtr<AActor>> PreEditCompositeMeshes;
 
 	/**
 	 * Called before a level saves.

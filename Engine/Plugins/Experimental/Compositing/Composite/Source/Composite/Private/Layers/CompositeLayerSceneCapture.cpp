@@ -109,17 +109,37 @@ bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneR
 	return true;
 }
 
-const TArray<AActor*> UCompositeLayerSceneCapture::GetActors() const
+const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() const
 {
 	return Actors;
 }
 
-void UCompositeLayerSceneCapture::SetActors(TArray<AActor*> InActors)
+void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
 {
 	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
-		SceneCaptureComponent->ShowOnlyActors = InActors;
+		// First, we empty show-only actors since our previous logic used them
+		SceneCaptureComponent->ShowOnlyActors.Empty();
+
+		TArray<TWeakObjectPtr<UPrimitiveComponent>> ShowOnlyComponents;
+		ShowOnlyComponents.Reserve(InActors.Num());
+
+		for (const TSoftObjectPtr<AActor>& SoftActor : InActors)
+		{
+			if (const AActor* Actor = SoftActor.Get())
+			{
+				for (UActorComponent* Component : Actor->GetComponents())
+				{
+					if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+					{
+						ShowOnlyComponents.Add(PrimitiveComponent);
+					}
+				}
+			}
+		}
+
+		SceneCaptureComponent->ShowOnlyComponents = ShowOnlyComponents;
 	}
 
 	Actors = MoveTemp(InActors);
