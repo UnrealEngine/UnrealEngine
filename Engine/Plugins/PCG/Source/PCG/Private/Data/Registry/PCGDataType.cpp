@@ -135,13 +135,13 @@ FPCGDataTypeBaseId FPCGDataTypeBaseId::MakeFromLegacyType(EPCGDataType DataType)
 	case EPCGDataType::Landscape:
 		return Construct<FPCGDataTypeInfoLandscape>();
 	case EPCGDataType::Texture:
-		return Construct<FPCGDataTypeInfoTexture>();
+		return Construct<FPCGDataTypeInfoTexture2D>();
 	case EPCGDataType::RenderTarget:
-		return Construct<FPCGDataTypeInfoRenderTarget>();
+		return Construct<FPCGDataTypeInfoRenderTarget2D>();
 	case EPCGDataType::VirtualTexture:
 		return Construct<FPCGDataTypeInfoVirtualTexture>();
 	case EPCGDataType::BaseTexture:
-		return Construct<FPCGDataTypeInfoBaseTexture>();
+		return Construct<FPCGDataTypeInfoBaseTexture2D>();
 	case EPCGDataType::Surface:
 		return Construct<FPCGDataTypeInfoSurface>();
 	case EPCGDataType::Volume:
@@ -187,10 +187,10 @@ EPCGDataType FPCGDataTypeBaseId::AsLegacyType() const
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoPolyline)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoPolygon2D)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoLandscape)
-	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoTexture)
-	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoRenderTarget)
+	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoTexture2D)
+	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoRenderTarget2D)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoVirtualTexture)
-	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoBaseTexture)
+	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoBaseTexture2D)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoSurface)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoVolume)
 	PCG_DATA_TYPE_TEST(FPCGDataTypeInfoPrimitive)

@@ -17,8 +17,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureData)
 
-PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoBaseTexture, UPCGBaseTextureData)
-PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture, UPCGTextureData)
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoBaseTexture2D, UPCGBaseTextureData)
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2D, UPCGTextureData)
 
 namespace PCGTextureSamplingHelpers
 {

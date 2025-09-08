@@ -11,9 +11,8 @@
 class UTexture;
 class UTextureRenderTarget2D;
 
-
 USTRUCT()
-struct FPCGDataTypeInfoRenderTarget : public FPCGDataTypeInfoBaseTexture
+struct FPCGDataTypeInfoRenderTarget2D : public FPCGDataTypeInfoBaseTexture2D
 {
 	GENERATED_BODY()
 
@@ -29,7 +28,7 @@ class UPCGRenderTargetData : public UPCGBaseTextureData
 
 public:
 	// ~Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoRenderTarget);
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoRenderTarget2D);
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual bool HoldsTransientResources() const override { return bOwnsRenderTarget; }
 	virtual bool IsCacheable() const { return Super::IsCacheable() && !bOwnsRenderTarget; }
