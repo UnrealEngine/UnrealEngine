@@ -65,7 +65,7 @@ struct FStateTreeBreakTransformPropertyFunctionInstanceData
 };
 
 /**
- * Break a transform into position, rotation and scale.
+ * Break a transform into position and rotation.
  */
 USTRUCT(DisplayName = "Break Transform")
 struct FStateTreeBreakTransformPropertyFunction : public FStateTreePropertyFunctionCommonBase
