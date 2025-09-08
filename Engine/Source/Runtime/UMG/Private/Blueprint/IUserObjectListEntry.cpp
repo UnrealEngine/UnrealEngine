@@ -48,12 +48,11 @@ UObject* UUserObjectListEntryLibrary::GetListItemObject(TScriptInterface<IUserOb
 
 int32 UUserObjectListEntryLibrary::GetListItemIndex(TScriptInterface<IUserObjectListEntry> UserObjectListEntry)
 {
-	if (UserObjectListEntry)
+	if (UUserWidget* EntryWidget = Cast<UUserWidget>(UserObjectListEntry.GetObject()))
 	{
-		if (UObject* Item = Cast<UObject>(UserObjectListEntry->GetListItem()))
+		if (const UListView* OwningListView = Cast<UListView>(UUserListEntryLibrary::GetOwningListView(EntryWidget)))
 		{
-			const UListView* OwningListView = Cast<UListView>(UUserListEntryLibrary::GetOwningListView(Item));
-			if (OwningListView != nullptr)
+			if (UObject* Item = UUserObjectListEntryLibrary::GetListItemObject(UserObjectListEntry))
 			{
 				return OwningListView->GetIndexForItem(Item);
 			}
