@@ -18,5 +18,6 @@ private:
 	FDelegateHandle AudioTrackEditorBindingHandle;
 
 	/** StaticClass is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
-	FName ClassToUnregisterOnShutdown;
+	FName PerformanceClassName;
+	FName ExportLevelSequenceCustomizationClassName;
 };
