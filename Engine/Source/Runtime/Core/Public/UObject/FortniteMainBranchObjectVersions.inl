@@ -420,7 +420,7 @@ FORTNITE_MAIN_VERSION(AnimNextCombineGraphContexts, 135)
 // Combine parameter blocks and graphs
 FORTNITE_MAIN_VERSION(AnimNextCombineParameterBlocksAndGraphs, 136)
 
-// Move workspaces to a seperate plugin
+// Move workspaces to a separate plugin
 FORTNITE_MAIN_VERSION(AnimNextMoveWorkspaces, 137)
 
 // Level Instance Property overrides
@@ -684,5 +684,9 @@ FORTNITE_MAIN_VERSION(MigrateLandscapeNonEditLayerToEditLayer, 223)
 
 // FDynamicMeshAttributeSet has Morph Targets.
 FORTNITE_MAIN_VERSION(DynamicMeshAttributesMorphTargets, 224)
+
+// Introduce landscape advanced weight blending 
+FORTNITE_MAIN_VERSION(LandscapeAdvancedWeightBlending, 225)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

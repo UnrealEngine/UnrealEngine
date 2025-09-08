@@ -10,6 +10,8 @@
 #include "Algo/Transform.h"
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
+#include "ShaderCore.h"
+#include "ShaderCompilerCore.h"
 
 #if WITH_EDITOR
 #include "Algo/AllOf.h"
@@ -34,6 +36,12 @@ extern const size_t ChannelOffsets[4];
 extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
+static TAutoConsoleVariable<bool> CVarLandscapeDebugShaders(
+	TEXT("landscape.DebugShaders"),
+	false,
+	TEXT("De-optimizes landscape shaders for easier debugging (use in conjunction with r.Shaders.Symbols=1 to dump shader symbols)"));
+
+
 namespace UE::Landscape
 {
 
@@ -43,6 +51,16 @@ bool DoesPlatformSupportEditLayers(EShaderPlatform InShaderPlatform)
 	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::SM5)
 		&& !IsConsolePlatform(InShaderPlatform)
 		&& !IsMobilePlatform(InShaderPlatform);
+}
+
+void ModifyShaderCompilerEnvironmentForDebug(FShaderCompilerEnvironment& OutEnvironment)
+{
+#if !UE_BUILD_SHIPPING 
+	if (CVarLandscapeDebugShaders.GetValueOnAnyThread())
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_Debug);
+	}
+#endif // !UE_BUILD_SHIPPING 
 }
 
 ELandscapeToolTargetTypeFlags GetLandscapeToolTargetTypeAsFlags(ELandscapeToolTargetType InTargetType)

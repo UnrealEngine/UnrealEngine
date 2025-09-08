@@ -3,6 +3,7 @@
 #include "LandscapeCircleHeightPatchPS.h"
 
 #include "PixelShaderUtils.h"
+#include "LandscapeUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 bool FLandscapeCircleHeightPatchPSBase::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -16,6 +17,7 @@ bool FLandscapeCircleHeightPatchPSBase::ShouldCompilePermutation(const FGlobalSh
 template <bool bPerformBlending>
 void FLandscapeCircleHeightPatchPS<bPerformBlending>::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	if (bPerformBlending)
 	{
 		OutEnvironment.SetDefine(TEXT("PERFORM_BLENDING"), 1);
@@ -41,6 +43,7 @@ void FLandscapeCircleHeightPatchPS<bPerformBlending>::AddToRenderGraph(FRDGEvent
 template <bool bPerformBlending>
 void FLandscapeCircleVisibilityPatchPS<bPerformBlending>::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	if (bPerformBlending)
 	{
 		OutEnvironment.SetDefine(TEXT("PERFORM_BLENDING"), 1);

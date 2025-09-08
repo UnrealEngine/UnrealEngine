@@ -60,16 +60,16 @@ protected:
 
 	void ReinitializeRenderTarget(bool bClear);
 
-	UPROPERTY(VisibleAnywhere, Category = InternalData)
+	UPROPERTY(VisibleAnywhere, Category = DebugData)
 	TObjectPtr<UTexture2D> InternalTexture = nullptr;
 
-	UPROPERTY(VisibleAnywhere, Category = InternalData, Transient, DuplicateTransient)
+	UPROPERTY(VisibleAnywhere, Category = DebugData, Transient, DuplicateTransient)
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
-	UPROPERTY(VisibleAnywhere, Category = InternalData)
+	UPROPERTY(VisibleAnywhere, Category = DebugData)
 	int32 SizeX = 32;
 
-	UPROPERTY(VisibleAnywhere, Category = InternalData)
+	UPROPERTY(VisibleAnywhere, Category = DebugData)
 	int32 SizeY = 32;
 
 	UPROPERTY()

@@ -17,7 +17,7 @@
 
 // ----------------------------------------------------------------------------------
 
-LANDSCAPE_API FLandscapeImportLayerInfo::FLandscapeImportLayerInfo(const FLandscapeInfoLayerSettings& InLayerSettings)
+FLandscapeImportLayerInfo::FLandscapeImportLayerInfo(const FLandscapeInfoLayerSettings& InLayerSettings)
 	: LayerName(InLayerSettings.GetLayerName())
 	, LayerInfo(InLayerSettings.LayerInfoObj)
 	, SourceFilePath(InLayerSettings.GetTargetLayerSettings().ReimportLayerFilePath)

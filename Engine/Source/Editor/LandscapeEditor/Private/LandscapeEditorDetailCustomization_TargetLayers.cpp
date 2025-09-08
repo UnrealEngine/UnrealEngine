@@ -35,6 +35,7 @@
 #include "DetailCategoryBuilder.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Count.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
@@ -259,6 +260,19 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 				.Text(LOCTEXT("FilteredTargetLayers_Tip", "All target layers assigned to this landscape are currently filtered. Use the buttons and/or the filter above to un-hide them."))
 				.AutoWrapText(true)
 		];
+
+	TargetsCategory.AddCustomRow(FText())
+		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetAdvancedWeightBlendingTipVisibility)))
+		[
+			SNew(SMultiLineEditableTextBox)
+				.IsReadOnly(true)
+				.Font(DetailBuilder.GetDetailFontBold())
+				.BackgroundColor(FAppStyle::GetColor("ErrorReporting.BackgroundColor"))
+				.Text(LOCTEXT("AdvancedWeightBlending_Tip", "Some target layers assigned to this landscape are currently using the Advanced Weight Blending the blend method, while edit layers are "
+					"not active or the landscape edit layers merge technique is not set to \"batched merge\". This blend technique is only available when edit layers are active and when batched "
+					"merge is in use (console variable : landscape.EditLayersLocalMerge.Enable 2). Please enable this, otherwise those layers will be treated as Legacy Weight Blending."))
+				.AutoWrapText(true)
+		];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -382,6 +396,28 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetFilteredTargetL
 			const bool bHasTargetLayers = TargetList.Num() > LandscapeEdMode->GetTargetLayerStartingIndex();
 			const TArray<TSharedRef<FLandscapeTargetListInfo>> TargetDisplayList = FLandscapeEditorCustomNodeBuilder_TargetLayers::PrepareTargetLayerList(/*bInSort =*/ false, /*bInFilter = */true);
 			return (bHasTargetLayers && TargetDisplayList.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+// TODO [jonathan.bard] : remove entirely once batched merge is phased out
+EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetAdvancedWeightBlendingTipVisibility()
+{
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	{
+		if (ALandscape* LandscapeActor = LandscapeEdMode->CurrentToolTarget.LandscapeInfo->LandscapeActor.Get(); (LandscapeActor != nullptr) && (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap))
+		{
+			const TArray<TSharedRef<FLandscapeTargetListInfo>> TargetDisplayList = FLandscapeEditorCustomNodeBuilder_TargetLayers::PrepareTargetLayerList(/*bInSort =*/ false, /*bInFilter = */false);
+			const bool bAtLeastOneLayerUsesPremultipliedAlphaBlending = Algo::AnyOf(TargetDisplayList, [](const TSharedRef<FLandscapeTargetListInfo>& InTargetListInfo)
+				{
+					return (InTargetListInfo->LayerInfoObj != nullptr) && (InTargetListInfo->LayerInfoObj->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending);
+				});
+			if (bAtLeastOneLayerUsesPremultipliedAlphaBlending && (LandscapeActor->GetEditLayersMergeMode() != ELandscapeEditLayersMergeMode::BatchedMerge))
+			{
+				return EVisibility::Visible;
+			}
 		}
 	}
 
@@ -718,7 +754,7 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::HandleAutoFillTargetLayer
 				FName FileName;
 				const FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(TargetInfo->LayerName, TargetLayerAssetFilePath, FileName);
 
-				CreateTargetLayerInfoAsset(TargetInfo, TargetLayerAssetFilePath, FileName.ToString(), /* bNoWeightBlend */ true);
+				CreateTargetLayerInfoAsset(TargetInfo, TargetLayerAssetFilePath, FileName.ToString());
 			}
 		}
 	}
@@ -788,6 +824,19 @@ TSharedRef<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLay
 				FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::SetSelectedDisplayOrder, ELandscapeLayerDisplayMode::Alphabetical),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::IsSelectedDisplayOrder, ELandscapeLayerDisplayMode::Alphabetical)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("TargetLayerDisplayOrderBlendType", "By Blend Method"),
+			LOCTEXT("TargetLayerDisplayOrderBlendTypeToolTip", "Sort using the blending method."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::SetSelectedDisplayOrder, ELandscapeLayerDisplayMode::ByBlendMethod),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::IsSelectedDisplayOrder, ELandscapeLayerDisplayMode::ByBlendMethod)
 			),
 			NAME_None,
 			EUserInterfaceActionType::RadioButton
@@ -899,6 +948,7 @@ const FSlateBrush* FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLaye
 		{
 			case ELandscapeLayerDisplayMode::Alphabetical: return FAppStyle::Get().GetBrush("LandscapeEditor.Target_DisplayOrder.Alphabetical");
 			case ELandscapeLayerDisplayMode::UserSpecific: return FAppStyle::Get().GetBrush("LandscapeEditor.Target_DisplayOrder.Custom");
+			case ELandscapeLayerDisplayMode::ByBlendMethod: return FAppStyle::Get().GetBrush("LandscapeEditor.Target_DisplayOrder.ByBlendMethod");
 			default:
 				return nullptr;
 		}
@@ -1185,18 +1235,18 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 					.Padding(FMargin(2))
 					[
 						SNew(SLandscapeAssetThumbnail, Target->bIsLayerReferencedByMaterial ? Target->ThumbnailMIC.Get() : nullptr, ThumbnailPool, Target->bIsLayerReferencedByMaterial ? FName("LandscapeEditor.Target_Weightmap") : FName("LandscapeEditor.Target_Unknown"))
-						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
-						.ThumbnailSize(FIntPoint(48, 48))
-						// Open landscape layer info asset on double-click on the thumbnail : 
-						.OnAccessAsset_Lambda([Target](UObject* InObject)
-						{ 
-							// Note : the object being returned here is the landscape MIC so it's not what we use for opening the landscape layer info asset : 
-							if ((Target->TargetType == ELandscapeToolTargetType::Weightmap) && (Target->LayerInfoObj != nullptr))
-							{
-								UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-								return AssetEditorSubsystem->OpenEditorForAsset(Target->LayerInfoObj.Get());
-							}
-							return false;
+								.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
+								.ThumbnailSize(FIntPoint(48, 48))
+								// Open landscape layer info asset on double-click on the thumbnail : 
+								.OnAccessAsset_Lambda([Target](UObject* InObject)
+								{ 
+									// Note : the object being returned here is the landscape MIC so it's not what we use for opening the landscape layer info asset : 
+									if ((Target->TargetType == ELandscapeToolTargetType::Weightmap) && (Target->LayerInfoObj != nullptr))
+									{
+										UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+										return AssetEditorSubsystem->OpenEditorForAsset(Target->LayerInfoObj.Get());
+									}
+									return false;
 						})
 					]
 					+ SHorizontalBox::Slot()
@@ -1277,9 +1327,9 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 									.HAlign(HAlign_Right)
 									[
 										SNew(STextBlock)
-											.Visibility_Lambda([=] { return (Target->LayerInfoObj.IsValid() && Target->LayerInfoObj->bNoWeightBlend) ? EVisibility::Visible : EVisibility::Collapsed; })
 											.Font(IDetailLayoutBuilder::GetDetailFont())
-											.Text(LOCTEXT("NoWeightBlend", "No Weight-Blend"))
+											.Text_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText, Target)
+											.ToolTipText_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodTooltipText, Target)
 											.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
 									]
 							]
@@ -1304,16 +1354,14 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 									.AutoWidth()
 									.VAlign(VAlign_Center)
 									[
-										SNew(SComboButton)
+										SNew(SButton)
 											.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-											.HasDownArrow(false)
 											.ContentPadding(4.0f)
 											.ForegroundColor(FSlateColor::UseForeground())
 											.IsFocusable(false)
 											.ToolTipText(LOCTEXT("Tooltip_Create", "Create Layer Info"))
 											.IsEnabled_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled, Target)
-											.OnGetMenuContent_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnGetTargetLayerCreateMenu, Target)
-											.ButtonContent()
+											.OnClicked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked, Target)
 											[
 												SNew(SImage)
 													.Image(FAppStyle::GetBrush("LandscapeEditor.Target_Create"))
@@ -1860,8 +1908,8 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject(cons
 			LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, nullptr);
 			LandscapeInfo->UpdateLayerInfoMap();
 			LandscapeEdMode->UpdateTargetList();
-			return;
-		}
+		return;
+	}
 	}
 
 	ULandscapeLayerInfoObject* SelectedLayerInfo = const_cast<ULandscapeLayerInfoObject*>(CastChecked<ULandscapeLayerInfoObject>(Object));
@@ -1936,20 +1984,7 @@ bool FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled
 	return false;
 }
 
-TSharedRef<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::OnGetTargetLayerCreateMenu(const TSharedRef<FLandscapeTargetListInfo> Target)
-{
-	FMenuBuilder MenuBuilder(true, nullptr);
-
-	MenuBuilder.AddMenuEntry(LOCTEXT("Menu_Create_Blended", "Weight-Blended Layer"), FText(), FSlateIcon(),
-		FUIAction(FExecuteAction::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked, Target, false)));
-
-	MenuBuilder.AddMenuEntry(LOCTEXT("Menu_Create_NoWeightBlend", "Non Weight-Blended Layer"), FText(), FSlateIcon(),
-		FUIAction(FExecuteAction::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked, Target, true)));
-
-	return MenuBuilder.MakeWidget();
-}
-
-void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked(const TSharedRef<FLandscapeTargetListInfo> Target, bool bNoWeightBlend)
+FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
 	check(!Target->LayerInfoObj.IsValid());
 
@@ -1971,19 +2006,20 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked(
 			PackageName = NewLayerDlg->GetAssetPath().ToString();
 			FileName = FName(*NewLayerDlg->GetAssetName().ToString());
 
-			CreateTargetLayerInfoAsset(Target, PackageName, FileName.ToString(), bNoWeightBlend);
+			CreateTargetLayerInfoAsset(Target, PackageName, FileName.ToString());
 		}
 	}
+
+	return FReply::Handled();
 }
 
-void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(const TSharedRef<FLandscapeTargetListInfo> Target, const FString& PackageName, const FString& FileName, const bool bNoWeightBlend)
+void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(const TSharedRef<FLandscapeTargetListInfo> Target, const FString& PackageName, const FString& FileName)
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		const FName LayerName = Target->GetLayerName();
 
 		ULandscapeLayerInfoObject* LayerInfo = UE::Landscape::CreateTargetLayerInfo(LayerName, PackageName, FileName);
-		LayerInfo->bNoWeightBlend = bNoWeightBlend;
 
 		if (LandscapeEdMode->CurrentToolTarget.LayerName == Target->LayerName
 			&& LandscapeEdMode->CurrentToolTarget.LayerInfo == Target->LayerInfoObj)
@@ -2063,9 +2099,9 @@ EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersSubstractiv
 	if (LandscapeEdMode != nullptr && Target->TargetType == ELandscapeToolTargetType::Weightmap && Target->LayerInfoObj.IsValid())
 	{
 		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->GetSelectedEditLayerIndex()))
-		{
-			return EVisibility::Visible;
-		}
+	{
+		return EVisibility::Visible;
+	}
 	}
 
 	return EVisibility::Collapsed;
@@ -2081,7 +2117,7 @@ ECheckBoxState FLandscapeEditorCustomNodeBuilder_TargetLayers::IsLayersSubstract
 			const bool* AllocationBlend = EditLayer->GetWeightmapLayerAllocationBlend().Find(Target.Get().LayerInfoObj.Get());
 
 			if (AllocationBlend != nullptr)
-			{
+	{
 				return (*AllocationBlend) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
 		}
@@ -2153,6 +2189,37 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChan
 			}
 		}
 	}
+}
+
+FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText(const TSharedRef<FLandscapeTargetListInfo> InTarget)
+{
+	const ULandscapeLayerInfoObject* LayerInfo = InTarget->LayerInfoObj.Get();
+	if (LayerInfo == nullptr)
+	{
+		return FText::GetEmpty();
+	}
+
+	const UEnum* ModeEnum = StaticEnum<ELandscapeTargetLayerBlendMethod>();
+	check(ModeEnum != nullptr);
+	FText Result = ModeEnum->GetDisplayNameTextByValue(static_cast<int64>(LayerInfo->GetBlendMethod()));
+	if ((LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending) && !LayerInfo->GetBlendGroup().IsNone())
+	{
+		Result = FText::Format(LOCTEXT("PremultipliedAlphaBlendingBlendGroupName", "{0} ({1})"), Result, FText::FromName(LayerInfo->GetBlendGroup()));
+	}
+	return Result;
+}
+
+FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodTooltipText(const TSharedRef<FLandscapeTargetListInfo> InTarget)
+{
+	const ULandscapeLayerInfoObject* LayerInfo = InTarget->LayerInfoObj.Get();
+	if (LayerInfo == nullptr)
+	{
+		return FText::GetEmpty();
+	}
+
+	const UEnum* ModeEnum = StaticEnum<ELandscapeTargetLayerBlendMethod>();
+	check(ModeEnum != nullptr);
+	return ModeEnum->GetToolTipTextByIndex(ModeEnum->GetIndexByValue(static_cast<int64>(LayerInfo->GetBlendMethod())));
 }
 
 FSlateColor FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor(const TSharedRef<FLandscapeTargetListInfo> InTarget)

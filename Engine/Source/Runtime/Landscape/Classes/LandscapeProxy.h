@@ -228,6 +228,9 @@ enum class ELandscapeLayerDisplayMode : uint8
 
 	/** User specific sorting display mode */
 	UserSpecific,
+
+	/** By blend type sorting display mode */
+	ByBlendMethod,
 };
 
 UENUM()

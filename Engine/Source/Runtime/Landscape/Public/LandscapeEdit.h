@@ -230,6 +230,7 @@ struct FLandscapeEditDataInterface : public FLandscapeTextureDataInterface
 	LANDSCAPE_API void GetWeightDataFast(ULandscapeLayerInfoObject* LayerInfo, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, uint8>& SparseData);
 	LANDSCAPE_API void GetWeightDataFast(ULandscapeLayerInfoObject* LayerInfo, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, TArray<uint8>>& SparseData);
 	// Updates weightmap for LayerInfo, optionally adjusting all other weightmaps.
+	// TODO [jonathan.bard] : Remove bWeightAdjust (and bTotalWeightAdjust, which is unused) as soon as we remove support for non-edit layers
 	LANDSCAPE_API void SetAlphaData(ULandscapeLayerInfoObject* LayerInfo, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, const uint8* Data, int32 Stride, ELandscapeLayerPaintingRestriction PaintingRestriction = ELandscapeLayerPaintingRestriction::None, bool bWeightAdjust = true, bool bTotalWeightAdjust = false);
 	// Updates weightmaps for all layers. Data points to packed data for all layers in the landscape info
 	LANDSCAPE_API void SetAlphaData(const TSet<ULandscapeLayerInfoObject*>& DirtyLayerInfos, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, const uint8* Data, int32 Stride, ELandscapeLayerPaintingRestriction PaintingRestriction = ELandscapeLayerPaintingRestriction::None);
@@ -334,9 +335,11 @@ private:
 	                          int32 ComponentIndexY, int32 SubIndexY, int32 SubY);
 
 	// counts the total influence of each weight-blended layer on this component
+	// TODO [jonathan.bard] : Remove when we get rid of non-edit layers (this is only used by ChooseReplacementLayer, which is only used by SetAlphaData, when bWeightAdjust == true)
 	inline TMap<const ULandscapeLayerInfoObject*, uint32> CountWeightBlendedLayerInfluence(int32 ComponentIndexX, int32 ComponentIndexY, TOptional<TArrayView<const uint8* const>> LayerDataPtrs);
 
 	// chooses a replacement layer to use when erasing from 100% influence on a texel
+	// TODO [jonathan.bard] : Remove when we get rid of non-edit layers (this is only used by SetAlphaData, when bWeightAdjust == true)
 	const ULandscapeLayerInfoObject* ChooseReplacementLayer(const ULandscapeLayerInfoObject* LayerInfo, int32 ComponentIndexX, int32 SubIndexX, int32 SubX, int32 ComponentIndexY, int32 SubIndexY, int32 SubY, TMap<FIntPoint, TMap<const ULandscapeLayerInfoObject*, uint32>>& LayerInfluenceCache, TArrayView<const uint8* const> LayerDataPtrs);
 };
 
@@ -498,18 +501,18 @@ struct FAlphamapAccessor
 		: LandscapeInfo(InLandscapeInfo)
 		, LandscapeEdit(InLandscapeInfo)
 		, LayerInfo(InLayerInfo)
-		, bBlendWeight(true)
+		, bPerformLegacyWeightBalancing(true)
 	{
 		// should be no Layer change during FAlphamapAccessor lifetime...
 		if (InLandscapeInfo && InLayerInfo)
 		{
 			if (LayerInfo == ALandscapeProxy::VisibilityLayer)
 			{
-				bBlendWeight = false;
+				bPerformLegacyWeightBalancing = false;
 			}
 			else
 			{
-				bBlendWeight = !LayerInfo->bNoWeightBlend;
+				bPerformLegacyWeightBalancing = (LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
 			}
 		}
 	}
@@ -551,7 +554,7 @@ struct FAlphamapAccessor
 				LandscapeComponent->RequestWeightmapUpdate();
 			}
 			
-			LandscapeEdit.SetAlphaData(LayerInfo, X1, Y1, X2, Y2, Data, 0, PaintingRestriction, bBlendWeight, bUseTotalNormalize);
+			LandscapeEdit.SetAlphaData(LayerInfo, X1, Y1, X2, Y2, Data, 0, PaintingRestriction, /*bWeightAdjust = */bPerformLegacyWeightBalancing, /*bTotalWeightAdjust = */bUseTotalNormalize);
 			//LayerInfo->IsReferencedFromLoadedData = true;
 		}
 	}
@@ -576,7 +579,7 @@ private:
 	FLandscapeEditDataInterface LandscapeEdit;
 	TSet<ULandscapeComponent*> ModifiedComponents;
 	ULandscapeLayerInfoObject* LayerInfo;
-	bool bBlendWeight;
+	bool bPerformLegacyWeightBalancing;
 };
 
 #endif

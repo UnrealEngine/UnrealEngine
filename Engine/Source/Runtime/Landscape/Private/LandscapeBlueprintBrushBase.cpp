@@ -66,6 +66,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("RESOLVE_LAYER_DATA"), 1);
 	}
 
@@ -293,7 +295,8 @@ void ALandscapeBlueprintBrushBase::SetUsePowerOfTwoRenderTarget(bool bInUsePower
 #if WITH_EDITOR
 
 void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutTargetLayerGroups) const
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, 
+	TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const
 {
 	// What can the brush do?
 	if (CanAffectHeightmap())
@@ -348,7 +351,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ALandscapeBlueprintBrush
 
 	FEditLayerTargetTypeState SupportedTargetTypeState(InMergeContext);
 	FEditLayerTargetTypeState EnabledTargetTypeState(InMergeContext);
-	TArray<TBitArray<>> DummyTargetLayerGroups;
+	TArray<FTargetLayerGroup> DummyTargetLayerGroups;
 	GetRendererStateInfo(InMergeContext, SupportedTargetTypeState, EnabledTargetTypeState, DummyTargetLayerGroups);
 
 	// By default, for landscape BP brushes, we use FInputWorldArea::EType::Infinite, to indicate they can only reliably work when applied globally on the entire landscape

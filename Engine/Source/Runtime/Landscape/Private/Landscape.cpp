@@ -1681,10 +1681,6 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 
 		VisibilityLayer = ConstructorStatics.LandscapeVisibilityLayerInfoFinder.Get();
 		check(VisibilityLayer);
-#if WITH_EDITORONLY_DATA
-		// This layer should be no weight blending
-		VisibilityLayer->bNoWeightBlend = true;
-#endif
 		VisibilityLayer->LayerName = UMaterialExpressionLandscapeVisibilityMask::ParameterName;
 		VisibilityLayer->LayerUsageDebugColor = FLinearColor(0, 0, 0, 0);
 		VisibilityLayer->AddToRoot();
@@ -3185,6 +3181,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("MERGE_TEXTURE"), 1);
 	}
 
@@ -3250,6 +3248,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("RESAMPLE_MERGED_TEXTURE"), 1);
 	}
 
@@ -3295,6 +3295,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("PACK_RGBA_CHANNELS"), 1);
 	}
 

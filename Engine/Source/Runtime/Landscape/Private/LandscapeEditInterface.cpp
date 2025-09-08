@@ -1641,9 +1641,9 @@ void ULandscapeComponent::DeleteLayerInternal(ULandscapeLayerInfoObject* LayerIn
 
 	// See if the deleted layer is a NoWeightBlend layer - if not, we don't have to worry about normalization
 	// If the layer doesn't exist, assume it is a blended layer (so renormalization will run whether needed or not)
-	bool bDeleteLayerIsNoWeightBlend = (LayerInfo && LayerInfo->bNoWeightBlend);
-
-	if (!bDeleteLayerIsNoWeightBlend)
+	// TODO [jonathan.bard] : remove all this once we get rid of non-edit layers, weight balancing at the data level is not reliable and weight blending with edit layers active 
+	//  is providing the same service in a non-destructive way
+	if ((LayerInfo == nullptr) || (LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending))
 	{
 		// Lock data for all the weightmaps
 		TArray<FLandscapeTextureDataInfo*> TexDataInfos;
@@ -1661,8 +1661,9 @@ void ULandscapeComponent::DeleteLayerInternal(ULandscapeLayerInfoObject* LayerIn
 			const FWeightmapLayerAllocationInfo& Allocation = ComponentWeightmapLayerAllocations[LayerIdx];
 			LayerDataPtrs.Add((uint8*)TexDataInfos[Allocation.WeightmapTextureIndex]->GetMipData(0) + ChannelOffsets[Allocation.WeightmapTextureChannel]);
 
-			// Find the layer info and record if it is a bNoWeightBlend layer.
-			LayerNoWeightBlends.Add(Allocation.LayerInfo && Allocation.LayerInfo->bNoWeightBlend);
+			// Find the layer info and record if it is a "no weight blend" layer.
+			const bool bPerformLegacyWeightBalancing = (Allocation.LayerInfo == nullptr) || (Allocation.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
+			LayerNoWeightBlends.Add(!bPerformLegacyWeightBalancing);
 		}
 
 		// Find the texture data corresponding to this vertex
@@ -1787,8 +1788,10 @@ void ULandscapeComponent::FillLayer(ULandscapeLayerInfoObject* LayerInfo, FLands
 	Component->Modify(LandscapeEdit.GetShouldDirtyPackage());
 	Proxy->Modify(LandscapeEdit.GetShouldDirtyPackage());
 
-	const bool bFillLayerIsNoWeightBlend = LayerInfo->bNoWeightBlend;
-	bool bClearOtherWeightBlendLayers = !bFillLayerIsNoWeightBlend;
+	// TODO [jonathan.bard] : remove all this once we get rid of non-edit layers, weight balancing at the data level is not reliable and weight blending with edit layers active 
+	//  is providing the same service in a non-destructive way
+	const bool bPerformLegacyWeightBalancing = (LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
+	bool bClearOtherWeightBlendLayers = bPerformLegacyWeightBalancing;
 
 	TArray<FWeightmapLayerAllocationInfo>& ComponentWeightmapLayerAllocations = Component->GetWeightmapLayerAllocations(EditLayerGuid);
 	TArray<TObjectPtr<UTexture2D>>& ComponentWeightmapTextures = Component->GetWeightmapTextures(EditLayerGuid);
@@ -1799,10 +1802,13 @@ void ULandscapeComponent::FillLayer(ULandscapeLayerInfoObject* LayerInfo, FLands
 		[LayerInfo](const FWeightmapLayerAllocationInfo& Allocation) { return Allocation.LayerInfo == LayerInfo; });
 
 	// if the layer isn't used on this component yet but is a weight-blend layer, then simply steal the allocation of another weight-blend layer!
-	if (FillLayerIdx == INDEX_NONE && !bFillLayerIsNoWeightBlend)
+	if (FillLayerIdx == INDEX_NONE && bPerformLegacyWeightBalancing)
 	{
 		FillLayerIdx = ComponentWeightmapLayerAllocations.IndexOfByPredicate(
-			[](const FWeightmapLayerAllocationInfo& Allocation) { return !Allocation.LayerInfo || !Allocation.LayerInfo->bNoWeightBlend; });
+			[](const FWeightmapLayerAllocationInfo& Allocation) 
+			{ 
+				return (Allocation.LayerInfo == nullptr) || (Allocation.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
+			});
 
 		if (FillLayerIdx != INDEX_NONE)
 		{
@@ -1857,7 +1863,7 @@ void ULandscapeComponent::FillLayer(ULandscapeLayerInfoObject* LayerInfo, FLands
 				continue;
 			}
 			FWeightmapLayerAllocationInfo& Allocation = ComponentWeightmapLayerAllocations[LayerIdx];
-			if ((Allocation.LayerInfo == nullptr) || Allocation.LayerInfo->bNoWeightBlend)
+			if ((Allocation.LayerInfo == nullptr) || (Allocation.LayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending))
 			{
 				continue;
 			}
@@ -2064,9 +2070,11 @@ void ULandscapeComponent::ReplaceLayerInternal(ULandscapeLayerInfoObject* FromLa
 	}
 
 	// See if the deleted layer is a NoWeightBlend layer - if not, we don't have to worry about normalization
-	const bool bFromLayerIsNoWeightBlend = (FromLayerInfo && FromLayerInfo->bNoWeightBlend);
-	const bool bToLayerIsNoWeightBlend = (ToLayerInfo && ToLayerInfo->bNoWeightBlend);
+	const bool bFromLayerIsNoWeightBlend = (FromLayerInfo && (FromLayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending));
+	const bool bToLayerIsNoWeightBlend = (ToLayerInfo && (ToLayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending));
 
+	// TODO [jonathan.bard] : remove all this once we get rid of non-edit layers, weight balancing at the data level is not reliable and weight blending with edit layers active 
+	//  is providing the same service in a non-destructive way
 	const bool bRequireNormalization = (bFromLayerIsNoWeightBlend != bToLayerIsNoWeightBlend);
 
 	if (bMerging)
@@ -2475,7 +2483,7 @@ inline TMap<const ULandscapeLayerInfoObject*, uint32> FLandscapeEditDataInterfac
 	for (int32 LayerIdx = 0; LayerIdx < ComponentWeightmapLayerAllocations.Num(); LayerIdx++)
 	{
 		const FWeightmapLayerAllocationInfo& Allocation = ComponentWeightmapLayerAllocations[LayerIdx];
-		if (Allocation.LayerInfo == nullptr || Allocation.LayerInfo->bNoWeightBlend)
+		if ((Allocation.LayerInfo == nullptr) || (Allocation.LayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending))
 		{
 			continue;
 		}
@@ -2591,7 +2599,8 @@ void FLandscapeEditDataInterface::SetAlphaData(ULandscapeLayerInfoObject* const 
 
 	check(LayerInfo != nullptr);
 	check(Data != nullptr);
-	if (LayerInfo->bNoWeightBlend)
+
+	if ((LayerInfo == nullptr) || (LayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending))
 	{
 		bWeightAdjust = false;
 	}
@@ -2744,7 +2753,7 @@ void FLandscapeEditDataInterface::SetAlphaData(ULandscapeLayerInfoObject* const 
 				if (Allocation.LayerInfo != nullptr) // only take into account valid layer
 				{
 					LayerDataPtrs[LayerIdx] = (uint8*)TexDataInfos[Allocation.WeightmapTextureIndex]->GetMipData(0) + ChannelOffsets[Allocation.WeightmapTextureChannel];
-					LayerNoWeightBlends[LayerIdx] = Allocation.LayerInfo->bNoWeightBlend;
+					LayerNoWeightBlends[LayerIdx] = (Allocation.LayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
 					LayerEditDataAllZero[LayerIdx] = true;
 				}
 				else
@@ -2819,7 +2828,7 @@ void FLandscapeEditDataInterface::SetAlphaData(ULandscapeLayerInfoObject* const 
 							if (bWeightAdjust)
 							{
 								// Normalize all layers including the painted one
-								// gmartin: this isn't used. TODO: Remove
+								// TODO [jonathan.bard] : this isn't used. TODO: Remove
 								if (bTotalWeightAdjust)
 								{
 									int32 MaxLayerIdx = -1;

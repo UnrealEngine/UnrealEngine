@@ -539,7 +539,8 @@ bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant*
 			{
 				return ((TerrainLayerWeightParameter.LayerName == Allocation.LayerInfo->LayerName)
 					&& (TerrainLayerWeightParameter.WeightmapIndex == Allocation.WeightmapTextureIndex)
-					&& (TerrainLayerWeightParameter.bWeightBasedBlend == !Allocation.LayerInfo->bNoWeightBlend));
+					// TODO [jonathan.bard] : TerrainLayerWeightParameter.bWeightBasedBlend is unused now, remove it
+					&& (TerrainLayerWeightParameter.bWeightBasedBlend == (Allocation.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)));
 			}))
 		{
 			UE_LOG(LogLandscape, Display, TEXT("Material instance %s in landscape component %s doesn't match the expected shader combination: missing layer %s"),
@@ -570,7 +571,8 @@ FString ULandscapeComponent::GetLayerAllocationKey(const TArray<FWeightmapLayerA
 	{
 		if (Allocations[LayerIdx].GetLayerName() != NAME_None) // ignore layers that have no name
 		{
-			const bool bNoWeightBlend = Allocations[LayerIdx].LayerInfo && Allocations[LayerIdx].LayerInfo->bNoWeightBlend;
+			// TODO [jonathan.bard] : remove from layer allocation key : this doesn't make any difference in the shader anymore since mobile landscape mesh was removed (see bAtLeastOneWeightBasedBlend in UE4.27)
+			const bool bNoWeightBlend = Allocations[LayerIdx].LayerInfo && (Allocations[LayerIdx].LayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
 			LayerStrings.Add(FString::Printf(TEXT("_%s_%s%d"), *Allocations[LayerIdx].GetLayerName().ToString(), bNoWeightBlend ? TEXT("n") : TEXT("w"), Allocations[LayerIdx].WeightmapTextureIndex));
 		}
 	}
@@ -652,7 +654,8 @@ UMaterialInstanceConstant* ULandscapeComponent::GetCombinationMaterial(FMaterial
 					FName LayerName = Allocation.GetLayerName();
 					if (LayerName != NAME_None) // ignore allocations that have no name
 					{
-						StaticParameters.EditorOnly.TerrainLayerWeightParameters.Add(FStaticTerrainLayerWeightParameter(LayerName, Allocation.WeightmapTextureIndex, !Allocation.LayerInfo->bNoWeightBlend));
+						// TODO [jonathan.bard] : remove from layer allocation key : this doesn't make any difference in the shader anymore since mobile landscape mesh was removed (see bAtLeastOneWeightBasedBlend in UE4.27)
+						StaticParameters.EditorOnly.TerrainLayerWeightParameters.Add(FStaticTerrainLayerWeightParameter(LayerName, Allocation.WeightmapTextureIndex, (Allocation.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)));
 					}
 				}
 			}
@@ -3412,7 +3415,8 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 			WeightValues.Empty(EditingAlphaLayerData.Num());
 			WeightValues.AddZeroed(EditingAlphaLayerData.Num());
 			ComponentWeightmapLayerAllocations.Empty(EditingAlphaLayerData.Num());
-
+			// TODO [jonathan.bard] : remove all this once we get rid of non-edit layers, weight balancing at the data level is not reliable and weight blending with edit layers active 
+			//  is providing the same service in a non-destructive way
 			TArray<bool, TInlineAllocator<16>> IsNoBlendArray;
 			IsNoBlendArray.Empty(EditingAlphaLayerData.Num());
 			IsNoBlendArray.AddZeroed(EditingAlphaLayerData.Num());
@@ -3422,7 +3426,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 				// Lookup the original layer name
 				WeightValues[WeightLayerIndex] = EditingAlphaLayerData[WeightLayerIndex].AlphaValues;
 				new(ComponentWeightmapLayerAllocations) FWeightmapLayerAllocationInfo(ImportLayerInfos[EditingAlphaLayerData[WeightLayerIndex].LayerIndex].LayerInfo);
-				IsNoBlendArray[WeightLayerIndex] = ImportLayerInfos[EditingAlphaLayerData[WeightLayerIndex].LayerIndex].LayerInfo->bNoWeightBlend;
+				IsNoBlendArray[WeightLayerIndex] = (ImportLayerInfos[EditingAlphaLayerData[WeightLayerIndex].LayerIndex].LayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
 			}
 
 			// Discard the temporary alpha data
@@ -5436,123 +5440,8 @@ void ALandscape::PostDuplicate(bool bDuplicateForPIE)
 }
 #endif	//WITH_EDITOR
 
-ULandscapeLayerInfoObject::ULandscapeLayerInfoObject(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-#if WITH_EDITORONLY_DATA
-	, IsReferencedFromLoadedData(false)
-#endif // WITH_EDITORONLY_DATA
-{
-	Hardness = 0.0f;
-#if WITH_EDITORONLY_DATA
-	MinimumCollisionRelevanceWeight = 0.0f;
-	bNoWeightBlend = false;
-	SplineFalloffModulationTexture = nullptr;
-	SplineFalloffModulationColorMask = ESplineModulationColorMask::Red;
-	SplineFalloffModulationTiling = 1.0f;
-	SplineFalloffModulationBias = 0.5;
-	SplineFalloffModulationScale = 1.0f;
-#endif // WITH_EDITORONLY_DATA
-
-	// Assign initial LayerUsageDebugColor
-	if (!IsTemplate())
-	{
-		LayerUsageDebugColor = GenerateLayerUsageDebugColor();
-	}
-}
-
-FLinearColor ULandscapeLayerInfoObject::GenerateLayerUsageDebugColor() const
-{
-		uint8 Hash[20];
-		FString PathNameString = GetPathName();
-		FSHA1::HashBuffer(*PathNameString, PathNameString.Len() * sizeof(PathNameString[0]), Hash);
-
-	return FLinearColor(float(Hash[0]) / 255.f, float(Hash[1]) / 255.f, float(Hash[2]) / 255.f, 1.f);
-}
 
 #if WITH_EDITOR
-void ULandscapeLayerInfoObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
-
-	if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, PhysMaterial))
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, MinimumCollisionRelevanceWeight)))
-	{
-		for (TObjectIterator<ALandscapeProxy> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-		{
-			ALandscapeProxy* Proxy = *It;
-			if (Proxy->GetWorld() && !Proxy->GetWorld()->IsPlayInEditor())
-			{
-				ULandscapeInfo* Info = Proxy->GetLandscapeInfo();
-				if (Info)
-				{
-					for (int32 i = 0; i < Info->Layers.Num(); ++i)
-					{
-						if (Info->Layers[i].LayerInfoObj == this)
-						{
-							Proxy->ChangedPhysMaterial();
-							break;
-						}
-					}
-				}
-			}
-		}
-	}
-	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, LayerUsageDebugColor))
-	{
-		LayerUsageDebugColor.A = 1.0f;
-		for (TObjectIterator<ALandscapeProxy> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-		{
-			ALandscapeProxy* Proxy = *It;
-			if (Proxy->GetWorld() && !Proxy->GetWorld()->IsPlayInEditor())
-			{
-				Proxy->MarkComponentsRenderStateDirty();
-			}
-		}
-	}
-	else if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationTexture))
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationColorMask))
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationBias))
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationScale))
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationTiling)))
-	{
-		for (TObjectIterator<ULandscapeInfo> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-		{
-			if(ALandscape* Landscape = It->LandscapeActor.Get())
-			{
-				Landscape->OnLayerInfoSplineFalloffModulationChanged(this);
-			}
-		}
-	}
-}
-
-void ULandscapeLayerInfoObject::PostEditUndo()
-{
-	Super::PostEditUndo();
-
-	// Force the update of spline data for the (potentially) affected landscapes in case of an undo
-	for (TObjectIterator<ULandscapeInfo> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-	{
-		if (ALandscape* Landscape = It->LandscapeActor.Get())
-		{
-			Landscape->OnLayerInfoSplineFalloffModulationChanged(this);
-		}
-	}
-}
-
-void ULandscapeLayerInfoObject::PostLoad()
-{
-	Super::PostLoad();
-	if (GIsEditor)
-	{
-		if (!HasAnyFlags(RF_Standalone))
-		{
-			SetFlags(RF_Standalone);
-		}
-		Hardness = FMath::Clamp<float>(Hardness, 0.0f, 1.0f);
-	}
-}
 
 void ALandscapeProxy::RemoveXYOffsets()
 {
@@ -7912,9 +7801,10 @@ void ULandscapeComponent::GenerateMobileWeightmapLayerAllocations()
 		if (LhsLayerInfo == ALandscapeProxy::VisibilityLayer && RhsLayerInfo != ALandscapeProxy::VisibilityLayer) return true;
 		if (RhsLayerInfo == ALandscapeProxy::VisibilityLayer && LhsLayerInfo != ALandscapeProxy::VisibilityLayer) return false;
 
+		// TODO [jonathan.bard] : this doesn't make any difference in the shader anymore since mobile landscape mesh was removed (see bAtLeastOneWeightBasedBlend in UE4.27)
 		// Sort non-weight blended layers to the front so if we have exactly 3 layers, the 3rd is definitely weight-based.
-		if (LhsLayerInfo->bNoWeightBlend && !RhsLayerInfo->bNoWeightBlend) return true;
-		if (RhsLayerInfo->bNoWeightBlend && !LhsLayerInfo->bNoWeightBlend) return false;
+		if ((LhsLayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending) && (RhsLayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)) return true;
+		if ((RhsLayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending) && (LhsLayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)) return false;
 
 		return false; // equal, preserve order
 	}));
