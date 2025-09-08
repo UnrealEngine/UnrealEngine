@@ -1066,6 +1066,7 @@ TArray<FInterchangeConflictInfo> UInterchangeGenericAssetsPipeline::GetConflictI
 	}
 
 	UInterchangeBaseNodeContainer* TransientBaseNodeContainer = DuplicateObject<UInterchangeBaseNodeContainer>(InBaseNodeContainer, GetTransientPackage());
+    TransientBaseNodeContainer->SetChildrenCache(InBaseNodeContainer->GetChildrenCache());
 
 	TArray<UInterchangeSourceData*> SourceDatas;
 	SourceDatas.Add(SourceData);
