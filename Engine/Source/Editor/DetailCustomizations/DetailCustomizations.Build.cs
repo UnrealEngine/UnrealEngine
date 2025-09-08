@@ -72,7 +72,6 @@ public class DetailCustomizations : ModuleRules
 				"Json",
 				"JsonUtilities",
 				"SettingsEditor",
-				"MacTargetPlatformSettings",
 			}
 		);
 
