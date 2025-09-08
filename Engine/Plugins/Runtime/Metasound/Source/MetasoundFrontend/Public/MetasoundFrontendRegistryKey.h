@@ -61,6 +61,13 @@ namespace Metasound::Frontend
 
 		UE_API FNodeClassInfo& operator=(const FNodeClassInfo& Other);
 		UE_API FNodeClassInfo& operator=(FNodeClassInfo&& Other);
+
+		// Added to aid in deprecation of this class in favor of FNodeClassRegistryKey
+		UE_API static const FNodeClassInfo& GetInvalid()
+		{
+			static const FNodeClassInfo Invalid;
+			return Invalid;
+		}
 	};
 
 	struct FNodeClassRegistryKey

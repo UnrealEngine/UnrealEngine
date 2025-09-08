@@ -22,7 +22,12 @@ namespace Metasound::Frontend
 {
 	namespace ClassTagsPrivate
 	{
-		static const FLazyName AccessFlags = "AssetFlags";
+		static const FLazyName AccessFlags = "AccessFlags";
+
+#if WITH_EDITORONLY_DATA
+		static const FLazyName AssetFlags_Deprecated = "AssetFlags";
+#endif // WITH_EDITORONLY_DATA
+
 		static const FLazyName ClassVersion = "ClassVersion";
 
 #if WITH_EDITORONLY_DATA
@@ -44,7 +49,7 @@ namespace Metasound::Frontend
 			return false;
 		};
 	}
-}
+} // namespace Metasound::Frontend
 
 
 FMetaSoundClassSearchInfo::FMetaSoundClassSearchInfo(const FMetasoundFrontendClassMetadata& InClassMetadata)
@@ -83,6 +88,33 @@ FMetaSoundClassInterfaceInfo::FMetaSoundClassInterfaceInfo(const IMetaSoundDocum
 			const FMetasoundFrontendClassInterface& ClassInterface = Document.RootGraph.GetDefaultInterface();
 			Algo::Transform(ClassInterface.Inputs, Inputs, CopyVertexInfo);
 			Algo::Transform(ClassInterface.Outputs, Outputs, CopyVertexInfo);
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
+FMetaSoundClassInterfaceInfo::FMetaSoundClassInterfaceInfo(const FMetasoundFrontendClass& InClass)
+{
+#if WITH_EDITORONLY_DATA
+	using namespace Metasound::Frontend;
+
+	if (!IsRunningCookCommandlet())
+	{
+		SearchInfo = FMetaSoundClassSearchInfo(InClass.Metadata);
+
+		{
+			auto CopyVertexInfo = [](const FMetasoundFrontendClassVertex& Vertex)
+			{
+				return FMetaSoundClassVertexInfo
+				{
+					.Name = Vertex.Name,
+					.TypeName = Vertex.TypeName,
+					.AccessType = Vertex.AccessType
+				};
+			};
+
+			Algo::Transform(InClass.GetDefaultInterface().Inputs, Inputs, CopyVertexInfo);
+			Algo::Transform(InClass.GetDefaultInterface().Outputs, Outputs, CopyVertexInfo);
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -156,13 +188,15 @@ namespace Metasound
 {
 	namespace Frontend
 	{
-		FMetaSoundClassInfo::FMetaSoundClassInfo()
-			: bIsValid(0)
+		FMetaSoundClassInfo::FMetaSoundClassInfo(EMetasoundFrontendClassType InClassType)
+			: ClassType(InClassType)
+			, bIsValid(0)
 		{
 		}
 
 		FMetaSoundClassInfo::FMetaSoundClassInfo(const FAssetData& InAssetData)
-			: bIsValid(0)
+			: ClassType(EMetasoundFrontendClassType::External)
+			, bIsValid(0)
 		{
 			bool bSuccess = true;
 
@@ -172,7 +206,15 @@ namespace Metasound
 
 			{
 				int32 AccessFlagsValue = 0;
-				const bool bFoundFlags = InAssetData.GetTagValue(ClassTagsPrivate::AccessFlags, AccessFlagsValue);
+				bool bFoundFlags = InAssetData.GetTagValue(ClassTagsPrivate::AccessFlags, AccessFlagsValue);
+
+#if WITH_EDITORONLY_DATA
+				if (!bFoundFlags)
+				{
+					bFoundFlags = InAssetData.GetTagValue(ClassTagsPrivate::AssetFlags_Deprecated, AccessFlagsValue);
+				}
+#endif // WITH_EDITORONLY_DATA
+
 				if (bFoundFlags)
 				{
 					AccessFlags = static_cast<EMetasoundFrontendClassAccessFlags>((uint16)(AccessFlagsValue));
@@ -190,6 +232,19 @@ namespace Metasound
 
 			bSuccess &= TryGetClassVersion(InAssetData, Version);
 			bIsValid = (uint8)(bSuccess);
+		}
+
+		FMetaSoundClassInfo::FMetaSoundClassInfo(const FMetasoundFrontendClass& InClass)
+			: ClassName(InClass.Metadata.GetClassName())
+			, ClassType(InClass.Metadata.GetType())
+			, Version(InClass.Metadata.GetVersion())
+			, bIsValid(InClass.Metadata.GetType() != EMetasoundFrontendClassType::Invalid)
+		{
+#if WITH_EDITORONLY_DATA
+			InterfaceInfo = FMetaSoundClassInterfaceInfo(InClass);
+#endif // WITH_EDITORONLY_DATA
+
+			AccessFlags = InClass.Metadata.GetAccessFlags();
 		}
 
 		void FMetaSoundClassInfo::ExportToContext(FAssetRegistryTagsContext& OutContext) const
@@ -214,6 +269,7 @@ namespace Metasound
 
 			AccessFlags = Document.RootGraph.Metadata.GetAccessFlags();
 			ClassName = Document.RootGraph.Metadata.GetClassName();
+			ClassType = EMetasoundFrontendClassType::External;
 			Version = ClassMetadata.GetVersion();
 
 #if WITH_EDITORONLY_DATA

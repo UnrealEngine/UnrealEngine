@@ -7,6 +7,7 @@
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Math/NumericLimits.h"
 #include "MetasoundAssetKey.h"
+#include "MetasoundAssetManagerTransaction.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
 #include "Misc/TVariant.h"
@@ -124,6 +125,7 @@ struct FMetaSoundClassInterfaceInfo
 
 	FMetaSoundClassInterfaceInfo() = default;
 	UE_API FMetaSoundClassInterfaceInfo(const IMetaSoundDocumentInterface& InDocInterface);
+	UE_API FMetaSoundClassInterfaceInfo(const FMetasoundFrontendClass& InClass);
 	UE_API FMetaSoundClassInterfaceInfo(const FAssetData& InAssetData, bool& bOutIsValid);
 
 	UE_API void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
@@ -161,7 +163,8 @@ namespace Metasound
 		// without a local asset required to be loaded or registered with the node class registry).
 		struct FMetaSoundClassInfo
 		{
-			UE_API FMetaSoundClassInfo();
+			UE_API FMetaSoundClassInfo(EMetasoundFrontendClassType InClassType = EMetasoundFrontendClassType::Invalid);
+			UE_API FMetaSoundClassInfo(const FMetasoundFrontendClass& InClass);
 			UE_API FMetaSoundClassInfo(const FAssetData& InAssetData);
 
 			virtual ~FMetaSoundClassInfo() = default;
@@ -181,6 +184,8 @@ namespace Metasound
 			// ClassName of class
 			FMetasoundFrontendClassName ClassName;
 
+			EMetasoundFrontendClassType ClassType = EMetasoundFrontendClassType::Invalid;
+
 			// Version of class
 			FMetasoundFrontendVersionNumber Version;
 
@@ -189,6 +194,11 @@ namespace Metasound
 
 			UE_API bool InheritsInterface(FName InterfaceName, const  FMetasoundFrontendVersionNumber& VersionNumber = { 0, 0 }) const;
 #endif // WITH_EDITORONLY_DATA
+
+			FNodeClassRegistryKey ToRegistryKey() const
+			{
+				return FNodeClassRegistryKey(ClassType, ClassName, Version);
+			}
 
 			EMetasoundFrontendClassAccessFlags AccessFlags;
 
@@ -234,7 +244,15 @@ namespace Metasound
 	};
 
 	/** A FFrontendQueryValue contains data of interest. */
-	using FFrontendQueryValue = TVariant<FMetasoundFrontendVersion, Frontend::FNodeRegistryTransaction, FMetasoundFrontendClass, Frontend::FInterfaceRegistryTransaction, FMetasoundFrontendInterface>;
+	using FFrontendQueryValue = TVariant
+	<
+		FMetasoundFrontendVersion,
+		Frontend::FAssetManagerTransaction,
+		Frontend::FInterfaceRegistryTransaction,
+		Frontend::FMetaSoundClassInfo,
+		Frontend::FNodeClassRegistryTransaction,
+		FMetasoundFrontendInterface
+	>;
 
 	/** FFrontendQueryEntry represents one value in the query. It contains an ID,
 	 * value and score.  */

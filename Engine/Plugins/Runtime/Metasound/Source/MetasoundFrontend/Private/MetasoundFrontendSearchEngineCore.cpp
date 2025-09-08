@@ -18,7 +18,7 @@ namespace Metasound::Frontend
 	{
 		FFrontendQueryKey CreateKeyFromFullClassNameAndMajorVersion(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion)
 		{
-			return FFrontendQueryKey(FString::Format(TEXT("{0}_v{1}"), {InClassName.ToString(), InMajorVersion}));
+			return FFrontendQueryKey(FString::Format(TEXT("{0}_v{1}"), { InClassName.ToString(), InMajorVersion }));
 		}
 
 		FFrontendQueryKey CreateKeyFromUClassPathName(const FTopLevelAssetPath& InClassPath)
@@ -28,10 +28,10 @@ namespace Metasound::Frontend
 
 		FFrontendQueryKey FMapClassToFullClassNameAndMajorVersion::Map(const FFrontendQueryEntry& InEntry) const
 		{
-			if (ensure(InEntry.Value.IsType<FMetasoundFrontendClass>()))
+			if (ensure(InEntry.Value.IsType<FMetaSoundClassInfo>()))
 			{
-				const FMetasoundFrontendClassMetadata& Metadata = InEntry.Value.Get<FMetasoundFrontendClass>().Metadata;
-				return CreateKeyFromFullClassNameAndMajorVersion(Metadata.GetClassName(), Metadata.GetVersion().Major);
+				const FMetaSoundClassInfo& ClassInfo = InEntry.Value.Get<FMetaSoundClassInfo>();
+				return CreateKeyFromFullClassNameAndMajorVersion(ClassInfo.ClassName, ClassInfo.Version.Major);
 			}
 			return FFrontendQueryKey();
 		}
@@ -201,9 +201,9 @@ namespace Metasound::Frontend
 
 		bool FRemoveDeprecatedClasses::Filter(const FFrontendQueryEntry& InEntry) const
 		{
-			if (InEntry.Value.IsType<FMetasoundFrontendClass>())
+			if (InEntry.Value.IsType<FMetaSoundClassInfo>())
 			{
-				const EMetasoundFrontendClassAccessFlags ThisAccessFlags = InEntry.Value.Get<FMetasoundFrontendClass>().Metadata.GetAccessFlags();
+				const EMetasoundFrontendClassAccessFlags ThisAccessFlags = InEntry.Value.Get<FMetaSoundClassInfo>().AccessFlags;
 				if (EnumHasAnyFlags(ThisAccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
 				{
 					return false;
@@ -219,8 +219,8 @@ namespace Metasound::Frontend
 			{
 				if (InEntry.Value.IsType<FNodeRegistryTransaction>())
 				{
-					const FNodeClassInfo& Info = InEntry.Value.Get<FNodeRegistryTransaction>().GetNodeClassInfo();
-					return CreateKeyFromFullClassNameAndMajorVersion(Info.ClassName, Info.Version.Major);
+					const FNodeClassRegistryKey& RegistryKey = InEntry.Value.Get<FNodeRegistryTransaction>().GetNodeRegistryKey();
+					return CreateKeyFromFullClassNameAndMajorVersion(RegistryKey.ClassName, RegistryKey.Version.Major);
 				}
 				else
 				{
@@ -249,23 +249,23 @@ namespace Metasound::Frontend
 			InValue.Set<FMetasoundFrontendVersion>(Version);
 		}
 
-		TArray<FMetasoundFrontendClass> BuildArrayOfClassesFromPartition(const FFrontendQueryPartition& InPartition)
+		TArray<FMetaSoundClassInfo> BuildArrayOfClassesFromPartition(const FFrontendQueryPartition& InPartition)
 		{
-			TArray<FMetasoundFrontendClass> Result;
+			TArray<FMetaSoundClassInfo> Result;
 			for (const FFrontendQueryEntry& Entry : InPartition)
 			{
-				check(Entry.Value.IsType<FMetasoundFrontendClass>());
-				Result.Add(Entry.Value.Get<FMetasoundFrontendClass>());
+				check(Entry.Value.IsType<FMetaSoundClassInfo>());
+				Result.Add(Entry.Value.Get<FMetaSoundClassInfo>());
 			}
 			return Result;
 		}
 
-		FMetasoundFrontendClass BuildSingleClassFromPartition(const FFrontendQueryPartition& InPartition)
+		FMetaSoundClassInfo BuildSingleClassFromPartition(const FFrontendQueryPartition& InPartition)
 		{
-			FMetasoundFrontendClass MetaSoundClass;
+			FMetaSoundClassInfo MetaSoundClass(EMetasoundFrontendClassType::Invalid);
 			if (ensureMsgf(InPartition.Num() > 0, TEXT("Cannot retrieve class from empty partition")))
 			{
-				MetaSoundClass = InPartition.CreateConstIterator()->Value.Get<FMetasoundFrontendClass>();
+				MetaSoundClass = InPartition.CreateConstIterator()->Value.Get<FMetaSoundClassInfo>();
 			}
 			return MetaSoundClass;
 		}
@@ -309,7 +309,7 @@ namespace Metasound::Frontend
 		using namespace SearchEngineQuerySteps;
 		FFrontendQuery Query;
 		Query.AddStep<FNodeClassRegistrationEvents>()
-			.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
 			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
 			.AddStep<FMapNodeRegistrationEventsToClassAndMajorVersion>();
 		return Query;
@@ -319,7 +319,7 @@ namespace Metasound::Frontend
 	{
 		using namespace SearchEngineQuerySteps;
 
-		FMetasoundFrontendVersionNumber HighestVersionNumber{-1, -1};
+		FMetasoundFrontendVersionNumber HighestVersionNumber { -1, -1 };
 		FNodeRegistryKey Key = FNodeRegistryKey::GetInvalid();
 		for (const FFrontendQueryEntry& InEntry : InPartition)
 		{
@@ -328,10 +328,10 @@ namespace Metasound::Frontend
 				const FNodeRegistryTransaction& Transaction = InEntry.Value.Get<FNodeRegistryTransaction>();
 				if (FNodeRegistryTransaction::ETransactionType::NodeRegistration == Transaction.GetTransactionType())
 				{
-					const FNodeClassInfo& NodeClassInfo = Transaction.GetNodeClassInfo();
-					if (NodeClassInfo.Version > HighestVersionNumber)
+					const FNodeClassRegistryKey& TransactionKey = Transaction.GetNodeRegistryKey();
+					if (TransactionKey.Version > HighestVersionNumber)
 					{
-						HighestVersionNumber = NodeClassInfo.Version;
+						HighestVersionNumber = TransactionKey.Version;
 						Key = Transaction.GetNodeRegistryKey();
 					}
 				}
@@ -444,6 +444,29 @@ namespace Metasound::Frontend
 		FindAllRegisteredInterfacesWithNameQuery.Prime();
 		FindInterfaceWithHighestVersionQuery.Prime();
 		FindAllDefaultInterfaceVersionsForUClassQuery.Prime();
+	}
+
+	bool FSearchEngineCore::FindRegisteredClass(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetaSoundClassInfo& OutClass)
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineCore::FindRegisteredClass);
+		using namespace SearchEngineQuerySteps;
+
+		const FFrontendQueryKey QueryKey = CreateKeyFromFullClassNameAndMajorVersion(InName, InMajorVersion);
+		FNodeRegistryKey NodeRegistryKey; 
+		if (FindClassWithHighestMinorVersionQuery.UpdateAndFindResult(QueryKey, NodeRegistryKey))
+		{
+			if (FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get())
+			{
+				FMetasoundFrontendClass Class;
+				const bool bFoundClass = NodeRegistry->FindFrontendClassFromRegistered(NodeRegistryKey, Class);
+				if (bFoundClass)
+				{
+					OutClass = FMetaSoundClassInfo(Class);
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	bool FSearchEngineCore::FindClassWithHighestMinorVersion(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetasoundFrontendClass& OutClass)

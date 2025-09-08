@@ -411,47 +411,50 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return Algo::AnyOf(AccessorNodes, IsSourceNodeReachableDownstream);
 		}
 
-		class FAssetSchemaQueryResult : public ISchemaQueryResult
+		class FSchemaQueryResult : public ISchemaQueryResult
 		{
-		public:
-			FAssetSchemaQueryResult(Frontend::FMetaSoundAssetClassInfo InTagData)
-				: ClassInfo(MoveTemp(InTagData))
+			public:
+				FSchemaQueryResult(const Engine::FMetaSoundAssetManager& AssetManager, Frontend::FMetaSoundClassInfo InClassInfo)
+				: ClassInfo(MoveTemp(InClassInfo))
 			{
-				bIsLoaded = FSoftObjectPath(ClassInfo.AssetPath).ResolveObject() != nullptr;
+				if (FMetaSoundAssetKey::IsValidType(ClassInfo.ClassType))
+				{
+					bIsNative = !AssetManager.ContainsKey(FMetaSoundAssetKey(ClassInfo.ToRegistryKey()));
+				}
+				else
+				{
+					bIsNative = false;
+				}
 			}
 
-			virtual ~FAssetSchemaQueryResult() = default;
+			virtual ~FSchemaQueryResult() = default;
 
-			const FMetasoundFrontendGraphClass* FindGraphClass() const
+			virtual FMetasoundFrontendClassMetadata GenerateClassMetadata() const override
 			{
-				using namespace Metasound;
+				using namespace Frontend;
 
-				if (UObject* MetaSound = FSoftObjectPath(ClassInfo.AssetPath).TryLoad())
+				// Asset-defined node classes must be loaded (and registered) in order to generate metadata
+				if (!bIsNative)
 				{
-					if (const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound))
+					const FMetaSoundAssetKey AssetKey = ClassInfo.ToRegistryKey();
+					if (FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked().TryLoadAssetFromKey(AssetKey))
 					{
-						bIsLoaded = true;
-						if (!MetaSoundAsset->IsRegistered())
-						{
-							FGraphBuilder::RegisterGraphWithFrontend(*MetaSound);
-						}
-						return &MetaSoundAsset->GetConstDocumentChecked().RootGraph;
+						FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+						RegOptions.bForceReregister = false;
+						UObject* MetaSoundObject = Asset->GetOwningAsset();
+						check(MetaSoundObject);
+						FGraphBuilder::RegisterGraphWithFrontend(*MetaSoundObject);
 					}
 				}
 
-				bIsLoaded = false;
-				return nullptr;
-			}
-
-			virtual const FMetasoundFrontendClass* FindClass() const override
-			{
-				return FindGraphClass();
+				FMetasoundFrontendClass RegisteredClass;
+				const bool bFoundClass = Frontend::INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(ClassInfo.ToRegistryKey(), RegisteredClass);
+				ensure(bFoundClass);
+				return RegisteredClass.Metadata;
 			}
 
 			virtual bool CanConnectInputOfTypeAndAccess(FName InputTypeName, EMetasoundFrontendVertexAccessType InputAccessType) const override
 			{
-				using namespace Frontend;
-
 				const bool bCanConnect = Algo::AnyOf(ClassInfo.InterfaceInfo.Outputs, [&InputTypeName, &InputAccessType](const FMetaSoundClassVertexInfo& Output)
 				{
 					return InputTypeName == Output.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(Output.AccessType, InputAccessType);
@@ -461,7 +464,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			virtual bool CanConnectOutputOfTypeAndAccess(FName OutputTypeName, EMetasoundFrontendVertexAccessType OutputAccessType) const override
 			{
-				using namespace Engine;
 				const bool bCanConnect = Algo::AnyOf(ClassInfo.InterfaceInfo.Inputs, [&OutputTypeName, &OutputAccessType](const FMetaSoundClassVertexInfo& Input)
 				{
 					return OutputTypeName == Input.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(OutputAccessType, Input.AccessType);
@@ -476,19 +478,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			virtual FMetaSoundAssetKey GetAssetKey() const override
 			{
-				return FMetaSoundAssetKey(ClassInfo.ClassName, ClassInfo.Version);
+				return FMetaSoundAssetKey(ClassInfo.ToRegistryKey());
 			}
 
 			virtual const TArray<FText>& GetCategoryHierarchy() const override
 			{
-				if (bIsLoaded)
-				{
-					if (const FMetasoundFrontendClass* Class = FindClass())
-					{
-						return Class->Metadata.GetCategoryHierarchy();
-					}
-				}
-
 				return ClassInfo.InterfaceInfo.SearchInfo.Hierarchy;
 			}
 
@@ -496,158 +490,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				using namespace Frontend;
 
-				FText DisplayName = FText::FromName(ClassInfo.AssetPath.GetAssetName());
-
-				if (bIsLoaded)
-				{
-					if (const FMetasoundFrontendGraphClass* GraphClass = FindGraphClass())
-					{
-						FText DisplayNameOverride = GraphClass->Metadata.GetDisplayName();
-						if (!DisplayNameOverride.IsEmptyOrWhitespace())
-						{
-							DisplayName = DisplayNameOverride;
-						}
-					}
-				}
-				else if (!ClassInfo.InterfaceInfo.SearchInfo.ClassDisplayName.IsEmptyOrWhitespace())
+				FText DisplayName;
+				auto GetAssetDisplayNameFromMetadata = [&DisplayName](const FMetaSoundClassInfo& ClassInfo)
 				{
 					DisplayName = ClassInfo.InterfaceInfo.SearchInfo.ClassDisplayName;
-				}
-
-				if (ShowUnloadedAssetInBrowserCvar)
-				{
-					return FText::Format(LOCTEXT("FileNodeLoadedNameHintFormat", "{0}*"), DisplayName);
-				}
-
-				return DisplayName;
-			}
-
-			virtual const TArray<FText>& GetKeywords() const override
-			{
-				if (bIsLoaded)
-				{
-					if (const FMetasoundFrontendClass* Class = FindClass())
-					{
-						return Class->Metadata.GetKeywords();
-					}
-				}
-
-				return ClassInfo.InterfaceInfo.SearchInfo.Keywords;
-			}
-
-			virtual EMetasoundFrontendClassType GetRegistryClassType() const override
-			{
-				return EMetasoundFrontendClassType::External;
-			}
-
-			virtual FText GetTooltip() const override
-			{
-				if (bIsLoaded)
-				{
-					if (const FMetasoundFrontendClass* Class = FindClass())
-					{
-						const FText Author = FText::FromString(Class->Metadata.GetAuthor());
-						const FText& Description = Class->Metadata.GetDescription();
-						if (Description.IsEmptyOrWhitespace())
-						{
-							return Author;
-						}
-						return Author.IsEmptyOrWhitespace() ? Description : FText::Format(ClassDescriptionAndAuthorFormat, Description, Author);
-					}
-				}
-
-				return ClassInfo.InterfaceInfo.SearchInfo.ClassDescription;
-			}
-
-			virtual bool IsNative() const override
-			{
-				return false;
-			}
-
-		private:
-			Frontend::FMetaSoundAssetClassInfo ClassInfo;
-			mutable bool bIsLoaded = false;
-		};
-
-		class FRegistrySchemaQueryResult : public ISchemaQueryResult
-		{
-			public:
-			FRegistrySchemaQueryResult(const Engine::FMetaSoundAssetManager& AssetManager, FMetasoundFrontendClass InClass)
-				: Class(MoveTemp(InClass))
-			{
-				bIsNative = !AssetManager.IsAssetClass(Class.Metadata);
-			}
-
-			virtual ~FRegistrySchemaQueryResult() = default;
-
-			virtual const FMetasoundFrontendClass* FindClass() const override
-			{
-				return &Class;
-			}
-
-			virtual bool CanConnectInputOfTypeAndAccess(FName InputTypeName, EMetasoundFrontendVertexAccessType InputAccessType) const override
-			{
-				const bool bCanConnect = Algo::AnyOf(Class.GetDefaultInterface().Outputs, [&InputTypeName, &InputAccessType](const FMetasoundFrontendClassOutput& Output)
-				{
-					return InputTypeName == Output.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(Output.AccessType, InputAccessType);
-				});
-				return bCanConnect;
-			}
-
-			virtual bool CanConnectOutputOfTypeAndAccess(FName OutputTypeName, EMetasoundFrontendVertexAccessType OutputAccessType) const override
-			{
-				const bool bCanConnect = Algo::AnyOf(Class.GetDefaultInterface().Inputs, [&OutputTypeName, &OutputAccessType](const FMetasoundFrontendClassInput& Input)
-				{
-					return OutputTypeName == Input.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(OutputAccessType, Input.AccessType);
-				});
-				return bCanConnect;
-			}
-
-			virtual EMetasoundFrontendClassAccessFlags GetAccessFlags() const override
-			{
-				return Class.Metadata.GetAccessFlags();
-			}
-
-			virtual FMetaSoundAssetKey GetAssetKey() const override
-			{
-				return FMetaSoundAssetKey(Class.Metadata);
-			}
-
-			virtual const TArray<FText>& GetCategoryHierarchy() const override
-			{
-				return Class.Metadata.GetCategoryHierarchy();
-			}
-
-			virtual FText GetDisplayName() const override
-			{
-				using namespace Frontend;
-
-				FText DisplayName;
-				auto GetAssetDisplayNameFromMetadata = [&DisplayName](const FMetasoundFrontendClassMetadata& Metadata)
-				{
-					DisplayName = Metadata.GetDisplayName();
 					if (DisplayName.IsEmptyOrWhitespace())
 					{
-						const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(Metadata));
-						if (Path.IsValid())
+						if (FMetaSoundAssetKey::IsValidType(ClassInfo.ClassType))
 						{
-							DisplayName = FText::FromName(Path.GetAssetName());
+							const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(ClassInfo.ToRegistryKey()));
+							if (Path.IsValid())
+							{
+								DisplayName = FText::FromName(Path.GetAssetName());
+							}
 						}
 					}
 				};
 
 				// 1. Try to get display name from metadata or asset if one can be found from the asset manager
-				GetAssetDisplayNameFromMetadata(Class.Metadata);
+				GetAssetDisplayNameFromMetadata(ClassInfo);
 
 				// 2. If version is missing from the registry or from asset system, then this node
 				// will not provide a useful DisplayName.  In that case, attempt to find the next highest
 				// class & associated DisplayName.
 				if (DisplayName.IsEmptyOrWhitespace())
 				{
-					FMetasoundFrontendClass ClassWithHighestVersion;
-					if (ISearchEngine::Get().FindClassWithHighestVersion(Class.Metadata.GetClassName(), ClassWithHighestVersion))
+					FMetaSoundClassInfo HighestVersionInfo;
+					if (ISearchEngine::Get().FindClassWithHighestVersion(ClassInfo.ClassName, HighestVersionInfo))
 					{
-						GetAssetDisplayNameFromMetadata(ClassWithHighestVersion.Metadata);
+						GetAssetDisplayNameFromMetadata(HighestVersionInfo);
 					}
 				}
 
@@ -656,20 +527,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			virtual const TArray<FText>& GetKeywords() const override
 			{
-				return Class.Metadata.GetKeywords();
+				return ClassInfo.InterfaceInfo.SearchInfo.Keywords;
 			}
 
 			virtual FText GetTooltip() const
 			{
-				const FString& Author = Class.Metadata.GetAuthor();
-				return Author.IsEmpty()
-					? FText::Format(ClassDescriptionAndAuthorFormat, Class.Metadata.GetDescription(), FText::FromString(Author))
-					: Class.Metadata.GetDescription();
+				const FText& ClassDescription = ClassInfo.InterfaceInfo.SearchInfo.ClassDescription;
+#if 0
+				// TODO: Add author to asset tag/class info data and include in tooltip
+				const FString& Author = ClassInfo.InterfaceInfo.SearchInfo.Author;
+				return !Author.IsEmpty()
+					? FText::Format(ClassDescriptionAndAuthorFormat, ClassDescription, FText::FromString(Author))
+					: ClassDescription;
+#else
+				return ClassDescription;
+#endif
 			}
 
 			virtual EMetasoundFrontendClassType GetRegistryClassType() const override
 			{
-				return Class.Metadata.GetType();
+				return ClassInfo.ClassType;
 			}
 
 			virtual bool IsNative() const
@@ -678,7 +555,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			private:
-			FMetasoundFrontendClass Class;
+			Frontend::FMetaSoundClassInfo ClassInfo;
 			bool bIsNative = false;
 		};
 	} // namespace SchemaPrivate
@@ -1010,20 +887,13 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewNode::PerformAction(UEdGraph* Paren
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
-	const FMetasoundFrontendClass* Class = QueryResult->FindClass();
-	if (!Class)
-	{
-		return nullptr;
-	}
-
 	const FScopedTransaction Transaction(LOCTEXT("AddNewNode", "Add New MetaSound Node"));
 	UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(ParentGraph);
 	UObject& ParentMetasound = MetaSoundGraph->GetMetasoundChecked();
 	ParentMetasound.Modify();
 	ParentGraph->Modify();
 
-	FMetasoundFrontendClassMetadata Metadata = Class->Metadata;
-	Metadata.SetType(EMetasoundFrontendClassType::External);
+	FMetasoundFrontendClassMetadata Metadata = QueryResult->GenerateClassMetadata();
 	if (UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddExternalNode(ParentMetasound, Metadata, bSelectNewNode))
 	{
 		NewGraphNode->Modify();
@@ -2586,7 +2456,6 @@ void UMetasoundEditorGraphSchema::GetConversionActions(FGraphActionMenuBuilder& 
 	using namespace Metasound;
 	using namespace Metasound::Editor;
 
-	constexpr bool bScanAssetTags = false; // All conversion actions are natively defined, so no reason to list as conversion
 	QueryNodeClasses([&](TUniquePtr<ISchemaQueryResult>&& Result)
 	{
 		if (Result->GetRegistryClassType() != EMetasoundFrontendClassType::External)
@@ -2626,7 +2495,7 @@ void UMetasoundEditorGraphSchema::GetConversionActions(FGraphActionMenuBuilder& 
 			NewNodeAction->QueryResult = TSharedPtr<ISchemaQueryResult>(Result.Release());
 			ActionMenuBuilder.AddAction(NewNodeAction);
 		}
-	}, bScanAssetTags);
+	});
 }
 
 void UMetasoundEditorGraphSchema::GetDataTypeInputNodeActions(FGraphContextMenuBuilder& ActionMenuBuilder, Metasound::Frontend::FConstGraphHandle InGraphHandle, Metasound::Editor::FInterfaceNodeFilterFunction InFilter, bool bShowSelectedActions) const
@@ -2898,48 +2767,25 @@ void UMetasoundEditorGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVec
 	}
 }
 
-void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<Metasound::Editor::ISchemaQueryResult>&&)> OnClassFound, bool bScanAssetTags) const
+void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<Metasound::Editor::ISchemaQueryResult>&&)> OnClassFound) const
 {
 	using namespace Metasound::Editor;
 	using namespace Metasound::Engine;
 	using namespace Metasound::Frontend;
 
-	TArray<TUniquePtr<ISchemaQueryResult>> Results;
 	const FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
 
 	// Gather all loaded classes
 	{
-		TSet<FNodeRegistryKey> FoundKeys;
+		static bool bIncludeUnloadedAssets = true;
+		const ISearchEngine::EResultVersion Options = SchemaPrivate::EnableAllVersionsMetaSoundNodeClassCreationCVar == 0
+			? ISearchEngine::EResultVersion::Highest
+			: ISearchEngine::EResultVersion::All;
+		TArray<FMetaSoundClassInfo> ClassInfos = ISearchEngine::Get().FindAllClasses(Options, bIncludeUnloadedAssets);
+		for (const FMetaSoundClassInfo& ClassInfo: ClassInfos)
 		{
-			const bool bIncludeAllVersions = static_cast<bool>(SchemaPrivate::EnableAllVersionsMetaSoundNodeClassCreationCVar);
-			TArray<FMetasoundFrontendClass> FrontendClasses = ISearchEngine::Get().FindAllClasses(bIncludeAllVersions);
-			for (const FMetasoundFrontendClass& Class : FrontendClasses)
-			{
-				FoundKeys.Add(FNodeRegistryKey(Class.Metadata));
-				Results.Add(MakeUnique<SchemaPrivate::FRegistrySchemaQueryResult>(AssetManager, Class));
-			}
+			OnClassFound(MakeUnique<SchemaPrivate::FSchemaQueryResult>(AssetManager, ClassInfo));
 		}
-
-		// Append all unloaded asset classes
-		if (bScanAssetTags)
-		{
-			AssetManager.IterateAssetTagData([&FoundKeys, &Results](FMetaSoundAssetClassInfo ClassInfo)
-			{
-				using namespace Metasound::Frontend;
-
-				const FMetaSoundAssetKey AssetKey(ClassInfo.ClassName, ClassInfo.Version);
-				const FNodeRegistryKey RegKey(AssetKey);
-				if (!FoundKeys.Contains(RegKey))
-				{
-					Results.Add(MakeUnique<SchemaPrivate::FAssetSchemaQueryResult>(MoveTemp(ClassInfo)));
-				}
-			});
-		}
-	}
-
-	for (TUniquePtr<ISchemaQueryResult>& Result : Results)
-	{
-		OnClassFound(MoveTemp(Result));
 	}
 }
 #undef LOCTEXT_NAMESPACE

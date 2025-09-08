@@ -32,7 +32,7 @@ namespace Metasound::Engine
 
 
 	class FMetaSoundAssetManager :
-		public Frontend::IMetaSoundAssetManager,
+		public Frontend::FMetaSoundAssetManagerBase,
 		public FGCObject
 	{
 	public:
@@ -75,6 +75,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		 *	c. If the asset data is out-of-date or not found, returns invalid query info.
 		 **/
 		UE_API Frontend::FMetaSoundAssetClassInfo FindAssetClassInfo(const FTopLevelAssetPath& InPath) const;
+
+		// Returns all asset query info with the given asset key (may be more than one due to errors in duplication
+		// of assets, improper plugin migration, etc. but should usually just be a single entry) registered
+		// with the manager. Info may not be returned if the asset has yet to be registered with the MetaSoundAssetManager
+		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
+		UE_API virtual TArray<Frontend::FMetaSoundClassInfo> FindRegisteredClassInfo(const FMetaSoundAssetKey& InKey) const override;
 
 		UE_API FMetaSoundAssetKey GetAssetKey(const FSoftObjectPath& InObjectPath) const;
 

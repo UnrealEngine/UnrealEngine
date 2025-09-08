@@ -45,10 +45,10 @@ namespace Metasound::Editor
 	public:
 		virtual ~ISchemaQueryResult() = default;
 
-		virtual const FMetasoundFrontendClass* FindClass() const = 0;
 		virtual bool CanConnectInputOfTypeAndAccess(FName TypeName, EMetasoundFrontendVertexAccessType AccessType) const = 0;
 		virtual bool CanConnectOutputOfTypeAndAccess(FName TypeName, EMetasoundFrontendVertexAccessType AccessType) const = 0;
 
+		virtual FMetasoundFrontendClassMetadata GenerateClassMetadata() const = 0;
 		virtual EMetasoundFrontendClassAccessFlags GetAccessFlags() const = 0;
 		virtual FMetaSoundAssetKey GetAssetKey() const = 0;
 		virtual const TArray<FText>& GetCategoryHierarchy() const = 0;
@@ -567,7 +567,7 @@ public:
 	void BreakNodeLinks(UEdGraphNode& TargetNode, bool bShouldActuallyTransact) const;
 
 private:
-	void QueryNodeClasses(TFunctionRef<void(TUniquePtr<Metasound::Editor::ISchemaQueryResult>&&)> OnClassFound, bool bScanAssetTags = true) const;
+	void QueryNodeClasses(TFunctionRef<void(TUniquePtr<Metasound::Editor::ISchemaQueryResult>&&)> OnClassFound) const;
 
 	/** Adds actions for creating actions associated with graph DataTypes */
 	void GetConversionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true) const;

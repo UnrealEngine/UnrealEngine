@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "JsonObjectConverter.h"
 #include "MetasoundAssetKey.h"
+#include "MetasoundAssetManagerTransaction.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendQuery.h"
@@ -285,6 +285,12 @@ namespace Metasound::Frontend
 		// If multiple assets are associated with the given key, the last one is returned. 
 		virtual FMetasoundAssetBase* FindAsset(const FMetaSoundAssetKey& InAssetKey) const = 0;
 
+		// Returns all class info associated with the given asset key (may be more than one due to errors in duplication
+		// of assets, improper plugin migration, etc. but should usually just be a single entry) registered
+		// with the manager. Info may not be returned if the asset has yet to be registered with the MetaSoundAssetManager
+		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
+		virtual TArray<Frontend::FMetaSoundClassInfo> FindRegisteredClassInfo(const FMetaSoundAssetKey& InKey) const = 0;
+
 		// Returns object (if loaded) associated with the given key as a Document Interface (null if key not registered with the AssetManager)
 		virtual TScriptInterface<IMetaSoundDocumentInterface> FindAssetAsDocumentInterface(const FMetaSoundAssetKey& InKey) const = 0;
 
@@ -373,6 +379,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Waits until all async load requests related to this asset are complete.
  		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) = 0;
 	};
+
+	class FMetaSoundAssetManagerBase : public IMetaSoundAssetManager
+	{
+	public:
+		UE_API FMetaSoundAssetManagerBase();
+		virtual ~FMetaSoundAssetManagerBase() = default;
+
+		UE_API IMetaSoundAssetTransactor& GetTransactor();
+
+	private:
+		TUniquePtr<IMetaSoundAssetTransactor> Transactor;
+	};
+
 } // namespace Metasound::Frontend
 
 #undef UE_API

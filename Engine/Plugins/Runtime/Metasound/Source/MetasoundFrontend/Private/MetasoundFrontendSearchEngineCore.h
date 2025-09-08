@@ -119,9 +119,9 @@ namespace Metasound
 			};
 
 			// Convert an array of partitions into an array of metasound frontend classes.
-			TArray<FMetasoundFrontendClass> BuildArrayOfClassesFromPartition(const FFrontendQueryPartition& InPartition);
+			TArray<FMetaSoundClassInfo> BuildArrayOfClassesFromPartition(const FFrontendQueryPartition& InPartition);
 
-			FMetasoundFrontendClass BuildSingleClassFromPartition(const FFrontendQueryPartition& InPartition);
+			FMetaSoundClassInfo BuildSingleClassFromPartition(const FFrontendQueryPartition& InPartition);
 
 			// Convert an array of partitions into an array of metasound frontend interfaces.
 			TArray<FMetasoundFrontendInterface> BuildArrayOfInterfacesFromPartition(const FFrontendQueryPartition& InPartition);
@@ -153,25 +153,25 @@ namespace Metasound
 		//
 		// struct FQueryPolicyExample
 		// {
-		//		using ResultType = FMetasoundFrontendClass;
+		//		using ResultType = FMetaSoundClassInfo;
 		//
 		//		static FFrontendQuery CreateQuery()
 		//		{
 		//			using namespace SearchEngineQuerySteps;
 		//			FFrontendQuery Query;
 		//			Query.AddStep<FNodeClassRegistrationEvents>()
-		//				.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
+		//				.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
 		//				.AddStep<FReduceRegistrationEventsToCurrentStatus>()
-		//				.AddStep<FTransformRegistrationEventsToClasses>();
+		//				.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>();
 		//			return Query;
 		//		}
 		//
 		//		static ResultType BuildResult(const FFrontendQueryPartition& InPartition)
 		//		{
-		//			FMetasoundFrontendClass MetaSoundClass;
+		//			FMetaSoundClassInfo MetaSoundClass;
 		//			if (ensureMsgf(InPartition.Num() > 0, TEXT("Cannot retrieve class from empty partition")))
 		//			{
-		//				MetaSoundClass = InPartition.CreateConstIterator()->Value.Get<FMetasoundFrontendClass>();
+		//				MetaSoundClass = InPartition.CreateConstIterator()->Value.Get<FMetaSoundClassInfo>();
 		//			}
 		//			return MetaSoundClass;
 		//		}
@@ -326,6 +326,8 @@ namespace Metasound
 
 			virtual void Prime() override;
 			virtual bool FindClassWithHighestMinorVersion(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetasoundFrontendClass& OutClass) override;
+
+			virtual bool FindRegisteredClass(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetaSoundClassInfo& OutClass) override;
 
 			virtual TArray<FMetasoundFrontendInterface> FindUClassDefaultInterfaces(FName InUClassName) override;
 			virtual TArray<FMetasoundFrontendVersion> FindUClassDefaultInterfaceVersions(const FTopLevelAssetPath& InUClassPath) override;

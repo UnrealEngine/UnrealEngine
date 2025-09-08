@@ -11,6 +11,9 @@
 
 namespace Metasound::Frontend
 {
+	// Forward Declarations
+	struct FMetaSoundClassInfo;
+
 	/** Interface for frontend search engine. A frontend search engine provides
 		* a simple interface for common frontend queries. It also serves as an
 		* opportunity to cache queries to reduce CPU load. 
@@ -18,6 +21,18 @@ namespace Metasound::Frontend
 	class ISearchEngine
 	{
 		public:
+			enum class EResultVersion : uint8
+			{
+				All,
+				Highest
+			};
+
+			enum class ESortByVersion : uint8
+			{
+				Yes,
+				No
+			};
+
 			/** Return an instance of a search engine. */
 			static UE_API ISearchEngine& Get();
 
@@ -26,7 +41,9 @@ namespace Metasound::Frontend
 			/** Updates internal state to speed up queries. */
 			virtual void Prime() = 0;
 
-			/** Find the class with the given ClassName & Major Version. Returns false if not found, true if found. */
+			/** Find the class info with the given ClassName & Major Version. Returns false if not found, true if found. */
+			virtual bool FindRegisteredClass(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetaSoundClassInfo& OutClass) = 0;
+
 			virtual bool FindClassWithHighestMinorVersion(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetasoundFrontendClass& OutClass) = 0;
 
 			/** Finds all registered interfaces with the given name. */
@@ -42,18 +59,33 @@ namespace Metasound::Frontend
 			virtual TArray<FMetasoundFrontendVersion> FindUClassDefaultInterfaceVersions(const FTopLevelAssetPath& InUClassPath) = 0;
 
 #if WITH_EDITORONLY_DATA
-			/** Find all FMetasoundFrontendClasses.
+			/** Find all class infos including those not registered but available via the asset manager for selection.
+				* Options - If set to 'All', include all versions (i.e. deprecated classes and versions of classes that are not the highest major version).
+				* bIncludeUnloadedAssets - If true, include class info for assets not loaded/registered.
+				*/
+			virtual TArray<FMetaSoundClassInfo> FindAllClasses(EResultVersion Options, bool bIncludeUnloadedAssets) = 0;
+
+			/** (To be deprecated) Find all FMetasoundFrontendClasses.
 				* (Optional) Include all versions (i.e. deprecated classes and versions of classes that are not the highest major version).
 				*/
-			virtual TArray<FMetasoundFrontendClass> FindAllClasses(bool bInIncludeAllVersions) = 0;
+			virtual TArray<FMetasoundFrontendClass> FindAllClasses(bool bInIncludeAllVersions);
+
+			/** Find all class info with the given ClassName.
+				* (Optional) Sort matches based on version.
+				*/
+			virtual TArray<FMetaSoundClassInfo> FindClassesWithName(const FMetasoundFrontendClassName& InName, ESortByVersion SortByVersion = ESortByVersion::Yes) = 0;
 
 			/** Find all classes with the given ClassName.
 				* (Optional) Sort matches based on version.
 				*/
 			virtual TArray<FMetasoundFrontendClass> FindClassesWithName(const FMetasoundFrontendClassName& InName, bool bInSortByVersion) = 0;
 
-			/** Find the highest version of a class with the given ClassName. Returns false if not found, true if found. */
-			virtual bool FindClassWithHighestVersion(const FMetasoundFrontendClassName& InName, FMetasoundFrontendClass& OutClass) = 0;
+
+			/** Find the highest version of class info with the given ClassName. Returns false if not found, true if found. */
+			virtual bool FindClassWithHighestVersion(const FMetasoundFrontendClassName& InName, FMetaSoundClassInfo& OutInfo) = 0;
+
+			/** (To be deprecated) Find the highest version of a class with the given ClassName. Returns false if not found, true if found. */
+			virtual bool FindClassWithHighestVersion(const FMetasoundFrontendClassName& InName, FMetasoundFrontendClass& OutClass);
 
 			/** Returns array with all registered interfaces. Optionally, include interface versions that are not the highest version. */
 			virtual TArray<FMetasoundFrontendInterface> FindAllInterfaces(bool bInIncludeAllVersions = false) = 0;

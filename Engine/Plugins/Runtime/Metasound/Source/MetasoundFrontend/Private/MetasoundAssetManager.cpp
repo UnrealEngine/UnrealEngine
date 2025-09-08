@@ -4,6 +4,8 @@
 
 #include "Algo/Copy.h"
 #include "AssetRegistry/AssetData.h"
+#include "JsonObjectConverter.h"
+#include "MetasoundAssetManagerTransactionPrivate.h"
 #include "MetasoundAssetTagCollections.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendRegistryKey.h"
@@ -165,6 +167,7 @@ void FMetaSoundDocumentInfo::ExportToContext(FAssetRegistryTagsContext& OutConte
 namespace Metasound::Frontend
 {
 	FMetaSoundAssetClassInfo::FMetaSoundAssetClassInfo(const IMetaSoundDocumentInterface& InDocInterface)
+		: FMetaSoundClassInfo(EMetasoundFrontendClassType::External)
 	{
 		InitFromDocument(InDocInterface);
 	}
@@ -304,6 +307,17 @@ namespace Metasound::Frontend
 	{
 		check(!AssetManagerPrivate::Instance.IsValid());
 		AssetManagerPrivate::Instance = MoveTemp(InInterface);
+	}
+
+	FMetaSoundAssetManagerBase::FMetaSoundAssetManagerBase()
+		: Transactor(MakeUnique<FAssetManagerTransactor>())
+	{
+	}
+
+	IMetaSoundAssetTransactor& FMetaSoundAssetManagerBase::GetTransactor()
+	{
+		check(Transactor);
+		return *Transactor.Get();
 	}
 } // namespace Metasound::Frontend
 

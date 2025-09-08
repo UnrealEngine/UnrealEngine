@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendQuerySteps.h"
 #include "MetasoundFrontendRegistryTransaction.h"
@@ -14,174 +15,257 @@
 
 #if WITH_EDITORONLY_DATA
 
-namespace Metasound
+namespace Metasound::Frontend
 {
-	namespace Frontend
+	FFrontendQuery FFindAllAssetClassInfoQueryPolicy::CreateQuery()
 	{
-		FFrontendQuery FFindAllClassesQueryPolicy::CreateQuery()
+		using namespace SearchEngineQuerySteps;
+		FFrontendQuery Query;
+		Query.AddStep<FAssetRegistrationEvents>()
+			.AddStep<FMapAssetRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FReduceAssetRegistrationEventsToCurrentStatus>()
+			.AddStep<FTransformAssetRegistrationEventsToClassInfo>()
+			.AddStep<FRemoveDeprecatedClasses>()
+			.AddStep<FMapToNull>();
+		return Query;
+	}
+
+	TArray<FMetaSoundClassInfo> FFindAllAssetClassInfoQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
+	{
+		using namespace SearchEngineQuerySteps;
+		return BuildArrayOfClassesFromPartition(InPartition);
+	}
+
+	FFrontendQuery FFindAllClassesQueryPolicy::CreateQuery()
+	{
+		using namespace SearchEngineQuerySteps;
+		FFrontendQuery Query;
+		Query.AddStep<FNodeClassRegistrationEvents>()
+			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
+			.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>()
+			.AddStep<FRemoveDeprecatedClasses>()
+			.AddStep<FMapToNull>();
+		return Query;
+	}
+
+	TArray<FMetaSoundClassInfo> FFindAllClassesQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
+	{
+		using namespace SearchEngineQuerySteps;
+		return BuildArrayOfClassesFromPartition(InPartition);
+	}
+
+	FFrontendQuery FFindAllRegisteredClassesIncludingAllVersionsQueryPolicy::CreateQuery()
+	{
+		using namespace SearchEngineQuerySteps;
+		FFrontendQuery Query;
+		Query.AddStep<FNodeClassRegistrationEvents>()
+			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
+			.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>()
+			.AddStep<FMapToFullClassName>();
+		return Query;
+	}
+
+	TArray<FMetaSoundClassInfo> FFindAllRegisteredClassesIncludingAllVersionsQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
+	{
+		using namespace SearchEngineQuerySteps;
+		return BuildArrayOfClassesFromPartition(InPartition);
+	}
+
+	FFrontendQuery FFindAllRegisteredAssetsQueryPolicy::CreateQuery()
+	{
+		using namespace SearchEngineQuerySteps;
+		FFrontendQuery Query;
+		Query.AddStep<FAssetRegistrationEvents>()
+			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
+			.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>()
+			.AddStep<FMapToNull>();
+		return Query;
+	}
+
+	TArray<FMetaSoundClassInfo> FFindAllRegisteredAssetsQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
+	{
+		using namespace SearchEngineQuerySteps;
+		return BuildArrayOfClassesFromPartition(InPartition);
+	}
+
+	FFrontendQuery FFindClassesWithNameSortedQueryPolicy::CreateQuery()
+	{
+		using namespace SearchEngineQuerySteps;
+		FFrontendQuery Query;
+		Query.AddStep<FNodeClassRegistrationEvents>()
+			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
+			.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>()
+			.AddStep<FMapClassesToClassName>()
+			.AddStep<FSortClassesByVersion>();
+		return Query;
+	}
+
+	TArray<FMetaSoundClassInfo> FFindClassesWithNameSortedQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
+	{
+		using namespace SearchEngineQuerySteps;
+		return BuildArrayOfClassesFromPartition(InPartition);
+	}
+
+	FFrontendQuery FFindClassesWithNameUnsortedQueryPolicy::CreateQuery()
+	{
+		using namespace SearchEngineQuerySteps;
+		FFrontendQuery Query;
+		Query.AddStep<FNodeClassRegistrationEvents>()
+			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
+			.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>()
+			.AddStep<FMapClassesToClassName>();
+		return Query;
+	}
+
+	TArray<FMetaSoundClassInfo> FFindClassesWithNameUnsortedQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
+	{
+		using namespace SearchEngineQuerySteps;
+		return BuildArrayOfClassesFromPartition(InPartition);
+	}
+
+	FFrontendQuery FFindClassWithHighestVersionQueryPolicy::CreateQuery()
+	{
+		using namespace SearchEngineQuerySteps;
+		FFrontendQuery Query;
+		Query.AddStep<FNodeClassRegistrationEvents>()
+			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
+			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
+			.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>()
+			.AddStep<FRemoveDeprecatedClasses>()
+			.AddStep<FMapToFullClassName>()
+			.AddStep<FReduceClassesToHighestVersion>();
+		return Query;
+	}
+
+	FMetaSoundClassInfo FFindClassWithHighestVersionQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
+	{
+		using namespace SearchEngineQuerySteps;
+		return BuildSingleClassFromPartition(InPartition);
+	}
+
+	void FSearchEngineEditorOnly::Prime()
+	{
+		Super::Prime();
 		{
-			using namespace SearchEngineQuerySteps;
-			FFrontendQuery Query;
-			Query.AddStep<FNodeClassRegistrationEvents>()
-				.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
-				.AddStep<FReduceRegistrationEventsToCurrentStatus>()
-				.AddStep<FTransformRegistrationEventsToClasses>()
-				.AddStep<FRemoveDeprecatedClasses>()
-				.AddStep<FMapToNull>();
-			return Query;
-		}
+			METASOUND_LLM_SCOPE;
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FSearchEngineEditorOnly::Prime);
 
-		TArray<FMetasoundFrontendClass> FFindAllClassesQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
-		{
-			using namespace SearchEngineQuerySteps;
-			return BuildArrayOfClassesFromPartition(InPartition);
-		}
-
-		FFrontendQuery FFindAllClassesIncludingAllVersionsQueryPolicy::CreateQuery()
-		{
-			using namespace SearchEngineQuerySteps;
-			FFrontendQuery Query;
-			Query.AddStep<FNodeClassRegistrationEvents>()
-				.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
-				.AddStep<FReduceRegistrationEventsToCurrentStatus>()
-				.AddStep<FTransformRegistrationEventsToClasses>()
-				.AddStep<FMapToNull>();
-			return Query;
-		}
-
-		TArray<FMetasoundFrontendClass> FFindAllClassesIncludingAllVersionsQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
-		{
-			using namespace SearchEngineQuerySteps;
-			return BuildArrayOfClassesFromPartition(InPartition);
-		}
-
-		FFrontendQuery FFindClassesWithNameSortedQueryPolicy::CreateQuery()
-		{
-			using namespace SearchEngineQuerySteps;
-			FFrontendQuery Query;
-			Query.AddStep<FNodeClassRegistrationEvents>()
-				.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
-				.AddStep<FReduceRegistrationEventsToCurrentStatus>()
-				.AddStep<FTransformRegistrationEventsToClasses>()
-				.AddStep<FMapClassesToClassName>()
-				.AddStep<FSortClassesByVersion>();
-			return Query;
-		}
-
-		TArray<FMetasoundFrontendClass> FFindClassesWithNameSortedQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
-		{
-			using namespace SearchEngineQuerySteps;
-			return BuildArrayOfClassesFromPartition(InPartition);
-		}
-
-		FFrontendQuery FFindClassesWithNameUnsortedQueryPolicy::CreateQuery()
-		{
-			using namespace SearchEngineQuerySteps;
-			FFrontendQuery Query;
-			Query.AddStep<FNodeClassRegistrationEvents>()
-				.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
-				.AddStep<FReduceRegistrationEventsToCurrentStatus>()
-				.AddStep<FTransformRegistrationEventsToClasses>()
-				.AddStep<FMapClassesToClassName>();
-			return Query;
-		}
-
-		TArray<FMetasoundFrontendClass> FFindClassesWithNameUnsortedQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
-		{
-			using namespace SearchEngineQuerySteps;
-			return BuildArrayOfClassesFromPartition(InPartition);
-		}
-
-		FFrontendQuery FFindClassWithHighestVersionQueryPolicy::CreateQuery()
-		{
-			using namespace SearchEngineQuerySteps;
-			FFrontendQuery Query;
-			Query.AddStep<FNodeClassRegistrationEvents>()
-				.AddStep<FMapRegistrationEventsToNodeRegistryKeys>()
-				.AddStep<FReduceRegistrationEventsToCurrentStatus>()
-				.AddStep<FTransformRegistrationEventsToClasses>()
-				.AddStep<FRemoveDeprecatedClasses>()
-				.AddStep<FMapToFullClassName>()
-				.AddStep<FReduceClassesToHighestVersion>();
-			return Query;
-		}
-
-		FMetasoundFrontendClass FFindClassWithHighestVersionQueryPolicy::BuildResult(const FFrontendQueryPartition& InPartition)
-		{
-			using namespace SearchEngineQuerySteps;
-			return BuildSingleClassFromPartition(InPartition);
-		}
-
-		void FSearchEngineEditorOnly::Prime()
-		{
-			Super::Prime();
-			{
-				METASOUND_LLM_SCOPE;
-				METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::Prime);
-
-				FindAllClassesQuery.Prime();
-				FindAllClassesIncludingAllVersionsQuery.Prime();
-				FindClassesWithNameUnsortedQuery.Prime();
-				FindClassesWithNameSortedQuery.Prime();
-				FindClassWithHighestVersionQuery.Prime();
-				FindAllInterfacesIncludingAllVersionsQuery.Prime();
-				FindAllInterfacesQuery.Prime();
-			}
-		}
-
-		TArray<FMetasoundFrontendClass> FSearchEngineEditorOnly::FindAllClasses(bool bInIncludeAllVersions)
-		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::FindAllClasses);
-
-			FFrontendQueryKey NullKey;
-			if (bInIncludeAllVersions)
-			{
-				return FindAllClassesIncludingAllVersionsQuery.UpdateAndFindResult(NullKey);
-			}
-			else
-			{
-				return FindAllClassesQuery.UpdateAndFindResult(NullKey);
-			}
-		}
-
-		TArray<FMetasoundFrontendClass> FSearchEngineEditorOnly::FindClassesWithName(const FMetasoundFrontendClassName& InName, bool bInSortByVersion)
-		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::FindClassesWithName);
-
-			const FFrontendQueryKey Key(InName.GetFullName());
-			if (bInSortByVersion)
-			{
-				return FindClassesWithNameSortedQuery.UpdateAndFindResult(Key);
-			}
-			else 
-			{
-				return FindClassesWithNameUnsortedQuery.UpdateAndFindResult(Key);
-			}
-		}
-
-		bool FSearchEngineEditorOnly::FindClassWithHighestVersion(const FMetasoundFrontendClassName& InName, FMetasoundFrontendClass& OutClass)
-		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::FindClassWithHighestVersion);
-
-			const FFrontendQueryKey Key{InName.GetFullName()};
-			return FindClassWithHighestVersionQuery.UpdateAndFindResult(Key, OutClass);
-		}
-
-		TArray<FMetasoundFrontendInterface> FSearchEngineEditorOnly::FindAllInterfaces(bool bInIncludeAllVersions)
-		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::FindAllInterfaces);
-
-			const FFrontendQueryKey NullKey;
-			if (bInIncludeAllVersions)
-			{
-				return FindAllInterfacesIncludingAllVersionsQuery.UpdateAndFindResult(NullKey);
-			}
-			else
-			{
-				return FindAllInterfacesQuery.UpdateAndFindResult(NullKey);
-			}
+			FindAllClassesQuery.Prime();
+			FindAllClassesIncludingAllVersionsQuery.Prime();
+			FindClassesWithNameUnsortedQuery.Prime();
+			FindClassesWithNameSortedQuery.Prime();
+			FindClassWithHighestVersionQuery.Prime();
+			FindAllInterfacesIncludingAllVersionsQuery.Prime();
+			FindAllInterfacesQuery.Prime();
 		}
 	}
-}
 
-#endif
+	TArray<FMetasoundFrontendClass> FSearchEngineEditorOnly::FindClassesWithName(const FMetasoundFrontendClassName& InName, bool bInSortByVersion)
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::FindClassesWithName);
+
+		TArray<FMetaSoundClassInfo> ClassInfos = FindClassesWithName(InName, bInSortByVersion ? ESortByVersion::No : ESortByVersion::Yes);
+		TArray<FMetasoundFrontendClass> Classes;
+		Algo::Transform(ClassInfos, Classes, [](const FMetaSoundClassInfo& ClassInfo)
+		{
+			FMetasoundFrontendClass Class;
+			INodeClassRegistry::Get()->FindFrontendClassFromRegistered(ClassInfo.ToRegistryKey(), Class);
+			return Class;
+		});
+
+		return Classes;
+	}
+
+	TArray<FMetaSoundClassInfo> FSearchEngineEditorOnly::FindAllClasses(ISearchEngine::EResultVersion VersionOptions, bool bIncludeUnloadedAssets)
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FSearchEngineEditorOnly::FindAllClasses);
+
+		TArray<FMetaSoundClassInfo> ClassInfos;
+
+		const FFrontendQueryKey NullKey;
+
+		switch (VersionOptions)
+		{
+			case ISearchEngine::EResultVersion::All:
+			{
+				ClassInfos = FindAllClassesIncludingAllVersionsQuery.UpdateAndFindResult(NullKey);
+			}
+			break;
+
+			case ISearchEngine::EResultVersion::Highest:
+			{
+				ClassInfos = FindAllClassesQuery.UpdateAndFindResult(NullKey);
+			}
+			break;
+
+			default:
+				checkNoEntry();
+		}
+		
+		if (bIncludeUnloadedAssets)
+		{
+			TMap<FNodeClassRegistryKey, FMetaSoundClassInfo> KeysToInfo;
+			Algo::Transform(ClassInfos, KeysToInfo, [](const FMetaSoundClassInfo& Info) { return TPair<FNodeClassRegistryKey, FMetaSoundClassInfo>(Info.ToRegistryKey(), Info); });
+
+			TArray<FMetaSoundClassInfo> AssetInfos = FindAllAssetClassInfoQuery.UpdateAndFindResult(NullKey);			
+			for (FMetaSoundClassInfo& Info : AssetInfos)
+			{
+				if (!KeysToInfo.Contains(Info.ToRegistryKey()))
+				{
+					ClassInfos.Add(MoveTemp(Info));
+				}
+			}
+		}
+
+		return ClassInfos;
+	}
+
+	TArray<FMetaSoundClassInfo> FSearchEngineEditorOnly::FindClassesWithName(const FMetasoundFrontendClassName& InName, ISearchEngine::ESortByVersion SortByVersion)
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FSearchEngineEditorOnly::FindClassesWithName);
+
+		const FFrontendQueryKey Key(InName.GetFullName());
+		switch (SortByVersion)
+		{
+			case ISearchEngine::ESortByVersion::Yes:
+				return FindClassesWithNameSortedQuery.UpdateAndFindResult(Key);
+			case ISearchEngine::ESortByVersion::No:
+				return FindClassesWithNameUnsortedQuery.UpdateAndFindResult(Key);
+			default:
+				checkNoEntry();
+		}
+
+		return { };
+	}
+
+	bool FSearchEngineEditorOnly::FindClassWithHighestVersion(const FMetasoundFrontendClassName& InName, FMetaSoundClassInfo& OutClassInfo)
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FSearchEngineEditorOnly::FindClassWithHighestVersion);
+
+		const FFrontendQueryKey Key{InName.GetFullName()};
+		return FindClassWithHighestVersionQuery.UpdateAndFindResult(Key, OutClassInfo);
+
+		return false;
+	}
+
+	TArray<FMetasoundFrontendInterface> FSearchEngineEditorOnly::FindAllInterfaces(bool bInIncludeAllVersions)
+	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FSearchEngineEditorOnly::FindAllInterfaces);
+
+		const FFrontendQueryKey NullKey;
+		if (bInIncludeAllVersions)
+		{
+			return FindAllInterfacesIncludingAllVersionsQuery.UpdateAndFindResult(NullKey);
+		}
+		else
+		{
+			return FindAllInterfacesQuery.UpdateAndFindResult(NullKey);
+		}
+	}
+} // namespace Metasound::Frontend
+#endif // WITH_EDITORONLY_DATA
