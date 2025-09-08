@@ -42,7 +42,7 @@ namespace UE::Editor::DataStorage
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible));
 		
 		HeaderRowWidget = SNew( SHeaderRow )
-							.CanSelectGeneratedColumn(true);
+							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
 		
 		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 
