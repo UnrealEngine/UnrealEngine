@@ -11,6 +11,8 @@
 
 class UClickDragInputBehavior;
 class USingleClickOrDragInputBehavior;
+class USingleDoubleClickOrDragBehavior;
+class UViewportClickDragBehavior;
 
 /**
  * A base class which can be used to implement interactions based on mouse drag actions
@@ -49,22 +51,15 @@ public:
 		return IsEnabled();
 	}
 
-	/**
-	 * Provides a click behavior target to be called when drag interaction fails
-	 * @param InClickBehaviorTarget the Click behavior target responding to clicks
-	 */
-	UE_API void SetClickTarget(IClickBehaviorTarget* InClickBehaviorTarget);
-
 protected:
-
-	UE_API void SetClickOrDragPriority(int InPriority) const;
-	
 	/**
 	 * Returns the state of the mouse button currently used by this Interaction. Left mouse by default, override for other buttons.
 	 */
 	UE_API virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input);
 
-	TWeakObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragInputBehavior;
+	UE_API void EnableButton(const FKey& InButton) const;
+
+	TWeakObjectPtr<UViewportClickDragBehavior> ViewportClickDragBehavior;
 
 	bool bIsDragging;
 	int32 MouseX;

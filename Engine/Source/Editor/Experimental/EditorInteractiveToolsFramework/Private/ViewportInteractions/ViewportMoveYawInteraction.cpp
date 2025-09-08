@@ -2,7 +2,6 @@
 
 #include "ViewportInteractions/ViewportMoveYawInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
@@ -15,7 +14,7 @@ UViewportMoveYawInteraction::UViewportMoveYawInteraction()
 
 	InteractionName = TEXT("Move-Yaw");
 
-	SetClickOrDragPriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1);
+	EnableButton(EKeys::LeftMouseButton);
 }
 
 FInputRayHit UViewportMoveYawInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)

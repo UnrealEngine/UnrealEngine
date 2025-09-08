@@ -3,6 +3,7 @@
 #include "ViewportInteractions/ViewportDragInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportDragInteraction::UViewportDragInteraction()
@@ -11,13 +12,36 @@ UViewportDragInteraction::UViewportDragInteraction()
 	MouseX = 0;
 	MouseY = 0;
 
-	USingleClickOrDragInputBehavior* ClickDragBehavior = NewObject<USingleClickOrDragInputBehavior>();
+	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>();
+	ClickDragBehavior->Initialize();
 
-	// Click Target can be specified separately if needed
-	ClickDragBehavior->Initialize(nullptr, this);
-	ClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
+	ClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& InPressPos)
+	{
+		return CanBeginClickDragSequence(InPressPos);
+	};
 
-	ClickOrDragInputBehavior = ClickDragBehavior;
+	ClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
+	{
+		OnClickPress(InPressPos);
+	};
+
+	ClickDragBehavior->OnClickReleaseFunc = [this](const FInputDeviceRay& InReleasePos)
+	{
+		OnClickRelease(InReleasePos);
+	};
+
+	ClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
+	{
+		OnClickDrag(InDragPos);
+	};
+
+	ClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
+	ClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::DRAG_CONFIRMED_PRIORITY);
+
+	// Other higher priority drag interactions might steal capture (e.g. Gizmo Indirect Manipulation)
+	ClickDragBehavior->SetAllowsCaptureStealing(true);
+
+	ViewportClickDragBehavior = ClickDragBehavior;
 
 	RegisterInputBehavior(ClickDragBehavior);
 }
@@ -79,37 +103,29 @@ void UViewportDragInteraction::Initialize(UViewportInteractionsBehaviorSource* c
 {
 	UViewportInteraction::Initialize(InViewportInteractionsBehaviorSource);
 
-	if (ClickOrDragInputBehavior.IsValid())
+	if (ViewportClickDragBehavior.IsValid())
 	{
-		ClickOrDragInputBehavior->SetUseCustomMouseButton([this](const FInputDeviceState& InInputDeviceState)
+		ViewportClickDragBehavior->SetUseCustomMouseButton([this](const FInputDeviceState& InInputDeviceState)
 		{
 			return GetActiveMouseButtonState(InInputDeviceState);
 		});
 
-		ClickOrDragInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
+		ViewportClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
 		{
 			return CanBeActivated(InInputDeviceState);
 		};
 	}
 }
 
-void UViewportDragInteraction::SetClickTarget(IClickBehaviorTarget* InClickBehaviorTarget)
-{
-	if (TStrongObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = ClickOrDragInputBehavior.Pin())
-	{
-		ClickOrDragBehavior->Initialize(InClickBehaviorTarget, this);
-	}
-}
-
-void UViewportDragInteraction::SetClickOrDragPriority(int InPriority) const
-{
-	if (TStrongObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = ClickOrDragInputBehavior.Pin())
-	{
-		ClickOrDragBehavior->SetDefaultPriority(InPriority);
-	}
-}
-
 FDeviceButtonState UViewportDragInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
 {
 	return Input.Mouse.Left;
+}
+
+void UViewportDragInteraction::EnableButton(const FKey& InButton) const
+{
+	if (TStrongObjectPtr<UViewportClickDragBehavior> ClickDragBehavior = ViewportClickDragBehavior.Pin())
+	{
+		ClickDragBehavior->EnableButton(InButton);
+	}
 }

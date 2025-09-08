@@ -4,7 +4,6 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "ViewportClientNavigationHelper.h"
-#include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportOrbitInteraction::UViewportOrbitInteraction()
@@ -13,12 +12,7 @@ UViewportOrbitInteraction::UViewportOrbitInteraction()
 
 	InteractionName = TEXT("Orbit");
 
-	if (TStrongObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = ClickOrDragInputBehavior.Pin())
-	{
-		// Priority lower than gizmos, so that we can still Alt - Duplicate.
-		// This might need adjustments once we have all the pieces together (gizmo, drag tools, viewport interactions)
-		ClickOrDragBehavior->SetDefaultPriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1);
-	}
+	EnableButton(EKeys::LeftMouseButton);
 }
 
 FInputRayHit UViewportOrbitInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)

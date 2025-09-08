@@ -4,6 +4,7 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Behaviors/MultiButtonClickDragBehavior.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Templates/Function.h"
@@ -29,7 +30,7 @@ UViewportZoomInteraction::UViewportZoomInteraction()
 	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 
 	// LMB + RMB + Drag zoom.
-	UMultiButtonClickDragBehavior* MultiButtonClickDragBehavior = NewObject<UMultiButtonClickDragBehavior>();
+	UViewportClickDragBehavior* MultiButtonClickDragBehavior = NewObject<UViewportClickDragBehavior>();
 	MultiButtonClickDragBehavior->Initialize();
 	MultiButtonClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
 	MultiButtonClickDragBehavior->EnableButton(EKeys::RightMouseButton);
@@ -65,7 +66,7 @@ UViewportZoomInteraction::UViewportZoomInteraction()
 		OnClickDrag(InDragPos);
 	};
 
-	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_HIGH_PRIORITY);
+	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 
 	RegisterInputBehaviors({ MouseWheelInputBehavior, KeyInputBehavior, MultiButtonClickDragBehavior });
 }

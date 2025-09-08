@@ -2,7 +2,6 @@
 
 #include "ViewportInteractions/ViewportViewAngleInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
@@ -14,7 +13,7 @@ UViewportViewAngleInteraction::UViewportViewAngleInteraction()
 
 	InteractionName = TEXT("View Angle");
 
-	SetClickOrDragPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_AFTER_GIZMOS_PRIORITY);
+	EnableButton(EKeys::RightMouseButton);
 }
 
 FInputRayHit UViewportViewAngleInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)

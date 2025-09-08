@@ -27,10 +27,14 @@ constexpr int LeftMouseButtonMod = 4;
 constexpr int RightMouseButtonMod = 5;
 constexpr int MiddleMouseButtonMod = 6;
 
-static constexpr int VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 4;
-static constexpr int VIEWPORT_INTERACTIONS_LOW_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 3;
-static constexpr int VIEWPORT_INTERACTIONS_HIGH_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 5;
-static constexpr int VIEWPORT_INTERACTIONS_AFTER_GIZMOS_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1;
+static constexpr int VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 1;
+static constexpr int DRAG_CONFIRMED_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 5;
+static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 6;
+static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 7;
+
+// Higher priority for behaviors needing multiple buttons, so that capture stealing can handle those
+static constexpr int MULTIBUTTON_DRAG_CONFIRMED_PRIORITY = DRAG_CONFIRMED_PRIORITY - 1;
+static constexpr int MULTIBUTTON_DRAG_PRIORITY = DRAG_PRIORITY - 1;
 
 /**
  * Possible types of Viewport Interactions.
@@ -45,6 +49,8 @@ static FName CameraRotate = TEXT("CameraRotate");
 static FName FOV = TEXT("FOV");
 static FName Commands = TEXT("Commands");
 static FName SingleClick = TEXT("SingleClick");
+static FName DoubleClick = TEXT("DoubleClick");
+static FName ContextMenu = TEXT("ContextMenu");
 
 } // namespace UE::Editor::ViewportInteractions
 

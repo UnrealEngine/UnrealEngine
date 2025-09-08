@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportInteractions/ViewportCameraSpeedMouseWheelInteraction.h"
 
@@ -14,7 +14,7 @@ UViewportCameraSpeedMouseWheelInteraction::UViewportCameraSpeedMouseWheelInterac
 	// Set camera speed using mouse wheel
 	UMouseWheelInputBehavior* MouseWheelInputBehavior = NewObject<UMouseWheelModifierInputBehavior>();
 	MouseWheelInputBehavior->Initialize(this);
-	MouseWheelInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_HIGH_PRIORITY);
+	MouseWheelInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 
 	RegisterInputBehavior(MouseWheelInputBehavior);
 }

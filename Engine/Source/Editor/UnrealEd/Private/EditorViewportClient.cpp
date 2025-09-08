@@ -3497,14 +3497,19 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 		bHasMouseMovedSinceClick = false;
 	}
 
+	const bool bIsMultiMouseButtonInteractionActive = IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Zoom) || IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraDrag);
 
-	// Start tracking if any mouse button is down and it was a tracking event (MouseButton/Ctrl/Shift/Alt):
-	if ( InputState.IsAnyMouseButtonDown()
-		&& (Event == IE_Pressed || Event == IE_Released)
-		&& (InputState.IsMouseButtonEvent() || InputState.IsCtrlButtonEvent() || InputState.IsAltButtonEvent() || InputState.IsShiftButtonEvent() ) )
+	// Make sure ITF viewport interactions dealing with multiple mouse buttons pressed at the same time DO NOT trigger StartTrackingDueToInput when a button is released
+	if (!bIsMultiMouseButtonInteractionActive)
 	{
-		StartTrackingDueToInput( InputState, *View );
-		return true;
+		// Start tracking if any mouse button is down and it was a tracking event (MouseButton/Ctrl/Shift/Alt):
+		if ( InputState.IsAnyMouseButtonDown()
+			&& (Event == IE_Pressed || Event == IE_Released)
+			&& (InputState.IsMouseButtonEvent() || InputState.IsCtrlButtonEvent() || InputState.IsAltButtonEvent() || InputState.IsShiftButtonEvent() ) )
+		{
+			StartTrackingDueToInput( InputState, *View );
+			return true;
+		}
 	}
 
 	const bool bIsITFSingleClickActive = IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::SingleClick);

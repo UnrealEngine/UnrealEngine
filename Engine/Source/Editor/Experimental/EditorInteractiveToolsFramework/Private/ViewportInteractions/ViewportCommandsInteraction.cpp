@@ -12,7 +12,7 @@ UViewportCommandsInteraction::UViewportCommandsInteraction()
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
 	KeyInputBehavior->Initialize(this, GetKeys());
 
-	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_HIGH_PRIORITY);
+	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 	KeyInputBehavior->bRequireAllKeys = false;
 	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
 	{

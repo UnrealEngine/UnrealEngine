@@ -11,6 +11,8 @@ UViewportOrthoPanInteraction::UViewportOrthoPanInteraction()
 	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
 
 	InteractionName = TEXT("Orthographic Panning");
+
+	EnableButton(EKeys::RightMouseButton);
 }
 
 FInputRayHit UViewportOrthoPanInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
@@ -100,6 +102,5 @@ FDeviceButtonState UViewportOrthoPanInteraction::GetActiveMouseButtonState(const
 }
 bool UViewportOrthoPanInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
 {
-	//TODO: we might be able to remove the check for LMB
-	return IsEnabled() && !IsLeftMouseButtonDown();
+	return IsEnabled();
 }

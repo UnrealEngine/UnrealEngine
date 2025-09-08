@@ -33,7 +33,17 @@ UViewportFOVInteraction::UViewportFOVInteraction()
 			if (CommandMatchesKey(FViewportNavigationCommands::Get().FovZoomOut, ActiveKey) ||
 				CommandMatchesKey(FViewportNavigationCommands::Get().FovZoomIn, ActiveKey))
 			{
-				bResult = IsAnyMouseButtonDown(); 
+				bResult = IsAnyMouseButtonDown();
+				// If a mouse button is down, but mouse hasn't been dragged yet, we need to tell the behavior source that
+				// User is performing mouse look or at least camera movement. This also prevents regular clicks from performing their action on button release
+				// e.g. we don't want a RMB release to summon a context menu after mouse looking
+				if (bResult)
+				{
+					if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+					{
+						BehaviorSource->SetIsMouseLooking(true);
+					}
+				}
 			}
 		}
 

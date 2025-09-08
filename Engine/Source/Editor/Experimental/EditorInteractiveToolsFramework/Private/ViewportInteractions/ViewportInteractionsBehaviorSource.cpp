@@ -95,7 +95,7 @@ void LOG(const TCHAR* InMessage)
 	}
 }
 
-static constexpr int MODIFIERS_PRIORITY = VIEWPORT_INTERACTIONS_HIGH_PRIORITY;
+static constexpr int MODIFIERS_PRIORITY = VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY;
 
 // We use this string to group Behavior Inputs so that we can selectively remove them if needed, without touching other inputs we might add (e.g. the ones added by Initialize)
 static const FString ViewportInteractionsGroupName = TEXT("ViewportInteractions");

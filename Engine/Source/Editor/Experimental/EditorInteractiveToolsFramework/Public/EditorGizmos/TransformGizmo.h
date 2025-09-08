@@ -56,6 +56,7 @@ class UMaterialInterface;
 class UObject;
 class UTransformProxy;
 class UGizmoElementGimbal;
+class UViewportClickDragBehavior;
 
 // @NOTE: The following changes should be made prior to 5.7 Release:
 // De-virtualize:
@@ -329,7 +330,7 @@ public:
 
 	/** The multi button mouse click behavior is accessible so that it can be modified to use different mouse keys. */
 	UPROPERTY()
-	TObjectPtr<UMultiButtonClickDragBehavior> MultiIndirectClickDragBehavior;
+	TObjectPtr<UViewportClickDragBehavior> MultiIndirectClickDragBehavior;
 
 	/** Transform Gizmo Source */
 	UPROPERTY()

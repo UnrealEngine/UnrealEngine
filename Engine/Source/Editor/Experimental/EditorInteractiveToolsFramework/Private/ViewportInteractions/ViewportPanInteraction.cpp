@@ -3,6 +3,7 @@
 #include "ViewportInteractions/ViewportPanInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "Behaviors/MultiButtonClickDragBehavior.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
@@ -14,8 +15,10 @@ UViewportPanInteraction::UViewportPanInteraction()
 
 	InteractionName = TEXT("Perspective Panning");
 
+	EnableButton(EKeys::MiddleMouseButton);
+
 	// LMB + RMB + Drag to Pan
-	UMultiButtonClickDragBehavior* MultiButtonClickDragBehavior = NewObject<UMultiButtonClickDragBehavior>();
+	UViewportClickDragBehavior* MultiButtonClickDragBehavior = NewObject<UViewportClickDragBehavior>();
 	MultiButtonClickDragBehavior->Initialize();
 	MultiButtonClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
 	MultiButtonClickDragBehavior->EnableButton(EKeys::RightMouseButton);
@@ -52,7 +55,9 @@ UViewportPanInteraction::UViewportPanInteraction()
 		OnClickDrag(InDragPos);
 	};
 
-	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_HIGH_PRIORITY);
+	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_PRIORITY);
+	MultiButtonClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_CONFIRMED_PRIORITY);
+	MultiButtonClickDragBehavior->SetAllowsCaptureStealing(true);
 
 	RegisterInputBehavior(MultiButtonClickDragBehavior);
 }

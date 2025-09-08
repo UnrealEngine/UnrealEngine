@@ -74,6 +74,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
 		MouseBehavior->Initialize(BoxSelectTool.Get());
 		MouseBehavior->SetDefaultPriority(BOX_SELECT_PRIORITY);
+		MouseBehavior->SetAllowsCaptureStealing(true);
 		BehaviorSet->Add(MouseBehavior);
 
 		// Register modifier listeners

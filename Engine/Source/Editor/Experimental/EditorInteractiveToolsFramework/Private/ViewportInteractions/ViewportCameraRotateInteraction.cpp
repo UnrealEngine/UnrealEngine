@@ -34,6 +34,16 @@ UViewportCameraRotateInteraction::UViewportCameraRotateInteraction()
 				|| CommandMatchesKey(FViewportNavigationCommands::Get().RotateRight, ActiveKey))
 			{
 				bResult = IsAnyMouseButtonDown();
+				// If a mouse button is down, but mouse hasn't been dragged yet, we need to tell the behavior source that
+				// User is performing mouse look or at least camera movement. This also prevents regular clicks from performing their action on button release
+				// e.g. we don't want a RMB release to summon a context menu after mouse looking
+				if (bResult)
+				{
+					if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+					{
+						BehaviorSource->SetIsMouseLooking(true);
+					}
+				}
 			}
 		}
 
@@ -84,23 +94,23 @@ void UViewportCameraRotateInteraction::UpdateKeyState(const FKey& InKeyID, bool 
 
 	constexpr float ImpulseValue = 1.0f;
 
-	const bool bMouseButtonDownOrRelease = IsAnyMouseButtonDown() || !bInIsPressed;
+	const bool bMouseLookingOrRelease = IsMouseLooking() || !bInIsPressed;
 
 	// Rotate Up/Down
-	if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateUp, InKeyID) && bMouseButtonDownOrRelease)
+	if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateUp, InKeyID) && bMouseLookingOrRelease)
 	{
 		RotatePitchImpulse = bInIsPressed ? ImpulseValue : 0.0f;
 	}
-	else if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateDown, InKeyID) && bMouseButtonDownOrRelease)
+	else if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateDown, InKeyID) && bMouseLookingOrRelease)
 	{
 		RotatePitchImpulse = bInIsPressed ? -ImpulseValue : 0.0f;
 	}
 	// Rotate Left/Right
-	else if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateLeft, InKeyID) && bMouseButtonDownOrRelease)
+	else if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateLeft, InKeyID) && bMouseLookingOrRelease)
 	{
 		RotateYawImpulse = bInIsPressed ? -ImpulseValue : 0.0f;
 	}
-	else if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateRight, InKeyID) && bMouseButtonDownOrRelease)
+	else if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateRight, InKeyID) && bMouseLookingOrRelease)
 	{
 		RotateYawImpulse = bInIsPressed ? ImpulseValue : 0.0f;
 	}
