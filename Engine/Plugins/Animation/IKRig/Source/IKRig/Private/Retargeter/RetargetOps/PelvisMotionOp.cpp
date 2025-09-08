@@ -49,6 +49,18 @@ USkeleton* FIKRetargetPelvisMotionOpSettings::GetSkeleton(const FName InProperty
 }
 #endif
 
+void FIKRetargetPelvisMotionOpSettings::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::AddedLocalGlobalOffsetsToPelvisOp)
+		{
+			TranslationOffsetGlobal = TranslationOffset_DEPRECATED;
+			RotationOffsetLocal = RotationOffset_DEPRECATED;
+		}
+	}
+}
+
 bool FIKRetargetPelvisMotionOp::Initialize(
 	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
