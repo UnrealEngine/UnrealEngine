@@ -1654,6 +1654,13 @@ void UMoverComponent::CancelModifierFromHandle(FMovementModifierHandle ModifierH
 	ModeFSM->CancelModifierFromHandle(ModifierHandle);
 }
 
+
+void UMoverComponent::CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
+{
+	ModeFSM->CancelFeaturesWithTag(TagToCancel, bRequireExactMatch);
+}
+
+
 void UMoverComponent::K2_QueueInstantMovementEffect(const int32& EffectAsRawData)
 {
 	// This will never be called, the exec version below will be hit instead

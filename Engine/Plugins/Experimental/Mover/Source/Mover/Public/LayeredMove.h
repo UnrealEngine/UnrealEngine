@@ -181,6 +181,9 @@ struct FLayeredMoveGroup
 	
 	UE_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 
+	/** Schedule matching layered moves to be cancelled ASAP */
+	void CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch=false);
+
 	bool HasAnyMoves() const { return (!ActiveLayeredMoves.IsEmpty() || !QueuedLayeredMoves.IsEmpty()); }
 
 	/** @return True if there is at least one layered move of MoveType that's either active or queued */
@@ -256,6 +259,8 @@ protected:
 	/** Moves that are queued to become active next sim frame */
 	TArray< TSharedPtr<FLayeredMoveBase> > QueuedLayeredMoves;
 
+	/** Used during simulation to cancel any moves that match a tag */
+	TArray<TPair<FGameplayTag, bool>> TagCancellationRequests;
 public:
 
 	/**

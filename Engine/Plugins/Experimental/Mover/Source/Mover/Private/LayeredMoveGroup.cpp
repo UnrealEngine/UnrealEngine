@@ -28,6 +28,8 @@ FLayeredMoveInstanceGroup& FLayeredMoveInstanceGroup::operator=(const FLayeredMo
 		};
 		DeepCopyMovesFunc(Other.ActiveMoves, ActiveMoves);
 		DeepCopyMovesFunc(Other.QueuedMoves, QueuedMoves);
+
+		TagCancellationRequests = Other.TagCancellationRequests;
 	}
 
 	return *this;
@@ -180,6 +182,7 @@ void FLayeredMoveInstanceGroup::Reset()
 	ResetResidualVelocity();
 	QueuedMoves.Empty();
 	ActiveMoves.Empty();
+	TagCancellationRequests.Empty();
 }
 
 void FLayeredMoveInstanceGroup::PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
@@ -258,13 +261,51 @@ const FLayeredMoveInstance* FLayeredMoveInstanceGroup::PrivateFindQueuedMove(con
 	return nullptr;
 }
 
+void FLayeredMoveInstanceGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch)
+{
+
+	// Schedule a tag cancellation request, to be handled during simulation
+	TagCancellationRequests.Add(TPair<FGameplayTag, bool>(Tag, bRequireExactMatch));
+
+}
+
+
 void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
 {
+	bool bResidualVelocityOverridden = false;
+	bool bClampVelocityOverridden = false;
+
+	// Process any cancellations
 	{
-		bool bResidualVelocityOverridden = false;
-		bool bClampVelocityOverridden = false;
+		for (TPair<FGameplayTag, bool> CancelRequest : TagCancellationRequests)
+		{
+			const FGameplayTag TagToMatch = CancelRequest.Key;
+			const bool bRequireExactMatch = CancelRequest.Value;
+
+			QueuedMoves.RemoveAll([TagToMatch, bRequireExactMatch](const TSharedPtr<FLayeredMoveInstance>& Move)
+				{
+					return (!Move.IsValid() || Move->HasGameplayTag(TagToMatch, bRequireExactMatch));
+				});
+
+			// Process completion of any active moves that being canceled
+			ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, TagToMatch, bRequireExactMatch, this] (const TSharedPtr<FLayeredMoveInstance>& Move)
+				{
+					if (Move.IsValid() && Move->HasGameplayTag(TagToMatch, bRequireExactMatch))
+					{
+						ProcessFinishedMove(*Move, bResidualVelocityOverridden, bClampVelocityOverridden);
+						Move->EndMove(TimeStep, SimBlackboard);
+						return true;
+					}
+					return false;
+				});
+		}
+
+		TagCancellationRequests.Empty();
+	}
+
+	{
 	
-		// Process completion of any moves that are finished
+		// Process completion of any active moves that are finished
 		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, this]
 			(const TSharedPtr<FLayeredMoveInstance>& Move)
 			{
@@ -278,6 +319,7 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 			});	
 	}
 
+	// Begin any queued moves
 	for (TSharedPtr<FLayeredMoveInstance>& QueuedMove : QueuedMoves)
 	{
 		if (QueuedMove.IsValid())

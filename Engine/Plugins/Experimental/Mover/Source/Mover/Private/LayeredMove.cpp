@@ -135,6 +135,14 @@ void FLayeredMoveGroup::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move)
 	}
 }
 
+void FLayeredMoveGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch)
+{
+
+	// Schedule a tag cancellation request, to be handled during simulation
+	TagCancellationRequests.Add(TPair<FGameplayTag, bool>(Tag, bRequireExactMatch));
+
+}
+
 TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard)
 {
 	const double SimStartTimeMs		= TimeStep.BaseSimTimeMs;
@@ -225,6 +233,8 @@ FLayeredMoveGroup& FLayeredMoveGroup::operator=(const FLayeredMoveGroup& Other)
 	{
 		CopyLayeredMoveArray(ActiveLayeredMoves, Other.ActiveLayeredMoves);
 		CopyLayeredMoveArray(QueuedLayeredMoves, Other.QueuedLayeredMoves);
+
+		TagCancellationRequests = Other.TagCancellationRequests;
 	}
 
 	return *this;
@@ -374,6 +384,43 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 
 	bool bResidualVelocityOverridden = false;
 	bool bClampVelocityOverridden = false;
+	
+	// Process any cancellations
+	{
+		for (TPair<FGameplayTag, bool> CancelRequest : TagCancellationRequests)
+		{
+			const FGameplayTag TagToMatch = CancelRequest.Key;
+			const bool bRequireExactMatch = CancelRequest.Value;
+
+			QueuedLayeredMoves.RemoveAll([TagToMatch, bRequireExactMatch](const TSharedPtr<FLayeredMoveBase>& Move)
+				{
+					return (Move.IsValid() && Move->HasGameplayTag(TagToMatch, bRequireExactMatch));
+				});
+
+			ActiveLayeredMoves.RemoveAll([MoverComp, SimBlackboard, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, TagToMatch, bRequireExactMatch, this] (const TSharedPtr<FLayeredMoveBase>& Move)
+				{
+					if (Move.IsValid() && Move->HasGameplayTag(TagToMatch, bRequireExactMatch))
+					{
+						GatherResidualVelocitySettings(Move, bResidualVelocityOverridden, bClampVelocityOverridden);
+						if (bIsAsync)
+						{
+							Move->EndMove_Async(SimBlackboard, CurrentSimTimeMs);
+						}
+						else
+						{
+							Move->EndMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+						}
+						return true;
+					}
+
+					return false;
+				});
+		}
+
+		TagCancellationRequests.Empty();
+	}
+
+	
 	// Remove any finished moves
 	ActiveLayeredMoves.RemoveAll([MoverComp, SimBlackboard, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, this]
 		(const TSharedPtr<FLayeredMoveBase>& Move)
@@ -601,5 +648,6 @@ void FLayeredMoveGroup::Reset()
 	ResetResidualVelocity();
 	QueuedLayeredMoves.Empty();
 	ActiveLayeredMoves.Empty();
+	TagCancellationRequests.Empty();
 }
 
