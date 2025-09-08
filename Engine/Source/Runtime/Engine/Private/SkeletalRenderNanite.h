@@ -170,11 +170,6 @@ public:
 		return bHasValidMaterials;
 	}
 
-	inline const Nanite::FMaterialAudit& GetMaterials() const
-	{
-		return NaniteMaterials;
-	}
-
 	TConstArrayView<FBoneReference> GetCachedBonesToRemove(const USkinnedAsset* SkinnedAsset, int32 LODIndex)
 	{
 		if (SkinnedAsset != BonesToRemoveCache.SkinnedAsset || LODIndex != BonesToRemoveCache.LODIndex)
@@ -288,6 +283,7 @@ public:
 	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override {}
 
 	virtual bool IsNaniteMesh() const override { return true; }
+	virtual const Nanite::FMaterialAudit* GetNaniteMaterials() const override { return &NaniteMaterials; }
 
 #if RHI_RAYTRACING
 	// TODO: Support skinning in ray tracing (currently representing with static geometry)
@@ -311,4 +307,5 @@ private:
 
 	TObjectPtr<UTransformProviderData> TransformProvider;
 	TArray<FSkeletalMeshObjectLOD> LODs;
+	Nanite::FMaterialAudit NaniteMaterials;
 };
