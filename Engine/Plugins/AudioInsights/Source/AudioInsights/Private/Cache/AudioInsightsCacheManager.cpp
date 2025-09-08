@@ -83,6 +83,38 @@ namespace UE::Audio::Insights
 		return CacheManagerPrivate::NumChunks;
 	}
 
+	uint32 FAudioInsightsCacheManager::GetNumUsedChunks() const
+	{
+		uint32 NumUsedChunks = 0u;
+		for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
+		{
+			if (Cache[Index]->HasAnyData())
+			{
+				++NumUsedChunks;
+			}
+		}
+
+		return NumUsedChunks;
+	}
+
+	uint32 FAudioInsightsCacheManager::GetNumChunksFromStartForTimestamp(const double Timestamp) const
+	{
+		uint32 ReadIndex = StartIndex;
+		for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
+		{
+			if (Cache[ReadIndex]->TimestampIsInChunkRange(Timestamp))
+			{
+				return Index;
+			}
+			else
+			{
+				ReadIndex = Cache.GetNextIndex(ReadIndex);
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
 	void FAudioInsightsCacheManager::CreateCache()
 	{
 		for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
