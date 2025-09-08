@@ -37,6 +37,12 @@ static bool UseClusteredDeferredShading(const FStaticShaderPlatform Platform)
 	return GMobileUseClusteredDeferredShading != 0 && MobileForwardEnableLocalLights(Platform);
 }
 
+static bool MobileDeferredEnableAmbientOcclusion(const FStaticShaderPlatform Platform)
+{
+	// AO requires a full depth before shading
+	return MobileUsesFullDepthPrepass(Platform) || !MobileAllowFramebufferFetch(Platform);
+}
+
 int32 GMobileUseLightStencilCulling = 0;
 static FAutoConsoleVariableRef CVarMobileUseLightStencilCulling(
 	TEXT("r.Mobile.UseLightStencilCulling"),
@@ -122,7 +128,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 
 		const bool bMobileForceDepthRead = MobileUsesFullDepthPrepass(Parameters.Platform);
 		OutEnvironment.SetDefine(TEXT("FORCE_DEPTH_TEXTURE_READS"), bMobileForceDepthRead ? 1u : 0u);
-
+		OutEnvironment.SetDefine(TEXT("ENABLE_AMBIENT_OCCLUSION"), MobileDeferredEnableAmbientOcclusion(Parameters.Platform) ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("MOBILE_SSR_ENABLED"), PermutationVector.Get<FMobileSSRQuality>() != EMobileSSRQuality::Disabled ? 1u : 0u);
 	}
 
@@ -396,6 +402,7 @@ public:
 
 		const bool bMobileForceDepthRead = MobileUsesFullDepthPrepass(Parameters.Platform);
 		OutEnvironment.SetDefine(TEXT("FORCE_DEPTH_TEXTURE_READS"), bMobileForceDepthRead ? 1u : 0u);
+		OutEnvironment.SetDefine(TEXT("ENABLE_AMBIENT_OCCLUSION"), MobileDeferredEnableAmbientOcclusion(Parameters.Platform) ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("MOBILE_SSR_ENABLED"), PermutationVector.Get<FMobileSSRQuality>() != EMobileSSRQuality::Disabled ? 1u : 0u);
 	}
 };

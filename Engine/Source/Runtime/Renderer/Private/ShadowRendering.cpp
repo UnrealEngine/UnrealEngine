@@ -2432,8 +2432,8 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 	EPixelFormat ShadowMaskPixelFormat = PF_B8G8R8A8;
 	if (!IsStaticLightingAllowed())
 	{
-		// With pre-computed lighting disabled all lights use single channel. And second one for AO
-		ShadowMaskPixelFormat = PF_R8G8;
+		// With pre-computed lighting disabled all lights use single channel
+		ShadowMaskPixelFormat = PF_R8;
 	}
 	
 	FRDGTextureDesc TargetDesc = FRDGTextureDesc::CreateRenderTargetTextureDesc(Extent, ShadowMaskPixelFormat, FClearValueBinding::White, TexCreate_RenderTargetable | TexCreate_ShaderResource, bIsMobileMultiView);

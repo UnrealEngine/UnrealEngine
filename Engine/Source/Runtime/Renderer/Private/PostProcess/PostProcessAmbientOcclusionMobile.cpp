@@ -20,6 +20,15 @@
 #include "ClearQuad.h"
 #include "PixelShaderUtils.h"
 
+static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusion(
+	TEXT("r.Mobile.AmbientOcclusion"),
+	0,
+	TEXT("Caution: Affects only mobile Forward shading. An extra sampler will be occupied in mobile base pass pixel shader after enable the mobile ambient occlusion.\n")
+	TEXT("0: Disable Ambient Occlusion on mobile platform. [default]\n")
+	TEXT("1: Enable Ambient Occlusion on mobile platform.\n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionTechnique(
 	TEXT("r.Mobile.AmbientOcclusionTechnique"),
 	1,
@@ -89,15 +98,6 @@ static bool IsComputeShaderType(EMobileAmbientOcclusionShaderType ShaderType)
 static bool IsTwoPassShaderType(EMobileAmbientOcclusionShaderType ShaderType)
 {
 	return ShaderType != EMobileAmbientOcclusionShaderType::ComputeShader;
-}
-
-static FRHIBlendState* GetShadowMaskBlendState(FRDGTextureRef ScreenSpaceShadowMaskTexture)
-{
-	if (ScreenSpaceShadowMaskTexture->Desc.Format == PF_R8G8)
-	{
-		return TStaticBlendState<CW_GREEN>::GetRHI();
-	}
-	return TStaticBlendState<CW_ALPHA>::GetRHI();
 }
 
 static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionDepthBoundsTest(
@@ -455,26 +455,7 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FGTAOMobile_SpatialFilterPS, "/Engine/Private/PostProcessAmbientOcclusionMobile.usf", "GTAOSpatialFilterPS", SF_Pixel);
 
-static EPixelFormat GetMobileScreenSpaceAOTexturePixelFormat(FStaticShaderPlatform ShaderPlatform)
-{
-	EPixelFormat Format = PF_G8;
-
-	bool bGTAO = (CVarMobileAmbientOcclusionTechnique.GetValueOnRenderThread() == 0);
-	const EMobileAmbientOcclusionShaderType ShaderType = GetCVarMobileAmbientOcclusionShaderTypeOnRenderThread();
-
-	// G8 isn't supported as UAV on Android OpenGLES, fall back to RGBA8 for compute shader usage.
-	if (bGTAO
-		&& IsOpenGLPlatform(ShaderPlatform)
-		&& IsComputeShaderType(ShaderType)
-		)
-	{
-		Format = PF_R8G8B8A8;
-	}
-
-	return Format;
-}
-
-static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef ScreenSpaceShadowMaskTexture, const TArray<FViewInfo>& Views)
+static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef AmbientOcclusionTexture, const TArray<FViewInfo>& Views)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MobileGTAO, "MobileGTAO");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, MobileGTAO);
@@ -490,7 +471,7 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 		
 	FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Resolve;
 	const FIntPoint DepthBufferSize = SceneDepthTexture->Desc.Extent;
-	const FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(ScreenSpaceShadowMaskTexture->Desc.Extent, DownsampleFactor);
+	const FIntPoint BufferSize = AmbientOcclusionTexture->Desc.Extent;
 
 	float FallOffEnd = GTAOFalloffEndCVar ? GTAOFalloffEndCVar->GetValueOnRenderThread() : 200.0f;
 	float FallOffStartRatio = GTAOFalloffStartRatioCVar ? FMath::Clamp(GTAOFalloffStartRatioCVar->GetValueOnRenderThread(), 0.0f, 0.999f) : 0.5f;
@@ -511,10 +492,7 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 	FMath::SinCos(&SinDeltaAngle, &CosDeltaAngle, PI / NumAngles);
 
 	const EMobileAmbientOcclusionShaderType ShaderType = GetCVarMobileAmbientOcclusionShaderTypeOnRenderThread();
-
-	ETextureCreateFlags AOCreateFlags = TexCreate_ShaderResource | (IsComputeShaderType(ShaderType) ? TexCreate_UAV : TexCreate_RenderTargetable);
-	const EPixelFormat AOPixelFormat = GetMobileScreenSpaceAOTexturePixelFormat(SceneTextures.Config.ShaderPlatform);
-	FRDGTextureRef AmbientOcclusionTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(BufferSize, AOPixelFormat, FClearValueBinding::None, AOCreateFlags), TEXT("HalfResolutionScreenSpaceAO"));
+	
 	FRDGTextureUAVRef AmbientOcclusionTextureUAV{};
 	if (IsComputeShaderType(ShaderType))
 	{
@@ -545,8 +523,6 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 		const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 		const FIntRect& ViewRect = FIntRect::DivideAndRoundUp(View.ViewRect, DownsampleFactor);
 		FVector4f WorldRadiusAdjSinCosDeltaAngleThickness(FallOffStartEndScaleBias.Y * DepthBufferSize.Y * View.ViewMatrices.GetProjectionMatrix().M[0][0], SinDeltaAngle, CosDeltaAngle, ThicknessBlend);
-
-		FScreenPassRenderTarget AmbientOcclusionOutput = FScreenPassRenderTarget(AmbientOcclusionTexture, ViewRect, ERenderTargetLoadAction::ENoAction);
 
 		if (ShaderType == EMobileAmbientOcclusionShaderType::ComputeShader)
 		{
@@ -618,10 +594,11 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 					EDRF_UseTriangleOptimization);
 			});
 
-			
+			FScreenPassRenderTarget AmbientOcclusionRT(AmbientOcclusionTexture, ViewRect, ViewIndex > 0 ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear);
+
 			FGTAOMobile_SpatialFilterPS::FParameters* SpatialFilterParameters = GraphBuilder.AllocParameters<FGTAOMobile_SpatialFilterPS::FParameters>();
 			FGTAOMobile_SpatialFilter::SetupShaderParameters(SpatialFilterParameters->Common, View, ViewRect, BufferSize, HorizonSearchIntegralTexture);
-			SpatialFilterParameters->RenderTargets[0] = AmbientOcclusionOutput.GetRenderTargetBinding();
+			SpatialFilterParameters->RenderTargets[0] = AmbientOcclusionRT.GetRenderTargetBinding();
 
 			TShaderMapRef<FGTAOMobile_SpatialFilterPS> SpatialFilterShader(View.ShaderMap);
 
@@ -694,13 +671,6 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 				SpatialFilterShader,
 				SpatialFilterParameters,
 				FComputeShaderUtils::GetGroupCount(ViewRect.Size(), FGTAOMobile_SpatialFilterCS::TexelsPerThreadGroup));
-		}
-
-		check(DownsampleFactor > 1.0);
-		{
-			FScreenPassRenderTarget ScreenSpaceShadowMaskRT(ScreenSpaceShadowMaskTexture, View.ViewRect, ERenderTargetLoadAction::ELoad);
-			FScreenPassTexture SceneDepth(SceneDepthTexture);
-			AddGTAOUpsamplePass(GraphBuilder, View, AmbientOcclusionOutput, SceneDepth, ScreenSpaceShadowMaskRT);
 		}
 	}
 }
@@ -995,15 +965,7 @@ static void AddMobileAmbientOcclusionPass(
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-			if (bHalfResolution)
-			{
-				GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-			}
-			else
-			{
-				// Writing to a ScreenSpaceShadowMask
-				GraphicsPSOInit.BlendState = GetShadowMaskBlendState(Output.Texture);
-			}
+			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
@@ -1084,8 +1046,6 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 				Callbacks.PSOModifier = [Output](FGraphicsPipelineStateInitializer& PSOInitializer)
 				{
 					PSOInitializer.bDepthBounds = true;
-					// Writing to a ScreenSpaceShadowMask
-					PSOInitializer.BlendState = GetShadowMaskBlendState(Output.Texture);
 				};
 				Callbacks.PreClear = [DepthFar](FRHICommandList& InRHICmdList)
 				{
@@ -1136,10 +1096,6 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			FPixelShaderUtils::InitFullscreenPipelineState(RHICmdList, View.ShaderMap, PixelShader, GraphicsPSOInit);
 			GraphicsPSOInit.bDepthBounds = bDepthBoundsTestEnabled;
-
-			// Writing to a ScreenSpaceShadowMask
-			GraphicsPSOInit.BlendState = GetShadowMaskBlendState(Output.Texture);
-
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
 
@@ -1157,7 +1113,7 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 		});
 }
 
-static void RenderSSAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef ScreenSpaceShadowMaskTexture, const TArray<FViewInfo>& Views)
+static void RenderSSAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef AmbientOcclusionTexture, const TArray<FViewInfo>& Views)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MobileSSAO, "MobileSSAO");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, MobileSSAO);
@@ -1172,8 +1128,8 @@ static void RenderSSAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 	if (bHalfResolution)
 	{
 		// Bilateral requires 32bit format for AO + depth.
-		const EPixelFormat Format = bBilateralUpsample ? PF_R8G8B8A8 : GetMobileScreenSpaceAOTexturePixelFormat(SceneTextures.Config.ShaderPlatform);
-		const FIntPoint Extent = GetDownscaledExtent(ScreenSpaceShadowMaskTexture->Desc.Extent, 2);
+		const EPixelFormat Format = bBilateralUpsample ? PF_R8G8B8A8 : PF_R8;
+		const FIntPoint Extent = GetDownscaledExtent(AmbientOcclusionTexture->Desc.Extent, 2);
 		HalfResolutionTexture = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(Extent, Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable),
 			TEXT("HalfResolutionScreenSpaceAO"));
@@ -1182,7 +1138,7 @@ static void RenderSSAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 	for (FViewInfo const& View : Views)
 	{
 		FMobileSSAOCommonParameters Parameters = GetMobileSSAOCommonParameters(GraphBuilder, View, SceneDepthTexture, SceneTextures.MobileUniformBuffer);
-		FScreenPassRenderTarget FinalTarget = FScreenPassRenderTarget(ScreenSpaceShadowMaskTexture, View.ViewRect, ERenderTargetLoadAction::ELoad);
+		FScreenPassRenderTarget FinalTarget = FScreenPassRenderTarget(AmbientOcclusionTexture, View.ViewRect, ERenderTargetLoadAction::ENoAction);
 
 		if (HalfResolutionTexture != nullptr)
 		{
@@ -1211,23 +1167,54 @@ bool RequiresMobileAmbientOcclusionPass(FScene* Scene, const FViewInfo& View)
 		&& !View.Family->UseDebugViewPS();
 }
 
-// --------------------------------------------------------------------------------------------------------------------
-void FMobileSceneRenderer::RenderAmbientOcclusion(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef ScreenSpaceShadowMaskTexture)
+FRDGTextureRef CreateMobileScreenSpaceAOTexture(FRDGBuilder& GraphBuilder, const FSceneTexturesConfig& Config)
 {
-	if (!RequiresMobileAmbientOcclusionPass(Scene, Views[0]) 
-		|| ScreenSpaceShadowMaskTexture == nullptr)
+	bool bGTAO = (CVarMobileAmbientOcclusionTechnique.GetValueOnRenderThread() == 0);
+	const uint32 DownsampleFactor = bGTAO ? 2 : 1;
+	const FIntPoint Extent = FIntPoint::DivideAndRoundUp(Config.Extent, DownsampleFactor);
+	EPixelFormat Format = PF_R8;
+
+	const EMobileAmbientOcclusionShaderType ShaderType = GetCVarMobileAmbientOcclusionShaderTypeOnRenderThread();
+	// G8 isn't supported as UAV on Android OpenGLES, fall back to RGBA8 for compute shader usage.
+	if (bGTAO
+		&& IsOpenGLPlatform(Config.ShaderPlatform)
+		&& IsComputeShaderType(ShaderType)
+		)
 	{
-		return;
+		Format = PF_R8G8B8A8;
 	}
+	ETextureCreateFlags TextureCreateFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
+	if (IsComputeShaderType(ShaderType))
+	{
+		TextureCreateFlags |= TexCreate_UAV;
+	}
+	if (UE::PixelFormat::HasCapabilities(Format, EPixelFormatCapabilities::LossyCompressible) && CVarMobileAmbientOcclusionCompression.GetValueOnRenderThread() != 0)
+	{
+		TextureCreateFlags |= TexCreate_LossyCompressionLowBitrate;
+	}
+	return GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Extent, Format, FClearValueBinding::Black, TextureCreateFlags), TEXT("ScreenSpaceAO"));
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+FRDGTextureRef FMobileSceneRenderer::RenderAmbientOcclusion(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
+{
+	if (!RequiresMobileAmbientOcclusionPass(Scene, Views[0]))
+	{
+		return nullptr;
+	}
+
+	FRDGTextureRef AmbientOcclusionTexture = CreateMobileScreenSpaceAOTexture(GraphBuilder, SceneTextures.Config);
 
 	const int32 Technique = CVarMobileAmbientOcclusionTechnique.GetValueOnRenderThread();
 	switch (Technique)
 	{
 	case 0:
-		RenderGTAO(GraphBuilder, SceneTextures, ScreenSpaceShadowMaskTexture, Views);
+		RenderGTAO(GraphBuilder, SceneTextures, AmbientOcclusionTexture, Views);
 		break;
 	case 1:
-		RenderSSAO(GraphBuilder, SceneTextures, ScreenSpaceShadowMaskTexture, Views);
+		RenderSSAO(GraphBuilder, SceneTextures, AmbientOcclusionTexture, Views);
 		break;
 	}
+
+	return AmbientOcclusionTexture;
 }
