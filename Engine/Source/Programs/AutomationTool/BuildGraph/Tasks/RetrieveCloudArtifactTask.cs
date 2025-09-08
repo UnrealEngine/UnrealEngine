@@ -54,6 +54,12 @@ namespace AutomationTool.Tasks
 		public string Name { get; set; } = null!;
 
 		/// <summary>
+		/// Optional filter to require the artifact to be in build group
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string? BuildGroup { get; set; } = null!;
+
+		/// <summary>
 		/// The artifact type. Determines the permissions and expiration policy for the artifact.
 		/// </summary>
 		[TaskParameter]
@@ -322,6 +328,13 @@ namespace AutomationTool.Tasks
 			{
 				queryWriter.BeginObject("name");
 				queryWriter.WriteString("$eq", name);
+				queryWriter.EndObject();
+			}
+
+			if (_parameters.BuildGroup != null)
+			{
+				queryWriter.BeginObject("buildgroup");
+				queryWriter.WriteString("$eq", _parameters.BuildGroup);
 				queryWriter.EndObject();
 			}
 
