@@ -4703,6 +4703,37 @@ void FVirtualShadowMapArray::CreateMipViews( TArray<Nanite::FPackedView, SceneRe
 }
 
 #if VSM_ENABLE_VISUALIZATION
+extern int32 GNaniteVisualizeOverdrawScale;
+
+class FDesaturatePS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDesaturatePS);
+	SHADER_USE_PARAMETER_STRUCT(FDesaturatePS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FDesaturatePS, "/Engine/Private/VirtualShadowMaps/Desaturate.usf", "DesaturatePS", SF_Pixel);
+
+class FTonemapProjectionDebugTexturePS : public FVirtualShadowMapPageManagementShader
+{
+	DECLARE_GLOBAL_SHADER(FTonemapProjectionDebugTexturePS);
+	SHADER_USE_PARAMETER_STRUCT(FTonemapProjectionDebugTexturePS, FVirtualShadowMapPageManagementShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DebugTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, DebugTextureSampler)
+		SHADER_PARAMETER(uint32, VisualizeModeId)
+		SHADER_PARAMETER(int32, VisualizeVirtualShadowMapId)
+		SHADER_PARAMETER(float, VisualizeNaniteOverdrawScale)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FTonemapProjectionDebugTexturePS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapDebug.usf", "TonemapProjectionDebugTexturePS", SF_Pixel);
+
 class FDrawShadowCastersFalseColor : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDrawShadowCastersFalseColor);
@@ -4738,37 +4769,205 @@ class FDrawShadowCastersFalseColor : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FDrawShadowCastersFalseColor, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapShadowCasterColor.usf", "MainPS", SF_Pixel);
 
-class FDesaturatePS : public FGlobalShader
+class FShadowCasterBoundsVS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FDesaturatePS);
-	SHADER_USE_PARAMETER_STRUCT(FDesaturatePS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FShadowCasterBoundsVS);
+	SHADER_USE_PARAMETER_STRUCT(FShadowCasterBoundsVS, FGlobalShader);
+
+public:
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return 
+			IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
+			DoesPlatformSupportVirtualShadowMaps(Parameters.Platform) &&
+			FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderSRVs(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		RENDER_TARGET_BINDING_SLOTS()
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FDesaturatePS, "/Engine/Private/VirtualShadowMaps/Desaturate.usf", "DesaturatePS", SF_Pixel);
 
-class FTonemapProjectionDebugTexturePS : public FVirtualShadowMapPageManagementShader
+class FShadowCasterBoundsPS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FTonemapProjectionDebugTexturePS);
-	SHADER_USE_PARAMETER_STRUCT(FTonemapProjectionDebugTexturePS, FVirtualShadowMapPageManagementShader);
+	DECLARE_GLOBAL_SHADER(FShadowCasterBoundsPS);
+	SHADER_USE_PARAMETER_STRUCT(FShadowCasterBoundsPS, FGlobalShader);
+
+public:
+	static const uint32 kMSAASampleCountMax = 8;
+	class FSampleCountDimension : SHADER_PERMUTATION_RANGE_INT("MSAA_SAMPLE_COUNT", 1, kMSAASampleCountMax + 1);
+	using FPermutationDomain = TShaderPermutationDomain<FSampleCountDimension>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const int32 SampleCount = PermutationVector.Get<FSampleCountDimension>();
+
+		// Only use permutations with valid MSAA sample counts.
+		if (!FMath::IsPowerOfTwo(SampleCount))
+		{
+			return false;
+		}
+		if (!RHISupportsMSAA(Parameters.Platform) && SampleCount > 1)
+		{
+			return false;
+		}
+
+		return 
+			IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
+			DoesPlatformSupportVirtualShadowMaps(Parameters.Platform) &&
+			FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderSRVs(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DebugTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, DebugTextureSampler)
-		SHADER_PARAMETER(uint32, VisualizeModeId)
-		SHADER_PARAMETER(int32, VisualizeVirtualShadowMapId)
-		SHADER_PARAMETER(float, VisualizeNaniteOverdrawScale)
-		RENDER_TARGET_BINDING_SLOTS()
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SceneDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, DebugDepth)
+
+		SHADER_PARAMETER(int, NumMSAASamples)
+		SHADER_PARAMETER_ARRAY(FVector4f, SampleOffsetArray, [kMSAASampleCountMax])
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FTonemapProjectionDebugTexturePS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapDebug.usf", "TonemapProjectionDebugTexturePS", SF_Pixel);
 
-extern int32 GNaniteVisualizeOverdrawScale;
+IMPLEMENT_GLOBAL_SHADER(FShadowCasterBoundsVS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapShadowCasterBounds.usf", "MainVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FShadowCasterBoundsPS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapShadowCasterBounds.usf", "MainPS", SF_Pixel);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FShadowCasterBoundsParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FShadowCasterBoundsVS::FParameters, VS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FShadowCasterBoundsPS::FParameters, PS)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+static void RenderShadowCasterBoundsRHI(
+	FRHICommandList& RHICmdList,
+	const FViewInfo& View,
+	const FIntRect& ViewRect,
+	FShadowCasterBoundsParameters* PassParameters,
+	int32 NumInstances,
+	bool bIsDepthPass)
+{
+	FShadowCasterBoundsPS::FPermutationDomain PSPermutationVector;
+	PSPermutationVector.Set<FShadowCasterBoundsPS::FSampleCountDimension>(PassParameters->PS.NumMSAASamples);
+
+	TShaderMapRef<FShadowCasterBoundsVS> VertexShader(View.ShaderMap);
+	TShaderMapRef<FShadowCasterBoundsPS> PixelShader(View.ShaderMap, PSPermutationVector);
+
+	FGraphicsPipelineStateInitializer GraphicsPSOInit;
+	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+
+	RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+
+	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
+	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+	if (bIsDepthPass)
+	{
+		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+	}
+	else
+	{
+		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+	}
+	GraphicsPSOInit.DepthStencilAccess = PassParameters->RenderTargets.DepthStencil.GetDepthStencilAccess();
+	GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_One>::GetRHI();
+	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+
+	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+	
+	ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
+	ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
+	
+	SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+	
+	RHICmdList.SetStreamSource(0, GetUnitCubeVertexBuffer(), 0);
+	
+	RHICmdList.DrawIndexedPrimitive(GetUnitCubeIndexBuffer(), 0, 0, 8, 0, UE_ARRAY_COUNT(GCubeIndices) / 3, NumInstances);
+}
 #endif // VSM_ENABLE_VISUALIZATION
+
+void FVirtualShadowMapArray::RenderShadowCasterBounds(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, const FIntRect& ViewRect, FRDGTextureRef OutputColor, FRDGTextureRef OutputDepth, FRDGTextureRef SceneDepth)
+{
+#if VSM_ENABLE_VISUALIZATION
+	check(OutputColor);
+	check(OutputDepth);
+	
+	FGPUScene& GPUScene = Scene.GPUScene;
+
+	const int32 NumInstances = GPUScene.GetNumInstances();
+	const FGPUSceneResourceParameters GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
+
+	FShadowCasterBoundsParameters* PassParameters = GraphBuilder.AllocParameters<FShadowCasterBoundsParameters>();
+
+	PassParameters->VS.View = View.GetShaderParameters();
+	PassParameters->VS.Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
+	PassParameters->VS.VirtualShadowMap = GetUniformBuffer(ViewIndex);
+
+	PassParameters->PS.View = View.GetShaderParameters();
+	PassParameters->PS.Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
+
+	PassParameters->PS.SceneDepth = GraphBuilder.CreateSRV(SceneDepth);
+
+	int32 NumMSAASamples = FMath::Min((uint32)OutputColor->Desc.NumSamples, FShadowCasterBoundsPS::kMSAASampleCountMax);
+	PassParameters->PS.NumMSAASamples = NumMSAASamples;
+	for (int32 Index = 0; Index < NumMSAASamples; Index++)
+	{
+		PassParameters->PS.SampleOffsetArray[Index].X = GetMSAASampleOffsets(NumMSAASamples, Index).X;
+		PassParameters->PS.SampleOffsetArray[Index].Y = GetMSAASampleOffsets(NumMSAASamples, Index).Y;
+	}
+
+	// Depth pre-pass: render debug boxes to depth buffer
+	{
+		FShadowCasterBoundsParameters* DepthPassParameters = GraphBuilder.AllocParameters<FShadowCasterBoundsParameters>();
+		*DepthPassParameters = *PassParameters;
+
+		DepthPassParameters->PS.DebugDepth = GraphBuilder.CreateSRV(GSystemTextures.GetDepthDummy(GraphBuilder)); // Not available, this is what we're rendering
+		DepthPassParameters->RenderTargets[0] = FRenderTargetBinding{}; // No color output
+		DepthPassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutputDepth,
+			ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction,
+			FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("RenderShadowCasterBounds_Depth"),
+			DepthPassParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull,
+			[DepthPassParameters, NumInstances, &View, ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				RenderShadowCasterBoundsRHI(RHICmdList, View, ViewRect, DepthPassParameters, NumInstances, true);
+			});
+	}
+
+	// Main pass
+	{
+		PassParameters->PS.DebugDepth = GraphBuilder.CreateSRV(OutputDepth);
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputColor, ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding{}; // No depth output
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("RenderShadowCasterBounds"),
+			PassParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull,
+			[PassParameters, NumInstances, &View, ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				RenderShadowCasterBoundsRHI(RHICmdList, View, ViewRect, PassParameters, NumInstances, false);
+			});
+	}
+#endif // VSM_ENABLE_VISUALIZATION
+}
 
 bool FVirtualShadowMapArray::IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const
 {
@@ -5095,6 +5294,5 @@ FVirtualShadowMapSamplingParameters FVirtualShadowMapArray::CreateDummySamplingP
 	Parameters.VirtualShadowMap = GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 	return Parameters;
 }
-
 
 #undef LOCTEXT_NAMESPACE

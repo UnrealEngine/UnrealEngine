@@ -7,6 +7,7 @@
 #include "PostProcess/PostProcessing.h"
 
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDebugPrimitivesPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
@@ -176,7 +177,9 @@ static void ComposeDebugPrimitives(
 	const FScreenPassTexture& SceneDepth = Context.SceneDepth;
 	FVector2f SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
 
-	bool bCompositeAnyNonNullDepth = true;
+	const FScreenPassTextureViewport DebugPrimitivesViewport(Context.DebugPrimitiveColor, Context.DebugView->ViewRect);
+
+	bool bCompositeAnyNonNullDepth = false;
 
 	FRHISamplerState* PointClampSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
@@ -195,6 +198,7 @@ static void ComposeDebugPrimitives(
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->Color = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Context.SceneColor));
 	PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(SceneDepth));
+	PassParameters->EditorPrimitives = GetScreenPassTextureViewportParameters(DebugPrimitivesViewport);
 
 	PassParameters->UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 	PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -215,6 +219,8 @@ static void ComposeDebugPrimitives(
 		FScreenPassTextureViewport(Context.SceneColor), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
 	PassParameters->ViewportUVToDepthUV = FScreenTransform::ChangeTextureBasisFromTo(
 		FScreenPassTextureViewport(SceneDepth), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+	PassParameters->ViewportUVToEditorPrimitivesUV = FScreenTransform::ChangeTextureBasisFromTo(
+		DebugPrimitivesViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
 		
 	PassParameters->bOpaqueEditorGizmo = bOpaqueEditorGizmo;
 	PassParameters->bCompositeAnyNonNullDepth = bCompositeAnyNonNullDepth;
@@ -252,23 +258,12 @@ static void ComposeDebugPrimitives(
 		DepthStencilState);
 }
 
-bool IsDebugPrimitivePassEnabled(const FViewInfo& View)
-{
-	static bool bIsForceDisabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ForceDebugViewModes"))->GetValueOnAnyThread() == 2;
-	if (bIsForceDisabled || !View.Family->EngineShowFlags.CompositeDebugPrimitives)
-	{
-		return false;
-	}
-
-	bool bHasDebugPDEPrimitives = View.DebugSimpleElementCollector.HasAnyPrimitives();
-	bool bVisualizeInstanceOcclusionCulling = View.Family->EngineShowFlags.VisualizeInstanceOcclusionQueries;
-
-	return bHasDebugPDEPrimitives || bVisualizeInstanceOcclusionCulling;
-}
-
 FScreenPassTexture AddDebugPrimitivePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
+	int32 ViewIndex,
+	FSceneUniformBuffer& SceneUniformBuffer,
+	FVirtualShadowMapArray* VirtualShadowMapArray,
 	const FCompositePrimitiveInputs& Inputs)
 {
 	check(Inputs.SceneColor.IsValid());
@@ -288,11 +283,21 @@ FScreenPassTexture AddDebugPrimitivePass(
 	bool bHasDrawn = DrawDebugPDE(GraphBuilder, Context, OutputViewport);
 
 	{
+		const EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
+
 		FScene* Scene = (FScene*)View.Family->Scene;
 		if (View.Family->EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene && Scene->InstanceCullingOcclusionQueryRenderer)
 		{
 			Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, *Context.DebugView, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth);
 			bHasDrawn = true;
+		}
+
+		if (VirtualShadowMapArray && DebugViewMode == DVSM_ShadowCasters)
+		{
+#if VSM_ENABLE_VISUALIZATION
+			VirtualShadowMapArray->RenderShadowCasterBounds(GraphBuilder, *Context.DebugView, ViewIndex, SceneUniformBuffer, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth, Context.UpscaledSceneDepth);
+			bHasDrawn = true;
+#endif
 		}
 	}
 
@@ -308,4 +313,23 @@ FScreenPassTexture AddDebugPrimitivePass(
 	return MoveTemp(Output);
 }
 
+#endif // UE_ENABLE_DEBUG_DRAWING
+
+bool IsDebugPrimitivePassEnabled(const FViewInfo& View)
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	static bool bIsForceDisabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ForceDebugViewModes"))->GetValueOnAnyThread() == 2;
+	if (bIsForceDisabled || !View.Family->EngineShowFlags.CompositeDebugPrimitives)
+	{
+		return false;
+	}
+
+	bool bHasDebugPDEPrimitives = View.DebugSimpleElementCollector.HasAnyPrimitives();
+	bool bVisualizeInstanceOcclusionCulling = View.Family->EngineShowFlags.VisualizeInstanceOcclusionQueries;
+	bool bVisualizeShadowCasters = View.Family->EngineShowFlags.VisualizeShadowCasters;
+
+	return bHasDebugPDEPrimitives || bVisualizeInstanceOcclusionCulling || bVisualizeShadowCasters;
+#else
+	return false;
 #endif
+}

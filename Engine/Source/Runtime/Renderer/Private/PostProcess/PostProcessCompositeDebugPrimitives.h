@@ -3,7 +3,10 @@
 #pragma once
 #include "PostProcess/PostProcessCompositePrimitivesCommon.h"
 
+class FVirtualShadowMapArray;
+
 #if UE_ENABLE_DEBUG_DRAWING
-bool IsDebugPrimitivePassEnabled(const FViewInfo& View);
-FScreenPassTexture AddDebugPrimitivePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FCompositePrimitiveInputs& Inputs);
+FScreenPassTexture AddDebugPrimitivePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, FVirtualShadowMapArray* VirtualShadowMapArray, const FCompositePrimitiveInputs& Inputs);
 #endif
+
+bool IsDebugPrimitivePassEnabled(const FViewInfo& View);
