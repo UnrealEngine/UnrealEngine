@@ -572,7 +572,6 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 		CurrentNetSpeed = FMath::Max<int32>(CurrentNetSpeed, 1800);
 	}
 
-	// For now, NetToken are only enabled if we compile with iris.
 	// Init RemoteNetTokenState.
 	if (Driver->GetNetTokenStore())
 	{
