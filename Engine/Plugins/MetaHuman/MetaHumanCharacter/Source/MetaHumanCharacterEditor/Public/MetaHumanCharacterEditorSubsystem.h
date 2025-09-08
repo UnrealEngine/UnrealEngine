@@ -1598,6 +1598,9 @@ private:
 	// Delegate handle for character instance update
 	FDelegateHandle CharacterInstanceUpdatedDelegateHandle;
 
+	// True if TryAddObjectToEdit is running
+	bool bIsAddingObjectToEdit = false;
+
 public:
 	/**
 	* Utility function that invokes a callback for each valid MetaHuman Character Editor Actor registered against the given MetaHuman Character
