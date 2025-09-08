@@ -271,7 +271,7 @@ FReply SSelectionSetButton::OnMouseButtonDown(const FGeometry& InMyGeometry, con
 			const bool bShouldCloseWindowAfterMenuSelection = true;
 			FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
 
-			MenuBuilder.BeginSection("SSelectionSetButton", LOCTEXT("SelectionSet", "Selection Sets"));
+			MenuBuilder.BeginSection("SSelectionSetButton", LOCTEXT("SelectionSets", "Selection Sets"));
 			{
 				FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &SSelectionSetButton::AddSelectionToSet));
 				const FText Label = LOCTEXT("AddSelectionToSet", "Add Selection");
@@ -420,7 +420,7 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 							SNew(SActionButton)
 								.OnClicked(this, &SSelectionSets::OnAddClicked)
 								.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-								.Text(LOCTEXT("SelectionSet", "Add Set"))
+								.Text(LOCTEXT("AddSet", "Add Set"))
 								.ToolTipText(LOCTEXT("AddSelectionSetTooltip", "Add a new Selection Set"))
 						]
 					+ SHorizontalBox::Slot()
