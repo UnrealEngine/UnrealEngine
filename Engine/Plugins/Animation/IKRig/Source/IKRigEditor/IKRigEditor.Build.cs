@@ -51,8 +51,7 @@ namespace UnrealBuildTool.Rules
                     "AnimationWidgets",
                     "ApplicationCore",
 					"MeshDescription",
-					"SkeletalMeshDescription",
-					"RigMapperEditor"
+					"SkeletalMeshDescription"
                 }
             );
         }

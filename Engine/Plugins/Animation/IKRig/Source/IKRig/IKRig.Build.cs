@@ -18,7 +18,6 @@ public class IKRig : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"AnimationCore",
-				"RigMapper",
 			});
 
 		PublicDependencyModuleNames.AddRange(
