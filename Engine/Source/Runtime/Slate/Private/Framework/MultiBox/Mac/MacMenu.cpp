@@ -607,9 +607,9 @@ void FSlateMacMenu::UpdateWithMultiBox(const TSharedPtr< FMultiBox > MultiBox)
 					[Menu addItem:[NSMenuItem separatorItem]];
 				}
 			}
-
-			delete SafeMultiBoxPtr;
 		}
+
+		delete SafeMultiBoxPtr;
 
 		FPlatformApplicationMisc::bChachedMacMenuStateNeedsUpdate = true;
 	}, false);
@@ -915,6 +915,10 @@ void FSlateMacMenu::ExecuteMenuItemAction(const TSharedRef< const class FMenuEnt
 			}
 			delete MenuBlock;
 		}, false);
+	}
+	else
+	{
+		delete MenuBlock;
 	}
 }
 
