@@ -74,6 +74,9 @@ namespace PhysicsReplicationCVars
 		extern bool bCompareInputToTriggerRewind;
 		extern bool bApplySimProxyStateAtRuntime;
 		extern bool bApplySimProxyInputAtRuntime;
+		extern bool bTriggerResimOnInputReceive;
+		extern bool bApplyInputDecayOverSetTime;
+		extern float InputDecaySetTime;
 	}
 }
 
@@ -294,6 +297,11 @@ struct FNetworkPhysicsSettingsResimulationErrorCorrection
 		, ResimErrorMaximumDistanceBeforeSnapping(250.0f)
 		, ResimErrorMaximumDesyncTimeBeforeSnapping(0.6f)
 		, ResimErrorDirectionalDecayMultiplier(0.0f)
+		, bRenderInterpApplyExponentialDecay(false)
+		, RenderInterpExponentialDecayLinearHalfLife(0.06f)
+		, RenderInterpExponentialDecayAngularHalfLife(0.06f)
+		, RenderInterpMinimumLinearThreshold(0.1f)
+		, RenderInterpMinimumAngularThreshold(0.001f)
 	{};
 
 	GENERATED_BODY()
@@ -322,6 +330,26 @@ struct FNetworkPhysicsSettingsResimulationErrorCorrection
 	/** Overrides CVar: p.RenderInterp.DirectionalDecayMultiplier -- Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25 % decay of the magnitude in the direction of physics travel.Deactivate by setting to 0 */
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0"))
 	float ResimErrorDirectionalDecayMultiplier;
+	
+	/** Overrides CVar: p.RenderInterp.ApplyExponentialDecay -- When enabled a post-resim error will decay exponentially (instead of linearly) based on half-life time set in ExponentialDecayLinearHalfLife and ExponentialDecayAngularHalfLife. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings"))
+	bool bRenderInterpApplyExponentialDecay;
+	
+	/** Overrides CVar: p.RenderInterp.ExponentialDecayLinearHalfLife -- Sets the positional half-life time for when bApplyExponentialDecay is enabled. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
+	float RenderInterpExponentialDecayLinearHalfLife;
+
+	/** Overrides CVar: p.RenderInterp.ExponentialDecayAngularHalfLife -- Sets the rotational half-life time for when bApplyExponentialDecay is enabled. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
+	float RenderInterpExponentialDecayAngularHalfLife;
+
+	/** Overrides CVar: p.RenderInterp.MinimumLinearThreshold -- Squared value, when the remaining render error is below this we clear it, if ApplyExponentialDecay is enabled. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
+	float RenderInterpMinimumLinearThreshold;
+
+	/** Overrides CVar: p.RenderInterp.MinimumAngularThreshold -- When the remaining render error angle is below this we clear it, if ApplyExponentialDecay is enabled. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
+	float RenderInterpMinimumAngularThreshold;
 };
 
 USTRUCT()
@@ -457,6 +485,9 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 		, bOverrideValidateDataOnGameThread(0)
 		, bOverrideApplySimProxyStateAtRuntime(0)
 		, bOverrideApplySimProxyInputAtRuntime(0)
+		, bOverrideTriggerResimOnInputReceive(0)
+		, bOverrideApplyInputDecayOverSetTime(0)
+		, bOverrideInputDecaySetTime(0)
 	{};
 
 	GENERATED_BODY()
@@ -498,6 +529,12 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	uint32 bOverrideApplySimProxyStateAtRuntime : 1;
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideApplySimProxyInputAtRuntime : 1;
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
+	uint32 bOverrideTriggerResimOnInputReceive : 1;
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
+	uint32 bOverrideApplyInputDecayOverSetTime : 1;
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
+	uint32 bOverrideInputDecaySetTime : 1;
 
 	/* Overrides CVar : np2.Resim.RedundantInputs -- How many extra inputs to send with each unreliable network message, to account for packetloss.From owning client to server and server to owning client.
 	 * NOTE: This is disabled while np2.Resim.DynamicInputScaling.Enabled is enabled. */
@@ -568,6 +605,21 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideApplySimProxyInputAtRuntime"))
 	bool bApplySimProxyInputAtRuntime = PhysicsReplicationCVars::ResimulationCVars::bApplySimProxyInputAtRuntime;
 	const bool GetApplySimProxyInputAtRuntime() const { return bOverrideApplySimProxyInputAtRuntime ? bApplySimProxyInputAtRuntime : PhysicsReplicationCVars::ResimulationCVars::bApplySimProxyInputAtRuntime; }
+
+	// Overrides CVar: np2.Resim.TriggerResimOnInputReceive -- When true, a resimulation will be requested to the frame of the latest frame of received inputs this frame
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideTriggerResimOnInputReceive"))
+	bool bTriggerResimOnInputReceive = PhysicsReplicationCVars::ResimulationCVars::bTriggerResimOnInputReceive;
+	const bool GetTriggerResimOnInputReceive() const { return bOverrideTriggerResimOnInputReceive ? bTriggerResimOnInputReceive : PhysicsReplicationCVars::ResimulationCVars::bTriggerResimOnInputReceive; }
+
+	// Overrides CVar: np2.Resim.ApplyInputDecayOverSetTime -- When true, apply the Input Decay Curve over a set amount of time instead of over the start of input prediction and end of resim which is variable each resimulation
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideApplyInputDecayOverSetTime"))
+	bool bApplyInputDecayOverSetTime = PhysicsReplicationCVars::ResimulationCVars::bApplyInputDecayOverSetTime;
+	const bool GetApplyInputDecayOverSetTime() const { return bOverrideApplyInputDecayOverSetTime ? bApplyInputDecayOverSetTime : PhysicsReplicationCVars::ResimulationCVars::bApplyInputDecayOverSetTime; }
+
+	// Overrides CVar: np2.Resim.InputDecaySetTime -- Applied when np2.Resim.ApplyInputDecayOverSetTime is true, read there for more info. Set time to apply Input Decay Curve over while predicting inputs during resimulation
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideInputDecaySetTime"))
+	float InputDecaySetTime = PhysicsReplicationCVars::ResimulationCVars::InputDecaySetTime;
+	const float GetInputDecaySetTime() const { return bOverrideInputDecaySetTime ? InputDecaySetTime : PhysicsReplicationCVars::ResimulationCVars::InputDecaySetTime; }
 
 	/* Curve for input decay during resimulation if input is being reused. 
 	* XAxis = Alpha value from 0.0 to 1.0 where 0 is the start of reusing input and 1 is the last time we will reuse the input this resimulation.

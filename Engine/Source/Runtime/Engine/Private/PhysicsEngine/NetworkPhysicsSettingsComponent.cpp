@@ -253,6 +253,11 @@ void FNetworkPhysicsSettingsResimulationErrorCorrection::ApplySettings_External(
 					Settings.MaximumErrorCorrectionBeforeSnapping = ResimErrorMaximumDistanceBeforeSnapping;
 					Settings.MaximumErrorCorrectionDesyncTimeBeforeSnapping = ResimErrorMaximumDesyncTimeBeforeSnapping;
 					Settings.ErrorDirectionalDecayMultiplier = ResimErrorDirectionalDecayMultiplier;
+					Settings.bApplyExponentialDecay = bRenderInterpApplyExponentialDecay;
+					Settings.ExponentialDecayLinearHalfLife = RenderInterpExponentialDecayLinearHalfLife;
+					Settings.ExponentialDecayAngularHalfLife = RenderInterpExponentialDecayAngularHalfLife;
+					Settings.MinimumLinearThreshold = RenderInterpMinimumLinearThreshold;
+					Settings.MinimumAngularThreshold = RenderInterpMinimumAngularThreshold;
 				}
 			};
 
