@@ -26,10 +26,8 @@
 #include "Algo/BinarySearch.h"
 #include "UniversalObjectLocatorResolveParameterBuffer.inl"
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
-#endif // UE_WITH_IRIS
 #include "MovieSceneObjectBindingID.h"
 
 
@@ -2227,12 +2225,10 @@ bool UMovieSceneSequencePlayer::CallRemoteFunction(UFunction* Function, void* Pa
 	return false;
 }
 
-#if UE_WITH_IRIS
 void UMovieSceneSequencePlayer::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
 {
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
-#endif
 
 bool UMovieSceneSequencePlayer::NeedsQueueLatentAction() const
 {

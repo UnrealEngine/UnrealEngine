@@ -11,9 +11,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
-#endif
 #include "Interfaces/ReplicatedObjectInterface.h"
 #include "Misc/MemStack.h"
 #include "Misc/ScopeExit.h"
@@ -1975,12 +1973,10 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 			uint64 NetRefHandleId = 0;
 			if (FNetControlMessage<NMT_IrisProtocolMismatch>::Receive(Bunch, NetRefHandleId))
 			{
-#if UE_WITH_IRIS
 				if (UReplicationSystem* IrisRepSystem = Connection->Driver->GetReplicationSystem())
 				{
 					IrisRepSystem->ReportProtocolMismatch(NetRefHandleId, Connection->GetConnectionHandle().GetParentConnectionId());
 				}
-#endif
 			}
 		}
 		else if (MessageType == NMT_IrisNetRefHandleError)
@@ -1990,12 +1986,10 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 			TArray<uint64> ExtraNetRefs;
 			if (FNetControlMessage<NMT_IrisNetRefHandleError>::Receive(Bunch, NetRefHandleError, NetRefHandleId, ExtraNetRefs))
 			{
-#if UE_WITH_IRIS
 				if (UReplicationSystem* IrisRepSystem = Connection->Driver->GetReplicationSystem())
 				{
 					IrisRepSystem->ReportErrorWithNetRefHandle(NetRefHandleError, NetRefHandleId, Connection->GetConnectionHandle().GetParentConnectionId(), ExtraNetRefs);
 				}
-#endif
 			}
 		}
 		else if (Connection->Driver->Notify != nullptr)

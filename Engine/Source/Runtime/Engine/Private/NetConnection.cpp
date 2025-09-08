@@ -45,13 +45,11 @@
 #include "Net/NetSubObjectRegistryGetter.h"
 #include "Net/RepLayout.h"
 #include "Net/Subsystems/NetworkSubsystem.h"
-#if UE_WITH_IRIS
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Iris/ReplicationSystem/NetTokenStore.h"
-#endif // UE_WITH_IRIS
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetConnection)
 
@@ -575,13 +573,11 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 	}
 
 	// For now, NetToken are only enabled if we compile with iris.
-#if UE_WITH_IRIS
 	// Init RemoteNetTokenState.
 	if (Driver->GetNetTokenStore())
 	{
 		Driver->GetNetTokenStore()->InitRemoteNetTokenStoreState(GetConnectionHandle().GetParentConnectionId());
 	}
-#endif
 
 	// Create package map.
 	UPackageMapClient* PackageMapClient = NewObject<UPackageMapClient>(this, PackageMapClass);
@@ -625,13 +621,11 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 	UE_NET_TRACE_CONNECTION_CREATED(NetTraceId, GetConnectionHandle().GetParentConnectionId());
 	UE_NET_TRACE_CONNECTION_STATE_UPDATED(NetTraceId, GetConnectionHandle().GetParentConnectionId(), static_cast<uint8>(GetConnectionState()));
 
-#if UE_WITH_IRIS
 	if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 	{
 		ReplicationSystem->AddConnection(GetConnectionHandle().GetParentConnectionId());
 		ReplicationSystem->SetConnectionUserData(GetConnectionHandle().GetParentConnectionId(), this);
 	}
-#endif // UE_WITH_IRIS
 }
 
 /**
@@ -1160,12 +1154,10 @@ void UNetConnection::GracefulClose(FNetResult&& CloseReason)
 			SetConnectionState(EConnectionState::USOCK_Closing);
 			GracefulCloseTimeoutDeadline = Driver->GetElapsedTime() + Driver->GracefulCloseConnectionTimeout;
 
-#if UE_WITH_IRIS
 			if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 			{
 				ReplicationSystem->SetConnectionGracefullyClosing(ConnectionHandle.GetParentConnectionId());
 			}
-#endif
 
 			// Might as well try to close immediately in case there isn't any pending reliable data.
 			TryClosePendingGracefulClose();
@@ -1437,12 +1429,10 @@ void UNetConnection::CleanUp()
 		// Otherwise we'd be able to do the appropriate logic in Add/Remove Client/ServerConnection
 		if (ConnectionHandle.IsParentConnection())
 		{
-#if UE_WITH_IRIS
 			if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 			{
 				ReplicationSystem->RemoveConnection(ConnectionHandle.GetParentConnectionId());
 			}
-#endif // UE_WITH_IRIS
 			Driver->FreeConnectionId(ConnectionHandle.GetParentConnectionId());
 		}
 	}
@@ -1714,7 +1704,6 @@ FNetLevelVisibilityTransactionId UNetConnection::UpdateLevelStreamStatusChangedT
 	{
 		ClientVisibleLevelNames.Remove(PackageName);
 		ClientMakingVisibleLevelNames.Remove(PackageName);
-#if UE_WITH_IRIS
 		if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 		{
 			if (const ULevel* Level = LevelObject->GetLoadedLevel())
@@ -1727,7 +1716,6 @@ FNetLevelVisibilityTransactionId UNetConnection::UpdateLevelStreamStatusChangedT
 			}
 		}
 		else
-#endif
 		{
 			UpdateCachedLevelVisibility(PackageName);
 		}
@@ -1867,7 +1855,6 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 			// when the streaming level is loaded, so mark them active for this connection
 			UWorld* LevelWorld = nullptr;
 
-#if UE_WITH_IRIS
 			if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 			{
 				// We need to be careful here if the server would load a level after the client, 
@@ -1883,7 +1870,6 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 				}
 			}
 			else 
-#endif // UE_WITH_IRIS
 			{
 				LevelWorld = VisibilityResult.Package ? (UWorld*)FindObjectWithOuter(VisibilityResult.Package, UWorld::StaticClass()) : nullptr;
 
@@ -1962,7 +1948,6 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 			ReplicationConnectionDriver->NotifyClientVisibleLevelNamesRemove(LevelVisibility.PackageName);
 		}
 
-#if UE_WITH_IRIS
 		if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 		{
 			// See if the level is loaded, if it is disable filtering, if not filter should already be removed
@@ -1981,7 +1966,6 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 				}
 			}
 		}
-#endif // UE_WITH_IRIS
 
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_NetUpdateLevelVisibility_LevelUnloadChannelClose);
 
@@ -2027,13 +2011,11 @@ void UNetConnection::SetClientWorldPackageName(FName NewClientWorldPackageName)
 {
 	ClientWorldPackageName = NewClientWorldPackageName;
 	
-#if UE_WITH_IRIS
 	if (Driver->IsUsingIrisReplication())
 	{
 		Driver->UpdateGroupFilterStatusForAllLevelsForConnection(GetConnectionHandle());
 	}
 	else
-#endif
 	{
 		UpdateAllCachedLevelVisibility();
 	}
@@ -4108,7 +4090,6 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				else
 				{
 					UE_LOG(LogNetTraffic, Error, TEXT("Received corrupted packet data with SequenceId: %d from server %s"), PacketId, *LowLevelGetRemoteAddress());
-#if UE_WITH_IRIS
 					// If Iris reports errors they are unrecoverable.
 					if (Driver->GetReplicationSystem() != nullptr)
 					{
@@ -4116,7 +4097,6 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 						Close(AddToAndConsumeChainResultPtr(Bunch.ExtendedError, ENetCloseResult::CorruptData));
 						return;
 					}
-#endif
 				}
 			}
 			// In replay, if the bunch generated an error but the channel isn't actually open, clean it up so the channel index remains free
@@ -5146,7 +5126,6 @@ void UNetConnection::HandleClientPlayer( APlayerController *PC, UNetConnection* 
 	PlayerController = PC;
 	OwningActor = PC;
 
-#if UE_WITH_IRIS
 	{
 		// Enable replication
 		if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
@@ -5154,7 +5133,6 @@ void UNetConnection::HandleClientPlayer( APlayerController *PC, UNetConnection* 
 			ReplicationSystem->SetReplicationEnabledForConnection(GetConnectionHandle().GetParentConnectionId(), true);
 		}
 	}
-#endif // UE_WITH_IRIS
 
 	UWorld* World = PlayerController->GetWorld();
 	// if we have already loaded some sublevels, tell the server about them
@@ -5692,7 +5670,6 @@ void UNetConnection::SetClientLoginState( const EClientLoginState::Type NewState
 				TEXT("UNetConnection::SetClientLoginState: State changing from %s to %s"),
 				EClientLoginState::ToString(ClientLoginState), EClientLoginState::ToString(NewState));
 
-#if UE_WITH_IRIS
 	if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 	{
 		if (NewState == EClientLoginState::ReceivedJoin)
@@ -5701,7 +5678,6 @@ void UNetConnection::SetClientLoginState( const EClientLoginState::Type NewState
 			ReplicationSystem->SetReplicationEnabledForConnection(GetConnectionHandle().GetParentConnectionId(), true);
 		}
 	}
-#endif // UE_WITH_IRIS
 
 	ClientLoginState = NewState;
 }

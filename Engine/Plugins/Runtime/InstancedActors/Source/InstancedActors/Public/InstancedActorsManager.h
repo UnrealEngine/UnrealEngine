@@ -262,9 +262,7 @@ protected:
 	virtual void OnInitializeModifyAndSpawnEntities() {}
 
 	//~ Begin AActor Overrides
-#if UE_WITH_IRIS
 	UE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
-#endif
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	UE_API virtual bool IsHLODRelevant() const override;

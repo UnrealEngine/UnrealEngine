@@ -2,7 +2,6 @@
 
 #include "Serialization/MinimalGameplayCueReplicationProxyReplicationFragment.h"
 
-#if UE_WITH_IRIS
 
 #include "Engine/NetConnection.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
@@ -245,4 +244,3 @@ void FMinimalGameplayCueReplicationProxyReplicationFragment::CallRepNotify(FRepl
 
 }
 
-#endif

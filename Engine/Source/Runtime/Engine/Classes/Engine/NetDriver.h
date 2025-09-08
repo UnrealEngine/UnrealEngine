@@ -25,9 +25,7 @@
 #include "Net/NetAnalyticsTypes.h"
 #include "Net/NetConnectionIdHandler.h"
 #include "HAL/LowLevelMemTracker.h"
-#if UE_WITH_IRIS
 #include "Templates/PimplPtr.h"
-#endif
 #include "NetDriver.generated.h"
 
 /**
@@ -350,13 +348,11 @@ struct FReplicatedStaticActorDestructionInfo;
 
 enum class ECreateReplicationChangelistMgrFlags;
 enum class EEngineNetworkRuntimeFeatures : uint16;
-#if UE_WITH_IRIS
 class UReplicationSystem;
 namespace UE::Net
 {
 	class FNetObjectGroupHandle;
 }
-#endif // UE_WITH_IRIS
 
 namespace UE::Net
 {
@@ -1573,10 +1569,8 @@ public:
 	/** Initialized the replication driver class to use for this driver */
 	ENGINE_API virtual bool InitReplicationDriverClass();
 
-#if UE_WITH_IRIS
 	/** Initialized the replication bridge class to use for this driver if using iris replication*/
 	ENGINE_API virtual bool InitReplicationBridgeClass();
-#endif
 	/** Shutdown all connections managed by this net driver */
 	ENGINE_API virtual void Shutdown();
 
@@ -1963,17 +1957,12 @@ public:
 	/** Returns if this netdriver is initialized to replicate using the Iris replication system or the Legacy replication system. */
 	inline bool IsUsingIrisReplication() const
 	{
-#if UE_WITH_IRIS
 		return bIsUsingIris;
-#else
-		return false;
-#endif //UE_WITH_IRIS
 	}
 
 	/** Returns the bitflag telling which network features are activated for this NetDriver. */
 	ENGINE_API EEngineNetworkRuntimeFeatures GetNetworkRuntimeFeatures() const;
 
-#if UE_WITH_IRIS
 	/**
 	 * Destroy and recreate the iris replication system for an active netdriver.
 	 * This will re-add all existing replicated actors back in the system.
@@ -1986,12 +1975,10 @@ public:
 
 	/** Create the Iris replication system after it got destroyed. */
 	ENGINE_API void RecreateIrisSystem();
-#endif // UE_WITH_IRIS
 
 	template<class T>
 	T* GetReplicationDriver() const { return Cast<T>(ReplicationDriver); }
 
-#if UE_WITH_IRIS
 	inline UReplicationSystem* GetReplicationSystem() { return ReplicationSystem; }
 	inline UReplicationSystem* GetReplicationSystem() const { return ReplicationSystem; }
 
@@ -2022,11 +2009,6 @@ public:
 		return OnNetTokenStoreReadyDelegate;
 	}
 
-#else
-	/** Returns NetTokenStore that is required to create and serialize NetTokens */
-	const UE::Net::FNetTokenStore* GetNetTokenStore() const { return nullptr; }
-	UE::Net::FNetTokenStore* GetNetTokenStore() { return nullptr; }
-#endif // UE_WITH_IRIS
 
 
 	ENGINE_API void RemoveClientConnection(UNetConnection* ClientConnectionToRemove);
@@ -2464,14 +2446,12 @@ private:
 	/** Handle to FNetDelegates::OnSyncLoadDetected delegate */
 	FDelegateHandle ReportSyncLoadDelegateHandle;
 
-#if UE_WITH_IRIS
 	void InitIrisSettings(FName NewDriverName);
 	void SetReplicationSystem(UReplicationSystem* ReplicationSystem);
 	void CreateReplicationSystem(bool bInitAsClient);
 	void UpdateIrisReplicationViews() const;
 	void SendClientMoveAdjustments();
 	void PostDispatchSendUpdate();
-#endif
 
 	/** Tell the registered NetAnalytics to send their analytics via the provider */
 	void SendNetAnalytics();
@@ -2500,7 +2480,6 @@ private:
 	UPROPERTY(transient)
 	TObjectPtr<UReplicationDriver> ReplicationDriver;
 
-#if UE_WITH_IRIS
 	TUniquePtr<UE::Net::FNetTokenStore> NetTokenStore;
 
 	UReplicationSystem* ReplicationSystem = nullptr;
@@ -2513,7 +2492,6 @@ private:
 
 	// For FindOrAddNetworkObjectInfo
 	TPimplPtr<FNetworkObjectInfo> DummyNetworkObjectInfo;
-#endif
 
 	/** Stores the list of objects to replicate into the replay stream. This should be a TUniquePtr, but it appears the generated.cpp file needs the full definition of the pointed-to type. */
 	TSharedPtr<FNetworkObjectList> NetworkObjects;

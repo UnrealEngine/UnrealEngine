@@ -2,7 +2,6 @@
 #include "Engine/HitResultNetSerializer.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HitResultNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "Engine/HitResult.h"
 #include "Net/Core/NetBitArray.h"
@@ -524,4 +523,3 @@ void FHitResultNetSerializer::FNetSerializerRegistryDelegates::OnPostFreezeNetSe
 }
 
 
-#endif

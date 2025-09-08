@@ -48,11 +48,7 @@ namespace LevelStreamingCVars
 	// There are cases where we might have multiple visibility requests (and data) in flight leading to the server 
 	// starting to replicate data based on an older visibility/streamingstatus update which can lead to broken channels
 	// to mitigate this problem we assign a TransactionId to each request/update to make sure that we are acting on the correct data
-#if UE_WITH_IRIS
 	static bool bDefaultAllowClientUseMakingInvisibleTransactionRequests = true;
-#else
-	static bool bDefaultAllowClientUseMakingInvisibleTransactionRequests = false;
-#endif
 	FAutoConsoleVariableRef CVarDefaultAllowClientUseMakingInvisibleTransactionRequests(
 		TEXT("LevelStreaming.DefaultAllowClientUseMakingInvisibleTransactionRequests"),
 		bDefaultAllowClientUseMakingInvisibleTransactionRequests,
@@ -70,11 +66,7 @@ namespace LevelStreamingCVars
 		TEXT("0: Disable, 1: Enable"),
 		ECVF_Default);
 
-#if UE_WITH_IRIS
 	static bool bShouldServerUseMakingVisibleTransactionRequest = true;
-#else
-	static bool bShouldServerUseMakingVisibleTransactionRequest = false;
-#endif
 	FAutoConsoleVariableRef CVarShouldServerUseMakingVisibleTransactionRequest(
 		TEXT("LevelStreaming.ShouldServerUseMakingVisibleTransactionRequest"),
 		bShouldServerUseMakingVisibleTransactionRequest,

@@ -451,7 +451,6 @@ namespace UEPushModelPrivate
 		FConsoleCommandDelegate::CreateLambda([]() { PushObjectManager.PrintAssignedHandles(); })
 	);
 
-#if UE_WITH_IRIS
 	static FIrisMarkPropertyDirty IrisMarkPropertyDirtyDelegate;
 	static FIrisMarkPropertiesDirty IrisMarkPropertiesDirtyDelegate;
 
@@ -464,18 +463,15 @@ namespace UEPushModelPrivate
 	{
 		IrisMarkPropertiesDirtyDelegate = Delegate;
 	}
-#endif // UE_WITH_IRIS
 
 	void MarkPropertyDirty(const UObject* Object, const FNetPushObjectId ObjectId, const int32 RepIndex)
 	{
-#if UE_WITH_IRIS
 		if (ObjectId.IsIrisId())
 		{
 			// Assume the delegate is bound. If it isn't we have an invalid ID, which is a bug that needs to be tracked down.
 			IrisMarkPropertyDirtyDelegate.Execute(Object, ObjectId.GetIrisPushObjectId(), RepIndex);
 		}
 		else
-#endif // UE_WITH_IRIS
 		{
 			PushObjectManager.MarkPropertyDirty(ObjectId.GetLegacyPushObjectId(), RepIndex);
 		}
@@ -483,13 +479,11 @@ namespace UEPushModelPrivate
 
 	void MarkPropertyDirty(const UObject* Object, const FNetPushObjectId ObjectId, const int32 StartRepIndex, const int32 EndRepIndex)
 	{
-#if UE_WITH_IRIS
 		if (ObjectId.IsIrisId())
 		{
 			IrisMarkPropertiesDirtyDelegate.Execute(Object, ObjectId.GetIrisPushObjectId(), StartRepIndex, EndRepIndex);
 		}
 		else
-#endif // UE_WITH_IRIS
 		{
 			PushObjectManager.MarkPropertyDirty(ObjectId.GetLegacyPushObjectId(), StartRepIndex, EndRepIndex);
 		}

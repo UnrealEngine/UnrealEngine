@@ -28,9 +28,7 @@
 #include "MassRepresentationSubsystem.h"
 #include "Math/NumericLimits.h"
 
-#if UE_WITH_IRIS
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsManager)
 
@@ -221,7 +219,6 @@ AInstancedActorsManager::AInstancedActorsManager()
 	// @todo need default implementation of GUID and set it here via SetSavedActorGUID
 }
 
-#if UE_WITH_IRIS
 void AInstancedActorsManager::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	Super::OnReplicationStartedForIris(Params);
@@ -237,7 +234,6 @@ void AInstancedActorsManager::OnReplicationStartedForIris(const FOnReplicationSt
 	// replicated at the maximum configured frequency.
 	UE::Net::FReplicationSystemUtil::SetStaticPriority(this, 1.0f);
 }
-#endif
 
 void AInstancedActorsManager::BeginPlay()
 {

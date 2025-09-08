@@ -4,7 +4,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InternalMinimalGameplayCueReplicationProxyNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "GameplayCueInterface.h"
 
@@ -20,4 +19,3 @@ void FMinimalGameplayCueReplicationProxyForNetSerializer::AssignReplicatedFields
 	ReplicationProxy.ReplicatedLocations = Locations;
 }
 
-#endif

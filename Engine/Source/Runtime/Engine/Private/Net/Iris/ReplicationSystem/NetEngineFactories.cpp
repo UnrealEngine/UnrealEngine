@@ -2,14 +2,11 @@
 
 #include "Net/Iris/ReplicationSystem/NetEngineFactories.h"
 
-#if UE_WITH_IRIS
 #include "Net/Iris/ReplicationSystem/NetActorFactory.h"
 #include "Net/Iris/ReplicationSystem/NetSubObjectFactory.h"
 
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
-#endif 
 
-#if UE_WITH_IRIS
 
 namespace UE::Net
 {
@@ -44,5 +41,3 @@ void ShutdownEngineNetObjectFactories()
 }
 
 } // end namespace UE::Net
-
-#endif // UE_WITH_IRIS

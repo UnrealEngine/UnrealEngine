@@ -2,7 +2,6 @@
 
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
-#if UE_WITH_IRIS
 
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
@@ -752,4 +751,3 @@ void FReplicationSystemUtil::SetPollFrequency(const UObject* Object, float PollF
 
 } // end namespace UE::Net
 
-#endif

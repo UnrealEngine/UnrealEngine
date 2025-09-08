@@ -410,14 +410,12 @@ namespace UEPushModelPrivate
 
 	NETCORE_API void LogMemory(FOutputDevice& Ar);
 
-#if UE_WITH_IRIS
 	// For internal use only.
 	DECLARE_DELEGATE_ThreeParams(FIrisMarkPropertyDirty, const UObject*, UEPushModelPrivate::FNetIrisPushObjectId, const int32);
 	DECLARE_DELEGATE_FourParams(FIrisMarkPropertiesDirty, const UObject*, UEPushModelPrivate::FNetIrisPushObjectId, const int32, const int32);
 
 	NETCORE_API void SetIrisMarkPropertyDirtyDelegate(const FIrisMarkPropertyDirty& Delegate);
 	NETCORE_API void SetIrisMarkPropertiesDirtyDelegate(const FIrisMarkPropertiesDirty& Delegate);
-#endif // UE_WITH_IRIS
 }
 
 
@@ -468,10 +466,8 @@ namespace UEPushModelPrivate
 #define COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ClassName, PropertyName, NewValue, Object) \
 	if (NewValue != PropertyName) { PropertyName = NewValue; MARK_PROPERTY_DIRTY_FROM_NAME(ClassName, PropertyName, Object); }
 
-#if UE_WITH_IRIS
 #define UE_NET_SET_IRIS_MARK_PROPERTY_DIRTY_DELEGATE(Delegate) UEPushModelPrivate::SetIrisMarkPropertyDirtyDelegate(Delegate)
 #define UE_NET_SET_IRIS_MARK_PROPERTIES_DIRTY_DELEGATE(Delegate) UEPushModelPrivate::SetIrisMarkPropertiesDirtyDelegate(Delegate)
-#endif // UE_WITH_IRIS
 
 #else // WITH_PUSH_MODEL
 
@@ -494,9 +490,7 @@ namespace UEPushModelPrivate
 #define COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ClassName, PropertyName, NewValue, Object) \
 	if (NewValue != PropertyName) { PropertyName = NewValue; }
 
-#if UE_WITH_IRIS
 #define UE_NET_SET_IRIS_MARK_PROPERTY_DIRTY_DELEGATE(...)
 #define UE_NET_SET_IRIS_MARK_PROPERTIES_DIRTY_DELEGATE(...)
-#endif // UE_WITH_IRIS
 
 #endif

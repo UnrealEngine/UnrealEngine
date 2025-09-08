@@ -413,9 +413,7 @@ protected:
 	UE_API virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
 	UE_API virtual void PostNetReceive() override;
 	UE_API virtual void BeginDestroy() override;
-#if UE_WITH_IRIS
 	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
-#endif
 	/*~ End UObject interface */
 	
 	bool CanPlay() const { return WeakOwner.IsValid(); }

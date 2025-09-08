@@ -21,12 +21,10 @@ void FRepChangedPropertyTracker::SetCustomIsActiveOverride(const UObject* Owning
 	}
 #endif
 
-#if UE_WITH_IRIS
 	if (bOldActive != bIsActive && UE::Net::Private::FPropertyConditionDelegates::GetOnPropertyCustomConditionChangedDelegate().IsBound())
 	{
 		UE::Net::Private::FPropertyConditionDelegates::GetOnPropertyCustomConditionChangedDelegate().Broadcast(OwningObject, RepIndex, bIsActive);
 	}
-#endif // UE_WITH_IRIS
 }
 
 void FRepChangedPropertyTracker::SetDynamicCondition(const UObject* OwningObject, const uint16 RepIndex, const ELifetimeCondition Condition)
@@ -45,13 +43,11 @@ void FRepChangedPropertyTracker::SetDynamicCondition(const UObject* OwningObject
 	MARK_PROPERTY_DIRTY_UNSAFE(OwningObject, RepIndex);
 #endif
 
-#if UE_WITH_IRIS
 	FPropertyConditionDelegates::FOnPropertyDynamicConditionChanged& Delegate = FPropertyConditionDelegates::GetOnPropertyDynamicConditionChangedDelegate();
 	if (Delegate.IsBound())
 	{
 		Delegate.Broadcast(OwningObject, RepIndex, Condition);
 	}
-#endif
 }
 
 void FRepChangedPropertyTracker::CountBytes(FArchive& Ar) const

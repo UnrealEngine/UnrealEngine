@@ -69,11 +69,9 @@
 #include "PBDRigidsSolver.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
-#endif // UE_WITH_IRIS
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "AutoRTFM.h"
@@ -4949,7 +4947,6 @@ void APlayerController::ReceivedSpectatorClass(TSubclassOf<ASpectatorPawn> Spect
 
 void APlayerController::SetPawn(APawn* InPawn)
 {
-#if UE_WITH_IRIS
 	if (GetLocalRole() == ROLE_Authority && UE::Net::FReplicationSystemUtil::GetNetHandle(this).IsValid())
 	{
 		if (const UReplicationSystem* ReplicationSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
@@ -4968,7 +4965,6 @@ void APlayerController::SetPawn(APawn* InPawn)
 			}
 		}
 	}
-#endif
 
 	if (InPawn == NULL)
 	{
@@ -5244,10 +5240,8 @@ void APlayerController::SetPlayer( UPlayer* InPlayer )
 		{
 			NetConnection->OwningActor = this;
 
-#if UE_WITH_IRIS
 			UpdateOwningNetConnection();
 			UE::Net::FReplicationSystemUtil::UpdateSubObjectGroupMemberships(this);
-#endif // UE_WITH_IRIS
 		}
 	}
 
@@ -6458,21 +6452,16 @@ void APlayerController::IncludeInNetConditionGroup(FName NetGroup)
 	checkf(!NetGroup.IsNone(), TEXT("Invalid netcondition group: NONE"));
 	NetConditionGroups.AddUnique(NetGroup);
 
-#if UE_WITH_IRIS
 	UE::Net::FReplicationSystemUtil::UpdateSubObjectGroupMemberships(this);
-#endif
 }
 
 void APlayerController::RemoveFromNetConditionGroup(FName NetGroup)
 {
 	NetConditionGroups.RemoveSingleSwap(NetGroup);
-#if UE_WITH_IRIS
 	UE::Net::FReplicationSystemUtil::RemoveSubObjectGroupMembership(this, NetGroup);
-#endif
 }
 
 
-#if UE_WITH_IRIS
 void APlayerController::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	using namespace UE::Net;
@@ -6486,7 +6475,6 @@ void APlayerController::OnReplicationStartedForIris(const FOnReplicationStartedP
 	// Enable groups once owner is set!!
 	FReplicationSystemUtil::UpdateSubObjectGroupMemberships(this);
 }
-#endif // UE_WITH_IRIS
 
 void APlayerController::ExecuteAsyncPhysicsCommand(const FAsyncPhysicsTimestamp& AsyncPhysicsTimestamp, UObject* OwningObject, const TFunction<void()>& Command, const bool bEnableResim)
 {

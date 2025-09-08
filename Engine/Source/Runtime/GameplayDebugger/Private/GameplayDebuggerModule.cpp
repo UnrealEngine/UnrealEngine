@@ -14,9 +14,7 @@
 #include "GameplayDebuggerExtension_Spectator.h"
 #include "GameplayDebuggerExtension_HUD.h"
 
-#if UE_WITH_IRIS
 #include "Iris/IrisConfig.h"
-#endif // UE_WITH_IRIS
 
 
 static bool bAutoCreateGameplayDebuggerManager = true;

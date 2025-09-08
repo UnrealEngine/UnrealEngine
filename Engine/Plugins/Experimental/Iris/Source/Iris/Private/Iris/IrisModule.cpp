@@ -7,9 +7,7 @@ class FIrisModule : public IModuleInterface
 private:
 	virtual void StartupModule() override
 	{
-#if UE_WITH_IRIS
 		FModuleManager::Get().LoadModule("IrisCore", ELoadModuleFlags::None);
-#endif
 	}
 };
 

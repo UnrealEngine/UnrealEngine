@@ -15,7 +15,6 @@
 #include "DrawDebugHelpers.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Interfaces/Interface_ActorSubobject.h"
-#if UE_WITH_IRIS
 #include "Engine/NetConnection.h"
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
@@ -24,7 +23,6 @@
 #include "Iris/ReplicationSystem/Conditionals/ReplicationCondition.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
-#endif // UE_WITH_IRIS
 #include "Physics/Experimental/PhysScene_Chaos.h"
 
 /*-----------------------------------------------------------------------------
@@ -474,9 +472,7 @@ void AActor::GatherCurrentMovement()
 			// If RepPhysics has changed value then notify the ReplicationSystem
 			if (bPrevRepPhysics != ReplicatedMovement.bRepPhysics)
 			{
-#if UE_WITH_IRIS
 				UpdateReplicatePhysicsCondition();
-#endif // UE_WITH_IRIS
 				bWasRepMovementModified = true;
 			}
 		}
@@ -617,9 +613,7 @@ void AActor::SetReplicatedComponentNetCondition(const UActorComponent* Replicate
 	{
 		if (NetCondition != ComponentInfo->NetCondition)
 		{
-#if UE_WITH_IRIS
 			UE::Net::FReplicationSystemUtil::SetNetConditionForActorComponent(ReplicatedComponent, NetCondition);
-#endif
 			ComponentInfo->NetCondition = NetCondition;
 		}
 	}
@@ -669,12 +663,10 @@ void AActor::AddComponentForReplication(UActorComponent* Component)
 		Component->ReadyForReplication();
 	}
 
-#if UE_WITH_IRIS
     if (NetCondition != COND_Never)
     {
 		UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
     }
-#endif
 }
 
 void AActor::RemoveReplicatedComponent(UActorComponent* Component)
@@ -683,12 +675,10 @@ void AActor::RemoveReplicatedComponent(UActorComponent* Component)
 	if (Index != INDEX_NONE)
 	{
 		ReplicatedComponentsInfo.RemoveAtSwap(Index);
-#if UE_WITH_IRIS
 		if (HasAuthority())
 		{
 			UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(Component);
 		}
-#endif
 	}
 }
 
@@ -717,12 +707,10 @@ void AActor::AddReplicatedSubObject(UObject* SubObject, ELifetimeCondition NetCo
 	ensureMsgf(Result != FSubObjectRegistry::EResult::NetConditionConflict, TEXT("%s(0x%p) Registered subobject %s (0x%p) again with a different net condition. Active [%s] New [%s]. New condition will be ignored"),
 		*GetName(), this, *SubObject->GetName(), SubObject, *StaticEnum<ELifetimeCondition>()->GetValueAsString(ReplicatedSubObjects.GetNetCondition(SubObject)), *StaticEnum<ELifetimeCondition>()->GetValueAsString(NetCondition));
 
-#if UE_WITH_IRIS
 	if (GetIsReplicated() && (ActorHasBegunPlay != EActorBeginPlayState::HasNotBegunPlay))
 	{
 		UE::Net::FReplicationSystemUtil::StartReplicatingActorSubObject(this, SubObject, NetCondition);
 	}
-#endif
 }
 
 bool AActor::RemoveReplicatedSubObjectFromList(UObject* SubObject)
@@ -737,12 +725,10 @@ bool AActor::RemoveReplicatedSubObjectFromList(UObject* SubObject)
 void AActor::RemoveReplicatedSubObject(UObject* SubObject)
 {
 	const bool bWasRemoved = RemoveReplicatedSubObjectFromList(SubObject);
-#if UE_WITH_IRIS
 	if (bWasRemoved && HasAuthority())
 	{
 		UE::Net::FReplicationSystemUtil::StopReplicatingActorSubObject(this, SubObject);
 	}
-#endif // UE_WITH_IRIS
 }
 
 void AActor::DestroyReplicatedSubObjectOnRemotePeers(UObject* SubObject)
@@ -894,12 +880,10 @@ void AActor::AddActorComponentReplicatedSubObject(UActorComponent* OwnerComponen
 		ensureMsgf(Result != FSubObjectRegistry::EResult::NetConditionConflict, TEXT("%s::%s (0x%p) Registered subobject %s (0x%p) again with a different net condition. Active [%s] New [%s]. New condition will be ignored"),
 			*GetName(), *OwnerComponent->GetName(), OwnerComponent, *SubObject->GetName(), SubObject, *StaticEnum<ELifetimeCondition>()->GetValueAsString(ComponentInfo->SubObjects.GetNetCondition(SubObject)), *StaticEnum<ELifetimeCondition>()->GetValueAsString(NetCondition));
 
-#if UE_WITH_IRIS
 		if (OwnerComponent->GetIsReplicated() && OwnerComponent->HasBegunPlay())
 		{
 			UE::Net::FReplicationSystemUtil::StartReplicatingActorComponentSubObject(OwnerComponent, SubObject, NetCondition);
 		}
-#endif
 	}
 	else
 	{
@@ -936,12 +920,10 @@ void AActor::RemoveActorComponentReplicatedSubObject(UActorComponent* OwnerCompo
 {
 	const bool bWasRemoved = RemoveActorComponentReplicatedSubObjectFromList(OwnerComponent, SubObject);
 	
-#if UE_WITH_IRIS
 	if (bWasRemoved && HasAuthority())
 	{
 		UE::Net::FReplicationSystemUtil::StopReplicatingActorComponentSubObject(OwnerComponent, SubObject);
 	}
-#endif
 }
 
 bool AActor::IsReplicatedSubObjectRegistered(const UObject* SubObject) const
@@ -1033,7 +1015,6 @@ void AActor::OnRep_Owner()
 
 }
 
-#if UE_WITH_IRIS
 void AActor::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
 {
 	using namespace UE::Net;
@@ -1141,11 +1122,9 @@ void AActor::UpdateOwningNetConnection()
 	} while (EveryChildren.Num());
 }
 
-#endif // UE_WITH_IRIS
 
 void AActor::UpdateReplicatePhysicsCondition()
 {
-#if UE_WITH_IRIS
 	using namespace UE::Net;
 
 	const FNetHandle NetHandle = FReplicationSystemUtil::GetNetHandle(this);
@@ -1153,7 +1132,6 @@ void AActor::UpdateReplicatePhysicsCondition()
 	{
 		FReplicationSystemUtil::SetReplicationCondition(NetHandle, EReplicationCondition::ReplicatePhysics, GetReplicatedMovement().bRepPhysics);
 	}
-#endif // UE_WITH_IRIS
 }
 
 bool AActor::CanTriggerResimulation() const

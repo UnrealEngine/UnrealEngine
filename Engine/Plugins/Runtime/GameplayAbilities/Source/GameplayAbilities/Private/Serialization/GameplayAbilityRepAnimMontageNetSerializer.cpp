@@ -4,7 +4,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayAbilityRepAnimMontageNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/AnimMontage.h"
@@ -583,5 +582,4 @@ void FGameplayAbilityRepAnimMontageNetSerializer::FNetSerializerRegistryDelegate
 
 }
 
-#endif // UE_WITH_IRIS
 

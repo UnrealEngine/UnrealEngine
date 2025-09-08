@@ -4,7 +4,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayAbilityTargetingLocationInfoNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Iris/Core/BitTwiddling.h"
@@ -475,4 +474,3 @@ void FGameplayAbilityTargetingLocationInfoNetSerializer::FNetSerializerRegistryD
 
 }
 
-#endif // UE_WITH_IRIS

@@ -82,9 +82,7 @@
 #include "Misc/UObjectToken.h"
 #endif //!(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
-#endif
 
 #if INTEL_ISPC
 
@@ -253,9 +251,7 @@ bool FGeometryCollectionRepData::HasChanged(const FGeometryCollectionRepData& Ba
 	return false;
 }
 
-#if UE_WITH_IRIS
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(GeometryCollectionRepData);
-#endif //  UE_WITH_IRIS
 
 bool FGeometryCollectionRepData::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
@@ -341,9 +337,7 @@ bool  FGeometryCollectionRepStateData::HasChanged(const FGeometryCollectionRepSt
 	return (Version == 0) || (BrokenState != BaseData.BrokenState) || (bIsRootAnchored != BaseData.bIsRootAnchored);
 }
 
-#if UE_WITH_IRIS
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(GeometryCollectionRepStateData);
-#endif //  UE_WITH_IRIS
 
 bool FGeometryCollectionRepStateData::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
@@ -440,9 +434,7 @@ bool FGeometryCollectionRepDynamicData::HasChanged(const FGeometryCollectionRepD
 	return false;
 }
 
-#if UE_WITH_IRIS
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(GeometryCollectionRepDynamicData);
-#endif //  UE_WITH_IRIS
 
 bool FGeometryCollectionRepDynamicData::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
