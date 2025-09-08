@@ -45,6 +45,15 @@ struct FMassActorInstanceFragment : public FMassFragment
 	FActorInstanceHandle Handle;
 };
 
+template<>
+struct TMassFragmentTraits<FMassActorInstanceFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 namespace UE::Mass::Signals
 {
 	/** Signal use when the actor instance handle is set or cleared in the associated fragment. */

@@ -3,25 +3,33 @@
 #pragma once
 
 #include "MassEntityElementTypes.h"
+#include "MassExternalSubsystemTraits.h"
 #include "Subsystems/Subsystem.h"
 
 
 namespace UE::Mass
 {
 	template<typename T>
-	concept CFragment = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassFragment>::Value;
+	using Clean = typename TRemoveReference<T>::Type;
+	
+	template<typename T>
+	concept CFragment = TIsDerivedFrom<Clean<T>, FMassFragment>::Value &&
+		(
+			std::is_trivially_copyable_v<Clean<T>> ||
+			static_cast<bool>(TMassFragmentTraits<Clean<T>>::AuthorAcceptsItsNotTriviallyCopyable)
+		);
+	
+	template<typename T>
+	concept CTag = TIsDerivedFrom<Clean<T>, FMassTag>::Value;
 
 	template<typename T>
-	concept CTag = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassTag>::Value;
+	concept CChunkFragment = TIsDerivedFrom<Clean<T>, FMassChunkFragment>::Value;
 
 	template<typename T>
-	concept CChunkFragment = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassChunkFragment>::Value;
+	concept CSharedFragment = TIsDerivedFrom<Clean<T>, FMassSharedFragment>::Value;
 
 	template<typename T>
-	concept CSharedFragment = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassSharedFragment>::Value;
-
-	template<typename T>
-	concept CConstSharedFragment = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassConstSharedFragment>::Value;
+	concept CConstSharedFragment = TIsDerivedFrom<Clean<T>, FMassConstSharedFragment>::Value;
 
 	template<typename T>
 	concept CNonTag = CFragment<T> || CChunkFragment<T> || CSharedFragment<T> || CConstSharedFragment<T>;
@@ -30,7 +38,7 @@ namespace UE::Mass
 	concept CElement = CNonTag<T> || CTag<T>;
 
 	template<typename T>
-	concept CSubsystem = TIsDerivedFrom<typename TRemoveReference<T>::Type, USubsystem>::Value;
+	concept CSubsystem = TIsDerivedFrom<Clean<T>, USubsystem>::Value;
 
 	namespace Private
 	{

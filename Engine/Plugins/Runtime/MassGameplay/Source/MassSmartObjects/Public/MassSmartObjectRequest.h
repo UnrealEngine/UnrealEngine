@@ -135,6 +135,15 @@ struct FMassSmartObjectWorldLocationRequestFragment : public FMassFragment
 	FGameplayTagQuery ActivityRequirements;
 };
 
+template<>
+struct TMassFragmentTraits<FMassSmartObjectWorldLocationRequestFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 /**
  * Fragment used to build a list potential smart objects to use. Once added to an entity
  * this will be processed by the candidates finder processor to fill a SmartObjectCandidates
@@ -155,6 +164,15 @@ struct FMassSmartObjectLaneLocationRequestFragment : public FMassFragment
 
 	UPROPERTY(Transient)
 	FGameplayTagQuery ActivityRequirements;
+};
+
+template<>
+struct TMassFragmentTraits<FMassSmartObjectLaneLocationRequestFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
 };
 
 /**

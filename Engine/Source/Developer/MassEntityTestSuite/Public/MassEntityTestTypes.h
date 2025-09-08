@@ -81,6 +81,15 @@ struct FTestFragment_Array : public FMassFragment
 	}
 };
 
+template<>
+struct TMassFragmentTraits<FTestFragment_Array> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 USTRUCT()
 struct FFragmentWithSharedPtr : public FMassFragment
 {
@@ -91,6 +100,15 @@ struct FFragmentWithSharedPtr : public FMassFragment
 	FFragmentWithSharedPtr(TSharedPtr<int32>& InData)
 		: Data(InData)
 	{}
+};
+
+template<>
+struct TMassFragmentTraits<FFragmentWithSharedPtr> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
 };
 
 USTRUCT()

@@ -36,7 +36,7 @@ struct TMassExternalSubsystemTraits final
 };
 
 /** 
- * Shared Fragments' traits.
+ * Shared Fragment traits.
  * @see TMassExternalSubsystemTraits
  */
 template <typename T>
@@ -46,5 +46,22 @@ struct TMassSharedFragmentTraits final
 	{
 		GameThreadOnly = false,
 		ThreadSafeWrite = false,
+	};
+};
+
+/** 
+ * Fragment traits.
+ * @see TMassExternalSubsystemTraits
+ */
+template <typename T>
+struct TMassFragmentTraits final
+{
+	enum
+	{
+		// Fragment types are best kept trivially copyable for performance reasons.
+		// To enforce that we test this trait when checking if a given type is a valid fragment type.
+		// This test can be skipped by specifically opting out, which also makes the 
+		// type author's acknowledge that they know and accept that the type contains unorthodox elements.
+		AuthorAcceptsItsNotTriviallyCopyable = false
 	};
 };
