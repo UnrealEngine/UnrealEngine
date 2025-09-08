@@ -4867,6 +4867,17 @@ UMaterialExpressionColorRamp::UMaterialExpressionColorRamp(const FObjectInitiali
 #endif // WITH_EDITOR
 }
 
+void UMaterialExpressionColorRamp::Serialize(FArchive& Ar)
+{
+	TOptional<TGuardValue<TObjectPtr<UCurveLinearColor>>> ColorCurveGuard;
+	if (Ar.IsSaving() && Ar.IsCooking())
+	{
+		ColorCurveGuard.Emplace(ColorCurve, nullptr);
+	}
+
+	Super::Serialize(Ar);
+}
+
 #if WITH_EDITOR
 void UMaterialExpressionColorRamp::HandleCurvePropertyChanged(UCurveBase* Curve, EPropertyChangeType::Type ChangeType)
 {
