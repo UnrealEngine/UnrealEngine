@@ -2,7 +2,6 @@
 
 #include "Serialization/MinimalReplicationTagCountMapReplicationFragment.h"
 
-#if UE_WITH_IRIS
 
 #include "Engine/NetConnection.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
@@ -171,4 +170,3 @@ void FMinimalReplicationTagCountMapReplicationFragment::CallRepNotify(FReplicati
 
 }
 
-#endif

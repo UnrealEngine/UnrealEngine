@@ -2,9 +2,7 @@
 
 #pragma once
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/NetRefHandle.h"
-#endif
 #include "Misc/NetworkGuid.h"
 #include "Misc/TVariant.h"
 #include "Templates/TypeHash.h"
@@ -24,19 +22,13 @@ public:
 	/** Placeholder to represent empty/unknown type. Always considered invalid. */
 	struct FEmptyID {};
 
-#if UE_WITH_IRIS
 	using FVariantType = TVariant<FEmptyID, FNetworkGUID, FNetRefHandle>;
-#else
-	using FVariantType = TVariant<FEmptyID, FNetworkGUID>;
-#endif
 
 	/** Constructs a variant holding an FEmptyID */
 	FNetIDVariant() = default;
 
 	explicit ENGINE_API FNetIDVariant(FNetworkGUID NetGUID);
-#if UE_WITH_IRIS
 	explicit ENGINE_API FNetIDVariant(FNetRefHandle NetRefHandle);
-#endif
 
 	/** Serializes or deserializes the stored ID or handle, suitable for networking */
 	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FNetIDVariant& NetID);
@@ -70,12 +62,10 @@ inline uint32 GetTypeHash(const FNetIDVariant& NetID)
 	{
 		IDHash = GetTypeHash(NetID.GetVariant().Get<FNetworkGUID>());
 	}
-#if UE_WITH_IRIS
 	else if (NetID.GetVariant().IsType<FNetRefHandle>())
 	{
 		IDHash = GetTypeHash(NetID.GetVariant().Get<FNetRefHandle>());
 	}
-#endif
 
 	return HashCombineFast(TypeIndex, IDHash);
 }

@@ -3,7 +3,6 @@
 #include "Iris/Serialization/InstancedStructNetSerializer.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedStructNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "StructUtils/InstancedStruct.h"
 #include "HAL/IConsoleManager.h"
@@ -752,5 +751,4 @@ TRefCountPtr<const FReplicationStateDescriptor> FInstancedStructDescriptorCache:
 
 }
 
-#endif
 

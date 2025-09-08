@@ -16,9 +16,7 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "UObject/UObjectThreadContext.h"
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
-#endif // UE_WITH_IRIS
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AttributeSet)
 
@@ -427,7 +425,6 @@ void UAttributeSet::SetNetAddressable()
 	bNetAddressable = true;
 }
 
-#if UE_WITH_IRIS
 void UAttributeSet::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
 {
 	using namespace UE::Net;
@@ -435,7 +432,6 @@ void UAttributeSet::RegisterReplicationFragments(UE::Net::FFragmentRegistrationC
 	// Build descriptors and allocate PropertyReplicationFragments for this object
 	FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
-#endif // UE_WITH_IRIS
 
 void UAttributeSet::InitFromMetaDataTable(const UDataTable* DataTable)
 {

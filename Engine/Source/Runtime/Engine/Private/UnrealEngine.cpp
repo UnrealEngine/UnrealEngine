@@ -132,10 +132,8 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "AssetCompilingManager.h"
 #include "UObject/UObjectSerializeContext.h"
 
-#if UE_WITH_IRIS
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
-#endif
 
 #include "IUniversalObjectLocatorModule.h"
 
@@ -240,9 +238,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Streaming/StreamingManagerTexture.h"
 #endif
 
-#if UE_WITH_IRIS
 #include "Net/Iris/ReplicationSystem/NetEngineFactories.h"
-#endif
 
 #include "HAL/FileManagerGeneric.h"
 #include "UObject/ReferenceChainSearch.h"
@@ -362,13 +358,11 @@ void FEngineModule::StartupModule()
 
 	UE::Anim::FSkeletonRemappingRegistry::Init();
 
-#if UE_WITH_IRIS
 	FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::ObjectSystemReady,
 	[]
 	{
 		UE::Net::InitEngineNetObjectFactories();
 	});
-#endif
 
 	IUniversalObjectLocatorModule& UolModule = FModuleManager::Get().LoadModuleChecked<IUniversalObjectLocatorModule>("UniversalObjectLocator");
 
@@ -404,9 +398,7 @@ void FEngineModule::ShutdownModule()
 	IPrimitiveComponent::RemoveImplementer(UPrimitiveComponent::StaticClass());
 	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());
 
-#if UE_WITH_IRIS
 	UE::Net::ShutdownEngineNetObjectFactories();
-#endif
 
 #if TRACE_FILTERING_ENABLED
 	FTraceFilter::Destroy();
@@ -14387,7 +14379,6 @@ const FIrisNetDriverConfig* UEngine::GetIrisNetDriverConfig(FName InNetDriverDef
 	 *
 	 */
 
-#if UE_WITH_IRIS
 	// Search for the exact name match
 	if (IrisConfig == nullptr)
 	{
@@ -14415,14 +14406,12 @@ const FIrisNetDriverConfig* UEngine::GetIrisNetDriverConfig(FName InNetDriverDef
 			return Config.NetDriverDefinition.IsNone() ? false : Config.NetDriverDefinition == InNetDriverDefinition;
 		});
 	}
-#endif //#if UE_WITH_IRIS
 
 	return IrisConfig;
 }
 
 bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriverDefinition, FName InNetDriverName) const
 {
-#if UE_WITH_IRIS
 	const FIrisNetDriverConfig* IrisConfig = GetIrisNetDriverConfig(InNetDriverDefinition, InNetDriverName);
 
 	const bool bConfigCanUseIris = IrisConfig && IrisConfig->bCanUseIris;
@@ -14494,9 +14483,6 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 	}
 
 	return bUseIrisRepSystem;
-#else
-	return false;
-#endif //UE_WITH_IRIS
 }
 
 namespace UE::Private
@@ -14638,12 +14624,10 @@ namespace UE::Private
 				const FName DriverName = InNetDriverName.IsNone() ? ReturnVal->GetFName() : InNetDriverName;
 				const bool bInitializeWithIris = Engine->WillNetDriverUseIris(Context, NetDriverDefinition, DriverName);
 
-#if UE_WITH_IRIS
 				if (bInitializeWithIris)
 				{
 					UE::Net::FNetObjectFactoryRegistry::SetFactoryRegistrationAllowed(false);
 				}
-#endif
 
 				ReturnVal->SetNetDriverName(DriverName);
 				ReturnVal->SetNetDriverDefinition(NetDriverDefinition);
@@ -14721,7 +14705,6 @@ namespace UE::Private
 			}
 		}
 
-#if UE_WITH_IRIS
 		auto IsAnyNetDriverUsingIris = []()
 		{
 			const TIndirectArray<FWorldContext>& Worlds = GEngine->GetWorldContexts();
@@ -14742,7 +14725,6 @@ namespace UE::Private
 		{
 			UE::Net::FNetObjectFactoryRegistry::SetFactoryRegistrationAllowed(true);
 		}
-#endif // UE_WITH_IRIS
 	}
 } // end namespace UE::Private
 

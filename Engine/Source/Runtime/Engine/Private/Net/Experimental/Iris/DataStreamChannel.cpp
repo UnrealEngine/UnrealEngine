@@ -6,7 +6,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataStreamChannel)
 
-#if UE_WITH_IRIS
 // IWYU pragma: begin_keep
 #include "Engine/NetConnection.h"
 #include "Iris/IrisConfig.h"
@@ -30,7 +29,6 @@
 #include "PacketHandler.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 // IWYU pragma: end_keep
-#endif // UE_WITH_IRIS
 
 namespace UE::Net::Private
 {
@@ -64,7 +62,6 @@ void UDataStreamChannel::InitDataStreamManager()
 {
 	check(Connection);
 
-#if UE_WITH_IRIS
 	if (UReplicationSystem* ReplicationSystem = Connection->Driver->GetReplicationSystem())
 	{
 		DataStreamManager = NewObject<UDataStreamManager>();
@@ -78,7 +75,6 @@ void UDataStreamChannel::InitDataStreamManager()
 	{
 		bIsReadyToHandshake = 0U;
 	}
-#endif
 }
 
 void UDataStreamChannel::Init(UNetConnection* InConnection, int32 InChIndex, EChannelCreateFlags CreateFlags)
@@ -94,7 +90,6 @@ void UDataStreamChannel::ReInit()
 
 bool UDataStreamChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseReason)
 {
-#if UE_WITH_IRIS
 	if (IsValid(DataStreamManager))
 	{
 		DataStreamManager->Deinit();
@@ -103,14 +98,12 @@ bool UDataStreamChannel::CleanUp(const bool bForDestroy, EChannelCloseReason Clo
 	}
 
 	WriteRecords.Reset();
-#endif // UE_WITH_IRIS
 
 	return Super::CleanUp(bForDestroy, CloseReason);
 }
 
 void UDataStreamChannel::ReceivedBunch(FInBunch& Bunch)
 {
-#if UE_WITH_IRIS
 	using namespace UE::Net;
 
 	IRIS_PROFILER_SCOPE(UDataStreamChannel_ReceivedBunch);
@@ -161,12 +154,10 @@ void UDataStreamChannel::ReceivedBunch(FInBunch& Bunch)
 		Bunch.SetError();
 	}
 
-#endif // UE_WITH_IRIS
 }
 
 void UDataStreamChannel::SendOpenBunch()
 {
-#if UE_WITH_IRIS
 
 	// We send this only once
 	if (!bHandshakeSent && NumOutRec == 0)
@@ -190,12 +181,10 @@ void UDataStreamChannel::SendOpenBunch()
 		}
 	}
 
-#endif // UE_WITH_IRIS
 }
 
 void UDataStreamChannel::PostTickDispatch()
 {
-#if UE_WITH_IRIS
 	using namespace UE::Net;
 
 	if (!Connection->Driver->IsUsingIrisReplication() || !bHandshakeComplete)
@@ -223,12 +212,10 @@ void UDataStreamChannel::PostTickDispatch()
 
 	WriteData(EDataStreamWriteMode::PostTickDispatch);
 
-#endif
 }
 
 void UDataStreamChannel::Tick()
 {
-#if UE_WITH_IRIS
 	using namespace UE::Net;
 
 	if (!Connection->Driver->IsUsingIrisReplication() || !bIsReadyToHandshake)
@@ -263,12 +250,10 @@ void UDataStreamChannel::Tick()
 
 	WriteData(EDataStreamWriteMode::Full);
 
-#endif
 }
 
 void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 {
-#if UE_WITH_IRIS
 	using namespace UE::Net;
 
 	// Limit the amount of bits to minimum of a bunch and our buffer. NetBitStreamWriter requires the number of bytes to be a multiple of 4.
@@ -437,7 +422,6 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		Connection->FlushNet();	
 	}
 
-#endif // UE_WITH_IRIS
 }
 
 bool UDataStreamChannel::CanStopTicking() const
@@ -452,7 +436,6 @@ FString UDataStreamChannel::Describe()
 
 void UDataStreamChannel::ReceivedAck(int32 PacketId)
 {
-#if UE_WITH_IRIS
 
 	if (!bHandshakeComplete)
 	{
@@ -470,12 +453,10 @@ void UDataStreamChannel::ReceivedAck(int32 PacketId)
 		WriteRecords.Pop();
 	}
 
-#endif // UE_WITH_IRIS
 }
 
 void UDataStreamChannel::ReceivedNak(int32 PacketId)
 {
-#if UE_WITH_IRIS
 
 	if (!bHandshakeComplete)
 	{
@@ -492,20 +473,17 @@ void UDataStreamChannel::ReceivedNak(int32 PacketId)
 		WriteRecords.Pop();
 	}
 
-#endif // UE_WITH_IRIS
 }
 
 // Some DataStreams require perfect acking. If the ack sequence window is full we would get NAKs for packets thay may have been received.
 bool UDataStreamChannel::IsPacketWindowFull() const
 {
-#if UE_WITH_IRIS
 	const uint32 IrisPacketSequenceSafetyMarginUnsigned = static_cast<uint32>(FPlatformMath::Max(0, UE::Net::Private::IrisPacketSequenceSafetyMargin));
 	if (Connection->IsPacketSequenceWindowFull(IrisPacketSequenceSafetyMarginUnsigned))
 	{
 		UE_LOG(LogIris, Verbose, TEXT("Packet window full."));
 		return true;
 	}
-#endif // UE_WITH_IRIS
 
 	return WriteRecords.Count() >= WriteRecords.AllocatedCapacity();
 }
@@ -513,12 +491,10 @@ bool UDataStreamChannel::IsPacketWindowFull() const
 void UDataStreamChannel::AddReferencedObjects(UObject* Object, FReferenceCollector& Collector)
 {
 	UDataStreamChannel* Channel = CastChecked<UDataStreamChannel>(Object);
-#if UE_WITH_IRIS
 	if (Channel->DataStreamManager)
 	{
 		Collector.AddReferencedObject(Channel->DataStreamManager);
 	}
-#endif
 
 	Super::AddReferencedObjects(Channel, Collector);
 }
@@ -539,12 +515,10 @@ void UDataStreamChannel::AppendMustBeMappedGuids(FOutBunch* Bunch)
 
 bool UDataStreamChannel::HasAcknowledgedAllReliableData() const
 {
-#if UE_WITH_IRIS
 	if (DataStreamManager)
 	{
 		return DataStreamManager->HasAcknowledgedAllReliableData();
 	}
-#endif
 
 	return true;
 }

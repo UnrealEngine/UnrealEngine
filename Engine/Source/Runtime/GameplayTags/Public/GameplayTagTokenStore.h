@@ -3,8 +3,6 @@
 #pragma once
 #include "CoreMinimal.h"
 
-// NetTokenExports is still an experimental feature that depends on Iris code.
-#if UE_WITH_IRIS
 
 #include "Iris/ReplicationSystem/NameTokenStore.h"
 
@@ -35,4 +33,3 @@ private:
 };
 
 }
-#endif // UE_WITH_IRIS

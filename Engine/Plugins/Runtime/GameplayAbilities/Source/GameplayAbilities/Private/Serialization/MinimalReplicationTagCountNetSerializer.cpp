@@ -6,7 +6,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MinimalReplicationTagCountNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "GameplayEffectTypes.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
@@ -282,4 +281,3 @@ void FMinimalReplicationTagCountMapNetSerializer::FNetSerializerRegistryDelegate
 
 }
 
-#endif

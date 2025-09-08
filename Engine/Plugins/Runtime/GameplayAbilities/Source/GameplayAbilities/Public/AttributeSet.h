@@ -258,10 +258,8 @@ public:
 	UE_API virtual void PreNetReceive() override;
 	UE_API virtual void PostNetReceive() override;
 
-#if UE_WITH_IRIS
 	/** Register all replication fragments */
 	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
-#endif // UE_WITH_IRIS
 protected:
 	/** Is this attribute set safe to ID over the network by name?  */
 	uint32 bNetAddressable : 1;

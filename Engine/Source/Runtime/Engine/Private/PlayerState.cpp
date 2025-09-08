@@ -7,11 +7,9 @@
 #include "Net/OnlineEngineInterface.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/Core/PushModel/PushModel.h"
-#if UE_WITH_IRIS
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizer.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerState)
 

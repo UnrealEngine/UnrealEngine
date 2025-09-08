@@ -145,10 +145,8 @@ struct FDoRepLifetimeParams
 	/** Whether or not this property uses Push Model. See PushModel.h */
 	bool bIsPushBased = false;
 
-#if UE_WITH_IRIS
 	/** Function to create and register a ReplicationFragment for the property */
 	UE::Net::CreateAndRegisterReplicationFragmentFunc CreateAndRegisterReplicationFragmentFunction = nullptr;
-#endif
 
 };
 
@@ -378,7 +376,6 @@ struct CGetFastArrayCreateReplicationFragmentFuncable
 	auto Requires(T* FastArray) -> decltype(FastArray->GetFastArrayCreateReplicationFragmentFunction());
 };
 
-#if UE_WITH_IRIS
 template<typename T>
 inline typename TEnableIf<TModels_V<CGetFastArrayCreateReplicationFragmentFuncable, T>, const FDoRepLifetimeParams>::Type FixupParams(const FDoRepLifetimeParams& Params)
 {
@@ -392,7 +389,6 @@ inline typename TEnableIf<TModels_V<CGetFastArrayCreateReplicationFragmentFuncab
 	NewParams.CreateAndRegisterReplicationFragmentFunction = T::GetFastArrayCreateReplicationFragmentFunction();
 	return NewParams;
 }
-#endif
 
 template<typename T>
 inline typename TEnableIf<!TModels_V<CGetFastArrayCreateReplicationFragmentFuncable, T>, const FDoRepLifetimeParams&>::Type FixupParams(const FDoRepLifetimeParams& Params)

@@ -4,9 +4,7 @@
 #include "Engine/Channel.h"
 #include "Engine/NetConnection.h"
 #include "Engine/Engine.h"
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
-#endif // UE_WITH_IRIS
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OnlineBeacon)
 
@@ -98,7 +96,6 @@ void AOnlineBeacon::OnActorChannelOpen(FInBunch& Bunch, UNetConnection* Connecti
 	Connection->OwningActor = this;
 	Super::OnActorChannelOpen(Bunch, Connection);
 
-#if UE_WITH_IRIS
 	{
 		// Enable replication
 		if (UReplicationSystem* ReplicationSystem = Connection->Driver->GetReplicationSystem())
@@ -106,7 +103,6 @@ void AOnlineBeacon::OnActorChannelOpen(FInBunch& Bunch, UNetConnection* Connecti
 			ReplicationSystem->SetReplicationEnabledForConnection(Connection->GetConnectionHandle().GetParentConnectionId(), true);
 		}
 	}
-#endif // UE_WITH_IRIS
 }
 
 bool AOnlineBeacon::IsRelevancyOwnerFor(const AActor* ReplicatedActor, const AActor* ActorOwner, const AActor* ConnectionActor) const

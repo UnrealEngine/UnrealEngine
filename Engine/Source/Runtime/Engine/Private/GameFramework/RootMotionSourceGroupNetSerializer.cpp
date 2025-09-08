@@ -4,7 +4,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RootMotionSourceGroupNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "GameFramework/RootMotionSource.h"
 #include "HAL/PlatformMemory.h"
@@ -562,4 +561,3 @@ void FRootMotionSourceGroupNetSerializer::FNetSerializerRegistryDelegates::OnLoa
 
 }
 
-#endif

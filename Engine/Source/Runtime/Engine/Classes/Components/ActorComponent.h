@@ -744,7 +744,6 @@ public:
 	/** Allows components to wait on outstanding tasks prior to sending EOF update data. Executed on Game Thread and may await tasks. */
 	virtual void OnPreEndOfFrameSync() {}
 
-#if UE_WITH_IRIS
 	/** Register all replication fragments */
 	ENGINE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 	
@@ -768,14 +767,11 @@ public:
 	/** Tell component to end replication, should not be called explicitly. */
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnStopReplicationForIris instead.")
 	ENGINE_API virtual void EndReplication();
-#endif // UE_WITH_IRIS
 
 private:
 
-#if UE_WITH_IRIS
 	//ENGINE_API static void StartReplicatingForIris(UActorComponent* ActorComponent);
 	//ENGINE_API static void StopReplicatingForIris(UActorComponent* ActorComponent);
-#endif
 
 	/** If WorldPrivate isn't set this will determine the world from outers */
 	ENGINE_API UWorld* GetWorld_Uncached() const;

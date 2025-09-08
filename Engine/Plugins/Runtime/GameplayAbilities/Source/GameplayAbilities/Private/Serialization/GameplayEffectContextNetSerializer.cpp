@@ -5,7 +5,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayEffectContextNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "Engine/HitResult.h"
 #include "GameplayEffectTypes.h"
@@ -603,7 +602,6 @@ void FGameplayEffectContextNetSerializer::FNetSerializerRegistryDelegates::OnPos
 
 }
 
-#endif // UE_WITH_IRIS
 
 void FGameplayEffectContextAccessorForNetSerializer::CopyReplicatedFieldsFrom(const FGameplayEffectContextAccessorForNetSerializer& GE)
 {

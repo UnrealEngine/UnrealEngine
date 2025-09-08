@@ -4,7 +4,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterNetworkSerializationPackedBitsNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "GameFramework/CharacterNetworkSerializationPackedBitsNetSerializer.h"
 #include "EngineLogs.h"
@@ -319,4 +318,3 @@ void FCharacterNetworkSerializationPackedBitsNetSerializer::FNetSerializerRegist
 
 }
 
-#endif // UE_WITH_IRIS

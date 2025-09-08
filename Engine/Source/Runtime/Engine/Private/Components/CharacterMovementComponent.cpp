@@ -28,11 +28,9 @@
 #include "PBDRigidsSolver.h"
 #include "Engine/NetworkObjectList.h"
 #include "Net/PerfCountersHelpers.h"
-#if UE_WITH_IRIS
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMovementComponent)
 
@@ -8978,7 +8976,6 @@ void UCharacterMovementComponent::ReplicateMoveToServer(float DeltaTime, const F
 	ClientData->PendingMove = NULL;
 }
 
-#if UE_WITH_IRIS
 namespace UE::Private
 {
 
@@ -9017,7 +9014,6 @@ static UIrisObjectReferencePackageMap* GetIrisPackageMapToReadReferences(const U
 }
 
 }
-#endif
 
 void UCharacterMovementComponent::CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove, const FSavedMove_Character* OldMove)
 {
@@ -9033,13 +9029,11 @@ void UCharacterMovementComponent::CallServerMovePacked(const FSavedMove_Characte
 	static FCharacterServerMovePackedBits PackedBits;
 	UNetConnection* NetConnection = CharacterOwner->GetNetConnection();	
 
-#if UE_WITH_IRIS
 	if (UPackageMap* PackageMap = UE::Private::GetIrisPackageMapToCaptureReferences(NetConnection, PackedBits))
 	{
 		ServerMoveBitWriter.PackageMap = PackageMap;
 	}
 	else
-#endif
 	{
 		// Extract the net package map used for serializing object references.
 		ServerMoveBitWriter.PackageMap = NetConnection ? ToRawPtr(NetConnection->PackageMap) : nullptr;
@@ -9777,13 +9771,11 @@ void UCharacterMovementComponent::ServerMovePacked_ServerReceive(const FCharacte
 	// Reuse bit reader to avoid allocating memory each time.
 	ServerMoveBitReader.SetData((uint8*)PackedBits.DataBits.GetData(), NumBits);
 
-#if UE_WITH_IRIS
 	if (UIrisObjectReferencePackageMap* PackageMap = UE::Private::GetIrisPackageMapToReadReferences(CharacterOwner->GetNetConnection(), PackedBits))
 	{
 		ServerMoveBitReader.PackageMap = PackageMap;
 	}
 	else
-#endif
 	{
 		ServerMoveBitReader.PackageMap = PackedBits.GetPackageMap();
 	}
@@ -10647,13 +10639,11 @@ void UCharacterMovementComponent::MoveResponsePacked_ClientReceive(const FCharac
 	// Reuse bit reader to avoid allocating memory each time.
 	MoveResponseBitReader.SetData((uint8*)PackedBits.DataBits.GetData(), NumBits);
 
-#if UE_WITH_IRIS
 	if (UPackageMap* PackageMap = UE::Private::GetIrisPackageMapToReadReferences(CharacterOwner->GetNetConnection(), PackedBits))
 	{
 		MoveResponseBitReader.PackageMap = PackageMap;
 	}
 	else
-#endif
 	{
 		MoveResponseBitReader.PackageMap = PackedBits.GetPackageMap();
 	}
@@ -10692,13 +10682,11 @@ void UCharacterMovementComponent::ServerSendMoveResponse(const FClientAdjustment
 	UNetConnection* NetConnection = CharacterOwner->GetNetConnection();	
 
 	// Extract the net package map used for serializing object references.
-#if UE_WITH_IRIS
 	if (UPackageMap* PackageMap = UE::Private::GetIrisPackageMapToCaptureReferences(NetConnection, PackedBits))	
 	{
 		MoveResponseBitWriter.PackageMap = PackageMap;
 	}
 	else
-#endif
 	{
 		MoveResponseBitWriter.PackageMap = NetConnection ? ToRawPtr(NetConnection->PackageMap) : nullptr;
 	}

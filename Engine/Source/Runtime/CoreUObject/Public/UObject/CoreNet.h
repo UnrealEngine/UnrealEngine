@@ -50,11 +50,9 @@ namespace UE::Net
 {
 	struct FNetResult;
 
-#if UE_WITH_IRIS
 	class FReplicationFragment;
 	struct FReplicationStateDescriptor;
 	typedef FReplicationFragment* (*CreateAndRegisterReplicationFragmentFunc)(UObject* Owner, const FReplicationStateDescriptor* Descriptor, FFragmentRegistrationContext& Context);
-#endif
 	
 	class FNetTokenExportContext;
 	class FNetTokenResolveContext;
@@ -306,9 +304,7 @@ public:
 	ELifetimeCondition Condition;
 	ELifetimeRepNotifyCondition RepNotifyCondition;
 	bool bIsPushBased;
-#if UE_WITH_IRIS
 	UE::Net::CreateAndRegisterReplicationFragmentFunc CreateAndRegisterReplicationFragmentFunction = nullptr;
-#endif
 
 	FLifetimeProperty()
 		: RepIndex(0)
@@ -344,9 +340,7 @@ public:
 			check(Condition == Other.Condition);
 			check(RepNotifyCondition == Other.RepNotifyCondition);
 			check(bIsPushBased == Other.bIsPushBased);
-#if UE_WITH_IRIS
 			check(CreateAndRegisterReplicationFragmentFunction == Other.CreateAndRegisterReplicationFragmentFunction);
-#endif
 			return true;
 		}
 

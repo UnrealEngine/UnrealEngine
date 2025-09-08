@@ -135,10 +135,8 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Streaming/AsyncRegisterLevelContext.h"
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
-#endif // UE_WITH_IRIS
 
 #include "ChaosSolversModule.h"
 #include "HAL/LowLevelMemStats.h"
@@ -8728,11 +8726,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 				if (AGameModeBase* GameMode = LoadedWorld->GetAuthGameMode())
 				{
 					const EReplicationSystem LoadedGameModeRepSystem = GameMode->GetGameNetDriverReplicationSystem();
-#if UE_WITH_IRIS
 					const EReplicationSystem IrisCmdlineRepSystem = UE::Net::GetUseIrisReplicationCmdlineValue();
-#else
-					const EReplicationSystem IrisCmdlineRepSystem = EReplicationSystem::Default;
-#endif
 
 					const bool bIsNetDriverCompatible = LoadedGameModeRepSystem == EReplicationSystem::Default || 
 														IrisCmdlineRepSystem != EReplicationSystem::Default ||

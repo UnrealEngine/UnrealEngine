@@ -14,13 +14,11 @@
 
 #define UE_API GAMEPLAYABILITIES_API
 
-#if UE_WITH_IRIS
 struct FMinimalGameplayCueReplicationProxyForNetSerializer;
 namespace UE::Net
 {
 	class FMinimalGameplayCueReplicationProxyReplicationFragment;
 }
-#endif
 
 /** Interface for actors that wish to handle GameplayCue events from GameplayEffects. Native only because blueprints can't implement interfaces with native functions */
 UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
@@ -237,10 +235,8 @@ struct FMinimalGameplayCueReplicationProxy
 	bool operator!=(const FActiveGameplayCueContainer& Other) const { return !(*this == Other); }
 
 private:
-#if UE_WITH_IRIS
 	friend FMinimalGameplayCueReplicationProxyForNetSerializer;
 	friend UE::Net::FMinimalGameplayCueReplicationProxyReplicationFragment;
-#endif
 
 	enum { NumInlineTags = 16 };
 

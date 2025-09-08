@@ -11,12 +11,10 @@ FNetIDVariant::FNetIDVariant(FNetworkGUID NetGUID)
 {
 }
 
-#if UE_WITH_IRIS
 FNetIDVariant::FNetIDVariant(FNetRefHandle NetRefHandle)
 	: Variant(TInPlaceType<FNetRefHandle>(), NetRefHandle)
 {
 }
-#endif
 
 bool FNetIDVariant::operator==(const FNetIDVariant& RHS) const
 {
@@ -29,12 +27,10 @@ bool FNetIDVariant::operator==(const FNetIDVariant& RHS) const
 	{
 		return Variant.Get<FNetworkGUID>() == RHS.Variant.Get<FNetworkGUID>();
 	}
-#if UE_WITH_IRIS
 	else if (Variant.IsType<FNetRefHandle>())
 	{
 		return Variant.Get<FNetRefHandle>() == RHS.Variant.Get<FNetRefHandle>();
 	}
-#endif
 
 	return true;
 }
@@ -46,13 +42,11 @@ bool FNetIDVariant::IsValid() const
 		return Variant.Get<FNetworkGUID>().IsValid();
 	}
 	else
-#if UE_WITH_IRIS
 	if (Variant.IsType<FNetRefHandle>())
 	{
 		return Variant.Get<FNetRefHandle>().IsValid();
 	}
 	else
-#endif
 	{
 		return false;
 	}
@@ -60,11 +54,7 @@ bool FNetIDVariant::IsValid() const
 
 FArchive& operator<<(FArchive& Ar, FNetIDVariant& NetID)
 {
-#if UE_WITH_IRIS
 	constexpr SIZE_T ExpectedSize = 3;
-#else
-	constexpr SIZE_T ExpectedSize = 2;
-#endif
 	static_assert(TVariantSize_V<FNetIDVariant::FVariantType> == ExpectedSize, "FNetIDVariant variant size changed, potential serialization incompatibility.");
 
 	uint32 TypeIndex = static_cast<uint32>(NetID.Variant.GetIndex());
@@ -78,13 +68,11 @@ FArchive& operator<<(FArchive& Ar, FNetIDVariant& NetID)
 			FNetworkGUID WriteGUID = NetID.Variant.Get<FNetworkGUID>();
 			Ar << WriteGUID;
 		}
-#if UE_WITH_IRIS
 		else if (NetID.Variant.IsType<FNetRefHandle>())
 		{
 			FNetRefHandle WriteHandle = NetID.Variant.Get<FNetRefHandle>();
 			Ar << WriteHandle;
 		}
-#endif
 	}
 	else
 	{
@@ -94,14 +82,12 @@ FArchive& operator<<(FArchive& Ar, FNetIDVariant& NetID)
 			Ar << ReadGUID;
 			NetID.Variant.Set<FNetworkGUID>(ReadGUID);
 		}
-#if UE_WITH_IRIS
 		else if (TypeIndex == FNetIDVariant::FVariantType::IndexOfType<FNetRefHandle>())
 		{
 			FNetRefHandle ReadRefHandle;
 			Ar << ReadRefHandle;
 			NetID.Variant.Set<FNetRefHandle>(ReadRefHandle);
 		}
-#endif
 		else if(TypeIndex == FNetIDVariant::FVariantType::IndexOfType<FNetIDVariant::FEmptyID>())
 		{
 			NetID.Variant = FNetIDVariant::FVariantType();
@@ -123,12 +109,10 @@ FString FNetIDVariant::ToString() const
 	{
 		return Variant.Get<FNetworkGUID>().ToString();
 	}
-#if UE_WITH_IRIS
 	else if (Variant.IsType<FNetRefHandle>())
 	{
 		return Variant.Get<FNetRefHandle>().ToString();
 	}
-#endif
 	return FString(TEXT("Invalid"));
 }
 
