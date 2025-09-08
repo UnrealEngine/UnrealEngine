@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using UnrealBuildBase;
 
@@ -13,11 +16,6 @@ namespace UnrealBuildTool
 	/// </summary>
 	static class FileMetadataPrefetch
 	{
-		/// <summary>
-		/// Queue for tasks added to the thread pool
-		/// </summary>
-		static ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue();
-
 		/// <summary>
 		/// Used to cancel any queued tasks
 		/// </summary>
@@ -31,58 +29,60 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of all the directory trees that have been queued up, to save adding any more than once.
 		/// </summary>
-		static HashSet<DirectoryReference> QueuedDirectories = new HashSet<DirectoryReference>();
+		static ConcurrentDictionary<DirectoryReference, Lazy<Task>> QueuedDirectories = new();
 
 		/// <summary>
 		/// Enqueue the engine directory for prefetching
 		/// </summary>
-		public static void QueueEngineDirectory()
+		public static Task QueueEngineDirectory()
 		{
-			lock (QueuedDirectories)
+			return QueuedDirectories.GetOrAdd(Unreal.EngineDirectory, new Lazy<Task>(() =>
 			{
-				if (QueuedDirectories.Add(Unreal.EngineDirectory))
+				return Task.Run(() =>
 				{
-					Enqueue(() => ScanEngineDirectory());
-				}
-			}
+					//using var _ = Timeline.ScopeEvent("PrefetchEngineDir");
+					ParallelQueue queue = new();
+					queue.Enqueue(() => ScanEngineDirectory(queue));
+					queue.Drain();
+				});
+			})).Value;
 		}
 
 		/// <summary>
 		/// Enqueue a project directory for prefetching
 		/// </summary>
 		/// <param name="ProjectDirectory">The project directory to prefetch</param>
-		public static void QueueProjectDirectory(DirectoryReference ProjectDirectory)
+		public static Task QueueProjectDirectory(DirectoryReference ProjectDirectory)
 		{
-			lock (QueuedDirectories)
+			return QueuedDirectories.GetOrAdd(ProjectDirectory, new Lazy<Task>(() =>
 			{
-				if (QueuedDirectories.Add(ProjectDirectory))
+				return Task.Run(() =>
 				{
-					Enqueue(() => ScanProjectDirectory(DirectoryItem.GetItemByDirectoryReference(ProjectDirectory)));
-				}
-			}
+					//using var _ = Timeline.ScopeEvent("PrefetchProjectDir");
+					ParallelQueue queue = new();
+					queue.Enqueue(() => ScanProjectDirectory(queue, DirectoryItem.GetItemByDirectoryReference(ProjectDirectory)));
+					queue.Drain();
+				});
+			})).Value;
 		}
 
 		/// <summary>
 		/// Enqueue a directory tree for prefetching
 		/// </summary>
-		/// <param name="Directory">Directory to start searching from</param>
-		public static void QueueDirectoryTree(DirectoryReference Directory)
+		/// <param name="Directories">Directory to start searching from</param>
+		public static Task QueueDirectoryTrees(IEnumerable<DirectoryReference?> Directories)
 		{
-			lock (QueuedDirectories)
+			return Task.Run(() =>
 			{
-				if (QueuedDirectories.Add(Directory))
+				//using var _ = Timeline.ScopeEvent("PrefetchDir");
+				ParallelQueue queue = new();
+				foreach (DirectoryReference? dir in Directories)
 				{
-					Enqueue(() => ScanDirectoryTree(DirectoryItem.GetItemByDirectoryReference(Directory)));
+					if (dir != null)
+						queue.Enqueue(() => ScanDirectoryTree(queue, DirectoryItem.GetItemByDirectoryReference(dir)));
 				}
-			}
-		}
-
-		/// <summary>
-		/// Wait for the prefetcher to complete all reqeusted tasks
-		/// </summary>
-		public static void Wait()
-		{
-			Queue.Wait();
+				queue.Drain();
+			});
 		}
 
 		/// <summary>
@@ -90,29 +90,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void Stop()
 		{
-			CancelSource.Cancel();
-			Queue.Wait();
-		}
-
-		/// <summary>
-		/// Enqueue a task which checks for the cancellation token first
-		/// </summary>
-		/// <param name="Action">Action to enqueue</param>
-		static void Enqueue(System.Action Action)
-		{
-			Queue.Enqueue(() =>
+			foreach (var  directory in QueuedDirectories.Values)
 			{
-				if (!CancelToken.IsCancellationRequested)
-				{
-					Action();
-				}
-			});
+				directory.Value.Wait();
+			}
+			QueuedDirectories.Clear();
 		}
 
 		/// <summary>
 		/// Scans the engine directory, adding tasks for subdirectories
 		/// </summary>
-		static void ScanEngineDirectory()
+		static void ScanEngineDirectory(ParallelQueue queue)
 		{
 			foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory))
 			{
@@ -120,27 +108,28 @@ namespace UnrealBuildTool
 				BaseDirectory.CacheDirectories();
 
 				DirectoryItem BasePluginsDirectory = DirectoryItem.Combine(BaseDirectory, "Plugins");
-				Enqueue(() => ScanPluginFolder(BasePluginsDirectory));
+				queue.Enqueue(() => ScanPluginFolder(queue, BasePluginsDirectory));
 
 				DirectoryItem BaseSourceDirectory = DirectoryItem.Combine(BaseDirectory, "Source");
 				BaseSourceDirectory.CacheDirectories();
 
 				DirectoryItem BaseSourceRuntimeDirectory = DirectoryItem.Combine(BaseSourceDirectory, "Runtime");
-				Enqueue(() => ScanDirectoryTree(BaseSourceRuntimeDirectory));
+				queue.Enqueue(() => ScanDirectoryTree(queue, BaseSourceRuntimeDirectory));
 
 				DirectoryItem BaseSourceDeveloperDirectory = DirectoryItem.Combine(BaseSourceDirectory, "Developer");
-				Enqueue(() => ScanDirectoryTree(BaseSourceDeveloperDirectory));
+				queue.Enqueue(() => ScanDirectoryTree(queue, BaseSourceDeveloperDirectory));
 
 				DirectoryItem BaseSourceEditorDirectory = DirectoryItem.Combine(BaseSourceDirectory, "Editor");
-				Enqueue(() => ScanDirectoryTree(BaseSourceEditorDirectory));
+				queue.Enqueue(() => ScanDirectoryTree(queue, BaseSourceEditorDirectory));
 			}
 		}
 
 		/// <summary>
 		/// Scans a project directory, adding tasks for subdirectories
 		/// </summary>
+		/// <param name="queue">The project directory to search</param>
 		/// <param name="ProjectDirectory">The project directory to search</param>
-		static void ScanProjectDirectory(DirectoryItem ProjectDirectory)
+		static void ScanProjectDirectory(ParallelQueue queue, DirectoryItem ProjectDirectory)
 		{
 			foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(ProjectDirectory.Location))
 			{
@@ -148,18 +137,19 @@ namespace UnrealBuildTool
 				BaseDirectory.CacheDirectories();
 
 				DirectoryItem BasePluginsDirectory = DirectoryItem.Combine(BaseDirectory, "Plugins");
-				Enqueue(() => ScanPluginFolder(BasePluginsDirectory));
+				queue.Enqueue(() => ScanPluginFolder(queue, BasePluginsDirectory));
 
 				DirectoryItem BaseSourceDirectory = DirectoryItem.Combine(BaseDirectory, "Source");
-				Enqueue(() => ScanDirectoryTree(BaseSourceDirectory));
+				queue.Enqueue(() => ScanDirectoryTree(queue, BaseSourceDirectory));
 			}
 		}
 
 		/// <summary>
 		/// Scans a plugin parent directory, adding tasks for subdirectories
 		/// </summary>
+		/// <param name="queue">Root of the directory tree</param>
 		/// <param name="Directory">The directory which may contain plugin directories</param>
-		static void ScanPluginFolder(DirectoryItem Directory)
+		static void ScanPluginFolder(ParallelQueue queue, DirectoryItem Directory)
 		{
 			if (CancelToken.IsCancellationRequested || Directory.TryGetFile(".ubtignore", out FileItem? _))
 			{
@@ -170,11 +160,11 @@ namespace UnrealBuildTool
 			{
 				if (SubDirectory.EnumerateFiles().Any((fi) => fi.HasExtension(".uplugin")))
 				{
-					Enqueue(() => ScanDirectoryTree(DirectoryItem.Combine(SubDirectory, "Source")));
+					queue.Enqueue(() => ScanDirectoryTree(queue, DirectoryItem.Combine(SubDirectory, "Source")));
 				}
 				else if (!SubDirectory.TryGetFile(".ubtignore", out FileItem? OutFile))
 				{
-					Enqueue(() => ScanPluginFolder(SubDirectory));
+					queue.Enqueue(() => ScanPluginFolder(queue, SubDirectory));
 				}
 			}
 		}
@@ -182,8 +172,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Scans an arbitrary directory tree
 		/// </summary>
+		/// <param name="queue">Root of the directory tree</param>
 		/// <param name="Directory">Root of the directory tree</param>
-		static void ScanDirectoryTree(DirectoryItem Directory)
+		static void ScanDirectoryTree(ParallelQueue queue, DirectoryItem Directory)
 		{
 			if (CancelToken.IsCancellationRequested || Directory.TryGetFile(".ubtignore", out FileItem? _))
 			{
@@ -192,7 +183,7 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryItem SubDirectory in Directory.EnumerateDirectories())
 			{
-				Enqueue(() => ScanDirectoryTree(SubDirectory));
+				queue.Enqueue(() => ScanDirectoryTree(queue, SubDirectory));
 			}
 		}
 	}

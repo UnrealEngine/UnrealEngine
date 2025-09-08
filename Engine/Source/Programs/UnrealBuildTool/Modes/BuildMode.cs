@@ -224,7 +224,7 @@ namespace UnrealBuildTool
 						if (TargetDesc.ProjectFile != null)
 						{
 							DirectoryReference ProjectDirectory = TargetDesc.ProjectFile.Directory;
-							FileMetadataPrefetch.QueueProjectDirectory(ProjectDirectory);
+							Task task = FileMetadataPrefetch.QueueProjectDirectory(ProjectDirectory);
 							ProjectDirs.Add(ProjectDirectory);
 						}
 

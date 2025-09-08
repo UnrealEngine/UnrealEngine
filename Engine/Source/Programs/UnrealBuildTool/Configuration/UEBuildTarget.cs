@@ -2511,6 +2511,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public async Task<TargetMakefile> BuildAsync(BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, TargetDescriptor TargetDescriptor, ILogger Logger, bool bInitOnly = false)
 		{
+			await Task.CompletedTask;
+
 			CppConfiguration CppConfiguration = GetCppConfiguration(Configuration);
 
 			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
@@ -2619,31 +2621,44 @@ namespace UnrealBuildTool
 			{
 				return Makefile;
 			}
-			
-#if __VPROJECT_AVAILABLE__
-			// Copy Verse BPVM usage flag
-			Makefile.bUseVerseBPVM = Rules.bUseVerseBPVM;
 
-			Task VNITask = VNIExecution.RunVNIAsync(ModulesToGenerateHeadersFor, Makefile, TargetDescriptor, Logger);
-#endif
+			// We inject all files that we know UHT/VNI will create into the directory cache.. this way we can run UHT/VNI without waiting
+			// .. and when we are about to test if actions are out-of-date we just reset directory cache so times are re-fetched
+			UHTExecution.PrepopulateDirectoryCache(Makefile.UObjectModules);
 
 			// NOTE: Even in Gather mode, we need to run UHT to make sure the files exist for the static action graph to be setup correctly.  This is because UHT generates .cpp
 			// files that are injected as top level prerequisites.  If UHT only emitted included header files, we wouldn't need to run it during the Gather phase at all.
+			Task? uhtTask = null;
 			if (Makefile.UObjectModules.Count > 0)
 			{
-				await UHTExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger);
+				uhtTask = Task.Run(() => UHTExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger, false));
 			}
-			
-			GatherExtraGeneratedCPPFileTypes(Makefile, TargetName, ref GlobalCompileEnvironment);
 
-			// Prefetch directory items for UHT folders since they are going to be used later
-			foreach (UEBuildModuleCPP Module in ModulesToGenerateHeadersFor)
+#if __VPROJECT_AVAILABLE__
+			// Prepare cached data for VNI header generation
+			using (new ScopedTimer("UHTExecution.SetupVNIModules()", Logger, LogLevel.Debug, false))
 			{
-				if (Module.GeneratedCodeDirectoryUHT != null)
-				{
-					FileMetadataPrefetch.QueueDirectoryTree(Module.GeneratedCodeDirectoryUHT);
-				}
+				VNIExecution.SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
 			}
+			VNIExecution.PrepopulateDirectoryCache(Makefile);
+
+			// Copy Verse BPVM usage flag
+			Makefile.bUseVerseBPVM = Rules.bUseVerseBPVM;
+			Task? vniTask = null;
+			if (Makefile.VNIModules.Count > 0)
+			{
+				vniTask = Task.Run(() =>
+				{
+					using (new ScopedTimer("ExternalExecution.ExecuteVNITool()", Logger, LogLevel.Debug, false))
+					{
+						VNIExecution.ExecuteVNITool(Makefile, TargetDescriptor, Logger, false);
+					}
+				});
+			}
+
+#endif
+
+			GatherExtraGeneratedCPPFileTypes(Makefile, TargetName, ref GlobalCompileEnvironment);
 
 			if (Rules.bUseSharedPCHs)
 			{
@@ -2653,11 +2668,6 @@ namespace UnrealBuildTool
 				// Create all the shared PCH instances before processing the modules
 				CreateSharedPCHInstances(Rules, TargetToolChain, OriginalBinaries, GlobalCompileEnvironment, MakefileBuilder, Logger);
 			}
-
-			// Can probably be moved further down?
-#if __VPROJECT_AVAILABLE__
-			await VNITask;
-#endif
 
 			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
 			{
@@ -3052,6 +3062,21 @@ namespace UnrealBuildTool
 
 			// Wait for makefile tasks to finish (tasks writing files to disk etc)
 			MakefileBuilder.WaitOnWriteTasks();
+
+#if __VPROJECT_AVAILABLE__
+			if (vniTask != null)
+			{
+				VNIExecution.WaitForExecution(vniTask, Makefile);
+			}
+#endif
+
+			if (uhtTask != null)
+			{
+				UHTExecution.WaitForExecution(uhtTask, Makefile);
+
+				// Prefetch directory items for UHT folders since they are going to be used later for check out-of-date actions
+				Task task = FileMetadataPrefetch.QueueDirectoryTrees(ModulesToGenerateHeadersFor.Select(m => m.GeneratedCodeDirectoryUHT));
+			}
 
 			// Clean any stale modules which exist in multiple output directories. This can lead to the wrong DLL being loaded on Windows.
 			CleanStaleModules(Logger);

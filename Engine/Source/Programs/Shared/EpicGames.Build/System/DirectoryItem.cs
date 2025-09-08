@@ -119,6 +119,23 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
+		/// This function can be used to force the cache to be populated with files that not yet exists.
+		/// Useful when wanting to run things in parallel and one thread write files while the other use the list of files in the directory
+		/// </summary>
+		/// <param name="files"></param>
+		public void PrepopulateCache(List<string> files)
+		{
+			Dictionary<string, FileItem> cacheFiles = new(files.Count);
+			foreach (string file in files)
+			{
+				FileReference fileRef = FileReference.Combine(Location, file);
+				cacheFiles.Add(file, new FileItem(fileRef, file, new() { Attributes = FileAttributes.Normal }, this));
+			}
+
+			_cache = new(([], cacheFiles));
+		}
+
+		/// <summary>
 		/// Resets the cached info, if the DirectoryInfo is not found don't create a new entry
 		/// </summary>
 		public static void ResetCachedInfo(string Path)

@@ -371,7 +371,11 @@ namespace UnrealBuildTool
 			foreach (FileItem CPPFile in CPPFiles)
 			{
 				bool bHeaderInWorkingSet = false;
-				if (CompileEnvironment.MetadataCache.GetFirstInclude(CPPFile) is string FirstInclude &&
+				if (CPPFile.Name.EndsWith(".gen.cpp"))
+				{
+					// Ignore these files, does not need to be in adapt 
+				}
+				else if (CompileEnvironment.MetadataCache.GetFirstInclude(CPPFile) is string FirstInclude &&
 					NameToHeaderFileInWorkingSet.TryGetValue(Path.GetFileName(FirstInclude), out FileItem? HeaderFile))
 				{
 					bHeaderInWorkingSet = true;

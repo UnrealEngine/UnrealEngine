@@ -659,11 +659,6 @@ namespace UnrealBuildTool
 				Dictionary<string, FileItem> GeneratedFiles = new Dictionary<string, FileItem>();
 				foreach (string GeneratedDir in GeneratedCppDirectories)
 				{
-					if (!Directory.Exists(GeneratedDir))
-					{
-						continue;
-					}
-
 					string Prefix = Path.GetFileName(GeneratedDir) + '/'; // "UHT/" or "VNI/"
 
 					DirectoryItem DirItem = DirectoryItem.GetItemByPath(GeneratedDir);

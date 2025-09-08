@@ -116,6 +116,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
 						});
 				}
+				else
+				{
+					// Still needs to write cpp file since UBT expects it to exist (there are very few of these)
+					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
+						(IUhtExportFactory factory) =>
+						{
+							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
+						});
+				}
 			}
 
 			// Generate the files for the modules
