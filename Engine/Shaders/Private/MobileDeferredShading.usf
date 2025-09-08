@@ -22,8 +22,9 @@
 #include "/Engine/Generated/Material.ush"
 #endif
 
-// In-line Contact Shadows only in mobile deferred multi-pass
-#define SUPPORT_CONTACT_SHADOWS !ALLOW_FRAMEBUFFER_FETCH
+#ifndef SUPPORT_CONTACT_SHADOWS
+#define SUPPORT_CONTACT_SHADOWS 0
+#endif
 #include "MobileLightingCommon.ush"
 #if MATERIAL_SHADER
 #include "LightFunctionCommon.ush"
