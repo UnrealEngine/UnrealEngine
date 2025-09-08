@@ -49,12 +49,6 @@ private:
 	/** Delegate to update the shader standard warning */
 	void UpdateShaderStandardWarning();
 	
-	/** Delegate handler to know if we currently use bindless with SM5 */
-	ECheckBoxState ShouldUseBindlessWithSM5() const;
-	
-	/** Delegate handler to set if we use bindless with SM5 */
-	void OnUseBindlessWithSM5Changed(ECheckBoxState NewState);
-	
 private:
 	/** Reference to the target shader formats property view */
 	TSharedPtr<FShaderFormatsPropertyDetails> TargetShaderFormatsDetails;
