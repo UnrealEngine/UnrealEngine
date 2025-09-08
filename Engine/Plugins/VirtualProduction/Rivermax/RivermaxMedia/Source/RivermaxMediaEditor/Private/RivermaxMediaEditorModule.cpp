@@ -8,6 +8,7 @@
 #include "Customization/RivermaxMediaDetailsCustomization.h"
 #include "Features/IModularFeatures.h"
 #include "ModularFeatures/RivermaxMediaInitializerFeature.h"
+#include "Customization/RivermaxMediaPropertyCustomization.h"
 
 class FRivermaxMediaEditorModule : public IModuleInterface
 {
@@ -41,6 +42,11 @@ private:
 
 		AddCustomization(URivermaxMediaSource::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FRivermaxMediaDetailsCustomization::MakeInstance));
 		AddCustomization(URivermaxMediaOutput::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FRivermaxMediaDetailsCustomization::MakeInstance));
+
+		PropertyModule.RegisterCustomPropertyTypeLayout(TEXT("RivermaxStream"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRivermaxStreamCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout(TEXT("RivermaxVideoStream"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRivermaxStreamCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout(TEXT("RivermaxAncStream"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRivermaxStreamCustomization::MakeInstance));
+		PropertyModule.NotifyCustomizationModuleChanged();
 	}
 
 	/** Unregisters registered customizations */
@@ -53,6 +59,11 @@ private:
 			{
 				PropertyModule->UnregisterCustomClassLayout(ClassName);
 			}
+
+			PropertyModule->UnregisterCustomPropertyTypeLayout(TEXT("RivermaxStream"));
+			PropertyModule->UnregisterCustomPropertyTypeLayout(TEXT("RivermaxVideoStream"));
+			PropertyModule->UnregisterCustomPropertyTypeLayout(TEXT("RivermaxAncStream"));
+			PropertyModule->NotifyCustomizationModuleChanged();
 		}
 	}
 

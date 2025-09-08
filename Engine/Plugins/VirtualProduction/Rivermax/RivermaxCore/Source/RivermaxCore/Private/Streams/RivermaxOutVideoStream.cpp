@@ -16,7 +16,11 @@
 #include "RivermaxTypes.h"
 #include "RivermaxUtils.h"
 
-#define GET_FRAME_INDEX(OUTPUT_FRAME) OUTPUT_FRAME->GetFrameCounter() % Options.NumberOfBuffers
+
+// All our RTP headers are made out of structs with bit fields.
+// This macro is only set to 0 in cases where we want to debug the packets or try FBigEndianHeaderPacker, otherwise it is always set to 1. 
+#define RIVERMAX_USE_BIT_FIELDS 1
+
 namespace UE::RivermaxCore::Private
 {
 	static TAutoConsoleVariable<int32> CVarRivermaxOutputEnableMultiSRD(
@@ -102,7 +106,7 @@ namespace UE::RivermaxCore::Private
 	}
 
 	void UpdateVideoRtpHeader
-		( FVideoRTPHeader& OutVideoHeader
+		( uint8* OutVideoHeader
 		, uint32& OutPacketCounter
 		, uint16& OutSRDOffset
 		, uint32& OutLineNumber
@@ -113,26 +117,53 @@ namespace UE::RivermaxCore::Private
 		, const FRivermaxOutputStreamMemory& InStreamMemory
 	)
 	{
-		OutVideoHeader = {};
-		OutVideoHeader.RTPHeader = {};
-		OutVideoHeader.RTPHeader.Version = 2;
-		OutVideoHeader.RTPHeader.PaddingBit = 0;
-		OutVideoHeader.RTPHeader.ExtensionBit = 0;
-		OutVideoHeader.RTPHeader.PayloadType = 96; //Payload type should probably be inferred from SDP
+		const uint8 MarkerBit = (OutPacketCounter + 1 == InStreamMemory.PacketsPerFrame);
+		constexpr uint8 PayloadType = 96;
 
-		OutVideoHeader.RTPHeader.SequenceNumber = ByteSwap((uint16)(InSequenceNumber & 0xFFFF));
-		OutVideoHeader.RTPHeader.Timestamp = ByteSwap(InTimeStamp);
-		OutVideoHeader.RTPHeader.ExtendedSequenceNumber = ByteSwap((uint16)((InSequenceNumber >> 16) & 0xFFFF));
+#if RIVERMAX_USE_BIT_FIELDS
+		FVideoRTPHeader* VideoHeader = reinterpret_cast<FVideoRTPHeader*>(OutVideoHeader);
+		*VideoHeader = {};
+		VideoHeader->RTPHeader = {};
+		VideoHeader->RTPHeader.Version = 2;
+		VideoHeader->RTPHeader.PaddingBit = 0;
+		VideoHeader->RTPHeader.ExtensionBit = 0;
+		VideoHeader->RTPHeader.PayloadType = PayloadType; //Payload type should probably be inferred from SDP
+
+		VideoHeader->RTPHeader.SequenceNumber = ByteSwap((uint16)(InSequenceNumber & 0xFFFF));
+		VideoHeader->RTPHeader.Timestamp = ByteSwap(InTimeStamp);
+		VideoHeader->RTPHeader.ExtendedSequenceNumber = ByteSwap((uint16)((InSequenceNumber >> 16) & 0xFFFF));
 
 		//2110 specific header
-		OutVideoHeader.RTPHeader.SynchronizationSource = ByteSwap((uint32)0x0eb51dbd);  // Should Unreal has its own synch source ID
+		VideoHeader->RTPHeader.SynchronizationSource = ByteSwap((uint32)FRawRTPHeader::VideoSynchronizationSource);  // Should Unreal has its own synch source ID
+		VideoHeader->RTPHeader.MarkerBit = MarkerBit; // last packet in frame (Marker)
+		
+#endif
+		
+#if RIVERMAX_PACKET_DEBUG
+		uint8 HeaderMemory[FVideoRTPHeader::TwoSRDSize];
+		FBigEndianHeaderPacker HeaderPacker(HeaderMemory, FVideoRTPHeader::TwoSRDSize, true);
+		constexpr uint8 Version = 2;
+		HeaderPacker.AddField(Version, 2 RIVERMAX_DEBUG_FIELD_NAME("V"));
 
+		constexpr uint8 PaddingBit = 0;
+		HeaderPacker.AddField(PaddingBit, 1 RIVERMAX_DEBUG_FIELD_NAME("P"));
+
+		constexpr uint8 ExtensionBit = 0;
+		HeaderPacker.AddField(ExtensionBit, 1 RIVERMAX_DEBUG_FIELD_NAME("X"));
+
+		constexpr uint8 ContributingSourceCount = 0;
+		HeaderPacker.AddField(ContributingSourceCount, 4 RIVERMAX_DEBUG_FIELD_NAME("CC"));
+
+		// Is this the last packet.
+		HeaderPacker.AddField(MarkerBit, 1 RIVERMAX_DEBUG_FIELD_NAME("M"));
+
+		HeaderPacker.AddField(PayloadType, 7 RIVERMAX_DEBUG_FIELD_NAME("PT"));
+		HeaderPacker.AddField(InSequenceNumber & 0xFFFF, 16 RIVERMAX_DEBUG_FIELD_NAME("SEQ"));
+		HeaderPacker.AddField(InTimeStamp, 32 RIVERMAX_DEBUG_FIELD_NAME("Timestamp"));
+		HeaderPacker.AddField(FRawRTPHeader::VideoSynchronizationSource, 32 RIVERMAX_DEBUG_FIELD_NAME("SSRC"));
+		HeaderPacker.AddField((InSequenceNumber >> 16) & 0xFFFF, 16 RIVERMAX_DEBUG_FIELD_NAME("Extended Sequence Number"));
+#endif
 		{
-			if (OutPacketCounter + 1 == InStreamMemory.PacketsPerFrame)
-			{
-				OutVideoHeader.RTPHeader.MarkerBit = 1; // last packet in frame (Marker)
-			}
-
 			// Verify if payload size exceeds line 
 			const uint32 CurrentPayloadSize = InStreamMemory.PayloadSizes[OutPacketCounter];
 
@@ -147,11 +178,28 @@ namespace UE::RivermaxCore::Private
 				SRD2Length = 0;
 			}
 
-			OutVideoHeader.SRD1.Length = ByteSwap(SRD1Length);
-			OutVideoHeader.SRD1.SetRowNumber(OutLineNumber); //todo divide by 2 if interlaced
-			OutVideoHeader.SRD1.SetOffset(OutSRDOffset);
-			OutVideoHeader.SRD1.ContinuationBit = SRD2Length > 0;
-			OutVideoHeader.SRD1.FieldIdentification = 0; //todo when fields are sent for interlace
+
+			constexpr uint32 FieldIdentification = 0; //todo when fields are sent for interlace
+
+#if RIVERMAX_USE_BIT_FIELDS
+			VideoHeader->SRD1.Length = ByteSwap(SRD1Length);
+			VideoHeader->SRD1.SetRowNumber(OutLineNumber); //todo divide by 2 if interlaced
+			VideoHeader->SRD1.SetOffset(OutSRDOffset);
+			VideoHeader->SRD1.ContinuationBit = SRD2Length > 0;
+			VideoHeader->SRD1.FieldIdentification = 0; //todo when fields are sent for interlace
+#endif
+
+#if RIVERMAX_PACKET_DEBUG
+			HeaderPacker.AddField(SRD1Length, 16 RIVERMAX_DEBUG_FIELD_NAME("SRD Length"));
+
+			HeaderPacker.AddField(FieldIdentification, 1 RIVERMAX_DEBUG_FIELD_NAME("F"));
+			HeaderPacker.AddField(OutLineNumber, 15 RIVERMAX_DEBUG_FIELD_NAME("SRD Row Number"));
+
+			// ContinuationBit - C
+			const uint32 C = SRD2Length > 0;
+			HeaderPacker.AddField(C, 1 RIVERMAX_DEBUG_FIELD_NAME("C"));
+			HeaderPacker.AddField(OutSRDOffset, 15 RIVERMAX_DEBUG_FIELD_NAME("SRD Offset"));
+#endif
 
 			OutSRDOffset += SRD1PixelCount;
 			if (OutSRDOffset >= AlignedResolution.X)
@@ -162,11 +210,25 @@ namespace UE::RivermaxCore::Private
 
 			if (SRD2Length > 0)
 			{
-				OutVideoHeader.SRD2.Length = ByteSwap(SRD2Length);
-				OutVideoHeader.SRD2.SetRowNumber(OutLineNumber);
-				OutVideoHeader.SRD2.SetOffset(OutSRDOffset);
-				OutVideoHeader.SRD2.ContinuationBit = 0;
-				OutVideoHeader.SRD2.FieldIdentification = 0;
+
+#if RIVERMAX_PACKET_DEBUG
+				HeaderPacker.AddField(SRD2Length, 16 RIVERMAX_DEBUG_FIELD_NAME("SRD Length"));
+				HeaderPacker.AddField(FieldIdentification, 1 RIVERMAX_DEBUG_FIELD_NAME("F"));
+				HeaderPacker.AddField(OutLineNumber, 15 RIVERMAX_DEBUG_FIELD_NAME("SRD Row Number"));
+
+				// ContinuationBit - C
+				const uint32 C2 = 0;
+				HeaderPacker.AddField(C2, 1 RIVERMAX_DEBUG_FIELD_NAME("C"));
+				HeaderPacker.AddField(OutSRDOffset, 15 RIVERMAX_DEBUG_FIELD_NAME("SRD Offset"));
+#endif
+
+#if RIVERMAX_USE_BIT_FIELDS
+				VideoHeader->SRD2.Length = ByteSwap(SRD2Length);
+				VideoHeader->SRD2.SetRowNumber(OutLineNumber);
+				VideoHeader->SRD2.SetOffset(OutSRDOffset);
+				VideoHeader->SRD2.ContinuationBit = 0;
+				VideoHeader->SRD2.FieldIdentification = 0;
+#endif
 
 				const uint16 SRD2PixelCount = SRD2Length / InFormatInfo.PixelGroupSize * InFormatInfo.PixelGroupCoverage;
 				OutSRDOffset += SRD2PixelCount;
@@ -177,6 +239,24 @@ namespace UE::RivermaxCore::Private
 				}
 			}
 		}
+
+
+
+// Unit test to run when switching platform to make sure that the bit fields are interpreted correctly.
+#if RIVERMAX_USE_BIT_FIELDS & RIVERMAX_PACKET_DEBUG
+		HeaderPacker.Finalize();
+
+		uint8* Ptr = (uint8*) VideoHeader;
+		for (int64 Byte = 0; Byte < FVideoRTPHeader::TwoSRDSize; Byte++)
+		{
+			check(Ptr[Byte] == HeaderMemory[Byte]);
+		}
+#endif
+
+#if !RIVERMAX_USE_BIT_FIELDS & RIVERMAX_PACKET_DEBUG
+	// Since bit fields are not used and packet debugging is enabled we need to write data produced by header packer.
+	memcpy(OutVideoHeader, HeaderMemory, FVideoRTPHeader::TwoSRDSize);
+#endif
 	}
 
 	uint32 FindLinesPerChunk(const FRivermaxOutputOptions& InOptions)
@@ -366,14 +446,14 @@ namespace UE::RivermaxCore::Private
 	}
 
 
-	FRivermaxOutVideoStream::FRivermaxOutVideoStream(const TArray<char>& SDPDescription)
+	FRivermaxOutputStreamVideo::FRivermaxOutputStreamVideo(const TArray<char>& SDPDescription)
 		: FRivermaxOutStream(SDPDescription)
 	{
 	}
 
 	struct FRTPHeaderPrefiller
 	{
-		FRTPHeaderPrefiller(FRivermaxOutVideoStream& InRmaxOutputStream)
+		FRTPHeaderPrefiller(FRivermaxOutputStreamVideo& InRmaxOutputStream)
 			: Stream(InRmaxOutputStream)
 		{
 			RunningSRDOffsetPerFrame.SetNumZeroed(Stream.Options.NumberOfBuffers);
@@ -393,12 +473,12 @@ namespace UE::RivermaxCore::Private
 					uint16& SRDOffset = RunningSRDOffsetPerFrame[BufferIndex];
 					uint32& LineNumber = RunningLineNumberPerFrame[BufferIndex];
 					const uint32 HeaderIndex = PacketIndex + (FrameInBlockIndex * PacketCount);
-					if (ensure(Stream.StreamMemory.RTPHeaders[MemblockIndex].IsValidIndex(HeaderIndex)))
+					if (ensure(HeaderIndex < Stream.StreamMemory.PacketsPerMemoryBlock))
 					{
-						FVideoRTPHeader& CurrentHeader = Stream.StreamMemory.RTPHeaders[MemblockIndex][HeaderIndex];
+						uint8* HeaderPtr = Stream.StreamMemory.RTPHeaders[MemblockIndex].Get() + HeaderIndex * Stream.StreamMemory.HeaderStrideSize;
 
 						UpdateVideoRtpHeader(
-							CurrentHeader,
+							HeaderPtr,
 							PacketIndex,
 							SRDOffset,
 							LineNumber,
@@ -418,18 +498,18 @@ namespace UE::RivermaxCore::Private
 	private:
 		TArray<uint16> RunningSRDOffsetPerFrame;
 		TArray<uint32> RunningLineNumberPerFrame;
-		FRivermaxOutVideoStream& Stream;
+		FRivermaxOutputStreamVideo& Stream;
 	};
 
-	bool FRivermaxOutVideoStream::PushFrame(TSharedPtr<IRivermaxOutputInfo> FrameInfo)
+	bool FRivermaxOutputStreamVideo::PushFrame(TSharedPtr<IRivermaxOutputInfo> FrameInfo)
 	{
 		if (!bIsActive)
 		{
 			return false;
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutVideoStream::PushVideoFrame);
-		TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrameInfo = StaticCastSharedPtr<FRivermaxOutputVideoFrameInfo>(FrameInfo);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutputStreamVideo::PushVideoFrame);
+		TSharedPtr<FRivermaxOutputInfoVideo> NewFrameInfo = StaticCastSharedPtr<FRivermaxOutputInfoVideo>(FrameInfo);
 		NewFrameInfo->Stride = GetRowSizeInBytes();
 		NewFrameInfo->Height = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType)->AlignedResolution.Y;
 
@@ -451,9 +531,10 @@ namespace UE::RivermaxCore::Private
 		return false;
 	}
 
-	bool FRivermaxOutVideoStream::InitializeStreamMemoryConfig()
+	bool FRivermaxOutputStreamVideo::InitializeStreamMemoryConfig()
 	{
 		using namespace UE::RivermaxCore::Private::Utils;
+
 		TSharedPtr<FRivermaxVideoOutputOptions> StreamOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
 		FormatInfo = FStandardVideoFormat::GetVideoFormatInfo(StreamOptions->PixelFormat);
 
@@ -532,7 +613,7 @@ namespace UE::RivermaxCore::Private
 		StreamMemory.HeaderSizes.SetNumZeroed(StreamMemory.PacketsPerMemoryBlock);
 
 		// Packed size should be 26 octets.
-		StreamMemory.HeaderStrideSize = sizeof(FVideoRTPHeader);
+		StreamMemory.HeaderStrideSize = FVideoRTPHeader::TwoSRDSize;
 
 		if (!SetupFrameManagement())
 		{
@@ -596,9 +677,11 @@ namespace UE::RivermaxCore::Private
 				UE_LOG(LogRivermax, Warning, TEXT("Faild to get header memory block. Output stream won't be created."));
 				return false;
 			}
-
-			StreamMemory.RTPHeaders[BlockIndex].SetNumZeroed(RealPacketsPerFrame * StreamMemory.FramesFieldPerMemoryBlock);
-			HeaderMemory->addr = &StreamMemory.RTPHeaders[BlockIndex][0];
+			StreamMemory.RTPHeaders[BlockIndex] = MakeShareable(
+				(uint8*)FMemory::MallocZeroed(StreamMemory.PacketsPerMemoryBlock * StreamMemory.HeaderStrideSize),
+				[](uint8* Ptr) { FMemory::Free(Ptr); }
+			);
+			HeaderMemory->addr = StreamMemory.RTPHeaders[BlockIndex].Get();
 			HeaderMemory->length = StreamMemory.HeaderStrideSize;
 			HeaderMemory->mkey[0] = InvalidKey;
 			HeaderMemory->mkey[1] = InvalidKey;
@@ -679,12 +762,12 @@ namespace UE::RivermaxCore::Private
 		return true;
 	}
 
-	bool FRivermaxOutVideoStream::IsFrameAvailableToSend()
+	bool FRivermaxOutputStreamVideo::IsFrameAvailableToSend()
 	{
 		return FrameManager->IsFrameAvailableToSend();
 	}
 
-	bool FRivermaxOutVideoStream::CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase)
+	bool FRivermaxOutputStreamVideo::CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase)
 	{
 		// Make sure copy size doesn't go over frame size
 		const SIZE_T FrameSize = GetRowSizeInBytes() * Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType)->AlignedResolution.Y;
@@ -727,9 +810,9 @@ namespace UE::RivermaxCore::Private
 		return false;
 	}
 
-	bool FRivermaxOutVideoStream::SetupFrameManagement()
+	bool FRivermaxOutputStreamVideo::SetupFrameManagement()
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutVideoStream::SetupFrameManagement);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutputStreamVideo::SetupFrameManagement);
 
 		FrameManager = MakeUnique<FFrameManager>();
 		TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
@@ -756,10 +839,10 @@ namespace UE::RivermaxCore::Private
 		FrameManagerArgs.Stride = GetRowSizeInBytes();
 		FrameManagerArgs.FrameDesiredSize = StreamMemory.ChunksPerFrameField * StreamMemory.PacketsPerChunk * StreamMemory.PayloadSize;
 		FrameManagerArgs.bAlignEachFrameAlloc = bAlignEachFrameMemory;
-		FrameManagerArgs.OnFreeFrameDelegate = FOnFrameReadyDelegate::CreateRaw(this, &FRivermaxOutVideoStream::OnFrameReadyToBeUsed);
-		FrameManagerArgs.OnPreFrameReadyDelegate = FOnFrameReadyDelegate::CreateRaw(this, &FRivermaxOutVideoStream::OnPreFrameReadyToBeSent);
-		FrameManagerArgs.OnFrameReadyDelegate = FOnFrameReadyDelegate::CreateRaw(this, &FRivermaxOutVideoStream::OnFrameReadyToBeSent);
-		FrameManagerArgs.OnCriticalErrorDelegate = FOnCriticalErrorDelegate::CreateRaw(this, &FRivermaxOutVideoStream::OnFrameManagerCriticalError);
+		FrameManagerArgs.OnFreeFrameDelegate = FOnFrameReadyDelegate::CreateRaw(this, &FRivermaxOutputStreamVideo::OnFrameReadyToBeUsed);
+		FrameManagerArgs.OnPreFrameReadyDelegate = FOnFrameReadyDelegate::CreateRaw(this, &FRivermaxOutputStreamVideo::OnPreFrameReadyToBeSent);
+		FrameManagerArgs.OnFrameReadyDelegate = FOnFrameReadyDelegate::CreateRaw(this, &FRivermaxOutputStreamVideo::OnFrameReadyToBeSent);
+		FrameManagerArgs.OnCriticalErrorDelegate = FOnCriticalErrorDelegate::CreateRaw(this, &FRivermaxOutputStreamVideo::OnFrameManagerCriticalError);
 		const EFrameMemoryLocation FrameLocation = FrameManager->Initialize(FrameManagerArgs);
 		bUseGPUDirect = FrameLocation == EFrameMemoryLocation::GPU;
 
@@ -769,7 +852,7 @@ namespace UE::RivermaxCore::Private
 		if (bHasAllocatedFrames && Options.AlignmentMode == ERivermaxAlignmentMode::AlignmentPoint && CVarRivermaxOutputEnableIntermediateBuffer.GetValueOnAnyThread())
 		{
 			// Allocate intermediate buffer in same memory space as frame memory.
-			FOnFrameDataCopiedDelegate OnDataCopiedDelegate = FOnFrameDataCopiedDelegate::CreateRaw(this, &FRivermaxOutVideoStream::OnMemoryChunksCopied);
+			FOnFrameDataCopiedDelegate OnDataCopiedDelegate = FOnFrameDataCopiedDelegate::CreateRaw(this, &FRivermaxOutputStreamVideo::OnMemoryChunksCopied);
 
 			const int32 DesiredSize = FrameManagerArgs.FrameDesiredSize * StreamMemory.FramesFieldPerMemoryBlock;
 			if (bUseGPUDirect)
@@ -824,7 +907,7 @@ namespace UE::RivermaxCore::Private
 		return FrameLocation != EFrameMemoryLocation::None;
 	}
 
-	void FRivermaxOutVideoStream::CleanupFrameManagement()
+	void FRivermaxOutputStreamVideo::CleanupFrameManagement()
 	{
 		if (FrameManager)
 		{
@@ -840,35 +923,46 @@ namespace UE::RivermaxCore::Private
 		FRivermaxOutStream::CleanupFrameManagement();
 	}
 
-	SIZE_T FRivermaxOutVideoStream::GetRowSizeInBytes() const
+	SIZE_T FRivermaxOutputStreamVideo::GetRowSizeInBytes() const
 	{
 		check(FormatInfo.PixelGroupCoverage != 0);
 		TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = StaticCastSharedPtr<FRivermaxVideoOutputOptions>(Options.StreamOptions[(uint8)StreamType]);
 		return (VideoOptions->AlignedResolution.X / FormatInfo.PixelGroupCoverage) * FormatInfo.PixelGroupSize;
 	}
 
-	void FRivermaxOutVideoStream::SetupRTPHeaders()
+	void FRivermaxOutputStreamVideo::SetupRTPHeadersForChunk()
 	{
-		FVideoRTPHeader* FirstHeaderPtr = reinterpret_cast<FVideoRTPHeader*>(CurrentFrame->HeaderPtr);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::SetupRTPHeadersForChunk);
+		uint8* FirstHeaderPtr = reinterpret_cast<uint8*>(CurrentFrame->HeaderPtr);
 		check(FirstHeaderPtr);
 
 		for (uint32 PacketIndex = 0; PacketIndex < StreamMemory.PacketsPerChunk && CurrentFrame->PacketCounter < StreamMemory.PacketsPerFrame; ++PacketIndex)
 		{
 			using namespace UE::RivermaxCore::Private::Utils;
-			FVideoRTPHeader* HeaderRawPtr = FirstHeaderPtr+ PacketIndex;
+
+			uint8* DataRawPtr = FirstHeaderPtr + PacketIndex * StreamMemory.HeaderStrideSize;
+
 			// Since the static part of the RTP header is filled on initalization we only need to update the 
 			// non static parts.
 			if (CachedCVars.bPrefillRTPHeaders)
 			{
+#if RIVERMAX_USE_BIT_FIELDS
+				FVideoRTPHeader* HeaderRawPtr = reinterpret_cast<FVideoRTPHeader*>(DataRawPtr);
 				HeaderRawPtr->RTPHeader.SequenceNumber = ByteSwap((uint16)(StreamData.SequenceNumber & 0xFFFF));
 				HeaderRawPtr->RTPHeader.Timestamp = ByteSwap(CurrentFrame->MediaTimestamp);
 				HeaderRawPtr->RTPHeader.ExtendedSequenceNumber = ByteSwap((uint16)((StreamData.SequenceNumber >> 16) & 0xFFFF));
+#else
+				FBigEndianHeaderPacker HeaderPacker(DataRawPtr, FVideoRTPHeader::TwoSRDSize, false /*bClearExisting*/);
+				HeaderPacker.UpdateField((StreamData.SequenceNumber & 0xFFFF), 16, 16 DEBUG_FIELD_NAME("SEQ"));
+				HeaderPacker.UpdateField(CurrentFrame->MediaTimestamp, 32, 32 DEBUG_FIELD_NAME("Timestamp"));
+				HeaderPacker.UpdateField((StreamData.SequenceNumber >> 16) & 0xFFFF, 16, 96 DEBUG_FIELD_NAME("Extended Sequence Number"));
+#endif
 			}
 			else
 			{
 				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = StaticCastSharedPtr<FRivermaxVideoOutputOptions>(Options.StreamOptions[(uint8)StreamType]);
 				UpdateVideoRtpHeader(
-					*HeaderRawPtr,
+					DataRawPtr,
 					CurrentFrame->PacketCounter,
 					CurrentFrame->SRDOffset,
 					CurrentFrame->LineNumber,
@@ -883,9 +977,12 @@ namespace UE::RivermaxCore::Private
 			++StreamData.SequenceNumber;
 			++CurrentFrame->PacketCounter;
 		}
+
+		//UE_LOG(LogRivermax, Log, TEXT("Packets Processed: %d, Packets per chunk: %d, ChunkNum: %d"), PacketIndex, StreamMemory.PacketsPerChunk, CurrentFrame->ChunkNumber);
+
 	}
 
-	void FRivermaxOutVideoStream::LogStreamDescriptionOnCreation() const
+	void FRivermaxOutputStreamVideo::LogStreamDescriptionOnCreation() const
 	{
 		FRivermaxOutStream::LogStreamDescriptionOnCreation();
 
@@ -906,7 +1003,7 @@ namespace UE::RivermaxCore::Private
 		UE_LOG(LogRivermax, Display, TEXT("%s"), *FString(StreamDescription));
 	}
 
-	bool FRivermaxOutVideoStream::ReserveFrame(uint64 FrameCounter) const
+	bool FRivermaxOutputStreamVideo::ReserveFrame(uint64 FrameCounter) const
 	{
 		if (!bIsActive)
 		{
@@ -934,7 +1031,7 @@ namespace UE::RivermaxCore::Private
 		return ReservedFrame.IsValid();
 	}
 
-	TSharedPtr<FRivermaxOutputFrame> FRivermaxOutVideoStream::GetNextFrameToSend(bool bWait)
+	TSharedPtr<FRivermaxOutputFrame> FRivermaxOutputStreamVideo::GetNextFrameToSend(bool bWait)
 	{
 		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = FrameManager->DequeueFrameToSend();
 
@@ -949,7 +1046,7 @@ namespace UE::RivermaxCore::Private
 		return NextFrameToSend;
 	}
 
-	void FRivermaxOutVideoStream::CompleteCurrentFrame(bool bReleaseFrame)
+	void FRivermaxOutputStreamVideo::CompleteCurrentFrame(bool bReleaseFrame)
 	{
 		FRivermaxOutStream::CompleteCurrentFrame(bReleaseFrame);
 

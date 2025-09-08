@@ -3,13 +3,26 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/ArrayView.h"
+
+#if UE_BUILD_DEBUG
+	#define RIVERMAX_PACKET_DEBUG 1
+#else
+	#define RIVERMAX_PACKET_DEBUG 0
+#endif
+
+#if RIVERMAX_PACKET_DEBUG
+	#define RIVERMAX_DEBUG_FIELD_NAME(...) , __VA_ARGS__
+#else
+	#define RIVERMAX_DEBUG_FIELD_NAME(...)
+#endif
 
 
 namespace UE::RivermaxCore::Private
 {
 	//RTP Header used for 2110 following https://www.rfc-editor.org/rfc/rfc4175.html
 
-	/* RTP Header -  12 bytes
+	/* RTP Header -  14 bytes
 	0                   1                   2                   3
 	0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
 	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
@@ -102,205 +115,6 @@ namespace UE::RivermaxCore::Private
 		static constexpr uint32 TwoSRDSize = 26;
 	};
 
-	/*
-	* https://datatracker.ietf.org/doc/html/rfc8331
-	*
-	*       0                   1                   2                   3
-	*       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	*       |           Length=32           | ANC_Count=2   | F | reserved  |
-	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	*       |    reserved                   |
-	*/
-	struct FAncRTPHeader 
-	{
-		FRawRTPHeader RTPHeader;
-
-		/**
-		* From RFC 8331:
-		*  Number of octets of the ANC data RTP payload, beginning with 
-		*  the "C" bit of the first ANC packet data header, as an
-        *  unsigned integer in network byte order.  Note that all
-        *  word_align fields contribute to the calculation of the Length
-        *  field.
-		*/
-		uint16 Length         : 16;
-		uint8 ANCCount        : 8;
-		uint8 ReservedHigh    : 6;
-
-		/**
-		*	These two bits relate to signaling the field specified by the
-        *   RTP timestamp in an interlaced SDI raster.  A value of 0b00
-        *   indicates that either the video format is progressive or that
-        *   no field is specified.
-		*/
-		uint8 Field           : 2;
-		uint16 ReservedLow    : 16;
-	};
-
-	/**
-	* For FAncillaryDataHeaderFields and FAncillaryTimecodeHeaderFields
-	*       0                   1                   2                   3
-	*       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	*       |C|   Line_Number=9     |   Horizontal_Offset   |S| StreamNum=0 |
-	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	*       |         DID       |        SDID       |  Data_Count=0x84  |
-	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	*                                User_Data_Words...
-	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	*                   |   Checksum_Word   |         word_align            |
-	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	*/
-	struct FAncillaryDataHeaderFields 
-	{
-		/**
-		*   +-------------+--------------------------------------------------------+
-		*	| Line_Number | ANC data packet generic vertical location              |
-		*	+-------------+--------------------------------------------------------+
-		*	|   0x7FF     | Without specific line location within the field or     |
-		*	|             | frame                                                  |
-		*/
-		uint8 LineNumberHigh : 7;
-
-		uint8 ColorDiff : 1;
-
-		/**
-		* ANC data packet generic horizontal location
-		* 0xFFF     | Without specific horizontal location   
-		*/
-		uint8 HorizontalOffsetHigh : 4;
-
-		uint8 LineNumberLow : 4;
-
-		uint8 HorizontalOffsetLow : 8;
-
-		uint8 StreamNum : 7;
-
-		/**
-		* Data Stream Flag.
-		* This field indicates whether the data stream number of a multi-stream data mapping used to
-		* transport the ANC data packet is specified.
-		*/
-		uint8 StreamFlag : 1;
-
-		inline void SetLineNumber(uint16 InLineNumber)
-		{
-			LineNumberLow = (0x000F & InLineNumber);
-			LineNumberHigh = (0x007F & (InLineNumber >> 4));
-		}
-
-		inline void SetHorizontalOffset(uint16 InHorizontalOffset)
-		{
-			HorizontalOffsetLow = (0x00FF & InHorizontalOffset);
-			HorizontalOffsetHigh = (0x000F & (InHorizontalOffset >> 8));
-		}
-		
-
-	};
-
-
-	/**
-	* This will contain ancillary timecode data packet starting from DID field.
-	*/
-	struct FAncillaryTimecodeHeaderFields
-	{
-		FAncillaryDataHeaderFields DataPacketHeaderFields;
-
-		// More on DID and SDID can be found here: https://smpte-ra.org/smpte-ancillary-data-smpte-st-291/
-		uint8 DIDHigh : 8;
-		uint8 SDIDHigh : 6;
-		uint8 DIDLow : 2;
-
-		/**
-		* From: https://datatracker.ietf.org/doc/html/rfc8331
-		* Data_Count: 10 bits The lower 8 bits of Data_Count, corresponding to bits b7
-		* (MSB; most significant bit) through b0 (LSB; least significant bit) of the 10-bit Data_Count word,
-		* contain the actual count of 10-bit words in User_Data_Words.  Bit b8 is the even parity for
-		* bits b7 through b0, and bit b9 is the inverse (logical NOT) of bit b8.
-		*/
-		uint8 DataCountHigh : 2;
-		uint8 DataCountEvenParity : 1;
-		uint8 DataCountInverseLogical : 1;
-		uint8 SDIDLow : 4;
-
-		uint8 DataCountLow : 6;
-		
-		uint32 UserData1 : 10;
-		uint32 UserData2 : 10;
-		uint32 UserData3 : 10;
-		uint32 UserData4 : 10;
-		uint32 UserData5 : 10;
-		uint32 UserData6 : 10;
-		uint32 UserData7 : 10;
-		uint32 UserData8 : 10;
-
-		uint8 ChecksumHigh : 2;
-
-		uint8 ChecksumLow : 8;
-
-		// Word align 1st to 6th bit 6 bits
-		uint8 WordAlign6thBit : 8;
-
-		/** Checks if the number of set bits is odd or even. Returns 0 if the number of 1s is even. 1 if odd. */
-		uint8 EvenParity(uint64 Num);
-
-		/** Add even parity check to the provided value. */
-		inline uint16 DidSdidAddParity(uint16 Value)
-		{
-			Value &= 0xff;
-			uint8 Parity = EvenParity(Value);
-
-			Value |= ((!Parity << 1) | Parity) << 8;
-			return Value;
-		}
-
-		/** Set DID value for this ANC header. */
-		inline void SetDID(uint16 InDID)
-		{
-			InDID = DidSdidAddParity(InDID);
-			DIDLow = (0x0003 & InDID);
-			DIDHigh = (0x00FF & (InDID >> 2));
-		}
-
-		/** Get DID value for this ANC header. */
-		inline uint16 GetDID()
-		{
-			return (((uint16)DIDLow)) | (((uint16)DIDHigh) << 2);
-		}
-
-		/** Set SDID value for this ANC header. */
-		inline void SetSDID(uint16 InSDID)
-		{
-			InSDID = DidSdidAddParity(InSDID);
-			SDIDLow = (0x000F & InSDID);
-			SDIDHigh = (0x003F & (InSDID >> 4));
-		}
-
-		/** Get SDID value for this ANC header. */
-		inline uint16 GetSDID()
-		{
-			return (((uint16)SDIDLow)) | (((uint16)SDIDHigh) << 4);
-		}
-
-		/** Set Data count. */
-		inline void SetDataCount(uint8 RawDataCount)
-		{
-			DataCountLow = (0x3F & (uint16)RawDataCount);
-			DataCountHigh = (0x03 & (RawDataCount >> 6));
-			DataCountEvenParity = EvenParity(GetDataCount());
-			DataCountInverseLogical = !DataCountEvenParity;
-		}
-
-		/** Get Data count. */
-		inline uint16 GetDataCount()
-		{
-			return (((uint16)DataCountLow)) | (((uint16)DataCountHigh) << 6);
-		}
-
-		/** Sets the ANC timecode. */
-		void SetATCTimecode(uint8 Hours, uint8 Minutes, uint8 Seconds, uint8 Frames, bool bDropFrame);
-	};
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
 #pragma pack(pop)
 #endif
@@ -361,8 +175,279 @@ namespace UE::RivermaxCore::Private
 		FSRDHeader SRD2;
 	};
 
-	/** Returns RTPHeader pointer from a raw ethernet packet skipping 802, IP, UDP headers */
-	const uint8* GetRTPHeaderPointer(const uint8* InHeader);
+	/** 
+	* Returns RTPHeader pointer from a raw ethernet packet skipping 802, IP, UDP headers.
+	* This only works for IPv4 2110-20 video single SRD or Two-srd RTP packets.
+	* Will not work correctly for audio, ANC, or non-standard RTP packets.
+	* Assumes InHeader has at least 14 bytes; no bounds checking is performed.
+	*/
+	const uint8* GetRTPHeaderPointerVideo(const uint8* InHeader);
+
+
+	/** 
+	* A class that helps with packet creation and endianness conversion.
+	* The main purpose of this is to first pack bits, second is to handle endianness.
+	*/
+	class FBigEndianHeaderPacker
+	{
+	private:
+		/** All bytes containing fields in big endian ready for network. */
+		TArrayView<uint8> Data;
+
+		/** Counting elements in the array. */
+		int32 CurrentByte;
+
+		/** Bits used in the current byte. */
+		int32 RemainingBitsInCurrentByte = 0;
+
+		/** Once packet is finalized certain actions are no longer possible. */
+		bool bFinalized = false;
+
+
+#if RIVERMAX_PACKET_DEBUG
+	public:
+		/**
+		* Debug struct that is used for storing field information.
+		*/
+		struct FFieldInfo
+		{
+			union
+			{
+				uint32 Data;
+				int32 BitPosition;
+			};
+			int32 NumBits;
+			FString FieldName;
+		};
+
+		TArray<FFieldInfo> Fields;
+
+
+	private:
+
+		/** 
+		* Used only in debug mode. These are processed field bits as they appear in the packet. 
+		* Can be accessed to output into an external file or general debugging.
+		*/
+		TArray<TArray<FFieldInfo>> FieldsInOrder;
+#endif
+
+	public:
+
+		/** 
+		* Users responsible for specifying a vaild memory address for data to be packed into with enough memory.
+		* If existing data must be cleared bClearExisting must be set to true.
+		*/
+		FBigEndianHeaderPacker(uint8* BufferToFill, int32 MaxSize, bool bClearExisting = true)
+			: Data(BufferToFill, MaxSize)
+			, CurrentByte(0)
+		{
+			check(MaxSize > 0);
+			if (bClearExisting)
+			{
+				// making sure that packet is zeroed out.
+				memset(BufferToFill, 0, MaxSize);
+			}
+
+			RemainingBitsInCurrentByte = 8;
+
+#if RIVERMAX_PACKET_DEBUG
+			FieldsInOrder.SetNum(MaxSize);
+#endif
+
+		}
+
+		/**
+		* Adds a field in order. Non-debug version immediately packs it and handles endiannes and then writes into the byte array. 
+		* Debug version keeps fields in a user readable format to be packed later.  
+		*/
+#if RIVERMAX_PACKET_DEBUG
+		FORCEINLINE void AddField(uint32 InFieldData, int32 InNumBits, const FString& DebugString)
+		{
+			Fields.Add({ InFieldData, InNumBits, DebugString });
+		}
+#else
+		FORCEINLINE void AddField(uint32 InFieldData, int32 InNumBits)
+		{
+			AddFieldInternal(InFieldData, InNumBits, false /*bClear*/);
+		}
+#endif
+
+		/** 
+		* Function that updates a field in an already formed existing packet. Useful when re-using packets from the previous frame.
+		*/
+#if RIVERMAX_PACKET_DEBUG
+		FORCEINLINE void UpdateField(uint32 InFieldData, int32 InNumBits, int32 FieldPositionInBits, const FString& DebugString)
+#else
+		FORCEINLINE void UpdateField(uint32 InFieldData, int32 InNumBits, int32 FieldPositionInBits)
+#endif
+		{
+			// Not allowed to update if the packet isn't finalized because it will ruin the order
+			check(bFinalized);
+
+			constexpr int32 SizeOfAByteInBits = 8;
+
+			int32 Offset = FieldPositionInBits / SizeOfAByteInBits;
+			int32 PositionInByte = (FieldPositionInBits % SizeOfAByteInBits);
+			RemainingBitsInCurrentByte = (PositionInByte == 0) ? SizeOfAByteInBits : SizeOfAByteInBits - PositionInByte;
+
+			check(FieldPositionInBits + InNumBits <= Data.Num() * 8);
+			CurrentByte = Offset;
+			constexpr bool bClearExisting = true;
+#if RIVERMAX_PACKET_DEBUG
+			AddFieldInternal(InFieldData, InNumBits, bClearExisting, DebugString);
+#else
+			AddFieldInternal(InFieldData, InNumBits, bClearExisting);
+#endif
+		}
+
+
+		/* 
+		* WordAlign - the word size in bytes to be aligned to. For example Anc packets need to be aligned to the nearest 32 bit word
+		*/
+		FORCEINLINE void WordAlign(const int32 InWorldAlign)
+		{
+			check(InWorldAlign > 0);
+			constexpr int32 SizeOfAByteInBits = 8;
+			int32 NumBits = CountFieldBits();
+			const int32 WordBitsToAlignTo = (InWorldAlign * SizeOfAByteInBits);
+			int32 BitMisalignment = NumBits % WordBitsToAlignTo;
+			int32 BitsToAdd = (BitMisalignment == 0) ? 0 : WordBitsToAlignTo - BitMisalignment;
+
+			if (BitsToAdd > 0)
+			{
+#if RIVERMAX_PACKET_DEBUG
+				AddField(0, BitsToAdd, "WordAlign");
+#else
+				AddField(0, BitsToAdd);
+#endif
+			}
+		}
+
+
+		/** 
+		* Cleanup and pad the memory if it is necessary. If packet debugging is enabled, convert it into proper packet. 
+		*/
+		FORCEINLINE void Finalize()
+		{
+			check(!bFinalized);
+
+			bFinalized = true;
+
+#if RIVERMAX_PACKET_DEBUG
+			for (FFieldInfo& Field : Fields)
+			{
+				AddFieldInternal(Field.Data, Field.NumBits, false, Field.FieldName);
+			}
+#endif
+			
+			constexpr int32 SizeOfAByteInBits = 8;
+
+			if (CurrentByte > 0 && RemainingBitsInCurrentByte == SizeOfAByteInBits)
+			{
+				CurrentByte--;
+				RemainingBitsInCurrentByte = 0;
+			}
+
+		}
+
+		FORCEINLINE int32 CountFieldBits()
+		{
+			int32 TotalBits = 0;
+#if RIVERMAX_PACKET_DEBUG
+			for (FFieldInfo& Field : Fields)
+			{
+				TotalBits += Field.NumBits;
+			}
+#else
+			TotalBits = ((CurrentByte + 1) * 8 - RemainingBitsInCurrentByte);
+#endif
+			return TotalBits;
+		}
+
+		/** Size in bytes. */
+		FORCEINLINE int64 CountBytes()
+		{
+			constexpr int32 SizeOfAByteInBits = 8;
+			return (CountFieldBits() + SizeOfAByteInBits - 1) / SizeOfAByteInBits;
+		}
+
+#if RIVERMAX_PACKET_DEBUG
+		const TArray<TArray<FFieldInfo>>& GetFieldsInOrderByRef()
+		{
+			check(bFinalized);
+			return FieldsInOrder;
+		}
+#endif
+
+	private:
+
+#if RIVERMAX_PACKET_DEBUG
+		void AddFieldInternal(uint32 InFieldData, int32 InNumBits, bool bClear, const FString& DebugString)
+#else
+		FORCEINLINE void AddFieldInternal(uint32 InFieldData, int32 InNumBits, bool bClear)
+#endif
+		{
+			check(InNumBits > 0 && InNumBits <= 32);
+			constexpr int32 SizeOfAByteInBits = 8;
+			int32 BitsLeftToPack = InNumBits;
+
+
+			while (BitsLeftToPack > 0)
+			{
+				check(CurrentByte < Data.Num());
+
+#if RIVERMAX_PACKET_DEBUG
+				uint8* CurrentBytePtr = &Data[CurrentByte];
+#else
+				// No range check.
+				uint8* CurrentBytePtr = &Data.GetData()[CurrentByte];
+#endif
+				// RemainingBitsInCurrentByte is guaranteed to be <= 8.
+				int32 CurrentBitsToPack = FMath::Min(BitsLeftToPack, RemainingBitsInCurrentByte);
+				BitsLeftToPack -= CurrentBitsToPack;
+
+				// CurrentBitsToPack doesn't exceed RemainingBitsInCurrentByte, which is <= 8.
+				uint32 Mask = (1u << CurrentBitsToPack) - 1;
+
+#if PLATFORM_LITTLE_ENDIAN
+				// Pack higher order bits first on little endian.
+				uint32 BitsToWrite = (InFieldData >> BitsLeftToPack) & Mask;
+#else
+				uint32 BitsToWrite = InFieldData & Mask;
+				InFieldData >>= CurrentBitsToPack;
+#endif
+
+				int32 BitPosition = RemainingBitsInCurrentByte - CurrentBitsToPack;
+				BitsToWrite <<= BitPosition;
+
+				if (bClear)
+				{
+					uint8 ClearMask = static_cast<uint8>(Mask) << BitPosition;
+					*CurrentBytePtr &= ~ClearMask;
+				}
+
+				*CurrentBytePtr |= BitsToWrite;
+
+
+#if RIVERMAX_PACKET_DEBUG
+				FFieldInfo Field { BitPosition, CurrentBitsToPack, DebugString };
+				FieldsInOrder[CurrentByte].Add(Field);
+#endif
+
+				RemainingBitsInCurrentByte -= CurrentBitsToPack;
+				if (RemainingBitsInCurrentByte == 0)
+				{
+					RemainingBitsInCurrentByte = SizeOfAByteInBits;
+					CurrentByte++;
+				}
+
+
+			}
+		}
+
+	};
+
 }
 
 

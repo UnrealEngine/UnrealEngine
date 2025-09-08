@@ -125,7 +125,7 @@ namespace UE::RivermaxCore::Private
 		OnFrameReadyDelegate.ExecuteIfBound();
 	}
 
-	bool FFrameManager::SetFrameData(TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrameInfo, TSharedPtr<FRivermaxOutputFrame> ReservedFrame)
+	bool FFrameManager::SetFrameData(TSharedPtr<FRivermaxOutputInfoVideo> NewFrameInfo, TSharedPtr<FRivermaxOutputFrame> ReservedFrame)
 	{
 		bool bSuccess = false;
 		check(ReservedFrame.IsValid());

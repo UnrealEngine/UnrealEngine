@@ -348,8 +348,9 @@ namespace UE::RivermaxCore::Private
 				const uint64 PacketTimstamp = rmx_input_get_packet_timestamp(PacketInfo);
 				
 
-				// Get RTPHeader address from the raw net header
-				const FVideoRTPHeader& RawRTPHeaderPtr = reinterpret_cast<const FVideoRTPHeader&>(*GetRTPHeaderPointer(RawHeaderPtr));
+				// Get RTPHeader address from the raw net header.
+				// This could potentially end up in out-of-bounds read, but not in current case. TODO: Handle this in the future when more stream types are added.
+				const FVideoRTPHeader& RawRTPHeaderPtr = reinterpret_cast<const FVideoRTPHeader&>(*GetRTPHeaderPointerVideo(RawHeaderPtr));
 				if (RawRTPHeaderPtr.RTPHeader.Version == 2)
 				{
 					FRTPHeader RTPHeader(RawRTPHeaderPtr);

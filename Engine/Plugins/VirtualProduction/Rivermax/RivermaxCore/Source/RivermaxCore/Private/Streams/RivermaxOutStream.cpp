@@ -160,7 +160,7 @@ namespace UE::RivermaxCore::Private
 				constexpr uint8 PCPAttribute = 7;
 				CachedAPI->rmx_output_media_set_pcp(&OutputStreamParameters, PCPAttribute);
 
-				if (StreamType == ERivermaxStreamType::AUDIO_2110_30_STREAM)
+				if (StreamType == ERivermaxStreamType::ST2110_30)
 				{
 					//Differentiated Services Code Point. For AES67 RTP media streams, the DSCP value is set to 34.
 					constexpr uint8 DSCP = 34;
@@ -285,17 +285,25 @@ namespace UE::RivermaxCore::Private
 	
 	void FRivermaxOutStream::DestroyStream()
 	{
-		rmx_status Status = CachedAPI->rmx_output_media_cancel_unsent_chunks(&StreamData.ChunkHandle);
-		if (Status != RMX_OK)
-		{
-			UE_LOG(LogRivermax, Warning, TEXT("Could not cancel unsent chunks when destroying output stream. Status: %d"), Status);
-		}
+		auto CancelUnsentChunks = [&] {
+			rmx_status Status = CachedAPI->rmx_output_media_cancel_unsent_chunks(&StreamData.ChunkHandle);
+			if (Status != RMX_OK)
+			{
+				UE_LOG(LogRivermax, Warning, TEXT("Could not cancel unsent chunks when destroying output stream. Status: %d"), Status);
+			}
+		};
 
+		CancelUnsentChunks();
+
+		rmx_status Status;
 		do 
 		{
 			Status = CachedAPI->rmx_output_media_destroy_stream(StreamId);
 			if (RMX_BUSY == Status) 
 			{
+				// Sometimes the chunks are not cancelled above and this could get into deadlock unless 
+				// unesnt chunks are cancelled again.
+				CancelUnsentChunks();
 				FPlatformProcess::SleepNoStats(0.3);
 			}
 		} while (Status == RMX_BUSY);
@@ -615,7 +623,7 @@ namespace UE::RivermaxCore::Private
 		checkSlow(Options.AlignmentMode == ERivermaxAlignmentMode::AlignmentPoint);
 
 		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = GetNextFrameToSend();
-		if (StreamType == ERivermaxStreamType::ANC_2110_40_STREAM)
+		if (StreamType == ERivermaxStreamType::ST2110_40_TC)
 		{
 			check(true);
 		}
@@ -822,11 +830,6 @@ namespace UE::RivermaxCore::Private
 	{
 	}
 
-	void FRivermaxOutStream::DestroyStream_Internal()
-	{
-		DestroyStream();
-	}
-
 	void FRivermaxOutStream::InitializeStreamTimingSettings()
 	{
 		using namespace UE::RivermaxCore::Private::Utils;
@@ -848,7 +851,7 @@ namespace UE::RivermaxCore::Private
 			}
 
 			// TODO: Need to add proper TRoffset calculation for other stream types.
-			if (StreamType == ERivermaxStreamType::VIDEO_2110_20_STREAM)
+			if (StreamType == ERivermaxStreamType::ST2110_20)
 			{
 				double RActive;
 				double TRODefaultMultiplier;
@@ -900,27 +903,27 @@ namespace UE::RivermaxCore::Private
 
 	const FFrameRate& FRivermaxOutStream::GetFrameRate() const
 	{
-		return Options.StreamOptions[static_cast<uint8>(StreamType)]->FrameRate;
+		return Options.StreamOptions[StreamType]->FrameRate;
 	}
 
 	const FString& FRivermaxOutStream::GetStreamAddress() const
 	{
-		return Options.StreamOptions[static_cast<uint8>(StreamType)]->StreamAddress;
+		return Options.StreamOptions[StreamType]->StreamAddress;
 	}
 
 	const FString& FRivermaxOutStream::GetInterfaceAddress() const
 	{
-		return Options.StreamOptions[static_cast<uint8>(StreamType)]->InterfaceAddress;
+		return Options.StreamOptions[StreamType]->InterfaceAddress;
 	}
 
 	uint32 FRivermaxOutStream::GetPort() const
 	{
-		return Options.StreamOptions[static_cast<uint8>(StreamType)]->Port;
+		return Options.StreamOptions[StreamType]->Port;
 	}
 
 	uint64 FRivermaxOutStream::GetStreamIndexSDP() const
 	{
-		return Options.StreamOptions[static_cast<uint8>(StreamType)]->StreamIndex;
+		return Options.StreamOptions[StreamType]->StreamIndex;
 	}
 
 	void FRivermaxOutStream::LogStreamDescriptionOnCreation() const
@@ -933,14 +936,17 @@ namespace UE::RivermaxCore::Private
 			, *GetInterfaceAddress());
 
 		// Matches ERivermaxStreamType
-		FString StreamTypeToStrMap[] =
+		const TArray<FString> StreamTypeToStrMap =
 		{
 			"Video",
 			"Audio",
-			"Ancillary"
+			"Ancillary",
+			"Ancillary_TC"
 		};
 
-		StreamDescription.Appendf(TEXT("StreamType = %s "), *StreamTypeToStrMap[static_cast<uint8>(StreamType)]);
+		check(StreamTypeToStrMap.Num() == ERivermaxStreamType::MAX);
+
+		StreamDescription.Appendf(TEXT("StreamType = %s "), *StreamTypeToStrMap[StreamType]);
 		UE_LOG(LogRivermax, Display, TEXT("%s"), *FString(StreamDescription));
 	}
 
@@ -1240,7 +1246,7 @@ namespace UE::RivermaxCore::Private
 
 			if (bIsActive)
 			{
-				SetupRTPHeaders();
+				SetupRTPHeadersForChunk();
 			}
 
 			if (bIsActive)
