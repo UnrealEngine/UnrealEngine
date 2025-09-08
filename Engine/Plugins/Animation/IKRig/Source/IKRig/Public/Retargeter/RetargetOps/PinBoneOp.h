@@ -49,6 +49,17 @@ struct FPinBoneData
 	FName BoneToPin_DEPRECATED;
 	UPROPERTY(meta=(DeprecatedProperty))
 	FName BoneToPinTo_DEPRECATED;
+
+	void PostSerialize(const FArchive& Ar);
+};
+
+template<>
+struct TStructOpsTypeTraits<FPinBoneData> : public TStructOpsTypeTraitsBase2<FPinBoneData>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 UENUM()

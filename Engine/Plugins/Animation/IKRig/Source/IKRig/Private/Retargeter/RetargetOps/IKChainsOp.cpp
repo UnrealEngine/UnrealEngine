@@ -185,6 +185,17 @@ bool FRetargetIKChainSettings::operator==(const FRetargetIKChainSettings& Other)
 		&& FMath::IsNearlyEqualByULP(Extension, Other.Extension);
 }
 
+void FRetargetIKChainSettings::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::RemovedPelvisMotionFromSourceGoals)
+		{
+			ApplyPelvisOffsetToSourceGoals = true;
+		}
+	}
+}
+
 const UClass* FIKRetargetIKChainsOpSettings::GetControllerType() const
 {
 	return UIKRetargetIKChainsController::StaticClass();
