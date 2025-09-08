@@ -68,11 +68,17 @@ struct FNiagaraSimCacheCreateParameters
 	/**
 	When enabled we allow the cache to be generated for interpolation.
 	This will increase the memory usage for the cache slightly but can allow you to reduce the capture rate.
-	By default we will capture and interpolate all Position & Quat types, you can adjust this using the include / exclude list.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="SimCache")
 	uint32 bAllowInterpolation : 1 = false;
 
+	/**
+	When enabled all support types for interpolation will be included, this set may increase in future releases.
+	When disabled we only interpolate Position / Quat attributes.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SimCache", meta = (EditCondition = "bAllowInterpolation"))
+	uint32 bInterpolateAllTypes : 1 = true;
+	
 	/**
 	When enabled we allow the cache to be generated for extrapolation.
 	This will force the velocity attribute to be maintained.
