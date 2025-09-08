@@ -135,10 +135,8 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 	// Properties which represent native C++ members need to be removed from the
 	// destruct chain, as they will be destructed by the native C++ destructor.
-	bool bPropertiesChanged = false;
-
 	UEProperty_Private::FPropertyListBuilderDestructorLink DestructorLinkBuilder(&DestructorLink);
-	bool bPropertiesChanges = DestructorLinkBuilder.RemoveAll([](FProperty* Prop) {
+	bool bPropertiesChanged = DestructorLinkBuilder.RemoveAll([](FProperty* Prop) {
 		const UVerseClass* SolOwnerClass = Cast<UVerseClass>(Prop->GetOwnerClass());
 		return SolOwnerClass && SolOwnerClass->IsNativeBound();
 	}) != 0;
