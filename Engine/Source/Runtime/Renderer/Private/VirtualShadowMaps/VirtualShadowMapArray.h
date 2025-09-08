@@ -462,6 +462,8 @@ public:
 		const FScreenPassTexture& SceneDepth, 
 		FScreenPassRenderTarget& Output);
 
+	void RenderShadowCasterBounds(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, const FIntRect& ViewRect, FRDGTextureRef OutputColor, FRDGTextureRef OutputDepth, FRDGTextureRef SceneDepth);
+
 	//
 	bool UseHzbOcclusion() const { return bUseHzbOcclusion; }
 

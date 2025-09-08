@@ -96,10 +96,12 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Color)
 SCREEN_PASS_TEXTURE_VIEWPORT(Depth)
 SCREEN_PASS_TEXTURE_VIEWPORT(PrevHistory)
 SCREEN_PASS_TEXTURE_VIEWPORT(History)
+SCREEN_PASS_TEXTURE_VIEWPORT(EditorPrimitives)
 
 FScreenTransform PassSvPositionToViewportUV;
 FScreenTransform ViewportUVToColorUV;
 FScreenTransform ViewportUVToDepthUV;
+FScreenTransform ViewportUVToEditorPrimitivesUV;
 
 float2 DepthTextureJitter;
 uint bCameraCut;
@@ -323,8 +325,9 @@ void MainCompositePostProcessPrimitivesPS(
 	const float2 DistortedColorUV = ApplyScreenTransform(DistortedViewportUV, ViewportUVToColorUV);
 	const float2 ColorUV = ApplyScreenTransform(UndistortedViewportUV, ViewportUVToColorUV);
 	const float2 DepthUV = ApplyScreenTransform(UndistortedViewportUV, ViewportUVToDepthUV);
+	const float2 EditorPrimitivesUV = ApplyScreenTransform(UndistortedViewportUV, ViewportUVToEditorPrimitivesUV);
 
-	const int2 ColorPixelPos = int2(ColorUV * Color_Extent);
+	const int2 EditorPrimitivesPixelPos = int2(EditorPrimitivesUV * EditorPrimitives_Extent);
 	
 	float4 SceneColor = Texture2DSample(ColorTexture, ColorSampler, DistortedColorUV);
 
@@ -342,8 +345,8 @@ void MainCompositePostProcessPrimitivesPS(
 		float2 SampleDepthUV = (UndistortedViewportUV * Depth_ViewportSize + Depth_ViewportMin + SampleOffset - DepthTextureJitter) * Depth_ExtentInverse;
 		SampleDepthUV = clamp(SampleDepthUV, Depth_UVViewportBilinearMin, Depth_UVViewportBilinearMax);
 
-		EditorPrimitiveColor = EditorPrimitivesColor.Load(ColorPixelPos, TargetSampleIndex);
-		float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(ColorPixelPos, TargetSampleIndex).r;
+		EditorPrimitiveColor = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, TargetSampleIndex);
+		float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, TargetSampleIndex).r;
 		float SampleSceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
 
 		if (SampleEditorDeviceZ > 0.0 && bCompositeAnyNonNullDepth)
@@ -371,8 +374,8 @@ void MainCompositePostProcessPrimitivesPS(
 			SampleDepthUV = clamp(SampleDepthUV, Depth_UVViewportBilinearMin, Depth_UVViewportBilinearMax);
 			float SampleSceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
 
-			float4 Sample = EditorPrimitivesColor.Load(ColorPixelPos, SampleIndex);
-			float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(ColorPixelPos, SampleIndex).r;
+			float4 Sample = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, SampleIndex);
+			float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, SampleIndex).r;
 
 			// Check if any color was applied to this pixel. Note: This prevents actual black pixels from being visible.
 			float Weight = Sample.a;
@@ -412,9 +415,9 @@ void MainCompositePostProcessPrimitivesPS(
 		SampleDepthUV = clamp(SampleDepthUV, Depth_UVViewportBilinearMin, Depth_UVViewportBilinearMax);
 
 		float SceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
-		float EditorDeviceZ = EditorPrimitivesDepth.Load(int3(ColorPixelPos, 0)).r;
+		float EditorDeviceZ = EditorPrimitivesDepth.Load(int3(EditorPrimitivesPixelPos, 0)).r;
 		
-		EditorPrimitiveColor = EditorPrimitivesColor.Load(int3(ColorPixelPos, 0));
+		EditorPrimitiveColor = EditorPrimitivesColor.Load(int3(EditorPrimitivesPixelPos, 0));
 		DepthMask = ComputeDepthMask(SceneDeviceZ, EditorDeviceZ);
 		#if WRITE_DEPTH
 		OutDepth = HAS_INVERTED_Z_BUFFER ? max(SceneDeviceZ, EditorDeviceZ) : min(SceneDeviceZ, EditorDeviceZ);
@@ -438,7 +441,7 @@ void MainCompositePostProcessPrimitivesPS(
 	}
 
 	// Generate 2x2 square tiling pattern for foreground primitive that end up behind scene opaque primitives.
-	float PatternMask = ((ColorPixelPos.x/2 + ColorPixelPos.y/2) % 2) * 0.7f;
+	float PatternMask = ((EditorPrimitivesPixelPos.x/2 + EditorPrimitivesPixelPos.y/2) % 2) * 0.7f;
 
 	// the contants express the two opacity values we see when the primitive is hidden
 	float LowContrastPatternMask = lerp(0.2, 1, PatternMask);
@@ -448,7 +451,7 @@ void MainCompositePostProcessPrimitivesPS(
 	float HiddenMask = lerp(0.7f, 1.0f, DepthMask);
 	float DarkenMask = lerp(LowContrastPatternMask, 1.0f, DepthMask);
 
-	// Blend editor ptimitives with scene color.
+	// Blend editor primitives with scene color.
 	OutColor.rgb = SceneColor.rgb * (1 - EditorPrimitiveColor.a) + EditorPrimitiveColor.rgb * (DarkenMask * HiddenMask);
 
 	FLATTEN

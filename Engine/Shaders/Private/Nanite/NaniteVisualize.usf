@@ -647,7 +647,8 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_SHADOW_CASTERS)
 		{
-			Result = GetShadowCasterColor(NaniteView, InstanceData, InstanceViewData, InstanceDynamicData, PrimitiveData);
+			FShadowCasterDrawParameters ShadowCasterDrawParameters = GetShadowCasterDrawParameters(NaniteView, InstanceData, InstanceViewData, InstanceDynamicData, PrimitiveData);
+			Result = ShadowCasterDrawParameters.Color;
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_DISPLACEMENT_SCALE)
 		{
