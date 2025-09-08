@@ -1074,6 +1074,15 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		{
 			ClothShaderData = &ClothVertexFactory->GetClothShaderData();
 			ClothSimulationData = DynamicData->ClothingSimData.Find(Section.CorrespondClothAssetIndex);
+			if (ClothSimulationData && ClothSimulationData->LODIndex > LODIndex)
+			{
+				// Can only render deform the simulation with positive LODBias which is
+				// when the sim data LOD is lower than the requested render LODIndex.
+				// Otherwise the cloth deformer mapping would be out of bounds.
+				// This can happen when the physics is paused on a LOD >0 and then switching down the LODs.
+				ClothSimulationData = nullptr;
+			}
+
 			ClothShaderData->bEnabled = ClothSimulationData != nullptr;
 
 			if (ClothSimulationData)
