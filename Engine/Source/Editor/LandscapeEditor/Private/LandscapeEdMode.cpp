@@ -3,6 +3,7 @@
 #include "LandscapeEdMode.h"
 
 #include "Algo/Accumulate.h"
+#include "Algo/Transform.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "SceneView.h"
@@ -2776,6 +2777,73 @@ void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode 
 					SavedTargetNameList.RemoveSingle(SavedTargetNameList[i]);
 				}
 			}
+		}
+		break;
+
+		case ELandscapeLayerDisplayMode::ByBlendMethod:
+		{
+			SavedTargetNameList.Empty();
+
+			TArray<TSharedRef<FLandscapeTargetListInfo>> SortedTargetList;
+			// Add only layers to be able to sort them by blend type
+			for (int32 i = GetTargetLayerStartingIndex(); i < LandscapeTargetList.Num(); ++i)
+			{
+				SortedTargetList.Add(LandscapeTargetList[i]);
+			}
+
+			SortedTargetList.Sort([](const TSharedRef<FLandscapeTargetListInfo>& InLHS, const TSharedRef<FLandscapeTargetListInfo>& InRHS)
+				{
+					// Put invalid layers at the end : 
+					if (InLHS->LayerInfoObj == nullptr)
+					{
+						return (InRHS->LayerInfoObj == nullptr) ? InLHS->LayerName.LexicalLess(InRHS->LayerName) : false;
+					}
+					else if (InRHS->LayerInfoObj == nullptr)
+					{
+						return true;
+					}
+
+					if (InLHS->LayerInfoObj->GetBlendMethod() == InRHS->LayerInfoObj->GetBlendMethod())
+					{
+						// For a given blend method, sort by blend group 
+						if (InLHS->LayerInfoObj->GetBlendGroup() != InRHS->LayerInfoObj->GetBlendGroup())
+						{
+							// But put empty group first (most frequent case)
+							if (InLHS->LayerInfoObj->GetBlendGroup().IsNone())
+							{
+								return true;
+							}
+							else if (InRHS->LayerInfoObj->GetBlendGroup().IsNone())
+							{
+								return false;
+							}
+							
+							return InLHS->LayerInfoObj->GetBlendGroup().LexicalLess(InRHS->LayerInfoObj->GetBlendGroup());
+						}
+
+						return InLHS->LayerName.LexicalLess(InRHS->LayerName);
+					}
+					else
+					{
+						static constexpr int32 BlendMethodSortOrder[static_cast<int32>(ELandscapeTargetLayerBlendMethod::Count)] = 
+						{
+							2, /* ELandscapeTargetLayerBlendMethod::None */
+							1, /* ELandscapeTargetLayerBlendMethod::FinalWeightBlending */
+							0, /* ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending */
+						};
+
+						return (BlendMethodSortOrder[static_cast<int32>(InLHS->LayerInfoObj->GetBlendMethod())] < BlendMethodSortOrder[static_cast<int32>(InRHS->LayerInfoObj->GetBlendMethod())]);
+					}
+				});
+			Algo::Transform(SortedTargetList, SavedTargetNameList, [](const TSharedRef<FLandscapeTargetListInfo>& InTargetListInfo) { return InTargetListInfo->GetLayerName(); });
+
+			// Then insert the non layer target that shouldn't be sorted
+			for (int32 i = 0; i < GetTargetLayerStartingIndex(); ++i)
+			{
+				SavedTargetNameList.Insert(LandscapeTargetList[i]->LayerName, i);
+			}
+
+			DetailPanelRefreshRequired = true;
 		}
 		break;
 	}	

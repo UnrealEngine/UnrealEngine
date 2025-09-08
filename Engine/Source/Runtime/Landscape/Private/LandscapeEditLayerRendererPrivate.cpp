@@ -7,6 +7,7 @@
 #include "Algo/Transform.h"
 #include "LandscapeEditResourcesSubsystem.h"
 #include "LandscapeEditLayerMergeRenderContext.h"
+#include "LandscapeEditLayerTargetLayerGroup.h"
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeInfo.h"
 #include "RHIAccess.h"
@@ -19,7 +20,8 @@
 // ----------------------------------------------------------------------------------
 
 void ULandscapeDefaultEditLayerRenderer::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutTargetLayerGroups) const
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, 
+	TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -71,7 +73,8 @@ bool ULandscapeDefaultEditLayerRenderer::RenderLayer(UE::Landscape::EditLayers::
 // ----------------------------------------------------------------------------------
 
 void ULandscapeHeightmapNormalsEditLayerRenderer::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutTargetLayerGroups) const
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, 
+	TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const
 {
 	// Only relevant for heightmaps :
 	OutSupportedTargetTypeState.SetTargetTypeMask(ELandscapeToolTargetTypeFlags::Heightmap);
@@ -105,11 +108,13 @@ FString ULandscapeHeightmapNormalsEditLayerRenderer::GetEditLayerRendererDebugNa
 // ----------------------------------------------------------------------------------
 
 void ULandscapeWeightmapWeightBlendedLayersRenderer::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutTargetLayerGroups) const
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, 
+	TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const
 {
 	using namespace UE::Landscape::EditLayers;
 
 	TBitArray<> WeightBlendedWeightmapLayerBitIndices = GatherWeightBlendedWeightmapLayerBitIndices(InMergeContext);
+
 	// Only relevant for weightmaps :
 	FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::Weightmap, WeightBlendedWeightmapLayerBitIndices);
 	OutEnabledTargetTypeState = OutSupportedTargetTypeState = OutputTargetTypeState;
@@ -117,7 +122,8 @@ void ULandscapeWeightmapWeightBlendedLayersRenderer::GetRendererStateInfo(const 
 	// Now fill in the target layer groups : one group for all weight-blended layers : 
 	if (WeightBlendedWeightmapLayerBitIndices.Contains(true))
 	{
-		OutTargetLayerGroups.Add(WeightBlendedWeightmapLayerBitIndices);
+		static const FName FinalWeightBlendedTargetLayerGroupName(TEXT("FinalWeightBlendedLayerGroup"));
+		OutTargetLayerGroups.Add(FTargetLayerGroup(FinalWeightBlendedTargetLayerGroupName, WeightBlendedWeightmapLayerBitIndices));
 	}
 }
 
@@ -148,15 +154,16 @@ FString ULandscapeWeightmapWeightBlendedLayersRenderer::GetEditLayerRendererDebu
 
 TBitArray<> ULandscapeWeightmapWeightBlendedLayersRenderer::GatherWeightBlendedWeightmapLayerBitIndices(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
-	TBitArray<> WeightBlendedWeightmapLayerBitIndices = InMergeContext->GetValidTargetLayerBitIndices();
-	InMergeContext->ForEachValidTargetLayer(
-		[&WeightBlendedWeightmapLayerBitIndices, InMergeContext] (int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
-		{
-			check(InWeightmapLayerInfo != nullptr);
-			WeightBlendedWeightmapLayerBitIndices[InTargetLayerIndex] = !InWeightmapLayerInfo->bNoWeightBlend;
-			return true;
-		});
-	return WeightBlendedWeightmapLayerBitIndices;
+	using namespace UE::Landscape::EditLayers;
+
+	// Retrieve only the target layers that use ELandscapeTargetLayerBlendMethod::FinalWeightBlending
+	TArray<FTargetLayerGroup> TargetLayerGroups = InMergeContext->GetTargetLayerGroupsPerBlendingMethod()[static_cast<uint8>(ELandscapeTargetLayerBlendMethod::FinalWeightBlending)];
+	// There should be 0 if no target layer uses ELandscapeTargetLayerBlendMethod::FinalWeightBlending, or a single one since it doesn't have the notion of "blend group" :
+	check(TargetLayerGroups.Num() <= 1);
+
+	return TargetLayerGroups.IsEmpty()
+		? InMergeContext->BuildTargetLayerBitIndices(/*bInBitValue = */false)
+		: TargetLayerGroups[0].GetWeightmapTargetLayerBitIndices();
 }
 
 #endif // WITH_EDITOR

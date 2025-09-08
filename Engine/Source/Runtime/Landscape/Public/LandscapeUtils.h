@@ -27,6 +27,7 @@ class FTextureResource;
 class FMaterialUpdateContext;
 enum class ELandscapeToolTargetType : uint8;
 enum class ELandscapeToolTargetTypeFlags : uint8;
+struct FShaderCompilerEnvironment;
 
 namespace UE::Landscape
 {
@@ -38,10 +39,12 @@ enum class EBuildFlags : uint8;
 */
 LANDSCAPE_API bool DoesPlatformSupportEditLayers(EShaderPlatform InShaderPlatform);
 
+/** Provides an opportunity to modify the shader compiler environment (for landscape debugging purposes) */
+LANDSCAPE_API void ModifyShaderCompilerEnvironmentForDebug(FShaderCompilerEnvironment& OutEnvironment);
+
 LANDSCAPE_API ELandscapeToolTargetTypeFlags GetLandscapeToolTargetTypeAsFlags(ELandscapeToolTargetType InTargetType);
 LANDSCAPE_API ELandscapeToolTargetType GetLandscapeToolTargetTypeSingleFlagAsType(ELandscapeToolTargetTypeFlags InSingleFlag);
 LANDSCAPE_API FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTargetTypeFlags InTargetTypeFlags);
-
 
 // ----------------------------------------------------------------------------------
 

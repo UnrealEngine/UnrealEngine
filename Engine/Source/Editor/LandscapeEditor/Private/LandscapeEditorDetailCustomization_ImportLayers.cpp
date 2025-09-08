@@ -7,8 +7,9 @@
 #include "Editor.h"
 #include "LandscapeEditorModule.h"
 #include "LandscapeEditorObject.h"
-#include "LandscapeUtils.h"
 #include "LandscapeEditorUtils.h"
+#include "LandscapeSettings.h"
+#include "LandscapeUtils.h"
 #include "SLandscapeEditor.h"
 
 #include "IDetailChildrenBuilder.h"
@@ -38,17 +39,17 @@ bool FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsImporting()
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		if (IsToolActive("ImportExport"))
-		{
-			return LandscapeEdMode->ImportExportMode == EImportExportMode::Import;
-		}
+	if (IsToolActive("ImportExport"))
+	{
+		return LandscapeEdMode->ImportExportMode == EImportExportMode::Import;
+	}
 
 		if (IsToolActive("NewLandscape"))
 		{
 			if (LandscapeEdMode->NewLandscapePreviewMode == ENewLandscapePreviewMode::ImportLandscape)
 			{
-				return true;
-			}
+	return true;
+}
 		}
 	}
 
@@ -71,15 +72,15 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 	TSharedRef<IPropertyHandle> PropertyHandle_Selected = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FLandscapeImportLayer, bSelected)).ToSharedRef();
 	
 	PropertyHandle_SourceFilePath->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([PropertyHandle_SourceFilePath]()
-	{
-		FLandscapeEditorDetailCustomization_ImportExport::FormatFilename(PropertyHandle_SourceFilePath, /*bForExport = */false);
-		FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportWeightmapFilenameChanged();
-	}));
+		{
+			FLandscapeEditorDetailCustomization_ImportExport::FormatFilename(PropertyHandle_SourceFilePath, /*bForExport = */false);
+			FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportWeightmapFilenameChanged();
+		}));
 
 	PropertyHandle_ExportFilePath->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([PropertyHandle_ExportFilePath]()
-	{
-		FLandscapeEditorDetailCustomization_ImportExport::FormatFilename(PropertyHandle_ExportFilePath, /*bForExport = */true);
-	}));
+		{
+			FLandscapeEditorDetailCustomization_ImportExport::FormatFilename(PropertyHandle_ExportFilePath, /*bForExport = */true);
+		}));
 
 	FName LayerName;
 	FText LayerNameText;
@@ -97,131 +98,130 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 	checkSlow(Result == FPropertyAccess::Success);
 
 	auto CreateFilePathNameContentWidget = [&](bool bImport)
-	{
-		return SNew(SHorizontalBox)
-			.Visibility_Static(&GetImportExportVisibility, bImport)
+		{
+			return SNew(SHorizontalBox)
+				.Visibility_Static(&GetImportExportVisibility, bImport)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.Padding(FMargin(2))
+				[
+					SNew(SCheckBox)
+						.Visibility_Static(GetImportLayerSelectionVisibility)
+						.IsEnabled_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsValidLayerInfo, PropertyHandle_LayerInfo)
+						.IsChecked_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerSelectedCheckState, PropertyHandle_Selected, PropertyHandle_LayerInfo)
+						.OnCheckStateChanged_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerSelectedCheckStateChanged, PropertyHandle_Selected)
+						.ToolTipText_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerSelectedToolTip, PropertyHandle_Selected, PropertyHandle_LayerInfo)
+				]
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(FMargin(2))
-			[
-				SNew(SCheckBox)
-					.Visibility_Static(GetImportLayerSelectionVisibility)
-					.IsEnabled_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsValidLayerInfo, PropertyHandle_LayerInfo)
-					.IsChecked_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerSelectedCheckState, PropertyHandle_Selected, PropertyHandle_LayerInfo)
-					.OnCheckStateChanged_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerSelectedCheckStateChanged, PropertyHandle_Selected)
-					.ToolTipText_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerSelectedToolTip, PropertyHandle_Selected, PropertyHandle_LayerInfo)
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(2))
-			[
-				SNew(SLandscapeAssetThumbnail, ThumbnailMIC, StructCustomizationUtils.GetThumbnailPool().ToSharedRef(), FName("LandscapeEditor.Target_Weightmap"))
-					.ThumbnailSize(FIntPoint(48, 48))
-			]
-			+ SHorizontalBox::Slot()
-			.FillWidth(1)
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(2))
-			[
-				SNew(STextBlock)
-					.Font(StructCustomizationUtils.GetRegularFont())
-					.Text(LayerNameText)
-			];
-	};
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2))
+				[
+					SNew(SLandscapeAssetThumbnail, ThumbnailMIC, StructCustomizationUtils.GetThumbnailPool().ToSharedRef(), FName("LandscapeEditor.Target_Weightmap"))
+						.ThumbnailSize(FIntPoint(48, 48))
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2))
+				[
+					SNew(STextBlock)
+						.Font(StructCustomizationUtils.GetRegularFont())
+						.Text(LayerNameText)
+				];
+		};
 
 	auto CreateFilePathContentWidget = [&](TSharedRef<IPropertyHandle> PropertyHandle_Filepath, bool bImport)
-	{
-		return SNew(SBox)
-			.VAlign(VAlign_Center)
-			.Visibility_Static(&GetImportExportVisibility, bImport)
-			.IsEnabled_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsImportLayerSelected, PropertyHandle_Selected, PropertyHandle_LayerInfo)
-			[
-				SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(SHorizontalBox)
-							.Visibility_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetLayerInfoAssignVisibility)
+		{
+			return SNew(SBox)
+				.VAlign(VAlign_Center)
+				.Visibility_Static(&GetImportExportVisibility, bImport)
+				.IsEnabled_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsImportLayerSelected, PropertyHandle_Selected, PropertyHandle_LayerInfo)
+				[
+					SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SHorizontalBox)
+								.Visibility_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetLayerInfoAssignVisibility)
+								+ SHorizontalBox::Slot()
+								[
+									SNew(SObjectPropertyEntryBox)
+										.AllowedClass(ULandscapeLayerInfoObject::StaticClass())
+										.PropertyHandle(PropertyHandle_LayerInfo)
+										.OnShouldFilterAsset_Static(&ShouldFilterLayerInfo, LayerName)
+										.AllowCreate(false)
+								]
 							+ SHorizontalBox::Slot()
-							[
-								SNew(SObjectPropertyEntryBox)
-									.AllowedClass(ULandscapeLayerInfoObject::StaticClass())
-									.PropertyHandle(PropertyHandle_LayerInfo)
-									.OnShouldFilterAsset_Static(&ShouldFilterLayerInfo, LayerName)
-									.AllowCreate(false)
-							]
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.VAlign(VAlign_Center)
-							[
-								SNew(SComboButton)
-									.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-									.HasDownArrow(false)
-									.ContentPadding(4.0f)
-									.ForegroundColor(FSlateColor::UseForeground())
-									.IsFocusable(false)
-									.ToolTipText(LOCTEXT("Target_Create", "Create Layer Info"))
-									.Visibility_Static(&GetImportLayerCreateVisibility, PropertyHandle_LayerInfo)
-									.OnGetMenuContent_Static(&OnGetImportLayerCreateMenu, PropertyHandle_LayerInfo, LayerName)
-									.ButtonContent()
-									[
-										SNew(SImage)
-											.Image(FAppStyle::GetBrush("LandscapeEditor.Target_Create"))
-											.ColorAndOpacity(FSlateColor::UseForeground())
-									]
-							]
-					]
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								[
+									SNew(SButton)
+										.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+										.ContentPadding(4.0f)
+										.ForegroundColor(FSlateColor::UseForeground())
+										.IsFocusable(false)
+										.ToolTipText(LOCTEXT("Target_Create", "Create Layer Info"))
+										.Visibility_Static(&GetImportLayerCreateVisibility, PropertyHandle_LayerInfo)
+										.OnClicked_Lambda([PropertyHandle_LayerInfo, LayerName]() { return FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCreateClicked(PropertyHandle_LayerInfo, LayerName); })
+										[
+											SNew(SImage)
+												.Image(FAppStyle::GetBrush("LandscapeEditor.Target_Create"))
+												.ColorAndOpacity(FSlateColor::UseForeground())
+										]
+								]
+						]
 					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(SVerticalBox)
-							.Visibility_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerVisibility)
-							.IsEnabled_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsImportLayerSelected, PropertyHandle_Selected, PropertyHandle_LayerInfo)
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							[
-								SNew(SHorizontalBox)
+						.AutoHeight()
+						[
+							SNew(SVerticalBox)
+								.Visibility_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerVisibility)
+								.IsEnabled_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsImportLayerSelected, PropertyHandle_Selected, PropertyHandle_LayerInfo)
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								[
+									SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot()
+										.AutoWidth()
+										.Padding(0, 0, 2, 0)
+										[
+											SNew(SErrorText)
+												.Visibility_Static(&GetErrorVisibility, PropertyHandle_ImportResult)
+												.BackgroundColor_Static(&GetErrorColor, PropertyHandle_ImportResult)
+												.ErrorText(NSLOCTEXT("UnrealEd", "Error", "!"))
+												.ToolTip(
+													SNew(SToolTip)
+													.Text_Static(&GetErrorText, PropertyHandle_ErrorMessage)
+												)
+										]
 									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.Padding(0, 0, 2, 0)
-									[
-										SNew(SErrorText)
-											.Visibility_Static(&GetErrorVisibility, PropertyHandle_ImportResult)
-											.BackgroundColor_Static(&GetErrorColor, PropertyHandle_ImportResult)
-											.ErrorText(NSLOCTEXT("UnrealEd", "Error", "!"))
-											.ToolTip(
-												SNew(SToolTip)
-												.Text_Static(&GetErrorText, PropertyHandle_ErrorMessage)
-											)
-									]
-									+ SHorizontalBox::Slot()
-									[
-										PropertyHandle_Filepath->CreatePropertyValueWidget()
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.Padding(1, 0, 0, 0)
-									[
-										SNew(SButton)
-											.ContentPadding(FMargin(4, 0))
-											.Text(NSLOCTEXT("UnrealEd", "GenericOpenDialog", "..."))
-											.OnClicked_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnLayerFilenameButtonClicked, PropertyHandle_Filepath)
-									]
-							]
-					]
-			];
-	};
+										[
+											PropertyHandle_Filepath->CreatePropertyValueWidget()
+										]
+										+ SHorizontalBox::Slot()
+										.AutoWidth()
+										.Padding(1, 0, 0, 0)
+										[
+											SNew(SButton)
+												.ContentPadding(FMargin(4, 0))
+												.Text(NSLOCTEXT("UnrealEd", "GenericOpenDialog", "..."))
+												.OnClicked_Static(&FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnLayerFilenameButtonClicked, PropertyHandle_Filepath)
+										]
+								]
+						]
+				];
+		};
 
 	// Here we add both the Source (Import) and export file paths, one is always hidden by the visibility lambda
 	// Each property handle needs to be registered to a custom row for the Reset To Default arrows to be shown
 	IDetailPropertyRow& ImportFilePathRow = ChildBuilder.AddProperty(PropertyHandle_SourceFilePath)
-		.Visibility(TAttribute<EVisibility>::CreateLambda([PropertyHandle_Selected]() {
-			return GetImportExportVisibility(/*bImport=*/true);
-		}));
-	
+		.Visibility(TAttribute<EVisibility>::CreateLambda([PropertyHandle_Selected]()
+			{
+				return GetImportExportVisibility(/*bImport=*/true);
+			}));
+
 	ImportFilePathRow.CustomWidget()
 		.NameContent()
 		[
@@ -235,20 +235,22 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 		]
 		.OverrideResetToDefault(FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateLambda([this, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath](TSharedPtr<IPropertyHandle> InProperty)
-			{
-				return IsResetFilePathButtonShown(PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
-			}),
+				{
+					return IsResetFilePathButtonShown(PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
+				}),
 			FResetToDefaultHandler::CreateLambda([this, PropertyHandle_LayerInfo, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath](TSharedPtr<IPropertyHandle> InProperty)
-			{
-				OnResetFilePathButtonClicked(PropertyHandle_LayerInfo, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
-			})
+				{
+					OnResetFilePathButtonClicked(PropertyHandle_LayerInfo, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
+				})
 		));
 
 	// Export file path (row hidden while in import mode)
 	IDetailPropertyRow& ExportFilePathRow = ChildBuilder.AddProperty(PropertyHandle_ExportFilePath)
-		.Visibility(TAttribute<EVisibility>::CreateLambda([PropertyHandle_Selected]() {
-			return GetImportExportVisibility(/*bImport=*/false);
-		}));
+		.Visibility(TAttribute<EVisibility>::CreateLambda([PropertyHandle_Selected]()
+			{
+				return GetImportExportVisibility(/*bImport=*/false);
+			}));
+
 	ExportFilePathRow.CustomWidget()
 		.NameContent()
 		[
@@ -262,13 +264,13 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 		]
 		.OverrideResetToDefault(FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateLambda([this, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath](TSharedPtr<IPropertyHandle> InProperty)
-			{
-				return IsResetFilePathButtonShown(PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
-			}),
+				{
+					return IsResetFilePathButtonShown(PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
+				}),
 			FResetToDefaultHandler::CreateLambda([this, PropertyHandle_LayerInfo, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath](TSharedPtr<IPropertyHandle> InProperty)
-			{
-				OnResetFilePathButtonClicked(PropertyHandle_LayerInfo, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
-			})
+				{
+					OnResetFilePathButtonClicked(PropertyHandle_LayerInfo, PropertyHandle_Selected, PropertyHandle_SourceFilePath, PropertyHandle_ExportFilePath);
+				})
 		));
 }
 
@@ -376,25 +378,12 @@ EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImport
 	return IsImporting() == bImport ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-TSharedRef<SWidget> FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnGetImportLayerCreateMenu(TSharedRef<IPropertyHandle> PropertyHandle_LayerInfo, FName LayerName)
-{
-	FMenuBuilder MenuBuilder(true, nullptr);
-
-	MenuBuilder.AddMenuEntry(LOCTEXT("Target_Create_Blended", "Weight-Blended Layer"), FText(), FSlateIcon(),
-		FUIAction(FExecuteAction::CreateStatic(&OnImportLayerCreateClicked, PropertyHandle_LayerInfo, LayerName, false)));
-
-	MenuBuilder.AddMenuEntry(LOCTEXT("Target_Create_NoWeightBlend", "Non Weight-Blended Layer"), FText(), FSlateIcon(),
-		FUIAction(FExecuteAction::CreateStatic(&OnImportLayerCreateClicked, PropertyHandle_LayerInfo, LayerName, true)));
-
-	return MenuBuilder.MakeWidget();
-}
-
-void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCreateClicked(TSharedRef<IPropertyHandle> PropertyHandle_LayerInfo, FName LayerName, bool bNoWeightBlend)
+FReply FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCreateClicked(const TSharedRef<IPropertyHandle> PropertyHandle_LayerInfo, FName LayerName)
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (!LandscapeEdMode)
 	{
-		return;
+		return FReply::Handled();
 	}
 	
 	// Build default layer object name and package name
@@ -413,7 +402,7 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCre
 
 		// Creates a new layer info object asset, using the default if available, or a new empty one
 		ULandscapeLayerInfoObject* LayerInfo = UE::Landscape::CreateTargetLayerInfo(LayerName, PackageName, *FileName.ToString());
-		LayerInfo->bNoWeightBlend = bNoWeightBlend;
+		LayerInfo->SetBlendMethod(GetDefault<ULandscapeSettings>()->GetTargetLayerDefaultBlendMethod(), /*bInModify = */false);
 
 		const UObject* LayerInfoAsUObject = LayerInfo; // HACK: If SetValue took a reference to a const ptr (T* const &) or a non-reference (T*) then this cast wouldn't be necessary
 		ensure(PropertyHandle_LayerInfo->SetValue(LayerInfoAsUObject) == FPropertyAccess::Success);
@@ -424,6 +413,7 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCre
 		GEditor->SyncBrowserToObjects(Objects);
 	}
 	
+	return FReply::Handled();
 }
 
 EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetLayerInfoAssignVisibility()

@@ -269,7 +269,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapePatchManage
 	// Inherit the base brush's enabled state and intersect it with all patches' state, so that the heightmap/weightmap/visibility toggle at the brush's level applies to them too : 
 	FEditLayerTargetTypeState BaseBrushSupportedState(InMergeContext);
 	FEditLayerTargetTypeState BaseBrushEnabledState(InMergeContext);
-	TArray<TBitArray<>> BaseTargetLayerGroups;
+	TArray<FTargetLayerGroup> BaseTargetLayerGroups;
 	Super::GetRendererStateInfo(InMergeContext, BaseBrushSupportedState, BaseBrushEnabledState, BaseTargetLayerGroups);
 
 	TArray<FEditLayerRendererState> RendererStates;

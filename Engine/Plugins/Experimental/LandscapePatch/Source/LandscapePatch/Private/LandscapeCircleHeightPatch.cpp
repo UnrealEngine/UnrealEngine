@@ -7,6 +7,7 @@
 #include "Landscape.h"
 #include "LandscapeCircleHeightPatchPS.h"
 #include "LandscapeEditLayerMergeRenderContext.h"
+#include "LandscapeEditLayerTargetLayerGroup.h"
 #include "LandscapeEditResourcesSubsystem.h" // ULandscapeScratchRenderTarget
 #include "LandscapeInfo.h"
 #include "LandscapePatchUtil.h" // GetHeightmapToWorld
@@ -288,12 +289,14 @@ bool ULandscapeCircleHeightPatch::ApplyCirclePatch(bool bInPerformBlending, UE::
 }
 
 void ULandscapeCircleHeightPatch::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-	FEditLayerTargetTypeState& OutSupported,
-	FEditLayerTargetTypeState& OutEnabled,
-	TArray<TBitArray<>>& OutTargetLayerGroups) const
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupported,
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabled,
+	TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const
 {
 	OutSupported.AddTargetType(bEditVisibility ? ELandscapeToolTargetType::Visibility
 		: ELandscapeToolTargetType::Heightmap);
+
+	// No support for weightmaps -> no need for target layer groups
 
 	if (IsEnabled())
 	{

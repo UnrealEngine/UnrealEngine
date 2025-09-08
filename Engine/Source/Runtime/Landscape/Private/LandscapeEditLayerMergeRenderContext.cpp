@@ -58,6 +58,8 @@ class FRenderComponentIdPS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("RENDER_COMPONENTID"), 1);
 	}
 };
@@ -92,6 +94,8 @@ class FCopyQuadsPS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("COPY_QUADS"), 1);
 	}
 };
@@ -129,6 +133,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("MERGE_EDIT_LAYER"), 1);
 	}
 
@@ -162,8 +168,10 @@ class FLandscapeEditLayersWeightmapsMergeEditLayerPS : public FGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, InTargetLayerIndex)
+		SHADER_PARAMETER(uint32, InNumTargetLayers)
 		SHADER_PARAMETER(uint32, InEditLayerTargetLayerBlendMode)
 		SHADER_PARAMETER(float, InEditLayerAlpha)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::Landscape::FMergeEditLayerTargetLayerInfo>, InMergeEditLayerTargetLayerInfos)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, InCurrentEditLayerWeightmaps)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, InPreviousEditLayersWeightmaps)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -176,6 +184,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("MERGE_EDIT_LAYER"), 1);
 	}
 
@@ -799,11 +809,49 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, F
 	}
 	else
 	{
-		ForEachTargetLayer(RenderBatch->TargetLayerBitIndices,
-			[WriteRT, CurrentLayerReadRT, PreviousLayersReadRT, &RenderBatch, &RenderParams, &InBlendParams, &RDGBuilderRecorder](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+		const TArray<FTargetLayerGroup> TargetLayerGroups(BuildGenericBlendTargetLayerGroups(ConvertTargetLayerNamesToBitIndices(RenderParams.TargetLayerGroupLayerNames)));
+
+		// Prepare layer info for the target layers that will need it for merging :
+		TArray<FMergeEditLayerTargetLayerInfo> WeightmapTargetLayerInfos;
+		WeightmapTargetLayerInfos.Reserve(RenderParams.TargetLayerGroupLayerInfos.Num());
+		Algo::Transform(RenderParams.TargetLayerGroupLayerInfos, WeightmapTargetLayerInfos, [this, &TargetLayerGroups, RenderBatch](ULandscapeLayerInfoObject* InLayerInfo)
 			{
-				int32 TargetLayerIndexInGroup = RenderParams.TargetLayerGroupLayerNames.Find(InTargetLayerName);
+				check(InLayerInfo != nullptr); // There should only be valid layer infos at this point
+				const int32 TargetLayerIndex = GetTargetLayerIndexForLayerInfoChecked(InLayerInfo);
+				// Skip weight-blended layers that are not rendered in the batch, because their texture slice might contain garbage :
+				const bool bRenderedInBatch = RenderBatch->TargetLayerBitIndices[TargetLayerIndex];
+
+				FMergeEditLayerTargetLayerInfo WeightmapTargetLayerInfo;
+				WeightmapTargetLayerInfo.BlendGroupIndex = INDEX_NONE;
+				if (!bRenderedInBatch)
+				{
+					WeightmapTargetLayerInfo.Flags |= EWeightmapTargetLayerFlags::Skip;
+				}
+				if (InLayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending)
+				{
+					WeightmapTargetLayerInfo.Flags |= EWeightmapTargetLayerFlags::IsPremultipliedAlphaWeightBlended;
+					// Find the target layer group that corresponds to this target layer. There must be one
+					const int32 TargetLayerGroupIndex = TargetLayerGroups.IndexOfByPredicate([TargetLayerIndex](const FTargetLayerGroup& InTargetLayerGroup)
+						{ 
+							return InTargetLayerGroup.GetWeightmapTargetLayerBitIndices()[TargetLayerIndex];
+						});
+					checkf(TargetLayerGroupIndex != INDEX_NONE, TEXT("Couldn't find a target layer group for layer %s. All premultiplied alpha blending must belong to a group (and one only)"), *InLayerInfo->LayerName.ToString());
+					WeightmapTargetLayerInfo.BlendGroupIndex = TargetLayerGroupIndex;
+				}
+				if (InLayerInfo == ALandscapeProxy::VisibilityLayer)
+				{
+					WeightmapTargetLayerInfo.Flags |= EWeightmapTargetLayerFlags::IsVisibilityLayer;
+				}
+				
+				return WeightmapTargetLayerInfo;
+			});
+
+		ForEachTargetLayer(RenderBatch->TargetLayerBitIndices,
+			[WriteRT, CurrentLayerReadRT, PreviousLayersReadRT, &WeightmapTargetLayerInfos, &RenderBatch, &RenderParams, &InBlendParams, &RDGBuilderRecorder](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+			{
+				const int32 TargetLayerIndexInGroup = RenderParams.TargetLayerGroupLayerNames.Find(InTargetLayerName);
 				check(TargetLayerIndexInGroup != INDEX_NONE);
+				const int32 NumTargetLayersInGroup = RenderParams.TargetLayerGroupLayerNames.Num();
 
 				// By default, use passthrough mode so that each layer gets at least copied into the WriteRT :
 				const FWeightmapBlendParams* TargetLayerBlendParams = &FWeightmapBlendParams::GetDefaultPassthroughBlendParams();
@@ -821,6 +869,8 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, F
 				auto RDGCommand =
 					[ TargetLayerBlendParams = *TargetLayerBlendParams
 					, TargetLayerIndexInGroup
+					, NumTargetLayersInGroup
+					, WeightmapTargetLayerInfos
 					, InTargetLayerName
 					, OutputResource = WriteRT->GetRenderTarget2DArray()->GetResource()
 					, OutputResourceName = WriteRT->GetDebugName()
@@ -835,11 +885,17 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, F
 						FRDGTextureRef PreviousEditLayersTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(PreviousEditLayersResource->TextureRHI, TEXT("PreviousEditLayersTexture")));
 						FRDGTextureSRVRef PreviousEditLayersTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(PreviousEditLayersTextureRef));
 
+						// TODO [jonathan.bard] : we could find a way to create this once for all target layers instead of re-creating it for each RDGCommand
+						FRDGBufferRef TargetLayerInfosBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LandscapeMergeEditLayerTargetLayerInfosBuffer"), WeightmapTargetLayerInfos);
+						FRDGBufferSRVRef TargetLayerInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(TargetLayerInfosBuffer));
+
 						FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters>();
 						PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndexInGroup);
 						PSParams->InTargetLayerIndex = TargetLayerIndexInGroup;
+						PSParams->InNumTargetLayers = NumTargetLayersInGroup;
 						PSParams->InEditLayerTargetLayerBlendMode = static_cast<uint32>(TargetLayerBlendParams.BlendMode);
 						PSParams->InEditLayerAlpha = TargetLayerBlendParams.Alpha;
+						PSParams->InMergeEditLayerTargetLayerInfos = TargetLayerInfosBufferSRV;
 						PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
 						PSParams->InPreviousEditLayersWeightmaps = PreviousEditLayersTextureSRVRef;
 

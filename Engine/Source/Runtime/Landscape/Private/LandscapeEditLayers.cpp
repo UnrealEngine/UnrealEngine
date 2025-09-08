@@ -330,7 +330,6 @@ TAutoConsoleVariable<int32> CVarLandscapeEditLayersClearBeforeEachWriteToScratch
 	TEXT("Debug to help with RenderDoc debugging : clear each time we're about to write on a scratch render target (since those are reused and can be used to write RTs of different resolutions"),
 	ECVF_RenderThreadSafe);
 
-
 static void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args);
 
 FAutoConsoleCommand CmdLandscapeDumpSelectiveLayerRender(
@@ -527,7 +526,6 @@ struct FLandscapeEditLayerWeightmapPaintLayerInfo
 
 namespace UE::Landscape::Private
 {
-
 #if WITH_EDITOR
 	static FFileHelper::EColorChannel GetWeightmapColorChannel(const FWeightmapLayerAllocationInfo& AllocInfo)
 	{
@@ -706,6 +704,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeLayersVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -776,6 +775,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeLayersHeightmapPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -841,6 +841,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeLayersHeightmapMipsPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -914,6 +915,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeLayersWeightmapPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -968,6 +970,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeLayersWeightmapMipsPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -1032,6 +1035,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeCopyTexturePS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -1159,6 +1163,7 @@ public:
 	{
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), GLandscapeLayerWeightmapThreadGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), GLandscapeLayerWeightmapThreadGroupSizeY);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeLayerWeightmapExtractMaterialLayersCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -1352,6 +1357,7 @@ public:
 	{
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), GLandscapeLayerWeightmapThreadGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), GLandscapeLayerWeightmapThreadGroupSizeY);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	FLandscapeLayerWeightmapPackMaterialLayersCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -1451,6 +1457,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("MERGE_EDIT_LAYERS"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void MergeEditLayers(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
@@ -1492,6 +1499,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("STITCH_HEIGHTMAP"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void StitchHeightmap(FRDGBuilder& GraphBuilder, FParameters* InParameters)
@@ -1535,6 +1543,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("FINALIZE_HEIGHTMAP"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void FinalizeHeightmap(FRDGBuilder& GraphBuilder, FParameters* InParameters)
@@ -1575,6 +1584,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("GENERATE_MIPS"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void GenerateSingleMip(FRDGBuilder& GraphBuilder, FParameters* InParameters)
@@ -1621,6 +1631,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("MERGE_EDIT_LAYERS"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void MergeEditLayers(FRDGBuilder& GraphBuilder, FParameters* InParameters)
@@ -1667,6 +1678,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("FINALIZE_WEIGHTMAP"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void FinalizeWeightmap(FRDGBuilder& GraphBuilder, FParameters* InParameters)
@@ -1709,6 +1721,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("GENERATE_MIPS"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void GenerateSingleMip(FRDGBuilder& GraphBuilder, FParameters* InParameters)
@@ -1760,6 +1773,7 @@ public:
 	{
 		OutEnvironment.SetDefine(TEXT("GENERATE_NORMALS"), 1);
 		OutEnvironment.CompilerFlags.Remove(CFLAG_HLSL2021 | CFLAG_PrecompileWithDXC);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void GenerateNormalsPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
@@ -1799,6 +1813,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("GENERATE_MIPS"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void GenerateMipsPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
@@ -1822,16 +1837,16 @@ IMPLEMENT_GLOBAL_SHADER(FLandscapeEditLayersHeightmapsGenerateMipsPS, "/Engine/P
 // ----------------------------------------------------------------------------------
 // /Engine/Private/Landscape/LandscapeEditLayersWeightmaps.usf shaders :
 
-class FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS : public FGlobalShader
+class FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS);
-	SHADER_USE_PARAMETER_STRUCT(FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS);
+	SHADER_USE_PARAMETER_STRUCT(FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS, FGlobalShader);
 
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, InTargetLayerIndex)
 		SHADER_PARAMETER(uint32, InNumTargetLayers)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::Landscape::FWeightmapTargetLayerInfo>, InTargetLayerInfos)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::Landscape::FFinalWeightBlendingTargetLayerInfo>, InFinalWeightBlendingTargetLayerInfos)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, InCurrentEditLayerWeightmaps)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -1843,13 +1858,14 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		OutEnvironment.SetDefine(TEXT("PERFORM_LEGACY_WEIGHT_BLENDING"), 1);
+		OutEnvironment.SetDefine(TEXT("PERFORM_FINAL_WEIGHT_BLENDING"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
-	static void PerformLegacyWeightBlendingPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
+	static void PerformFinalWeightBlendingPS(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-		TShaderMapRef<FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS> PixelShader(ShaderMap);
+		TShaderMapRef<FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS> PixelShader(ShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
@@ -1862,7 +1878,7 @@ public:
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS, "/Engine/Private/Landscape/LandscapeEditLayersWeightmaps.usf", "PerformLegacyWeightBlendingPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS, "/Engine/Private/Landscape/LandscapeEditLayersWeightmaps.usf", "PerformFinalWeightBlendingPS", SF_Pixel);
 
 class FLandscapeEditLayersWeightmapsPackWeightmapPS : public FGlobalShader
 {
@@ -1888,6 +1904,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("PACK_WEIGHTMAP"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void PackWeightmapPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& InTextureRect)
@@ -1927,6 +1944,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("GENERATE_MIPS"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 
 	static void GenerateMipsPS(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize)
@@ -1975,6 +1993,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("COPY_QUADS_MULTISOURCE"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 };
 
@@ -2004,6 +2023,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("COPY_QUADS_MULTISOURCE"), 1);
+		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
 	}
 };
 
@@ -2512,10 +2532,7 @@ ELandscapeEditLayersMergeMode ALandscape::GetEditLayersMergeMode() const
 
 	if (DesiredMode == ELandscapeEditLayersMergeMode::LocalMerge)
 	{
-		const ALandscape* Landscape = GetLandscapeActor();
-		check(Landscape);
-
-		for (const FLandscapeLayer& Layer : Landscape->LandscapeEditLayers)
+		for (const FLandscapeLayer& Layer : LandscapeEditLayers)
 		{
 			// No BP brush is supported for local merge of edit layers : 
 			if (Layer.EditLayer->IsVisible() && Algo::AnyOf(Layer.Brushes, [](const FLandscapeLayerBrush& Brush) { return (Brush.GetBrush() != nullptr) && Brush.GetBrush()->IsVisible(); }))
@@ -5625,7 +5642,8 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayerBrush:
 }
 
 void ULandscapeEditLayerPersistent::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
-	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState, TArray<TBitArray<>>& OutTargetLayerGroups) const
+	UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutEnabledTargetTypeState,
+	TArray<UE::Landscape::EditLayers::FTargetLayerGroup>& OutTargetLayerGroups) const
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -5635,6 +5653,9 @@ void ULandscapeEditLayerPersistent::GetRendererStateInfo(const UE::Landscape::Ed
 
 	// Compute the default state of each target type : 
 	OutEnabledTargetTypeState = FEditLayerTargetTypeState(InMergeContext, GetEnabledTargetTypeMask(), OutSupportedTargetTypeState.GetActiveWeightmapBitIndices());
+
+	// Build the target layer groups for this renderer. Since we use the generic blend, we can use BuildGenericBlendTargetLayerGroups
+	OutTargetLayerGroups = InMergeContext->BuildGenericBlendTargetLayerGroups(OutSupportedTargetTypeState.GetActiveWeightmapBitIndices());
 }
 
 UE::Landscape::EditLayers::ERenderFlags ULandscapeEditLayerPersistent::GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
@@ -6669,7 +6690,7 @@ bool ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(UE::Landscape::
 	WriteRT->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
 	ReadRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
-	TArray<FWeightmapTargetLayerInfo> WeightmapTargetLayerInfos;
+	TArray<FFinalWeightBlendingTargetLayerInfo> WeightmapTargetLayerInfos;
 	WeightmapTargetLayerInfos.Reserve(RenderParams.TargetLayerGroupLayerInfos.Num());
 	Algo::Transform(RenderParams.TargetLayerGroupLayerInfos, WeightmapTargetLayerInfos, [RenderBatch, MergeRenderContext = RenderParams.MergeRenderContext](ULandscapeLayerInfoObject* InLayerInfo)
 		{
@@ -6679,12 +6700,12 @@ bool ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(UE::Landscape::
 			// Skip weight-blended layers that are not rendered in the batch, because their texture slice might contain garbage :
 			const bool bRenderedInBatch = RenderBatch->TargetLayerBitIndices[TargetLayerIndex];
 
-			FWeightmapTargetLayerInfo WeightmapTargetLayerInfo;
+			FFinalWeightBlendingTargetLayerInfo WeightmapTargetLayerInfo;
 			if (!bRenderedInBatch)
 			{
 				WeightmapTargetLayerInfo.Flags |= EWeightmapTargetLayerFlags::Skip;
 			}
-			if (!InLayerInfo->bNoWeightBlend)
+			if (InLayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)
 			{
 				WeightmapTargetLayerInfo.Flags |= EWeightmapTargetLayerFlags::IsWeightBlended;
 			}
@@ -6707,7 +6728,7 @@ bool ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(UE::Landscape::
 			FRDGTextureRef CurrentEditLayerTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(CurrentEditLayerResource->TextureRHI, TEXT("CurrentEditLayerTexture")));
 			FRDGTextureSRVRef CurrentEditLayerTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CurrentEditLayerTextureRef));
 
-			FRDGBufferRef TargetLayerInfosBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LandscapeTargetLayerInfosBuffer"), WeightmapTargetLayerInfos);
+			FRDGBufferRef TargetLayerInfosBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LandscapeFinalWeightBlendingTargetLayerInfosBuffer"), WeightmapTargetLayerInfos);
 			FRDGBufferSRVRef TargetLayerInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(TargetLayerInfosBuffer));
 
 			const int32 NumTargetLayers = TargetLayerNames.Num();
@@ -6715,17 +6736,17 @@ bool ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(UE::Landscape::
 			{
 				if (!EnumHasAnyFlags(WeightmapTargetLayerInfos[TargetLayerIndex].Flags, EWeightmapTargetLayerFlags::Skip))
 				{ 
-					FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::FParameters>();
-					PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndex);
-					PSParams->InTargetLayerIndex = TargetLayerIndex;
-					PSParams->InNumTargetLayers = NumTargetLayers;
-					PSParams->InTargetLayerInfos = TargetLayerInfosBufferSRV;
-					PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
-
-					FLandscapeEditLayersWeightmapsPerformLegacyWeightBlendingPS::PerformLegacyWeightBlendingPS(
-						RDG_EVENT_NAME("LegacyWeightBlending(%s) -> %s", *TargetLayerNames[TargetLayerIndex].ToString(), *OutputResourceName),
-						GraphBuilder, PSParams, EffectiveTextureSize);
-				}
+				    FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS::FParameters>();
+				    PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndex);
+				    PSParams->InTargetLayerIndex = TargetLayerIndex;
+				    PSParams->InNumTargetLayers = NumTargetLayers;
+				    PSParams->InFinalWeightBlendingTargetLayerInfos = TargetLayerInfosBufferSRV;
+				    PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
+    
+				    FLandscapeEditLayersWeightmapsPerformFinalWeightBlendingPS::PerformFinalWeightBlendingPS(
+					    RDG_EVENT_NAME("FinalWeightBlending(%s) -> %s", *TargetLayerNames[TargetLayerIndex].ToString(), *OutputResourceName),
+					    GraphBuilder, PSParams, EffectiveTextureSize);
+			    }
 			}
 		};
 
@@ -6797,7 +6818,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 		// Then append all the provided renderer states
 		CandidateEditLayerRendererStates.Append(InMergeRenderParams.EditLayerRendererStates);
 
-		// Legacy weight-blending requires an additional renderer at the end of the stack, to weight-blend the weightmaps needing it :
+		// Final weight-blending requires an additional renderer at the end of the stack, to weight-blend the weightmaps needing it :
 		if (!MergeRenderContext.IsHeightmapMerge())
 		{
 			ULandscapeWeightmapWeightBlendedLayersRenderer* WeightmapWeightBlendedLayersRenderer = ULandscapeWeightmapWeightBlendedLayersRenderer::StaticClass()->GetDefaultObject<ULandscapeWeightmapWeightBlendedLayersRenderer>();
@@ -6827,7 +6848,6 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 		FinalEditLayerRendererStates = CandidateEditLayerRendererStates;
 
 		// Only one group in the case of heightmap: 
-		const FName TargetLayerName = FName("Height");
 		FinalTargetLayerGroups = { TBitArray<>(true, 1) };
 	}
 	else
@@ -6848,10 +6868,10 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 
 			// List of all supported target layer groups for this renderer :
 			TArray<TBitArray<>> RelevantTargetLayerGroupsForThisRenderer;
-			for (const TBitArray<>& TargetLayerGroup : EditLayerRendererState.GetTargetLayerGroups())
+			for (const FTargetLayerGroup& TargetLayerGroup : EditLayerRendererState.GetTargetLayerGroups())
 			{
 				// Only retain the target layers that have passed the previous test (valid and enabled):
-				TBitArray<> FilteredTargetLayerGroupBitIndices = TargetLayerGroup;
+				TBitArray<> FilteredTargetLayerGroupBitIndices = TargetLayerGroup.GetWeightmapTargetLayerBitIndices();
 				FilteredTargetLayerGroupBitIndices.CombineWithBitwiseAND(RendererStateEnabledTargetLayerBitIndices, EBitwiseOperatorFlags::MinSize);
 				if (FilteredTargetLayerGroupBitIndices.Find(true) != INDEX_NONE)
 				{
@@ -10162,7 +10182,7 @@ void ALandscape::PrepareLayersWeightmapsLocalMergeRenderThreadData(const FUpdate
 							if (PaintLayerInfoIndex == nullptr)
 							{
 								FLandscapeEditLayerWeightmapPaintLayerInfo NewPaintLayerInfo;
-								if (!ComponentEditLayerAllocation.LayerInfo->bNoWeightBlend)
+								if (ComponentEditLayerAllocation.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)
 								{
 									NewPaintLayerInfo.Flags = ELandscapeEditLayerWeightmapPaintLayerFlags::IsWeightBlended;
 								}
@@ -10825,7 +10845,7 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 						for (int32 LayerInfoSettingsIndex = 0; LayerInfoSettingsIndex < Info->Layers.Num(); ++LayerInfoSettingsIndex)
 						{
 							const FLandscapeInfoLayerSettings& LayerInfo = Info->Layers[LayerInfoSettingsIndex];
-							WeightmapLayerWeightBlend[LayerInfoSettingsIndex + 1] = LayerInfo.LayerInfoObj != nullptr ? (LayerInfo.LayerInfoObj->bNoWeightBlend ? 0.0f : 1.0f) : 1.0f;
+							WeightmapLayerWeightBlend[LayerInfoSettingsIndex + 1] = (LayerInfo.LayerInfoObj != nullptr) ? ((LayerInfo.LayerInfoObj->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending) ? 1.0f : 0.0f) : 1.0f;
 						}
 
 						WeightmapLayerWeightBlend[0] = 0.0f; // Blend of Visibility 
@@ -11209,7 +11229,7 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 					const FWeightmapResolveInfo& WeightmapResolveInfo = It.Value;
 					FRDGTextureRef DestinationTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(WeightmapResolveInfo.TextureResource->TextureRHI, TEXT("DestinationTexture")));
 
-					RDG_EVENT_SCOPE(GraphBuilder, "%sFinalize %s", WeightmapResolveInfo.bIsFinalResolve ? TEXT("") : TEXT("(partially)"), *WeightmapResolveInfo.TextureResourceDebugName);
+					RDG_EVENT_SCOPE(GraphBuilder, "%sFinalize %s", WeightmapResolveInfo.bIsFinalResolve ? TEXT("") : TEXT("(partially) "), *WeightmapResolveInfo.TextureResourceDebugName);
 					{
 						RDG_EVENT_SCOPE(GraphBuilder, "Pack %d channels %s", FMath::CountBits(WeightmapResolveInfo.ChannelMask), WeightmapResolveInfo.bIsAdditiveResolve ? TEXT("(additive)") : TEXT(""));
 

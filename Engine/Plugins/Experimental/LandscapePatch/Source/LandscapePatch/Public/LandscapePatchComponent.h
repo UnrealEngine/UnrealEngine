@@ -43,7 +43,7 @@ enum class ELandscapePatchPriorityInitialization : uint8
  */
 //~ TODO: Although this doesn't generate geometry, we are likely to change this to inherit from UPrimitiveComponent
 //~ so that we can use render proxies for passing along data to the render thread or perhaps for visualization.
-UCLASS(MinimalAPI, Blueprintable, BlueprintType, Abstract)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Abstract, HideCategories = (Tags, Activation, Cooking, Physics, Rendering, Navigation, LOD))
 class ULandscapePatchComponent : public USceneComponent
 	, public ILandscapeEditLayerRenderer
 {
@@ -101,8 +101,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API void SetPriority(double PriorityIn);
 
-	FGuid GetEditLayerGuid() const { return EditLayerGuid; }
-	void SetEditLayerGuid(const FGuid& GuidIn);
+	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
+	LANDSCAPEPATCH_API FGuid GetEditLayerGuid() const { return EditLayerGuid; }
+
+	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
+	LANDSCAPEPATCH_API void SetEditLayerGuid(const FGuid& GuidIn);
 
 	/**
 	 * Returns the result of GetTypeHash(GetFullName()) for this component. Useful for quick deterministic
@@ -112,6 +115,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API FTransform GetLandscapeHeightmapCoordsToWorld() const;
+
+	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
+	LANDSCAPEPATCH_API ALandscape* GetLandscape() const { return Landscape.Get(); }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API virtual void SetLandscape(ALandscape* NewLandscape);
