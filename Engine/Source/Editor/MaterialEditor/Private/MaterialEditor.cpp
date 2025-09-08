@@ -2564,10 +2564,13 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 
 	bStatsFromPreviewMaterial = true;
 
-	if( PreviewExpression && ExpressionPreviewMaterial )
+	if (ExpressionPreviewMaterial)
 	{
 		ExpressionPreviewMaterial->UpdateCachedExpressionData();
-		PreviewExpression->ConnectToPreviewMaterial(ExpressionPreviewMaterial,0);
+		if (PreviewExpression)
+		{
+			PreviewExpression->ConnectToPreviewMaterial(ExpressionPreviewMaterial, 0);
+		}
 	}
 
 	if(PreviewExpression)
