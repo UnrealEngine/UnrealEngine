@@ -16,6 +16,10 @@ struct FPCGDataTypeInfoStaticMeshResource : public FPCGDataTypeInfoResource
 	GENERATED_BODY()
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::StaticMeshResource)
+
+#if WITH_EDITOR
+	virtual bool Hidden() const override { return false; }
+#endif // WITH_EDITOR
 };
 
 /** Data that wraps a Static Mesh soft object path. */
