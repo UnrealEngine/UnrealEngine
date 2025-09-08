@@ -5,6 +5,7 @@
 #include "LearningAgentsManagerListener.h"
 #include "LearningAgentsTrainer.h"
 
+#include "GameplayTagContainer.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
 
@@ -33,6 +34,10 @@ public:
 	/** Time in seconds to wait for the training process before timing out. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float TrainerCommunicationTimeout = 10.0f;
+
+	/** Tag used to filter records from the recording. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
+	FGameplayTag RecordingFilterTag;
 
 };
 
