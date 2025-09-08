@@ -1384,7 +1384,6 @@ bool FGameplayTag::NetSerialize_ForReplayUsingFastReplication(FArchive& Ar, UPac
 	return true;
 }
 
-// DynamicSerialization currently relies on experimental code only available when compiling with Iris.
 namespace UE::GameplayTags::GameplayTagDynamicSerialization
 {
 	// Can we make this generic and handle arbitrary export payloads? Probably something that should be handled in PackageMapClient
