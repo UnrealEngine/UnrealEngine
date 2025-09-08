@@ -39,7 +39,7 @@ public:
 	// If true, then if the parent body component key is not set, the the default parent body comes
 	// from the parent joint. If it is false, then this search is not done, so the control will be
 	// in simulation space.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
+	UPROPERTY(BlueprintReadOnly, DisplayName = "Use Parent Body", EditAnywhere, Category = Control)
 	bool bUseParentBodyAsDefault = false;
 
 	// The body being controlled

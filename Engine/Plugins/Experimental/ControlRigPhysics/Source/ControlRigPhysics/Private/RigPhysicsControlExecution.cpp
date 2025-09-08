@@ -38,6 +38,7 @@ FRigUnit_AddPhysicsControl_Execute()
 				ExecuteContext.Hierarchy->FindComponent(ControlComponentKey)))
 			{
 				Component->ParentBodyComponentKey = ParentBodyComponentKey;
+				Component->bUseParentBodyAsDefault = bUseParentBodyAsDefault;
 				Component->ChildBodyComponentKey = ChildBodyComponentKey;
 				Component->ControlData = ControlData;
 				Component->ControlMultiplier = ControlMultiplier;
