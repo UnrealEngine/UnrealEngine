@@ -323,7 +323,7 @@ private:
 	FActorListItemRef ActorItem;
 };
 
-FCompositeActorPickerListRef::FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TObjectPtr<AActor>>* InActorList)
+FCompositeActorPickerListRef::FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList)
 	: ActorListOwner(InActorListOwner)
 	, ActorListPropertyName(InActorListPropertyName)
 	, ActorList(InActorList)

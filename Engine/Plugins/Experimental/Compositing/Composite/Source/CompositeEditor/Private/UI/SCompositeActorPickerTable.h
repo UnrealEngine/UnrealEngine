@@ -14,7 +14,7 @@ template<typename T> class SListView;
 struct FCompositeActorPickerListRef
 {
 public:
-	FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TObjectPtr<AActor>>* InActorList);
+	FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList);
 	
 	FCompositeActorPickerListRef() { }
 	
@@ -38,7 +38,7 @@ public:
 	FProperty* ActorListProperty = nullptr;
 	
 	/** Pointer to the actor list being edited by this widget */
-	TArray<TObjectPtr<AActor>>* ActorList = nullptr;
+	TArray<TSoftObjectPtr<AActor>>* ActorList = nullptr;
 };
 
 /**
@@ -49,13 +49,13 @@ class SCompositeActorPickerTable : public SCompoundWidget, public FEditorUndoCli
 private:
 	struct FActorListItem
 	{
-		/** Weak reference to the actor this item represents */
-		TWeakObjectPtr<AActor> Actor;
+		/** Soft reference to the actor this item represents */
+		TSoftObjectPtr<AActor> Actor;
 
 		/** The index of the actor in the list */
 		int32 Index;
 
-		FActorListItem(const TWeakObjectPtr<AActor>& InActor, int32 InIndex)
+		FActorListItem(const TSoftObjectPtr<AActor>& InActor, int32 InIndex)
 			: Actor(InActor)
 			, Index(InIndex)
 		{ }
