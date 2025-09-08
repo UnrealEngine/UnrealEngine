@@ -3,6 +3,7 @@
 #include "SceneStateMachineGraphUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Nodes/SceneStateMachineNode.h"
+#include "PropertyBagDetails.h"
 
 namespace UE::SceneState::Graph
 {
@@ -43,6 +44,20 @@ void RemoveGraph(UEdGraph* InGraph)
 				return EditedObject && (EditedObject == InGraph || EditedObject->IsIn(InGraph));
 			});
 	}
+}
+
+FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& InPropertyDesc)
+{
+	FEdGraphPinType PinType = UE::StructUtils::GetPropertyDescAsPin(InPropertyDesc);
+
+	// Change enum category to byte. Even though enum is more accurate, existing code in blueprint API only checks for PC_Byte.
+	// Cases like UEdGraphSchema_K2::GetPropertyCategoryInfo also set the pin category to byte for enum properties.
+	if (PinType.PinCategory == UEdGraphSchema_K2::PC_Enum)
+	{
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
+	}
+
+	return PinType;
 }
 
 } //UE::SceneState::Graph
