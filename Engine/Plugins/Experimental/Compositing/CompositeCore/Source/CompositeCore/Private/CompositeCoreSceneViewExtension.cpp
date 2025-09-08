@@ -5,6 +5,7 @@
 #include "CompositeCoreModule.h"
 #include "Passes/CompositeCorePassDilate.h"
 #include "Passes/CompositeCorePassFXAAProxy.h"
+#include "Passes/CompositeCorePassMergeProxy.h"
 
 #include "CommonRenderResources.h"
 #include "Components/PrimitiveComponent.h"
@@ -534,7 +535,8 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 	UE::CompositeCore::FPassContext& PassContext,
 	const TArray<const FCompositeCorePassProxy*> InPasses,
 	FExternalTextureMap& ExternalTextures,
-	int32 RecursionLevel,
+	const int32 LastMergePassIndex,
+	const int32 RecursionLevel,
 	UE::CompositeCore::FPassTexture& Output)
 {
 	using namespace UE::CompositeCore;
@@ -553,8 +555,8 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 	{
 		const FCompositeCorePassProxy* Pass = InPasses[PassIndex];
 		
-		// Output override only applies to the (base) last pass
-		const bool bIsLastPass = (PassIndex == InPasses.Num() - 1) && (RecursionLevel == 0);
+		// Output override only applies to the last merge pass
+		const bool bIsLastMergePass = (RecursionLevel == 0) && (PassIndex == LastMergePassIndex);
 
 		// Update inputs for the current pass
 		FPassInputArray PassInputs = BasePassInputs;
@@ -575,7 +577,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 				{
 					PassInputs[InputIndex] = *PreProducedOutput;
 				}
-				else if(ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, ExternalTextures, RecursionLevel + 1, ChildPassOutput))
+				else if(ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, ExternalTextures, INDEX_NONE, RecursionLevel + 1, ChildPassOutput))
 				{
 					PassInputs[InputIndex] = ChildPassOutput;
 				}
@@ -619,7 +621,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 			}
 		}
 
-		if (bIsLastPass)
+		if (bIsLastMergePass)
 		{
 			// Invert alpha when writing back to scene color
 			PassContext.bOutputSceneColor = true;
@@ -657,9 +659,14 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 
 	FPassInputArray ResolvedInputs(GraphBuilder, InView, Inputs, InLocation);
 	FPassTexture Output;
-	
+
+	const int32 LastMergePassIndex = Passes.FindLastByPredicate([](const FCompositeCorePassProxy* InPass)
+		{
+			return InPass ? (InPass->GetTypeName() == GetMergePassPassName()) : false;
+		});
 	constexpr int32 RecursionLevel = 0;
-	if (ApplyPasses_Recursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, RecursionLevel, Output))
+	
+	if (ApplyPasses_Recursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, LastMergePassIndex, RecursionLevel, Output))
 	{
 		return MoveTemp(Output.Texture);
 	}

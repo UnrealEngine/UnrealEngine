@@ -39,6 +39,8 @@ DECLARE_GPU_STAT_NAMED(FCompositeDistortion, TEXT("Composite.Distortion"));
 class FDistortionCompositePassProxy : public FCompositeCorePassProxy
 {
 public:
+	IMPLEMENT_COMPOSITE_PASS(FDistortionCompositePassProxy);
+
 	enum class EDistortionUV
 	{
 		None = 0,

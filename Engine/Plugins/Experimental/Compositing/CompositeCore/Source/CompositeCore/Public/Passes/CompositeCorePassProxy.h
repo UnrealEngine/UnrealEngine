@@ -246,6 +246,9 @@ public:
 	/** Virtual destructor */
 	virtual ~FCompositeCorePassProxy() = default;
 
+	/** Bare-bones RTTI method to allow users to differentiate / downcast the composite core pass they're interested in. */
+	virtual const FName& GetTypeName() const PURE_VIRTUAL(FCompositeCorePassProxy::GetTypeName, static FName Name; return Name;);
+
 	/** Render-thread add pass method to override. */
 	virtual UE::CompositeCore::FPassTexture Add(
 		FRDGBuilder& GraphBuilder,
@@ -305,5 +308,10 @@ protected:
 	/** Optional declared output pass override. */
 	TOptional<UE::CompositeCore::ResourceId> PassDeclaredOutputOverride;
 };
+
+/** Use this macro to implement the RTTI method for composite render passes. Should only be used on final classes (e.g. if C derives from B which derives from A, we won't be able
+  *  to query a C* for whether it's a "B", in other words, A and B should be abstract and C, final) */
+#define IMPLEMENT_COMPOSITE_PASS(TypeName) const FName& GetTypeName() const override { return GetTypeNameStatic(); } \
+	static const FName& GetTypeNameStatic() { static FName Name(TEXT(#TypeName)); return Name; }
 
 #undef UE_API

@@ -33,6 +33,8 @@ namespace UE
 		class FCenteredScalePassProxy : public FCompositeCorePassProxy
 		{
 		public:
+			IMPLEMENT_COMPOSITE_PASS(FCenteredScalePassProxy);
+
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
