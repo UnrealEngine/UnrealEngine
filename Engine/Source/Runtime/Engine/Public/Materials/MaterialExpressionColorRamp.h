@@ -10,13 +10,12 @@
 #include "Curves/CurveLinearColor.h"
 #include "MaterialExpressionColorRamp.generated.h"
 
-UCLASS(MinimalAPI, meta = (Private))
+UCLASS(MinimalAPI)
 class UMaterialExpressionColorRamp : public UMaterialExpression
 {
 	GENERATED_BODY()
 
 public:
-
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstInput' if not specified"))
 	FExpressionInput Input;
 
@@ -27,6 +26,10 @@ public:
 	TObjectPtr<UCurveLinearColor> ColorCurve;
 
 	UMaterialExpressionColorRamp(const FObjectInitializer& ObjectInitializer);
+
+	//~ Begin UObject Interface
+	virtual void Serialize(FArchive& Ar) override;
+	//~ End UObject Interface
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
