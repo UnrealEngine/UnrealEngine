@@ -408,6 +408,12 @@ struct FAnimNode_AnimDynamics : public FAnimNode_SkeletalControlBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsParameters, meta = (DisplayAfter = "PhysicsBodyDefinitions", EditCondition = bAngularSpring, PinHiddenByDefault))
 	float AngularSpringConstant;
 
+	/**
+		For world-space simulations, if the magnitude of the component's 3D scale is less than WorldSpaceMinimumScale, do not update the node.
+	*/
+	UPROPERTY(EditAnywhere, Category = Settings)
+	float WorldSpaceMinimumScale;
+
 	/** Scale to apply to calculated wind velocities in the solver */
 	UPROPERTY(EditAnywhere, Category = Wind, meta=(DisplayAfter="bEnableWind"))
 	float WindScale;
@@ -619,6 +625,8 @@ private:
 
 	void CalculateSimulationSpaceMotion(AnimPhysSimSpaceType Space, FAnimPhysSimSpaceSettings Settings, FComponentSpacePoseContext& Output, const float Dt,
 		FVector& SpaceAngularVel, FVector& SpaceAngularAcc);
+
+	void UpdateBodyScaling(const int32 BodyIndex, float Scale) const;
 
 	// Maximum time to consider when accumulating time debt to avoid spiraling
 	static ANIMGRAPHRUNTIME_API const float MaxTimeDebt;
