@@ -226,6 +226,15 @@ public:
 	/** (optional) ops can optionally behave as a 'child' where they can be parented to ops of the type returned by this function. */
 	virtual const UScriptStruct* GetParentOpType() const { return nullptr; };
 
+	/** (optional) override to give this op a chance to initialize before it's children are initialized
+	 * This is executed right after the previous op in the stack and right before the first child op Initialize() is called
+	 * NOTE: unless this is a parent op, this will have no effect */
+	virtual void InitializeBeforeChildren(
+		FIKRetargetProcessor& InProcessor,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
+		FIKRigLogger& Log) {};
+	
 	/** (optional) override to give this op a chance to do work before it's children are run
 	 * This is executed right after the previous op in the stack and right before the first child op Run() is called
 	 * NOTE: unless this is a parent op, this will have no effect */
