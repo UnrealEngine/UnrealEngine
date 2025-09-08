@@ -4,6 +4,7 @@
 #include "MetaHumanPerformance.h"
 #include "MetaHumanPerformanceExportUtils.h"
 #include "Customizations/MetaHumanPerformanceCustomizations.h"
+#include "Customizations/MetaHumanSequenceExportCustomization.h"
 #include "UI/MetaHumanPerformanceStyle.h"
 #include "Sequencer/MetaHumanPerformanceMediaTrackEditor.h"
 #include "Sequencer/MetaHumanPerformanceAudioTrackEditor.h"
@@ -21,8 +22,10 @@ void FMetaHumanPerformanceModule::StartupModule()
 	AudioTrackEditorBindingHandle = SequencerModule.RegisterPropertyTrackEditor<FMetaHumanPerformanceAudioTrackEditor>();
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	ClassToUnregisterOnShutdown = UMetaHumanPerformance::StaticClass()->GetFName();
-	PropertyEditorModule.RegisterCustomClassLayout(ClassToUnregisterOnShutdown, FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanPerformanceCustomization::MakeInstance));
+	PerformanceClassName = UMetaHumanPerformance::StaticClass()->GetFName();
+	ExportLevelSequenceCustomizationClassName = UMetaHumanPerformanceExportLevelSequenceSettings::StaticClass()->GetFName();
+	PropertyEditorModule.RegisterCustomClassLayout(PerformanceClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanPerformanceCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomClassLayout(ExportLevelSequenceCustomizationClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanSequenceExportCustomization::MakeInstance));
 }
 
 void FMetaHumanPerformanceModule::ShutdownModule()
@@ -37,7 +40,9 @@ void FMetaHumanPerformanceModule::ShutdownModule()
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyEditorModule.UnregisterCustomClassLayout(ClassToUnregisterOnShutdown);
+		PropertyEditorModule.UnregisterCustomClassLayout(PerformanceClassName);
+		PropertyEditorModule.UnregisterCustomClassLayout(ExportLevelSequenceCustomizationClassName);
+		
 	}
 
 	FMetaHumanPerformanceStyle::Unregister();

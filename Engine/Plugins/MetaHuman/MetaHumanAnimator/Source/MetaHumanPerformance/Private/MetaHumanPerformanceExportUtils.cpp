@@ -1589,14 +1589,13 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 		Add3DTransformTrackToBinding(NewMovieScene, CameraComponentGuid, InverseCameraExtrinsics * OffsetTransform);
 
-		if (FootageCaptureData)
+		if (FootageCaptureData && TempFootageComponent)
 		{
 			// Calculate the field of view to set in the camera component based on the camera sensor size so we can fit the footage in the viewport when viewed through the camera
 			const FVector2D ViewportSize{ CameraComponent->Filmback.SensorWidth, CameraComponent->Filmback.SensorHeight };
 			float FieldOfView = 0.0f;
 			FBox2D ScreenRect;
 			FTransform Transform;
-			check(TempFootageComponent);
 			TempFootageComponent->GetFootageScreenRect(ViewportSize, FieldOfView, ScreenRect, Transform);
 			CameraComponent->SetFieldOfView(FieldOfView);
 		}
