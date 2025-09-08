@@ -42,7 +42,7 @@ public:
 	void BeginResourceTransitions() const;
 
 	// End resource transitions.
-	void EndResourceTransitions(FMetalCommandEncoder& CurrentEncoder) const;
+	void EndResourceTransitions(FMetalCommandEncoder& CurrentEncoder, bool& UAVBarrier) const;
 
 private:
 	ERHIPipeline              SrcPipelines   = ERHIPipeline::Num;
