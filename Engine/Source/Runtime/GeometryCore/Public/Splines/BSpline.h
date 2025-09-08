@@ -117,7 +117,7 @@ public:
 	using ValueType = typename TSplineInterface<VALUETYPE>::ValueType;
 
 	static constexpr int32 WindowSize = Degree + 1;
-	using FWindow = TArray<const ValueType*>;
+	using FWindow = TStaticArray<const ValueType*, WindowSize>;
 	
 	DECLARE_SPLINE_TYPE_ID(
 		BSplineNameSelector<DEGREE>::Name,
@@ -250,10 +250,10 @@ public:
 		if (NumValues == 0) return ValueType();
 		if (NumValues == 1) return GetValue(0);
 
-		// Get window using override or evaluator
 		FWindow Window = FindWindow(Parameter);
-    	
-		if (Window.Num() == 0) return ValueType();
+
+		// If FindWindow fails, it will return an array of nullptr.
+		if (Window[0] == nullptr) return ValueType();
         
 		return InterpolateWindow(Window, Parameter);
 	}
@@ -1075,7 +1075,7 @@ private:
 
     virtual FWindow FindWindow(float Parameter) const
     {
-    	FWindow Window;
+    	FWindow Window = {};
     	if (NumKeys() < Degree + 1)
     	{
     		return Window;
@@ -1093,7 +1093,7 @@ private:
     		{
     			int32 Index = (Span - Degree + i) % NumPoints;
     			if (Index < 0) Index += NumPoints;
-    			Window.Add(&GetValue(Index));
+    			Window[i] = &GetValue(Index);
     		}
     	}
     	else
@@ -1104,7 +1104,7 @@ private:
     			const int32 Index = Span - Degree + i;
     			if (Index >= 0 && Index < NumKeys())
     			{
-    				Window.Add(&GetValue(Index));
+    				Window[i] = &GetValue(Index);
     			}
     		}
     	}
@@ -1112,6 +1112,12 @@ private:
     	return Window;
     }
 
+	/**
+	 * Evaluate the provided window using basis functions computed using the provided parameter. 
+	 * @param Window The window to interpolate with the computed basis. All elements are assumed to be valid pointers.
+	 * @param Parameter The parameter to use to compute the basis functions.
+	 * @return The interpolated value.
+	 */
 	virtual ValueType InterpolateWindow(TArrayView<const ValueType* const> Window, float Parameter) const
     {
     	TArray<float> Basis;
