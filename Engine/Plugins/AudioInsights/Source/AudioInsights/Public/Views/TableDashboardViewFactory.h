@@ -3,6 +3,7 @@
 
 #include "AudioDefines.h"
 #include "AudioInsightsDataSource.h"
+#include "Delegates/DelegateCombinations.h"
 #include "Templates/SharedPointer.h"
 #include "Views/DashboardViewFactory.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -13,6 +14,27 @@
 
 namespace UE::Audio::Insights
 {
+	
+	template <typename ItemType>
+	class SScrollableListView : public SListView<ItemType>
+	{
+	public:
+		void Construct(const typename SListView<ItemType>::FArguments& InArgs)
+		{
+			SListView<ItemType>::Construct(InArgs);
+		}
+
+		virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			OnMouseWheelDetected.Broadcast();
+
+			return SListView<ItemType>::OnMouseWheel(MyGeometry, MouseEvent);
+		}
+
+		DECLARE_MULTICAST_DELEGATE(FOnMouseWheel);
+		FOnMouseWheel OnMouseWheelDetected;
+	};
+
 	class IObjectDashboardEntry : public IDashboardDataViewEntry
 	{
 	public:
@@ -161,6 +183,7 @@ namespace UE::Audio::Insights
 
 		virtual bool EnableHorizontalScrollBox() const { return true; }
 		virtual void OnListViewScrolled(double InScrollOffset) { }
+		virtual void OnFinishedScrolling() {}
 
 		virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
 		UE_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
@@ -175,7 +198,7 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
-		TSharedPtr<SListView<TSharedPtr<IDashboardDataViewEntry>>> FilteredEntriesListView;
+		TSharedPtr<SScrollableListView<TSharedPtr<IDashboardDataViewEntry>>> FilteredEntriesListView;
 		TSharedPtr<SWidget> FilterBarButton;
 
 		FName SortByColumn;

@@ -93,6 +93,12 @@ namespace UE::Audio::Insights
 				return OnEventSuccess(RouteId, Style, Context);
 			}
 
+		protected:
+			virtual bool ShouldProcessNewEvents() const override
+			{
+				return GetProvider<FAudioEventLogTraceProvider>().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::None;
+			}
+
 		private:
 			enum : uint16
 			{
@@ -115,6 +121,11 @@ namespace UE::Audio::Insights
 	FName FAudioEventLogTraceProvider::GetName_Static()
 	{
 		return "AudioEventLogProvider";
+	}
+
+	bool FAudioEventLogTraceProvider::IsMessageProcessingPaused() const
+	{
+		return GetMessageCacheAndProcessingStatus() == ECacheAndProcess::None;
 	}
 
 	bool FAudioEventLogTraceProvider::ProcessMessages()
