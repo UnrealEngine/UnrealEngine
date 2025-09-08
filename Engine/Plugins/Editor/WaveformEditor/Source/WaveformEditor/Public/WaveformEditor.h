@@ -125,11 +125,17 @@ private:
 	UE_API bool CanFadeOut();
 	UE_API void CreateMarker(bool bIsLoopRegion);
 	UE_API void DeleteMarker();
-	UE_API void SkipToNextMarker(); // Skips the playhead to the next marker
+	// Skips the playhead to the next marker
+	UE_API void SkipToNextMarker();
 	UE_API void RegenerateTransformations();
 	UE_API void UpdateTransformations(bool bMarkDirty = true);
 	UE_API void UpdateRenderElements();
 	UE_API void UpdateTransportState();
+
+#if WITH_EDITOR
+	// Update SoundWave LUFS and SamplePeak values
+	UE_API void UpdateSoundWaveProperties();
+#endif //WITH_EDITOR
 
 	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);

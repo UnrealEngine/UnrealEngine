@@ -496,6 +496,9 @@ public:
 
 	ENGINE_API const ESoundWaveCuePointOrigin GetCuePointOrigin() const;
 	ENGINE_API void SetCuePointOrigin(const ESoundWaveCuePointOrigin InCuePointOrigin);
+
+	/** Set gated LUFS and SamplePeakDB values */
+	ENGINE_API void SetLoudnessValues(const float InLUFS, const float InSamplePeakDB);
 #endif //WITH_EDITOR
 
 	/** Filters for the cue points that _are_ loop regions and returns those as a new array */
@@ -778,6 +781,14 @@ public:
 	/** Sizes of the bulk data for the source wav data */
 	UPROPERTY()
 	TArray<int32> ChannelSizes;
+
+	/** Gated Loudness Units Full Scale of the SoundWave. Can be modified by transformations. */
+	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	float LUFS;
+
+	/** Highest Sample Peak in db of the SoundWave. Can be modified by transformations. */
+	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	float SamplePeakDB;
 
 #endif // WITH_EDITORONLY_DATA
 
