@@ -16,7 +16,7 @@
 #include "RayTracingValidationShaders.h"
 #include "Async/ParallelFor.h"
 
-static int32 GMetalRayTracingAllowCompaction = 1;
+static int32 GMetalRayTracingAllowCompaction = 0;
 static FAutoConsoleVariableRef CVarMetalRayTracingAllowCompaction(
 	TEXT("r.Metal.RayTracing.AllowCompaction"),
 	GMetalRayTracingAllowCompaction,
