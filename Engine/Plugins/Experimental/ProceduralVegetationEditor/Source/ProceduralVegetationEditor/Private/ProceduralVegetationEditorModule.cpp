@@ -68,8 +68,8 @@ void FProceduralVegetationEditorModule::RegisterMenus()
 				if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
 				{
 					{
-						const TAttribute<FText> Label = LOCTEXT("Mesh_OpenInProceduralVegetationEditor", "Open in Procedural Vegetation Editor");
-						const TAttribute<FText> ToolTip = LOCTEXT("Mesh_OpenInProceduralVegetationEditor", "Open the mesh in the Procedural Vegetation Editor.");
+						const TAttribute<FText> Label = LOCTEXT("Mesh_OpenInProceduralVegetationEditorLabel", "Open in Procedural Vegetation Editor");
+						const TAttribute<FText> ToolTip = LOCTEXT("Mesh_OpenInProceduralVegetationEditorToolTip", "Open the mesh in the Procedural Vegetation Editor.");
 						const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit");
 
 						FToolUIAction UIAction;

@@ -14,8 +14,8 @@ class UPVPCGRemoveBranchesSettings : public UPVPCGBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationRemoveBranches")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPCGScale", "NodeTitle", "Remove Branches"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPCGScale", "NodeTooltip", "Remove branches on the basis of selected criteria"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPCGRemoveBranches", "NodeTitle", "Remove Branches"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPCGRemoveBranches", "NodeTooltip", "Remove branches on the basis of selected criteria"); }
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }
