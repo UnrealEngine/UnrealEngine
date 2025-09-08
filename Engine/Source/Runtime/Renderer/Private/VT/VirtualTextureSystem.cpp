@@ -2958,12 +2958,12 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 	}
 
 	DestroyPendingVirtualTextures(false);
+	ReleasePendingSpaces();
 
 	// Early out when no allocated VTs
 	if (AllocatedVTs.Num() == 0)
 	{
 		MappedTilesToProduce.Reset();
-		ReleasePendingSpaces();
 		return {};
 	}
 
@@ -3057,8 +3057,6 @@ void FVirtualTextureSystem::EndUpdate(FRDGBuilder& GraphBuilder, TUniquePtr<FVir
 #if !UE_BUILD_SHIPPING
 	UpdateCsvStats();
 #endif
-
-	ReleasePendingSpaces();
 
 	TilesToLock = MoveTemp(TilesToLockForNextFrame);
 }
