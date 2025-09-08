@@ -197,7 +197,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 								FInstancedStruct::StaticStruct()->SerializeItem(ReaderProxy, &InstancedStruct, nullptr);
 							}
 
-							return TraceServices::EEventEnumerate::Stop;
+							return TraceServices::EEventEnumerate::Continue;
 						});
 					}
 				}
