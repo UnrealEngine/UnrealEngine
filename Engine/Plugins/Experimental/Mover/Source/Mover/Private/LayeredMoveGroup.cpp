@@ -309,7 +309,7 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, this]
 			(const TSharedPtr<FLayeredMoveInstance>& Move)
 			{
-				if (Move->IsFinished(TimeStep, SimBlackboard))
+				if (Move.IsValid() && Move->IsFinished(TimeStep, SimBlackboard))
 				{
 					ProcessFinishedMove(*Move, bResidualVelocityOverridden, bClampVelocityOverridden);
 					Move->EndMove(TimeStep, SimBlackboard);
