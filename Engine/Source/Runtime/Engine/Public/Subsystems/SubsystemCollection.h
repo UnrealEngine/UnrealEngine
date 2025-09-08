@@ -89,6 +89,9 @@ protected:
 	/** Perform an operation on all subsystems that derive from the given class */
 	ENGINE_API void ForEachSubsystemOfClass(UClass* SubsystemClass, TFunctionRef<void(USubsystem*)> Operation) const;
 
+	/** Remove all subsystems in this list of packages */
+	ENGINE_API void RemoveSubsystemsInPackages(TConstArrayView<UPackage*> Packages);
+
 private:
 	ENGINE_API USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass);
 
@@ -104,6 +107,8 @@ private:
 
 	bool bPopulating;
 	mutable bool bIterating = false; // True if iterating over SubsystemMap
+
+	FDelegateHandle ModulesUnloadedHandle;
 
 private:
 	friend class FSubsystemModuleWatcher;
