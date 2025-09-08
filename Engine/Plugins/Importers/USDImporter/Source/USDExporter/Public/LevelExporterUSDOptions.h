@@ -49,6 +49,13 @@ struct FLevelExporterUSDOptionsInner
 	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Asset options")
 	FDirectoryPath AssetFolder;
 
+	/**
+	 * Export the asset files in a folder structure that mirrors their Unreal project content folder structure.
+	 * Warning: This can produce very long file paths that could cause issues depending on the operating system settings.
+	 */
+	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Asset options", AdvancedDisplay)
+	bool bExportToNestedSubFolders = false;
+
 	/** Options to use for all exported assets when appropriate (e.g. static and skeletal meshes, materials, etc.) */
 	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Asset options", meta = (ShowOnlyInnerProperties))
 	FUsdMeshAssetOptions AssetOptions;
