@@ -41,7 +41,6 @@ struct FPropertyChangedChainEvent;
 struct FTopLevelAssetPath;
 class UClass;
 
-#if UE_WITH_IRIS
 namespace UE::Net
 {
 	class FFragmentRegistrationContext;
@@ -51,7 +50,6 @@ namespace UE::Net
 		struct FNetHandleLegacyPushModelHelper;
 	}
 }
-#endif // UE_WITH_IRIS
 
 DECLARE_LOG_CATEGORY_EXTERN(LogObj, Log, All);
 
@@ -1043,7 +1041,6 @@ public:
 
 	/** Called when this object begins replicating to initialize the state of custom property conditions */
 	COREUOBJECT_API virtual void GetReplicatedCustomConditionState(FCustomPropertyConditionState& OutActiveState) const;
-#if UE_WITH_IRIS
 	/**
 	 * RegisterReplicationFragments is called when we an object is added to the ReplicationSystem, it allows an object to register new or existing ReplicationFragments describing data to be replicated and how it should be accessed
 	 * For more information about ReplicationFragments see ReplicationFragment.h
@@ -1052,7 +1049,6 @@ public:
 	 * @param RegistrationFlags Flags specifying what should be registered in the call
 	 */
 	COREUOBJECT_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags);
-#endif // UE_WITH_IRIS
 
 	/** IsNameStableForNetworking means an object can be referred to its path name (relative to outer) over the network */
 	COREUOBJECT_API virtual bool IsNameStableForNetworking() const;
@@ -1825,9 +1821,7 @@ struct FObjectNetPushIdHelper
 private:
 	friend struct FNetPrivatePushIdHelper;
 	friend struct FNetObjectManagerPushIdHelper;
-#if UE_WITH_IRIS
 	friend struct UE::Net::Private::FNetHandleLegacyPushModelHelper;
-#endif // UE_WITH_IRIS
 
 	static void SetNetPushIdDynamic(UObject* Object, const uint64 NewNetPushId)
 	{

@@ -522,10 +522,8 @@ public:
 	/** Overridden to allow Blueprint replicated properties to work */
 	UE_API virtual void GetLifetimeReplicatedProps(TArray< class FLifetimeProperty >& OutLifetimeProps) const;
 
-#if UE_WITH_IRIS
 	/** Register all replication fragments */
 	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
-#endif // UE_WITH_IRIS
 
 	// --------------------------------------
 	//	IGameplayTaskOwnerInterface

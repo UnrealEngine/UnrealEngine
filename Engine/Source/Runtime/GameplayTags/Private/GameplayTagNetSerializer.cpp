@@ -4,7 +4,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayTagNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "GameplayTagContainer.h"
 #include "GameplayTagsManager.h"
@@ -279,4 +278,3 @@ void FGameplayTagNetSerializer::FNetSerializerRegistryDelegates::OnPreFreezeNetS
 
 }
 
-#endif // UE_WITH_IRIS

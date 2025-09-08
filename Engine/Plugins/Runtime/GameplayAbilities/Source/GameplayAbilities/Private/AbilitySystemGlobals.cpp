@@ -19,11 +19,9 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectIterator.h"
 
-#if UE_WITH_IRIS
 #include "Serialization/GameplayAbilityTargetDataHandleNetSerializer.h"
 #include "Serialization/GameplayEffectContextHandleNetSerializer.h"
 #include "Serialization/PredictionKeyNetSerializer.h"
-#endif // UE_WITH_IRIS
 
 #if WITH_EDITOR
 #include "Editor.h"

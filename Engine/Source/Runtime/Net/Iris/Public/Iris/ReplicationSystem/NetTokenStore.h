@@ -29,8 +29,6 @@
 *
 * A current example that us used by both systems is GameplayTags, For Iris: See GameplayTagNetSerializer.cpp, for the old replication system: See: GameplayTagContainer.cpp.
 *
-* Note: this is still an experimental feature and is currently only available if compiling UE_WITH_IRIS. 
-* Implementation details is subject to change.
 */
 
 /* NetBitArray validation support. */

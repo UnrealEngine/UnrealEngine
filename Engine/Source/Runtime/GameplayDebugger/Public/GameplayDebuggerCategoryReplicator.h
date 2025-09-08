@@ -69,12 +69,10 @@ struct FGameplayDebuggerNetPack
 	bool NetDeltaSerialize(FNetDeltaSerializeInfo & DeltaParms);
 	void OnCategoriesChanged();
 
-#if UE_WITH_IRIS
 	// When using Iris we cannot use the same appoach as the current NetSerializeDelta as it does polling of data and also modifies data outside of the replicated state during serialization which is not allowed when using iris.
 	// Therefore we need explicit methods to populate the state from the owner and to apply it to the owner which can be invoked before and after serialization as needed.
 	void PopulateFromOwner();
 	void ApplyToOwner();
-#endif
 
 private:
 	UPROPERTY()
@@ -127,11 +125,9 @@ class AGameplayDebuggerCategoryReplicator : public AActor
 protected:
 	GAMEPLAYDEBUGGER_API virtual void BeginPlay() override;
 
-#if UE_WITH_IRIS
 	GAMEPLAYDEBUGGER_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
 
 	GAMEPLAYDEBUGGER_API virtual const AActor* GetNetOwner() const override;
-#endif
 
 public:
 	GAMEPLAYDEBUGGER_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

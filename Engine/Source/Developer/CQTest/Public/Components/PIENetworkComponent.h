@@ -17,10 +17,8 @@
 #include "Net/NetIDVariant.h"
 #include "UnrealEdGlobals.h"
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
-#endif
 
 /*
 //Example boiler plate

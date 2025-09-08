@@ -13,10 +13,8 @@
 #include "Engine/NetDriver.h"
 #include "VisualLogger/VisualLogger.h"
 
-#if UE_WITH_IRIS
 #include "Iris/IrisConfig.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayDebuggerCategoryReplicator)
 
@@ -106,25 +104,20 @@ public:
 
 void AGameplayDebuggerCategoryReplicator::PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker)
 {
-#if UE_WITH_IRIS
 	if (UE::Net::FReplicationSystemUtil::GetNetHandle(this).IsValid())
 	{
 		ReplicatedData.PopulateFromOwner();
 	}
-#endif
 }
 
 void AGameplayDebuggerCategoryReplicator::OnRep_ReplicatedData()
 {
-#if UE_WITH_IRIS
 	if (UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
 	{
 		ReplicatedData.ApplyToOwner();
 	}
-#endif
 }
 
-#if UE_WITH_IRIS
 void FGameplayDebuggerNetPack::PopulateFromOwner()
 {
 	// The current implementation of the FGameplayDebuggerNetPack replication does not behave like most other 
@@ -222,7 +215,6 @@ void FGameplayDebuggerNetPack::ApplyToOwner()
 		Owner->MarkComponentsRenderStateDirty();
 	}
 }
-#endif // #if UE_WITH_IRIS
 
 bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
 {
@@ -574,7 +566,6 @@ void AGameplayDebuggerCategoryReplicator::BeginPlay()
 	Init();
 }
 
-#if UE_WITH_IRIS
 void AGameplayDebuggerCategoryReplicator::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	if (UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
@@ -592,7 +583,6 @@ const AActor* AGameplayDebuggerCategoryReplicator::GetNetOwner() const
 {
 	return OwnerPC.Get();
 }
-#endif
 
 #if WITH_EDITOR
 void AGameplayDebuggerCategoryReplicator::InitForEditor()

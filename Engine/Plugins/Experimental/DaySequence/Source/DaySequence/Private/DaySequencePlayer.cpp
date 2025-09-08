@@ -22,9 +22,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
-#endif
 #include "Net/UnrealNetwork.h"
 #include "Engine/NetDriver.h"
 
@@ -1919,12 +1917,10 @@ bool UDaySequencePlayer::CallRemoteFunction(UFunction* Function, void* Parameter
 	return false;
 }
 
-#if UE_WITH_IRIS
 void UDaySequencePlayer::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
 {
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
-#endif
 
 bool UDaySequencePlayer::NeedsQueueLatentAction() const
 {

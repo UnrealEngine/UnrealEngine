@@ -56,7 +56,6 @@
 #include "Templates/Greater.h"
 #include "UObject/RemoteExecutor.h"
 #include "UObject/Stack.h"
-#if UE_WITH_IRIS
 #include "Iris/IrisConfig.h"
 #include "Iris/Core/IrisDebugging.h"
 #include "Iris/Core/IrisProfiler.h"
@@ -72,7 +71,6 @@
 #include "Iris/ReplicationSystem/NameTokenStore.h"
 #include "Iris/ReplicationSystem/StringTokenStore.h"
 #include "GameplayTagTokenStore.h"
-#endif // UE_WITH_IRIS
 #include "Interfaces/ReplicatedObjectInterface.h"
 
 
@@ -262,7 +260,6 @@ namespace UE::Net::Private
 
 	static bool bIgnoreStaticActorDestruction = false;
 
-#if UE_WITH_IRIS
 	void ApplyReplicationSystemConfig(const FNetDriverReplicationSystemConfig& ReplicationSystemConfig, UReplicationSystem::FReplicationSystemParams& OutParams)
 	{
 		if (ReplicationSystemConfig.MaxReplicatedObjectCount != 0)
@@ -302,7 +299,6 @@ namespace UE::Net::Private
 
 		OutParams.bAllowParallelTasks = ReplicationSystemConfig.bAllowParallelTasks;
 	}
-#endif // UE_WITH_IRIS
 
 	bool IsGuidInOuterChain(const FNetGUIDCache& GuidCache, const FNetGuidCacheObject* CacheObj, FNetworkGUID GuidMatch)
 	{
@@ -697,9 +693,7 @@ UNetDriver::UNetDriver(const FObjectInitializer& ObjectInitializer)
 ,	ProcessQueuedBunchesCurrentFrameMilliseconds(0.0f)
 ,	DDoS()
 ,	LocalAddr(nullptr)
-#if UE_WITH_IRIS
 ,	DummyNetworkObjectInfo(MakePimpl<FNetworkObjectInfo>())
-#endif // UE_WITH_IRIS
 ,	NetworkObjects(new FNetworkObjectList)
 ,	LagState(ENetworkLagState::NotLagging)
 ,	DuplicateLevelID(INDEX_NONE)
@@ -876,12 +870,10 @@ void UNetDriver::NotifyGameInstanceUpdated()
 #endif
 
 #if WITH_EDITOR
-#if UE_WITH_IRIS
 	if (ReplicationSystem && LocalWorld)
 	{
 		ReplicationSystem->SetPIEInstanceID(World->GetPackage()->GetPIEInstanceID());
 	}
-#endif
 #endif
 }
 
@@ -926,14 +918,12 @@ void UNetDriver::AddNetworkActor(AActor* Actor)
 
 	UE_LOG(LogNetLifecycle, Log, TEXT("[%s] Registering for replication: Actor: %s"), *GetName(), *GetFullNameSafe(Actor));
 
-#if UE_WITH_IRIS
 	// We currently only want to do this on the server as we want to replicate the actor to the client
 	// but we rely on the old system for actor instantiation
 	if (ReplicationSystem)
 	{
 		return;
 	}
-#endif // UE_WITH_IRIS
 
 	if (!IsDormInitialStartupActor(Actor))
 	{
@@ -965,14 +955,12 @@ FNetworkObjectInfo* UNetDriver::FindOrAddNetworkObjectInfo(const AActor* InActor
 
 	bool bWasAdded = false;
 
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FindNetworkObjectInfo(InActor);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-#endif // UE_WITH_IRIS
 
 	if (TSharedPtr<FNetworkObjectInfo>* InfoPtr = GetNetworkObjectList().FindOrAdd(const_cast<AActor*>(InActor), this, &bWasAdded))
 	{
@@ -989,7 +977,6 @@ FNetworkObjectInfo* UNetDriver::FindOrAddNetworkObjectInfo(const AActor* InActor
 
 FNetworkObjectInfo* UNetDriver::FindNetworkObjectInfo(const AActor* InActor)
 {
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
@@ -1006,7 +993,6 @@ FNetworkObjectInfo* UNetDriver::FindNetworkObjectInfo(const AActor* InActor)
 
 		return nullptr;
 	}
-#endif // UE_WITH_IRIS
 
 	return GetNetworkObjectList().Find(InActor).Get();
 }
@@ -1145,7 +1131,6 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 #if WITH_SERVER_CODE
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ServerReplicateActors);
 
-#if UE_WITH_IRIS
 		if (ReplicationSystem)
 		{
 			UpdateIrisReplicationViews();
@@ -1153,7 +1138,6 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 			ReplicationSystem->NetUpdate(DeltaSeconds);
 		}
 		else
-#endif // UE_WITH_IRIS
 		if (ClientConnections.Num() > 0)
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1173,7 +1157,6 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		}
 #endif // WITH_SERVER_CODE
 	}
-#if UE_WITH_IRIS
 	else if (!IsServer() && ServerConnection != nullptr)
 	{
 		if (ReplicationSystem)
@@ -1182,7 +1165,6 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 			ReplicationSystem->NetUpdate(DeltaSeconds);
 		}
 	}
-#endif // UE_WITH_IRIS
 
 	// Reset queued bunch amortization timer
 	ProcessQueuedBunchesCurrentFrameMilliseconds = 0.0f;
@@ -1646,12 +1628,10 @@ void UNetDriver::PostTickFlush()
 	// We are still ticking here
 	{
 		TGuardValue<bool> GuardInNetTick(bInTick, true);
-#if UE_WITH_IRIS
 		if (ReplicationSystem && (ServerConnection != nullptr || (ClientConnections.Num() > 0) || UE::Net::Private::bUpdateReplicationSystemWithNoConnections))
 		{
 			ReplicationSystem->PostSendUpdate();
 		}
-#endif // UE_WITH_IRIS
 
 		if (World && !bSkipClearVoicePackets)
 		{
@@ -1770,7 +1750,6 @@ bool UNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FU
 
 	Notify = InNotify;
 
-#if UE_WITH_IRIS
 	// At the time being using NetTokens and NetTokenStore is only available when compiling with iris.
 	// Init NetToken stores
 	if (!GetNetTokenStore())
@@ -1792,14 +1771,11 @@ bool UNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FU
 		NetTokenStore->CreateAndRegisterDataStore<FGameplayTagTokenStore>();
 		OnNetTokenStoreReadyDelegate.Broadcast(this);
 	}
-#endif
 	
-#if UE_WITH_IRIS
 	if (IsUsingIrisReplication() && !ReplicationSystem)
 	{
 		CreateReplicationSystem(bInitAsClient);
 	}
-#endif // UE_WITH_IRIS
 
 	
 	if (NetDriverDefinition == NAME_GameNetDriver)
@@ -2250,12 +2226,10 @@ FString UNetDriver::GetReplicationModelName() const
 	{
 		return RepDriver->GetClass()->GetName();
 	}
-#if UE_WITH_IRIS
 	else if (ReplicationSystem)
 	{
 		return TEXT("Iris");
 	}
-#endif
 	else
 	{
 		return TEXT("Generic");
@@ -2382,21 +2356,17 @@ void UNetDriver::InternalTickDispatch(float DeltaSeconds)
 {
 	TGuardValue<bool> GuardInNetTick(bInTick, true);
 
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		ReplicationSystem->PreReceiveUpdate();
 	}
-#endif
 
 	TickDispatch(DeltaSeconds);
 
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		ReplicationSystem->PostReceiveUpdate();
 	}
-#endif
 }
 
 void UNetDriver::InternalTickFlush(float DeltaSeconds)
@@ -2504,9 +2474,7 @@ void UNetDriver::Shutdown()
 	ConnectionlessHandler.Reset();
 
 	SetReplicationDriver(nullptr);
-#if UE_WITH_IRIS
 	SetReplicationSystem(nullptr);
-#endif // UE_WITH_IRIS
 
 	// End NetTrace session for this instance
 	UE_NET_TRACE_END_SESSION(GetNetTraceId());
@@ -2585,7 +2553,6 @@ EEngineNetworkRuntimeFeatures UNetDriver::GetNetworkRuntimeFeatures() const
 
 void UNetDriver::TryUpgradeNetworkFeatures(EEngineNetworkRuntimeFeatures RemoteFeatures)
 {
-#if UE_WITH_IRIS
 	const bool bIsRemoteUsingIris = EnumHasAnyFlags(RemoteFeatures, EEngineNetworkRuntimeFeatures::IrisEnabled);
 
 	// If our netdriver needs to enable Iris
@@ -2637,7 +2604,6 @@ void UNetDriver::TryUpgradeNetworkFeatures(EEngineNetworkRuntimeFeatures RemoteF
 	}
 
 	ensureMsgf(GetNetworkRuntimeFeatures() == RemoteFeatures, TEXT("UNetDriver::TryUpgradeNetworkFeatures failed for %s"), *GetDescription());
-#endif
 }
 
 // ----------------------------------------------------------------------------------------
@@ -2858,9 +2824,7 @@ void UNetDriver::PostTickDispatch()
 		}
 	}
 
-#if UE_WITH_IRIS
 	PostDispatchSendUpdate();
-#endif
 
 	if (ReplicationDriver)
 	{
@@ -4310,7 +4274,6 @@ bool UNetDriver::CanCreateDestructionInfo() const
 
 void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel, EChannelCloseReason CloseReason)
 {
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		// For actors that are DORM_Initial when destroyed we need to create and replicate a destruction info.
@@ -4342,7 +4305,6 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel, 
 		// For the other cases, Iris handles replication of destroy through EndReplication
 		return;
 	}
-#endif // UE_WITH_IRIS
 
 	const bool bIsServer = IsServer();
 	
@@ -4463,7 +4425,6 @@ void UNetDriver::RemoveNetworkActor(AActor* Actor)
 
 void UNetDriver::DeleteSubObjectOnClients(AActor* Actor, UObject* SubObject)
 {
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		if (UEngineReplicationBridge* Bridge = Cast<UEngineReplicationBridge>(ReplicationSystem->GetReplicationBridge()))
@@ -4473,7 +4434,6 @@ void UNetDriver::DeleteSubObjectOnClients(AActor* Actor, UObject* SubObject)
 		}
 	}
 	else
-#endif 
 	{
 #if UE_REPLICATED_OBJECT_REFCOUNTING
 		NetworkObjects->SetSubObjectForDeletion(Actor, SubObject);
@@ -4483,7 +4443,6 @@ void UNetDriver::DeleteSubObjectOnClients(AActor* Actor, UObject* SubObject)
 
 void UNetDriver::TearOffSubObjectOnClients(AActor* Actor, UObject* SubObject)
 {
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		if (UEngineReplicationBridge* Bridge = Cast<UEngineReplicationBridge>(ReplicationSystem->GetReplicationBridge()))
@@ -4492,7 +4451,6 @@ void UNetDriver::TearOffSubObjectOnClients(AActor* Actor, UObject* SubObject)
 		}
 	}
 	else
-#endif 
 	{
 #if UE_REPLICATED_OBJECT_REFCOUNTING
 		NetworkObjects->SetSubObjectForTearOff(Actor, SubObject);
@@ -4558,7 +4516,6 @@ void UNetDriver::NotifyActorRenamed(AActor* ThisActor, UObject* PreviousOuter, F
 					ReplicationDriver->NotifyActorRenamed(ThisActor, PreviousOuter, PreviousName);
 				}
 
-#if UE_WITH_IRIS
 				if (ReplicationSystem)
 				{
 					if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
@@ -4567,7 +4524,6 @@ void UNetDriver::NotifyActorRenamed(AActor* ThisActor, UObject* PreviousOuter, F
 					}
 				}
 				else
-#endif // UE_WITH_IRIS
 
 				if (UE::Net::Private::CleanUpRenamedDynamicActors)
 				{
@@ -4609,12 +4565,10 @@ void UNetDriver::NotifyStreamingLevelUnload(ULevel* Level)
 			}
 		}
 
-#if UE_WITH_IRIS
 		if (ReplicationSystem)
 		{
 			ReplicationSystem->NotifyStreamingLevelUnload(Level);
 		}
-#endif // UE_WITH_IRIS
 		
 		TArray<FNetworkGUID> RemovedGUIDs;
 		for (auto It = DestroyedStartupOrDormantActors.CreateIterator(); It; ++It)
@@ -4696,7 +4650,6 @@ void UNetDriver::NotifyActorTearOff(AActor* Actor)
 	{
 		ReplicationDriver->NotifyActorTearOff(Actor);
 	}
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
@@ -4706,17 +4659,14 @@ void UNetDriver::NotifyActorTearOff(AActor* Actor)
 			ReplicationSystem->TearOffNextUpdate(ActorRefHandle);
 		}
 	}
-#endif // UE_WITH_IRIS
 }
 
 void UNetDriver::NotifyActorIsTraveling(AActor* TravelingActor)
 {
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		return;
 	}
-#endif
 
 	NetworkObjects->OnActorIsTraveling(TravelingActor);
 }
@@ -4730,7 +4680,6 @@ void UNetDriver::ForceNetUpdate(AActor* Actor)
 		return;
 	}
 
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
@@ -4740,7 +4689,6 @@ void UNetDriver::ForceNetUpdate(AActor* Actor)
 		}
 		return;
 	}
-#endif // UE_WITH_IRIS
 	
 	// Legacy implementation
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -4799,13 +4747,11 @@ void UNetDriver::FlushActorDormancy(AActor* Actor, bool bWasDormInitial)
 		ReplicationDriver->FlushNetDormancy(Actor, bWasDormInitial);
 	}
 
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		UE::Net::FReplicationSystemUtil::FlushNetDormancy(ReplicationSystem, Actor, bWasDormInitial);
 	}
 	else
-#endif // UE_WITH_IRIS
 	{
 		FlushActorDormancyInternal(Actor);
 	}
@@ -4818,13 +4764,11 @@ void UNetDriver::NotifyActorDormancyChange(AActor* Actor, ENetDormancy OldDorman
 		ReplicationDriver->NotifyActorDormancyChange(Actor, OldDormancyState);
 	}
 
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		UE::Net::FReplicationSystemUtil::NotifyActorDormancyChange(ReplicationSystem, Actor, OldDormancyState);
 	}
 	else
-#endif // UE_WITH_IRIS
 	{
 		FlushActorDormancyInternal(Actor);
 	}
@@ -6481,9 +6425,7 @@ void UNetDriver::ReinitBase()
 
 void UNetDriver::PostCreation(bool bInitializeWithIris)
 {
-#if UE_WITH_IRIS
 	bIsUsingIris = bInitializeWithIris;
-#endif //UE_WITH_IRIS
 
 	if (NetDriverDefinition == NAME_GameNetDriver)
 	{
@@ -6599,9 +6541,7 @@ void UNetDriver::DrawNetDriverDebug()
 	// Used to draw additional boxes to show more state
 	const FBox BoxExpansion = FBox(&Extent, 1);
 
-#if UE_WITH_IRIS
 	const UObjectReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
-#endif
 
 	for (FActorIterator It(LocalWorld); It; ++It)
 	{
@@ -6666,7 +6606,6 @@ void UNetDriver::DrawNetDriverDebug()
 		// Draw NetGUID or NetHandle
 		FVector AboveActor(0.f, 0.f, 32.f);
 #if !UE_BUILD_SHIPPING
-#if UE_WITH_IRIS 
 		if (Bridge)
 		{
 			AActor* Actor = *It;
@@ -6682,7 +6621,6 @@ void UNetDriver::DrawNetDriverDebug()
 			}
 		}
 		else
-#endif
 		{
 			FNetworkGUID NetGUID = Connection->PackageMap->GetNetGUIDFromObject(*It);
 			if (NetGUID.IsValid())
@@ -6703,7 +6641,7 @@ void UNetDriver::DrawNetDriverDebug()
 	}
 
 	// Draw state
-#if UE_WITH_IRIS && !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING
 	if (Bridge)
 	{
 		UE::Net::FNetRefHandle DebugRefHandle = UE::Net::IrisDebugHelper::GetDebugNetRefHandle();
@@ -6717,7 +6655,7 @@ void UNetDriver::DrawNetDriverDebug()
 			}
 		}
 	}
-#endif
+#endif // !UE_BUILD_SHIPPING
 
 
 #endif
@@ -6857,7 +6795,6 @@ void UNetDriver::CreateReplicatedStaticActorDestructionInfo(ULevel* Level, const
 {
 	check(Level);
 
-#if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
 		if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
@@ -6875,7 +6812,6 @@ void UNetDriver::CreateReplicatedStaticActorDestructionInfo(ULevel* Level, const
 		}
 		return;
 	}
-#endif // UE_WITH_IRIS
 
 	FNetworkGUID NetGUID = GetNetGuidCache()->AssignNewNetGUIDFromPath_Server(Info.PathName.ToString(), Info.ObjOuter.Get(), Info.ObjClass);
 	if (NetGUID.IsDefault())
@@ -7062,7 +6998,6 @@ void UNetDriver::SetWorld(class UWorld* InWorld)
 		Notify = InWorld;
 		RegisterTickEvents(InWorld);
 
-#if UE_WITH_IRIS
 		if (IsUsingIrisReplication())
 		{
 			if (bSkipStartReplicatingWorldForIris)
@@ -7077,7 +7012,6 @@ void UNetDriver::SetWorld(class UWorld* InWorld)
 			}
 		}
 		else
-#endif // UE_WITH_IRIS
 		{
 			GetNetworkObjectList().AddInitialObjects(InWorld, this);
 		}
@@ -7238,14 +7172,12 @@ void UNetDriver::SetReplicationDriver(UReplicationDriver* NewReplicationDriver)
 		}
 	}
 
-#if UE_WITH_IRIS
 	if (IsUsingIrisReplication() && NewReplicationDriver)
 	{
 		checkf(false, TEXT("ReplicationDriver (%s) are not supported with a NetDriver (%s) configured to use Iris"), *NewReplicationDriver->GetName(), *NetDriverName.ToString());
 		NewReplicationDriver->MarkAsGarbage();
 		return;
 	}
-#endif
 
 	ReplicationDriver = NewReplicationDriver;
 	if (ReplicationDriver)
@@ -7294,7 +7226,6 @@ UNetConnection* UNetDriver::GetConnectionByHandle(UE::Net::FConnectionHandle Con
 	return nullptr;
 }
 
-#if UE_WITH_IRIS
 bool UNetDriver::InitReplicationBridgeClass()
 {
 	if (ReplicationBridgeClass != nullptr)
@@ -7699,7 +7630,6 @@ void UNetDriver::PostDispatchSendUpdate()
 	ReplicationSystem->PostSendUpdate();
 }
 
-#endif // UE_WITH_IRIS
 
 void UNetDriver::InitNetTraceId()
 {
@@ -8049,7 +7979,6 @@ void UNetDriver::ProcessRemoteFunction(
 			LocalOutParms = UE::Net::Private::CopyOutParametersToLocalParameters(Function, OutParms, Parameters, TargetObj);
 		}
 
-#if UE_WITH_IRIS
 		if (ReplicationSystem)
 		{
 			if (bIsServerMulticast)
@@ -8073,7 +8002,6 @@ void UNetDriver::ProcessRemoteFunction(
 			// If we are using Iris replication, we should never fall back on normal replication path
 			return;
 		}
-#endif // UE_WITH_IRIS
 
 		// Forward to replication Driver if there is one
 		if (ReplicationDriver && ReplicationDriver->ProcessRemoteFunction(Actor, Function, Parameters, OutParms, Stack, SubObject))
@@ -9100,7 +9028,6 @@ UE::Net::FNetIDVariant UNetDriver::CreateNetIDForObject(UObject* Object)
 {
 	using namespace UE::Net;
 
-#if UE_WITH_IRIS
 	if (bIsUsingIris)
 	{
 		if (ReplicationSystem)
@@ -9125,7 +9052,6 @@ UE::Net::FNetIDVariant UNetDriver::CreateNetIDForObject(UObject* Object)
 		return FNetIDVariant(FNetRefHandle());
 	}
 	else
-#endif
 	{
 		FNetworkGUID GUID = GuidCache->AssignNewNetGUID_Server(Object);
 		return FNetIDVariant(GUID);
@@ -9134,7 +9060,6 @@ UE::Net::FNetIDVariant UNetDriver::CreateNetIDForObject(UObject* Object)
 
 void UNetDriver::AssignNetIDToObject(UE::Net::FNetIDVariant NetID, const UObject* Object)
 {
-#if UE_WITH_IRIS
 	if (bIsUsingIris)
 	{
 		if (NetID.GetVariant().IsType<UE::Net::FNetRefHandle>())
@@ -9164,7 +9089,6 @@ void UNetDriver::AssignNetIDToObject(UE::Net::FNetIDVariant NetID, const UObject
 		}
 	}
 	else
-#endif
 	{
 		if (NetID.GetVariant().IsType<FNetworkGUID>())
 		{

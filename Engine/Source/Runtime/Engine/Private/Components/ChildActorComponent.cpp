@@ -15,9 +15,7 @@
 #include "WorldPartition/HLOD/HLODBuilder.h"
 #include "Misc/DataValidation.h"
 #endif
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/PropertyReplicationFragment.h"
-#endif // UE_WITH_IRIS
 
 DEFINE_LOG_CATEGORY_STATIC(LogChildActorComponent, Log, All);
 
@@ -992,7 +990,6 @@ bool UChildActorComponent::IsHLODRelevant() const
 	return bIsHLODRelevant;
 }
 
-#if UE_WITH_IRIS
 void UChildActorComponent::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
 {
 	using namespace UE::Net;
@@ -1000,7 +997,6 @@ void UChildActorComponent::RegisterReplicationFragments(UE::Net::FFragmentRegist
 	// Fallback on default since archetype used on client and server differs giving different default values
 	Super::RegisterReplicationFragments(Context, RegistrationFlags | UE::Net::EFragmentRegistrationFlags::InitializeDefaultStateFromClassDefaults);
 }
-#endif // UE_WITH_IRIS
 
 
 #if WITH_EDITOR

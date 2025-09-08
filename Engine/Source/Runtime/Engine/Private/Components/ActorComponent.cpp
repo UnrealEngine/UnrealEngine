@@ -54,12 +54,10 @@
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #endif
 
-#if UE_WITH_IRIS
 #include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
-#endif // UE_WITH_IRIS
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -1630,12 +1628,10 @@ void UActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	check(bHasBegunPlay);
 
-#if UE_WITH_IRIS
 	if (EndPlayReason != EEndPlayReason::EndPlayInEditor && EndPlayReason != EEndPlayReason::Quit)
 	{
 		UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(this);
 	}
-#endif
 
 	// If we're in the process of being garbage collected it is unsafe to call out to blueprints
 	if (!HasAnyFlags(RF_BeginDestroyed) && !IsUnreachable() && (GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint) || !GetClass()->HasAnyClassFlags(CLASS_Native)))
@@ -3052,7 +3048,6 @@ bool UActorComponent::CanEditChange(const FProperty* InProperty) const
 }
 #endif
 
-#if UE_WITH_IRIS
 void UActorComponent::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
 {
 	if (CreationMethod == EComponentCreationMethod::UserConstructionScript)
@@ -3084,7 +3079,6 @@ void UActorComponent::EndReplication()
 {
 }
 
-#endif // UE_WITH_IRIS
 
 bool UActorComponent::IsEditableWhenInherited() const
 {

@@ -219,14 +219,10 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 		UE::Net::FNetIDVariant NetIDVariant;
 		if (State.World->GetNetDriver()->IsUsingIrisReplication())
 		{
-#if UE_WITH_IRIS
 			UReplicationSystem* ReplicationSystem = State.World->GetNetDriver()->GetReplicationSystem();
 			UObjectReplicationBridge* ReplicationBridge = Cast<UObjectReplicationBridge>(ReplicationSystem->GetReplicationBridge());
 			checkf(IsValid(ReplicationBridge), TEXT("Unable to create a ReplicationBridge."));
 			NetIDVariant = UE::Net::FNetIDVariant(ReplicationBridge->GetReplicatedRefHandle(*ServerActor));
-#else
-			checkf(false, TEXT("NetDriver is set to use Iris Replication, but the Engine is not configured with Iris support."));
-#endif // UE_WITH_IRIS
 		}
 		else
 		{
@@ -267,14 +263,10 @@ inline bool FPIENetworkComponent<NetworkDataType>::ReplicateToClients(NetworkDat
 		AActor* ClientActor = nullptr;
 		if (ClientState.World->GetNetDriver()->IsUsingIrisReplication())
 		{
-#if UE_WITH_IRIS
 			UReplicationSystem* ReplicationSystem = ClientState.World->GetNetDriver()->GetReplicationSystem();
 			UObjectReplicationBridge* ReplicationBridge = Cast<UObjectReplicationBridge>(ReplicationSystem->GetReplicationBridge());
 			checkf(IsValid(ReplicationBridge), TEXT("Unable to create a ReplicationBridge."));
 			ClientActor = Cast<AActor>(ReplicationBridge->GetReplicatedObject(NetIDVariant.GetVariant().template Get<UE::Net::FNetRefHandle>()));
-#else
-			checkf(false, TEXT("NetDriver is set to use Iris Replication, but the Engine is not configured with Iris support."));
-#endif // UE_WITH_IRIS
 		}
 		else
 		{

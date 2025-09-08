@@ -47,10 +47,8 @@ class UExternalDataLayerAsset;
 class UDataLayerInstance;
 class AWorldDataLayers;
 class IWorldPartitionCell;
-#if UE_WITH_IRIS
 struct FActorReplicationParams;
 struct FStopReplicatingActorParams;
-#endif // UE_WITH_IRIS
 class UActorFolder;
 struct FActorDataLayer;
 struct FHitResult;
@@ -3465,7 +3463,6 @@ public:
 	/** Destroys the constructed components. */
 	ENGINE_API void DestroyConstructedComponents();
 
-#if UE_WITH_IRIS
 	ENGINE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 
 	struct FFillReplicationParamsContext
@@ -3522,7 +3519,6 @@ protected:
 
 	friend struct UE::Net::FReplicationSystemUtil;
 
-#endif // UE_WITH_IRIS
 
 	/**
 	 * Updates the ReplicatePhysics condition. That information needs to be pushed to the ReplicationSystem.

@@ -14,10 +14,8 @@
 #include "JsonObjectConverter.h"
 
 // For dynamic serialization support
-#if UE_WITH_IRIS
 #include "Net/Core/NetToken/NetTokenExportContext.h"
 #include "GameplayTagTokenStore.h"
-#endif
 #include <Net/Core/Trace/NetTrace.h>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayTagContainer)
@@ -1389,7 +1387,6 @@ bool FGameplayTag::NetSerialize_ForReplayUsingFastReplication(FArchive& Ar, UPac
 // DynamicSerialization currently relies on experimental code only available when compiling with Iris.
 namespace UE::GameplayTags::GameplayTagDynamicSerialization
 {
-#if UE_WITH_IRIS
 	// Can we make this generic and handle arbitrary export payloads? Probably something that should be handled in PackageMapClient
 	static bool NetSerialize_ForReplay(FGameplayTag& GameplayTag, FArchive& Ar, UPackageMapClient& PackageMapClient)
 	{
@@ -1557,13 +1554,6 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 		}
 		return false;
 	}
-#else
-	bool NetSerialize(FGameplayTag& GameplayTag, FArchive& Ar, UPackageMap* Map)
-	{
-		LowLevelFatalError(TEXT("Cannot use dynamic serialization without compiling with Iris."));
-		return false;
-	}
-#endif
 }
 
 

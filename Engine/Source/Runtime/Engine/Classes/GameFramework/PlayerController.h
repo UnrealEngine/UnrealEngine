@@ -376,9 +376,7 @@ public:
 #endif
 
 protected:
-#if UE_WITH_IRIS
 	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
-#endif // UE_WITH_IRIS
 
 private:
 

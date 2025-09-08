@@ -9,9 +9,7 @@
 #include "Containers/BitArray.h"
 #include "Net/Core/NetToken/NetTokenExportContext.h"
 #include "Components/PrimitiveComponent.h"
-#if UE_WITH_IRIS
 #include "Iris/Serialization/IrisObjectReferencePackageMap.h"
-#endif
 
 #include "CharacterMovementReplication.generated.h"
 
@@ -60,11 +58,9 @@ struct FCharacterNetworkSerializationPackedBits
 	// TInlineAllocator used with TBitArray takes the number of 32-bit dwords, but the define is in number of bits, so convert here by dividing by 32.
 	TBitArray<TInlineAllocator<CHARACTER_SERIALIZATION_PACKEDBITS_RESERVED_SIZE / NumBitsPerDWORD>> DataBits;
 
-#if UE_WITH_IRIS
 	// Since this struct uses custom serialization path we need to explicitly capture exports in order to forward them to iris
 	// This is managed by the use of a custom packagemap.
 	UE::Net::FIrisPackageMapExports PackageMapExports;
-#endif
 
 	// Since we capturing data outside of the normal serialization path we also need to store exports to inject when actually sending the data.
 	UE::Net::FNetTokenExportContext::FNetTokenExports NetTokensPendingExport;

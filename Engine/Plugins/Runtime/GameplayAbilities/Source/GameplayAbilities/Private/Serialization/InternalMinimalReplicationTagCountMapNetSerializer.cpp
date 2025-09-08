@@ -4,7 +4,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InternalMinimalReplicationTagCountMapNetSerializer)
 
-#if UE_WITH_IRIS
 
 #include "GameplayEffectTypes.h"
 
@@ -31,4 +30,3 @@ void FMinimalReplicationTagCountMapForNetSerializer::ClampTagCount(SIZE_T MaxTag
 	}
 }
 
-#endif

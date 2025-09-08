@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// NetTokenExports is still an experimental feature that depends on Iris code.
-#if UE_WITH_IRIS
-
 #include "GameplayTagTokenStore.h"
 #include "GameplayTagContainer.h"
 #include "GameplayTagsManager.h"
@@ -26,5 +23,3 @@ FGameplayTag FGameplayTagTokenStore::ResolveToken(FNetToken Token, const FNetTok
 }
 
 }
-
-#endif // UE_WITH_IRIS

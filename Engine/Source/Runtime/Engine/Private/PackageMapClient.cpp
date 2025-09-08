@@ -23,9 +23,7 @@
 #include "Misc/CommandLine.h"
 #include "Net/NetSubObjectRegistryGetter.h"
 
-#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/NetTokenStore.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PackageMapClient)
 
@@ -297,14 +295,12 @@ void UPackageMapClient::Initialize(UNetConnection * InConnection, TSharedPtr<FNe
 	ExportNetGUIDCount = 0;
 	OverrideAckState = &AckState;
 
-#if UE_WITH_IRIS
 	// Initialize NetTokenResolveContext
 	NetTokenResolveContext.NetTokenStore = InConnection->GetDriver()->GetNetTokenStore();
 	if (NetTokenResolveContext.NetTokenStore)
 	{
 		NetTokenResolveContext.RemoteNetTokenStoreState = NetTokenResolveContext.NetTokenStore->GetRemoteNetTokenStoreState(InConnection->GetConnectionHandle().GetParentConnectionId());
 	}
-#endif
 }
 
 /**
@@ -2238,7 +2234,6 @@ FOutBunch* UPackageMapClient::CreateCustomExportsBunch(const FOutBunch& Outgoing
 	FOutBunch* ExportsBunch = nullptr;
 
 	// NetTokenExports is still an experimental feature that depends on Iris code.
-#if UE_WITH_IRIS
 	// NetTokens - begin
 	using namespace UE::Net;
 	TArray<UE::Net::FNetToken, TInlineAllocator<4>> NetTokensExportedInThisBunch;
@@ -2300,7 +2295,6 @@ FOutBunch* UPackageMapClient::CreateCustomExportsBunch(const FOutBunch& Outgoing
 	}
 
 	check(!ExportsBunch->IsError());
-#endif // UE_WITH_IRIS
 
 	return ExportsBunch;
 }
@@ -2311,7 +2305,6 @@ void UPackageMapClient::ReceiveCustomExportsBunch(FInBunch &InBunch)
 	check(InBunch.bPartialCustomExportsFinal);
 
 	// NetTokenExports is still an experimental feature that depends on Iris code.
-#if UE_WITH_IRIS
 	using namespace UE::Net;
 
 	// Read NetTokenExports
@@ -2332,7 +2325,6 @@ void UPackageMapClient::ReceiveCustomExportsBunch(FInBunch &InBunch)
 		// Continuation bit
 		InBunch.SerializeBits(&bHasExportsToRead, 1);
 	}
-#endif // UE_WITH_IRIS
 }
 
 int32 UPackageMapClient::GetNumExportBunches() const
