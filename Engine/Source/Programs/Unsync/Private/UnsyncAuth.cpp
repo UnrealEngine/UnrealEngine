@@ -279,7 +279,7 @@ DecodeJwtPayload(std::string JwtDataBase64Url)
 }
 
 TResult<FAuthToken>
-AcquireAuthToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig)
+AcquireAuthToken(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, const FOpenIdConfig& OpenIdConfig)
 {
 	if (OpenIdConfig.AuthorizationEndpoint.empty())
 	{
@@ -306,7 +306,7 @@ AcquireAuthToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig)
 
 	FAuthToken Result;
 
-	TResult<FRemoteDesc> AuthRemoteDesc = FRemoteDesc::FromUrl(AuthDesc.AuthServer);
+	TResult<FRemoteDesc> AuthRemoteDesc = FRemoteDesc::FromUrl(AuthDesc.AuthServer, unsync::EProtocolFlavor::Unknown, RecvTimeoutSeconds);
 	if (AuthRemoteDesc.IsError())
 	{
 		return AppError(L"Failed to parse authentication server URI");
@@ -498,7 +498,7 @@ GetUserInfo(FHttpConnection& HttpConnection, const FAuthDesc& AuthDesc, const FO
 }
 
 TResult<FAuthToken>
-RefreshAuthToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken)
+RefreshAuthToken(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken)
 {
 	if (OpenIdConfig.TokenEndpoint.empty())
 	{
@@ -507,7 +507,7 @@ RefreshAuthToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig, c
 
 	FAuthToken Result = PreviousToken;
 
-	TResult<FRemoteDesc> AuthRemoteDesc = FRemoteDesc::FromUrl(AuthDesc.AuthServer);
+	TResult<FRemoteDesc> AuthRemoteDesc = FRemoteDesc::FromUrl(AuthDesc.AuthServer, unsync::EProtocolFlavor::Unknown, RecvTimeoutSeconds);
 	if (AuthRemoteDesc.IsError())
 	{
 		return AppError(L"Failed to parse authentication server URI");
@@ -876,12 +876,12 @@ LoadAuthToken(const FPath& Path)
 }
 
 TResult<FAuthToken>
-RefreshOrAcquireToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken)
+RefreshOrAcquireToken(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken)
 {
 	if (!PreviousToken.Refresh.empty())
 	{
 		UNSYNC_VERBOSE(L"Refreshing access token");
-		TResult<FAuthToken> RefreshResult = RefreshAuthToken(AuthDesc, OpenIdConfig, PreviousToken);
+		TResult<FAuthToken> RefreshResult = RefreshAuthToken(AuthDesc, RecvTimeoutSeconds, OpenIdConfig, PreviousToken);
 		if (RefreshResult.IsOk())
 		{
 			return RefreshResult;
@@ -889,7 +889,7 @@ RefreshOrAcquireToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConf
 	}
 
 	UNSYNC_VERBOSE(L"Requesting new access token");
-	return AcquireAuthToken(AuthDesc, OpenIdConfig);
+	return AcquireAuthToken(AuthDesc, RecvTimeoutSeconds, OpenIdConfig);
 }
 
 TResult<FPath>
@@ -950,7 +950,7 @@ FAuthDesc::FromHelloResponse(const ProxyQuery::FHelloResponse& HelloResponse)
 }
 
 TResult<FAuthToken>
-Authenticate(const FAuthDesc& AuthDesc, int32 RefreshThreshold)
+Authenticate(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, int32 RefreshThreshold)
 {
 	// Authentication must be serialized (only one thread should ever open the browser for interactive login, etc.)
 	static std::mutex			AuthMutex;
@@ -995,13 +995,13 @@ Authenticate(const FAuthDesc& AuthDesc, int32 RefreshThreshold)
 		return ResultOk(PreviousToken);
 	}
 
-	TResult<FOpenIdConfig> OpenIdConfigResult = GetOpenIdConfig(AuthDesc);
+	TResult<FOpenIdConfig> OpenIdConfigResult = GetOpenIdConfig(AuthDesc, RecvTimeoutSeconds);
 	if (OpenIdConfigResult.IsError())
 	{
 		return MoveError<FAuthToken>(OpenIdConfigResult);
 	}
 
-	TResult<FAuthToken> FreshTokenResult = RefreshOrAcquireToken(AuthDesc, *OpenIdConfigResult, PreviousToken);
+	TResult<FAuthToken> FreshTokenResult = RefreshOrAcquireToken(AuthDesc, RecvTimeoutSeconds, * OpenIdConfigResult, PreviousToken);
 	if (FreshTokenResult.IsError())
 	{
 		return FreshTokenResult;
@@ -1044,14 +1044,14 @@ GetRemoteAuthDesc(const FRemoteDesc& RemoteDesc)
 }
 
 TResult<FOpenIdConfig>
-GetOpenIdConfig(const FAuthDesc& AuthDesc)
+GetOpenIdConfig(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds)
 {
 	if (!AuthDesc.IsValid())
 	{
 		return AppError(L"Mandatory authentication parameters not provided");
 	}
 
-	TResult<FRemoteDesc> AuthServerDescResult = FRemoteDesc::FromUrl(AuthDesc.AuthServer);
+	TResult<FRemoteDesc> AuthServerDescResult = FRemoteDesc::FromUrl(AuthDesc.AuthServer, unsync::EProtocolFlavor::Unknown, RecvTimeoutSeconds);
 	if (AuthServerDescResult.IsError())
 	{
 		return MoveError<FOpenIdConfig>(AuthServerDescResult);

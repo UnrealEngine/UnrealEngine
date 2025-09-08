@@ -192,7 +192,7 @@ FUnsyncProtocolImpl::FUnsyncProtocolImpl(const FRemoteDesc&				RemoteDesc,
 		{
 			bool bOk = IsValid();
 
-			TResult<FAuthToken> AuthTokenResult = Authenticate(*InAuthDesc);
+			TResult<FAuthToken> AuthTokenResult = Authenticate(*InAuthDesc, RemoteDesc.RecvTimeoutSeconds);
 
 			if (AuthTokenResult.IsOk())
 			{
@@ -682,7 +682,7 @@ TResult<ProxyQuery::FHelloResponse>
 ProxyQuery::Hello(const FRemoteDesc& RemoteDesc, const FAuthDesc* OptAuthDesc)
 {
 	FTlsClientSettings TlsSettings = RemoteDesc.GetTlsClientSettings();
-	FHttpConnection	   Connection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, RemoteDesc.TlsRequirement, TlsSettings);
+	FHttpConnection	   Connection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, RemoteDesc.TlsRequirement, TlsSettings, RemoteDesc.RecvTimeoutSeconds);
 
 	return Hello(RemoteDesc.Protocol, Connection, OptAuthDesc);
 }
@@ -714,7 +714,7 @@ FUnsyncProtocolImpl::QueryHello(FHttpConnection& HttpConnection, const FAuthDesc
 	std::string BearerToken;
 	if (OptAuthDesc)
 	{
-		TResult<FAuthToken> AuthTokenResult = Authenticate(*OptAuthDesc);
+		TResult<FAuthToken> AuthTokenResult = Authenticate(*OptAuthDesc, HttpConnection.RecvTimeoutSeconds);
 		if (AuthTokenResult.IsOk())
 		{
 			BearerToken = std::move(AuthTokenResult.GetData().Access);
@@ -938,7 +938,7 @@ FUnsyncProtocolImpl::QueryListDirectory(FHttpConnection& Connection, const FAuth
 	std::string BearerToken;
 	if (AuthDesc)
 	{
-		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc);
+		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc, Connection.RecvTimeoutSeconds);
 		if (!AuthToken.IsOk())
 		{
 			return MoveError<FDirectoryListing>(AuthToken);
@@ -987,7 +987,7 @@ ProxyQuery::DownloadFile(FHttpConnection&					 InConnection,
 		std::string BearerToken;
 		if (AuthDesc)
 		{
-			TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc);
+			TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc, Connection->RecvTimeoutSeconds);
 			if (!AuthToken.IsOk())
 			{
 				return std::move(AuthToken.GetError());
@@ -1038,7 +1038,7 @@ ProxyQuery::DownloadFile(FHttpConnection&					 InConnection,
 	std::string BearerToken;
 	if (AuthDesc)
 	{
-		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc);
+		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc, InConnection.RecvTimeoutSeconds);
 		if (!AuthToken.IsOk())
 		{
 			Error.Set(std::move(AuthToken.GetError()));
@@ -1334,7 +1334,7 @@ FProxyPool::FProxyPool(const FRemoteDesc& InRemoteDesc, const FAuthDesc* InAuthD
 	auto CreateHttpConnection = [Remote = RemoteDesc]
 	{
 		FTlsClientSettings TlsSettings = Remote.GetTlsClientSettings();
-		return new FHttpConnection(Remote.Host.Address, Remote.Host.Port, Remote.TlsRequirement, TlsSettings);
+		return new FHttpConnection(Remote.Host.Address, Remote.Host.Port, Remote.TlsRequirement, TlsSettings, Remote.RecvTimeoutSeconds);
 	};
 
 	HttpPool.emplace(CreateHttpConnection);
@@ -1445,7 +1445,7 @@ FProxyPool::GetAccessToken()
 
 	if (AuthDesc)
 	{
-		TResult<FAuthToken> AuthTokenResult = Authenticate(*AuthDesc);
+		TResult<FAuthToken> AuthTokenResult = Authenticate(*AuthDesc, RemoteDesc.RecvTimeoutSeconds);
 		if (FAuthToken* AuthToken = AuthTokenResult.TryData())
 		{
 			std::swap(Result, AuthToken->Access);

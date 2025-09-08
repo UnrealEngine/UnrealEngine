@@ -586,7 +586,7 @@ FHordeProtocolImpl::QueryListDirectory(FHttpConnection& Connection, const FAuthD
 
 	std::string BearerToken;
 
-	TResult<FAuthToken> AuthTokenResult = Authenticate(*AuthDesc);
+	TResult<FAuthToken> AuthTokenResult = Authenticate(*AuthDesc, Connection.RecvTimeoutSeconds);
 	if (const FAuthToken* AuthToken = AuthTokenResult.TryData())
 	{
 		BearerToken = AuthToken->Access;

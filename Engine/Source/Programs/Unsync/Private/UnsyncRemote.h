@@ -72,7 +72,7 @@ struct FRemoteDesc
 
 	bool IsValid() const { return Protocol != EProtocolFlavor::Unknown && Host.IsValid(); }
 
-	static TResult<FRemoteDesc> FromUrl(std::string_view Url, EProtocolFlavor ProtocolFlavorHint = EProtocolFlavor::Unknown);
+	static TResult<FRemoteDesc> FromUrl(std::string_view Url, EProtocolFlavor ProtocolFlavorHint = EProtocolFlavor::Unknown, uint32 RecvTimeoutSeconds = 0);
 
 	FTlsClientSettings GetTlsClientSettings() const;
 };

@@ -928,7 +928,14 @@ InnerMain(int Argc, char** Argv)
 		RemoteDesc.bAuthenticationRequired = true;
 	}
 
-	FRemoteDesc RootRemoteDesc = RemoteDesc;
+	if (bNoSocketTimeout)
+	{
+		RemoteDesc.RecvTimeoutSeconds = 0;
+	}
+	else
+	{
+		RemoteDesc.RecvTimeoutSeconds = 15 * 60;
+	}
 
 	if (!bNoProxySelect
 		&& Cli.got_subcommand(SubSync)
@@ -1050,7 +1057,7 @@ InnerMain(int Argc, char** Argv)
 
 				// Note: since tokens can expire during a long operation,
 				// we can only save the auth descriptor and re-authenticate later if necessary
-				TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc);
+				TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc, RemoteDesc.RecvTimeoutSeconds);
 
 				if (AuthTokenResult.IsError())
 				{
@@ -1065,15 +1072,6 @@ InnerMain(int Argc, char** Argv)
 
 				UNSYNC_LOG(L"Authentication enabled")
 			}
-		}
-
-		if (bNoSocketTimeout)
-		{
-			RemoteDesc.RecvTimeoutSeconds = 0;
-		}
-		else
-		{
-			RemoteDesc.RecvTimeoutSeconds = 15 * 60;
 		}
 
 		// Try to derive default memory budget

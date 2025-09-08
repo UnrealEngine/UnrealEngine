@@ -75,7 +75,7 @@ IsValidUrl(std::string_view Url)
 }
 
 TResult<FRemoteDesc>
-FRemoteDesc::FromUrl(std::string_view Url, EProtocolFlavor ProtocolFlavorHint)
+FRemoteDesc::FromUrl(std::string_view Url, EProtocolFlavor ProtocolFlavorHint, uint32 RecvTimeoutSeconds)
 {
 	if (!IsValidUrl(Url))
 	{
@@ -208,6 +208,7 @@ FRemoteDesc::FromUrl(std::string_view Url, EProtocolFlavor ProtocolFlavorHint)
 	Result.Host.Address	  = HostAddress;
 	Result.Host.Port	  = HostPort;
 	Result.TlsRequirement = TlsRequirement;
+	Result.RecvTimeoutSeconds = RecvTimeoutSeconds;
 
 	return ResultOk(Result);
 }

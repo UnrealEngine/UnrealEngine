@@ -46,7 +46,7 @@ CmdLogin(const FCmdLoginOptions& Options)
 
 	const FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponseResult);
 
-	TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc, RefreshThreshold);
+	TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc, Options.Remote.RecvTimeoutSeconds, RefreshThreshold);
 
 	if (AuthTokenResult.IsOk())
 	{
