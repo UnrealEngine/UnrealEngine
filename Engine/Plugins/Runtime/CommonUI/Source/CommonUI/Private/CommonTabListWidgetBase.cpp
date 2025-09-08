@@ -44,9 +44,10 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	bool bAreParametersValid = true;
 
 	// Early out on redundant tab registration.
-	if (!ensure(!RegisteredTabsByID.Contains(TabNameID)))
+	if (RegisteredTabsByID.Contains(TabNameID))
 	{
 		bAreParametersValid = false;
+		ensureMsgf(bAreParametersValid, TEXT("RegisteredTabsByID already contains a tab called [%s]"), *TabNameID.ToString());
 	}
 
 	// Early out on invalid tab button type.
