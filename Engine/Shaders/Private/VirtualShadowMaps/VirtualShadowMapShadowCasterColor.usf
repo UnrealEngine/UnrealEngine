@@ -47,7 +47,7 @@ float4 MainPS(
 	FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData, true);
 	FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(InstanceData.PrimitiveId);
 
-	float3 ShadowCasterColor = GetShadowCasterColor(NaniteView, InstanceData, InstanceViewData, InstanceDynamicData, PrimitiveData);
+	FShadowCasterDrawParameters DrawParameters = GetShadowCasterDrawParameters(NaniteView, InstanceData, InstanceViewData, InstanceDynamicData, PrimitiveData);
 
-	return float4(ShadowCasterColor * Shading, 1);
+	return float4(DrawParameters.Color * Shading, 1);
 }

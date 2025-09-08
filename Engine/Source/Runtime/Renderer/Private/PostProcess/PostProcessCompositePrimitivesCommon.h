@@ -116,6 +116,7 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Color)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Depth)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, EditorPrimitives)
 		SHADER_PARAMETER_ARRAY(FVector4f, SampleOffsetArray, [FCompositePrimitiveShaderBase::kMSAASampleCountMax])
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
@@ -130,6 +131,7 @@ public:
 		SHADER_PARAMETER(FScreenTransform, PassSvPositionToViewportUV)
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToColorUV)
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToDepthUV)
+		SHADER_PARAMETER(FScreenTransform, ViewportUVToEditorPrimitivesUV)
 		SHADER_PARAMETER(uint32, bOpaqueEditorGizmo)
 		SHADER_PARAMETER(uint32, bCompositeAnyNonNullDepth)
 		SHADER_PARAMETER(FVector2f, DepthTextureJitter)

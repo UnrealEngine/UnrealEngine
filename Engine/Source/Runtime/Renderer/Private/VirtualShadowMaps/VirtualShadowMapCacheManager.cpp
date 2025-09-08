@@ -44,16 +44,6 @@ static TAutoConsoleVariable<int32> CVarCacheVirtualSMs(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarDrawInvalidatingBounds(
-	TEXT("r.Shadow.Virtual.Cache.DrawInvalidatingBounds"),
-	0,
-	TEXT("Turn on debug render cache invalidating instance bounds, heat mapped by number of pages invalidated.\n")
-	TEXT("   1  = Draw all bounds.\n")
-	TEXT("   2  = Draw those invalidating static cached pages only\n")
-	TEXT("   3  = Draw those invalidating dynamic cached pages only"),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarCacheVsmUseHzb(
 	TEXT("r.Shadow.Virtual.Cache.InvalidateUseHZB"),
 	1,

@@ -6,14 +6,20 @@
 #include "../ViewData.ush"
 #include "../Nanite/NaniteSceneCommon.ush"
 
-float3 GetShadowCasterColor(
+struct FShadowCasterDrawParameters
+{
+	float3 Color;
+	bool bShowBounds;
+};
+
+FShadowCasterDrawParameters GetShadowCasterDrawParameters(
 	in FNaniteView NaniteView,
 	in FInstanceSceneData InstanceData,
 	in FInstanceViewData InstanceViewData,
 	in FInstanceDynamicData InstanceDynamicData,
 	in FPrimitiveSceneData PrimitiveData)
 {
-	float3 Result;
+	FShadowCasterDrawParameters Result;
 
 	const uint PrimitiveId = InstanceData.PrimitiveId;
 	const uint InstanceId  = InstanceData.InstanceId;
@@ -29,11 +35,13 @@ float3 GetShadowCasterColor(
 		{
 			if (InstanceDynamicData.bHasMoved || bIsDeforming)
 			{
-				Result = float3(1, 0, 0);
+				Result.Color = float3(1, 0, 0);
+				Result.bShowBounds = true;
 			}
 			else
 			{
-				Result = float3(0, 1, 0);
+				Result.Color = float3(0, 1, 0);
+				Result.bShowBounds = false;
 			}
 		}
 		else
@@ -43,15 +51,18 @@ float3 GetShadowCasterColor(
 			bool bDefinitelyInvalidating = InstanceDynamicData.bHasMoved || bIsDeforming;
 			if (bDefinitelyInvalidating)
 			{
-				Result = float3(0.5f, 0, 0.5f);
+				Result.Color = float3(0.5f, 0, 0.5f);
+				Result.bShowBounds = true;
 			}
 			else if (bMayInvalidate)
 			{
-				Result = float3(0, 0, 1);
+				Result.Color = float3(0, 0, 1);
+				Result.bShowBounds = true;
 			}
 			else
 			{
-				Result = float3(0, 1, 1);
+				Result.Color = float3(0, 1, 1);
+				Result.bShowBounds = false;
 			}
 		}
 	}
@@ -60,11 +71,13 @@ float3 GetShadowCasterColor(
 		const bool bCastContactShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW) != 0;
 		if (bCastContactShadow)
 		{
-			Result = float3(1, 1, 0);
+			Result.Color = float3(1, 1, 0);
+			Result.bShowBounds = false;
 		}
 		else
 		{
-			Result = float3(0.5f, 0.5f, 0.5f);
+			Result.Color = float3(0.5f, 0.5f, 0.5f);
+			Result.bShowBounds = false;
 		}
 	}
 

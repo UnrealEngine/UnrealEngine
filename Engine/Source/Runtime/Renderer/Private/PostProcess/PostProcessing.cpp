@@ -35,9 +35,7 @@
 #include "PostProcess/AlphaInvert.h"
 #include "PostProcess/PostProcessVisualizeComplexity.h"
 #include "PostProcess/PostProcessVisualizeVirtualTexture.h"
-#if UE_ENABLE_DEBUG_DRAWING
-	#include "PostProcess/PostProcessCompositeDebugPrimitives.h"
-#endif
+#include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #if WITH_EDITOR
 	#include "PostProcess/PostProcessCompositeEditorPrimitives.h"
 #endif
@@ -462,6 +460,7 @@ void AddPostProcessingPasses(
 		VisualizeVirtualShadowMaps_PreEditorPrimitives,
 		SelectionOutline,
 		EditorPrimitive,
+		DebugPrimitive,
 		VisualizeVirtualShadowMaps_PostEditorPrimitives,
 		VisualizeVirtualTexture,
 		VisualizeShadingModels,
@@ -476,9 +475,7 @@ void AddPostProcessingPasses(
 		PixelInspector,
 		HMDDistortion,
 		HighResolutionScreenshotMask,
-#if UE_ENABLE_DEBUG_DRAWING
-		DebugPrimitive,
-#endif
+
 		PrimaryUpscale,
 		SecondaryUpscale,
 		AlphaInvert,
@@ -523,6 +520,7 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
 		TEXT("SelectionOutline"),
 		TEXT("EditorPrimitive"),
+		TEXT("DebugPrimitive"),
 		TEXT("VisualizeVirtualShadowMaps_PostEditorPrimitives"),
 		TEXT("VisualizeVirtualTexture"),
 		TEXT("VisualizeShadingModels"),
@@ -537,9 +535,7 @@ void AddPostProcessingPasses(
 		TEXT("PixelInspector"),
 		TEXT("HMDDistortion"),
 		TEXT("HighResolutionScreenshotMask"),
-#if UE_ENABLE_DEBUG_DRAWING
-		TEXT("DebugPrimitive"),
-#endif
+
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale"),
 		TEXT("AlphaInvert")
@@ -584,6 +580,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, false);
 #endif
 
+	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
 	PassSequence.SetEnabled(EPass::VisualizeVirtualTexture, EngineShowFlags.VisualizeVirtualTexture && bViewDebugMaterialsEnabled);
 	PassSequence.SetEnabled(EPass::VisualizeShadingModels, EngineShowFlags.VisualizeShadingModels);
 	PassSequence.SetEnabled(EPass::VisualizeGBufferHints, EngineShowFlags.GBufferHints);
@@ -600,9 +597,6 @@ void AddPostProcessingPasses(
 #endif
 	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.StereoRendering && EngineShowFlags.HMDDistortion);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, IsHighResolutionScreenshotMaskEnabled(View));
-#if UE_ENABLE_DEBUG_DRAWING
-	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
-#endif
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, (bApplyLensDistortion && !bApplyLensDistortionInTSR) || (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && PrimaryViewRect.Size() != View.GetSecondaryViewRectSize()));
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
 	PassSequence.SetEnabled(EPass::AlphaInvert, EngineShowFlags.AlphaInvert && !PassSequence.IsEnabled(EPass::PrimaryUpscale)); // The primary upscale does an alpha invert, so if that is active we do not run the AlphaInvert pass (which would undo the invert).
@@ -1750,6 +1744,18 @@ void AddPostProcessingPasses(
 		SceneColor = AddEditorPrimitivePass(GraphBuilder, View, PassInputs, InstanceCullingManager);
 	}
 #endif //WITH_EDITOR
+
+#if UE_ENABLE_DEBUG_DRAWING
+	if (PassSequence.IsEnabled(EPass::DebugPrimitive))
+	{
+		FCompositePrimitiveInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::DebugPrimitive, PassInputs.OverrideOutput);
+		PassInputs.SceneColor = SceneColor;
+		PassInputs.SceneDepth = SceneDepth;
+
+		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, VirtualShadowMapArray, PassInputs);
+	}
+#endif
 	
 	if (PassSequence.IsEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives))
 	{
@@ -1936,18 +1942,6 @@ void AddPostProcessingPasses(
 		SceneColor = AddHighResolutionScreenshotMaskPass(GraphBuilder, View, PassInputs);
 	}
 
-#if UE_ENABLE_DEBUG_DRAWING
-	if (PassSequence.IsEnabled(EPass::DebugPrimitive)) //Create new debug pass sequence
-	{
-		FCompositePrimitiveInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::DebugPrimitive, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneDepth = SceneDepth;
-
-		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, PassInputs);
-	}
-#endif
-
 	if (PassSequence.IsEnabled(EPass::PrimaryUpscale))
 	{
 		ISpatialUpscaler::FInputs PassInputs;
@@ -2110,6 +2104,7 @@ void AddDebugViewPostProcessingPasses(
 		TonemapAfter,
 		VisualizeVirtualShadowMaps_PreEditorPrimitives,
 		SelectionOutline,
+		DebugPrimitive,
 		VisualizeVirtualShadowMaps_PostEditorPrimitives,
 		PrimaryUpscale,
 		SecondaryUpscale,
@@ -2122,6 +2117,7 @@ void AddDebugViewPostProcessingPasses(
 		TEXT("TonemapAfter"),
 		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
 		TEXT("SelectionOutline"),
+		TEXT("DebugPrimitive"),
 		TEXT("VisualizeVirtualShadowMaps_PostEditorPrimitives"),
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale")
@@ -2142,7 +2138,7 @@ void AddDebugViewPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, false);
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, false);
 #endif
-
+	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, View.ViewRect.Size() != View.GetSecondaryViewRectSize() && View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale);
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
 	PassSequence.Finalize();
@@ -2281,6 +2277,18 @@ void AddDebugViewPostProcessingPasses(
 
 		FRDGTextureRef DummyStencilTexture = nullptr;
 		SceneColor = AddSelectionOutlinePass(GraphBuilder, View, SceneUniformBuffer, PassInputs, NaniteRasterResults, DummyStencilTexture);
+	}
+#endif
+
+#if UE_ENABLE_DEBUG_DRAWING
+	if (PassSequence.IsEnabled(EPass::DebugPrimitive))
+	{
+		FCompositePrimitiveInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::DebugPrimitive, PassInputs.OverrideOutput);
+		PassInputs.SceneColor = SceneColor;
+		PassInputs.SceneDepth = SceneDepth;
+
+		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, VirtualShadowMapArray, PassInputs);
 	}
 #endif
 
@@ -2472,9 +2480,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		VisualizeSkyLightIlluminanceMeter,
 		SelectionOutline,
 		EditorPrimitive,
-#if UE_ENABLE_DEBUG_DRAWING
 		DebugPrimitive,
-#endif
 		PrimaryUpscale,
 		SecondaryUpscale,
 		Visualize,
@@ -2519,9 +2525,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("SelectionOutline"),
 		TEXT("EditorPrimitive"),
-#if UE_ENABLE_DEBUG_DRAWING
 		TEXT("DebugPrimitive"),
-#endif
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale"),
 		TEXT("Visualize"),
@@ -2582,9 +2586,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	PassSequence.SetEnabled(EPass::EditorPrimitive, false);
 #endif
 
-#if UE_ENABLE_DEBUG_DRAWING
 	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
-#endif
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, bShouldPrimaryUpscale);
 	// Match Desktop Renderer, calling View.RequiresSecondaryUpscale()
 	// Both Desktop and Mobile Renderer call Third-party if enabled (no matter what scaling).
@@ -3329,7 +3331,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassInputs.SceneDepth = SceneDepth;
 		PassInputs.bUseMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
 
-		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, PassInputs);
+		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, nullptr, PassInputs);
 	}
 #endif
 
