@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				Func<FileItem, SourceFileInfo> UpdateSourceFileInfo = (FileItem SourceFile) =>
+				SourceFileInfo UpdateSourceFileInfo(FileItem SourceFile)
 				{
 					SourceFileInfo SourceFileInfo = new SourceFileInfo();
 					string FileText = FileReference.ReadAllText(SourceFile.Location);
