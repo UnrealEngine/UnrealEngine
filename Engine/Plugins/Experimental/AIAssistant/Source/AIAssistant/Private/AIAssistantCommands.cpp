@@ -19,7 +19,7 @@ FAIAssistantCommands::FAIAssistantCommands() :
 {
 	UI_COMMAND(OpenAIAssistantTab, "AI Assistant", "Bring up AI Assistant window", EUserInterfaceActionType::Button, FInputChord());
 
-	UI_COMMAND(SlateQueryCommand, "Query UI with AI Assistant", "Query the UI widget under the mouse with AI Assistant", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::F1));
+	UI_COMMAND(SlateQueryCommand, "Query UI with AI Assistant", "Query the UI widget under the mouse with AI Assistant", EUserInterfaceActionType::Button, FInputChord(EKeys::F1));
 }
 
 
