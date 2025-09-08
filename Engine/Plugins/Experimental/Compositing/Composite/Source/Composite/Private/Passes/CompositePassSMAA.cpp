@@ -20,6 +20,8 @@ namespace UE
 		class FSMAAPassProxy : public FCompositeCorePassProxy
 		{
 		public:
+			IMPLEMENT_COMPOSITE_PASS(FSMAAPassProxy);
+
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override

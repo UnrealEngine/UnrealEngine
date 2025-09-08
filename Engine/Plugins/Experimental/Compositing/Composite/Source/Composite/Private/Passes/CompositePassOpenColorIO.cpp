@@ -13,6 +13,8 @@ class FOpenColorIOCompositePassProxy
 	, public TSharedFromThis<FOpenColorIOCompositePassProxy, ESPMode::ThreadSafe>
 {
 public:
+	IMPLEMENT_COMPOSITE_PASS(FOpenColorIOCompositePassProxy);
+
 	FOpenColorIOCompositePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs, FOpenColorIORenderPassResources&& InPassResources)
 		: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
 		, PassResources(InPassResources)

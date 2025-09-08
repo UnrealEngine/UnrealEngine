@@ -80,6 +80,8 @@ namespace UE
 		class FCompositeSingleLightShadowProxy : public FCompositeCorePassProxy
 		{
 		public:
+			IMPLEMENT_COMPOSITE_PASS(FCompositeSingleLightShadowProxy);
+
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override

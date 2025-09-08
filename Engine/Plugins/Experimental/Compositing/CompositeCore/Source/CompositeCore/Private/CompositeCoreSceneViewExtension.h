@@ -102,7 +102,8 @@ private:
 		UE::CompositeCore::FPassContext& PassContext,
 		const TArray<const FCompositeCorePassProxy*> InPasses,
 		FExternalTextureMap& InOutExternalTextures,
-		int32 RecursionLevel,
+		const int32 LastMergePassIndex,
+		const int32 RecursionLevel,
 		UE::CompositeCore::FPassTexture& Output
 	);
 
