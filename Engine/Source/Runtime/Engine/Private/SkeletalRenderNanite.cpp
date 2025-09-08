@@ -856,7 +856,7 @@ FInstancedSkeletalMeshObjectNanite::FInstancedSkeletalMeshObjectNanite(
 	{
 		LODs.Emplace(InFeatureLevel, InRenderData, LODIndex);
 	}
-
+	AuditMaterials(&InMeshDesc, NaniteMaterials, true /* Set material usage flags */);
 	InitResources(InMeshDesc);
 }
 
