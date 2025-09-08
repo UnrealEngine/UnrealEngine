@@ -23,6 +23,7 @@ void UsdUtils::AddAnalyticsAttributes(const FLevelExporterUSDOptionsInner& Optio
 	InOutAttributes.Emplace(TEXT("ExportActorFolders"), Options.bExportActorFolders);
 	InOutAttributes.Emplace(TEXT("IgnoreSequencerAnimations"), Options.bIgnoreSequencerAnimations);
 	InOutAttributes.Emplace(TEXT("ExportFoliageOnActorsLayer"), Options.bExportFoliageOnActorsLayer);
+	InOutAttributes.Emplace(TEXT("bExportToNestedSubFolders"), Options.bExportToNestedSubFolders);
 	UsdUtils::AddAnalyticsAttributes(Options.AssetOptions, InOutAttributes);
 	UsdUtils::AddAnalyticsAttributes(Options.MetadataOptions, InOutAttributes);
 	InOutAttributes.Emplace(TEXT("LowestLandscapeLOD"), LexToString(Options.LowestLandscapeLOD));
@@ -56,6 +57,8 @@ void UsdUtils::HashForLevelExport(const FLevelExporterUSDOptionsInner& Options, 
 
 	// If we changed where we want the assets exported we need to re-export them and update the reference paths
 	HashToUpdate.UpdateWithString(*Options.AssetFolder.Path, Options.AssetFolder.Path.Len());
+
+	HashToUpdate.Update(reinterpret_cast<const uint8*>(&Options.bExportToNestedSubFolders), sizeof(Options.bExportToNestedSubFolders));
 
 	// This affects how we author material overrides
 	HashToUpdate.Update(reinterpret_cast<const uint8*>(&Options.AssetOptions.bBakeMaterials), sizeof(Options.AssetOptions.bBakeMaterials));
