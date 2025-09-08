@@ -36,6 +36,15 @@ struct FMassSmartObjectUserFragment : public FMassFragment
 	double InteractionCooldownEndTime = 0.;
 };
 
+template<>
+struct TMassFragmentTraits<FMassSmartObjectUserFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 /** Fragment used to process time based smartobject interactions */
 USTRUCT()
 struct FMassSmartObjectTimedBehaviorFragment : public FMassFragment
