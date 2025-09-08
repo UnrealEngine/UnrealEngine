@@ -17,13 +17,19 @@ static int32 GMetalSampleBlitEncoderTimings = 0;
 static FAutoConsoleVariableRef CVarMetalSampleBlitEncoderTimings(
 	TEXT("rhi.Metal.SampleBlitEncoderTimings"),
 	GMetalSampleBlitEncoderTimings,
-	TEXT("Whether to include Blit Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
+	TEXT("Whether to include Blit Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: off"));
 
-static int32 GMetalSampleComputeEncoderTimings = 0;
+static int32 GMetalSampleComputeEncoderTimings = 1;
 static FAutoConsoleVariableRef CVarMetalSampleComputeEncoderTimings(
 	TEXT("rhi.Metal.SampleComputeEncoderTimings"),
 	GMetalSampleComputeEncoderTimings,
 	TEXT("Whether to include Compute Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
+
+static int32 GMetalConcurrentDispatch = 1;
+static FAutoConsoleVariableRef CVarMetalConcurrentDispatch(
+	TEXT("rhi.Metal.ConcurrentDispatch"),
+	GMetalConcurrentDispatch,
+	TEXT("Whether concurrent dispatch is on or off: default on"));
 
 void METALRHI_API SafeReleaseMetalObject(NS::Object* Object)
 {
@@ -148,7 +154,9 @@ void FMetalRHICommandContext::BeginComputeEncoder()
 			StateCache.ResetBindings();
 		}
 		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleComputeEncoderTimings;
-		CurrentEncoder.BeginComputeCommandEncoding(MTL::DispatchTypeSerial,
+		
+		MTL::DispatchType DispatchType = GMetalConcurrentDispatch ? MTL::DispatchTypeConcurrent : MTL::DispatchTypeSerial;
+		CurrentEncoder.BeginComputeCommandEncoding(DispatchType,
 												   bUseStageCounterSamples ? Device.GetCounterSampler() : nullptr);
 	}
 	
