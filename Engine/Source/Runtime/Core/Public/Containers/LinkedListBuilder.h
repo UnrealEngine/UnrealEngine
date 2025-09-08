@@ -85,20 +85,68 @@ public:
 		NullTerminate();
 	}
 
+private:
+
+	// Helper method to remove the element pointed to by CurrentLinkPtr.
+	// CurrentLinkPtr is either a pointer to the list start pointer or the 
+	// next pointer in the previous element
+	inline void RemoveImpl(ElementType** CurrentLinkPtr)
+	{
+
+		// This gets the address of the next pointer of the element being removed
+		ElementType** NextLinkPtr = LinkAccessor::GetNextPtr(**CurrentLinkPtr);
+
+		// If EndPtr points to the next pointer of the element being removed,
+		// then move the EndPtr back one element so it remains valid.
+		if (EndPtr == NextLinkPtr)
+		{
+			EndPtr = CurrentLinkPtr;
+		}
+
+		// Update previous element link to point to the next element after the element being removed
+		*CurrentLinkPtr = *NextLinkPtr;
+
+		// Clear the next pointer in the removed element
+		*NextLinkPtr = nullptr;
+	}
+
+public:
+
+	// Remove all instances that match the predicate.  Returns the number of elements removed.
+	template <class PREDICATE_CLASS>
+	inline int32 RemoveAll(const PREDICATE_CLASS& Predicate)
+	{
+		int32 Removed = 0;
+
+		// With the single link list, CurrentLinkPtr will always point to the address of the
+		// variable that points to the current element to be tested, not the element itself.
+		for (ElementType** CurrentLinkPtr = StartPtr; *CurrentLinkPtr;)
+		{
+			if (Predicate(*CurrentLinkPtr))
+			{
+				RemoveImpl(CurrentLinkPtr);
+				++Removed;
+			}
+			else
+			{
+				CurrentLinkPtr = LinkAccessor::GetNextPtr(**CurrentLinkPtr);
+			}
+		}
+
+		return Removed;
+	}
+
 	inline void Remove(ElementType& Element)
 	{
-		ElementType** PrevIt = StartPtr;
-		for (ElementType* It = *StartPtr; It; It = GetNext(*It))
+		// With the single link list, CurrentLinkPtr will always point to the address of the
+		// variable that points to the current element to be tested, not the element itself.
+		for (ElementType** CurrentLinkPtr = StartPtr; *CurrentLinkPtr; CurrentLinkPtr = LinkAccessor::GetNextPtr(**CurrentLinkPtr))
 		{
-			if (It == &Element)
+			if (*CurrentLinkPtr == &Element)
 			{
-				ElementType*& ElementNextRef = GetNextRef(Element);
-				*PrevIt = ElementNextRef;
-				ElementNextRef = nullptr;
+				RemoveImpl(CurrentLinkPtr);
 				break;
 			}
-
-			PrevIt = &It;
 		}
 	}
 
