@@ -1290,6 +1290,12 @@ namespace UnrealBuildTool
 		{
 			foreach (string HeaderInclude in CompileEnvironment.MetadataCache.GetHeaderIncludes(FileToSearch))
 			{
+				// Skip .generated.h. They should always be in the same module as the header including them.. so no need to track them
+				if (HeaderInclude.Contains(".generated.h"))
+				{
+					continue;
+				}
+
 				string TranformedHeaderInclude = HeaderInclude;
 				if (TranformedHeaderInclude.Contains("COMPILED_PLATFORM_HEADER("))
 				{
