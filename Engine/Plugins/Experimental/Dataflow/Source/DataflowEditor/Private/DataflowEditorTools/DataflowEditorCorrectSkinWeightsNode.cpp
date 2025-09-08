@@ -667,6 +667,20 @@ FDataflowCorrectSkinWeightsNode::FDataflowCorrectSkinWeightsNode(const UE::Dataf
 	RegisterInputConnection(&BoneIndicesKey);
 	RegisterInputConnection(&BoneWeightsKey);
 	RegisterInputConnection(&SelectionMapKey);
+
+	RegisterInputConnection(&SmoothingIterations)
+		.SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SmoothingFactor)
+		.SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bUseSelectionAsPerVertexFactor)
+		.SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&PruningThreshold)
+		.SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ClampingNumber)
+		.SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SelectionThreshold)
+		.SetCanHidePin(true).SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&BoneIndicesKey, &BoneIndicesKey);
 	RegisterOutputConnection(&BoneWeightsKey, &BoneWeightsKey);
