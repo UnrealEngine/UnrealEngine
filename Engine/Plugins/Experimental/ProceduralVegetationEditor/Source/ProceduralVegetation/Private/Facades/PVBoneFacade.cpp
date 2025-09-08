@@ -101,13 +101,15 @@ namespace PV::Facades
 		return ParentBranchBones;
 	}
 
-	FBoneNode* FindBoneForPoint(const FPointFacade& PointFacade, TArray<FBoneNode>& BoneNodes, int32 BonePoint, float MaxDistance = 1.0)
+	FBoneNode* FindBoneForPoint(const FPointFacade& PointFacade, TArray<FBoneNode>& BoneNodes, int32 BonePoint, FString OutMessage, bool bFallbackToClosestBone = false, float MaxDistance = 1.0)
 	{
 		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
 		FVector BonePosition = FVector(Positions[BonePoint]);
 		float BonePScale = PointFacade.GetPointScale(BonePoint);
 				
 		FBoneNode* FoundBone = nullptr;
+		FBoneNode* ClosestBone = nullptr;
+		float MinDist = FLT_MAX;
 				
 		for (int32 NodeIdx = 0; NodeIdx < BoneNodes.Num(); ++NodeIdx)
 		{
@@ -119,12 +121,24 @@ namespace PV::Facades
 			}
 
 			float Dist = FMath::PointDistToSegment(BonePosition, NodePosition, NextPosition);
+			MinDist = FMath::Min(MinDist, Dist);
 			if (Dist <= BonePScale * 2)
 			{
 				FoundBone = &BoneNodes[NodeIdx];
 			}
+
+			if (Dist == MinDist)
+			{
+				ClosestBone = &BoneNodes[NodeIdx];
+			}
 		}
 
+		if (!FoundBone && bFallbackToClosestBone)
+		{
+			OutMessage = FString::Format(TEXT("FindBoneForPoint fallback to closest bone for point index {0}") , {BonePoint});
+			return ClosestBone;
+		}
+		
 		return FoundBone;
 	}
 
@@ -274,12 +288,18 @@ namespace PV::Facades
 			check(BranchPoints.IsValidIndex(0));
 			int32 ParentIndex = BranchFacade.GetParentBranchIndices(BranchIndex).Last();
 			TArray<FBoneNode> ParentBoneNodes = GetParentBranchBones(Bones, ParentIndex);
-			
-			FBoneNode* FoundBoneNode = FindBoneForPoint(PointFacade, ParentBoneNodes, BranchPoints[0]);
+
+			FString Message;
+			FBoneNode* FoundBoneNode = FindBoneForPoint(PointFacade, ParentBoneNodes, BranchPoints[0], Message, true);
 
 			if (FoundBoneNode == nullptr && i != 0)
 			{
 				UE_LOG(LogProceduralVegetation, Log, TEXT("Parent bone not found for branch (%i) ParentIndex {%i}"), BranchIndex, ParentIndex);
+			}
+
+			if (!Message.IsEmpty())
+			{
+				UE_LOG(LogProceduralVegetation, Log, TEXT("%s Branch (%i) ParentIndex {%i}"), *Message, BranchIndex, ParentIndex);
 			}
 			
 			ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : ParentBoneIndex;
