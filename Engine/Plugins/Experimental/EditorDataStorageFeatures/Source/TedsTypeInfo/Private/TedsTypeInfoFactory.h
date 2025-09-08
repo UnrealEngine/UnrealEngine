@@ -42,6 +42,7 @@ public:
 
 	//~ Begin UEditorDataStorageFactory interface
 	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatability) override;
+	void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	//~ End UEditorDataStorageFactory interface
 

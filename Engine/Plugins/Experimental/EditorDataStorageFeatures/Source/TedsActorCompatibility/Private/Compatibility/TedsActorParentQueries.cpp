@@ -35,13 +35,16 @@ void UActorParentDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::IC
 
 void UActorParentDataStorageFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
 {
-	UE::Editor::DataStorage::FHierarchyRegistrationParams ActorHierarchyParams{.Name = UE::Editor::DataStorage::ActorParentQueries::Private::ActorEditorHierarchyName};
-	EditorActorHierarchyHandle = InDataStorage.RegisterHierarchy(ActorHierarchyParams);
-
 	GEngine->OnLevelActorDetached().AddUObject(this, &UActorParentDataStorageFactory::OnLevelActorDetached);
 
 	// Store a pointer to data storage so we don't have to grab it from the global instance of the registry every time
 	DataStorage = &InDataStorage;
+}
+
+void UActorParentDataStorageFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
+{
+	UE::Editor::DataStorage::FHierarchyRegistrationParams ActorHierarchyParams{.Name = UE::Editor::DataStorage::ActorParentQueries::Private::ActorEditorHierarchyName};
+	EditorActorHierarchyHandle = InDataStorage.RegisterHierarchy(ActorHierarchyParams);
 }
 
 void UActorParentDataStorageFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& InDataStorage)

@@ -29,18 +29,23 @@ void UTypeInfoFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& Da
 
 	Super::RegisterTables(DataStorage, DataStorageCompatability);
 
+	TypeTable = DataStorage.RegisterTable({
+		FTypedElementLabelColumn::StaticStruct(),
+		FTypeInfoTag::StaticStruct(),
+		FTypeInfoRequiresHierarchyUpdateTag::StaticStruct()
+		}, TypeTableName);
+}
+
+void UTypeInfoFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+
 	const FHierarchyRegistrationParams Params
 	{
 		.Name = TEXT("ClassHierarchy"),
 	};
 
 	FHierarchyHandle Handle = DataStorage.RegisterHierarchy(Params);
-
-	TypeTable = DataStorage.RegisterTable({
-		FTypedElementLabelColumn::StaticStruct(),
-		FTypeInfoTag::StaticStruct(),
-		FTypeInfoRequiresHierarchyUpdateTag::StaticStruct()
-		}, TypeTableName);
 }
 
 void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -50,7 +55,7 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Setup Class Hierachy Info"),
+			TEXT("Setup Class Hierarchy Info"),
 			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
 				.MakeActivatable(ClassSetupActionName),
 			[this](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
