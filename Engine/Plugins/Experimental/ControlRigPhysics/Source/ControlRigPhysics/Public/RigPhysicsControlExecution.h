@@ -46,6 +46,9 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FRigComponentKey ParentBodyComponentKey;
 
+	UPROPERTY(meta = (Input), DisplayName = "Use Parent Body")
+	bool bUseParentBodyAsDefault = false;
+
 	// The body that is controlled
 	UPROPERTY(meta = (Input))
 	FRigComponentKey ChildBodyComponentKey;
