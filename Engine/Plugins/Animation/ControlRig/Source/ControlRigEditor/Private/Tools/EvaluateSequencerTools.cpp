@@ -851,6 +851,61 @@ namespace AIE
 	}
 
 
+	bool FControlRigKeys::GetStartEndIndicesForControl(UMovieSceneControlRigParameterSection* BaseSection, const FRigControlElement* ControlElement, int& OutStartIndex, int& OutEndIndex)
+	{
+		if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
+		{
+			const int32 ChannelIndex = pChannelIndex->ChannelIndex;
+			switch (ControlElement->Settings.ControlType)
+			{
+
+			case ERigControlType::Float:
+			case ERigControlType::ScaleFloat:
+			{
+				OutStartIndex = ChannelIndex;
+				OutEndIndex = ChannelIndex;
+				break;
+			}
+			case ERigControlType::Vector2D:
+			{
+				OutStartIndex = ChannelIndex;
+				OutEndIndex = ChannelIndex + 1;
+				break;
+			}
+			case ERigControlType::Position:
+			case ERigControlType::Scale:
+			case ERigControlType::Rotator:
+			{
+				OutStartIndex = ChannelIndex;
+				OutEndIndex = ChannelIndex + 2;
+				break;
+			}
+
+			case ERigControlType::Transform:
+			case ERigControlType::TransformNoScale:
+			case ERigControlType::EulerTransform:
+			{
+				if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+				{
+					OutStartIndex = ChannelIndex;
+					OutEndIndex = ChannelIndex + 5;
+
+				}
+				else
+				{
+					OutStartIndex = ChannelIndex;
+					OutEndIndex = ChannelIndex + 8;
+				}
+				break;
+			}
+			default:
+				break;
+			}
+			return true;
+		}
+		return false;
+	}
+
 } // namespace AIE
 } // namespace UE
 
