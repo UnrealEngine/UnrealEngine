@@ -977,7 +977,7 @@ void URigDependencyGraph::RemoveUnselectedNodes()
 
 void URigDependencyGraph::RemoveUnrelatedNodes()
 {
-	if (DependencyGraphNodes.IsEmpty())
+	if (DependencyGraphNodes.IsEmpty() || SelectedNodes.IsEmpty())
 	{
 		return;
 	}
