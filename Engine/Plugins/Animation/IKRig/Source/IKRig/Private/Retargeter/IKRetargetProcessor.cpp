@@ -1219,10 +1219,19 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 void FIKRetargetProcessor::InitializeRetargetOps()
 {
 	// initialize the ops
+	TArray<FIKRetargetOpBase*> OpsInitBeforeChildrenThisTick;
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
 		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
+
+		// give parent ops a chance to initialize right before their children
+		if (ParentOp && !OpsInitBeforeChildrenThisTick.Contains(ParentOp))
+		{
+			ParentOp->InitializeBeforeChildren(*this, SourceSkeleton, TargetSkeleton, Log);
+			OpsInitBeforeChildrenThisTick.Add(ParentOp);
+		}
+		
 		Op.Initialize(*this, SourceSkeleton, TargetSkeleton, ParentOp, Log);
 	}
 	
