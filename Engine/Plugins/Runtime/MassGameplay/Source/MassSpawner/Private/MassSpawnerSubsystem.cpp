@@ -148,7 +148,7 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> UMassSpawnerSubsystem::Do
 
 	if (SpawnDataInitializer)
 	{
-		FMassProcessingContext ProcessingContext(EntityManager, /*TimeDelta=*/0.0f);
+		FMassProcessingContext ProcessingContext(EntityManager, /*TimeDelta=*/0.0f, /*bInFlushCommandBuffer=*/false);
 		ProcessingContext.AuxData = SpawnData;
 		UE::Mass::Executor::RunProcessorsView(MakeArrayView(&SpawnDataInitializer, 1), ProcessingContext, CreationContext->GetEntityCollections(*EntityManager.Get()));
 	}
