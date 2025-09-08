@@ -304,7 +304,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	MOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
-	
+
+	/**
+	 * Cancel any active or queued movement features (layered moves, modifiers, etc.) that have a matching gameplay tag. Does not affect the active movement mode.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	MOVER_API void CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch=false);
+
 	/**
 	 * Queue an Instant Movement Effect to start at the end of this frame or start of the next subtick - whichever happens first. This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
 	 * @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub-type. 
