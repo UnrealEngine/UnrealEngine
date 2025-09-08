@@ -2582,6 +2582,12 @@ public class AndroidPlatform : Platform
 		}
 	}
 
+	private bool WasBuiltWithDontBundleLibrariesInAPK(string FinalSOName)
+	{
+		// The existence of the Push_..._so.bat file signifies a DontBundleLibrariesInAPK build
+		return File.Exists(Path.Combine(Path.GetDirectoryName(FinalSOName)!, "Push_" + Path.GetFileNameWithoutExtension(FinalSOName) + "_so.bat"));
+	}
+
 	private void DeployAndroidFileServer(ProjectParams Params, DeploymentContext SC, string AFSToken)
 	{
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
@@ -2870,7 +2876,7 @@ public class AndroidPlatform : Platform
 				client.FileWriteString("APK: " + APKLastUpdateTime + "\n", "^ext/APKFileStamp.txt");
 			}
 
-			if (bDontBundleLibrariesInAPK)
+			if (bDontBundleLibrariesInAPK && WasBuiltWithDontBundleLibrariesInAPK(FinalSOName))
 			{
 				string FinalSONameStripped = Path.Combine(Path.GetDirectoryName(FinalSOName), Path.GetFileNameWithoutExtension(FinalSOName) + "-stripped" + Path.GetExtension(FinalSOName));
 
@@ -3362,7 +3368,7 @@ public class AndroidPlatform : Platform
                 }
             }
 
-			if (bDontBundleLibrariesInAPK)
+			if (bDontBundleLibrariesInAPK && WasBuiltWithDontBundleLibrariesInAPK(FinalSOName))
 			{
 				string FinalSOPathStripped = Path.Combine(Path.GetDirectoryName(FinalSOName), Path.GetFileNameWithoutExtension(FinalSOName) + "-stripped" + Path.GetExtension(FinalSOName));
 				string FinalSOFileNameStripped = Path.GetFileName(FinalSOPathStripped);

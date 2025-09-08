@@ -214,9 +214,22 @@ namespace UnrealBuildTool
 					// MSBuild Property Functions allow to invoke limited C# expression from with-in MSBuild, see https://learn.microsoft.com/en-us/visualstudio/msbuild/property-functions?view=vs-2022
 					// They lack conditional statements, so this expression makes a branch-less variant by always appending "::" to AndroidDebugTarget,
 					// so regardless of what value it has, Split(':')[1] will never throw an exception.
-					string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
-					Out.AppendLine(
-						$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "")}\" -FastIterate -FromMsBuild -client -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+					if (UProjectPath.Length > 0)
+					{
+						string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
+						Out.AppendLine(
+							$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "")}\" -FastIterate -FromMsBuild -client -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+					}
+					else
+					{
+						// UAT deploy can only be called with a project file. Fallback to Push_..._so.bat script
+						string PushSOScript = Path.Combine(
+							Path.GetDirectoryName(NMakeOutputPath.FullName)!,
+							"Push_" + Path.GetFileNameWithoutExtension(NMakeOutputPath.FullName) + $"-{ShortAbi}_so.bat");
+						string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
+						Out.AppendLine(
+							$"    <AndroidPostApkInstallCommands>IF EXIST {PushSOScript} {PushSOScript} {GetTargetDeviceSerial};$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+					}
 
 					// Ensure the following properties are up to date even if .vcxproj.user already exists and are in correct order between each other.
 					VCUserFileSettings.PatchProperty("AndroidDebugTarget", true);
