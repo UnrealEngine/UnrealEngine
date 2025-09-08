@@ -52,8 +52,6 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	const bool bForceRefPose = UInstancedSkinnedMeshComponent::ShouldForceRefPose();
 	const bool bValidTransformProvider = !bForceRefPose && TransformProvider != nullptr && TransformProvider->IsEnabled();
 
-	const uint32 UniqueAnimationCount = TransformProvider ? TransformProvider->GetUniqueAnimationCount() : 1;
-
 	Flags.bHasPerInstanceHierarchyOffset = false;
 	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
 	Flags.bHasPerInstanceDynamicData = false;
@@ -72,10 +70,9 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	ComponentDesc.PrimitiveLocalToWorld = InComponent.GetRenderMatrix();
 	ComponentDesc.ComponentMobility = InComponent.GetMobility();
 
-	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
-	uint32 MaxBoneTransformCount = RefSkeleton.GetRawBoneNum();
+	const FTransform& ComponentTransform = InComponent.GetComponentTransform();
 
-	ComponentDesc.BuildChangeSet = [&, MaxBoneTransformCount, MeshBounds = ComponentDesc.MeshBounds](FInstanceUpdateChangeSet& ChangeSet)
+	ComponentDesc.BuildChangeSet = [&, MeshBounds = ComponentDesc.MeshBounds](FInstanceUpdateChangeSet& ChangeSet)
 	{
 		// publish data
 		ChangeSet.GetTransformWriter().Gather([&](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
@@ -84,10 +81,11 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 		ChangeSet.GetSkinningDataWriter().Gather(
 			[&](int32 InstanceIndex) -> uint32
 			{
-				const uint32 AnimationIndex = InComponent.InstanceData[InstanceIndex].AnimationIndex;
-				if (bValidTransformProvider && AnimationIndex < UniqueAnimationCount)
+				if (bValidTransformProvider)
 				{
-					return AnimationIndex * MaxBoneTransformCount * 2u;
+					check(InComponent.InstanceData.IsValidIndex(InstanceIndex));
+					const FSkinnedMeshInstanceData& Instance = InComponent.InstanceData[InstanceIndex];
+					return TransformProvider->GetSkinningDataOffset(InstanceIndex, ComponentTransform, Instance);
 				}
 
 				return 0u;
