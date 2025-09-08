@@ -4,7 +4,7 @@
 
 #include "ChaosClothAsset/ClothComponentAdapter.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
-#include "ClothingSimulation.h"
+#include "ClothingSimulationInterface.h"
 #include "ClothingSimulationFactory.h"
 #include "UObject/GCObject.h"
 #include "ClothAssetSKMClothingSimulation.generated.h"
@@ -21,10 +21,21 @@ namespace Chaos::Softs
 
 namespace UE::Chaos::ClothAsset
 {
-	using FSKMClothingSimulationContext = FClothingSimulationContextCommon;
 
+	/** Context for the SKM simulation, only used to temporarily store the simulation timestep, the actual simulation context is managed by the simulation proxy. */
+	class FSKMClothingSimulationContext : public IClothingSimulationContext
+	{
+	public:
+		FSKMClothingSimulationContext() : IClothingSimulationContext() {}
+		virtual ~FSKMClothingSimulationContext() override {}
+
+		/** Simulation timestep. */
+		float DeltaTime = 0.f;
+	};
+
+	/** Skeletal Mesh simulation class that interfaces between the Skeletal Mesh Component and the Cloth Simulation Proxy. */
 	class FSKMClothingSimulation final
-		: public FClothingSimulationCommon
+		: public IClothingSimulation
 		, public IClothComponentAdapter
 		, public FGCObject
 	{
@@ -50,6 +61,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			return new FSKMClothingSimulationContext();
 		}
+		virtual void FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const override;
 		virtual void DestroyContext(IClothingSimulationContext* Context) override
 		{
 			delete Context;

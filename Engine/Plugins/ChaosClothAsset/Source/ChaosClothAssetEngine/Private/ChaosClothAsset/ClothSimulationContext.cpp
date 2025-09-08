@@ -160,7 +160,7 @@ namespace UE::Chaos::ClothAsset
 		WorldGravity = FVector(0.f, 0.f, World ? World->GetGravityZ() : EarthGravity);
 
 		// Update wind velocity
-		if (World && World->Scene && World->IsGameWorld())
+		if (World && World->Scene)
 		{
 			const FVector Position = ClothComponentAdapter.GetOwnerComponent().GetComponentTransform().GetTranslation();
 

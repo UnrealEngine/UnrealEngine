@@ -74,6 +74,14 @@ namespace UE::Chaos::ClothAsset
 		ClothSimulationProxy = nullptr;
 	}
 
+	void FSKMClothingSimulation::FillContext(const USkeletalMeshComponent* /*InComponent*/, float InDeltaTime, IClothingSimulationContext* InOutContext, bool /*bIsInitialization*/) const
+	{
+		if (FSKMClothingSimulationContext* const Context = static_cast<FSKMClothingSimulationContext*>(InOutContext))
+		{
+			Context->DeltaTime = InDeltaTime;
+		}
+	}
+
 	void FSKMClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* ClothingAsset, int32 SimDataIndex)
 	{
 		check(InOwnerComponent);
@@ -172,7 +180,7 @@ namespace UE::Chaos::ClothAsset
 			if (ClothSimulationProxy.IsValid())
 			{
 				constexpr bool bUseParallelTask = false;  // The SKM component already deals with calling Simulate() in its own parallel task
-				ClothSimulationProxy->Tick_GameThread(SKMClothingSimulationContext->DeltaSeconds, bUseParallelTask);
+				ClothSimulationProxy->Tick_GameThread(SKMClothingSimulationContext->DeltaTime, bUseParallelTask);
 			}
 		}
 		// Reset the bNeedsResetRestLengths at every pass
