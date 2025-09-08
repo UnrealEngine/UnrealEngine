@@ -1783,145 +1783,40 @@ FAnimLayerSectionItem* FAnimLayerItem::FindMatchingSectionItem(UMovieSceneSectio
 	return nullptr;
 }
 
-namespace UE::AnimLayers 
+namespace UE::AIE 
 {
-template<typename ChannelType, typename ValueType>
-void AddKeyToChannel(ChannelType* Channel, EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber, ValueType Value)
-{
-	switch (DefaultInterpolation)
+	template<typename ChannelType, typename ValueType>
+	void SetPassthroughKeys(TArrayView<ChannelType*> Channels, int32 StartIndex, int32 EndIndex, EAnimLayerType BlendType, const TArray<UMovieSceneSection*>& Sections, const TArray<UMovieSceneSection*>& AbsoluteSections,
+		EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber)
 	{
-	case EMovieSceneKeyInterpolation::Linear:
-		Channel->AddLinearKey(FrameNumber, Value);
-		break;
-	case EMovieSceneKeyInterpolation::Constant:
-		Channel->AddConstantKey(FrameNumber, Value);
-		break;
-	case  EMovieSceneKeyInterpolation::Auto:
-		Channel->AddCubicKey(FrameNumber, Value, ERichCurveTangentMode::RCTM_Auto);
-		break;
-	case  EMovieSceneKeyInterpolation::SmartAuto:
-	default:
-		Channel->AddCubicKey(FrameNumber, Value, ERichCurveTangentMode::RCTM_SmartAuto);
-		break;
-	}
-}
-static bool GetStartEndIndicesForControl(UMovieSceneControlRigParameterSection* BaseSection, const FRigControlElement* ControlElement, int& OutStartIndex, int& OutEndIndex)
-{
-	if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
-	{
-		const int32 ChannelIndex = pChannelIndex->ChannelIndex;
-		switch (ControlElement->Settings.ControlType)
+		switch (BlendType)
 		{
-
-		case ERigControlType::Float:
-		case ERigControlType::ScaleFloat:
+		case EAnimLayerType::Override:
 		{
-			OutStartIndex = ChannelIndex;
-			OutEndIndex = ChannelIndex;
-			break;
-		}
-		case ERigControlType::Vector2D:
-		{
-			OutStartIndex = ChannelIndex;
-			OutEndIndex = ChannelIndex + 1;
-			break;
-		}
-		case ERigControlType::Position:
-		case ERigControlType::Scale:
-		case ERigControlType::Rotator:
-		{
-			OutStartIndex = ChannelIndex;
-			OutEndIndex = ChannelIndex + 2;
-			break;
-		}
-
-		case ERigControlType::Transform:
-		case ERigControlType::TransformNoScale:
-		case ERigControlType::EulerTransform:
-		{
-			if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+			TArray<ValueType> ChannelValues = MovieSceneToolHelpers::GetChannelValues<ChannelType,
+				ValueType>(StartIndex, EndIndex, Sections, AbsoluteSections, FrameNumber);
+			int32  ChannelValueIndex = 0;
+			for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
 			{
-				OutStartIndex = ChannelIndex;
-				OutEndIndex = ChannelIndex + 5;
-
+				ChannelType* Channel = Channels[Index];
+				ValueType Value = ChannelValues[ChannelValueIndex];
+				++ChannelValueIndex;
+				AssigneOrSetValue(Channel, Value, FrameNumber, DefaultInterpolation);
 			}
-			else
+		}
+		break;
+		case EAnimLayerType::Additive:
+		{
+			const ValueType Value = 0.0;
+			for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
 			{
-				OutStartIndex = ChannelIndex;
-				OutEndIndex = ChannelIndex + 8;
+				ChannelType* Channel = Channels[Index];
+				AssigneOrSetValue(Channel, Value, FrameNumber, DefaultInterpolation);
 			}
-			break;
 		}
-		default:
-			break;
-		}
-		return true;
-	}
-	return false;
-}
-template<typename ChannelType, typename ValueType>
-void AssigneOrSetValue(ChannelType* Channel, ValueType Value, const FFrameNumber& FrameNumber, EMovieSceneKeyInterpolation DefaultInterpolation)
-{
-	TArray<FKeyHandle> KeysAtCurrentTime;
-	Channel->GetKeys(TRange<FFrameNumber>(FrameNumber), nullptr, &KeysAtCurrentTime);
-	if (KeysAtCurrentTime.Num() > 0)
-	{
-		AssignValue(Channel, KeysAtCurrentTime[0], Value);
-	}
-	else
-	{
-		EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(Channel, FrameNumber, DefaultInterpolation);
-		AddKeyToChannel(Channel, FrameNumber, Value, Interpolation);
-	}
-}
-
-template<typename ChannelType,typename ValueType>
-void SetPassthroughKeys(TArrayView<ChannelType*> Channels,int32 StartIndex, int32 EndIndex, EAnimLayerType BlendType, const TArray<UMovieSceneSection*>& Sections, const TArray<UMovieSceneSection*>& AbsoluteSections,
-	EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber)
-{
-	switch (BlendType)
-	{
-	case EAnimLayerType::Override:
-	{
-		TArray<ValueType> ChannelValues = MovieSceneToolHelpers::GetChannelValues<ChannelType,
-			ValueType>(StartIndex, EndIndex, Sections,AbsoluteSections,FrameNumber);
-		int32  ChannelValueIndex = 0;
-		for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
-		{
-			ChannelType* Channel = Channels[Index];
-			ValueType Value = ChannelValues[ChannelValueIndex];
-			++ChannelValueIndex;
-			AssigneOrSetValue(Channel, Value, FrameNumber, DefaultInterpolation);
+		break;
 		}
 	}
-	break;
-	case EAnimLayerType::Additive:
-	{
-		const ValueType Value = 0.0;
-		for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
-		{
-			ChannelType* Channel = Channels[Index];
-			AssigneOrSetValue(Channel, Value, FrameNumber, DefaultInterpolation);
-		}
-	}
-	break;
-	}
-}
-
-template<typename ChannelType, typename ValueType>
-void SetCurrentKeys(TArrayView<ChannelType*> Channels, int32 StartIndex, int32 EndIndex ,EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber)
-{
-	ValueType Value = 0.0;
-	FFrameTime FrameTime(FrameNumber);
-	for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
-	{
-		ChannelType* Channel = Channels[Index];
-		if (Channel->Evaluate(FrameTime, Value))
-		{
-			AssigneOrSetValue(Channel, Value, FrameNumber, DefaultInterpolation);
-		}
-	}
-}
 }
 bool UAnimLayers::SetPassthroughKey(ISequencer* InSequencer, int32 InIndex)
 {
@@ -1937,7 +1832,7 @@ bool UAnimLayers::SetKey(ISequencer* InSequencer, int32 InIndex)
 
 bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InIndex, bool bJustValue)
 {
-	using namespace UE::AnimLayers;
+	using namespace UE::AIE;
 	auto GetSelectedRigElements = [](UControlRig* ControlRig, TArray<FRigElementKey>& OutSelectedKeys) 
 	{
 		if (ControlRig)
@@ -2023,7 +1918,7 @@ bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InInde
 													if (FRigControlElement* Control = CRSection->GetControlRig()->FindControl(ControlName))
 													{
 														int32 StartIndex = 0, EndIndex = 0;
-														if (GetStartEndIndicesForControl(CRSection, Control, StartIndex, EndIndex))
+														if (FControlRigKeys::GetStartEndIndicesForControl(CRSection, Control, StartIndex, EndIndex))
 														{
 															if (bJustValue)
 															{
@@ -2089,7 +1984,7 @@ bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InInde
 															if (FRigControlElement* Control = ControlPair.Key->FindControl(ControlName))
 															{
 																int32 StartIndex = 0, EndIndex = 0;
-																if (GetStartEndIndicesForControl(CRSection, Control, StartIndex, EndIndex))
+																if (FControlRigKeys::GetStartEndIndicesForControl(CRSection, Control, StartIndex, EndIndex))
 																{
 																	if (bJustValue)
 																	{
@@ -3238,7 +3133,7 @@ template<typename ChannelType>
 void AdjustmentBlend(UMovieSceneSection* Section, TArrayView<ChannelType*>& BaseChannels, 
 	TArrayView<ChannelType*>& LayerChannels,ISequencer* InSequencer)
 {
-	using namespace UE::AnimLayers;
+	using namespace UE::AIE;
 	if (BaseChannels.Num() != LayerChannels.Num())
 	{
 		return;

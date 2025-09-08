@@ -6,12 +6,18 @@
 #include "MovieSceneBinding.h"
 #include "Misc/Guid.h"
 
+#include "Channels/MovieSceneFloatChannel.h"
+#include "Channels/MovieSceneBoolChannel.h"
+#include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneDoubleChannel.h"
+#include "Channels/MovieSceneIntegerChannel.h"
+#include "Channels/MovieSceneByteChannel.h"
+
 #define UE_API CONTROLRIGEDITOR_API
 
 class UControlRig;
 class UWorld;
 class ISequencer;
-struct FRigControlElement;
 struct FRigControlElement;
 struct FRigControlModifiedContext;
 struct FEulerTransform;
@@ -21,6 +27,7 @@ struct FGuid;
 class UMovieScene3DTransformSection;
 class UMovieScenePropertyTrack;
 class UMovieSceneControlRigParameterTrack;
+class UMovieSceneControlRigParameterSection;
 
 namespace UE
 {
@@ -282,6 +289,65 @@ struct FSequencerSelected
 	static UE_API void GetSelectedControlRigsAndBoundObjects(ISequencer* SequencerPtr, TArray<FControlRigAndControlsAndTrack>& OutSelectedCRs, TArray<FObjectAndTrack>& OutBoundObjects);
 };
 
+//get start end times for control sections keys
+struct FControlRigKeys
+{
+	static UE_API bool GetStartEndIndicesForControl(UMovieSceneControlRigParameterSection* BaseSection, const FRigControlElement* ControlElement, int& OutStartIndex, int& OutEndIndex);
+};
+
+template<typename ChannelType, typename ValueType>
+void AddKeyToChannel(ChannelType* Channel, EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber, ValueType Value)
+{
+	switch (DefaultInterpolation)
+	{
+	case EMovieSceneKeyInterpolation::Linear:
+		Channel->AddLinearKey(FrameNumber, Value);
+		break;
+	case EMovieSceneKeyInterpolation::Constant:
+		Channel->AddConstantKey(FrameNumber, Value);
+		break;
+	case  EMovieSceneKeyInterpolation::Auto:
+		Channel->AddCubicKey(FrameNumber, Value, ERichCurveTangentMode::RCTM_Auto);
+		break;
+	case  EMovieSceneKeyInterpolation::SmartAuto:
+	default:
+		Channel->AddCubicKey(FrameNumber, Value, ERichCurveTangentMode::RCTM_SmartAuto);
+		break;
+	}
+}
+
+template<typename ChannelType, typename ValueType>
+void AssigneOrSetValue(ChannelType* Channel, ValueType Value, const FFrameNumber& FrameNumber, EMovieSceneKeyInterpolation DefaultInterpolation)
+{
+	TArray<FKeyHandle> KeysAtCurrentTime;
+	Channel->GetKeys(TRange<FFrameNumber>(FrameNumber), nullptr, &KeysAtCurrentTime);
+	if (KeysAtCurrentTime.Num() > 0)
+	{
+		AssignValue(Channel, KeysAtCurrentTime[0], Value);
+	}
+	else
+	{
+		EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(Channel, FrameNumber, DefaultInterpolation);
+		AddKeyToChannel(Channel, FrameNumber, Value, Interpolation);
+	}
+}
+
+
+
+template<typename ChannelType, typename ValueType>
+void SetCurrentKeys(TArrayView<ChannelType*> Channels, int32 StartIndex, int32 EndIndex, EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber)
+{
+	ValueType Value = 0.0;
+	FFrameTime FrameTime(FrameNumber);
+	for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
+	{
+		ChannelType* Channel = Channels[Index];
+		if (Channel->Evaluate(FrameTime, Value))
+		{
+			AssigneOrSetValue(Channel, Value, FrameNumber, DefaultInterpolation);
+		}
+	}
+}
 } // namespace AIE
 } // namespace UE
 

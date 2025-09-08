@@ -690,7 +690,7 @@ FGuid UAIESelectionSets::CreateMirror(TSharedPtr<ISequencer>& InSequencer, const
 	FGuid NewGuid;
 	if (const FAIESelectionSetItem* CurrentSetItem = SelectionSets.Find(InGuid))
 	{
-		const FScopedTransaction Transaction(LOCTEXT("CreateMirror", "Create Mirror Selection Set"), !GIsTransacting);
+		const FScopedTransaction Transaction(LOCTEXT("CreateMirrorSelectionSet", "Create Mirror Selection Set"), !GIsTransacting);
 		FControlRigPoseMirrorTable MirrorTable;
 		bool bNoteSelectionChange = false;
 		FAIESelectionSetItem Item;
@@ -1312,91 +1312,6 @@ static UMovieScene3DTransformTrack* Get3DTransformTrack(TSharedPtr<ISequencer>& 
 	return nullptr;
 }
 
-static bool GetStartEndIndicesForControl(UMovieSceneControlRigParameterSection* BaseSection, const FRigControlElement* ControlElement, int& OutStartIndex, int& OutEndIndex)
-{
-	if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
-	{
-		const int32 ChannelIndex = pChannelIndex->ChannelIndex;
-		switch (ControlElement->Settings.ControlType)
-		{
-
-		case ERigControlType::Float:
-		case ERigControlType::ScaleFloat:
-		{
-			OutStartIndex = ChannelIndex;
-			OutEndIndex = ChannelIndex;
-			break;
-		}
-		case ERigControlType::Vector2D:
-		{
-			OutStartIndex = ChannelIndex;
-			OutEndIndex = ChannelIndex + 1;
-			break;
-		}
-		case ERigControlType::Position:
-		case ERigControlType::Scale:
-		case ERigControlType::Rotator:
-		{
-			OutStartIndex = ChannelIndex;
-			OutEndIndex = ChannelIndex + 2;
-			break;
-		}
-
-		case ERigControlType::Transform:
-		case ERigControlType::TransformNoScale:
-		case ERigControlType::EulerTransform:
-		{
-			if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
-			{
-				OutStartIndex = ChannelIndex;
-				OutEndIndex = ChannelIndex + 5;
-
-			}
-			else
-			{
-				OutStartIndex = ChannelIndex;
-				OutEndIndex = ChannelIndex + 8;
-			}
-			break;
-		}
-		default:
-			break;
-		}
-		return true;
-	}
-	return false;
-}
-
-template<typename ChannelType, typename ValueType>
-void AssigneOrSetValue(ChannelType* Channel, ValueType Value, const FFrameNumber& FrameNumber, EMovieSceneKeyInterpolation DefaultInterpolation)
-{
-	TArray<FKeyHandle> KeysAtCurrentTime;
-	Channel->GetKeys(TRange<FFrameNumber>(FrameNumber), nullptr, &KeysAtCurrentTime);
-	if (KeysAtCurrentTime.Num() > 0)
-	{
-		AssignValue(Channel, KeysAtCurrentTime[0], Value);
-	}
-	else
-	{
-		EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(Channel, FrameNumber, DefaultInterpolation);
-		AddKeyToChannel(Channel, FrameNumber, Value, Interpolation);
-	}
-}
-
-template<typename ChannelType, typename ValueType>
-void SetCurrentKeys(TArrayView<ChannelType*> Channels, int32 StartIndex, int32 EndIndex, EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber)
-{
-	ValueType Value = 0.0;
-	FFrameTime FrameTime(FrameNumber);
-	for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
-	{
-		ChannelType* Channel = Channels[Index];
-		if (Channel->Evaluate(FrameTime, Value))
-		{
-			AssigneOrSetValue(Channel, Value, FrameNumber, DefaultInterpolation);
-		}
-	}
-}
 
 bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid& InGuid) const
 {
@@ -1404,7 +1319,7 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 	{
 		return false;
 	}
-
+	using namespace UE::AIE;
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode)
 	{
@@ -1445,7 +1360,7 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 														if (FRigControlElement* Control = ControlRig->FindControl(ControlName))
 														{
 															int32 StartIndex = 0, EndIndex = 0;
-															if (GetStartEndIndicesForControl(CRSection, Control, StartIndex, EndIndex))
+															if (FControlRigKeys::GetStartEndIndicesForControl(CRSection, Control, StartIndex, EndIndex))
 															{
 																SetCurrentKeys<FMovieSceneFloatChannel, float>(BaseFloatChannels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
 
