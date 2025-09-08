@@ -2198,7 +2198,7 @@ void FShadowDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesC
 	if (!PreCacheParams.bDefaultMaterial && 
 		(GetShadowQuality() == 0 ||
 		!Material.ShouldCastDynamicShadows() ||
-		!ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain()) ||
+		Material.GetMaterialDomain() != MD_Surface ||
 		!ShouldIncludeMaterialInDefaultOpaquePass(Material) ||
 		!EnumHasAnyFlags(MeshSelectionMask, VertexFactoryData.VertexFactoryType->SupportsPrimitiveIdStream() ? EShadowMeshSelection::VSM : EShadowMeshSelection::SM)))
 	{
