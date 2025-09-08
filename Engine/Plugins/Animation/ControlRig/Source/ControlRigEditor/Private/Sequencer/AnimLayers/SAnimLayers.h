@@ -46,6 +46,7 @@ private:
 	void RegisterSelectionChanged();
 	void OnActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh);
 	FDelegateHandle OnSelectionChangedHandle;
+	FDelegateHandle OnAnimLayerListChangedHandle;
 
 	//sequencer changing so need to refresh list or update weight
 	void OnActivateSequence(FMovieSceneSequenceIDRef ID);
