@@ -74,7 +74,7 @@ FBindingSource FBindingSource::CreateForBlueprint(const UWidgetBlueprint* Widget
 
 	Source.Source = EMVVMBlueprintFieldPathSource::SelfContext;
 	Source.DisplayName = FText::FromString(WidgetBlueprint->GetName());
-	Source.Class = WidgetBlueprint->SkeletonGeneratedClass;
+	Source.Class = WidgetBlueprint->SkeletonGeneratedClass ? WidgetBlueprint->SkeletonGeneratedClass : WidgetBlueprint->GeneratedClass;
 	
 	return Source;
 }
