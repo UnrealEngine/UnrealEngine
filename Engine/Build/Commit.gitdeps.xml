@@ -102168,6 +102168,7 @@
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/bookmark.svg" Hash="8cd8dcdd041fa884df9d8937c930e55bd2df5c8d" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/content_browser.svg" Hash="7a65e8152954f11e3db5312962841ad56af2ba81" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/open.svg" Hash="a8166b49ce06fcfada1248895a2ea0c428ac2c51" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/pause.svg" Hash="d93d40d1f1c000c0d52a2e0d5755a7ade6ff541a" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/settings.svg" Hash="08cbcc9dd1acaec8070df270d64852a80fc51959" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/start_active.svg" Hash="56e45664c50e0207f75d3a8a618371d6dcacefc3" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/start_inactive.svg" Hash="80ad193b91abff47a7e065027d6f9220d1abc10f" />
