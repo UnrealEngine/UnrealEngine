@@ -32,8 +32,6 @@
 #include "UObject/VerseValueProperty.h"
 
 
-#define PP_WITH_ENGINE_HOOKS 0
-
 using FUnicastScriptDelegate = TScriptDelegate<FNotThreadSafeNotCheckedDelegateMode>;
 using FMulticastInvocationList = TArray<FUnicastScriptDelegate>;
 using FMulticastInvocationView = TConstArrayView<FUnicastScriptDelegate>;
