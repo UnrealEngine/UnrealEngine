@@ -6497,6 +6497,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				const FExecutionFrameKey FrameKey = FExecutionFrameKey(NextStateContext.StateTree, NextStateContext.StateHandle);
 				const FStateTreeExecutionFrame& NewFrame = OutSelectionResult->MakeAndAddTemporaryFrameWithNewRoot(FActiveFrameID(Storage.GenerateUniqueId()), FrameKey, *PreviousFramePtr);
 				OutSelectionResult->SelectedFrames.Add(NewFrame.FrameID);
+				OnExitScope.bFrameAdded = true;
 				bNewFrameCreated = true;
 			}
 		}
