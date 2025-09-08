@@ -13,6 +13,7 @@
 /**
  * A bar that allows for visualization and manipulation of a viewport's depth
  */
+class UE_EXPERIMENTAL(5.7, "SDepthBar represents and controls view depth within viewports.") SDepthBar;
 class SDepthBar : public SPanel
 {
 public:
@@ -108,7 +109,9 @@ public:
 		
 		SLATE_SLOT_ARGUMENT(SDepthBar::FDepthIndicatorSlot, Slots)
 		
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		SLATE_STYLE_ARGUMENT(FDepthBarStyle, Style)
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	SLATE_END_ARGS()
 	
 	using FScopedWidgetDepthIndicatorSlotArguments = TPanelChildren<FDepthIndicatorSlot>::FScopedWidgetSlotArguments;
@@ -258,6 +261,8 @@ private:
 	FOnDepthChanged OnNearPlaneChanged;
 	FOnDepthChanged OnFarPlaneChanged;
 	
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	const FDepthBarStyle* Style = nullptr;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 };
 
