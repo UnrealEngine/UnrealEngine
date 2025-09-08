@@ -20,6 +20,7 @@
 #include "ToolMenus.h"
 #include "TransformedWaveformView.h"
 #include "TransformedWaveformViewFactory.h"
+#include "WaveformAudioAnalysisFunctions.h"
 #include "WaveformEditorCommands.h"
 #include "WaveformEditorDetailsCustomization.h"
 #include "WaveformEditorLog.h"
@@ -189,6 +190,9 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 					});
 			}
 		}
+#if WITH_EDITOR
+		UpdateSoundWaveProperties();
+#endif // WITH_EDITOR
 	}
 
 	FSlateApplication::Get().SetKeyboardFocus(TransformationsDetails);
@@ -707,6 +711,12 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	if (!bMarkDirty && !bWasAlreadyDirty)
 	{
 		SoundWave->GetPackage()->ClearDirtyFlag();
+	}
+	else
+	{
+#if WITH_EDITOR
+		UpdateSoundWaveProperties();
+#endif //WITH_EDITOR
 	}
 
 	if (bIsPlaying)
@@ -1813,6 +1823,33 @@ void FWaveformEditor::UpdateTransportState()
 		}
 	}
 }
+
+#if WITH_EDITOR
+void FWaveformEditor::UpdateSoundWaveProperties()
+{
+	check(SoundWave);
+	check(WaveformView.DataProvider);
+
+	const TArray<float> TransformedPCMData = WaveformView.DataProvider->GetTransformedPCMData();
+	const uint32 SampleRate = TransformationChainConfig.SampleRate != 0 ?
+		TransformationChainConfig.SampleRate : SoundWave->GetImportedSampleRate();
+
+	if (TransformedPCMData.IsEmpty() || SampleRate == 0)
+	{
+		return;
+	}
+
+	const int64 StartSample = FMath::RoundToInt64(TransformationChainConfig.StartTime * SampleRate * TransformationChainConfig.NumChannels);
+	const int64 EndSample = FMath::RoundToInt64(TransformationChainConfig.EndTime * SampleRate * TransformationChainConfig.NumChannels);
+
+	const Audio::FAlignedFloatBuffer AudioBuffer(TransformedPCMData.GetData() + StartSample, FMath::Clamp(EndSample - StartSample, 0, TransformedPCMData.Num() - StartSample));
+
+	const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(AudioBuffer);
+	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels);
+
+	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
+}
+#endif //WITH_EDITOR
 
 void FWaveformEditor::PostUndo(bool bSuccess)
 {

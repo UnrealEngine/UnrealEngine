@@ -1560,6 +1560,12 @@ void USoundWave::SetCuePointOrigin(const ESoundWaveCuePointOrigin InCuePointOrig
 {
 	CuePointOrigin = InCuePointOrigin;
 }
+
+void USoundWave::SetLoudnessValues(const float InLUFS, const float InSamplePeakDB)
+{
+	LUFS = InLUFS;
+	SamplePeakDB = InSamplePeakDB;
+}
 #endif //WITH_EDITOR
 
 TArray<FSoundWaveCuePoint> USoundWave::GetLoopRegions() const
@@ -1775,6 +1781,8 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 					NumFrames = WaveInfo.SampleDataSize / sizeof(int16);
 					NumSamples = NumFrames * NumChannels;
 
+					check(NumSamples % NumChannels == 0);
+
 					if (NumSamples > 0)
 					{
 						// Translate NumSamples to bytes because OutRawPCMData is in bytes. 
@@ -1821,6 +1829,9 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 				UE_LOG(LogAudio, Warning, TEXT("Only mono or stereo 16 bit waves allowed: %s."), *GetFullName());
 				return false;
 			}
+
+			check(NumChannels > 0);
+			check(WaveInfo.SampleDataSize% NumChannels == 0);
 
 			// Copy the raw PCM data and the header info that was parsed
 			OutRawPCMData.AddUninitialized(WaveInfo.SampleDataSize);
