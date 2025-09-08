@@ -1443,6 +1443,23 @@ bool URigVMNode::HasEarlyExitMarker() const
 	return bHasEarlyExitMarker;
 }
 
+void URigVMNode::SetHasEarlyExitMarker(const bool bValue)
+{
+	if (bHasEarlyExitMarker == bValue)
+	{
+		return;
+	}
+	bHasEarlyExitMarker = bValue;
+
+	URigVMGraph* Graph = GetGraph();
+	if (Graph == nullptr)
+	{
+		return;
+	}
+
+	Graph->Notify(ERigVMGraphNotifType::NodeEarlyExitChanged, this);
+}
+
 bool URigVMNode::IsExcludedByEarlyExit() const
 {
 	return bIsExcludedByEarlyExit;

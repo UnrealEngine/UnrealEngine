@@ -280,6 +280,9 @@ protected:
 	/** Something that could change our title has changed */
 	UE_API void InvalidateNodeTitle() const;
 
+	/** Something that could change our color has changed */
+	UE_API void InvalidateNodeColor();
+
 	/** Destroy all pins in an array */
 	UE_API void DestroyPinList(TArray<UEdGraphPin*>& InPins);
 

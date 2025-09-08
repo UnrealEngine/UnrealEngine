@@ -43,6 +43,7 @@
 #include "Editor/RigVMEditorTools.h"
 #include "Editor/RigVMVariantDetailCustomization.h"
 #include "UObject/UObjectIterator.h"
+#include "Toolkits/ToolkitManager.h"
 #include "ToolMenus.h"
 #include "Widgets/SRigVMSwapFunctionsWidget.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
@@ -907,56 +908,56 @@ void FRigVMEditorModule::GetNodeConversionContextMenuActions(TScriptInterface<IR
 
 void FRigVMEditorModule::GetNodeDebugContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
-	if(FRigVMAssetInterfacePtr RigVMBlueprint = RigVMClientHost.GetObject())
+	if(FRigVMAssetInterfacePtr RigVMAsset = RigVMClientHost.GetObject())
 	{
 		FToolMenuSection& DebugSection = Menu->AddSection("RigVMEditorContextMenuDebug", LOCTEXT("DebugHeader", "Debug"));
 		bool bAnyNodeIsEarlyExit = false;
 
 		const URigVMGraph* Model = ModelNode->GetGraph();
 
-		TArray<URigVMNode*> SelectedNodes;
-		TArray<FName> SelectedNodeNames = Model->GetSelectNodes();
-		SelectedNodeNames.AddUnique(ModelNode->GetFName());
+		TSharedPtr<FUICommandList> PreviewHereCommandList = MakeShared<FUICommandList>();
+		
+		PreviewHereCommandList->MapAction(
+			FRigVMEditorCommands::Get().TogglePreviewHere,
+			FExecuteAction::CreateLambda([RigVMAsset, Model]()
+			{
+				if (const FRigVMClient* Client = RigVMAsset->GetRigVMClient())
+				{
+					RigVMAsset->TogglePreviewHere(Model);
+				}
+			}),
+			FCanExecuteAction()
+		);
 
-		for (FName SelectedNodeName : SelectedNodeNames)
-		{
-			if (URigVMNode* FoundNode = Model->FindNodeByName(SelectedNodeName))
+		PreviewHereCommandList->MapAction(
+			FRigVMEditorCommands::Get().PreviewHereStepForward,
+			FExecuteAction::CreateLambda([RigVMAsset]()
 			{
-				SelectedNodes.Add(FoundNode);
-				if (FoundNode->HasEarlyExitMarker())
-				{
-					bAnyNodeIsEarlyExit = true;
-				}
-			}
-		}
-	
-		if (SelectedNodeNames.Num() == 1)
+				RigVMAsset->PreviewHereStepForward();
+			}),
+			FCanExecuteAction::CreateLambda([RigVMAsset]() -> bool
+			{
+				return RigVMAsset->CanPreviewHereStepForward();
+			})
+		);
+		
+		if (ModelNode->HasEarlyExitMarker())
 		{
 			DebugSection.AddMenuEntry(
-			"Preview Here",
-			LOCTEXT("PreviewHere", "Preview Here"),
-			LOCTEXT("PreviewHere_Tooltip", "Preview the result of the node here"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([SelectedNodes, RigVMBlueprint]()
-			{
-				for (URigVMNode* SelectedNode : SelectedNodes)
-				{
-					RigVMBlueprint->SetEarlyExitInstruction(SelectedNode);
-					break;
-				}
-			})));
+				FRigVMEditorCommands::Get().TogglePreviewHere,
+				LOCTEXT("StopPreviewHere", "Stop Preview"),
+				LOCTEXT("StopPreviewHere_Tooltip", "Stops the preview of this node and run the full graph")
+			).SetCommandList(PreviewHereCommandList);
+			
+			DebugSection.AddMenuEntry(FRigVMEditorCommands::Get().PreviewHereStepForward).SetCommandList(PreviewHereCommandList);
 		}
-		else if (bAnyNodeIsEarlyExit)
-		{						
+		else
+		{
 			DebugSection.AddMenuEntry(
-			"Stop Preview",
-			LOCTEXT("StopPreview", "Stop Preview Here"),
-			LOCTEXT("StopPreview_Tooltip", "Stops the preview from here functionality and runs the whole graph"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([RigVMBlueprint]()
-			{
-					RigVMBlueprint->ResetEarlyExitInstruction();
-			})));
+				FRigVMEditorCommands::Get().TogglePreviewHere,
+				LOCTEXT("PreviewHere", "Preview Here"),
+				LOCTEXT("PreviewHere_Tooltip", "Run the graph up to this node")
+			).SetCommandList(PreviewHereCommandList);
 		}
 	}
 }

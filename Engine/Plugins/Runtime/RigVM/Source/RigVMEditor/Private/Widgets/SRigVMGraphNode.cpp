@@ -314,6 +314,8 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 	NodeErrorType = int32(EMessageSeverity::Info) + 1;
 	this->UpdateGraphNode();
 
+	bPreviewHereIndicatorHovered = false;
+	
 	SetIsEditable(false);
 
 	Controller->OnModified().AddSP(this, &SRigVMGraphNode::HandleModifiedEvent);
@@ -322,46 +324,51 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 
 	const FSlateBrush* ImageBrush = FSlateIcon(TEXT("RigVMEditorStyle"), TEXT("RigVM.Bug.Dot")).GetIcon();
 
-	PreviewHereIndicatorWidget =
-		SNew(SButton)
-		.Visibility(EVisibility::Visible)
-		.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
-		.ToolTipText(LOCTEXT("PreviewHereTooltip", "Toggles the Preview Here functionality.\nBy pressing this you can skip the execution of consecutive nodes to preview the results of the graph up to this point."))
-		.ContentPadding(0.0f)
-		.OnHovered_Lambda([this]
+	if (const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(EdGraphNode->GetSchema()))
+	{
+		if (Schema->SupportsPreviewFromHereOnNode(EdGraphNode))
 		{
-			bPreviewHereIndicatorHovered = true;
-		})
-		.OnUnhovered_Lambda([this]
-		{
-			bPreviewHereIndicatorHovered = false;
-		})
-		.OnClicked_Lambda([this]() -> FReply
-		{
-			if (ModelNode.IsValid() && Blueprint.IsValid())
-			{
-				if (ModelNode->HasEarlyExitMarker())
+			PreviewHereIndicatorWidget =
+				SNew(SButton)
+				.Visibility(EVisibility::Visible)
+				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+				.ToolTipText(LOCTEXT("PreviewHereTooltip", "Run the graph up to this node [F9]"))
+				.ContentPadding(0.0f)
+				.OnHovered_Lambda([this]
 				{
-					Blueprint->ResetEarlyExitInstruction();
-				}
-				else
+					bPreviewHereIndicatorHovered = true;
+				})
+				.OnUnhovered_Lambda([this]
 				{
-					Blueprint->SetEarlyExitInstruction(ModelNode.Get());
-				}
-				return FReply::Handled();
-			}
-			return FReply::Unhandled();
-		})
-		.Content()
-		[
-			SNew(SImage)
-			.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
-			.DesiredSizeOverride(FVector2D(16, 16))
-			.ColorAndOpacity(this, &SRigVMGraphNode::GetPreviewHereColor)
-			.Visibility(EVisibility::Visible)
-		];
-	bPreviewHereIndicatorHovered = false;
-
+					bPreviewHereIndicatorHovered = false;
+				})
+				.OnClicked_Lambda([this, EdGraphNode]() -> FReply
+				{
+					if (ModelNode.IsValid() && Blueprint.IsValid())
+					{
+						if (ModelNode->HasEarlyExitMarker())
+						{
+							Blueprint->ResetEarlyExitInstruction();
+						}
+						else
+						{
+							Blueprint->SetEarlyExitInstruction(ModelNode.Get());
+						}
+						EdGraphNode->InvalidateNodeTitle();
+						return FReply::Handled();
+					}
+					return FReply::Unhandled();
+				})
+				.Content()
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
+					.DesiredSizeOverride(FVector2D(10, 10))
+					.ColorAndOpacity(this, &SRigVMGraphNode::GetPreviewHereColor)
+					.Visibility(EVisibility::Visible)
+				];
+		}
+	}
 	VisualDebugIndicatorWidget =
 		SNew(SImage)
 		.Image(ImageBrush)
@@ -1279,12 +1286,12 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 	{
 		float HorizontalOffset = 0;
 
-		if (ModelNode->IsMutable())
+		if (ModelNode->IsMutable() && PreviewHereIndicatorWidget.IsValid())
 		{
 			const FVector2f ImageSize = PreviewHereIndicatorWidget->GetDesiredSize();
 
 			FOverlayWidgetInfo Info;
-			Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f - HorizontalOffset, 4.f);
+			Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f - HorizontalOffset, 8.f);
 			HorizontalOffset += ImageSize.X + 6.f;
 			Info.Widget = PreviewHereIndicatorWidget;
 
@@ -2984,11 +2991,11 @@ FSlateColor SRigVMGraphNode::GetPreviewHereColor() const
 	{
 		if (CurrentModelNode->HasEarlyExitMarker())
 		{
-			return FSlateColor(EStyleColor::AccentBlue);
+			return FSlateColor(EStyleColor::AccentOrange);
 		}
 		else if (CurrentModelNode->IsExcludedByEarlyExit())
 		{
-			return FSlateColor(EStyleColor::AccentBlack);
+			return FSlateColor(EStyleColor::SelectInactive);
 		}
 	}
 	if (bPreviewHereIndicatorHovered)

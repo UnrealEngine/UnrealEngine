@@ -4,6 +4,11 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEditorCommands"
 
+TSharedPtr<const FRigVMEditorCommands> FRigVMEditorCommands::GetSharedPtr()
+{
+	return GetInstance().Pin();
+}
+
 void FRigVMEditorCommands::RegisterCommands()
 {
 	UI_COMMAND(Compile, "Compile", "Compile the blueprint", EUserInterfaceActionType::Button, FInputChord());
@@ -26,6 +31,8 @@ void FRigVMEditorCommands::RegisterCommands()
 	UI_COMMAND(SwapAssetReferences, "Swap Asset References", "Swaps an asset reference for another asset.", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(ToggleProfiling, "Toggle Profiling", "Enables or disables heat map profiling for the graph.", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::P));
+	UI_COMMAND(TogglePreviewHere, "Toggle Preview Here", "Run the graph up to this node", EUserInterfaceActionType::Button, FInputChord(EKeys::F9));
+	UI_COMMAND(PreviewHereStepForward, "Step Forwards", "Run the graph up to the next node.", EUserInterfaceActionType::Button, FInputChord(EKeys::F10));
 }
 
 #undef LOCTEXT_NAMESPACE

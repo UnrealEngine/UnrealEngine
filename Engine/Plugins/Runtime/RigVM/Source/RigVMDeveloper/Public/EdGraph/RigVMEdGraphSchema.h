@@ -363,6 +363,7 @@ public:
 	UE_API virtual TSharedPtr<INameValidatorInterface> GetNameValidator(const UBlueprint* BlueprintObj, const FName& OriginalName, const UStruct* ValidationScope, const FName& ActionTypeId) const override;
 	UE_API virtual TSharedPtr<INameValidatorInterface> GetNameValidator(const FRigVMAssetInterfacePtr Asset, const FName& OriginalName, const UStruct* ValidationScope) const;
 	UE_API bool CanPromotePinToVariable(const UEdGraphPin& Pin, bool bCond) const;
+	UE_API virtual bool SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const;
 
 	/** Returns true if the schema supports the script type */
 	UE_API bool SupportsPinType(const UScriptStruct* ScriptStruct) const;

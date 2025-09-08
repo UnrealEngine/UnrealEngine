@@ -284,6 +284,26 @@ public:
 	 */
 	bool ResetEarlyExitInstruction();
 
+	/**
+	 * Toggles the preview here functionality based on the selection
+	 */
+	void TogglePreviewHere(const URigVMGraph* InGraph);
+
+	/**
+	 * Steps forward in a preview here session
+	 */
+	void PreviewHereStepForward();
+
+	/**
+	 * Returns true if we can step forward in a preview here session
+	 */
+	bool CanPreviewHereStepForward() const;
+
+	/**
+	 * Returns the instruction index of the currently selected node
+	 */
+	int32 GetPreviewNodeInstructionIndexFromSelection(const URigVMGraph* InGraph) const;
+
 	virtual FRigVMController_RequestJumpToHyperlinkDelegate& OnRequestJumpToHyperlink()  { return RequestJumpToHyperlink; };
 
 	/** Returns the settings defaults for this blueprint */
