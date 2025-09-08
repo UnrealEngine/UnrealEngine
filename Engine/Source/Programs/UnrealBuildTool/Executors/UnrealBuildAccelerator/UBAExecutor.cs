@@ -833,6 +833,7 @@ namespace UnrealBuildTool
 				Console.CancelKeyPress -= cancelHandler;
 				cancelHandler = null;
 				e.Cancel = true;
+				shouldCancel = true;
 				cancelBuild();
 			};
 			Console.CancelKeyPress += cancelHandler;
