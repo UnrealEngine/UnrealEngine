@@ -318,6 +318,9 @@ protected:
 	const TArray<TSharedPtr<FString>>& GetDirectManipulationTargetTextList() const;
 	bool ClearDirectManipulationSubject() { return SetDirectionManipulationSubject(nullptr); }
 	void RefreshDirectManipulationTextList();
+	EVisibility GetPreviewingNodeVisibility() const;
+	void OnPreviewingNodeJumpTo();
+	void OnPreviewingNodeCancel();
 
 	// Rig connector functionality
 	EVisibility GetConnectorWarningVisibility() const;

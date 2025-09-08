@@ -36,6 +36,7 @@ public:
 	// URigVMEdGraphSchema interface
 	virtual const FLazyName& GetRootGraphName() const override { return GraphName_ControlRig; }
 	UE_API virtual bool IsRigVMDefaultEvent(const FName& InEventName) const override;
+	virtual bool SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const override { return true; }
 };
 
 #undef UE_API

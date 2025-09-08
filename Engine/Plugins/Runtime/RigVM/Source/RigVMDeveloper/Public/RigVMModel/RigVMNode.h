@@ -355,7 +355,7 @@ public:
 	UE_API bool HasEarlyExitMarker() const;
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
-	UE_API void SetHasEarlyExitMarker(const bool bValue) { bHasEarlyExitMarker = bValue; }
+	UE_API void SetHasEarlyExitMarker(const bool bValue);
 
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API bool IsExcludedByEarlyExit() const;

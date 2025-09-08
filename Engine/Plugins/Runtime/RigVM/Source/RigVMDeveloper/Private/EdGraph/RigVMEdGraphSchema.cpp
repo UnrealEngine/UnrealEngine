@@ -1038,6 +1038,11 @@ bool URigVMEdGraphSchema::CanPromotePinToVariable(const UEdGraphPin& Pin, bool b
 	return true;
 }
 
+bool URigVMEdGraphSchema::SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const
+{
+	return false;
+}
+
 bool URigVMEdGraphSchema::SupportsPinType(const UScriptStruct* ScriptStruct) const
 {
 	if(!ScriptStruct)

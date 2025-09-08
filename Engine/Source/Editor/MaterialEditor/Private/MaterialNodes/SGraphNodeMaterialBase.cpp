@@ -570,6 +570,7 @@ TSharedRef<SWidget> SGraphNodeMaterialBase::CreateTitleRightWidget()
 			.HAlign(HAlign_Center)
 			[
 				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
 			]
 		]
