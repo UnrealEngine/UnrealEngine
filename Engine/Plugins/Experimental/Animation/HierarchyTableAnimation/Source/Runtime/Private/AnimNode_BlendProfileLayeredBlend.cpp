@@ -25,15 +25,30 @@ void FAnimNode_BlendProfileLayeredBlend::Initialize_AnyThread(const FAnimationIn
 
 bool FAnimNode_BlendProfileLayeredBlend::ArePerBoneBlendWeightsValid(const USkeleton* InSkeleton) const
 {
-	return (InSkeleton != nullptr && InSkeleton->GetGuid() == SkeletonGuid && InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid && CachedBlendProfile == BlendProfileAsset);
+	return InSkeleton != nullptr
+		&& InSkeleton->GetGuid() == SkeletonGuid
+		&& InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid
+		&& CachedBlendProfile == BlendProfileAsset
+#if WITH_EDITOR
+		/* Support editor-only live updating blend weights when the blend profile values change */
+		&& (BlendProfileAsset && !BlendProfileAsset->IsCachedDataStale());
+#else
+		;
+#endif
 }
-
 void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContainer& RequiredBones, USkeleton* Skeleton)
 {
 	if (ArePerBoneBlendWeightsValid(Skeleton) && RequiredBonesSerialNumber == RequiredBones.GetSerialNumber())
 	{
 		return;
 	}
+	
+#if WITH_EDITOR
+	if (BlendProfileAsset && BlendProfileAsset->IsCachedDataStale())
+	{
+		BlendProfileAsset->UpdateCachedData();
+	}
+#endif // WITH_EDITOR
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendProfileLayeredBlend_UpdateCachedBoneData);
 	

@@ -5,6 +5,7 @@
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "HierarchyTable.h"
 #include "Editor.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "FHierarchyTableColumn_Mask"
 
@@ -19,9 +20,14 @@ TSharedRef<SWidget> FHierarchyTableColumn_Mask::CreateEntryWidget(TObjectPtr<UHi
 			{
 				return HierarchyTable->GetTableEntry(EntryIndex)->GetValue<FHierarchyTable_ElementType_Mask>()->Value;
 			})
-		.OnValueChanged_Lambda([HierarchyTable, EntryIndex](float NewValue)
+		.OnValueChanged_Lambda([HierarchyTable, EntryIndex](const float NewValue)
 			{
+				const FScopedTransaction Transaction(LOCTEXT("ModifyValue", "Modify Value"));
+				HierarchyTable->Modify();
+			
+				// TODO: Update API to avoid having to manually regenerate guid
 				HierarchyTable->GetMutableTableEntry(EntryIndex)->GetMutableValue<FHierarchyTable_ElementType_Mask>()->Value = NewValue;
+				HierarchyTable->RegenerateEntriesGuid();
 			})
 		.OnBeginSliderMovement_Lambda([HierarchyTable]()
 			{
