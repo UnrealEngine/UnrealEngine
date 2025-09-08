@@ -339,10 +339,15 @@ public:
     template<int32 Order>
     ValueType EvaluateDerivative(float Parameter) const
     {
+		FWindow Window = FindWindow(Parameter);
+
+		// If FindWindow fails, it will return an array of nullptr. InterpolateWindow assumes validity of elements.
+		if (Window[0] == nullptr) { return ValueType(); }
+		
         // Order 0 is just regular evaluation
 	    if constexpr (Order == 0)
 	    {
-	        return InterpolateWindow(FindWindow(Parameter), Parameter);
+	        return InterpolateWindow(Window, Parameter);
 	    }
     
     	// Convert global parameter to segment information
@@ -350,13 +355,6 @@ public:
     	float LocalT;
     	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
 		
-		// Get window for the current parameter
-	    FWindow Window = FindWindow(Parameter);
-	    if (Window.Num() < 4)  // Need all 4 control points for a cubic Bezier
-	    {
-	        return ValueType();
-	    }
-    	
 	    // For PolyBezier, each segment is normalized to unit parameter space
         constexpr float SegmentScale = 1.0f;
 	    
@@ -1593,7 +1591,7 @@ private:
 
     virtual FWindow FindWindow(float Parameter) const override
     {
-        FWindow Window;
+        FWindow Window = {};
         if (Base::NumKeys() < 4)  // Need at least one complete Bezier segment
         {
             return Window;
@@ -1625,23 +1623,24 @@ private:
                 return ((Index % NumPoints) + NumPoints) % NumPoints;
             };
 
-			Window.Add(&Entries[WrapIndex(BaseIndex + 0)]);
-        	Window.Add(&Entries[WrapIndex(BaseIndex + 1)]);
-        	Window.Add(&Entries[WrapIndex(BaseIndex + 2)]);
-        	Window.Add(&Entries[WrapIndex(BaseIndex + 3)]);
+        	for (int Idx = 0; Idx < Base::WindowSize; ++Idx)
+        	{
+        		Window[Idx] = &Entries[WrapIndex(BaseIndex + Idx)];
+        	}
         }
         else
         {
-            // Standard case - no wrapping
+        	// Return null window if BaseIndex is too large to fully populate the window.
             if (BaseIndex + 3 >= Entries.Num())
             {
                 return Window;
             }
 
-        	Window.Add(&Entries[BaseIndex + 0]);
-        	Window.Add(&Entries[BaseIndex + 1]);
-        	Window.Add(&Entries[BaseIndex + 2]);
-        	Window.Add(&Entries[BaseIndex + 3]);
+        	// Standard case - no wrapping
+        	for (int Idx = 0; Idx < Base::WindowSize; ++Idx)
+        	{
+        		Window[Idx] = &Entries[BaseIndex + Idx];
+        	}
         }
 
         return Window;
