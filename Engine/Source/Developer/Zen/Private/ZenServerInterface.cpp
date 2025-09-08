@@ -1775,7 +1775,7 @@ DetermineCmdLineWithoutTransientComponents(const FString& DataPath, const FStrin
 		}
 	}
 
-	if (bSendUnattendedBugReports)
+	if (!bSendUnattendedBugReports)
 	{
 		Parms.Append(TEXT(" --no-sentry"));
 	}
