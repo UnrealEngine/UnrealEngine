@@ -41,11 +41,11 @@ public:
 
 	/** Get reflection & shadow caster actors. */
 	UFUNCTION(BlueprintGetter)
-	UE_API const TArray<AActor*> GetActors() const;
+	UE_API const TArray<TSoftObjectPtr<AActor>> GetActors() const;
 
 	/** Set reflection & shadow caster actors. */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetActors(TArray<AActor*> InActors);
+	UE_API void SetActors(TArray<TSoftObjectPtr<AActor>> InActors);
 
 	UFUNCTION(BlueprintGetter)
 	UE_API bool IsCustomRenderPass() const;
@@ -64,10 +64,10 @@ private:
 	/**
 	 * List of actors to be rendered from the scene capture.
 	 * 
-	 * Automatically sets the scene capture's ShowOnlyActors list when updated.
+	 * Automatically sets the scene capture's ShowOnlyComponents when updated.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "", meta = (AllowPrivateAccess = true))
-	TArray<TObjectPtr<AActor>> Actors;
+	TArray<TSoftObjectPtr<AActor>> Actors;
 
 	/**
 	 * Convenience toggle to render the scene capture as a fast/minimal Custom Render Pass, inlined in the main render & without support for lighting.

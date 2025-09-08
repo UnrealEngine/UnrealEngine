@@ -63,11 +63,11 @@ public:
 
 	/** Get shadow caster actors. */
 	UFUNCTION(BlueprintGetter)
-	UE_API const TArray<AActor*> GetShadowCastingActors() const;
+	UE_API const TArray<TSoftObjectPtr<AActor>> GetShadowCastingActors() const;
 
 	/** Set shadow caster actors. */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetShadowCastingActors(TArray<AActor*> InShadowCaster);
+	UE_API void SetShadowCastingActors(TArray<TSoftObjectPtr<AActor>> InShadowCaster);
 
 	/**
 	* The desired width (in world units) of the shadow map view (ignored if light is not directional).
@@ -93,15 +93,22 @@ public:
 	float ShadowBias = 0.5f;
 
 private:
+	/** Find or create scene depth capture component, correctly configured. */
+	USceneCaptureComponent2D* FindOrCreateSceneDepthCapture(ACompositeActor& InOuter) const;
+
+	/** Find or create shadow map capture component, correctly configured. */
+	USceneCaptureComponent2D* FindOrCreateShadowMapCapture(ACompositeActor& InOuter) const;
+
+	/** Convenience function to calculate shadow matrices. */
+	void GetShadowMatrices(USceneCaptureComponent2D& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const;
+
+private:
 	/**
 	* Optional: List of shadow casting actors to be removed from the main camera view's scene depth.
 	* This helps create a cleaner shadow matte preventing aliased dark edges around CG objects.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetShadowCastingActors, BlueprintSetter = SetShadowCastingActors, Category = "", meta = (AllowPrivateAccess = true))
-	TArray<TObjectPtr<AActor>> ShadowCastingActors;
-
-	/** Convenience function to calculate shadow matrices. */
-	void GetShadowMatrices(USceneCaptureComponent2D& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const;
+	TArray<TSoftObjectPtr<AActor>> ShadowCastingActors;
 
 	/** Cached pointer to the composite-managed shadow map scene capture. */
 	mutable TWeakObjectPtr<USceneCaptureComponent2D> CachedShadowMapCapture;

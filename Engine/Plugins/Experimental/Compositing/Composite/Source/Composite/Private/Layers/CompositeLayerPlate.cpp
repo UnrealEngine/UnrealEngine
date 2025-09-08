@@ -39,11 +39,11 @@ namespace UE
 		namespace Private
 		{
 			/** Convenience function to remove composite asset user data from tracked mesh actors (before their removal). */
-			static void RemoveCompositeAssetUserData(TConstArrayView<AActor*> InPreEditMeshes, TConstArrayView<AActor*> InPostEditMeshes)
+			static void RemoveCompositeAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes)
 			{
-				for (const AActor* PreEditMesh : InPreEditMeshes)
+				for (const TSoftObjectPtr<AActor>& PreEditMesh : InPreEditMeshes)
 				{
-					if (!IsValid(PreEditMesh))
+					if (!PreEditMesh.IsValid())
 					{
 						continue;
 					}
@@ -64,7 +64,7 @@ namespace UE
 			}
 
 			/** Convenience function to remove all composite asset user data from tracked mesh actors. */
-			static void RemoveCompositeAllAssetUserData(TConstArrayView<AActor*> InPreEditMeshes)
+			static void RemoveCompositeAllAssetUserData(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes)
 			{
 				RemoveCompositeAssetUserData(InPreEditMeshes, {});
 			}
@@ -230,12 +230,12 @@ void UCompositeLayerPlate::BeginDestroy()
 	}
 }
 
-const TArray<AActor*> UCompositeLayerPlate::GetCompositeMeshes() const
+const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() const
 {
 	return CompositeMeshes;
 }
 
-void UCompositeLayerPlate::SetCompositeMeshes(TArray<AActor*> InCompositeMeshes)
+void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
 	// First, we untrack current meshes
 	UE::Composite::Private::RemoveCompositeAssetUserData(CompositeMeshes, InCompositeMeshes);
@@ -332,7 +332,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
 				if (CompositeMeshes.IsValidIndex(AlteredIndex))
 				{
-					TObjectPtr<AActor>& NewCompositeMesh = CompositeMeshes[AlteredIndex];
+					TSoftObjectPtr<AActor>& NewCompositeMesh = CompositeMeshes[AlteredIndex];
 
 					if (IsCompositeMeshActorAlreadyInUse(NewCompositeMesh))
 					{
@@ -543,9 +543,14 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitives() const
 
 	TArray<UPrimitiveComponent*> OutPrimitiveComponents;
 
-	for (const AActor* Actor : CompositeMeshes)
+	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
 	{
-		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor);
+		if (!Actor.IsValid())
+		{
+			continue;
+		}
+
+		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor.Get());
 
 		for (UPrimitiveComponent* PrimitiveComponent : PrimComponents)
 		{
@@ -566,9 +571,14 @@ int32 UCompositeLayerPlate::GetValidPrimitivesNum() const
 
 	int32 Count = 0;
 
-	for (const AActor* Actor : CompositeMeshes)
+	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
 	{
-		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor);
+		if (!Actor.IsValid())
+		{
+			continue;
+		}
+
+		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor.Get());
 
 		for (UPrimitiveComponent* PrimitiveComponent : PrimComponents)
 		{
@@ -651,9 +661,9 @@ void UCompositeLayerPlate::OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveConte
 
 void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 {
-	for (AActor* MeshActor : CompositeMeshes)
+	for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
 	{
-		if (!IsValid(MeshActor))
+		if (!MeshActor.IsValid())
 		{
 			continue;
 		}
@@ -755,7 +765,7 @@ void UCompositeLayerPlate::HandleEnabledStateChange(bool bInEnabled, UCompositeC
 	}
 }
 
-bool UCompositeLayerPlate::IsCompositeMeshActorAlreadyInUse(AActor* InCompositeMeshActor) const
+bool UCompositeLayerPlate::IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const
 {
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (!IsValid(CompositeActor))

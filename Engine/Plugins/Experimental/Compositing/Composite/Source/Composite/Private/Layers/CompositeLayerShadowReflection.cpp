@@ -6,6 +6,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
 #include "CompositeRenderTargetPool.h"
+#include "Containers/StaticArray.h"
 
 UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -27,6 +28,20 @@ void UCompositeLayerShadowReflection::SetEnabled(bool bInEnabled)
 	}
 }
 
+void UCompositeLayerShadowReflection::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (USceneCaptureComponent2D* CaptureComponent = CachedSceneCapture_CG.Get())
+	{
+		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
+	}
+	if (USceneCaptureComponent2D* CaptureComponent = CachedSceneCapture_NoCG.Get())
+	{
+		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
+	}
+}
+
 #if WITH_EDITOR
 void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -40,7 +55,7 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
-		ConfigurePrimitivesForHiddenShadowReflectionCatching();
+		SetActors(MoveTemp(Actors));
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, AutoConfigureActors))
 	{
@@ -59,24 +74,22 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 		return false;
 	}
 
-	TStaticArray<UCompositeShadowReflectionCatcherComponent*, 2> ShadowReflectionPair;
-	ShadowReflectionPair[0] = CompositeActor->FindOrCreateSceneCapture<UCompositeShadowReflectionCatcherComponent>(this, 0, FName("ShadowReflectionCatcher_CG"));
-	ShadowReflectionPair[1] = CompositeActor->FindOrCreateSceneCapture<UCompositeShadowReflectionCatcherComponent>(this, 1, FName("ShadowReflectionCatcher_NoCG"));
+	CachedSceneCapture_CG = FindOrCreateSceneCapture_CG(*CompositeActor);
+	CachedSceneCapture_NoCG = FindOrCreateSceneCapture_NoCG(*CompositeActor);
 
-	FMergePassProxy* Proxy = nullptr;
-	FMergePassProxy* DivisionProxy = nullptr;
-
-	bool bValidComponents = true;
-
-	for (const UCompositeShadowReflectionCatcherComponent* Component : ShadowReflectionPair)
+	// Cached scene captures are now expected to be valid, early out if not.
+	if (!ensure(CachedSceneCapture_CG.IsValid() && CachedSceneCapture_NoCG.IsValid()))
 	{
-		bValidComponents &= IsValid(Component);
+		return false;
 	}
 
-	if(bValidComponents)
+	FMergePassProxy* DivisionProxy = nullptr;
+
 	{
-		// Update hidden actors
-		ShadowReflectionPair[1]->HiddenActors = Actors;
+		// Setup division proxy
+		TStaticArray<UCompositeShadowReflectionCatcherComponent*, 2> ShadowReflectionPair;
+		ShadowReflectionPair[0] = CachedSceneCapture_CG.Get();
+		ShadowReflectionPair[1] = CachedSceneCapture_NoCG.Get();
 
 		FPassInputDeclArray Inputs;
 		Inputs.SetNum(2);
@@ -98,11 +111,6 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 
 		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), ECompositeCoreMergeOp::Divide, TEXT("ShadowRefl Div"), ELensDistortionHandling::Disabled);
 	}
-	
-	if (DivisionProxy == nullptr)
-	{
-		return false;
-	}
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
@@ -113,16 +121,56 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 	return true;
 }
 
-const TArray<AActor*> UCompositeLayerShadowReflection::GetActors() const
+const TArray<TSoftObjectPtr<AActor>> UCompositeLayerShadowReflection::GetActors() const
 {
 	return Actors;
 }
 
-void UCompositeLayerShadowReflection::SetActors(TArray<AActor*> InActors)
+void UCompositeLayerShadowReflection::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
 {
 	Actors = MoveTemp(InActors);
 
 	ConfigurePrimitivesForHiddenShadowReflectionCatching();
+
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (!IsValid(CompositeActor))
+	{
+		return;
+	}
+
+	if (!CachedSceneCapture_NoCG.IsValid())
+	{
+		CachedSceneCapture_NoCG = FindOrCreateSceneCapture_NoCG(*CompositeActor);
+	}
+
+	// Early exit if the cached scene depth capture is still not valid
+	if (!ensure(CachedSceneCapture_NoCG.IsValid()))
+	{
+		return;
+	}
+
+	// First, we empty hidden actors since our previous logic used them
+	CachedSceneCapture_NoCG->HiddenActors.Empty();
+
+	// Update hidden components
+	TArray<TWeakObjectPtr<UPrimitiveComponent> > HiddenComponents;
+	HiddenComponents.Reserve(Actors.Num());
+
+	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					HiddenComponents.Add(PrimitiveComponent);
+				}
+			}
+		}
+	}
+
+	CachedSceneCapture_NoCG->HiddenComponents = HiddenComponents;
 }
 
 void UCompositeLayerShadowReflection::ConfigurePrimitivesForHiddenShadowReflectionCatching()
@@ -141,9 +189,9 @@ void UCompositeLayerShadowReflection::ConfigurePrimitivesForHiddenShadowReflecti
 		break;
 	}
 
-	for (AActor* Actor : Actors)
+	for (TSoftObjectPtr<AActor>& Actor : Actors)
 	{
-		if (IsValid(Actor))
+		if (Actor.IsValid())
 		{
 			if (UPrimitiveComponent* PrimitiveComponent = Actor->GetComponentByClass<UPrimitiveComponent>())
 			{
@@ -153,5 +201,15 @@ void UCompositeLayerShadowReflection::ConfigurePrimitivesForHiddenShadowReflecti
 			}
 		}
 	}
+}
+
+UCompositeShadowReflectionCatcherComponent* UCompositeLayerShadowReflection::FindOrCreateSceneCapture_CG(ACompositeActor& InOuter) const
+{
+	return InOuter.FindOrCreateSceneCapture<UCompositeShadowReflectionCatcherComponent>(this, 0, FName("ShadowReflectionCatcher_CG"));
+}
+
+UCompositeShadowReflectionCatcherComponent* UCompositeLayerShadowReflection::FindOrCreateSceneCapture_NoCG(ACompositeActor& InOuter) const
+{
+	return InOuter.FindOrCreateSceneCapture<UCompositeShadowReflectionCatcherComponent>(this, 1, FName("ShadowReflectionCatcher_NoCG"));
 }
 
