@@ -50,23 +50,23 @@ public:
 	~FCacheStoreReplay();
 
 	void Put(
-		const TConstArrayView<FCachePutRequest> Requests,
+		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCachePutComplete&& OnComplete) final;
 	void Get(
-		const TConstArrayView<FCacheGetRequest> Requests,
+		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetComplete&& OnComplete) final;
 	void PutValue(
-		const TConstArrayView<FCachePutValueRequest> Requests,
+		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCachePutValueComplete&& OnComplete) final;
 	void GetValue(
-		const TConstArrayView<FCacheGetValueRequest> Requests,
+		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetValueComplete&& OnComplete) final;
 	void GetChunks(
-		const TConstArrayView<FCacheGetChunkRequest> Requests,
+		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
@@ -85,9 +85,22 @@ public:
 		ReplayReader = MoveTemp(Reader);
 	}
 
-private:
+	ICacheStore* GetInnerCache() const
+	{
+		return InnerCache;
+	}
+
 	template <typename RequestType>
-	void SerializeRequests(TConstArrayView<RequestType> Requests, ECacheMethod Method, EPriority Priority);
+	void SerializeRequests(
+		TConstArrayView<RequestType> Requests,
+		TConstArrayView<TCacheResponseFor<RequestType>> Responses,
+		ECacheMethod Method,
+		EPriority Priority);
+
+private:
+	static void SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetResponse& Response);
+	static void SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetValueResponse& Response);
+	static void SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetChunkResponse& Response);
 
 	void WriteBinaryToArchive(const FCompositeBuffer& RawBinary);
 	void WriteToArchive(FCbWriter& Writer);
@@ -117,6 +130,61 @@ private:
 	TMap<int32, bool> WorkerIdToState;
 #endif // WITH_EDITOR
 };
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+template <typename RequestType>
+struct TCacheStoreReplayBatch
+{
+	using FRequest = RequestType;
+	using FResponse = TCacheResponseFor<FRequest>;
+	using FOnComplete = TCacheOnCompleteFor<FRequest>;
+
+	FCacheStoreReplay* Replay;
+	const TArray<FRequest> Requests;
+	TArray<FResponse> Responses;
+	FOnComplete OnComplete;
+	std::atomic<int32> ActiveRequests;
+	EPriority Priority;
+
+	explicit TCacheStoreReplayBatch(
+		FCacheStoreReplay* InReplay,
+		TConstArrayView<FRequest> InRequests,
+		IRequestOwner& Owner,
+		FOnComplete&& InOnComplete)
+		: Replay(InReplay)
+		, Requests(InRequests)
+		, OnComplete(MoveTemp(InOnComplete))
+		, ActiveRequests(Requests.Num())
+		, Priority(Owner.GetPriority())
+	{
+		Responses.SetNumUninitialized(ActiveRequests);
+
+		TArray<FRequest, TInlineAllocator<16>> ModifiedRequests(Requests);
+		int32 Index = 0;
+		for (FRequest& Request : ModifiedRequests)
+		{
+			Request.UserData = Index++;
+		}
+
+		(Replay->GetInnerCache()->*CacheFunctionFor<FRequest>)(ModifiedRequests, Owner, [this](FResponse&& Response)
+		{
+			const int32 Index = int32(Response.UserData);
+			Response.UserData = Requests[Index].UserData;
+			new(&Responses[Index]) FResponse(Response);
+
+			OnComplete(MoveTemp(Response));
+
+			if (ActiveRequests.fetch_sub(1, std::memory_order_acq_rel) == 1)
+			{
+				Replay->SerializeRequests<FRequest>(Requests, Responses, CacheMethodFor<FRequest>, Priority);
+				delete this;
+			}
+		});
+	}
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCacheStoreReplay::FCacheStoreReplay(
 	ILegacyCacheStore* InInnerCache,
@@ -170,6 +238,7 @@ FCacheStoreReplay::~FCacheStoreReplay()
 template <typename RequestType>
 void FCacheStoreReplay::SerializeRequests(
 	const TConstArrayView<RequestType> Requests,
+	const TConstArrayView<TCacheResponseFor<RequestType>> Responses,
 	const ECacheMethod Method,
 	const EPriority Priority)
 {
@@ -191,11 +260,16 @@ void FCacheStoreReplay::SerializeRequests(
 	Writer << ANSITEXTVIEW("Method") << Method;
 	Writer << ANSITEXTVIEW("Priority") << Priority;
 	Writer.BeginArray(ANSITEXTVIEW("Requests"));
+	int32 Index = -1;
 	for (const RequestType& Request : Requests)
 	{
+		++Index;
 		if (KeyFilter.IsMatch(Request.Key))
 		{
-			Writer << Request;
+			Writer.BeginObject();
+			Private::SaveToCompactBinary(Writer, Request);
+			SaveValuesToCompactBinary(Writer, Responses[Index]);
+			Writer.EndObject();
 		}
 	}
 	Writer.EndArray();
@@ -209,6 +283,45 @@ void FCacheStoreReplay::SerializeRequests(
 	}
 
 	WriteToArchive(Writer);
+}
+
+void FCacheStoreReplay::SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetResponse& Response)
+{
+	if (Response.Status == EStatus::Ok)
+	{
+		Writer.BeginArray(ANSITEXTVIEW("Values"));
+		for (const FValueWithId& Value : Response.Record.GetValues())
+		{
+			Writer.BeginObject();
+			Writer << ANSITEXTVIEW("Id") << Value.GetId();
+			Writer << ANSITEXTVIEW("RawHash") << Value.GetRawHash();
+			Writer << ANSITEXTVIEW("RawSize") << Value.GetRawSize();
+			Writer.EndObject();
+		}
+		Writer.EndArray();
+	}
+}
+
+void FCacheStoreReplay::SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetValueResponse& Response)
+{
+	if (Response.Status == EStatus::Ok)
+	{
+		Writer.BeginObject(ANSITEXTVIEW("Value"));
+		Writer << ANSITEXTVIEW("RawHash") << Response.Value.GetRawHash();
+		Writer << ANSITEXTVIEW("RawSize") << Response.Value.GetRawSize();
+		Writer.EndObject();
+	}
+}
+
+void FCacheStoreReplay::SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetChunkResponse& Response)
+{
+	if (Response.Status == EStatus::Ok)
+	{
+		Writer.BeginObject(ANSITEXTVIEW("Value"));
+		Writer << ANSITEXTVIEW("RawHash") << Response.RawHash;
+		Writer << ANSITEXTVIEW("RawSize") << Response.RawSize;
+		Writer.EndObject();
+	}
 }
 
 void FCacheStoreReplay::WriteBinaryToArchive(const FCompositeBuffer& RawBinary)
@@ -260,6 +373,19 @@ void FCacheStoreReplay::Put(
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
 {
+	// Serialize Put() as a Get() except for the Put method.
+	if (ReplayAr)
+	{
+		TArray<FCacheGetRequest, TInlineAllocator<16>> GetRequests;
+		TArray<FCacheGetResponse, TInlineAllocator<16>> GetResponses;
+		for (const FCachePutRequest& Request : Requests)
+		{
+			GetRequests.Add({Request.Name, Request.Record.GetKey(), Request.Policy, Request.UserData});
+			GetResponses.Add({Request.Name, Request.Record, Request.UserData, EStatus::Ok});
+		}
+		SerializeRequests<FCacheGetRequest>(GetRequests, GetResponses, ECacheMethod::Put, Owner.GetPriority());
+	}
+
 	InnerCache->Put(Requests, Owner, MoveTemp(OnComplete));
 }
 
@@ -268,8 +394,7 @@ void FCacheStoreReplay::Get(
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
 {
-	SerializeRequests(Requests, ECacheMethod::Get, Owner.GetPriority());
-	InnerCache->Get(Requests, Owner, MoveTemp(OnComplete));
+	new TCacheStoreReplayBatch(this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 void FCacheStoreReplay::PutValue(
@@ -277,6 +402,19 @@ void FCacheStoreReplay::PutValue(
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
 {
+	// Serialize PutValue() as a GetValue() except for the PutValue method.
+	if (ReplayAr)
+	{
+		TArray<FCacheGetValueRequest, TInlineAllocator<16>> GetRequests;
+		TArray<FCacheGetValueResponse, TInlineAllocator<16>> GetResponses;
+		for (const FCachePutValueRequest& Request : Requests)
+		{
+			GetRequests.Add({Request.Name, Request.Key, Request.Policy, Request.UserData});
+			GetResponses.Add({Request.Name, Request.Key, Request.Value, Request.UserData, EStatus::Ok});
+		}
+		SerializeRequests<FCacheGetValueRequest>(GetRequests, GetResponses, ECacheMethod::PutValue, Owner.GetPriority());
+	}
+
 	InnerCache->PutValue(Requests, Owner, MoveTemp(OnComplete));
 }
 
@@ -285,8 +423,7 @@ void FCacheStoreReplay::GetValue(
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
 {
-	SerializeRequests(Requests, ECacheMethod::GetValue, Owner.GetPriority());
-	InnerCache->GetValue(Requests, Owner, MoveTemp(OnComplete));
+	new TCacheStoreReplayBatch(this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 void FCacheStoreReplay::GetChunks(
@@ -294,8 +431,7 @@ void FCacheStoreReplay::GetChunks(
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)
 {
-	SerializeRequests(Requests, ECacheMethod::GetChunks, Owner.GetPriority());
-	InnerCache->GetChunks(Requests, Owner, MoveTemp(OnComplete));
+	new TCacheStoreReplayBatch(this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 #if WITH_EDITOR
@@ -388,8 +524,8 @@ public:
 	};
 
 private:
-	template <typename RequestType, typename FunctionType>
-	bool DispatchRequests(FCbObjectView Object, ECacheMethod Method, FunctionType Function);
+	template <typename RequestType>
+	bool DispatchRequests(FCbObjectView Object, ECacheMethod Method);
 
 	void ApplyPolicyTransform(FCacheGetRequest& Request);
 	void ApplyPolicyTransform(FCacheGetValueRequest& Request);
@@ -453,11 +589,8 @@ void FCacheReplayReader::FState::WaitForAsyncReads()
 	}
 }
 
-template <typename RequestType, typename FunctionType>
-bool FCacheReplayReader::FState::DispatchRequests(
-	const FCbObjectView Object,
-	const ECacheMethod Method,
-	const FunctionType Function)
+template <typename RequestType>
+bool FCacheReplayReader::FState::DispatchRequests(const FCbObjectView Object, const ECacheMethod Method)
 {
 	if (!MethodFilter.IsMatch(Method))
 	{
@@ -508,15 +641,15 @@ bool FCacheReplayReader::FState::DispatchRequests(
 		{
 			// Owners with non-blocking priority can execute the request directly because it will be async.
 			FRequestBarrier Barrier(Owner);
-			Invoke(Function, TargetCache, Requests, Owner, [](auto&&){});
+			Invoke(CacheFunctionFor<RequestType>, TargetCache, Requests, Owner, [](TCacheResponseFor<RequestType>&&){});
 		}
 		else
 		{
 			// Owners with blocking priority launch a task to execute the blocking request to allow concurrent replay.
-			BlockingTasks.Add(Tasks::Launch(TEXT("CacheReplayTask"), [this, Requests = MoveTemp(Requests), Function]
+			BlockingTasks.Add(Tasks::Launch(TEXT("CacheReplayTask"), [this, Requests = MoveTemp(Requests)]
 			{
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				Invoke(Function, TargetCache, Requests, BlockingOwner, [](auto&&){});
+				Invoke(CacheFunctionFor<RequestType>, TargetCache, Requests, BlockingOwner, [](TCacheResponseFor<RequestType>&&){});
 				BlockingOwner.Wait();
 			}));
 		}
@@ -590,12 +723,13 @@ bool FCacheReplayReader::FState::ReadFromArchive(FArchive& ReplayAr, const uint6
 	// A scratch buffer for decompressed blocks of fields.
 	FUniqueBuffer BlockScratch;
 
+	bool bOk = true;
 	for (int64 Offset = ReplayAr.Tell(); Offset < ReplayAr.TotalSize(); Offset = ReplayAr.Tell())
 	{
 		FCbField Field = LoadCompactBinary(ReplayAr, Alloc);
 		if (!Field)
 		{
-			UE_LOG(LogDerivedDataCache, Warning,
+			UE_LOG(LogDerivedDataCache, Error,
 				TEXT("Replay: Failed to load compact binary at offset %" INT64_FMT ". "
 					 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
 				Offset, ReplayAr.Tell(), ReplayAr.TotalSize());
@@ -612,7 +746,8 @@ bool FCacheReplayReader::FState::ReadFromArchive(FArchive& ReplayAr, const uint6
 					TEXT("Replay: Failed to load compressed buffer from binary field at offset %" INT64_FMT ". "
 						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
 					Offset, ReplayAr.Tell(), ReplayAr.TotalSize());
-				return false;
+				bOk = false;
+				continue;
 			}
 
 			const uint64 RawBlockSize = CompressedBuffer.GetRawSize();
@@ -628,13 +763,15 @@ bool FCacheReplayReader::FState::ReadFromArchive(FArchive& ReplayAr, const uint6
 					TEXT("Replay: Failed to decompress compressed buffer from binary field at offset %" INT64_FMT ". "
 						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
 					Offset, ReplayAr.Tell(), ReplayAr.TotalSize());
-				return false;
+				bOk = false;
+				continue;
 			}
 
 			FMemoryReaderView InnerAr(RawBlockView);
 			if (!ReadFromArchive(InnerAr, DefaultScratchSize))
 			{
-				return false;
+				bOk = false;
+				continue;
 			}
 		}
 
@@ -645,11 +782,11 @@ bool FCacheReplayReader::FState::ReadFromArchive(FArchive& ReplayAr, const uint6
 				TEXT("Replay: Failed to load cache request from object field at offset %" INT64_FMT ". "
 						"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
 				Offset, ReplayAr.Tell(), ReplayAr.TotalSize());
-			return false;
+			bOk = false;
+			continue;
 		}
 	}
-
-	return true;
+	return bOk;
 }
 
 bool FCacheReplayReader::FState::ReadFromObject(const FCbObjectView Object)
@@ -662,12 +799,14 @@ bool FCacheReplayReader::FState::ReadFromObject(const FCbObjectView Object)
 
 	switch (Method)
 	{
+	case ECacheMethod::Put:
 	case ECacheMethod::Get:
-		return DispatchRequests<FCacheGetRequest>(Object, Method, &ICacheStore::Get);
+		return DispatchRequests<FCacheGetRequest>(Object, Method);
+	case ECacheMethod::PutValue:
 	case ECacheMethod::GetValue:
-		return DispatchRequests<FCacheGetValueRequest>(Object, Method, &ICacheStore::GetValue);
+		return DispatchRequests<FCacheGetValueRequest>(Object, Method);
 	case ECacheMethod::GetChunks:
-		return DispatchRequests<FCacheGetChunkRequest>(Object, Method, &ICacheStore::GetChunks);
+		return DispatchRequests<FCacheGetChunkRequest>(Object, Method);
 	}
 
 	return false;
