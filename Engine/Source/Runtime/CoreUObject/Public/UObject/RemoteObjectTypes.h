@@ -329,8 +329,22 @@ public:
 
 	COREUOBJECT_API FString ToString(ERemoteIdToStringVerbosity InVerbosityOverride = ERemoteIdToStringVerbosity::Default) const;
 	static COREUOBJECT_API FRemoteObjectId FromString(const FStringView& InText);
-
+	
+	UE_DEPRECATED(5.8, "Use FRemoteServerId::Generate(InObject, InName, InPackageName)")
 	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
+
+	/**
+	* Generates remote id for the specified object (assigns the server id of the remote object id based on the fact if the object was loaded or not (Asset / Local).
+	* Note that this happens BEFORE the object is added the to global GUObjectArray
+	* @param InObject Object to generated the id for
+	* @param InName Name of the object (because it might not have one set yet)
+	* @param InOuterPathName Pathname of the Outer object (when the Outer is not set yet, can be null if the Outer is set)
+	* @param InInitialFlags Initial internal flags the specified object is being constructed with
+	* @return Remote id
+	*/
+	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, const TCHAR* InOuterPathName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
+	COREUOBJECT_API static FRemoteObjectId Generate(ERemoteServerIdConstants ServerId);
+	COREUOBJECT_API static bool IsMigratingAsset(UObjectBase* InObject);
 
 	COREUOBJECT_API bool Serialize(FArchive& Ar);
 	COREUOBJECT_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
@@ -341,6 +355,9 @@ public:
 	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
 	friend struct FUObjectItem;
 	friend class FNetGUIDCache;	
+private:
+	
+	static bool IsAssetInternal(UObjectBase* InObject, EInternalObjectFlags InInitialFlags);
 };
 
 UE_FORCEINLINE_HINT uint32 GetTypeHash(const FRemoteObjectId& ObjectId)

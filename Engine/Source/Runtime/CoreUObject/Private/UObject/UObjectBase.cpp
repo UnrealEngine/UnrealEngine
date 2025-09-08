@@ -550,7 +550,7 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
 	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId::Generate(this, InName)
+		, FRemoteObjectId::Generate(this, InName, PackageName)
 #endif
 	));
 
