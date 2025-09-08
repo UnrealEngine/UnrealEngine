@@ -3,13 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Factories/Factory.h"
-#include "StructUtils/InstancedStruct.h"
+#include "ChooserSignatureFactory.h"
 
 #include "ChooserFactory.generated.h"
 
 UCLASS(MinimalAPI)
-class UChooserTableFactory : public UFactory
+class UChooserTableFactory : public UChooserSignatureFactory
 {
 	GENERATED_BODY()
 
@@ -23,7 +22,4 @@ public:
 		return FactoryCreateNew(Class, InParent, Name, Flags, Context, Warn, NAME_None);
 	}
 	virtual FName GetNewAssetThumbnailOverride() const override { return "ChooserEditor.ChooserTableIconLarge"; }
-
-	UPROPERTY(EditAnywhere, DisplayName = "Chooser Type", NoClear, Category="Chooser Setup", meta = (ExcludeBaseStruct, BaseStruct = "/Script/ChooserEditor.ChooserInitializer"))
-	FInstancedStruct ChooserInitializer;
 };
