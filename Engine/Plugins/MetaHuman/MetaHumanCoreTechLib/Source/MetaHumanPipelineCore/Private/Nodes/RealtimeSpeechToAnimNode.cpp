@@ -123,6 +123,7 @@ bool FRealtimeSpeechToAnimNode::Start(const TSharedPtr<FPipelineData>& InPipelin
 
 	AudioBuffer.SetNumZeroed(16000); // The first input to the model is 1.0s of audio (=16000 mono samples at 16kHz). Fill with zeros so first second of audio is not dead animation.
 	CurveValues.SetNumZeroed(81); // The second input to the model is state of the 81 curves from the previous iteration. Initially zero
+	Step.SetNumZeroed(1); // The 4th input to the model is a step counter that increments every frame. Initially zero.
 	FrameBuffer.SetNumUninitialized(320); // A buffer to hold the 20ms (=320 mono samples at 16kHz) of audio required to advance the model to the next interaction
 
 	AnimOut = FFrameAnimationData();
@@ -152,6 +153,9 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 	{
 		InputBuffer.Reset();
 		AudioBuffer.SetNumZeroed(16000);
+		CurveValues.SetNumZeroed(81);
+		Step.SetNumZeroed(1);
+		FrameBuffer.SetNumUninitialized(320);
 	}
 
 	InputBuffer.Append(Audio.Data);
@@ -175,10 +179,15 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 			MoodArray[(uint8)Mood] = MoodIntensity;
 			MoodMutex.Unlock();
 
+			// Prepare the lookahead array
+			TArray<int64> LookaheadArray;
+			LookaheadArray.SetNumZeroed(1);
+			LookaheadArray[0] = 4; // 4 frames of lookahead = 80ms latency
+
 			// Run the speech solver
 			TArray<UE::NNE::FTensorBindingCPU> Inputs, Outputs;
-			Inputs = { {(void*)AudioBuffer.GetData(), AudioBuffer.Num() * sizeof(float)}, {(void*)CurveValues.GetData(), CurveValues.Num() * sizeof(float)}, {(void*)MoodArray.GetData(), MoodArray.Num() * sizeof(float)} };
-			Outputs = { {(void*)CurveValues.GetData(), CurveValues.Num() * sizeof(float)} };
+			Inputs = { {(void*)AudioBuffer.GetData(), AudioBuffer.Num() * sizeof(float)}, {(void*)CurveValues.GetData(), CurveValues.Num() * sizeof(float)}, {(void*)MoodArray.GetData(), MoodArray.Num() * sizeof(float)}, {(void*)LookaheadArray.GetData(), LookaheadArray.Num() * sizeof(int64)}, {(void*)Step.GetData(), Step.Num() * sizeof(int64)} };
+			Outputs = { {(void*)CurveValues.GetData(), CurveValues.Num() * sizeof(float)}, {(void*)Step.GetData(), Step.Num() * sizeof(int64)} };
 
 			if (Model->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 			{
@@ -227,7 +236,7 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeAudio/flowing-1_100ms_blend-0v6.flowing-1_100ms_blend-0v6"));
+	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeAudio/rare-1-3250_blend-0v65.rare-1-3250_blend-0v65"));
 	if (!ModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));
@@ -251,8 +260,10 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 	FTensorShape TensorShape1 = FTensorShape::Make({ 16000 });
 	FTensorShape TensorShape2 = FTensorShape::Make({ 81 });
 	FTensorShape TensorShape3 = FTensorShape::Make({ 21 });
+	FTensorShape TensorShape4 = FTensorShape::Make({ 1 });
+	FTensorShape TensorShape5 = FTensorShape::Make({ 1 });
 
-	if (Model->SetInputTensorShapes({ TensorShape1, TensorShape2, TensorShape3 }) != UE::NNE::EResultStatus::Ok)
+	if (Model->SetInputTensorShapes({ TensorShape1, TensorShape2, TensorShape3, TensorShape4, TensorShape5 }) != UE::NNE::EResultStatus::Ok)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set model input"));
 		Model.Reset();

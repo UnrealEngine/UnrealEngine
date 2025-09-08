@@ -93,6 +93,7 @@ private:
 
 	TArray<float> AudioBuffer;
 	TArray<float> CurveValues;
+	TArray<int64> Step;
 
 	ERealtimeAudioDrivenAnimationMood Mood = ERealtimeAudioDrivenAnimationMood::Neutral;
 	float MoodIntensity = 1.0;
