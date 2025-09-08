@@ -34,6 +34,7 @@ FRigStackEntry::FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryT
 	, Callstack(InProxy.GetCallstack())
 	, OpCode(InOpCode)
 	, Label(InLabel)
+	, MicroSeconds(0.0)
 {
 
 }
