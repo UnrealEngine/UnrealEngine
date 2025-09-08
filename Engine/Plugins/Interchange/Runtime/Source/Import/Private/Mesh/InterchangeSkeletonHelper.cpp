@@ -85,6 +85,7 @@ namespace UE::Interchange::Private
 		return true;
 	}
 
+	// This function should match USkeleton::IsCompatibleMesh semantic for consistency with the "Failed to merge bones" dialog that shows up when skeletons are incompatible.
 	bool FSkeletonHelper::IsCompatibleSkeleton(const USkeleton* Skeleton
 		, const FString RootJoinUid
 		, const UInterchangeBaseNodeContainer* BaseNodeContainer
