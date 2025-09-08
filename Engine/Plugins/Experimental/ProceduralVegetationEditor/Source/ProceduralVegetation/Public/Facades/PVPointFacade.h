@@ -67,6 +67,10 @@ namespace PV::Facades
 		const float& GetTextureCoordUOffset(int32 Index) const;
 		
 		void SetTextureCoordUOffset(int32 Index, float InTextureCoordUOffset);
+		
+		const FVector2f& GetURange(int32 Index) const;
+		
+		void SetURange(int32 Index, FVector2f InURange);
 
 		TManagedArray<FVector3f>& ModifyPositions();
 		
@@ -107,5 +111,6 @@ namespace PV::Facades
 		TManagedArrayAccessor<TArray<int>> BudDevelopment;
 		TManagedArrayAccessor<float> TextureCoordV;
 		TManagedArrayAccessor<float> TextureCoordUOffset;
+		TManagedArrayAccessor<FVector2f> URange;
 	};
 }

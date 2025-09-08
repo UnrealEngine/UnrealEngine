@@ -24,6 +24,7 @@ namespace PV::Facades
 		, BudDevelopment(InCollection, AttributeNames::BudDevelopment, GroupNames::PointGroup)
 		, TextureCoordV(InCollection, AttributeNames::TextureCoordV, GroupNames::PointGroup)
 		, TextureCoordUOffset(InCollection, AttributeNames::TextureCoordUOffset, GroupNames::PointGroup)
+		, URange(InCollection, AttributeNames::URange, GroupNames::PointGroup)
 	{
 	}
 
@@ -46,6 +47,7 @@ namespace PV::Facades
 		, BudDevelopment(InCollection, AttributeNames::BudDevelopment, GroupNames::PointGroup)
 		, TextureCoordV(InCollection, AttributeNames::TextureCoordV, GroupNames::PointGroup)
 		, TextureCoordUOffset(InCollection, AttributeNames::TextureCoordUOffset, GroupNames::PointGroup)
+		, URange(InCollection, AttributeNames::URange, GroupNames::PointGroup)
 	{
 	}
 
@@ -319,6 +321,30 @@ namespace PV::Facades
 		}
 	}
 
+	const FVector2f& FPointFacade::GetURange(const int32 Index) const
+	{
+		if (URange.IsValid() && URange.IsValidIndex(Index))
+		{
+			return URange[Index];
+		}
+
+		static const FVector2f Range(0,1);
+		return Range;
+	}
+
+	void FPointFacade::SetURange(const int32 Index, const FVector2f InURange)
+	{
+		if (!URange.IsValid())
+		{
+			URange.Add();
+		}
+		
+		if (URange.IsValid() && URange.IsValidIndex(Index))
+		{
+			URange.ModifyAt(Index, InURange);
+		}
+	}
+
 	TManagedArray<FVector3f>& FPointFacade::ModifyPositions()
 	{
 		return Positions.Modify();
@@ -387,6 +413,10 @@ namespace PV::Facades
 			if(TextureCoordUOffset.IsValid())
 			{
 				TextureCoordUOffset.ModifyAt(ToIndex, TextureCoordUOffset[FromIndex]);
+			}
+			if(URange.IsValid())
+			{
+				URange.ModifyAt(ToIndex, URange[FromIndex]);
 			}
 		}
 	}

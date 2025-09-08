@@ -302,12 +302,17 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 		float UVYTextureOffset = 0;
 		float UVXTextureOffset = 0;
 		float UVYTextureScale = 1;
+		FFloatRange URange(0, 1);
 		//Get all the branches with the material
-		if (MaterialSetups.IsValidIndex(BranchUVMaterial) && MaterialSetups[BranchUVMaterial].YTextureMode == EYTextureMode::Default)
+		if (MaterialSetups.IsValidIndex(BranchUVMaterial))
 		{
-			UVYTextureOffset = BranchUVData[BranchIndex].YOffset;
-			UVYTextureScale = BranchUVData[BranchIndex].YScale;
-			UVRatio *= 1;
+			URange = MaterialSetups[BranchUVMaterial].URange;
+			if (MaterialSetups[BranchUVMaterial].YTextureMode == EYTextureMode::Default)
+			{
+				UVYTextureOffset = BranchUVData[BranchIndex].YOffset;
+				UVYTextureScale = BranchUVData[BranchIndex].YScale;
+				UVRatio *= 1;
+			}
 		}
 
 		UVXTextureOffset = BranchUVData[BranchIndex].XOffset;
@@ -325,6 +330,7 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 
 			PointFacade.SeTextureCoordV(BranchPoints[j], UV.Y);
 			PointFacade.SetTextureCoordUOffset(BranchPoints[j], UV.X);
+			PointFacade.SetURange( BranchPoints[j], FVector2f(URange.GetLowerBound().GetValue(), URange.GetUpperBound().GetValue()));
 		}
 	}
 }
