@@ -22,6 +22,14 @@ void FPVMesher::GenerateGeometryCollection(const FManagedArrayCollection& InSkel
 	PV::Facades::FBoneFacade::DefineSchema(OutGeometryCollection);
 	PV::Facades::FBoneFacade BoneFacade = PV::Facades::FBoneFacade(OutGeometryCollection);
 
+	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(OutGeometryCollection);
+
+	if (BranchFacade.GetElementCount() == 0)
+	{
+		UE_LOG(LogProceduralVegetation, Log, TEXT("No branch data available for generating mesh."));
+		return;
+	}
+	
 	SetNjordPixelID(OutGeometryCollection);
 
 	MesherSettings.MaterialSettings.ApplyMaterialSettings(OutGeometryCollection);

@@ -101,7 +101,7 @@ namespace PV::Facades
 		FPointFacade PointFacadeOut(OutCollection);
 		FFoliageFacade FoliageFacadeOut(OutCollection);
 
-		for (int32 i = InBranchesToRemove.Num() - 1; i > 0 ; i--)
+		for (int32 i = InBranchesToRemove.Num() - 1; i >= 0 ; i--)
 		{
 			GatherChildBranches(InBranchFacade, InBranchesToRemove[i], InBranchesToRemove);
 		}
