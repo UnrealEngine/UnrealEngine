@@ -226,6 +226,11 @@ namespace UE
 
 			return FPassTexture{ MoveTemp(Output), MoveTemp(OutMetadata) };
 		}
-	}
+
+		const FName& GetMergePassPassName()
+		{
+			return FMergePassProxy::GetTypeNameStatic();
+		}
+}
 }
 

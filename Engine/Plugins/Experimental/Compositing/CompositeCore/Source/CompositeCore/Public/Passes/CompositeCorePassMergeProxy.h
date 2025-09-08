@@ -52,6 +52,8 @@ namespace UE
 		class FMergePassProxy : public FCompositeCorePassProxy
 		{
 		public:
+			IMPLEMENT_COMPOSITE_PASS(FMergePassProxy);
+
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 			/** Constructor */
@@ -59,6 +61,7 @@ namespace UE
 
 			UE_API FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
+		public:
 			/** Merge operation. */
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
 
@@ -68,6 +71,8 @@ namespace UE
 			/** Flag to enable or disable application of engine-provided lens distortion LUTs, true by default. */
 			ELensDistortionHandling bUseLensDistortion = ELensDistortionHandling::Enabled;
 		};
+
+		const FName& GetMergePassPassName();
 	}
 }
 

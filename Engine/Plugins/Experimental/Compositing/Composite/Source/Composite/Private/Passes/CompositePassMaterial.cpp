@@ -14,6 +14,8 @@ DECLARE_GPU_STAT_NAMED(FCompositeMaterial, TEXT("Composite.Material"));
 class FCompositePassMaterialProxy : public FCompositeCorePassProxy
 {
 public:
+	IMPLEMENT_COMPOSITE_PASS(FCompositePassMaterialProxy);
+
 	using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 	/* Post-process material weak pointer. */

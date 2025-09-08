@@ -56,6 +56,8 @@ IMPLEMENT_GLOBAL_SHADER(FCompositeColorGradeShader, "/Plugin/Composite/Private/C
 class FColorGradeCompositePassProxy : public FCompositeCorePassProxy
 {
 public:
+	IMPLEMENT_COMPOSITE_PASS(FColorGradeCompositePassProxy);
+
 	FColorGradeCompositePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs)
 		: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
 	{ }

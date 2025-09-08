@@ -81,6 +81,8 @@ namespace UE
 		class FCompositePassDeltaKeyerProxy : public FCompositeCorePassProxy
 		{
 		public:
+			IMPLEMENT_COMPOSITE_PASS(FCompositePassDeltaKeyerProxy);
+
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 			FScreenPassTexture AddDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, ERHIFeatureLevel::Type FeatureLevel) const
