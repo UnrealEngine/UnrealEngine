@@ -171,6 +171,12 @@ struct FValidatorDefinition
 	TArray<FString> SkipForbiddenFiles;
 
 	///
+	/// Skip is forbidden when the CL contains any file in the specified streams
+	/// 
+	UPROPERTY()
+	TArray<FString> SkipForbiddenStreams;
+
+	///
 	///	Skip is forbidden when this text if found in the CL description
 	/// 
 	UPROPERTY()
