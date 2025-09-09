@@ -112,14 +112,32 @@ public:
 	/** Get the toolkit evaluation mode */
 	const EDataflowEditorEvaluationMode& GetEvaluationMode() const { return EvaluationMode; }
 
+	/** Reset dataflow simulation */
+	void ResetDataflowSimulation() const;
+	
 	/** Toggle dataflow simulation */
-	void ToggleDataflowSimulation();
+	void ToggleDataflowSimulation() const;
+	
+	/** Start dataflow simulation */
+	void StartDataflowSimulation() const;
+
+	/** Stop dataflow simulation */
+	void StopDataflowSimulation() const;
+	
+	/** Step dataflow simulation */
+	void StepDataflowSimulation() const;
+
+	/** Pause dataflow simulation */
+	void PauseDataflowSimulation() const;
 
 	/** Check if the simulation can be toggled or not */
 	bool HasSimulationManager() const;
 
 	/** Check if the simulation is enabled or not */
 	bool IsSimulationEnabled() const;
+
+	/** Check if the simulation is disabled or not */
+	bool IsSimulationDisabled() const;
 
 protected:
 
