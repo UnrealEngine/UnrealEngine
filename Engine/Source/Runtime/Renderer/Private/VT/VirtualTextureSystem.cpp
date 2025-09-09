@@ -1199,7 +1199,7 @@ void FVirtualTextureSystem::RequestTiles(const FVector2D& InScreenSpaceSize, int
 	UE::TScopeLock Lock(Mutex);
 
 	for (const auto& Pair : AllocatedVTs)
-	{
+{
 		RequestTilesInternal(Pair.Value, InScreenSpaceSize, InMipLevel);
 	}
 }
@@ -1244,7 +1244,25 @@ void FVirtualTextureSystem::RequestTiles(IAllocatedVirtualTexture* AllocatedVT, 
 	UE::TScopeLock Lock(Mutex);
 	if (InMipLevel >= 0)
 	{
-		RequestTilesForRegionInternal(AllocatedVT, InScreenSpaceSize, InViewportPosition, InViewportSize, InUV0, InUV1, InMipLevel);
+		if (FAdaptiveVirtualTexture* AdaptiveVT = AdaptiveVTs[AllocatedVT->GetSpaceID()])
+		{
+			// Adaptive virtual textures are a special case where the "root" AllocatedVT is one of many AllocatedVTs.
+			// We get the full set of AllocatedVTs before requesting tiles.
+			TArray<FAdaptiveVirtualTexture::FAllocatedInfo> Infos;
+			TArray<uint32> AdaptiveAllocationRequests;
+			AdaptiveVT->GetAllocatedVirtualTextures(FBox2D(InUV0, InUV1), InMipLevel, Infos, AdaptiveAllocationRequests);
+			for (FAdaptiveVirtualTexture::FAllocatedInfo const& Info : Infos)
+			{
+				RequestTilesForRegionInternal(Info.AllocatedVirtualTexture, InScreenSpaceSize, InViewportPosition, InViewportSize, Info.RemappedUV.Min, Info.RemappedUV.Max, Info.RemappedLevel);
+			}
+			
+			// If we found any adaptive AllocatedVTs that need reallocation to reach the requested mip level then queue those requests immediately.
+			AdaptiveVT->QueuePackedAllocationRequests(AdaptiveAllocationRequests, Frame);
+		}
+		else
+		{
+			RequestTilesForRegionInternal(AllocatedVT, InScreenSpaceSize, InViewportPosition, InViewportSize, InUV0, InUV1, InMipLevel);
+		}
 	}
 	else
 	{
@@ -2232,7 +2250,7 @@ void FVirtualTextureSystem::SubmitThrottledRequests(FRHICommandList& RHICmdList,
 	if (MergedRequestList->GetNumAdaptiveAllocationRequests() > 0)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ProcessRequests_QueueAdaptiveRequests);
-		FAdaptiveVirtualTexture::QueuePackedAllocationRequests(this, &MergedRequestList->GetAdaptiveAllocationRequest(0), MergedRequestList->GetNumAdaptiveAllocationRequests(), Frame);
+		FAdaptiveVirtualTexture::QueuePackedAllocationRequests(this, MakeConstArrayView(&MergedRequestList->GetAdaptiveAllocationRequest(0), MergedRequestList->GetNumAdaptiveAllocationRequests()), Frame);
 	}
 
 	// Deal with dirty MappedTilesToProduce pages first.
