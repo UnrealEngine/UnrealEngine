@@ -30,13 +30,4 @@ namespace VirtualTextureScalability
 	ENGINE_API bool IsAnisotropicFilteringEnabled();
 	/** Get maximum anisotropy when virtual texture sampling. This is also clamped per virtual texture according to the tile border size. */
 	ENGINE_API int32 GetMaxAnisotropy();
-
-	UE_DEPRECATED(5.4, "Use VirtualTexturePool::GetPoolSizeScale() instead.")
-	ENGINE_API float GetPoolSizeScale();
-	UE_DEPRECATED(5.4, "Use VirtualTexturePool::GetPoolSizeScale() instead.")
-	ENGINE_API float GetPoolSizeScale(uint32 GroupIndex);
-	UE_DEPRECATED(5.4, "Use VirtualTexturePool::GetSplitPhysicalPoolSize() instead.")
-	ENGINE_API int32 GetSplitPhysicalPoolSize();
-	UE_DEPRECATED(5.4, "Use VirtualTexturePool::GetConfigHash() instead.")
-	ENGINE_API uint32 GetPhysicalPoolSettingsHash();
 }

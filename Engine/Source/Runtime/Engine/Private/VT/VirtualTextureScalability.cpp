@@ -250,24 +250,4 @@ namespace VirtualTextureScalability
 	{
 		return CVarVTMaxAnisotropy.GetValueOnAnyThread();
 	}
-
-	// Begin deprecated functions.
-	// Can remove include of VirtualTexturePoolConfig.h when these are removed.
-	float GetPoolSizeScale() 
-	{
-		return VirtualTexturePool::GetPoolSizeScale(); 
-	}
-	float GetPoolSizeScale(uint32 GroupIndex) 
-	{
-		return VirtualTexturePool::GetPoolSizeScale(); 
-	}
-	int32 GetSplitPhysicalPoolSize() 
-	{
-		return VirtualTexturePool::GetSplitPhysicalPoolSize(); 
-	}
-	uint32 GetPhysicalPoolSettingsHash() 
-	{
-		return VirtualTexturePool::GetConfigHash(); 
-	}
-	// End deprecated functions.
 }
