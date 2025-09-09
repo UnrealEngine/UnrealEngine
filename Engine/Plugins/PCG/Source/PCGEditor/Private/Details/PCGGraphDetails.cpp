@@ -10,6 +10,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "PropertyHandle.h"
+#include "Algo/AnyOf.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphDetails"
 
@@ -22,6 +23,8 @@ void FPCGGraphDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
+
+	SelectedGraphs.Empty();
 
 	for (TWeakObjectPtr<UObject>& Object : ObjectsBeingCustomized)
 	{
@@ -92,48 +95,51 @@ void FPCGGraphDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 				]
 			];
 
-		// Add a "Run Graph Determinism Test" button in the debug category
-		IDetailCategoryBuilder& DebugCategory = DetailBuilder.EditCategory(TEXT("Debug"));
+		// Add a "Run Graph Determinism Test" button in the debug category, if we're not a standalone graph
+		if (!Algo::AnyOf(SelectedGraphs, [](const TWeakObjectPtr<UPCGGraph> Graph) { return !Graph.IsValid() || Graph->bIsStandaloneGraph; }))
+		{
+			IDetailCategoryBuilder& DebugCategory = DetailBuilder.EditCategory(TEXT("Debug"));
 
-		DebugCategory.AddCustomRow(FText::GetEmpty())
-			.ValueContent()
-			.MaxDesiredWidth(120.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(2.0f, 0.0f)
-				.VAlign(VAlign_Fill)
+			DebugCategory.AddCustomRow(FText::GetEmpty())
+				.ValueContent()
+				.MaxDesiredWidth(120.f)
 				[
-					SNew(SButton)
-					.OnClicked_Lambda(
-					[PCGEditorWeakPtr]() -> FReply
-					{
-						if (const TSharedPtr<const FPCGEditor> PCGEditor = PCGEditorWeakPtr.Pin())
-						{
-							PCGEditor->OnDeterminismGraphTest();
-						}
-
-						return FReply::Handled();
-					})
-					.IsEnabled_Lambda(
-					[PCGEditorWeakPtr]() -> bool
-					{
-						if (const TSharedPtr<const FPCGEditor> PCGEditor = PCGEditorWeakPtr.Pin())
-						{
-							return PCGEditor->CanRunDeterminismGraphTest();
-						}
-
-						return false;
-					})
-					.ToolTipText(LOCTEXT("RunGraphDeterminismTestTooltip", "Runs the graph-level determinism test on the currently selected debug object."))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					.VAlign(VAlign_Fill)
 					[
-						SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.Text(LOCTEXT("RunGraphDeterminism", "Run Determinism Test"))
+						SNew(SButton)
+						.OnClicked_Lambda(
+						[PCGEditorWeakPtr]() -> FReply
+						{
+							if (const TSharedPtr<const FPCGEditor> PCGEditor = PCGEditorWeakPtr.Pin())
+							{
+								PCGEditor->OnDeterminismGraphTest();
+							}
+
+							return FReply::Handled();
+						})
+						.IsEnabled_Lambda(
+						[PCGEditorWeakPtr]() -> bool
+						{
+							if (const TSharedPtr<const FPCGEditor> PCGEditor = PCGEditorWeakPtr.Pin())
+							{
+								return PCGEditor->CanRunDeterminismGraphTest();
+							}
+
+							return false;
+						})
+						.ToolTipText(LOCTEXT("RunGraphDeterminismTestTooltip", "Runs the graph-level determinism test on the currently selected debug object."))
+						[
+							SNew(STextBlock)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text(LOCTEXT("RunGraphDeterminism", "Run Determinism Test"))
+						]
 					]
-				]
-			];
+				];
+		}
 	}
 
 	const FName PCGCategoryName("PCG");

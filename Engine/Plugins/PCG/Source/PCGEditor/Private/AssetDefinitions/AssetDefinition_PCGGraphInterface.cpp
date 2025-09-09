@@ -113,7 +113,8 @@ namespace MenuExtension_PCGGraphInterface
 							{
 								bool bTagValue = false;
 								const bool bIsStandaloneGraph = AssetData.IsInstanceOf<UPCGGraphInterface>() && AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bIsStandaloneGraph), bTagValue) && bTagValue;
-								if (!bIsStandaloneGraph)
+								const bool bExportAssetActionAvailable = AssetData.IsInstanceOf<UPCGGraphInterface>() && AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bExposeGenerationInAssetExplorer), bTagValue) && bTagValue;
+								if (!bIsStandaloneGraph || !bExportAssetActionAvailable)
 								{
 									continue;
 								}
