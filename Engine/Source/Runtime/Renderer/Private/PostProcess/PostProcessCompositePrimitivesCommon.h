@@ -136,6 +136,8 @@ public:
 		SHADER_PARAMETER(uint32, bCompositeAnyNonNullDepth)
 		SHADER_PARAMETER(FVector2f, DepthTextureJitter)
 		SHADER_PARAMETER(uint32, bProcessAlpha)
+		SHADER_PARAMETER(float, OccludedDithering)
+		SHADER_PARAMETER(float, OccludedBrightness)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 

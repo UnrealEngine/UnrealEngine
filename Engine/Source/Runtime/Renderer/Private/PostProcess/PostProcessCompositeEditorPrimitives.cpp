@@ -457,6 +457,8 @@ FScreenPassTexture AddEditorPrimitivePass(
 		PassParameters->bCompositeAnyNonNullDepth = Context.bCompositeAnyNonNullDepth;
 		PassParameters->DepthTextureJitter = SceneDepthJitter;
 		PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
+		PassParameters->OccludedDithering = 0.8f;
+		PassParameters->OccludedBrightness = 0.7f;
 
 		for (int32 i = 0; i < int32(NumMSAASamples); i++)
 		{
