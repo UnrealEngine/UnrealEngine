@@ -60,8 +60,8 @@ void SFloatingSpacePicker_AssetEditor::OnActiveSpaceChanged(
 	{
 		constexpr bool bInitial = false, bAffectChildren = true;
 		const FTransform Transform = InHierarchy->GetGlobalTransform(InControlKey);
-		FRigDependenciesProviderForControlRig DependenciesProvider(RuntimeRig);
 		FString OutFailureReason;
+		const FEmptyRigDependenciesProvider DependenciesProvider;
 		if (InHierarchy->SwitchToParent(InControlKey, InSpaceKey, bInitial, bAffectChildren, DependenciesProvider, &OutFailureReason))
 		{
 			InHierarchy->SetGlobalTransform(InControlKey, Transform);

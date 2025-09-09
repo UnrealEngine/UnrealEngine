@@ -3717,7 +3717,7 @@ public:
 	 * @param OutDependencyChain An optional output error message indicating the parent cycle
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
-    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IRigDependenciesProvider& InDependencyProvider, TArray<FRigHierarchyRecord>* OutDependencyChain = nullptr) const
+    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IRigDependenciesProvider& InDependencyProvider, TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>>* OutDependencyChain = nullptr) const
 	{
 		if(Elements.IsValidIndex(InChildIndex) && Elements.IsValidIndex(InParentIndex))
 		{
@@ -3914,6 +3914,16 @@ public:
 	 * Increments the topology version
 	 */
 	CONTROLRIG_API void IncrementTopologyVersion();
+
+	/**
+	 * Returns the parent weight version of this hierarchy
+	 */
+	uint32 GetParentWeightVersion() const { return ParentWeightVersion; }
+
+	/**
+	 * Increments the parent weight version of this hierarchy
+	 */
+	CONTROLRIG_API void IncrementParentWeightVersion();
 
 	/**
 	 * Returns the metadata version of this hierarchy
@@ -4451,7 +4461,7 @@ public:
 	CONTROLRIG_API bool IsParentedTo(FRigBaseElement* InChild,
 		FRigBaseElement* InParent,
 		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider(),
-		TArray<FRigHierarchyRecord>* OutDependencyChain = nullptr) const;
+		TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>>* OutDependencyChain = nullptr) const;
 
 private:
 	/**
@@ -4467,7 +4477,7 @@ private:
 		FRigBaseElement* InDependency,
 		const IRigDependenciesProvider& InDependencyProvider,
 		bool bIsOnActualTopology,
-		TArray<FRigHierarchyRecord>& OutDependencyChain) const;
+		TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>>& OutDependencyChain) const;
 
 public:
 	/**
@@ -4663,6 +4673,13 @@ private:
 	UPROPERTY(transient)
 	uint32 TopologyVersion;
 
+	/**
+	 * The parent weight version of this hierarchy changes whenever parents are
+	 * added / removed or when the weights of a parent relationship changes.
+	 */
+	UPROPERTY(transient)
+	uint32 ParentWeightVersion;
+	
 	/**
 	 * The metadata version of the hierarchy changes when metadata is being
 	 * created or removed (not when the metadata values changes)
