@@ -58,7 +58,7 @@ struct FTexture2DCook : ICustomBinding
 
 	FTexture2DCook(TPropertySpecifier<5>& Spec)
 	: TextureAddressId(IndexEngineEnum("TextureAddress"))
-	, IntPointId(IndexStruct(GUE.Scopes.Core, "IntPoint"))
+	, IntPointId(IndexStruct(GUE.Scopes.CoreUObject, "IntPoint"))
 	, PlatformTextureDataId(IndexEngineStruct("PlatformTextureData"))
 	, MemberIds{GUE.Names.NameMember("AddressX"),
 				GUE.Names.NameMember("AddressY"),

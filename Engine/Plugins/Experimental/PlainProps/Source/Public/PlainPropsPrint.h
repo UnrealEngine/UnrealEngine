@@ -45,6 +45,15 @@ template<> PLAINPROPS_API void Print(FUtf8Builder& Out, char8_t Value);
 template<> PLAINPROPS_API void Print(FUtf8Builder& Out, char16_t Value);
 template<> PLAINPROPS_API void Print(FUtf8Builder& Out, char32_t Value);
 
+template<typename T> inline void PrintHex(FUtf8Builder& Out, T Value)
+{
+	static_assert(!sizeof(T), "Unsupported type for PrintHex");
+}
+template<> PLAINPROPS_API void PrintHex(FUtf8Builder& Out, uint8 Value);
+template<> PLAINPROPS_API void PrintHex(FUtf8Builder& Out, uint16 Value);
+template<> PLAINPROPS_API void PrintHex(FUtf8Builder& Out, uint32 Value);
+template<> PLAINPROPS_API void PrintHex(FUtf8Builder& Out, uint64 Value);
+
 ///////////////////////////////////////////////////////////////////////////////
 
 PLAINPROPS_API void PrintMemberSchema(FUtf8Builder& Out, const FIds& Ids, FMemberSchema Member);

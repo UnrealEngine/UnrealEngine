@@ -99,21 +99,31 @@ void Print(FUtf8Builder& Out, T Value)
 template<Arithmetic T> requires (std::is_integral_v<T>)
 void Print(FUtf8Builder& Out, T Value)
 {
-	constexpr size_t BufSize = std::numeric_limits<T>::digits10 + 3;
-	char Buf[BufSize]{};
-	std::to_chars_result result = std::to_chars(Buf, Buf + BufSize, Value);
-	check(result.ec == std::errc());
-	Out.Append(Buf);
+	constexpr size_t Size = std::numeric_limits<T>::digits10 + 3;
+	char Buf[Size];
+	std::to_chars_result Result = std::to_chars(Buf, Buf + Size, Value);
+	check(Result.ec == std::errc());
+	Out.Append(Buf, Result.ptr - Buf);
+}
+
+template<UnsignedIntegral T>
+void PrintHex(FUtf8Builder& Out, T Value)
+{
+	constexpr size_t Size = sizeof(T) * 2;
+	char Buf[Size];
+	std::to_chars_result Result = std::to_chars(Buf, Buf + Size, Value, 16);
+	check(Result.ec == std::errc());
+	Out.Append(Buf, Result.ptr - Buf);
 }
 
 template<Arithmetic T> requires (std::is_floating_point_v<T>)
 void Print(FUtf8Builder& Out, T Value)
 {
-	constexpr size_t BufSize = 32;
-	char Buf[BufSize]{};
-	std::to_chars_result result = std::to_chars(Buf, Buf + BufSize, Value, std::chars_format::general);
-	check(result.ec == std::errc());
-	Out.Append(Buf);
+	constexpr size_t Size = 32;
+	char Buf[Size];
+	std::to_chars_result Result = std::to_chars(Buf, Buf + Size, Value, std::chars_format::general);
+	check(Result.ec == std::errc());
+	Out.Append(Buf, Result.ptr - Buf);
 }
 
 template<>
@@ -342,13 +352,22 @@ public:
 	void BeginRange();
 	void EndRange();
 
-	void AddLeafId(FUtf8StringView Id);
+	// split calls for id and value pairs
+	void AddId(FUtf8StringView Id);
 	template<typename T>
-	void AddLeafValue(T Value);
+	void AddValue(T Value);
+	template<UnsignedIntegral T>
+	void AddValueHex(T Value);
+
+	// id value pairs
 	template<typename T>
-	void AddLeaf(FUtf8StringView Id, T Value) { AddLeafId(Id); AddLeafValue(Value); }
+	void AddLeaf(FUtf8StringView Id, T Value) { AddId(Id); AddValue(Value); }
+
+	// range items
 	template<typename T>
-	void AddLeaf(T Value);
+	void AddItem(T Value);
+	template<UnsignedIntegral T>
+	void AddItemHex(T Value);
 
 	void AddComment(FUtf8StringView Comment);
 
@@ -360,6 +379,8 @@ private:
 	void AppendValue(T Value);
 	template<>
 	void AppendValue(FUtf8StringView Value);
+	template<UnsignedIntegral T>
+	void AppendValueHex(T Value);
 
 	struct FStackInfo
 	{
@@ -648,7 +669,7 @@ void FYamlBuilder::EndRange()
 	--IndentLevel;
 }
 
-void FYamlBuilder::AddLeafId(FUtf8StringView Id)
+void FYamlBuilder::AddId(FUtf8StringView Id)
 {
 	AppendNewLine();
 	AppendIndentation();
@@ -658,7 +679,7 @@ void FYamlBuilder::AddLeafId(FUtf8StringView Id)
 }
 
 template<typename T>
-void FYamlBuilder::AddLeafValue(T Value)
+void FYamlBuilder::AddValue(T Value)
 {
 	Text.AppendChar(' ');
 	AppendValue(Value);
@@ -666,12 +687,31 @@ void FYamlBuilder::AddLeafValue(T Value)
 	Stack.Last().IsEmpty = false;
 }
 
+template<UnsignedIntegral T>
+void FYamlBuilder::AddValueHex(T Value)
+{
+	Text.AppendChar(' ');
+	AppendValueHex(Value);
+	IsNewLine = false;
+	Stack.Last().IsEmpty = false;
+}
+
 template<typename T>
-void FYamlBuilder::AddLeaf(T Value)
+void FYamlBuilder::AddItem(T Value)
 {
 	AppendNewLine();
 	AppendIndentation();
 	AppendValue(Value);
+	IsNewLine = false;
+	Stack.Last().IsEmpty = false;
+}
+
+template<UnsignedIntegral T>
+void FYamlBuilder::AddItemHex(T Value)
+{
+	AppendNewLine();
+	AppendIndentation();
+	AppendValueHex(Value);
 	IsNewLine = false;
 	Stack.Last().IsEmpty = false;
 }
@@ -748,6 +788,14 @@ template<>
 void FYamlBuilder::AppendValue(FUtf8StringView Value)
 {
 	PrintQuotedString(Text, Value);
+}
+
+template<UnsignedIntegral T>
+void FYamlBuilder::AppendValueHex(T Value)
+{
+	Text.AppendChar('\'');
+	PrintHex(Text, Value);
+	Text.AppendChar('\'');
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -829,11 +877,11 @@ void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FSchemaBatchI
 	while (Reader.HasMore())
 	{
 		Ids.AppendString(Buf, Reader.PeekName());
-		TextBuilder.AddLeafId(Buf);
+		TextBuilder.AddId(Buf);
 		Buf.Reset();
 
 		PrintMemberSchema(Buf, Ids, Reader.GrabMember());
-		TextBuilder.AddLeafValue(FUtf8StringView(Buf));
+		TextBuilder.AddValue(FUtf8StringView(Buf));
 		Buf.Reset();
 	}
 	TextBuilder.EndRange();
@@ -913,60 +961,66 @@ void FMemberPrinter::PrintMembers(FStructView StructView)
 
 void FMemberPrinter::PrintLeaf(FMemberId Id, FLeafView LeafView)
 {
-	TextBuilder.AddLeafId(*FPrintId<128>(Ids, Id));
+	TextBuilder.AddId(*FPrintId<128>(Ids, Id));
 
 	switch (LeafView.Leaf.Type)
 	{
 	case ELeafType::Bool:
-		TextBuilder.AddLeafValue(LeafView.AsBool());
+		TextBuilder.AddValue(LeafView.AsBool());
 		break;
 	case ELeafType::IntS:
 		switch (LeafView.Leaf.Width)
 		{
-			case ELeafWidth::B8:	TextBuilder.AddLeafValue(LeafView.AsS8()); break;
-			case ELeafWidth::B16:	TextBuilder.AddLeafValue(LeafView.AsS16()); break;
-			case ELeafWidth::B32:	TextBuilder.AddLeafValue(LeafView.AsS32()); break;
-			case ELeafWidth::B64:	TextBuilder.AddLeafValue(LeafView.AsS64()); break;
+			case ELeafWidth::B8:	TextBuilder.AddValue(LeafView.AsS8()); break;
+			case ELeafWidth::B16:	TextBuilder.AddValue(LeafView.AsS16()); break;
+			case ELeafWidth::B32:	TextBuilder.AddValue(LeafView.AsS32()); break;
+			case ELeafWidth::B64:	TextBuilder.AddValue(LeafView.AsS64()); break;
 		}
 		break;
 	case ELeafType::IntU:
 		switch (LeafView.Leaf.Width)
 		{
-			case ELeafWidth::B8:	TextBuilder.AddLeafValue(LeafView.AsU8()); break;
-			case ELeafWidth::B16:	TextBuilder.AddLeafValue(LeafView.AsU16()); break;
-			case ELeafWidth::B32:	TextBuilder.AddLeafValue(LeafView.AsU32()); break;
-			case ELeafWidth::B64:	TextBuilder.AddLeafValue(LeafView.AsU64()); break;
+			case ELeafWidth::B8:	TextBuilder.AddValue(LeafView.AsU8()); break;
+			case ELeafWidth::B16:	TextBuilder.AddValue(LeafView.AsU16()); break;
+			case ELeafWidth::B32:	TextBuilder.AddValue(LeafView.AsU32()); break;
+			case ELeafWidth::B64:	TextBuilder.AddValue(LeafView.AsU64()); break;
 		}
 		break;
 	case ELeafType::Float:
 		if (LeafView.Leaf.Width == ELeafWidth::B32)
 		{
-			TextBuilder.AddLeafValue(LeafView.AsFloat());
+			TextBuilder.AddValue(LeafView.AsFloat());
 		}
 		else
 		{
 			check(LeafView.Leaf.Width == ELeafWidth::B64);
-			TextBuilder.AddLeafValue(LeafView.AsDouble());
+			TextBuilder.AddValue(LeafView.AsDouble());
 		}
 		break;
 	case ELeafType::Hex:
-		check(LeafView.Leaf.Type != ELeafType::Hex);
+		switch (LeafView.Leaf.Width)
+		{
+			case ELeafWidth::B8:	TextBuilder.AddValueHex(LeafView.AsHex8());  break;
+			case ELeafWidth::B16:	TextBuilder.AddValueHex(LeafView.AsHex16()); break;
+			case ELeafWidth::B32:	TextBuilder.AddValueHex(LeafView.AsHex32()); break;
+			case ELeafWidth::B64:	TextBuilder.AddValueHex(LeafView.AsHex64()); break;
+		}
 		break;
 	case ELeafType::Enum:
 		switch (LeafView.Leaf.Width)
 		{
-			case ELeafWidth::B8:	TextBuilder.AddLeafValue(LeafView.AsUnderlyingValue<uint8>()); break;
-			case ELeafWidth::B16:	TextBuilder.AddLeafValue(LeafView.AsUnderlyingValue<uint16>()); break;
-			case ELeafWidth::B32:	TextBuilder.AddLeafValue(LeafView.AsUnderlyingValue<uint32>()); break;
-			case ELeafWidth::B64:	TextBuilder.AddLeafValue(LeafView.AsUnderlyingValue<uint64>()); break;
+			case ELeafWidth::B8:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint8>());  break;
+			case ELeafWidth::B16:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint16>()); break;
+			case ELeafWidth::B32:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint32>()); break;
+			case ELeafWidth::B64:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint64>()); break;
 		}
 		break;
 	case ELeafType::Unicode:
 		switch (LeafView.Leaf.Width)
 		{
-			case ELeafWidth::B8:	TextBuilder.AddLeafValue(LeafView.AsChar8());	break;
-			case ELeafWidth::B16:	TextBuilder.AddLeafValue(LeafView.AsChar16());	break;
-			case ELeafWidth::B32:	TextBuilder.AddLeafValue(LeafView.AsChar32());	break;
+			case ELeafWidth::B8:	TextBuilder.AddValue(LeafView.AsChar8());	break;
+			case ELeafWidth::B16:	TextBuilder.AddValue(LeafView.AsChar16());	break;
+			case ELeafWidth::B32:	TextBuilder.AddValue(LeafView.AsChar32());	break;
 			case ELeafWidth::B64:	check(false);									break;
 		};
 	}
@@ -998,47 +1052,52 @@ void FMemberPrinter::PrintLeaves(FUnpackedLeafType Leaf, const FLeafRangeView& L
 	switch (Leaf.Type)
 	{
 	case ELeafType::Bool:
-		for (bool b : LeafRange.AsBools()) { TextBuilder.AddLeaf(b); } break;
+		for (bool b : LeafRange.AsBools()) { TextBuilder.AddItem(b); } break;
 	case ELeafType::IntS:
 		switch (Leaf.Width)
 		{
-			case ELeafWidth::B8:  for (const int8&  I : LeafRange.AsS8s())  { TextBuilder.AddLeaf(I); } break;
-			case ELeafWidth::B16: for (const int16& I : LeafRange.AsS16s()) { TextBuilder.AddLeaf(I); } break;
-			case ELeafWidth::B32: for (const int32& I : LeafRange.AsS32s()) { TextBuilder.AddLeaf(I); } break;
-			case ELeafWidth::B64: for (const int64& I : LeafRange.AsS64s()) { TextBuilder.AddLeaf(I); } break;
+			case ELeafWidth::B8:  for (const int8&  I : LeafRange.AsS8s())  { TextBuilder.AddItem(I); } break;
+			case ELeafWidth::B16: for (const int16& I : LeafRange.AsS16s()) { TextBuilder.AddItem(I); } break;
+			case ELeafWidth::B32: for (const int32& I : LeafRange.AsS32s()) { TextBuilder.AddItem(I); } break;
+			case ELeafWidth::B64: for (const int64& I : LeafRange.AsS64s()) { TextBuilder.AddItem(I); } break;
 		}
 		break;
 	case ELeafType::IntU:
 		switch (Leaf.Width)
 		{
-			case ELeafWidth::B8:  for (const uint8&  U : LeafRange.AsU8s())  { TextBuilder.AddLeaf(U); } break;
-			case ELeafWidth::B16: for (const uint16& U : LeafRange.AsU16s()) { TextBuilder.AddLeaf(U); } break;
-			case ELeafWidth::B32: for (const uint32& U : LeafRange.AsU32s()) { TextBuilder.AddLeaf(U); } break;
-			case ELeafWidth::B64: for (const uint64& U : LeafRange.AsU64s()) { TextBuilder.AddLeaf(U); } break;
+			case ELeafWidth::B8:  for (const uint8&  U : LeafRange.AsU8s())  { TextBuilder.AddItem(U); } break;
+			case ELeafWidth::B16: for (const uint16& U : LeafRange.AsU16s()) { TextBuilder.AddItem(U); } break;
+			case ELeafWidth::B32: for (const uint32& U : LeafRange.AsU32s()) { TextBuilder.AddItem(U); } break;
+			case ELeafWidth::B64: for (const uint64& U : LeafRange.AsU64s()) { TextBuilder.AddItem(U); } break;
 		}
 		break;
 	case ELeafType::Float:
 		if (Leaf.Width == ELeafWidth::B32)
 		{
-			for (const float& f : LeafRange.AsFloats()) { TextBuilder.AddLeaf(f); }
+			for (const float& f : LeafRange.AsFloats()) { TextBuilder.AddItem(f); }
 		}
 		else
 		{
 			check(Leaf.Width == ELeafWidth::B64);
-			for (const double& d : LeafRange.AsDoubles()) { TextBuilder.AddLeaf(d); }
+			for (const double& d : LeafRange.AsDoubles()) { TextBuilder.AddItem(d); }
 		}
 		break;
 	case ELeafType::Hex:
-		// PP-TEXT: Implement AddLeaf(Hex)
-		check(Leaf.Type != ELeafType::Hex);
+		switch (Leaf.Width)
+		{
+			case ELeafWidth::B8:  for (const uint8&  U : LeafRange.AsHex8s())  { TextBuilder.AddItemHex(U); } break;
+			case ELeafWidth::B16: for (const uint16& U : LeafRange.AsHex16s()) { TextBuilder.AddItemHex(U); } break;
+			case ELeafWidth::B32: for (const uint32& U : LeafRange.AsHex32s()) { TextBuilder.AddItemHex(U); } break;
+			case ELeafWidth::B64: for (const uint64& U : LeafRange.AsHex64s()) { TextBuilder.AddItemHex(U); } break;
+		}
 		break;
 	case ELeafType::Enum:
 		switch (Leaf.Width)
 		{
-			case ELeafWidth::B8:  for (const uint8&  U : LeafRange.AsUnderlyingValues<uint8>())  { TextBuilder.AddLeaf(U); } break;
-			case ELeafWidth::B16: for (const uint16& U : LeafRange.AsUnderlyingValues<uint16>()) { TextBuilder.AddLeaf(U); } break;
-			case ELeafWidth::B32: for (const uint32& U : LeafRange.AsUnderlyingValues<uint32>()) { TextBuilder.AddLeaf(U); } break;
-			case ELeafWidth::B64: for (const uint64& U : LeafRange.AsUnderlyingValues<uint64>()) { TextBuilder.AddLeaf(U); } break;
+			case ELeafWidth::B8:  for (const uint8&  U : LeafRange.AsUnderlyingValues<uint8>())  { TextBuilder.AddItem(U); } break;
+			case ELeafWidth::B16: for (const uint16& U : LeafRange.AsUnderlyingValues<uint16>()) { TextBuilder.AddItem(U); } break;
+			case ELeafWidth::B32: for (const uint32& U : LeafRange.AsUnderlyingValues<uint32>()) { TextBuilder.AddItem(U); } break;
+			case ELeafWidth::B64: for (const uint64& U : LeafRange.AsUnderlyingValues<uint64>()) { TextBuilder.AddItem(U); } break;
 		}
 		break;
 	case ELeafType::Unicode:
@@ -1160,11 +1219,11 @@ static void AddUnicodeRangeLeaf(FYamlBuilder& TextBuilder, FOptionalMemberId Id,
 	check(DstEnd - Dst == DstLen);
 	if (Id)
 	{
-		TextBuilder.AddLeafValue(FUtf8StringView(Dst, DstLen));
+		TextBuilder.AddValue(FUtf8StringView(Dst, DstLen));
 	}
 	else
 	{
-		TextBuilder.AddLeaf(FUtf8StringView(Dst, DstLen));
+		TextBuilder.AddItem(FUtf8StringView(Dst, DstLen));
 	}
 }
 
@@ -1174,7 +1233,7 @@ void FMemberPrinter::PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, FRangeType Ra
 
 	if (Id)
 	{
-		TextBuilder.AddLeafId(*FPrintId<128>(Ids, Id));
+		TextBuilder.AddId(*FPrintId<128>(Ids, Id));
 	}
 
 	const FLeafRangeView LeafRange = RangeView.AsLeaves();

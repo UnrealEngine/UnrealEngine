@@ -710,6 +710,77 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 		});
 	}
 
+	SECTION("Hex")
+	{
+		static constexpr std::initializer_list<const char*> MemberNames =  {"Hex8", "Hex16", "Hex32", "Hex64"};
+
+		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
+		{
+			FMemberSpec MemberTypes[] = {SpecHex8, SpecHex16, SpecHex32, SpecHex64};
+			FDeclId Id = Batch.DeclareStruct("Test", "Hex", MemberNames, MemberTypes, EMemberPresence::AllowSparse);
+
+			FMemberBuilder Misc, Mins, Maxs, Some;
+
+			Misc.AddHex(Batch.NameMember("Hex8"),	uint8(8));
+			Misc.AddHex(Batch.NameMember("Hex16"),	uint16(16));
+			Misc.AddHex(Batch.NameMember("Hex32"),	uint32(32));
+			Misc.AddHex(Batch.NameMember("Hex64"),	uint64(64));
+			
+			Mins.AddHex(Batch.NameMember("Hex8"),	std::numeric_limits< uint8>::min());
+			Mins.AddHex(Batch.NameMember("Hex16"),	std::numeric_limits<uint16>::min());
+			Mins.AddHex(Batch.NameMember("Hex32"),	std::numeric_limits<uint32>::min());
+			Mins.AddHex(Batch.NameMember("Hex64"),	std::numeric_limits<uint64>::min());
+
+			Maxs.AddHex(Batch.NameMember("Hex8"),	std::numeric_limits< uint8>::max());
+			Maxs.AddHex(Batch.NameMember("Hex16"),	std::numeric_limits<uint16>::max());
+			Maxs.AddHex(Batch.NameMember("Hex32"),	std::numeric_limits<uint32>::max());
+			Maxs.AddHex(Batch.NameMember("Hex64"),	std::numeric_limits<uint64>::max());
+
+			Some.AddHex(Batch.NameMember("Hex32"),	uint32(0));
+			
+			Batch.AddObject(Id, MoveTemp(Misc));
+			Batch.AddObject(Id, MoveTemp(Mins));
+			Batch.AddObject(Id, MoveTemp(Maxs));
+			Batch.AddObject(Id, MoveTemp(Some));
+		}, 
+		[](TConstArrayView<FStructView> Objects, const FTestNameReader& Names)
+		{
+			for (const FStructView& Object : Objects.Left(3))
+			{
+				FTestMemberReader Members(Object);
+				for (const char* MemberName : MemberNames)
+				{
+					CHECK(Members.HasMore());
+					CHECK(Names[Members.PeekName()] == MemberName);
+					CHECK(Members.PeekKind() == EMemberKind::Leaf);
+					(void)Members.GrabLeaf();
+				}
+			}
+			
+			FTestMemberReader Misc(Objects[0]);
+			CHECK(Misc.GrabLeaf().AsHex8()	== uint8(8));
+			CHECK(Misc.GrabLeaf().AsHex16()	== uint16(16));
+			CHECK(Misc.GrabLeaf().AsHex32()	== uint32(32));
+			CHECK(Misc.GrabLeaf().AsHex64()	== uint64(64));
+
+			FTestMemberReader Mins(Objects[1]);
+			CHECK(Mins.GrabLeaf().AsHex8()	== std::numeric_limits< uint8>::min());
+			CHECK(Mins.GrabLeaf().AsHex16()	== std::numeric_limits<uint16>::min());
+			CHECK(Mins.GrabLeaf().AsHex32()	== std::numeric_limits<uint32>::min());
+			CHECK(Mins.GrabLeaf().AsHex64()	== std::numeric_limits<uint64>::min());
+
+			FTestMemberReader Maxs(Objects[2]);
+			CHECK(Maxs.GrabLeaf().AsHex8()	== std::numeric_limits< uint8>::max());
+			CHECK(Maxs.GrabLeaf().AsHex16()	== std::numeric_limits<uint16>::max());
+			CHECK(Maxs.GrabLeaf().AsHex32()	== std::numeric_limits<uint32>::max());
+			CHECK(Maxs.GrabLeaf().AsHex64()	== std::numeric_limits<uint64>::max());
+
+			FTestMemberReader Some(Objects[3]);
+			CHECK(Names[Some.PeekName()] == "Hex32");
+			CHECK(Some.GrabLeaf().AsHex32() == 0);
+		});
+	}
+
 	SECTION("Unicode")
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
@@ -1039,10 +1110,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FEnumId Unused1	= Batch.DeclareEnum("Test", "Unused1", EEnumMode::Flat, ELeafWidth::B8, {"X"}, {0});
 			FEnumId Unused2	= Batch.DeclareEnum("Test", "Unused2", EEnumMode::Flat, ELeafWidth::B8, {"Y"}, {0});
 
-			static constexpr std::initializer_list<const char*> MemberNames = { "B0", "B1", "B8", "B9", "D0", "D3", "Hi", "E3", "E0" };
+			static constexpr std::initializer_list<const char*> MemberNames = { "B0", "B1", "B8", "B9", "D0", "D3", "H0", "E3", "E0", "Hi" };
 			FMemberSpec MemberTypes[] = {	S32Range(SpecBool), S32Range(SpecBool), S64Range(SpecBool), S64Range(SpecBool), 
-											S32Range(SpecF64), S32Range(SpecF64), S32Range(SpecUtf8), 
-											S32Range(Enum16(ABCD)), S32Range(Enum8(Unused1)) };
+											S32Range(SpecF64), S32Range(SpecF64),
+											S32Range(SpecHex16), S32Range(Enum16(ABCD)), S32Range(Enum8(Unused1)),
+											S32Range(SpecUtf8)};
 			FDeclId ObjectId = Batch.DeclareStruct("Test", "Object", MemberNames, MemberTypes, EMemberPresence::AllowSparse);
 		
 			FMemberBuilder Members;
@@ -1052,9 +1124,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Members.AddRange(Batch.NameMember("B9"), BuildLeafRange(Scratch, TConstArrayView<bool,int64>({true, false, true, false, true, false, true, false, true})));
 			Members.AddRange(Batch.NameMember("D0"), BuildLeafRange(Scratch, TConstArrayView<double>()));
 			Members.AddRange(Batch.NameMember("D3"), BuildLeafRange(Scratch, MakeArrayView({DBL_MIN, 0.0, DBL_MAX})));
-			Members.AddRange(Batch.NameMember("Hi"), BuildLeafRange(Scratch, MakeArrayView(u8"Hello!")));
+			Members.AddRange(Batch.NameMember("H0"), BuildHexRange(Scratch,  TConstArrayView<uint16>({0x00, 0x01, 0xEF, 0xFF})));
 			Members.AddRange(Batch.NameMember("E3"), BuildEnumRange(Scratch, ABCD, MakeArrayView({EABCD::B, EABCD::A, EABCD::D})));
 			Members.AddRange(Batch.NameMember("E0"), BuildEnumRange(Scratch, Unused1, TConstArrayView<EUnused1>()));
+			Members.AddRange(Batch.NameMember("Hi"), BuildLeafRange(Scratch, MakeArrayView(u8"Hello!")));
 
 			Batch.AddObject(ObjectId, MoveTemp(Members));
 		}, 
@@ -1069,19 +1142,21 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FLeafRangeView B9 = It.GrabRange().AsLeaves();
 			FLeafRangeView D0 = It.GrabRange().AsLeaves();
 			FLeafRangeView D3 = It.GrabRange().AsLeaves();
-			FLeafRangeView Hi = It.GrabRange().AsLeaves();
+			FLeafRangeView H0 = It.GrabRange().AsLeaves();
 			FLeafRangeView E3 = It.GrabRange().AsLeaves();
 			FLeafRangeView E0 = It.GrabRange().AsLeaves();
+			FLeafRangeView Hi = It.GrabRange().AsLeaves();
 			
 			CHECK(B0.Num() == 0);
-			CHECK(EqualItems(B1.AsBools(),	MakeArrayView({true})));
-			CHECK(EqualItems(B8.AsBools(),	MakeArrayView({false, true, false, true, false, true, false, true})));
-			CHECK(EqualItems(B9.AsBools(),	MakeArrayView({true, false, true, false, true, false, true, false, true})));
-			CHECK(EqualItems(D0.AsDoubles(), TConstArrayView<double>()));
-			CHECK(EqualItems(D3.AsDoubles(), MakeArrayView({DBL_MIN, 0.0, DBL_MAX})));
-			CHECK(EqualItems(Hi.AsUtf8(), u8"Hello!"));
-			CHECK(EqualItems(E3.As<EABCD>(), MakeArrayView({EABCD::B, EABCD::A, EABCD::D})));
-			CHECK(EqualItems(E0.As<EUnused1>(), TConstArrayView<EUnused1>()));
+			CHECK(EqualItems(B1.AsBools(),		MakeArrayView({true})));
+			CHECK(EqualItems(B8.AsBools(),		MakeArrayView({false, true, false, true, false, true, false, true})));
+			CHECK(EqualItems(B9.AsBools(),		MakeArrayView({true, false, true, false, true, false, true, false, true})));
+			CHECK(EqualItems(D0.AsDoubles(),	TConstArrayView<double>()));
+			CHECK(EqualItems(D3.AsDoubles(),	MakeArrayView({DBL_MIN, 0.0, DBL_MAX})));
+			CHECK(EqualItems(H0.AsHex16s(),		TConstArrayView<uint16>({0x00, 0x01, 0xEF, 0xFF})));
+			CHECK(EqualItems(E3.As<EABCD>(),	MakeArrayView({EABCD::B, EABCD::A, EABCD::D})));
+			CHECK(EqualItems(E0.As<EUnused1>(),	TConstArrayView<EUnused1>()));
+			CHECK(EqualItems(Hi.AsUtf8(),		u8"Hello!"));
 		});
 	}
 

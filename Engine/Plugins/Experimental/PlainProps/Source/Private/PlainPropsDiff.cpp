@@ -389,13 +389,17 @@ static bool DiffLeaves(FUnpackedLeafType Leaf, FLeafRangeView A, FLeafRangeView 
 		check(Leaf.Width == ELeafWidth::B64);
 		return DiffItems(A.AsDoubles(), B.AsDoubles(), OutIdx);
 	case ELeafType::Hex:
-		// PP-TEXT: Implement DiffItems(Hex)
-		check(Leaf.Type != ELeafType::Hex);
-		break;
+		switch (Leaf.Width)
+		{
+		case ELeafWidth::B8:  return DiffItems(A.AsHex8s(),  B.AsHex8s(),  OutIdx);
+		case ELeafWidth::B16: return DiffItems(A.AsHex16s(), B.AsHex16s(), OutIdx);
+		case ELeafWidth::B32: return DiffItems(A.AsHex32s(), B.AsHex32s(), OutIdx);
+		case ELeafWidth::B64: return DiffItems(A.AsHex64s(), B.AsHex64s(), OutIdx);
+		}
 	case ELeafType::Enum:
 		switch (Leaf.Width)
 		{
-		case ELeafWidth::B8:  return DiffItems(A.AsUnderlyingValues<uint8>(), B.AsUnderlyingValues<uint8>(), OutIdx);
+		case ELeafWidth::B8:  return DiffItems(A.AsUnderlyingValues<uint8>(),  B.AsUnderlyingValues<uint8>(),  OutIdx);
 		case ELeafWidth::B16: return DiffItems(A.AsUnderlyingValues<uint16>(), B.AsUnderlyingValues<uint16>(), OutIdx);
 		case ELeafWidth::B32: return DiffItems(A.AsUnderlyingValues<uint32>(), B.AsUnderlyingValues<uint32>(), OutIdx);
 		case ELeafWidth::B64: return DiffItems(A.AsUnderlyingValues<uint64>(), B.AsUnderlyingValues<uint64>(), OutIdx);

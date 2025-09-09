@@ -46,7 +46,6 @@ struct FCommonScopeIds
 {
 	explicit FCommonScopeIds(TIdIndexer<FSensitiveName>& Names);
 	
-	FScopeId					Core;
 	FScopeId					CoreUObject;
 	FScopeId					Engine; // Move out?
 };
@@ -265,14 +264,14 @@ template<> struct TCustomBind<::UE::FDynamicallyTypedValue> { using Type = UE::F
 template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FReferencePropertyBinding; };
 template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 
-// Temporary way to tie certain types to /Script/Core scope
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FIntPoint>>()		{ return UE::GUE.Scopes.Core; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FQuat>>()			{ return UE::GUE.Scopes.Core; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.Core; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector>>()			{ return UE::GUE.Scopes.Core; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector4>>()			{ return UE::GUE.Scopes.Core; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.Core; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.Core; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FLinearColor>>()		{ return UE::GUE.Scopes.Core; }
+// Temporary way to tie certain types to /Script/CoreUObject scope
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FIntPoint>>()		{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FQuat>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector4>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FLinearColor>>()		{ return UE::GUE.Scopes.CoreUObject; }
 
 }

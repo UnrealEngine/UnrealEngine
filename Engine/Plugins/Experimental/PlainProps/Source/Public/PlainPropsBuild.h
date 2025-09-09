@@ -151,6 +151,12 @@ FMemberSchema MakeLeafRangeSchema()
 	return MakeLeafRangeSchema<T>(RangeSizeOf(SizeType{}));
 }
 
+template<UnsignedIntegral T>
+FMemberSchema MakeHexRangeSchema(ESizeType MaxSize)
+{
+	return { FMemberType(MaxSize), FMemberType(ELeafType::Hex, ReflectArithmetic<T>.Width), 1, NoId, nullptr };
+}
+
 template<Enumeration T>
 FMemberSchema MakeEnumRangeSchema(FEnumId Id, ESizeType MaxSize)
 {
@@ -213,6 +219,18 @@ template<Arithmetic T, typename SizeType>
 [[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, TConstArrayView<T, SizeType> Values)
 {
 	return BuildLeafRange(Scratch, RangeSizeOf(SizeType{}), Values.GetData(), Values.Num());
+}
+
+template<UnsignedIntegral T, typename SizeType>
+[[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, TConstArrayView<T, SizeType> Values)
+{
+	return { MakeHexRangeSchema<T>(RangeSizeOf(SizeType{})), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+}
+
+template<UnsignedIntegral T>
+[[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, ESizeType SizeType, TConstArrayView<T> Values)
+{
+	return { MakeHexRangeSchema<T>(SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<Enumeration T, typename SizeType>

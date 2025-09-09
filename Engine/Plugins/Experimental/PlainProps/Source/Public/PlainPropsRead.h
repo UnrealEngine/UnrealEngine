@@ -215,6 +215,10 @@ struct FLeafView
 	FORCEINLINE uint64		AsU64() const		{ return As<uint64>(); }
 	FORCEINLINE double		AsDouble() const	{ return As<double>(); }
 	FORCEINLINE float		AsFloat() const		{ return As<float>(); }
+	FORCEINLINE uint8		AsHex8() const		{ return As<uint8,  {ELeafType::Hex, ELeafWidth::B8}>();  }
+	FORCEINLINE uint16		AsHex16() const		{ return As<uint16, {ELeafType::Hex, ELeafWidth::B16}>(); }
+	FORCEINLINE uint32		AsHex32() const		{ return As<uint32, {ELeafType::Hex, ELeafWidth::B32}>(); }
+	FORCEINLINE uint64		AsHex64() const		{ return As<uint64, {ELeafType::Hex, ELeafWidth::B64}>(); }
 	FORCEINLINE char8_t		AsChar8() const		{ return As<char8_t>(); }
 	FORCEINLINE char16_t	AsChar16() const	{ return As<char16_t>(); }
 	FORCEINLINE char32_t	AsChar32() const	{ return As<char32_t>(); }
@@ -505,6 +509,10 @@ public:
 	TRangeView<uint64>		AsU64s() const		{ return As<uint64>(); }
 	TRangeView<float>		AsFloats() const	{ return As<float>(); }
 	TRangeView<double>		AsDoubles() const	{ return As<double>(); }
+	TRangeView<uint8>		AsHex8s() const		{ return As<uint8,  {ELeafType::Hex, ELeafWidth::B8}>();  }
+	TRangeView<uint16>		AsHex16s() const	{ return As<uint16, {ELeafType::Hex, ELeafWidth::B16}>(); }
+	TRangeView<uint32>		AsHex32s() const	{ return As<uint32, {ELeafType::Hex, ELeafWidth::B32}>(); }
+	TRangeView<uint64>		AsHex64s() const	{ return As<uint64, {ELeafType::Hex, ELeafWidth::B64}>(); }
 	TRangeView<char8_t>		AsUtf8() const		{ return As<char8_t>(); }
 	TRangeView<char16_t>	AsUtf16() const		{ return As<char16_t>(); }
 	TRangeView<char32_t>	AsUtf32() const		{ return As<char32_t>(); }

@@ -250,8 +250,7 @@ const void* FDefaultStructs::Get(FBindId Id)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCommonScopeIds::FCommonScopeIds(TIdIndexer<FSensitiveName>& Names)
-: Core(						Names.MakeScope("/Script/Core"))
-, CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
+: CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
 , Engine(					Names.MakeScope("/Script/Engine"))
 {}
 
@@ -274,13 +273,13 @@ FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names)
 {}
 
 FCommonEnumIds::FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
-: PixelFormat(Names.IndexEnum({Scopes.Core, Names.MakeTypename("PixelFormat")}))
+: PixelFormat(Names.IndexEnum({Scopes.CoreUObject, Names.MakeTypename("PixelFormat")}))
 {}
 
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
-: Name(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Name")}))
-, Text(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Text")}))
-, Guid(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Guid")}))
+: Name(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Name")}))
+, Text(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Text")}))
+, Guid(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Guid")}))
 , FieldPath(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FieldPath")}))
 , SoftObjectPath(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("SoftObjectPath")}))
 , ClassPtr(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ClassPtr")}))
@@ -1908,7 +1907,7 @@ bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& 
 
 			// Temp comment: Fails for Lyra -loadmaps since FInstancedStruct is unbound,
 			//				 so all instanceed structs are considered equal
-			check(Binding.HasItem(B, PairA));
+			checkSlow(Binding.HasItem(B, PairA));
 		}
 	}
 
@@ -2236,9 +2235,9 @@ public:
 
 		// Index custom delta binding struct name
 		FBothType Param = Elem.IndexParameterName(GUE.Names);
-		FType BindType = FType{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
+		FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
 		FType DeclType = Param.IsLowered()
-						 ? FType{ GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
+						 ? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
 						 : BindType;
 		FBindId BindId = GUE.Names.IndexBindId(BindType);
 		FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
@@ -2592,8 +2591,8 @@ class FMapBindings
 			checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
 			FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
 			FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
-			FType BindType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, BindParams)) };
-			FType DeclType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, DeclParams)) };
+			FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, BindParams)) };
+			FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, DeclParams)) };
 			BothPair = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
 
 			FBindId PairId = Members.Pair.InnermostSchema.Get().AsStructBindId();
@@ -2617,7 +2616,7 @@ class FMapBindings
 
 			FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostSchema.Get().AsStruct()).Name.AsParametric();
 			TConstArrayView<FType> Params = GUE.Names.Resolve(PairTypename).GetParameters();
-			FType Type = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, Params)) };
+			FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, Params)) };
 			FDualStructId Dual{GUE.Names.IndexStruct(Type)};
 			BothPair = { Dual, Dual };
 		}
@@ -2733,8 +2732,8 @@ class FPairBindings
 		FBothType ValueParam = Pair.KV[1].IndexParameterName(GUE.Names);
 		FType BindParams[2] = { KeyParam.BindType, ValueParam.BindType };
 		FType DeclParams[2] = { KeyParam.DeclType, ValueParam.DeclType };
-		FType BindType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
-		FType DeclType = { GUE.Scopes.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
+		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
+		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
 		FBindId BindId = GUE.Names.IndexBindId(BindType);
 		FDeclId DeclId = GUE.Names.IndexDeclId(DeclType);
 

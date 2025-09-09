@@ -137,20 +137,30 @@ TOptional<ELeafWidth> Parse(FUtf8StringView String)
 template<Arithmetic T> 
 TOptional<T> Parse(FUtf8StringView String) requires (std::is_integral_v<T>)
 {
-	const char* first = reinterpret_cast<const char*>(String.GetData());
-	const char* last = first + String.Len();
+	const char* First = reinterpret_cast<const char*>(String.GetData());
+	const char* Last = First + String.Len();
 	T Out;
-	std::from_chars_result Result = std::from_chars(first, last, Out, 10);
+	std::from_chars_result Result = std::from_chars(First, Last, Out, 10);
+	return Result.ec == std::errc{} ? Out : TOptional<T>{ NullOpt };
+}
+
+template<UnsignedIntegral T> 
+TOptional<T> ParseHex(FUtf8StringView String)
+{
+	const char* First = reinterpret_cast<const char*>(String.GetData());
+	const char* Last = First + String.Len();
+	T Out;
+	std::from_chars_result Result = std::from_chars(First, Last, Out, 16);
 	return Result.ec == std::errc{} ? Out : TOptional<T>{ NullOpt };
 }
 
 template<Arithmetic T> 
 TOptional<T> Parse(FUtf8StringView String) requires (std::is_floating_point_v<T>)
 {
-	const char* first = reinterpret_cast<const char*>(String.GetData());
-	const char* last = first + String.Len();
+	const char* First = reinterpret_cast<const char*>(String.GetData());
+	const char* Last = First + String.Len();
 	T Out;
-	std::from_chars_result Result = std::from_chars(first, last, Out, std::chars_format::general);
+	std::from_chars_result Result = std::from_chars(First, Last, Out, std::chars_format::general);
 	return Result.ec == std::errc{} ? Out : TOptional<T>{ NullOpt };
 }
 
@@ -1373,7 +1383,7 @@ bool FMemberParser::ParseAll()
 	return true;
 }
 
-template<typename T>
+template<Arithmetic T>
 void AddMember(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
 {
 	if (TOptional<T> Value = Parse<T>(String))
@@ -1382,12 +1392,21 @@ void AddMember(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
 	}
 }
 
-template<typename T>
+template<UnsignedIntegral T>
 void AddEnum(FMemberBuilder& Members, FMemberId Id, FEnumId Enum, FUtf8StringView String)
 {
 	if (TOptional<T> Value = Parse<T>(String))
 	{
 		Members.AddEnum(Id, Enum, Value.GetValue());
+	}
+}
+
+template<UnsignedIntegral T>
+void AddHex(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
+{
+	if (TOptional<T> Value = ParseHex<T>(String))
+	{
+		Members.AddHex(Id, Value.GetValue());
 	}
 }
 
@@ -1456,7 +1475,13 @@ bool FMemberParser::ParseLeaf()
 			}
 			break;
 		case ELeafType::Hex:
-			check(Leaf.Type != ELeafType::Hex);
+			switch (Leaf.Width)
+			{
+				case ELeafWidth::B8:	AddHex<uint8 >(MemberBuilder, MemberId, String);	break;
+				case ELeafWidth::B16:	AddHex<uint16>(MemberBuilder, MemberId, String);	break;
+				case ELeafWidth::B32:	AddHex<uint32>(MemberBuilder, MemberId, String);	break;
+				case ELeafWidth::B64:	AddHex<uint64>(MemberBuilder, MemberId, String);	break;
+			}
 			break;
 		case ELeafType::Enum:
 			switch (Leaf.Width)
@@ -1619,7 +1644,7 @@ template<Arithmetic T>
 	return BuildLeafRange(Scratch, MaxSize, TConstArrayView<T>(Values));
 }
 
-template<Arithmetic T>
+template<UnsignedIntegral T>
 [[nodiscard]] static FTypedRange ParseEnumRange(
 	FScratchAllocator& Scratch,
 	FEnumId Enum,
@@ -1636,6 +1661,24 @@ template<Arithmetic T>
 		}
 	}
 	return BuildEnumRange(Scratch, Enum, MaxSize, TConstArrayView<T>(Values));
+}
+
+template<UnsignedIntegral T>
+[[nodiscard]] static FTypedRange ParseHexRange(
+	FScratchAllocator& Scratch,
+	ESizeType MaxSize,
+	FScopedTokenReader& RangeTokens)
+{
+	TArray<T, TInlineAllocator64<64>> Values;
+	while (RangeTokens.HasMore())
+	{
+		FToken Token = RangeTokens.GrabToken();
+		if (TOptional<T> Value = ParseHex<T>(Token.Value()))
+		{
+			Values.Add(Value.GetValue());
+		}
+	}
+	return BuildHexRange(Scratch, MaxSize, TConstArrayView<T>(Values));
 }
 
 FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens)
@@ -1681,8 +1724,13 @@ FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScoped
 			}
 			break;
 		case ELeafType::Hex:
-			// PP-TEXT: Implement ParseHexRange()
-			check(Leaf.Type != ELeafType::Hex);
+			switch (Leaf.Width)
+			{
+				case ELeafWidth::B8:	TypedRange = ParseHexRange<uint8 >(Scratch, NumType, RangeTokens); break;
+				case ELeafWidth::B16:	TypedRange = ParseHexRange<uint16>(Scratch, NumType, RangeTokens); break;
+				case ELeafWidth::B32:	TypedRange = ParseHexRange<uint32>(Scratch, NumType, RangeTokens); break;
+				case ELeafWidth::B64:	TypedRange = ParseHexRange<uint64>(Scratch, NumType, RangeTokens); break;
+			}
 			break;
 		case ELeafType::Enum:
 			switch (Leaf.Width)
@@ -1691,9 +1739,6 @@ FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScoped
 				case ELeafWidth::B16:	TypedRange = ParseEnumRange<uint16>(Scratch, Enum.Get(), NumType, RangeTokens); break;
 				case ELeafWidth::B32:	TypedRange = ParseEnumRange<uint32>(Scratch, Enum.Get(), NumType, RangeTokens); break;
 				case ELeafWidth::B64:	TypedRange = ParseEnumRange<uint64>(Scratch, Enum.Get(), NumType, RangeTokens); break;
-			}
-			{
-				FTypedRange Range = BuildEnumRange(Scratch, Enum.Get(), NumType, TConstArrayView<unsigned char>({'a', 'b'}));
 			}
 			break;
 		case ELeafType::Unicode:
