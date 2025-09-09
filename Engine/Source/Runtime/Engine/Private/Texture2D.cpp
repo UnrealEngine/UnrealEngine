@@ -1552,7 +1552,7 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 
 	TextureName = InOwner->GetFName();
 	PackageName = InOwner->GetOutermost()->GetFName();
-	FullNameHash = GetTypeHash(InOwner->GetName());
+	FullNameHash = GetTypeHash(InOwner->GetName().ToLower());
 
 	UTextureLODSettings* TextureLODSettings = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
 	Filter = (ESamplerFilter)TextureLODSettings->GetSamplerFilter(InOwner);
