@@ -102,7 +102,7 @@ public:
 	LANDSCAPEPATCH_API void SetPriority(double PriorityIn);
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API FGuid GetEditLayerGuid() const { return EditLayerGuid; }
+	FGuid GetEditLayerGuid() const { return EditLayerGuid; }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API void SetEditLayerGuid(const FGuid& GuidIn);
@@ -117,7 +117,7 @@ public:
 	LANDSCAPEPATCH_API FTransform GetLandscapeHeightmapCoordsToWorld() const;
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API ALandscape* GetLandscape() const { return Landscape.Get(); }
+	ALandscape* GetLandscape() const { return Landscape.Get(); }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API virtual void SetLandscape(ALandscape* NewLandscape);

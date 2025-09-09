@@ -215,7 +215,7 @@ public:
 	LANDSCAPE_API TBitArray<> BuildTargetLayerBitIndices(bool bInBitValue) const;
 
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API const FTargetLayerGroupsPerBlendingMethod& GetTargetLayerGroupsPerBlendingMethod() const { return TargetLayerGroupsPerBlendingMethod; }
+	const FTargetLayerGroupsPerBlendingMethod& GetTargetLayerGroupsPerBlendingMethod() const { return TargetLayerGroupsPerBlendingMethod; }
 
 	/** 
 	 * Return the target layer groups for the renderers performing the generic blend. This concerns only the blend methods that are applied per renderer

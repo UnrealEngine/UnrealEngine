@@ -19,7 +19,7 @@ struct VTaskGroup : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	COREUOBJECT_API static VTaskGroup& New(FAllocationContext Context)
+	static VTaskGroup& New(FAllocationContext Context)
 	{
 		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VTaskGroup))) VTaskGroup(Context);
 	}
@@ -34,7 +34,7 @@ struct VTaskGroup : VCell
 	COREUOBJECT_API bool RemoveTask(FAllocationContext Context, VTask& Task);
 
 private:
-	COREUOBJECT_API VTaskGroup(FAllocationContext Context)
+	VTaskGroup(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}

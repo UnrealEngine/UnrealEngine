@@ -4,6 +4,8 @@
 #include "Audio/Formats/InterchangeAudioFormatsPrivate.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeAudioTranslator_MP3)
+
 TArray<FString> UInterchangeAudioTranslator_MP3::GetSupportedFormats() const
 {
 	using namespace UE::Interchange::Audio;

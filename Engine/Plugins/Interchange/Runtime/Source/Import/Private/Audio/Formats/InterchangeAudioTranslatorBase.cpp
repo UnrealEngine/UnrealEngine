@@ -2,6 +2,8 @@
 #include "Audio/Formats/InterchangeAudioTranslatorBase.h"
 #include "InterchangeAudioSoundWaveNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeAudioTranslatorBase)
+
 #define LOCTEXT_NAMESPACE "InterchangeGenericAudioTranslator"
 
 TArray<FString> UInterchangeAudioTranslatorBase::GetSupportedFormats() const

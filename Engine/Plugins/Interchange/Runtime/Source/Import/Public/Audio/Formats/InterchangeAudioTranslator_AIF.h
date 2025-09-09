@@ -6,12 +6,12 @@
 
 #define UE_API INTERCHANGEIMPORT_API
 
-UCLASS(BlueprintType)
-class UE_API UInterchangeAudioTranslator_AIF : public UInterchangeAudioTranslatorBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeAudioTranslator_AIF : public UInterchangeAudioTranslatorBase
 {
 	GENERATED_BODY()
 public:
-	virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual TArray<FString> GetSupportedFormats() const override;
 };
 
 #undef UE_API

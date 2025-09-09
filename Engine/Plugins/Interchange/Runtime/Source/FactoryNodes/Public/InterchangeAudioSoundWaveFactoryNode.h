@@ -7,8 +7,8 @@
 
 #include "InterchangeAudioSoundWaveFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeAudioSoundWaveFactoryNode : public UInterchangeFactoryBaseNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeAudioSoundWaveFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 

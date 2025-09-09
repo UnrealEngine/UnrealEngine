@@ -3,6 +3,8 @@
 #include "Elements/Blueprint/PCGBlueprintPointProcessorSimpleElement.h"
 #include "Helpers/PCGAsync.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBlueprintPointProcessorSimpleElement)
+
 namespace PCGBlueprintPointProcessorSimpleElement
 {
 	constexpr int32 RunawayResetFrequency = 1024;

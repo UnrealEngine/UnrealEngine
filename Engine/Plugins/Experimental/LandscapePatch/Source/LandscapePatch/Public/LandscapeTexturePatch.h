@@ -317,7 +317,7 @@ public:
 	LANDSCAPEPATCH_API virtual UPARAM(DisplayName = "Success") bool GetInitResolutionFromLandscape(float ResolutionMultiplier, FVector2D& ResolutionOut) const;
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API float GetFalloff() const { return Falloff; }
+	float GetFalloff() const { return Falloff; }
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	void SetFalloff(float FalloffIn) 
@@ -330,7 +330,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API ELandscapeTexturePatchFalloffMode GetFalloffMode() const { return FalloffMode; }
+	ELandscapeTexturePatchFalloffMode GetFalloffMode() const { return FalloffMode; }
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	void SetFalloffMode(ELandscapeTexturePatchFalloffMode FalloffModeIn) 
@@ -343,7 +343,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API ELandscapeTexturePatchBlendMode GetBlendMode() const { return BlendMode; }
+	ELandscapeTexturePatchBlendMode GetBlendMode() const { return BlendMode; }
 
 	/**
 	 * Determines how the height patch is blended into the existing terrain.

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -34,10 +34,10 @@ public:
 
 protected:
 #if WITH_SERVER_CODE
-	UE_API virtual void GenerateServerSnapshot() {}
+	virtual void GenerateServerSnapshot() {}
 #endif
 
-	UE_API virtual void DrawWidget(const float DeltaTime) {}
+	virtual void DrawWidget(const float DeltaTime) {}
 
 	UE_API virtual void StartWidget();
 	UE_API virtual void StopWidget();

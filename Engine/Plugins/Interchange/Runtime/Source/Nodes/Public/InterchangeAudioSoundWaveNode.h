@@ -18,13 +18,13 @@ namespace UE::Interchange
 	};
 }
 
-UCLASS(BlueprintType)
-class UE_API UInterchangeAudioSoundWaveNode : public UInterchangeBaseNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeAudioSoundWaveNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	static UInterchangeAudioSoundWaveNode* Create(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName);
+	static UE_API UInterchangeAudioSoundWaveNode* Create(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName);
 
 	virtual FString GetTypeName() const override
 	{
@@ -36,9 +36,9 @@ public:
 		return TEXT("SoundWaves") + FString(HierarchySeparator) + NodeName;
 	}
 
-	const TOptional<FString> GetPayloadKey() const;
+	UE_API const TOptional<FString> GetPayloadKey() const;
 
-	void SetPayloadKey(const FString& PayloadKey);
+	UE_API void SetPayloadKey(const FString& PayloadKey);
 	
 };
 

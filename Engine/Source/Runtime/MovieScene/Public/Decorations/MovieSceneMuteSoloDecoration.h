@@ -23,11 +23,11 @@ public:
 
 	GENERATED_BODY()
 
-	UE_API void SetMuted(bool bMuted) { MuteSoloData.bMuted = bMuted; }
-	UE_API bool IsMuted() const { return MuteSoloData.bMuted; }
+	void SetMuted(bool bMuted) { MuteSoloData.bMuted = bMuted; }
+	bool IsMuted() const { return MuteSoloData.bMuted; }
 
-	UE_API void SetSoloed(bool bSoloed) { MuteSoloData.bSoloed = bSoloed; }
-	UE_API bool IsSoloed() const { return MuteSoloData.bSoloed; }
+	void SetSoloed(bool bSoloed) { MuteSoloData.bSoloed = bSoloed; }
+	bool IsSoloed() const { return MuteSoloData.bSoloed; }
 
 private:
     FMovieSceneMuteSoloData MuteSoloData;

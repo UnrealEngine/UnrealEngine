@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -19,7 +19,7 @@ public:
 protected:
 	UE_API virtual void DrawWidget(const float DeltaTime) override;
 
-	UE_API virtual void DrawContent(const float DeltaTime) {};
+	virtual void DrawContent(const float DeltaTime) {};
 
 	FName WindowName;
 	FString WindowTitle;

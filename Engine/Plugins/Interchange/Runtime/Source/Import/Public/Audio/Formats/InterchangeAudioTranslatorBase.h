@@ -9,8 +9,8 @@
 
 class UInterchangeAudioSoundWaveNode;
 
-UCLASS(BlueprintType, Abstract)
-class UE_API UInterchangeAudioTranslatorBase
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UInterchangeAudioTranslatorBase
 	: public UInterchangeTranslatorBase
 	, public IInterchangeAudioPayloadInterface
 {
@@ -18,16 +18,16 @@ class UE_API UInterchangeAudioTranslatorBase
 
 public:
 	/** Begin UInterchangeTranslatorBase API */
-	virtual TArray<FString> GetSupportedFormats() const override;
-	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
-	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
+	UE_API virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
+	UE_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 	/** End UInterchangeTranslatorBase API */
 protected:
-	virtual UInterchangeAudioSoundWaveNode* Translate_Internal(UInterchangeBaseNodeContainer& BaseNodeContainer) const;
+	UE_API virtual UInterchangeAudioSoundWaveNode* Translate_Internal(UInterchangeBaseNodeContainer& BaseNodeContainer) const;
 
 protected:
-	void LogError(FText&& ErrorText)  const;
-	void LogWarning(FText&& WarningText) const;
+	UE_API void LogError(FText&& ErrorText)  const;
+	UE_API void LogWarning(FText&& WarningText) const;
 };
 
 #undef UE_API

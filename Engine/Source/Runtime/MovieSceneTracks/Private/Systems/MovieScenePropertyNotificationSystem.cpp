@@ -8,6 +8,8 @@
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "MovieSceneTracksComponentTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScenePropertyNotificationSystem)
+
 namespace UE::MovieScene
 {
 

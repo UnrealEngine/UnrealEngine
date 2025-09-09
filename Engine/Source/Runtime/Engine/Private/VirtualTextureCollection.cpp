@@ -23,6 +23,8 @@
 #include "VT/CopyCompressShader.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VirtualTextureCollection)
+
 #define LOCTEXT_NAMESPACE "UVirtualTextureCollection"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVirtualTextureCollection, Log, All);

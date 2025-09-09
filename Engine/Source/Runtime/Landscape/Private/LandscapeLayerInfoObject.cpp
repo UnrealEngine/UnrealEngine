@@ -10,6 +10,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeLayerInfoObject)
+
 
 ULandscapeLayerInfoObject::ULandscapeLayerInfoObject(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
