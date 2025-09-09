@@ -29,7 +29,7 @@ void FCurveEditorSelection::Clear()
 	if (!bIsAlreadyEmpty)
 	{
 		CurveToSelectedKeys.Reset();
-		++SerialNumber;
+		PostChangesMade();
 	}
 }
 
@@ -48,6 +48,14 @@ void FCurveEditorSelection::AddInternal(
 	{
 		SelectedKeys.Add(Key, PointType);
 	}
+	
+	PostChangesMade();
+}
+
+void FCurveEditorSelection::PostChangesMade()
+{
+	++SerialNumber;
+	OnSelectionChangedBroadcaster.Broadcast();
 }
 
 const FKeyHandleSet* FCurveEditorSelection::FindForCurve(FCurveModelID InCurveID) const
@@ -77,6 +85,21 @@ bool FCurveEditorSelection::Contains(FCurveModelID CurveID, FKeyHandle KeyHandle
 	return SelectedKeys && SelectedKeys->Contains(KeyHandle, PointType);
 }
 
+void FCurveEditorSelection::IncrementOnSelectionChangedSuppressionCount()
+{
+	OnSelectionChangedBroadcaster.IncrementSuppressionCount();
+}
+
+void FCurveEditorSelection::DecrementOnSelectionChangedSuppressionCount()
+{
+	OnSelectionChangedBroadcaster.DecrementSuppressionCount();
+}
+
+FSimpleMulticastDelegate& FCurveEditorSelection::OnSelectionChanged()
+{
+	return OnSelectionChangedBroadcaster.OnChanged();
+}
+
 void FCurveEditorSelection::Add(FCurvePointHandle InHandle)
 {
 	Add(InHandle.CurveID, InHandle.PointType, InHandle.KeyHandle);
@@ -99,8 +122,6 @@ void FCurveEditorSelection::Add(FCurveModelID CurveID, ECurvePointType PointType
 			AddInternal(CurveID, PointType, Keys, bIncrementSerialNumber);
 		}
 	}
-
-	++SerialNumber;
 }
 
 void FCurveEditorSelection::Toggle(FCurvePointHandle InHandle)
@@ -127,9 +148,9 @@ void FCurveEditorSelection::Toggle(FCurveModelID CurveID, ECurvePointType PointT
 		{
 			CurveToSelectedKeys.Remove(CurveID);
 		}
+		
+		PostChangesMade();
 	}
-
-	++SerialNumber;
 }
 
 void FCurveEditorSelection::Remove(FCurvePointHandle InHandle)
@@ -151,15 +172,15 @@ void FCurveEditorSelection::Remove(FCurveModelID CurveID, ECurvePointType PointT
 		{
 			SelectedKeys.Remove(Key, PointType);
 		}
+		
+		PostChangesMade();
 	}
-
-	++SerialNumber;
 }
 
 void FCurveEditorSelection::Remove(FCurveModelID InCurveID)
 {
 	CurveToSelectedKeys.Remove(InCurveID);
-	++SerialNumber;
+	PostChangesMade();
 }
 
 void FKeyHandleSet::Add(FKeyHandle Handle, ECurvePointType PointType)

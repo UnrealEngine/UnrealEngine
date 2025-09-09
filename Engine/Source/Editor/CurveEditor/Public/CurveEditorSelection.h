@@ -12,6 +12,7 @@
 #include "Curves/KeyHandle.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/Optional.h"
+#include "Misc/SuppressibleEventBroadcaster.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API CURVEEDITOR_API
@@ -19,6 +20,8 @@
 class FCurveEditor;
 namespace UE::CurveEditor::KeySelection { class FAddInternal; }
 namespace UE::CurveEditor::KeySelection { class FSetSerialNumber; }
+namespace UE::CurveEditor::KeySelection { class FIncrementOnSelectionChangedSuppressionCount; }
+namespace UE::CurveEditor::KeySelection { class FDecrementOnSelectionChangedSuppressionCount; }
 
 struct FCurvePointHandle;
 
@@ -91,6 +94,8 @@ struct FCurveEditorSelection
 {
 	friend UE::CurveEditor::KeySelection::FAddInternal;
 	friend UE::CurveEditor::KeySelection::FSetSerialNumber;
+	friend UE::CurveEditor::KeySelection::FIncrementOnSelectionChangedSuppressionCount;
+	friend UE::CurveEditor::KeySelection::FDecrementOnSelectionChangedSuppressionCount;
 	
 	/**
 	 * Default constructor
@@ -137,6 +142,9 @@ struct FCurveEditorSelection
 	 * Check whether the specified handle and curve ID is contained in this selection.
 	 */
 	UE_API bool Contains(FCurveModelID CurveID, FKeyHandle KeyHandle, ECurvePointType PointType) const;
+
+	/** Invoked when the selection changes. */
+	UE_API FSimpleMulticastDelegate& OnSelectionChanged();
 
 public:
 
@@ -213,9 +221,20 @@ private:
 
 	/** A map of selected handles stored by curve ID */
 	TMap<FCurveModelID, FKeyHandleSet> CurveToSelectedKeys;
+
+	/** Invoked when the selection changes. */
+	UE::CurveEditor::FSuppressibleEventBroadcaster OnSelectionChangedBroadcaster;
+
+	/** Prevents OnSelectionChanged from being Broadcast until a matching call to DecrementOnSelectionChangedSuppressionCount is made. */
+	void IncrementOnSelectionChangedSuppressionCount();
+	/** Allows OnSelectionChanged to be Broadcast if the counter reaches 0. Invokes OnSelectionChanged if a change has been made since. */
+	void DecrementOnSelectionChangedSuppressionCount();
 	
 	/** Adds the specified key handles from the selection without validating whether CurveId and Keys exists in the owning curve editor. */
-	UE_API void AddInternal(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys, bool bIncrementSerialNumber = true);
+	void AddInternal(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys, bool bIncrementSerialNumber = true);
+
+	/** Shared logic after some changes have been made. */
+	void PostChangesMade();
 };
 
 #undef UE_API
