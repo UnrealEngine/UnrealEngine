@@ -901,6 +901,11 @@ public:
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetMaterials() or USkeletalMesh::SetMaterials().")
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaterials, BlueprintSetter = SetMaterials, transient, duplicatetransient, Category=SkeletalMesh)
 	TArray<FSkeletalMaterial> Materials;
+
+	TArray<FSkeletalMaterialMinimalInfo> SkeletalMaterialsInfoCache;
+	mutable FCriticalSection MaterialsInfoCriticalSection;
+	ENGINE_API void UpdateSkeletalMaterialsInfoCache(const TArray<FSkeletalMaterial>& InMaterials);
+	ENGINE_API const FString ExportSkeletalMaterialsInfo() const;
 	
 	static FName GetMaterialsMemberName()
 	{
@@ -908,6 +913,14 @@ public:
 		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, Materials);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	const TArray<FSkeletalMaterialMinimalInfo> GetCopyOfSkeletalMaterialsInfo() const
+	{
+		FScopeLock Lock(&MaterialsInfoCriticalSection);
+		return SkeletalMaterialsInfoCache;
+	}
+
+	ENGINE_API static const TArray<FSkeletalMaterialMinimalInfo> ImportSkeletalMaterialsInfo(const FString& InData);
 
 	/** USkinnedAsset interface. */
 	virtual TArray<FSkeletalMaterial>& GetMaterials() override

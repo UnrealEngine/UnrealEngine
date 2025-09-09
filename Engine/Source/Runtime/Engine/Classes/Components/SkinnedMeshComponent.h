@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ActorSkinnedMeshComponentInterface.h"
 #include "GPUSkinPublicDefs.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -271,6 +272,19 @@ private:
 	UE_DEPRECATED(5.1, "This property isn't deprecated, but getter and setter must be used instead in order to preserve backward compatibility with the SkeletalMesh pointer.")
 	UPROPERTY(BlueprintGetter = GetSkinnedAsset, Category = "Mesh")
 	TObjectPtr<class USkinnedAsset> SkinnedAsset;
+
+#if WITH_EDITOR
+	/** Used to track down when SkinnedAsset has been modified for notification purpose */
+	USkinnedAsset* KnownSkinnedAsset = nullptr;
+#endif
+
+#if WITH_EDITOR
+	/** Called when the SkinnedAsset property gets overwritten without us knowing about it */
+	ENGINE_API void OutdatedKnownSkinnedAssetDetected() const;
+#endif
+
+protected:
+	ENGINE_API void NotifyIfSkinnedAssetChanged();
 
 public:
 	ENGINE_API USkinnedMeshComponent(FVTableHelper& Helper);
@@ -1238,16 +1252,23 @@ public:
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void PostApplyToComponent() override;
+	ENGINE_API virtual void PostReinitProperties() override;
+	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	ENGINE_API virtual FString GetDetailedInfoInternal() const override;
 #if WITH_EDITOR
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void PostEditUndo() override;
+	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	ENGINE_API virtual void PostEditImport() override;
 	ENGINE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 protected:
 	//~ Begin UActorComponent Interface
+	ENGINE_API virtual void InitializeComponent() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void BeginPlay() override;
@@ -1258,6 +1279,9 @@ protected:
 	ENGINE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 	ENGINE_API virtual UObject const* AdditionalStatObject() const override;
 	//~ End UActorComponent Interface
+
+public:
+	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(SkinnedMeshComponent)
 
 public:
 	//~ Begin USceneComponent Interface

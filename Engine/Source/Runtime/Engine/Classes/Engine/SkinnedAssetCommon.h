@@ -450,3 +450,16 @@ struct FSkeletalMaterial
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletalMesh)
 	TObjectPtr<UMaterialInterface> 	OverlayMaterialInterface;
 };
+
+USTRUCT()
+struct FSkeletalMaterialMinimalInfo
+{
+	GENERATED_BODY()
+
+	FSkeletalMaterialMinimalInfo(FName InMaterialSlotName = NAME_None, FString InMaterialObjectPath = FString())
+		: MaterialSlotName(InMaterialSlotName), MaterialObjectPath(InMaterialObjectPath)
+	{}
+
+	FName MaterialSlotName;
+	FString MaterialObjectPath;
+};

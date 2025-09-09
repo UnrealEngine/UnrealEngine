@@ -672,11 +672,66 @@ FSkeletalMeshOptimizationSettings USkeletalMesh::GetReductionSettings(int32 LODI
 
 #endif
 
+void USkeletalMesh::UpdateSkeletalMaterialsInfoCache(const TArray<FSkeletalMaterial>& InMaterials)
+{
+	FScopeLock Lock(&MaterialsInfoCriticalSection);
+	SkeletalMaterialsInfoCache.Reset();
+	for (int32 Index = 0; Index < InMaterials.Num(); Index++)
+	{
+		FName MaterialSlotName = InMaterials[Index].MaterialSlotName;
+		FString MaterialObjectPath = InMaterials[Index].MaterialInterface ? InMaterials[Index].MaterialInterface->GetPathName() : FString();
+		SkeletalMaterialsInfoCache.Add(FSkeletalMaterialMinimalInfo(MaterialSlotName, MaterialObjectPath));
+	}
+}
+
+#define MATERIAL_SLOT_DELIMITER TEXT(">")
+#define MATERIAL_SLOT_PAIR_DELIMITER TEXT(",")
+
+const FString USkeletalMesh::ExportSkeletalMaterialsInfo() const
+{
+	FScopeLock Lock(&MaterialsInfoCriticalSection);
+	FString OutText;
+	for (const FSkeletalMaterialMinimalInfo& Slot : SkeletalMaterialsInfoCache)
+	{
+		OutText += Slot.MaterialSlotName.ToString();
+		OutText += MATERIAL_SLOT_PAIR_DELIMITER;
+		OutText += FString::Printf(TEXT("\'%s\'"), *Slot.MaterialObjectPath);  // Add quotes so object path is recognized during asset header patching
+		OutText += MATERIAL_SLOT_DELIMITER;
+	}
+	return OutText;
+}
+
+const TArray<FSkeletalMaterialMinimalInfo> USkeletalMesh::ImportSkeletalMaterialsInfo(const FString& InData)
+{
+	TArray<FSkeletalMaterialMinimalInfo> OutArray;
+	if (!InData.IsEmpty())
+	{
+		TArray<FString> Slot;
+		const int32 NumPairs = InData.ParseIntoArray(Slot, MATERIAL_SLOT_DELIMITER, true);
+		for (int32 Index = 0; Index < NumPairs; Index++)
+		{
+			TArray<FString> Pair;
+			int32 NumEntries = Slot[Index].ParseIntoArray(Pair, MATERIAL_SLOT_PAIR_DELIMITER, true);
+			if (NumEntries == 2)
+			{
+				// Remove quotes
+				Pair[1].RemoveFromStart(TEXT("\'"));
+				Pair[1].RemoveFromEnd(TEXT("\'"));
+
+				OutArray.Add(FSkeletalMaterialMinimalInfo(FName(Pair[0]), Pair[1]));
+			}
+		}
+	}
+	return OutArray;
+}
+
+
 void USkeletalMesh::SetMaterials(const TArray<FSkeletalMaterial>& InMaterials)
 {
 	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::Materials);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Materials = InMaterials;
+	UpdateSkeletalMaterialsInfoCache(Materials);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -1468,16 +1523,7 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 	if (bHasToReregisterComponent)
 	{
-		TArray<UActorComponent*> ComponentsToReregister;
-		for(TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-		{
-			USkeletalMeshComponent* MeshComponent = *It;
-			if(MeshComponent && !MeshComponent->IsTemplate() && MeshComponent->GetSkeletalMeshAsset() == this)
-			{
-				ComponentsToReregister.Add(*It);
-			}
-		}
-		FMultiComponentReregisterContext ReregisterContext(ComponentsToReregister);
+		FScopedSkeletalMeshReregisterContexts ReregisterContext(this);
 	}
 
 	// Those are already handled by the Build method, no need to process those if Build() has been called.
@@ -1523,6 +1569,8 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			Datum->PostEditChangeOwner(PropertyChangedEvent);
 		}
 	}
+
+	UpdateSkeletalMaterialsInfoCache(GetMaterials());
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
@@ -1570,15 +1618,9 @@ void USkeletalMesh::PostEditUndo()
 	check(IsInGameThread());
 
 	Super::PostEditUndo();
-	for( TObjectIterator<USkeletalMeshComponent> It; It; ++It )
+	
 	{
-		USkeletalMeshComponent* MeshComponent = *It;
-		if( MeshComponent && 
-			!MeshComponent->IsTemplate() &&
-			MeshComponent->GetSkeletalMeshAsset() == this )
-		{
-			FComponentReregisterContext Context(MeshComponent);
-		}
+		FScopedSkeletalMeshReregisterContexts ReregisterContext(this);
 	}
 
 	// ensure that morph targets belong to this skeletal mesh
@@ -2209,6 +2251,11 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 		}
 	}
 #endif //WITH_EDITOR
+
+	if (Ar.IsLoading())
+	{
+		UpdateSkeletalMaterialsInfoCache(GetMaterials());
+	}
 }
 
 #if WITH_EDITORONLY_DATA
@@ -4465,6 +4512,7 @@ void USkeletalMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	Context.AddTag(FAssetRegistryTag("SkinWeightProfiles", FString::FromInt(GetSkinWeightProfiles().Num()), FAssetRegistryTag::TT_Numerical));
 	Context.AddTag(FAssetRegistryTag("EstTotalCompressedSize", FString::Printf(TEXT("%llu"), EstimatedCompressedSize), FAssetRegistryTag::TT_Numerical, FAssetRegistryTag::TD_Memory));
 	Context.AddTag(FAssetRegistryTag("EstNaniteCompressedSize", FString::Printf(TEXT("%llu"), EstimatedNaniteCompressedSize), FAssetRegistryTag::TT_Numerical, FAssetRegistryTag::TD_Memory));
+	Context.AddTag(FAssetRegistryTag(GetMaterialsMemberName(), ExportSkeletalMaterialsInfo(), FAssetRegistryTag::TT_Hidden));
 
 #if WITH_EDITORONLY_DATA
 	if (GetAssetImportData())
