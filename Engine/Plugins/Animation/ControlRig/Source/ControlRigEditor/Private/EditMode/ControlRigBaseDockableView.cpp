@@ -18,7 +18,7 @@ FControlRigBaseDockableView::FControlRigBaseDockableView()
 
 FControlRigBaseDockableView::~FControlRigBaseDockableView()
 {
-	if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
+	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
 		EditMode->OnControlRigAddedOrRemoved().RemoveAll(this);
 		EditMode->OnControlRigSelected().RemoveAll(this);
@@ -29,7 +29,7 @@ FControlRigBaseDockableView::~FControlRigBaseDockableView()
 TArray<UControlRig*> FControlRigBaseDockableView::GetControlRigs()  const
 {
 	TArray<UControlRig*> ControlRigs;
-	if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
+	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
 		ControlRigs = EditMode->GetControlRigsArray(false);
 	}
@@ -38,9 +38,8 @@ TArray<UControlRig*> FControlRigBaseDockableView::GetControlRigs()  const
 
 void FControlRigBaseDockableView::SetEditMode(FControlRigEditMode& InEditMode)
 {
-
 	ModeTools = InEditMode.GetModeManager();
-	if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
+	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
 		EditMode->OnControlRigAddedOrRemoved().RemoveAll(this);
 		EditMode->OnControlRigAddedOrRemoved().AddRaw(this, &FControlRigBaseDockableView::HandleControlAdded);
@@ -82,12 +81,17 @@ void FControlRigBaseDockableView::HandlElementSelected(UControlRig* ControlRig, 
 
 FControlRigEditMode* FControlRigBaseDockableView::GetEditMode() const
 {
-	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* EditMode = ModeTools ? static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName)) : nullptr;
 	return EditMode;
 }
 
 ISequencer* FControlRigBaseDockableView::GetSequencer() const
 {
+	if (!ModeTools)
+	{
+		return nullptr;
+	}
+	
 	if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
 	{
 		TWeakPtr<ISequencer> Sequencer = EditMode->GetWeakSequencer();
