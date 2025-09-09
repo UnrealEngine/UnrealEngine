@@ -79,14 +79,32 @@ public:
 			return MeshRenderState.GetMaterial(InteractionState);
 		}
 
+		// Returns the mesh material based on the current interaction state.
+		const UMaterialInterface* GetCurrentMaterial() const
+		{
+			return MeshRenderState.GetMaterial(InteractionState);
+		}
+
 		// Returns the mesh vertex color based on the current interaction state.
 		FLinearColor GetCurrentVertexColor()
 		{
 			return MeshRenderState.GetVertexColor(InteractionState);
 		}
 
+		// Returns the mesh vertex color based on the current interaction state.
+		FLinearColor GetCurrentVertexColor() const
+		{
+			return MeshRenderState.GetVertexColor(InteractionState);
+		}
+
 		// Returns the line color based on the current interaction state.
 		FLinearColor GetCurrentLineColor()
+		{
+			return LineRenderState.GetLineColor(InteractionState);
+		}
+
+		// Returns the line color based on the current interaction state.
+		FLinearColor GetCurrentLineColor() const
 		{
 			return LineRenderState.GetLineColor(InteractionState);
 		}
