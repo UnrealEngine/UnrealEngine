@@ -88,8 +88,12 @@ enum class EDaySequenceModifierUserBlendPolicy : uint8
 	 * Editor-only tickable class that allows us to enable trigger volume previews based on
 	 * persepective camera position in the level viewport.
 	 */
-	struct FDaySequenceModifierComponentTickableBase : FTickableGameObject
+	struct FDaySequenceModifierComponentTickableBase : public FTickableGameObject
 	{
+		FDaySequenceModifierComponentTickableBase()
+			: FTickableGameObject(ETickableTickType::Never)
+		{}
+
 		virtual void UpdateEditorPreview(float DeltaTime)
 		{}
 
