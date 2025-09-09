@@ -14,6 +14,7 @@ double UPCGSchedulingPolicyDistanceAndDirection::CalculatePriority(const IPCGGen
 	check(InGenSource);
 
 	double Priority = 0.0;
+	double MaxPriority = 0.0;
 
 	if (bUseDistance || bUseDirection)
 	{
@@ -31,9 +32,14 @@ double UPCGSchedulingPolicyDistanceAndDirection::CalculatePriority(const IPCGGen
 
 			if (bUseDistance)
 			{
-				const double MaxRadius = 2.0 * PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::GridMax);
-				const double Distance = 1.0 - FMath::Clamp(GenSourceToComponent.Length() / MaxRadius, 0.0, 1.0);
-				Priority += Distance * FMath::Clamp(DistanceWeight, 0.0f, 1.0f);
+				// Normalize via grid size so that priority calculations are well behaved across different grid sizes.
+				const double GridSize = FMath::Max(GenerationBounds.GetSize().X, GenerationBounds.GetSize().Y);
+				const double DistInCells = GenSourceToComponent.Length() / GridSize;
+				// No major significance of reciprocal choice here, just a weight curve that is monotonic and always in [0, 1].
+				const double DistPriority = 1.0 / FMath::Max(DistInCells, 1.0);
+
+				Priority += DistPriority;
+				MaxPriority += 1.0;
 			}
 
 			if (bUseDirection)
@@ -42,15 +48,21 @@ double UPCGSchedulingPolicyDistanceAndDirection::CalculatePriority(const IPCGGen
 
 				if ((GenSourceDirectionOptional.IsSet()))
 				{
+					// Directional weight is simply dot product scaled to [0, 1], then weighted by user.
 					const double DirectionDotProd = FVector::DotProduct(GenSourceToComponent.GetSafeNormal(), GenSourceDirectionOptional.GetValue());
-					Priority += DirectionDotProd * FMath::Clamp(DirectionWeight, 0.0f, 1.0f);
+					Priority += DirectionWeight * FMath::Lerp(0.5, 1.0, DirectionDotProd);
+					MaxPriority += DirectionWeight;
 				}
 			}
 		}
 	}
 
-	// Remap range from [-1, 2] to [0, 1].
-	Priority = (Priority + 1.0) / 3.0;
+	// Normalize.
+	if (MaxPriority > 0.0)
+	{
+		Priority /= MaxPriority;
+	}
+
 	ensure(Priority >= 0.0 && Priority <= 1.0);
 
 	return Priority;
@@ -133,7 +145,6 @@ bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGScheduling
 	if (const UPCGSchedulingPolicyDistanceAndDirection* Other = Cast<UPCGSchedulingPolicyDistanceAndDirection>(OtherSchedulingPolicy))
 	{
 		return bUseDistance == Other->bUseDistance
-			&& DistanceWeight == Other->DistanceWeight
 			&& bUseDirection == Other->bUseDirection
 			&& DirectionWeight == Other->DirectionWeight
 			&& bUseFrustumCulling == Other->bUseFrustumCulling
