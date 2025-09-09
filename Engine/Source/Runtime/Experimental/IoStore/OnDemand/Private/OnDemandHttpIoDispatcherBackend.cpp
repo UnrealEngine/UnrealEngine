@@ -282,6 +282,12 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 
 	if (bDecoded)
 	{
+		if (!HttpResponse.IsCached())
+		{
+			FIoStatus Status = FHttpIoDispatcher::CacheResponse(HttpResponse);
+			UE_CLOG(!Status.IsOk(), LogHttpIoDispatcher, Error, TEXT("Put HTTP cache failed, reason '%s'"), *Status.ToString());
+		}
+
 		Stats.OnIoRequestComplete(DispatcherRequest.GetBuffer().GetSize(), DurationMs);
 	}
 	else if (bCancelled)
@@ -292,9 +298,15 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 	{
 		DispatcherRequest.SetFailed();
 		Stats.OnIoRequestError();
+
 		if (HttpResponse.IsCached())
 		{
 			Stats.OnCacheDecodeError();
+
+			if (FIoStatus Status = FHttpIoDispatcher::EvictFromCache(HttpResponse); !Status.IsOk())
+			{
+				UE_LOG(LogHttpIoDispatcher, Error, TEXT("Evict HTTP cache failed, reason '%s'"), *Status.ToString());
+			}
 		}
 		else
 		{
