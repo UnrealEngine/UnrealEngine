@@ -169,7 +169,7 @@ public:
 	static EXTERNALRPCREGISTRY_API const FRpcConfig& GetRpcConfig();
 	EXTERNALRPCREGISTRY_API ~UExternalRpcRegistry();
 
-	int PortToUse = 11223;
+	int PortToUse = 0;
 	int RequestLedgerCapacity = 10;
 
 	/**
