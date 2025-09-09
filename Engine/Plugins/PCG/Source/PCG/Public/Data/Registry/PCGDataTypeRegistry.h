@@ -15,6 +15,11 @@ class FPCGDataTypeRegistryTestBase;
 class FPCGHierarchyTest;
 class FPCGModule;
 
+#if WITH_EDITOR
+// For custom icons
+struct FSlateBrush;
+#endif // WITH_EDITOR
+
 namespace PCGDataTypeHierarchy
 {
 	struct FTree;
@@ -83,12 +88,12 @@ public:
 
 	PCG_API FLinearColor GetPinColor(const FPCGDataTypeIdentifier& InId) const;
 
-	using FPCGPinIconsQueryFunction = TFunction<TTuple<FName, FName>(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput)>;
-	/** Can register a custom pin icon for a given Id. Can be a composition or a single type. Custom Types will be ignored. Callback should return Slate Brush names for connected and disconnected pins. */
+	using FPCGPinIconsQueryFunction = TFunction<TTuple<const FSlateBrush*, const FSlateBrush*>(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput)>;
+	/** Can register a custom pin icon for a given Id. Can be a composition or a single type. Custom Types will be ignored. Callback should return Slate Brush for connected and disconnected pins. */
 	PCG_API void RegisterPinIconsFunction(const FPCGDataTypeIdentifier& InId, FPCGPinIconsQueryFunction InFunction);
 	PCG_API void UnregisterPinIconsFunction(const FPCGDataTypeIdentifier& InId);
 	
-	PCG_API TTuple<FName, FName> GetPinIcons(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput) const;
+	PCG_API TTuple<const FSlateBrush*, const FSlateBrush*> GetPinIcons(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput) const;
 #endif // WITH_EDITOR
 	
 private:

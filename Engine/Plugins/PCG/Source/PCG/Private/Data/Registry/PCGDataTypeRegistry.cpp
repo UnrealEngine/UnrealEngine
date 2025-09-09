@@ -824,7 +824,7 @@ void FPCGDataTypeRegistry::UnregisterPinIconsFunction(const FPCGDataTypeIdentifi
 	PCGDataTypeRegistry::RemoveFromContainer(InId, InId.IsComposition() ? CombinationPinIcons : SingleTypePinIcons);
 }
 
-TTuple<FName, FName> FPCGDataTypeRegistry::GetPinIcons(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput) const
+TTuple<const FSlateBrush*, const FSlateBrush*> FPCGDataTypeRegistry::GetPinIcons(const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, bool bIsInput) const
 {
 	return PCGDataTypeRegistry::CallFunctionWithComposition(*this, InId, CombinationPinIcons, SingleTypePinIcons, InProperties, bIsInput);
 }

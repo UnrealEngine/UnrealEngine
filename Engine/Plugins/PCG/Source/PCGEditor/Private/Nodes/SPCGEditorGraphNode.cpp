@@ -216,12 +216,15 @@ void SPCGEditorGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 			}
 			
 			const FPCGDataTypeIdentifier PinType = Pin->GetCurrentTypesID();
-			const TTuple<FName, FName> PinBrushes = FPCGModule::GetConstDataTypeRegistry().GetPinIcons(PinType, Pin->Properties, bIsInPin);
+			TTuple<const FSlateBrush*, const FSlateBrush*> PinBrushes = FPCGModule::GetConstDataTypeRegistry().GetPinIcons(PinType, Pin->Properties, bIsInPin);
 
-			const FSlateBrush* ConnectedBrush = FPCGEditorStyle::Get().GetBrush(PinBrushes.Get<0>());
-			const FSlateBrush* DisconnectedBrush = FPCGEditorStyle::Get().GetBrush(PinBrushes.Get<1>());
+			// If any of the pin brushes are null, error and fallback on default ones
+			if (PinBrushes.Get<0>() == nullptr || PinBrushes.Get<1>() == nullptr)
+			{
+				PinBrushes = FPCGModule::GetConstDataTypeRegistry().GetPinIcons(FPCGDataTypeInfo::AsId(), Pin->Properties, bIsInPin);
+			}
 
-			PinToAdd->SetCustomPinIcon(ConnectedBrush, DisconnectedBrush);
+			PinToAdd->SetCustomPinIcon(PinBrushes.Get<0>(), PinBrushes.Get<1>());
 		}
 	}
 
