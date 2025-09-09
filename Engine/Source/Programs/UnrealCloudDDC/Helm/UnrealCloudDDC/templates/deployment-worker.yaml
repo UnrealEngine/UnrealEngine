@@ -67,7 +67,7 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
-        {{- if .Values.useDotnetMonitorSidecar }}
+        {{- if $worker.useDotnetMonitorSidecar }}
         - name: DOTNET_DiagnosticPorts
           value: /tmp/dotnet-monitor.sock
         {{- end }}
