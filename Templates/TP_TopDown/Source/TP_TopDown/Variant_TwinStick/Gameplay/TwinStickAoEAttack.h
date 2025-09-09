@@ -29,18 +29,21 @@ class ATwinStickAoEAttack : public AActor
 protected:
 
 	/** Timer to start AoE damage checks */
-	FTimerHandle TickAoETimer;
+	FTimerHandle StartAoETimer;
 
 	/** Timer to end AoE damage checks */
 	FTimerHandle StopAoETimer;
 
 	/** Time to wait between AoE damage ticks */
 	UPROPERTY(EditAnywhere, Category="AoE Attack", meta=(ClampMin = 0, ClampMax = 5, Units = "s"))
-	float TickAoETime = 0.33f;
+	float StartAoETime = 0.033f;
 
 	/** Time to wait before stopping AoE damage checks */
 	UPROPERTY(EditAnywhere, Category="AoE Attack", meta=(ClampMin = 0, ClampMax = 5, Units = "s"))
-	float StopAoETime = 1.0f;
+	float StopAoETime = 0.5f;
+
+	/** While true, the AoE will damage anything that overlaps it */
+	bool bIsAoEActive = false;
 
 public:	
 	
@@ -58,7 +61,7 @@ protected:
 protected:
 
 	/** Called when the start AoE timer triggers */
-	void TickAoE();
+	void StartAoE();
 
 	/** Called when the stop AoE timer triggers */
 	void StopAoE();
@@ -66,4 +69,8 @@ protected:
 	/** Allows Blueprint handling of AoE fade out effects. NOTE: Call Destroy Actor at the end of this! */
 	UFUNCTION(BlueprintImplementableEvent, Category="AoE Attack")
 	void BP_AoEFinished();
+
+	/** Handles collision with the AoE while it's active */
+	UFUNCTION()
+	void OnAoEOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 };
