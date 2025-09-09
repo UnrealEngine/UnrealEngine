@@ -24,6 +24,7 @@
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
 #include "DataVisualizations/PCGDataVisualizationHelpers.h"
+#include "Managers/PCGEditorInspectionDataManager.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
@@ -331,7 +332,7 @@ SPCGEditorGraphAttributeListView::~SPCGEditorGraphAttributeListView()
 {
 	if (PCGEditorPtr.IsValid())
 	{
-		PCGEditorPtr.Pin()->OnInspectedStackChangedDelegate.RemoveAll(this);
+		PCGEditorPtr.Pin()->GetInspectionDataManager().OnInspectedStackChangedDelegate.RemoveAll(this);
 	}
 
 	DataPtr = nullptr;
@@ -339,8 +340,12 @@ SPCGEditorGraphAttributeListView::~SPCGEditorGraphAttributeListView()
 
 void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TSharedPtr<FPCGEditor> InPCGEditor)
 {
+	WidgetEntryNumber = InArgs._WidgetEntryNumber;
+
+	check(InPCGEditor.IsValid());
+	
 	PCGEditorPtr = InPCGEditor;
-	PCGEditorPtr.Pin()->OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphAttributeListView::OnInspectedStackChanged);
+	PCGEditorPtr.Pin()->GetInspectionDataManager().OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphAttributeListView::OnInspectedStackChanged);
 
 	TextFilter = MakeShareable(new FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::Complex));
 
@@ -782,60 +787,25 @@ void SPCGEditorGraphAttributeListView::AddReferencedObjects(FReferenceCollector&
 
 const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData(const TSharedPtr<FPinComboBoxItem>& EditorPin) const
 {
-	TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource = GetExecutionSource();
-	if (!ExecutionSource.IsValid())
+	if (!EditorPin)
 	{
 		return nullptr;
 	}
 
-	const UPCGNode* PCGNode = PCGEditorGraphNode.IsValid() ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-	if (!PCGNode)
-	{
-		return nullptr;
-	}
+	const FPCGEditorInspectionDataEntrySetupParams Params{WidgetEntryNumber, PCGEditorGraphNode.Get(), EditorPin->PinIndex, EditorPin->bIsOutputPin};
 
-	const UPCGPin* Pin = nullptr;
-	if (EditorPin)
-	{
-		const TArray<TObjectPtr<UPCGPin>>& Pins = EditorPin->bIsOutputPin ? PCGNode->GetOutputPins() : PCGNode->GetInputPins();
-		if (Pins.IsValidIndex(EditorPin->PinIndex))
-		{
-			Pin = Pins[EditorPin->PinIndex];
-		}
-	}
-
-	if (!Pin)
-	{
-		return nullptr;
-	}
-
-	PCGEditorGraphUtils::GetInspectablePin(PCGNode, Pin, PCGNode, Pin);
-
-	if (!PCGNode || !Pin)
-	{
-		return nullptr;
-	}
-
-	const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
-	const FPCGStack* PCGStack = PCGEditor->GetStackBeingInspected();
-	if (!PCGStack)
-	{
-		return nullptr;
-	}
-
-	// Create a temporary stack with Node+Pin to query the exact DataCollection we are inspecting
-	FPCGStack Stack = *PCGStack;
-	TArray<FPCGStackFrame>& StackFrames = Stack.GetStackFramesMutable();
-	StackFrames.Reserve(StackFrames.Num() + 2);
-	StackFrames.Emplace(PCGNode);
-	StackFrames.Emplace(Pin);
-
-	return ExecutionSource->GetExecutionState().GetInspection().GetInspectionData(Stack);
+	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetInspectionDataManager().GetInspectionData(Params) : nullptr;
 }
 
 const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData() const
 {
-	return GetInspectionData(PinComboBox->GetSelectedItem());
+	if (!PCGEditorPtr.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FPCGEditorInspectionDataEntry& Entry = PCGEditorPtr.Pin()->GetInspectionDataManager().GetInspectionEntry(WidgetEntryNumber);
+	return Entry.InspectionData;
 }
 
 void SPCGEditorGraphAttributeListView::RefreshAttributeList()
@@ -1454,6 +1424,16 @@ FText SPCGEditorGraphAttributeListView::OnGenerateSelectedPinText() const
 
 void SPCGEditorGraphAttributeListView::OnSelectionChangedPin(TSharedPtr<FPinComboBoxItem> InItem, ESelectInfo::Type InSelectInfo)
 {
+	TSharedPtr<FPinComboBoxItem> SelectedPin = PinComboBox->GetSelectedItem();
+
+	// If the pin is invalid, it will still refresh to clean up.
+	const FPCGEditorInspectionDataEntrySetupParams Params{WidgetEntryNumber, PCGEditorGraphNode.Get(), SelectedPin ? SelectedPin->PinIndex : INDEX_NONE, SelectedPin ? SelectedPin->bIsOutputPin : false};
+
+	if (PCGEditorPtr.IsValid())
+	{
+		PCGEditorPtr.Pin()->GetInspectionDataManager().SetupInspectionEntry(Params);
+	}
+
 	RefreshDataComboBox(/*bKeepSelection=*/InSelectInfo == ESelectInfo::Direct);
 
 	if (InSelectInfo != ESelectInfo::Direct)
