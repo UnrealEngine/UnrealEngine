@@ -99,12 +99,6 @@ void ULearningAgentsRecorder::FAgentRecordBuffer::CopyToRecord(FLearningAgentsRe
 	Record.ObservationData.SetNumUninitialized(StepNum * Record.ObservationDimNum);
 	Record.ActionData.SetNumUninitialized(StepNum * Record.ActionDimNum);
 
-	TSharedRef<TJsonWriter<>> ObsJsonWriter = TJsonWriterFactory<>::Create(&Record.ObservationSchemaJson, 0);
-	FJsonSerializer::Serialize(UE::Learning::Trainer::ConvertObservationSchemaToJSON(ObservationSchema, ObservationSchemaElement).ToSharedRef(), ObsJsonWriter, true);
-	
-	TSharedRef<TJsonWriter<>> ActJsonWriter = TJsonWriterFactory<>::Create(&Record.ActionSchemaJson, 0);
-	FJsonSerializer::Serialize(UE::Learning::Trainer::ConvertActionSchemaToJSON(ActionSchema, ActionSchemaElement).ToSharedRef(), ActJsonWriter, true);
-
 	TLearningArrayView<2, float> ObservationsView = TLearningArrayView<2, float>(Record.ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
 	TLearningArrayView<2, float> ActionsView = TLearningArrayView<2, float>(Record.ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
 
