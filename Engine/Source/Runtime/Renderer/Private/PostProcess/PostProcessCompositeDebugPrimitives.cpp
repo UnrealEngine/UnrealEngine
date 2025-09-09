@@ -226,6 +226,8 @@ static void ComposeDebugPrimitives(
 	PassParameters->bCompositeAnyNonNullDepth = bCompositeAnyNonNullDepth;
 	PassParameters->DepthTextureJitter = SceneDepthJitter;
 	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
+	PassParameters->OccludedDithering = 0.0f;
+	PassParameters->OccludedBrightness = 1.0f;
 
 	for (int32 i = 0; i < int32(NumMSAASamples); i++)
 	{
