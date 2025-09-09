@@ -4,6 +4,7 @@
 
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
+#include "Templates/SubclassOf.h"
 
 
 #include "DatasmithRuntimeAuxiliaryData.generated.h"
