@@ -15,6 +15,7 @@
 #include "Pins/SPCGEditorGraphPinNumSlider.h"
 #include "Pins/SPCGEditorGraphPinString.h"
 #include "Pins/SPCGEditorGraphPinVectorSlider.h"
+#include "Schema/PCGEditorGraphSchema.h"
 
 #include "GraphEditorSettings.h"
 #include "IDocumentation.h"
@@ -306,13 +307,13 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& Wid
 
 	if (const UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode())
 	{
-		if (PCGNode->GetSettingsInterface() && PCGNode->GetSettingsInterface()->bDebug)
+		if (PCGNode->GetSettingsInterface() && PCGNode->GetSettingsInterface()->bDebug && UsesDebugBrush())
 		{
 			AddOverlayBrush(TEXT("PCG.NodeOverlay.Debug"));
 		}
 	}
 
-	if (PCGEditorGraphNode->GetInspected())
+	if (PCGEditorGraphNode->GetInspected() && UsesInspectBrush())
 	{
 		AddOverlayBrush(TEXT("PCG.NodeOverlay.Inspect"));
 	}
@@ -341,6 +342,20 @@ bool SPCGEditorGraphNode::UsesHiGenOverlay() const
 bool SPCGEditorGraphNode::UsesGPUOverlay() const
 {
 	return PCGEditorGraphNode->GetSettings() && PCGEditorGraphNode->GetSettings()->ShouldExecuteOnGPU();
+}
+
+bool SPCGEditorGraphNode::UsesInspectBrush() const
+{
+	const UEdGraph* Graph = PCGEditorGraphNode->GetGraph();
+	const UPCGEditorGraphSchema* Schema = Graph ? Cast<UPCGEditorGraphSchema>(Graph->GetSchema()) : nullptr;
+	return Schema ? Schema->ShouldAddInspectBrushOnNode() : true;
+}
+
+bool SPCGEditorGraphNode::UsesDebugBrush() const
+{
+	const UEdGraph* Graph = PCGEditorGraphNode->GetGraph();
+	const UPCGEditorGraphSchema* Schema = Graph ? Cast<UPCGEditorGraphSchema>(Graph->GetSchema()) : nullptr;
+	return Schema ? Schema->ShouldAddDebugBrushOnNode() : true;
 }
 
 FLinearColor SPCGEditorGraphNode::GetGridLabelColor(EPCGHiGenGrid NodeGrid)
