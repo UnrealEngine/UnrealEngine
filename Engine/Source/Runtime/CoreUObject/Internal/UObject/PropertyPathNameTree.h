@@ -94,9 +94,6 @@ public:
 	/** Adds the path to the tree. Keeps any existing nodes that match both name and type. */
 	UE_API FNode Add(const FPropertyPathName& Path, int32 StartIndex = 0);
 
-	/** Removes the path from the tree. This may create a parent with no children. If that parent also has no tag, remove it too */
-	UE_API bool Remove(const FPropertyPathName& Path, int32 StartIndex = 0);
-
 	/**
 	 * Finds the path within the tree.
 	 *
