@@ -296,11 +296,17 @@ AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClas
 		SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
 		SpawnParams.ObjectFlags |= RF_Transient;
 	}
-	else if (bUseOverride)
+	else
 	{
-		SpawnParams.Name = FName(*InActorLabelOverride);
-		SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
-		SpawnParams.ObjectFlags |= RF_Transactional;
+		// No longer needed if we spawn final actor
+		DestroyPreviewActor();
+
+		if (bUseOverride)
+		{
+			SpawnParams.Name = FName(*InActorLabelOverride);
+			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+			SpawnParams.ObjectFlags |= RF_Transactional;
+		}
 	}
 
 	UActorFactory* ActorFactory = nullptr;

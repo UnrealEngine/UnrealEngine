@@ -117,11 +117,6 @@ void UAvaShapesEditorShapeToolLine::OnViewportPlannerUpdate()
 			
 			case 2:
 			{
-				if (PreviewActor)
-				{
-					PreviewActor->Destroy();
-				}
-
 				const FVector2f& Center = Positions[0] * 0.5f + Positions[1] * 0.5f;
 				SpawnedActor = SpawnActor(ActorClass, EAvaViewportStatus::Focused, Center, /* Preview */ false);
 				SetLineEnds(Cast<AAvaShapeActor>(SpawnedActor), Positions[0], Positions[1]);
