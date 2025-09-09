@@ -213,7 +213,7 @@ bool FLoadingTests_RecursiveLoads_FullFlushFrom_Serialize::RunTest(const FString
 {
 	FLoadingTestsScope LoadingTestScope(this);
 
-	AddExpectedMessage(TEXT("will result in a partially loaded package to avoid a deadlock."), EAutomationExpectedErrorFlags::Contains);
+	AddExpectedMessage(TEXT("to avoid deadlock when it was recursively flushed by package"), EAutomationExpectedErrorFlags::Contains);
 
 	UE::FManualResetEvent PostLoadEvent;
 	std::atomic<bool> bHasBeenPostloaded = false;
