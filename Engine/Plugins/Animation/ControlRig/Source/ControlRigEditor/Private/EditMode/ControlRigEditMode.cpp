@@ -5901,7 +5901,10 @@ void FControlRigEditMode::RemoveControlRig(UControlRig* InControlRig)
 	if (!URigVMHost::IsGarbageOrDestroyed(InControlRig))
 	{
 		InControlRig->ControlModified().RemoveAll(this);
-		InControlRig->GetHierarchy()->OnModified().RemoveAll(this);
+		if (URigHierarchy* Hierarchy = InControlRig->GetHierarchy())
+		{
+			Hierarchy->OnModified().RemoveAll(this);
+		}
 		InControlRig->OnPreConstructionForUI_AnyThread().RemoveAll(this);
 		InControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 	}

@@ -858,6 +858,11 @@ bool UControlRig::AllConnectorsAreResolved(FString* OutFailureReason, FRigElemen
 	return true;
 }
 
+bool UControlRig::CanExecute() const
+{
+	return Super::CanExecute() && GetHierarchy() != nullptr;
+}
+
 bool UControlRig::Execute(const FName& InEventName)
 {
 	if(!CanExecute())
