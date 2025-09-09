@@ -116,6 +116,8 @@ protected:
 
 	virtual void BindCommands() override { return FControlRigBaseEditor::BindCommandsImpl(); }
 	virtual void BindCommandsSuper() override { return IControlRigNewEditor::BindCommands(); }
+	virtual void UnbindCommands() override { return FControlRigBaseEditor::UnbindCommandsImpl(); }
+	virtual void UnbindCommandsSuper() override { return IControlRigNewEditor::UnbindCommands(); }
 	virtual FMenuBuilder GenerateBulkEditMenu() override { return FControlRigBaseEditor::GenerateBulkEditMenuImpl(); }
 	virtual FMenuBuilder GenerateBulkEditMenuSuper() override { return IControlRigNewEditor::GenerateBulkEditMenu(); }
 

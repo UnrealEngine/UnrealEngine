@@ -456,6 +456,7 @@ protected:
 	UE_API void AddReferencedObjects( FReferenceCollector& Collector );
 
 	UE_API virtual void BindCommands();
+	UE_API virtual void UnbindCommands();
 
 	UE_API void ToggleAutoCompileGraph();
 	UE_API bool IsAutoCompileGraphOn() const;
