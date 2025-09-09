@@ -4469,6 +4469,23 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FCanExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::IsRigModule));
 }
 
+void FControlRigBaseEditor::UnbindCommandsImpl()
+{
+	UnbindCommandsSuper();
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ConstructionEvent);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ForwardsSolveEvent);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().BackwardsSolveEvent);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().BackwardsAndForwardsSolveEvent);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleControlVisibility);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleControlsAsOverlay);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleDrawNulls);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleDrawSockets);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleDrawAxesOnSelection);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleSchematicViewportVisibility);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleWithinAsset);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleAcrossProject);
+}
+
 FMenuBuilder FControlRigBaseEditor::GenerateBulkEditMenuImpl()
 {
 	FMenuBuilder MenuBuilder = GenerateBulkEditMenuSuper();
