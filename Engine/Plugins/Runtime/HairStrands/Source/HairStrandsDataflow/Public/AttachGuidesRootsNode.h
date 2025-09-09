@@ -56,15 +56,9 @@ struct FAttachCurveRootsDataflowNode : public FDataflowNode
 
 public:
 	
-	FAttachCurveRootsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-	: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&CurveSelection);
-		RegisterOutputConnection(&Collection, &Collection);
-		RegisterOutputConnection(&KinematicWeightsKey);
-	}
+	FAttachCurveRootsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
+private:
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface

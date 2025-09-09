@@ -124,6 +124,18 @@ namespace UE::Groom::Private
 
 void FBuildGuidesLODsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&CurveParentsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetCurveParentsKey(), &CurveParentsKey);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&CurveLodsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetCurveLodsKey(), &CurveLodsKey);
+	}
 }
 
 FBuildCurveLODsDataflowNode::FBuildCurveLODsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)

@@ -10,6 +10,11 @@
 
 void FGetGroomAttributesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	if (Out->IsA<FCollectionAttributeKey>(&AttributeKey))
+	{
+		FCollectionAttributeKey Key;
+		SetValue(Context, MoveTemp(Key), &AttributeKey);
+	}
 }
 
 FGetCurveAttributesDataflowNode::FGetCurveAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
