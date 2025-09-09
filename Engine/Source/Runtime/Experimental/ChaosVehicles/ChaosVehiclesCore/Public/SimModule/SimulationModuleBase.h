@@ -75,12 +75,14 @@ namespace Chaos
 
 	struct FCreatedModules
 	{
-		FCreatedModules(const FName& InSimType, int InGuid, int InTreeIndex)
-			: SimType(InSimType), Guid(InGuid), TreeIndex(InTreeIndex)
+		FCreatedModules(const FName InSimType, const int InGuid, const int InTreeIndex)
+			: SimType(InSimType)
+			, Guid(InGuid)
+			, TreeIndex(InTreeIndex)
 		{
 		}
 
-		const FName& SimType;
+		const FName SimType;
 		int Guid = INDEX_NONE;
 		int TreeIndex = INDEX_NONE;
 	};
