@@ -187,7 +187,7 @@ FRigVMNewEditor::FRigVMNewEditor()
 	: FRigVMEditorBase()
 	, bIsActionMenuContextSensitive(true)
 {
-	DocumentManager = MakeShareable(new FDocumentTracker);
+	DocumentManager = MakeShareable(new FDocumentTracker(NAME_None));
 }
 
 void FRigVMNewEditor::OnClose()
