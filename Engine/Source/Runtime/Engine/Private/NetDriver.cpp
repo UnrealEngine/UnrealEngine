@@ -6259,7 +6259,7 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 
 			if (bUseGranularTransactions)
 			{
-				const FName TransactionalWorkName = Connection->ViewTarget.GetFName();
+				static const FName TransactionalWorkName("ServerReplicateActors_ForConnection");
 				UE::RemoteExecutor::EnqueueWork(TransactionalWorkName, true, [this, ConstParams = Params]()
 					{
 						UE::Net::FServerReplicateActors_ForConnectionParams Params = ConstParams;
