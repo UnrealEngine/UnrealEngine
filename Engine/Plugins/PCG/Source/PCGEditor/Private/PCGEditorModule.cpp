@@ -886,7 +886,7 @@ void FPCGEditorModule::RegisterPinColorAndIcons()
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfo::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->DefaultPinColor; });
 
 	// PinIcons. Just have catch all as most of it will be the same icons.
-	InRegistry.RegisterPinIconsFunction(FPCGDataTypeInfo::AsId(), [](const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, const bool bIsInput) -> TTuple<FName, FName>
+	InRegistry.RegisterPinIconsFunction(FPCGDataTypeInfo::AsId(), [](const FPCGDataTypeIdentifier& InId, const FPCGPinProperties& InProperties, const bool bIsInput) -> TTuple<const FSlateBrush*, const FSlateBrush*>
 	{
 		const bool bIsMultiData = InProperties.bAllowMultipleData;
 		const bool bIsMultiConnections = InProperties.AllowsMultipleConnections();
@@ -939,7 +939,9 @@ void FPCGEditorModule::RegisterPinColorAndIcons()
 			DisconnectedBrushName = *PinBrushes[DisconnectedIndex];
 		}
 
-		return {ConnectedBrushName, DisconnectedBrushName};
+		const FPCGEditorStyle& EditorStyle = FPCGEditorStyle::Get();
+
+		return {EditorStyle.GetBrush(ConnectedBrushName), EditorStyle.GetBrush(DisconnectedBrushName)};
 	});
 }
 
