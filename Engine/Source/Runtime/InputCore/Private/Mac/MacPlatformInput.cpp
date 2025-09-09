@@ -94,3 +94,29 @@ FKey FMacPlatformInput::GetPlatformDeleteKey()
 
 	return bPlatformDeleteIsBackspace ? EKeys::BackSpace : EKeys::Delete;
 }
+
+uint32 FMacPlatformInput::GetMacNativeModifierKeyCode(uint32 ModifierKeyCode)
+{
+	switch(ModifierKeyCode) 
+	{
+		case MMK_RightCommand:
+		case MMK_LeftCommand:
+			return kVK_Command;
+		case MMK_LeftShift:
+			return kVK_Shift;
+		case MMK_CapsLock:
+			return kVK_CapsLock;
+		case MMK_LeftAlt:
+			return kVK_Option;
+		case MMK_LeftControl:
+			return kVK_Control;
+		case MMK_RightShift:
+			return kVK_RightShift;
+		case MMK_RightAlt:
+			return kVK_RightOption;
+		case MMK_RightControl:
+			return kVK_RightControl;
+		default:
+			return ModifierKeyCode;
+	}
+}
