@@ -279,11 +279,12 @@ void UMassRepresentationSubsystem::ReleaseAllResources()
 	VisualizationComponent->ClearAllVisualInstances();
 }
 
-bool UMassRepresentationSubsystem::ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease, FMassActorSpawnRequestHandle& SpawnRequestHandle)
+bool UMassRepresentationSubsystem::ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease
+	, FMassActorSpawnRequestHandle& SpawnRequestHandle, const bool bImmediate /*= false*/)
 {
 	// First try to cancel the spawning request, then try to release the actor
 	if( CancelSpawningInternal(TemplateActorIndex, SpawnRequestHandle) ||
-		ReleaseTemplateActorInternal(TemplateActorIndex, ActorToRelease, false))
+		ReleaseTemplateActorInternal(TemplateActorIndex, ActorToRelease, bImmediate))
 	{ 
 		const int32 RefCount = --(HandledMassAgents.FindChecked(MassAgent));
 		checkf(RefCount >= 0, TEXT("RefCount are expected to be greater than or equal to 0"));

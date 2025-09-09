@@ -124,9 +124,10 @@ public:
 	 * @param TemplateActorIndex is the template type of the actor to release in case it was successfully spawned
 	 * @param ActorToRelease is the actual actor to release if any
 	 * @param SpawnRequestHandle [IN/OUT] previously requested spawn, gets invalidated as a result of this call.
+	 * @param bImmediate whether to perform the actor destruction immediately, otherwise it will be queued for processing later
 	 * @return True if actor was released or spawning request was canceled
 	 */
-	MASSREPRESENTATION_API bool ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease, FMassActorSpawnRequestHandle& SpawnRequestHandle);
+	MASSREPRESENTATION_API bool ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease, FMassActorSpawnRequestHandle& SpawnRequestHandle, bool bImmediate = false);
 
 
 	/**
