@@ -52,7 +52,7 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 						// Middle top
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)
-						->AddTab("Document", ETabState::ClosedTab)
+						->AddTab("GraphEditor", ETabState::ClosedTab)
 					)
 					->Split
 						(

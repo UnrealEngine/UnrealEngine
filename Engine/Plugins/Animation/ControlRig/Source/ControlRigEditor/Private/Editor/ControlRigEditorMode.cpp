@@ -103,7 +103,7 @@ FControlRigLegacyEditorMode::FControlRigLegacyEditorMode(const TSharedRef<FContr
 							// Middle top - document edit area
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.8f)
-							->AddTab("Document", ETabState::ClosedTab)
+							->AddTab("GraphEditor", ETabState::ClosedTab)
 						)
 						->Split
 						(
@@ -165,7 +165,7 @@ FModularRigLegacyEditorMode::FModularRigLegacyEditorMode(const TSharedRef<FContr
 	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FModularRigEventQueueTabSummoner>(InControlRigEditor));
 
-	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.3")
+	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.4")
 		->AddArea
 		(
 			// Main application area
@@ -218,6 +218,7 @@ FModularRigLegacyEditorMode::FModularRigLegacyEditorMode(const TSharedRef<FContr
 					->AddTab(FBlueprintEditorTabs::DetailsID, ETabState::OpenedTab)
 					->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
 					->AddTab(FRigHierarchyTabSummoner::TabID, ETabState::OpenedTab)
+					->AddTab("GraphEditor", ETabState::ClosedTab) // Adding the graph editor to avoid a warning about blueprint assumption there will be a graph editor
 				)
 			)
 		);
@@ -335,7 +336,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							// Middle top - document edit area
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.8f)
-							->AddTab("Document", ETabState::ClosedTab)
+							->AddTab("GraphEditor", ETabState::ClosedTab)
 						)
 						->Split
 						(
