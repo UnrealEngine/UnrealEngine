@@ -74,7 +74,7 @@ class Platform(object):
     def get_unreal_context(self):
         return self._context
 
-    def _get_version_json(self):
+    def _get_version_json(self, *, key="MainVersion", use_autosdk=True):
         def conform_json(inp):
             # As the time of writing the SDK.json files have trailing commas
             # and C-style comments. So we'll try and conform it
@@ -105,15 +105,16 @@ class Platform(object):
                 except:
                     return
 
-            # patch the AutoSDK name while we're here...
-            if autosdk_name := sdk_info.get("AutoSDKPlatform", None):
-                type(self).autosdk_name = autosdk_name
+            if use_autosdk:
+                # patch the AutoSDK name while we're here...
+                if autosdk_name := sdk_info.get("AutoSDKPlatform", None):
+                    type(self).autosdk_name = autosdk_name
 
-            # fetch the version value
-            if version := sdk_info.get("AutoSDKDirectory", None):
-                return version
+                # fetch the version value
+                if version := sdk_info.get("AutoSDKDirectory", None):
+                    return version
 
-            if version := sdk_info.get("MainVersion", None):
+            if version := sdk_info.get(key, None):
                 return version
 
             # ...or traverse up the platform forest
@@ -129,11 +130,15 @@ class Platform(object):
         json_path = engine_dir / f"Config/{name}/{name}_SDK.json"
         return read_sdk_json(json_path)
 
-    def get_version(self):
+    def get_version(self, *, detailed=False):
         if not (version := self._version or self._get_version_json()):
             engine_version = self._context.get_engine().get_version_major()
             self._version = self._get_version_ue5() if engine_version > 4 else self._get_version_ue4()
             version = self._version or ""
+
+        if isinstance(version, dict) and version and not detailed:
+            version = next(x for x in version.values())
+
         return version
 
     def read_env(self):

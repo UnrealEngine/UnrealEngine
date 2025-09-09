@@ -128,7 +128,13 @@ class Info(InfoBase):
             platform = self.get_platform(platform_name)
 
             inner["name"] = platform.get_name()
-            inner["version"] = platform.get_version() or "!unknown"
+
+            version = platform.get_version(detailed=True) or "!unknown"
+            if isinstance(version, dict):
+                for key, value in version.items():
+                    inner["version." + key] = value
+            else:
+                inner["version"] = version
 
             inner["env"] = {}
             for item in platform.read_env():
