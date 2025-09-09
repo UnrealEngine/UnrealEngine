@@ -4795,6 +4795,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		}
 
 		FPackageData* Referencer = nullptr;
+		FName InstancedLeafLoadedName;
 		if (!Instigator.Referencer.IsNone())
 		{
 			// Packages loaded by an instanced package referencer need to redirect the Instigator to be the Instigator of
@@ -4804,6 +4805,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 				= PackageTracker->FindInstancedPackage(Instigator.Referencer);
 			if (Instance)
 			{
+				InstancedLeafLoadedName = Instance->PackageName;
 				Instigator.Referencer = Instance->Instigator.Referencer;
 				if (Instigator.Category == EInstigator::Unsolicited)
 				{
@@ -4846,18 +4848,12 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 				Instigator.Category != EInstigator::StartupPackageCookLoadScope &&
 				Instigator.Category != EInstigator::StartupSoftObjectPath)
 			{
-				FString Message = FString::Printf(
-					TEXT("Unsolicited package %s was loaded outside of any cook operation on a referencer package; we don't know why it was loaded. ")
+#if !NO_LOGGING
+				FMsg::Logf(__FILE__, __LINE__, LogCook.GetCategoryName(), UnexpectedLoadWarningSeverity,
+					TEXT("UnexpectedLoad: Package %s was loaded outside of any cook operation on a referencer package; we don't know why it was loaded. ")
 					TEXT("Adding it to the current cook, but it will possibly not be found in future incremental cooks."),
 					*PackageNameStr);
-				if (bHiddenDependenciesDebug)
-				{
-					UE_LOG(LogCook, Error, TEXT("%s"), *Message);
-				}
-				else
-				{
-					UE_LOG(LogCook, Display, TEXT("%s"), *Message);
-				}
+#endif
 			}
 			QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
 			continue;
@@ -4906,17 +4902,23 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 
 			// Otherwise, it is a bug; unsolicited loads are not allowed. Report it, and add it as a
 			// discovered dependency.
-			FString Message = FString::Printf(
-				TEXT("Unsolicited package %s was loaded by package %s. This is a hidden dependency, causes poor cook performance, and it might be a bug to add it to the cook. Declare this package in the AssetRegistry dependencies of the loading package, or mark up its load with FCookLoadScope to specify whether it is runtime or editoronly."),
-				*PackageNameStr, *WriteToString<256>(Instigator.Referencer));
-			if (bHiddenDependenciesDebug)
+			FString DescriptionOfReferencer;
+			if (InstancedLeafLoadedName.IsNone())
 			{
-				UE_LOG(LogCook, Error, TEXT("%s"), *Message);
+				DescriptionOfReferencer = Instigator.Referencer.ToString();
 			}
 			else
 			{
-				UE_LOG(LogCook, Verbose, TEXT("%s"), *Message);
+				DescriptionOfReferencer = FString::Printf(TEXT("%s (an instanced package load triggered by %s)"),
+					*InstancedLeafLoadedName.ToString(), *Instigator.Referencer.ToString());
 			}
+#if !NO_LOGGING
+			FMsg::Logf(__FILE__, __LINE__, LogCook.GetCategoryName(), UnexpectedLoadWarningSeverity,
+				TEXT("UnexpectedLoad: TargetPackage %s was unexpectededly loaded during the cook of SourcePackage %s; it was not declared as a hard dependency (aka Import) of the SourcePackage. ")
+				TEXT("We have to conservatively add this package to the cook, but it might not be needed at runtime. ")
+				TEXT("Declare the TargetPackage as an import during editor save of the SourcePackage, or mark up its load with FCookLoadScope to specify whether it is runtime or editoronly."),
+				*PackageNameStr, *DescriptionOfReferencer);
+#endif
 		}
 
 		Referencer->AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator, PackageData, Instigator.Category);
@@ -6502,6 +6504,8 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	FString Severity;
 	GConfig->GetString(TEXT("CookSettings"), TEXT("CookerIdleWarningSeverity"), Severity, GEditorIni);
 	CookerIdleWarningSeverity = ParseLogVerbosityFromString(Severity);
+	GConfig->GetString(TEXT("CookSettings"), TEXT("UnexpectedLoadWarningSeverity"), Severity, GEditorIni);
+	UnexpectedLoadWarningSeverity = ParseLogVerbosityFromString(Severity);
 
 	bCookFastStartup = FParse::Param(CommandLine, TEXT("cookfaststartup"));
 
