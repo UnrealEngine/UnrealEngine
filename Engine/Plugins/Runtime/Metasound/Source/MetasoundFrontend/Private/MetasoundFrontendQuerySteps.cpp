@@ -349,8 +349,10 @@ namespace Metasound
 				// but that's okay because the returned default FrontendClass will be processed out later
 				TArray<FMetaSoundClassInfo>ClassInfos = IMetaSoundAssetManager::GetChecked()
 					.FindRegisteredClassInfo(FMetaSoundAssetKey(Transaction.GetNodeRegistryKey()));
-				check(!ClassInfos.IsEmpty());
-				ClassInfo = ClassInfos.Last();
+				if(!ClassInfos.IsEmpty())
+				{
+					ClassInfo = ClassInfos.Last();
+				}
 			}
 		}
 		InValue.Set<FMetaSoundClassInfo>(MoveTemp(ClassInfo));
