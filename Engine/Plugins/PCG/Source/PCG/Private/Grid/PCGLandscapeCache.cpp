@@ -108,6 +108,7 @@ FPCGLandscapeCacheEntry* FPCGLandscapeCacheEntry::CreateCacheEntry(ULandscapeInf
 
 		Result->PositionsAndNormals.Reserve(2 * NumVertices);
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(GetWorldPositionTangents);
 		for (int32 Index = 0; Index < NumVertices; ++Index)
 		{
 			CDI.GetWorldPositionTangents(Index, WorldPos, WorldTangentX, WorldTangentY, WorldTangentZ);
@@ -127,6 +128,7 @@ FPCGLandscapeCacheEntry* FPCGLandscapeCacheEntry::CreateCacheEntry(ULandscapeInf
 				continue;
 			}
 
+			TRACE_CPUPROFILER_EVENT_SCOPE(GetWeightmapTextureData);
 			if (CDI.GetWeightmapTextureData(LayerInfo, LayerCache, /*bUseEditingLayer=*/false, /*bRemoveSubsectionDuplicates=*/true))
 			{
 				Result->LayerDataNames.Add(Layer.LayerName);
