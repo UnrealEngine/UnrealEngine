@@ -52,6 +52,7 @@ struct FDebugDrawBodyPair
 struct FDebugDrawBodyInfo
 {
 	FName BodyName;
+	double Scale;
 	FTransform BoneTfm;
 	FTransform RetargetTfm = FTransform::Identity;
 };
@@ -225,11 +226,27 @@ private:
 	void UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance);
 	void ResetCacheNotifyInfo();
 	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
+	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 
-	FName ApplyBodyMap(FName BodyName);
+	FName ApplyBodyMap(FName BodyName) const;
 	bool HasBoneDelta(FName TargetBoneName) const;
 	const FTransform& GetTargetBoneDelta(FName TargetBoneName) const;
-	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
+
+	// Internal structure for holding necessary baked->component transform data
+	// Baked data is in Source Bone orientation but at body origin
+	struct FBodyTransform
+	{
+		// TODO: Test this with FMatrix computations and see what's better/faster
+		FTransform BoneToBody;
+		FVector BodyScale;
+		FTransform BodyToGlobal;
+	};
+	
+	void ComputeSourceBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const;
+	void ComputeTargetBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const;
+
+	static FVector ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos);
+	static FVector InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos);
 	
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
 	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time);
@@ -238,13 +255,13 @@ private:
 
 	static bool CalcLineSphereIntersect(FDoubleInterval& OutRange, const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
 
-	static FTransform CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
+	static FVector CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
 	// Get local body rotation relative to parent bone
-	static FTransform GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName);
+	static FQuat GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName);
 	// Get body origin relative to parent bone
-	static FTransform GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName);
-	// Get body oriented (non-axis aligned scaling) relative to parent bone
-	static FMatrix GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName);
+	static FVector GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName);
+	// Get body oriented scale vector
+	static FVector GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName);
 	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
 	
 	static double GetDistanceWeight(double Distance, double DistThreshold, double ScalarFade = 200.0);
