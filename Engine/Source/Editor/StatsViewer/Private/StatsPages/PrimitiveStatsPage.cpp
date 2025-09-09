@@ -362,15 +362,6 @@ struct PrimitiveStatsGenerator
 							const SIZE_T HeightmapResourceSize = CurrentComponent->GetHeightmap()->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
 							NewStatsEntry->ResourceSize += (float)HeightmapResourceSize / 1024.0f;
 						}
-						if (CurrentComponent->XYOffsetmapTexture)
-						{
-							UniqueTextures.Add(CurrentComponent->XYOffsetmapTexture, &bNotUnique);
-							if (!bNotUnique)
-							{
-								const SIZE_T OffsetmapResourceSize = CurrentComponent->XYOffsetmapTexture->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
-								NewStatsEntry->ResourceSize += (float)OffsetmapResourceSize / 1024.f;
-							}
-						}
 
 						const TArray<UTexture2D*>& ComponentWeightmapTextures = CurrentComponent->GetWeightmapTextures();
 

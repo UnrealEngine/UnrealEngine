@@ -238,7 +238,6 @@ FText FLandscapeEditorDetails::GetLocalizedName(FString Name)
 		LANDSCAPE_TOOL_LOCTEXT("ToolSet_Erosion", "Erosion"),
 		LANDSCAPE_TOOL_LOCTEXT("ToolSet_HydraErosion", "HydroErosion"),
 		LANDSCAPE_TOOL_LOCTEXT("ToolSet_Noise", "Noise"),
-		LANDSCAPE_TOOL_LOCTEXT("ToolSet_Retopologize", "Retopologize"),
 		LANDSCAPE_TOOL_LOCTEXT("ToolSet_Visibility", "Visibility"),
 		LANDSCAPE_TOOL_LOCTEXT("ToolSet_BlueprintBrush", "Blueprint Brushes"),
 

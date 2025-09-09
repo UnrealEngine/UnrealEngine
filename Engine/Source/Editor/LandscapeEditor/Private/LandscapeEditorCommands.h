@@ -46,7 +46,6 @@ public:
 	TSharedPtr<FUICommandInfo> ErosionTool;
 	TSharedPtr<FUICommandInfo> HydroErosionTool;
 	TSharedPtr<FUICommandInfo> NoiseTool;
-	TSharedPtr<FUICommandInfo> RetopologizeTool;
 	TSharedPtr<FUICommandInfo> VisibilityTool;
 	TSharedPtr<FUICommandInfo> BlueprintBrushTool;
 

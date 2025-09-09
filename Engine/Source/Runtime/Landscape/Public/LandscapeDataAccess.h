@@ -13,8 +13,8 @@ LandscapeDataAccess.h: Classes for the editor to access to Landscape data
 #define LANDSCAPE_ZSCALE		(1.0f/128.0f)
 #define LANDSCAPE_INV_ZSCALE	128.0f
 
-#define LANDSCAPE_XYOFFSET_SCALE	(1.0f/256.f)
-#define LANDSCAPE_INV_XYOFFSET_SCALE	256.f
+#define LANDSCAPE_XYOFFSET_SCALE UE_DEPRECATED_MACRO(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes") (1.0f/256.f)
+#define LANDSCAPE_INV_XYOFFSET_SCALE UE_DEPRECATED_MACRO(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes") 256.f
 
 #define LANDSCAPE_VISIBILITY_THRESHOLD (2.0f/3.0f)
 
@@ -279,19 +279,9 @@ struct FLandscapeComponentDataInterface : public FLandscapeComponentDataInterfac
 		return HeightMipData;
 	}
 
-	FColor* GetRawXYOffsetData() const
-	{
-		return XYOffsetMipData;
-	}
-
 	void SetRawHeightData(FColor* NewHeightData)
 	{
 		HeightMipData = NewHeightData;
-	}
-
-	void SetRawXYOffsetData(FColor* NewXYOffsetData)
-	{
-		XYOffsetMipData = NewXYOffsetData;
 	}
 
 	LANDSCAPE_API int32 GetHeightmapSizeX(int32 MipIndex) const;
@@ -317,6 +307,7 @@ struct FLandscapeComponentDataInterface : public FLandscapeComponentDataInterfac
 		return &HeightMipData[TexelX + HeightmapComponentOffsetX + (TexelY + HeightmapComponentOffsetY) * HeightmapStride];
 	}
 
+	UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API FColor* GetXYOffsetData(int32 LocalX, int32 LocalY) const;
 
 	uint16 GetHeight( int32 LocalX, int32 LocalY ) const
@@ -340,27 +331,6 @@ struct FLandscapeComponentDataInterface : public FLandscapeComponentDataInterfac
 	float GetLocalHeight(int32 VertexIndex) const
 	{
 		return LandscapeDataAccess::GetLocalHeight(GetHeight(VertexIndex));
-	}
-
-	void GetXYOffset( int32 X, int32 Y, float& XOffset, float& YOffset ) const
-	{
-		if (XYOffsetMipData)
-		{
-			FColor* Texel = GetXYOffsetData(X, Y);
-			XOffset = ((float)((Texel->R << 8) + Texel->G) - 32768.f) * LANDSCAPE_XYOFFSET_SCALE;
-			YOffset = ((float)((Texel->B << 8) + Texel->A) - 32768.f) * LANDSCAPE_XYOFFSET_SCALE;
-		}
-		else
-		{
-			XOffset = YOffset = 0.f;
-		}
-	}
-
-	void GetXYOffset( int32 VertexIndex, float& XOffset, float& YOffset ) const
-	{
-		int32 X, Y;
-		VertexIndexToXY( VertexIndex, X, Y );
-		GetXYOffset( X, Y, XOffset, YOffset );
 	}
 
 	LANDSCAPE_API FVector GetLocalVertex(int32 LocalX, int32 LocalY) const;
@@ -421,8 +391,6 @@ private:
 	ULandscapeComponent* Component = nullptr;
 	bool bWorkOnEditingLayer = false;
 	FColor* HeightMipData = nullptr;
-	FColor* XYOffsetMipData = nullptr;
-	
 };
 
 // Helper functions

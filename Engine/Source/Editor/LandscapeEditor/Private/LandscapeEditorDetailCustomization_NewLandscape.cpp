@@ -1086,13 +1086,12 @@ void FLandscapeEditorDetailCustomization_NewLandscape::AddComponents(ULandscapeI
 		InLandscapeInfo->XYtoAddCollisionMap.Remove(ComponentCoordinate);
 	}
 
-	// Need to register to use general height/xyoffset data update
+	// Need to register to use general height data update
 	for (int32 Idx = 0; Idx < NewComponents.Num(); Idx++)
 	{
 		NewComponents[Idx]->RegisterComponent();
 	}
 
-	const bool bHasXYOffset = false;
 	ALandscape* Landscape = InLandscapeInfo->LandscapeActor.Get();
 
 	for (ULandscapeComponent* NewComponent : NewComponents)
