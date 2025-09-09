@@ -7,6 +7,7 @@
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #endif
+#include "RigVMClient.h"
 #include "UObject/StructOnScope.h"
 #include "RigVMControllerActions.generated.h"
 
@@ -126,15 +127,7 @@ public:
 	static const inline TCHAR* CancelActionPrefix = TEXT("Cancel Action");
 
 	// Default constructor
-	FRigVMBaseAction(URigVMController* InController)
-		: WeakController(InController)
-		, Title(TEXT("Action"))
-	{
-		if(InController)
-		{
-			ControllerPath = FSoftObjectPath(InController);
-		}
-	}
+	RIGVMDEVELOPER_API FRigVMBaseAction(URigVMController* InController);
 
 	// Default destructor
 	virtual ~FRigVMBaseAction() {};
@@ -205,6 +198,12 @@ protected:
 
 	UPROPERTY()
 	FSoftObjectPath ControllerPath;
+
+	UPROPERTY()
+	FSoftObjectPath ClientHostPath;
+
+	UPROPERTY()
+	FString ControllerModelPath;
 
 	UPROPERTY()
 	FString Title;
