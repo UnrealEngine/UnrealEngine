@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Templates/SharedPointerFwd.h"
 
 #define UE_API COREUOBJECT_API
 
@@ -11,8 +10,6 @@ class FName;
 class FProperty;
 class UObject;
 class UStruct;
-struct FPropertyChangedChainEvent;
-class FEditPropertyChain;
 
 namespace UE { class FPropertyPathName; }
 namespace UE { class FPropertyTypeName; }
@@ -78,19 +75,6 @@ struct FPropertyValueInContainer
  * @return A valid property value reference if resolved, otherwise an invalid reference.
  */
 UE_API FPropertyValueInContainer TryResolvePropertyPath(const FPropertyPathName& Path, UObject* Object);
-
-/**
- * Try to resolve the property path to a property value within the object 
- * and construct an FPropertyChangeChainEvent that can be used to notify changes to the resolved data
- *
- * @param Path The non-empty property path to resolve.
- * @param Object The object representing the root of the property path to resolve.
- * @param ChangeType The change type to assign to the FPropertyChangeChainEvent
- * @param OutEvent The resulting change event
- * @param OutChain The property chain associated with the event
- * @return A valid property value reference if resolved, otherwise an invalid reference.
- */
-UE_API FPropertyValueInContainer TryResolvePropertyPathForChangeEvent(const FPropertyPathName& Path, UObject* Object, uint32 ChangeType, TSharedPtr<FPropertyChangedChainEvent>& OutEvent, FEditPropertyChain& OutChain);
 
 } // UE
 

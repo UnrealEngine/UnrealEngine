@@ -33,32 +33,6 @@ FPropertyPathNameTree::FNode FPropertyPathNameTree::Add(const FPropertyPathName&
 	return {};
 }
 
-bool FPropertyPathNameTree::Remove(const FPropertyPathName& Path, int32 StartIndex)
-{
-	if (const int32 SegmentCount = Path.GetSegmentCount(); StartIndex < SegmentCount)
-	{
-		FPropertyPathNameSegment Segment = Path.GetSegment(StartIndex);
-		if (FValue* Child = Nodes.Find({ Segment.Name, Segment.Type }))
-		{
-			if (++StartIndex >= SegmentCount)
-			{
-				Nodes.Remove({ Segment.Name, Segment.Type });
-				return true;
-			}
-			else if (Child->SubTree && Child->SubTree->Remove(Path, StartIndex))
-			{
-				// if the node is tagless and childless after the operation, remove it too
-				if (Child->Tag.Name.IsNone() && Child->SubTree->Nodes.IsEmpty())
-				{
-					Nodes.Remove({ Segment.Name, Segment.Type });
-				}
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 FPropertyPathNameTree::FNode FPropertyPathNameTree::Find(const FPropertyPathName& Path, int32 StartIndex)
 {
 	if (const int32 SegmentCount = Path.GetSegmentCount(); StartIndex < SegmentCount)
