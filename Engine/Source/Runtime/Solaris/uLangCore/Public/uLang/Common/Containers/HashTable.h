@@ -537,7 +537,7 @@ protected:
         uint32_t PrevNumEntries = _NumEntries;
         _NumEntries = PrevNumEntries ? _NumEntries * 2 : 4;
         Allocate();
-        if (PrevNumEntries)
+        if (PrevEntries)
         {
             for (uint32_t Pos = 0; Pos < PrevNumEntries; ++Pos)
             {
