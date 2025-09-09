@@ -22,7 +22,7 @@ bool IInterface_AssetUserData::HasAssetUserDataOfClass(TSubclassOf<UAssetUserDat
 bool IInterface_AssetUserData::AddAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
 {
 	check(InUserDataClass.Get() != nullptr);
-	AddAssetUserData(NewObject<UAssetUserData>(_getUObject(), InUserDataClass.Get()));
+	AddAssetUserData(NewObject<UAssetUserData>(Cast<UObject>(this), InUserDataClass.Get()));
 	return GetAssetUserDataOfClass(InUserDataClass.Get()) != nullptr;
 }
 

@@ -100,7 +100,9 @@ inline TCopyQualifiersFromTo_T<From, To>* Cast(From* Src)
 	{
 		if constexpr (TIsIInterface<From>::Value)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (UObject* Obj = Src->_getUObject())
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if constexpr (TIsIInterface<To>::Value)
 				{
@@ -253,7 +255,9 @@ UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* ExactCast(From* Src)
 
 		if constexpr (TIsIInterface<From>::Value)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			UObject* Obj = Src->_getUObject();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if constexpr (TIsIInterface<To>::Value)
 			{
 				return (To*)Obj->GetInterfaceAddress(To::UClassType::StaticClass());

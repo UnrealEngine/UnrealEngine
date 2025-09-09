@@ -1011,7 +1011,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			AppendNativeInterfaceVerseProxyFunctions(builder, classObj);
 			builder.Append('\t').AppendClassSourceNameOrInterfaceProxyName(classObj).Append("(const TNonNullPtr<UObject>& InSelf) : Self(InSelf) {}\r\n");
-			builder.Append("\tUObject* _getUObject() const { return Self; }\r\n");
+			builder.Append("\t[[deprecated(\"Do not call _getUObject(), use Cast.\")]] UObject* _getUObject() const { return Self; }\r\n");
 			builder.Append('\t').AppendClassSourceNameOrInterfaceProxyName(classObj).Append("* operator->() { return this; }\r\n");
 			builder.Append("private:\r\n");
 			builder.Append("\tTNonNullPtr<UObject> Self;\r\n");
@@ -1583,7 +1583,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 					{
-						builder.Append("\tvirtual UObject* _getUObject() const override { return const_cast<").Append(classObj.SourceName).Append("*>(this); } \\\r\n");
+						builder.Append("\t[[deprecated(\"Do not call _getUObject(), use Cast.\")]] virtual UObject* _getUObject() const override { return const_cast<").Append(classObj.SourceName).Append("*>(this); } \\\r\n");
 						break;
 					}
 				}
@@ -1772,7 +1772,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				// Note: This used to be declared as a pure virtual function, but it was changed here in order to allow the Blueprint nativization process
 				// to detect C++ interface classes that explicitly declare pure virtual functions via type traits. This code will no longer trigger that check.
-				builder.Append("\tvirtual UObject* _getUObject() const { return nullptr; } \\\r\n");
+				builder.Append("\t[[deprecated(\"Do not call _getUObject(), use Cast.\")]] virtual UObject* _getUObject() const { return nullptr; } \\\r\n");
 			}
 
 			if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.SelfHasReplicatedProperties))
