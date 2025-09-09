@@ -17,7 +17,7 @@ namespace EpicGames.AspNet
 		/// </summary>
 		public static void AddAspnetConverters()
 		{
-			CbConverter.TypeToConverter[typeof(ProblemDetails)] = new CbProblemDetailsConverter();
+			CbConverter.AddConverter(typeof(ProblemDetails), new CbProblemDetailsConverter());
 		}
 	}
 

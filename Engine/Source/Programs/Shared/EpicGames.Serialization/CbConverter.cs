@@ -211,7 +211,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Cache of type to converter
 		/// </summary>
-		public static Dictionary<Type, CbConverter> TypeToConverter { get; } = new Dictionary<Type, CbConverter>()
+		private static Dictionary<Type, CbConverter> TypeToConverter { get; } = new Dictionary<Type, CbConverter>()
 		{
 			[typeof(bool)] = new CbPrimitiveConverter<bool>(x => x.AsBool(), (w, v) => w.WriteBoolValue(v), (w, n, v) => w.WriteBool(n, v)),
 			[typeof(int)] = new CbPrimitiveConverter<int>(x => x.AsInt32(), (w, v) => w.WriteIntegerValue(v), (w, n, v) => w.WriteInteger(n, v)),
@@ -306,6 +306,20 @@ namespace EpicGames.Serialization
 				}
 			}
 			return GetConverter(property.PropertyType);
+		}
+
+		
+		/// <summary>
+		/// Adds a new converter to the type to converter mapping
+		/// </summary>
+		/// <param name="type">The type to convert to/from</param>
+		/// <param name="converter">The converter that converts to/from the type</param>
+		public static void AddConverter(Type type, CbConverter converter)
+		{
+			lock (s_lockObject)
+			{
+				TypeToConverter.Add(type, converter);
+			}
 		}
 
 		/// <summary>
