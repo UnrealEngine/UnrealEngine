@@ -628,6 +628,12 @@ void SWidgetDrawer::OpenDrawer(const FName DrawerId)
 
 			TSharedPtr<SWindow> MyWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
 
+			// OpenDrawer is called on deferred mouse events so the window might already be closed by the time we get here
+			if (MyWindow == nullptr)
+			{
+				return;
+			}
+
 			const float MaxDrawerHeight = MyWindow->GetSizeInScreen().Y * 0.90f;
 
 			float TargetDrawerHeightPct = .33f;
