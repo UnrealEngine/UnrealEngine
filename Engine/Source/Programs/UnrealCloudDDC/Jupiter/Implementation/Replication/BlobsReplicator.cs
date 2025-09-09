@@ -365,6 +365,11 @@ namespace Jupiter.Implementation
 
 					lastException = e;
 				}
+				catch (InvalidOperationException)
+				{
+					_logger.LogError("Invalid operation when calling requesting blobs for {Namespace} {RefBucket}", ns, refBucket);
+					throw;
+				}
 			}
 
 			if (response == null)
