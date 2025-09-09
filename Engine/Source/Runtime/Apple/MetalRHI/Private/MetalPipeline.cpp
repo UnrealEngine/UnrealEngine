@@ -396,39 +396,34 @@ FMetalShaderPipeline::~FMetalShaderPipeline()
     
 }
 
-void FMetalShaderPipeline::InitResourceMask()
+void FMetalShaderPipeline::InitResourceMask(const FGraphicsPipelineStateInitializer& Init)
 {
 	if (RenderPipelineReflection)
 	{
-		InitResourceMask(EMetalShaderVertex);
-		InitResourceMask(EMetalShaderFragment);
+		InitResourceMask(EMetalShaderVertex, ResourceCast(Init.BoundShaderState.GetVertexShader())->SideTableBinding);
+		InitResourceMask(EMetalShaderFragment, Init.BoundShaderState.GetPixelShader() ? ResourceCast(Init.BoundShaderState.GetPixelShader())->SideTableBinding : -1);
 		
 		if (Device.GetRuntimeDebuggingLevel() < EMetalDebugLevelValidation)
 		{
 			RenderPipelineReflection.reset();
 		}
 	}
+}
+
+void FMetalShaderPipeline::InitResourceMask(const FComputePipelineStateInitializer& Init)
+{
 	if (ComputePipelineReflection)
 	{
-		InitResourceMask(EMetalShaderCompute);
+		InitResourceMask(EMetalShaderCompute, ResourceCast(Init.ComputeShader)->SideTableBinding);
 		
 		if (Device.GetRuntimeDebuggingLevel() < EMetalDebugLevelValidation)
 		{
 			ComputePipelineReflection.reset();
 		}
 	}
-	if (StreamPipelineReflection)
-	{
-		InitResourceMask(EMetalShaderStream);
-		
-		if (Device.GetRuntimeDebuggingLevel() < EMetalDebugLevelValidation)
-		{
-			StreamPipelineReflection.reset();
-		}
-	}
 }
 
-void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency)
+void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uint8 SideTableBinding)
 {
     if (@available(macOS 13.0, iOS 16.0, *))
     {
@@ -453,12 +448,6 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency)
                 Bindings = ComputePipelineReflection->bindings();
                 break;
             }
-            case EMetalShaderStream:
-            {
-                check(StreamPipelineReflection);
-                Bindings = StreamPipelineReflection->vertexBindings();
-                break;
-            }
             default:
                 check(false);
                 break;
@@ -480,7 +469,7 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency)
                 {
                     MTL::BufferBinding* BufferBinding = (MTL::BufferBinding*)Binding;
                     checkf(Binding->index() < ML_MaxBuffers, TEXT("Metal buffer index exceeded!"));
-                    if (NSStringToFString(Binding->name()) != TEXT("BufferSizes") && NSStringToFString(Binding->name()) != TEXT("spvBufferSizeConstants"))
+                    if (NSStringToFString(Binding->name()) != TEXT("BufferSizes") && SideTableBinding != Binding->index())
                     {
                         ResourceMask[Frequency].BufferMask |= (1 << Binding->index());
                         
@@ -538,12 +527,6 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency)
                 Arguments = ComputePipelineReflection->arguments();
                 break;
             }
-            case EMetalShaderStream:
-            {
-                check(StreamPipelineReflection);
-                Arguments = StreamPipelineReflection->vertexArguments();
-                break;
-            }
             default:
                 check(false);
                 break;
@@ -564,7 +547,7 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency)
                 case MTL::ArgumentTypeBuffer:
                 {
                     checkf(Argument->index() < ML_MaxBuffers, TEXT("Metal buffer index exceeded!"));
-                    if (NSStringToFString(Argument->name()) != TEXT("BufferSizes") && NSStringToFString(Argument->name()) != TEXT("spvBufferSizeConstants"))
+                    if (NSStringToFString(Argument->name()) != TEXT("BufferSizes") && SideTableBinding != Argument->index())
                     {
                         ResourceMask[Frequency].BufferMask |= (1 << Argument->index());
                         
@@ -1292,7 +1275,7 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 
 	if (Pipeline && Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
 	{
-		Pipeline->InitResourceMask();
+		Pipeline->InitResourceMask(Init);
 	}
 	
     return !bSync ? nullptr : FMetalShaderPipelinePtr(Pipeline);
