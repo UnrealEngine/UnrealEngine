@@ -18,10 +18,19 @@ FScopedSelectionChange::FScopedSelectionChange(TWeakPtr<FCurveEditor> InCurveEdi
 FScopedSelectionChange::FScopedSelectionChange(TWeakPtr<FCurveEditor> InCurveEditor, const FText& InDescription, EScopedSelectionChangeFlags InFlags)
 	: FScopedChangeBase(MoveTemp(InCurveEditor), InDescription)
 	, Flags(InFlags)
+	
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
+	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
+	if (!CurveEditorPin)
 	{
-		OriginalSelection = CurveEditorPin->Selection;
+		return;
+	}
+
+	OriginalSelection = CurveEditorPin->Selection;
+	
+	if (EnumHasAnyFlags(Flags, EScopedSelectionChangeFlags::SuppressOnSelectionChangedEvent))
+	{
+		SelectionChangedSuppressor.Emplace(CurveEditorPin.ToSharedRef());
 	}
 }
 
@@ -49,7 +58,14 @@ FScopedSelectionChange::~FScopedSelectionChange()
 	
 	if (!bHasBeenCancelled)
 	{
+		// Start a transaction...
+		const FScopedTransaction Transaction(Description);
+		
 		TryAppendCommand(MakeUnique<FSelectionChangeCommand>(CurveEditorPin, MoveTemp(DeltaChange)));
+		
+		// ... so that if the suppression counter is decremented to 0, the event fires as part of the transaction.
+		// This way any changes made will be recorded as part of the same transaction.
+		SelectionChangedSuppressor.Reset(); 
 	}
 	else
 	{
