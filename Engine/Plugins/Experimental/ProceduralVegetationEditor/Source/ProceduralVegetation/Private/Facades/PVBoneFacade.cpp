@@ -4,6 +4,7 @@
 #include "ProceduralVegetationModule.h"
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
+#include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
 
@@ -249,139 +250,147 @@ namespace PV::Facades
 	{
 		FPointFacade PointFacade(VertexPointIds.GetConstCollection());
 		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
+		FPlantFacade PlantFacade(VertexPointIds.GetConstCollection());
 
 		SetWindSimulationData(*VertexPointIds.GetCollection());
 		
 		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
-		TArray<int32> SortedBranchIndices;
-		BranchFacade.GetSortedBranchIndicesByHierarchy(SortedBranchIndices);
-		
-		if (SortedBranchIndices.Num() == 0)
+
+		constexpr int RootBoneIndex = 0;
+		FBoneNode RootNode{ "Root",RootBoneIndex, INDEX_NONE, INDEX_NONE, INDEX_NONE, 1.0, FTransform{FVector::Zero()}};
+		Bones.Emplace(RootNode);
+
+		int32 CurrentBoneIndex = 1;
+		for (const TMap<int32, int32> PlantNumbersToTrunkIDs = PlantFacade.GetPlantNumbersToTrunkIndicesMap();
+		 const TPair<int32, int32> Pair : PlantNumbersToTrunkIDs)
 		{
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Cannot create bones, no branches found"));
-			return;
-		}
+			const int32 PlantNumber = Pair.Key;
+			const int32 TrunkIndex = Pair.Value;
 
-		int32 RootBranch = SortedBranchIndices[0];
+			check(BranchFacade.GetPoints(TrunkIndex).Num() > 0);
+			const int32 RootPointIndex = BranchFacade.GetPoints(TrunkIndex)[0];
 		
-		check(BranchFacade.GetPoints(RootBranch).Num() > 0);
-		const int32 RootPointIndex = BranchFacade.GetPoints(RootBranch)[0];
-		
-		check(Positions.Num() > 0 && Positions.Num() >= RootPointIndex);
-		const FVector RootPointPosition = FVector(Positions[RootPointIndex]);
-		
-		FBoneNode RootBoneNode{ "Root",0, INDEX_NONE, RootPointIndex, RootBranch, 1.0, FTransform{RootPointPosition}};
-		Bones.Emplace(MoveTemp(RootBoneNode));
+			check(Positions.Num() > 0 && Positions.Num() >= RootPointIndex);
+			const FVector RootPointPosition = FVector(Positions[RootPointIndex]);
+			FBoneNode TrunkBoneNode{ "Root",CurrentBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}};
+			CurrentBoneIndex++;
+			Bones.Emplace(MoveTemp(TrunkBoneNode));
 
-		int ParentBoneIndex = 0;
-		int BoneIndex = 1;
-		FVector PreviousPosition = RootPointPosition;
-		
-		for (int32 i = 0; i < SortedBranchIndices.Num(); ++i)
-		{
-			int32 BranchIndex = SortedBranchIndices[i];
-			int32 BranchNumber = BranchFacade.GetBranchNumber(BranchIndex);
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Sorted i{%i} Branch Index{%i} Branch Number{%i}"), i, BranchIndex, BranchNumber);
-			
-			auto BranchPoints = BranchFacade.GetPoints(BranchIndex);
-			
-			check(BranchPoints.IsValidIndex(0));
-			int32 ParentIndex = BranchFacade.GetParentBranchIndices(BranchIndex).Last();
-			TArray<FBoneNode> ParentBoneNodes = GetParentBranchBones(Bones, ParentIndex);
+			int ParentBoneIndex = TrunkBoneNode.BoneIndex;
+			FVector PreviousPosition = RootPointPosition;
 
-			FString Message;
-			FBoneNode* FoundBoneNode = FindBoneForPoint(PointFacade, ParentBoneNodes, BranchPoints[0], Message, true);
-
-			if (FoundBoneNode == nullptr && i != 0)
+			TArray<int32> SortedBranchIndices = PlantFacade.GetBranchIndicesSortedByHierarchyNumber(PlantNumber);
+			if (SortedBranchIndices.Num() == 0)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("Parent bone not found for branch (%i) ParentIndex {%i}"), BranchIndex, ParentIndex);
+				UE_LOG(LogProceduralVegetation, Log, TEXT("Cannot create bones, no branches found for Plant Number {%i}"), PlantNumber);
+				continue;
 			}
-
-			if (!Message.IsEmpty())
+			for (int32 i = 0; i < SortedBranchIndices.Num(); ++i)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("%s Branch (%i) ParentIndex {%i}"), *Message, BranchIndex, ParentIndex);
-			}
+				int32 BranchIndex = SortedBranchIndices[i];
+				int32 BranchNumber = BranchFacade.GetBranchNumber(BranchIndex);
+				UE_LOG(LogProceduralVegetation, Log, TEXT("Sorted i{%i} Branch Index{%i} Branch Number{%i}"), i, BranchIndex, BranchNumber);
 			
-			ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : ParentBoneIndex;
-			PreviousPosition = FoundBoneNode ? FVector(FoundBoneNode->AbsolutePosition) : RootPointPosition;
-
-			TArray<int32> ConnectingPoints;
-
-			TArray<FConnectingSegment> ConnectingSegments;
-			FConnectingSegment ConnectingSegment;
+				auto BranchPoints = BranchFacade.GetPoints(BranchIndex);
 			
-			for (int Idx = 0; Idx < BranchPoints.Num(); Idx++)
-			{
-				const int32 PointIdx = BranchPoints[Idx];
-				check(Positions.Num() > PointIdx && PointIdx >= 0);
-				const FVector PointPosition = FVector(Positions[PointIdx]);
-				const float PScale = PointFacade.GetPointScale(PointIdx);
-				
-				FVector NextPosition = PointPosition;
-				if (BranchPoints.IsValidIndex(Idx + 1))
+				check(BranchPoints.IsValidIndex(0));
+				int32 ParentIndex = BranchFacade.GetParentBranchIndices(BranchIndex).Last();
+				TArray<FBoneNode> ParentBoneNodes = GetParentBranchBones(Bones, ParentIndex);
+			
+				FString Message;
+				FBoneNode* FoundBoneNode = FindBoneForPoint(PointFacade, ParentBoneNodes, BranchPoints[0], Message, true);
+
+				if (FoundBoneNode == nullptr && i != 0)
 				{
-					NextPosition = FVector(BranchPoints[Idx + 1]);
+					UE_LOG(LogProceduralVegetation, Log, TEXT("Parent bone not found for branch (%i) ParentIndex {%i}"), BranchIndex, ParentIndex);
 				}
-				
-				float NjordPixelID = PointFacade.GetNjordPixelIndex(PointIdx);
 
-				bool IsConnectingPoint = false;
-				for (auto ChildBranch : BranchFacade.GetChildren(BranchIndex))
+				if (!Message.IsEmpty())
 				{
-					const int32 ChildBranchIndex = BranchFacade.GetBranchNumbers().Find(ChildBranch);
-					if (ChildBranchIndex != INDEX_NONE)
-					{
-						const TArray<int32>& ChildPoints = BranchFacade.GetPoints(ChildBranchIndex);
-						check(ChildPoints.Num() > 0);
-						FVector FirstPointPosition = FVector(Positions[ChildPoints[0]]);
+					UE_LOG(LogProceduralVegetation, Log, TEXT("%s Branch (%i) ParentIndex {%i}"), *Message, BranchIndex, ParentIndex);
+				}
+			
+				ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : ParentBoneIndex;
+				PreviousPosition = FoundBoneNode ? FVector(FoundBoneNode->AbsolutePosition) : RootPointPosition;
 
-						float PointDistToSegment = FMath::PointDistToSegment(FirstPointPosition, PointPosition, NextPosition);
-						if (PointDistToSegment <= PScale && !ConnectingPoints.Contains(ChildPoints[0]))
+				TArray<int32> ConnectingPoints;
+
+				TArray<FConnectingSegment> ConnectingSegments;
+				FConnectingSegment ConnectingSegment;
+			
+				for (int Idx = 0; Idx < BranchPoints.Num(); Idx++)
+				{
+					const int32 PointIdx = BranchPoints[Idx];
+					check(Positions.Num() > PointIdx && PointIdx >= 0);
+					const FVector PointPosition = FVector(Positions[PointIdx]);
+					const float PScale = PointFacade.GetPointScale(PointIdx);
+				
+					FVector NextPosition = PointPosition;
+					if (BranchPoints.IsValidIndex(Idx + 1))
+					{
+						NextPosition = FVector(BranchPoints[Idx + 1]);
+					}
+				
+					float NjordPixelID = PointFacade.GetNjordPixelIndex(PointIdx);
+
+					bool IsConnectingPoint = false;
+					for (auto ChildBranch : BranchFacade.GetChildren(BranchIndex))
+					{
+						const int32 ChildBranchIndex = BranchFacade.GetBranchNumbers().Find(ChildBranch);
+						if (ChildBranchIndex != INDEX_NONE)
 						{
-							ConnectingPoints.Add(ChildPoints[0]);
-							IsConnectingPoint = true;
+							const TArray<int32>& ChildPoints = BranchFacade.GetPoints(ChildBranchIndex);
+							check(ChildPoints.Num() > 0);
+							FVector FirstPointPosition = FVector(Positions[ChildPoints[0]]);
+
+							float PointDistToSegment = FMath::PointDistToSegment(FirstPointPosition, PointPosition, NextPosition);
+							if (PointDistToSegment <= PScale && !ConnectingPoints.Contains(ChildPoints[0]))
+							{
+								ConnectingPoints.Add(ChildPoints[0]);
+								IsConnectingPoint = true;
+							}
+						}
+						else
+						{
+							UE_LOG(LogProceduralVegetation, Warning, TEXT("Child branch number {%i} not found in facade, for branch {%i}"), ChildBranch, BranchFacade.GetBranchNumber(BranchIndex));
 						}
 					}
-					else
+
+					bool IsLastPoint = !IsConnectingPoint && !(FMath::Frac(NjordPixelID) <= 0.0001f) && Idx == BranchPoints.Num() - 1;
+					//If this point exist in the BoneNodes set it as parent Bone
+				
+					//UE_LOG(LogProceduralVegetation, Warning, TEXT("Iterating Branch Points NjordPixelId, Id{%f} PointIndex{%i} PointFacade.GetBudNumber(BranchPoints[PointIndex]){%i} BranchID{%i} ParentBoneIndex{%i} bFound{%i} FMath::Frac(NjordPixelID){%f}"),
+					//	NjordPixelID, PointIdx, PointFacade.GetBudNumber(PointIdx), BranchIndex, ParentBoneIndex, FoundBoneNode ? 1 : 0 , FMath::Frac(NjordPixelID));
+				
+					if ((FMath::Frac(NjordPixelID) <= 0.0001f || IsConnectingPoint || IsLastPoint))
 					{
-						UE_LOG(LogProceduralVegetation, Warning, TEXT("Child branch number {%i} not found in facade, for branch {%i}"), ChildBranch, BranchFacade.GetBranchNumber(BranchIndex));
+						FBoneNode BoneNode;
+						BoneNode.BoneName = *("Bone_" + FString::FromInt(CurrentBoneIndex));
+						BoneNode.BoneIndex = CurrentBoneIndex;
+						BoneNode.PointIndex = PointIdx;
+						BoneNode.ParentBoneIndex = ParentBoneIndex;
+						BoneNode.BranchIndex = BranchIndex;
+						BoneNode.NjordPixelID = NjordPixelID;
+						FVector Position = FVector(PointPosition) - PreviousPosition;
+						BoneNode.AbsolutePosition = PointPosition;
+						BoneNode.BoneTransform = FTransform{Position};
+						//Bones.Emplace(MoveTemp(BoneNode));
+						ParentBoneIndex = CurrentBoneIndex;
+						PreviousPosition = FVector(PointPosition);
+						CurrentBoneIndex++;
+
+						int AddedNodeIndex = ConnectingSegment.Nodes.Emplace(MoveTemp(BoneNode));
+						if (IsConnectingPoint || IsLastPoint)
+						{
+							int AddedIndex = ConnectingSegments.Add(MoveTemp(ConnectingSegment));
+							ConnectingSegment = FConnectingSegment();
+						}
+						//UE_LOG(LogProceduralVegetation, Warning, TEXT("Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}"),
+						//	BoneNode.NjordPixelID, BoneNode.BoneIndex, BoneNode.PointIndex,BoneNode.ParentBoneIndex,BoneNode.BranchIndex);
 					}
 				}
-
-				bool IsLastPoint = !IsConnectingPoint && !(FMath::Frac(NjordPixelID) <= 0.0001f) && Idx == BranchPoints.Num() - 1;
-				//If this point exist in the BoneNodes set it as parent Bone
-				
-				//UE_LOG(LogProceduralVegetation, Warning, TEXT("Iterating Branch Points NjordPixelId, Id{%f} PointIndex{%i} PointFacade.GetBudNumber(BranchPoints[PointIndex]){%i} BranchID{%i} ParentBoneIndex{%i} bFound{%i} FMath::Frac(NjordPixelID){%f}"),
-				//	NjordPixelID, PointIdx, PointFacade.GetBudNumber(PointIdx), BranchIndex, ParentBoneIndex, FoundBoneNode ? 1 : 0 , FMath::Frac(NjordPixelID));
-				
-				if ((FMath::Frac(NjordPixelID) <= 0.0001f || IsConnectingPoint || IsLastPoint))
-				{
-					FBoneNode BoneNode;
-					BoneNode.BoneName = *("Bone_" + FString::FromInt(BoneIndex));
-					BoneNode.BoneIndex = BoneIndex;
-					BoneNode.PointIndex = PointIdx;
-					BoneNode.ParentBoneIndex = ParentBoneIndex;
-					BoneNode.BranchIndex = BranchIndex;
-					BoneNode.NjordPixelID = NjordPixelID;
-					FVector Position = FVector(PointPosition) - PreviousPosition;
-					BoneNode.AbsolutePosition = PointPosition;
-					BoneNode.BoneTransform = FTransform{Position};
-					//Bones.Emplace(MoveTemp(BoneNode));
-					ParentBoneIndex = BoneIndex;
-					PreviousPosition = FVector(PointPosition);
-					BoneIndex++;
-
-					int AddedNodeIndex = ConnectingSegment.Nodes.Emplace(MoveTemp(BoneNode));
-					if (IsConnectingPoint || IsLastPoint)
-					{
-						int AddedIndex = ConnectingSegments.Add(MoveTemp(ConnectingSegment));
-						ConnectingSegment = FConnectingSegment();
-					}
-					//UE_LOG(LogProceduralVegetation, Warning, TEXT("Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}"),
-					//	BoneNode.NjordPixelID, BoneNode.BoneIndex, BoneNode.PointIndex,BoneNode.ParentBoneIndex,BoneNode.BranchIndex);
-				}
+				ApplyBoneReduction(ConnectingSegments, Bones, ReductionStrength);
 			}
-			ApplyBoneReduction(ConnectingSegments, Bones, ReductionStrength);
 		}
 
 		ReindexBones(Bones);

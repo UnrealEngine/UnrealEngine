@@ -45,9 +45,8 @@ private:
 	                                      const TMap<int32, int32>& PointsOldIDsToNewIDs, const TArray<bool>& PointsRemoved,
 	                                      const TMap<int32, int32>& FoliageInstancesOldIDsToNewIDs, const TArray<bool>& FoliageInstancesRemoved);
 
-	static void RecomputeAttributes(PV::Facades::FPointFacade& PointFacadeOut, const PV::Facades::FPointFacade& PointFacadeSource,
-	                                const PV::Facades::FBranchFacade& BranchFacade,
-	                                const PV::Facades::FBranchFacade& BranchFacadeSource, const TMap<int32, int32>& BranchesNewIDsToOldIDs);
+	static void RecomputeAttributes(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
+	                                const TMap<int32, int32>& BranchesNewIDsToOldIDs);
 
 	static void CarveFromTop(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection, const float Carve,
 	                         const ECarveBasis CarveBasis);
@@ -55,8 +54,7 @@ private:
 	static void CarveFromBottom(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection, const float Carve);
 
 	static void ComputeMetadata(TMap<int32, int32>& OutBranchNumbersToBranchIDs, TMap<int32, float>& OutBranchNumbersToLengthFromRoots,
-	                            const PV::Facades::FBranchFacade& BranchFacadeSource,
-	                            const PV::Facades::FPointFacade& PointFacadeSource);
+	                            const PV::Facades::FBranchFacade& BranchFacadeSource, const PV::Facades::FPointFacade& PointFacadeSource);
 
 	static void RemoveEntriesAndRecomputeAttributes(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
 	                                                TArray<bool>& PointsToRemove, TArray<bool>& BranchesToRemove,

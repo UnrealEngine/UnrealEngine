@@ -13,6 +13,7 @@
 #include "PVMaterialSettings.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Texture2D.h"
+#include "Facades/PVPlantFacade.h"
 
 #include "PVMesher.generated.h"
 
@@ -298,8 +299,8 @@ struct FPVMesher
 	static void ExtractDisplacementData(const TObjectPtr<UTexture2D>& Texture, TArray<float>& OutValues);
 
 private:
-	static TSet<int32> CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade,
-	                                     const PV::Facades::FPointFacade& PointFacade);
+	static TSet<int32> CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
+	                                     const PV::Facades::FPlantFacade& PlantFacade);
 
 	static TSet<int32> ComputePointGradients(const PV::Facades::FPointFacade& PointFacade, const FPVMesherSettings& MesherSettings,
 	                                         const TSet<int32>& HardPoints, const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
