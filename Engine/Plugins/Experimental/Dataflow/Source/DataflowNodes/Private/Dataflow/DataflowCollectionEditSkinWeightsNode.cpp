@@ -189,7 +189,7 @@ TArray<UE::Dataflow::FRenderingParameter> FDataflowCollectionEditSkinWeightsNode
 void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow::FContext& Context, const TSharedPtr<const FManagedArrayCollection> RenderCollection, TObjectPtr<UObject> NodeOwner,
 	TObjectPtr<AActor> RootActor, TArray<TObjectPtr<UPrimitiveComponent>>& PrimitiveComponents)  
 {
-	if(RootActor)
+	if(RootActor && RenderCollection)
 	{
 		GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 		const int32 NumGeometry = RenderingFacade.IsValid() ? RenderingFacade.NumGeometry() : 0;

@@ -63,6 +63,11 @@ namespace UE::Groom::Private
 
 void FGetGroomAssetDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	{
+		FManagedArrayCollection GroomCollection;
+		SetValue(Context, MoveTemp(GroomCollection), &Collection);
+	}
 }
 
 void FGetGroomAssetDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const

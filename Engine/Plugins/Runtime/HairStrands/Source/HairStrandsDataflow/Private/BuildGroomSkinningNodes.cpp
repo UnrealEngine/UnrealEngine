@@ -108,6 +108,23 @@ namespace UE::Groom::Private
 			}
 		}
 	}
+
+	FCollectionAttributeKey GetBoneIndicesKey()
+	{
+		FCollectionAttributeKey Key;
+		Key.Group = FGeometryCollection::VerticesGroup.ToString();
+		Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString();
+	
+		return Key;
+	}
+
+	FCollectionAttributeKey GetBoneWeightsKey()
+	{
+		FCollectionAttributeKey Key;
+		Key.Group = FGeometryCollection::VerticesGroup.ToString();
+		Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString();
+		return Key;
+	}
 }
 
 FTransferSkinWeightsGroomNode::FTransferSkinWeightsGroomNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -122,7 +139,24 @@ FTransferSkinWeightsGroomNode::FTransferSkinWeightsGroomNode(const UE::Dataflow:
 }
 
 void FTransferSkinWeightsGroomNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{}
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&BoneIndicesKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetBoneIndicesKey(), &BoneIndicesKey);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&BoneWeightsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetBoneWeightsKey(), &BoneWeightsKey);
+	}
+	else if (Out->IsA<TObjectPtr<USkeletalMesh>>(&SkeletalMesh))
+	{
+		SafeForwardInput(Context, &SkeletalMesh, &SkeletalMesh);
+	}
+}
 
 FTransferGeometrySkinWeightsDataflowNode::FTransferGeometrySkinWeightsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -159,30 +193,15 @@ void FTransferGeometrySkinWeightsDataflowNode::Evaluate(UE::Dataflow::FContext& 
 	}
 	else if (Out->IsA<FCollectionAttributeKey>(&BoneIndicesKey))
 	{
-		SetValue(Context, GetBoneIndicesKey(), &BoneIndicesKey);
+		SetValue(Context, UE::Groom::Private::GetBoneIndicesKey(), &BoneIndicesKey);
 	}
 	else if (Out->IsA<FCollectionAttributeKey>(&BoneWeightsKey))
 	{
-		SetValue(Context, GetBoneWeightsKey(), &BoneWeightsKey);
+		SetValue(Context, UE::Groom::Private::GetBoneWeightsKey(), &BoneWeightsKey);
 	}
 }
 
-FCollectionAttributeKey FTransferGeometrySkinWeightsDataflowNode::GetBoneIndicesKey()
-{
-	FCollectionAttributeKey Key;
-	Key.Group = FGeometryCollection::VerticesGroup.ToString();
-	Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString();
-	
-	return Key;
-}
 
-FCollectionAttributeKey FTransferGeometrySkinWeightsDataflowNode::GetBoneWeightsKey()
-{
-	FCollectionAttributeKey Key;
-	Key.Group = FGeometryCollection::VerticesGroup.ToString();
-	Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString();
-	return Key;
-}
 
 
 
