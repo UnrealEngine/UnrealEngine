@@ -41,17 +41,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties", EditConditionHides, HideEditConditionToggle))
 	bool bUseDistance = true;
 
-	/** Scalar value used to increase/decrease the impact of distance in the scheduling priority. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (ClampMin = 0.0f, ClampMax = 1.0f, EditCondition = "bShouldDisplayProperties && bUseDistance", EditConditionHides))
-	float DistanceWeight = 1.0f;
-
 	/** Toggle whether or not direction is used to calculate the scheduling priority. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties", EditConditionHides, HideEditConditionToggle))
 	bool bUseDirection = true;
 
 	/** Scalar value used to increase/decrease the impact of direction in the scheduling priority. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (ClampMin = 0.0f, ClampMax = 1.0f, EditCondition = "bShouldDisplayProperties && bUseDirection", EditConditionHides))
-	float DirectionWeight = 0.0025f;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (ClampMin = 0.0f, UIMax = 1.0f, EditCondition = "bShouldDisplayProperties && bUseDirection", EditConditionHides))
+	float DirectionWeight = 1.0f;
 
 	/** With frustum culling enabled, only components whose bounds overlap the view frustum will be generated. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties", EditConditionHides, HideEditConditionToggle))
@@ -68,4 +64,16 @@ public:
 	/** Client/Server policy mode will determine which generation sources to consider. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters")
 	EPCGSchedulingPolicyNetworkMode NetworkMode = EPCGSchedulingPolicyNetworkMode::All;
+
+public:
+	UE_DEPRECATED(5.7, "Distance weight no longer in use, use DirectionWeight instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (DeprecatedProperty), BlueprintGetter = "GetDistanceWeight_DEPRECATED", BlueprintSetter = "SetDistanceWeight_DEPRECATED")
+	float DistanceWeight = 1.0f;
+
+private:
+	UFUNCTION(BlueprintPure, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (DeprecatedFunction, DeprecationMessage = "Use Direction Weight instead."))
+	float GetDistanceWeight_DEPRECATED() const { return 0.0f; }
+
+	UFUNCTION(BlueprintCallable, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (DeprecatedFunction, DeprecationMessage = "Use Direction Weight instead."))
+	void SetDistanceWeight_DEPRECATED(float Value) {}
 };
