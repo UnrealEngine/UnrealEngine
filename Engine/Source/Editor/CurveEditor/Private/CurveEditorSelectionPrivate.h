@@ -5,6 +5,8 @@
 #include "CurveEditorSelection.h"
 #include "Modification/Selection/SelectionChangeUtils.h"
 
+namespace UE::CurveEditor { class FScopedSelectionChangeEventSuppression; }
+
 namespace UE::CurveEditor::KeySelection 
 {
 /** Implements passkey pattern to restrict access to FCurveEditorSelection::AddInternal. */
@@ -31,6 +33,32 @@ class FSetSerialNumber
 		)
 	{
 		Selection.SerialNumber = NewSerialNumber;
+	}
+};
+
+/** Implements passkey pattern to restrict access to FCurveEditorSelection::IncrementOnSelectionChangedSuppressionCount. */
+class FIncrementOnSelectionChangedSuppressionCount
+{
+	friend FScopedSelectionChangeEventSuppression;
+
+	explicit FIncrementOnSelectionChangedSuppressionCount(
+		FCurveEditorSelection& Selection
+		)
+	{
+		Selection.IncrementOnSelectionChangedSuppressionCount();
+	}
+};
+
+/** Implements passkey pattern to restrict access to FCurveEditorSelection::DecrementOnSelectionChangedSuppressionCount. */
+class FDecrementOnSelectionChangedSuppressionCount
+{
+	friend FScopedSelectionChangeEventSuppression;
+
+	explicit FDecrementOnSelectionChangedSuppressionCount(
+		FCurveEditorSelection& Selection
+		)
+	{
+		Selection.DecrementOnSelectionChangedSuppressionCount();
 	}
 };
 }

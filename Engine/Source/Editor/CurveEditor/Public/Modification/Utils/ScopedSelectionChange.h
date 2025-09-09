@@ -4,7 +4,9 @@
 
 #include "CurveEditorSelection.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "ScopedChangeBase.h"
+#include "Selection/ScopedSelectionChangeEventSuppression.h"
 
 #define UE_API CURVEEDITOR_API
 
@@ -17,13 +19,24 @@ enum class EScopedSelectionChangeFlags : uint8
 	/** Revert the change if FScopedSelectionChange or surrounding FScopedTransaction becomes cancelled. */
 	RevertOnCancel = 1 << 0,
 
-	Default = RevertOnCancel
+	/**
+	 * While the scope is constructed, also construct a FScopedSelectionChangeEventSuppression.
+	 * 
+	 * If set, then the curve editor's FCurveEditorSelection::OnSelectionChanged will not be broadcast during the scope. Once the scope ends, and a
+	 * change has been made to selection, FCurveEditorSelection::OnSelectionChanged is invoked.
+	 */
+	SuppressOnSelectionChangedEvent = 1 << 1,
+
+	Default = RevertOnCancel | SuppressOnSelectionChangedEvent
 };
 ENUM_CLASS_FLAGS(EScopedSelectionChangeFlags);
 	
 /**
- * Saves the current selection state and on destruction compares it against the then current selection. If the selection has changed, it appends
- * an undo-able action to the curve editor transaction manager.
+ * Saves the current selection state and on destruction compares it against the then current selection.
+ * If the selection has changed when the scope ends, then
+ * - it appends an undo-able action to the curve editor transaction manager,
+ * - conditionally reverts the change if you called FScopedTransaction::Cancel on the surrounding transaction,
+ * - conditionally broadcasts FCurveEditorSelection::OnSelectionChanged if you set EScopedSelectionChangeFlags::SuppressOnSelectionChangedEvent.
  *
  * You can safely use this within the scope of a FScopedTransaction. In that case, the command will be added as sub-transaction to the parent
  * transaction.
@@ -51,6 +64,9 @@ private:
 
 	/** Flags that affect the behaviour of this change. */
 	const EScopedSelectionChangeFlags Flags;
+
+	/** Supresses FCurveEditorSelection::OnSelectionChanged until the scope ends. Only set if the flags requested it. */
+	TOptional<FScopedSelectionChangeEventSuppression> SelectionChangedSuppressor;
 	
 	/** The selection the editor had when the transaction was started.  */
 	FCurveEditorSelection OriginalSelection;
