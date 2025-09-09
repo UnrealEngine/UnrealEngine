@@ -335,24 +335,26 @@ bool SControlRigEditModeTools::IsReadOnlyPropertyOnDetailCustomization(const FPr
 
 void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarBuilder)
 {
+	const TSharedPtr<FControlRigEditModeToolkit> OwningToolkitPin = OwningToolkit.Pin();
+	if (!ensure(OwningToolkitPin))
+	{
+		return;
+	}
+	
 	//TOGGLE SELECTED RIG CONTROLS
 	ToolBarBuilder.AddToolBarButton(
 		FUIAction(
 			FExecuteAction::CreateLambda([this] {
-			FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName));
-			if (ControlRigEditMode)
-			{
-				ControlRigEditMode->SetOnlySelectRigControls(!ControlRigEditMode->GetOnlySelectRigControls());
-			}
+				FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName));
+				if (ControlRigEditMode)
+				{
+					ControlRigEditMode->SetOnlySelectRigControls(!ControlRigEditMode->GetOnlySelectRigControls());
+				}
 			}),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateLambda([this] {
-			FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName));
-			if (ControlRigEditMode)
-			{
-				return ControlRigEditMode->GetOnlySelectRigControls();
-			}
-			return false;
+				FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName));
+				return ControlRigEditMode && ControlRigEditMode->GetOnlySelectRigControls();
 			})
 
 		),
@@ -367,21 +369,25 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 
 	//POSES
 	ToolBarBuilder.AddToolBarButton(
-		FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::PoseTabName),
+		FUIAction(
+			FExecuteAction::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::PoseTabName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::PoseTabName)
+			),
 		NAME_None,
 		LOCTEXT("Poses", "Poses"),
 		LOCTEXT("PosesTooltip", "Show Poses"),
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.PoseTool")),
-		EUserInterfaceActionType::Button
+		EUserInterfaceActionType::ToggleButton
 	);
 	ToolBarBuilder.AddSeparator();
 
 	// Tweens
 	ToolBarBuilder.AddToolBarButton(
 		FUIAction(
-		FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::TweenOverlayName),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::TweenOverlayName)
+			FExecuteAction::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::TweenOverlayName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::TweenOverlayName)
 		),		
 		NAME_None,
 		LOCTEXT("Tweens", "Tweens"),
@@ -392,9 +398,9 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 	
 	ToolBarBuilder.AddToolBarButton(
 		FUIAction(
-			FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::ConstrainingTabName),
+			FExecuteAction::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::ConstrainingTabName),
 			FCanExecuteAction(),
-			FIsActionChecked::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::ConstrainingTabName)
+			FIsActionChecked::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::ConstrainingTabName)
 		),
 		NAME_None,
 		LOCTEXT("Constrain", "Constrain"),
@@ -407,7 +413,11 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 #if SELECTION_SETS_AS_TAB
 
 	ToolBarBuilder.AddToolBarButton(
-		FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::SelectionSetsTabName),
+		FUIAction(
+			FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsTabName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsTabName)
+		),
 		NAME_None,
 		LOCTEXT("SelectionSets", "Selection Sets"),
 		LOCTEXT("SelectionSetsTooltip", "Open Selection Sets"),
@@ -418,7 +428,7 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 
 	ToolBarBuilder.AddToolBarButton(
 		FUIAction(
-			FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::SelectionSetsOverlayName),
+			FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsOverlayName),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsOverlayName)
 		),
@@ -445,12 +455,16 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 
 	// Anim Layer
 	ToolBarBuilder.AddToolBarButton(
-		FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::AnimLayerTabName),
+		FUIAction(
+			FExecuteAction::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::AnimLayerTabName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(OwningToolkitPin.Get(), &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::AnimLayerTabName)
+		),
 		NAME_None,
 		LOCTEXT("Layers", "Layers"),
 		LOCTEXT("AnimLayersTooltip", "Display animation layers"),
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.AnimLayers")),
-		EUserInterfaceActionType::Button
+		EUserInterfaceActionType::ToggleButton
 	);
 
 	//Pivot

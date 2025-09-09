@@ -4,8 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
-#include "Misc/Flyout/FlyoutSavedState.h"
-#include "Overlay/DragBoxPosition.h"
+#include "Settings/ControlRigUIRestoreStates.h"
 #include "UObject/Object.h"
 #include "ControlRigEditModeSettings.generated.h"
 
@@ -32,17 +31,6 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 		, GizmoScale(1.0f)
 	{
 		DrivenControlColor = FLinearColor::White * FLinearColor(FVector::OneVector * 0.8f);
-		LastTweenOverlayState = FToolWidget_FlyoutSavedState
-		{
-			FToolWidget_DragBoxPosition(FVector2f(20.f, 30.f), HAlign_Right, VAlign_Bottom),
-			false
-		};
-
-		LastSelectionSetOverlayState = FToolWidget_FlyoutSavedState
-		{
-			FToolWidget_DragBoxPosition(FVector2f(20.f, 30.f), HAlign_Right, VAlign_Top),
-			false
-		};
 	}
 
 	// UObject interface
@@ -52,6 +40,8 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 	virtual void PostEditUndo() override;
 #endif
 public:
+
+	static UControlRigEditModeSettings* Get() { return GetMutableDefault<UControlRigEditModeSettings>(); }
 
 	/** Whether to show all bones in the hierarchy */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
@@ -105,11 +95,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	float GizmoScale;
 
+	/** Data to restore the UI state control rig had last time it was open. */
 	UPROPERTY(config)
-	FToolWidget_FlyoutSavedState LastTweenOverlayState;
-
-	UPROPERTY(config)
-	FToolWidget_FlyoutSavedState LastSelectionSetOverlayState;
+	FControlRigUIRestoreStates LastUIStates;
 
 	/** The tint to apply when the tween overlay is out of focus. */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")

@@ -23,7 +23,7 @@ namespace Private
 static void SaveWidgetState(FToolWidget_FlyoutSavedState State)
 {
 	UControlRigEditModeSettings* ControlRigEditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
-	ControlRigEditModeSettings->LastTweenOverlayState = State;
+	ControlRigEditModeSettings->LastUIStates.TweenOverlayState = State;
 	ControlRigEditModeSettings->SaveConfig();
 }
 }
@@ -50,7 +50,7 @@ FTweenOverlayManager::FTweenOverlayManager(
 			TAttribute<TSharedPtr<FUICommandList>>::CreateLambda([WeakList = InToolkitCommandList.ToWeakPtr()]{ return WeakList.Pin(); }),
 			MakeShared<FToolkitBasedWidgetHost>(InToolkitHost)
 			)
-			.SetStateToRestoreFrom(GetMutableDefault<UControlRigEditModeSettings>()->LastTweenOverlayState)
+			.SetStateToRestoreFrom(GetMutableDefault<UControlRigEditModeSettings>()->LastUIStates.TweenOverlayState)
 			.SetSaveStateDelegate(FSaveFlyoutState::CreateStatic(&Private::SaveWidgetState))
 			.SetCanSubdue(TAttribute<bool>::CreateLambda([this]{ return !TweenControllers.GetControllers().MouseSlidingController.IsSliding(); }))
 			.SetSubduedOpacity(TAttribute<FLinearColor>::CreateLambda([]{ return GetMutableDefault<UControlRigEditModeSettings>()->TweenOutOfFocusTint; }))
