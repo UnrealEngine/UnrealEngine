@@ -32,9 +32,10 @@ public class USDImporterMDL : ModuleRules
 
 		bool bUseUsdMemoryOverloadsIfSupported = true;
 		bool bEnableUsdMemoryOverloads = (EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported) &&
-			((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) ||
+			((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
 			//Target.Platform == UnrealTargetPlatform.Mac ||
-			Target.Platform == UnrealTargetPlatform.Linux);
+			//Target.Platform == UnrealTargetPlatform.Linux
+			);
 		if (!bEnableUsdMemoryOverloads)
 		{
 			PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
