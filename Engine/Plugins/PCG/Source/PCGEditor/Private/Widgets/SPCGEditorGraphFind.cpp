@@ -11,6 +11,7 @@
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGUserParameterGet.h"
+#include "Managers/PCGEditorInspectionDataManager.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 
 #include "Algo/Contains.h"
@@ -202,7 +203,7 @@ SPCGEditorGraphFind::~SPCGEditorGraphFind()
 {
 	if (PCGEditorPtr.IsValid())
 	{
-		PCGEditorPtr.Pin()->OnInspectedStackChangedDelegate.RemoveAll(this);
+		PCGEditorPtr.Pin()->GetInspectionDataManager().OnInspectedStackChangedDelegate.RemoveAll(this);
 	}
 }
 
@@ -214,7 +215,7 @@ void SPCGEditorGraphFind::Construct(const FArguments& InArgs, TSharedPtr<FPCGEdi
 
 	if (PCGEditor)
 	{
-		PCGEditor->OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphFind::OnInspectedStackChanged);
+		PCGEditor->GetInspectionDataManager().OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphFind::OnInspectedStackChanged);
 	}
 
 	this->ChildSlot

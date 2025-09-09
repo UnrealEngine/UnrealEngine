@@ -69,17 +69,17 @@ namespace PCGDeterminismTests
 	}
 
 #if WITH_EDITOR
-	void RunDeterminismTest(const UPCGGraph* InPCGGraph, UPCGComponent* InPCGComponent, FDeterminismTestResult& OutResult)
+	void RunDeterminismTest(const UPCGGraph* InPCGGraph, const UPCGComponent* InPCGComponent, FDeterminismTestResult& OutResult)
 	{
-		RunDeterminismTest(InPCGGraph, static_cast<IPCGGraphExecutionSource*>(InPCGComponent), OutResult);
+		RunDeterminismTest(InPCGGraph, static_cast<const IPCGGraphExecutionSource*>(InPCGComponent), OutResult);
 	}
 	
-	void RunDeterminismTest(const UPCGGraph* InPCGGraph, IPCGGraphExecutionSource* InSource, FDeterminismTestResult& OutResult)
+	void RunDeterminismTest(const UPCGGraph* InPCGGraph, const IPCGGraphExecutionSource* InSource, FDeterminismTestResult& OutResult)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGDeterminismTests::RunDeterminismTest::Graph);
 
 		// @todo_pcg: Support Determinism test on all sources.  
-		UPCGComponent* InPCGComponent = Cast<UPCGComponent>(InSource);
+		const UPCGComponent* InPCGComponent = Cast<const UPCGComponent>(InSource);
 		
 		if (!InPCGGraph || !InPCGComponent)
 		{
