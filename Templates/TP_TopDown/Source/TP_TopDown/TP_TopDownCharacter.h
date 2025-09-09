@@ -6,6 +6,9 @@
 #include "GameFramework/Character.h"
 #include "TP_TopDownCharacter.generated.h"
 
+class UCameraComponent;
+class USpringArmComponent;
+
 /**
  *  A controllable top-down perspective character
  */
@@ -18,11 +21,11 @@ private:
 
 	/** Top down camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
-	class UCameraComponent* TopDownCameraComponent;
+	TObjectPtr<UCameraComponent> TopDownCameraComponent;
 
 	/** Camera boom positioning the camera above the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
-	class USpringArmComponent* CameraBoom;
+	TObjectPtr<USpringArmComponent> CameraBoom;
 
 public:
 
@@ -36,10 +39,10 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Returns the camera component **/
-	FORCEINLINE class UCameraComponent* GetTopDownCameraComponent() const { return TopDownCameraComponent; }
+	UCameraComponent* GetTopDownCameraComponent() const { return TopDownCameraComponent.Get(); }
 
 	/** Returns the Camera Boom component **/
-	FORCEINLINE class USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
+	USpringArmComponent* GetCameraBoom() const { return CameraBoom.Get(); }
 
 };
 

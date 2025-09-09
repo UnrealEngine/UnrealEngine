@@ -32,6 +32,8 @@ ATwinStickAoEAttack::ATwinStickAoEAttack()
 	CollisionSphere->SetCollisionObjectType(ECC_WorldDynamic);
 	CollisionSphere->SetCollisionResponseToAllChannels(ECR_Ignore);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+
+	CollisionSphere->OnComponentBeginOverlap.AddDynamic(this, &ATwinStickAoEAttack::OnAoEOverlap);
 }
 
 void ATwinStickAoEAttack::BeginPlay()
@@ -39,7 +41,7 @@ void ATwinStickAoEAttack::BeginPlay()
 	Super::BeginPlay();
 	
 	// set up the AoE timers
-	GetWorld()->GetTimerManager().SetTimer(TickAoETimer, this, &ATwinStickAoEAttack::TickAoE, TickAoETime, true);
+	GetWorld()->GetTimerManager().SetTimer(StartAoETimer, this, &ATwinStickAoEAttack::StartAoE, StartAoETime, false);
 	GetWorld()->GetTimerManager().SetTimer(StopAoETimer, this, &ATwinStickAoEAttack::StopAoE, StopAoETime, false);
 
 }
@@ -49,12 +51,15 @@ void ATwinStickAoEAttack::EndPlay(EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 
 	// clear the timers
-	GetWorld()->GetTimerManager().ClearTimer(TickAoETimer);
+	GetWorld()->GetTimerManager().ClearTimer(StartAoETimer);
 	GetWorld()->GetTimerManager().ClearTimer(StopAoETimer);
 }
 
-void ATwinStickAoEAttack::TickAoE()
+void ATwinStickAoEAttack::StartAoE()
 {
+	// raise the active flag
+	bIsAoEActive = true;
+
 	// find all actors overlapping the NPC
 	TArray<AActor*> Overlaps;
 	CollisionSphere->GetOverlappingActors(Overlaps, ATwinStickNPC::StaticClass());
@@ -72,12 +77,26 @@ void ATwinStickAoEAttack::TickAoE()
 
 void ATwinStickAoEAttack::StopAoE()
 {
-	// stop the damage tick timer
-	GetWorld()->GetTimerManager().ClearTimer(TickAoETimer);
+	// drop the active flag
+	bIsAoEActive = false;
 
-	// hide the mesh
-	SphereVisual->SetHiddenInGame(true);
+	// stop the damage tick timer
+	GetWorld()->GetTimerManager().ClearTimer(StartAoETimer);
 
 	// call the BP handler. It will be responsible for destroying the Actor when it's done
 	BP_AoEFinished();
+}
+
+void ATwinStickAoEAttack::OnAoEOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	// is the explosion active?
+	if (bIsAoEActive)
+	{
+		// did we overlap an NPC?
+		if (ATwinStickNPC* NPC = Cast<ATwinStickNPC>(OtherActor))
+		{
+			// tell the NPC it's been hit
+			NPC->ProjectileImpact(FVector::ZeroVector);
+		}
+	}
 }

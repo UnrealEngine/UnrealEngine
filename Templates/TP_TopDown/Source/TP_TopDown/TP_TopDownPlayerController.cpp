@@ -8,6 +8,7 @@
 #include "TP_TopDownCharacter.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "InputActionValue.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -17,6 +18,9 @@ ATP_TopDownPlayerController::ATP_TopDownPlayerController()
 {
 	bIsTouch = false;
 	bMoveToMouseCursor = false;
+
+	// create the path following comp
+	PathFollowingComponent = CreateDefaultSubobject<UPathFollowingComponent>(TEXT("Path Following Component"));
 
 	// configure the controller
 	bShowMouseCursor = true;
@@ -64,6 +68,9 @@ void ATP_TopDownPlayerController::SetupInputComponent()
 void ATP_TopDownPlayerController::OnInputStarted()
 {
 	StopMovement();
+
+	// Update the move destination to wherever the cursor is pointing at
+	UpdateCachedDestination();
 }
 
 void ATP_TopDownPlayerController::OnSetDestinationTriggered()
@@ -71,23 +78,8 @@ void ATP_TopDownPlayerController::OnSetDestinationTriggered()
 	// We flag that the input is being pressed
 	FollowTime += GetWorld()->GetDeltaSeconds();
 	
-	// We look for the location in the world where the player has pressed the input
-	FHitResult Hit;
-	bool bHitSuccessful = false;
-	if (bIsTouch)
-	{
-		bHitSuccessful = GetHitResultUnderFinger(ETouchIndex::Touch1, ECollisionChannel::ECC_Visibility, true, Hit);
-	}
-	else
-	{
-		bHitSuccessful = GetHitResultUnderCursor(ECollisionChannel::ECC_Visibility, true, Hit);
-	}
-
-	// If we hit a surface, cache the location
-	if (bHitSuccessful)
-	{
-		CachedDestination = Hit.Location;
-	}
+	// Update the move destination to wherever the cursor is pointing at
+	UpdateCachedDestination();
 	
 	// Move towards mouse pointer or touch
 	APawn* ControlledPawn = GetPawn();
@@ -122,4 +114,25 @@ void ATP_TopDownPlayerController::OnTouchReleased()
 {
 	bIsTouch = false;
 	OnSetDestinationReleased();
+}
+
+void ATP_TopDownPlayerController::UpdateCachedDestination()
+{
+	// We look for the location in the world where the player has pressed the input
+	FHitResult Hit;
+	bool bHitSuccessful = false;
+	if (bIsTouch)
+	{
+		bHitSuccessful = GetHitResultUnderFinger(ETouchIndex::Touch1, ECollisionChannel::ECC_Visibility, true, Hit);
+	}
+	else
+	{
+		bHitSuccessful = GetHitResultUnderCursor(ECollisionChannel::ECC_Visibility, true, Hit);
+	}
+
+	// If we hit a surface, cache the location
+	if (bHitSuccessful)
+	{
+		CachedDestination = Hit.Location;
+	}
 }

@@ -77,6 +77,9 @@ public:
 
 protected:
 
+	/** Creates the UI widget if it hasn't been created already */
+	void CreateUI();
+
 	/** Updates the combo multiplier */
 	void ComboUpdate();
 
