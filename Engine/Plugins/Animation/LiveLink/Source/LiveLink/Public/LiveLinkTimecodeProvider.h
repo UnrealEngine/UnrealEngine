@@ -66,6 +66,9 @@ public:
 		SubjectKey = InKey;
 	}
 
+	/** Clear the frame history. Useful when using Latest/Nearest evaluation type and wanting to accept timecoded frames older than what's currently in the buffer. */
+	UE_API void ClearFrameHistory();
+
 private:
 	UE_API FQualifiedFrameTime ConvertTo(FQualifiedFrameTime Value) const;
 
