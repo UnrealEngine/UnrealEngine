@@ -53,6 +53,10 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetDashParameters(const float InDashLength = 10.0f, const TOptional<float>& InGapLength = TOptional<float>());
 	INTERACTIVETOOLSFRAMEWORK_API virtual void GetDashParameters(float& OutDashLength, float& OutGapLength) const;
 
+	// Whether the radius, dash length and spacing (if applicable) are in screen space
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetScreenSpace(bool bInScreenSpace);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetScreenSpace() const;
+
 protected:
 
 	// Location of center of cylinder's base circle.
@@ -86,4 +90,8 @@ protected:
 	// The Dash Gap Length, if Dashing is enabled.
 	UPROPERTY()
 	float DashGapLength = 5.0f;
+
+	// Whether the radius, dash length and spacing (if applicable) are in screen space
+	UPROPERTY(Getter = "GetScreenSpace", Setter = "SetScreenSpace")
+	bool bScreenSpace = false;
 };
