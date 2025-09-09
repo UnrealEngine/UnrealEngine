@@ -4,12 +4,14 @@
 
 #include "PCGContext.h"
 #include "Graph/PCGStackContext.h"
+#include "Managers/PCGEditorInspectionDataManager.h"
 
 #include "EditorUndoClient.h"
 #include "GraphEditor.h"
 #include "Schema/PCGEditorGraphSchema.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+class FPCGEditorInspectionDataManager;
 enum class ECheckBoxState : uint8;
 namespace ETextCommit { enum Type : int; }
 
@@ -37,7 +39,6 @@ class UPCGGraph;
 class UPCGSubsystem;
 struct FPCGCompilerDiagnostics;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedStackChanged, const FPCGStack&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedNodeChanged, UPCGEditorGraphNodeBase*);
 
 enum class EPCGEditorPanel
@@ -63,6 +64,17 @@ enum class EPCGEditorPanel
 	Viewport2,
 	Viewport3,
 	Viewport4
+};
+
+enum class EPCGToolbarButtons
+{
+	Find,
+	PauseRegen,
+	ForceRegen,
+	CancelExecution,
+	OpenDebugObjectTreeTab,
+	GraphParams,
+	GraphSettings
 };
 
 class FPCGEditor : public FAssetEditorToolkit, public FGCObject, public FSelfRegisteringEditorUndoClient
@@ -95,10 +107,13 @@ public:
 	UE_DEPRECATED(5.7, "Use GetPCGSourceBeingInspected instead")
 	PCGEDITOR_API UPCGComponent* GetPCGComponentBeingInspected() const;
 
-	IPCGGraphExecutionSource* GetPCGSourceBeingInspected() const { return const_cast<IPCGGraphExecutionSource*>(StackBeingInspected.GetRootSource()); }
+	PCGEDITOR_API IPCGGraphExecutionSource* GetPCGSourceBeingInspected() const;
 	
 	/** Gets the PCG stack we are inspecting */
 	PCGEDITOR_API const FPCGStack* GetStackBeingInspected() const;
+
+	FPCGEditorInspectionDataManager& GetInspectionDataManager() { return InspectionDataManager; }
+	const FPCGEditorInspectionDataManager& GetInspectionDataManager() const { return InspectionDataManager; }
 
 	PCGEDITOR_API void SetSourceEditorTargetObject(UObject* InObject);
 
@@ -176,8 +191,6 @@ public:
 
 	FActionMenuContent OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed);
 
-	FOnInspectedStackChanged OnInspectedStackChangedDelegate;
-
 	/** Can determinism be tested on the current graph */
 	bool CanRunDeterminismGraphTest() const;
 	/** Run the determinism test on the current graph */
@@ -192,7 +205,10 @@ protected:
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
 
 	/** Register PCG specific toolbar for the editor */
-	PCGEDITOR_API virtual void RegisterToolbar() const;
+	PCGEDITOR_API virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const;
+
+	/** Register PCG default editor toolbar button */
+	PCGEDITOR_API void RegisterToolbarButton(FToolMenuSection& Section, EPCGToolbarButtons Button) const;
 
 	/** Bind commands to delegates */
 	PCGEDITOR_API virtual void BindCommands();
@@ -209,7 +225,25 @@ protected:
 	 */
 	PCGEDITOR_API virtual void OnNodeDoubleClicked(UEdGraphNode* Node);
 
+	/** Toggle node inspection state for selected nodes. */
+	PCGEDITOR_API void OnToggleInspected();
+
+	/** Set inspection state for node. Can be null, in that case it will clear inspection. */
+	PCGEDITOR_API void SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool bValue);
+
+	/** Whether we can toggle inspection of selected nodes */
+	PCGEDITOR_API virtual bool CanToggleInspected() const;
+
+	/** Whether we can toggle debug state of selected nodes */
+	PCGEDITOR_API virtual bool CanToggleDebug() const;
+
+	/** Whether we can toggle enabled state of selected nodes */
+	PCGEDITOR_API virtual bool CanToggleEnabled() const;
+
 private:
+	/** Register PCG specific toolbar for the editor */
+	void RegisterToolbar() const;
+	
 	/** Bring up the find tab */
 	void OnFind();
 
@@ -233,26 +267,18 @@ private:
 	/** Force a regeneration by invoking the graph notifications  */
 	void OnForceGraphRegeneration_Clicked();
 
-	/** Toggle node inspection state for selected nodes */
-	void OnToggleInspected();
-	/** Whether we can toggle inspection of selected nodes */
-	bool CanToggleInspected() const;
 	/** Whether selected nodes are inspected or not */
 	ECheckBoxState GetInspectedCheckState() const;
 
-	void UpdateAfterInspectedStackChanged();
+	void UpdateAfterInspectedStackChanged(const FPCGStack& FullStack);
 	
 	/** Toggle node enabled state for selected nodes */
 	void OnToggleEnabled();
-	/** Whether we can toggle enabled state of selected nodes */
-	bool CanToggleEnabled() const;
 	/** Whether selected nodes are enabled or not */
 	ECheckBoxState GetEnabledCheckState() const;
 	
 	/** Toggle node debug state for selected nodes */
 	void OnToggleDebug();
-	/** Whether we can toggle debug state of selected nodes */
-	bool CanToggleDebug() const;
 	/** Whether selected nodes are being debugged or not */
 	ECheckBoxState GetDebugCheckState() const;
 
@@ -391,7 +417,7 @@ private:
 	TSharedRef<SPCGEditorGraphFind> CreateFindWidget();
 
 	/** Create new attributes widget */
-	TSharedRef<SPCGEditorGraphAttributeListView> CreateAttributesWidget();
+	TSharedRef<SPCGEditorGraphAttributeListView> CreateAttributesWidget(int32 Index);
 
 	/** Create a new determinism tab widget */
 	TSharedRef<SPCGEditorGraphDeterminismListView> CreateDeterminismWidget();
@@ -488,8 +514,5 @@ private:
 	TObjectPtr<UPCGEditorDefaultExecutionSource> PCGDefaultExecutionSource = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
-	FPCGSoftGraphExecutionSource PCGSourceBeingInspected;
-	// Implementation note: we'll keep the last valid source inspected so we don't un-inspect on spurious selection changes
-	FPCGSoftGraphExecutionSource LastValidPCGSourceBeingInspected;
-	FPCGStack StackBeingInspected;
+	FPCGEditorInspectionDataManager InspectionDataManager;
 };

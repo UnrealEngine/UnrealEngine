@@ -15,12 +15,15 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
-class STableViewBase;
-class STextBlock;
-template <typename OptionType> class SComboBox;
-
+enum class EPCGMetadataTypes : uint8;
+enum class EPCGEditorPanel;
+struct FPCGDataCollection;
 class FPCGEditor;
+struct FPCGEditorInspectionDataEntry;
+class FPCGEditorInspectionDataManager;
 class FPCGMetadataAttributeBase;
+struct FPCGPoint;
+struct FPCGTableVisualizerColumnInfo;
 class FUICommandList;
 class SPCGEditorGraphAttributeListView;
 class SPCGEditorViewport;
@@ -29,17 +32,15 @@ class UPCGEditorGraphNodeBase;
 class UPCGMetadata;
 class UPCGParamData;
 class UPCGPointData;
-struct FPCGTableVisualizerColumnInfo;
-struct FPCGDataCollection;
-struct FPCGPoint;
-enum class EPCGMetadataTypes : uint8;
-enum class EPCGEditorPanel;
 
+template <typename OptionType> class SComboBox;
+struct FSlateBrush;
+struct FStreamableHandle;
 class SComboButton;
 class SHeaderRow;
 class SSearchBox;
-struct FSlateBrush;
-struct FStreamableHandle;
+class STableViewBase;
+class STextBlock;
 
 namespace PCGEditorGraphAttributeListView
 {
@@ -143,6 +144,7 @@ class SPCGEditorGraphAttributeListView : public SCompoundWidget
 
 public:
 	SLATE_BEGIN_ARGS(SPCGEditorGraphAttributeListView) {}
+		SLATE_ARGUMENT(int32, WidgetEntryNumber)
 	SLATE_END_ARGS()
 
 	virtual ~SPCGEditorGraphAttributeListView();
@@ -264,6 +266,9 @@ private:
 
 	/** Returns the current PCG component */
 	TWeakInterfacePtr<IPCGGraphExecutionSource> GetExecutionSource() const;
+
+	/** Index of the entry of this widget, to know which entry to query. */
+	int32 WidgetEntryNumber = 0;
 
 	/** Pointer back to the PCG editor that owns us */
 	TWeakPtr<FPCGEditor> PCGEditorPtr;

@@ -230,17 +230,10 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 	);
 }
 
-void FPVEditor::RegisterToolbar() const
+void FPVEditor::RegisterToolbarInternal(FToolMenuSection& PCGSection) const
 {
-	UToolMenus* ToolMenus = UToolMenus::Get();
-	FName ParentName;
-	const FName ToolbarName = GetToolMenuToolbarName(ParentName);
-
-	UToolMenu* const AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolbarName);
-	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("ProceduralVegetationTools");
-
 	const FPVEditorCommands& Commands = FPVEditorCommands::Get();
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
+	PCGSection.AddEntry(FToolMenuEntry::InitToolBarButton(
 			Commands.Export,
 			TAttribute<FText>(),
 			TAttribute<FText>(),
