@@ -10,6 +10,8 @@
 #include "SGameplayTagWidget.h"
 #include "SSimpleComboButton.h"
 #include "GraphEditorSettings.h"
+#include "OutputGameplayTagColumn.h"
+#include "SGameplayTagContainerCombo.h"
 #include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "FGameplayTagColumnEditor"
@@ -20,7 +22,7 @@ namespace UE::ChooserEditor
 TSharedRef<SWidget> CreateGameplayTagColumnWidget(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)
 {
 	FGameplayTagColumn* GameplayTagColumn = static_cast<struct FGameplayTagColumn*>(Column);
-	
+
 	if (Row == ColumnWidget_SpecialIndex_Fallback)
 	{
 		return SNullWidget::NullWidget;
@@ -29,31 +31,24 @@ TSharedRef<SWidget> CreateGameplayTagColumnWidget(UChooserTable* Chooser, FChoos
 	{
 		// create column header widget
 		const FSlateBrush* ColumnIcon = FCoreStyle::Get().GetBrush("Icons.Filter");
-		const FText ColumnTooltip = LOCTEXT("Gameplay Tag Tooltip", "Gameplay Tag: cells pass if the input gameplay tag collection matches the cell data (accoding to comparison settings in the column properties).");
+		const FText ColumnTooltip = LOCTEXT("Gameplay Tag Tooltip", "Gameplay Tag: cells pass if the input gameplay tag collection matches the cell data (according to comparison settings in the column properties).");
 		const FText ColumnName = LOCTEXT("Gameplay Tag","Gameplay Tag");
-		
+
 		TSharedPtr<SWidget> DebugWidget = nullptr;
 		if (Chooser->GetEnableDebugTesting())
 		{
-			DebugWidget = SNew(SSimpleComboButton)
+			DebugWidget = SNew(SGameplayTagContainerCombo)
 				.IsEnabled_Lambda([Chooser]()
 				{
 					 return !Chooser->HasDebugTarget();
 				})
-				.Text_Lambda([GameplayTagColumn]()
+				.TagContainer_Lambda([GameplayTagColumn]()
 				{
-					FText Text = FText::FromString(GameplayTagColumn->TestValue.ToStringSimple(false));
-					if (Text.IsEmpty())
-					{
-						Text = LOCTEXT("None", "None");
-					}
-					return Text;
-				})	
-				.OnGetMenuContent_Lambda([Chooser, GameplayTagColumn, Row]()
+					return GameplayTagColumn->TestValue;
+				})
+				.OnTagContainerChanged_Lambda([GameplayTagColumn](const FGameplayTagContainer& UpdatedTags)
 				{
-					TArray<SGameplayTagWidget::FEditableGameplayTagContainerDatum> EditableContainers;
-					EditableContainers.Emplace(Chooser, &(GameplayTagColumn->TestValue));
-					return TSharedRef<SWidget>(SNew(SGameplayTagWidget, EditableContainers));
+					GameplayTagColumn->TestValue = UpdatedTags;
 				});
 		}
 
@@ -61,33 +56,68 @@ TSharedRef<SWidget> CreateGameplayTagColumnWidget(UChooserTable* Chooser, FChoos
 	}
 
 	// create cell widget
-	return SNew(SSimpleComboButton)
-		.Text_Lambda([GameplayTagColumn, Row]()
+	return SNew(SGameplayTagContainerCombo)
+		.ReadOnly(false)
+		.TagContainer_Lambda([GameplayTagColumn, Row]()
 		{
 			if (Row < GameplayTagColumn->RowValues.Num())
 			{
-				FText Result = FText::FromString(GameplayTagColumn->RowValues[Row].ToStringSimple(false));
-				if (Result.IsEmpty())
-				{
-					Result = LOCTEXT("Any Tag", "[Any]");
-				}
-				return Result;
+				return GameplayTagColumn->RowValues[Row];
 			}
 			else
 			{
-				return FText();
+				return FGameplayTagContainer::EmptyContainer;
 			}
-		})	
-		.OnGetMenuContent_Lambda([Chooser, GameplayTagColumn, Row]()
+		})
+		.OnTagContainerChanged_Lambda([GameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
 		{
 			if (Row < GameplayTagColumn->RowValues.Num())
 			{
-				TArray<SGameplayTagWidget::FEditableGameplayTagContainerDatum> EditableContainers;
-				EditableContainers.Emplace(Chooser, &(GameplayTagColumn->RowValues[Row]));
-				return TSharedRef<SWidget>(SNew(SGameplayTagWidget, EditableContainers));
+				GameplayTagColumn->RowValues[Row] = UpdatedTags;
 			}
+		}
+	);
+}
 
-			return SNullWidget::NullWidget;
+TSharedRef<SWidget> CreateOutputGameplayTagColumnWidget(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)
+{
+	FOutputGameplayTagColumn* OutputGameplayTagColumn = static_cast<struct FOutputGameplayTagColumn*>(Column);
+
+	if (Row == ColumnWidget_SpecialIndex_Fallback)
+	{
+		return SNullWidget::NullWidget;
+	}
+	else if (Row == ColumnWidget_SpecialIndex_Header)
+	{
+		// create column header widget
+		const FSlateBrush* ColumnIcon = FCoreStyle::Get().GetBrush("Icons.ArrowRight");
+		const FText ColumnTooltip = LOCTEXT("Output Gameplay Tag Tooltip", "Output Gameplay Tag: writes the value from cell in the result row to the bound variable");
+		const FText ColumnName = LOCTEXT("Output Gameplay Tag", "Output Gameplay Tag");
+
+		TSharedPtr<SWidget> DebugWidget = nullptr;
+		return MakeColumnHeaderWidget(Chooser, Column, ColumnName, ColumnTooltip, ColumnIcon, DebugWidget);
+	}
+
+	// create cell widget
+	return SNew(SGameplayTagContainerCombo)
+		.ReadOnly(false)
+		.TagContainer_Lambda([OutputGameplayTagColumn, Row]()
+		{
+			if (Row < OutputGameplayTagColumn->RowValues.Num())
+			{
+				return OutputGameplayTagColumn->RowValues[Row];
+			}
+			else
+			{
+				return FGameplayTagContainer::EmptyContainer;
+			}
+		})
+		.OnTagContainerChanged_Lambda([OutputGameplayTagColumn, Row](const FGameplayTagContainer& UpdatedTags)
+		{
+				if (Row < OutputGameplayTagColumn->RowValues.Num())
+				{
+					OutputGameplayTagColumn->RowValues[Row] = UpdatedTags;
+				}
 		}
 	);
 }
@@ -102,13 +132,14 @@ TSharedRef<SWidget> CreateGameplayTagPropertyWidget(bool bReadOnly, UObject* Tra
 	.PropertyBindingValue(&ContextProperty->Binding)
 	.OnValueChanged(ValueChanged);
 }
-	
+
 void RegisterGameplayTagWidgets()
 {
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FGameplayTagContextProperty::StaticStruct(), CreateGameplayTagPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FGameplayTagColumn::StaticStruct(), CreateGameplayTagColumnWidget);
+	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputGameplayTagColumn::StaticStruct(), CreateOutputGameplayTagColumnWidget);
 }
-	
+
 }
 
 #undef LOCTEXT_NAMESPACE

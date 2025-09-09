@@ -22,12 +22,13 @@ struct FGameplayTagContextProperty :  public FChooserParameterGameplayTagBase
 public:
 	UPROPERTY()
 	TArray<FName> PropertyBindingChain_DEPRECATED;
-	
+
 	UPROPERTY(EditAnywhere, NoClear, Meta = (BindingType = "FGameplayTagContainer", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
-	
+
 	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const override;
-	
+	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const override;
+
 	virtual void PostLoad() override
 	{
 		if (PropertyBindingChain_DEPRECATED.Num() > 0)
