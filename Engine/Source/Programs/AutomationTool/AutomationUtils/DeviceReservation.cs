@@ -119,7 +119,7 @@ namespace AutomationTool.DeviceReservation
 					// There was an exception, warn if we've exceeded retry
 					if (RetryCurrent == RenewRetryMax)
 					{
-						Utils.Logger.LogWarning("Reservation renewal returned bad status: {Exception}", Ex.Message);
+						Utils.Logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, "Reservation renewal returned bad status: {Exception}", Ex.Message);
 					}
 
 					// try again
@@ -135,7 +135,7 @@ namespace AutomationTool.DeviceReservation
 			}
 			catch (Exception Ex)
 			{
-				Utils.Logger.LogWarning("Reservation delete returned bad status: {Exception}", Ex.Message);
+				Utils.Logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, "Reservation delete returned bad status: {Exception}", Ex.Message);
 			}
 
 		}
@@ -452,7 +452,7 @@ namespace AutomationTool.DeviceReservation
 
 					if (RetryCount == RetryMax)
 					{
-						Utils.Logger.LogWarning("Device reservation unsuccessful");
+						Utils.Logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, "Device reservation unsuccessful");
 						string PoolName = string.IsNullOrEmpty(PoolID) ? "default" : PoolID;
 						string FinalMessage = $"Device reservation for {string.Join(", ", DeviceTypes)} from {PoolName} pool unsuccessful";
 						string MaxRetryWebExMessage = GetReservationErrorMessage(WebEx);
@@ -477,14 +477,14 @@ namespace AutomationTool.DeviceReservation
 						Message = WebExMessage;
 					}
 
-					Utils.Logger.LogWarning(Message);
+					Utils.Logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, Message);
 					RetryCount++;
 					UnknownException = WebEx;
 				}
 				catch (Exception Ex)
 				{
 					UnknownException = Ex;
-					Utils.Logger.LogWarning("Device reservation unsuccessful: {Exception}", UnknownException.Message);
+					Utils.Logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, "Device reservation unsuccessful: {Exception}", UnknownException.Message);
 				}
 			}
 		}
@@ -543,7 +543,7 @@ namespace AutomationTool.DeviceReservation
 			}
 			catch (Exception Ex)
 			{
-				Utils.Logger.LogWarning("Failed to report device {DeviceName}: {Exception}", DeviceId, Ex.Message);
+				Utils.Logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, "Failed to report device {DeviceName}: {Exception}", DeviceId, Ex.Message);
 			}
 		}
 
