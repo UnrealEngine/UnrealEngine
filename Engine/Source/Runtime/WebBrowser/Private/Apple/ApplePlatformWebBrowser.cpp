@@ -180,8 +180,9 @@ class SAppleWebBrowserWidget : public SViewport
 		}
 #endif
 
-		if(NewFrame.size.width != WindowFrame.size.width || NewFrame.size.height != WindowFrame.size.height) 
+		if(!Is3DBrowser && (NewFrame.size.width != WindowFrame.size.width || NewFrame.size.height != WindowFrame.size.height)) 
 		{
+			// WindowFrame is only used when we are a 2D web browser
 			WindowFrame = NewFrame;
 		}
 		

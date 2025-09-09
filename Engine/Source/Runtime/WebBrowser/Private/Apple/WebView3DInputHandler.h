@@ -42,6 +42,7 @@ private:
 	bool bAltKeyDown;
 	bool bCmdKeyDown;
 	bool bShiftKeyDown;
+	bool bCapsLockOn;
 	
 	FVector2f MousePos;
 };
