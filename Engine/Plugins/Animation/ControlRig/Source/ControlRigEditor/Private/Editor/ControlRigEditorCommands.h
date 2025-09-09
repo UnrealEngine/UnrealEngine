@@ -30,6 +30,9 @@ public:
 	/** Run the backwards solve graph followed by the forwards solve graph */
 	TSharedPtr< FUICommandInfo > BackwardsAndForwardsSolveEvent;
 
+	/** Sets the next solve mode, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	TSharedPtr< FUICommandInfo > SetNextSolveMode;
+
 	/** Request per node direct manipulation on a position */
 	TSharedPtr< FUICommandInfo > RequestDirectManipulationPosition;
 
