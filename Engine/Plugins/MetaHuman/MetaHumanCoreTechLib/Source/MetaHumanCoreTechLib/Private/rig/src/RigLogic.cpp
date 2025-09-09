@@ -62,6 +62,7 @@ struct RigLogic<T>::Private
     std::vector<std::string> rawControlNames;
     std::vector<std::string> mlControlNames;
     std::vector<std::string> mlNetworkNames;
+    std::vector<std::string> allControlNames;
 
     // ### GUI to Raw mapping ###
     struct GuiToRawInfo
@@ -257,9 +258,11 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
     m->psdDependsOnMLorRBF = false;
 
     std::vector<Eigen::Triplet<T>> psdToRawMapTriplets;
-    for (int i = 0; i < m->rawControlCount; ++i)
+    for (int i = 0; i < m->totalControlCount; ++i)
     {
-        psdToRawMapTriplets.push_back(Eigen::Triplet<T>(i, i, T(1)));
+        if (i < m->rawControlCount || i >= (m->rawControlCount + m->psdControlCount)) {
+            psdToRawMapTriplets.push_back(Eigen::Triplet<T>(i, i, T(1)));
+        }
     }
     for (int j = 0; j < int(reader->getPSDColumnIndices().size()); j++)
     {
@@ -502,6 +505,21 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
         }
     }
 
+    m->allControlNames.insert(m->allControlNames.end(), m->rawControlNames.begin(), m->rawControlNames.end());
+    for (int i = 0; i < NumPsdControls(); ++i)
+    {
+        int affected = 0;
+        std::string tooltip;
+        for (typename SparseMatrix<T>::InnerIterator it(m->psdToRawMap, m->rawControlCount + i); it; ++it)
+        {
+            affected++;
+        }
+        std::string name = "psd_" + std::to_string(i) + "_" + std::to_string(affected);
+        m->allControlNames.push_back(name);
+    }
+    m->allControlNames.insert(m->allControlNames.end(), m->mlControlNames.begin(), m->mlControlNames.end());
+    m->allControlNames.insert(m->allControlNames.end(), m->rbfLogic.PoseControlNames().begin(), m->rbfLogic.PoseControlNames().end());
+
     return true;
 }
 
@@ -607,6 +625,12 @@ template <class T>
 const std::vector<std::string>& RigLogic<T>::MLNetworkNames() const
 {
     return m->mlNetworkNames;
+}
+
+template <class T>
+const std::vector<std::string>& RigLogic<T>::GetAllControlNames() const
+{
+    return m->allControlNames;
 }
 
 template <class T>

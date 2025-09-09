@@ -4,18 +4,13 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-std::shared_ptr<TaskThreadPoolStd> TaskThreadPoolStd::GlobalInstance(bool createIfNotAvailable, int numThreads, bool recreateFromScratch)
+std::shared_ptr<TaskThreadPoolStd> TaskThreadPoolStd::GlobalInstance(bool createIfNotAvailable, int numThreads)
 {
     static std::mutex mutex;
     static std::weak_ptr<TaskThreadPoolStd> weakPtr;
     std::unique_lock<std::mutex> lock(mutex);
     auto ptr = weakPtr.lock();
-    if (recreateFromScratch)
-    {
-        ptr = std::make_shared<TaskThreadPoolStd>(numThreads);
-        weakPtr = ptr;
-    }
-    else if (!ptr && createIfNotAvailable)
+    if (!ptr && createIfNotAvailable)
     {
         ptr = std::make_shared<TaskThreadPoolStd>(numThreads);
         weakPtr = ptr;
@@ -58,10 +53,24 @@ size_t TaskThreadPoolStd::MaxNumThreads()
 void TaskThreadPoolStd::SetNumThreads(int numThreads)
 {
     if (numThreads <= 0 || numThreads > (int)MaxNumThreads()) numThreads = (int)MaxNumThreads();
-    const int currNumThreads = (int)m_workerThreads.size();
-    if (numThreads != currNumThreads)
+
+    Stop();
+    m_stop = false;
+    m_workerThreads.clear();
+    for (int i = 0; i < numThreads; ++i)
     {
-        LOG_WARNING("Changing the number of threads is not supported");
+        m_workerThreads.emplace_back(std::thread([&](int threadNum) {
+                #if defined(__APPLE__)
+                std::string threadName = std::string("TaskThread ") + std::to_string(threadNum);
+                pthread_setname_np(threadName.c_str());
+                #elif !defined(_MSC_VER)
+                std::string threadName = std::string("TaskThread ") + std::to_string(threadNum);
+                pthread_setname_np(pthread_self(), threadName.c_str());
+                #else
+                (void)threadNum;
+                #endif
+                RunWorkerThread();
+            }, i));
     }
 }
 
