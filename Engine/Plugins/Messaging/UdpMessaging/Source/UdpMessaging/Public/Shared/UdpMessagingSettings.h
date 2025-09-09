@@ -89,13 +89,6 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Transport, meta = (ClampMin="1024"), AdvancedDisplay)
 	uint16 WorkQueueSize = 1024;
 
-	/**
-	 * Reliable queue priority specified as a percentage with a range from 5-95%. Setting values above or below
-	 * can completely starve unreliable messages.
-	 */
-	UPROPERTY(config, EditAnywhere, Category = Transport, meta = (ClampMin="5", ClampMax="95"), AdvancedDisplay)
-	float ReliableQueuePriority = 75.0f;
-
 	/** Whether to stop the transport service when the application deactivates, and restart it when the application is reactivated */
 	UPROPERTY(config)
 	bool bStopServiceWhenAppDeactivates = true;
@@ -164,14 +157,6 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category=Transport, meta = (ClampMax="32"), AdvancedDisplay)
 	uint32 MaxConcurrentDeserializationTasks = 8;
-
-	/**
-	 * The period of time to consider an active connection to be timed-out. A regular heart beat is expected from connected endpoints and this will
-	 * expire that connection if no data is received after a period of time.  If zero is specifed the endpoints are never timed out (this should
-	 * only be use for debugging purposes).
-	 */
-	UPROPERTY(config, EditAnywhere, Category=Transport, meta = (ClampMin="0"), AdvancedDisplay)
-	float ConnectionTimeoutPeriod = 5.0f;
 
 public:
 

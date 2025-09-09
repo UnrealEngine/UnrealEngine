@@ -11,7 +11,6 @@
 
 #include "Transport/UdpDeserializedMessage.h"
 #include "UdpCircularQueue.h"
-#include "UdpMessageProcessor.h"
 #include "UdpMessagingTracing.h"
 #include "Shared/UdpMessagingSettings.h"
 #include "Transport/UdpMessageBeacon.h"
@@ -104,8 +103,7 @@ FUdpMessageProcessor::FNodeInfo::FNodeInfo()
 	: LastSegmentReceivedTime(FDateTime::MinValue())
 	, NodeId()
 	, ProtocolVersion(UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION)
-	, ReliableWorkQueue(UE::Private::MessageProcessor::GetMessageProcessorWorkQueueSize())
-	, UnreliableWorkQueue(UE::Private::MessageProcessor::GetMessageProcessorWorkQueueSize())  
+	, WorkQueue(UE::Private::MessageProcessor::GetMessageProcessorWorkQueueSize())
 {
 	ComputeWindowSize(0,0);
 }
@@ -615,14 +613,7 @@ bool FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& Out
 			RecipientNodeInfo->Segmenters.Add(
 				LastSentMessage, Segmenter);
 
-			if (bIsReliable)
-			{
-				RecipientNodeInfo->ReliableWorkQueue.Enqueue(LastSentMessage);				
-			}
-			else
-			{
-				RecipientNodeInfo->UnreliableWorkQueue.Enqueue(LastSentMessage);				
-			}
+			RecipientNodeInfo->WorkQueue.Enqueue(LastSentMessage);
 			SendSegmenterStatsToListeners(LastSentMessage, RecipientNodeInfo->NodeId, Segmenter);
 		}
 	}
@@ -975,7 +966,7 @@ int32 GetMaxSendRate()
 
 bool HasTimedOut(const FDateTime& ReceivedTime, const FDateTime& CurrentTime)
 {
-	const float TimeoutInSeconds = GetDefault<UUdpMessagingSettings>()->ConnectionTimeoutPeriod;
+	const int32 TimeoutInSeconds = 5;
 	FTimespan TimeoutInterval = TimeoutInSeconds * FTimespan::FromMilliseconds(1000);
 	return (ReceivedTime + TimeoutInterval) < CurrentTime;
 }
@@ -984,12 +975,6 @@ void FUdpMessageProcessor::RemoveDeadNodes()
 {
 	// Remove dead nodes
 	FTimespan DeadHelloTimespan = DeadHelloIntervals * Beacon->GetBeaconInterval();
-	if (DeadHelloTimespan.IsZero())
-	{
-		// We never expire connections.
-		return;
-	}
-	
 	for (auto It = KnownNodes.CreateIterator(); It; ++It)
 	{
 		FGuid& NodeId = It->Key;
@@ -997,7 +982,7 @@ void FUdpMessageProcessor::RemoveDeadNodes()
 
 		if ((NodeId.IsValid()) && HasTimedOut(NodeInfo.LastSegmentReceivedTime,CurrentTime))
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("FUdpMessageProcessor::UpdateKnownNodes: Removing Node %s (%s) because it timed-out."), *NodeInfo.NodeId.ToString(), *NodeInfo.Endpoint.ToString());
+			UE_LOG(LogUdpMessaging, Verbose, TEXT("FUdpMessageProcessor::UpdateKnownNodes: Removing Node %s (%s)"), *NodeInfo.NodeId.ToString(), *NodeInfo.Endpoint.ToString());
 			NodeLostDelegate.ExecuteIfBound(NodeId);
 			It.RemoveCurrent();
 		}
@@ -1296,8 +1281,9 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentForMessageId(FNodeInfo& No
 	return MoveTemp(SentInfo);
 }
 
-TOptional<FSentSegmentInfoArray> FUdpMessageProcessor::DrainQueue(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, int64 DrainCount, const bool bDrainOverflow)
+int32 FUdpMessageProcessor::UpdateSegmenters(FNodeInfo& NodeInfo)
 {
+	SCOPED_MESSAGING_TRACE(FUdpMessageProcessor_UpdateSegmenters);
 	FUdpMessageSegment::FHeader Header
 	{
 		NodeInfo.ProtocolVersion,		// Header.ProtocolVersion - Send data segment using the node protocol version
@@ -1306,120 +1292,55 @@ TOptional<FSentSegmentInfoArray> FUdpMessageProcessor::DrainQueue(FNodeInfo& Nod
 		EUdpMessageSegments::Data		// Header.SegmentType
 	};
 
-	int32 BytesSent = 0;
-	FSentSegmentInfoArray ProcessedMessages;
-
-	if (bDrainOverflow)
-	{
-		// Check for acknowledged segments first.
-		while (NodeInfo.CanSendSegments() && !NodeInfo.OverflowForPendingAck.IsEmpty())
-		{
-			FSentSegmentInfo Info = SendNextSegmentForMessageId(NodeInfo, Header, NodeInfo.OverflowForPendingAck.Pop());
-			if (Info.bSendSocketError)
-			{
-				return {};
-			}
-			ProcessedMessages.Emplace(MoveTemp(Info));
-			DrainCount--;
-		}
-	}
-	
 	int32 MessageId;
-	// Process messages in the work queue.
-	while (DrainCount > 0 && NodeInfo.CanSendSegments() && WorkQueue.Dequeue(MessageId))
+	int32 BytesSent = 0;
+	TArray<FSentSegmentInfo,TInlineAllocator<64>> ProcessedMessages;
+	auto SendOne = [this, &NodeInfo, &Header, &ProcessedMessages](int32 MessageId)
 	{
 		FSentSegmentInfo Info = SendNextSegmentForMessageId(NodeInfo, Header, MessageId);
-		if (Info.bSendSocketError)
-		{
-			return {};
-		}
 		ProcessedMessages.Emplace(MoveTemp(Info));
-		DrainCount--;
-	}
-	return ProcessedMessages;
-}
+	};
+	auto SocketError = [&ProcessedMessages]()
+	{
+		return ProcessedMessages.Top().bSendSocketError;
+	};
 
-int32 FUdpMessageProcessor::RequeueWork(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, const FSentSegmentInfoArray& ProcessedMessages)
-{
-	int32 BytesSent = 0;
+	// Check for acknowledged segments first.
+	while (NodeInfo.CanSendSegments() && !NodeInfo.OverflowForPendingAck.IsEmpty())
+	{
+		SendOne(NodeInfo.OverflowForPendingAck.Pop());
+		if (SocketError())
+		{
+			return -1;
+		}
+	}
+
+	// Process messages in the work queue.
+	while (NodeInfo.CanSendSegments() && NodeInfo.WorkQueue.Dequeue(MessageId))
+	{
+		SendOne(MessageId);
+		if (SocketError())
+		{
+			return -1;
+		}
+	}
+
 	for (const FSentSegmentInfo& Info : ProcessedMessages)
 	{
 		if ((Info.bFullySent && Info.bRequiresRequeue) ||
-			(Info.bRequiresRequeue && WorkQueue.IsFull()) )
+			(Info.bRequiresRequeue && NodeInfo.WorkQueue.IsFull()) )
 		{
 			NodeInfo.OverflowForPendingAck.Add(Info.MessageId);
 		}
 		else if (Info.bRequiresRequeue)
 		{
-			WorkQueue.Enqueue(Info.MessageId);
+			NodeInfo.WorkQueue.Enqueue(Info.MessageId);
 		}
 
 		BytesSent += Info.BytesSent;
 	}
-	return BytesSent;	
-}
 
-bool FUdpMessageProcessor::ProcessQueue(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, int64 DrainLimit, int32& BytesSent, bool bShouldDrainOverflowQueue)
-{
-	int64 SendCapacity = NodeInfo.SendCapacity();
-	int64 MaxSend = SendCapacity - DrainLimit;
-
-	while (!WorkQueue.IsEmpty() && NodeInfo.CanSendSegments() && SendCapacity > DrainLimit )
-	{
-		if (TOptional<FSentSegmentInfoArray> ProcessedMessages = DrainQueue(NodeInfo, WorkQueue, MaxSend, bShouldDrainOverflowQueue))
-		{
-			bShouldDrainOverflowQueue = false;
-			BytesSent += RequeueWork(NodeInfo, WorkQueue, *ProcessedMessages);
-			SendCapacity = NodeInfo.SendCapacity();
-			MaxSend = SendCapacity - DrainLimit;
-		}
-		else
-		{
-			// Socket Error
-			return false;
-		}
-	}
-	return true;
-}
-
-int32 FUdpMessageProcessor::UpdateSegmenters(FNodeInfo& NodeInfo)
-{
-	SCOPED_MESSAGING_TRACE(FUdpMessageProcessor_UpdateSegmenters);
-
-	const float ReliableQueuePriority = GetDefault<UUdpMessagingSettings>()->ReliableQueuePriority / 100.f;
-
-	int32 BytesSent = 0;
-	int64 SendCapacity = NodeInfo.SendCapacity();
-	const int64 SendRoomForUnreliables = (1 - ReliableQueuePriority) * SendCapacity;
-	int64 MaxSendForReliables = SendCapacity - SendRoomForUnreliables;
-
-	// Prioritize the reliable queue first. The reliable queue always gets more bandwidth.  We drain the overflow queue first and only
-	// on the first run as we don't want it to monopolize our time either.
-	// 
-	if (!ProcessQueue(NodeInfo, NodeInfo.ReliableWorkQueue, SendRoomForUnreliables, BytesSent, true))
-	{
-		// Socket error 
-		return -1;
-	}
-
-	if (!ProcessQueue(NodeInfo, NodeInfo.UnreliableWorkQueue, 0, BytesSent))
-	{
-		// Socket error 
-		return -1;
-	}
-
-	if (NodeInfo.SendCapacity() > 0)
-	{
-		// If there is still more room left go back to work on the reliable reliable queue until we have nothing left or run out
-		// of capacity.
-		if (!ProcessQueue(NodeInfo, NodeInfo.ReliableWorkQueue, 0, BytesSent))
-		{
-			// Socket error 
-			return -1;
-		}
-	}
-	
-	if (CVarCheckForExpiredWithFullQueue.GetValueOnAnyThread() > 0 && !NodeInfo.CanSendSegments() && NodeInfo.ReliableWorkQueue.IsFull())
+	if (CVarCheckForExpiredWithFullQueue.GetValueOnAnyThread() > 0 && !NodeInfo.CanSendSegments() && NodeInfo.WorkQueue.IsFull())
 	{
 		UE_LOG(LogUdpMessaging, Warning, TEXT("Work queue is full sending to node at address %s. We cannot send new data. Attempting to expire old inflight segments."), *NodeInfo.Endpoint.ToString());
 		// RemoveLostSegments will clean-up the tracking map that we use to determine what is "inflight". Old data will be expired and scheduled
