@@ -292,6 +292,7 @@ namespace Jupiter.FunctionalTests.Replication
 			string previousReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(-5).ToReplicationBucket().ToReplicationBucketIdentifier();
 			string replicationBucket1 = initialReplicationBucketTimestamp.AddMinutes(5).ToReplicationBucket().ToReplicationBucketIdentifier();
 			string nextReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(10).ToReplicationBucket().ToReplicationBucketIdentifier();
+			string nextReplicationBucket1 = initialReplicationBucketTimestamp.AddMinutes(15).ToReplicationBucket().ToReplicationBucketIdentifier();
 			const int CountOfTestEvents = 100;
 			for (int i = 0; i < CountOfTestEvents; i++)
 			{
@@ -333,6 +334,8 @@ namespace Jupiter.FunctionalTests.Replication
 			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket0}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents0)), "application/json");
 			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket1}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents1)), "application/json");
 			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");
+			// in case the test takes a while to run we register a extra time period of empty events after the one currently used
+			handler.SetupRequest($"http://localhost:1234/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket1}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");
 
 			if (!BlobService.IsRegional())
 			{
