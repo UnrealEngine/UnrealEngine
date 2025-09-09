@@ -273,6 +273,11 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 	const uint2 PixelPos	= DTID.xy + uint2(View.ViewRectMin.xy);
 	const uint2 TilePos		= GID.xy; // 8x8 tile 2D coord
 
+	const FNaniteView NaniteView = GetNaniteView( 0 );
+
+	if(!IsPixelInRect(PixelPos, NaniteView.ViewRect))
+		return;
+
 	const UlongType VisPixel = VisBuffer64[PixelPos];
 
 	uint DepthInt;
@@ -282,8 +287,6 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex, bIsImposter);
 
 	float4 SvPosition = float4( PixelPos + 0.5, asfloat( DepthInt ), 1 );
-
-	FNaniteView NaniteView = GetNaniteView( 0 );
 
 	FShadingMask UnpackedMask = UnpackShadingMask(ShadingMask[PixelPos]);
 

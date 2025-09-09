@@ -18,6 +18,7 @@ uint StencilDecal;
 uint bWriteCustomStencil; // only used to repurpose EmitSceneDepthStencilPS for custom depth/stencil where possible
 uint MeshPassIndex;
 uint RegularMaterialRasterBinCount;
+int4 ViewRect;
 
 Texture2D<UlongType> VisBuffer64;
 #if SHADING_MASK_LOAD
@@ -85,7 +86,7 @@ void EmitSceneDepthPS(
 	uint TriIndex = 0;
 	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
 
-	if (VisibleClusterIndex != 0xFFFFFFFF)
+	if (IsPixelInRect(PixelPos, ViewRect) && VisibleClusterIndex != 0xFFFFFFFF)
 	{
 	#if VELOCITY_EXPORT || SHADING_MASK_EXPORT
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
@@ -206,7 +207,7 @@ void EmitCustomDepthStencilPS
 	
 	const float NaniteDepth = asfloat(DepthInt);
 
-	if (VisibleClusterIndex != 0xFFFFFFFF && NaniteDepth > SceneDepth)
+	if (IsPixelInRect(PixelPos, ViewRect) && VisibleClusterIndex != 0xFFFFFFFF && NaniteDepth > SceneDepth)
 	{
 		OutDepth = NaniteDepth;
 
@@ -281,7 +282,7 @@ void EmitHitProxyIdPS(
 	uint DepthInt = 0;
 	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
 
-	bool bValidExport = VisibleClusterIndex != 0xFFFFFFFFu;
+	bool bValidExport = IsPixelInRect(PixelPos, ViewRect) && VisibleClusterIndex != 0xFFFFFFFFu;
 	if (bValidExport)
 	{
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
@@ -339,7 +340,7 @@ void EmitEditorSelectionDepthPS(
 	uint TriIndex = 0;
 	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
 
-	bValidExport = VisibleClusterIndex != 0xFFFFFFFF;
+	bValidExport = IsPixelInRect(PixelPos, ViewRect) && VisibleClusterIndex != 0xFFFFFFFF;
 
 	if (bValidExport)
 	{
