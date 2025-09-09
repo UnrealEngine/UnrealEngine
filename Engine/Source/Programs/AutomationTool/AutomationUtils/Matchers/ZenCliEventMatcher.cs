@@ -32,7 +32,7 @@ namespace AutomationUtils.Matchers
 
 				LogLevel level = match.Groups["severity"].Value switch
 				{
-					"error" => LogLevel.Error,
+					"error" => LogLevel.Warning,
 					"warning" => LogLevel.Information, // we do not want to annotate warnings from zencli as warnings as that causes too much noise - handled retries are warnings but failed retries are already errors
 					_ => LogLevel.Information,
 				};
