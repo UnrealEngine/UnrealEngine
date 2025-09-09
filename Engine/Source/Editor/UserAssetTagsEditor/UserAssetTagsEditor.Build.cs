@@ -39,7 +39,8 @@ public class UserAssetTagsEditor : ModuleRules
 				"InputCore",
 				"ApplicationCore",
 				"Kismet",
-				"DeveloperSettings"
+				"DeveloperSettings",
+				"AssetTools"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
