@@ -258,16 +258,16 @@ void SMediaViewer::BindCommands()
 			);
 		};
 
-	BindBookmark(Commands.OpenBookmark1, Commands.SaveBookmark1, 1);
-	BindBookmark(Commands.OpenBookmark2, Commands.SaveBookmark2, 2);
-	BindBookmark(Commands.OpenBookmark3, Commands.SaveBookmark3, 3);
-	BindBookmark(Commands.OpenBookmark4, Commands.SaveBookmark4, 4);
-	BindBookmark(Commands.OpenBookmark5, Commands.SaveBookmark5, 5);
-	BindBookmark(Commands.OpenBookmark6, Commands.SaveBookmark6, 6);
-	BindBookmark(Commands.OpenBookmark7, Commands.SaveBookmark7, 7);
-	BindBookmark(Commands.OpenBookmark8, Commands.SaveBookmark8, 8);
-	BindBookmark(Commands.OpenBookmark9, Commands.SaveBookmark9, 9);
-	BindBookmark(Commands.OpenBookmark10, Commands.SaveBookmark10, 10);
+	BindBookmark(Commands.OpenBookmark1, Commands.SaveBookmark1, 0);
+	BindBookmark(Commands.OpenBookmark2, Commands.SaveBookmark2, 1);
+	BindBookmark(Commands.OpenBookmark3, Commands.SaveBookmark3, 2);
+	BindBookmark(Commands.OpenBookmark4, Commands.SaveBookmark4, 3);
+	BindBookmark(Commands.OpenBookmark5, Commands.SaveBookmark5, 4);
+	BindBookmark(Commands.OpenBookmark6, Commands.SaveBookmark6, 5);
+	BindBookmark(Commands.OpenBookmark7, Commands.SaveBookmark7, 6);
+	BindBookmark(Commands.OpenBookmark8, Commands.SaveBookmark8, 7);
+	BindBookmark(Commands.OpenBookmark9, Commands.SaveBookmark9, 8);
+	BindBookmark(Commands.OpenBookmark10, Commands.SaveBookmark10, 9);
 }
 
 bool SMediaViewer::IsShowingBothImageViewers() const
@@ -1350,7 +1350,7 @@ void SMediaViewer::OpenBookmark(int32 InIndex)
 {
 	LoadBookmark(InIndex);
 
-	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark loaded."));
+	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i loaded."), InIndex + 1);
 }
 
 bool SMediaViewer::CanSaveBookmark() const
@@ -1362,7 +1362,7 @@ void SMediaViewer::SaveBookmark(int32 InIndex)
 {
 	SaveBookmark(InIndex, /* Save config */ true);
 
-	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark saved."));
+	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i saved."), InIndex + 1);
 }
 
 } // UE::MediaViewer::Private
