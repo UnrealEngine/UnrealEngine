@@ -190,6 +190,9 @@ IAllocatedVirtualTexture* FAdaptiveVirtualTexture::AllocateVirtualTexture(
 		NewProducerDesc.BlockWidthInTiles = InWidthInTiles;
 		NewProducerDesc.BlockHeightInTiles = InHeightInTiles;
 		NewProducerDesc.MaxLevel = FMath::CeilLogTwo(FMath::Max(InWidthInTiles, InHeightInTiles));
+		
+		// Specialize the producer hash by position in the adaptive grid.
+		NewProducerDesc.FullNameHash = HashCombine(Producer->GetDescription().FullNameHash, GetTypeHash(InAddressOffset));
 
 		IVirtualTexture* VirtualTextureProducer = Producer->GetVirtualTexture();
 		IVirtualTexture* NewVirtualTextureProducer = new FVirtualTextureAddressRedirect(VirtualTextureProducer, InAddressOffset, InLevelOffset);
@@ -308,7 +311,7 @@ int32 FAdaptiveVirtualTexture::GetSpaceID() const
 	return AllocatedVirtualTextureLowMips->GetSpaceID();
 }
 
-void FAdaptiveVirtualTexture::GetProducers(FIntRect const& InTextureRegion, uint32 InMaxLevel, TArray<FProducerInfo>& OutProducerInfos)
+void FAdaptiveVirtualTexture::GetProducers(FIntRect const& InTextureRegion, uint32 InMaxLevel, TArray<FProducerInfo>& OutProducerInfos) const
 {
 	const uint32 NumProducers = AllocatedVirtualTextureLowMips->GetNumUniqueProducers();
 
