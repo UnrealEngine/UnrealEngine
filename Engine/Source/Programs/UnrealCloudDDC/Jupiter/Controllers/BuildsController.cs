@@ -1619,8 +1619,8 @@ namespace Jupiter.Controllers
 				return NotFound($"Build {buildId} in bucket {bucket} and namespace {ns}");
 			}
 
-			// cap the count at 8000 as objects can become to large to fit into memory otherwise
-			count = Math.Min(count, 8000);
+			// cap the count at 6000 as objects can become too large to fit into memory otherwise
+			count = Math.Min(count, 6000);
 
 			async Task<bool> WriteBlockMetadata(BlockContext context, CbWriter writer)
 			{
