@@ -367,9 +367,15 @@ void UMoviePipelineConsoleVariableSetting::MergeInPresetConsoleVariables()
 		for (const TTuple<FString, FString>& CVarPair : PresetCVars)
 		{
 			float CVarFloatValue = 0.0f;
+			bool bCvarBoolValue = false;
+			
 			if (FDefaultValueHelper::ParseFloat(CVarPair.Value, CVarFloatValue))
 			{
 				MergedConsoleVariables.Add(FMoviePipelineConsoleVariableEntry(CVarPair.Key, CVarFloatValue));
+			}
+			else if (FDefaultValueHelper::ParseBool(CVarPair.Value, bCvarBoolValue))
+			{
+				MergedConsoleVariables.Add(FMoviePipelineConsoleVariableEntry(CVarPair.Key, bCvarBoolValue ? 1.0f : 0.0f));
 			}
 			else
 			{
