@@ -121,10 +121,10 @@ void FMovieSceneAnimatorTrackEditor::ExecuteAddTrack(const TArray<UObject*>& InO
 
 		const FGuid ObjectBinding = SequencerPtr->GetHandleToObject(Owner, /** Create */true);
 
-		if (FocusedMovieScene->FindSpawnable(ObjectBinding))
+		if (!ObjectBinding.IsValid() || FocusedMovieScene->FindSpawnable(ObjectBinding))
 		{
 			// we only want to add tracks for possessables
-			return;
+			continue;
 		}
 
 		if (!FocusedMovieScene->FindTrack<UMovieSceneAnimatorTrack>(ObjectBinding))
