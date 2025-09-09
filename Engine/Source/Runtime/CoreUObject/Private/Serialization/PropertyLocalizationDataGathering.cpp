@@ -196,7 +196,7 @@ bool FPropertyLocalizationDataGatherer::CanGatherFromInnerProperty(const FProper
 void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromObjectWithCallbacks(const UObject* Object, const EPropertyLocalizationGathererTextFlags GatherTextFlags)
 {
 	EPropertyLocalizationGathererTextFlags ObjectGatherTextFlags = GatherTextFlags;
-	if (Object->GetClass()->GetPackage()->HasAnyPackageFlags(PKG_EditorOnly))
+	if (Object->GetClass()->GetPackage()->HasAnyPackageFlags(PKG_EditorOnly) || Object->GetClass()->HasAnyClassFlags(CLASS_Optional))
 	{
 		ObjectGatherTextFlags |= EPropertyLocalizationGathererTextFlags::ForceEditorOnlyProperties;
 	}
@@ -290,7 +290,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromObjectFields(c
 		}
 		const void* ValueAddress = PropertyField->ContainerPtrToValuePtr<void>(Object);
 		const void* DefaultValueAddress = (ArchetypeObject && ArchetypeObject->IsA(PropertyField->GetOwnerClass())) ? PropertyField->ContainerPtrToValuePtr<void>(ArchetypeObject) : nullptr;
-		GatherLocalizationDataFromChildTextProperties(PathToParent, PropertyField, ValueAddress, DefaultValueAddress, GatherTextFlags | (PropertyField->HasAnyPropertyFlags(CPF_EditorOnly) ? EPropertyLocalizationGathererTextFlags::ForceEditorOnly : EPropertyLocalizationGathererTextFlags::None));
+		GatherLocalizationDataFromChildTextProperties(PathToParent, PropertyField, ValueAddress, DefaultValueAddress, GatherTextFlags | (IsEditorOnlyProperty(PropertyField) ? EPropertyLocalizationGathererTextFlags::ForceEditorOnly : EPropertyLocalizationGathererTextFlags::None));
 	}
 
 	// Gather text from the script bytecode
@@ -331,7 +331,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromStructFields(c
 	{
 		const void* ValueAddress = PropertyField->ContainerPtrToValuePtr<void>(StructData);
 		const void* DefaultValueAddress = DefaultStructData ? PropertyField->ContainerPtrToValuePtr<void>(DefaultStructData) : nullptr;
-		GatherLocalizationDataFromChildTextProperties(PathToParent, PropertyField, ValueAddress, DefaultValueAddress, GatherTextFlags | (PropertyField->HasAnyPropertyFlags(CPF_EditorOnly) ? EPropertyLocalizationGathererTextFlags::ForceEditorOnly : EPropertyLocalizationGathererTextFlags::None));
+		GatherLocalizationDataFromChildTextProperties(PathToParent, PropertyField, ValueAddress, DefaultValueAddress, GatherTextFlags | (IsEditorOnlyProperty(PropertyField) ? EPropertyLocalizationGathererTextFlags::ForceEditorOnly : EPropertyLocalizationGathererTextFlags::None));
 	}
 
 	// Gather text from the script bytecode
@@ -362,7 +362,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromChildTextPrope
 	const FObjectPropertyBase* const ObjectProperty = CastField<const FObjectPropertyBase>(Property);
 	const FOptionalProperty* const OptionalProperty = CastField<const FOptionalProperty>(Property);
 
-	const EPropertyLocalizationGathererTextFlags FixedChildPropertyGatherTextFlags = GatherTextFlags | (Property->HasAnyPropertyFlags(CPF_EditorOnly) ? EPropertyLocalizationGathererTextFlags::ForceEditorOnly : EPropertyLocalizationGathererTextFlags::None);
+	const EPropertyLocalizationGathererTextFlags FixedChildPropertyGatherTextFlags = GatherTextFlags | (IsEditorOnlyProperty(Property) ? EPropertyLocalizationGathererTextFlags::ForceEditorOnly : EPropertyLocalizationGathererTextFlags::None);
 
 	FString PathToElementRoot;
 	{
@@ -423,7 +423,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromChildTextPrope
 					PropertyPackage->MarkPackageDirty();
 				}
 
-				GatherTextInstance(*TextElementValueAddress, PathToElement, !!(GatherTextFlags & EPropertyLocalizationGathererTextFlags::ForceEditorOnlyProperties) || TextProperty->HasAnyPropertyFlags(CPF_EditorOnly));
+				GatherTextInstance(*TextElementValueAddress, PathToElement, !!(GatherTextFlags & EPropertyLocalizationGathererTextFlags::ForceEditorOnlyProperties) || IsEditorOnlyProperty(TextProperty));
 			}
 		}
 		// Property is a DYNAMIC array property.
@@ -814,6 +814,26 @@ void FPropertyLocalizationDataGatherer::MarkDefaultTextInstance(const FText& Tex
 	{
 		DefaultTextInstances.Add(FTextId(MoveTemp(Namespace), MoveTemp(Key)));
 	}
+}
+
+bool FPropertyLocalizationDataGatherer::IsEditorOnlyProperty(const FProperty* Property)
+{
+	if (Property->HasAnyPropertyFlags(CPF_EditorOnly))
+	{
+		return true;
+	}
+
+#if WITH_METADATA
+	{
+		static const FName NAME_EditorOnlyLocalization = "EditorOnlyLocalization";
+		if (Property->HasMetaData(NAME_EditorOnlyLocalization))
+		{
+			return true;
+		}
+	}
+#endif
+	
+	return false;
 }
 
 bool FPropertyLocalizationDataGatherer::ExtractTextIdentity(const FText& Text, FString& OutNamespace, FString& OutKey, const bool bCleanNamespace)
