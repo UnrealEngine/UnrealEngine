@@ -3,8 +3,8 @@
 #include "Android/AndroidPlatformManualResetEvent.h"
 
 #include "Async/Fundamental/Oversubscription.h"
-#include "HAL/PlatformMath.h"
 
+#include <limits>
 #include <linux/futex.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -15,7 +15,7 @@ namespace UE::HAL::Private
 
 inline static const struct timespec* SecondsToTimeSpec(double Seconds, struct timespec& OutTime)
 {
-	if (FPlatformMath::IsFinite(Seconds))
+	if (Seconds != std::numeric_limits<float>::infinity())
 	{
 		const double TotalSec = Seconds >= 0.0 ? Seconds : 0.0;
 		int32 Sec = int32(TotalSec);
