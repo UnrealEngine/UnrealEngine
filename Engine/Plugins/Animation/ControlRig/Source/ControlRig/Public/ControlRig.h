@@ -271,6 +271,7 @@ public:
 	UPROPERTY()
 	FRigHierarchySettings HierarchySettings;
 
+	CONTROLRIG_API virtual bool CanExecute() const override;
 	CONTROLRIG_API virtual bool Execute(const FName& InEventName) override;
 	CONTROLRIG_API virtual bool Execute_Internal(const FName& InEventName) override;
 	CONTROLRIG_API virtual void RequestInit() override;
