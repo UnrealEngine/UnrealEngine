@@ -1449,7 +1449,7 @@ bool SSelectionSets::ImportOrExportPath(FString& OutPath, bool bImport)
 
 		bOpen = DesktopPlatform->OpenFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
-			NSLOCTEXT("RigMapperDefinitionIO", "ImportFromJson", "Import Selection Set from Json...").ToString(),
+			LOCTEXT("ImportSelectionSetFromJson", "Import Selection Set from Json...").ToString(),
 			LastRigMapperImportDirectory,
 			TEXT(""),
 			TEXT("json (*.json)|*.json|"),

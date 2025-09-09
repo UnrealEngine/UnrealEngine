@@ -51,6 +51,7 @@
 
 #define LOCTEXT_NAMESPACE "SelectionSets"
 
+
 ///////////////////////////////////////////////////////////
 /// FAIESelectionSetItem
 ///////////////////////////////////////////////////////////
@@ -371,45 +372,6 @@ bool FActorWithSelectionSet::IsActive(bool bShowSelectedOnly) const
 	return bIsSelected;
 }
 
-bool UAIESelectionSets::IsVisible(const FActorWithSelectionSet& ActorWithSelectionSet) const
-{
-	if (const USelectionSetsSettings* Settings = GetDefault<USelectionSetsSettings>())
-	{
-		if (Settings->GetSelectionSetsActorSetVisibility() == ESelectionSetsActorSetVisibility::MultipleControRigs)
-		{
-			if (bShowSelectedOnly)
-			{
-				return false;
-			}
-			if (ActorWithSelectionSet.IsControlRig() == true)
-			{
-				for (const TPair<TWeakObjectPtr<AActor>, FActorWithSelectionSet>& Pair : ActorsWithSelectionSets.ActorsWithSet)
-				{
-					if (Pair.Value.IsControlRig() == true)
-					{
-						if (&ActorWithSelectionSet != &Pair.Value)
-						{
-							return true;
-						}
-					}
-				}
-			}
-			else
-			{
-				return false;
-			}
-		}
-	}
-	if (bShowSelectedOnly)
-	{
-		if (ActorWithSelectionSet.IsSelectedInViewport())
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 void FActorWithSelectionSet::ShowAll() const
 {
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
@@ -486,6 +448,45 @@ UAIESelectionSets* UAIESelectionSets::GetSelectionSets(ULevelSequence* LevelSequ
 		}
 	}
 	return nullptr;
+}
+
+bool UAIESelectionSets::IsVisible(const FActorWithSelectionSet& ActorWithSelectionSet) const
+{
+	if (const USelectionSetsSettings* Settings = GetDefault<USelectionSetsSettings>())
+	{
+		if (Settings->GetSelectionSetsActorSetVisibility() == ESelectionSetsActorSetVisibility::MultipleControRigs)
+		{
+			if (bShowSelectedOnly)
+			{
+				return false;
+			}
+			if (ActorWithSelectionSet.IsControlRig() == true)
+			{
+				for (const TPair<TWeakObjectPtr<AActor>, FActorWithSelectionSet>& Pair : ActorsWithSelectionSets.ActorsWithSet)
+				{
+					if (Pair.Value.IsControlRig() == true)
+					{
+						if (&ActorWithSelectionSet != &Pair.Value)
+						{
+							return true;
+						}
+					}
+				}
+			}
+			else
+			{
+				return false;
+			}
+		}
+	}
+	if (bShowSelectedOnly)
+	{
+		if (ActorWithSelectionSet.IsSelectedInViewport())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 TArray<FGuid> UAIESelectionSets::GetActiveSelectionSets() 
@@ -635,7 +636,7 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 					ItemName.MirrorName = ItemName.Name;
 				}
 				
-				ItemName.Type = (uint32)EAIESelectionSetItemType::ControlRig;
+				ItemName.Type = (int32)EAIESelectionSetItemType::ControlRig;
 				Duplicates.SetNum(0);
 				ActiveNames.MultiFind(ItemName.Name, Duplicates);
 				ItemName.Duplicates = Duplicates.Num();
@@ -663,7 +664,7 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 					ItemName.OwnerActorName = OwnerActorName.GetValue();
 				}
 				ItemName.MirrorName = ItemName.Name;
-				ItemName.Type = (uint32)EAIESelectionSetItemType::Actor;
+				ItemName.Type = (int32)EAIESelectionSetItemType::Actor;
 				Duplicates.SetNum(0);
 				ActiveNames.MultiFind(ItemName.Name, Duplicates);
 				ItemName.Duplicates = Duplicates.Num();
@@ -779,7 +780,7 @@ bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<IS
 			{
 				FAIESelectionSetItemName ItemName;
 				ItemName.Name = ControlName.ToString();
-				ItemName.Type = (uint32)EAIESelectionSetItemType::ControlRig;
+				ItemName.Type = (int32)EAIESelectionSetItemType::ControlRig;
 				if (FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig, TempPose, ControlName, true))
 				{
 					ItemName.MirrorName = CopyRigControl->Name.ToString();
@@ -796,7 +797,7 @@ bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<IS
 			{
 				FAIESelectionSetItemName ItemName;
 				ItemName.Name = Actor->GetActorLabel(true);
-				ItemName.Type = (uint32)EAIESelectionSetItemType::Actor;
+				ItemName.Type = (int32)EAIESelectionSetItemType::Actor;
 				Duplicates.SetNum(0);
 				ActiveNames.MultiFind(ItemName.Name, Duplicates);
 				ItemName.Duplicates = Duplicates.Num();
