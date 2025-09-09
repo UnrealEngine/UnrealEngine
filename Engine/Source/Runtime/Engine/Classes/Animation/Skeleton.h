@@ -483,9 +483,6 @@ public:
 
 	const TArray<TSoftObjectPtr<USkeleton>>& GetCompatibleSkeletons() const { return CompatibleSkeletons; }
 
-	UE_DEPRECATED(5.2, "Please use UE::Anim::FSkeletonRemappingRegistry::GetRemapping.")
-	ENGINE_API const FSkeletonRemapping* GetSkeletonRemapping(const USkeleton* SourceSkeleton) const;
-
 	ENGINE_API bool GetUseRetargetModesFromCompatibleSkeleton() const;
 	ENGINE_API void SetUseRetargetModesFromCompatibleSkeleton(bool bUse);
 
@@ -584,8 +581,6 @@ private:
 
 	/** rig property will be saved separately */
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 public:
 
@@ -652,9 +647,6 @@ public:
 	virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty=true);
 
 #if WITH_EDITORONLY_DATA
-
-	UE_DEPRECATED(5.4, "Please do not use this function - notifies are stored collectively in the asset registry now rather than centrally on the skeleton")
-	ENGINE_API void CollectAnimationNotifies();
 
 	/*
 	 * Collect animation notifies that are referenced in all animations that use this skeleton (uses the asset registry).
@@ -847,17 +839,6 @@ public:
 	 */
 	ENGINE_API void GetRetargetSources(TArray<FName>& OutRetargetSources) const;
 #endif
-
-	/** 
-	 * Get Track index of InAnimSeq for the BoneTreeIndex of BoneTree
-	 * this is slow, and it's not supposed to be used heavily
-	 * @param	InBoneTreeIdx	BoneTree Index
-	 * @param	InAnimSeq		Animation Sequence to get track index for 
-	 *
-	 * @return	Index of Track of Animation Sequence
-	 */
-	UE_DEPRECATED(5.2, "GetRawAnimationTrackIndex has been deprecated, use tracks are referenced by name instead")
-	ENGINE_API int32 GetRawAnimationTrackIndex(const int32 InSkeletonBoneIndex, const UAnimSequence* InAnimSeq);
 
 	/** 
 	 * Get Bone Tree Index from Reference Bone Index

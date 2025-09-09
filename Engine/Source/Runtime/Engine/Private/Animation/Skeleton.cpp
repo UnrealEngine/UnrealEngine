@@ -552,10 +552,6 @@ void USkeleton::ConvertToFReferenceSkeleton()
 #endif
 }
 
-const FSkeletonRemapping* USkeleton::GetSkeletonRemapping(const USkeleton* SourceSkeleton) const
-{
-	return &UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, this);
-}
 
 #if WITH_EDITOR
 
@@ -1126,30 +1122,6 @@ void USkeleton::GetRetargetSources(TArray<FName>& OutRetargetSources) const
 
 #endif
 
-int32 USkeleton::GetRawAnimationTrackIndex(const int32 InSkeletonBoneIndex, const UAnimSequence* InAnimSeq)
-{
-	if (InSkeletonBoneIndex != INDEX_NONE)
-	{
-#if WITH_EDITOR
-		TArray<FName> BoneTrackNames;
-		InAnimSeq->GetDataModel()->GetBoneTrackNames(BoneTrackNames);
-		const FName BoneName = ReferenceSkeleton.GetBoneName(InSkeletonBoneIndex);
-		
-		return BoneTrackNames.IndexOfByKey(BoneName);
-#else
-		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = InAnimSeq->GetCompressedData();
-		const TArray<FTrackToSkeletonMap>& BoneMappings = CompressedAnimSequence.Get().CompressedTrackToSkeletonMapTable;
-		return BoneMappings.IndexOfByPredicate([InSkeletonBoneIndex](const FTrackToSkeletonMap& Mapping)
-			{
-				return Mapping.BoneTreeIndex == InSkeletonBoneIndex;
-			});
-#endif
-	}
-
-	return INDEX_NONE;
-}
-
-
 int32 USkeleton::GetSkeletonBoneIndexFromMeshBoneIndex(const USkinnedAsset* InSkinnedAsset, const int32 MeshBoneIndex)
 {
 	check(MeshBoneIndex != INDEX_NONE);
@@ -1260,11 +1232,6 @@ void USkeleton::RefreshAllRetargetSources()
 int32 USkeleton::GetChildBones(int32 ParentBoneIndex, TArray<int32> & Children) const
 {
 	return ReferenceSkeleton.GetDirectChildBones(ParentBoneIndex, Children);
-}
-
-void USkeleton::CollectAnimationNotifies()
-{
-	CollectAnimationNotifies(AnimationNotifies);
 }
 
 void USkeleton::CollectAnimationNotifies(TArray<FName>& OutNotifies) const
@@ -2066,14 +2033,6 @@ void USkeleton::HandleVirtualBoneChanges()
 }
 
 #if WITH_EDITOR
-
-void USkeleton::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void USkeleton::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
