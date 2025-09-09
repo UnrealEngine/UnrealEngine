@@ -307,6 +307,11 @@ FInstanceDynamicData WaveReadLaneAt(FInstanceDynamicData In, uint SrcIndex)
 }
 #endif
 
+bool IsPixelInRect(int2 PixelCoord, int4 Rect)
+{
+	return all(PixelCoord >= Rect.xy) && all(PixelCoord < Rect.zw);
+}
+
 float ClipZFromLinearZ(FNaniteView NaniteView, float LinearZ)
 {
 	return LinearZ * NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2]; // TODO: Pack coefficients into single load?

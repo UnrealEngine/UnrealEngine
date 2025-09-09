@@ -145,7 +145,8 @@ void ExportDebugViewPS(
 	uint TriIndex = 0;
 	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
 
-	if (VisibleClusterIndex != 0xFFFFFFFFu)
+	const FNaniteView NaniteView = GetNaniteView(0);
+	if (IsPixelInRect(PixelPos, NaniteView.ViewRect) && VisibleClusterIndex != 0xFFFFFFFFu)
 	{
 		const float NaniteDepth = asfloat(DepthInt);
 		OutDepth = NaniteDepth;
@@ -161,7 +162,6 @@ void ExportDebugViewPS(
 
 		if (NaniteDepth >= SceneDepthValue)
 		{
-			FNaniteView NaniteView = GetNaniteView(0);
 
 			FVisibleCluster VisibleCluster				= GetVisibleCluster(VisibleClusterIndex);
 			FInstanceSceneData InstanceData				= GetInstanceSceneDataUnchecked(VisibleCluster);
