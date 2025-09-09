@@ -6,6 +6,7 @@
 #include "AdvancedPreviewSceneModule.h"
 #include "AssetEditorModeManager.h"
 #include "AssetViewerSettings.h"
+#include "DataflowEditorStyle.h"
 #include "DetailCategoryBuilder.h"
 #include "Dataflow/DataflowAdvancedPreviewDetailsTab.h"
 #include "Dataflow/DataflowAssetViewerSettingsCustomization.h"
@@ -934,8 +935,26 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::HasSimulationManager),
 		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsSimulationEnabled)
 	);
-	
-	
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ResetSimulation,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ResetDataflowSimulation),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::HasSimulationManager),
+		FIsActionChecked()
+	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().StartSimulation,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::StartDataflowSimulation),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsSimulationDisabled),
+		FIsActionChecked()
+	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().StopSimulation,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::StopDataflowSimulation),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsSimulationEnabled),
+		FIsActionChecked()
+	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().StepSimulation,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::StepDataflowSimulation),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsSimulationDisabled),
+		FIsActionChecked()
+	);
 	
 	InSection.AddDynamicEntry("DataflowEvaluateGraphDynamic", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
 		{
@@ -970,21 +989,45 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 			}
 		}));
 
-	InSection.AddDynamicEntry("DataflowToggleSimulation", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
-		{
-			static const FSlateIcon EnableSimulationIconIcon(FAppStyle::GetAppStyleSetName(), "PhysicsAssetEditor.SimulationAll");
-			
-			using namespace UE::Dataflow::Private;
-			if (const TSharedPtr<FDataflowEditorToolkit> Toolkit = GetAssetEditorToolkitFromMenuContext(DynamicSection.FindContext<UAssetEditorToolkitMenuContext>()))
-			{
-				DynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-						FDataflowEditorCommands::Get().ToggleSimulation,
-						TAttribute<FText>(),
-						TAttribute<FText>(),
-						TAttribute<FSlateIcon>(EnableSimulationIconIcon)
-					));
-			}
-		}));
+	FToolMenuEntry PlayEntry = FToolMenuEntry::InitToolBarButton(
+					FDataflowEditorCommands::Get().StartSimulation,
+					TAttribute<FText>(),
+					TAttribute<FText>(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.PlayInViewport"));
+
+	PlayEntry.StyleNameOverride = FName("Toolbar.BackplateLeftPlay");
+
+	InSection.AddEntry(PlayEntry);
+
+	FToolMenuEntry StepEntry = FToolMenuEntry::InitToolBarButton(
+	FDataflowEditorCommands::Get().StepSimulation,
+					TAttribute<FText>(),
+					TAttribute<FText>(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.SingleFrameAdvance.Small"));
+
+	StepEntry.StyleNameOverride = FName("Toolbar.BackplateCenter");
+				
+	InSection.AddEntry(StepEntry);
+
+	FToolMenuEntry StopEntry = FToolMenuEntry::InitToolBarButton(
+	FDataflowEditorCommands::Get().StopSimulation,
+					TAttribute<FText>(),
+					TAttribute<FText>(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.StopPlaySession.Small"));
+
+	StopEntry.StyleNameOverride = FName("Toolbar.BackplateCenterStop");
+
+	InSection.AddEntry(StopEntry);
+
+	FToolMenuEntry ResetEntry = FToolMenuEntry::InitToolBarButton(
+	FDataflowEditorCommands::Get().ResetSimulation,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+	FSlateIcon(FDataflowEditorStyle::Get().GetStyleSetName(),"Dataflow.ResetSimulation"));
+
+	ResetEntry.StyleNameOverride = FName("Toolbar.BackplateRight");
+
+	InSection.AddEntry(ResetEntry);
 
 	// load options
 	if (UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
@@ -1552,7 +1595,17 @@ bool FDataflowEditorToolkit::IsGraphDirty() const
 	return false;
 }
 
-void FDataflowEditorToolkit::ToggleDataflowSimulation()
+void FDataflowEditorToolkit::ResetDataflowSimulation() const
+{
+	if(SimulationScene)
+	{
+		const bool bSimulationWasEnabled = SimulationScene->IsSimulationEnabled();
+		SimulationScene->RebuildSimulationScene();
+		SimulationScene->SetSimulationEnabled(bSimulationWasEnabled);
+	}
+}
+
+void FDataflowEditorToolkit::ToggleDataflowSimulation() const
 {
 	if(HasSimulationManager())
 	{
@@ -1560,6 +1613,47 @@ void FDataflowEditorToolkit::ToggleDataflowSimulation()
 		
 		const bool SimulationFlag = SimulationManager->GetSimulationEnabled();
 		SimulationManager->SetSimulationEnabled(!SimulationFlag);
+	}
+}
+
+void FDataflowEditorToolkit::StartDataflowSimulation() const
+{
+	if(HasSimulationManager())
+	{
+		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
+		
+		SimulationManager->SetSimulationEnabled(true);
+	}
+}
+
+void FDataflowEditorToolkit::StepDataflowSimulation() const
+{
+	if(HasSimulationManager())
+	{
+		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
+
+		SimulationManager->SetSimulationEnabled(true);
+		SimulationManager->SetSimulationStepping(true);
+	}
+}
+
+void FDataflowEditorToolkit::PauseDataflowSimulation() const
+{
+	if(HasSimulationManager())
+	{
+		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
+		
+		SimulationManager->SetSimulationEnabled(false);
+	}
+}
+
+void FDataflowEditorToolkit::StopDataflowSimulation() const
+{
+	if(HasSimulationManager())
+	{
+		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
+		
+		SimulationManager->SetSimulationEnabled(false);
 	}
 }
 
@@ -1571,6 +1665,11 @@ bool FDataflowEditorToolkit::IsSimulationEnabled() const
 		return SimulationManager->GetSimulationEnabled();
 	}
 	return false;
+}
+
+bool FDataflowEditorToolkit::IsSimulationDisabled() const
+{
+	return !IsSimulationEnabled();
 }
 
 bool FDataflowEditorToolkit::HasSimulationManager() const

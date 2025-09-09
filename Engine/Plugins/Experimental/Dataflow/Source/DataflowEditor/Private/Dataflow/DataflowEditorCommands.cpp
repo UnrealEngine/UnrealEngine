@@ -52,6 +52,11 @@ void FDataflowEditorCommandsImpl::RegisterCommands()
 	UI_COMMAND(EvaluateNode, "Evaluate", "Trigger an evaluation of the selected node.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(EvaluateGraph, "Evaluate Dataflow Graph", "Trigger an evaluation of the graph Terminal node.", EUserInterfaceActionType::Button, FInputChord(EKeys::F5));
 	UI_COMMAND(ToggleSimulation, "Simulate Dataflow Scene", "Toggle the simulation of the registered components in the simulation scene.", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::S, EModifierKey::Alt));
+	UI_COMMAND(StartSimulation, "Start Dataflow Simulation", "Start the dataflow simulation", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(StopSimulation, "Stop Dataflow Simulation", "Stop the dataflow simulation.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PauseSimulation, "Pause Dataflow Simulation", "Pause the dataflow simulation.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(StepSimulation, "Step Dataflow Simulation", "Advance one frame in the dataflow simulation.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ResetSimulation, "Reset Dataflow Simulation", "Reset the dataflow simulation.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(EvaluateGraphAutomatic, "Automatic Graph Evaluation", "Set the evaluation mode of the graph to Automatic.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(EvaluateGraphManual, "Manual Graph Evaluation", "Set the evaluation mode of the graph to Manual.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(ClearGraphCache, "Force Graph Re-evaluation", "Force the entire graph to re-evaluate by deleting the evaluation cache and re-evaluating the Terminal node.", EUserInterfaceActionType::Button, FInputChord());

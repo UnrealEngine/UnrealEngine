@@ -133,30 +133,33 @@ namespace GeometryCollection::Facades
 
 	void FVertexBoneWeightsFacade::ModifyBoneWeight(int32 VertexIndex, const TArray<int32>& VertexBoneIndices, const TArray<float>& VertexBoneWeights)
 	{
-		TManagedArray< TArray<int32> >& IndicesArray = BoneIndicesAttribute.Modify();
-		TManagedArray< TArray<float> >& WeightsArray = BoneWeightsAttribute.Modify();
-		
-		if (IndicesArray.IsValidIndex(VertexIndex) && WeightsArray.IsValidIndex(VertexIndex))
-		{
-			IndicesArray[VertexIndex].Empty();
-			WeightsArray[VertexIndex].Empty();
-			float TotalWeight = 0.f;
-			int32 LocalIndex = 0;
-			
-			for (const int32& BoneIndex : VertexBoneIndices)
+		if(VertexBoneIndices.Num() == VertexBoneWeights.Num())
+		{ 
+			TManagedArray< TArray<int32> >& IndicesArray = BoneIndicesAttribute.Modify();
+			TManagedArray< TArray<float> >& WeightsArray = BoneWeightsAttribute.Modify();
+
+			if (IndicesArray.IsValidIndex(VertexIndex) && WeightsArray.IsValidIndex(VertexIndex))
 			{
-				if (!bInternalWeights || (0 <= BoneIndex && BoneIndex < NumBones()))
+				IndicesArray[VertexIndex].Empty();
+				WeightsArray[VertexIndex].Empty();
+				float TotalWeight = 0.f;
+				int32 LocalIndex = 0;
+
+				for (const int32& BoneIndex : VertexBoneIndices)
 				{
-					const float BoneWeight = VertexBoneWeights[LocalIndex++];
-					
-					IndicesArray[VertexIndex].Add(BoneIndex);
-					WeightsArray[VertexIndex].Add(BoneWeight);
-					TotalWeight += BoneWeight;
+					if (!bInternalWeights || (0 <= BoneIndex && BoneIndex < NumBones()))
+					{
+						const float BoneWeight = VertexBoneWeights[LocalIndex++];
+
+						IndicesArray[VertexIndex].Add(BoneIndex);
+						WeightsArray[VertexIndex].Add(BoneWeight);
+						TotalWeight += BoneWeight;
+					}
 				}
-			}
-			if (TotalWeight < 1.f - UE_KINDA_SMALL_NUMBER || TotalWeight > 1.f + UE_KINDA_SMALL_NUMBER)
-			{
-				UE_LOG(LogChaos, Warning, TEXT("FVertexBoneWeightsFacade::ModifyBoneWeight: Bone weight sum %f is not 1 on vertex %d"), TotalWeight, VertexIndex);
+				if (TotalWeight < 1.f - UE_KINDA_SMALL_NUMBER || TotalWeight > 1.f + UE_KINDA_SMALL_NUMBER)
+				{
+					UE_LOG(LogChaos, Warning, TEXT("FVertexBoneWeightsFacade::ModifyBoneWeight: Bone weight sum %f is not 1 on vertex %d"), TotalWeight, VertexIndex);
+				}
 			}
 		}
 	}
@@ -193,7 +196,7 @@ namespace GeometryCollection::Facades
     	}
 		else if (KinematicWeightAttribute.IsValid())
 		{
-			return KinematicWeightAttribute.IsValidIndex(VertexIndex) && (KinematicWeightAttribute.Get()[VertexIndex] != 1.0);
+			return KinematicWeightAttribute.IsValidIndex(VertexIndex) && (KinematicWeightAttribute.Get()[VertexIndex] == 1.0);
 		}
 		else //backward compatibility for KinematicAttribute added in 5.5
 		{
@@ -266,7 +269,7 @@ namespace GeometryCollection::Facades
 				{
 					TotalWeight += BoneWeight;
 				}
-				if(TotalWeight <= 1.f + UE_KINDA_SMALL_NUMBER)
+				if (TotalWeight > UE_KINDA_SMALL_NUMBER)
 				{
 					for(float& BoneWeight : BoneWeights)
 					{
