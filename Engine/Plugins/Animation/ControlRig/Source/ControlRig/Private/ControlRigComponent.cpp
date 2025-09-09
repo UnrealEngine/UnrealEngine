@@ -1501,6 +1501,11 @@ void UControlRigComponent::TransferInputs()
 				continue;
 			}
 
+			if (!IsValid(MappedElement.SceneComponent))
+			{
+				continue;
+			}
+
 			FTransform Transform = FTransform::Identity;
 			if (MappedElement.SubIndex >= 0)
 			{
@@ -1670,6 +1675,11 @@ void UControlRigComponent::TransferOutputs()
 			for (const FControlRigComponentMappedElement& MappedElement : MappedElements)
 			{
 				if (MappedElement.ElementIndex == INDEX_NONE || MappedElement.Direction == EControlRigComponentMapDirection::Input)
+				{
+					continue;
+				}
+
+				if (!IsValid(MappedElement.SceneComponent))
 				{
 					continue;
 				}
