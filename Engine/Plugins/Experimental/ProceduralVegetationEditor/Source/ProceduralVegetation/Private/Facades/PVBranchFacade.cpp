@@ -138,6 +138,21 @@ namespace PV::Facades
 		return ParentIndices;
 	}
 
+	int32 FBranchFacade::GetParentBranchIndex(const int32 BranchIndex) const
+	{
+		if (IsValid() && Parents.Num() > 0)
+		{
+			TArray<int32> ParentsBranchNumbers = Parents[BranchIndex];
+			if (ParentsBranchNumbers.Num() > 0)
+			{
+				const int32 ParentBranchNumber = ParentsBranchNumbers.Last();
+				return BranchNumbers.Get().Find(ParentBranchNumber);
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
 	int32 FBranchFacade::GetGenerationNumber(const int32 Index) const
 	{
 		// The generation attributes contain incorrect information at the moment 
