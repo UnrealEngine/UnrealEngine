@@ -14,13 +14,15 @@ class UControlRig;
 class UAIESelectionSets;
 
 
-//Type the selection set item
+//Type  of the selection set item
 UENUM()
 enum EAIESelectionSetItemType : int32
 {
+	/*Control Rig Type*/
 	ControlRig = 0x0,
+	/*Actor Type*/
 	Actor = 0x1,
-//caussing mac issues not used yet so removing	Component = 0x2,
+//causing mac issues not used yet so removing	Component = 0x2,
 };
 ENUM_CLASS_FLAGS(EAIESelectionSetItemType)
 
@@ -28,31 +30,47 @@ USTRUCT(BlueprintType)
 struct FAIESelectionSetItemName
 {
 	GENERATED_BODY();
+
+	/* The Name of the selection set item*, maybe an Actor Label or a ControlRig Control Name */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	FString Name;
+
+	/* The Name of the selection set mirrored item for Control Rig Controls that have them */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	FString MirrorName;
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Data", meta = (Bitmask, BitmaskEnum = "/Script/ControlRigEditor.EAIESelectionSetItemType"))
-	int32 Type;
+
+	/* The EAIESelectionSetItemType, 0 is a Control Rig Control, 1 is an Actor */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Data")
+	int32 Type = 1;
+
+	//currently not used but maybe in future
+	UPROPERTY()
 	int32 Duplicates = 0;
+
+	/* The Name of the Owner Actor for Multi-Sets containing multiple rigs, may not be set*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	FString OwnerActorName;
 };
+
 
 USTRUCT(BlueprintType)
 struct FAIESelectionSetItemViewData
 {
 	GENERATED_BODY();
 
+	/* The Color of the Set*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
-	FLinearColor Color;
+	FLinearColor Color = FLinearColor::White;
 
+	/* The logical row the set should be in, basically it's order. This is an internal order for just one set*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
+	int32 Row = 0;
+	
+	//currently not used but maybe in future
 	UPROPERTY()
-	int32 Row;
-	UPROPERTY()
-	int32 Column;
+	int32 Column = 0;
 };
+
 
 USTRUCT(BlueprintType)
 struct FAIESelectionSetItem
@@ -63,16 +81,22 @@ struct FAIESelectionSetItem
 	UPROPERTY()
 	FGuid Guid;
 	
+	/* The Name of the Set*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	FText ItemName;
 
+	/* The collection of set items that make up the set, basically an array of names with some metadata*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	TArray<FAIESelectionSetItemName> Names;
+
+	/* Viewing Data for the set, like location and row color*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	FAIESelectionSetItemViewData ViewData;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Hierarchy")
+
+	//currently not used but maybe in future
+	UPROPERTY()
 	FGuid Parent;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Hierarchy")
+	//currently not used but maybe in future
 	TArray<FGuid> Children;
 
 	
@@ -83,7 +107,6 @@ struct FAIESelectionSetItem
 	void GetAllChildren(const UAIESelectionSets* SelectionSets, TArray<FGuid>& AllChildren) const;
 	static FString GetMirror(const FString& InString);
 };
-
 
 struct FActorWithSelectionSet
 {
