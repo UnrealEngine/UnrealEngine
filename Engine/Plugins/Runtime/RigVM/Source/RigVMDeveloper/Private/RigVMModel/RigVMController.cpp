@@ -198,7 +198,11 @@ void URigVMController::SetGraph(URigVMGraph* InGraph)
 
 URigVMSchema* URigVMController::GetSchema() const
 {
-	return SchemaClass->GetDefaultObject<URigVMSchema>(); 
+	if (SchemaClass)
+	{
+		return SchemaClass->GetDefaultObject<URigVMSchema>();
+	}
+	return nullptr;
 }
 
 bool URigVMController::PushGraph(URigVMGraph* InGraph, bool bSetupUndoRedo)
