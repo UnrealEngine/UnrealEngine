@@ -65,7 +65,13 @@ public:
 	virtual FText GetActiveToolMessage() const override;
 	virtual void OnToolPaletteChanged(FName PaletteName) override;
 
+	/** If the named UI is shown, hide it. If it's hidden, show it. */
+	void TryToggleToolkitUI(const FName InName);
+	/** Tries to spawn the named UI. If already spawned, and it's a tab, highlight it (little flash). */
 	void TryInvokeToolkitUI(const FName InName);
+	/** Tries to hide the named UI. */
+	void TryCloseToolkitUI(const FName InName) const;
+	/** @return Whether the named UI is open */
 	bool IsToolkitUIActive(const FName InName) const;
 
 	/** Called when the global array of control rigs changed the user is working on has changed. */
@@ -89,7 +95,6 @@ public:
 	static const FName SnapperTabName;
 	static const FName DetailsTabName;
 	static const FName OutlinerTabName;
-	static const FName SpacePickerTabName;
 
 	static TSharedPtr<UE::ControlRigEditor::SAnimDetailsView> Details;
 	static TSharedPtr<SControlRigOutliner> Outliner;
@@ -101,17 +106,10 @@ protected:
 	virtual void InvokeUI() override;
 	virtual void ShutdownUI() override;
 
-	//this also saves the layout
+	/** Removes all UI, unregisters tab spawners, and saves the state so it can be restored next time. */
 	void UnregisterAndRemoveFloatingTabs();
-
-	static bool bMotionTrailsOn;
-	static bool bAnimLayerTabOpen;
-	static bool bPoseTabOpen;
-	static bool bSnapperTabOpen;
-	static bool bTweenOpen;
-	
-	static bool bConstraintsOpen;
-	static bool bSelectionSetsOpen;
+	/** Saves the layout state into config so it can be restored next time the user restarts the editor. */
+	void SaveLayoutState() const;
 
 private:
 	

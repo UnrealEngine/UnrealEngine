@@ -15,7 +15,7 @@ namespace Private
 static void SaveWidgetState(FToolWidget_FlyoutSavedState State)
 {
 	UControlRigEditModeSettings* ControlRigEditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
-	ControlRigEditModeSettings->LastSelectionSetOverlayState = State;
+	ControlRigEditModeSettings->LastUIStates.SelectionSetOverlayState = State;
 	ControlRigEditModeSettings->SaveConfig();
 }
 }
@@ -32,7 +32,7 @@ FSelectionSetsOverlayManager::FSelectionSetsOverlayManager(
 			TAttribute<TSharedPtr<FUICommandList>>::CreateLambda([WeakList = InToolkitCommandList.ToWeakPtr()]{ return WeakList.Pin(); }),
 			MakeShared<UE::ControlRigEditor::FToolkitBasedWidgetHost>(InToolkitHost)
 			)
-			.SetStateToRestoreFrom(GetMutableDefault<UControlRigEditModeSettings>()->LastSelectionSetOverlayState)
+			.SetStateToRestoreFrom(GetMutableDefault<UControlRigEditModeSettings>()->LastUIStates.SelectionSetOverlayState)
 			.SetSaveStateDelegate(UE::ControlRigEditor::FSaveFlyoutState::CreateStatic(&UE::AIE::Private::SaveWidgetState))
 			.SetToggleVisibility(FControlRigEditModeCommands::Get().ToggleSelectionSetsWidget)
 			.SetSummonToCursor(FControlRigEditModeCommands::Get().SummonSelectionSetsWidget)
