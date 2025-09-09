@@ -86,6 +86,8 @@ void FRigVMEditorBase::UnbindEditor()
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestedOpen().RemoveAll(this);
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestClose().RemoveAll(this);
 
+	UnbindCommands();
+
 	if (RigVMBlueprint)
 	{
 		// clear editor related data from the debugged control rig instance 
@@ -1475,6 +1477,25 @@ void FRigVMEditorBase::BindCommands()
 			}
 			return false;
 		}));
+}
+
+void FRigVMEditorBase::UnbindCommands()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	TSharedRef<FRigVMEditorBase> ThisRef = StaticCastSharedRef<FRigVMEditorBase>(SharedRef());
+	TSharedRef<FUICommandList> ToolkitCommands = GetToolkitCommands();
+	FRigVMEditorCommands& EditorCommands = FRigVMEditorCommands::Get();
+
+	ToolkitCommands->UnmapAction(EditorCommands.AutoCompileGraph);
+	ToolkitCommands->UnmapAction(EditorCommands.ToggleEventQueue);
+	ToolkitCommands->UnmapAction(EditorCommands.FrameSelection);
+	ToolkitCommands->UnmapAction(EditorCommands.SwapFunctionWithinAsset);
+	ToolkitCommands->UnmapAction(EditorCommands.SwapFunctionAcrossProject);
+	ToolkitCommands->UnmapAction(EditorCommands.SwapAssetReferences);
+	ToolkitCommands->UnmapAction(EditorCommands.ToggleProfiling);
+	ToolkitCommands->UnmapAction(EditorCommands.TogglePreviewHere);
+	ToolkitCommands->UnmapAction(EditorCommands.PreviewHereStepForward);
 }
 
 void FRigVMEditorBase::ToggleAutoCompileGraph()

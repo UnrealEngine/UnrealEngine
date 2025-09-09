@@ -172,6 +172,7 @@ protected:
 	virtual void OnWrappedPropertyChangedChainEventSuper(URigVMDetailsViewWrapperObject* InWrapperObject, const FString& InPropertyPath, FPropertyChangedChainEvent& InPropertyChangedChainEvent) = 0;
 	virtual const TArray<TStrongObjectPtr<URigVMDetailsViewWrapperObject>>& GetWrapperObjects() const = 0;
 	virtual void BindCommandsSuper() = 0;
+	virtual void UnbindCommandsSuper() = 0;
 	virtual FMenuBuilder GenerateBulkEditMenuSuper() = 0;
 	virtual TWeakPtr<class SGraphEditor> GetFocusedGraphEd() const = 0;
 	virtual void OnGraphNodeDropToPerformSuper(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2f& InNodePosition, const FVector2f& InScreenPosition) = 0;
@@ -335,6 +336,7 @@ protected:
 
 
 	virtual void BindCommandsImpl();
+	virtual void UnbindCommandsImpl();
 	virtual FMenuBuilder GenerateBulkEditMenuImpl();
 
 	virtual void OnHierarchyChanged() override;
