@@ -139,7 +139,7 @@ protected:
 	float AnimatorsMagnitude = 1.f;
 
 	/** The global time source to use, can be overriden in animator */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Global Time Source Name", Category="Animator", meta=(GetOptions="GetTimeSourceNames"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Global Time Source Name", Category="Animator", meta=(GetOptions="GetTimeSourceNames", NoResetToDefault))
 	FName AnimatorsTimeSourceName = NAME_None;
 
 	/** Active time source with its options, determined by its name */

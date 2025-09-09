@@ -375,7 +375,7 @@ private:
 	bool bOverrideTimeSource = true;
 
 	/** The time source to use */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(GetOptions="GetTimeSourceNames", EditCondition="bOverrideTimeSource"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(GetOptions="GetTimeSourceNames", EditCondition="bOverrideTimeSource", NoResetToDefault))
 	FName TimeSourceName = NAME_None;
 
 	/** Active time source with its options, determined by its name */
