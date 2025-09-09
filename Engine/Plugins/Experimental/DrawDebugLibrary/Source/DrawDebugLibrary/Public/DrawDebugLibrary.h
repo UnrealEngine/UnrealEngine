@@ -11,9 +11,9 @@
 #define UE_API DRAWDEBUGLIBRARY_API
 
 class FPrimitiveDrawInterface;
-struct FReferenceSkeleton;
 struct FTransformTrajectory;
 struct FAnimInstanceProxy;
+class USkinnedMeshComponent;
 
 class FDrawDebugLibraryModule : public IModuleInterface
 {
@@ -25,7 +25,7 @@ public:
 };
 
 /** Blueprint accessible version of log verbosity for the Visual Logger Drawer */
-UENUM(BlueprintType)
+UENUM(BlueprintType, Category = "Draw Debug Library")
 enum class EDrawDebugLogVerbosity : uint8
 {
 	/** Always prints a fatal error to console (and log file) and crashes (even if logging is disabled) */
@@ -62,29 +62,300 @@ enum class EDrawDebugLogVerbosity : uint8
 	VeryVerbose,
 };
 
+/** Enum for different arrow head types */
+UENUM(BlueprintType, Category = "Draw Debug Library")
+enum class EDrawDebugArrowHead : uint8
+{
+	/** Simple pointed arrow */
+	Simple,
+
+	/** Four-way arrow head */
+	FourWay,
+
+	/** Triangular-based pyramid arrow head */
+	Triangular,
+
+	/** Square-based pyramid arrow head */
+	Square,
+
+	/** Cone arrow head */
+	Cone,
+};
+
+
+/** Settings for debug drawing arrows */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugArrowSettings
+{
+	GENERATED_BODY()
+
+	/** If to draw an arrow head on the start of the arrow */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bArrowheadOnStart = false;
+
+	/** Width of the start arrow head */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bArrowheadOnStart", HideEditConditionToggle, ClampMin = "0", UIMin = "0", Units = "cm"))
+	float ArrowHeadStartWidth = 5.0f;
+
+	/** Type of start arrow head */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bArrowheadOnStart", HideEditConditionToggle))
+	EDrawDebugArrowHead ArrowHeadStartType = EDrawDebugArrowHead::Simple;
+
+	/** If to draw an arrow head on the end of the arrow */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bArrowheadOnEnd = true;
+
+	/** Width of the end arrow head */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bArrowheadOnEnd", HideEditConditionToggle, ClampMin = "0", UIMin = "0", Units = "cm"))
+	float ArrowHeadEndWidth = 5.0f;
+
+	/** Type of end arrow head */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bArrowheadOnEnd", HideEditConditionToggle))
+	EDrawDebugArrowHead ArrowHeadEndType = EDrawDebugArrowHead::Simple;
+};
+
+/** Settings for debug drawing chairs */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugChairSettings
+{
+	GENERATED_BODY()
+
+	/** Width of the chair */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Width = 40.0f;
+
+	/** Height of the seat of the chair off the ground */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float SeatHeight = 40.0f;
+
+	/** Height of the back of the chair off the seat */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float BackHeight = 40.0f;
+
+	/** Tilt of the chair backwards in cm */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (Units = "cm"))
+	float BackTilt = 10.0f;
+};
+
+/** Settings for debug drawing doors */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugDoorSettings
+{
+	GENERATED_BODY()
+
+	/** Width of the door */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Width = 100.0f;
+
+	/** Height of the door */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Height = 200.0f;
+
+	/** How much the door is inset from the frame */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Inset = 5.0f;
+
+	/** The height of the handle off the ground */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float HandleHeight = 90.0f;
+
+	/** The offset of the handle into the door */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float HandleOffset = 20.0f;
+
+	/** The radius of the handle */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float HandleRadius = 3.0f;
+
+	/** How far the handle extends outward from the door */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float HandleExtension = 2.0f;
+
+	/** If to place a handle on the outside entrance of the door */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bOuterHandle = true;
+
+	/** If to place a handle on the inside entrance of the door */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bInnerHandle = true;
+
+	/** If to place the handle on the left-hand-side or the right-hand-side of the door from the perspective of entering */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bHandleOnLeft = true;
+
+	/** If to draw an arrow on the floor showing the natural door entry direction */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bDrawEntryArrow = true;
+
+	/** How open the door is in degrees */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (Units = "deg"))
+	float OpenAngle = 40.0f;
+};
+
+/** Settings for debug drawing skeletons */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugSkeletonSettings
+{
+	GENERATED_BODY()
+
+	/** Draws a simple skeleton made up of lines rather than the full skeleton */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bDrawSimpleSkeleton = false;
+
+	/** Radius of the bones */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float BoneRadius = 1.0f;
+
+	/** Number of segments in the spheres drawn for the bones */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "!bDrawSimpleSkeleton", HideEditConditionToggle, ClampMin = "0", UIMin = "0"))
+	int32 BoneSegmentNum = 10;
+
+	/** If to draw small transforms inside the bone spheres */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "!bDrawSimpleSkeleton", HideEditConditionToggle))
+	bool bDrawTransforms = false;
+
+	/** If to draw a bone going to the root/component transform */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bDrawRoot = true;
+
+	/** Color of the root bone when drawn */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bDrawRoot", HideEditConditionToggle))
+	FLinearColor RootBoneColor = FLinearColor::Red;
+};
+
+/** Settings for debug drawing strings */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugStringSettings
+{
+	GENERATED_BODY()
+
+	/** Height of the text */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Height = 10.0f;
+
+	/** If to draw using a monospaced font */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bMonospaced = true;
+
+	/** Scaling factor for the width of the characters */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0"))
+	float WidthScale = 1.0f;
+
+	/** Scaling factor for the height of the characters */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0"))
+	float HeightScale = 1.0f;
+
+	/** Scaling factor for the spacing between lines */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0"))
+	float LineSpacing = 1.0f;
+
+	/** Gaps between characters in cm */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float CharacterSpacing = 0.0f;
+};
+
+/** Settings for debug drawing graphs axes */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugGraphAxesSettings
+{
+	GENERATED_BODY()
+
+	/** Title of the graph */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	FString Title;
+
+	/** Settings for the title */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	FDrawDebugStringSettings TitleSettings;
+
+	/** Label for the X axis */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	FString XaxisLabel;
+
+	/** Label for the Y axis */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	FString YaxisLabel;
+
+	/** Settings for the axis labels */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	FDrawDebugStringSettings AxisLabelSettings;
+};
+
 /**
  * A simple Blueprint wrapper around different objects that are capable of debug drawing. This allows us to use the same blueprint interface and
  * functions for debug drawing if we are drawing using a UWorld object or a FPrimitiveDrawInterface object (for example). Since this contains raw 
  * pointers it should not be stored anywhere as these could become stale. It should always be treated as a temporary object.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
 struct FDebugDrawer
 {
 	GENERATED_BODY()
 
-public:
+public: // Constructors
+
+	/** Make a null debug drawer which ignores draw commands */
+	UE_API FDebugDrawer();
+
+	/** Make a debug drawer for a UObject */
+	UE_API FDebugDrawer(UObject* InObject);
+
+	/** Make a debug drawer for a UWorld */
+	UE_API FDebugDrawer(UWorld* InWorld);
+
+	/** Make a debug drawer for an AnimInstanceProxy */
+	UE_API FDebugDrawer(FAnimInstanceProxy* InAnimInstanceProxy);
+
+	/** Make a debug drawer for a FPrimitiveDrawInterface */
+	UE_API FDebugDrawer(FPrimitiveDrawInterface* InPrimitiveDrawInterface);
+
+	/** Make a null debug drawer which ignores draw commands */
+	static UE_API FDebugDrawer MakeDebugDrawer();
+
+	/** Make a debug drawer for a UObject */
+	static UE_API FDebugDrawer MakeDebugDrawer(UObject* Object);
+
+	/** Make a debug drawer for a UWorld */
+	static UE_API FDebugDrawer MakeDebugDrawer(UWorld* World);
+
+	/** Make a debug drawer for an AnimInstanceProxy */
+	static UE_API FDebugDrawer MakeDebugDrawer(FAnimInstanceProxy* AnimInstanceProxy);
+
+	/** Make a debug drawer for a FPrimitiveDrawInterface */
+	static UE_API FDebugDrawer MakeDebugDrawer(FPrimitiveDrawInterface* PrimitiveDrawInterface);
+
+	/** Make a debug drawer for the Visual Logger */
+	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(UObject* Object, const FName Category = TEXT("LogDrawDebugLibrary"), const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, const bool bDrawToScene = true);
+
+	/** Make a debug drawer for the Visual Logger */
+	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity = ELogVerbosity::Display, const bool bDrawToScene = true);
+
+	/** Make a debug drawer by merging multiple other debug drawers of different types */
+	static UE_API FDebugDrawer MakeMergedDebugDrawer(const TArrayView<const FDebugDrawer> DebugDrawers);
+
+public: // Drawer specific interface
+
+	UE_API void DrawPoints(const TArrayView<const FVector> Locations, const FLinearColor& Color, const float Thickness, const bool bDepthTest) const;
+	UE_API void DrawLines(const TArrayView<const FVector> StartLocations, const TArrayView<const FVector> EndLocations, const FLinearColor& Color, const float Thickness, const bool bDepthTest) const;
+	UE_API void DrawLinesPairs(const TArrayView<const TPair<FVector, FVector>> Segments, const FLinearColor& Color, const float Thickness, const bool bDepthTest) const;
+
+	UE_API void VisualLoggerLogString(const FStringView String, const FLinearColor& Color) const;
+	UE_API void VisualLoggerDrawString(const FStringView String, const FVector& Location, const FLinearColor& Color) const;
+
+private:
 
 	/** Primitive Draw Interface - used for drawing in editor viewports. */
 	FPrimitiveDrawInterface* PDI = nullptr;
 
 	/** World object - used for normal debug drawing. */
-	UWorld* World = nullptr;
+	UPROPERTY()
+	TObjectPtr<UWorld> World = nullptr;
 
 	/** Anim Instance Proxy Object - used for debug drawing in an AnimNode. */
 	FAnimInstanceProxy* AnimInstanceProxy = nullptr;
 
 	/** Visual Logger Object - used for writing to the visual logger. */
-	UObject* VisualLoggerObject = nullptr;
+	UPROPERTY()
+	TObjectPtr<UObject> VisualLoggerObject = nullptr;
 
 	/** Visual Logger Category. */
 	FName VisualLoggerCategory = NAME_None;
@@ -93,14 +364,16 @@ public:
 	ELogVerbosity::Type VisualLoggerVerbosity = ELogVerbosity::Display;
 };
 
+
 /**
- * A blueprint library of additional debug draw functions that unifies drawing between the PDI and World Debug Drawing functions.
- *
- * The built-in world debug draw functions are only accessible via blueprints for actor types or other classes which have an implicit World associated
- * with them. Here we provide blueprint-accessible debug draw functions that are accessible from anywhere (as long as you have either a world or
- * PDI variable accessibly) and we also provide functions for debug drawing a number of additional types of things.
+ * A blueprint library of additional debug draw functions that unifies drawing between different debug drawing interfaces. Also includes a number of 
+ * helper functions and other convenience functions that are useful for debug drawing such as functions for recording histories.
+ * 
+ * General parameter structure for these functions is:
+ * 
+ *	Required Inputs, Color, Thickness, bDepthTest, Settings
  */
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, Category = "Draw Debug Library")
 class UDrawDebugLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
@@ -146,13 +419,13 @@ public: // Visual Debugger Logging
 
 	/** Log a string to the visual logger. Only does anything with a VisualLoggerDebugDrawer. */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "String"))
-	static UE_API void LogVisualLoggerString(const FDebugDrawer& Drawer, const FString& String, const FLinearColor Color = FLinearColor::Red);
-	static UE_API void LogVisualLoggerStringView(const FDebugDrawer& Drawer, const FStringView String, const FLinearColor Color = FLinearColor::Red);
+	static UE_API void VisualLoggerLogString(const FDebugDrawer& Drawer, const FString& String, const FLinearColor Color = FLinearColor::Red);
+	static UE_API void VisualLoggerLogStringView(const FDebugDrawer& Drawer, const FStringView String, const FLinearColor Color = FLinearColor::Red);
 
 	/** Log some text to the visual logger. Only does anything with a VisualLoggerDebugDrawer. */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Text"))
-	static UE_API void LogVisualLoggerText(const FDebugDrawer& Drawer, const FText& Text, const FLinearColor Color = FLinearColor::Red);
-
+	static UE_API void VisualLoggerLogText(const FDebugDrawer& Drawer, const FText& Text, const FLinearColor Color = FLinearColor::Red);
+	
 public: // Convenience functions
 
 	/** Convenience function for making an array of linearly spaced float values */
@@ -171,12 +444,12 @@ public: // Point & Line
 
 	/** Debug Draw a point */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location"))
-	static UE_API void DrawDebugPoint(const FDebugDrawer& Drawer, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float Size = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugPoint(const FDebugDrawer& Drawer, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
 
 	/** Debug Draw points. These should be preferred over DrawDebugPoint where possible as it will batch drawing when required such as when using the visual logger. */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly))
-	static UE_API void DrawDebugPoints(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const FLinearColor Color = FLinearColor::Red, const float Size = 0.0f, const bool bDepthTest = true);
-	static UE_API void DrawDebugPointsArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const FLinearColor Color = FLinearColor::Red, const float Size = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugPoints(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugPointsArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
 
 	/** Debug Draw a line */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation"))
@@ -192,151 +465,195 @@ public: // Basic Shapes
 
 	/** Debug Draw a triangular base pyramid */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugTriangularBasePyramid(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Length = 20.0f, const float Width = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugTriangularBasePyramid(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Length = 20.0f, const float Width = 20.0f);
 
 	/** Debug Draw a square base pyramid */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugSquareBasePyramid(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Length = 20.0f, const float Width = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugSquareBasePyramid(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Length = 20.0f, const float Width = 20.0f);
 
 	/** Debug Draw a cone */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugCone(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Length = 20.0f, const float Radius = 10.0f, const int32 Segments = 9, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugCone(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Length = 20.0f, const float Radius = 10.0f, const int32 Segments = 9);
 
 	/** Debug Draw an arc around the XY axis */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugArc(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle = 360.0f, const FLinearColor Color = FLinearColor::Red, const float Radius = 10.0f, const float Thickness = 0.0f, const int32 Segments = 17, const bool bDepthTest = true);
+	static UE_API void DrawDebugArc(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle = 360.0f, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const int32 Segments = 17);
 
 	/** Debug Draw an circle around the XY axis */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugCircle(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Radius = 10.0f, const float Thickness = 0.0f, const int32 Segments = 17, const bool bDepthTest = true);
+	static UE_API void DrawDebugCircle(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const int32 Segments = 17);
+
+	/** Debug Draw an tick on a circle at a given angle */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugCircleTick(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const float Length = 2.5f, bool bInside = true);
+
+	/** Debug Draw ticks on a circle at the given angles */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, Angles"))
+	static UE_API void DrawDebugCircleTicks(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const TArray<float>& Angles, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const float Length = 5.0f, bool bInside = true);
+	static UE_API void DrawDebugCircleTicksArrayView(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const TArrayView<const float> Angles, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const float Length = 5.0f, bool bInside = true);
 
 	/** Debug Draw the outline of a circle (two circles) around the XY axis */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugCircleOutline(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float InnerRadius = 10.0f, const float OuterRadius = 15.0f, const float Thickness = 0.0f, const int32 Segments = 17, const bool bDepthTest = true);
+	static UE_API void DrawDebugCircleOutline(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float InnerRadius = 10.0f, const float OuterRadius = 15.0f, const int32 Segments = 17);
+
+	/** Debug Draw a triangle on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugTriangle(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a square on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugSquare(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float HalfLength = 10.0f);
+
+	/** Debug Draw a diamond on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugDiamond(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a pentagon on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugPentagon(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a hexagon on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugHexagon(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a heptagon on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugHeptagon(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a octagon on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugOctagon(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a nonagon on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugNonagon(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a decagon on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugDecagon(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Debug Draw a flat regular polygon on the XY axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugRegularPolygon(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const int32 Sides = 11);
 
 	/** Debug Draw an axis-aligned cross */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugLocator(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float DrawRadius = 10.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugLocator(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
 
 	/** Debug Draw an axis-aligned cross rotated by 45 degrees */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugCrossLocator(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float DrawRadius = 10.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugCrossLocator(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f);
 
 	/** Debug Draw an oriented box */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugBox(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FVector HalfExtents = FVector(10.0f, 10.0f, 10.0f), const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugBox(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FVector HalfExtents = FVector(10.0f, 10.0f, 10.0f));
 
 	/** Debug Draw a sphere */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugSphere(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Radius = 10.0f, const float Thickness = 0.0f, const int32 Segments = 8, const bool bDepthTest = true);
+	static UE_API void DrawDebugSphere(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const int32 Segments = 8);
+
+	/** Debug Draw a simple sphere made up of three circles one of each axis */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugSimpleSphere(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const int32 Segments = 13);
 
 	/** Debug Draw a capsule */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugCapsule(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Radius = 10.0f, const float HalfLength = 10.0f, const float Thickness = 0.0f, const int32 Segments = 8, const bool bDepthTest = true);
+	static UE_API void DrawDebugCapsule(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const float HalfLength = 10.0f, const int32 Segments = 8);
+
+	/** Debug Draw a capsule using the start and end location */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation"))
+	static UE_API void DrawDebugCapsuleLine(const FDebugDrawer& Drawer, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const int32 Segments = 8);
 
 	/** Debug Draw a Frustum */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "FrustumToWorld"))
 	static UE_API void DrawDebugFrustum(const FDebugDrawer& Drawer, const FMatrix& FrustumToWorld, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
 
-
 public: // Arrows
 
 	/** Debug Draw an arrow */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation"))
-	static UE_API void DrawDebugArrow(const FDebugDrawer& Drawer, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor Color = FLinearColor::Red, const float ArrowHeadSize = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation, Settings"))
+	static UE_API void DrawDebugArrow(const FDebugDrawer& Drawer, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugArrowSettings& Settings = FDrawDebugArrowSettings());
 
 	/** Debug Draw an arrow with an orientation */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugOrientedArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Length = 100.0f, const FLinearColor Color = FLinearColor::Red, const float ArrowHeadSize = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
-
-	/** Debug Draw an arrow with a four-way head */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation"))
-	static UE_API void DrawDebugFourWayArrow(const FDebugDrawer& Drawer, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor Color = FLinearColor::Red, const float ArrowHeadSize = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, Settings"))
+	static UE_API void DrawDebugOrientedArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Length = 100.0f, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugArrowSettings& Settings = FDrawDebugArrowSettings());
 
 	/** Draws an arrow pointing down at the location surrounded by a circle */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location"))
-	static UE_API void DrawDebugGroundTargetArrow(const FDebugDrawer& Drawer, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float Length = 100.0f, const float ArrowHeadSize = 20.0f, const float Radius = 10.0f, const int32 Segements = 17, const float Thickness = 0.0f, const bool bDepthTest = true);
-
-	/** Debug Draw an arrow with a triangular arrowhead */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation"))
-	static UE_API void DrawTriangularArrow(const FDebugDrawer& Drawer, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor Color = FLinearColor::Red, const float ArrowHeadSize = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
-
-	/** Debug Draw an arrow with a square arrowhead */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation"))
-	static UE_API void DrawSquareArrow(const FDebugDrawer& Drawer, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor Color = FLinearColor::Red, const float ArrowHeadSize = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
-
-	/** Debug Draw an arrow with a cone arrowhead */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "StartLocation, EndLocation"))
-	static UE_API void DrawConeArrow(const FDebugDrawer& Drawer, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor Color = FLinearColor::Red, const float ArrowHeadSize = 20.0f, const float Thickness = 0.0f, const int32 Segments = 9, const bool bDepthTest = true);
+	static UE_API void DrawDebugGroundTargetArrow(const FDebugDrawer& Drawer, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Length = 100.0f, const float ArrowHeadSize = 20.0f, const float Radius = 10.0f, const int32 Segments = 17);
 
 	/** Draws a flat 2d arrow motif */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugFlatArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Length = 20.0f, const float Width = 10.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugFlatArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Length = 20.0f, const float Width = 20.0f);
+
+	/** Debug Draw an arrow coming off a circle at a given angle */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, ArrowSettings"))
+	static UE_API void DrawDebugCircleArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 10.0f, const float Length = 20.0f, const FDrawDebugArrowSettings& ArrowSettings = FDrawDebugArrowSettings());
 
 public: // Splines
 
 	/** Debug Draw the start section of a catmull rom spline */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "V0, V1, V2"))
-	static UE_API void DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const bool bMonotonic = false, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const int32 Segments = 15, const bool bDepthTest = true);
+	static UE_API void DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const bool bMonotonic = false, const int32 Segments = 15);
 
 	/** Debug Draw the end section of a catmull rom spline */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "V0, V1, V2"))
-	static UE_API void DrawDebugCatmullRomSplineEnd(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const bool bMonotonic = false, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const int32 Segments = 15, const bool bDepthTest = true);
+	static UE_API void DrawDebugCatmullRomSplineEnd(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const bool bMonotonic = false, const int32 Segments = 15);
 
 	/** Debug Draw a full segment of a catmull rom spline */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "V0, V1, V2, V3"))
-	static UE_API void DrawDebugCatmullRomSplineSection(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const FVector& V3, const bool bMonotonic = false, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const int32 Segments = 15, const bool bDepthTest = true);
+	static UE_API void DrawDebugCatmullRomSplineSection(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const FVector& V3, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const bool bMonotonic = false, const int32 Segments = 15);
 
 	/** Debug Draw a catmull rom spline */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly))
-	static UE_API void DrawDebugCatmullRomSpline(const FDebugDrawer& Drawer, const TArray<FVector>& Points, const bool bMonotonic = false, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const int32 Segments = 15, const bool bDepthTest = true);
-	static UE_API void DrawDebugCatmullRomSplineArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Points, const bool bMonotonic = false, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const int32 Segments = 15, const bool bDepthTest = true);
+	static UE_API void DrawDebugCatmullRomSpline(const FDebugDrawer& Drawer, const TArray<FVector>& Points, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const bool bMonotonic = false, const int32 Segments = 15);
+	static UE_API void DrawDebugCatmullRomSplineArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Points, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const bool bMonotonic = false, const int32 Segments = 15);
 
 public: // Variable Types
 
 	/** Debug Draw an angle */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugAngle(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle = 0.0f, const float LineLength = 10.0f, const float AngleRadius = 5.0f, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const int32 Segments = 17, const bool bDepthTest = true);
+	static UE_API void DrawDebugAngle(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle = 0.0f, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float LineLength = 10.0f, const float AngleRadius = 5.0f, const int32 Segments = 17);
 
 	/** Debug Draw a sphere at the given location */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location"))
-	static UE_API void DrawDebugLocation(const FDebugDrawer& Drawer, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float DrawRadius = 10.0f, const float Thickness = 0.0f, const int32 Segments = 8, const bool bDepthTest = true);
+	static UE_API void DrawDebugLocation(const FDebugDrawer& Drawer, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawRadius = 10.0f, const int32 Segments = 8);
 
 	/** Debug Draw spheres at the given locations */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly))
-	static UE_API void DrawDebugLocations(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const FLinearColor Color = FLinearColor::Red, const float DrawRadius = 10.0f, const float Thickness = 0.0f, const int32 Segments = 8, const bool bDepthTest = true);
-	static UE_API void DrawDebugLocationsArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const FLinearColor Color = FLinearColor::Red, const float DrawRadius = 10.0f, const float Thickness = 0.0f, const int32 Segments = 8, const bool bDepthTest = true);
+	static UE_API void DrawDebugLocations(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawRadius = 10.0f, const int32 Segments = 8);
+	static UE_API void DrawDebugLocationsArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawRadius = 10.0f, const int32 Segments = 8);
 
 	/** Draws a rotation */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugRotation(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float DrawRadius = 10.0f, const float Thickness = 0.0f, const float Opacity = 1.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugRotation(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Opacity = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawRadius = 10.0f);
 
 	/** Draws an array of transforms */
 	static UE_API void DrawDebugRotationsQuatArrayView(
 		const FDebugDrawer& Drawer,
 		const TArrayView<const FVector> Locations,
 		const TArrayView<const FQuat4f> Rotations,
-		const float DrawRadius = 10.0f,
-		const float Thickness = 0.0f,
 		const float Opacity = 1.0f,
-		const bool bDepthTest = true);
+		const float Thickness = 0.0f,
+		const bool bDepthTest = true,
+		const float DrawRadius = 10.0f);
 
 	/** Debug Draw an arrow at the given location facing in the given direction */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Direction"))
-	static UE_API void DrawDebugDirection(const FDebugDrawer& Drawer, const FVector& Location, const FVector& Direction = FVector::ForwardVector, const FLinearColor Color = FLinearColor::Red, const float DrawArrowLength = 100.0f, const float ArrowHeadScale = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugDirection(const FDebugDrawer& Drawer, const FVector& Location, const FVector& Direction = FVector::ForwardVector, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawArrowLength = 100.0f, const float ArrowHeadScale = 1.0f);
 
 	/** Debug Draw a line at the given location scaled by the given velocity */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Velocity"))
-	static UE_API void DrawDebugVelocity(const FDebugDrawer& Drawer, const FVector& Location, const FVector& Velocity, const FLinearColor Color = FLinearColor::Red, const float DrawVelocityLineScale = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugVelocity(const FDebugDrawer& Drawer, const FVector& Location, const FVector& Velocity, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawVelocityLineScale = 1.0f);
 
 	/** Debug draw velocities */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly))
-	static UE_API void DrawDebugVelocities(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const TArray<FVector>& Velocities, const FLinearColor Color = FLinearColor::Red, const float DrawVelocityLineScale = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
-	static UE_API void DrawDebugVelocitiesArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const TArrayView<const FVector> Velocities, const FLinearColor Color = FLinearColor::Red, const float DrawVelocityLineScale = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugVelocities(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const TArray<FVector>& Velocities, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawVelocityLineScale = 1.0f);
+	static UE_API void DrawDebugVelocitiesArrayView(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const TArrayView<const FVector> Velocities, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawVelocityLineScale = 1.0f);
 
 	/** Debug Draw a set of axes at the given transform */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Transform"))
-	static UE_API void DrawDebugTransform(const FDebugDrawer& Drawer, const FTransform& Transform, const float DrawRadius = 10.0f, const float Thickness = 0.0f, const float Opacity = 1.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugTransform(const FDebugDrawer& Drawer, const FTransform& Transform, const float Opacity = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawRadius = 10.0f);
 
 	/** Draws an array of transforms */
 	static UE_API void DrawDebugTransformsArrayView(
@@ -344,81 +661,94 @@ public: // Variable Types
 		const TArrayView<const FVector> Locations,
 		const TArrayView<const FQuat4f> Rotations,
 		const TArrayView<const FVector3f> Scales,
-		const float DrawRadius = 10.0f,
-		const float Thickness = 0.0f,
 		const float Opacity = 1.0f,
-		const bool bDepthTest = true);
+		const float Thickness = 0.0f,
+		const bool bDepthTest = true,
+		const float DrawRadius = 10.0f);
 
 	/** Debug draw a phase-representation of an event at a location */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location"))
-	static UE_API void DrawDebugEvent(const FDebugDrawer& Drawer, bool bTimeUntilEventKnown, const float TimeUntilEvent, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float Size = 20.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugEvent(const FDebugDrawer& Drawer, bool bTimeUntilEventKnown, const float TimeUntilEvent, const FVector& Location, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Size = 20.0f);
 
 public: // Complex Objects
 
 	/** Debug draw a basic chair shape */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugChair(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Width = 40.0f, const float SeatHeight = 40.0f, const float BackHeight = 40.0f, const float BackTilt = 10.0f, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, Settings"))
+	static UE_API void DrawDebugChair(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugChairSettings& Settings = FDrawDebugChairSettings());
 
 	/** Debug draw a basic door shape */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugDoor(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float OpenAngle = 0.0f, const float Width = 100.0f, const float Height = 200.0f, const float Inset = 5.0f, const float HandleHeight = 90.0f, const float HandleOffset = 20.0f, const float HandleRadius = 3.0f, const float HandleExtension = 2.0f, const bool bOuterHandle = true, const bool bInnerHandle = true, const bool bHandleOnLeft = false, const bool bDrawEntryArrow = true, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, Settings"))
+	static UE_API void DrawDebugDoor(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugDoorSettings& Settings = FDrawDebugDoorSettings());
 
 	/** Debug draw a camera shape */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugCamera(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, float Scale = 10.0f, float FOVDeg = 30.0f, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugCamera(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Scale = 10.0f, const float FOVDegees = 30.0f);
 
 	/** Debug Draw a trajectory of locations and directions */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "RelativeTransform"))
-	static UE_API void DrawDebugTrajectory(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const TArray<FVector>& Directions, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float DrawArrowLength = 100.0f, const float PointRadius = 5.0f, const float ArrowHeadScale = 1.0f, const float Thickness = 0.0f, const int32 Segments = 9, const float VerticalOffset = 2.0f, const bool bDepthTest = true);
-	static UE_API void DrawDebugTrajectoryFromArrayViews(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const TArrayView<const FVector> Directions, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float DrawArrowLength = 100.0f, const float PointRadius = 5.0f, const float ArrowHeadScale = 1.0f, const float Thickness = 0.0f, const int32 Segments = 9, const float VerticalOffset = 2.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugTrajectory(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const TArray<FVector>& Directions, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawArrowLength = 100.0f, const float PointRadius = 5.0f, const float ArrowHeadScale = 1.0f, const int32 Segments = 9, const float VerticalOffset = 2.0f);
+	static UE_API void DrawDebugTrajectoryFromArrayViews(const FDebugDrawer& Drawer, const TArrayView<const FVector> Locations, const TArrayView<const FVector> Directions, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawArrowLength = 100.0f, const float PointRadius = 5.0f, const float ArrowHeadScale = 1.0f, const int32 Segments = 9, const float VerticalOffset = 2.0f);
 
 	/** Debug Draw a transform trajectory */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly))
-	static UE_API void DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, UPARAM(ref) const FTransformTrajectory& TransformTrajectory, const FLinearColor Color = FLinearColor::Red, const float Radius = 5.0f, const float Thickness = 0.0f, const float VerticalOffset = 2.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, UPARAM(ref) const FTransformTrajectory& TransformTrajectory, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 5.0f, const float VerticalOffset = 2.0f);
 
 	/** Draws a trajectory in the style of trajectory drawing in persona */
 	static UE_API void DrawDebugRangeTrajectoryArrayView(
 		const FDebugDrawer& Drawer,
 		const TArrayView<const FVector> TrajectoryLocations,
 		const TArrayView<const FQuat4f> TrajectoryRotations,
-		const FVector& ForwardVector,
-		const bool bDrawOrientations,
-		const bool bDrawStartingAtOrigin,
-		const FVector& OriginOffset,
-		const bool bDepthTest = true);
+		const bool bDepthTest = true,
+		const FVector& ForwardVector = FVector::ForwardVector,
+		const bool bDrawOrientations = false,
+		const bool bDrawStartingAtOrigin = false,
+		const FVector& OriginOffset = FVector::ZeroVector);
 
 	/** Draws a flat 2d motif representing mover position and rotation */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
-	static UE_API void DrawDebugMoverOrientation(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FVector ForwardVector = FVector::ForwardVector, const float Scale = 30.0f, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	static UE_API void DrawDebugMoverOrientation(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FVector ForwardVector = FVector::ForwardVector, const float Scale = 30.0f);
 
 public: // Poses / Skeletons
 
-	/** Debug Draw a pose made up of bone locations and velocities */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "RelativeTransform"))
-	static UE_API void DrawDebugPose(const FDebugDrawer& Drawer, const TArray<FVector>& BoneLocations, const TArray<FVector>& BoneLinearVelocities, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float DrawVelocityLineScale = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
-	static UE_API void DrawDebugPoseFromArrayViews(const FDebugDrawer& Drawer, const TArrayView<const FVector> BoneLocations, const TArrayView<const FVector> BoneLinearVelocities, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float DrawVelocityLineScale = 1.0f, const float Thickness = 0.0f, const bool bDepthTest = true);
+	/** Gets the default debug draw bone color */
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library")
+	static UE_API FLinearColor GetDefaultBoneColor();
+
+	/** Gets the default debug draw bone radius */
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library")
+	static UE_API float GetDefaultBoneRadius();
+
+	/** Debug Draw a bone */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API void DrawDebugBone(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f), const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 5.0f, const int32 Segments = 10, const bool bDrawTransform = false);
+
+	/** Debug Draw a link between a child and parent bone */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "ChildLocation, ParentLocation, ParentRotation"))
+	static UE_API void DrawDebugBoneLink(const FDebugDrawer& Drawer, const FVector& ChildLocation, const FVector& ParentLocation, const FRotator& ParentRotation, const FLinearColor Color = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f), const float Thickness = 0.0f, const bool bDepthTest = true, const float Radius = 5.0f);
+
+	/** Draws a skeleton from a skinned mesh component */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly))
+	static UE_API void DrawDebugSkeletonFromSkinnedMeshComponent(
+		const FDebugDrawer& Drawer,
+		const USkinnedMeshComponent* SkinnedMeshComponent,
+		const FLinearColor Color = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f),
+		const float Thickness = 0.0f,
+		const bool bDepthTest = false,
+		const FDrawDebugSkeletonSettings& Settings = FDrawDebugSkeletonSettings());
 
 	/** Draws a skeleton made up of the given bone transforms */
 	static UE_API void DrawDebugSkeletonArrayView(
 		const FDebugDrawer& Drawer,
 		const FVector RootLocation,
+		const FQuat4f RootRotation,
 		const TArrayView<const FVector> BoneLocations,
 		const TArrayView<const FQuat4f> BoneRotations,
-		const TArrayView<const FVector3f> BoneScales,
-		const TArrayView<const int32> BoneIndices,
-		const FReferenceSkeleton& ReferenceSkeleton,
-		const FLinearColor& Color,
-		const float BoneDrawSize);
-
-	/** Draws a simple skeleton made up of the given bone locations */
-	static UE_API void DrawDebugSimpleSkeletonArrayView(
-		const FDebugDrawer& Drawer,
-		const TArrayView<const FVector> BoneLocations,
 		const TArrayView<const int32> BoneIndices,
 		const TArrayView<const int32> BoneParents,
-		const FLinearColor& Color,
+		const FLinearColor Color = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f),
 		const float Thickness = 0.0f,
-		const bool bDepthTest = false);
+		const bool bDepthTest = false,
+		const FDrawDebugSkeletonSettings& Settings = FDrawDebugSkeletonSettings());
 
 	/** Draws lines representing bone velocities */
 	static UE_API void DrawDebugBoneVelocitiesArrayView(
@@ -426,77 +756,69 @@ public: // Poses / Skeletons
 		const TArrayView<const FVector> BoneLocations,
 		const TArrayView<const FVector3f> BoneVelocities,
 		const TArrayView<const int32> BoneIndices,
-		const FLinearColor& Color,
-		const float Scale = 100.0f,
+		const FLinearColor& Color = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f),
 		const float Thickness = 0.0f,
-		const bool bDepthTest = false);
+		const bool bDepthTest = false,
+		const float Scale = 100.0f);
 
-	/** Draws capsules for a skeleton */
-	static UE_API void DrawDebugSkeletonCapsulesArrayView(
-		const FDebugDrawer& Drawer,
-		const TArrayView<const FVector> BoneLocations,
-		const TArrayView<const FQuat4f> BoneRotations,
-		const TArrayView<const FVector3f> BoneLocalLocations,
-		const TArrayView<const int32> BoneIndices,
-		const TArrayView<const int32> BoneParents,
-		const float MinCapsuleRadius = 1.0f,
-		const float MaxCapsuleRadius = 10.0f,
-		const FLinearColor Color = FLinearColor::Red,
-		const float Thickness = 0.0f,
-		const int32 Segments = 9,
-		const bool bDepthTest = true);
+	/** Debug Draw a pose made up of bone locations and velocities */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "RelativeTransform"))
+	static UE_API void DrawDebugPose(const FDebugDrawer& Drawer, const TArray<FVector>& BoneLocations, const TArray<FVector>& BoneLinearVelocities, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawVelocityLineScale = 1.0f);
+	static UE_API void DrawDebugPoseFromArrayViews(const FDebugDrawer& Drawer, const TArrayView<const FVector> BoneLocations, const TArrayView<const FVector> BoneLinearVelocities, const FTransform& RelativeTransform = FTransform(), const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const float DrawVelocityLineScale = 1.0f);
 
 public: // Text
 
 	/** Get the number of line segments required to draw debug string. */
-	static UE_API int32 DrawDebugStringViewSegmentNum(const FStringView String, const bool bMonospaced = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "String, Settings"))
+	static UE_API int32 DrawDebugStringSegmentNum(const FString& String, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
+	static UE_API int32 DrawDebugStringViewSegmentNum(const FStringView String, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
 	/** Get the dimensions of a draw debug string. Useful for aligning or centering text. */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "String"))
-	static UE_API FVector DrawDebugStringDimensions(const FString& String, const float Scale = 10.0f, const bool bMonospaced = true);
-	static UE_API FVector DrawDebugStringViewDimensions(const FStringView String, const float Scale = 10.0f, const bool bMonospaced = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "String, Settings"))
+	static UE_API FVector DrawDebugStringDimensions(const FString& String, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
+	static UE_API FVector DrawDebugStringViewDimensions(const FStringView String, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
 	/** Get the dimensions of a draw debug text. Useful for aligning or centering text. */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Text"))
-	static UE_API FVector DrawDebugTextDimensions(const FText& Text, const float Scale = 10.0f, const bool bMonospaced = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Text, Settings"))
+	static UE_API FVector DrawDebugTextDimensions(const FText& Text, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
 	/** Get the dimensions of a draw debug name. Useful for aligning or centering text. */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Name"))
-	static UE_API FVector DrawDebugNameDimensions(const FName& Name, const float Scale = 10.0f, const bool bMonospaced = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Name, Settings"))
+	static UE_API FVector DrawDebugNameDimensions(const FName& Name, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
 	/** Debug Draw a string. Will only render ASCII characters. */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "String, Location, Rotation"))
-	static UE_API void DrawDebugString(const FDebugDrawer& Drawer, const FString& String, const FVector& Location, const FRotator& Rotation, const float Scale = 10.0f, const bool bMonospaced = true, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
-	static UE_API void DrawDebugStringView(const FDebugDrawer& Drawer, const FStringView String, const FVector& Location, const FRotator& Rotation, const float Scale = 10.0f, const bool bMonospaced = true, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "String, Location, Rotation, Settings"))
+	static UE_API void DrawDebugString(const FDebugDrawer& Drawer, const FString& String, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
+	static UE_API void DrawDebugStringView(const FDebugDrawer& Drawer, const FStringView String, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
 	/** Debug Draw a name */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Name, Location, Rotation"))
-	static UE_API void DrawDebugName(const FDebugDrawer& Drawer, const FName& Name, const FVector& Location, const FRotator& Rotation, const float Scale = 10.0f, const bool bMonospaced = true, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Name, Location, Rotation, Settings"))
+	static UE_API void DrawDebugName(const FDebugDrawer& Drawer, const FName& Name, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
 	/** Debug Draw some text. Will only render ASCII characters. */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Text, Location, Rotation"))
-	static UE_API void DrawDebugText(const FDebugDrawer& Drawer, const FText& Text, const FVector& Location, const FRotator& Rotation, const float Scale = 10.0f, const bool bMonospaced = true, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true);
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Text, Location, Rotation, Settings"))
+	static UE_API void DrawDebugText(const FDebugDrawer& Drawer, const FText& Text, const FVector& Location, const FRotator& Rotation, const FLinearColor Color = FLinearColor::Red, const float Thickness = 0.0f, const bool bDepthTest = true, const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
 public: // Visual Logger Text
 
 	/** Debug Draw a string to the visual logger. Will do nothing if not using a VisualLoggerDrawer. Will not display on-screen during recording. */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "String, Location"))
-	static UE_API void DrawDebugVisualLoggerString(const FDebugDrawer& Drawer, const FString& String, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
-	static UE_API void DrawDebugVisualLoggerStringView(const FDebugDrawer& Drawer, const FStringView String, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
+	static UE_API void VisualLoggerDrawString(const FDebugDrawer& Drawer, const FString& String, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
+	static UE_API void VisualLoggerDrawStringView(const FDebugDrawer& Drawer, const FStringView String, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
 
 	/** Debug Draw a name to the visual logger. Will do nothing if not using a VisualLoggerDrawer. Will not display on-screen during recording. */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Name, Location"))
-	static UE_API void DrawDebugVisualLoggerName(const FDebugDrawer& Drawer, const FName& Name, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
+	static UE_API void VisualLoggerDrawName(const FDebugDrawer& Drawer, const FName& Name, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
 
 	/** Debug Draw some text to the visual logger. Will do nothing if not using a VisualLoggerDrawer. Will not display on-screen during recording. */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Text, Location"))
-	static UE_API void DrawDebugVisualLoggerText(const FDebugDrawer& Drawer, const FText& Text, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
+	static UE_API void VisualLoggerDrawText(const FDebugDrawer& Drawer, const FText& Text, const FVector& Location, const FLinearColor Color = FLinearColor::Red);
 
 
 public: // Graphs
 
 	/** Debug Draw a simple graph. */
-	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, Title, XaxisLabel, YaxisLabel"))
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, AxesSettings"))
 	static UE_API void DrawDebugGraph(
 		const FDebugDrawer& Drawer,
 		const FVector& Location,
@@ -509,17 +831,14 @@ public: // Graphs
 		const float Ymax = 1.0f,
 		const float XaxisLength = 100.0f,
 		const float YaxisLength = 100.0f,
-		const FString& Title = TEXT(""),
-		const FString& XaxisLabel = TEXT(""),
-		const FString& YaxisLabel = TEXT(""),
-		const float TextScale = 10.0f,
 		const FLinearColor Color = FLinearColor::Red,
 		const float AxisThickness = 1.0f,
 		const float LineThickness = 0.0f,
 		const float TextThickness = 0.0f,
-		const bool bDepthTest = true);
+		const bool bDepthTest = true,
+		const FDrawDebugGraphAxesSettings& AxesSettings = FDrawDebugGraphAxesSettings());
 
-	static UE_API void DrawDebugGraphView(
+	static UE_API void DrawDebugGraphArrayView(
 		const FDebugDrawer& Drawer,
 		const FVector& Location,
 		const FRotator& Rotation,
@@ -531,15 +850,89 @@ public: // Graphs
 		const float Ymax = 1.0f,
 		const float XaxisLength = 100.0f,
 		const float YaxisLength = 100.0f,
-		const FStringView Title = TEXT(""),
-		const FStringView XaxisLabel = TEXT(""),
-		const FStringView YaxisLabel = TEXT(""),
-		const float TextScale = 10.0f,
 		const FLinearColor Color = FLinearColor::Red,
 		const float AxisThickness = 1.0f,
 		const float LineThickness = 0.0f,
 		const float TextThickness = 0.0f,
+		const bool bDepthTest = true,
+		const FDrawDebugGraphAxesSettings& AxesSettings = FDrawDebugGraphAxesSettings());
+
+	/** Debug Draw a simple graph axes. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, AxesSettings"))
+	static UE_API void DrawDebugGraphAxes(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const FLinearColor Color = FLinearColor::Red,
+		const float AxisThickness = 1.0f,
+		const float TextThickness = 0.0f,
+		const bool bDepthTest = true,
+		const FDrawDebugGraphAxesSettings& AxesSettings = FDrawDebugGraphAxesSettings());
+
+	/** Debug Draw a line on a simple graph. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, AxesSettings"))
+	static UE_API void DrawDebugGraphLine(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArray<float>& Xvalues,
+		const TArray<float>& Yvalues,
+		const float Xmin = 0.0f,
+		const float Xmax = 1.0f,
+		const float Ymin = 0.0f,
+		const float Ymax = 1.0f,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const FLinearColor Color = FLinearColor::Red,
+		const float LineThickness = 0.0f,
 		const bool bDepthTest = true);
+
+	static UE_API void DrawDebugGraphLineArrayView(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArrayView<const float> Xvalues,
+		const TArrayView<const float> Yvalues,
+		const float Xmin = 0.0f,
+		const float Xmax = 1.0f,
+		const float Ymin = 0.0f,
+		const float Ymax = 1.0f,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const FLinearColor Color = FLinearColor::Red,
+		const float LineThickness = 0.0f,
+		const bool bDepthTest = true);
+
+	/** Debug Draw a simple graph legend. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LegendSettings"))
+	static UE_API void DrawDebugGraphLegend(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArray<FLinearColor>& LegendColors,
+		const TArray<FString>& LegendLabels,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const float TextThickness = 0.0f,
+		const float PointSize = 2.5f,
+		const bool bDepthTest = true,
+		const FDrawDebugStringSettings& LegendSettings = FDrawDebugStringSettings());
+
+	static UE_API void DrawDebugGraphLegendArrayView(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArrayView<const FLinearColor> LegendColors,
+		const TArrayView<const FString> LegendLabels,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const float TextThickness = 0.0f,
+		const float PointSize = 2.5f,
+		const bool bDepthTest = true,
+		const FDrawDebugStringSettings& LegendSettings = FDrawDebugStringSettings());
+
 };
 
 #undef UE_API
