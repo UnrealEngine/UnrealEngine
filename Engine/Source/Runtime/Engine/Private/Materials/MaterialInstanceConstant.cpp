@@ -8,6 +8,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "MaterialCachedData.h"
+#include "UObject/AssetRegistryTagsContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceConstant)
 
@@ -163,6 +164,13 @@ void UMaterialInstanceConstant::ClearParameterValuesEditorOnly()
 {
 	check(GIsEditor || IsRunningCommandlet());
 	ClearParameterValuesInternal();
+}
+
+void UMaterialInstanceConstant::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+	Context.AddTag(FAssetRegistryTag("HasStaticPermutationResource", bHasStaticPermutationResource ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
 }
 
 #if WITH_EDITOR
