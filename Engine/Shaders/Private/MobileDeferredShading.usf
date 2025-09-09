@@ -202,7 +202,7 @@ void MobileDirectionalLightPS(
 	float4 ScreenPosition = SvPositionToScreenPosition(float4(SvPosition.xyz, GBuffer.Depth));
 
 	half GatheredAmbientOcclusion = 1;
-#if ENABLE_AMBIENT_OCCLUSION
+#if ENABLE_SKY_LIGHT && ENABLE_AMBIENT_OCCLUSION
 	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
@@ -229,7 +229,7 @@ void MobileDirectionalLightPS(
 	}
 #endif
 
-#if ENABLE_CLUSTERED_REFLECTION || ENABLE_SKY_LIGHT || ENABLE_PLANAR_REFLECTION || MOBILE_SSR_ENABLED
+#if ENABLE_SKY_LIGHT
 	// If we have a single directional light, apply relfection and sky contrubution here
 	ReflectionEnvironmentSkyLighting(GBuffer, SvPosition, CameraVector, TranslatedWorldPosition, ReflectionVector, GridIndex, GatheredAmbientOcclusion, DirectLighting);
 #endif
@@ -436,7 +436,7 @@ void MobileReflectionEnvironmentSkyLightingPS(
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 
 	half GatheredAmbientOcclusion = 1;
-#if ENABLE_AMBIENT_OCCLUSION
+#if ENABLE_SKY_LIGHT && ENABLE_AMBIENT_OCCLUSION
 	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
