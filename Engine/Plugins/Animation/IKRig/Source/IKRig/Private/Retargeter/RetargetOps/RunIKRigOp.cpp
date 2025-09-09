@@ -349,7 +349,7 @@ void FIKRetargetRunIKRigOp::ResetGoalContainer(
 	for (FIKRigGoal& Goal : InOutGoalContainer.GetGoalArray())
 	{
 		const int32* BoneIndexPtr = GoalBoneIndicesMap.Find(Goal.BoneName);
-		if (BoneIndexPtr)
+		if (BoneIndexPtr && InTargetGlobalPose.IsValidIndex(*BoneIndexPtr))
 		{
 			Goal.PositionSpace = EIKRigGoalSpace::Component;
 			Goal.RotationSpace = EIKRigGoalSpace::Component;
