@@ -3673,8 +3673,20 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TSharedRef<FMetaHuman
 	FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(InCharacterData->HeadMaterials, InEyesSettings);
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitEyesSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const
+void UMetaHumanCharacterEditorSubsystem::CommitEyesSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const
 {
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitEyesSettings called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitEyesSettings called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
 	InCharacter->EyesSettings = InEyesSettings;
 	InCharacter->MarkPackageDirty();
 
@@ -3698,8 +3710,20 @@ void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHum
 	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Lips, bInWithVTSupport);
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const
+void UMetaHumanCharacterEditorSubsystem::CommitMakeupSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const
 {
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitMakeupSettings called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitMakeupSettings called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
 	InCharacter->MakeupSettings = InMakeupSettings;
 	InCharacter->MarkPackageDirty();
 

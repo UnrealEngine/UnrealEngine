@@ -886,9 +886,13 @@ public:
 	void ApplyEyesSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const;
 
 	/**
-	 * Sets the eyes settings to the character and updates the associated actors
+	 * @brief Commits the eyes settings to the character and updates the associated actors
+	 * 
+	 * @param InCharacter The character in which the eyes settings are going to be committed
+	 * @param InEyesSettings the eyes settings to commit to the character
 	 */
-	void CommitEyesSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const;
+	UFUNCTION(BlueprintCallable, Category = "Eyes")
+	void CommitEyesSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const;
 
 private:
 
@@ -908,9 +912,13 @@ public:
 	void ApplyMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const;
 
 	/**
-	 * Sets the makeup settings to the character and updates the associated actors
+	 * @brief Commits the makeup settings to the character and updates the associated actors
+	 * 
+	 * @param InCharacter The character in which the makeup settings are going to be commited
+	 * @param InMakeupSettings the makeup settings to commit to the character
 	 */
-	void CommitMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const;
+	UFUNCTION(BlueprintCallable, Category = "Makeup")
+	void CommitMakeupSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const;
 
 private:
 
@@ -1426,7 +1434,7 @@ public:
 	 * @param InBodyContrains The list of body constraints to apply to the character
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sculpting")
-	void	SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
+	void SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
 
 	/**
 	* Reset the parametric body
