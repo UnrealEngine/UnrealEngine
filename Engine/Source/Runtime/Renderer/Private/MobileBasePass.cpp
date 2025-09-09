@@ -66,23 +66,19 @@ EMobileLocalLightSetting GetMobileForwardLocalLightSetting(EShaderPlatform Shade
 	return EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 }
 
-extern const uint8 MobileShadingModelSupportStencilValue = 0b01u;
-uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel, bool bFullyRough)
+uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
 {
-	// Bit 0 is set for materials that are receive SSR
-	// Bit 1 is set for DefaultLit materials (see MobileDeferredShadingPass.cpp)
-	const uint8 DefaultLitMask = bFullyRough ? 0b10u : 0b11u;
 	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit))
 	{
-		return DefaultLitMask;
+		return GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 	}
 	else if (ShadingModel.HasOnlyShadingModel(MSM_Unlit))
 	{
-		return 0b00u;
+		return 0u;
 	}
 
 	// mark everyhing as MSM_DefaultLit if GBuffer CustomData is not supported
-	return MobileUsesGBufferCustomData(GMaxRHIShaderPlatform) ? MobileShadingModelSupportStencilValue : DefaultLitMask;
+	return MobileUsesGBufferCustomData(GMaxRHIShaderPlatform) ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 }
 
 void SetMobileBasePassDepthState(
@@ -120,9 +116,7 @@ void SetMobileBasePassDepthState(
 
 	if (bUsesDeferredShading)
 	{
-		// store into [1-2] bits
-		uint8 ShadingModel = GetMobileShadingModelStencilValue(ShadingModels, Material.IsFullyRough());
-		StencilValue |= GET_STENCIL_MOBILE_SM_MASK(ShadingModel);
+		StencilValue |= GetMobileShadingModelStencilValue(ShadingModels);
 		StencilValue |= STENCIL_LIGHTING_CHANNELS_MASK(PrimitiveSceneProxy ? PrimitiveSceneProxy->GetLightingChannelStencilValue() : 0x00);
 	}
 	else
