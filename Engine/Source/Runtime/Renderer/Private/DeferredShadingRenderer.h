@@ -67,6 +67,7 @@ struct FRayTracingPickingFeedback;
 struct FDBufferTextures;
 struct FILCUpdatePrimTaskData;
 struct FLumenDirectLightingTaskData;
+struct FMegaLightsFrameTemporaries;
 
 namespace Froxel
 {
@@ -707,13 +708,18 @@ private:
 		const FSceneTextures& SceneTextures,
 		TArray<FRDGTextureRef>& DynamicBentNormalAOTextures);
 
-	void RenderMegaLights(
+	TSharedPtr<FMegaLightsFrameTemporaries> GenerateMegaLightsSamples(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
-		FRDGTextureRef LightingChannelsTexture,
+		FRDGTextureRef LightingChannelsTexture);
+
+	void RenderMegaLights(
+		FRDGBuilder& GraphBuilder,
+		TSharedPtr<FMegaLightsFrameTemporaries> FrameTemporaries,
+		const FSceneTextures& SceneTextures,
 		const TArrayView<FRDGTextureRef> NaniteShadingMasks,
-		const FSortedLightSetSceneInfo& SortedLightSet);
+		FRDGTextureRef LightingChannelsTexture);
 
 	FSSDSignalTextures RenderLumenFinalGather(
 		FRDGBuilder& GraphBuilder,

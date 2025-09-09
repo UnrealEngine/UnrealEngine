@@ -3059,6 +3059,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		GraphBuilder.FlushSetupQueue();
 		
+		TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsContext = nullptr;
+
 		// Shadows, lumen and fog after base pass
 		if (!bHasRayTracedOverlay)
 		{
@@ -3097,6 +3099,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, true /*VSM page marking*/);
 				ShadowSceneRenderer.BeginMarkVirtualShadowMapPages(GraphBuilder, SingleLayerWaterPrePassResult, FrontLayerTranslucencyData, FroxelRenderer);
+			}
+
+			// Do MegaLights sampling before VSM pages are marked and rendered so they can be specialized
+			// based on the selected samples.
+			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
+			if (bRenderDeferredLighting && SortedLightSet.MegaLightsLightStart < SortedLightSet.SortedLights.Num())
+			{
+				MegaLightsContext = GenerateMegaLightsSamples(
+					GraphBuilder,
+					SceneTextures,
+					LumenFrameTemporaries,
+					LightingChannelsTexture);
 			}
 
 			// If we haven't already rendered shadow maps, render them now (due to forward shading or r.shadow.ShadowMapsRenderEarly)
@@ -3293,15 +3307,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			RenderLights(GraphBuilder, SceneTextures, LightingChannelsTexture, SortedLightSet);
 
-			if (SortedLightSet.MegaLightsLightStart < SortedLightSet.SortedLights.Num())
+			if (MegaLightsContext.IsValid())
 			{
 				RenderMegaLights(
 					GraphBuilder,
+					MegaLightsContext,
 					SceneTextures,
-					LumenFrameTemporaries,
-					LightingChannelsTexture,
 					NaniteShadingMask,
-					SortedLightSet);
+					LightingChannelsTexture);
 			}
 
 			RenderTranslucencyLightingVolume(GraphBuilder, TranslucencyLightingVolumeTextures, SortedLightSet);

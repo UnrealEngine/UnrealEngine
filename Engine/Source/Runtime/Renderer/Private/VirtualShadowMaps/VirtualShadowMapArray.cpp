@@ -2580,7 +2580,8 @@ void FVirtualShadowMapArray::BeginMarkPages(
 				PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 				PassParameters->MinLocalLightIndex = MinLocalLightIndex;
 				PassParameters->MaxLocalLightIndex = MaxLocalLightIndex;
-				PassParameters->bIncludeMegaLights = true;
+				// Include megalights if they are *not* being marked directly by that system
+				PassParameters->bIncludeMegaLights = MegaLights::IsMarkingVSMPages() ? 0 : 1;
 				PassParameters->OutPrunedLightGridData = GraphBuilder.CreateUAV(PrunedLightGridDataRDG);
 				PassParameters->OutPrunedNumCulledLightsGrid = GraphBuilder.CreateUAV(PrunedNumCulledLightsGridRDG);
 				auto ComputeShader = View.ShaderMap->GetShader<FPruneLightGridCS>();
