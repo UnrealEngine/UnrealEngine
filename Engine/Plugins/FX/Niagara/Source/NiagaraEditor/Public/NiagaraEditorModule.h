@@ -462,6 +462,10 @@ private:
 	void OnModulesChanged(FName Module, EModuleChangeReason Reason);
 
 	void RegisterDynamicCustomizations();
+	
+	void RegisterMenuExtensions();
+	
+	void RegisterMenuExtension_MigrateToUserAssetTags();
 
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
