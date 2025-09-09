@@ -128,6 +128,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			".xcprivacy",
 			".plist",
 			".bin",
+			".wav",
+			".aiff",
+			".caff",
 			// no extensions will be folders, like "cookeddata" that we want to copy as a resource
 			"",
 		};
