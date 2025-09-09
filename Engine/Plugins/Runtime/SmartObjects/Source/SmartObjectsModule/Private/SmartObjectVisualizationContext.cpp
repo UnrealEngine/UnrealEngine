@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SmartObjectVisualizationContext.h"
 #include "CanvasTypes.h"
+#include "DebugRenderSceneProxy.h"
 #include "SceneView.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SmartObjectDefinition.h"
@@ -38,15 +39,10 @@ FVector2D FSmartObjectVisualizationContext::Project(const FVector& Location) con
 	if (View != nullptr && Canvas != nullptr)
 	{
 		Location.DiagnosticCheckNaN();
-		const FPlane V = View->Project(Location);
-
-		const FIntRect CanvasRect = Canvas->GetViewRect();
-		const FVector::FReal HalfWidth = CanvasRect.Width() * 0.5;
-		const FVector::FReal HalfHeight = CanvasRect.Height() * 0.5;
-
-		return FVector2D(FMath::FloorToFloat((1 + V.X) * HalfWidth), FMath::FloorToFloat((1 - V.Y) * HalfHeight));
+		const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(View, *Canvas, Location);
+		return {ScreenLocation.X, ScreenLocation.Y};
 	}
-	
+
 	return FVector2D::ZeroVector;
 }
 

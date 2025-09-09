@@ -27,7 +27,7 @@ namespace LogVisualizer
 	{
 		if (PointInFrustum(Canvas, WorldLocation))
 		{
-			const FVector3f ScreenLocation = UE::LWC::NarrowWorldPositionChecked(Canvas->Project(WorldLocation));
+			const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, WorldLocation);
 			Canvas->DrawText(Font, *TextToDraw, ScreenLocation.X, ScreenLocation.Y);
 		}
 	}
@@ -36,7 +36,7 @@ namespace LogVisualizer
 	{
 		if (PointInFrustum(Canvas, WorldLocation))
 		{
-			const FVector3f ScreenLocation = UE::LWC::NarrowWorldPositionChecked(Canvas->Project(WorldLocation));
+			const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, WorldLocation);
 			float TextXL = 0.f;
 			float TextYL = 0.f;
 			Canvas->StrLen(Font, TextToDraw, TextXL, TextYL);
@@ -48,7 +48,7 @@ namespace LogVisualizer
 	{
 		if (PointInFrustum(Canvas, WorldLocation))
 		{
-			const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation (Canvas, WorldLocation);
+			const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, WorldLocation);
 			float TextXL = 0.f;
 			float TextYL = 0.f;
 			Canvas->StrLen(Font, TextToDraw, TextXL, TextYL);
