@@ -42,6 +42,10 @@ protected:
 	virtual bool UsesHiGenOverlay() const;
 	/** Will add the GPU icon overlay to the node. */
 	virtual bool UsesGPUOverlay() const;
+	/** Will add the inspect brush to the node. */
+	virtual bool UsesInspectBrush() const;
+	/** Will add the debug brush to the node. */
+	virtual bool UsesDebugBrush() const;
 
 private:
 	static FLinearColor GetGridLabelColor(EPCGHiGenGrid NodeGrid);

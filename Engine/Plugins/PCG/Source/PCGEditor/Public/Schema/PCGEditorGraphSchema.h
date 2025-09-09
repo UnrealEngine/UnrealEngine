@@ -59,6 +59,11 @@ public:
 
 	PCGEDITOR_API virtual const FSlateBrush* GetPropertyBagTypeSlateBrush(EPropertyBagContainerType ContainerType) const;
 	PCGEDITOR_API virtual FLinearColor GetPropertyBagTypeColor(const FPropertyBagPropertyDesc& Desc) const;
+
+	// To customize if we want to have special brushes for Inspect and Debug on the nodes.
+	virtual bool ShouldAddInspectBrushOnNode() const { return true; }
+	virtual bool ShouldAddDebugBrushOnNode() const { return true; }
+
 protected:
 	PCGEDITOR_API virtual void GetGraphActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const;
 	PCGEDITOR_API virtual void GetNativeElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
