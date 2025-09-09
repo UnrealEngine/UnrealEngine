@@ -412,13 +412,13 @@ class FStructBaseChain
 {
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 protected:
-	COREUOBJECT_API FStructBaseChain() = default;
+	FStructBaseChain() = default;
 public:
 	COREUOBJECT_API ~FStructBaseChain();
 	UE_NONCOPYABLE(FStructBaseChain);
 	
 #if UE_WITH_CONSTINIT_UOBJECT
-	consteval COREUOBJECT_API FStructBaseChain(TArrayView<const FStructBaseChain*> InBases)
+	consteval FStructBaseChain(TArrayView<const FStructBaseChain*> InBases)
 		: StructBaseChainArray(InBases.GetData())
 		, NumStructBasesInChainMinusOne(InBases.Num()-1)
 	{
@@ -582,7 +582,7 @@ public:
 	COREUOBJECT_API explicit UStruct(const FObjectInitializer& ObjectInitializer, UStruct* InSuperStruct, SIZE_T ParamsSize = 0, SIZE_T Alignment = 0 );
 	COREUOBJECT_API virtual ~UStruct();
 #if UE_WITH_CONSTINIT_UOBJECT
-	consteval COREUOBJECT_API UStruct(
+	consteval UStruct(
 		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
 		UE::CodeGen::ConstInit::FUFieldParams FieldParams,
 		UE::CodeGen::ConstInit::FStructParams StructParams
@@ -2682,7 +2682,7 @@ class UDelegateFunction : public UFunction
 	GENERATED_BODY()
 
 public:
-	COREUOBJECT_API explicit UDelegateFunction(const FObjectInitializer& ObjectInitializer)
+	explicit UDelegateFunction(const FObjectInitializer& ObjectInitializer)
 		: Super(ObjectInitializer)
 	{
 	}
@@ -2711,7 +2711,7 @@ class USparseDelegateFunction : public UDelegateFunction
 	GENERATED_BODY()
 
 public:
-	COREUOBJECT_API explicit USparseDelegateFunction(const FObjectInitializer& ObjectInitializer)
+	explicit USparseDelegateFunction(const FObjectInitializer& ObjectInitializer)
 		: Super(ObjectInitializer)
 	{
 	}

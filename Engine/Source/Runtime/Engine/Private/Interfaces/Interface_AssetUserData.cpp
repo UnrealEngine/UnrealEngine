@@ -5,6 +5,8 @@
 #include "Templates/SubclassOf.h"
 #include "Engine/AssetUserData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Interface_AssetUserData)
+
 void IInterface_AssetUserData::AddAssetUserData(UAssetUserData* InUserData)
 {
 }

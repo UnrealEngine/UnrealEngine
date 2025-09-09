@@ -231,10 +231,10 @@ public:
 	{
 	}
 
-	COREUOBJECT_API ~UPackage() = default;
+	~UPackage() = default;
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval COREUOBJECT_API UPackage(UE::CodeGen::ConstInit::FPackageParams InParams)
+	explicit consteval UPackage(UE::CodeGen::ConstInit::FPackageParams InParams)
 		: UObject(InParams.Object)
 		, bDirty(false)
 #if WITH_EDITORONLY_DATA

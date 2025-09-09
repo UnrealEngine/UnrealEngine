@@ -2,6 +2,8 @@
 
 #include "Metadata/PCGMetadataCommon.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataCommon)
+
 namespace PCGMetadataDomainID
 {
 	const FPCGMetadataDomainID Default{EPCGMetadataDomainFlag::Default, -1, TEXT("Default")};
