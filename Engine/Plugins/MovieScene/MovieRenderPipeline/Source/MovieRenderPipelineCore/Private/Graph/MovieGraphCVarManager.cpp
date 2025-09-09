@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/MovieGraphCVarManager.h"
 
@@ -49,9 +49,14 @@ void FMovieGraphCVarManager::AddPreset(const TScriptInterface<IMovieSceneConsole
 	for (const TTuple<FString, FString>& CVarPair : PresetCVars)
 	{
 		float CVarFloatValue = 0.0f;
+		bool bCvarBoolValue = false;
 		if (FDefaultValueHelper::ParseFloat(CVarPair.Value, CVarFloatValue))
 		{
 			AddCVar(CVarPair.Key, CVarFloatValue);
+		}
+		else if (FDefaultValueHelper::ParseBool(CVarPair.Value, bCvarBoolValue))
+		{
+			AddCVar(CVarPair.Key, bCvarBoolValue ? 1.0f : 0.0f);
 		}
 		else
 		{

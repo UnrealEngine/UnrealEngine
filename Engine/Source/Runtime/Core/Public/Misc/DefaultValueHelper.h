@@ -98,6 +98,17 @@ public:
 	static CORE_API bool ParseInt(const FString& Source, int32& OutVal);
 
 	/**
+	 * Converts a string into a bool.
+	 * Accepted form: "true" or "false" or "1" or "0"
+	 *
+	 * @param Source the input string to try to convert
+	 * @param OutVal the output boolean
+	 *
+	 * @return true if the conversion happened, false otherwise
+	 */
+	static CORE_API bool ParseBool(const FString& Source, bool& OutVal);
+
+	/**
 	 * Converts a string into a int64.
 	 *
 	 * @param Source the input string to try to convert
