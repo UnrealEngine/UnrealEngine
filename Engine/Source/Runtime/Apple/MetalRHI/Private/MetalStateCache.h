@@ -217,7 +217,7 @@ private:
 	void SetScissorRect(uint32 Index, bool const bEnable, MTL::ScissorRect const& Rect);
     
     void Validate();
-    bool ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, EMetalShaderFrequency Frequency);
+    bool ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, EMetalShaderFrequency Frequency, uint8 SideTableIndex);
 
 private:
 

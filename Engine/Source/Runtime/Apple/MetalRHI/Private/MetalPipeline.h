@@ -35,9 +35,8 @@ enum EMetalShaderFrequency
     EMetalShaderVertex = 0,
     EMetalShaderFragment = 1,
     EMetalShaderCompute = 2,
-    EMetalShaderStream = 3,
     EMetalShaderRenderNum = 2,
-    EMetalShaderStagesNum = 4
+    EMetalShaderStagesNum = 3
 };
 
 enum EMetalLimits
@@ -112,18 +111,17 @@ public:
     ~FMetalShaderPipeline();
     
     void Init();
-    void InitResourceMask();
-    void InitResourceMask(EMetalShaderFrequency Frequency);
+    void InitResourceMask(const FGraphicsPipelineStateInitializer& Init);
+	void InitResourceMask(const FComputePipelineStateInitializer& Init);
+    void InitResourceMask(EMetalShaderFrequency Frequency, uint8 SideTableBinding);
     
 	FMetalDevice& Device;
 	MTLRenderPipelineStatePtr RenderPipelineState;
     MTLComputePipelineStatePtr ComputePipelineState;
-    MTLRenderPipelineStatePtr StreamPipelineState;
 	TArray<uint32> BufferDataSizes[EMetalShaderStagesNum];
 	TMap<uint8, uint8> TextureTypes[EMetalShaderStagesNum];
 	FMetalShaderResourceMask ResourceMask[EMetalShaderStagesNum];
     MTLRenderPipelineReflectionPtr RenderPipelineReflection;
-    MTLRenderPipelineReflectionPtr StreamPipelineReflection;
     MTLComputePipelineReflectionPtr ComputePipelineReflection;
 #if METAL_DEBUG_OPTIONS
 	NS::String* VertexSource = nullptr;
