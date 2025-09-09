@@ -44,9 +44,26 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 	// carried between movement modes in FMoverDefaultSyncState.
 	if (bSmoothWalkingStateAdded)
 	{
-		SpringState.IntermediateFacing = InOutFacing;
+		SpringState.SpringVelocity = InOutVelocity;
+		SpringState.SpringAcceleration = FVector::ZeroVector;
 		SpringState.IntermediateVelocity = InOutVelocity;
+		SpringState.IntermediateFacing = InOutFacing;
+		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
+		SpringState.CurrentAngularVelocity = FVector::ZeroVector;
 	}
+
+	// We can compute the degree to which the internal velocity matches the actual velocity by projecting the spring velocity onto the actual velocity 
+	// which we moved last frame. This gives a number between 0 and 1 which says how different our velocity was from what we expected.
+	const float VelocityMatch = FMath::Clamp(SpringState.SpringVelocity.Dot(InOutVelocity) / 
+		FMath::Max(InOutVelocity.Length() * SpringState.SpringVelocity.Length(), UE_SMALL_NUMBER), 0.0f, 1.0f);
+
+	// If our velocity was very different from what we expected then we can effectively "reset" the intermediate velocity in a smooth way towards it. 
+	// This removes any velocity we may have built-up in the intermediate spring that is different from our current velocity.
+	FMath::ExponentialSmoothingApprox(SpringState.IntermediateVelocity, InOutVelocity, DeltaSeconds, 
+		(OutsideInfluenceSmoothingTime + UE_KINDA_SMALL_NUMBER) / (1.0f - VelocityMatch));
+
+	// Update spring velocity based on real velocity
+	SpringState.SpringVelocity = InOutVelocity;
 
 	// Rotate the intermediate velocity towards the target direction using the TurningStrength
 	if (TurningStrength > 0.0f)
@@ -63,18 +80,18 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 
 	// Check if we are acceleration or decelerating and work out how much lateral vs directional acceleration to apply. Note that even when the
 	// DirectionalAccelerationFactor is high Deceleration is always applied laterally. This is similar to how the default walking mode behaves.
-	const bool bIsAccelerating = (1.01f * DesiredVelocity.SquaredLength()) > InOutVelocity.SquaredLength();
+	const bool bIsAccelerating = (1.01f * DesiredVelocity.SquaredLength()) > SpringState.SpringVelocity.SquaredLength();
 	const float LateralAccelerationMagnitude =  bIsAccelerating ? (1.0f - DirectionalAccelerationFactor) * Acceleration : Deceleration;
 	const float DirectionalAccelerationMagnitude = bIsAccelerating ? DirectionalAccelerationFactor * Acceleration : 0.0f;
 
-	// Record the previous velocity
-	const FVector PreviousVelocity = SpringState.IntermediateVelocity;
+	// Record the previous velocity length
+	const float PreviousVelocityLength = SpringState.IntermediateVelocity.Length();
 	
 	// Compute the desired difference in velocity
 	const FVector VelocityDifference = DesiredVelocity - SpringState.IntermediateVelocity;
 
 	// Compute the lateral acceleration moving directly toward the desired velocity
-	const FVector LateralAccelerationVector = VelocityDifference.GetSafeNormal() * FMath::Min(LateralAccelerationMagnitude, VelocityDifference.Length() / DeltaSeconds);
+	const FVector LateralAccelerationVector = VelocityDifference.GetSafeNormal() * FMath::Min(LateralAccelerationMagnitude, VelocityDifference.Length() / FMath::Max(DeltaSeconds, UE_SMALL_NUMBER));
 
 	// Compute the directional acceleration moving in the desired direction. This emulates how acceleration is applied in the default movement mode.
 	const FVector DirectionalAccelerationVector = DesiredVelocity.GetSafeNormal() * DirectionalAccelerationMagnitude;
@@ -90,7 +107,7 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 	FVector NextVelocity = VelocityDifference.Length() > DesiredAcceleration.Length() * DeltaSeconds ?
 		SpringState.IntermediateVelocity + DesiredAcceleration * DeltaSeconds : DesiredVelocity;
 
-	NextVelocity = NextVelocity.GetClampedToMaxSize(FMath::Max(PreviousVelocity.Length(), DesiredVelocity.Length()));
+	NextVelocity = NextVelocity.GetClampedToMaxSize(FMath::Max(PreviousVelocityLength, DesiredVelocity.Length()));
 
 	// Compute the smoothing time based on acceleration or deceleration
 	const float VelocitySmoothingTime = bIsAccelerating ? AccelerationSmoothingTime : DecelerationSmoothingTime;
@@ -100,22 +117,22 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 
 	// Get the lag associated with the current velocity smoothing time and perform the same process to estimate the velocity we need to track to
 	// avoid lagging behind
-	const float LagSeconds =  DeltaSeconds + VelocitySmoothingCompensation * SpringMath::HalfLifeToLag(SpringMath::SpringSmoothingTimeToHalfLife(VelocitySmoothingTime));
+	const float LagSeconds = DeltaSeconds + VelocitySmoothingCompensation * SpringMath::HalfLifeToLag(SpringMath::SpringSmoothingTimeToHalfLife(VelocitySmoothingTime));
 
 	FVector TrackVelocity =
 		VelocityDifference.Length() > DesiredAcceleration.Length() * LagSeconds ?
 		SpringState.IntermediateVelocity + DesiredAcceleration * LagSeconds : DesiredVelocity;
 
-	TrackVelocity = TrackVelocity.GetClampedToMaxSize(FMath::Max(PreviousVelocity.Length(), DesiredVelocity.Length()));
+	TrackVelocity = TrackVelocity.GetClampedToMaxSize(FMath::Max(PreviousVelocityLength, DesiredVelocity.Length()));
 
 	// Apply the smoothing to the track velocity - effectively tracking the intermediate velocity at the appropriate time in the future
-	SpringMath::SimpleSpringDamper(InOutVelocity, SpringState.SpringAcceleration, TrackVelocity, VelocitySmoothingTime, DeltaSeconds);
+	SpringMath::SimpleSpringDamper(SpringState.SpringVelocity, SpringState.SpringAcceleration, TrackVelocity, VelocitySmoothingTime, DeltaSeconds);
 
 	// Snap the velocity to the desired velocity based on the dead-zone
-	if ((DesiredVelocity - InOutVelocity).SquaredLength() < FMath::Square(VelocityDeadzoneThreshold))
+	if ((DesiredVelocity - SpringState.SpringVelocity).SquaredLength() < FMath::Square(VelocityDeadzoneThreshold))
 	{
 		// We reached our target
-		InOutVelocity = DesiredVelocity;
+		SpringState.SpringVelocity = DesiredVelocity;
 	
 		// If we've reached our target then also snap the acceleration to zero once it is close enough
 		if (SpringState.SpringAcceleration.SquaredLength() < FMath::Square(AccelerationDeadzoneThreshold))
@@ -123,6 +140,9 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 			SpringState.SpringAcceleration = FVector::ZeroVector;
 		}
 	}
+
+	// Update the target velocity
+	InOutVelocity = SpringState.SpringVelocity;
 
 	// Update the intermediate velocity
 	SpringState.IntermediateVelocity = NextVelocity;

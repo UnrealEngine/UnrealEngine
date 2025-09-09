@@ -22,6 +22,10 @@ struct FSmoothWalkingState : public FMoverDataStructBase
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 
+	// Velocity of internal velocity spring
+	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
+	FVector SpringVelocity = FVector::ZeroVector;
+
 	// Acceleration of internal velocity spring
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
 	FVector SpringAcceleration = FVector::ZeroVector;

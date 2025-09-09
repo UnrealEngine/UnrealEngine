@@ -26,7 +26,7 @@ public:
 	                                     const FQuat& DesiredFacing,UPARAM(ref)  FVector& InOutVelocity, UPARAM(ref) FQuat& InOutFacing);
 
 	// If this value is greater or equal to 0, this will override the max speed read from the common legacy shared walk settings
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover", meta = (ForceUnits = "cm/s"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Walking Settings", meta = (ForceUnits = "cm/s"))
 	float MaxSpeedOverride = -1.0f;
 };
 
