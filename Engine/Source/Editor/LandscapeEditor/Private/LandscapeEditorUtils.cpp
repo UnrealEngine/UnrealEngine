@@ -98,7 +98,7 @@ namespace LandscapeEditorUtils
 		LandscapeEditorUtils::SaveObjects(Proxies);
 	}
 
-	const TArray<FAssetData> GetLandscapeTargetLayerInfoAssets()
+	TArray<FAssetData> GetLandscapeTargetLayerInfoAssets()
 	{
 		TArray<FAssetData> LayerInfoAssets;
 
@@ -114,12 +114,12 @@ namespace LandscapeEditorUtils
 		return LayerInfoAssets;
 	}
 
-	const FAssetData* FindLandscapeTargetLayerInfoAsset(const FName& LayerName, const FString& TargetLayerAssetPackagePath)
+	TOptional<FAssetData> FindLandscapeTargetLayerInfoAsset(const FName& LayerName, const FString& TargetLayerAssetPackagePath)
 	{
-		const TArray<FAssetData>& LayerInfoAssets = GetLandscapeTargetLayerInfoAssets();
+		TArray<FAssetData> LayerInfoAssets = GetLandscapeTargetLayerInfoAssets();
 
 		int32 BestScore = -1.0f;
-		const FAssetData* BestLayerInfoObj = nullptr;
+		TOptional<FAssetData> BestLayerInfoObj;
 
 		for (const FAssetData& LayerInfoAsset : LayerInfoAssets)
 		{
@@ -136,7 +136,7 @@ namespace LandscapeEditorUtils
 				if (Score > BestScore)
 				{
 					BestScore = Score;
-					BestLayerInfoObj = &LayerInfoAsset;
+					BestLayerInfoObj.Emplace(LayerInfoAsset);
 				}
 			}
 		}
