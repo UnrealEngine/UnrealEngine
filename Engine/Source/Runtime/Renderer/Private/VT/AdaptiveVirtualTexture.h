@@ -53,7 +53,7 @@ public:
 		uint32 RemappedMaxLevel;
 	};
 	/** Get internal producers that touch the texture region. */
-	void GetProducers(FIntRect const& InTextureRegion, uint32 InMaxLevel, TArray<FProducerInfo>& OutProducerInfos);
+	void GetProducers(FIntRect const& InTextureRegion, uint32 InMaxLevel, TArray<FProducerInfo>& OutProducerInfos) const;
 
 protected:
 	//~ Begin IAdaptiveVirtualTexture Interface.
