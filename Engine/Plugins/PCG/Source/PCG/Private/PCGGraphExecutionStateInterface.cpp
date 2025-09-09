@@ -5,6 +5,7 @@
 #include "PCGModule.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Subsystems/PCGSubsystem.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphExecutionStateInterface)
 
@@ -21,12 +22,10 @@ IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
 	{
 		Subsystem = UPCGSubsystem::GetInstance(World);
 	}
-#if WITH_EDITOR
-	else if (const IPCGEditorModule* EditorModule = IPCGEditorModule::Get())
+	else
 	{
-		Subsystem = EditorModule->GetEditorSubsystem();
+		Subsystem = UPCGEngineSubsystem::Get();
 	}
-#endif // WITH_EDITOR
 
 	return Subsystem;
 }

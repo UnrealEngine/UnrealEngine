@@ -6,7 +6,7 @@
 
 class SCollectionSpreadSheetWidget;
 struct FManagedArrayCollection;
-class UPCGEditorDefaultExecutionSource;
+class UPCGDefaultExecutionSource;
 class UProceduralVegetation;
 
 #define PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB !UE_BUILD_SHIPPING_WITH_EDITOR 
@@ -45,7 +45,7 @@ protected:
 	// ~End FPCGEditor interface
 
 	bool bGenerationInProgress = false;
-	TObjectPtr<UPCGEditorDefaultExecutionSource> ExecutionSource;
+	TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
 
 private:
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;

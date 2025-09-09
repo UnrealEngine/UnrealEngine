@@ -3,8 +3,8 @@
 #include "PVEditor.h"
 #include "EngineAnalytics.h"
 #include "PVEditorCommands.h"
-#include "Editor/PCGEditorDefaultExecutionSource.h"
-#include "Subsystems/PCGEditorSubsystem.h"
+#include "PCGDefaultExecutionSource.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 #include "PVEditorSchema.h"
 #include "ProceduralVegetation.h"
 #include "PVPCGData.h"
@@ -50,18 +50,18 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 
 	AddEditingObject(InProceduralVegetation);
 
-	check(GEditor);
+	check(GEngine);
 	
-	UPCGEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>();
+	UPCGEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UPCGEngineSubsystem>();
 
 	check(Subsystem);
 	
-	const FPCGEditorDefaultExecutionSourceParams Params
+	const FPCGDefaultExecutionSourceParams Params
 	{
 		.GraphInterface = ProceduralVegetationGraph
 	};
 	
-	ExecutionSource = Subsystem->CreateEditorExecutionSource(Params);
+	ExecutionSource = Subsystem->CreateExecutionSource(Params);
 
 	// Set the stack
 	FPCGStack Stack;
@@ -163,7 +163,7 @@ void FPVEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTab
 
 IPCGBaseSubsystem* FPVEditor::GetSubsystem() const
 {
-	return GEditor ? GEditor->GetEditorSubsystem<UPCGEditorSubsystem>() : nullptr;
+	return UPCGEngineSubsystem::Get();
 }
 
 TAttribute<FGraphAppearanceInfo> FPVEditor::GetAppearanceInfo() const

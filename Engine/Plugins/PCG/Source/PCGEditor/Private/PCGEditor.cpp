@@ -3,6 +3,7 @@
 #include "PCGEditor.h"
 
 #include "PCGComponent.h"
+#include "PCGDefaultExecutionSource.h"
 #include "PCGEdge.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
@@ -10,10 +11,10 @@
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
-#include "Editor/PCGEditorDefaultExecutionSource.h"
 #include "Elements/PCGReroute.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 #include "Rendering/SlateRenderer.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 #include "Tests/Determinism/PCGDeterminismNativeTests.h"
 #include "Tests/Determinism/PCGDeterminismTestBlueprintBase.h"
 #include "Tests/Determinism/PCGDeterminismTestsCommon.h"
@@ -72,7 +73,6 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Preferences/UnrealEdOptions.h"
-#include "Subsystems/PCGEditorSubsystem.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -227,17 +227,17 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	FEditorDelegates::PostPIEStarted.AddRaw(this, &FPCGEditor::OnPostPIEStarted);
 	FEditorDelegates::EndPIE.AddRaw(this, &FPCGEditor::OnEndPIE);
 
+	if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
+	{
+		EngineSubsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
+	}
+
 	if (GEditor)
 	{
 		RegisterDelegatesForWorld(GEditor->GetEditorWorldContext().World());
 
 		// In case the editor is opened while in PIE, we should try setting up callbacks for the PIE world.
 		RegisterDelegatesForWorld(GEditor->PlayWorld.Get());
-
-		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
-		{
-			EditorSubsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
-		}
 	}
 
 	// Clear inspection flag on all nodes.
@@ -2918,13 +2918,13 @@ void FPCGEditor::OnClose()
 		}
 	}
 
+	if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
+	{
+		EngineSubsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
+	}
+
 	if (GEditor)
 	{
-		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
-		{
-			EditorSubsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
-		}
-
 		UnregisterDelegatesForWorld(GEditor->GetEditorWorldContext().World());
 		UnregisterDelegatesForWorld(GEditor->PlayWorld.Get());
 	}
@@ -3321,9 +3321,9 @@ void FPCGEditor::UpdateDefaultExecutionSource()
 {
 	if (PCGGraphBeingEdited->bIsStandaloneGraph && !PCGDefaultExecutionSource)
 	{
-		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
+		if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
 		{
-			PCGDefaultExecutionSource = EditorSubsystem->CreateEditorExecutionSource({ PCGGraphBeingEdited });
+			PCGDefaultExecutionSource = EngineSubsystem->CreateExecutionSource({ PCGGraphBeingEdited });
 			RefreshViews();
 		}
 	}

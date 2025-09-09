@@ -32,7 +32,7 @@ class SPCGEditorGraphUserParametersView;
 class SPCGEditorViewport;
 class UEdGraphNode;
 class UPCGComponent;
-class UPCGEditorDefaultExecutionSource;
+class UPCGDefaultExecutionSource;
 class UPCGEditorGraph;
 class UPCGEditorGraphNodeBase;
 class UPCGGraph;
@@ -199,7 +199,7 @@ public:
 	// Can override the schema used for this editor. By default, it's UPCGEditorSchema.
 	PCGEDITOR_API virtual TSubclassOf<UPCGEditorGraphSchema> GetSchemaClass() const;
 
-	UPCGEditorDefaultExecutionSource* GetDefaultExecutionSource() const { return PCGDefaultExecutionSource; }
+	UPCGDefaultExecutionSource* GetDefaultExecutionSource() const { return PCGDefaultExecutionSource; }
 
 protected:
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
@@ -511,7 +511,7 @@ private:
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
 	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
-	TObjectPtr<UPCGEditorDefaultExecutionSource> PCGDefaultExecutionSource = nullptr;
+	TObjectPtr<UPCGDefaultExecutionSource> PCGDefaultExecutionSource = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
 	FPCGEditorInspectionDataManager InspectionDataManager;
