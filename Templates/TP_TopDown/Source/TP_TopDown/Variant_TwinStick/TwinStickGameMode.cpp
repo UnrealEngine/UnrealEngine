@@ -9,9 +9,8 @@
 
 void ATwinStickGameMode::BeginPlay()
 {
-	// create the UI widget and add it to the viewport
-	UIWidget = CreateWidget<UTwinStickUI>(UGameplayStatics::GetPlayerController(GetWorld(), 0), UIWidgetClass);
-	UIWidget->AddToViewport(0);
+	// create the UI widget if it hasn't already
+	CreateUI();
 }
 
 void ATwinStickGameMode::EndPlay(EEndPlayReason::Type EndPlayReason)
@@ -24,6 +23,12 @@ void ATwinStickGameMode::EndPlay(EEndPlayReason::Type EndPlayReason)
 
 void ATwinStickGameMode::ItemUsed(int32 Value)
 {
+	// ensure the UI widget is available
+	if (!UIWidget)
+	{
+		CreateUI();
+	}
+
 	// update the UI
 	UIWidget->UpdateItems(Value);
 }
@@ -38,6 +43,17 @@ void ATwinStickGameMode::ScoreUpdate(int32 Value)
 
 	// update the combo multiplier
 	ComboUpdate();
+}
+
+void ATwinStickGameMode::CreateUI()
+{
+	// avoid creating the UI multiple times
+	if(UIWidget)
+		return;
+
+	// create the UI widget and add it to the viewport
+	UIWidget = CreateWidget<UTwinStickUI>(UGameplayStatics::GetPlayerController(GetWorld(), 0), UIWidgetClass);
+	UIWidget->AddToViewport(0);
 }
 
 void ATwinStickGameMode::ComboUpdate()
