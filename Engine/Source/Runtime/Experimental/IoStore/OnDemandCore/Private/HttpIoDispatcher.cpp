@@ -299,6 +299,17 @@ FIoHttpRequest FHttpIoDispatcher::Get(
 {
 	return Get(HostGroup, RelativeUrl, FIoHttpHeaders(), FIoHttpOptions::Default, MoveTemp(OnCompleted));
 }
+ FIoStatus FHttpIoDispatcher::CacheResponse(const FIoHttpResponse& Response)
+{
+	 ensure(GHttpIoDispatcher.IsValid());
+	 return GHttpIoDispatcher->CacheResponse(Response);
+}
+
+FIoStatus FHttpIoDispatcher::EvictFromCache(const FIoHttpResponse& Response)
+{
+	ensure(GHttpIoDispatcher.IsValid());
+	return GHttpIoDispatcher->EvictFromCache(Response);
+}
 
 FHttpIoDispatcher::FHostGroupRegistered& FHttpIoDispatcher::OnHostGroupRegistered()
 {

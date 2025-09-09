@@ -15,6 +15,7 @@
 #include "IO/IoContainers.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/HttpIoDispatcher.h"
+#include "Logging/StructuredLog.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/CommandLine.h"
 #include "Misc/EnumClassFlags.h"
@@ -441,6 +442,9 @@ private:
 	virtual void					UpdateRequestPriority(FIoHttpRequestHandle Handle, int32 NewPriority) override;
 	virtual EIoErrorCode			GetRequestStatus(FIoHttpRequestHandle Handle) override;
 
+	virtual FIoStatus				CacheResponse(const FIoHttpResponse& Response) override;
+	virtual FIoStatus				EvictFromCache(const FIoHttpResponse& Response) override;
+
 	bool							TryReadFromCache(FHttpRequest* Request);
 	bool							ProcessHttpRequests();
 	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange);
@@ -779,6 +783,46 @@ EIoErrorCode FHttpDispatcher::GetRequestStatus(FIoHttpRequestHandle Handle)
 	return EIoErrorCode::InvalidCode;
 }
 
+FIoStatus FHttpDispatcher::CacheResponse(const FIoHttpResponse& Response)
+{
+	if (Response.IsCached())
+	{
+		return EIoErrorCode::Ok;
+	}
+
+	// If the cache is disabled we consider the caching to be a success, otherwise the calling code will
+	// have to special case this.
+	if (!GHttpCacheEnabled || !Cache.IsValid())
+	{
+		return EIoErrorCode::Ok;
+	}
+
+	if (Response.GetErrorCode() != EIoErrorCode::Ok || Response.GetCacheKey().IsZero() || Response.GetBody().GetSize() == 0)
+	{
+		return EIoErrorCode::InvalidParameter;
+	}
+
+	FIoBuffer Copy(Response.GetBody());
+	return Cache->Put(Response.GetCacheKey(), Copy);
+}
+
+FIoStatus FHttpDispatcher::EvictFromCache(const FIoHttpResponse& Response)
+{
+	// If the cache is disabled we consider the eviction to be a success, otherwise the calling code will
+	// have to special case this.
+	if (!GHttpCacheEnabled || !Cache.IsValid())
+	{
+		return EIoErrorCode::Ok;
+	}
+
+	if (Response.GetErrorCode() != EIoErrorCode::Ok || Response.GetCacheKey().IsZero())
+	{
+		return EIoErrorCode::InvalidParameter;
+	}
+
+	return Cache->Evict(Response.GetCacheKey());
+}
+
 bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 {
 	if (!GHttpCacheEnabled || !Cache.IsValid())
@@ -1057,22 +1101,9 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, FIoBuffer& Body, co
 			PartialBody = FIoBuffer(Body.GetView().Mid(Offset, Size), Body);
 		}
 
-		const bool bWriteCache = EnumHasAnyFlags(ToComplete->Options.GetFlags(), EIoHttpFlags::WriteCache)
-			&& !bCached && CompletionStatus == EIoErrorCode::Ok
-			&& GHttpCacheEnabled && Cache.IsValid()
-			&& PartialBody.GetSize() > 0;
-
-		if (bWriteCache)
-		{
-			if (FIoStatus Status = Cache->Put(ToComplete->CacheKey, PartialBody); !Status.IsOk())
-			{
-				UE_LOG(LogHttpIoDispatcher, Error, TEXT("Put HTTP cache failed, reason '%s'"), *Status.ToString());
-			}
-		}
-
 		const EIoHttpResponseFlags Flags	= bCached ? EIoHttpResponseFlags::Cached : EIoHttpResponseFlags::None;
 		FIoHttpRequestCompleted OnCompleted = MoveTemp(ToComplete->OnCompleted);
-		OnCompleted(FIoHttpResponse(PartialBody, CompletionStatus, StatusCode, Flags));
+		OnCompleted(FIoHttpResponse(PartialBody, ToComplete->CacheKey, CompletionStatus, StatusCode, Flags));
 
 		ToComplete->Flags.Add(EHttpRequestFlags::Completed);
 		ToComplete->CompletionStatus.store(CompletionStatus, std::memory_order_seq_cst);
