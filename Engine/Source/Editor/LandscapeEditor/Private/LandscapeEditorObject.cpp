@@ -964,7 +964,8 @@ void ULandscapeEditorObject::AutoFillTargetLayers(const FString& DefaultTargetLa
 {
 	for (FLandscapeImportLayer& NewLayer : NewLandscape_Layers)
 	{
-		if (const FAssetData* AssetData = LandscapeEditorUtils::FindLandscapeTargetLayerInfoAsset(NewLayer.LayerName, DefaultTargetLayerAssetPath))
+		if (const TOptional<FAssetData> AssetData = LandscapeEditorUtils::FindLandscapeTargetLayerInfoAsset(NewLayer.LayerName, DefaultTargetLayerAssetPath); 
+			AssetData.IsSet())
 		{
 			NewLayer.LayerInfo = CastChecked<ULandscapeLayerInfoObject>(AssetData->GetAsset());
 		}
