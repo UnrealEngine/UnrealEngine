@@ -30,6 +30,7 @@ CARBON_RENABLE_WARNINGS
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
+
 // ###################################################################################################################################
 template <class T> RigGeometry<T>::State::State() = default;
 template <class T> RigGeometry<T>::State::~State() = default;
