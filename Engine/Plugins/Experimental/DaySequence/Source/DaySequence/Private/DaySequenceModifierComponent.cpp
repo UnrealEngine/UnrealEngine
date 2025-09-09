@@ -260,6 +260,13 @@ void UDaySequenceModifierComponent::OnRegister()
 	Super::OnRegister();
 
 	bCachedExternalShapesInvalid = true;
+
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		SetTickableTickType(GetTickableTickType());
+	}
+#endif
 }
 
 void UDaySequenceModifierComponent::OnUnregister()
@@ -270,6 +277,13 @@ void UDaySequenceModifierComponent::OnUnregister()
 	
 	DisableModifier();
 	RemoveSubSequenceTrack();
+
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		SetTickableTickType(ETickableTickType::Never);
+	}
+#endif
 }
 
 void UDaySequenceModifierComponent::DaySequenceUpdate()
