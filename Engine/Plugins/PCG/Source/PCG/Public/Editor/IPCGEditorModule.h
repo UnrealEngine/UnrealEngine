@@ -26,7 +26,6 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const = 0;
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() = 0;
 	virtual bool CanSelectPartitionActors() const = 0;
-	virtual IPCGBaseSubsystem* GetEditorSubsystem() const = 0;
 #endif
 
 protected:
@@ -36,7 +35,7 @@ protected:
 	friend class SPCGEditorGraphFind;
 	friend class UPCGGraph;
 	friend class UPCGSubsystem;
-	friend class UPCGEditorSubsystem;
+	friend class UPCGEngineSubsystem;
 
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) = 0;
 	virtual void OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext ObjectSaveContext) = 0;

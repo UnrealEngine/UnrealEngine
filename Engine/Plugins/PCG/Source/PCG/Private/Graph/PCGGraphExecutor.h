@@ -155,8 +155,9 @@ public:
 	void RemoveReleasedContextForGC(FPCGContext* InContext);
 
 private:
-	friend UPCGSubsystem;
-	friend IPCGBaseSubsystem;
+	friend class UPCGSubsystem;
+	friend class UPCGEngineSubsystem;
+	friend class IPCGBaseSubsystem;
 
 	IPCGBaseSubsystem* GetSubsystem() const;
 
@@ -377,6 +378,7 @@ private:
 	TWeakPtr<IPCGEditorProgressNotification> GenerationProgressNotification;
 	double GenerationProgressNotificationStartTime = 0.0;
 	int32 GenerationProgressLastTaskNum = 0;
+	bool bIsStandaloneGraphExecutor = false;
 
 	/** Set true when a non-runtime-gen component is scheduled and reset to false when all tasks are done executing. */
 	std::atomic<bool> bAnyNonRuntimeGenComponentScheduled = false;

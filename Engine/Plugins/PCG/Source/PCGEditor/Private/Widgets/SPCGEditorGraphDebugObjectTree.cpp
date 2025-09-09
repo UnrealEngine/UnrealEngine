@@ -3,10 +3,10 @@
 #include "SPCGEditorGraphDebugObjectTree.h"
 
 #include "PCGComponent.h"
+#include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
-#include "Editor/PCGEditorDefaultExecutionSource.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGHelpers.h"
 

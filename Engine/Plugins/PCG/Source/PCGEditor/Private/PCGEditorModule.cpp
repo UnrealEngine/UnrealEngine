@@ -56,7 +56,6 @@
 #include "Details/PCGInteractiveToolSettingsDetails.h"
 #include "Nodes/PCGEditorGraphNodeFactory.h"
 #include "Schema/PCGEditorGraphSchema.h"
-#include "Subsystems/PCGEditorSubsystem.h"
 
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
@@ -287,11 +286,6 @@ void FPCGEditorModule::SetOutlinerUIRefreshDelay(float InDelay)
 bool FPCGEditorModule::CanSelectPartitionActors() const
 {
 	return GetDefault<UPCGEditorSettings>()->bCanSelectPartitionActors;
-}
-
-IPCGBaseSubsystem* FPCGEditorModule::GetEditorSubsystem() const
-{
-	return GEditor ? GEditor->GetEditorSubsystem<UPCGEditorSubsystem>() : nullptr;
 }
 
 void FPCGEditorModule::RegisterOnEditorModeChange()
