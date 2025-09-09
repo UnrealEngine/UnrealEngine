@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Interfaces/Interface_AssetUserData.h"
+
+#include "Templates/SubclassOf.h"
+#include "Engine/AssetUserData.h"
+
+void IInterface_AssetUserData::AddAssetUserData(UAssetUserData* InUserData)
+{
+}
+
+UAssetUserData* IInterface_AssetUserData::GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	return nullptr;
+}
+
+bool IInterface_AssetUserData::HasAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	return GetAssetUserDataOfClass(InUserDataClass) != nullptr;
+}
+
+bool IInterface_AssetUserData::AddAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	check(InUserDataClass.Get() != nullptr);
+	AddAssetUserData(NewObject<UAssetUserData>(_getUObject(), InUserDataClass.Get()));
+	return GetAssetUserDataOfClass(InUserDataClass.Get()) != nullptr;
+}
+
+const TArray<UAssetUserData*>* IInterface_AssetUserData::GetAssetUserDataArray() const
+{
+	return nullptr;
+}
+
+void IInterface_AssetUserData::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+}

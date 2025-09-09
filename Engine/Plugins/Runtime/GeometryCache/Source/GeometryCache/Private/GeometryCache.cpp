@@ -12,6 +12,7 @@
 #include "UObject/RenderingObjectVersion.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Templates/SubclassOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCache)
 
