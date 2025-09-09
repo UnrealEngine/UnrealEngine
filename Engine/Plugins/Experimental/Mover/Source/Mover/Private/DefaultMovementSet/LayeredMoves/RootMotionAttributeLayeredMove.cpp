@@ -13,6 +13,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RootMotionAttributeLayeredMove)
 
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_AnimRootMotion_MeshAttribute, "Mover.AnimRootMotion.MeshAttribute", "Signifies an association with root motion that comes via a skeletal mesh attribute");
+
 
 #if !UE_BUILD_SHIPPING
 FAutoConsoleVariable CVarLogRootMotionAttrSteps(
@@ -182,6 +184,14 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 	}
 
 	return false;
+}
+
+bool FLayeredMove_RootMotionAttribute::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
+{
+	static const FGameplayTag MeshAttributeTag = Mover_AnimRootMotion_MeshAttribute.GetTag();
+	const bool bFoundMatch = bExactMatch ? MeshAttributeTag.MatchesTagExact(TagToFind) : MeshAttributeTag.MatchesTag(TagToFind);
+
+	return bFoundMatch || Super::HasGameplayTag(TagToFind, bExactMatch);
 }
 
 FLayeredMoveBase* FLayeredMove_RootMotionAttribute::Clone() const
