@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
 // Bridge functions for communicating from C++ to SwiftMain.swift.
 // See LaunchCPPToSwift.h for an example of going the other way, from SwiftMain.swift to C++.
 
