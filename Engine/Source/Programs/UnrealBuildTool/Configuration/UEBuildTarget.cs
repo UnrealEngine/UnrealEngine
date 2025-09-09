@@ -2661,8 +2661,6 @@ namespace UnrealBuildTool
 
 #endif
 
-			GatherExtraGeneratedCPPFileTypes(Makefile, TargetName, ref GlobalCompileEnvironment);
-
 			if (Rules.bUseSharedPCHs)
 			{
 				// Find all the shared PCHs.
@@ -6485,30 +6483,6 @@ namespace UnrealBuildTool
 				}
 			}
 			return NewPathList;
-		}
-		
-		private static void GatherExtraGeneratedCPPFileTypes(TargetMakefile Makefile, string TargetName, ref CppCompileEnvironment InCompileEnvironment)
-		{
-			UhtStdFileManager fileManager = new UhtStdFileManager();
-			FileReference moduleInfoFileName = UHTExecution.GetUHTModuleInfoFileName(Makefile, TargetName);
-			if (fileManager.ReadSource(moduleInfoFileName.FullName, out UhtSourceFragment fragment))
-			{
-				UHTManifest? manifest = System.Text.Json.JsonSerializer.Deserialize<UHTManifest>(fragment.Data.ToString());
-
-				if (manifest != null && manifest.UhtPlugins.Count > 0)
-				{
-					UhtTables tables = new();
-					tables.AddPlugins(manifest.UhtPlugins);
-
-					foreach (UhtExporter exporter in tables.ExporterTable)
-					{
-						if (exporter.Options.HasAnyFlags(UhtExporterOptions.CompileOutput))
-						{
-							InCompileEnvironment.ExtraGeneratedCPPFileTypes.AddRange(exporter.CppFilters);
-						}
-					}
-				}
-			}
 		}
 	}
 }
