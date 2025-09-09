@@ -786,7 +786,7 @@ void FFloorConstraintOpCustomization::CustomizeChildren(
 			
 		FIKRigStructToView StructToView;
 		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FRetargetSpeedPlantingSettings::StaticStruct();
+		StructToView.Type = FFloorConstraintChainSettings::StaticStruct();
 		StructToView.MemoryProvider = MemoryProvider;
 		StructToView.UniqueName = OpName;
 		
