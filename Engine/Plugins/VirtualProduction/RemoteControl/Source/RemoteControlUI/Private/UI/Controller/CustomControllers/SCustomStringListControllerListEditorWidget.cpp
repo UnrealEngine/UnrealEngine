@@ -163,12 +163,6 @@ private:
 
 	void OnEntryCommitted(const FText& InNew, ETextCommit::Type InCommitType)
 	{
-		// When leaving focus, just ignore changes to the text in the box.
-		if (InCommitType == ETextCommit::OnUserMovedFocus)
-		{
-			return;
-		}
-
 		TSharedPtr<SCustomStringListControllerListEditorWidget> ParentWidget = ParentWidgetWeak.Pin();
 
 		if (!ParentWidget.IsValid())
