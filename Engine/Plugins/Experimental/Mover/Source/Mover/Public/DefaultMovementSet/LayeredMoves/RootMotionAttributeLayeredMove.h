@@ -3,10 +3,13 @@
 #pragma once
 
 #include "LayeredMove.h"
+#include "NativeGameplayTags.h"
 #include "RootMotionModifier.h"
 #include "RootMotionAttributeLayeredMove.generated.h"
 
 #define UE_API MOVER_API
+
+MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_AnimRootMotion_MeshAttribute);
 
 /** 
  * Root Motion Attribute Move: handles root motion from a mesh's custom attribute, ignoring scaling.
@@ -32,6 +35,8 @@ protected:
 
 	// Generate a movement 
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+
+	UE_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
