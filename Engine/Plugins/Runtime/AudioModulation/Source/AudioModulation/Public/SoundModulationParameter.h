@@ -22,6 +22,10 @@ struct FSoundModulationParameterSettings
 	UPROPERTY(EditAnywhere, Category = General, BlueprintReadOnly, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ValueNormalized = 1.0f;
 
+	/** Whether or not to clamp values using this parameter to the normalized [0,1] range. */
+	UPROPERTY(EditAnywhere, Category = General, BlueprintReadOnly, meta = (EditCondition = "bShowClampOption"))
+	bool bClampToNormalizedRange = true;
+	
 #if WITH_EDITORONLY_DATA
 	/** (Optional) Text name of parameter's unit */
 	UPROPERTY(EditAnywhere, Category = General)
@@ -35,6 +39,8 @@ struct FSoundModulationParameterSettings
 	  */
 	UPROPERTY(Transient, EditAnywhere, Category = General)
 	float ValueUnit = 1.0f;
+
+	bool bShowClampOption = false;
 #endif // WITH_EDITORONLY_DATA
 };
 
@@ -102,6 +108,14 @@ public:
 	virtual float GetUnitMax() const
 	{
 		return 1.0f;
+	}
+
+	/** Returns the range to use when FSoundModulationParameterSettings::bClampToNormalizedRange is set to false.
+	 *  If overriden, the Unit/Normalized conversion functions must be written in a way to account for this range.
+	 *  Returned range is unitless/"normalized". */
+	virtual TRange<float> GetNormalizedLimits() const
+	{
+		return TRange<float>(0.0f, 1.0f);
 	}
 
 	//~Begin IAudioProxyDataFactory Interface.
@@ -243,19 +257,28 @@ public:
 UCLASS(BlueprintType, MinimalAPI)
 class USoundModulationParameterVolume : public USoundModulationParameter
 {
-	GENERATED_BODY()
+	GENERATED_UCLASS_BODY()
 
 public:
-	/** Minimum volume of parameter. Only enforced at modulation destination. */
+	/** Minimum volume of parameter (dB). Only enforced at modulation destination. */
 	UPROPERTY(EditAnywhere, Category = General, BlueprintReadOnly, meta = (ClampMax = 0.0))
 	float MinVolume = -100.0f;
 
+	/** What the maximum volume (in dB) should be if "Clamp to Normalized Range" is set to false. */
+	UPROPERTY(EditAnywhere, Category = General, BlueprintReadOnly)
+	float VolumeLimit = 20.0f;
+	
 	virtual bool RequiresUnitConversion() const override;
 	virtual Audio::FModulationUnitConversionFunction GetUnitConversionFunction() const override;
 	virtual Audio::FModulationNormalizedConversionFunction GetNormalizedConversionFunction() const override;
 	virtual float GetUnitMin() const override;
 	virtual float GetUnitMax() const override;
+	virtual TRange<float> GetNormalizedLimits() const override;
 	static Audio::FModulationParameter CreateDefaultParameter(float MinUnitVolume = -100.0f);
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+#endif // WITH_EDITOR
 };
 
 // Modulation Parameter whose values are mixed via addition.

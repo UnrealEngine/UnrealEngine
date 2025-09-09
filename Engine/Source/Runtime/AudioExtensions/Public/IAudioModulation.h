@@ -51,11 +51,11 @@ namespace Audio
 	struct FModulationParameter
 	{
 		AUDIOEXTENSIONS_API FModulationParameter();
-		AUDIOEXTENSIONS_API FModulationParameter(const FModulationParameter& InParam);
-		AUDIOEXTENSIONS_API FModulationParameter(FModulationParameter&& InParam);
+		FModulationParameter(const FModulationParameter& InParam) = default;
+		FModulationParameter(FModulationParameter&& InParam) = default;
 
-		AUDIOEXTENSIONS_API FModulationParameter& operator=(FModulationParameter&& InParam);
-		AUDIOEXTENSIONS_API FModulationParameter& operator=(const FModulationParameter& InParam);
+		FModulationParameter& operator=(FModulationParameter&& InParam) = default;
+		FModulationParameter& operator=(const FModulationParameter& InParam) = default;
 
 		FName ParameterName;
 
@@ -71,6 +71,9 @@ namespace Audio
 		// Whether or not unit conversion is required
 		bool bRequiresConversion = false;
 
+		// Whether or not to clamp normalized values to [0,1] when using this parameter. 
+		bool bClampToNormalizedRange = true;
+		
 		uint32 TypeHash = INDEX_NONE;
 
 #if WITH_EDITORONLY_DATA

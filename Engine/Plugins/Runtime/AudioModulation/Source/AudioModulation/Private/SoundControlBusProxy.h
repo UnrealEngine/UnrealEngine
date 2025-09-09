@@ -91,13 +91,15 @@ namespace AudioModulation
 		void Init(FControlBusSettings&& InSettings);
 		float Mix(float ValueA) const;
 
-		float DefaultValue;
-
+		float DefaultValue = 0.0f;
+		
 		// Cached values
-		float GeneratorValue;
-		float MixValue;
+		float GeneratorValue = 1.0f;
+		float MixValue = NAN;
 
-		bool bBypass;
+		bool bBypass = false;
+
+		bool bClampToNormalizedRange = true;
 
 		Audio::FModulationMixFunction MixFunction;
 		TArray<FGeneratorHandle> GeneratorHandles;

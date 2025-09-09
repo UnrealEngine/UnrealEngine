@@ -63,6 +63,7 @@ Audio::FModulationParameter USoundModulationParameter::CreateParameter() const
 	Parameter.DefaultValue = GetUnitDefault();
 	Parameter.MinValue = GetUnitMin();
 	Parameter.MaxValue = GetUnitMax();
+	Parameter.bClampToNormalizedRange = Settings.bClampToNormalizedRange;
 	Parameter.TypeHash = GetTypeHash(this);
 
 #if WITH_EDITORONLY_DATA
@@ -242,6 +243,14 @@ Audio::FModulationParameter USoundModulationParameterBipolar::CreateDefaultParam
 	return DefaultParam;
 }
 
+USoundModulationParameterVolume::USoundModulationParameterVolume(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	Settings.bShowClampOption = true;
+#endif
+}
+
 bool USoundModulationParameterVolume::RequiresUnitConversion() const
 {
 	return true;
@@ -249,21 +258,39 @@ bool USoundModulationParameterVolume::RequiresUnitConversion() const
 
 Audio::FModulationUnitConversionFunction USoundModulationParameterVolume::GetUnitConversionFunction() const
 {
-	return [InUnitMin = GetUnitMin()](float& InOutValue)
+	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = Settings.bClampToNormalizedRange](float& InOutValue)
 	{
 		InOutValue = InOutValue > 0.0f
 			? Audio::ConvertToDecibels(InOutValue)
 			: InUnitMin;
+
+		if (bClampToNormalized)
+		{
+			InOutValue = FMath::Clamp(InOutValue, InUnitMin, 0.0f);
+		}
+		else
+		{
+			InOutValue = FMath::Clamp(InOutValue, InUnitMin, InUnitMax);
+		}
 	};
 }
 
 Audio::FModulationNormalizedConversionFunction USoundModulationParameterVolume::GetNormalizedConversionFunction() const
 {
-	return [InUnitMin = GetUnitMin()](float& InOutValue)
+	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = Settings.bClampToNormalizedRange](float& InOutValue)
 	{
 		InOutValue = InOutValue < InUnitMin || FMath::IsNearlyEqual(InOutValue, InUnitMin)
 			? 0.0f
 			: Audio::ConvertToLinear(InOutValue);
+
+		if (bClampToNormalized)
+		{
+			InOutValue = FMath::Clamp(InOutValue, 0, 1.0f);
+		}
+		else
+		{
+			InOutValue = FMath::Clamp(InOutValue, 0, Audio::ConvertToLinear(InUnitMax));
+		}
 	};
 }
 
@@ -275,6 +302,11 @@ float USoundModulationParameterVolume::GetUnitMin() const
 float USoundModulationParameterVolume::GetUnitMax() const
 {
 	return 0.0f;
+}
+
+TRange<float> USoundModulationParameterVolume::GetNormalizedLimits() const
+{
+	return TRange<float>(0.0f, Audio::ConvertToLinear(VolumeLimit));
 }
 
 Audio::FModulationParameter USoundModulationParameterVolume::CreateDefaultParameter(float MinUnitVolume)
@@ -295,6 +327,15 @@ Audio::FModulationParameter USoundModulationParameterVolume::CreateDefaultParame
 
 	return NewParam;
 }
+
+#if WITH_EDITOR
+void USoundModulationParameterVolume::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	VolumeLimit = FMath::Max(VolumeLimit, MinVolume);
+	
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+}
+#endif
 
 USoundModulationParameterAdditive::USoundModulationParameterAdditive(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

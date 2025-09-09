@@ -10,6 +10,14 @@
 #include "Engine/World.h"
 #include "SoundModulationGenerator.h"
 
+static int32 ForceClampNormalizedValuesCVar = 0;
+FAutoConsoleVariableRef CVarForceClampNormalizedValues(
+	TEXT("au.Modulation.ForceClampModulationValues"),
+	ForceClampNormalizedValuesCVar,
+	TEXT("Forces all Modulation values to stay in the normalized [0,1] range.\n")
+	TEXT("0: Normalized values can go outside [0,1] if the Modulation Parameter allows it. 1: Normalized values are always in [0,1] range."),
+	ECVF_Default);
+
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 UE_TRACE_EVENT_BEGIN(Audio, ControlBusActivate)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
@@ -71,14 +79,6 @@ namespace AudioModulation
 		return ModSystem.RegisterModulator(HandleId, *this);
 	}
 
-	FControlBusProxy::FControlBusProxy()
-		: DefaultValue(0.0f)
-		, GeneratorValue(1.0f)
-		, MixValue(NAN)
-		, bBypass(false)
-	{
-	}
-
 	FControlBusProxy::FControlBusProxy(FControlBusSettings&& InSettings, FAudioModulationSystem& InModSystem)
 		: TModulatorProxyRefType(InSettings.GetPath(), InSettings.GetId(), InModSystem)
 	{
@@ -126,8 +126,14 @@ namespace AudioModulation
 
 	float FControlBusProxy::GetValue() const
 	{
-		const float DefaultMixed = Mix(DefaultValue);
-		return FMath::Clamp(DefaultMixed * GeneratorValue, 0.0f, 1.0f);
+		float DefaultMixed = Mix(DefaultValue) * GeneratorValue;
+
+		if (ForceClampNormalizedValuesCVar || bClampToNormalizedRange)
+		{
+			return FMath::Clamp(DefaultMixed, 0.0f, 1.0f);
+		}
+		
+		return DefaultMixed;
 	}
 
 	FName FControlBusProxy::GetParameterName() const
@@ -154,6 +160,8 @@ namespace AudioModulation
 		DefaultValue = FMath::Clamp(InSettings.DefaultValue, 0.0f, 1.0f);
 		bBypass = InSettings.bBypass;
 
+		bClampToNormalizedRange = InSettings.OutputParameter.bClampToNormalizedRange;
+		
 		TArray<FGeneratorHandle> NewHandles;
 		for (FModulationGeneratorSettings& GeneratorSettings : InSettings.GeneratorSettings)
 		{

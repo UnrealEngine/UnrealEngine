@@ -28,7 +28,7 @@ FSoundControlBusMixStage::FSoundControlBusMixStage()
 FSoundControlBusMixStage::FSoundControlBusMixStage(USoundControlBus* InBus, const float TargetValue)
 	: Bus(InBus)
 {
-	Value.TargetValue = FMath::Clamp(TargetValue, 0.0f, 1.0f);
+	Value.TargetValue = TargetValue;
 }
 
 USoundControlBusMix::USoundControlBusMix(const FObjectInitializer& ObjectInitializer)
@@ -132,10 +132,20 @@ void USoundControlBusMix::OnPropertyChanged(FProperty* Property, EPropertyChange
 				{
 					if (Stage.Bus)
 					{
-						Stage.Value.TargetValue = FMath::Clamp(Stage.Value.TargetValue, 0.0f, 1.0f);
 						float UnitValue = Stage.Value.TargetValue;
 						if (USoundModulationParameter* Parameter = Stage.Bus->Parameter)
 						{
+							// Clamp the values--either to the normalized [0,1] range or to the parameter-specified "unclamped" range
+							if (!Parameter->Settings.bClampToNormalizedRange)
+							{
+								const TRange<float> Range = Parameter->GetNormalizedLimits();
+								Stage.Value.TargetValue = FMath::Clamp(Stage.Value.TargetValue, Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
+							}
+							else
+							{
+								Stage.Value.TargetValue = FMath::Clamp(Stage.Value.TargetValue, 0.0f, 1.0f);
+							}
+							
 							UnitValue = Parameter->ConvertNormalizedToUnit(Stage.Value.TargetValue);
 						}
 
