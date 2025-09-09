@@ -785,21 +785,8 @@ void SRigSpacePickerWidget::HandleClickTreeItemInAddMenu(TSharedPtr<FRigTreeElem
 				URigHierarchy* StrongHierarchy = Hierarchy.Get();
 				for(const FRigElementKey& ControlKey : ControlKeys)
 				{
-					FRigDependenciesProviderForControlRig DependencyProvider;
 					FString FailureReason;
-
-					if(UControlRig* ControlRig = StrongHierarchy->GetTypedOuter<UControlRig>())
-					{
-						DependencyProvider = FRigDependenciesProviderForControlRig(ControlRig); 
-					}
-					else if(UControlRigBlueprint* RigBlueprint = StrongHierarchy->GetTypedOuter<UControlRigBlueprint>())
-					{
-						if(UControlRig* CDO = Cast<UControlRig>(RigBlueprint->GetRigVMBlueprintGeneratedClass()->GetDefaultObject()))
-						{
-							DependencyProvider = FRigDependenciesProviderForControlRig(CDO); 
-						}
-					}
-					
+					const FEmptyRigDependenciesProvider DependencyProvider;
 					if (!StrongHierarchy->CanSwitchToParent(ControlKey, Key, DependencyProvider, &FailureReason))
 					{
 						// notification

@@ -111,7 +111,7 @@ void SControlRigSpacePicker::HandleActiveSpaceChanged(URigHierarchy* InHierarchy
 		if (UControlRig* ControlRig = GetControlRig())
 		{
 			FString FailureReason;
-			FRigDependenciesProviderForControlRig DependencyProvider(ControlRig);
+			const FEmptyRigDependenciesProvider DependencyProvider;
 			if (!InHierarchy->CanSwitchToParent(InControlKey, InSpaceKey, DependencyProvider, &FailureReason))
 			{
 				// notification

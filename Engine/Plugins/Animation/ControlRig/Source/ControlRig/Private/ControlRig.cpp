@@ -573,12 +573,7 @@ void UControlRig::Evaluate_AnyThread()
 			{
 				if (FRigBaseElement* NewParent = Hierarchy->Find(Pair.Value.NewParent))
 				{
-#if WITH_EDITOR
-					FRigDependenciesProviderForControlRig DependencyProvider(this);
-					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren, DependencyProvider, nullptr);
-#else
 					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren);
-#endif
 				}
 			}
 		}
@@ -2362,14 +2357,10 @@ void UControlRig::SwitchToParent(const FRigElementKey& InElementKey, const FRigE
 	}
 	else
 	{
-#if WITH_EDITOR
 		// when simply executing space switching we need to make sure it runs through,
 		// and during that we'll only respect parent child relationships (while ignoring VM dependencies).
 		static const FEmptyRigDependenciesProvider EmptyRigDependenciesProvider;
 		DynamicHierarchy->SwitchToParent(InElementKey, InNewParentKey, bInitial, bAffectChildren, EmptyRigDependenciesProvider, nullptr);
-#else
-		DynamicHierarchy->SwitchToParent(InElementKey, InNewParentKey, bInitial, bAffectChildren);
-#endif
 	}
 }
 
