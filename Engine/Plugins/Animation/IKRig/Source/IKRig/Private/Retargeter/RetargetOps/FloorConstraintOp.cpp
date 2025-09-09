@@ -7,6 +7,8 @@
 #include "Retargeter/RetargetOps/IKChainsOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FloorConstraintOp)
+
 #define LOCTEXT_NAMESPACE "FloorConstraintOp"
 
 bool FFloorConstraintChainSettings::operator==(const FFloorConstraintChainSettings& Other) const

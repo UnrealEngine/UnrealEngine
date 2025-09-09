@@ -109,7 +109,7 @@ protected:
 	UE_API TPair<UClass*, FLiveLinkStaticDataStruct*> GetLastSubjectStaticDataStruct(FName SubjectName);
 
 	// Invoked by MessageBus when a node is registered or unregistered.
-	UE_API virtual void OnMessageBusNotification(const FMessageBusNotification& Notification) {}
+	virtual void OnMessageBusNotification(const FMessageBusNotification& Notification) {}
 
 	// Send message (only to connected addresses)
 	template<typename MessageType>

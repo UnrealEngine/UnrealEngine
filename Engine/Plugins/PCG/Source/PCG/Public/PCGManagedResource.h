@@ -43,7 +43,7 @@ public:
 	UE_API virtual bool CanBeUsed() const;
 
 	/** Whether resource is transient and should be released on tear down. */
-	UE_API virtual bool ReleaseOnTeardown() const { return false; }
+	virtual bool ReleaseOnTeardown() const { return false; }
 
 	/** Marks the resources as being kept and changed through generation */
 	virtual void MarkAsUsed() { ensure(CanBeUsed()); bIsMarkedUnused = false; }

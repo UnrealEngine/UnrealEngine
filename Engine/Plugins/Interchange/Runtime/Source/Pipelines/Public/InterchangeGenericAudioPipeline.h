@@ -7,14 +7,16 @@
 
 #include "InterchangeGenericAudioPipeline.generated.h"
 
+#define UE_API INTERCHANGEPIPELINES_API
+
 /** Basic pipeline for importing sound wave assets. */
-UCLASS(BlueprintType, EditInlineNew)
-class INTERCHANGEPIPELINES_API UInterchangeGenericAudioPipeline : public UInterchangePipelineBase
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew)
+class UInterchangeGenericAudioPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 
 public:
-	static FString GetPipelineCategory(UClass* AssetClass);
+	static UE_API FString GetPipelineCategory(UClass* AssetClass);
 
 	/** The name of the pipeline that will be display in the import dialog. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Audio", meta = (StandAlonePipelineProperty = "True", PipelineInternalEditionData = "True"))
@@ -30,15 +32,15 @@ public:
 	}
 
 public:
-	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
-	virtual void ExecutePipeline(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath) override;
+	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
+	UE_API virtual void ExecutePipeline(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath) override;
 
 #if WITH_EDITOR
-	virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override;
+	UE_API virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override;
 	
-	virtual void FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer) override;
+	UE_API virtual void FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer) override;
 
-	virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const override;
+	UE_API virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const override;
 #endif //WITH_EDITOR
 
 protected:
@@ -53,7 +55,7 @@ protected:
 	 * on both the factory and sound wave nodes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange")
-	UInterchangeAudioSoundWaveFactoryNode* CreateSoundWaveFactoryNode(const UInterchangeAudioSoundWaveNode* SoundWaveNode);
+	UE_API UInterchangeAudioSoundWaveFactoryNode* CreateSoundWaveFactoryNode(const UInterchangeAudioSoundWaveNode* SoundWaveNode);
 
 private:
 	UPROPERTY(Transient)
@@ -68,3 +70,5 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInterchangeAudioSoundWaveFactoryNode>> SoundWaveFactoryNodes;
 };
+
+#undef UE_API

@@ -58,7 +58,7 @@ protected:
 	// This lets child classes the opportunity to add custom message handlers to the endpoint builder
 	UE_API virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
 	// This lets child classes get a shared ptr of the message endpoint after it's done initializing.
-	UE_API virtual void PostInitializeMessageEndpoint(const TSharedPtr<FMessageEndpoint>& Endpoint) {}
+	virtual void PostInitializeMessageEndpoint(const TSharedPtr<FMessageEndpoint>& Endpoint) {}
 	// Add MessageBus annotations.
 	UE_API void AddAnnotations(TMap<FName, FString>& InOutAnnotations) const;
 	// Returns whether this endpoint is currently connected.
