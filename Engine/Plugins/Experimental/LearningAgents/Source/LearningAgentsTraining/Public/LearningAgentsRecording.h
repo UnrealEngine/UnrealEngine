@@ -5,12 +5,30 @@
 #include "LearningArray.h"
 
 #include "Containers/Array.h"
-#include "UObject/NameTypes.h"
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
+#include "UObject/NameTypes.h"
 
 #include "LearningAgentsRecording.generated.h"
 
 #define UE_API LEARNINGAGENTSTRAINING_API
+
+/** A schema entry. */
+USTRUCT(BlueprintType)
+struct FLearningAgentsSchema
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Observation schema in JSON format. */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
+	FString ObservationSchemaJson;
+
+	/** Action schema in JSON format. */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
+	FString ActionSchemaJson;
+};
 
 /** A single recording of a series of observations and actions. */
 USTRUCT(BlueprintType)
@@ -19,6 +37,14 @@ struct FLearningAgentsRecord
 	GENERATED_BODY()
 
 public:
+
+	/** Record's name. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
+	FString Name;
+
+	/** Schema's name. Must correspond with a schema in the recording. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
+	FName SchemaName;
 
 	/** The number of observations and actions recorded. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
@@ -40,11 +66,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
 	int32 ActionCompatibilityHash = 0;
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
-	FString ObservationSchemaJson;
-	
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
-	FString ActionSchemaJson;
+	/** The tags to be referenced in the imitation trainer. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
+	FGameplayTagContainer Tags;
 
 	/** Observation data */
 	UPROPERTY(BlueprintReadOnly, Category = "LearningAgents")
@@ -53,7 +77,6 @@ public:
 	/** Action data */
 	UPROPERTY(BlueprintReadOnly, Category = "LearningAgents")
 	TArray<float> ActionData;
-
 };
 
 /** Data asset representing an array of records. */
@@ -78,9 +101,21 @@ public:
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
 	UE_API void AppendRecording();
 
+	/** Appends all .record files from the specified folder to this recording asset */
+	UFUNCTION(CallInEditor, Category = "LearningAgents", meta = (DisplayName = "Append All Recordings from Folder"))
+	UE_API void AppendAllRecordingsFromFolder();
+
+	/** Appends the schema from "SchemaFile" to this recording.  */
+	UFUNCTION(CallInEditor, Category = "LearningAgents")
+	UE_API void AppendSchema();
+
+	/** Append schema to this recording from a file. */
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
+	UE_API void AppendSchemaFromFile(const FName& SchemaName, const FFilePath& Schema);
+
 	/** Load this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	UE_API void LoadRecordingFromFile(const FFilePath& File, const FFilePath& Schema);
+	UE_API void LoadRecordingFromFile(const FFilePath& File, const FName& SchemaName, const FGameplayTag& Tag);
 
 	/** Save this recording to a file. */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LearningAgents", meta = (RelativePath))
@@ -88,7 +123,7 @@ public:
 
 	/** Append to this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	UE_API void AppendRecordingFromFile(const FFilePath& File, const FFilePath& Schema);
+	UE_API void AppendRecordingFromFile(const FFilePath& File, const FName& SchemaName, const FGameplayTag& Tag);
 
 	/** Loads this recording from the given recording asset */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
@@ -143,9 +178,25 @@ public:
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
 	FFilePath RecordingFile;
 
-	/** A schema file. Used in combination with the "AppendRecording" button in the editor. */
+	/** A folder containing .record files to load. Used in combination with the "Append All Recordings From Folder" button in the editor.*/
+	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
+	FDirectoryPath RecordingFolder;
+
+	/** The tag to apply to new records. Used in combination with the "AppendRecording" and "Append All Recordings from Folder" buttons in the editor. */
+	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
+	FGameplayTag NewTag;
+
+	/** The schema name. Used in combination with the "AppendSchema" and "AppendRecording" buttons in the editor. */
+	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
+	FName NewSchemaName;
+
+	/** A schema file. Used in combination with the "AppendSchema" button in the editor. */
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
 	FFilePath SchemaFile;
+
+	/** Map of schemas. */
+	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
+	TMap<FName, FLearningAgentsSchema> Schemas;
 
 	/** Set of records. */
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
