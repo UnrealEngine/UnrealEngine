@@ -414,6 +414,15 @@ namespace UnrealBuildTool
 		/// <returns>List of all referenced modules</returns>
 		public List<UEBuildModule> GetAllDependencyModules(bool bIncludeDynamicallyLoaded, bool bForceCircular)
 		{
+			if (Modules.Count == 1 && bIncludeDynamicallyLoaded && bForceCircular)
+			{
+				UEBuildModule First = Modules[0];
+				if (First.DependenciesForStableTopologicalSort != null)
+				{
+					return First.DependenciesForStableTopologicalSort.ToList();
+				}
+			}
+
 			List<UEBuildModule> ReferencedModules = new List<UEBuildModule>();
 			HashSet<UEBuildModule> IgnoreReferencedModules = new HashSet<UEBuildModule>();
 

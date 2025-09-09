@@ -2592,6 +2592,9 @@ namespace UnrealBuildTool
 			// Gather modules we might want to generate headers for
 			HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor = GatherDependencyModules(OriginalBinaries.ToList());
 
+			// Cache module dependencies for StableTopologicalSort
+			UEBuildModule.CacheDependenciesForStableTopologicalSort(ModulesToGenerateHeadersFor);
+
 			// Prepare cached data for UHT header generation
 			using (GlobalTracer.Instance.BuildSpan("UHTExecution.SetupUObjectModules()").StartActive())
 			{
@@ -2700,6 +2703,9 @@ namespace UnrealBuildTool
 				IEnumerable<FileItem> Items = Module.CopyDebuggerVisualizers(TargetToolChain, MakefileBuilder, Logger);
 				Makefile.OutputItems.AddRange(Items);
 			}
+
+			// Cache module dependencies for StableTopologicalSort
+			UEBuildModule.CacheDependenciesForStableTopologicalSort(Modules.Values);
 
 			// Build the target's binaries.
 			DirectoryReference ExeDir = GetExecutableDir();
@@ -4060,6 +4066,9 @@ namespace UnrealBuildTool
 			{
 				Binary.CreateAllDependentModules((Name, RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger), Logger);
 			}
+
+			// Cache dependencies since we can do this in parallel for all modules
+			UEBuildModule.CacheDependenciesForStableTopologicalSort(Binaries.SelectMany(B => B.Modules));
 
 			// Bind every referenced C++ module to a binary
 			for (int Idx = 0; Idx < Binaries.Count; Idx++)
