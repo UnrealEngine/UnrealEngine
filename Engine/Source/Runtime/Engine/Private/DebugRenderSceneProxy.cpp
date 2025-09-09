@@ -28,12 +28,22 @@ static TAutoConsoleVariable<float> CVarDebugRenderOverrideFarClippingPlane(
 	ECVF_RenderThreadSafe);
 
 // UE::DebugDrawHelper
-FVector3f UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(const TNotNull<UCanvas*> Canvas, const FVector WorldLocation)
+FVector3f UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(const TNotNull<const UCanvas*> Canvas, const FVector WorldLocation)
 {
-	const FVector3f ScreenLocation = LWC::NarrowWorldPositionChecked(Canvas->Project(WorldLocation));
-	const float InvDPIScale = 1.f / Canvas->GetDPIScale();
-	const FIntRect Delta = (Canvas->SceneView->UnconstrainedViewRect - Canvas->SceneView->UnscaledViewRect);
-	return {ScreenLocation.X + (0.5f * InvDPIScale * Delta.Width()), ScreenLocation.Y + (0.5f * InvDPIScale * Delta.Height()), ScreenLocation.Z};
+	return GetScaleAdjustedScreenLocation(Canvas->SceneView, *Canvas->Canvas, WorldLocation);
+}
+FVector3f UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(const TNotNull<const FSceneView*> View, const FCanvas& Canvas, const FVector WorldLocation)
+{
+	const FVector3f ScreenLocation = LWC::NarrowWorldPositionChecked(View->Project(WorldLocation));
+	const float InvDPIScale = 1.f / Canvas.GetDPIScale();
+	const FIntRect& UnscaledViewRect = View->UnscaledViewRect;
+	const float HalfWidth = UnscaledViewRect.Width() * 0.5f;
+	const float HalfHeight = UnscaledViewRect.Height() * 0.5f;
+	const FIntRect HalfDelta = (View->UnconstrainedViewRect - UnscaledViewRect) / 2;
+
+	return {(HalfDelta.Width() + (1.0f + ScreenLocation.X) * HalfWidth) * InvDPIScale
+		, (HalfDelta.Height() + (1.0f - ScreenLocation.Y) * HalfHeight) * InvDPIScale
+		, ScreenLocation.Z};
 }
 
 // FDebugRenderSceneProxy::FMesh
