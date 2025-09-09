@@ -323,8 +323,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!ensure(SourceComponent))
+	if (!ensure(Context->ExecutionSource.IsValid()))
 	{
 		InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 		return true;
@@ -433,7 +432,10 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		if (NumPrimitivesSetup > 0)
 		{
-			SourceComponent->NotifyProceduralInstancesInUse();
+			if (UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get()))
+			{
+				SourceComponent->NotifyProceduralInstancesInUse();
+			}
 		}
 		else
 		{
@@ -490,8 +492,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(ProducerKernel->GetSettings());
 
-	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
-	if (!ensure(Settings->MeshSelectorParameters) || !ensure(TargetActor))
+	if (!ensure(Settings->MeshSelectorParameters))
 	{
 		return;
 	}
@@ -509,8 +510,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		return;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	if (!SourceComponent)
+	if (!InContext->ExecutionSource.IsValid())
 	{
 		return;
 	}
@@ -616,7 +616,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			FPCGProceduralISMComponentDescriptor Descriptor;
 			Descriptor = SelectorByAttribute->TemplateDescriptor;
 			Descriptor.NumInstances = StringKeyAndInstanceCount.Value;
-			Descriptor.WorldBounds = SourceComponent->GetGridBounds();
+			Descriptor.WorldBounds = InContext->ExecutionSource->GetExecutionState().GetBounds();
 			Descriptor.NumCustomFloats = CustomFloatCount;
 			Descriptor.StaticMesh = FSoftObjectPath(MeshPathString);
 
@@ -681,7 +681,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 				FPCGProceduralISMComponentDescriptor Descriptor;
 				Descriptor = Entry.Descriptor;
-				Descriptor.WorldBounds = SourceComponent->GetGridBounds();
+				Descriptor.WorldBounds = InContext->ExecutionSource->GetExecutionState().GetBounds();
 				Descriptor.NumCustomFloats = CustomFloatCount;
 				Descriptor.StaticMesh = Entry.Descriptor.StaticMesh;
 
@@ -751,12 +751,6 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 
 	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(ProducerKernel->GetSettings());
 
-	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
-	if (!ensure(TargetActor))
-	{
-		return true;
-	}
-
 	FPCGSpawnerPrimitives* Primitives = InBinding->MeshSpawnersToPrimitives.Find(ProducerKernel);
 	if (!Primitives)
 	{
@@ -799,7 +793,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 
 		IPCGPrimitiveFactoryISMBase::FParameters Params;
 		Params.Descriptors = PrimitiveDescriptors;
-		Params.TargetActor = TargetActor;
+		Params.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
 
 		Factory->Initialize(MoveTemp(Params));
 	}

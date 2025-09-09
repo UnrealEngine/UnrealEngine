@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGModule.h"
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeCommon.h"
 
@@ -51,7 +52,15 @@ void FPCGPrimitiveFactoryPISMC::Initialize(FParameters&& InParameters)
 bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 {
 	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	check(SourceComponent);
+	if (!SourceComponent)
+	{
+		if (InContext->ExecutionSource.IsValid())
+		{
+			UE_LOG(LogPCG, Error, TEXT("FPCGPrimitiveFactoryPISMC: This primitive factory currently requires a PCG component execution source."));
+		}
+
+		return true;
+	}
 
 	FPCGProceduralISMCBuilderParameters Params;
 	Params.bAllowDescriptorChanges = false;

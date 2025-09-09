@@ -5,7 +5,6 @@
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
-#include "PCGSubsystem.h"
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGTextureData.h"
@@ -15,6 +14,7 @@
 #include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Helpers/PCGHelpers.h"
+#include "Subsystems/IPCGBaseSubsystem.h"
 
 #include "ComputeWorkerInterface.h"
 #include "ComputeFramework/ComputeFramework.h"
@@ -164,16 +164,10 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (TopGraph->IsHierarchicalGenerationEnabled() && !DynamicSubgraph)
 		{
-			if (const UPCGComponent* Component = Cast<UPCGComponent>(Source))
-			{
-				if (Component->IsLocalComponent() || Component->IsPartitioned())
-				{
-					Context->GenerationGridSize = Component->GetGenerationGridSize();
-				}
-			}
+			Context->GenerationGridSize = Source->GetExecutionState().GetGenerationGridSize();
 		}
-
-		if (UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(Source->GetExecutionState().GetWorld()))
+		
+		if (IPCGBaseSubsystem* Subsystem = Source->GetExecutionState().GetSubsystem())
 		{
 			Context->ComputeGraph = Subsystem->GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex);
 		}
