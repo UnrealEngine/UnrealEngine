@@ -14,7 +14,8 @@
 bool FFloorConstraintChainSettings::operator==(const FFloorConstraintChainSettings& Other) const
 {
 	return EnableFloorConstraint == Other.EnableFloorConstraint
-		&& FMath::IsNearlyEqualByULP(Alpha,Other.Alpha);
+		&& FMath::IsNearlyEqualByULP(Alpha,Other.Alpha)
+		&& FMath::IsNearlyEqualByULP(MaintainHeightOffset, Other.MaintainHeightOffset);
 }
 
 const UClass* FIKRetargetFloorConstraintOpSettings::GetControllerType() const
@@ -155,7 +156,8 @@ void FIKRetargetFloorConstraintOp::Run(
 		const double FalloffRange = FMath::Max(1.0,FalloffEndHeight - FalloffStartHeight);
 		const double Falloff = SourceHeight < FalloffStartHeight ? 1.0f : 1.0f - (SourceHeight - FalloffStartHeight) / FalloffRange;
 		const double Weight = Falloff * FloorConstraint.Settings->Alpha;
-		const double TargetHeight = SourceHeight  + FloorConstraint.HeightOffsetInRefPose;
+		const double HeightOffset = FMath::Lerp(0.0f, FloorConstraint.HeightOffsetInRefPose, FloorConstraint.Settings->MaintainHeightOffset);
+		const double TargetHeight = SourceHeight + HeightOffset;
 		
 		// lerp goal height from it's current height to the target height by the weight
 		Goal->Position.Z = FMath::Lerp(Goal->Position.Z, TargetHeight, Weight);
