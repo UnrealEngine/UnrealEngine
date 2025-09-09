@@ -141,6 +141,11 @@ public:
 
 	UClass* AsUEClassCheckedUnsafeDoNotUse() const { return AsUEClassChecked(); }
 
+	bool Subsumes(FAllocationContext Context, VCell& Object) const
+	{
+		return Type->Subsumes(Context, Object);
+	}
+
 protected:
 	UClass* AsUEClassChecked() const
 	{
