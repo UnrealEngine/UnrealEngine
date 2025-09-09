@@ -45,6 +45,7 @@ class SWebBrowserView;
 {
 	SAppleWebBrowserWidget* WebBrowserWidget;
 	FTextureRHIRef VideoTexture;
+	TWeakPtr<SWindow> Current3DWindow;
 	bool bNeedsAddToView;
 	bool Is3DBrowser;
 	bool bVideoTextureValid;
@@ -55,6 +56,7 @@ class SWebBrowserView;
 @property(strong) WKWebView* WebView;
 #if PLATFORM_MAC
 @property(strong) NSView* WebViewContainer;
+@property(strong) NSView* GameWindowView;
 #else
 @property(strong) WebViewCloseButton* CloseButton;
 @property(strong) UIView* WebViewContainer;
@@ -100,6 +102,8 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 -(void)webView:(WKWebView*)InWebView didCommitNavigation : (WKNavigation*)InNavigation;
 #endif
 @end
+
+class FWebView3DInputHandler;
 
 /**
 * Implementation of interface for dealing with a Web Browser window.
@@ -331,9 +335,11 @@ public:
 	* Browser's visibility
 	*/
 	bool IsVisible();
+	
+	bool Is3D();
 
 	/**
-	* Webvew floating close button was pressed
+	* Webview floating close button was pressed
 	*/
 	void FloatingCloseButtonPressed();
 
@@ -433,6 +439,7 @@ private:
 	int ErrorCode;
 
 	FMobileJSScriptingPtr Scripting;
+	TSharedPtr<FWebView3DInputHandler> WebView3DInput;
 
 	mutable TOptional<TFunction<void(const FString&)>> GetPageSourceCallback;
 	/** Delegate for handling key down events not handled by the browser. */

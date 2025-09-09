@@ -9,16 +9,18 @@
 #include "IOS/IOSAppDelegate.h"
 #else
 #include "Mac/CocoaWindow.h"
+#include "Mac/CocoaThread.h"
 #include "Mac/MacWindow.h"
 #include "Mac/MacApplication.h"
 #endif
 
+#include "Async/Async.h"
 #include "Widgets/SLeafWidget.h"
 #include "PlatformHttp.h"
 #include "HAL/PlatformProcess.h"
 
 #include "Framework/Application/SlateApplication.h"
-
+#include "Rendering/SlateRenderer.h"
 #include "Textures/SlateUpdatableTexture.h"
 
 #import <MetalKit/MetalKit.h>
@@ -29,6 +31,7 @@
 
 #include "Apple/AppleAsyncTask.h"
 #include "AppleCookieManager.h"
+#include "WebView3DInputHandler.h"
 
 DEFINE_LOG_CATEGORY(LogAppleWebBrowser);
 
@@ -134,6 +137,8 @@ class SAppleWebBrowserWidget : public SViewport
 		CGRect NewFrame;
 #if PLATFORM_MAC
 		TSharedPtr<FGenericWindow> EnclosedWindow = WebBrowserWindowPtr.Pin()->GetParentWindow().Get()->GetNativeWindow();
+		
+		if(!Is3DBrowser) 
 		{
 			NSWindow* ParentWindow = (NSWindow*)EnclosedWindow->GetOSWindowHandle();
 			float ScaleFactor = [ParentWindow backingScaleFactor];
@@ -290,8 +295,7 @@ class SAppleWebBrowserWidget : public SViewport
 				if (WebBrowserTexture != nullptr)
 				{
 
-					FIntPoint viewportSize = WebBrowserWindowPtr.Pin()->GetViewportSize();
-
+					
 					TSharedPtr<FWebBrowserWindow> WebBrowserWindow = WebBrowserWindowPtr.Pin();
 					bool TextureWritten = false;
 										
@@ -616,7 +620,7 @@ class SAppleWebBrowserWidget : public SViewport
 	
 	void OnFocus(bool SetFocus)
 	{
-		if(SetFocus) 
+		if(SetFocus && !Is3D()) 
 		{
 			FSlateApplication::Get().ReleaseAllPointerCapture();
 		}
@@ -628,6 +632,11 @@ class SAppleWebBrowserWidget : public SViewport
 		}
 		
 		bFocused = SetFocus;
+	}
+	
+	bool Is3D() const
+	{
+		return Is3DBrowser;
 	}
 	
 	bool InKeyWindow()
@@ -689,6 +698,9 @@ private:
 #endif
 @synthesize NextURL;
 @synthesize NextContent;
+#if PLATFORM_MAC
+@synthesize GameWindowView;
+#endif
 
 -(void)create:(SAppleWebBrowserWidget*)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
 supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
@@ -705,6 +717,9 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 	
 #if !UE_BUILD_SHIPPING
 	BOOL Inspectable = CVarWebViewEnableInspectable.GetValueOnAnyThread()? YES : NO;
+#endif
+#if PLATFORM_MAC
+	GameWindowView = nil;
 #endif
 
 #if !PLATFORM_TVOS
@@ -906,7 +921,39 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 #if PLATFORM_MAC
 			if(Is3DBrowser) 
 			{
-				bNeedsAddToView = false;
+				if(bNeedsAddToView || !Current3DWindow.IsValid())
+				{
+					// we handle display of 3D WebViews but choose to still add it to the view hierarchy
+					// as a completely transparent view for better integration 
+					// (allows audio playback, some tick-like JS events dispatched for us, probably some other stuff)
+					self.WebViewContainer.alphaValue = 0.0;
+					bNeedsAddToView = false;
+					
+					AsyncTask(ENamedThreads::Type::GameThread, [self]() 
+				    {
+						if (const TSharedPtr<SWindow> ActiveWindow = FSlateApplication::Get().GetActiveTopLevelWindow())
+						{
+							FMacWindow* MacGameWindow = static_cast<FMacWindow*>(ActiveWindow->GetNativeWindow().Get());
+							
+							if(MacGameWindow != nullptr)
+							{
+								FCocoaWindow* GameCocoaWindow = MacGameWindow->GetWindowHandle();
+								
+								Current3DWindow = ActiveWindow;
+								self.GameWindowView = GameCocoaWindow.openGLView;
+							}
+						}
+						else
+						{
+							bNeedsAddToView = true;
+						}
+					});
+				}
+				else if(GameWindowView != nil)
+				{
+					[self.GameWindowView addSubview : WebViewContainer];
+					self.GameWindowView = nil;
+				}
 			}
 			else
 			{
@@ -1000,8 +1047,8 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 			if(Error != nil) 
 			{
 				const char *domainString = [Error.domain UTF8String];
-				UE_LOG(LogAppleWebBrowser, Error, TEXT("executeJavaScript(\"%s\") errored with NSError %d in domain %hs!"), 
-					   *InJavaScriptFString, Error.code, domainString);
+				/*UE_LOG(LogAppleWebBrowser, Error, TEXT("executeJavaScript(\"%s\") errored with NSError %d in domain %hs!"), 
+					   *InJavaScriptFString, Error.code, domainString);*/
 			}
 		}];
 	});
@@ -1378,6 +1425,7 @@ FWebBrowserWindow::FWebBrowserWindow(FString InUrl, TOptional<FString> InContent
 	GConfig->GetBool(TEXT("Browser"), TEXT("bInjectJSOnPageStarted"), bInjectJSOnPageStarted, GEngineIni);
 	
 	Scripting = MakeShared<FMobileJSScripting>(bInJSBindingToLoweringEnabled, bInjectJSOnPageStarted, bMobileJSReturnInDict);
+	WebView3DInput = MakeShared<FWebView3DInputHandler>();
 }
 
 FWebBrowserWindow::~FWebBrowserWindow()
@@ -1451,6 +1499,11 @@ bool FWebBrowserWindow::IsClosing() const
 	return false;
 }
 
+bool FWebBrowserWindow::Is3D() 
+{
+	return BrowserWidget != nil ? BrowserWidget->Is3D() : false;
+}
+
 EWebBrowserDocumentState FWebBrowserWindow::GetDocumentLoadingState() const
 {
 	return DocumentState;
@@ -1468,18 +1521,36 @@ FString FWebBrowserWindow::GetUrl() const
 
 bool FWebBrowserWindow::OnKeyDown(const FKeyEvent& InKeyEvent)
 {
-	RedirectNSEvent();
+	if(Is3D())
+	{
+		WebView3DInput->SendKeyEventToJS(*this, "keydown", InKeyEvent);
+	}
+	else
+	{
+		RedirectNSEvent();
+	}
 	return true;
 }
 
 bool FWebBrowserWindow::OnKeyUp(const FKeyEvent& InKeyEvent)
 {
-	RedirectNSEvent();
+	if(Is3D())
+	{
+		WebView3DInput->SendKeyEventToJS(*this, "keyup", InKeyEvent);
+	}
+	else
+	{
+		RedirectNSEvent();
+	}
 	return true;
 }
 
 bool FWebBrowserWindow::OnKeyChar(const FCharacterEvent& InCharacterEvent)
 {
+	if(Is3D()) 
+	{
+		WebView3DInput->SendCharEventToJS(*this, InCharacterEvent);
+	}
 	return true;
 }
 
@@ -1499,21 +1570,42 @@ void FWebBrowserWindow::RedirectNSEvent()
 
 FReply FWebBrowserWindow::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup)
 {
+	if(Is3D()) 
+	{		
+		WebView3DInput->SendMouseEventToJS(*this, "down", MouseEvent);
+	}
+	
 	return FReply::Handled().ReleaseMouseCapture().ReleaseMouseLock();
 }
 
 FReply FWebBrowserWindow::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup)
 {
+	if(Is3D()) 
+	{
+		WebView3DInput->SendMouseEventToJS(*this, "up", MouseEvent);
+		WebView3DInput->SendMouseEventToJS(*this, "click", MouseEvent);
+	}
+
 	return FReply::Handled().ReleaseMouseCapture().ReleaseMouseLock();
 }
 
 FReply FWebBrowserWindow::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup)
 {
+	if(Is3D())
+	{
+		WebView3DInput->SendMouseEventToJS(*this, "dblclick", MouseEvent);
+	}
+	
 	return FReply::Handled().ReleaseMouseCapture().ReleaseMouseLock();
 }
 
 FReply FWebBrowserWindow::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup)
 {
+	if(Is3D()) 
+	{
+		WebView3DInput->SendMouseEventToJS(*this, "move", MouseEvent);
+	}
+	
 	return FReply::Handled().ReleaseMouseCapture().ReleaseMouseLock();
 }
 
@@ -1533,6 +1625,11 @@ bool FWebBrowserWindow::GetSupportsMouseWheel() const
 
 FReply FWebBrowserWindow::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup)
 {
+	if(Is3D())
+	{
+		WebView3DInput->SendMouseEventToJS(*this, "wheel", MouseEvent);
+	}
+	
 	return FReply::Handled();
 }
 
