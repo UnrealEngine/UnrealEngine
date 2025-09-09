@@ -27,6 +27,8 @@ class UK2Node_WriteDataChannel_WithContext : public UK2Node_DataChannelBase
 	GENERATED_BODY()
 public:
 	UK2Node_WriteDataChannel_WithContext();
+
+	[[nodiscard]] virtual bool SupportsDynamicDataChannel()const override { return true; }
 };
 
 /**
@@ -38,6 +40,8 @@ class UK2Node_ReadDataChannel_WithContext : public UK2Node_DataChannelBase
 	GENERATED_BODY()
 public:
 	UK2Node_ReadDataChannel_WithContext();
+
+	[[nodiscard]] virtual bool SupportsDynamicDataChannel()const override { return true; }
 };
 
 
@@ -51,6 +55,8 @@ class UK2Node_DataChannelGetNum_WithContext : public UK2Node_DataChannelBase
 
 public:
 	UK2Node_DataChannelGetNum_WithContext();
+	
+	[[nodiscard]] virtual bool SupportsDynamicDataChannel()const override { return true; }
 };
 
 /**
@@ -65,9 +71,6 @@ public:
 	UK2Node_WriteDataChannelSingle_WithContext();
 protected:
 	[[nodiscard]] virtual FName GetWriterFunctionName()const { return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, WriteToNiagaraDataChannel_WithContext); }
-
-	/** The single node cannot support a dynamic channel as it needs an inline channel reference to generate it's pins. */
-	[[nodiscard]] virtual bool SupportsDynamicDataChannel()const override { return false; }
 };
 
 
@@ -83,9 +86,6 @@ public:
 	UK2Node_ReadDataChannelSingle_WithContext();
 protected:
 	[[nodiscard]] virtual FName GetReaderFunctionName()const { return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, ReadFromNiagaraDataChannel_WithContext); }
-
-	/** The single node cannot support a dynamic channel as it needs an inline channel reference to generate it's pins. */
-	[[nodiscard]] virtual bool SupportsDynamicDataChannel()const override { return false; }
 };
 
 //////////////////////////////////////////////////////////////////////////

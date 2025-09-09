@@ -51,9 +51,10 @@ void UK2Node_ReadDataChannel::ExpandNode(FKismetCompilerContext& CompilerContext
 {
 	Super::ExpandNode(CompilerContext, SourceGraph);
 	
-	if (!HasValidDataChannel() && !SupportsDynamicDataChannel())
+	check(!SupportsDynamicDataChannel());
+	if (!HasValidDataChannel())
 	{
-		return;
+		return;//Compile error generated in base.
 	}
 
 	const UEdGraphSchema_K2* Schema = CompilerContext.GetSchema();
