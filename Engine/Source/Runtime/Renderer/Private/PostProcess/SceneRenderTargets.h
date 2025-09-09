@@ -55,8 +55,8 @@
 // [Mobile Deferred only]
 // Store shading model into stencil [1-2] bits
 #define GET_STENCIL_MOBILE_SM_MASK(Value)			uint8(((Value) & 0x3) << 1)
-#define STENCIL_MOBILE_DEFAULTLIT_MASK				uint8(1 << 2)
-#define STENCIL_MOBILE_REFLECTIVE_MASK				uint8(1 << 1)
+#define STENCIL_MOBILE_SHADINGMODELS_BIT_ID			1
+#define STENCIL_MOBILE_DEFAULTLIT_BIT_ID			2
 
 // [Mobile Forward only]
 // Cast contact shadow mask - bit 4 / Must match shader (ScreenSpaceShadows.usf)
