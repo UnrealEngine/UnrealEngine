@@ -9,7 +9,7 @@
 struct FManagedArrayCollection;
 
 UCLASS(Blueprintable, BlueprintType, meta=(BlueprintSpawnableComponent), MinimalAPI)
-class UPVSkeletonVisualizerComponent : public UPVBatchComponent
+class UPVSkeletonVisualizerComponent : public UPVLineBatchComponent
 {
 	GENERATED_BODY()
 

@@ -10,12 +10,12 @@
 #include "PVLineBatchComponent.generated.h"
 
 struct FManagedArrayCollection;
-class UPVBatchComponent;
+class UPVLineBatchComponent;
 
 class FPVLineSceneProxy final : public FPrimitiveSceneProxy
 {
 public:
-	FPVLineSceneProxy(const UPVBatchComponent* InComponent);
+	FPVLineSceneProxy(const UPVLineBatchComponent* InComponent);
 
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 	virtual void GetDynamicMeshElements(
@@ -31,7 +31,7 @@ public:
 	virtual bool CanBeOccluded() const override;
 
 private:
-	const TObjectPtr<const UPVBatchComponent> LineComponent;
+	const TObjectPtr<const UPVLineBatchComponent> LineComponent;
 };
 
 USTRUCT()
@@ -45,12 +45,12 @@ struct FPVLineInfo
 };
 
 UCLASS(Blueprintable, BlueprintType, meta=(BlueprintSpawnableComponent), MinimalAPI)
-class UPVBatchComponent : public UPrimitiveComponent
+class UPVLineBatchComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
 
 public:
-	UPVBatchComponent();
+	UPVLineBatchComponent();
 
 	void InitBounds();
 	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor = FLinearColor::White);

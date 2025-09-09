@@ -7,6 +7,10 @@ class UMeshComponent;
 class FFoliageFacade;
 class AActor;
 
+#ifndef PV_SHOW_DEBUG_VISUALIZATION
+	#define PV_SHOW_DEBUG_VISUALIZATION WITH_EDITOR && UE_BUILD_DEBUG 
+#endif
+
 namespace PV::Utilities
 {
 	DECLARE_DELEGATE_OneParam(FFoliageComponentCreatedCallback, UMeshComponent*);
