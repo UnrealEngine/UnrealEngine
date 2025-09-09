@@ -31,14 +31,17 @@ static TAutoConsoleVariable<bool> CVarVTPoolAutoGrow(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarVTSplitPhysicalPoolSize(
-	TEXT("r.VT.SplitPhysicalPoolSize"),
-	0,
-	TEXT("Create multiple physical pools per format to keep pools at this maximum size in tiles.\n")
-	TEXT("A value of 64 tiles will force 16bit page tables. This can be a page table memory optimization for large physical pools.\n")
-	TEXT("Defaults to 0 (off)."),
-	ECVF_RenderThreadSafe
-);
+static int32 GPageTableMode = 1;
+static FAutoConsoleVariableRef CVarVTPageTableMode(
+	TEXT("r.VT.PageTableMode"),
+	GPageTableMode,
+	TEXT("Sets whether to use 16bit or 32bit page table entries. Defaults to mode 1.\n")
+	TEXT("0: Always use 32bit bit page table entries.\n")
+	TEXT("1: Use 16bit bit page table entries for physical pools with fewer than 4K pages which can be 16bit addressed. (Saves page table memory but can increase virtual texture space count).\n")
+	TEXT("2: Try to force 16bit bit page table entries by splitting the physical pools to 4K page chunks. (Saves page table memory but with less efficient physical pool usage).\n"),
+	ECVF_RenderThreadSafe);
+
+static FAutoConsoleVariableDeprecated CVarVTSupport16BitPageTable_Deprecated(TEXT("r.VT.Support16BitPageTable"), TEXT("r.VT.PageTableMode"), TEXT("5.7"));
 
 /** Track changes and apply to relevant systems. This allows us to dynamically change the scalability settings. */
 void OnVirtualTexturePoolConfigUpdate()
@@ -284,16 +287,21 @@ bool VirtualTexturePool::GetPoolAutoGrow()
 	return CVarVTPoolAutoGrow.GetValueOnAnyThread();
 }
 
+bool VirtualTexturePool::Support16BitPageTables()
+{
+	return GPageTableMode != 0;
+}
+
 int32 VirtualTexturePool::GetSplitPhysicalPoolSize()
 {
-	return FMath::Max(CVarVTSplitPhysicalPoolSize.GetValueOnAnyThread(), 0);
+	return GPageTableMode == 2 ? 64 : 0;
 }
 
 uint32 VirtualTexturePool::GetConfigHash()
 {
 	uint32 Hash = GetTypeHash(GetPoolSizeScale());
 	Hash = HashCombine(Hash, GetTypeHash(GetPoolAutoGrow()));
-	Hash = HashCombine(Hash, GetTypeHash(GetSplitPhysicalPoolSize()));
+	Hash = HashCombine(Hash, GetTypeHash(GPageTableMode));
 	Hash = HashCombine(Hash, GetTypeHash(GVirtualTexturePoolVersion.Get()));
 
 	return Hash;

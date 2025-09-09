@@ -108,6 +108,8 @@ struct VirtualTexturePool
 	ENGINE_API static float GetPoolSizeScale();
 	/** Get if the virtual texture physical pools should auto grow on oversubscription. */
 	ENGINE_API static bool GetPoolAutoGrow();
+	/** Get if we support 16bit page table formats. */
+	ENGINE_API static bool Support16BitPageTables();
 	/** Get the scalability setting whether we can create multiple physical pools for the same format. */
 	ENGINE_API static int32 GetSplitPhysicalPoolSize();
 	/** Get a hash of all settings that affect virtual texture physical pool creation. */
