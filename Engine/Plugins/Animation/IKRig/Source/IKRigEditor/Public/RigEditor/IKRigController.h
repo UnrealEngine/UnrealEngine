@@ -291,7 +291,7 @@ public:
 	UE_API FIKRigBoneSettingsBase* GetSettingsForBone(const FName BoneName, int32 SolverIndex) const;
 
 	// Returns true if this Bone can have settings in the given Solver. 
-	UE_API bool CanAddBoneSetting(const FName BoneName, int32 SolverIndex) const;
+	UE_API bool CanAddBoneSetting(const FName BoneName, int32 SolverIndex, FText* OutError = nullptr) const;
 
 	// Returns true if settings for this Bone can be removed from the given Solver. 
 	UE_API bool CanRemoveBoneSetting(const FName BoneName, int32 SolverIndex) const;
