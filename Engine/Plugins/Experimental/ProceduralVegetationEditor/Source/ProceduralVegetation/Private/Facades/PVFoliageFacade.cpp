@@ -362,4 +362,9 @@ namespace PV::Facades
 
 		return FinalTransform;
 	}
+
+	const TManagedArray<FVector3f>& FFoliageFacade::GetPivotPositions() const
+	{
+		return PivotPointsAttribute.Get();
+	}
 }

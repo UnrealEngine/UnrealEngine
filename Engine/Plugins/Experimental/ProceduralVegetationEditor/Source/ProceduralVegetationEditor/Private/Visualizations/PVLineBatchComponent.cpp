@@ -4,7 +4,7 @@
 #include "MeshElementCollector.h"
 #include "PrimitiveDrawInterface.h"
 
-FPVLineSceneProxy::FPVLineSceneProxy(const UPVBatchComponent* InComponent)
+FPVLineSceneProxy::FPVLineSceneProxy(const UPVLineBatchComponent* InComponent)
 	: FPrimitiveSceneProxy(InComponent)
 	, LineComponent(InComponent)
 {}
@@ -55,7 +55,7 @@ bool FPVLineSceneProxy::CanBeOccluded() const
 	return false;
 }
 
-UPVBatchComponent::UPVBatchComponent()
+UPVLineBatchComponent::UPVLineBatchComponent()
 {
 	bAutoActivate = true;
 	bTickInEditor = true;
@@ -68,12 +68,12 @@ UPVBatchComponent::UPVBatchComponent()
 	Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector::OneVector, 1);
 }
 
-void UPVBatchComponent::InitBounds()
+void UPVLineBatchComponent::InitBounds()
 {
 	BBox = FBox(ForceInit);
 }
 
-void UPVBatchComponent::AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor)
+void UPVLineBatchComponent::AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor)
 {
 	Lines.Emplace(InStartPos, InEndPos, InColor);
 
@@ -81,7 +81,7 @@ void UPVBatchComponent::AddLine(const FVector& InStartPos, const FVector& InEndP
 	BBox += InEndPos;
 }
 
-void UPVBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) const
+void UPVLineBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) const
 {
 	for (const FPVLineInfo& Line : Lines)
 	{
@@ -97,13 +97,13 @@ void UPVBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface* PD
 	}
 }
 
-FPrimitiveSceneProxy* UPVBatchComponent::CreateSceneProxy()
+FPrimitiveSceneProxy* UPVLineBatchComponent::CreateSceneProxy()
 {
 	FPVLineSceneProxy* Proxy = new FPVLineSceneProxy(this);
 	return Proxy;
 }
 
-FBoxSphereBounds UPVBatchComponent::CalcBounds(const FTransform& LocalToWorld) const
+FBoxSphereBounds UPVLineBatchComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 	return FBoxSphereBounds(BBox).TransformBy(LocalToWorld); 
 }

@@ -1,0 +1,56 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PVDebugVisualizer.h"
+
+#if PV_SHOW_DEBUG_VISUALIZATION 
+
+#include "PVDebugVisualizationBase.h"
+#include "PVDebugVisualizations.h"
+#include "PVPCGData.h"
+
+FVisualizerDrawContext::FVisualizerDrawContext(const FManagedArrayCollection& InCollection, const FPVVisualizationSettings& InSettings,
+	FPCGSceneSetupParams& InSceneParams)
+	: Collection(InCollection)
+	, VisualizationSettings(InSettings)
+	, SceneSetupParams(InSceneParams)
+{
+}
+
+void FPVDebugVisualizer::Draw(const UPVPCGData* InData, FPCGSceneSetupParams& InOutParams)
+{
+	check(InData);
+	
+	TArray<FPVVisualizationSettings> VisualizationSettings = InData->GetDebugSettings().VisualizationSettings;
+
+	for (int32 i = 0; i < VisualizationSettings.Num(); i++)
+	{
+		auto Settings = VisualizationSettings[i];
+
+		FVisualizerDrawContext Context(InData->GetCollection(), Settings,InOutParams);
+
+		if (FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(Settings.DebugType))
+		{
+			VisualizationPtr->Draw(Context);
+		}	
+	}
+}
+
+FPVDebugVisualizationPtr FPVDebugVisualizer::CreateVisualizer(EPVDebugType InDebugType)
+{
+	switch (InDebugType)
+	{
+		case EPVDebugType::Point:
+			return MakeShared<FMegaPlantPointDebugVisualization>();
+
+		case EPVDebugType::Foliage:
+			return MakeShared<FMegaPlantFoliageDebugVisualization>();
+
+		case EPVDebugType::Branches:
+			return MakeShared<FMegaPlantBranchDebugVisualization>();
+
+		default:
+			return nullptr;
+	}
+}
+
+#endif
