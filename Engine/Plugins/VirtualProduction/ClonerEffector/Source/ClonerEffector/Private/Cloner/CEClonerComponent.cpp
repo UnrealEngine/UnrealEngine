@@ -156,7 +156,7 @@ void UCEClonerComponent::PostEditUndo()
 	// Reregister ticker in case this object was destroyed then undo
 	RegisterTicker();
 
-	ForceUpdateCloner();
+	ClonerTree.MarkAttachmentOutdated();
 }
 
 const TCEPropertyChangeDispatcher<UCEClonerComponent> UCEClonerComponent::PropertyChangeDispatcher =
@@ -1113,18 +1113,21 @@ void UCEClonerComponent::OnLayoutNameChanged()
 #if WITH_EDITOR
 void UCEClonerComponent::OnVisualizerSpriteVisibleChanged()
 {
-	if (UTexture2D* SpriteTexture = LoadObject<UTexture2D>(nullptr, SpriteTexturePath))
+	if (GetWorld() != nullptr)
 	{
-		CreateSpriteComponent(SpriteTexture);
-
-		if (SpriteComponent)
+		if (UTexture2D* SpriteTexture = LoadObject<UTexture2D>(nullptr, SpriteTexturePath))
 		{
-			if (SpriteComponent->Sprite != SpriteTexture)
-			{
-				SpriteComponent->SetSprite(SpriteTexture);
-			}
+			CreateSpriteComponent(SpriteTexture);
 
-			SpriteComponent->SetVisibility(bVisualizerSpriteVisible, false);
+			if (SpriteComponent)
+			{
+				if (SpriteComponent->Sprite != SpriteTexture)
+				{
+					SpriteComponent->SetSprite(SpriteTexture);
+				}
+
+				SpriteComponent->SetVisibility(bVisualizerSpriteVisible, /** PropagateToChildren */false);
+			}
 		}
 	}
 }
