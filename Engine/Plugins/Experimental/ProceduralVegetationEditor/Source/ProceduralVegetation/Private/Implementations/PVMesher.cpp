@@ -10,10 +10,11 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVFoliageFacade.h"
+#include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 
 void FPVMesher::GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FPVMesherSettings& MesherSettings,
-                                                  FGeometryCollection& OutGeometryCollection)
+                                           FGeometryCollection& OutGeometryCollection)
 {
 	InSkeletonCollection.CopyTo(&OutGeometryCollection);
 
@@ -185,7 +186,7 @@ void FPVMesher::SetNjordPixelID(FGeometryCollection& OutGeometryCollection)
 }
 
 void FPVMesher::GenerateDynamicMesh(FManagedArrayCollection& Collection, const FPVMesherSettings& MesherSettings,
-                                           TObjectPtr<UDynamicMesh>& OutMesh)
+                                    TObjectPtr<UDynamicMesh>& OutMesh)
 {
 	TArray<FLocalDynamicMeshData> MeshesDataCollection;
 	GetLocalDynamicMeshData(Collection, MesherSettings, MeshesDataCollection);
@@ -208,12 +209,10 @@ void FPVMesher::GenerateDynamicMesh(FManagedArrayCollection& Collection, const F
 		EDynamicMeshChangeType::MeshChange);
 }
 
-TSet<int32> FPVMesher::CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade,
-                                                const PV::Facades::FPointFacade& PointFacade)
+TSet<int32> FPVMesher::CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
+                                         const PV::Facades::FPlantFacade& PlantFacade)
 {
 	TSet<int32> HardPoints;
-	const int32 MainTrunkIndex = BranchFacade.GetTrunkIndex();
-	const int32 SeedPointIndex = BranchFacade.GetPoints(MainTrunkIndex)[0];
 	TSet<int32> BranchSourceBudNumbers;
 	BranchSourceBudNumbers.Reserve(BranchFacade.GetElementCount());
 
@@ -235,11 +234,12 @@ TSet<int32> FPVMesher::CollectHardPoints(const PV::Facades::FBranchFacade& Branc
 			const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
 			const float NjordPixelIndex = PointFacade.GetNjordPixelIndex(PointIndex);
 
+			bool bIsSeedPoint = PlantFacade.IsTrunkIndex(BranchIndex) && PointIndex == FirstPointIndex;
 			bool bIsBranchJoint = (NjordPixelIndex == FMath::FloorToFloat(NjordPixelIndex)) && BranchSourceBudNumbers.Contains(PointBudNumber);
 
-			if (PointIndex == SeedPointIndex ||
-				PointIndex == FirstPointIndex ||
+			if (PointIndex == FirstPointIndex ||
 				PointIndex == LastPointIndex ||
+				bIsSeedPoint ||
 				bIsBranchJoint
 			)
 			{
@@ -252,9 +252,9 @@ TSet<int32> FPVMesher::CollectHardPoints(const PV::Facades::FBranchFacade& Branc
 }
 
 TSet<int32> FPVMesher::ComputePointGradients(const PV::Facades::FPointFacade& PointFacade,
-                                                    const FPVMesherSettings& MesherSettings, const TSet<int32>& HardPoints,
-                                                    const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
-                                                    TArray<float>& OutDeltaModifiers)
+                                             const FPVMesherSettings& MesherSettings, const TSet<int32>& HardPoints,
+                                             const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
+                                             TArray<float>& OutDeltaModifiers)
 {
 	TSet<int32> PointsToRemove;
 	OutMeshDivisionsGradients.Reserve(PointFacade.GetElementCount());
@@ -334,8 +334,8 @@ TSet<int32> FPVMesher::ComputePointGradients(const PV::Facades::FPointFacade& Po
 }
 
 void FPVMesher::PerformPathSimplification(const PV::Facades::FBranchFacade& BranchFacade,
-                                                 const PV::Facades::FPointFacade& PointFacade, const FPVMesherSettings& MesherSettings,
-                                                 const TSet<int32>& HardPoints, const TArray<float>& DeltaModifiers, TSet<int32>& InOutPointsToRemove)
+                                          const PV::Facades::FPointFacade& PointFacade, const FPVMesherSettings& MesherSettings,
+                                          const TSet<int32>& HardPoints, const TArray<float>& DeltaModifiers, TSet<int32>& InOutPointsToRemove)
 {
 	const int32 Iterations = MesherSettings.Accuracy;
 	// Epsilon is the maximum allowed curvature error
@@ -428,8 +428,8 @@ void FPVMesher::PerformPathSimplification(const PV::Facades::FBranchFacade& Bran
 }
 
 TArray<int32> FPVMesher::ComputeMeshDivisions(const PV::Facades::FBranchFacade& BranchFacade,
-                                                     const FPVMesherSettings& MesherSettings, const TArray<float>& MeshDivisionsGradients,
-                                                     const int32 PointCount)
+                                              const FPVMesherSettings& MesherSettings, const TArray<float>& MeshDivisionsGradients,
+                                              const int32 PointCount)
 {
 	TArray<int32> TargetMeshDivisions;
 	static constexpr int32 MinimumDivisions = 3;
@@ -462,7 +462,7 @@ TArray<int32> FPVMesher::ComputeMeshDivisions(const PV::Facades::FBranchFacade& 
 }
 
 void FPVMesher::TriangulateRings(const TArray<int32>& PreviousIndices, const TArray<int32>& CurrentIndices, int32& InOutPolyGroupIndex,
-                                        FLocalDynamicMeshData& OutMeshData)
+                                 FLocalDynamicMeshData& OutMeshData)
 {
 	if (!PreviousIndices.IsEmpty())
 	[[likely]]
@@ -564,9 +564,9 @@ TMap<int32, TArray<int32>> FPVMesher::GetPointsIndicesToFoliageIndicesMap(const 
 }
 
 void FPVMesher::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32 GenerationNumber, const TArray<int32>& PrimitivePoints,
-                                              const FDisplacementData& DisplacementData, const FPVMesherSettings& MesherSettings,
-                                              const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection,
-                                              FLocalDynamicMeshData& OutLocalMeshData)
+                                       const FDisplacementData& DisplacementData, const FPVMesherSettings& MesherSettings,
+                                       const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection,
+                                       FLocalDynamicMeshData& OutLocalMeshData)
 {
 	const PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBudVectorsFacade BudVectorFacade(Collection);
@@ -782,10 +782,11 @@ void FPVMesher::UpdateFoliagePivotPoints(const TSet<int32>& PointsToRemove, FMan
 }
 
 void FPVMesher::GetLocalDynamicMeshData(FManagedArrayCollection& Collection, const FPVMesherSettings& MesherSettings,
-                                               TArray<FLocalDynamicMeshData>& MeshesData)
+                                        TArray<FLocalDynamicMeshData>& MeshesData)
 {
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPointFacade PointFacade(Collection);
+	const PV::Facades::FPlantFacade PlantFacade(Collection);
 
 	if (!BranchFacade.IsValid())
 	{
@@ -796,7 +797,7 @@ void FPVMesher::GetLocalDynamicMeshData(FManagedArrayCollection& Collection, con
 	const TManagedArray<float>& PointScales = PointFacade.GetPointScales();
 	const float MaxPointScale = *Algo::MaxElement(PointScales);
 
-	const TSet<int32> HardPoints = CollectHardPoints(BranchFacade, PointFacade);
+	const TSet<int32> HardPoints = CollectHardPoints(BranchFacade, PointFacade, PlantFacade);
 
 	TArray<float> MeshDivisionsGradientsForPoints;
 	TArray<float> DeltaModifiersForPoints;
@@ -845,7 +846,7 @@ void FPVMesher::GetLocalDynamicMeshData(FManagedArrayCollection& Collection, con
 							return !PointsToRemove.Contains(PointIndex);
 						});
 
-				const bool PrimitiveIsTrunk = BranchFacade.GetTrunkIndex() == PrimitiveIndex;
+				const bool PrimitiveIsTrunk = PlantFacade.IsTrunkIndex(PrimitiveIndex);
 				const int32 GenerationNumber = BranchFacade.GetGenerationNumber(PrimitiveIndex);
 
 				MeshesData[PrimitiveIndex].MaterialID = BranchFacade.GetBranchUVMaterial(PrimitiveIndex);

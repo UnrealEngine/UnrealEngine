@@ -2,104 +2,126 @@
 
 #include "PVRemoveBranches.h"
 #include "Facades/PVBranchFacade.h"
-#include "Facades/PVBudVectorsFacade.h"
-#include "Facades/PVFoliageFacade.h"
+#include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
 
 namespace PV::Facades
 {
 	static constexpr int BranchBudLightDetectedIndex = 2;
-	static constexpr int BudDevelopementGenerationIndex = 0;
-	static constexpr int BudDevelopementAgeIndex = 2;
-	
-	void GatherBranchRemovalData(const FBranchFacade& InBranchFacade, const FPointFacade& InPointFacade,const ERemoveBranchesBasis InBasis, TArray<float>& OutRemovalData)
+	static constexpr int BudDevelopmentGenerationIndex = 0;
+	static constexpr int BudDevelopmentAgeIndex = 2;
+
+	void GatherBranchRemovalData(const FBranchFacade& InBranchFacade, const FPointFacade& InPointFacade, const FPlantFacade& InPlantFacade,
+	                             const ERemoveBranchesBasis InBasis, TArray<float>& OutRemovalData)
 	{
-		const int32 NumBranches = InBranchFacade.GetElementCount();
-		const int32 RootBranchIndex = InBranchFacade.GetTrunkIndex();
+		const int32 TotalNumberOfBranches = InBranchFacade.GetElementCount();
+		OutRemovalData.Init(-1.0f, TotalNumberOfBranches);
 
-		check(RootBranchIndex !=  INDEX_NONE);
-		
-		if (RootBranchIndex ==  INDEX_NONE)
-			return;
-		
-		const TArray<int32>& RootBranchPoints = InBranchFacade.GetPoints(RootBranchIndex);
-
-		check(RootBranchPoints.Num() > 0);
-		
-		if (RootBranchPoints.Num() == 0)
-			return;
-
-		OutRemovalData.AddUninitialized(NumBranches);
-
-		const TArray<int>& RootBudDevelopment = InPointFacade.GetBudDevelopment(RootBranchPoints[0]);
-
-		float MaxValue = std::numeric_limits<float>::lowest();
-		
-		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+		for (const TMap<int32, int32> PlantNumbersToTrunkIDs = InPlantFacade.GetPlantNumbersToTrunkIndicesMap();
+		     const TPair<int32, int32> Pair : PlantNumbersToTrunkIDs)
 		{
-			const TArray<int32>& BranchPoints = InBranchFacade.GetPoints(BranchIndex);
+			const int32 PlantNumber = Pair.Key;
+			const int32 TrunkIndex = Pair.Value;
+			const TArray<int32> BranchIndices = InPlantFacade.GetBranchIndices(PlantNumber);
 
-			if (InBasis == ERemoveBranchesBasis::Length)
-			{
-				const float BranchRootPointLFR = InPointFacade.GetLengthFromRoot(BranchPoints[0]);
-				const float BranchLastPointLFR = InPointFacade.GetLengthFromRoot(BranchPoints[BranchPoints.Num() - 1]);
+			check(TrunkIndex != INDEX_NONE);
 
-				OutRemovalData[BranchIndex] = BranchLastPointLFR - BranchRootPointLFR;
-			}
-			else if (InBasis == ERemoveBranchesBasis::Radius)
-			{
-				OutRemovalData[BranchIndex] = InPointFacade.GetPointScale(BranchPoints[0]);
-			}
-			else if (InBasis == ERemoveBranchesBasis::Light)
-			{
-				const TArray<float>& PointBudLightDetected = InPointFacade.GetBudLightDetected(BranchPoints[BranchPoints.Num() - 2]);
+			if (TrunkIndex == INDEX_NONE)
+				return;
 
-				// TODO: Some entries dont have complete data. Need to update the JSON to fix it. For now, setting -1 value to keep track of inaccurate data. 
-				OutRemovalData[BranchIndex] = PointBudLightDetected.Num() > BranchBudLightDetectedIndex ? PointBudLightDetected[BranchBudLightDetectedIndex] : -1.0f;
-			}
-			else if (InBasis == ERemoveBranchesBasis::Age ||  InBasis == ERemoveBranchesBasis::Generation)
+			const TArray<int32>& TrunkPoints = InBranchFacade.GetPoints(TrunkIndex);
+
+			check(TrunkPoints.Num() > 0);
+
+			if (TrunkPoints.Num() == 0)
+				return;
+
+			const int32 RootPointIndex = TrunkPoints[0];
+
+			const TArray<int>& RootBudDevelopment = InPointFacade.GetBudDevelopment(RootPointIndex);
+
+			float MaxValue = std::numeric_limits<float>::lowest();
+
+			for (const int32 BranchIndex : BranchIndices)
 			{
-				const TArray<int>& PointBudDevelopment = InPointFacade.GetBudDevelopment(BranchPoints[BranchPoints.Num() - 1]);
-				
-				if (InBasis == ERemoveBranchesBasis::Age)
+				const TArray<int32>& BranchPoints = InBranchFacade.GetPoints(BranchIndex);
+
+				if (BranchPoints.Num() == 0)
 				{
-					OutRemovalData[BranchIndex] = (float)PointBudDevelopment[BudDevelopementAgeIndex]/RootBudDevelopment[BudDevelopementAgeIndex];
+					continue;
 				}
-				else if (InBasis == ERemoveBranchesBasis::Generation)
+
+				if (InBasis == ERemoveBranchesBasis::Length)
 				{
-					OutRemovalData[BranchIndex] = (float)(RootBudDevelopment[BudDevelopementGenerationIndex])/PointBudDevelopment[BudDevelopementGenerationIndex];
+					const float BranchRootPointLFR = InPointFacade.GetLengthFromRoot(BranchPoints[0]);
+					const float BranchLastPointLFR = InPointFacade.GetLengthFromRoot(BranchPoints[BranchPoints.Num() - 1]);
+
+					OutRemovalData[BranchIndex] = BranchLastPointLFR - BranchRootPointLFR;
 				}
+				else if (InBasis == ERemoveBranchesBasis::Radius)
+				{
+					OutRemovalData[BranchIndex] = InPointFacade.GetPointScale(BranchPoints[0]);
+				}
+				else if (InBasis == ERemoveBranchesBasis::Light)
+				{
+					if (BranchPoints.Num() < 2)
+					{
+						continue;
+					}
+
+					const TArray<float>& PointBudLightDetected = InPointFacade.GetBudLightDetected(BranchPoints[BranchPoints.Num() - 2]);
+
+					// TODO: Some entries dont have complete data. Need to update the JSON to fix it. For now, setting -1 value to keep track of inaccurate data. 
+					OutRemovalData[BranchIndex] = PointBudLightDetected.Num() > BranchBudLightDetectedIndex
+						? PointBudLightDetected[BranchBudLightDetectedIndex]
+						: -1.0f;
+				}
+				else if (InBasis == ERemoveBranchesBasis::Age || InBasis == ERemoveBranchesBasis::Generation)
+				{
+					const TArray<int>& PointBudDevelopment = InPointFacade.GetBudDevelopment(BranchPoints[BranchPoints.Num() - 1]);
+
+					if (InBasis == ERemoveBranchesBasis::Age)
+					{
+						const int RootBudAge = RootBudDevelopment[BudDevelopmentAgeIndex];
+						OutRemovalData[BranchIndex] = RootBudAge > 0
+							? static_cast<float>(PointBudDevelopment[BudDevelopmentAgeIndex]) / static_cast<float>(RootBudAge)
+							: -1.0f;
+					}
+					else if (InBasis == ERemoveBranchesBasis::Generation)
+					{
+						const int PointBudGeneration = PointBudDevelopment[BudDevelopmentGenerationIndex];
+						OutRemovalData[BranchIndex] = PointBudGeneration > 0
+							? static_cast<float>(RootBudDevelopment[BudDevelopmentGenerationIndex]) / static_cast<float>(PointBudGeneration)
+							: -1.0f;
+					}
+				}
+
+				MaxValue = FMath::Max(OutRemovalData[BranchIndex], MaxValue);
 			}
 
-			MaxValue = FMath::Max(OutRemovalData[BranchIndex], MaxValue);
-		}
-
-		if (MaxValue > 1)
-		{
-			for (int i = 0; i < OutRemovalData.Num(); i++)
+			if (MaxValue > 1)
 			{
-				OutRemovalData[i] = OutRemovalData[i] / MaxValue;
+				for (const int32 BranchIndex : BranchIndices)
+				{
+					OutRemovalData[BranchIndex] = OutRemovalData[BranchIndex] / MaxValue;
+				}
 			}
 		}
 	}
 
-	void FindBrancehesToRemove(const FBranchFacade& InBranchFacade, const TArray<float>& RemovalData, const float& InThreshold, TArray<int>& OutBranchesToRemove)
+	void FindBranchesToRemove(const FBranchFacade& InBranchFacade, const TArray<float>& RemovalData, const float& InThreshold,
+	                          TArray<int>& OutBranchesToRemove)
 	{
 		const int32 NumBranches = InBranchFacade.GetElementCount();
-		
+		OutBranchesToRemove.Reserve(NumBranches / 2);
+
 		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 		{
-			float Val = RemovalData[BranchIndex];
-			
-			if (Val != -1.0 && Val < InThreshold)
+			if (const float Val = RemovalData[BranchIndex];
+				Val > 0.0f && Val < InThreshold)
 			{
-				if (!OutBranchesToRemove.Contains(BranchIndex))
-				{
-					OutBranchesToRemove.Add(BranchIndex);
-				}
-				
-				UE_LOG(LogTemp, Log, TEXT("PVRemoveBranches :: RemoveBranches : Removing branch index : %i"), BranchIndex);
+				OutBranchesToRemove.Add(BranchIndex);
 			}
 		}
 	}
@@ -107,20 +129,20 @@ namespace PV::Facades
 
 void FPVRemoveBranches::ApplyRemoveBranches(const ERemoveBranchesBasis InBasis, const float InThreshold, FManagedArrayCollection& OutCollection)
 {
-	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(OutCollection);
-	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(OutCollection);
-	PV::Facades::FFoliageFacade FoliageFacade = PV::Facades::FFoliageFacade(OutCollection);
-		
-	if(!PointFacade.IsValid() || !BranchFacade.IsValid())
+	const PV::Facades::FBranchFacade BranchFacade(OutCollection);
+	const PV::Facades::FPointFacade PointFacade(OutCollection);
+	const PV::Facades::FPlantFacade PlantFacade(OutCollection);
+
+	if (!PointFacade.IsValid() || !BranchFacade.IsValid())
 	{
 		return;
 	}
-	
+
 	TArray<float> OutRemovalData;
-	GatherBranchRemovalData(BranchFacade, PointFacade, InBasis,OutRemovalData);
+	GatherBranchRemovalData(BranchFacade, PointFacade, PlantFacade, InBasis, OutRemovalData);
 
 	TArray<int> OutBranchesToRemove;
-	FindBrancehesToRemove(BranchFacade, OutRemovalData, InThreshold, OutBranchesToRemove);
+	FindBranchesToRemove(BranchFacade, OutRemovalData, InThreshold, OutBranchesToRemove);
 
 	PV::Facades::FTreeFacade::RemoveBranches(BranchFacade, OutBranchesToRemove, OutCollection);
 }

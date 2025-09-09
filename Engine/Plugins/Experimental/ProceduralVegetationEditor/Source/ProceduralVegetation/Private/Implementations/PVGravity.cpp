@@ -4,21 +4,23 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVFoliageFacade.h"
+#include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 
-void FPVGravity::GeneratePhototropicData(const FPVGravitySettings& InGravitySettings, const PV::Facades::FBranchFacade& InBranchFacade, const PV::Facades::FPointFacade& InPointFacade, TArray<FVector3f>& OutPhototropicDirections)
+void FPVGravity::GeneratePhototropicData(const FPVGravitySettings& InGravitySettings, const PV::Facades::FBranchFacade& InBranchFacade,
+                                         const PV::Facades::FPointFacade& InPointFacade, TArray<FVector3f>& OutPhototropicDirections)
 {
 	FVector3f PrevVec = FVector3f::UpVector;
-		
-	OutPhototropicDirections.Init(PrevVec,InPointFacade.GetElementCount());
+
+	OutPhototropicDirections.Init(PrevVec, InPointFacade.GetElementCount());
 
 	static constexpr int BudDirectionsLightOptimalIndex = 2;
 	static constexpr int BudDirectionsLightSubOptimal = 3;
-		
+
 	for (int BranchIndex = 0; BranchIndex < InBranchFacade.GetElementCount(); BranchIndex++)
 	{
 		const TArray<int32>& BranchPoints = InBranchFacade.GetPoints(BranchIndex);
-			
+
 		for (int i = BranchPoints.Num() - 1; i > 0; i--)
 		{
 			const auto CurrentPointIndex = BranchPoints[i];
@@ -29,7 +31,7 @@ void FPVGravity::GeneratePhototropicData(const FPVGravitySettings& InGravitySett
 				const FVector3f& LightOptimal = BudDirections[BudDirectionsLightOptimalIndex];
 				const FVector3f& LightSubOptimal = BudDirections[BudDirectionsLightSubOptimal];
 
-				FVector3f PhototropicDirection = FMath::Lerp(LightOptimal,LightSubOptimal, InGravitySettings.PhototropicBias);
+				FVector3f PhototropicDirection = FMath::Lerp(LightOptimal, LightSubOptimal, InGravitySettings.PhototropicBias);
 				PhototropicDirection.Normalize();
 
 				if (PhototropicDirection.Length() < 0.001)
@@ -46,31 +48,32 @@ void FPVGravity::GeneratePhototropicData(const FPVGravitySettings& InGravitySett
 					OutPhototropicDirections[CurrentPointIndex] = PhototropicDirection;
 				}
 			}
-		}	
+		}
 	}
 }
 
 void FPVGravity::ApplyGravity(const FPVGravitySettings& InGravitySettings, FManagedArrayCollection& OutCollection)
 {
-	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(OutCollection);
-	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(OutCollection);
-		
-	if(!PointFacade.IsValid() || !BranchFacade.IsValid())
+	const PV::Facades::FBranchFacade BranchFacade(OutCollection);
+	const PV::Facades::FPointFacade PointFacade(OutCollection);
+	const PV::Facades::FPlantFacade PlantFacade(OutCollection);
+
+	if (!PointFacade.IsValid() || !BranchFacade.IsValid() || !PlantFacade.IsValid())
 	{
 		return;
 	}
 
-	const TManagedArray<int32>& BranchNumbers = BranchFacade.GetBranchNumbers();
-	const int32 RootBranchIndex = BranchNumbers.Find(1);
-
 	TArray<FVector3f> OutPhototropicDirection;
-	
+
 	if (InGravitySettings.Mode == EGravityMode::Phototropic)
 	{
 		GeneratePhototropicData(InGravitySettings, BranchFacade, PointFacade, OutPhototropicDirection);
 	}
 
-	ApplyGravity(RootBranchIndex, InGravitySettings, OutPhototropicDirection, OutCollection);
+	for (const int32 TrunkIndex : PlantFacade.GetTrunkIndices())
+	{
+		ApplyGravity(TrunkIndex, InGravitySettings, OutPhototropicDirection, OutCollection);
+	}
 }
 
 // Please note that LFR (length from root) for both skeleton points and foliage points are not being scaled by
@@ -87,29 +90,35 @@ void FPVGravity::ApplyGravity(
 	FVector3f PivotPosition
 )
 {
-	static const auto CalculateDownForce = [](const FVector3f InRelativeDirection, const int InPointIndex, const float InPScaleGradient, const FPVGravitySettings& InGravitySettings, const TArray<FVector3f>& InPhototropicDirections) -> FQuat4f
-	{
-		const FVector3f PhototropicDirection = InPhototropicDirections.Num() > InPointIndex ? InPhototropicDirections[InPointIndex] : FVector3f::UpVector;
-		const FVector3f GravityDirection = 	InGravitySettings.Mode == EGravityMode::Phototropic ? PhototropicDirection : InGravitySettings.Direction; 
+	static const auto CalculateDownForce = [](const FVector3f InRelativeDirection, const int InPointIndex, const float InPScaleGradient,
+	                                          const FPVGravitySettings& InGravitySettings,
+	                                          const TArray<FVector3f>& InPhototropicDirections) -> FQuat4f
+		{
+			const FVector3f PhototropicDirection = InPhototropicDirections.Num() > InPointIndex
+				? InPhototropicDirections[InPointIndex]
+				: FVector3f::UpVector;
+			const FVector3f GravityDirection = InGravitySettings.Mode == EGravityMode::Phototropic
+				? PhototropicDirection
+				: InGravitySettings.Direction;
 
-		float YDot = 1.0f - FMath::Abs(FVector3f::DotProduct(InRelativeDirection,InGravitySettings.Direction));
-		YDot = FMath::GetMappedRangeValueClamped(FVector2f(0, 1),
-		FVector2f(FMath::Max(0.1f, 1 - InGravitySettings.AngleCorrection), 1),
-		          YDot);
-		
-		const float GravityImpact = InGravitySettings.Gravity * (1 - InPScaleGradient) * YDot;
-		const FVector3f GravityForce = FMath::Lerp(InRelativeDirection, GravityDirection, GravityImpact).GetUnsafeNormal();
-		return FQuat4f::FindBetween(InRelativeDirection, GravityForce);
-	};
+			float YDot = 1.0f - FMath::Abs(FVector3f::DotProduct(InRelativeDirection, InGravitySettings.Direction));
+			YDot = FMath::GetMappedRangeValueClamped(FVector2f(0, 1),
+				FVector2f(FMath::Max(0.1f, 1 - InGravitySettings.AngleCorrection), 1),
+				YDot);
+
+			const float GravityImpact = InGravitySettings.Gravity * (1 - InPScaleGradient) * YDot;
+			const FVector3f GravityForce = FMath::Lerp(InRelativeDirection, GravityDirection, GravityImpact).GetUnsafeNormal();
+			return FQuat4f::FindBetween(InRelativeDirection, GravityForce);
+		};
 
 	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(OutCollection);
 	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(OutCollection);
 	PV::Facades::FBudVectorsFacade BudVectorFacade = PV::Facades::FBudVectorsFacade(OutCollection);
 	PV::Facades::FFoliageFacade FoliageFacade = PV::Facades::FFoliageFacade(OutCollection);
-	
+
 	TManagedArray<FVector3f>& PointPositions = PointFacade.ModifyPositions();
 	TManagedArray<TArray<FVector3f>>& PointBudDirections = BudVectorFacade.ModifyBudDirections();
-	
+
 	const TArray<int32>& CurrentBranchPoints = BranchFacade.GetPoints(BranchIndex);
 	const TArray<int32>& CurrentBranchChildren = BranchFacade.GetChildren(BranchIndex);
 	const TManagedArray<int32>& BranchNumbers = BranchFacade.GetBranchNumbers();
@@ -121,7 +130,7 @@ void FPVGravity::ApplyGravity(
 	{
 		const int32 ChildIndex = BranchNumbers.Find(Child);
 		const TArray<int32>& Parents = BranchFacade.GetParents(ChildIndex);
-		
+
 		if (ChildIndex != INDEX_NONE && !Parents.IsEmpty() && Parents[Parents.Num() - 1] == BranchNumbers[BranchIndex])
 		{
 			ChildrenIndices.Add(ChildIndex);
@@ -137,7 +146,8 @@ void FPVGravity::ApplyGravity(
 		const float& PScaleGradient = PointFacade.GetPointScaleGradient(PointIndex);
 
 		const FVector3f RelativeDirection = TotalDownForce * (Position - PreviousPosition);
-		const FQuat4f DownForce = CalculateDownForce(RelativeDirection.GetUnsafeNormal(), PointIndex, PScaleGradient, GravitySettings, PhototropicDirections);
+		const FQuat4f DownForce = CalculateDownForce(RelativeDirection.GetUnsafeNormal(), PointIndex, PScaleGradient, GravitySettings,
+			PhototropicDirections);
 
 		TotalDownForce = DownForce * TotalDownForce;
 		PreviousPosition = Position;
@@ -170,7 +180,8 @@ void FPVGravity::ApplyGravity(
 		const FVector3f RelativeDirection = TotalDownForce * (Position - PreviousPosition);
 		const FVector3f Tangent = RelativeDirection.GetUnsafeNormal();
 
-		const FQuat4f DownForce = CalculateDownForce(Tangent, PointIndex, PointFacade.GetPointScaleGradient(PointIndex), GravitySettings, PhototropicDirections);
+		const FQuat4f DownForce = CalculateDownForce(Tangent, PointIndex, PointFacade.GetPointScaleGradient(PointIndex), GravitySettings,
+			PhototropicDirections);
 		TotalDownForce = DownForce * TotalDownForce;
 
 		// Update attachment points for all foliage elements for current branch between the current and previous point 
@@ -189,15 +200,15 @@ void FPVGravity::ApplyGravity(
 			}
 		}
 
-		for (const int32 ChildrenIndex : ChildrenIndices)
+		for (const int32 ChildIndex : ChildrenIndices)
 		{
-			const int32 FirstPointIndex = BranchFacade.GetPoints(ChildrenIndex)[0];
+			const int32 FirstPointIndex = BranchFacade.GetPoints(ChildIndex)[0];
 			const float ChildLengthFromRoot = PointFacade.GetLengthFromRoot(FirstPointIndex);
 			if (ChildLengthFromRoot <= LengthFromRoot && ChildLengthFromRoot > PreviousLengthFromRoot)
 			[[unlikely]]
 			{
 				ApplyGravity(
-					ChildrenIndex,
+					ChildIndex,
 					GravitySettings,
 					PhototropicDirections,
 					OutCollection,

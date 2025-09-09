@@ -29,6 +29,8 @@ namespace PV::AttributeNames
 	inline static const FName TrunkMaterialPath = FName(TEXT("TrunkMaterialPath"));
 	inline static const FName BranchHierarchyNumber = FName(TEXT("branchHierarchyNumber"));
 	inline static const FName BranchSimulationGroupIndex = FName(TEXT("branchSimulationGroupIndex"));
+	inline static const FName PlantNumber = FName(TEXT("plantNumber"));
+	inline static const FName BranchParentNumber = FName(TEXT("branchParentNumber"));
 
 	//Point Attributes
 	inline static const FName PointPosition = FName(TEXT("Position"));

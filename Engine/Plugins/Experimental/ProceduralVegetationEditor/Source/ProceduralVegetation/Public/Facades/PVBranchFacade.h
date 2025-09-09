@@ -41,8 +41,6 @@ namespace PV::Facades
 
 		int32 GetBranchSourceBudNumber(const int32 Index) const;
 
-		int32 GetTrunkIndex() const;
-
 		TArray<int32> GetParentBranchIndices(int BranchIndex) const;
 
 		int32 GetGenerationNumber(const int32 Index) const;
