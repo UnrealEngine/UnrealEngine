@@ -10,6 +10,15 @@
 
 #include "BuildGroomSplineSkinningNode.generated.h"
 
+namespace UE::Groom::Private
+{
+	/** Retrieve the spline param key */
+	FCollectionAttributeKey GetSplineParamKey();
+
+	/** Retrieve the spline bones key */
+	FCollectionAttributeKey GetSplineBonesKey();
+}
+
 /** Build spline skinning data from skeletal mesh */
 USTRUCT(meta = (Experimental, DataflowGroom, Deprecated="5.7"))
 struct UE_DEPRECATED(5.7, "Use the newer version of this node instead.") FBuildGroomSplineSkinWeightsNode : public FDataflowNode
@@ -224,12 +233,6 @@ private:
 	/** Spline Bones key containing root and end spline bone. To be used in other nodes if necessary */
 	UPROPERTY(meta = (DisplayName = "Spline Bones", DataflowOutput))
 	FCollectionAttributeKey SplineBonesKey;
-
-	/** Get the spline param key */
-	FCollectionAttributeKey GetSplineParamKey(UE::Dataflow::FContext& Context) const;
-
-	/** Get the spline bones key */
-	FCollectionAttributeKey GetSplineBonesKey(UE::Dataflow::FContext& Context) const;
 };
 
 /** Convert spline skinning data to linear data */

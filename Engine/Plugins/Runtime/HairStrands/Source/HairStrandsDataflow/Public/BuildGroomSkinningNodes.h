@@ -12,6 +12,15 @@
 
 #include "BuildGroomSkinningNodes.generated.h"
 
+namespace UE::Groom::Private
+{
+	/** Retrieve the bone indices key */
+	FCollectionAttributeKey GetBoneIndicesKey();
+
+	/** Retrieve the bone weights key */
+	FCollectionAttributeKey GetBoneWeightsKey();
+}
+
 /** Build the curves skinning by transferring the indices weights from a skelmesh */
 USTRUCT(meta = (Experimental, DataflowGroom, Deprecated="5.7"))
 struct UE_DEPRECATED(5.7, "Use the newer version of this node instead.") FTransferSkinWeightsGroomNode : public FDataflowNode
@@ -23,6 +32,8 @@ struct UE_DEPRECATED(5.7, "Use the newer version of this node instead.") FTransf
 public:
 	
 	FTransferSkinWeightsGroomNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	
+private:
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -59,13 +70,6 @@ public:
 	/** Bone weights key to be used in other nodes if necessary */
 	UPROPERTY(meta = (DisplayName = "Bone Weights", DataflowOutput))
 	FCollectionAttributeKey BoneWeightsKey;
-
-private :
-	/** Get the bone indices key */
-	FCollectionAttributeKey GetBoneIndicesKey() const;
-
-	/** Get the bone weights key */
-	FCollectionAttributeKey GetBoneWeightsKey() const;
 };
 
 /** Build the curves skinning by transferring the indices weights from a skelmesh geometry */
@@ -78,9 +82,9 @@ struct FTransferGeometrySkinWeightsDataflowNode : public FDataflowNode
 
 public:
 	FTransferGeometrySkinWeightsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-	
 
 private:
+	
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
@@ -112,10 +116,4 @@ private:
 	/** Bone weights key to be used in other nodes if necessary */
 	UPROPERTY(meta = (DisplayName = "Bone Weights", DataflowOutput))
 	FCollectionAttributeKey BoneWeightsKey;
-	
-	/** Get the bone indices key */
-	static FCollectionAttributeKey GetBoneIndicesKey();
-
-	/** Get the bone weights key */
-	static FCollectionAttributeKey GetBoneWeightsKey();
 };

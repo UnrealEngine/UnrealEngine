@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BuildGroomSplineSkinningNode.h"
+#include "BuildGroomSkinningNodes.h"
 #include "Algo/MaxElement.h"
 #include "Algo/Count.h"
 #include "Dataflow/DataflowSelection.h"
@@ -15,24 +16,7 @@ namespace UE::Groom::Private
 	const FName FCollectionSplineAttributes::VertexSplineParamAttribute("SplineParam");
 	const FName FCollectionSplineAttributes::VertexSplineBonesAttribute("SplineBones");
 
-	static FCollectionAttributeKey GetBoneIndicesKey()
-	{
-		FCollectionAttributeKey Key;
-		Key.Group = FGeometryCollection::VerticesGroup.ToString();
-		Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString();
-	
-		return Key;
-	}
-
-	static FCollectionAttributeKey GetBoneWeightsKey()
-	{
-		FCollectionAttributeKey Key;
-		Key.Group = FGeometryCollection::VerticesGroup.ToString();
-		Key.Attribute = GeometryCollection::Facades::FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString();
-		return Key;
-	}
-
-	static FCollectionAttributeKey GetSplineParamKey()
+	FCollectionAttributeKey GetSplineParamKey()
 	{
 		FCollectionAttributeKey Key;
 		Key.Group = FGeometryCollection::VerticesGroup.ToString();
@@ -41,7 +25,7 @@ namespace UE::Groom::Private
 		return Key;
 	}
 
-	static FCollectionAttributeKey GetSplineBonesKey()
+	FCollectionAttributeKey GetSplineBonesKey()
 	{
 		FCollectionAttributeKey Key;
 		Key.Group = FGeometryCollection::VerticesGroup.ToString();
@@ -497,6 +481,18 @@ FBuildGroomSplineSkinWeightsNode::FBuildGroomSplineSkinWeightsNode(const UE::Dat
 
 void FBuildGroomSplineSkinWeightsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&SplineParamKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetSplineParamKey(), &SplineParamKey);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&SplineBoneKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetSplineBonesKey(), &SplineBoneKey);
+	}
 }
 
 FConvertSplineToLinearSkinWeightsNode::FConvertSplineToLinearSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -512,6 +508,18 @@ FConvertSplineToLinearSkinWeightsNode::FConvertSplineToLinearSkinWeightsNode(con
 
 void FConvertSplineToLinearSkinWeightsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&BoneIndicesKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetBoneIndicesKey(), &BoneIndicesKey);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&BoneWeightsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetBoneWeightsKey(), &BoneWeightsKey);
+	}
 }
 
 FConvertLinearToSplineSkinWeightsNode::FConvertLinearToSplineSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -525,6 +533,18 @@ FConvertLinearToSplineSkinWeightsNode::FConvertLinearToSplineSkinWeightsNode(con
 
 void FConvertLinearToSplineSkinWeightsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&SplineParamKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetSplineParamKey(), &SplineParamKey);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&SplineBoneKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetSplineBonesKey(), &SplineBoneKey);
+	}
 }
 
 FBuildSplineSkinWeightsDataflowNode::FBuildSplineSkinWeightsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -568,7 +588,7 @@ void FBuildSplineSkinWeightsDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 					GetValue(Context, &RootBones), GetValue(Context, &SamplesPerSegment), Splines);
 
 				UE::Groom::Private::BuildSplineSkinningWeights(GeometryCollection, MeshFacade, CurveFacade,
-						InputSelection, Splines, GetSplineParamKey(Context), GetSplineBonesKey(Context));
+						InputSelection, Splines, UE::Groom::Private::GetSplineParamKey(), UE::Groom::Private::GetSplineBonesKey());
 				
 				for(int32 GeometryIndex = 0; GeometryIndex < SkinningFacade.NumGeometry(); ++GeometryIndex)
 				{
@@ -593,28 +613,12 @@ void FBuildSplineSkinWeightsDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 	}
 	else if (Out->IsA<FCollectionAttributeKey>(&SplineParamKey))
 	{
-		SetValue(Context, GetSplineParamKey(Context), &SplineParamKey);
+		SetValue(Context, UE::Groom::Private::GetSplineParamKey(), &SplineParamKey);
 	}
 	else if (Out->IsA<FCollectionAttributeKey>(&SplineBonesKey))
 	{
-		SetValue(Context, GetSplineBonesKey(Context), &SplineBonesKey);
+		SetValue(Context, UE::Groom::Private::GetSplineBonesKey(), &SplineBonesKey);
 	}
-}
-
-FCollectionAttributeKey FBuildSplineSkinWeightsDataflowNode::GetSplineParamKey(UE::Dataflow::FContext& Context) const
-{
-	FCollectionAttributeKey Key;
-	Key.Group = FGeometryCollection::VerticesGroup.ToString();
-	Key.Attribute = UE::Groom::Private::FCollectionSplineAttributes::VertexSplineParamAttribute.ToString();
-	return Key;
-}
-
-FCollectionAttributeKey FBuildSplineSkinWeightsDataflowNode::GetSplineBonesKey(UE::Dataflow::FContext& Context) const
-{
-	FCollectionAttributeKey Key;
-	Key.Group = FGeometryCollection::VerticesGroup.ToString();
-	Key.Attribute = UE::Groom::Private::FCollectionSplineAttributes::VertexSplineBonesAttribute.ToString();
-	return Key;
 }
 
 FSplineToLinearSkinWeightsDataflowNode::FSplineToLinearSkinWeightsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -666,8 +670,7 @@ FCollectionAttributeKey FSplineToLinearSkinWeightsDataflowNode::GetSplineParamKe
 	
 	if (Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
 	{
-		Key.Group = FGeometryCollection::VerticesGroup.ToString();
-		Key.Attribute = UE::Groom::Private::FCollectionSplineAttributes::VertexSplineParamAttribute.ToString();
+		return UE::Groom::Private::GetSplineParamKey();
 	}
 
 	return Key;
@@ -679,8 +682,7 @@ FCollectionAttributeKey FSplineToLinearSkinWeightsDataflowNode::GetSplineBonesKe
 
 	if (Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
 	{
-		Key.Group = FGeometryCollection::VerticesGroup.ToString();
-		Key.Attribute = UE::Groom::Private::FCollectionSplineAttributes::VertexSplineBonesAttribute.ToString();
+		return UE::Groom::Private::GetSplineBonesKey();
 	}
 
 	return Key;
