@@ -48,7 +48,7 @@ FRigVMLegacyEditorMode::FRigVMLegacyEditorMode(const TSharedRef<FRigVMLegacyEdit
 						// Middle top - document edit area
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)
-						->AddTab("GraphEditor", ETabState::ClosedTab)
+						->AddTab("Document", ETabState::ClosedTab)
 					)
 					->Split
 					(
