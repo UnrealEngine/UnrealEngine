@@ -123,16 +123,6 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	int32 FBranchFacade::GetTrunkIndex() const
-	{
-		if (IsValid() && BranchNumbers.Num() > 0)
-		{
-			return BranchNumbers.Get().Find(1);
-		}
-
-		return INDEX_NONE;
-	}
-
 	TArray<int32> FBranchFacade::GetParentBranchIndices(int BranchIndex) const
 	{
 		TArray<int32> ParentIndices;

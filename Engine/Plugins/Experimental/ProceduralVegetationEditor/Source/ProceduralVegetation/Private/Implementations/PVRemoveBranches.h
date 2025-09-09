@@ -19,5 +19,5 @@ enum class ERemoveBranchesBasis : uint8
 
 struct FPVRemoveBranches
 {
-	static void ApplyRemoveBranches(const ERemoveBranchesBasis InBasis, const float Threshold, FManagedArrayCollection& OutCollection);
+	static void ApplyRemoveBranches(const ERemoveBranchesBasis InBasis, const float InThreshold, FManagedArrayCollection& OutCollection);
 };
