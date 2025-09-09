@@ -720,6 +720,46 @@ namespace AutomationTool
 					return ExitCode.Error_Unknown;
 				}
 			}
+			else if (singleNode != null || listOnly)
+			{
+				List<BgDiagnosticDef> diagnostics = [];
+				foreach (BgDiagnosticDef diagnostic in graph.GetAllDiagnostics())
+				{
+					if (diagnostic.ReportOnExecution)
+					{
+						if (singleNode != null && diagnostic.ReportOnNodes.Length > 0)
+						{
+							if (diagnostic.ReportOnNodes.Contains(singleNode.Name, StringComparer.OrdinalIgnoreCase))
+							{
+								diagnostics.Add(diagnostic);
+							}
+						}
+						else
+						{
+							diagnostics.Add(diagnostic);
+						}
+					}
+				}
+				foreach (BgDiagnosticDef diagnostic in diagnostics)
+				{
+					if (diagnostic.Level == LogLevel.Information)
+					{
+						Logger.LogInformation("{File}({LineNumber}): {Message}", diagnostic.File, diagnostic.Line, diagnostic.Message);
+					}
+					else if (diagnostic.Level == LogLevel.Warning)
+					{
+						Logger.LogWarning("{File}({LineNumber}): warning: {Message}", diagnostic.File, diagnostic.Line, diagnostic.Message);
+					}
+					else
+					{
+						Logger.LogError("{File}({LineNumber}): error: {Message}", diagnostic.File, diagnostic.Line, diagnostic.Message);
+					}
+				}
+				if (diagnostics.Any(x => x.Level == LogLevel.Error))
+				{
+					return ExitCode.Error_Unknown;
+				}
+			}
 
 			// Export the graph to a file
 			if (exportFileName != null)

@@ -973,6 +973,8 @@ namespace AutomationTool
 			propertyType.Name = GetTypeName(standardType);
 			propertyType.Attributes.Add(CreateSchemaAttribute("Message", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Required));
 			propertyType.Attributes.Add(CreateSchemaAttribute("If", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));
+			propertyType.Attributes.Add(CreateSchemaAttribute("ReportOnExecution", ScriptSchemaStandardType.Boolean, XmlSchemaUse.Optional));
+			propertyType.Attributes.Add(CreateSchemaAttribute("ReportOnNodes", ScriptSchemaStandardType.NameList, XmlSchemaUse.Optional));
 			return propertyType;
 		}
 
