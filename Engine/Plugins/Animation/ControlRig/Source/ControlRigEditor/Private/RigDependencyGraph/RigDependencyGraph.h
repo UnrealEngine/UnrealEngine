@@ -85,6 +85,7 @@ public:
 	bool IsContentLocked() const { return bLockContent; } 
 
 	void SetFollowParentRelationShips(bool InFollowParentRelationShips);
+	void SetFollowControlSpaceRelationships(bool InFollowControlSpaceRelationships);
 	void SetFollowVMRelationShips(bool InFollowVMRelationShips);
 	void SetContentLocked(bool InLockContent);
 
@@ -148,6 +149,8 @@ private:
 	FDelegateHandle OnRigVMGraphModifiedHandle;
 	
 private:
+
+	static void ComputeControlToSpaceMap(const URigHierarchy* InHierarchy, TSet<uint32>* OutHashes, TMap<int32, TArray<int32>>* OutControlToSpace, TMap<int32, TArray<int32>>* OutSpaceToControl);
 	
 	TArray<FNodeId> SelectedNodes;
 
@@ -171,9 +174,14 @@ private:
 	int32 LayoutIterationsTotal;
 	int32 LayoutIterationsMax;
 	bool bFollowParentRelationShips;
+	bool bFollowControlSpaceRelationships;
 	bool bFollowVMRelationShips;
 	bool bLockContent;
 	bool bIsPerformingGridLayout;
+
+	TSet<uint32> HierarchySpaceToControlHashes;
+	TMap<int32, TArray<int32>> HierarchyControlToSpace;
+	TMap<int32, TArray<int32>> HierarchySpaceToControl;
 
 	/** As selection broadcasting is deferred in the graph, we need to block re-broadcasting a for a few frames on refresh */
 	int32 BlockSelectionCounter;
@@ -260,5 +268,6 @@ private:
 
 	friend class SRigDependencyGraph;
 	friend class URigDependencyGraphSchema;
+	friend class FRigDependencyConnectionDrawingPolicy;
 };
 
