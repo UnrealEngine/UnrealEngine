@@ -58,6 +58,8 @@ TEST_CASE("Core::Async::PlatformManualResetEvent", "[Core][Async]")
 	CHECK_FALSE(Event.WaitUntil(Timer.Now + FMonotonicTimeSpan::FromMilliseconds(32.0)));
 	CHECK(Timer.Step().ToMilliseconds() >= 16.0);
 
+	CHECK_FALSE(Event.WaitFor(-FMonotonicTimeSpan::Infinity()));
+
 	// Wait
 	Tasks::Launch(UE_SOURCE_LOCATION, [&Event]
 	{
