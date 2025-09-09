@@ -232,10 +232,10 @@ public:
 	 *	* (Server) Set the connection identifier on the player controller spawned on the game server.
 	 *	* (Client) Match the player controller connection identifier to the correct local user connection identifier.
 	 */
-	void SetConnectionIdentifier(const int32 Id);
+	ENGINE_API void SetConnectionIdentifier(const int32 Id);
 
 	/** Get the client connection identifier for this local user. */
-	int32 GetConnectionIdentifier() const;
+	ENGINE_API int32 GetConnectionIdentifier() const;
 
 private:
 	TArray<FSceneViewStateReference> ViewStates;
