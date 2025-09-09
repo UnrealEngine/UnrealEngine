@@ -23,7 +23,7 @@ class UMaterialExpressionVectorParameter : public UMaterialExpressionParameter
 	UPROPERTY(EditAnywhere, Category=CustomPrimitiveData, meta=(ClampMin="0"))
 	uint8 PrimitiveDataIndex = 0;
 
-	UPROPERTY(EditAnywhere, Category = ParameterCustomization)
+	UPROPERTY(EditAnywhere, Category = ParameterCustomization, meta=(EditorOnlyLocalization))
 	FParameterChannelNames ChannelNames;
 
 	//~ Begin UMaterialExpression Interface

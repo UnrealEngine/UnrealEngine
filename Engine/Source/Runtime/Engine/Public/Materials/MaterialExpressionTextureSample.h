@@ -80,7 +80,7 @@ class UMaterialExpressionTextureSample : public UMaterialExpressionTextureBase
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionTextureSample)
 	uint8 AutomaticViewMipBias : 1;
 
-	UPROPERTY(EditAnywhere, Category = ParameterCustomization)
+	UPROPERTY(EditAnywhere, Category = ParameterCustomization, meta=(EditorOnlyLocalization))
 	FParameterChannelNames ChannelNames;
 
 protected:
