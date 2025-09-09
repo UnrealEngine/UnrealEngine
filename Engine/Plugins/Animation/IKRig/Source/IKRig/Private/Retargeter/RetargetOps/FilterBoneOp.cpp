@@ -2,6 +2,8 @@
 
 #include "Retargeter/RetargetOps/FilterBoneOp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FilterBoneOp)
+
 #define LOCTEXT_NAMESPACE "FilterBoneOp"
 
 

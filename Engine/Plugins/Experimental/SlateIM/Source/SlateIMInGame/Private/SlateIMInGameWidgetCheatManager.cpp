@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIMInGameWidgetCheatManager.h"
 
@@ -6,6 +6,8 @@
 #include "GameFramework/PlayerController.h"
 #include "SlateIMInGameWidgetBase.h"
 #include "SlateIMInGameWidgetModularFeature.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlateIMInGameWidgetCheatManager)
 
 USlateIMInGameWidgetCheatManager::USlateIMInGameWidgetCheatManager()
 {

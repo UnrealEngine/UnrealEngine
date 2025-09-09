@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIMInGameWidgetBase.h"
 
@@ -6,6 +6,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "SlateIM.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlateIMInGameWidgetBase)
 
 ASlateIMInGameWidgetBase::ASlateIMInGameWidgetBase()
 {

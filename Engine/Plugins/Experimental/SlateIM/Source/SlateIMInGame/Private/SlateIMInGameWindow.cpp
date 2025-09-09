@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIMInGameWindow.h"
 
 #include "SlateIM.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlateIMInGameWindow)
 
 ASlateIMInGameWindow::ASlateIMInGameWindow(const FObjectInitializer& ObjectInitializer)
 {

@@ -4,6 +4,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleVariableParameters)
+
 bool FBoolCVarProperty::GetValue(FChooserEvaluationContext& Context, bool& OutResult) const
 {
 	IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(*VariableName);
