@@ -49,6 +49,10 @@ FEaseCurveTool::FEaseCurveTool(const TSharedRef<ISequencer>& InSequencer)
 
 	InSequencer->GetSelectionChangedObjectGuids().AddRaw(this, &FEaseCurveTool::OnSequencerSelectionChanged);
 	InSequencer->OnMovieSceneDataChanged().AddRaw(this, &FEaseCurveTool::OnMovieSceneDataChanged);
+	if (const TSharedPtr<FCurveEditor> CurveEditor = FEaseCurveToolUtils::GetCurveEditorFromSequencer(InSequencer))
+	{
+		CurveEditor->Selection.OnSelectionChanged().AddRaw(this, &FEaseCurveTool::OnCurveEditorSelectionChanged);
+	}
 
 	ToolTab->OnVisibilityChanged().AddRaw(this, &FEaseCurveTool::OnTabVisibilityChanged);
 
@@ -79,6 +83,11 @@ FEaseCurveTool::~FEaseCurveTool()
 	{
 		Sequencer->GetSelectionChangedObjectGuids().RemoveAll(this);
 		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
+		
+		if (const TSharedPtr<FCurveEditor> CurveEditor = FEaseCurveToolUtils::GetCurveEditorFromSequencer(Sequencer.ToSharedRef()))
+		{
+			CurveEditor->Selection.OnSelectionChanged().RemoveAll(this);
+		}
 	}
 
 	ToolTab->OnVisibilityChanged().RemoveAll(this);
@@ -127,6 +136,30 @@ void FEaseCurveTool::ToggleToolTabVisible()
 
 void FEaseCurveTool::OnTabVisibilityChanged(const bool bInVisible)
 {
+}
+
+void FEaseCurveTool::OnCurveEditorSelectionChanged()
+{
+	// OnCurveEditorSelectionChanged is usually invoked as part of a transaction that changes selection, or as part of an undo / redo.
+	// Generally, changes to selection in FCurveEditor should be wrapped by FScopedSelectionChangeEventSuppression, which effectively bundles multiple
+	// changes into one broadcast at the end; FScopedSelectionChange constructs FScopedSelectionChangeEventSuppression. So, at this point, we needn't
+	// worry about OnCurveEditorSelectionChanged being called multiple times in the same frame.
+	if (
+		// As UpdateEaseCurveFromKeySelections may in turn start a FScopedTransaction, we must process the change immediately so our changes become
+		// part of the same transaction. 
+		GUndo
+		// If selection changes as part of an undo / redo, we must process immediately so any FScopedTransaction we start is not appended to the undo
+		// buffer. If we didn't, then at end of tick we would create a new transaction, which would override all the undo stack past the current
+		// transaction.
+		|| GIsTransacting)
+	{
+		UpdateEaseCurveFromKeySelections();
+	}
+	else
+	{
+		// Otherwise we'll optimize a little by deferring the update in case more changes are made.
+		bRefreshForKeySelectionChange = true;
+	}
 }
 
 TSharedRef<SWidget> FEaseCurveTool::GenerateWidget()
@@ -370,8 +403,9 @@ void FEaseCurveTool::SetSequencerKeySelectionTangents(const FEaseCurveTangents& 
 
 void FEaseCurveTool::UpdateEaseCurveFromKeySelections()
 {
-	KeyCache = FEaseCurveKeySelection(SequencerWeak.Pin());
+	bRefreshForKeySelectionChange = false;
 
+	KeyCache = FEaseCurveKeySelection(SequencerWeak.Pin());
 	UpdateEaseCurveFromKeyCache();
 }
 
@@ -605,26 +639,9 @@ void FEaseCurveTool::Tick(float InDeltaTime)
 {
 	using namespace UE::EaseCurveTool;
 
-	// Since the curve editor does not have an event to subscribe to for selection change notifications,
-	// we are manually polling the selection each tick and comparing to the previous tick to be alerted
-	// of curve editor key selection changes.
-	if (const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin())
-	{
-		if (const TSharedPtr<FCurveEditor> CurveEditor = FEaseCurveToolUtils::GetCurveEditorFromSequencer(Sequencer.ToSharedRef()))
-		{
-			const FCurveEditorSelection& CurveEditorSelection = CurveEditor->GetSelection();
-			if (!FEaseCurveToolUtils::CompareCurveEditorSelections(CurveEditorSelection, LastCurveEditorSelection))
-			{
-				bRefreshForKeySelectionChange = true;
-			}
-			LastCurveEditorSelection = CurveEditorSelection;
-		}
-	}
-
 	if (bRefreshForKeySelectionChange)
 	{
 		UpdateEaseCurveFromKeySelections();
-		bRefreshForKeySelectionChange = false;
 	}
 }
 
