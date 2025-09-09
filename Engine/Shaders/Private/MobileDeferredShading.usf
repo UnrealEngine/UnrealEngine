@@ -42,6 +42,10 @@
 #include "DistanceFieldAOShared.ush"
 #endif
 
+#ifndef RADIAL_LIGHT_TYPE
+#define RADIAL_LIGHT_TYPE 0
+#endif
+
 float4x4 TranslatedWorldToLight;
 float2 LightFunctionParameters2;
 
