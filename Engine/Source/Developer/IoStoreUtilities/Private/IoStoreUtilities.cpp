@@ -3392,6 +3392,7 @@ private:
 		{
 			CompletionEvent.Emplace(InCompletionEvent);
 			Manager.ScheduleLoad(this);
+			bLoadScheduled = true;
 		}
 
 		virtual const FIoBuffer* GetSourceBuffer() override
@@ -3401,9 +3402,10 @@ private:
 		
 		virtual void FreeSourceBuffer() override
 		{
-			bSourceBufferValid = false;
-			if (SourceBuffer.DataSize() > 0)
+			if (bLoadScheduled)
 			{
+				bLoadScheduled = false;
+				bSourceBufferValid = false;
 				SourceBuffer = FIoBuffer();
 				Manager.OnBufferMemoryFreed(SourceBufferSize);
 			}
@@ -3446,6 +3448,7 @@ private:
 		TOptional<UE::Tasks::FTaskEvent> CompletionEvent;
 		FIoBuffer SourceBuffer;
 		FQueueEntry* QueueEntry = nullptr;
+		bool bLoadScheduled = false;
 		bool bSourceBufferValid = false;
 	};
 
