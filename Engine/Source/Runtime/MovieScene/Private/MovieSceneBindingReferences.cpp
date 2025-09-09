@@ -193,7 +193,10 @@ void FMovieSceneBindingReferences::ResolveBindingInternal(const FMovieSceneBindi
 	else
 	{
 		// Otherwise, attempt to resolve via the locator
-		OutObjects.Add(ResolveBindingFromLocator(InternalIndex, LocatorResolveParams));
+		if (UObject* ResolvedObject = ResolveBindingFromLocator(InternalIndex, LocatorResolveParams))
+		{
+			OutObjects.Add(ResolvedObject);
+		}
 	}
 }
 
