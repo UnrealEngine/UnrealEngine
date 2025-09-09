@@ -4,9 +4,6 @@
 
 #include "Misc/StringBuilder.h"
 #include "Templates/TypeHash.h"
-#include "Internationalization/Regex.h"
-#include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
 
 namespace UE
 {
@@ -95,40 +92,6 @@ void FPropertyPathName::ToString(FStringBuilderBase& Out, FStringView Separator)
 	}
 }
 
-TSharedRef<FJsonValue> FPropertyPathName::ToJsonValue() const
-{
-	TArray<TSharedPtr<FJsonValue>> PathArray;
-	for (const FSegment& Segment : Segments)
-	{
-		FPropertyPathNameSegment UnpackedSegment = Segment.Unpack();
-		PathArray.Add(UnpackedSegment.ToJsonValue());
-	}
-
-	return StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueArray>(PathArray));
-}
-
-bool FPropertyPathName::FromJsonValue(const TSharedPtr<FJsonValue>& JsonValue, FPropertyPathName& OutPath)
-{
-	TArray<TSharedPtr<FJsonValue>>* PathArray = nullptr;
-	if (JsonValue && JsonValue->TryGetArray(PathArray) && PathArray)
-	{
-		for (TSharedPtr<FJsonValue> SegmentValue : *PathArray)
-		{
-			FPropertyPathNameSegment UnpackedSegment;
-			if (FPropertyPathNameSegment::FromJsonValue(SegmentValue, UnpackedSegment))
-			{
-				OutPath.Segments.Add(FSegment::Pack(UnpackedSegment));
-			}
-			else
-			{
-				return false; // segment failed to parse
-			}
-		}
-		return true;
-	}
-	return false;
-}
-
 [[nodiscard]] uint32 GetTypeHash(const FPropertyPathName& Path)
 {
 	uint32 Hash = 0;
@@ -138,56 +101,6 @@ bool FPropertyPathName::FromJsonValue(const TSharedPtr<FJsonValue>& JsonValue, F
 		Hash = HashCombineFast(Hash, GetTypeHash(Segment.Type));
 	}
 	return Hash;
-}
-
-TSharedRef<FJsonValue> FPropertyPathNameSegment::ToJsonValue() const
-{
-	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
-	Result->SetStringField(TEXT("Name"), Name.ToString());
-	Result->SetStringField(TEXT("Type"), *WriteToString<128>(Type));
-	if (Index != INDEX_NONE)
-	{
-		Result->SetNumberField(TEXT("Index"), Index);
-	}
-	return StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueObject>(Result));
-}
-
-bool FPropertyPathNameSegment::FromJsonValue(const TSharedPtr<FJsonValue>& JsonValue, FPropertyPathNameSegment& OutSegment)
-{
-	TSharedPtr<FJsonObject>* AsObject = nullptr;
-	if (!JsonValue || !JsonValue->TryGetObject(AsObject) || !AsObject || !AsObject->IsValid())
-	{
-		return false; // value must be a non-null object
-	}
-
-	// Name Field (required)
-	FString Name;
-	if (!(*AsObject)->TryGetStringField(TEXT("Name"), Name))
-	{
-		return false; // Name field is required
-	}
-	OutSegment.Name = FName(Name);
-
-	// Type Field (required)
-	FString Type;
-	if (!(*AsObject)->TryGetStringField(TEXT("Type"), Type))
-	{
-		return false; // Type field is required
-	}
-	FPropertyTypeNameBuilder Builder;
-	if (!Builder.TryParse(Type))
-	{
-		return false; // type failed to parse
-	}
-	OutSegment.Type = Builder.Build();
-	
-
-	// Index Field (optional)
-	if (!(*AsObject)->TryGetNumberField(TEXT("Index"), OutSegment.Index))
-	{
-		OutSegment.Index = INDEX_NONE;
-	}
-	return true;
 }
 
 } // UE

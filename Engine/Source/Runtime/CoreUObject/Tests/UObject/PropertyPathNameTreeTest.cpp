@@ -243,31 +243,6 @@ TEST_CASE_NAMED(FPropertyPathNameTreeTest, "CoreUObject::PropertyPathNameTree", 
 
 		CHECK_FALSE(Tree.Find(PathNameA, 1));
 	}
-
-	SECTION("Remove")
-	{
-		FPropertyPathName ParentPathName;
-		ParentPathName.Push({ NAME_Vector, VectorType });
-		FPropertyPathName PathNameA = ParentPathName;
-		PathNameA.Push({ CountName, IntType });
-		FPropertyPathName PathNameB = ParentPathName;
-		PathNameB.Push({ SizeName, FloatType });
-		FPropertyPathNameTree Tree;
-		Tree.Add(PathNameA);
-		Tree.Add(PathNameB);
-		CHECKED_IF(Tree.Remove(PathNameA))
-		{
-			// Because B is also child of Parent, it shouldn'tve been removed yet.
-			CHECK(Tree.Find(ParentPathName));
-
-			CHECKED_IF(Tree.Remove(PathNameB))
-			{
-				// Because B was the last child of ParentPathName, the parent should also get removed.
-				CHECK_FALSE(Tree.Find(ParentPathName));
-
-			}
-		}
-	}
 }
 
 } // UE

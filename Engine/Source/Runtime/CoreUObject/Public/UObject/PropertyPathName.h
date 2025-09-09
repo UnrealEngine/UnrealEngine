@@ -5,13 +5,10 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/StringFwd.h"
-#include "Templates/SharedPointerFwd.h"
 #include "UObject/NameTypes.h"
 #include "UObject/PropertyTypeName.h"
 
 #define UE_API COREUOBJECT_API
-
-class FJsonValue;
 
 namespace UE
 {
@@ -25,8 +22,7 @@ struct FPropertyPathNameSegment
 	FName Name;
 	/** Type of the property, if available. */
 	FPropertyTypeName Type;
-	/** Index within a container, or INDEX_NONE if not in a container. 
-		Associative containers (Sets and Maps) use virtual indices that skip gaps instead of logical indices. */
+	/** Index within a container, or INDEX_NONE if not in a container. Uses ElementId for associative containers. */
 	int32 Index = INDEX_NONE;
 
 	[[nodiscard]] inline FName PackNameWithIndex() const
@@ -43,15 +39,12 @@ struct FPropertyPathNameSegment
 	{
 		return {Name, NewType, Index};
 	}
-
-	UE_API TSharedRef<FJsonValue> ToJsonValue() const;
-	UE_API static bool FromJsonValue(const TSharedPtr<FJsonValue>& JsonValue, FPropertyPathNameSegment& OutSegment);
 };
 
 /**
  * Represents the path to a property, by name, including the property type and the container index.
  *
- * Sequenced containers use the index directly and associative containers (Sets and Maps) use virtual indices that skip gaps instead of logical indices.
+ * Sequenced containers use the index directly and associative containers use their ElementId.
  */
 class FPropertyPathName
 {
@@ -136,9 +129,6 @@ public:
 	}
 
 	UE_API void ToString(FStringBuilderBase& Out, FStringView Separator = TEXTVIEW(" -> ")) const;
-
-	UE_API TSharedRef<FJsonValue> ToJsonValue() const;
-	UE_API static bool FromJsonValue(const TSharedPtr<FJsonValue>& JsonValue, FPropertyPathName& OutPath);
 
 	UE_API friend uint32 GetTypeHash(const FPropertyPathName& Path);
 
