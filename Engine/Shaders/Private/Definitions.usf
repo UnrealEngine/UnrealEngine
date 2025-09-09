@@ -181,6 +181,10 @@
 #define NEEDS_LIGHTMAP_COORDINATE						0
 #endif
 
+#ifndef LANDSCAPE_XYOFFSET
+#define LANDSCAPE_XYOFFSET								0
+#endif
+
 #ifndef MATERIAL_SKY_ATMOSPHERE
 #define	MATERIAL_SKY_ATMOSPHERE							0
 #endif

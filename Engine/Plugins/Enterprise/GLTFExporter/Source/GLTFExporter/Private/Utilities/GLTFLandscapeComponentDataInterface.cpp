@@ -22,6 +22,15 @@ FGLTFLandscapeComponentDataInterface::FGLTFLandscapeComponentDataInterface(const
 			HeightMipData = (FColor*)HeightMipDataSource.GetData();
 		}
 	}
+
+	if (Component.XYOffsetmapTexture)
+	{
+		if (MipLevel < Component.XYOffsetmapTexture->Source.GetNumMips())
+		{
+			Component.XYOffsetmapTexture->Source.GetMipData(XYOffsetMipDataSource, MipLevel);
+			XYOffsetMipData = (FColor*)XYOffsetMipDataSource.GetData();
+		}
+	}
 #else
 	if (HeightMapTexture)
 	{
@@ -31,6 +40,18 @@ FGLTFLandscapeComponentDataInterface::FGLTFLandscapeComponentDataInterface(const
 			void* MipData = nullptr;
 			PlatformData->Mips[MipLevel].BulkData.GetCopy(&MipData, false);
 			HeightMipData = (FColor*)MipData;
+		}
+	}
+
+	if (Component.XYOffsetmapTexture)
+	{
+		FTexturePlatformData* PlatformData = Component.XYOffsetmapTexture->GetPlatformData();
+
+		if (MipLevel < PlatformData->Mips.Num())
+		{
+			void* MipData = nullptr;
+			PlatformData->Mips[MipLevel].BulkData.GetCopy(&MipData, false);
+			XYOffsetMipData = (FColor*)MipData;
 		}
 	}
 #endif
@@ -199,15 +220,35 @@ FColor FGLTFLandscapeComponentDataInterface::GetHeightData(int32 LocalX, int32 L
 	return HeightMipData[TexelX + HeightmapComponentOffsetX + (TexelY + HeightmapComponentOffsetY) * HeightmapStride];
 }
 
-// Deprecated
 FColor FGLTFLandscapeComponentDataInterface::GetXYOffsetData(int32 LocalX, int32 LocalY) const
 {
-	return FColor();
+	if (XYOffsetMipData == nullptr)
+	{
+		return FColor(0,0,0,0);
+	}
+
+	const int32 WeightmapSize = ((ComponentSubsectionSizeQuads + 1) * ComponentNumSubsections) >> MipLevel;
+	int32 SubNumX;
+	int32 SubNumY;
+	int32 SubX;
+	int32 SubY;
+	ComponentXYToSubsectionXY(LocalX, LocalY, SubNumX, SubNumY, SubX, SubY);
+
+	return XYOffsetMipData[SubX + SubNumX * ComponentSubsectionSizeVerts + (SubY + SubNumY * ComponentSubsectionSizeVerts) * WeightmapSize];
 }
 
-// Deprecated
 void FGLTFLandscapeComponentDataInterface::GetXYOffset(int32 X, int32 Y, float& XOffset, float& YOffset) const
 {
+	if (XYOffsetMipData)
+	{
+		FColor Texel = GetXYOffsetData(X, Y);
+		XOffset = ((float)((Texel.R << 8) + Texel.G) - 32768.f) * LANDSCAPE_XYOFFSET_SCALE;
+		YOffset = ((float)((Texel.B << 8) + Texel.A) - 32768.f) * LANDSCAPE_XYOFFSET_SCALE;
+	}
+	else
+	{
+		XOffset = YOffset = 0.f;
+	}
 }
 
 void FGLTFLandscapeComponentDataInterface::GetPositionNormalUV(int32 LocalX, int32 LocalY,
@@ -224,7 +265,9 @@ void FGLTFLandscapeComponentDataInterface::GetPositionNormalUV(int32 LocalX, int
 		float Height = LandscapeDataAccess::UnpackHeight(Data);
 
 		const float ScaleFactor = (float)ComponentSizeQuads / (float)(ComponentSizeVerts - 1);
-		Position = FVector3f(LocalX * ScaleFactor, LocalY * ScaleFactor, Height);
+		float XOffset, YOffset;
+		GetXYOffset(LocalX, LocalY, XOffset, YOffset);
+		Position = FVector3f(LocalX * ScaleFactor + XOffset, LocalY * ScaleFactor + YOffset, Height);
 
 		Normal = FVector3f(TangentZ.X, TangentZ.Y, TangentZ.Z);
 		UV = FVector2f(Component.GetSectionBase().X + LocalX * ScaleFactor, Component.GetSectionBase().Y + LocalY * ScaleFactor);

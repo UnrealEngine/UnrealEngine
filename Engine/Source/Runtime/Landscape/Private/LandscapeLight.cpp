@@ -28,6 +28,7 @@ LandscapeLight.cpp: Static lighting for LandscapeComponents
 #define LANDSCAPE_LIGHTMAP_UV_INDEX 1
 
 TMap<FIntPoint, FColor> FLandscapeStaticLightingMesh::LandscapeUpscaleHeightDataCache;
+TMap<FIntPoint, FColor> FLandscapeStaticLightingMesh::LandscapeUpscaleXYOffsetDataCache;
 
 /** A texture mapping for landscapes */
 /** Initialization constructor. */
@@ -219,7 +220,7 @@ namespace
 		);
 	}
 
-	void GetLODData(ULandscapeComponent* LandscapeComponent, int32 X, int32 Y, int32 HeightmapOffsetX, int32 HeightmapOffsetY, int32 LODValue, int32 HeightmapStride, FColor& OutHeight)
+	void GetLODData(ULandscapeComponent* LandscapeComponent, int32 X, int32 Y, int32 HeightmapOffsetX, int32 HeightmapOffsetY, int32 LODValue, int32 HeightmapStride, FColor& OutHeight, FColor& OutXYOffset)
 	{
 		int32 ComponentSize = ((LandscapeComponent->SubsectionSizeQuads + 1) * LandscapeComponent->NumSubsections) >> LODValue;
 		int32 LODHeightmapSizeX = LandscapeComponent->GetHeightmap()->Source.GetSizeX() >> LODValue;
@@ -239,6 +240,7 @@ namespace
 
 		FLandscapeComponentDataInterface DataInterface(LandscapeComponent, LODValue);
 		FColor* HeightMipData = DataInterface.GetRawHeightData();
+		FColor* XYOffsetMipData = DataInterface.GetRawXYOffsetData();
 
 		FColor H1 = HeightMipData[XI + YI * LODHeightmapSizeX];
 		FColor H2 = HeightMipData[FMath::Min(XI + 1, LODHeightmapSizeX - 1) + YI * LODHeightmapSizeX];
@@ -250,9 +252,22 @@ namespace
 		uint8 A = MultiLerp<uint8, float>(H1.A, H2.A, XF, H3.A, H4.A, XF, YF);
 
 		OutHeight = FColor((Height >> 8), Height & 255, B, A);
+
+		if (LandscapeComponent->XYOffsetmapTexture)
+		{
+			FColor X1 = XYOffsetMipData[XI + YI * LODHeightmapSizeX];
+			FColor X2 = XYOffsetMipData[FMath::Min(XI + 1, LODHeightmapSizeX - 1) + YI * LODHeightmapSizeX];
+			FColor X3 = XYOffsetMipData[XI + FMath::Min(YI + 1, LODHeightmapSizeY - 1) * LODHeightmapSizeX];
+			FColor X4 = XYOffsetMipData[FMath::Min(XI + 1, LODHeightmapSizeX - 1) + FMath::Min(YI + 1, LODHeightmapSizeY - 1) * LODHeightmapSizeX];
+
+			uint16 XComp = MultiLerp<uint16, float>((X1.R << 8) + X1.G, (X2.R << 8) + X2.G, XF, (X3.R << 8) + X3.G, (X4.R << 8) + X4.G, XF, YF);
+			uint16 YComp = MultiLerp<uint16, float>((X1.B << 8) + X1.A, (X2.B << 8) + X2.A, XF, (X3.B << 8) + X3.A, (X4.B << 8) + X4.A, XF, YF);
+
+			OutXYOffset = FColor((XComp >> 8), XComp & 255, YComp >> 8, YComp & 255);
+		}
 	}
 
-	void InternalUpscaling(FLandscapeComponentDataInterface& DataInterface, ULandscapeComponent* LandscapeComponent, int32 InLOD, int32 GeometryLOD, TArray<FColor>& CompHeightData)
+	void InternalUpscaling(FLandscapeComponentDataInterface& DataInterface, ULandscapeComponent* LandscapeComponent, int32 InLOD, int32 GeometryLOD, TArray<FColor>& CompHeightData, TArray<FColor>& CompXYOffsetData)
 	{
 		// Upscaling using Landscape LOD system 
 		ULandscapeInfo* const Info = LandscapeComponent->GetLandscapeInfo();
@@ -316,7 +331,9 @@ namespace
 			int32 HeightDataSize = HeightmapStride * LandscapeComponent->GetHeightmap()->Source.GetSizeY() >> InLOD;
 
 			CompHeightData.Empty(HeightDataSize);
+			CompXYOffsetData.Empty(HeightDataSize);
 			CompHeightData.AddZeroed(HeightDataSize);
+			CompXYOffsetData.AddZeroed(HeightDataSize);
 
 			// Update for only component region for performance
 			int32 ComponentSize = ((LandscapeComponent->SubsectionSizeQuads + 1) * LandscapeComponent->NumSubsections) >> InLOD;
@@ -329,10 +346,15 @@ namespace
 					IXY += ComponentBase * (ComponentSize - 1);
 
 					FColor* CachedHeight = FLandscapeStaticLightingMesh::LandscapeUpscaleHeightDataCache.Find(IXY);
+					FColor* CachedXYOffset = FLandscapeStaticLightingMesh::LandscapeUpscaleXYOffsetDataCache.Find(IXY);
 
 					if (CachedHeight)
 					{
 						CompHeightData[X + Y * HeightmapStride] = *CachedHeight;
+						if (CachedXYOffset)
+						{
+							CompXYOffsetData[X + Y * HeightmapStride] = *CachedXYOffset;
+						}
 					}
 					else
 					{
@@ -371,14 +393,15 @@ namespace
 						float MorphAlpha = FMath::Fractional(RealLOD);
 
 						FColor Height[2];
+						FColor XYOffset[2];
 						::GetLODData(LandscapeComponent, X, Y, DataInterface.HeightmapComponentOffsetX, DataInterface.HeightmapComponentOffsetY,
-							FMath::Min(MaxLOD, LODValue), HeightmapStride, Height[0]);
+							FMath::Min(MaxLOD, LODValue), HeightmapStride, Height[0], XYOffset[0]);
 
 						// Interpolation between two LOD
 						if ((RealLOD > InLOD) && (LODValue + 1 <= MaxLOD) && MorphAlpha != 0.f)
 						{
 							::GetLODData(LandscapeComponent, X, Y, DataInterface.HeightmapComponentOffsetX, DataInterface.HeightmapComponentOffsetY,
-								FMath::Min(MaxLOD, LODValue + 1), HeightmapStride, Height[1]);
+								FMath::Min(MaxLOD, LODValue + 1), HeightmapStride, Height[1], XYOffset[1]);
 
 							// Need interpolation
 							const uint16 Height0 = (Height[0].R << 8) + Height[0].G;
@@ -389,19 +412,41 @@ namespace
 								FColor((LerpHeight >> 8), LerpHeight & 255,
 								static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp<float>(Height[0].B, Height[1].B, MorphAlpha))),
 								static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp<float>(Height[0].A, Height[1].A, MorphAlpha))));
+							if (LandscapeComponent->XYOffsetmapTexture)
+							{
+								uint16 XComp0 = (XYOffset[0].R << 8) + XYOffset[0].G;
+								uint16 XComp1 = (XYOffset[1].R << 8) + XYOffset[1].G;
+								uint16 LerpXComp = static_cast<uint16>(FMath::RoundToInt32(FMath::Lerp<float>(XComp0, XComp1, MorphAlpha)));
+
+								uint16 YComp0 = (XYOffset[0].B << 8) + XYOffset[0].A;
+								uint16 YComp1 = (XYOffset[1].B << 8) + XYOffset[1].A;
+								uint16 LerpYComp = static_cast<uint16>(FMath::RoundToInt32(FMath::Lerp<float>(YComp0, YComp1, MorphAlpha)));
+
+								CompXYOffsetData[X + Y * HeightmapStride] =
+									FColor(LerpXComp >> 8, LerpXComp & 255, LerpYComp >> 8, LerpYComp & 255);
+							}
 						}
 						else
 						{
 							CompHeightData[X + Y * HeightmapStride] = Height[0];
+							CompXYOffsetData[X + Y * HeightmapStride] = XYOffset[0];
 						}
 
 						// Caching current calculated value
 						FLandscapeStaticLightingMesh::LandscapeUpscaleHeightDataCache.Add(IXY, CompHeightData[X + Y * HeightmapStride]);
+						if (LandscapeComponent->XYOffsetmapTexture)
+						{
+							FLandscapeStaticLightingMesh::LandscapeUpscaleHeightDataCache.Add(IXY, CompXYOffsetData[X + Y * HeightmapStride]);
+						}
 					}
 				}
 			}
 
 			DataInterface.SetRawHeightData(&CompHeightData[0]);
+			if (LandscapeComponent->XYOffsetmapTexture)
+			{
+				DataInterface.SetRawXYOffsetData(&CompXYOffsetData[0]);
+			}
 		}
 	}
 };
@@ -430,8 +475,9 @@ void FLandscapeStaticLightingMesh::GetHeightmapData(int32 InLOD, int32 GeometryL
 	{
 		// Data array for upscaling case
 		TArray<FColor> CompHeightData;
+		TArray<FColor> CompXYOffsetData;
 		FLandscapeComponentDataInterface DataInterface(LandscapeComponent, InLOD);
-		::InternalUpscaling(DataInterface, LandscapeComponent, InLOD, GeometryLOD, CompHeightData);
+		::InternalUpscaling(DataInterface, LandscapeComponent, InLOD, GeometryLOD, CompHeightData, CompXYOffsetData);
 
 		TArray<uint16> RenderedWPOData;
 		if (bUseRenderedWPO)
@@ -495,9 +541,10 @@ void FLandscapeStaticLightingMesh::GetHeightmapData(int32 InLOD, int32 GeometryL
 			{
 				// Data array for upscaling case
 				TArray<FColor> CompHeightData;
+				TArray<FColor> CompXYOffsetData;
 				int32 NeighborGeometricLOD = ::GetLightingLOD(Neighbor);
 				FLandscapeComponentDataInterface DataInterface(Neighbor, InLOD);
-				::InternalUpscaling(DataInterface, Neighbor, InLOD, NeighborGeometricLOD, CompHeightData);
+				::InternalUpscaling(DataInterface, Neighbor, InLOD, NeighborGeometricLOD, CompHeightData, CompXYOffsetData);
 
 				TArray<uint16> RenderedWPOData;
 				if (bUseRenderedWPO)

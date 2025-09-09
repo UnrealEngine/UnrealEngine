@@ -288,14 +288,19 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 		VertexNormals = new FVector[NumVertsX*NumVertsY];
 		FMemory::Memzero(VertexNormals, NumVertsX*NumVertsY * sizeof(FVector));
 
+		// Need to consider XYOffset for XY displacemented map
+		FVector2D* XYOffsets = new FVector2D[NumVertsX*NumVertsY];
+		FMemory::Memzero(XYOffsets, NumVertsX*NumVertsY * sizeof(FVector2D));
+		GetXYOffsetDataFast(X1, Y1, X2, Y2, XYOffsets, 0);
+
 		for (int32 Y = 0; Y < NumVertsY - 1; Y++)
 		{
 			for (int32 X = 0; X < NumVertsX - 1; X++)
 			{
-				FVector Vert00 = FVector(0.0f, 0.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 0) + InStride*(Y + 0)])) * DrawScale;
-				FVector Vert01 = FVector(0.0f, 1.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 0) + InStride*(Y + 1)])) * DrawScale;
-				FVector Vert10 = FVector(1.0f, 0.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 1) + InStride*(Y + 0)])) * DrawScale;
-				FVector Vert11 = FVector(1.0f, 1.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 1) + InStride*(Y + 1)])) * DrawScale;
+				FVector Vert00 = FVector(XYOffsets[(X + 0) + NumVertsX*(Y + 0)].X + 0.0f, XYOffsets[(X + 0) + NumVertsX*(Y + 0)].Y + 0.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 0) + InStride*(Y + 0)])) * DrawScale;
+				FVector Vert01 = FVector(XYOffsets[(X + 0) + NumVertsX*(Y + 0)].X + 0.0f, XYOffsets[(X + 0) + NumVertsX*(Y + 0)].Y + 1.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 0) + InStride*(Y + 1)])) * DrawScale;
+				FVector Vert10 = FVector(XYOffsets[(X + 0) + NumVertsX*(Y + 0)].X + 1.0f, XYOffsets[(X + 0) + NumVertsX*(Y + 0)].Y + 0.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 1) + InStride*(Y + 0)])) * DrawScale;
+				FVector Vert11 = FVector(XYOffsets[(X + 0) + NumVertsX*(Y + 0)].X + 1.0f, XYOffsets[(X + 0) + NumVertsX*(Y + 0)].Y + 1.0f, LandscapeDataAccess::GetLocalHeight(InData[(X + 1) + InStride*(Y + 1)])) * DrawScale;
 
 				FVector FaceNormal1 = ((Vert00 - Vert10) ^ (Vert10 - Vert11)).GetSafeNormal();
 				FVector FaceNormal2 = ((Vert11 - Vert01) ^ (Vert01 - Vert00)).GetSafeNormal();
@@ -307,6 +312,8 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 				VertexNormals[(X + 1 + NumVertsX*(Y + 1))] += FaceNormal1 + FaceNormal2;
 			}
 		}
+
+		delete[] XYOffsets;
 	}
 
 	for (int32 ComponentIndexY = ComponentIndexY1; ComponentIndexY <= ComponentIndexY2; ComponentIndexY++)
@@ -331,11 +338,19 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 			}
 
 			UTexture2D* Heightmap = InHeightmap != nullptr ? InHeightmap : Component->GetHeightmap(GetEditLayer());
+			UTexture2D* XYOffsetmapTexture = InXYOffsetmapTexture != nullptr ? InXYOffsetmapTexture : ToRawPtr(Component->XYOffsetmapTexture);
 
 			Component->Modify(GetShouldDirtyPackage());
 
 			FLandscapeTextureDataInfo* TexDataInfo = GetTextureDataInfo(Heightmap);
 			FColor* HeightmapTextureData = (FColor*)TexDataInfo->GetMipData(0);
+
+			FColor* XYOffsetMipData = nullptr;
+			if (XYOffsetmapTexture)
+			{
+				FLandscapeTextureDataInfo* XYTexDataInfo = GetTextureDataInfo(XYOffsetmapTexture);
+				XYOffsetMipData = (FColor*)XYTexDataInfo->GetMipData(Component->CollisionMipLevel);
+			}
 
 			// Find the texture data corresponding to this vertex
 			int32 SizeU = Heightmap->Source.GetSizeX();
@@ -448,9 +463,133 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 	}
 }
 
-// Deprecated
+//
+// RecalculateNormals - Regenerate normals for the entire landscape. Called after modifying DrawScale3D.
+//
 void FLandscapeEditDataInterface::RecalculateNormals()
 {
+	if (!LandscapeInfo) return;
+
+	// we should only ever be calculating normals on the final runtime layer.
+	// if this gets hit, then we are wasting time calculating them on edit layers.
+	ensure(!GetEditLayer().IsValid());
+
+	// Recalculate normals for each component in turn
+	for( auto It = LandscapeInfo->XYtoComponentMap.CreateIterator(); It; ++It )
+	{
+		ULandscapeComponent* Component = It.Value();
+
+		// one extra row of vertex either side of the component
+		int32 X1 = Component->GetSectionBase().X-1;
+		int32 Y1 = Component->GetSectionBase().Y-1;
+		int32 X2 = Component->GetSectionBase().X+ComponentSizeQuads+1;
+		int32 Y2 = Component->GetSectionBase().Y+ComponentSizeQuads+1;
+		const int32 OriginalX1 = X1;
+		const int32 OriginalY1 = Y1;
+		const int32 OriginalX2 = X2;
+		const int32 OriginalY2 = Y2;
+		int32 Stride = ComponentSizeQuads+3; 
+		int32 StrideSquared = FMath::Square(Stride);
+
+		uint16* HeightData = new uint16[StrideSquared];
+		FVector* VertexNormals = new FVector[StrideSquared];
+		FMemory::Memzero(VertexNormals, StrideSquared * sizeof(FVector));
+		FVector2D* XYOffsets = new FVector2D[StrideSquared];
+		FMemory::Memzero(XYOffsets, StrideSquared * sizeof(FVector2D));
+
+		// Get XY offset
+		GetXYOffsetDataFast(X1,Y1,X2,Y2,XYOffsets,0);
+		check(X1 == OriginalX1 && Y1 == OriginalY1 && X2 == OriginalX2 && Y2 == OriginalY2);	// because we're querying within an existing component, we assume the data should always exist
+
+		// Get the vertex positions for entire quad
+		GetHeightData(X1,Y1,X2,Y2,HeightData,0);
+		check(X1 == OriginalX1 && Y1 == OriginalY1 && X2 == OriginalX2 && Y2 == OriginalY2);	// because we're querying within an existing component, we assume the data should always exist
+
+		// Contribute face normals for all triangles contributing to this components' normals
+		for( int32 Y=0;Y<Stride-1;Y++ )
+		{
+			for( int32 X=0;X<Stride-1;X++ )
+			{
+				FVector Vert00 = FVector(XYOffsets[(X + 0) + Stride * (Y + 0)].X + 0.0f, XYOffsets[(X + 0) + Stride * (Y + 0)].Y + 0.0f, LandscapeDataAccess::GetLocalHeight(HeightData[(X + 0) + Stride * (Y + 0)])) * DrawScale;
+				FVector Vert01 = FVector(XYOffsets[(X + 0) + Stride * (Y + 0)].X + 0.0f, XYOffsets[(X + 0) + Stride * (Y + 0)].Y + 1.0f, LandscapeDataAccess::GetLocalHeight(HeightData[(X + 0) + Stride * (Y + 1)])) * DrawScale;
+				FVector Vert10 = FVector(XYOffsets[(X + 0) + Stride * (Y + 0)].X + 1.0f, XYOffsets[(X + 0) + Stride * (Y + 0)].Y + 0.0f, LandscapeDataAccess::GetLocalHeight(HeightData[(X + 1) + Stride * (Y + 0)])) * DrawScale;
+				FVector Vert11 = FVector(XYOffsets[(X + 0) + Stride * (Y + 0)].X + 1.0f, XYOffsets[(X + 0) + Stride * (Y + 0)].Y + 1.0f, LandscapeDataAccess::GetLocalHeight(HeightData[(X + 1) + Stride * (Y + 1)])) * DrawScale;
+
+				FVector FaceNormal1 = ((Vert00-Vert10) ^ (Vert10-Vert11)).GetSafeNormal();
+				FVector FaceNormal2 = ((Vert11-Vert01) ^ (Vert01-Vert00)).GetSafeNormal(); 
+
+				// contribute to the vertex normals.
+				VertexNormals[(X+1 + Stride*(Y+0))] += FaceNormal1;
+				VertexNormals[(X+0 + Stride*(Y+1))] += FaceNormal2;
+				VertexNormals[(X+0 + Stride*(Y+0))] += FaceNormal1 + FaceNormal2;
+				VertexNormals[(X+1 + Stride*(Y+1))] += FaceNormal1 + FaceNormal2;
+			}
+		}
+
+		// Find the texture data corresponding to this vertex
+		UTexture2D* EditHeightmap = Component->GetHeightmap(GetEditLayer());
+		int32 SizeU = EditHeightmap->Source.GetSizeX();
+		int32 SizeV = EditHeightmap->Source.GetSizeY();
+		int32 HeightmapOffsetX = static_cast<int32>(Component->HeightmapScaleBias.Z * SizeU);
+		int32 HeightmapOffsetY = static_cast<int32>(Component->HeightmapScaleBias.W * SizeV);
+
+		FLandscapeTextureDataInfo* TexDataInfo = GetTextureDataInfo(EditHeightmap);
+		FColor* HeightmapTextureData = (FColor*)TexDataInfo->GetMipData(0);
+
+		// Apply vertex normals to the component
+		for( int32 SubIndexY=0;SubIndexY<Component->NumSubsections;SubIndexY++ )
+		{
+			for( int32 SubIndexX=0;SubIndexX<Component->NumSubsections;SubIndexX++ )
+			{
+				for( int32 SubY=0;SubY<=SubsectionSizeQuads;SubY++ )
+				{
+					for( int32 SubX=0;SubX<=SubsectionSizeQuads;SubX++ )
+					{
+						// Read from local VertexNormals cache which doesn't have duplicated values.
+						const int32 ReadX = (SubsectionSizeQuads) * SubIndexX + SubX;
+						const int32 ReadY = (SubsectionSizeQuads) * SubIndexY + SubY;
+						const int32 ReadIndex = (ReadX + 1) + (ReadY + 1) * Stride;
+						checkSlow(ReadIndex < StrideSquared);
+						const FVector Normal = VertexNormals[ReadIndex].GetSafeNormal();
+
+						// Write to (shared) Heightmap texture which has duplicated values on subsection and section borders.
+						const int32 WriteX = HeightmapOffsetX + (SubsectionSizeQuads + 1) * SubIndexX + SubX;
+						const int32 WriteY = HeightmapOffsetY + (SubsectionSizeQuads + 1) * SubIndexY + SubY;
+						const int32 WriteIndex = WriteX + WriteY * SizeU;
+						FColor& TexData = HeightmapTextureData[WriteIndex];
+
+						// Update the channels containing the normals
+						TexData.B = static_cast<uint8>(FMath::RoundToInt32( 127.5f * (Normal.X + 1.0f) ));
+						TexData.A = static_cast<uint8>(FMath::RoundToInt32( 127.5f * (Normal.Y + 1.0f) ));
+					}
+				}
+			}
+		}
+
+		delete[] XYOffsets;
+		delete[] HeightData;
+		delete[] VertexNormals;
+
+		// Record the areas of the texture we need to re-upload
+		int32 TexX1 = HeightmapOffsetX;
+		int32 TexY1 = HeightmapOffsetY;
+		int32 TexX2 = HeightmapOffsetX + (SubsectionSizeQuads+1) * Component->NumSubsections - 1;
+		int32 TexY2 = HeightmapOffsetY + (SubsectionSizeQuads+1) * Component->NumSubsections - 1;
+		TexDataInfo->AddMipUpdateRegion(0,TexX1,TexY1,TexX2,TexY2);
+
+		// Work out how many mips should be calculated directly from one component's data.
+		// The remaining mips are calculated on a per texture basis.
+		// eg if subsection is 7x7 quads, we need one 3 mips total: (8x8, 4x4, 2x2 verts)
+		int32 BaseNumMips = FMath::CeilLogTwo(SubsectionSizeQuads+1);
+		TArray<FColor*> MipData;
+		MipData.AddUninitialized(BaseNumMips);
+		MipData[0] = HeightmapTextureData;
+		for( int32 MipIdx=1;MipIdx<BaseNumMips;MipIdx++ )
+		{
+			MipData[MipIdx] = (FColor*)TexDataInfo->GetMipData(MipIdx);
+		}
+		Component->GenerateHeightmapMips( MipData, 0, 0, ComponentSizeQuads, ComponentSizeQuads, TexDataInfo );
+	}
 }
 
 template<typename TStoreData>
@@ -4460,39 +4599,790 @@ void FLandscapeEditDataInterface::SetEditToolTextureData(int32 X1, int32 Y1, int
 	}
 }
 
-// Deprecated
+template<typename T>
+void FLandscapeEditDataInterface::SetXYOffsetDataTempl(int32 X1, int32 Y1, int32 X2, int32 Y2, const T* Data, int32 Stride)
+{
+	if( Stride==0 )
+	{
+		Stride = (1+X2-X1);
+	}
+
+	check(ComponentSizeQuads > 0);
+	// Find component range for this block of data
+	int32 ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2;
+	ALandscape::CalcComponentIndicesNoOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
+
+	const FColor DefaultValue(128, 0, 128, 0);
+
+	for( int32 ComponentIndexY=ComponentIndexY1;ComponentIndexY<=ComponentIndexY2;ComponentIndexY++ )
+	{
+		for( int32 ComponentIndexX=ComponentIndexX1;ComponentIndexX<=ComponentIndexX2;ComponentIndexX++ )
+		{	
+			FIntPoint ComponentKey(ComponentIndexX,ComponentIndexY);
+			ULandscapeComponent* Component = LandscapeInfo->XYtoComponentMap.FindRef(ComponentKey);
+
+			UTexture2D* XYOffsetTexture = NULL;
+			if( Component==NULL)
+			{
+				continue;
+			}
+			else
+			{
+				if (Component->XYOffsetmapTexture == NULL)
+				{
+					Component->Modify(GetShouldDirtyPackage());
+					//FlushRenderingCommands();
+					// Construct Texture...
+					int32 WeightmapSize = (Component->SubsectionSizeQuads+1) * Component->NumSubsections;
+					XYOffsetTexture = Component->GetLandscapeProxy()->CreateLandscapeTexture(WeightmapSize, WeightmapSize, TEXTUREGROUP_Terrain_Weightmap, TSF_BGRA8);
+					// Alloc dummy mips
+					const bool bClear = true;
+					ULandscapeComponent::CreateEmptyTextureMips(XYOffsetTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Unknown, bClear);
+
+					// TODO: we flag somewhere that we need to use XYOffset Factory, so we can recompute shaders based on this change
+
+					XYOffsetTexture->PostEditChange();
+
+					//FlushRenderingCommands();
+					SetTextureValue(XYOffsetTexture, DefaultValue);
+					FLandscapeTextureDataInfo* TexDataInfo = GetTextureDataInfo(XYOffsetTexture);
+					int32 NumMips = XYOffsetTexture->Source.GetNumMips();
+					TArray<FColor*> TextureMipData;
+					TextureMipData.AddUninitialized(NumMips);
+					for( int32 MipIdx=0;MipIdx<NumMips;MipIdx++ )
+					{
+						TextureMipData[MipIdx] = (FColor*)TexDataInfo->GetMipData(MipIdx);
+					}
+					ULandscapeComponent::UpdateWeightmapMips(ComponentNumSubsections, SubsectionSizeQuads, XYOffsetTexture, TextureMipData, 0, 0, MAX_int32, MAX_int32, TexDataInfo);
+
+					Component->XYOffsetmapTexture = XYOffsetTexture;
+					FComponentReregisterContext ReregisterContext(Component);
+				}
+				else
+				{
+					XYOffsetTexture = Component->XYOffsetmapTexture;
+				}
+			}
+
+			FLandscapeTextureDataInfo* TexDataInfo = GetTextureDataInfo(XYOffsetTexture);
+			FColor* XYOffsetTextureData = (FColor*)TexDataInfo->GetMipData(0);
+
+			// Find the texture data corresponding to this vertex
+			int32 SizeU = XYOffsetTexture->Source.GetSizeX();
+			int32 SizeV = XYOffsetTexture->Source.GetSizeY();
+			int32 WeightmapOffsetX = static_cast<int32>(Component->WeightmapScaleBias.Z * SizeU);
+			int32 WeightmapOffsetY = static_cast<int32>(Component->WeightmapScaleBias.W * SizeV);
+
+			// Find coordinates of box that lies inside component
+			int32 ComponentX1 = FMath::Clamp<int32>(X1-ComponentIndexX*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentY1 = FMath::Clamp<int32>(Y1-ComponentIndexY*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentX2 = FMath::Clamp<int32>(X2-ComponentIndexX*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentY2 = FMath::Clamp<int32>(Y2-ComponentIndexY*ComponentSizeQuads, 0, ComponentSizeQuads);
+
+			// Find subsection range for this box
+			int32 SubIndexX1 = FMath::Clamp<int32>((ComponentX1-1) / SubsectionSizeQuads,0,ComponentNumSubsections-1);	// -1 because we need to pick up vertices shared between subsections
+			int32 SubIndexY1 = FMath::Clamp<int32>((ComponentY1-1) / SubsectionSizeQuads,0,ComponentNumSubsections-1);
+			int32 SubIndexX2 = FMath::Clamp<int32>(ComponentX2 / SubsectionSizeQuads,0,ComponentNumSubsections-1);
+			int32 SubIndexY2 = FMath::Clamp<int32>(ComponentY2 / SubsectionSizeQuads,0,ComponentNumSubsections-1);
+
+			for( int32 SubIndexY=SubIndexY1;SubIndexY<=SubIndexY2;SubIndexY++ )
+			{
+				for( int32 SubIndexX=SubIndexX1;SubIndexX<=SubIndexX2;SubIndexX++ )
+				{
+					// Find coordinates of box that lies inside subsection
+					int32 SubX1 = FMath::Clamp<int32>(ComponentX1-SubsectionSizeQuads*SubIndexX, 0, SubsectionSizeQuads);
+					int32 SubY1 = FMath::Clamp<int32>(ComponentY1-SubsectionSizeQuads*SubIndexY, 0, SubsectionSizeQuads);
+					int32 SubX2 = FMath::Clamp<int32>(ComponentX2-SubsectionSizeQuads*SubIndexX, 0, SubsectionSizeQuads);
+					int32 SubY2 = FMath::Clamp<int32>(ComponentY2-SubsectionSizeQuads*SubIndexY, 0, SubsectionSizeQuads);
+
+					// Update texture data for the box that lies inside subsection
+					for( int32 SubY=SubY1;SubY<=SubY2;SubY++ )
+					{
+						for( int32 SubX=SubX1;SubX<=SubX2;SubX++ )
+						{
+							int32 LandscapeX = SubIndexX*SubsectionSizeQuads + ComponentIndexX*ComponentSizeQuads + SubX;
+							int32 LandscapeY = SubIndexY*SubsectionSizeQuads + ComponentIndexY*ComponentSizeQuads + SubY;
+							checkSlow( LandscapeX >= X1 && LandscapeX <= X2 );
+							checkSlow( LandscapeY >= Y1 && LandscapeY <= Y2 );
+
+							// Find the input data corresponding to this vertex
+							int32 DataIndex = (LandscapeX-X1) + Stride * (LandscapeY-Y1);
+							const T& Value = Data[DataIndex];
+
+							int32 TexX = WeightmapOffsetX + (SubsectionSizeQuads+1) * SubIndexX + SubX;
+							int32 TexY = WeightmapOffsetY + (SubsectionSizeQuads+1) * SubIndexY + SubY;
+							FColor& TexData = XYOffsetTextureData[ TexX + TexY * SizeU ];
+
+							uint16 XOffset = FMath::Clamp<uint16>(static_cast<uint16>(Value.X * LANDSCAPE_INV_XYOFFSET_SCALE + 32768.0), 0, 65535);
+							uint16 YOffset = FMath::Clamp<uint16>(static_cast<uint16>(Value.Y * LANDSCAPE_INV_XYOFFSET_SCALE + 32768.0), 0, 65535);
+
+							TexData.R = XOffset >> 8;
+							TexData.G = XOffset & 255;
+							TexData.B = YOffset >> 8;
+							TexData.A = YOffset & 255;
+						}
+					}
+
+					// Record the areas of the texture we need to re-upload
+					int32 TexX1 = WeightmapOffsetX + (SubsectionSizeQuads+1) * SubIndexX + SubX1;
+					int32 TexY1 = WeightmapOffsetY + (SubsectionSizeQuads+1) * SubIndexY + SubY1;
+					int32 TexX2 = WeightmapOffsetX + (SubsectionSizeQuads+1) * SubIndexX + SubX2;
+					int32 TexY2 = WeightmapOffsetY + (SubsectionSizeQuads+1) * SubIndexY + SubY2;
+					TexDataInfo->AddMipUpdateRegion(0,TexX1,TexY1,TexX2,TexY2);
+				}
+			}
+
+			// Update mipmaps
+			int32 NumMips = XYOffsetTexture->Source.GetNumMips();
+			TArray<FColor*> TextureMipData;
+			TextureMipData.AddUninitialized(NumMips);
+			for( int32 MipIdx=0;MipIdx<NumMips;MipIdx++ )
+			{
+				TextureMipData[MipIdx] = (FColor*)TexDataInfo->GetMipData(MipIdx);
+			}
+			ULandscapeComponent::UpdateWeightmapMips(ComponentNumSubsections, SubsectionSizeQuads, XYOffsetTexture, TextureMipData, ComponentX1, ComponentY1, ComponentX2, ComponentY2, TexDataInfo);
+		}
+	}
+}
+
 void FLandscapeEditDataInterface::SetXYOffsetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const FVector2D* Data, int32 Stride)
 {
+	SetXYOffsetDataTempl<FVector2D>(X1, Y1, X2, Y2, Data, Stride);
 }
 
-// Deprecated
 void FLandscapeEditDataInterface::SetXYOffsetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const FVector* Data, int32 Stride)
 {
+	SetXYOffsetDataTempl<FVector>(X1, Y1, X2, Y2, Data, Stride);
 }
 
-// Deprecated
 FVector2D FLandscapeEditDataInterface::GetXYOffsetmapData(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData/* = NULL*/)
 {
-	return FVector2D();
+	check(Component);
+	if (!TextureData && Component->XYOffsetmapTexture)
+	{
+		FLandscapeTextureDataInfo* TexDataInfo = GetTextureDataInfo(Component->XYOffsetmapTexture);
+		TextureData = (FColor*)TexDataInfo->GetMipData(0);	
+	}
+
+	if (TextureData)
+	{
+		int32 SizeU = Component->NumSubsections * (Component->SubsectionSizeQuads + 1);
+		int32 SizeV = Component->NumSubsections * (Component->SubsectionSizeQuads + 1);
+
+		int32 TexX = TexU;
+		int32 TexY = TexV;
+		FColor& TexData = TextureData[ TexX + TexY * SizeU ];
+		return FVector2D(((TexData.R * 256.0 + TexData.G) - 32768.0) * LANDSCAPE_XYOFFSET_SCALE, ((TexData.B * 256.0 + TexData.A) - 32768.0) * LANDSCAPE_XYOFFSET_SCALE );
+	}
+	return FVector2D::ZeroVector;
 }
 
-// Deprecated
+// XYOffset Interpolation version
+template<typename TStoreData>
+void FLandscapeEditDataInterface::GetXYOffsetDataTempl(int32& ValidX1, int32& ValidY1, int32& ValidX2, int32& ValidY2, TStoreData& StoreData)
+{
+	// Copy variables
+	int32 X1 = ValidX1, X2 = ValidX2, Y1 = ValidY1, Y2 = ValidY2;
+	ValidX1 = INT_MAX; ValidX2 = INT_MIN; ValidY1 = INT_MAX; ValidY2 = INT_MIN;
+
+	int32 ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2;
+	ALandscape::CalcComponentIndicesNoOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
+
+	int32 ComponentSizeX = ComponentIndexX2 - ComponentIndexX1 + 1;
+	int32 ComponentSizeY = ComponentIndexY2 - ComponentIndexY1 + 1;
+
+	// Neighbor Components
+	ULandscapeComponent* BorderComponent[4] = { 0, 0, 0, 0 };
+	ULandscapeComponent* CornerComponent[4] = { 0, 0, 0, 0 };
+	bool NoBorderX1 = false, NoBorderX2 = false;
+	TArray<bool> NoBorderY1, NoBorderY2, ComponentDataExist;
+	TArray<ULandscapeComponent*> BorderComponentY1, BorderComponentY2;
+	ComponentDataExist.Empty(ComponentSizeX*ComponentSizeY);
+	ComponentDataExist.AddZeroed(ComponentSizeX*ComponentSizeY);
+	bool bHasMissingValue = false;
+
+	FLandscapeTextureDataInfo* NeighborTexDataInfo[4] = { 0, 0, 0, 0 };
+	FColor* NeighborXYOffsetmapTextureData[4] = { 0, 0, 0, 0 };
+	FVector2D CornerValues[4] = { FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector };
+
+	int32 EdgeCoord = (SubsectionSizeQuads + 1) * ComponentNumSubsections - 1; //ComponentSizeQuads;
+
+	TArray<FColor> EmptyXYOffset;
+	int32 XYOffsetSize = (LandscapeInfo->SubsectionSizeQuads + 1) * LandscapeInfo->ComponentNumSubsections;
+	XYOffsetSize = XYOffsetSize * XYOffsetSize;
+	EmptyXYOffset.Empty(XYOffsetSize);
+	for (int32 i = 0; i < XYOffsetSize; ++i)
+	{
+		EmptyXYOffset.Add(FColor(128, 0, 128, 0));
+	}
+
+	// initial loop....
+	for (int32 ComponentIndexY = ComponentIndexY1; ComponentIndexY <= ComponentIndexY2; ComponentIndexY++)
+	{
+		NoBorderX1 = false;
+		NoBorderX2 = false;
+		BorderComponent[0] = BorderComponent[1] = NULL;
+		for (int32 ComponentIndexX = ComponentIndexX1; ComponentIndexX <= ComponentIndexX2; ComponentIndexX++)
+		{
+			BorderComponent[2] = BorderComponent[3] = NULL;
+			int32 ComponentIndexXY = ComponentSizeX*(ComponentIndexY - ComponentIndexY1) + ComponentIndexX - ComponentIndexX1;
+			int32 ComponentIndexXX = ComponentIndexX - ComponentIndexX1;
+			int32 ComponentIndexYY = ComponentIndexY - ComponentIndexY1;
+			ComponentDataExist[ComponentIndexXY] = false;
+			ULandscapeComponent* Component = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, ComponentIndexY));
+
+			FLandscapeTextureDataInfo* TexDataInfo = NULL;
+			FColor* XYOffsetmapTextureData = NULL;
+			uint8 CornerSet = 0;
+			bool ExistLeft = ComponentIndexXX > 0 && ComponentDataExist[ComponentIndexXX - 1 + ComponentIndexYY * ComponentSizeX];
+			bool ExistUp = ComponentIndexYY > 0 && ComponentDataExist[ComponentIndexXX + (ComponentIndexYY - 1) * ComponentSizeX];
+
+			if (Component)
+			{
+				if (Component->XYOffsetmapTexture)
+				{
+					TexDataInfo = GetTextureDataInfo(Component->XYOffsetmapTexture);
+					XYOffsetmapTextureData = (FColor*)TexDataInfo->GetMipData(0);
+				}
+				else
+				{
+					XYOffsetmapTextureData = EmptyXYOffset.GetData();
+				}
+				ComponentDataExist[ComponentIndexXY] = true;
+				// Update valid region
+				ValidX1 = FMath::Min<int32>(Component->GetSectionBase().X, ValidX1);
+				ValidX2 = FMath::Max<int32>(Component->GetSectionBase().X + ComponentSizeQuads, ValidX2);
+				ValidY1 = FMath::Min<int32>(Component->GetSectionBase().Y, ValidY1);
+				ValidY2 = FMath::Max<int32>(Component->GetSectionBase().Y + ComponentSizeQuads, ValidY2);
+			}
+			else
+			{
+				if (!bHasMissingValue)
+				{
+					NoBorderY1.Empty(ComponentSizeX);
+					NoBorderY2.Empty(ComponentSizeX);
+					NoBorderY1.AddZeroed(ComponentSizeX);
+					NoBorderY2.AddZeroed(ComponentSizeX);
+					BorderComponentY1.Empty(ComponentSizeX);
+					BorderComponentY2.Empty(ComponentSizeX);
+					BorderComponentY1.AddZeroed(ComponentSizeX);
+					BorderComponentY2.AddZeroed(ComponentSizeX);
+					bHasMissingValue = true;
+				}
+
+				// Search for neighbor component for interpolation
+				bool bShouldSearchX = (BorderComponent[1] && BorderComponent[1]->GetSectionBase().X / ComponentSizeQuads <= ComponentIndexX);
+				bool bShouldSearchY = (BorderComponentY2[ComponentIndexXX] && BorderComponentY2[ComponentIndexXX]->GetSectionBase().Y / ComponentSizeQuads <= ComponentIndexY);
+				// Search for left-closest component
+				if (bShouldSearchX || (!NoBorderX1 && !BorderComponent[0]))
+				{
+					NoBorderX1 = true;
+					for (int32 X = ComponentIndexX - 1; X >= ComponentIndexX1; X--)
+					{
+						BorderComponent[0] = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(X, ComponentIndexY));
+						if (BorderComponent[0])
+						{
+							NoBorderX1 = false;
+							if (BorderComponent[0]->XYOffsetmapTexture)
+							{
+								NeighborTexDataInfo[0] = GetTextureDataInfo(BorderComponent[0]->XYOffsetmapTexture);
+								NeighborXYOffsetmapTextureData[0] = (FColor*)NeighborTexDataInfo[0]->GetMipData(0);
+							}
+							else
+							{
+								NeighborXYOffsetmapTextureData[0] = EmptyXYOffset.GetData();
+							}
+							break;
+						}
+					}
+				}
+				// Search for right-closest component
+				if (bShouldSearchX || (!NoBorderX2 && !BorderComponent[1]))
+				{
+					NoBorderX2 = true;
+					for (int32 X = ComponentIndexX + 1; X <= ComponentIndexX2; X++)
+					{
+						BorderComponent[1] = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(X, ComponentIndexY));
+						if (BorderComponent[1])
+						{
+							NoBorderX2 = false;
+							if (BorderComponent[1]->XYOffsetmapTexture)
+							{
+								NeighborTexDataInfo[1] = GetTextureDataInfo(BorderComponent[1]->XYOffsetmapTexture);
+								NeighborXYOffsetmapTextureData[1] = (FColor*)NeighborTexDataInfo[1]->GetMipData(0);
+							}
+							else
+							{
+								NeighborXYOffsetmapTextureData[1] = EmptyXYOffset.GetData();
+							}
+							break;
+						}
+					}
+				}
+				// Search for up-closest component
+				if (bShouldSearchY || (!NoBorderY1[ComponentIndexXX] && !BorderComponentY1[ComponentIndexXX]))
+				{
+					NoBorderY1[ComponentIndexXX] = true;
+					for (int32 Y = ComponentIndexY - 1; Y >= ComponentIndexY1; Y--)
+					{
+						BorderComponentY1[ComponentIndexXX] = BorderComponent[2] = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, Y));
+						if (BorderComponent[2])
+						{
+							NoBorderY1[ComponentIndexXX] = false;
+							if (BorderComponent[2]->XYOffsetmapTexture)
+							{
+								NeighborTexDataInfo[2] = GetTextureDataInfo(BorderComponent[2]->XYOffsetmapTexture);
+								NeighborXYOffsetmapTextureData[2] = (FColor*)NeighborTexDataInfo[2]->GetMipData(0);
+							}
+							else
+							{
+								NeighborXYOffsetmapTextureData[2] = EmptyXYOffset.GetData();
+							}
+							break;
+						}
+					}
+				}
+				else
+				{
+					BorderComponent[2] = BorderComponentY1[ComponentIndexXX];
+					if (BorderComponent[2])
+					{
+						if (BorderComponent[2]->XYOffsetmapTexture)
+						{
+							NeighborTexDataInfo[2] = GetTextureDataInfo(BorderComponent[2]->XYOffsetmapTexture);
+							NeighborXYOffsetmapTextureData[2] = (FColor*)NeighborTexDataInfo[2]->GetMipData(0);
+						}
+						else
+						{
+							NeighborXYOffsetmapTextureData[2] = EmptyXYOffset.GetData();
+						}
+
+					}
+				}
+				// Search for bottom-closest component
+				if (bShouldSearchY || (!NoBorderY2[ComponentIndexXX] && !BorderComponentY2[ComponentIndexXX]))
+				{
+					NoBorderY2[ComponentIndexXX] = true;
+					for (int32 Y = ComponentIndexY + 1; Y <= ComponentIndexY2; Y++)
+					{
+						BorderComponentY2[ComponentIndexXX] = BorderComponent[3] = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, Y));
+						if (BorderComponent[3])
+						{
+							NoBorderY2[ComponentIndexXX] = false;
+							if (BorderComponent[3]->XYOffsetmapTexture)
+							{
+								NeighborTexDataInfo[3] = GetTextureDataInfo(BorderComponent[3]->XYOffsetmapTexture);
+								NeighborXYOffsetmapTextureData[3] = (FColor*)NeighborTexDataInfo[3]->GetMipData(0);
+							}
+							else
+							{
+								NeighborXYOffsetmapTextureData[3] = EmptyXYOffset.GetData();
+							}
+							break;
+						}
+					}
+				}
+				else
+				{
+					BorderComponent[3] = BorderComponentY2[ComponentIndexXX];
+					if (BorderComponent[3])
+					{
+						if (BorderComponent[3]->XYOffsetmapTexture)
+						{
+							NeighborTexDataInfo[3] = GetTextureDataInfo(BorderComponent[3]->XYOffsetmapTexture);
+							NeighborXYOffsetmapTextureData[3] = (FColor*)NeighborTexDataInfo[3]->GetMipData(0);
+						}
+						else
+						{
+							NeighborXYOffsetmapTextureData[3] = EmptyXYOffset.GetData();
+						}
+					}
+				}
+
+				CornerComponent[0] = ComponentIndexX >= ComponentIndexX1 && ComponentIndexY >= ComponentIndexY1 ?
+					LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint((ComponentIndexX - 1), (ComponentIndexY - 1))) : NULL;
+				CornerComponent[1] = ComponentIndexX <= ComponentIndexX2 && ComponentIndexY >= ComponentIndexY1 ?
+					LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint((ComponentIndexX + 1), (ComponentIndexY - 1))) : NULL;
+				CornerComponent[2] = ComponentIndexX >= ComponentIndexX1 && ComponentIndexY <= ComponentIndexY2 ?
+					LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint((ComponentIndexX - 1), (ComponentIndexY + 1))) : NULL;
+				CornerComponent[3] = ComponentIndexX <= ComponentIndexX2 && ComponentIndexY <= ComponentIndexY2 ?
+					LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint((ComponentIndexX + 1), (ComponentIndexY + 1))) : NULL;
+
+				if (CornerComponent[0])
+				{
+					CornerSet |= 1;
+					CornerValues[0] = GetXYOffsetmapData(CornerComponent[0], EdgeCoord, EdgeCoord);
+				}
+				else if ((ExistLeft || ExistUp) && X1 <= ComponentIndexX*ComponentSizeQuads && Y1 <= ComponentIndexY*ComponentSizeQuads)
+				{
+					CornerSet |= 1;
+					CornerValues[0] = FVector2D(StoreData.Load(ComponentIndexX*ComponentSizeQuads, ComponentIndexY*ComponentSizeQuads));
+				}
+				else if (BorderComponent[0])
+				{
+					CornerSet |= 1;
+					CornerValues[0] = GetXYOffsetmapData(BorderComponent[0], EdgeCoord, 0, NeighborXYOffsetmapTextureData[0]);
+				}
+				else if (BorderComponent[2])
+				{
+					CornerSet |= 1;
+					CornerValues[0] = GetXYOffsetmapData(BorderComponent[2], 0, EdgeCoord, NeighborXYOffsetmapTextureData[2]);
+				}
+
+				if (CornerComponent[1])
+				{
+					CornerSet |= 1 << 1;
+					CornerValues[1] = GetXYOffsetmapData(CornerComponent[1], 0, EdgeCoord);
+				}
+				else if (ExistUp && X2 >= (ComponentIndexX + 1)*ComponentSizeQuads)
+				{
+					CornerSet |= 1 << 1;
+					CornerValues[1] = FVector2D(StoreData.Load((ComponentIndexX + 1)*ComponentSizeQuads, ComponentIndexY*ComponentSizeQuads));
+				}
+				else if (BorderComponent[1])
+				{
+					CornerSet |= 1 << 1;
+					CornerValues[1] = GetXYOffsetmapData(BorderComponent[1], 0, 0, NeighborXYOffsetmapTextureData[1]);
+				}
+				else if (BorderComponent[2])
+				{
+					CornerSet |= 1 << 1;
+					CornerValues[1] = GetXYOffsetmapData(BorderComponent[2], EdgeCoord, EdgeCoord, NeighborXYOffsetmapTextureData[2]);
+				}
+
+				if (CornerComponent[2])
+				{
+					CornerSet |= 1 << 2;
+					CornerValues[2] = GetXYOffsetmapData(CornerComponent[2], EdgeCoord, 0);
+				}
+				else if (ExistLeft && Y2 >= (ComponentIndexY + 1)*ComponentSizeQuads) // Use data already stored for 0, 2
+				{
+					CornerSet |= 1 << 2;
+					CornerValues[2] = FVector2D(StoreData.Load(ComponentIndexX*ComponentSizeQuads, (ComponentIndexY + 1)*ComponentSizeQuads));
+				}
+				else if (BorderComponent[0])
+				{
+					CornerSet |= 1 << 2;
+					CornerValues[2] = GetXYOffsetmapData(BorderComponent[0], EdgeCoord, EdgeCoord, NeighborXYOffsetmapTextureData[0]);
+				}
+				else if (BorderComponent[3])
+				{
+					CornerSet |= 1 << 2;
+					CornerValues[2] = GetXYOffsetmapData(BorderComponent[3], 0, 0, NeighborXYOffsetmapTextureData[3]);
+				}
+
+				if (CornerComponent[3])
+				{
+					CornerSet |= 1 << 3;
+					CornerValues[3] = GetXYOffsetmapData(CornerComponent[3], 0, 0);
+				}
+				else if (BorderComponent[1])
+				{
+					CornerSet |= 1 << 3;
+					CornerValues[3] = GetXYOffsetmapData(BorderComponent[1], 0, EdgeCoord, NeighborXYOffsetmapTextureData[1]);
+				}
+				else if (BorderComponent[3])
+				{
+					CornerSet |= 1 << 3;
+					CornerValues[3] = GetXYOffsetmapData(BorderComponent[3], EdgeCoord, 0, NeighborXYOffsetmapTextureData[3]);
+				}
+
+				FillCornerValues(CornerSet, CornerValues);
+				ComponentDataExist[ComponentIndexXY] = ExistLeft || ExistUp || (BorderComponent[0] || BorderComponent[1] || BorderComponent[2] || BorderComponent[3]) || CornerSet;
+			}
+
+			if (!ComponentDataExist[ComponentIndexXY])
+			{
+				continue;
+			}
+
+			// Find coordinates of box that lies inside component
+			int32 ComponentX1 = FMath::Clamp<int32>(X1 - ComponentIndexX*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentY1 = FMath::Clamp<int32>(Y1 - ComponentIndexY*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentX2 = FMath::Clamp<int32>(X2 - ComponentIndexX*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentY2 = FMath::Clamp<int32>(Y2 - ComponentIndexY*ComponentSizeQuads, 0, ComponentSizeQuads);
+
+			// Find subsection range for this box
+			int32 SubIndexX1 = FMath::Clamp<int32>((ComponentX1 - 1) / SubsectionSizeQuads, 0, ComponentNumSubsections - 1);	// -1 because we need to pick up vertices shared between subsections
+			int32 SubIndexY1 = FMath::Clamp<int32>((ComponentY1 - 1) / SubsectionSizeQuads, 0, ComponentNumSubsections - 1);
+			int32 SubIndexX2 = FMath::Clamp<int32>(ComponentX2 / SubsectionSizeQuads, 0, ComponentNumSubsections - 1);
+			int32 SubIndexY2 = FMath::Clamp<int32>(ComponentY2 / SubsectionSizeQuads, 0, ComponentNumSubsections - 1);
+
+			for (int32 SubIndexY = SubIndexY1; SubIndexY <= SubIndexY2; SubIndexY++)
+			{
+				for (int32 SubIndexX = SubIndexX1; SubIndexX <= SubIndexX2; SubIndexX++)
+				{
+					// Find coordinates of box that lies inside subsection
+					int32 SubX1 = FMath::Clamp<int32>(ComponentX1 - SubsectionSizeQuads*SubIndexX, 0, SubsectionSizeQuads);
+					int32 SubY1 = FMath::Clamp<int32>(ComponentY1 - SubsectionSizeQuads*SubIndexY, 0, SubsectionSizeQuads);
+					int32 SubX2 = FMath::Clamp<int32>(ComponentX2 - SubsectionSizeQuads*SubIndexX, 0, SubsectionSizeQuads);
+					int32 SubY2 = FMath::Clamp<int32>(ComponentY2 - SubsectionSizeQuads*SubIndexY, 0, SubsectionSizeQuads);
+
+					// Update texture data for the box that lies inside subsection
+					for (int32 SubY = SubY1; SubY <= SubY2; SubY++)
+					{
+						for (int32 SubX = SubX1; SubX <= SubX2; SubX++)
+						{
+							int32 LandscapeX = SubIndexX*SubsectionSizeQuads + ComponentIndexX*ComponentSizeQuads + SubX;
+							int32 LandscapeY = SubIndexY*SubsectionSizeQuads + ComponentIndexY*ComponentSizeQuads + SubY;
+
+							// Find the input data corresponding to this vertex
+							if (Component)
+							{
+								// Find the texture data corresponding to this vertex
+								FVector2D XYOffset = GetXYOffsetmapData(Component, (SubsectionSizeQuads + 1) * SubIndexX + SubX, (SubsectionSizeQuads + 1) * SubIndexY + SubY, XYOffsetmapTextureData);
+								StoreData.Store(LandscapeX, LandscapeY, XYOffset);
+							}
+							else
+							{
+								// Find the texture data corresponding to this vertex
+								FVector2D Value[4] = { FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector };
+								int32 Dist[4] = { INT_MAX, INT_MAX, INT_MAX, INT_MAX };
+								FVector2D ValueX = FVector2D::ZeroVector, ValueY = FVector2D::ZeroVector;
+								bool Exist[4] = { false, false, false, false };
+
+								// Use data already stored for 0, 2
+								if (ExistLeft)
+								{
+									Value[0] = FVector2D(StoreData.Load(ComponentIndexX*ComponentSizeQuads, LandscapeY));
+									Dist[0] = LandscapeX - (ComponentIndexX*ComponentSizeQuads);
+									Exist[0] = true;
+								}
+								else if (BorderComponent[0])
+								{
+									Value[0] = GetXYOffsetmapData(BorderComponent[0], EdgeCoord, (SubsectionSizeQuads + 1) * SubIndexY + SubY, NeighborXYOffsetmapTextureData[0]);
+									Dist[0] = LandscapeX - (BorderComponent[0]->GetSectionBase().X + ComponentSizeQuads);
+									Exist[0] = true;
+								}
+								else
+								{
+									if ((CornerSet & 1) && (CornerSet & 1 << 2))
+									{
+										int32 Dist1 = LandscapeY - (ComponentIndexY*ComponentSizeQuads);
+										int32 Dist2 = ((ComponentIndexY + 1)*ComponentSizeQuads) - LandscapeY;
+										Value[0] = (Dist2 * CornerValues[0] + Dist1 * CornerValues[2]) / (Dist1 + Dist2);
+										Dist[0] = LandscapeX - (ComponentIndexX*ComponentSizeQuads);
+										Exist[0] = true;
+									}
+								}
+
+								if (BorderComponent[1])
+								{
+									Value[1] = GetXYOffsetmapData(BorderComponent[1], 0, (SubsectionSizeQuads + 1) * SubIndexY + SubY, NeighborXYOffsetmapTextureData[1]);
+									Dist[1] = (BorderComponent[1]->GetSectionBase().X) - LandscapeX;
+									Exist[1] = true;
+								}
+								else
+								{
+									if ((CornerSet & 1 << 1) && (CornerSet & 1 << 3))
+									{
+										int32 Dist1 = LandscapeY - (ComponentIndexY*ComponentSizeQuads);
+										int32 Dist2 = ((ComponentIndexY + 1)*ComponentSizeQuads) - LandscapeY;
+										Value[1] = (Dist2 * CornerValues[1] + Dist1 * CornerValues[3]) / (Dist1 + Dist2);
+										Dist[1] = (ComponentIndexX + 1)*ComponentSizeQuads - LandscapeX;
+										Exist[1] = true;
+									}
+								}
+
+								if (ExistUp)
+								{
+									Value[2] = FVector2D(StoreData.Load(LandscapeX, ComponentIndexY*ComponentSizeQuads));
+									Dist[2] = LandscapeY - (ComponentIndexY*ComponentSizeQuads);
+									Exist[2] = true;
+								}
+								else if (BorderComponent[2])
+								{
+									Value[2] = GetXYOffsetmapData(BorderComponent[2], (SubsectionSizeQuads + 1) * SubIndexX + SubX, EdgeCoord, NeighborXYOffsetmapTextureData[2]);
+									Dist[2] = LandscapeY - (BorderComponent[2]->GetSectionBase().Y + ComponentSizeQuads);
+									Exist[2] = true;
+								}
+								else
+								{
+									if ((CornerSet & 1) && (CornerSet & 1 << 1))
+									{
+										int32 Dist1 = LandscapeX - (ComponentIndexX*ComponentSizeQuads);
+										int32 Dist2 = (ComponentIndexX + 1)*ComponentSizeQuads - LandscapeX;
+										Value[2] = (Dist2 * CornerValues[0] + Dist1 * CornerValues[1]) / (Dist1 + Dist2);
+										Dist[2] = LandscapeY - (ComponentIndexY*ComponentSizeQuads);
+										Exist[2] = true;
+									}
+								}
+
+								if (BorderComponent[3])
+								{
+									Value[3] = GetXYOffsetmapData(BorderComponent[3], (SubsectionSizeQuads + 1) * SubIndexX + SubX, 0, NeighborXYOffsetmapTextureData[3]);
+									Dist[3] = (BorderComponent[3]->GetSectionBase().Y) - LandscapeY;
+									Exist[3] = true;
+								}
+								else
+								{
+									if ((CornerSet & 1 << 2) && (CornerSet & 1 << 3))
+									{
+										int32 Dist1 = LandscapeX - (ComponentIndexX*ComponentSizeQuads);
+										int32 Dist2 = (ComponentIndexX + 1)*ComponentSizeQuads - LandscapeX;
+										Value[3] = (Dist2 * CornerValues[2] + Dist1 * CornerValues[3]) / (Dist1 + Dist2);
+										Dist[3] = (ComponentIndexY + 1)*ComponentSizeQuads - LandscapeY;
+										Exist[3] = true;
+									}
+								}
+
+								CalcInterpValue<FVector2D>(Dist, Exist, Value, ValueX, ValueY);
+
+								FVector2D FinalValue = FVector2D::ZeroVector; // Default Value
+								if ((Exist[0] || Exist[1]) && (Exist[2] || Exist[3]))
+								{
+									FinalValue = CalcValueFromValueXY<FVector2D>(Dist, ValueX, ValueY, CornerSet, CornerValues);
+								}
+								else if ((BorderComponent[0] || BorderComponent[1]))
+								{
+									FinalValue = ValueX;
+								}
+								else if ((BorderComponent[2] || BorderComponent[3]))
+								{
+									FinalValue = ValueY;
+								}
+								else if ((Exist[0] || Exist[1]))
+								{
+									FinalValue = ValueX;
+								}
+								else if ((Exist[2] || Exist[3]))
+								{
+									FinalValue = ValueY;
+								}
+
+								StoreData.Store(LandscapeX, LandscapeY, FinalValue);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (bHasMissingValue)
+	{
+		// generate something to fill in any missing data within the requested region
+		CalcMissingValues<FVector2D, TStoreData, FVector2D>(X1, X2, Y1, Y2,
+			ComponentIndexX1, ComponentIndexX2, ComponentIndexY1, ComponentIndexY2,
+			ComponentSizeX, ComponentSizeY, CornerValues,
+			NoBorderY1, NoBorderY2, ComponentDataExist, StoreData);
+
+		// clamp the returned bounds to the original request bounds
+		// this means the returned bounds are allowed to shrink (if there is only a small part of the request that actually exists)
+		// but it is not allowed to expand beyond the original request
+		ValidX1 = FMath::Max<int32>(X1, ValidX1);
+		ValidX2 = FMath::Min<int32>(X2, ValidX2);
+		ValidY1 = FMath::Max<int32>(Y1, ValidY1);
+		ValidY2 = FMath::Min<int32>(Y2, ValidY2);
+	}
+	else
+	{
+		// if there were no missing values, then the entire requested bounds is returned
+		ValidX1 = X1;
+		ValidX2 = X2;
+		ValidY1 = Y1;
+		ValidY2 = Y2;
+	}
+}
+
 void FLandscapeEditDataInterface::GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, FVector2D* Data, int32 Stride)
 {
+	if (Stride == 0)
+	{
+		Stride = (1 + X2 - X1);
+	}
+	TArrayStoreData<FVector2D> ArrayStoreData(X1, Y1, Data, Stride);
+	GetXYOffsetDataTempl(X1, Y1, X2, Y2, ArrayStoreData);
 }
-// Deprecated
+
 void FLandscapeEditDataInterface::GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, FVector2D>& SparseData)
 {
+	TSparseStoreData<FVector2D> SparseStoreData(SparseData);
+	GetXYOffsetDataTempl(X1, Y1, X2, Y2, SparseStoreData);
 }
 
-// Deprecated
 void FLandscapeEditDataInterface::GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, FVector* Data, int32 Stride)
 {
+	if (Stride == 0)
+	{
+		Stride = (1 + X2 - X1);
+	}
+	TArrayStoreData<FVector> ArrayStoreData(X1, Y1, Data, Stride);
+	GetXYOffsetDataTempl(X1, Y1, X2, Y2, ArrayStoreData);
 }
 
-// Deprecated
 void FLandscapeEditDataInterface::GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, FVector>& SparseData)
 {
+	TSparseStoreData<FVector> SparseStoreData(SparseData);
+	GetXYOffsetDataTempl(X1, Y1, X2, Y2, SparseStoreData);
+}
+
+template<typename TStoreData>
+void FLandscapeEditDataInterface::GetXYOffsetDataTemplFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TStoreData& StoreData)
+{
+	int32 ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2;
+	ALandscape::CalcComponentIndicesNoOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
+
+	for( int32 ComponentIndexY=ComponentIndexY1;ComponentIndexY<=ComponentIndexY2;ComponentIndexY++ )
+	{
+		for( int32 ComponentIndexX=ComponentIndexX1;ComponentIndexX<=ComponentIndexX2;ComponentIndexX++ )
+		{		
+			ULandscapeComponent* Component = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX,ComponentIndexY));
+
+			FLandscapeTextureDataInfo* TexDataInfo = NULL;
+			FColor* OffsetTextureData = NULL;
+			if( Component && Component->XYOffsetmapTexture )
+			{
+				TexDataInfo = GetTextureDataInfo(Component->XYOffsetmapTexture);
+				OffsetTextureData = (FColor*)TexDataInfo->GetMipData(0);
+			}
+
+			// Find coordinates of box that lies inside component
+			int32 ComponentX1 = FMath::Clamp<int32>(X1-ComponentIndexX*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentY1 = FMath::Clamp<int32>(Y1-ComponentIndexY*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentX2 = FMath::Clamp<int32>(X2-ComponentIndexX*ComponentSizeQuads, 0, ComponentSizeQuads);
+			int32 ComponentY2 = FMath::Clamp<int32>(Y2-ComponentIndexY*ComponentSizeQuads, 0, ComponentSizeQuads);
+
+			// Find subsection range for this box
+			int32 SubIndexX1 = FMath::Clamp<int32>((ComponentX1-1) / SubsectionSizeQuads,0,ComponentNumSubsections-1);	// -1 because we need to pick up vertices shared between subsections
+			int32 SubIndexY1 = FMath::Clamp<int32>((ComponentY1-1) / SubsectionSizeQuads,0,ComponentNumSubsections-1);
+			int32 SubIndexX2 = FMath::Clamp<int32>(ComponentX2 / SubsectionSizeQuads,0,ComponentNumSubsections-1);
+			int32 SubIndexY2 = FMath::Clamp<int32>(ComponentY2 / SubsectionSizeQuads,0,ComponentNumSubsections-1);
+
+			for( int32 SubIndexY=SubIndexY1;SubIndexY<=SubIndexY2;SubIndexY++ )
+			{
+				for( int32 SubIndexX=SubIndexX1;SubIndexX<=SubIndexX2;SubIndexX++ )
+				{
+					// Find coordinates of box that lies inside subsection
+					int32 SubX1 = FMath::Clamp<int32>(ComponentX1-SubsectionSizeQuads*SubIndexX, 0, SubsectionSizeQuads);
+					int32 SubY1 = FMath::Clamp<int32>(ComponentY1-SubsectionSizeQuads*SubIndexY, 0, SubsectionSizeQuads);
+					int32 SubX2 = FMath::Clamp<int32>(ComponentX2-SubsectionSizeQuads*SubIndexX, 0, SubsectionSizeQuads);
+					int32 SubY2 = FMath::Clamp<int32>(ComponentY2-SubsectionSizeQuads*SubIndexY, 0, SubsectionSizeQuads);
+
+					// Update texture data for the box that lies inside subsection
+					for( int32 SubY=SubY1;SubY<=SubY2;SubY++ )
+					{
+						for( int32 SubX=SubX1;SubX<=SubX2;SubX++ )
+						{
+							int32 LandscapeX = SubIndexX*SubsectionSizeQuads + ComponentIndexX*ComponentSizeQuads + SubX;
+							int32 LandscapeY = SubIndexY*SubsectionSizeQuads + ComponentIndexY*ComponentSizeQuads + SubY;
+
+							// Find the input data corresponding to this vertex
+							if( Component && OffsetTextureData )
+							{
+								FVector2D Value = GetXYOffsetmapData(Component, SubX, SubY, OffsetTextureData);
+								StoreData.Store(LandscapeX, LandscapeY, Value);
+							}
+							else
+							{
+								StoreData.Store(LandscapeX, LandscapeY, FVector2D(0.0f, 0.0f) );
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 const ALandscape* FLandscapeEditDataInterface::GetTargetLandscape() const
@@ -4512,24 +5402,36 @@ bool FLandscapeEditDataInterface::HasLandscapeLayersContent() const
 	return true;
 }
 
-// Deprecated
 void FLandscapeEditDataInterface::GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, FVector2D* Data, int32 Stride)
 {
+	if( Stride==0 )
+	{
+		Stride = (1+X2-X1);
+	}
+	TArrayStoreData<FVector2D> ArrayStoreData(X1, Y1, Data, Stride);
+	GetXYOffsetDataTemplFast(X1, Y1, X2, Y2, ArrayStoreData);
 }
 
-// Deprecated
 void FLandscapeEditDataInterface::GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, FVector2D>& SparseData)
 {
+	TSparseStoreData<FVector2D> SparseStoreData(SparseData);
+	GetXYOffsetDataTemplFast(X1, Y1, X2, Y2, SparseStoreData);
 }
 
-// Deprecated
 void FLandscapeEditDataInterface::GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, FVector* Data, int32 Stride)
 {
+	if( Stride==0 )
+	{
+		Stride = (1+X2-X1);
+	}
+	TArrayStoreData<FVector> ArrayStoreData(X1, Y1, Data, Stride);
+	GetXYOffsetDataTemplFast(X1, Y1, X2, Y2, ArrayStoreData);
 }
 
-// Deprecated
 void FLandscapeEditDataInterface::GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, FVector>& SparseData)
 {
+	TSparseStoreData<FVector> SparseStoreData(SparseData);
+	GetXYOffsetDataTemplFast(X1, Y1, X2, Y2, SparseStoreData);
 }
 
 //

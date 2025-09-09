@@ -837,6 +837,7 @@ void ULandscapeComponent::Serialize(FArchive& Ar)
 
 		TArray<UObject**> TexturesAndMaterials;
 		TexturesAndMaterials.Add((UObject**)&HeightmapTexture);
+		TexturesAndMaterials.Add((UObject**)&XYOffsetmapTexture);
 		for (TObjectPtr<UTexture2D>& WeightmapTexture : WeightmapTextures)
 		{
 			TexturesAndMaterials.Add((UObject**)&static_cast<UTexture2D*&>(WeightmapTexture));
@@ -897,14 +898,17 @@ void ULandscapeComponent::Serialize(FArchive& Ar)
 		if (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::DeferredRendering))
 		{
 			// These are used for SM5 rendering
+			UTexture2D* BackupXYOffsetmapTexture = nullptr;
 			TArray<TObjectPtr<UMaterialInstanceConstant>> BackupMaterialInstances;
 			TArray<TObjectPtr<UTexture2D>> BackupWeightmapTextures;
 
+			Exchange(BackupXYOffsetmapTexture, XYOffsetmapTexture);
 			Exchange(BackupMaterialInstances, MaterialInstances);
 			Exchange(BackupWeightmapTextures, WeightmapTextures);
 
 			Super::Serialize(Ar);
 
+			Exchange(BackupXYOffsetmapTexture, XYOffsetmapTexture);
 			Exchange(BackupMaterialInstances, MaterialInstances);
 			Exchange(BackupWeightmapTextures, WeightmapTextures);
 		}
@@ -1247,7 +1251,14 @@ void ULandscapeComponent::PostLoad()
 		SetupPrecachePSOParams(PrecachePSOParams);
 
 		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
-		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeVertexFactory::StaticType));
+		if (!XYOffsetmapTexture)
+		{
+			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeVertexFactory::StaticType));
+		}
+		else
+		{
+			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeXYOffsetVertexFactory::StaticType));
+		}
 
 		// we need the fixed grid vertex factory for both virtual texturing and grass
 		if (NeedsFixedGridVertexFactory(GMaxRHIShaderPlatform))
@@ -1409,6 +1420,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	ReparentObject(HeightmapTexture);
+	ReparentObject(XYOffsetmapTexture);
 
 	for (UTexture2D* WeightmapTexture : WeightmapTextures)
 	{
@@ -1896,6 +1908,11 @@ TArray<UTexture*> ULandscapeComponent::GetGeneratedTextures() const
 	}
 
 	OutTextures.Append(WeightmapTextures);
+
+	if (XYOffsetmapTexture)
+	{
+		OutTextures.Add(XYOffsetmapTexture);
+	}
 
 	TArray<UMaterialInstance*> OutMaterials;
 	for (UMaterialInstance* MaterialInstance : MaterialInstances)

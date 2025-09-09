@@ -28,6 +28,7 @@ FLandscapeComponentDataInterface::FLandscapeComponentDataInterface(ULandscapeCom
 	, Component(InComponent)
 	, bWorkOnEditingLayer(bInWorkOnEditingLayer)
 	, HeightMipData(nullptr)
+	, XYOffsetMipData(nullptr)
 {
 	check(IsInParallelGameThread() || IsInGameThread());
 
@@ -35,6 +36,10 @@ FLandscapeComponentDataInterface::FLandscapeComponentDataInterface(ULandscapeCom
 	if (MipLevel < HeightMapTexture->Source.GetNumMips())
 	{
 		HeightMipData = (FColor*)DataInterface.LockMip(HeightMapTexture, MipLevel);
+		if (Component->XYOffsetmapTexture)
+		{
+			XYOffsetMipData = (FColor*)DataInterface.LockMip(Component->XYOffsetmapTexture, MipLevel);
+		}
 	}
 }
 
@@ -46,6 +51,10 @@ FLandscapeComponentDataInterface::~FLandscapeComponentDataInterface()
 	{
 		UTexture2D* HeightMapTexture = Component->GetHeightmap(bWorkOnEditingLayer);
 		DataInterface.UnlockMip(HeightMapTexture, MipLevel);
+		if (Component->XYOffsetmapTexture)
+		{
+			DataInterface.UnlockMip(Component->XYOffsetmapTexture, MipLevel);
+		}
 	}
 }
 
@@ -131,16 +140,30 @@ bool FLandscapeComponentDataInterface::GetWeightmapTextureData(ULandscapeLayerIn
 	return true;
 }
 
-// Deprecated
 FColor* FLandscapeComponentDataInterface::GetXYOffsetData(int32 LocalX, int32 LocalY) const
 {
-	return nullptr;
+#if LANDSCAPE_VALIDATE_DATA_ACCESS
+	checkSlow(IsInParallelGameThread() || IsInGameThread());
+	check(Component);
+	check(LocalX >= 0 && LocalY >= 0 && LocalX < ComponentSizeQuads + 1 && LocalY < ComponentSizeQuads + 1);
+#endif
+
+	const int32 WeightmapSize = ((Component->SubsectionSizeQuads + 1) * Component->NumSubsections) >> MipLevel;
+	int32 SubNumX;
+	int32 SubNumY;
+	int32 SubX;
+	int32 SubY;
+	ComponentXYToSubsectionXY(LocalX, LocalY, SubNumX, SubNumY, SubX, SubY);
+
+	return &XYOffsetMipData[SubX + SubNumX*SubsectionSizeVerts + (SubY + SubNumY*SubsectionSizeVerts)*WeightmapSize];
 }
 
 FVector FLandscapeComponentDataInterface::GetLocalVertex(int32 LocalX, int32 LocalY) const
 {
 	const float ScaleFactor = (float)ComponentSizeQuads / (float)(ComponentSizeVerts - 1);
-	return FVector(LocalX * ScaleFactor, LocalY * ScaleFactor, LandscapeDataAccess::GetLocalHeight(GetHeight(LocalX, LocalY)));
+	float XOffset, YOffset;
+	GetXYOffset(LocalX, LocalY, XOffset, YOffset);
+	return FVector(LocalX * ScaleFactor + XOffset, LocalY * ScaleFactor + YOffset, LandscapeDataAccess::GetLocalHeight(GetHeight(LocalX, LocalY)));
 }
 
 FVector FLandscapeComponentDataInterface::GetWorldVertex(int32 LocalX, int32 LocalY) const
@@ -170,7 +193,9 @@ void FLandscapeComponentDataInterface::GetWorldPositionTangents(int32 LocalX, in
 	float Height = LandscapeDataAccess::UnpackHeight(*Data);
 
 	const float ScaleFactor = (float)ComponentSizeQuads / (float)(ComponentSizeVerts - 1);
-	WorldPos = Component->GetComponentTransform().TransformPosition(FVector(LocalX * ScaleFactor, LocalY * ScaleFactor, Height));
+	float XOffset, YOffset;
+	GetXYOffset(LocalX, LocalY, XOffset, YOffset);
+	WorldPos = Component->GetComponentTransform().TransformPosition(FVector(LocalX * ScaleFactor + XOffset, LocalY * ScaleFactor + YOffset, Height));
 	WorldTangentX = Component->GetComponentTransform().TransformVectorNoScale(WorldTangentX);
 	WorldTangentY = Component->GetComponentTransform().TransformVectorNoScale(WorldTangentY);
 	WorldTangentZ = Component->GetComponentTransform().TransformVectorNoScale(WorldTangentZ);

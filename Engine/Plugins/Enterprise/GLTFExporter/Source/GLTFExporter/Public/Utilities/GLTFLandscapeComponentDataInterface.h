@@ -48,10 +48,8 @@ public:
 
 	FColor GetHeightData(int32 LocalX, int32 LocalY) const;
 
-	UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes")
 	FColor GetXYOffsetData(int32 LocalX, int32 LocalY) const;
 
-	UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes")
 	void GetXYOffset(int32 X, int32 Y, float& XOffset, float& YOffset) const;
 
 	void GetPositionNormalUV(int32 LocalX, int32 LocalY,

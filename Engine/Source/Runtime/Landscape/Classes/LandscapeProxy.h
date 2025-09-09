@@ -774,7 +774,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Lighting, meta = (LandscapeOverridable))
 	FLightingChannels LightingChannels;
 
-	/** Whether to use the landscape material's vertical world position offset when calculating static lighting. Z (vertical) offset is supported */
+	/** Whether to use the landscape material's vertical world position offset when calculating static lighting.
+	* Note: Only z (vertical) offset is supported. XY offsets are ignored.
+	* Does not work correctly with an XY offset map (mesh collision) */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Lighting, meta = (LandscapeInherited))
 	uint32 bUseMaterialPositionOffsetInStaticLighting:1;
 
@@ -828,6 +830,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 CollisionMipLevel;
 
 	// If set higher than the "Collision Mip Level", this specifies the Landscape LOD to use for "simple collision" tests, otherwise the "Collision Mip Level" is used for both simple and complex collision.
+	// Does not work with an XY offset map (mesh collision)
 	UPROPERTY(EditAnywhere, Category=Collision, meta = (LandscapeOverridable))
 	int32 SimpleCollisionMipLevel;
 
@@ -845,7 +848,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Collision, meta = (LandscapeOverridable))
 	uint32 bGenerateOverlapEvents : 1;
 
-	/** Whether to bake the landscape material's vertical world position offset into the collision heightfield. Only z (vertical) offset is supported. */
+	/** Whether to bake the landscape material's vertical world position offset into the collision heightfield.
+		Note: Only z (vertical) offset is supported. XY offsets are ignored.
+		Does not work with an XY offset map (mesh collision) */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Collision, meta = (LandscapeInherited))
 	uint32 bBakeMaterialPositionOffsetIntoCollision:1;
 

@@ -26,6 +26,16 @@
 
 #define LOCTEXT_NAMESPACE "LandscapeEditor"
 
+namespace UE::Landscape::Private {
+	static bool bEnableRetopoTool = false;
+	static FAutoConsoleVariableRef CVarEnableRetopoTool(
+		TEXT("landscape.EnableRetopologizeTool"),
+		bEnableRetopoTool,
+		TEXT("Enable the Retopologize tool.  The tool will be fully deprecated in UE5.7, but this cvar will enable it for 5.6"),
+		ECVF_Default
+	);
+}
+
 void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asset, TSharedRef<FAssetThumbnailPool> ThumbnailPool, const FName& ClassThumbnailBrushOverride)
 {
 	FIntPoint ThumbnailSize = InArgs._ThumbnailSize;
@@ -140,6 +150,7 @@ void FLandscapeToolKit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost)
 	MAP_TOOL("Erosion");
 	MAP_TOOL("HydraErosion");
 	MAP_TOOL("Noise");
+	MAP_TOOL("Retopologize");
 	MAP_TOOL("Visibility");
 	MAP_TOOL("BlueprintBrush");
 
@@ -257,6 +268,10 @@ void FLandscapeToolKit::BuildToolPalette(FName PaletteName, class FToolBarBuilde
 		ToolBarBuilder.AddToolBarButton(Commands.ErosionTool);
 		ToolBarBuilder.AddToolBarButton(Commands.HydroErosionTool);
 		ToolBarBuilder.AddToolBarButton(Commands.NoiseTool);
+		if (!Settings->InRestrictiveMode())
+		{
+			ToolBarBuilder.AddToolBarButton(Commands.RetopologizeTool);
+		}
 		ToolBarBuilder.AddToolBarButton(Commands.VisibilityTool);
 
 		ToolBarBuilder.AddToolBarButton(Commands.MirrorTool);
@@ -412,6 +427,12 @@ bool FLandscapeToolKit::IsToolEnabled(FName ToolName) const
 		if (ToolName == "NewLandscape")
 		{
 			return true;
+		}
+
+		if (ToolName == "Retopologize")
+		{
+			// TODO [jared.ritchie] this temporarily hides tool but need to fully remove landscape's retopologize tool / XY offset texture
+			return false;
 		}
 
 		// Other tools are available if there is an existing landscape.

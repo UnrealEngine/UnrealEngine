@@ -175,9 +175,35 @@ void ULandscapeHeightfieldCollisionComponent::FHeightfieldGeometryRef::GetResour
 	}
 }
 
-// Deprecated
-void ULandscapeMeshCollisionComponent_DEPRECATED::FTriMeshGeometryRef::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+TMap<FGuid, ULandscapeMeshCollisionComponent::FTriMeshGeometryRef* > GSharedMeshRefs;
+
+ULandscapeMeshCollisionComponent::FTriMeshGeometryRef::FTriMeshGeometryRef()
+{}
+
+ULandscapeMeshCollisionComponent::FTriMeshGeometryRef::FTriMeshGeometryRef(FGuid& InGuid)
+	: Guid(InGuid)
+{}
+
+ULandscapeMeshCollisionComponent::FTriMeshGeometryRef::~FTriMeshGeometryRef()
 {
+	// Remove ourselves from the shared map.
+	GSharedMeshRefs.Remove(Guid);
+}
+
+void ULandscapeMeshCollisionComponent::FTriMeshGeometryRef::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(*this));
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(UsedChaosMaterials.GetAllocatedSize());
+
+	if (TrimeshGeometry.IsValid())
+	{
+		TArray<uint8> Data;
+		FMemoryWriter MemAr(Data);
+		Chaos::FChaosArchive ChaosAr(MemAr);
+		TrimeshGeometry->Serialize(ChaosAr);
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Num());
+	}
 }
 
 // Generate a new guid to force a recache of landscape collison derived data
@@ -1447,6 +1473,556 @@ bool ULandscapeHeightfieldCollisionComponent::CookCollisionData(const FName& For
 	return Succeeded;
 }
 
+bool ULandscapeMeshCollisionComponent::CookCollisionData(const FName& Format, bool bUseDefaultMaterialOnly, bool bCheckDDC, TArray<uint8>& OutCookedData, TArray<UPhysicalMaterial*>& InOutMaterials) const
+{
+	// Use existing cooked data unless !bCheckDDC in which case the data must be rebuilt.
+	if (bCheckDDC && OutCookedData.Num() > 0)
+	{
+		return true;
+	}
+
+	COOK_STAT(auto Timer = LandscapeCollisionCookStats::MeshUsageStats.TimeSyncWork());
+	// we have 2 versions of collision objects
+	const int32 CookedDataIndex = bUseDefaultMaterialOnly ? 0 : 1;
+
+	if (!GLandscapeCollisionSkipDDC && bCheckDDC)
+	{
+		// Ensure that content was saved with physical materials before using DDC data
+		if (GetLinkerUEVersion() >= VER_UE4_LANDSCAPE_SERIALIZE_PHYSICS_MATERIALS && MeshGuid.IsValid())
+		{
+			FString DDCKey = GetHFDDCKeyString(Format, bUseDefaultMaterialOnly, MeshGuid, InOutMaterials);
+
+			// Check if the speculatively-loaded data loaded and is what we wanted
+			if (SpeculativeDDCRequest.IsValid() && DDCKey == SpeculativeDDCRequest->GetKey())
+			{
+				// If we have a DDC request in flight, just time the synchronous cycles used.
+				COOK_STAT(auto WaitTimer = LandscapeCollisionCookStats::MeshUsageStats.TimeAsyncWait());
+				SpeculativeDDCRequest->WaitAsynchronousCompletion();
+				bool bSuccess = SpeculativeDDCRequest->GetAsynchronousResults(OutCookedData);
+				// World will clean up remaining reference
+				SpeculativeDDCRequest.Reset();
+				if (bSuccess)
+				{
+					COOK_STAT(Timer.Cancel());
+					COOK_STAT(WaitTimer.AddHit(OutCookedData.Num()));
+					bShouldSaveCookedDataToDDC[CookedDataIndex] = false;
+					return true;
+				}
+				else
+				{
+					// If the DDC request failed, then we waited for nothing and will build the resource anyway. Just ignore the wait timer and treat it all as sync time.
+					COOK_STAT(WaitTimer.Cancel());
+				}
+			}
+
+			if (GetDerivedDataCacheRef().GetSynchronous(*DDCKey, OutCookedData, GetPathName()))
+			{
+				COOK_STAT(Timer.AddHit(OutCookedData.Num()));
+				bShouldSaveCookedDataToDDC[CookedDataIndex] = false;
+				return true;
+			}
+		}
+	}
+	
+	ALandscapeProxy* Proxy = GetLandscapeProxy();
+	UPhysicalMaterial* DefMaterial = (Proxy && Proxy->DefaultPhysMaterial != nullptr) ? Proxy->DefaultPhysMaterial : GEngine->DefaultPhysMaterial;
+
+	// List of materials which is actually used by trimesh
+	InOutMaterials.Empty();
+
+	TArray<FVector3f>		Vertices;
+	TArray<FTriIndices>		Indices;
+	TArray<uint16>			MaterialIndices;
+
+	const int32 CollisionSizeVerts = CollisionSizeQuads + 1;
+	const int32 SimpleCollisionSizeVerts = SimpleCollisionSizeQuads > 0 ? SimpleCollisionSizeQuads + 1 : 0;
+	const int32 NumVerts = FMath::Square(CollisionSizeVerts);
+	const int32 NumSimpleVerts = FMath::Square(SimpleCollisionSizeVerts);
+
+	const uint16* Heights = (const uint16*)CollisionHeightData.LockReadOnly();
+	const uint16* XYOffsets = (const uint16*)CollisionXYOffsetData.LockReadOnly();
+	checkf(CollisionHeightData.GetElementCount() == NumVerts + NumSimpleVerts,
+		TEXT("Invalid collision height data element count : %d found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), NumVerts, NumSimpleVerts);
+	check(CollisionXYOffsetData.GetElementCount() == NumVerts * 2);
+
+	const uint8* DominantLayers = nullptr;
+	if (DominantLayerData.GetElementCount() > 0)
+	{
+		DominantLayers = (const uint8*)DominantLayerData.LockReadOnly();
+	}
+
+	// Scale all verts into temporary vertex buffer.
+	Vertices.SetNumUninitialized(NumVerts);
+	for (int32 i = 0; i < NumVerts; i++)
+	{
+		int32 X = i % CollisionSizeVerts;
+		int32 Y = i / CollisionSizeVerts;
+		Vertices[i].Set(X + ((float)XYOffsets[i * 2] - 32768.f) * LANDSCAPE_XYOFFSET_SCALE, Y + ((float)XYOffsets[i * 2 + 1] - 32768.f) * LANDSCAPE_XYOFFSET_SCALE, LandscapeDataAccess::GetLocalHeight(Heights[i]));
+	}
+
+	const int32 NumTris = FMath::Square(CollisionSizeQuads) * 2;
+	Indices.SetNumUninitialized(NumTris);
+	if (DominantLayers)
+	{
+		MaterialIndices.SetNumUninitialized(NumTris);
+	}
+
+	int32 TriangleIdx = 0;
+	for (int32 y = 0; y < CollisionSizeQuads; y++)
+	{
+		for (int32 x = 0; x < CollisionSizeQuads; x++)
+		{
+			int32 DataIdx = x + y * CollisionSizeVerts;
+			bool bHole = false;
+
+			int32 MaterialIndex = 0; // Default physical material.
+			if (!bUseDefaultMaterialOnly && DominantLayers)
+			{
+				uint8 DominantLayerIdx = DominantLayers[DataIdx];
+				if (ComponentLayerInfos.IsValidIndex(DominantLayerIdx))
+				{
+					ULandscapeLayerInfoObject* Layer = ComponentLayerInfos[DominantLayerIdx];
+					if (Layer == ALandscapeProxy::VisibilityLayer)
+					{
+						// If it's a hole, override with the hole flag.
+						bHole = true;
+					}
+					else
+					{
+						UPhysicalMaterial* DominantMaterial = Layer && Layer->PhysMaterial ? ToRawPtr(Layer->PhysMaterial) : DefMaterial;
+						MaterialIndex = InOutMaterials.AddUnique(DominantMaterial);
+					}
+				}
+			}
+
+			FTriIndices& TriIndex1 = Indices[TriangleIdx];
+			if (bHole)
+			{
+				TriIndex1.v0 = (x + 0) + (y + 0) * CollisionSizeVerts;
+				TriIndex1.v1 = TriIndex1.v0;
+				TriIndex1.v2 = TriIndex1.v0;
+			}
+			else
+			{
+				TriIndex1.v0 = (x + 0) + (y + 0) * CollisionSizeVerts;
+				TriIndex1.v1 = (x + 1) + (y + 1) * CollisionSizeVerts;
+				TriIndex1.v2 = (x + 1) + (y + 0) * CollisionSizeVerts;
+			}
+
+			if (DominantLayers)
+			{
+				MaterialIndices[TriangleIdx] = static_cast<uint16>(MaterialIndex);
+			}
+			TriangleIdx++;
+
+			FTriIndices& TriIndex2 = Indices[TriangleIdx];
+			if (bHole)
+			{
+				TriIndex2.v0 = (x + 0) + (y + 0) * CollisionSizeVerts;
+				TriIndex2.v1 = TriIndex2.v0;
+				TriIndex2.v2 = TriIndex2.v0;
+			}
+			else
+			{
+				TriIndex2.v0 = (x + 0) + (y + 0) * CollisionSizeVerts;
+				TriIndex2.v1 = (x + 0) + (y + 1) * CollisionSizeVerts;
+				TriIndex2.v2 = (x + 1) + (y + 1) * CollisionSizeVerts;
+			}
+
+			if (DominantLayers)
+			{
+				MaterialIndices[TriangleIdx] = static_cast<uint16>(MaterialIndex);
+			}
+			TriangleIdx++;
+		}
+	}
+
+	CollisionHeightData.Unlock();
+	CollisionXYOffsetData.Unlock();
+	if (DominantLayers)
+	{
+		DominantLayerData.Unlock();
+	}
+
+	// Add the default physical material to be used used when we have no dominant data.
+	if (InOutMaterials.Num() == 0)
+	{
+		InOutMaterials.Add(DefMaterial);
+	}
+
+	TArray<uint8> OutData;
+	bool Result = false;
+
+	FCookBodySetupInfo CookInfo;
+	FTriMeshCollisionData& MeshDesc = CookInfo.TriangleMeshDesc;
+	MeshDesc.bFlipNormals = true;
+	MeshDesc.Vertices = MoveTemp(Vertices);
+	MeshDesc.Indices = MoveTemp(Indices);
+	MeshDesc.MaterialIndices = MoveTemp(MaterialIndices);
+	CookInfo.bCookTriMesh = true;
+	TArray<int32> FaceRemap;
+	TArray<int32> VertexRemap;
+	Chaos::FTriangleMeshImplicitObjectPtr Trimesh = Chaos::Cooking::BuildSingleTrimesh(MeshDesc, FaceRemap, VertexRemap);
+
+	if(Trimesh.IsValid())
+	{
+		FMemoryWriter Ar(OutData);
+		Chaos::FChaosArchive ChaosAr(Ar);
+		ChaosAr << Trimesh;
+		Result = OutData.Num() > 0;
+	}
+
+	if (Result)
+	{
+		COOK_STAT(Timer.AddMiss(OutData.Num()));
+		OutCookedData.SetNumUninitialized(OutData.Num());
+		FMemory::Memcpy(OutCookedData.GetData(), OutData.GetData(), OutData.Num());
+
+		if (!GLandscapeCollisionSkipDDC && bShouldSaveCookedDataToDDC[CookedDataIndex] && MeshGuid.IsValid())
+		{
+			GetDerivedDataCacheRef().Put(*GetHFDDCKeyString(Format, bUseDefaultMaterialOnly, MeshGuid, InOutMaterials), OutCookedData, GetPathName());
+			bShouldSaveCookedDataToDDC[CookedDataIndex] = false;
+		}
+	}
+	else
+	{
+		// We didn't actually build anything, so just track the cycles.
+		COOK_STAT(Timer.TrackCyclesOnly());
+		OutCookedData.Empty();
+		InOutMaterials.Empty();
+	}
+
+	return Result;
+}
+#endif //WITH_EDITOR
+
+void ULandscapeMeshCollisionComponent::CreateCollisionObject()
+{
+	// If we have not created a heightfield yet - do it now.
+	if (!IsValidRef(MeshRef))
+	{
+		FTriMeshGeometryRef* ExistingMeshRef = nullptr;
+		bool bCheckDDC = true;
+
+		if (!MeshGuid.IsValid())
+		{
+			MeshGuid = FGuid::NewGuid();
+			bCheckDDC = false;
+		}
+		else
+		{
+			// Look for a heightfield object with the current Guid (this occurs with PIE)
+			ExistingMeshRef = GSharedMeshRefs.FindRef(MeshGuid);
+		}
+
+		if (ExistingMeshRef)
+		{
+			MeshRef = ExistingMeshRef;
+		}
+		else
+		{
+#if WITH_EDITOR
+		    // This should only occur if a level prior to VER_UE4_LANDSCAPE_COLLISION_DATA_COOKING 
+		    // was resaved using a commandlet and not saved in the editor, or if a PhysicalMaterial asset was deleted.
+		    if (CookedPhysicalMaterials.Num() == 0 || CookedPhysicalMaterials.Contains(nullptr))
+		    {
+			    bCheckDDC = false;
+		    }
+
+			// Create cooked physics data
+			static FName PhysicsFormatName(FPlatformProperties::GetPhysicsFormat());
+			CookCollisionData(PhysicsFormatName, false, bCheckDDC, CookedCollisionData, MutableView(CookedPhysicalMaterials));
+#endif // WITH_EDITOR
+
+			if (CookedCollisionData.IsEmpty())
+			{
+				if (bCookedCollisionDataWasDeleted)
+				{
+					// only complain if we actually deleted the data.. otherwise it may have been intentional?
+					UE_LOG(LogLandscape, Warning, TEXT("Tried to create mesh collision for component '%s', but the collision data was deleted!"), *GetName());
+				}
+			}
+			else
+			{
+				MeshRef = GSharedMeshRefs.Add(MeshGuid, new FTriMeshGeometryRef(MeshGuid));
+
+				// Create physics objects
+				FMemoryReader Reader(CookedCollisionData);
+				Chaos::FChaosArchive Ar(Reader);
+				Ar << MeshRef->TrimeshGeometry;
+
+				for (UPhysicalMaterial* PhysicalMaterial : CookedPhysicalMaterials)
+				{
+					MeshRef->UsedChaosMaterials.Add(PhysicalMaterial->GetPhysicsMaterial());
+				}
+
+				// Release cooked collison data
+				// In cooked builds created collision object will never be deleted while component is alive, so we don't need this data anymore
+				if (FPlatformProperties::RequiresCookedData() || GetWorld()->IsGameWorld())
+				{
+					CookedCollisionData.Empty();
+					bCookedCollisionDataWasDeleted = true;
+				}
+
+#if WITH_EDITOR
+				// Create collision mesh for the landscape editor (no holes in it)
+				if (!GetWorld()->IsGameWorld())
+				{
+					TArray<UPhysicalMaterial*> CookedMaterialsEd;
+					if (CookCollisionData(PhysicsFormatName, true, bCheckDDC, CookedCollisionDataEd, CookedMaterialsEd))
+					{
+						FMemoryReader EdReader(CookedCollisionData);
+						Chaos::FChaosArchive EdAr(EdReader);
+						EdAr << MeshRef->EditorTrimeshGeometry;
+					}
+				}
+#endif //WITH_EDITOR
+			}
+		}
+	}
+}
+
+
+ULandscapeMeshCollisionComponent::ULandscapeMeshCollisionComponent()
+{
+	// make landscape always create? 
+	bAlwaysCreatePhysicsState = true;
+}
+
+ULandscapeMeshCollisionComponent::~ULandscapeMeshCollisionComponent() = default;
+
+struct FMeshCollisionInitHelper
+{
+	FMeshCollisionInitHelper() = delete;
+	FMeshCollisionInitHelper(TRefCountPtr<ULandscapeMeshCollisionComponent::FTriMeshGeometryRef> InMeshRef, UWorld* InWorld, UPrimitiveComponent* InComponent, FBodyInstance* InBodyInstance)
+		: ComponentToWorld(FTransform::Identity)
+		, ComponentScale(FVector::OneVector)
+		, CollisionScale(1.0f)
+		, MeshRef(InMeshRef)
+		, World(InWorld)
+		, Component(InComponent)
+		, TargetInstance(InBodyInstance)
+	{
+		check(World);
+		PhysScene = World->GetPhysicsScene();
+		check(PhysScene);
+		check(Component);
+		check(TargetInstance);
+	}
+
+	void SetComponentScale3D(const FVector& InScale)
+	{
+		ComponentScale = InScale;
+	}
+
+	void SetCollisionScale(float InScale)
+	{
+		CollisionScale = InScale;
+	}
+
+	void SetComponentToWorld(const FTransform& InTransform)
+	{
+		ComponentToWorld = InTransform;
+	}
+
+	void SetFilters(const FCollisionFilterData& InQueryFilter, const FCollisionFilterData& InSimulationFilter)
+	{
+		QueryFilter = InQueryFilter;
+		SimulationFilter = InSimulationFilter;
+	}
+
+	void SetEditorFilter(const FCollisionFilterData& InFilter)
+	{
+		QueryFilterEd = InFilter;
+	}
+
+	bool IsGeometryValid() const
+	{
+		return MeshRef->TrimeshGeometry.IsValid();
+	}
+
+	void CreateActors()
+	{
+		Chaos::FShapesArray ShapeArray;
+		TArray<Chaos::FImplicitObjectPtr> Geometries;
+		
+		FActorCreationParams Params;
+		Params.InitialTM = ComponentToWorld;
+		Params.InitialTM.SetScale3D(FVector::OneVector);
+		Params.bQueryOnly = false;
+		Params.bStatic = true;
+		Params.Scene = PhysScene;
+
+		FPhysicsInterface::CreateActor(Params, ActorHandle);
+
+		FVector Scale = FVector(ComponentScale.X * CollisionScale, ComponentScale.Y * CollisionScale, ComponentScale.Z);
+
+		{
+			Chaos::FImplicitObjectPtr ScaledTrimesh = MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FTriangleMeshImplicitObject>>(MeshRef->TrimeshGeometry, Scale);
+			TUniquePtr<Chaos::FPerShapeData> NewShape = Chaos::FShapeInstanceProxy::Make(ShapeArray.Num(), ScaledTrimesh);
+
+			NewShape->SetQueryData(QueryFilter);
+			NewShape->SetSimData(SimulationFilter);
+			NewShape->SetCollisionTraceType(Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseComplexAsSimple);
+			NewShape->SetMaterials(MeshRef->UsedChaosMaterials);
+
+			Geometries.Emplace(MoveTemp(ScaledTrimesh));
+			ShapeArray.Emplace(MoveTemp(NewShape));
+		}
+
+#if WITH_EDITOR
+		if(!World->IsGameWorld())
+		{
+			Chaos::FImplicitObjectPtr ScaledTrimeshEd = MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FTriangleMeshImplicitObject>>(MeshRef->EditorTrimeshGeometry, Scale);
+			TUniquePtr<Chaos::FPerShapeData> NewEdShape = Chaos::FShapeInstanceProxy::Make(ShapeArray.Num(), ScaledTrimeshEd);
+
+			NewEdShape->SetQueryData(QueryFilterEd);
+			NewEdShape->SetSimEnabled(false);
+			NewEdShape->SetCollisionTraceType(Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseComplexAsSimple);
+			NewEdShape->SetMaterial(GEngine->DefaultPhysMaterial->GetPhysicsMaterial());
+
+			Geometries.Emplace(MoveTemp(ScaledTrimeshEd));
+			ShapeArray.Emplace(MoveTemp(NewEdShape));
+		}
+#endif // WITH_EDITOR
+
+		if(Geometries.Num() == 1)
+		{
+			ActorHandle->GetGameThreadAPI().SetGeometry(Geometries[0]);
+		}
+		else
+		{
+			ActorHandle->GetGameThreadAPI().SetGeometry(MakeImplicitObjectPtr<Chaos::FImplicitObjectUnion>(MoveTemp(Geometries)));
+		}
+
+		for(TUniquePtr<Chaos::FPerShapeData>& Shape : ShapeArray)
+		{
+			Chaos::FRigidTransform3 WorldTransform = Chaos::FRigidTransform3(ActorHandle->GetGameThreadAPI().X(), ActorHandle->GetGameThreadAPI().R());
+			Shape->UpdateShapeBounds(WorldTransform);
+		}
+
+		ActorHandle->GetGameThreadAPI().MergeShapesArray(MoveTemp(ShapeArray));
+
+		TargetInstance->PhysicsUserData = FPhysicsUserData(TargetInstance);
+		TargetInstance->OwnerComponent = Component;
+		TargetInstance->SetPhysicsActor(ActorHandle);
+
+		ActorHandle->GetGameThreadAPI().SetUserData(&TargetInstance->PhysicsUserData);
+	}
+
+	void AddToScene()
+	{
+		check(PhysScene);
+
+		TArray<FPhysicsActorHandle> Actors;
+		Actors.Add(ActorHandle);
+
+		FPhysicsCommand::ExecuteWrite(PhysScene, [&]()
+		{
+			PhysScene->AddActorsToScene_AssumesLocked(Actors, true);
+		});
+		PhysScene->AddToComponentMaps(Component, ActorHandle);
+
+		if(TargetInstance->bNotifyRigidBodyCollision)
+		{
+			PhysScene->RegisterForCollisionEvents(Component);
+		}
+	}
+
+private:
+	FTransform ComponentToWorld;
+	FVector ComponentScale;
+	float CollisionScale;
+	TRefCountPtr<ULandscapeMeshCollisionComponent::FTriMeshGeometryRef> MeshRef;
+	FPhysScene* PhysScene;
+	FCollisionFilterData QueryFilter;
+	FCollisionFilterData SimulationFilter;
+	FCollisionFilterData QueryFilterEd;
+	UWorld* World;
+	UPrimitiveComponent* Component;
+	FBodyInstance* TargetInstance;
+
+	FPhysicsActorHandle ActorHandle;
+};
+
+
+void ULandscapeMeshCollisionComponent::OnCreatePhysicsState()
+{
+	USceneComponent::OnCreatePhysicsState(); // route OnCreatePhysicsState, skip PrimitiveComponent implementation
+
+	if (!BodyInstance.IsValidBodyInstance())
+	{
+		// This will do nothing, because we create trimesh at component PostLoad event, unless we destroyed it explicitly
+		CreateCollisionObject();
+
+		if (IsValidRef(MeshRef))
+		{
+			FMeshCollisionInitHelper Initializer(MeshRef, GetWorld(), this, &BodyInstance);
+
+			// Make transform for this landscape component PxActor
+			FTransform LandscapeComponentTransform = GetComponentToWorld();
+			FMatrix LandscapeComponentMatrix = LandscapeComponentTransform.ToMatrixWithScale();
+
+			FVector LandscapeScale = LandscapeComponentMatrix.ExtractScaling();
+
+			Initializer.SetComponentToWorld(LandscapeComponentTransform);
+			Initializer.SetComponentScale3D(LandscapeScale);
+			Initializer.SetCollisionScale(CollisionScale);
+
+			if(Initializer.IsGeometryValid())
+			{
+				// Setup filtering
+				FCollisionFilterData QueryFilterData, SimFilterData;
+				CreateShapeFilterData(static_cast<uint8>(GetCollisionObjectType()), FMaskFilter(0), GetOwner()->GetUniqueID(), GetCollisionResponseToChannels(), GetUniqueID(), 0, QueryFilterData, SimFilterData, false, false, true);
+				QueryFilterData.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
+				SimFilterData.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
+
+				Initializer.SetFilters(QueryFilterData, SimFilterData);
+
+#if WITH_EDITOR
+				FCollisionResponseContainer EdResponse;
+				EdResponse.SetAllChannels(ECollisionResponse::ECR_Ignore);
+				EdResponse.SetResponse(ECollisionChannel::ECC_Visibility, ECR_Block);
+						FCollisionFilterData QueryFilterDataEd, SimFilterDataEd;
+				CreateShapeFilterData(ECollisionChannel::ECC_Visibility, FMaskFilter(0), GetOwner()->GetUniqueID(), EdResponse, GetUniqueID(), 0, QueryFilterDataEd, SimFilterDataEd, true, false, true);
+						QueryFilterDataEd.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
+
+				Initializer.SetEditorFilter(QueryFilterDataEd);
+#endif // WITH_EDITOR
+
+				Initializer.CreateActors();
+				Initializer.AddToScene();
+			}
+			else
+			{
+				UE_LOG(LogLandscape, Warning, TEXT("ULandscapeMeshCollisionComponent::OnCreatePhysicsState(): TriMesh invalid"));
+			}
+		}
+	}
+}
+
+void ULandscapeMeshCollisionComponent::ApplyWorldOffset(const FVector& InOffset, bool bWorldShift)
+{
+	Super::ApplyWorldOffset(InOffset, bWorldShift);
+
+	if (!bWorldShift || !FPhysScene::SupportsOriginShifting())
+	{
+		RecreatePhysicsState();
+	}
+}
+
+void ULandscapeMeshCollisionComponent::DestroyComponent(bool bPromoteChildren/*= false*/)
+{
+	ALandscapeProxy* Proxy = GetLandscapeProxy();
+	if (Proxy)
+	{
+		Proxy->CollisionComponents.Remove(this);
+	}
+
+	Super::DestroyComponent(bPromoteChildren);
+}
+
+#if WITH_EDITOR
 uint32 ULandscapeHeightfieldCollisionComponent::ComputeCollisionHash() const
 {
 	uint32 Hash = 0;
@@ -1573,6 +2149,17 @@ void ULandscapeHeightfieldCollisionComponent::BeginDestroy()
 		HeightfieldGuid = FGuid();
 		CachedHeightFieldSamples.Empty();
 	}
+}
+
+void ULandscapeMeshCollisionComponent::BeginDestroy()
+{
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		MeshRef = nullptr;
+		MeshGuid = FGuid();
+	}
+
+	Super::BeginDestroy();
 }
 
 bool ULandscapeHeightfieldCollisionComponent::RecreateCollision()
@@ -1785,6 +2372,21 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 }
 #endif // WITH_EDITORONLY_DATA
 
+bool ULandscapeMeshCollisionComponent::RecreateCollision()
+{
+	TRefCountPtr<FTriMeshGeometryRef> TriMeshLifetimeExtender = nullptr; // Ensure heightfield data is alive until removed from physics world
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		TriMeshLifetimeExtender = MeshRef;
+		MeshRef = nullptr; // Ensure data will be recreated
+		MeshGuid = FGuid();
+		CachedHeightFieldSamples.Empty();
+	}
+
+	return Super::RecreateCollision();
+}
+
 void ULandscapeHeightfieldCollisionComponent::Serialize(FArchive& Ar)
 {
 	LLM_SCOPE(ELLMTag::Landscape);
@@ -1829,7 +2431,7 @@ void ULandscapeHeightfieldCollisionComponent::Serialize(FArchive& Ar)
 		{
 #if WITH_EDITORONLY_DATA
 			// For PIE, we won't need the source height data if we already have a shared reference to the heightfield
-			if (!(Ar.GetPortFlags() & PPF_DuplicateForPIE) || !HeightfieldGuid.IsValid())
+			if (!(Ar.GetPortFlags() & PPF_DuplicateForPIE) || !HeightfieldGuid.IsValid() || GSharedMeshRefs.FindRef(HeightfieldGuid) == nullptr)
 			{
 				CollisionHeightData.Serialize(Ar, this);
 				DominantLayerData.Serialize(Ar, this);
@@ -1841,6 +2443,46 @@ void ULandscapeHeightfieldCollisionComponent::Serialize(FArchive& Ar)
 			}
 #endif//WITH_EDITORONLY_DATA
 		}
+	}
+}
+
+void ULandscapeMeshCollisionComponent::Serialize(FArchive& Ar)
+{
+	LLM_SCOPE(ELLMTag::Landscape);
+
+	Super::Serialize(Ar);
+
+	if (Ar.UEVer() < VER_UE4_LANDSCAPE_COLLISION_DATA_COOKING)
+	{
+#if WITH_EDITORONLY_DATA
+		// conditional serialization in later versions
+		CollisionXYOffsetData.Serialize(Ar, this);
+#endif// WITH_EDITORONLY_DATA
+	}
+
+	// Physics cooking mesh data
+	bool bCooked = false;
+	if (Ar.UEVer() >= VER_UE4_ADD_COOKED_TO_LANDSCAPE)
+	{
+		bCooked = Ar.IsCooking();
+		Ar << bCooked;
+	}
+
+	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
+	{
+		UE_LOG(LogPhysics, Fatal, TEXT("This platform requires cooked packages, and physics data was not cooked into %s."), *GetFullName());
+	}
+
+	if (bCooked)
+	{
+		// triangle mesh cooked data should be serialized in ULandscapeHeightfieldCollisionComponent
+	}
+	else if (Ar.UEVer() >= VER_UE4_LANDSCAPE_COLLISION_DATA_COOKING)
+	{
+#if WITH_EDITORONLY_DATA		
+		// we serialize raw collision data only with non-cooked content
+		CollisionXYOffsetData.Serialize(Ar, this);
+#endif// WITH_EDITORONLY_DATA
 	}
 }
 
@@ -1920,6 +2562,24 @@ void ULandscapeHeightfieldCollisionComponent::PrepareGeometryExportSync()
 			}
 		}
 	}
+}
+
+bool ULandscapeMeshCollisionComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
+{
+	check(IsInGameThread());
+
+	if (IsValidRef(MeshRef))
+	{
+		FTransform MeshToW = GetComponentTransform();
+		MeshToW.MultiplyScale3D(FVector(CollisionScale, CollisionScale, 1.f));
+
+		if (MeshRef->TrimeshGeometry != nullptr)
+		{
+			GeomExport.ExportChaosTriMesh(MeshRef->TrimeshGeometry.GetReference(), MeshToW);
+		}
+	}
+
+	return false;
 }
 
 void ULandscapeHeightfieldCollisionComponent::PostLoad()
@@ -2334,6 +2994,123 @@ void ULandscapeHeightfieldCollisionComponent::ImportCustomProperties(const TCHAR
 	}
 }
 
+void ULandscapeMeshCollisionComponent::ExportCustomProperties(FOutputDevice& Out, uint32 Indent)
+{
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	Super::ExportCustomProperties(Out, Indent);
+
+	uint16* XYOffsets = (uint16*)CollisionXYOffsetData.Lock(LOCK_READ_ONLY);
+	int32 NumOffsets = FMath::Square(CollisionSizeQuads + 1) * 2;
+	check(CollisionXYOffsetData.GetElementCount() == NumOffsets);
+
+	Out.Logf(TEXT("%sCustomProperties CollisionXYOffsetData "), FCString::Spc(Indent));
+	for (int32 i = 0; i < NumOffsets; i++)
+	{
+		Out.Logf(TEXT("%d "), XYOffsets[i]);
+	}
+
+	CollisionXYOffsetData.Unlock();
+	Out.Logf(TEXT("\r\n"));
+}
+
+void ULandscapeMeshCollisionComponent::ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn)
+{
+	if (FParse::Command(&SourceText, TEXT("CollisionHeightData")))
+	{
+		int32 CollisionSizeVerts = CollisionSizeQuads + 1;
+		int32 SimpleCollisionSizeVerts = SimpleCollisionSizeQuads > 0 ? SimpleCollisionSizeQuads + 1 : 0;
+		int32 NumHeights = FMath::Square(CollisionSizeVerts) + FMath::Square(SimpleCollisionSizeVerts);
+
+		CollisionHeightData.Lock(LOCK_READ_WRITE);
+		uint16* Heights = (uint16*)CollisionHeightData.Realloc(NumHeights);
+		FMemory::Memzero(Heights, sizeof(uint16)*NumHeights);
+
+		FParse::Next(&SourceText);
+		int32 i = 0;
+		while (FChar::IsDigit(*SourceText))
+		{
+			if (i < NumHeights)
+			{
+				Heights[i++] = static_cast<uint16>(FCString::Atoi(SourceText));
+				while (FChar::IsDigit(*SourceText))
+				{
+					SourceText++;
+				}
+			}
+
+			FParse::Next(&SourceText);
+		}
+
+		CollisionHeightData.Unlock();
+
+		if (i != NumHeights)
+		{
+			Warn->Log(*NSLOCTEXT("Core", "SyntaxError", "Syntax Error").ToString());
+		}
+	}
+	else if (FParse::Command(&SourceText, TEXT("DominantLayerData")))
+	{
+		int32 NumDominantLayerSamples = FMath::Square(CollisionSizeQuads + 1);
+
+		DominantLayerData.Lock(LOCK_READ_WRITE);
+		uint8* DominantLayerSamples = (uint8*)DominantLayerData.Realloc(NumDominantLayerSamples);
+		FMemory::Memzero(DominantLayerSamples, NumDominantLayerSamples);
+
+		FParse::Next(&SourceText);
+		int32 i = 0;
+		while (SourceText[0] && SourceText[1])
+		{
+			if (i < NumDominantLayerSamples)
+			{
+				DominantLayerSamples[i++] = static_cast<uint8>(FParse::HexDigit(SourceText[0]) * 16 + FParse::HexDigit(SourceText[1]));
+			}
+			SourceText += 2;
+		}
+
+		DominantLayerData.Unlock();
+
+		if (i != NumDominantLayerSamples)
+		{
+			Warn->Log(*NSLOCTEXT("Core", "SyntaxError", "Syntax Error").ToString());
+		}
+	}
+	else if (FParse::Command(&SourceText, TEXT("CollisionXYOffsetData")))
+	{
+		int32 NumOffsets = FMath::Square(CollisionSizeQuads + 1) * 2;
+
+		CollisionXYOffsetData.Lock(LOCK_READ_WRITE);
+		uint16* Offsets = (uint16*)CollisionXYOffsetData.Realloc(NumOffsets);
+		FMemory::Memzero(Offsets, sizeof(uint16)*NumOffsets);
+
+		FParse::Next(&SourceText);
+		int32 i = 0;
+		while (FChar::IsDigit(*SourceText))
+		{
+			if (i < NumOffsets)
+			{
+				Offsets[i++] = static_cast<uint16>(FCString::Atoi(SourceText));
+				while (FChar::IsDigit(*SourceText))
+				{
+					SourceText++;
+				}
+			}
+
+			FParse::Next(&SourceText);
+		}
+
+		CollisionXYOffsetData.Unlock();
+
+		if (i != NumOffsets)
+		{
+			Warn->Log(*NSLOCTEXT("Core", "SyntaxError", "Syntax Error").ToString());
+		}
+	}
+}
+
 #endif // WITH_EDITOR
 
 ULandscapeInfo* ULandscapeHeightfieldCollisionComponent::GetLandscapeInfo() const
@@ -2571,6 +3348,17 @@ void ULandscapeHeightfieldCollisionComponent::GetResourceSizeEx(FResourceSizeEx&
 
 	CachedHeightFieldSamples.GetResourceSizeEx(CumulativeResourceSize);
 }
+
+void ULandscapeMeshCollisionComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	if (IsValidRef(MeshRef))
+	{
+		MeshRef->GetResourceSizeEx(CumulativeResourceSize);
+	}
+}
+
 
 TOptional<float> ALandscapeProxy::GetHeightAtLocation(FVector Location, EHeightfieldSource HeightFieldSource) const
 {

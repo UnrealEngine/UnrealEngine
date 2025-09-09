@@ -133,6 +133,7 @@ FEdModeLandscape::FEdModeLandscape()
 	InitializeTool_Erosion();
 	InitializeTool_HydraErosion();
 	InitializeTool_Noise();
+	InitializeTool_Retopologize();
 	InitializeTool_NewLandscape();
 	InitializeTool_ResizeLandscape();
 	InitializeTool_ImportExport();
@@ -239,6 +240,7 @@ void FEdModeLandscape::UpdateToolModes()
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Noise"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Erosion"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("HydraErosion"));
+	ToolMode_Sculpt->ValidTools.Add(TEXT("Retopologize"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Visibility"));
 
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Mask"));
@@ -3599,6 +3601,14 @@ void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, 
 			}
 		}
 
+		if (Component->XYOffsetmapTexture)
+		{
+			Component->XYOffsetmapTexture->SetFlags(RF_Transactional);
+			Component->XYOffsetmapTexture->Modify();
+			Component->XYOffsetmapTexture->MarkPackageDirty();
+			Component->XYOffsetmapTexture->ClearFlags(RF_Standalone);
+		}
+
 		ULandscapeHeightfieldCollisionComponent* CollisionComp = Component->GetCollisionComponent();
 		if (CollisionComp)
 		{
@@ -4216,6 +4226,14 @@ bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const ULandscape
 				}
 				return false;
 			}
+		}
+		if (CurrentTool->GetToolName() == FName("Retopologize"))
+		{
+			if (Reason)
+			{
+				*Reason = FText::Format(NSLOCTEXT("UnrealEd", "LandscapeLayersNoSupportForRetopologize", "{0} Tool is not available with the Landscape Edit Layer System and will be entirely deprecated for all landscape types in UE5.7."), CurrentTool->GetDisplayName());
+			}
+			return false;
 		}
 	}
 

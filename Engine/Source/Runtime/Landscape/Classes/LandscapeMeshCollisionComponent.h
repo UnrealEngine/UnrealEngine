@@ -15,21 +15,31 @@
 
 #include "LandscapeMeshCollisionComponent.generated.h"
 
+class UPhysicalMaterial;
+struct FNavigableGeometryExport;
+
 namespace Chaos
 {
 	class FTriangleMeshImplicitObject;
 }
 
 UCLASS()
-class UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes") ULandscapeMeshCollisionComponent_DEPRECATED : public ULandscapeHeightfieldCollisionComponent
+class ULandscapeMeshCollisionComponent : public ULandscapeHeightfieldCollisionComponent
 {
 	GENERATED_BODY()
 
 public:
+
+	ULandscapeMeshCollisionComponent();
+	virtual ~ULandscapeMeshCollisionComponent();
+
+	// Keep the possibility to share projected height field PhysX object with editor mesh collision objects...
+
+	/** Guid used to share PhysX heightfield objects in the editor */
 	UPROPERTY()
 	FGuid MeshGuid;
 
-	struct UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes") FTriMeshGeometryRef : public FRefCountedObject
+	struct FTriMeshGeometryRef : public FRefCountedObject
 	{
 		FGuid Guid;
 
@@ -39,6 +49,10 @@ public:
 #if WITH_EDITORONLY_DATA
 		Chaos::FTriangleMeshImplicitObjectPtr EditorTrimeshGeometry;
 #endif // WITH_EDITORONLY_DATA
+
+		FTriMeshGeometryRef();
+		FTriMeshGeometryRef(FGuid& InGuid);
+		virtual ~FTriMeshGeometryRef();
 
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 	};
@@ -50,4 +64,41 @@ public:
 
 	/** Physics engine version of heightfield data. */
 	TRefCountPtr<FTriMeshGeometryRef> MeshRef;
+
+	//~ Begin UActorComponent Interface.
+protected:
+	virtual void OnCreatePhysicsState() override;
+public:
+	virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
+	//~ End UActorComponent Interface.
+
+	//~ Begin USceneComponent Interface.
+	virtual void DestroyComponent(bool bPromoteChildren = false) override;
+	//~ End USceneComponent Interface.
+
+	//~ Begin UPrimitiveComponent Interface
+	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
+	//End UPrimitiveComponent interface
+
+	//~ Begin INavRelevantInterface Interface
+	virtual bool SupportsGatheringGeometrySlices() const override { return false; }
+	//~ End INavRelevantInterface Interface
+
+	//~ Begin UObject Interface.
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void BeginDestroy() override;
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+#if WITH_EDITOR
+	virtual void ExportCustomProperties(FOutputDevice& Out, uint32 Indent) override;
+	virtual void ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn) override;
+
+	virtual bool CookCollisionData(const FName& Format, bool bUseDefaultMaterialOnly, bool bCheckDDC, TArray<uint8>& OutCookedData, TArray<UPhysicalMaterial*>& InOutMaterials) const override;
+	virtual uint32 ComputeCollisionHash() const override { return 0; }
+#endif
+	//~ End UObject Interface.
+
+	//~ Begin ULandscapeHeightfieldCollisionComponent Interface
+	virtual void CreateCollisionObject() override;
+	virtual bool RecreateCollision() override;
+	//~ End ULandscapeHeightfieldCollisionComponent Interface
 };

@@ -137,6 +137,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLandscapeUniformShaderParameters, LANDSCAP
 	SHADER_PARAMETER_SAMPLER(SamplerState, HeightmapTextureSampler)
 	SHADER_PARAMETER_TEXTURE(Texture2D, NormalmapTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, NormalmapTextureSampler)
+	SHADER_PARAMETER_TEXTURE(Texture2D, XYOffsetmapTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, XYOffsetmapTextureSampler)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLandscapeVertexFactoryMVFParameters, LANDSCAPE_API)
@@ -283,7 +285,7 @@ public:
 
 
 /** vertex factory for VTF-heightmap terrain  */
-class UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes") FLandscapeXYOffsetVertexFactory : public FLandscapeVertexFactory
+class FLandscapeXYOffsetVertexFactory : public FLandscapeVertexFactory
 {
 	DECLARE_VERTEX_FACTORY_TYPE_API(FLandscapeXYOffsetVertexFactory, LANDSCAPE_API);
 
@@ -292,6 +294,10 @@ public:
 		: FLandscapeVertexFactory(InFeatureLevel)
 	{
 	}
+
+	virtual ~FLandscapeXYOffsetVertexFactory() {}
+
+	static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
 
@@ -822,6 +828,8 @@ protected:
 	FVector4f HeightmapScaleBias;
 	float HeightmapSubsectionOffsetU;
 	float HeightmapSubsectionOffsetV;
+
+	UTexture2D* XYOffsetmapTexture;
 
 	uint32 SharedBuffersKey;
 	FLandscapeSharedBuffers* SharedBuffers;

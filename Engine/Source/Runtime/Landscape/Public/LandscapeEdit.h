@@ -206,7 +206,7 @@ struct FLandscapeEditDataInterface : public FLandscapeTextureDataInterface
 	LANDSCAPE_API void GetHeightData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint16>& SparseData);
 	LANDSCAPE_API void GetHeightDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, uint16>& SparseData, TMap<FIntPoint, uint16>* NormalData = NULL, UTexture2D* InHeightmap = nullptr);
 
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
+	// Recaclulate normals for the entire landscape.
 	LANDSCAPE_API void RecalculateNormals();
 
 	//
@@ -267,31 +267,29 @@ struct FLandscapeEditDataInterface : public FLandscapeTextureDataInterface
 	LANDSCAPE_API void GetDirtyData(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, uint8>& SparseData);
 	LANDSCAPE_API void SetDirtyData(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, const uint8* Data, int32 Stride);
 
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
+	//
+	// XYOffsetmap access
+	//
+	template<typename T>
+	void SetXYOffsetDataTempl(int32 X1, int32 Y1, int32 X2, int32 Y2, const T* Data, int32 Stride);
 	LANDSCAPE_API void SetXYOffsetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const FVector2D* Data, int32 Stride);
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void SetXYOffsetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const FVector* Data, int32 Stride);
 	// Helper accessor
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API FORCEINLINE FVector2D GetXYOffsetmapData(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData = NULL);
 
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
+	template<typename TStoreData>
+	void GetXYOffsetDataTempl(int32& X1, int32& Y1, int32& X2, int32& Y2, TStoreData& StoreData);
 	LANDSCAPE_API void GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, FVector2D* Data, int32 Stride);
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, FVector2D>& SparseData);
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, FVector* Data, int32 Stride);
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void GetXYOffsetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, FVector>& SparseData);
-
+	// Without data interpolation
+	template<typename TStoreData>
+	void GetXYOffsetDataTemplFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TStoreData& StoreData);
 	// Without data interpolation, able to get normal data
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, FVector2D* Data, int32 Stride);
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, FVector2D>& SparseData);
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, FVector* Data, int32 Stride);
-	UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes")
 	LANDSCAPE_API void GetXYOffsetDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TMap<FIntPoint, FVector>& SparseData);
 
 	template<typename T>
