@@ -471,7 +471,7 @@ void FCEClonerAttachmentGroupBehavior::OnRenderStateDirty(FCEClonerAttachmentTre
 	AActor* Owner = InComponent.GetOwner();
 	const AActor* ClonerActor = InTree.GetAttachmentRoot();
 
-	if (!Owner || Owner->GetLevel() != ClonerActor->GetLevel())
+	if (!Owner || !ClonerActor || Owner->GetLevel() != ClonerActor->GetLevel())
 	{
 		return;
 	}

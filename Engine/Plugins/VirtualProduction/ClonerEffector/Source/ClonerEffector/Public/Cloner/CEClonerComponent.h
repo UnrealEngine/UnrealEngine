@@ -21,7 +21,8 @@ UCLASS(MinimalAPI
 	, BlueprintType
 	, DisplayName = "Motion Design Cloner Component"
 	, AutoExpandCategories=(Cloner, Layout)
-	, HideCategories=(Transform, Niagara, Activation, Attachment, Randomness, Parameters))
+	, HideCategories=(Transform, Niagara, Activation, Attachment, Randomness, Parameters)
+	, meta = (BlueprintSpawnableComponent))
 class UCEClonerComponent : public UNiagaraComponent
 {
 	GENERATED_BODY()
