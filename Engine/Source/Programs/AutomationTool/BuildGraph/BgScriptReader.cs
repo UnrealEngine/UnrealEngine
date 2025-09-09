@@ -1996,8 +1996,10 @@ namespace AutomationTool
 			if (await EvaluateConditionAsync(element))
 			{
 				string message = ReadAttribute(element, "Message");
+				bool reportOnExecution = ReadBooleanAttribute(element, "ReportOnExecution", false);
+				string[] reportOnNodes = ReadListAttribute(element, "ReportOnNodes");
 
-				BgDiagnosticDef diagnostic = new BgDiagnosticDef(element.Location.File.FullName, element.Location.LineNumber, level, message);
+				BgDiagnosticDef diagnostic = new(element.Location.File.FullName, element.Location.LineNumber, level, message, reportOnExecution, reportOnNodes);
 				if (_enclosingNode != null)
 				{
 					_enclosingNode.Diagnostics.Add(diagnostic);
