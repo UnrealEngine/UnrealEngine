@@ -70,7 +70,7 @@ namespace UE::MetaHuman
 		};
 		
 		// If any of the texture syntheis data we cache (DDC) changes in such a way as to invalidate old cache data this needs to be updated
-#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("2ad6837f800d44a48cce5394596f471f")
+#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("d4dab88926c44e6396a538e2f80e2735")
 		FString GetCacheKey(ERequestCategory RequestCategory, int32 HighFrequency, int32 TypeIndex, int32 Resolution)
 		{
 			// if the data format provided by the TS service changes this version 

@@ -144,6 +144,9 @@ public:
     //! @return the name of neural networks
     const std::vector<std::string>& MLNetworkNames() const;
 
+    //! @return the name of neural networks
+    const std::vector<std::string>& GetAllControlNames() const;
+
     /**
      * @return the range of the GUI controls
      */
