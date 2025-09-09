@@ -389,7 +389,7 @@ void UEditorUtilitySubsystem::RegisterTabAndGetID(class UEditorUtilityWidgetBlue
 {
 	if (InBlueprint && !IsRunningCommandlet())
 	{
-		FName RegistrationName = NewTabID.IsNone() ? FName(*(InBlueprint->GetPathName() + LOCTEXT("ActiveTabSuffix", "_ActiveTab").ToString())) : FName(*(InBlueprint->GetPathName() + NewTabID.ToString()));
+		FName RegistrationName = GenerateNewTabID(InBlueprint, NewTabID);
 		FText DisplayName = InBlueprint->GetTabDisplayName();
 		IBlutilityModule& BlutilityModule = FModuleManager::GetModuleChecked<IBlutilityModule>("Blutility");
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
@@ -470,7 +470,7 @@ void UEditorUtilitySubsystem::RegisterTabAndGetIDGeneratedClass(UWidgetBlueprint
 {
 	if (InGeneratedWidgetBlueprint && !IsRunningCommandlet())
 	{
-		FName RegistrationName = NewTabID.IsNone() ? FName(*(InGeneratedWidgetBlueprint->GetPathName() + LOCTEXT("ActiveTabSuffix", "_ActiveTab").ToString())) : FName(*(InGeneratedWidgetBlueprint->GetPathName() + NewTabID.ToString()));
+		FName RegistrationName = GenerateNewTabID(InGeneratedWidgetBlueprint, NewTabID);
 		FText DisplayName;
 		const UEditorUtilityWidget* EditorUtilityWidget = InGeneratedWidgetBlueprint->GetDefaultObject<UEditorUtilityWidget>();
 
@@ -626,6 +626,17 @@ UEditorUtilityWidget* UEditorUtilitySubsystem::FindUtilityWidgetFromBlueprint(cl
 	}
 
 	return InBlueprint->GetCreatedWidget();
+}
+
+FName UEditorUtilitySubsystem::GetTabIDFromBlueprint(class UEditorUtilityWidgetBlueprint* InBlueprint)
+{
+	if (!IsValid(InBlueprint))
+	{ 
+		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Found Invalid Blueprint in GetTabIDFromBlueprint"));
+		return NAME_None; 
+	}
+
+	return InBlueprint->GetRegistrationName();
 }
 
 bool UEditorUtilitySubsystem::Tick(float DeltaTime)
@@ -864,7 +875,7 @@ TSharedRef<SDockTab> UEditorUtilitySubsystem::SpawnEditorUITabFromGeneratedClass
 		.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute());
 	UEditorUtilityWidget* CreatedUMGWidget = nullptr;
 
-	auto CreateUtilityWidgetFromGeneratedClass = [&CreatedUMGWidget](UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint)
+	auto CreateUtilityWidgetFromGeneratedClass = [&CreatedUMGWidget, &SpawnTabArgs](UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint)
 	{
 		TSharedRef<SWidget> TabWidget = SNullWidget::NullWidget;
 
@@ -890,6 +901,11 @@ TSharedRef<SDockTab> UEditorUtilitySubsystem::SpawnEditorUITabFromGeneratedClass
 				[
 					CreatedUMGWidget->TakeWidget()
 				];
+
+			if (UEditorUtilityWidgetBlueprint* WidgetBlueprint = Cast<UEditorUtilityWidgetBlueprint>(InGeneratedWidgetBlueprint->ClassGeneratedBy))
+			{
+				WidgetBlueprint->SetRegistrationName(SpawnTabArgs.GetTabId().TabType);
+			}
 		}
 		return TabWidget;
 	};
@@ -931,6 +947,12 @@ void UEditorUtilitySubsystem::OnMapChanged(UWorld* World, EMapChangeType MapChan
 		}
 		SpawnedFromGeneratedClassTabs.Empty();
 	}
+}
+
+FName UEditorUtilitySubsystem::GenerateNewTabID(const UObject* WidgetObject, const FName& OptionalPostfix)
+{
+	static const FString DefaultPostfix = "_ActiveTab";
+	return OptionalPostfix.IsNone() ? FName(*(WidgetObject->GetPathName() + DefaultPostfix)) : FName(*(WidgetObject->GetPathName() + OptionalPostfix.ToString()));
 }
 
 #undef LOCTEXT_NAMESPACE
