@@ -22,6 +22,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNaniteSelectionOutlineParameters, )
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVisibleCluster>, VisibleClustersSWHW)
 	SHADER_PARAMETER(FIntVector4, PageConstants)
+	SHADER_PARAMETER(FIntVector4, ViewRect)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, ClusterPageData )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 
@@ -49,6 +50,7 @@ class FEmitHitProxyIdPS : public FNaniteGlobalShader
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
 		SHADER_PARAMETER(FIntVector4, PageConstants)
+		SHADER_PARAMETER(FIntVector4, ViewRect)
 		SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, ClusterPageData )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 
@@ -104,6 +106,7 @@ void DrawHitProxies(
 
 	FRDGBufferRef VisibleClustersSWHW = RasterResults.VisibleClustersSWHW;
 
+	const FIntRect& ViewRect = View.ViewRect;
 	{
 		auto& MaterialsExtension = Scene.GetExtension<Nanite::FMaterialsSceneExtension>();
 		auto* PassParameters = GraphBuilder.AllocParameters<FEmitHitProxyIdPS::FParameters>();
@@ -112,6 +115,7 @@ void DrawHitProxies(
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(VisibleClustersSWHW);
 		PassParameters->PageConstants = RasterResults.PageConstants;
+		PassParameters->ViewRect = FInt32Vector4(ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
 		PassParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 		PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 		PassParameters->VisBuffer64 = VisBuffer64;
@@ -128,7 +132,7 @@ void DrawHitProxies(
 			RDG_EVENT_NAME("Nanite::EmitHitProxyId"),
 			PixelShader,
 			PassParameters,
-			View.ViewRect,
+			ViewRect,
 			TStaticBlendState<>::GetRHI(),
 			TStaticRasterizerState<>::GetRHI(),
 			TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI()
@@ -273,6 +277,7 @@ static void AddEditorSelectionDepthPass(
 	PassParameters->Scene					= SceneView.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->MaxVisibleClusters		= Nanite::FGlobalResources::GetMaxVisibleClusters();
 	PassParameters->PageConstants			= NaniteRasterResults.PageConstants;
+	PassParameters->ViewRect				= FInt32Vector4(EditorView.ViewRect.Min.X, EditorView.ViewRect.Min.Y, EditorView.ViewRect.Max.X, EditorView.ViewRect.Max.Y);
 	PassParameters->ClusterPageData			= Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 	PassParameters->HierarchyBuffer			= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 	PassParameters->MaterialHitProxyTable	= GraphBuilder.CreateSRV(MaterialsExtension.CreateHitProxyIDBuffer(GraphBuilder));
