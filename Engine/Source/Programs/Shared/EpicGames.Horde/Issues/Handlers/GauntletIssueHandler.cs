@@ -112,6 +112,14 @@ namespace EpicGames.Horde.Issues.Handlers
 		};
 
 		/// <summary>
+		///   Gauntlet events to skip issue generation
+		/// </summary>
+		static readonly HashSet<EventId> s_skipGauntletEvents = new HashSet<EventId>
+		{
+			KnownLogEvents.Gauntlet_DeviceEvent
+		};
+
+		/// <summary>
 		///  Known summaries that are not specific enough
 		/// </summary>
 		static readonly string[] s_unspecificSummaries = [
@@ -271,6 +279,12 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (issueEvent.EventId != null && IsMatchingEventId(issueEvent.EventId.Value))
 			{
+				if (s_skipGauntletEvents.Contains(issueEvent.EventId.Value))
+				{
+					// ignore Device event
+					return true;
+				}
+
 				bool isSevereEvent = s_knownSevereGauntletEvents.Contains(issueEvent.EventId.Value);
 				bool isTestEvent = !isSevereEvent && s_knownTestGauntletEvents.Contains(issueEvent.EventId.Value);
 				bool isErrorEvent = issueEvent.Severity >= LogLevel.Error;
