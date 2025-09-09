@@ -205,7 +205,7 @@ namespace GeometryCollection::Facades
 						VertexColors[VertexIndex] = GeometryColor;
 						VertexColors[VertexIndex+1] = GeometryColor;
 						
-						// Build the vertex colors
+						// Build the vertex transform indices
 						VertexTransforms[VertexIndex] = GeometryIndex;
 						VertexTransforms[VertexIndex+1] = GeometryIndex;
 

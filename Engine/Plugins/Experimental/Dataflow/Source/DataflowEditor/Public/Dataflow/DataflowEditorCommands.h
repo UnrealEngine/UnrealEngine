@@ -60,6 +60,11 @@ public:
 	TSharedPtr<FUICommandInfo> EvaluateNode;
 	TSharedPtr<FUICommandInfo> EvaluateGraph;
 	TSharedPtr<FUICommandInfo> ToggleSimulation;
+	TSharedPtr<FUICommandInfo> StartSimulation;
+	TSharedPtr<FUICommandInfo> PauseSimulation;
+	TSharedPtr<FUICommandInfo> StepSimulation;
+	TSharedPtr<FUICommandInfo> ResetSimulation;
+	TSharedPtr<FUICommandInfo> StopSimulation;
 	TSharedPtr<FUICommandInfo> EvaluateGraphAutomatic;
 	TSharedPtr<FUICommandInfo> EvaluateGraphManual;
 	TSharedPtr<FUICommandInfo> ClearGraphCache;

@@ -466,6 +466,10 @@ namespace AugmentedDynamicMesh
 	
 	void InitializeOverlayToPerVertexColors(FDynamicMesh3& Mesh)
 	{
+		if (!ensure(Mesh.HasAttributes()))
+		{
+			return;
+		}
 		Mesh.Attributes()->EnablePrimaryColors();
 		Mesh.Attributes()->PrimaryColors()->CreatePerVertex(0.f);
 		Mesh.EnableVertexColors(FVector3f::Zero());

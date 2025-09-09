@@ -33,9 +33,6 @@ void SDataflowTransportControl::Construct(const FArguments& InArgs, const TShare
 	const FTransportControlWidget PreviewModeWidget(FOnMakeTransportWidget::CreateSP(this, &SDataflowTransportControl::OnCreateModeButton));
 	TransportControlWidgets.Add(PreviewModeWidget);
 
-	const FTransportControlWidget ResetSimulationWidget(FOnMakeTransportWidget::CreateSP(this, &SDataflowTransportControl::OnCreateResetButton));
-	TransportControlWidgets.Add(ResetSimulationWidget);
-
 	FTransportControlArgs TransportControlArgs;
 	TransportControlArgs.OnForwardPlay = FOnClicked::CreateSP(this, &SDataflowTransportControl::OnForwardPlay);
 	TransportControlArgs.OnBackwardPlay = FOnClicked::CreateSP(this, &SDataflowTransportControl::OnBackwardPlay);
