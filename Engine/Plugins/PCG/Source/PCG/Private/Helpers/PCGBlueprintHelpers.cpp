@@ -6,10 +6,11 @@
 #include "PCGContext.h"
 #include "PCGModule.h"
 #include "PCGPoint.h"
-#include "PCGSubsystem.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Grid/PCGLandscapeCache.h"
 #include "Helpers/PCGHelpers.h"
+#include "Subsystems/PCGEngineSubsystem.h"
+#include "Subsystems/PCGSubsystem.h"
 
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/World.h"
@@ -17,6 +18,43 @@
 #include "LandscapeInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBlueprintHelpers)
+
+UPCGGenerateGraphAsync* UPCGGenerateGraphAsync::GenerateGraphAsync(UPCGGraphInterface* InGraph, int32 InSeed)
+{
+	UPCGGenerateGraphAsync* AsyncCall = NewObject<UPCGGenerateGraphAsync>();
+
+#if WITH_EDITOR
+	AsyncCall->Graph = InGraph;
+	AsyncCall->Seed = InSeed;
+#endif
+
+	return AsyncCall;
+}
+
+void UPCGGenerateGraphAsync::Activate()
+{
+#if WITH_EDITOR
+	FPCGGenerateGraphParams GenerateParams;
+	GenerateParams.Graph = Graph;
+	GenerateParams.Seed = Seed;
+	GenerateParams.GenerationCallback.BindUObject(this, &UPCGGenerateGraphAsync::OnGenerationDone);
+
+	if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
+	{
+		EngineSubsystem->GenerateGraph(GenerateParams);
+	}
+#else
+	UE_LOG(LogPCG, Error, TEXT("GenerateGraphAsync not supported in non editor builds."))
+	OnGenerationDone(nullptr, EPCGGenerationStatus::Aborted);
+#endif // WITH_EDITOR
+}
+
+void UPCGGenerateGraphAsync::OnGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
+{
+	OnCompleted.Broadcast(InStatus);
+
+	SetReadyToDestroy();
+}
 
 void UPCGBlueprintHelpers::ThrowBlueprintException(const FText& ErrorMessage)
 {

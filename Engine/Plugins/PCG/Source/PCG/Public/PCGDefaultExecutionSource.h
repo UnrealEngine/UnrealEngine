@@ -5,18 +5,18 @@
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
 
-#include "PCGEditorDefaultExecutionSource.generated.h"
+#include "PCGDefaultExecutionSource.generated.h"
 
-class UPCGEditorDefaultExecutionSource;
+class UPCGDefaultExecutionSource;
 class UPCGGraph;
 class UPCGGraphInstance;
 class UPCGGraphInterface;
 
-class FPCGEditorDefaultExecutionState : public IPCGGraphExecutionState
+class FPCGDefaultExecutionState : public IPCGGraphExecutionState
 {
 public:
-	FPCGEditorDefaultExecutionState() = default;
-	explicit FPCGEditorDefaultExecutionState(UPCGEditorDefaultExecutionSource* InSource) : Source(InSource){}
+	FPCGDefaultExecutionState() = default;
+	explicit FPCGDefaultExecutionState(UPCGDefaultExecutionSource* InSource) : Source(InSource){}
 	
 	PCG_API virtual UPCGData* GetSelfData() const override;
 	PCG_API virtual int32 GetSeed() const override;
@@ -49,27 +49,27 @@ public:
 #endif // WITH_EDITOR
 
 private:
-	UPCGEditorDefaultExecutionSource* Source = nullptr;
+	UPCGDefaultExecutionSource* Source = nullptr;
 };
 
-struct FPCGEditorDefaultExecutionSourceParams
+struct FPCGDefaultExecutionSourceParams
 {
 	UPCGGraphInterface* GraphInterface = nullptr;
 	int32 Seed = 42;
 };
 
 UCLASS(MinimalAPI)
-class UPCGEditorDefaultExecutionSource : public UObject, public IPCGGraphExecutionSource
+class UPCGDefaultExecutionSource : public UObject, public IPCGGraphExecutionSource
 {
-	friend FPCGEditorDefaultExecutionState;
+	friend FPCGDefaultExecutionState;
 	
 	GENERATED_BODY()
 	
 public:
-	PCG_API UPCGEditorDefaultExecutionSource();
-	PCG_API ~UPCGEditorDefaultExecutionSource();
+	PCG_API UPCGDefaultExecutionSource();
+	PCG_API ~UPCGDefaultExecutionSource();
 
-	PCG_API void Initialize(const FPCGEditorDefaultExecutionSourceParams& InParams);
+	PCG_API void Initialize(const FPCGDefaultExecutionSourceParams& InParams);
 
 	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	
@@ -98,7 +98,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UPCGGraphInterface> GraphInterface;
 	
-	FPCGEditorDefaultExecutionState State;
+	FPCGDefaultExecutionState State;
 	int32 Seed = 42;
 
 #if WITH_EDITOR

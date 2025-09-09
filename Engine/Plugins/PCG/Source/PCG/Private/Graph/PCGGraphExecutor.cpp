@@ -18,6 +18,7 @@
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 #include "Utils/PCGGraphExecutionLogging.h"
 
 #include "Algo/AnyOf.h"
@@ -698,15 +699,9 @@ IPCGBaseSubsystem* FPCGGraphExecutor::GetSubsystem() const
 	{
 		return UPCGSubsystem::GetInstance(World);
 	}
-#if WITH_EDITOR
-	else if(IPCGEditorModule* EditorModule = IPCGEditorModule::Get())
-	{
-		return EditorModule->GetEditorSubsystem();
-	}
-#endif
 	else
 	{
-		return nullptr;
+		return UPCGEngineSubsystem::Get();
 	}
 }
 
@@ -2834,8 +2829,14 @@ void FPCGGraphExecutor::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType Ch
 
 void FPCGGraphExecutor::UpdateGenerationNotification()
 {
-	// Avoid Notifications for test executors / commandlets / non simulating game world executors
-	if (!World || IsRunningCommandlet() || (World->IsGameWorld() && GEditor && !GEditor->IsSimulateInEditorInProgress()))
+	// Avoid notifications for commandlets
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
+	// Avoid notifications for non world / non simulating game world executors unless they are standalone executors
+	if (!bIsStandaloneGraphExecutor && (!World || (World->IsGameWorld() && GEditor && !GEditor->IsSimulateInEditorInProgress())))
 	{
 		return;
 	}

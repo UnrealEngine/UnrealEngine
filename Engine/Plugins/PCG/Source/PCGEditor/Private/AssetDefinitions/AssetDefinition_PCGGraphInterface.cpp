@@ -4,11 +4,11 @@
 
 #include "PCGGraph.h"
 
+#include "PCGDefaultExecutionSource.h"
 #include "PCGEditorCommon.h"
 #include "PCGEditorStyle.h"
 #include "PCGGraphFactory.h"
-#include "Editor/PCGEditorDefaultExecutionSource.h"
-#include "Subsystems/PCGEditorSubsystem.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
@@ -107,7 +107,7 @@ namespace MenuExtension_PCGGraphInterface
 					{
 						const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 
-						if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
+						if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
 						{
 							for (const FAssetData& AssetData : CBContext->SelectedAssets)
 							{
@@ -121,7 +121,7 @@ namespace MenuExtension_PCGGraphInterface
 
 								if (UPCGGraphInterface* GraphInterface = Cast<UPCGGraphInterface>(AssetData.GetAsset()))
 								{
-									EditorSubsystem->GenerateGraph({ GraphInterface });
+									EngineSubsystem->GenerateGraph({ GraphInterface });
 								}
 							}
 						}

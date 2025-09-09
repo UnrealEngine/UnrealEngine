@@ -1,107 +1,123 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/PCGEditorDefaultExecutionSource.h"
+#include "PCGDefaultExecutionSource.h"
 
 #include "PCGSubgraph.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorDefaultExecutionSource)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDefaultExecutionSource)
 
-UPCGData* FPCGEditorDefaultExecutionState::GetSelfData() const
+UPCGData* FPCGDefaultExecutionState::GetSelfData() const
 {
 	return nullptr;
 }
 
-int32 FPCGEditorDefaultExecutionState::GetSeed() const
+int32 FPCGDefaultExecutionState::GetSeed() const
 {
 	check(Source);
 	return Source->Seed;
 }
 
-FString FPCGEditorDefaultExecutionState::GetDebugName() const
+FString FPCGDefaultExecutionState::GetDebugName() const
 {
-	return TEXT("PCGEditorDefaultExecutionSource");
+	return TEXT("PCGDefaultExecutionSource");
 }
 
-FTransform FPCGEditorDefaultExecutionState::GetTransform() const
+FTransform FPCGDefaultExecutionState::GetTransform() const
 {
 	return FTransform::Identity;
 }
 
-UWorld* FPCGEditorDefaultExecutionState::GetWorld() const
+UWorld* FPCGDefaultExecutionState::GetWorld() const
 {
 	return nullptr;
 }
 
-bool FPCGEditorDefaultExecutionState::HasAuthority() const
+bool FPCGDefaultExecutionState::HasAuthority() const
 {
 	return false;
 }
 
-FBox FPCGEditorDefaultExecutionState::GetBounds() const
+FBox FPCGDefaultExecutionState::GetBounds() const
 {
 	return FBox(-FVector::One(), FVector::One());
 }
 
-UPCGGraph* FPCGEditorDefaultExecutionState::GetGraph() const
+UPCGGraph* FPCGDefaultExecutionState::GetGraph() const
 {
 	check(Source);
 	return Source->GetGraph();
 }
 
-UPCGGraphInstance* FPCGEditorDefaultExecutionState::GetGraphInstance() const
+UPCGGraphInstance* FPCGDefaultExecutionState::GetGraphInstance() const
 {
 	check(Source);
 	return Source->GetGraphInstance();
 }
 
-void FPCGEditorDefaultExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
+void FPCGDefaultExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
+	Source->CurrentGenerationTask = InvalidPCGTaskId;
+#if WITH_EDITOR
+	if (IPCGBaseSubsystem* Subsystem = GetSubsystem())
+	{
+		Subsystem->OnPCGSourceGenerationDone(Source, EPCGGenerationStatus::Aborted);
+	}
+#endif
 }
 
-void FPCGEditorDefaultExecutionState::Cancel()
+void FPCGDefaultExecutionState::Cancel()
 {
+	if (Source->CurrentGenerationTask == InvalidPCGTaskId)
+	{
+		return;
+	}
+
+	if (IPCGBaseSubsystem* Subsystem = GetSubsystem())
+	{
+		Subsystem->CancelGeneration(Source);
+	}
 }
 
-bool FPCGEditorDefaultExecutionState::IsGenerating() const
+bool FPCGDefaultExecutionState::IsGenerating() const
 {
 	check(Source);
 	return Source->CurrentGenerationTask != InvalidPCGTaskId;
 }
 
-IPCGGraphExecutionSource* FPCGEditorDefaultExecutionState::GetOriginalSource() const
+IPCGGraphExecutionSource* FPCGDefaultExecutionState::GetOriginalSource() const
 {
 	// Partitioned generation not supported.
 	return Source;
 }
 
 #if WITH_EDITOR
-const PCGUtils::FExtraCapture& FPCGEditorDefaultExecutionState::GetExtraCapture() const
+const PCGUtils::FExtraCapture& FPCGDefaultExecutionState::GetExtraCapture() const
 {
 	check(Source);
 	return Source->ExtraCapture;
 }
 
-PCGUtils::FExtraCapture& FPCGEditorDefaultExecutionState::GetExtraCapture()
+PCGUtils::FExtraCapture& FPCGDefaultExecutionState::GetExtraCapture()
 {
 	check(Source);
 	return Source->ExtraCapture;
 }
 
-const FPCGGraphExecutionInspection& FPCGEditorDefaultExecutionState::GetInspection() const
+const FPCGGraphExecutionInspection& FPCGDefaultExecutionState::GetInspection() const
 {
 	check(Source);
 	return Source->Inspection;
 }
 
-FPCGGraphExecutionInspection& FPCGEditorDefaultExecutionState::GetInspection()
+FPCGGraphExecutionInspection& FPCGDefaultExecutionState::GetInspection()
 {
 	check(Source);
 	return Source->Inspection;
 }
 #endif // WITH_EDITOR
 
-void UPCGEditorDefaultExecutionSource::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
+void UPCGDefaultExecutionSource::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
 {
 	if (InGraphInterface == GraphInterface)
 	{
@@ -120,23 +136,23 @@ void UPCGEditorDefaultExecutionSource::SetGraphInterface(UPCGGraphInterface* InG
 #if WITH_EDITOR
 	if (GraphInterface)
 	{
-		GraphInterface->OnGraphChangedDelegate.AddUObject(this, &UPCGEditorDefaultExecutionSource::OnGraphChanged);
+		GraphInterface->OnGraphChangedDelegate.AddUObject(this, &UPCGDefaultExecutionSource::OnGraphChanged);
 	}
 #endif // WITH_EDITOR
 }
 
-UPCGGraphInstance* UPCGEditorDefaultExecutionSource::GetGraphInstance()
+UPCGGraphInstance* UPCGDefaultExecutionSource::GetGraphInstance()
 {
 	return Cast<UPCGGraphInstance>(GraphInterface);
 }
 
-UPCGGraph* UPCGEditorDefaultExecutionSource::GetGraph()
+UPCGGraph* UPCGDefaultExecutionSource::GetGraph()
 {
 	return GraphInterface ? GraphInterface->GetMutablePCGGraph() : nullptr;
 }
 
 #if WITH_EDITOR
-void UPCGEditorDefaultExecutionSource::OnGraphChanged(UPCGGraphInterface* InGraphInterface, EPCGChangeType ChangeType)
+void UPCGDefaultExecutionSource::OnGraphChanged(UPCGGraphInterface* InGraphInterface, EPCGChangeType ChangeType)
 {
 	if (InGraphInterface != GraphInterface)
 	{
@@ -160,7 +176,7 @@ void UPCGEditorDefaultExecutionSource::OnGraphChanged(UPCGGraphInterface* InGrap
 }
 #endif // WITH_EDITOR
 
-void UPCGEditorDefaultExecutionSource::Generate()
+void UPCGDefaultExecutionSource::Generate()
 {
 	if (CurrentGenerationTask != InvalidPCGTaskId)
 	{
@@ -194,20 +210,10 @@ void UPCGEditorDefaultExecutionSource::Generate()
 					
 					return true;
 				},
-				/*InAbortOperation=*/ [this, WeakSubsystem = TWeakInterfacePtr(Subsystem)](FPCGContext*) -> bool
-				{
-					CurrentGenerationTask = InvalidPCGTaskId;
-					if (WeakSubsystem.IsValid())
-					{
-#if WITH_EDITOR
-						WeakSubsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
-#endif // WITH_EDITOR
-					}
-					
-					return true;
-				},
 				/*InExecutionSource=*/this,
-				/*InExecutionDependencies=*/{GenerationTaskId}
+				/*InExecutionDependencies=*/{GenerationTaskId},
+				/*InDataDependencies=*/{},
+				/*bSupportBasePointDataInput=*/true
 			};
 			
 			CurrentGenerationTask = Subsystem->ScheduleGeneric(Params);
@@ -215,7 +221,7 @@ void UPCGEditorDefaultExecutionSource::Generate()
 	}
 }
 
-void UPCGEditorDefaultExecutionSource::Sunset()
+void UPCGDefaultExecutionSource::Sunset()
 {
 #if WITH_EDITOR
 	if (IsValid(GraphInterface))
@@ -226,30 +232,30 @@ void UPCGEditorDefaultExecutionSource::Sunset()
 #endif // WITH_EDITOR
 }
 
-UPCGEditorDefaultExecutionSource::UPCGEditorDefaultExecutionSource()
+UPCGDefaultExecutionSource::UPCGDefaultExecutionSource()
 	: State(this)
 {
 }
 
-UPCGEditorDefaultExecutionSource::~UPCGEditorDefaultExecutionSource()
+UPCGDefaultExecutionSource::~UPCGDefaultExecutionSource()
 {
 	Sunset();
 }
 
-void UPCGEditorDefaultExecutionSource::Initialize(const FPCGEditorDefaultExecutionSourceParams& InParams)
+void UPCGDefaultExecutionSource::Initialize(const FPCGDefaultExecutionSourceParams& InParams)
 {
 	SetGraphInterface(InParams.GraphInterface);
 	SetSeed(InParams.Seed);
 }
 
-void UPCGEditorDefaultExecutionSource::SetSeed(int32 InSeed)
+void UPCGDefaultExecutionSource::SetSeed(int32 InSeed)
 {
 	Seed = InSeed;
 }
 
-void UPCGEditorDefaultExecutionSource::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+void UPCGDefaultExecutionSource::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
-	UPCGEditorDefaultExecutionSource* This = CastChecked<UPCGEditorDefaultExecutionSource>(InThis);
+	UPCGDefaultExecutionSource* This = CastChecked<UPCGDefaultExecutionSource>(InThis);
 	
 #if WITH_EDITOR
 	This->Inspection.AddReferencedObjects(Collector);

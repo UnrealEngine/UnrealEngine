@@ -37,7 +37,6 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const override { return NodeVisualLogs; }
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() override { return NodeVisualLogs; }
 	virtual bool CanSelectPartitionActors() const override;
-	virtual IPCGBaseSubsystem* GetEditorSubsystem() const override;
 
 protected:
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) override;
