@@ -283,11 +283,15 @@ namespace UE::MeshPaintingToolset
 							OverrideData->Count -= 1;
 							if (OverrideData->Count == 0)
 							{
-								UMaterialInterface* Material = Override.Key.Get();
-								const UTexture* SourceTexture = Override.Value.Get();
-								for (const ERHIFeatureLevel::Type LevelToUpdate : OverrideData->OverridenFeatureLevels)
+								if (UMaterialInterface* Material = Override.Key.Get())
 								{
-									Material->OverrideTexture(SourceTexture, nullptr, LevelToUpdate);
+									if (const UTexture* SourceTexture = Override.Value.Get())
+									{
+										for (const ERHIFeatureLevel::Type LevelToUpdate : OverrideData->OverridenFeatureLevels)
+										{
+											Material->OverrideTexture(SourceTexture, nullptr, LevelToUpdate);
+										}
+									}
 								}
 
 								OverridesData.RemoveByHash(OverrideHash, Override);
