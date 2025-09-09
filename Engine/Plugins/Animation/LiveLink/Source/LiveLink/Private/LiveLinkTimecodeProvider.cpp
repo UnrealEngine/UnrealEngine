@@ -71,6 +71,12 @@ FQualifiedFrameTime ULiveLinkTimecodeProvider::GetQualifiedFrameTime() const
 }
 
 
+void ULiveLinkTimecodeProvider::ClearFrameHistory()
+{
+	FScopeLock ScopeLock(&SubjectFrameLock);
+	SubjectFrameTimes.Reset();
+}
+
 FQualifiedFrameTime ULiveLinkTimecodeProvider::ConvertTo(FQualifiedFrameTime Value) const
 {
 	if (bOverrideFrameRate)
@@ -140,13 +146,13 @@ void ULiveLinkTimecodeProvider::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULiveLinkTimecodeProvider, SubjectKey))
 	{
 		// If was already registered
-		if (RegisterForFrameDataReceivedHandle.IsValid() && RegisteredSubjectKey != SubjectKey)
+		if (RegisterForFrameDataReceivedHandle.IsValid() && RegisteredSubjectKey.SubjectName != SubjectKey.SubjectName)
 		{
 			UnregisterSubject();
 			RegisterSubject();
 		}
 		// If was waiting for the subject to be added to the client
-		else if (LiveLinkClient && LiveLinkClient->GetSubjectSettings(SubjectKey))
+		else if (LiveLinkClient && LiveLinkClient->IsSubjectValid(SubjectKey.SubjectName))
 		{
 			OnLiveLinkSubjectAdded(SubjectKey);
 		}
@@ -166,7 +172,7 @@ void ULiveLinkTimecodeProvider::InitClient()
 		LiveLinkClient->OnLiveLinkSubjectRemoved().AddUObject(this, &ULiveLinkTimecodeProvider::OnLiveLinkSubjectRemoved);
 
 		// if the subject already exist
-		if (LiveLinkClient->GetSubjectSettings(SubjectKey))
+		if (LiveLinkClient->IsSubjectValid(SubjectKey.SubjectName))
 		{
 			OnLiveLinkSubjectAdded(SubjectKey);
 		}
@@ -220,7 +226,6 @@ void ULiveLinkTimecodeProvider::UnregisterSubject()
 		FScopeLock ScopeLock(&SubjectFrameLock);
 		SubjectFrameTimes.Reset();
 	}
-
 }
 
 
@@ -245,8 +250,11 @@ void ULiveLinkTimecodeProvider::OnLiveLinkClientUnregistered(const FName& Type, 
 
 void ULiveLinkTimecodeProvider::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey InSubjectKey)
 {
-	if (InSubjectKey == SubjectKey)
+	if (InSubjectKey.SubjectName == SubjectKey.SubjectName)
 	{
+		// This provider might have been initialized with an invalid key because the subject wasn't live at the time of creation. 
+		// So we update the SubjectKey to match the new subject since it's now been added.
+		SubjectKey = InSubjectKey;
 		RegisterSubject();
 	}
 }
@@ -254,7 +262,7 @@ void ULiveLinkTimecodeProvider::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey InSub
 
 void ULiveLinkTimecodeProvider::OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey InSubjectKey)
 {
-	if (InSubjectKey == RegisteredSubjectKey)
+	if (InSubjectKey.SubjectName == RegisteredSubjectKey.SubjectName)
 	{
 		State = ETimecodeProviderSynchronizationState::Error;
 		UnregisterSubject();

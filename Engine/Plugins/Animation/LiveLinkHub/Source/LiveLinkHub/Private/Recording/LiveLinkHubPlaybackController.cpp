@@ -7,6 +7,7 @@
 #include "CoreGlobals.h"
 #include "ILiveLinkClient.h"
 #include "Implementations/LiveLinkUAssetRecordingPlayer.h"
+#include "LiveLinkTimecodeProvider.h"
 #include "LiveLinkHubCreatorAppMode.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHubPlaybackSourceSettings.h"
@@ -26,6 +27,17 @@
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubPlayback"
+
+namespace UE::LiveLinkHub 
+{
+	static void ClearTimecodeProviderFrameHistory()
+	{
+		if (ULiveLinkTimecodeProvider* Provider = Cast< ULiveLinkTimecodeProvider>(GEngine->GetTimecodeProvider()))
+		{
+			Provider->ClearFrameHistory();
+		}
+	}
+}
 
 /**
  * Thread safe way to load and store a FQualifiedFrameTime. This is necessary because atomic<FQualifiedFrameTime> isn't
@@ -373,6 +385,9 @@ void FLiveLinkHubPlaybackController::BeginPlayback(bool bInReverse)
 		}
 		
 		ResumePlayback();
+
+		// Note: We don't want to clear frame history when pausing because timecode would become invalid.
+		UE::LiveLinkHub::ClearTimecodeProviderFrameHistory();
 	}
 	else if (bIsPlaying)
 	{
@@ -391,6 +406,8 @@ void FLiveLinkHubPlaybackController::RestartPlayback()
 	RecordingPlayer->RestartPlayback(GetCurrentFrame().Value);
 	bIsPlaying = true;
 	bIsReverse = bOldReverse;
+
+	UE::LiveLinkHub::ClearTimecodeProviderFrameHistory();
 }
 
 void FLiveLinkHubPlaybackController::PausePlayback()
@@ -545,6 +562,8 @@ void FLiveLinkHubPlaybackController::OnSelectRecording()
 
 void FLiveLinkHubPlaybackController::GoToTime(FQualifiedFrameTime InTime)
 {
+	UE::LiveLinkHub::ClearTimecodeProviderFrameHistory();
+
 	// Stop needs to occur to restart playback.
 	StopPlayback();
 
