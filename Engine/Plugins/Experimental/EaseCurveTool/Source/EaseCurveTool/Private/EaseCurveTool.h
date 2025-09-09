@@ -211,6 +211,8 @@ private:
 	void OnMovieSceneDataChanged(const EMovieSceneDataChangeType InMetaData);
 
 	void OnTabVisibilityChanged(const bool bInVisible);
+	
+	void OnCurveEditorSelectionChanged();
 };
 
 } // namespace UE::EaseCurveTool
