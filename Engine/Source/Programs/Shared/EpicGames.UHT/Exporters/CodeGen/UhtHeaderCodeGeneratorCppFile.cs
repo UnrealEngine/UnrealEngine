@@ -1337,7 +1337,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Callee declaration
 			if (classObj.ClassType == UhtClassType.Interface)
 			{
-				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, const_cast<UObject*>(Cast<UObject>(this)), CalleePath};\r\n");
+				builder.Append("\t\tPRAGMA_DISABLE_DEPRECATION_WARNINGS\r\n");
+				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, _getUObject(), CalleePath};\r\n");
+				builder.Append("\t\tPRAGMA_ENABLE_DEPRECATION_WARNINGS\r\n");
 			}
 			else if (classObj.ClassType == UhtClassType.VModule)
 			{
