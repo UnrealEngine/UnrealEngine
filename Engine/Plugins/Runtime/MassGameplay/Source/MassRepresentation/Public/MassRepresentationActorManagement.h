@@ -90,9 +90,10 @@ public:
 	 *          So any reference to fragment might become invalid.
 	 * @param EntityManager to use to retrieve the mass agent fragments
 	 * @param MassAgent is the handle to the associated mass agent
+	 * @param bImmediate whether to perform the actor destruction immediately, otherwise it will be queued for processing later
 	 * @return True if actor was release or spawning request was canceled
 	 */
-	static UE_API void ReleaseAnyActorOrCancelAnySpawning(FMassEntityManager& EntityManager, const FMassEntityHandle MassAgent);
+	static UE_API void ReleaseAnyActorOrCancelAnySpawning(FMassEntityManager& EntityManager, const FMassEntityHandle MassAgent, bool bImmediate = false);
 
 	/**
 	 * static Release an actor or cancel its spawning
@@ -104,9 +105,10 @@ public:
 	 * @param Representation fragment containing the current and previous visual state
 	 * @param ActorSubsystem passed over to FMassActorFragment::ResetAndUpdateHandleMap, used to avoid fetching the subsystem
 	 *	from UWorld every time.
+	 * @param bImmediate whether to perform the actor destruction immediately, otherwise it will be queued for processing later
 	 */
 	static UE_API void ReleaseAnyActorOrCancelAnySpawning(UMassRepresentationSubsystem& RepresentationSubsystem, const FMassEntityHandle MassAgent
-		, FMassActorFragment& ActorInfo, FMassRepresentationFragment& Representation, UMassActorSubsystem* ActorSubsystem = nullptr);
+		, FMassActorFragment& ActorInfo, FMassRepresentationFragment& Representation, UMassActorSubsystem* ActorSubsystem = nullptr, bool bImmediate = false);
 };
 
 #undef UE_API
