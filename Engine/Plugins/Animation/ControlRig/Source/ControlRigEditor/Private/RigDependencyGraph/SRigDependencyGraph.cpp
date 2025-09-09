@@ -549,6 +549,7 @@ TSharedRef<SWidget> SRigDependencyGraph::CreateTopLeftMenu()
 		MenuBuilder.AddMenuEntry(Actions.LockContent);
 		MenuBuilder.AddMenuEntry(Actions.EnableFlashlight);
 		MenuBuilder.AddMenuEntry(Actions.ShowParentChildRelationships);
+		MenuBuilder.AddMenuEntry(Actions.ShowControlSpaceRelationships);
 		MenuBuilder.AddMenuEntry(Actions.ShowInstructionRelationships);
 	}
 	MenuBuilder.EndSection();
@@ -725,6 +726,20 @@ void SRigDependencyGraph::BindCommands()
 		FIsActionChecked::CreateLambda([this]()
 		{
 			return GraphObj->bFollowParentRelationShips;
+		})
+	);
+
+	CommandList->MapAction(
+		Commands.ShowControlSpaceRelationships,
+		FExecuteAction::CreateLambda([this]()
+		{
+			GraphObj->bFollowControlSpaceRelationships = !GraphObj->bFollowControlSpaceRelationships;
+			GraphObj->RebuildLinks();
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return GraphObj->bFollowControlSpaceRelationships;
 		})
 	);
 

@@ -27,6 +27,9 @@ public:
 	/* Show parent-child relationships */
 	TSharedPtr< FUICommandInfo > ShowParentChildRelationships;
 
+	/* Show control-space relationships */
+	TSharedPtr< FUICommandInfo > ShowControlSpaceRelationships;
+
 	/* Show instruction based relationships */
 	TSharedPtr< FUICommandInfo > ShowInstructionRelationships;
 

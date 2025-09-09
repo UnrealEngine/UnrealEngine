@@ -18,6 +18,7 @@ URigDependencyGraph::URigDependencyGraph(const FObjectInitializer& ObjectInitial
 	, LayoutIterationsTotal(0)
 	, LayoutIterationsMax(DefaultLayoutIterationsPerNode * 1000)
 	, bFollowParentRelationShips(true)
+	, bFollowControlSpaceRelationships(true)
 	, bFollowVMRelationShips(false)
 	, bLockContent(false)
 	, bIsPerformingGridLayout(true)
@@ -295,17 +296,26 @@ void URigDependencyGraph::RebuildLinks()
 		{
 			InSourceNode->OutputPin->MakeLinkTo(InTargetNode->InputPin);
 		}
-			if (InSourceNode->GetNodeId().IsInstruction() &&
-				InTargetNode->OutputPin->LinkedTo.Contains(InSourceNode->InputPin))
-			{
-				InTargetNode->OutputPin->BreakLinkTo(InSourceNode->InputPin);
-			}
+		if (InSourceNode->GetNodeId().IsInstruction() &&
+			InTargetNode->OutputPin->LinkedTo.Contains(InSourceNode->InputPin))
+		{
+			InTargetNode->OutputPin->BreakLinkTo(InSourceNode->InputPin);
+		}
 	};
+
+	HierarchySpaceToControlHashes.Reset();
+	HierarchyControlToSpace.Reset();
+	HierarchySpaceToControl.Reset();
 
 	if (bFollowParentRelationShips)
 	{
 		if (const URigHierarchy* Hierarchy = GetRigHierarchy())
 		{
+			if (bFollowControlSpaceRelationships)
+			{
+				ComputeControlToSpaceMap(Hierarchy, &HierarchySpaceToControlHashes, &HierarchyControlToSpace, &HierarchySpaceToControl);
+			}
+			
 			for (TObjectPtr<URigDependencyGraphNode>& ParentElementNode : DependencyGraphNodes)
 			{
 				if (!ParentElementNode->NodeId.IsElement())
@@ -314,7 +324,15 @@ void URigDependencyGraph::RebuildLinks()
 				}
 				if (Hierarchy->IsValidIndex(ParentElementNode->NodeId.Index))
 				{
-					const TArray<int32> Children = Hierarchy->GetChildren(ParentElementNode->NodeId.Index);
+					TArray<int32> Children = Hierarchy->GetChildren(ParentElementNode->NodeId.Index);
+					if (bFollowControlSpaceRelationships)
+					{
+						if (const TArray<int32>* ControlsWithThisSpace = HierarchySpaceToControl.Find(ParentElementNode->NodeId.Index))
+						{
+							Children.Append(*ControlsWithThisSpace);
+						}
+					}
+					
 					for (const int32& ChildIndex : Children)
 					{
 						const FNodeId ChildId(FNodeId::EType_RigElement, ChildIndex, NAME_None);
@@ -334,7 +352,15 @@ void URigDependencyGraph::RebuildLinks()
 				}
 				if (Hierarchy->IsValidIndex(ChildElementNode->NodeId.Index))
 				{
-					const TArray<int32> Parents = Hierarchy->GetParents(ChildElementNode->NodeId.Index);
+					TArray<int32> Parents = Hierarchy->GetParents(ChildElementNode->NodeId.Index);
+					if (bFollowControlSpaceRelationships)
+					{
+						if (const TArray<int32>* Spaces = HierarchyControlToSpace.Find(ChildElementNode->NodeId.Index))
+						{
+							Parents.Append(*Spaces);
+						}
+					}
+
 					for (const int32& ParentIndex : Parents)
 					{
 						const FNodeId ParentId(FNodeId::EType_RigElement, ParentIndex, NAME_None);
@@ -402,7 +428,7 @@ void URigDependencyGraph::RebuildIslands()
 void URigDependencyGraph::UpdatePinVisibility()
 {
 	const URigHierarchy* Hierarchy = GetRigHierarchy();
-	
+
 	for (const TObjectPtr<URigDependencyGraphNode>& Node : DependencyGraphNodes)
 	{
 		const FNodeId& NodeId = Node->GetNodeId();
@@ -419,6 +445,13 @@ void URigDependencyGraph::UpdatePinVisibility()
 				if (Hierarchy->GetNumberOfParents(NodeId.Index) > 0)
 				{
 					Node->InputPin->bHidden = false;
+				}
+				if (bFollowControlSpaceRelationships)
+				{
+					if (HierarchyControlToSpace.Contains(NodeId.Index))
+					{
+						Node->InputPin->bHidden = false;
+					}
 				}
 			}
 
@@ -442,6 +475,13 @@ void URigDependencyGraph::UpdatePinVisibility()
 					if (!Hierarchy->GetChildren(NodeId.Index).IsEmpty())
 					{
 						Node->OutputPin->bHidden = false;
+					}
+					if (bFollowControlSpaceRelationships)
+					{
+						if (HierarchySpaceToControl.Contains(NodeId.Index))
+						{
+							Node->OutputPin->bHidden = false;
+						}
 					}
 				}
 			}
@@ -529,6 +569,12 @@ void URigDependencyGraph::SetFollowParentRelationShips(bool InFollowParentRelati
 	RebuildGraph(false);
 }
 
+void URigDependencyGraph::SetFollowControlSpaceRelationships(bool InFollowControlSpaceRelationships)
+{
+	bFollowControlSpaceRelationships = InFollowControlSpaceRelationships;
+	RebuildGraph(false);
+}
+
 void URigDependencyGraph::SetFollowVMRelationShips(bool InFollowVMRelationShips)
 {
 	bFollowVMRelationShips = InFollowVMRelationShips;
@@ -591,6 +637,12 @@ TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetNodesToExpand(const
 	{
 		if (const URigHierarchy* Hierarchy = GetRigHierarchy())
 		{
+			TMap<int32, TArray<int32>> ControlToSpace, SpaceToControl;
+			if (bFollowControlSpaceRelationships)
+			{
+				ComputeControlToSpaceMap(Hierarchy, nullptr, &ControlToSpace, &SpaceToControl);
+			}
+
 			// also expand the nodes to construct parent and child nodes
 			for (int32 NodeIndex = 0; NodeIndex < InNodeIds.Num(); ++NodeIndex)
 			{
@@ -605,10 +657,24 @@ TArray<URigDependencyGraph::FNodeId> URigDependencyGraph::GetNodesToExpand(const
 					if (bExpandInputs)
 					{
 						ParentsAndChildren.Append(Hierarchy->GetParents(InNodeIds[NodeIndex].Index));
+						if (bFollowControlSpaceRelationships)
+						{
+							if (const TArray<int32>* Spaces = ControlToSpace.Find(InNodeIds[NodeIndex].Index))
+							{
+								ParentsAndChildren.Append(*Spaces);
+							}
+						}
 					}
 					if (bExpandOutputs)
 					{
 						ParentsAndChildren.Append(Hierarchy->GetChildren(InNodeIds[NodeIndex].Index));
+						if (bFollowControlSpaceRelationships)
+						{
+							if (const TArray<int32>* ControlsUsingThisSpace = SpaceToControl.Find(InNodeIds[NodeIndex].Index))
+							{
+								ParentsAndChildren.Append(*ControlsUsingThisSpace);
+							}
+						}
 					}
 
 					for (const int32& ParentOrChildIndex : ParentsAndChildren)
@@ -1286,6 +1352,51 @@ void URigDependencyGraph::OnRigVMGraphModified(ERigVMGraphNotifType InNotificati
 
 		NodesToSelectDuringTick = NodesToSelect;
 		BlockSelectionCounter = 2;
+	}
+}
+
+void URigDependencyGraph::ComputeControlToSpaceMap(const URigHierarchy* InHierarchy, TSet<uint32>* OutHashes, TMap<int32, TArray<int32>>* OutControlToSpace, TMap<int32, TArray<int32>>* OutSpaceToControl)
+{
+	if (OutHashes)
+	{
+		OutHashes->Reset();
+	}
+	if (OutControlToSpace)
+	{
+		OutControlToSpace->Reset();
+	}
+	if (OutSpaceToControl)
+	{
+		OutSpaceToControl->Reset();
+	}
+	if (!InHierarchy || (!OutHashes && !OutControlToSpace && !OutSpaceToControl))
+	{
+		return;
+	}
+
+	TArray<FRigControlElement*> Controls = InHierarchy->GetControls();
+	for (const FRigControlElement* Control : Controls)
+	{
+		for (const FRigElementKeyWithLabel& AvailableSpace : Control->Settings.Customization.AvailableSpaces)
+		{
+			const int32 SpaceIndex = InHierarchy->GetIndex(AvailableSpace.Key);
+			if (SpaceIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			if (OutHashes)
+			{
+				OutHashes->Add(HashCombine(GetTypeHash(SpaceIndex), GetTypeHash(Control->GetIndex())));
+			}
+			if (OutControlToSpace)
+			{
+				OutControlToSpace->FindOrAdd(Control->GetIndex()).Add(SpaceIndex);
+			}
+			if (OutSpaceToControl)
+			{
+				OutSpaceToControl->FindOrAdd(SpaceIndex).Add(Control->GetIndex());
+			}
+		}
 	}
 }
 
