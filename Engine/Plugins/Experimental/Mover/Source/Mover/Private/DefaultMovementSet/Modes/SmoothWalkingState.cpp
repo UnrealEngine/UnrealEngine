@@ -19,6 +19,7 @@ bool FSmoothWalkingState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOu
 	bool bSuccess = Super::NetSerialize(Ar, Map, bOutSuccess);
 
 	// Could be quantized to save bandwidth
+	Ar << SpringVelocity;
 	Ar << SpringAcceleration;
 	Ar << IntermediateVelocity;
 	Ar << IntermediateFacing;
@@ -32,9 +33,10 @@ void FSmoothWalkingState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
 
-	Out.Appendf("SpringAcceleration=%s IntVel=%s IntFac=%s IntAng=%s AngVel=%s\n",
+	Out.Appendf("SpringVelocity=%s SpringAcceleration=%s IntVel=%s IntFac=%s IntAng=%s AngVel=%s\n",
+		*SpringVelocity.ToCompactString(),
 		*SpringAcceleration.ToCompactString(),
-		*IntermediateVelocity.ToCompactString(), 
+		*IntermediateVelocity.ToCompactString(),
 		*IntermediateFacing.ToString(), 
 		*IntermediateAngularVelocity.ToString(),  
 		*CurrentAngularVelocity.ToCompactString());
@@ -44,7 +46,8 @@ bool FSmoothWalkingState::ShouldReconcile(const FMoverDataStructBase& AuthorityS
 {
 	const FSmoothWalkingState* AuthoritySpringState = static_cast<const FSmoothWalkingState*>(&AuthorityState);
 
-	return (!(SpringAcceleration - AuthoritySpringState->SpringAcceleration).IsNearlyZero() ||
+	return (!(SpringVelocity - AuthoritySpringState->SpringVelocity).IsNearlyZero() ||
+			!(SpringAcceleration - AuthoritySpringState->SpringAcceleration).IsNearlyZero() ||
 			!(IntermediateVelocity - AuthoritySpringState->IntermediateVelocity).IsNearlyZero() ||
 			 (IntermediateFacing.AngularDistance(AuthoritySpringState->IntermediateFacing) > UE_SMALL_NUMBER ||
 			!(IntermediateAngularVelocity - AuthoritySpringState->IntermediateAngularVelocity).IsNearlyZero() ||
@@ -57,6 +60,7 @@ void FSmoothWalkingState::Interpolate(const FMoverDataStructBase& From, const FM
 	const FSmoothWalkingState* FromState = static_cast<const FSmoothWalkingState*>(&From);
 	const FSmoothWalkingState* ToState   = static_cast<const FSmoothWalkingState*>(&To);
 
+	SpringVelocity = FMath::Lerp(FromState->SpringVelocity, ToState->SpringVelocity, Pct);
 	SpringAcceleration = FMath::Lerp(FromState->SpringAcceleration, ToState->SpringAcceleration, Pct);
 	IntermediateVelocity = FMath::Lerp(FromState->IntermediateVelocity, ToState->IntermediateVelocity, Pct);
 	IntermediateFacing = FQuat::Slerp(FromState->IntermediateFacing, ToState->IntermediateFacing, Pct);

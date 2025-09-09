@@ -27,11 +27,11 @@ protected: // Velocity Controls
 
 	// Base acceleration to apply when the desired velocity magnitude is greater than the current velocity.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s^2"))
-	float Acceleration = 800.0f;
+	float Acceleration = 1500.0f;
 
 	// Base deceleration to apply when the desired velocity magnitude is less than the current velocity
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s^2"))
-	float Deceleration = 1000.0f;
+	float Deceleration = 1500.0f;
 
 	/**
 	 * Value between 0 and 1 that controls how the acceleration is applied. When set to 1 this will effectively add the acceleration in the direction 
@@ -40,7 +40,7 @@ protected: // Velocity Controls
 	 * velocity faster and more regular, always using a fixed acceleration, but can cause the overall velocity magnitude to dip during turning.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Advanced Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
-	float DirectionalAccelerationFactor = 0.0f;
+	float DirectionalAccelerationFactor = 1.0f;
 
 	/**
 	 * Applies an additional force that rotates the velocity to make it face the desired direction of travel. This allows quick turns which don't 
@@ -48,15 +48,15 @@ protected: // Velocity Controls
 	 * quite a strong turning force and 100 will produce near instant turns (before smoothing).
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0"))
-	float TurningStrength = 3.0f;
+	float TurningStrength = 10.0f;
 
 	// Controls how much smoothing is applied to the velocity changes of the movement when accelerating. Set to zero to apply no smoothing.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "s"))
-	float AccelerationSmoothingTime = 0.2f;
+	float AccelerationSmoothingTime = 0.1f;
 
 	// Controls how much smoothing is applied to the velocity changes of the movement when decelerating. Set to zero to apply no smoothing.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "s"))
-	float DecelerationSmoothingTime = 0.05f;
+	float DecelerationSmoothingTime = 0.1f;
 
 	/**
 	 * When the velocity is smoothed it will naturally lag behind the unsmoothed target. This factor controls how much this is compensated for by
@@ -65,7 +65,7 @@ protected: // Velocity Controls
 	 * the initial change in velocity less smooth and reduces the effective "lead-in".
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Advanced Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
-	float AccelerationSmoothingCompensation = 1.0f;
+	float AccelerationSmoothingCompensation = 0.0f;
 
 	// This parameter acts the same as AccelerationSmoothingCompensation but is applied during deceleration instead
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Advanced Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
@@ -79,12 +79,18 @@ protected: // Velocity Controls
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Advanced Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s^2"))
 	float AccelerationDeadzoneThreshold = 0.001f;
 
+	// Controls how quickly the built-up internal velocity will be modified when the character's movement is influenced by the outside factors such 
+	// as collisions. Setting this to a small value will mean that collisions and other outside influences on the character's velocity "reset" 
+	// the built-up internal velocity quickly. Larger values will mean that the character loses less momentum and takes less time to re-accumulate 
+	// internal velocity in situations such as glancing collisions and other short external impulses such as pushes.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Advanced Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "s"))
+	float OutsideInfluenceSmoothingTime = 0.05f;
 
 protected: // Facing Controls
 
 	// Controls how much smoothing is applied to the facing direction. Set to zero to apply no smoothing.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Smooth Walking Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "s"))
-	float FacingSmoothingTime = 0.3f;
+	float FacingSmoothingTime = 0.25f;
 
 	// Smooths facing using a double spring rather than a single spring. This produces a more S-shaped profile with a shorter "lead-out".
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover|Advanced Smooth Walking Settings")
