@@ -376,6 +376,9 @@ protected:
 public:
 	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
 protected:
+	/** Sets the next solve mode, for example Backwards Solve if the last entry in the Queue is ForwardsSolve */
+	void SetNextSolveMode();
+
 	void HandleToggleControlVisibility();
 	bool AreControlsVisible() const;
 	void HandleToggleControlsAsOverlay();

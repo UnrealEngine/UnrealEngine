@@ -3849,8 +3849,11 @@ void FRigVMEditorBase::SwapAssetReferences()
 
 void FRigVMEditorBase::ToggleProfiling()
 {
-	if (TScriptInterface<IRigVMAssetInterface> Asset = GetRigVMAssetInterface())
+	TScriptInterface<IRigVMAssetInterface> Asset = GetRigVMAssetInterface();
+	if (Asset && Asset->GetObject())
 	{
+		const FScopedTransaction Transaction(LOCTEXT("ToggleProfiler", "Toggle Profiler"));
+		Asset.GetObject()->Modify();
 		Asset->SetProfilingEnabled(!Asset->GetVMRuntimeSettings().bEnableProfiling);
 	}
 }

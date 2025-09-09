@@ -3054,6 +3054,29 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 	}
 }
 
+void FControlRigBaseEditor::SetNextSolveMode()
+{
+	const TArray<FName> EventQueue = GetEventQueue();
+
+	constexpr bool bCompile = false;
+	if (EventQueue == ConstructionEventQueue)
+	{
+		SetEventQueueSuper(ForwardsSolveEventQueue, bCompile);
+	}
+	if (EventQueue == ForwardsSolveEventQueue)
+	{
+		SetEventQueueSuper(BackwardsSolveEventQueue, bCompile);
+	}
+	if (EventQueue == BackwardsSolveEventQueue)
+	{
+		SetEventQueueSuper(BackwardsAndForwardsSolveEventQueue, bCompile);
+	}
+	if (EventQueue == BackwardsAndForwardsSolveEventQueue)
+	{
+		SetEventQueueSuper(ConstructionEventQueue, bCompile);
+	}
+}
+
 void FControlRigBaseEditor::HandleToggleControlVisibility()
 {
 	if (FControlRigEditMode* EditMode = GetEditMode())
@@ -4423,6 +4446,11 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FCanExecuteAction());
 
 	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().SetNextSolveMode,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::SetNextSolveMode),
+		FCanExecuteAction());
+
+	GetToolkitCommands()->MapAction(
 		FControlRigEditorCommands::Get().ToggleControlVisibility,
 		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleControlVisibility),
 		FCanExecuteAction(),
@@ -4476,6 +4504,7 @@ void FControlRigBaseEditor::UnbindCommandsImpl()
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ForwardsSolveEvent);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().BackwardsSolveEvent);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().BackwardsAndForwardsSolveEvent);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SetNextSolveMode);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleControlVisibility);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleControlsAsOverlay);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleDrawNulls);
