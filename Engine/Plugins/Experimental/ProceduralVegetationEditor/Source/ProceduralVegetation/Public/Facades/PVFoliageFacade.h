@@ -84,6 +84,8 @@ namespace PV::Facades
 		
 		FTransform GetFoliageTransform(int32 Id) const;
 
+		const TManagedArray<FVector3f>& GetPivotPositions() const;
+
 	protected:
 		void DefineSchema(const int32 InitialSize = 0);
 

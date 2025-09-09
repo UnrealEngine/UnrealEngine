@@ -4,6 +4,7 @@
 
 #include "Data/PCGSpatialData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Helpers/PVUtilities.h"
 #include "PVPCGData.generated.h"
 
 struct FPCGContext;
@@ -22,6 +23,72 @@ enum class EPVRenderType : uint8
 };
 
 ENUM_CLASS_FLAGS(EPVRenderType)
+
+UENUM()
+enum class EPVDebugType
+{
+	Point,
+	Branches,
+	Foliage,
+	Custom
+};
+
+UENUM()
+enum class EPVDebugValueVisualizationMode
+{
+	Text,
+	Direction,
+	Point
+};
+
+USTRUCT()
+struct FPVVisualizationSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	EPVDebugType DebugType = EPVDebugType::Point;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	bool bShowAnchorPoints = true;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	FName AttributeToFilter;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	EPVDebugValueVisualizationMode VisualizationMode = EPVDebugValueVisualizationMode::Text;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	FColor Color = FColor::Black;
+	
+	FName GetDebugTypeString() const
+	{
+		switch (DebugType)
+		{
+		case EPVDebugType::Point:
+			return "Points";
+
+		case EPVDebugType::Branches:
+			return "Primitives";
+
+		case EPVDebugType::Foliage:
+			return "Foliage";
+
+		case EPVDebugType::Custom:
+			return "Custom";
+		}
+		return NAME_None;
+	}
+};
+
+USTRUCT()
+struct FPVDebugSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	TArray<FPVVisualizationSettings> VisualizationSettings;
+};
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class PROCEDURALVEGETATION_API UPVPCGData : public UPCGSpatialData
@@ -45,10 +112,16 @@ public:
 	//~End UPCGSpatialData interface
 
 	const FManagedArrayCollection& GetCollection() const { return Collection; }
-
+	FManagedArrayCollection& GetCollection() { return Collection; }
+	
 #if WITH_EDITOR
 	const TArray<EPVRenderType>& GetRenderType() const { return RenderType; }
 	void SetRenderType(TArray<EPVRenderType> InRenderType) const { RenderType = InRenderType; }
+#endif
+
+#if PV_SHOW_DEBUG_VISUALIZATION 
+	void SetDebugSettings(const FPVDebugSettings& InSettings) const { DebugSettings = InSettings; }
+	const FPVDebugSettings& GetDebugSettings() const { return DebugSettings; }
 #endif
 	
 protected:
@@ -57,6 +130,11 @@ protected:
 
 #if WITH_EDITOR
 	mutable TArray<EPVRenderType> RenderType;
+
+#if PV_SHOW_DEBUG_VISUALIZATION 
+	mutable FPVDebugSettings DebugSettings;
+#endif
+	
 #endif
 	
 	// ~Begin UPCGData interface

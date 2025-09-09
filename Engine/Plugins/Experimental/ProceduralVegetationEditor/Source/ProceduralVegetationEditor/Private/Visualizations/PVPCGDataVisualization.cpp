@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVPCGDataVisualization.h"
-
 #include "AdvancedPreviewScene.h"
-#include "EditorViewportClient.h"
 #include "GeometryCollectionToDynamicMesh.h"
 #include "PVBoneComponent.h"
 #include "PCGComponent.h"
@@ -20,6 +18,7 @@
 #include "Helpers/PVUtilities.h"
 #include "PVPCGData.h"
 #include "Components/TextRenderComponent.h"
+#include "DebugVisualization/PVDebugVisualizer.h"
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
 
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
@@ -47,17 +46,12 @@ void FPVPCGDataVisualization::RegisterVisualizations()
 void FPVPCGDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
                                                          AActor* TargetActor) const
 {
-	const UPVPCGData* ManagedArrayCollectionData = CastChecked<UPVPCGData>(Data);
-	UPCGComponent* SourcePCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!ManagedArrayCollectionData || !SourcePCGComponent)
-	{
-		return;
-	}
+	return;
 }
 
 FPCGSetupSceneFunc FPVPCGDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPVPCGData>(Cast<UPVPCGData>(Data))](
+	return [this, WeakData=TWeakObjectPtr<const UPVPCGData>(Cast<UPVPCGData>(Data)), WeakSettings = TWeakObjectPtr<const UPCGSettingsInterface>(Cast<UPCGSettingsInterface>(SettingsInterface))](
 		FPCGSceneSetupParams& InOutParams)
 	{
 		check(InOutParams.Scene);
@@ -108,6 +102,13 @@ FPCGSetupSceneFunc FPVPCGDataVisualization::GetViewportSetupFunc(const UPCGSetti
 			InOutParams.ManagedResources.Add(MannequinComponent);
 			InOutParams.Scene->AddComponent(MannequinComponent, FTransform(FVector(-Bounds.BoxExtent.X * 2.0, 0, 0)));
 		}
+
+#if PV_SHOW_DEBUG_VISUALIZATION
+			if (WeakSettings.IsValid() && WeakSettings->bDebug)
+			{
+				FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams);
+			}
+#endif
 
 		InOutParams.Scene->SetFloorVisibility(true);
 		InOutParams.Scene->SetFloorOffset(1.0f);
