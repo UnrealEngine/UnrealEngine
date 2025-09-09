@@ -4362,7 +4362,7 @@ FPCGGridDescriptor FPCGComponentExecutionState::GetGridDescriptor(uint32 InGridS
 	return Component->GetGridDescriptor(InGridSize);
 }
 
-int32 FPCGComponentExecutionState::GetGenerationGridSize() const
+uint32 FPCGComponentExecutionState::GetGenerationGridSize() const
 {
 	check(Component);
 	return Component->GetGenerationGridSize();
@@ -4384,6 +4384,12 @@ const FPCGDataCollection* FPCGComponentExecutionState::RetrieveOutputDataForPin(
 {
 	check(Component);
 	return Component->RetrieveOutputDataForPin(InResourceKey);
+}
+
+void FPCGComponentExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
+{
+	check(Component);
+	return Component->AddToManagedResources(InResource);
 }
 
 FPCGTaskId FPCGComponentExecutionState::GenerateLocalGetTaskId(EPCGHiGenGrid Grid)

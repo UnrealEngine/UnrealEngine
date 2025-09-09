@@ -74,11 +74,15 @@ void FPCGPrimitiveFactoryFastGeoPISMC::Initialize(FParameters&& InParameters)
 
 bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 {
-	// todo_pcg: Move to execution source.
-	UPCGComponent* Component = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	check(Component);
+	IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
+	if (!ExecutionSource)
+	{
+		return true;
+	}
 
-	ULevel* Level = Component->GetOwner() ? Component->GetOwner()->GetLevel() : nullptr;
+	UWorld* World = InContext->ExecutionSource->GetExecutionState().GetWorld();
+	ULevel* Level = World ? World->GetCurrentLevel() : nullptr;
+
 	if (!Level)
 	{
 		UE_LOG(LogPCG, Error, TEXT("No persistent level found, geometry will not be created."));
@@ -94,7 +98,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	// Must be outer'd to level - so pick same level as pcg component.
 	UFastGeoContainer* FastGeo = FPCGContext::NewObject_AnyThread<UFastGeoContainer>(InContext, Level);
 
-	const FString DebugName = Component->GetExecutionState().GetDebugName();
+	const FString DebugName = ExecutionSource->GetExecutionState().GetDebugName();
 	TUniquePtr<FFastGeoComponentCluster> ComponentCluster = MakeUnique<FFastGeoComponentCluster>(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *DebugName));
 
 	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
@@ -139,10 +143,10 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 		});
 	});
 
-	UPCGManagedFastGeoContainer* ManagedPrimitives = FPCGContext::NewObject_AnyThread<UPCGManagedFastGeoContainer>(InContext, Component);
+	UPCGManagedFastGeoContainer* ManagedPrimitives = FPCGContext::NewObject_AnyThread<UPCGManagedFastGeoContainer>(InContext, Cast<UObject>(ExecutionSource));
 	ManagedPrimitives->FastGeo = FastGeo;
 
-	Component->AddToManagedResources(ManagedPrimitives);
+	ExecutionSource->GetExecutionState().AddToManagedResources(ManagedPrimitives);
 
 	return true;
 }

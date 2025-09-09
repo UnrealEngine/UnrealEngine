@@ -17,6 +17,7 @@ class IPCGGraphExecutionSource;
 class UPCGData;
 class UPCGGraph;
 class UPCGGraphInstance;
+class UPCGManagedResource;
 struct FPCGGridDescriptor;
 
 namespace PCGUtils
@@ -82,6 +83,8 @@ public:
 	/** Lookup data using a resource key that identifies the pin. */
 	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const { return nullptr; }
 
+	virtual void AddToManagedResources(UPCGManagedResource* InResource);
+
 	/** Returns the subsystem associated with this source. By default, it will return the UPCGSubsystem if the source has a world, otherwise, the EditorSubsystem (in editor only, obviously). */
 	PCG_API virtual IPCGBaseSubsystem* GetSubsystem() const;
 
@@ -134,7 +137,7 @@ public:
 	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const;
 
 	/** Get the size for the HiGen grid this execution source executes on. */
-	virtual int32 GetGenerationGridSize() const { return PCGHiGenGrid::UninitializedGridSize(); }
+	virtual uint32 GetGenerationGridSize() const { return PCGHiGenGrid::UninitializedGridSize(); }
 };
 
 UINTERFACE(BlueprintType, MinimalAPI)
