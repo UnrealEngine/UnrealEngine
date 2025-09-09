@@ -36,6 +36,10 @@ struct FFloorConstraintChainSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint Chain Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double Alpha = 1.0f;
 
+	/** Range 0 to 1. Default is 0. Maintain the height different between the source and target from the retarget pose. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor Constraint Chain Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	double MaintainHeightOffset = 0.0f;
+
 	UE_API bool operator==(const FFloorConstraintChainSettings& Other) const;
 
 	FName GetName() const { return TargetChainName; };
