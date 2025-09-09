@@ -31,14 +31,26 @@ namespace EpicGames.BuildGraph
 		public string Message { get; }
 
 		/// <summary>
+		///
+		/// </summary>
+		public bool ReportOnExecution { get; }
+
+		/// <summary>
+		/// 
+		/// </summary>
+		public string[] ReportOnNodes { get; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgDiagnosticDef(string file, int line, LogLevel level, string message)
+		public BgDiagnosticDef(string file, int line, LogLevel level, string message, bool reportOnExecution, string[] reportOnNodes)
 		{
 			File = file;
 			Line = line;
 			Level = level;
 			Message = message;
+			ReportOnExecution = reportOnExecution;
+			ReportOnNodes = reportOnNodes;
 		}
 	}
 }
