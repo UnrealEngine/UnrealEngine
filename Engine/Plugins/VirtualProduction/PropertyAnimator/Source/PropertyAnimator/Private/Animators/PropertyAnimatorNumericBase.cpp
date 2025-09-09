@@ -164,52 +164,97 @@ void UPropertyAnimatorNumericBase::EvaluateProperties(FInstancedPropertyBag& InP
 		const int32 RangeIndex = InRangeIndex + 1;
 		const int32 RangeMax = InRangeMax + 1;
 		const double TimeOffset = InOptions->GetTimeOffset() / RangeMax;
-		const double AbsTimeOffset = FMath::Abs(TimeOffset);
-		const double MaxTimeOffset = RangeMax * AbsTimeOffset;
 		double PropertyTimeElapsed = TimeElapsed + RandomTimeOffset;
 		double Frequency = CycleDuration != 0.f ? 1.f / CycleDuration : 0.f;
 
-		PropertyTimeElapsed += RangeIndex * TimeOffset;
-		PropertyTimeElapsed = FMath::Abs(PropertyTimeElapsed);
+		// handle time offset for range
+		if (TimeOffset >= 0.0)
+		{
+		    // positive offset: last element starts first
+		    PropertyTimeElapsed += RangeIndex * TimeOffset;
+		}
+		else
+		{
+		    // negative offset: first element starts first
+		    PropertyTimeElapsed += (InRangeMax - InRangeIndex) * FMath::Abs(TimeOffset);
+		}
 
+		// wrap for do once
 		if (CycleMode == EPropertyAnimatorCycleMode::DoOnce)
 		{
-			if (PropertyTimeElapsed > CycleDuration)
-			{
-				PropertyTimeElapsed = CycleDuration - UE_KINDA_SMALL_NUMBER;
-			}
+		    if (PropertyTimeElapsed < 0.0)
+		    {
+		        PropertyTimeElapsed = 0.0;
+		    }
+		    else if (PropertyTimeElapsed > CycleDuration)
+		    {
+		        PropertyTimeElapsed = CycleDuration - UE_KINDA_SMALL_NUMBER;
+		    }
 		}
-		else if (CycleMode == EPropertyAnimatorCycleMode::Loop)
+		else
 		{
-			PropertyTimeElapsed = FMath::Fmod(PropertyTimeElapsed, CycleDuration + MaxTimeOffset + CycleGapDuration);
+			// wrap negative time
+		    if (PropertyTimeElapsed < 0.0)
+		    {
+		        double Period = CycleDuration + CycleGapDuration;
+		        if (CycleMode == EPropertyAnimatorCycleMode::PingPong)
+		        {
+		            Period = 2.0 * CycleDuration + 2.0 * CycleGapDuration;
+		        }
 
-			if (PropertyTimeElapsed > CycleDuration)
-			{
-				PropertyTimeElapsed = CycleDuration - UE_KINDA_SMALL_NUMBER;
-			}
-		}
-		else if (CycleMode == EPropertyAnimatorCycleMode::PingPong)
-		{
-			const bool bReverse = FMath::Modulo(FMath::TruncToInt32(PropertyTimeElapsed / (CycleDuration + MaxTimeOffset + CycleGapDuration)), 2) != 0;
-			PropertyTimeElapsed = FMath::Fmod(PropertyTimeElapsed, CycleDuration + MaxTimeOffset + CycleGapDuration);
+		        PropertyTimeElapsed = FMath::Fmod(PropertyTimeElapsed, Period);
+		        if (PropertyTimeElapsed < 0.0)
+		        {
+		            PropertyTimeElapsed += Period;
+		        }
+		    }
 
-			if (PropertyTimeElapsed > CycleDuration)
-			{
-				PropertyTimeElapsed = CycleDuration - UE_KINDA_SMALL_NUMBER;
-			}
+		    if (CycleMode == EPropertyAnimatorCycleMode::Loop)
+		    {
+		        const double Period = CycleDuration + CycleGapDuration - UE_KINDA_SMALL_NUMBER;
+		        const double TimeInPeriod = FMath::Fmod(PropertyTimeElapsed, Period);
 
-			if (bReverse)
-			{
-				PropertyTimeElapsed = CycleDuration - FMath::Fmod(PropertyTimeElapsed, CycleDuration);
-			}
-			else
-			{
-				PropertyTimeElapsed = FMath::Fmod(PropertyTimeElapsed, CycleDuration);
-			}
-		}
-		else if (CycleMode == EPropertyAnimatorCycleMode::None)
-		{
-			Frequency = 1;
+		        if (TimeInPeriod <= CycleDuration)
+		        {
+		        	// active phase
+		            PropertyTimeElapsed = TimeInPeriod;
+		        }
+		        else
+		        {
+		        	// gap phase
+		            PropertyTimeElapsed = CycleDuration - UE_KINDA_SMALL_NUMBER;
+		        }
+		    }
+		    else if (CycleMode == EPropertyAnimatorCycleMode::PingPong)
+		    {
+		        const double Period = 2.0 * CycleDuration + 2.0 * CycleGapDuration - UE_KINDA_SMALL_NUMBER;
+		        const double TimeInPeriod = FMath::Fmod(PropertyTimeElapsed, Period);
+
+		        if (TimeInPeriod < CycleDuration)
+		        {
+		        	// forward phase
+		            PropertyTimeElapsed = TimeInPeriod;
+		        }
+		        else if (TimeInPeriod < CycleDuration + CycleGapDuration)
+		        {
+		        	// forward gap hold
+		            PropertyTimeElapsed = CycleDuration - UE_KINDA_SMALL_NUMBER;
+		        }
+		        else if (TimeInPeriod < 2.0 * CycleDuration + CycleGapDuration)
+		        {
+		        	// backward phase
+		            PropertyTimeElapsed = 2.0 * CycleDuration + CycleGapDuration - TimeInPeriod;
+		        }
+		        else
+		        {
+		        	// backward gap hold
+		            PropertyTimeElapsed = 0.0;
+		        }
+		    }
+		    else if (CycleMode == EPropertyAnimatorCycleMode::None)
+		    {
+		        Frequency = 1;
+		    }
 		}
 
 		if (Magnitude != 0
