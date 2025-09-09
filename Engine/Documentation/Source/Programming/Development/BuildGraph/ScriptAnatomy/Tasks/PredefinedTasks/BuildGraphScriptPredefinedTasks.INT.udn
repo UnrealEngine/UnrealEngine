@@ -604,6 +604,7 @@ Retrieves an artifact from Cloud DDC
 | Commit                | String        | Optional | Change number for the artifact                                                                                                       |
 | RequireMatchingCommit | Boolean       | Optional | Requires that the current synced commit is the same as the artifacts commit                                                          |
 | Name                  | String        | Optional | Name of the artifact                                                                                                                 |
+| BuildGroup            | String        | Optional | Optional filter to require the artifact to be in build group                                                                         |
 | Type                  | String        | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                                |
 | Keys                  | String        | Optional | Keys for the artifact                                                                                                                |
 | OutputDir             | String        | Required | Output directory for                                                                                                                 |
