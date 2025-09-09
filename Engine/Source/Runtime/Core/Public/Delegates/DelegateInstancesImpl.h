@@ -136,19 +136,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUFunctionDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUFunctionDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUFunctionDelegateInstance(*this);
+		new (Target) TBaseUFunctionDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -258,19 +248,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPMethodDelegateInstance(*this);
+		new (Target) TBaseSPMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -384,19 +364,9 @@ public:
 
 public:
 	// IBaseDelegateInstance interface
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPLambdaDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPLambdaDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseSPLambdaDelegateInstance(*this);
+		new (Target) TBaseSPLambdaDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -500,19 +470,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseRawMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseRawMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseRawMethodDelegateInstance(*this);
+		new (Target) TBaseRawMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -639,19 +599,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUObjectMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUObjectMethodDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseUObjectMethodDelegateInstance(*this);
+		new (Target) TBaseUObjectMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -767,19 +717,9 @@ public:
 
 	// IBaseDelegateInstance interface
 
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseStaticDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseStaticDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseStaticDelegateInstance(*this);
+		new (Target) TBaseStaticDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -865,19 +805,9 @@ public:
 
 public:
 	// IBaseDelegateInstance interface
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TBaseFunctorDelegateInstance(*this);
+		new (Target) TBaseFunctorDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -978,19 +908,9 @@ public:
 
 public:
 	// IBaseDelegateInstance interface
-	void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const final
+	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (TWriteLockedDelegateAllocation{Base}) TWeakBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TWeakBaseFunctorDelegateInstance(*this);
-	}
-
-	void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const final
-	{
-		new (TWriteLockedDelegateAllocation{Base}) TWeakBaseFunctorDelegateInstance(*this);
+		new (Target) TWeakBaseFunctorDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final

@@ -222,7 +222,7 @@ protected:
 				if (const IDelegateInstance* OtherInstance = OtherDelegateRef.GetDelegateInstanceProtected())
 			    {
 				    UnicastDelegateType TempDelegate;
-				    static_cast<const DelegateInstanceInterfaceType*>(OtherInstance)->CreateCopy(TempDelegate);
+					static_cast<const DelegateInstanceInterfaceType*>(OtherInstance)->CreateCopy(FPrivateDelegateAllocation{TempDelegate});
 				    TempInvocationList.Add(MoveTemp(TempDelegate));
 			    }
 		    }
