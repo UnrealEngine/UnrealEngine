@@ -48,8 +48,6 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 	
 	FPCGEditor::Initialize(InMode, InToolkitHost, ProceduralVegetationGraph);
 
-	AddEditingObject(InProceduralVegetation);
-
 	check(GEditor);
 	
 	UPCGEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>();
