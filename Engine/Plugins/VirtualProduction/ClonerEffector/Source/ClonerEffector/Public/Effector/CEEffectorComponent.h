@@ -21,7 +21,8 @@ UCLASS(
 	MinimalAPI
 	, BlueprintType
 	, HideCategories=(Tags,Activation,LOD,AssetUserData,Navigation,Rendering,Cooking,Physics,WorldPartition)
-	, DisplayName = "Motion Design Effector Component")
+	, DisplayName = "Motion Design Effector Component"
+	, meta=(BlueprintSpawnableComponent))
 class UCEEffectorComponent : public USceneComponent
 {
 	GENERATED_BODY()
