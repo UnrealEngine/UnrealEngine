@@ -317,7 +317,6 @@ void UAvaShapesEditorShapeToolIrregularPoly::AddFinishedShape()
 							NewShapeActor->SetActorLocation(Vector);
 						}
 
-						PreviewActor->Destroy();
 						RequestShutdown(EToolShutdownType::Completed);
 						return;
 					}
