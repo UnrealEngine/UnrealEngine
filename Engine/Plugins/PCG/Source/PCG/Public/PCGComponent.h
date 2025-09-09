@@ -115,10 +115,11 @@ public:
 	virtual bool IsPartitioned() const override;
 	virtual bool IsLocalSource() const override;
 	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
-	virtual int32 GetGenerationGridSize() const override;
+	virtual uint32 GetGenerationGridSize() const override;
 	virtual FPCGTaskId GetGenerationTaskId() const override;
 	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;
 	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
+	virtual void AddToManagedResources(UPCGManagedResource* InResource) override;
 	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
 
 #if WITH_EDITOR

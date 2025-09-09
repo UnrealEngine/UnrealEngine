@@ -2,10 +2,16 @@
 
 #include "PCGGraphExecutionStateInterface.h"
 
+#include "PCGModule.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Subsystems/PCGSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphExecutionStateInterface)
+
+void IPCGGraphExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
+{
+	UE_LOG(LogPCG, Error, TEXT("This execution source (%s) does not support managed resources."), *GetDebugName());
+}
 
 IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
 {
