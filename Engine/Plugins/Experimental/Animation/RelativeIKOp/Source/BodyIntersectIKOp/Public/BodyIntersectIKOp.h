@@ -22,6 +22,22 @@ struct FDebugBodyIntersectDrawInfo
 	TArray<TTuple<FVector,double>> TestSpheres;
 };
 
+USTRUCT(BlueprintType, meta = (DisplayName = "Goal Intersect Settings"))
+struct FIKGoalIntersectSphereSettings
+{
+	GENERATED_BODY()
+
+	// The IK Goal Name (See Run IK Rig Op) to intersect
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings")
+	FName Goal = NAME_None;
+	// Sphere radius scale
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings", meta = (ClampMin="0.0"))
+	double SphereScale = 1.0;
+	// Local offset of sphere from goal bone
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings")
+	FVector SphereOffset = FVector::ZeroVector;
+};
+
 USTRUCT(BlueprintType, meta = (DisplayName = "Body Intersect IK Settings"))
 struct FIKRetargetBodyIntersectIKOpSettings : public FIKRetargetOpSettingsBase
 {
@@ -35,11 +51,12 @@ struct FIKRetargetBodyIntersectIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
 
-	// IK Goals to check sphere intersections (Goal effector bone should have a sphere or capsule body!)
+	// IK Goals to sphere intersect against physics asset bodies 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
-	TArray<FName> IntersectGoals;
+	TArray<FIKGoalIntersectSphereSettings> IntersectGoalSettings;
 
-	// Physics bodies to do trivial intersection against
+	// Bone names with attached physics bodies to do trivial intersection against
+	// **NOTE: Only Sphere and Capsule bodies currently supported**
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
 	TArray<FName> IntersectBodies;
 };
