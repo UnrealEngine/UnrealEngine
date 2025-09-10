@@ -2,6 +2,8 @@
 
 #include "PCGPointArray.h"
 
+#include "PCGModule.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPointArray)
 
 FPCGPointArray::FPCGPointArray()
@@ -141,6 +143,8 @@ TArray<FTransform> FPCGPointArray::GetTransformCopy() const
 
 bool FPCGPointArray::Serialize(FArchive& Ar)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	Ar << NumPoints;
 	Transform.Serialize(Ar);
 	Density.Serialize(Ar);

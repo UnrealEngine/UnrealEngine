@@ -448,6 +448,8 @@ bool FPCGLandscapeCacheEntry::SerializeFromBulkData() const
 
 void FPCGLandscapeCacheEntry::Serialize(FArchive& Archive, UObject* Owner, int32 Index, EPCGLandscapeCacheSerializationContents SerializeContents)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	// If the current bulk output data does not match the desired save data, make sure to load from the bulk data and update the bulked save data
 	if(Archive.IsCooking() && SerializeContents != EPCGLandscapeCacheSerializationContents::SerializeAll && !bDataLoaded)
 	{
@@ -499,6 +501,7 @@ void UPCGLandscapeCache::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 
 void UPCGLandscapeCache::Serialize(FArchive& Archive)
 {
+	LLM_SCOPE_BYTAG(PCG);
 	Archive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	if (Archive.IsLoading() && Archive.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGLandscapeCacheDefaultSerializationChanged)
