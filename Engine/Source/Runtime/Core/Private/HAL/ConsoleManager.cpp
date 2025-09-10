@@ -3123,6 +3123,13 @@ IConsoleObject* FConsoleManager::AddConsoleObject(const TCHAR* Name, IConsoleObj
 		}
 	}
 
+#if UE_EDITOR
+	if (Obj->GetFlags() & ECVF_SaveForNextBoot)
+	{
+		UE::ConfigUtilities::ApplyCVarOfDllFromBootHotfix(Name, Obj);
+	}
+#endif
+
 	if(ExistingObj)
 	{
 		// An existing console object was found that has the same name as the object being registered.

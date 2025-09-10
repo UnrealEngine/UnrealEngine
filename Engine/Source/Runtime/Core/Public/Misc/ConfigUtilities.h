@@ -57,6 +57,10 @@ namespace UE::ConfigUtilities
 
 	CORE_API void SaveCVarForNextBoot(const TCHAR* Key, const TCHAR* Value);
 
+#if UE_EDITOR
+	CORE_API void ApplyCVarOfDllFromBootHotfix(const TCHAR* Key, IConsoleObject* Obj);
+#endif
+
 	/**
 	 * Helper function to operate a user defined function for each CVar key/value pair in the specified section in an ini file
 	 * @param InSectionName - The name of the section to apply cvars from
