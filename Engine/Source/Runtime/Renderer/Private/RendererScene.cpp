@@ -456,20 +456,6 @@ void FScene::RemoveViewState_RenderThread(FSceneViewStateInterface* ViewState)
 #if RHI_RAYTRACING
 	{
 		const uint32 ViewKey = ViewState->GetViewKey();
-		FViewRayTracingData const* Found = PerViewRayTracingData.Find(ViewKey);
-		if (Found)
-		{
-			if (Found->MaterialRayTracingSBTID != INDEX_NONE)
-			{
-				RayTracingSBT.ReleasePersistentSBT(Found->MaterialRayTracingSBTID);
-			}
-			if (Found->LumenRayTracingSBTID != INDEX_NONE)
-			{
-				RayTracingSBT.ReleasePersistentSBT(Found->LumenRayTracingSBTID);
-			}
-			PerViewRayTracingData.Remove(ViewKey);
-		}
-
 		RayTracingScene.RemoveView(ViewKey);
 	}
 #endif // RHI_RAYTRACING

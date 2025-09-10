@@ -3195,14 +3195,6 @@ public:
 	FRayTracingPersistentShaderBindingTableID MaterialRayTracingSBTID = INDEX_NONE;
 	FRayTracingPersistentShaderBindingTableID LumenRayTracingSBTID = INDEX_NONE;
 	FRayTracingPersistentShaderBindingTableID InlineRayTracingSBTID = INDEX_NONE;
-
-	struct FViewRayTracingData
-	{
-		FRayTracingPersistentShaderBindingTableID MaterialRayTracingSBTID = INDEX_NONE;
-		FRayTracingPersistentShaderBindingTableID LumenRayTracingSBTID = INDEX_NONE;
-	};
-
-	TMap<uint32, FViewRayTracingData> PerViewRayTracingData;
 #endif // RHI_RAYTRACING
 
 	/** Distance field object scene data. */
@@ -3534,13 +3526,6 @@ public:
 			return FindLumenSceneData(View.State ? ((const FSceneViewState*)View.State)->GetShareOriginViewKey() : 0, View.GPUMask.GetFirstIndex());
 		}
 	}
-
-#if RHI_RAYTRACING
-	FViewRayTracingData& GetViewRayTracingData(const FViewInfo& View)
-	{
-		return PerViewRayTracingData[View.State->GetViewKey()];
-	}
-#endif // RHI_RAYTRACING
 
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) override;
 	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) override;

@@ -1574,6 +1574,7 @@ public:
 	FRayTracingData MaterialRayTracingData;
 	FRayTracingData LumenRayTracingData;
 	bool bOwnsShaderBindingTables = true;
+	bool bTransientShaderBindingTables = false;
 
 	// Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled
 	FRDGBufferRef InlineRayTracingBindingDataBuffer = nullptr;
