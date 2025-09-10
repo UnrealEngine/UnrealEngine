@@ -331,6 +331,9 @@ public:
     // Leaderboard class
     UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
 
+    // Purchasable class
+    UE_API const CClassDefinition* GetPurchasableClassDefinition() const;
+
     // Attribute classes
     CClass* _attributeClass{nullptr};
     CClass* _abstractClass{nullptr};     // <abstract> - class: cannot be instantiated - only its subclasses
@@ -422,15 +425,21 @@ public:
         mutable TOptional<DefinitionType*> _CachedValue;
     };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _editable{ *this,"/Verse.org/Simulation/editable" };
-    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{ *this,"/Verse.org/Simulation/editable_non_concrete" };
+    TCachedIntrinsicDefinition<CClassDefinition> _editable{ *this, "/Verse.org/Simulation/editable" };
+    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{ *this, "/Verse.org/Simulation/editable_non_concrete" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this,"/Verse.org/Native/import_as_attribute" };
-    TCachedIntrinsicDefinition<CFunction> _import_as{ *this,"/Verse.org/Native/import_as" };
+    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this, "/Verse.org/Native/import_as_attribute" };
+    TCachedIntrinsicDefinition<CFunction> _import_as{ *this, "/Verse.org/Native/import_as" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this,"/Verse.org/Native/doc_attribute" };
+    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this,"/Verse.org/Verse/message" };
+    TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this, "/Verse.org/Verse/message" };
+
+    TCachedIntrinsicDefinition<CFunction> _taskFunction{ *this, "/Verse.org/Concurrency/task" };
+
+    TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
+
+    TCachedIntrinsicDefinition<CClassDefinition> _purchasableClassDefinition{ *this, "/Verse.org/PurchaseAPI/purchasable" };
 
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
@@ -719,12 +728,6 @@ private:
     /// Shared symbol table for this program. It can be the same table as other areas too
     /// though all structures storing a symbol in this program must use this table.
     TSPtr<CSymbolTable> _Symbols;
-
-    // A cached reference to the task(t) function.
-    mutable CFunction* _taskFunction{nullptr};
-
-    // A cached reference to the leaderboard class.
-    mutable CClassDefinition* _leaderboardClassDefinition{ nullptr };
 
     int32_t _NumFunctions{0};
 

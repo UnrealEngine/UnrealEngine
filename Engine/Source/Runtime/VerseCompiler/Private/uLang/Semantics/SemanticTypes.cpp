@@ -5038,21 +5038,28 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
     }
 }
 
-bool SemanticTypeUtils::IsMessageType(const CNormalType& NormalType)
+bool SemanticTypeUtils::IsMessageType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
 {
-    const CClassDefinition* _messageClass = NormalType.GetProgram()._message_class.Get();
+    const CClassDefinition* _messageClass = Type->GetProgram()._message_class.Get();
     ULANG_ASSERTF(_messageClass, "Verse message type is missing!");
-
-    return &NormalType == &_messageClass->GetNormalType();
+    return IsSubtype(Type, _messageClass, UploadedAtFnVersion);
 }
 
-bool SemanticTypeUtils::IsLeaderboardType(const CNormalType& NormalType)
+bool SemanticTypeUtils::IsLeaderboardType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
 {
-    if (const CClassDefinition* _leaderboardClass = NormalType.GetProgram().GetLeaderboardClassDefinition())
+    if (const CClassDefinition* LeaderboardClass = Type->GetProgram().GetLeaderboardClassDefinition())
     {
-        return &NormalType == &_leaderboardClass->GetNormalType();
+        return IsSubtype(Type, LeaderboardClass, UploadedAtFnVersion);
     }
+    return false;
+}
 
+bool SemanticTypeUtils::IsPurchasableType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
+{
+    if (const CClassDefinition* PurchasableClass = Type->GetProgram().GetPurchasableClassDefinition())
+    {
+        return IsSubtype(Type, PurchasableClass, UploadedAtFnVersion);
+    }
     return false;
 }
 
@@ -5122,7 +5129,7 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
 
         return EIsEditable::Yes;
     }
-    else if (IsMessageType(NormalType))
+    else if (IsMessageType(&NormalType, ContextPackage->_UploadedAtFNVersion))
     {
         return EIsEditable::Yes;
     }
