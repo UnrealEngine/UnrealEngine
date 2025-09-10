@@ -93,7 +93,6 @@ public:
 
 		SLATE_EVENT(FOnConstraintCreated, OnConstraintCreated)
 		SLATE_EVENT(FOnGetConstrainable, OnGetParent)
-		SLATE_ARGUMENT(TWeakPtr<ISequencer>, WeakSequencer)
 	
 	SLATE_END_ARGS()
 
