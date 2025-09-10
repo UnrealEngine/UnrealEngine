@@ -38,6 +38,7 @@
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
+#include "Iris/ReplicationSystem/ReplicationProtocolManager.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
@@ -205,6 +206,8 @@ void UObjectReplicationBridge::Initialize(UReplicationSystem* InReplicationSyste
 {
 	Super::Initialize(InReplicationSystem);
 
+	CreateDestructionProtocol();
+
 	const uint32 CurrentMaxInternalIndex = NetRefHandleManager->GetCurrentMaxInternalNetRefIndex();
 	PollFrequencyLimiter->Init(CurrentMaxInternalIndex);
 	ObjectsWithObjectReferences.Init(CurrentMaxInternalIndex);
@@ -232,7 +235,34 @@ void UObjectReplicationBridge::Deinitialize()
 	OnCustomConditionChangedHandle.Reset();
 	OnDynamicConditionChangedHandle.Reset();
 	PollFrequencyLimiter->Deinit();
+
+	// Release destructioninfo protocol.
+	if (DestructionInfoProtocol)
+	{
+		DestructionInfoProtocol->Release();
+		DestructionInfoProtocol = nullptr;
+	}
+
 	Super::Deinitialize();
+}
+
+void UObjectReplicationBridge::CreateDestructionProtocol()
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	// Create destruction info protocol
+	const FReplicationFragments RegisteredFragments;
+	const FReplicationProtocolIdentifier ProtocolId = FReplicationProtocolManager::CalculateProtocolIdentifier(RegisteredFragments);
+	const FCreateReplicationProtocolParameters CreateProtocolParams
+	{
+		.bValidateProtocolId = false,
+		.bHasTemplateKey = false, // Destruction info protocol doesn't need a TemplateKey
+		.TypeStatsIndex = GetReplicationSystem()->GetReplicationSystemInternal()->GetNetTypeStats().GetOrCreateTypeStats(FName("DestructionInfo")),
+	};
+	DestructionInfoProtocol = ReplicationProtocolManager->CreateReplicationProtocol(ProtocolId, RegisteredFragments, TEXT("InternalDestructionInfo"), CreateProtocolParams);
+	// Explicit refcount
+	DestructionInfoProtocol->AddRef();
 }
 
 void UObjectReplicationBridge::InitNetObjectFactories()
@@ -316,6 +346,134 @@ void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPat
 	if (ObjectRef.IsValid())
 	{
 		StoreDestructionInfo(ObjectRef.GetRefHandle(), Parameters);
+	}
+}
+
+UE::Net::FNetRefHandle UObjectReplicationBridge::StoreDestructionInfo(FNetRefHandle Handle, const UE::Net::FDestructionParameters& Parameters)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	if (!FNetObjectFactoryRegistry::IsValidFactoryId(Parameters.NetFactoryId))
+	{
+		ensureMsgf(false, TEXT("StoreDestructionInfo received invalid NetFactoryId: %u for %s"), Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
+		UE_LOG(LogIris, Error, TEXT("StoreDestructionInfo received invalid NetFactoryID: %u for %s"), Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
+
+		return FNetRefHandle::GetInvalid();
+	}
+
+	// Not allowed to create destruction infos at the moment
+	if (!CanCreateDestructionInfo())
+	{
+		return FNetRefHandle::GetInvalid();
+	}
+
+	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
+
+	const FCreateNetObjectParams CreateNetObjectParams
+	{
+		.NetFactoryId = Parameters.NetFactoryId,
+		.ReplicationProtocol = DestructionInfoProtocol,
+	};
+
+	// Create handle for DestructionInfo to be able to scope destruction infos
+	const FNetObjectGroupHandle LevelGroupHandle = GetLevelGroup(Parameters.Level);
+	FNetRefHandle DestructionInfoHandle = NetRefHandleManager->CreateHandleForDestructionInfo(Handle, CreateNetObjectParams);
+
+	if (LevelGroupHandle.IsValid())
+	{
+		GetReplicationSystem()->AddToGroup(LevelGroupHandle, DestructionInfoHandle);
+	}
+
+	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(DestructionInfoHandle);
+
+	// We also need to store the actual data we send to destroy static references when they are scoped
+	FStaticDestructionInfo PersistentDestructionInfo
+	{
+		.StaticRef = FObjectReferenceCache::MakeNetObjectReference(Handle),
+		.LevelGroupHandle = LevelGroupHandle,
+		.NetFactoryId = Parameters.NetFactoryId,
+		.InternalReplicationIndex = InternalReplicationIndex
+	};
+
+	StaticObjectsPendingDestroy.Add(DestructionInfoHandle, PersistentDestructionInfo);
+
+	// If we use distance based Prioritization for destruction infos we need to populate the quantized state used for prioritization.
+	const bool bUseDynamicPrioritization = Parameters.bUseDistanceBasedPrioritization;
+	if (bUseDynamicPrioritization)
+	{
+		// Use WorldLocations to feed the location of the destruction info so that it can be prioritized properly.
+		FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
+
+		// Check the position lies within world boundaries.
+		ensureMsgf(Parameters.Location.X >= WorldLocations.GetWorldMinPos().X && Parameters.Location.X <= WorldLocations.GetWorldMaxPos().X && 
+				   Parameters.Location.Y >= WorldLocations.GetWorldMinPos().Y && Parameters.Location.Y <= WorldLocations.GetWorldMaxPos().Y, TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex((InternalReplicationIndex))), *Parameters.Location.ToString());
+
+		WorldLocations.InitObjectInfoCache(InternalReplicationIndex);
+		WorldLocations.SetObjectInfo(InternalReplicationIndex, Parameters.Location, 0.0f);
+
+		GetReplicationSystem()->SetPrioritizer(DestructionInfoHandle, DefaultSpatialNetObjectPrioritizerHandle);
+	}
+
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("StoreDestructionInfo %s (InternalIndex: %u ) for %s GroupIndex: %u"), *DestructionInfoHandle.ToString(), InternalReplicationIndex,  *PrintObjectFromNetRefHandle(Handle), LevelGroupHandle.GetGroupIndex());
+	
+	return DestructionInfoHandle;
+}
+
+void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
+
+	if (GroupHandle.IsValid())
+	{
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("RemoveDestructionInfosForGroup GroupIndex: %u"), GroupHandle.GetGroupIndex());
+
+		FNetObjectGroup* Group = Groups->GetGroup(GroupHandle);
+		check(Group);
+
+		TArray<FNetRefHandle, TInlineAllocator<384>> ObjectsToRemove;	
+		TArray<FInternalNetRefIndex, TInlineAllocator<384>> ObjectIndicesToRemove;	
+		for (uint32 InternalObjectIndex : MakeArrayView(Group->Members))
+		{
+			if (NetRefHandleManager->GetIsDestroyedStartupObject(InternalObjectIndex))
+			{
+				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
+				if (StaticObjectsPendingDestroy.Remove(ObjectData.RefHandle))
+				{
+					ObjectsToRemove.Add(ObjectData.RefHandle);
+					ObjectIndicesToRemove.Add(InternalObjectIndex);
+				}
+			}			
+		}
+
+		for (FNetRefHandle Handle : MakeArrayView(ObjectsToRemove))
+		{
+			NetRefHandleManager->DestroyNetObject(Handle);
+		}
+
+		for (FInternalNetRefIndex InternalReplicationIndex : MakeArrayView(ObjectIndicesToRemove))
+		{
+			WorldLocations.RemoveObjectInfoCache(InternalReplicationIndex);
+		}
+	}
+	else
+	{
+		// We should remove all destruction infos and objects
+		for (const auto& It : StaticObjectsPendingDestroy)
+		{
+			NetRefHandleManager->DestroyNetObject(It.Key);
+		}
+
+		// Remove from WorldLocations
+		for (const auto& It : StaticObjectsPendingDestroy)
+		{
+			WorldLocations.RemoveObjectInfoCache(It.Value.InternalReplicationIndex);
+		}
+
+		StaticObjectsPendingDestroy.Empty();
 	}
 }
 
@@ -668,7 +826,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	FNetRefHandle PotentiallyPreRegisteredHandle = GetObjectReferenceCache()->GetObjectReferenceHandleFromObject(Instance);
 	if (PotentiallyPreRegisteredHandle.IsValid() && IsNetRefHandlePreRegistered(PotentiallyPreRegisteredHandle))
 	{
-		UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("UObjectReplicationBridge::StartReplicatingSubObject attempted to replicate pre-registered object %s."), *GetFullNameSafe(Instance));
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("StartReplicatingSubObject attempted to replicate pre-registered object %s."), *GetFullNameSafe(Instance));
 		ensureMsgf(false, TEXT("Attempted to replicate a pre-registered subobject"));
 		return FNetRefHandle::GetInvalid();
 	}
@@ -680,7 +838,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 		const FNetRefHandle ExistingRootObjectHandle = LocalNetRefHandleManager.GetRootObjectOfSubObject(SubObjectRefHandle);
 		if (Params.RootObjectHandle != ExistingRootObjectHandle)
 		{
-			UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("UObjectReplicationBridge::StartReplicatingSubObject attempted to replicate already replicating subobject (%s) with a different rootobject (%s)."),
+			UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("StartReplicatingSubObject attempted to replicate already replicating subobject (%s) with a different rootobject (%s)."),
 				*LocalNetRefHandleManager.PrintObjectFromNetRefHandle(SubObjectRefHandle), *LocalNetRefHandleManager.PrintObjectFromNetRefHandle(Params.RootObjectHandle));
 			ensureMsgf(false, TEXT("Attempted to replicate already replicating subobject with a different root"));
 		}
@@ -830,6 +988,8 @@ bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeS
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
+
+	check(!Context.bIsDestructionInfo);
 
 	// If there is a cached header for this handle, use it!
 	if (TUniquePtr<const FNetObjectCreationHeader>* CachedHeader = CachedCreationHeaders.Find(Handle))

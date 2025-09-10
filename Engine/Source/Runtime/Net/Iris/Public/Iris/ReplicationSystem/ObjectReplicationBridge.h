@@ -43,8 +43,30 @@ namespace UE::Net
 		class FObjectPollFrequencyLimiter;
 		class FObjectPoller;
 		class FReplicationSystemImpl;
+		class FBridgeSerialization;
 	}
 }
+
+namespace UE::Net::Private
+{
+
+/** Info representing destroyed static objects */
+struct FStaticDestructionInfo
+{
+	/** The reference to the static object that is considered destroyed */
+	UE::Net::FNetObjectReference StaticRef;
+	
+	/** The level the object was a part of */
+	UE::Net::FNetObjectGroupHandle LevelGroupHandle;
+	
+	/** The NetFactory assigned to this object */
+	UE::Net::FNetObjectFactoryId NetFactoryId = UE::Net::InvalidNetObjectFactoryId;
+
+	/** The repindex assigned to this destruction info */
+	UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex;
+};
+
+} // end namespace UE::Net::Private
 
 struct FObjectReplicationBridgeInstantiateResult
 {
@@ -131,6 +153,9 @@ public:
 
 	/** Add static destruction info, this is used when stably named objects are destroyed prior to starting replication */
 	IRISCORE_API void AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const UE::Net::FDestructionParameters& Parameters);
+
+	/** Store static destruction info for the replicated object. */
+	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const UE::Net::FDestructionParameters& Parameters);
 	
 	/** PIE package name remapping support. */
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const { return false; }
@@ -297,7 +322,6 @@ protected:
 	IRISCORE_API virtual void OnPostReceiveUpdate() override;
 	IRISCORE_API virtual void UpdateInstancesWorldLocation() override;
 	IRISCORE_API virtual void PruneStaleObjects() override;	
-	IRISCORE_API virtual bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle) override;
 	IRISCORE_API virtual bool CacheNetRefHandleCreationInfo(FNetRefHandle Handle) override;
 	IRISCORE_API virtual FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(FNetRefHandle RootObjectNetHandle, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context) override;
 	IRISCORE_API virtual void SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated) override;
@@ -306,6 +330,12 @@ protected:
 	IRISCORE_API virtual void DetachInstance(FNetRefHandle Handle) override;
 	IRISCORE_API virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) override;
 	IRISCORE_API virtual void OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraHandles) override;
+
+	/**
+	 * Remove destruction infos associated with group
+	 * Passing in an invalid group handle indicates that we should remove all destruction infos
+	 */
+	IRISCORE_API virtual void RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle) override;
 
 private:
 
@@ -393,6 +423,9 @@ protected:
 	 */
 	IRISCORE_API virtual TArray<uint32> FindConnectionsFromArgs(const TArray<FString>& Args) const;
 
+	/** Retrieves the dynamic filter to set for the given class. Will return an invalid handle if no dynamic filter should be set. */
+	IRISCORE_API UE::Net::FNetObjectFilterHandle GetDynamicFilter(const UClass* Class, bool bRequireForceEnabled, FName& OutFilterProfile);
+
 private:
 
 	/** Forcibly poll a single replicated object */
@@ -429,11 +462,6 @@ private:
 	/** Does all that is necessary to replicate any given UObject. Returns the object's handle if successful  */
 	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId);
 
-protected:
-	/** Retrieves the dynamic filter to set for the given class. Will return an invalid handle if no dynamic filter should be set. */
-	IRISCORE_API UE::Net::FNetObjectFilterHandle GetDynamicFilter(const UClass* Class, bool bRequireForceEnabled, FName& OutFilterProfile);
-
-private:
 	/** Retrieves the prioritizer to set for the given class. If bRequireForceEnabled the config needs to have bForceEnableOnAllInstances set in order for this method to return the configured prioritizer. Returns an invalid handle if no prioritizer should be set. */
 	UE::Net::FNetObjectPrioritizerHandle GetPrioritizer(const UClass* Class, bool bRequireForceEnabled);
 
@@ -465,6 +493,7 @@ private:
 	
 	FName GetConfigClassPathName(const UClass* Class);
 
+	void CreateDestructionProtocol();
 	void InitConditionalPropertyDelegates();
 	void InitNetObjectFactories();
 	void DeinitNetObjectFactories();
@@ -473,9 +502,24 @@ private:
 
 private:
 
+	// Privates methods available through the FBridgeSerilization interface
+	friend UE::Net::Private::FBridgeSerialization;
+
+	/** Return the destruction info assigned to a replicated object*/
+	const UE::Net::Private::FStaticDestructionInfo* GetStaticDestructionInfo(UE::Net::FNetRefHandle Handle) const
+	{
+		return StaticObjectsPendingDestroy.Find(Handle);
+	}
+
+	/** Serialize the creation info of a replicated object */
+	bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
+
+private:
+
 	friend UE::Net::Private::FObjectPoller;
-	friend UReplicationSystem;
 	friend UE::Net::Private::FReplicationSystemImpl;
+	
+	friend UReplicationSystem;
 
 	TMap<const UClass*, FName> ConfigClassPathNameCache;
 
@@ -539,6 +583,9 @@ private:
 	// When we flush objects, we might need to defer sending creation info.
 	TMap<FNetRefHandle, TUniquePtr<const UE::Net::FNetObjectCreationHeader>> CachedCreationHeaders;
 
+	// Track the static objects that are destroyed so clients can be told to delete them after loading the level
+	TMap<FNetRefHandle, UE::Net::Private::FStaticDestructionInfo> StaticObjectsPendingDestroy;
+
 	// Objects which has object references and could be affected by garbage collection.
 	UE::Net::FNetBitArray ObjectsWithObjectReferences;
 	// Objects that needs to update their object references due to garbage collection.
@@ -550,6 +597,9 @@ private:
 	FDelegateHandle OnCustomConditionChangedHandle;
 	FDelegateHandle OnDynamicConditionChangedHandle;
 
+	// Pre-built protocol used to send destruction requests for static objects
+	const UE::Net::FReplicationProtocol* DestructionInfoProtocol = nullptr;
+	
 	UPROPERTY()
 	TArray<TObjectPtr<UNetObjectFactory>> NetObjectFactories;
 
@@ -572,4 +622,35 @@ private:
 	TArray<FString> ClassNamesToIgnoreProtocolMismatch;
 };
 
+//------------------------------------------------------------------------
+
 ENUM_CLASS_FLAGS(UObjectReplicationBridge::EPrintDebugInfoTraits);
+
+//------------------------------------------------------------------------
+
+namespace UE::Net::Private
+{
+
+/** Helper class to handle private functionnalities needed by Iris serialization classes */
+class FBridgeSerialization
+{
+public:
+
+	/**
+	 * Write data required to instantiate NetObject remotely to bitstream.
+	 * @param Context The serialization context parameters.
+	 * @param Handle The handle of the object to write creation data for.
+	 */
+	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
+	{
+		return Bridge->WriteNetRefHandleCreationInfo(Context, Handle);
+	}
+
+	/** Return the destruction info assigned to a replicated object*/
+	static const UE::Net::Private::FStaticDestructionInfo* GetStaticDestructionInfo(UObjectReplicationBridge* Bridge, UE::Net::FNetRefHandle Handle)
+	{
+		return Bridge->GetStaticDestructionInfo(Handle);
+	}
+};
+
+} // end namespace UE::Net::Private
