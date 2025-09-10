@@ -531,14 +531,12 @@ namespace Jupiter.Implementation
 				}
 				catch (AggregateException e)
 				{
-					Exception baseException = e.GetBaseException();
-					if (baseException is not HttpIOException)
+					if (e.InnerException is not IOException)
 					{
-						// unknown exception
 						throw;
 					}
 
-					lastException = baseException;
+					lastException = e;
 				}
 				catch (HttpRequestException e)
 				{
