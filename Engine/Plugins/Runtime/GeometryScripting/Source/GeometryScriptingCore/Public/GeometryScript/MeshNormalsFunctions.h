@@ -49,7 +49,9 @@ UENUM(BlueprintType)
 enum class EGeometryScriptTangentTypes : uint8
 {
 	FastMikkT = 0,
-	PerTriangle = 1
+	PerTriangle = 1,
+	// Standard MikkT-algorithm tangents. Available for windows/mac/linux platforms; will fall back to FastMikkT if unavailable.
+	StandardMikkT
 };
 
 

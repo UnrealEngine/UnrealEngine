@@ -40,5 +40,7 @@ public class GeometryAlgorithms : ModuleRules
 		}
 
 		bDisableAutoRTFMInstrumentation = true;
+
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "MikkTSpace");
 	}
 }
