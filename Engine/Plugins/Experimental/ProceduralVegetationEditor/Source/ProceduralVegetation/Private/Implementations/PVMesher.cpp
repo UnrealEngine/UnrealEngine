@@ -251,6 +251,11 @@ TSet<int32> FPVMesher::CollectHardPoints(const PV::Facades::FBranchFacade& Branc
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
 	{
 		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+		if (BranchPoints.Num() == 0)
+		{
+			continue;
+		}
+
 		const int32 LastPointIndex = BranchPoints.Last();
 		const int32 FirstPointIndex = BranchPoints[0];
 
