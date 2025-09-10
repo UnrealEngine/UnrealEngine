@@ -914,6 +914,11 @@ bool SChaosVDMainTab::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode L
 	return GetChaosVDEngineInstance()->ConnectToLiveSession_Direct(LoadingMode);
 }
 
+bool SChaosVDMainTab::ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode) const
+{
+	return GetChaosVDEngineInstance()->ConnectToLiveSession_Relay(RemoteSessionID, LoadingMode);
+}
+
 bool SChaosVDMainTab::IsSupportedFile(const FString& InFilename)
 {
 	return InFilename.EndsWith(TEXT(".utrace")) || InFilename.EndsWith(TEXT(".cvdmulti"));

@@ -19,6 +19,7 @@ const FGuid FChaosVDRemoteSessionsManager::AllRemoteClientsWrapperGUID = FGuid::
 const FGuid FChaosVDRemoteSessionsManager::AllSessionsWrapperGUID = FGuid::NewGuid();
 const FGuid FChaosVDRemoteSessionsManager::CustomSessionsWrapperGUID = FGuid::NewGuid();
 const FGuid FChaosVDRemoteSessionsManager::InvalidSessionGUID = FGuid();
+const FGuid FChaosVDRemoteSessionsManager::LocalSessionID = FApp::GetInstanceId();
 
 const FString FChaosVDRemoteSessionsManager::LocalEditorSessionName = TEXT("Local Editor");
 const FGuid FChaosVDRemoteSessionsManager::LocalEditorSessionID = IsController() ? FApp::GetInstanceId() : InvalidSessionGUID;
@@ -144,7 +145,6 @@ TSharedPtr<FMessageEndpoint> FChaosVDRemoteSessionsManager::CreateEndPoint(const
 		EndPointBuilder.Handling<FChaosVDSessionPong>(this, &FChaosVDRemoteSessionsManager::HandleSessionPongMessage)
 						.Handling<FChaosVDRecordingStatusMessage>(this, &FChaosVDRemoteSessionsManager::HandleRecordingStatusUpdateMessage)
 						.Handling<FChaosVDFullSessionInfoResponseMessage>(this, &FChaosVDRemoteSessionsManager::HandleFullSessionStateResponseMessage)
-						.Handling<FChaosVDChannelStateChangeResponseMessage>(this, &FChaosVDRemoteSessionsManager::HandleChangeDataChannelStateResponseMessage)
 						.Handling<FChaosVDChannelStateChangeResponseMessage>(this, &FChaosVDRemoteSessionsManager::HandleChangeDataChannelStateResponseMessage);
 	}
 
@@ -185,6 +185,17 @@ void FChaosVDRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<I
 	MessageEndpoint->Subscribe<FChaosVDStopRecordingCommandMessage>();
 	MessageEndpoint->Subscribe<FChaosVDChannelStateChangeCommandMessage>();
 	MessageEndpoint->Subscribe<FChaosVDFullSessionInfoRequestMessage>();
+
+	if (bInitialized)
+	{
+		MessageEndpoint->Enable();
+	}
+	else
+	{
+		MessageEndpoint->Disable();
+	}
+
+	MessagingInitializedDelegate.Broadcast(InMessageBus, MessageEndpoint);
 }
 
 void FChaosVDRemoteSessionsManager::ShutdownMessagingSystem()
@@ -217,10 +228,18 @@ void FChaosVDRemoteSessionsManager::Initialize()
 	ActiveSessionsByInstanceId.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
 	ActiveSessionsByInstanceId.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
 	ActiveSessionsByInstanceId.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
+
+	if (MessageEndpoint)
+	{
+		MessageEndpoint->Enable();
+	}
+
+	bInitialized = true;
 }
 
 void FChaosVDRemoteSessionsManager::Shutdown()
 {
+	bInitialized = false;
 	ShutdownMessagingSystem();
 }
 
@@ -235,6 +254,8 @@ void FChaosVDRemoteSessionsManager::EnumerateMessageTypes(const FVisitorFunction
 	InVisitor(FChaosVDFullSessionInfoRequestMessage::StaticStruct());
 	InVisitor(FChaosVDFullSessionInfoResponseMessage::StaticStruct());
 	InVisitor(FChaosVDChannelStateChangeResponseMessage::StaticStruct());
+	InVisitor(FChaosVDRelayTraceDataMessage::StaticStruct());
+	InVisitor(FChaosVDRelayTraceStatusMessage::StaticStruct());
 }
 
 void FChaosVDRemoteSessionsManager::StartSessionDiscovery()
@@ -279,7 +300,7 @@ void FChaosVDRemoteSessionsManager::SendStartRecordingCommand(const FMessageAddr
 {
 	if (!MessageEndpoint)
 	{
-		UE_LOG(LogChaosVDRemoteSession, Error, TEXT("[%s] Failed to send command | Invalid endpoint."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOG(LogChaosVDRemoteSession, Error, TEXT("[%hs] Failed to send command | Invalid endpoint."), __func__);
 		return;
 	}
 
@@ -487,10 +508,10 @@ void FChaosVDRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FCh
 void FChaosVDRemoteSessionsManager::HandleRecordingStartCommandMessage(const FChaosVDStartRecordingCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext)
 {
 #if WITH_CHAOS_VISUAL_DEBUGGER
-	UE_AUTORTFM_ONCOMMIT(InMessage)
+	UE_AUTORTFM_ONCOMMIT(InMessage, InContext)
 	{
 		FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(InMessage.DataChannelsEnabledOverrideList);
-		FChaosVDRuntimeModule::Get().StartRecording(InMessage);
+		FChaosVDRuntimeModule::Get().StartRecording(InMessage, InContext->GetSender().ToString());
 	};
 
 #endif

@@ -69,4 +69,7 @@ struct FChaosVDTraceDetails
 
 	UPROPERTY()
 	EChaosVDTransportMode TransportMode = EChaosVDTransportMode::Invalid;
+
+	UPROPERTY()
+	FString ConnectedToAddress;
 };
