@@ -8,7 +8,13 @@ TSharedPtr<UE::Sequencer::FSequencerSelection> FAvaSequencerAction::GetSequencer
 {
 	using namespace UE::Sequencer;
 
-	if (TSharedPtr<FSequencerEditorViewModel> EditorViewModel = Owner.GetSequencer()->GetViewModel())
+	TSharedPtr<ISequencer> Sequencer = Owner.GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (TSharedPtr<FSequencerEditorViewModel> EditorViewModel = Sequencer->GetViewModel())
 	{
 		return EditorViewModel->GetSelection();
 	}
