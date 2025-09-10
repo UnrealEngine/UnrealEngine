@@ -14,6 +14,11 @@
 
 #define UE_API CHAOSVDRUNTIME_API
 
+namespace Chaos::VD
+{
+	class FRelayTraceWriter;
+}
+
 struct FChaosVDRecording;
 class FText;
 
@@ -29,6 +34,9 @@ ENUM_CLASS_FLAGS(EChaosVDFullCaptureFlags)
 DECLARE_MULTICAST_DELEGATE(FChaosVDRecordingStateChangedDelegate)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDCaptureRequestDelegate, EChaosVDFullCaptureFlags)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStartFailedDelegate, const FText&)
+DECLARE_DELEGATE_OneParam(FChaosVDRelayTraceDataDelegate, Chaos::VD::FRelayTraceWriter&)
+
+DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDRuntime, Log, All)
 
 class FChaosVDRuntimeModule : public IModuleInterface
 {
@@ -48,7 +56,7 @@ public:
 	/** Starts a CVD recording by starting a Trace session. It will stop any existing trace session
 	 * @param InRecordingStartCommand : Used to determine if we want to record to file or a local trace server among other settings
 	 */
-	UE_API void StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand);
+	UE_API void StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand, const FString& InConnectedToAddress = FString());
 	
 	/* Stops an active recording */
 	UE_API void StopRecording();
@@ -133,6 +141,7 @@ public:
 	UE_API FString GetLastRecordingFileNamePath() const;
 
 	UE_API FChaosVDTraceDetails GetCurrentTraceSessionDetails() const;
+	UE_API const FString& GetConnectedToAddress() const;
 
 	EChaosVDRecordingMode GetCurrentRecordingMode() const
 	{
@@ -142,7 +151,20 @@ public:
 	/** Finds a valid file name for a new file - Used to generate the file name for the Trace recording */
 	UE_API void GenerateRecordingFileName(FString& OutFileName);
 
+	/**
+	 * Registers an external handler that will be in charge of relaying the traced data to a remote CVD instance if the relay transport mode is selected
+	 * @param InExternalRelayExecutor Delegate that will be executed to relay data to a remote CVD instance, periodically
+	 */
+	UE_API void RegisterExternalRelayExecutor(const FChaosVDRelayTraceDataDelegate& InExternalRelayExecutor);
+
+	/**
+	 * Unbinds the delegate to an external relay executor
+	 */
+	UE_API void UnregisterCurrentExternalRelayExecutor();
+
 private:
+
+	bool RelayTraceData(float DeltaTime);
 
 	/** Stops the current Trace session */
 	UE_API void StopTrace();
@@ -173,6 +195,7 @@ private:
 
 	FTSTicker::FDelegateHandle FullCaptureRequesterHandle;
 	FTSTicker::FDelegateHandle RecordingTimerHandle;
+	FTSTicker::FDelegateHandle RelayExecutorTickerHandle;
 
 	FDelegateHandle OnConnectionDelegateHandle;
 	FDelegateHandle OnTraceStoppedDelegateHandle;
@@ -190,6 +213,10 @@ private:
 	EChaosVDRecordingMode CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
 	EChaosVDTransportMode CurrentTransportMode = EChaosVDTransportMode::Invalid;
 
+	TUniquePtr<Chaos::VD::FRelayTraceWriter> RelayWriter;
+	FChaosVDRelayTraceDataDelegate ExternalRelayExecutorDelegate;
+
+	FString CurrentlyConnectedToAddress;
 
 	static UE_API FTransactionallySafeRWLock DelegatesRWLock;
 };

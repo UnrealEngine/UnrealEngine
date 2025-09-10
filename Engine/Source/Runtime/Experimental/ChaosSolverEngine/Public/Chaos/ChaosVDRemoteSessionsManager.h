@@ -72,6 +72,48 @@ struct FChaosVDRecordingStatusMessage
 };
 
 USTRUCT()
+struct FChaosVDRelayTraceDataMessage
+{
+	GENERATED_BODY()
+	
+	FChaosVDRelayTraceDataMessage()
+	{
+	}
+
+	UPROPERTY()
+	FGuid InstanceId = FGuid();
+	
+	UPROPERTY()
+	TArray<uint8> DataBuffer;
+};
+
+UENUM()
+enum class ERelayThrottlingState : uint8
+{
+	Inactive,
+	Active
+};
+
+USTRUCT()
+struct FChaosVDRelayTraceStatusMessage
+{
+	GENERATED_BODY()
+	
+	FChaosVDRelayTraceStatusMessage()
+	{
+	}
+
+	UPROPERTY()
+	FGuid InstanceId = FGuid();
+	
+	UPROPERTY()
+	int64 QueuedDataBytesNum = 0;
+
+	UPROPERTY()
+	ERelayThrottlingState ThrottlingState = ERelayThrottlingState::Inactive;
+};
+
+USTRUCT()
 struct FChaosVDDataChannelState
 {
 	GENERATED_BODY()
@@ -359,16 +401,33 @@ public:
 	CHAOSSOLVERENGINE_API static const FGuid CustomSessionsWrapperGUID;
 	CHAOSSOLVERENGINE_API static const FGuid InvalidSessionGUID;
 	CHAOSSOLVERENGINE_API static const FGuid LocalEditorSessionID;
+	CHAOSSOLVERENGINE_API static const FGuid LocalSessionID;
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FMessagingInitialized, TSharedPtr<IMessageBus> NewMessageBus, TSharedPtr<FMessageEndpoint> NewEndpoint);
+	FMessagingInitialized& OnMessagingInitialized()
+	{
+		return MessagingInitializedDelegate;
+	}
+
+	TWeakPtr<IMessageBus> GetMessageBusInstance()
+	{
+		return MessageBusPtr;
+	}
+	
+	TWeakPtr<FMessageEndpoint> GetMessageBusEndPoint()
+	{
+		return MessageEndpoint;
+	}
+
+	/**
+	 * Returns true if this instance has controller capabilities (is either an editor or CVD Standalone, which is also an editor)
+	 */
+	CHAOSSOLVERENGINE_API static constexpr bool IsController();
 
 private:
 
 	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
 	void ShutdownMessagingSystem();
-	
-	/**
-	 * Returns true if this instance has controller capabilities (is either an editor or CVD Standalone, which is also an editor)
-	 */
-	static constexpr bool IsController();
 
 	/**
 	 * Sends a request to obtain the full session information to the provided message bus address
@@ -451,4 +510,8 @@ private:
 	FChaosVDRecordingStateChangeDelegate RecordingStoppedDelegate;
 	
 	FTSTicker::FDelegateHandle TickHandle;
+
+	FMessagingInitialized MessagingInitializedDelegate;
+
+	bool bInitialized = false;
 };

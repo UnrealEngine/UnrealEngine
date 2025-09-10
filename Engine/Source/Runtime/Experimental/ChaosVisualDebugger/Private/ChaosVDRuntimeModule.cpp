@@ -23,10 +23,11 @@
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Trace/RelayTraceWriter.h"
 
 IMPLEMENT_MODULE(FChaosVDRuntimeModule, ChaosVDRuntime);
 
-DEFINE_LOG_CATEGORY_STATIC( LogChaosVDRuntime, Log, All );
+DEFINE_LOG_CATEGORY(LogChaosVDRuntime);
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -63,6 +64,11 @@ static FAutoConsoleVariable CVarChaosVDMaxTimeToWaitForDisconnect(
 	TEXT("p.Chaos.VD.MaxTimeToWaitForDisconnectSeconds"),
 	5.0f,
 	TEXT("Max time to wait after attempting to stop an active trace session. After that time has passed if we are still connected, CVD will continue and eventually error out."));
+
+static FAutoConsoleVariable CVarChaosVDMaxBytesPerRelayChunk(
+	TEXT("p.Chaos.VD.MaxBytesPerRelayChunk"),
+	8192,
+	TEXT("How many bytes per relay data message we should send"));
 
 FChaosVDRecordingStateChangedDelegate FChaosVDRuntimeModule::RecordingStartedDelegate = FChaosVDRecordingStateChangedDelegate();
 FChaosVDRecordingStateChangedDelegate FChaosVDRuntimeModule::PostRecordingStartedDelegate = FChaosVDRecordingStateChangedDelegate();
@@ -167,6 +173,11 @@ FChaosVDTraceDetails FChaosVDRuntimeModule::GetCurrentTraceSessionDetails() cons
 	return Details;
 }
 
+const FString& FChaosVDRuntimeModule::GetConnectedToAddress() const
+{
+	return CurrentlyConnectedToAddress;
+}
+
 void FChaosVDRuntimeModule::StopTrace()
 {
 	bRequestedStop = true;
@@ -178,6 +189,31 @@ void FChaosVDRuntimeModule::GenerateRecordingFileName(FString& OutFileName)
 	FStringFormatOrderedArguments NameArgs { FString(FApp::GetProjectName()), LexToString(FApp::GetBuildTargetType()), FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")) };
 	
 	OutFileName = FString::Format(TEXT("ChaosVD-{0}-{1}-{2}.utrace"), NameArgs);
+}
+
+void FChaosVDRuntimeModule::RegisterExternalRelayExecutor(const FChaosVDRelayTraceDataDelegate& InExternalRelayExecutor)
+{
+	if (!ensureMsgf(!ExternalRelayExecutorDelegate.IsBound(), TEXT("An external relay executor is already registered!")))
+	{
+		return;
+	}
+
+	ExternalRelayExecutorDelegate = InExternalRelayExecutor;
+}
+
+void FChaosVDRuntimeModule::UnregisterCurrentExternalRelayExecutor()
+{
+	ExternalRelayExecutorDelegate.Unbind();
+}
+
+bool FChaosVDRuntimeModule::RelayTraceData(float DeltaTime)
+{
+	if (ensure(ExternalRelayExecutorDelegate.IsBound() && RelayWriter.IsValid()))
+	{
+		ExternalRelayExecutorDelegate.Execute(*RelayWriter);
+	}
+
+	return true;
 }
 
 bool FChaosVDRuntimeModule::RequestFullCapture(float DeltaTime)
@@ -237,7 +273,7 @@ void FChaosVDRuntimeModule::HandleTraceConnectionEstablished()
 }
 
 
-void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand)
+void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand, const FString& InConnectedToAddress)
 {
 	if (!ensureAlwaysMsgf(!bIsRecording, TEXT("Received a recording start command while a recording is already active")))
 	{
@@ -307,6 +343,34 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *InRecordingStartCommand.Target, nullptr, &TracingOptions);
 			break;
 		case EChaosVDTransportMode::Relay:
+			{
+				if (!ensureMsgf(ExternalRelayExecutorDelegate.IsBound(), TEXT("Cannot start a trace in relay mode without a Relay Executor")))
+				{
+					UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Cannot start a trace in relay mode without a Relay Executor"), __func__);
+					break;
+				}
+				
+				if (RelayWriter && !RelayWriter->IsClosed())
+				{
+					UE_LOG(LogChaosVDRuntime, Warning, TEXT("[%hs] Attempting to relay trace, but there is a relay writer still open"), __func__);
+					RelayWriter->Close();
+				}
+
+				RelayWriter = MakeUnique<Chaos::VD::FRelayTraceWriter>();
+				RelayWriter->SetMaxBytesPerBunch(CVarChaosVDMaxBytesPerRelayChunk->GetInt());
+				
+				bIsRecording = FTraceAuxiliary::Relay(reinterpret_cast<UPTRINT>(RelayWriter.Get()), Chaos::VD::FRelayTraceWriter::WriteHelper, Chaos::VD::FRelayTraceWriter::CloseHelper, nullptr, &TracingOptions);
+
+				if (bIsRecording)
+				{
+					if (!RelayExecutorTickerHandle.IsValid())
+					{
+						RelayExecutorTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDRuntimeModule::RelayTraceData));
+					}
+				}
+
+				break;
+			}
 		case EChaosVDTransportMode::Invalid:
 		case EChaosVDTransportMode::FileSystem:
 		UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
@@ -337,6 +401,8 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 		{
 			OnTraceStoppedDelegateHandle = FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FChaosVDRuntimeModule::HandleTraceStopRequest);
 		}
+
+		CurrentlyConnectedToAddress = InConnectedToAddress;
 	}
 	else
 	{
@@ -352,6 +418,8 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 		}
 
 		CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
+
+		RelayWriter = nullptr;
 	}
 }
 
@@ -368,6 +436,8 @@ void FChaosVDRuntimeModule::StopRecording()
 
 	if (!bIsRecording)
 	{
+		CurrentlyConnectedToAddress = FString();
+
 		UE_LOG(LogChaosVDRuntime, Warning, TEXT("[%s] Attempted to stop recorded when there is no CVD recording active."), ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
@@ -390,6 +460,17 @@ void FChaosVDRuntimeModule::StopRecording()
 		FTSTicker::RemoveTicker(RecordingTimerHandle);
 		RecordingTimerHandle.Reset();
 	}
+
+	if (RelayExecutorTickerHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(RelayExecutorTickerHandle);
+		RelayExecutorTickerHandle.Reset();
+	}
+
+	if (RelayWriter)
+	{
+		RelayWriter->Close();
+	}
 	
 	bIsRecording = false;
 	AccumulatedRecordingTime = 0.0f;
@@ -398,6 +479,8 @@ void FChaosVDRuntimeModule::StopRecording()
 		UE::TReadScopeLock ReadLock(DelegatesRWLock);
 		RecordingStopDelegate.Broadcast();
 	}
+
+	CurrentlyConnectedToAddress = FString();
 }
 
 void FChaosVDRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
