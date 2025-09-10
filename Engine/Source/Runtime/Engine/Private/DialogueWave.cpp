@@ -1,17 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sound/DialogueWave.h"
+
+#include "ActiveSound.h"
 #include "Internationalization/GatherableTextData.h"
 #include "Misc/StringFormatArg.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
-#include "ActiveSound.h"
-#include "Sound/SoundWave.h"
 #include "Sound/DialogueSoundWaveProxy.h"
 #include "Sound/DialogueVoice.h"
+#include "Sound/SoundWave.h"
 #include "SubtitleManager.h"
-#include "Subtitles/ISubtitlesAndClosedCaptionsModule.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
-
 #include "UObject/AssetRegistryTagsContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DialogueWave)
@@ -33,9 +32,10 @@ const FString FDialogueConstants::PropertyName_DialogueContext			= TEXT("Context
 const FString FDialogueConstants::PropertyName_IsMature					= FString(FLocMetadataObject::COMPARISON_MODIFIER_PREFIX) + TEXT("IsMature");
 #endif //WITH_EDITORONLY_DATA
 
-static TAutoConsoleVariable<int32> CVarUseNewSubtitles(
+bool bUseNewSubtitles = false;
+FAutoConsoleVariableRef CVarUseNewSubtitles(
 	TEXT("au.UseNewSubtitles"),
-	0,
+	bUseNewSubtitles,
 	TEXT("Defines whether to force DialogueWaves to use the new subtitles plugin.\n")
 	TEXT("0: Use old subtitles\n")
 	TEXT("1: Use new subtitles\n"),
@@ -462,10 +462,8 @@ float UDialogueSoundWaveProxy::GetPitchMultiplier()
 
 void UDialogueSoundWaveProxy::Parse(class FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances)
 {
-	const bool UseNewSubtitles = (CVarUseNewSubtitles.GetValueOnGameThread() == 1);
-
 	int OldWaveInstanceCount = WaveInstances.Num();
-	const bool bHasSubtitles = UseNewSubtitles ? (!SubtitleText.IsEmpty()) : (Subtitles.Num() > 0);
+	const bool bHasSubtitles = bUseNewSubtitles ? !SubtitleText.IsEmpty() : Subtitles.Num() > 0;
 
 	// Check if the wave instance exists before we try to add it...
 	const bool bWaveInstanceAlreadyExisted = ActiveSound.FindWaveInstance(NodeWaveInstanceHash) != nullptr;
@@ -486,7 +484,7 @@ void UDialogueSoundWaveProxy::Parse(class FAudioDevice* AudioDevice, const UPTRI
 		// Add in the subtitle if they exist
 		if (ActiveSound.bHandleSubtitles && bHasSubtitles)
 		{
-			if (!UseNewSubtitles)
+			if (!bUseNewSubtitles)
 			{
 				FQueueSubtitleParams QueueSubtitleParams(Subtitles);
 				{
