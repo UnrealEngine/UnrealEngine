@@ -30,14 +30,14 @@ void FPVScale::ApplyScale(const float InManualScale, FManagedArrayCollection& Ou
 		check(TrunkIndex != INDEX_NONE);
 
 		if (TrunkIndex == INDEX_NONE)
-			return;
+			continue;
 
 		const TArray<int32>& TrunkPoints = BranchFacade.GetPoints(TrunkIndex);
 
 		check(TrunkPoints.Num() > 0);
 
 		if (TrunkPoints.Num() == 0)
-			return;
+			continue;
 
 		const int32 RootPointIndex = TrunkPoints[0];
 		const FVector3f& PivotPos = PointFacade.GetPosition(RootPointIndex);

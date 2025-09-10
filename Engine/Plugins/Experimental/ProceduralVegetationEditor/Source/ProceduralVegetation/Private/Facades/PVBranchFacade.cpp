@@ -33,12 +33,12 @@ namespace PV::Facades
 		, BranchSimulationGroupIndex(InCollection, AttributeNames::BranchSimulationGroupIndex, GroupNames::BranchGroup)
 		, TrunkMaterialPathAttribute(InCollection, AttributeNames::TrunkMaterialPath, GroupNames::DetailsGroup)
 	{
-		
 	}
 
 	bool FBranchFacade::IsValid() const
 	{
-		return Parents.IsValid() && Children.IsValid() && BranchPoints.IsValid() && BranchNumbers.IsValid() && BranchSourceBudNumber.IsValid() && BranchHierarchyNumber.IsValid();
+		return Parents.IsValid() && Children.IsValid() && BranchPoints.IsValid() && BranchNumbers.IsValid() && BranchSourceBudNumber.IsValid() &&
+			BranchHierarchyNumber.IsValid();
 	}
 
 	int32 FBranchFacade::GetElementCount() const
@@ -140,10 +140,10 @@ namespace PV::Facades
 
 	int32 FBranchFacade::GetParentBranchIndex(const int32 BranchIndex) const
 	{
-		if (IsValid() && Parents.Num() > 0)
+		if (IsValid() && Parents.IsValidIndex(BranchIndex))
 		{
-			TArray<int32> ParentsBranchNumbers = Parents[BranchIndex];
-			if (ParentsBranchNumbers.Num() > 0)
+			if (TArray<int32> ParentsBranchNumbers = Parents[BranchIndex];
+				ParentsBranchNumbers.Num() > 0)
 			{
 				const int32 ParentBranchNumber = ParentsBranchNumbers.Last();
 				return BranchNumbers.Get().Find(ParentBranchNumber);
@@ -223,7 +223,7 @@ namespace PV::Facades
 			BranchSimulationGroupIndex.ModifyAt(Index, InSimulationGroupIndex);
 		}
 	}
-	
+
 	void FBranchFacade::SetTrunkMaterialPath(const FString& InPath)
 	{
 		check(!IsConst());
@@ -263,7 +263,7 @@ namespace PV::Facades
 			BranchSourceBudNumber.ModifyAt(ToIndex, BranchSourceBudNumber[FromIndex]);
 			BranchFoliageIDs.ModifyAt(ToIndex, BranchFoliageIDs[FromIndex]);
 			BranchHierarchyNumber.ModifyAt(ToIndex, BranchHierarchyNumber[FromIndex]);
-			if(BranchUVMaterial.IsValid())
+			if (BranchUVMaterial.IsValid())
 			{
 				BranchUVMaterial.ModifyAt(ToIndex, BranchUVMaterial[FromIndex]);
 			}
@@ -290,17 +290,17 @@ namespace PV::Facades
 		}
 
 		OutSortedIndices.Sort([&](int32 Index1, int32 Index2)
-		{
-			int32 Index1Hierarchy = GetBranchHierarchyNumber(Index1);
-			int32 Index2Hierarchy = GetBranchHierarchyNumber(Index2);
-
-			if (Index1Hierarchy == Index2Hierarchy)
 			{
-				return Index1 < Index2;
-			}
-				
-			return Index1Hierarchy < Index2Hierarchy;
-		});
+				int32 Index1Hierarchy = GetBranchHierarchyNumber(Index1);
+				int32 Index2Hierarchy = GetBranchHierarchyNumber(Index2);
+
+				if (Index1Hierarchy == Index2Hierarchy)
+				{
+					return Index1 < Index2;
+				}
+
+				return Index1Hierarchy < Index2Hierarchy;
+			});
 	}
 
 	int32 FBranchFacade::GetBranchIndexFromPointIndex(const int32 PointIndex) const

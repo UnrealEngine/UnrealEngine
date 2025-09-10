@@ -202,9 +202,15 @@ void FPVGravity::ApplyGravity(
 
 		for (const int32 ChildIndex : ChildrenIndices)
 		{
-			const int32 FirstPointIndex = BranchFacade.GetPoints(ChildIndex)[0];
-			const float ChildLengthFromRoot = PointFacade.GetLengthFromRoot(FirstPointIndex);
-			if (ChildLengthFromRoot <= LengthFromRoot && ChildLengthFromRoot > PreviousLengthFromRoot)
+			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(ChildIndex);
+			if (BranchPoints.Num() == 0)
+			{
+				continue;
+			}
+
+			const int32 FirstPointIndex = BranchPoints[0];
+			if (const float ChildLengthFromRoot = PointFacade.GetLengthFromRoot(FirstPointIndex);
+				ChildLengthFromRoot <= LengthFromRoot && ChildLengthFromRoot > PreviousLengthFromRoot)
 			[[unlikely]]
 			{
 				ApplyGravity(
