@@ -2133,7 +2133,7 @@ bool RetrievePoseFromBindPose(FbxNode* Joint, FbxAMatrix& GlobalBindPoseJointMat
 
 bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDKScene, FbxNode* Joint, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator,
 	FbxAMatrix& GlobalBindPoseJointMatrix, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap, 
-	bool& bBadBindPoseMessageDisplay, const FbxAMatrix& JointOrientationMatrix)
+	bool& bBadBindPoseMessageDisplay, const bool bIsOriginalJoint, const FbxAMatrix& JointOrientationMatrix)
 {
 	FbxManager* SDKManager = SDKScene->GetFbxManager();
 	
@@ -2174,7 +2174,8 @@ bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDK
 		bRetrieveBindPoseResult = RetrievePoseFromBindPose(Joint, GlobalBindPoseJointMatrix);
 	}
 
-	if (bRetrieveBindPoseResult)
+	//Only joints should have the JointOrientationMatrix applied here.
+	if (bRetrieveBindPoseResult && bIsOriginalJoint)
 	{
 		GlobalBindPoseJointMatrix = GlobalBindPoseJointMatrix * JointOrientationMatrix;
 	}
@@ -2314,19 +2315,17 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 				{
 					Cluster->GetTransformLinkMatrix(GlobalBindPoseJointMatrixPerGeo);
 				}
-				GlobalBindPoseJointMatrixPerGeo = GlobalBindPoseJointMatrixPerGeo * Parser.JointOrientationMatrix;
 
 				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Joint);
 				MeshIdToGlobalBindPoseJointMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo));
 
 				if (!JointToBindPoseMap.Contains(Joint))
 				{
-					JointToBindPoseMap.Add(Joint, GlobalBindPoseJointMatrixPerGeo);
+					JointToBindPoseMap.Add(Joint, GlobalBindPoseJointMatrixPerGeo * Parser.JointOrientationMatrix);
 				}
 
 				FbxAMatrix GlobalBindPoseReferenceMatrix;
 				Cluster->GetTransformMatrix(GlobalBindPoseReferenceMatrix);
-				GlobalBindPoseReferenceMatrix = GlobalBindPoseReferenceMatrix * Parser.JointOrientationMatrix;
 
 				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap = JointToMeshIdToGlobalBindPoseReferenceMap.FindOrAdd(Joint);
 				MeshIdToGlobalBindPoseReferenceMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseReferenceMatrix));

@@ -174,25 +174,7 @@ namespace UE
 					return Transform;
 				};
 
-				//Set the node default transform
-				{
-					FbxAMatrix GlobalFbxMatrix = Node->EvaluateGlobalTransform();
-					FTransform GlobalTransform = GetConvertedTransform(GlobalFbxMatrix);
-					if (FbxNode* ParentNode = Node->GetParent())
-					{
-						FbxAMatrix GlobalFbxParentMatrix = ParentNode->EvaluateGlobalTransform();
-						FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
-						FTransform LocalTransform = GetConvertedTransform(LocalFbxMatrix);
-						UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
-					}
-					else
-					{
-						//No parent, set the same matrix has the global
-						UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
-					}
-				}
-
-				auto ApplySkeletonAttribute = [this, &SDKScene, &UnrealNode, &Node, &NodeContainer, &bResetCache, &GetConvertedTransform, &bBadBindPoseMessageDisplay, &FbxJointMeshBindPoseGenerator]()
+				auto ApplySkeletonAttribute = [this, &SDKScene, &UnrealNode, &Node, &NodeContainer, &bResetCache, &GetConvertedTransform, &bBadBindPoseMessageDisplay, &FbxJointMeshBindPoseGenerator](bool bIsOriginalJoint)
 				{
 					if (FRootJointInfo* RootJointInfo = CommonJointRootNodes.Find(Node))
 					{
@@ -213,40 +195,43 @@ namespace UE
 
 					//Add the joint specialized type
 					UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetJointSpecializeTypeString());
-					//Get the bind pose transform for this joint
-					FbxAMatrix GlobalBindPoseJointMatrix = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0);
-					TMap<FString, FMatrix> MeshIdToGlobalBindPoseReferenceMap;
-					TMap<FString, FMatrix> MeshIdToGlobalBindPoseJointMap;
-					FFbxMesh::GetGlobalJointBindPoseTransform(&Parser, SDKScene, Node, FbxJointMeshBindPoseGenerator, GlobalBindPoseJointMatrix, MeshIdToGlobalBindPoseJointMap, MeshIdToGlobalBindPoseReferenceMap, bBadBindPoseMessageDisplay, Parser.JointOrientationMatrix);
-
-					FTransform GlobalBindPoseJointTransform = GetConvertedTransform(GlobalBindPoseJointMatrix);
-					UnrealNode->SetGlobalBindPoseReferenceForMeshUIDs(MeshIdToGlobalBindPoseReferenceMap);
-					//Add Transform attribute per Geometry
-					//Temporary (to fix in 5.6 main branch): We need to make an API like Get/Set GlobalBindPoseReferenceForMeshUIDs for the joint one
-					for (const TPair<FString, FMatrix>& MeshIdAndBindPoseJointMatrix : MeshIdToGlobalBindPoseJointMap)
-					{
-						FString AttributeKey = TEXT("JointBindPosePerMesh_") + MeshIdAndBindPoseJointMatrix.Key;
-						UnrealNode->RegisterAttribute<FMatrix>(FAttributeKey(AttributeKey), MeshIdAndBindPoseJointMatrix.Value);
-					}
 
 					FbxNode* ParentNode = Node->GetParent();
 					
-					if (ParentNode != nullptr)
 					{
-						FbxAMatrix GlobalFbxParentMatrix = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(ParentNode, 0);
-						TMap<FString, FMatrix> ParentMeshIdToGlobalBindPoseReferenceMap;
-						TMap<FString, FMatrix> ParentMeshIdToGlobalBindPoseJointMap;
-						FFbxMesh::GetGlobalJointBindPoseTransform(&Parser, SDKScene, ParentNode, FbxJointMeshBindPoseGenerator, GlobalFbxParentMatrix, ParentMeshIdToGlobalBindPoseJointMap, ParentMeshIdToGlobalBindPoseReferenceMap, bBadBindPoseMessageDisplay, bIsRootJoint ? FbxAMatrix() : Parser.JointOrientationMatrix);
-						
-						FbxAMatrix LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalBindPoseJointMatrix;
-						FTransform LocalBindPoseJointTransform = GetConvertedTransform(LocalFbxMatrix);
+						//Get the bind pose transform for this joint
+						FbxAMatrix GlobalBindPoseJointMatrix = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0);
+						TMap<FString, FMatrix> MeshIdToGlobalBindPoseReferenceMap;
+						TMap<FString, FMatrix> MeshIdToGlobalBindPoseJointMap;
+						FFbxMesh::GetGlobalJointBindPoseTransform(&Parser, SDKScene, Node, FbxJointMeshBindPoseGenerator, GlobalBindPoseJointMatrix, MeshIdToGlobalBindPoseJointMap, MeshIdToGlobalBindPoseReferenceMap, bBadBindPoseMessageDisplay, bIsOriginalJoint, Parser.JointOrientationMatrix);
 
-						UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform, bResetCache);
-					}
-					else
-					{
-						//No parent, set the same matrix has the global
-						UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform, bResetCache);
+						FTransform GlobalBindPoseJointTransform = GetConvertedTransform(GlobalBindPoseJointMatrix);
+						UnrealNode->SetGlobalBindPoseReferenceForMeshUIDs(MeshIdToGlobalBindPoseReferenceMap);
+						//Add Transform attribute per Geometry
+						//Temporary (to fix in 5.6 main branch): We need to make an API like Get/Set GlobalBindPoseReferenceForMeshUIDs for the joint one
+						for (const TPair<FString, FMatrix>& MeshIdAndBindPoseJointMatrix : MeshIdToGlobalBindPoseJointMap)
+						{
+							FString AttributeKey = TEXT("JointBindPosePerMesh_") + MeshIdAndBindPoseJointMatrix.Key;
+							UnrealNode->RegisterAttribute<FMatrix>(FAttributeKey(AttributeKey), MeshIdAndBindPoseJointMatrix.Value);
+						}
+
+						if (ParentNode != nullptr)
+						{
+							FbxAMatrix GlobalFbxParentMatrix = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(ParentNode, 0);
+							TMap<FString, FMatrix> ParentMeshIdToGlobalBindPoseReferenceMap;
+							TMap<FString, FMatrix> ParentMeshIdToGlobalBindPoseJointMap;
+							FFbxMesh::GetGlobalJointBindPoseTransform(&Parser, SDKScene, ParentNode, FbxJointMeshBindPoseGenerator, GlobalFbxParentMatrix, ParentMeshIdToGlobalBindPoseJointMap, ParentMeshIdToGlobalBindPoseReferenceMap, bBadBindPoseMessageDisplay, bIsOriginalJoint, Parser.JointOrientationMatrix);
+						
+							FbxAMatrix LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalBindPoseJointMatrix;
+							FTransform LocalBindPoseJointTransform = GetConvertedTransform(LocalFbxMatrix);
+
+							UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform, bResetCache);
+						}
+						else
+						{
+							//No parent, set the same matrix has the global
+							UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform, bResetCache);
+						}
 					}
 
 					//Get time Zero transform for this joint
@@ -261,6 +246,8 @@ namespace UE
 
 						//Set the global node transform
 						FbxAMatrix GlobalFbxMatrix = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0);
+						//To be able to use the GlobalTimeZero as is (without JointOrientationMatrix application) for T0 Rebinding, we store the Calculated GlobalTimeZero here.
+						UnrealNode->SetCustomGlobalMatrixForT0Rebinding(FFbxConvert::ConvertMatrix<FMatrix>(GlobalFbxMatrix));
 						GlobalFbxMatrix = GlobalFbxMatrix * Parser.JointOrientationMatrix;
 
 						FTransform GlobalTransform = GetConvertedTransform(GlobalFbxMatrix);
@@ -282,6 +269,29 @@ namespace UE
 						{
 							//No parent, set the same matrix has the global
 							UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+						}
+					}
+
+					{
+						//Set Default transforms with JointOrientation applied:
+						FbxAMatrix GlobalFbxMatrix = Node->EvaluateGlobalTransform() * Parser.JointOrientationMatrix;
+						if (ParentNode)
+						{
+							FbxAMatrix GlobalFbxParentMatrix = ParentNode->EvaluateGlobalTransform();
+							if (!bIsRootJoint)
+							{
+								GlobalFbxParentMatrix = GlobalFbxParentMatrix * Parser.JointOrientationMatrix;
+							}
+
+							FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
+							FTransform LocalTransform = GetConvertedTransform(LocalFbxMatrix);
+							UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+						}
+						else
+						{
+							FTransform GlobalTransform = GetConvertedTransform(GlobalFbxMatrix);
+							//No parent, set the same matrix has the global
+							UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
 						}
 					}
 
@@ -329,7 +339,7 @@ namespace UE
 						//No break since the eNull act has a skeleton if possible
 						case FbxNodeAttribute::eSkeleton:
 						{
-							ApplySkeletonAttribute();
+							ApplySkeletonAttribute(true);
 							bIsNodeContainJointAttribute = true;
 							break;
 						}
@@ -392,14 +402,38 @@ namespace UE
 					if (ForceJointNodes.Contains(Node))
 					{
 						UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetTransformSpecializeTypeString());
-						ApplySkeletonAttribute();
+						ApplySkeletonAttribute(false);
 					}
 					else if (!bIsRootNode && IsNodeUnderCommonJointRootNode(Node, CommonJointRootNodes))
 					{
+						FString Name = Node->GetName();
 						UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetTransformSpecializeTypeString());
-						ApplySkeletonAttribute();
+						ApplySkeletonAttribute(false);
+					}
+					else
+					{
+						//ApplySkeletonAttribute() will set the default transforms.
+
+						//Set the node default transform
+						{
+							FbxAMatrix GlobalFbxMatrix = Node->EvaluateGlobalTransform();
+							FTransform GlobalTransform = GetConvertedTransform(GlobalFbxMatrix);
+							if (FbxNode* ParentNode = Node->GetParent())
+							{
+								FbxAMatrix GlobalFbxParentMatrix = ParentNode->EvaluateGlobalTransform();
+								FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
+								FTransform LocalTransform = GetConvertedTransform(LocalFbxMatrix);
+								UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+							}
+							else
+							{
+								//No parent, set the same matrix has the global
+								UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+							}
+						}
 					}
 				}
+
 				
 				auto AddAnimationTrackNode = [&](EInterchangePropertyTracks PropertyTrack, const FString& CurveNodeName, const FString& PayloadKey, EInterchangeAnimationPayLoadType PayloadType)
 				{

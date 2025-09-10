@@ -550,3 +550,13 @@ void UInterchangeSceneNode::GetComponentUids(TArray<FString>& OutComponentUids) 
 {
 	ComponentUids.GetItems(OutComponentUids);
 }
+
+bool UInterchangeSceneNode::SetCustomGlobalMatrixForT0Rebinding(const FMatrix& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(GlobalMatrixForT0Rebinding, FMatrix);
+}
+
+bool UInterchangeSceneNode::GetCustomGlobalMatrixForT0Rebinding(FMatrix& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(GlobalMatrixForT0Rebinding, FMatrix);
+}

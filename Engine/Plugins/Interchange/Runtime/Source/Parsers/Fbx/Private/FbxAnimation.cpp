@@ -540,7 +540,6 @@ namespace UE::Interchange::Private
 		else
 		{
 			FbxAMatrix LocalMatrix = FetchPayloadData.Node->EvaluateLocalTransform(Currenttime);
-			LocalMatrix = LocalMatrix * Parser.JointOrientationMatrix;
 
 			FbxVector4 NewLocalT = LocalMatrix.GetT();
 			FbxVector4 NewLocalS = LocalMatrix.GetS();
