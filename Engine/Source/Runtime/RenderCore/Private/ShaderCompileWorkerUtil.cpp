@@ -582,7 +582,7 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 	{
 		TransferFile.Close();
 
-		FName CompressionFormatToUse = NAME_LZ4;
+		FName CompressionFormatToUse = NAME_Oodle;
 
 		FString FormatName = CompressionFormatToUse.ToString();
 		InTransferFile << FormatName;
