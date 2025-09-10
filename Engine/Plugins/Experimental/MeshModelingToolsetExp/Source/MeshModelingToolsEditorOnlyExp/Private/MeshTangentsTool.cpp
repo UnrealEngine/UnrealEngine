@@ -123,6 +123,11 @@ void UMeshTangentsTool::Setup()
 	Settings = NewObject<UMeshTangentsToolProperties>(this);
 	Settings->RestoreProperties(this);
 	AddToolPropertySource(Settings);
+	UVChannelProperties = NewObject<UMeshUVChannelProperties>(this);
+	UVChannelProperties->RestoreProperties(this);
+	PreviewMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh) { UVChannelProperties->Initialize(&ReadMesh, false); });
+	UVChannelProperties->ValidateSelection(true);
+	AddToolPropertySource(UVChannelProperties);
 
 	Settings->WatchProperty(Settings->CalculationMethod, [this](EMeshTangentsType) { Compute->InvalidateResult(); });
 	Settings->WatchProperty(Settings->LineLength, [this](float) { bLengthDirty = true; });
@@ -130,6 +135,7 @@ void UMeshTangentsTool::Setup()
 	Settings->WatchProperty(Settings->bShowTangents, [this](bool) { bVisibilityChanged = true; });
 	Settings->WatchProperty(Settings->bShowNormals, [this](bool) { bVisibilityChanged = true; });
 	Settings->WatchProperty(Settings->bCompareWithMikkt, [this](bool) { ComputeMikkTDeviations(ComputeDegenerateTris()); });
+	UVChannelProperties->WatchProperty(UVChannelProperties->UVChannel, [this](const FString& NewValue) { Compute->InvalidateResult(); });
 
 	if (InputGeometrySelection.IsEmpty() == false)
 	{
@@ -227,6 +233,7 @@ void UMeshTangentsTool::OnShutdown(EToolShutdownType ShutdownType)
 	PreviewMesh->Disconnect();
 
 	Settings->SaveProperties(this);
+	UVChannelProperties->SaveProperties(this);
 
 	if (GeometrySelectionViz)
 	{
@@ -328,6 +335,7 @@ TUniquePtr<TGenericDataOperator<FMeshTangentsd>> UMeshTangentsTool::MakeNewOpera
 	TangentsOp->SourceMesh = InputMesh;
 	TangentsOp->SourceTangents = InitialTangents;
 	TangentsOp->CalculationMethod = Settings->CalculationMethod;
+	TangentsOp->TargetUVLayer = UVChannelProperties->GetSelectedChannelIndex(true /*use 0 on failure*/);
 
 	return TangentsOp;
 }
