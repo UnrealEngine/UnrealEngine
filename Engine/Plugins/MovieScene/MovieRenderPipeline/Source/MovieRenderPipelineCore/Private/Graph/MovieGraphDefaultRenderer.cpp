@@ -1,34 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/MovieGraphDefaultRenderer.h"
-#include "Graph/MovieGraphPipeline.h"
+
+#include "DumpGPU.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphPipeline.h"
+#include "Graph/MovieGraphUtils.h"
+#include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphDebugNode.h"
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/Nodes/MovieGraphRenderPassNode.h"
-#include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
-#include "Graph/Nodes/MovieGraphDebugNode.h"
-#include "Graph/Nodes/MovieGraphCameraNode.h"
-#include "MovieRenderPipelineCoreModule.h"
-#include "RenderingThread.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "UObject/Package.h"
-#include "MoviePipelineSurfaceReader.h"
-#include "RenderCaptureInterface.h"
 #include "MoviePipelineQueue.h"
+#include "MoviePipelineSurfaceReader.h"
+#include "MovieRenderPipelineCoreModule.h"
+#include "RenderCaptureInterface.h"
+#include "RenderingThread.h"
+#include "UObject/Package.h"
 
 // For flushing async systems
-#include "EngineModule.h"
-#include "MeshCardRepresentation.h"
-#include "ShaderCompiler.h"
-#include "EngineUtils.h"
 #include "AssetCompilingManager.h"
 #include "ContentStreaming.h"
 #include "EngineModule.h"
+#include "EngineUtils.h"
 #include "LandscapeSubsystem.h"
 #include "Materials/MaterialInterface.h"
+#include "MeshCardRepresentation.h"
 #include "RendererInterface.h"
+#include "ShaderCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDefaultRenderer)
 
@@ -334,23 +334,32 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 	// so we have to track when any of our *FSceneView* render passes submit stuff (UI renderers don't count)
 	bHasRenderedFirstViewThisFrame = false;
 
-	// Support for RenderDoc captures of just the MRQ work
+	// Support for RenderDoc and DumpGPU captures of just the MRQ work
 #if WITH_EDITOR && !UE_BUILD_SHIPPING
-	TUniquePtr<RenderCaptureInterface::FScopedCapture> ScopedGPUCapture;
+	TUniquePtr<RenderCaptureInterface::FScopedCapture> ScopedRenderDocCapture;
+	TUniquePtr<UE::RenderCore::DumpGPU::FDumpScope> ScopedDumpGPUCapture;
 	{
-		bool bIsRendering = GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()]->ShotInfo.State == EMovieRenderShotState::Rendering;
-		UMovieGraphDebugSettingNode* DebugSettings = InTimeStepData.EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphNode::GlobalsPinName);
+	
+		const UMovieGraphDebugSettingNode* DebugSettings = InTimeStepData.EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphNode::GlobalsPinName);
+		const bool bIsRendering = GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()]->ShotInfo.State == EMovieRenderShotState::Rendering;
 
-		const bool bWantsDebugCapture = DebugSettings && DebugSettings->bCaptureFramesWithRenderDoc;
-		bool bIsCorrectFrame = false;
-		if (bWantsDebugCapture)
+		const bool bWantsRenderDocDebugCapture = DebugSettings && DebugSettings->bCaptureFramesWithRenderDoc;
+		const bool bWantsDumpGpuDebugCapture = DebugSettings && DebugSettings->bCaptureFramesWithDumpGpu;
+
+		const bool bIsRenderDocCorrectFrame = InTimeStepData.RootFrameNumber == DebugSettings->RenderDocCaptureFrame;
+		const bool bIsDumpGPUCorrectFrame = ((DebugSettings->DumpGpuCaptureFrameStart < 0 || InTimeStepData.RootFrameNumber >= DebugSettings->DumpGpuCaptureFrameStart) &&
+									         (DebugSettings->DumpGpuCaptureFrameStop  < 0 || InTimeStepData.RootFrameNumber <  DebugSettings->DumpGpuCaptureFrameStop));
+
+		if (bIsRendering && bWantsRenderDocDebugCapture && bIsRenderDocCorrectFrame)
 		{
-			bIsCorrectFrame = InTimeStepData.RootFrameNumber == DebugSettings->RenderDocCaptureFrame;
+			ScopedRenderDocCapture = MakeUnique<RenderCaptureInterface::FScopedCapture>(true, *FString::Printf(TEXT("MRQ Frame: %d"), InTimeStepData.RootFrameNumber.Value));
 		}
-
-		if (bIsRendering && bWantsDebugCapture && bIsCorrectFrame)
+		if (bIsRendering && bWantsDumpGpuDebugCapture && bIsDumpGPUCorrectFrame)
 		{
-			ScopedGPUCapture = MakeUnique<RenderCaptureInterface::FScopedCapture>(true, *FString::Printf(TEXT("MRQ Frame: %d"), InTimeStepData.RootFrameNumber.Value));
+			const FString FinalPath = UE::MovieGraph::Capture::PrepareCapturePath(GetOwningGraph(), InTimeStepData.EvaluatedConfig, DebugSettings->DumpGpuCaptureFilePathFormat, TEXT(""), true);
+			const FString Cmd = FString::Printf(TEXT("-noexplorer -path=%s"), *FinalPath);
+			const FString Context = FString::Printf(TEXT("MRQ Frame: %d"), InTimeStepData.RootFrameNumber.Value);
+			ScopedDumpGPUCapture = MakeUnique<UE::RenderCore::DumpGPU::FDumpScope>(true, *Cmd, *Context);
 		}
 	}
 #endif

@@ -246,6 +246,7 @@ public:
 	int32 FrameCount = 1;
 	FName UploadResourceCompressionName;
 	FString DumpingDirectoryPath;
+	FString Context;
 	FDateTime Time;
 	FGenericPlatformMemoryConstants MemoryConstants;
 	FGenericPlatformMemoryStats MemoryStats;
@@ -1960,10 +1961,18 @@ static int32 GNextDumpingRemaingFrames = -1;
 static FRDGResourceDumpContext* GNextRDGResourceDumpContext = nullptr;
 
 
-FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd)
+FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 {
 	check(IsInGameThread());
 
+	if (Cmd == nullptr)
+	{
+		Cmd = TEXT("");
+	}
+	if (Context == nullptr)
+	{
+		Context = TEXT("");
+	}
 	if (GRDGResourceDumpContext_GameThread || GNextRDGResourceDumpContext)
 	{
 		return FString();
@@ -2027,10 +2036,18 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd)
 		}
 		NewResourceDumpContext->DumpingDirectoryPath = DirectoryPath / FApp::GetProjectName() + TEXT("-") + FPlatformProperties::PlatformName() + TEXT("-") + NewResourceDumpContext->Time.ToString() + TEXT("/");
 	}
+
+	// Override dump directory CVar
+	if (Parameters.Contains(TEXT("path")))
+	{
+		NewResourceDumpContext->DumpingDirectoryPath = Parameters[TEXT("path")];
+	}
+
 	NewResourceDumpContext->bStream = GDumpGPUStream.GetValueOnGameThread() != 0;
 	NewResourceDumpContext->bEnableDiskWrite = GDumpTestEnableDiskWrite.GetValueOnGameThread() != 0;
 	NewResourceDumpContext->DeltaTime = FApp::GetDeltaTime();
 	NewResourceDumpContext->FrameCount = FMath::Max(GDumpGPUFrameCount.GetValueOnGameThread(), 1);
+	NewResourceDumpContext->Context = Context;
 
 	if (Switches.Contains(TEXT("upload")))
 	{
@@ -2067,6 +2084,12 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd)
 	}
 
 	NewResourceDumpContext->bShowInExplore = NewResourceDumpContext->bEnableDiskWrite && GDumpExploreCVar.GetValueOnGameThread() != 0 && !NewResourceDumpContext->bUpload;
+
+	// Override open explorer behavior
+	if (Switches.Contains(TEXT("noexplorer")))
+	{
+		NewResourceDumpContext->bShowInExplore = false;
+	}
 
 	check(GNextRDGResourceDumpContext == nullptr);
 	GNextRDGResourceDumpContext = NewResourceDumpContext;
@@ -2190,6 +2213,7 @@ void FRDGResourceDumpContext::Start()
 		JsonObject->SetStringField(TEXT("RHI"), GDynamicRHI->GetName());
 		JsonObject->SetStringField(TEXT("RHIMaxFeatureLevel"), LexToString(GMaxRHIFeatureLevel));
 		JsonObject->SetStringField(TEXT("DumpTime"), Time.ToString());
+		JsonObject->SetStringField(TEXT("DumpContext"), Context);
 		{
 			const FString LogSrcAbsolute = FPlatformOutputDevices::GetAbsoluteLogFilename();
 			FString LogFilename = FPaths::GetCleanFilename(LogSrcAbsolute);
@@ -2659,13 +2683,20 @@ bool FRDGBuilder::IsDumpingFrame()
 namespace UE::RenderCore::DumpGPU
 {
 
-RENDERCORE_API FDumpScope::FDumpScope(bool bInCondition)
+RENDERCORE_API FDumpScope::FDumpScope(bool bInCondition, const TCHAR* Cmd, const TCHAR* Context)
 	: bCondition(bInCondition && !IsDumpingFrame())
 {
 	if (bCondition)
 	{
 		// Pass "-oneframe" to override CVar that could enable multiple frames of capture
-		FRDGBuilder::BeginResourceDump(TEXT("-oneframe"));
+		if (Cmd == nullptr)
+		{
+			Cmd = TEXT("");
+		}
+
+		const FString CmdWithOneFrame = FString::Printf(TEXT("-oneframe %s"), Cmd);
+
+		FRDGBuilder::BeginResourceDump(*CmdWithOneFrame, Context);
 
 		// Tick the DumpGPU system, which will start the dump
 		TickEndFrame();

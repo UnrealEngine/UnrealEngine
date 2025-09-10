@@ -264,7 +264,7 @@ void AScreenshotFunctionalTestBase::RequestScreenshot()
 #if WITH_AUTOMATION_TESTS && WITH_DUMPGPU
 	if (GDumpGPUDumpOnScreenshotTest.GetValueOnGameThread() != 0)
 	{
-		FRDGBuilder::BeginResourceDump(TEXT(""));
+		FRDGBuilder::BeginResourceDump(TEXT(""), TEXT("ScreenshotTest"));
 	}
 #endif
 }

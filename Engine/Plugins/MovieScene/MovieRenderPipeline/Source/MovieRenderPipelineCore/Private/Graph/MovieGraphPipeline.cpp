@@ -13,6 +13,7 @@
 #include "Graph/MovieGraphLinearTimeStep.h"
 #include "Graph/MovieGraphOutputMerger.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
+#include "Graph/MovieGraphUtils.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphDebugNode.h"
 #include "Graph/Nodes/MovieGraphExecuteScriptNode.h"
@@ -98,6 +99,26 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	DuplicateJobAndConfiguration();
 	ExecutePreJobScripts();
 
+	// Create instances of our different classes from the InitConfig
+	GraphRendererInstance = NewObject<UMovieGraphRendererBase>(this, InitConfig.RendererClass);
+	GraphDataSourceInstance = NewObject<UMovieGraphDataSourceBase>(this, InitConfig.DataSourceClass);
+	GraphAudioRendererInstance = NewObject<UMovieGraphAudioRendererBase>(this, InitConfig.AudioRendererClass);
+
+	// Now that we've created our various systems, we will start using them. First thing we do is cache data about
+	// the world, job, player viewport, etc, before we make any modifications. These will be restored at the end
+	// of the render.
+	GraphDataSourceInstance->CacheDataPreJob(InitConfig);
+
+	// Construct the viewport preview UI and bind it to this instance.
+	LoadPreviewWidget();
+
+	GraphAudioRendererInstance->SetupAudioRendering();
+
+	// Update our list of shots from our data source, and then
+	// create our list of active shots, so we don't try to render
+	// a shot the user has deactivated.
+	BuildShotListFromDataSource();
+
 	const FMovieGraphTraversalContext Context = GetCurrentTraversalContext(false);
 	FString OutError;
 	UMovieGraphEvaluatedConfig* FlattenedConfig = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(Context, OutError);
@@ -119,26 +140,6 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 		// Although the evaluated graph was created for Unreal Insights, it will lead to a general failure to initialize the pipeline.
 		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to initialize Movie Pipeline. The following error(s) were encountered: %s"), *OutError);
 	}
-
-	// Create instances of our different classes from the InitConfig
-	GraphRendererInstance = NewObject<UMovieGraphRendererBase>(this, InitConfig.RendererClass);
-	GraphDataSourceInstance = NewObject<UMovieGraphDataSourceBase>(this, InitConfig.DataSourceClass);
-	GraphAudioRendererInstance = NewObject<UMovieGraphAudioRendererBase>(this, InitConfig.AudioRendererClass);
-
-	// Now that we've created our various systems, we will start using them. First thing we do is cache data about
-	// the world, job, player viewport, etc, before we make any modifications. These will be restored at the end
-	// of the render.
-	GraphDataSourceInstance->CacheDataPreJob(InitConfig);
-
-	// Construct the viewport preview UI and bind it to this instance.
-	LoadPreviewWidget();
-
-	GraphAudioRendererInstance->SetupAudioRendering();
-
-	// Update our list of shots from our data source, and then
-	// create our list of active shots, so we don't try to render
-	// a shot the user has deactivated.
-	BuildShotListFromDataSource();
 
 	//for (ULevelStreaming* Level : GetWorld()->GetStreamingLevels())
 	//{
@@ -787,52 +788,20 @@ void UMovieGraphPipeline::StartUnrealInsightsCapture(UMovieGraphEvaluatedConfig*
 {
 	check(EvaluatedConfig);
 
-	bool bIncludeCDOs = false;
-	bool bExactMatch = true;
-	UMovieGraphDebugSettingNode* DebugSetting =
+	const bool bIncludeCDOs = false;
+	const bool bExactMatch = true;
+	const UMovieGraphDebugSettingNode* DebugSetting =
 		EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
+
 	if (!ensureAlwaysMsgf(DebugSetting, TEXT("Failed to find UMovieGraphFileOutputNode. Aborting.")))
 	{
 		return;
 	}
 
-	bIncludeCDOs = true;
-	bExactMatch = true;
-	UMovieGraphGlobalOutputSettingNode* OutputSetting =
-		EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
-	FString FileNameFormatString = OutputSetting->OutputDirectory.Path / DebugSetting->UnrealInsightsTraceFileNameFormat;
-
-	const bool bOverwriteExistingOutput = OutputSetting->bOverwriteExistingOutput;
-
-	// Generate a filename for this encoded file
-	TMap<FString, FString> FormatOverrides;
-	FormatOverrides.Add(TEXT("ext"), TEXT("utrace"));
-
-	FMovieGraphRenderDataIdentifier TempRenderDataIdentifier;
-	TempRenderDataIdentifier.RootBranchName = UMovieGraphSettingNode::GlobalsPinName;
-
-	FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams::MakeResolveParams(
-		TempRenderDataIdentifier, this, EvaluatedConfig, GetCurrentTraversalContext(false), FormatOverrides);
-
-	FMovieGraphResolveArgs FinalFormatArgs;
-	constexpr bool bIncludeRenderPass = false;
-	constexpr bool bTestFrameNumber = false;
-	constexpr bool bIncludeCameraName = false;
-	UE::MoviePipeline::ValidateOutputFormatString(FileNameFormatString, bIncludeRenderPass, bTestFrameNumber, bIncludeCameraName);
-	FString FinalFilePath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, FinalFormatArgs);
-
-	if (FPaths::IsRelative(FinalFilePath))
-	{
-		FinalFilePath = FPaths::ConvertRelativePathToFull(FinalFilePath);
-	}
-
-	// If the end user opts to delete existing files and one with the same name exists, delete it
-	if (bOverwriteExistingOutput && !UE::MoviePipeline::CanWriteToFile(*FinalFilePath, false)) // false otherwise it will always return true
-	{
-		FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*FinalFilePath);
-	}
+	const FString FinalFilePath = UE::MovieGraph::Capture::PrepareCapturePath(this, EvaluatedConfig, DebugSetting->UnrealInsightsTraceFileNameFormat, TEXT("utrace"), false);
 
 	const bool bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *FinalFilePath);
+
 	if (bTraceStarted)
 	{
 		bDidStartInsightsCapture = true;

@@ -45,7 +45,7 @@ RENDERCORE_API bool ShouldCameraCut();
 class FDumpScope
 {
 public:
-	RENDERCORE_API FDumpScope(bool bInCondition = true);
+	RENDERCORE_API FDumpScope(bool bInCondition = true, const TCHAR* Cmd = TEXT(""), const TCHAR* Context = TEXT(""));
 
 	~FDumpScope()
 	{
