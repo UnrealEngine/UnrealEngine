@@ -29,8 +29,8 @@ namespace PluginReferenceDescriptor
 	}
 }
 
-FPluginReferenceDescriptor::FPluginReferenceDescriptor( const FString& InName, bool bInEnabled )
-	: Name(InName)
+FPluginReferenceDescriptor::FPluginReferenceDescriptor(FString InName, bool bInEnabled)
+	: Name(MoveTemp(InName))
 	, bEnabled(bInEnabled)
 	, bOptional(false)
 	, bActivate(false)

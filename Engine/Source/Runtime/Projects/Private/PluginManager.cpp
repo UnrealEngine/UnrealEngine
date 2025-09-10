@@ -1660,17 +1660,16 @@ bool FPluginManager::FindTargetPlugins(FPluginDiscoveryContext& Context)
 			// Configure the plugins that were enabled from the target file using defines
 			SCOPED_BOOT_TIMING("ConfigureTargetEnabledPlugins");
 
-			TArray<FString> TargetEnabledPlugins = { UBT_TARGET_ENABLED_PLUGINS };
-			for (const FString& TargetEnabledPlugin : TargetEnabledPlugins) //-V1078
+			for (const FStringView& TargetEnabledPlugin : std::initializer_list<FStringView>{UBT_TARGET_ENABLED_PLUGINS}) //-V1078
 			{
-				if (!Context.ConfiguredPluginNames.Contains(TargetEnabledPlugin))
+				if (!Context.ConfiguredPluginNames.ContainsByHash(GetTypeHash(TargetEnabledPlugin), TargetEnabledPlugin))
 				{
-					if (!ConfigureEnabledPluginForCurrentTarget(FPluginReferenceDescriptor(TargetEnabledPlugin, true), Context.EnabledPlugins,
+					if (!ConfigureEnabledPluginForCurrentTarget(FPluginReferenceDescriptor(FString{TargetEnabledPlugin}, true), Context.EnabledPlugins,
 						TEXTVIEW("UBT_TARGET_ENABLED_PLUGINS"), Context.AllowedOptionalDependencies))
 					{
 						return false;
 					}
-					Context.ConfiguredPluginNames.Add(TargetEnabledPlugin);
+					Context.ConfiguredPluginNames.Add(FString{TargetEnabledPlugin});
 				}
 			}
 		}
@@ -1678,17 +1677,16 @@ bool FPluginManager::FindTargetPlugins(FPluginDiscoveryContext& Context)
 			// Configure the plugins that were disabled from the target file using defines
 			SCOPED_BOOT_TIMING("ConfigureTargetDisabledPlugins");
 
-			TArray<FString> TargetDisabledPlugins = { UBT_TARGET_DISABLED_PLUGINS };
-			for (const FString& TargetDisabledPlugin : TargetDisabledPlugins) //-V1078
+			for (const FStringView& TargetDisabledPlugin : std::initializer_list<FStringView>{UBT_TARGET_DISABLED_PLUGINS}) //-V1078
 			{
-				if (!Context.ConfiguredPluginNames.Contains(TargetDisabledPlugin))
+				if (!Context.ConfiguredPluginNames.ContainsByHash(GetTypeHash(TargetDisabledPlugin), TargetDisabledPlugin))
 				{
-					if (!ConfigureEnabledPluginForCurrentTarget(FPluginReferenceDescriptor(TargetDisabledPlugin, false), Context.EnabledPlugins,
+					if (!ConfigureEnabledPluginForCurrentTarget(FPluginReferenceDescriptor(FString{TargetDisabledPlugin}, false), Context.EnabledPlugins,
 						TEXTVIEW("UBT_TARGET_ENABLED_PLUGINS"), Context.AllowedOptionalDependencies))
 					{
 						return false;
 					}
-					Context.ConfiguredPluginNames.Add(TargetDisabledPlugin);
+					Context.ConfiguredPluginNames.Add(FString{TargetDisabledPlugin});
 				}
 			}
 		}
