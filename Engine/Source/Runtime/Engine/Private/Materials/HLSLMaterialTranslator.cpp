@@ -7090,27 +7090,8 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	const uint64 PageTableHash = GetParameterHash(SampleInfo.PageTableIndex);
 	const uint64 PageTableUniformHash = GetParameterHash(SampleInfo.PageTableUniformIndex);
 	
-	uint32 Flags = 0;
-	Flags |= SampleInfo.bAdaptive ? (1 << 0) : 0;
-	Flags |= SampleInfo.bGenerateFeedback ? (1 << 1) : 0;
-	Flags |= SampleInfo.bMeshPaint ? (1 << 2) : 0;
-	Flags |= SampleInfo.bMaterialCache ? (1 << 3) : 0;
-	Flags |= SampleInfo.bCollection ? (1 << 4) : 0;
-
-	uint64 Hash = CityHash128to64({ CurrentScopeID, CoordinateHash });
-	Hash = CityHash128to64({ Hash, MipValue0Hash });
-	Hash = CityHash128to64({ Hash, MipValue1Hash });
-	Hash = CityHash128to64({ Hash, PageTableHash });
-	Hash = CityHash128to64({ Hash, PageTableUniformHash });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.MipValueMode });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.AddressU });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.AddressV });
-	Hash = CityHash128to64({ Hash, (uint64)(SampleInfo.AspectRatio * 1000.0f) });
-	Hash = CityHash128to64({ Hash, (uint64)SampleInfo.PreallocatedStackTextureIndex });
-	Hash = CityHash128to64({ Hash, (uint64)Flags });
-
 	// First check to see if we have an existing VTStack that matches this key, that can still fit another layer
-	for (int32 Index = VTStackHash.First(Hash); VTStackHash.IsValid(Index); Index = VTStackHash.Next(Index))
+	for (int32 Index = 0; Index < VTStacks.Num(); ++Index)
 	{
 		const FMaterialVirtualTextureStack& Stack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[Index];
 		const FMaterialVTStackEntry& Entry = VTStacks[Index];
@@ -7141,7 +7122,6 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 
 	// Need to allocate a new VTStack
 	const int32 StackIndex = VTStacks.AddDefaulted();
-	VTStackHash.Add(Hash, StackIndex);
 	FMaterialVTStackEntry& Entry = VTStacks[StackIndex];
 	Entry.SampleInfo = SampleInfo;
 	Entry.ScopeID = CurrentScopeID;
