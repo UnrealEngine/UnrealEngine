@@ -1849,6 +1849,7 @@ void UPCGComponent::ClearGraphGeneratedOutput()
 
 void UPCGComponent::BeginPlay()
 {
+	LLM_SCOPE_BYTAG(PCG);
 	Super::BeginPlay();
 
 #if WITH_EDITOR
@@ -2064,6 +2065,8 @@ void UPCGComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& C
 
 void UPCGComponent::Serialize(FArchive& Ar)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 #if WITH_EDITOR
 	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResourcesCopy;
 
@@ -2116,6 +2119,7 @@ void UPCGComponent::Serialize(FArchive& Ar)
 
 void UPCGComponent::PostLoad()
 {
+	LLM_SCOPE_BYTAG(PCG);
 	Super::PostLoad();
 
 #if WITH_EDITOR
@@ -2272,6 +2276,8 @@ bool UPCGComponent::IsEditorOnly() const
 
 void UPCGComponent::PostInitProperties()
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 #if WITH_EDITOR
 	GraphInstance->OnGraphChangedDelegate.AddUObject(this, &UPCGComponent::OnGraphChanged);
 #endif // WITH_EDITOR
@@ -2281,6 +2287,7 @@ void UPCGComponent::PostInitProperties()
 
 void UPCGComponent::OnRegister()
 {
+	LLM_SCOPE_BYTAG(PCG);
 	Super::OnRegister();
 
 #if WITH_EDITOR
@@ -2430,6 +2437,8 @@ void UPCGComponent::PreEditChange(FProperty* PropertyAboutToChange)
 
 void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	if (!PropertyChangedEvent.Property || !IsValidChecked(this))
 	{
 		Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -2582,6 +2591,7 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 void UPCGComponent::PostEditImport()
 {
+	LLM_SCOPE_BYTAG(PCG);
 	Super::PostEditImport();
 
 	SetupCallbacksOnCreation();
