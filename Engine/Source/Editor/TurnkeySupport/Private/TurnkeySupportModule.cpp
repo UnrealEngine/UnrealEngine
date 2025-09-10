@@ -1918,7 +1918,7 @@ static void MakePrepareForDebuggingMenuItems(UToolMenu* Menu)
 				FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
 					NAME_None,
 					MakeSdkStatusAttribute(IniPlatformName, nullptr),
-					FText::Format(LOCTEXT("TurnkeyTooltip_PrepareForDebugging", "Expects a working remote toolchain and an IPA package with the same name as the project file in the Binaries/{0}/ folder."), FText::FromString(IniPlatformName.ToString().ToUpper())),
+					FText::Format(LOCTEXT("TurnkeyTooltip_PrepareForDebuggingPlatform", "Expects a working remote toolchain and an IPA package with the same name as the project file in the Binaries/{0}/ folder."), FText::FromString(IniPlatformName.ToString().ToUpper())),
 					MakePlatformSdkIconAttribute(IniPlatformName, nullptr),
 					FUIAction(
 						FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetPrepareForDebuggingPlatform, IniPlatformName),
