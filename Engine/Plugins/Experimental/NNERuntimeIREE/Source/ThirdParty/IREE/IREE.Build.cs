@@ -9,27 +9,36 @@ public class IREE : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		PublicSystemIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Include"));
+		PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Include"));
+
+		bool bUseLibraryDeveloperVersion =
+			Target.Configuration == UnrealTargetConfiguration.Debug ||
+			Target.Configuration == UnrealTargetConfiguration.DebugGame ||
+			Target.Configuration == UnrealTargetConfiguration.Development;
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Windows", "flatcc_parsing.lib"));
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Windows", "ireert.lib"));
+			string LibraryName = bUseLibraryDeveloperVersion ? "ireert_dev.lib" : "ireert.lib";
+
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Windows", "flatcc_parsing.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Windows", LibraryName));
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				PublicSystemIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Include", "Clang"));
+				PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Include", "Clang"));
 			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Linux", "libflatcc_parsing.a"));
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Linux", "libireert.a"));
+			string LibraryName = bUseLibraryDeveloperVersion ? "libireert_dev.a" : "libireert.a";
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Linux", "libflatcc_parsing.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Linux", LibraryName));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Mac", "libflatcc_parsing.a"));
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Mac", "libireert.a"));
+			string LibraryName = bUseLibraryDeveloperVersion ? "libireert_dev.a" : "libireert.a";
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Mac", "libflatcc_parsing.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Mac", LibraryName));
 		}
 
 		if (Target.Type == TargetType.Editor)

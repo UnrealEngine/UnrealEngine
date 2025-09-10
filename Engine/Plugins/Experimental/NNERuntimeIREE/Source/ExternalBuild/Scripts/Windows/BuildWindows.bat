@@ -20,12 +20,23 @@ IF NOT EXIST "%WORKING_DIR%" (
 	MKDIR "%WORKING_DIR%" 2>NUL
 )
 
+:: Skip helper function(s)
+goto :main
+
+:: Canonicalize paths for Perforce (no '.' or '..' etc.)
+:Canonicalize
+	FOR %%I IN ("%~1") DO SET "%~2=%%~fI"
+	GOTO :eof
+
+:: Main body
+:main
+
 SET "BUILD_DIR=%WORKING_DIR%\iree-org"
 SET "BUILD_SCRIPT_DIR=%~dp0"
-SET "UE_SOURCE_DIR=%BUILD_SCRIPT_DIR%\..\..\Source"
-SET "UE_PATCHES_DIR=%BUILD_SCRIPT_DIR%\..\..\Patch"
-SET "UE_CMAKE_DIR=%BUILD_SCRIPT_DIR%\..\..\CMake"
-SET "UE_PLUGIN_ROOT=%BUILD_SCRIPT_DIR%\..\..\..\.."
+CALL :Canonicalize "%BUILD_SCRIPT_DIR%\..\..\Source" UE_SOURCE_DIR
+CALL :Canonicalize "%BUILD_SCRIPT_DIR%\..\..\Patch" UE_PATCHES_DIR
+CALL :Canonicalize "%BUILD_SCRIPT_DIR%\..\..\CMake" UE_CMAKE_DIR
+CALL :Canonicalize "%BUILD_SCRIPT_DIR%\..\..\..\.." UE_PLUGIN_ROOT
 
 ECHO Plugin root dir: "%UE_PLUGIN_ROOT%"
 ECHO Build dir: "%BUILD_DIR%"
@@ -38,6 +49,7 @@ SET IREE_THIRD_PARTY_LIBRARIES=flatcc,llvm-project,stablehlo,torch-mlir,benchmar
 SET IREE_COMPILER_VERSION_STRING="IREE-for-UE"
 
 SET BUILD_TYPE=Release
+SET DEV_BUILD_TYPE=RelWithDebInfo
 
 :: Unreal Shader compiler plugin
 SET "IREE_CMAKE_PLUGIN_PATH=..\..\Iree\Compiler\Plugins\Target\UnrealShader"
@@ -91,6 +103,17 @@ IF NOT EXIST "%BUILD_DIR%\iree" (
 	)
 
 	CD ../..
+
+	:: Patch IREE
+	ECHO Apply git patch to IREE
+	CD "%BUILD_DIR%\iree"
+	
+	git apply "%UE_PATCHES_DIR%\user_provided_tracing_fix.patch"
+	IF ERRORLEVEL 1 GOTO :fail
+	
+	CD ..\..
+	ECHO Done.
+
 
 	:: Patch SPIRV-Cross
 	ECHO Check for "%SPIRV_CROSS_DIR%"
@@ -223,7 +246,7 @@ ECHO Sanitized path: "%UE_CMAKE_DIR_SANITIZED%"
 IF NOT EXIST "%BUILD_DIR%\iree-runtime-windows" (
 	SETLOCAL
 	CALL "%VCVARSALL_PATH%" x64 %WIN_SDK_FOR_RUNTIME% -vcvars_ver=%VC_TOOLSET%
-	cmake -G Ninja -B "%BUILD_DIR%\iree-runtime-windows" "%UE_SOURCE_DIR%\iree\runtime" ^
+	cmake -G Ninja -B "%BUILD_DIR%\iree-runtime-windows" "%UE_SOURCE_DIR%\Iree\Runtime" ^
 		-DCMAKE_BUILD_TYPE=%BUILD_TYPE% ^
 		-DCMAKE_MODULE_PATH="%UE_CMAKE_DIR_SANITIZED%" ^
 		-DUE_IREE_BUILD_ROOT="%BUILD_DIR%" ^
@@ -262,6 +285,66 @@ IF NOT EXIST "%BUILD_DIR%\iree-runtime-windows" (
 	CALL "%VCVARSALL_PATH%" x64 %WIN_SDK_FOR_RUNTIME% -vcvars_ver=%VC_TOOLSET%
 
 	cmake --build "%BUILD_DIR%\iree-runtime-windows"
+	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
+
+	ENDLOCAL
+
+	ECHO:
+)
+
+ECHO =========================================
+ECHO  Building Windows Runtime - DEV version
+ECHO =========================================
+
+SET "TRACING_HEADER=%UE_PLUGIN_ROOT%\Source\IREETracing\Internal\IREETracing.h"
+SET "IREE_TRACING_PROVIDER_H=%TRACING_HEADER:\=/%"
+
+IF NOT EXIST "%BUILD_DIR%\iree-runtime-windows-dev" (
+	SETLOCAL
+	CALL "%VCVARSALL_PATH%" x64 %WIN_SDK_FOR_RUNTIME% -vcvars_ver=%VC_TOOLSET%
+	cmake -G Ninja -B "%BUILD_DIR%\iree-runtime-windows-dev" "%UE_SOURCE_DIR%\Iree\Runtime" ^
+		-DCMAKE_BUILD_TYPE=%DEV_BUILD_TYPE% ^
+		-DCMAKE_MODULE_PATH="%UE_CMAKE_DIR_SANITIZED%" ^
+		-DUE_IREE_BUILD_ROOT="%BUILD_DIR%" ^
+		-DUE_IREE_RUNTIME_LIBRARY_NAME=ireert_dev ^
+		-DIREE_ENABLE_RUNTIME_TRACING=ON ^
+		-DIREE_TRACING_PROVIDER=Unreal ^
+		-DIREE_TRACING_PROVIDER_H="%IREE_TRACING_PROVIDER_H%" ^
+		-DIREE_ENABLE_CPUINFO=OFF ^
+		-DIREE_BUILD_TESTS=OFF ^
+		-DIREE_BUILD_SAMPLES=OFF ^
+		-DIREE_BUILD_BINDINGS_TFLITE=OFF ^
+		-DIREE_BUILD_BINDINGS_TFLITE_JAVA=OFF ^
+		-DIREE_BUILD_ALL_CHECK_TEST_MODULES=OFF ^
+		-DIREE_HAL_DRIVER_DEFAULTS=OFF ^
+		-DIREE_HAL_DRIVER_LOCAL_SYNC=ON ^
+		-DIREE_HAL_DRIVER_LOCAL_TASK=ON ^
+		-DIREE_TARGET_BACKEND_DEFAULTS=OFF ^
+		-DIREE_TARGET_BACKEND_LLVM_CPU=ON ^
+		-DIREE_ERROR_ON_MISSING_SUBMODULES=OFF ^
+		-DIREE_BUILD_COMPILER=OFF ^
+		-DIREE_ENABLE_THREADING=ON ^
+		-DIREE_HAL_EXECUTABLE_LOADER_DEFAULTS=OFF ^
+		-DIREE_HAL_EXECUTABLE_PLUGIN_DEFAULTS=OFF
+	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
+
+	cmake --build "%BUILD_DIR%\iree-runtime-windows-dev"
+	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
+
+	ENDLOCAL
+
+	ECHO:
+	ECHO Building Windows Runtime - DEV version: Done
+	ECHO:
+) ELSE (
+	ECHO:
+	ECHO Building Windows Runtime - DEV version: Incremental build... Please do not use for Release build.
+	ECHO:
+
+	SETLOCAL
+	CALL "%VCVARSALL_PATH%" x64 %WIN_SDK_FOR_RUNTIME% -vcvars_ver=%VC_TOOLSET%
+
+	cmake --build "%BUILD_DIR%\iree-runtime-windows-dev"
 	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
 
 	ENDLOCAL

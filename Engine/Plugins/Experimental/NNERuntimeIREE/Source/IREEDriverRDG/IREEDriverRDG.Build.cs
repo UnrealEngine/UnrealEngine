@@ -16,6 +16,7 @@ public class IREEDriverRDG : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"IREE",
+				"IREETracing",
 				"NNE",
 				"Projects",
 				"RenderCore",

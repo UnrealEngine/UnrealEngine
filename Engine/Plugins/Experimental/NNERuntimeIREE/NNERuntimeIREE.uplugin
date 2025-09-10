@@ -16,6 +16,12 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "IREETracing",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
+		},
+		{
 			"Name": "IREEUtils",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",

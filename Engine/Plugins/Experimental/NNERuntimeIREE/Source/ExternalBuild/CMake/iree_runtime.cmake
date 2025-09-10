@@ -8,6 +8,10 @@ if (NOT UE_IREE_ADDITIONAL_SOURCES)
 	set(UE_IREE_ADDITIONAL_SOURCES "")
 endif()
 
+if (NOT UE_IREE_RUNTIME_LIBRARY_NAME)
+	set(UE_IREE_RUNTIME_LIBRARY_NAME "ireert")
+endif()
+
 # Set device standalone to make sure some functions are included to avoid mismatch on target systems (e.g. __truncsfhf2 and __extendhfsf2)
 add_compile_definitions(IREE_DEVICE_STANDALONE)
 
@@ -31,5 +35,5 @@ set(_DEVICE_OBJECTS "$<REMOVE_DUPLICATES:$<GENEX_EVAL:$<TARGET_PROPERTY:${_DEVIC
 set(_DEVICE_LIBS "$<REMOVE_DUPLICATES:$<GENEX_EVAL:$<TARGET_PROPERTY:${_DEVICE_ROOT},INTERFACE_IREE_TRANSITIVE_OBJECT_LIBS>>>")
 
 # Define the library
-add_library(ireert ${_RUNTIME_OBJECTS} ${_LOADER_OBJECTS} ${_ELF_OBJECTS} ${_DEVICE_OBJECTS} ${UE_IREE_ADDITIONAL_SOURCES})
-target_link_libraries(ireert PUBLIC ${_RUNTIME_LIBS} ${_LOADER_LIBS} ${_ELF_LIBS} ${_DEVICE_LIBS})
+add_library(${UE_IREE_RUNTIME_LIBRARY_NAME} ${_RUNTIME_OBJECTS} ${_LOADER_OBJECTS} ${_ELF_OBJECTS} ${_DEVICE_OBJECTS} ${UE_IREE_ADDITIONAL_SOURCES})
+target_link_libraries(${UE_IREE_RUNTIME_LIBRARY_NAME} PUBLIC ${_RUNTIME_LIBS} ${_LOADER_LIBS} ${_ELF_LIBS} ${_DEVICE_LIBS})

@@ -32,6 +32,7 @@ IREE_THIRD_PARTY_LIBRARIES=("flatcc" "llvm-project" "stablehlo" "torch-mlir" "be
 IREE_COMPILER_VERSION_STRING="IREE-for-UE"
 
 BUILD_TYPE=Release
+DEV_BUILD_TYPE=RelWithDebInfo
 
 # Unreal Shader compiler plugin
 IREE_CMAKE_PLUGIN_PATH=../../Iree/Compiler/Plugins/Target/UnrealShader
@@ -49,6 +50,11 @@ COMPILER_FLAGS=--target=$TARGET
 # We could not build the llvm project with the UE clang so far
 HOST_BINARIES_C_COMPILER=clang-20
 HOST_BINARIES_CXX_COMPILER=clang++-20
+
+# Common rsync options
+# note: -L to copy "resolved" symlinks (e.g. ld.lld)
+RSYNC_OPTIONS=(-a -L)
+sync() { rsync "${RSYNC_OPTIONS[@]}" -- "$@"; }
 
 if [ ! -d $BUILD_DIR ] ; then
 	mkdir $BUILD_DIR
@@ -102,7 +108,7 @@ echo ============= Copy Source ===============
 echo =========================================
 
 mkdir -p "$WORKING_DIR/iree/compiler"
-cp -a "$UE_SOURCE_DIR/Iree/Compiler/." "$WORKING_DIR/iree/compiler/" > /dev/null
+sync "$UE_SOURCE_DIR/Iree/Compiler/" "$WORKING_DIR/iree/compiler"
 
 echo
 echo Copied IREE compiler plugin.
@@ -137,11 +143,19 @@ if [ ! -d "$BUILD_DIR/iree" ]; then
 
 	cd ../../..
 
+	echo Apply git patch to IREE
+	cd "$BUILD_DIR/iree"
+	
+	git apply "$UE_PATCHES_DIR/user_provided_tracing_fix.patch"
+	
+	cd ../..
+	echo Done.
+
 	echo Check for $SPIRV_CROSS_DIR
 	if [ -d "$SPIRV_CROSS_DIR" ]; then
 		echo Apply git patch to spirv_cross
 		cd $SPIRV_CROSS_DIR
-		git apply $UE_PATCHES_DIR/spirv_cross.patch
+		git apply "$UE_PATCHES_DIR/spirv_cross.patch"
 		cd ../../../..
 		echo Done.
 	fi
@@ -239,7 +253,7 @@ fi
 
 
 echo =========================================
-echo ========= Building Linux Runtime ==========
+echo ======== Building Linux Runtime =========
 echo =========================================
 
 if [ ! -d "$BUILD_DIR/iree-runtime-linux" ]; then
@@ -275,6 +289,58 @@ if [ ! -d "$BUILD_DIR/iree-runtime-linux" ]; then
 	echo
 else
 	echo
-	echo Building Linux Runtime: Skipped
+	echo Building Linux Runtime: Incremental build... please do not use for production!
 	echo
+
+	cmake --build $BUILD_DIR/iree-runtime-linux
+fi
+
+
+echo =========================================
+echo = Building Linux Runtime - DEV version ==
+echo =========================================
+
+TRACING_HEADER=$UE_PLUGIN_ROOT/Source/IREETracing/Internal/IREETracing.h
+
+if [ ! -d "$BUILD_DIR/iree-runtime-linux-dev" ]; then
+	cmake -G Ninja -B $BUILD_DIR/iree-runtime-linux-dev $UE_SOURCE_DIR/Iree/Runtime \
+		-DCMAKE_BUILD_TYPE=$DEV_BUILD_TYPE \
+		-DCMAKE_MODULE_PATH=$UE_CMAKE_DIR \
+		-DUE_IREE_BUILD_ROOT=$BUILD_DIR \
+		-DUE_IREE_RUNTIME_LIBRARY_NAME=ireert_dev \
+		-DIREE_ENABLE_RUNTIME_TRACING=ON \
+		-DIREE_TRACING_PROVIDER=Unreal \
+		-DIREE_TRACING_PROVIDER_H="$TRACING_HEADER" \
+		-DIREE_ENABLE_CPUINFO=OFF \
+		-DIREE_BUILD_TESTS=OFF \
+		-DIREE_BUILD_SAMPLES=OFF \
+		-DIREE_BUILD_BINDINGS_TFLITE=OFF \
+		-DIREE_BUILD_BINDINGS_TFLITE_JAVA=OFF \
+		-DIREE_BUILD_ALL_CHECK_TEST_MODULES=OFF \
+		-DIREE_HAL_DRIVER_DEFAULTS=OFF \
+		-DIREE_HAL_DRIVER_LOCAL_SYNC=ON \
+		-DIREE_HAL_DRIVER_LOCAL_TASK=ON \
+		-DIREE_TARGET_BACKEND_DEFAULTS=OFF \
+		-DIREE_TARGET_BACKEND_LLVM_CPU=ON \
+		-DIREE_ERROR_ON_MISSING_SUBMODULES=OFF \
+		-DIREE_BUILD_COMPILER=OFF \
+		-DIREE_ENABLE_THREADING=ON \
+		-DIREE_HAL_EXECUTABLE_LOADER_DEFAULTS=OFF \
+		-DIREE_HAL_EXECUTABLE_PLUGIN_DEFAULTS=OFF \
+		-DCMAKE_C_COMPILER=$C_COMPILER \
+		-DCMAKE_C_FLAGS=$COMPILER_FLAGS \
+		-DCMAKE_CXX_COMPILER=$CXX_COMPILER \
+		-DCMAKE_CXX_FLAGS=$COMPILER_FLAGS
+		
+	cmake --build $BUILD_DIR/iree-runtime-linux-dev
+	
+	echo
+	echo Building Linux Runtime - DEV version: Done
+	echo
+else
+	echo
+	echo Building Linux Runtime - DEV version: Incremental build... please do not use for production!
+	echo
+
+	cmake --build $BUILD_DIR/iree-runtime-linux-dev
 fi

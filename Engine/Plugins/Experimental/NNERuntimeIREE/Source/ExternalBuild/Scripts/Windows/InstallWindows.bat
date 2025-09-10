@@ -141,6 +141,9 @@ IF ERRORLEVEL 1 GOTO :fail
 CALL :CP "%BUILD_DIR%\iree-runtime-windows" "%LIBRARIES_FOLDER%" ireert.lib
 IF ERRORLEVEL 1 GOTO :fail
 
+CALL :CP "%BUILD_DIR%\iree-runtime-windows-dev" "%LIBRARIES_FOLDER%" ireert_dev.lib
+IF ERRORLEVEL 1 GOTO :fail
+
 ECHO:
 ECHO Copying Windows Files: Done
 ECHO:

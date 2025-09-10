@@ -18,6 +18,7 @@ public class NNERuntimeIREE : ModuleRules
 				"DeveloperSettings",
 				"Engine",
 				"IREE",
+				"IREETracing",
 				"IREEDriverRDG",
 				"IREEUtils",
 				"NNE",

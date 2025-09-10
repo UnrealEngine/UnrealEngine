@@ -36,7 +36,6 @@ trap on_error ERR
 # Common rsync options
 # note: -L to copy "resolved" symlinks (e.g. ld.lld)
 RSYNC_OPTIONS=(-a -L)
-
 sync() { rsync "${RSYNC_OPTIONS[@]}" -- "$@"; }
 
 echo =========================================
@@ -101,6 +100,7 @@ mkdir -p "$LIBRARIES_FOLDER" 2>/dev/null
 
 sync "$BUILD_DIR/iree-runtime-mac/iree/build_tools/third_party/flatcc/libflatcc_parsing.a" "$LIBRARIES_FOLDER/"
 sync "$BUILD_DIR/iree-runtime-mac/libireert.a" "$LIBRARIES_FOLDER/"
+sync "$BUILD_DIR/iree-runtime-mac-dev/libireert_dev.a" "$LIBRARIES_FOLDER/"
 
 echo
 echo Copying Mac Files: Done
