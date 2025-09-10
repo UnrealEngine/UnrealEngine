@@ -7,9 +7,10 @@
 
 class FControlRigEditMode;
 class FSpawnTabArgs;
-class SDockTab;
 class FTabManager;
 class FToolBarBuilder;
+class FWorkspaceItem;
+class SDockTab;
 
 namespace UE::ControlRigEditor
 {
@@ -29,6 +30,7 @@ public:
 
 	explicit FConstrainToolsManager(
 		const TSharedRef<FTabManager>& InToolkitTabManager,
+		const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup,
 		FControlRigEditMode& InOwningEditMode UE_LIFETIMEBOUND,
 		const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
 		);
@@ -53,7 +55,7 @@ private:
 	TWeakPtr<SDockTab> SpawnedTab;
 
 	// Tab spawning
-	void RegisterTabSpawner(const TSharedRef<FTabManager>& InTabManager);
+	void RegisterTabSpawner(const TSharedRef<FTabManager>& InTabManager, const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup);
 	void UnregisterTabSpawner(const TSharedRef<FTabManager>& InTabManager);
 	TSharedRef<SDockTab> SpawnSnapperTab(const FSpawnTabArgs& Args);
 };
