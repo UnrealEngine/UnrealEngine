@@ -36,6 +36,22 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 		}
 
+#if WITH_EDITOR
+		bool TimestampIsInChunkMarkedToDelete(const double Timestamp)
+		{
+			FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+			if (CacheManager.GetNumUsedChunks() != CacheManager.GetNumChunks())
+			{
+				// The cache is not full - no chunks are marked to delete
+				return false;
+			}
+
+			const TOptional<uint32> NumChunksFromStart = CacheManager.TryGetNumChunksFromStartForTimestamp(Timestamp);
+			return NumChunksFromStart.IsSet() && NumChunksFromStart.GetValue() == 0u;
+		}
+#endif // WITH_EDITOR
+
 		const FString CategorySoundActivity = LOCTEXT("EventLogCategory_SoundActivity", "Sound Activity").ToString();
 		const FString CategoryVirtualization = LOCTEXT("EventLogCategory_Virtualization", "Virtualization").ToString();
 		const FString CategoryPlayRequests = LOCTEXT("EventLogCategory_PlayRequests", "Play Requests").ToString();
@@ -804,7 +820,8 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		const int32 NumItems = FilteredEntriesListView->GetNumItemsBeingObserved();
+		const TArrayView<const TSharedPtr<IDashboardDataViewEntry>> FilteredItems = FilteredEntriesListView->GetItems();
+		const int32 NumItems = FilteredItems.Num();
 		if (NumItems == 0)
 		{
 			return;
@@ -812,11 +829,11 @@ namespace UE::Audio::Insights
 
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			bAutoScroll = FilteredEntriesListView->IsItemVisible(FilteredEntriesListView->GetItems()[NumItems - 1]);
+			bAutoScroll = FilteredEntriesListView->IsItemVisible(FilteredItems[NumItems - 1]);
 		}
 		else if (SortMode == EColumnSortMode::Descending)
 		{
-			bAutoScroll = FilteredEntriesListView->IsItemVisible(FilteredEntriesListView->GetItems()[0]);
+			bAutoScroll = FilteredEntriesListView->IsItemVisible(FilteredItems[0]);
 		}
 	}
 
@@ -868,10 +885,7 @@ namespace UE::Audio::Insights
 			}
 			else if (AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk)
 			{
-				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-
-				if (CacheManager.GetNumUsedChunks() == CacheManager.GetNumChunks() 
-					&& CacheManager.GetNumChunksFromStartForTimestamp(SelectedEventLogEntry.Timestamp) == 0u)
+				if (TimestampIsInChunkMarkedToDelete(SelectedEventLogEntry.Timestamp))
 				{
 					AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
 					bAutoScroll = false;
@@ -1259,10 +1273,7 @@ namespace UE::Audio::Insights
 
 		const FAudioEventLogDashboardEntry& SelectedEventLogEntry = CastEntry(*SelectedItems[0]);
 
-		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-
-		if (CacheManager.GetNumUsedChunks() == CacheManager.GetNumChunks() 
-			&& CacheManager.GetNumChunksFromStartForTimestamp(SelectedEventLogEntry.Timestamp) == 0u)
+		if (TimestampIsInChunkMarkedToDelete(SelectedEventLogEntry.Timestamp))
 		{
 			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
 		}

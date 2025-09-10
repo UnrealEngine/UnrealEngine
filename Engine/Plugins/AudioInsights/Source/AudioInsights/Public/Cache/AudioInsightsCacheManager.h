@@ -6,6 +6,7 @@
 #include "Containers/CircularBuffer.h"
 #include "Containers/Ticker.h"
 #include "Messages/AnalyzerMessageQueue.h"
+#include "Misc/Optional.h"
 #include "TraceServices/Containers/SlabAllocator.h"
 
 #define UE_API AUDIOINSIGHTS_API
@@ -37,8 +38,9 @@ namespace UE::Audio::Insights
 		// Returns the number of chunks with data present inside the cache
 		UE_API uint32 GetNumUsedChunks() const;
 
-		// Returns the number of chunks from the start of the cache for a specific timestamp, where lower indexed chunks contain older messages
-		UE_API uint32 GetNumChunksFromStartForTimestamp(const double Timestamp) const;
+		// Tries to find the number of chunks from the start of the cache for a specific timestamp, where lower indexed chunks contain older messages
+		// If the timestamp does not exist within the current cache, the returned result will be unset
+		UE_API TOptional<uint32> TryGetNumChunksFromStartForTimestamp(const double Timestamp) const;
 
 		// Find the closest message to a timestamp in the cache for a specific message type
 		// Will look backwards from the chosen timestamp until a message is found
