@@ -10,6 +10,7 @@ public class ActorSequenceEditor : ModuleRules
 			new string[] {
 				"ActorSequence",
 				"BlueprintGraph",
+				"ClassViewer",
 				"Core",
 				"CoreUObject",
 				"EditorFramework",
