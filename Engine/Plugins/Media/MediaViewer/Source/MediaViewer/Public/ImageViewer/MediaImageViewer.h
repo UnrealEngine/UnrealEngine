@@ -230,6 +230,8 @@ public:
 	const FMediaImagePaintSettings& GetPaintSettings() const { return PaintSettings; }
 	FMediaImagePaintSettings& GetPaintSettings() { return PaintSettings; }
 
+	void InitBackgroundTexture();
+
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const = 0;
 
 	/** Paint the panel and image on to the viewer. */

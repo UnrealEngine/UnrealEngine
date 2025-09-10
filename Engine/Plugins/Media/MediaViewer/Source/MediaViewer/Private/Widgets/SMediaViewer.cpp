@@ -13,7 +13,6 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
 #include "ImageViewer/MediaImageViewer.h"
 #include "ImageViewers/NullImageViewer.h"
@@ -33,7 +32,6 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SMediaImageViewerOverlay.h"
 #include "Widgets/SMediaViewerLibrary.h"
@@ -856,6 +854,7 @@ void SMediaViewer::LoadState(const FMediaViewerState& InState)
 				ImageViewers[Index] = Viewer.ToSharedRef();
 				Viewer->GetPanelSettings() = InState.Images[Index].PanelSettings;
 				Viewer->GetPaintSettings() = InState.Images[Index].PaintSettings;
+				Viewer->InitBackgroundTexture();
 			}
 		}
 	}
