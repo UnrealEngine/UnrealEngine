@@ -9,8 +9,7 @@ namespace UE::SceneState
 FExecutionScope::FExecutionScope(const FSceneStateExecutionContext& InContext, const FSceneStateMachine& InStateMachine)
 	: ExecutionContext(InContext)
 {
-	const FSceneStateTemplateData& TemplateData = InContext.GetSharedTemplateData();
-	StateMachineIndex = ExecutionContext.GetStateMachineIndex(TemplateData, InStateMachine);
+	StateMachineIndex = ExecutionContext.GetStateMachineIndex(InStateMachine);
 	ExecutionContext.StateMachineExecutionStack.Push(StateMachineIndex);
 }
 

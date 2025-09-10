@@ -8,7 +8,11 @@ namespace UE::SceneState::Editor
 
 const FSceneState* FDebugStateExecutor::GetState(const FSceneStateExecutionContext& InExecutionContext) const
 {
-	return InExecutionContext.GetSharedTemplateData().FindStateFromNode(GetNodeKey());
+	if (const USceneStateTemplateData* TemplateData = InExecutionContext.GetTemplateData())
+	{
+		return TemplateData->FindStateFromNode(GetNodeKey());
+	}
+	return nullptr;
 }
 
 void FDebugStateExecutor::OnStart(const FSceneStateExecutionContext& InExecutionContext)

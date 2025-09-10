@@ -5,8 +5,8 @@
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
 
+class USceneStateTemplateData;
 class USceneStateTransitionGraph;
-struct FSceneStateTemplateData;
 
 namespace UE::SceneState::Editor
 {
@@ -41,11 +41,9 @@ class IStateMachineCompilerContext
 {
 public:
 	/** Gets the template data to compile the objects to */
-	virtual FSceneStateTemplateData* GetTemplateData() const = 0;
+	virtual USceneStateTemplateData* GetTemplateData() = 0;
 
-	/** Returns the object to outer all compiled instanced UObjects to */
-	virtual UObject* GetTargetOuter() const = 0;
-
+	/** Requests compilation of the given transition graph */
 	virtual FTransitionGraphCompileResult CompileTransitionGraph(USceneStateTransitionGraph* InTransitionGraph) = 0;
 };
 

@@ -15,6 +15,7 @@
 
 class USceneStateBlueprintableTask;
 class USceneStateEventStream;
+class USceneStateTemplateData;
 struct FPropertyBindingDataView;
 struct FSceneStateBindingDataHandle;
 struct FSceneStateExecutionContext;
@@ -40,8 +41,10 @@ public:
 	/** Gets the context name of the scene state player */
 	UE_API FString GetContextName() const;
 
-	/** Gets the template data (FSceneStateTemplate) for the given object */
-	UE_API FConstSharedStruct GetSharedTemplateData() const;
+	const USceneStateTemplateData* GetTemplateData() const
+	{
+		return TemplateData;
+	}
 
 	/** Gets the context object of the scene state player */
 	UFUNCTION(BlueprintCallable, Category="State")
@@ -87,12 +90,12 @@ public:
 	//~ End UObject
 
 private:
-	/** Resolves the root state from the shared template data, if any */
+	/** Resolves the root state from the template data, if any */
 	const FSceneState* GetRootState() const;
 
-	/** Scene State template data (FSceneStateTemplateData) to use for this object's execution. */
+	/** Scene State template data to use for this object's execution. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonTransactional, meta=(NoBinding))
-	FConstSharedStruct SharedTemplateData;
+	TObjectPtr<const USceneStateTemplateData> TemplateData;
 
 	/** Runtime Event System keeping track of Active Events that have been added */
 	UPROPERTY(Transient, Instanced, meta=(NoBinding))

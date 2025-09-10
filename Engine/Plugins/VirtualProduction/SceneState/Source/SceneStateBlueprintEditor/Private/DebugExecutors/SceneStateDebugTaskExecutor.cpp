@@ -12,16 +12,20 @@ namespace UE::SceneState::Editor
 
 const FSceneStateTask* FDebugTaskExecutor::GetTask(const FSceneStateExecutionContext& InExecutionContext) const
 {
-	return InExecutionContext.GetSharedTemplateData().FindTaskFromNode(GetNodeKey());
+	if (const USceneStateTemplateData* TemplateData = InExecutionContext.GetTemplateData())
+	{
+		return TemplateData->FindTaskFromNode(GetNodeKey());
+	}
+	return nullptr;
 }
 
-const FSceneState* FDebugTaskExecutor::GetState(const FSceneStateTemplateData& InTemplateData) const
+const FSceneState* FDebugTaskExecutor::GetState(TNotNull<const USceneStateTemplateData*> InTemplateData) const
 {
 	if (const USceneStateMachineTaskNode* const TaskNode = Cast<USceneStateMachineTaskNode>(GetNodeKey().ResolveObjectPtr()))
 	{
 		if (const USceneStateMachineStateNode* const StateNode = USceneStateMachineGraphSchema::FindConnectedStateNode(TaskNode))
 		{
-			return InTemplateData.FindStateFromNode(StateNode);
+			return InTemplateData->FindStateFromNode(StateNode);
 		}
 	}
 	return nullptr;
@@ -29,7 +33,11 @@ const FSceneState* FDebugTaskExecutor::GetState(const FSceneStateTemplateData& I
 
 void FDebugTaskExecutor::Setup(const FSceneStateExecutionContext& InExecutionContext, const FSceneStateTask& InTask)
 {
-	const FSceneStateTemplateData& TemplateData = InExecutionContext.GetSharedTemplateData();
+	const USceneStateTemplateData* TemplateData = InExecutionContext.GetTemplateData();
+	if (!TemplateData)
+	{
+		return;
+	}
 
 	const FSceneState* ParentState = GetState(TemplateData);
 	if (!ParentState)
@@ -46,7 +54,7 @@ void FDebugTaskExecutor::Setup(const FSceneStateExecutionContext& InExecutionCon
 	// and only set the task instance template for the task this executor cares about
 	TArray<FConstStructView> TemplateTaskInstances;
 	TemplateTaskInstances.SetNum(TaskRange.Count);
-	TemplateTaskInstances[TaskRelativeIndex] = TemplateData.TaskInstances[TaskAbsoluteIndex];
+	TemplateTaskInstances[TaskRelativeIndex] = TemplateData->TaskInstances[TaskAbsoluteIndex];
 
 	ParentState->AllocateTaskInstances(InExecutionContext, TemplateTaskInstances);
 }

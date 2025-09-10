@@ -8,6 +8,7 @@
 
 class USceneStateBlueprint;
 class USceneStateGeneratedClass;
+class USceneStateTemplateData;
 
 namespace UE::SceneState::Editor
 {
@@ -16,6 +17,9 @@ class FBlueprintCompilerContext : public FKismetCompilerContext, public IStateMa
 {
 public:
 	explicit FBlueprintCompilerContext(USceneStateBlueprint* InBlueprint, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompilerOptions);
+
+	/** Returns the new generated class for this compilation */
+	const UClass* GetGeneratedClass() const;
 
 private:
 	//~ Begin FKismetCompilerContext
@@ -28,10 +32,12 @@ private:
 	//~ End FKismetCompilerContext
 
 	//~ Begin ISceneStateMachineCompilerContext
-	virtual FSceneStateTemplateData* GetTemplateData() const override;
-	virtual UObject* GetTargetOuter() const override;
+	virtual USceneStateTemplateData* GetTemplateData() override;
 	virtual FTransitionGraphCompileResult CompileTransitionGraph(USceneStateTransitionGraph* InTransitionGraph) override;
 	//~ End ISceneStateMachineCompilerContext
+
+	/** Recreates the template data owned by the generated class */
+	void RecreateTemplateData();
 
 	/** Sets the Task Index and Parent State Index of each Task */
 	void UpdateTaskIndices();
