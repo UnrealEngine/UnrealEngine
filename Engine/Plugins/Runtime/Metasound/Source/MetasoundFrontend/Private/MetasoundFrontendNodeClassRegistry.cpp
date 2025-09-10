@@ -431,7 +431,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FNodeClassRegistry::RegisterPendingNodes);
 		{
-			UE::TScopeLock ScopeLock(LazyInitCommandCritSection);
+			FScopeLock ScopeLock(&LazyInitCommandCritSection);
 
 			for (TUniqueFunction<void()>& Command : LazyInitCommands)
 			{
@@ -458,7 +458,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool FNodeClassRegistry::EnqueueInitCommand(TUniqueFunction<void()>&& InFunc)
 	{
 
-		UE::TScopeLock ScopeLock(LazyInitCommandCritSection);
+		FScopeLock ScopeLock(&LazyInitCommandCritSection);
 		if (LazyInitCommands.Num() >= MaxNumNodesAndDatatypesToInitialize)
 		{
 			UE_LOG(LogMetaSound, Warning, TEXT("Registering more that %d nodes and datatypes for metasounds! Consider increasing MetasoundFrontendRegistryContainer::MaxNumNodesAndDatatypesToInitialize."), MaxNumNodesAndDatatypesToInitialize);
@@ -470,7 +470,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FNodeClassRegistry::SetObjectReferencer(TUniquePtr<IObjectReferencer> InReferencer)
 	{
-		UE::TScopeLock LockActiveReg(ActiveRegistrationTasksCriticalSection);
+		FScopeLock LockActiveReg(&ActiveRegistrationTasksCriticalSection);
 		checkf(ActiveRegistrationTasks.IsEmpty(), TEXT("Object Referencer cannot be set while registry is actively being manipulated"));
 		ObjectReferencer = MoveTemp(InReferencer);
 	}
@@ -649,13 +649,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FNodeClassRegistry::AddRegistrationTask(const FGraphRegistryKey& InKey, FActiveRegistrationTaskInfo&& TaskInfo)
 	{
-		UE::TScopeLock LockActiveReg(ActiveRegistrationTasksCriticalSection);
+		FScopeLock LockActiveReg(&ActiveRegistrationTasksCriticalSection);
 		ActiveRegistrationTasks.FindOrAdd(InKey.NodeKey).Add(MoveTemp(TaskInfo));
 	}
 
 	void FNodeClassRegistry::RemoveRegistrationTask(const FGraphRegistryKey& InKey, FNodeClassRegistryTransaction::ETransactionType TransactionType)
 	{
-		UE::TScopeLock LockActiveReg(ActiveRegistrationTasksCriticalSection);
+		FScopeLock LockActiveReg(&ActiveRegistrationTasksCriticalSection);
 
 		int32 NumRemoved = 0;
 		if (InKey.AssetPath.IsNull())  // Null provided path instructs to remove all tasks related to the underlying Node Registry Key
@@ -697,7 +697,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FNodeClassRegistry::AddDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface)
 	{
-		UE::TScopeLock LockActiveReg(ObjectReferencerCriticalSection);
+		FScopeLock LockActiveReg(&ObjectReferencerCriticalSection);
 		if (UObject* Object = DocumentInterface.GetObject())
 		{
 			if (ObjectReferencer)
@@ -709,7 +709,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FNodeClassRegistry::RemoveDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface)
 	{
-		UE::TScopeLock LockActiveReg(ObjectReferencerCriticalSection);
+		FScopeLock LockActiveReg(&ObjectReferencerCriticalSection);
 		if (UObject* Object = DocumentInterface.GetObject())
 		{
 			if (ObjectReferencer)
@@ -723,7 +723,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		using namespace RegistryPrivate;
 
-		UE::TScopeLock Lock(RegistryMapsCriticalSection);
+		FScopeLock Lock(&RegistryMapsCriticalSection);
 
 #if !NO_LOGGING
 		if (RegisteredGraphs.Contains(InKey))
@@ -741,7 +741,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*InKey.ToString(TEXT("FNodeClassRegistry::UnregisterGraphInternal")));
 
-		UE::TScopeLock Lock(RegistryMapsCriticalSection);
+		FScopeLock Lock(&RegistryMapsCriticalSection);
 		{
 			if (!RegisteredGraphs.Contains(InKey))
 			{
@@ -845,7 +845,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TSharedPtr<const FGraph> Graph;
 		{
-			UE::TScopeLock Lock(RegistryMapsCriticalSection);
+			FScopeLock Lock(&RegistryMapsCriticalSection);
 			if (const TSharedPtr<const FGraph>* RegisteredGraph = RegisteredGraphs.Find(InKey))
 			{
 				Graph = *RegisteredGraph;
@@ -881,7 +881,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		{
 			TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe> Entry(InEntry.Release());
-			UE::TScopeLock Lock(RegistryMapsCriticalSection);
+			FScopeLock Lock(&RegistryMapsCriticalSection);
 			// check to see if an identical node was already registered, and log if necessary
 			// Store registry elements in map so nodes can be queried using registry key.
 			RegisteredNodes.Add(Key, Entry);
@@ -1014,7 +1014,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Key = FNodeClassRegistryKey(Entry->GetClassInfo());
 
 			{
-				UE::TScopeLock Lock(RegistryMapsCriticalSection);
+				FScopeLock Lock(&RegistryMapsCriticalSection);
 				// check to see if an identical node was already registered, and log
 				ensureAlwaysMsgf(
 					!RegisteredNodeTemplates.Contains(Key),
@@ -1042,7 +1042,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FNodeClassRegistry::UnregisterNodeInternal key %s"), *InKey.ToString()))
 
-			UE::TScopeLock Lock(RegistryMapsCriticalSection);
+			FScopeLock Lock(&RegistryMapsCriticalSection);
 			if (const TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe>* EntryPtr = RegisteredNodes.Find(InKey))
 			{
 				const TSharedRef<INodeClassRegistryEntry>& Entry = *EntryPtr;
@@ -1092,7 +1092,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, Entry->GetClassInfo(), Timestamp));
 
 				{
-					UE::TScopeLock Lock(RegistryMapsCriticalSection);
+					FScopeLock Lock(&RegistryMapsCriticalSection);
 					RegisteredNodeTemplates.Remove(InKey);
 				}
 				return true;
@@ -1127,7 +1127,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		auto IsNodeRegisteredInternal = [this, &InKey]() -> bool
 		{
-			UE::TScopeLock Lock(RegistryMapsCriticalSection);
+			FScopeLock Lock(&RegistryMapsCriticalSection);
 			return RegisteredNodes.Contains(InKey) || RegisteredNodeTemplates.Contains(InKey);
 		};
 
@@ -1147,7 +1147,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		WaitForAsyncGraphRegistration(InKey);
 
 		{
-			UE::TScopeLock Lock(RegistryMapsCriticalSection);
+			FScopeLock Lock(&RegistryMapsCriticalSection);
 			return RegisteredGraphs.Contains(InKey);
 		}
 	}
@@ -1325,7 +1325,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		auto TryAccessNodeEntry = [this, &InKey, &InFunc]() -> bool
 		{
-			UE::TScopeLock Lock(RegistryMapsCriticalSection);
+			FScopeLock Lock(&RegistryMapsCriticalSection);
 			if (const TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredNodes.Find(InKey))
 			{
 				InFunc(*(*Entry));
@@ -1359,7 +1359,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const INodeTemplateRegistryEntry* FNodeClassRegistry::FindNodeTemplateEntry(const FNodeClassRegistryKey& InKey) const
 	{
-		UE::TScopeLock Lock(RegistryMapsCriticalSection);
+		FScopeLock Lock(&RegistryMapsCriticalSection);
 		if (const TSharedRef<INodeTemplateRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredNodeTemplates.Find(InKey))
 		{
 			return &Entry->Get();
@@ -1386,7 +1386,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TArray<FTask> TasksToWaitFor;
 		{
-			UE::TScopeLock Lock(ActiveRegistrationTasksCriticalSection);
+			FScopeLock Lock(&ActiveRegistrationTasksCriticalSection);
 			if (const TArray<FActiveRegistrationTaskInfo>* FoundTasks = ActiveRegistrationTasks.Find(InRegistryKey))
 			{
 				// Filter by asset path or ignore if not provided
