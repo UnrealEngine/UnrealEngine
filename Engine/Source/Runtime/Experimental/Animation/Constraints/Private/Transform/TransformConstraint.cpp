@@ -196,26 +196,6 @@ FString UTickableTransformConstraint::GetTypeLabel() const
 	return Super::GetTypeLabel();
 }
 
-bool UTickableTransformConstraint::CanEditChange(const FProperty* InProperty) const
-{
-	if (InProperty)
-	{
-		const FName MemberPropertyName = InProperty->GetFName();
-		if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UTickableTranslationConstraint, OffsetTranslation) ||
-			MemberPropertyName == GET_MEMBER_NAME_CHECKED(UTickableRotationConstraint, OffsetRotation) ||
-			MemberPropertyName == GET_MEMBER_NAME_CHECKED(UTickableScaleConstraint, OffsetScale) ||
-			MemberPropertyName == GET_MEMBER_NAME_CHECKED(UTickableParentConstraint, OffsetTransform))
-		{
-			if (GetOuter() == GetTransientPackage())
-			{
-				return bMaintainOffset && !bUseCurrentOffset;
-			}
-		}
-	}
-	
-	return Super::CanEditChange(InProperty);
-}
-
 void UTickableTransformConstraint::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
