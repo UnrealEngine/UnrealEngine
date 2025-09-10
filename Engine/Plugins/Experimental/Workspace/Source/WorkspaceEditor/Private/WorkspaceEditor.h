@@ -95,8 +95,8 @@ private:
 
 	// IWorkspaceEditor interface
 	virtual void OpenAssets(TConstArrayView<FAssetData> InAssets) override;
-	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports) override;
-	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) override;
+	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride) override;
+	virtual void OpenObjects(TConstArrayView<UObject*> InObjects, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride) override;
 	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const override;
 	virtual void GetAssets(TArray<FAssetData>& OutAssets, bool bIncludeAssetReferences = false) const override;
 	virtual void CloseObjects(TConstArrayView<UObject*> InObjects) override;

@@ -247,17 +247,7 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 	if (Export.GetFirstAssetPath().IsValid())
 	{
 		TArray<FWorkspaceOutlinerItemExport> Exports;
-		if (FWorkspaceOutlinerAssetReferenceItemData::IsAssetReference(Export))
-		{
-			// Prepend outer asset/export chain
-			TArray<FSoftObjectPath> AssetPaths;
-			Export.GetAssetPaths(AssetPaths);
-			Export.GetExports(Exports);
-		}
-		else
-		{
-			Exports.Add(Export);
-		}
+		Export.GetExports(Exports);
 
 		for (const FWorkspaceOutlinerItemExport& DocumentExport : Exports)
 		{

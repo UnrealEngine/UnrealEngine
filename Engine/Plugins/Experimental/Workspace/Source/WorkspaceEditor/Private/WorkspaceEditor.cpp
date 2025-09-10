@@ -360,32 +360,33 @@ void FWorkspaceEditor::OpenAssets(TConstArrayView<FAssetData> InAssets)
 	}
 }
 
-void FWorkspaceEditor::OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports)
+void FWorkspaceEditor::OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride)
 {
-	TArray<const FWorkspaceOutlinerItemExport*> OpenedExports;
+	const FDocumentTracker::EOpenDocumentCause OpenCause = OpenCauseOverride.Get(FDocumentTracker::EOpenDocumentCause::NavigatingCurrentDocument); 
+
+	TArray<const FWorkspaceOutlinerItemExport> OpenedExports;
 	for(const FWorkspaceOutlinerItemExport& Export : InExports)
 	{
-		FWorkspaceOutlinerItemExport QualifiedExport = Export;
+		FWorkspaceOutlinerItemExport QualifiedExport = Export; 
 		WorkspaceView->GetWorkspaceExportData(QualifiedExport);
 		
-		if(UObject* LoadedAsset = QualifiedExport.GetFirstAssetPath().TryLoad())
+		if(UObject* LoadedObject = QualifiedExport.GetFirstValidObjectPath().TryLoad())
 		{
-			OpenDocument(LoadedAsset, QualifiedExport, FDocumentTracker::EOpenDocumentCause::NavigatingCurrentDocument);
-			OpenedExports.AddUnique(&QualifiedExport);
+			OpenDocument(LoadedObject, QualifiedExport, OpenCause);
+			OpenedExports.AddUnique(QualifiedExport); 
 		}
 	}
 
 	if(OpenedExports.Num() > 0)
 	{
-		if(const FWorkspaceOutlinerItemExport* LoadedExport = OpenedExports.Last())
-		{
-			WorkspaceView->SelectExport(*LoadedExport);
-		}
+		WorkspaceView->SelectExport(OpenedExports.Last());
 	}
 }
 
-void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects)
+void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride)
 {
+	const FDocumentTracker::EOpenDocumentCause OpenCause = OpenCauseOverride.Get(InObjects.Num() == 1 ? FDocumentTracker::EOpenDocumentCause::NavigatingCurrentDocument : FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
+
 	for(UObject* Object : InObjects)
 	{
 		const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
@@ -398,7 +399,7 @@ void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects)
 
 		if(Object)
 		{
-			TSharedPtr<SDockTab> DocumentTab = OpenDocument(Object, InObjects.Num() == 1 ? FDocumentTracker::EOpenDocumentCause::NavigatingCurrentDocument : FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
+			TSharedPtr<SDockTab> DocumentTab = OpenDocument(Object, OpenCause);
 			if(DocumentSubObjectArgs && DocumentTab.IsValid())
 			{
 				TSharedRef<SWorkspaceTabWrapper> WorkspaceTabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DocumentTab->GetContent());

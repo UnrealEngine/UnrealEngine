@@ -83,13 +83,21 @@ struct FWorkspaceOutlinerItemExport
 		Path.PathSegments.Add(*InObjectPath.ToString());
 		Path.PathSegments.Add(InIdentifier);
 	}
-	
-	FWorkspaceOutlinerItemExport(const FName InIdentifier, const FWorkspaceOutlinerItemExport& InParent) : Path(InParent.Path.AppendSegment(InIdentifier))
+
+	FWorkspaceOutlinerItemExport(const FName InIdentifier, const FWorkspaceOutlinerItemExport& InParent) 
+		: Path(InParent.Path.AppendSegment(InIdentifier))
 	{
 	}
 
-	FWorkspaceOutlinerItemExport(const FName InIdentifier, const FWorkspaceOutlinerItemExport& InParent, const TInstancedStruct<FWorkspaceOutlinerItemData>& InData) : Path(InParent.Path.AppendSegment(InIdentifier)),  Data(InData)
+	FWorkspaceOutlinerItemExport(const FName InIdentifier, const FWorkspaceOutlinerItemExport& InParent, const TInstancedStruct<FWorkspaceOutlinerItemData>& InData) 
+		: Path(InParent.Path.AppendSegment(InIdentifier))
+		, Data(InData)
 	{
+	}
+
+	bool operator==(const FWorkspaceOutlinerItemExport& Other) const
+	{
+		return this->GetFullPath().Equals(Other.GetFullPath());
 	}
 
 protected:
@@ -157,6 +165,20 @@ public:
 				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
 				if (ObjectPath.IsValid())
 				{
+					if (!ObjectPath.IsSubobject() && !GetIdentifier().IsNone() && ObjectPath.GetAssetName() != GetIdentifier())
+					{
+						// Check if Identifier points to a valid subobject
+						ObjectPath.SetSubPathString(GetIdentifier().ToUtf8String());
+						if (UObject* Object = ObjectPath.TryLoad())
+						{
+							if (AssetClass* TypedObject = Cast<AssetClass>(Object))
+							{
+								return TypedObject;
+							}
+						}
+						ObjectPath.SetSubPathString(FUtf8String());
+					}
+
 					if (UObject* Object = ObjectPath.TryLoad())
 					{
 						if (AssetClass* TypedObject = Cast<AssetClass>(Object))
@@ -189,6 +211,44 @@ public:
 			return FSoftObjectPath(Path.PathSegments[0].ToString());
 		}
 		
+		return FSoftObjectPath();
+	}
+
+	// Tries to get the first valid path to an object - taking into account the Identifier might point to a subobject
+	// To verify validity, it may try to load the object if bForceLoad == true (default)
+	FSoftObjectPath GetFirstValidObjectPath(bool bForceLoad = true) const
+	{
+		if (Path.PathSegments.Num() > 0)
+		{
+			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
+			{
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid() && ObjectPath.IsAsset())
+				{
+					if (ObjectPath.IsSubobject())
+					{
+						// If the path is valid and already includes a subobject we can return directly
+						return ObjectPath;
+					}
+					else if (ObjectPath.GetAssetName() != GetIdentifier())
+					{
+						// Otherwise check if adding the identifier as a subobject results in a valid object.
+						ObjectPath.SetSubPathString(GetIdentifier().ToUtf8String());
+
+						UObject* TestObject = ObjectPath.ResolveObject();
+						TestObject = TestObject ? TestObject : (bForceLoad ? ObjectPath.TryLoad() : nullptr);
+						if (TestObject)
+						{
+							return ObjectPath;
+						}
+
+						ObjectPath.SetSubPathString(FUtf8String());
+					}
+					return ObjectPath;
+				}
+			}
+		}
+
 		return FSoftObjectPath();
 	}
 
@@ -322,15 +382,7 @@ struct FWorkspaceOutlinerAssetReferenceItemData : public FWorkspaceOutlinerItemD
 
 	static bool IsAssetReference(const FWorkspaceOutlinerItemExport& InExport)
 	{
-		if (InExport.HasData())
-		{
-			if (InExport.GetData().GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct())
-			{
-				return true;
-			}			
-		}
-		
-		return false;
+		return InExport.HasData() && InExport.GetData().GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct();
 	}
 };
 
@@ -346,6 +398,11 @@ struct FWorkspaceOutlinerGroupItemData : public FWorkspaceOutlinerItemData
 
 	UPROPERTY()
 	FSlateBrush GroupIcon;
+
+	static bool IsGroupItem(const FWorkspaceOutlinerItemExport& InExport)
+	{
+		return InExport.HasData() && InExport.GetData().GetScriptStruct() == FWorkspaceOutlinerGroupItemData::StaticStruct();
+	}
 };
 
 namespace UE::Workspace

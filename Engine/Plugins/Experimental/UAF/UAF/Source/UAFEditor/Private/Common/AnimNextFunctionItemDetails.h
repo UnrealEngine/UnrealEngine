@@ -22,6 +22,7 @@ public:
 	virtual UPackage* GetPackage(const FWorkspaceOutlinerItemExport& Export) const override;
 	virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const override;
 	virtual bool HandleSelected(const FToolMenuContext& ToolMenuContext) const override;
+	virtual FString GetDisplayString(const FWorkspaceOutlinerItemExport& Export) const override;
 
 	static void RegisterToolMenuExtensions();
 	static void UnregisterToolMenuExtensions();

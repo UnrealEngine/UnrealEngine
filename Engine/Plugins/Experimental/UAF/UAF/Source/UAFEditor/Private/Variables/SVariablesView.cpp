@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVariablesView.h"
 
@@ -107,7 +107,9 @@ void SVariablesOutliner::UpdateAssets()
 		}
 	};
 	
-	if (FWorkspaceOutlinerAssetReferenceItemData::IsAssetReference(Export))
+	if (FWorkspaceOutlinerAssetReferenceItemData::IsAssetReference(Export)
+		|| FWorkspaceOutlinerGroupItemData::IsGroupItem(Export)
+		|| FAnimNextCollapseGraphsOutlinerDataBase::IsCollapsedGraphBase(Export))
 	{
 		// Reference item
 		TArray<FSoftObjectPath> AssetPaths;
@@ -133,20 +135,6 @@ void SVariablesOutliner::UpdateAssets()
 				if(UAnimNextRigVMAsset* Asset = EntryData.GetEntry()->GetTypedOuter<UAnimNextRigVMAsset>())
 				{
 					HandleAssetPath(Asset);
-				}
-			}
-		}
-		else if(Export.HasData() && Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextGraphFunctionOutlinerData::StaticStruct()))
-		{
-			const FAnimNextGraphFunctionOutlinerData& EntryData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
-			if(EntryData.SoftEditorObject.IsValid())
-			{
-				if(URigVMEdGraph* EdGraph = EntryData.SoftEditorObject.Get())
-				{
-					if(UAnimNextRigVMAsset* Asset = EdGraph->GetTypedOuter<UAnimNextRigVMAsset>())
-					{
-						HandleAssetPath(Asset);
-					}
 				}
 			}
 		}

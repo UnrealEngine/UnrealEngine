@@ -46,6 +46,9 @@ class SGraphDocument : public SCompoundWidget
 
 	SLATE_EVENT(FOnNodeDoubleClicked, OnNodeDoubleClicked)
 
+	SLATE_EVENT(FOnCanPerformActionOnSelectedNodes, OnCanOpenInNewTab)
+	SLATE_EVENT(FOnPerformActionOnSelectedNodes, OnOpenInNewTab)
+
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, const FWorkspaceDocument& InDocument);
@@ -71,6 +74,8 @@ class SGraphDocument : public SCompoundWidget
 	bool CanSelectAllNodes() const;
 	void SelectAllNodes();
 
+	bool CanOpenInNewTab() const;
+	void OpenInNewTab();
 
 	bool IsEditable(UEdGraph* InGraph) const;
 	void OnResetSelection();
@@ -107,6 +112,10 @@ class SGraphDocument : public SCompoundWidget
 	// Duplicate delegates
 	FOnCanPerformActionOnSelectedNodes OnCanDuplicateSelectedNodes;
 	FOnDuplicateSelectedNodes OnDuplicateSelectedNodes;
+
+	// Open in new Tab delegates
+	FOnCanPerformActionOnSelectedNodes OnCanOpenInNewTab;
+	FOnPerformActionOnSelectedNodes OnOpenInNewTab;
 
 	friend class FWorkspaceEditorModule;
 };
