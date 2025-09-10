@@ -4,7 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Tasks/Pipe.h"
 
 #include "MetasoundFrontendDataTypeRegistry.h"
@@ -202,9 +202,9 @@ namespace Metasound::Frontend
 
 		TSharedRef<FNodeClassRegistryTransactionBuffer> TransactionBuffer;
 
-		mutable FCriticalSection RegistryMapsCriticalSection;
-		mutable FCriticalSection ActiveRegistrationTasksCriticalSection;
-		mutable FCriticalSection ObjectReferencerCriticalSection;
+		mutable FTransactionallySafeCriticalSection RegistryMapsCriticalSection;
+		mutable FTransactionallySafeCriticalSection ActiveRegistrationTasksCriticalSection;
+		mutable FTransactionallySafeCriticalSection ObjectReferencerCriticalSection;
 
 		UE::Tasks::FPipe AsyncRegistrationPipe;
 		TMap<FNodeClassRegistryKey, TArray<FActiveRegistrationTaskInfo>> ActiveRegistrationTasks;
