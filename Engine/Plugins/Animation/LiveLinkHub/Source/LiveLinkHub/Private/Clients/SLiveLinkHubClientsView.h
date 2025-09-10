@@ -18,18 +18,14 @@
 #include "LiveLinkHubUEClientInfo.h"
 #include "Misc/Guid.h"
 #include "Misc/TextFilter.h"
-#include "Dialog/SCustomDialog.h"
 #include "Session/LiveLinkHubSessionManager.h"
-#include "Settings/LiveLinkHubSettings.h"
 #include "SLiveLinkFilterSearchBox.h"
-#include "SLiveLinkHubClientFilters.h"
 #include "SPositiveActionButton.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SComboButton.h"
@@ -398,7 +394,7 @@ public:
 					.ToolTipText_Lambda([]() 
 						{
 							const UEnum* Enum = StaticEnum<ELiveLinkHubAutoConnectMode>();
-							const int32 Index = Enum->GetIndexByValue(static_cast<int64>(GetDefault<ULiveLinkHubUserSettings>()->GetAutoConnectMode()));
+							const int32 Index = Enum->GetIndexByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
 							return Enum->GetToolTipTextByIndex(Index);
 						})
 					.OnGetMenuContent_Raw(this, &SLiveLinkHubClientsView::GetAutoConnectMenuContent)
@@ -674,13 +670,10 @@ private:
 			DiscoveredClients.RemoveAt(ClientIndex);
 		}
 
-		if (!Clients.ContainsByPredicate([ClientId](const FClientTreeItemPtr& Item) { return Item && Item->ClientId == ClientId; }))
-		{
-			TSharedPtr<FClientTreeViewClientItem> ClientItem = MakeShared<FClientTreeViewClientItem>(ClientId, ClientsModel.ToSharedRef());
-			ClientItem->ClientId = ClientId;
-			InitializeClientItem(*ClientItem);
-			Clients.Add(ClientItem);
-		}
+		TSharedPtr<FClientTreeViewClientItem> ClientItem = MakeShared<FClientTreeViewClientItem>(ClientId, ClientsModel.ToSharedRef());
+		ClientItem->ClientId = ClientId;
+		InitializeClientItem(*ClientItem);
+		Clients.Add(ClientItem);
 
 		FilterSearchBox->Update();
 	}
@@ -700,10 +693,6 @@ private:
 		}
 
 		FilterSearchBox->Update();
-		if (TreeView)
-		{
-			TreeView->RequestListRefresh();
-		}
 	}
 
 	/** Refreshes the data when the current session changes. */
@@ -823,41 +812,6 @@ private:
 			}
 
 			MenuBuilder.EndSection();
-
-			MenuBuilder.BeginSection(NAME_None, LOCTEXT("FiltersLabel", "Filters"));
-
-			FString CurrentPresetName = GetDefault<ULiveLinkHubUserSettings>()->CurrentPreset.PresetName;
-
-			MenuBuilder.AddMenuEntry(LOCTEXT("FiltersLabel", "Filters"), LOCTEXT("FiltersToolTip", "Open the filters menu."), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Filter"), FExecuteAction::CreateRaw(this, &SLiveLinkHubClientsView::OpenFiltersMenu));
-
-			FUIAction UIAction(
-				FExecuteAction::CreateLambda([]() {}),
-				FCanExecuteAction::CreateStatic([]()
-					{
-						return GetDefault<ULiveLinkHubUserSettings>()->GetFilterPresets().Num() > 0;
-					})
-			);
-
-			MenuBuilder.AddSubMenu(LOCTEXT("LoadPresetLabel", "Load Preset"), LOCTEXT("LoadPresetToolTip", "Load a set of filters from a saved preset."), FNewMenuDelegate::CreateRaw(this, &SLiveLinkHubClientsView::CreateLoadPresetSubMenu), UIAction, NAME_None, EUserInterfaceActionType::Button);
-
-			if (!CurrentPresetName.IsEmpty())
-			{
-				FUIAction CurrentPresetUIAction(
-					FExecuteAction::CreateLambda([]() {}),
-					FCanExecuteAction::CreateLambda([]()
-						{
-							return false;
-						})
-				);
-				MenuBuilder.AddMenuEntry(FText::Format(LOCTEXT("CurrentPresetLabel", "Current Preset: {0}"), FText::FromString(CurrentPresetName)), LOCTEXT("CurrentFilterPresetToolTip", "What filter preset is currently in use."), FSlateIcon(), CurrentPresetUIAction);
-				MenuBuilder.AddMenuEntry(LOCTEXT("SaveCurrentPresetLabel", "Save Current Preset"), LOCTEXT("SaveCurrentPreset", "Save the connected clients as filters to the current preset."), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save"), FExecuteAction::CreateRaw(this, &SLiveLinkHubClientsView::HandleSaveCurrentPreset));
-			}
-
-			MenuBuilder.AddMenuEntry(LOCTEXT("SaveNewPresetLabel", "Save Preset As"), LOCTEXT("SavePresetToolTip", "Save connected clients as a new preset."), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save"), FExecuteAction::CreateRaw(this, &SLiveLinkHubClientsView::HandleSavePreset));
-
-			MenuBuilder.AddSubMenu(LOCTEXT("DeletePresetLabel", "Delete Preset"), LOCTEXT("DeletePresetToolTip", "Delete a saved filter preset."), FNewMenuDelegate::CreateRaw(this, &SLiveLinkHubClientsView::CreateDeletePresetSubMenu), UIAction, NAME_None, EUserInterfaceActionType::Button);
-
-			MenuBuilder.EndSection();
 		}
 
 		return MenuBuilder.MakeWidget();
@@ -866,7 +820,8 @@ private:
 	/** Configure UE client AutoConnect mode. */
 	void SetAutoConnectMode(ELiveLinkHubAutoConnectMode AutoConnectMode)
 	{
-		GetMutableDefault<ULiveLinkHubUserSettings>()->SetAutoConnectMode(AutoConnectMode);
+		GetMutableDefault<ULiveLinkHubSettings>()->AutoConnectClients = AutoConnectMode;
+		GetMutableDefault<ULiveLinkHubSettings>()->TryUpdateDefaultConfigFile();
 	}
 
 	/** Create the widget for switching autoconnect mode. */
@@ -876,7 +831,7 @@ private:
 			SNew(SWidgetSwitcher)
 			.WidgetIndex_Lambda([]()
 			{
-				return StaticEnum<ELiveLinkHubAutoConnectMode>()->GetIndexByValue(static_cast<int64>(GetDefault<ULiveLinkHubUserSettings>()->GetAutoConnectMode()));
+				return StaticEnum<ELiveLinkHubAutoConnectMode>()->GetIndexByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
 			});
 
 		const UEnum* Enum = StaticEnum<ELiveLinkHubAutoConnectMode>();
@@ -894,121 +849,6 @@ private:
 				];
 		}
 		return Switcher;
-	}
-
-	/** Open a window that hosts the filters menu. */
-	void OpenFiltersMenu()
-	{
-		SAssignNew(FiltersMenuWindow, SWindow)
-			.Title(LOCTEXT("EditAutoConnect", "Edit AutoConnect Filters"))
-			.ClientSize(FVector2D(600, 300))
-			.SizingRule(ESizingRule::UserSized)
-			[
-				SNew(SLiveLinkHubClientFilters)
-			];
-
-		if (GEditor)
-		{
-			GEditor->EditorAddModalWindow(FiltersMenuWindow.ToSharedRef());
-		}
-	}
-
-	/** Saves the current preset to disk. */
-	void HandleSaveCurrentPreset()
-	{
-		ULiveLinkHubUserSettings* Settings = GetMutableDefault<ULiveLinkHubUserSettings>();
-		Settings->SaveClientsToPreset(Settings->CurrentPreset.PresetName);
-	}
-
-	/** Open a window that hosts the filters menu. */
-	void HandleSavePreset()
-	{
-		FString PresetName;
-
-		TSharedPtr<SWidget> TextBoxWidget;
-		FText CurrentText;
-
-		TSharedPtr<SCustomDialog> SaveFilterDialog;
-
-		bool bConfirmedPresetName = false;
-
-		SaveFilterDialog = SNew(SCustomDialog)
-			.Title(FText(LOCTEXT("SaveFilters", "Save Filter Preset")))
-			.RootPadding(FMargin(2.0))
-			.ButtonAreaPadding(FMargin(2.0, 5.0))
-			.AutoCloseOnButtonPress(true)
-			.GetWidgetToFocusOnActivate(FGetFocusWidget::CreateLambda([&TextBoxWidget]() { return TextBoxWidget; }))
-			.Content()
-			[
-				SNew(SBox)
-				.MinDesiredWidth(150)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Center)
-					[
-						SAssignNew(TextBoxWidget, SEditableTextBox)
-							.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-							.Justification(ETextJustify::Left)
-							.MinDesiredWidth(60.f)
-							.SelectAllTextWhenFocused(true)
-							.OnTextChanged_Lambda([&CurrentText](const FText& NewText) { CurrentText = NewText; })
-							.HintText(LOCTEXT("PresetNameHint", "Preset Name"))
-							.OnTextCommitted_Lambda([&PresetName, &SaveFilterDialog, &bConfirmedPresetName](const FText& NewText, ETextCommit::Type InTextCommit)
-							{
-								PresetName = NewText.ToString();
-
-								// Make sure hitting escape is not considered 'confirming'.
-								bConfirmedPresetName |= InTextCommit == ETextCommit::OnEnter;
-
-								bool bDestroyWindow = InTextCommit == ETextCommit::OnCleared && !bConfirmedPresetName;
-
-								if (bConfirmedPresetName)
-								{
-									// Prevent destroying window if text is empty when confirming.
-									bDestroyWindow = !PresetName.IsEmpty();
-								}
-
-								if (bDestroyWindow)
-								{
-									SaveFilterDialog->RequestDestroyWindow();
-								}
-							})
-					]
-				]
-			]
-			.Buttons({
-				SCustomDialog::FButton(LOCTEXT("OK", "OK"), FSimpleDelegate(), SCustomDialog::EButtonRole::Confirm)
-					.SetIsEnabled(TAttribute<bool>::CreateLambda([&CurrentText]() { return !CurrentText.IsEmpty(); })),
-				SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
-			})
-			.HAlignButtonBox(HAlign_Center);
-
-		
-
-		// returns 0 when OK is pressed, 1 when Cancel is pressed, -1 if the window is closed
-		const int NamePickerResult = SaveFilterDialog->ShowModal();
-		
-		if ((NamePickerResult == 0 || bConfirmedPresetName) && !PresetName.IsEmpty())
-		{
-			GetMutableDefault<ULiveLinkHubUserSettings>()->SaveClientsToPreset(PresetName);
-		}
-	}
-
-	void CreateLoadPresetSubMenu(FMenuBuilder& MenuBuilder)
-	{
-		for (const FLiveLinkHubClientFilterPreset& Preset : GetDefault<ULiveLinkHubUserSettings>()->GetFilterPresets())
-		{
-			MenuBuilder.AddMenuEntry(FText::FromString(Preset.PresetName), FText::GetEmpty(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Load"), FExecuteAction::CreateLambda([PresetName = Preset.PresetName]() { GetMutableDefault<ULiveLinkHubUserSettings>()->LoadFilterPreset(PresetName); }));
-		}
-	}
-
-	void CreateDeletePresetSubMenu(FMenuBuilder& MenuBuilder)
-	{
-		for (const FLiveLinkHubClientFilterPreset& Preset : GetDefault<ULiveLinkHubUserSettings>()->GetFilterPresets())
-		{
-			MenuBuilder.AddMenuEntry(FText::FromString(Preset.PresetName), FText::GetEmpty(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Load"), FExecuteAction::CreateLambda([PresetName = Preset.PresetName]() { GetMutableDefault<ULiveLinkHubUserSettings>()->DeleteFilterPreset(PresetName); }));
-		}
 	}
 
 private:
@@ -1030,8 +870,6 @@ private:
 	TArray<FClientTreeItemPtr> FilteredList;
 	/** Filter search box responsible for keeping the filtered list up to date. */
 	TSharedPtr<SLiveLinkFilterSearchBox<FClientTreeItemPtr>> FilterSearchBox;
-	/** Hosts the filter menu that allows better control over which sources should auto-connect. */
-	TSharedPtr<SWindow> FiltersMenuWindow;
 };
 
 #undef LOCTEXT_NAMESPACE /* LiveLinkHub.ClientsView */
