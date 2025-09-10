@@ -128,6 +128,8 @@ UE::Dataflow::FGraph* FDataflowAssetEdit::GetGraph()
 	return nullptr;
 }
 
+const FString UDataflow::SimulationTag = TEXT("DataflowSimulationTag");
+
 UDataflow::UDataflow(const FObjectInitializer& ObjectInitializer)
 	: UEdGraph(ObjectInitializer)
 	, Dataflow(new UE::Dataflow::FGraph())

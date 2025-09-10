@@ -124,7 +124,7 @@ public:
 	virtual bool IsEditorOnly() const { return true; }
 
 	/** Simulation tag to use in the node registry */
-	static const inline FString SimulationTag = TEXT("DataflowSimulationTag");
+	static DATAFLOWENGINE_API const FString SimulationTag;
 
 	//~ Begin UObject interface
 	virtual void BeginDestroy() override;
