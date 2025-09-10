@@ -6,7 +6,7 @@
 #include "Editor.h"
 #include "SPVExportItem.h"
 #include "ProceduralVegetation.h"
-#include "Nodes/PVPCGOutput.h"
+#include "Nodes/PVOutputSettings.h"
 #include "Widgets/Layout/SScrollBox.h"
 
 #define LOCTEXT_NAMESPACE "SPVExportSelectionDialog"
@@ -69,7 +69,7 @@ void SPVExportSelectionDialog::AddExportItems()
 	
 	Graph->ForEachNode([this](UPCGNode* Node)
 	{
-		const UPVPCGOutputSettings* OutputSettings = Cast<UPVPCGOutputSettings>(Node->GetSettings());
+		const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings());
 
 		if (OutputSettings)
 		{
@@ -119,7 +119,7 @@ void SPVExportSelectionDialog::OnOutputSelectionChanged(const FString ItemName, 
 	{
 		if(ItemName == Node->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString())
 		{
-			if (UPVPCGOutputSettings* OutputSettings = Cast<UPVPCGOutputSettings>(Node->GetSettings()))
+			if (UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
 			{
 				OutputSettings->ExportSettings.bShouldExport = NewState ==ECheckBoxState::Checked;
 			}

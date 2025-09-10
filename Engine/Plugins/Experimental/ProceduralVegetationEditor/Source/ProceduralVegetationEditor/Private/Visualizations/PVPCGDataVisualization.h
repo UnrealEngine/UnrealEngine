@@ -4,7 +4,7 @@
 
 #include "PCGDataVisualization.h"
 #include "DataVisualizations/PCGSpatialDataVisualization.h"
-#include "PVPCGData.h"
+#include "DataTypes/PVData.h"
 
 class AActor;
 class UPCGData;

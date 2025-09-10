@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVEditorSchema.h"
-#include "Nodes/PVPCGBaseSettings.h"
+#include "Nodes/PVBaseSettings.h"
 
 EPCGElementType UPVEditorSchema::GetElementTypeFiltering() const
 {
@@ -15,7 +15,7 @@ const FPCGGraphEditorCustomization& UPVEditorSchema::GetGraphEditorCustomization
 		.bFilterSettings = true,
 		.FilteredSettingsTypes =
 	{
-			UPVPCGBaseSettings::StaticClass()
+			UPVBaseSettings::StaticClass()
 		}
 	};
 

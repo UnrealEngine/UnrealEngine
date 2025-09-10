@@ -23,7 +23,7 @@ enum class EPVExportMeshType: uint8
 };
 
 USTRUCT()
-struct PROCEDURALVEGETATION_API FPVExportSettings
+struct PROCEDURALVEGETATION_API FPVExportParams
 {
 	GENERATED_BODY()
 
@@ -133,6 +133,6 @@ namespace PV::Export
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const FManagedArrayCollection& Collection,
 		const FManagedArrayCollection& FoliageCollection,
-		const FPVExportSettings& Settings
+		const FPVExportParams& ExportParams
 	);
 }

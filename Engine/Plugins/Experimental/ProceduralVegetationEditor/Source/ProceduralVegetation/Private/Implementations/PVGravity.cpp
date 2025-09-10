@@ -7,7 +7,7 @@
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 
-void FPVGravity::GeneratePhototropicData(const FPVGravitySettings& InGravitySettings, const PV::Facades::FBranchFacade& InBranchFacade,
+void FPVGravity::GeneratePhototropicData(const FPVGravityParams& InGravityParams, const PV::Facades::FBranchFacade& InBranchFacade,
                                          const PV::Facades::FPointFacade& InPointFacade, TArray<FVector3f>& OutPhototropicDirections)
 {
 	FVector3f PrevVec = FVector3f::UpVector;
@@ -31,7 +31,7 @@ void FPVGravity::GeneratePhototropicData(const FPVGravitySettings& InGravitySett
 				const FVector3f& LightOptimal = BudDirections[BudDirectionsLightOptimalIndex];
 				const FVector3f& LightSubOptimal = BudDirections[BudDirectionsLightSubOptimal];
 
-				FVector3f PhototropicDirection = FMath::Lerp(LightOptimal, LightSubOptimal, InGravitySettings.PhototropicBias);
+				FVector3f PhototropicDirection = FMath::Lerp(LightOptimal, LightSubOptimal, InGravityParams.PhototropicBias);
 				PhototropicDirection.Normalize();
 
 				if (PhototropicDirection.Length() < 0.001)
@@ -52,7 +52,7 @@ void FPVGravity::GeneratePhototropicData(const FPVGravitySettings& InGravitySett
 	}
 }
 
-void FPVGravity::ApplyGravity(const FPVGravitySettings& InGravitySettings, FManagedArrayCollection& OutCollection)
+void FPVGravity::ApplyGravity(const FPVGravityParams& InGravityParams, FManagedArrayCollection& OutCollection)
 {
 	const PV::Facades::FBranchFacade BranchFacade(OutCollection);
 	const PV::Facades::FPointFacade PointFacade(OutCollection);
@@ -65,14 +65,14 @@ void FPVGravity::ApplyGravity(const FPVGravitySettings& InGravitySettings, FMana
 
 	TArray<FVector3f> OutPhototropicDirection;
 
-	if (InGravitySettings.Mode == EGravityMode::Phototropic)
+	if (InGravityParams.Mode == EGravityMode::Phototropic)
 	{
-		GeneratePhototropicData(InGravitySettings, BranchFacade, PointFacade, OutPhototropicDirection);
+		GeneratePhototropicData(InGravityParams, BranchFacade, PointFacade, OutPhototropicDirection);
 	}
 
 	for (const int32 TrunkIndex : PlantFacade.GetTrunkIndices())
 	{
-		ApplyGravity(TrunkIndex, InGravitySettings, OutPhototropicDirection, OutCollection);
+		ApplyGravity(TrunkIndex, InGravityParams, OutPhototropicDirection, OutCollection);
 	}
 }
 
@@ -82,7 +82,7 @@ void FPVGravity::ApplyGravity(const FPVGravitySettings& InGravitySettings, FMana
 // involved they will end up giving erroneous results.
 void FPVGravity::ApplyGravity(
 	const int32 BranchIndex,
-	const FPVGravitySettings& GravitySettings,
+	const FPVGravityParams& GravitySettings,
 	const TArray<FVector3f>& PhototropicDirections,
 	FManagedArrayCollection& OutCollection,
 	FQuat4f TotalDownForce,
@@ -91,22 +91,22 @@ void FPVGravity::ApplyGravity(
 )
 {
 	static const auto CalculateDownForce = [](const FVector3f InRelativeDirection, const int InPointIndex, const float InPScaleGradient,
-	                                          const FPVGravitySettings& InGravitySettings,
+	                                          const FPVGravityParams& InGravityParams,
 	                                          const TArray<FVector3f>& InPhototropicDirections) -> FQuat4f
 		{
 			const FVector3f PhototropicDirection = InPhototropicDirections.Num() > InPointIndex
 				? InPhototropicDirections[InPointIndex]
 				: FVector3f::UpVector;
-			const FVector3f GravityDirection = InGravitySettings.Mode == EGravityMode::Phototropic
+			const FVector3f GravityDirection = InGravityParams.Mode == EGravityMode::Phototropic
 				? PhototropicDirection
-				: InGravitySettings.Direction;
+				: InGravityParams.Direction;
 
-			float YDot = 1.0f - FMath::Abs(FVector3f::DotProduct(InRelativeDirection, InGravitySettings.Direction));
+			float YDot = 1.0f - FMath::Abs(FVector3f::DotProduct(InRelativeDirection, InGravityParams.Direction));
 			YDot = FMath::GetMappedRangeValueClamped(FVector2f(0, 1),
-				FVector2f(FMath::Max(0.1f, 1 - InGravitySettings.AngleCorrection), 1),
+				FVector2f(FMath::Max(0.1f, 1 - InGravityParams.AngleCorrection), 1),
 				YDot);
 
-			const float GravityImpact = InGravitySettings.Gravity * (1 - InPScaleGradient) * YDot;
+			const float GravityImpact = InGravityParams.Gravity * (1 - InPScaleGradient) * YDot;
 			const FVector3f GravityForce = FMath::Lerp(InRelativeDirection, GravityDirection, GravityImpact).GetUnsafeNormal();
 			return FQuat4f::FindBetween(InRelativeDirection, GravityForce);
 		};

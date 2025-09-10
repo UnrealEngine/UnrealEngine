@@ -20,7 +20,7 @@ enum class EGravityMode : uint8
 };
 
 USTRUCT()
-struct FPVGravitySettings
+struct FPVGravityParams
 {
 	GENERATED_BODY()
 	
@@ -42,12 +42,12 @@ struct FPVGravitySettings
 
 struct FPVGravity
 {
-	static void ApplyGravity(const FPVGravitySettings& InGravitySettings, FManagedArrayCollection& OutCollection);
+	static void ApplyGravity(const FPVGravityParams& InGravityParams, FManagedArrayCollection& OutCollection);
 	
 private :
 
-	static void GeneratePhototropicData(const FPVGravitySettings& InGravitySettings, const PV::Facades::FBranchFacade& InBranchFacade, const PV::Facades::FPointFacade& InPointFacade, TArray<FVector3f>& OutPhototropicDirections);
+	static void GeneratePhototropicData(const FPVGravityParams& InGravityParams, const PV::Facades::FBranchFacade& InBranchFacade, const PV::Facades::FPointFacade& InPointFacade, TArray<FVector3f>& OutPhototropicDirections);
 
-	static void ApplyGravity(const int32 BranchIndex, const FPVGravitySettings& GravitySettings, const TArray<FVector3f>& PhototropicDirections, FManagedArrayCollection& OutCollection,
+	static void ApplyGravity(const int32 BranchIndex, const FPVGravityParams& GravitySettings, const TArray<FVector3f>& PhototropicDirections, FManagedArrayCollection& OutCollection,
 		FQuat4f TotalDownForce = FQuat4f::Identity, FVector3f PreviousPosition = FVector3f::ZeroVector, FVector3f PivotPosition = FVector3f::ZeroVector);
 };
