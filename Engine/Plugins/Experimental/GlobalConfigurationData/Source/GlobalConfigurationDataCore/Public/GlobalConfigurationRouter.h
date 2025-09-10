@@ -29,6 +29,9 @@ public:
 	GLOBALCONFIGURATIONDATACORE_API static FString TryPrintString(TSharedPtr<FJsonValue> Value);
 
 protected:
+	// If enabled allow routers to flatten json objects to a single value. The core system will allow field name references to accept single value returns.
+	GLOBALCONFIGURATIONDATACORE_API static bool GetAllowFlattenJsonObject();
+	
 	virtual TSharedPtr<FJsonValue> TryGetDataFromRouter(const FString& EntryName) const = 0;
 	virtual void GetAllDataFromRouter(TMap<FString, TSharedRef<FJsonValue>>& DataOut) const = 0;
 
