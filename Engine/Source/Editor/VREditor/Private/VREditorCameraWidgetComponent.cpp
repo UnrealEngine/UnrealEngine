@@ -7,6 +7,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorCameraWidgetComponent)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 UVREditorCameraWidgetComponent::UVREditorCameraWidgetComponent()
 	: Super()	
 {	
@@ -36,3 +39,5 @@ UVREditorCameraWidgetComponent::UVREditorCameraWidgetComponent()
 	}
 }
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

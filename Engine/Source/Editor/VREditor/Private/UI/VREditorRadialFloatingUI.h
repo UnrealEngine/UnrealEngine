@@ -10,6 +10,9 @@
 #include "VREditorRadialFloatingUI.generated.h"
 
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UVREditorBaseUserWidget;
 class UVREditorUISystem;
 
@@ -214,3 +217,5 @@ private:
 
 };
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

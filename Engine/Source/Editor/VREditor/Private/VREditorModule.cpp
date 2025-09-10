@@ -52,9 +52,11 @@ public:
 	virtual void EnableVREditor( const bool bEnable, const bool bForceWithoutHMD ) override;
 	virtual bool IsVREditorModeActive() override;
 	virtual UVREditorModeBase* GetVRModeBase() override;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual UVREditorMode* GetVRMode() override;
-	virtual void UpdateActorPreview(TSharedRef<SWidget> InWidget, int32 Index, AActor *Actor, bool bIsPanelDetached = false) override;
 	virtual void UpdateExternalUMGUI(const FVREditorFloatingUICreationContext& CreationContext) override;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual void UpdateActorPreview(TSharedRef<SWidget> InWidget, int32 Index, AActor *Actor, bool bIsPanelDetached = false) override;
 	virtual void UpdateExternalSlateUI(TSharedRef<SWidget> InSlateWidget, FName Name, FVector2D InSize) override;
 	virtual TSharedPtr<FExtender> GetRadialMenuExtender() override
 	{
@@ -128,7 +130,9 @@ void FVREditorModule::ShutdownModule()
 
 	if (GIsEditor)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FVREditorStyle::Shutdown();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	ModeManager.Reset();
@@ -169,6 +173,8 @@ UVREditorModeBase* FVREditorModule::GetVRModeBase()
 	return ModeManager->GetCurrentVREditorMode();
 }
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UVREditorMode* FVREditorModule::GetVRMode()
 {
 	UVREditorModeBase* ModeBase = GetVRModeBase();
@@ -189,6 +195,7 @@ void FVREditorModule::UpdateExternalSlateUI(TSharedRef<SWidget> InSlateWidget, F
 {
 	GetVRMode()->UpdateExternalSlateUI(InSlateWidget, Name, InSize);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FVREditorModule::ToggleForceVRMode()
 {

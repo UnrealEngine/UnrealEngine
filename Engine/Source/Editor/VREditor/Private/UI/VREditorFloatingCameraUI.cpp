@@ -15,6 +15,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorFloatingCameraUI)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 #define LOCTEXT_NAMESPACE "AVREditorFloatingCameraUI"
 
 AVREditorFloatingCameraUI::AVREditorFloatingCameraUI(const FObjectInitializer& ObjectInitializer)
@@ -56,3 +59,6 @@ FTransform AVREditorFloatingCameraUI::MakeCustomUITransform()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

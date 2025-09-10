@@ -16,6 +16,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VRScoutingInteractor)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 #define LOCTEXT_NAMESPACE "UVRScoutingInteractor"
 
 UVRScoutingInteractor::UVRScoutingInteractor() :
@@ -122,3 +125,6 @@ void UVRScoutingInteractor::SetReceivesEditorInput(bool bInValue)
 }
 
 #undef LOCTEXT_NAMESPACE
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

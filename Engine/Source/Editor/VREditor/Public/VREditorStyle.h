@@ -11,7 +11,7 @@ class ISlateStyle;
 struct FSlateBrush;
 
 /**  */
-class FVREditorStyle
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") FVREditorStyle
 {
 public:
 

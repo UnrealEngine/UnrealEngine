@@ -7,6 +7,10 @@
 #include "Editor.h"
 #include "UnrealWidgetFwd.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 // Forward declarations 
 class UVREditorMode;
 enum class EGizmoHandleTypes : uint8;
@@ -202,3 +206,6 @@ public:
 	static FText SequencerLoopText;
 
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

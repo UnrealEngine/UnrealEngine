@@ -19,6 +19,9 @@
 
 #define UE_API VREDITOR_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class AActor;
 class FEditorViewportClient;
 class SLevelViewport;
@@ -34,7 +37,7 @@ enum class EGizmoHandleTypes : uint8;
 /**
  * Types of actions that can be performed with VR controller devices
  */
-namespace VRActionTypes
+namespace UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") VRActionTypes
 {
 	static const FName Touch( "Touch" );
 	static const FName Modifier( "Modifier" );
@@ -52,8 +55,8 @@ namespace VRActionTypes
 /**
  * VR Editor Mode. Extends editor viewports with functionality for VR controls and object manipulation
  */
-UCLASS(MinimalAPI,  Abstract, Transient )
-class UVREditorMode : public UVREditorModeBase
+UCLASS(MinimalAPI, Abstract, Transient)
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") UVREditorMode : public UVREditorModeBase
 {
 	GENERATED_BODY()
 
@@ -479,4 +482,7 @@ private:
 	bool bAddedViewportWorldInteractionExtension = false;
 };
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #undef UE_API
+

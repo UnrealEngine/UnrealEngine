@@ -8,6 +8,10 @@
 #include "UI/VREditorFloatingUI.h"
 #include "VREditorFloatingCameraUI.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UVREditorBaseUserWidget;
 class UVREditorUISystem;
 
@@ -36,3 +40,6 @@ private:
 	UPROPERTY( )
 	TWeakObjectPtr<AActor> LinkedActor;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

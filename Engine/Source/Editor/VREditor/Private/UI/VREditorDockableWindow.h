@@ -9,6 +9,10 @@
 #include "ViewportInteractableInterface.h"
 #include "VREditorDockableWindow.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UStaticMeshComponent;
 class UViewportInteractor;
 
@@ -160,3 +164,6 @@ public:
 	/** last frame's LaserImpactToWorld transform */
 	TOptional<FTransform> LastLaserImpactToWorld;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
