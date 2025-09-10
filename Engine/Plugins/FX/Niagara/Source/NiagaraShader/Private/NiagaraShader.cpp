@@ -426,7 +426,11 @@ void FNiagaraShaderType::BeginCompileShaderFromSource(
 		return;
 	}
 	NewJob->ShaderParameters = MakeShared<const FParameters, ESPMode::ThreadSafe>(ShaderParameters);
-	NewJob->Input.SharedEnvironment = CompilationEnvironment;
+	if (CompilationEnvironment)
+	{
+		// Initialize the Environment with what we've captured from the DI and the rest of the compilation process
+		NewJob->Input.Environment = *CompilationEnvironment;
+	}
 	NewJob->Input.Target = Target;
 	NewJob->Input.ShaderFormat = LegacyShaderPlatformToShaderFormat(Platform);
 	NewJob->Input.VirtualSourceFilePath = TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf");
