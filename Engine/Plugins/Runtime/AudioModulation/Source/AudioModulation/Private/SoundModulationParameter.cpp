@@ -33,21 +33,27 @@ void USoundModulationParameter::PostEditChangeProperty(struct FPropertyChangedEv
 
 void USoundModulationParameter::RefreshNormalizedValue()
 {
-	const float NewNormalizedValue = ConvertUnitToNormalized(Settings.ValueUnit);
-	const float NewNormalizedValueClamped = FMath::Clamp(NewNormalizedValue, 0.0f, 1.0f);
-	if (!FMath::IsNearlyEqual(NewNormalizedValueClamped, Settings.ValueNormalized))
+	float NewNormalizedValue = ConvertUnitToNormalized(Settings.ValueUnit);
+	if (Settings.bClampToNormalizedRange)
 	{
-		Settings.ValueNormalized = NewNormalizedValueClamped;
+		NewNormalizedValue = FMath::Clamp(NewNormalizedValue, 0.0f, 1.0f);
+	}
+	if (!FMath::IsNearlyEqual(NewNormalizedValue, Settings.ValueNormalized))
+	{
+		Settings.ValueNormalized = NewNormalizedValue;
 	}
 }
 
 void USoundModulationParameter::RefreshUnitValue()
 {
-	const float NewUnitValue = ConvertNormalizedToUnit(Settings.ValueNormalized);
-	const float NewUnitValueClamped = FMath::Clamp(NewUnitValue, GetUnitMin(), GetUnitMax());
-	if (!FMath::IsNearlyEqual(NewUnitValueClamped, Settings.ValueUnit))
+	float NewUnitValue = ConvertNormalizedToUnit(Settings.ValueNormalized);
+	if (Settings.bClampToNormalizedRange)
 	{
-		Settings.ValueUnit = NewUnitValueClamped;
+		NewUnitValue = FMath::Clamp(NewUnitValue, GetUnitMin(), GetUnitMax());
+	}
+	if (!FMath::IsNearlyEqual(NewUnitValue, Settings.ValueUnit))
+	{
+		Settings.ValueUnit = NewUnitValue;
 	}
 }
 #endif // WITH_EDITOR

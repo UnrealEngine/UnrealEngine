@@ -171,7 +171,11 @@ void FSoundModulationParameterSettingsLayoutCustomization::CustomizeChildren(TSh
 
 	TAttribute<bool> EditCondition = TAttribute<bool>::Create([Parameter]()
 	{
-		return Parameter->Settings.bShowClampOption;
+		if (Parameter)
+		{
+			return Parameter->Settings.bShowClampOption;
+		}
+		return false;
 	});
 	
 	ChildBuilder.AddProperty(UnitDisplayNameHandle);
