@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ProceduralVegetationLink.h"
-#include "Nodes/PVPCGFoliage.h"
-#include "Nodes/PVPCGGravity.h"
-#include "Nodes/PVPCGMesher.h"
-#include "Nodes/PVPCGMegaSeedLoad.h"
-#include "Nodes/PVPCGOutput.h"
+#include "Nodes/PVFoliagePaletteSettings.h"
+#include "Nodes/PVGravitySettings.h"
+#include "Nodes/PVMeshBuilderSettings.h"
+#include "Nodes/PVPresetLoaderSettings.h"
+#include "Nodes/PVOutputSettings.h"
+#include "MegaSeedDataAsset.h"
 
 void SanitizeFolderName(FString& FolderName)
 {
@@ -39,41 +40,41 @@ void UProceduralVegetation::CreateGraphFromMegaSeed(const TObjectPtr<UMegaSeedDa
 
 	UPCGSettings* DefaultNodeSettings = nullptr;
 
-	UPVPCGMegaSeedLoadSettings* MegaSeedLoadNodeSettings = NewObject<UPVPCGMegaSeedLoadSettings>(Graph);
-	MegaSeedLoadNodeSettings->MegaSeedDataAsset = MegaSeedAsset;
-	UPCGNode* MegaSeedLoadNode = Graph->AddNodeCopy(MegaSeedLoadNodeSettings, DefaultNodeSettings);
+	UPVPresetLoaderSettings* PresetLoaderSettings = NewObject<UPVPresetLoaderSettings>(Graph);
+	PresetLoaderSettings->PresetDataAsset = MegaSeedAsset;
+	UPCGNode* PresetLoaderNode = Graph->AddNodeCopy(PresetLoaderSettings, DefaultNodeSettings);
 
 	FInt32Vector2 Position(0, 300);
 
-	MegaSeedLoadNode->SetNodePosition(Position.X, Position.Y);
+	PresetLoaderNode->SetNodePosition(Position.X, Position.Y);
 	Position.X += 100;
 
 	for (const auto& [VariantName, VariantData] : MegaSeedAsset->Variants)
 	{
-		const UPVPCGGravitySettings* GravityNodeSettings = NewObject<UPVPCGGravitySettings>(Graph);
-		const UPVPCGMesherSettings* MesherNodeSettings = NewObject<UPVPCGMesherSettings>(Graph);
-		const UPVPCGFoliageSettings* FoliageNodeSettings = NewObject<UPVPCGFoliageSettings>(Graph);
-		UPVPCGOutputSettings* OutputNodeSettings = NewObject<UPVPCGOutputSettings>(Graph);
+		const UPVGravitySettings* GravitySettings = NewObject<UPVGravitySettings>(Graph);
+		const UPVMeshBuilderSettings* MeshBuilderSettings = NewObject<UPVMeshBuilderSettings>(Graph);
+		const UPVFoliagePaletteSettings* FoliagePaletteSettings = NewObject<UPVFoliagePaletteSettings>(Graph);
+		UPVOutputSettings* OutputSettings = NewObject<UPVOutputSettings>(Graph);
 		FString MeshName = *VariantName;
 		SanitizeFolderName(MeshName);
-		OutputNodeSettings->ExportSettings.MeshName = *MeshName;
+		OutputSettings->ExportSettings.MeshName = *MeshName;
 
-		UPCGNode* GravityNode = Graph->AddNodeCopy(GravityNodeSettings, DefaultNodeSettings);
-		UPCGNode* MesherNode = Graph->AddNodeCopy(MesherNodeSettings, DefaultNodeSettings);
-		UPCGNode* FoliageNode = Graph->AddNodeCopy(FoliageNodeSettings, DefaultNodeSettings);
-		UPCGNode* OutputNode = Graph->AddNodeCopy(OutputNodeSettings, DefaultNodeSettings);
+		UPCGNode* GravityNode = Graph->AddNodeCopy(GravitySettings, DefaultNodeSettings);
+		UPCGNode* MeshBuilderNode = Graph->AddNodeCopy(MeshBuilderSettings, DefaultNodeSettings);
+		UPCGNode* FoliagePaletteNode = Graph->AddNodeCopy(FoliagePaletteSettings, DefaultNodeSettings);
+		UPCGNode* OutputNode = Graph->AddNodeCopy(OutputSettings, DefaultNodeSettings);
 
 		OutputNode->NodeTitle = *VariantName;
 
-		MegaSeedLoadNode
+		PresetLoaderNode
 			->AddEdgeTo(*VariantName, GravityNode, PCGPinConstants::DefaultInputLabel)
-			->AddEdgeTo(PCGPinConstants::DefaultOutputLabel, MesherNode, PCGPinConstants::DefaultInputLabel)
-			->AddEdgeTo(PCGPinConstants::DefaultOutputLabel, FoliageNode, PCGPinConstants::DefaultInputLabel)
+			->AddEdgeTo(PCGPinConstants::DefaultOutputLabel, MeshBuilderNode, PCGPinConstants::DefaultInputLabel)
+			->AddEdgeTo(PCGPinConstants::DefaultOutputLabel, FoliagePaletteNode, PCGPinConstants::DefaultInputLabel)
 			->AddEdgeTo(PCGPinConstants::DefaultOutputLabel, OutputNode, PCGPinConstants::DefaultInputLabel);
 
 		GravityNode->SetNodePosition(Position.X + 200, Position.Y);
-		MesherNode->SetNodePosition(Position.X + 400, Position.Y);
-		FoliageNode->SetNodePosition(Position.X + 600, Position.Y);
+		MeshBuilderNode->SetNodePosition(Position.X + 400, Position.Y);
+		FoliagePaletteNode->SetNodePosition(Position.X + 600, Position.Y);
 		OutputNode->SetNodePosition(Position.X + 800, Position.Y);
 
 		Position.Y += 150;

@@ -7,8 +7,8 @@
 #include "Subsystems/PCGEngineSubsystem.h"
 #include "PVEditorSchema.h"
 #include "ProceduralVegetation.h"
-#include "PVPCGData.h"
-#include "Nodes/PVPCGOutput.h"
+#include "DataTypes/PVData.h"
+#include "Nodes/PVOutputSettings.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
@@ -294,7 +294,7 @@ FReply FPVEditor::ExportInternal()
 		
 		for (const UPCGNode* Node : Nodes)
 		{
-			if(const UPVPCGOutputSettings* OutputSettings = Cast<UPVPCGOutputSettings>(Node->GetSettings()))
+			if(const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
 			{
 				if(OutputSettings->ExportSettings.bShouldExport)
 				{
@@ -308,7 +308,7 @@ FReply FPVEditor::ExportInternal()
 		
 		for(auto Node : NodesToExport)
 		{
-			if(const UPVPCGOutputSettings* OutputSettings = Cast<UPVPCGOutputSettings>(Node->GetSettings()))
+			if(const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
 			{
 				FManagedArrayCollection OutCollection;
 				FName PinName = NAME_None;
@@ -355,7 +355,7 @@ bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName,
 		
 		if(TaggedData != nullptr)
 		{
-			const UPVPCGData* ProceduralVegetationData = Cast<UPVPCGData>(TaggedData->Data);
+			const UPVData* ProceduralVegetationData = Cast<UPVData>(TaggedData->Data);
 		
 			if(ProceduralVegetationData != nullptr)
 			{

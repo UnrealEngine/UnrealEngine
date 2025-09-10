@@ -16,7 +16,7 @@
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Helpers/PVUtilities.h"
-#include "PVPCGData.h"
+#include "DataTypes/PVData.h"
 #include "Components/TextRenderComponent.h"
 #include "DebugVisualization/PVDebugVisualizer.h"
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
@@ -51,7 +51,7 @@ void FPVPCGDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UP
 
 FPCGSetupSceneFunc FPVPCGDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPVPCGData>(Cast<UPVPCGData>(Data)), WeakSettings = TWeakObjectPtr<const UPCGSettingsInterface>(Cast<UPCGSettingsInterface>(SettingsInterface))](
+	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UPCGSettingsInterface>(Cast<UPCGSettingsInterface>(SettingsInterface))](
 		FPCGSceneSetupParams& InOutParams)
 	{
 		check(InOutParams.Scene);

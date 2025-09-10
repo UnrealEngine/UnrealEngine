@@ -955,16 +955,16 @@ namespace PV::Export
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const FManagedArrayCollection& Collection,
 		const FManagedArrayCollection& FoliageCollection,
-		const FPVExportSettings& Settings
+		const FPVExportParams& ExportParams
 	)
 	{
-		// Set up the Package path and name from settings
-		const FString PackageName = Settings.ContentBrowserFolder.Path;
-		const FString MeshName = Settings.MeshName.ToString();
+		// Set up the Package path and name from ExportParams
+		const FString PackageName = ExportParams.ContentBrowserFolder.Path;
+		const FString MeshName = ExportParams.MeshName.ToString();
 
 		const FString FullPath = FPaths::Combine(PackageName, MeshName);
 
-		if (Settings.ExportMeshType == EPVExportMeshType::StaticMesh)
+		if (ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh)
 		{
 			UPackage* MeshPackage = CreatePackage(*FullPath);
 
@@ -976,15 +976,15 @@ namespace PV::Export
 			PV::Export::Internal::ExportCollectionToStaticMesh(
 				ExportMesh,
 				Collection,
-				Settings.bCreateNaniteAssemblies,
-				Settings.NaniteShapePreservation
+				ExportParams.bCreateNaniteAssemblies,
+				ExportParams.NaniteShapePreservation
 			);
 
 			MeshPackage->SetDirtyFlag(true);
 
 			IAssetRegistry::Get()->AssetCreated(ExportMesh);
 		}
-		else if (Settings.ExportMeshType == EPVExportMeshType::SkeletalMesh)
+		else if (ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh)
 		{
 			UPackage* MeshPackage = CreatePackage(*FullPath);
 			UPackage* SkeletonPackage = CreatePackage(*(FullPath + "_Skeleton"));
@@ -1001,8 +1001,8 @@ namespace PV::Export
 			PV::Export::Internal::ExportCollectionToSkeletalMesh(
 				ExportMesh,
 				Collection,
-				Settings.NaniteShapePreservation,
-				Settings.bCreateNaniteAssemblies
+				ExportParams.NaniteShapePreservation,
+				ExportParams.bCreateNaniteAssemblies
 			);
 
 			MeshPackage->SetDirtyFlag(true);

@@ -20,7 +20,7 @@ enum class ECarveBasis : uint8
 };
 
 USTRUCT()
-struct FPVCarveSettings
+struct FPVCarveParams
 {
 	GENERATED_BODY()
 

@@ -1,0 +1,50 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Implementations/PVMeshBuilder.h"
+#include "Nodes/PVBaseSettings.h"
+#include "PVMeshBuilderSettings.generated.h"
+
+class UMaterialInterface;
+
+UCLASS(BlueprintType, ClassGroup = (Procedural))
+class UPVMeshBuilderSettings : public UPVBaseSettings
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationMesher")); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVMeshBuilderSettings", "NodeTitle", "Mesh Builder"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVMeshBuilderSettings", "NodeTooltip", "Create a mesh for the skeleton"); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::Cyan); }
+	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{EPVRenderType::Mesh}; }
+
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	virtual void PostLoad() override;
+#endif
+
+protected:
+	virtual FPCGElementPtr CreateElement() const override;
+
+	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;
+	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
+
+public:	
+	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (ShowOnlyInnerProperties))
+	FPVMeshBuilderParams MesherSettings;
+
+	UFUNCTION()
+	TArray<FString> GetPlantProfileOptions() const
+	{
+		return MesherSettings.PlantProfileOptions;
+	}
+};
+
+class FPVMeshBuilderElement : public FPVBaseElement
+{
+protected:
+	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+};

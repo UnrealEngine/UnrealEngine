@@ -29,6 +29,9 @@ private:
 
 	void RegisterLevelEditorMenuExtension();
 	void UnregisterLevelEditorMenuExtension();
+	void RegisterPinColorAndIcons();
+	void UnregisterPinColorAndIcons();
+
 	static TSharedRef<FExtender> OnExtendLevelEditorActorSelectionMenu(const TSharedRef<FUICommandList> InCommandList, TArray<AActor*> InSelectedActors);
 	static void ExecuteOpenInPVEditorOnSelectedActors();
 	static UProceduralVegetation* GetProceduralVegetationFromAsset(UObject* InObject);
