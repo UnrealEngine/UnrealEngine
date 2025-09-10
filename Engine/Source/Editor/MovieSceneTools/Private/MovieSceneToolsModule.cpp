@@ -905,69 +905,6 @@ void FMovieSceneToolsModule::CustomizeKeyStructInstancedPropertyTypes(TSharedRef
 	}
 }
 
-FMovieSceneToolsAnimationBakingWrapper::FMovieSceneToolsAnimationBakingWrapper(UMovieScene* InMovieScene)
-	: MovieScene(InMovieScene)
-	, BakeHelpers(FMovieSceneToolsModule::Get().GetAnimationBakeHelpers())
-{
-	ensure(InMovieScene);
-}
-
-void FMovieSceneToolsAnimationBakingWrapper::Start() const
-{
-	if (MovieScene)
-	{
-		for (IMovieSceneToolsAnimationBakeHelper* BakeHelper : BakeHelpers)
-		{
-			if (BakeHelper)
-			{
-				BakeHelper->StartBaking(MovieScene);
-			}
-		}
-	}			
-}
-
-void FMovieSceneToolsAnimationBakingWrapper::PreEvaluate(const FFrameNumber& Frame) const
-{
-	if (MovieScene)
-	{
-		for (IMovieSceneToolsAnimationBakeHelper* BakeHelper : BakeHelpers)
-		{
-			if (BakeHelper)
-			{
-				BakeHelper->PreEvaluation(MovieScene, Frame);
-			}
-		}
-	}
-}
-
-void FMovieSceneToolsAnimationBakingWrapper::PostEvaluate(const FFrameNumber& Frame) const
-{
-	if (MovieScene)
-	{
-		for (IMovieSceneToolsAnimationBakeHelper* BakeHelper : BakeHelpers)
-		{
-			if (BakeHelper)
-			{
-				BakeHelper->PostEvaluation(MovieScene, Frame);
-			}
-		}
-	}
-}
-
-void FMovieSceneToolsAnimationBakingWrapper::Stop() const
-{
-	if (MovieScene)
-	{
-		for (IMovieSceneToolsAnimationBakeHelper* BakeHelper : BakeHelpers)
-		{
-			if (BakeHelper)
-			{
-				BakeHelper->StopBaking(MovieScene);
-			}
-		}
-	}
-}
-
 IMPLEMENT_MODULE( FMovieSceneToolsModule, MovieSceneTools );
 
 #undef LOCTEXT_NAMESPACE

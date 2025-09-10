@@ -16,125 +16,54 @@ template<typename ChannelType>
 void FMovieSceneConstraintChannelHelper::GetFramesToCompensate(
 	const FMovieSceneConstraintChannel& InActiveChannel,
 	const bool InActiveValueToBeSet,
-	const TOptional<FFrameNumber>& InTime,
+	const FFrameNumber& InTime,
 	const TArrayView<ChannelType*>& InChannels,
-	TArray<FFrameNumber>& OutFrames)
+	TArray<FFrameNumber>& OutFramesAfter)
 {
 	using ChannelValueType = typename ChannelType::ChannelValueType;
 
 	const bool bHasKeys = (InActiveChannel.GetNumKeys() > 0);
-	const bool bInfinite = InActiveChannel.IsInfinite(); 
 	
-	OutFrames.Reset();
+	OutFramesAfter.Reset();
 
-	if (InTime)
+	// add the current frame
+	OutFramesAfter.Add(InTime);
+
+	// add the next frames that need transform compensation 
+	for (const ChannelType* InChannel: InChannels)
 	{
-		if (bInfinite)
+		const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
+		const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
+		if (!Times.IsEmpty())
 		{
-			OutFrames.Add(*InTime);
-			
-			// add all the frames that need transform compensation
-			for (const ChannelType* InChannel: InChannels)
+			// look for the first next key frame for this channel 
+			const int32 NextTimeIndex = Algo::UpperBound(Times, InTime);
+			if (Times.IsValidIndex(NextTimeIndex))
 			{
-				const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
-				const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
-				if (!Times.IsEmpty())
+				// store the time while the state is different
+				for (int32 Index = NextTimeIndex; Index < Times.Num(); ++Index)
 				{
-					int32 NextTimeIndex = Algo::UpperBound(Times, *InTime);
-					while (Times.IsValidIndex(NextTimeIndex))
+					if (!bHasKeys)
 					{
-						OutFrames.Add(Times[NextTimeIndex++]);
+						OutFramesAfter.Add(Times[Index]);
+					}
+					else
+					{
+						bool NextValue = false; InActiveChannel.Evaluate(Times[Index], NextValue);
+						if (NextValue == InActiveValueToBeSet)
+						{
+							break;
+						}
+						OutFramesAfter.Add(Times[Index]);
 					}
 				}
 			}
-			
-			// uniqueness
-			OutFrames.Sort();
-			OutFrames.SetNum(Algo::Unique(OutFrames));
-			return;
-		}
-
-		const bool bIsActiveByDefault = InActiveChannel.GetDefault() && *InActiveChannel.GetDefault();
-		if (bHasKeys && bIsActiveByDefault)
-		{
-			const TArrayView<const FFrameNumber> ConstraintTimes = InActiveChannel.GetTimes();
-			const TArrayView<const bool> Values = InActiveChannel.GetValues();
-			if (*InTime <= ConstraintTimes[0] && !Values[0])
-			{
-				// add all the frames that need transform compensation
-				for (const ChannelType* InChannel: InChannels)
-				{
-					const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
-					const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
-					if (!Times.IsEmpty())
-					{
-						int32 Index = 0;
-						while (Index < Times.Num() && Times[Index] < *InTime)
-						{
-							OutFrames.Add(Times[Index++]);
-						}
-					}
-				}
-				
-				// uniqueness
-				OutFrames.Sort();
-				OutFrames.SetNum(Algo::Unique(OutFrames));
-				
-				// insert time upfront after sorting even if greater when dealing with the left side of an infinite constraint
-				OutFrames.Insert(*InTime, 0);
-				return;
-			}
-		}
-		
-		{
-			// add the current frame
-			OutFrames.Add(*InTime);
-			
-			// add the next frames that need transform compensation 
-			for (const ChannelType* InChannel: InChannels)
-			{
-				const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
-				const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
-				if (!Times.IsEmpty())
-				{
-					// look for the first next key frame for this channel 
-					const int32 NextTimeIndex = Algo::UpperBound(Times, *InTime);
-					if (Times.IsValidIndex(NextTimeIndex))
-					{
-						// store the time while the state is different
-						for (int32 Index = NextTimeIndex; Index < Times.Num(); ++Index)
-						{
-							if (!bHasKeys)
-							{
-								OutFrames.Add(Times[Index]);
-							}
-							else
-							{
-								bool NextValue = false; InActiveChannel.Evaluate(Times[Index], NextValue);
-								if (NextValue == InActiveValueToBeSet)
-								{
-									break;
-								}
-								OutFrames.Add(Times[Index]);
-							}
-						}
-					}
-				}
-			}	
-		}
-	}
-	else
-	{
-		for (const ChannelType* InChannel: InChannels)
-		{
-			const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
-			OutFrames.Append(ChannelData.GetTimes());
 		}
 	}
 
 	// uniqueness
-	OutFrames.Sort();
-	OutFrames.SetNum(Algo::Unique(OutFrames));
+	OutFramesAfter.Sort();
+	OutFramesAfter.SetNum(Algo::Unique(OutFramesAfter));
 }
 
 template< typename ChannelType >
@@ -220,58 +149,46 @@ void FMovieSceneConstraintChannelHelper::GetFramesWithinActiveState(
 	
 	const TMovieSceneChannelData<const bool> ConstraintChannelData = InActiveChannel.GetData();
 	const TArrayView<const FFrameNumber>& ActiveTimes = ConstraintChannelData.GetTimes();
-	const bool bInfinite = InActiveChannel.IsInfinite();
-	if (ActiveTimes.IsEmpty() && !bInfinite)
+	if (ActiveTimes.IsEmpty())
 	{
 		return;
 	}
 
-	if (bInfinite)
+	const FFrameNumber& FirstTime = ActiveTimes[0];
+	const FFrameNumber& LastTime = ActiveTimes.Last();
+	
+	// add active times
+	for (int32 Index = 0; Index < ActiveTimes.Num(); ++Index)
 	{
-		for (const ChannelType* InChannel: InChannels)
-		{
-			const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
-			OutFrames.Append(ChannelData.GetTimes());
-		}
+		OutFrames.Add(ActiveTimes[Index]);
 	}
-	else
+
+	const bool bIsLastStateInactive = ConstraintChannelData.GetValues().Last() == false; 
+
+	// add frames where the constraint is active 
+	for (const ChannelType* InChannel: InChannels)
 	{
-		const FFrameNumber& FirstTime = ActiveTimes[0];
-		const FFrameNumber& LastTime = ActiveTimes.Last();
-		
-		// add active times
-		for (int32 Index = 0; Index < ActiveTimes.Num(); ++Index)
+		const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
+		const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
+		if (!Times.IsEmpty())
 		{
-			OutFrames.Add(ActiveTimes[Index]);
-		}
-
-		const bool bIsLastStateInactive = ConstraintChannelData.GetValues().Last() == false; 
-
-		// add frames where the constraint is active 
-		for (const ChannelType* InChannel: InChannels)
-		{
-			const TMovieSceneChannelData<const ChannelValueType> ChannelData = InChannel->GetData();
-			const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
-			if (!Times.IsEmpty())
+			// look for the first next key frame for this channel 
+			const int32 NextTimeIndex = Algo::UpperBound(Times,FirstTime);
+			if (Times.IsValidIndex(NextTimeIndex))
 			{
-				// look for the first next key frame for this channel 
-				const int32 NextTimeIndex = Algo::UpperBound(Times,FirstTime);
-				if (Times.IsValidIndex(NextTimeIndex))
+				// store the time is the state is active
+				for (int32 Index = NextTimeIndex; Index < Times.Num(); ++Index)
 				{
-					// store the time is the state is active
-					for (int32 Index = NextTimeIndex; Index < Times.Num(); ++Index)
+					bool bIsActive = false;
+					InActiveChannel.Evaluate(Times[Index], bIsActive);
+					if (bIsActive)
 					{
-						bool bIsActive = false;
-						InActiveChannel.Evaluate(Times[Index], bIsActive);
-						if (bIsActive)
-						{
-							OutFrames.Add(Times[Index]);
-						}
+						OutFrames.Add(Times[Index]);
+					}
 
-						if (bIsLastStateInactive && Times[Index] > LastTime)
-						{
-							break;
-						}
+					if (bIsLastStateInactive && Times[Index] > LastTime)
+					{
+						break;
 					}
 				}
 			}
@@ -582,49 +499,4 @@ void SetTangentsAtThisTime(int32 ChannelIndex,
 			Value.TangentMode = RCTM_Break;
 		}
 	}
-}
-
-template<typename ChannelType>
-TPair<TOptional<FFrameNumber>, bool> IsActiveKeyAddedBeforeCurrentTime(
-	const FFrameNumber& InCurrentTime,
-	const FFrameNumber& InTime,
-	const TArrayView<ChannelType*>& InChannels,
-	TArray<FFrameNumber>& InOutFramesToCompensate)
-{
-	TPair< TOptional<FFrameNumber>, bool > Result;
-
-	// this means that we're adding the constraint before the current frame
-	if (InTime < InCurrentTime)
-	{
-		Result.Key = InCurrentTime;
-		
-		// add the current frame if missing
-		const int32 Index = Algo::LowerBound(InOutFramesToCompensate, InCurrentTime);	
-		if (Index >= InOutFramesToCompensate.Num() || InOutFramesToCompensate[Index] != InCurrentTime)
-		{
-			InOutFramesToCompensate.Insert(InCurrentTime, Index);
-		}
-
-		// check if there's a transform key before the current time
-		// if that's not the case then we need to propagate the current offset
-		const bool bPropagateRelative = [InChannels, InCurrentTime]()
-		{
-			for (const ChannelType* TransformChannel : InChannels)
-			{
-				const TArrayView<const FFrameNumber> FrameNumbers = TransformChannel->GetTimes();
-				if (!FrameNumbers.IsEmpty())
-				{
-					if (FrameNumbers[0] < InCurrentTime)
-					{
-						return false;
-					}
-				}
-			}
-			return true;
-		}();
-		
-		Result.Value = bPropagateRelative;
-	}
-
-	return Result;
 }

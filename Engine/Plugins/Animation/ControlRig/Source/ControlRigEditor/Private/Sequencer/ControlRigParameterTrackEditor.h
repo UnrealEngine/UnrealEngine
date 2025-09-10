@@ -39,7 +39,6 @@ struct FBakingAnimationKeySettings;
 class ISequencer;
 class UMovieSceneTrack;
 class IStructureDetailsView;
-class UConstraintCreationOptions;
 
 namespace UE::MovieScene
 {
@@ -353,8 +352,7 @@ public:
 	static void SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection);
 
 	/** Adds the constraint to sequencer and create the bindings if needed. Note that ControlRig Track auto-generation is disabled in this function. */
-	static void AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,
-		const UConstraintCreationOptions* InSequencerOptions = nullptr);
+	static void AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint);
 
 private:
 	FDelegateHandle SelectionChangedHandle;
