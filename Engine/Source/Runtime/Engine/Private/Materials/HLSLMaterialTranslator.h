@@ -369,7 +369,6 @@ protected:
 
 	/** VT Stacks */
 	TArray<FMaterialVTStackEntry> VTStacks;
-	FHashTable VTStackHash;
 	
 	/** All material tags discovered */
 	TMap<FGuid, FMaterialCacheTag> MaterialCacheTags;
