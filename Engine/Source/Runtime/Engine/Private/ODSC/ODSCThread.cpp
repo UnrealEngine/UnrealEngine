@@ -11,6 +11,14 @@
 #include "PrimitiveSceneInfo.h"
 #include "Components/PrimitiveComponent.h"
 
+
+static int32 GODSCMaxPayloadPerRequests = 200;
+static FAutoConsoleVariableRef CVarODSCMaxPayloadPerRequests(
+	TEXT("ODSC.MaxPayloadPerRequests"),
+	GODSCMaxPayloadPerRequests,
+	TEXT("Specify how many shaders compilations requests we send in a single message to the ODSC server \n")
+);
+
 FODSCRequestPayload::FODSCRequestPayload(
 	EShaderPlatform InShaderPlatform,
 	ERHIFeatureLevel::Type InFeatureLevel,
@@ -517,27 +525,38 @@ void FODSCThread::Exit()
 
 }
 
+void CollectPendingMeshMaterialRequests(TQueue<FODSCRequestPayload, EQueueMode::Mpsc>& PendingMeshMaterialThreadedRequests, TArray<FODSCMessageHandler*>& PendingRequestsPipeline, 
+										std::atomic<uint32>& NumPendingMaterialsShaders, const int32 MaxPayloadPerRequests)
+{
+	TArray<FODSCRequestPayload> PayloadsToAggregate;
+	FODSCRequestPayload Payload;
+	while (PendingMeshMaterialThreadedRequests.Dequeue(Payload))
+	{
+		PayloadsToAggregate.Add(Payload);
+	}
+
+	if (PayloadsToAggregate.Num())
+	{
+		FODSCMessageHandler* RequestHandler = new FODSCMessageHandler(PayloadsToAggregate[0].ShaderPlatform, PayloadsToAggregate[0].FeatureLevel, PayloadsToAggregate[0].QualityLevel, ODSCRecompileCommand::Material);
+		for (const FODSCRequestPayload& payload : PayloadsToAggregate)
+		{
+			if (RequestHandler->NumPayloads() >= MaxPayloadPerRequests)
+			{
+				PendingRequestsPipeline.Add(RequestHandler);
+				NumPendingMaterialsShaders += RequestHandler->NumPayloads();
+				RequestHandler = new FODSCMessageHandler(PayloadsToAggregate[0].ShaderPlatform, PayloadsToAggregate[0].FeatureLevel, PayloadsToAggregate[0].QualityLevel, ODSCRecompileCommand::Material);;
+			}
+
+			RequestHandler->AddPayload(payload);
+		}
+		PendingRequestsPipeline.Add(RequestHandler);
+		NumPendingMaterialsShaders += RequestHandler->NumPayloads();
+	}
+}
+
 void FODSCThread::Process()
 {
-	// cache all pending pipeline requests
-	{
-		TArray<FODSCRequestPayload> PayloadsToAggregate;
-		FODSCRequestPayload Payload;
-		while (PendingMeshMaterialThreadedRequests.Dequeue(Payload))
-		{
-			PayloadsToAggregate.Add(Payload);
-		}
-
-		if (PayloadsToAggregate.Num())
-		{
-			FODSCMessageHandler* RequestHandler = new FODSCMessageHandler(PayloadsToAggregate[0].ShaderPlatform, PayloadsToAggregate[0].FeatureLevel, PayloadsToAggregate[0].QualityLevel, ODSCRecompileCommand::Material);
-			for (const FODSCRequestPayload& payload : PayloadsToAggregate)
-			{
-				RequestHandler->AddPayload(payload);
-			}
-			PendingRequestsPipeline.Add(RequestHandler);
-		}
-	}
+	MaxPayloadPerRequests = FMath::Max(1, GODSCMaxPayloadPerRequests);
 
 	// cache all pending material/global requests
 	{
@@ -610,17 +629,15 @@ void FODSCThread::Process()
 
 	RequestsToStart = MoveTemp(PendingRequestsPipeline);
 
-	uint32 NumPipelines = 0;
-	for (FODSCMessageHandler* NextRequest : RequestsToStart)
-	{
-		NumPipelines += NextRequest->NumPayloads();
-	}
+	NumPendingMaterialsShaders.store(0, std::memory_order_release);
 
-	NumPendingMaterialsShaders.store(NumPipelines, std::memory_order_release);
+	CollectPendingMeshMaterialRequests(PendingMeshMaterialThreadedRequests, RequestsToStart, NumPendingMaterialsShaders, MaxPayloadPerRequests);
 
-	// process any specific mesh material shader requests.
-	for (FODSCMessageHandler* NextRequest : RequestsToStart)
+	int32 NextRequestIndex = 0;
+
+	while (NextRequestIndex < RequestsToStart.Num())
 	{
+		FODSCMessageHandler* NextRequest = RequestsToStart[NextRequestIndex];
 		if (SendMessageToServer(NextRequest))
 		{
 			CompletedThreadedRequests.Enqueue(NextRequest);
@@ -630,6 +647,9 @@ void FODSCThread::Process()
 			PendingRequestsPipeline.Add(NextRequest);
 		}
 		NumPendingMaterialsShaders -= NextRequest->NumPayloads();
+
+		CollectPendingMeshMaterialRequests(PendingMeshMaterialThreadedRequests, RequestsToStart, NumPendingMaterialsShaders, MaxPayloadPerRequests);
+		++NextRequestIndex;
 	}
 
 	NumPendingMaterialsShaders.store(0, std::memory_order_release);
