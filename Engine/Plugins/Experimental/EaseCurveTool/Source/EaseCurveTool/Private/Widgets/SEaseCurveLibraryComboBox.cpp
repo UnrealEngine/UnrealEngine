@@ -47,7 +47,7 @@ void SEaseCurveLibraryComboBox::Construct(const FArguments& InArgs, const TShare
 			SNew(SObjectPropertyEntryBox)
 			.AllowedClass(UEaseCurveLibrary::StaticClass())
 			.NewAssetFactories(TArray<UFactory*> { PresetLibraryFactory.Get() })
-			.AllowClear(true)
+			.AllowClear(false)
 			.AllowCreate(true)
 			.DisplayThumbnail(true)
 			.DisplayUseSelected(true)

@@ -28,7 +28,7 @@ public:
 	void SetShowCurveEditorToolbar(const bool bInShowCurveEditorToolbarButton) { bShowCurveEditorToolbarButton = bInShowCurveEditorToolbarButton; }
 	void ToggleShowCurveEditorToolbar() { bShowCurveEditorToolbarButton = !bShowCurveEditorToolbarButton; }
 
-	TObjectPtr<UEaseCurveLibrary> GetPresetLibrary() const { return DefaultPresetLibrary.Get(); }
+	TObjectPtr<UEaseCurveLibrary> GetPresetLibrary() const { return DefaultPresetLibrary.LoadSynchronous(); }
 	void SetPresetLibrary(const TObjectPtr<UEaseCurveLibrary>& InWeakPresetLibrary) { DefaultPresetLibrary = InWeakPresetLibrary; }
 
 	FText GetNewPresetCategory() const { return NewPresetCategory; }
