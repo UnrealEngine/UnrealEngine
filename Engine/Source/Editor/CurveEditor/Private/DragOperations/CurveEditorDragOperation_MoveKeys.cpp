@@ -35,7 +35,12 @@ void FCurveEditorDragOperation_MoveKeys::OnBeginDrag(FVector2D InitialPosition, 
 {
 	using namespace UE::CurveEditor;
 	
-	ScopedKeyChange.Emplace(FCurvesSnapshotBuilder(CurveEditor->AsShared(), ECurveChangeFlags::MoveKeys).TrackSelectedKeys());
+	ScopedKeyChange.Emplace(
+		// If you move a key over the same time as another key, that key is replaced so we need ECurveChangeFlags::RemoveKeys.
+		// This is easy to repro if you enable key snapping.
+		FCurvesSnapshotBuilder(CurveEditor->AsShared(), ECurveChangeFlags::MoveKeys | ECurveChangeFlags::RemoveKeys)
+		.TrackSelectedCurves()
+		);
 
 	KeysByCurve.Reset();
 	CurveEditor->SuppressBoundTransformUpdates(true);
