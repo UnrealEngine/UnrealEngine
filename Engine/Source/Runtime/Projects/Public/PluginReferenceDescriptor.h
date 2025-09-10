@@ -79,7 +79,7 @@ struct FPluginReferenceDescriptor
 #endif //if WITH_EDITOR
 
 	/** Constructor */
-	PROJECTS_API FPluginReferenceDescriptor(const FString& InName = TEXT(""), bool bInEnabled = false);
+	PROJECTS_API FPluginReferenceDescriptor(FString InName = TEXT(""), bool bInEnabled = false);
 
 	/** Determines whether the plugin is enabled for the given platform */
 	PROJECTS_API bool IsEnabledForPlatform(const FString& Platform) const;
