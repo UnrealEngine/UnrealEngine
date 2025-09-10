@@ -17,6 +17,7 @@ using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 
 namespace EpicGames.UHT.Utils
 {
@@ -515,7 +516,7 @@ namespace EpicGames.UHT.Utils
 				// Perform the renames
 				if (Session.GoWide)
 				{
-					Parallel.ForEach(saves, (UhtExportFactory.Output output) =>
+					Parallel2.ForEach(saves, (UhtExportFactory.Output output) =>
 					{
 						RenameSource(output);
 					});
@@ -535,7 +536,7 @@ namespace EpicGames.UHT.Utils
 			{
 				if (Session.GoWide)
 				{
-					Parallel.ForEach(outputsByDirectory, (KeyValuePair<string, HashSet<string>> kvp) =>
+					Parallel2.ForEach(outputsByDirectory, (KeyValuePair<string, HashSet<string>> kvp) =>
 					{
 						CullOutputDirectory(kvp.Key, kvp.Value);
 					});
@@ -1323,7 +1324,7 @@ namespace EpicGames.UHT.Utils
 		{
 			if (GoWide && allowGoWide)
 			{
-				Parallel.ForEach(_headerFiles, headerFile =>
+				Parallel2.ForEach(_headerFiles, headerFile =>
 				{
 					TryHeader(action, headerFile);
 				});

@@ -486,8 +486,9 @@ namespace UnrealBuildTool
 
 			// Create the info for each module in parallel
 			UHTModuleInfo[] ModuleInfoArray = new UHTModuleInfo[ModulesSortedByType.Count];
-			using (ThreadPoolWorkQueue Queue = new())
+
 			{
+				ParallelQueue Queue = new();
 				IReadOnlySet<string> ExcludedFolders = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 				for (int Idx = 0; Idx < ModulesSortedByType.Count; Idx++)
 				{
@@ -534,6 +535,7 @@ namespace UnrealBuildTool
 
 					Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue));
 				}
+				Queue.Drain();
 			}
 
 			// Gather all the verse dependencies
@@ -711,7 +713,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ThreadPoolWorkQueue Queue)
+		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue)
 		{
 			foreach (DirectoryReference ModuleDirectory in ModuleInfo.ModuleDirectories)
 			{
