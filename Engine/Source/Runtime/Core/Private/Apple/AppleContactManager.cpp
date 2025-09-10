@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if !PLATFORM_TVOS && WITH_APPLE_CONTACTS
-
 #include "Apple/AppleContactManager.h"
+
+#if !PLATFORM_TVOS && WITH_APPLE_CONTACTS
 
 DEFINE_LOG_CATEGORY_STATIC(LogAppleContactManager, Log, All);
 

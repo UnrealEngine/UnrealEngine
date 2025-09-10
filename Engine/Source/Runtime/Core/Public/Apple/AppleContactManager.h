@@ -2,9 +2,9 @@
 
 #pragma once
 
-#if !PLATFORM_TVOS && WITH_APPLE_CONTACTS
-
 #include "CoreMinimal.h"
+
+#if !PLATFORM_TVOS && WITH_APPLE_CONTACTS
 
 #include <Contacts/Contacts.h>
 
