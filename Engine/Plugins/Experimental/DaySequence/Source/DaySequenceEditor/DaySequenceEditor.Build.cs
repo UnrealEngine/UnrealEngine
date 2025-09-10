@@ -20,6 +20,7 @@ public class DaySequenceEditor : ModuleRules
 			{
 				"ApplicationCore",
 				"AssetDefinition",
+				"ClassViewer",
 				"Projects",
 				"InputCore",
 				"EditorFramework",

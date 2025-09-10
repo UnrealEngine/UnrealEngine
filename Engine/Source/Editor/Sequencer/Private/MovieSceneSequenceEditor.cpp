@@ -17,6 +17,11 @@ bool FMovieSceneSequenceEditor::SupportsEvents(UMovieSceneSequence* InSequence) 
 	return CanCreateEvents(InSequence);
 }
 
+bool FMovieSceneSequenceEditor::SupportsDirectorBlueprint(UMovieSceneSequence* InSequence) const
+{
+	return CanCreateDirectorBlueprint(InSequence);
+}
+
 UBlueprint* FMovieSceneSequenceEditor::FindDirectorBlueprint(UMovieSceneSequence* Sequence) const
 {
 	return GetBlueprintForSequence(Sequence);
@@ -24,6 +29,11 @@ UBlueprint* FMovieSceneSequenceEditor::FindDirectorBlueprint(UMovieSceneSequence
 
 UBlueprint* FMovieSceneSequenceEditor::GetOrCreateDirectorBlueprint(UMovieSceneSequence* Sequence) const
 {
+	if (!SupportsDirectorBlueprint(Sequence))
+	{
+		return nullptr;
+	}
+
 	UBlueprint* Blueprint = GetBlueprintForSequence(Sequence);
 	if (!Blueprint)
 	{

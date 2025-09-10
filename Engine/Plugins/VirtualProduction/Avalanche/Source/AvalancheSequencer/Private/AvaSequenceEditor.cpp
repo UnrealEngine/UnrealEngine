@@ -6,10 +6,29 @@
 #include "Director/AvaSequenceDirectorBlueprint.h"
 #include "Director/AvaSequenceDirectorGeneratedClass.h"
 #include "IAvaSequenceProvider.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Modules/ModuleManager.h"
 
 bool FAvaSequenceEditor::CanCreateEvents(UMovieSceneSequence* InSequence) const
 {
+	return true;
+}
+
+bool FAvaSequenceEditor::CanCreateDirectorBlueprint(UMovieSceneSequence* Sequence) const
+{
+#if WITH_EDITOR
+	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+	const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule.GetGlobalClassViewerFilter();
+	TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs = ClassViewerModule.CreateFilterFuncs();
+	FClassViewerInitializationOptions ClassViewerOptions = {};
+
+	if (GlobalClassFilter.IsValid())
+	{
+		return GlobalClassFilter->IsClassAllowed(ClassViewerOptions, UBlueprint::StaticClass(), ClassFilterFuncs);
+	}
+#endif
 	return true;
 }
 

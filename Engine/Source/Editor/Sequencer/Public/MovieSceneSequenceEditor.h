@@ -23,8 +23,6 @@ struct FMovieSceneSequenceEditor
 	 */
 	static UE_API FMovieSceneSequenceEditor* Find(UMovieSceneSequence* InSequence);
 
-
-
 	/**
 	 * Check whether the specified sequence supports events
 	 *
@@ -32,6 +30,12 @@ struct FMovieSceneSequenceEditor
 	 */
 	UE_API bool SupportsEvents(UMovieSceneSequence* InSequence) const;
 
+	/**
+	 * Check whether the specified sequence supports director blueprints
+	 *
+	 * @param Sequence        The sequence to test
+	 */
+	UE_API bool SupportsDirectorBlueprint(UMovieSceneSequence* Sequence) const;
 
 	/**
 	 * Access the director blueprint for the specified sequence
@@ -52,6 +56,7 @@ struct FMovieSceneSequenceEditor
 private:
 
 	virtual bool CanCreateEvents(UMovieSceneSequence* InSequence) const { return false; }
+	virtual bool CanCreateDirectorBlueprint(UMovieSceneSequence* Sequence) const { return false; }
 	virtual UBlueprint* GetBlueprintForSequence(UMovieSceneSequence* InSequence) const { return nullptr; }
 	virtual UBlueprint* CreateBlueprintForSequence(UMovieSceneSequence* InSequence) const { return nullptr; }
 };
