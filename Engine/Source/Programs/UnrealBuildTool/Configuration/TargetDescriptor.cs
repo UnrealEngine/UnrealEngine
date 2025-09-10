@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of module names to compile.
 		/// </summary>
-		[CommandLine("-Module=")]
+		[CommandLine("-Module=", ListSeparator = '+')]
 		public HashSet<string> OnlyModuleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
