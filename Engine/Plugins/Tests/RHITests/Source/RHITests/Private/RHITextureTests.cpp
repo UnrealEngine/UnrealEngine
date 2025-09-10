@@ -23,7 +23,7 @@ bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandL
 			for (uint32 Z = 0; Z < MipDepth; ++Z)
 			{
 				{
-					FTextureRHIRef StagingTexture = RHICreateTexture(Desc);
+					FTextureRHIRef StagingTexture = RHICmdList.CreateTexture(Desc);
 
 					FRHICopyTextureInfo CopyInfo = {};
 					CopyInfo.Size = FIntVector(MipWidth, MipHeight, 1);

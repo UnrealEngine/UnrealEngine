@@ -248,7 +248,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 			.SetFormat(PF_R32_UINT)
 			.SetInitialState(ERHIAccess::UAVCompute);
 
-		Texture2D = RHICreateTexture(Texture2DDesc);
+		Texture2D = RHICmdList.CreateTexture(Texture2DDesc);
 		auto Texture2DUAVDesc = FRHIViewDesc::CreateTextureUAV()
 			.SetDimensionFromTexture(Texture2D)
 			.SetFormat(PF_R32_UINT);
@@ -266,7 +266,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 			.SetFormat(PF_R32_UINT)
 			.SetInitialState(ERHIAccess::UAVCompute);
 
-		Texture3D = RHICreateTexture(Texture3DDesc);
+		Texture3D = RHICmdList.CreateTexture(Texture3DDesc);
 		auto Texture3DUAVDesc = FRHIViewDesc::CreateTextureUAV()
 			.SetDimensionFromTexture(Texture3D)
 			.SetFormat(PF_R32_UINT);
@@ -283,7 +283,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 			.SetFormat(PF_R32_UINT)
 			.SetInitialState(ERHIAccess::UAVCompute);
 
-		TextureArray = RHICreateTexture(TextureArrayDesc);
+		TextureArray = RHICmdList.CreateTexture(TextureArrayDesc);
 		auto TextureArrayUAVDesc = FRHIViewDesc::CreateTextureUAV()
 			.SetDimensionFromTexture(TextureArray)
 			.SetFormat(PF_R32_UINT);

@@ -118,7 +118,7 @@ public:
 				.SetNumMips(NumMips)
 				.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource);
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 
 			for (uint32 Mip = 0; Mip < NumMips; ++Mip)
 			{
@@ -195,7 +195,7 @@ public:
 				.SetNumMips(NumMips)
 				.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource);
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 
 			for (uint32 Mip = 0; Mip < NumMips; ++Mip)
 			{
@@ -271,7 +271,7 @@ public:
 				Desc.AddAliasbleFormat(SRVFormat);
 			}
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 			bResult = (Texture != nullptr);
 
 			if (Texture && SRVFormat != PF_Unknown)
@@ -640,7 +640,7 @@ public:
 
 			Desc.SetFlags(ETextureCreateFlags::ShaderResource);
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 			if (Texture == nullptr)
 			{
 				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed (couldn't create texture). \"%s\""), *TestName);
@@ -959,7 +959,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -972,7 +972,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 				RHICmdList.CopyTexture(SourceTexture, DestTexture, {});
 				RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
@@ -995,7 +995,7 @@ public:
 					.SetFlags(bSourceSrgb ? ETextureCreateFlags::SRGB : ETextureCreateFlags::None)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1009,7 +1009,7 @@ public:
 					.SetFlags(bDestSrgb ? ETextureCreateFlags::SRGB : ETextureCreateFlags::None)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 				RHICmdList.CopyTexture(SourceTexture, DestTexture, {});
 				RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
@@ -1037,7 +1037,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 				{
@@ -1057,7 +1057,7 @@ public:
 						.SetFormat(PF_R32_UINT)
 						.SetInitialState(ERHIAccess::CopySrc);
 
-					FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+					FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 					FRHICopyTextureInfo CopyInfo;
 					CopyInfo.Size = bUseExplicitSize ? FIntVector(DestDesc.Extent.X, DestDesc.Extent.Y, 1) : FIntVector::ZeroValue;
@@ -1092,7 +1092,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1110,7 +1110,7 @@ public:
 				CopyInfo.SourcePosition = FIntVector(PatternOffsetSource.X, PatternOffsetSource.Y, 0);
 				CopyInfo.DestPosition   = FIntVector(PatternOffsetDest.X, PatternOffsetDest.Y, 0);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 				RHICmdList.CopyTexture(SourceTexture, DestTexture, CopyInfo);
 				RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
@@ -1134,7 +1134,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1180,7 +1180,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				int32 ImageIndex = 1;
 
@@ -1216,7 +1216,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 				/*   SLICES
 				  M  13  9  5  1
@@ -1269,7 +1269,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				int32 ImageIndex = 1;
 
@@ -1298,7 +1298,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 				for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 				{
@@ -1342,8 +1342,8 @@ public:
 				const FRHITextureCreateDesc DestDesc = FRHITextureCreateDesc(SourceDesc)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 				// Fill the source texture with data
 				for (int32 Mip = 0, ImageIndex = 1; Mip < SourceDesc.NumMips; ++Mip, ImageIndex += SourceDesc.Depth)
@@ -1428,7 +1428,7 @@ public:
 					.SetExtent(Extent.X, Extent.Y)
 					.SetFormat(PF_A2B10G10R10);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1513,8 +1513,8 @@ public:
 		const EPixelFormat Format = PF_R8G8B8A8;
 		FRHITextureCreateDesc DescArray = FRHITextureCreateDesc::Create2DArray(TEXT("Multiple Texture Slice Lock"), SliceDim, ArrayLength, Format).DetermineInititialState();
 		
-		FTextureRHIRef Texture_SingleLock = RHICreateTexture(DescArray);
-		FTextureRHIRef Texture_MultipleLock = RHICreateTexture(DescArray);
+		FTextureRHIRef Texture_SingleLock = RHICmdList.CreateTexture(DescArray);
+		FTextureRHIRef Texture_MultipleLock = RHICmdList.CreateTexture(DescArray);
 		
 		// Create Reasonable Test Data that can be seen in the GPU debugger if required
 		const auto WriteSliceTestData = [=](uint8* pDestData, uint32 DestStride, uint32 SliceIdx)
@@ -1593,8 +1593,8 @@ public:
 			.SetFlags(ETextureCreateFlags::CPUReadback)
 			.SetInitialState(ERHIAccess::CopyDest);
 
-		FTextureRHIRef SingleLockStagingTexture = RHICreateTexture(Desc);
-		FTextureRHIRef MultiLockStagingTexture = RHICreateTexture(Desc);
+		FTextureRHIRef SingleLockStagingTexture = RHICmdList.CreateTexture(Desc);
+		FTextureRHIRef MultiLockStagingTexture = RHICmdList.CreateTexture(Desc);
 
 		FRHICopyTextureInfo CopyInfo = {};
 		CopyInfo.Size = FIntVector(SliceDim.X, SliceDim.Y, 1);

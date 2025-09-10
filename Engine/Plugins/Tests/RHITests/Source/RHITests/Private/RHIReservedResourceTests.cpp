@@ -25,7 +25,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateVolumeTexture(FRHICo
 			.SetFormat(PF_A32B32G32R32F)
 			.SetInitialState(ERHIAccess::SRVCompute);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 	}
 
 	// Small size volume texture (16MB) with immediately committed physical memory.
@@ -39,7 +39,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateVolumeTexture(FRHICo
 			.SetFormat(PF_A32B32G32R32F)
 			.SetInitialState(ERHIAccess::SRVCompute);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 	}
 
 	// Medium size volume texture (128MB) with immediately committed physical memory.
@@ -54,7 +54,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateVolumeTexture(FRHICo
 			.SetFormat(PF_A32B32G32R32F)
 			.SetInitialState(ERHIAccess::SRVCompute);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 	}
 
 	// Huge volume texture without physical memory allocation.
@@ -69,7 +69,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateVolumeTexture(FRHICo
 			.SetFormat(PF_A32B32G32R32F)
 			.SetInitialState(ERHIAccess::SRVCompute);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 	}
 
 	return true;
@@ -148,7 +148,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateTexture(FRHICommandL
 				.SetFormat(Format)
 				.SetInitialState(ERHIAccess::SRVCompute);
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 		}
 	}
 
@@ -162,7 +162,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateTexture(FRHICommandL
 			.SetFormat(PF_A32B32G32R32F)
 			.SetInitialState(ERHIAccess::SRVCompute);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 	}
 
 	return true;
@@ -186,7 +186,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateTextureWithMips(FRHI
 			.SetFormat(PF_R8)
 			.SetInitialState(ERHIAccess::SRVCompute);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 	}
 
 	// Try to create a 2D texture with mips
@@ -199,7 +199,7 @@ bool FRHIReservedResourceTests::Test_ReservedResource_CreateTextureWithMips(FRHI
 			.SetFormat(PF_A32B32G32R32F)
 			.SetInitialState(ERHIAccess::SRVCompute);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 	}
 
 	return true;

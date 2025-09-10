@@ -68,7 +68,7 @@ static void Test_GraphicsUAV_Common(FRHICommandListImmediate& RHICmdList,
 
 	FRHITextureCreateDesc RenderTargetCreateDesc(RenderTargetTextureDesc,
 		ERHIAccess::RTV, TEXT("GraphicsUAVTests_RenderTarget"));
-	RenderTarget = RHICreateTexture(RenderTargetCreateDesc);
+	RenderTarget = RHICmdList.CreateTexture(RenderTargetCreateDesc);
 
 	FVertexDeclarationElementList VertexDeclarationElements;
 	VertexDeclarationElements.Add(FVertexElement(0, 0, VET_Float4, 0, 16));

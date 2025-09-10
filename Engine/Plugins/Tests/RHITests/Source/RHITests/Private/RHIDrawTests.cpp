@@ -50,7 +50,7 @@ struct FDrawTestResources
 	{		
 		FRHITextureDesc RenderTargetTextureDesc(ETextureDimension::Texture2D, ETextureCreateFlags::RenderTargetable, PF_B8G8R8A8, FClearValueBinding(), RenderTargetSize, 1, 1, 1, 1, 0);
 		FRHITextureCreateDesc RenderTargetCreateDesc(RenderTargetTextureDesc, ERHIAccess::RTV, TEXT("DrawTest_RenderTarget"));
-		RenderTarget = RHICreateTexture(RenderTargetCreateDesc);
+		RenderTarget = RHICmdList.CreateTexture(RenderTargetCreateDesc);
 
 		FVertexDeclarationElementList VertexDeclarationElements;
 		// Position vertex element
