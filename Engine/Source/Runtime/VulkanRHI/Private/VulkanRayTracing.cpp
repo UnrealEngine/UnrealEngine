@@ -1177,6 +1177,8 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 
 			for (int32 i = 0; i < P.Segments.Num(); ++i)
 			{
+				checkf(P.Segments[i].VertexBuffer != nullptr, TEXT("Segments used to build/update ray tracing geometry must have a valid VertexBuffer."));
+
 				checkf(P.Segments[i].MaxVertices <= Geometry->Initializer.Segments[i].MaxVertices,
 					TEXT("Maximum number of vertices in a segment (%u) must not be smaller than what was declared during FRHIRayTracingGeometry creation (%u), as this controls BLAS memory allocation."),
 					P.Segments[i].MaxVertices, Geometry->Initializer.Segments[i].MaxVertices
