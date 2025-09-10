@@ -468,6 +468,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		GenerationContext.GeneratedNodes.Add(Node);
 	}
 
+	if (Result)
+	{
+		Result->SetMessageContext(Node);
+	}
+
 	return Result;
 }
 

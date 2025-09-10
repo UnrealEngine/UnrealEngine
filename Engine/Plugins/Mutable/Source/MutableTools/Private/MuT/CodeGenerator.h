@@ -416,7 +416,7 @@ namespace UE::Mutable::Private
 		void GenerateComponent_Variation(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponentVariation*);
 
         /** */
-		Ptr<NodeScalar> GenerateTableVariableNode(Ptr<const Node>, const FTableCacheKey&, bool bAddNoneOption, const FString& DefaultRowName);
+		Ptr<NodeScalar> GenerateTableVariableNode(const Node&, const FTableCacheKey&, bool bAddNoneOption, const FString& DefaultRowName);
 
         //!
         Ptr<ASTOp> GenerateMissingBoolCode(const TCHAR* strWhere, bool value, const void* errorContext );
@@ -1054,7 +1054,7 @@ namespace UE::Mutable::Private
 			if (!VariableNode)
 			{
 				// Create the table variable expression
-				VariableNode = GenerateTableVariableNode(&node, CacheKey, node.bNoneOption, node.DefaultRowName);
+				VariableNode = GenerateTableVariableNode(node, CacheKey, node.bNoneOption, node.DefaultRowName);
 				GeneratedTableNodes.Map.Add(CacheKey, VariableNode);
 			}
 		}
@@ -1132,7 +1132,7 @@ namespace UE::Mutable::Private
 			if (!Variable)
 			{
 				// Create the table variable expression
-				Variable = GenerateTableVariableNode(&node, CacheKey, node.bNoneOption, node.DefaultRowName);
+				Variable = GenerateTableVariableNode(node, CacheKey, node.bNoneOption, node.DefaultRowName);
 
 				GeneratedTableNodes.Map.Add(CacheKey, Variable);
 			}

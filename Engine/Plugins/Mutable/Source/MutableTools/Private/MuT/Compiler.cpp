@@ -530,6 +530,7 @@ namespace UE::Mutable::Private
 								{
 									if (Entry.Value->Parameter.Name.Compare(CurrentParameterName) == 0)
 									{
+										check(Entry.Key->GetMessageContext());
 										MessageContexts.AddUnique(Entry.Key->GetMessageContext());
 									}
 								}
@@ -539,6 +540,7 @@ namespace UE::Mutable::Private
 									{
 										if (ArrayEntry.Key && ArrayEntry.Key->Parameter.Name.Compare(CurrentParameterName) == 0)
 										{
+											check(Entry.Key->GetMessageContext());
 											MessageContexts.AddUnique(Entry.Key->GetMessageContext());
 										}
 									}

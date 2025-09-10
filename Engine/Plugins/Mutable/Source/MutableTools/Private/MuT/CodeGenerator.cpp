@@ -329,7 +329,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<NodeScalar> CodeGenerator::GenerateTableVariableNode(Ptr<const Node> InNode, const FTableCacheKey& CacheKey, bool bAddNoneOption, const FString& DefaultRowName)
+	Ptr<NodeScalar> CodeGenerator::GenerateTableVariableNode(const Node& InNode, const FTableCacheKey& CacheKey, bool bAddNoneOption, const FString& DefaultRowName)
 	{
 		Ptr<NodeScalarEnumParameter> Result = new NodeScalarEnumParameter;
 
@@ -338,9 +338,10 @@ namespace UE::Mutable::Private
 		{
 			ParamName = CacheKey.Table->GetName();
 		}
-		Result->Name = ParamName;
 
+		Result->Name = ParamName;
 		Result->DefaultValue = 0;
+		Result->SetMessageContext(InNode.GetMessageContext());
 
 		int32 CurrentRow = 0;
 		int32 RowCount = CacheKey.Table->GetPrivate()->Rows.Num();
