@@ -20,6 +20,7 @@ class UClass;
 class USceneStateEventStream;
 class USceneStateObject;
 class USceneStatePlayer;
+class USceneStateTemplateData;
 struct FPropertyBindingDataView;
 struct FPropertyBindingIndex16;
 struct FSceneState;
@@ -32,7 +33,6 @@ struct FSceneStateMachine;
 struct FSceneStateMetadata;
 struct FSceneStatePropertyReference;
 struct FSceneStateTask;
-struct FSceneStateTemplateData;
 struct FSceneStateTransition;
 
 namespace UE::SceneState
@@ -51,7 +51,11 @@ namespace UE::SceneState
  * is immutable during execution.
  *
  * This struct also offers functionality to both get class (immutable) objects (states, state machines, etc)
- * and their instance (mutable) data (state instances, state machine instances, etc)
+ * and their instance (mutable) data (state instances, state machine instances, etc).
+ *
+ * Prior to execution, ensure that the template data is in a valid state,
+ * as it is assumed to be valid during execution to avoid re-checking validity.
+ * See USceneStateObject as an example.
  */
 USTRUCT()
 struct FSceneStateExecutionContext
@@ -62,12 +66,15 @@ struct FSceneStateExecutionContext
 
 	UE_API ~FSceneStateExecutionContext();
 
-	UE_API const FSceneStateTemplateData& GetSharedTemplateData() const;
-
 	/** Gets the registry that this context is registered to */
 	TSharedPtr<const UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
 
-	/** Gets the binding collection owned by the generated class */
+	const USceneStateTemplateData* GetTemplateData() const
+	{
+		return TemplateData;
+	}
+
+	/** Gets the binding collection owned by the template data */
 	const FSceneStateBindingCollection& GetBindingCollection() const;
 
 	/** Returns the Player Debug Name for logging purposes */
@@ -98,7 +105,7 @@ struct FSceneStateExecutionContext
 	struct FSetupParams
 	{
 		/** Shared memory of the template data holding all the state machines, states, etc. */
-		FConstSharedStruct SharedTemplateData;
+		const USceneStateTemplateData* TemplateData;
 		/** Root object instance */
 		UObject* RootObject = nullptr;
 		/** Context object for utility purposes (e.g. to get world from context, etc) */
@@ -263,16 +270,16 @@ private:
 	const FSceneStateExecutionContext* FindParentContext() const;
 
 	/** Retrieves the Absolute Index of a State in the State array */
-	uint16 GetStateIndex(const FSceneStateTemplateData& InTemplateData, const FSceneState& InState) const;
+	uint16 GetStateIndex(const FSceneState& InState) const;
 
 	/** Retrieves the Absolute Index of a State Machine in the State Machine array */
-	uint16 GetStateMachineIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateMachine& InStateMachine) const;
+	uint16 GetStateMachineIndex(const FSceneStateMachine& InStateMachine) const;
 
 	/** Retrieves the Absolute Index of a Transition in the Transitions array */
-	uint16 GetTransitionIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateTransition& InTransition) const;
+	uint16 GetTransitionIndex(const FSceneStateTransition& InTransition) const;
 
 	/** Retrieves the Absolute Index of a Conduit in the Conduits array */
-	uint16 GetConduitIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateConduit& InConduit) const;
+	uint16 GetConduitIndex(const FSceneStateConduit& InConduit) const;
 
 	/** Weak ptr to the context holding this execution */
 	UPROPERTY()
@@ -290,9 +297,9 @@ private:
 	UPROPERTY()
 	FString ContextName;
 
-	/** Scene State Template */
+	/** Object owning the scene state template data */
 	UPROPERTY()
-	FConstSharedStruct SharedTemplateData;
+	TObjectPtr<const USceneStateTemplateData> TemplateData;
 
 	/**
 	 * Map of State Index to its Instance Data

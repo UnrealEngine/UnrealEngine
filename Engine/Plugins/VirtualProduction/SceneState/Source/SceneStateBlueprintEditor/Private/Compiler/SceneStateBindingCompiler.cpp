@@ -60,7 +60,7 @@ EDataAccessType GetBindingBatchingType(const FSceneStateBindingCollection& InBin
 
 } // UE::SceneState::Editor::Private
 
-FBindingCompiler::FBindingCompiler(FBlueprintCompilerContext& InContext, TNotNull<USceneStateBlueprint*> InBlueprint, TNotNull<FSceneStateTemplateData*> InTemplateData)
+FBindingCompiler::FBindingCompiler(FBlueprintCompilerContext& InContext, TNotNull<USceneStateBlueprint*> InBlueprint, TNotNull<USceneStateTemplateData*> InTemplateData)
 	: Context(InContext)
 	, Blueprint(InBlueprint)
 	, TemplateData(InTemplateData)
@@ -116,7 +116,7 @@ void FBindingCompiler::AddRootBindingDesc()
 	FSceneStateBindingDesc BindingDesc = Blueprint->CreateRootBinding();
 
 	// Set the Struct to the New Class during compilation
-	BindingDesc.Struct = TemplateData->OwnerClass;
+	BindingDesc.Struct = Context.GetGeneratedClass();
 	BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Root);
 
 	AddBindingDesc(MoveTemp(BindingDesc));

@@ -3,13 +3,12 @@
 #pragma once
 
 #include "Engine/BlueprintGeneratedClass.h"
-#include "StructUtils/SharedStruct.h"
 #include "SceneStateGeneratedClass.generated.h"
 
 #define UE_API SCENESTATE_API
 
+class USceneStateTemplateData;
 class UUserDefinedStruct;
-struct FSceneStateTemplateData;
 
 namespace UE::SceneState::Editor
 {
@@ -22,7 +21,7 @@ namespace UE::SceneState::Editor
 /**
  * Object Class for the Scene State Object
  * Holds the template data for scene state objects.
- * @see FSceneStateTemplateData
+ * @see USceneStateTemplateData
  * @see FSceneStateExecutionContext
  */
 UCLASS(MinimalAPI)
@@ -33,7 +32,10 @@ class USceneStateGeneratedClass : public UBlueprintGeneratedClass
 public:
 	UE_API USceneStateGeneratedClass();
 
-	UE_API FConstSharedStruct GetSharedTemplateData() const;
+	const USceneStateTemplateData* GetTemplateData() const
+	{
+		return TemplateData;
+	}
 
 	//~ Begin UClass
 	UE_API virtual void Link(FArchive& Ar, bool bInRelinkExistingProperties) override;
@@ -46,8 +48,6 @@ public:
 	//~ End UObject
 
 private:
-	FSceneStateTemplateData& GetTemplateData();
-
 	/** Called to resolve the template data bindings */
 	UE_API void ResolveBindings();
 
@@ -58,9 +58,9 @@ private:
 	void OnStructsReinstanced(const UUserDefinedStruct& InStruct);
 #endif
 
-	/** Scene State template data (FSceneStateTemplateData) for this class. */
+	/** Scene State template data for this class. */
 	UPROPERTY()
-	FSharedStruct SharedTemplateData;
+	TObjectPtr<USceneStateTemplateData> TemplateData;
 
 #if WITH_EDITOR
 	FDelegateHandle OnObjectsReinstancedHandle;

@@ -57,13 +57,12 @@ TMap<uint16, FInstancedPropertyBag> ConvertParameterMap(FSceneStateRange InTrans
 } // Private
 
 FStateMachineCompiler::FStateMachineCompiler(USceneStateMachineGraph* InGraph, IStateMachineCompilerContext& InCompilerContext)
-	: Outer(InCompilerContext.GetTargetOuter())
-	, TemplateData(InCompilerContext.GetTemplateData())
+	: TemplateData(InCompilerContext.GetTemplateData())
 	, StateMachineGraph(InGraph)
 	, Blueprint(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph))
 	, Context(InCompilerContext)
 {
-	check(TemplateData && StateMachineGraph && Outer);
+	check(TemplateData && StateMachineGraph);
 }
 
 FSceneStateMachine FStateMachineCompiler::Compile()
@@ -262,7 +261,7 @@ void FStateMachineCompiler::CompileTasks(FSceneState& InNewState, const USceneSt
 {
 	FStateMachineTaskCompiler::FCompileResult TaskCompileResult;
 	{
-		FStateMachineTaskCompiler TaskCompiler(InStateNode->GetTaskPin(), /*Outer*/Outer);
+		FStateMachineTaskCompiler TaskCompiler(InStateNode->GetTaskPin(), /*Outer*/TemplateData);
 		TaskCompiler.Compile(TaskCompileResult);
 	}
 
@@ -282,7 +281,7 @@ void FStateMachineCompiler::CompileTasks(FSceneState& InNewState, const USceneSt
 	TemplateData->TaskMetadata.Append(MoveTemp(TaskCompileResult.TaskMetadata));
 	TemplateData->TaskPrerequisites.Append(MoveTemp(TaskCompileResult.TaskPrerequisites));
 
-	InNewState.InstanceTaskObjects(Outer
+	InNewState.InstanceTaskObjects(TemplateData
 		, GetStructViews(TemplateData->TaskInstances, InNewState.TaskRange)
 		, TaskCompileResult.TaskInstances
 		, [this](FObjectDuplicationParameters& InParams)->UObject*

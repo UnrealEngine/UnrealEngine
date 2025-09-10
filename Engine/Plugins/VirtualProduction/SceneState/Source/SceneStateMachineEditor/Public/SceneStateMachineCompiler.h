@@ -17,8 +17,8 @@ class USceneStateMachineConduitNode;
 class USceneStateMachineGraph;
 class USceneStateMachineStateNode;
 class USceneStateMachineTransitionNode;
+class USceneStateTemplateData;
 struct FSceneStateMachine;
-struct FSceneStateTemplateData;
 
 namespace UE::SceneState::Editor
 {
@@ -66,11 +66,8 @@ private:
 
 	UObject* DuplicateObject(FObjectDuplicationParameters& InDuplicationParams);
 
-	/** Outer of the all the objects to create here */
-	TObjectPtr<UObject> Outer;
-
 	/** Template data where all the compiled objects will be allocated to */
-	FSceneStateTemplateData* TemplateData;
+	TObjectPtr<USceneStateTemplateData> TemplateData;
 
 	/** Reference Graph that will build out the runtime State Machine object */
 	TObjectPtr<USceneStateMachineGraph> StateMachineGraph;

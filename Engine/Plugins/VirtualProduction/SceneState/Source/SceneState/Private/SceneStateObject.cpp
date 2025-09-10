@@ -6,6 +6,7 @@
 #include "SceneStateEventStream.h"
 #include "SceneStateExecutionContextRegistry.h"
 #include "SceneStateGeneratedClass.h"
+#include "SceneStateLog.h"
 #include "SceneStatePlayer.h"
 #include "SceneStateTemplateData.h"
 
@@ -23,11 +24,6 @@ FString USceneStateObject::GetContextName() const
 		return Player->GetContextName();
 	}
 	return FString();
-}
-
-FConstSharedStruct USceneStateObject::GetSharedTemplateData() const
-{
-	return SharedTemplateData;
 }
 
 UObject* USceneStateObject::GetContextObject() const
@@ -51,22 +47,31 @@ bool USceneStateObject::IsActive() const
 
 void USceneStateObject::Setup()
 {
+	TemplateData = nullptr;
+
 	if (const USceneStateGeneratedClass* GeneratedClass = Cast<USceneStateGeneratedClass>(GetClass()))
 	{
-		SharedTemplateData = GeneratedClass->GetSharedTemplateData();
+		TemplateData = GeneratedClass->GetTemplateData();
 	}
+
+	if (!TemplateData)
+	{
+		UE_LOG(LogSceneState, Error, TEXT("[%s] did not find a valid template data object."), *GetFullName());
+		return;
+	}
+
 	RootExecutionContext.Setup(this);
 }
 
 void USceneStateObject::Enter()
 {
-	if (EventStream)
-	{
-		EventStream->Register();
-	}
-
 	if (const FSceneState* RootState = GetRootState())
 	{
+		if (EventStream)
+		{
+			EventStream->Register();
+		}
+
 		ReceiveEnter();
 		RootState->Enter(RootExecutionContext);
 	}
@@ -94,7 +99,7 @@ void USceneStateObject::Exit()
 		EventStream->Unregister();
 	}
 
-	SharedTemplateData.Reset();
+	TemplateData = nullptr;
 	RootExecutionContext.Reset();
 }
 
@@ -115,13 +120,13 @@ UWorld* USceneStateObject::GetWorld() const
 void USceneStateObject::BeginDestroy()
 {
 	Super::BeginDestroy();
-	SharedTemplateData.Reset();
+	TemplateData = nullptr;
     RootExecutionContext.Reset();
 }
 
 const FSceneState* USceneStateObject::GetRootState() const
 {
-	if (const FSceneStateTemplateData* TemplateData = GetSharedTemplateData().GetPtr<const FSceneStateTemplateData>())
+	if (TemplateData)
 	{
 		return TemplateData->GetRootState();
 	}

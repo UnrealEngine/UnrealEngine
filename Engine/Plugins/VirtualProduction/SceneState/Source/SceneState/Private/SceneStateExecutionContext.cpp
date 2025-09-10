@@ -22,11 +22,6 @@ FSceneStateExecutionContext::~FSceneStateExecutionContext()
 	Reset();
 }
 
-const FSceneStateTemplateData& FSceneStateExecutionContext::GetSharedTemplateData() const
-{
-	return SharedTemplateData.Get<const FSceneStateTemplateData>();
-}
-
 TSharedPtr<const UE::SceneState::FExecutionContextRegistry> FSceneStateExecutionContext::GetContextRegistry() const
 {
 	return ContextRegistryWeak.Pin();
@@ -34,7 +29,7 @@ TSharedPtr<const UE::SceneState::FExecutionContextRegistry> FSceneStateExecution
 
 const FSceneStateBindingCollection& FSceneStateExecutionContext::GetBindingCollection() const
 {
-	return GetSharedTemplateData().BindingCollection;
+	return TemplateData->BindingCollection;
 }
 
 const FString& FSceneStateExecutionContext::GetExecutionContextName() const
@@ -61,7 +56,7 @@ void FSceneStateExecutionContext::Setup(const FSceneStateExecutionContext& InPar
 {
 	const FSetupParams SetupParams
 	{
-		.SharedTemplateData = InParentContext.SharedTemplateData,
+		.TemplateData = InParentContext.TemplateData,
 		.RootObject = InParentContext.GetRootObject(),
 		.ContextObject = InParentContext.GetContextObject(),
 		.EventStream = InParentContext.GetEventStream(),
@@ -80,7 +75,7 @@ void FSceneStateExecutionContext::Setup(TNotNull<USceneStateObject*> InRootState
 {
 	const FSetupParams SetupParams
 	{
-		.SharedTemplateData = InRootState->GetSharedTemplateData(),
+		.TemplateData = InRootState->GetTemplateData(),
 		.RootObject = InRootState,
 		.ContextObject = InRootState->GetContextObject(),
 		.EventStream = InRootState->GetEventStream(),
@@ -94,7 +89,7 @@ void FSceneStateExecutionContext::Setup(const FSetupParams& InParams)
 {
 	Reset();
 
-	SharedTemplateData = InParams.SharedTemplateData;
+	TemplateData = InParams.TemplateData;
 	RootObject = InParams.RootObject;
 	ContextObjectWeak = InParams.ContextObject;
 	EventStreamWeak = InParams.EventStream;
@@ -109,7 +104,7 @@ void FSceneStateExecutionContext::Setup(const FSetupParams& InParams)
 
 void FSceneStateExecutionContext::Reset()
 {
-	SharedTemplateData.Reset();
+	TemplateData = nullptr;
 
 	StateInstances.Reset();
 	StateMachineInstances.Reset();
@@ -217,9 +212,7 @@ void FSceneStateExecutionContext::ForEachTask(const FSceneState& InState, TFunct
 		return;
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-
-	const FInstancedStructContainer& Tasks = TemplateData.Tasks;
+	const FInstancedStructContainer& Tasks = TemplateData->Tasks;
 
 	checkfSlow(Tasks.IsValidIndex(TaskRange.Index) && Tasks.IsValidIndex(TaskRange.GetLastIndex())
 		, TEXT("[Context: %s] State Task Range [%d, %d] is out of bounds! (Total Task Count: %d)")
@@ -248,14 +241,7 @@ void FSceneStateExecutionContext::ForEachTask(const FSceneState& InState, TFunct
 
 TArray<FConstStructView> FSceneStateExecutionContext::GetTemplateTaskInstances(const FSceneState& InState) const
 {
-	const FSceneStateRange TaskRange = InState.GetTaskRange();
-	if (TaskRange.Count == 0)
-	{
-		return {};
-	}
-
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return UE::SceneState::GetConstStructViews(TemplateData.TaskInstances, TaskRange);
+	return UE::SceneState::GetConstStructViews(TemplateData->TaskInstances, InState.GetTaskRange());
 }
 
 TConstArrayView<uint16> FSceneStateExecutionContext::GetTaskPrerequisites(const FSceneStateTask& InTask) const
@@ -266,8 +252,7 @@ TConstArrayView<uint16> FSceneStateExecutionContext::GetTaskPrerequisites(const 
 		return {};
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	const TConstArrayView<uint16> TaskPrerequisitesView = TemplateData.TaskPrerequisites;
+	const TConstArrayView<uint16> TaskPrerequisitesView = TemplateData->TaskPrerequisites;
 
 	checkfSlow(TaskPrerequisitesView.IsValidIndex(TaskPrerequisiteRange.Index) && TaskPrerequisitesView.IsValidIndex(TaskPrerequisiteRange.GetLastIndex())
 		, TEXT("[Context: %s] Task Prerequisite Range [%d, %d] is out of bounds! (Total Prerequisite Count: %d)")
@@ -287,8 +272,7 @@ TConstArrayView<FSceneStateTransition> FSceneStateExecutionContext::GetTransitio
 		return {};
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	const TConstArrayView<FSceneStateTransition> TransitionsView = TemplateData.Transitions;
+	const TConstArrayView<FSceneStateTransition> TransitionsView = TemplateData->Transitions;
 
 	checkfSlow(TransitionsView.IsValidIndex(TransitionRange.Index) && TransitionsView.IsValidIndex(TransitionRange.GetLastIndex())
 		, TEXT("[Context: %s] State Transition Range [%d, %d] is out of bounds! (Total Transition Count: %d)")
@@ -308,8 +292,7 @@ TConstArrayView<FSceneStateTransition> FSceneStateExecutionContext::GetTransitio
 		return {};
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	const TConstArrayView<FSceneStateTransition> TransitionsView = TemplateData.Transitions;
+	const TConstArrayView<FSceneStateTransition> TransitionsView = TemplateData->Transitions;
 
 	checkfSlow(TransitionsView.IsValidIndex(TransitionRange.Index) && TransitionsView.IsValidIndex(TransitionRange.GetLastIndex())
 		, TEXT("[Context: %s] Conduit Transition Range [%d, %d] is out of bounds! (Total Transition Count: %d)")
@@ -323,8 +306,7 @@ TConstArrayView<FSceneStateTransition> FSceneStateExecutionContext::GetTransitio
 
 FInstancedPropertyBag FSceneStateExecutionContext::GetTemplateTransitionParameter(const FSceneStateTransition& InTransition) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return TemplateData.TransitionParameters.FindRef(GetTransitionIndex(TemplateData, InTransition));
+	return TemplateData->TransitionParameters.FindRef(GetTransitionIndex(InTransition));
 }
 
 TConstArrayView<FSceneStateMachine> FSceneStateExecutionContext::GetStateMachines(const FSceneState& InState) const
@@ -335,8 +317,7 @@ TConstArrayView<FSceneStateMachine> FSceneStateExecutionContext::GetStateMachine
 		return {};
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	const TConstArrayView<FSceneStateMachine> StateMachinesView = TemplateData.StateMachines;
+	const TConstArrayView<FSceneStateMachine> StateMachinesView = TemplateData->StateMachines;
 
 	checkfSlow(StateMachinesView.IsValidIndex(StateMachineRange.Index) && StateMachinesView.IsValidIndex(StateMachineRange.GetLastIndex())
 		, TEXT("[Context: %s] State State Machine Range [%d, %d] is out of bounds! (Total State Machine Count: %d)")
@@ -356,8 +337,7 @@ TConstArrayView<FSceneStateEventHandler> FSceneStateExecutionContext::GetEventHa
 		return {};
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	const TConstArrayView<FSceneStateEventHandler> EventHandlersView = TemplateData.EventHandlers;
+	const TConstArrayView<FSceneStateEventHandler> EventHandlersView = TemplateData->EventHandlers;
 
 	checkfSlow(EventHandlersView.IsValidIndex(EventHandlerRange.Index) && EventHandlersView.IsValidIndex(EventHandlerRange.GetLastIndex())
 		, TEXT("[Context: %s] State Event Handler Range [%d, %d] is out of bounds! (Total Event Handler Count: %d)")
@@ -372,10 +352,8 @@ TConstArrayView<FSceneStateEventHandler> FSceneStateExecutionContext::GetEventHa
 #if WITH_EDITOR
 const FSceneStateMetadata* FSceneStateExecutionContext::GetStateMetadata(const FSceneState& InState) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-
-	const uint16 StateIndex = GetStateIndex(TemplateData, InState);
-	const TConstArrayView<FSceneStateMetadata> StateMetadataView = TemplateData.StateMetadata;
+	const uint16 StateIndex = GetStateIndex(InState);
+	const TConstArrayView<FSceneStateMetadata> StateMetadataView = TemplateData->StateMetadata;
 
 	if (!StateMetadataView.IsValidIndex(StateIndex))
 	{
@@ -393,12 +371,12 @@ const FSceneStateMetadata* FSceneStateExecutionContext::GetStateMetadata(const F
 
 const FSceneStateMachine* FSceneStateExecutionContext::GetStateMachine(const FGuid& InStateMachineId) const
 {
-	return GetSharedTemplateData().FindStateMachine(InStateMachineId);
+	return TemplateData->FindStateMachine(InStateMachineId);
 }
 
 const FSceneStateMachine* FSceneStateExecutionContext::GetStateMachine(uint16 InAbsoluteIndex) const
 {
-	const TConstArrayView<FSceneStateMachine> StateMachinesView = GetSharedTemplateData().StateMachines;
+	const TConstArrayView<FSceneStateMachine> StateMachinesView = TemplateData->StateMachines;
 
 	checkfSlow(StateMachinesView.IsValidIndex(InAbsoluteIndex)
 		, TEXT("[Context: %s] Absolute Index %d is out of bounds! (Total State Machine Count: %d)")
@@ -429,7 +407,7 @@ const FSceneState* FSceneStateExecutionContext::GetActiveState(const FSceneState
 
 const FSceneState* FSceneStateExecutionContext::GetState(uint16 InAbsoluteIndex) const
 {
-	const TConstArrayView<FSceneState> StatesView = GetSharedTemplateData().States;
+	const TConstArrayView<FSceneState> StatesView = TemplateData->States;
 
 	checkfSlow(StatesView.IsValidIndex(InAbsoluteIndex)
 		, TEXT("[Context: %s] Absolute Index %d is out of bounds! (Total State Count: %d)")
@@ -442,7 +420,7 @@ const FSceneState* FSceneStateExecutionContext::GetState(uint16 InAbsoluteIndex)
 
 const FSceneStateEventHandler* FSceneStateExecutionContext::GetEventHandler(uint16 InAbsoluteIndex) const
 {
-	const TConstArrayView<FSceneStateEventHandler> EventHandlers = GetSharedTemplateData().EventHandlers;
+	const TConstArrayView<FSceneStateEventHandler> EventHandlers = TemplateData->EventHandlers;
 
 	checkfSlow(EventHandlers.IsValidIndex(InAbsoluteIndex)
 		, TEXT("[Context: %s] Absolute Index %d is out of bounds! (Total Event Handlers Count: %d)")
@@ -461,7 +439,7 @@ const FSceneState* FSceneStateExecutionContext::GetState(const FSceneStateMachin
 		return nullptr;
 	}
 
-	const TConstArrayView<FSceneState> StatesView = GetSharedTemplateData().States;
+	const TConstArrayView<FSceneState> StatesView = TemplateData->States;
 
 	const uint16 AbsoluteIndex = StateRange.Index + InRelativeIndex;
 
@@ -484,7 +462,7 @@ const FSceneStateConduit* FSceneStateExecutionContext::GetConduit(const FSceneSt
 		return nullptr;
 	}
 
-	const TConstArrayView<FSceneStateConduit> ConduitsView = GetSharedTemplateData().Conduits;
+	const TConstArrayView<FSceneStateConduit> ConduitsView = TemplateData->Conduits;
 
 	const uint16 AbsoluteIndex = ConduitRange.Index + InRelativeIndex;
 
@@ -501,8 +479,7 @@ const FSceneStateConduit* FSceneStateExecutionContext::GetConduit(const FSceneSt
 
 FSceneStateInstance* FSceneStateExecutionContext::FindOrAddStateInstance(const FSceneState& InState) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return &StateInstances.FindOrAdd(GetStateIndex(TemplateData, InState));
+	return &StateInstances.FindOrAdd(GetStateIndex(InState));
 }
 
 FSceneStateInstance* FSceneStateExecutionContext::FindStateInstance(uint16 InAbsoluteIndex) const
@@ -512,22 +489,19 @@ FSceneStateInstance* FSceneStateExecutionContext::FindStateInstance(uint16 InAbs
 
 FSceneStateInstance* FSceneStateExecutionContext::FindStateInstance(const FSceneState& InState) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return FindStateInstance(GetStateIndex(TemplateData, InState));
+	return FindStateInstance(GetStateIndex(InState));
 }
 
 void FSceneStateExecutionContext::RemoveStateInstance(const FSceneState& InState) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	StateInstances.Remove(GetStateIndex(TemplateData, InState));
+	StateInstances.Remove(GetStateIndex(InState));
 }
 
 FConstStructView FSceneStateExecutionContext::FindTask(uint16 InAbsoluteIndex) const
 {
-	const FInstancedStructContainer& Tasks = GetSharedTemplateData().Tasks;
-	if (Tasks.IsValidIndex(InAbsoluteIndex))
+	if (TemplateData->Tasks.IsValidIndex(InAbsoluteIndex))
 	{
-		return Tasks[InAbsoluteIndex];
+		return TemplateData->Tasks[InAbsoluteIndex];
 	}
 	return {};
 }
@@ -535,14 +509,12 @@ FConstStructView FSceneStateExecutionContext::FindTask(uint16 InAbsoluteIndex) c
 FInstancedStructContainer* FSceneStateExecutionContext::FindOrAddTaskInstanceContainer(const FSceneState& InState) const
 {
 	// Note: task instance containers are allocated per state
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return &TaskInstanceContainers.FindOrAdd(GetStateIndex(TemplateData, InState));
+	return &TaskInstanceContainers.FindOrAdd(GetStateIndex(InState));
 }
 
 FInstancedStructContainer* FSceneStateExecutionContext::FindTaskInstanceContainer(const FSceneState& InState) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return FindTaskInstanceContainer(GetStateIndex(TemplateData, InState));
+	return FindTaskInstanceContainer(GetStateIndex(InState));
 }
 
 FInstancedStructContainer* FSceneStateExecutionContext::FindTaskInstanceContainer(uint16 InAbsoluteIndex) const
@@ -552,9 +524,7 @@ FInstancedStructContainer* FSceneStateExecutionContext::FindTaskInstanceContaine
 
 FStructView FSceneStateExecutionContext::FindTaskInstance(uint16 InAbsoluteIndex) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-
-	const FInstancedStructContainer& Tasks = TemplateData.Tasks;
+	const FInstancedStructContainer& Tasks = TemplateData->Tasks;
 	if (!Tasks.IsValidIndex(InAbsoluteIndex))
 	{
 		return {};
@@ -570,7 +540,7 @@ FStructView FSceneStateExecutionContext::FindTaskInstance(uint16 InAbsoluteIndex
 		return {};
 	}
 
-	const TConstArrayView<FSceneState> StatesView = TemplateData.States;
+	const TConstArrayView<FSceneState> StatesView = TemplateData->States;
 
 	checkf(StatesView.IsValidIndex(StateIndex)
 		, TEXT("[Context: %s] Task Parent State Index %d is out of bounds! (Total State Count: %d)")
@@ -591,14 +561,12 @@ FStructView FSceneStateExecutionContext::FindTaskInstance(uint16 InAbsoluteIndex
 
 void FSceneStateExecutionContext::RemoveTaskInstanceContainer(const FSceneState& InState) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	TaskInstanceContainers.Remove(GetStateIndex(TemplateData, InState));
+	TaskInstanceContainers.Remove(GetStateIndex(InState));
 }
 
 FSceneStateMachineInstance* FSceneStateExecutionContext::FindOrAddStateMachineInstance(const FSceneStateMachine& InStateMachine) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return &StateMachineInstances.FindOrAdd(GetStateMachineIndex(TemplateData, InStateMachine));
+	return &StateMachineInstances.FindOrAdd(GetStateMachineIndex(InStateMachine));
 }
 
 FSceneStateMachineInstance* FSceneStateExecutionContext::FindStateMachineInstance(uint16 InAbsoluteIndex) const
@@ -608,20 +576,17 @@ FSceneStateMachineInstance* FSceneStateExecutionContext::FindStateMachineInstanc
 
 FSceneStateMachineInstance* FSceneStateExecutionContext::FindStateMachineInstance(const FSceneStateMachine& InStateMachine) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return FindStateMachineInstance(GetStateMachineIndex(TemplateData, InStateMachine));
+	return FindStateMachineInstance(GetStateMachineIndex(InStateMachine));
 }
 
 void FSceneStateExecutionContext::RemoveStateMachineInstance(const FSceneStateMachine& InStateMachine) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	StateMachineInstances.Remove(GetStateMachineIndex(TemplateData, InStateMachine));
+	StateMachineInstances.Remove(GetStateMachineIndex(InStateMachine));
 }
 
 FSceneStateTransitionInstance* FSceneStateExecutionContext::FindOrAddTransitionInstance(const FSceneStateTransition& InTransition) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return &TransitionInstances.FindOrAdd(GetTransitionIndex(TemplateData, InTransition));
+	return &TransitionInstances.FindOrAdd(GetTransitionIndex(InTransition));
 }
 
 FSceneStateTransitionInstance* FSceneStateExecutionContext::FindTransitionInstance(uint16 InAbsoluteIndex) const
@@ -631,26 +596,22 @@ FSceneStateTransitionInstance* FSceneStateExecutionContext::FindTransitionInstan
 
 FSceneStateTransitionInstance* FSceneStateExecutionContext::FindTransitionInstance(const FSceneStateTransition& InTransition) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return FindTransitionInstance(GetTransitionIndex(TemplateData, InTransition));
+	return FindTransitionInstance(GetTransitionIndex(InTransition));
 }
 
 void FSceneStateExecutionContext::RemoveTransitionInstance(const FSceneStateTransition& InTransition) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	TransitionInstances.Remove(GetTransitionIndex(TemplateData, InTransition));
+	TransitionInstances.Remove(GetTransitionIndex(InTransition));
 }
 
 FSceneStateConduitInstance* FSceneStateExecutionContext::FindOrAddConduitInstance(const FSceneStateConduit& InConduit) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	return &ConduitInstances.FindOrAdd(GetConduitIndex(TemplateData, InConduit));
+	return &ConduitInstances.FindOrAdd(GetConduitIndex(InConduit));
 }
 
 void FSceneStateExecutionContext::RemoveConduitInstance(const FSceneStateConduit& InConduit) const
 {
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-	ConduitInstances.Remove(GetConduitIndex(TemplateData, InConduit));
+	ConduitInstances.Remove(GetConduitIndex(InConduit));	
 }
 
 bool FSceneStateExecutionContext::SetupFunctionInstances(FPropertyBindingIndex16 InBindingsBatch) const
@@ -661,9 +622,7 @@ bool FSceneStateExecutionContext::SetupFunctionInstances(FPropertyBindingIndex16
 		return false;
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-
-	const FPropertyBindingCopyInfoBatch& CopyInfoBatch = TemplateData.BindingCollection.GetBatch(InBindingsBatch);
+	const FPropertyBindingCopyInfoBatch& CopyInfoBatch = TemplateData->BindingCollection.GetBatch(InBindingsBatch);
 
 	if (!UE::SceneState::IsValidRange(CopyInfoBatch.PropertyFunctionsBegin, CopyInfoBatch.PropertyFunctionsEnd))
 	{
@@ -681,7 +640,7 @@ bool FSceneStateExecutionContext::SetupFunctionInstances(FPropertyBindingIndex16
 
 		for (uint16 FunctionIndex = FunctionInstanceBatch.FunctionRange.Index; FunctionIndex <= FunctionInstanceBatch.FunctionRange.GetLastIndex(); ++FunctionIndex)
 		{
-			TemplateFunctionInstances.Add(TemplateData.FunctionInstances[FunctionIndex]);
+			TemplateFunctionInstances.Add(TemplateData->FunctionInstances[FunctionIndex]);
 		}
 
 		FunctionInstanceBatch.FunctionInstances.Append(TemplateFunctionInstances);
@@ -697,7 +656,7 @@ bool FSceneStateExecutionContext::SetupFunctionInstances(FPropertyBindingIndex16
 	// Set up these functions as they could be bound to other functions
 	for (uint16 FunctionIndex = FunctionInstanceBatch.FunctionRange.Index; FunctionIndex <= FunctionInstanceBatch.FunctionRange.GetLastIndex(); ++FunctionIndex)
 	{
-		if (const FSceneStateFunction* Function = TemplateData.Functions[FunctionIndex].GetPtr<const FSceneStateFunction>())
+		if (const FSceneStateFunction* Function = TemplateData->Functions[FunctionIndex].GetPtr<const FSceneStateFunction>())
 		{
 			Function->Setup(*this);
 		}
@@ -723,12 +682,10 @@ void FSceneStateExecutionContext::RemoveFunctionInstances(FPropertyBindingIndex1
 		return;
 	}
 
-	const FSceneStateTemplateData& TemplateData = GetSharedTemplateData();
-
 	// Clean up the functions used resources (e.g. other function instance data)
 	for (uint16 FunctionIndex = FunctionRange.Index; FunctionIndex <= FunctionRange.GetLastIndex(); ++FunctionIndex)
 	{
-		if (const FSceneStateFunction* Function = TemplateData.Functions[FunctionIndex].GetPtr<const FSceneStateFunction>())
+		if (const FSceneStateFunction* Function = TemplateData->Functions[FunctionIndex].GetPtr<const FSceneStateFunction>())
 		{
 			Function->Cleanup(*this);
 		}
@@ -744,7 +701,7 @@ void FSceneStateExecutionContext::RemoveFunctionInstances(FPropertyBindingIndex1
 
 FConstStructView FSceneStateExecutionContext::FindFunction(uint16 InAbsoluteIndex) const
 {
-	const FInstancedStructContainer& Functions = GetSharedTemplateData().Functions;
+	const FInstancedStructContainer& Functions = TemplateData->Functions;
 	if (Functions.IsValidIndex(InAbsoluteIndex))
 	{
 		return Functions[InAbsoluteIndex];
@@ -766,33 +723,33 @@ const FSceneStateExecutionContext* FSceneStateExecutionContext::FindParentContex
 	return nullptr;
 }
 
-uint16 FSceneStateExecutionContext::GetStateIndex(const FSceneStateTemplateData& InTemplateData, const FSceneState& InState) const
+uint16 FSceneStateExecutionContext::GetStateIndex(const FSceneState& InState) const
 {
-	TConstArrayView<FSceneState> StatesView = GetSharedTemplateData().States;
+	TConstArrayView<FSceneState> StatesView = TemplateData->States;
 	const int32 Index = static_cast<int32>(&InState - StatesView.GetData());
 	checkSlow(StatesView.IsValidIndex(Index) && Index >= 0 && Index <= TNumericLimits<uint16>::Max());
 	return static_cast<uint16>(Index);
 }
 
-uint16 FSceneStateExecutionContext::GetStateMachineIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateMachine& InStateMachine) const
+uint16 FSceneStateExecutionContext::GetStateMachineIndex(const FSceneStateMachine& InStateMachine) const
 {
-	TConstArrayView<FSceneStateMachine> StateMachinesView = InTemplateData.StateMachines;
+	TConstArrayView<FSceneStateMachine> StateMachinesView = TemplateData->StateMachines;
 	const int32 Index = static_cast<int32>(&InStateMachine - StateMachinesView.GetData());
 	checkSlow(StateMachinesView.IsValidIndex(Index) && Index >= 0 && Index <= TNumericLimits<uint16>::Max());
 	return static_cast<uint16>(Index);
 }
 
-uint16 FSceneStateExecutionContext::GetTransitionIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateTransition& InTransition) const
+uint16 FSceneStateExecutionContext::GetTransitionIndex(const FSceneStateTransition& InTransition) const
 {
-	TConstArrayView<FSceneStateTransition> TransitionsView = InTemplateData.Transitions;
+	TConstArrayView<FSceneStateTransition> TransitionsView = TemplateData->Transitions;
 	const int32 Index = static_cast<int32>(&InTransition - TransitionsView.GetData());
 	checkSlow(TransitionsView.IsValidIndex(Index) && Index >= 0 && Index <= TNumericLimits<uint16>::Max());
 	return static_cast<uint16>(Index);
 }
 
-uint16 FSceneStateExecutionContext::GetConduitIndex(const FSceneStateTemplateData& InTemplateData, const FSceneStateConduit& InConduit) const
+uint16 FSceneStateExecutionContext::GetConduitIndex(const FSceneStateConduit& InConduit) const
 {
-	TConstArrayView<FSceneStateConduit> ConduitsView = InTemplateData.Conduits;
+	TConstArrayView<FSceneStateConduit> ConduitsView = TemplateData->Conduits;
 	const int32 Index = static_cast<int32>(&InConduit - ConduitsView.GetData());
 	checkSlow(ConduitsView.IsValidIndex(Index) && Index >= 0 && Index <= TNumericLimits<uint16>::Max());
 	return static_cast<uint16>(Index);

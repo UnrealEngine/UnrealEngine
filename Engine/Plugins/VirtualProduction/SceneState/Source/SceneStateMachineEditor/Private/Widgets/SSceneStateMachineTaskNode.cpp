@@ -190,7 +190,7 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 		return;
 	}
 
-	const FSceneStateTemplateData* TemplateData = RootState->GetSharedTemplateData().GetPtr<const FSceneStateTemplateData>();
+	const USceneStateTemplateData* TemplateData = RootState->GetTemplateData();
 	if (!TemplateData)
 	{
 		return;

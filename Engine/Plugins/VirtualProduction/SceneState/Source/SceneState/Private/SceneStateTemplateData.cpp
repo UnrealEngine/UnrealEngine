@@ -11,12 +11,7 @@
 #include "Tasks/SceneStateTaskBindingExtension.h"
 #include "Tasks/SceneStateTaskInstance.h"
 
-FSceneStateTemplateData::FSceneStateTemplateData(TNotNull<const UClass*> InOwnerClass)
-	: OwnerClass(InOwnerClass)
-{
-}
-
-const FSceneState* FSceneStateTemplateData::GetRootState() const
+const FSceneState* USceneStateTemplateData::GetRootState() const
 {
 	if (States.IsValidIndex(RootStateIndex))
 	{
@@ -25,7 +20,7 @@ const FSceneState* FSceneStateTemplateData::GetRootState() const
 	return nullptr;
 }
 
-const FSceneStateMachine* FSceneStateTemplateData::FindStateMachine(const FGuid& InStateMachineId) const
+const FSceneStateMachine* USceneStateTemplateData::FindStateMachine(const FGuid& InStateMachineId) const
 {
 	const uint16* StateMachineIndex = StateMachineIdToIndex.Find(InStateMachineId);
 	if (StateMachineIndex && StateMachines.IsValidIndex(*StateMachineIndex))
@@ -35,7 +30,7 @@ const FSceneStateMachine* FSceneStateTemplateData::FindStateMachine(const FGuid&
 	return nullptr;
 }
 
-const UStruct* FSceneStateTemplateData::FindDataStruct(const FSceneStateBindingDataHandle& InDataHandle)
+const UStruct* USceneStateTemplateData::FindDataStruct(const UClass* InOwnerClass, const FSceneStateBindingDataHandle& InDataHandle)
 {
 	const uint16 DataIndex = InDataHandle.GetDataIndex();
 	const uint16 DataSubIndex = InDataHandle.GetDataSubIndex();
@@ -51,7 +46,7 @@ const UStruct* FSceneStateTemplateData::FindDataStruct(const FSceneStateBindingD
 	switch (DataType)
 	{
 	case ESceneStateDataType::Root:
-		return OwnerClass;
+		return InOwnerClass;
 
 	case ESceneStateDataType::Task:
 		return TaskInstances[DataIndex].GetScriptStruct();
@@ -86,14 +81,14 @@ const UStruct* FSceneStateTemplateData::FindDataStruct(const FSceneStateBindingD
 	return nullptr;
 }
 
-void FSceneStateTemplateData::ResolveBindings()
+void USceneStateTemplateData::ResolveBindings(const UClass* InOwnerClass)
 {
 	UE::SceneState::PatchBindingCollection(
 		{
 			.BindingCollection = BindingCollection,
-			.FindDataStructFunctor = [this](const FSceneStateBindingDataHandle& InDataHandle)->const UStruct*
+			.FindDataStructFunctor = [This=this, InOwnerClass](const FSceneStateBindingDataHandle& InDataHandle)->const UStruct*
 			{
-				return FindDataStruct(InDataHandle);
+				return This->FindDataStruct(InOwnerClass, InDataHandle);
 			}
 		});
 
@@ -104,13 +99,13 @@ void FSceneStateTemplateData::ResolveBindings()
 	}
 }
 
-void FSceneStateTemplateData::Link()
+void USceneStateTemplateData::Link(const UClass* InOwnerClass)
 {
 	for (TEnumerateRef<FSceneStateTransition> Transition : EnumerateRange(Transitions))
 	{
 		if (TransitionLinks.IsValidIndex(Transition.GetIndex()))
 		{
-			Transition->Link(TransitionLinks[Transition.GetIndex()], OwnerClass);
+			Transition->Link(TransitionLinks[Transition.GetIndex()], InOwnerClass);
 		}
 	}
 
@@ -118,12 +113,12 @@ void FSceneStateTemplateData::Link()
 	{
 		if (ConduitLinks.IsValidIndex(Conduit.GetIndex()))
 		{
-			Conduit->Link(ConduitLinks[Conduit.GetIndex()], OwnerClass);
+			Conduit->Link(ConduitLinks[Conduit.GetIndex()], InOwnerClass);
 		}
 	}
 }
 
-void FSceneStateTemplateData::Reset()
+void USceneStateTemplateData::Reset()
 {
 	Tasks.Reset();
 	TaskPrerequisites.Reset();
@@ -153,7 +148,7 @@ void FSceneStateTemplateData::Reset()
 }
 
 #if WITH_EDITOR
-const FSceneState* FSceneStateTemplateData::FindStateFromNode(FObjectKey InStateNode) const
+const FSceneState* USceneStateTemplateData::FindStateFromNode(FObjectKey InStateNode) const
 {
 	const uint16* StateIndex = StateNodeToIndex.Find(InStateNode);
 	if (StateIndex && States.IsValidIndex(*StateIndex))
@@ -163,7 +158,7 @@ const FSceneState* FSceneStateTemplateData::FindStateFromNode(FObjectKey InState
 	return nullptr;
 }
 
-const FSceneStateTask* FSceneStateTemplateData::FindTaskFromNode(FObjectKey InTaskNode) const
+const FSceneStateTask* USceneStateTemplateData::FindTaskFromNode(FObjectKey InTaskNode) const
 {
 	const uint16* TaskIndex = TaskNodeToIndex.Find(InTaskNode);
 	if (TaskIndex && Tasks.IsValidIndex(*TaskIndex))
@@ -173,7 +168,7 @@ const FSceneStateTask* FSceneStateTemplateData::FindTaskFromNode(FObjectKey InTa
 	return nullptr;
 }
 
-void FSceneStateTemplateData::ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
+void USceneStateTemplateData::ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 	, FObjectKey InStateNode
 	, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const
 {
@@ -193,7 +188,7 @@ void FSceneStateTemplateData::ForEachStateInstance(const TSharedRef<UE::SceneSta
 		});
 }
 
-void FSceneStateTemplateData::ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry, FObjectKey InTaskNode, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const
+void USceneStateTemplateData::ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry, FObjectKey InTaskNode, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const
 {
 	const uint16* TaskIndex = TaskNodeToIndex.Find(InTaskNode);
 	if (!TaskIndex)
@@ -211,7 +206,7 @@ void FSceneStateTemplateData::ForEachTaskInstance(const TSharedRef<UE::SceneStat
 		});
 }
 
-void FSceneStateTemplateData::OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReplacementMap)
+void USceneStateTemplateData::OnObjectsReinstanced(const UClass* InOwnerClass, const TMap<UObject*, UObject*>& InReplacementMap)
 {
 	TSet<const UStruct*> Structs;
 	Structs.Reserve(InReplacementMap.Num());
@@ -222,7 +217,7 @@ void FSceneStateTemplateData::OnObjectsReinstanced(const TMap<UObject*, UObject*
 	{
 		if (const UObject* Replacement = Pair.Value)
 		{
-			if (Replacement->IsIn(OwnerClass))
+			if (Replacement->IsIn(InOwnerClass))
 			{
 				bRequiresResolve = true;
 				break;
@@ -233,18 +228,18 @@ void FSceneStateTemplateData::OnObjectsReinstanced(const TMap<UObject*, UObject*
 
 	if (bRequiresResolve || BindingCollection.ContainsAnyStruct(Structs))
 	{
-		ResolveBindings();
+		ResolveBindings(InOwnerClass);
 	}
 }
 
-void FSceneStateTemplateData::OnStructsReinstanced(const UUserDefinedStruct& InStruct)
+void USceneStateTemplateData::OnStructsReinstanced(const UClass* InOwnerClass, const UUserDefinedStruct& InStruct)
 {
 	TSet<const UStruct*> Structs;
 	Structs.Add(&InStruct);
 
 	if (BindingCollection.ContainsAnyStruct(Structs))
 	{
-		ResolveBindings();
+		ResolveBindings(InOwnerClass);
 	}
 }
 #endif
