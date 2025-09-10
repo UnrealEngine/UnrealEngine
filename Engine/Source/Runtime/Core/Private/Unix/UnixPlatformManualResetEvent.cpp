@@ -16,7 +16,7 @@ namespace UE::HAL::Private
 
 inline static const struct timespec* SecondsToTimeSpec(double Seconds, struct timespec& OutTime)
 {
-	if (Seconds != std::numeric_limits<float>::infinity())
+	if (Seconds != std::numeric_limits<double>::infinity())
 	{
 		const double TotalSec = Seconds >= 0.0 ? Seconds : 0.0;
 		int32 Sec = int32(TotalSec);
