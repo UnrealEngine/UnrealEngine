@@ -262,6 +262,7 @@ bool FPCGDataTypeInfoPolygon2D::SupportsConversionTo(const FPCGDataTypeIdentifie
 
 void UPCGPolygon2DData::Serialize(FArchive& InArchive)
 {
+	LLM_SCOPE_BYTAG(PCG);
 	Super::Serialize(InArchive);
 
 	InArchive.UsingCustomVersion(FPCGCustomVersion::GUID);

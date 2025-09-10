@@ -335,6 +335,7 @@ void UPCGMetadata::SetupDomainsFromPCGDataType(const TSubclassOf<UPCGData>& PCGD
 
 void UPCGMetadata::Serialize(FArchive& InArchive)
 {
+	LLM_SCOPE_BYTAG(PCG);
 	Super::Serialize(InArchive);
 
 	InArchive.UsingCustomVersion(FPCGCustomVersion::GUID);

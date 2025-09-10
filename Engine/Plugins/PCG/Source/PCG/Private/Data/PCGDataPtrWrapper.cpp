@@ -115,6 +115,8 @@ void FPCGDataPtrWrapper::DecRefCount()
 
 bool FPCGDataPtrWrapper::Serialize(FArchive& Ar)
 {
+	LLM_SCOPE_BYTAG(PCG);
+
 	TWeakObjectPtr<const UPCGData> WeakDataBeforeSerialization = WeakData;
 	Ar << Data;
 
