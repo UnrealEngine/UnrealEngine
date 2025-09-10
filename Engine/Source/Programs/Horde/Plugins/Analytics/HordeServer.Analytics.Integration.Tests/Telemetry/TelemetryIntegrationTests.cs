@@ -3,13 +3,25 @@
 using System.Collections;
 using System.Reflection;
 using EpicGames.Core;
+using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
+using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Projects;
+using EpicGames.Horde.Streams;
 using EpicGames.Horde.Telemetry;
+using HordeCommon;
 using HordeServer.Analytics.Tests;
 using HordeServer.Issues;
+using HordeServer.Jobs;
+using HordeServer.Logs;
+using HordeServer.Projects;
+using HordeServer.Server;
+using HordeServer.Streams;
 using HordeServer.Telemetry;
 using HordeServer.Telemetry.Metrics;
+using HordeServer.Tests;
 using HordeServer.Tests.Issues;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -91,11 +103,10 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 	}
 
 	/// <summary>
-	/// Test class used to test the integration of <see cref="AnalyticsPlugin"/> with various other upstream systems.
+	/// Test class used to test the integration of <see cref="AnalyticsPlugin"/> with the Issue system.
 	/// </summary>
-	/// <remarks><see cref="BuildPlugin"/> represents the current upstream integration.</remarks>
 	[TestClass]
-	public class TelemetryIntegrationTests : AbstractIssueServiceTests
+	public class IssueTelemetryIntegrationTests : AbstractIssueServiceTests
 	{
 		#region -- Test Constants --
 
@@ -210,5 +221,100 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 		}
 
 		#endregion -- Test Cases --
+	}
+
+	/// <summary>
+	/// Test class used to test the integration of <see cref="AnalyticsPlugin"/> with the Job system.
+	/// </summary>
+	[TestClass]
+	public class JobTelemetryIntegrationTests : BuildTestSetup
+	{
+		#region -- Test Constants --
+
+		const string EventNameKeyStr = "EventName";
+
+		#endregion -- Test Constants -- 
+
+		protected override void ConfigureServices(IServiceCollection services)
+		{
+			base.ConfigureServices(services);
+
+			services.AddSingleton<TestTelemetryWriter>();
+			services.AddSingleton<ITelemetryWriter>(sp => sp.GetRequiredService<TestTelemetryWriter>());
+		}
+
+		[TestMethod]
+		public async Task TestJobSummaryEmissionAsync()
+		{
+			// Configure the metric
+			TelemetryStoreConfig telemetryStoreConfig = new TelemetryStoreConfig();
+			telemetryStoreConfig.Id = TelemetryStoreId.Default;
+			AnalyticsConfig analyticsConfig = new AnalyticsConfig();
+			analyticsConfig.Stores.Add(telemetryStoreConfig);
+
+			// Setup Project, Stream, Template
+			ProjectId projectId = new ProjectId("ue5");
+			StreamId streamId = new StreamId("ue5-main");
+			TemplateId templateRefId1 = new TemplateId("template1");
+			TemplateId templateRefId2 = new TemplateId("template2");
+
+			StreamConfig streamConfig = new StreamConfig { Id = streamId };
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId1, Name = "Test Template" });
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { templateRefId1, templateRefId2 } });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = projectId };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
+
+			await SetConfigAsync(globalConfig);
+
+			buildConfig.GetStream(streamId).TelemetryStoreId = TelemetryStoreId.Default;
+
+			// Initialize the test telemetry writer
+			TestTelemetryWriter concreteTelemetryWriter = ServiceProvider.GetRequiredService<TestTelemetryWriter>();
+
+			// Validate our preconditions
+			Assert.IsNotNull(concreteTelemetryWriter);
+			Assert.IsTrue(!concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+
+			{
+				CreateJobOptions options = new CreateJobOptions();
+				options.PreflightCommitId = CommitId.FromPerforceChange(999);
+
+				ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+
+				IGraph graph = await GraphCollection.AddAsync(template);
+
+				IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId1, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+
+				FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+
+				await clock.AdvanceAsync(TimeSpan.FromSeconds(60.0));
+
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+			}
+
+			// Validate we have received a telemetry event.
+			Assert.IsTrue(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+
+			// Verify presence of job summary telemetry
+			IList<Tuple<TelemetryRecordMeta?, Hashtable>> actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
+			Assert.IsTrue(actualTelemetryPayloads.Any(x => (x.Item2[EventNameKeyStr] as string) == JobSummaryTelemetry.DefaultEventName));
+
+			// Assert we actually have the expected telemetry type.
+			Hashtable actualStateJobSummaryPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobSummaryTelemetry.DefaultEventName).First().Item2;
+			JobSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobSummaryTelemetry>();
+			Assert.IsNotNull(actualJobSummaryTelemetry);
+		}
 	}
 }
