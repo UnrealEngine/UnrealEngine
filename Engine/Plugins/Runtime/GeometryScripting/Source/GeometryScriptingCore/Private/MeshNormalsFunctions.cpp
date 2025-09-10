@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/MeshTangents.h"
+#include "DynamicMeshMikkTWrapper.h"
 #include "DynamicMeshEditor.h" // for sharp edge creation/deletion via overlay seam methods
 #include "Operations/RepairOrientation.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
@@ -470,6 +471,29 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::ComputeTangents(
 		if (EditMesh.Attributes()->HasTangentSpace() == false)
 		{
 			EditMesh.Attributes()->EnableTangents();
+		}
+
+		if (Options.Type == EGeometryScriptTangentTypes::StandardMikkT)
+		{
+			if (DynamicMeshMikkTWrapper::IsSupported())
+			{
+				FMeshTangentsd Tangents(&EditMesh);
+				if (DynamicMeshMikkTWrapper::ComputeTangents(Tangents, Options.UVLayer))
+				{
+					Tangents.CopyToOverlays(EditMesh);
+				}
+				else
+				{
+					UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("ComputeTangents_MikkTFailed", "ComputeTangents: Standard MikkT failed to compute a result"));
+				}
+				return;
+			}
+			else
+			{
+				UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeTangents_StandardMikkTEditorOnly", "ComputeTangents: Standard MikkT not supported by current platform; falling back to Fast MikkT."));
+				Options.Type = EGeometryScriptTangentTypes::FastMikkT;
+				// continue through below to compute FastMikkT
+			}
 		}
 
 		FComputeTangentsOptions TangentOptions;

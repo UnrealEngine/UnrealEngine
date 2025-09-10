@@ -106,6 +106,11 @@ public:
 
 	const TArray<int32>& GetDegenerateTris() const { return AllDegenerateTris; }
 
+	// Get the target mesh
+	const FDynamicMesh3* GetMesh() const
+	{
+		return Mesh; 
+	}
 
 	//
 	// Per-Triangle-Vertex Tangents

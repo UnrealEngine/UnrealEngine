@@ -17,7 +17,7 @@ public class ModelingOperatorsEditorOnly : ModuleRules
 				"GeometryCore",
 				"DynamicMesh",
 				"MeshConversion",
-				"GeometryAlgorithms", // required for constrained Delaunay triangulation
+				"GeometryAlgorithms", // required for constrained Delaunay triangulation, and MikkT
 				"MeshUtilitiesCommon", // required by uvlayoutop
 				// ... add other public dependencies that you statically link with here ...
 			}
