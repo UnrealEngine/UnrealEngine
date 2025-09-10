@@ -8,7 +8,7 @@
 #include "PCGSettingsWithDynamicInputs.h"
 #include "Metadata/PCGDefaultValueInterface.h"
 
-#include "PCGEditorGraphNodeBase.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 #include "PCGEditorStyle.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Pins/SPCGEditorGraphPinBool.h"
@@ -19,7 +19,7 @@
 
 #include "GraphEditorSettings.h"
 #include "IDocumentation.h"
-#include "PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNode.h"
 #include "SCommentBubble.h"
 #include "SGraphPin.h"
 #include "SPinTypeSelector.h"

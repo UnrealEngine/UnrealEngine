@@ -12,7 +12,7 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
-#include "PCGEditor/Private/Nodes/PCGEditorGraphNodeBase.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Widgets/SPVCreateDialog.h"
 #include "Widgets/SPVExportSelectionDialog.h"
 
@@ -261,11 +261,7 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 	if (!InNewSelection.IsEmpty())
 	{
 		const UPCGEditorGraphNodeBase* Node = Cast<UPCGEditorGraphNodeBase>(*InNewSelection.CreateConstIterator());
-		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(UPCGEditorGraphNodeBase::StaticClass()->FindPropertyByName(TEXT("PCGNode")));
-		if (Node && ObjectProperty)
-		{
-			PCGNode = Cast<UPCGNode>(ObjectProperty->GetObjectPropertyValue_InContainer(Node));
-		}
+		PCGNode = Node->GetPCGNode();
 	}
 
 	UpdateCollectionSpreadSheet(PCGNode);

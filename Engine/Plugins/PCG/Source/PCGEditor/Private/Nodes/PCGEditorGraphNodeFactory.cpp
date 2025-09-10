@@ -2,8 +2,8 @@
 
 #include "PCGEditorGraphNodeFactory.h"
 
-#include "PCGEditorGraphNodeBase.h"
 #include "SPCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 
 TSharedPtr<SGraphNode> FPCGEditorGraphNodeFactory::CreateNode(UEdGraphNode* InNode) const
 {
