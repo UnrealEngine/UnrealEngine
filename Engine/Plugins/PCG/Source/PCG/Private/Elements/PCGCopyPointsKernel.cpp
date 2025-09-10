@@ -39,7 +39,7 @@ bool UPCGCopyPointsKernel::IsKernelDataValid(FPCGContext* InContext) const
 	return PCGCopyPointsKernel::IsKernelDataValid(this, static_cast<FPCGComputeGraphContext*>(InContext));
 }
 
-bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding) const
 {
 	check(InGraph);
 	check(InBinding);
@@ -48,13 +48,13 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 	if (!ensure(KernelParams))
 	{
-		return false;
+		return nullptr;
 	}
 
 	// Code assumes single output pin.
 	if (!ensure(InOutputPinLabel == PCGPinConstants::DefaultOutputLabel))
 	{
-		return false;
+		return nullptr;
 	}
 
 	// A graph split was injected before this kernel. We expect to find selected flags
@@ -94,30 +94,32 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 				{
 					UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
 				}
-				OutDataDesc = {};
-				return true;
+
+				return nullptr;
 			}
 		}
 	}
 
-	FPCGDataCollectionDesc SourcePinDesc;
-	FPCGDataCollectionDesc TargetPinDesc;
-
 	const FPCGKernelPin SourceKernelPin(KernelIndex, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true);
 	const FPCGKernelPin TargetKernelPin(KernelIndex, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true);
 
-	ensure(InBinding->ComputeKernelPinDataDesc(SourceKernelPin, &SourcePinDesc));
-	ensure(InBinding->ComputeKernelPinDataDesc(TargetKernelPin, &TargetPinDesc));
+	const TSharedPtr<const FPCGDataCollectionDesc> SourcePinDesc = InBinding->ComputeKernelPinDataDesc(SourceKernelPin);
+	const TSharedPtr<const FPCGDataCollectionDesc> TargetPinDesc = InBinding->ComputeKernelPinDataDesc(TargetKernelPin);
 
-	FPCGDataCollectionDesc PinDesc;
+	if (!ensure(SourcePinDesc && TargetPinDesc))
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
 	const bool bCopyEachSourceOnEveryTarget = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, bCopyEachSourceOnEveryTarget));
 	const EPCGCopyPointsInheritanceMode ColorInheritance = KernelParams->GetValueEnum<EPCGCopyPointsInheritanceMode>(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, ColorInheritance));
 	const EPCGCopyPointsInheritanceMode SeedInheritance = KernelParams->GetValueEnum<EPCGCopyPointsInheritanceMode>(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, SeedInheritance));
 	const EPCGCopyPointsMetadataInheritanceMode AttributeInheritance = KernelParams->GetValueEnum<EPCGCopyPointsMetadataInheritanceMode>(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, AttributeInheritance));
 	const EPCGCopyPointsTagInheritanceMode TagInheritance = KernelParams->GetValueEnum<EPCGCopyPointsTagInheritanceMode>(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, TagInheritance));
-	const int32 NumSources = SourcePinDesc.DataDescs.Num();
-	const int32 NumTargets = TargetPinDesc.DataDescs.Num();
+	const int32 NumSources = SourcePinDesc->DataDescs.Num();
+	const int32 NumTargets = TargetPinDesc->DataDescs.Num();
 	const int32 NumIterations = bCopyEachSourceOnEveryTarget ? NumSources * NumTargets : FMath::Max(NumSources, NumTargets);
 
 	// Properties that might need to be allocated
@@ -135,10 +137,10 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 			const int32 SourceIndex = bCopyEachSourceOnEveryTarget ? (I / NumTargets) : FMath::Min(I, NumSources - 1);
 			const int32 TargetIndex = bCopyEachSourceOnEveryTarget ? (I % NumTargets) : FMath::Min(I, NumTargets - 1);
 
-			const FPCGDataDesc& SourceDesc = SourcePinDesc.DataDescs[SourceIndex];
-			const FPCGDataDesc& TargetDesc = TargetPinDesc.DataDescs[TargetIndex];
+			const FPCGDataDesc& SourceDesc = SourcePinDesc->DataDescs[SourceIndex];
+			const FPCGDataDesc& TargetDesc = TargetPinDesc->DataDescs[TargetIndex];
 
-			FPCGDataDesc& ResultDataDesc = PinDesc.DataDescs.Emplace_GetRef(EPCGDataType::Point, SourceDesc.GetElementCount() * TargetDesc.GetElementCount());
+			FPCGDataDesc& ResultDataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Point, SourceDesc.GetElementCount() * TargetDesc.GetElementCount());
 
 			if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::SourceFirst)
 			{
@@ -213,13 +215,12 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 		}
 	}
 
-	OutDataDesc = MoveTemp(PinDesc);
-	return true;
+	return OutDataDesc;
 }
 
 int UPCGCopyPointsKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
-	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
+	const TSharedPtr<const FPCGDataCollectionDesc> OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
 	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeTotalElementCount() : 0;
 }
 

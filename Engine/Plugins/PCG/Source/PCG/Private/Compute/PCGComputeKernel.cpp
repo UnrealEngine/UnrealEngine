@@ -169,7 +169,7 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 					// when looking up the pin data description, so only consider InitPins which actually exist.
 					if (Node->GetInputPin(InitPin))
 					{
-						if (const FPCGDataCollectionDesc* InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
+						if (const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
 						{
 							const uint32 InputNumData = InputDesc->DataDescs.Num();
 
@@ -250,7 +250,7 @@ UPCGComputeDataInterface* UPCGComputeKernel::CreateOutputPinDataInterface(const 
 }
 #endif
 
-void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const
+void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, UPCGDataBinding* InBinding, TSharedPtr<FPCGDataCollectionDesc> OutPinDesc) const
 {
 	check(InBinding);
 
@@ -259,7 +259,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 	if (Props.InitializationMode == EPCGPinInitMode::FromInputPins)
 	{
 		TArray<FName> InitPins;
-		TArray<FPCGDataCollectionDesc> InputDescs;
+		TArray<TSharedPtr<const FPCGDataCollectionDesc>> InputDescs;
 
 		for (FName PinToInitFrom : Props.PinsToInititalizeFrom)
 		{
@@ -267,9 +267,10 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			{
 				InitPins.Emplace(PinToInitFrom);
 
-				FPCGDataCollectionDesc& InputDesc = InputDescs.AddDefaulted_GetRef();
 				const FPCGKernelPin KernelPin(KernelIndex, PinToInitFrom, /*bIsInput=*/true);
-				InBinding->ComputeKernelPinDataDesc(KernelPin, &InputDesc);
+				TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->ComputeKernelPinDataDesc(KernelPin);
+
+				InputDescs.Add(InputDesc);
 			}
 		}
 
@@ -330,22 +331,22 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					}
 				}
 
-				FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, InitialNumElements);
+				FPCGDataDesc& DataDesc = OutPinDesc->DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, InitialNumElements);
 
 				// For each data index, loop over all the pins and create the uber-data.
 				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
 				{
-					const FPCGDataCollectionDesc& InputDesc = InputDescs[InputPinIndex];
+					const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InputDescs[InputPinIndex];
 
 					int ClampedDataIndex = DataIndex;
 
 					// If this pin does not have the same number of data, clamp it to the last data.
-					if (DataIndex >= InputDesc.DataDescs.Num())
+					if (DataIndex >= InputDesc->DataDescs.Num())
 					{
-						ClampedDataIndex = InputDesc.DataDescs.Num() - 1;
+						ClampedDataIndex = InputDesc->DataDescs.Num() - 1;
 					}
 
-					const FPCGDataDesc& InputDataDesc = InputDesc.DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc.DataDescs[ClampedDataIndex] : FPCGDataDesc(FPCGDataTypeIdentifier{EPCGDataType::Any}, 0);
+					const FPCGDataDesc& InputDataDesc = InputDesc->DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc->DataDescs[ClampedDataIndex] : FPCGDataDesc(FPCGDataTypeIdentifier{EPCGDataType::Any}, 0);
 					const EPCGElementDimension SourceDimension = InputDataDesc.GetElementDimension();
 
 					if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
@@ -396,9 +397,9 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			// If this is the only input pin, we can just copy it.
 			if (NumInitPins == 1)
 			{
-				for (const FPCGDataDesc& InputDataDesc : InputDescs[0].DataDescs)
+				for (const FPCGDataDesc& InputDataDesc : InputDescs[0]->DataDescs)
 				{
-					FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
+					FPCGDataDesc& DataDesc = OutPinDesc->DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
 					DataDesc.CombineElementCount(InputDataDesc, EPCGElementMultiplicity::Sum);
 
 					if (Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
@@ -415,17 +416,17 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			{
 				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
 				{
-					const FPCGDataCollectionDesc& InputDesc = InputDescs[InputPinIndex];
+					const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InputDescs[InputPinIndex];
 
 					for (int OtherInputPinIndex = InputPinIndex + 1; OtherInputPinIndex < NumInitPins; ++OtherInputPinIndex)
 					{
-						const FPCGDataCollectionDesc& OtherInputDesc = InputDescs[OtherInputPinIndex];
+						const TSharedPtr<const FPCGDataCollectionDesc> OtherInputDesc = InputDescs[OtherInputPinIndex];
 
-						for (const FPCGDataDesc& InputDataDesc : InputDesc.DataDescs)
+						for (const FPCGDataDesc& InputDataDesc : InputDesc->DataDescs)
 						{
-							for (const FPCGDataDesc& OtherInputDataDesc : OtherInputDesc.DataDescs)
+							for (const FPCGDataDesc& OtherInputDataDesc : OtherInputDesc->DataDescs)
 							{
-								FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
+								FPCGDataDesc& DataDesc = OutPinDesc->DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
 
 								if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
 								{
@@ -485,7 +486,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				// Find the maximum number of data among the init pins. Note, they should all be the same number of data, or only one data.
 				for (int I = 0; I < NumInitPins; ++I)
 				{
-					const int DataCount = InputDescs[I].DataDescs.Num();
+					const int DataCount = InputDescs[I]->DataDescs.Num();
 
 					// If any init pins have no data, then the pairing fails and no data are produced.
 					if (DataCount == 0)
@@ -515,7 +516,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 		// Apply element count multiplier.
 		const uint32 Multiplier = OutputPinProps.GetElementCountMultiplier();
-		for (FPCGDataDesc& Desc : OutPinDesc.DataDescs)
+		for (FPCGDataDesc& Desc : OutPinDesc->DataDescs)
 		{
 			Desc.ScaleElementCount(Multiplier);
 		}
@@ -528,11 +529,11 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 			if (ElementDimension == EPCGElementDimension::One)
 			{
-				OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
+				OutPinDesc->DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
 			}
 			else if (ElementDimension == EPCGElementDimension::Two)
 			{
-				OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.NumElements2D);
+				OutPinDesc->DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.NumElements2D);
 			}
 			else
 			{

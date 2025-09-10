@@ -98,7 +98,7 @@ void UPCGComputeGraph::OnKernelCompilationComplete(int32 InKernelIndex, FCompute
 	}
 }
 
-bool UPCGComputeGraph::ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGComputeGraph::ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDataBinding* InBinding) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComputeGraph::ComputeKernelBindingDataDesc);
 
@@ -117,14 +117,12 @@ bool UPCGComputeGraph::ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDa
 	if (const FName* VirtualLabel = CPUDataBindingToVirtualPinLabel.Find(InBindingIndex))
 	{
 		// Create description from compute graph element input data.
-		ComputeExternalPinDesc(*VirtualLabel, InBinding, OutDataDesc);
-
-		return true;
+		return ComputeExternalPinDesc(*VirtualLabel, InBinding);
 	}
 	else if (GraphEdge.bKernelInput)
 	{
 		const int32* UpstreamBindingIndex = DownstreamToUpstreamBinding.Find(InBindingIndex);
-		return ensure(UpstreamBindingIndex) && InBinding->ComputeKernelBindingDataDesc(*UpstreamBindingIndex, &OutDataDesc);
+		return ensure(UpstreamBindingIndex) ? InBinding->ComputeKernelBindingDataDesc(*UpstreamBindingIndex) : nullptr;
 	}
 	else
 	{
@@ -134,7 +132,7 @@ bool UPCGComputeGraph::ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDa
 		const UPCGComputeKernel* Kernel = CastChecked<UPCGComputeKernel>(KernelInvocations[GraphEdge.KernelIndex]);
 		const FName* OutputPinLabel = KernelBindingToPinLabel.Find(InBindingIndex);
 
-		return ensure(OutputPinLabel) && Kernel->ComputeOutputBindingDataDesc(this, *OutputPinLabel, InBinding, OutDataDesc);
+		return ensure(OutputPinLabel) ? Kernel->ComputeOutputBindingDataDesc(this, *OutputPinLabel, InBinding) : nullptr;
 	}
 }
 
@@ -208,7 +206,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
 	check(PCGKernelAttributeTypeEnum);
 
-	auto LogDataDescription = [this, PCGKernelAttributeTypeEnum, InBinding](const FPCGDataCollectionDesc* InDataDesc, const FPCGKernelPin& InKernelPin)
+	auto LogDataDescription = [this, PCGKernelAttributeTypeEnum, InBinding](const TSharedPtr<const FPCGDataCollectionDesc> InDataDesc, const FPCGKernelPin& InKernelPin)
 	{
 		if (!InDataDesc)
 		{
@@ -319,7 +317,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 			{
 				if (Pin.Label != NAME_None)
 				{
-					if (const FPCGDataCollectionDesc* DataDesc = InBinding->GetCachedKernelPinDataDesc(PCGKernel, Pin.Label, true))
+					if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = InBinding->GetCachedKernelPinDataDesc(PCGKernel, Pin.Label, true))
 					{
 						UE_LOG(LogPCG, Display, TEXT("\tInput Pin: %s (%d data)"), *Pin.Label.ToString(), DataDesc->DataDescs.Num());
 
@@ -334,7 +332,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 			{
 				if (Pin.Label != NAME_None)
 				{
-					if (const FPCGDataCollectionDesc* DataDesc = InBinding->GetCachedKernelPinDataDesc(PCGKernel, Pin.Label, false))
+					if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = InBinding->GetCachedKernelPinDataDesc(PCGKernel, Pin.Label, false))
 					{
 						UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s (%d data)"), *Pin.Label.ToString(), DataDesc->DataDescs.Num());
 
@@ -369,9 +367,11 @@ bool UPCGComputeGraph::ShouldRepeatDispatch() const
 }
 #endif // PCG_GPU_KERNEL_PROFILING
 
-void UPCGComputeGraph::ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGComputeGraph::ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding) const
 {
 	check(InBinding);
+
+	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
 	const TArray<FPCGTaggedData> TaggedDatas = InBinding->InputDataCollection.GetInputsByPin(InVirtualLabel);
 
@@ -385,9 +385,11 @@ void UPCGComputeGraph::ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBind
 		FPCGDataDesc DataDesc;
 		if (ensure(ComputeTaggedDataPinDesc(TaggedData, InBinding, DataDesc)))
 		{
-			OutDataDesc.DataDescs.Add(MoveTemp(DataDesc));
+			OutDataDesc->DataDescs.Add(MoveTemp(DataDesc));
 		}
 	}
+
+	return OutDataDesc;
 }
 
 bool UPCGComputeGraph::ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription) const

@@ -96,18 +96,18 @@ void UPCGDataBinding::PrimeDataDescriptionCache()
 		// @todo_pcg: Could add a ParallelFor if this becomes a bottle neck.
 		for (const FPCGKernelPin& KernelPin : KernelPins)
 		{
-			ComputeKernelPinDataDesc(KernelPin, /*OutDesc=*/nullptr);
+			ComputeKernelPinDataDesc(KernelPin);
 		}
 	}
 
 	bIsDataDescriptionCachePrimed = true;
 }
 
-bool UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin, FPCGDataCollectionDesc* OutDesc)
+TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin)
 {
 	if (!ensure(Graph))
 	{
-		return false;
+		return nullptr;
 	}
 
 	const int32 GraphBindingIndex = Graph->GetBindingIndex(InKernelPin);
@@ -115,13 +115,13 @@ bool UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin,
 	if (GraphBindingIndex == -1)
 	{
 		UE_LOG(LogPCG, Error, TEXT("Failed to compute data description for kernel pin '%s'."), *InKernelPin.PinLabel.ToString());
-		return false;
+		return nullptr;
 	}
 
-	return ComputeKernelBindingDataDesc(GraphBindingIndex, OutDesc);
+	return ComputeKernelBindingDataDesc(GraphBindingIndex);
 }
 
-bool UPCGDataBinding::ComputeKernelBindingDataDesc(int32 InGraphBindingIndex, FPCGDataCollectionDesc* OutDesc)
+TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelBindingDataDesc(int32 InGraphBindingIndex)
 {
 	// Uncomment to be notified when a kernel pin description is computed late:
 	//ensureAlwaysMsgf(!IsInGameThread(), TEXT("Data descriptions should only be computed when priming the cache, which takes place on a worker thread."));
@@ -130,41 +130,23 @@ bool UPCGDataBinding::ComputeKernelBindingDataDesc(int32 InGraphBindingIndex, FP
 
 	if (!ensure(Graph))
 	{
-		return false;
+		return nullptr;
 	}
 
-	if (FPCGDataCollectionDesc* FoundDesc = DataDescriptionCache.Find(InGraphBindingIndex))
+	// Try to look up the data description if it's been computed previously.
+	if (const TSharedPtr<const FPCGDataCollectionDesc>* FoundDesc = DataDescriptionCache.Find(InGraphBindingIndex))
 	{
-		if (OutDesc)
-		{
-			*OutDesc = *FoundDesc;
-		}
-
-		return true;
+		return *FoundDesc;
 	}
 
-	FPCGDataCollectionDesc ComputedDesc;
-	
-	if (Graph->ComputeKernelBindingDataDesc(InGraphBindingIndex, this, ComputedDesc))
-	{
-		if (!OutDesc)
-		{
-			DataDescriptionCache.Add(InGraphBindingIndex, MoveTemp(ComputedDesc));
-		}
-		else
-		{
-			DataDescriptionCache.Add(InGraphBindingIndex, ComputedDesc);
+	// If the description wasn't found in the cache, compute it now.
+	const TSharedPtr<const FPCGDataCollectionDesc> ComputedDesc = Graph->ComputeKernelBindingDataDesc(InGraphBindingIndex, this);
+	DataDescriptionCache.Add(InGraphBindingIndex, ComputedDesc);
 
-			*OutDesc = MoveTemp(ComputedDesc);
-		}
-
-		return true;
-	}
-
-	return false;
+	return ComputedDesc;
 }
 
-const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const
 {
 	if (!ensure(Graph) || !ensure(InKernel))
 	{
@@ -174,7 +156,7 @@ const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(const 
 	return GetCachedKernelPinDataDesc(Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, bIsInput)));
 }
 
-const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::GetCachedKernelPinDataDesc);
 
@@ -184,15 +166,16 @@ const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(int32 
 		return nullptr;
 	}
 
-	const FPCGDataCollectionDesc* FoundDescription = DataDescriptionCache.Find(InGraphBindingIndex);
+	const TSharedPtr<const FPCGDataCollectionDesc>* FoundDescription = DataDescriptionCache.Find(InGraphBindingIndex);
 
 	if (!FoundDescription)
 	{
 		// Should not happen - all data descriptions should have been computed at this point.
 		UE_LOG(LogPCG, Warning, TEXT("Cache miss while retrieving kernel pin data description, binding index %d."), InGraphBindingIndex);
+		return nullptr;
 	}
 
-	return FoundDescription;
+	return *FoundDescription;
 }
 
 void UPCGDataBinding::ReceiveDataFromGPU_GameThread(

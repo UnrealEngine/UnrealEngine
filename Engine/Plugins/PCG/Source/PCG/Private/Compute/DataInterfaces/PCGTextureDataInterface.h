@@ -136,7 +136,7 @@ protected:
 
 	// For export
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
-	FPCGDataCollectionDesc PinDesc;
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
 	FName OutputPinLabel;
 	FName OutputPinLabelAlias;
 

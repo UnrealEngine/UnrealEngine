@@ -77,7 +77,7 @@ public:
 	 *
 	 * A pin will have many bindings, but we arbitrarily use the first binding index to uniquely represent a pin.
 	 */
-	bool ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+	TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDataBinding* InBinding) const;
 
 	/** Get the first binding index, which uniquely identifies a kernel pin to the compute graph. */
 	int32 GetBindingIndex(const FPCGKernelPin& InKernelPin) const;
@@ -109,7 +109,7 @@ public:
 
 private:
 	/** Compute the data description on a pin external to the compute graph. */
-	void ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+	TSharedPtr<const FPCGDataCollectionDesc> ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding) const;
 
 	/** Compute the data description of a tagged data. */
 	bool ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription) const;

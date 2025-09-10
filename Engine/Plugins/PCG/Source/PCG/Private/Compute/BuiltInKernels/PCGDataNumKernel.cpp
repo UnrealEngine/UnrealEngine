@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "PCGDataNumKernel"
 
-bool UPCGDataNumKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, const FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGDataNumKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, const FName InOutputPinLabel, UPCGDataBinding* InBinding) const
 {
 	check(InGraph);
 	check(InBinding);
@@ -22,13 +22,15 @@ bool UPCGDataNumKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InG
 	// Only single output pin
 	if (!ensure(InOutputPinLabel == PCGPinConstants::DefaultOutputLabel))
 	{
-		return false;
+		return nullptr;
 	}
 
-	FPCGDataDesc& OutputDataDesc = OutDataDesc.DataDescs.Emplace_GetRef(EPCGDataType::Param, 1);
+	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
+
+	FPCGDataDesc& OutputDataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Param, 1);
 	OutputDataDesc.AddAttribute(OutCountAttributeKey, InBinding);
 
-	return true;
+	return OutDataDesc;
 }
 
 int UPCGDataNumKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const

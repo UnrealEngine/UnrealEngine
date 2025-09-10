@@ -216,45 +216,44 @@ bool UPCGCustomHLSLKernel::IsKernelDataValid(FPCGContext* InContext) const
 	return true;
 }
 
-bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding) const
 {
 	check(InGraph);
 	check(InBinding);
 	
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
-	FPCGDataCollectionDesc OutputDataDesc;
-
-	const FPCGPinPropertiesGPU* OutputPinProperties = CustomHLSLSettings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) {return InProps.Label == InOutputPinLabel; });
+	const FPCGPinPropertiesGPU* OutputPinProperties = CustomHLSLSettings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == InOutputPinLabel; });
 	if (!OutputPinProperties)
 	{
-		OutDataDesc = {};
-		return true;
+		return nullptr;
 	}
 
+	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = nullptr;
 	const FName FirstOutputPinLabel = CustomHLSLSettings->OutputPins[0].Label;
 
 	// The primary output pin follows any rules prescribed by kernel type.
 	if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->IsProcessorKernel())
 	{
-		FPCGDataCollectionDesc InputDesc;
-
 		if (const FPCGPinProperties* FirstInputPinProps = GetFirstInputPin())
 		{
 			const FPCGKernelPin FirstKernelPin(KernelIndex, FirstInputPinProps->Label, /*bIsInput=*/true);
+			const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->ComputeKernelPinDataDesc(FirstKernelPin);
 
-			if (!InBinding->ComputeKernelPinDataDesc(FirstKernelPin, &InputDesc))
+			if (ensure(InputDataDesc))
+			{
+				OutDataDesc = FPCGDataCollectionDesc::MakeSharedFrom(InputDataDesc);
+			}
+			else
 			{
 				UE_LOG(LogPCG, Warning, TEXT("Kernel pin not registered in compute graph. May be due to unsupported pin type. KernelIndex=%d, PinLabel='%s', Input=%d"),
 					FirstKernelPin.KernelIndex,
 					*FirstKernelPin.PinLabel.ToString(),
 					FirstKernelPin.bIsInput);
 
-				return false;
+				return nullptr;
 			}
 		}
-
-		OutputDataDesc = MoveTemp(InputDesc);
 	}
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
@@ -262,26 +261,37 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 		if (!ensure(KernelParams))
 		{
-			return false;
+			return nullptr;
 		}
 
+		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
+
 		// Generators always produce a single point data with known point count.
-		OutputDataDesc.DataDescs.Emplace(EPCGDataType::Point, KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
+		OutDataDesc->DataDescs.Emplace(EPCGDataType::Point, KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
 	}
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
+		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
+
 		// Generators always produce a single texture data with known size.
-		OutputDataDesc.DataDescs.Emplace(EPCGDataType::BaseTexture, FIntVector4(CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y, 0, 0));
+		OutDataDesc->DataDescs.Emplace(EPCGDataType::BaseTexture, FIntVector4(CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y, 0, 0));
 	}
 	else if (ensure(OutputPinProperties))
 	{
-		ComputeDataDescFromPinProperties(*OutputPinProperties, MakeArrayView(CustomHLSLSettings->InputPins), InBinding, OutputDataDesc);
+		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
+
+		ComputeDataDescFromPinProperties(*OutputPinProperties, MakeArrayView(CustomHLSLSettings->InputPins), InBinding, OutDataDesc);
+	}
+
+	if (!ensure(OutDataDesc))
+	{
+		return nullptr;
 	}
 
 	// Add attributes that will be created for this pin on the GPU. This will stomp any existing attributes if they collide!
 	for (const FPCGKernelAttributeKey& CreatedKey : OutputPinProperties->PropertiesGPU.CreatedKernelAttributeKeys)
 	{
-		OutputDataDesc.AddAttributeToAllData(CreatedKey, InBinding);
+		OutDataDesc->AddAttributeToAllData(CreatedKey, InBinding);
 	}
 
 	// Try to propagate string keys across node. Not trivial because there could be one or more string key attributes on input pins and on output pins,
@@ -289,12 +299,12 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	// from matching attribute names (across all input pins), and then fall back to collecting keys from all string key attributes across all inputs.
 	bool bOutputHasStringKeys = false;
 
-	for (const FPCGDataDesc& DataDesc : OutputDataDesc.DataDescs)
+	for (const FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
 	{
 		auto HasStringKey = [](const FPCGKernelAttributeDesc& InAttributeDesc)
-			{
-				return InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name;
-			};
+		{
+			return InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name;
+		};
 
 		if (DataDesc.AttributeDescs.FindByPredicate(HasStringKey))
 		{
@@ -305,18 +315,22 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 	if (bOutputHasStringKeys)
 	{
-		TArray<FPCGDataCollectionDesc> RelevantInputDataDescs;
+		TArray<const TSharedPtr<const FPCGDataCollectionDesc>> RelevantInputDataDescs;
 
 		// Collect descriptions of input data items that have string key attributes.
 		for(const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
 		{
-			FPCGDataCollectionDesc InputPinDesc;
 			const FPCGKernelPin InputKernelPin(KernelIndex, PinProps.Label, /*bIsInput=*/true);
-			ensure(InBinding->ComputeKernelPinDataDesc(InputKernelPin, &InputPinDesc));
+			const TSharedPtr<const FPCGDataCollectionDesc> InputPinDesc = InBinding->ComputeKernelPinDataDesc(InputKernelPin);
+
+			if (!ensure(InputPinDesc))
+			{
+				continue;
+			}
 
 			bool bFoundStringKeyAttribute = false;
 
-			for (FPCGDataDesc& DataDesc : OutputDataDesc.DataDescs)
+			for (FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
 			{
 				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 				{
@@ -332,7 +346,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 		if (!RelevantInputDataDescs.IsEmpty())
 		{
-			for (FPCGDataDesc& DataDesc : OutputDataDesc.DataDescs)
+			for (FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
 			{
 				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 				{
@@ -343,11 +357,11 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 					bool bFoundMatchingAttribute = false;
 
-					for (const FPCGDataCollectionDesc& InputPinDataDesc : RelevantInputDataDescs)
+					for (const TSharedPtr<const FPCGDataCollectionDesc>& InputPinDataDesc : RelevantInputDataDescs)
 					{
 						// Try to find string keys for matching attributes on inputs. E.g. if we are processing an output attribute named 'MeshPath',
 						// look at data on all input pins for an attribute named MeshPath and assume we could use any of its values - copy the string keys.
-						for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc.DataDescs)
+						for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc->DataDescs)
 						{
 							for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.AttributeDescs)
 							{
@@ -366,11 +380,11 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 					{
 						// We didn't find an exact attribute. Fall back to finding any and all string keys. This is concerning and perhaps we can
 						// have additional hinting mechanisms in the kernel source or in the node UI.
-						for (const FPCGDataCollectionDesc& InputPinDataDesc : RelevantInputDataDescs)
+						for (const TSharedPtr<const FPCGDataCollectionDesc>& InputPinDataDesc : RelevantInputDataDescs)
 						{
 							// Try to find string keys for matching attributes on inputs. E.g. if we are processing an output attribute named 'MeshPath',
 							// look at data on all input pins for an attribute named MeshPath and assume we could use any of its values - copy the string keys.
-							for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc.DataDescs)
+							for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc->DataDescs)
 							{
 								for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.AttributeDescs)
 								{
@@ -396,11 +410,10 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	// Allocate any properties that were modified by the Custom HLSL source. If this data was initialized from another, it will have inherited its allocated properties already too.
 	if (const int32* AllocatedProperties = PinAllocatedProperties.Find(OutputPinProperties->Label))
 	{
-		OutputDataDesc.AllocatePropertiesForAllData(static_cast<EPCGPointNativeProperties>(*AllocatedProperties));
+		OutDataDesc->AllocatePropertiesForAllData(static_cast<EPCGPointNativeProperties>(*AllocatedProperties));
 	}
 
-	OutDataDesc = MoveTemp(OutputDataDesc);
-	return true;
+	return OutDataDesc;
 }
 
 #if WITH_EDITOR
@@ -641,7 +654,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 		{
 			if (const FPCGPinPropertiesGPU* OutputPin = CustomHLSLSettings->OutputPins.IsEmpty() ? nullptr : &CustomHLSLSettings->OutputPins[0])
 			{
-				const FPCGDataCollectionDesc* Desc = InBinding->GetCachedKernelPinDataDesc(this, OutputPin->Label, /*bIsInput=*/false);
+				const TSharedPtr<const FPCGDataCollectionDesc> Desc = InBinding->GetCachedKernelPinDataDesc(this, OutputPin->Label, /*bIsInput=*/false);
 				ThreadCount = Desc ? OutputPin->GetElementCountMultiplier() * Desc->ComputeTotalElementCount(OutputPin->AllowedTypes) : 0;
 			}
 		}
@@ -1741,15 +1754,15 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 	if (DataBinding)
 	{
-		TMap<FName, const FPCGDataCollectionDesc*> InputPinDescs;
-		TMap<FName, const FPCGDataCollectionDesc*> OutputPinDescs;
+		TMap<FName, const TSharedPtr<const FPCGDataCollectionDesc>> InputPinDescs;
+		TMap<FName, const TSharedPtr<const FPCGDataCollectionDesc>> OutputPinDescs;
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAttributesValid::GetCachedPinDataDescs);
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->InputPins)
 			{
-				if (const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/true))
+				if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/true))
 				{
 					InputPinDescs.Add(Pin.Label, DataDesc);
 				}
@@ -1757,7 +1770,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->OutputPins)
 			{
-				if (const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/false))
+				if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/false))
 				{
 					OutputPinDescs.Add(Pin.Label, DataDesc);
 				}
@@ -1777,7 +1790,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 				const FString TypeStr = AttributeTypeEnum->GetNameStringByValue(ParsedFunction.AttributeType);
 
 				const FName PinLabel = FName(*PinLabelStr);
-				const FPCGDataCollectionDesc* PinDesc = nullptr;
+				TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
 
 				auto ConstructFunctionText = [&ParsedFunction, &TypeStr]()
 				{
@@ -1786,7 +1799,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword)
 				{
-					if (const FPCGDataCollectionDesc** PinDescPtr = OutputPinDescs.Find(PinLabel))
+					if (const TSharedPtr<const FPCGDataCollectionDesc>* PinDescPtr = OutputPinDescs.Find(PinLabel))
 					{
 						PinDesc = *PinDescPtr;
 					}
@@ -1808,7 +1821,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 				}
 				else if (ensure(FunctionName == PCGCustomHLSLKernel::AttributeFunctionGetKeyword))
 				{
-					if (const FPCGDataCollectionDesc** PinDescPtr = InputPinDescs.Find(PinLabel))
+					if (const TSharedPtr<const FPCGDataCollectionDesc>* PinDescPtr = InputPinDescs.Find(PinLabel))
 					{
 						PinDesc = *PinDescPtr;
 					}
@@ -1927,7 +1940,7 @@ int UPCGCustomHLSLKernel::GetElementCountForInputPin(const FPCGPinProperties& In
 	check(InBinding);
 	check(InBinding->Graph);
 
-	const FPCGDataCollectionDesc* InputDesc = InBinding->GetCachedKernelPinDataDesc(this, InInputPinProps.Label, /*bIsInputPin=*/true);
+	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->GetCachedKernelPinDataDesc(this, InInputPinProps.Label, /*bIsInputPin=*/true);
 
 	return InputDesc ? InputDesc->ComputeTotalElementCount(InInputPinProps.AllowedTypes) : 0;
 }

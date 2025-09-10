@@ -216,9 +216,17 @@ private:
 /** Data description for a data collection (FPCGDataCollection). */
 struct FPCGDataCollectionDesc
 {
-	static FPCGDataCollectionDesc BuildFromDataCollection(
-		const FPCGDataCollection& InDataCollection,
-		const UPCGDataBinding* InBinding);
+	/** FPCGDataCollectionDesc should not be created directly, use MakeShared(). */
+	FPCGDataCollectionDesc(const FPCGDataCollectionDesc&) = delete;
+	FPCGDataCollectionDesc& operator=(const FPCGDataCollectionDesc&) = delete;
+	FPCGDataCollectionDesc(FPCGDataCollectionDesc&&) = delete;
+	FPCGDataCollectionDesc& operator=(FPCGDataCollectionDesc&&) = delete;
+
+	/** Create an FPCGDataCollectionDesc. */
+	static TSharedPtr<FPCGDataCollectionDesc> MakeShared();
+
+	/** Create an FPCGDataCollectionDesc from another FPCGDataCollectionDesc. */
+	static TSharedPtr<FPCGDataCollectionDesc> MakeSharedFrom(const TSharedPtr<const FPCGDataCollectionDesc> InOtherDataDesc);
 
 	/** Computes the size (in bytes) of the header portion of the packed data collection buffer. */
 	uint32 ComputePackedHeaderSizeBytes() const;
@@ -240,9 +248,6 @@ struct FPCGDataCollectionDesc
 	/** Compute total number of processing elements of the given type. */
 	uint32 ComputeTotalElementCount(FPCGDataTypeIdentifier InDataType) const;
 
-	/** Aggregate another data description. */
-	void Combine(const FPCGDataCollectionDesc& Other);
-
 	/** Get description of first attribute with matching identifier in input data. Returns true if such an attribute found and also signals whether multiple matching attributes
 	* with conflicting names are present. */
 	bool GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound, bool& bOutPresentOnAllData) const;
@@ -260,13 +265,16 @@ struct FPCGDataCollectionDesc
 
 	/** Description of each data in this data collection. */
 	TArray<FPCGDataDesc> DataDescs;
+
+private:
+	FPCGDataCollectionDesc() = default;
 };
 
 /** A proxy for a data collection residing in a GPU buffer along with functionality to retrieve the data on the CPU. Holds onto GPU memory. */
 struct FPCGProxyForGPUDataCollection : public TSharedFromThis<FPCGProxyForGPUDataCollection>
 {
 public:
-	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const FPCGDataCollectionDesc& InDescription, const TArray<FString>& InStringTable);
+	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable);
 
 	/** Populates a CPU data object representing the GPU data for the given index, performing a readback from GPU->CPU if required. */
 	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, FPCGTaggedData& OutData);
@@ -275,7 +283,7 @@ public:
 
 	uint32 GetBufferSizeBytes() const { return BufferSizeBytes; }
 
-	const FPCGDataCollectionDesc& GetDescription() const { return Description; }
+	TSharedPtr<const FPCGDataCollectionDesc> GetDescription() const { return Description; }
 
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
@@ -285,7 +293,7 @@ protected:
 
 	uint32 BufferSizeBytes = 0;
 
-	FPCGDataCollectionDesc Description;
+	TSharedPtr<const FPCGDataCollectionDesc> Description = nullptr;
 
 	/** Used to comprehend string IDs in buffer. */
 	TArray<FString> StringTable;
@@ -316,7 +324,7 @@ namespace PCGDataForGPUHelpers
 		const UPCGSettings* InSettings,
 		TArray<FName>& InAttributeNames,
 		const UPCGDataBinding* InBinding,
-		const FPCGDataCollectionDesc* InDataCollectionDescription,
+		const TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDescription,
 		uint32& OutCustomFloatCount,
 		TArray<FUint32Vector4>& OutAttributeIdOffsetStrides);
 }
