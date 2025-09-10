@@ -98,6 +98,12 @@ public:
 #if WITH_EDITOR
 	UFUNCTION()
 	static bool SupportsComposition() { return false; }
+
+	UFUNCTION()
+	static TArray<FPCGDataTypeIdentifier> GetAllowedInputTypes();
+
+	UFUNCTION()
+	static TArray<FPCGDataTypeIdentifier> GetAllowedOutputTypes();
 #endif // WITH_EDITOR
 
 protected:
@@ -159,10 +165,10 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Input Pins", Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom && DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins", EditConditionHides, GetOptions = "GetInputPinNames"))
 	TArray<FName> ThreadCountInputPinLabels;
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PCG_TypeFilter = "GetAllowedInputTypes()"))
 	TArray<FPCGPinProperties> InputPins = Super::DefaultPointInputPinProperties();
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PCG_TypeFilter = "GetAllowedOutputTypes()"))
 	TArray<FPCGPinPropertiesGPU> OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier{EPCGDataType::Point}) };
 
 #if WITH_EDITOR

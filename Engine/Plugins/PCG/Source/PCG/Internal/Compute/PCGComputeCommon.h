@@ -110,6 +110,12 @@ namespace PCGComputeHelpers
 	EPCGElementDimension GetElementDimension(const UPCGData* InData);
 	EPCGElementDimension GetElementDimension(const FPCGDataTypeIdentifier& InDataType);
 
+	/** PCG data types supported in GPU node inputs. */
+	const TArray<FPCGDataTypeIdentifier>& GetAllowedInputTypesList();
+
+	/** PCG data types supported in GPU node outputs. */
+	const TArray<FPCGDataTypeIdentifier>& GetAllowedOutputTypesList();
+
 	/** True if 'Type' is valid on a GPU input pin. */
 	bool IsTypeAllowedAsInput(const FPCGDataTypeIdentifier& Type);
 

@@ -29,50 +29,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeCommon)
 
-namespace PCGComputeConstants
-{
-	/** PCG data types supported in GPU node inputs. */
-	inline const FPCGDataTypeIdentifier& GetAllowedInputTypes()
-	{
-		static FPCGDataTypeIdentifier Result = FPCGDataTypeIdentifier::Construct(
-			EPCGDataType::Point
-			, EPCGDataType::Param
-			, EPCGDataType::Landscape
-			, EPCGDataType::Param
-			, EPCGDataType::Landscape
-			, EPCGDataType::BaseTexture
-			, EPCGDataType::VirtualTexture
-			, EPCGDataType::Resource
-			, EPCGDataType::ProxyForGPU
-			, FPCGDataTypeInfoRawBuffer::AsId()
-		);
-
-		return Result;
-	}
-
-	/** PCG data types supported in GPU node outputs. */
-	inline const FPCGDataTypeIdentifier& GetAllowedOutputTypes()
-	{
-		static FPCGDataTypeIdentifier Result = FPCGDataTypeIdentifier::Construct(
-			EPCGDataType::Point
-			, EPCGDataType::Param
-			, EPCGDataType::ProxyForGPU
-			, EPCGDataType::BaseTexture
-			, FPCGDataTypeInfoRawBuffer::AsId()
-		);
-
-		return Result;
-	}
-
-	/** PCG data types supported in GPU data collections. */
-	inline const FPCGDataTypeIdentifier& GetAllowedDataCollectionTypes()
-	{
-		// Intentionally excludes raw buffer data which cannot be mixed with other data types like point.
-		static FPCGDataTypeIdentifier Result{ EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU };
-		return Result;
-	}
-}
-
 namespace PCGComputeHelpers
 {
 	static TAutoConsoleVariable<float> CVarMaxGPUBufferSizeProportion(
@@ -123,19 +79,70 @@ namespace PCGComputeHelpers
 		return !!(InDataType & EPCGDataType::BaseTexture) ? EPCGElementDimension::Two : EPCGElementDimension::One;
 	}
 
+	const TArray<FPCGDataTypeIdentifier>& GetAllowedInputTypesList()
+	{
+		static TArray<FPCGDataTypeIdentifier> AllowedTypes =
+		{
+			EPCGDataType::Point,
+			EPCGDataType::Param,
+			EPCGDataType::Landscape,
+			EPCGDataType::BaseTexture,
+			EPCGDataType::VirtualTexture,
+			EPCGDataType::StaticMeshResource,
+			EPCGDataType::ProxyForGPU,
+			FPCGDataTypeInfoRawBuffer::AsId()
+		};
+
+		return AllowedTypes;
+	}
+
+	const TArray<FPCGDataTypeIdentifier>& GetAllowedOutputTypesList()
+	{
+		static TArray<FPCGDataTypeIdentifier> AllowedTypes =
+		{
+			EPCGDataType::Point,
+			EPCGDataType::Param,
+			EPCGDataType::ProxyForGPU,
+			EPCGDataType::BaseTexture,
+			FPCGDataTypeInfoRawBuffer::AsId()
+		};
+
+		return AllowedTypes;
+	}
+
+	inline const FPCGDataTypeIdentifier& GetAllowedInputTypes()
+	{
+		static FPCGDataTypeIdentifier Result = FPCGDataTypeIdentifier::Construct(GetAllowedInputTypesList());
+		return Result;
+	}
+
+	inline const FPCGDataTypeIdentifier& GetAllowedOutputTypes()
+	{
+		static FPCGDataTypeIdentifier Result = FPCGDataTypeIdentifier::Construct(GetAllowedOutputTypesList());
+		return Result;
+	}
+
+	/** PCG data types supported in GPU data collections. */
+	inline const FPCGDataTypeIdentifier& GetAllowedDataCollectionTypes()
+	{
+		// Intentionally excludes raw buffer data which cannot be mixed with other data types like point.
+		static FPCGDataTypeIdentifier Result{ EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU };
+		return Result;
+	}
+
 	bool IsTypeAllowedAsInput(const FPCGDataTypeIdentifier& Type)
 	{
-		return PCGComputeConstants::GetAllowedInputTypes().Intersects(Type);
+		return GetAllowedInputTypes().Intersects(Type);
 	}
 
 	bool IsTypeAllowedAsOutput(const FPCGDataTypeIdentifier& Type)
 	{
-		return PCGComputeConstants::GetAllowedOutputTypes().Intersects(Type);
+		return GetAllowedOutputTypes().Intersects(Type);
 	}
 
 	bool IsTypeAllowedInDataCollection(const FPCGDataTypeIdentifier& Type)
 	{
-		return PCGComputeConstants::GetAllowedDataCollectionTypes().Intersects(Type);
+		return GetAllowedDataCollectionTypes().Intersects(Type);
 	}
 
 	bool ShouldImportAttributesFromData(const UPCGData* InData)
