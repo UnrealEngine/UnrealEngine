@@ -480,7 +480,11 @@ TSharedRef<SWidget> SConstraintMenuEntry::GenerateConstraintDefaultWidget()
 			.AutoHeight()
 			.VAlign( VAlign_Center )
 			[
-				DetailsView
+				SNew(SBox)
+				.WidthOverride(350.f) // Make all the menus have a consistent size & prevent details from being too narrow to read the property texts. 
+				[
+					DetailsView
+				]
 			]
 			
 			+ SVerticalBox::Slot()
