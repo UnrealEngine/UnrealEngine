@@ -1506,10 +1506,13 @@ namespace SemanticTypeUtils
     }
 
     // Returns whether the type is a localizable message type
-    bool IsMessageType(const CNormalType& NormalType);
+    bool IsMessageType(const CTypeBase*, uint32_t UploadedAtFnVersion);
 
     // Returns whether the type is a leaderboard type
-    bool IsLeaderboardType(const CNormalType& NormalType);
+    bool IsLeaderboardType(const CTypeBase*, uint32_t UploadedAtFnVersion);
+
+    // Returns whether the type is a purchasable type
+    bool IsPurchasableType(const CTypeBase*, uint32_t UploadedAtFnVersion);
 
     // Returns whether a type can be used with @editable.
     // An enum is used instead of a bool to make it possible to produce a more informative error message.

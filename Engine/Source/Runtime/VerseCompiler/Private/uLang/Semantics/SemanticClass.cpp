@@ -426,9 +426,23 @@ void CClassDefinition::SetIrNode(CExprClassDefinition* AstNode)
 {
     CDefinition::SetIrNode(AstNode);
 }
+
 CExprClassDefinition* CClassDefinition::GetIrNode(bool bForce) const
 {
     return static_cast<CExprClassDefinition*>(CDefinition::GetIrNode(bForce));
+}
+
+void CClassDefinition::MarkPersistenceCompatConstraint() const
+{
+    if (IsPersistenceCompatConstraint())
+    {
+        return;
+    }
+    _bPersistenceCompatConstraint = true;
+    if (const CModule* EnclosingModule = _EnclosingScope.GetModule())
+    {
+        EnclosingModule->MarkPersistenceCompatConstraint();
+    }
 }
 
 const CNormalType& CInstantiatedClass::CreateNormalType() const
