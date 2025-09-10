@@ -136,12 +136,30 @@ private:
 	/** The combo button for adding items. Can be nullptr. */
 	TSharedPtr<SPositiveActionButton> AddComboButton;
 
+	/**
+	 * Whether the add button menu is currently open.
+	 * 
+	 * Helps us decide whether to put the floating window that contains us, if any, to the front.
+	 * We don't want to put the window in front if a context menu of OUR UI is opened - only when the user clicks some other UE UI.
+	 */
 	bool bIsAddMenuOpen = false;
-	
+
+	/** @return Creates the button for adding a space to the selected control. */
 	TSharedRef<SWidget> CreateAddButton();
+	
+	/** @return Menu content for the add button */
 	TSharedRef<SWidget> OnGetAddButtonContent();
+	/** Handles the menu closing. Ensures the space picker widget is put on top of all UI if it is placed in the floating window.*/
 	void OnMenuOpenChanged(bool bIsOpen);
+	/** Assigns the clicked space to the current control rig selection */
 	void HandleClickTreeItemInAddMenu(TSharedPtr<FRigTreeElement> InItem);
+	
+	/** @return Whether the button is enabled. Disabled e.g. when no control rig is selected. */
+	bool IsAddButtonEnabled() const { return IsAddButtonEnabledWithReason(); }
+	/** @return Gives the user a reason when the button is disabled. */
+	FText GetAddButtonTooltipText() const;
+	/** @return Whether the button should be enabled. Optionally returns a call to action text to the user. */
+	bool IsAddButtonEnabledWithReason(FText* OutReason = nullptr) const;
 
 public:
 	
