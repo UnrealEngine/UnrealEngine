@@ -53,7 +53,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogDataflowEditorVertexAttributePaintTool, Warning, A
 
 namespace UE::DataflowEditorVertexAttributePaintTool::CVars
 {
-	bool DataflowEditorUseNewWeightMapTool = false;
+	bool DataflowEditorUseNewWeightMapTool = true;
 	FAutoConsoleVariableRef CVarDataflowEditorUseNewWeightMapTool(
 		TEXT("p.DataflowEditor.UseNewWeightMapTool"),
 		DataflowEditorUseNewWeightMapTool,
