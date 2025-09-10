@@ -11,7 +11,13 @@ class STabButton;
 	
 struct FTabEntry
 {
+	/** Content to display in the button */
 	TAlwaysValidWidget ButtonContent;
+
+	/** Min widhth you want the button slot to have when the panel is resized */
+	TAttribute<float> MinButtonSlotWidth = 60.f;
+
+	/** Invoked when the tab is opened */
 	FSimpleDelegate OnTabSelected;
 };
 

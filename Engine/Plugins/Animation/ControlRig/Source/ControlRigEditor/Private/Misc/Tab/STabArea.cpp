@@ -18,7 +18,8 @@ void STabArea::Construct(const FArguments& InArgs)
 		TSharedPtr<STabButton> Button;
 		Content->AddSlot()
 			.Padding(InArgs._Padding)
-			.AutoWidth()
+			.FillContentWidth(1.f) // This causes all buttons have the same width and grow until all their desired sizes have been reached.
+			.MinWidth(Entry.MinButtonSlotWidth) 
 			[
 				SAssignNew(Button, STabButton)
 				.OnActivated_Lambda([this, OnTabSelected = Entry.OnTabSelected, ButtonIndex]()
