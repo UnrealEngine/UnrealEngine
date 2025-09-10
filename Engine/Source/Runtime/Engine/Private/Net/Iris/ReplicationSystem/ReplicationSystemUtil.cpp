@@ -2,52 +2,221 @@
 
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
-
-#include "EngineUtils.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
+
+#include "EngineUtils.h"
+
+#include "GameFramework/PlayerController.h"
+
+#include "HAL/IConsoleManager.h"
+
+#include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
+
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
-#include "Iris/Core/IrisLog.h"
-#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
-#include "Net/NetSubObjectRegistryGetter.h"
-#include "HAL/IConsoleManager.h"
-#include "Templates/Casts.h"
-#include "Net/Subsystems/NetworkSubsystem.h"
+
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/Misc/NetConditionGroupManager.h"
 #include "Net/Core/NetHandle/NetHandleManager.h"
-#include "GameFramework/PlayerController.h"
+
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/NetSubObjectRegistryGetter.h"
+#include "Net/Subsystems/NetworkSubsystem.h"
+
+#include "Templates/Casts.h"
 #include "Templates/Function.h"
 
+namespace UE::Net::Private
+{
+	bool DoesTypeMatch(FReplicationSystemUtil::EType Type, UReplicationSystem* System)
+	{
+		switch(Type)
+		{
+			case FReplicationSystemUtil::EType::Any:
+			{
+				return true;
+			} break;
+
+			case FReplicationSystemUtil::EType::Server:
+			{
+				return System->IsServer();
+			} break;
+
+			case FReplicationSystemUtil::EType::Client:
+			{
+				return !System->IsServer();
+			} break;
+
+			default:
+			{
+				ensureMsgf(false, TEXT("EType entry not handled"));
+				return false;
+			} break;
+		}
+	}
+}
 
 namespace UE::Net
 {
 
-void FReplicationSystemUtil::ForEachReplicationSystem(const UEngine* Engine, const UWorld* World, TFunctionRef<void(UReplicationSystem*)> Function)
-	{
-		if (Engine == nullptr || World == nullptr)
-		{
-			return;
-		}
+void FReplicationSystemUtil::ForEachBridge(const UWorld* World, TFunctionRef<void(UEngineReplicationBridge*)> Function, EType Type)
+{
+	using namespace UE::Net::Private;
 
-		if (const FWorldContext* Context = Engine->GetWorldContextFromWorld(World))
+	if (!World)
+	{
+		return;
+	}
+
+	UGameInstance* GameInstance = World->GetGameInstance();
+	if (!GameInstance)
+	{
+		return;
+	}
+
+	UEngine* Engine = GameInstance->GetEngine();
+	if (!Engine)
+	{
+		return;
+	}
+
+	const FWorldContext* Context = Engine->GetWorldContextFromWorld(World);
+	if (!Context)
+	{
+		return;
+	}
+
+	for (const FNamedNetDriver& NamedNetDriver : Context->ActiveNetDrivers)
+	{
+		if (UNetDriver* NetDriver = NamedNetDriver.NetDriver)
 		{
-			for (const FNamedNetDriver& NamedNetDriver : Context->ActiveNetDrivers)
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
 			{
-				if (UNetDriver* NetDriver = NamedNetDriver.NetDriver)
+				if (DoesTypeMatch(Type, ReplicationSystem))
 				{
-					if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
-					{
-						Function(ReplicationSystem);
-					}
+					// There should always be a bridge attached to the system
+					UEngineReplicationBridge* ReplicationBridge = CastChecked<UEngineReplicationBridge>(ReplicationSystem->GetReplicationBridge());
+
+					Function(ReplicationBridge);
 				}
 			}
 		}
 	}
+}
+
+void FReplicationSystemUtil::ForEachSystem(const UWorld* World, TFunctionRef<void(UReplicationSystem*)> Function, EType Type)
+{
+	using namespace UE::Net::Private;
+
+	if (!World)
+	{
+		return;
+	}
+
+	UGameInstance* GameInstance = World->GetGameInstance();
+	if (!GameInstance)
+	{
+		return;
+	}
+
+	UEngine* Engine = GameInstance->GetEngine();
+	if (!Engine)
+	{
+		return;
+	}
+
+	const FWorldContext* Context = Engine->GetWorldContextFromWorld(World);
+	if (!Context)
+	{
+		return;
+	}
+
+	for (const FNamedNetDriver& NamedNetDriver : Context->ActiveNetDrivers)
+	{
+		if (UNetDriver* NetDriver = NamedNetDriver.NetDriver)
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (DoesTypeMatch(Type, ReplicationSystem))
+				{
+					Function(ReplicationSystem);
+				}
+			}
+		}
+	}
+}
+
+void FReplicationSystemUtil::ForEachSystemAndBridge(const UWorld* World, TFunctionRef<void(UReplicationSystem*, UEngineReplicationBridge*)> Function, EType Type)
+{
+	using namespace UE::Net::Private;
+
+	if (!World)
+	{
+		return;
+	}
+
+	UGameInstance* GameInstance = World->GetGameInstance();
+	if (!GameInstance)
+	{
+		return;
+	}
+
+	UEngine* Engine = GameInstance->GetEngine();
+	if (!Engine)
+	{
+		return;
+	}
+
+	const FWorldContext* Context = Engine->GetWorldContextFromWorld(World);
+	if (!Context)
+	{
+		return;
+	}
+
+	for (const FNamedNetDriver& NamedNetDriver : Context->ActiveNetDrivers)
+	{
+		if (UNetDriver* NetDriver = NamedNetDriver.NetDriver)
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (DoesTypeMatch(Type, ReplicationSystem))
+				{
+					// There should always be a bridge attached to the system
+					UEngineReplicationBridge* ReplicationBridge = CastChecked<UEngineReplicationBridge>(ReplicationSystem->GetReplicationBridge());
+
+					Function(ReplicationSystem, ReplicationBridge);
+				}
+			}
+		}
+	}
+}
+
+void FReplicationSystemUtil::ForEachReplicationSystem(const UEngine* Engine, const UWorld* World, TFunctionRef<void(UReplicationSystem*)> Function)
+{
+	if (Engine == nullptr || World == nullptr)
+	{
+		return;
+	}
+
+	if (const FWorldContext* Context = Engine->GetWorldContextFromWorld(World))
+	{
+		for (const FNamedNetDriver& NamedNetDriver : Context->ActiveNetDrivers)
+		{
+			if (UNetDriver* NetDriver = NamedNetDriver.NetDriver)
+			{
+				if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+				{
+					Function(ReplicationSystem);
+				}
+			}
+		}
+	}
+}
 
 void FReplicationSystemUtil::ForEachReplicationSystem(TFunctionRef<void(UReplicationSystem*)> Function)
 	{

@@ -34,6 +34,41 @@ namespace UE::Net
 // Helper methods to interact with ReplicationSystem from engine code
 struct FReplicationSystemUtil
 {
+	/** Enum representing the type of system you want to iterate on */
+	enum class EType : uint8 
+	{
+		Any,
+		Client,
+		Server,
+	};
+
+	/** Call a function for all ReplicationBridges of a specific world and type. */
+	ENGINE_API static void ForEachBridge(const UWorld* World, TFunctionRef<void(UEngineReplicationBridge*)> Function, EType Type = EType::Any);
+
+	/** Call a function for all ReplicationSystems of a specific world and type. */
+	ENGINE_API static void ForEachSystem(const UWorld* World, TFunctionRef<void(UReplicationSystem*)> Function, EType Type = EType::Any);
+
+	/** Call a function for all ReplicationSystems + ReplicationBridges of a specific world and type. */
+	ENGINE_API static void ForEachSystemAndBridge(const UWorld* World, TFunctionRef<void(UReplicationSystem*, UEngineReplicationBridge*)> Function, EType Type = EType::Any);
+
+	/** Call a function for all Server ReplicationBridges */
+	static void ForEachServerBridge(const UWorld* World, TFunctionRef<void(UEngineReplicationBridge*)> Function)
+	{
+		ForEachBridge(World, Function, EType::Server);
+	}
+
+	/** Call a function for all Server ReplicationSystems */
+	static void ForEachServerSystem(const UWorld* World, TFunctionRef<void(UReplicationSystem*)> Function)
+	{
+		ForEachSystem(World, Function, EType::Server);
+	}
+
+	/** Call a function for all Server ReplicationSystems + ReplicationBridges */
+	static void ForEachServerSystemAndBridge(const UWorld* World, TFunctionRef<void(UReplicationSystem*, UEngineReplicationBridge* Bridge)> Function)
+	{
+		ForEachSystemAndBridge(World, Function, EType::Server);
+	}
+
 	/** Call a function on all ReplicationSystems of a specific world. */
 	ENGINE_API static void ForEachReplicationSystem(const UEngine* Engine, const UWorld* World, TFunctionRef<void(UReplicationSystem*)> Function);
 
