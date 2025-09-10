@@ -27,11 +27,17 @@ struct VTaskGroup : VCell
 	/** Reports the number of tasks in the group. */
 	COREUOBJECT_API int64 GetNumActive();
 
-	/** Adds an existing VTask from the group. */
+	/** Adds an existing VTask to the group. */
 	COREUOBJECT_API void AddTask(FAllocationContext Context, VTask& Task);
 
 	/** Removes a VTask from the group. Does not terminate or otherwise affect the task itself. */
-	COREUOBJECT_API bool RemoveTask(FAllocationContext Context, VTask& Task);
+	COREUOBJECT_API bool RemoveTask(FAllocationContext, VTask& Task);
+
+	/** Adds an existing VTask to the group. Supports rollback. */
+	COREUOBJECT_API void AddTaskTransactionally(FAllocationContext Context, VTask& Task);
+
+	/** Removes a VTask from the group. Supports rollback. Does not terminate or otherwise affect the task itself. */
+	COREUOBJECT_API bool RemoveTaskTransactionally(FAllocationContext, VTask& Task);
 
 private:
 	VTaskGroup(FAllocationContext Context)
