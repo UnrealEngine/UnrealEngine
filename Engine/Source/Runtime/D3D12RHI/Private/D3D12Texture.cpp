@@ -1962,6 +1962,7 @@ void FD3D12Texture::CreateViews(FD3D12Texture* FirstLinkedObject)
 }
 
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 void FD3D12Texture::AliasResources(FD3D12Texture* Texture)
 {
 	// Alias the location, will perform an addref underneath
@@ -1982,6 +1983,7 @@ void FD3D12Texture::AliasResources(FD3D12Texture* Texture)
 		RenderTargetViews[Index] = Texture->RenderTargetViews[Index];
 	}
 }
+#endif // D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 
 void FD3D12Texture::ReuseStagingBuffer(TUniquePtr<FD3D12LockedResource>&& LockedResource, uint32 Subresource)
 {
@@ -2973,6 +2975,7 @@ FTextureRHIRef FD3D12DynamicRHI::RHICreateTextureCubeFromResource(EPixelFormat F
 	return CreateTextureFromResource(false, true, Format, TexCreateFlags, ClearValueBinding, Resource);
 }
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 void FD3D12DynamicRHI::RHIAliasTextureResources(FTextureRHIRef& DestTextureRHI, FTextureRHIRef& SrcTextureRHI)
 {
 	FD3D12Texture* DestTexture = GetD3D12TextureFromRHITexture(DestTextureRHI);
@@ -3048,7 +3051,7 @@ FTextureRHIRef FD3D12DynamicRHI::RHICreateAliasedTexture(FTextureRHIRef& SourceT
 
 	return ReturnTexture;
 }
-
+#endif // D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 
 ///////////////////////////////////////////////////////////////////////////////////////////
 // FD3D12CommandContext Texture functions

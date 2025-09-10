@@ -1226,7 +1226,7 @@ void FD3D12ResourceLocation::TransferOwnership(FD3D12ResourceLocation& Destinati
 
 	// update tracked allocation
 #if !PLATFORM_WINDOWS && ENABLE_LOW_LEVEL_MEM_TRACKER
-	if (Source.GetType() == ResourceLocationType::eSubAllocation && Source.AllocatorType != AT_SegList)
+	if (Source.GetType() == ResourceLocationType::eSubAllocation)
 	{
 		FLowLevelMemTracker::Get().OnLowLevelAllocMoved(ELLMTracker::Default, Destination.GetAddressForLLMTracking(), Source.GetAddressForLLMTracking());
 	}
@@ -1239,7 +1239,8 @@ void FD3D12ResourceLocation::TransferOwnership(FD3D12ResourceLocation& Destinati
 	Source.Owner = SrcOwner;
 }
 
-void FD3D12ResourceLocation::Alias(FD3D12ResourceLocation & Destination, FD3D12ResourceLocation & Source)
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
+void FD3D12ResourceLocation::Alias(FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source)
 {
 	// Should not be linked list allocated - otherwise internal linked list data needs to be updated as well in a threadsafe way
 	check(Source.GetAllocatorType() != FD3D12ResourceLocation::AT_Pool);
@@ -1254,6 +1255,7 @@ void FD3D12ResourceLocation::Alias(FD3D12ResourceLocation & Destination, FD3D12R
 	// Addref the source as another resource location references it
 	Source.GetResource()->AddRef();
 }
+#endif
 
 void FD3D12ResourceLocation::ReferenceNode(FD3D12Device* DestinationDevice, FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source)
 {
@@ -1322,14 +1324,7 @@ void FD3D12ResourceLocation::ReleaseResource()
 	case ResourceLocationType::eSubAllocation:
 	{
 		check(Allocator != nullptr);
-		if (AllocatorType == AT_SegList)
-		{
-			SegListAllocator->Deallocate(
-				GetResource(),
-				GetSegListAllocatorPrivateData().Offset,
-				GetSize());
-		}
-		else if (AllocatorType == AT_Pool)
+		if (AllocatorType == AT_Pool)
 		{
 			// Unlink any aliases -- the contents of aliases are cleaned up separately elsewhere via iteration over
 			// the FD3D12LinkedAdapterObject.

@@ -722,15 +722,6 @@ void FD3D12DynamicRHI::UpdateMemoryStats()
 		uint64 MaxTexAllocWastage = 0;
 		for (FD3D12Device* Device : Adapter->GetDevices())
 		{
-#if D3D12RHI_SEGREGATED_TEXTURE_ALLOC && D3D12RHI_SEGLIST_ALLOC_TRACK_WASTAGE
-			uint64 TotalAllocated;
-			uint64 TotalUnused;
-			Device->GetTextureAllocator().GetMemoryStats(TotalAllocated, TotalUnused);
-			MaxTexAllocWastage = FMath::Max(MaxTexAllocWastage, TotalUnused);
-			SET_MEMORY_STAT(STAT_D3D12TextureAllocatorAllocated, TotalAllocated);
-			SET_MEMORY_STAT(STAT_D3D12TextureAllocatorUnused, TotalUnused);
-#endif
-
 			Device->GetDefaultBufferAllocator().UpdateMemoryStats();
 			Adapter->GetUploadHeapAllocator(Device->GetGPUIndex()).UpdateMemoryStats();
 		}

@@ -67,8 +67,6 @@ public:
 	bool IsStreamable() const									{ return EnumHasAnyFlags(GetDesc().Flags, ETextureCreateFlags::Streamable); }
 	bool SkipsFastClearFinalize() const                         { return EnumHasAnyFlags(GetDesc().Flags, ETextureCreateFlags::NoFastClearFinalize); }
 
-	const FTextureRHIRef& GetAliasingSourceTexture() const		{ return AliasingSourceTexture; }
-
 	void GetReadBackHeapDesc(D3D12_PLACED_SUBRESOURCE_FOOTPRINT& OutFootprint, uint32 Subresource) const;
 
 	bool HasCreatedRTVsPerSlice() const
@@ -142,9 +140,14 @@ public:
 
 	void CopyTextureRegion(FD3D12CommandContext& Context, uint32 DestX, uint32 DestY, uint32 DestZ, FD3D12Texture* SourceTexture, const D3D12_BOX& SourceBox);
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	// Resource aliasing
 	void AliasResources(FD3D12Texture* Texture);
-	void SetAliasingSource(FTextureRHIRef& SourceTextureRHI)	{ AliasingSourceTexture = SourceTextureRHI; }
+	void SetAliasingSource(FTextureRHIRef& SourceTextureRHI)
+	{
+		AliasingSourceTexture = SourceTextureRHI;
+	}
+#endif
 
 	// Staging buffer reuse
 	void ReuseStagingBuffer(TUniquePtr<FD3D12LockedResource>&& LockedResource, uint32 Subresource);
@@ -175,8 +178,10 @@ protected:
 	// Cached footprint size of first resource - optimization
 	mutable TUniquePtr<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> FirstSubresourceFootprint;
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	// Source texture when aliased
 	FTextureRHIRef AliasingSourceTexture;
+#endif
 };
 
 inline FD3D12RenderTargetView* FD3D12Texture::GetRenderTargetView(int32 MipIndex, int32 ArraySliceIndex) const

@@ -22,7 +22,6 @@ class FD3D12Resource;
 class FD3D12StateCache;
 class FD3D12CommandListManager;
 class FD3D12CommandContext;
-class FD3D12SegListAllocator;
 class FD3D12PoolAllocator;
 struct FD3D12ComputePipelineState;
 struct FD3D12WorkGraphPipelineState;
@@ -597,32 +596,6 @@ struct FD3D12BuddyAllocatorPrivateData
 	}
 };
 
-struct FD3D12BlockAllocatorPrivateData
-{
-	uint64 FrameFence;
-	uint32 BucketIndex;
-	uint32 Offset;
-	FD3D12Resource* ResourceHeap;
-
-	void Init()
-	{
-		FrameFence = 0;
-		BucketIndex = 0;
-		Offset = 0;
-		ResourceHeap = nullptr;
-	}
-};
-
-struct FD3D12SegListAllocatorPrivateData
-{
-	uint32 Offset;
-
-	void Init()
-	{
-		Offset = 0;
-	}
-};
-
 struct FD3D12PoolAllocatorPrivateData
 {
 	FRHIPoolAllocationData PoolData;
@@ -656,7 +629,6 @@ public:
 	enum EAllocatorType : uint8
 	{
 		AT_Default, // FD3D12BaseAllocatorType
-		AT_SegList, // FD3D12SegListAllocator
 		AT_Pool,	// FD3D12PoolAllocator
 		AT_Unknown = 0xff
 	};
@@ -681,7 +653,6 @@ public:
 	void SetResource(FD3D12Resource* Value);
 
 	void SetAllocator       (FD3D12BaseAllocatorType* Value) { Allocator        = Value; AllocatorType = AT_Default; }
-	void SetSegListAllocator(FD3D12SegListAllocator*  Value) { SegListAllocator = Value; AllocatorType = AT_SegList; }
 	void SetPoolAllocator   (FD3D12PoolAllocator*     Value) { PoolAllocator    = Value; AllocatorType = AT_Pool;    }
 
 	void ClearAllocator() { Allocator = nullptr; AllocatorType = AT_Unknown; }
@@ -695,7 +666,6 @@ public:
 	ResourceLocationType               GetType                       () const { return Type;                                                 }
 	EAllocatorType                     GetAllocatorType              () const { return AllocatorType;                                        }
 	FD3D12BaseAllocatorType*           GetAllocator                  ()       { check(AT_Default == AllocatorType); return Allocator;        }
-	FD3D12SegListAllocator*            GetSegListAllocator           ()       { check(AT_SegList == AllocatorType); return SegListAllocator; }
 	FD3D12PoolAllocator*               GetPoolAllocator              ()       { check(AT_Pool == AllocatorType);    return PoolAllocator;    }
 	FD3D12Resource*                    GetResource                   () const { return UnderlyingResource;                                   }
 	void*                              GetMappedBaseAddress          () const { return MappedBaseAddress;                                    }
@@ -703,8 +673,6 @@ public:
 	uint64                             GetOffsetFromBaseOfResource   () const { return OffsetFromBaseOfResource;                             }
 	uint64                             GetSize                       () const { return Size;                                                 }
 	FD3D12BuddyAllocatorPrivateData&   GetBuddyAllocatorPrivateData  ()       { return AllocatorData.BuddyAllocatorPrivateData;              }
-	FD3D12BlockAllocatorPrivateData&   GetBlockAllocatorPrivateData  ()       { return AllocatorData.BlockAllocatorPrivateData;              }
-	FD3D12SegListAllocatorPrivateData& GetSegListAllocatorPrivateData()       { return AllocatorData.SegListAllocatorPrivateData;            }
 	FD3D12PoolAllocatorPrivateData&    GetPoolAllocatorPrivateData   ()       { return AllocatorData.PoolAllocatorPrivateData;               }
 
 	// Pool allocation specific functions
@@ -755,10 +723,13 @@ public:
 		SetGPUVirtualAddress(GPUBase + Offset);
 	}
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	// XR plugins alias textures so this allows 2+ resource locations to reference the same underlying
 	// resource. We should avoid this as much as possible as it requires expensive reference counting and
 	// it complicates the resource ownership model.
 	static void Alias(FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source);
+#endif
+
 	static void ReferenceNode(FD3D12Device* NodeDevice, FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source);
 	bool IsAliased() const
 	{
@@ -796,7 +767,6 @@ private:
 	union
 	{
 		FD3D12BaseAllocatorType* Allocator;
-		FD3D12SegListAllocator* SegListAllocator;
 		FD3D12PoolAllocator* PoolAllocator;
 	};
 
@@ -804,8 +774,6 @@ private:
 	union PrivateAllocatorData
 	{
 		FD3D12BuddyAllocatorPrivateData BuddyAllocatorPrivateData;
-		FD3D12BlockAllocatorPrivateData BlockAllocatorPrivateData;
-		FD3D12SegListAllocatorPrivateData SegListAllocatorPrivateData;
 		FD3D12PoolAllocatorPrivateData PoolAllocatorPrivateData;
 	} AllocatorData;
 

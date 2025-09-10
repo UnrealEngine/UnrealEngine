@@ -396,8 +396,10 @@ public:
 #if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
 	virtual FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport* Viewport) final override;
 #endif
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override;
 	virtual FTextureRHIRef RHICreateAliasedTexture(FTextureRHIRef& SourceTexture) final override;
+#endif
 	virtual void RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation) final override;
 	virtual uint64 RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateInitializer& Initializer) final override;
 	virtual uint64 RHIComputePrecachePSOHash(const FGraphicsPipelineStateInitializer& Initializer) final override;
@@ -638,7 +640,9 @@ public:
 protected:
 
 	FD3D12Texture* CreateTextureFromResource(bool bTextureArray, bool bCubeTexture, EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D12Resource* Resource);
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	FD3D12Texture* CreateAliasedD3D12Texture2D(FD3D12Texture* SourceTexture);
+#endif
 
 	/**
 	 * Gets the best supported MSAA settings from the provided MSAA count to check against.
