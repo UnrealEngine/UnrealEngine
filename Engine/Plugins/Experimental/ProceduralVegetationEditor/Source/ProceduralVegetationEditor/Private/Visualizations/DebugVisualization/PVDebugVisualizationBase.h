@@ -15,7 +15,7 @@ class UPVSkeletonVisualizerComponent;
 enum class EManagedArrayType : uint8;
 class FPVAttributeValueInterface;
 struct FPCGSceneSetupParams;
-class UPVPCGData;
+class UPVData;
 
 class FPVDebugVisualizationBase
 {

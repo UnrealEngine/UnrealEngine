@@ -11,7 +11,7 @@ struct FManagedArrayCollection;
 struct FPVVisualizationSettings;
 class FPVDebugVisualizationBase;
 struct FPCGSceneSetupParams;
-class UPVPCGData;
+class UPVData;
 enum class EPVDebugType;
 
 struct FVisualizerDrawContext
@@ -25,7 +25,7 @@ struct FVisualizerDrawContext
 class FPVDebugVisualizer
 {
 public:
-	static void Draw(const UPVPCGData* InData,FPCGSceneSetupParams& InOutParams);
+	static void Draw(const UPVData* InData,FPCGSceneSetupParams& InOutParams);
 private:
 	static FPVDebugVisualizationPtr CreateVisualizer(EPVDebugType InDebugType);
 };
