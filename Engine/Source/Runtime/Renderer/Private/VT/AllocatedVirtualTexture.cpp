@@ -77,15 +77,16 @@ FAllocatedVirtualTexture::FAllocatedVirtualTexture(
 	// Lock tiles
 	LockOrUnlockTiles(InSystem, true);
 
-	// Use 16bit page table entries if all physical spaces are small enough
-	bool bSupport16BitPageTable = VirtualTexturePool::Support16BitPageTables();
-	for (int32 Index = 0; Index < UniquePageTableLayers.Num(); ++Index)
+	// Use 16bit page table entries if all physical spaces are small enough.
+	// We gate this on the config support because using both 16bit and 32bit spaces can increase the total number of virtual texture spaces used and there is a hard limit.
+	// But private spaces always use their own space, so we ignore the config for that case.
+	bool bSupport16BitPageTable = VirtualTexturePool::Support16BitPageTables() || InDesc.bPrivateSpace;
+	for (int32 Index = 0; bSupport16BitPageTable && Index < UniquePageTableLayers.Num(); ++Index)
 	{
 		const FVirtualTexturePhysicalSpace* PhysicalSpace = UniquePageTableLayers[Index].PhysicalSpace;
 		if (PhysicalSpace && !PhysicalSpace->DoesSupport16BitPageTable())
 		{
 			bSupport16BitPageTable = false;
-			break;
 		}
 	}
 

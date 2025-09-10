@@ -355,6 +355,10 @@ void URuntimeVirtualTexture::GetProducerDescription(FVTProducerDescription& OutD
 	OutDesc.MaxLevel = FMath::Max((int32)FMath::CeilLogTwo(FMath::Max(OutDesc.BlockWidthInTiles, OutDesc.BlockHeightInTiles)) - GetRemoveLowMips(), 0);
 
 	OutDesc.bContinuousUpdate = bContinuousUpdate;
+	
+	// Disable splitting physical pools to give 16bit page tables when r.VT.PageTableMode=2.
+	// This is only useful for virtual texture spaces with many small allocated page tables, and that isn't typically the case for RVT.
+	OutDesc.bRequiresSinglePhysicalPool = true;
 
 	OutDesc.NumTextureLayers = GetLayerCount();
 	OutDesc.NumPhysicalGroups = bSinglePhysicalSpace ? 1 : GetLayerCount();
