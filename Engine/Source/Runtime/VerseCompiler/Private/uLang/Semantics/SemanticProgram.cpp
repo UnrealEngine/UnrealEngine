@@ -249,11 +249,7 @@ void CSemanticProgram::Initialize(TSPtr<CSymbolTable> Symbols)
 
 const CFunction* CSemanticProgram::GetTaskFunction() const
 {
-    if (!_taskFunction)
-    {
-        _taskFunction = FindDefinitionByVersePath<CFunction>("/Verse.org/Concurrency/task");
-    }
-    return _taskFunction;
+    return _taskFunction.Get();
 }
 
 const CClass* CSemanticProgram::GetTaskClass() const
@@ -292,11 +288,12 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
 
 const CClassDefinition* CSemanticProgram::GetLeaderboardClassDefinition() const
 {
-    if (!_leaderboardClassDefinition)
-    {
-        _leaderboardClassDefinition = FindDefinitionByVersePath<CClassDefinition>("/Verse.org/Leaderboards/player_leaderboard");
-    }
-    return _leaderboardClassDefinition;
+    return _leaderboardClassDefinition.Get();
+}
+
+const CClassDefinition* CSemanticProgram::GetPurchasableClassDefinition() const
+{
+    return _purchasableClassDefinition.Get();
 }
 
 CSnippet& CSemanticProgram::GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope)

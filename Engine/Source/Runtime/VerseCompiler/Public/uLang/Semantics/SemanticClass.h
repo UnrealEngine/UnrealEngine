@@ -235,9 +235,14 @@ public:
 
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
-    virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
-
     UE_API TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute(bool bIncludeSupers = false) const;
+
+    UE_API bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
+
+    UE_API void MarkPersistenceCompatConstraint() const;
+
+private:
+    mutable bool _bPersistenceCompatConstraint{false};
 };
 
 class CInstantiatedClass : public CInstantiatedType
