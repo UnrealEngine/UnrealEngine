@@ -21,6 +21,11 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FContentScopeCleanupSignature, bool);
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogContentScope, Warning, All);
 
+namespace Verse
+{
+struct VTaskGroup;
+}
+
 namespace verse
 {
 
@@ -44,6 +49,8 @@ public:
 
 #if WITH_VERSE_BPVM
 	virtual verse::task_group* GetTaskGroup() = 0;
+#else
+	virtual Verse::VTaskGroup* GetTaskGroup() = 0;
 #endif
 
 	virtual bool HasActiveTasks() const = 0;
