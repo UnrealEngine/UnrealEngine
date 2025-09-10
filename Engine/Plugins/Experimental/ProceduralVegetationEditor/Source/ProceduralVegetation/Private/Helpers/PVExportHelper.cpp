@@ -981,6 +981,8 @@ namespace PV::Export
 			);
 
 			MeshPackage->SetDirtyFlag(true);
+
+			IAssetRegistry::Get()->AssetCreated(ExportMesh);
 		}
 		else if (Settings.ExportMeshType == EPVExportMeshType::SkeletalMesh)
 		{
