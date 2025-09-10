@@ -41,6 +41,20 @@ public:
 	virtual void StopBaking(UMovieScene* MovieScene) {};
 };
 
+struct FMovieSceneToolsAnimationBakingWrapper
+{
+	FMovieSceneToolsAnimationBakingWrapper(UMovieScene* InMovieScene);
+
+	void Start() const;
+	void PreEvaluate(const FFrameNumber& Frame) const;
+	void PostEvaluate(const FFrameNumber& Frame) const;
+	void Stop() const;
+	
+private:
+	UMovieScene* MovieScene = nullptr;
+	const TArray<IMovieSceneToolsAnimationBakeHelper*>& BakeHelpers;
+};
+
 // Interface to allow external modules to register additional key struct instanced property type customizations
 class IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer
 {

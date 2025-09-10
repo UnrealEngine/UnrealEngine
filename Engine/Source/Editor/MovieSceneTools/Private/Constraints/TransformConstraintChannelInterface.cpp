@@ -61,8 +61,18 @@ bool ITransformConstraintChannelInterface::CanAddKey(const FMovieSceneConstraint
 	const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
 	if (Times.IsEmpty())
 	{
-		ActiveValue = true;
+		ActiveValue = !InActiveChannel.IsInfinite();
 		return true;
+	}
+
+	if (const TOptional<bool> OptDefault = InActiveChannel.GetDefault())
+	{
+		const TArrayView<const bool> Values = ChannelData.GetValues();
+		if (InTime < Times[0] && !Values[0])
+		{
+			ActiveValue = OptDefault && *OptDefault;
+			return true;
+		}
 	}
 	
 	InActiveChannel.Evaluate(InTime, ActiveValue);
@@ -97,7 +107,9 @@ void ITransformConstraintChannelInterface::CleanDuplicates(FMovieSceneConstraint
 	}
 
 	// no need to keep single inactive key
-	if (!ActiveValues[0])
+	const TOptional<bool> OptDefault = InOutActiveChannel.GetDefault();
+	const bool bIsDefaultTrue = OptDefault && *OptDefault;
+	if (!ActiveValues[0] && !bIsDefaultTrue)
 	{
 		OutTimesRemoved.Add(Times[0]);
 		ChannelData.RemoveKey(0);
