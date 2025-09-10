@@ -13,6 +13,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
 #include "ImageViewer/MediaImageViewer.h"
 #include "ImageViewers/NullImageViewer.h"
@@ -32,6 +33,7 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SMediaImageViewerOverlay.h"
 #include "Widgets/SMediaViewerLibrary.h"
@@ -1351,6 +1353,14 @@ void SMediaViewer::OpenBookmark(int32 InIndex)
 	LoadBookmark(InIndex);
 
 	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i loaded."), InIndex + 1);
+
+	const FText MessageFormat = LOCTEXT("BookmarkIndexLoaded", "[Media Viewer] Bookmark {0} loaded.");
+
+	FNotificationInfo NotificationInfo(FText::Format(MessageFormat, FText::AsNumber(InIndex + 1)));
+	NotificationInfo.ExpireDuration = 3.f;
+	NotificationInfo.bFireAndForget = true;
+
+	FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 }
 
 bool SMediaViewer::CanSaveBookmark() const
@@ -1363,6 +1373,14 @@ void SMediaViewer::SaveBookmark(int32 InIndex)
 	SaveBookmark(InIndex, /* Save config */ true);
 
 	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i saved."), InIndex + 1);
+
+	const FText MessageFormat = LOCTEXT("BookmarkIndexSaved", "[Media Viewer] Bookmark {0} saved.");
+
+	FNotificationInfo NotificationInfo(FText::Format(MessageFormat, FText::AsNumber(InIndex + 1)));
+	NotificationInfo.ExpireDuration = 3.f;
+	NotificationInfo.bFireAndForget = true;
+
+	FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 }
 
 } // UE::MediaViewer::Private

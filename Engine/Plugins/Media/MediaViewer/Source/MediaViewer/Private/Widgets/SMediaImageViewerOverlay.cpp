@@ -434,6 +434,14 @@ EVisibility SMediaImageViewerOverlay::GetDragDescriptionVisibility() const
 
 void SMediaImageViewerOverlay::BindCommands()
 {
+	if (Delegates.IsValid() && Delegates->GetCommandList.IsBound())
+	{
+		if (TSharedPtr<FUICommandList> ParentCommandList = Delegates->GetCommandList.Execute())
+		{
+			CommandList->Append(ParentCommandList.ToSharedRef());
+		}
+	}
+
 	const FMediaViewerCommands& Commands = FMediaViewerCommands::Get();
 
 	CommandList->MapAction(Commands.MoveLeft,     FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_AddOffset, FVector(-10,   0,   0)));
