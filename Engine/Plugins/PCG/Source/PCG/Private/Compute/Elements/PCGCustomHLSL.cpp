@@ -317,6 +317,16 @@ void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 
 	PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 }
+
+TArray<FPCGDataTypeIdentifier> UPCGCustomHLSLSettings::GetAllowedInputTypes()
+{
+	return PCGComputeHelpers::GetAllowedInputTypesList();
+}
+
+TArray<FPCGDataTypeIdentifier> UPCGCustomHLSLSettings::GetAllowedOutputTypes()
+{
+	return PCGComputeHelpers::GetAllowedOutputTypesList();
+}
 #endif // WITH_EDITOR
 
 const FPCGPinPropertiesGPU* UPCGCustomHLSLSettings::GetOutputPinPropertiesGPU(const FName& InPinLabel) const
