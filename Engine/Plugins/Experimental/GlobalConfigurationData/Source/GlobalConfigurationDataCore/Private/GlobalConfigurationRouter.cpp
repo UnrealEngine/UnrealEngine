@@ -37,6 +37,12 @@ namespace IGlobalConfigurationRouter_Private
 		TEXT("GCD.ShowParseErrorsAsWarning"),
 		bShowParseErrorsAsWarning,
 		TEXT("If enabled, json parse errors will be logged as warnings, otherwise they are logged as verbose."));
+
+	static bool bAllowFlattenJsonObject = true;
+	static FAutoConsoleVariableRef CVarAllowFlattenJsonObject(
+		TEXT("GCD.AllowFlattenJsonObject"),
+		bAllowFlattenJsonObject,
+		TEXT("If enabled, assume that a json object with a single entry was auto flattened and accept the resulting value anyway."));
 }
 
 IGlobalConfigurationRouter::IGlobalConfigurationRouter(FString&& InRouterName, int32 InPriority)
@@ -91,6 +97,11 @@ TSharedPtr<FJsonValue> IGlobalConfigurationRouter::TryGetData(const FString& Ful
 						continue;
 					}
 				}
+				else if (GetAllowFlattenJsonObject())
+				{
+					UE_LOGFMT(LogGlobalConfigurationData, Verbose, "IGlobalConfigurationRouter::TryGetData found {EntryName} but it is not an object that can satisfy field request {FieldName}, assuming flattened data and returning anyway {RouterName}: {EntryValue}", EntryName, FieldName, Router->RouterName, TryPrintString(Result));
+					return Result;
+				}
 				else
 				{
 					UE_LOGFMT(LogGlobalConfigurationData, Warning, "IGlobalConfigurationRouter::TryGetData found {EntryName} but it is not an object that can satisfy field request {FieldName}, skipping for router {RouterName}: {EntryValue}", EntryName, FieldName, Router->RouterName, TryPrintString(Result));
@@ -102,8 +113,6 @@ TSharedPtr<FJsonValue> IGlobalConfigurationRouter::TryGetData(const FString& Ful
 			return Result;
 		}
 	}
-
-	// Todo: Fall back to searching full value without looking for an entry in an object?
 
 	UE_LOGFMT(LogGlobalConfigurationData, VeryVerbose, "IGlobalConfigurationRouter::TryGetData found no results for {EntryName}", FullEntryName);
 	return {};
@@ -166,4 +175,9 @@ FString IGlobalConfigurationRouter::TryPrintString(TSharedPtr<FJsonValue> Value)
 	IGlobalConfigurationRouter_Private::FStackJsonWriter Writer(&OutputString);
 	FJsonSerializer::Serialize(Value, FString(), Writer);
 	return OutputString;
+}
+
+bool IGlobalConfigurationRouter::GetAllowFlattenJsonObject()
+{
+	return IGlobalConfigurationRouter_Private::bAllowFlattenJsonObject;
 }
