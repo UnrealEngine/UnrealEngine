@@ -18,6 +18,8 @@
 #include "Interaction/AvaDragOperation.h"
 #include "Interaction/AvaIsolateActorsOperation.h"
 #include "Interaction/AvaSnapOperation.h"
+#include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
 #include "MouseDeltaTracker.h"
 #include "SAvaLevelViewport.h"
 #include "SceneView.h"
@@ -64,6 +66,11 @@ FAvaLevelViewportClient::FAvaLevelViewportClient()
 FAvaLevelViewportClient::~FAvaLevelViewportClient()
 {
 	UE::AvaLevelViewport::Private::ViewportClientRegistry.Remove(this);
+
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		LevelEditorModule->OnMapChanged().RemoveAll(this);
+	}
 }
 
 void FAvaLevelViewportClient::Init()
@@ -72,7 +79,14 @@ void FAvaLevelViewportClient::Init()
 	PostProcessManager = MakeShared<FAvaViewportPostProcessManager>(SharedThis(this));
 	IsolateActorsOperation = MakeShared<FAvaIsolateActorsOperation>(SharedThis(this));
 
+	PostProcessManager->LoadPostProcessInfo();
+
 	LoadActiveCameraComponent();
+
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		LevelEditorModule->OnMapChanged().AddSP(this, &FAvaLevelViewportClient::OnMapChanged);
+	}
 }
 
 bool FAvaLevelViewportClient::HasCachedViewportSize() const
@@ -799,6 +813,26 @@ void FAvaLevelViewportClient::SetActiveCameraComponent(UCameraComponent* InCamer
 				}
 			}
 		}
+	}
+}
+
+void FAvaLevelViewportClient::OnMapChanged(UWorld* InWorld, EMapChangeType InChangeType)
+{
+	switch (InChangeType)
+	{
+		case EMapChangeType::NewMap:
+		case EMapChangeType::LoadMap:
+		{
+			if (PostProcessManager.IsValid())
+			{
+				PostProcessManager->LoadPostProcessInfo();
+			}
+			break;
+		}
+
+		default:
+			// Do nothing
+			break;
 	}
 }
 
