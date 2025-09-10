@@ -2,41 +2,31 @@
 
 #include "MassDebuggerSubsystem.h"
 #include "EngineUtils.h"
-#include "MassCommonTypes.h"
-#include "MassSimulationSubsystem.h"
-#include "MassDebugVisualizationComponent.h"
-#include "MassEntityManager.h"
-#include "MassDebugVisualizer.h"
 #include "MassDebugger.h"
+#include "MassDebugVisualizationComponent.h"
+#include "MassDebugVisualizer.h"
+#include "MassEntityManager.h"
+#include "MassSimulationSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebuggerSubsystem)
 
-
+#if WITH_MASSGAMEPLAY_DEBUG
 void UMassDebuggerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Collection.InitializeDependency(UMassSimulationSubsystem::StaticClass());
 	Super::Initialize(Collection);
 
-	UMassSimulationSubsystem* SimSystem = UWorld::GetSubsystem<UMassSimulationSubsystem>(GetWorld());
-	check(SimSystem);
-	SimSystem->GetOnProcessingPhaseStarted(EMassProcessingPhase::PrePhysics).AddUObject(this, &UMassDebuggerSubsystem::OnProcessingPhaseStarted);
-
-#if WITH_MASSENTITY_DEBUG
 	OnEntitySelectedHandle = FMassDebugger::OnEntitySelectedDelegate.AddUObject(this, &UMassDebuggerSubsystem::OnEntitySelected);
-#endif // WITH_MASSENTITY_DEBUG
 
 	OverrideSubsystemTraits<UMassDebuggerSubsystem>(Collection);
 }
 
 void UMassDebuggerSubsystem::Deinitialize()
 {
-#if WITH_MASSENTITY_DEBUG
 	FMassDebugger::OnEntitySelectedDelegate.Remove(OnEntitySelectedHandle);
-#endif // WITH_MASSENTITY_DEBUG
 	Super::Deinitialize();
 }
 
-#if WITH_MASSENTITY_DEBUG
 void UMassDebuggerSubsystem::OnEntitySelected(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle)
 {
 	if (EntityManager.GetWorld() == GetWorld())
@@ -44,10 +34,21 @@ void UMassDebuggerSubsystem::OnEntitySelected(const FMassEntityManager& EntityMa
 		SetSelectedEntity(EntityHandle);
 	}
 }
-#endif // WITH_MASSENTITY_DEBUG
+
+void UMassDebuggerSubsystem::ForEachShape(EMassEntityDebugShape Shape, const TFunctionRef<void(const FShapeDesc&)> Function) const
+{
+	UE_MT_SCOPED_READ_ACCESS(MTDetector);
+
+	for (const FShapeDesc& Desc : Shapes[static_cast<uint8>(Shape)])
+	{
+		Function(Desc);
+	}
+}
 
 void UMassDebuggerSubsystem::ResetDebugShapes()
 {
+	UE_MT_SCOPED_WRITE_ACCESS(MTDetector);
+
 	// get ready to receive new debug info
 	for (TArray<FShapeDesc>& Array : Shapes)
 	{
@@ -55,25 +56,18 @@ void UMassDebuggerSubsystem::ResetDebugShapes()
 	}
 }
 
-void UMassDebuggerSubsystem::PreTickProcessors()
-{
-	Entities.Reset();
-	Locations.Reset();
-}
-
-void UMassDebuggerSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds)
-{
-	PreTickProcessors();
-}
-
 void UMassDebuggerSubsystem::SetSelectedEntity(const FMassEntityHandle InSelectedEntity)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(MTDetector);
+
 	SelectedEntity = InSelectedEntity;
 	SelectedEntityDetails.Empty();
 }
 
 void UMassDebuggerSubsystem::AppendSelectedEntityInfo(const FString& Info)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(MTDetector);
+
 	if (UpdateFrameNumber != GFrameNumber)
 	{
 		SelectedEntityDetails.Empty();
@@ -84,11 +78,11 @@ void UMassDebuggerSubsystem::AppendSelectedEntityInfo(const FString& Info)
 }
 
 UMassDebugVisualizationComponent* UMassDebuggerSubsystem::GetVisualizationComponent()
-{ 
+{
 #if WITH_EDITORONLY_DATA
 	if (VisualizationComponent == nullptr)
 	{
-		if (!ensureMsgf(DebugVisualizer == nullptr, TEXT("If we do have a DebugVisualizer but don't have VisualizationComponent then somethin's wrong")))
+		if (!ensureMsgf(DebugVisualizer == nullptr, TEXT("If we do have a DebugVisualizer but don't have VisualizationComponent then something's wrong")))
 		{
 			VisualizationComponent = &DebugVisualizer->GetDebugVisComponent();
 		}
@@ -101,7 +95,7 @@ UMassDebugVisualizationComponent* UMassDebuggerSubsystem::GetVisualizationCompon
 			}
 		}
 	}
-	ensureMsgf(VisualizationComponent,  TEXT("In editor builds we always expect to have a visualizer component available"));
+	ensureMsgf(VisualizationComponent, TEXT("In editor builds we always expect to have a visualizer component available"));
 #endif // WITH_EDITORONLY_DATA
 	return VisualizationComponent;
 }
@@ -131,4 +125,5 @@ AMassDebugVisualizer& UMassDebuggerSubsystem::GetOrSpawnDebugVisualizer(UWorld& 
 
 	return *DebugVisualizer;
 }
-#endif
+#endif // WITH_EDITORONLY_DATA
+#endif //WITH_MASSGAMEPLAY_DEBUG

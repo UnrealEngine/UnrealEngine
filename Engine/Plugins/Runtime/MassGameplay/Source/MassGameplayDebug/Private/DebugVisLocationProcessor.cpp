@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DebugVisLocationProcessor.h"
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DebugVisLocationProcessor)
+
+#if WITH_MASSGAMEPLAY_DEBUG
 #include "MassDebuggerSubsystem.h"
 #include "MassDebugVisualizationComponent.h"
 #include "MassCommonFragments.h"
@@ -9,9 +12,6 @@
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassDebugDrawHelpers.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(DebugVisLocationProcessor)
-
 
 namespace UE::Mass::Debug
 {
@@ -26,19 +26,27 @@ namespace UE::Mass::Debug
 		};
 	}
 }
+#endif // WITH_MASSGAMEPLAY_DEBUG
 
 //----------------------------------------------------------------------//
 // UDebugVisLocationProcessor
 //----------------------------------------------------------------------//
 UDebugVisLocationProcessor::UDebugVisLocationProcessor()
+#if WITH_MASSGAMEPLAY_DEBUG
 	: EntityQuery(*this)
 	, AllLocationEntitiesQuery(*this)
+#endif // WITH_MASSGAMEPLAY_DEBUG
 {
+#if WITH_MASSGAMEPLAY_DEBUG
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem access
 	QueryBasedPruning = EMassQueryBasedPruning::Never;
+#else
+	bAutoRegisterWithProcessingPhases = false;
+#endif // WITH_MASSGAMEPLAY_DEBUG
 }
 
+#if WITH_MASSGAMEPLAY_DEBUG
 void UDebugVisLocationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
@@ -101,12 +109,7 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 
 			AllLocationEntitiesQuery.ForEachEntityChunk(Context, [&LineBatcher](const FMassExecutionContext& Context)
 				{
-					const FColor ArchetypeColor =
-#if WITH_MASSENTITY_DEBUG
-						Context.DebugGetArchetypeColor();
-#else
-						FColor::Green;
-#endif // WITH_MASSENTITY_DEBUG
+					const FColor ArchetypeColor = Context.DebugGetArchetypeColor();
 
 					const FVector DebugDrawBoxExtent(20.);
 					constexpr float ArrowLength = 30.f;
@@ -126,17 +129,25 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		}
 	}
 }
+#endif // WITH_MASSGAMEPLAY_DEBUG
 
 //----------------------------------------------------------------------//
 //  UMassProcessor_UpdateDebugVis
 //----------------------------------------------------------------------//
 UMassProcessor_UpdateDebugVis::UMassProcessor_UpdateDebugVis()
+#if WITH_MASSGAMEPLAY_DEBUG
 	: EntityQuery(*this)
+#endif // WITH_MASSGAMEPLAY_DEBUG
 {
+#if WITH_MASSGAMEPLAY_DEBUG
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::UpdateWorldFromMass);
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem access
+#else
+	bAutoRegisterWithProcessingPhases = false;
+#endif // WITH_MASSGAMEPLAY_DEBUG
 }
 
+#if WITH_MASSGAMEPLAY_DEBUG
 void UMassProcessor_UpdateDebugVis::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) 
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
@@ -166,3 +177,4 @@ void UMassProcessor_UpdateDebugVis::Execute(FMassEntityManager& EntityManager, F
 			}
 		});
 }
+#endif // WITH_MASSGAMEPLAY_DEBUG

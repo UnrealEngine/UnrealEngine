@@ -1,25 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssignDebugVisProcessor.h"
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssignDebugVisProcessor)
+
+#if WITH_MASSGAMEPLAY_DEBUG
 #include "MassGameplayDebugTypes.h"
 #include "MassDebugVisualizationComponent.h"
 #include "MassDebuggerSubsystem.h"
 #include "MassExecutionContext.h"
+#endif // WITH_MASSGAMEPLAY_DEBUG
 
 //----------------------------------------------------------------------//
 // UAssignDebugVisProcessor
 //----------------------------------------------------------------------//
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(AssignDebugVisProcessor)
 UAssignDebugVisProcessor::UAssignDebugVisProcessor()
+#if WITH_MASSGAMEPLAY_DEBUG
 	: EntityQuery(*this)
+#endif // WITH_MASSGAMEPLAY_DEBUG
 {
 	bAutoRegisterWithProcessingPhases = false;
+
+#if WITH_MASSGAMEPLAY_DEBUG
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem
 	ObservedType = FSimDebugVisFragment::StaticStruct();
 	ObservedOperations = EMassObservedOperationFlags::Add;
+#endif // WITH_MASSGAMEPLAY_DEBUG
 }
 
+#if WITH_MASSGAMEPLAY_DEBUG
 void UAssignDebugVisProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FSimDebugVisFragment>(EMassFragmentAccess::ReadWrite);
@@ -65,3 +73,4 @@ void UAssignDebugVisProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	}
 #endif // WITH_EDITORONLY_DATA
 }
+#endif // WITH_MASSGAMEPLAY_DEBUG

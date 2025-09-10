@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassCommonTypes.h"
 #include "MassProcessor.h"
 #include "MassEntityQuery.h"
 #include "DebugVisLocationProcessor.generated.h"
@@ -18,31 +19,34 @@ class UDebugVisLocationProcessor : public UMassProcessor
 
 public:
 	UE_API UDebugVisLocationProcessor();
-	
+
+#if WITH_MASSGAMEPLAY_DEBUG
 protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 	FMassEntityQuery AllLocationEntitiesQuery;
+#endif // WITH_MASSGAMEPLAY_DEBUG
 };
 
-//----------------------------------------------------------------------//
-// new one 
-//----------------------------------------------------------------------//
-//class UMassDebugger;
-
+/**
+ * Processor gathering debug data from entities to push debug shapes to the MassDebugger subsystem
+ */
 UCLASS(MinimalAPI)
 class UMassProcessor_UpdateDebugVis : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
 	UE_API UMassProcessor_UpdateDebugVis();
+
+#if WITH_MASSGAMEPLAY_DEBUG
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 protected:
 	FMassEntityQuery EntityQuery;
+#endif // WITH_MASSGAMEPLAY_DEBUG
 };
 
 #undef UE_API
