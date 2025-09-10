@@ -36,7 +36,7 @@ struct FControlConstraintChannelInterface : ITransformConstraintChannelInterface
 	/** Add an active/inactive key to the constraint channel if needed and does the transform compensation on the control's transform channels. */
 	virtual bool SmartConstraintKey(
 		UTickableTransformConstraint* InConstraint, const TOptional<bool>& InOptActive,
-		const FFrameNumber& InTime, const TSharedPtr<ISequencer>& InSequencer) override;
+		const TRange<FFrameNumber>& InTimeRange, const TSharedPtr<ISequencer>& InSequencer) override;
 	
 	/** Add keys on the controls's transform channels. */
 	virtual void AddHandleTransformKeys(
