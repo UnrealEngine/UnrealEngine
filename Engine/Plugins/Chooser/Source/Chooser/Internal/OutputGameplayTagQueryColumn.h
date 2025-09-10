@@ -55,7 +55,7 @@ struct FOutputGameplayTagQueryColumn : public FChooserColumnBase
 #endif
 
 	// FallbackValue will be used as the output value if the all rows in the chooser fail, and the FallbackResult from the chooser is used.
-	UPROPERTY();
+	UPROPERTY()
    	FGameplayTagQuery FallbackValue;
 
 	FGameplayTagQuery& GetValueForIndex(int32 Index)
