@@ -1649,7 +1649,7 @@ UPhysicalMaterial* UGeometryCollectionComponent::GetPhysicalMaterial() const
 	// Pull material from first mesh element to grab physical material. Prefer an override if one exists
 	UPhysicalMaterial* PhysMatToUse = BodyInstance.GetSimplePhysicalMaterial();
 
-	if(!PhysMatToUse || PhysMatToUse->GetFName() == "DefaultPhysicalMaterial")
+	if(!PhysMatToUse || PhysMatToUse->GetFName() == "DefaultPhysicalMaterial" || PhysMatToUse == GEngine->DefaultPhysMaterial)
 	{
 		// No override, try render materials
 		const int32 NumMaterials = GetNumMaterials();
@@ -1663,6 +1663,11 @@ UPhysicalMaterial* UGeometryCollectionComponent::GetPhysicalMaterial() const
 				PhysMatToUse = FirstMatInterface->GetPhysicalMaterial();
 			}
 		}
+	}
+
+	if ((!PhysMatToUse || PhysMatToUse == GEngine->DefaultPhysMaterial) && RestCollection)
+	{
+		PhysMatToUse = RestCollection->PhysicsMaterial;
 	}
 
 	if(!PhysMatToUse)
