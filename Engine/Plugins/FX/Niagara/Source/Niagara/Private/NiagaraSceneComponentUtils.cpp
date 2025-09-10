@@ -3,6 +3,8 @@
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystemInstance.h"
+#include "NiagaraSceneComponentSocketUtils.h"
+#include "NiagaraActorSceneComponentSocketUtils.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -163,4 +165,9 @@ FVector FNiagaraActorSceneComponentUtils::GetPhysicsLinearVelocity(UObject* Comp
 {
 	UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
 	return PrimitiveComponent ? PrimitiveComponent->GetPhysicsLinearVelocity() : FVector::ZeroVector;
+}
+
+FNiagaraSceneComponentSocketUtils* FNiagaraActorSceneComponentUtils::CreateSocketUtils() const
+{
+	return new FNiagaraActorSceneComponentSocketUtils(WeakOwnerComponent);
 }
