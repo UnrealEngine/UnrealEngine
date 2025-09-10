@@ -7095,6 +7095,7 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	Flags |= SampleInfo.bGenerateFeedback ? (1 << 1) : 0;
 	Flags |= SampleInfo.bMeshPaint ? (1 << 2) : 0;
 	Flags |= SampleInfo.bMaterialCache ? (1 << 3) : 0;
+	Flags |= SampleInfo.bCollection ? (1 << 4) : 0;
 
 	uint64 Hash = CityHash128to64({ CurrentScopeID, CoordinateHash });
 	Hash = CityHash128to64({ Hash, MipValue0Hash });
@@ -7123,7 +7124,16 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 			Entry.MipValue1Hash == MipValue1Hash &&
 			Entry.PageTableHash == PageTableHash &&
 			Entry.PageTableUniformHash == PageTableUniformHash &&
-			Entry.SampleInfo == SampleInfo)
+			Entry.SampleInfo.MipValueMode == SampleInfo.MipValueMode &&
+			Entry.SampleInfo.AddressU == SampleInfo.AddressU &&
+			Entry.SampleInfo.AddressV == SampleInfo.AddressV &&
+			Entry.SampleInfo.AspectRatio == SampleInfo.AspectRatio &&
+			Entry.SampleInfo.PreallocatedStackTextureIndex == SampleInfo.PreallocatedStackTextureIndex &&
+			Entry.SampleInfo.bAdaptive == SampleInfo.bAdaptive &&
+			Entry.SampleInfo.bGenerateFeedback == SampleInfo.bGenerateFeedback &&
+			Entry.SampleInfo.bMeshPaint == SampleInfo.bMeshPaint &&
+			Entry.SampleInfo.bMaterialCache == SampleInfo.bMaterialCache &&
+			Entry.SampleInfo.bCollection == SampleInfo.bCollection)
 		{
 			return Index;
 		}
