@@ -393,12 +393,12 @@ TArray<PCGMetadataEntryKey> ComputeEntryKeysAndInitializeAttributes(UPCGMetadata
 		PCGMetadataEntryKey& NewKey = EntryKeys.Add_GetRef(PCGInvalidEntryKey);
 
 		const UE::Geometry::FGeneralPolygon2d* SourcePolygon = VertexMapping.Poly;
-		if (!SourcePolygon)
+		if (!SourcePolygon || !InInfoMap.Contains(SourcePolygon))
 		{
 			continue;
 		}
 
-		const auto [SourceMetadata, SourceEntryKeys] = InInfoMap[SourcePolygon];
+		const auto& [SourceMetadata, SourceEntryKeys] = InInfoMap[SourcePolygon];
 
 		// Propagate attributes from source metadata to out metadata
 		if (!VisitedMetadata.Contains(SourceMetadata))
@@ -412,12 +412,32 @@ TArray<PCGMetadataEntryKey> ComputeEntryKeysAndInitializeAttributes(UPCGMetadata
 			continue;
 		}
 
-		OutMetadata->InitializeOnSet(NewKey);
+		if (!SourceEntryKeys->IsValidIndex(VertexMapping.StartVertexIndex) ||
+			!SourceEntryKeys->IsValidIndex(VertexMapping.EndVertexIndex))
+		{
+			continue;
+		}
 
-		TStaticArray<TPair<PCGMetadataEntryKey, float>, 2> Coefficients;
-		Coefficients[0] = { (*SourceEntryKeys)[VertexMapping.StartVertexIndex], 1.0f - VertexMapping.Ratio };
-		Coefficients[1] = { (*SourceEntryKeys)[VertexMapping.EndVertexIndex], VertexMapping.Ratio };
-		OutMetadata->ComputeWeightedAttribute(NewKey, Coefficients, SourceMetadata);
+		const auto& StartVertexEntryKey = (*SourceEntryKeys)[VertexMapping.StartVertexIndex];
+		const auto& EndVertexEntryKey = (*SourceEntryKeys)[VertexMapping.EndVertexIndex];
+
+		if (StartVertexEntryKey != PCGInvalidEntryKey && EndVertexEntryKey != PCGInvalidEntryKey)
+		{
+			OutMetadata->InitializeOnSet(NewKey);
+
+			TStaticArray<TPair<PCGMetadataEntryKey, float>, 2> Coefficients;
+			Coefficients[0] = { StartVertexEntryKey, 1.0f - VertexMapping.Ratio };
+			Coefficients[1] = { EndVertexEntryKey, VertexMapping.Ratio };
+			OutMetadata->ComputeWeightedAttribute(NewKey, Coefficients, SourceMetadata);
+		}
+		else if (StartVertexEntryKey != PCGInvalidEntryKey)
+		{
+			OutMetadata->InitializeOnSet(NewKey, StartVertexEntryKey, SourceMetadata);
+		}
+		else if (EndVertexEntryKey != PCGInvalidEntryKey)
+		{
+			OutMetadata->InitializeOnSet(NewKey, EndVertexEntryKey, SourceMetadata);
+		}
 	}
 
 	return EntryKeys;
