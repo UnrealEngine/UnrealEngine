@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/PCGGenerateGrassMaps.h"
+#include "Elements/PCGGenerateLandscapeTextures.h"
 
 #include "PCGComponent.h"
 #include "PCGGrassMapUnpackerCS.h"
@@ -22,16 +22,19 @@
 #include "RenderCaptureInterface.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "SystemTextures.h"
 #include "Engine/World.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGenerateGrassMaps)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGenerateLandscapeTextures)
 
-#define LOCTEXT_NAMESPACE "PCGGenerateGrassMapsElement"
+#define LOCTEXT_NAMESPACE "PCGGenerateLanscapeTexturesElement"
 
-namespace PCGGenerateGrassMaps
+namespace PCGGenerateLandscapeTextures
 {
 	const FName InputPinLabel = TEXT("Landscape");
 	const FName GrassTypeOverridesPinLabel = TEXT("Grass Types");
+	const FName OutputHeightPinLabel = TEXT("Height");
+	const FName OutputGrassMapsPinLabel = TEXT("GrassMaps");
 
 	const FText LandscapeComponentLostError = LOCTEXT("LandscapeComponentLost", "Reference to one or more landscape components lost, grass maps will not be generated.");
 
@@ -59,13 +62,40 @@ namespace PCGGenerateGrassMaps
 	}
 }
 
-TArray<FPCGPinProperties> UPCGGenerateGrassMapsSettings::InputPinProperties() const
+UPCGGenerateLandscapeTexturesSettings::UPCGGenerateLandscapeTexturesSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		bGenerateHeightMap = true;
+	}
+}
+
+#if WITH_EDITOR
+TArray<FPCGPreConfiguredSettingsInfo> UPCGGenerateLandscapeTexturesSettings::GetPreconfiguredInfo() const
+{
+	TArray<FPCGPreConfiguredSettingsInfo> PreconfiguredInfo;
+	PreconfiguredInfo.Emplace(0, GetDefaultNodeTitle());
+	PreconfiguredInfo.Emplace(1, LOCTEXT("GenerateGrassMapsNodeTitle", "Generate Grass Maps"));
+
+	return PreconfiguredInfo;
+}
+#endif
+
+void UPCGGenerateLandscapeTexturesSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
+{
+	if (PreconfigureInfo.PreconfiguredIndex == 1)
+	{
+		bGenerateHeightMap = false;
+	}
+}
+
+TArray<FPCGPinProperties> UPCGGenerateLandscapeTexturesSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 
 	// Single landscape only for now. In the future we should iterate over all landscapes and generate grass maps for each.
 	FPCGPinProperties& PinProp = PinProperties.Emplace_GetRef(
-		PCGGenerateGrassMaps::InputPinLabel,
+		PCGGenerateLandscapeTextures::InputPinLabel,
 		EPCGDataType::Landscape,
 		/*bAllowMultipleConnections=*/true,
 		/*bInAllowMultipleData=*/false);
@@ -73,38 +103,39 @@ TArray<FPCGPinProperties> UPCGGenerateGrassMapsSettings::InputPinProperties() co
 
 	if (bOverrideFromInput)
 	{
-		FPCGPinProperties& GrassTypeOverrides = PinProperties.Emplace_GetRef(PCGGenerateGrassMaps::GrassTypeOverridesPinLabel, EPCGDataType::Param);
+		FPCGPinProperties& GrassTypeOverrides = PinProperties.Emplace_GetRef(PCGGenerateLandscapeTextures::GrassTypeOverridesPinLabel, EPCGDataType::Param);
 		GrassTypeOverrides.SetRequiredPin();
 	}
 
 	return PinProperties;
 }
 
-TArray<FPCGPinProperties> UPCGGenerateGrassMapsSettings::OutputPinProperties() const
+TArray<FPCGPinProperties> UPCGGenerateLandscapeTexturesSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 
-	FPCGPinProperties& PinProp = PinProperties.Emplace_GetRef(
-		PCGPinConstants::DefaultOutputLabel,
-		EPCGDataType::Texture,
-		/*bAllowMultipleConnections=*/true,
-		/*bInAllowMultipleData=*/false);
-	PinProp.SetRequiredPin();
+	if (bGenerateHeightMap)
+	{
+		PinProperties.Emplace(PCGGenerateLandscapeTextures::OutputHeightPinLabel, EPCGDataType::Texture, /*bAllowMultipleConnections=*/true, /*bInAllowMultipleData=*/false);
+	}
+
+	PinProperties.Emplace(PCGGenerateLandscapeTextures::OutputGrassMapsPinLabel, EPCGDataType::Texture, /*bAllowMultipleConnections=*/true, /*bInAllowMultipleData=*/true);
 
 	return PinProperties;
 }
 
-FPCGElementPtr UPCGGenerateGrassMapsSettings::CreateElement() const
+FPCGElementPtr UPCGGenerateLandscapeTexturesSettings::CreateElement() const
 {
-	return MakeShared<FPCGGenerateGrassMapsElement>();
+	return MakeShared<FPCGGenerateLandscapeTexturesElement>();
 }
 
 #if WITH_EDITOR
-EPCGChangeType UPCGGenerateGrassMapsSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+EPCGChangeType UPCGGenerateLandscapeTexturesSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
 {
 	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
 
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGenerateGrassMapsSettings, bOverrideFromInput))
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGenerateLandscapeTexturesSettings, bOverrideFromInput)
+		|| InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGenerateLandscapeTexturesSettings, bGenerateHeightMap))
 	{
 		ChangeType |= EPCGChangeType::Structural;
 	}
@@ -113,14 +144,19 @@ EPCGChangeType UPCGGenerateGrassMapsSettings::GetChangeTypeForProperty(const FNa
 }
 #endif // WITH_EDITOR
 
-FPCGGenerateGrassMapsContext::~FPCGGenerateGrassMapsContext()
+FPCGGenerateLandscapeTexturesContext::~FPCGGenerateLandscapeTexturesContext()
 {
 	delete LandscapeGrassWeightExporter;
 }
 
-void FPCGGenerateGrassMapsContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
+void FPCGGenerateLandscapeTexturesContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
-	for (TObjectPtr<UPCGTextureData>& Data : TextureDatas)
+	if (HeightTextureData)
+	{
+		Collector.AddReferencedObject(HeightTextureData);
+	}
+
+	for (TObjectPtr<UPCGTextureData>& Data : GrassMapTextureDatas)
 	{
 		if (Data)
 		{
@@ -137,7 +173,7 @@ void FPCGGenerateGrassMapsContext::AddExtraStructReferencedObjects(FReferenceCol
 	}
 }
 
-void FPCGGenerateGrassMapsElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
+void FPCGGenerateLandscapeTexturesElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
 	IPCGElement::GetDependenciesCrc(InParams, Crc);
@@ -151,19 +187,19 @@ void FPCGGenerateGrassMapsElement::GetDependenciesCrc(const FPCGGetDependenciesC
 	OutCrc = Crc;
 }
 
-FPCGContext* FPCGGenerateGrassMapsElement::CreateContext()
+FPCGContext* FPCGGenerateLandscapeTexturesElement::CreateContext()
 {
-	return new FPCGGenerateGrassMapsContext();
+	return new FPCGGenerateLandscapeTexturesContext();
 }
 
-bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGenerateGrassMapsElement::ExecuteInternal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGenerateLandscapeTexturesElement::ExecuteInternal);
 
-	FPCGGenerateGrassMapsContext* Context = static_cast<FPCGGenerateGrassMapsContext*>(InContext);
+	FPCGGenerateLandscapeTexturesContext* Context = static_cast<FPCGGenerateLandscapeTexturesContext*>(InContext);
 	check(Context);
 
-	const UPCGGenerateGrassMapsSettings* Settings = Context->GetInputSettings<UPCGGenerateGrassMapsSettings>();
+	const UPCGGenerateLandscapeTexturesSettings* Settings = Context->GetInputSettings<UPCGGenerateLandscapeTexturesSettings>();
 	check(Settings);
 
 	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
@@ -211,7 +247,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			const TArray<FPCGTaggedData> OverrideTaggedDatas = InContext->InputData.GetInputsByPin(PCGGenerateGrassMaps::GrassTypeOverridesPinLabel);
+			const TArray<FPCGTaggedData> OverrideTaggedDatas = InContext->InputData.GetInputsByPin(PCGGenerateLandscapeTextures::GrassTypeOverridesPinLabel);
 			TArray<FString> GrassTypeOverrides;
 
 			for (const FPCGTaggedData& OverrideTaggedData : OverrideTaggedDatas)
@@ -338,7 +374,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 					}
 
 #if WITH_EDITOR
-					if (PCGGenerateGrassMaps::CVarDebugDrawGeneratedComponents.GetValueOnGameThread())
+					if (PCGGenerateLandscapeTextures::CVarDebugDrawGeneratedComponents.GetValueOnGameThread())
 					{
 						DrawDebugBox(ExecutionSource->GetExecutionState().GetWorld(),
 							LandscapeComponentBounds.GetCenter(),
@@ -404,7 +440,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			ULandscapeComponent* LandscapeComponent = LandscapeComponentWeak.Get();
 			if (!LandscapeComponent)
 			{
-				PCGLog::LogErrorOnGraph(PCGGenerateGrassMaps::LandscapeComponentLostError, InContext);
+				PCGLog::LogErrorOnGraph(PCGGenerateLandscapeTextures::LandscapeComponentLostError, InContext);
 				return true;
 			}
 
@@ -415,7 +451,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			for (UTexture* Texture : Context->TexturesToStream)
 			{
-				const bool bStreamedIn = PCGGenerateGrassMaps::IsTextureFullyStreamedIn(Texture);
+				const bool bStreamedIn = PCGGenerateLandscapeTextures::IsTextureFullyStreamedIn(Texture);
 				bAllReady &= bStreamedIn;
 
 				if (!bStreamedIn)
@@ -465,6 +501,8 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
+		const FVector LandscapeGridScale = LandscapeProxy->GetRootComponent()->GetRelativeScale3D();
+
 		TArray<ULandscapeComponent*> LandscapeComponents;
 		TArray<FIntVector2> LandscapeTileCoords;
 		LandscapeComponents.Reserve(Context->LandscapeComponents.Num());
@@ -476,7 +514,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 			if (!LandscapeComponent)
 			{
-				PCGLog::LogErrorOnGraph(PCGGenerateGrassMaps::LandscapeComponentLostError, InContext);
+				PCGLog::LogErrorOnGraph(PCGGenerateLandscapeTextures::LandscapeComponentLostError, InContext);
 				return true;
 			}
 
@@ -493,7 +531,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			LandscapeProxy,
 			LandscapeComponents,
 			/*bInNeedsGrassmap=*/true,
-			/*bInNeedsHeightmap=*/false,
+			Settings->bGenerateHeightMap,
 			/*HeightMips=*/{},
 			/*bExport=*/false,
 			/*bShouldReadback=*/false);
@@ -509,17 +547,17 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 		UE::RenderCommandPipe::FSyncScope SyncScope;
 
-		RenderCaptureInterface::FScopedCapture RenderCapture(PCGGenerateGrassMaps::GTriggerGPUCaptureDispatches > 0, TEXT("PCGLandscapeGrassmapCapture"));
-		PCGGenerateGrassMaps::GTriggerGPUCaptureDispatches = FMath::Max(PCGGenerateGrassMaps::GTriggerGPUCaptureDispatches - 1, 0);
+		RenderCaptureInterface::FScopedCapture RenderCapture(PCGGenerateLandscapeTextures::GTriggerGPUCaptureDispatches > 0, TEXT("PCGLandscapeGrassmapCapture"));
+		PCGGenerateLandscapeTextures::GTriggerGPUCaptureDispatches = FMath::Max(PCGGenerateLandscapeTextures::GTriggerGPUCaptureDispatches - 1, 0);
 		
 		TWeakPtr<FPCGContextHandle> ContextHandle = Context->GetOrCreateHandle();
 
-		ENQUEUE_RENDER_COMMAND(GenerateGrassMaps)([ContextHandle, LandscapeComponentExtent=Context->LandscapeComponentExtent, LandscapeTileCoords=MoveTemp(LandscapeTileCoords), ComponentSizeQuads=LandscapeProxy->ComponentSizeQuads](FRHICommandListImmediate& RHICmdList)
+		ENQUEUE_RENDER_COMMAND(GenerateGrassMaps)([ContextHandle, LandscapeComponentExtent=Context->LandscapeComponentExtent, LandscapeTileCoords=MoveTemp(LandscapeTileCoords), ComponentSizeQuads=LandscapeProxy->ComponentSizeQuads, LandscapeGridScale, bGenerateHeightMap=Settings->bGenerateHeightMap](FRHICommandListImmediate& RHICmdList)
 		{
 			LLM_SCOPE_BYTAG(PCG);
 
-			FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
-			FPCGGenerateGrassMapsContext* Context = SharedContext.Get();
+			FPCGContext::FSharedContext<FPCGGenerateLandscapeTexturesContext> SharedContext(ContextHandle);
+			FPCGGenerateLandscapeTexturesContext* Context = SharedContext.Get();
 			if (!Context)
 			{
 				return;
@@ -548,6 +586,15 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			const FIntPoint GrassMapResolution(LandscapeComponentResolution * NumTilesX, LandscapeComponentResolution * NumTilesY);
 			const uint32 NumGrassTypes = Context->NumGrassTypes;
 
+			FRDGTextureDesc GrassHeightMapDesc = FRDGTextureDesc::Create2D(
+				bGenerateHeightMap ? GrassMapResolution : FIntPoint(1, 1), // No default system texture usable for UAV, so always create but with 1x1 resolution
+				PF_R32_FLOAT,
+				FClearValueBinding(),
+				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
+
+			FRDGTextureRef GrassHeightMap = GraphBuilder.CreateTexture(GrassHeightMapDesc, TEXT("PCGLandscapeHeightMapUnpacked"));
+			FRDGTextureUAVRef GrassHeightMapUAV = GraphBuilder.CreateUAV(GrassHeightMap);
+
 			// Output texture is array of textures, one per grass map.
 			FRDGTextureDesc GrassMapDesc = FRDGTextureDesc::Create2DArray(
 				GrassMapResolution,
@@ -559,17 +606,16 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			FRDGTextureRef GrassMap = GraphBuilder.CreateTexture(GrassMapDesc, TEXT("PCGLandscapeGrassMapUnpacked"));
 			FRDGTextureUAVRef GrassMapUAV = GraphBuilder.CreateUAV(GrassMap);
 
-			// Export the output texture so it can be used downstream.
-			TRefCountPtr<IPooledRenderTarget> GrassMapExported = GraphBuilder.ConvertToExternalTexture(GrassMap);
-			GraphBuilder.SetTextureAccessFinal(GrassMap, ERHIAccess::SRVCompute);
-
 			// Unpack the generated results to simple world aligned textures.
 			FPCGGrassMapUnpackerCS::FParameters* Parameters = GraphBuilder.AllocParameters<FPCGGrassMapUnpackerCS::FParameters>();
 			Parameters->InPackedGrassMaps = GrassMapTextureSRV;
 			Parameters->OutUnpackedGrassMaps = GrassMapUAV;
+			Parameters->OutUnpackedHeight = GrassHeightMapUAV;
 			Parameters->InNumTilesX = NumTilesX;
-			Parameters->InOutputResolution = FUintVector2(GrassMapResolution.X, GrassMapResolution.Y);
+			Parameters->InLandscapeGridScale = static_cast<FVector3f>(LandscapeGridScale);
 			Parameters->InLandscapeComponentResolution = LandscapeComponentResolution;
+			Parameters->InOutputResolution = FUintVector2(GrassMapResolution.X, GrassMapResolution.Y);
+			Parameters->InOutputHeight = bGenerateHeightMap ? 1u : 0u;
 
 			// The first 2 channels are reserved for height data. See illustration of packing in PCGGrassMapUnpackerCS.usf.
 			Parameters->InNumGrassMapPasses = FMath::DivideAndRoundUp<int>(NumGrassTypes + 2, 4);
@@ -593,16 +639,28 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PCGUnpackGrassMap"), ERDGPassFlags::Compute, Shader, Parameters, FIntVector(GroupCountX, GroupCountY, GroupCountZ));
 
+			// Export the output textures so they can be used downstream.
+			TRefCountPtr<IPooledRenderTarget> HeightsExported;
+			if (bGenerateHeightMap)
+			{
+				HeightsExported = GraphBuilder.ConvertToExternalTexture(GrassHeightMap);
+				GraphBuilder.SetTextureAccessFinal(GrassHeightMap, ERHIAccess::SRVCompute);
+			}
+
+			TRefCountPtr<IPooledRenderTarget> GrassMapExported = GraphBuilder.ConvertToExternalTexture(GrassMap);
+			GraphBuilder.SetTextureAccessFinal(GrassMap, ERHIAccess::SRVCompute);
+
 			GraphBuilder.Execute();
 
 			// Pass exported buffer back to game thread and wake up this element.
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, GrassMapExported]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, HeightsExported, GrassMapExported]()
 			{
 				LLM_SCOPE_BYTAG(PCG);
 
-				FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
-				if (FPCGGenerateGrassMapsContext* Context = SharedContext.Get())
+				FPCGContext::FSharedContext<FPCGGenerateLandscapeTexturesContext> SharedContext(ContextHandle);
+				if (FPCGGenerateLandscapeTexturesContext* Context = SharedContext.Get())
 				{
+					Context->HeightHandle = HeightsExported;
 					Context->GrassMapHandle = GrassMapExported;
 					Context->bIsPaused = false;
 				}
@@ -619,32 +677,46 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 	// 4. Initialize texture data objects.
 
-	if (Context->TextureDatas.IsEmpty())
+	if (Settings->bGenerateHeightMap && !Context->HeightTextureData)
+	{
+		Context->HeightTextureData = FPCGContext::NewObject_AnyThread<UPCGTextureData>(Context);
+	}
+
+	if (Context->GrassMapTextureDatas.IsEmpty())
 	{
 		// Create the texture data objects if they haven't been created already. There should be one per selected grass type.
 		for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
 		{
 			UPCGTextureData* TextureData = FPCGContext::NewObject_AnyThread<UPCGTextureData>(Context);
-			Context->TextureDatas.Add(TextureData);
+			Context->GrassMapTextureDatas.Add(TextureData);
 		}
 	}
 
-	const FTransform GrassMapTransform(FQuat::Identity, Context->GrassMapBounds.GetCenter(), Context->GrassMapBounds.GetExtent());
-	bool bAllTexturesInitialized = true;
-
-	if (!Context->GrassMapHandle.IsValid())
+	if (!Context->GrassMapHandle.IsValid() && !Context->HeightHandle.IsValid())
 	{
 		return true;
 	}
 
-	for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
-	{
-		check(Context->TextureDatas.IsValidIndex(DataIndex));
-		UPCGTextureData* TextureData = Context->TextureDatas[DataIndex];
-		check(TextureData);
+	const FTransform OutputTextureTransform(FQuat::Identity, Context->GrassMapBounds.GetCenter(), Context->GrassMapBounds.GetExtent());
+	bool bAllTexturesInitialized = true;
 
-		// Poll initialize (fine to be called even when initialization was already complete).
-		bAllTexturesInitialized &= TextureData->Initialize(Context->GrassMapHandle, /*TextureIndex=*/Context->SelectedGrassTypes[DataIndex].Get<1>(), GrassMapTransform, Settings->bSkipReadbackToCPU);
+	if (Context->HeightHandle)
+	{
+		check(Context->HeightTextureData);
+		bAllTexturesInitialized &= Context->HeightTextureData->Initialize(Context->HeightHandle, /*TextureIndex=*/0, OutputTextureTransform, Settings->bSkipReadbackToCPU);
+	}
+
+	if (Context->GrassMapHandle)
+	{
+		for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
+		{
+			check(Context->GrassMapTextureDatas.IsValidIndex(DataIndex));
+			UPCGTextureData* TextureData = Context->GrassMapTextureDatas[DataIndex];
+			check(TextureData);
+
+			// Poll initialize (fine to be called even when initialization was already complete).
+			bAllTexturesInitialized &= TextureData->Initialize(Context->GrassMapHandle, /*TextureIndex=*/Context->SelectedGrassTypes[DataIndex].Get<1>(), OutputTextureTransform, Settings->bSkipReadbackToCPU);
+		}
 	}
 
 	if (!bAllTexturesInitialized)
@@ -654,8 +726,8 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		Context->bIsPaused = true;
 		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
 		{
-			FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
-			if (FPCGGenerateGrassMapsContext* ContextPtr = SharedContext.Get())
+			FPCGContext::FSharedContext<FPCGGenerateLandscapeTexturesContext> SharedContext(ContextHandle);
+			if (FPCGGenerateLandscapeTexturesContext* ContextPtr = SharedContext.Get())
 			{
 				ContextPtr->bIsPaused = false;
 			}
@@ -665,7 +737,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 #if WITH_EDITOR
-	if (!Context->TextureDatas.IsEmpty() && !Settings->bSkipReadbackToCPU)
+	if ((Context->HeightTextureData || !Context->GrassMapTextureDatas.IsEmpty()) && !Settings->bSkipReadbackToCPU)
 	{
 		if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
 		{
@@ -675,10 +747,24 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 #endif // WITH_EDITOR
 
 	// 5. Emit texture data objects.
+	if (Context->HeightTextureData)
+	{
+		if (Context->HeightTextureData->IsSuccessfullyInitialized())
+		{
+			FPCGTaggedData& OutTaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
+			OutTaggedData.Data = Context->HeightTextureData;
+			OutTaggedData.Pin = PCGGenerateLandscapeTextures::OutputHeightPinLabel;
+		}
+		else
+		{
+			PCGE_LOG(Warning, LogOnly, LOCTEXT("TextureInitFailed", "Data could not be retrieved for height texture, initialization failed."));
+		}
+	}
+
 	for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
 	{
-		check(Context->TextureDatas.IsValidIndex(DataIndex));
-		UPCGTextureData* TextureData = Context->TextureDatas[DataIndex];
+		check(Context->GrassMapTextureDatas.IsValidIndex(DataIndex));
+		UPCGTextureData* TextureData = Context->GrassMapTextureDatas[DataIndex];
 		check(TextureData);
 
 		if (!TextureData->IsSuccessfullyInitialized())
@@ -688,6 +774,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		FPCGTaggedData& OutTaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
+		OutTaggedData.Pin = PCGGenerateLandscapeTextures::OutputGrassMapsPinLabel;
 		OutTaggedData.Data = TextureData;
 		
 		FString GrassTypeName = TEXT("");

@@ -2,6 +2,7 @@
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Landscape/LandscapeCommon.ush"
 
 // Input:
 // First 2 channels of first texture always reserved for heightmap (see constructor of FLandscapeGrassWeightExporter_RenderThread::FComponentInfo).
@@ -17,28 +18,34 @@
 //  -----------------------------------------
 Texture2D<float4> InPackedGrassMaps;
 
-// Output:
-// Each slice is a single grass combined grass map. Dimension is (NumComponentsX * ResX, NumComponentsY * ResY, NumGrassMaps).
+// Grass maps output. Each slice is a single grass combined grass map.
+// Dimension is (NumComponentsX * InLandscapeComponentResolution, NumComponentsY * InLandscapeComponentResolution, NumGrassMaps).
 //
-//                -------------
-//              -------------  |
-//             |             | |
-// Num Comps Y |             | |
-//   * ResY    |             | |
-//             |             | |
-//             |             |-  NumGrassMaps
-//              -------------
-//               Num Comps X
-//                 * ResX
+//                                    -------------
+//                                  -------------  |
+//                                 |             | |
+//        Num Comps Y *            |             | |
+//  InLandscapeComponentResolution |             | |
+//                                 |             | |
+//                                 |             |-  NumGrassMaps
+//                                  -------------
+//                                  Num Comps X *
+//                         InLandscapeComponentResolution
+//
 RWTexture2DArray<float> OutUnpackedGrassMaps;
 
-int4 InLinearTileIndexToComponentIndex[PCG_MAX_NUM_LANDSCAPE_COMPONENTS]; // 16 byte alignment on arrays
+// Height output. Dimension is (NumComponentsX * InLandscapeComponentResolution, NumComponentsY * InLandscapeComponentResolution, NumGrassMaps).
+RWTexture2D<float> OutUnpackedHeight;
+
+int4 InLinearTileIndexToComponentIndex[PCG_MAX_NUM_LANDSCAPE_COMPONENTS]; // Only x component used, 16 byte alignment on arrays
 uint InNumTilesX;
 uint InLandscapeComponentResolution;
 uint InNumGrassMapPasses;
+float3 InLandscapeGridScale; // x == LS Actor DrawScale.X, y == LS Actor DrawScale.y, z == LS Actor DrawScale.z / 128.0f (ZSCALE)
 uint2 InOutputResolution;
+uint InOutputHeight;
 
-// Dispatch group count is (NumComponentsX * ResX / 8, NumComponentsY * ResY / 8, NumGrassMaps).
+// Dispatch group count is (InOutputResolution.xy / 8, NumGrassMaps).
 [numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
 void PCGGrassMapUnpacker_CS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -65,8 +72,16 @@ void PCGGrassMapUnpacker_CS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint ComponentXOffset = (ComponentIndex * InNumGrassMapPasses + PassIndex) * InLandscapeComponentResolution;
 	const uint2 InputCoords = uint2(DispatchThreadId.x % InLandscapeComponentResolution + ComponentXOffset, DispatchThreadId.y % InLandscapeComponentResolution);
 
-	// Source channel (see packing above).
+	// Heights. The first layer threads also deal with height.
+	if (InOutputHeight == 1 && DispatchThreadId.z == 0)
+	{
+		const float Height = (UnpackHeight(InPackedGrassMaps[InputCoords].xy) - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
+		OutUnpackedHeight[DispatchThreadId.xy] = Height;
+	}
+
+	// Grass map source channel (see packing above).
 	const uint InputChannelIndex = (GrassMapIndex + 2) % 4;
 
+	// Grass maps
 	OutUnpackedGrassMaps[DispatchThreadId] = InPackedGrassMaps[InputCoords][InputChannelIndex];
 }
