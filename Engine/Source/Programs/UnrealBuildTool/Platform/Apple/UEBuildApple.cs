@@ -55,6 +55,14 @@ namespace UnrealBuildTool
 		[CommandLine("-EnableUBSan")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bEnableUndefinedBehaviorSanitizer = false;
+
+		/// <summary>
+		/// Enables FAppleContactManager support by linking to the Contacts framework and adding the addressbook entitlement if needed. 
+		/// NOTE: simply turning this on may introduce more paperwork during the App Store review process, so only enable this if you 
+		/// need to use that class!
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Game, "/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager")]
+		public bool bEnableContactsManager = false;
 	}
 
 	/// <summary>
@@ -88,6 +96,7 @@ namespace UnrealBuildTool
 		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
 		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
+		public bool bEnableContactsManager => Inner.bEnableContactsManager;
 #pragma warning restore CS1591
 		#endregion
 	}

@@ -299,6 +299,20 @@ public class Core : ModuleRules
 		}
 
 		PublicDefinitions.Add("UE_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
+		
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Platform != UnrealTargetPlatform.TVOS)
+		{
+			bool bEnableContactsManager = 
+				Target.Platform == UnrealTargetPlatform.Mac ? (Target.bBuildEditor || Target.MacPlatform.bEnableContactsManager) : 
+				Target.IOSPlatform.bEnableContactsManager;
+
+			if(bEnableContactsManager)
+			{
+				PublicFrameworks.Add("Contacts");
+			}
+
+			PublicDefinitions.Add("WITH_APPLE_CONTACTS=" + (bEnableContactsManager ? "1" : "0"));
+		}
 	}
 
 	protected virtual bool SupportsBinaryConfig(ReadOnlyTargetRules Target)
