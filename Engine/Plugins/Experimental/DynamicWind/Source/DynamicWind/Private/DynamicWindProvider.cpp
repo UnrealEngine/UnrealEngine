@@ -142,15 +142,22 @@ FDynamicWindTransformProvider::~FDynamicWindTransformProvider()
 	
 void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy)
 {
-	USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(Cast<USkeletalMesh>(InProxy->GetSkinnedAsset()));
+	USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(CastChecked<USkeletalMesh>(InProxy->GetSkinnedAsset()));
 	const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 	const uint32 NumBonesInSkeleton = RefSkeleton.GetNum();
+	
 	const UDynamicWindSkeletalData* Data = SkeletalMesh->GetAssetUserData<UDynamicWindSkeletalData>();
+	if (Data == nullptr)
+	{
+		// No user data, don't register the skeleton. The wind simulation CS will provide identity
+		return;
+	}
+
 	const uint64 UserDataHash = Data->GetSkeletalDataHash();
 	
 	FSkeletonEntry& SkeletonEntry = SkeletonLookup.FindOrAdd(Skeleton->GetGuid());
-	
+
 	++SkeletonEntry.ReferenceCount;
 	if (SkeletonEntry.ReferenceCount == 1)
 	{
