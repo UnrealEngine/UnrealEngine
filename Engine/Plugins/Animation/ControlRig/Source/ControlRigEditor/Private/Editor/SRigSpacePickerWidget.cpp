@@ -700,9 +700,10 @@ TSharedRef<SWidget> SRigSpacePickerWidget::CreateAddButton()
 {
 	return SAssignNew(AddComboButton, SPositiveActionButton)
 		.OnGetMenuContent(this, &SRigSpacePickerWidget::OnGetAddButtonContent)
+		.IsEnabled(this, &SRigSpacePickerWidget::IsAddButtonEnabled)
 		.OnMenuOpenChanged(this, &SRigSpacePickerWidget::OnMenuOpenChanged)
 		.Cursor(EMouseCursor::Default)
-		.ToolTipText(LOCTEXT("AddSpace.ToolTip", "Add Space"))
+		.ToolTipText(this, &SRigSpacePickerWidget::GetAddButtonTooltipText)
 		.Text(LOCTEXT("AddSpace.Label", "Add"))
 		.Visibility_Lambda([this]()
 		{
@@ -824,6 +825,27 @@ void SRigSpacePickerWidget::HandleClickTreeItemInAddMenu(TSharedPtr<FRigTreeElem
 
 	AddComboButton->SetIsMenuOpen(false, false);
 }
+
+FText SRigSpacePickerWidget::GetAddButtonTooltipText() const
+{
+	FText Reason;
+	const bool bIsEnabled = IsAddButtonEnabledWithReason(&Reason);
+	return bIsEnabled
+		 ? LOCTEXT("AddSpace.ToolTip", "Add Space")
+		 : Reason;
+}
+
+#define SET_REASON(OutReason, Text) if (OutReason) { *OutReason = Text; }
+bool SRigSpacePickerWidget::IsAddButtonEnabledWithReason(FText* OutReason) const
+{
+	if (GetHierarchyConst() == nullptr)
+	{
+		SET_REASON(OutReason, LOCTEXT("Add.ToolTip.NoSelection", "Select a control to add space."));
+		return false;
+	}
+	return true;
+}
+#undef SET_REASON
 
 bool SRigSpacePickerWidget::IsRestricted() const
 {
