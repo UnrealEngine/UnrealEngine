@@ -94,12 +94,7 @@ FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionM
 	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 	{
 		const double ValidateConnectionsRate = GetDefault<ULiveLinkSettings>()->MessageBusPingRequestFrequency;
-		if (GEditor)
-		{
-			GEditor->GetTimerManager()->SetTimer(ValidateConnectionsTimer, FTimerDelegate::CreateRaw(this, &FLiveLinkHubProvider::ValidateHubConnections), ValidateConnectionsRate, true);
-		}
-
-		GetMutableDefault<ULiveLinkHubUserSettings>()->OnFiltersModifiedDelegate.AddRaw(this, &FLiveLinkHubProvider::OnFiltersModified);
+        GEditor->GetTimerManager()->SetTimer(ValidateConnectionsTimer, FTimerDelegate::CreateRaw(this, &FLiveLinkHubProvider::ValidateHubConnections), ValidateConnectionsRate, true);
 	});
 
 	IModularFeatures::Get().RegisterModularFeature(ILiveLinkHubClientsModel::GetModularFeatureName(), this);
@@ -107,11 +102,6 @@ FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionM
 
 FLiveLinkHubProvider::~FLiveLinkHubProvider()
 {
-	if (UObjectInitialized() && !IsEngineExitRequested())
-	{
-		GetMutableDefault<ULiveLinkHubUserSettings>()->OnFiltersModifiedDelegate.RemoveAll(this);
-	}
-
 	if (GEditor)
 	{
 		GEditor->GetTimerManager()->ClearTimer(ValidateConnectionsTimer);
@@ -498,7 +488,7 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 
 		if (!ClientId.IsValid())
 		{
-			ClientId = UpdateAddressBookEntry(ControlEndpoint, DiscoveryProtocolVersion, Message.ClientInfo.TopologyMode, Message.ClientInfo.Hostname, Message.ClientInfo.ProjectName);
+			ClientId = UpdateAddressBookEntry(ControlEndpoint, DiscoveryProtocolVersion, Message.ClientInfo.TopologyMode, Message.ClientInfo.Hostname);
 
 			if (DiscoveryProtocolVersion > 1)
 			{
@@ -759,7 +749,7 @@ void FLiveLinkHubProvider::ValidateHubConnections()
 					{
 						It->LastDiscoveryRequestTimestamp = FPlatformTime::Seconds();
 
-						if (ShouldAutoConnectTo(It->Hostname, It->IP, It->ProjectName) 
+						if (ShouldAutoConnectTo(It->Hostname) 
 							&& (GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), It->TopologyMode))) // Previous versions of UE/LLH relied on the client side to check for Hub/Spoke compatibility.
 						{
 							It->bSentDiscoveryRequest = true;
@@ -809,7 +799,7 @@ TMap<FName, FString> FLiveLinkHubProvider::GetAnnotations() const
 	TMap<FName, FString> AnnotationsCopy = Annotations;
 
 	// Make a local copy of the annotations map and add the autoconnect annotation since this value might change over time.
-	const FString AutoConnectValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetNameStringByValue(static_cast<int64>(GetDefault<ULiveLinkHubUserSettings>()->GetAutoConnectMode()));
+	const FString AutoConnectValue = StaticEnum<ELiveLinkHubAutoConnectMode>()->GetNameStringByValue(static_cast<int64>(GetDefault<ULiveLinkHubSettings>()->AutoConnectClients));
 	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation, AutoConnectValue);
 
 	// In case this is handled by the discovery manager (which doesn't directly handle LiveLinkHub messages)
@@ -1062,7 +1052,7 @@ void FLiveLinkHubProvider::RequestAuxiliaryChannel(
 	}
 }
 
-FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode, const FString& Hostname, const FString& ProjectName)
+FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode, const FString& Hostname)
 {
 	TOptional<FLiveLinkHubAddressBookEntry> ReadOnlyEntry;
 
@@ -1087,38 +1077,25 @@ FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessage
 				}
 			}
 
-			if (Entry->ProjectName != ProjectName && !ProjectName.IsEmpty())
-			{
-				Entry->ProjectName = ProjectName;
-			}
-
 			ReadOnlyEntry = *Entry;
 		}
 	}
 
 	if (ReadOnlyEntry)
 	{
-		bool bModifiedClientsMap = false;
+		bool bModifiedIP = false;
 		{
 			UE::TWriteScopeLock Lock(ClientsMapLock);
 			// Update the clients info from the address book entry.
 			// Todo: Ideally, this map and the address book should be one and the same.
 			if (FLiveLinkHubUEClientInfo* Info = ClientsMap.Find(ReadOnlyEntry->ClientId); Info && Info->IPAddress != ReadOnlyEntry->IP)
 			{
-				if (Info->IPAddress != ReadOnlyEntry->IP)
-				{
-					Info->IPAddress = ReadOnlyEntry->IP;
-					bModifiedClientsMap = true;
-				}
-				if (Info->ProjectName != ReadOnlyEntry->ProjectName && !ReadOnlyEntry->ProjectName.IsEmpty())
-				{
-					Info->ProjectName = ReadOnlyEntry->ProjectName;
-					bModifiedClientsMap = true;
-				}
+				Info->IPAddress = ReadOnlyEntry->IP;
+				bModifiedIP = true;
 			}
 		}
 	
-		if (bModifiedClientsMap)
+		if (bModifiedIP)
 		{
 			// todo run this code again if auto connect behavior changes.
 			OnClientEventDelegate.Broadcast(ReadOnlyEntry->ClientId, EClientEventType::Modified);
@@ -1134,7 +1111,6 @@ FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessage
 			.TopologyMode = TopologyMode,
 			.IP = LiveLinkHubProviderUtils::GetIPAddress(ControlEndpointAddress),
 			.Hostname = Hostname,
-			.ProjectName = ProjectName,
 			.LastBeaconTimestamp = FPlatformTime::Seconds(),
 			.DiscoveryProtocolVersion = DiscoveryProtocolVersion
 		};
@@ -1168,48 +1144,14 @@ void FLiveLinkHubProvider::HandleBeaconMessage(const FLiveLinkHubBeaconMessage& 
 	{
 		// Beacons were added in the second version of the discovery protocol.
 		constexpr int32 DiscoveryProtocolVersion = 2;
-		UpdateAddressBookEntry(Context->GetSender(), DiscoveryProtocolVersion, Message.TopologyMode, Message.Hostname, Message.ProjectName);
+		UpdateAddressBookEntry(Context->GetSender(), DiscoveryProtocolVersion, Message.TopologyMode, Message.Hostname);
 	}
 }
 
-bool FLiveLinkHubProvider::ShouldAutoConnectTo(const FString& RemoteHostname, const FString& IP, const FString& ProjectName) const
+bool FLiveLinkHubProvider::ShouldAutoConnectTo(const FString& RemoteHostname) const
 {
-	FLiveLinkHubClientFilterPreset Preset = GetMutableDefault<ULiveLinkHubUserSettings>()->GetClientFiltersData_AnyThread();
-
-	bool bIncluded = false;
-
-	for (const FLiveLinkHubClientTextFilter& Filter : Preset.Filters)
-	{
-		const FString* StringToCompare = Filter.Type == ELiveLinkHubClientFilterType::IP ? &IP : &RemoteHostname;
-		// Allow filtering on project name if IP/Hostname is empty.
-		if (StringToCompare->MatchesWildcard(Filter.Text) || (Filter.Text.IsEmpty() && !Filter.Project.IsEmpty()))
-		{
-			const bool MatchesProject = Filter.Project.IsEmpty() || Filter.Project == TEXT("*") || ProjectName.MatchesWildcard(Filter.Project);
-			
-			if (MatchesProject)
-			{
-				if (Filter.Behavior == ELiveLinkHubClientFilterBehavior::Include)
-				{
-					// We don't return true here because it might get excluded in a subsequent filter.
-					bIncluded = true;
-				}
-				else
-				{
-					// Note: Exclusion currently has priority over inclusion filters.
-					return false;
-				}
-			}
-		}
-	}
-
-	if (bIncluded)
-	{
-		return true;
-	}
-
 	const bool bSameHost = RemoteHostname == GetMachineName();
-
-	const ELiveLinkHubAutoConnectMode AutoConnectClients = GetDefault<ULiveLinkHubUserSettings>()->GetAutoConnectMode();
+	const ELiveLinkHubAutoConnectMode AutoConnectClients = GetDefault<ULiveLinkHubSettings>()->AutoConnectClients;
 	if (AutoConnectClients != ELiveLinkHubAutoConnectMode::Disabled)
 	{
 		return AutoConnectClients == ELiveLinkHubAutoConnectMode::All || (AutoConnectClients == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost);
@@ -1238,39 +1180,6 @@ void FLiveLinkHubProvider::OnMessageBusNotification(const FMessageBusNotificatio
 		for (const FLiveLinkHubClientId& ClientId : RemovedClients)
 		{
 			OnClientEventDelegate.Broadcast(ClientId, EClientEventType::Disconnected);
-		}
-	}
-}
-
-void FLiveLinkHubProvider::OnFiltersModified()
-{
-	// Remove all clients from session
-	TArray<FLiveLinkHubClientId> ClientIds;
-	{
-		UE::TReadScopeLock Lock(AddressBookLock);
-		ClientIds.Reserve(AddressBook.Num());
-		Algo::Transform(AddressBook, ClientIds, [](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.ClientId; });
-	}
-
-	if (TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
-	{
-		for (const FLiveLinkHubClientId& ClientId : ClientIds)
-		{
-			Manager->GetCurrentSession()->RemoveClient(ClientId);
-		}
-	}
-
-	FWriteScopeLock Lock(AddressBookLock);
-	for (auto EntryIt = AddressBook.CreateIterator(); EntryIt; ++EntryIt)
-	{
-		if (!EntryIt->bConnected && ShouldAutoConnectTo(EntryIt->Hostname, EntryIt->IP, EntryIt->ProjectName)
-			&& GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), EntryIt->TopologyMode))
-		{
-			EntryIt->bSentDiscoveryRequest = true;
-			EntryIt->bDisableAutoconnect = false;
-
-			UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *EntryIt->Hostname);
-			SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable);
 		}
 	}
 }
