@@ -218,6 +218,12 @@ void UPCGDefaultExecutionSource::Generate()
 			
 			CurrentGenerationTask = Subsystem->ScheduleGeneric(Params);
 		}
+#if WITH_EDITOR
+		else
+		{
+			Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
+		}
+#endif
 	}
 }
 
