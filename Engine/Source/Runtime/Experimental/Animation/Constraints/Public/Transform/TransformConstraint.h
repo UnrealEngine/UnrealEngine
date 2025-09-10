@@ -167,6 +167,10 @@ public:
 	CONSTRAINTS_API virtual void TeardownConstraint(UWorld * InWorld) override;
 	CONSTRAINTS_API virtual void AddedToWorld(UWorld* InWorld) override;
 
+	/** Used at creation to define whether the current relative offset should be used instead of the provided one. */
+	UPROPERTY(EditAnywhere, Transient, Category="Offset", meta = (DisplayPriority=0))
+	bool bUseCurrentOffset = true;
+	
 #if WITH_EDITOR
 public:
 	/** Returns the constraint's label used for UI. */
@@ -177,6 +181,7 @@ public:
 	CONSTRAINTS_API virtual FString GetTypeLabel() const override;
 
 	// UObject interface
+	CONSTRAINTS_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	CONSTRAINTS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	CONSTRAINTS_API virtual void PostEditUndo() override;
 	// End of UObject interface

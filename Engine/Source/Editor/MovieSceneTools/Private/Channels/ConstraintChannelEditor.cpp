@@ -91,23 +91,49 @@ namespace
 
 		const TMovieSceneChannelData<const bool> ChannelData = Channel->GetData();
 		const TArrayView<const bool> Values = ChannelData.GetValues();
+
+		const bool bIsActiveByDefault = Channel->GetDefault() && *Channel->GetDefault();
+		if (Values.Num() == 0 && bIsActiveByDefault)
+		{
+			Ranges.Emplace(INDEX_NONE);
+			return Ranges;
+		}
+		
 		if (Values.Num() == 1)
 		{
 			if (Values[0] == true)
 			{
 				Ranges.Emplace(0);
 			}
+			else
+			{
+				if (bIsActiveByDefault)
+				{
+					Ranges.Emplace(INDEX_NONE, 0);
+				}
+			}
 			return Ranges;
 		}
 		
 		int32 Offset = 0;
+
+		if (bIsActiveByDefault)
+		{
+			const int32 FirstInactive = Values.Find(false);
+			if (FirstInactive != INDEX_NONE)
+			{
+				Ranges.Emplace(INDEX_NONE, FirstInactive);
+				Offset = FirstInactive+1;
+			}
+		}
+		
 		while (Values.IsValidIndex(Offset))
 		{
 			TRange<int32> Range = GetRange(Values, Offset);
 			if (!Range.IsEmpty())
 			{
-				Ranges.Emplace(Range);
 				Offset = Range.GetUpperBoundValue()+1;
+				Ranges.Emplace(MoveTemp(Range));
 			}
 			else
 			{
@@ -213,27 +239,51 @@ TArray<FKeyBarCurveModel::FBarRange> FConstraintChannelEditor::GetBarRanges(
 		return Ranges;
 	}
 
-	// convert to bar range
-	const TMovieSceneChannelData<const bool> ChannelData = Channel->GetData();
-	const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
 	const FConstraintChannelLabelBuilder LabelBuilder(Owner, Channel);
-	const FText& Label = LabelBuilder.Label;
-	for (const IndexRange& ActiveRange : IndexRanges)
+	auto AddNewRange = [&Ranges, LabelStr = LabelBuilder.Label.ToString()]() -> FKeyBarCurveModel::FBarRange&
 	{
-		FKeyBarCurveModel::FBarRange BarRange;
-		FFrameRate TickResolution = Owner->GetTypedOuter<UMovieScene>()->GetTickResolution();
-		double LowerValue = Times[ActiveRange.GetLowerBoundValue()] / TickResolution;
-		double UpperValue = Times[ActiveRange.GetUpperBoundValue()] / TickResolution;
-
-		BarRange.Range.SetLowerBound(TRangeBound<double>(LowerValue));
-		BarRange.Range.SetUpperBound(TRangeBound<double>(UpperValue));
-
-		BarRange.Name = FName(*Label.ToString());
+		FKeyBarCurveModel::FBarRange& BarRange = Ranges.Emplace_GetRef();
+		
+		BarRange.Name = FName(*LabelStr);
 		BarRange.Color = FLinearColor(.2, .5, .1);
 		static FLinearColor ZebraTint = FLinearColor::White.CopyWithNewOpacity(0.01f);
 		BarRange.Color = BarRange.Color * (1.f - ZebraTint.A) + ZebraTint * ZebraTint.A;
-		BarRange.bRangeIsInfinite = false;
-		Ranges.Add(BarRange);
+
+		return BarRange;
+	};
+
+	// infinite range
+	if (IndexRanges[0].HasLowerBound() && IndexRanges[0].GetLowerBoundValue() == INDEX_NONE &&
+		IndexRanges[0].HasUpperBound() && IndexRanges[0].GetUpperBoundValue() == INDEX_NONE)
+	{
+		FKeyBarCurveModel::FBarRange& BarRange = AddNewRange();
+		BarRange.bRangeIsInfinite = true;
+	}
+	else
+	{
+		FFrameRate TickResolution = Owner->GetTypedOuter<UMovieScene>()->GetTickResolution();
+		
+		// convert to bar range
+		const TMovieSceneChannelData<const bool> ChannelData = Channel->GetData();
+		const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
+		for (const IndexRange& ActiveRange : IndexRanges)
+		{
+			FKeyBarCurveModel::FBarRange& BarRange = AddNewRange();
+			
+			if (ActiveRange.HasLowerBound() && ActiveRange.GetLowerBoundValue() > INDEX_NONE)
+			{
+				double LowerValue = Times[ActiveRange.GetLowerBoundValue()] / TickResolution;
+				BarRange.Range.SetLowerBound(TRangeBound<double>(LowerValue));
+			}
+
+			if (ActiveRange.HasUpperBound() && ActiveRange.GetUpperBoundValue() > INDEX_NONE)
+			{
+				double UpperValue = Times[ActiveRange.GetUpperBoundValue()] / TickResolution;
+				BarRange.Range.SetUpperBound(TRangeBound<double>(UpperValue));
+			}
+			
+			BarRange.bRangeIsInfinite = false;
+		}		
 	}
 
 	return Ranges;
@@ -280,12 +330,22 @@ int32 DrawExtra(
 		const FKeyBarCurveModel::FBarRange& Range = Ranges[Index];
 
 		// draw bar
-		double LowerSeconds = Range.Range.GetLowerBoundValue();
-		double UpperSeconds = Range.Range.GetUpperBoundValue();
-		if (UpperSeconds == Range.Range.GetLowerBoundValue())
+		double LowerSeconds = InputMin;
+		double UpperSeconds = InputMax;
+		
+		if (Range.Range.HasLowerBound())
 		{
-			UpperSeconds = InputMax;
+			LowerSeconds = Range.Range.GetLowerBoundValue();
 		}
+
+		if (Range.Range.HasUpperBound())
+		{
+			UpperSeconds = Range.Range.GetUpperBoundValue();
+			if (Range.Range.HasLowerBound() && UpperSeconds == Range.Range.GetLowerBoundValue())
+			{
+				UpperSeconds = InputMax;
+			}
+		}			
 
 		const double BoxStart = PaintArgs.TimeToPixel.SecondsToPixel(LowerSeconds);
 		const double BoxEnd = PaintArgs.TimeToPixel.SecondsToPixel(UpperSeconds);
@@ -361,13 +421,10 @@ TUniquePtr<FCurveModel> CreateCurveEditorModel(const TMovieSceneChannelHandle<FM
 {
 	if (FMovieSceneConstraintChannel* Channel = ChannelHandle.Get())
 	{
-		if (Channel->GetNumKeys() > 0)
+		const UCurveEditorSettings* Settings = GetDefault<UCurveEditorSettings>();
+		if (Settings && Settings->GetShowBars())
 		{
-			const UCurveEditorSettings* Settings = GetDefault<UCurveEditorSettings>();
-			if (Settings == nullptr || Settings->GetShowBars())
-			{
-				return MakeUnique<FConstraintChannelCurveModel>(ChannelHandle, Params.OwningSection, Params.Sequencer);
-			}
+			return MakeUnique<FConstraintChannelCurveModel>(ChannelHandle, Params.OwningSection, Params.Sequencer);
 		}
 	}
 	return nullptr;
