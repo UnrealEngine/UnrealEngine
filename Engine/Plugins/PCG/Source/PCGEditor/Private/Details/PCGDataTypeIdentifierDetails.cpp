@@ -14,6 +14,28 @@
 
 namespace PCGDataTypeIdentifierDetails
 {
+	/** Walks property parent hierarchy until a property is found that belongs to a UObject. */
+	TSharedPtr<IPropertyHandle> GetFirstUObjectParentProperty(TSharedPtr<IPropertyHandle> InPropertyHandle)
+	{
+		while (InPropertyHandle.IsValid())
+		{
+			if (const FProperty* Property = InPropertyHandle->GetProperty())
+			{
+				const UStruct* OwnerStruct = Property->GetOwnerStruct();
+
+				// OwnerStruct will be a UClass if this property is declared on a UObject.
+				if (OwnerStruct && OwnerStruct->IsA<UClass>())
+				{
+					return InPropertyHandle;
+				}
+			}
+
+			InPropertyHandle = InPropertyHandle->GetParentHandle();
+		}
+
+		return nullptr;
+	}
+
 	// Check if the identifier is a superset of other.
 	bool IsSuperSet(const FPCGDataTypeIdentifier& Identifier, const FPCGDataTypeBaseId& Other)
 	{
@@ -59,6 +81,51 @@ namespace PCGDataTypeIdentifierDetails
 			return false;
 		}
 	}
+
+	/**
+	 * Look for a function on the outer object of the property (or its parent properties) to check if the widget should filter out any types.
+	 */
+	TOptional<TArray<FPCGDataTypeIdentifier>> GetFilter(TSharedRef<IPropertyHandle> InPropertyHandle)
+	{
+		TSharedPtr<IPropertyHandle> PropertyHandle = GetFirstUObjectParentProperty(InPropertyHandle.ToSharedPtr());
+
+		if (!PropertyHandle)
+		{
+			return {};
+		}
+
+		const FString& GetFilterFunctionName = PropertyHandle->GetMetaData(PCGObjectMetadata::DataTypeIdentifierFilter);
+
+		if (!GetFilterFunctionName.IsEmpty())
+		{
+			TArray<UObject*> OutObjects;
+			PropertyHandle->GetOuterObjects(OutObjects);
+
+			if (OutObjects.IsEmpty() || !OutObjects[0])
+			{
+				return {};
+			}
+
+			UObject* Object = OutObjects[0];
+			// Strip `()` that could be at the end of the function name
+			const FString FunctionName = GetFilterFunctionName.Replace(TEXT("()"), TEXT(""));
+			
+			if (!Object->GetClass() || !Object->GetClass()->FindFunctionByName(*FunctionName))
+			{
+				return {};
+			}
+
+			DECLARE_DELEGATE_RetVal(TArray<FPCGDataTypeIdentifier>, FSupportComposition);
+			auto Func = FSupportComposition::CreateUFunction(Object, *FunctionName);
+			
+			if (Func.IsBound())
+			{
+				return Func.Execute();
+			}
+		}
+
+		return {};
+	}
 }
 
 void FPCGDataTypeIdentifierDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow,
@@ -69,6 +136,7 @@ void FPCGDataTypeIdentifierDetails::CustomizeHeader(TSharedRef<IPropertyHandle> 
 
 	TSharedRef<SWidget> PropertyNameWidget = PropertyHandle->CreatePropertyNameWidget();
 	
+	const TOptional<TArray<FPCGDataTypeIdentifier>> Filter = PCGDataTypeIdentifierDetails::GetFilter(InPropertyHandle);
 	bSupportComposition = PCGDataTypeIdentifierDetails::SupportComposition(InPropertyHandle);
 
 	const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
@@ -77,13 +145,15 @@ void FPCGDataTypeIdentifierDetails::CustomizeHeader(TSharedRef<IPropertyHandle> 
 	VisibleTypes.Empty();
 
 	// Do a depth search so types are ordered by category.
-	Registry.HierarchyDepthSearch([this, &Registry](const FPCGDataTypeBaseId& DataType, int32 Depth) -> FPCGDataTypeRegistry::ESearchCommand
+	Registry.HierarchyDepthSearch([this, &Filter, &Registry](const FPCGDataTypeBaseId& DataType, int32 Depth) -> FPCGDataTypeRegistry::ESearchCommand
 	{
 		const FPCGDataTypeInfo* TypeInfo = Registry.GetTypeInfo(DataType);
 		check(TypeInfo);
 
-		// Remove hidden types
-		if (TypeInfo->Hidden())
+		const bool bInFilter = !Filter.IsSet() || Filter.GetValue().Contains(DataType);
+
+		// Remove hidden or filtered types
+		if (TypeInfo->Hidden() || !bInFilter)
 		{
 			HiddenTypes.Add(DataType);
 		}
