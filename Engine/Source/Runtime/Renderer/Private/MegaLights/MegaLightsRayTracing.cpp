@@ -876,6 +876,44 @@ class FVirtualShadowMapTraceLightSamplesCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapTraceLightSamplesCS, "/Engine/Private/MegaLights/MegaLightsVSMTracing.usf", "VirtualShadowMapTraceLightSamplesCS", SF_Compute);
 
+class FVirtualShadowMapMarkLightSamplesCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FVirtualShadowMapMarkLightSamplesCS)
+	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapMarkLightSamplesCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FCompactedTraceParameters, CompactedTraceParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapMarkingParameters, VirtualShadowMapMarkingParameters)
+		// TODO: These can probably be SRVs in this pass
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleRays)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static int32 GetGroupSize()
+	{
+		return 64;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return MegaLights::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	FORCENOINLINE static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		//OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapMarkLightSamplesCS, "/Engine/Private/MegaLights/MegaLightsVSMMarking.usf", "VirtualShadowMapMarkLightSamplesCS", SF_Compute);
+
+
+
 #if RHI_RAYTRACING
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
@@ -1206,6 +1244,44 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 	Parameters.CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelData, PF_R32_UINT);
 	Parameters.IndirectArgs = CompactedTraceTexelIndirectArgs;
 	return Parameters;
+}
+
+void MegaLights::MarkVSMPages(
+	const FViewInfo& View, int32 ViewIndex,
+	FRDGBuilder& GraphBuilder,
+	const FVirtualShadowMapArray& VirtualShadowMapArray,
+	const FIntPoint SampleBufferSize,
+	FRDGTextureRef LightSamples,
+	FRDGTextureRef LightSampleRays,
+	const FMegaLightsParameters& MegaLightsParameters)
+{
+	// TODO: This pass doesn't remove any traces so we should perhaps convert the compaction to a lazy dirty bit
+	FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
+		View,
+		GraphBuilder,
+		SampleBufferSize,
+		LightSampleRays,
+		MegaLightsParameters,
+		/*bCompactForScreenSpaceTraces*/ false);
+
+	FVirtualShadowMapMarkLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVirtualShadowMapMarkLightSamplesCS::FParameters>();
+	PassParameters->CompactedTraceParameters = CompactedTraceParameters;
+	PassParameters->MegaLightsParameters = MegaLightsParameters;
+	PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
+	PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
+	PassParameters->VirtualShadowMapMarkingParameters = VirtualShadowMapArray.GetMarkingParameters(GraphBuilder, ViewIndex);
+
+	FVirtualShadowMapMarkLightSamplesCS::FPermutationDomain PermutationVector;
+	//PermutationVector.Set<FVirtualShadowMapMarkLightSamplesCS::FDebugMode>(bDebug);
+	auto ComputeShader = View.ShaderMap->GetShader<FVirtualShadowMapMarkLightSamplesCS>(PermutationVector);
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("VirtualShadowMapMarkLightSamples"),
+		ComputeShader,
+		PassParameters,
+		CompactedTraceParameters.IndirectArgs,
+		(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64);
 }
 
 /**
