@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGEditorGraphNodeBase.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 
 #include "PCGComponent.h"
 #include "PCGEdge.h"
