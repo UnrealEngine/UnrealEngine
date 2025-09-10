@@ -317,6 +317,8 @@ private:
 
 	FString ODSCHostIP;
 
+	int32 MaxPayloadPerRequests = INT32_MAX;
+
 	std::atomic<bool> bIsConnectedToODSCServer = false;
 	std::atomic<bool> bHasPendingGlobalShaders = false;
 	std::atomic<uint32> NumPendingMaterialsRecompile = 0;
