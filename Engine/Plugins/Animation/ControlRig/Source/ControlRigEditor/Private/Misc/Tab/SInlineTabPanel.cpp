@@ -28,8 +28,10 @@ static TArray<FTabEntry> Transform(TConstArrayView<FInlineTabArgs> InArgs, const
 
 		Result.Emplace();
 		FTabEntry& Entry = Result[Index];
-		
-		Entry.ButtonContent.Widget = SNew(SHorizontalBox)
+
+		Entry.MinButtonSlotWidth = 50.f; // When user resizes the button to be quite narrow, leave enough space to show icon & text. 
+		Entry.ButtonContent.Widget =
+			SNew(SHorizontalBox)
 			.ToolTipText(CurrentArgs.ToolTipText)
 			
 			+SHorizontalBox::Slot()
@@ -41,12 +43,15 @@ static TArray<FTabEntry> Transform(TConstArrayView<FInlineTabArgs> InArgs, const
 			]
 			
 			+SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillContentWidth(1.f) // Reduce text desired size when user resizes button to be narrow...
+			.MinWidth(20.f) // ... but force enough space to show the first letter ...
 			.Padding(4.f, 0.f, 0.f, 0.f)
 			[
 				SNew(STextBlock)
 				.Text(CurrentArgs.Label)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis) // ... and cut off the rest of the text when there's not enough space
 			];
+		
 		Entry.OnTabSelected.BindLambda([Index, WeakOwnerPanel = This.ToWeakPtr(), Delegate = Entry.OnTabSelected]()
 		{
 			if (const TSharedPtr<SInlineTabPanel> OwnerPin = WeakOwnerPanel.Pin())
