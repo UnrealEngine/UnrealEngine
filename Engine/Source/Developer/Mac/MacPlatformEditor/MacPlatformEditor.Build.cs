@@ -24,7 +24,10 @@ public class MacPlatformEditor : ModuleRules
 				"TargetPlatform",
 				"MaterialShaderQualitySettings",
 				"RenderCore",
-				"SettingsEditor"
+				"SettingsEditor",
+				"AudioSettingsEditor",
+				"RHI",
+				"UnrealEd"
 			}
 		);
 
