@@ -296,6 +296,14 @@ namespace UnrealBuildBase
 			return newInfo;
 		}
 
+		internal void Update(DirectoryEnumerator.Entry entry)
+		{
+			if (_info == null)
+			{
+				_info = new() { Attributes = entry.Attributes, Length = entry.Size, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
+			}
+		}
+
 		/// <summary>
 		/// A case-insensitive dictionary that's used to map each unique file name to a single FileItem object.
 		/// </summary>
