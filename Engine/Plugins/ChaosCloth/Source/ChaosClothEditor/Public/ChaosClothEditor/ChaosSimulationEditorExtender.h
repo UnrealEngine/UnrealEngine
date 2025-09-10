@@ -6,20 +6,32 @@
 
 namespace Chaos
 {
+	class FClothVisualizationNoGC;
+
 	/** Chaos extension to the asset editor. */
 	class FSimulationEditorExtender : public ISimulationEditorExtender
 	{
 	public:
-		FSimulationEditorExtender();
+		CHAOSCLOTHEDITOR_API FSimulationEditorExtender();
+		CHAOSCLOTHEDITOR_API virtual ~FSimulationEditorExtender() override;
 
 		// ISimulationEditorExtender Interface
 		virtual UClass* GetSupportedSimulationFactoryClass() override;
-		virtual void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, TSharedRef<IPersonaPreviewScene> PreviewScene) override;
-		virtual void DebugDrawSimulation(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FPrimitiveDrawInterface* PDI) override;
-		virtual void DebugDrawSimulationTexts(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FCanvas* Canvas, const FSceneView* SceneView) override;
+		CHAOSCLOTHEDITOR_API virtual void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, TSharedRef<IPersonaPreviewScene> PreviewScene) override;
+		CHAOSCLOTHEDITOR_API virtual void DebugDrawSimulation(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FPrimitiveDrawInterface* PDI) override;
+		CHAOSCLOTHEDITOR_API virtual void DebugDrawSimulationTexts(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FCanvas* Canvas, const FSceneView* SceneView) override;
 		// End ISimulationEditorExtender Interface
 
 	private:
+		/** Return the name of the menu section. */
+		virtual FName GetSectionName() const;
+
+		/** Return the heading text of the menu section. */
+		virtual FText GetSectionHeadingText() const;
+
+		/** Return the visualization object for the specified simulation. */
+		virtual const FClothVisualizationNoGC* GetClothVisualization(const IClothingSimulation* Simulation) const;
+
 		/** Return whether or not - given the current enabled options - the simulation should be disabled. */
 		bool ShouldDisableSimulation() const;
 		/** Show/hide all cloth sections for the specified mesh compoment. */

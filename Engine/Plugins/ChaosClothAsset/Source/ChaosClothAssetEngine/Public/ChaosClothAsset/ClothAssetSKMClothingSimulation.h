@@ -14,18 +14,24 @@ class UChaosClothAssetInteractor;
 class UChaosClothAssetSKMClothingAsset;
 struct FChaosClothSimulationProperties;
 
-namespace Chaos::Softs
+namespace Chaos
 {
-	class FCollectionPropertyFacade;
+	class FClothVisualizationNoGC;
+	namespace Softs
+	{
+		class FCollectionPropertyFacade;
+	}
 }
 
 namespace UE::Chaos::ClothAsset
 {
 
 	/** Context for the SKM simulation, only used to temporarily store the simulation timestep, the actual simulation context is managed by the simulation proxy. */
-	class FSKMClothingSimulationContext : public IClothingSimulationContext
+	class FSKMClothingSimulationContext final: public IClothingSimulationContext
 	{
-	public:
+	private:
+		friend class FSKMClothingSimulation;
+
 		FSKMClothingSimulationContext() : IClothingSimulationContext() {}
 		virtual ~FSKMClothingSimulationContext() override {}
 
@@ -51,6 +57,12 @@ namespace UE::Chaos::ClothAsset
 
 		/** Return a property interactor for the specified asset and model. */
 		UChaosClothAssetInteractor* GetPropertyInteractor(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
+
+		/** Return the visualization object for this simulation. */
+		const ::Chaos::FClothVisualizationNoGC* GetClothVisualization() const
+		{
+			return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetClothVisualization() : nullptr;
+		}
 
 	private:
 		//~ Begin IClothingSimulation Interface

@@ -3432,10 +3432,4 @@ namespace Chaos
 
 	FClothVisualizationNoGC::~FClothVisualizationNoGC() = default;
 #endif  // #else #if CHAOS_DEBUG_DRAW
-
-	FClothVisualization::FClothVisualization(const ::Chaos::FClothingSimulationSolver* InSolver)
-		: FClothVisualizationNoGC(InSolver)
-	{}
-
-	FClothVisualization::~FClothVisualization() = default;
 }  // End namespace Chaos
