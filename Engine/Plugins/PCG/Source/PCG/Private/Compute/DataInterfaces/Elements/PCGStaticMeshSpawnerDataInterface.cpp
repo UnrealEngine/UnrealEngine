@@ -10,6 +10,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryPISMC.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
@@ -261,38 +262,53 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 		return false;
 	}
 
-	const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
-	const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
-
-	const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueAttributeName) : nullptr;
-	const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName) : nullptr;
-
-	if (AnalysisValueAttributeBase && AnalysisValueAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id &&
-		AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
+	if (const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data))
 	{
-		const FPCGMetadataAttribute<int32>* ValueAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisValueAttributeBase);
-		const FPCGMetadataAttribute<int32>* CountAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCountAttributeBase);
+		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData->ConstMetadata();
+		check(AnalysisMetadata);
 
-		const int32 NumElements = AnalysisMetadata->GetItemCountForChild();
+		const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueAttributeName);
+		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName);
 
-		StringKeyToInstanceCount.Reserve(NumElements);
-
-		// TODO: Range based get would scale better.
-		for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+		if (AnalysisValueAttributeBase && AnalysisValueAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id &&
+			AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
 		{
-			StringKeyToInstanceCount.Add(ValueAttribute->GetValue(MetadataKey), CountAttribute->GetValue(MetadataKey));
+			const FPCGMetadataAttribute<int32>* ValueAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisValueAttributeBase);
+			const FPCGMetadataAttribute<int32>* CountAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCountAttributeBase);
+
+			const int32 NumElements = AnalysisMetadata->GetItemCountForChild();
+
+			StringKeyToInstanceCount.Reserve(NumElements);
+
+			// TODO: Range based get would scale better.
+			for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+			{
+				StringKeyToInstanceCount.Add(ValueAttribute->GetValue(MetadataKey), CountAttribute->GetValue(MetadataKey));
+			}
+		}
+		else
+		{
+			UE_LOG(LogPCG, Warning, TEXT("No analysis data received by static mesh spawner kernel, worst case instance allocations will be made."));
+
+			if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+			{
+				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+			}
+
+			return true;
 		}
 	}
-	else
+	else if (const UPCGRawBufferData* RawAnalysisData = Cast<UPCGRawBufferData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data))
 	{
-		UE_LOG(LogPCG, Warning, TEXT("No analysis data received by static mesh spawner kernel, worst case instance allocations will be made."));
+		// Hardcoded data format - uint array containing pairs of (string key value, instance count) pairs.
+		const int32 NumUints = RawAnalysisData->GetNumUint32s();
+		ensure((NumUints % 2) == 0);
 
-		if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+		const uint32* RawData = RawAnalysisData->GetConstData().GetData();
+		for (const uint32* It = RawData; It < RawData + NumUints; It += 2)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+			StringKeyToInstanceCount.Add(static_cast<int32>(It[0]), It[1]);
 		}
-
-		return true;
 	}
 
 	return true;

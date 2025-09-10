@@ -35,6 +35,13 @@ static TAutoConsoleVariable<bool> CVarAllowISMReuse(
 	true,
 	TEXT("Controls whether ISMs can be reused and skipped when re-executing"));
 
+static TAutoConsoleVariable<bool> CVarUseRawDataForAnalysis(
+	TEXT("pcg.RuntimeGeneration.ISM.UseRawDataForGPUAnalysis"),
+	false,
+	TEXT("Read back raw data in GPU primitive instancing path rather than constructing an attribute set, to save CPU time. Read-only, must be set from ini."),
+	ECVF_ReadOnly // Structural change, could flush graph compilation cache, but trickier to flush compute graph instance pool in UPCGGraph currently.
+	);
+
 UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
 	MeshSelectorType = UPCGMeshSelectorWeighted::StaticClass();
@@ -52,7 +59,10 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 {
 	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
 
+	const bool bUseRawBuffer = CVarUseRawDataForAnalysis.GetValueOnAnyThread();
+
 	UPCGStaticMeshSpawnerKernel* SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGStaticMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
 	if (const UPCGMeshSelectorByAttribute* Selector = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters))
@@ -64,6 +74,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		CountKernel->SetAttributeName(Selector->AttributeName);
 		// We operate across all input data rather than spawning for each input data separately.
 		CountKernel->SetEmitPerDataCounts(false);
+		CountKernel->SetOutputRawBuffer(bUseRawBuffer);
 
 		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerConstants::InstanceCountsPinLabel));
 	}

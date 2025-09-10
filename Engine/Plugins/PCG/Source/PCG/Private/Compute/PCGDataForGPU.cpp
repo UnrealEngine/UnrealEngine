@@ -16,6 +16,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
@@ -791,20 +792,27 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 	InitializeAttributeDescs(InTaggedData.Data, InBinding);
 }
 
-uint64 FPCGDataDesc::ComputePackedSize() const
+uint64 FPCGDataDesc::ComputePackedSizeBytes() const
 {
-	check(PCGComputeHelpers::IsTypeAllowedInDataCollection(Type));
 	ensure(ElementDimension == EPCGElementDimension::One);
 
-	uint64 DataSizeBytes = DATA_HEADER_SIZE_BYTES;
-
-	for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
+	if (Type == FPCGDataTypeInfoRawBuffer::AsId())
 	{
-		const uint64 NumValues = static_cast<uint64>(GetElementCountForAttribute(AttributeDesc).X);
-		DataSizeBytes += static_cast<uint64>(PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(AttributeDesc.AttributeKey.Type)) * NumValues;
+		return ElementCount.X * sizeof(uint32);
 	}
+	else
+	{
+		check(PCGComputeHelpers::IsTypeAllowedInDataCollection(Type));
+		uint64 DataSizeBytes = DATA_HEADER_SIZE_BYTES;
 
-	return DataSizeBytes;
+		for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
+		{
+			const uint64 NumValues = static_cast<uint64>(GetElementCountForAttribute(AttributeDesc).X);
+			DataSizeBytes += static_cast<uint64>(PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(AttributeDesc.AttributeKey.Type)) * NumValues;
+		}
+
+		return DataSizeBytes;
+	}
 }
 
 bool FPCGDataDesc::HasElementsMetadataDomainAttributes() const
@@ -1186,16 +1194,24 @@ uint32 FPCGDataCollectionDesc::ComputePackedHeaderSizeBytes() const
 
 uint64 FPCGDataCollectionDesc::ComputePackedSizeBytes() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDesc::ComputePackedSize);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDesc::ComputePackedSizeBytes);
 
-	uint64 TotalCollectionSizeBytes = ComputePackedHeaderSizeBytes();
+	bool bRequiresHeader = false;
+	uint64 TotalDataSizeBytes = 0;
 
 	for (const FPCGDataDesc& DataDesc : DataDescs)
 	{
-		TotalCollectionSizeBytes += DataDesc.ComputePackedSize();
+		bRequiresHeader |= PCGComputeHelpers::IsTypeAllowedInDataCollection(DataDesc.GetType());
+		TotalDataSizeBytes += DataDesc.ComputePackedSizeBytes();
 	}
 
-	return TotalCollectionSizeBytes;
+	// Assumption: If no data items then pack as empty data collection, so include header.
+	if (bRequiresHeader || DataDescs.IsEmpty())
+	{
+		TotalDataSizeBytes += ComputePackedHeaderSizeBytes();
+	}
+
+	return TotalDataSizeBytes;
 }
 
 void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollectionHeader) const
@@ -1287,6 +1303,18 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDesc::PackDataCollection);
 
 	const TArray<FPCGTaggedData> InputData = InDataCollection.GetInputsByPin(InPin);
+
+	for (const FPCGTaggedData& TaggedData : InputData)
+	{
+		if (TaggedData.Data && !PCGComputeHelpers::IsTypeAllowedInDataCollection(TaggedData.Data->GetDataType()))
+		{
+			UE_LOG(LogPCG, Error,
+				TEXT("PackDataCollection: Encountered data '%s' which does not support packing into data collections. ")
+				TEXT("Ensure the correct data interface has been created for the pin ('%s'). Packing will fail."),
+				*TaggedData.Data->GetName(), *InPin.ToString());
+			return;
+		}
+	}
 
 	const uint32 PackedDataCollectionSizeBytes = ComputePackedSizeBytes();
 	check(PackedDataCollectionSizeBytes >= 0);

@@ -433,7 +433,7 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 
 					// Look for output pin of upstream kernel in order to set the input upstream pin properties.
 					UpstreamKernelOutputs.Reset();
-					Kernel->GetOutputPins(UpstreamKernelOutputs);
+					UpstreamKernel->GetOutputPins(UpstreamKernelOutputs);
 
 					const FPCGPinPropertiesGPU* UpstreamOutput = UpstreamKernelOutputs.FindByPredicate([Edge](const FPCGPinPropertiesGPU& InUpstreamOutput)
 					{

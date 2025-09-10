@@ -99,8 +99,9 @@ void UPCGCountUniqueAttributeValuesDataProvider::Initialize(const UComputeDataIn
 	const UPCGCountUniqueAttributeValuesDataInterface* DataInterface = CastChecked<UPCGCountUniqueAttributeValuesDataInterface>(InDataInterface);
 	Kernel = DataInterface->ProducerKernel;
 
-	AttributeToCountName = DataInterface->AttributeToCountName;
-	bEmitPerDataCounts = DataInterface->bEmitPerDataCounts;
+	AttributeToCountName = DataInterface->GetAttributeToCountName();
+	bEmitPerDataCounts = DataInterface->GetEmitPerDataCounts();
+	bOutputRawBuffer = DataInterface->GetOutputRawBuffer();
 }
 
 bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -113,10 +114,13 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 		return false;
 	}
 
-	OutputValueAttributeId = InBinding->GetAttributeId(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int);
-	check(OutputValueAttributeId != -1);
-	OutputCountAttributeId = InBinding->GetAttributeId(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int);
-	check(OutputCountAttributeId != -1);
+	if (!bOutputRawBuffer)
+	{
+		OutputValueAttributeId = InBinding->GetAttributeId(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int);
+		check(OutputValueAttributeId != -1);
+		OutputCountAttributeId = InBinding->GetAttributeId(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int);
+		check(OutputCountAttributeId != -1);
+	}
 
 	const FPCGDataCollectionDesc* InputDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
 
@@ -181,6 +185,7 @@ void UPCGCountUniqueAttributeValuesDataProvider::Reset()
 	OutputValueAttributeId = INDEX_NONE;
 	OutputCountAttributeId = INDEX_NONE;
 	bEmitPerDataCounts = true;
+	bOutputRawBuffer = false;
 
 	Super::Reset();
 }

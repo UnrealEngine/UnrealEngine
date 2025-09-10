@@ -164,7 +164,7 @@ public:
 	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector4 InElementCount);
 	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
 
-	uint64 ComputePackedSize() const;
+	uint64 ComputePackedSizeBytes() const;
 
 	bool HasElementsMetadataDomainAttributes() const;
 
