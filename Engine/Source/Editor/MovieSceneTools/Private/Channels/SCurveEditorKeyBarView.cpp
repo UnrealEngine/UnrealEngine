@@ -140,15 +140,12 @@ void SCurveEditorKeyBarView::DrawLabels(const FGeometry& AllottedGeometry, FSlat
 			for (int32 Index = 0;Index < Ranges.Num(); ++Index)
 			{
 				const FKeyBarCurveModel::FBarRange& Range = Ranges[Index];
-
-				double LowerSeconds = Range.Range.HasLowerBound() ? Range.Range.GetLowerBoundValue() : InputMin;
-				double UpperSeconds = Range.Range.HasUpperBound() ? Range.Range.GetUpperBoundValue() : InputMax;
-				
-				if (UpperSeconds == LowerSeconds)
+				const double LowerSeconds = Range.Range.GetLowerBoundValue();
+				double UpperSeconds = Range.Range.GetUpperBoundValue();
+				if (LowerSeconds == UpperSeconds)
 				{
 					UpperSeconds = InputMax;
 				}
-
 				const bool bOutsideUpper = (Index != Ranges.Num() - 1) && UpperSeconds < InputMin;
 				if (LowerSeconds > InputMax || bOutsideUpper) //out of range
 				{

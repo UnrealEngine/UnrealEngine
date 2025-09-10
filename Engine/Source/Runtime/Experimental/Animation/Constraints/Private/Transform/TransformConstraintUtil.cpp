@@ -402,16 +402,7 @@ bool AddConstraint(UWorld* InWorld, UTransformableHandle* InParentHandle, UTrans
 		return false;
 	}
 
-	bool bSetup = !bUseDefault; 
-	if (bUseDefault)
-	{
-		if (UTickableTransformConstraint* CDO = InNewConstraint->GetClass()->GetDefaultObject<UTickableTransformConstraint>())
-		{
-			bSetup = CDO->bUseCurrentOffset;
-		}
-	}
-
-	if (bSetup)
+	if (!bUseDefault)
 	{
 		InNewConstraint->bMaintainOffset = bMaintainOffset;
 		InNewConstraint->Setup();

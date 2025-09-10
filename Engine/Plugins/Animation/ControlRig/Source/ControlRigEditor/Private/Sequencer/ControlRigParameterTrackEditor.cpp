@@ -116,7 +116,6 @@
 #include "Editor/RigVMEditorTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
-#include "Editor/Constraints/ConstraintCreationOptions.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
 
@@ -2701,19 +2700,10 @@ void FControlRigParameterTrackEditor::OnChannelChanged(const FMovieSceneChannelM
 	}
 }
 
-void FControlRigParameterTrackEditor::AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,
-	const UConstraintCreationOptions* InSequencerOptions)
+void FControlRigParameterTrackEditor::AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint)
 {
 	TGuardValue<bool> DisableTrackCreation(bAutoGenerateControlRigTrack, false);
-	if (InSequencerOptions)
-	{
-		InConstraint->Evaluate();
-	}
-	
-	static const FSequencerCreationOptions DefaultOptions;
-	const FSequencerCreationOptions& Options = InSequencerOptions ? InSequencerOptions->SequencerOptions : DefaultOptions;
-	
-	FMovieSceneConstraintChannelHelper::AddConstraintToSequencer(InSequencer, InConstraint, Options);
+	FMovieSceneConstraintChannelHelper::AddConstraintToSequencer(InSequencer, InConstraint);
 }
 
 void FControlRigParameterTrackEditor::AddTrackForComponent(USceneComponent* InComponent, FGuid InBinding) 
@@ -4331,7 +4321,7 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 	}
 	URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
 
-	//Need separate index for bools, ints and enums and floats since there are separate entries for each later when they are accessed by the set key stuff.
+	//Need seperate index fo bools,ints and enums and floats since there are seperate entries for each later when they are accessed by the set key stuff.
 	int32 SpaceChannelIndex = 0;
 	for (int32 LocalControlIndex = 0; LocalControlIndex < Controls.Num(); ++LocalControlIndex)
 	{
