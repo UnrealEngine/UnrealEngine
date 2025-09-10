@@ -286,7 +286,10 @@ TSharedPtr<SequenceNavigator::INavigationTool> FAvaNavigationToolProvider::GetNa
 {
 	if (const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin())
 	{
-		return SequenceNavigator::FNavigationToolExtender::FindNavigationTool(AvaSequencer->GetSequencer());
+		if (TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencerPtr())
+		{
+			return SequenceNavigator::FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
+		}
 	}
 	return nullptr;
 }
@@ -452,7 +455,7 @@ void FAvaNavigationToolProvider::OnSequenceAdded(UAvaSequence* const InAvaSequen
 		return;
 	}
 
-	const TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencer();
+	const TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencerPtr();
 	if (!Sequencer.IsValid())
 	{
 		return;
@@ -602,7 +605,13 @@ void FAvaNavigationToolProvider::RelabelSelection()
 		return;
 	}
 
-	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(AvaSequencer->GetSequencer());
+	const TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
 	if (!NavigationTool.IsValid())
 	{
 		return;
@@ -646,7 +655,13 @@ void FAvaNavigationToolProvider::AddSequenceToSelection()
 		return;
 	}
 
-	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(AvaSequencer->GetSequencer());
+	const TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
 	if (!NavigationTool.IsValid())
 	{
 		return;

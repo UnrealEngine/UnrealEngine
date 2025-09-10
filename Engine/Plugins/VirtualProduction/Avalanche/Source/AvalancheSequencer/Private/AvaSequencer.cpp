@@ -430,7 +430,11 @@ void FAvaSequencer::GetSelectedObjects(const TArray<FGuid>& InObjectGuids
 	, TArray<UObject*>& OutSelectedComponents
 	, TArray<UObject*>& OutSelectedObjects) const
 {
-	TSharedRef<ISequencer> Sequencer = GetSequencer();
+	TSharedPtr<ISequencer> Sequencer = GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
 	UMovieSceneSequence* const ActiveSequence = Sequencer->GetFocusedMovieSceneSequence();
 	UObject* const PlaybackContext = Provider.GetPlaybackContext();
@@ -878,8 +882,13 @@ void FAvaSequencer::AddTransformKey(EMovieSceneTransformChannel InTransformChann
 		return;
 	}
 
-	TSharedRef<ISequencer> Sequencer = GetSequencer();
-	const TArray<TSharedPtr<ISequencerTrackEditor>>& TrackEditors = StaticCastSharedRef<FSequencer>(Sequencer)->GetTrackEditors();
+	TSharedPtr<ISequencer> Sequencer = GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TArray<TSharedPtr<ISequencerTrackEditor>>& TrackEditors = StaticCastSharedPtr<FSequencer>(Sequencer)->GetTrackEditors();
 
 	TArray<TSharedPtr<ISequencerTrackEditor>> TransformTrackEditors;
 
@@ -1450,8 +1459,10 @@ void FAvaSequencer::ApplyCurrentState()
 
 	if (Response == EAppReturnType::Yes)
 	{
-		TSharedRef<ISequencer> Sequencer = GetSequencer();
-		Sequencer->PreAnimatedState.DiscardPreAnimatedState();
+		if (TSharedPtr<ISequencer> Sequencer = GetSequencerPtr())
+		{
+			Sequencer->PreAnimatedState.DiscardPreAnimatedState();
+		}
 	}
 }
 
@@ -1476,8 +1487,10 @@ void FAvaSequencer::FixBindingPaths()
 		return;
 	}
 
-	TSharedRef<ISequencer> Sequencer = GetSequencer();
-	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	if (TSharedPtr<ISequencer> Sequencer = GetSequencerPtr())
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	}
 }
 
 void FAvaSequencer::FixInvalidBindings()
@@ -1656,7 +1669,11 @@ void FAvaSequencer::FixBindingHierarchy()
 		return;
 	}
 
-	TSharedRef<ISequencer> Sequencer = GetSequencer();
+	TSharedPtr<ISequencer> Sequencer = GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
 	FScopedTransaction Transaction(LOCTEXT("FixBindingHierarchy", "Fix Binding Hierarchy"));
 	MovieScene->Modify();
@@ -1686,7 +1703,7 @@ void FAvaSequencer::FixBindingHierarchy()
 
 	// Pass #1: Ensure that all the Parent Objects have a valid possessable handle
 	ForEachPossessableWithFoundParent(
-		[Sequencer](UObject& InPossessableObject, FMovieScenePossessable& InPossessable, UObject& InParentObject)
+		[&Sequencer](UObject& InPossessableObject, FMovieScenePossessable& InPossessable, UObject& InParentObject)
 		{
 			constexpr bool bCreateHandleToObject = true;
 			Sequencer->GetHandleToObject(&InParentObject, bCreateHandleToObject);
@@ -1694,7 +1711,7 @@ void FAvaSequencer::FixBindingHierarchy()
 
 	// Pass #2: Fix the hierarchy now that all relevant objects have a valid handle
 	ForEachPossessableWithFoundParent(
-		[Sequencer, MovieScene, Sequence, PlaybackContext](UObject& InObject, FMovieScenePossessable& InPossessable, UObject& InParentObject)
+		[&Sequencer, MovieScene, Sequence, PlaybackContext](UObject& InObject, FMovieScenePossessable& InPossessable, UObject& InParentObject)
 		{
 			constexpr bool bCreateHandleToObject = false;
 			const FGuid ParentGuid = Sequencer->GetHandleToObject(&InParentObject, bCreateHandleToObject);
@@ -1729,7 +1746,12 @@ void FAvaSequencer::FixBindingHierarchy()
 
 TArrayView<TWeakObjectPtr<>> FAvaSequencer::ResolveBoundObjects(const FGuid& InBindingId, class UMovieSceneSequence* Sequence) const
 {
-	TSharedRef<ISequencer> Sequencer = GetSequencer();
+	TSharedPtr<ISequencer> Sequencer = GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return TArrayView<TWeakObjectPtr<>>();
+	}
+
 	TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = Sequencer->GetSharedPlaybackState();
 	// TODO: It would be better if FAvaSequencer saved the SequenceID. It's possible looking that this might always be FMovieSceneSequenceID::Root, but I'm unsure.
 	if (FMovieSceneEvaluationState* EvaluationState = SharedPlaybackState->FindCapability<FMovieSceneEvaluationState>())
@@ -1740,10 +1762,15 @@ TArrayView<TWeakObjectPtr<>> FAvaSequencer::ResolveBoundObjects(const FGuid& InB
 	return TArrayView<TWeakObjectPtr<>>();
 }
 
-TSharedRef<ISequencer> FAvaSequencer::GetSequencer() const
+TSharedRef<ISequencer> FAvaSequencer::GetOrCreateSequencer() const
 {
 	const_cast<FAvaSequencer*>(this)->EnsureSequencer();
 	return SequencerWeak.Pin().ToSharedRef();
+}
+
+TSharedPtr<ISequencer> FAvaSequencer::GetSequencerPtr() const
+{
+	return SequencerWeak.Pin();
 }
 
 USequencerSettings* FAvaSequencer::GetSequencerSettings() const
@@ -1821,7 +1848,7 @@ TSharedRef<SWidget> FAvaSequencer::CreateSequenceWidget()
 		SequencerWeak.Reset();
 	}
 
-	const TSharedRef<ISequencer> Sequencer = GetSequencer();
+	const TSharedRef<ISequencer> Sequencer = GetOrCreateSequencer();
 
 	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
 	check(SequencerSettings);
@@ -1886,9 +1913,13 @@ void FAvaSequencer::OnEditorSelectionChanged(const FAvaEditorSelection& InEditor
 		return;
 	}
 
-	TGuardValue<bool> Guard(bUpdatingSelection, true);
+	TSharedPtr<ISequencer> Sequencer = GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
-	TSharedRef<ISequencer> Sequencer = GetSequencer();
+	TGuardValue<bool> Guard(bUpdatingSelection, true);
 	Sequencer->EmptySelection();
 
 	using namespace UE::Sequencer;
@@ -2152,7 +2183,13 @@ void FAvaSequencer::ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder)
 		return;
 	}
 
-	const TSharedPtr<UE::Sequencer::FSequencerSelection> SequencerSelection = GetSequencer()->GetViewModel()->GetSelection();
+	TSharedPtr<ISequencer> Sequencer = GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<UE::Sequencer::FSequencerSelection> SequencerSelection = Sequencer->GetViewModel()->GetSelection();
 	if (!SequencerSelection.IsValid())
 	{
 		return;
@@ -2172,7 +2209,7 @@ void FAvaSequencer::ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder)
 
 void FAvaSequencer::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer)
 {
-	if (InSequencer != GetSequencer())
+	if (InSequencer != GetSequencerPtr())
 	{
 		return;
 	}

@@ -71,7 +71,7 @@ void FAvalancheSequenceNavigatorModule::OnSequencerClosed(const TSharedRef<ISequ
 
 void FAvalancheSequenceNavigatorModule::OnAvaSequencerCreated(const TSharedRef<IAvaSequencer> InAvaSequencer)
 {
-	const TSharedPtr<ISequencer> Sequencer = InAvaSequencer->GetSequencer();
+	const TSharedPtr<ISequencer> Sequencer = InAvaSequencer->GetSequencerPtr();
 	if (!Sequencer.IsValid())
 	{
 		return;

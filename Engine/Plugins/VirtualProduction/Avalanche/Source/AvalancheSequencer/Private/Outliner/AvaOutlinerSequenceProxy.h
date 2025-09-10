@@ -47,7 +47,8 @@ private:
 
 	TWeakPtr<IAvaSequencer> AvaSequencerWeak;
 
-	TWeakPtr<ISequencer> SequencerWeak;
+	/** Used to keep track of the latest Sequencer instance that our delegates are bound to */
+	TWeakPtr<ISequencer> LastBoundSequencerWeak;
 
 	FDelegateHandle OnMovieSceneDataChangedHandle;
 

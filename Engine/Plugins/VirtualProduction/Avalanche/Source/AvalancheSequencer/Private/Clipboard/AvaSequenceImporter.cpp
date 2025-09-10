@@ -27,7 +27,12 @@ void FAvaSequenceImporter::ImportText(FStringView InPastedData, const TMap<FName
 	}
 
 	IAvaSequencerProvider& Provider  = AvaSequencer->GetProvider();
-	TSharedRef<ISequencer> Sequencer = AvaSequencer->GetSequencer();
+
+	TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
 	UAvaSequence* const OriginallyViewedSequence = AvaSequencer->GetViewedSequence();
 
@@ -72,7 +77,7 @@ void FAvaSequenceImporter::ImportText(FStringView InPastedData, const TMap<FName
 		TArray<FMovieSceneBindingProxy> OutBindings;
 		FMovieScenePasteBindingsParams PasteParams;
 		Algo::Transform(InPastedActors, PasteParams.PastedActors, [](TTuple<FName, AActor*> Pair) { return TTuple<FName, TObjectPtr<AActor>>(Pair.Key, Pair.Value);});
-		FSequencerUtilities::PasteBindings(BindingsString, Sequencer, PasteParams, OutBindings, PasteErrors);
+		FSequencerUtilities::PasteBindings(BindingsString, Sequencer.ToSharedRef(), PasteParams, OutBindings, PasteErrors);
 	}
 
 	AvaSequencer->SetViewedSequence(OriginallyViewedSequence);

@@ -31,11 +31,20 @@ namespace UE::AvaSequencer::Private
 			BoundActors = InBoundActors;
 		}
 
-		TConstArrayView<AActor*> GetBoundActors() const { return BoundActors; }
+		TConstArrayView<AActor*> GetBoundActors() const
+		{
+			return BoundActors;
+		}
 
-		UObject* GetPlaybackContext() const { return AvaSequencerWeak.IsValid() ? AvaSequencerWeak.Pin()->GetPlaybackContext() : nullptr; }
+		UObject* GetPlaybackContext() const
+		{
+			return AvaSequencerWeak.IsValid() ? AvaSequencerWeak.Pin()->GetPlaybackContext() : nullptr;
+		}
 
-		TSharedPtr<FAvaSequencer> GetSequencer() const { return AvaSequencerWeak.Pin(); }
+		TSharedPtr<ISequencer> GetSequencer() const
+		{
+			return AvaSequencerWeak.IsValid() ? AvaSequencerWeak.Pin()->GetSequencerPtr() : nullptr;
+		}
 
 	private:
 		TArray<TObjectPtr<AActor>> BoundActors;
@@ -121,13 +130,11 @@ bool UAvaSequenceExporter::ExportText(const FExportObjectInnerContext* InContext
 	const UE::AvaSequencer::Private::FAvaSequenceExportObjectInnerContext& Context
 		= static_cast<const UE::AvaSequencer::Private::FAvaSequenceExportObjectInnerContext&>(*InContext);
 
-	TSharedPtr<FAvaSequencer> Sequencer = Context.GetSequencer();
-	 
-	if (!Sequencer)
+	TSharedPtr<ISequencer> Sequencer = Context.GetSequencer();
+	if (!Sequencer.IsValid())
 	{
 		return false;
 	}
-
 
 	UObject* const PlaybackContext = Context.GetPlaybackContext();
 
@@ -174,7 +181,7 @@ bool UAvaSequenceExporter::ExportText(const FExportObjectInnerContext* InContext
 		, *Sequence->GetLabel().ToString());
 
 	TArray<UMovieSceneFolder*> Folders;
-	FSequencerUtilities::CopyBindings(Sequencer->GetSequencer(), Bindings, Folders, Ar);
+	FSequencerUtilities::CopyBindings(Sequencer.ToSharedRef(), Bindings, Folders, Ar);
 
 	Ar.Logf(TEXT("%sEnd Sequence\r\n"), FCString::Spc(TextIndent));
 
