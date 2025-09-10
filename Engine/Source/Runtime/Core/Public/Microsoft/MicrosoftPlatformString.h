@@ -184,6 +184,17 @@ struct FMicrosoftPlatformString :
 		return _tcstok_s(StrToken, Delim, Context);
 	}
 
+// Allow fallback to FGenericWidePlatformString::GetVarArgs when PLATFORM_USE_GENERIC_STRING_IMPLEMENTATION is set.
+#if PLATFORM_USE_GENERIC_STRING_IMPLEMENTATION
+	using Super::GetVarArgs;
+#else
+	static inline int32 GetVarArgs( WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr )
+	{
+		int32 Result = vswprintf(Dest, DestSize, Fmt, ArgPtr);
+		return Result;
+	}
+#endif
+
 	/** 
 	 * Ansi implementation 
 	 **/
@@ -297,6 +308,12 @@ struct FMicrosoftPlatformString :
 	static UE_FORCEINLINE_HINT ANSICHAR* Strtok(ANSICHAR* StrToken, const ANSICHAR* Delim, ANSICHAR** Context)
 	{
 		return strtok_s(StrToken, Delim, Context);
+	}
+
+	static inline int32 GetVarArgs( ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr )
+	{
+		int32 Result = vsnprintf( Dest, DestSize, Fmt, ArgPtr );
+		return (Result != -1 && Result < (int32)DestSize) ? Result : -1;
 	}
 
 	/**
@@ -428,6 +445,11 @@ struct FMicrosoftPlatformString :
 	static UE_FORCEINLINE_HINT UTF8CHAR* Strtok(UTF8CHAR* StrToken, const UTF8CHAR* Delim, UTF8CHAR** Context)
 	{
 		return (UTF8CHAR*)Strtok((ANSICHAR*)StrToken, (const ANSICHAR*)Delim, (ANSICHAR**)Context);
+	}
+
+	static UE_FORCEINLINE_HINT int32 GetVarArgs(UTF8CHAR* Dest, SIZE_T DestSize, const UTF8CHAR*& Fmt, va_list ArgPtr)
+	{
+		return GetVarArgs((ANSICHAR*)Dest, DestSize, *(const ANSICHAR**)&Fmt, ArgPtr);
 	}
 };
 
