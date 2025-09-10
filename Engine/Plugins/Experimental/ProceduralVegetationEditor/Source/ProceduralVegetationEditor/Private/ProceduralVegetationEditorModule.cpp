@@ -9,7 +9,12 @@
 #include "Importer/MegaSeedImportWorkflowFactory.h"
 #include "Modules/ModuleManager.h"
 #include "PVEditorCommands.h"
-#include "PVPCGData.h"
+#include "PVEditorSettings.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "DataTypes/PVData.h"
+#include "DataTypes/PVGrowthData.h"
+#include "DataTypes/PVMeshData.h"
+#include "DataTypes/PVFoliageMeshData.h"
 #include "Selection.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Visualizations/PVPCGDataVisualization.h"
@@ -37,10 +42,11 @@ void FProceduralVegetationEditorModule::StartupModule()
 	RegisterMenus();
 	FPVEditorCommands::Register();
 	RegisterLevelEditorMenuExtension();
+	RegisterPinColorAndIcons();
 
 	// Visualizations
 	FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetMutablePCGDataVisualizationRegistry();
-	DataVisRegistry.RegisterPCGDataVisualization(UPVPCGData::StaticClass(), MakeUnique<const FPVPCGDataVisualization>());
+	DataVisRegistry.RegisterPCGDataVisualization(UPVData::StaticClass(), MakeUnique<const FPVPCGDataVisualization>());
 
 	// FAB
 	MegaSeedImportWorkflowFactory = MakeShared<FMegaSeedImportWorkflowFactory>();
@@ -50,6 +56,7 @@ void FProceduralVegetationEditorModule::StartupModule()
 void FProceduralVegetationEditorModule::ShutdownModule()
 {
 	UnregisterLevelEditorMenuExtension();
+	UnregisterPinColorAndIcons();
 	FPVEditorCommands::Unregister();
 	FFabWorkflowFactoryRegistry::UnregisterFactory(MegaSeedImportWorkflowFactory);
 }
@@ -151,6 +158,24 @@ void FProceduralVegetationEditorModule::UnregisterLevelEditorMenuExtension()
 			return Delegate.GetHandle() == LevelEditorExtenderDelegateHandle;
 		});
 	}
+}
+
+void FProceduralVegetationEditorModule::RegisterPinColorAndIcons()
+{
+	FPCGDataTypeRegistry& TypeRegistry = FPCGModule::GetMutableDataTypeRegistry();
+
+	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoGrowth::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->GrowthDataPinColor; });
+	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
+	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoFoliageMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->FoliageMeshDataPinColor; });
+}
+
+void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
+{
+	FPCGDataTypeRegistry& TypeRegistry = FPCGModule::GetMutableDataTypeRegistry();
+
+	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoGrowth::AsId());
+	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoMesh::AsId());
+	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoFoliageMesh::AsId());
 }
 
 TSharedRef<FExtender> FProceduralVegetationEditorModule::OnExtendLevelEditorActorSelectionMenu(const TSharedRef<FUICommandList> InCommandList, TArray<AActor*> InSelectedActors)
