@@ -47,7 +47,21 @@ void VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
 	V_DIE_IF(Result.Get<1>());
 }
 
-bool VTaskGroup::RemoveTask(FAllocationContext Context, VTask& Task)
+void VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
+{
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+
+	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Context, &Task] {
+		TPair<FSetElementId, bool> Result = ActiveTasks.Emplace(InPlace, Context, Task);
+
+		// If Emplace found this VTask existing in the set already, something is wrong.
+		V_DIE_IF(Result.Get<1>());
+	});
+	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+}
+
+bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 {
 	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
@@ -56,6 +70,22 @@ bool VTaskGroup::RemoveTask(FAllocationContext Context, VTask& Task)
 	// running an unnecessary write barrier.
 	uint32 KeyHash = GetTypeHash(Task);
 	return ActiveTasks.RemoveByHash(KeyHash, &Task) > 0;
+}
+
+bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
+{
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+
+	// RemoveByHash allows us to avoid constructing a temporary TWriteBarrier<VTask> and
+	// running an unnecessary write barrier.
+	uint32 KeyHash = GetTypeHash(Task);
+	bool bFoundTask = false;
+	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, KeyHash, TaskPtr = &Task, &bFoundTask] {
+		bFoundTask = ActiveTasks.RemoveByHash(KeyHash, TaskPtr) > 0;
+	});
+	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+	return bFoundTask;
 }
 
 } // namespace Verse
