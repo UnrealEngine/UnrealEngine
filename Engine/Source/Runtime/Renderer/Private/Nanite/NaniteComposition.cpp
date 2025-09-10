@@ -483,6 +483,7 @@ void EmitDepthTargets(
 		PassParameters->MeshPassIndex = ENaniteMeshPass::BasePass;
 		PassParameters->RegularMaterialRasterBinCount = Scene.NaniteRasterPipelines[ENaniteMeshPass::BasePass].GetRegularBinCount();
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(FirstStageDepthBuffer, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
+		PassParameters->ViewRect = FIntVector4(ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
 
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
@@ -793,6 +794,7 @@ void EmitSceneDepthRects(
 		ERenderTargetLoadAction::ELoad,
 		FExclusiveDepthStencil::DepthWrite_StencilRead
 	);
+	PassParameters->PS.ViewRect = FIntVector4(0, 0, ViewportSize.X, ViewportSize.Y);
 
 	FEmitSceneDepthPS::FPermutationDomain PermutationVectorPS;
 	PermutationVectorPS.Set<FEmitSceneDepthPS::FVelocityExportDim>(false);
