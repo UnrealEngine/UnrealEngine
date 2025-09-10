@@ -2580,11 +2580,11 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 					bool bWriteSuccess = false;
 					if (Info.IsDestructionInfo)
 					{
-						bWriteSuccess = ReplicationBridge->CallWriteNetRefHandleDestructionInfo(BridgeContext, NetRefHandle);
+						bWriteSuccess = WriteNetRefHandleDestructionInfo(Context, NetRefHandle);
 					}
 					else
 					{
-						bWriteSuccess = ReplicationBridge->CallWriteNetRefHandleCreationInfo(BridgeContext, NetRefHandle);
+						bWriteSuccess = FBridgeSerialization::WriteNetRefHandleCreationInfo(ReplicationBridge, BridgeContext, NetRefHandle);
 					}
 
 					// We need to send creation info, so if we fail we skip this object for now
@@ -3260,7 +3260,7 @@ FReplicationWriter::EWriteStatus FReplicationWriter::WriteDestructionInfo(FNetSe
 
 	// Push ForceInlineExportScope to inline exports instead of writing exports later.
 	FForceInlineExportScope ForceInlineExportScope(Context.GetInternalContext());
-	if (!ReplicationBridge->CallWriteNetRefHandleDestructionInfo(BridgeContext, ObjectData.RefHandle))
+	if (!WriteNetRefHandleDestructionInfo(Context, ObjectData.RefHandle))
 	{
 		// Trigger Rollback
 		Writer.DoOverflow();
@@ -3311,6 +3311,27 @@ FReplicationWriter::EWriteStatus FReplicationWriter::WriteDestructionInfo(FNetSe
 	}
 
 	return Writer.IsOverflown() ? EWriteStatus::Abort : EWriteStatus::Written;
+}
+
+bool FReplicationWriter::WriteNetRefHandleDestructionInfo(FNetSerializationContext& Context, FNetRefHandle Handle)
+{
+	UE_NET_TRACE_SCOPE(DestructionInfo, *Context.GetBitStreamWriter(), Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
+	const FStaticDestructionInfo* Info = FBridgeSerialization::GetStaticDestructionInfo(ReplicationBridge, Handle);
+	if (ensure(Info))
+	{
+		UE_LOG(LogIris, VeryVerbose, TEXT("WriteNetRefHandleDestructionInfo on %s | %s | NetFactoryId: %u"), *Handle.ToString(), *Info->StaticRef.ToString(), Info->NetFactoryId);
+		// Write destruction info
+		WriteFullNetObjectReference(Context, Info->StaticRef);
+		Context.GetBitStreamWriter()->WriteBits(Info->NetFactoryId, FNetObjectFactoryRegistry::GetMaxBits());
+	}
+	else
+	{
+		Context.SetError(TEXT("DestructionInfoNotFound"), false);
+		UE_LOG(LogIris, Error, TEXT("Failed to write destructionInfo for %s"), *Handle.ToString());
+	}
+
+	return !Context.HasErrorOrOverflow();
 }
 
 uint32 FReplicationWriter::WriteOOBAttachments(FNetSerializationContext& Context)
@@ -4438,4 +4459,4 @@ void FReplicationWriter::FHugeObjectSendQueue::FreeContexts(TFunctionRef<void (c
 	RootObjectsInTransit.Empty();
 }
 
-}
+} // end namespace UE::Net::Private

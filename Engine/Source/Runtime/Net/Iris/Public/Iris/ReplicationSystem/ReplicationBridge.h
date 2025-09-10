@@ -135,9 +135,6 @@ public:
 	*/
 	IRISCORE_API void StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndReplicationFlags EndReplicationFlags);
 
-	/** Store destruction info for the referenced object. */
-	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const UE::Net::FDestructionParameters& Parameters);
-
 	/** Returns true if the handle is replicated. */
 	IRISCORE_API bool IsReplicatedHandle(FNetRefHandle Handle) const;
 
@@ -180,13 +177,6 @@ protected:
 
 	// Remote interface, invoked from Replication code during serialization
 	
-	/**
-	 * Write data required to instantiate NetObject remotely to bitstream.
-	 * @param Context The serialization context parameters.
-	 * @param Handle The handle of the object to write creation data for.
-	 */
-	IRISCORE_API virtual bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
-
 	/**
 	 * Cache info required to allow deferred writing of NetRefHandleCreationInfo
 	 * @param Handle The handle of the object to store creation data for.
@@ -283,6 +273,12 @@ protected:
 	/** Called from PostSeamlessTravelGarbageCollect. */
 	IRISCORE_API virtual void OnPostSeamlessTravelGarbageCollect();
 
+	/**
+	 * Remove destruction infos associated with group
+	 * Passing in an invalid group handle indicates that we should remove all destruction infos
+	 */
+	virtual void RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle) {}
+
 private:
 
 	// Internal operations invoked by ReplicationSystem/ReplicationWriter
@@ -306,7 +302,6 @@ private:
 	void CallUpdateInstancesWorldLocation();
 	bool CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 	bool CallWriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
-	bool CallWriteNetRefHandleDestructionInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
 	void CallSubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
 	void CallPostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 	void CallPruneStaleObjects();
@@ -335,12 +330,6 @@ private:
 	 */
 	void NotifyStreamingLevelUnload(const UObject* Level);
 
-	/**
-	 * Remove destruction infos associated with group
-	 * Passing in an invalid group handle indicates that we should remove all destruction infos
-	 */
-	void RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle);
-
 	void DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplicationFlags Flags);
 
 	// Tear-off all handles in the PendingTearOff list that has not yet been torn-off
@@ -357,7 +346,6 @@ private:
 
 	friend UE::Net::Private::FReplicationSystemImpl;
 	friend UE::Net::Private::FReplicationSystemInternal;
-	friend UE::Net::Private::FReplicationWriter;
 	friend UE::Net::Private::FReplicationReader;
 	friend UObjectReplicationBridge;
 	friend UReplicationSystem;
@@ -378,21 +366,6 @@ private:
 	TMap<FNetRefHandle, EEndReplicationFlags> HandlesToStopReplicating;
 
 private:
-
-	// DestructionInfos
-	struct FDestructionInfo
-	{
-		UE::Net::FNetObjectReference StaticRef;
-		UE::Net::FNetObjectGroupHandle LevelGroupHandle;
-		UE::Net::FNetObjectFactoryId NetFactoryId = UE::Net::InvalidNetObjectFactoryId;
-		UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex;
-	};
-
-	const UE::Net::FReplicationProtocol* DestructionInfoProtocol;
-	
-	// Need to track the objects with destruction infos so that we can clean them up properly
-	// We use this to be able ask remote to destroy static objects
-	TMap<FNetRefHandle, FDestructionInfo> StaticObjectsPendingDestroy;
 
 	struct FPendingEndReplicationInfo
 	{
