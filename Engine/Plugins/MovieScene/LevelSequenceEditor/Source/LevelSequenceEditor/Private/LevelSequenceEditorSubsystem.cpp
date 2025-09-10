@@ -271,7 +271,7 @@ void FMovieSceneBindingPropertyInfoListCustomization::CustomizeDetails(IDetailLa
 						}
 					}
 					bool bHasBoundObject = false;
-					TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), 0);
+					TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequencer->GetFocusedTemplateID(), BindingGuid, Sequencer->GetSharedPlaybackState(), 0);
 					for (UObject* BoundObject : BoundObjects)
 					{
 						if (BoundObject)
