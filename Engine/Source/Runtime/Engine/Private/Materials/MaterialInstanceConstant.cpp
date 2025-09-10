@@ -85,7 +85,6 @@ void UMaterialInstanceConstant::SetParentEditorOnly(UMaterialInterface* NewParen
 		FMaterialUpdateContext UpdateContext;
 		ValidateStaticPermutationAllowed();
 		UpdateCachedData();
-		RecacheUniformExpressions(true);
 	}
 }
 
