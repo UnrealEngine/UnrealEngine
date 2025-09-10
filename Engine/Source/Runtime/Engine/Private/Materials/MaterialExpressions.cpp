@@ -11574,6 +11574,11 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 
 	PreEditRereouteExpresions.Empty();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	if (Material->GetExpressionCollection().Expressions.Remove(nullptr))
+	{
+		UE_LOG(LogMaterial, Warning, TEXT("Null expressions detected in material expressions list after execution of UMaterialExpressionPinBase::PostEditChangeProperty."));
+	}
 }
 
 TArray<FExpressionOutput>& UMaterialExpressionPinBase::GetOutputs()

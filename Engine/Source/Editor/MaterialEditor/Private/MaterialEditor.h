@@ -488,6 +488,25 @@ public:
 
 	/** Factory that spawns graph editors; used to look up all tabs spawned by it. */
 	TWeakPtr<FDocumentTabFactory> GraphEditorTabFactoryPtr;
+	
+protected:
+	/**
+	 * Helper struct used to validate the state of the material after the material editor
+	 * performs an operation, searching for any invalid state.
+	 */
+	struct FScopedMaterialChecker
+	{
+		UE_NONCOPYABLE(FScopedMaterialChecker);
+
+		/** The material editor performing the operation */
+		FMaterialEditor* Editor;
+
+		/** Name of the operation being performed, logged when an issue is reported */
+		const char* DebugEditName;
+		
+		FScopedMaterialChecker(FMaterialEditor* Editor, const char* DebugEditName);
+		~FScopedMaterialChecker();
+	};
 
 protected:
 	//~ FAssetEditorToolkit interface
