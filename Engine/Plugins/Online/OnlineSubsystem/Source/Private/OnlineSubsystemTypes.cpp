@@ -555,3 +555,5 @@ void ParseOnlineSubsystemConfigPairs(TArrayView<const FString> InEntries, TArray
 		OutPairs.Emplace(MoveTemp(KeyString), MoveTemp(ValueString));
 	}
 }
+
+FName NAME_Unset = TEXT("UNSET");

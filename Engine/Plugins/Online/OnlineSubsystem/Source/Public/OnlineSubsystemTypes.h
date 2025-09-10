@@ -430,7 +430,7 @@ public:
 };
 
 // placeholder "type" until we can make FUniqueNetIdString sufficiently abstract
-static FName NAME_Unset = TEXT("UNSET");
+extern ONLINESUBSYSTEM_API FName NAME_Unset;
 
 using FUniqueNetIdStringRef = TSharedRef<const class FUniqueNetIdString>;
 using FUniqueNetIdStringPtr = TSharedPtr<const class FUniqueNetIdString>;

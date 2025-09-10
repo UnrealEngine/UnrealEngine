@@ -145,66 +145,7 @@ enum class EPartyJoinDenialReason : uint8
 	MAX
 };
 
-inline const TCHAR* ToString(EPartyJoinDenialReason Type)
-{
-	switch (Type)
-	{
-	case EPartyJoinDenialReason::NoReason:
-		return TEXT("NoReason");
-	case EPartyJoinDenialReason::JoinAttemptAborted:
-		return TEXT("JoinAttemptAborted");
-	case EPartyJoinDenialReason::Busy:
-		return TEXT("Busy");
-	case EPartyJoinDenialReason::OssUnavailable:
-		return TEXT("OssUnavailable");
-	case EPartyJoinDenialReason::PartyFull:
-		return TEXT("PartyFull");
-	case EPartyJoinDenialReason::GameFull:
-		return TEXT("GameFull");
-	case EPartyJoinDenialReason::NotPartyLeader:
-		return TEXT("NotPartyLeader");
-	case EPartyJoinDenialReason::PartyPrivate:
-		return TEXT("PartyPrivate");
-	case EPartyJoinDenialReason::JoinerCrossplayRestricted:
-		return TEXT("JoinerCrossplayRestricted");
-	case EPartyJoinDenialReason::MemberCrossplayRestricted:
-		return TEXT("MemberCrossplayRestricted");
-	case EPartyJoinDenialReason::GameModeRestricted:
-		return TEXT("GameModeRestricted");
-	case EPartyJoinDenialReason::Banned:
-		return TEXT("Banned");
-	case EPartyJoinDenialReason::NotLoggedIn:
-		return TEXT("NotLoggedIn");
-	case EPartyJoinDenialReason::CheckingForRejoin:
-		return TEXT("CheckingForRejoin");
-	case EPartyJoinDenialReason::TargetUserMissingPresence:
-		return TEXT("TargetUserMissingPresence");
-	case EPartyJoinDenialReason::TargetUserUnjoinable:
-		return TEXT("TargetUserUnjoinable");
-	case EPartyJoinDenialReason::TargetUserAway:
-		return TEXT("TargetUserAway");
-	case EPartyJoinDenialReason::AlreadyLeaderInPlatformSession:
-		return TEXT("AlreadyLeaderInPlatformSession");
-	case EPartyJoinDenialReason::TargetUserPlayingDifferentGame:
-		return TEXT("TargetUserPlayingDifferentGame");
-	case EPartyJoinDenialReason::TargetUserMissingPlatformSession:
-		return TEXT("TargetUserMissingPlatformSession");
-	case EPartyJoinDenialReason::PlatformSessionMissingJoinInfo:
-		return TEXT("PlatformSessionMissingJoinInfo");
-	case EPartyJoinDenialReason::FailedToStartFindConsoleSession:
-		return TEXT("FailedToStartFindConsoleSession");
-	case EPartyJoinDenialReason::MissingPartyClassForTypeId:
-		return TEXT("MissingPartyClassForTypeId");
-	case EPartyJoinDenialReason::TargetUserBlocked:
-		return TEXT("TargetUserBlocked");
-	case EPartyJoinDenialReason::InvalidJoinInfo:
-		return TEXT("InvalidJoinInfo");
-	case EPartyJoinDenialReason::NotFriends:
-		return TEXT("NotFriends");
-	default:
-		return TEXT("CustomReason");
-	}
-}
+PARTY_API const TCHAR* ToString(EPartyJoinDenialReason Type);
 
 UENUM()
 enum class EApprovalAction : uint8
@@ -254,24 +195,7 @@ enum class ESocialPartyInviteFailureReason : uint8
 };
 
 
-inline const TCHAR* LexToString(ESocialPartyInviteFailureReason Type)
-{
-	switch (Type)
-	{
-	case ESocialPartyInviteFailureReason::Success: return TEXT("Success");
-	case ESocialPartyInviteFailureReason::NotOnline: return TEXT("NotOnline");
-	case ESocialPartyInviteFailureReason::NotAcceptingMembers: return TEXT("NotAcceptingMembers");
-	case ESocialPartyInviteFailureReason::NotFriends: return TEXT("NotFriends");
-	case ESocialPartyInviteFailureReason::AlreadyInParty: return TEXT("AlreadyInParty");
-	case ESocialPartyInviteFailureReason::OssValidationFailed: return TEXT("OssValidationFailed");
-	case ESocialPartyInviteFailureReason::PlatformInviteFailed: return TEXT("PlatformInviteFailed");
-	case ESocialPartyInviteFailureReason::PartyInviteFailed: return TEXT("PartyInviteFailed");
-	case ESocialPartyInviteFailureReason::InviteRateLimitExceeded: return TEXT("InviteRateLimitExceeded");
-	default:
-		checkNoEntry();
-		return TEXT("Unknown");
-	}
-}
+PARTY_API const TCHAR* LexToString(ESocialPartyInviteFailureReason Type);
 
 // Gives a smidge more meaning to the intended use for the string. These should just be UniqueId's (and are), but not reliably allocated as shared ptrs, so they cannot be replicated via FUniqueNetIdRepl.
 using FSessionId = FString;
@@ -642,74 +566,26 @@ EXPOSE_REVISED_REP_DATA_PROPERTY_SETTER_ACCESS(Owner, PropertyType, StructProper
 #define EXPOSE_REVISED_USTRUCT_REP_DATA_PROPERTY(Owner, PropertyType, StructProperty, ChildProperty, DeprecatedPropertyName, DeprecatedVersion)	\
 EXPOSE_REVISED_REP_DATA_PROPERTY_SETTER_ACCESS(Owner, PropertyType, StructProperty##ChildProperty, StructProperty.ChildProperty, public, DeprecatedPropertyName, DeprecatedVersion);
 
-inline const TCHAR* ToString(EPartyType Type)
-{
-	switch (Type)
-	{
-	case EPartyType::Public:
-	{
-		return TEXT("Public");
-	}
-	case EPartyType::FriendsOnly:
-	{
-		return TEXT("FriendsOnly");
-	}
-	case EPartyType::Private:
-	{
-		return TEXT("Private");
-	}
-	default:
-	{
-		return TEXT("Unknown");
-	}
-	}
-}
-
-inline const TCHAR* ToString(EApprovalAction Type)
-{
-	switch (Type)
-	{
-	case EApprovalAction::Approve:
-	{
-		return TEXT("Approve");
-	}
-	case EApprovalAction::Enqueue:
-	{
-		return TEXT("Enqueue");
-	}
-	case EApprovalAction::EnqueueAndStartBeacon:
-	{
-		return TEXT("EnqueueAndStartBeacon");
-	}
-	case EApprovalAction::Deny:
-	{
-		return TEXT("Deny");
-	}
-	default:
-	{
-		return TEXT("Unknown");
-	}
-	}
-}
+PARTY_API const TCHAR* ToString(EPartyType Type);
+PARTY_API const TCHAR* ToString(EApprovalAction Type);
 
 /** Defines the means used to join a party*/
 namespace PartyJoinMethod
 {
 	// User has created the party
-	const FName Creation = FName(TEXT("Creation"));
+	extern PARTY_API const FName Creation;
 	// User has joined the party via invitation
-	const FName Invitation = FName(TEXT("Invitation"));
+	extern PARTY_API const FName Invitation;
 	// user has joined after requesting access
-	const FName RequestToJoin = FName(TEXT("RequestToJoin"));
+	extern PARTY_API const FName RequestToJoin;
 	// User has joined the party via presence
-	const FName Presence = FName(TEXT("Presence"));
+	extern PARTY_API const FName Presence;
 	// User has joined the party using a platform option
-	const FName PlatformSession = FName(TEXT("PlatformSession"));
+	extern PARTY_API const FName PlatformSession;
 	// User has joined the party via command line
-	const FName CommandLineJoin = FName(TEXT("CommandLineJoin"));
+	extern PARTY_API const FName CommandLineJoin;
 	// User has joined via unknown/undocumented process
-	const FName Unspecified = FName(TEXT("Unspecified"));
-	
+	extern PARTY_API const FName Unspecified;
 }
 
 #undef UE_API

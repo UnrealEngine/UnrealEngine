@@ -143,10 +143,10 @@ private:
  */
 namespace HttpRequestOptions
 {
-	static const FName HttpVersion("HttpVersion");
-	static const FName RequestMode("RequestMode");
+	extern HTTP_API const FName HttpVersion;
+	extern HTTP_API const FName RequestMode;
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
-	static const FName UnixSocketPath("UnixSocketPath");
+	extern HTTP_API const FName UnixSocketPath;
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 }
 

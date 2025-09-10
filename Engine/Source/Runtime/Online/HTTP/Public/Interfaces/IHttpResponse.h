@@ -9,7 +9,7 @@
 
 namespace EHttpResponseCodes
 {
-	static const FString ErrorNamespace = TEXT("errors.com.epicgames.httpresponse");
+	static constexpr TCHAR ErrorNamespace[] = TEXT("errors.com.epicgames.httpresponse");
 	/**
 	 * Response codes that can come back from an Http request
 	 */
@@ -42,7 +42,7 @@ namespace EHttpResponseCodes
 
 	inline FString GetResponseCodeAsErrorCode(int32 StatusCode)
 	{
-		return FString::Printf(TEXT("%s.%s"), *ErrorNamespace, *ResponseCodeToString((Type)StatusCode));
+		return FString::Printf(TEXT("%s.%s"), ErrorNamespace, *ResponseCodeToString((Type)StatusCode));
 	}
 
 	/**

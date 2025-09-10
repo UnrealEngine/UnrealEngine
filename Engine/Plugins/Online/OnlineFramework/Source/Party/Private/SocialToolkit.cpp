@@ -18,6 +18,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SocialToolkit)
 
+namespace FriendInviteFailureReason 
+{
+	const FString InviteFailReason_NotFound = TEXT("NotFound");
+	const FString InviteFailReason_AddingSelfFail = TEXT("AddingSelfFail");
+	const FString InviteFailReason_AddingBlockedFail = TEXT("AddingBlockedFail");
+	const FString InviteFailReason_AlreadyFriends = TEXT("AlreadyFriends");
+}
+namespace FriendAcceptFailureReason
+{
+	const FString AcceptFailReason_NotPendingInbound = TEXT("NotPendingInbound");
+}
+
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStartRandomizeUserPresence, uint8 /*NumRandomUser*/, float /*TickerTimer*/);
 static FOnStartRandomizeUserPresence Debug_OnStartRandomizeUserPresenceEvent;

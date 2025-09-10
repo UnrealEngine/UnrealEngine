@@ -32,14 +32,14 @@ enum class EMemberExitedReason : uint8;
 
 namespace FriendInviteFailureReason 
 {
-	const FString InviteFailReason_NotFound = TEXT("NotFound");
-	const FString InviteFailReason_AddingSelfFail = TEXT("AddingSelfFail");
-	const FString InviteFailReason_AddingBlockedFail = TEXT("AddingBlockedFail");
-	const FString InviteFailReason_AlreadyFriends = TEXT("AlreadyFriends");
+	extern PARTY_API const FString InviteFailReason_NotFound;
+	extern PARTY_API const FString InviteFailReason_AddingSelfFail;
+	extern PARTY_API const FString InviteFailReason_AddingBlockedFail;
+	extern PARTY_API const FString InviteFailReason_AlreadyFriends;
 }
 namespace FriendAcceptFailureReason
 {
-	const FString AcceptFailReason_NotPendingInbound = TEXT("NotPendingInbound");
+	extern PARTY_API const FString AcceptFailReason_NotPendingInbound;
 }
 
 DECLARE_DELEGATE_OneParam(FUserDependentAction, USocialUser&);
