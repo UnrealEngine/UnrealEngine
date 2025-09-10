@@ -2,35 +2,12 @@
 #include "Insights/Providers/ModulationMatrixTraceProvider.h"
 
 #include "AudioDeviceManager.h"
+#include "AudioInsightsUtils.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
 namespace AudioModulationEditor
 {
-	namespace FModulationMatrixTraceProviderPrivate
-	{
-		FString ResolveDisplayName(const FString& InNamePath)
-		{
-			const FSoftObjectPath SoftObjectPath = FSoftObjectPath(InNamePath);
-
-			if (SoftObjectPath.IsAsset())
-			{
-				return SoftObjectPath.GetAssetName();
-			}
-			else if (SoftObjectPath.IsSubobject())
-			{
-				FString Left;
-				FString Right;
-				if (SoftObjectPath.GetSubPathString().Split(".", &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
-				{
-					return Right;
-				}
-			}
-
-			return InNamePath;
-		}
-	}
-
 	FModulationMatrixTraceProvider::FModulationMatrixTraceProvider()
 		: UE::Audio::Insights::TDeviceDataMapTraceProvider<uint32, TSharedPtr<FModulationMatrixDashboardEntry>>(GetName_Static())
 	{
@@ -96,7 +73,7 @@ namespace AudioModulationEditor
 
 	bool FModulationMatrixTraceProvider::ProcessMessages()
 	{
-		using namespace FModulationMatrixTraceProviderPrivate;
+		using namespace UE::Audio::Insights;
 
 		// Helper lambdas
 		auto BumpEntryFunc = [this](const FModulationMatrixMessageBase& Msg)
@@ -153,11 +130,11 @@ namespace AudioModulationEditor
 			{
 				if (TMap<FBusId, FString>* FoundBusInfoPtr = ModulatingSourceIdToBusesInfoMap.Find(Msg.ModulatingSourceId))
 				{
-					FoundBusInfoPtr->FindOrAdd(Msg.SourceId, ResolveDisplayName(Msg.BusName));
+					FoundBusInfoPtr->FindOrAdd(Msg.SourceId, AudioInsightsUtils::ResolveObjectDisplayName(Msg.BusName));
 				}
 				else
 				{
-					ModulatingSourceIdToBusesInfoMap.Emplace(Msg.ModulatingSourceId).Emplace(Msg.SourceId, ResolveDisplayName(Msg.BusName));
+					ModulatingSourceIdToBusesInfoMap.Emplace(Msg.ModulatingSourceId).Emplace(Msg.SourceId, AudioInsightsUtils::ResolveObjectDisplayName(Msg.BusName));
 				}
 			});
 
@@ -166,7 +143,7 @@ namespace AudioModulationEditor
 			{
 				FModulationMatrixDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.Name = *Msg.Name;
-				EntryRef.DisplayName = ResolveDisplayName(Msg.Name);
+				EntryRef.DisplayName = AudioInsightsUtils::ResolveObjectDisplayName(Msg.Name);
 				EntryRef.EntryType = EModulationMatrixEntryType::BusMix;
 
 				UpdateActiveModulatorSourceIds(Msg.DeviceId, EntryRef.SourceId);

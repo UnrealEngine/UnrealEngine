@@ -25,5 +25,26 @@ namespace UE::Audio::Insights
 
 			return FText::AsNumber(::Audio::ConvertToDecibels(InAmplitude), FSlateStyle::Get().GetAmpFloatFormat());
 		}
+
+		static FString ResolveObjectDisplayName(const FString& InObjectPath)
+		{
+			const FSoftObjectPath SoftObjectPath = FSoftObjectPath(InObjectPath);
+
+			if (SoftObjectPath.IsAsset())
+			{
+				return SoftObjectPath.GetAssetName();
+			}
+			else if (SoftObjectPath.IsSubobject())
+			{
+				FString Left;
+				FString Right;
+				if (SoftObjectPath.GetSubPathString().Split(".", &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+				{
+					return Right;
+				}
+			}
+
+			return InObjectPath;
+		}
 	};
 } // namespace UE::Audio::Insights
