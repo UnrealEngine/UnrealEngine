@@ -149,7 +149,7 @@ public:
 
 	EPCGExportMode GetExportMode() const { return ExportMode; }
 	UPCGDataBinding* GetDataBinding() const { return Binding.Get(); }
-	const FPCGDataCollectionDesc* GetPinDescription() const { return PinDesc; }
+	TSharedPtr<const FPCGDataCollectionDesc> GetPinDescription() const { return PinDesc; }
 
 	DECLARE_EVENT(UPCGExportableDataProvider, FOnDataExported);
 	FOnDataExported& OnDataExported_GameThread() { return OnDataExported; }
@@ -159,7 +159,7 @@ protected:
 	FOnDataExported OnDataExported;
 
 	TWeakObjectPtr<UPCGDataBinding> Binding;
-	const FPCGDataCollectionDesc* PinDesc = nullptr;
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
 };
 
 /** Interface for marshalling settings/params to the GPU. */

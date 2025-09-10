@@ -96,12 +96,12 @@ public:
 	bool IsDataDescriptionCachePrimed() const { return bIsDataDescriptionCachePrimed; }
 
 	/** Computes a description of data for a single pin in the compute graph and caches it. */
-	bool ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin, FPCGDataCollectionDesc* OutDesc);
-	bool ComputeKernelBindingDataDesc(int32 InGraphBindingIndex, FPCGDataCollectionDesc* OutDesc);
+	TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin);
+	TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelBindingDataDesc(int32 InGraphBindingIndex);
 
 	/** Get description of data produced by a pin. */
-	const FPCGDataCollectionDesc* GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
-	const FPCGDataCollectionDesc* GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
+	TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
+	TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
 
 	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
 	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
@@ -202,7 +202,7 @@ protected:
 	TMap<FSourceBufferAndStringKey, /*Source Buffer String Key*/int32> GraphToSourceBufferStringKey;
 
 	/** Cache of data descriptions to amortize cost of computing them at runtime. */
-	TMap</*Binding index*/int32, FPCGDataCollectionDesc> DataDescriptionCache;
+	TMap</*Binding index*/int32, TSharedPtr<const FPCGDataCollectionDesc>> DataDescriptionCache;
 	std::atomic<bool> bIsDataDescriptionCachePrimed = false;
 
 	std::atomic<bool> bTablesInitialized = false;

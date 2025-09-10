@@ -395,14 +395,7 @@ FPCGTextureDataProviderProxy::FPCGTextureDataProviderProxy(TWeakObjectPtr<UPCGTe
 	OutputPinLabelAlias = InDataProvider->OutputPinLabelAlias;
 	OriginatingGenerationCount = InDataProvider->GenerationCounter;
 	DataProviderWeakPtr_GT = InDataProvider;
-
-	if (InDataProvider->GetPinDescription())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(CopyDataDescription);
-
-		// @todo_pcg: Avoid costly copy of data description.
-		PinDesc = *InDataProvider->GetPinDescription();
-	}
+	PinDesc = InDataProvider->GetPinDescription();
 }
 
 bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -625,6 +618,11 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 			return;
 		}
 
+		if (!ensure(PinDesc))
+		{
+			return;
+		}
+
 		if (UPCGDataBinding* Binding = DataProvider->GetDataBinding())
 		{
 			const TArray<FPCGTextureInfo>& TextureInfos_GT = DataProvider->GetTextureInfos();
@@ -635,7 +633,7 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 			{
 				const FPCGTextureInfo& TextureInfo = TextureInfos_GT[TextureDataIndex];
 				check(ExportedTextures.IsValidIndex(TextureDataIndex));
-				check(PinDesc.DataDescs.IsValidIndex(TextureDataIndex))
+				check(PinDesc->DataDescs.IsValidIndex(TextureDataIndex))
 				check(BindingInfos_GT.IsValidIndex(TextureInfo.BindingIndex));
 
 				const FPCGTextureBindingInfo& BindingInfo = BindingInfos_GT[TextureInfo.BindingIndex];
@@ -649,7 +647,7 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 				ExportedData->Initialize(ExportedTextures[TextureDataIndex], TextureInfo.SliceIndex, TextureTransform, /*bInSkipReadbackToCPU=*/true);
 
 				TSet<FString> Tags;
-				for (const int32 TagStringKey : PinDesc.DataDescs[TextureDataIndex].TagStringKeys)
+				for (const int32 TagStringKey : PinDesc->DataDescs[TextureDataIndex].TagStringKeys)
 				{
 					if (ensure(StringTable.IsValidIndex(TagStringKey)))
 					{

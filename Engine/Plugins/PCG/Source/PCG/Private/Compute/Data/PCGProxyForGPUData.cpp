@@ -40,7 +40,10 @@ FPCGDataTypeBaseId UPCGProxyForGPUData::GetUnderlyingDataTypeId() const
 {
 	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
-		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].GetType().GetId();
+		if (const TSharedPtr<const FPCGDataCollectionDesc> DataCollectionDesc = DataCollectionGPU->GetDescription())
+		{
+			return DataCollectionDesc->DataDescs[DataIndexInCollection].GetType().GetId();
+		}
 	}
 
 	return FPCGDataTypeBaseId{};
@@ -55,7 +58,10 @@ FIntVector4 UPCGProxyForGPUData::GetElementCount() const
 {
 	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
-		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].GetElementCount();
+		if (const TSharedPtr<const FPCGDataCollectionDesc> DataCollectionDesc = DataCollectionGPU->GetDescription())
+		{
+			return DataCollectionDesc->DataDescs[DataIndexInCollection].GetElementCount();
+		}
 	}
 
 	return FIntVector4::ZeroValue;
@@ -65,8 +71,11 @@ bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const
 {
 	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
 	{
-		OutDescription = DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection];
-		return true;
+		if (const TSharedPtr<const FPCGDataCollectionDesc> DataCollectionDesc = DataCollectionGPU->GetDescription())
+		{
+			OutDescription = DataCollectionDesc->DataDescs[DataIndexInCollection];
+			return true;
+		}
 	}
 
 	return false;
@@ -98,14 +107,14 @@ TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfo(
 
 TSharedPtr<FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfoMutable() const
 {
-	if (!DataCollectionOnGPU)
+	if (!DataCollectionOnGPU || !DataCollectionOnGPU->GetDescription())
 	{
 		ensureMsgf(false, TEXT("Data %s: GPU data collection lost. Enabling the define 'PCG_DATA_USAGE_LOGGING' may help to identify when resource was released."), *GetName());
 		return nullptr;
 	}
-	else if (!DataCollectionOnGPU->GetDescription().DataDescs.IsValidIndex(DataIndexInCollection))
+	else if (!DataCollectionOnGPU->GetDescription()->DataDescs.IsValidIndex(DataIndexInCollection))
 	{
-		ensureMsgf(false, TEXT("Data %s: DataIndexInCollection (%d) was out of range [0, %d)."), *GetName(), DataIndexInCollection, DataCollectionOnGPU->GetDescription().DataDescs.Num());
+		ensureMsgf(false, TEXT("Data %s: DataIndexInCollection (%d) was out of range [0, %d)."), *GetName(), DataIndexInCollection, DataCollectionOnGPU->GetDescription()->DataDescs.Num());
 		return nullptr;
 	}
 

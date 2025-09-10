@@ -37,7 +37,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 		const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(GetSettings());
 		const FName AttributeName = MPSettings->PartitionAttributeSelectors[0].GetAttributeName();
 
-		const FPCGDataCollectionDesc* InputDesc = Context->DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = Context->DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 
 		if (!ensure(InputDesc))
 		{
@@ -81,7 +81,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 	return true;
 }
 
-bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding) const
 {
 	check(InGraph);
 	check(InBinding);
@@ -91,56 +91,38 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	// Code assumes single output pin.
 	if (!ensure(InOutputPinLabel == PCGPinConstants::DefaultOutputLabel))
 	{
-		return false;
+		return nullptr;
 	}
 
-	FPCGDataCollectionDesc InputPinDesc;
 	const FPCGKernelPin InputKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
-	ensure(InBinding->ComputeKernelPinDataDesc(InputKernelPin, &InputPinDesc));
+	const TSharedPtr<const FPCGDataCollectionDesc> InputPinDesc = InBinding->ComputeKernelPinDataDesc(InputKernelPin);
 
-	if (InputPinDesc.DataDescs.IsEmpty())
+	if (!ensure(InputPinDesc))
+	{
+		return nullptr;
+	}
+
+	if (InputPinDesc->DataDescs.IsEmpty())
 	{
 		UE_LOG(LogPCG, Verbose, TEXT("UPCGMetadataPartitionKernel: No analysis data found from count kernel."));
-		return true;
+		return nullptr;
 	}
+
+	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeSharedFrom(InputPinDesc);
 
 	const TArray<int32> AnalysisDataIndices = InBinding->GetPinInputDataIndices(this, PCGMetadataPartitionConstants::ElementCountsPinLabel);
 
-	if (AnalysisDataIndices.Num() != InputPinDesc.DataDescs.Num())
+	if (AnalysisDataIndices.Num() != InputPinDesc->DataDescs.Num())
 	{
 		UE_LOG(LogPCG, Error, TEXT("UPCGMetadataPartitionKernel: Number of received analysis data items (%d) does not match input data count (%d)."),
-			AnalysisDataIndices.Num(), InputPinDesc.DataDescs.Num());
-		return true;
+			AnalysisDataIndices.Num(), InputPinDesc->DataDescs.Num());
+		return nullptr;
 	}
 
 	if (AnalysisDataIndices.IsEmpty())
 	{
-		return true;
+		return nullptr;
 	}
-
-	// Expect analysis data produced for each input data item (indexing below depends on it).
-	if (!ensure(AnalysisDataIndices.Num() == InputPinDesc.DataDescs.Num()))
-	{
-		return true;
-	}
-
-	bool bAllReadBack = true;
-
-	for (int32 AnalysisDataIndex : AnalysisDataIndices)
-	{
-		// Readback analysis data - poll until readback complete (return true).
-		if (!InBinding->ReadbackInputDataToCPU(AnalysisDataIndex))
-		{
-			bAllReadBack = false;
-		}
-	}
-
-	if (!bAllReadBack)
-	{
-		return false;
-	}
-
-	FPCGDataCollectionDesc PinDesc;
 
 	for (int32 DataIndex = 0; DataIndex < AnalysisDataIndices.Num(); ++DataIndex)
 	{
@@ -148,6 +130,7 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 		
 		check(InBinding->InputDataCollection.TaggedData.IsValidIndex(AnalysisDataIndex));
 
+		// We can expect the analysis results data to already have been readback from the GPU because data description caching runs after the pre-execute readback stage of the ComputeGraph execution.
 		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
@@ -178,7 +161,7 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
 			}
 
-			return true;
+			return nullptr;
 		}
 
 		const int32 PartitionAttributeId = InBinding->GetAttributeId(MPSettings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
@@ -187,9 +170,9 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 		{
 			if (AttributeValueToCount[Value] > 0)
 			{
-				FPCGDataDesc& DataDesc = PinDesc.DataDescs.Emplace_GetRef(EPCGDataType::Point, AttributeValueToCount[Value]);
-				DataDesc.AttributeDescs.Append(InputPinDesc.DataDescs[DataIndex].AttributeDescs);
-				DataDesc.AllocateProperties(InputPinDesc.DataDescs[DataIndex].GetAllocatedProperties());
+				FPCGDataDesc& DataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Point, AttributeValueToCount[Value]);
+				DataDesc.AttributeDescs.Append(InputPinDesc->DataDescs[DataIndex].AttributeDescs);
+				DataDesc.AllocateProperties(InputPinDesc->DataDescs[DataIndex].GetAllocatedProperties());
 
 				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 				{
@@ -207,17 +190,15 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	// Add output attribute (partition index).
 	if (MPSettings->bAssignIndexPartition)
 	{
-		PinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(MPSettings->PartitionIndexAttributeName, EPCGKernelAttributeType::Int), InBinding);
+		OutDataDesc->AddAttributeToAllData(FPCGKernelAttributeKey(MPSettings->PartitionIndexAttributeName, EPCGKernelAttributeType::Int), InBinding);
 	}
 
-	OutDataDesc = MoveTemp(PinDesc);
-
-	return true;
+	return OutDataDesc;
 }
 
 int UPCGMetadataPartitionKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
-	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
+	const TSharedPtr<const FPCGDataCollectionDesc> OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
 	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeTotalElementCount() : 0;
 }
 

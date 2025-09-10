@@ -117,7 +117,7 @@ bool UPCGRawBufferDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* In
 		return false;
 	}
 
-	if (const FPCGDataCollectionDesc* ProducerPinDesc = InBinding->GetCachedKernelPinDataDesc(GraphBindingIndex); ensure(ProducerPinDesc))
+	if (const TSharedPtr<const FPCGDataCollectionDesc> ProducerPinDesc = InBinding->GetCachedKernelPinDataDesc(GraphBindingIndex); ensure(ProducerPinDesc))
 	{
 		const uint64 PackedSizeBytes = ProducerPinDesc->ComputePackedSizeBytes();
 

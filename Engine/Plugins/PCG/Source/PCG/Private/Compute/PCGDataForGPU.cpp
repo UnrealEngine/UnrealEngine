@@ -576,7 +576,7 @@ namespace PCGDataForGPUHelpers
 		const UPCGSettings* InSettings,
 		TArray<FName>& InAttributeNames,
 		const UPCGDataBinding* InBinding,
-		const FPCGDataCollectionDesc* InDataCollectionDescription,
+		const TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDescription,
 		uint32& OutCustomFloatCount,
 		TArray<FUint32Vector4>& OutAttributeIdOffsetStrides)
 	{
@@ -1168,23 +1168,23 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 	}
 }
 
-FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
-	const FPCGDataCollection& InDataCollection,
-	const UPCGDataBinding* InBinding)
+TSharedPtr<FPCGDataCollectionDesc> FPCGDataCollectionDesc::MakeShared()
 {
-	FPCGDataCollectionDesc CollectionDesc;
+	return MakeShareable(new FPCGDataCollectionDesc());
+}
 
-	for (const FPCGTaggedData& Data : InDataCollection.TaggedData)
+TSharedPtr<FPCGDataCollectionDesc> FPCGDataCollectionDesc::MakeSharedFrom(const TSharedPtr<const FPCGDataCollectionDesc> InOtherDataDesc)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDesc::MakeSharedFrom);
+
+	TSharedPtr<FPCGDataCollectionDesc> NewDesc = MakeShareable(new FPCGDataCollectionDesc());
+
+	if (InOtherDataDesc)
 	{
-		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedAsOutput(Data.Data->GetDataTypeId()))
-		{
-			continue;
-		}
-
-		CollectionDesc.DataDescs.Emplace(Data, InBinding);
+		NewDesc->DataDescs = InOtherDataDesc->DataDescs;
 	}
 
-	return CollectionDesc;
+	return NewDesc;
 }
 
 uint32 FPCGDataCollectionDesc::ComputePackedHeaderSizeBytes() const
@@ -1216,6 +1216,8 @@ uint64 FPCGDataCollectionDesc::ComputePackedSizeBytes() const
 
 void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollectionHeader) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDesc::WriteHeader);
+
 	const uint32 HeaderSizeBytes = ComputePackedHeaderSizeBytes();
 	const uint32 HeaderSizeUints = HeaderSizeBytes >> 2;
 
@@ -2036,11 +2038,6 @@ uint32 FPCGDataCollectionDesc::ComputeTotalElementCount(FPCGDataTypeIdentifier I
 	return ComputeTotalElementCount();
 }
 
-void FPCGDataCollectionDesc::Combine(const FPCGDataCollectionDesc& Other)
-{
-	DataDescs.Append(Other.DataDescs);
-}
-
 bool FPCGDataCollectionDesc::GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound, bool& bOutPresentOnAllData) const
 {
 	// Will be set to the type of the first attribute across all the data which has a matching name, and then is used to detect if subsequent
@@ -2140,7 +2137,7 @@ int FPCGDataCollectionDesc::GetNumStringKeyValues(int32 InAttributeId) const
 	return UniqueStringKeys.Num();
 }
 
-FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const FPCGDataCollectionDesc& InDescription, const TArray<FString>& InStringTable)
+FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable)
 	: Buffer(InBuffer)
 	, BufferSizeBytes(InBufferSizeBytes)
 	, Description(InDescription)
@@ -2245,7 +2242,7 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 	if (!RawReadbackData.IsEmpty())
 	{
 		FPCGDataCollection DataFromGPU;
-		const EPCGUnpackDataCollectionResult Result = Description.UnpackDataCollection(InContext, RawReadbackData, /*OutputPinLabelAlias*/NAME_None, StringTable, DataFromGPU);
+		const EPCGUnpackDataCollectionResult Result = ensure(Description) ? Description->UnpackDataCollection(InContext, RawReadbackData, /*OutputPinLabelAlias*/NAME_None, StringTable, DataFromGPU) : EPCGUnpackDataCollectionResult::NoData;
 
 		RawReadbackData.Empty();
 

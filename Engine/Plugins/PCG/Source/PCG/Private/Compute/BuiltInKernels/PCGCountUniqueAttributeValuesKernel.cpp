@@ -38,7 +38,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
 	if (DataBinding)
 	{
-		const FPCGDataCollectionDesc* InputDataDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true);
 
 		if (!ensure(InputDataDesc))
 		{
@@ -88,7 +88,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 	return true;
 }
 
-bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding) const
 {
 	check(InGraph);
 	check(InBinding);
@@ -96,17 +96,18 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 	// Code assumes single output pin.
 	if (!ensure(InOutputPinLabel == PCGPinConstants::DefaultOutputLabel))
 	{
-		return false;
+		return nullptr;
 	}
 
-	FPCGDataCollectionDesc InputDesc;
 	const FPCGKernelPin InputKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
-	ensure(InBinding->ComputeKernelPinDataDesc(InputKernelPin, &InputDesc));
+	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->ComputeKernelPinDataDesc(InputKernelPin);
 
-	if (InputDesc.DataDescs.IsEmpty())
+	if (!ensure(InputDesc) || InputDesc->DataDescs.IsEmpty())
 	{
-		return true;
+		return nullptr;
 	}
+
+	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
 	const int32 AttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
 
@@ -114,7 +115,7 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 	{
 		// Compute a set of (value, count) pairs across all data.
 		TArray<int32> UniqueStringKeyValues;
-		InputDesc.GetUniqueStringKeyValues(AttributeId, UniqueStringKeyValues);
+		InputDesc->GetUniqueStringKeyValues(AttributeId, UniqueStringKeyValues);
 
 		// If the highest string key value is 3, we'll allocate 4 counters. String key value 0 is reserved for empty/null string.
 		const int32* MaxStringKeyValue = Algo::MaxElement(UniqueStringKeyValues);
@@ -140,33 +141,33 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 		if (bEmitPerDataCounts)
 		{
 			// Output data is array of (value, count) pairs for each data.
-			for (int InputIndex = 0; InputIndex < InputDesc.DataDescs.Num(); ++InputIndex)
+			for (int InputIndex = 0; InputIndex < InputDesc->DataDescs.Num(); ++InputIndex)
 			{
-				const FPCGDataDesc& DataDesc = InputDesc.DataDescs[InputIndex];
+				const FPCGDataDesc& DataDesc = InputDesc->DataDescs[InputIndex];
 
 				// Data descriptions have multiple collection objects so worth to move last element for efficiency, otherwise copy.
-				if (InputIndex < InputDesc.DataDescs.Num() - 1)
+				if (InputIndex < InputDesc->DataDescs.Num() - 1)
 				{
-					OutDataDesc.DataDescs.Add(CountDataDesc);
+					OutDataDesc->DataDescs.Add(CountDataDesc);
 				}
 				else
 				{
-					OutDataDesc.DataDescs.Add(MoveTemp(CountDataDesc));
+					OutDataDesc->DataDescs.Add(MoveTemp(CountDataDesc));
 				}
 			}
 		}
 		else
 		{
-			OutDataDesc.DataDescs.Add(MoveTemp(CountDataDesc));
+			OutDataDesc->DataDescs.Add(MoveTemp(CountDataDesc));
 		}
 	}
 
-	return true;
+	return OutDataDesc;
 }
 
 int UPCGCountUniqueAttributeValuesKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
-	if (const FPCGDataCollectionDesc* InputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true); ensure(InputPinDesc))
+	if (const TSharedPtr<const FPCGDataCollectionDesc> InputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true); ensure(InputPinDesc))
 	{
 		const int ElementCount = InputPinDesc->ComputeTotalElementCount();
 

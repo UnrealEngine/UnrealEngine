@@ -18,14 +18,14 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 
 	if (const UPCGDataBinding* DataBinding = InContext->DataBinding.Get(); ensure(DataBinding))
 	{
-		const FPCGDataCollectionDesc* SourcePinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInputPin=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> SourcePinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInputPin=*/true);
 
 		if (!ensure(SourcePinDesc))
 		{
 			return false;
 		}
 
-		const FPCGDataCollectionDesc* TargetPinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInputPin=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> TargetPinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInputPin=*/true);
 
 		if (!ensure(TargetPinDesc))
 		{
@@ -57,7 +57,7 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 
 		if (bMatchBasedOnAttribute)
 		{
-			auto ValidateAttributeExists = [InContext, Settings, MatchAttribute](const FPCGDataCollectionDesc* PinDataDesc) -> bool
+			auto ValidateAttributeExists = [InContext, Settings, MatchAttribute](const TSharedPtr<const FPCGDataCollectionDesc> PinDataDesc) -> bool
 			{
 				const FName MatchAttributeName = MatchAttribute;
 
