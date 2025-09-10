@@ -4120,6 +4120,7 @@ void FLevelEditorViewportClient::RedrawAllViewportsIntoThisScene()
 
 void FLevelEditorViewportClient::SetVREditView(bool bGameViewEnable)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UEditorWorldExtensionCollection* ExtensionCollection = GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(GetWorld());
 	check(ExtensionCollection != nullptr);
 	UVREditorMode* VREditorMode = Cast<UVREditorMode>(ExtensionCollection->FindExtension(UVREditorMode::StaticClass()));
@@ -4134,6 +4135,7 @@ void FLevelEditorViewportClient::SetVREditView(bool bGameViewEnable)
 			VREditorMode->OnPlacePreviewActor().RemoveAll(this);
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FEditorViewportClient::SetVREditView(bGameViewEnable);
 }

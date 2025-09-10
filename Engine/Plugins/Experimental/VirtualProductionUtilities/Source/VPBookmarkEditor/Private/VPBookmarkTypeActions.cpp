@@ -64,6 +64,7 @@ void FVPBookmarkTypeActions::ActivateBookmark(UVPBookmark* InBookmark, FEditorVi
 		// Set Rotation
 		bool bIsRotationSet = false;
 		FRotator UseRotation = ActorRotation;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (IVREditorModule::IsAvailable())
 		{
 			IVREditorModule& VREditorModule = IVREditorModule::Get();
@@ -82,6 +83,7 @@ void FVPBookmarkTypeActions::ActivateBookmark(UVPBookmark* InBookmark, FEditorVi
 				}
 			}
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		Transform.SetLocation(ActorLocation - Offset);
 
@@ -131,6 +133,8 @@ void FVPBookmarkTypeActions::InitFromViewport(UBookmarkBase* InBookmark, FEditor
 			BookmarkActorPtr->Modify();
 
 			FTransform HeadTransform = VPBookmark::GetEditorViewportTransform(InViewportClient);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// TODO?: Do we want this logic transitioned to XR Creative?
 			if (IVREditorModule::IsAvailable())
 			{
 				IVREditorModule& VREditorModule = IVREditorModule::Get();
@@ -148,6 +152,7 @@ void FVPBookmarkTypeActions::InitFromViewport(UBookmarkBase* InBookmark, FEditor
 					}
 				}
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FRotator SpawnRotation = HeadTransform.Rotator();
 			VPBookmark->CachedViewportData.LookRotation = SpawnRotation;

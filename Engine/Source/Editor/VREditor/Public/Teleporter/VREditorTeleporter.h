@@ -11,6 +11,8 @@
 
 #define UE_API VREDITOR_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 
 class UMaterialInstanceDynamic;
 class UVREditorInteractor;
@@ -20,8 +22,8 @@ class UVREditorMode;
 /**
  * VR Editor teleport manager and the visual representation of the teleport
  */
-UCLASS(MinimalAPI,  Blueprintable, BlueprintType )
-class AVREditorTeleporter: public AActor
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") AVREditorTeleporter : public AActor
 {
 	GENERATED_BODY()
 
@@ -195,4 +197,7 @@ private:
 	uint32 TeleportTickDelay;
 };
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #undef UE_API
+

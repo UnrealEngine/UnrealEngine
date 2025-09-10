@@ -11,7 +11,7 @@
 * Represents an actor specifically for VR Editor that has roomspace transformation
 */
 UCLASS()
-class AVREditorBaseActor : public AActor
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") AVREditorBaseActor : public AActor
 {
 	GENERATED_BODY()
 
@@ -99,9 +99,11 @@ protected:
 
 protected:
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** The VR mode that owns this actor */
 	UPROPERTY()
 	TObjectPtr<class UVREditorMode> VRMode;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 	/** Local rotation of the UI */

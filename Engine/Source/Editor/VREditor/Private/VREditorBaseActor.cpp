@@ -6,6 +6,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorBaseActor)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 namespace VREd
 {
 	static FAutoConsoleVariable UIOnHandRotationOffset( TEXT( "VREd.UIOnHandRotationOffset" ), 45.0f, TEXT( "Rotation offset for UI that's docked to your hand, to make it more comfortable to hold" ) );
@@ -216,3 +219,6 @@ void AVREditorBaseActor::TickMoveTo( const float DeltaTime )
 
 	SetTransform( NewTransform );
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -243,7 +243,9 @@ SLevelViewport::~SLevelViewport()
 	{
 		ActorPreview.bIsPinned = false;
 	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bPreviewInDesktopViewport = !IVREditorModule::Get().IsVREditorModeActive();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PreviewActors( TArray< AActor* >(), bPreviewInDesktopViewport);
 
 	FLevelViewportCommands::NewStatCommandDelegate.RemoveAll(this);
@@ -1319,7 +1321,9 @@ void SLevelViewport::Tick( const FGeometry& AllottedGeometry, const double InCur
 
 	if (bNeedToUpdatePreviews)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const bool bPreviewInDesktopViewport = !IVREditorModule::Get().IsVREditorModeActive();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (GetDefault<ULevelEditorViewportSettings>()->bPreviewSelectedCameras && GCurrentLevelEditingViewportClient == LevelViewportClient.Get())
 		{
 			PreviewSelectedCameraActors(bPreviewInDesktopViewport);
@@ -3830,8 +3834,10 @@ void SActorPreview::Construct( const FArguments& InArgs )
 	EVisibility BorderVisibility = (InArgs._IsInteractive ? EVisibility::SelfHitTestInvisible : EVisibility::HitTestInvisible);
 	
 	//We draw certain buttons depending on whether we're in editor or VR mode
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EVisibility VRVisibility = IVREditorModule::Get().IsVREditorModeActive() ? EVisibility::Visible : EVisibility::Hidden;
 	EVisibility EditorVisibility = IVREditorModule::Get().IsVREditorModeActive() ? EVisibility::Hidden : EVisibility::Visible;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	this->ChildSlot
 	[
@@ -4507,7 +4513,9 @@ void SLevelViewport::PreviewActors( const TArray< AActor* >& InActorsToPreview, 
 			IVREditorModule& VREditorModule = IVREditorModule::Get();
 			if (!bPreviewInDesktopViewport)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				VREditorModule.UpdateActorPreview( NewActorPreview.PreviewWidget.ToSharedRef(), ActorPreviews.Num()-1, CurActor);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
@@ -4578,10 +4586,12 @@ void SLevelViewport::ToggleActorPreviewIsPanelDetached(TWeakObjectPtr<AActor> Pr
 				{
 					ActorPreview.ToggleIsPanelDetached();
 					IVREditorModule& VREditorModule = IVREditorModule::Get();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					//Disable current actor preview
 					VREditorModule.UpdateActorPreview(SNullWidget::NullWidget, ActorPreviews.Num() - 1, PreviewActor.Get(), !ActorPreview.bIsPanelDetached);
 					//Enable new current preview (the old one was detached or attached, the new one is the opposite
 					VREditorModule.UpdateActorPreview(ActorPreview.PreviewWidget.ToSharedRef(), ActorPreviews.Num() - 1, PreviewActor.Get(), ActorPreview.bIsPanelDetached);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -4660,7 +4670,10 @@ void SLevelViewport::UpdateActorPreviewViewports()
 
 void SLevelViewport::OnPreviewSelectedCamerasChange()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bPreviewInDesktopViewport = !IVREditorModule::Get().IsVREditorModeActive();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// Check to see if previewing selected cameras is enabled and if we're the active level viewport client.
 	if (GetDefault<ULevelEditorViewportSettings>()->bPreviewSelectedCameras && GCurrentLevelEditingViewportClient == LevelViewportClient.Get())
 	{
@@ -5439,7 +5452,9 @@ void SLevelViewport::RemoveActorPreview( int32 PreviewIndex, AActor* Actor, cons
 	{
 		if (ActorPreviews.IsValidIndex(PreviewIndex))
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			VREditorModule.UpdateActorPreview(SNullWidget::NullWidget, PreviewIndex, Actor, ActorPreviews[PreviewIndex].bIsPanelDetached);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 	else

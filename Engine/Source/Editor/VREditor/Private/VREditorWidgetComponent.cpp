@@ -7,6 +7,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorWidgetComponent)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 UVREditorWidgetComponent::UVREditorWidgetComponent()
 	: Super(),
 	DrawingPolicy(EVREditorWidgetDrawingPolicy::Always),
@@ -59,3 +62,6 @@ void UVREditorWidgetComponent::DrawWidgetToRenderTarget(float DeltaTime)
 
 	Super::DrawWidgetToRenderTarget(DeltaTime);
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

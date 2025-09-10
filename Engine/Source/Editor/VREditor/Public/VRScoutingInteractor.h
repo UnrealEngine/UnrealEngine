@@ -11,6 +11,9 @@
 
 #define UE_API VREDITOR_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class AActor;
 class UStaticMesh;
 class UStaticMeshSocket;
@@ -20,7 +23,7 @@ class UInputComponent;
  * Represents the interactor in the world
  */
 UCLASS(MinimalAPI, Abstract)
-class UVRScoutingInteractor : public UVREditorInteractor
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") UVRScoutingInteractor : public UVREditorInteractor
 {
 	GENERATED_BODY()
 
@@ -87,4 +90,7 @@ private:
 
 };
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #undef UE_API
+

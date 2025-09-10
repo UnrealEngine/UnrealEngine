@@ -8,6 +8,10 @@
 #include "AssetRegistry/AssetData.h"
 #include "VREditorPlacement.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UActorComponent;
 class UViewportInteractor;
 class UViewportWorldInteraction;
@@ -64,3 +68,5 @@ protected:
 	TObjectPtr<UObject> PlacingMaterialOrTextureAsset;
 };
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

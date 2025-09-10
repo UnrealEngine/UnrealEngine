@@ -748,7 +748,7 @@ bool FConcertClientPresenceManager::IsJumpToPresenceEnabled(FGuid InEndpointId) 
 	}
 
 	// Only enable the button if we have a valid perspective viewport to move and we're not in VR
-	if (!GetPerspectiveViewport() || IVREditorModule::Get().IsVREditorModeActive())
+	if (!GetPerspectiveViewport() || IVREditorModule::Get().GetVRModeBase())
 	{
 		return false;
 	}
@@ -967,10 +967,12 @@ void FConcertClientDefaultPresenceModeFactory::QueryVRDeviceType()
 {
 	if (UVREditorModeBase* VRModeBase = IVREditorModule::Get().GetVRModeBase())
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (UVREditorMode* VRMode = Cast<UVREditorMode>(VRModeBase))
 		{
 			VRDeviceType = VRMode->GetHMDDeviceType();
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else
 		{
 			static const FName Generic("Generic");

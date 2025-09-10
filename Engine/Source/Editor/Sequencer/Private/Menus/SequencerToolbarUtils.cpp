@@ -177,7 +177,9 @@ static TSharedRef<SWidget> MakeAutoChangeMenu(const TWeakPtr<FSequencer> InWeakS
 		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetAutoTrack);
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (IVREditorModule::Get().IsVREditorModeActive()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		|| (InWeakSequencer.Pin()->IsLevelEditorSequencer() && !ExactCast<ULevelSequence>(InWeakSequencer.Pin()->GetFocusedMovieSceneSequence())))
 	{
 		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetAutoChangeAll);
@@ -192,7 +194,9 @@ template<typename TCallback, typename TCallback2>
 static void GetAutoKeyMenuEntryArgs(const TSharedPtr<FSequencer>& InSequencer, TCallback&& InConsumer, TCallback2&& InConsumer2)
 {
 	const TWeakPtr<FSequencer> WeakSequencer = InSequencer.ToWeakPtr();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (IVREditorModule::Get().IsVREditorModeActive()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		|| (InSequencer->IsLevelEditorSequencer() && ExactCast<ULevelSequence>(InSequencer->GetFocusedMovieSceneSequence()) == nullptr))
 	{
 		TAttribute<FSlateIcon> AutoChangeModeIcon;

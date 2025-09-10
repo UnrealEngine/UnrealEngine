@@ -7,7 +7,12 @@
 #include "UObject/Object.h"
 #include "VREditorAutoScaler.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UVREditorMode;
+
 
 /**
  * Automatically scales the user when dragging the world and pressing the touchpad
@@ -41,3 +46,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UVREditorMode> VRMode;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

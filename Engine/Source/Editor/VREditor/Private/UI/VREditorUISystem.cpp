@@ -97,6 +97,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorUISystem)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 #define LOCTEXT_NAMESPACE "VREditor"
 
 namespace VREd
@@ -2318,3 +2321,6 @@ void UVREditorUISystem::OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReas
 }
 
 #undef LOCTEXT_NAMESPACE
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

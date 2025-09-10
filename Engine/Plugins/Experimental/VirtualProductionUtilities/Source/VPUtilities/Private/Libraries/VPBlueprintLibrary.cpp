@@ -182,7 +182,9 @@ bool UVPBlueprintLibrary::IsVREditorModeActive()
 #if WITH_EDITOR
 	if (IVREditorModule::IsAvailable())
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return IVREditorModule::Get().IsVREditorModeActive();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 
@@ -200,6 +202,7 @@ FVector UVPBlueprintLibrary::GetVREditorLaserHoverLocation()
 
 		for (UViewportInteractor* Interactor : Interactors)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (UVREditorInteractor* EdInteractor = Cast<UVREditorInteractor>(Interactor))
 			{
 				if (EdInteractor->GetControllerType() == EControllerType::Laser)
@@ -210,6 +213,7 @@ FVector UVPBlueprintLibrary::GetVREditorLaserHoverLocation()
 					return EdInteractor->GetInteractorData().LastHoverLocationOverUI;
 				}
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 #endif
@@ -227,6 +231,7 @@ FVector UVPBlueprintLibrary::GetLeftInteractorLocation()
 
 		for (UViewportInteractor* Interactor : Interactors)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (UVREditorInteractor* EdInteractor = Cast<UVREditorInteractor>(Interactor))
 			{
 				if (EdInteractor->GetControllerType() == EControllerType::Laser)
@@ -237,6 +242,7 @@ FVector UVPBlueprintLibrary::GetLeftInteractorLocation()
 					return InteractorLocation;
 				}
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 #endif
@@ -322,7 +328,9 @@ void UVPBlueprintLibrary::VPBookmarkSplineMeshIndicatorSetStartAndEnd(USplineMes
 		
 	// @todo: Fix - GetVREditorLaserHoverLocation() does not return the correct hover location
 	// USplineMeshComponent::SetEndPosition expects local space
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: XR Creative Framework relevant?
 	SplineMesh->SetEndPosition(SplineTransform.InverseTransformPosition(IsVREditorModeActive() ? GetLeftInteractorLocation(): GetEditorViewportTransform().TransformPosition(FVector(80, 0, -20))));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UVPBlueprintLibrary::VPBookmarkSplineMeshIndicatorDisable(USplineMeshComponent* SplineMesh)

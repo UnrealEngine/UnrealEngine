@@ -15,6 +15,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorRadialFloatingUI)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 namespace VREd
 {
 	static FAutoConsoleVariable RadialUIFadeSpeed( TEXT( "VREd.RadialUIFadeSpeed" ), 6.0f, TEXT( "How fast UI should fade in and out" ) );
@@ -582,3 +585,6 @@ void AVREditorRadialFloatingUI::UpdateCentralWidgetComponent(const TSharedPtr<SW
 		}
 	}
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

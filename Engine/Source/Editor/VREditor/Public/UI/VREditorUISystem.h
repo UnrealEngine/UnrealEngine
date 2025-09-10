@@ -11,6 +11,10 @@
 #include "EditorWorldExtension.h"
 #include "VREditorUISystem.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class AVREditorDockableWindow;
 class AVREditorFloatingUI;
 class FProxyTabmanager;
@@ -35,7 +39,7 @@ typedef FName VREditorPanelID;
 enum class EAssetEditorCloseReason : uint8;
 
 /** Stores the animation playback state of a VR UI element */
-enum class EVREditorAnimationState : uint8
+enum class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") EVREditorAnimationState : uint8
 {
 	None,
 	Forward,
@@ -44,7 +48,7 @@ enum class EVREditorAnimationState : uint8
 
 /** Structure to keep track of all relevant interaction and animation elements of a VR Button */
 USTRUCT()
-struct FVRButton
+struct UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") FVRButton
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -98,7 +102,7 @@ struct FVRButton
  * VR Editor user interface manager
  */
 UCLASS()
-class UVREditorUISystem : public UObject
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") UVREditorUISystem : public UObject
 {
 	GENERATED_BODY()
 
@@ -441,3 +445,6 @@ protected:
 
 	FDelegateHandle AssetEditorCloseDelegate;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

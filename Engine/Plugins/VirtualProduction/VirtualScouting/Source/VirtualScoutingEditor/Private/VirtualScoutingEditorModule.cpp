@@ -5,6 +5,9 @@
 #include "VRModeSettings.h"
 
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 DEFINE_LOG_CATEGORY(LogVirtualScoutingEditor);
 
 
@@ -29,3 +32,6 @@ private:
 
 
 IMPLEMENT_MODULE(FVirtualScoutingEditorModule, VirtualScoutingEditor);
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

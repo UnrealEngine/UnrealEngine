@@ -34,6 +34,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorPlacement)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 #define LOCTEXT_NAMESPACE "VREditor"
 
 
@@ -109,3 +112,6 @@ void UVREditorPlacement::UpdateNearClipPlaneOnScaleChange(const float NewWorldTo
 
 
 #undef LOCTEXT_NAMESPACE
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

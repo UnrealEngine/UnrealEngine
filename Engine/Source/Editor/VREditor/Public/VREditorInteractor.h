@@ -11,13 +11,16 @@
 
 #define UE_API VREDITOR_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class AActor;
 class UWidgetComponent;
 class UStaticMeshSocket;
 class AVREditorTeleporter;
 
 UENUM( BlueprintType )
-enum class EControllerType : uint8
+enum class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") EControllerType : uint8
 {
 	Laser,
 	AssistingLaser,
@@ -28,7 +31,7 @@ enum class EControllerType : uint8
 
 /** Directions the trackpad can be swiped to */
 UENUM( BlueprintType )
-enum class ETouchSwipeDirection : uint8
+enum class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") ETouchSwipeDirection : uint8
 {
 	None = 0,
 	Left = 1,
@@ -41,7 +44,7 @@ enum class ETouchSwipeDirection : uint8
  * VREditor default interactor
  */
 UCLASS(MinimalAPI,  Blueprintable, BlueprintType )
-class UVREditorInteractor : public UViewportInteractor
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") UVREditorInteractor : public UViewportInteractor
 {
 	GENERATED_BODY()
 
@@ -511,4 +514,7 @@ protected:
 	TObjectPtr<class UVREditorMode> VRMode;
 };
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #undef UE_API
+

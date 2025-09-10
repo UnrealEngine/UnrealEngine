@@ -20,6 +20,10 @@
 #include "Styling/SlateTypes.h"
 #include "Templates/TypeHash.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 #define RootToContentDir Style->RootToContentDir
 
 class ISlateStyle;
@@ -250,3 +254,6 @@ const ISlateStyle& FVREditorStyle::Get()
 }
 
 #undef RootToContentDir
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
