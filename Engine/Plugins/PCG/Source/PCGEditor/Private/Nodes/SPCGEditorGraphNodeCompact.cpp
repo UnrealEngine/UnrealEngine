@@ -2,8 +2,8 @@
 
 #include "SPCGEditorGraphNodeCompact.h"
 
-#include "PCGEditorGraphNode.h"
-#include "PCGEditorGraphNodeBase.h"
+#include "Nodes/PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 #include "PCGEditorStyle.h"
 
 #include "GraphEditorSettings.h"

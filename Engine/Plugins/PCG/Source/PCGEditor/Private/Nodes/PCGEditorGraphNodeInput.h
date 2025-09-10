@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNode.h"
 
 #include "PCGEditorGraphNodeInput.generated.h"
 
