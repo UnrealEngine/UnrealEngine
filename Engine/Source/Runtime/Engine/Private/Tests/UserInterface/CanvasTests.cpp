@@ -227,6 +227,6 @@ TEST_CASE_NAMED(CanvasSpacingAdjustments, "UE::Engine::Canvas::SpacingAdjustment
 		HeightWithSpacing > HeightNoSpacing);
 }
 
-} // namespace UE::Canvas::Private
+} // namespace UE::Canvas
 
 #endif // WITH_TESTS

@@ -1220,7 +1220,7 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 		{
 			const TCHAR Ch = *CurrentPos;
 
-			if (Ch == FChar::LineFeed)
+			if (FChar::IsLinebreak(Ch))
 			{
 				CurrentSize.X = 0.f;
 				CurrentSize.Y += AdvanceHeight;
