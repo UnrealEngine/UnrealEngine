@@ -34,26 +34,32 @@ void FConstraintBaker::GetMinimalFramesToBake(
 	{
 		return;
 	}
+	
 	IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(InSection);
-
-	// get constraint channel data if any
-	TArrayView<const FFrameNumber> ConstraintFrames;
-	TArrayView<const bool> ConstraintValues;
 
 	// note that we might want to bake a constraint which is not animated
 	FConstraintAndActiveChannel* ThisActiveChannel = ConstrainedSection->GetConstraintChannel(InConstraint->ConstraintID);
-	if (ThisActiveChannel)
+	if (!ThisActiveChannel)
 	{
-		const TMovieSceneChannelData<const bool> ConstraintChannelData = ThisActiveChannel->ActiveChannel.GetData();
-		ConstraintFrames = ConstraintChannelData.GetTimes();
-		ConstraintValues = ConstraintChannelData.GetValues();
+		return;
 	}
+	
+	const TMovieSceneChannelData<const bool> ConstraintChannelData = ThisActiveChannel->ActiveChannel.GetData();
+	// get constraint channel data if any
+	TArrayView<const FFrameNumber> ConstraintFrames = ConstraintChannelData.GetTimes();
+	TArrayView<const bool> ConstraintValues = ConstraintChannelData.GetValues();
 
+	const TOptional<bool> bDefault = ThisActiveChannel->ActiveChannel.GetDefault();
+	const bool bInfinite = bDefault && *bDefault;
+	
 	// there's no channel or an empty one and the constraint is inactive so no need to do anything if the constraint
 	// is not active
 	if (ConstraintFrames.IsEmpty() && !InConstraint->IsFullyActive())
 	{
-		return;
+		if (!bInfinite)
+		{
+			return;
+		}
 	}
 
 	// default init bounds to the scene bounds
@@ -75,7 +81,7 @@ void FConstraintBaker::GetMinimalFramesToBake(
 		}
 
 		// set end to the last key if inactive
-		const bool bIsLastKeyInactive = (ConstraintValues.Last() == false);
+		const bool bIsLastKeyInactive = ConstraintValues.IsEmpty() ? false : (ConstraintValues.Last() == false);
 		if (bIsLastKeyInactive)
 		{
 			LastBakingFrame = ConstraintFrames.Last();
