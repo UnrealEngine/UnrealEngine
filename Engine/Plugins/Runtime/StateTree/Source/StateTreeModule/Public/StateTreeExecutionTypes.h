@@ -939,15 +939,39 @@ private:
 
 namespace UE::StateTree
 {
-	/** Helper that identifies an execution frame with the root state handle and its tree asset. */
-	struct FExecutionFrameKey
+	/** Helper that identifies an execution frame with the root state and its tree asset. */
+	USTRUCT()
+	struct FExecutionFrameHandle
 	{
-		FExecutionFrameKey(TNotNull<const UStateTree*> InStateTree, FStateTreeStateHandle InRootState)
+		GENERATED_BODY()
+
+		FExecutionFrameHandle() = default;
+		FExecutionFrameHandle(TNotNull<const UStateTree*> InStateTree, FStateTreeStateHandle InRootState)
 			: StateTree(InStateTree)
 			, RootState(InRootState)
 		{
 		}
-		TNotNull<const UStateTree*> StateTree;
+
+		bool IsValid() const
+		{
+			return RootState.IsValid() && StateTree != nullptr;
+		}
+
+		const UStateTree* GetStateTree() const
+		{
+			return StateTree;
+		}
+
+		FStateTreeStateHandle GetRootState() const
+		{
+			return RootState;
+		}
+
+private:
+		UPROPERTY()
+		TObjectPtr<const UStateTree> StateTree;
+
+		UPROPERTY()
 		FStateTreeStateHandle RootState;
 	};
 }
@@ -981,9 +1005,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** @return wherever the frame uses the state tree and root state. */
-	bool HasRoot(const UE::StateTree::FExecutionFrameKey& FrameKey) const
+	bool HasRoot(const UE::StateTree::FExecutionFrameHandle& FrameHandle) const
 	{
-		return StateTree == FrameKey.StateTree && RootState == FrameKey.RootState;
+		return StateTree == FrameHandle.GetStateTree() && RootState == FrameHandle.GetRootState();
 	}
 
 	/** @return wherever the frame uses the state tree and root state. */
