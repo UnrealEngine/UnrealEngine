@@ -30,8 +30,6 @@ void FActorPickerModeModule::ShutdownModule()
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(OnApplicationDeactivatedHandle);
 		OnApplicationDeactivatedHandle.Reset();
 	}
-	
-	EndActorPickingMode();
 
 	FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_ActorPicker);
 }
