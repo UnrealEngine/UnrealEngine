@@ -77,7 +77,6 @@ FDynamicWindDataRenderProxy::FDynamicWindDataRenderProxy(UDynamicWindData* BankD
 	
 	const USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(SkinnedAsset);
 	SkeletalData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>();
-	check(SkeletalData);
 
 	// GW-TODO: Need a validation method on the base data type to check per-proxy if ref pose fallback is needed.
 }
