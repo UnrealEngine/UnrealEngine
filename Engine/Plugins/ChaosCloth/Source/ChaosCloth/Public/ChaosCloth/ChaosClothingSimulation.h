@@ -118,6 +118,12 @@ namespace Chaos
 		void DebugDrawExtremlyDeformedEdges(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawExtremlyDeformedEdges(PDI); }
 #endif  // #if CHAOS_DEBUG_DRAW
 
+		/** Return the visualization object for this simulation. */
+		const FClothVisualizationNoGC* GetClothVisualization() const
+		{
+			return &Visualization;
+		}
+
 	private:
 		void ResetStats();
 		void UpdateStats(const FClothingSimulationCloth* Cloth);
@@ -128,9 +134,7 @@ namespace Chaos
 
 	private:
 		// Visualization object
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FClothVisualization Visualization;  // TODO: Replace with FClothVisualizationNoGC in 5.7
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FClothVisualizationNoGC Visualization;
 
 		// Simulation objects
 		TUniquePtr<FClothingSimulationSolver> Solver;  // Default solver
