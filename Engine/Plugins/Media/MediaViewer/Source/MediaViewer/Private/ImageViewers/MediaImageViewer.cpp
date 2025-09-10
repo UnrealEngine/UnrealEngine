@@ -54,16 +54,7 @@ void FMediaImageViewer::UpdateId(const FGuid& InId)
 
 void FMediaImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
 {
-	if (UTexture* Texture = PanelSettings.BackgroundTexture.LoadSynchronous())
-	{
-		BackgroundImageBrush.SetResourceObject(Texture);
-		BackgroundImageBrush.ImageSize.X = Texture->GetSurfaceWidth();
-		BackgroundImageBrush.ImageSize.Y = Texture->GetSurfaceHeight();
-	}
-	else
-	{
-		BackgroundImageBrush.SetResourceObject(nullptr);
-	}
+	InitBackgroundTexture();
 }
 
 FVector2D FMediaImageViewer::GetViewerCenter(const FVector2D& InViewerSize) const
@@ -126,6 +117,20 @@ FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FSlateRect& 
 	}
 
 	return ClippingZone;
+}
+
+void FMediaImageViewer::InitBackgroundTexture()
+{
+	if (UTexture* Texture = PanelSettings.BackgroundTexture.LoadSynchronous())
+	{
+		BackgroundImageBrush.SetResourceObject(Texture);
+		BackgroundImageBrush.ImageSize.X = Texture->GetSurfaceWidth();
+		BackgroundImageBrush.ImageSize.Y = Texture->GetSurfaceHeight();
+	}
+	else
+	{
+		BackgroundImageBrush.SetResourceObject(nullptr);
+	}
 }
 
 void FMediaImageViewer::Paint(FMediaImageSlatePaintParams& InPaintParams)
