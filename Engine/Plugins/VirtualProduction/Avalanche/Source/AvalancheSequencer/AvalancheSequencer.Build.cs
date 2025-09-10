@@ -33,6 +33,7 @@ public class AvalancheSequencer : ModuleRules
 				"AvalancheTransition",
 				"AvalancheTransitionEditor",
 				"BlueprintGraph",
+				"ClassViewer",
 				"CustomDetailsView",
 				"DeveloperSettings",
 				"EditorSubsystem",

@@ -409,6 +409,7 @@ private:
 	UE_API void ReplaceTrackWithWidgets(const TArray<FWidgetReference> Widgets, FGuid ObjectId);
 
 	/** Dynamic binding */
+	UE_API bool CanAddDynamicPossessionMenu();
 	UE_API void AddDynamicPossessionMenu(FMenuBuilder& MenuBuilder, FGuid ObjectId);
 
 	/** Add an animation track for the supplied slot to the current animation. */

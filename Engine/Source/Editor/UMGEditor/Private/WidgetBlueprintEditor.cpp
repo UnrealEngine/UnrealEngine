@@ -90,6 +90,7 @@
 #include "UnrealEdGlobals.h"
 #include "GraphEditorActions.h"
 #include "MovieSceneDynamicBindingCustomization.h"
+#include "MovieSceneSequenceEditor.h"
 #include "UIComponentWidgetBlueprintExtension.h"
 
 #include "Extensions/UIComponent.h"
@@ -2241,10 +2242,13 @@ void FWidgetBlueprintEditor::OnBuildCustomContextMenuForGuid(FMenuBuilder& MenuB
 				FExecuteAction::CreateRaw(this, &FWidgetBlueprintEditor::RemoveMissingWidgetsFromTrack, ObjectBinding)
 			);
 
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("DynamicPossession", "Dynamic Possession"),
-				LOCTEXT("DynamicPossessionToolTip", "Specify a Blueprint method that will find a compatible widget for this binding"),
-				FNewMenuDelegate::CreateRaw(this, &FWidgetBlueprintEditor::AddDynamicPossessionMenu, ObjectBinding));
+			if (CanAddDynamicPossessionMenu())
+			{
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("DynamicPossession", "Dynamic Possession"),
+					LOCTEXT("DynamicPossessionToolTip", "Specify a Blueprint method that will find a compatible widget for this binding"),
+					FNewMenuDelegate::CreateRaw(this, &FWidgetBlueprintEditor::AddDynamicPossessionMenu, ObjectBinding));
+			}
 		}
 	}
 }
@@ -2519,6 +2523,21 @@ void FWidgetBlueprintEditor::ReplaceTrackWithWidgets(TArray<FWidgetReference> Wi
 
 	UpdateTrackName(NewGuid);
 	SyncSequencersMovieSceneData();
+}
+
+bool FWidgetBlueprintEditor::CanAddDynamicPossessionMenu()
+{
+	TSharedPtr<ISequencer>& ActiveSequencer = GetSequencer();
+
+	UWidgetAnimation* WidgetAnimation = Cast<UWidgetAnimation>(ActiveSequencer->GetFocusedMovieSceneSequence());
+	if (!WidgetAnimation)
+	{
+		return false;
+	}
+
+	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+	FMovieSceneSequenceEditor* SequenceEditor = SequencerModule.FindSequenceEditor(WidgetAnimation->GetClass());
+	return SequenceEditor && SequenceEditor->SupportsDirectorBlueprint(WidgetAnimation);
 }
 
 void FWidgetBlueprintEditor::AddDynamicPossessionMenu(FMenuBuilder& MenuBuilder, FGuid ObjectId)
