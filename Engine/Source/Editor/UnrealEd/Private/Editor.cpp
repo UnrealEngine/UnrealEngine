@@ -564,7 +564,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 						if (InterchangeManager.CanTranslateSourceData(ScopedSourceData.GetSourceData()))
 						{
 							FImportAssetParameters ImportAssetParameters;
-							ImportAssetParameters.bIsAutomated = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;
+							ImportAssetParameters.bIsAutomated = bAutomated || GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;
 							ImportAssetParameters.ReimportAsset = Obj;
 							ImportAssetParameters.ReimportSourceIndex = SourceFileIndex;
 							ImportAssetParameters.bForceShowDialog = bInForceShowDialog;
