@@ -281,6 +281,22 @@ protected:
 	/** Reregister all components using this asset to reset the simulation in case anything has changed. */
 	UE_API void ReregisterComponents() const;
 
+	/** Lock properties that should not be modified/accessed during async build. */
+	template <typename EnumType UE_REQUIRES(TIsEnum<EnumType>::Value)>
+	void AcquireAsyncProperty(const EnumType AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite)
+	{
+		checkf((uint64)AsyncProperties <= (uint64)TNumericLimits<uint32>::Max(), TEXT("Cannot have more than 32 async properties per derived class."));
+		Super::AcquireAsyncProperty((uint64)AsyncProperties << 32ull, LockType);
+	}
+
+	/** Release properties that should not be modified/accessed during async build. */
+	template <typename EnumType UE_REQUIRES(TIsEnum<EnumType>::Value)>
+	void ReleaseAsyncProperty(const EnumType AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite)
+	{
+		checkf((uint64)AsyncProperties <= (uint64)TNumericLimits<uint32>::Max(), TEXT("Cannot have more than 32 async properties per derived class."));
+		Super::ReleaseAsyncProperty((uint64)AsyncProperties << 32ull, LockType);
+	}
+
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
 	 * This should be called before accessing all async accessible properties.
@@ -376,6 +392,20 @@ protected:
 private:
 	enum class EAsyncProperties : uint32;
 	FRIEND_ENUM_CLASS_FLAGS(EAsyncProperties);
+
+	/** Lock properties that should not be modified/accessed during async build. */
+	template <>
+	void AcquireAsyncProperty<EAsyncProperties>(const EAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
+	{
+		Super::AcquireAsyncProperty((uint64)AsyncProperties, LockType);
+	}
+
+	/** Release properties that should not be modified/accessed during async build. */
+	template <>
+	void ReleaseAsyncProperty<EAsyncProperties>(const EAsyncProperties  AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
+	{
+		Super::ReleaseAsyncProperty((uint64)AsyncProperties, LockType);
+	}
 
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
