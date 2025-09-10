@@ -3002,6 +3002,21 @@ public:
 			IConsoleManager::Get().UnregisterConsoleObject(DumpLibraryContentsCmd);
 		}
 #endif
+
+		TArray<FString> LibraryNames;
+		{
+			FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
+			LibraryNames.Reserve(NamedLibrariesStack.Num());
+			for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+			{
+				LibraryNames.Add(NamedLibraryPair.Key);
+			}
+		}
+
+		for (const FString& LibraryName : LibraryNames)
+		{
+			CloseLibrary(LibraryName);
+		}
 	}
 
 	void GatherShaderMapResourceReferences(const FShaderMapResource_SharedCode* InResource, TArray<FString>& OutLibrariesWithRefToResource)
