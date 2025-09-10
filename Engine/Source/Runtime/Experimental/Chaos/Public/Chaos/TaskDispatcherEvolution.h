@@ -289,6 +289,7 @@ public:
 	{
 		TArray<UE::Tasks::FTask> PendingTasks{AsyncQueueDynTask, AsyncQueueKinTask};
 		PendingTasks.Append(KinematicPendingTasks);
+		PendingTasks.Append(IntegrationPendingTasks);
 		FlushAsyncQueueTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [FlushAccelerationQueueLambda]()
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FlushAsyncAccelerationQueueTask);
