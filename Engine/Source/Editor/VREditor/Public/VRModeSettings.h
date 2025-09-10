@@ -17,7 +17,7 @@ class UVREditorModeBase;
 
 
 UENUM()
-enum class EInteractorHand : uint8
+enum class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") EInteractorHand : uint8
 {
 	/** Right hand */
 	Right,
@@ -44,52 +44,56 @@ public:
 	uint32 bEnableAutoVREditMode : 1;
 
 	// Whether or not sequences should be autokeyed
-	UPROPERTY(EditAnywhere, config, Category = "Cinematics")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	uint32 bAutokeySequences : 1;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Which hand should have the primary interactor laser on it
-	UPROPERTY(EditAnywhere, config, Category = "General")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	EInteractorHand InteractorHand;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Show the movement grid for orientation while moving through the world */
-	UPROPERTY(EditAnywhere, config, Category = "World Movement")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	uint32 bShowWorldMovementGrid : 1;
 
 	/** Dim the surroundings while moving through the world */
-	UPROPERTY(EditAnywhere, config, Category = "World Movement")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	uint32 bShowWorldMovementPostProcess : 1;
 
 	/** Display a progress bar while scaling that shows your current scale */
-	UPROPERTY(EditAnywhere, config, Category = "UI Customization")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	uint32 bShowWorldScaleProgressBar : 1;
 
 	/** Adjusts the brightness of the UI panels */
-	UPROPERTY(EditAnywhere, config, Category = "UI Customization", meta = (DisplayName = "UI Panel Brightness", ClampMin = 0.01, UIMax = 10.0))
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	float UIBrightness;
 
 	/** The size of the transform gizmo */
-	UPROPERTY(EditAnywhere, config, Category = "UI Customization", meta = (ClampMin = 0.1, ClampMax = 2.0))
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	float GizmoScale;
 
 	/** The maximum time in seconds between two clicks for a double-click to register */
-	UPROPERTY(EditAnywhere, config, Category = "Motion Controllers", meta = (ClampMin = 0.01, ClampMax = 1.0))
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	float DoubleClickTime;
 
 	/** The amount (between 0-1) you have to depress the Vive controller trigger to register a press */
-	UPROPERTY(EditAnywhere, config, Category = "Motion Controllers", meta = (DisplayName = "Trigger Pressed Threshold (Vive)", ClampMin = 0.01, ClampMax = 1.0))
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	float TriggerPressedThreshold_Vive;
 
 	/** The amount (between 0-1) you have to depress the Oculus Touch controller trigger to register a press */
-	UPROPERTY(EditAnywhere, config, Category = "Motion Controllers", meta = (DisplayName = "Trigger Pressed Threshold (Oculus Touch)", ClampMin = 0.01, ClampMax = 1.0))
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UPROPERTY(config)
 	float TriggerPressedThreshold_Rift;
-
-	UE_DEPRECATED(5.1, "Refer to UVREditorMode::InteractorClass, or create a derived mode to override the interactor class.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Refer to UVREditorMode::InteractorClass, or create a derived mode to override the interactor class."))
-	TSoftClassPtr<UVREditorInteractor> InteractorClass;
-
-	UE_DEPRECATED(5.1, "Refer to UVREditorMode::TeleporterClass, or create a derived mode to override the teleporter class.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Refer to UVREditorMode::TeleporterClass, or create a derived mode to override the teleporter class."))
-	TSoftClassPtr<AVREditorTeleporter> TeleporterClass;
 
 	/** The mode extension to use when UnrealEd is in VR mode. Use VREditorMode to get default editor behavior or select a custom mode. */
 	UPROPERTY(EditAnywhere, config, NoClear, Category = "General")

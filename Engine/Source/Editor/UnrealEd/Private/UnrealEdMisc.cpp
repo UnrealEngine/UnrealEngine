@@ -832,7 +832,7 @@ void FUnrealEdMisc::EditorAnalyticsHeartbeat()
 	{
 		bWasDebuggerPresent = bIsDebuggerPresent;
 	}
-	const bool bInVRMode = IVREditorModule::Get().IsVREditorModeActive();
+	const bool bInVRMode = IVREditorModule::Get().GetVRModeBase() != nullptr;
 	const bool bIsEnterprise = IProjectManager::Get().IsEnterpriseProject();
 
 	const double LastInteractionTime = FSlateApplication::Get().GetLastUserInteractionTime();

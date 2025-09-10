@@ -8,16 +8,21 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "VRRadialMenuHandler.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class FUICommandList;
 class UVREditorMode;
 
+UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 DECLARE_DELEGATE_FourParams(FOnRadialMenuGenerated, FMenuBuilder&, TSharedPtr<FUICommandList>, UVREditorMode*, float&);
 
 /**
 * VR Editor user interface manager
 */
 UCLASS()
-class UVRRadialMenuHandler: public UObject
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") UVRRadialMenuHandler : public UObject
 {
 	GENERATED_BODY()
 
@@ -83,3 +88,6 @@ protected:
 	TArray<FOnRadialMenuGenerated> MenuStack;
 
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -10,6 +10,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorAutoScaler)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 namespace VREd
 {
 	static FAutoConsoleVariable AllowResetScale(TEXT("VREd.AllowResetScale"), 1, TEXT("Allowed to reset world to meters to default world to meters"));
@@ -79,3 +81,5 @@ void UVREditorAutoScaler::OnInteractorAction( class FEditorViewportClient& Viewp
 	}
 }
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

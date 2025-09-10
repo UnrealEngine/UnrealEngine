@@ -11,6 +11,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorFloatingUI)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 namespace VREd
 {
 	static FAutoConsoleVariable UIFadeSpeed(TEXT("VREd.UIFadeSpeed"), 6.0f, TEXT("How fast UI should fade in and out"));
@@ -475,3 +478,6 @@ void AVREditorFloatingUI::SetWindowMesh(class UStaticMesh* InWindowMesh)
 	check(InWindowMesh != nullptr);
 	WindowMeshComponent->SetStaticMesh(InWindowMesh);
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -9,6 +9,10 @@
 #include "Blueprint/UserWidget.h"
 #include "VREditorFloatingUI.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UVREditorBaseUserWidget;
 class UVREditorUISystem;
 
@@ -18,7 +22,7 @@ typedef FName VREditorPanelID;
  * Creation parameters for AVREditorFloatingUI
  */
 USTRUCT(BlueprintType)
-struct FVREditorFloatingUICreationContext
+struct UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") FVREditorFloatingUICreationContext
 {
 	GENERATED_BODY()
 
@@ -70,7 +74,7 @@ public:
  * Represents an interactive floating UI panel in the VR Editor
  */
 UCLASS()
-class AVREditorFloatingUI : public AVREditorBaseActor
+class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.") AVREditorFloatingUI : public AVREditorBaseActor
 {
 	GENERATED_BODY()
 
@@ -245,3 +249,6 @@ private:
 	bool bClearWidgetOnHide;
 
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

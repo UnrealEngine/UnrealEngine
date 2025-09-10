@@ -241,9 +241,11 @@ public:
 			TSharedPtr<SViewport> Viewport = 
 				SNew( SViewport )
 				.EnableGammaCorrection(false)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: XR Creative Framework relevant?
 				// In VR editor every widget is in the world and gamma corrected by the scene renderer.  Thumbnails will have already been gamma
 				// corrected and so they need to be reversed
 				.ReverseGammaCorrection(IVREditorModule::Get().IsVREditorModeActive())
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				.EnableBlending(true)
 				.ViewportSize(AssetThumbnail->GetSize());
 

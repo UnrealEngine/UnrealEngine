@@ -61,15 +61,18 @@ public:
 	static void SetGrabSpeed(const float Speed);
 
 	/** Get whether the user is in editor VR mode */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.6, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static bool IsVREditorModeActive();
 
 	/** Get the hitlocation of the interaction controller's laser pointer, in world space */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.6, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static FVector GetVREditorLaserHoverLocation();
 
 	/** Get the location of the left interactor, in world space */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.6, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static FVector GetLeftInteractorLocation();
 
 	/** Trigger an UnrealEd Undo */

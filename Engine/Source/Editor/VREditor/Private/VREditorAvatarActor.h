@@ -7,6 +7,10 @@
 #include "GameFramework/Actor.h"
 #include "VREditorAvatarActor.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UMaterialInstanceDynamic;
 
 /**
@@ -115,3 +119,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<class UVREditorMode> VRMode;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

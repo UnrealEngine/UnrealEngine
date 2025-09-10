@@ -48,7 +48,7 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	EditorAnalyticsProperties::Idle1Min.Set(GetStore(), 0);
 	EditorAnalyticsProperties::Idle5Min.Set(GetStore(), 0);
 	EditorAnalyticsProperties::Idle30Min.Set(GetStore(), 0);
-	EditorAnalyticsProperties::IsInVRMode.Set(GetStore(), IVREditorModule::Get().IsVREditorModeActive());
+	EditorAnalyticsProperties::IsInVRMode.Set(GetStore(), IVREditorModule::Get().GetVRModeBase() != nullptr);
 	EditorAnalyticsProperties::IsInPIE.Set(GetStore(), FPlayWorldCommandCallbacks::IsInPIE());
 	EditorAnalyticsProperties::IsUnattended.Set(GetStore(), FApp::IsUnattended());
 	EditorAnalyticsProperties::DirtyPackageCount.Set(GetStore(), 0);
@@ -103,7 +103,7 @@ bool FEditorAnalyticsSessionSummary::UpdateSessionProgressInternal(bool bCrashin
 		return true; // Yes, should persist.
 	}
 
-	EditorAnalyticsProperties::IsInVRMode.Set(GetStore(), IVREditorModule::Get().IsVREditorModeActive());
+	EditorAnalyticsProperties::IsInVRMode.Set(GetStore(), IVREditorModule::Get().GetVRModeBase() != nullptr);
 	EditorAnalyticsProperties::IsInPIE.Set(GetStore(), FPlayWorldCommandCallbacks::IsInPIE());
 
 	// Accumulate stall stats

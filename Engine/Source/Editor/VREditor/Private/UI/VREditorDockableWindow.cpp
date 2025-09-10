@@ -15,6 +15,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorDockableWindow)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 namespace VREd
 {
 	static FAutoConsoleVariable DockWindowThickness( TEXT( "VREd.DockWindowTickness" ), 1.0f, TEXT( "How thick the window is" ) );
@@ -542,3 +545,6 @@ void UDockableWindowDragOperation::ExecuteDrag( UViewportInteractor* Interactor,
 		LastLaserImpactToWorld = SmoothedLaserImpactToWorld;
 	}
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

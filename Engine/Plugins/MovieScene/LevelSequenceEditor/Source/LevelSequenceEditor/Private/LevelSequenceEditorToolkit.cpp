@@ -280,6 +280,7 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 
 	FLevelSequenceEditorToolkit::OnOpened().Broadcast(*this);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 		UWorld* World = PlaybackContext->GetPlaybackContext()->GetWorld();
 		UVREditorMode* VRMode = Cast<UVREditorMode>( GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions( World )->FindExtension( UVREditorMode::StaticClass() ) );
@@ -298,6 +299,7 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 			VRMode->RefreshVREditorSequencer(Sequencer.Get());
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Extend the Level Editor viewport toolbar.
 	{
@@ -759,6 +761,7 @@ void FLevelSequenceEditorToolkit::HandleActorAddedToSequencer(AActor* Actor, con
 
 void FLevelSequenceEditorToolkit::HandleVREditorModeExit()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UWorld* World = PlaybackContext->GetPlaybackContext()->GetWorld();
 	UVREditorMode* VRMode = CastChecked<UVREditorMode>( GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions( World )->FindExtension( UVREditorMode::StaticClass() ) );
 
@@ -766,6 +769,7 @@ void FLevelSequenceEditorToolkit::HandleVREditorModeExit()
 	Sequencer->SetAutoChangeMode(VRMode->GetSavedEditorState().AutoChangeMode);
 	Sequencer->SetKeyGroupMode(VRMode->GetSavedEditorState().bKeyAllEnabled ? EKeyGroupMode::KeyAll : EKeyGroupMode::KeyChanged);
 	VRMode->OnVREditingModeExit_Handler.Unbind();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FLevelSequenceEditorToolkit::HandleMapChanged(class UWorld* NewWorld, EMapChangeType MapChangeType)
@@ -993,12 +997,14 @@ void FLevelSequenceEditorToolkit::OnClose()
 	UToolMenus::Get()->UnregisterOwnerByName(UE::MovieScene::Private::ViewportToolbarOwnerName);
 
 	UWorld* World = PlaybackContext->GetPlaybackContext()->GetWorld();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UVREditorMode* VRMode = Cast<UVREditorMode>(GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(World)->FindExtension(UVREditorMode::StaticClass()));
 	if (VRMode != nullptr)
 	{
 		// Null out the VR Mode's sequencer pointer
 		VRMode->RefreshVREditorSequencer(nullptr);
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	OpenToolkits.Remove(this);
 
 	OnClosedEvent.Broadcast();

@@ -2,11 +2,14 @@
 
 #pragma once
 
-
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Blueprint/UserWidget.h"
 #include "VREditorBaseUserWidget.generated.h"
+
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 
 class AVREditorFloatingUI;
 
@@ -46,3 +49,6 @@ protected:
 	TWeakObjectPtr<class AVREditorFloatingUI> Owner;
 
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

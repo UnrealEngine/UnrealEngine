@@ -81,8 +81,7 @@ public:
 	 *
 	 * @return True if the VREditor is currently running 
 	 */
-	// This is slated for deprecation in the next changelist (with accompanying cleanups in external code).
-	//UE_DEPRECATED(5.1, "Test whether GetVRModeBase returns nullptr instead. This only returns true in the case of UVREditorMode.")
+	UE_DEPRECATED(5.7, "Test whether GetVRModeBase returns nullptr instead; this only returns true for the deprecated UVREditorMode.")
 	virtual bool IsVREditorModeActive() = 0;
 
 	/** 
@@ -90,8 +89,7 @@ public:
 	*
 	* @return The current VREditor running
 	*/
-	// This is slated for deprecation in the next changelist (with accompanying cleanups in external code).
-	//UE_DEPRECATED(5.1, "Use GetVRModeBase instead.")
+	UE_DEPRECATED(5.7, "Use GetVRModeBase instead; this only supports the deprecated UVREditorMode.")
 	virtual class UVREditorMode* GetVRMode() = 0;
 
 	/** @return The active UVREditorModeBase */
@@ -102,6 +100,7 @@ public:
 	*
 	* @param The new actor preview widget
 	*/
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 	virtual void UpdateActorPreview(TSharedRef<class SWidget> InWidget, int32 Index, AActor *Actor = nullptr, bool bIsDetached = false) = 0;
 
 
@@ -111,6 +110,7 @@ public:
 	* @param The new widget
 	* @param The label to use for the UI
 	*/
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 	virtual void UpdateExternalUMGUI(const struct FVREditorFloatingUICreationContext& CreationContext) = 0;
 
 	/**
@@ -119,9 +119,11 @@ public:
 	* @param The new widget
 	* @param The label to use for the UI
 	*/
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 	virtual void UpdateExternalSlateUI(TSharedRef<SWidget> InSlateWidget, FName Name, FVector2D InSize = FVector2D::ZeroVector) = 0;
 
 	/** Gets the radial menu extender.  This can be used to add your own menu items to the VR radial menu */
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 	virtual TSharedPtr<class FExtender> GetRadialMenuExtender() = 0;
 
 };

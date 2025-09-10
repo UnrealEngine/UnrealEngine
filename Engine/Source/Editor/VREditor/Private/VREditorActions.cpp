@@ -32,6 +32,10 @@
 #include "Factories/Factory.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 #define LOCTEXT_NAMESPACE "VREditorActions"
 
 namespace VREd
@@ -541,3 +545,6 @@ void FVREditorActionCallbacks::ExitVRMode(UVREditorMode* InVRMode)
 }
 
 #undef LOCTEXT_NAMESPACE
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
