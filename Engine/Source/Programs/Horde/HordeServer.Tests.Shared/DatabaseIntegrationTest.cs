@@ -192,7 +192,10 @@ namespace HordeServer.Tests
 		{
 		}
 
-		[AssemblyCleanup]
+		/// <summary>
+		/// Explicitly calls a full dispose of the underyling <see cref="MongoInstance"/>.
+		/// </summary>
+		/// <remarks>This should be invoked in the <see cref="AssemblyCleanupAttribute"/> of test suite's assembly.</remarks>
 		public static void Cleanup()
 		{
 			MongoInstance.FullDispose();
