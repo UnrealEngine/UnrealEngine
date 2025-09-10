@@ -871,7 +871,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						if (methodInfo.IsPredicate)
 						{
-							builder.Append($"\t\t{{ .MethodName = TEXT(\"{methodInfo.Name}\"), \r\n");
+							builder.Append($"\t\t{{ .MethodName = TEXT(\"{methodInfo.Name}\"), .Function = nullptr, \r\n");
 						}
 						else
 						{
