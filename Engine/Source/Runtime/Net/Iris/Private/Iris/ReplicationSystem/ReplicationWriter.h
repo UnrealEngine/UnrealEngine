@@ -25,7 +25,7 @@
 class UReplicationSystem;
 class UNetObjectBlobHandler;
 class UPartialNetObjectAttachmentHandler;
-class UReplicationBridge;
+class UObjectReplicationBridge;
 
 namespace UE::Net
 {
@@ -513,6 +513,8 @@ private:
 	// returns > 1 if Objects was written, 0 if the objects was skipped (failed dependency or waiting for creation confirmation) -1 if the stream is full and we should stop
 	EWriteStatus WriteDestructionInfo(FNetSerializationContext& Context, uint32 InternalIndex);
 
+	bool WriteNetRefHandleDestructionInfo(FNetSerializationContext& Context, FNetRefHandle Handle);
+
 	struct FWriteBatchResult
 	{
 		EWriteStatus Status = EWriteStatus::Skipped;
@@ -628,7 +630,7 @@ private:
 	// Cached internal systems
 	FReplicationSystemInternal* ReplicationSystemInternal = nullptr;
 	FNetRefHandleManager* NetRefHandleManager = nullptr;
-	UReplicationBridge* ReplicationBridge = nullptr;
+	UObjectReplicationBridge* ReplicationBridge = nullptr;
 	FDeltaCompressionBaselineManager* BaselineManager = nullptr;
 	FObjectReferenceCache* ObjectReferenceCache = nullptr;
 	const FReplicationFiltering* ReplicationFiltering = nullptr;
