@@ -7,6 +7,8 @@
 #include "ChaosClothAsset/ClothComponentEditorStyle.h"
 #include "ChaosClothAsset/ClothingAssetToClothAssetExporter.h"
 #include "ChaosClothAsset/SkeletalMeshConverter.h"
+#include "ChaosClothAsset/ClothAssetSKMSimulationEditorExtender.h"
+#include "ClothingSystemEditorInterfaceModule.h"
 
 namespace UE::Chaos::ClothAsset
 {
@@ -29,6 +31,8 @@ namespace UE::Chaos::ClothAsset
 			IModularFeatures::Get().RegisterModularFeature(IClothingAssetExporterClassProvider::FeatureName, static_cast<IClothingAssetExporterClassProvider*>(this));
 			IModularFeatures::Get().RegisterModularFeature(IClothAssetSkeletalMeshConverterClassProvider::FeatureName, static_cast<IClothAssetSkeletalMeshConverterClassProvider*>(this));
 			IModularFeatures::Get().RegisterModularFeature(IClothingAssetFactoryProvider::FeatureName, static_cast<IClothingAssetFactoryProvider*>(this));
+			IModularFeatures::Get().RegisterModularFeature(FClothingSystemEditorInterfaceModule::ExtenderFeatureName, &SKMSimulationEditorExtender);
+
 		}
 
 		virtual void ShutdownModule() override
@@ -39,6 +43,7 @@ namespace UE::Chaos::ClothAsset
 				IModularFeatures::Get().UnregisterModularFeature(IClothingAssetExporterClassProvider::FeatureName, static_cast<IClothingAssetExporterClassProvider*>(this));
 				IModularFeatures::Get().UnregisterModularFeature(IClothAssetSkeletalMeshConverterClassProvider::FeatureName, static_cast<IClothAssetSkeletalMeshConverterClassProvider*>(this));
 				IModularFeatures::Get().UnregisterModularFeature(IClothingAssetFactoryProvider::FeatureName, static_cast<IClothingAssetFactoryProvider*>(this));
+				IModularFeatures::Get().UnregisterModularFeature(FClothingSystemEditorInterfaceModule::ExtenderFeatureName, &SKMSimulationEditorExtender);
 			}
 		}
 
@@ -62,6 +67,9 @@ namespace UE::Chaos::ClothAsset
 			return UChaosClothAssetSKMClothingAssetFactory::StaticClass()->GetDefaultObject<UClothingAssetFactoryBase>();
 		}
 		//~ End IClothingAssetFactoryProvider
+
+	private:
+		UE::Chaos::ClothAsset::FSKMSimulationEditorExtender SKMSimulationEditorExtender;
 	};
 }
 

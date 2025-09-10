@@ -14,6 +14,10 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 class UChaosClothAsset;
 class UChaosClothComponent;
+namespace Chaos
+{
+	class FClothVisualization;
+}
 #endif
 
 namespace Chaos
@@ -23,7 +27,6 @@ namespace Chaos
 	class FClothingSimulationCloth;
 	class FClothingSimulationConfig;
 	class FClothingSimulationCollider;
-	class FClothVisualization;
 	class FClothVisualizationNoGC;
 }
 
@@ -87,11 +90,7 @@ namespace UE::Chaos::ClothAsset
 
 		UE_API FBoxSphereBounds CalculateBounds_AnyThread() const;
 
-		UE_DEPRECATED(5.5, "Use GetClothVisualization instead.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const ::Chaos::FClothVisualization* GetVisualization() const { return Visualization.Get(); }
-UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		const ::Chaos::FClothVisualizationNoGC* GetClothVisualization() const;
+		UE_API const ::Chaos::FClothVisualizationNoGC* GetClothVisualization() const;
 
 		int32 GetNumCloths() const { return NumCloths; }
 		int32 GetNumKinematicParticles() const { return NumKinematicParticles; }
@@ -169,9 +168,8 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TArray<TUniquePtr<::Chaos::FClothingSimulationCloth>> Cloths;
 		TArray<TUniquePtr<::Chaos::FClothingSimulationConfig>> Configs;
 		TArray<TUniquePtr<::Chaos::FClothingSimulationCollider>> Colliders;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TUniquePtr<::Chaos::FClothVisualization> Visualization;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		TUniquePtr<::Chaos::FClothVisualizationNoGC> Visualization;
 
 		// Chaos Cache needs to have access to the solver.
 		friend class FClothComponentCacheAdapter;
