@@ -65,6 +65,11 @@ FBlueprintCompilerContext::FBlueprintCompilerContext(USceneStateBlueprint* InBlu
 {
 }
 
+const UClass* FBlueprintCompilerContext::GetGeneratedClass() const
+{
+	return NewGeneratedClass;
+}
+
 void FBlueprintCompilerContext::SpawnNewClass(const FString& InNewClassName)
 {
 	check(Blueprint);
@@ -115,7 +120,8 @@ void FBlueprintCompilerContext::MergeUbergraphPagesIn(UEdGraph* InUbergraph)
 
 	USceneStateBlueprint* SceneStateBlueprint = CastChecked<USceneStateBlueprint>(Blueprint);
 
-	FSceneStateTemplateData& TemplateData = NewGeneratedClass->SharedTemplateData.Get<FSceneStateTemplateData>();
+	RecreateTemplateData();
+	check(NewGeneratedClass->TemplateData);
 
 	// Top Level State Machines
 	TArray<FSceneStateMachine> StateMachines;
@@ -127,8 +133,8 @@ void FBlueprintCompilerContext::MergeUbergraphPagesIn(UEdGraph* InUbergraph)
 	TMap<FObjectKey, uint16> StateMachineGraphToIndex;
 	StateMachineGraphToIndex.Reserve(SceneStateBlueprint->StateMachineGraphs.Num());
 
-	const int32 RootStateIndex = TemplateData.States.AddDefaulted();
-	const int32 RootStateMetadataIndex = TemplateData.StateMetadata.AddDefaulted();
+	const int32 RootStateIndex = NewGeneratedClass->TemplateData->States.AddDefaulted();
+	const int32 RootStateMetadataIndex = NewGeneratedClass->TemplateData->StateMetadata.AddDefaulted();
 
 	check(RootStateIndex == RootStateMetadataIndex);
 
@@ -161,22 +167,22 @@ void FBlueprintCompilerContext::MergeUbergraphPagesIn(UEdGraph* InUbergraph)
 		}
 	}
 
-	TemplateData.RootStateIndex = RootStateIndex;
+	NewGeneratedClass->TemplateData->RootStateIndex = RootStateIndex;
 
 	// Root State only considers the range of the Auto-Run State Machines
-	FSceneState& RootState = TemplateData.States[RootStateIndex];
-	RootState.StateMachineRange.Index = TemplateData.StateMachines.Num();
+	FSceneState& RootState = NewGeneratedClass->TemplateData->States[RootStateIndex];
+	RootState.StateMachineRange.Index = NewGeneratedClass->TemplateData->StateMachines.Num();
 	RootState.StateMachineRange.Count = AutoRunCount;
 
-	TemplateData.StateMachines.Append(MoveTemp(StateMachines));
+	NewGeneratedClass->TemplateData->StateMachines.Append(MoveTemp(StateMachines));
 
 	// Upgrade the map to absolute indices before baking it to the generated class' map
 	ToAbsoluteIndexMap(StateMachineIdToIndex, RootState.StateMachineRange.Index);
-	TemplateData.StateMachineIdToIndex.Append(MoveTemp(StateMachineIdToIndex));
+	NewGeneratedClass->TemplateData->StateMachineIdToIndex.Append(MoveTemp(StateMachineIdToIndex));
 
 	// Upgrade the map to absolute indices before baking it to the generated class' map
 	ToAbsoluteIndexMap(StateMachineGraphToIndex, RootState.StateMachineRange.Index);
-	TemplateData.StateMachineGraphToIndex.Append(MoveTemp(StateMachineGraphToIndex));
+	NewGeneratedClass->TemplateData->StateMachineGraphToIndex.Append(MoveTemp(StateMachineGraphToIndex));
 
 	UpdateTaskIndices();
 	CompileBindings();
@@ -188,16 +194,9 @@ void FBlueprintCompilerContext::OnPostCDOCompiled(const UObject::FPostCDOCompile
 	NewGeneratedClass->ResolveBindings();
 }
 
-FSceneStateTemplateData* FBlueprintCompilerContext::GetTemplateData() const
+USceneStateTemplateData* FBlueprintCompilerContext::GetTemplateData()
 {
-	return NewGeneratedClass
-		? NewGeneratedClass->SharedTemplateData.GetPtr<FSceneStateTemplateData>()
-		: nullptr;
-}
-
-UObject* FBlueprintCompilerContext::GetTargetOuter() const
-{
-	return NewGeneratedClass;
+	return NewGeneratedClass->TemplateData;
 }
 
 FTransitionGraphCompileResult FBlueprintCompilerContext::CompileTransitionGraph(USceneStateTransitionGraph* InTransitionGraph)
@@ -218,12 +217,23 @@ FTransitionGraphCompileResult FBlueprintCompilerContext::CompileTransitionGraph(
 	return CompileResult;
 }
 
+void FBlueprintCompilerContext::RecreateTemplateData()
+{
+	const TCHAR* TemplateDataName = TEXT("SceneStateTemplateData");
+
+	// Discard the current template data object as well as the unlikely event there's another object 
+	DiscardObject(NewGeneratedClass->TemplateData);
+	DiscardObject(NewGeneratedClass, TemplateDataName);
+
+	NewGeneratedClass->TemplateData = NewObject<USceneStateTemplateData>(NewGeneratedClass, TemplateDataName, RF_Public);
+}
+
 void FBlueprintCompilerContext::UpdateTaskIndices()
 {
-	FSceneStateTemplateData& TemplateData = NewGeneratedClass->SharedTemplateData.Get<FSceneStateTemplateData>();
+	check(NewGeneratedClass->TemplateData);
 
-	TConstArrayView<FSceneState> States = TemplateData.States;
-	FInstancedStructContainer& Tasks = TemplateData.Tasks;
+	TConstArrayView<FSceneState> States = NewGeneratedClass->TemplateData->States;
+	FInstancedStructContainer& Tasks = NewGeneratedClass->TemplateData->Tasks;
 
 	for (int32 StateIndex = 0; StateIndex < States.Num(); ++StateIndex)
 	{
@@ -244,9 +254,7 @@ void FBlueprintCompilerContext::UpdateTaskIndices()
 
 void FBlueprintCompilerContext::CompileBindings()
 {
-	FSceneStateTemplateData& TemplateData = NewGeneratedClass->SharedTemplateData.Get<FSceneStateTemplateData>();
-
-	FBindingCompiler BindingCompiler(*this, CastChecked<USceneStateBlueprint>(Blueprint), &TemplateData);
+	FBindingCompiler BindingCompiler(*this, CastChecked<USceneStateBlueprint>(Blueprint), NewGeneratedClass->TemplateData);
 	BindingCompiler.Compile();
 }
 

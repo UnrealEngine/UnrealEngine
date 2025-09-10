@@ -14,6 +14,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "Transition/SceneStateTransition.h"
 #include "Transition/SceneStateTransitionLink.h"
+#include "UObject/Object.h"
 #include "UObject/ObjectKey.h"
 
 #if WITH_EDITOR
@@ -40,19 +41,12 @@ struct FSceneStateTaskInstance;
  * All this data is immutable in execution, and as such, it is not instanced to the Scene State Object instances.
  * @see FSceneStateExecutionContext
  */
-USTRUCT()
-struct FSceneStateTemplateData
+UCLASS(MinimalAPI)
+class USceneStateTemplateData : public UObject
 {
 	GENERATED_BODY()
 
-	/** For compatibility only. Do not use */
-	explicit FSceneStateTemplateData(EForceInit)
-	{
-	}
-
-	/** Constructs the template data for a given owner class */
-	explicit FSceneStateTemplateData(TNotNull<const UClass*> InOwnerClass);
-
+public:
 	/** Gets the state that contains all top-level state machines */
 	const FSceneState* GetRootState() const;
 
@@ -60,13 +54,13 @@ struct FSceneStateTemplateData
 	const FSceneStateMachine* FindStateMachine(const FGuid& InStateMachineId) const;
 
 	/** Finds the struct type for the given data handle */
-	const UStruct* FindDataStruct(const FSceneStateBindingDataHandle& InDataHandle);
+	const UStruct* FindDataStruct(const UClass* InOwnerClass, const FSceneStateBindingDataHandle& InDataHandle);
 
 	/** Patches bindings and resolves the binding paths for the owning binding collection */
-	UE_API void ResolveBindings();
+	void ResolveBindings(const UClass* InOwnerClass);
 
 	/** Called at link time to cache the properties and functions to use (e.g. in transitions or conduits) */
-	UE_API void Link();
+	void Link(const UClass* InOwnerClass);
 
 	/** Resets all the elements that get compiled for this generated class (e.g. Tasks, State Machines, etc) */
 	UE_API void Reset();
@@ -98,13 +92,9 @@ struct FSceneStateTemplateData
 		, FObjectKey InTaskNode
 		, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const;
 
-	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReplacementMap);
-	void OnStructsReinstanced(const UUserDefinedStruct& InStruct);
+	void OnObjectsReinstanced(const UClass* InOwnerClass, const TMap<UObject*, UObject*>& InReplacementMap);
+	void OnStructsReinstanced(const UClass* InOwnerClass, const UUserDefinedStruct& InStruct);
 #endif
-
-	/** Owner class of this template data */
-	UPROPERTY()
-	TObjectPtr<const UClass> OwnerClass;
 
 	/** Container for all the bindings */
 	UPROPERTY()
@@ -195,15 +185,6 @@ struct FSceneStateTemplateData
 	/** Map of a Task Node to its Task Index */
 	TMap<FObjectKey, uint16> TaskNodeToIndex;
 #endif
-};
-
-template<>
-struct TStructOpsTypeTraits<FSceneStateTemplateData> : public TStructOpsTypeTraitsBase2<FSceneStateTemplateData>
-{
-	enum
-	{
-		WithNoInitConstructor = true
-	};
 };
 
 #undef UE_API

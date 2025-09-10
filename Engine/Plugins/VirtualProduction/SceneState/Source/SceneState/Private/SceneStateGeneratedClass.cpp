@@ -10,8 +10,6 @@
 
 USceneStateGeneratedClass::USceneStateGeneratedClass()
 {
-	SharedTemplateData.InitializeAs<FSceneStateTemplateData>(TNotNull<const UClass*>(this));
-
 #if WITH_EDITOR
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
@@ -21,24 +19,23 @@ USceneStateGeneratedClass::USceneStateGeneratedClass()
 #endif
 }
 
-FConstSharedStruct USceneStateGeneratedClass::GetSharedTemplateData() const
-{
-	return SharedTemplateData;
-}
-
 void USceneStateGeneratedClass::Link(FArchive& Ar, bool bInRelinkExistingProperties)
 {
 	Super::Link(Ar, bInRelinkExistingProperties);
-	if (IsFullClass())
+
+	if (TemplateData && IsFullClass())
 	{
-		GetTemplateData().Link();
+		TemplateData->Link(this);
 	}
 }
 
 void USceneStateGeneratedClass::PurgeClass(bool bInRecompilingOnLoad)
 {
 	Super::PurgeClass(bInRecompilingOnLoad);
-	GetTemplateData().Reset();
+	if (TemplateData)
+	{
+		TemplateData->Reset();
+	}
 }
 
 void USceneStateGeneratedClass::PostLoad()
@@ -50,20 +47,17 @@ void USceneStateGeneratedClass::PostLoad()
 void USceneStateGeneratedClass::BeginDestroy()
 {
 	Super::BeginDestroy();
-	GetTemplateData().Reset();
-	SharedTemplateData.Reset();
-}
-
-FSceneStateTemplateData& USceneStateGeneratedClass::GetTemplateData()
-{
-	return SharedTemplateData.Get<FSceneStateTemplateData>();
+	if (TemplateData)
+	{
+		TemplateData->Reset();
+	}
 }
 
 void USceneStateGeneratedClass::ResolveBindings()
 {
-	if (IsFullClass())
+	if (TemplateData && IsFullClass())
 	{
-		GetTemplateData().ResolveBindings();
+		TemplateData->ResolveBindings(this);
 	}
 }
 
@@ -81,17 +75,17 @@ bool USceneStateGeneratedClass::IsFullClass() const
 #if WITH_EDITOR
 void USceneStateGeneratedClass::OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReplacementMap)
 {
-	if (IsFullClass())
+	if (TemplateData && IsFullClass())
 	{
-		GetTemplateData().OnObjectsReinstanced(InReplacementMap);
+		TemplateData->OnObjectsReinstanced(this, InReplacementMap);
 	}
 }
 
 void USceneStateGeneratedClass::OnStructsReinstanced(const UUserDefinedStruct& InStruct)
 {
-	if (IsFullClass())
+	if (TemplateData && IsFullClass())
 	{
-		GetTemplateData().OnStructsReinstanced(InStruct);
+		TemplateData->OnStructsReinstanced(this, InStruct);
 	}
 }
 #endif
