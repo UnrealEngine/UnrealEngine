@@ -8,6 +8,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/OutputDeviceHelper.h"
+#include "Misc/EnumRange.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/OutputDeviceConsole.h"
 #include "Misc/PackageAccessTrackingOps.h"
@@ -1107,7 +1108,7 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 		// Ref link contains any properties which contain object references including types with user-defined serializers which don't explicitly specify whether they 
 		// contain object references
-		if (Property->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Any))
+		if (Property->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType_Any))
 		{
 			RefLinkBuilder.AppendNoTerminate(*Property);
 		}
@@ -4806,21 +4807,17 @@ static bool FindUndeclaredObjectReferencesInStructSerializers(FAutomationTestBas
 		if(bExactCheck && EnumHasAllFlags(DeclaredReferences, EPropertyObjectReferenceType::Conservative))
 		{
 			FString SerializedTypes;
-			for (uint32 Flag = 1, Max = (uint32)EPropertyObjectReferenceType::MAX; Flag != Max; Flag <<= 1)
+			for (EPropertyObjectReferenceType TypedFlag : MakeFlagsRange(Ar.References))
 			{
-				EPropertyObjectReferenceType TypedFlag = (EPropertyObjectReferenceType)Flag;
-				if (EnumHasAllFlags(Ar.References, TypedFlag))
+				if (SerializedTypes.IsEmpty())
 				{
-					if (SerializedTypes.IsEmpty())
-					{
-						SerializedTypes = LexToString(TypedFlag);
-					}
-					else 
-					{
-						SerializedTypes.Appendf(TEXT(" | %s"),LexToString(TypedFlag));
-					}
+					SerializedTypes = LexToString(TypedFlag);
 				}
-			}	
+				else 
+				{
+					SerializedTypes.Appendf(TEXT(" | %s"),LexToString(TypedFlag));
+				}
+			}
 			if (SerializedTypes.IsEmpty())
 			{
 				SerializedTypes = LexToString(EPropertyObjectReferenceType::None);
