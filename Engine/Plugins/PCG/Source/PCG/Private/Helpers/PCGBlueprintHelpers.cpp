@@ -39,7 +39,7 @@ void UPCGGenerateGraphAsync::Activate()
 	GenerateParams.Seed = Seed;
 	GenerateParams.GenerationCallback.BindUObject(this, &UPCGGenerateGraphAsync::OnGenerationDone);
 
-	if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
+	if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get(); ensure(EngineSubsystem))
 	{
 		EngineSubsystem->GenerateGraph(GenerateParams);
 	}

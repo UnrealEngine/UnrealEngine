@@ -2587,7 +2587,7 @@ void UPCGGraphInstance::SetGraph(UPCGGraphInterface* InGraph)
 	Graph = InGraph;
 
 #if WITH_EDITOR
-	bIsStandaloneGraph = InGraph->bIsStandaloneGraph;
+	bIsStandaloneGraph = InGraph && InGraph->bIsStandaloneGraph;
 
 	SetupCallbacks();
 #endif // WITH_EDITOR
