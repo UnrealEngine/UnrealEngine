@@ -2178,6 +2178,28 @@ public:
         }
     }
 
+    void AnalyzeNonPersistableCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
+    {
+        if (SemanticTypeUtils::IsPurchasableType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
+        {
+            EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
+            if (!SemanticTypeUtils::IsPurchasableType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
+            {
+                AppendGlitch(
+                    *Class.GetAstNode(),
+                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
+                    "The published definition is a concrete purchasable subclass, but this definition is not a purchasable subclass. Removal of a concrete purchasable subclass is not backwards compatible.");
+            }
+            if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
+            {
+                AppendGlitch(
+                    *Class.GetAstNode(),
+                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
+                    "The published definition is a concrete purchasable subclass, but this definition is not concrete. Removing `concrete` from a purchasable subclass is not backwards compatible.");
+            }
+        }
+    }
+
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
@@ -2185,9 +2207,8 @@ public:
 
         if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint && !CompatConstraintClass.IsPersistable())
         {
-            // Require only that the definition exist in the case of
-            // non-`persistable` classes or structs.  The only case that should
-            // hit this currently are `purchasable` subclasses.
+            AnalyzeNonPersistableCompatConstraints(Class, CompatConstraintClass);
+            return;
         }
 
         AnalyzeCompatConstraintScope(CompatConstraintClass);
