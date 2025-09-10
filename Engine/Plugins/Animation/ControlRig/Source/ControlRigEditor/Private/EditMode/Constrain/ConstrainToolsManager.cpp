@@ -13,6 +13,7 @@ namespace UE::ControlRigEditor
 {
 FConstrainToolsManager::FConstrainToolsManager(
 	const TSharedRef<FTabManager>& InToolkitTabManager, 
+	const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup,
 	FControlRigEditMode& InOwningEditMode,
 	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
 	)
@@ -20,7 +21,7 @@ FConstrainToolsManager::FConstrainToolsManager(
 	, OwningEditMode(InOwningEditMode)
 	, SelectionViewModel(InSelectionViewModel)
 {
-	RegisterTabSpawner(TabManager);
+	RegisterTabSpawner(TabManager, InWorkspaceMenuGroup);
 }
 
 FConstrainToolsManager::~FConstrainToolsManager()
@@ -59,14 +60,15 @@ bool FConstrainToolsManager::IsShowingWidget() const
 	return SpawnedTab.IsValid();
 }
 
-void FConstrainToolsManager::RegisterTabSpawner(const TSharedRef<FTabManager>& InTabManager)
+void FConstrainToolsManager::RegisterTabSpawner(const TSharedRef<FTabManager>& InTabManager, const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup)
 {
 	InTabManager->RegisterTabSpawner(
 		FControlRigEditModeToolkit::ConstrainingTabName, FOnSpawnTab::CreateRaw(this, &FConstrainToolsManager::SpawnSnapperTab)
 		)
 		.SetDisplayName(LOCTEXT("Tab.Title", "Constraining"))
 		.SetTooltipText(LOCTEXT("Tab.ToolTip", "Snap child objects to a parent object over a set of frames."))
-		.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SnapperTool")));
+		.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SnapperTool")))
+		.SetGroup(InWorkspaceMenuGroup);
 	InTabManager->RegisterDefaultTabWindowSize(FControlRigEditModeToolkit::ConstrainingTabName, FVector2D(380, 500));
 }
 
