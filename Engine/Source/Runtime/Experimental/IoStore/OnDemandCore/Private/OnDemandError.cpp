@@ -11,6 +11,9 @@ UE_DEFINE_ERROR(InstallCacheFlushLastAccessError, IoStoreOnDemand);
 UE_DEFINE_ERROR(InstallCachePurgeError, IoStoreOnDemand);
 UE_DEFINE_ERROR(InstallCacheDefragError, IoStoreOnDemand);
 UE_DEFINE_ERROR(InstallCacheVerificationError, IoStoreOnDemand);
+UE_DEFINE_ERROR(CasError, IoStoreOnDemand);
+UE_DEFINE_ERROR(CasJournalError, IoStoreOnDemand);
+UE_DEFINE_ERROR(CasSnapshotError, IoStoreOnDemand);
 
 namespace UE::UnifiedError::IoStore
 {
