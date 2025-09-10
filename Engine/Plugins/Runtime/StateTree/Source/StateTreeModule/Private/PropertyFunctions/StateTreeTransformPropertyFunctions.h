@@ -21,7 +21,7 @@ struct FStateTreeMakeTransformPropertyFunctionInstanceData
 	FQuat InRotation = FQuat::Identity;
 
 	UPROPERTY(EditAnywhere, Category = Output, meta = (DisplayName = "Transform"))
-	FTransform OutTransform;
+	FTransform OutTransform = FTransform::Identity;
 };
 
 /**
@@ -58,10 +58,10 @@ struct FStateTreeBreakTransformPropertyFunctionInstanceData
 	FTransform InTransform = FTransform::Identity;
 
 	UPROPERTY(EditAnywhere, Category = Output, meta = (DisplayName = "Translation"))
-	FVector OutTranslation;
+	FVector OutTranslation = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = Output, meta = (DisplayName = "Rotation"))
-	FQuat OutRotation;
+	FQuat OutRotation = FQuat::Identity;
 };
 
 /**
