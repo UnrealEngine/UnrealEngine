@@ -60,6 +60,8 @@ namespace MegaLights
 	bool IsTranslucencyVolumeSpatialFilterEnabled();
 	bool IsTranslucencyVolumeTemporalFilterEnabled();
 
+	bool IsMarkingVSMPages();
+
 	uint32 GetSampleMargin();
 
 	bool HasWarning(const FSceneViewFamily& ViewFamily);

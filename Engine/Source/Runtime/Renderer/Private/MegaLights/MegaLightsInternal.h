@@ -107,6 +107,15 @@ namespace MegaLights
 		bool bDebug
 	);
 
+	void MarkVSMPages(
+		const FViewInfo& View, int32 ViewIndex,
+		FRDGBuilder& GraphBuilder,
+		const FVirtualShadowMapArray& VirtualShadowMapArray,
+		const FIntPoint SampleBufferSize,
+		FRDGTextureRef LightSamples,
+		FRDGTextureRef LightSampleRays,
+		const FMegaLightsParameters& MegaLightsParameters);
+
 	bool UseWaveOps(EShaderPlatform ShaderPlatform);
 	int32 GetDebugMode(EMegaLightsInput Input);
 
