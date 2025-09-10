@@ -24,10 +24,11 @@ using HordeServer.Jobs.Templates;
 using HordeServer.Jobs.Timing;
 using HordeServer.Logs;
 using HordeServer.Notifications;
-using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
+using HordeServer.Telemetry;
 using HordeServer.Users;
 using HordeServer.Utilities;
+using HordeServer.VersionControl.Perforce;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -86,6 +87,7 @@ namespace HordeServer.Jobs
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 		readonly IAuditLog<JobId> _auditLog;
+		readonly ITelemetryWriter _telemetryWriter;
 
 		/// <summary>
 		/// Delegate for label update events
@@ -127,7 +129,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger, IAuditLog<JobId> auditLog)
+		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger, IAuditLog<JobId> auditLog, ITelemetryWriter telemetryWriter)
 		{
 			_jobs = jobs;
 			_graphs = graphs;
@@ -137,13 +139,14 @@ namespace HordeServer.Jobs
 			_jobTimings = jobTimings;
 			_userCollection = userCollection;
 			_triggerCollection = triggerCollection;
-			_jobTaskSource = jobTaskSource;			
+			_jobTaskSource = jobTaskSource;
 			_templateCollection = templateCollection;
 			_perforceService = perforceService;
 			_buildConfig = buildConfig;
 			_tracer = tracer;
 			_logger = logger;
 			_auditLog = auditLog;
+			_telemetryWriter = telemetryWriter;
 
 			_jobTaskSource.OnJobScheduled += (pool, numAgentsOnline, job, graph, batchId) =>
 			{
@@ -790,17 +793,17 @@ namespace HordeServer.Jobs
 							else
 							{
 								_logger.LogError("Batch {BatchId} marked with error {JobStepBatchError}", batchId, error.Value.ToString());
-							}								
+							}
 							_jobs.JobAudit(job.Id, "Batch {BatchId} marked with error {JobStepBatchError}", batchId, error.Value.ToString());
 						}
 						else if (!batch.Steps.Any(x => x.StartTimeUtc != null))
-						{							
+						{
 							newError = JobStepBatchError.SyncingFailed;
 							_logger.LogError("Batch {BatchId} marked with error SyncingFailed", batchId);
 							_jobs.JobAudit(job.Id, "Batch {BatchId} marked with error SyncingFailed", batchId);
 						}
 						else
-						{							
+						{
 							newError = JobStepBatchError.Incomplete;
 							_logger.LogError("Batch {BatchId} marked with error Incomplete", batchId);
 							_jobs.JobAudit(job.Id, "Batch {BatchId} marked with error Incomplete", batchId);
@@ -1041,6 +1044,30 @@ namespace HordeServer.Jobs
 					{
 						using TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(JobService)}.{nameof(TryUpdateStepAsync)}.NotifySubscribers");
 						OnJobStepComplete?.Invoke(job, graph, batchId, stepId);
+					}
+
+					// Emit telemetry for job completion.
+					if (updatedState == JobStepState.Completed || updatedState == JobStepState.Aborted)
+					{
+						if (job.GetState() == JobState.Complete)
+						{
+							IJobStep? completingJobStep;
+
+							if (job.TryGetStep(batchId, stepId, out completingJobStep) && completingJobStep.FinishTimeUtc != null)
+							{
+								if (!streamConfig.TelemetryStoreId.IsEmpty)
+								{
+									try
+									{
+										_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobSummaryTelemetry(job, completingJobStep.FinishTimeUtc.Value));
+									}
+									catch(Exception ex)
+									{
+										_logger.LogError(ex, "Failed to publish JobSummary telemetry.");
+									}
+								}
+							}
+						}
 					}
 
 					// Create any downstream jobs

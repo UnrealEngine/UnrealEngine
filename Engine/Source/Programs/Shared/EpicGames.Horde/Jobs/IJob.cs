@@ -746,6 +746,54 @@ namespace EpicGames.Horde.Jobs
 		}
 
 		/// <summary>
+		/// Gets the step completion info of the job.
+		/// </summary>
+		/// <param name="job">The job document</param>
+		/// <returns>The job's step completion info.</returns>
+		/// <remarks>Any steps not in a terminal state (<see cref="JobStepState.Completed"/>, <see cref="JobStepState.Aborted"/>, <see cref="JobStepState.Skipped"/>) are excluded in total counts except <see cref="JobStepsCompletionInfo.StepTotalCount"/>.</remarks>
+		public static JobStepsCompletionInfo GetStepCompletionInfo(this IJob job)
+		{
+			JobStepsCompletionInfo jobStepsCompletionInfo = new JobStepsCompletionInfo();
+
+			foreach (IJobStepBatch batch in job.Batches)
+			{
+				foreach (IJobStep step in batch.Steps)
+				{
+					jobStepsCompletionInfo.StepTotalCount++;
+
+					if (step.State != JobStepState.Completed && step.State != JobStepState.Aborted && step.State != JobStepState.Skipped)
+					{
+						continue;
+					}
+
+					if (step.FinishTimeUtc != null && step.StartTimeUtc != null)
+					{
+						TimeSpan? stepDuration = step.FinishTimeUtc.Value - step.StartTimeUtc;
+
+						if (stepDuration != null)
+						{
+							jobStepsCompletionInfo.JobStepsTotalTime += (float)stepDuration.Value.TotalSeconds;
+						}
+					}
+
+					switch (step.Outcome)
+					{
+						case JobStepOutcome.Success:
+							jobStepsCompletionInfo.StepPassCount++;
+							break;
+						case JobStepOutcome.Warnings:
+							jobStepsCompletionInfo.StepWarningCount++;
+							break;
+						case JobStepOutcome.Failure:
+							jobStepsCompletionInfo.StepFailureCount++;
+							break;
+					}
+				}
+			}
+			return jobStepsCompletionInfo;
+		}
+
+		/// <summary>
 		/// Gets the average wait time for this batch
 		/// </summary>
 		/// <param name="graph">Graph for the job</param>
@@ -1757,6 +1805,57 @@ namespace EpicGames.Horde.Jobs
 			response.AverageTotalInitTime = (float?)AverageTotalInitTime?.TotalSeconds;
 			response.AverageTotalTimeToComplete = (float?)AverageTotalTimeToComplete?.TotalSeconds;
 		}
+	}
+
+	/// <summary>
+	/// Step completion information
+	/// </summary>
+	public class JobStepsCompletionInfo
+	{
+		/// <summary>
+		/// The total count of steps passed within a job.
+		/// </summary>
+		public int StepPassCount { get; set; }
+
+		/// <summary>
+		/// The total count of steps with a warning result within a job.
+		/// </summary>
+		public int StepWarningCount { get; set; }
+
+		/// <summary>
+		/// The total count of steps with a failure result within a job.
+		/// </summary>
+		public int StepFailureCount { get; set; }
+
+		/// <summary>
+		/// The total number of steps within a job.
+		/// </summary>
+		public int StepTotalCount { get; set; }
+
+		/// <summary>
+		/// The total step time for the job, in seconds.
+		/// </summary>
+		public float JobStepsTotalTime { get; set; }
+
+		/// <summary>
+		/// The pass count as compared to the total step count.
+		/// </summary>
+		public float PassRatio => StepTotalCount == 0 ? 0 : StepPassCount / (float)StepTotalCount;
+
+		/// <summary>
+		/// The pass and warning count as compared to the total step count.
+		/// </summary>
+		public float PassWithWarningRatio => StepTotalCount == 0 ? 0 : (StepPassCount + StepWarningCount) / (float)StepTotalCount;
+
+		/// <summary>
+		/// The warning count as compared to the total step count.
+		/// </summary>
+		public float WarningRatio => StepTotalCount == 0 ? 0 : StepWarningCount / (float)StepTotalCount;
+
+		/// <summary>
+		/// The failure count as compared to the total step count.
+		/// </summary>
+		public float FailureRatio => StepTotalCount == 0 ? 0 : StepFailureCount / (float)StepTotalCount;
 	}
 
 	/// <summary>
