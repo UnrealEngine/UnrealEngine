@@ -664,23 +664,20 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 {
 	OriginatingGenerationCount = DataProviderWeakPtr->GenerationCounter;
 
-	if (InParams.PinDesc)
+	if (ensure(InParams.PinDesc))
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(CopyDataDescription);
+		PinDesc = InParams.PinDesc;
 
-		// @todo_pcg: Avoid costly copy of data description.
-		PinDesc = *InParams.PinDesc;
-
-		for (const FPCGDataDesc& DataDesc : PinDesc.DataDescs)
+		for (const FPCGDataDesc& DataDesc : PinDesc->DataDescs)
 		{
 			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
 			{
 				LargestAttributeIndex = FMath::Max(LargestAttributeIndex, PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.AttributeId));
 			}
 		}
-	}
 
-	SizeBytes = PinDesc.ComputePackedSizeBytes();
+		SizeBytes = PinDesc->ComputePackedSizeBytes();
+	}
 }
 
 bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -750,12 +747,8 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
 		// there is something meaningful to readback.
 		TArray<uint32> PackedDataCollection;
-		PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PinDesc.ComputePackedHeaderSizeBytes());
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::WriteHeader);
-			PinDesc.WriteHeader(PackedDataCollection);
-		}
+		PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PinDesc->ComputePackedHeaderSizeBytes());
+		PinDesc->WriteHeader(PackedDataCollection);
 
 		if (bZeroInitialize)
 		{
@@ -804,6 +797,11 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 					return;
 				}
 
+				if (!ensure(PinDesc))
+				{
+					return;
+				}
+
 				UPCGDataBinding* Binding = DataProvider ? DataProvider->GetDataBinding() : nullptr;
 				UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
 
@@ -811,7 +809,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 				{
 					TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
 
-					for (int DataIndex = 0; DataIndex < PinDesc.DataDescs.Num(); ++DataIndex)
+					for (int DataIndex = 0; DataIndex < PinDesc->DataDescs.Num(); ++DataIndex)
 					{
 						UPCGProxyForGPUData* Proxy = NewObject<UPCGProxyForGPUData>();
 						Proxy->Initialize(DataCollectionOnGPU, DataIndex);

@@ -17,7 +17,7 @@ enum class EPCGExportMode : uint8;
 class FPCGDataUploadAdaptor
 {
 public:
-	FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc* InTargetDataCollectionDesc, FName InInputPinLabel);
+	FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const TSharedPtr<const FPCGDataCollectionDesc> InTargetDataCollectionDesc, FName InInputPinLabel);
 
 	/** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
 	bool PrepareData_GameThread(const UPCGComputeKernel* InProducerKernel, const UPCGSettings* InProducerSettings);
@@ -45,7 +45,7 @@ private:
 
 	TWeakObjectPtr<UPCGDataBinding> DataBinding;
 
-	FPCGDataCollectionDesc TargetDataCollectionDesc;
+	TSharedPtr<const FPCGDataCollectionDesc> TargetDataCollectionDesc;
 
 	/** If data cannot be reused from GPU, will be packed into this buffer prior to upload. */
 	TArray<uint32> PackedDataCollection;

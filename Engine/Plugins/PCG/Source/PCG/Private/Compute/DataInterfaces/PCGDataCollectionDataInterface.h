@@ -99,7 +99,7 @@ public:
 	{
 		// Weak pointer useful for passing back buffer handles. Do not access this directly from the render thread.
 		TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProvider;
-		const FPCGDataCollectionDesc* PinDesc = nullptr;
+		TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
 		EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 		bool bZeroInitialize = false;
 		uint32 ElementCountMultiplier = 0;
@@ -137,7 +137,7 @@ protected:
 
 	using FParameters = FPCGDataCollectionDataInterfaceParameters;
 
-	FPCGDataCollectionDesc PinDesc;
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
 
 	FRDGBufferRef Buffer = nullptr;
 	FRDGBufferUAVRef BufferUAV = nullptr;

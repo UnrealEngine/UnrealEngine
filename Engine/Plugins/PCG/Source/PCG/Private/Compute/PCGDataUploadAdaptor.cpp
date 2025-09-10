@@ -15,17 +15,12 @@
 #include "RenderGraphUtils.h"
 #include "SystemTextures.h"
 
-FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc* InTargetDataCollectionDesc, FName InInputPinLabel)
+FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const TSharedPtr<const FPCGDataCollectionDesc> InTargetDataCollectionDesc, FName InInputPinLabel)
 {
 	check(IsInGameThread());
 	check(InTargetDataCollectionDesc);
 
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(CopyDataDescription);
-
-		// @todo_pcg: Avoid costly copy of data description.
-		TargetDataCollectionDesc = *InTargetDataCollectionDesc;
-	}
+	TargetDataCollectionDesc = InTargetDataCollectionDesc;
 	InputPinLabel = InInputPinLabel;
 	DataBinding = InDataBinding;
 
@@ -76,21 +71,21 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 		}
 	}
 
-	if (UniqueDataCollection && UniqueDataCollection->GetDescription().DataDescs.Num() != NumDataForThisPin)
+	if (UniqueDataCollection && UniqueDataCollection->GetDescription() && UniqueDataCollection->GetDescription()->DataDescs.Num() != NumDataForThisPin)
 	{
 		// We're not using all the data items from the buffer, no reuse for now.
 		// TODO: Support indirection of data items.
 		UniqueDataCollection.Reset();
 	}
 
-	if (UniqueDataCollection)
+	if (UniqueDataCollection && UniqueDataCollection->GetDescription())
 	{
 		ExternalBufferForReuse = UniqueDataCollection->GetBuffer();
 		ExternalBufferSizeBytes = UniqueDataCollection->GetBufferSizeBytes();
 
 		ensureAlways(ExternalBufferMaxStringKeyValue == INDEX_NONE);
 
-		for (const FPCGDataDesc& DataDesc : UniqueDataCollection->GetDescription().DataDescs)
+		for (const FPCGDataDesc& DataDesc : UniqueDataCollection->GetDescription()->DataDescs)
 		{
 			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
 			{
@@ -149,7 +144,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 	}
 	else
 	{
-		const uint64 BufferSize = TargetDataCollectionDesc.ComputePackedSizeBytes();
+		const uint64 BufferSize = TargetDataCollectionDesc->ComputePackedSizeBytes();
 		if (PCGComputeHelpers::IsBufferSizeTooLarge(BufferSize))
 		{
 			return true;
@@ -193,7 +188,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 		PCGComputeHelpers::NotifyCPUToGPUUpload(Binding, InProducerKernel, InProducerSettings);
 #endif
 
-		TargetDataCollectionDesc.PackDataCollection(Binding->InputDataCollection, InputPinLabel, Binding, PackedDataCollection);
+		TargetDataCollectionDesc->PackDataCollection(Binding->InputDataCollection, InputPinLabel, Binding, PackedDataCollection);
 	}
 
 	return true;
@@ -252,9 +247,9 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetBufferToGraphStringKeySRV(FRDGBuilder
 FRDGBufferSRVRef FPCGDataUploadAdaptor::GetDataElementCountsBufferSRV(FRDGBuilder& InGraphBuilder)
 {
 	TArray<uint32> DataElementCounts;
-	DataElementCounts.Reserve(TargetDataCollectionDesc.DataDescs.Num());
+	DataElementCounts.Reserve(TargetDataCollectionDesc->DataDescs.Num());
 
-	for (const FPCGDataDesc& DataDesc : TargetDataCollectionDesc.DataDescs)
+	for (const FPCGDataDesc& DataDesc : TargetDataCollectionDesc->DataDescs)
 	{
 		ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
 		DataElementCounts.Add(DataDesc.GetElementCount().X);

@@ -97,7 +97,7 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	const TArray<FString>& StringTable = InBinding->GetStringTable();
 
-	const FPCGDataCollectionDesc* PinDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PinLabel, bIsInput);
+	const TSharedPtr<const FPCGDataCollectionDesc> PinDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PinLabel, bIsInput);
 
 	if (!ensure(PinDataDesc))
 	{
