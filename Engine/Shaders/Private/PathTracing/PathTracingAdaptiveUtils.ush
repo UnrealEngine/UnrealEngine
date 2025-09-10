@@ -24,10 +24,10 @@ float PerceptualError(float Mean, float StdErr, float Exposure)
 	float d = 0.59f;
 	float e = 0.14f;
 	return StdErr * Exposure * (a * x * (2 * e + d * x) + b * (e - c * x * x)) / Square(x * (c * x + d) + e);
-#elif 0
+#elif 1
 	// Cheap fit to curve above
 	// tonemap(x) = (6*x/(6*x+1))^2
-	return StdErr * Exposure * 72.0 * x / Pow3(6.0 * x + 1.0);
+	return StdErr * Exposure * 72.0 * x * rcp(Pow3(6.0 * x + 1.0));
 #elif 1
 	// Similar curve, but with faster highlight rolloff
 	// tonemap(x) = (1 - exp(-4*x))^2
@@ -78,18 +78,26 @@ float4 SampleVarianceTexture(float2 VarianceUV, int Mip)
 
 float GetAdaptiveSampleFactor(uint2 TexCoord, float Exposure)
 {
-	float2 VarianceUV = float2(TexCoord + 0.5) / float2(VarianceTextureDims.xy);
-	float SampleScaleFactor = 0.0;
-	for (int Mip = 1, NumMips = VarianceTextureDims.z; Mip < NumMips; Mip++)
+	float SampleScaleFactor = 0;
+	for (int Mip = 0, NumMips = VarianceTextureDims.z; Mip < NumMips; Mip++)
 	{
-		float4 Variance = SampleVarianceTexture(VarianceUV, Mip);
-		float NumSamples = Variance.z;
-		float OutVariance = Variance.y - Variance.x * Variance.x;
-		float Lum = Variance.x;
-		float StdErr = sqrt(OutVariance / NumSamples);
-		float RelErr = PerceptualError(Lum, StdErr, Exposure);
-		// project the multiple of how many more samples we will need
-		SampleScaleFactor = max(SampleScaleFactor, (1 + Square(RelErr / AdaptiveSamplingErrorThreshold)) / NumSamples);
+		const int R = 2;
+		for (int dy = -R; dy <= R; dy++)
+		for (int dx = -R; dx <= R; dx++)
+		{
+			int2 Coord = (TexCoord >> Mip) + int2(dx, dy);
+			if (all(uint2(Coord) < uint2(VarianceTextureDims.xy >> Mip)))
+			{
+				float4 Variance = VarianceTexture.Load(int3(Coord, Mip));
+				float NumSamples = Variance.z;
+				float OutVariance = abs(Variance.y - Variance.x * Variance.x);
+				float Lum = Variance.x;
+				float StdErr = sqrt(OutVariance / NumSamples);
+				float RelErr = PerceptualError(Lum, StdErr, Exposure);
+				// project the multiple of how many more samples we will need
+				SampleScaleFactor = max(SampleScaleFactor, (1 + Square(RelErr / AdaptiveSamplingErrorThreshold)) / NumSamples);
+			}
+		}
 	}
 	return SampleScaleFactor;
 }
