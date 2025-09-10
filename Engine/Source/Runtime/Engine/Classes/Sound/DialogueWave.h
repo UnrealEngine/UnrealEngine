@@ -6,11 +6,11 @@
  * Context to sound wave map for spoken dialogue 
  */
 
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Guid.h"
 #include "Sound/DialogueTypes.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/Object.h"
 
 #include "DialogueWave.generated.h"
 
@@ -19,6 +19,8 @@ class UDialogueVoice;
 class USoundBase;
 class USoundWave;
 struct FPropertyChangedChainEvent;
+
+extern ENGINE_API FAutoConsoleVariableRef CVarUseNewSubtitles;
 
 struct FDialogueConstants
 {
