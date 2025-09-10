@@ -54,12 +54,6 @@ struct FMovieSceneConstraintChannel : public FMovieSceneBoolChannel
 	 */
 	CONSTRAINTS_API virtual bool Evaluate(FFrameTime InTime, bool& OutValue) const override;
 
-	/**
-	 * Checks whether this constraint channel is infinite
-	 * @return true if there are no keys and the default value is set to true.
-	 */
-	CONSTRAINTS_API bool IsInfinite() const;
-	
 #if WITH_EDITOR
 	using ExtraLabelFunction = TFunction< FString() >;
 	ExtraLabelFunction ExtraLabel;
@@ -76,7 +70,7 @@ struct TStructOpsTypeTraits<FMovieSceneConstraintChannel> : public TStructOpsTyp
 template<>
 struct TMovieSceneChannelTraits<FMovieSceneConstraintChannel> : TMovieSceneChannelTraitsBase<FMovieSceneConstraintChannel>
 {
-	enum { SupportsDefaults = true };
+	enum { SupportsDefaults = false };
 
 #if WITH_EDITOR
 

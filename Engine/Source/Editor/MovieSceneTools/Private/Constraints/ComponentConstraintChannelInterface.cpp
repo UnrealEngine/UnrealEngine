@@ -56,10 +56,10 @@ UWorld* FComponentConstraintChannelInterface::GetHandleWorld(UTransformableHandl
 bool FComponentConstraintChannelInterface::SmartConstraintKey(
 	UTickableTransformConstraint* InConstraint,
 	const TOptional<bool>& InOptActive,
-	const TRange<FFrameNumber>& InTimeRange,
+	const FFrameNumber& InTime,
 	const TSharedPtr<ISequencer>& InSequencer)
 {
-	if (!IsValid(InConstraint->ChildTRSHandle) || !InConstraint->ChildTRSHandle->IsValid() || !InSequencer.IsValid())
+	if (!IsValid(InConstraint->ChildTRSHandle) || !InConstraint->ChildTRSHandle->IsValid())
 	{
 		return false;
 	}
@@ -73,11 +73,7 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 		return false;
 	}
 
-	// TODO handle range
-	const bool bInfiniteInput = !InTimeRange.HasLowerBound();
-	const TOptional<FFrameNumber> Time = bInfiniteInput ? TOptional<FFrameNumber>() : InTimeRange.GetLowerBoundValue();
-
-	FScopedTransaction Transaction(NSLOCTEXT("Constraints", "KeyConstraintKey", "Key Constraint Key"));
+	FScopedTransaction Transaction(NSLOCTEXT("Constraints", "KeyConstraintaKehy", "Key Constraint Key"));
 	TransformSection->Modify();
 	ConstraintSection->Modify();
 
@@ -94,24 +90,23 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 			Manager->RemoveStaticConstraint(InConstraint);
 		}
 		ConstraintSection->AddConstraintChannel(InConstraint);
-		InSequencer->RecreateCurveEditor();
+		if (InSequencer.IsValid())
+		{
+			InSequencer->RecreateCurveEditor();
+		}
 	}
 
 	// add key if needed
 	if (FConstraintAndActiveChannel* Channel = ConstraintSection->GetConstraintChannel(InConstraint->ConstraintID))
 	{
-		if (bInfiniteInput)
-		{
-			ensure(Channel->ActiveChannel.GetNumKeys() == 0);
-		}
-
-		bool ActiveValueToBeSet = bInfiniteInput;
+		bool ActiveValueToBeSet = false;
 		//add key if we can and make sure the key we are setting is what we want
-		if (bInfiniteInput || (CanAddKey(Channel->ActiveChannel, *Time, ActiveValueToBeSet) && (!InOptActive.IsSet() || InOptActive.GetValue() == ActiveValueToBeSet)))
+		if (CanAddKey(Channel->ActiveChannel, InTime, ActiveValueToBeSet) && (InOptActive.IsSet() == false || InOptActive.GetValue() == ActiveValueToBeSet))
 		{
 			const bool bNeedsCompensation = InConstraint->NeedsCompensation();
 
 			//new for compensation
+
 			TGuardValue<bool> CompensateGuard(FMovieSceneConstraintChannelHelper::bDoNotCompensate, true);
 			TGuardValue<bool> RemoveConstraintGuard(FConstraintsManagerController::bDoNotRemoveConstraint, true);
 
@@ -120,58 +115,26 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 			TArray<FFrameNumber> FramesToCompensate;
 			if (bNeedsCompensation)
 			{
-				FMovieSceneConstraintChannelHelper::GetFramesToCompensate<FMovieSceneDoubleChannel>(Channel->ActiveChannel, ActiveValueToBeSet, Time, Channels, FramesToCompensate);
+				FMovieSceneConstraintChannelHelper::GetFramesToCompensate<FMovieSceneDoubleChannel>(Channel->ActiveChannel, ActiveValueToBeSet, InTime, Channels, FramesToCompensate);
 			}
 			else
 			{
-				if (!bInfiniteInput)
-				{
-					FramesToCompensate.Add(*Time);
-				}
-			}
-
-			const bool bIsActiveByDefault = Channel->ActiveChannel.GetDefault() && *Channel->ActiveChannel.GetDefault();
-			const bool bWasInfinite = bIsActiveByDefault && Channel->ActiveChannel.GetNumKeys() == 0;
-			
-			const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
-			const FFrameTime CurrentTime = InSequencer->GetLocalTime().ConvertTo(TickResolution);
-			
-			// check if the first active key will be added before the current frame
-			// if that's the case then the current frame must be added and the compensation evaluator notified
-			TOptional<FFrameNumber> OptCurrentTime;
-			bool bPropagateRelative = true;
-			if (!bInfiniteInput && !bWasInfinite && !bHadConstraintChannel && ActiveValueToBeSet)
-			{
-				Tie(OptCurrentTime, bPropagateRelative) = IsActiveKeyAddedBeforeCurrentTime(CurrentTime.GetFrame(), *Time, Channels, FramesToCompensate);
+				FramesToCompensate.Add(InTime);
 			}
 
 			FCompensationEvaluator::FEvalParameters EvalParams(InSequencer, FramesToCompensate);
 			EvalParams.bToActive = ActiveValueToBeSet;
-			EvalParams.OptCurrentFrame = OptCurrentTime;
-			EvalParams.bPropagateRelative = bPropagateRelative;
-
-			if (bWasInfinite)
-			{
-				EvalParams.bToActive = false;
-			}
-			else if (bIsActiveByDefault && Time)
+			if (bHadConstraintChannel && ActiveValueToBeSet)
 			{
 				const TMovieSceneChannelData<const bool> ChannelData = Channel->ActiveChannel.GetData();
-				const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
-				const TArrayView<const bool> Values = ChannelData.GetValues();
-				
-				const bool bInfiniteAtLeft = *Time < Times[0] && !Values[0];
-				EvalParams.bInfiniteAtLeft = bInfiniteAtLeft;
-			}
-			
-			if (bHadConstraintChannel && ActiveValueToBeSet && !bWasInfinite)
-			{
-				const TMovieSceneChannelData<const bool> ChannelData = Channel->ActiveChannel.GetData();
-				if (ChannelData.GetTimes().IsEmpty() && !bInfiniteInput)
+				if (ChannelData.GetTimes().IsEmpty())
 				{
 					// this means that the channel already existed but there was no existing key
 					// e.g., when the user deletes keys directly in sequencer without deleting the constraint
-					EvalParams.bKeepCurrent = !FramesToCompensate.IsEmpty() && FramesToCompensate[0] == CurrentTime.GetFrame();
+					const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+					const FFrameTime FrameTime = InSequencer->GetLocalTime().ConvertTo(TickResolution);
+					const FFrameNumber Time = FrameTime.GetFrame();
+					EvalParams.bKeepCurrent = !FramesToCompensate.IsEmpty() && FramesToCompensate[0] == Time;
 				}
 			}
 			
@@ -184,17 +147,17 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 			TArray<FMovieSceneTangentData> Tangents;
 			static constexpr int32 ChannelIndex = 0, NumChannels = 9;
 			
-			if (bNeedsCompensation && !bInfiniteInput)
+			if (bNeedsCompensation)
 			{
-				EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+				EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, InTime, Tangents);
 			}
 
 			const EMovieSceneTransformChannel ChannelsToKey = InConstraint->GetChannelsToKey();
 
 			// add child's transform key at Time-1 to keep animation
-			if (bNeedsCompensation && !bInfiniteInput)
+			if (bNeedsCompensation)
 			{
-				const FFrameNumber TimeMinusOne(*Time - 1);
+				const FFrameNumber TimeMinusOne(InTime - 1);
 
 				TArray<FTransform> TransformMinusOne({ChildLocals[0]} );
 				if (ConstraintSection != TransformSection)
@@ -207,51 +170,32 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 			}
 
 			// add active key
-			if (bInfiniteInput)
-			{
-				constexpr bool bActiveByDefault = true;
-				Channel->ActiveChannel.SetDefault(bActiveByDefault);
-			}
-			else
 			{
 				TMovieSceneChannelData<bool> ChannelData = Channel->ActiveChannel.GetData();
-
-				const TArrayView<const FFrameNumber> FrameNumbers = ChannelData.GetTimes();
-				const bool bRemoveInfinite = bIsActiveByDefault && ActiveValueToBeSet && (FrameNumbers.IsEmpty() || *Time < FrameNumbers[0]); 
-				
-				ChannelData.UpdateOrAddKey(*Time, ActiveValueToBeSet);
-
-				if (bRemoveInfinite)
-				{
-					Channel->ActiveChannel.RemoveDefault();
-				}
+				ChannelData.UpdateOrAddKey(InTime, ActiveValueToBeSet);
 			}
 
 			// compensate
 			{
 				// we need to remove the first transforms as we store NumFrames+1 transforms
-				if (!ChildLocals.IsEmpty())
-				{
-					ChildLocals.RemoveAt(0);
-				}
+				ChildLocals.RemoveAt(0);
 
 				if (ConstraintSection != TransformSection)
 				{
-					RecomposeTransforms(InSequencer, ComponentHandle->Component.Get(), TransformSection, FramesToCompensate, ChildLocals);
+					RecomposeTransforms(InSequencer, ComponentHandle->Component.Get(), TransformSection, FramesToCompensate,ChildLocals);
 				}
 
 				// add keys
 				MovieSceneToolHelpers::AddTransformKeys(TransformSection, FramesToCompensate, ChildLocals, ChannelsToKey);
 
 				// set tangents at Time
-				if (bNeedsCompensation && !bInfiniteInput)
+				if (bNeedsCompensation)
 				{
-					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex,NumChannels, TransformSection, InTime, Tangents);
 				}
 			}
 
-			// cleanup next keys that have the same value as they are useless
-			if (!bInfiniteInput)
+			// cleanup next keys that have the same value as they are useless 
 			{
 				TArray<FFrameNumber> TimesRemoved;
 				CleanDuplicates(Channel->ActiveChannel, TimesRemoved);

@@ -6,9 +6,8 @@
 #include "UObject/ObjectPtr.h"
 #include "MovieSceneSection.h"
 
-#include "MovieSceneConstraintChannelHelper.generated.h"
-
 #define UE_API MOVIESCENETOOLS_API
+
 
 class IMovieSceneConstrainedSection;
 struct ITransformConstraintChannelInterface;
@@ -23,25 +22,6 @@ struct FMovieSceneConstraintChannel;
 struct FFrameNumber;
 struct FConstraintAndActiveChannel;
 enum class EMovieSceneKeyInterpolation : uint8;
-
-UENUM()
-enum class ECreationTime : uint8
-{
-	CurrentFrame,
-	FromStart,
-	Infinite,
-	// FromRange
-};
-
-USTRUCT()
-struct UE_API FSequencerCreationOptions
-{
-	GENERATED_BODY()
-
-	/** Whether to create the constraint at the current frame, at the beginning of the sequence, or infinitely. */
-	UPROPERTY(EditAnywhere, Category=Options)
-	ECreationTime CreationTime = ECreationTime::CurrentFrame;
-};
 
 struct FCompensationEvaluator
 {
@@ -68,9 +48,6 @@ public:
 		const TConstArrayView<const FFrameNumber> Frames;
 		bool bToActive = false;
 		bool bKeepCurrent = false;
-		bool bInfiniteAtLeft = false;
-		TOptional<FFrameNumber> OptCurrentFrame;
-		bool bPropagateRelative = true;
 	};
 	
 	UE_API void ComputeLocalTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
@@ -102,8 +79,7 @@ public:
 
 	static UE_API bool AddConstraintToSequencer(
 		const TSharedPtr<ISequencer>& InSequencer,
-		UTickableTransformConstraint* InConstraint,
-		const FSequencerCreationOptions& InOptions = FSequencerCreationOptions());
+		UTickableTransformConstraint* InConstraint);
 	
 	/** Adds an active key if needed and does the compensation when switching. Will use the optional active and time if set. 
 	Will return true if key is actually set, may not be if the value is the same.*/
@@ -165,9 +141,9 @@ public:
 	static void GetFramesToCompensate(
 		const FMovieSceneConstraintChannel& InActiveChannel,
 		const bool InActiveValueToBeSet,
-		const TOptional<FFrameNumber>& InTime,
+		const FFrameNumber& InTime,
 		const TArrayView<ChannelType*>& InChannels,
-		TArray<FFrameNumber>& OutFrames);
+		TArray<FFrameNumber>& OutFramesAfter);
 
 	/** @todo documentation. */
 	template< typename ChannelType >
@@ -231,14 +207,6 @@ public:
 		const TArray<FFrameNumber>& Frames,
 		const TArray<FTransform>& Transforms);
 
-	/** Checks whether the key to be added is prior to the current frame and updates the frames to be compensated accordingly. */
-	template<typename ChannelType>
-	static TPair<TOptional<FFrameNumber>, bool> IsActiveKeyAddedBeforeCurrentTime(
-		const FFrameNumber& InCurrentTime,
-		const FFrameNumber& InTime,
-		const TArrayView<ChannelType*>& InChannels,
-		TArray<FFrameNumber>& InOutFramesToCompensate);
-	
 	static UE_API bool bDoNotCompensate;
 
 private:
