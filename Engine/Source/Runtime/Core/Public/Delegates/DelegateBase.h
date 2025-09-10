@@ -99,11 +99,9 @@ struct FDelegateAllocation
 
 template <typename ThreadSafetyMode>
 struct TWriteLockedDelegateAllocation;
-struct FPrivateDelegateAllocation;
 
 template <typename ThreadSafetyMode>
 void* operator new(size_t Size, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation);
-void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation);
 
 template <typename ThreadSafetyMode>
 struct TWriteLockedDelegateAllocation
@@ -124,34 +122,12 @@ private:
 };
 
 /**
- * Used for delegate allocations when the underlying allocation is known to be not (yet)
- * visible to other threads so locking is unnecessary. (Mainly when the target is
- * a temporary local variable.)
- */
-struct FPrivateDelegateAllocation
-{
-	UE_NONCOPYABLE(FPrivateDelegateAllocation);
-
-	friend void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation);
-
-	template <typename ThreadSafetyMode>
-	explicit FPrivateDelegateAllocation(TDelegateBase<ThreadSafetyMode>& Delegate)
-		: Allocation(Delegate)
-	{
-	}
-
-private:
-	FDelegateAllocation& Allocation;
-};
-
-/**
  * Base class for unicast delegates.
  */
 template<typename ThreadSafetyMode>
 class TDelegateBase : public TDelegateAccessHandlerBase<ThreadSafetyMode>, private FDelegateAllocation
 {
 	friend struct TWriteLockedDelegateAllocation<ThreadSafetyMode>;
-	friend struct FPrivateDelegateAllocation;
 
 private:
 	using Super = TDelegateAccessHandlerBase<ThreadSafetyMode>;
@@ -438,14 +414,5 @@ UE_FORCEINLINE_HINT void* operator new(size_t Size, const TWriteLockedDelegateAl
 
 template <typename ThreadSafetyMode>
 UE_FORCEINLINE_HINT void operator delete(void*, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation)
-{
-}
-
-UE_FORCEINLINE_HINT void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation)
-{
-	return UE::Core::Private::DelegateAllocate(Size, Allocation.Allocation);
-}
-
-UE_FORCEINLINE_HINT void operator delete(void*, const FPrivateDelegateAllocation& Allocation)
 {
 }
