@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #include "NiagaraSceneComponentSocketUtils.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystemInstance.h"
