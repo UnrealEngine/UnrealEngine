@@ -3,11 +3,14 @@
 #pragma once
 
 #include "ChaosVDModule.h"
+#include "Chaos/Serialization/SerializedDataBuffer.h"
+#include "Containers/SpscQueue.h"
 #include "Containers/StringFwd.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/StoreClient.h"
 
+struct FChaosVDRelayTraceDataMessage;
 enum class EChaosVDLoadRecordedDataMode : uint8;
 class FChaosVDEngine;
 class FChaosVDTraceModule;
@@ -41,6 +44,33 @@ namespace Chaos::VD
 		std::atomic<int32> CurrentProgress = 0;
 		FText NotificationTitle;
 	};
+
+	/** A trace data stream object that listens for data coming from a relay stream
+	 * via CVD's Engine Editor Bridge object */
+	class FRelayDataStream : public UE::Trace::IInDataStream
+	{
+	public:
+		explicit FRelayDataStream(FGuid InRemoteSessionID);
+
+		virtual ~FRelayDataStream() override;
+
+		void EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer);
+		void EnqueueRelayedData(const FChaosVDRelayTraceDataMessage& InTraceDataMessage);
+
+	private:
+		virtual int32 Read(void* Dest, uint32 DestSize) override;
+
+		virtual void Close() override;
+		virtual bool WaitUntilReady() override;
+
+		TSpscQueue<FSerializedDataBuffer> DataQueue;
+		FEvent*	CancelEvent = nullptr;
+		TOptional<FSerializedDataBuffer> CurrentPacket;
+		uint32 CurrentPacketOffset = 0;
+		bool bClosed = false;
+
+		FGuid RemoteSessionID = FGuid();
+	};
 }
 
 /**
@@ -50,6 +80,7 @@ struct FChaosVDTraceSessionDescriptor
 {
 	FString SessionName;
 	uint16 SessionPort = 0;
+	FGuid RemoteSessionID;
 	bool bIsLiveSession = false;
 
 	bool IsValid() const { return !SessionName.IsEmpty(); }
@@ -97,6 +128,14 @@ public:
 	 */
 	FString ConnectToLiveSession_Direct(uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
 
+	/**
+	 * Opens up a relay trace stream and waits for data
+	 * @param RemoteSessionID Session ID to which we want to connect to
+	 * @param ExistingRecordingPtr Ptr to an existing recording instance to append the new CVD data to, if any
+	 * @return Session Name
+	 */
+	FString ConnectToLiveSession_Relay(FGuid RemoteSessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
+
 	/** Returns the path to the local trace store */
 	FString GetLocalTraceStoreDirPath();
 
@@ -137,6 +176,7 @@ private:
 	bool ConnectToLiveSession_Internal(uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr, const FString& InRequestedSessionName, UE::Trace::FStoreClient::FTraceData&& InTraceDataStream);
 
 	TUniquePtr<UE::Trace::IInDataStream> CreateFileDataStream(TUniquePtr<IFileHandle>&& InFileHandle);
+	TUniquePtr<Chaos::VD::FRelayDataStream> CreateRelayDataStream(FGuid RemoteSessionID);
 
 	/** Temporary workaround method to set an existing recording structure in CVD's trace provider before the trace analysis starts
 	 * in the Trace analysis thread.*/

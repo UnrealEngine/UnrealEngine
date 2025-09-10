@@ -6,6 +6,9 @@
 #include "ChaosVDModule.h"
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVDSettingsManager.h"
+#include "Chaos/ChaosVDEngineEditorBridge.h"
+#include "Chaos/ChaosVDTraceRelayTransport.h"
+#include "Chaos/Serialization/SerializedDataBuffer.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/PlatformFileManager.h"
 #include "Modules/ModuleManager.h"
@@ -20,6 +23,15 @@
 
 namespace Chaos::VD
 {
+	namespace CVars
+	{
+		static float SecondsToSleepWaitingForRelayData = 0.1f;
+		static FAutoConsoleVariableRef CVarUseCVDDynamicMeshGenerator(
+			TEXT("p.Chaos.VD.Tool.SecondsToSleepWaitingForRelayData"),
+			SecondsToSleepWaitingForRelayData,
+			TEXT("Time in seconds the trace analysis thread should wait to receive new data from a relay connection"));
+	}
+
 	FAsyncProgressNotification::~FAsyncProgressNotification()
 	{
 		if (NotificationHandle.IsValid())
@@ -81,6 +93,139 @@ namespace Chaos::VD
 		}
 
 		return true;
+	}
+
+	FRelayDataStream::FRelayDataStream(FGuid InRemoteSessionID)
+		: CancelEvent(FPlatformProcess::GetSynchEventFromPool(false)), RemoteSessionID(InRemoteSessionID)
+	{
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
+#else
+		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = nullptr;
+#endif
+		if (ensure(RelayTransportInstance))
+		{
+			RelayTransportInstance->RegisterRelayDataReceiverForSessionID(RemoteSessionID, ITraceDataRelayTransport::FProcessReceivedRelayDataDelegate::CreateRaw(this, &FRelayDataStream::EnqueueRelayedData));
+		}
+	}
+
+	FRelayDataStream::~FRelayDataStream()
+	{
+		FPlatformProcess::ReturnSynchEventToPool(CancelEvent);
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
+#else
+		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = nullptr;
+#endif
+
+		if (RelayTransportInstance)
+		{
+			RelayTransportInstance->UnregisterRelayDataReceiverForSessionID(RemoteSessionID);
+		}
+	}
+
+	void FRelayDataStream::EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer)
+	{
+		FSerializedDataBuffer DataBuffer(MoveTemp(InTraceDataBuffer));
+		DataQueue.Enqueue(MoveTemp(DataBuffer));
+	}
+
+	void FRelayDataStream::EnqueueRelayedData(const FChaosVDRelayTraceDataMessage& InTraceDataMessage)
+	{
+		check(InTraceDataMessage.InstanceId == RemoteSessionID);
+	
+		FChaosVDRelayTraceDataMessage& MutableMessage = const_cast<FChaosVDRelayTraceDataMessage&>(InTraceDataMessage);
+		EnqueueRelayedData(MoveTemp(MutableMessage.DataBuffer));
+	}
+
+	int32 FRelayDataStream::Read(void* Dest, uint32 DestSize)
+	{
+		if (DestSize == 0)
+		{
+			return 0;
+		}
+
+		if (Dest == nullptr)
+		{
+			return 0;
+		}
+
+		if (!ensure(CancelEvent))
+		{
+			return 0;
+		}
+
+		uint8* DestBuffer = static_cast<uint8*>(Dest);
+		uint32 BytesCopied = 0;
+
+		// We need to wait for some data to be queued. Returning 
+		// zero bytes read is interpreted as eof.
+		while (!CancelEvent->Wait(0, true))
+		{
+			if (!CurrentPacket)
+			{
+				CurrentPacket = DataQueue.Dequeue();
+				CurrentPacketOffset = 0;
+			}
+
+			// Consume as many queued packets as possible and copy into
+			// the destination buffer
+			while (CurrentPacket && BytesCopied < DestSize)
+			{
+				const TArray<uint8>& SrcBuffer = CurrentPacket->GetDataAsByteArrayRef();
+				if (SrcBuffer.IsEmpty())
+				{
+					// We should never get an empty packet. From this point on we can't trust the integrity of the data
+					// so we need to close the stream
+					Close();
+					break;
+				}
+
+				const uint32 ReceivedBufferSize = static_cast<uint32>(SrcBuffer.Num());
+
+				// Copy as much of the current buffer as possible into the remaining space 
+				// in the destination buffer
+				uint32 BytesToCopy = FMath::Min(ReceivedBufferSize - CurrentPacketOffset, DestSize - BytesCopied);
+				FMemory::Memcpy(&DestBuffer[BytesCopied], SrcBuffer.GetData() + CurrentPacketOffset, BytesToCopy);
+				BytesCopied += BytesToCopy;
+				CurrentPacketOffset += BytesToCopy;
+
+				if (CurrentPacketOffset == ReceivedBufferSize)
+				{
+					// Current packet buffer has been fully copied, goto next
+					CurrentPacket = DataQueue.Dequeue();
+					CurrentPacketOffset = 0;
+				}
+			}
+
+			// If at least some bytes have been written return those. Otherwise, 
+			// we'll sleep and wait for some data to arrive.
+			if (BytesCopied > 0)
+			{
+				break;
+			}
+
+			FPlatformProcess::Sleep(CVars::SecondsToSleepWaitingForRelayData);
+		}
+
+		return BytesCopied;
+	}
+
+	void FRelayDataStream::Close()
+	{
+		if (CancelEvent)
+		{
+			CancelEvent->Trigger();
+		}
+
+		bClosed = true;
+	}
+
+	bool FRelayDataStream::WaitUntilReady()
+	{		
+		return DataQueue.Peek() != nullptr; 
 	}
 }
 
@@ -277,6 +422,13 @@ TUniquePtr<UE::Trace::IInDataStream> FChaosVDTraceManager::CreateFileDataStream(
 	return DataStream;
 }
 
+TUniquePtr<Chaos::VD::FRelayDataStream> FChaosVDTraceManager::CreateRelayDataStream(FGuid RemoteSessionID)
+{
+	TUniquePtr<Chaos::VD::FRelayDataStream> NewDataStream = MakeUnique<Chaos::VD::FRelayDataStream>(RemoteSessionID);
+	
+	return MoveTemp(NewDataStream);
+}
+
 void FChaosVDTraceManager::SetPendingExternalRecordingToProcess(const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
 {
 	TWeakPtr<FChaosVDRecording>& PendingRecording = FChaosVDTraceManagerThreadContext::Get().PendingExternalRecordingWeakPtr;
@@ -399,6 +551,23 @@ FString FChaosVDTraceManager::ConnectToLiveSession_Direct(uint16& OutSessionPort
 	else
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed start trace analysis with direct trace stream socket | [%s]"), __func__, *DirectSessionName);
+		return FString();
+	}
+}
+
+FString FChaosVDTraceManager::ConnectToLiveSession_Relay(FGuid RemoteSessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
+{
+	FString RelaySessionName = FString::Printf(TEXT("RelaySession[%s]"), *RemoteSessionID.ToString());
+
+	TUniquePtr<Chaos::VD::FRelayDataStream> RelayDataStream = CreateRelayDataStream(RemoteSessionID);
+
+	if (ConnectToLiveSession_Internal(~0u, ExistingRecordingPtr, RelaySessionName, MoveTemp(RelayDataStream)))
+	{
+		return RelaySessionName;
+	}
+	else
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed start trace analysis with relay trace stream | [%s]"), __func__, *RelaySessionName);
 		return FString();
 	}
 }

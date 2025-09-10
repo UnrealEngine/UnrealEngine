@@ -3,6 +3,11 @@
 #pragma once
 #include "Chaos/ChaosVDRemoteSessionsManager.h"
 
+namespace Chaos::VD
+{
+	class ITraceDataRelayTransport;
+}
+
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
 #include "Chaos/ParticleHandleFwd.h"
@@ -10,8 +15,9 @@
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/Platform.h"
 
-class UBodySetup;
 class IPhysicsProxyBase;
+class UBodySetup;
+class UChaosVDTraceDataChannel;
 class UGameInstance;
 
 namespace Chaos
@@ -51,6 +57,21 @@ public:
 
 	using FChaosVDDataDataChannel = Chaos::VisualDebugger::FChaosVDOptionalDataChannel;
 
+	TSharedPtr<Chaos::VD::ITraceDataRelayTransport> GetRelayTransportInstance()
+	{
+		return RelayTraceDataTransportInstance;
+	}
+
+	bool IsInitialized() const
+	{
+		return bIsInitialized;
+	}
+
+	FSimpleMulticastDelegate& OnEngineEditorBridgeInitialized()
+	{
+		return EngineEditorBridgeInitializedDelegate;
+	}
+
 private:
 	bool AddOnScreenRecordingMessage(float DummyDeltaTime = 0.1f);
 	void RemoveOnScreenRecordingMessage();
@@ -67,6 +88,7 @@ private:
 	bool BroadcastSessionStatus(float DeltaTime);
 
 	static FChaosVDParticleMetadata GenerateParticleMetadata(const IPhysicsProxyBase* ParticleProxy, const Chaos::FGeometryParticleHandle* ParticleHandle);
+	void InitializeTraceRelayInstance();
 
 	FDelegateHandle RecordingStartedHandle;
 	FDelegateHandle PostRecordingStartedHandle;
@@ -78,10 +100,16 @@ private:
 	FDelegateHandle PIEStartedHandle;
 #endif
 
+	TSharedPtr<Chaos::VD::ITraceDataRelayTransport> RelayTraceDataTransportInstance;
+
 	TSharedRef<FChaosVDRemoteSessionsManager> RemoteSessionsManager;
 	
 	FTSTicker::FDelegateHandle RecordingStatusUpdateHandle;
 	FTSTicker::FDelegateHandle DeferredShowMessageOnScreenHandle;
+
+	FSimpleMulticastDelegate EngineEditorBridgeInitializedDelegate;
+
+	bool bIsInitialized = false;
 };
 #else
 
@@ -91,6 +119,11 @@ public:
 	CHAOSSOLVERENGINE_API static FChaosVDEngineEditorBridge& Get();
 	
 	TSharedPtr<FChaosVDRemoteSessionsManager> GetRemoteSessionsManager()
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<Chaos::VD::ITraceDataRelayTransport> GetRelayTransportInstance()
 	{
 		return nullptr;
 	}

@@ -744,12 +744,20 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
 	if (!RemoteSessionManager)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Session Manager is not available"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Session Manager is not available"), __func__);
 		return;
 	}
 
 	if (bIsRecording)
 	{
+		const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin();
+		if (!ensure(MainTabSharedPtr))
+		{
+			// This should not be possible, but if we don't have a valid tab instance it will not be possible to properly handle any start recording attempt
+			UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Main Tab instance is not available"), __func__);
+			return;
+		}
+
 		TArray<FString, TInlineAllocator<1>> RecordingArgs;
 
 		int32 RemainingRetries = 4;
@@ -807,18 +815,12 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 
 			if (RecordingParams.TransportMode == EChaosVDTransportMode::Memory)
 			{
-				// Using the memory transport or direct trace 
-				const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin();
-				if (!MainTabSharedPtr)
-				{
-					return;
-				}
-
 				// Memory Tracing mode requires opening a trace session in the editor side first before starting the recording
 				// so targets have something to connect to (Usually targets connect to a running trace server)
 				if (!MainTabSharedPtr->ConnectToLiveSession_Direct(CurrentLoadingMode))
 				{
 					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to live session using direct trace mode"), __func__);
+					RecordingAttemptFailedCallback();
 					return;
 				}
 
@@ -826,6 +828,19 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 				const FChaosVDTraceSessionDescriptor& SessionDesc = MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Last();
 
 				RecordingParams.Target.Appendf(TEXT(":%u"), SessionDesc.SessionPort);
+
+				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
+			}
+			else if (RecordingParams.TransportMode == EChaosVDTransportMode::Relay)
+			{
+				// Relay Tracing mode requires opening a trace session in the editor side first before starting the recording
+				// so targets have something to connect to (Usually targets connect to a running trace server)
+				if (!MainTabSharedPtr->ConnectToLiveSession_Relay(SessionInfoRef->InstanceId, CurrentLoadingMode))
+				{
+					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to live session using relay trace mode"), __func__);
+					RecordingAttemptFailedCallback();
+					return;
+				}
 
 				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
 			}
