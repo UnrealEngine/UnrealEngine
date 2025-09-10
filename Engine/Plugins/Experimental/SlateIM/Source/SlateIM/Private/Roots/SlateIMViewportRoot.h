@@ -8,6 +8,7 @@
 #include "Widgets/Layout/SConstraintCanvas.h"
 
 class SImWrapper;
+class SScaleBox;
 
 namespace SlateIM
 {
@@ -49,6 +50,7 @@ public:
 #endif
 
 private:
+	TSharedPtr<SScaleBox> ScaleBox;
 	TSharedPtr<SImWrapper> Wrapper;
 	TSharedPtr<SWidget> ViewportRoot;
 	SConstraintCanvas::FSlot* Slot = nullptr;

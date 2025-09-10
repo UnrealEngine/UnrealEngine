@@ -69,6 +69,9 @@ namespace SlateIM
 
 		/** The ZOrder of the SlateIM widget in the viewport */
 		int32 ZOrder = 10000;
+
+		/** Global scale to apply within the viewport */
+		float Scale = 1.f;
 	};
 #endif // WITH_EDITOR || WITH_ENGINE
 

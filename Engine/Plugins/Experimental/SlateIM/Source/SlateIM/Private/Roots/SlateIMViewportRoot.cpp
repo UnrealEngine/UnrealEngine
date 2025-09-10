@@ -11,6 +11,7 @@
 #include "SlateIM.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SImWrapper.h"
 
 FSlateIMViewportRoot::FSlateIMViewportRoot(UGameViewportClient* InGameViewport)
@@ -86,7 +87,12 @@ void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& La
 			.Alignment(Layout.Alignment)
 			.Expose(Slot)
 			[
-				SAssignNew(Wrapper, SImWrapper)	
+				SAssignNew(ScaleBox, SScaleBox)
+				.Stretch(EStretch::UserSpecified)
+				.UserSpecifiedScale(Layout.Scale)
+				[
+					SAssignNew(Wrapper, SImWrapper)	
+				]
 			];
 		
 #if WITH_EDITOR
@@ -112,6 +118,7 @@ void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& La
 	{
 		Slot->SetAnchors(Layout.Anchors);
 		Slot->SetAlignment(Layout.Alignment);
+		ScaleBox->SetUserSpecifiedScale(Layout.Scale);
 	}
 	
 	if (Layout.Size.IsSet())
