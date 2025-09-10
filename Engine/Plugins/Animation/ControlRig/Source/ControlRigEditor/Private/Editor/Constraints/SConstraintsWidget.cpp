@@ -3,6 +3,7 @@
 #include "SConstraintsWidget.h"
 
 #include "ActorPickerMode.h"
+#include "ConstraintCreationOptions.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "ConstraintsActor.h"
 #include "ControlRigEditorStyle.h"
@@ -280,11 +281,8 @@ namespace UE::Private
 
 					if (WeakSequencer.IsValid())
 					{
-						if (bUseDefault)
-						{
-							Constraint->Evaluate();
-						}
-						FControlRigParameterTrackEditor::AddConstraintToSequencer(WeakSequencer.Pin(), Constraint);
+						const UConstraintCreationOptions* Options = bUseDefault ? GetDefault<UConstraintCreationOptions>() : nullptr;
+						FControlRigParameterTrackEditor::AddConstraintToSequencer(WeakSequencer.Pin(), Constraint, Options);
 					}
 					else
 					{
@@ -433,6 +431,7 @@ TSharedRef<SWidget> SConstraintMenuEntry::GenerateConstraintDefaultWidget()
 		DetailsViewArgs.bShowModifiedPropertiesOption = false;
 		DetailsViewArgs.ColumnWidth = 0.45f;
 		DetailsViewArgs.NotifyHook = this;
+		DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
 	}
 	
 	TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
@@ -464,11 +463,23 @@ TSharedRef<SWidget> SConstraintMenuEntry::GenerateConstraintDefaultWidget()
 				}
 			}
 
+			static const FName SequencerOptionsPropName = GET_MEMBER_NAME_CHECKED(UConstraintCreationOptions, SequencerOptions);
+			if (PropertyName == SequencerOptionsPropName)
+			{
+				TWeakPtr<ISequencer> WeakSequencer = UE::Private::GetSequencerChecked();
+				return UE::Private::GetSequencerChecked().IsValid();
+			}
+				
 			return true;
 		});
 	DetailsView->SetIsPropertyVisibleDelegate(PropertyVisibility);
-		
-	DetailsView->SetObject(ConfigurableConstraint);
+	
+	TArray<UObject*> Objects(
+	{
+		ConfigurableConstraint,
+		GetMutableDefault<UConstraintCreationOptions>()
+	});
+	DetailsView->SetObjects(Objects);
 
 	return SNew(SBorder)
 		.Visibility(EVisibility::Visible)
@@ -1884,8 +1895,14 @@ TSharedPtr<SWidget> SConstraintsEditionWidget::CreateContextMenu()
 	FIsPropertyVisible PropertyVisibility = FIsPropertyVisible::CreateLambda(
 		[bIsLookAtConstraint](const FPropertyAndParent& InPropertyAndParent)
 		{
+			const FName PropertyName = InPropertyAndParent.Property.GetFName();
+				
 			if (!bIsLookAtConstraint)
 			{
+				if (PropertyName == GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bUseCurrentOffset))
+				{
+					return false;
+				}
 				return true;
 			}
 
@@ -1893,7 +1910,6 @@ TSharedPtr<SWidget> SConstraintsEditionWidget::CreateContextMenu()
 			static const FName MaintainOffsetPropName = GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bMaintainOffset);
 			static const FName DynamicOffsetPropName = GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bDynamicOffset);
 						
-			const FName PropertyName = InPropertyAndParent.Property.GetFName();
 			if (PropertyName == MaintainOffsetPropName || PropertyName == DynamicOffsetPropName)
 			{
 				return false;
@@ -1962,18 +1978,15 @@ TSharedPtr<SWidget> SConstraintsEditionWidget::CreateContextMenu()
 			FText::Format(LOCTEXT("BakeConstraintDoItTooltip", "Bake {0} transforms."), ConstraintLabel),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([this, Constraint, World]()
+			{
+				const TSharedPtr<ISequencer>& Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+				UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint);
+				if (TransformConstraint && Sequencer)
 				{
-					if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint))
-					{
-						if (!WeakSequencer.IsValid())
-						{
-							return;
-						}
-						FScopedTransaction Transaction(LOCTEXT("BakeConstraint", "Bake Constraint"));
-						FConstraintBaker::Bake(World, TransformConstraint, WeakSequencer.Pin(), TOptional< FBakingAnimationKeySettings>(), TOptional<TArray<FFrameNumber>>());
-
-					}
-				})),
+					FScopedTransaction Transaction(LOCTEXT("BakeConstraint", "Bake Constraint"));
+					FConstraintBaker::Bake(World, TransformConstraint, WeakSequencer.Pin(), TOptional< FBakingAnimationKeySettings>(), TOptional<TArray<FFrameNumber>>());
+				}
+			})),
 			NAME_None,
 			EUserInterfaceActionType::Button);
 		}
