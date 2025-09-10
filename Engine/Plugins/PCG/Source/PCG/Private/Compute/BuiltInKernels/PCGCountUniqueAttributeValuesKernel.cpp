@@ -4,10 +4,12 @@
 
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "PCGParamData.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/DataInterfaces/BuiltInKernels/PCGCountUniqueAttributeValuesDataInterface.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
@@ -119,9 +121,21 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 		const int32 ElementCount = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
 
 		// Base data description object, copied N times below to populate the final description.
-		FPCGDataDesc CountDataDesc(EPCGDataType::Param, ElementCount);
-		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
-		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
+		FPCGDataDesc CountDataDesc;
+		
+		if (bOutputRawBuffer)
+		{
+			CountDataDesc = FPCGDataDesc(FPCGDataTypeInfoRawBuffer::AsId(), ElementCount * 2);
+		}
+		else
+		{
+			CountDataDesc = FPCGDataDesc(EPCGDataType::Param, ElementCount);
+			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
+			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
+		}
+
+		// Raw buffer output not supported for multiple data currently.
+		ensure(!bEmitPerDataCounts || !bOutputRawBuffer);
 
 		if (bEmitPerDataCounts)
 		{
@@ -175,14 +189,30 @@ bool UPCGCountUniqueAttributeValuesKernel::DoesOutputPinRequireZeroInitializatio
 }
 
 #if WITH_EDITOR
+FString UPCGCountUniqueAttributeValuesKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
+{
+	FString SourceFile;
+	ensure(LoadShaderSourceFile(GetSourceFilePath(), EShaderPlatform::SP_PCD3D_SM5, &SourceFile, nullptr));
+	
+	TMap<FString, FStringFormatArg> TemplateArgs =
+	{
+		{ TEXT("RawDataOutputEnabled"), bOutputRawBuffer ? TEXT("1") : TEXT("0") },
+	};
+
+	SourceFile = FString::Format(*SourceFile, TemplateArgs);
+
+	return SourceFile;
+}
+
 void UPCGCountUniqueAttributeValuesKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
 {
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
 	TObjectPtr<UPCGCountUniqueAttributeValuesDataInterface> KernelDI = InOutContext.NewObject_AnyThread<UPCGCountUniqueAttributeValuesDataInterface>(InObjectOuter);
 	KernelDI->ProducerKernel = this;
-	KernelDI->AttributeToCountName = AttributeName;
-	KernelDI->bEmitPerDataCounts = bEmitPerDataCounts;
+	KernelDI->SetAttributeToCountName(AttributeName);
+	KernelDI->SetEmitPerDataCounts(bEmitPerDataCounts);
+	KernelDI->SetOutputRawBuffer(bOutputRawBuffer);
 
 	OutDataInterfaces.Add(KernelDI);
 }
@@ -191,8 +221,11 @@ void UPCGCountUniqueAttributeValuesKernel::CreateAdditionalInputDataInterfaces(F
 void UPCGCountUniqueAttributeValuesKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
 	// Register the attribute this node creates.
-	OutKeys.AddUnique(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int));
-	OutKeys.AddUnique(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int));
+	if (!bOutputRawBuffer)
+	{
+		OutKeys.AddUnique(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int));
+		OutKeys.AddUnique(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int));
+	}
 }
 
 void UPCGCountUniqueAttributeValuesKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
@@ -203,7 +236,7 @@ void UPCGCountUniqueAttributeValuesKernel::GetInputPins(TArray<FPCGPinProperties
 void UPCGCountUniqueAttributeValuesKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
 {
 	// Attribute set with a value count attribute, element count equal to number of unique values of the counted attribute.
-	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
+	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, bOutputRawBuffer ? FPCGDataTypeInfoRawBuffer::AsId() : FPCGDataTypeInfoParam::AsId());
 }
 
 #undef LOCTEXT_NAMESPACE

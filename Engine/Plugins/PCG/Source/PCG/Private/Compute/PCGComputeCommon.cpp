@@ -11,8 +11,10 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
 #include "Compute/DataInterfaces/PCGLandscapeDataInterface.h"
+#include "Compute/DataInterfaces/PCGRawBufferDataInterface.h"
 #include "Compute/DataInterfaces/PCGStaticMeshDataInterface.h"
 #include "Compute/DataInterfaces/PCGTextureDataInterface.h"
 #include "Compute/DataInterfaces/PCGVirtualTextureDataInterface.h"
@@ -32,15 +34,18 @@ namespace PCGComputeConstants
 	/** PCG data types supported in GPU node inputs. */
 	inline const FPCGDataTypeIdentifier& GetAllowedInputTypes()
 	{
-		static FPCGDataTypeIdentifier Result{
+		static FPCGDataTypeIdentifier Result = FPCGDataTypeIdentifier::Construct(
 			EPCGDataType::Point
-			| EPCGDataType::Param
-			| EPCGDataType::Landscape
-			| EPCGDataType::BaseTexture
-			| EPCGDataType::VirtualTexture
-			| EPCGDataType::Resource
-			| EPCGDataType::ProxyForGPU
-		};
+			, EPCGDataType::Param
+			, EPCGDataType::Landscape
+			, EPCGDataType::Param
+			, EPCGDataType::Landscape
+			, EPCGDataType::BaseTexture
+			, EPCGDataType::VirtualTexture
+			, EPCGDataType::Resource
+			, EPCGDataType::ProxyForGPU
+			, FPCGDataTypeInfoRawBuffer::AsId()
+		);
 
 		return Result;
 	}
@@ -48,13 +53,21 @@ namespace PCGComputeConstants
 	/** PCG data types supported in GPU node outputs. */
 	inline const FPCGDataTypeIdentifier& GetAllowedOutputTypes()
 	{
-		static FPCGDataTypeIdentifier Result{ EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU | EPCGDataType::BaseTexture };
+		static FPCGDataTypeIdentifier Result = FPCGDataTypeIdentifier::Construct(
+			EPCGDataType::Point
+			, EPCGDataType::Param
+			, EPCGDataType::ProxyForGPU
+			, EPCGDataType::BaseTexture
+			, FPCGDataTypeInfoRawBuffer::AsId()
+		);
+
 		return Result;
 	}
 
 	/** PCG data types supported in GPU data collections. */
 	inline const FPCGDataTypeIdentifier& GetAllowedDataCollectionTypes()
 	{
+		// Intentionally excludes raw buffer data which cannot be mixed with other data types like point.
 		static FPCGDataTypeIdentifier Result{ EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU };
 		return Result;
 	}
@@ -91,6 +104,10 @@ namespace PCGComputeHelpers
 			const FIntPoint TextureSize = TextureData->GetTextureSize();
 			ElementCount.X = TextureSize.X;
 			ElementCount.Y = TextureSize.Y;
+		}
+		else if (const UPCGRawBufferData* RawBufferData = Cast<UPCGRawBufferData>(InData))
+		{
+			ElementCount.X = RawBufferData->GetNumUint32s();
 		}
 
 		return ElementCount;
@@ -232,7 +249,7 @@ namespace PCGComputeHelpers
 
 		UPCGComputeDataInterface* DataInterface = nullptr;
 
-		if (PinProperties.AllowedTypes == EPCGDataType::Point || PinProperties.AllowedTypes == EPCGDataType::Param)
+		if (PCGComputeHelpers::IsTypeAllowedInDataCollection(PinProperties.AllowedTypes))
 		{
 			UPCGDataCollectionDataInterface* DataInterfacePCGData = Context.NewObject_AnyThread<UPCGDataCollectionDataInterface>(InParams.ObjectOuter);
 
@@ -265,6 +282,17 @@ namespace PCGComputeHelpers
 		else if (PinProperties.AllowedTypes == EPCGDataType::StaticMeshResource)
 		{
 			DataInterface = Context.NewObject_AnyThread<UPCGStaticMeshDataInterface>(InParams.ObjectOuter);
+		}
+		else if (PinProperties.AllowedTypes == FPCGDataTypeInfoRawBuffer::AsId())
+		{
+			UPCGRawBufferDataInterface* DataInterfaceRawBuffer = Context.NewObject_AnyThread<UPCGRawBufferDataInterface>(InParams.ObjectOuter);
+
+			DataInterfaceRawBuffer->SetRequiresExport(InParams.bRequiresExport);
+			DataInterfaceRawBuffer->SetRequiresZeroInitialization(InParams.ProducerKernel && InParams.ProducerKernel->DoesOutputPinRequireZeroInitialization(PinProperties.Label));
+
+			// todo_pcg: We should support SetElementCountMultiplier also.
+
+			DataInterface = DataInterfaceRawBuffer;
 		}
 		else
 		{
