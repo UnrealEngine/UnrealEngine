@@ -1818,19 +1818,36 @@ class FDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWNumFramesAccumulated)
 	END_SHADER_PARAMETER_STRUCT()
 
+	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
+	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
 	class FValidHistory : SHADER_PERMUTATION_BOOL("VALID_HISTORY");
 	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FInputType, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY, FValidHistory, FInputType, FDebugMode>;
 
 	static int32 GetGroupSize()
 	{
 		return 8;
 	}
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
+		{
+			PermutationVector.Set<FDownsampleFactorX>(2);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -3614,9 +3631,13 @@ void FMegaLightsViewContext::ResolveLighting(
 			PassParameters->RWNumFramesAccumulated = GraphBuilder.CreateUAV(NumFramesAccumulated);
 
 			FDenoiserTemporalCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorX>(DownsampleFactor.X);
+			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorY>(DownsampleFactor.Y);
 			PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(DiffuseLightingHistory && SceneDepthHistory && SceneNormalAndShadingHistory && bTemporal);
 			PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug);
 			PermutationVector.Set<FDenoiserTemporalCS::FInputType>(uint32(InputType));
+			PermutationVector = FDenoiserTemporalCS::RemapPermutation(PermutationVector);
+
 			auto ComputeShader = View.ShaderMap->GetShader<FDenoiserTemporalCS>(PermutationVector);
 
 			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FDenoiserTemporalCS::GetGroupSize());

@@ -55,9 +55,11 @@ struct FNeighborhood
 	float3 Extent;
 };
 
+// Downsampled lighting neighborhood
 #define SHARED_TILE_BORDER 2
-#define SHARED_TILE_SIZE (8 + 2 * SHARED_TILE_BORDER)
-groupshared uint3 SharedResolvedLightingYCoCg[SHARED_TILE_SIZE][SHARED_TILE_SIZE];
+#define SHARED_TILE_SIZE_X (8 / DOWNSAMPLE_FACTOR_X + 2 * SHARED_TILE_BORDER)
+#define SHARED_TILE_SIZE_Y (8 / DOWNSAMPLE_FACTOR_Y + 2 * SHARED_TILE_BORDER)
+groupshared uint3 SharedResolvedLightingYCoCg[SHARED_TILE_SIZE_X][SHARED_TILE_SIZE_Y];
 
 uint3 PackDiffuseAndSpecular(float3 Diffuse, float3 Specular)
 {
@@ -100,6 +102,9 @@ void GetNeighborhood(uint2 LocalCoord, float3 DiffuseCenterSample, float3 Specul
 	half3 SpecularSampleSum = SpecularCenterSample;
 	half3 SpecularSampleSqSum = Pow2(SpecularCenterSample);
 
+	// Compute based on the downsampled coords in order to skip interpolated/upsampled values, as they don't really add any extra information
+	LocalCoord = LocalCoord / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
+
 	const int KernelSize = 2;
 	for (int NeigborOffsetY = -KernelSize; NeigborOffsetY <= KernelSize; ++NeigborOffsetY)
 	{
@@ -109,7 +114,7 @@ void GetNeighborhood(uint2 LocalCoord, float3 DiffuseCenterSample, float3 Specul
 			const bool bCorner = abs(NeigborOffsetX) == KernelSize && abs(NeigborOffsetY) == KernelSize;
 
 			// Skip center as it's already accounted for
-			// Also optimize it a bit by skipping corners
+			// Also optimize it a bit by skipping corners as it doesn't affect visuals much
 			if (!bCenter && !bCorner)
 			{
 				uint3 PackedLighting = SharedResolvedLightingYCoCg[SHARED_TILE_BORDER + LocalCoord.x + NeigborOffsetX][SHARED_TILE_BORDER + LocalCoord.y + NeigborOffsetY];
@@ -174,17 +179,18 @@ void DenoiserTemporalCS(
 	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.55));
 
 	// Load resolved diffuse and specular neighborhood into shared memory
-	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE; SharedCoordY += THREADGROUP_SIZE)
+	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y; SharedCoordY += THREADGROUP_SIZE)
 	{
-		for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE; SharedCoordX += THREADGROUP_SIZE)
+		for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X; SharedCoordX += THREADGROUP_SIZE)
 		{
-			int2 ResolvedCoord = GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
+			int2 DownsampledResolveCoord = (GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy) / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
+			int2 ResolvedCoord = DownsampledScreenCoordToScreenCoord(DownsampledResolveCoord);
 			
 			float3 ResolvedDiffuseYCoCg = INVALID_LIGHTING;
 			float3 ResolvedSpecularYCoCg = INVALID_LIGHTING;
 
 			// Skip corners as they will be also skiped in GetNeighborhood()
-			const bool bCorner = (SharedCoordX == 0 || SharedCoordX + 1 == SHARED_TILE_SIZE) && (SharedCoordY == 0 || SharedCoordY + 1 == SHARED_TILE_SIZE);
+			const bool bCorner = (SharedCoordX == 0 || SharedCoordX + 1 == SHARED_TILE_SIZE_X) && (SharedCoordY == 0 || SharedCoordY + 1 == SHARED_TILE_SIZE_Y);
 			if (!bCorner && all(ResolvedCoord.xy >= View.ViewRectMinAndSize.xy) && all(ResolvedCoord.xy < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 			{
 				float3 DiffuseSample = ResolvedDiffuseLighting[ResolvedCoord].xyz;
@@ -219,9 +225,16 @@ void DenoiserTemporalCS(
 		const float DeviceZ = ConvertToDeviceZ(Material.Depth);
 		#endif
 
+#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
+		// We can load directly from LDS when downsampling is disabled
 		uint3 PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
 		float3 DiffuseLighting = UnpackDiffuse(PackedLighting);
 		float3 SpecularLighting = UnpackSpecular(PackedLighting);
+#else
+		float3 DiffuseLighting = LumenRGBToYCoCgSafe(ResolvedDiffuseLighting[ScreenCoord].xyz);
+		float3 SpecularLighting = LumenRGBToYCoCgSafe(ResolvedSpecularLighting[ScreenCoord].xyz);
+#endif
+
 		bool bLightingValid = IsLightingValid(DiffuseLighting);
 		float2 DiffuseMoments = 0.0f;
 		float2 SpecularMoments = 0.0f;
