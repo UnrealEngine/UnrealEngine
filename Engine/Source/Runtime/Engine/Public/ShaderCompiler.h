@@ -1214,6 +1214,11 @@ public:
 		bAllowForIncompleteShaderMaps = toggle;
 	}
 
+	bool AllowForIncompleteShaderMaps() const
+	{
+		return bAllowForIncompleteShaderMaps;
+	}
+
 	ENGINE_API bool IsCompilingShaderMap(uint32 Id);
 
 	/** Prepares a job of the given type for compilation.  If a job with the given Id/Key already exists, it will attempt to adjust to the higher priority if possible, and nullptr will be returned.

@@ -6266,7 +6266,7 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 		FString OriginalMaterialName;
 	};
 	TMap<UMaterialInterface*, FShadersToCompile> CoalescedShadersToCompile;
-
+	
 	TSet<FString> MaterialsFailingToLoad;
 	for (const FODSCRequestPayload& payload : ShadersToRecompile)
 	{
@@ -6359,6 +6359,9 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 	// This is code that should be run on the cooker so shouldn't be a big deal.
 	FlushRenderingCommands();
 
+	int32 NumShaders = 0;
+	int32 NumShaderPipelines = 0;
+	int32 NumShaderMaps = 0;
 	for (TMap<FString, TArray<FMaterialResource*> >::TIterator It(CompilingResources); It; ++It)
 	{
 		TArray<FMaterialResource*>& ResourceArray = It.Value();
@@ -6367,9 +6370,20 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 		for (int32 Index = 0; Index < ResourceArray.Num(); Index++)
 		{
 			FMaterialResource* CurrentResource = ResourceArray[Index];
-			OutShaderMapArray.Add(CurrentResource->GetGameThreadShaderMap());
+			FMaterialShaderMap* MaterialShaderMap = CurrentResource->GetGameThreadShaderMap();
+			OutShaderMapArray.Add(MaterialShaderMap);
+
+			int32 ThisMaterialNumShaders = 0;
+			int32 ThisMaterialNumShaderPipelines = 0;
+			MaterialShaderMap->CountNumShaders(ThisMaterialNumShaders, ThisMaterialNumShaderPipelines);
+
+			NumShaders += ThisMaterialNumShaders;
+			NumShaderPipelines += ThisMaterialNumShaderPipelines;
+			++NumShaderMaps;
 		}
 	}
+
+	UE_LOG(LogShaders, Display, TEXT("Sending %d shaders, %d pipelines for %d shader maps"), NumShaders, NumShaderPipelines, NumShaderMaps);
 
 	// Report errors last to ensure visibility: some messages may have been output during shader compilation
 	for (FString& MaterialFailingToLoad : MaterialsFailingToLoad)

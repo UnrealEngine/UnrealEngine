@@ -363,6 +363,11 @@ void RecompileShadersForRemote(
 	{
 		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>> CompiledShaderMaps;
 		{
+			if (!GShaderCompilingManager->AllowForIncompleteShaderMaps())
+			{
+				UE_LOG(LogShaders, Warning, TEXT("AllowForIncompleteShaderMaps is not set to true, ODSC shaders will most likely not be recompiled"));
+			}
+
 			// UMaterial::CompileODSCMaterialsForRemoteRecompile will call LoadObjects on the material names but doesn't keep them around. Add a GC guard to ensure we can still get them
 			// before they get unloaded, so that the whole chain UMaterial->FMaterial->FMaterialShaderMap is kept intact, and we can merge the next batch of ODSC requests
 			FGCScopeGuard NoGCScopeGuard;
