@@ -327,8 +327,8 @@ float3 ACESOutputTransform(
 	const float3x3 WCS_2_AP0,
 	float PeakLuminance,
 	Texture2D<float> ReachTable,
-    Texture2D<float3> GamutTable,
-    Texture2D<float> GammaTable,
+	Texture2D<float> GamutTable,
+	Texture2D<float> GammaTable,
 	const bool bApplyWhiteLimiting = true
 )
 {
@@ -365,8 +365,8 @@ float3 ACESInvOutputTransform(
 	const float3x3 AP0_2_WCS,
 	float PeakLuminance,
 	Texture2D<float> ReachTable,
-    Texture2D<float3> GamutTable,
-    Texture2D<float> GammaTable,
+	Texture2D<float> GamutTable,
+	Texture2D<float> GammaTable,
 	const bool bApplyWhiteLimiting = true
 )
 {

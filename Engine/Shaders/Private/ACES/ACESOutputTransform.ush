@@ -93,7 +93,7 @@ struct ODTParams
     float lowerHullGamma;
 
     Texture2D<float> reach_table;
-    Texture2D<float3> gamut_table;
+    Texture2D<float> gamut_table;
     Texture2D<float> gamma_table;
 };
 
@@ -355,7 +355,7 @@ ODTParams init_ODTParams(
     float3x3 OUTPUT_RGB_TO_XYZ,
     float3x3 OUTPUT_XYZ_TO_RGB,
     Texture2D<float> reach_table,
-    Texture2D<float3> gamut_table,
+    Texture2D<float> gamut_table,
     Texture2D<float> gamma_table
 )
 {
@@ -631,7 +631,7 @@ int midpoint(int low, int high)
     return (low + high) / 2;
 }
 
-float2 cuspFromTable(float h, Texture2D<float3> gamut_table)
+float2 cuspFromTable(float h, Texture2D<float> gamut_table)
 {
     float3 lo;
     float3 hi;
@@ -642,7 +642,7 @@ float2 cuspFromTable(float h, Texture2D<float3> gamut_table)
 
     while (low_i + 1 < high_i)
     {
-        if (h > gamut_table.Load(int3(i, 0, 0))[2])
+        if (h > gamut_table.Load(int3(2, i, 0)))
         {
             low_i = i;
         }
@@ -652,8 +652,12 @@ float2 cuspFromTable(float h, Texture2D<float3> gamut_table)
         }
         i = midpoint(low_i, high_i);
     }
-    lo = gamut_table.Load(int3(high_i - 1, 0, 0));
-    hi = gamut_table.Load(int3(high_i, 0, 0));
+    lo = float3(gamut_table.Load(int3(0, high_i - 1, 0)),
+        gamut_table.Load(int3(1, high_i - 1, 0)),
+        gamut_table.Load(int3(2, high_i - 1, 0)));
+    hi = float3(gamut_table.Load(int3(0, high_i, 0)),
+        gamut_table.Load(int3(1, high_i, 0)),
+        gamut_table.Load(int3(2, high_i, 0)));
 
     float t = (h - lo[2]) / (hi[2] - lo[2]);
     float cuspJ = lerp(lo[0], hi[0], t);
