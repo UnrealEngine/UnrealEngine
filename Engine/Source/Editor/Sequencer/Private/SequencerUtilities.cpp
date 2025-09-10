@@ -1345,7 +1345,7 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 	}
 
 	// For now, just get the first bound object to convert
-	TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
+	TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequencer->GetFocusedTemplateID(), BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
 	UObject* ObjectToConvert = BoundObjects.Num() > 0 ? BoundObjects[0] : nullptr;
 
 	// If we have an old-style spawnable, use the template as the object to convert instead.
@@ -1556,7 +1556,7 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToCustomBinding(TSharedRef<I
 		return CreatedPossessable;
 	}
 
-	TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequence, BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
+	TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequencer->GetFocusedTemplateID(), BindingGuid, Sequencer->GetSharedPlaybackState(), BindingIndex);
 	UObject* ObjectToConvert = BoundObjects.Num() > 0 ? BoundObjects[0] : nullptr;
 
 	bool bConvertFromSpawnable = false;
@@ -2605,7 +2605,7 @@ void FSequencerUtilities::CopyBindings(TSharedRef<ISequencer> Sequencer, const T
 					}
 					else
 					{
-						TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(ObjectBinding.Sequence, ObjectBinding.BindingID, Sequencer->GetSharedPlaybackState(), BindingIndex);
+						TArray<UObject*> BoundObjects = MovieSceneHelpers::GetBoundObjects(Sequencer->GetFocusedTemplateID(), ObjectBinding.BindingID, Sequencer->GetSharedPlaybackState(), BindingIndex);
 						if (BoundObjects.Num() > 0)
 						{
 							CopyableBinding->BoundObjectNames.Add(BoundObjects[0]->GetPathName(World));
