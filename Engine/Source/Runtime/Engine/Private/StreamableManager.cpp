@@ -1055,16 +1055,13 @@ FStreamableHandle::~FStreamableHandle()
 {
 	checkf(IsInGameThread(), TEXT("Streamable handles aren't thread-safe and must be destroyed on the game thread"));
 
-	if (IsActive())
+	if (IsActive() && bLoadStarted)
 	{
-		if (!bStalled)
+		for (const FSoftObjectPath&  RequestedAsset : RequestedAssets)
 		{
-			for (const FSoftObjectPath&  RequestedAsset : RequestedAssets)
+			if (FStreamable* Streamable = OwningManager->FindStreamable(RequestedAsset))
 			{
-				if (FStreamable* Streamable = OwningManager->FindStreamable(RequestedAsset))
-				{
-					RemoveActiveHandle(*Streamable, *this);
-				}
+				RemoveActiveHandle(*Streamable, *this);
 			}
 		}
 
