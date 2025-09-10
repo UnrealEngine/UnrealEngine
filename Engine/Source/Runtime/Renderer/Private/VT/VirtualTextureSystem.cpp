@@ -105,6 +105,12 @@ static TAutoConsoleVariable<int32> CVarVTNumFeedbackTasks(
 	TEXT("Number of tasks to create to read virtual texture feedback."),
 	ECVF_RenderThreadSafe
 );
+static TAutoConsoleVariable<int32> CVarVTNumGatherTasks(
+	TEXT("r.VT.NumGatherTasks"),
+	1,
+	TEXT("Number of tasks to create to combine virtual texture feedback."),
+	ECVF_RenderThreadSafe
+);
 static TAutoConsoleVariable<int32> CVarVTEnablePlayback(
 	TEXT("r.VT.EnablePlayback"),
 	1,
@@ -115,12 +121,6 @@ static TAutoConsoleVariable<float> CVarVTPlaybackMipBias(
 	TEXT("r.VT.PlaybackMipBias"),
 	0,
 	TEXT("Mip bias to apply during playback of recorded feedback requests."),
-	ECVF_RenderThreadSafe
-);
-static TAutoConsoleVariable<int32> CVarVTNumGatherTasks(
-	TEXT("r.VT.NumGatherTasks"),
-	1,
-	TEXT("Number of tasks to create to combine virtual texture feedback."),
 	ECVF_RenderThreadSafe
 );
 static TAutoConsoleVariable<int32> CVarVTPageUpdateFlushCount(
@@ -145,6 +145,12 @@ static TAutoConsoleVariable<int32> CVarVTProduceLockedTilesOnFlush(
 	TEXT("r.VT.ProduceLockedTilesOnFlush"),
 	1,
 	TEXT("Should locked tiles be (re)produced when flushing the cache"),
+	ECVF_RenderThreadSafe
+);
+static TAutoConsoleVariable<int32> CVarVTSpaceReleaseFrames(
+	TEXT("r.VT.SpaceReleaseFrames"),
+	150,
+	TEXT("Number of frames to wait before releasing a virtual texture space. < 0 for no release."),
 	ECVF_RenderThreadSafe
 );
 static TAutoConsoleVariable<int32> CVarVTResidencyShow(
@@ -916,19 +922,20 @@ FVirtualTextureSpace* FVirtualTextureSystem::AcquireSpace(FRHICommandListBase& R
 		int32 FreeSpaceIndex = INDEX_NONE;
 		for (uint32 SpaceIndex = 0u; FreeSpaceIndex == INDEX_NONE && SpaceIndex < MaxSpaces; ++SpaceIndex)
 		{
-			if (Spaces[SpaceIndex] == nullptr)
+			if (!Spaces[SpaceIndex].IsValid())
 			{
 				FreeSpaceIndex = SpaceIndex;
 			}
 		}
-		
-		// Try to recycle a space. We don't release spaces by default to avoid unnecessary page table recreation.
+
+		// Try to recycle a space. We don't release spaces immediately to avoid unnecessary page table recreation.
 		for (uint32 SpaceIndex = 0u; FreeSpaceIndex == INDEX_NONE && SpaceIndex < MaxSpaces; ++SpaceIndex)
 		{
-			if (Spaces[SpaceIndex] != nullptr && Spaces[SpaceIndex]->GetRefCount() == 0)
+			FVirtualTextureSpace* Space = Spaces[SpaceIndex].Get();
+			if (Space != nullptr && Space->GetRefCount() == 0)
 			{
-				DEC_MEMORY_STAT_BY(STAT_TotalPagetableMemory, Spaces[SpaceIndex]->GetSizeInBytes());
-				Spaces[SpaceIndex]->ReleaseResource();
+				DEC_MEMORY_STAT_BY(STAT_TotalPagetableMemory, Space->GetSizeInBytes());
+				Space->ReleaseResource();
 				NumAllocatedSpaces--;
 
 				FreeSpaceIndex = SpaceIndex;
@@ -963,14 +970,24 @@ void FVirtualTextureSystem::ReleaseSpace(FVirtualTextureSpace* Space)
 {
 	check(!bUpdating);
 	const uint32 NumRefs = Space->Release();
-	if (NumRefs == 0u && Space->GetDescription().bPrivateSpace)
+	if (NumRefs == 0u)
 	{
-		// Private spaces are destroyed when ref count reaches 0
-		// This can only happen on render thread, so we can call ReleaseResource() directly and then delete the pointer immediately
-		DEC_MEMORY_STAT_BY(STAT_TotalPagetableMemory, Space->GetSizeInBytes());
-		Space->ReleaseResource();
-		Spaces[Space->GetID()].Reset();
-		NumAllocatedSpaces--;
+		// Private spaces can't be recycled and so are destroyed immediately when ref count reaches 0.
+		// Other spaces wait on a timer to avoid unnecessary recreation during load phases etc.
+		const int32 ReleaseFrames = CVarVTSpaceReleaseFrames.GetValueOnRenderThread();
+
+		if (Space->GetDescription().bPrivateSpace || ReleaseFrames == 0)
+		{
+			// We only get here on the render thread, so we can call ReleaseResource() directly and then delete the pointer immediately
+			DEC_MEMORY_STAT_BY(STAT_TotalPagetableMemory, Space->GetSizeInBytes());
+			Space->ReleaseResource();
+			Spaces[Space->GetID()].Reset();
+			NumAllocatedSpaces--;
+		}
+		else
+		{
+			Space->SetReleasedFrame(Frame);
+		}
 	}
 }
 
@@ -1122,14 +1139,13 @@ FVirtualTexturePhysicalSpace* FVirtualTextureSystem::AcquirePhysicalSpace(FRHICo
 	return PhysicalSpace;
 }
 
-void FVirtualTextureSystem::ReleasePendingSpaces()
+void FVirtualTextureSystem::ReleasePendingSpaces(bool bForceReleaseAll)
 {
 	for (int32 Id = 0; Id < PhysicalSpaces.Num(); ++Id)
 	{
-		// Physical space is released when ref count hits 0
-		// Might need to have some mechanism to hold an extra reference if we know we will be recycling very soon (such when doing level reload)
+		// Physical space is immediately released when ref count hits 0.
 		FVirtualTexturePhysicalSpace* PhysicalSpace = PhysicalSpaces[Id];
-		if ((bool)PhysicalSpace && PhysicalSpace->GetRefCount() == 0u)
+		if (PhysicalSpace != nullptr && PhysicalSpace->GetRefCount() == 0u)
 		{
 			const FTexturePagePool& PagePool = PhysicalSpace->GetPagePool();
 			check(PagePool.GetNumMappedPages() == 0u);
@@ -1138,6 +1154,23 @@ void FVirtualTextureSystem::ReleasePendingSpaces()
 			PhysicalSpace->ReleaseResource();
 			delete PhysicalSpace;
 			PhysicalSpaces[Id] = nullptr;
+		}
+	}
+
+	for (int32 Id = 0; Id < MaxSpaces; ++Id)
+	{
+		// Virtual space is released when ref count hits 0 and after some delay to avoid unnecessary recreation.
+		FVirtualTextureSpace* Space = Spaces[Id].Get();
+		if (Space != nullptr && Space->GetRefCount() == 0u)
+		{
+			const int32 ReleaseFrames = CVarVTSpaceReleaseFrames.GetValueOnRenderThread();
+			if (bForceReleaseAll || (ReleaseFrames >= 0 && Space->GetReleasedFrame() + ReleaseFrames <= Frame))
+			{
+				DEC_MEMORY_STAT_BY(STAT_TotalPagetableMemory, Spaces[Id]->GetSizeInBytes());
+				Space->ReleaseResource();
+				Spaces[Id].Reset();
+				NumAllocatedSpaces--;
+			}
 		}
 	}
 }
@@ -2996,7 +3029,7 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 	}
 
 	DestroyPendingVirtualTextures(false);
-	ReleasePendingSpaces();
+	ReleasePendingSpaces(false);
 
 	// Early out when no allocated VTs
 	if (AllocatedVTs.Num() == 0)
@@ -3117,7 +3150,7 @@ void FVirtualTextureSystem::ReleasePendingResources()
 	check(!bUpdating);
 	UE::TScopeLock Lock(Mutex);
 	DestroyPendingVirtualTextures(true);
-	ReleasePendingSpaces();
+	ReleasePendingSpaces(true);
 }
 
 FVector4f FVirtualTextureSystem::GetGlobalMipBias() const

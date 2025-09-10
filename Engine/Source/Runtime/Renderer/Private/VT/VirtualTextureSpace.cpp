@@ -50,13 +50,9 @@ static EPixelFormat GetFormatForNumLayers(uint32 NumLayers, EVTPageTableFormat F
 FVirtualTextureSpace::FVirtualTextureSpace(FVirtualTextureSystem* InSystem, uint8 InID, const FVTSpaceDescription& InDesc, uint32 InSizeNeeded)
 	: Description(InDesc)
 	, Allocator(InDesc.Dimensions)
-	, NumRefs(0u)
 	, ID(InID)
-	, CachedPageTableWidth(0u)
-	, CachedPageTableHeight(0u)
-	, CachedNumPageTableLevels(0u)
 	, bNeedToAllocatePageTable(true)
-	, bForceEntireUpdate(false)
+	, bNeedToAllocatePageTableIndirection(InDesc.IndirectionTextureSize > 0)
 {
 	// Initialize page map with large enough capacity to handle largest possible physical texture
 	const uint32 PhysicalTileSize = InDesc.TileSize + InDesc.TileBorderSize * 2u;
@@ -97,7 +93,6 @@ FVirtualTextureSpace::FVirtualTextureSpace(FVirtualTextureSystem* InSystem, uint
 
 	Allocator.Initialize(Description.MaxSpaceSize);
 
-	bNeedToAllocatePageTableIndirection = InDesc.IndirectionTextureSize > 0;
 }
 
 FVirtualTextureSpace::~FVirtualTextureSpace()
