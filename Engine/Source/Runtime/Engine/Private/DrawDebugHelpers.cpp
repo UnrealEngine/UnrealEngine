@@ -927,7 +927,7 @@ void DrawCentripetalCatmullRomSpline(const UWorld* InWorld, TConstArrayView<FVec
 	
 	const int32 NumPoints = Points.Num();
 	const int32 NumColors = Colors.Num();
-	if (NumPoints > 1)
+	if (NumPoints > 1 && NumColors > 0)
 	{
 		auto GetT = [](float T, float Alpha, const FVector& P0, const FVector& P1)
 		{

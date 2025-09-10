@@ -51,7 +51,7 @@ int32 SComplexGradient::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 	const TArray<FLinearColor>& Colors = GradientColors.Get();
 	int32 NumColors = Colors.Num();
 
-	if (NumColors > 0)
+	if (NumColors > 1)
 	{
 		TArray<FSlateGradientStop> GradientStops;
 
