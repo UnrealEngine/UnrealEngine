@@ -38,7 +38,7 @@ public:
 
 	//~Begin IMetaHumanCharacterBuildExtender interface
 
-	static inline const FName AnimationSystemName = TEXT("UAF");
+	static inline const FName AnimationSystemName = TEXT("Unreal Animation Framework (UAF) - Experimental");
 	virtual TArray<FName> GetAnimationSystemOptions() const override
 	{
 		return {AnimationSystemName};
