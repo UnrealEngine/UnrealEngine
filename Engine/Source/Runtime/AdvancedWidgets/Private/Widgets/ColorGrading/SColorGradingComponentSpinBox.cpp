@@ -100,7 +100,7 @@ int32 SColorGradingComponentSpinBox::OnPaint(const FPaintArgs& Args, const FGeom
 		const TArray<FLinearColor> Colors = GetGradientColors();
 		int32 NumColors = Colors.Num();
 
-		if (NumColors > 0)
+		if (NumColors > 1)
 		{
 			TArray<FSlateGradientStop> GradientStops;
 

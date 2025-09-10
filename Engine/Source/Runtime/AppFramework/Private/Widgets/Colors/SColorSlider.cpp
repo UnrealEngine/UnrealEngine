@@ -146,7 +146,7 @@ int32 SColorSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	// Draw Color Gradient
 	const int32 NumColors = GradientColors.Get().Num();
 
-	if (NumColors > 0)
+	if (NumColors > 1)
 	{
 		if (bHasAlphaBackground.Get())
 		{
