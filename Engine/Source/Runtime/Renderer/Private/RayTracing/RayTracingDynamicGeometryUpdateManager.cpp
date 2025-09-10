@@ -388,10 +388,19 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 			Segment.VertexBufferOffset = VertexBufferOffset;
 		}
 	}
+#if DO_CHECK
+	else
+	{
+		for (FRayTracingGeometrySegment& Segment : Geometry.Initializer.Segments)
+		{
+			checkf(Segment.VertexBuffer != nullptr, TEXT("Dynamic ray tracing geometry '%s' has a segment without a valid VertexBuffer."), *Geometry.Initializer.DebugName.ToString());
+		}
+	}
+#endif
 
 	if (!bRefit)
 	{
-		checkf(Geometry.RawData.IsEmpty() && Geometry.Initializer.OfflineData == nullptr, TEXT("Dynamic geometry is not expected to have offline acceleration structure data"));
+		checkf(Geometry.RawData.IsEmpty() && Geometry.Initializer.OfflineData == nullptr, TEXT("Dynamic ray tracing geometry '%s' is not expected to have offline acceleration structure data."), *Geometry.Initializer.DebugName.ToString());
 		Geometry.CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
 	}
 

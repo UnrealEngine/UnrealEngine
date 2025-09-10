@@ -1033,6 +1033,12 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection, bIgnorePreviewFilter); Iter; ++Iter)
 	{
 		const FSkelMeshRenderSection& Section = Iter.GetSection();
+
+		if (Section.bDisabled)
+		{
+			continue;
+		}
+
 		const int32 SectionIndex = Iter.GetSectionElementIndex();
 		const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
 
@@ -1052,6 +1058,11 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 				bVFsSupportRayTracingDynamicGeometry = false;
 			}
 		}
+	}
+
+	if (RayTracingInstance.Materials.IsEmpty())
+	{
+		return;
 	}
 
 	RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
