@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Misc/ScopeExit.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMContext.h"
@@ -23,17 +24,29 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
+	FContextImpl* Impl = GetImpl();
+
 	// TODO: ideally, we would always have an active content scope here and wouldn't need to check `IsActive`.
 	// At present, omitting `IsActive` breaks many tests, as well as FVerseVmAssembler::TranslateExpression.
 	// #jira SOL-8492
-	if (verse::FContentScopeGuard::IsActive() && !verse::FContentScopeGuard::GetActiveScope()->ShouldExecuteCodeWithThisScope())
+	VTaskGroup* PreviousTaskGroup = Impl->CurrentTaskGroup();
+	if (verse::FContentScopeGuard::IsActive())
 	{
-		return;
+		const TSharedRef<verse::FContentScope>& Scope = verse::FContentScopeGuard::GetActiveScope();
+		if (!Scope->ShouldExecuteCodeWithThisScope())
+		{
+			// The active content scope was terminated.
+			return;
+		}
+		Impl->SetCurrentTaskGroup(Scope->GetTaskGroup());
 	}
 
-	FContextImpl* Impl = GetImpl();
-	const bool bTopLevel = Impl->_NativeFrame == nullptr;
+	ON_SCOPE_EXIT
+	{
+		Impl->SetCurrentTaskGroup(PreviousTaskGroup);
+	};
 
+	const bool bTopLevel = Impl->_NativeFrame == nullptr;
 	if (bTopLevel)
 	{
 		Impl->StartComputationWatchdog();
@@ -52,7 +65,10 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 		{
 			// We need to create a 'root' frame as this call into the interpreter could either come
 			// from the top level or from some C++ that Verse called into higher up the stack.
-			// So, this frame represents that top level C++
+			// So, this frame represents that top level C++. This task is meant as a "last resort,"
+			// and the interpreter is expected to create a new task in BeginTask instead of using this.
+			// (However, it's valid for the interpreter to just stay in this task and never BeginTask,
+			// if we're just running non-task-y code that never uses spawn/sync/race/etc.)
 			VTask* Task = &VTask::New(*this, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 			VFailureContext* FailureContext = &VFailureContext::New(*this, Task, nullptr, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
 			FNativeFrame NewNativeFrame{

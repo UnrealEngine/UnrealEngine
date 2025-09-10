@@ -457,6 +457,16 @@ struct FAccessContext : FContext
 		GetImpl()->SetCurrentTransaction(Transaction);
 	}
 
+	VTaskGroup* CurrentTaskGroup() const
+	{
+		return GetImpl()->CurrentTaskGroup();
+	}
+
+	void SetCurrentTaskGroup(VTaskGroup* TaskGroup) const
+	{
+		GetImpl()->SetCurrentTaskGroup(TaskGroup);
+	}
+
 	FTrail* CurrentTrail() const
 	{
 		return GetImpl()->CurrentTrail();
