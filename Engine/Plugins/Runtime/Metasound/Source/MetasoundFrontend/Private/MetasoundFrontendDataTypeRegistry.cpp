@@ -4,7 +4,6 @@
 #include "MetasoundLiteral.h"
 #include "MetasoundTrace.h"
 #include "Misc/ScopeLock.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/App.h"
 
 namespace Metasound
@@ -695,8 +694,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// UObject type names to DataTypeNames
 				TMap<const UClass*, FName> RegisteredObjectClasses;
 
-				mutable FTransactionallySafeCriticalSection RegistryMapMutex;
-				mutable FTransactionallySafeCriticalSection RegistryObjectMapMutex;
+				mutable FCriticalSection RegistryMapMutex;
+				mutable FCriticalSection RegistryObjectMapMutex;
 			};
 
 			bool FDataTypeRegistry::RegisterDataType(TUniquePtr<IDataTypeRegistryEntry>&& InEntry)
@@ -710,8 +709,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const FName Name = Entry->GetDataTypeInfo().DataTypeName;
 
 					{
-						UE::TScopeLock RegistryLock(RegistryMapMutex);
-						UE::TScopeLock ObjectRegistryLock(RegistryObjectMapMutex);
+						FScopeLock RegistryLock(&RegistryMapMutex);
+						FScopeLock ObjectRegistryLock(&RegistryObjectMapMutex);
 
 						if (!ensureAlwaysMsgf(!RegisteredDataTypes.Contains(Name),
 							TEXT("Name collision when trying to register Metasound Data Type [Name:%s]. DataType must have "
@@ -764,7 +763,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			void FDataTypeRegistry::GetRegisteredDataTypeNames(TArray<FName>& OutNames) const
 			{
-				UE::TScopeLock Lock(RegistryMapMutex);
+				FScopeLock Lock(&RegistryMapMutex);
 				RegisteredDataTypes.GetKeys(OutNames);
 			}
 
@@ -777,7 +776,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (InObject)
 				{
-					UE::TScopeLock Lock(RegistryObjectMapMutex);
+					FScopeLock Lock(&RegistryObjectMapMutex);
 					for (UClass* Class = InObject->GetClass(); Class != UObject::StaticClass(); Class = Class->GetSuperClass())
 					{
 						if (const FName* DataTypeName = RegisteredObjectClasses.Find(Class))
@@ -811,7 +810,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			void FDataTypeRegistry::IterateDataTypeInfo(TFunctionRef<void(const FDataTypeRegistryInfo&)> InFunction) const
 			{
-				UE::TScopeLock Lock(RegistryMapMutex);
+				FScopeLock Lock(&RegistryMapMutex);
 				for (const TPair<FName, TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>>& Entry : RegisteredDataTypes)
 				{
 					InFunction(Entry.Value->GetDataTypeInfo());
@@ -820,7 +819,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			bool FDataTypeRegistry::IsRegistered(const FName& InDataType) const
 			{
-				UE::TScopeLock Lock(RegistryMapMutex);
+				FScopeLock Lock(&RegistryMapMutex);
 				return RegisteredDataTypes.Contains(InDataType);
 			}
 
@@ -966,7 +965,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					return false;
 				}
 
-				UE::TScopeLock Lock(RegistryObjectMapMutex);
+				FScopeLock Lock(&RegistryObjectMapMutex);
 				UClass* ObjectClass = InObject->GetClass();
 				while (ObjectClass != UObject::StaticClass())
 				{
@@ -1019,8 +1018,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						if (InUObject)
 						{
-							UE::TScopeLock ObjectRegistryLock(RegistryObjectMapMutex);
-							UE::TScopeLock RegistryLock(RegistryMapMutex);
+							FScopeLock ObjectRegistryLock(&RegistryObjectMapMutex);
+							FScopeLock RegistryLock(&RegistryMapMutex);
 
 							const UClass* ObjectClass = InUObject->GetClass();
 							while (ObjectClass != UObject::StaticClass())
@@ -1501,7 +1500,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			const IDataTypeRegistryEntry* FDataTypeRegistry::FindDataTypeEntry(const FName& InDataTypeName) const
 			{
-				UE::TScopeLock Lock(RegistryMapMutex);
+				FScopeLock Lock(&RegistryMapMutex);
 				{
 					const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredDataTypes.Find(InDataTypeName);
 
