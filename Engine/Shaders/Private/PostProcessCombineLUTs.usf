@@ -78,7 +78,7 @@ float ACESGamutCompression;
 
 // ACES 2.0
 Texture2D<float> ACESReachTable;
-Texture2D<float3> ACESGamutTable;
+Texture2D<float> ACESGamutTable;
 Texture2D<float> ACESGammaTable;
 
 static const float DefaultTemperature = 6500.0;
