@@ -759,7 +759,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 		}
 		else
 		{
-			PCGE_LOG(Warning, LogOnly, LOCTEXT("TextureInitFailed", "Data could not be retrieved for height texture, initialization failed."));
+			PCGE_LOG(Warning, LogOnly, LOCTEXT("HeightTextureInitFailed", "Data could not be retrieved for height texture, initialization failed."));
 		}
 	}
 
