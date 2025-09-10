@@ -73,6 +73,7 @@ void UPCGDataBinding::ReleaseTransientResources()
 	DataToDebug.Reset();
 	DataToInspect.Reset();
 	ContextHandle = nullptr;
+	DataDescriptionCache.Reset();
 }
 
 void UPCGDataBinding::PrimeDataDescriptionCache()
