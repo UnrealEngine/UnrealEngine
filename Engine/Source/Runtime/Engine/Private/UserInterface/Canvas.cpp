@@ -1187,25 +1187,6 @@ ENGINE_API void StringSize(const UFont* Font,int32& XL,int32& YL, FStringView Te
 	YL = FMath::TruncToInt(Parameters.DrawYL);
 }
 
-/**
- * Calculates the width and height of a typical character in the specified font.
- *
- * @param	DrawFont			the font to use for calculating the character size
- * @param	DefaultCharWidth	[out] will be set to the width of the typical character
- * @param	DefaultCharHeight	[out] will be set to the height of the typical character
- * @param	pDefaultChar		if specified, pointer to a single character to use for calculating the default character size
- */
-static void GetDefaultCharSize( const UFont* DrawFont, float& DefaultCharWidth, float& DefaultCharHeight, const TCHAR* pDefaultChar=NULL )
-{
-	TCHAR DefaultChar = pDefaultChar != NULL ? *pDefaultChar : TEXT('0');
-	DrawFont->GetCharSize(DefaultChar, DefaultCharWidth, DefaultCharHeight);
-	if ( DefaultCharWidth == 0 )
-	{
-		// this font doesn't contain '0', try 'A'
-		DrawFont->GetCharSize(TEXT('A'), DefaultCharWidth, DefaultCharHeight);
-	}
-}
-
 void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringView Text, const int32 StopAfterHorizontalOffset, const ELastCharacterIndexFormat CharIndexFormat, int32& OutLastCharacterIndex)
 {
 	// initialize output so it always makes some sense
@@ -1216,51 +1197,53 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 
 	if (Parameters.DrawFont)
 	{
-		// get a default character width and height to be used for non-renderable characters
-		float DefaultCharWidth, DefaultCharHeight;
-		GetDefaultCharSize( Parameters.DrawFont, DefaultCharWidth, DefaultCharHeight );
-
 		// we'll need to use scaling in multiple places, so create a variable to hold it so that if we modify
 		// how the scale is calculated we only have to update these two lines
 		const float ScaleX = Parameters.Scaling.X;
 		const float ScaleY = Parameters.Scaling.Y;
 
-		const float DefaultCharIncrement = Parameters.SpacingAdjust.X * ScaleX;
+		const float UserCharSpacingX = Parameters.SpacingAdjust.X * ScaleX;
+		const float UserCharSpacingY = Parameters.SpacingAdjust.Y * ScaleY;
+
+		const float MaxCharHeight = Parameters.DrawFont->GetMaxCharHeight() * ScaleY;
+		// Advance by max height for consistent line spacing (plus any additional user-specified spacing adjustment).
+		const float AdvanceHeight = MaxCharHeight + UserCharSpacingY;
+
+		FVector2f MaxSize(ForceInitToZero);
+		FVector2f CurrentSize(ForceInitToZero);
+
 		const TCHAR* const BeginPos = Text.GetData();
-		const TCHAR* const EndPos = Text.GetData() + Text.Len();
-		const TCHAR* CurrentPos;
+		const TCHAR* const EndPos = BeginPos + Text.Len();
+		const TCHAR* CurrentPos = BeginPos;
 		const TCHAR* PrevPos = nullptr;
-		for (CurrentPos = BeginPos; CurrentPos < EndPos && *CurrentPos; ++CurrentPos)
+		for (; CurrentPos < EndPos && *CurrentPos; ++CurrentPos)
 		{
-			float CharWidth, CharHeight;
-
 			const TCHAR Ch = *CurrentPos;
+
+			if (Ch == FChar::LineFeed)
+			{
+				CurrentSize.X = 0.f;
+				CurrentSize.Y += AdvanceHeight;
+				PrevPos = nullptr;
+				continue;
+			}
+
+			float CharWidth, CharHeight;
 			Parameters.DrawFont->GetCharSize(Ch, CharWidth, CharHeight);
-			if (CharHeight == 0 && Ch == TEXT('\n'))
-			{
-				CharHeight = DefaultCharHeight;
-			}
-
-			float CharSpacing = DefaultCharIncrement;
-			if (PrevPos)
-			{
-				CharSpacing += Parameters.DrawFont->GetCharKerning(*PrevPos, Ch) * ScaleX;
-			}
-
 			CharWidth *= ScaleX;
 			CharHeight *= ScaleY;
 
-			// If we have another character that isn't whitespace, append the character spacing
-			const TCHAR* const NextPos = CurrentPos + 1;
-			if (NextPos < EndPos && *NextPos && !FChar::IsWhitespace(*NextPos))
+			float CharKerning = 0.f;
+			if (PrevPos)
 			{
-				CharWidth += CharSpacing;
+				CharKerning = Parameters.DrawFont->GetCharKerning(*PrevPos, Ch) * ScaleX;
 			}
 
-			const float ScaledVertSpacing = Parameters.SpacingAdjust.Y * ScaleY;
+			const float AdvanceWidth = CharWidth + CharKerning + UserCharSpacingX;
 
-			Parameters.DrawXL += CharWidth;
-			Parameters.DrawYL = FMath::Max<float>(Parameters.DrawYL, CharHeight + ScaledVertSpacing );
+			CurrentSize.X += AdvanceWidth;
+			MaxSize.X = FMath::Max(MaxSize.X, CurrentSize.X);
+			MaxSize.Y = FMath::Max(MaxSize.Y, CurrentSize.Y + CharHeight + UserCharSpacingY);
 
 			// Were we asked to stop measuring after the specified horizontal offset in pixels?
 			if (StopAfterHorizontalOffset != INDEX_NONE)
@@ -1268,8 +1251,9 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 				if (CharIndexFormat == ELastCharacterIndexFormat::CharacterAtOffset)
 				{
 					// Round our test toward the character's center position
-					const float TotalCharWidth = CharWidth + Parameters.DrawFont->GetCharHorizontalOffset(Ch);
-					if (StopAfterHorizontalOffset < Parameters.DrawXL - TotalCharWidth / 2)
+					const float CharHorizontalOffset = Parameters.DrawFont->GetCharHorizontalOffset(Ch) * ScaleX;
+					const float TotalCharWidth = AdvanceWidth + CharHorizontalOffset;
+					if (StopAfterHorizontalOffset < CurrentSize.X - TotalCharWidth / 2)
 					{
 						// We've reached the stopping point, so bail
 						break;
@@ -1277,7 +1261,7 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 				}
 				else if (CharIndexFormat == ELastCharacterIndexFormat::LastWholeCharacterBeforeOffset)
 				{
-					if (StopAfterHorizontalOffset < Parameters.DrawXL - CharWidth)
+					if (StopAfterHorizontalOffset < CurrentSize.X)
 					{
 						--CurrentPos;
 						// We've reached the stopping point, so bail
@@ -1289,7 +1273,23 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 			PrevPos = CurrentPos;
 		}
 
-		OutLastCharacterIndex = CurrentPos - Text.GetData();
+		Parameters.DrawXL = MaxSize.X;
+		Parameters.DrawYL = MaxSize.Y;
+
+		if (CharIndexFormat == ELastCharacterIndexFormat::LastWholeCharacterBeforeOffset)
+		{
+			// LastWholeCharacterBeforeOffset is an inclusive index
+			if (CurrentPos < BeginPos)
+			{
+				CurrentPos = BeginPos;
+			}
+			else if (CurrentPos >= EndPos)
+			{
+				CurrentPos = EndPos - 1;
+			}
+		}
+
+		OutLastCharacterIndex = CurrentPos - BeginPos;
 	}
 }
 
