@@ -170,9 +170,11 @@ public:
 
 	TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const FGuid& InBindingId, UMovieSceneSequence* Sequence) const;
 
+	TSharedRef<ISequencer> GetOrCreateSequencer() const;
+
 	//~ Begin IAvaSequencer
 	virtual const IAvaSequencerProvider& GetProvider() const override { return Provider; }
-	virtual TSharedRef<ISequencer> GetSequencer() const override;
+	virtual TSharedPtr<ISequencer> GetSequencerPtr() const override;
 	virtual USequencerSettings* GetSequencerSettings() const override;
 	virtual void SetBaseCommandList(const TSharedPtr<FUICommandList>& InBaseCommandList) override;
 	virtual UAvaSequence* GetViewedSequence() const override;

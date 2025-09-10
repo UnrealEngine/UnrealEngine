@@ -27,7 +27,6 @@ FAvaOutlinerSequenceProxy::FAvaOutlinerSequenceProxy(IAvaOutliner& InOutliner, c
 		if (TSharedPtr<IAvaSequencer> AvaSequencer = SequencerSubsystem->GetSequencer())
 		{
 			AvaSequencerWeak = AvaSequencer;
-			SequencerWeak    = AvaSequencer->GetSequencer();
 		}
 	}
 }
@@ -127,22 +126,32 @@ void FAvaOutlinerSequenceProxy::GetProxiedItems(const TSharedRef<IAvaOutlinerIte
 void FAvaOutlinerSequenceProxy::BindDelegates()
 {
 	UnbindDelegates();
-	if (TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin())
+
+	TSharedPtr<IAvaSequencer> AvaSequencer = AvaSequencerWeak.Pin();
+	if (!AvaSequencer.IsValid())
+	{
+		return;
+	}
+
+	if (TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencerPtr())
 	{
 		OnMovieSceneDataChangedHandle = Sequencer->OnMovieSceneDataChanged().AddSP(this, &FAvaOutlinerSequenceProxy::OnMovieSceneDataChanged);
 		OnActorAddedToSequencerHandle = Sequencer->OnActorAddedToSequencer().AddSP(this, &FAvaOutlinerSequenceProxy::OnActorAddedToSequencer);
+		LastBoundSequencerWeak = Sequencer;
 	}
 }
 
 void FAvaOutlinerSequenceProxy::UnbindDelegates()
 {
-	if (TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin())
+	if (TSharedPtr<ISequencer> Sequencer = LastBoundSequencerWeak.Pin())
 	{
 		Sequencer->OnMovieSceneDataChanged().Remove(OnMovieSceneDataChangedHandle);
 		Sequencer->OnActorAddedToSequencer().Remove(OnActorAddedToSequencerHandle);
 
 		OnMovieSceneDataChangedHandle.Reset();
 		OnActorAddedToSequencerHandle.Reset();
+
+		LastBoundSequencerWeak.Reset();
 	}
 }
 

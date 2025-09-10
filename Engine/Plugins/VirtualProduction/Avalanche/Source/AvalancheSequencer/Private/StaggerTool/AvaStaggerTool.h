@@ -96,15 +96,15 @@ private:
 			break;
 
 		case EAvaSequencerStaggerStartPosition::Playhead:
-			OutFrameNumber = Owner.GetSequencer()->GetGlobalTime().Time.FrameNumber;
+			OutFrameNumber = Owner.GetOrCreateSequencer()->GetGlobalTime().Time.FrameNumber;
 			break;
 
 		case EAvaSequencerStaggerStartPosition::PlaybackRange:
-			OutFrameNumber = Owner.GetSequencer()->GetPlaybackRange().GetLowerBoundValue();
+			OutFrameNumber = Owner.GetOrCreateSequencer()->GetPlaybackRange().GetLowerBoundValue();
 			break;
 
 		case EAvaSequencerStaggerStartPosition::SelectionRange:
-			OutFrameNumber = Owner.GetSequencer()->GetSelectionRange().GetLowerBoundValue();
+			OutFrameNumber = Owner.GetOrCreateSequencer()->GetSelectionRange().GetLowerBoundValue();
 			break;
 		}
 

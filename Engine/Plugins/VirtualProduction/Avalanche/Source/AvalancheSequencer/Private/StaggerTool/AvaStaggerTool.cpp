@@ -95,7 +95,9 @@ void FAvaStaggerTool::Execute()
 			ToolWindow = nullptr;
 		}));
 
-	const TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindBestParentWindowForDialogs(Owner.GetSequencer()->GetSequencerWidget());
+	const TSharedPtr<ISequencer> Sequencer = Owner.GetSequencerPtr();
+
+	const TSharedPtr<SWindow> ParentWindow = Sequencer.IsValid() ? FSlateApplication::Get().FindBestParentWindowForDialogs(Sequencer->GetSequencerWidget()) : nullptr;
 	if (ParentWindow.IsValid())
 	{
 		FSlateApplication::Get().AddWindowAsNativeChild(ToolWindow.ToSharedRef(), ParentWindow.ToSharedRef());
@@ -110,7 +112,12 @@ void FAvaStaggerTool::Execute()
 
 void FAvaStaggerTool::BindToSequencerSelectionChange()
 {
-	const TSharedRef<ISequencer> Sequencer = Owner.GetSequencer();
+	TSharedPtr<ISequencer> Sequencer = Owner.GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
 	if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
 	{
 		if (const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection())
@@ -122,7 +129,12 @@ void FAvaStaggerTool::BindToSequencerSelectionChange()
 
 void FAvaStaggerTool::UnbindToSequencerSelectionChange()
 {
-	const TSharedRef<ISequencer> Sequencer = Owner.GetSequencer();
+	TSharedPtr<ISequencer> Sequencer = Owner.GetSequencerPtr();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
 	if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
 	{
 		if (const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection())
@@ -213,7 +225,7 @@ int32 FAvaStaggerTool::GetSelectionCount() const
 
 FFrameNumber FAvaStaggerTool::ConvertTime(FFrameTime InSourceTime) const
 {
-	const TSharedRef<ISequencer> Sequencer = Owner.GetSequencer();
+	TSharedRef<ISequencer> Sequencer = Owner.GetOrCreateSequencer();
 	const FFrameRate FocusedDisplayRate = Sequencer->GetFocusedDisplayRate();
 	const FFrameRate FocusedTickResolution = Sequencer->GetFocusedTickResolution();
 	return ConvertFrameTime(InSourceTime, FocusedDisplayRate, FocusedTickResolution).RoundToFrame();
@@ -221,7 +233,7 @@ FFrameNumber FAvaStaggerTool::ConvertTime(FFrameTime InSourceTime) const
 
 TRange<FFrameNumber> FAvaStaggerTool::GetOperationRange(const EAvaSequencerStaggerRange InRange) const
 {
-	const TSharedRef<ISequencer> Sequencer = Owner.GetSequencer();
+	TSharedRef<ISequencer> Sequencer = Owner.GetOrCreateSequencer();
 
 	switch (InRange)
 	{
@@ -320,12 +332,12 @@ FFrameNumber FAvaStaggerTool::FindFirstBarStaggerPoint() const
 		switch (Settings->ToolOptions.Range)
 		{
 		case EAvaSequencerStaggerRange::Playback:
-			OutFrameNumber = Owner.GetSequencer()->GetPlaybackRange().GetLowerBoundValue();
+			OutFrameNumber = Owner.GetOrCreateSequencer()->GetPlaybackRange().GetLowerBoundValue();
 			OutFrameNumber += CachedShiftFrames;
 			return MoveTemp(OutFrameNumber);
 
 		case EAvaSequencerStaggerRange::Selection:
-			OutFrameNumber = Owner.GetSequencer()->GetSelectionRange().GetLowerBoundValue();
+			OutFrameNumber = Owner.GetOrCreateSequencer()->GetSelectionRange().GetLowerBoundValue();
 			OutFrameNumber += CachedShiftFrames;
 			return MoveTemp(OutFrameNumber);
 
@@ -690,12 +702,16 @@ void FAvaStaggerTool::StaggerKeyElements()
 
 bool FAvaStaggerTool::CanAlignToPlayhead() const
 {
-	return FSequencerSelectionAlignmentUtils::CanAlignSelection(*Owner.GetSequencer());
+	TSharedPtr<ISequencer> Sequencer = Owner.GetSequencerPtr();
+	return Sequencer.IsValid() ? FSequencerSelectionAlignmentUtils::CanAlignSelection(*Sequencer) : false;
 }
 
 void FAvaStaggerTool::AlignToPlayhead()
 {
-	FSequencerSelectionAlignmentUtils::AlignSelectionToPlayhead(*Owner.GetSequencer());
+	if (TSharedPtr<ISequencer> Sequencer = Owner.GetSequencerPtr())
+	{
+		FSequencerSelectionAlignmentUtils::AlignSelectionToPlayhead(*Sequencer);	
+	}
 }
 
 void FAvaStaggerTool::SetKeyElementTime(const FAvaStaggerKeyElement& InElement, const FFrameNumber InKeyTime)

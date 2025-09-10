@@ -30,7 +30,14 @@ public:
 
 	virtual const IAvaSequencerProvider& GetProvider() const = 0;
 
-	virtual TSharedRef<ISequencer> GetSequencer() const = 0;
+	UE_DEPRECATED(5.7, "Get sequencer by shared reference is deprecated. Use GetSequencerPtr instead.")
+	virtual TSharedRef<ISequencer> GetSequencer() const
+	{
+		return GetSequencerPtr().ToSharedRef();
+	}
+
+	/** Gets the sequencer ptr if available. */
+	virtual TSharedPtr<ISequencer> GetSequencerPtr() const = 0;
 
 	virtual USequencerSettings* GetSequencerSettings() const = 0;
 

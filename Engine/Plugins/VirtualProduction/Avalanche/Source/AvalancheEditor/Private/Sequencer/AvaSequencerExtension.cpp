@@ -37,7 +37,7 @@ FAvaSequencerExtension::FAvaSequencerExtension(FName InSequencerTabId, bool bInS
 
 TSharedPtr<ISequencer> FAvaSequencerExtension::GetSequencer() const
 {
-	return AvaSequencer.IsValid() ? AvaSequencer->GetSequencer() : TSharedPtr<ISequencer>();
+	return AvaSequencer.IsValid() ? AvaSequencer->GetSequencerPtr() : TSharedPtr<ISequencer>();
 }
 
 void FAvaSequencerExtension::OnObjectRenamed(UObject* InRenamedObject, const FText& InDisplayNameText)
@@ -47,7 +47,7 @@ void FAvaSequencerExtension::OnObjectRenamed(UObject* InRenamedObject, const FTe
 		return;
 	}
 
-	if (const TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencer())
+	if (const TSharedPtr<ISequencer> Sequencer = AvaSequencer->GetSequencerPtr())
 	{
 		const FGuid ObjectGuid = Sequencer->FindObjectId(*InRenamedObject, Sequencer->GetFocusedTemplateID());
 		if (ObjectGuid.IsValid())
