@@ -49,6 +49,7 @@ struct VFrame;
 struct VNativeFunction;
 struct VPackage;
 struct VTask;
+struct VTaskGroup;
 struct VWeakCellMap;
 
 template <typename T>
@@ -442,6 +443,16 @@ struct FContextImpl
 		_CurrentTransaction = Transaction;
 	}
 
+	VTaskGroup* CurrentTaskGroup() const
+	{
+		return _CurrentTaskGroup;
+	}
+
+	void SetCurrentTaskGroup(VTaskGroup* TaskGroup)
+	{
+		_CurrentTaskGroup = TaskGroup;
+	}
+
 	FTrail* CurrentTrail() const
 	{
 		return _CurrentTrail;
@@ -641,6 +652,7 @@ private:
 
 	FTrail* _CurrentTrail = nullptr;
 	FTransaction* _CurrentTransaction = nullptr;
+	VTaskGroup* _CurrentTaskGroup = nullptr;
 	FNativeFrame* _NativeFrame = nullptr;
 
 	EContextHeapRole HeapRole;
