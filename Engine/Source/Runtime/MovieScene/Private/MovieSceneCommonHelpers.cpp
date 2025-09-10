@@ -838,66 +838,68 @@ FGuid MovieSceneHelpers::TryCreateCustomSpawnableBinding(UMovieSceneSequence* Se
 
 UObject* MovieSceneHelpers::GetSingleBoundObject(UMovieSceneSequence* Sequence, const FGuid& ObjectId, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, int32 BindingIndex)
 {
-	for (UObject* BoundObject : GetBoundObjects(Sequence, ObjectId, SharedPlaybackState, BindingIndex))
+	if (FMovieSceneEvaluationState* EvaluationState = SharedPlaybackState->FindCapability<FMovieSceneEvaluationState>())
 	{
-		if (BoundObject)
+		FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(Sequence);
+		for (UObject* BoundObject : GetBoundObjects(SequenceID, ObjectId, SharedPlaybackState, BindingIndex))
 		{
-			return BoundObject;
+			if (BoundObject)
+			{
+				return BoundObject;
+			}
 		}
 	}
 	return nullptr;
 }
 
-TArray<UObject*> MovieSceneHelpers::GetBoundObjects(UMovieSceneSequence* Sequence, const FGuid& ObjectId, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, int32 BindingIndex)
+TArray<UObject*> MovieSceneHelpers::GetBoundObjects(const FMovieSceneSequenceID& SequenceID, const FGuid& ObjectId, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, int32 BindingIndex)
 {
 	TArray<UObject*> BoundObjects;
-	if (Sequence)
+	if (FMovieSceneEvaluationState* EvaluationState = SharedPlaybackState->FindCapability<FMovieSceneEvaluationState>())
 	{
-		if (UMovieScene* MovieScene = Sequence->GetMovieScene())
-		{
-			if (FMovieSceneEvaluationState* EvaluationState = SharedPlaybackState->FindCapability<FMovieSceneEvaluationState>())
-			{
-				FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(Sequence);
+		UMovieSceneSequence* Sequence = EvaluationState->FindSequence(SequenceID);
+		UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
 
-				if (MovieScene->FindSpawnable(ObjectId))
+		if (MovieScene)
+		{
+			if (MovieScene->FindSpawnable(ObjectId))
+			{
+				for (TWeakObjectPtr<> BoundObject : EvaluationState->FindBoundObjects(FMovieSceneEvaluationOperand(SequenceID, ObjectId), SharedPlaybackState))
 				{
-					for (TWeakObjectPtr<> BoundObject : EvaluationState->FindBoundObjects(FMovieSceneEvaluationOperand(SequenceID, ObjectId), SharedPlaybackState))
+					if (BoundObject.Get())
 					{
-						if (BoundObject.Get())
-						{
-							BoundObjects.Add(BoundObject.Get());
-						}
+						BoundObjects.Add(BoundObject.Get());
 					}
 				}
-				else if (const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ObjectId))
+			}
+			else if (const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ObjectId))
+			{
+				const FMovieSceneBindingReferences* Refs = Sequence->GetBindingReferences();
+				if (Refs)
 				{
-					const FMovieSceneBindingReferences* Refs = Sequence->GetBindingReferences();
-					if (Refs)
-					{
-						UObject* ResolutionContext = MovieSceneHelpers::GetResolutionContext(Sequence, ObjectId, SequenceID, SharedPlaybackState);
+					UObject* ResolutionContext = MovieSceneHelpers::GetResolutionContext(Sequence, ObjectId, SequenceID, SharedPlaybackState);
 
-						if (Possessable->GetParent().IsValid() && Sequence->AreParentContextsSignificant())
+					if (Possessable->GetParent().IsValid() && Sequence->AreParentContextsSignificant())
+					{
+						TArrayView<TWeakObjectPtr<>> ParentBoundObjects = EvaluationState->FindBoundObjects(FMovieSceneEvaluationOperand(SequenceID, Possessable->GetParent()), SharedPlaybackState);
+						for (TWeakObjectPtr<> Parent : ParentBoundObjects)
 						{
-							TArrayView<TWeakObjectPtr<>> ParentBoundObjects = EvaluationState->FindBoundObjects(FMovieSceneEvaluationOperand(SequenceID, Possessable->GetParent()), SharedPlaybackState);
-							for (TWeakObjectPtr<> Parent : ParentBoundObjects)
+							ResolutionContext = Parent.Get();
+							if (!ResolutionContext)
 							{
-								ResolutionContext = Parent.Get();
-								if (!ResolutionContext)
-								{
-									continue;
-								}
+								continue;
 							}
 						}
+					}
 
-						TArray<UObject*, TInlineAllocator<1>> SingleBoundObjects;
-						UE::UniversalObjectLocator::FResolveParams LocatorResolveParams(ResolutionContext);
-						FMovieSceneBindingResolveParams BindingResolveParams{ Sequence, ObjectId, SequenceID, ResolutionContext };
-						Refs->ResolveSingleBinding(BindingResolveParams, BindingIndex, LocatorResolveParams, SharedPlaybackState, SingleBoundObjects);
+					TArray<UObject*, TInlineAllocator<1>> SingleBoundObjects;
+					UE::UniversalObjectLocator::FResolveParams LocatorResolveParams(ResolutionContext);
+					FMovieSceneBindingResolveParams BindingResolveParams{ Sequence, ObjectId, SequenceID, ResolutionContext };
+					Refs->ResolveSingleBinding(BindingResolveParams, BindingIndex, LocatorResolveParams, SharedPlaybackState, SingleBoundObjects);
 
-						for (UObject* BoundObject : SingleBoundObjects)
-						{
-							BoundObjects.Add(BoundObject);
-						}
+					for (UObject* BoundObject : SingleBoundObjects)
+					{
+						BoundObjects.Add(BoundObject);
 					}
 				}
 			}
