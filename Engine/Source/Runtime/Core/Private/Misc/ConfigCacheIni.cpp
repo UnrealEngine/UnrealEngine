@@ -3696,6 +3696,8 @@ bool FConfigBranch::RemoveDynamicLayerFromHierarchy(const FString& Filename, FCo
 
 bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& Filenames, FConfigModificationTracker* ModificationTracker)
 {
+	LLM_SCOPE(ELLMTag::ConfigSystem);
+
 	if (bIsSafeUnloaded)
 	{
 		SafeReload();
