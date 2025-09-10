@@ -155,29 +155,29 @@ namespace Jupiter.Implementation
 				return false;
 			}
 
-			// read the state again to allow it to be modified by the admin controller / other instances of jupiter connected to the same filesystem
-			ReplicatorState? replicatorState = await _replicationLog.GetReplicatorStateAsync(_namespace, _name);
-			if (replicatorState == null)
-			{
-				_replicationState = new BlobsState();
-			}
-			else
-			{
-				_replicationState = new BlobsState()
-				{
-					LastBucket = replicatorState.LastBucket,
-				};
-			}
-
-			_logger.LogDebug("Read Replication state for replicator: {Name}. {LastBucket} {LastEvent}.", _name, _replicationState.LastBucket, _replicationState.LastEvent);
-
-			LogReplicationHeartbeat();
-
 			bool hasRun;
 			int countOfReplicationsDone = 0;
 
 			try
 			{
+				// read the state again to allow it to be modified by the admin controller / other instances of jupiter connected to the same filesystem
+				ReplicatorState? replicatorState = await _replicationLog.GetReplicatorStateAsync(_namespace, _name);
+				if (replicatorState == null)
+				{
+					_replicationState = new BlobsState();
+				}
+				else
+				{
+					_replicationState = new BlobsState()
+					{
+						LastBucket = replicatorState.LastBucket,
+					};
+				}
+
+				_logger.LogDebug("Read Replication state for replicator: {Name}. {LastBucket} {LastEvent}.", _name, _replicationState.LastBucket, _replicationState.LastEvent);
+
+				LogReplicationHeartbeat();
+				
 				_logger.LogDebug("Replicator: {Name} is starting a run.", _name);
 
 				_replicationTokenSource.TryReset();
