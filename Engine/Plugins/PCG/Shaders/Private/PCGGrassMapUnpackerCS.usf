@@ -42,6 +42,7 @@ uint InNumTilesX;
 uint InLandscapeComponentResolution;
 uint InNumGrassMapPasses;
 float3 InLandscapeGridScale; // x == LS Actor DrawScale.X, y == LS Actor DrawScale.y, z == LS Actor DrawScale.z / 128.0f (ZSCALE)
+float InLandscapeLocationZ;
 uint2 InOutputResolution;
 uint InOutputHeight;
 
@@ -75,8 +76,8 @@ void PCGGrassMapUnpacker_CS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// Heights. The first layer threads also deal with height.
 	if (InOutputHeight == 1 && DispatchThreadId.z == 0)
 	{
-		const float Height = (UnpackHeight(InPackedGrassMaps[InputCoords].xy) - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
-		OutUnpackedHeight[DispatchThreadId.xy] = Height;
+		const float RelativeHeight = (UnpackHeight(InPackedGrassMaps[InputCoords].xy) - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
+		OutUnpackedHeight[DispatchThreadId.xy] = RelativeHeight + InLandscapeLocationZ;
 	}
 
 	// Grass map source channel (see packing above).
