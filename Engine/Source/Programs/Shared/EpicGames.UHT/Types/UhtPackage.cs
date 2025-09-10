@@ -34,6 +34,9 @@ namespace EpicGames.UHT.Types
 		public override string EngineClassName => "Package";
 
 		/// <inheritdoc/>
+		public override UhtClass? EngineClass => Session.UPackage;
+
+		/// <inheritdoc/>
 		[JsonIgnore]
 		public override UhtPackage Package => this;
 

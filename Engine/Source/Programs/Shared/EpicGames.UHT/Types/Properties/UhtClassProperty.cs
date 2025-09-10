@@ -153,8 +153,8 @@ namespace EpicGames.UHT.Types
 
 			bool isVerseClassTypeProperty = IsVerseClassType(CppForm);
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, isVerseClassTypeProperty ? "FVerseClassPropertyParams" : "FClassPropertyParams", paramsGenFlags);
-			AppendMemberDefRef(builder, context, Class, false);
-			AppendMemberDefRef(builder, context, MetaClass, false);
+			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
+			AppendMemberDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.Unregistered);
 
 			if (isVerseClassTypeProperty)
 			{
@@ -165,6 +165,16 @@ namespace EpicGames.UHT.Types
 			}
 
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			return builder;
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.ConstInit);
+			AppendMemberDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.ConstInit);
+			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 

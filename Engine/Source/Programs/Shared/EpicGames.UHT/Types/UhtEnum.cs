@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 
@@ -210,12 +211,29 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public List<UhtEnumValue> EnumValues { get; }
 
+		/// <summary>
+		/// If header didn't declare a max value, this is a generated name to be appended to the list of names in reflection data.
+		/// This is a full name as returned by GetFullEnumName i.e. it may be namespaced.
+		/// </summary>
+		public string? GeneratedMaxName { get; private set; }
+
+		/// <summary>
+		/// If header didn't declare a max value, and UHT was able to parse all values, this the value for GeneratedMaxName
+		/// </summary>
+		public long? GeneratedMaxValue { get; private set; }
+
 		/// <inheritdoc/>
 		[JsonIgnore]
 		public override UhtEngineType EngineType => UhtEngineType.Enum;
 
 		/// <inheritdoc/>
-		public override string EngineClassName => "Enum";
+		public override string EngineClassName => IsVerseField ? "VerseEnum" : "Enum";
+
+		/// <inheritdoc/>
+		public override string EngineLinkClassName => "Enum";
+
+		/// <inheritdoc/>
+		public override UhtClass EngineClass => IsVerseField ? Session.UVerseEnum : Session.UEnum;
 
 		///<inheritdoc/>
 		[JsonIgnore]
@@ -248,6 +266,52 @@ namespace EpicGames.UHT.Types
 				// no support for other types ATM
 			}
 			return builder;
+		}
+		
+		/// <inheritdoc/>
+		protected override bool ResolveSelf(UhtResolvePhase phase)
+		{
+			if (phase == UhtResolvePhase.Bases && (Session.TargetSettings?.GenerateEnumMaxValues ?? false))
+			{
+				// TODO: Some engine types have authored max values that don't match the established pattern. 
+				// We should add metadata to explicitly tag the max value, or module settings to relax the pattern.
+				string prefix = GenerateEnumPrefix();
+				string maxName = CleanEnumValueName(prefix + "_MAX");
+				bool hasMax = GetIndexByName(GetFullEnumName("MAX")) != -1
+					|| GetIndexByName(maxName) != -1;
+				if (!hasMax)
+				{
+					GeneratedMaxName = maxName;
+					bool hasUnparsedValue = false;
+					long maxValue = 0;
+					if (EnumFlags.HasAllFlags(EEnumFlags.Flags))
+					{
+						foreach (UhtEnumValue enumValue in EnumValues)
+						{
+							hasUnparsedValue = hasUnparsedValue || enumValue.Value == -1;
+							if (System.Numerics.BitOperations.IsPow2(enumValue.Value))
+							{
+								maxValue |= enumValue.Value;
+							}
+						}
+					}
+					else
+					{
+						maxValue = EnumValues.Count == 0 ? 0 : EnumValues[0].Value;
+						hasUnparsedValue = maxValue == -1;
+						for (int i = 1; i < EnumValues.Count; ++i)
+						{
+							maxValue = Math.Max(maxValue, EnumValues[i].Value);
+							hasUnparsedValue = hasUnparsedValue || EnumValues[i].Value == -1;
+						}
+					}
+					if (!hasUnparsedValue)
+					{
+						GeneratedMaxValue = maxValue + 1;
+					}
+				}
+			}
+			return base.ResolveSelf(phase);
 		}
 
 		/// <summary>
@@ -326,6 +390,92 @@ namespace EpicGames.UHT.Types
 					throw new UhtIceException("Unexpected UhtEnumCppForm value");
 			}
 		}
+		
+		/// <summary>
+		/// Return the enum name without any namespacing
+		/// </summary>
+		/// <param name="longEnumName"></param>
+		/// <returns></returns>
+		public string GetShortEnumName(string longEnumName)
+		{
+			switch (CppForm)
+			{
+				case UhtEnumCppForm.Namespaced:
+				case UhtEnumCppForm.EnumClass:
+					int lastColons = longEnumName.LastIndexOf("::", StringComparison.Ordinal);
+					return lastColons == -1 ? longEnumName: longEnumName[(lastColons + 2)..];
+
+				case UhtEnumCppForm.Regular:
+					return longEnumName;
+
+				default:
+					throw new UhtIceException("Unexpected UhtEnumCppForm value");
+			}
+		}
+
+		/// <summary>
+		/// Return a prefix common to all members of this enumeration, or the enum name, without a trailing underscore.
+		/// This should return the same strings as UEnum::GenerateEnumPrefix.
+		/// Note that UEnum::GenerateEnumPrefix generates some surprising results, such as giving a namespaced enum such as 
+		/// ESomeEnum_WithUnderScore whose short names share no prefix the prefix ESomeEnum_, giving the generated max name
+		/// of ESomeEnum_WithUnderScore::ESomeEnum_MAX
+		/// </summary>
+		/// <returns>Depending on the type of enum and where underscores appear, this may return a short or long enum name</returns>
+		private string GenerateEnumPrefix()
+		{
+			if (EnumValues.Count == 0)
+			{
+				return SourceName;
+			}
+			string prefix = EnumValues[0].Name;
+
+			// For each item in the enumeration, trim the prefix as much as necessary to keep it a prefix.
+			// This ensures that once all items have been processed, a common prefix will have been constructed.
+			// This will be the longest common prefix since as little as possible is trimmed at each step.
+			for (int nameIdx = 1; nameIdx < EnumValues.Count; nameIdx++)
+			{
+				if (!prefix.Contains('_', StringComparison.InvariantCulture))
+				{
+					// See below - if we can't generate a prefix containing an underscore we'll discard it at the end anyway
+					return SourceName;
+				}
+				string enumItemName = EnumValues[nameIdx].Name;
+
+				// Find the length of the longest common prefix of prefix and enumItemName.
+				int prefixIdx = 0;
+				while (prefixIdx < prefix.Length && prefixIdx < enumItemName.Length && prefix[prefixIdx] == enumItemName[prefixIdx])
+				{
+					prefixIdx++;
+				}
+
+				// Trim the prefix to the length of the common prefix.
+				prefix = prefix.Substring(0, prefixIdx);
+			}
+
+			// Find the index of the rightmost underscore in the prefix.
+			int underscoreIdx = prefix.LastIndexOf('_');
+
+			// If an underscore was found, trim the prefix so only the part before the rightmost underscore is included.
+			if (underscoreIdx > 0)
+			{
+				prefix = prefix[..underscoreIdx];
+			}
+			else
+			{
+				// no underscores in the common prefix - this probably indicates that the names
+				// for this enum are not using Epic's notation, so just empty the prefix so that
+				// the max item will use the full name of the enum
+				prefix = "";
+			}
+
+			// If no common prefix was found, or if the enum does not contain any entries,
+			// use the name of the enumeration instead.
+			if (prefix.Length == 0)
+			{
+				prefix = SourceName;
+			}
+			return prefix;
+		}
 
 		/// <summary>
 		/// Add a new enum value.
@@ -394,9 +544,11 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferences(IUhtReferenceCollector collector)
 		{
 			collector.AddExportType(this);
-			collector.AddDeclaration(this, true);
-			collector.AddCrossModuleReference(this, true);
-			collector.AddCrossModuleReference(Package, true);
+			collector.AddDeclaration(this, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+
+			collector.AddCrossModuleReference(Session.UEnum, UhtSingletonType.ConstInit);
 		}
 	}
 }

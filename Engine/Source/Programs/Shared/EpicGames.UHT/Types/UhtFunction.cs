@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -265,6 +266,12 @@ namespace EpicGames.UHT.Types
 		public UhtFunctionType FunctionType { get; set; } = UhtFunctionType.Function;
 
 		/// <summary>
+		/// Super struct type for inheritance, i.e. functions do not inherit properties from their Super
+		/// </summary>
+		[JsonIgnore]
+		public override UhtStruct? InheritanceSuperStruct => null;
+
+		/// <summary>
 		/// The line number for the macro.
 		/// </summary>
 		public int MacroLineNumber { get; set; } = 1;
@@ -285,9 +292,30 @@ namespace EpicGames.UHT.Types
 		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtFunction>))]
 		public UhtFunction? SuperFunction => (UhtFunction?)Super;
 
+		/// <summary>
+		/// After functions are fully resolved, points to the next function in the owning struct in each define scope.
+		/// </summary>
+		public UhtDefineScopeLink<UhtFunction>? NextFunction { get; set; }
+
 		/// <inheritdoc/>
 		[JsonIgnore]
-		public override UhtEngineType EngineType => FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate) ? UhtEngineType.Delegate : UhtEngineType.Function;
+		public override UhtEngineType EngineType
+		{
+			get
+			{
+				switch (FunctionType)
+				{
+					case UhtFunctionType.Function:
+						return UhtEngineType.Function;
+					case UhtFunctionType.Delegate:
+						return UhtEngineType.Delegate;
+					case UhtFunctionType.SparseDelegate:
+						return UhtEngineType.SparseDelegate;
+					default:
+						throw new UhtIceException("Invalid function type");
+				}
+			}
+		}
 
 		/// <inheritdoc/>
 		public override string EngineClassName
@@ -297,11 +325,33 @@ namespace EpicGames.UHT.Types
 				switch (FunctionType)
 				{
 					case UhtFunctionType.Function:
-						return "Function";
+						return IsVerseField ? "VerseFunction" : "Function";
 					case UhtFunctionType.Delegate:
 						return "DelegateFunction";
 					case UhtFunctionType.SparseDelegate:
 						return "SparseDelegateFunction";
+					default:
+						throw new UhtIceException("Invalid function type");
+				}
+			}
+		}
+
+		/// <inheritdoc/>
+		public override string EngineLinkClassName => "Function";
+
+		/// <inheritdoc/>
+		public override UhtClass? EngineClass
+		{
+			get
+			{
+				switch (FunctionType)
+				{
+					case UhtFunctionType.Function:
+						return IsVerseField ? Session.UVerseFunction : Session.UFunction;
+					case UhtFunctionType.Delegate:
+						return Session.UDelegateFunction;
+					case UhtFunctionType.SparseDelegate:
+						return Session.USparseDelegateFunction;
 					default:
 						throw new UhtIceException("Invalid function type");
 				}
@@ -1250,13 +1300,30 @@ namespace EpicGames.UHT.Types
 			{
 				collector.AddExportType(this);
 				collector.AddSingleton(this);
-				collector.AddDeclaration(this, true);
-				collector.AddCrossModuleReference(this, true);
-				collector.AddCrossModuleReference(Package, true);
+				collector.AddDeclaration(this, UhtSingletonType.Registered);
+				collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
+				collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
 			}
 			foreach (UhtType child in Children)
 			{
 				child.CollectReferences(collector);
+			}
+
+			switch (FunctionType)
+			{
+				case UhtFunctionType.Function:
+					collector.AddCrossModuleReference(Session.UFunction, UhtSingletonType.ConstInit);
+					collector.AddCrossModuleReference(this, UhtSingletonType.ConstInit);
+					collector.AddCrossModuleReference(Package, UhtSingletonType.ConstInit);
+					break;
+				case UhtFunctionType.Delegate:
+					collector.AddCrossModuleReference(Session.UDelegateFunction, UhtSingletonType.ConstInit);
+					break;
+				case UhtFunctionType.SparseDelegate:
+					collector.AddCrossModuleReference(Session.USparseDelegateFunction, UhtSingletonType.ConstInit);
+					break;
+				default:
+					break;
 			}
 		}
 

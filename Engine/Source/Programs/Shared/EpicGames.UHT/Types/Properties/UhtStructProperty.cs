@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
@@ -101,7 +103,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddCrossModuleReference(ScriptStruct, true);
+			collector.AddCrossModuleReference(ScriptStruct, UhtSingletonType.Registered);
 			if (addForwardDeclarations && !ScriptStruct.IsCoreType)
 			{
 				collector.AddForwardDeclaration(ScriptStruct);
@@ -140,8 +142,18 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FStructPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Struct");
-			AppendMemberDefRef(builder, context, ScriptStruct, true);
+			AppendMemberDefRef(builder, context, ScriptStruct, UhtSingletonType.Registered);
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			return builder;
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+			builder.Append($"(int32)Align(sizeof({ScriptStruct.Namespace.FullSourceName}{ScriptStruct.SourceName}), alignof({ScriptStruct.Namespace.FullSourceName}{ScriptStruct.SourceName})), ");
+			AppendMemberDefRef(builder, context, ScriptStruct, UhtSingletonType.ConstInit);
+			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 

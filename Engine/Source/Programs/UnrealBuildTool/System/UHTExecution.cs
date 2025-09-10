@@ -1037,6 +1037,17 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Return the file reference for an intermediate file containing the UHT settings last used to build a given target
+		/// </summary>
+		/// <param name="Makefile">Input makefile</param>
+		/// <param name="TargetName">Name of the target</param>
+		/// <returns>Manifest file name</returns>
+		public static FileReference GetUHTSettingsFileName(TargetMakefile Makefile, string TargetName)
+		{
+			return FileReference.Combine(Makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, TargetName + ".uhtsettings");
+		}
+
+		/// <summary>
 		/// Return the file reference for the UHT deps file
 		/// </summary>
 		/// <param name="ModuleInfoFileName">Manifest info file name</param>
@@ -1107,6 +1118,7 @@ namespace UnrealBuildTool
 				IsGameTarget = Makefile.TargetType != TargetType.Program,
 				RootLocalPath = Unreal.RootDirectory.FullName,
 				ExternalDependenciesFile = DepsFileName.FullName,
+				TargetSettings = Makefile.UHTTargetSettings,
 				Modules = Modules,
 				UhtPlugins = UhtPlugins,
 			};
@@ -1210,13 +1222,34 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// ensure the headers are up to date
 				bool bUHTNeedsToRun = false;
+
+				// Check explicit settings passed to UHT - this info is also saved in the manifest but we load just the settings here
+				FileReference UHTSettingsFileName = GetUHTSettingsFileName(Makefile, TargetName);
+				if (!FileReference.Exists(UHTSettingsFileName))
+				{
+					bUHTNeedsToRun = true;
+				}
+				else
+				{
+					using (BinaryArchiveReader reader = new(UHTSettingsFileName))
+					{
+						// Note that even if default/omitted values cause the settings to compare equal here, the UHT module version check below 
+						// will ensure that we rerun UHT when new properties are added to UHTTargetSettings
+						UHTTargetSettings settings = new(reader);
+						if (settings != Makefile.UHTTargetSettings)
+						{
+							bUHTNeedsToRun = true;
+						}
+					}
+				}
+
+				// ensure the headers are up to date
 				if (BuildConfiguration.bForceHeaderGeneration)
 				{
 					bUHTNeedsToRun = true;
 				}
-				else if (AreGeneratedCodeFilesOutOfDate(Makefile.UObjectModules, CompositeTimestamp, Logger))
+				else if (!bUHTNeedsToRun && AreGeneratedCodeFilesOutOfDate(Makefile.UObjectModules, CompositeTimestamp, Logger))
 				{
 					bUHTNeedsToRun = true;
 				}
@@ -1330,7 +1363,13 @@ namespace UnrealBuildTool
 					// Update the tool info file
 					DirectoryReference.CreateDirectory(ToolInfoFile.Directory);
 					FileReference.WriteAllText(ToolInfoFile, UhtAssemblyPath);
-
+					
+					// Update saved UHT settings
+					using (BinaryArchiveWriter writer = new(UHTSettingsFileName))
+					{
+						Makefile.UHTTargetSettings.Write(writer);
+					}
+					
 					if (resetDirectoryCaches)
 					{
 						// Now that UHT has successfully finished generating code, we need to update all cached FileItems in case their last write time has changed.

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
@@ -725,7 +726,13 @@ namespace EpicGames.UHT.Types
 		public bool HasNoOpConstructor => ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.HasNoOpConstructor);
 
 		/// <inheritdoc/>
-		public override string EngineClassName => "ScriptStruct";
+		public override string EngineClassName => IsVerseField ? "VerseStruct" : "ScriptStruct";
+
+		/// <inheritdoc/>
+		public override string EngineLinkClassName => "ScriptStruct";
+
+		/// <inheritdoc/>
+		public override UhtClass? EngineClass => IsVerseField ? Session.UVerseStruct : Session.UScriptStruct;
 
 		/// <inheritdoc/>
 		[JsonIgnore]
@@ -996,16 +1003,22 @@ namespace EpicGames.UHT.Types
 				collector.AddSingleton(this);
 			}
 			collector.AddExportType(this);
-			collector.AddDeclaration(this, true);
-			collector.AddCrossModuleReference(this, true);
+			collector.AddDeclaration(this, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
 			if (SuperScriptStruct != null)
 			{
-				collector.AddCrossModuleReference(SuperScriptStruct, true);
+				collector.AddCrossModuleReference(SuperScriptStruct, UhtSingletonType.Registered);
 			}
-			collector.AddCrossModuleReference(Package, true);
+			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
 			foreach (UhtType child in Children)
 			{
 				child.CollectReferences(collector);
+			}
+
+			collector.AddCrossModuleReference(Session.UScriptStruct, UhtSingletonType.ConstInit);
+			for (UhtStruct? superStruct = SuperScriptStruct; superStruct is not null; superStruct = superStruct.SuperStruct)
+			{
+				collector.AddCrossModuleReference(superStruct, UhtSingletonType.ConstInit);
 			}
 		}
 

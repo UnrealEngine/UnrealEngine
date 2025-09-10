@@ -178,7 +178,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version number to write
 		/// </summary>
-		public const int CurrentVersion = 36;
+		public const int CurrentVersion = 37;
 
 		/// <summary>
 		/// The time at which the makefile was created
@@ -335,6 +335,11 @@ namespace UnrealBuildTool
 		/// Used to map names of modules to their .Build.cs filename
 		/// </summary>
 		public List<UHTModuleHeaderInfo> UObjectModuleHeaders = new List<UHTModuleHeaderInfo>();
+
+		/// <summary>
+		/// Target-wide settings for UHT that should not be in UHTModuleInfo
+		/// </summary>
+		public UHTTargetSettings UHTTargetSettings = new();
 
 #if __VPROJECT_AVAILABLE__
 		/// <summary>
@@ -507,6 +512,7 @@ namespace UnrealBuildTool
 			CandidatesForWorkingSet = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
 			UObjectModules = Reader.ReadList(() => new UHTModuleInfo(Reader))!;
 			UObjectModuleHeaders = Reader.ReadList(() => new UHTModuleHeaderInfo(Reader))!;
+			UHTTargetSettings = new UHTTargetSettings(Reader);
 #if __VPROJECT_AVAILABLE__
 			VNIModules = Reader.ReadList(() => new VNIModuleInfo(Reader))!;
 			bUseVerseBPVM = Reader.ReadBool();
@@ -581,6 +587,7 @@ namespace UnrealBuildTool
 			Writer.WriteHashSet(CandidatesForWorkingSet, x => Writer.WriteFileItem(x));
 			Writer.WriteList(UObjectModules, e => e.Write(Writer));
 			Writer.WriteList(UObjectModuleHeaders, x => x.Write(Writer));
+			UHTTargetSettings.Write(Writer);
 #if __VPROJECT_AVAILABLE__
 			Writer.WriteList(VNIModules, e => e.Write(Writer));
 			Writer.WriteBool(bUseVerseBPVM);

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.UHT.Tables;
@@ -17,7 +18,8 @@ namespace EpicGames.UHT.Types
 	public class UhtVerseValueProperty : UhtProperty
 	{
 		/// <inheritdoc/>
-		public override string EngineClassName => "VValueProperty";
+		// Note that this is a type alias which resolves differently depending on which VM is being used for Verse
+		public override string EngineClassName => "VerseValueProperty"; 
 
 		/// <inheritdoc/>
 		protected override string CppTypeText => "FVerseValue";
@@ -55,6 +57,14 @@ namespace EpicGames.UHT.Types
 		{
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseValue");
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			return builder;
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 

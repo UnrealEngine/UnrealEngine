@@ -62,6 +62,11 @@ namespace EpicGames.UHT.Types
 		Delegate,
 
 		/// <summary>
+		/// Type is a sparse delegate (UhtFunction)
+		/// </summary>
+		SparseDelegate,
+
+		/// <summary>
 		/// Type is a property (UhtProperty)
 		/// </summary>
 		Property,
@@ -90,6 +95,7 @@ namespace EpicGames.UHT.Types
 				case UhtEngineType.ScriptStruct: return "struct";
 				case UhtEngineType.Enum: return "enum";
 				case UhtEngineType.Function:
+				case UhtEngineType.SparseDelegate:
 				case UhtEngineType.Delegate: return "function";
 				case UhtEngineType.Property: return "property";
 				default:
@@ -114,6 +120,7 @@ namespace EpicGames.UHT.Types
 				case UhtEngineType.ScriptStruct: return "Struct";
 				case UhtEngineType.Enum: return "Enum";
 				case UhtEngineType.Function:
+				case UhtEngineType.SparseDelegate:
 				case UhtEngineType.Delegate: return "Function";
 				case UhtEngineType.Property: return "Property";
 				default:
@@ -139,6 +146,7 @@ namespace EpicGames.UHT.Types
 				case UhtEngineType.Enum: return "enum";
 				case UhtEngineType.Function: return "function";
 				case UhtEngineType.Delegate: return "delegate";
+				case UhtEngineType.SparseDelegate: return "sparse delegate";
 				case UhtEngineType.Property: return "property";
 				default:
 					throw new UhtIceException("Invalid engine extended type");
@@ -163,6 +171,7 @@ namespace EpicGames.UHT.Types
 				case UhtEngineType.Enum: return "Enum";
 				case UhtEngineType.Function: return "Function";
 				case UhtEngineType.Delegate: return "Delegate";
+				case UhtEngineType.SparseDelegate: return "SparseDelegate";
 				case UhtEngineType.Property: return "Property";
 				default:
 					throw new UhtIceException("Invalid engine extended type");
@@ -279,6 +288,7 @@ namespace EpicGames.UHT.Types
 				case UhtEngineType.Enum: return UhtFindOptions.Enum;
 				case UhtEngineType.Function: return UhtFindOptions.Function;
 				case UhtEngineType.Delegate: return UhtFindOptions.DelegateFunction;
+				case UhtEngineType.SparseDelegate: return UhtFindOptions.DelegateFunction;
 				case UhtEngineType.Property: return UhtFindOptions.Property;
 				default:
 					throw new UhtIceException("Invalid engine extended type");
@@ -837,9 +847,21 @@ namespace EpicGames.UHT.Types
 		public abstract UhtEngineType EngineType { get; }
 
 		/// <summary>
-		/// The name of the engine's class for this type
+		/// The name of the engine's class for this type i.e. Class, Function
 		/// </summary>
 		public abstract string EngineClassName { get; }
+
+		/// <summary>
+		/// The name of the engine's class for this type for linking with registration functions. 
+		/// i.e. EngineClassName may be VerseStruct, but EngineLinkClassName may be ScriptStruct
+		/// </summary>
+		public virtual string EngineLinkClassName => EngineClassName;
+
+		/// <summary>
+		/// Return the runtime type of this object in the engine after parsing, when the Session
+		/// has references to such types available.
+		/// </summary>
+		public abstract UhtClass? EngineClass { get; }
 
 		/// <summary>
 		/// Return true if the type has been deprecated

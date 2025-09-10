@@ -12,8 +12,67 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
+	/// <summary>
+	/// Type of singleton to retrieve a name or declaration for
+	/// </summary>
+	public enum UhtSingletonType
+	{
+		/// <summary>
+		/// Function that returns a fully constructed object - the distinction between this and Unregistered is only important for classes.
+		/// </summary>
+		Registered = 0,
+
+		/// <summary>
+		/// Function that returns a partially constructed object
+		/// </summary>
+		Unregistered = 1,
+
+		/// <summary>
+		/// Constinit variable (C++20 feature)
+		/// </summary>
+		ConstInit = 2,
+
+		/// <summary>
+		/// Struct containing initialization data for the object 
+		/// </summary>
+		Statics = 3,
+	}
+	
+	/// <summary>
+	/// Interface to provide singleton names during code generation. 
+	/// </summary>
+	public interface IUhtSingletonNameProvider
+	{
+		/// <summary>
+		/// Return the singleton name for the given object
+		/// </summary>
+		/// <param name="obj">Object in question - may be a struct, function, class etc or a package</param>
+		/// <param name="type">Type of declaration to get</param>
+		/// <returns>Singleton function name</returns>
+		public string GetSingletonName(UhtObject? obj, UhtSingletonType type);
+	}
+
+	/// <summary>
+	/// Interface to provide global settings during code generation. 
+	/// </summary>
+	public interface IUhtSessionSettingsProvider
+	{
+		/// <summary>
+		/// Returns whether UHT should generate a certain type of code for compiled-in object instances
+		/// </summary>
+		/// <param name="format">Format to test for</param>
+		/// <returns>Whether the given format is active - multiple formats may be active in certain development modes</returns>
+		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format);
+
+		/// <summary>
+		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
+		/// code should be surrounded by preprocessor checks
+		/// </summary>
+		public bool IsUsingMultipleCompiledInObjectFormats { get; }
+	}
+
 	[UnrealHeaderTool]
-	class UhtCodeGenerator
+	class UhtCodeGenerator : IUhtSingletonNameProvider, IUhtSessionSettingsProvider
 	{
 		[UhtExporter(Name = "CodeGen", Description = "Standard UnrealEngine code generation", Options = UhtExporterOptions.Default,
 			CppFilters = new string[] { "*.generated.cpp", "*.generated.*.cpp", "*.gen.cpp", "*.gen.*.cpp" },
@@ -50,10 +109,23 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		public struct ObjectInfo
 		{
+			// e.g. Z_Construct_UClass_UObject
 			public string RegisteredSingletonName { get; set; }
+			// e.g. Z_Construct_UClass_UObject_NoRegister
 			public string UnregisteredSingletonName { get; set; }
+			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject();
 			public string RegisteredExternalDecl { get; set; }
+			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject_NoRegister();
 			public string UnregisteredExternalDecl { get; set; }
+			// Fully qualified name of variable containing const-initialized object 
+			// e.g. Z_ConstInit_UClass_UObject
+			public string ConstInitSingletonName { get; set; }
+			// Full declaration to import variable containing const-initialized object
+			// e.g. COREUOBJECT_API extern UE_CONSTINIT_UOBJECT_DECL UClass Z_ConstInit_UClass_UObject
+			public string ConstInitExternalDecl { get; set; }
+			// Name of statics struct in generated cpp containing construction parameters
+			// e.g. Z_Construct_UClass_UObject_Statics
+			public string StaticsName { get; set; }
 			public UhtClass? NativeInterface { get; set; }
 			public UhtProperty? FastArrayProperty { get; set; }
 			public uint Hash { get; set; }
@@ -182,39 +254,69 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <summary>
 		/// Return the singleton name for an object
 		/// </summary>
-		/// <param name="obj">The object in question.</param>
-		/// <param name="registered">If true, return the registered singleton name.  Otherwise return the unregistered.</param>
+		/// <param name="obj">The type or package in question.</param>
+		/// <param name="type">Type of declaration to get</param>
 		/// <returns>Singleton name or "nullptr" if Object is null</returns>
-		public string GetSingletonName(UhtObject? obj, bool registered)
+		public string GetSingletonName(UhtObject? obj, UhtSingletonType type)
 		{
 			if (obj == null)
 			{
 				return "nullptr";
 			}
-			return registered ? ObjectInfos[obj.ObjectTypeIndex].RegisteredSingletonName : ObjectInfos[obj.ObjectTypeIndex].UnregisteredSingletonName;
+			switch (type)
+			{
+				case UhtSingletonType.Statics:
+					return ObjectInfos[obj.ObjectTypeIndex].StaticsName;
+				case UhtSingletonType.Registered:
+					return ObjectInfos[obj.ObjectTypeIndex].RegisteredSingletonName;
+				case UhtSingletonType.Unregistered:
+					return ObjectInfos[obj.ObjectTypeIndex].UnregisteredSingletonName;
+				case UhtSingletonType.ConstInit:
+					return ObjectInfos[obj.ObjectTypeIndex].ConstInitSingletonName;
+			}
+			throw new UhtIceException($"Invalid UhtSingletonType value {type}");
 		}
 
 		/// <summary>
 		/// Return the external declaration for an object
 		/// </summary>
 		/// <param name="obj">The object in question.</param>
-		/// <param name="registered">If true, return the registered external declaration.  Otherwise return the unregistered.</param>
+		/// <param name="type">Type of declaration to get</param>
 		/// <returns>External declaration</returns>
-		public string GetExternalDecl(UhtObject obj, bool registered)
+		public string GetExternalDecl(UhtObject obj, UhtSingletonType type)
 		{
-			return GetExternalDecl(obj.ObjectTypeIndex, registered);
+			return GetExternalDecl(obj.ObjectTypeIndex, type);
 		}
 
 		/// <summary>
 		/// Return the external declaration for an object
 		/// </summary>
 		/// <param name="objectIndex">The object in question.</param>
-		/// <param name="registered">If true, return the registered external declaration.  Otherwise return the unregistered.</param>
+		/// <param name="type">Type of declaration to get</param>
 		/// <returns>External declaration</returns>
-		public string GetExternalDecl(int objectIndex, bool registered)
+		public string GetExternalDecl(int objectIndex, UhtSingletonType type)
 		{
-			return registered ? ObjectInfos[objectIndex].RegisteredExternalDecl : ObjectInfos[objectIndex].UnregisteredExternalDecl;
+			switch (type)
+			{
+				case UhtSingletonType.Registered:
+					return ObjectInfos[objectIndex].RegisteredExternalDecl;
+				case UhtSingletonType.Unregistered:
+					return ObjectInfos[objectIndex].UnregisteredExternalDecl;
+				case UhtSingletonType.ConstInit:
+					return ObjectInfos[objectIndex].ConstInitExternalDecl;
+				case UhtSingletonType.Statics:
+					throw new UhtIceException($"Statics struct for {ObjectInfos[objectIndex].StaticsName} cannot be imported across translation units");
+			}
+			throw new UhtIceException($"Invalid UhtSingletonType value {type}");
 		}
+
+		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format) => Session.IsUsingCompiledInObjectFormat(format);
+
+		/// <summary>
+		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
+		/// code should be surrounded by preprocessor checks
+		/// </summary>
+		public bool IsUsingMultipleCompiledInObjectFormats => Session.IsUsingMultipleCompiledInObjectFormats;
 		#endregion
 
 		#region Information initialization
@@ -243,7 +345,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("Z_Construct_UPackage_");
 			builder.Append(packageInfo.StrippedName);
 			objectInfo.UnregisteredSingletonName = objectInfo.RegisteredSingletonName = builder.ToString();
+			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
 			objectInfo.UnregisteredExternalDecl = objectInfo.RegisteredExternalDecl = $"\tUPackage* {objectInfo.RegisteredSingletonName}();\r\n";
+			objectInfo.ConstInitSingletonName = $"Z_ConstInit_UPackage_{packageInfo.StrippedName}";
+			objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL UPackage {objectInfo.ConstInitSingletonName};\r\n";
 		}
 
 		private void InitHeaderInfo(StringBuilder builder, UhtHeaderFile headerFile)
@@ -310,7 +415,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private void InitObjectInfo(StringBuilder builder, UhtPackage package, ref HeaderInfo headerInfo, UhtObject obj)
 		{
-			UhtModule module = package.Module;
 			ref ObjectInfo objectInfo = ref ObjectInfos[obj.ObjectTypeIndex];
 
 			builder.Clear();
@@ -319,7 +423,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isNonIntrinsicClass = false;
 			builder.Append("Z_Construct_U").Append(obj.EngineClassName).AppendOuterNames(obj);
 
-			string engineClassName = obj.EngineClassName;
+			string api = obj.Module.Api;
 			if (obj is UhtClass classObj)
 			{
 				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
@@ -375,11 +479,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 			}
-			else if (obj is UhtFunction)
-			{
-				// The method for EngineClassName returns type specific where in this case we need just the simple return type
-				engineClassName = "Function";
-			}
 			else if (obj is UhtEnum enumObj)
 			{
 				if (enumObj.IsVerseField)
@@ -393,15 +492,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				objectInfo.RegisteredSingletonName = builder.ToString();
 				builder.Append("_NoRegister");
 				objectInfo.UnregisteredSingletonName = builder.ToString();
-
-				objectInfo.UnregisteredExternalDecl = $"\t{module.Api}U{engineClassName}* {objectInfo.UnregisteredSingletonName}();\r\n";
-				objectInfo.RegisteredExternalDecl = $"\t{module.Api}U{engineClassName}* {objectInfo.RegisteredSingletonName}();\r\n";
 			}
 			else
 			{
 				objectInfo.UnregisteredSingletonName = objectInfo.RegisteredSingletonName = builder.ToString();
-				objectInfo.UnregisteredExternalDecl = objectInfo.RegisteredExternalDecl = $"\t{module.Api}U{engineClassName}* {objectInfo.RegisteredSingletonName}();\r\n";
 			}
+			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
+			objectInfo.UnregisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.UnregisteredSingletonName}();\r\n";
+			objectInfo.RegisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.RegisteredSingletonName}();\r\n";
+			objectInfo.ConstInitSingletonName = objectInfo.RegisteredSingletonName.Replace("Z_Construct_", "Z_ConstInit_", StringComparison.InvariantCultureIgnoreCase);
+			objectInfo.ConstInitExternalDecl = $"\t{api}extern UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{obj.EngineClassName}> {objectInfo.ConstInitSingletonName};\r\n";
 
 			// Init the children
 			foreach (UhtType child in obj.Children)

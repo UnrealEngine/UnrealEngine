@@ -1219,6 +1219,19 @@ namespace UnrealBuildTool
 		private bool bCompileAgainstCoreUObjectPrivate = true;
 
 		/// <summary>
+		/// Enable compilation of UClass and related reflection objects as statically initialized global variables.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-ConstInitUObject")]
+		[CommandLine("-NoConstInitUObject", Value="false")]
+		public virtual bool bEnableConstInitUObject 
+		{
+			get => bEnableConstInitUObjectPrivate;
+			set => bEnableConstInitUObjectPrivate = value;
+		}
+		private bool bEnableConstInitUObjectPrivate;
+
+		/// <summary>
 		/// Enabled for builds that need to initialize the ApplicationCore module. Command line utilities do not normally need this.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
@@ -1464,6 +1477,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-LiveCoding")]
+		[CommandLine("-NoLiveCoding", Value = "false")]
 		public bool bWithLiveCoding
 		{
 			get => bWithLiveCodingPrivate ?? (Platform == UnrealTargetPlatform.Win64 && Architecture.bIsX64 && Configuration != UnrealTargetConfiguration.Shipping && Configuration != UnrealTargetConfiguration.Test && Type != TargetType.Program);

@@ -731,6 +731,16 @@ namespace EpicGames.UHT.Utils
 		public bool WarningsAsErrors { get; set; } = false;
 
 		/// <summary>
+		/// What format of code to generate for compiled-in UObject instances such as UClass instances
+		/// </summary>
+		public UhtCompiledInObjectFormat CompiledInObjectFormat => Manifest?.TargetSettings.CompiledInObjectFormat ?? UhtCompiledInObjectFormat.Default;
+
+		/// <summary>
+		/// Access to target-wide settings for code generation etc.
+		/// </summary>
+		public UHTTargetSettings? TargetSettings => Manifest?.TargetSettings;
+
+		/// <summary>
 		/// If true, include relative file paths in the log file
 		/// </summary>
 		public bool RelativePathInLog { get; set; } = false;
@@ -865,6 +875,142 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// After headers are parsed, returns the UClass class.
+		/// </summary>
+		public UhtClass UVerseClass
+		{
+			get
+			{
+				if (_uverseclass == null)
+				{
+					throw new UhtIceException("UVerseClass was not defined.");
+				}
+				return _uverseclass;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the UScriptStruct class.
+		/// </summary>
+		public UhtClass UScriptStruct
+		{
+			get
+			{
+				if (_uscriptstruct == null)
+				{
+					throw new UhtIceException("UScriptStruct was not defined.");
+				}
+				return _uscriptstruct;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the UScriptStruct class.
+		/// </summary>
+		public UhtClass UVerseStruct
+		{
+			get
+			{
+				if (_uversestruct == null)
+				{
+					throw new UhtIceException("UVerseStruct was not defined.");
+				}
+				return _uversestruct;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the UFunction class.
+		/// </summary>
+		public UhtClass UFunction
+		{
+			get
+			{
+				if (_ufunction == null)
+				{
+					throw new UhtIceException("UFunction was not defined.");
+				}
+				return _ufunction;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the UFunction class.
+		/// </summary>
+		public UhtClass UVerseFunction
+		{
+			get
+			{
+				if (_uversefunction == null)
+				{
+					throw new UhtIceException("UVerseFunction was not defined.");
+				}
+				return _uversefunction;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the UDelegateFunction class.
+		/// </summary>
+		public UhtClass UDelegateFunction
+		{
+			get
+			{
+				if (_udelegatefunction == null)
+				{
+					throw new UhtIceException("UDelegateFunction was not defined.");
+				}
+				return _udelegatefunction;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the USparseDelegateFunction class.
+		/// </summary>
+		public UhtClass USparseDelegateFunction
+		{
+			get
+			{
+				if (_usparsedelegatefunction == null)
+				{
+					throw new UhtIceException("USparseDelegateFunction was not defined.");
+				}
+				return _usparsedelegatefunction;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the UEnum class.
+		/// </summary>
+		public UhtClass UEnum
+		{
+			get
+			{
+				if (_uenum == null)
+				{
+					throw new UhtIceException("UEnum was not defined.");
+				}
+				return _uenum;
+			}
+		}
+
+		/// <summary>
+		/// After headers are parsed, returns the UEnum class.
+		/// </summary>
+		public UhtClass UVerseEnum
+		{
+			get
+			{
+				if (_uverseenum == null)
+				{
+					throw new UhtIceException("UVerseEnum was not defined.");
+				}
+				return _uverseenum;
+			}
+		}
+
+
+		/// <summary>
 		/// After headers are parsed, returns the UInterface class.
 		/// </summary>
 		public UhtClass UInterface
@@ -946,6 +1092,15 @@ namespace EpicGames.UHT.Utils
 		private UhtClass? _uobject = null;
 		private UhtClass? _upackage = null;
 		private UhtClass? _uclass = null;
+		private UhtClass? _uverseclass = null;
+		private UhtClass? _uscriptstruct = null;
+		private UhtClass? _uversestruct = null;
+		private UhtClass? _ufunction = null;
+		private UhtClass? _uversefunction = null;
+		private UhtClass? _udelegatefunction = null;
+		private UhtClass? _usparsedelegatefunction = null;
+		private UhtClass? _uenum = null;
+		private UhtClass? _uverseenum = null;
 		private UhtClass? _uinterface = null;
 		private UhtClass? _iinterface = null;
 		private readonly TypeCounter _typeCounter = new();
@@ -1150,6 +1305,19 @@ namespace EpicGames.UHT.Utils
 		{
 			return Tables!.StructDefaultValueTable.TryGet(name, out structDefaultValue);
 		}
+
+		/// <summary>
+		/// Returns whether UHT should generate a certain type of code for compiled-in object instances
+		/// </summary>
+		/// <param name="format">Format to test for</param>
+		/// <returns>Whether the given format is active - multiple formats may be active in certain development modes</returns>
+		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format) => (CompiledInObjectFormat & format) != UhtCompiledInObjectFormat.None;
+
+		/// <summary>
+		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
+		/// code should be surrounded by preprocessor checks
+		/// </summary>
+		public bool IsUsingMultipleCompiledInObjectFormats => Int32.PopCount((int)CompiledInObjectFormat) > 1;
 
 		/// <summary>
 		/// Run UHT on the given manifest.  Use the bHasError property to see if process was successful.
@@ -2220,6 +2388,15 @@ namespace EpicGames.UHT.Utils
 				_uobject = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UObject");
 				_upackage = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UPackage");
 				_uclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UClass");
+				_uverseclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseClass");
+				_uscriptstruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UScriptStruct");
+				_uversestruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseStruct");
+				_ufunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UFunction");
+				_uversefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseFunction");
+				_udelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UDelegateFunction");
+				_usparsedelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "USparseDelegateFunction");
+				_uenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UEnum");
+				_uverseenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseEnum");
 				_uinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UInterface");
 				_iinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "IInterface");
 				EVerseNativeCallResult = (UhtEnum?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Enum, "EVerseNativeCallResult");

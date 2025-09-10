@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
@@ -520,8 +521,8 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddCrossModuleReference(Class, false);
-			collector.AddCrossModuleReference(MetaClass, false);
+			collector.AddCrossModuleReference(Class, UhtSingletonType.Unregistered);
+			collector.AddCrossModuleReference(MetaClass, UhtSingletonType.Unregistered);
 			if (addForwardDeclarations)
 			{
 				collector.AddForwardDeclaration(Class);

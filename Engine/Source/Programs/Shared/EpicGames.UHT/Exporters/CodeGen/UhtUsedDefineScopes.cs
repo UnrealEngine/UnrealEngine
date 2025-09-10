@@ -164,6 +164,175 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	}
 
 	/// <summary>
+	/// Helper class to build linked lists of objects which are defined in different scopes.
+	/// e.g. properties of a class, where some properties are only present when WITH_EDITORONLY_DATA is defined
+	/// </summary>
+	/// <typeparam name="T"></typeparam>
+	public class UhtDefineScopeListBuilder<T> : IDisposable 
+		where T: UhtType
+	{
+		/// <summary>
+		/// Initialize the builder with an empty 'head' link.
+		/// </summary>
+		public UhtDefineScopeListBuilder(UhtDefineScope scope)
+		{
+			Head = new UhtDefineScopeLink<T>(scope);
+			_pending.Add(Head);
+		}
+
+		/// <summary>
+		/// Link pointing to the first object in the list for each relevant define scope.
+		/// </summary>
+		public UhtDefineScopeLink<T> Head { get; }
+
+		/// <summary>
+		/// Add the given object as the next object after any preceding object which does not yet have a following object
+		/// in the scope(s) the new object is defined in.
+		/// </summary>
+		/// <param name="inNext">Object to append to the list</param>
+		public UhtDefineScopeLink<T> Add(T inNext) 
+		{
+			foreach (UhtDefineScopeLink<T> link in _pending) 
+			{
+				link.Add(inNext);
+			}
+			_pending.RemoveAll(x => x.IsComplete);
+			UhtDefineScopeLink<T> newLink = new(inNext.DefineScope);
+			_pending.Add(newLink);
+			return newLink;
+		}
+
+		/// <inheritdoc/>
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+
+		/// <summary>
+		/// Explicitly terminate each pending link with null
+		/// </summary>
+		protected virtual void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				foreach (UhtDefineScopeLink<T> link in _pending)
+				{
+					link.Terminate();
+				}
+			}
+		}
+
+		private readonly List<UhtDefineScopeLink<T>> _pending = [];
+	}
+
+	/// <summary>
+	/// This class can be used as a field in UhtTypes to perform as an intrusive linked list 'next' pointer to 
+	/// another object of the same type, resolving to a different object depending on which preprocessor definitions
+	/// are set.
+	/// </summary>
+	/// <typeparam name="T"></typeparam>
+	public class UhtDefineScopeLink<T> where T: UhtType
+	{
+		/// <summary>
+		/// Initialize this link with the declaration scope of the object holding the link.
+		/// </summary>
+		/// <param name="thisScope"></param>
+		public UhtDefineScopeLink(UhtDefineScope thisScope)
+		{
+			_thisScope = thisScope;
+			_completionMask = ToCompletionMask(thisScope);
+			// A next node in scope 'None' always completes this link regardless of _thisScope
+			_completionMask |= ToCompletionMask(UhtDefineScope.None);
+		}
+
+		/// <summary>
+		/// Try to add a new element following this one in the linked list. 
+		/// If there is already a next element for every combination of scopes for which this and the candidate are defined, 
+		/// the new element will not be added.
+		/// If, after adding the new element, there is a next element for every combination of scopes in which this is defined,
+		/// this link will return true from IsComplete.
+		/// </summary>
+		/// <param name="inNext"></param>
+		public void Add(T inNext)
+		{
+			uint addedMask = ToAddedMask(inNext.DefineScope);
+			if ((addedMask & _addedScopes) == 0)
+			{
+				_addedScopes |= addedMask;
+				_next.Add(inNext);
+
+				uint completionCandidateMask = ToCompletionMask(inNext.DefineScope);
+				if ((completionCandidateMask & _completionMask) != 0)
+				{
+					IsComplete = true;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Must be called on an incomplete link. Terminates the link explicitly with nullptr to handle the case where there 
+		/// is a next link for some scopes, but none for all scopes the link is defined in.
+		/// </summary>
+		public void Terminate()
+		{
+			if (IsComplete)
+			{
+				throw new InvalidOperationException("Attemping to terminate an already-complete link. Such links should be removed from the pending list by the builder.");
+			}
+			_next.Add(null);
+		}
+	
+	 	/// <summary>
+		/// Returns true if there is a next element for every combination of scopes which this is defined.
+		/// </summary>
+		public bool IsComplete { get; private set; }
+
+		/// <summary>
+		/// Returns the scope of the first object in the list, or UhtDefineScope.None.
+		/// </summary>
+		public UhtDefineScope InitialScope => _next.First()?.DefineScope ?? UhtDefineScope.None;
+
+		/// <summary>
+		/// Returns all objects which follow this object in some relevant scope.
+		/// Only the last element may be null.
+		/// </summary>
+		public IReadOnlyList<T?> Next => _next;
+		
+		// Ordered list of next objects with differing scopes
+		private readonly List<T?> _next = [];
+	
+	  	// The scope in which this link is defined
+	 	private readonly UhtDefineScope _thisScope;
+
+		// When any the bits in this are matched by the bits in the next added item, this link is complete
+		private readonly uint _completionMask;
+
+		// Tracks which scopes have been added with Add
+		private uint _addedScopes = 0;
+
+		// One of two masks used by this class, this is used for _completionMask to track when this link
+		// has a next node for every situation in which it is defined
+		private static uint ToCompletionMask(UhtDefineScope scope)
+		{
+			// Shift other scopes by 1 so that 'None' is assigned a bit as well
+			return scope == UhtDefineScope.None ? 1 : (uint)scope << 1;			
+		}
+
+		// The second mask used by this class, this is used to track when a next node is already present for
+		// a given scope, so a candidate does not need to be added
+		private uint ToAddedMask(UhtDefineScope scope)
+		{
+			// Add the scope if this link to the mask because so that e.g.
+			// thisScope == UhtDefineScope.EditorOnly
+			// inNext.DefineScope = UhtDefineScope.VerseVM
+			// 	if the next link to be added is UhtDefineScope.EditorOnly|UhtDefineScope.VerseVM, we do not need to add it
+			//	because under the preprocessor state UhtDefineScope.EditorOnly|UhtDefineScope.VerseVM, a next node is defined already.
+			return (uint)1 << (int)(scope | _thisScope);
+		}
+	}
+
+	/// <summary>
 	/// Helper extensions when working with defined scope collections.
 	/// 
 	/// This class helps with producing consistent and correct code that works with the DefineScope element in UhtType.
@@ -425,6 +594,88 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
+		/// Append an array view construction expression for the given instances
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="instances">Collected instances</param>
+		/// <param name="defineScopeNames">Names to use when outputting the scope</param>
+		/// <param name="staticsName">Name of the statics section</param>
+		/// <param name="arrayName">The name of the arrray</param>
+		/// <param name="tabs">Number of tabs to start the line</param>
+		/// <param name="endl">Text to end the line</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendArrayView<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtDefineScopeNames defineScopeNames, string? staticsName, string arrayName, int tabs, string endl) where T : UhtType
+		{
+			UhtDefineScope noneAwareScopes = instances.NoneAwareScopes;
+
+			// We have no instances in the collection, the list will always be empty
+			if (instances.IsEmpty)
+			{
+				builder
+					.AppendTabs(tabs)
+					.Append("{}")
+					.Append(endl);
+			}
+
+			// If we have any instances that have no scope, then we can always just reference the array
+			else if (noneAwareScopes == UhtDefineScope.None)
+			{
+				builder
+					.AppendTabs(tabs)
+					.Append("MakeConstArrayView(")
+					.AppendCppName(staticsName, arrayName)
+					.Append(')')
+					.Append(endl);
+			}
+
+			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
+			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
+			{
+				switch (defineScopeNames)
+				{
+					case UhtDefineScopeNames.Standard:
+						builder
+							.AppendTabs(tabs)
+							.Append("IF_WITH_EDITORONLY_DATA(MakeConstArrayView(")
+							.AppendCppName(staticsName, arrayName)
+							.Append("), {})")
+							.Append(endl);
+						break;
+					case UhtDefineScopeNames.WithEditor:
+						builder
+							.AppendTabs(tabs)
+							.Append("IF_WITH_EDITOR(MakeConstArrayView(")
+							.AppendCppName(staticsName, arrayName)
+							.Append("), {})")
+							.Append(endl);
+						break;
+					default:
+						throw new UhtIceException("Unexpected define scope names value");
+				}
+			}
+
+			// Otherwise we have many different scopes but no none scope, must generate #if block
+			else
+			{
+				builder.Append("\r\n");
+				builder.AppendIfPreprocessor(instances.AllScopes, defineScopeNames);
+				builder
+					.AppendTabs(tabs)
+					.Append("MakeArrayView(")
+					.AppendCppName(staticsName, arrayName)
+					.Append(')')
+					.Append(endl);
+				builder.AppendElsePreprocessor(instances.AllScopes, defineScopeNames);
+				builder
+					.AppendTabs(tabs)
+					.Append("{}")
+					.Append(endl);
+				builder.AppendEndIfPreprocessor(instances.AllScopes, defineScopeNames);
+			}
+			return builder;
+		}
+
+		/// <summary>
 		/// Append the given array list and count as arguments to a structure constructor
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -665,6 +916,68 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					.Append('0')
 					.Append(endl);
 				builder.AppendEndIfPreprocessor(instances.AllScopes, defineScopeNames);
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append a link which resolves to a different object under different preprocessor definitions
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <param name="link"></param>
+		/// <param name="defineScopeNames"></param>
+		/// <param name="context"></param>
+		/// <param name="tabs"></param>
+		/// <param name="prefix"></param>
+		/// <param name="endl"></param>
+		/// <returns></returns>
+		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtProperty>? link, UhtDefineScopeNames defineScopeNames, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl) 
+		{
+			// No link or link contains nothing
+			if (link is null)
+			{
+				return builder.AppendTabs(tabs).Append(prefix).Append("nullptr").Append(endl);
+			}
+
+			using (UhtMacroBlockEmitter blockEmitter = new(builder, defineScopeNames, link.InitialScope))
+			{
+				foreach (UhtProperty? next in link.Next)
+				{
+					blockEmitter.Set(next?.DefineScope ?? UhtDefineScope.None);
+					builder.AppendTabs(tabs).Append(prefix);
+					builder.AppendConstInitMemberPtr(next, context, next?.EngineName, "", 0, endl);
+				}
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append a link which resolves to a different object under different preprocessor definitions
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <param name="link"></param>
+		/// <param name="defineScopeNames"></param>
+		/// <param name="context"></param>
+		/// <param name="tabs"></param>
+		/// <param name="prefix"></param>
+		/// <param name="endl"></param>
+		/// <returns></returns>
+		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtFunction>? link, UhtDefineScopeNames defineScopeNames, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl) 
+		{
+			// No link or link contains nothing
+			if (link is null)
+			{
+				return builder.AppendTabs(tabs).Append(prefix).Append("nullptr").Append(endl);
+			}
+
+			using (UhtMacroBlockEmitter blockEmitter = new(builder, defineScopeNames, link.InitialScope))
+			{
+				foreach (UhtFunction? next in link.Next)
+				{
+					blockEmitter.Set(next?.DefineScope ?? UhtDefineScope.None);
+					builder.AppendTabs(tabs).Append(prefix);
+					builder.AppendConstInitSingletonRef(context, next).Append(endl);
+				}
 			}
 			return builder;
 		}

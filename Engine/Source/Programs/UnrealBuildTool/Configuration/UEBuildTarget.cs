@@ -1311,6 +1311,16 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (RulesObject.bEnableConstInitUObject && RulesObject.bWithLiveCoding)
+			{
+				throw new BuildException("bEnableConstInitUObject and bWithLiveCoding cannot currently be set simultaneously");
+			}
+
+			if (RulesObject.bEnableConstInitUObject && RulesObject.LinkType != TargetLinkType.Monolithic)
+			{
+				throw new BuildException("bEnableConstInitUObject can currently only be set on monolithic targets");
+			}
+
 			// If we're using the shared build environment, make sure all the settings are valid
 			if (RulesObject.BuildEnvironment == TargetBuildEnvironment.Shared)
 			{
@@ -2618,6 +2628,14 @@ namespace UnrealBuildTool
 					$"-ini:Engine:[UnrealHeaderTool]:NonEngineNativePointerMemberBehavior={Rules.NativePointerMemberBehaviorOverride}",
 				};
 			}
+
+			if (Rules.bEnableConstInitUObject)
+			{
+				Makefile.UHTTargetSettings.CompiledInObjectFormat = UhtCompiledInObjectFormat.ConstInit;
+				// Generate max name/value pairs for UENUMs in the compiled-in data
+				Makefile.UHTTargetSettings.GenerateEnumMaxValues = true;
+			}
+			Logger.LogInformation($"UHT compiled-in object format {Makefile.UHTTargetSettings.CompiledInObjectFormat}");
 
 			// UHT mode uses this to create the makefile at least to the point where UHT would have valid manifest information
 			if (bInitOnly)
@@ -5810,6 +5828,15 @@ namespace UnrealBuildTool
 			else
 			{
 				GlobalCompileEnvironment.Definitions.Add("WITH_COREUOBJECT=0");
+			}
+
+			if (Rules.bEnableConstInitUObject)
+			{
+				GlobalCompileEnvironment.Definitions.Add("UE_WITH_CONSTINIT_UOBJECT=1");
+			}
+			else
+			{
+				GlobalCompileEnvironment.Definitions.Add("UE_WITH_CONSTINIT_UOBJECT=0");
 			}
 
 			if (Rules.bEnableTrace)
