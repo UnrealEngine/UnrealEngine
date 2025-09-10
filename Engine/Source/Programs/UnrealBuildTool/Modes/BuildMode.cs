@@ -389,6 +389,8 @@ namespace UnrealBuildTool
 		{
 			List<TargetMakefile> TargetMakefiles = new List<TargetMakefile>();
 
+			List<Task> SaveMakeFileTasks = new();
+
 			for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
 			{
 				using ITimelineEvent SetupScope = Timeline.ScopeEvent($"Creating MakeFile for {TargetDescriptors[Idx].Name}");
@@ -399,8 +401,18 @@ namespace UnrealBuildTool
 					Utils.ExecuteCustomBuildSteps(InitScripts, Logger);
 				}
 
-				TargetMakefile NewMakefile = await CreateMakefileAsync(BuildConfiguration, TargetDescriptors[Idx], WorkingSet, Logger);
+				(TargetMakefile NewMakefile, FileReference? SaveToLocation) = await CreateMakefileAsync2(BuildConfiguration, TargetDescriptors[Idx], WorkingSet, Logger);
 				TargetMakefiles.Add(NewMakefile);
+
+				if (SaveToLocation != null)
+				{
+					SaveMakeFileTasks.Add(Task.Run(() =>
+					{
+						using ITimelineEvent _ = Timeline.ScopeEvent($"SavingMakefile");
+						NewMakefile.Save(SaveToLocation);
+					}));
+				}
+
 				if (!bSkipPreBuildTargets)
 				{
 					foreach (TargetInfo PreBuildTarget in NewMakefile.PreBuildTargets)
@@ -415,6 +427,8 @@ namespace UnrealBuildTool
 			}
 
 			await BuildAsync(TargetMakefiles.ToArray(), TargetDescriptors, BuildConfiguration, Options, WriteOutdatedActionsFile, Logger, ActionTypeFilter);
+
+			Task.WaitAll(SaveMakeFileTasks.ToArray());
 		}
 
 		static Lazy<MemoryMappedFileCache> s_memoryMappedFileCache = new Lazy<MemoryMappedFileCache>(() => new MemoryMappedFileCache());
@@ -435,6 +449,53 @@ namespace UnrealBuildTool
 			// Execute the build
 			if ((Options & BuildOptions.SkipBuild) == 0)
 			{
+				Task<CppDependencyCache> CppDependenciesTask = Task.Run(() =>
+				{
+					// Create the C++ dependency cache
+					CppDependencyCache CppDependencies = new CppDependencyCache();
+					for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
+					{
+						using (GlobalTracer.Instance.BuildSpan("Reading dependency cache").StartActive())
+						{
+							TargetDescriptor TargetDescriptor = TargetDescriptors[TargetIdx];
+							CppDependencies.Mount(TargetDescriptor, Makefiles[TargetIdx].TargetType, Logger);
+						}
+					}
+					return CppDependencies;
+				});
+
+#if false // Doesn't seem to make things faster. Revisit since it feels like this should be faster
+				// Prepopulate directories
+				for (int Idx = 0; Idx < Makefiles.Length; Idx++)
+				{
+					TargetDescriptor TargetDescriptor = TargetDescriptors[Idx];
+					TargetMakefile Makefile = Makefiles[Idx];
+					//HashSet<DirectoryItem> handledDir = new();
+					//ParallelQueue queue = new();
+
+					Task throwaway = FileMetadataPrefetch.QueueDirectoryTrees(Makefile.UObjectModules.Select(m => m.GeneratedCodeDirectory));
+					throwaway.Wait();
+					/*
+					foreach (var module in Makefile.UObjectModules)
+					{
+						module.GeneratedCodeDirectory
+					foreach (IExternalAction action in Makefile.Actions)
+					{
+						foreach (FileItem prereq in action.PrerequisiteItems)
+						{
+							DirectoryItem dir = prereq.Directory;
+							if (handledDir.Add(dir))
+								queue.Enqueue(() =>
+								{
+									dir.CacheDirectories();
+								});
+						}
+					}
+					queue.Drain();
+					*/
+				}
+#endif
+
 				using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"Preparing ActionGraph");
 				// Make sure that none of the actions conflict with any other (producing output files differently, etc...)
 				using (GlobalTracer.Instance.BuildSpan("ActionGraph.CheckForConflicts").StartActive())
@@ -531,16 +592,8 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// Create the C++ dependency cache
-				CppDependencyCache CppDependencies = new CppDependencyCache();
-				for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
-				{
-					using (GlobalTracer.Instance.BuildSpan("Reading dependency cache").StartActive())
-					{
-						TargetDescriptor TargetDescriptor = TargetDescriptors[TargetIdx];
-						CppDependencies.Mount(TargetDescriptor, Makefiles[TargetIdx].TargetType, Logger);
-					}
-				}
+				// Wait for cpp dependencies task to finish
+				CppDependencyCache CppDependencies = CppDependenciesTask.Result;
 
 				// Now that we have the dependencies object, optionally create the artifact cache
 				IActionArtifactCache? actionArtifactCache = null;
@@ -1084,6 +1137,22 @@ namespace UnrealBuildTool
 		/// <returns>Makefile for the given target</returns>
 		internal static async Task<TargetMakefile> CreateMakefileAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger)
 		{
+			var (NewMakefile, SaveToLocation) = await CreateMakefileAsync2(BuildConfiguration, TargetDescriptor, WorkingSet, Logger);
+			if (SaveToLocation != null)
+			{
+				// Save the makefile for next time
+				using (GlobalTracer.Instance.BuildSpan("TargetMakefile.Save()").StartActive())
+				{
+					NewMakefile.Save(SaveToLocation);
+				}
+			}
+			return NewMakefile;
+		}
+
+		private static async Task<(TargetMakefile, FileReference?)> CreateMakefileAsync2(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger)
+		{
+			FileReference? SaveToLocation = null;
+
 			// Get the path to the makefile for this target
 			FileReference? MakefileLocation = null;
 			if (BuildConfiguration.bUseUBTMakefiles)
@@ -1171,10 +1240,7 @@ namespace UnrealBuildTool
 				// Save the makefile for next time
 				if (MakefileLocation != null)
 				{
-					using (GlobalTracer.Instance.BuildSpan("TargetMakefile.Save()").StartActive())
-					{
-						Makefile.Save(MakefileLocation);
-					}
+					SaveToLocation = MakefileLocation;
 				}
 			}
 			else
@@ -1203,7 +1269,7 @@ namespace UnrealBuildTool
 				VNITask.Wait();
 #endif
 			}
-			return Makefile;
+			return (Makefile, SaveToLocation);
 		}
 
 		/// <summary>

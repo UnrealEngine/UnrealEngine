@@ -49,7 +49,7 @@ namespace UnrealBuildTool
 			using ITimelineEvent _ = Timeline.ScopeEvent($"LinkActions");
 
 			// Build a map from item to its producing action
-			Dictionary<FileItem, LinkedAction> ItemToProducingAction = new Dictionary<FileItem, LinkedAction>();
+			Dictionary<FileItem, LinkedAction> ItemToProducingAction = new (Actions.Count * 3);
 			foreach (LinkedAction Action in Actions)
 			{
 				foreach (FileItem ProducedItem in Action.ProducedItems)

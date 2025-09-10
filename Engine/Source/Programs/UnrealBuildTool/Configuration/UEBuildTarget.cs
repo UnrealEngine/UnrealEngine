@@ -1264,6 +1264,8 @@ namespace UnrealBuildTool
 				throw new BuildException("Platform {0} is not a valid platform to build. Check that the SDK is installed properly and that you have the necessary platform support files (DataDrivenPlatformInfo.ini, SDK.json, etc).", Descriptor.Platform);
 			}
 
+			Task<SourceFileMetadataCache> metaDataTask = Task.Run(() => SourceFileMetadataCache.CreateHierarchy(Descriptor.ProjectFile, Logger));
+
 			RulesAssembly RulesAssembly;
 			using (GlobalTracer.Instance.BuildSpan("RulesCompiler.CreateTargetRulesAssembly()").StartActive())
 			{
@@ -1273,6 +1275,7 @@ namespace UnrealBuildTool
 			TargetRules RulesObject;
 			using (GlobalTracer.Instance.BuildSpan("RulesAssembly.CreateTargetRules()").StartActive())
 			{
+				using var _ = Timeline.ScopeEvent("CreateTarget");
 				RulesObject = RulesAssembly.CreateTargetRules(Descriptor.Name, Descriptor.Platform, Descriptor.Configuration, Descriptor.Architectures, Descriptor.ProjectFile, Descriptor.AdditionalArguments, Logger, Descriptor.IsTestsTarget, IntermediateEnvironment: IntermediateEnvironment);
 			}
 			if ((ProjectFileGenerator.bGenerateProjectFiles == false) && !RulesObject.GetSupportedPlatforms().Contains(Descriptor.Platform))
@@ -1394,7 +1397,7 @@ namespace UnrealBuildTool
 			UEBuildTarget Target;
 			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget constructor").StartActive())
 			{
-				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly, Logger);
+				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly, metaDataTask.Result, Logger);
 			}
 			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup()").StartActive())
 			{
@@ -1743,7 +1746,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to keep track of all modules by name.
 		/// </summary>
-		private Dictionary<string, UEBuildModule> Modules = new Dictionary<string, UEBuildModule>(StringComparer.InvariantCultureIgnoreCase);
+		private Dictionary<string, UEBuildModule> Modules = new (StringComparer.InvariantCultureIgnoreCase);
+
+		private Dictionary<string, UEBuildModule> UsedShortNames = new(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Filename for the receipt for this target.
@@ -1788,10 +1793,11 @@ namespace UnrealBuildTool
 		/// <param name="InDescriptor">Target descriptor</param>
 		/// <param name="InRules">The target rules, as created by RulesCompiler.</param>
 		/// <param name="InRulesAssembly">The chain of rules assemblies that this target was created with</param>
+		/// <param name="InMetadataCache"></param>
 		/// <param name="Logger">Logger for output</param>
-		private UEBuildTarget(TargetDescriptor InDescriptor, ReadOnlyTargetRules InRules, RulesAssembly InRulesAssembly, ILogger Logger)
+		private UEBuildTarget(TargetDescriptor InDescriptor, ReadOnlyTargetRules InRules, RulesAssembly InRulesAssembly, SourceFileMetadataCache InMetadataCache, ILogger Logger)
 		{
-			MetadataCache = SourceFileMetadataCache.CreateHierarchy(InDescriptor.ProjectFile, Logger);
+			MetadataCache = InMetadataCache;
 			ProjectFile = InDescriptor.ProjectFile;
 			TargetName = InRules.Name;
 			AppName = InRules.Name;
@@ -2471,9 +2477,9 @@ namespace UnrealBuildTool
 		static HashSet<UEBuildModuleCPP> GatherDependencyModules(List<UEBuildBinary> Binaries)
 		{
 			ConcurrentBag<UEBuildModuleCPP> Bag = new();
-			Parallel.ForEach(Binaries, Binary =>
+			Parallel2.ForEach(Binaries, Binary =>
 			{
-				List<UEBuildModule> DependencyModules = Binary.GetAllDependencyModules(bIncludeDynamicallyLoaded: false, bForceCircular: false);
+				IEnumerable<UEBuildModule> DependencyModules = Binary.GetAllDependencyModules(bIncludeDynamicallyLoaded: false, bForceCircular: false);
 				foreach (UEBuildModuleCPP Module in DependencyModules.OfType<UEBuildModuleCPP>())
 				{
 					if (Module.Binary != null)
@@ -2586,7 +2592,7 @@ namespace UnrealBuildTool
 				UEBuildBinary ExecutableBinary = Binaries[0];
 
 				// Add all the modules that the executable depends on. Plugins will be already included in this list.
-				List<UEBuildModule> AllReferencedModules = ExecutableBinary.GetAllDependencyModules(bIncludeDynamicallyLoaded: true, bForceCircular: true);
+				IEnumerable<UEBuildModule> AllReferencedModules = ExecutableBinary.GetAllDependencyModules(bIncludeDynamicallyLoaded: true, bForceCircular: true);
 				foreach (UEBuildModule CurModule in AllReferencedModules)
 				{
 					if (CurModule.Binary == null || CurModule.Binary == ExecutableBinary || CurModule.Binary.Type == UEBuildBinaryType.StaticLibrary)
@@ -2608,6 +2614,8 @@ namespace UnrealBuildTool
 			// Prepare cached data for UHT header generation
 			using (GlobalTracer.Instance.BuildSpan("UHTExecution.SetupUObjectModules()").StartActive())
 			{
+				using var _ = Timeline.ScopeEvent("SetupUObjectModules");
+
 				UHTExecution.SetupUObjectModules(
 					ModulesToGenerateHeadersFor, 
 					Rules.Platform,
@@ -2727,12 +2735,15 @@ namespace UnrealBuildTool
 			DirectoryReference ExeDir = GetExecutableDir();
 			using (GlobalTracer.Instance.BuildSpan("UEBuildBinary.Build()").StartActive())
 			{
-				foreach (UEBuildBinary Binary in Binaries)
+				Parallel2.ForEach(Binaries, Binary =>
 				{
 					Binary.PrepareRuntimeDependencies(ExeDir);
 					List<FileItem> BinaryOutputItems = Binary.Build(Rules, TargetToolChain, GlobalCompileEnvironment, GlobalLinkEnvironment, WorkingSet, ExeDir, MakefileBuilder, Logger);
-					Makefile.OutputItems.AddRange(BinaryOutputItems);
-				}
+					lock (Makefile)
+					{
+						Makefile.OutputItems.AddRange(BinaryOutputItems);
+					}
+				});
 			}
 
 			if (Rules.bStripExports)
@@ -2856,6 +2867,8 @@ namespace UnrealBuildTool
 				}
 			}
 
+			List<Task> writeMetadataTasks = [];
+
 			// Finalize and generate metadata for this target
 			if (!Rules.bDisableLinking)
 			{
@@ -2904,7 +2917,14 @@ namespace UnrealBuildTool
 				{
 					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, null, null, ReceiptFileName, Receipt, FileNameToModuleManifest, FileNameToLoadOrderManifest);
 					FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.dat");
-					CreateWriteMetadataAction(MakefileBuilder, ReceiptFileName.GetFileName(), TargetInfoFile, TargetInfo, Makefile.OutputItems);
+
+					// Make a copy of this since OutputItems might be added byh post build actions
+					List<FileItem> TargetPrereqItems = new (Makefile.OutputItems);
+
+					writeMetadataTasks.Add(Task.Run(() =>
+					{
+						CreateWriteMetadataAction(MakefileBuilder, ReceiptFileName.GetFileName(), TargetInfoFile, TargetInfo, TargetPrereqItems);
+					}));
 				}
 				else
 				{
@@ -2938,14 +2958,19 @@ namespace UnrealBuildTool
 						}
 					}
 
-					WriteMetadataTargetInfo EngineInfo = new WriteMetadataTargetInfo(null, VersionFile, Receipt.Version, null, null, EngineFileToManifest, null);
-					FileReference EngineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.dat");
-					string EngineInfoName = TargetName.Equals(VersionFile.GetFileNameWithoutExtension()) ? VersionFile.GetFileName() : $"{VersionFile.GetFileName()} ({TargetName})";
-					CreateWriteMetadataAction(MakefileBuilder, EngineInfoName, EngineInfoFile, EngineInfo, EnginePrereqItems);
-
-					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, VersionFile, null, ReceiptFileName, Receipt, TargetFileToManifest, FileNameToLoadOrderManifest);
-					FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.dat");
-					CreateWriteMetadataAction(MakefileBuilder, ReceiptFileName.GetFileName(), TargetInfoFile, TargetInfo, TargetPrereqItems);
+					writeMetadataTasks.Add(Task.Run(() =>
+					{
+						WriteMetadataTargetInfo EngineInfo = new WriteMetadataTargetInfo(null, VersionFile, Receipt.Version, null, null, EngineFileToManifest, null);
+						FileReference EngineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.dat");
+						string EngineInfoName = TargetName.Equals(VersionFile.GetFileNameWithoutExtension()) ? VersionFile.GetFileName() : $"{VersionFile.GetFileName()} ({TargetName})";
+						CreateWriteMetadataAction(MakefileBuilder, EngineInfoName, EngineInfoFile, EngineInfo, EnginePrereqItems);
+					}));
+					writeMetadataTasks.Add(Task.Run(() =>
+					{
+						WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, VersionFile, null, ReceiptFileName, Receipt, TargetFileToManifest, FileNameToLoadOrderManifest);
+						FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.dat");
+						CreateWriteMetadataAction(MakefileBuilder, ReceiptFileName.GetFileName(), TargetInfoFile, TargetInfo, TargetPrereqItems);
+					}));
 				}
 
 				// Create actions to run the post build steps
@@ -3082,8 +3107,13 @@ namespace UnrealBuildTool
 				WritePublicHeader(Binary, Header, GlobalCompileEnvironment, Logger);
 			}
 
+			Task.WaitAll(writeMetadataTasks.ToArray());
+
 			// Wait for makefile tasks to finish (tasks writing files to disk etc)
 			MakefileBuilder.WaitOnWriteTasks();
+
+			// Clean any stale modules which exist in multiple output directories. This can lead to the wrong DLL being loaded on Windows.
+			CleanStaleModules(Logger);
 
 #if __VPROJECT_AVAILABLE__
 			if (vniTask != null)
@@ -3099,9 +3129,6 @@ namespace UnrealBuildTool
 				// Prefetch directory items for UHT folders since they are going to be used later for check out-of-date actions
 				Task task = FileMetadataPrefetch.QueueDirectoryTrees(ModulesToGenerateHeadersFor.Select(m => m.GeneratedCodeDirectoryUHT));
 			}
-
-			// Clean any stale modules which exist in multiple output directories. This can lead to the wrong DLL being loaded on Windows.
-			CleanStaleModules(Logger);
 
 			return Makefile;
 		}
@@ -3353,7 +3380,7 @@ namespace UnrealBuildTool
 			}
 
 			// Search all the output directories for files with a name matching one of our output files
-			foreach (DirectoryReference OutputDirectory in OutputFiles.Select(x => x.Directory).Distinct())
+			Parallel2.ForEach(OutputFiles.Select(x => x.Directory).Distinct(), OutputDirectory =>
 			{
 				if (DirectoryReference.Exists(OutputDirectory))
 				{
@@ -3374,7 +3401,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-			}
+			});
 		}
 
 		/// <summary>
@@ -3511,7 +3538,7 @@ namespace UnrealBuildTool
 				bool bLicenseViolation = false;
 				foreach (UEBuildBinary Binary in Binaries)
 				{
-					List<UEBuildModule> AllDependencies = Binary.GetAllDependencyModules(true, false);
+					IEnumerable<UEBuildModule> AllDependencies = Binary.GetAllDependencyModules(true, false);
 					IEnumerable<UEBuildModule> NonRedistModules = AllDependencies.Where((DependencyModule) =>
 							!IsRedistributable(DependencyModule) && DependencyModule.Name != AppName
 						);
@@ -4051,6 +4078,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void PreBuildSetup(ILogger Logger)
 		{
+			using var _ = Timeline.ScopeEvent("PreBuildSetup");
+
 			// Describe what's being built.
 			Logger.LogDebug("Building {AppName} - {TargetName} - {Platform} - {Configuration}", AppName, TargetName, Platform, Configuration);
 
@@ -4084,20 +4113,27 @@ namespace UnrealBuildTool
 			}
 
 			// Cache dependencies since we can do this in parallel for all modules
-			UEBuildModule.CacheDependenciesForStableTopologicalSort(Binaries.SelectMany(B => B.Modules));
+			if (ShouldCompileMonolithic())
+			{
+				UEBuildModule.CacheDependenciesForStableTopologicalSort(Binaries.SelectMany(b => b.Modules.Take(1)));
+			}
+			else
+			{
+				UEBuildModule.CacheDependenciesForStableTopologicalSort(Modules.Values.OfType<UEBuildModuleCPP>());
+			}
 
 			// Bind every referenced C++ module to a binary
 			for (int Idx = 0; Idx < Binaries.Count; Idx++)
-			{
-				List<UEBuildModule> DependencyModules = Binaries[Idx].GetAllDependencyModules(true, true);
-				foreach (UEBuildModuleCPP DependencyModule in DependencyModules.OfType<UEBuildModuleCPP>())
 				{
-					if (DependencyModule.Binary == null)
+					IEnumerable<UEBuildModule> DependencyModules = Binaries[Idx].GetAllDependencyModules(true, true);
+					foreach (UEBuildModule DependencyModule in DependencyModules)
 					{
-						AddModuleToBinary(DependencyModule);
+						if (DependencyModule.Binary == null && DependencyModule is UEBuildModuleCPP DependencyModuleCpp) // Do type check here, much faster than in enumerable
+						{
+							AddModuleToBinary(DependencyModuleCpp);
+						}
 					}
 				}
-			}
 
 			// Add all the modules to the target if necessary.
 			if (Rules.bBuildAllModules)
@@ -4364,18 +4400,34 @@ namespace UnrealBuildTool
 			}
 
 			// Find a priority for each shared PCH, determined as the number of other shared PCHs it includes.
-			Dictionary<UEBuildModuleCPP, int> SharedPCHModuleToPriority = new Dictionary<UEBuildModuleCPP, int>();
-			foreach (UEBuildModuleCPP SharedPCHModule in SharedPCHModules)
+			SortedDictionary<string, (int, PrecompiledHeaderTemplate)> SharedPCHModuleToPriority = new ();
+			Parallel2.ForEach(SharedPCHModules, SharedPCHModule =>
 			{
-				HashSet<UEBuildModule> Dependencies = SharedPCHModule.GetAllDependencyModulesForPCH(false, false);
-				SharedPCHModuleToPriority.Add(SharedPCHModule, Dependencies.Count(x => SharedPCHModules.Contains(x)));
-			}
+				HashSet<UEBuildModule> Dependencies = SharedPCHModule.GetAllDependencyModulesForPCH(false);
+				Dependencies.IntersectWith(SharedPCHModules);
+
+				// TODO This is bad.. unfortunately does circular dependency logic not working when getting dependency modules
+				// If we have Engine with circular dependency on UnrealEd but then is included via some other module, then we're screwed
+				foreach (string CircularDependency in SharedPCHModule.Rules.CircularlyReferencedDependentModules)
+				{
+					if (Modules.TryGetValue(CircularDependency, out UEBuildModule? Module))
+					{
+						Dependencies.Remove(Module);
+					}
+				}
+				int DependencyCount = Dependencies.Count;
+				PrecompiledHeaderTemplate Template = SharedPCHModule.CreateSharedPCHTemplate(this, GlobalCompileEnvironment, Logger);
+				lock (SharedPCHModuleToPriority)
+				{
+					SharedPCHModuleToPriority.Add(SharedPCHModule.Name, (DependencyCount, Template));
+				}
+			});
 
 			// Create the shared PCH modules, in order
 			List<PrecompiledHeaderTemplate> OrderedSharedPCHModules = GlobalCompileEnvironment.SharedPCHs;
-			foreach (UEBuildModuleCPP Module in SharedPCHModuleToPriority.OrderByDescending(x => x.Value).Select(x => x.Key))
+			foreach (PrecompiledHeaderTemplate Template in SharedPCHModuleToPriority.OrderByDescending(x => x.Value.Item1).Select(v => v.Value.Item2))
 			{
-				OrderedSharedPCHModules.Add(Module.CreateSharedPCHTemplate(this, GlobalCompileEnvironment, Logger));
+				OrderedSharedPCHModules.Add(Template);
 			}
 
 			// Print the ordered list of shared PCHs
@@ -4412,7 +4464,7 @@ namespace UnrealBuildTool
 				ModuleInfos[SharedPCHIndex] = new ConcurrentBag<Tuple<UEBuildModuleCPP, CppCompileEnvironment>>();
 			}
 
-			Parallel.ForEach(OriginalBinaries, Binary =>
+			Parallel2.ForEach(OriginalBinaries, Binary =>
 			{
 				CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
 
@@ -6396,9 +6448,9 @@ namespace UnrealBuildTool
 				Module = InstantiateModule(RulesObject, GeneratedCodeDirectory, Logger);
 
 				// Check if this module conflicts with the ShortName of any other existing modules
-				UEBuildModule? ConflictingModule = Modules.Values.FirstOrDefault(x => (x.Rules.ShortName ?? x.Name) == (Module.Rules.ShortName ?? Module.Name));
-				if (ConflictingModule != null)
+				if (!UsedShortNames.TryAdd(Module.Rules.ShortName ?? Module.Name, Module))
 				{
+					UEBuildModule? ConflictingModule = UsedShortNames[Module.Rules.ShortName ?? Module.Name];
 					Logger.LogError("Conflicting module short names found, unable to create module {Name}", Module.Name);
 					Logger.LogInformation(" * Name={Name} ShortName={ShortName} Path={Path}", ConflictingModule.Name, ConflictingModule.Rules.ShortName ?? ConflictingModule.Name, ConflictingModule.RulesFile);
 					Logger.LogInformation(" * Name={Name} ShortName={ShortName} Path={Path}", Module.Name, Module.Rules.ShortName ?? Module.Name, Module.RulesFile);

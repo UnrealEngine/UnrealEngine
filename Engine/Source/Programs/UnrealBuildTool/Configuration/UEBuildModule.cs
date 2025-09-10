@@ -1105,12 +1105,11 @@ namespace UnrealBuildTool
 		/// Gathers all the module dependencies a PCH would have
 		/// </summary>
 		/// <param name="bIncludePrivateModules">Whether to include private modules.</param>
-		/// <param name="bForceCircular">True if circular dependencies should be processed</param>
-		public HashSet<UEBuildModule> GetAllDependencyModulesForPCH(bool bIncludePrivateModules, bool bForceCircular)
+		public HashSet<UEBuildModule> GetAllDependencyModulesForPCH(bool bIncludePrivateModules)
 		{
 			HashSet<UEBuildModule> ReferencedModules = new HashSet<UEBuildModule>();
 			HashSet<UEBuildModule> IgnoreReferencedModules = new HashSet<UEBuildModule> { this };
-			InternalGetAllDependencyModulesForPCH(ReferencedModules, IgnoreReferencedModules, bIncludePrivateModules, bForceCircular);
+			InternalGetAllDependencyModulesForPCH(ReferencedModules, IgnoreReferencedModules, bIncludePrivateModules);
 			return ReferencedModules;
 		}
 
@@ -1120,8 +1119,7 @@ namespace UnrealBuildTool
 		/// <param name="ReferencedModules">Hash of all referenced modules with their addition index.</param>
 		/// <param name="IgnoreReferencedModules">Hashset used to ignore modules which are already added to the list</param>
 		/// <param name="bIncludePrivateModules">Whether to include private modules.</param>
-		/// <param name="bForceCircular">True if circular dependencies should be processed</param>
-		private void InternalGetAllDependencyModulesForPCH(HashSet<UEBuildModule> ReferencedModules, HashSet<UEBuildModule> IgnoreReferencedModules, bool bIncludePrivateModules, bool bForceCircular)
+		private void InternalGetAllDependencyModulesForPCH(HashSet<UEBuildModule> ReferencedModules, HashSet<UEBuildModule> IgnoreReferencedModules, bool bIncludePrivateModules)
 		{
 			List<UEBuildModule> AllDependencyModules = new List<UEBuildModule>(
 				((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
@@ -1144,12 +1142,12 @@ namespace UnrealBuildTool
 			foreach (UEBuildModule DependencyModule in AllDependencyModules.Distinct())
 			{
 				// Don't follow circular back-references!
-				if (bForceCircular || !HasCircularDependencyOn(DependencyModule))
+				if (!HasCircularDependencyOn(DependencyModule))
 				{
 					if (IgnoreReferencedModules.Add(DependencyModule))
 					{
 						// Recurse into dependent modules first
-						DependencyModule.InternalGetAllDependencyModulesForPCH(ReferencedModules, IgnoreReferencedModules, false, bForceCircular);
+						DependencyModule.InternalGetAllDependencyModulesForPCH(ReferencedModules, IgnoreReferencedModules, false);
 
 						ReferencedModules.Add(DependencyModule);
 					}

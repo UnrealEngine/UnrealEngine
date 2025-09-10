@@ -1258,113 +1258,6 @@ namespace UnrealBuildTool
 			return HeaderFileItems;
 		}
 
-		// Cache of files found while searching the includes
-		static ConcurrentDictionary<DirectoryReference, HashSet<FileReference>?> KnownIncludeFilesDict = new();
-		static HashSet<FileReference>? GetIncludeFiles(DirectoryReference Directory)
-		{
-			if (Directory == null)
-			{
-				return null;
-			}
-			return KnownIncludeFilesDict.GetOrAdd(Directory, (_) =>
-			{
-				if (DirectoryLookupCache.DirectoryExists(Directory))
-				{
-					try
-					{
-						return DirectoryLookupCache.EnumerateFiles(Directory).ToHashSet();
-					}
-					catch (Exception)
-					{
-						return null;
-					}
-				}
-				else
-				{
-					return null;
-				}
-			});
-		}
-
-		private void FindIncludedHeaders(HashSet<string> VisitedIncludes, HashSet<FileItem> FoundIncludeFileItems, HashSet<string> IncludesNotFound, CppCompileEnvironment CompileEnvironment, FileItem FileToSearch, ILogger Logger)
-		{
-			foreach (string HeaderInclude in CompileEnvironment.MetadataCache.GetHeaderIncludes(FileToSearch))
-			{
-				// Skip .generated.h. They should always be in the same module as the header including them.. so no need to track them
-				if (HeaderInclude.Contains(".generated.h"))
-				{
-					continue;
-				}
-
-				string TranformedHeaderInclude = HeaderInclude;
-				if (TranformedHeaderInclude.Contains("COMPILED_PLATFORM_HEADER("))
-				{
-					string PlatformName = UEBuildPlatform.GetBuildPlatform(CompileEnvironment.Platform).GetPlatformName();
-					TranformedHeaderInclude = TranformedHeaderInclude.Replace("COMPILED_PLATFORM_HEADER(", PlatformName + "/" + PlatformName).TrimEnd(')');
-				}
-
-				if (VisitedIncludes.Add(TranformedHeaderInclude))
-				{
-					Func<DirectoryReference, FileItem?> SearchForFileItem = (DirectoryReference dir) =>
-					{
-						FileReference FileRef = FileReference.Combine(dir, TranformedHeaderInclude);
-						HashSet<FileReference>? Files = GetIncludeFiles(FileRef.Directory);
-						if (Files != null && Files.Contains(FileRef))
-						{
-							return FileItem.GetItemByFileReference(FileRef);
-						}
-						return null;
-					};
-
-					// check to see if the file is a relative path first
-					FileItem? IncludeFileItem = SearchForFileItem(FileToSearch.Directory.Location);
-
-					// search through the include paths if the file isn't relative
-					if (IncludeFileItem == null)
-					{
-						foreach (DirectoryReference IncludePath in CompileEnvironment.UserIncludePaths)
-						{
-							IncludeFileItem = SearchForFileItem(IncludePath);
-							if (IncludeFileItem != null)
-							{
-								break;
-							}
-						}
-					}
-
-					if (IncludeFileItem != null)
-					{
-						FoundIncludeFileItems.Add(IncludeFileItem);
-						// Logger.LogDebug("{0} SharedPCH - '{1}' included '{2}'.", Name, FileToSearch.Location, IncludeFileItem.Location);
-
-						FindIncludedHeaders(VisitedIncludes, FoundIncludeFileItems, IncludesNotFound, CompileEnvironment, IncludeFileItem, Logger);
-					}
-					else
-					{
-						if (!TranformedHeaderInclude.Contains('.'))
-						{
-#if DEBUG
-							Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it doesn't appear to be a module header.", Name, TranformedHeaderInclude, FileToSearch.Location);
-#endif
-						}
-						else if (TranformedHeaderInclude.EndsWith(".generated.h"))
-						{
-#if DEBUG
-							Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it appears to be a generated UHT header.", Name, TranformedHeaderInclude, FileToSearch.Location);
-#endif
-						}
-						else
-						{
-#if DEBUG
-							Logger.LogDebug("{0} SharedPCH - Could not find include directory for '{1}' found in '{2}'.", Name, TranformedHeaderInclude, FileToSearch.Location);
-#endif
-							IncludesNotFound.Add(TranformedHeaderInclude);
-						}
-					}
-				}
-			}
-		}
-
 		/// <summary>
 		/// Gets the list of module dependencies that this module declares and then tries to optimize the list to what is actually used by the header.
 		/// </summary>
@@ -1384,18 +1277,120 @@ namespace UnrealBuildTool
 			HashSet<FileItem> FoundIncludeFileItems = new();
 			HashSet<string> IncludesNotFound = new();
 
-			// pre-populate all the known file locations for this compile environment
-			foreach (DirectoryReference dir in CompileEnvironment.UserIncludePaths)
+
+			// Go through user directories and create bloom filter for files and dirs so we can early out quickly
+			List<(DirectoryItem, BloomFilter, BloomFilter)> UserIncludePaths = new(CompileEnvironment.UserIncludePaths.Count);
+			foreach (DirectoryReference UserInclude in CompileEnvironment.UserIncludePaths)
 			{
-				GetIncludeFiles(dir);
+				DirectoryItem dirItem = DirectoryItem.GetItemByDirectoryReference(UserInclude);
+				BloomFilter dirFilter = new();
+				BloomFilter fileFilter = new();
+				foreach (DirectoryItem dir in dirItem.EnumerateDirectories())
+					dirFilter.Add(dir.Name);
+				foreach (FileItem file in dirItem.EnumerateFiles())
+					fileFilter.Add(file.Name);
+				UserIncludePaths.Add((dirItem, dirFilter, fileFilter));
 			}
 
-			FindIncludedHeaders(VisitedIncludes, FoundIncludeFileItems, IncludesNotFound, CompileEnvironment, PCHHeaderFile, Logger);
-			if (IncludesNotFound.Any())
+			Stack<(FileItem, List<string>)> stack = new ();
+
+			stack.Push((PCHHeaderFile, CompileEnvironment.MetadataCache.GetHeaderIncludes(PCHHeaderFile)));
+
+			while (stack.Count != 0)
 			{
-				// We are assuming that the includes not found aren't important. If this is found to be not true then we should return all the module dependencies
-				//return AllModuleDeps;
+				(FileItem FileToSearch, List<string> HeaderIncludes) = stack.Pop();
+				foreach (string HeaderInclude in HeaderIncludes)
+				{
+					// Skip .generated.h. They should always be in the same module as the header including them.. so no need to track them
+					if (HeaderInclude.Contains(".generated.h"))
+					{
+						continue;
+					}
+
+					string TransformedHeaderInclude = HeaderInclude;
+					if (TransformedHeaderInclude.Contains("COMPILED_PLATFORM_HEADER("))
+					{
+						string PlatformName = UEBuildPlatform.GetBuildPlatform(CompileEnvironment.Platform).GetPlatformName();
+						TransformedHeaderInclude = TransformedHeaderInclude.Replace("COMPILED_PLATFORM_HEADER(", PlatformName + "/" + PlatformName).TrimEnd(')');
+					}
+
+					if (VisitedIncludes.Add(TransformedHeaderInclude))
+					{
+						FileItem? SearchForFileItem(DirectoryItem dir)
+						{
+							FileReference FileRef = FileReference.Combine(dir.Location, TransformedHeaderInclude);
+							DirectoryItem dirItem = DirectoryItem.GetItemByDirectoryReference(FileRef.Directory);
+							dirItem.TryGetFile(FileRef.GetFileName(), out FileItem? fileItem);
+							return fileItem;
+						}
+						;
+
+						// check to see if the file is a relative path first
+						FileItem? IncludeFileItem = SearchForFileItem(FileToSearch.Directory);
+
+						// search through the include paths if the file isn't relative
+						if (IncludeFileItem == null)
+						{
+							foreach ((DirectoryItem IncludePath, BloomFilter dirFilter, BloomFilter fileFilter) in UserIncludePaths)
+							{
+								ReadOnlySpan<char> RelativePath = TransformedHeaderInclude.AsSpan();
+								int firstSlash = RelativePath.IndexOf('/');
+								if (firstSlash != -1)
+								{
+									if (!dirFilter.MightContain(RelativePath.Slice(0, firstSlash)))
+									{
+										continue;
+									}
+								}
+								else
+								{
+									if (!fileFilter.MightContain(RelativePath))
+									{
+										continue;
+									}
+								}
+
+								IncludeFileItem = SearchForFileItem(IncludePath);
+								if (IncludeFileItem != null)
+								{
+									break;
+								}
+							}
+						}
+
+						if (IncludeFileItem != null)
+						{
+							FoundIncludeFileItems.Add(IncludeFileItem);
+							// Logger.LogDebug("{0} SharedPCH - '{1}' included '{2}'.", Name, FileToSearch.Location, IncludeFileItem.Location);
+							stack.Push((IncludeFileItem, CompileEnvironment.MetadataCache.GetHeaderIncludes(IncludeFileItem)));
+						}
+						else
+						{
+							if (!TransformedHeaderInclude.Contains('.'))
+							{
+#if DEBUG
+							Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it doesn't appear to be a module header.", Name, TransformedHeaderInclude, FileToSearch.Location);
+#endif
+							}
+							else if (TransformedHeaderInclude.EndsWith(".generated.h"))
+							{
+#if DEBUG
+							Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it appears to be a generated UHT header.", Name, TransformedHeaderInclude, FileToSearch.Location);
+#endif
+							}
+							else
+							{
+#if DEBUG
+							Logger.LogDebug("{0} SharedPCH - Could not find include directory for '{1}' found in '{2}'.", Name, TransformedHeaderInclude, FileToSearch.Location);
+#endif
+								IncludesNotFound.Add(TransformedHeaderInclude);
+							}
+						}
+					}
+				}
 			}
+
+
 
 			bool FoundAllModules = true;
 			HashSet<UEBuildModule> OptModules = new();
@@ -1536,116 +1531,119 @@ namespace UnrealBuildTool
 		/// <returns>Instance of a PCH</returns>
 		public PrecompiledHeaderInstance FindOrCreateSharedPCH(UEToolChain? ToolChain, PrecompiledHeaderTemplate Template, CppCompileEnvironment ModuleCompileEnvironment, IActionGraphBuilder Graph)
 		{
-			PrecompiledHeaderInstance? Instance = Template.Instances.Find(x => IsCompatibleForSharedPCH(x.CompileEnvironment, ModuleCompileEnvironment));
-			if (Instance == null)
+			lock (Template.Instances)
 			{
-				List<string> Definitions = Template.BaseCompileEnvironment.Definitions;
-
-				// Modify definitions if we need to create a new shared pch for the include order
-				if (ModuleCompileEnvironment.IncludeOrderVersion != Template.BaseCompileEnvironment.IncludeOrderVersion)
+				PrecompiledHeaderInstance? Instance = Template.Instances.Find(x => IsCompatibleForSharedPCH(x.CompileEnvironment, ModuleCompileEnvironment));
+				if (Instance == null)
 				{
-					Definitions = new List<string>(Definitions);
-					foreach (string OldDefine in EngineIncludeOrderHelper.GetDeprecationDefines(Template.BaseCompileEnvironment.IncludeOrderVersion))
+					List<string> Definitions = Template.BaseCompileEnvironment.Definitions;
+
+					// Modify definitions if we need to create a new shared pch for the include order
+					if (ModuleCompileEnvironment.IncludeOrderVersion != Template.BaseCompileEnvironment.IncludeOrderVersion)
 					{
-						Definitions.Remove(OldDefine);
+						Definitions = new List<string>(Definitions);
+						foreach (string OldDefine in EngineIncludeOrderHelper.GetDeprecationDefines(Template.BaseCompileEnvironment.IncludeOrderVersion))
+						{
+							Definitions.Remove(OldDefine);
+						}
+						Definitions.AddRange(EngineIncludeOrderHelper.GetDeprecationDefines(ModuleCompileEnvironment.IncludeOrderVersion));
 					}
-					Definitions.AddRange(EngineIncludeOrderHelper.GetDeprecationDefines(ModuleCompileEnvironment.IncludeOrderVersion));
-				}
 
-				// Modify definitions if we need to create a new shared pch for project modules
-				if (ModuleCompileEnvironment.bTreatAsEngineModule != Template.BaseCompileEnvironment.bTreatAsEngineModule)
-				{
-					Definitions = new List<string>(Definitions);
-					Definitions.RemoveAll(x => x.Contains("UE_IS_ENGINE_MODULE", StringComparison.Ordinal));
-					Definitions.RemoveAll(x => x.Contains("UE_DEPRECATED_FORGAME", StringComparison.Ordinal));
-					Definitions.RemoveAll(x => x.Contains("UE_DEPRECATED_FORENGINE", StringComparison.Ordinal));
-
-					Definitions.Add($"UE_IS_ENGINE_MODULE={(Rules.bTreatAsEngineModule || Rules.Target.bWarnAboutMonolithicHeadersIncluded ? "1" : "0")}");
-					Definitions.Add($"UE_DEPRECATED_FORGAME={(Rules.bTreatAsEngineModule ? "PREPROCESSOR_NOTHING_FUNCTION" : "UE_DEPRECATED")}");
-					Definitions.Add($"UE_DEPRECATED_FORENGINE={(Rules.bTreatAsEngineModule || Rules.Target.bDisableEngineDeprecations ? "PREPROCESSOR_NOTHING_FUNCTION" : "UE_DEPRECATED")}");
-				}
-
-				// Modify definitions if we need to create a new shared pch for validating format strings
-				if (ModuleCompileEnvironment.bValidateFormatStrings != Template.BaseCompileEnvironment.bValidateFormatStrings)
-				{
-					Definitions = new List<string>(Definitions);
-					Definitions.RemoveAll(x => x.Contains("UE_VALIDATE_FORMAT_STRINGS", StringComparison.Ordinal));
-					Definitions.Add($"UE_VALIDATE_FORMAT_STRINGS={(ModuleCompileEnvironment.bValidateFormatStrings ? "1" : "0")}");
-				}
-
-				// Modify definitions if we need to create a new shared pch for validating internal api usage
-				if (ModuleCompileEnvironment.bValidateInternalApi != Template.BaseCompileEnvironment.bValidateInternalApi)
-				{
-					Definitions = new List<string>(Definitions);
-					Definitions.RemoveAll(x => x.Contains("UE_VALIDATE_INTERNAL_API", StringComparison.Ordinal));
-					Definitions.Add($"UE_VALIDATE_INTERNAL_API={(ModuleCompileEnvironment.bValidateInternalApi ? "1" : "0")}");
-				}
-
-				// Modify definitions if we need to create a new shared pch for validating experimental api usage
-				if (ModuleCompileEnvironment.bValidateExperimentalApi != Template.BaseCompileEnvironment.bValidateExperimentalApi)
-				{
-					Definitions = new List<string>(Definitions);
-					Definitions.RemoveAll(x => x.Contains("UE_VALIDATE_EXPERIMENTAL_API", StringComparison.Ordinal));
-					Definitions.Add($"UE_VALIDATE_EXPERIMENTAL_API={(ModuleCompileEnvironment.bValidateExperimentalApi ? "1" : "0")}");
-				}
-
-				// Create a suffix to distinguish this shared PCH variant from any others.
-				string Variant = GetSuffixForSharedPCH(ModuleCompileEnvironment, Template.BaseCompileEnvironment);
-
-				FileReference SharedDefinitionsLocation = FileReference.Combine(Template.OutputDir, $"SharedDefinitions.{Template.Module.Name}{Variant}.h");
-				List<string> NewDefinitions = new();
-				StringBuilder Writer = new StringBuilder();
-				WriteDefinitions($"Shared Definitions for {Template.Module.Name}{Variant}", [], Definitions, [], Writer);
-				FileItem SharedDefinitionsFileItem = Graph.CreateIntermediateTextFile(SharedDefinitionsLocation, Writer.ToString(), AllowAsync: false);
-
-				// Create the wrapper file, which sets all the definitions needed to compile it
-				FileReference WrapperLocation = FileReference.Combine(Template.OutputDir, $"SharedPCH.{Template.Module.Name}{Variant}.h");
-				FileItem WrapperFile = CreatePCHWrapperFile(WrapperLocation, SharedDefinitionsFileItem, Template.HeaderFile, Graph);
-
-				// Create the compile environment for this PCH
-				CppCompileEnvironment CompileEnvironment = new CppCompileEnvironment(Template.BaseCompileEnvironment);
-				CompileEnvironment.Definitions.Clear();
-				CompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.Create;
-				CompileEnvironment.PrecompiledHeaderIncludeFilename = WrapperFile.Location;
-				CopySettingsForSharedPCH(ModuleCompileEnvironment, CompileEnvironment);
-
-				// Setup PCH chaining
-				PrecompiledHeaderInstance? ParentPCHInstance = null;
-				if (Rules.Target.bChainPCHs)
-				{
-					// Find all the dependencies of this module
-					HashSet<UEBuildModule> ReferencedModules = new HashSet<UEBuildModule>();
-					Template.Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: false);
-
-					PrecompiledHeaderTemplate? ParentTemplate = CompileEnvironment.SharedPCHs
-						.Skip(CompileEnvironment.SharedPCHs.IndexOf(Template) + 1)
-						.FirstOrDefault(x => ReferencedModules.Contains(x.Module) && x.IsValidFor(CompileEnvironment));
-					if (ParentTemplate != null) 
+					// Modify definitions if we need to create a new shared pch for project modules
+					if (ModuleCompileEnvironment.bTreatAsEngineModule != Template.BaseCompileEnvironment.bTreatAsEngineModule)
 					{
-						ParentPCHInstance = FindOrCreateSharedPCH(ToolChain, ParentTemplate, ModuleCompileEnvironment, Graph);
-						CompileEnvironment.ParentPCHInstance = ParentPCHInstance;
+						Definitions = new List<string>(Definitions);
+						Definitions.RemoveAll(x => x.Contains("UE_IS_ENGINE_MODULE", StringComparison.Ordinal));
+						Definitions.RemoveAll(x => x.Contains("UE_DEPRECATED_FORGAME", StringComparison.Ordinal));
+						Definitions.RemoveAll(x => x.Contains("UE_DEPRECATED_FORENGINE", StringComparison.Ordinal));
+
+						Definitions.Add($"UE_IS_ENGINE_MODULE={(Rules.bTreatAsEngineModule || Rules.Target.bWarnAboutMonolithicHeadersIncluded ? "1" : "0")}");
+						Definitions.Add($"UE_DEPRECATED_FORGAME={(Rules.bTreatAsEngineModule ? "PREPROCESSOR_NOTHING_FUNCTION" : "UE_DEPRECATED")}");
+						Definitions.Add($"UE_DEPRECATED_FORENGINE={(Rules.bTreatAsEngineModule || Rules.Target.bDisableEngineDeprecations ? "PREPROCESSOR_NOTHING_FUNCTION" : "UE_DEPRECATED")}");
 					}
+
+					// Modify definitions if we need to create a new shared pch for validating format strings
+					if (ModuleCompileEnvironment.bValidateFormatStrings != Template.BaseCompileEnvironment.bValidateFormatStrings)
+					{
+						Definitions = new List<string>(Definitions);
+						Definitions.RemoveAll(x => x.Contains("UE_VALIDATE_FORMAT_STRINGS", StringComparison.Ordinal));
+						Definitions.Add($"UE_VALIDATE_FORMAT_STRINGS={(ModuleCompileEnvironment.bValidateFormatStrings ? "1" : "0")}");
+					}
+
+					// Modify definitions if we need to create a new shared pch for validating internal api usage
+					if (ModuleCompileEnvironment.bValidateInternalApi != Template.BaseCompileEnvironment.bValidateInternalApi)
+					{
+						Definitions = new List<string>(Definitions);
+						Definitions.RemoveAll(x => x.Contains("UE_VALIDATE_INTERNAL_API", StringComparison.Ordinal));
+						Definitions.Add($"UE_VALIDATE_INTERNAL_API={(ModuleCompileEnvironment.bValidateInternalApi ? "1" : "0")}");
+					}
+
+					// Modify definitions if we need to create a new shared pch for validating experimental api usage
+					if (ModuleCompileEnvironment.bValidateExperimentalApi != Template.BaseCompileEnvironment.bValidateExperimentalApi)
+					{
+						Definitions = new List<string>(Definitions);
+						Definitions.RemoveAll(x => x.Contains("UE_VALIDATE_EXPERIMENTAL_API", StringComparison.Ordinal));
+						Definitions.Add($"UE_VALIDATE_EXPERIMENTAL_API={(ModuleCompileEnvironment.bValidateExperimentalApi ? "1" : "0")}");
+					}
+
+					// Create a suffix to distinguish this shared PCH variant from any others.
+					string Variant = GetSuffixForSharedPCH(ModuleCompileEnvironment, Template.BaseCompileEnvironment);
+
+					FileReference SharedDefinitionsLocation = FileReference.Combine(Template.OutputDir, $"SharedDefinitions.{Template.Module.Name}{Variant}.h");
+					List<string> NewDefinitions = new();
+					StringBuilder Writer = new StringBuilder();
+					WriteDefinitions($"Shared Definitions for {Template.Module.Name}{Variant}", [], Definitions, [], Writer);
+					FileItem SharedDefinitionsFileItem = Graph.CreateIntermediateTextFile(SharedDefinitionsLocation, Writer.ToString(), AllowAsync: false);
+
+					// Create the wrapper file, which sets all the definitions needed to compile it
+					FileReference WrapperLocation = FileReference.Combine(Template.OutputDir, $"SharedPCH.{Template.Module.Name}{Variant}.h");
+					FileItem WrapperFile = CreatePCHWrapperFile(WrapperLocation, SharedDefinitionsFileItem, Template.HeaderFile, Graph);
+
+					// Create the compile environment for this PCH
+					CppCompileEnvironment CompileEnvironment = new CppCompileEnvironment(Template.BaseCompileEnvironment);
+					CompileEnvironment.Definitions.Clear();
+					CompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.Create;
+					CompileEnvironment.PrecompiledHeaderIncludeFilename = WrapperFile.Location;
+					CopySettingsForSharedPCH(ModuleCompileEnvironment, CompileEnvironment);
+
+					// Setup PCH chaining
+					PrecompiledHeaderInstance? ParentPCHInstance = null;
+					if (Rules.Target.bChainPCHs)
+					{
+						// Find all the dependencies of this module
+						HashSet<UEBuildModule> ReferencedModules = new HashSet<UEBuildModule>();
+						Template.Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: false);
+
+						PrecompiledHeaderTemplate? ParentTemplate = CompileEnvironment.SharedPCHs
+							.Skip(CompileEnvironment.SharedPCHs.IndexOf(Template) + 1)
+							.FirstOrDefault(x => ReferencedModules.Contains(x.Module) && x.IsValidFor(CompileEnvironment));
+						if (ParentTemplate != null)
+						{
+							ParentPCHInstance = FindOrCreateSharedPCH(ToolChain, ParentTemplate, ModuleCompileEnvironment, Graph);
+							CompileEnvironment.ParentPCHInstance = ParentPCHInstance;
+						}
+					}
+
+					// Create the PCH
+					CPPOutput Output;
+					if (ToolChain == null)
+					{
+						Output = new CPPOutput();
+					}
+					else
+					{
+						Output = ToolChain.CompileAllCPPFiles(CompileEnvironment, new List<FileItem>() { WrapperFile }, Template.OutputDir, "Shared", Graph);
+					}
+					Instance = new PrecompiledHeaderInstance(WrapperFile, SharedDefinitionsFileItem, CompileEnvironment, Output, GetImmutableDefinitions(Template.BaseCompileEnvironment.Definitions))
+					{
+						ParentPCHInstance = ParentPCHInstance
+					};
+					Template.Instances.Add(Instance);
 				}
 
-				// Create the PCH
-				CPPOutput Output;
-				if (ToolChain == null)
-				{
-					Output = new CPPOutput();
-				}
-				else
-				{
-					Output = ToolChain.CompileAllCPPFiles(CompileEnvironment, new List<FileItem>() { WrapperFile }, Template.OutputDir, "Shared", Graph);
-				}
-				Instance = new PrecompiledHeaderInstance(WrapperFile, SharedDefinitionsFileItem, CompileEnvironment, Output, GetImmutableDefinitions(Template.BaseCompileEnvironment.Definitions))
-				{
-					ParentPCHInstance = ParentPCHInstance
-				};
-				Template.Instances.Add(Instance);
+				Instance.Modules.Add(this);
+				return Instance;
 			}
-
-			Instance.Modules.Add(this);
-			return Instance;
 		}
 
 		/// <summary>
@@ -2059,7 +2057,7 @@ namespace UnrealBuildTool
 				if (CompileEnvironment.bHasPrecompiledHeader == false && CompileEnvironment.SharedPCHs.Count > 0 && !CompileEnvironment.bIsBuildingLibrary && Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
 				{
 					// Find the first shared PCH module we can use that doesn't reference this module
-					HashSet<UEBuildModule> AllDependencies = GetAllDependencyModulesForPCH(true, false);
+					HashSet<UEBuildModule> AllDependencies = GetAllDependencyModulesForPCH(true);
 					PrecompiledHeaderTemplate? Template = CompileEnvironment.SharedPCHs.FirstOrDefault(x => !x.ModuleDependencies.Contains(this) && AllDependencies.Contains(x.Module) && x.IsValidFor(CompileEnvironment));
 
 					if (Template != null)
@@ -2245,7 +2243,8 @@ namespace UnrealBuildTool
 					}
 
 					// Find the directly included files for each source file, and make sure it includes the matching header if possible
-					InvalidIncludeDirectives = new();
+
+					List<InvalidIncludeDirective>? list = null;
 					if (Rules != null && Rules.IWYUSupport != IWYUSupport.None && Target.bEnforceIWYU)
 					{
 						foreach (FileItem CppFile in CppFiles)
@@ -2260,11 +2259,18 @@ namespace UnrealBuildTool
 									FileReference? HeaderFile;
 									if (NameToHeaderFile.TryGetValue(ExpectedName, out HeaderFile))
 									{
-										InvalidIncludeDirectives.Add(new InvalidIncludeDirective(CppFile.Location, HeaderFile));
+										if (list == null)
+											list = new();
+										list.Add(new InvalidIncludeDirective(CppFile.Location, HeaderFile));
 									}
 								}
 							}
 						}
+					}
+
+					if (list != null)
+					{
+						InvalidIncludeDirectives = list;
 					}
 				}
 			}

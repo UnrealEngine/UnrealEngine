@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#define UBT_PREFETCH_ENABLED
+
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -36,6 +38,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static Task QueueEngineDirectory()
 		{
+#if UBT_PREFETCH_ENABLED
 			return QueuedDirectories.GetOrAdd(Unreal.EngineDirectory, new Lazy<Task>(() =>
 			{
 				return Task.Run(() =>
@@ -46,6 +49,9 @@ namespace UnrealBuildTool
 					queue.Drain();
 				});
 			})).Value;
+#else
+			return Task.CompletedTask;
+#endif
 		}
 
 		/// <summary>
@@ -54,6 +60,7 @@ namespace UnrealBuildTool
 		/// <param name="ProjectDirectory">The project directory to prefetch</param>
 		public static Task QueueProjectDirectory(DirectoryReference ProjectDirectory)
 		{
+#if UBT_PREFETCH_ENABLED
 			return QueuedDirectories.GetOrAdd(ProjectDirectory, new Lazy<Task>(() =>
 			{
 				return Task.Run(() =>
@@ -64,6 +71,9 @@ namespace UnrealBuildTool
 					queue.Drain();
 				});
 			})).Value;
+#else
+			return Task.CompletedTask;
+#endif
 		}
 
 		/// <summary>
@@ -72,6 +82,7 @@ namespace UnrealBuildTool
 		/// <param name="Directories">Directory to start searching from</param>
 		public static Task QueueDirectoryTrees(IEnumerable<DirectoryReference?> Directories)
 		{
+#if UBT_PREFETCH_ENABLED
 			return Task.Run(() =>
 			{
 				//using var _ = Timeline.ScopeEvent("PrefetchDir");
@@ -83,6 +94,9 @@ namespace UnrealBuildTool
 				}
 				queue.Drain();
 			});
+#else
+			return Task.CompletedTask;
+#endif
 		}
 
 		/// <summary>
@@ -90,11 +104,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void Stop()
 		{
+#if UBT_PREFETCH_ENABLED
 			foreach (var  directory in QueuedDirectories.Values)
 			{
 				directory.Value.Wait();
 			}
 			QueuedDirectories.Clear();
+#endif
 		}
 
 		/// <summary>

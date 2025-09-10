@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 		private readonly ILogger Logger;
 		public TargetMakefile Makefile { get; }
 
-		private List<Task> WriteTasks = new();
+		private ConcurrentBag<Task> WriteTasks = new();
 
 		public TargetMakefileBuilder(TargetMakefile InMakefile, ILogger InLogger)
 		{
@@ -80,12 +80,21 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public void AddAction(IExternalAction Action)
 		{
-			Makefile.Actions.Add(Action);
+			lock (Makefile.Actions)
+			{
+				Makefile.Actions.Add(Action);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
 		{
+			lock (Makefile.InternalDependencies)
+			{
+				if (!Makefile.InternalDependencies.Add(FileItem))
+					throw new Exception("Writing same file multiple times?");
+			}
+
 			if (AllowAsync)
 			{
 				WriteTasks.Add(Task.Run(() =>
@@ -97,13 +106,16 @@ namespace UnrealBuildTool
 			{
 				Utils.WriteFileIfChanged(FileItem.Location, Contents, Logger);
 			}
-
-			Makefile.InternalDependencies.Add(FileItem);
 		}
 
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
 		{
+			lock (Makefile.InternalDependencies)
+			{
+				if (!Makefile.InternalDependencies.Add(FileItem))
+					throw new Exception("Writing same file multiple times?");
+			}
 			if (AllowAsync)
 			{
 				WriteTasks.Add(Task.Run(() =>
@@ -115,53 +127,72 @@ namespace UnrealBuildTool
 			{
 				Utils.WriteFileIfChanged(FileItem.Location, ContentLines, Logger);
 			}
-			// Reset the file info, in case it already knows about the old file
-			Makefile.InternalDependencies.Add(FileItem);
 		}
 
 		/// <inheritdoc/>
 		public void AddSourceDir(DirectoryItem SourceDir)
 		{
-			Makefile.SourceDirectories.Add(SourceDir);
+			lock (Makefile.SourceDirectories)
+			{
+				Makefile.SourceDirectories.Add(SourceDir);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles)
 		{
-			Makefile.DirectoryToSourceFiles[SourceDir] = SourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi)).ToArray();
+			lock (Makefile.DirectoryToSourceFiles)
+			{
+				Makefile.DirectoryToSourceFiles[SourceDir] = SourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi)).ToArray();
+			}
 		}
 
 		/// <inheritdoc/>
 		public virtual void AddHeaderFiles(FileItem[] HeaderFiles)
 		{
-			Makefile.HeaderFiles.UnionWith(HeaderFiles);
+			lock (Makefile.HeaderFiles)
+			{
+				Makefile.HeaderFiles.UnionWith(HeaderFiles);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void AddDiagnostic(string Message)
 		{
-			if (!Makefile.Diagnostics.Contains(Message))
+			lock (Makefile.Diagnostics)
 			{
-				Makefile.Diagnostics.Add(Message);
+				if (!Makefile.Diagnostics.Contains(Message))
+				{
+					Makefile.Diagnostics.Add(Message);
+				}
 			}
 		}
 
 		/// <inheritdoc/>
 		public void AddFileToWorkingSet(FileItem File)
 		{
-			Makefile.WorkingSet.Add(File);
+			lock (Makefile.WorkingSet)
+			{
+				Makefile.WorkingSet.Add(File);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void AddCandidateForWorkingSet(FileItem File)
 		{
-			Makefile.CandidatesForWorkingSet.Add(File);
+			lock (Makefile.CandidatesForWorkingSet)
+			{
+				Makefile.CandidatesForWorkingSet.Add(File);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void SetOutputItemsForModule(string ModuleName, FileItem[] OutputItems)
 		{
-			Makefile.ModuleNameToOutputItems[ModuleName] = OutputItems;
+			lock (Makefile.ModuleNameToOutputItems)
+			{
+				Makefile.ModuleNameToOutputItems[ModuleName] = OutputItems;
+			}
 		}
 
 		internal void WaitOnWriteTasks()
@@ -711,6 +742,7 @@ namespace UnrealBuildTool
 			TargetMakefile Makefile;
 			using (GlobalTracer.Instance.BuildSpan("Loading makefile").StartActive())
 			{
+				using var _ = Timeline.ScopeEvent("LoadMakefile");
 				try
 				{
 					using (BinaryArchiveReader Reader = new BinaryArchiveReader(MakefilePath))
@@ -791,6 +823,8 @@ namespace UnrealBuildTool
 
 				// Check to see if the number of plugins changed
 				{
+					using var _ = Timeline.ScopeEvent("FindPlugins");
+
 					FileReference[] Plugins = EnumPluginsTask.Result;
 
 					if ((Plugins != null) != (Makefile.UbtPlugins != null) ||

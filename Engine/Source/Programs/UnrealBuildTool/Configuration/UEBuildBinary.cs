@@ -414,14 +414,14 @@ namespace UnrealBuildTool
 		/// <param name="bIncludeDynamicallyLoaded">True if dynamically loaded modules (and all of their dependent modules) should be included.</param>
 		/// <param name="bForceCircular">True if circular dependencies should be process</param>
 		/// <returns>List of all referenced modules</returns>
-		public List<UEBuildModule> GetAllDependencyModules(bool bIncludeDynamicallyLoaded, bool bForceCircular)
+		public IEnumerable<UEBuildModule> GetAllDependencyModules(bool bIncludeDynamicallyLoaded, bool bForceCircular)
 		{
 			if (Modules.Count == 1 && bIncludeDynamicallyLoaded && bForceCircular)
 			{
 				UEBuildModule First = Modules[0];
 				if (First.DependenciesForStableTopologicalSort != null)
 				{
-					return First.DependenciesForStableTopologicalSort.ToList();
+					return First.DependenciesForStableTopologicalSort;
 				}
 			}
 
