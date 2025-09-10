@@ -216,6 +216,10 @@ struct FLiveLinkHubBeaconMessage
 	UPROPERTY()
 	FString Hostname = FPlatformProcess::ComputerName();
 
+	/** Name of the machine that sent the beacon. */
+	UPROPERTY()
+	FString ProjectName;
+
 	/** Unique ID for a given client process. */
 	UPROPERTY()
 	FGuid InstanceId = FApp::GetInstanceId();

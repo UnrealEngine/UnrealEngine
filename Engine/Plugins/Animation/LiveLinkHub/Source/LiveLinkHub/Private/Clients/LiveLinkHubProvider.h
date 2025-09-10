@@ -36,6 +36,8 @@ struct FLiveLinkHubAddressBookEntry
 	FString IP;
 	/** Hostname of the client. */
 	FString Hostname;
+	/** Project that the client is in. */
+	FString ProjectName;
 	/** Timestamp of the last beacon message received for this client. */
 	double LastBeaconTimestamp = 0.0;
 	/** This is set when a user removes a client from the session so as to not autoconnect it again. */
@@ -180,16 +182,25 @@ private:
 	void HandleBeaconMessage(const FLiveLinkHubBeaconMessage& Message, const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);
 
 	/** Returns whether we should automatically connect to this client based on our settings. */
-	bool ShouldAutoConnectTo(const FString& RemoteHostname) const;
+	bool ShouldAutoConnectTo(const FString& RemoteHostname, const FString& IP = FString(), const FString& ProjectName = FString()) const;
 
 	/** 
 	 * Update (or creates if needed) an entry for this address.
 	 * @return the client ID.
 	 */
-	FLiveLinkHubClientId UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient, const FString& Hostname = FString());
+	FLiveLinkHubClientId UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient, const FString& Hostname = FString(), const FString& ProjectName = FString());
 
 	/** Utility method that constructs a discovery message. */
 	FLiveLinkHubDiscoveryMessage* MakeLiveLinkHubDiscoveryMessage() const;
+
+	/** Invoked when the user modifies the auto-connect filtering options. */
+	void OnFiltersModified();
+
+	/**
+	 * Connect to a set of clients.
+	 * @Note The clients must have been discovered before invoking this for the connection message to be sent.
+	 */
+	void ConnectToClients(const TArray<FLiveLinkHubClientId>& DiscoveredClientIds);
 
 protected:
 	//~ Begin ILiveLinkHubClientsModel interface
