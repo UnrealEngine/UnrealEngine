@@ -104,8 +104,8 @@ struct FSceneStateExecutionContext
 
 	struct FSetupParams
 	{
-		/** Shared memory of the template data holding all the state machines, states, etc. */
-		const USceneStateTemplateData* TemplateData;
+		/** Template data object holding all the state machines, states, etc. */
+		const USceneStateTemplateData* TemplateData = nullptr;
 		/** Root object instance */
 		UObject* RootObject = nullptr;
 		/** Context object for utility purposes (e.g. to get world from context, etc) */
