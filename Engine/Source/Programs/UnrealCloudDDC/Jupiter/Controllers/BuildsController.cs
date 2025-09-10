@@ -1619,9 +1619,6 @@ namespace Jupiter.Controllers
 				return NotFound($"Build {buildId} in bucket {bucket} and namespace {ns}");
 			}
 
-			// cap the count at 6000 as objects can become too large to fit into memory otherwise
-			count = Math.Min(count, 6000);
-
 			async Task<bool> WriteBlockMetadata(BlockContext context, CbWriter writer)
 			{
 				using TelemetrySpan scope = _tracer.StartActiveSpan("list.blocks").SetAttribute("operation.name", "list.blocks");
@@ -1708,6 +1705,7 @@ namespace Jupiter.Controllers
 			{
 				case CustomMediaTypeNames.UnrealCompactBinary:
 					{
+						Tracer.CurrentSpan.SetAttribute("response-length", responseObject.GetSize());
 						Response.ContentType = CustomMediaTypeNames.UnrealCompactBinary;
 						Response.StatusCode = 200;
 						await Response.Body.WriteAsync(responseObject.ToByteArray());
