@@ -4,10 +4,12 @@
 
 #if PV_SHOW_DEBUG_VISUALIZATION 
 
+#include "UObject/Package.h"
+#include "Engine/StaticMesh.h"
 #include "AdvancedPreviewScene.h"
 #include "PVDataAttributeValueInterface.h"
 #include "PVDebugVisualizer.h"
-#include "PVPCGData.h"
+#include "DataTypes/PVData.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Visualizations/PVLineBatchComponent.h"

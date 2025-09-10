@@ -6,7 +6,7 @@
 
 #include "PVDebugVisualizationBase.h"
 #include "PVDebugVisualizations.h"
-#include "PVPCGData.h"
+#include "DataTypes/PVData.h"
 
 FVisualizerDrawContext::FVisualizerDrawContext(const FManagedArrayCollection& InCollection, const FPVVisualizationSettings& InSettings,
 	FPCGSceneSetupParams& InSceneParams)
@@ -16,7 +16,7 @@ FVisualizerDrawContext::FVisualizerDrawContext(const FManagedArrayCollection& In
 {
 }
 
-void FPVDebugVisualizer::Draw(const UPVPCGData* InData, FPCGSceneSetupParams& InOutParams)
+void FPVDebugVisualizer::Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams)
 {
 	check(InData);
 	
