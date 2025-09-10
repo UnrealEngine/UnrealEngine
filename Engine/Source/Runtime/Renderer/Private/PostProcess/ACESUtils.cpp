@@ -771,24 +771,29 @@ public:
 
 	virtual ~FGamutCuspTable() = default;
 
-	void Update(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
+	virtual void Update(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
 	{
 		Table3D GamutCuspTable = MakeGamutTable(InLimitingColorSpace, InPeakLuminance);
-		check(GetSizeX() == GamutCuspTable.TotalSize);
-		const uint32 DataSize = GetSizeX() * sizeof(FVector3f);
+		check(GetSizeY() == GamutCuspTable.TotalSize);
 		const FUpdateTextureRegion2D Region(0, 0, 0, 0, GetSizeX(), GetSizeY());
 
-		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, DataSize, (const uint8*)GamutCuspTable.Data);
+		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, sizeof(FVector3f), (const uint8*)GamutCuspTable.Data);
 	}
 
-	uint32 GetSizeX() const override
+	virtual uint32 GetSizeX() const override
+	{
+		// Store JMh channels to separate texels.
+		return 3;
+	}
+
+	virtual uint32 GetSizeY() const override
 	{
 		return TABLE_TotalSize;
 	}
 
-	EPixelFormat GetPixelFormat() const override
+	virtual EPixelFormat GetPixelFormat() const override
 	{
-		return PF_R32G32B32F;
+		return PF_R32_FLOAT;
 	}
 };
 
