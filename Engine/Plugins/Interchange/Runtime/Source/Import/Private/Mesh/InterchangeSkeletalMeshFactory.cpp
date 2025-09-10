@@ -288,14 +288,17 @@ namespace UE
 							JointBindPoseMatrix = JointBindPose.ToMatrixWithScale();
 						}
 					
-						FTransform JointT0;
-						if (!JointNode->GetCustomTimeZeroGlobalTransform(NodeContainer, FTransform::Identity, JointT0))
+						if (!JointNode->GetCustomGlobalMatrixForT0Rebinding(JointT0Matrix))
 						{
-							//If there is no time zero global transform we cannot set the bind pose to time zero.
-							//We must skip this joint.
-							continue;
+							FTransform JointT0;
+							if (!JointNode->GetCustomTimeZeroGlobalTransform(NodeContainer, FTransform::Identity, JointT0))
+							{
+								//If there is no time zero global transform we cannot set the bind pose to time zero.
+								//We must skip this joint.
+								continue;
+							}
+							JointT0Matrix = JointT0.ToMatrixWithScale();
 						}
-						JointT0Matrix = JointT0.ToMatrixWithScale();
 
 						if (!JointNode->GetGlobalBindPoseReferenceForMeshUID(MeshNode->GetUniqueID(), JointReferenceMatrix))
 						{
@@ -306,7 +309,6 @@ namespace UE
 						//We must add the geometric node transform
 						JointReferenceMatrix = GeometricMatrix * JointReferenceMatrix;
 					}
-					
 					FMatrix ReferenceMatrixRelativeToBindPose = JointReferenceMatrix * JointBindPoseMatrix.Inverse();
 					FMatrix jointTimeZeroRelativeToMeshNodeMatrix = JointT0Matrix * SceneNodeMatrixInverse;
 					//Compute the transform to apply to vertex to change the bind pose from the existing one to use time zero pose instead
