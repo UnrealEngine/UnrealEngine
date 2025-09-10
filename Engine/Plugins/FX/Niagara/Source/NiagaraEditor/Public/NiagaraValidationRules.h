@@ -578,3 +578,39 @@ public:
 
 	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
 };
+
+/** Checks that all emitters with a parent emitter are using the latest version of the parent. */
+UCLASS(Category = "Validation", DisplayName = "Require Latest Parent Emitter Version")
+class UNiagaraValidationRule_RequireLatestParentEmitterVersion : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = Validation)
+	ENiagaraValidationSeverity Severity = ENiagaraValidationSeverity::Warning;
+
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+};
+
+/** Checks that all emitters with a parent emitter are using one of a set of allowed parent emitters. */
+UCLASS(Category = "Validation", DisplayName = "Require Parent Emitter(s)")
+class UNiagaraValidationRule_RequireParentEmitter : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+
+	/** The collection of allowed parent emitters */
+	UPROPERTY(EditAnywhere, Category = Validation)
+	TArray<TSoftObjectPtr<UNiagaraEmitter>> AllowedParentEmitters;
+
+	/** True if emitters must have a parent emitter, false to allow no parent emitter */
+	UPROPERTY(EditAnywhere, Category = Validation)
+	bool bMustHaveParentEmitter = true;
+
+	UPROPERTY(EditAnywhere, Category = Validation)
+	ENiagaraValidationSeverity Severity = ENiagaraValidationSeverity::Error;
+
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+};
