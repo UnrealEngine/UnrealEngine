@@ -170,7 +170,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return GetFName();
 	}
-	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 /*ModelIndex*/) const override;
+	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 /*ModelIndex*/) const override
+	{
+		return GetClothCollections();
+	}
 	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 /*ModelIndex*/) const override
 	{
 		return PhysicsAsset;

@@ -363,7 +363,7 @@ void UChaosClothAsset::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 	ReleaseResourcesFence.Wait();
 
 	// Lock all properties that should not be modified/accessed during async post-load
-	AcquireAsyncProperty();
+	USkinnedAsset::AcquireAsyncProperty();
 }
 
 void UChaosClothAsset::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
@@ -372,7 +372,7 @@ void UChaosClothAsset::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
 
 	ClearInternalFlags(EInternalObjectFlags::Async);
 
-	ReleaseAsyncProperty();
+	USkinnedAsset::ReleaseAsyncProperty();
 }
 #endif // #if WITH_EDITOR
 
@@ -387,7 +387,7 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 	SetInternalFlags(EInternalObjectFlags::Async);
 
 	// Lock all properties that should not be modified/accessed during async post-load
-	AcquireAsyncProperty();
+	USkinnedAsset::AcquireAsyncProperty();
 
 	// This scope allows us to use any locked properties without causing stalls
 	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
@@ -421,7 +421,7 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 	}
 
 	// We're done touching the ClothCollections, so can unlock for read
-	ReleaseAsyncProperty((uint64)EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
+	ReleaseAsyncProperty(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
 
 	// Build the cloth simulation model
 	BuildClothSimulationModel();  // TODO: Cache ClothSimulationModel in the DDC
@@ -481,7 +481,7 @@ void UChaosClothAsset::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Cont
 	CalculateInvRefMatrices();
 
 #if WITH_EDITOR
-	ReleaseAsyncProperty();
+	USkinnedAsset::ReleaseAsyncProperty();
 #endif
 }
 
@@ -718,7 +718,7 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 void UChaosClothAsset::PrepareMeshModel()
 {
 	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ImportedModel);
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection);
+	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 NumLods = ClothCollections.Num();
@@ -745,14 +745,6 @@ void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTrans
 FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 {
 	return StaticEnum<EClothAssetAsyncProperties>()->GetNameByValue(Property).ToString();
-}
-
-const TArray<TSharedRef<const FManagedArrayCollection>>& UChaosClothAsset::GetCollections(int32 /*ModelIndex*/) const
-{
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return ClothCollections;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
