@@ -142,9 +142,10 @@ public:
 class FOnDemandInstallCacheStats
 {
 public:
-	static void OnStartupError(EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
+	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
 	static void OnFlush(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
+	static void OnJournalCommit(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnCasVerificationError(int32 RemoveChunks) IAS_STATISTICS_IMPL()
 	static void OnPurge(
 		const FResult& Result,	

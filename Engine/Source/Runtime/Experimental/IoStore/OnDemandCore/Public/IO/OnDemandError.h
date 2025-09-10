@@ -10,19 +10,142 @@
 
 #define UE_API IOSTOREONDEMANDCORE_API
 
+////////////////////////////////////////////////////////////////////////////////
 UE_DECLARE_ERROR_MODULE(UE_API, IoStoreOnDemand);
 
-UE_DECLARE_ERROR_ONEPARAM(UE_API,	HttpError,							2,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "HttpError", "HTTP error ({StatusCode})"), uint32, StatusCode, 0);
-UE_DECLARE_ERROR(UE_API,			ChunkMissingError,					3,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "ChunkMissingError", "Chunk missing error"));
-UE_DECLARE_ERROR(UE_API,			ChunkHashError,						4,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "ChunkHashError", "Chunk hash mismatch error"));
-UE_DECLARE_ERROR(UE_API,			InstallCacheFlushError,				5,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheFlushError", "Failed to flush pending data to install cache."));
-UE_DECLARE_ERROR(UE_API,			InstallCacheFlushLastAccessError,	6,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheFlushLastAccessError", "Failed to flush last access timestamp(s) to journal."));
-UE_DECLARE_ERROR(UE_API,			InstallCachePurgeError,				7,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCachePurgeError", "Failed to purge unreferenced cache block(s) from the install cache."));
-UE_DECLARE_ERROR(UE_API,			InstallCacheDefragError,			8,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheDefragError", "Failed to defrag the install cache."));
-UE_DECLARE_ERROR(UE_API,			InstallCacheVerificationError,		9,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheVerificationError", "Verification of installed install cache data failed."));
+UE_DECLARE_ERROR_ONEPARAM(UE_API,	HttpError,							1,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "HttpError", "HTTP error ({StatusCode})"), uint32, StatusCode, 0);
+UE_DECLARE_ERROR(UE_API,			ChunkMissingError,					2,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "ChunkMissingError", "Chunk missing error"));
+UE_DECLARE_ERROR(UE_API,			ChunkHashError,						3,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "ChunkHashError", "Chunk hash mismatch error"));
+UE_DECLARE_ERROR(UE_API,			InstallCacheFlushError,				4,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheFlushError", "Failed to flush pending data to install cache."));
+UE_DECLARE_ERROR(UE_API,			InstallCacheFlushLastAccessError,	5,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheFlushLastAccessError", "Failed to flush last access timestamp(s) to journal."));
+UE_DECLARE_ERROR(UE_API,			InstallCachePurgeError,				6,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCachePurgeError", "Failed to purge unreferenced cache block(s) from the install cache."));
+UE_DECLARE_ERROR(UE_API,			InstallCacheDefragError,			7,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheDefragError", "Failed to defrag the install cache."));
+UE_DECLARE_ERROR(UE_API,			InstallCacheVerificationError,		8,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallCacheVerificationError", "Verification of installed install cache data failed."));
+UE_DECLARE_ERROR(UE_API,			CasError,							9,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "CasError", "Cas error"));
+UE_DECLARE_ERROR(UE_API,			CasJournalError,					10,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "CasJournalError", "Cas journal error"));
+UE_DECLARE_ERROR(UE_API,			CasSnapshotError,					11,	IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "CasSnapshotError", "Cas snapshot error"));
 
+////////////////////////////////////////////////////////////////////////////////
+namespace UE::IoStore
+{
+
+using FResult = TValueOrError<void, UE::UnifiedError::FError>;
+
+template <typename ResultType>
+using TResult = TValueOrError<ResultType, UE::UnifiedError::FError>;
+
+} // namespace UE::IoStore
+
+////////////////////////////////////////////////////////////////////////////////
 namespace UE::UnifiedError::IoStoreOnDemand
 {
+
+enum class ECasErrorCode : uint32
+{
+	None,
+	InitializeFailed,
+	VerifyFailed,
+	ReadBlockFailed,
+	WriteBlockFailed,
+	DeleteBlockFailed,
+	CreateJournalFailed,
+	ReplayJournalFailed,
+	CommitJournalFailed,
+	CreateSnapshotFailed,
+	LoadSnapshotFailed,
+	SaveSnapshotFailed
+};
+
+inline const TCHAR* ToString(ECasErrorCode Code)
+{
+	switch (Code)
+	{
+		case ECasErrorCode::None:
+			return TEXT("None");
+		case ECasErrorCode::InitializeFailed:
+			return TEXT("InitializeFailed");
+		case ECasErrorCode::VerifyFailed:
+			return TEXT("VerifyFailed");
+		case ECasErrorCode::ReadBlockFailed:
+			return TEXT("ReadBlockFailed");
+		case ECasErrorCode::WriteBlockFailed:
+			return TEXT("WriteBlockFailed");
+		case ECasErrorCode::DeleteBlockFailed:
+			return TEXT("DeleteBlockFailed");
+		case ECasErrorCode::CreateJournalFailed:
+			return TEXT("CreateJournalFailed");
+		case ECasErrorCode::ReplayJournalFailed:
+			return TEXT("ReplayJournalFailed");
+		case ECasErrorCode::CommitJournalFailed:
+			return TEXT("CommitJournalFailed");
+		case ECasErrorCode::CreateSnapshotFailed:
+			return TEXT("CreateSnapshotFailed");
+		case ECasErrorCode::LoadSnapshotFailed:
+			return TEXT("LoadSnapshotFailed");
+		case ECasErrorCode::SaveSnapshotFailed:
+			return TEXT("SaveSnapshotFailed");
+		default:
+			return TEXT("<InvalidErrorCode>");
+	};
+}
+
+struct FCasErrorContext
+{
+	ECasErrorCode	ErrorCode = ECasErrorCode::None;
+	EIoErrorCode	IoErrorCode = EIoErrorCode::Unknown;
+	uint32			SystemErrorCode = 0;
+	FString			ErrorMessage;
+};
+
+template <typename ResultType>
+inline UE::IoStore::TResult<ResultType> MakeCasError(
+	ECasErrorCode ErrorCode,
+	EIoErrorCode IoErrorCode,
+	FString&& ErrorMessage,
+	uint32 SystemErrorCode = FPlatformMisc::GetLastError())
+{
+	return MakeError(CasError::MakeError(FCasErrorContext
+	{
+		.ErrorCode			= ErrorCode,
+		.IoErrorCode		= IoErrorCode,
+		.SystemErrorCode	= SystemErrorCode,
+		.ErrorMessage		= MoveTemp(ErrorMessage)
+	}, UE::UnifiedError::EDetailFilter::All));
+}
+
+inline UE::IoStore::FResult MakeJournalError(
+	ECasErrorCode ErrorCode,
+	EIoErrorCode IoErrorCode,
+	FString&& ErrorMessage,
+	uint32 SystemErrorCode = FPlatformMisc::GetLastError())
+{
+	return MakeError(CasJournalError::MakeError(FCasErrorContext
+	{
+		.ErrorCode			= ErrorCode,
+		.IoErrorCode		= IoErrorCode,
+		.SystemErrorCode	= SystemErrorCode,
+		.ErrorMessage		= MoveTemp(ErrorMessage)
+	}));
+}
+
+template <typename ResultType>
+inline UE::IoStore::TResult<ResultType> MakeSnapshotError(
+	ECasErrorCode ErrorCode,
+	EIoErrorCode IoErrorCode,
+	FString&& ErrorMessage,
+	uint32 SystemErrorCode = FPlatformMisc::GetLastError())
+{
+	using namespace UE::UnifiedError;
+	using namespace UE::UnifiedError::IoStoreOnDemand;
+
+	return MakeError(CasSnapshotError::MakeError(FCasErrorContext
+	{
+		.ErrorCode			= ErrorCode,
+		.IoErrorCode		= IoErrorCode,
+		.SystemErrorCode	= SystemErrorCode,
+		.ErrorMessage		= MoveTemp(ErrorMessage)
+	}));
+}
 
 struct FChunkMissingErrorContext
 {
@@ -36,44 +159,13 @@ struct FChunkHashMismatchErrorContext
 	FIoHash		ActualHash;
 };
 
-struct FIoErrorContext
-{
-	FIoStatus Status;
-};
-
-enum class EErrorCategory
-{
-	None = 0,
-	Cas,
-	Journal,
-	Logical
-};
-
-inline const TCHAR* ToString(EErrorCategory Category)
-{
-	switch (Category)
-	{
-		case EErrorCategory::None:
-			return TEXT("None");
-		case EErrorCategory::Cas:
-			return TEXT("Cas");
-		case EErrorCategory::Journal:
-			return TEXT("Journal");
-		case EErrorCategory::Logical:
-			return TEXT("Logical");
-		default:
-			return TEXT("Unknown");
-	}
-};
-
 struct FInstallCacheErrorContext
 {
-	FIoStatus		Error = FIoStatus(EIoErrorCode::Unknown);
+	FIoStatus		IoError = FIoStatus(EIoErrorCode::Unknown);
 	uint64			MaxCacheSize = 0;
 	uint64			CacheSize = 0;
 	uint64			DiskTotalBytes = 0;
 	uint64			DiskFreeBytes = 0;
-	EErrorCategory	ErrorCategory = EErrorCategory::None;
 	uint32			LineNo = uint32(__builtin_LINE());
 	bool			bDiskQuerySucceeded = false;
 };
@@ -86,6 +178,22 @@ struct FVerificationErrorContext
 };
 
 } // namespace UE::UnifiedError::IoStoreOnDemand
+
+////////////////////////////////////////////////////////////////////////////////
+UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FCasErrorContext);
+inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FCasErrorContext& Ctx)
+{
+	Writer.BeginObject();
+	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FCasErrorContext>::GetErrorContextTypeNameAsString());
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("({ErrorCodeText}: {ErrorMessage})"));
+	Writer.AddInteger(ANSITEXTVIEW("ErrorCode"), uint32(Ctx.ErrorCode));
+	Writer.AddString(ANSITEXTVIEW("ErrorCodeText"), ToString(Ctx.ErrorCode));
+	Writer.AddInteger(ANSITEXTVIEW("IoErrorCode"), uint32(Ctx.IoErrorCode));
+	Writer.AddString(ANSITEXTVIEW("IoErrorCodeText"), GetIoErrorText(Ctx.IoErrorCode));
+	Writer.AddString(ANSITEXTVIEW("ErrorMessage"), Ctx.ErrorMessage); 
+	Writer.EndObject();
+}
+////////////////////////////////////////////////////////////////////////////////
 UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FChunkMissingErrorContext);
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext& Ctx)
 {
@@ -97,38 +205,28 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 	//Writer.EndArray();
 	Writer.EndObject();
 }
+////////////////////////////////////////////////////////////////////////////////
 UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FChunkHashMismatchErrorContext);
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext& Ctx)
 {
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(ChunkId: {ChunkId})"));
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(ChunkId: {ChunkId}, ExpectedHash: {ExpectedHash}, ActualHash: {ActualHash})"));
 	Writer.AddString(ANSITEXTVIEW("ChunkId"), LexToString(Ctx.ChunkId));
 	Writer.AddString(ANSITEXTVIEW("ExpectedHash"), LexToString(Ctx.ExpectedHash));
 	Writer.AddString(ANSITEXTVIEW("ActualHash"), LexToString(Ctx.ActualHash));
 	Writer.EndObject();
 }
-UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FIoErrorContext);
-inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FIoErrorContext& Ctx)
-{
-	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FIoErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(Status: {Status})"));
-	Writer.AddString(ANSITEXTVIEW("Status"), Ctx.Status.ToString());
-	Writer.EndObject();
-}
+////////////////////////////////////////////////////////////////////////////////
 UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FInstallCacheErrorContext);
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext& Ctx)
 {
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(Category: {ErrorCategoryText}, ErrorCode: {ErrorCodeText}, SystemErrorCode: {SystemErrorCode}, ErrorMessage: {ErrorMessage})"));
-	Writer.AddInteger(ANSITEXTVIEW("ErrorCategory"), int32(Ctx.ErrorCategory));
-	Writer.AddString(ANSITEXTVIEW("ErrorCategoryText"), ToString(Ctx.ErrorCategory));
-	Writer.AddInteger(ANSITEXTVIEW("ErrorCode"), int32(Ctx.Error.GetErrorCode()));
-	Writer.AddString(ANSITEXTVIEW("ErrorCodeText"), GetIoErrorText(Ctx.Error.GetErrorCode()));
-	Writer.AddString(ANSITEXTVIEW("ErrorMessage"), Ctx.Error.ToString());
-	Writer.AddInteger(ANSITEXTVIEW("SystemErrorCode"), int32(Ctx.Error.GetSystemErrorCode()));
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("({ErrorMessage})"));
+	Writer.AddInteger(ANSITEXTVIEW("ErrorCode"), int32(Ctx.IoError.GetErrorCode()));
+	Writer.AddString(ANSITEXTVIEW("ErrorMessage"), Ctx.IoError.ToString());
+	Writer.AddInteger(ANSITEXTVIEW("SystemErrorCode"), int32(Ctx.IoError.GetSystemErrorCode()));
 	Writer.AddInteger(ANSITEXTVIEW("MaxCacheSize"), Ctx.MaxCacheSize);
 	Writer.AddInteger(ANSITEXTVIEW("CacheSize"), Ctx.CacheSize);
 	Writer.AddInteger(ANSITEXTVIEW("DiskTotalBytes"), Ctx.DiskTotalBytes);
@@ -136,6 +234,7 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 	Writer.AddInteger(ANSITEXTVIEW("LineNo"), uint32(Ctx.LineNo));
 	Writer.EndObject();
 }
+////////////////////////////////////////////////////////////////////////////////
 UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FVerificationErrorContext);
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FVerificationErrorContext& Ctx)
 {
@@ -147,12 +246,5 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 	Writer.AddInteger(ANSITEXTVIEW("ReadErrorCount"), Ctx.ReadErrorCount);
 	Writer.EndObject();
 }
-
-namespace UE::IoStore
-{
-
-using FResult = TValueOrError<void, UE::UnifiedError::FError>;
-
-} // namespace UE::IoStore
 
 #undef UE_API
