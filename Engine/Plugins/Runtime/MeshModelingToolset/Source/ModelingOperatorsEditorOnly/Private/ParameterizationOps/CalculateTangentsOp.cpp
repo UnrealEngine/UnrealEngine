@@ -32,6 +32,12 @@ void FCalculateTangentsOp::CalculateResult(FProgressCancel* Progress)
 		return;
 	}
 
+	if (TargetUVLayer < 0 || TargetUVLayer >= SourceMesh->Attributes()->NumUVLayers())
+	{
+		int32 ClampedLayer = FMath::Clamp(TargetUVLayer, 0, SourceMesh->Attributes()->NumUVLayers());
+		UE_LOG(LogGeometry, Warning, TEXT("Tangents compute requested invalid UV layer: %d. Using layer %d instead"), TargetUVLayer, ClampedLayer);
+		TargetUVLayer = ClampedLayer;
+	}
 
 	switch (CalculationMethod)
 	{
@@ -66,7 +72,7 @@ void FCalculateTangentsOp::CalculateResult(FProgressCancel* Progress)
 void FCalculateTangentsOp::CalculateStandard(FProgressCancel* Progress, TUniquePtr<FMeshTangentsd>& Tangents)
 {
 	const FDynamicMeshNormalOverlay* NormalOverlay = SourceMesh->Attributes()->PrimaryNormals();
-	const FDynamicMeshUVOverlay* UVOverlay = SourceMesh->Attributes()->GetUVLayer(0);
+	const FDynamicMeshUVOverlay* UVOverlay = SourceMesh->Attributes()->GetUVLayer(TargetUVLayer);
 
 	FComputeTangentsOptions Options;
 	Options.bAveraged = (CalculationMethod != EMeshTangentsType::PerTriangle);
@@ -180,7 +186,7 @@ void FCalculateTangentsOp::CalculateMikkT(FProgressCancel* Progress, TUniquePtr<
 	DynamicMeshMikkTInterface::FDynamicMeshInfo MeshInfo;
 	MeshInfo.Mesh = SourceMesh.Get();
 	MeshInfo.NormalOverlay = SourceMesh->Attributes()->PrimaryNormals();
-	MeshInfo.UVOverlay = SourceMesh->Attributes()->GetUVLayer(0);;
+	MeshInfo.UVOverlay = SourceMesh->Attributes()->GetUVLayer(TargetUVLayer);
 	MeshInfo.TangentsOut = Tangents.Get();
 
 	SMikkTSpaceInterface MikkTInterface;

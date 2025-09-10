@@ -40,6 +40,8 @@ public:
 
 	// parameters
 	EMeshTangentsType CalculationMethod;
+	// Compute tangents with respect to this UV layer
+	int32 TargetUVLayer = 0;
 
 	// error flags
 	bool bNoAttributesError = false;

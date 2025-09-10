@@ -11,6 +11,7 @@
 #include "ParameterizationOps/CalculateTangentsOp.h"
 #include "BaseTools/SingleSelectionMeshEditingTool.h"
 #include "Selections/GeometrySelection.h"
+#include "Properties/MeshUVChannelProperties.h"
 #include "MeshTangentsTool.generated.h"
 
 #define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
@@ -127,6 +128,9 @@ public:
 protected:
 	UPROPERTY()
 	TObjectPtr<UMeshTangentsToolProperties> Settings = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UMeshUVChannelProperties> UVChannelProperties = nullptr;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> DefaultMaterial = nullptr;
