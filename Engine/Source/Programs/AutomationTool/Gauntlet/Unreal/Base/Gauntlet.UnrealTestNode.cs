@@ -149,7 +149,7 @@ namespace Gauntlet
 		{
 			Phases.Current?.AddEvent(Logging.LogLevel.Error, Message, Args);
 			AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
-			if (Phases.Current == null && !LogWarningsAndErrorsAfterSummary) { Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
+			if (!LogWarningsAndErrorsAfterSummary) { Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
 			if (GetTestStatus() == TestStatus.Complete && GetTestResult() == TestResult.Passed)
 			{
 				SetUnrealTestResult(TestResult.Failed);
@@ -165,7 +165,7 @@ namespace Gauntlet
 		{
 			Phases.Current?.AddEvent(Logging.LogLevel.Warning, Message, Args);
 			AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
-			if (Phases.Current == null && !LogWarningsAndErrorsAfterSummary) { Log.Warning(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
+			if (!LogWarningsAndErrorsAfterSummary) { Log.Warning(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
 		}
 
 		/// <summary>
@@ -177,7 +177,7 @@ namespace Gauntlet
 		{
 			Phases.Current?.AddEvent(Logging.LogLevel.Information, Message, Args);
 			AddTestEvent(new UnrealTestEvent(EventSeverity.Info, Message, Args));
-			if (Phases.Current == null) { Log.Info(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
+			Log.Info(KnownLogEvents.Gauntlet_TestEvent, Message, Args);
 		}
 
 		// Begin UnrealTestNode properties and members

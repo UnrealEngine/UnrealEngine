@@ -62,6 +62,21 @@ namespace Gauntlet
 			}
 
 			/// <summary>
+			/// Mark the phase as started
+			/// </summary>
+			/// <param name="InData"></param>
+			/// <exception cref="AutomationException"></exception>
+			public void Start(object? InData = null)
+			{
+				if (StartedAt != null)
+				{
+					throw new AutomationException($"Phase '{Name}' already started.");
+				}
+				StartedAt = DateTime.UtcNow;
+				if (InData != null) Data = InData;
+			}
+
+			/// <summary>
 			/// Mark the phase as finished
 			/// </summary>
 			/// <param name="InOutcome">The optional outcome. By default it will evaluted based on tracked events</param>
@@ -204,12 +219,7 @@ namespace Gauntlet
 					(Name, ExistingPhase) =>
 					{
 						bAlreadyAdded = true;
-						if (ExistingPhase.StartedAt != null)
-						{
-							throw new AutomationException($"Phase '{Name}' already started.");
-						}
-						ExistingPhase.StartedAt = DateTime.UtcNow;
-						if (Data != null) ExistingPhase.Data = Data;
+						ExistingPhase.Start(Data);
 						return ExistingPhase;
 					}
 				);
@@ -257,6 +267,20 @@ namespace Gauntlet
 				_manifest.TryGetValue(Name, out FetchedPhase);
 
 				return FetchedPhase;
+			}
+
+			/// <summary>
+			/// Set current phase
+			/// </summary>
+			/// <param name="Name"></param>
+			/// <returns></returns>
+			public bool SetCurrent(string Name)
+			{
+				Phase? FetchedPhase = null;
+				_manifest.TryGetValue(Name, out FetchedPhase);
+				_current = FetchedPhase;
+
+				return FetchedPhase != null;
 			}
 
 			IEnumerator IEnumerable.GetEnumerator()
