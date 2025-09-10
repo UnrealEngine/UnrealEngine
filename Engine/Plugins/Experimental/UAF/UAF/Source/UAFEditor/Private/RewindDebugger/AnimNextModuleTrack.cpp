@@ -41,12 +41,9 @@ FText FAnimNextModuleTrack::GetDisplayNameInternal() const
 
 		if (InstanceId != 0)
 		{
-			if (const FDataInterfaceData* Data = AnimNextProvider->GetDataInterfaceData(InstanceId))
-			{
-				const FObjectInfo& ModuleInfo = GameplayProvider->GetObjectInfo(Data->AssetId);
-				DisplayNameCache = FText::FromString(ModuleInfo.Name);
-				return DisplayNameCache;
-			}
+			const FObjectInfo& ModuleInfo = GameplayProvider->GetObjectInfo(InstanceId);
+			DisplayNameCache = FText::FromString(ModuleInfo.Name);
+			return DisplayNameCache;
 		}
 
 		// Don't cache this since it is a placeholder name, will be replaced once the real one is sent

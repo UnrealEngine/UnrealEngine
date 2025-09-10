@@ -292,7 +292,26 @@ protected:
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
 
+	void SetDebugName(FName Name)
+	{
+	#if ANIMNEXT_TRACE_ENABLED
+		DebugName = Name;
+	#endif
+	}
+	
+	FName GetDebugName() const
+	{
 #if ANIMNEXT_TRACE_ENABLED
+		if (!DebugName.IsNone())
+		{
+			return DebugName;
+		}
+#endif
+		return GetAssetName();
+	}
+
+#if ANIMNEXT_TRACE_ENABLED
+	FName DebugName;
 	uint64 UniqueId;
 	UE_API volatile static int64 NextUniqueId;
 #endif 

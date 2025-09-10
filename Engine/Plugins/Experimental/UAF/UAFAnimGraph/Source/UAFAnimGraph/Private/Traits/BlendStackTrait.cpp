@@ -216,7 +216,12 @@ namespace UE::UAF
 							.ParentContext = &Context,
 							.ParentGraphInstance = &Owner,
 						});
+					if (Graph.Request.FactoryObject)
+					{
+						Graph.Instance->SetDebugName(Graph.Request.FactoryObject->GetFName());
+					}
 					Graph.Request.FactoryParams.InitializeInstance(*Graph.Instance.Get());
+
 					break;
 				}
 			case EGraphRequestType::Child:
