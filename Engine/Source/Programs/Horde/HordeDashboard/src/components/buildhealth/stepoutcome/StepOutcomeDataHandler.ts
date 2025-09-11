@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangeSummaryData, GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
+import { GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
 import { StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
@@ -59,12 +59,20 @@ export function prettyPrintStepOutcomeFiltersSummary(filters: StepOutcomeFilters
 
     const subHeader = `Jobs: ${jobs} - Steps: ${steps}`;
 
-    // Sub-subheader: Last N Days
+    // Sub-subheader: Last N Days/Hours
     const start = filters.jobHistorySpan.start;
     const end = filters.jobHistorySpan.end || new Date();
-    const diffTime = Math.abs(end.getTime() - start.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    const subSubHeader = `Last ${diffDays} day${diffDays > 1 ? "s" : ""}`;
+
+    const diffMs = end.getTime() - start.getTime();
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+    let subSubHeader: string;
+    if (diffDays >= 1) {
+        subSubHeader = `Last ${diffDays} day${diffDays > 1 ? "s" : ""}`;
+    } else {
+        const diffHours = Math.ceil(diffMs / (1000 * 60 * 60));
+        subSubHeader = `Last ${diffHours} hour${diffHours > 1 ? "s" : ""}`;
+    }
 
     return [header, subHeader, subSubHeader];
 }
@@ -213,26 +221,29 @@ export class StepOutcomeDataHandler extends PollBase {
             if (newChanges.length > 0) {
                 if (!jobHistoryCount.has(streamId)) {
                     jobHistoryCount.set(streamId, []);
-                } 
-                
+                }
+
                 jobHistoryCount.get(streamId)!.push(...newChanges);
             }
         });
 
         // Flatten all jobData
         this.jobData = results.flat();
-        
+
         if (jobHistoryCount.size > 0) {
             // Parallelize backend calls for change summaries
             const changeResults = await Promise.all(
                 changeQueries.map(({ streamId, query }) => backend.getChangeSummaries(streamId, undefined, undefined, jobHistoryCount.get(streamId), query.filter))
             );
 
-            changeResults.flat().map((value: UpdatedChangeSummaryData) => {
+            let flattenedResults = changeResults.flat();
+            flattenedResults.map((value: UpdatedChangeSummaryData) => {
                 if (!this.changeData.has(value.id.order)) {
                     this.changeData.set(value.id.order, value);
                 }
             });
+
+            console.info(`Retrieved: ${flattenedResults.length} change summary results for StepOutcome query.`);
         }
 
         for (const streamResult of results) {
@@ -261,10 +272,14 @@ export class StepOutcomeDataHandler extends PollBase {
                         }
                     }
                 }
+
+                // Summarize each row
             }
         }
+        
+        this.StepOutcomeTableData.summarize();
 
-        console.info(`Retrieved: (${this.jobData.length} job instance) results & (${this.changeData.size} change summary) results for StepOutcome query.`);
+        console.info(`Retrieved: ${this.jobData.length} job instance results for StepOutcome query.`);
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
 

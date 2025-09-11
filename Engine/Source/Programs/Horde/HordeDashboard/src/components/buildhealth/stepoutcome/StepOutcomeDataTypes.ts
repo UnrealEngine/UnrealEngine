@@ -3,6 +3,13 @@
 import { ChangeSummaryData, GetStepResponse, IssueData } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 
+export const WarningStr: string = "Warnings";
+export const SuccessStr: string = "Success";
+export const SkippedStr: string = "Skipped";
+export const FailureStr: string = "Failure";
+export const WaitingStr: string = "Waiting";
+export const RunningStr: string = "Running";
+
 /**
  * Encodes a step outcome table entry to a stream qualified step name.
  * Note: The template is not included in the hierarchy qualification since two separate templates within the same stream will collocate the same step row.
@@ -26,7 +33,6 @@ export function encodeStepNameFromStepNameHeader(stepNameHeader: StepNameHeader)
 // #region -- Constants --
 
 const KEY_SEPARATOR: string = "::";
-export const INVALID_CHANGELIST: number = -1;
 
 // #endregion -- Constants --
 
@@ -52,6 +58,43 @@ export type UpdatedChangeSummaryData = ChangeSummaryData & {
  */
 export type StepReponseData = GetStepResponse & {
     stepDurationMs: number;
+}
+
+// #region -- Table Entry Types --
+
+/**
+ * Discriminated union which represents a tabel entry. This can be a @see StepOutcomeTableEntry (the core data in the table) or a @see SummaryTableEntry (the summarization of an entire row).
+ */
+export type TableEntry = StepOutcomeTableEntry | SummaryTableEntry | undefined;
+
+/**
+ * Type predicate to test whether this is a @see StepOutcomeTableEntry .
+ * @param entry The entry to test.
+ * @returns True if it is a @see StepOutcomeTableEntry - false otherwise.
+ */
+export function isStepOutcome(entry: TableEntry): entry is StepOutcomeTableEntry {
+    return entry instanceof StepOutcomeTableEntry;
+}
+
+/**
+ * Type predicate to test whether this is a @see SummaryTableEntry .
+ * @param entry The entry to test.
+ * @returns True if it is a @see SummaryTableEntry - false otherwise.
+ */
+export function isSummary(entry: TableEntry): entry is SummaryTableEntry {
+    return entry instanceof SummaryTableEntry;
+}
+
+/**
+ * Data structure that represents a step summary for a collection of @see StepOutcomeTableEntry data.
+ */
+export class SummaryTableEntry {
+    steps: number = 0;
+    stepsCompleted: number = 0;
+    stepsPass: number = 0;
+    stepsFail: number = 0;
+    stepsWarning: number = 0;
+    stepsPending: number = 0;
 }
 
 /**
@@ -113,12 +156,65 @@ export class StepOutcomeTableEntry {
     // #endregion -- Public API --
 }
 
+// #endregion -- Table Entry Types --
+
+// #region -- Table Header Types --
+
+/**
+ * Discriminated union which represents a tabel entry. This can be a @see ChangeHeader (the fundamental change header in the table) or a @see SummaryHeader (the summarization of an entire row).
+ */
+export type ColumnHeader = ChangeHeader | SummaryHeader | DateHeader;
+
+/**
+ * Type predicate to test whether this is a @see SummaryHeader .
+ * @param header the header to apply the predicate to.
+ * @returns True if the header was a @see SummaryHeader ; false otherwise.
+ */
+export function isSummaryHeader(header: ColumnHeader): header is SummaryHeader {
+    return header.type === "summary";
+}
+
+/**
+ * Type predicate to test whether this is a @see DateHeader .
+ * @param header the header to apply the predicate to.
+ * @returns True if the header was a @see DateHeader ; false otherwise.
+ */
+export function isDateHeader(header: ColumnHeader): header is DateHeader {
+    return header.type === "date";
+}
+
+/**
+ * Type predicate to test whether this is a @see ChangeHeader .
+ * @param header the header to apply the predicate to.
+ * @returns True if the header was a @see ChangeHeader ; false otherwise.
+ */
+export function isChangeHeader(header: ColumnHeader): header is ChangeHeader {
+    return header.type === "change";
+}
+
+/**
+ * Data struct that represents a summary header.
+ */
+export type SummaryHeader = {
+    type: "summary";
+    name: string;
+}
+
 /**
  * Data struct that represents a change header. This header contains associated data related to rendering & ordering the header.
  */
 export type ChangeHeader = {
+    type: "change";
     change: number;
     date?: string;
+}
+
+/**
+ * Data struct that represents a date header. This header contains associated data related to rendering & ordering the header.
+ */
+export type DateHeader = {
+    type: "date";
+    date: string;
 }
 
 /**
@@ -128,6 +224,8 @@ export type StepNameHeader = {
     stepName: string;
     streamId: string;
 }
+
+// #region -- Table Header Types --
 
 /**
  * Model for the StepOutcomeTable.
@@ -154,7 +252,13 @@ export class StepOutcomeTable {
      * Step name row headers.
      */
     stepRowLookup: Map<string, number> = new Map<string, number>();
+    stepRowNumberLookup: Map<number, string> = new Map<number, string>();
     stepNameRowHeaders: StepNameHeader[] = [];
+
+    /**
+     * SummaryLookup maps a normalized step name to a summary entry.
+     */
+    summaryLookup: Map<string, SummaryTableEntry> = new Map<string, SummaryTableEntry>();
 
     tableStreamMetadata: Map<string, number> = new Map<string, number>();
 
@@ -194,6 +298,8 @@ export class StepOutcomeTable {
         this.tableEntries = [];
         this.stepNameRowHeaders = [];
         this.stepRowLookup.clear();
+        this.stepRowNumberLookup.clear();
+        this.summaryLookup.clear();
         this.changeColHeaders = [];
         this.changeColLookup.clear();
         this.tableStreamMetadata.clear();
@@ -205,7 +311,7 @@ export class StepOutcomeTable {
      * @param changeSummaryData The change summary data corresponding to the @see tableEntry.
      * @returns If tableEntry parameter is invalid, returns.
      */
-    addEntry(tableEntry: StepOutcomeTableEntry, changeSummaryData :  UpdatedChangeSummaryData | undefined): void {
+    addEntry(tableEntry: StepOutcomeTableEntry, changeSummaryData: UpdatedChangeSummaryData | undefined): void {
         if (tableEntry.change === undefined) {
             return;
         }
@@ -217,15 +323,16 @@ export class StepOutcomeTable {
         if (insertionRow === undefined) {
             this.annotateStreamRow(tableEntry.streamId);
             insertionRow = this.stepNameRowHeaders.length;
-            this.stepRowLookup.set(normalizedStepName, insertionRow);
+            this.stepRowLookup.set(normalizedStepName, insertionRow); // cache the normalized step name -> row number
+            this.stepRowNumberLookup.set(insertionRow, normalizedStepName); // cache the row number -> normalized step name
             this.stepNameRowHeaders.push({ streamId: tableEntry.streamId, stepName: tableEntry.stepResponse.name });
         }
-        
+
         let insertionCol = this.changeColLookup.get(tableEntry.change);
         if (insertionCol === undefined) {
             insertionCol = this.changeColHeaders.length;
             this.changeColLookup.set(tableEntry.change, insertionCol);
-            this.changeColHeaders.push({ change: tableEntry.change, date: toDate(changeSummaryData?.dateUtc)?.toISOString() });
+            this.changeColHeaders.push({ type: "change", change: tableEntry.change, date: toDate(changeSummaryData?.dateUtc)?.toISOString() });
 
             for (const row of this.tableEntries) {
                 if (row) {
@@ -249,18 +356,88 @@ export class StepOutcomeTable {
             });
             return;
         }
-        
+
         this.dataCount++;
         this.tableEntries[insertionRow][insertionCol] = tableEntry;
     }
 
     /**
-     * Gets the Table Entries for a given step name.
+     * Summarizes all of the data currently stored within the step outcome table.
+     * A @see SummaryTableEntry is the step completion (across failure & success states) for all rows in the table.
+     */
+    summarize() {
+        for (let rowIndex = 0; rowIndex < this.tableEntries.length; rowIndex++) {
+            const row = this.tableEntries[rowIndex];
+            if (!this.stepRowNumberLookup.has(rowIndex)) {
+                continue;
+            }
+
+            let summaryTableEntry: SummaryTableEntry = new SummaryTableEntry();
+            let normalizedTableEntryName: string = this.stepRowNumberLookup.get(rowIndex)!;
+            this.summaryLookup.set(normalizedTableEntryName, summaryTableEntry);
+
+            for (let colIndex = 0; colIndex < row.length; colIndex++) {
+                const cell = row[colIndex];
+                if (cell == null) {
+                    continue;
+                }
+                summaryTableEntry.steps++;
+
+                if (cell.stepResponse.state === WaitingStr || cell.stepResponse.state === RunningStr) {
+                    summaryTableEntry.stepsPending++;
+                    continue;
+                }
+
+                summaryTableEntry.stepsCompleted++;
+
+                if (cell.stepResponse.outcome == WarningStr) {
+                    summaryTableEntry.stepsWarning++;
+                }
+                else if (cell.stepResponse.outcome == FailureStr) {
+                    summaryTableEntry.stepsFail++;
+                }
+                else if (cell.stepResponse.outcome == SuccessStr) {
+                    summaryTableEntry.stepsPass++;
+                }
+            }
+        }
+    }
+
+    /**
+     * Retrieves a step row summary for a provided row.
+     * @param row The normalized row name, or number.
+     * @returns The step summary for that row if it exists, undefined otherwise.
+     */
+    getStepRowSummary(row: string | number): TableEntry {
+        let rowString: string | undefined = undefined;
+        if (typeof row === 'number') {
+            rowString = this.stepRowNumberLookup.get(row);
+        } else {
+            rowString = row;
+        }
+
+        let summaryTableEntry: SummaryTableEntry | undefined = this.summaryLookup.has(rowString!) ? this.summaryLookup.get(rowString!) : undefined;
+
+        return summaryTableEntry;
+    }
+
+    /**
+     * Gets all of the Table Entries in a row.
+     * @param * Generator of table entries.
+     */
+    * getStepOutputTableEntries(row: string | number): Generator<TableEntry> {
+        yield* this.getStepOutputRow(row);
+        yield this.getStepRowSummary(row);
+    }
+
+    /**
+     * Gets the Step Outcome Table Entries for a given step name.
      * @param rowName The step name to obtain.
      * @returns * Generator of TableEntries.
      */
     getStepOutputRow(rowName: string): Generator<StepOutcomeTableEntry>;
     getStepOutputRow(rowIndex: number): Generator<StepOutcomeTableEntry>;
+    getStepOutputRow(row: string | number): Generator<StepOutcomeTableEntry>;
     *getStepOutputRow(row: string | number): Generator<StepOutcomeTableEntry | null | undefined> {
         let rowIdx: number | undefined;
 
@@ -277,16 +454,21 @@ export class StepOutcomeTable {
         const rowEntries = this.tableEntries[rowIdx];
 
         for (const entry of this.getDateAnchoredChanges()) {
-            const colIdx = this.changeColLookup.get(entry.change);
-            const value = colIdx !== undefined && colIdx > INVALID_CHANGELIST ? rowEntries[colIdx] : undefined;
-            yield value;
+            if (isDateHeader(entry)) {
+                yield undefined;
+            }
+            else {
+                const colIdx = this.changeColLookup.get(entry.change);
+                yield colIdx !== undefined ? rowEntries[colIdx] : undefined;
+
+            }
         }
     }
 
     /**
      * Gets the Table Entries for the given change.
      * @param changeNumber The change number.
-     * @returns All Table Entries for the specific change.
+     * @returns * Generator of all Table Entries for the specific change.
      */
     *getChangeColumn(changeNumber: number): Generator<StepOutcomeTableEntry> {
 
@@ -330,10 +512,22 @@ export class StepOutcomeTable {
     }
 
     /**
-     * Gets the the date anchored changes. 
-     * @returns All of the @see ChangeHeader items separated by entries that represent dates. These will have @see INVALID_CHANGELIST as their change property.
+     * Gets all of the column headers for the table.
+     * @returns * Generator of all the column headers.
      */
-    *getDateAnchoredChanges(): Generator<ChangeHeader> {
+    *getColumnHeaders(): Generator<ColumnHeader> {
+        yield* this.getDateAnchoredChanges();
+        yield {
+            type: "summary",
+            name: "Summary"
+        }
+    }
+
+    /**
+     * Gets the the date anchored changes. 
+     * @returns * Generator of all of the @see ChangeHeader items separated by @see DateHeader that represent dates. 
+     */
+    private *getDateAnchoredChanges(): Generator<ChangeHeader | DateHeader> {
         if (!this.supportsDateAnchoredChanges) {
             for (const header of this.changeColHeaders) {
                 yield header;
@@ -343,23 +537,20 @@ export class StepOutcomeTable {
         }
 
         let prevDay: string | null = null;
-        let prevChangelist: string | null = null;
         for (let i: number = 0; i < this.changeColHeaders.length; ++i) {
 
             // If the date associated with the changelist header has changed since the last, we are on a new day. Set that as the colimn.
             let changeHeader = this.changeColHeaders[i];
             if (changeHeader.date !== undefined) {
                 const headerDate = new Date(changeHeader.date!);
-                const headerChangelist = changeHeader.change.toString();
 
                 // Extract the day portion as YYYY-MM-DD
                 const dayStr = `${headerDate.getUTCFullYear()}-${headerDate.getUTCMonth() + 1}-${headerDate.getUTCDate()}`;
 
                 if (prevDay !== dayStr) {
                     prevDay = dayStr;
-                    prevChangelist = headerChangelist;
-                    let dateAnchorChangelistHeader: ChangeHeader = {
-                        change: INVALID_CHANGELIST,
+                    let dateAnchorChangelistHeader: DateHeader = {
+                        type: "date",
                         date: dayStr
                     }
                     yield dateAnchorChangelistHeader;
