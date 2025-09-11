@@ -1905,15 +1905,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (Views.Num() > 0)
 		{
 			FName NaniteViewMode = Views[0].CurrentNaniteVisualizationMode;
-			if (NaniteViewMode == NAME_None)
+			
+			EDebugViewShaderMode DebugViewShaderMode = ViewFamily.GetDebugViewShaderMode();
+			if (DebugViewShaderMode == DVSM_ShadowCasters)
 			{
-				EDebugViewShaderMode DebugViewShaderMode = ViewFamily.GetDebugViewShaderMode();
-				if (DebugViewShaderMode == DVSM_ShadowCasters)
-				{
-					NaniteViewMode = FName("ShadowCasters");
-					ViewFamily.EngineShowFlags.SetVisualizeNanite(true);
-				}
+				NaniteViewMode = FName("ShadowCasters");
+				ViewFamily.EngineShowFlags.SetVisualizeNanite(true);
 			}
+
 			if (NaniteVisualization.Update(NaniteViewMode))
 			{
 				// When activating the view modes from the command line, automatically enable the VisualizeNanite show flag for convenience.

@@ -3135,18 +3135,19 @@ FText FEditorViewportClient::GetCurrentLumenVisualizationModeDisplayName() const
 
 void FEditorViewportClient::ChangeVirtualShadowMapVisualizationMode(FName InName)
 {
-	SetViewMode(VMI_VisualizeVirtualShadowMap);
+	EViewModeIndex ViewModeIndex = GetVirtualShadowMapVisualizationData().GetViewModeIndexForVisualization(InName);
+	SetViewMode(ViewModeIndex);
 	CurrentVirtualShadowMapVisualizationMode = InName;
 }
 
 bool FEditorViewportClient::IsVirtualShadowMapVisualizationModeSelected(FName InName) const
 {
-	return IsViewModeEnabled(VMI_VisualizeVirtualShadowMap) && CurrentVirtualShadowMapVisualizationMode == InName;
+	return GetVirtualShadowMapVisualizationData().IsVSMViewMode(GetViewMode()) && CurrentVirtualShadowMapVisualizationMode == InName;
 }
 
 FText FEditorViewportClient::GetCurrentVirtualShadowMapVisualizationModeDisplayName() const
 {
-	checkf(IsViewModeEnabled(VMI_VisualizeVirtualShadowMap), TEXT("In order to call GetCurrentVirtualShadowMapVisualizationMode(), first you must set ViewMode to VMI_VisualizeVirtualShadowMap."));
+	checkf(GetVirtualShadowMapVisualizationData().IsVSMViewMode(GetViewMode()), TEXT("In order to call GetCurrentVirtualShadowMapVisualizationMode(), the ViewMode must first be set to VMI_VisualizeVirtualShadowMap or another compatible one."));
 	return GetVirtualShadowMapVisualizationData().GetModeDisplayName(CurrentVirtualShadowMapVisualizationMode);
 }
 
@@ -3277,6 +3278,7 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 	case VMI_HLODColoration:
 	case VMI_GroupLODColoration:
 	case VMI_VisualizeGPUSkinCache:
+	case VMI_ShadowCasters:
 		return false;
 	}
 

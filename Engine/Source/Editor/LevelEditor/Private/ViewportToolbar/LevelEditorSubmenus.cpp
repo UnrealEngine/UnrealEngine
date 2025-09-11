@@ -36,6 +36,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "VirtualShadowMapVisualizationData.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorViewportToolbar"
 
@@ -1059,7 +1060,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 						const TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin();
 						check(Viewport.IsValid());
 						FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
-						return ViewportClient.IsViewModeEnabled(VMI_VisualizeVirtualShadowMap);
+						return GetVirtualShadowMapVisualizationData().IsVSMViewMode(ViewportClient.GetViewMode());
 					}
 				)
 			),
