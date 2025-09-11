@@ -78,7 +78,7 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveCo
 	, CustomPrimitiveData(Other.CustomPrimitiveData)
 	, DetailMode(Other.DetailMode)
 	, bHasCustomNavigableGeometry(Other.bHasCustomNavigableGeometry)
-	, BodyInstance()
+	, BodyInstance(Other.BodyInstance)
 	, RuntimeVirtualTextures(Other.RuntimeVirtualTextures)
 	, BodyInstanceOwner()
 	, PrimitiveSceneData()
