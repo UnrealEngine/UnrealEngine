@@ -118,6 +118,10 @@ private:
 	UE_API TObjectPtr<UWaveformTransformationMarkers> GetMarkerTransformation() const;
 	UE_API TObjectPtr<UWaveformTransformationMarkers> AddMarkerTransformation();
 
+	// Get all active transformations and bind the waveform editor delegates
+	UE_API void BindDelegatesForActiveTransformations();
+	UE_API void UnBindDelegatesForActiveTransformations();
+
 	UE_API void ToggleFadeIn();
 	UE_API bool CanFadeIn();
 
