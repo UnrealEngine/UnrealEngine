@@ -47,6 +47,11 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 	// Outputs
 	if(bIsSubstrateEnabled)
 	{
+		if (!bIsSubstrateAdaptiveGBufferEnabled)
+		{
+			MTLX_LOG("MaterialXStandardSurfaceShader", "Standard Surface material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
+		}
+
 		auto CreateShaderNodeInternal = [this]<class T>(mx::NodePtr StandardSurfaceNode, const FString& PathOrShaderType, const FString& DisplayLabel)
 		{
 			T* Node;

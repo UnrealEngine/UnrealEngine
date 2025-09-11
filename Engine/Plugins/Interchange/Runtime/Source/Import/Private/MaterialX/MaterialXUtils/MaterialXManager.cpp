@@ -351,6 +351,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::NormalMap, {"normal", "tangent", "bitangent"}}, // FlattenNormalMap Material Function doesn't have normal/tangent inputs, we just remove them to avoid unnecessary connections
 	}
 	, bIsSubstrateEnabled{ IInterchangeImportModule::IsAvailable() ? IInterchangeImportModule::Get().IsSubstrateEnabled() : false }
+	, bIsSubstrateAdaptiveGBufferEnabled{ IInterchangeImportModule::IsAvailable() ? IInterchangeImportModule::Get().IsSubstrateAdaptiveGBufferEnabled() : false }
 {
 	// Load in the Game thread
 	MaterialFunctionPackage(UE::MaterialFunctions::Path::MxAnd);
@@ -673,6 +674,11 @@ void FMaterialXManager::RegisterMaterialXInstance(const FString& Category, FOnGe
 bool FMaterialXManager::IsSubstrateEnabled() const
 {
 	return bIsSubstrateEnabled;
+}
+
+bool FMaterialXManager::IsSubstrateAdaptiveGBufferEnabled() const
+{
+	return bIsSubstrateAdaptiveGBufferEnabled;
 }
 
 bool FMaterialXManager::FilterNodeGraph(MaterialX::NodePtr Node) const

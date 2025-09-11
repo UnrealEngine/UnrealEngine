@@ -171,5 +171,7 @@ protected:
 	const char* NodeDefinition; 
 
 	bool bIsSubstrateEnabled;
+
+	bool bIsSubstrateAdaptiveGBufferEnabled;
 };
 #endif

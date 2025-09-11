@@ -71,10 +71,15 @@ class FInterchangeImportModule : public IInterchangeImportModule
 	{
 		return bIsSubstrateEnabled && GInterchangeEnableSubstrate;
 	}
+	virtual bool IsSubstrateAdaptiveGBufferEnabled() const override
+	{
+		return bIsSubstrateAdaptiveGBufferEnabled;
+	}
 
 private:
 
 	bool bIsSubstrateEnabled = false;
+	bool bIsSubstrateAdaptiveGBufferEnabled = false;
 };
 
 IMPLEMENT_MODULE(FInterchangeImportModule, InterchangeImport)
@@ -83,7 +88,11 @@ IMPLEMENT_MODULE(FInterchangeImportModule, InterchangeImport)
 
 void FInterchangeImportModule::StartupModule()
 {
-	bIsSubstrateEnabled = GetDefault<URendererSettings>() ? GetDefault<URendererSettings>()->bEnableSubstrate : false;
+	if (const URendererSettings* RendererSettings = GetDefault<URendererSettings>())
+	{
+		bIsSubstrateEnabled = RendererSettings->bEnableSubstrate;
+		bIsSubstrateAdaptiveGBufferEnabled = RendererSettings->SubstrateGBufferFormat == ESubstrateStorageFormat::Type::AdaptiveBuffer;
+	}
 
 	FInterchangeImportMaterialAsyncHelper& InterchangeMaterialAsyncHelper = FInterchangeImportMaterialAsyncHelper::GetInstance();
 
