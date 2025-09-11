@@ -63,7 +63,6 @@ public:
 	/** Modes Panel Header Information **/
 	virtual FText GetActiveToolDisplayName() const override;
 	virtual FText GetActiveToolMessage() const override;
-	virtual void OnToolPaletteChanged(FName PaletteName) override;
 
 	/** If the named UI is shown, hide it. If it's hidden, show it. */
 	void TryToggleToolkitUI(const FName InName);
@@ -127,4 +126,7 @@ private:
 
 	/** The tools widget */
 	TSharedPtr<SControlRigEditModeTools> ModeTools;
+
+	/** Adds the toolbar items to the toolbar builder. */
+	void BuildToolBar(FToolBarBuilder& ToolBarBuilder);
 };

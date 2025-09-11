@@ -29,7 +29,7 @@ public:
 	SLATE_BEGIN_ARGS(SControlRigEditModeTools) {}
 	SLATE_END_ARGS();
 
-	void Construct(const FArguments& InArgs, TSharedPtr<FControlRigEditModeToolkit> InOwningToolkit, FControlRigEditMode& InEditMode);
+	void Construct(const FArguments& InArgs);
 	void Cleanup();
 
 	/** Set the objects to be displayed in the details panel */
@@ -41,16 +41,11 @@ public:
 	/** Set The Control Rig we are using */
 	void SetControlRigs(const TArrayView<TWeakObjectPtr<UControlRig>>& InControlRigs);
 	
-	/** Returns the hierarchy currently being used */
-	const URigHierarchy* GetHierarchy() const;
 	// IDetailKeyframeHandler interface
 	virtual bool IsPropertyKeyable(const UClass* InObjectClass, const class IPropertyHandle& PropertyHandle) const override;
 	virtual bool IsPropertyKeyingEnabled() const override;
 	virtual void OnKeyPropertyClicked(const IPropertyHandle& KeyedPropertyHandle) override;
 	virtual bool IsPropertyAnimated(const class IPropertyHandle& PropertyHandle, UObject *ParentObject) const override;
-
-	//reuse settings for space and constraint baking baking
-	static FRigSpacePickerBakeSettings BakeSpaceSettings;
 
 private:
 
@@ -71,26 +66,5 @@ private:
 	void OnOverrideOptionFinishedChange(const FPropertyChangedEvent& PropertyChangedEvent);
 	bool ShouldShowOverrideProperty(const FPropertyAndParent& InPropertyAndParent) const;
 	void UpdateOverridesDetailsView();
-	
-private:
-	/** Toolbar functions and windows*/
-	void ToggleEditPivotMode();
-
-	//TODO may put back void MakeSelectionSetDialog();
-	//TWeakPtr<SWindow> SelectionSetWindow;
-
-	FEditorModeTools* ModeTools = nullptr;
-	FRigTreeDisplaySettings DisplaySettings;
-	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
-	bool bIsChangingRigHierarchy = false;
-
-	// The toolkit that created this UI
-	TWeakPtr<FControlRigEditModeToolkit> OwningToolkit;
-
-public:
-	/** Modes Panel Header Information **/
-	void CustomizeToolBarPalette(FToolBarBuilder& ToolBarBuilder);
-	FText GetActiveToolName() const;
-	FText GetActiveToolMessage() const;
 };
 
