@@ -19,6 +19,18 @@ class USlateRHIPostBufferProcessor;
 class UTextureRenderTarget2D;
 
 /**
+ * Resolution of a particular Slate Post RT.
+ */
+UENUM(BlueprintType)
+enum class ESlatePostResolution : uint8
+{
+	/** Full screen (window) resolution */
+	Full = 0,
+	/** Half resolution in each dimension (quarter by area) */
+	Half = 1
+};
+
+/**
  * Settings for a particular Slate Post RT.
  * Notably if enabled & blur by default. To be updated with additional effects & to be expandable in game code / settings.
  */
@@ -39,6 +51,10 @@ public:
 	/** Should this post buffer be enabled for updating */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BufferSettings, meta=(PinHiddenByDefault))
 	uint8 bEnabled:1;
+
+	/** Resolution of the post buffer */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BufferSettings)
+	ESlatePostResolution Resolution;
 
 	/** Copy of actually loaded post processor class */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BufferSettings, Meta = (AllowAbstract = false))
@@ -121,6 +137,9 @@ public:
 
 	/** Get slate post settings map, non mutable */
 	UE_API const TMap<ESlatePostRT, FSlatePostSettings>& GetSlatePostSettings() const;
+
+	/** Get Slate post buffer downscale factor based on its Resolution (ESlatePostResolution, Full -> 1, Half -> 2) */
+	UE_API int32 GetSlatePostBufferDownscaleFactor(ESlatePostRT InPostBufferBit) const;
 
 private:
 

@@ -17,7 +17,7 @@ void FSlatePostBufferBlurProxy::PostProcess_Renderthread(FRDGBuilder& GraphBuild
 
 	if (GaussianBlurStrength_RenderThread < UE_SMALL_NUMBER)
 	{
-		AddDrawTexturePass(GraphBuilder, FScreenPassViewInfo(), InputTexture, FScreenPassRenderTarget(OutputTexture));
+		AddSlatePostProcessCopy(GraphBuilder, InputTexture, OutputTexture);
 	}
 	else
 	{

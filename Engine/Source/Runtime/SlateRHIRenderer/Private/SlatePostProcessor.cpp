@@ -456,6 +456,32 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 	AddSlatePostProcessUpsamplePass(GraphBuilder, UpsampleInputs);
 }
 
+void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input, FScreenPassTexture Output)
+{
+	if (Input.ViewRect.Size() == Output.ViewRect.Size())
+	{
+		AddDrawTexturePass(GraphBuilder, FScreenPassViewInfo(), Input, Output);
+	}
+	else
+	{
+		// Like AddDrawTexturePass but with SF_Bilinear
+
+		const FScreenPassRenderTarget OutputTarget(Output, ERenderTargetLoadAction::ELoad);
+		const FScreenPassTextureViewport InputViewport(Input);
+		const FScreenPassTextureViewport OutputViewport(Output);
+
+		TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(FScreenPassViewInfo().FeatureLevel));
+
+		FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
+		Parameters->InputTexture = Input.Texture;
+		Parameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		Parameters->RenderTargets[0] = OutputTarget.GetRenderTargetBinding();
+		Parameters->RenderTargets.MultiViewCount = 1;
+
+		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DrawTexture"), FScreenPassViewInfo(), OutputViewport, InputViewport, PixelShader, Parameters);
+	}
+}
+
 void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleBlurPassInputs& SimpleInputs)
 {
 	const int32 MinKernelSize = 3;

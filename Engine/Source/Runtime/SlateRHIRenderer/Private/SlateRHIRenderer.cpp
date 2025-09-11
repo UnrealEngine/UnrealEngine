@@ -1277,10 +1277,17 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			{
 				if (UTextureRenderTarget2D* RenderTarget = RendererSettings->LoadGetPostBufferRT(Bit))
 				{
-					if (RenderTarget->SizeX != AppViewportExtentMax.X || RenderTarget->SizeY != AppViewportExtentMax.Y || RenderTarget->GetFormat() != AppViewportSceneFormat)
+					const int32 PostBufferDownscale = RendererSettings->GetSlatePostBufferDownscaleFactor(Bit);
+					FIntPoint TargetSize = AppViewportExtentMax;
+					if (PostBufferDownscale > 1)
+					{
+						TargetSize = GetDownscaledExtent(TargetSize, PostBufferDownscale);
+					}
+
+					if (RenderTarget->SizeX != TargetSize.X || RenderTarget->SizeY != TargetSize.Y || RenderTarget->GetFormat() != AppViewportSceneFormat)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(AllocatePostProcessTexture);
-						RenderTarget->InitCustomFormat(AppViewportExtentMax.X, AppViewportExtentMax.Y, AppViewportSceneFormat, true);
+						RenderTarget->InitCustomFormat(TargetSize.X, TargetSize.Y, AppViewportSceneFormat, true);
 					}
 					PostProcessRenderTargets.LastUsedFrameCounter[(int32)Bit] = GFrameCounter;
 				}
