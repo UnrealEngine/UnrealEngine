@@ -7,8 +7,8 @@
 
 namespace UE::ControlRigEditor
 {
-
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnControlSelected, UControlRig* /*Subject*/, FRigControlElement* /*ControlElement*/, bool /*bSelected*/);
+using FOnControlsChanged = FSimpleMulticastDelegate;
 	
 /**
  * Responsible for invoking an event when control rig selection changes.
@@ -21,18 +21,26 @@ public:
 	~FRigSelectionViewModel();
 
 	/** Called when the global array of control rigs that the user is working on changes. */
-	void RefreshSubscriptions(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs);
+	void SetControls(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs);
+
+	/** The control rigs that the user is working on. */
+	TConstArrayView<TWeakObjectPtr<UControlRig>> GetControlRigs() const { return RuntimeRigs; }
 	
 	/** Invoked when a control rig is selected. */
 	FOnControlSelected& OnControlSelected() { return OnControlSelectedDelegate; }
+	/** Invoked when the controls rigs change. */
+	FOnControlsChanged& OnControlsChanged() { return OnControlsChangedDelegate; }
 
 private:
 
-	/** The control rigs we subscribed to in the past. */
-	TArray<TWeakObjectPtr<UControlRig>> SubscribedToRigs;
+	/** The control rigs that the user is working on. */
+	TArray<TWeakObjectPtr<UControlRig>> RuntimeRigs;
 
 	/** Invoked when a control rig is selected. */
 	FOnControlSelected OnControlSelectedDelegate;
+
+	/** Invoked when the controls rigs change. */
+	FOnControlsChanged OnControlsChangedDelegate;
 
 	/** Unbinds all subscriptions. */
 	void CleanupSubscriptions();
