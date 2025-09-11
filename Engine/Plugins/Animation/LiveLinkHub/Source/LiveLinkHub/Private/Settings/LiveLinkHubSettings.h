@@ -2,10 +2,15 @@
 
 #pragma once
 
+#include "Algo/Find.h"
+#include "Clients/LiveLinkHubUEClientInfo.h"
 #include "Config/LiveLinkHubTemplateTokens.h"
 #include "UObject/Object.h"
+#include "ILiveLinkHubClientsModel.h"
+#include "LiveLinkHubLog.h"
 #include "LiveLinkHubMessages.h"
 #include "Misc/FrameRate.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SubclassOf.h"
 
 #include "LiveLinkHubSettings.generated.h"
@@ -40,10 +45,6 @@ public:
 	/** Config to apply when starting LiveLinkHub. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	FFilePath StartupConfig;
-
-	/** If enabled, discovered clients will be automatically added to the current session. */
-	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", DisplayName = "Auto Connect Mode")
-	ELiveLinkHubAutoConnectMode AutoConnectClients = ELiveLinkHubAutoConnectMode::LocalOnly;
 
 	/** The size in megabytes to buffer when streaming a recording. */
 	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", meta = (ClampMin = "1", UIMin = "1"))
@@ -138,6 +139,65 @@ private:
 	mutable TObjectPtr<ULiveLinkHubNamingTokens> NamingTokens;
 };
 
+/** Whether a filter should include or exlude the client that matches the filter. */
+UENUM()
+enum class ELiveLinkHubClientFilterBehavior
+{
+	Include,
+	Exclude
+};
+
+/** Whether we're filtering on IP or a hostname. */
+UENUM()
+enum class ELiveLinkHubClientFilterType
+{
+	IP,
+	Host
+};
+
+/** Basic text filter that includes or excludes IPs/Hostnames. */
+USTRUCT()
+struct FLiveLinkHubClientTextFilter
+{
+	GENERATED_BODY()
+
+	/** Optional project name filter. Will match any project if empty or *. */
+	UPROPERTY(config, EditAnywhere, Category = "Filters")
+	FString Project;
+
+	/** Text that will be used to match the filter. */
+	UPROPERTY(config, EditAnywhere, Category = "Filters")
+	FString Text;
+
+	/** Type of the filter. */
+	UPROPERTY(config, EditAnywhere, Category = "Filters")
+	ELiveLinkHubClientFilterType Type = ELiveLinkHubClientFilterType::IP;
+
+	/** Behavior of the filter. */
+	UPROPERTY(config, EditAnywhere, Category = "Filters")
+	ELiveLinkHubClientFilterBehavior Behavior = ELiveLinkHubClientFilterBehavior::Include;
+};
+
+/** A collection of filters, used to restore and save filters on disk. */
+USTRUCT()
+struct FLiveLinkHubClientFilterPreset
+{
+	GENERATED_BODY()
+
+	/** Name of this preset. */
+	UPROPERTY(config, DisplayName="Name")
+	FString PresetName;
+
+	/** General autoconnect mode of the app. */
+	UPROPERTY(config)
+	ELiveLinkHubAutoConnectMode AutoConnectClients = ELiveLinkHubAutoConnectMode::LocalOnly;
+
+	/** List of filters in the preset. */
+	UPROPERTY(config, EditAnywhere, Category = "Filters")
+	TArray<FLiveLinkHubClientTextFilter> Filters;
+};
+
+
 /**
  * User Settings for LiveLinkHub.
  */
@@ -147,6 +207,15 @@ class ULiveLinkHubUserSettings : public UObject
 	GENERATED_BODY()
 
 public:
+
+	virtual void PostInitProperties() override
+	{
+		Super::PostInitProperties();
+
+		// Cache the filter data on load.
+		UE::TWriteScopeLock Lock{ FiltersLock };
+		CurrentFilterPreset_ThreadSafe = CurrentPreset;
+	}
 
 	/** Number of recent configs to keep track. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
@@ -164,12 +233,152 @@ public:
 	UPROPERTY(config)
 	FString LastConfigDirectory;
 
+	UPROPERTY(config, EditAnywhere, Category = "Filters", meta=(ShowOnlyInnerProperties))
+	FLiveLinkHubClientFilterPreset CurrentPreset;
+
 public:
 	/** Call after an explicit config save or load to save it in the recent config file list. */
 	void CacheRecentConfig(const FString& SavePath);
 
 	/** Get the most recent config / session files that were used in LiveLinkHub. */
 	TArray<struct FLiveLinkHubSessionFile> GetRecentConfigFiles();
+
+	/** Invoked through post-edit change, but can be invoked manually to copy the filters data to a thread-safe copy.*/
+	void PostUpdateClientFilters()
+	{
+		{
+			UE::TWriteScopeLock Lock{ FiltersLock };
+			CurrentFilterPreset_ThreadSafe = CurrentPreset;
+		}
+
+		OnFiltersModifiedDelegate.Broadcast();
+
+		SaveConfig();
+	}
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		PostUpdateClientFilters();
+	}
+#endif
+
+	/** Get the AutoConnect mode from the current preset. */
+	ELiveLinkHubAutoConnectMode GetAutoConnectMode() const 
+	{
+		UE::TReadScopeLock Lock{ FiltersLock };
+		return CurrentFilterPreset_ThreadSafe.AutoConnectClients;
+	}
+
+	/** Sets the autoconnect mode. */
+	void SetAutoConnectMode(ELiveLinkHubAutoConnectMode Mode)
+	{
+		CurrentPreset.AutoConnectClients = Mode;
+
+		PostUpdateClientFilters();
+	}
+
+	/** Creates a preset of filters from the list of clients that are currently in the session. */
+	void SaveClientsToPreset(const FString& InPresetName)
+	{
+		TArray<TPair<FString, FString>> IPAndProject;
+		if (ILiveLinkHubClientsModel* ClientsModel = ILiveLinkHubClientsModel::Get())
+		{
+			for (const FLiveLinkHubClientId& ClientId : ClientsModel->GetSessionClients())
+			{
+				if (TOptional<FLiveLinkHubUEClientInfo> Info = ClientsModel->GetClientInfo(ClientId))
+				{
+					if (!Info->IPAddress.IsEmpty())
+					{
+						IPAndProject.Emplace(Info->IPAddress, Info->ProjectName);
+					}
+				}
+			}
+		}
+
+		FLiveLinkHubClientFilterPreset Preset;
+		Preset.PresetName = InPresetName;
+		Preset.Filters.Reserve(IPAndProject.Num());
+		Preset.AutoConnectClients = CurrentPreset.AutoConnectClients;
+
+		Algo::Transform(IPAndProject, Preset.Filters, [](const TPair<FString, FString>& IpAndProject)
+		{
+			return FLiveLinkHubClientTextFilter{ IpAndProject.Value, IpAndProject.Key, ELiveLinkHubClientFilterType::IP, ELiveLinkHubClientFilterBehavior::Include };
+		});
+
+		int32 Index = FilterPresets.IndexOfByPredicate([&InPresetName](const FLiveLinkHubClientFilterPreset& Preset) { return InPresetName == Preset.PresetName; });
+		if (Index != INDEX_NONE)
+		{
+			FilterPresets[Index] = Preset;
+		}
+		else
+		{
+			FilterPresets.Add(Preset);
+		}
+
+		CurrentPreset = Preset;
+
+		SaveConfig();
+
+		UE::TWriteScopeLock Lock{ FiltersLock };
+		CurrentFilterPreset_ThreadSafe = CurrentPreset;
+	}
+
+	/** Get all filter presets. */
+	const TArray<FLiveLinkHubClientFilterPreset>& GetFilterPresets() const
+	{
+		return FilterPresets;
+	}
+
+	/** Applies a filter preset. */
+	void LoadFilterPreset(const FString& PresetName)
+	{
+		if (FLiveLinkHubClientFilterPreset* Preset = Algo::FindBy(FilterPresets, PresetName, &FLiveLinkHubClientFilterPreset::PresetName))
+		{
+			{
+				UE::TWriteScopeLock Lock{ FiltersLock };
+				CurrentPreset = *Preset;
+			}
+
+			PostUpdateClientFilters();
+		}
+		else
+		{
+			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find preset %s."), *PresetName);
+		}
+	}
+
+	/** Deletes a filter preset. */
+	void DeleteFilterPreset(const FString& PresetName)
+	{
+		FilterPresets.RemoveAll([&PresetName](const FLiveLinkHubClientFilterPreset& InPreset) { return PresetName == InPreset.PresetName; });
+		SaveConfig();
+	}
+
+	/** Get a copy of the client filters data in a thread-safe way. */
+	FLiveLinkHubClientFilterPreset GetClientFiltersData_AnyThread()
+	{
+		UE::TReadScopeLock Lock{ FiltersLock };
+		return CurrentFilterPreset_ThreadSafe;
+	}
+
+	DECLARE_TS_MULTICAST_DELEGATE(FOnFiltersModified);
+	FOnFiltersModified OnFiltersModifiedDelegate;
+
+private:
+	/** 
+	 * Shadow variable needed to access the current filter preset from outside the game thread. 
+	 * Used to avoid excessive locking from widgets ticking on the game thread and accessing CurrentPreset. 
+	 */
+	FLiveLinkHubClientFilterPreset CurrentFilterPreset_ThreadSafe;
+
+	/** List of filter presets serialized to the user config. */
+	UPROPERTY(config)
+	TArray<FLiveLinkHubClientFilterPreset> FilterPresets;
+
+	/** Lock used to access CurrentFilterPreset_ThreadSafe. */
+	mutable FTransactionallySafeRWLock FiltersLock;
 };
 
 #undef UE_API
+
