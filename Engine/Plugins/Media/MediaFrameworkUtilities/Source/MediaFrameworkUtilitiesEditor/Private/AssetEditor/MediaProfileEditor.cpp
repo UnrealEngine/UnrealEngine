@@ -3,6 +3,8 @@
 
 #include "MediaProfileEditor.h"
 
+#include "IAssetViewport.h"
+#include "LevelEditor.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "LevelEditorViewport.h"
 #include "PropertyEditorModule.h"
@@ -156,6 +158,56 @@ FMediaProfileEditor::FViewportCapture::~FViewportCapture()
 	ViewportWidget.Reset();
 }
 
+FMediaProfileEditor::FActiveEditorViewport::FActiveEditorViewport(const TSharedPtr<FSceneViewport>& InViewport, const TSharedPtr<IAssetViewport>& InViewportInterface)
+	: Viewport(InViewport)
+	, ViewportInterface(InViewportInterface)
+{
+	if (InViewportInterface.IsValid())
+	{
+		FEditorViewportClient& ViewportClient = InViewportInterface->GetAssetViewportClient();
+
+		// Cache the viewport's current settings, then set them to more appropriate settings for recording
+		CachedViewportFlags.bRealTime = ViewportClient.IsRealtime();
+		CachedViewportFlags.bSetListenerPosition = ViewportClient.bSetListenerPosition;
+		CachedViewportFlags.bDrawAxes = ViewportClient.bDrawAxes;
+		CachedViewportFlags.bDisableInput = ViewportClient.bDisableInput;
+		CachedViewportFlags.bAllowCinematicControl = ViewportClient.AllowsCinematicControl();
+		CachedViewportFlags.VisibilityDelegate = ViewportClient.VisibilityDelegate;
+
+		ViewportClient.SetRealtime(true);
+		ViewportClient.bSetListenerPosition = false;
+		ViewportClient.bDrawAxes = false;
+		ViewportClient.SetAllowCinematicControl(false);
+		ViewportClient.VisibilityDelegate.BindLambda([] { return true; });
+		
+		if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings())
+		{
+			// Disable input by default unless we're dynamically resizing the viewport texture as we capture.
+			// Note that we originally disable input because click routing is broken when we resize the viewport through media capture at the moment.
+			const bool bDisableInput = CaptureSettings->CurrentViewportMediaOutput.CaptureOptions.ResizeMethod != EMediaCaptureResizeMethod::ResizeInRenderPass;
+			ViewportClient.bDisableInput = bDisableInput ? true : ViewportClient.bDisableInput;
+		}
+	}
+}
+
+FMediaProfileEditor::FActiveEditorViewport::~FActiveEditorViewport()
+{
+	TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin();
+	TSharedPtr<IAssetViewport> PinnedViewportInterface = ViewportInterface.Pin();
+	if (PinnedViewportInterface.IsValid() && PinnedViewportInterface->GetSharedActiveViewport() == PinnedViewport)
+	{
+		FEditorViewportClient& ViewportClient = PinnedViewportInterface->GetAssetViewportClient();
+
+		// Reset settings
+		ViewportClient.SetRealtime(CachedViewportFlags.bRealTime);
+		ViewportClient.bSetListenerPosition = CachedViewportFlags.bSetListenerPosition;
+		ViewportClient.bDrawAxes = CachedViewportFlags.bDrawAxes;
+		ViewportClient.bDisableInput = CachedViewportFlags.bDisableInput;
+		ViewportClient.SetAllowCinematicControl(CachedViewportFlags.bAllowCinematicControl);
+		ViewportClient.VisibilityDelegate = CachedViewportFlags.VisibilityDelegate;
+	}
+}
+
 TSharedRef<FMediaProfileEditor> FMediaProfileEditor::CreateMediaProfileEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UMediaProfile* InMediaProfile)
 {
 	TSharedRef<FMediaProfileEditor> NewEditor = MakeShared<FMediaProfileEditor>();
@@ -176,6 +228,7 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPreEditChange);
 	FCoreUObjectDelegates::OnObjectModified.AddSP(this, &FMediaProfileEditor::OnObjectModified);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPropertyChanged);
+	GEditor->OnLevelViewportClientListChanged().AddSP(this, &FMediaProfileEditor::OnLevelViewportClientListChanged);
 	
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MediaProfileEditor_Layout")
 		->AddArea
@@ -231,6 +284,7 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 
 FMediaProfileEditor::~FMediaProfileEditor()
 {
+	GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
@@ -320,6 +374,24 @@ void FMediaProfileEditor::CloseAllMediaSources()
 	}
 }
 
+TSharedPtr<FSceneViewport> FMediaProfileEditor::GetActiveEditorViewport() const
+{
+	// If there is a live capture of the active editor viewport, return the viewport it is using
+	for (const FLiveMediaCapture& Capture : LiveCaptures)
+	{
+		if (Capture.ActiveEditorViewport.IsValid())
+		{
+			return Capture.ActiveEditorViewport->Viewport.Pin();
+		}
+	}
+
+	// Otherwise, attempt to find a viewport
+	TSharedPtr<FSceneViewport> Viewport;
+	TSharedPtr<IAssetViewport> ViewportInterface;
+	GetActiveEditorViewportImpl(Viewport, ViewportInterface);
+	return Viewport;
+}
+
 TSharedPtr<FMediaProfileEditor::FViewportCapture> FMediaProfileEditor::FindOrCreateViewportCapture(UMediaOutput* InMediaOutput)
 {
 	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings();
@@ -354,6 +426,19 @@ bool FMediaProfileEditor::IsMediaOutputCapturing(UMediaOutput* InMediaOutput) co
 	});
 }
 
+TOptional<EMediaCaptureState> FMediaProfileEditor::GetMediaOutputCaptureState(UMediaOutput* InMediaOutput) const
+{
+	for (const FLiveMediaCapture& Capture : LiveCaptures)
+	{
+		if (Capture.MediaOutput == InMediaOutput)
+		{
+			return Capture.CaptureState;
+		}
+	}
+
+	return TOptional<EMediaCaptureState>();
+}
+
 bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) const
 {
 	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings();
@@ -364,6 +449,16 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 
 	// Return true if there is at least one valid capture configuration for the specified media output
 	bool bHasValidCaptureSettings = false;
+	if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == InMediaOutput)
+	{
+		//Check to see if there is a valid editor viewport that can be captured from
+		TSharedPtr<FSceneViewport> Viewport;
+		TSharedPtr<IAssetViewport> ViewportInterface;
+		GetActiveEditorViewportImpl(Viewport, ViewportInterface);
+
+		bHasValidCaptureSettings = Viewport.IsValid();
+	}
+	
 	for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo : CaptureSettings->ViewportCaptures)
 	{
 		if (ViewportOutputInfo.MediaOutput != InMediaOutput)
@@ -414,6 +509,32 @@ void FMediaProfileEditor::StartCapturingMediaOutput(UMediaOutput* InMediaOutput)
 	}
 	
 	bool bStartedCapture = false;
+	if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == InMediaOutput)
+	{
+		FLiveMediaCapture NewLiveCapture;
+		NewLiveCapture.MediaOutput = InMediaOutput;
+		NewLiveCapture.MediaCapture = TStrongObjectPtr(InMediaOutput->CreateMediaCapture());
+
+		if (NewLiveCapture.MediaCapture.IsValid())
+		{
+			TSharedPtr<FSceneViewport> Viewport;
+			TSharedPtr<IAssetViewport> ViewportInterface;
+			GetActiveEditorViewportImpl(Viewport, ViewportInterface);
+
+			if (Viewport.IsValid())
+			{
+				NewLiveCapture.ActiveEditorViewport = MakeShared<FActiveEditorViewport>(Viewport, ViewportInterface);
+				if (NewLiveCapture.MediaCapture->CaptureSceneViewport(Viewport, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions))
+				{
+					NewLiveCapture.CaptureState = NewLiveCapture.MediaCapture->GetState();
+					NewLiveCapture.MediaCapture->OnStateChangedNative.AddSP(this, &FMediaProfileEditor::OnMediaCaptureStateChanged, NewLiveCapture.MediaCapture.Get());
+					LiveCaptures.Add(NewLiveCapture);
+					bStartedCapture = true;
+				}
+			}
+		}
+	}
+	
 	for (int32 Index = 0; Index < CaptureSettings->ViewportCaptures.Num(); ++Index)
 	{
 		const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo = CaptureSettings->ViewportCaptures[Index];
@@ -439,6 +560,8 @@ void FMediaProfileEditor::StartCapturingMediaOutput(UMediaOutput* InMediaOutput)
 
 		if (NewLiveCapture.MediaCapture->CaptureSceneViewport(NewLiveCapture.ViewportCapture->Viewport, ViewportOutputInfo.CaptureOptions))
 		{
+			NewLiveCapture.CaptureState = NewLiveCapture.MediaCapture->GetState();
+			NewLiveCapture.MediaCapture->OnStateChangedNative.AddSP(this, &FMediaProfileEditor::OnMediaCaptureStateChanged, NewLiveCapture.MediaCapture.Get());
 			LiveCaptures.Add(NewLiveCapture);
 			bStartedCapture = true;
 		}
@@ -459,6 +582,8 @@ void FMediaProfileEditor::StartCapturingMediaOutput(UMediaOutput* InMediaOutput)
 		{
 			if (NewLiveCapture.MediaCapture->CaptureTextureRenderTarget2D(RenderTargetOutputInfo.RenderTarget.Get(), RenderTargetOutputInfo.CaptureOptions))
 			{
+				NewLiveCapture.CaptureState = NewLiveCapture.MediaCapture->GetState();
+				NewLiveCapture.MediaCapture->OnStateChangedNative.AddSP(this, &FMediaProfileEditor::OnMediaCaptureStateChanged, NewLiveCapture.MediaCapture.Get());
 				LiveCaptures.Add(NewLiveCapture);
 				bStartedCapture = true;
 			}
@@ -485,15 +610,7 @@ void FMediaProfileEditor::StopCapturingMediaOutput(UMediaOutput* InMediaOutput)
 			continue;
 		}
 
-		if (Capture.MediaCapture.IsValid())
-		{
-			Capture.MediaCapture->StopCapture(false);
-		}
-
-		if (Capture.MediaOutput.IsValid())
-		{
-			Capture.MediaOutput->OnOutputModified().RemoveAll(this);
-		}
+		CloseLiveCapture(Capture);
 	}
 
 	LiveCaptures.RemoveAll([InMediaOutput](const FLiveMediaCapture& Capture)
@@ -506,15 +623,7 @@ void FMediaProfileEditor::StopCapturingAllMediaOutputs()
 {
 	for (FLiveMediaCapture& Capture : LiveCaptures)
 	{
-		if (Capture.MediaCapture.IsValid())
-		{
-			Capture.MediaCapture->StopCapture(false);
-		}
-
-		if (Capture.MediaOutput.IsValid())
-		{
-			Capture.MediaOutput->OnOutputModified().RemoveAll(this);
-		}
+		CloseLiveCapture(Capture);
 	}
 
 	LiveCaptures.Empty();
@@ -703,6 +812,40 @@ void FMediaProfileEditor::OnMediaOutputModified(UMediaOutput* InMediaOutput)
 	}
 }
 
+void FMediaProfileEditor::OnMediaCaptureStateChanged(UMediaCapture* InMediaCapture)
+{
+	if (!IsValid(InMediaCapture))
+	{
+		return;
+	}
+	
+	int32 Index = LiveCaptures.IndexOfByPredicate([InMediaCapture](const FLiveMediaCapture& InLiveCapture)
+	{
+		return InLiveCapture.MediaCapture.Get() == InMediaCapture;
+	});
+	
+	if (Index == INDEX_NONE)
+	{
+		return;
+	}
+
+	// UMediaCapture automatically transitions from Error to Stopped, but we want to cache the error state
+	// and not actually close the capture yet so that the user can be notified that the capture had an error
+	EMediaCaptureState CaptureState = InMediaCapture->GetState();
+	if (CaptureState == EMediaCaptureState::Stopped)
+	{
+		if (LiveCaptures[Index].CaptureState != EMediaCaptureState::Error)
+		{
+			CloseLiveCapture(LiveCaptures[Index]);
+			LiveCaptures.RemoveAt(Index);
+		}
+	}
+	else
+	{
+		LiveCaptures[Index].CaptureState = CaptureState;
+	}
+}
+
 void FMediaProfileEditor::OnRestartCapturesNextTick()
 {
 	for (const TWeakObjectPtr<UMediaOutput>& MediaOutput : OutputsToRestartCapture)
@@ -884,6 +1027,35 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 	}	
 }
 
+void FMediaProfileEditor::OnLevelViewportClientListChanged()
+{
+	for (int32 Index = 0; Index < LiveCaptures.Num(); ++Index)
+	{
+		FLiveMediaCapture& Capture = LiveCaptures[Index];
+		if (Capture.ActiveEditorViewport.IsValid())
+		{
+			bool bStillActive = false;
+			if (TSharedPtr<FSceneViewport> PinnedViewport = Capture.ActiveEditorViewport->Viewport.Pin())
+			{
+				for (FLevelEditorViewportClient* ViewportClient : GEditor->GetLevelViewportClients())
+				{
+					if (ViewportClient->Viewport == PinnedViewport.Get())
+					{
+						bStillActive = true;
+						break;
+					}
+				}
+			}
+
+			if (!bStillActive)
+			{
+				CloseLiveCapture(Capture);
+				LiveCaptures.RemoveAt(Index--);
+			}
+		}
+	}
+}
+
 TSharedPtr<FMediaProfileEditor::FViewportCapture> FMediaProfileEditor::FindOrCreateViewportCaptureImpl(int32 ViewportOutputInfoIndex)
 {
 	// Take the opportunity to clear any invalid viewport captures from the list
@@ -936,6 +1108,61 @@ TSharedPtr<FMediaProfileEditor::FViewportCapture> FMediaProfileEditor::FindOrCre
 	}
 	
 	return ActiveViewportCaptures[ViewportOutputInfoIndex].Pin();
+}
+
+void FMediaProfileEditor::GetActiveEditorViewportImpl(TSharedPtr<FSceneViewport>& OutSceneViewport, TSharedPtr<IAssetViewport>& OutViewportInterface) const
+{
+	OutSceneViewport = nullptr;
+	OutViewportInterface = nullptr;
+	
+	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings();
+	if (!CaptureSettings)
+	{
+		return;
+	}
+
+	if (!IsValid(CaptureSettings->CurrentViewportMediaOutput.MediaOutput))
+	{
+		return;
+	}
+
+	// If there is an active PIE viewport, return it
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE)
+		{
+			UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
+			FSlatePlayInEditorInfo& Info = EditorEngine->SlatePlayInEditorMap.FindChecked(Context.ContextHandle);
+			if (Info.SlatePlayInEditorWindowViewport.IsValid())
+			{
+				OutSceneViewport = Info.SlatePlayInEditorWindowViewport;
+			}
+		}
+	}
+
+	if (OutSceneViewport.IsValid())
+	{
+		return;
+	}
+	
+	// Find a level editor viewport
+	FLevelEditorModule& LevelEditorModule = FModuleManager::Get().GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+	OutViewportInterface = LevelEditorModule.GetFirstActiveViewport();
+	OutSceneViewport = OutViewportInterface.IsValid() ? OutViewportInterface->GetSharedActiveViewport() : nullptr;
+}
+
+void FMediaProfileEditor::CloseLiveCapture(FLiveMediaCapture& InLiveCapture)
+{
+	if (InLiveCapture.MediaCapture.IsValid())
+	{
+		InLiveCapture.MediaCapture->OnStateChangedNative.RemoveAll(this);
+		InLiveCapture.MediaCapture->StopCapture(false);
+	}
+
+	if (InLiveCapture.MediaOutput.IsValid())
+	{
+		InLiveCapture.MediaOutput->OnOutputModified().RemoveAll(this);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
