@@ -463,6 +463,8 @@ private:
 
 private:
 	UNREALED_API void PushDebugDrawingSettings();
+	
+	void ClampPIEClientValues();
 
 public:
 	bool ShowServerDebugDrawingByDefault() const

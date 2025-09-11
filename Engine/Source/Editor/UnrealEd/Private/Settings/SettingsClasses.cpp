@@ -535,6 +535,12 @@ void ULevelEditorPlaySettings::PushDebugDrawingSettings()
 #endif
 }
 
+void ULevelEditorPlaySettings::ClampPIEClientValues()
+{
+	PlayNumberOfClients = FMath::Clamp(PlayNumberOfClients, 1, MAX_PIE_INSTANCES);
+	PrimaryPIEClientIndex = FMath::Clamp(PrimaryPIEClientIndex, INDEX_NONE, PlayNumberOfClients - 1);
+}
+
 void FPlayScreenResolution::PostInitProperties()
 {
 	ScaleFactor = 1.0f;
@@ -591,6 +597,11 @@ void ULevelEditorPlaySettings::PostEditChangeProperty(struct FPropertyChangedEve
 		}
 	}
 
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorPlaySettings, PlayNumberOfClients) || PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorPlaySettings, PrimaryPIEClientIndex))
+	{
+		ClampPIEClientValues();
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
@@ -638,6 +649,8 @@ void ULevelEditorPlaySettings::PostInitProperties()
 	}
 
 	PushDebugDrawingSettings();
+
+	ClampPIEClientValues();
 }
 
 bool ULevelEditorPlaySettings::CanEditChange(const FProperty* InProperty) const

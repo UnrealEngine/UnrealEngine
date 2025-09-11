@@ -14,7 +14,6 @@
 /** Annotation associating objects with their guids **/
 static FUObjectAnnotationSparseSearchable<FUniqueObjectGuid,true> GuidAnnotation;
 
-#define MAX_PIE_INSTANCES 10
 static TMap<FGuid, FGuid> PIEGuidMap[MAX_PIE_INSTANCES];
 
 static FGuid RemapGuid(const FUniqueObjectGuid& Guid, int32 PIEInstanceID)
