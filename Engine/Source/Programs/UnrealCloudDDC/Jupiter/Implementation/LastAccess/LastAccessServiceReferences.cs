@@ -158,7 +158,7 @@ namespace Jupiter.Implementation
 					Tracer.CurrentSpan.RecordException(e);
 				}
 
-				await Task.Delay(_settings.LastAccessRollupFrequencySeconds, stoppingToken);
+				await Task.Delay(TimeSpan.FromSeconds(_settings.LastAccessRollupFrequencySeconds), stoppingToken);
 			}
 		}
 
