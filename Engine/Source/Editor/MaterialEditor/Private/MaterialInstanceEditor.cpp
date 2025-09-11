@@ -1408,6 +1408,8 @@ void FMaterialInstanceEditor::RebuildMaterialInstanceEditor()
 {
 	if( MaterialEditorInstance )
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialEditingLibrary::RebuildMaterialInstanceEditors)
+
 		ReInitMaterialFunctionProxies();
 		MaterialEditorInstance->CopyBasePropertiesFromParent();
 		MaterialEditorInstance->RegenerateArrays();
@@ -1447,6 +1449,8 @@ void FMaterialInstanceEditor::DrawMessages( FViewport* Viewport, FCanvas* Canvas
 
 void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialInstanceEditor::RefreshOnScreenTextureWarnings)
+
 	OnScreenMessages.Reset();
 
 	const bool bValidateMaterials = CVarEnableTextureValidationInMaterialInstanceEditor.GetValueOnAnyThread();
