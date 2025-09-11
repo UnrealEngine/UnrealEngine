@@ -460,12 +460,6 @@ struct FShaderCompilerCounters
 	UPROPERTY()
 	double MaxJobLifeTime = 0;
 
-	/** Time spent in tasks generated in FShaderJobCache::SubmitJobs, plus stall time on mutex locks in those tasks */
-	UPROPERTY()
-	double AccumulatedTaskSubmitJobs = 0.0;
-	UPROPERTY()
-	double AccumulatedTaskSubmitJobsStall = 0.0;
-
 	/** Number of local job batches seen. */
 	UPROPERTY()
 	int64 LocalJobBatchesSeen = 0;
@@ -564,8 +558,6 @@ struct FShaderCompilerCounters
 		MaxJobExecutionTime = FMath::Max(Other.MaxJobExecutionTime, MaxJobExecutionTime);
 		AccumulatedJobLifeTime += Other.AccumulatedJobLifeTime;
 		MaxJobLifeTime = FMath::Max(Other.MaxJobLifeTime, MaxJobLifeTime);
-		AccumulatedTaskSubmitJobs += Other.AccumulatedTaskSubmitJobs;
-		AccumulatedTaskSubmitJobsStall += Other.AccumulatedTaskSubmitJobsStall;
 		LocalJobBatchesSeen += Other.LocalJobBatchesSeen;
 		TotalJobsReportedInLocalJobBatches += Other.TotalJobsReportedInLocalJobBatches;
 		DistributedJobBatchesSeen += Other.DistributedJobBatchesSeen;

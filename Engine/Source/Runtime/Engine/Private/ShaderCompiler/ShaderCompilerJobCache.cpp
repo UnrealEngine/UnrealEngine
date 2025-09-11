@@ -617,7 +617,7 @@ public:
 	void SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJobs);
 
 	/** This is an entry point for all jobs that have finished the compilation (whether real or cached). Can be called from multiple threads. Returns mutex stall time. */
-	double ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
+	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
 
 	/** Adds the job to cache. */
 	void AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob);
@@ -1393,7 +1393,6 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 		// the opposite order.
 		double StallStart = FPlatformTime::Seconds();
 		JobLock.WriteLock();
-		Job->TimeTaskSubmitJobsStall += FPlatformTime::Seconds() - StallStart;
 
 		// Job was linked in PendingSubmitJobTaskJobs before calling SubmitJob -- if it's not linked now, it means it was cancelled via
 		// call to RemoveAllPendingJobsWithId, so we can ignore it and just return.
@@ -1424,7 +1423,7 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 			Job->SerializeOutput(LoadContext);
 
 			// finish the job instantly
-			Job->TimeTaskSubmitJobsStall += ProcessFinishedJob(Job, EShaderCompileJobStatus::CompleteFoundInCache);
+			ProcessFinishedJob(Job, EShaderCompileJobStatus::CompleteFoundInCache);
 		}
 		else
 		{
@@ -1557,17 +1556,13 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 						JobLock.WriteUnlock();
 						ProcessFinishedJob(Job, EShaderCompileJobStatus::Skipped);
 					}
-
-					Job->TimeTaskSubmitJobs = FPlatformTime::Seconds() - TimeStart;
-
 				}, Prio);
 		}
 	}
 }
 
-double FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
+void FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
 {
-	double StallTime;
 
 	FinishedJob->UpdateStatus(Status);
 
@@ -1583,10 +1578,7 @@ double FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob,
 
 	{
 		// Need to protect writes to FShaderMapCompileResults
-		double StallStart = FPlatformTime::Seconds();
 		FScopeLock Lock(&CompileQueueSection);
-		StallTime = FPlatformTime::Seconds() - StallStart;
-
 		FShaderMapCompileResults& ShaderMapResults = *(FinishedJob->PendingShaderMap);
 		ShaderMapResults.FinishedJobs.Add(FinishedJob);
 		ShaderMapResults.bAllJobsSucceeded = ShaderMapResults.bAllJobsSucceeded && FinishedJob->bSucceeded;
@@ -1596,8 +1588,6 @@ double FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob,
 	}
 
 	InternalSubtractNumOutstandingJobs(1);
-
-	return StallTime;
 }
 
 void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob)

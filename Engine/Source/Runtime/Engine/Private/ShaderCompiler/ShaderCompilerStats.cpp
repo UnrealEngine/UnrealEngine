@@ -340,11 +340,6 @@ void FShaderCompilerStats::WriteStatSummary()
 
 	UE_LOG(LogShaderCompilers, Display, TEXT("Time at least one job was in flight (either pending or executed): %.2f s"), TotalTimeAtLeastOneJobWasInFlight);
 
-	if (Counters.AccumulatedTaskSubmitJobs > 0.0)
-	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Mutex wait stall in FShaderJobCache::SubmitJobs:  %.2f%%"), 100.0 * Counters.AccumulatedTaskSubmitJobsStall / Counters.AccumulatedTaskSubmitJobs );
-	}
-
 	// print stats about the batches
 	if (Counters.LocalJobBatchesSeen > 0 && Counters.DistributedJobBatchesSeen > 0)
 	{
@@ -937,12 +932,6 @@ void FShaderCompilerStats::RegisterFinishedJob(FShaderCommonCompileJob& Job)
 		AddToInterval(JobLifeTimeIntervals, TInterval<double>(Job.TimeAddedToPendingQueue, Job.TimeExecutionCompleted));
 	}
 	
-	if (Job.TimeTaskSubmitJobs)
-	{
-		Counters.AccumulatedTaskSubmitJobs += Job.TimeTaskSubmitJobs;
-		Counters.AccumulatedTaskSubmitJobsStall += Job.TimeTaskSubmitJobsStall;
-	}
-
 	auto RegisterStatsFromSingleJob = [this, bCompilationSkipped](const FShaderCompileJob& SingleJob)
 	{
 		// Register min/max/average shader code sizes for single job output
