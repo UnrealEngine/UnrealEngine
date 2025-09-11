@@ -9,6 +9,7 @@
 #include "PixelShaderUtils.h"
 #include "BasePassRendering.h"
 #include "IndirectLightRendering.h"
+#include "PostProcess/PostProcessSubsurface.h"
 #include "SubstrateVisualizationData.h"
 #include "SubstrateVisualizeDefinitions.h"
 #include "CanvasItem.h"
@@ -1339,6 +1340,10 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 				}
 				PrintS(DrawPosX, DrawPosY, TEXT("  Anisotropy"), White);
 				PrintBool(DrawPosX + 150, DrawPosY, Substrate::GetSubstrateUsesAnisotropy(View));
+				NewLine();
+
+				PrintS(DrawPosX, DrawPosY, TEXT("  Sub-Surface"), White);
+				PrintBool(DrawPosX + 150, DrawPosY, IsSubsurfaceRequiredForView(View));
 				NewLine();
 			}
 			NewLine();
