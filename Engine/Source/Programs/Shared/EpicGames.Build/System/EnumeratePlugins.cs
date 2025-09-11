@@ -127,8 +127,8 @@ namespace UnrealBuildBase
 				PluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
 				PluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
 			}
-			Rules.Populate(PluginDirectories);
-			List<FileReference> Plugins = Rules.Get(PluginDirectories, UnrealBuildBase.Rules.RulesFileType.UbtPlugin);
+			List<FileReference> Plugins = UnrealBuildBase.Rules.FindAllRulesFiles(PluginDirectories, UnrealBuildBase.Rules.RulesFileType.UbtPlugin);
+			Plugins.SortBy(P => P.FullName);
 			return Plugins;
 		}
 
