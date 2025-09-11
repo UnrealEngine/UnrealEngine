@@ -186,7 +186,7 @@ void FDataflowVertexSkinWeightData::ToArrays(int32 VertexIndex, TArray<int32>& O
 		const int32 Offset = VertexIndex * MaxNumInflences;
 		for (int32 Index = 0; Index < MaxNumInflences; ++Index)
 		{
-			if (Bones[Index] != INDEX_NONE)
+			if (Bones[Offset + Index] != INDEX_NONE)
 			{
 				OutIndices.Add(Bones[Offset + Index]);
 				OutWeights.Add(Weights[Offset + Index]);
@@ -412,7 +412,7 @@ void FDataflowCollectionEditSkinWeightsNode::ExtractVertexWeights(UE::Dataflow::
 		for (int32 VertexIndex = 0, NumVertices = FinalWeights.Num(); VertexIndex < NumVertices; ++VertexIndex)
 		{
 			VertexSkinWeights.ToArrays(VertexIndex, FinalIndices[VertexIndex], FinalWeights[VertexIndex]);
-			if (FinalIndices.IsEmpty())
+			if (FinalIndices[VertexIndex].IsEmpty())
 			{
 				FinalWeights[VertexIndex] = SetupWeights[VertexIndex];
 				FinalIndices[VertexIndex] = SetupIndices[VertexIndex];
