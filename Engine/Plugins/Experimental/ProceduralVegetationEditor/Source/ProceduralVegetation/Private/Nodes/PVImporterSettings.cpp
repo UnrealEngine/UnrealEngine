@@ -52,6 +52,9 @@ bool FPVImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 		return true;
 	}
+
+	PV::SetFoliagePaths(Collection, SkeletonFilePath);
+	
 	UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 	OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
 		

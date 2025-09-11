@@ -100,7 +100,7 @@ struct FPVMaterialSettings
 	 */
 	void ApplyMaterialSettings(FManagedArrayCollection& Collection) const;
 
-	void SetMaterial(FString TrunkMaterial, int32 Index);
+	void SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index);
 
 private:
 

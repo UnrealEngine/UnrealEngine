@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVMaterialSettings.h"
-
-#include "ProceduralVegetationModule.h"
 #include "Algo/MaxElement.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
@@ -32,10 +30,11 @@ void FPVMaterialSettings::ApplyMaterialSettings(FManagedArrayCollection& Collect
 	SetOutputUVs(Collection, PointUVData, BranchUVData);
 }
 
-void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, int32 Index)
+void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index)
 {
 	FTrunkGenerationMaterialSetup MaterialSetup;
 	MaterialSetup.Material = LoadObject<UMaterialInterface>(nullptr, TrunkMaterial);
+	MaterialSetup.URange = FFloatRange(UMinMax.X, UMinMax.Y);
 
 	if (!MaterialSetups.IsValidIndex(Index))
 	{
