@@ -303,6 +303,8 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMate
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	TArray<UObject*> EditedAssets = AssetEditorSubsystem->GetAllEditedAssets();
 
+	TSet<FMaterialInstanceEditor*> InstanceEditorsToUpdate;
+
 	for (int32 AssetIdx = 0; AssetIdx < EditedAssets.Num(); AssetIdx++)
 	{
 		UObject* EditedAsset = EditedAssets[AssetIdx];
@@ -325,17 +327,27 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMate
 			{
 				if (FMaterialInstanceEditor* MaterialInstanceEditor = MaterialEditingLibraryImpl::FindMaterialInstanceEditorForAsset(SourceInstance))
 				{
-					MaterialInstanceEditor->RebuildMaterialInstanceEditor();
+					InstanceEditorsToUpdate.Add(MaterialInstanceEditor);
 				}
 			}
 		}
+	}
+
+	// Update the unique list of instance editors.
+	for (FMaterialInstanceEditor* MaterialInstanceEditor : InstanceEditorsToUpdate)
+	{
+		MaterialInstanceEditor->RebuildMaterialInstanceEditor();
 	}
 }
 
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* BaseFunction)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialEditingLibrary::RebuildMaterialInstanceEditors)
+
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	TArray<UObject*> EditedAssets = AssetEditorSubsystem->GetAllEditedAssets();
+
+	TSet<FMaterialInstanceEditor*> InstanceEditorsToUpdate;
 
 	for (int32 AssetIdx = 0; AssetIdx < EditedAssets.Num(); AssetIdx++)
 	{
@@ -351,7 +363,7 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* 
 			{
 				if (FMaterialInstanceEditor* MaterialInstanceEditor = MaterialEditingLibraryImpl::FindMaterialInstanceEditorForAsset(EditedAsset))
 				{
-					MaterialInstanceEditor->RebuildMaterialInstanceEditor();
+					InstanceEditorsToUpdate.Add(MaterialInstanceEditor);
 				}
 			}
 		}
@@ -377,11 +389,17 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* 
 				{
 					if (FMaterialInstanceEditor* MaterialInstanceEditor = MaterialEditingLibraryImpl::FindMaterialInstanceEditorForAsset(EditedAsset))
 					{
-						MaterialInstanceEditor->RebuildMaterialInstanceEditor();
+						InstanceEditorsToUpdate.Add(MaterialInstanceEditor);
 					}
 				}
 			}
 		}
+	}
+
+	// Update the unique list of instance editors.
+	for (FMaterialInstanceEditor* MaterialInstanceEditor : InstanceEditorsToUpdate)
+	{
+		MaterialInstanceEditor->RebuildMaterialInstanceEditor();
 	}
 }
 
