@@ -7,6 +7,7 @@
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/OptionalFwd.h"
 #include "Templates/MemoryOps.h"
+#include "Templates/TypeHash.h" // Definitions of GetTypeHash for primitive types must be visible when GetTypeHash for TOptional is defined
 #include "Templates/UnrealTemplate.h"
 #include "Serialization/Archive.h"
 #include <type_traits>
