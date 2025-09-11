@@ -779,6 +779,11 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 					}
 				}
 				
+				// We need to make sure that any outstanding encoders have been completed before
+				// We add our completion handler and encode_present.
+				Context.EndCommandBuffer();
+				Context.StartCommandBuffer();
+
 				// We need to attach the completion handler and the present signal to the final
 				// command buffer
 				FMetalCommandBuffer* FinalCommandBuffer = Context.GetCurrentCommandBuffer();;
