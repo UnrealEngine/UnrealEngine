@@ -3,15 +3,17 @@
 #include "PVFoliage.h"
 
 #include "ProceduralVegetationModule.h"
+#include "PVFloatRamp.h"
+
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
 
 void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
-                                          const FDistributionSettings& DistributionSettings, const FScaleSettings& ScaleSettings,
-                                          const FVectorSettings& VectorSettings, const FPhyllotaxySettings& PhyllotaxySettings,
-                                          const FMiscSettings& MiscSettings)
+                                   const FDistributionSettings& DistributionSettings, const FScaleSettings& ScaleSettings,
+                                   const FVectorSettings& VectorSettings, const FPhyllotaxySettings& PhyllotaxySettings,
+                                   const FMiscSettings& MiscSettings)
 {
 	PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
 

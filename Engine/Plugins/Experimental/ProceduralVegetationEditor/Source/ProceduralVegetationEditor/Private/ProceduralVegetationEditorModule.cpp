@@ -1,36 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ProceduralVegetationEditorModule.h"
+
 #include "ContentBrowserMenuContexts.h"
-#include "FabWorkflowFactoryRegistry.h"
 #include "LevelEditor.h"
-#include "ProceduralVegetationLink.h"
 #include "PCGModule.h"
-#include "Importer/MegaSeedImportWorkflowFactory.h"
-#include "Modules/ModuleManager.h"
+#include "ProceduralVegetationLink.h"
+#include "PropertyEditorModule.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
-#include "Styling/SlateStyleRegistry.h"
-#include "DataTypes/PVData.h"
-#include "DataTypes/PVGrowthData.h"
-#include "DataTypes/PVMeshData.h"
-#include "DataTypes/PVFoliageMeshData.h"
+#include "PVFloatRamp.h"
 #include "Selection.h"
-#include "Animation/SkeletalMeshActor.h"
-#include "Visualizations/PVDataVisualization.h"
-#include "Engine/StaticMeshActor.h"
-#include "ToolMenus.h"
 #include "ToolMenuContext.h"
 #include "ToolMenuDelegates.h"
+#include "ToolMenus.h"
 #include "ToolMenuSection.h"
-#include "GameFramework/Actor.h"
-#include "Framework/MultiBox/MultiBox.h"
-#include "Engine/StaticMesh.h"
-#include "Engine/SkeletalMesh.h"
+
+#include "Animation/SkeletalMeshActor.h"
 #include "Animation/Skeleton.h"
-#include "Components/StaticMeshComponent.h"
+
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+
+#include "Customizations/PVFloatRampCustomization.h"
+
+#include "DataTypes/PVData.h"
+#include "DataTypes/PVFoliageMeshData.h"
+#include "DataTypes/PVGrowthData.h"
+#include "DataTypes/PVMeshData.h"
+
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+
+#include "GameFramework/Actor.h"
+
+#include "Modules/ModuleManager.h"
+
 #include "Templates/SharedPointer.h"
+
+#include "Visualizations/PVDataVisualization.h"
 
 #define LOCTEXT_NAMESPACE "ProceduralVegetationEditorModule"
 
@@ -48,9 +57,9 @@ void FProceduralVegetationEditorModule::StartupModule()
 	FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetMutablePCGDataVisualizationRegistry();
 	DataVisRegistry.RegisterPCGDataVisualization(UPVData::StaticClass(), MakeUnique<const FPVDataVisualization>());
 
-	// FAB
-	MegaSeedImportWorkflowFactory = MakeShared<FMegaSeedImportWorkflowFactory>();
-	FFabWorkflowFactoryRegistry::RegisterFactory(MegaSeedImportWorkflowFactory);
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVFloatRampCustomization::MakeInstance));
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
@@ -58,7 +67,6 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 	UnregisterLevelEditorMenuExtension();
 	UnregisterPinColorAndIcons();
 	FPVEditorCommands::Unregister();
-	FFabWorkflowFactoryRegistry::UnregisterFactory(MegaSeedImportWorkflowFactory);
 }
 
 void FProceduralVegetationEditorModule::RegisterMenus()
