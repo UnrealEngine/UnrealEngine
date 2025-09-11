@@ -666,8 +666,8 @@ struct FGuidBinding : ICustomBinding
 	}
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FGuid& Src, const FGuid* Default, const FSaveContext&) const;
-	PLAINPROPS_API void	Load(FGuid& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static  bool Diff(FGuid A, FGuid B, const FBindContext&) { return A != B; }
+	inline static void	Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	inline static bool	Diff(FGuid A, FGuid B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -685,8 +685,8 @@ struct FColorBinding : ICustomBinding
 	}
 	
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FColor& Src, const FColor* Default, const FSaveContext&) const;
-	PLAINPROPS_API void	Load(FColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static  bool Diff(FColor A, FColor B, const FBindContext&) { return A != B; }
+	inline static void	Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	inline static bool	Diff(FColor A, FColor B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -704,8 +704,8 @@ struct FLinearColorBinding : ICustomBinding
 	}
 	
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FLinearColor& Src, const FLinearColor* Default, const FSaveContext&) const;
-	PLAINPROPS_API void	Load(FLinearColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static  bool Diff(FLinearColor A, FLinearColor B, const FBindContext&) { return A != B; }
+	inline static void	Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	inline static bool	Diff(FLinearColor A, FLinearColor B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////

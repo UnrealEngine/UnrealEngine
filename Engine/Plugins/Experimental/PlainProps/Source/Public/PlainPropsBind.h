@@ -26,6 +26,7 @@ struct FDiffContext;
 class FIdIndexerBase;
 struct FLoadBatch;
 class FMemberBuilder;
+struct FMemcpyLoadPlan;
 class FRangeLoader;
 struct FSchemaBatch;
 class FScratchAllocator;
@@ -267,8 +268,12 @@ struct ICustomBinding
 	virtual void	LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const = 0;
 	virtual bool	DiffCustom(const void* StructA, const void* StructB, const FBindContext& Ctx) const = 0;
 
+	// Overload if struct should load via a single memcpy call instead of LoadCustom
+	virtual void	PlanCustom(FMemcpyLoadPlan& Out) const {}
+
 	// Overload to track the first diffing member, see FDiffPath
 	PLAINPROPS_API virtual bool	DiffCustom(const void* StructA, const void* StructB, FDiffContext& Ctx) const;
+	
 };
 
 struct FInnersHandle
@@ -920,6 +925,7 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 	using Ids = typename Runtime::Ids;
 	using Typename = TCustomTypename<CustomBinding>::Type;
 	static constexpr uint32 N = sizeof(CustomBinding::MemberIds) / sizeof(CustomBinding::MemberIds[0]);
+	static constexpr bool bFastLoad = requires(FMemcpyLoadPlan& O) { CustomBinding::Plan(O); };
 
 	explicit TScopedStructBinding(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
 	: TScopedStructBinding(IndexStructBothId<Ids, Typename>(DeclName))
@@ -953,7 +959,14 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 
 	virtual void LoadCustom(void* Dst, TDependent<Ids>::StructLoadView Src, ECustomLoadMethod Method) const override 
 	{
-		CustomBinding::Load(*static_cast<T*>(Dst), Src, Method);
+		if constexpr (bFastLoad)
+		{
+			unimplemented();
+		}
+		else
+		{
+			CustomBinding::Load(*static_cast<T*>(Dst), Src, Method);
+		}
 	}
 	
 	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override
@@ -964,6 +977,14 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 	virtual bool DiffCustom(const void* A, const void* B, FDiffContext& Ctx) const override
 	{
 		return CustomBinding::Diff(*static_cast<const T*>(A), *static_cast<const T*>(B), Ctx);
+	}
+
+	virtual void PlanCustom(FMemcpyLoadPlan& Out) const override
+	{
+		if constexpr (bFastLoad)
+		{
+			CustomBinding::Plan(Out);
+		}
 	}
 };
 

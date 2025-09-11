@@ -80,10 +80,10 @@ struct FMemoryPropertyBatch
 		static_assert(sizeof(In) == sizeof(uint64));
 		Out.Add(GUE.Members.Id, reinterpret_cast<const uint64&>(In));
 	}
-
-	static void Load(FObjectHandle& Out, FStructLoadView In)
+	
+	static constexpr void Plan(FObjectHandle*, FMemcpyLoadPlan& Out)
 	{
-		LoadSole<uint64>(&Out, In);
+		Out.Size = sizeof(FObjectHandle);
 	}
 
 	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id)
@@ -98,9 +98,9 @@ struct FMemoryPropertyBatch
 		Out.Add(GUE.Members.Id, reinterpret_cast<const uint64&>(In));
 	}
 
-	static void Load(FWeakObjectPtr& Out, FStructLoadView In)
+	static constexpr void Plan(FWeakObjectPtr*, FMemcpyLoadPlan& Out)
 	{
-		LoadSole<uint64>(&Out, In);
+		Out.Size = sizeof(FWeakObjectPtr);
 	}
 
 	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
@@ -148,6 +148,8 @@ inline bool DiffProperty(const FLazyObjectPtr& A, const FLazyObjectPtr& B) { ret
 template<class Type, class BatchType>
 struct TCustomPropertyBinding final : ICustomBinding
 {
+	static constexpr bool bFastLoad = requires(Type* Tag, FMemcpyLoadPlan& Out) { BatchType::Plan(Tag, Out); };
+
 	TCustomPropertyBinding(BatchType& InBatch) : Batch(InBatch) {}
 
 	BatchType& Batch;
@@ -162,12 +164,27 @@ struct TCustomPropertyBinding final : ICustomBinding
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
 	{
-		Batch.Load(*static_cast<Type*>(Dst), Src);
+		if constexpr (bFastLoad)
+		{
+			unimplemented();
+		}
+		else
+		{
+			Batch.Load(*static_cast<Type*>(Dst), Src);
+		}
 	}
 
 	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
 	{
 		return DiffProperty(*static_cast<const Type*>(A), *static_cast<const Type*>(B));
+	}
+
+	virtual void PlanCustom(FMemcpyLoadPlan& Out) const override
+	{
+		if constexpr (bFastLoad)
+		{
+			Batch.Plan((Type*)nullptr, Out);
+		}
 	}
 };
 

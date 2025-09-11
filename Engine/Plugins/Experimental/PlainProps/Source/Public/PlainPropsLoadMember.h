@@ -13,6 +13,12 @@ class FRangeLoader;
 class FRangeBinding;
 class FStructRangeLoadIterator;
 
+struct FMemcpyLoadPlan
+{
+	uint32					Size;
+	uint32					Offset;
+};
+
 struct FSchemaLoadHandle
 {
 	FStructSchemaId						LoadId;

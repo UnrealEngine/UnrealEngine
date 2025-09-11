@@ -15,12 +15,6 @@
 namespace PlainProps
 {
 
-struct FMemcpyLoadPlan
-{
-	uint32					Size;
-	uint32					Offset;
-};
-
 // Duplicated runtime FSchemaBinding with FStructSchemaId load ids instead of runtime FInnerId
 struct FSchemaLoadPlan
 {
