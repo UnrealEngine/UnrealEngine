@@ -12,15 +12,15 @@
 class UStaticMesh;
 
 /** A mapping of bone index and weight for bone attachment in Nanite Assemblies */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FNaniteAssemblyBoneInfluence
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY()
-	uint32 BoneIndex = INDEX_NONE;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
+	int32 BoneIndex = INDEX_NONE;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	float BoneWeight = 1.0f;
 
 	bool operator==(const FNaniteAssemblyBoneInfluence& Other) const
@@ -31,7 +31,7 @@ struct FNaniteAssemblyBoneInfluence
 };
 
 /** What space a given assembly node's transform is in */
-UENUM()
+UENUM(BlueprintType)
 enum class ENaniteAssemblyNodeTransformSpace : uint8
 {
 	// Local (mesh) space
