@@ -59,7 +59,7 @@ namespace UE
 
 				FCompositeCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeCenteredScaleShader::FParameters>();
 				Parameters->InputTexture = Input.Texture;
-				Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Clamp>::GetRHI();
+				Parameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 				Parameters->ScaleUV = ScaleUV;
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
