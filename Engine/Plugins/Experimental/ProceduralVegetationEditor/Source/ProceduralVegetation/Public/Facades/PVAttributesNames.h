@@ -27,6 +27,7 @@ namespace PV::AttributeNames
 	inline static const FName BranchFoliageIDs = FName(TEXT("FoliageID"));
 	inline static const FName BranchUVMaterial = FName(TEXT("branchUVMat"));
 	inline static const FName TrunkMaterialPath = FName(TEXT("TrunkMaterialPath"));
+	inline static const FName TrunkURange = FName(TEXT("TrunkURange"));
 	inline static const FName BranchHierarchyNumber = FName(TEXT("branchHierarchyNumber"));
 	inline static const FName BranchSimulationGroupIndex = FName(TEXT("branchSimulationGroupIndex"));
 	inline static const FName PlantNumber = FName(TEXT("plantNumber"));

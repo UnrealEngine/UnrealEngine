@@ -17,6 +17,7 @@ namespace PV::Facades
 		, BranchHierarchyNumber(InCollection, AttributeNames::BranchHierarchyNumber, GroupNames::BranchGroup)
 		, BranchSimulationGroupIndex(InCollection, AttributeNames::BranchSimulationGroupIndex, GroupNames::BranchGroup)
 		, TrunkMaterialPathAttribute(InCollection, AttributeNames::TrunkMaterialPath, GroupNames::DetailsGroup)
+		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 	{
 	}
 
@@ -32,6 +33,7 @@ namespace PV::Facades
 		, BranchHierarchyNumber(InCollection, AttributeNames::BranchHierarchyNumber, GroupNames::BranchGroup)
 		, BranchSimulationGroupIndex(InCollection, AttributeNames::BranchSimulationGroupIndex, GroupNames::BranchGroup)
 		, TrunkMaterialPathAttribute(InCollection, AttributeNames::TrunkMaterialPath, GroupNames::DetailsGroup)
+		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 	{
 	}
 
@@ -250,6 +252,35 @@ namespace PV::Facades
 		}
 
 		return FString();
+	}
+
+	void FBranchFacade::SetTrunkURange(const TArray<FVector2f>& InURange)
+	{
+		check(!IsConst());
+
+		int32 NumElements = Collection->NumElements(GroupNames::DetailsGroup);
+
+		if (NumElements == 0)
+		{
+			Collection->AddElements(1, GroupNames::DetailsGroup);
+		}
+		if (!TrunkURangeAttribute.IsValid())
+		{
+			TrunkURangeAttribute.Add();
+		}
+
+		TrunkURangeAttribute.Modify()[0] = InURange;
+	}
+
+	const TArray<FVector2f>& FBranchFacade::GetTrunkURange() const
+	{
+		if (TrunkURangeAttribute.IsValid() && TrunkURangeAttribute.IsValidIndex(0))
+		{
+			return TrunkURangeAttribute[0];
+		}
+
+		static TArray<FVector2f> TrunkURange;
+		return TrunkURange;
 	}
 
 	void FBranchFacade::CopyEntry(const int32 FromIndex, const int32 ToIndex)

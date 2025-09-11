@@ -62,6 +62,8 @@ namespace PV::Facades
 
 		FString GetFoliageName(const int32 Index) const;
 
+		TArray<FString> GetFoliageNames() const;
+
 		const FVector3f& GetPivotPoint(const int32 Index) const;
 
 		void SetPivotPoint(const int32 Index, const FVector3f& Input);
