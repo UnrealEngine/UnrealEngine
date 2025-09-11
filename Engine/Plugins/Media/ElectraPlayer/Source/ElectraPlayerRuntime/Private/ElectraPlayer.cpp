@@ -12,8 +12,10 @@
 #include "PlayerRuntimeGlobal.h"
 #include "Player/AdaptiveStreamingPlayer.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
+#include "Player/ABRRules/ABROptionKeynames.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
+#include "Utilities/StringHelpers.h"
 #include "MediaSubtitleDecoderOutput.h"
 #include "MediaMetaDataDecoderOutput.h"
 #include "IElectraSubtitleSample.h"
@@ -51,13 +53,10 @@ namespace ElectraMediaOptions
 	static const FName MaxElectraVerticalResolution(TEXT("MaxElectraVerticalResolution"));
 	static const FName MaxElectraVerticalResolutionOf60fpsVideos(TEXT("MaxElectraVerticalResolutionOf60fpsVideos"));
 	static const FName ElectraLivePresentationOffset(TEXT("ElectraLivePresentationOffset"));
-	static const FName ElectraLiveAudioPresentationOffset(TEXT("ElectraLiveAudioPresentationOffset"));
-	static const FName ElectraLiveUseConservativePresentationOffset(TEXT("ElectraLiveUseConservativePresentationOffset"));
 	static const FName ElectraThrowErrorWhenRebuffering(TEXT("ElectraThrowErrorWhenRebuffering"));
 	static const FName ElectraGetDenyStreamCode(TEXT("ElectraGetDenyStreamCode"));
 	static const FName MaxResolutionForMediaStreaming(TEXT("MaxResolutionForMediaStreaming"));
 	static const FName ElectraMaxStreamingBandwidth(TEXT("ElectraMaxStreamingBandwidth"));
-	static const FName ElectraPlayerDataCache(TEXT("ElectraPlayerDataCache"));
 	static const FName Mimetype(TEXT("mimetype"));
 	static const FName CodecOptions[] = { TEXT("excluded_codecs_video"), TEXT("excluded_codecs_audio"), TEXT("excluded_codecs_subtitles"), TEXT("preferred_codecs_video"), TEXT("preferred_codecs_audio"),TEXT("preferred_codecs_subtitles") };
 	static const FName ElectraGetPlaylistData(TEXT("ElectraGetPlaylistData"));
@@ -598,13 +597,13 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	int64 MaxVerticalHeight = InOptions->GetMediaOption(ElectraMediaOptions::MaxElectraVerticalResolution, (int64)-1);
 	if (MaxVerticalHeight > 0)
 	{
-		PlayerOptions.Set(TEXT("max_resoY"), Electra::FVariantValue(MaxVerticalHeight));
+		PlayerOptions.Set(Electra::OptionKeyMaxVerticalResolution, Electra::FVariantValue(MaxVerticalHeight));
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Limiting vertical resolution to %d for all streams"), PlayerUniqueID, (int32)MaxVerticalHeight);
 	}
 	int64 MaxVerticalHeightAt60 = InOptions->GetMediaOption(ElectraMediaOptions::MaxElectraVerticalResolutionOf60fpsVideos, (int64)-1);
 	if (MaxVerticalHeightAt60 > 0)
 	{
-		PlayerOptions.Set(TEXT("max_resoY_above_30fps"), Electra::FVariantValue(MaxVerticalHeightAt60));
+		PlayerOptions.Set(Electra::OptionKeyMaxVerticalResolutionAbove30fps, Electra::FVariantValue(MaxVerticalHeightAt60));
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Limiting vertical resolution to %d for streams >30fps"), PlayerUniqueID, (int32)MaxVerticalHeightAt60);
 	}
 	double LiveEdgeDistanceForNormalPresentation = InOptions->GetMediaOption(ElectraMediaOptions::ElectraLivePresentationOffset, (double)-1.0);
@@ -612,18 +611,6 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	{
 		PlayerOptions.Set(Electra::OptionKeyLiveSeekableEndOffset, Electra::FVariantValue(Electra::FTimeValue().SetFromSeconds(LiveEdgeDistanceForNormalPresentation)));
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Setting distance to live edge for normal presentations to %.3f seconds"), PlayerUniqueID, LiveEdgeDistanceForNormalPresentation);
-	}
-	double LiveEdgeDistanceForAudioOnlyPresentation = InOptions->GetMediaOption(ElectraMediaOptions::ElectraLiveAudioPresentationOffset, (double)-1.0);
-	if (LiveEdgeDistanceForAudioOnlyPresentation > 0.0)
-	{
-		PlayerOptions.Set(TEXT("seekable_range_live_end_offset_audioonly"), Electra::FVariantValue(Electra::FTimeValue().SetFromSeconds(LiveEdgeDistanceForAudioOnlyPresentation)));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Setting distance to live edge for audio-only presentation to %.3f seconds"), PlayerUniqueID, LiveEdgeDistanceForAudioOnlyPresentation);
-	}
-	bool bUseConservativeLiveEdgeDistance = InOptions->GetMediaOption(ElectraMediaOptions::ElectraLiveUseConservativePresentationOffset, (bool)false);
-	if (bUseConservativeLiveEdgeDistance)
-	{
-		PlayerOptions.Set(TEXT("seekable_range_live_end_offset_conservative"), Electra::FVariantValue(bUseConservativeLiveEdgeDistance));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Using conservative live edge for distance calculation"), PlayerUniqueID);
 	}
 	bool bThrowErrorWhenRebuffering = InOptions->GetMediaOption(ElectraMediaOptions::ElectraThrowErrorWhenRebuffering, (bool)false);
 	if (bThrowErrorWhenRebuffering)
@@ -638,7 +625,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		LexFromString(HTTPStatus, *CDNHTTPStatusDenyStream);
 		if (HTTPStatus > 0 && HTTPStatus < 1000)
 		{
-			PlayerOptions.Set(TEXT("abr:cdn_deny_httpstatus"), Electra::FVariantValue((int64)HTTPStatus));
+			PlayerOptions.Set(Electra::ABR::OptionKeyABR_CDNSegmentDenyHTTPStatus, Electra::FVariantValue((int64)HTTPStatus));
 			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: CDN HTTP status %d will deny a stream permanently"), PlayerUniqueID, HTTPStatus);
 		}
 	}
@@ -2999,20 +2986,10 @@ void FElectraPlayer::FAdaptiveStreamingPlayerResourceProvider::ProcessPendingSta
 			if (Value.IsValid())
 			{
 				FString PlaylistData = Value.GetFString();
-				// There needs to be a non-empty return that is also _not_ the default value we have provided!
-				// The latter being a quirk for a FN specific GetMediaOption() that takes the _default-value_ as the URL to look up the
-				// playlist contents for. When we are not in FN and have the standard engine version only we get the URL we pass in back
-				// since that's the default value when the key to look up has not been found.
 				if (!PlaylistData.IsEmpty() && PlaylistData != InOutRequest->GetResourceURL())
 				{
-					/*
-					UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open: Source provided playlist data for '%s'"), PlayerUniqueID, *SanitizeMessage(InOutRequest->GetResourceURL()));
-					*/
-
-					// FString is Unicode but the HTTP response for a playlist is expected to be a UTF-8 string.
-					// Create a plain array from this.
-					TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> ResponseDataPtr = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>((const uint8*)TCHAR_TO_UTF8(*PlaylistData), PlaylistData.Len());
-					// And put it into the request
+					TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> ResponseDataPtr = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>();
+					Electra::StringHelpers::StringToArray(*ResponseDataPtr, PlaylistData);
 					InOutRequest->SetPlaybackData(ResponseDataPtr, 0);
 				}
 			}
