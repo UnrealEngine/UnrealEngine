@@ -215,6 +215,12 @@ void UOptimusHalfEdgeDataProvider::SetOptimusDeformerAssetPath(const FTopLevelAs
 void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 {
 	check(IsInGameThread());
+
+	if (!SkinnedMesh.IsValid())
+	{
+		return;
+	}
+	
 	if (USkinnedAsset* Asset = SkinnedMesh->GetSkinnedAsset())
 	{
 		if (!ValidatedAssets.Contains(Asset))
