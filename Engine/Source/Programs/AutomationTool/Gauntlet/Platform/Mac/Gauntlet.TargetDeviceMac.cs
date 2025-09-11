@@ -424,4 +424,11 @@ namespace Gauntlet
 			return new TargetDeviceMac(InRef, InCachePath);
 		}
 	}
+
+	public class MacPlatformSupport : TargetPlatformSupportBase
+	{
+		public override UnrealTargetPlatform? Platform => UnrealTargetPlatform.Mac;
+		public override bool IsHostMountingSupported() => true;
+		public override string GetHostMountedPath(string Path) => Path;
+	}
 }

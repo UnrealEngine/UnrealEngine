@@ -78,7 +78,11 @@
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.TargetAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 	<Property Name="DefaultEditorTestList" Value="$(DefaultEditorTestList)+UE.EditorAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 
-	<Property Name="ExtraStageAndPackageArguments" Value="-target=&quot;$(TargetName)&quot; -compressed -CrashReporter" />
+	<!-- -noentitlements is needed for macOS Lyra: currently Gauntlet doesn't work with sandboxing on macOS !-->
+	<!-- and this prevents the app from getting the sandbox entitlement added. !-->
+	
+	<Property Name="ExtraStageAndPackageArguments" Value="-target=&quot;$(TargetName)&quot; -compressed -CrashReporter -noEntitlements" />
+	<Property Name="ExtraTargetEntitlementArguments" Value="-noEntitlements" />
 
 	<!-- Property Name="CheckBuildSizePlatforms" Value="Android:425000" /-->
 
@@ -133,8 +137,11 @@
 	<!-- =============================================================================== -->
 	<Option Name="SkipLocalization" DefaultValue="false" Description="Should we skip performing a localization gather?"/>
 	
+	<!-- This option needs to be outside of the following do block as we set it in -->
+	<!-- most Lyra APT builds regardless of whether we are doing localization and/or are on Windows or not -->
+	<Option Name="XLoc_AgentType" DefaultValue="Loc;Win64" Description="XLoc Agent Type"/>
+	
 	<Do If="!$(SkipLocalization) and ContainsItem('$(RequiredEditorPlatforms)', 'Win64', '+')">
-
 		<Property Name="ProjectsIncludedInLocalization" Value="Game,EngineOverrides"/>
 		
 		<!-- This an example setup for using either XLoc or Crowdin providers to localize your game. -->
@@ -144,8 +151,7 @@
 		<Option Name="XLoc_Server" DefaultValue="" Description="XLoc Server"/>
 		<Option Name="XLoc_APIKey" DefaultValue="" Description="XLoc API Key"/>
 		<Option Name="XLoc_APISecret" DefaultValue="" Description="XLoc API Secret"/>
-		<Option Name="XLoc_LocalizationId" DefaultValue="" Description="XLoc LocalizationId"/>		
-		<Option Name="XLoc_AgentType" DefaultValue="Loc;Win64" Description="XLoc Agent Type"/>
+		<Option Name="XLoc_LocalizationId" DefaultValue="" Description="XLoc LocalizationId"/>
 
 		<Do If="'$(XLoc_Server)' != '' And '$(XLoc_APIKey)' != '' And '$(XLoc_APISecret)' != '' And '$(XLoc_LocalizationId)' != ''">
 			<Agent Name="Localization" Type="$(XLoc_AgentType)">

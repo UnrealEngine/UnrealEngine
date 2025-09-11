@@ -506,8 +506,11 @@ namespace AutomatedPerfTest
 				IsPRSAdded = true;
 			}
 
-			Report.SetMetadata("PerfType", GetSubtestName(Config));
-			Report.SetMetadata("PerfTest", string.IsNullOrEmpty(Config.TestID)? "Default" : Config.TestID);
+			if(Report != null)
+			{
+				Report.SetMetadata("PerfType", GetSubtestName(Config));
+				Report.SetMetadata("PerfTest", string.IsNullOrEmpty(Config.TestID)? "Default" : Config.TestID);
+			}
 
 			return Report;
 		}
