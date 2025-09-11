@@ -15,6 +15,7 @@ class FSequencer;
 class IKeyArea;
 class UMovieSceneSection;
 class UMovieSceneTrack;
+struct FKeyHandle;
 
 namespace UE
 {
@@ -22,6 +23,7 @@ namespace Sequencer
 {
 	class FChannelModel;
 	class IOutlinerExtension;
+	struct FKeySelection;
 	struct FViewModelVariantIterator;
 
 } // namespace Sequencer
@@ -64,6 +66,11 @@ public:
 	 */
 	static void PerformDefaultSelection(FSequencer& Sequencer, const FPointerEvent& MouseEvent);
 	
+	/*
+	 * Remove duplicate keys 
+	 */
+	static void RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& KeySelection, TArrayView<FKeyHandle> KeyHandles);
+
 	/**
 	 * Attempt to summon a context menu for the current hotspot
 	 */

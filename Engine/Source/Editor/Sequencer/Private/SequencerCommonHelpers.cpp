@@ -23,6 +23,7 @@
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 #include "MVVM/Views/ITrackAreaHotspot.h"
 #include "MVVM/Selection/Selection.h"
+#include "MVVM/Selection/SequencerCoreSelectionTypes.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneSectionDetailsCustomization.h"
@@ -238,6 +239,45 @@ void SequencerHelpers::PerformDefaultSelection(FSequencer& Sequencer, const FPoi
 	{
 		// No hotspot so clear the selection if we're not adding to it
 		SelectionManager.ConditionallyClearSelection();
+	}
+}
+
+void SequencerHelpers::RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& KeySelection, TArrayView<FKeyHandle> KeyHandles)
+{
+	using namespace UE::Sequencer;
+
+	TMap<TViewModelPtr<FChannelModel>, TArray<FKeyHandle> > ChannelToKeyHandles;
+
+	for (const FKeyHandle& KeyHandle : KeyHandles)
+	{
+		TViewModelPtr<FChannelModel> ChannelModel = KeySelection.GetModelForKey(KeyHandle);
+		if (ChannelModel)
+		{
+			if (FMovieSceneChannel* Channel = ChannelModel->GetChannel())
+			{
+				if (Channel->GetIndex(KeyHandle) == INDEX_NONE)
+				{
+					continue;
+				}
+
+				FFrameNumber KeyTime;
+				Channel->GetKeyTime(KeyHandle, KeyTime);
+
+				TArray<FFrameNumber> OutKeyTimes;
+				TArray<FKeyHandle> OutKeyHandles;
+				Channel->GetKeys(TRange<FFrameNumber>(KeyTime, KeyTime), &OutKeyTimes, &OutKeyHandles);
+				OutKeyHandles.Remove(KeyHandle);
+
+				ChannelToKeyHandles.FindOrAdd(ChannelModel).Append(OutKeyHandles);
+			}
+		}
+	}
+
+	for (TPair<TViewModelPtr<FChannelModel>, TArray<FKeyHandle> >& ChannelToKey : ChannelToKeyHandles)
+	{
+		TViewModelPtr<FChannelModel> ChannelModel = ChannelToKey.Key;
+		ChannelModel->GetSection()->Modify();
+		ChannelModel->GetChannel()->DeleteKeys(ChannelToKey.Value);
 	}
 }
 
