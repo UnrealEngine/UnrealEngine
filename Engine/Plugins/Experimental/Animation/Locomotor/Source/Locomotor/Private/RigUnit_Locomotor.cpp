@@ -43,7 +43,7 @@ FRigUnit_Locomotor_Execute()
 		const FTransform InitialRootGoalGlobal = Hierarchy->GetInitialGlobalTransform(CachedRootElement.GetIndex());
 		const FTransform InitialPelvisGlobal = Hierarchy->GetInitialGlobalTransform(Pelvis.PelvisBone);
 		const FTransform InitialPelvisWorld = InitialPelvisGlobal * ToWorld;
-		const FTransform InitialRootGoalWorld = InitialRootGoalGlobal.GetRelativeTransform(InitialPelvisGlobal) * InitialPelvisWorld;
+		const FTransform InitialRootGoalWorld = InitialRootGoalGlobal * ToWorld;
 		Locomotor.Reset(InitialRootGoalWorld, InitialPelvisWorld);
 
 		// add all the feet
@@ -87,7 +87,7 @@ FRigUnit_Locomotor_Execute()
 	
 	// update the simulation settings
 	FLocomotorInputSettings Settings;
-	Settings.CurrentWorldRootGoal = RootTransformNoScale;
+	Settings.CurrentWorldRootGoal = RootTransformNoScale * ToWorld;
 	Settings.DeltaTime = ExecuteContext.GetDeltaTime() * Movement.GlobalTimeScale;
 	// movement
 	Settings.Movement.MinimumStepLength = Movement.MinimumStepLength;
@@ -102,6 +102,7 @@ FRigUnit_Locomotor_Execute()
 		EMovementStyle StyleToAdd = static_cast<EMovementStyle>(Style); // cast from BP enum to internal enum
 		Settings.Movement.Styles.Add(StyleToAdd);
 	}
+	Settings.Movement.bTeleport = Movement.bTeleport;
 	Settings.Stepping.PercentOfStrideInAir = Stepping.PercentOfStrideInAir;
 	Settings.Stepping.AirExtensionAtMaxSpeed = Stepping.AirExtensionAtMaxSpeed;
 	Settings.Stepping.StepHeight = Stepping.StepHeight;
