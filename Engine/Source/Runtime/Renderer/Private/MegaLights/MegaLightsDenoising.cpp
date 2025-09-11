@@ -7,7 +7,7 @@
 
 static TAutoConsoleVariable<bool> CVarMegaLightsTemporal(
 	TEXT("r.MegaLights.Temporal"),
-	1,
+	true,
 	TEXT("Whether to use temporal accumulation for shadow mask."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -42,7 +42,7 @@ static TAutoConsoleVariable<float> CVarMegaLightsTemporalNeighborhoodClampScale(
 
 static TAutoConsoleVariable<bool> CVarMegaLightsSpatial(
 	TEXT("r.MegaLights.Spatial"),
-	1,
+	true,
 	TEXT("Whether denoiser should run spatial filter."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -79,7 +79,7 @@ namespace MegaLights
 {
 	bool UseSpatialFilter()
 	{
-		return CVarMegaLightsTemporal.GetValueOnRenderThread();
+		return CVarMegaLightsSpatial.GetValueOnRenderThread();
 	}
 
 	bool UseTemporalFilter()
