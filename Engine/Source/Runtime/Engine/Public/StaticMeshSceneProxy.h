@@ -24,6 +24,9 @@ enum class EPSOPrecachePriority : uint8;
 
 ENGINE_API EPSOPrecachePriority GetStaticMeshComponentBoostPSOPrecachePriority();
 
+void GetStaticMeshRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry);
+bool ShouldStaticMeshEvaluateWPOInRayTracing(FVector ViewCenter, const FBoxSphereBounds& Bounds);
+
 /**
  * A static mesh component scene proxy.
  */
@@ -180,9 +183,6 @@ public:
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 #endif // RHI_RAYTRACING
 
-	static void GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry);
-	static bool ShouldEvaluateWPOInRayTracing(FVector ViewCenter, const FBoxSphereBounds& Bounds);
-
 	ENGINE_API virtual void GetLCIs(FLCIArray& LCIs) override;
 
 #if WITH_EDITORONLY_DATA
@@ -275,12 +275,16 @@ protected:
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 
 #if RHI_RAYTRACING
+	ENGINE_API virtual void GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const;
+	ENGINE_API virtual bool ShouldEvaluateWPOInRayTracing(FVector ViewCenter) const;
+
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
 
 	bool bSupportRayTracing : 1;
 	bool bHasRayTracingRepresentation : 1;
 	bool bDynamicRayTracingGeometry : 1;
+	bool bCreateDynamicRayTracingGeometries : 1;
 
 	TArray<FRayTracingGeometry, TInlineAllocator<MAX_MESH_LOD_COUNT>> DynamicRayTracingGeometries;
 	TArray<FMeshBatch> CachedRayTracingMaterials;

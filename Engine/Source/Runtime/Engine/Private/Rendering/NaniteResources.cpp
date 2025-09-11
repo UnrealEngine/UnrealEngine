@@ -971,7 +971,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
 			bool bHasRayTracingRepresentationTmp;
 			bool bDynamicRayTracingGeometryTmp;
-			FStaticMeshSceneProxy::GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+			GetStaticMeshRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
 
 			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
 			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
@@ -1801,7 +1801,7 @@ void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase
 		// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
 		bool bHasRayTracingRepresentationTmp;
 		bool bDynamicRayTracingGeometryTmp;
-		FStaticMeshSceneProxy::GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+		GetStaticMeshRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
 
 		bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
 		bNewDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
@@ -2016,7 +2016,7 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 		const FSceneView& SceneView = *Views[ViewIndex];
 		const FVector ViewCenter = SceneView.ViewMatrices.GetViewOrigin();
 
-		bUseDynamicGeometry |= FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
+		bUseDynamicGeometry |= ShouldStaticMeshEvaluateWPOInRayTracing(ViewCenter, GetBounds());
 	}
 
 	if (bUseDynamicGeometry && !RenderData->RayTracingProxy->bUsingRenderingLODs)

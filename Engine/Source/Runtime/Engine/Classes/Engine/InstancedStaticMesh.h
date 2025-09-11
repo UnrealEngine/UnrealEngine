@@ -547,9 +547,10 @@ protected:
 	float InstanceLODDistanceScale;
 
 #if RHI_RAYTRACING
+	ENGINE_API virtual void GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const override;
+
 	ENGINE_API void SetupRayTracingDynamicInstances(FRHICommandListBase& RHICmdList, int32 NumDynamicInstances, int32 LODIndex);
 	ENGINE_API void ReleaseRayTracingDynamicInstances();
-	ENGINE_API void ApplyRayTracingWPOSettings();
 
 	struct FRayTracingDynamicInstanceData
 	{
