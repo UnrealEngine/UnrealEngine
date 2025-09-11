@@ -33,7 +33,6 @@ namespace UnrealBuildTool
 		[CommandLine("-XCodeProjectFiles", Value = nameof(ProjectFileFormat.XCode))]
 		[CommandLine("-EddieProjectFiles", Value = nameof(ProjectFileFormat.Eddie))]
 		[CommandLine("-VSCode", Value = nameof(ProjectFileFormat.VisualStudioCode))]
-		[CommandLine("-VSMac", Value = nameof(ProjectFileFormat.VisualStudioMac))]
 		[CommandLine("-VSWorkspace", Value = nameof(ProjectFileFormat.VisualStudioWorkspace))]
 		[CommandLine("-CLion", Value = nameof(ProjectFileFormat.CLion))]
 		[CommandLine("-Rider", Value = nameof(ProjectFileFormat.Rider))]
@@ -216,6 +215,9 @@ namespace UnrealBuildTool
 					case ProjectFileFormat.VisualStudio2022:
 						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.VisualStudio2022, Arguments);
 						break;
+					case ProjectFileFormat.VisualStudio2026:
+						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.VisualStudio2026, Arguments);
+						break;
 					case ProjectFileFormat.XCode:
 						Generator = new XcodeProjectFileGenerator(ProjectFile, Arguments);
 						break;
@@ -230,9 +232,6 @@ namespace UnrealBuildTool
 						break;
 					case ProjectFileFormat.CLion:
 						Generator = new CLionGenerator(ProjectFile);
-						break;
-					case ProjectFileFormat.VisualStudioMac:
-						Generator = new VCMacProjectFileGenerator(ProjectFile, Arguments);
 						break;
 					case ProjectFileFormat.Rider:
 						Generator = new RiderProjectFileGenerator(ProjectFile, Arguments);
