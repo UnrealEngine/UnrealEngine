@@ -69,12 +69,8 @@ FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHIComma
 	const uint32 TileOffset = VTData->GetTileOffset(vLevel, vAddress, 0);
 	if (TileOffset == ~0u)
 	{
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VT.Verbose"));
-		if (CVar->GetValueOnRenderThread())
-		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("vAddr %i@%i has an invalid tile (-1)."), vAddress, vLevel);
-		}
-
+		UE_LOG(LogConsoleResponse, Verbose, TEXT("vAddr %i@%i has an invalid tile (-1)."), vAddress, vLevel);
+	
 		return EVTRequestPageStatus::Invalid;
 	}
 

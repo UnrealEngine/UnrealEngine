@@ -51,8 +51,6 @@ public:
 	virtual bool TryMapLockedTiles(FVirtualTextureSystem* InSystem) const override;
 	// end IAllocatedVirtualTexture
 
-	inline FVirtualTextureSpace* GetSpace() const { return Space; }
-
 	inline uint32 GetNumUniqueProducers() const { return UniqueProducers.Num(); }
 	inline const FVirtualTextureProducerHandle& GetUniqueProducerHandle(uint32 InProducerIndex) const { return UniqueProducers[InProducerIndex].Handle; }
 	inline uint8 GetUniqueProducerMipBias(uint32 InProducerIndex) const { return UniqueProducers[InProducerIndex].MipBias; }
