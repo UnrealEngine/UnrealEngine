@@ -58,4 +58,10 @@ public:
 	/** Session closed event */
 	DECLARE_EVENT_OneParam(IDisplayClusterServer, FSessionClosedEvent, const FDisplayClusterSessionInfo&);
 	virtual FSessionClosedEvent& OnSessionClosed() = 0;
+
+	/** Safe SessionOpened notification from a session thread */
+	virtual void NotifySessionOpened(const FDisplayClusterSessionInfo& SessionInfo) = 0;
+
+	/** Safe SessionClosed notification from a session thread */
+	virtual void NotifySessionClosed(const FDisplayClusterSessionInfo& SessionInfo) = 0;
 };

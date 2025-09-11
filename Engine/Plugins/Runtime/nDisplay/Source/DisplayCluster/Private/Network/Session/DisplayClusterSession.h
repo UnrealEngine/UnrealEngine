@@ -107,7 +107,7 @@ protected:
 		SessionInfo.TimeStart = FPlatformTime::Seconds();
 
 		// Notify owner about new session
-		GetOwner().OnSessionOpened().Broadcast(SessionInfo);
+		GetOwner().NotifySessionOpened(SessionInfo);
 
 		// Process all incoming messages unless server is shutdown or remote host is up
 		while (FDisplayClusterSocketOperations::IsOpen())
@@ -140,7 +140,7 @@ protected:
 		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("Session thread %s has finished"), *SessionInfo.SessionName);
 
 		// Since we left the cycle above, it means the session has been closed. We need to notify the owning server about that.
-		GetOwner().OnSessionClosed().Broadcast(SessionInfo);
+		GetOwner().NotifySessionClosed(SessionInfo);
 
 		return 0;
 	}
