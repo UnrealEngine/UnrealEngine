@@ -625,13 +625,13 @@ public:
 	 * @see Seek
 	 */
 	MEDIAUTILS_API bool IsSeeking() const;
-	
+
 	/**
 	 * If valid, returns the current seek request.
 	 * @see Seek, IsSeeking
 	 */
 	MEDIAUTILS_API FMediaTimeStamp GetSeekTarget() const;
-	
+
 	/**
 	 *	Set seek to be done after current seek is completed.
 	 *	@remark This value is reset if Seek is called directly.
@@ -1079,7 +1079,7 @@ private:
 	TQueue<EMediaEvent, EQueueMode::Spsc> QueuedEventBroadcasts;
 
 	/** CS to make last time values below thread safe */
-	mutable FCriticalSection LastTimeValuesCS;
+	mutable FCriticalSection TimeValueLock;
 
 	/** Time of last audio sample played. */
 	FMediaTimeStampSample LastAudioRenderedSampleTime;
