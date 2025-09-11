@@ -295,15 +295,11 @@ bool FAllocatedVirtualTexture::TryMapLockedTiles(FVirtualTextureSystem* InSystem
 		}
 	}
 
-	// Display a warning message if we've failed to map pages for this after a set number of frames
+	// Display a message if we've failed to map pages for this after a set number of frames
 	// Generally there should be no delay, but if the system is saturated, it's possible that locked pages may not be loaded immediately
 	if (bHasMissingTiles && InSystem->GetFrame() > FrameAllocated + 30u)
 	{
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VT.Verbose"));
-		if (CVar->GetValueOnRenderThread())
-		{ 
-			UE_LOG(LogVirtualTexturing, Warning, TEXT("Failed to map lowest resolution mip for AllocatedVT %s (%d frames)"), *Description.Name.ToString(), InSystem->GetFrame() - FrameAllocated);
-		}
+		UE_LOG(LogVirtualTexturing, Verbose, TEXT("Failed to map lowest resolution mip for AllocatedVT %s (%d frames)"), *Description.Name.ToString(), InSystem->GetFrame() - FrameAllocated);
 	}
 
 	return !bHasMissingTiles;
@@ -477,6 +473,14 @@ static inline uint32 BitcastFloatToUInt32(float v)
 
 void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUniform) const
 {
+	// Force invalidate the page table when the space is no longer in the supported feedback range.
+	// This will cause us to sample the fallback color only.
+	if (UNLIKELY(SpaceID >= VIRTUALTEXTURE_MAX_FEEDBACK_SPACES))
+	{
+		OutUniform[0] = OutUniform[1] = FUintVector4(0, 0, 0, 0);
+		return;
+	}
+
 	const uint32 vPageX = VirtualPageX;
 	const uint32 vPageY = VirtualPageY;
 	const uint32 vPageSize = GetVirtualTileSize();
@@ -499,7 +503,6 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 	checkSlow(MipBiasGroup < 4u);
 	checkSlow(MaxLevel < 16u);
 	checkSlow(AdaptiveLevelBias < 16u);
-	checkSlow(SpaceID < 16u);
 
 	OutUniform[0].X = BitcastFloatToUInt32(1.0f / (float)WidthInBlocks);
 	OutUniform[0].Y = BitcastFloatToUInt32(1.0f / (float)HeightInBlocks);

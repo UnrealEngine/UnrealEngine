@@ -190,9 +190,9 @@ private:
 	FVirtualTextureProducer* FindProducer(const FVirtualTextureProducerHandle& Handle);
 	FVirtualTexturePhysicalSpace* AcquirePhysicalSpace(FRHICommandListBase& RHICmdList, const FVTPhysicalSpaceDescription& InDesc);
 
-	FVirtualTextureSpace* GetSpace(uint8 ID) const { check(ID < MaxSpaces); return Spaces[ID].Get(); }
-	FAdaptiveVirtualTexture* GetAdaptiveVirtualTexture(uint8 ID) const { check(ID < MaxSpaces); return AdaptiveVTs[ID]; }
-	FVirtualTexturePhysicalSpace* GetPhysicalSpace(uint16 ID) const { check(PhysicalSpaces[ID]);  return PhysicalSpaces[ID]; }
+	FVirtualTextureSpace* GetSpace(int32 ID) const { return Spaces.IsValidIndex(ID) ? Spaces[ID].Get() : nullptr; }
+	FAdaptiveVirtualTexture* GetAdaptiveVirtualTexture(int32 ID) const { return AdaptiveVTs.IsValidIndex(ID) ? AdaptiveVTs[ID] : nullptr; }
+	FVirtualTexturePhysicalSpace* GetPhysicalSpace(uint32 ID) const { return PhysicalSpaces.IsValidIndex(ID) ? PhysicalSpaces[ID] : nullptr; }
 
 	void LockTile(const FVirtualTextureLocalTile& Tile);
 	void UnlockTile(const FVirtualTextureLocalTile& Tile, const FVirtualTextureProducer* Producer);
@@ -246,9 +246,12 @@ private:
 	mutable UE::FRecursiveMutex Mutex;
 
 	static const uint32 MaxNumTasks = 16;
-	static const uint32 MaxSpaces = 16;
+
+	TArray<TUniquePtr<FVirtualTextureSpace>> Spaces;
 	uint32 NumAllocatedSpaces = 0;
-	TUniquePtr<FVirtualTextureSpace> Spaces[MaxSpaces];
+
+	TArray<FAdaptiveVirtualTexture*> AdaptiveVTs;
+
 	TArray<FVirtualTexturePhysicalSpace*> PhysicalSpaces;
 	FVirtualTextureProducerCollection Producers;
 
@@ -257,8 +260,6 @@ private:
 	TMap<FAllocatedVTDescription, FAllocatedVirtualTexture*> AllocatedVTs;
 	TArray<IAllocatedVirtualTexture*> AllocatedVTsToMap;
 	TMap<uint32, IAllocatedVirtualTexture*> PersistentVTMap;
-
-	FAdaptiveVirtualTexture* AdaptiveVTs[MaxSpaces] = { nullptr };
 
 	bool bUpdating = false;
 	bool bFlushCaches;

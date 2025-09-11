@@ -50,6 +50,9 @@ union FVirtualTextureProducerHandle
 };
 static_assert(sizeof(FVirtualTextureProducerHandle) == sizeof(uint32), "Bad packing");
 
+/** Maximum number of virtual texture spaces that can support feedback */
+#define VIRTUALTEXTURE_MAX_FEEDBACK_SPACES 16
+
 /** Maximum number of layers that can be allocated in a single VT page table */
 #define VIRTUALTEXTURE_SPACE_MAXLAYERS 8
 
