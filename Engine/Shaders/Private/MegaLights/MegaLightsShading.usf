@@ -81,7 +81,6 @@ Texture2D<uint> HairTransmittanceMaskTexture;
 uint bSubPixelShading;
 uint ShadingSampleIndex;
 float MaxShadingWeight;
-uint MaxUniqueLightsForScalarization;
 uint UseShadingConfidence;
 uint ShadingPassIndex;
 int UseIESProfiles;
