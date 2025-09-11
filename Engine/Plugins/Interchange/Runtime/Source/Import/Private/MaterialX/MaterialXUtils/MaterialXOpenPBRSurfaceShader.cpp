@@ -48,6 +48,11 @@ UInterchangeBaseNode* FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodeP
 
 	if(bIsSubstrateEnabled)
 	{
+		if (!bIsSubstrateAdaptiveGBufferEnabled)
+		{
+			MTLX_LOG("MaterialXOpenPBRSurfaceShader", "OpenPBR material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
+		}
+
 		auto CreateShaderNodeInternal = [this]<class T>(mx::NodePtr OpenPBRSurfaceNode, const FString & PathOrShaderType, const FString & DisplayLabel)
 		{
 			T* Node;

@@ -34,12 +34,19 @@ public:
 	{
 		return FModuleManager::Get().IsModuleLoaded( "InterchangeImport" );
 	}
-
+	
 	/**
 	 * Checks to see if Substrate support is enabled both in the Project Settings and for Interchange
 	 * 
 	 * @return True if Substrate is enabled
 	 */
 	virtual bool IsSubstrateEnabled() const { return false; };
+
+	/**
+	 * Checks to see if Substrate Adaptive GBuffer is enabled in the Project Settings
+	 *
+	 * @return True if Adaptive GBuffer is enabled
+	 */
+	virtual bool IsSubstrateAdaptiveGBufferEnabled() const { return false; }
 };
 

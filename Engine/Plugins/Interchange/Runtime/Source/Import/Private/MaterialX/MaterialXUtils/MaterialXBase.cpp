@@ -11,6 +11,7 @@ namespace mx = MaterialX;
 FMaterialXBase::FMaterialXBase(UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: NodeContainer(BaseNodeContainer)
 	, bIsSubstrateEnabled(FMaterialXManager::GetInstance().IsSubstrateEnabled())
+	, bIsSubstrateAdaptiveGBufferEnabled(FMaterialXManager::GetInstance().IsSubstrateAdaptiveGBufferEnabled())
 {}
 
 void FMaterialXBase::UpdateDocumentRecursively(MaterialX::GraphElementPtr Graph)
