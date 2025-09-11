@@ -436,9 +436,10 @@ public:
 
 	/**
 	 * Change the display label.
-	 */
+     * @param InDisplayLabel - Desired display label text. Sanitized to "Null" if empty or if equals "None".
+    */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
-	INTERCHANGECORE_API bool SetDisplayLabel(const FString& DisplayName);
+	INTERCHANGECORE_API bool SetDisplayLabel(const FString& InDisplayLabel);
 
 	/**
 	 * Namespace is a prefix added when calling GetUniqueId().

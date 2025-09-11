@@ -70,7 +70,7 @@ public:
  	EInterchangeForceMeshType ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_None;
 
 	/**
-	* If enabled, converted static meshes to skeletal meshes will use a skeleton with a unique bone.
+	* If enabled, converted static meshes to skeletal meshes will use a skeleton with a unique bone at the geometry origin.
 	* Otherwise, the bone structure is determined by the model hierarchy.
 	* This setting is only used if Force All Meshes As Type setting is set to "Skeletal Mesh".
 	*/
