@@ -132,13 +132,17 @@ void FPCGEditorModule::StartupModule()
 		/*bExternalProcess*/true);
 
 	IPCGEditorModule::SetEditorModule(this);
+
+	// Register onto the PreExit, because we need the class/struct to be still valid to remove them from the mapping
+	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGEditorModule::OnPreExit);
 }
 
 void FPCGEditorModule::ShutdownModule()
 {
+	FCoreDelegates::OnPreExit.RemoveAll(this);
+
 	IPCGEditorModule::SetEditorModule(nullptr);
 
-	UnregisterPinColorAndIcons();
 	UnregisterPCGDataVisualizations();
 	UnregisterSettings();
 	UnregisterDetailsCustomizations();
@@ -219,6 +223,11 @@ void FPCGEditorModule::OnEditorModeIDChanged(const FEditorModeID& EditorModeID, 
 			PCGSubsystem->NotifyLandscapeEditModeExited();
 		}
 	}
+}
+
+void FPCGEditorModule::OnPreExit()
+{
+	UnregisterPinColorAndIcons();
 }
 
 void FPCGEditorModule::OnSceneMaterialsModified()
