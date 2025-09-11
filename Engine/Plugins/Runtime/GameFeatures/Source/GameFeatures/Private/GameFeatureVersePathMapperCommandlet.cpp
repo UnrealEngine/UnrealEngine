@@ -499,6 +499,7 @@ namespace GameFeatureVersePathMapper
 		const FAssetRegistryState* DevAR /*= nullptr*/,
 		EBuildLookupOptions Options /*= EBuildLookupOptions::None*/)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("GameFeatureVersePathMapper::BuildLookup");
 		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR) : FindGFPChunks();
 		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
 
