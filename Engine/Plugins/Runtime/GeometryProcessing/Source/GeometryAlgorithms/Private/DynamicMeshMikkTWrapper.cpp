@@ -29,7 +29,7 @@ namespace DynamicMeshMikkTWrapper
 		int MikkGetNumFaces(const SMikkTSpaceContext* Context)
 		{
 			const FDynamicMeshInfo* MeshInfo = (const FDynamicMeshInfo*)(Context->m_pUserData);
-			return MeshInfo->Mesh->TriangleCount();
+			return MeshInfo->Mesh->MaxTriangleID();
 		}
 
 		int MikkGetNumVertsOfFace(const SMikkTSpaceContext* Context, const int FaceIdx)
@@ -119,7 +119,7 @@ namespace DynamicMeshMikkTWrapper
 		}
 
 		const FDynamicMesh3& SourceMesh = *MeshTangents.GetMesh();
-		if (!SourceMesh.HasAttributes() || SourceMesh.Attributes()->NumNormalLayers() == 0 || TargetUVLayer >= SourceMesh.Attributes()->NumUVLayers())
+		if (!SourceMesh.HasAttributes() || SourceMesh.Attributes()->NumNormalLayers() == 0 || TargetUVLayer < 0 || TargetUVLayer >= SourceMesh.Attributes()->NumUVLayers())
 		{
 			return false;
 		}
