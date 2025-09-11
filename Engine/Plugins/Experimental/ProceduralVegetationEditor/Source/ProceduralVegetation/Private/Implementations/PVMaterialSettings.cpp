@@ -43,6 +43,7 @@ void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, 
 	else
 	{
 		MaterialSetups[Index].Material = MaterialSetup.Material;
+		MaterialSetups[Index].URange = MaterialSetup.URange;
 	}
 }
 

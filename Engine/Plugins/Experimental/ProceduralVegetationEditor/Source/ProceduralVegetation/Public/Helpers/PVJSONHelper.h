@@ -541,7 +541,7 @@ namespace PV
 		TArray<FVector2f> URanges;
 		URanges.Reserve(MaterialURanges.Num());
 		
-		for (int i=0; i < MaterialURanges.Num(); i+= 2)
+		for (int i=0; (i + 1) < MaterialURanges.Num(); i+= 2)
 		{
 			URanges.Add(FVector2f(MaterialURanges[i]->AsNumber() , MaterialURanges[i+1]->AsNumber()));
 		}

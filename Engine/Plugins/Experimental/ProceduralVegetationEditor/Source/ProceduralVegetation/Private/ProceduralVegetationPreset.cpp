@@ -124,8 +124,16 @@ void UProceduralVegetationPreset::UpdateFoliageAndMaterialPath()
 			//FString ObjectName = FString::Format(TEXT("{0}.{1}"),{ ShortName, ShortName});
 			FString FullObjectName = FPaths::Combine(*FoliageFolder.Path, *ShortName);
 			FoliageFacade.SetFoliageName(FoliageIndex, FullObjectName);
-			FString FullMaterialName = FPaths::Combine(*MaterialsFolder.Path, TrunkMaterialName + '.' + TrunkMaterialName);
-			BranchFacade.SetTrunkMaterialPath( FullMaterialName );
+
+			if (!TrunkMaterialName.IsEmpty())
+			{
+				FString FullMaterialName = FPaths::Combine(*MaterialsFolder.Path, TrunkMaterialName + '.' + TrunkMaterialName);
+				BranchFacade.SetTrunkMaterialPath( FullMaterialName );
+			}
+			else
+			{
+				UE_LOG(LogProceduralVegetation, Warning, TEXT("Material name is empty"));
+			}
 		}
 	}
 }
