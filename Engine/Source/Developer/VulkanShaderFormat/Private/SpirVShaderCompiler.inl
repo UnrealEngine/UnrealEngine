@@ -1427,7 +1427,12 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	else if (InternalState.IsSM5())
 	{
 		Input.Environment.SetDefine(TEXT("VULKAN_PROFILE_SM5"), 1);
-		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
+		
+		// Only use relaxed precision on mobile platforms
+		if (InternalState.IsAndroid())
+		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
+		}
 	}
 	Input.Environment.SetDefine(TEXT("row_major"), TEXT(""));
 
@@ -1663,7 +1668,7 @@ static bool CompileShaderGroup(
 {
 	checkf(InternalState.bSupportsBindless && InternalState.bUseBindlessUniformBuffer, TEXT("Ray tracing requires full bindless in Vulkan."));
 
-	// Compile each one of the shader modules seperately and create one big blob for the engine
+	// Compile each one of the shader modules separately and create one big blob for the engine
 	auto CompilePartialExport = [&OriginalPreprocessedShaderSource, &InternalState, &MergedOutput](
 		FSpirvShaderCompilerInternalState::EHitGroupShaderType HitGroupShaderType,
 		const TCHAR* PartialFileExtension,
