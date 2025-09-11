@@ -65,6 +65,8 @@ namespace UE::Interchange
 			OutName.ReplaceCharInline(*InvalidChar, TCHAR('_'), ESearchCase::CaseSensitive);
 			++InvalidChar;
 		}
+
+		OutName = ReplaceNoneWithNull(OutName);
 	}
 
 	FString MakeName(const FString& InName, bool bIsJoint)
@@ -115,5 +117,18 @@ namespace UE::Interchange
 		FString Right = DesiredAssetName.Mid(DesiredAssetName.Len() - (RightCount + 1));
 
 		return Left + CharReplacement + Right;
+	}
+
+	FString ReplaceNoneWithNull(const FString& InName)
+	{
+		FString Sanitized = InName.TrimStartAndEnd();
+		if (Sanitized.IsEmpty() || Sanitized.Equals(TEXT("none"), ESearchCase::IgnoreCase))
+		{
+			//Replace None by Null, since None name will be interpreted like NAME_None which will not work with UObject creation
+			//UObject Creation will name it ClassName_X instead of None
+			Sanitized = FString(TEXT("Null"));
+		}
+
+		return Sanitized;
 	}
 };
