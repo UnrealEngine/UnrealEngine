@@ -923,6 +923,14 @@ void FMoveKeysAndSections::OnEndDrag(const FPointerEvent& MouseEvent, FVector2D 
 		return;
 	}
 
+	TArray<FKeyHandle> KeyHandles;
+	for (const FSequencerSelectedKey& Key : KeysAsArray)
+	{
+		KeyHandles.Add(Key.KeyHandle);
+	}
+	const FKeySelection& KeySelection = Sequencer.GetViewModel()->GetSelection()->KeySelection;
+	SequencerHelpers::RemoveDuplicateKeys(KeySelection, MakeArrayView(KeyHandles));
+
 	InitialSectionRowIndicies.Empty();
 	ModifiedNonSelectedObjects.Empty();
 
