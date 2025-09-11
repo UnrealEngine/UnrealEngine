@@ -1330,7 +1330,7 @@ namespace Gauntlet
 				}
 
 				/// <summary>
-				/// Set the outcome of the phase, it will udpate the test session phase counts
+				/// Set the outcome of the phase, it will update the test session phase counts
 				/// </summary>
 				/// <param name="OutCome"></param>
 				public void SetOutcome(TestPhaseOutcome OutCome)

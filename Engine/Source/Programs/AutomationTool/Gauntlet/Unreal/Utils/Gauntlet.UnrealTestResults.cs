@@ -359,7 +359,7 @@ namespace Gauntlet
 		{
 			get
 			{
-				return State == TestStateType.Fail;
+				return (State == TestStateType.Fail || State == TestStateType.Interrupted);
 			}
 		}
 		[JsonIgnore]

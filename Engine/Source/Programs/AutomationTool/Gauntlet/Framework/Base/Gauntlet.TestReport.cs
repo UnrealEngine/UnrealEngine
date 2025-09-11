@@ -29,11 +29,36 @@ namespace Gauntlet
 	public enum TestStateType
 	{
 		Unknown,
+
+        /// <summary>
+        /// The test case has not (yet) been executed
+        /// </summary>
 		NotRun,
+
+        /// <summary>
+        /// The test case is currently in progress
+        /// </summary>
 		InProcess,
+
+        /// <summary>
+        /// The behavior that this test case was trying to exercise did not work as expected
+        /// </summary>
 		Fail,
+
+        /// <summary>
+        /// The behavior that this test case was trying to exercise worked as expected
+        /// </summary>
 		Success,
-		Skipped
+
+        /// <summary>
+        /// The test case was not executed, and will not be executed in this test run
+        /// </summary>
+		Skipped,
+
+        /// <summary>
+        /// The test case was stopped for some reason other than failure of the behavior being tested
+        /// </summary>
+        Interrupted,
 	}
 
 	/// <summary>
