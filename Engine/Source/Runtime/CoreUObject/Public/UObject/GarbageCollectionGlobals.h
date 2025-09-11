@@ -23,5 +23,5 @@ namespace UE::GC
 	extern COREUOBJECT_API EInternalObjectFlags GMaybeUnreachableObjectFlag;
 
 	/** true if incremental reachability analysis is in progress (global for faster access in low level structs and functions otherwise use IsIncrementalReachabilityAnalisysPending()) */
-	extern COREUOBJECT_API bool GIsIncrementalReachabilityPending;
+	extern COREUOBJECT_API TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending;
 }
