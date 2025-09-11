@@ -324,10 +324,20 @@ public: // Constructors
 	static UE_API FDebugDrawer MakeDebugDrawer(FPrimitiveDrawInterface* PrimitiveDrawInterface);
 
 	/** Make a debug drawer for the Visual Logger */
-	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(UObject* Object, const FName Category = TEXT("LogDrawDebugLibrary"), const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, const bool bDrawToScene = true);
+	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
+		UObject* Object, 
+		const FName Category = TEXT("LogDrawDebugLibrary"), 
+		const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, 
+		const bool bDrawToScene = true,
+		const bool bDrawToSceneWhileRecording = true);
 
 	/** Make a debug drawer for the Visual Logger */
-	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity = ELogVerbosity::Display, const bool bDrawToScene = true);
+	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
+		UObject* Object, 
+		const FLogCategoryBase& Category, 
+		const ELogVerbosity::Type Verbosity = ELogVerbosity::Display, 
+		const bool bDrawToScene = true,
+		const bool bDrawToSceneWhileRecording = true);
 
 	/** Make a debug drawer by merging multiple other debug drawers of different types */
 	static UE_API FDebugDrawer MakeMergedDebugDrawer(const TArrayView<const FDebugDrawer> DebugDrawers);
@@ -362,6 +372,12 @@ private:
 
 	/** Visual Logger Verbosity. */
 	ELogVerbosity::Type VisualLoggerVerbosity = ELogVerbosity::Display;
+
+	/** Visual Logger if to also draw to scene */
+	bool bVisualLoggerDrawToScene = true;
+
+	/** Visual Logger if to also draw while recording */
+	bool bVisualLoggerDrawToSceneWhileRecording = true;
 };
 
 
@@ -403,12 +419,28 @@ public: // Drawers
 
 	/** Make a debug drawer for the Visual Logger from the current "Self" object */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly, DefaultToSelf = "Object", HidePin = "Object"))
-	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(UObject* Object, const FName Category = TEXT("LogDrawDebugLibrary"), const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, const bool bDrawToScene = true);
+	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
+		UObject* Object, 
+		const FName Category = TEXT("LogDrawDebugLibrary"), 
+		const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, 
+		const bool bDrawToScene = true,
+		const bool bDrawToSceneWhileRecording = true);
 
 	/** Make a debug drawer for the Visual Logger */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly))
-	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawerFromObject(UObject* Object, const FName Category = TEXT("LogDrawDebugLibrary"), const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, const bool bDrawToScene = true);
-	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawerFromObjectWithCategory(UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity = ELogVerbosity::Display, const bool bDrawToScene = true);
+	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawerFromObject(
+		UObject* Object, 
+		const FName Category = TEXT("LogDrawDebugLibrary"), 
+		const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, 
+		const bool bDrawToScene = true, 
+		const bool bDrawToSceneWhileRecording = true);
+
+	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawerFromObjectWithCategory(
+		UObject* Object, 
+		const FLogCategoryBase& Category, 
+		const ELogVerbosity::Type Verbosity = ELogVerbosity::Display, 
+		const bool bDrawToScene = true, 
+		const bool bDrawToSceneWhileRecording = true);
 
 	/** Make a debug drawer by merging multiple other debug drawers of different types */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly))
