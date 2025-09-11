@@ -41,9 +41,11 @@ public:
 	TMap<FString, FManagedArrayCollection> Variants;
 
 public:
-	void LoadFromVariantFiles(const TMap<FString, FString>& InVariantFiles);UFUNCTION(CallInEditor, Category="Preset Data", meta = (DevelopmentOnly))
+	void LoadFromVariantFiles(const TMap<FString, FString>& InVariantFiles);
 
+	UFUNCTION(CallInEditor, Category="Preset Data", meta = (DevelopmentOnly))
 	void UpdateDataAsset();
+	
 private:
 	void CreateProfileDataAsset();
 	

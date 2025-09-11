@@ -337,7 +337,7 @@ bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName,
 	const FPCGStack* PCGStack = GetStackBeingInspected();
 	check(PCGStack)
 		
-	// Create a temporary stack with Node+Pin to query the exact DataCollection
+	// Create a temporary stack with Node + valid Pin to query the exact DataCollection
 	FPCGStack Stack = *PCGStack;
 	TArray<FPCGStackFrame>& StackFrames = Stack.GetStackFramesMutable();
 	StackFrames.Reserve(StackFrames.Num() + 2);
