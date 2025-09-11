@@ -850,7 +850,7 @@ public:
 #endif
 
 	/** Access the code system state data. */
-	const FNiagaraSystemStateData& GetSystemStateData() const;
+	NIAGARA_API const FNiagaraSystemStateData& GetSystemStateData() const;
 
 	/** Used for debug HUD / viewport to convey what mode we are running in */
 	NIAGARA_API const TCHAR* GetSystemStateModeString() const;

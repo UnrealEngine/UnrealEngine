@@ -48,6 +48,10 @@ private:
 	FText GetSystemCompileModeHeaderText() const;
 	FLinearColor GetSystemCompileModeHeaderColor() const;
 
+	FLinearColor GetStatelessInfoHeaderColor() const;
+	EVisibility GetStatelessInfoVisibility() const;
+	FText GetStatelessInfoText() const;
+
 	int32 GetEmitterAffectedAssets() const;
 	bool IsUsingDeprecatedEmitter() const;
 	void ResetAssetCount(const FAssetData& InAssetData);
