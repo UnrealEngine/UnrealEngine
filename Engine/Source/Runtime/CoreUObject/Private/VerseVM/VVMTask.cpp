@@ -10,12 +10,35 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMTaskGroup.h"
 
 namespace Verse
 {
 
 DEFINE_DERIVED_VCPPCLASSINFO(VTask);
 TGlobalHeapPtr<VEmergentType> VTask::EmergentType;
+
+void VTask::AddToTaskGroup(FAllocationContext Context)
+{
+	if (VTaskGroup* ActiveTaskGroup = Context.CurrentTaskGroup())
+	{
+		if (ActiveTaskGroup->AddTaskTransactionally(Context, *this))
+		{
+			TaskGroup.Set(Context, *ActiveTaskGroup);
+		}
+	}
+}
+
+bool VTask::RemoveFromTaskGroup(FAllocationContext Context)
+{
+	bool bDidRemove = false;
+	if (TaskGroup)
+	{
+		bDidRemove = TaskGroup->RemoveTaskTransactionally(Context, *this);
+		TaskGroup.Reset();
+	}
+	return bDidRemove;
+}
 
 void VTask::BindStruct(FAllocationContext Context, VClass& TaskClass)
 {
