@@ -14,6 +14,7 @@
 #include "LevelEditor.h"
 #include "SSocketChooser.h"
 #include "Modules/ModuleManager.h"
+#include "Misc/ScopeExit.h"
 #include "Widgets/Input/SButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PropertyEditorModule.h"
@@ -578,35 +579,25 @@ void SConstraintMenuEntry::NotifyPostChange(const FPropertyChangedEvent& InPrope
 
 FReply SConstraintMenuEntry::CreateFromSelectionOrPicker(const bool bUseDefault) const
 {
-	struct FCreationArgs
-	{
-		FOnConstraintCreated CreationDelegate;
-		ETransformConstraintType ConstraintType = ETransformConstraintType::Parent;
-		FConstrainable Parent;
-	};
-
-	FCreationArgs Args;
-	Args.CreationDelegate = OnConstraintCreated;
-	Args.ConstraintType = ConstraintType;
-	Args.Parent = OnGetParent.IsBound() ? OnGetParent.Execute() : FConstrainable();
-		
-	// hide the creation menu
-	FSlateApplication::Get().DismissAllMenus();
+	// We need to hide the creation menu. This destroys the menu that is keeping this SConstraintMenuEntry alive.
+	// So close only at the end because we're still accessing members in this call (undefined behaviour).
+	ON_SCOPE_EXIT { 	FSlateApplication::Get().DismissAllMenus(); };
 	
 	// use the selected parent if any
-	if (Args.Parent.Object.IsValid())
+	const FConstrainable Parent = OnGetParent.IsBound() ? OnGetParent.Execute() : FConstrainable();
+	if (Parent.Object.IsValid())
 	{
 		const TArray<AActor*> Children = UE::Private::GetCurrentSelection();
-		const bool bCreated = UE::Private::CreateConstraint(Children, Args.Parent, Args.ConstraintType, bUseDefault);
+		const bool bCreated = UE::Private::CreateConstraint(Children, Parent, ConstraintType, bUseDefault);
 		if (!bCreated)
 		{
 			return FReply::Unhandled();
 		}
 
 		// update list
-		if (Args.CreationDelegate.IsBound())
+		if (OnConstraintCreated.IsBound())
 		{
-			Args.CreationDelegate.Execute();
+			OnConstraintCreated.Execute();
 		}
 
 		return FReply::Handled();
