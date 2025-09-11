@@ -4,6 +4,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Modules/ModuleManager.h"
+#include "SEditorDiagnosticsTab.h"
 #include "SEditorPerformanceDialogs.h"
 #include "SEditorPerformanceStatusBar.h"
 #include "Styling/AppStyle.h"
@@ -107,7 +108,7 @@ float LocalDDCEffciencyKPILimit = 85.f;
 float VirtualAssetEfficiencyKPILimit = 95.f;
 float MemoryPressureKPILimit = (float)FGenericPlatformMemoryStats::EMemoryPressureStatus::Warning;
  
-static const FName EditorPerformanceReportTabName = FName(TEXT("EditorPerformanceReportTab"));
+static const FName EditorDiagnosticsTabName = FName(TEXT("EditorDiagnosticsTab"));
 
 static FString GForceBadKPIState = TEXT("");
 static FAutoConsoleVariableRef CVarForceBadKPIState(
@@ -131,8 +132,43 @@ void FEditorPerformanceModule::InitializeEditor()
 {
 	UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
 
+	FTimerDelegate HeartBeatDelegate;
+	HeartBeatDelegate.BindRaw(this, &FEditorPerformanceModule::HeartBeatCallback);
+	GEditor->GetTimerManager()->SetTimer(HeartBeatTimerHandle, HeartBeatDelegate, HeartBeatIntervalSeconds, true);
+	
+	FTimerDelegate HitchSamplerDelegate;
+	HitchSamplerDelegate.BindRaw(this, &FEditorPerformanceModule::HitchSamplerCallback);
+	GEditor->GetTimerManager()->SetTimer(HitchSamplerTimerHandle, HitchSamplerDelegate, HitchSamplerIntervalSeconds, true);
+
+	const FSlateIcon PerformanceReportIcon(FAppStyle::GetAppStyleSetName(), "EditorPerformance.Report.Panel");
+
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(EditorDiagnosticsTabName, FOnSpawnTab::CreateRaw(this, &FEditorPerformanceModule::CreatePerformanceReportTab))
+		.SetDisplayName(LOCTEXT("EditorDiagnosticsTabTitle", "Editor Diagnostics"))
+		.SetTooltipText(LOCTEXT("EditorDiagnosticsTabToolTipText", "Opens the Editor Diagnostics tab."))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsProfilingCategory())
+		.SetIcon(PerformanceReportIcon);
+
+#if WITH_RELOAD
+	// This code attempts to relaunch the tabs when you reload this module
+	if (IsReloadActive() && FSlateApplication::IsInitialized())
+	{
+		ShowPerformanceReportTab();
+	}
+#endif // WITH_RELOAD
+
+	FEditorDiagnosticsCommands::Register();
+
+	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.StatusBar.ToolBar");
+
+	if (Menu != nullptr)
+	{
+		// Add the Editor Perf ToolBar 
+		FToolMenuSection& EditorPerfSection = Menu->AddSection("EditorPerf", FText::GetEmpty(), FToolMenuInsert("Compile", EToolMenuInsertType::Before));
+		EditorPerfSection.AddEntry(FToolMenuEntry::InitWidget("EditorPerformanceStatusBar", CreateStatusBarWidget(), FText::GetEmpty(), true, false));
+	}
+	
 	// Check if we want to have the tool enabled or not.
-	if (EditorPerformanceSettings && EditorPerformanceSettings->bEnableEditorPeformanceTool==false )
+	if (EditorPerformanceSettings && EditorPerformanceSettings->bEnableEditorPeformanceTool == false )
 	{
 		return;
 	}
@@ -148,49 +184,13 @@ void FEditorPerformanceModule::InitializeEditor()
 			PIEStallRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEStallRateKPIName, PIEStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
 		}
 	}
-
-	FTimerDelegate HeartBeatDelegate;
-	HeartBeatDelegate.BindRaw(this, &FEditorPerformanceModule::HeartBeatCallback);
-	GEditor->GetTimerManager()->SetTimer(HeartBeatTimerHandle, HeartBeatDelegate, HeartBeatIntervalSeconds, true);
-	
-	FTimerDelegate HitchSamplerDelegate;
-	HitchSamplerDelegate.BindRaw(this, &FEditorPerformanceModule::HitchSamplerCallback);
-	GEditor->GetTimerManager()->SetTimer(HitchSamplerTimerHandle, HitchSamplerDelegate, HitchSamplerIntervalSeconds, true);
-
-	const FSlateIcon PerformanceReportIcon(FAppStyle::GetAppStyleSetName(), "EditorPerformance.Report.Panel");
-
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(EditorPerformanceReportTabName, FOnSpawnTab::CreateRaw(this, &FEditorPerformanceModule::CreatePerformanceReportTab))
-		.SetDisplayName(LOCTEXT("EditorPerformanceReportTabTitle", "Performance"))
-		.SetTooltipText(LOCTEXT("EditorPerformanceReportTabToolTipText", "Opens the Editor Performance Report tab."))
-		.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsProfilingCategory())
-		.SetIcon(PerformanceReportIcon);
-
-#if WITH_RELOAD
-	// This code attempts to relaunch the tabs when you reload this module
-	if (IsReloadActive() && FSlateApplication::IsInitialized())
-	{
-		ShowPerformanceReportTab();
-	}
-#endif // WITH_RELOAD
-
-	FEditorPerformanceStatusBarMenuCommands::Register();
-
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.StatusBar.ToolBar");
-
-	if (Menu != nullptr)
-	{
-		// Add the Editor Perf ToolBar 
-		FToolMenuSection& EditorPerfSection = Menu->AddSection("EditorPerf", FText::GetEmpty(), FToolMenuInsert("Compile", EToolMenuInsertType::Before));
-		EditorPerfSection.AddEntry(FToolMenuEntry::InitWidget("EditorPerformanceStatusBar", CreateStatusBarWidget(), FText::GetEmpty(), true, false));
-	}
-	
 }
 
 void FEditorPerformanceModule::TerminateEditor()
 {
 	if (FSlateApplication::IsInitialized())
 	{
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(EditorPerformanceReportTabName);
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(EditorDiagnosticsTabName);
 
 		if (PerformanceReportTab.IsValid())
 		{
@@ -198,7 +198,7 @@ void FEditorPerformanceModule::TerminateEditor()
 		}
 	}
 
-	FEditorPerformanceStatusBarMenuCommands::Unregister();
+	FEditorDiagnosticsCommands::Unregister();
 }
 
 TSharedRef<SWidget> FEditorPerformanceModule::CreateStatusBarWidget()
@@ -206,24 +206,14 @@ TSharedRef<SWidget> FEditorPerformanceModule::CreateStatusBarWidget()
 	return SNew(SEditorPerformanceStatusBarWidget);
 }
 
-TSharedPtr<SWidget> FEditorPerformanceModule::CreatePerformanceReportDialog()
-{
-	return SNew(SEditorPerformanceReportDialog);
-}
-
-
 TSharedRef<SDockTab> FEditorPerformanceModule::CreatePerformanceReportTab(const FSpawnTabArgs& Args)
 {
-	return SAssignNew(PerformanceReportTab, SDockTab)
-		.TabRole(ETabRole::NomadTab)
-		[
-			CreatePerformanceReportDialog().ToSharedRef()
-		];
+	return SNew(SEditorDiagnosticsTab).TabRole(ETabRole::NomadTab);
 }
 
 void FEditorPerformanceModule::ShowPerformanceReportTab()
 {
-	FGlobalTabmanager::Get()->TryInvokeTab(FTabId(EditorPerformanceReportTabName));
+	FGlobalTabmanager::Get()->TryInvokeTab(FTabId(EditorDiagnosticsTabName));
 }
 
 void FEditorPerformanceModule::InitializeKPIs()

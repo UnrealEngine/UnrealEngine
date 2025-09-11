@@ -168,8 +168,6 @@ void FStallLogHistory::ClearStallLog()
 
 namespace
 {
-	const FName StallLogTabName = FName(TEXT("StallLogTab"));
-
 	const FName ColumnName_Location = FName(TEXT("Location"));
 	const FName ColumnName_Thread = FName(TEXT("Thread"));
 	const FName ColumnName_Duration = FName(TEXT("Duration"));
@@ -467,93 +465,6 @@ namespace
 		];
 
 	}
-	
-	class SStallLogStatusBarWidget : public SCompoundWidget
-	{
-		SLATE_BEGIN_ARGS(SStallLogStatusBarWidget) {}
-			SLATE_ARGUMENT(FGetSlateBrush, GetFilterBadgeIcon)
-			SLATE_ARGUMENT(FGetSlateBrush, GetFilterBadgeNotificationIcon)
-		SLATE_END_ARGS()
-
-		void Construct(const FArguments& InArgs);
-
-	private:
-		
-		FText						GetToolTipText() const;
-		const FSlateBrush*			GetBadgeIcon() const;
-		const FSlateBrush*			GetBadgeNotificationIcon() const;
-
-		FGetSlateBrush GetFilterBadgeIconDelegate;
-		FGetSlateBrush GetFilterBadgeNotificationIconDelegate;
-	};
-
-	FText SStallLogStatusBarWidget::GetToolTipText() const
-	{
-		return LOCTEXT("StallLogStatusBarToolTip", "Opens the Stall Log");
-	}
-
-	const FSlateBrush* SStallLogStatusBarWidget::GetBadgeIcon() const
-	{
-		if (GetFilterBadgeIconDelegate.IsBound())
-		{
-			return GetFilterBadgeIconDelegate.Execute();
-		}
-		return nullptr;
-	}
-
-	const FSlateBrush* SStallLogStatusBarWidget::GetBadgeNotificationIcon() const
-	{
-		if (GetFilterBadgeNotificationIconDelegate.IsBound())
-		{
-			return GetFilterBadgeNotificationIconDelegate.Execute();
-		}
-		return nullptr;
-	}
-
-	void SStallLogStatusBarWidget::Construct(const FArguments& InArgs)
-	{
-		GetFilterBadgeIconDelegate = InArgs._GetFilterBadgeIcon;
-		GetFilterBadgeNotificationIconDelegate = InArgs._GetFilterBadgeNotificationIcon;
-		this->ChildSlot
-		[
-			SNew(SButton)
-			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
-			.ContentPadding(FMargin(6.0f, 0.0f))
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0, 0, 3, 0)
-				[
-					SNew(SOverlay)
-
-					+ SOverlay::Slot()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Top)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image_Lambda([this] { return GetBadgeIcon();  })
-						.ToolTipText_Lambda([this] { return GetToolTipText(); })
-					]
-					+ SOverlay::Slot()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Top)
-					[
-						SNew(SImage)
-							.Image_Lambda([this] { return GetBadgeNotificationIcon();  })
-					]
-				]
-			]
-			.OnClicked_Lambda([]()
-			{
-				FGlobalTabmanager::Get()->TryInvokeTab(FTabId(StallLogTabName));
-				return FReply::Handled();
-			})
-		];
-	}
-
 }
 
 void FStallLogHistory::OnStallDetected(
@@ -611,11 +522,7 @@ void FStallLogHistory::OnStallCompleted(uint32 ThreadID, FStringView StatName, u
 void FStallLogHistory::AddStallToLog(FStallLogItemPtr LogItemToAdd)
 {
 	StallLogs.Emplace(LogItemToAdd);
-	// If the tab is open, we want to automatically say we viewed any new stalls
-	if (!FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(StallLogTabName)).IsValid())
-	{
-		SetHasViewedStalls(false);
-	}
+	SetHasViewedStalls(false);
 }
 
 DECLARE_CYCLE_STAT(
@@ -664,79 +571,30 @@ void UStallLogSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	RegisterStallsLogListing();
 	RegisterStallDetectedDelegates();
-
-	/** Register a tab spawner invoked by the tools bar button */
-	{
-		const FSlateIcon StallLogIcon(FAppStyle::GetAppStyleSetName(), "EditorPerformance.Stall");
-
-		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(StallLogTabName, FOnSpawnTab::CreateUObject(this, &UStallLogSubsystem::CreateStallLogTab))
-			.SetDisplayName(LOCTEXT("StallLogTabTitle", "Stall Log"))
-			.SetTooltipText(LOCTEXT("StallLogTabToolTipText", "Show Stall Log"))
-			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
-			.SetIcon(StallLogIcon);
-	}
-	
-	/** Add the widget button to the tools bar */	
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.StatusBar.ToolBar");
-
-	FToolMenuSection& StallDetectorSection = Menu->AddSection("StallLog", FText::GetEmpty());
-
-	auto CreateStallLogWidget = [this]()
-	{
-		return SNew(SStallLogStatusBarWidget)
-			.GetFilterBadgeIcon(FGetSlateBrush::CreateUObject(this, &UStallLogSubsystem::GetStatusBarBadgeIcon))
-			.GetFilterBadgeNotificationIcon(FGetSlateBrush::CreateUObject(this, &UStallLogSubsystem::GetStatusBarBadgeNotificationIcon));
-	};
-	
-	StallDetectorSection.AddEntry(
-		FToolMenuEntry::InitWidget("StallLogStatusBar", CreateStallLogWidget(), FText::GetEmpty(), true, false));
 }
 
 void UStallLogSubsystem::Deinitialize()
 {
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(StallLogTabName);
-
-	if (const TSharedPtr<SDockTab> StallLogTabShared = StallLogTab.Pin())
-	{
-		StallLogTabShared->RequestCloseTab();
-	}
-
 	UnregisterStallDetectedDelegates();
 	UnregisterStallsLogListing();
 }
 	
-TSharedRef<SDockTab> UStallLogSubsystem::CreateStallLogTab(const FSpawnTabArgs& InArgs)
+TSharedRef<SWidget> UStallLogSubsystem::CreateStallLogPanel()
 {
 	StallLogHistory->SetHasViewedStalls(true);
-	return SAssignNew(StallLogTab, SDockTab)
-	.TabRole(ETabRole::NomadTab)
-	[
-		SAssignNew(StallLog, SStallLog)
-			.StallLogItems(&StallLogHistory->GetStallLog())
-			.OnClearLog_Lambda([StallLogHistoryWkPtr = this->StallLogHistory.ToWeakPtr()]
-			{
-				TSharedPtr<FStallLogHistory> StallLogHistoryPtr = StallLogHistoryWkPtr.Pin();
-				if (StallLogHistoryPtr)
-				{
-					StallLogHistoryPtr->ClearStallLog();
-				}
-			})
-	];
-}
 
-const FSlateBrush* UStallLogSubsystem::GetStatusBarBadgeIcon() const
-{
-	return FAppStyle::GetBrush(TEXT("EditorPerformance.Stall"));
-}
-
-const FSlateBrush* UStallLogSubsystem::GetStatusBarBadgeNotificationIcon() const
-{
-	// If the StallLog has any unviewed stalls, display the notification overlay
-	if (!StallLogHistory->GetHasViewedStalls())
+	TSharedRef<SWidget> StallLog = SNew(SStallLog)
+	.StallLogItems(&StallLogHistory->GetStallLog())
+	.OnClearLog_Lambda([StallLogHistoryWkPtr = this->StallLogHistory.ToWeakPtr()]
 	{
-		return FAppStyle::GetBrush(TEXT("Icons.BadgeModified"));
-	}
-	return nullptr;
+		TSharedPtr<FStallLogHistory> StallLogHistoryPtr = StallLogHistoryWkPtr.Pin();
+		if (StallLogHistoryPtr)
+		{
+			StallLogHistoryPtr->ClearStallLog();
+		}
+	});
+
+	return StallLog;
 }
 
 void UStallLogSubsystem::RegisterStallDetectedDelegates()

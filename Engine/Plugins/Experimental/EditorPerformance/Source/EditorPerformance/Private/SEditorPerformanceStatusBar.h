@@ -23,26 +23,6 @@ enum class EEditorPerformanceState : uint8
 	Warnings,
 };
 
-class FEditorPerformanceStatusBarMenuCommands : public TCommands<FEditorPerformanceStatusBarMenuCommands>
-{
-public:
-
-	FEditorPerformanceStatusBarMenuCommands();
-
-	virtual void RegisterCommands() override;
-
-private:
-
-	static void ChangeSettings_Clicked();
-	static void ViewPerformanceReport_Clicked();
-	
-public:
-
-	TSharedPtr< FUICommandInfo > ChangeSettings;
-	TSharedPtr< FUICommandInfo > ViewPerformanceReport;
-	static TSharedRef<FUICommandList> ActionList;
-};
-
 class SEditorPerformanceStatusBarWidget : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SEditorPerformanceStatusBarWidget) {}
@@ -51,13 +31,13 @@ class SEditorPerformanceStatusBarWidget : public SCompoundWidget
 	void Construct(const FArguments& InArgs);
 
 private:
+	static FReply ViewPerformanceReport_Clicked();
 
 	FText							GetTitleToolTipText() const;
 	FText							GetTitleText() const;
 	const FSlateBrush*				GetStatusIcon() const;
 	const FSlateColor				GetStatusIconColor() const;
 	FText							GetStatusToolTipText() const;
-	TSharedRef<SWidget>				CreateStatusBarMenu();
 	EActiveTimerReturnType			UpdateState(double InCurrentTime, float InDeltaTime);
 	
 	TSharedPtr<SNotificationItem>	NotificationItem;

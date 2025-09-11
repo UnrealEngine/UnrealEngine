@@ -32,23 +32,17 @@ public:
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
 
+	UE_API TSharedRef<SWidget> CreateStallLogPanel();
+
 private:
-
-	UE_API TSharedRef<SDockTab> CreateStallLogTab(const FSpawnTabArgs& InArgs);
-	UE_API const FSlateBrush* GetStatusBarBadgeIcon() const;
-	UE_API const FSlateBrush* GetStatusBarBadgeNotificationIcon() const;
-
-	UE_API void RegisterStallDetectedDelegates();
-	UE_API void UnregisterStallDetectedDelegates();
+	void RegisterStallDetectedDelegates();
+	void UnregisterStallDetectedDelegates();
 
 private:
 
 	FDelegateHandle OnStallDetectedDelegate;
 	FDelegateHandle OnStallCompletedDelegate;
 	TSharedPtr<FStallLogHistory, ESPMode::ThreadSafe> StallLogHistory;
-	
-	TSharedPtr<SWidget> StallLog;
-	TWeakPtr<SDockTab> StallLogTab;
 };
 
 #undef UE_API
