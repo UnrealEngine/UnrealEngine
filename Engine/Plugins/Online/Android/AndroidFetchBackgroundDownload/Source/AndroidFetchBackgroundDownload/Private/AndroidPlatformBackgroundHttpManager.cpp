@@ -32,15 +32,12 @@
 #define CHECK_JNI_RESULT(Id)								\
 	if (Id == 0)											\
 	{														\
-		if (bIsOptional)									\
-		{													\
-			Env->ExceptionClear();							\
-		}													\
-		else												\
+		if (!bIsOptional)									\
 		{													\
 			Env->ExceptionDescribe();						\
 			checkf(Id != 0, TEXT("Failed to find " #Id));	\
 		}													\
+		Env->ExceptionClear();								\
 	}
 #endif // UE_BUILD_SHIPPING
 
@@ -848,6 +845,8 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnTick(JNIEnv* Env, jobject Und
 
 		if (ensureAlwaysMsgf((nullptr != Env), TEXT("Invalid JNIEnv for Java_OnTick!")))
 		{
+			check(UnderlyingWorker);
+
 			//Get worker class so we can query for java methods we need to call
 			jclass UnderlyingWorkerClass = Env->GetObjectClass(UnderlyingWorker);
 			CHECK_JNI_RESULT(UnderlyingWorkerClass);
@@ -960,29 +959,25 @@ void FAndroidPlatformBackgroundHttpManager::FJavaClassInfo::Initialize()
 			//Find jclass information
 			{
 				UEDownloadWorkerClass = UE::Jni::Class<UE::Jni::Download::FUEDownloadWorker>;
-				CHECK_JNI_RESULT(UEDownloadWorkerClass);
+				check(UEDownloadWorkerClass);
 
 				DownloadDescriptionClass = FAndroidApplication::FindJavaClassGlobalRef("com/epicgames/unreal/download/datastructs/DownloadDescription");
-				CHECK_JNI_RESULT(DownloadDescriptionClass);
+				check(DownloadDescriptionClass);
 			}
 
 			//find jmethodID for checking if the worker was created using the Android WorkManager
 			{
 				GameThreadIsActive = FJavaWrapper::FindStaticMethod(Env, UEDownloadWorkerClass, "AndroidThunkJava_GameThreadIsActive",  "()V", bIsOptional);
-				CHECK_JNI_RESULT(GameThreadIsActive);
 			}
 
 			//find jmethodID for DownloadDescription methods
 			{
 				//Grab a bunch of necessary JNI methods we will need to create our DownloadDescriptions
 				CreateArrayStaticMethod = FJavaWrapper::FindStaticMethod(Env, DownloadDescriptionClass, "BuildDescriptionArray", "()Ljava/util/ArrayList;", bIsOptional);
-				CHECK_JNI_RESULT(CreateArrayStaticMethod);
 				
 				WriteDownloadDescriptionListToFileMethod = FJavaWrapper::FindStaticMethod(Env, DownloadDescriptionClass, "WriteDownloadDescriptionListToFile", "(Ljava/lang/String;Ljava/util/ArrayList;)Z", bIsOptional);
-				CHECK_JNI_RESULT(WriteDownloadDescriptionListToFileMethod);
 
 				CreateDownloadDescriptionFromJsonMethod = FJavaWrapper::FindStaticMethod(Env, DownloadDescriptionClass, "FromJSON", "(Ljava/lang/String;)Lcom/epicgames/unreal/download/datastructs/DownloadDescription;", bIsOptional);
-				CHECK_JNI_RESULT(CreateDownloadDescriptionFromJsonMethod);
 			}
 		}
 	}

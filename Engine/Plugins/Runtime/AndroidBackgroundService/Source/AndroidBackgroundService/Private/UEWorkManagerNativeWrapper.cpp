@@ -31,15 +31,12 @@
 #define CHECK_JNI_RESULT(Id)								\
 	if (Id == 0)											\
 	{														\
-		if (bIsOptional)									\
-		{													\
-			Env->ExceptionClear();							\
-		}													\
-		else												\
+		if (!bIsOptional)									\
 		{													\
 			Env->ExceptionDescribe();						\
 			checkf(Id != 0, TEXT("Failed to find " #Id));	\
 		}													\
+		Env->ExceptionClear();								\
 	}
 #endif // UE_BUILD_SHIPPING
 
@@ -374,19 +371,16 @@ void FUEWorkManagerNativeWrapper::SetWorkResultOnWorker(jobject Worker, FUEWorkM
 			if (Result == EAndroidBackgroundWorkResult::Success)
 			{
 				jmethodID WorkerMethod_SetWorkResult_Success = FJavaWrapper::FindMethod(Env, JavaWorkerClass, "SetWorkResult_Success", "()V", bIsOptional);
-				CHECK_JNI_RESULT(WorkerMethod_SetWorkResult_Success);
 				FJavaWrapper::CallVoidMethod(Env, Worker, WorkerMethod_SetWorkResult_Success);
 			}
 			else if (Result == EAndroidBackgroundWorkResult::Failure)
 			{
 				jmethodID WorkerMethod_SetWorkResult_Failure = FJavaWrapper::FindMethod(Env, JavaWorkerClass, "SetWorkResult_Failure", "()V", bIsOptional);
-				CHECK_JNI_RESULT(WorkerMethod_SetWorkResult_Failure);
 				FJavaWrapper::CallVoidMethod(Env, Worker, WorkerMethod_SetWorkResult_Failure);
 			}
 			else if (Result == EAndroidBackgroundWorkResult::Retry)
 			{
 				jmethodID WorkerMethod_SetWorkResult_Retry = FJavaWrapper::FindMethod(Env, JavaWorkerClass, "SetWorkResult_Retry", "()V", bIsOptional);
-				CHECK_JNI_RESULT(WorkerMethod_SetWorkResult_Retry);
 				FJavaWrapper::CallVoidMethod(Env, Worker, WorkerMethod_SetWorkResult_Retry);
 			}
 			else
@@ -409,7 +403,6 @@ FUEWorkManagerNativeWrapper::EAndroidBackgroundWorkResult FUEWorkManagerNativeWr
 
 		//Check if we have received a result. If not, we need to just return NotSet instead of checking for which result
 		jmethodID WorkerMethod_DidReceiveResult = FJavaWrapper::FindMethod(Env, JavaWorkerClass, "DidReceiveResult", "()Z", bIsOptional);
-		CHECK_JNI_RESULT(WorkerMethod_DidReceiveResult);
 		if (!FJavaWrapper::CallBooleanMethod(Env, Worker, WorkerMethod_DidReceiveResult))
 		{
 			return EAndroidBackgroundWorkResult::NotSet;
@@ -417,7 +410,6 @@ FUEWorkManagerNativeWrapper::EAndroidBackgroundWorkResult FUEWorkManagerNativeWr
 
 		//Check for Success
 		jmethodID WorkerMethod_DidWorkEndInSuccess = FJavaWrapper::FindMethod(Env, JavaWorkerClass, "DidWorkEndInSuccess", "()Z", bIsOptional);
-		CHECK_JNI_RESULT(WorkerMethod_DidWorkEndInSuccess);
 		if (FJavaWrapper::CallBooleanMethod(Env, Worker, WorkerMethod_DidWorkEndInSuccess))
 		{
 			return EAndroidBackgroundWorkResult::Success;
@@ -425,7 +417,6 @@ FUEWorkManagerNativeWrapper::EAndroidBackgroundWorkResult FUEWorkManagerNativeWr
 
 		//Check for Failure
 		jmethodID WorkerMethod_DidWorkEndInFailure = FJavaWrapper::FindMethod(Env, JavaWorkerClass, "DidWorkEndInFailure", "()Z", bIsOptional);
-		CHECK_JNI_RESULT(WorkerMethod_DidWorkEndInFailure);
 		if (FJavaWrapper::CallBooleanMethod(Env, Worker, WorkerMethod_DidWorkEndInFailure))
 		{
 			return EAndroidBackgroundWorkResult::Failure;
