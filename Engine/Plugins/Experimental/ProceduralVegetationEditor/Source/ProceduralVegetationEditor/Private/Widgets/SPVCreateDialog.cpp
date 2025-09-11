@@ -23,7 +23,7 @@ void SPVCreateDialog::Construct(const FArguments& InArgs)
 	TSharedRef<SVerticalBox> Container = SNew(SVerticalBox);
 
 	FName SampleTreesVirtualPath;
-	IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual("/ProceduralVegetationEditor/SampleTrees", SampleTreesVirtualPath);
+	IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual("/ProceduralVegetationEditor", SampleTreesVirtualPath);
 
 	const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
