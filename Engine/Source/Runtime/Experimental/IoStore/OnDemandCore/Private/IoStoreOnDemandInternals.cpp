@@ -2,8 +2,20 @@
 
 #include "IO/IoStoreOnDemandInternals.h"
 
+#include "Logging/StructuredLog.h"
+
 namespace UE::IoStore
 {
+
+////////////////////////////////////////////////////////////////////////////////
+void FOnDemandMountResult::LogResult()
+{
+	if (!Status.IsOk())
+	{
+		UE_CLOGFMT(Status.GetErrorCode() != EIoErrorCode::PendingHostGroup, LogIas, Error, "Failed to mount TOC for '{0}', reason '{1}'", MountId, Status);
+		UE_CLOGFMT(Status.GetErrorCode() == EIoErrorCode::PendingHostGroup, LogIas, Log, "Failed to mount TOC for '{0}', reason '{1}'", MountId, Status);
+	}
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandWeakContentHandle FOnDemandWeakContentHandle::FromUnsafeHandle(UPTRINT HandleId)
