@@ -129,6 +129,11 @@ void FVulkanContextCommon::FlushCommands(EVulkanFlushFlags FlushFlags)
 		FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(SyncPoint);
 	}
 
+	if (Device.UseMinimalSubmits())
+	{
+		FVulkanDynamicRHI::Get().KickSubmissionThread(true);
+	}
+
 	if (SubmissionEvent && !SubmissionEvent->IsComplete())
 	{
 		SCOPED_NAMED_EVENT_TEXT("Submission_Wait", FColor::Turquoise);

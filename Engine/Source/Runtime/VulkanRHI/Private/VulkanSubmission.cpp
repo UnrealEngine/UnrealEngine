@@ -17,6 +17,25 @@
 
 extern CORE_API bool GIsGPUCrashed;
 
+TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FVulkanSyncPoint::MemoryPool;
+
+
+void FVulkanSyncPoint::Wait() const
+{
+	checkf(GraphEvent, TEXT("This sync point was not created with a CPU event. Cannot wait for completion on the CPU."));
+
+	if (!GraphEvent->IsComplete())
+	{
+		// Block the calling thread until the graph event is signaled by the interrupt thread.
+		SCOPED_NAMED_EVENT_TEXT("SyncPoint_Wait", FColor::Turquoise);
+		FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(GraphEvent);
+	}
+
+	check(GraphEvent->IsComplete());
+}
+
+
+
 FVulkanPayload::~FVulkanPayload()
 {
 	for (FVulkanSemaphore* Semaphore : WaitSemaphores)
@@ -48,7 +67,6 @@ void FVulkanPayload::Merge(FVulkanPayload& OtherPayload)
 
 	SyncPoints.Append(MoveTemp(OtherPayload.SyncPoints));
 }
-
 
 
 class FVulkanThread final : private FRunnable
@@ -213,13 +231,13 @@ void FVulkanDynamicRHI::KickInterruptThread()
 	}
 }
 
-void FVulkanDynamicRHI::KickSubmissionThread()
+void FVulkanDynamicRHI::KickSubmissionThread(bool bForce)
 {
 	if (SubmissionThread)
 	{
 		SubmissionThread->Kick();
 	}
-	else
+	else if (bForce || !Device->UseMinimalSubmits())
 	{
 		FScopeLock Lock(&SubmissionCS);
 		while (ProcessSubmissionQueue()) {};
@@ -482,6 +500,12 @@ bool FVulkanDynamicRHI::ProcessInterruptQueue()
 	return bProgress;
 }
 
+void FVulkanDynamicRHI::ProcessInterruptQueueUntil(FVulkanSyncPointRef SyncPoint)
+{
+	checkf(SyncPoint.IsValid(), TEXT("Waiting on invalid sync point."));
+	ProcessInterruptQueueUntil(SyncPoint->GetGraphEvent());
+}
+
 void FVulkanDynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 {
 	if (InterruptThread)
@@ -493,6 +517,11 @@ void FVulkanDynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 	}
 	else if (GraphEvent)
 	{
+		if (Device->UseMinimalSubmits())
+		{
+			KickSubmissionThread(true);
+		}
+
 		// If we're waiting for an event, accumulate the idle time
 		UE::Stats::FThreadIdleStats::FScopeIdle IdleScope;
 
@@ -559,9 +588,9 @@ void FVulkanDynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, T
 	{
 		FVulkanPayload* Payload = new FVulkanPayload(Queue);
 
-		FVulkanSyncPointRef SyncPoint = CreateVulkanSyncPoint();
+		FVulkanSyncPointRef SyncPoint = FVulkanSyncPoint::Create(EVulkanSyncPointType::GPUAndCPU, TEXT("VulkanEndOfPipeTask"));
 		Payload->SyncPoints.Add(SyncPoint);
-		Prereqs.Add(SyncPoint);
+		Prereqs.Add(SyncPoint->GetGraphEvent());
 
 		if (ModifyPayloadCallback)
 		{
@@ -595,7 +624,7 @@ void FVulkanDynamicRHI::RHIBlockUntilGPUIdle()
 		Device->ForEachQueue([&EndOfQueueEvent, &Payloads](FVulkanQueue& Queue)
 		{
 			FVulkanPayload* Payload = new FVulkanPayload(Queue);
-			FVulkanSyncPointRef SyncPoint = CreateVulkanSyncPoint();
+			FVulkanSyncPointRef SyncPoint = FVulkanSyncPoint::Create(EVulkanSyncPointType::GPUAndCPU, TEXT("BlockUntilGPUIdle"));
 			Payload->SyncPoints.Add(SyncPoint);
 			Payloads->Add(Payload);
 
@@ -852,7 +881,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 
 	for (FVulkanSyncPointRef& SyncPoint : Payload->SyncPoints)
 	{
-		SyncPoint->DispatchSubsequents();
+		SyncPoint->GetGraphEvent()->DispatchSubsequents();
 	}
 	Payload->SyncPoints.Empty();
 }
@@ -896,7 +925,7 @@ void FVulkanDynamicRHI::RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunct
 	}
 
 	PendingPayloadsForSubmission.Enqueue(Payloads);
-	KickSubmissionThread();
+	KickSubmissionThread(bWaitForSubmission);
 
 	// Use this opportunity to pump the interrupt queue
 	ProcessInterruptQueueUntil(nullptr);

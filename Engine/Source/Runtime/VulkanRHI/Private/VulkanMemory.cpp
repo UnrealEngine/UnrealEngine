@@ -1981,7 +1981,7 @@ namespace VulkanRHI
 					}
 				}
 			}
-			AllocationSize = FMath::Max(Size, MemoryBucket.PageSize); // for allocations above max, which are forced to be seperate allocations
+			AllocationSize = FMath::Max(Size, MemoryBucket.PageSize); // for allocations above max, which are forced to be separate allocations
 		}
 		else
 		{
@@ -4299,6 +4299,10 @@ namespace VulkanRHI
 		VulkanRHI::vkDestroyBuffer(Device->GetHandle(), Buffer, VULKAN_CPU_ALLOCATOR);
 		Buffer = VK_NULL_HANDLE;
 		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
+	}
+
+	FStagingManager::FStagingManager()
+	{
 	}
 
 	FStagingManager::~FStagingManager()

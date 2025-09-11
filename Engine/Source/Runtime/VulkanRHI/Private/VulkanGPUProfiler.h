@@ -16,7 +16,7 @@ class FVulkanDevice;
 
 #if (RHI_NEW_GPU_PROFILER == 0)
 
-using FVulkanSyncPoint = FGraphEvent;
+class FVulkanSyncPoint;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
 class FVulkanGPUTiming : public FGPUTiming

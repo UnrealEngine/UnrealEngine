@@ -282,6 +282,40 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 	CommandBufferStorage.Reserve(NumCommandBuffers);
 	SubmitInfos.Reserve(NumPayloads);
 
+	if (Device.UseMinimalSubmits())
+	{
+		for (int32 PayloadIndex = Payloads.Num()-1; PayloadIndex >= 1; PayloadIndex--)
+		{
+			FVulkanPayload* PreviousPayload = Payloads[PayloadIndex - 1];
+			FVulkanPayload* CurrentPayload = Payloads[PayloadIndex];
+
+			// We can't merge if we have syncs or action that need to happen between the command buffers
+			if (CurrentPayload->WaitSemaphores.IsEmpty() && 
+				!CurrentPayload->PreExecuteCallback &&
+				PreviousPayload->SignalSemaphores.IsEmpty() &&
+				PreviousPayload->ReservedResourcesToCommit.IsEmpty() &&
+				!PreviousPayload->Timing.IsSet())
+			{
+				bool bMovableSyncs = true;
+				for (FVulkanSyncPointRef& SyncPoint : PreviousPayload->SyncPoints)
+				{
+					if (SyncPoint->GetType() != EVulkanSyncPointType::Context)
+					{
+						bMovableSyncs = false;
+						break;
+					}
+				}
+
+				if (!bMovableSyncs)
+				{
+					continue;
+				}
+
+				PreviousPayload->CommandBuffers.Append(MoveTemp(CurrentPayload->CommandBuffers));
+			}
+		}
+	}
+
 	const uint64 SubmitTime = FPlatformTime::Cycles64();
 
 	for (FVulkanPayload* Payload : Payloads)
@@ -451,6 +485,7 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 void FVulkanQueue::Submit(TArrayView<VkSubmitInfo> InSubmitInfos, FVulkanFence* Fence)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VulkanQueueSubmit);
+	SCOPED_NAMED_EVENT(VulkanQueueSubmit, FColor::Purple);
 
 	const VkFence FenceHandle = Fence ? Fence->GetHandle() : VK_NULL_HANDLE;
 	VERIFYVULKANRESULT(VulkanRHI::vkQueueSubmit(Queue, InSubmitInfos.Num(), InSubmitInfos.GetData(), FenceHandle));

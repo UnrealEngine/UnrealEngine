@@ -793,6 +793,11 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 {
 	check(CurrentImageIndex != -1);
 
+	if (Device.UseMinimalSubmits())
+	{
+		GVulkanRHI->KickSubmissionThread(true);
+	}
+
 	VkPresentInfoKHR Info;
 	ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
 	VkSemaphore Semaphore = VK_NULL_HANDLE;
@@ -845,6 +850,7 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_VulkanQueuePresent);
+		SCOPED_NAMED_EVENT(VulkanQueuePresent, FColor::Yellow);
 
 		VkResult PresentResult;
 		{
