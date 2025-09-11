@@ -96,6 +96,8 @@ public:
 		ServiceDescription,
 		Resync,
 		ContentSteering,
+		ClientDataReporting,
+		CMCDParameters,
 		Other
 	};
 
@@ -1235,6 +1237,68 @@ private:
 
 
 /**
+ * DASH-IF proposed CMCD reporting type
+ */
+class FDashMPD_CMCDParametersType : public IDashMPDElement
+{
+	typedef IDashMPDElement Super;
+public:
+	FDashMPD_CMCDParametersType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
+	{
+		Mode = TEXT("query");
+		// Add default value. It will be removed when the @includeInRequests attribute is encountered.
+		// This is valid even for the base UrlQueryInfo which _only_ applies to segments.
+		IncludeInRequests.Add(TEXT("segment"));
+	}
+	virtual ~FDashMPD_CMCDParametersType() = default;
+	EType GetElementType() const override
+	{ return EType::CMCDParameters; }
+
+	int32 GetVersion() const							{ return Version; }
+	const TArray<FString>& GetIncludeInRequests() const	{ return IncludeInRequests; }
+	const TArray<FString>& GetKeys() const				{ return Keys; }
+	const FString& GetMode() const						{ return Mode; }
+	const FString& GetContentID() const					{ return ContentID; }
+	const FString& GetSessionID() const					{ return SessionID; }
+	const FString& GetSchemeIdUri() const				{ return SchemeIdUri; }
+private:
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	// Attributes
+	TArray<FString> Keys;
+	TArray<FString> IncludeInRequests;
+	FString Mode;
+	FString SchemeIdUri;
+	FString ContentID;
+	FString SessionID;
+	int32 Version = 1;
+};
+
+class FDashMPD_ClientDataReportingType : public IDashMPDElement
+{
+	typedef IDashMPDElement Super;
+public:
+	FDashMPD_ClientDataReportingType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
+	{ }
+	virtual ~FDashMPD_ClientDataReportingType() = default;
+	EType GetElementType() const override
+	{ return EType::ClientDataReporting; }
+
+	const TArray<FString>& GetServiceLocations() const	{ return ServiceLocations; }
+	const TArray<FString>& GetAdaptationSets() const	{ return AdaptationSets; }
+
+	const TArray<TSharedPtrTS<FDashMPD_CMCDParametersType>>& GetCMCDParameters_Elements() const	{ return CMCDParameters_Elements; }
+private:
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	TArray<TSharedPtrTS<FDashMPD_CMCDParametersType>> CMCDParameters_Elements;
+	// Attributes
+	TArray<FString> ServiceLocations;
+	TArray<FString> AdaptationSets;
+};
+
+
+
+/**
  * K.4.2.1 - ServiceDescriptionType
  */
 class FDashMPD_ServiceDescriptionType : public IDashMPDElement
@@ -1247,11 +1311,13 @@ public:
 	EType GetElementType() const override
 	{ return EType::ServiceDescription; }
 
-	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetScopes() const						{ return Scopes; }
-	const TArray<TSharedPtrTS<FDashMPD_LatencyType>>& GetLatencies() const						{ return Latencies; }
-	const TArray<TSharedPtrTS<FDashMPD_PlaybackRateType>>& GetPlaybackRates() const				{ return PlaybackRates; }
-	const TArray<TSharedPtrTS<FDashMPD_OperatingQualityType>>& GetOperatingQualities() const	{ return OperatingQualities; }
-	const TArray<TSharedPtrTS<FDashMPD_OperatingBandwidthType>>& GetOperatingBandwidths() const	{ return OperatingBandwidths; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetScopes() const							{ return Scopes; }
+	const TArray<TSharedPtrTS<FDashMPD_LatencyType>>& GetLatencies() const							{ return Latencies; }
+	const TArray<TSharedPtrTS<FDashMPD_PlaybackRateType>>& GetPlaybackRates() const					{ return PlaybackRates; }
+	const TArray<TSharedPtrTS<FDashMPD_OperatingQualityType>>& GetOperatingQualities() const		{ return OperatingQualities; }
+	const TArray<TSharedPtrTS<FDashMPD_OperatingBandwidthType>>& GetOperatingBandwidths() const		{ return OperatingBandwidths; }
+	const TArray<TSharedPtrTS<FDashMPD_ContentSteeringType>>& GetContentSteerings() const			{ return ContentSteerings; }
+	const TArray<TSharedPtrTS<FDashMPD_ClientDataReportingType>>& GetClientDataReportings() const	{ return ClientDataReportings; }
 
 	uint32 GetID() const { return (uint32) ID; }
 
@@ -1265,6 +1331,8 @@ private:
 	TArray<TSharedPtrTS<FDashMPD_PlaybackRateType>> PlaybackRates;
 	TArray<TSharedPtrTS<FDashMPD_OperatingQualityType>> OperatingQualities;
 	TArray<TSharedPtrTS<FDashMPD_OperatingBandwidthType>> OperatingBandwidths;
+	TArray<TSharedPtrTS<FDashMPD_ContentSteeringType>> ContentSteerings;
+	TArray<TSharedPtrTS<FDashMPD_ClientDataReportingType>> ClientDataReportings;
 
 	// Attributes
 	uint64 ID = 0;

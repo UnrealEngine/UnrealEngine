@@ -59,8 +59,15 @@ struct FSegmentInformationCommon
 		ISO13818_1,
 		Matroska
 	};
+	struct FCMCDNextSegNumberTimes
+	{
+		int64 Number = -1;
+		int64 Time = -1;
+	};
 	FURL InitializationURL;
 	FURL MediaURL;
+	TArray<FURL> NextMediaURLS;
+	TArray<FCMCDNextSegNumberTimes> NextMediaCMCDNumberTimes;
 	FTimeValue ATO;
 	int64 Time = 0;								// Time value T in timescale units
 	int64 PTO = 0;								// PresentationTimeOffset
@@ -594,6 +601,7 @@ private:
 		bool bAbortedByABR = false;
 		bool bAllowEarlyEmitting = false;
 		bool bFillRemainingDuration = false;
+		bool bAddedCMCDQueryToMediaURL = false;
 
 		IPlayerSessionServices* PlayerSessionService = nullptr;
 		FReadBuffer ReadBuffer;

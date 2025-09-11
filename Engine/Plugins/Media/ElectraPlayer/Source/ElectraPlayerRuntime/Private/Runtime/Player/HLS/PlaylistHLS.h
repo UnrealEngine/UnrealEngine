@@ -480,6 +480,7 @@ struct FLoadRequestHLSPlaylist
 	int32 Attempt = 1;
 	bool bIsPrimaryPlaylist = false;
 	bool bIsPreStartSteering = false;
+	bool bAddedCMCDParameters = false;
 
 	FMediaPlaylistInformationHLS PlaylistInfo;
 

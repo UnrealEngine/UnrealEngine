@@ -2,6 +2,7 @@
 
 #include "PlayerCore.h"
 #include "PlayerRuntimeGlobal.h"
+#include "PlayerPlatform.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
@@ -126,6 +127,9 @@ namespace Electra
 			return false;
 		}
 #endif
+
+		// Dummy get the platform ID once so any potential statics are created right away.
+		Platform::GetPlatformID();
 		return true;
 	}
 
@@ -194,7 +198,7 @@ namespace Electra
 		const bool* bEventEnabled = EnabledAnalyticsEvents.Find(AnalyticsEventName);
 		return bEventEnabled && *bEventEnabled;
 	}
-	
+
 	class PendingTaskCounter
 	{
 	public:

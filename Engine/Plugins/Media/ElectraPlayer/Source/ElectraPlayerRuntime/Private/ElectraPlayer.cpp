@@ -3,6 +3,7 @@
 #include "ElectraPlayer.h"
 #include "ElectraPlayerPrivate.h"
 #include "Misc/Optional.h"
+#include "Misc/SecureHash.h"
 
 #include "MediaSamples.h"
 #include "MediaPlayerOptions.h"
@@ -12,6 +13,7 @@
 #include "Player/AdaptiveStreamingPlayer.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Utilities/Utilities.h"
+#include "Utilities/URLParser.h"
 #include "MediaSubtitleDecoderOutput.h"
 #include "MediaMetaDataDecoderOutput.h"
 #include "IElectraSubtitleSample.h"
@@ -41,6 +43,8 @@ DECLARE_CYCLE_STAT(TEXT("FElectraPlayer::QueryOptions"), STAT_ElectraPlayer_Elec
 namespace ElectraMediaOptions
 {
 	static const FName GetSafeMediaOptions(TEXT("GetSafeMediaOptions"));
+	static const FName ContentID(TEXT("content_id"));
+	static const FName ElectraCMCDConfig(TEXT("ElectraCMCDConfig"));
 	static const FName ElectraNoPreloading(TEXT("ElectraNoPreloading"));
 	static const FName PlaylistProperties(TEXT("playlist_properties"));
 	static const FName ElectraInitialBitrate(TEXT("ElectraInitialBitrate"));
@@ -60,7 +64,6 @@ namespace ElectraMediaOptions
 	static const FName ElectraGetLicenseKeyData(TEXT("ElectraGetLicenseKeyData"));
 	static const FName ElectraGetPlaystartPosFromSeekPositions(TEXT("ElectraGetPlaystartPosFromSeekPositions"));
 
-	static const FName OptionKeyParseTimecodeInfo(TEXT("parse_timecode_info"));
 
 
 	enum class EOptionType
@@ -466,6 +469,8 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	CloseInternal();
 	ClearToDefaultState();
 
+	FGuid SessionID = FGuid::NewGuid();
+
 	PlayerUniqueID = ++NextPlayerUniqueID;
 	MediaSamplesLock.Lock();
 	MediaSamples.Reset(new FMediaSamples);
@@ -534,6 +539,23 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	Electra::FParamDict PlayerOptions;
 	PlayerOptions.Set(Electra::OptionKeyOutputTexturePoolID, FVariantValue(OutputTexturePoolDecoderID));
 
+	// Set the session ID to be the same we will use for analytics here (see below)
+	PlayerOptions.Set(Electra::OptionKeySessionID, Electra::FVariantValue(SessionID.ToString(EGuidFormats::DigitsWithHyphensLower)));
+	// Ask for content ID. If none is provided we construct one from the URL.
+	FString ContentID = InOptions->GetMediaOption(ElectraMediaOptions::ContentID, FString());
+	if (ContentID.IsEmpty())
+	{
+		FString UrlToHash(InUrl.TrimStartAndEnd());
+		Electra::FURL_RFC3986 up;
+		if (up.Parse(UrlToHash))
+		{
+			UrlToHash = up.GetHost() + up.GetPath(false, false);
+		}
+		ContentID = FMD5::HashAnsiString(*UrlToHash);
+	}
+	// Set the content ID.
+	PlayerOptions.Set(Electra::OptionKeyContentID, Electra::FVariantValue(ContentID));
+
 	for(auto &CodecOption : ElectraMediaOptions::CodecOptions)
 	{
 		FString Value = InOptions->GetMediaOption(CodecOption, FString());
@@ -546,25 +568,31 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	FString PlaylistProperties = InOptions->GetMediaOption(ElectraMediaOptions::PlaylistProperties, FString());
 	if (PlaylistProperties.Len())
 	{
-		PlayerOptions.Set(ElectraMediaOptions::PlaylistProperties, Electra::FVariantValue(PlaylistProperties));
+		PlayerOptions.Set(Electra::OptionKeyPlaylistProperties, Electra::FVariantValue(PlaylistProperties));
+	}
+	// CMCD configuration
+	FString CMCDConfiguration = InOptions->GetMediaOption(ElectraMediaOptions::ElectraCMCDConfig, FString());
+	if (CMCDConfiguration.Len())
+	{
+		PlayerOptions.Set(Electra::OptionKeyCMCDConfiguration, Electra::FVariantValue(CMCDConfiguration));
 	}
 	// Timecode parsing?
 	if (InPlayerOptions && InPlayerOptions->InternalCustomOptions.Find(MediaPlayerOptionValues::ParseTimecodeInfo()))
 	{
-		PlayerOptions.Set(ElectraMediaOptions::OptionKeyParseTimecodeInfo, FVariantValue());
+		PlayerOptions.Set(Electra::OptionKeyParseTimecodeInfo, FVariantValue());
 	}
 
 	// Check for one-time initialization options that can't be changed during playback.
 	int64 InitialStreamBitrate = InOptions->GetMediaOption(ElectraMediaOptions::ElectraInitialBitrate, (int64)-1);
 	if (InitialStreamBitrate > 0)
 	{
-		PlayerOptions.Set(TEXT("initial_bitrate"), Electra::FVariantValue(InitialStreamBitrate));
+		PlayerOptions.Set(Electra::OptionKeyInitialBitrate, Electra::FVariantValue(InitialStreamBitrate));
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Using initial bitrate of %d bits/second"), PlayerUniqueID, (int32)InitialStreamBitrate);
 	}
 	FString MediaMimeType = InOptions->GetMediaOption(ElectraMediaOptions::Mimetype, FString());
 	if (MediaMimeType.Len())
 	{
-		PlayerOptions.Set(TEXT("mime_type"), Electra::FVariantValue(MediaMimeType));
+		PlayerOptions.Set(Electra::OptionKeyMimeType, Electra::FVariantValue(MediaMimeType));
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Setting media mime type to \"%s\""), PlayerUniqueID, *MediaMimeType);
 	}
 	int64 MaxVerticalHeight = InOptions->GetMediaOption(ElectraMediaOptions::MaxElectraVerticalResolution, (int64)-1);
@@ -582,7 +610,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	double LiveEdgeDistanceForNormalPresentation = InOptions->GetMediaOption(ElectraMediaOptions::ElectraLivePresentationOffset, (double)-1.0);
 	if (LiveEdgeDistanceForNormalPresentation > 0.0)
 	{
-		PlayerOptions.Set(TEXT("seekable_range_live_end_offset"), Electra::FVariantValue(Electra::FTimeValue().SetFromSeconds(LiveEdgeDistanceForNormalPresentation)));
+		PlayerOptions.Set(Electra::OptionKeyLiveSeekableEndOffset, Electra::FVariantValue(Electra::FTimeValue().SetFromSeconds(LiveEdgeDistanceForNormalPresentation)));
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Setting distance to live edge for normal presentations to %.3f seconds"), PlayerUniqueID, LiveEdgeDistanceForNormalPresentation);
 	}
 	double LiveEdgeDistanceForAudioOnlyPresentation = InOptions->GetMediaOption(ElectraMediaOptions::ElectraLiveAudioPresentationOffset, (double)-1.0);
@@ -600,7 +628,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	bool bThrowErrorWhenRebuffering = InOptions->GetMediaOption(ElectraMediaOptions::ElectraThrowErrorWhenRebuffering, (bool)false);
 	if (bThrowErrorWhenRebuffering)
 	{
-		PlayerOptions.Set(TEXT("throw_error_when_rebuffering"), Electra::FVariantValue(bThrowErrorWhenRebuffering));
+		PlayerOptions.Set(Electra::OptionThrowErrorWhenRebuffering, Electra::FVariantValue(bThrowErrorWhenRebuffering));
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Throw playback error when rebuffering"), PlayerUniqueID);
 	}
 	FString CDNHTTPStatusDenyStream = InOptions->GetMediaOption(ElectraMediaOptions::ElectraGetDenyStreamCode, FString());
@@ -619,7 +647,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	// Certain optimization settings apply for dedicated environments.
 	if (Environment == MediaPlayerOptionValues::Environment_Preview() || Environment == MediaPlayerOptionValues::Environment_Sequencer())
 	{
-		PlayerOptions.Set(TEXT("worker_threads"), Electra::FVariantValue(FString(TEXT("worker"))));
+		PlayerOptions.Set(Electra::OptionKeyWorkerThreads, Electra::FVariantValue(FString(TEXT("worker"))));
 	}
 
 	// Check for options that can be changed during playback and apply them at startup already.
@@ -643,7 +671,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	QueuedAnalyticEvents.Empty();
 	NumQueuedAnalyticEvents = 0;
 	// Create a guid string for the analytics. We do this here and not in the constructor in case the same instance is used over again.
-	AnalyticsInstanceGuid = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	AnalyticsInstanceGuid = SessionID.ToString(EGuidFormats::Digits);
 	UpdateAnalyticsCustomValues();
 	// Start statistics with a clean slate.
 	Statistics.Reset();

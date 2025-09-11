@@ -6,6 +6,12 @@
 
 namespace Electra
 {
+	//! (FString) An ID uniquely identifying the content. Must not exceed 64 characters.
+	const FName OptionKeyContentID(TEXT("content_id"));
+
+	//! (FString) A session ID, in UUID format. Limited to 64 characters if not UUID format.
+	const FName OptionKeySessionID(TEXT("session_id"));
+
 	//! (int64) ID of the platform specific output texture pool registered with the decoder platform resources.
 	const FName OptionKeyOutputTexturePoolID(TEXT("output_texturepool_id"));
 
@@ -55,6 +61,8 @@ namespace Electra
 	const FName OptionKeyParseTimecodeInfo(TEXT("parse_timecode_info"));
 
 	const FName OptionKeyPlaylistProperties(TEXT("playlist_properties"));
+
+	const FName OptionKeyCMCDConfiguration(TEXT("cmcd_configuration"));
 } // namespace Electra
 
 
