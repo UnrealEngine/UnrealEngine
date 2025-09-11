@@ -8,7 +8,7 @@
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
 
-TArray<FVector3f> FMegaPlantPointDebugVisualization::GetPivotPositions(const FManagedArrayCollection& InCollection)
+TArray<FVector3f> FPVPointDebugVisualization::GetPivotPositions(const FManagedArrayCollection& InCollection)
 {
 	const PV::Facades::FPointFacade PointFacade(InCollection);
 	const TManagedArray<FVector3f>& PointPositions = PointFacade.GetPositions();
@@ -24,7 +24,7 @@ TArray<FVector3f> FMegaPlantPointDebugVisualization::GetPivotPositions(const FMa
 	return Positions;
 }
 
-void FMegaPlantPointDebugVisualization::GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale)
+void FPVPointDebugVisualization::GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale)
 {
 	const PV::Facades::FPointFacade PointFacade(InCollection);
 
@@ -32,7 +32,7 @@ void FMegaPlantPointDebugVisualization::GetPivot(const FManagedArrayCollection& 
 	OutScale = PointFacade.GetPointScale(InIndex);
 }
 
-TArray<FVector3f> FMegaPlantFoliageDebugVisualization::GetPivotPositions(const FManagedArrayCollection& InCollection)
+TArray<FVector3f> FPVFoliageDebugVisualization::GetPivotPositions(const FManagedArrayCollection& InCollection)
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
 	const TManagedArray<FVector3f>& PointPositions =  FoliageFacade.GetPivotPositions();
@@ -49,7 +49,7 @@ TArray<FVector3f> FMegaPlantFoliageDebugVisualization::GetPivotPositions(const F
 
 }
 
-void FMegaPlantFoliageDebugVisualization::GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale)
+void FPVFoliageDebugVisualization::GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale)
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
 	const PV::Facades::FBranchFacade BranchFacade(InCollection);
@@ -70,7 +70,7 @@ void FMegaPlantFoliageDebugVisualization::GetPivot(const FManagedArrayCollection
 	}
 }
 
-TArray<FVector3f> FMegaPlantBranchDebugVisualization::GetPivotPositions(const FManagedArrayCollection& InCollection)
+TArray<FVector3f> FPVBranchDebugVisualization::GetPivotPositions(const FManagedArrayCollection& InCollection)
 {
 	const PV::Facades::FBranchFacade BranchFacade(InCollection);
 	const PV::Facades::FPointFacade PointFacade(InCollection);
@@ -90,7 +90,7 @@ TArray<FVector3f> FMegaPlantBranchDebugVisualization::GetPivotPositions(const FM
 	return Positions;
 }
 
-void FMegaPlantBranchDebugVisualization::GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale)
+void FPVBranchDebugVisualization::GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale)
 {
 	const PV::Facades::FBranchFacade BranchFacade(InCollection);
 	const PV::Facades::FPointFacade PointFacade(InCollection);

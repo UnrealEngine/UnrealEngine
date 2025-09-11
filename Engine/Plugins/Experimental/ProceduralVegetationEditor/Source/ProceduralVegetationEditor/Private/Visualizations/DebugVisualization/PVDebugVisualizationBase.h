@@ -47,6 +47,6 @@ protected:
 };
 typedef TSharedPtr<FPVDebugVisualizationBase> FPVDebugVisualizationPtr;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogMegaPlantDebugVisualization, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogPVDebugVisualization, Log, All);
 
 #endif

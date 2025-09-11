@@ -375,17 +375,17 @@ namespace PV
 		return true;
 	}
 
-	static bool LoadMegaSeedJsonToCollection(FManagedArrayCollection& Collection, const FString& FilePath, FString& OutErrorMessage)
+	static bool LoadMegaPlantsJsonToCollection(FManagedArrayCollection& Collection, const FString& FilePath, FString& OutErrorMessage)
 	{
-		FString MegaSeedData;
-		if (!FFileHelper::LoadFileToString(MegaSeedData, *FilePath))
+		FString MegaPlantsData;
+		if (!FFileHelper::LoadFileToString(MegaPlantsData, *FilePath))
 		{
 			OutErrorMessage = TEXT("Failed to open skeleton file");
 			return false;
 		}
 
 		TSharedPtr<FJsonObject> LoadedData = MakeShareable(new FJsonObject);
-		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(MegaSeedData), LoadedData))
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(MegaPlantsData), LoadedData))
 		{
 			OutErrorMessage = TEXT("Failed to deserialize JSON file for skeleton");
 			return false;

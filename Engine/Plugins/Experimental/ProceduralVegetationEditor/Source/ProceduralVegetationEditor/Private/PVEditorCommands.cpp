@@ -3,12 +3,12 @@
 #include "PVEditorCommands.h"
 #include "Styling/AppStyle.h"
 
-#define LOCTEXT_NAMESPACE "PVPCGEditorCommands"
+#define LOCTEXT_NAMESPACE "PVEditorCommands"
 
 FPVEditorCommands::FPVEditorCommands()
 	: TCommands<FPVEditorCommands>(
 		"PVPCGEditor",
-		NSLOCTEXT("Contexts", "PVPCGEditor", "Procedural Vegetation Editor"),
+		LOCTEXT("ContextDesc", "Procedural Vegetation Editor"),
 		NAME_None,
 		FAppStyle::GetAppStyleSetName())
 {

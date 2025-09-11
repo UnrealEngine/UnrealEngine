@@ -11,28 +11,28 @@
 
 struct FManagedArrayCollection;
 
-class FMegaPlantPointDebugVisualization final : public FPVDebugVisualizationBase
+class FPVPointDebugVisualization final : public FPVDebugVisualizationBase
 {
 public:
-	FMegaPlantPointDebugVisualization(){};
+	FPVPointDebugVisualization(){};
 protected:
 	virtual TArray<FVector3f> GetPivotPositions(const FManagedArrayCollection& InCollection) override;
 	virtual void GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale) override;
 };
 
-class FMegaPlantFoliageDebugVisualization final : public FPVDebugVisualizationBase
+class FPVFoliageDebugVisualization final : public FPVDebugVisualizationBase
 {
 public:
-	FMegaPlantFoliageDebugVisualization(){};
+	FPVFoliageDebugVisualization(){};
 protected:
 	virtual TArray<FVector3f> GetPivotPositions(const FManagedArrayCollection& InCollection) override;
 	virtual void GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale) override;
 };
 
-class FMegaPlantBranchDebugVisualization final : public FPVDebugVisualizationBase
+class FPVBranchDebugVisualization final : public FPVDebugVisualizationBase
 {
 public:
-	FMegaPlantBranchDebugVisualization(){};
+	FPVBranchDebugVisualization(){};
 protected:
 	virtual TArray<FVector3f> GetPivotPositions(const FManagedArrayCollection& InCollection) override;
 	virtual void GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale) override;

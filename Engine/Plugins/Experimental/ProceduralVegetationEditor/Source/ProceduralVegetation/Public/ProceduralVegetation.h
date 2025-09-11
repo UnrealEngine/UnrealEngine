@@ -5,7 +5,7 @@
 #include "PCGGraph.h"
 #include "ProceduralVegetation.generated.h"
 
-class UMegaSeedDataAsset;
+class UProceduralVegetationPreset;
 
 UCLASS(MinimalAPI)
 class UProceduralVegetationGraph : public UPCGGraph
@@ -42,6 +42,6 @@ public:
 	void CreateGraph(const UProceduralVegetationGraph* InGraph = nullptr);
 
 #if WITH_EDITOR
-	void CreateGraphFromMegaSeed(const TObjectPtr<UMegaSeedDataAsset> MegaSeedAsset);
+	void CreateGraphFromPreset(const TObjectPtr<UProceduralVegetationPreset> InPreset);
 #endif
 };
