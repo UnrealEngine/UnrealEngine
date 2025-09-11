@@ -588,8 +588,10 @@ void CollectDeferredDecalPassPSOInitializers(
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
 	{
 		// subpass info set during the submission of the draws in a mobile renderer
-		GraphicsPSOInit.SubpassIndex = 1; // all decals use second sub-pass on mobile
 		GraphicsPSOInit.SubpassHint = GetSubpassHint(SceneTexturesConfig.ShaderPlatform, SceneTexturesConfig.bIsUsingGBuffers, SceneTexturesConfig.bRequireMultiView, SceneTexturesConfig.NumSamples);
+		// all decals use second sub-pass on mobile
+		GraphicsPSOInit.SubpassIndex = (GraphicsPSOInit.SubpassHint != ESubpassHint::None) ? 1 : 0;
+		
 	}
 		
 	const auto AddDeferredDecalPSO = [&](bool bInsideDecal,	bool bReverseHanded, bool bReverseCulling, bool bDecalUsesStencil)

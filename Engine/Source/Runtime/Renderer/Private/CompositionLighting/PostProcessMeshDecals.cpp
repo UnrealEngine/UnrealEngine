@@ -399,8 +399,9 @@ void FMeshDecalMeshProcessor::CollectDeferredDecalMeshPSOInitializers(
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
 	{
 		// subpass info set during the submission of the draws in a mobile renderer
-		SubpassIndex = 1; // all decals use second sub-pass on mobile
 		SubpassHint = GetSubpassHint(SceneTexturesConfig.ShaderPlatform, SceneTexturesConfig.bIsUsingGBuffers, SceneTexturesConfig.bRequireMultiView, SceneTexturesConfig.NumSamples);
+		// all decals use second sub-pass on mobile
+		SubpassIndex = (SubpassHint != ESubpassHint::None) ? 1 : 0;
 	}
 
 	AddGraphicsPipelineStateInitializer(
