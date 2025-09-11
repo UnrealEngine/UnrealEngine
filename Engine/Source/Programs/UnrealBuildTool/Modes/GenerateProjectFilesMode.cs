@@ -245,7 +245,7 @@ namespace UnrealBuildTool
 						break;
 #endif
 					default:
-						throw new BuildException("Unhandled project file type '{0}", ProjectFileFormat);
+						throw new BuildException("Unhandled project file type '{0}'", ProjectFileFormat);
 				}
 				// remember if we only wanted a single target (similar to -game -project, except usable with progarms without uprojects)
 				Generator.SingleTargetName = SingleTargetName;

@@ -910,6 +910,11 @@ namespace UnrealBuildTool
 					Format = ProjectFileFormat.VisualStudio2022;
 					return true;
 				}
+				else if (PreferredAccessor == "visualstudio2026")
+				{
+					Format = ProjectFileFormat.VisualStudio2026;
+					return true;
+				}
 			}
 
 			Format = ProjectFileFormat.VisualStudio;

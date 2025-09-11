@@ -292,7 +292,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "Compiler")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-2022", Value = nameof(WindowsCompiler.VisualStudio2022))]
-		[CommandLine("-2026", Value = nameof(WindowsCompiler.VisualStudio2022))]
+		[CommandLine("-2026", Value = nameof(WindowsCompiler.VisualStudio2026))]
 		[CommandLine("-Compiler=")]
 		public WindowsCompiler Compiler { get; set; } = WindowsCompiler.Default;
 
