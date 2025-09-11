@@ -3,12 +3,14 @@
 #pragma once 
 
 #include "DataflowCollectionAddScalarVertexPropertyNode.h"
+
 #include "DataflowPrimitiveNode.h"
 #include "DataflowSkeletalMeshNodes.h"
+#include "Dataflow/DataflowCollectionAttributeKeyNodes.h"
 #include "Dataflow/DataflowNode.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Dataflow/DataflowCollectionAttributeKeyNodes.h"
+#include "GPUSkinPublicDefs.h"
 
 #include "DataflowCollectionEditSkinWeightsNode.generated.h"
 
@@ -25,6 +27,49 @@ struct FDataflowSkinWeightData
 
 	UPROPERTY()
 	TArray<int32> BoneIndices;
+};
+
+/**
+* FDataflowSkinWeightData is a replacement for FDataflowSkinWeightData in FDataflowCollectionEditSkinWeightsNode
+* This allow storing all the data linearly and enable bulk serialization for speed
+* This solve the problem when we have million vertices meshes that was causing the serialization of the node to take a very long time
+* this is now an order of magnitude faster that using FDataflowSkinWeightData
+*/
+USTRUCT()
+struct FDataflowVertexSkinWeightData 
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr const int32 MaxNumInflences = MAX_TOTAL_INFLUENCES;
+
+	int32 Num() const;
+	void SetNum(int32 VertexNum);
+	void Reset();
+
+	void FromArrays(int32 VertexIndex, const TArray<int32>& InIndices, const TArray<float>& InWeights);
+	void ToArrays(int32 VertexIndex, TArray<int32>& OutIndices, TArray<float>& OutWeights) const;
+
+	bool Serialize(FArchive& Ar);
+
+	friend FArchive& operator<<(FArchive& Ar, FDataflowVertexSkinWeightData& Data);
+
+private:
+	TArray<int16> Bones;
+
+	TArray<float> Weights;
+
+	int32 ArrayNum = 0;
+};
+
+template<>
+struct TStructOpsTypeTraits<FDataflowVertexSkinWeightData> : public TStructOpsTypeTraitsBase2<FDataflowVertexSkinWeightData>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 
 /** Edit skin weights vertex properties. */
@@ -70,8 +115,11 @@ public:
 	bool bCompressSkinWeights = false;
 
 	/** List of skin weights */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use VertexSkinWeights instead"))
+	TArray<FDataflowSkinWeightData> SkinWeights_DEPRECATED;
+
 	UPROPERTY()
-	TArray<FDataflowSkinWeightData> SkinWeights;
+	FDataflowVertexSkinWeightData VertexSkinWeights;
 	
 	/** 
 	* Hash of the ref skeleton the stored skin weight are based on 
@@ -135,6 +183,8 @@ private:
 		const FDebugDrawParameters& DebugDrawParameters) const override;
 #endif
 	//~ End FDataflowPrimitiveNode interface
+
+	virtual void PostSerialize(const FArchive& Ar) override;
 
 	int32 ComputeInputRefSkeletonHashFromInput(UE::Dataflow::FContext& Context) const;
 
