@@ -32,7 +32,7 @@ namespace Convert
 
 	struct FNodeNameAndUid
 	{
-		// todo: currently replicates FBX SDK's behavior to name root node "RootNode".
+		// #ufbx_todo: currently replicates FBX SDK's behavior to name root node "RootNode".
 		//		But the root node doesn't have actual name, in fact. Also it might be better to name this node after the file name?
 		FNodeNameAndUid(FUfbxParser& Parser, UInterchangeSceneNode* ParentSceneNode, const ufbx_node& Node);
 
@@ -63,6 +63,16 @@ namespace Convert
 	inline FQuat ConvertQuat(const ufbx_quat& Q)
 	{
 		return FQuat(Q.x, Q.y, Q.z, Q.w);
+	}
+
+	inline FLinearColor ConvertColor(const ufbx_vec4& Color) 
+	{
+		// FBX colors are sRGB
+		FVector4d ConvertedColor = Convert::ConvertVec4(Color
+			).ComponentMax(FVector4d::Zero()
+			).ComponentMin(FVector4d::One())
+			*255.f;
+		return FLinearColor(FColor{uint8(ConvertedColor.X), uint8(ConvertedColor.Y), uint8(ConvertedColor.Z), uint8(ConvertedColor.W)});
 	}
 
 	inline FTransform ConvertTransform(const ufbx_transform& InTransform)
