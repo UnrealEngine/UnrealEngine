@@ -7,7 +7,6 @@
 #include "GameFeatureData.h"
 #include "GameplayTagsManager.h"
 #include "Engine/AssetManager.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "IPlatformFilePak.h"
 #include "InstallBundleUtils.h"
 #include "BundlePrereqCombinedStatusHelper.h"
@@ -54,8 +53,6 @@
 #include "PluginUtils.h"
 #include "Misc/App.h"
 #endif //if WITH_EDITOR
-
-LLM_DEFINE_TAG(GFP, TEXT("GameFeatures"), TEXT("UObject"));
 
 namespace UE::GameFeatures
 {
@@ -1678,7 +1675,6 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		}
 		else
 		{
-			EnsureAllowAsyncLoading();
 			PendingBundleDownloads = MoveTemp(RequestInfo.BundlesEnqueued);
 			IInstallBundleManager::InstallBundleCompleteDelegate.AddRaw(this, &FGameFeaturePluginState_Downloading::OnInstallBundleCompleted);
 			IInstallBundleManager::PausedBundleDelegate.AddRaw(this, &FGameFeaturePluginState_Downloading::OnInstallBundlePaused);
@@ -1900,10 +1896,10 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		}
 
 		UGameFeaturesSubsystem::Get().OnGameFeatureDownloading(StateProperties.PluginName, StateProperties.PluginIdentifier);
+		EnsureAllowAsyncLoading();
 
 		if (!bAllUpToDate && InstallBundles.Num() > 1)
 		{
-			EnsureAllowAsyncLoading();
 			GotContentStateHandle = BundleManager->GetContentState(InstallBundles, EInstallBundleGetContentStateFlags::None, bAddDependencies,
 				FInstallBundleGetContentStateDelegate::CreateRaw(this, &FGameFeaturePluginState_Downloading::OnGotContentState));
 		}
@@ -3395,7 +3391,6 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 	virtual void EndState() override
 	{
 		GameFeatureDataHandle = nullptr;
-		GameFeatureDataPaths.Empty();
 	}
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
@@ -4050,8 +4045,6 @@ UGameFeaturePluginStateMachine::UGameFeaturePluginStateMachine(const FObjectInit
 
 void UGameFeaturePluginStateMachine::InitStateMachine(FGameFeaturePluginIdentifier InPluginIdentifier, const FGameFeatureProtocolOptions& InProtocolOptions)
 {
-	LLM_SCOPE_BYTAG(GFP);
-
 	check(GetCurrentState() == EGameFeaturePluginState::Uninitialized);
 	CurrentStateInfo.State = EGameFeaturePluginState::UnknownStatus;
 	StateProperties = FGameFeaturePluginStateMachineProperties(
@@ -4072,8 +4065,6 @@ void UGameFeaturePluginStateMachine::InitStateMachine(FGameFeaturePluginIdentifi
 
 bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange InDestination, FGameFeatureStateTransitionComplete OnFeatureStateTransitionComplete, FDelegateHandle* OutCallbackHandle /*= nullptr*/)
 {
-	LLM_SCOPE_BYTAG(GFP);
-
 	check(IsValidDestinationState(InDestination.MinState));
 	check(IsValidDestinationState(InDestination.MaxState));
 
@@ -4208,8 +4199,6 @@ bool UGameFeaturePluginStateMachine::TryCancel(FGameFeatureStateTransitionCancel
 		return false;
 	}
 
-	LLM_SCOPE_BYTAG(GFP);
-
 	StateProperties.bTryCancel = true;
 	FDelegateHandle CallbackHandle = StateProperties.OnTransitionCanceled.Add(MoveTemp(OnFeatureStateTransitionCanceled));
 	if(OutCallbackHandle)
@@ -4231,8 +4220,6 @@ UE::GameFeatures::FResult UGameFeaturePluginStateMachine::TryUpdatePluginProtoco
 	{
 		return MakeValue();
 	}
-
-	LLM_SCOPE_BYTAG(GFP);
 
 	const EGameFeaturePluginState CurrentState = GetCurrentState();
 	UE::GameFeatures::FResult Result = AllStates[CurrentState]->TryUpdateProtocolOptions(InOptions);
@@ -4458,8 +4445,6 @@ UE_TRACE_EVENT_END()
 
 void UGameFeaturePluginStateMachine::UpdateStateMachine()
 {
-	LLM_SCOPE_BYTAG(GFP);
-
 	const EGameFeaturePluginState InitialState = GetCurrentState();
 	EGameFeaturePluginState CurrentState = InitialState;
 	if (bInUpdateStateMachine)
