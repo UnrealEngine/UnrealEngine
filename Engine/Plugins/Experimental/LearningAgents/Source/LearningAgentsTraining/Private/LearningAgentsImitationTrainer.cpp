@@ -37,6 +37,11 @@ TSharedRef<FJsonObject> FLearningAgentsImitationTrainerTrainingSettings::AsJsonC
 	ConfigObject->SetNumberField(TEXT("Seed"), RandomSeed);
 	ConfigObject->SetBoolField(TEXT("SaveSnapshots"), bSaveSnapshots);
 	ConfigObject->SetNumberField(TEXT("IterationsPerSnapshot"), IterationsPerSnapshot);
+	// Eval
+	ConfigObject->SetBoolField(TEXT("RunEvaluation"), bRunEvaluation);
+	ConfigObject->SetNumberField(TEXT("TrainEvalDatasetSplit"), TrainEvalDatasetSplit);
+	ConfigObject->SetNumberField(TEXT("EvaluationFrequency"), EvaluationFrequency);
+	ConfigObject->SetNumberField(TEXT("BatchCountPerEvaluation"), BatchCountPerEvaluation);
 
 	return ConfigObject;
 }
