@@ -47,6 +47,9 @@ struct VTask : VValueObject
 	};
 	EPhase Phase{EPhase::Active};
 
+	// The task group associated with this task.
+	TWriteBarrier<VTaskGroup> TaskGroup;
+
 	// To be run on resume or unwind. May point back to the resumer.
 	TWriteBarrier<VTaskNativeHook> NativeDefer;
 
@@ -88,6 +91,9 @@ struct VTask : VValueObject
 		}
 		return Result;
 	}
+
+	COREUOBJECT_API void AddToTaskGroup(FAllocationContext Context);
+	COREUOBJECT_API bool RemoveFromTaskGroup(FAllocationContext Context);
 
 	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
 	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
