@@ -207,8 +207,7 @@ static void MountUrl(const TArray<FString>& Args)
 		},
 		[](FOnDemandMountResult MountResult)
 		{
-			UE_CLOG(!MountResult.Status.IsOk(), LogIas, Error,
-				TEXT("Failed to mount TOC for '%s', reason '%s'"), *MountResult.MountId, *MountResult.Status.ToString());
+			MountResult.LogResult();
 		});
 }
 
@@ -299,8 +298,7 @@ static void MountFile(const TArray<FString>& Args)
 			MoveTemp(MountArgs),
 			[](FOnDemandMountResult MountResult)
 			{
-				UE_CLOG(!MountResult.Status.IsOk(), LogIas, Error,
-					TEXT("Failed to mount TOC for '%s', reason '%s'"), *MountResult.MountId, *MountResult.Status.ToString());
+				MountResult.LogResult();
 			});
 	}
 }

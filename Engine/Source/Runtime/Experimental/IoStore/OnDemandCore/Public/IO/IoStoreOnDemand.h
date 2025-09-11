@@ -197,6 +197,14 @@ struct FOnDemandMountResult
 	FIoStatus Status;
 	/** Duration in seconds. */
 	double DurationInSeconds = 0.0;
+
+	/** 
+	 * Prints the result to the log.
+	 * If the result was a success then nothing will be logged.
+	 * If the mount failed on EIoErrorCode::PendingHostGroup then the result will be printed with 'log' verbosity.
+	 * All other results will be printed with 'error' verbosity.
+	 */
+	UE_API void LogResult();
 };
 
 /** Mount completion callback. */
