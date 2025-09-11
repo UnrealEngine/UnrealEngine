@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 				}
 				catch { }
 			}
-			return Result.ToArray();
+			return [.. Result];
 		}
 
 		/// <summary>
@@ -193,7 +193,7 @@ namespace UnrealBuildTool
 					Result.Add(Info);
 				}
 			}
-			return Result.ToArray();
+			return [.. Result];
 		}
 
 		/// <summary>
@@ -220,7 +220,7 @@ namespace UnrealBuildTool
 				}
 			}
 			catch { }
-			return Modules.ToArray();
+			return [.. Modules];
 		}
 
 		/// <summary>
@@ -324,7 +324,7 @@ namespace UnrealBuildTool
 				Proc.WaitForExit();
 			}
 			catch { }
-			return Result.ToArray();
+			return [.. Result];
 		}
 
 		/// <summary>
@@ -359,7 +359,7 @@ namespace UnrealBuildTool
 				ProcessVMMapOutput(Proc, Modules);
 			}
 			catch { }
-			return Modules.ToArray();
+			return [.. Modules];
 		}
 		private void ProcessVMMapOutput(Process Proc, HashSet<string> Modules)
 		{
@@ -383,7 +383,6 @@ namespace UnrealBuildTool
 		internal override IEnumerable<ProjectFileFormat> GetDefaultProjectFileFormats()
 		{
 			yield return ProjectFileFormat.XCode;
-			yield return ProjectFileFormat.VisualStudioMac;
 #if __VPROJECT_AVAILABLE__
 			yield return ProjectFileFormat.VProject;
 #endif
@@ -408,7 +407,7 @@ namespace UnrealBuildTool
 		public override ProcessInfo[] GetProcesses()
 		{
 			// @TODO: Implement for Linux
-			return new List<ProcessInfo>().ToArray();
+			return [];
 		}
 
 		/// <summary>
@@ -421,7 +420,7 @@ namespace UnrealBuildTool
 		public override string[] GetProcessModules(int PID, string Filename)
 		{
 			// @TODO: Implement for Linux
-			return new List<string>().ToArray();
+			return [];
 		}
 
 		internal override IEnumerable<ProjectFileFormat> GetDefaultProjectFileFormats()

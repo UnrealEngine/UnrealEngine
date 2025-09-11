@@ -431,6 +431,11 @@ namespace UnrealBuildTool
 					Format = VCProjectFileFormat.VisualStudio2022;
 					break;
 				}
+				else if (Installation.Compiler == WindowsCompiler.VisualStudio2026)
+				{
+					Format = VCProjectFileFormat.VisualStudio2026;
+					break;
+				}
 			}
 
 			return Format;

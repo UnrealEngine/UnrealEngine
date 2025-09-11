@@ -117,7 +117,9 @@ static void OnModuleCompileStarted(bool bIsAsyncCompile)
 
 int32 GetVisualStudioVersionForCompiler()
 {
-#if _MSC_VER >= 1930
+#if _MSC_VER >= 1950
+	return 18; // Visual Studio 2026
+#elif _MSC_VER >= 1930
 	return 17; // Visual Studio 2022
 #elif defined(__clang__)
 	return 0;

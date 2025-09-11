@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -8,8 +10,6 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Text;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -146,6 +146,11 @@ namespace UnrealBuildTool
 		/// Visual Studio 2022 (Visual C++ 17.0)
 		/// </summary>
 		VisualStudio2022,
+
+		/// <summary>
+		/// Visual Studio 2026 (Visual C++ 19.0)
+		/// </summary>
+		VisualStudio2026,
 
 		/// <summary>
 		/// Unsupported Visual Studio
@@ -287,6 +292,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "Compiler")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-2022", Value = nameof(WindowsCompiler.VisualStudio2022))]
+		[CommandLine("-2026", Value = nameof(WindowsCompiler.VisualStudio2022))]
 		[CommandLine("-Compiler=")]
 		public WindowsCompiler Compiler { get; set; } = WindowsCompiler.Default;
 
@@ -866,7 +872,8 @@ namespace UnrealBuildTool
 				case WindowsCompiler.ClangCustom:
 				case WindowsCompiler.Intel:
 				case WindowsCompiler.VisualStudio2022:
-					return "2015"; // VS2022 is backwards compatible with VS2015 compiler
+				case WindowsCompiler.VisualStudio2026:
+					return "2015"; // VS2022+ is backwards compatible with VS2015 compiler
 
 				default:
 					throw new BuildException("Unexpected WindowsCompiler version for GetVisualStudioCompilerVersionName().  Either not using a Visual Studio compiler or switch block needs to be updated");
@@ -1532,6 +1539,10 @@ namespace UnrealBuildTool
 					{
 						return WindowsCompiler.VisualStudio2022;
 					}
+					else if (Format == ProjectFileFormat.VisualStudio2026)
+					{
+						return WindowsCompiler.VisualStudio2026;
+					}
 				}
 			}
 
@@ -1544,6 +1555,10 @@ namespace UnrealBuildTool
 				{
 					return WindowsCompiler.VisualStudio2022;
 				}
+				else if (ProjectFormat == VCProjectFileFormat.VisualStudio2026)
+				{
+					return WindowsCompiler.VisualStudio2026;
+				}
 			}
 
 			// Check the editor settings too
@@ -1554,12 +1569,20 @@ namespace UnrealBuildTool
 				{
 					return WindowsCompiler.VisualStudio2022;
 				}
+				else if (PreferredAccessor == ProjectFileFormat.VisualStudio2026)
+				{
+					return WindowsCompiler.VisualStudio2026;
+				}
 			}
 
 			// Second, default based on what's installed, test for 2022 first
 			if (MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio2022, Architecture, Logger))
 			{
 				return WindowsCompiler.VisualStudio2022;
+			}
+			else if (MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio2026, Architecture, Logger))
+			{
+				return WindowsCompiler.VisualStudio2026;
 			}
 
 			if (!bSkipWarning && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
@@ -1581,6 +1604,14 @@ namespace UnrealBuildTool
 				if (TryGetVSInstallDirs(WindowsCompiler.VisualStudio2022, Logger) != null)
 				{
 					Logger.LogWarning("Visual Studio 2022 is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio 2022 to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio 2022 installation options.",
+						MinimumMsvcVersionStr,
+						PreferredMsvcVersionStr,
+						MinimumVsVersionStr,
+						PreferredComponentStr);
+				}
+				else if (TryGetVSInstallDirs(WindowsCompiler.VisualStudio2026, Logger) != null)
+				{
+					Logger.LogWarning("Visual Studio 2026 is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio 2026 to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio 2026 installation options.",
 						MinimumMsvcVersionStr,
 						PreferredMsvcVersionStr,
 						MinimumVsVersionStr,

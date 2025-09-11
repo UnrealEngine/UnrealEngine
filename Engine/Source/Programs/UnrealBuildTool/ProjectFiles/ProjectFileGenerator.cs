@@ -145,11 +145,11 @@ namespace UnrealBuildTool
 		CodeLite,
 		VisualStudio,
 		VisualStudio2022,
+		VisualStudio2026,
 		VisualStudioWorkspace,
 		XCode,
 		Eddie,
 		VisualStudioCode,
-		VisualStudioMac,
 		CLion,
 		Rider,
 		AndroidStudio

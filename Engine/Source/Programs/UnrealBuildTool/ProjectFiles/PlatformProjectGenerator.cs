@@ -90,6 +90,10 @@ namespace UnrealBuildTool
 						VSCompiler = WindowsCompiler.VisualStudio2022;
 						VCVersion = "v170";
 						break;
+					case VCProjectFileFormat.VisualStudio2026:
+						VSCompiler = WindowsCompiler.VisualStudio2026;
+						VCVersion = "v180";
+						break;
 					default:
 						// Unknown VS Version
 						return false;
