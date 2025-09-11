@@ -114251,7 +114251,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TGI_Skin_sRGB.uasset" Hash="4e4a3e1694040bf56f1837cffb2d73ef9ba82f32" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TGI_Teeth.uasset" Hash="beaaaebc03d99df91426b65afc71affd74ef1b19" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TGI_Teeth_sRGB.uasset" Hash="4f2cd7fe4c0a469274a30a1bb6c5b7d74a968543" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TG_BakeEyes.uasset" Hash="850d2ea758b646095b60202d5f88903cb9ba9302" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TG_Eye.uasset" Hash="ed5a1b07454675b66765335e89da5e6afb1a2221" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TG_Eye_sRGB.uasset" Hash="3bb64c93b75dfca07bdfa145c99363375c0ff716" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TG_Skin.uasset" Hash="7591dbf30b65d7b0f77b8f10b240a4ec4bf0fb15" />
@@ -190339,7 +190338,6 @@
     <Blob Hash="8508744a563ac7593b456a12c719619521468809" Size="420" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="620868" />
     <Blob Hash="850b391fccd9452ee5de4d15e8b40c4e58994df1" Size="568" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1971218" />
     <Blob Hash="850cb419f75fc5fa325a6d7078662c1fd3bdf95d" Size="122368" PackHash="897501ab547be3b12f85323f5586f694d198422c" PackOffset="1488904" />
-    <Blob Hash="850d2ea758b646095b60202d5f88903cb9ba9302" Size="368128" PackHash="0b74e1a6d19cd533381fd34534c9f94a22fc76fe" PackOffset="26880" />
     <Blob Hash="850d2f4a156049236bfc0160ddc43aff3487321f" Size="2870" PackHash="711b0d45426da128fad48cf208a368fc824785b6" PackOffset="490981" />
     <Blob Hash="850d5a8b07fc4f32c82d46bf80bd514b893f2c23" Size="728638" PackHash="1bda8c9be88e90a24fc1a320c410a85c6545cb82" PackOffset="8" />
     <Blob Hash="850ed08a8c58112f604bc5fd9095cd330c35b62e" Size="7172" PackHash="79f4970803278b86882d129be0205d8a4fed20b7" PackOffset="114169" />
