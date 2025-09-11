@@ -1032,7 +1032,7 @@ void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequire
 
 	if (!MarkSuperFieldsCreatedFunction)
 	{
-		VNativeFunction& Function = VNativeFunction::New(Context, 1, MarkSuperFieldsCreated, VUniqueString::New(Context, "InitSuper"), VValue());
+		VNativeFunction& Function = VNativeFunction::New(Context, 1, MarkSuperFieldsCreated, VUniqueString::New(Context, "InitSuperDefaultObject"), VValue());
 		MarkSuperFieldsCreatedFunction.Set(Context, &Function);
 	}
 
