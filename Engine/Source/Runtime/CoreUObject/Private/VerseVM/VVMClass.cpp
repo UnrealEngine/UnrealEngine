@@ -290,6 +290,12 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 	VEmergentType& EmergentType = GetOrCreateEmergentTypeForNativeStruct(Context);
 	VNativeStruct& NewObject = VNativeStruct::NewUninitialized(Context, EmergentType);
 
+	// TODO(SOL-7928): Remove this check. It is a hack for BPVM compatibility.
+	if (EnumHasAllFlags(FInstantiationScope::Context.Flags, RF_ArchetypeObject))
+	{
+		NewObject.Misc2 |= VCell::ArchetypeTag;
+	}
+
 	return VNativeConstructorWrapper::New(Context, NewObject);
 }
 
@@ -1031,7 +1037,12 @@ void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequire
 	}
 
 	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *CDO);
-	VFunction::Args Arguments{/*CreateFieldToken = */ VValue::EffectDoneMarker(), /*SkipBlocks = */ GlobalTrue(), /*InitSuper = */ *MarkSuperFieldsCreatedFunction};
+	VFunction::Args Arguments{
+		/*CreateFieldToken = */ VValue::CreateFieldMarker(),
+		/*OutConstructedToken = */ VValue::Placeholder(VPlaceholder::New(Context, 0)),
+		/*InConstructedToken = */ Self,
+		/*SkipBlocks = */ GlobalTrue(),
+		/*InitSuper = */ *MarkSuperFieldsCreatedFunction};
 	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), nullptr, nullptr, bRequireConcreteEffectToken);
 	V_DIE_UNLESS(Result.IsReturn());
 }

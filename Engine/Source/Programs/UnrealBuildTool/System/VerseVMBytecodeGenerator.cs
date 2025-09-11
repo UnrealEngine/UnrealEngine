@@ -817,7 +817,6 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.ClobberDef)
 				.Const("LiveRange", "BytecodeAnalysis::FLiveRange", "{}");
 
-
 			Inst("Jump")
 				.Jump("JumpOffset");
 
@@ -1074,13 +1073,19 @@ namespace UnrealBuildTool
 				.Jump("OnDefaultSubObject");
 			Inst("EndDefaultConstructor")
 				.Arg("Object", Role.Use)
-				.Arg("ConstructedObject", Role.Use)
+				.Arg("ConstructedToken", Role.Use)
 				.Suspends();
 			Inst("RequireConcreteDefaultField")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
 				.Arg("FieldInitialized", Role.Use)
 				.Arg("FieldValue", Role.Use)
+				.Suspends();
+			Inst("MoveConcreteDefaultObject")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Outgoing", Role.UnifyDef)
+				.Arg("Incoming", Role.UnifyDef)
+				.Arg("Source", Role.Use)
 				.Suspends();
 
 			string[] NewObjectOps = ["NewObject", "NewObjectICClass"];
