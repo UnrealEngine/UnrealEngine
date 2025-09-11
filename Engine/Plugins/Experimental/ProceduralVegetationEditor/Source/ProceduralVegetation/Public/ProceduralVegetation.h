@@ -17,7 +17,7 @@ public:
 		: UPCGGraph(ObjectInitializer)
 	{
 #if WITH_EDITORONLY_DATA
-		bIsStandaloneGraph = true;
+		bIsStandaloneGraph = false;
 		bExposeGenerationInAssetExplorer = false;
 #endif
 		
