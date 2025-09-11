@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2010-2023, Intel Corporation
+  Copyright (c) 2010-2024, Intel Corporation
 
   SPDX-License-Identifier: BSD-3-Clause
 */
@@ -17,39 +17,122 @@
 #include "type.h"
 #include "util.h"
 
-#include <set>
 #include <stdio.h>
 #include <string.h>
+#include <unordered_set>
 
 using namespace ispc;
 
+void lCheckAddressSpace(int64_t &addrSpace, const std::string &name, SourcePos pos) {
+    if (addrSpace < 0) {
+        Error(pos, "\"address_space\" attribute must be non-negative, \"%s\".", name.c_str());
+        addrSpace = 0;
+    }
+    if (addrSpace > (int64_t)AddressSpace::ispc_generic) {
+        Error(pos, "\"address_space\" attribute %" PRId64 " is out of scope of supported [%d, %d], \"%s\".", addrSpace,
+              (int)AddressSpace::ispc_default, (int)AddressSpace::ispc_generic, name.c_str());
+        addrSpace = 0;
+    }
+}
+
+const Type *lGetTypeWithAddressSpace(const Type *type, int addrSpace, const std::string &name, SourcePos pos) {
+    if (auto *pt = CastType<PointerType>(type)) {
+        type = pt->GetWithAddrSpace((AddressSpace)addrSpace);
+    } else if (auto *rt = CastType<ReferenceType>(type)) {
+        type = rt->GetWithAddrSpace((AddressSpace)addrSpace);
+    } else {
+        // ISPC type system seems to support only pointer and reference
+        // types with address space, that doesn't look correct in general.
+        // Although, it's not a big deal to support it in the future.
+        // For now, just issue a warning.
+        Warning(pos, "\"address_space\" attribute is only allowed for pointer or reference types, \"%s\".",
+                name.c_str());
+    }
+    return type;
+}
+
+void lCheckVariableTypeQualifiers(int typeQualifiers, SourcePos pos) {
+    if (typeQualifiers & TYPEQUAL_TASK) {
+        Error(pos, "\"task\" qualifier illegal in variable declaration.");
+        return;
+    }
+    if (typeQualifiers & TYPEQUAL_UNMASKED) {
+        Error(pos, "\"unmasked\" qualifier illegal in variable declaration.");
+        return;
+    }
+    if (typeQualifiers & TYPEQUAL_EXPORT) {
+        Error(pos, "\"export\" qualifier illegal in variable declaration.");
+        return;
+    }
+    if (typeQualifiers & TYPEQUAL_INLINE) {
+        Error(pos, "\"inline\" qualifier illegal in variable declaration.");
+        return;
+    }
+    if (typeQualifiers & TYPEQUAL_NOINLINE) {
+        Error(pos, "\"noinline\" qualifier illegal in variable declaration.");
+        return;
+    }
+}
+
+void lCheckTypeQualifiers(int typeQualifiers, DeclaratorKind kind, SourcePos pos) {
+    if (kind != DK_FUNCTION) {
+        lCheckVariableTypeQualifiers(typeQualifiers, pos);
+    }
+}
+
+bool lIsFunctionKind(Declarator *d) {
+    if (!d) {
+        return false;
+    }
+
+    if (d->kind == DK_FUNCTION) {
+        return true;
+    }
+
+    if (d->child) {
+        return lIsFunctionKind(d->child);
+    }
+
+    return false;
+}
+
 static void lPrintTypeQualifiers(int typeQualifiers) {
-    if (typeQualifiers & TYPEQUAL_INLINE)
+    if (typeQualifiers & TYPEQUAL_INLINE) {
         printf("inline ");
-    if (typeQualifiers & TYPEQUAL_CONST)
+    }
+    if (typeQualifiers & TYPEQUAL_CONST) {
         printf("const ");
-    if (typeQualifiers & TYPEQUAL_UNIFORM)
+    }
+    if (typeQualifiers & TYPEQUAL_UNIFORM) {
         printf("uniform ");
-    if (typeQualifiers & TYPEQUAL_VARYING)
+    }
+    if (typeQualifiers & TYPEQUAL_VARYING) {
         printf("varying ");
-    if (typeQualifiers & TYPEQUAL_TASK)
+    }
+    if (typeQualifiers & TYPEQUAL_TASK) {
         printf("task ");
-    if (typeQualifiers & TYPEQUAL_SIGNED)
+    }
+    if (typeQualifiers & TYPEQUAL_SIGNED) {
         printf("signed ");
-    if (typeQualifiers & TYPEQUAL_UNSIGNED)
+    }
+    if (typeQualifiers & TYPEQUAL_UNSIGNED) {
         printf("unsigned ");
-    if (typeQualifiers & TYPEQUAL_EXPORT)
+    }
+    if (typeQualifiers & TYPEQUAL_EXPORT) {
         printf("export ");
-    if (typeQualifiers & TYPEQUAL_UNMASKED)
+    }
+    if (typeQualifiers & TYPEQUAL_UNMASKED) {
         printf("unmasked ");
+    }
 }
 
 /** Given a Type and a set of type qualifiers, apply the type qualifiers to
     the type, returning the type that is the result.
 */
 static const Type *lApplyTypeQualifiers(int typeQualifiers, const Type *type, SourcePos pos) {
-    if (type == nullptr)
+    if (type == nullptr) {
         return nullptr;
+    }
 
     if ((typeQualifiers & TYPEQUAL_CONST) != 0) {
         type = type->GetAsConstType();
@@ -60,29 +143,33 @@ static const Type *lApplyTypeQualifiers(int typeQualifiers, const Type *type, So
     }
 
     if ((typeQualifiers & TYPEQUAL_UNIFORM) != 0) {
-        if (type->IsVoidType())
+        if (type->IsVoidType()) {
             Error(pos, "\"uniform\" qualifier is illegal with \"void\" type.");
-        else
+        } else {
             type = type->GetAsUniformType();
+        }
     } else if ((typeQualifiers & TYPEQUAL_VARYING) != 0) {
-        if (type->IsVoidType())
+        if (type->IsVoidType()) {
             Error(pos, "\"varying\" qualifier is illegal with \"void\" type.");
-        else
+        } else {
             type = type->GetAsVaryingType();
+        }
     } else {
-        if (type->IsVoidType() == false)
+        if (type->IsVoidType() == false) {
             type = type->GetAsUnboundVariabilityType();
+        }
     }
 
     if ((typeQualifiers & TYPEQUAL_UNSIGNED) != 0) {
-        if ((typeQualifiers & TYPEQUAL_SIGNED) != 0)
+        if ((typeQualifiers & TYPEQUAL_SIGNED) != 0) {
             Error(pos, "Illegal to apply both \"signed\" and \"unsigned\" "
                        "qualifiers.");
+        }
 
         const Type *unsignedType = type->GetAsUnsignedType();
-        if (unsignedType != nullptr)
+        if (unsignedType != nullptr) {
             type = unsignedType;
-        else {
+        } else {
             const Type *resolvedType = type->ResolveUnboundVariability(Variability::Varying);
             Error(pos, "\"unsigned\" qualifier is illegal with \"%s\" type.", resolvedType->GetString().c_str());
         }
@@ -100,6 +187,111 @@ static const Type *lApplyTypeQualifiers(int typeQualifiers, const Type *type, So
 }
 
 ///////////////////////////////////////////////////////////////////////////
+// Attributes
+
+AttrArgument::AttrArgument() : kind(ATTR_ARG_UNKNOWN), intVal(0), stringVal() {}
+AttrArgument::AttrArgument(int64_t i) : kind(ATTR_ARG_UINT32), intVal(i), stringVal() {}
+AttrArgument::AttrArgument(const std::string &s) : kind(ATTR_ARG_STRING), intVal(0), stringVal(s) {}
+
+void AttrArgument::Print() const {
+    switch (kind) {
+    case ATTR_ARG_UINT32:
+        printf("(%" PRId64 ")", intVal);
+        break;
+    case ATTR_ARG_STRING:
+        printf("(\"%s\")", stringVal.c_str());
+        break;
+    case ATTR_ARG_UNKNOWN:
+        printf("(unknown)");
+        break;
+    }
+}
+
+Attribute::Attribute(const std::string &n) : name(n), arg() {}
+Attribute::Attribute(const std::string &n, AttrArgument a) : name(n), arg(a) {}
+Attribute::Attribute(const Attribute &a) : name(a.name), arg(a.arg) {}
+
+bool Attribute::IsKnownAttribute() const {
+    // Known/supported attributes.
+    static std::unordered_set<std::string> lKnownParamAttrs = {"noescape", "address_space", "unmangled",
+                                                               "memory",   "cdecl",         "external_only"};
+
+    if (lKnownParamAttrs.find(name) != lKnownParamAttrs.end()) {
+        return true;
+    }
+
+    return false;
+}
+
+void Attribute::Print() const {
+    printf("%s", name.c_str());
+    arg.Print();
+}
+
+AttributeList::AttributeList() {}
+
+AttributeList::AttributeList(const AttributeList &attrList) {
+    for (const auto &attr : attrList.attributes) {
+        AddAttribute(*attr);
+    }
+}
+
+AttributeList::~AttributeList() {
+    for (const auto &attr : attributes) {
+        delete attr;
+    }
+}
+
+void AttributeList::AddAttribute(const Attribute &a) {
+    // Create a copy of the given attribute that it owns.
+    Attribute *copy = new Attribute(a);
+    attributes.push_back(copy);
+}
+
+bool AttributeList::HasAttribute(const std::string &name) const {
+    for (const auto &attr : attributes) {
+        if (attr->name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Attribute *AttributeList::GetAttribute(const std::string &name) const {
+    for (const auto &attr : attributes) {
+        if (attr->name == name) {
+            return attr;
+        }
+    }
+    return nullptr;
+}
+
+void AttributeList::MergeAttrList(const AttributeList &attrList) {
+    // TODO: consider issuing a warning if the same attribute is specified
+    // several times or with different arguments.
+    for (const auto &attr : attrList.attributes) {
+        if (!HasAttribute(attr->name)) {
+            AddAttribute(*attr);
+        }
+    }
+}
+
+void AttributeList::CheckForUnknownAttributes(SourcePos pos) const {
+    for (const auto &attr : attributes) {
+        if (!attr->IsKnownAttribute()) {
+            Warning(pos, "Ignoring unknown attribute \"%s\".", attr->name.c_str());
+        }
+    }
+}
+
+void AttributeList::Print() const {
+    for (const auto &attr : attributes) {
+        attr->Print();
+        printf(", ");
+    }
+}
+
+///////////////////////////////////////////////////////////////////////////
 // DeclSpecs
 
 DeclSpecs::DeclSpecs(const Type *t, StorageClass sc, int tq) {
@@ -107,7 +299,8 @@ DeclSpecs::DeclSpecs(const Type *t, StorageClass sc, int tq) {
     storageClass = sc;
     typeQualifiers = tq;
     soaWidth = 0;
-    vectorSize = 0;
+    vectorSize = std::monostate{};
+    attributeList = nullptr;
     if (t != nullptr) {
         if (m->symbolTable->ContainsType(t)) {
             // Typedefs might have uniform/varying qualifiers inside.
@@ -120,6 +313,16 @@ DeclSpecs::DeclSpecs(const Type *t, StorageClass sc, int tq) {
     }
 }
 
+DeclSpecs::~DeclSpecs() { delete attributeList; }
+
+void DeclSpecs::AddAttrList(const AttributeList &attrList) {
+    if (attributeList) {
+        attributeList->MergeAttrList(attrList);
+        return;
+    }
+    attributeList = new AttributeList(attrList);
+}
+
 const Type *DeclSpecs::GetBaseType(SourcePos pos) const {
     const Type *retType = baseType;
 
@@ -128,14 +331,35 @@ const Type *DeclSpecs::GetBaseType(SourcePos pos) const {
         retType = AtomicType::UniformInt32->GetAsUnboundVariabilityType();
     }
 
-    if (vectorSize > 0) {
+    if (std::holds_alternative<int>(vectorSize) || std::holds_alternative<Symbol *>(vectorSize)) {
         const AtomicType *atomicType = CastType<AtomicType>(retType);
-        if (atomicType == nullptr) {
-            Error(pos, "Only atomic types (int, float, ...) are legal for vector "
-                       "types.");
+        const TemplateTypeParmType *templTypeParam = CastType<TemplateTypeParmType>(retType);
+        // Check if the type is valid for vector types
+        if (atomicType == nullptr && templTypeParam == nullptr) {
+            Error(pos, "Only atomic types (int, float, ...) and template type parameters are legal for vector types.");
             return nullptr;
         }
-        retType = new VectorType(atomicType, vectorSize);
+
+        if (std::holds_alternative<int>(vectorSize)) {
+            // Handle integer vector size
+            int size = std::get<int>(vectorSize);
+            if (size <= 0) {
+                Error(pos, "Illegal to specify vector size of %d.", size);
+                return nullptr;
+            }
+            retType = new VectorType(retType, size);
+        } else if (std::holds_alternative<Symbol *>(vectorSize)) {
+            // Handle symbol vector size
+            Symbol *sym = std::get<Symbol *>(vectorSize);
+            if (sym->GetSymbolKind() != Symbol::SymbolKind::TemplateNonTypeParm) {
+                Error(pos,
+                      "Only atomic types (int, float, ...) and template type parameters are legal for vector types.");
+                return nullptr;
+            }
+            retType = new VectorType(retType, sym);
+        } else {
+            UNREACHABLE();
+        }
     }
 
     retType = lApplyTypeQualifiers(typeQualifiers, retType, pos);
@@ -169,15 +393,17 @@ const Type *DeclSpecs::GetBaseType(SourcePos pos) const {
                   "both be used in a type declaration.",
                   soaWidth);
             return nullptr;
-        } else
+        } else {
             retType = st->GetAsSOAType(soaWidth);
+        }
 
-        if (soaWidth < g->target->getVectorWidth())
+        if (soaWidth < g->target->getVectorWidth()) {
             PerformanceWarning(pos,
                                "soa<%d> width smaller than gang size %d "
                                "currently leads to inefficient code to access "
                                "soa types.",
                                soaWidth, g->target->getVectorWidth());
+        }
     }
 
     return retType;
@@ -206,13 +432,23 @@ static const char *lGetStorageClassName(StorageClass storageClass) {
 void DeclSpecs::Print() const {
     printf("Declspecs: [%s ", lGetStorageClassName(storageClass));
 
-    if (soaWidth > 0)
+    if (soaWidth > 0) {
         printf("soa<%d> ", soaWidth);
+    }
     lPrintTypeQualifiers(typeQualifiers);
     printf("base type: %s", baseType->GetString().c_str());
 
-    if (vectorSize > 0)
-        printf("<%d>", vectorSize);
+    if (attributeList) {
+        attributeList->Print();
+    }
+
+    if (std::holds_alternative<int>(vectorSize)) {
+        printf("<%d>", std::get<int>(vectorSize));
+    } else if (std::holds_alternative<Symbol *>(vectorSize)) {
+        printf("<%s>", std::get<Symbol *>(vectorSize)->name.c_str());
+    } else {
+        UNREACHABLE();
+    }
     printf("]");
 }
 
@@ -223,16 +459,31 @@ Declarator::Declarator(DeclaratorKind dk, SourcePos p) : pos(p), kind(dk) {
     child = nullptr;
     typeQualifiers = 0;
     storageClass = SC_NONE;
-    arraySize = -1;
+    arraySize = std::monostate{};
     type = nullptr;
     initExpr = nullptr;
+    attributeList = nullptr;
 }
 
+Declarator::~Declarator() { delete attributeList; }
+
 void Declarator::InitFromDeclSpecs(DeclSpecs *ds) {
+    if (attributeList) {
+        attributeList->MergeAttrList(*ds->attributeList);
+    } else {
+        if (ds->attributeList) {
+            attributeList = new AttributeList(*ds->attributeList);
+        }
+    }
+
     const Type *baseType = ds->GetBaseType(pos);
     if (!baseType) {
         AssertPos(pos, m->errorCount > 0);
         return;
+    }
+
+    if (!lIsFunctionKind(this)) {
+        lCheckVariableTypeQualifiers(ds->typeQualifiers, pos);
     }
 
     InitFromType(baseType, ds);
@@ -240,6 +491,35 @@ void Declarator::InitFromDeclSpecs(DeclSpecs *ds) {
     if (type == nullptr) {
         AssertPos(pos, m->errorCount > 0);
         return;
+    }
+
+    if (lIsFunctionKind(this)) {
+        if (attributeList) {
+            // Check for unknown attributes in function type.
+            attributeList->CheckForUnknownAttributes(pos);
+
+            // Handle "address_space" attribute for function return types.
+            if (attributeList->HasAttribute("address_space")) {
+                auto addrSpace = attributeList->GetAttribute("address_space")->arg.intVal;
+                lCheckAddressSpace(addrSpace, name, pos);
+                if (auto *ft = CastType<FunctionType>(type)) {
+                    auto retType = ft->GetReturnType();
+                    auto newRetType = lGetTypeWithAddressSpace(retType, addrSpace, name, pos);
+                    type = ft->GetWithReturnType(newRetType);
+                }
+            }
+
+            // Warn about attributes that are not used for function types.
+            if (attributeList->HasAttribute("noescape")) {
+                Warning(pos, "Ignoring \"noescape\" attribute for function \"%s\".", name.c_str());
+            }
+        }
+    } else {
+        if (attributeList && attributeList->HasAttribute("address_space")) {
+            int64_t addrSpace = attributeList->GetAttribute("address_space")->arg.intVal;
+            lCheckAddressSpace(addrSpace, name, pos);
+            type = lGetTypeWithAddressSpace(type, addrSpace, name, pos);
+        }
     }
 
     storageClass = ds->storageClass;
@@ -265,12 +545,20 @@ void Declarator::Print(Indent &indent) const {
     printf("[");
     lPrintTypeQualifiers(typeQualifiers);
     printf("%s ", lGetStorageClassName(storageClass));
-    if (name.size() > 0)
+    if (name.size() > 0) {
         printf("%s", name.c_str());
-    else
+    } else {
         printf("(unnamed)");
+    }
 
-    printf(", array size = %d", arraySize);
+    printf(", array size = ");
+    if (std::holds_alternative<int>(arraySize)) {
+        printf("%d", std::get<int>(arraySize));
+    } else if (std::holds_alternative<Symbol *>(arraySize)) {
+        printf("%s", std::get<Symbol *>(arraySize)->name.c_str());
+    } else {
+        UNREACHABLE();
+    }
 
     printf(", kind = ");
     switch (kind) {
@@ -294,6 +582,10 @@ void Declarator::Print(Indent &indent) const {
     }
 
     printf("]\n");
+
+    if (attributeList) {
+        attributeList->Print();
+    }
 
     int kids = (initExpr ? 1 : 0) + functionParams.size() + (child ? 1 : 0);
     indent.pushList(kids);
@@ -324,33 +616,21 @@ void Declarator::Print(Indent &indent) const {
 void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
     bool hasUniformQual = ((typeQualifiers & TYPEQUAL_UNIFORM) != 0);
     bool hasVaryingQual = ((typeQualifiers & TYPEQUAL_VARYING) != 0);
-    bool isTask = ((typeQualifiers & TYPEQUAL_TASK) != 0);
-    bool isExported = ((typeQualifiers & TYPEQUAL_EXPORT) != 0);
     bool isConst = ((typeQualifiers & TYPEQUAL_CONST) != 0);
-    bool isUnmasked = ((typeQualifiers & TYPEQUAL_UNMASKED) != 0);
 
     if (hasUniformQual && hasVaryingQual) {
         Error(pos, "Can't provide both \"uniform\" and \"varying\" qualifiers.");
         return;
     }
-    if (kind != DK_FUNCTION && isTask) {
-        Error(pos, "\"task\" qualifier illegal in variable declaration.");
-        return;
-    }
-    if (kind != DK_FUNCTION && isUnmasked) {
-        Error(pos, "\"unmasked\" qualifier illegal in variable declaration.");
-        return;
-    }
-    if (kind != DK_FUNCTION && isExported) {
-        Error(pos, "\"export\" qualifier illegal in variable declaration.");
-        return;
-    }
+
+    lCheckTypeQualifiers(typeQualifiers, kind, pos);
 
     Variability variability(Variability::Unbound);
-    if (hasUniformQual)
+    if (hasUniformQual) {
         variability = Variability::Uniform;
-    else if (hasVaryingQual)
+    } else if (hasVaryingQual) {
         variability = Variability::Varying;
+    }
 
     if (kind == DK_BASE) {
         // All of the type qualifiers should be in the DeclSpecs for the
@@ -367,8 +647,9 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
             child->InitFromType(ptrType, ds);
             type = child->type;
             name = child->name;
-        } else
+        } else {
             type = ptrType;
+        }
     } else if (kind == DK_REFERENCE) {
         if (hasUniformQual) {
             Error(pos, "\"uniform\" qualifier is illegal to apply to references.");
@@ -393,8 +674,9 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
             child->InitFromType(refType, ds);
             type = child->type;
             name = child->name;
-        } else
+        } else {
             type = refType;
+        }
     } else if (kind == DK_ARRAY) {
         if (baseType->IsVoidType()) {
             Error(pos, "Arrays of \"void\" type are illegal.");
@@ -405,7 +687,18 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
             return;
         }
 
-        const Type *arrayType = new ArrayType(baseType, arraySize);
+        // Check if arraySize holds an int or a Symbol* and create the ArrayType accordingly
+        ArrayType *arrayType = nullptr;
+        if (std::holds_alternative<int>(arraySize)) {
+            int size = std::get<int>(arraySize);
+            arrayType = new ArrayType(baseType, size);
+        } else if (std::holds_alternative<Symbol *>(arraySize)) {
+            Symbol *symbolSize = std::get<Symbol *>(arraySize);
+            arrayType = new ArrayType(baseType, symbolSize);
+        } else {
+            UNREACHABLE();
+        }
+
         if (child != nullptr) {
             child->InitFromType(arrayType, ds);
             type = child->type;
@@ -449,15 +742,16 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
                 snprintf(buf, sizeof(buf), "__anon_parameter_%d", i);
                 decl->name = buf;
             }
-            if (!decl->type->IsDependentType()) {
+            if (!decl->type->IsTypeDependent()) {
                 decl->type = decl->type->ResolveUnboundVariability(Variability::Varying);
             }
 
-            if (d->declSpecs->storageClass != SC_NONE)
+            if (d->declSpecs->storageClass != SC_NONE) {
                 Error(decl->pos,
                       "Storage class \"%s\" is illegal in "
                       "function parameter declaration for parameter \"%s\".",
                       lGetStorageClassName(d->declSpecs->storageClass), decl->name.c_str());
+            }
             if (decl->type->IsVoidType()) {
                 Error(decl->pos, "Parameter with type \"void\" illegal in function "
                                  "parameter list.");
@@ -486,10 +780,11 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
                 // first dimension) in function parameter lists.
                 at = CastType<ArrayType>(targetType);
                 while (at != nullptr) {
-                    if (at->GetElementCount() == 0)
+                    if (at->IsUnsized()) {
                         Error(decl->pos, "Arrays with unsized dimensions in "
                                          "dimensions after the first one are illegal in "
                                          "function parameter lists.");
+                    }
                     at = CastType<ArrayType>(at->GetElementType());
                 }
             }
@@ -506,17 +801,20 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
                     decl->initExpr = Optimize(decl->initExpr);
                     if (decl->initExpr != nullptr) {
                         init = llvm::dyn_cast<ConstExpr>(decl->initExpr);
-                        if (init == nullptr)
+                        if (init == nullptr) {
                             init = llvm::dyn_cast<NullPointerExpr>(decl->initExpr);
-                        if (init == nullptr)
+                        }
+                        if (init == nullptr) {
                             Error(decl->initExpr->pos,
                                   "Default value for parameter "
                                   "\"%s\" must be a compile-time constant.",
                                   decl->name.c_str());
+                        }
                     }
                     break;
-                } else
+                } else {
                     decl = decl->child;
+                }
             }
             argDefaults.push_back(init);
         }
@@ -532,17 +830,25 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
             return;
         }
 
-        if (!returnType->IsDependentType()) {
+        if (!returnType->IsTypeDependent()) {
             returnType = returnType->ResolveUnboundVariability(Variability::Varying);
         }
 
         bool isExternC = ds && (ds->storageClass == SC_EXTERN_C);
         bool isExternSYCL = ds && (ds->storageClass == SC_EXTERN_SYCL);
         bool isExported = ds && ((ds->typeQualifiers & TYPEQUAL_EXPORT) != 0);
+        bool isExternalOnly = ds && ds->attributeList && ds->attributeList->HasAttribute("external_only");
         bool isTask = ds && ((ds->typeQualifiers & TYPEQUAL_TASK) != 0);
         bool isUnmasked = ds && ((ds->typeQualifiers & TYPEQUAL_UNMASKED) != 0);
         bool isVectorCall = ds && ((ds->typeQualifiers & TYPEQUAL_VECTORCALL) != 0);
         bool isRegCall = ds && ((ds->typeQualifiers & TYPEQUAL_REGCALL) != 0);
+        bool isUnmangled = ds && ds->attributeList && ds->attributeList->HasAttribute("unmangled");
+        bool isCdecl = ds && ds->attributeList && ds->attributeList->HasAttribute("cdecl");
+
+        if (!isExported && isExternalOnly) {
+            Error(pos, "\"external_only\" attribute is only valid for exported functions.");
+            return;
+        }
 
         if (isExported && isTask) {
             Error(pos, "Function can't have both \"task\" and \"export\" "
@@ -569,9 +875,25 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
                        "qualifiers");
             return;
         }
-        if (isUnmasked && isExported)
+        if (isUnmasked && isExported) {
             Warning(pos, "\"unmasked\" qualifier is redundant for exported "
                          "functions.");
+        }
+
+        if (isUnmangled) {
+            if (isExternC) {
+                Error(pos, "Function can't have both \"extern\" \"C\" and \"unmangled\" qualifiers");
+                return;
+            }
+            if (isExternSYCL) {
+                Error(pos, "Function can't have both \"extern\" \"SYCL\" and \"unmangled\" qualifiers");
+                return;
+            }
+            if (isExported) {
+                Error(pos, "Function can't have both \"export\" and \"unmangled\" qualifiers");
+                return;
+            }
+        }
 
         if (child == nullptr) {
             AssertPos(pos, m->errorCount > 0);
@@ -579,8 +901,8 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
         }
 
         const FunctionType *functionType =
-            new FunctionType(returnType, args, argNames, argDefaults, argPos, isTask, isExported, isExternC,
-                             isExternSYCL, isUnmasked, isVectorCall, isRegCall);
+            new FunctionType(returnType, args, argNames, argDefaults, argPos, isTask, isExported, isExternalOnly,
+                             isExternC, isExternSYCL, isUnmasked, isUnmangled, isVectorCall, isRegCall, isCdecl, pos);
 
         // handle any explicit __declspecs on the function
         if (ds != nullptr) {
@@ -588,15 +910,17 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
                 std::string str = ds->declSpecList[i].first;
                 SourcePos ds_spec_pos = ds->declSpecList[i].second;
 
-                if (str == "safe")
+                if (str == "safe") {
                     (const_cast<FunctionType *>(functionType))->isSafe = true;
-                else if (!strncmp(str.c_str(), "cost", 4)) {
+                } else if (!strncmp(str.c_str(), "cost", 4)) {
                     int cost = atoi(str.c_str() + 4);
-                    if (cost < 0)
+                    if (cost < 0) {
                         Error(ds_spec_pos, "Negative function cost %d is illegal.", cost);
+                    }
                     (const_cast<FunctionType *>(functionType))->costOverride = cost;
-                } else
+                } else {
                     Error(ds_spec_pos, "__declspec parameter \"%s\" unknown.", str.c_str());
+                }
             }
         }
 
@@ -613,11 +937,14 @@ void Declarator::InitFromType(const Type *baseType, DeclSpecs *ds) {
 
 Declaration::Declaration(DeclSpecs *ds, std::vector<Declarator *> *dlist) {
     declSpecs = ds;
-    if (dlist != nullptr)
+    if (dlist != nullptr) {
         declarators = *dlist;
-    for (unsigned int i = 0; i < declarators.size(); ++i)
-        if (declarators[i] != nullptr)
+    }
+    for (unsigned int i = 0; i < declarators.size(); ++i) {
+        if (declarators[i] != nullptr) {
             declarators[i]->InitFromDeclSpecs(declSpecs);
+        }
+    }
 }
 
 Declaration::Declaration(DeclSpecs *ds, Declarator *d) {
@@ -640,13 +967,25 @@ std::vector<VariableDeclaration> Declaration::GetVariableDeclarations() const {
             continue;
         }
 
-        if (decl->type->IsVoidType())
+        if (decl->type->IsVoidType()) {
             Error(decl->pos, "\"void\" type variable illegal in declaration.");
-        else if (CastType<FunctionType>(decl->type) == nullptr) {
-            if (!decl->type->IsDependentType()) {
+        } else if (CastType<FunctionType>(decl->type) == nullptr) {
+            if (!decl->type->IsTypeDependent()) {
                 decl->type = decl->type->ResolveUnboundVariability(Variability::Varying);
             }
-            Symbol *sym = new Symbol(decl->name, decl->pos, decl->type, decl->storageClass);
+            Symbol *sym =
+                new Symbol(decl->name, decl->pos, Symbol::SymbolKind::Variable, decl->type, decl->storageClass);
+
+            AttributeList *AL = decl->attributeList;
+            if (AL) {
+                // Check for unknown attributes for variable declarations.
+                AL->CheckForUnknownAttributes(decl->pos);
+
+                if (AL->HasAttribute("noescape")) {
+                    Warning(decl->pos, "Ignoring \"noescape\" attribute for variable \"%s\".", decl->name.c_str());
+                }
+            }
+
             m->symbolTable->AddVariable(sym);
             vars.push_back(VariableDeclaration(sym, decl->initExpr));
         } else {
@@ -669,15 +1008,16 @@ void Declaration::DeclareFunctions() {
         }
 
         const FunctionType *ftype = CastType<FunctionType>(decl->type);
-        if (ftype == nullptr)
+        if (ftype == nullptr) {
             continue;
+        }
 
         bool isInline = (declSpecs->typeQualifiers & TYPEQUAL_INLINE);
         bool isNoInline = (declSpecs->typeQualifiers & TYPEQUAL_NOINLINE);
         bool isVectorCall = (declSpecs->typeQualifiers & TYPEQUAL_VECTORCALL);
         bool isRegCall = (declSpecs->typeQualifiers & TYPEQUAL_REGCALL);
-        m->AddFunctionDeclaration(decl->name, ftype, decl->storageClass, isInline, isNoInline, isVectorCall, isRegCall,
-                                  decl->pos);
+        m->AddFunctionDeclaration(decl->name, ftype, decl->storageClass, decl, isInline, isNoInline, isVectorCall,
+                                  isRegCall, decl->pos);
     }
 }
 
@@ -707,22 +1047,24 @@ void ispc::GetStructTypesNamesPositions(const std::vector<StructDeclaration *> &
                                         llvm::SmallVector<const Type *, 8> *elementTypes,
                                         llvm::SmallVector<std::string, 8> *elementNames,
                                         llvm::SmallVector<SourcePos, 8> *elementPositions) {
-    std::set<std::string> seenNames;
+    std::unordered_set<std::string> seenNames;
     for (unsigned int i = 0; i < sd.size(); ++i) {
         const Type *type = sd[i]->type;
-        if (type == nullptr)
+        if (type == nullptr) {
             continue;
+        }
 
         // FIXME: making this fake little DeclSpecs here is really
         // disgusting
         DeclSpecs ds(type);
         if (type->IsVoidType() == false) {
-            if (type->IsUniformType())
+            if (type->IsUniformType()) {
                 ds.typeQualifiers |= TYPEQUAL_UNIFORM;
-            else if (type->IsVaryingType())
+            } else if (type->IsVaryingType()) {
                 ds.typeQualifiers |= TYPEQUAL_VARYING;
-            else if (type->GetSOAWidth() != 0)
+            } else if (type->GetSOAWidth() != 0) {
                 ds.soaWidth = type->GetSOAWidth();
+            }
             // FIXME: ds.vectorSize?
         }
 
@@ -730,18 +1072,20 @@ void ispc::GetStructTypesNamesPositions(const std::vector<StructDeclaration *> &
             Declarator *d = (*sd[i]->declarators)[j];
             d->InitFromDeclSpecs(&ds);
 
-            if (d->type->IsVoidType())
+            if (d->type->IsVoidType()) {
                 Error(d->pos, "\"void\" type illegal for struct member.");
+            }
 
             elementTypes->push_back(d->type);
 
-            if (seenNames.find(d->name) != seenNames.end())
+            if (seenNames.find(d->name) != seenNames.end()) {
                 Error(d->pos,
                       "Struct member \"%s\" has same name as a "
                       "previously-declared member.",
                       d->name.c_str());
-            else
+            } else {
                 seenNames.insert(d->name);
+            }
 
             elementNames->push_back(d->name);
             elementPositions->push_back(d->pos);
@@ -751,8 +1095,9 @@ void ispc::GetStructTypesNamesPositions(const std::vector<StructDeclaration *> &
     for (int i = 0; i < (int)elementTypes->size() - 1; ++i) {
         const ArrayType *arrayType = CastType<ArrayType>((*elementTypes)[i]);
 
-        if (arrayType != nullptr && arrayType->GetElementCount() == 0)
+        if (arrayType != nullptr && arrayType->IsUnsized()) {
             Error((*elementPositions)[i], "Unsized arrays aren't allowed except "
                                           "for the last member in a struct definition.");
+        }
     }
 }

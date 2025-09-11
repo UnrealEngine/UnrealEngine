@@ -1,14 +1,20 @@
 #
-#  Copyright (c) 2017-2023, Intel Corporation
+#  Copyright (c) 2017-2024, Intel Corporation
 #
 #  SPDX-License-Identifier: BSD-3-Clause
 
-FROM ubuntu:22.04 AS llvm_build_only
+ARG LLVM_VERSION=17.0
+
+FROM ubuntu:22.04 AS llvm_build
 LABEL maintainer="Dmitry Babokin <dmitry.y.babokin@intel.com>"
 SHELL ["/bin/bash", "-c"]
 
 ARG REPO=ispc/ispc
 ARG SHA=main
+ARG LTO=OFF
+ARG PGO=OFF
+ARG LLVM_VERSION
+ARG LLVM_DISABLE_ASSERTIONS
 
 # !!! Make sure that your docker config provides enough memory to the container,
 # otherwise LLVM build may fail, as it will use all the cores available to container.
@@ -19,7 +25,7 @@ RUN uname -a
 RUN apt-get -y update && \
     DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends install -y \
         wget ninja-build build-essential gcc g++ git python3-dev \
-        ncurses-dev libtinfo-dev ca-certificates libtbb2-dev && \
+        ca-certificates libtbb2-dev && \
     rm -rf /var/lib/apt/lists/*
 
 # Install multilib libc needed to build clang_rt
@@ -43,35 +49,54 @@ RUN if [[ $(uname -m) =~ "x86" ]]; then \
 # If you are behind a proxy, you need to configure git.
 RUN if [ -v http_proxy ]; then git config --global --add http.proxy "$http_proxy"; fi
 
-WORKDIR /home/src
-RUN git clone https://github.com/$REPO.git ispc
-
-WORKDIR /home/src/ispc
-RUN git checkout $SHA && \
-    cmake superbuild \
+ENV LLVM_HOME=/usr/local/src/llvm
+WORKDIR /usr/local/src
+RUN git clone https://github.com/$REPO.git ispc && \
+    git -C ispc checkout $SHA && \
+    cmake ispc/superbuild \
         -B build \
         --preset os \
+        -DLTO=$LTO \
         -DXE_DEPS=OFF \
         -DBUILD_STAGE2_TOOLCHAIN_ONLY=ON \
-        -DCMAKE_INSTALL_PREFIX=/usr/local && \
+        -DLLVM_VERSION="$LLVM_VERSION" \
+        -DBUILD_STAGE2_TOOLCHAIN_ONLY=ON \
+        -DCMAKE_INSTALL_PREFIX="$LLVM_HOME"/bin-"$LLVM_VERSION" \
+        -DLLVM_DISABLE_ASSERTIONS="$LLVM_DISABLE_ASSERTIONS" && \
     cmake --build build && \
     rm -rf build
 
-FROM llvm_build_only AS ispc_build
+FROM llvm_build AS ispc_build
+SHELL ["/bin/bash", "-c"]
+
+ARG LTO=OFF
+ARG PGO=OFF
+ARG LLVM_VERSION
 
 RUN apt-get -y update && \
     apt-get --no-install-recommends install -y \
         m4 bison flex libc6-dev-i386-cross libc6-dev-arm64-cross libc6-dev-armhf-cross && \
     rm -rf /var/lib/apt/lists/*
 
+WORKDIR /usr/local/src
+
+# Create new non-root user and switch to it
+RUN useradd -m -d /home/ispc_user -s /bin/bash -U ispc_user && \
+chown -R ispc_user:ispc_user /usr
+
+USER ispc_user
+
 # Build ISPC
-WORKDIR /home/src/ispc
-RUN cmake . \
+RUN cmake ispc/superbuild \
         -B build \
-        -DCMAKE_INSTALL_PREFIX=/usr/local \
+        --preset os \
         -DX86_ENABLED=ON \
         -DARM_ENABLED=ON \
-        -DCMAKE_CXX_FLAGS="-Werror" && \
+        -DLTO=$LTO \
+        -DXE_DEPS=OFF \
+        -DCMAKE_CXX_FLAGS=-Werror \
+        -DPREBUILT_STAGE2_PATH="$LLVM_HOME"/bin-"$LLVM_VERSION" \
+        -DCMAKE_INSTALL_PREFIX=/usr/local/src/ispc/bin-"$LLVM_VERSION" && \
     cmake --build build -j"$(nproc)" && \
     cmake --build build --target check-all && \
     cmake --install build && \

@@ -69,9 +69,10 @@ static bool lVectorLoadIsEfficient(std::set<int64_t>::iterator iter, std::set<in
         // What is the separation in offset values from the last element we
         // added to the set for this load?
         int64_t delta = *iter - lastAccepted;
-        if (delta > 3)
+        if (delta > 3) {
             // If there's too big a gap, then we won't issue the load
             return false;
+        }
 
         int64_t span = *iter - start + 1;
 
@@ -117,8 +118,9 @@ static bool lVectorLoadIsEfficient(std::set<int64_t>::iterator iter, std::set<in
             if (vectorWidth != 2 && (lastAccepted - start) > (vectorWidth / 2) && (*iter - lastAccepted) < pageSize) {
                 *newIter = iter;
                 return true;
-            } else
+            } else {
                 return false;
+            }
         }
 
         // Continue moving forward
@@ -138,8 +140,9 @@ static bool lVectorLoadIsEfficient(std::set<int64_t>::iterator iter, std::set<in
 static void lSelectLoads(const std::vector<int64_t> &loadOffsets, std::vector<CoalescedLoadOp> *loads) {
     // First, get a sorted set of unique offsets to load from.
     std::set<int64_t> allOffsets;
-    for (unsigned int i = 0; i < loadOffsets.size(); ++i)
+    for (unsigned int i = 0; i < loadOffsets.size(); ++i) {
         allOffsets.insert(loadOffsets[i]);
+    }
 
     std::set<int64_t>::iterator iter = allOffsets.begin();
     while (iter != allOffsets.end()) {
@@ -207,8 +210,9 @@ static void lCoalescePerfInfo(const std::vector<llvm::CallInst *> &coalesceGroup
                 char buf[32];
                 snprintf(buf, sizeof(buf), "%d", p.first_line);
                 strncat(otherPositions, buf, sizeof(otherPositions) - strlen(otherPositions) - 1);
-                if (i < (int)coalesceGroup.size() - 1)
+                if (i < (int)coalesceGroup.size() - 1) {
                     strncat(otherPositions, ", ", sizeof(otherPositions) - strlen(otherPositions) - 1);
+                }
             }
         }
         strncat(otherPositions, ") ", sizeof(otherPositions) - strlen(otherPositions) - 1);
@@ -216,8 +220,9 @@ static void lCoalescePerfInfo(const std::vector<llvm::CallInst *> &coalesceGroup
 
     // Count how many loads of each size there were.
     std::map<int, int> loadOpsCount;
-    for (int i = 0; i < (int)loadOps.size(); ++i)
+    for (int i = 0; i < (int)loadOps.size(); ++i) {
         ++loadOpsCount[loadOps[i].count];
+    }
 
     // Generate a string the describes the mix of load ops
     char loadOpsInfo[512];
@@ -231,20 +236,22 @@ static void lCoalescePerfInfo(const std::vector<llvm::CallInst *> &coalesceGroup
         }
         strncat(loadOpsInfo, buf, sizeof(loadOpsInfo) - strlen(loadOpsInfo) - 1);
         ++iter;
-        if (iter != loadOpsCount.end())
+        if (iter != loadOpsCount.end()) {
             strncat(loadOpsInfo, ", ", sizeof(loadOpsInfo) - strlen(loadOpsInfo) - 1);
+        }
     }
 
     if (g->opt.level > 0) {
-        if (coalesceGroup.size() == 1)
+        if (coalesceGroup.size() == 1) {
             PerformanceWarning(pos, "Coalesced gather into %d load%s (%s).", (int)loadOps.size(),
                                (loadOps.size() > 1) ? "s" : "", loadOpsInfo);
-        else
+        } else {
             PerformanceWarning(pos,
                                "Coalesced %d gathers starting here %sinto %d "
                                "load%s (%s).",
                                (int)coalesceGroup.size(), otherPositions, (int)loadOps.size(),
                                (loadOps.size() > 1) ? "s" : "", loadOpsInfo);
+        }
     }
 }
 
@@ -257,10 +264,11 @@ static void lCoalescePerfInfo(const std::vector<llvm::CallInst *> &coalesceGroup
 static llvm::Value *lGEPAndLoad(llvm::Value *basePtr, llvm::Type *baseType, int64_t offset, int align,
                                 llvm::Instruction *insertBefore, llvm::Type *type) {
     llvm::Value *ptr = LLVMGEPInst(basePtr, baseType, LLVMInt64(offset), "new_base", insertBefore);
-    ptr = new llvm::BitCastInst(ptr, llvm::PointerType::get(type, 0), "ptr_cast", insertBefore);
+    ptr = new llvm::BitCastInst(ptr, llvm::PointerType::get(type, 0), "ptr_cast",
+                                ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
     Assert(llvm::isa<llvm::PointerType>(ptr->getType()));
     return new llvm::LoadInst(type, ptr, "gather_load", false /* not volatile */, llvm::MaybeAlign(align).valueOrOne(),
-                              insertBefore);
+                              ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
 }
 
 /* Having decided that we're doing to emit a series of loads, as encoded in
@@ -288,12 +296,14 @@ static void lEmitLoads(llvm::Value *basePtr, llvm::Type *baseType, std::vector<C
             // into two 32-bit parts.
             loadOps[i].load = lGEPAndLoad(basePtr, baseType, start, align, insertBefore, LLVMTypes::Int64Type);
             // element0 = (int32)value;
-            loadOps[i].element0 =
-                new llvm::TruncInst(loadOps[i].load, LLVMTypes::Int32Type, "load64_elt0", insertBefore);
+            loadOps[i].element0 = new llvm::TruncInst(loadOps[i].load, LLVMTypes::Int32Type, "load64_elt0",
+                                                      ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
             // element1 = (int32)(value >> 32)
-            llvm::Value *shift = llvm::BinaryOperator::Create(llvm::Instruction::LShr, loadOps[i].load, LLVMInt64(32),
-                                                              "load64_shift", insertBefore);
-            loadOps[i].element1 = new llvm::TruncInst(shift, LLVMTypes::Int32Type, "load64_elt1", insertBefore);
+            llvm::Value *shift =
+                llvm::BinaryOperator::Create(llvm::Instruction::LShr, loadOps[i].load, LLVMInt64(32), "load64_shift",
+                                             ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            loadOps[i].element1 = new llvm::TruncInst(shift, LLVMTypes::Int32Type, "load64_elt1",
+                                                      ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
             break;
         }
         case 4: {
@@ -340,8 +350,9 @@ static std::vector<CoalescedLoadOp> lSplit8WideLoads(const std::vector<Coalesced
 
             ret.push_back(CoalescedLoadOp(loadOps[i].start + 4, 4));
             ret.back().load = LLVMShuffleVectors(loadOps[i].load, loadOps[i].load, shuf[1], 4, insertBefore);
-        } else
+        } else {
             ret.push_back(loadOps[i]);
+        }
     }
 
     return ret;
@@ -361,7 +372,8 @@ static llvm::Value *lApplyLoad1(llvm::Value *result, const CoalescedLoadOp &load
             // If this load gives one of the values that we need, then we
             // can just insert it in directly
             Assert(set[elt] == false);
-            result = llvm::InsertElementInst::Create(result, load.load, LLVMInt32(elt), "insert_load", insertBefore);
+            result = llvm::InsertElementInst::Create(result, load.load, LLVMInt32(elt), "insert_load",
+                                                     ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
             set[elt] = true;
         }
     }
@@ -389,15 +401,18 @@ static llvm::Value *lApplyLoad2(llvm::Value *result, const CoalescedLoadOp &load
 
             // In this case, we bitcast from a 4xi32 to a 2xi64 vector
             llvm::Type *vec2x64Type = LLVMVECTOR::get(LLVMTypes::Int64Type, 2);
-            result = new llvm::BitCastInst(result, vec2x64Type, "to2x64", insertBefore);
+            result =
+                new llvm::BitCastInst(result, vec2x64Type, "to2x64", ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
 
             // And now we can insert the 64-bit wide value into the
             // appropriate elment
-            result = llvm::InsertElementInst::Create(result, load.load, LLVMInt32(elt / 2), "insert64", insertBefore);
+            result = llvm::InsertElementInst::Create(result, load.load, LLVMInt32(elt / 2), "insert64",
+                                                     ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
 
             // And back to 4xi32.
             llvm::Type *vec4x32Type = LLVMVECTOR::get(LLVMTypes::Int32Type, 4);
-            result = new llvm::BitCastInst(result, vec4x32Type, "to4x32", insertBefore);
+            result =
+                new llvm::BitCastInst(result, vec4x32Type, "to4x32", ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
 
             set[elt] = true;
             if (elt < 3) {
@@ -415,7 +430,8 @@ static llvm::Value *lApplyLoad2(llvm::Value *result, const CoalescedLoadOp &load
             // of the final vector
             Assert(set[elt] == false);
             llvm::Value *toInsert = (offsets[elt] == load.start) ? load.element0 : load.element1;
-            result = llvm::InsertElementInst::Create(result, toInsert, LLVMInt32(elt), "insert_load", insertBefore);
+            result = llvm::InsertElementInst::Create(result, toInsert, LLVMInt32(elt), "insert_load",
+                                                     ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
             set[elt] = true;
         }
         ++elt;
@@ -457,8 +473,9 @@ static llvm::Value *lApplyLoad4(llvm::Value *result, const CoalescedLoadOp &load
 
     // Now, issue a shufflevector instruction if any of the values from the
     // load we just considered were applicable.
-    if (shuf[0] != 4 || shuf[1] != 5 || shuf[2] != 6 || shuf[3] != 7)
+    if (shuf[0] != 4 || shuf[1] != 5 || shuf[2] != 6 || shuf[3] != 7) {
         result = LLVMShuffleVectors(load.load, result, shuf, 4, insertBefore);
+    }
 
     return result;
 }
@@ -504,8 +521,9 @@ static llvm::Value *lAssemble4Vector(const std::vector<CoalescedLoadOp> &loadOps
     Debug(SourcePos(), "Done with search for loads [%" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "].", offsets[0],
           offsets[1], offsets[2], offsets[3]);
 
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 4; ++i) {
         Assert(set[i] == true);
+    }
 
     return result;
 }
@@ -634,8 +652,9 @@ static void lAssembleResultVectors(const std::vector<CoalescedLoadOp> &loadOps,
     // LLVM's SSE/AVX code generators.
     Assert((constOffsets.size() % 4) == 0);
     std::vector<llvm::Value *> vec4s;
-    for (int i = 0; i < (int)constOffsets.size(); i += 4)
+    for (int i = 0; i < (int)constOffsets.size(); i += 4) {
         vec4s.push_back(lAssemble4Vector(loadOps, &constOffsets[i], insertBefore));
+    }
 
     // And now concatenate 1, 2, or 4 of the 4-wide vectors computed above
     // into 4, 8, or 16-wide final result vectors.
@@ -707,10 +726,12 @@ static llvm::Value *lComputeBasePtr(llvm::CallInst *gatherInst, llvm::Type *base
     // extract the first value and use that as a scalar.
     llvm::Value *variable = LLVMExtractFirstVectorElement(variableOffsets);
     Assert(variable != nullptr);
-    if (variable->getType() == LLVMTypes::Int64Type)
-        offsetScale = new llvm::ZExtInst(offsetScale, LLVMTypes::Int64Type, "scale_to64", insertBefore);
-    llvm::Value *offset =
-        llvm::BinaryOperator::Create(llvm::Instruction::Mul, variable, offsetScale, "offset", insertBefore);
+    if (variable->getType() == LLVMTypes::Int64Type) {
+        offsetScale = new llvm::ZExtInst(offsetScale, LLVMTypes::Int64Type, "scale_to64",
+                                         ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+    }
+    llvm::Value *offset = llvm::BinaryOperator::Create(llvm::Instruction::Mul, variable, offsetScale, "offset",
+                                                       ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
 
     return LLVMGEPInst(basePtr, baseType, offset, "new_base", insertBefore);
 }
@@ -730,13 +751,14 @@ static void lExtractConstOffsets(const std::vector<llvm::CallInst *> &coalesceGr
     int64_t *endPtr = &((*constOffsets)[0]);
     for (int i = 0; i < (int)coalesceGroup.size(); ++i, endPtr += width) {
         llvm::Value *offsets = coalesceGroup[i]->getArgOperand(3);
-        int nElts;
+        int nElts = 0;
         bool ok = LLVMExtractVectorInts(offsets, endPtr, &nElts);
         Assert(ok && nElts == width);
     }
 
-    for (int i = 0; i < (int)constOffsets->size(); ++i)
+    for (int i = 0; i < (int)constOffsets->size(); ++i) {
         (*constOffsets)[i] /= elementSize;
+    }
 }
 
 /** Actually do the coalescing.  We have a set of gathers all accessing
@@ -757,13 +779,14 @@ static bool lCoalesceGathers(const std::vector<llvm::CallInst *> &coalesceGroup,
 
     int elementSize = 0;
     if (coalesceGroup[0]->getType() == LLVMTypes::Int32VectorType ||
-        coalesceGroup[0]->getType() == LLVMTypes::FloatVectorType)
+        coalesceGroup[0]->getType() == LLVMTypes::FloatVectorType) {
         elementSize = 4;
-    else if (coalesceGroup[0]->getType() == LLVMTypes::Int64VectorType ||
-             coalesceGroup[0]->getType() == LLVMTypes::DoubleVectorType)
+    } else if (coalesceGroup[0]->getType() == LLVMTypes::Int64VectorType ||
+               coalesceGroup[0]->getType() == LLVMTypes::DoubleVectorType) {
         elementSize = 8;
-    else
+    } else {
         FATAL("Unexpected gather type in lCoalesceGathers");
+    }
 
     // Extract the constant offsets from the gathers into the constOffsets
     // vector: the first vectorWidth elements will be those for the first
@@ -801,8 +824,9 @@ static bool lCoalesceGathers(const std::vector<llvm::CallInst *> &coalesceGroup,
         Assert(ir != nullptr);
 
         llvm::Type *origType = coalesceGroup[i]->getType();
-        if (origType != ir->getType())
-            ir = new llvm::BitCastInst(ir, origType, ir->getName(), coalesceGroup[i]);
+        if (origType != ir->getType()) {
+            ir = new llvm::BitCastInst(ir, origType, ir->getName(), ISPC_INSERTION_POINT_INSTRUCTION(coalesceGroup[i]));
+        }
 
         // Previously, all of the instructions to compute the final result
         // were into the basic block here; here we remove the very last one
@@ -825,10 +849,11 @@ static bool lCoalesceGathers(const std::vector<llvm::CallInst *> &coalesceGroup,
     memory. */
 static bool lInstructionMayWriteToMemory(llvm::Instruction *inst) {
     if (llvm::isa<llvm::StoreInst>(inst) || llvm::isa<llvm::AtomicRMWInst>(inst) ||
-        llvm::isa<llvm::AtomicCmpXchgInst>(inst))
+        llvm::isa<llvm::AtomicCmpXchgInst>(inst)) {
         // FIXME: we could be less conservative and try to allow stores if
         // we are sure that the pointers don't overlap..
         return true;
+    }
 
     // Otherwise, any call instruction that doesn't have an attribute
     // indicating it won't write to memory has to be treated as a potential
@@ -836,11 +861,13 @@ static bool lInstructionMayWriteToMemory(llvm::Instruction *inst) {
     llvm::CallInst *ci = llvm::dyn_cast<llvm::CallInst>(inst);
     if (ci != nullptr) {
         llvm::Function *calledFunc = ci->getCalledFunction();
-        if (calledFunc == nullptr)
+        if (calledFunc == nullptr) {
             return true;
+        }
 
-        if (calledFunc->onlyReadsMemory() || calledFunc->doesNotAccessMemory())
+        if (calledFunc->onlyReadsMemory() || calledFunc->doesNotAccessMemory()) {
             return false;
+        }
         return true;
     }
 
@@ -868,20 +895,25 @@ bool GatherCoalescePass::coalesceGathersFactored(llvm::BasicBlock &bb) {
         // Iterate over all of the instructions and look for calls to
         // __pseudo_gather_factored_base_offsets{32,64}_{i32,float} calls.
         llvm::CallInst *callInst = llvm::dyn_cast<llvm::CallInst>(&*curIter);
-        if (callInst == nullptr)
+        if (callInst == nullptr) {
             continue;
+        }
 
         llvm::Function *calledFunc = callInst->getCalledFunction();
-        if (calledFunc == nullptr)
+        if (calledFunc == nullptr) {
             continue;
+        }
 
-        int i;
-        for (i = 0; i < nGatherFuncs; ++i)
-            if (gatherFuncs[i] != nullptr && calledFunc == gatherFuncs[i])
+        int i = 0;
+        for (i = 0; i < nGatherFuncs; ++i) {
+            if (gatherFuncs[i] != nullptr && calledFunc == gatherFuncs[i]) {
                 break;
-        if (i == nGatherFuncs)
+            }
+        }
+        if (i == nGatherFuncs) {
             // Doesn't match any of the types of gathers we care about
             continue;
+        }
 
         SourcePos pos;
         LLVMGetSourcePosFromMetadata(callInst, &pos);
@@ -904,11 +936,13 @@ bool GatherCoalescePass::coalesceGathersFactored(llvm::BasicBlock &bb) {
         // Then and only then do we have a common base pointer with all
         // offsets from that constants (in which case we can potentially
         // coalesce).
-        if (GetMaskStatusFromValue(mask) != MaskStatus::all_on)
+        if (GetMaskStatusFromValue(mask) != MaskStatus::all_on) {
             continue;
+        }
 
-        if (!LLVMVectorValuesAllEqual(variableOffsets))
+        if (!LLVMVectorValuesAllEqual(variableOffsets)) {
             continue;
+        }
 
         // coalesceGroup stores the set of gathers that we're going to try to
         // coalesce over
@@ -925,12 +959,14 @@ bool GatherCoalescePass::coalesceGathersFactored(llvm::BasicBlock &bb) {
             // Must stop once we come to an instruction that may write to
             // memory; otherwise we could end up moving a read before this
             // write.
-            if (lInstructionMayWriteToMemory(&*fwdIter))
+            if (lInstructionMayWriteToMemory(&*fwdIter)) {
                 break;
+            }
 
             llvm::CallInst *fwdCall = llvm::dyn_cast<llvm::CallInst>(&*fwdIter);
-            if (fwdCall == nullptr || fwdCall->getCalledFunction() != calledFunc)
+            if (fwdCall == nullptr || fwdCall->getCalledFunction() != calledFunc) {
                 continue;
+            }
 
             SourcePos fwdPos;
             // TODO: need to redesign metadata attached to pseudo calls,
@@ -972,14 +1008,16 @@ bool GatherCoalescePass::coalesceGathersFactored(llvm::BasicBlock &bb) {
                     iter++;
                 }
 
-                if (coalesceGroup.size() == 4)
+                if (coalesceGroup.size() == 4) {
                     // FIXME: untested heuristic: don't try to coalesce
                     // over a window of more than 4 gathers, so that we
                     // don't cause too much register pressure and end up
                     // spilling to memory anyway.
                     break;
-            } else
+                }
+            } else {
                 Debug(fwdPos, "This gather doesn't match the initial one.");
+            }
         }
 
         Debug(pos, "Done with checking for matching gathers");

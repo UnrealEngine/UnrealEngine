@@ -8,6 +8,7 @@
     @brief main() entrypoint implementation for ispc
 */
 
+#include "binary_type.h"
 #include "ispc.h"
 #include "module.h"
 #include "target_registry.h"
@@ -15,6 +16,7 @@
 #include "util.h"
 
 #include <cstdarg>
+#include <sstream>
 #include <stdio.h>
 #include <stdlib.h>
 #ifdef ISPC_HOST_IS_WINDOWS
@@ -24,15 +26,12 @@
 #include <unistd.h>
 #endif // ISPC_HOST_IS_WINDOWS
 
+#include <llvm/MC/TargetRegistry.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/Debug.h>
 #include <llvm/Support/FileSystem.h>
+#include <llvm/Support/Path.h>
 #include <llvm/Support/Signals.h>
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
-#include <llvm/MC/TargetRegistry.h>
-#else
-#include <llvm/Support/TargetRegistry.h>
-#endif
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/ToolOutputFile.h>
 
@@ -106,6 +105,7 @@ static void lPrintVersion() {
     printf("        fast\t\t\t\tUse high-performance but lower-accuracy math functions\n");
     printf("        svml\t\t\t\tUse the Intel(r) SVML math libraries\n");
     printf("        system\t\t\t\tUse the system's math library (*may be quite slow*)\n");
+    printf("    [-f[no-]function-sections]\t\tPlace each function in its own section\n");
     printf("    [--mcmodel=<value>]\t\t\tDefine the code model to use for code generation\n");
     printf("        small\t\t\t\tThe program and its symbols must be linked in the lower 2GB of the address space "
            "(default)\n");
@@ -202,20 +202,21 @@ static void lPrintVersion() {
 [[noreturn]] static void devUsage(int ret) {
     lPrintVersion();
     printf("\nusage (developer options): ispc\n");
-    printf("    [--ast-dump=user|all]\t\tDump AST for user code or all the code including stdlib. If no argument is "
-           "given, dump AST for user code only\n");
+    printf("    [--ast-dump]\t\tDump AST.\n");
+    printf("    [--binary-type]\t\t\tPrint binary type (slim or composite).\n");
     printf("    [--debug]\t\t\t\tPrint information useful for debugging ispc\n");
     printf("    [--debug-llvm]\t\t\tEnable LLVM debugging information (dumps to stderr)\n");
     printf("    [--debug-pm]\t\t\tPrint verbose information from ispc pass manager\n");
     printf("    [--debug-pm-time-trace]\t\tPrint time tracing information from ispc pass manager\n");
-    printf("    [--debug-phase=<value>]\t\tSet optimization phases to dump. "
-           "--debug-phase=first,210:220,300,305,310:last\n");
+    printf("    [--debug-phase=<value>]\t\tSet optimization or construction phases to dump. "
+           "--debug-phase=pre:first,210:220,300,305,310:last\n");
     printf("    [--[no-]discard-value-names]\tDo not discard/Discard value names when generating LLVM IR\n");
     printf("    [--dump-file[=<path>]]\t\tDump module IR to file(s) in "
            "current directory, or to <path> if specified\n");
-    printf("    [--fuzz-seed=<value>]\t\tSeed value for RNG for fuzz testing\n");
-    printf("    [--fuzz-test]\t\t\tRandomly perturb program input to test error conditions\n");
-    printf("    [--off-phase=<value>]\t\tSwitch off optimization phases. --off-phase=first,210:220,300,305,310:last\n");
+    printf("    [--gen-stdlib]\t\tEnable special compilation mode to generate LLVM IR for stdlib.ispc.\n");
+    printf("    [--check-bitcode-libs]\t\tCheck the presence of bitcode libraries for ISPC slim binary.\n");
+    printf("    [--off-phase=<value>]\t\tSwitch off optimization phases. "
+           "--off-phase=pre:first,210:220,300,305,310:last\n");
     printf("    [--opt=<option>]\t\t\tSet optimization option\n");
     printf("        disable-all-on-optimizations\t\tDisable optimizations that take advantage of \"all on\" mask\n");
     printf("        disable-blended-masked-stores\t\tScalarize masked stores on SSE (vs. using vblendps)\n");
@@ -265,6 +266,7 @@ class ArgFactory {
 
   public:
     ArgFactory() {}
+    virtual ~ArgFactory() {}
 
     char *GetNextArg() {
         bool insideDQ = false;
@@ -273,12 +275,14 @@ class ArgFactory {
         char c = GetNextChar();
 
         // First consume any white-space before the argument
-        while (isspace(c))
+        while (isspace(c)) {
             c = GetNextChar();
+        }
 
-        if (c == '\0')
+        if (c == '\0') {
             // Reached the end so no more arguments
             return nullptr;
+        }
 
         // c now has the first character of the next argument, so collect the rest
         while (c != '\0' && !(isspace(c) && !insideDQ && !insideSQ)) {
@@ -305,7 +309,7 @@ class FileArgFactory : public ArgFactory {
   private:
     FILE *InputFile;
 
-    virtual char GetNextChar() {
+    char GetNextChar() override {
         int c = fgetc(InputFile);
         if (c == EOF) {
             return '\0';
@@ -323,11 +327,12 @@ class StringArgFactory : public ArgFactory {
   private:
     const char *InputString;
 
-    virtual char GetNextChar() {
+    char GetNextChar() override {
         char c = *InputString;
 
-        if (c != '\0')
+        if (c != '\0') {
             ++InputString;
+        }
 
         return c;
     }
@@ -345,8 +350,9 @@ static void lAddSingleArg(char *arg, std::vector<char *> &argv, bool duplicate);
 static void lAddArgsFromFactory(ArgFactory &Args, std::vector<char *> &argv) {
     while (true) {
         char *NextArg = Args.GetNextArg();
-        if (NextArg == nullptr)
+        if (NextArg == nullptr) {
             break;
+        }
         lAddSingleArg(NextArg, argv, false);
     }
 }
@@ -394,13 +400,15 @@ static void lAddSingleArg(char *arg, std::vector<char *> &argv, bool duplicate) 
  */
 static void lGetAllArgs(int Argc, char *Argv[], std::vector<char *> &argv) {
     // Copy over the command line arguments (passed in)
-    for (int i = 0; i < Argc; ++i)
+    for (int i = 0; i < Argc; ++i) {
         lAddSingleArg(Argv[i], argv, true);
+    }
 
     // See if we have any set via the environment variable
     const char *env = getenv("ISPC_ARGS");
-    if (env)
+    if (env) {
         lAddArgsFromString(env, argv);
+    }
 }
 
 static void lSignal(void *) { FATAL("Unhandled signal sent to process; terminating."); }
@@ -413,7 +421,7 @@ class ArgErrors {
     enum class MsgType { warning, error };
     std::vector<std::pair<MsgType, std::string>> m_messages;
     void AddMessage(MsgType msg_type, const char *format, va_list args) {
-        char *messageBuf;
+        char *messageBuf = nullptr;
         if (vasprintf(&messageBuf, format, args) == -1) {
             fprintf(stderr, "vasprintf() unable to allocate memory!\n");
             exit(-1);
@@ -425,7 +433,7 @@ class ArgErrors {
     }
 
   public:
-    ArgErrors(){};
+    ArgErrors() {};
     void AddError(const char *format, ...) PRINTF_FUNC {
         va_list args;
         va_start(args, format);
@@ -455,8 +463,10 @@ class ArgErrors {
 };
 
 static int ParsingPhaseName(char *stage, ArgErrors &errorHandler) {
-    if (strncmp(stage, "first", 5) == 0) {
-        return 0;
+    if (strncmp(stage, "pre", 3) == 0) {
+        return PRE_OPT_NUMBER;
+    } else if (strncmp(stage, "first", 5) == 0) {
+        return INIT_OPT_NUMBER;
     } else if (strncmp(stage, "last", 4) == 0) {
         return LAST_OPT_NUMBER;
     } else {
@@ -543,20 +553,10 @@ static void lParseInclude(const char *path) {
 #else
     char delim = ':';
 #endif
-    size_t pos = 0, pos_end;
-    std::string str_path(path);
-    do {
-        pos_end = str_path.find(delim, pos);
-        size_t len = (pos_end == std::string::npos) ?
-                                                    // Not found, copy till end of the string.
-                         std::string::npos
-                                                    :
-                                                    // Copy [pos, pos_end).
-                         (pos_end - pos);
-        std::string s = str_path.substr(pos, len);
-        g->includePath.push_back(s);
-        pos = pos_end + 1;
-    } while (pos_end != std::string::npos);
+    std::stringstream ss(path);
+    for (std::string item; std::getline(ss, item, delim);) {
+        g->includePath.push_back(item);
+    }
 }
 
 void lFreeArgv(std::vector<char *> &argv) {
@@ -641,6 +641,9 @@ int main(int Argc, char *Argv[]) {
     BooleanOptValue discardValueNames = BooleanOptValue::none;
     BooleanOptValue wrapSignedInt = BooleanOptValue::none;
 
+    std::string ISPCAbsPath = llvm::sys::fs::getMainExecutable(argv[0], (void *)(intptr_t)main);
+    initializeBinaryType(ISPCAbsPath.c_str());
+
     ArgErrors errorHandler;
 
     // If the first argument is "link"
@@ -712,12 +715,12 @@ int main(int Argc, char *Argv[]) {
         } else if (!strncmp(argv[i], "-D", 2)) {
             g->cppArgs.push_back(argv[i]);
         } else if (!strncmp(argv[i], "--addressing=", 13)) {
-            if (atoi(argv[i] + 13) == 64)
+            if (atoi(argv[i] + 13) == 64) {
                 // FIXME: this doesn't make sense on 32 bit platform.
                 g->opt.force32BitAddressing = false;
-            else if (atoi(argv[i] + 13) == 32)
+            } else if (atoi(argv[i] + 13) == 32) {
                 g->opt.force32BitAddressing = true;
-            else {
+            } else {
                 errorHandler.AddError("Addressing width \"%s\" invalid -- only 32 and "
                                       "64 are allowed.",
                                       argv[i] + 13);
@@ -737,17 +740,11 @@ int main(int Argc, char *Argv[]) {
                 errorHandler.AddWarning("Overwriting --arch=%s with --arch=%s", prev_arch_str.c_str(),
                                         arch_str.c_str());
             }
-        } else if (!strcmp(argv[i], "--ast-dump")) {
-            g->astDump = Globals::ASTDumpKind::User;
-        } else if (!strncmp(argv[i], "--ast-dump=", 11)) {
-            const char *ast = argv[i] + 11;
-            if (!strcmp(ast, "user"))
-                g->astDump = Globals::ASTDumpKind::User;
-            else if (!strcmp(ast, "all"))
-                g->astDump = Globals::ASTDumpKind::All;
-            else {
-                errorHandler.AddError("Unknown --ast-dump= value \"%s\".", ast);
-            }
+        } else if (!strcmp(argv[i], "--ast-dump") || !strncmp(argv[i], "--ast-dump=", 11)) {
+            g->astDump = Globals::ASTDumpKind::All;
+        } else if (!strcmp(argv[i], "--binary-type")) {
+            printBinaryType();
+            exit(0);
         } else if (!strncmp(argv[i], "--x86-asm-syntax=", 17)) {
             intelAsmSyntax = argv[i] + 17;
             if (!((std::string(intelAsmSyntax) == "intel") || (std::string(intelAsmSyntax) == "att"))) {
@@ -765,21 +762,21 @@ int main(int Argc, char *Argv[]) {
         } else if (!strcmp(argv[i], "--fast-masked-vload")) {
             errorHandler.AddError("--fast-masked-vload option has been renamed to "
                                   "--opt=fast-masked-vload!");
-        } else if (!strcmp(argv[i], "--debug"))
+        } else if (!strcmp(argv[i], "--debug")) {
             g->debugPrint = true;
-        else if (!strcmp(argv[i], "--debug-llvm"))
+        } else if (!strcmp(argv[i], "--debug-llvm")) {
             llvm::DebugFlag = true;
-        else if (!strcmp(argv[i], "--debug-pm"))
+        } else if (!strcmp(argv[i], "--debug-pm")) {
             g->debugPM = true;
-        else if (!strcmp(argv[i], "--debug-pm-time-trace"))
+        } else if (!strcmp(argv[i], "--debug-pm-time-trace") || !strcmp(argv[i], "--time-trace-pm")) {
             g->debugPMTimeTrace = true;
-        else if (!strcmp(argv[i], "--discard-value-names"))
+        } else if (!strcmp(argv[i], "--discard-value-names")) {
             discardValueNames = BooleanOptValue::enabled;
-        else if (!strcmp(argv[i], "--no-discard-value-names"))
+        } else if (!strcmp(argv[i], "--no-discard-value-names")) {
             discardValueNames = BooleanOptValue::disabled;
-        else if (!strcmp(argv[i], "--dllexport"))
+        } else if (!strcmp(argv[i], "--dllexport")) {
             g->dllExport = true;
-        else if (!strncmp(argv[i], "--dwarf-version=", 16)) {
+        } else if (!strncmp(argv[i], "--dwarf-version=", 16)) {
             int val = atoi(argv[i] + 16);
             if (2 <= val && val <= 5) {
                 g->generateDebuggingSymbols = true;
@@ -790,32 +787,34 @@ int main(int Argc, char *Argv[]) {
                                       "only 2, 3, 4 and 5 are allowed.",
                                       argv[i] + 16);
             }
-        } else if (!strcmp(argv[i], "--print-target"))
+        } else if (!strcmp(argv[i], "--print-target")) {
             g->printTarget = true;
-        else if (!strcmp(argv[i], "--no-omit-frame-pointer"))
+        } else if (!strcmp(argv[i], "--no-omit-frame-pointer")) {
             g->NoOmitFramePointer = true;
-        else if (!strcmp(argv[i], "--instrument"))
+        } else if (!strcmp(argv[i], "--instrument")) {
             g->emitInstrumentation = true;
-        else if (!strcmp(argv[i], "--no-pragma-once"))
+        } else if (!strcmp(argv[i], "--no-pragma-once")) {
             g->noPragmaOnce = true;
-        else if (!strcmp(argv[i], "-g")) {
+        } else if (!strcmp(argv[i], "-g")) {
             g->generateDebuggingSymbols = true;
         } else if (!strcmp(argv[i], "-E")) {
             g->onlyCPP = true;
             ot = Module::CPPStub;
-        } else if (!strcmp(argv[i], "--emit-asm"))
+        } else if (!strcmp(argv[i], "--emit-asm")) {
             ot = Module::Asm;
-        else if (!strcmp(argv[i], "--emit-llvm"))
+        } else if (!strcmp(argv[i], "--emit-llvm")) {
             ot = Module::Bitcode;
-        else if (!strcmp(argv[i], "--emit-llvm-text"))
+        } else if (!strcmp(argv[i], "--emit-llvm-text")) {
             ot = Module::BitcodeText;
-        else if (!strcmp(argv[i], "--emit-obj"))
+        } else if (!strcmp(argv[i], "--emit-obj")) {
             ot = Module::Object;
+        }
 #ifdef ISPC_XE_ENABLED
-        else if (!strcmp(argv[i], "--emit-spirv"))
+        else if (!strcmp(argv[i], "--emit-spirv")) {
             ot = Module::SPIRV;
-        else if (!strcmp(argv[i], "--emit-zebin"))
+        } else if (!strcmp(argv[i], "--emit-zebin")) {
             ot = Module::ZEBIN;
+        }
 #endif
         else if (!strcmp(argv[i], "--enable-llvm-intrinsics")) {
             g->enableLLVMIntrinsics = true;
@@ -829,11 +828,7 @@ int main(int Argc, char *Argv[]) {
             lParseInclude(argv[i] + 2);
         } else if (!strcmp(argv[i], "--ignore-preprocessor-errors")) {
             g->ignoreCPPErrors = true;
-        } else if (!strcmp(argv[i], "--fuzz-test"))
-            g->enableFuzzTest = true;
-        else if (!strncmp(argv[i], "--fuzz-seed=", 12))
-            g->fuzzTestSeed = atoi(argv[i] + 12);
-        else if (!strcmp(argv[i], "--target")) {
+        } else if (!strcmp(argv[i], "--target")) {
             // FIXME: should remove this way of specifying the target...
             if (++i != argc) {
                 auto result = ParseISPCTargets(argv[i]);
@@ -864,73 +859,76 @@ int main(int Argc, char *Argv[]) {
             vectorCall = BooleanOptValue::enabled;
         } else if (!strncmp(argv[i], "--math-lib=", 11)) {
             const char *lib = argv[i] + 11;
-            if (!strcmp(lib, "default"))
+            if (!strcmp(lib, "default")) {
                 g->mathLib = Globals::MathLib::Math_ISPC;
-            else if (!strcmp(lib, "fast"))
+            } else if (!strcmp(lib, "fast")) {
                 g->mathLib = Globals::MathLib::Math_ISPCFast;
-            else if (!strcmp(lib, "svml"))
+            } else if (!strcmp(lib, "svml")) {
                 g->mathLib = Globals::MathLib::Math_SVML;
-            else if (!strcmp(lib, "system"))
+            } else if (!strcmp(lib, "system")) {
                 g->mathLib = Globals::MathLib::Math_System;
-            else {
+            } else {
                 errorHandler.AddError("Unknown --math-lib= option \"%s\".", lib);
             }
         } else if (!strncmp(argv[i], "--opt=", 6)) {
             const char *opt = argv[i] + 6;
-            if (!strcmp(opt, "fast-math"))
+            if (!strcmp(opt, "fast-math")) {
                 g->opt.fastMath = true;
-            else if (!strcmp(opt, "fast-masked-vload"))
+            } else if (!strcmp(opt, "fast-masked-vload")) {
                 g->opt.fastMaskedVload = true;
-            else if (!strcmp(opt, "disable-assertions"))
+            } else if (!strcmp(opt, "disable-assertions")) {
                 g->opt.disableAsserts = true;
-            else if (!strcmp(opt, "disable-gathers"))
+            } else if (!strcmp(opt, "disable-gathers")) {
                 g->opt.disableGathers = true;
-            else if (!strcmp(opt, "disable-scatters"))
+            } else if (!strcmp(opt, "disable-scatters")) {
                 g->opt.disableScatters = true;
-            else if (!strcmp(opt, "disable-loop-unroll"))
+            } else if (!strcmp(opt, "disable-loop-unroll")) {
                 g->opt.unrollLoops = false;
-            else if (!strcmp(opt, "disable-fma"))
+            } else if (!strcmp(opt, "disable-fma")) {
                 g->opt.disableFMA = true;
-            else if (!strcmp(opt, "disable-zmm"))
+            } else if (!strcmp(opt, "disable-zmm")) {
                 g->opt.disableZMM = true;
-            else if (!strcmp(opt, "force-aligned-memory"))
+            } else if (!strcmp(opt, "force-aligned-memory")) {
                 g->opt.forceAlignedMemory = true;
-            else if (!strcmp(opt, "reset-ftz-daz"))
+            } else if (!strcmp(opt, "reset-ftz-daz")) {
                 g->opt.resetFTZ_DAZ = true;
+            }
 
             // These are only used for performance tests of specific
             // optimizations
-            else if (!strcmp(opt, "disable-all-on-optimizations"))
+            else if (!strcmp(opt, "disable-all-on-optimizations")) {
                 g->opt.disableMaskAllOnOptimizations = true;
-            else if (!strcmp(opt, "disable-coalescing"))
+            } else if (!strcmp(opt, "disable-coalescing")) {
                 g->opt.disableCoalescing = true;
-            else if (!strcmp(opt, "disable-handle-pseudo-memory-ops"))
+            } else if (!strcmp(opt, "disable-handle-pseudo-memory-ops")) {
                 g->opt.disableHandlePseudoMemoryOps = true;
-            else if (!strcmp(opt, "disable-blended-masked-stores"))
+            } else if (!strcmp(opt, "disable-blended-masked-stores")) {
                 g->opt.disableBlendedMaskedStores = true;
-            else if (!strcmp(opt, "disable-coherent-control-flow"))
+            } else if (!strcmp(opt, "disable-coherent-control-flow")) {
                 g->opt.disableCoherentControlFlow = true;
-            else if (!strcmp(opt, "disable-uniform-control-flow"))
+            } else if (!strcmp(opt, "disable-uniform-control-flow")) {
                 g->opt.disableUniformControlFlow = true;
-            else if (!strcmp(opt, "disable-gather-scatter-optimizations"))
+            } else if (!strcmp(opt, "disable-gather-scatter-optimizations")) {
                 g->opt.disableGatherScatterOptimizations = true;
-            else if (!strcmp(opt, "disable-blending-removal"))
+            } else if (!strcmp(opt, "disable-blending-removal")) {
                 g->opt.disableMaskedStoreToStore = true;
-            else if (!strcmp(opt, "disable-gather-scatter-flattening"))
+            } else if (!strcmp(opt, "disable-gather-scatter-flattening")) {
                 g->opt.disableGatherScatterFlattening = true;
-            else if (!strcmp(opt, "disable-uniform-memory-optimizations"))
+            } else if (!strcmp(opt, "disable-uniform-memory-optimizations")) {
                 g->opt.disableUniformMemoryOptimizations = true;
+            }
 #ifdef ISPC_XE_ENABLED
-            else if (!strcmp(opt, "disable-xe-gather-coalescing"))
+            else if (!strcmp(opt, "disable-xe-gather-coalescing")) {
                 g->opt.disableXeGatherCoalescing = true;
-            else if (!strncmp(opt, "threshold-for-xe-gather-coalescing=", 37))
+            } else if (!strncmp(opt, "threshold-for-xe-gather-coalescing=", 37)) {
                 g->opt.thresholdForXeGatherCoalescing = atoi(opt + 37);
-            else if (!strcmp(opt, "emit-xe-hardware-mask"))
+            } else if (!strcmp(opt, "emit-xe-hardware-mask")) {
                 g->opt.emitXeHardwareMask = true;
-            else if (!strcmp(opt, "enable-xe-foreach-varying"))
+            } else if (!strcmp(opt, "enable-xe-foreach-varying")) {
                 g->opt.enableForeachInsideVarying = true;
-            else if (!strcmp(opt, "enable-xe-unsafe-masked-load"))
+            } else if (!strcmp(opt, "enable-xe-unsafe-masked-load")) {
                 g->opt.enableXeUnsafeMaskedLoad = true;
+            }
 #endif
             else {
                 errorHandler.AddError("Unknown --opt= option \"%s\".", opt);
@@ -941,38 +939,37 @@ int main(int Argc, char *Argv[]) {
             g->enableTimeTrace = true;
         } else if (!strncmp(argv[i], "--time-trace-granularity=", 25)) {
             g->timeTraceGranularity = atoi(argv[i] + 25);
-        } else if (!strcmp(argv[i], "--time-trace-pm")) {
-            g->debugPMTimeTrace = true;
         } else if (!strcmp(argv[i], "--woff") || !strcmp(argv[i], "-woff")) {
             g->disableWarnings = true;
             g->emitPerfWarnings = false;
-        } else if (!strcmp(argv[i], "--werror"))
+        } else if (!strcmp(argv[i], "--werror")) {
             g->warningsAsErrors = true;
-        else if (!strcmp(argv[i], "--wrap-signed-int"))
+        } else if (!strcmp(argv[i], "--wrap-signed-int")) {
             wrapSignedInt = BooleanOptValue::enabled;
-        else if (!strcmp(argv[i], "--no-wrap-signed-int"))
+        } else if (!strcmp(argv[i], "--no-wrap-signed-int")) {
             wrapSignedInt = BooleanOptValue::disabled;
-        else if (!strncmp(argv[i], "--error-limit=", 14)) {
+        } else if (!strncmp(argv[i], "--error-limit=", 14)) {
             int errLimit = atoi(argv[i] + 14);
-            if (errLimit >= 0)
+            if (errLimit >= 0) {
                 g->errorLimit = errLimit;
-            else
+            } else {
                 errorHandler.AddError("Invalid value for --error-limit: \"%d\" -- "
                                       "value cannot be a negative number.",
                                       errLimit);
-        } else if (!strcmp(argv[i], "--nowrap"))
+            }
+        } else if (!strcmp(argv[i], "--nowrap")) {
             g->disableLineWrap = true;
-        else if (!strcmp(argv[i], "--wno-perf") || !strcmp(argv[i], "-wno-perf"))
+        } else if (!strcmp(argv[i], "--wno-perf") || !strcmp(argv[i], "-wno-perf")) {
             g->emitPerfWarnings = false;
-        else if (!strcmp(argv[i], "-o")) {
+        } else if (!strcmp(argv[i], "-o")) {
             if (++i != argc) {
                 outFileName = argv[i];
             } else {
                 errorHandler.AddError("No output file specified after -o option.");
             }
-        } else if (!strncmp(argv[i], "--outfile=", 10))
+        } else if (!strncmp(argv[i], "--outfile=", 10)) {
             outFileName = argv[i] + strlen("--outfile=");
-        else if (!strcmp(argv[i], "-h")) {
+        } else if (!strcmp(argv[i], "-h")) {
             if (++i != argc) {
                 headerFileName = argv[i];
             } else {
@@ -987,15 +984,20 @@ int main(int Argc, char *Argv[]) {
                    !strcmp(argv[i], "-O3")) {
             g->opt.level = 1;
             g->codegenOptLevel = Globals::CodegenOptLevel::Aggressive;
-            if (!strcmp(argv[i], "-O1"))
+            if (!strcmp(argv[i], "-O1")) {
                 g->opt.disableCoherentControlFlow = true;
+            }
         } else if (!strcmp(argv[i], "-")) {
             file = argv[i];
-        } else if (!strcmp(argv[i], "--nostdlib"))
+        } else if (!strcmp(argv[i], "--nostdlib")) {
             g->includeStdlib = false;
-        else if (!strcmp(argv[i], "--nocpp"))
+        } else if (!strcmp(argv[i], "--nocpp")) {
             g->runCPP = false;
-        else if (!strncmp(argv[i], "--mcmodel=", 10)) {
+        } else if (!strcmp(argv[i], "-ffunction-sections")) {
+            g->functionSections = true;
+        } else if (!strcmp(argv[i], "-fno-function-sections")) {
+            g->functionSections = false;
+        } else if (!strncmp(argv[i], "--mcmodel=", 10)) {
             const char *value = argv[i] + 10;
             if (!strcmp(value, "small")) {
                 flags.setMCModel(MCModel::Small);
@@ -1005,17 +1007,19 @@ int main(int Argc, char *Argv[]) {
                 errorHandler.AddError("Unsupported code model \"%s\". Only small and large models are supported.",
                                       value);
             }
-        } else if (!strcmp(argv[i], "--pic"))
+        } else if (!strcmp(argv[i], "--pic")) {
             flags.setPICLevel(PICLevel::SmallPIC);
-        else if (!strcmp(argv[i], "--PIC"))
+        } else if (!strcmp(argv[i], "--PIC")) {
             flags.setPICLevel(PICLevel::BigPIC);
+        }
 #ifndef ISPC_IS_HOST_WINDOWS
-        else if (!strcmp(argv[i], "--colored-output"))
+        else if (!strcmp(argv[i], "--colored-output")) {
             g->forceColoredOutput = true;
+        }
 #endif // !ISPC_IS_HOST_WINDOWS
-        else if (!strcmp(argv[i], "--quiet"))
+        else if (!strcmp(argv[i], "--quiet")) {
             g->quiet = true;
-        else if (!strcmp(argv[i], "--yydebug")) {
+        } else if (!strcmp(argv[i], "--yydebug")) {
             yydebug = 1;
         } else if (!strcmp(argv[i], "-MMM")) {
             if (++i != argc) {
@@ -1063,9 +1067,15 @@ int main(int Argc, char *Argv[]) {
             g->dumpFilePath = ParsePath(argv[i] + strlen("--dump-file="), errorHandler);
         } else if (strncmp(argv[i], "--dump-file", 11) == 0) {
             g->dumpFile = true;
-        }
-
-        else if (strncmp(argv[i], "--off-phase=", 12) == 0) {
+        } else if (strncmp(argv[i], "--gen-stdlib", 12) == 0) {
+            g->genStdlib = true;
+        } else if (strncmp(argv[i], "--check-bitcode-libs", 20) == 0) {
+            for (auto &name : g->target_registry->checkBitcodeLibs()) {
+                errorHandler.AddError("Missed builtins/stdlib library: \"%s\"", name.c_str());
+            }
+            errorHandler.Emit();
+            exit(0);
+        } else if (strncmp(argv[i], "--off-phase=", 12) == 0) {
             g->off_stages = ParsingPhases(argv[i] + strlen("--off-phase="), errorHandler);
 #ifdef ISPC_XE_ENABLED
         } else if (!strncmp(argv[i], "--vc-options=", 13)) {
@@ -1100,7 +1110,7 @@ int main(int Argc, char *Argv[]) {
         exit(1);
     }
 
-    if (strncmp(file, "-", 2)) {
+    if (strcmp(file, "-") != 0) {
         // If the input is not stdin then check that the file exists and it is
         // not a directory.
         if (!llvm::sys::fs::exists(file)) {
@@ -1110,6 +1120,14 @@ int main(int Argc, char *Argv[]) {
 
         if (llvm::sys::fs::is_directory(file)) {
             Error(SourcePos(), "File \"%s\" is a directory.", file);
+            exit(1);
+        }
+    }
+
+    if (g->genStdlib) {
+        std::string stdlib = "stdlib/stdlib.ispc";
+        if (stdlib != file) {
+            Error(SourcePos(), "The --gen-stdlib option can be used only with stdlib.ispc.");
             exit(1);
         }
     }
@@ -1187,23 +1205,6 @@ int main(int Argc, char *Argv[]) {
     }
 #endif
 
-    if (g->enableFuzzTest) {
-        if (g->fuzzTestSeed == -1) {
-#ifdef ISPC_HOST_IS_WINDOWS
-            int seed = (unsigned)time(nullptr);
-#else
-            int seed = getpid();
-#endif
-            g->fuzzTestSeed = seed;
-            Warning(SourcePos(), "Using seed %d for fuzz testing", g->fuzzTestSeed);
-        }
-#ifdef ISPC_HOST_IS_WINDOWS
-        srand(g->fuzzTestSeed);
-#else
-        srand48(g->fuzzTestSeed);
-#endif
-    }
-
     if (depsFileName != nullptr) {
         flags.setDepsToStdout(false);
     }
@@ -1248,17 +1249,19 @@ int main(int Argc, char *Argv[]) {
                              "options will be ignored.");
     }
 
-    if (targets.size() > 1)
+    if (targets.size() > 1) {
         g->isMultiTargetCompilation = true;
+    }
 
     if ((ot == Module::Asm) && (intelAsmSyntax != nullptr)) {
         std::vector<const char *> Args(3);
         Args[0] = "ispc (LLVM option parsing)";
         Args[2] = nullptr;
-        if (std::string(intelAsmSyntax) == "intel")
+        if (std::string(intelAsmSyntax) == "intel") {
             Args[1] = "--x86-asm-syntax=intel";
-        else
+        } else {
             Args[1] = "--x86-asm-syntax=att";
+        }
         llvm::cl::ParseCommandLineOptions(2, Args.data());
     }
 
@@ -1276,6 +1279,18 @@ int main(int Argc, char *Argv[]) {
         }
     }
 #endif
+
+    for (auto target : targets) {
+        if (target == ISPCTarget::avx512knl_x16) {
+            Warning(SourcePos(), "The target avx512knl_x16 is deprecated and will be removed in the future.");
+        }
+#ifdef ISPC_XE_ENABLED
+        if (target == ISPCTarget::gen9_x8 || target == ISPCTarget::gen9_x16) {
+            Warning(SourcePos(), "The target %s is deprecated and will be removed in the future.",
+                    ISPCTargetToString(target).c_str());
+        }
+#endif
+    }
 
     // If [no]wrap-signed-int is explicitly specified, then use this value.
     // Disable NSW bit optimization by default due to performance regressions

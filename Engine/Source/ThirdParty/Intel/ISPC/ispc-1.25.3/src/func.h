@@ -28,18 +28,23 @@ class Function {
     const FunctionType *GetType() const;
 
     /** Generate LLVM IR for the function into the current module. */
-    void GenerateIR();
+    void GenerateIR() const;
 
     void Print() const;
     void Print(Indent &indent) const;
-    bool IsStdlibSymbol() const;
+
+    /** Returns true of function is static or inline */
+    bool IsInternal() const;
+
+    /** Sets requested linkage */
+    void UpdateLinkage(llvm::GlobalValue::LinkageTypes linkage) const;
 
   private:
     enum class DebugPrintPoint { Initial, AfterTypeChecking, AfterOptimization };
     void debugPrintHelper(DebugPrintPoint dumpPoint);
     void typeCheckAndOptimize();
 
-    void emitCode(FunctionEmitContext *ctx, llvm::Function *function, SourcePos firstStmtPos);
+    void emitCode(FunctionEmitContext *ctx, llvm::Function *function, SourcePos firstStmtPos) const;
 
     Symbol *sym;
     std::vector<Symbol *> args;
@@ -164,7 +169,13 @@ class FunctionTemplate {
 
     void Print() const;
     void Print(Indent &indent) const;
-    bool IsStdlibSymbol() const;
+
+    struct InstantiationMap {
+        TemplateArgs args;
+        Symbol *symbol;
+        TemplateInstantiationKind kind;
+        InstantiationMap(const TemplateArgs &a, Symbol *s, TemplateInstantiationKind k) : args(a), symbol(s), kind(k) {}
+    };
 
   private:
     TemplateSymbol *sym;
@@ -172,7 +183,7 @@ class FunctionTemplate {
     Stmt *code;
     Symbol *maskSymbol;
 
-    std::vector<std::pair<TemplateArgs *, Symbol *>> instantiations;
+    std::vector<InstantiationMap> instantiations;
 };
 
 // A helper class to drive function instantiation, it provides the following:
@@ -180,8 +191,7 @@ class FunctionTemplate {
 // - type instantiation
 class TemplateInstantiation {
   public:
-    TemplateInstantiation(const TemplateParms &typeParms, const TemplateArgs &tArgs, TemplateInstantiationKind kind,
-                          bool IsInline, bool IsNoInline);
+    TemplateInstantiation(const TemplateParms &typeParms, const TemplateArgs &tArgs, bool IsInline, bool IsNoInline);
     const Type *InstantiateType(const std::string &name);
     Symbol *InstantiateSymbol(Symbol *sym);
     Symbol *InstantiateTemplateSymbol(TemplateSymbol *sym);
@@ -198,8 +208,6 @@ class TemplateInstantiation {
     std::unordered_map<std::string, const TemplateArg *> argsMap;
     // Template arguments in the order of the template parameters.
     TemplateArgs templateArgs;
-    // Kind of instantiation (explicit, implicit, specialization).
-    TemplateInstantiationKind kind;
 
     bool isInline;
     bool isNoInline;

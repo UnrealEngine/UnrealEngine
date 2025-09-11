@@ -192,8 +192,10 @@ string(APPEND LIT_TOOLS_DIR ${GNUWIN32} "/bin")
 unset(LLVM_TAG)
 unset(LLVM_VERSION_DOTTED)
 string(REPLACE "." "_" LLVM_VERSION "${LLVM_VERSION}")
-if (${LLVM_VERSION} STREQUAL 18_1)
-    set(LLVM_TAG    llvmorg-18.1.2)
+if (${LLVM_VERSION} STREQUAL 19_1)
+    set(LLVM_TAG    llvmorg-19.1.1)
+elseif (${LLVM_VERSION} STREQUAL 18_1)
+    set(LLVM_TAG    llvmorg-18.1.8)
 elseif (${LLVM_VERSION} STREQUAL 17_0)
     set(LLVM_TAG    llvmorg-17.0.6)
 elseif (${LLVM_VERSION} STREQUAL 16_0)
@@ -473,6 +475,13 @@ list(APPEND LLVM_COMMON_CMAKE_ARGS
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     )
 
+# Build without terminfo support. Starting from 19.0 it's the default and the options is removed.
+if (${LLVM_VERSION_MAJOR} VERSION_LESS 19)
+    list(APPEND LLVM_COMMON_CMAKE_ARGS
+        -DLLVM_ENABLE_TERMINFO=OFF
+        )
+endif()
+
 # Disable unneded parts of clang.
 list(APPEND LLVM_COMMON_CMAKE_ARGS
     -DCLANG_ENABLE_ARCMT=OFF
@@ -589,6 +598,12 @@ if (APPLE AND CMAKE_SYSTEM_VERSION VERSION_GREATER_EQUAL 13)
     set(LLVM_RUNTIMES
         ${LLVM_RUNTIMES}$<SEMICOLON>libcxx$<SEMICOLON>libcxxabi
         )
+
+    if (${LLVM_VERSION_MAJOR} VERSION_GREATER_EQUAL 18)
+        set(LLVM_RUNTIMES
+            ${LLVM_RUNTIMES}$<SEMICOLON>libunwind
+            )
+    endif()
 endif()
 
 # LLVM_ENABLE_RUNTIMES is a proper place for compiler-rt and openmp not LLVM_ENABLE_PROJECTS.
@@ -615,6 +630,16 @@ else()
         install-clangEdit
         install-clangLex
         )
+    if (${LLVM_VERSION_MAJOR} VERSION_GREATER_EQUAL 15)
+        list(APPEND LLVM_STAGE2_INSTALL_TARGETS
+            install-clangSupport
+            )
+    endif()
+    if (${LLVM_VERSION_MAJOR} VERSION_GREATER_EQUAL 16)
+        list(APPEND LLVM_STAGE2_INSTALL_TARGETS
+            install-clangASTMatchers
+            )
+    endif()
     list(APPEND LLVM_STAGE2_INSTALL_TARGETS
         install-llvm-headers
         install-llvm-libraries
@@ -900,8 +925,8 @@ message(STATUS "ENV_PATH_STAGE3 is ${ENV_PATH_STAGE3}")
 # because it is easier to check them.
 # The stage1 compiler are built with system toolchain.
 file(CONFIGURE OUTPUT stage1-toolchain.cmake CONTENT [[
-@CCACHE_LAUNCHER_ACTION@(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_EXE})
-@CCACHE_LAUNCHER_ACTION@(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_EXE})
+@CCACHE_LAUNCHER_ACTION@(CMAKE_C_COMPILER_LAUNCHER @CCACHE_EXE@)
+@CCACHE_LAUNCHER_ACTION@(CMAKE_CXX_COMPILER_LAUNCHER @CCACHE_EXE@)
 set(CMAKE_C_FLAGS   "@CMAKE_C_FLAGS@")
 set(CMAKE_CXX_FLAGS "@CMAKE_CXX_FLAGS@")
 if (WIN32)

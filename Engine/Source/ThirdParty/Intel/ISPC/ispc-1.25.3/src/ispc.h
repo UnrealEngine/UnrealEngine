@@ -32,15 +32,19 @@
 #include <string>
 #include <vector>
 
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
 #include <llvm/ADT/APFloat.h>
-#endif
 #include <llvm/ADT/StringRef.h>
 
 /** @def ISPC_MAX_NVEC maximum vector size of any of the compliation
     targets.
  */
 #define ISPC_MAX_NVEC 64
+
+// Number of first construction phase
+#define PRE_OPT_NUMBER 0
+
+// Number of initial optimization phase
+#define INIT_OPT_NUMBER 10
 
 // Number of final optimization phase
 #define LAST_OPT_NUMBER 1000
@@ -211,6 +215,8 @@ class Target {
         XEHPG,
         XEHPC,
         XELPG,
+        XE2HPG,
+        XE2LPG,
 #endif
         NUM_ISAS
     };
@@ -221,6 +227,8 @@ class Target {
         xe_lp,
         xe_hpg,
         xe_lpg,
+        xe2_hpg,
+        xe2_lpg,
         xe_hpc,
     };
 #endif
@@ -266,6 +274,9 @@ class Target {
         This may be used for Target initialization. */
     const char *GetISATargetString() const;
 
+    /** Return the suffix to use for target-specific functions.  */
+    std::string GetTargetSuffix();
+
     /** Returns the size of the given type */
     llvm::Value *SizeOf(llvm::Type *type, llvm::BasicBlock *insertAtEnd);
 
@@ -302,7 +313,7 @@ class Target {
     bool isXeTarget() {
 #ifdef ISPC_XE_ENABLED
         return m_isa == Target::GEN9 || m_isa == Target::XELP || m_isa == Target::XEHPG || m_isa == Target::XEHPC ||
-               m_isa == Target::XELPG;
+               m_isa == Target::XELPG || m_isa == Target::XE2HPG || m_isa == Target::XE2LPG;
 #else
         return false;
 #endif
@@ -695,6 +706,10 @@ struct Globals {
         program source before compiling it.  (Default is true.) */
     bool runCPP;
 
+    /** Indicates whether the compiler places each function in its own
+        section. */
+    bool functionSections;
+
     /** When \c true, only runs the C pre-processor. (Default is false.) */
     bool onlyCPP;
 
@@ -718,10 +733,9 @@ struct Globals {
 
     /** When \c true, dump AST.
         None - don't dump AST
-        User - dump AST only for user code, but not for stdlib functions
         All - dump AST for all the code
     */
-    enum class ASTDumpKind { None, User, All };
+    enum class ASTDumpKind { None, All };
     ASTDumpKind astDump;
 
     /** When \c true, target ISA will be printed during ispc's execution. */
@@ -736,8 +750,17 @@ struct Globals {
     /** Whether to dump IR to file. */
     bool dumpFile;
 
+    /** Whether we are in special mode of generating IR for stdlib. */
+    bool genStdlib;
+
+    /** Whether ISPC binary is slim. */
+    bool isSlimBinary;
+
     /** Store the path to directory for IR file dumps. */
     std::string dumpFilePath;
+
+    /** Store the absolute path to share/ispc directory. */
+    std::string shareDirPath;
 
     /** Indicates after which optimization we want to generate
         DebugIR information. */
@@ -810,16 +833,8 @@ struct Globals {
         vector width to them. */
     bool mangleFunctionsWithTarget;
 
-    /** If enabled, the lexer will randomly replace some tokens returned
-        with other tokens, in order to test error condition handling in the
-        compiler. */
-    bool enableFuzzTest;
-
     /* If enabled, allows the user to directly call LLVM intrinsics. */
     bool enableLLVMIntrinsics;
-
-    /** Seed for random number generator used for fuzz testing. */
-    int fuzzTestSeed;
 
     /** Global LLVMContext object */
     llvm::LLVMContext *ctx;

@@ -7,6 +7,8 @@
 #include "ImproveMemoryOps.h"
 #include "builtins-decl.h"
 
+#include <unordered_map>
+
 namespace ispc {
 
 using namespace builtin;
@@ -45,8 +47,9 @@ static llvm::Value *lCheckForActualPointer(llvm::Value *v) {
         }
     } else {
         llvm::ConstantExpr *uce = llvm::dyn_cast<llvm::ConstantExpr>(v);
-        if (uce != nullptr && uce->getOpcode() == llvm::Instruction::PtrToInt)
+        if (uce != nullptr && uce->getOpcode() == llvm::Instruction::PtrToInt) {
             return v;
+        }
         return nullptr;
     }
 }
@@ -87,7 +90,8 @@ static llvm::Value *lGetBasePointer(llvm::Value *v, llvm::Instruction *insertBef
             return nullptr;
         } else {
             return llvm::CastInst::Create(ci->getOpcode(), t, ci->getType()->getScalarType(),
-                                          llvm::Twine(t->getName()) + "_cast", insertBefore);
+                                          llvm::Twine(t->getName()) + "_cast",
+                                          ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
         }
     }
 
@@ -99,14 +103,16 @@ static llvm::Value *lGetBasePointer(llvm::Value *v, llvm::Instruction *insertBef
     the offset; if so return the base and the offset. */
 static llvm::Constant *lGetConstantAddExprBaseOffset(llvm::Constant *op0, llvm::Constant *op1, llvm::Constant **delta) {
     llvm::ConstantExpr *op = llvm::dyn_cast<llvm::ConstantExpr>(op0);
-    if (op == nullptr || op->getOpcode() != llvm::Instruction::PtrToInt)
+    if (op == nullptr || op->getOpcode() != llvm::Instruction::PtrToInt) {
         // the first operand isn't a pointer
         return nullptr;
+    }
 
     llvm::ConstantInt *opDelta = llvm::dyn_cast<llvm::ConstantInt>(op1);
-    if (opDelta == nullptr)
+    if (opDelta == nullptr) {
         // the second operand isn't an integer operand
         return nullptr;
+    }
 
     *delta = opDelta;
     return op0;
@@ -114,14 +120,16 @@ static llvm::Constant *lGetConstantAddExprBaseOffset(llvm::Constant *op0, llvm::
 
 static llvm::Value *lExtractFromInserts(llvm::Value *v, unsigned int index) {
     llvm::InsertValueInst *iv = llvm::dyn_cast<llvm::InsertValueInst>(v);
-    if (iv == nullptr)
+    if (iv == nullptr) {
         return nullptr;
+    }
 
     Assert(iv->hasIndices() && iv->getNumIndices() == 1);
-    if (iv->getIndices()[0] == index)
+    if (iv->getIndices()[0] == index) {
         return iv->getInsertedValueOperand();
-    else
+    } else {
         return lExtractFromInserts(iv->getAggregateOperand(), index);
+    }
 }
 
 /** Given a varying pointer in ptrs, this function checks to see if it can
@@ -150,10 +158,11 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
     if (base != nullptr) {
         // We have a straight up varying pointer with no indexing that's
         // actually all the same value.
-        if (g->target->is32Bit())
+        if (g->target->is32Bit()) {
             *offsets = LLVMInt32Vector(0);
-        else
+        } else {
             *offsets = LLVMInt64Vector((int64_t)0);
+        }
 
         if (broadcastDetected) {
             llvm::Value *op = shuffle->getOperand(0);
@@ -171,7 +180,7 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
                         llvm::Constant::getNullValue(llvm::Type::getInt32Ty(*g->ctx)));
                     // Create offset
                     shuffle_offset = new llvm::ShuffleVectorInst(cv, llvm::UndefValue::get(cv->getType()), zeroMask,
-                                                                 "shuffle", bop_var);
+                                                                 "shuffle", ISPC_INSERTION_POINT_INSTRUCTION(bop_var));
                 } else {
                     // or it binaryoperator can accept another binary operator
                     // that is a result of counting another part of offset:
@@ -179,10 +188,12 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
                     // %offsets = add <16 x i32> %another_bop, %base
                     bop_var = llvm::dyn_cast<llvm::BinaryOperator>(bop_var->getOperand(0));
                     if (bop_var != nullptr) {
-                        llvm::Type *bop_var_type = bop_var->getType();
+                        llvm::FixedVectorType *bop_var_type = llvm::dyn_cast<llvm::FixedVectorType>(bop_var->getType());
+                        if (!bop_var_type) {
+                            return nullptr;
+                        }
                         llvm::Value *zeroMask = llvm::ConstantVector::getSplat(
-                            llvm::ElementCount::get(
-                                llvm::dyn_cast<llvm::FixedVectorType>(bop_var_type)->getNumElements(), false),
+                            llvm::ElementCount::get(bop_var_type->getNumElements(), false),
                             llvm::Constant::getNullValue(llvm::Type::getInt32Ty(*g->ctx)));
                         shuffle_offset = new llvm::ShuffleVectorInst(bop_var, llvm::UndefValue::get(bop_var_type),
                                                                      zeroMask, "shuffle");
@@ -190,8 +201,9 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
                     }
                 }
                 if (shuffle_offset != nullptr) {
-                    *offsets = llvm::BinaryOperator::Create(llvm::Instruction::Add, *offsets, shuffle_offset,
-                                                            "new_offsets", insertBefore);
+                    *offsets =
+                        llvm::BinaryOperator::Create(llvm::Instruction::Add, *offsets, shuffle_offset, "new_offsets",
+                                                     ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
                     return base;
                 } else {
                     // Base + offset pattern was not recognized
@@ -208,11 +220,11 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
         // good.
         if ((base = lGetBasePtrAndOffsets(bop->getOperand(0), offsets, insertBefore)) != nullptr) {
             *offsets = llvm::BinaryOperator::Create(llvm::Instruction::Add, *offsets, bop->getOperand(1), "new_offsets",
-                                                    insertBefore);
+                                                    ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
             return base;
         } else if ((base = lGetBasePtrAndOffsets(bop->getOperand(1), offsets, insertBefore)) != nullptr) {
             *offsets = llvm::BinaryOperator::Create(llvm::Instruction::Add, *offsets, bop->getOperand(0), "new_offsets",
-                                                    insertBefore);
+                                                    ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
             return base;
         }
     }
@@ -223,8 +235,9 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
         llvm::SmallVector<llvm::Constant *, ISPC_MAX_NVEC> elements;
         for (int i = 0; i < (int)cv->getNumOperands(); ++i) {
             llvm::Constant *c = llvm::dyn_cast<llvm::Constant>(cv->getOperand(i));
-            if (c == nullptr)
+            if (c == nullptr) {
                 return nullptr;
+            }
             elements.push_back(c);
         }
 
@@ -233,8 +246,9 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
             // For each element, try to decompose it into either a straight
             // up base pointer, or a base pointer plus an integer value.
             llvm::ConstantExpr *ce = llvm::dyn_cast<llvm::ConstantExpr>(elements[i]);
-            if (ce == nullptr)
+            if (ce == nullptr) {
                 return nullptr;
+            }
 
             delta[i] = nullptr;
             llvm::Value *elementBase = nullptr; // base pointer for this element
@@ -247,24 +261,27 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
                 // Try both orderings of the operands to see if we can get
                 // a pointer+offset out of them.
                 elementBase = lGetConstantAddExprBaseOffset(ce->getOperand(0), ce->getOperand(1), &delta[i]);
-                if (elementBase == nullptr)
+                if (elementBase == nullptr) {
                     elementBase = lGetConstantAddExprBaseOffset(ce->getOperand(1), ce->getOperand(0), &delta[i]);
+                }
             }
 
             // We weren't able to find a base pointer in the above.  (We
             // don't expect this to happen; if it does, it may be necessary
             // to handle more cases in the decomposition above.)
-            if (elementBase == nullptr)
+            if (elementBase == nullptr) {
                 return nullptr;
+            }
 
             Assert(delta[i] != nullptr);
-            if (base == nullptr)
+            if (base == nullptr) {
                 // The first time we've found a base pointer
                 base = elementBase;
-            else if (base != elementBase)
+            } else if (base != elementBase) {
                 // Different program instances have different base
                 // pointers, so no luck.
                 return nullptr;
+            }
         }
 
         Assert(base != nullptr);
@@ -278,8 +295,9 @@ static llvm::Value *lGetBasePtrAndOffsets(llvm::Value *ptrs, llvm::Value **offse
         Assert(ev->getNumIndices() == 1);
         int index = ev->getIndices()[0];
         ptrs = lExtractFromInserts(ev->getAggregateOperand(), index);
-        if (ptrs != nullptr)
+        if (ptrs != nullptr) {
             return lGetBasePtrAndOffsets(ptrs, offsets, insertBefore);
+        }
     }
 
     return nullptr;
@@ -309,20 +327,24 @@ static void lExtractConstantOffset(llvm::Value *vec, llvm::Value **constOffset, 
     llvm::CastInst *cast = llvm::dyn_cast<llvm::CastInst>(vec);
     if (cast != nullptr) {
         // Check the cast target.
-        llvm::Value *co, *vo;
+        llvm::Value *co = nullptr, *vo = nullptr;
         lExtractConstantOffset(cast->getOperand(0), &co, &vo, insertBefore);
 
         // make new cast instructions for the two parts
-        if (co == nullptr)
+        if (co == nullptr) {
             *constOffset = nullptr;
-        else
-            *constOffset = llvm::CastInst::Create(cast->getOpcode(), co, cast->getType(),
-                                                  llvm::Twine(co->getName()) + "_cast", insertBefore);
-        if (vo == nullptr)
+        } else {
+            *constOffset =
+                llvm::CastInst::Create(cast->getOpcode(), co, cast->getType(), llvm::Twine(co->getName()) + "_cast",
+                                       ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+        }
+        if (vo == nullptr) {
             *variableOffset = nullptr;
-        else
-            *variableOffset = llvm::CastInst::Create(cast->getOpcode(), vo, cast->getType(),
-                                                     llvm::Twine(vo->getName()) + "_cast", insertBefore);
+        } else {
+            *variableOffset =
+                llvm::CastInst::Create(cast->getOpcode(), vo, cast->getType(), llvm::Twine(vo->getName()) + "_cast",
+                                       ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+        }
         return;
     }
 
@@ -330,29 +352,31 @@ static void lExtractConstantOffset(llvm::Value *vec, llvm::Value **constOffset, 
     if (bop != nullptr) {
         llvm::Value *op0 = bop->getOperand(0);
         llvm::Value *op1 = bop->getOperand(1);
-        llvm::Value *c0, *v0, *c1, *v1;
+        llvm::Value *c0 = nullptr, *v0 = nullptr, *c1 = nullptr, *v1 = nullptr;
 
         if ((bop->getOpcode() == llvm::Instruction::Add) || IsOrEquivalentToAdd(bop)) {
             lExtractConstantOffset(op0, &c0, &v0, insertBefore);
             lExtractConstantOffset(op1, &c1, &v1, insertBefore);
 
-            if (c0 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(c0))
+            if (c0 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(c0)) {
                 *constOffset = c1;
-            else if (c1 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(c1))
+            } else if (c1 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(c1)) {
                 *constOffset = c0;
-            else
+            } else {
                 *constOffset = llvm::BinaryOperator::Create(
                     llvm::Instruction::Add, c0, c1, ((llvm::Twine("add_") + c0->getName()) + "_") + c1->getName(),
-                    insertBefore);
+                    ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            }
 
-            if (v0 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(v0))
+            if (v0 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(v0)) {
                 *variableOffset = v1;
-            else if (v1 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(v1))
+            } else if (v1 == nullptr || llvm::isa<llvm::ConstantAggregateZero>(v1)) {
                 *variableOffset = v0;
-            else
+            } else {
                 *variableOffset = llvm::BinaryOperator::Create(
                     llvm::Instruction::Add, v0, v1, ((llvm::Twine("add_") + v0->getName()) + "_") + v1->getName(),
-                    insertBefore);
+                    ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            }
             return;
         } else if (bop->getOpcode() == llvm::Instruction::Shl) {
             lExtractConstantOffset(op0, &c0, &v0, insertBefore);
@@ -370,10 +394,20 @@ static void lExtractConstantOffset(llvm::Value *vec, llvm::Value **constOffset, 
             } else {
                 *constOffset = llvm::BinaryOperator::Create(
                     llvm::Instruction::Shl, c0, c1, ((llvm::Twine("shl_") + c0->getName()) + "_") + c1->getName(),
-                    insertBefore);
-                *variableOffset = llvm::BinaryOperator::Create(
-                    llvm::Instruction::Shl, v0, c1, ((llvm::Twine("shl_") + v0->getName()) + "_") + c1->getName(),
-                    insertBefore);
+                    ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+                // Copy flags (nsw) from the original instruction only if
+                // --wrap-signed-int is disabled (this is the source of the nsw
+                // flags we want to transfer to the new instruction)
+                if (!g->wrapSignedInt) {
+                    *variableOffset = llvm::BinaryOperator::CreateWithCopiedFlags(
+                        llvm::Instruction::Shl, v0, c1, bop,
+                        ((llvm::Twine("shl_") + v0->getName()) + "_") + c1->getName(),
+                        ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+                } else {
+                    *variableOffset = llvm::BinaryOperator::Create(
+                        llvm::Instruction::Shl, v0, c1, ((llvm::Twine("shl_") + v0->getName()) + "_") + c1->getName(),
+                        ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+                }
             }
             return;
         } else if (bop->getOpcode() == llvm::Instruction::Mul) {
@@ -384,45 +418,51 @@ static void lExtractConstantOffset(llvm::Value *vec, llvm::Value **constOffset, 
             // (c0 + v0) * (c1 + v1) == (c0 c1) + (v0 c1 + c0 v1 + v0 v1)
             // Note that the first term is a constant and the last three are
             // variable.
-            if (c0 != nullptr && c1 != nullptr)
+            if (c0 != nullptr && c1 != nullptr) {
                 *constOffset = llvm::BinaryOperator::Create(
                     llvm::Instruction::Mul, c0, c1, ((llvm::Twine("mul_") + c0->getName()) + "_") + c1->getName(),
-                    insertBefore);
-            else
+                    ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            } else {
                 *constOffset = nullptr;
+            }
 
             llvm::Value *va = nullptr, *vb = nullptr, *vc = nullptr;
-            if (v0 != nullptr && c1 != nullptr)
+            if (v0 != nullptr && c1 != nullptr) {
                 va = llvm::BinaryOperator::Create(llvm::Instruction::Mul, v0, c1,
                                                   ((llvm::Twine("mul_") + v0->getName()) + "_") + c1->getName(),
-                                                  insertBefore);
-            if (c0 != nullptr && v1 != nullptr)
+                                                  ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            }
+            if (c0 != nullptr && v1 != nullptr) {
                 vb = llvm::BinaryOperator::Create(llvm::Instruction::Mul, c0, v1,
                                                   ((llvm::Twine("mul_") + c0->getName()) + "_") + v1->getName(),
-                                                  insertBefore);
-            if (v0 != nullptr && v1 != nullptr)
+                                                  ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            }
+            if (v0 != nullptr && v1 != nullptr) {
                 vc = llvm::BinaryOperator::Create(llvm::Instruction::Mul, v0, v1,
                                                   ((llvm::Twine("mul_") + v0->getName()) + "_") + v1->getName(),
-                                                  insertBefore);
+                                                  ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            }
 
             llvm::Value *vab = nullptr;
-            if (va != nullptr && vb != nullptr)
+            if (va != nullptr && vb != nullptr) {
                 vab = llvm::BinaryOperator::Create(llvm::Instruction::Add, va, vb,
                                                    ((llvm::Twine("add_") + va->getName()) + "_") + vb->getName(),
-                                                   insertBefore);
-            else if (va != nullptr)
+                                                   ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            } else if (va != nullptr) {
                 vab = va;
-            else
+            } else {
                 vab = vb;
+            }
 
-            if (vab != nullptr && vc != nullptr)
+            if (vab != nullptr && vc != nullptr) {
                 *variableOffset = llvm::BinaryOperator::Create(
                     llvm::Instruction::Add, vab, vc, ((llvm::Twine("add_") + vab->getName()) + "_") + vc->getName(),
-                    insertBefore);
-            else if (vab != nullptr)
+                    ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            } else if (vab != nullptr) {
                 *variableOffset = vab;
-            else
+            } else {
                 *variableOffset = vc;
+            }
 
             return;
         }
@@ -438,16 +478,19 @@ static void lExtractConstantOffset(llvm::Value *vec, llvm::Value **constOffset, 
    *splat, if so). */
 static bool lIsIntegerSplat(llvm::Value *v, int *splat) {
     llvm::ConstantDataVector *cvec = llvm::dyn_cast<llvm::ConstantDataVector>(v);
-    if (cvec == nullptr)
+    if (cvec == nullptr) {
         return false;
+    }
 
     llvm::Constant *splatConst = cvec->getSplatValue();
-    if (splatConst == nullptr)
+    if (splatConst == nullptr) {
         return false;
+    }
 
     llvm::ConstantInt *ci = llvm::dyn_cast<llvm::ConstantInt>(splatConst);
-    if (ci == nullptr)
+    if (ci == nullptr) {
         return false;
+    }
 
     int64_t splatVal = ci->getSExtValue();
     *splat = (int)splatVal;
@@ -472,9 +515,10 @@ static llvm::Value *lExtract248Scale(llvm::Value *splatOperand, int splatValue, 
             llvm::Value *splatScaleVec = (splatOperand->getType() == LLVMTypes::Int32VectorType)
                                              ? LLVMInt32Vector(scale)
                                              : LLVMInt64Vector(scale);
-            llvm::Value *splatDiv =
-                llvm::BinaryOperator::Create(llvm::Instruction::SDiv, splatOperand, splatScaleVec, "div", insertBefore);
-            *result = llvm::BinaryOperator::Create(llvm::Instruction::Mul, splatDiv, otherOperand, "mul", insertBefore);
+            llvm::Value *splatDiv = llvm::BinaryOperator::Create(llvm::Instruction::SDiv, splatOperand, splatScaleVec,
+                                                                 "div", ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+            *result = llvm::BinaryOperator::Create(llvm::Instruction::Mul, splatDiv, otherOperand, "mul",
+                                                   ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
             return LLVMInt32(scale);
         }
     }
@@ -502,19 +546,22 @@ static llvm::Value *lExtractOffsetVector248Scale(llvm::Value **vec) {
         llvm::Value *castOp = cast->getOperand(0);
         // Check the cast target.
         llvm::Value *scale = lExtractOffsetVector248Scale(&castOp);
-        if (scale == nullptr)
+        if (scale == nullptr) {
             return nullptr;
+        }
 
         // make a new cast instruction so that we end up with the right
         // type
-        *vec = llvm::CastInst::Create(cast->getOpcode(), castOp, cast->getType(), "offset_cast", cast);
+        *vec = llvm::CastInst::Create(cast->getOpcode(), castOp, cast->getType(), "offset_cast",
+                                      ISPC_INSERTION_POINT_INSTRUCTION(cast));
         return scale;
     }
 
     // If we don't have a binary operator, then just give up
     llvm::BinaryOperator *bop = llvm::dyn_cast<llvm::BinaryOperator>(*vec);
-    if (bop == nullptr)
+    if (bop == nullptr) {
         return LLVMInt32(1);
+    }
 
     llvm::Value *op0 = bop->getOperand(0), *op1 = bop->getOperand(1);
     if ((bop->getOpcode() == llvm::Instruction::Add) || IsOrEquivalentToAdd(bop)) {
@@ -528,33 +575,40 @@ static llvm::Value *lExtractOffsetVector248Scale(llvm::Value **vec) {
             llvm::Value *s0 = lExtractOffsetVector248Scale(&op0);
             llvm::Value *s1 = lExtractOffsetVector248Scale(&op1);
             if (s0 == s1) {
-                *vec = llvm::BinaryOperator::Create(llvm::Instruction::Add, op0, op1, "new_add", bop);
+                *vec = llvm::BinaryOperator::Create(llvm::Instruction::Add, op0, op1, "new_add",
+                                                    ISPC_INSERTION_POINT_INSTRUCTION(bop));
                 return s0;
-            } else
+            } else {
                 return LLVMInt32(1);
+            }
         }
     } else if (bop->getOpcode() == llvm::Instruction::Mul) {
         // Check each operand for being one of the scale factors we care about.
-        int splat;
-        if (lIsIntegerSplat(op0, &splat))
+        int splat = 0;
+        if (lIsIntegerSplat(op0, &splat)) {
             return lExtract248Scale(op0, splat, op1, vec);
-        else if (lIsIntegerSplat(op1, &splat))
+        } else if (lIsIntegerSplat(op1, &splat)) {
             return lExtract248Scale(op1, splat, op0, vec);
-        else
+        } else {
             return LLVMInt32(1);
-    } else
+        }
+    } else {
         return LLVMInt32(1);
+    }
 }
 
 static bool lVectorIs32BitInts(llvm::Value *v) {
-    int nElts;
+    int nElts = 0;
     int64_t elts[ISPC_MAX_NVEC];
-    if (!LLVMExtractVectorInts(v, elts, &nElts))
+    if (!LLVMExtractVectorInts(v, elts, &nElts)) {
         return false;
+    }
 
-    for (int i = 0; i < nElts; ++i)
-        if ((int32_t)elts[i] != elts[i])
+    for (int i = 0; i < nElts; ++i) {
+        if ((int32_t)elts[i] != elts[i]) {
             return false;
+        }
+    }
 
     return true;
 }
@@ -568,25 +622,34 @@ static bool lOffsets32BitSafe(llvm::Value **variableOffsetPtr, llvm::Value **con
     llvm::Value *constOffset = *constOffsetPtr;
 
     if (variableOffset->getType() != LLVMTypes::Int32VectorType) {
-        llvm::SExtInst *sext = llvm::dyn_cast<llvm::SExtInst>(variableOffset);
-        if (sext != nullptr && sext->getOperand(0)->getType() == LLVMTypes::Int32VectorType)
-            // sext of a 32-bit vector -> the 32-bit vector is good
-            variableOffset = sext->getOperand(0);
-        else if (lVectorIs32BitInts(variableOffset))
+        if (auto *castInst = llvm::dyn_cast<llvm::CastInst>(variableOffset)) {
+            auto opcode = castInst->getOpcode();
+            if ((opcode == llvm::Instruction::ZExt || opcode == llvm::Instruction::SExt) &&
+                castInst->getOperand(0)->getType() == LLVMTypes::Int32VectorType) {
+
+                // zext or sext of a 32-bit vector -> the 32-bit vector is good
+                variableOffset = castInst->getOperand(0);
+            } else {
+                return false;
+            }
+        } else if (lVectorIs32BitInts(variableOffset)) {
             // The only constant vector we should have here is a vector of
             // all zeros (i.e. a ConstantAggregateZero, but just in case,
             // do the more general check with lVectorIs32BitInts().
             variableOffset = new llvm::TruncInst(variableOffset, LLVMTypes::Int32VectorType,
-                                                 llvm::Twine(variableOffset->getName()) + "_trunc", insertBefore);
-        else
+                                                 llvm::Twine(variableOffset->getName()) + "_trunc",
+                                                 ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+        } else {
             return false;
+        }
     }
 
     if (constOffset->getType() != LLVMTypes::Int32VectorType) {
         if (lVectorIs32BitInts(constOffset)) {
             // Truncate them so we have a 32-bit vector type for them.
             constOffset = new llvm::TruncInst(constOffset, LLVMTypes::Int32VectorType,
-                                              llvm::Twine(constOffset->getName()) + "_trunc", insertBefore);
+                                              llvm::Twine(constOffset->getName()) + "_trunc",
+                                              ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
         } else {
             // FIXME: otherwise we just assume that all constant offsets
             // can actually always fit into 32-bits...  (This could be
@@ -597,7 +660,8 @@ static bool lOffsets32BitSafe(llvm::Value **variableOffsetPtr, llvm::Value **con
             // llvm::ConstantFoldInstruction() doesn't seem to be doing
             // enough for us in some cases if we call it from here.
             constOffset = new llvm::TruncInst(constOffset, LLVMTypes::Int32VectorType,
-                                              llvm::Twine(constOffset->getName()) + "_trunc", insertBefore);
+                                              llvm::Twine(constOffset->getName()) + "_trunc",
+                                              ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
         }
     }
 
@@ -621,8 +685,9 @@ static bool lIs32BitSafeHelper(llvm::Value *v) {
         return false;
     } else if (llvm::SExtInst *sext = llvm::dyn_cast<llvm::SExtInst>(v)) {
         return sext->getOperand(0)->getType() == LLVMTypes::Int32VectorType;
-    } else
+    } else {
         return lVectorIs32BitInts(v);
+    }
 }
 
 /** Check to see if the single offset vector can safely be represented with
@@ -631,8 +696,9 @@ static bool lIs32BitSafeHelper(llvm::Value *v) {
 static bool lOffsets32BitSafe(llvm::Value **offsetPtr, llvm::Instruction *insertBefore) {
     llvm::Value *offset = *offsetPtr;
 
-    if (offset->getType() == LLVMTypes::Int32VectorType)
+    if (offset->getType() == LLVMTypes::Int32VectorType) {
         return true;
+    }
 
     llvm::SExtInst *sext = llvm::dyn_cast<llvm::SExtInst>(offset);
     if (sext != nullptr && sext->getOperand(0)->getType() == LLVMTypes::Int32VectorType) {
@@ -647,10 +713,11 @@ static bool lOffsets32BitSafe(llvm::Value **offsetPtr, llvm::Instruction *insert
         // Alternatively, offset could be a sequence of adds terminating
         // in safe constant vectors or a SExt.
         *offsetPtr = new llvm::TruncInst(offset, LLVMTypes::Int32VectorType, llvm::Twine(offset->getName()) + "_trunc",
-                                         insertBefore);
+                                         ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
         return true;
-    } else
+    } else {
         return false;
+    }
 }
 
 // Contains a function call substitution info for gather/scatter/prefetch calls.
@@ -821,7 +888,7 @@ static llvm::CallInst *lGSToGSBaseOffsets(llvm::CallInst *callInst) {
     // Cast the base pointer to a void *, since that's what the
     // __pseudo_*_base_offsets_* functions want.
     basePtr = new llvm::IntToPtrInst(basePtr, LLVMTypes::VoidPointerType, llvm::Twine(basePtr->getName()) + "_2void",
-                                     callInst);
+                                     ISPC_INSERTION_POINT_INSTRUCTION(callInst));
     LLVMCopyMetadata(basePtr, callInst);
     llvm::Module *M = callInst->getModule();
     llvm::Function *gatherScatterFunc = info->baseOffsets64Func(M);
@@ -875,10 +942,12 @@ static llvm::CallInst *lGSToGSBaseOffsets(llvm::CallInst *callInst) {
         llvm::Value *constOffset = nullptr;
         llvm::Value *variableOffset = nullptr;
         lExtractConstantOffset(offsetVector, &constOffset, &variableOffset, callInst);
-        if (constOffset == nullptr)
+        if (constOffset == nullptr) {
             constOffset = LLVMIntAsType(0, offsetVector->getType());
-        if (variableOffset == nullptr)
+        }
+        if (variableOffset == nullptr) {
             variableOffset = LLVMIntAsType(0, offsetVector->getType());
+        }
 
         // See if the varying component is scaled by 2, 4, or 8.  If so,
         // extract that scale factor and rewrite variableOffset to remove
@@ -1018,8 +1087,9 @@ static llvm::CallInst *lGSBaseOffsetsGetMoreConst(llvm::CallInst *callInst) {
 
     // If it's zero, we're done.  Don't go and think that we're clever by
     // adding these zeros to the constant offsets.
-    if (llvm::isa<llvm::ConstantAggregateZero>(origVariableOffset))
+    if (llvm::isa<llvm::ConstantAggregateZero>(origVariableOffset)) {
         return nullptr;
+    }
 
     // Try to decompose the old variable offset
     llvm::Value *constOffset = nullptr;
@@ -1027,30 +1097,34 @@ static llvm::CallInst *lGSBaseOffsetsGetMoreConst(llvm::CallInst *callInst) {
     lExtractConstantOffset(origVariableOffset, &constOffset, &variableOffset, callInst);
 
     // No luck
-    if (constOffset == nullptr)
+    if (constOffset == nullptr) {
         return nullptr;
+    }
 
     // Total luck: everything could be moved to the constant offset
-    if (variableOffset == nullptr)
+    if (variableOffset == nullptr) {
         variableOffset = LLVMIntAsType(0, origVariableOffset->getType());
+    }
 
     // We need to scale the value we add to the constant offset by the
     // 2/4/8 scale for the variable offset, if present.
     llvm::ConstantInt *varScale = llvm::dyn_cast<llvm::ConstantInt>(callInst->getArgOperand(2));
     Assert(varScale != nullptr);
 
-    llvm::Value *scaleSmear;
-    if (origVariableOffset->getType() == LLVMTypes::Int64VectorType)
+    llvm::Value *scaleSmear = nullptr;
+    if (origVariableOffset->getType() == LLVMTypes::Int64VectorType) {
         scaleSmear = LLVMInt64Vector((int64_t)varScale->getZExtValue());
-    else
+    } else {
         scaleSmear = LLVMInt32Vector((int32_t)varScale->getZExtValue());
+    }
 
-    constOffset =
-        llvm::BinaryOperator::Create(llvm::Instruction::Mul, constOffset, scaleSmear, constOffset->getName(), callInst);
+    constOffset = llvm::BinaryOperator::Create(llvm::Instruction::Mul, constOffset, scaleSmear, constOffset->getName(),
+                                               ISPC_INSERTION_POINT_INSTRUCTION(callInst));
 
     // And add the additional offset to the original constant offset
-    constOffset = llvm::BinaryOperator::Create(llvm::Instruction::Add, constOffset, callInst->getArgOperand(3),
-                                               callInst->getArgOperand(3)->getName(), callInst);
+    constOffset =
+        llvm::BinaryOperator::Create(llvm::Instruction::Add, constOffset, callInst->getArgOperand(3),
+                                     callInst->getArgOperand(3)->getName(), ISPC_INSERTION_POINT_INSTRUCTION(callInst));
 
     // Finally, update the values of the operands to the gather/scatter
     // function.
@@ -1075,9 +1149,9 @@ static llvm::Constant *lGetOffsetScaleVec(llvm::Value *offsetScale, llvm::Type *
 
     std::vector<llvm::Constant *> scales;
     for (int i = 0; i < g->target->getVectorWidth(); ++i) {
-        if (vecType == LLVMTypes::Int64VectorType)
+        if (vecType == LLVMTypes::Int64VectorType) {
             scales.push_back(LLVMInt64(scaleValue));
-        else {
+        } else {
             Assert(vecType == LLVMTypes::Int32VectorType);
             scales.push_back(LLVMInt32((int32_t)scaleValue));
         }
@@ -1112,7 +1186,7 @@ struct GatherImpInfo {
     const char *load;
     const char *blend;
     llvm::Type **sType;
-    const Alignment alignment;
+    Alignment alignment;
 };
 
 struct ScatterImpInfo {
@@ -1131,7 +1205,7 @@ struct ScatterImpInfo {
   private:
     const char *store;
     llvm::Type **vpType;
-    const Alignment alignment;
+    Alignment alignment;
 };
 
 /** After earlier optimization passes have run, we are sometimes able to
@@ -1258,8 +1332,9 @@ static llvm::Instruction *lGSToLoadStore(llvm::CallInst *callInst) {
         scatterInfo = itS->second;
     }
 
-    if (gatherInfo == nullptr && scatterInfo == nullptr)
+    if (gatherInfo == nullptr && scatterInfo == nullptr) {
         return nullptr;
+    }
 
     SourcePos pos;
     LLVMGetSourcePosFromMetadata(callInst, &pos);
@@ -1272,28 +1347,31 @@ static llvm::Instruction *lGSToLoadStore(llvm::CallInst *callInst) {
         llvm::Value *varyingOffsets = callInst->getArgOperand(1);
         llvm::Value *offsetScale = callInst->getArgOperand(2);
         llvm::Value *constOffsets = callInst->getArgOperand(3);
-        if (scatterInfo)
+        if (scatterInfo) {
             storeValue = callInst->getArgOperand(4);
+        }
         mask = callInst->getArgOperand((gatherInfo != nullptr) ? 4 : 5);
 
         // Compute the full offset vector: offsetScale * varyingOffsets + constOffsets
         llvm::Constant *offsetScaleVec = lGetOffsetScaleVec(offsetScale, varyingOffsets->getType());
 
-        llvm::Value *scaledVarying = llvm::BinaryOperator::Create(llvm::Instruction::Mul, offsetScaleVec,
-                                                                  varyingOffsets, "scaled_varying", callInst);
+        llvm::Value *scaledVarying =
+            llvm::BinaryOperator::Create(llvm::Instruction::Mul, offsetScaleVec, varyingOffsets, "scaled_varying",
+                                         ISPC_INSERTION_POINT_INSTRUCTION(callInst));
         fullOffsets = llvm::BinaryOperator::Create(llvm::Instruction::Add, scaledVarying, constOffsets,
-                                                   "varying+const_offsets", callInst);
+                                                   "varying+const_offsets", ISPC_INSERTION_POINT_INSTRUCTION(callInst));
     } else {
-        if (scatterInfo)
+        if (scatterInfo) {
             storeValue = callInst->getArgOperand(3);
+        }
         mask = callInst->getArgOperand((gatherInfo != nullptr) ? 3 : 4);
 
         llvm::Value *offsetScale = callInst->getArgOperand(1);
         llvm::Value *offsets = callInst->getArgOperand(2);
         llvm::Value *offsetScaleVec = lGetOffsetScaleVec(offsetScale, offsets->getType());
 
-        fullOffsets =
-            llvm::BinaryOperator::Create(llvm::Instruction::Mul, offsetScaleVec, offsets, "scaled_offsets", callInst);
+        fullOffsets = llvm::BinaryOperator::Create(llvm::Instruction::Mul, offsetScaleVec, offsets, "scaled_offsets",
+                                                   ISPC_INSERTION_POINT_INSTRUCTION(callInst));
     }
 
     Debug(SourcePos(), "GSToLoadStore: %s.", fullOffsets->getName().str().c_str());
@@ -1308,13 +1386,14 @@ static llvm::Instruction *lGSToLoadStore(llvm::CallInst *callInst) {
             // A gather with everyone going to the same location is
             // handled as a scalar load and broadcast across the lanes.
             Debug(pos, "Transformed gather to scalar load and broadcast!");
-            llvm::Value *ptr;
-            ptr = lComputeCommonPointer(base, gatherInfo->baseType(), fullOffsets, callInst);
-            ptr = new llvm::BitCastInst(ptr, llvm::PointerType::get(scalarType, 0), base->getName(), callInst);
+            llvm::Value *ptr = lComputeCommonPointer(base, gatherInfo->baseType(), fullOffsets, callInst);
+            ptr = new llvm::BitCastInst(ptr, llvm::PointerType::get(scalarType, 0), base->getName(),
+                                        ISPC_INSERTION_POINT_INSTRUCTION(callInst));
 
             LLVMCopyMetadata(ptr, callInst);
             Assert(llvm::isa<llvm::PointerType>(ptr->getType()));
-            llvm::Value *scalarValue = new llvm::LoadInst(scalarType, ptr, callInst->getName(), callInst);
+            llvm::Value *scalarValue =
+                new llvm::LoadInst(scalarType, ptr, callInst->getName(), ISPC_INSERTION_POINT_INSTRUCTION(callInst));
 
             // Generate the following sequence:
             //   %name123 = insertelement <4 x i32> undef, i32 %val, i32 0
@@ -1323,7 +1402,8 @@ static llvm::Instruction *lGSToLoadStore(llvm::CallInst *callInst) {
             llvm::Value *undef1Value = llvm::UndefValue::get(callInst->getType());
             llvm::Value *undef2Value = llvm::UndefValue::get(callInst->getType());
             llvm::Value *insertVec =
-                llvm::InsertElementInst::Create(undef1Value, scalarValue, LLVMInt32(0), callInst->getName(), callInst);
+                llvm::InsertElementInst::Create(undef1Value, scalarValue, LLVMInt32(0), callInst->getName(),
+                                                ISPC_INSERTION_POINT_INSTRUCTION(callInst));
             llvm::Value *zeroMask = llvm::ConstantVector::getSplat(
                 llvm::ElementCount::get(llvm::dyn_cast<llvm::FixedVectorType>(callInst->getType())->getNumElements(),
                                         false),
@@ -1338,9 +1418,10 @@ static llvm::Instruction *lGSToLoadStore(llvm::CallInst *callInst) {
             // A scatter with everyone going to the same location is
             // undefined (if there's more than one program instance in
             // the gang).  Issue a warning.
-            if (g->target->getVectorWidth() > 1)
+            if (g->target->getVectorWidth() > 1) {
                 Warning(pos, "Undefined behavior: all program instances are "
                              "writing to the same location!");
+            }
 
             // We could do something similar to the gather case, where
             // we arbitrarily write one of the values, but we need to
@@ -1358,12 +1439,11 @@ static llvm::Instruction *lGSToLoadStore(llvm::CallInst *callInst) {
             // starting with the location given by the offset from
             // offsetElements[0], with stride of 4 or 8 bytes (for 32 bit
             // and 64 bit gather/scatters, respectively.
-            llvm::Value *ptr;
             llvm::Instruction *newCall = nullptr;
             llvm::Module *M = callInst->getModule();
 
             if (gatherInfo != nullptr) {
-                ptr = lComputeCommonPointer(base, gatherInfo->baseType(), fullOffsets, callInst);
+                llvm::Value *ptr = lComputeCommonPointer(base, gatherInfo->baseType(), fullOffsets, callInst);
                 LLVMCopyMetadata(ptr, callInst);
                 Debug(pos, "Transformed gather to unaligned vector load!");
                 bool doBlendLoad = false;
@@ -1374,8 +1454,9 @@ static llvm::Instruction *lGSToLoadStore(llvm::CallInst *callInst) {
                                        ptr, mask, llvm::Twine(ptr->getName()) + "_masked_load");
             } else {
                 Debug(pos, "Transformed scatter to unaligned vector store!");
-                ptr = lComputeCommonPointer(base, scatterInfo->baseType(), fullOffsets, callInst);
-                ptr = new llvm::BitCastInst(ptr, scatterInfo->vecPtrType(), "ptrcast", callInst);
+                llvm::Value *ptr = lComputeCommonPointer(base, scatterInfo->baseType(), fullOffsets, callInst);
+                ptr = new llvm::BitCastInst(ptr, scatterInfo->vecPtrType(), "ptrcast",
+                                            ISPC_INSERTION_POINT_INSTRUCTION(callInst));
                 newCall = LLVMCallInst(scatterInfo->maskedStoreFunc(M), ptr, storeValue, mask, "");
             }
             LLVMCopyMetadata(newCall, callInst);
@@ -1448,7 +1529,8 @@ static llvm::Value *lImproveMaskedStore(llvm::CallInst *callInst) {
         llvm::Instruction *store = nullptr;
         llvm::Type *ptrType = llvm::PointerType::get(rvalueType, 0);
 
-        lvalue = new llvm::BitCastInst(lvalue, ptrType, "lvalue_to_ptr_type", callInst);
+        lvalue =
+            new llvm::BitCastInst(lvalue, ptrType, "lvalue_to_ptr_type", ISPC_INSERTION_POINT_INSTRUCTION(callInst));
         LLVMCopyMetadata(lvalue, callInst);
         store = new llvm::StoreInst(
             rvalue, lvalue, false /* not volatile */,
@@ -1511,12 +1593,11 @@ static llvm::Value *lImproveMaskedLoad(llvm::CallInst *callInst, llvm::BasicBloc
         // The mask is all on, so turn this into a regular load
         llvm::Instruction *load = nullptr;
         llvm::Type *ptrType = llvm::PointerType::get(callInst->getType(), 0);
-        ptr = new llvm::BitCastInst(ptr, ptrType, "ptr_cast_for_load", callInst);
+        ptr = new llvm::BitCastInst(ptr, ptrType, "ptr_cast_for_load", ISPC_INSERTION_POINT_INSTRUCTION(callInst));
         Assert(llvm::isa<llvm::PointerType>(ptr->getType()));
         load = new llvm::LoadInst(
             callInst->getType(), ptr, callInst->getName(), false /* not volatile */,
-            llvm::MaybeAlign(g->opt.forceAlignedMemory ? g->target->getNativeVectorAlignment() : align).valueOrOne(),
-            (llvm::Instruction *)NULL);
+            llvm::MaybeAlign(g->opt.forceAlignedMemory ? g->target->getNativeVectorAlignment() : align).valueOrOne());
 
         if (load != nullptr) {
             LLVMCopyMetadata(load, callInst);
@@ -1574,13 +1655,6 @@ bool ImproveMemoryOpsPass::improveMemoryOps(llvm::BasicBlock &bb) {
 llvm::PreservedAnalyses ImproveMemoryOpsPass::run(llvm::Function &F, llvm::FunctionAnalysisManager &FAM) {
     llvm::TimeTraceScope FuncScope("ImproveMemoryOpsPass::run", F.getName());
     bool modifiedAny = false;
-
-    // Skip __keep_funcs_live because it breaks some assumptions used here.
-    // For example, lGSToLoadStore assumes that factored pseudo calls are
-    // generated only when gathers are not used (useGather == false).
-    if (F.getName().equals(__keep_funcs_live)) {
-        return llvm::PreservedAnalyses::all();
-    }
 
     for (llvm::BasicBlock &BB : F) {
         modifiedAny |= improveMemoryOps(BB);

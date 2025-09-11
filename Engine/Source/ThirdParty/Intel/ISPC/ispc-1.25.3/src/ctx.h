@@ -73,7 +73,7 @@ class FunctionEmitContext {
         @param firstStmtPos Source file position of the first statement in the
                             function
      */
-    FunctionEmitContext(Function *function, Symbol *funSym, llvm::Function *llvmFunction, SourcePos firstStmtPos);
+    FunctionEmitContext(const Function *function, Symbol *funSym, llvm::Function *llvmFunction, SourcePos firstStmtPos);
     ~FunctionEmitContext();
 
     /** Returns the Function * corresponding to the function that we're
@@ -543,7 +543,7 @@ class FunctionEmitContext {
     /** Copy count bytes of memory from the location pointed to by src to
         the location pointed to by dest.  (src and dest must not be
         overlapping.) */
-    void MemcpyInst(llvm::Value *dest, llvm::Value *src, llvm::Value *count, llvm::Value *align = nullptr);
+    void MemcpyInst(llvm::Value *dest, llvm::Value *src, llvm::Value *count);
 
     void setLoopUnrollMetadata(llvm::Instruction *inst, std::pair<Globals::pragmaUnrollType, int> loopAttribute,
                                SourcePos pos);
@@ -659,7 +659,7 @@ class FunctionEmitContext {
 
   private:
     /** Pointer to the Function for which we're currently generating code. */
-    Function *function;
+    const Function *function;
 
     /** LLVM function representation for the current function. */
     llvm::Function *llvmFunction;

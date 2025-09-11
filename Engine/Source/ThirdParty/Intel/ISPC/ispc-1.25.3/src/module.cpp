@@ -10,6 +10,7 @@
 */
 
 #include "module.h"
+#include "binary_type.h"
 #include "builtins.h"
 #include "ctx.h"
 #include "expr.h"
@@ -73,6 +74,7 @@
 #include <llvm/Support/DynamicLibrary.h>
 #include <llvm/Support/FileUtilities.h>
 #include <llvm/Support/FormattedStream.h>
+#include <llvm/Support/Path.h>
 #include <llvm/Support/SourceMgr.h>
 #include <llvm/Support/ToolOutputFile.h>
 #include <llvm/Support/raw_ostream.h>
@@ -148,6 +150,20 @@ static bool lIsSpirVBitcode(std::ifstream &is) {
     return lHasSameMagic(spirvMagic, is) || lHasSameMagic(spirvMagicInv, is);
 }
 
+static bool lIsStdlibPseudoFile(const std::string &name) {
+    // This needs to correspond to lAddImplicitInclude
+#ifdef ISPC_HOST_IS_WINDOWS
+    if (name == "c:/core.isph" || name == "c:/stdlib.isph") {
+        return true;
+    }
+#else
+    if (name == "/core.isph" || name == "/stdlib.isph") {
+        return true;
+    }
+#endif // ISPC_HOST_IS_WINDOWS
+    return false;
+}
+
 /*! list of files encountered by the parser. this allows emitting of
     the module file's dependencies via the -MMM option */
 std::set<std::string> registeredDependencies;
@@ -159,7 +175,7 @@ std::set<std::string> pseudoDependencies;
 /*! this is where the parser tells us that it has seen the given file
     name in the CPP hash */
 const char *RegisterDependency(const std::string &fileName) {
-    if (fileName[0] != '<' && fileName != "stdlib.ispc") {
+    if (fileName[0] != '<' && fileName != "stdlib.ispc" && !lIsStdlibPseudoFile(fileName)) {
         auto res = registeredDependencies.insert(fileName);
         return res.first->c_str();
     } else {
@@ -257,6 +273,11 @@ Module::Module(const char *fn) : filename(fn) {
     lSetCodeModel(module);
     lSetPICLevel(module);
 
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_19_0
+    // LLVM is transitioning to new debug info representation, use "old" style for now.
+    module->setIsNewDbgInfoFormat(false);
+#endif
+
     // Version strings.
     // Have ISPC details and LLVM details as two separate strings attached to !llvm.ident.
     llvm::NamedMDNode *identMetadata = module->getOrInsertNamedMetadata("llvm.ident");
@@ -314,14 +335,18 @@ Module::Module(const char *fn) : filename(fn) {
 }
 
 Module::~Module() {
-    if (symbolTable)
+    if (symbolTable) {
         delete symbolTable;
-    if (ast)
+    }
+    if (ast) {
         delete ast;
-    if (module)
+    }
+    if (module) {
         delete module;
-    if (diBuilder)
+    }
+    if (diBuilder) {
         delete diBuilder;
+    }
 }
 
 extern FILE *yyin;
@@ -333,88 +358,101 @@ extern YY_BUFFER_STATE yy_create_buffer(FILE *, int);
 extern void yy_delete_buffer(YY_BUFFER_STATE);
 extern void ParserInit();
 
+int Module::preprocessAndParse() {
+    llvm::SmallVector<llvm::StringRef, 6> refs;
+
+    initCPPBuffer();
+
+    const int numErrors = execPreprocessor(filename, bufferCPP->os.get());
+    errorCount += (g->ignoreCPPErrors) ? 0 : numErrors;
+
+    if (g->onlyCPP) {
+        return errorCount; // Return early
+    }
+
+    parseCPPBuffer();
+    clearCPPBuffer();
+
+    return 0;
+}
+
+int Module::parse() {
+    // No preprocessor, just open up the file if it's not stdin..
+    FILE *f = nullptr;
+    if (IsStdin(filename)) {
+        f = stdin;
+    } else {
+        f = fopen(filename, "r");
+        if (f == nullptr) {
+            perror(filename);
+            return 1;
+        }
+    }
+    yyin = f;
+    yy_switch_to_buffer(yy_create_buffer(yyin, 4096));
+    yyparse();
+    fclose(f);
+
+    return 0;
+}
+
 int Module::CompileFile() {
     llvm::TimeTraceScope CompileFileTimeScope(
         "CompileFile", llvm::StringRef(filename + ("_" + std::string(g->target->GetISAString()))));
     ParserInit();
 
-    // FIXME: it'd be nice to do this in the Module constructor, but this
-    // function ends up calling into routines that expect the global
-    // variable 'm' to be initialized and available (which it isn't until
-    // the Module constructor returns...)
-    {
-        llvm::TimeTraceScope TimeScope("DefineStdlib");
-        DefineStdlib(symbolTable, g->ctx, module, g->includeStdlib);
-    }
+    int pre_stage = PRE_OPT_NUMBER;
+    debugDumpModule(module, "Empty", pre_stage++);
 
-    bool runPreprocessor = g->runCPP;
-
-    if (runPreprocessor) {
+    if (g->runCPP) {
         llvm::TimeTraceScope TimeScope("Frontend parser");
-        if (!IsStdin(filename)) {
-            // Try to open the file first, since otherwise we crash in the
-            // preprocessor if the file doesn't exist.
-            FILE *f = fopen(filename, "r");
-            if (!f) {
-                perror(filename);
-                return 1;
-            }
-            fclose(f);
+        if (int err = preprocessAndParse()) {
+            return err;
         }
-
-        // If the CPP stream has been initialized, we have unexpected behavior.
-        if (bufferCPP) {
-            perror(filename);
-            return 1;
-        }
-
-        // Replace the CPP stream with a newly allocated one.
-        bufferCPP.reset(new CPPBuffer{});
-
-        const int numErrors = execPreprocessor(!IsStdin(filename) ? filename : "-", bufferCPP->os.get());
-        errorCount += (g->ignoreCPPErrors) ? 0 : numErrors;
-
-        if (g->onlyCPP) {
-            return errorCount; // Return early
-        }
-
-        YY_BUFFER_STATE strbuf = yy_scan_string(bufferCPP->str.c_str());
-        yyparse();
-        yy_delete_buffer(strbuf);
-        clearCPPBuffer();
     } else {
         llvm::TimeTraceScope TimeScope("Frontend parser");
-        // No preprocessor, just open up the file if it's not stdin..
-        FILE *f = nullptr;
-        if (IsStdin(filename)) {
-            f = stdin;
-        } else {
-            f = fopen(filename, "r");
-            if (f == nullptr) {
-                perror(filename);
-                return 1;
-            }
+        if (int err = parse()) {
+            return err;
         }
-        yyin = f;
-        yy_switch_to_buffer(yy_create_buffer(yyin, 4096));
-        yyparse();
-        fclose(f);
     }
+
+    debugDumpModule(module, "Parsed", pre_stage++);
 
     ast->Print(g->astDump);
 
-    if (g->NoOmitFramePointer)
-        for (llvm::Function &f : *module)
+    if (g->NoOmitFramePointer) {
+        for (llvm::Function &f : *module) {
             f.addFnAttr("frame-pointer", "all");
-    for (llvm::Function &f : *module)
+        }
+    }
+    for (llvm::Function &f : *module) {
         g->target->markFuncWithTargetAttr(&f);
+    }
     ast->GenerateIR();
 
-    if (diBuilder)
+    debugDumpModule(module, "GenerateIR", pre_stage++);
+
+    if (!g->genStdlib) {
+        llvm::TimeTraceScope TimeScope("DefineStdlib");
+        LinkStandardLibraries(module, pre_stage);
+    }
+
+    for (llvm::Function &f : *module) {
+        g->target->markFuncWithTargetAttr(&f);
+    }
+
+    if (diBuilder) {
         diBuilder->finalize();
-    llvm::TimeTraceScope TimeScope("Optimize");
-    if (errorCount == 0)
-        Optimize(module, g->opt.level);
+    }
+
+    // Skip optimization for stdlib. We need to consider shipping optimized
+    // stdlibs library but at the moment it is not so.
+    if (!g->genStdlib) {
+        llvm::TimeTraceScope TimeScope("Optimize");
+        if (errorCount == 0) {
+            Optimize(module, g->opt.level);
+        }
+    }
 
     return errorCount;
 }
@@ -446,19 +484,21 @@ Symbol *Module::AddLLVMIntrinsicDecl(const std::string &name, ExprList *args, So
         llvm::ArrayRef<llvm::Type *> argArr(exprType);
         funcDecl = llvm::GenXIntrinsic::getGenXDeclaration(module, ID, argArr);
         if (funcDecl) {
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
             // ReadNone, ReadOnly and WriteOnly are not supported for intrinsics anymore:
             FixFunctionAttribute(*funcDecl, llvm::Attribute::ReadNone, llvm::MemoryEffects::none());
             FixFunctionAttribute(*funcDecl, llvm::Attribute::ReadOnly, llvm::MemoryEffects::readOnly());
             FixFunctionAttribute(*funcDecl, llvm::Attribute::WriteOnly, llvm::MemoryEffects::writeOnly());
-#endif
         }
     }
 #endif
     if (!g->target->isXeTarget()) {
         llvm::TargetMachine *targetMachine = g->target->GetTargetMachine();
         const llvm::TargetIntrinsicInfo *TII = targetMachine->getIntrinsicInfo();
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_20_0
+        llvm::Intrinsic::ID ID = llvm::Intrinsic::lookupIntrinsicID(llvm::StringRef(name));
+#else
         llvm::Intrinsic::ID ID = llvm::Function::lookupIntrinsicID(llvm::StringRef(name));
+#endif
         if (ID == llvm::Intrinsic::not_intrinsic && TII) {
             ID = static_cast<llvm::Intrinsic::ID>(TII->lookupName(llvm::StringRef(name)));
         }
@@ -613,13 +653,29 @@ Expr *lConvertExprListToConstExpr(Expr *initExpr, const Type *type, const std::s
     return nullptr;
 }
 
-void Module::AddGlobalVariable(const std::string &name, const Type *type, Expr *initExpr, bool isConst,
-                               StorageClass storageClass, SourcePos pos) {
+void Module::AddGlobalVariable(Declarator *decl, bool isConst) {
+    const std::string &name = decl->name;
+    const Type *type = decl->type;
+    Expr *initExpr = decl->initExpr;
+    StorageClass storageClass = decl->storageClass;
+    SourcePos pos = decl->pos;
+
     // These may be nullptr due to errors in parsing; just gracefully return
     // here if so.
     if (name == "" || type == nullptr) {
         Assert(errorCount > 0);
         return;
+    }
+
+    // Check attrbutes for global variables.
+    AttributeList *attrList = decl->attributeList;
+    if (attrList) {
+        // Check for unknown attributes for global variable declarations.
+        attrList->CheckForUnknownAttributes(pos);
+
+        if (attrList->HasAttribute("noescape")) {
+            Warning(pos, "Ignoring \"noescape\" attribute for global variable \"%s\".", name.c_str());
+        }
     }
 
     if (symbolTable->LookupFunction(name.c_str())) {
@@ -648,8 +704,9 @@ void Module::AddGlobalVariable(const std::string &name, const Type *type, Expr *
     }
 
     type = ArrayType::SizeUnsizedArrays(type, initExpr);
-    if (type == nullptr)
+    if (type == nullptr) {
         return;
+    }
 
     const ArrayType *at = CastType<ArrayType>(type);
     if (at != nullptr && at->TotalElementCount() == 0) {
@@ -660,16 +717,18 @@ void Module::AddGlobalVariable(const std::string &name, const Type *type, Expr *
     }
 
     llvm::Type *llvmType = type->LLVMStorageType(g->ctx);
-    if (llvmType == nullptr)
+    if (llvmType == nullptr) {
         return;
+    }
 
     // See if we have an initializer expression for the global.  If so,
     // make sure it's a compile-time constant!
     llvm::Constant *llvmInitializer = nullptr;
     ConstExpr *constValue = nullptr;
     if (storageClass == SC_EXTERN) {
-        if (initExpr != nullptr)
+        if (initExpr != nullptr) {
             Error(pos, "Initializer can't be provided with \"extern\" global variable \"%s\".", name.c_str());
+        }
     } else {
         if (initExpr != nullptr) {
             initExpr = TypeCheck(initExpr);
@@ -717,24 +776,27 @@ void Module::AddGlobalVariable(const std::string &name, const Type *type, Expr *
                                     name.c_str());
                         }
 
-                        if (type->IsConstType())
+                        if (type->IsConstType()) {
                             // Try to get a ConstExpr associated with
                             // the symbol.  This llvm::dyn_cast can
                             // validly fail, for example for types like
                             // StructTypes where a ConstExpr can't
                             // represent their values.
                             constValue = llvm::dyn_cast<ConstExpr>(initExpr);
-                    } else
+                        }
+                    } else {
                         Error(initExpr->pos, "Initializer for global variable \"%s\" must be a constant.",
                               name.c_str());
+                    }
                 }
             }
         }
 
         // If no initializer was provided or if we couldn't get a value
         // above, initialize it with zeros..
-        if (llvmInitializer == nullptr)
+        if (llvmInitializer == nullptr) {
             llvmInitializer = llvm::Constant::getNullValue(llvmType);
+        }
     }
 
     Symbol *sym = symbolTable->LookupVariable(name.c_str());
@@ -768,7 +830,7 @@ void Module::AddGlobalVariable(const std::string &name, const Type *type, Expr *
         // previous llvm::GlobalVariable
         oldGV = gv;
     } else {
-        sym = new Symbol(name, pos, type, storageClass);
+        sym = new Symbol(name, pos, Symbol::SymbolKind::Variable, type, storageClass);
         symbolTable->AddVariable(sym);
     }
     sym->constValue = constValue;
@@ -822,30 +884,35 @@ static bool lRecursiveCheckValidParamType(const Type *t, bool vectorOk, bool soa
                                           SourcePos pos) {
     const StructType *st = CastType<StructType>(t);
     if (st != nullptr) {
-        for (int i = 0; i < st->GetElementCount(); ++i)
-            if (!lRecursiveCheckValidParamType(st->GetElementType(i), soaOk, vectorOk, name, pos))
+        for (int i = 0; i < st->GetElementCount(); ++i) {
+            if (!lRecursiveCheckValidParamType(st->GetElementType(i), soaOk, vectorOk, name, pos)) {
                 return false;
+            }
+        }
         return true;
     }
 
     // Vector types are also not supported, pending ispc properly
     // supporting the platform ABI.  (Pointers to vector types are ok,
     // though.)  (https://github.com/ispc/ispc/issues/363)...
-    if (vectorOk == false && CastType<VectorType>(t) != nullptr)
+    if (vectorOk == false && CastType<VectorType>(t) != nullptr) {
         return false;
+    }
 
     const SequentialType *seqt = CastType<SequentialType>(t);
-    if (seqt != nullptr)
+    if (seqt != nullptr) {
         return lRecursiveCheckValidParamType(seqt->GetElementType(), soaOk, vectorOk, name, pos);
+    }
 
     const PointerType *pt = CastType<PointerType>(t);
     if (pt != nullptr) {
         // Only allow exported uniform pointers
         // Uniform pointers to varying data, however, are ok.
-        if (pt->IsVaryingType())
+        if (pt->IsVaryingType()) {
             return false;
-        else
+        } else {
             return lRecursiveCheckValidParamType(pt->GetBaseType(), true, true, name, pos);
+        }
     }
 
     if (t->IsSOAType() && soaOk) {
@@ -853,9 +920,9 @@ static bool lRecursiveCheckValidParamType(const Type *t, bool vectorOk, bool soa
         return false;
     }
 
-    if (t->IsVaryingType() && !vectorOk)
+    if (t->IsVaryingType() && !vectorOk) {
         return false;
-    else {
+    } else {
         if (t->IsVaryingType()) {
             Warning(pos, "Exported function parameter \"%s\" points to varying type", name.c_str());
         }
@@ -883,13 +950,14 @@ static void lCheckExportedParameterTypes(const Type *type, const std::string &na
                 Error(pos, "Varying pointer type parameter \"%s\" is illegal in an exported function.", name.c_str());
             }
         }
-        if (CastType<StructType>(type->GetBaseType()))
+        if (CastType<StructType>(type->GetBaseType())) {
             Error(pos, "Struct parameter \"%s\" with vector typed member(s) is illegal in an exported function.",
                   name.c_str());
-        else if (CastType<VectorType>(type))
+        } else if (CastType<VectorType>(type)) {
             Error(pos, "Vector-typed parameter \"%s\" is illegal in an exported function.", name.c_str());
-        else
+        } else {
             Error(pos, "Varying parameter \"%s\" is illegal in an exported function.", name.c_str());
+        }
     }
 }
 
@@ -935,8 +1003,8 @@ static void lCheckForStructParameters(const FunctionType *ftype, SourcePos pos) 
     various sanity checks.
  */
 void Module::AddFunctionDeclaration(const std::string &name, const FunctionType *functionType,
-                                    StorageClass storageClass, bool isInline, bool isNoInline, bool isVectorCall,
-                                    bool isRegCall, SourcePos pos) {
+                                    StorageClass storageClass, Declarator *decl, bool isInline, bool isNoInline,
+                                    bool isVectorCall, bool isRegCall, SourcePos pos) {
     Assert(functionType != nullptr);
 
     // If a global variable with the same name has already been declared
@@ -962,15 +1030,17 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
             // Check for a redeclaration of a function with the same name
             // and type.  This also hits when we have previously declared
             // the function and are about to define it.
-            if (Type::Equal(overloadFunc->type, functionType))
+            if (Type::Equal(overloadFunc->type, functionType)) {
                 return;
+            }
 
-            if (functionType->isExported || overloadType->isExported)
+            if (functionType->isExported || overloadType->isExported) {
                 Error(pos,
                       "Illegal to provide \"export\" qualifier for "
                       "functions with the same name but different types. "
                       "(Previous function declaration (%s:%d).)",
                       overloadFunc->pos.name, overloadFunc->pos.first_line);
+            }
 
             // If all of the parameter types match but the return type is
             // different, return an error--overloading by return type isn't
@@ -978,10 +1048,11 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
             const FunctionType *ofType = CastType<FunctionType>(overloadFunc->type);
             Assert(ofType != nullptr);
             if (ofType->GetNumParameters() == functionType->GetNumParameters()) {
-                int i;
+                int i = 0;
                 for (i = 0; i < functionType->GetNumParameters(); ++i) {
-                    if (Type::Equal(ofType->GetParameterType(i), functionType->GetParameterType(i)) == false)
+                    if (Type::Equal(ofType->GetParameterType(i), functionType->GetParameterType(i)) == false) {
                         break;
+                    }
                 }
                 if (i == functionType->GetNumParameters()) {
                     std::string thisRetType = functionType->GetReturnTypeString();
@@ -1022,9 +1093,9 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
 
             // One function with the same name has been declared; see if it
             // has the same type as this one, in which case it's ok.
-            if (Type::Equal(funcs[0]->type, functionType))
+            if (Type::Equal(funcs[0]->type, functionType)) {
                 return;
-            else {
+            } else {
                 Error(pos, "Can't overload extern \"C\" function \"%s\".", name.c_str());
                 return;
             }
@@ -1033,20 +1104,11 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
 
     // Get the LLVM FunctionType
     bool disableMask = (storageClass == SC_EXTERN_C || storageClass == SC_EXTERN_SYCL);
-    llvm::FunctionType *llvmFunctionType = functionType->LLVMFunctionType(g->ctx, disableMask);
-    if (llvmFunctionType == nullptr)
-        return;
-
-    // According to the LLVM philosophy, function declaration itself can't have internal linkage.
-    // Function may have internal linkage only if it is defined in the module.
-    // So here we set external linkage for all function declarations. It will be changed to internal
-    // if the function is defined in the module in Function::GenerateIR().
-    llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::ExternalLinkage;
 
     auto [name_pref, name_suf] = functionType->GetFunctionMangledName(false);
     std::string functionName = name_pref + name + name_suf;
 
-    llvm::Function *function = llvm::Function::Create(llvmFunctionType, linkage, functionName.c_str(), module);
+    llvm::Function *function = functionType->CreateLLVMFunction(functionName, g->ctx, disableMask);
 
     if (g->target_os == TargetOS::windows) {
         // Make export functions callable from DLLs.
@@ -1090,6 +1152,19 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
 
     AddUWTableFuncAttr(function);
 
+    if (const auto &al = decl->attributeList) {
+        if (al->HasAttribute("memory")) {
+            const auto &memory = al->GetAttribute("memory")->arg.stringVal;
+            if (memory == "none") {
+                function->setDoesNotAccessMemory();
+            } else if (memory == "read") {
+                function->setOnlyReadsMemory();
+            } else {
+                Error(pos, "Unknown memory attribute \"%s\".", memory.c_str());
+            }
+        }
+    }
+
     if (functionType->isTask) {
         if (!g->target->isXeTarget()) {
             // This also applies transitively to members I think?
@@ -1102,14 +1177,16 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
     // Make sure that the return type isn't 'varying' or vector typed if
     // the function is 'export'ed.
     if (functionType->isExported &&
-        lRecursiveCheckValidParamType(functionType->GetReturnType(), false, false, name, pos) == false)
+        lRecursiveCheckValidParamType(functionType->GetReturnType(), false, false, name, pos) == false) {
         Error(pos,
               "Illegal to return a \"varying\" or vector type from "
               "exported function \"%s\"",
               name.c_str());
+    }
 
-    if (functionType->isTask && functionType->GetReturnType()->IsVoidType() == false)
+    if (functionType->isTask && functionType->GetReturnType()->IsVoidType() == false) {
         Error(pos, "Task-qualified functions must have void return type.");
+    }
 
     if (functionType->isExported || functionType->isExternC || functionType->isExternSYCL ||
         functionType->IsISPCExternal() || functionType->IsISPCKernel()) {
@@ -1138,11 +1215,13 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
         // If the function is exported or in case of Xe target is task, make sure that the parameter
         // doesn't have any funky stuff going on in it.
         // JCB nomosoa - Varying is now a-ok.
-        if (functionType->isExported)
+        if (functionType->isExported) {
             lCheckExportedParameterTypes(argType, argName, argPos);
+        }
 #ifdef ISPC_XE_ENABLED
-        if (functionType->IsISPCKernel())
+        if (functionType->IsISPCKernel()) {
             lCheckTaskParameterTypes(argType, argName, argPos);
+        }
 #endif
 
         // ISPC assumes that no pointers alias.  (It should be possible to
@@ -1160,6 +1239,28 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
             function->addParamAttr(i, llvm::Attribute::NoAlias);
         }
 
+        Assert(decl && decl->functionParams.size() == nArgs);
+        DeclSpecs *declSpecs = decl->functionParams[i]->declSpecs;
+        AttributeList *attrList = declSpecs ? declSpecs->attributeList : nullptr;
+        if (attrList) {
+            // Check for unknown attributes for parameters in function declarations.
+            attrList->CheckForUnknownAttributes(decl->pos);
+
+            if (attrList->HasAttribute("noescape")) {
+                if (argType->IsPointerType() && argType->IsUniformType()) {
+                    function->addParamAttr(i, llvm::Attribute::NoCapture);
+                }
+
+                if (argType->IsVaryingType()) {
+                    Error(argPos, "\"noescape\" attribute illegal with \"varying\" parameter \"%s\".", argName.c_str());
+                }
+
+                if (!argType->IsPointerType()) {
+                    Error(argPos, "\"noescape\" attribute illegal with non-pointer parameter \"%s\".", argName.c_str());
+                }
+            }
+        }
+
         if (symbolTable->LookupFunction(argName.c_str())) {
             Warning(argPos, "Function parameter \"%s\" shadows a function declared in global scope.", argName.c_str());
         }
@@ -1169,9 +1270,9 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
                     argName.c_str());
         }
 
-        if (defaultValue != nullptr)
+        if (defaultValue != nullptr) {
             seenDefaultArg = true;
-        else if (seenDefaultArg) {
+        } else if (seenDefaultArg) {
             // Once one parameter has provided a default value, then all of
             // the following ones must have them as well.
             Error(argPos,
@@ -1193,7 +1294,7 @@ void Module::AddFunctionDeclaration(const std::string &name, const FunctionType 
 
     // Finally, we know all is good and we can add the function to the
     // symbol table
-    Symbol *funSym = new Symbol(name, pos, functionType, storageClass);
+    Symbol *funSym = new Symbol(name, pos, Symbol::SymbolKind::Function, functionType, storageClass);
     funSym->function = function;
     bool ok = symbolTable->AddFunction(funSym);
     Assert(ok);
@@ -1330,8 +1431,8 @@ FunctionTemplate *Module::MatchFunctionTemplate(const std::string &name, const F
             continue;
         }
         bool matched = true;
-        TemplateInstantiation inst(*(templateSymbol->templateParms), normTypes, TemplateInstantiationKind::Implicit,
-                                   templateSymbol->isInline, templateSymbol->isNoInline);
+        TemplateInstantiation inst(*(templateSymbol->templateParms), normTypes, templateSymbol->isInline,
+                                   templateSymbol->isNoInline);
         for (int i = 0; i < ftype->GetNumParameters(); i++) {
             const Type *instParam = ftype->GetParameterType(i);
             const Type *templateParam = templateSymbol->type->GetParameterType(i)->ResolveDependence(inst);
@@ -1445,20 +1546,65 @@ void Module::AddFunctionTemplateSpecializationDeclaration(const std::string &nam
 void Module::AddExportedTypes(const std::vector<std::pair<const Type *, SourcePos>> &types) {
     for (int i = 0; i < (int)types.size(); ++i) {
         if (CastType<StructType>(types[i].first) == nullptr && CastType<VectorType>(types[i].first) == nullptr &&
-            CastType<EnumType>(types[i].first) == nullptr)
+            CastType<EnumType>(types[i].first) == nullptr) {
             Error(types[i].second, "Only struct, vector, and enum types, not \"%s\", are allowed in type export lists.",
                   types[i].first->GetString().c_str());
-        else
+        } else {
             exportedTypes.push_back(types[i]);
+        }
+    }
+}
+
+static const std::vector<Module::OutputTypeInfo> outputTypeInfos = {
+    /* Asm         */ {"assembly", {"s"}},
+    /* Bitcode     */ {"LLVM bitcode", {"bc"}},
+    /* BitcodeText */ {"LLVM assembly", {"ll"}},
+    /* Object      */ {"object", {"o", "obj"}},
+    /* Header      */ {"header", {"h", "hh", "hpp"}},
+    /* Deps        */ {"dependencies", {}}, // No suffix
+    /* DevStub     */ {"dev-side offload stub", {"c", "cc", "c++", "cxx", "cpp"}},
+    /* HostStub    */ {"host-side offload stub", {"c", "cc", "c++", "cxx", "cpp"}},
+    /* CPPStub     */ {"preprocessed stub", {"ispi", "i"}},
+#ifdef ISPC_XE_ENABLED
+    /* ZEBIN       */ {"L0 binary", {"bin"}},
+    /* SPIRV       */ {"SPIR-V", {"spv"}},
+#endif
+    // Deps and other types that don't require warnings can be omitted
+};
+
+static void lReportInvalidSuffixWarning(const char *outFileName, Module::OutputType outputType) {
+    if (outFileName) {
+        // First, issue a warning if the output file suffix and the type of
+        // file being created seem to mismatch.  This can help catch missing
+        // command-line arguments specifying the output file type.
+        const char *suffix = strrchr(outFileName, '.');
+        if (suffix != nullptr) {
+            ++suffix;
+            std::string suffixStr(suffix);
+            if (!(outputType >= 0 && outputType < outputTypeInfos.size())) {
+                Assert(0 /* unhandled output type */);
+            }
+
+            const Module::OutputTypeInfo &info = outputTypeInfos[outputType];
+            if (!info.isSuffixValid(suffixStr)) {
+                Warning(SourcePos(), "Emitting %s file, but filename \"%s\" has suffix \"%s\"?", info.fileType,
+                        outFileName, suffix);
+            }
+        }
     }
 }
 
 bool Module::writeOutput(OutputType outputType, OutputFlags flags, const char *outFileName,
                          const char *depTargetFileName, const char *sourceFileName, DispatchHeaderInfo *DHI) {
-    if (diBuilder && (outputType != Header) && (outputType != Deps))
+    if (diBuilder && (outputType != Header) && (outputType != Deps)) {
         lStripUnusedDebugInfo(module);
+    }
 
     Assert(module);
+
+    if (g->functionSections) {
+        module->addModuleFlag(llvm::Module::Warning, "function-sections", 1);
+    }
 
     // In LLVM_3_4 after r195494 and r195504 revisions we should pass
     // "Debug Info Version" constant to the module. LLVM will ignore
@@ -1469,108 +1615,54 @@ bool Module::writeOutput(OutputType outputType, OutputFlags flags, const char *o
 
     // SIC! (verifyModule() == TRUE) means "failed", see llvm-link code.
     if ((outputType != Header) && (outputType != Deps) && (outputType != HostStub) && (outputType != DevStub) &&
-        (outputType != CPPStub) && llvm::verifyModule(*module)) {
+        (outputType != CPPStub) && llvm::verifyModule(*module, &llvm::errs())) {
         FATAL("Resulting module verification failed!");
     }
 
-    if (outFileName) {
-        // First, issue a warning if the output file suffix and the type of
-        // file being created seem to mismatch.  This can help catch missing
-        // command-line arguments specifying the output file type.
-        const char *suffix = strrchr(outFileName, '.');
-        if (suffix != nullptr) {
-            ++suffix;
-            const char *fileType = nullptr;
-            switch (outputType) {
-            case Asm:
-                if (strcasecmp(suffix, "s"))
-                    fileType = "assembly";
-                break;
-            case Bitcode:
-                if (strcasecmp(suffix, "bc"))
-                    fileType = "LLVM bitcode";
-                break;
-            case BitcodeText:
-                if (strcasecmp(suffix, "ll"))
-                    fileType = "LLVM assembly";
-                break;
-            case Object:
-                if (strcasecmp(suffix, "o") && strcasecmp(suffix, "obj"))
-                    fileType = "object";
-                break;
-#ifdef ISPC_XE_ENABLED
-            case ZEBIN:
-                if (strcasecmp(suffix, "bin"))
-                    fileType = "L0 binary";
-                break;
-            case SPIRV:
-                if (strcasecmp(suffix, "spv"))
-                    fileType = "spir-v";
-                break;
-#endif
-            case Header:
-                if (strcasecmp(suffix, "h") && strcasecmp(suffix, "hh") && strcasecmp(suffix, "hpp"))
-                    fileType = "header";
-                break;
-            case Deps:
-                break;
-            case DevStub:
-                if (strcasecmp(suffix, "c") && strcasecmp(suffix, "cc") && strcasecmp(suffix, "c++") &&
-                    strcasecmp(suffix, "cxx") && strcasecmp(suffix, "cpp"))
-                    fileType = "dev-side offload stub";
-                break;
-            case HostStub:
-                if (strcasecmp(suffix, "c") && strcasecmp(suffix, "cc") && strcasecmp(suffix, "c++") &&
-                    strcasecmp(suffix, "cxx") && strcasecmp(suffix, "cpp"))
-                    fileType = "host-side offload stub";
-                break;
-            case CPPStub:
-                if (strcasecmp(suffix, "ispi") && strcasecmp(suffix, "i"))
-                    fileType = "preprocessed stub";
-                break;
-            default:
-                Assert(0 /* swtich case not handled */);
-                return 1;
-            }
-            if (fileType != nullptr)
-                Warning(SourcePos(), "Emitting %s file, but filename \"%s\" has suffix \"%s\"?", fileType, outFileName,
-                        suffix);
-        }
-    }
-    if (outputType == Header) {
-        if (DHI)
-            return writeDispatchHeader(DHI);
-        else
-            return writeHeader(outFileName);
-    } else if (outputType == Deps)
-        return writeDeps(outFileName, flags.isMakeRuleDeps(), depTargetFileName, sourceFileName);
-    else if (outputType == CPPStub)
-        return writeCPPStub(outFileName);
-    else if (outputType == HostStub)
-        return writeHostStub(outFileName);
-    else if (outputType == DevStub)
-        return writeDevStub(outFileName);
-    else if ((outputType == Bitcode) || (outputType == BitcodeText))
-        return writeBitcode(module, outFileName, outputType);
-#ifdef ISPC_XE_ENABLED
-    else if (outputType == SPIRV)
-        return writeSPIRV(module, outFileName);
-    else if (outputType == ZEBIN)
-        return writeZEBin(module, outFileName);
-#endif
-    else
+    lReportInvalidSuffixWarning(outFileName, outputType);
+
+    switch (outputType) {
+    case Asm:
+    case Object:
         return writeObjectFileOrAssembly(outputType, outFileName);
+    case Bitcode:
+    case BitcodeText:
+        return writeBitcode(module, outFileName, outputType);
+    case Header:
+        if (DHI) {
+            return writeDispatchHeader(DHI);
+        } else {
+            return writeHeader(outFileName);
+        }
+    case Deps:
+        return writeDeps(outFileName, flags.isMakeRuleDeps(), depTargetFileName, sourceFileName);
+    case DevStub:
+        return writeDevStub(outFileName);
+    case HostStub:
+        return writeHostStub(outFileName);
+    case CPPStub:
+        return writeCPPStub(outFileName);
+#ifdef ISPC_XE_ENABLED
+    case ZEBIN:
+        return writeZEBin(module, outFileName);
+    case SPIRV:
+        return writeSPIRV(module, outFileName);
+#endif
+    default:
+        FATAL("Unhandled output type in Module::writeOutput()");
+        return false;
+    }
 }
 
 bool Module::writeBitcode(llvm::Module *module, const char *outFileName, OutputType outputType) {
     // Get a file descriptor corresponding to where we want the output to
     // go.  If we open it, it'll be closed by the llvm::raw_fd_ostream
     // destructor.
-    int fd;
+    int fd = -1;
     Assert(outFileName);
-    if (!strcmp(outFileName, "-"))
+    if (!strcmp(outFileName, "-")) {
         fd = 1; // stdout
-    else {
+    } else {
         int flags = O_CREAT | O_WRONLY | O_TRUNC;
 #ifdef ISPC_HOST_IS_WINDOWS
         flags |= O_BINARY;
@@ -1585,10 +1677,11 @@ bool Module::writeBitcode(llvm::Module *module, const char *outFileName, OutputT
     }
 
     llvm::raw_fd_ostream fos(fd, (fd != 1), false);
-    if (outputType == Bitcode)
+    if (outputType == Bitcode) {
         llvm::WriteBitcodeToFile(*module, fos);
-    else if (outputType == BitcodeText)
+    } else if (outputType == BitcodeText) {
         module->print(fos, nullptr);
+    }
     return true;
 }
 
@@ -1666,7 +1759,7 @@ static void saveOutput(uint32_t numOutputs, uint8_t **dataOutputs, uint64_t *len
     using ZipTy = typename decltype(zip)::value_type;
     auto binIt = std::find_if(zip.begin(), zip.end(), [&requiredExtension](ZipTy File) {
         llvm::StringRef name{std::get<2>(File)};
-        return name.endswith(requiredExtension);
+        return name.ends_with(requiredExtension);
     });
     Assert(binIt != zip.end() && "Output binary is missing");
 
@@ -1824,12 +1917,14 @@ bool Module::writeObjectFileOrAssembly(llvm::TargetMachine *targetMachine, llvm:
     underlying struct type. */
 static const StructType *lGetElementStructType(const Type *t) {
     const StructType *st = CastType<StructType>(t);
-    if (st != nullptr)
+    if (st != nullptr) {
         return st;
+    }
 
     const ArrayType *at = CastType<ArrayType>(t);
-    if (at != nullptr)
+    if (at != nullptr) {
         return lGetElementStructType(at->GetElementType());
+    }
 
     return nullptr;
 }
@@ -1840,8 +1935,9 @@ static bool lContainsPtrToVarying(const StructType *st) {
     for (int j = 0; j < numElts; ++j) {
         const Type *t = st->GetElementType(j);
 
-        if (t->IsVaryingType())
+        if (t->IsVaryingType()) {
             return true;
+        }
     }
 
     return false;
@@ -1863,15 +1959,18 @@ static void lEmitStructDecl(const StructType *st, std::vector<const StructType *
     // Has this struct type already been declared?  (This happens if it's a
     // member of another struct for which we emitted a declaration
     // previously.)
-    for (int i = 0; i < (int)emittedStructs->size(); ++i)
-        if (Type::EqualIgnoringConst(st, (*emittedStructs)[i]))
+    for (int i = 0; i < (int)emittedStructs->size(); ++i) {
+        if (Type::EqualIgnoringConst(st, (*emittedStructs)[i])) {
             return;
+        }
+    }
 
     // Otherwise first make sure any contained structs have been declared.
     for (int i = 0; i < st->GetElementCount(); ++i) {
         const StructType *elementStructType = lGetElementStructType(st->GetElementType(i));
-        if (elementStructType != nullptr)
+        if (elementStructType != nullptr) {
             lEmitStructDecl(elementStructType, emittedStructs, file, emitUnifs);
+        }
     }
 
     // And now it's safe to declare this one
@@ -1881,7 +1980,7 @@ static void lEmitStructDecl(const StructType *st, std::vector<const StructType *
     fprintf(file, "#define __ISPC_STRUCT_%s__\n", st->GetCStructName().c_str());
 
     char sSOA[48];
-    bool pack, needsAlign = false;
+    bool pack = false, needsAlign = false;
     llvm::Type *stype = st->LLVMType(g->ctx);
     const llvm::DataLayout *DL = g->target->getDataLayout();
 
@@ -1977,15 +2076,17 @@ static void lEmitStructDecls(std::vector<const StructType *> &structTypes, FILE 
                   "#endif\n"
                   "#endif\n\n");
 
-    for (unsigned int i = 0; i < structTypes.size(); ++i)
+    for (unsigned int i = 0; i < structTypes.size(); ++i) {
         lEmitStructDecl(structTypes[i], &emittedStructs, file, emitUnifs);
+    }
 }
 
 /** Emit C declarations of enumerator types to the generated header file.
  */
 static void lEmitEnumDecls(const std::vector<const EnumType *> &enumTypes, FILE *file) {
-    if (enumTypes.size() == 0)
+    if (enumTypes.size() == 0) {
         return;
+    }
 
     fprintf(file, "///////////////////////////////////////////////////////////////////////////\n");
     fprintf(file, "// Enumerator types with external visibility from ispc code\n");
@@ -2022,8 +2123,9 @@ static void lEmitEnumDecls(const std::vector<const EnumType *> &enumTypes, FILE 
     program in the header file.
  */
 static void lEmitVectorTypedefs(const std::vector<const VectorType *> &types, FILE *file) {
-    if (types.size() == 0)
+    if (types.size() == 0) {
         return;
+    }
 
     fprintf(file, "///////////////////////////////////////////////////////////////////////////\n");
     fprintf(file, "// Vector types with external visibility from ispc code\n");
@@ -2032,11 +2134,12 @@ static void lEmitVectorTypedefs(const std::vector<const VectorType *> &types, FI
     for (unsigned int i = 0; i < types.size(); ++i) {
         std::string baseDecl;
         const VectorType *vt = types[i]->GetAsNonConstType();
-        if (!vt->IsUniformType())
+        if (!vt->IsUniformType()) {
             // Varying stuff shouldn't be visibile to / used by the
             // application, so at least make it not simple to access it by
             // not declaring the type here...
             continue;
+        }
 
         int size = vt->GetElementCount();
 
@@ -2063,9 +2166,11 @@ template <typename T> static void lAddTypeIfNew(const Type *type, std::vector<co
 
     // Linear search, so this ends up being n^2.  It's unlikely this will
     // matter in practice, though.
-    for (unsigned int i = 0; i < exportedTypes->size(); ++i)
-        if (Type::Equal((*exportedTypes)[i], type))
+    for (unsigned int i = 0; i < exportedTypes->size(); ++i) {
+        if (Type::Equal((*exportedTypes)[i], type)) {
             return;
+        }
+    }
 
     const T *castType = CastType<T>(type);
     Assert(castType != nullptr);
@@ -2083,33 +2188,36 @@ static void lGetExportedTypes(const Type *type, std::vector<const StructType *> 
     const StructType *structType = CastType<StructType>(type);
     const FunctionType *ftype = CastType<FunctionType>(type);
 
-    if (CastType<ReferenceType>(type) != nullptr)
+    if (CastType<ReferenceType>(type) != nullptr) {
         lGetExportedTypes(type->GetReferenceTarget(), exportedStructTypes, exportedEnumTypes, exportedVectorTypes);
-    else if (CastType<PointerType>(type) != nullptr)
+    } else if (CastType<PointerType>(type) != nullptr) {
         lGetExportedTypes(type->GetBaseType(), exportedStructTypes, exportedEnumTypes, exportedVectorTypes);
-    else if (arrayType != nullptr)
+    } else if (arrayType != nullptr) {
         lGetExportedTypes(arrayType->GetElementType(), exportedStructTypes, exportedEnumTypes, exportedVectorTypes);
-    else if (structType != nullptr) {
+    } else if (structType != nullptr) {
         lAddTypeIfNew(type, exportedStructTypes);
-        for (int i = 0; i < structType->GetElementCount(); ++i)
+        for (int i = 0; i < structType->GetElementCount(); ++i) {
             lGetExportedTypes(structType->GetElementType(i), exportedStructTypes, exportedEnumTypes,
                               exportedVectorTypes);
-    } else if (CastType<UndefinedStructType>(type) != nullptr)
+        }
+    } else if (CastType<UndefinedStructType>(type) != nullptr) {
         // do nothing
         ;
-    else if (CastType<EnumType>(type) != nullptr)
+    } else if (CastType<EnumType>(type) != nullptr) {
         lAddTypeIfNew(type, exportedEnumTypes);
-    else if (CastType<VectorType>(type) != nullptr)
+    } else if (CastType<VectorType>(type) != nullptr) {
         lAddTypeIfNew(type, exportedVectorTypes);
-    else if (ftype != nullptr) {
+    } else if (ftype != nullptr) {
         // Handle Return Types
         lGetExportedTypes(ftype->GetReturnType(), exportedStructTypes, exportedEnumTypes, exportedVectorTypes);
 
         // And now the parameter types...
-        for (int j = 0; j < ftype->GetNumParameters(); ++j)
+        for (int j = 0; j < ftype->GetNumParameters(); ++j) {
             lGetExportedTypes(ftype->GetParameterType(j), exportedStructTypes, exportedEnumTypes, exportedVectorTypes);
-    } else
+        }
+    } else {
         Assert(CastType<AtomicType>(type) != nullptr);
+    }
 }
 
 /** Given a set of functions, return the set of structure and vector types
@@ -2135,9 +2243,10 @@ static void lGetExportedParamTypes(const std::vector<Symbol *> &funcs,
 
 static void lPrintFunctionDeclarations(FILE *file, const std::vector<Symbol *> &funcs, bool useExternC = 1,
                                        bool rewriteForDispatch = false) {
-    if (useExternC)
+    if (useExternC) {
         fprintf(file, "#if defined(__cplusplus) && (! defined(__ISPC_NO_EXTERN_C) || !__ISPC_NO_EXTERN_C )\nextern "
                       "\"C\" {\n#endif // __cplusplus\n");
+    }
     // fprintf(file, "#ifdef __cplusplus\nextern \"C\" {\n#endif // __cplusplus\n");
     for (unsigned int i = 0; i < funcs.size(); ++i) {
         const FunctionType *ftype = CastType<FunctionType>(funcs[i]->type);
@@ -2168,11 +2277,10 @@ static void lPrintFunctionDeclarations(FILE *file, const std::vector<Symbol *> &
             fprintf(file, "#endif // %s function declaraion\n", fname.c_str());
         }
     }
-    if (useExternC)
-
+    if (useExternC) {
         fprintf(file, "#if defined(__cplusplus) && (! defined(__ISPC_NO_EXTERN_C) || !__ISPC_NO_EXTERN_C )\n} /* end "
                       "extern C */\n#endif // __cplusplus\n");
-    // fprintf(file, "#ifdef __cplusplus\n} /* end extern C */\n#endif // __cplusplus\n");
+    }
 }
 
 static bool lIsExported(const Symbol *sym) {
@@ -2241,17 +2349,19 @@ bool Module::writeDeps(const char *fn, bool generateMakeRule, const char *tn, co
              it != registeredDependencies.end(); ++it) {
             unescaped = *it; // As this is preprocessor output, paths come escaped.
             lUnescapeStringInPlace(unescaped);
-            if (sn && !IsStdin(sn) &&
-                0 == strcmp(sn, unescaped.c_str())) // If source has been passed, it's already emitted.
+            if (sn && !IsStdin(sn) && 0 == strcmp(sn, unescaped.c_str())) {
+                // If source has been passed, it's already emitted.
                 continue;
+            }
             fprintf(file, " \\\n");
             fprintf(file, " %s", unescaped.c_str());
         }
         fprintf(file, "\n");
     } else {
         for (std::set<std::string>::const_iterator it = registeredDependencies.begin();
-             it != registeredDependencies.end(); ++it)
+             it != registeredDependencies.end(); ++it) {
             fprintf(file, "%s\n", it->c_str());
+        }
     }
     fclose(file);
     return true;
@@ -2269,7 +2379,7 @@ std::string emitOffloadParamStruct(const std::string &paramStructName, const Sym
         }
 
         // const reference parameters can be passed as copies.
-        const Type *paramType;
+        const Type *paramType = nullptr;
         if (orgParamType->IsReferenceType()) {
             if (!orgParamType->IsConstType()) {
                 Error(sym->pos, "When emitting offload-stubs, \"export\"ed functions cannot have non-const "
@@ -2281,7 +2391,6 @@ std::string emitOffloadParamStruct(const std::string &paramStructName, const Sym
             paramType = orgParamType->GetAsNonConstType();
         }
         std::string paramName = fct->GetParameterName(i);
-        std::string paramTypeName = paramType->GetString();
 
         std::string tmpArgDecl = paramType->GetDeclaration(paramName, DeclarationSyntax::CPP);
         out << "   " << tmpArgDecl << ";" << std::endl;
@@ -2384,8 +2493,7 @@ bool Module::writeDevStub(const char *fn) {
         funcall << "ispc::" << sym->name << "(";
         for (int i = 0; i < fct->GetNumParameters(); i++) {
             // get param type and make it non-const, so we can write while unpacking
-            // const Type *paramType = fct->GetParameterType(i)->GetAsNonConstType();
-            const Type *paramType; // = fct->GetParameterType(i)->GetAsNonConstType();
+            const Type *paramType = nullptr;
             const Type *orgParamType = fct->GetParameterType(i);
             if (orgParamType->IsReferenceType()) {
                 if (!orgParamType->IsConstType()) {
@@ -2399,10 +2507,10 @@ bool Module::writeDevStub(const char *fn) {
             }
 
             std::string paramName = fct->GetParameterName(i);
-            std::string paramTypeName = paramType->GetString();
 
-            if (i)
+            if (i) {
                 funcall << ", ";
+            }
             std::string tmpArgName = std::string("_") + paramName;
             if (paramType->IsPointerType() || paramType->IsArrayType()) {
                 std::string tmpArgDecl = paramType->GetDeclaration(tmpArgName, DeclarationSyntax::CPP);
@@ -2432,7 +2540,7 @@ bool Module::writeCPPStub(Module *module, const char *outFileName) {
     // Get a file descriptor corresponding to where we want the output to
     // go.  If we open it, it'll be closed by the llvm::raw_fd_ostream
     // destructor.
-    int fd;
+    int fd = -1;
     int flags = O_CREAT | O_WRONLY | O_TRUNC;
 
     if (!outFileName) {
@@ -2535,8 +2643,9 @@ bool Module::writeHostStub(const char *fn) {
             std::string paramName = fct->GetParameterName(i);
             if (orgParamType->IsPointerType() || orgParamType->IsArrayType()) {
                 /* we're passing pointers separately -- no pointers in that struct... */
-                if (numPointers)
+                if (numPointers) {
                     pointerArgs << ",";
+                }
                 pointerArgs << "(void*)" << paramName;
                 numPointers++;
                 continue;
@@ -2547,8 +2656,9 @@ bool Module::writeHostStub(const char *fn) {
         // ------------------------------------------------------------------
         // writer pointer list
         // ------------------------------------------------------------------
-        if (numPointers == 0)
+        if (numPointers == 0) {
             pointerArgs << "NULL";
+        }
         fprintf(file, "  void *ptr_args[] = { %s };\n", pointerArgs.str().c_str());
 
         // ------------------------------------------------------------------
@@ -2592,19 +2702,21 @@ bool Module::writeHeader(const char *fn) {
     std::string guard = "ISPC_";
     const char *p = fn;
     while (*p) {
-        if (isdigit(*p))
+        if (isdigit(*p)) {
             guard += *p;
-        else if (isalpha(*p))
+        } else if (isalpha(*p)) {
             guard += toupper(*p);
-        else
+        } else {
             guard += "_";
+        }
         ++p;
     }
 
-    if (g->noPragmaOnce)
+    if (g->noPragmaOnce) {
         fprintf(f, "#ifndef %s\n#define %s\n\n", guard.c_str(), guard.c_str());
-    else
+    } else {
         fprintf(f, "#pragma once\n");
+    }
 
     fprintf(f, "#include <stdint.h>\n\n");
 
@@ -2645,14 +2757,15 @@ bool Module::writeHeader(const char *fn) {
 
     // Go through the explicitly exported types
     for (int i = 0; i < (int)exportedTypes.size(); ++i) {
-        if (const StructType *st = CastType<StructType>(exportedTypes[i].first))
+        if (const StructType *st = CastType<StructType>(exportedTypes[i].first)) {
             exportedStructTypes.push_back(st->GetAsUniformType());
-        else if (const EnumType *et = CastType<EnumType>(exportedTypes[i].first))
+        } else if (const EnumType *et = CastType<EnumType>(exportedTypes[i].first)) {
             exportedEnumTypes.push_back(et->GetAsUniformType());
-        else if (const VectorType *vt = CastType<VectorType>(exportedTypes[i].first))
+        } else if (const VectorType *vt = CastType<VectorType>(exportedTypes[i].first)) {
             exportedVectorTypes.push_back(vt->GetAsUniformType());
-        else
+        } else {
             FATAL("Unexpected type in export list");
+        }
     }
 
     // And print them
@@ -2674,8 +2787,9 @@ bool Module::writeHeader(const char *fn) {
     fprintf(f, "\n#ifdef __cplusplus\n} /* namespace */\n#endif // __cplusplus\n");
 
     // end guard
-    if (g->noPragmaOnce)
+    if (g->noPragmaOnce) {
         fprintf(f, "\n#endif // %s\n", guard.c_str());
+    }
 
     fclose(f);
     return true;
@@ -2705,19 +2819,21 @@ bool Module::writeDispatchHeader(DispatchHeaderInfo *DHI) {
     std::string guard = "ISPC_";
     const char *p = DHI->fn;
     while (*p) {
-        if (isdigit(*p))
+        if (isdigit(*p)) {
             guard += *p;
-        else if (isalpha(*p))
+        } else if (isalpha(*p)) {
             guard += toupper(*p);
-        else
+        } else {
             guard += "_";
+        }
         ++p;
     }
     if (DHI->EmitFrontMatter) {
-        if (g->noPragmaOnce)
+        if (g->noPragmaOnce) {
             fprintf(f, "#ifndef %s\n#define %s\n\n", guard.c_str(), guard.c_str());
-        else
+        } else {
             fprintf(f, "#pragma once\n");
+        }
 
         fprintf(f, "#include <stdint.h>\n\n");
 
@@ -2756,14 +2872,15 @@ bool Module::writeDispatchHeader(DispatchHeaderInfo *DHI) {
 
         // Go through the explicitly exported types
         for (int i = 0; i < (int)exportedTypes.size(); ++i) {
-            if (const StructType *st = CastType<StructType>(exportedTypes[i].first))
+            if (const StructType *st = CastType<StructType>(exportedTypes[i].first)) {
                 exportedStructTypes.push_back(st->GetAsUniformType());
-            else if (const EnumType *et = CastType<EnumType>(exportedTypes[i].first))
+            } else if (const EnumType *et = CastType<EnumType>(exportedTypes[i].first)) {
                 exportedEnumTypes.push_back(et->GetAsUniformType());
-            else if (const VectorType *vt = CastType<VectorType>(exportedTypes[i].first))
+            } else if (const VectorType *vt = CastType<VectorType>(exportedTypes[i].first)) {
                 exportedVectorTypes.push_back(vt->GetAsUniformType());
-            else
+            } else {
                 FATAL("Unexpected type in export list");
+            }
         }
 
         // And print them
@@ -2802,14 +2919,14 @@ bool Module::writeDispatchHeader(DispatchHeaderInfo *DHI) {
         fprintf(f, "\n#ifdef __cplusplus\n} /* namespace */\n#endif // __cplusplus\n");
 
         // end guard
-        if (g->noPragmaOnce)
+        if (g->noPragmaOnce) {
             fprintf(f, "\n#endif // %s\n", guard.c_str());
+        }
         DHI->EmitBackMatter = false;
     }
     return true;
 }
 
-// Copied and reduced from CompilerInstance::InitializeSourceManager to avoid dependencies from CompilerInstance
 static void lInitializeSourceManager(clang::FrontendInputFile &input, clang::DiagnosticsEngine &diag,
                                      clang::FileManager &fileMgr, clang::SourceManager &srcMgr) {
     clang::SrcMgr::CharacteristicKind kind = clang::SrcMgr::C_User;
@@ -2826,10 +2943,11 @@ static void lInitializeSourceManager(clang::FrontendInputFile &input, clang::Dia
     if (!fileOrError) {
         // FIXME: include the error in the diagnostic even when it's not stdin.
         auto errCode = llvm::errorToErrorCode(fileOrError.takeError());
-        if (inputFile != "-")
+        if (inputFile != "-") {
             diag.Report(clang::diag::err_fe_error_reading) << inputFile;
-        else
+        } else {
             diag.Report(clang::diag::err_fe_error_reading_stdin) << errCode.message();
+        }
         return;
     }
 
@@ -2840,8 +2958,9 @@ static void lInitializeSourceManager(clang::FrontendInputFile &input, clang::Dia
 
 // Copied from InitPreprocessor.cpp
 static bool lMacroBodyEndsInBackslash(llvm::StringRef MacroBody) {
-    while (!MacroBody.empty() && clang::isWhitespace(MacroBody.back()))
+    while (!MacroBody.empty() && clang::isWhitespace(MacroBody.back())) {
         MacroBody = MacroBody.drop_back();
+    }
     return !MacroBody.empty() && MacroBody.back() == '\\';
 }
 
@@ -2856,24 +2975,59 @@ static void lDefineBuiltinMacro(clang::MacroBuilder &Builder, llvm::StringRef Ma
     if (MacroName.size() != Macro.size()) {
         // Per GCC -D semantics, the macro ends at \n if it exists.
         llvm::StringRef::size_type End = MacroBody.find_first_of("\n\r");
-        if (End != llvm::StringRef::npos)
+        if (End != llvm::StringRef::npos) {
             Diags.Report(clang::diag::warn_fe_macro_contains_embedded_newline) << MacroName;
+        }
         MacroBody = MacroBody.substr(0, End);
         // We handle macro bodies which end in a backslash by appending an extra
         // backslash+newline.  This makes sure we don't accidentally treat the
         // backslash as a line continuation marker.
-        if (lMacroBodyEndsInBackslash(MacroBody))
+        if (lMacroBodyEndsInBackslash(MacroBody)) {
             Builder.defineMacro(MacroName, llvm::Twine(MacroBody) + "\\\n");
-        else
+        } else {
             Builder.defineMacro(MacroName, MacroBody);
+        }
     } else {
         // Push "macroname 1".
         Builder.defineMacro(Macro);
     }
 }
 
+void lCreateVirtualHeader(clang::FileManager &fileMgr, clang::SourceManager &srcMgr, llvm::StringRef Filename,
+                          llvm::StringRef Content) {
+    std::unique_ptr<llvm::MemoryBuffer> Buffer = llvm::MemoryBuffer::getMemBuffer(Content);
+    clang::FileEntryRef FE = fileMgr.getVirtualFileRef(Filename, Buffer->getBufferSize(), 0);
+    srcMgr.overrideFileContents(FE, std::move(Buffer));
+}
+
+void lBuilderAppendHeader(clang::MacroBuilder &Builder, std::string &header) {
+    Builder.append(llvm::Twine("#include \"") + header + "\"");
+}
+
+using StringRefFunc = llvm::StringRef (*)();
+void lAddImplicitInclude(clang::MacroBuilder &Builder, clang::FileManager &fileMgr, clang::SourceManager &srcMgr,
+                         const char *header, StringRefFunc contentFunc) {
+#ifdef ISPC_HOST_IS_WINDOWS
+    std::string headerPath = "c:/";
+#else
+    std::string headerPath = "/";
+#endif // ISPC_HOST_IS_WINDOWS
+
+    std::string name = header;
+    // Slim binary fetches headers from the file system whereas composite
+    // binary fetches them from in-memory buffers creating virtual files.
+    if (g->isSlimBinary) {
+        lBuilderAppendHeader(Builder, name);
+    } else {
+        name = headerPath + name;
+        lBuilderAppendHeader(Builder, name);
+        lCreateVirtualHeader(fileMgr, srcMgr, name, contentFunc());
+    }
+}
+
 // Core logic of buiding macros copied from clang::InitializePreprocessor from InitPreprocessor.cpp
-static void lInitializePreprocessor(clang::Preprocessor &PP, const clang::PreprocessorOptions &InitOpts) {
+static void lInitializePreprocessor(clang::Preprocessor &PP, clang::PreprocessorOptions &InitOpts,
+                                    clang::FileManager &fileMgr, clang::SourceManager &srcMgr) {
     std::string PredefineBuffer;
     PredefineBuffer.reserve(4080);
     llvm::raw_string_ostream Predefines(PredefineBuffer);
@@ -2881,10 +3035,18 @@ static void lInitializePreprocessor(clang::Preprocessor &PP, const clang::Prepro
 
     // Process #define's and #undef's in the order they are given.
     for (unsigned i = 0, e = InitOpts.Macros.size(); i != e; ++i) {
-        if (InitOpts.Macros[i].second) // isUndef
+        if (InitOpts.Macros[i].second) {
             Builder.undefineMacro(InitOpts.Macros[i].first);
-        else
+        } else {
             lDefineBuiltinMacro(Builder, InitOpts.Macros[i].first, PP.getDiagnostics());
+        }
+    }
+
+    if (!g->genStdlib) {
+        lAddImplicitInclude(Builder, fileMgr, srcMgr, "core.isph", getCoreISPHRef);
+        if (g->includeStdlib) {
+            lAddImplicitInclude(Builder, fileMgr, srcMgr, "stdlib.isph", getStdlibISPHRef);
+        }
     }
 
     // Copy PredefinedBuffer into the Preprocessor.
@@ -2902,80 +3064,143 @@ static void lSetHeaderSeachOptions(const std::shared_ptr<clang::HeaderSearchOpti
     opts->UseBuiltinIncludes = 0;
     opts->UseStandardSystemIncludes = 0;
     opts->UseStandardCXXIncludes = 0;
-    if (g->debugPrint)
+    if (g->debugPrint) {
         opts->Verbose = 1;
+    }
     for (int i = 0; i < (int)g->includePath.size(); ++i) {
         opts->AddPath(g->includePath[i], clang::frontend::Angled, false /* not a framework */,
                       true /* ignore sys root */);
     }
 }
 
-static void lSetPreprocessorOptions(const std::shared_ptr<clang::PreprocessorOptions> opts) {
-    // Add defs for ISPC and PI
-    opts->addMacroDef("ISPC");
-    opts->addMacroDef("PI=3.1415926535");
-
-    // Add definitions of limits for integers and float types.
-    opts->addMacroDef("INT8_MIN=-128");
-    opts->addMacroDef("INT8_MAX=127");
-    opts->addMacroDef("UINT8_MAX=255U");
-    opts->addMacroDef("INT16_MIN=-32768");
-    opts->addMacroDef("INT16_MAX=32767");
-    opts->addMacroDef("UINT16_MAX=65535U");
-    opts->addMacroDef("INT32_MIN=-2147483648L");
-    opts->addMacroDef("INT32_MAX=2147483647L");
-    opts->addMacroDef("UINT32_MAX=4294967295UL");
-    opts->addMacroDef("INT64_MIN=-9223372036854775808LL");
-    opts->addMacroDef("INT64_MAX=9223372036854775807LL");
-    opts->addMacroDef("UINT64_MAX=18446744073709551615ULL");
-    opts->addMacroDef("F16_MIN=6.103515625e-05F16");
-    opts->addMacroDef("F16_MAX=65504.0F16");
-    opts->addMacroDef("FLT_MIN=1.17549435082228750796873653722224568e-38F");
-    opts->addMacroDef("FLT_MAX=3.40282346638528859811704183484516925e+38F");
-    opts->addMacroDef("DBL_MIN=2.22507385850720138309023271733240406e-308D");
-    opts->addMacroDef("DBL_MAX=1.79769313486231570814527423731704357e+308D");
-
-    if (g->enableLLVMIntrinsics) {
-        opts->addMacroDef("ISPC_LLVM_INTRINSICS_ENABLED");
-    }
-    // Add defs for ISPC_UINT_IS_DEFINED.
-    // This lets the user know uint* is part of language.
-    opts->addMacroDef("ISPC_UINT_IS_DEFINED");
-
+static void lSetTargetSpecificMacroDefinitions(const std::shared_ptr<clang::PreprocessorOptions> opts) {
     // Add #define for current compilation target
     char targetMacro[128];
     snprintf(targetMacro, sizeof(targetMacro), "ISPC_TARGET_%s", g->target->GetISAString());
     char *p = targetMacro;
     while (*p) {
         *p = toupper(*p);
-        if (*p == '-')
+        if (*p == '-') {
             *p = '_';
+        }
         ++p;
     }
-
-    // Add 'TARGET_WIDTH' macro to expose vector width to user.
-    std::string TARGET_WIDTH = "TARGET_WIDTH=" + std::to_string(g->target->getVectorWidth());
-    opts->addMacroDef(TARGET_WIDTH);
-
-    // Add 'TARGET_ELEMENT_WIDTH' macro to expose element width to user.
-    std::string TARGET_ELEMENT_WIDTH = "TARGET_ELEMENT_WIDTH=" + std::to_string(g->target->getDataTypeWidth() / 8);
-    opts->addMacroDef(TARGET_ELEMENT_WIDTH);
-
     opts->addMacroDef(targetMacro);
 
-    if (g->target->is32Bit())
-        opts->addMacroDef("ISPC_POINTER_SIZE=32");
-    else
-        opts->addMacroDef("ISPC_POINTER_SIZE=64");
+    // Add 'TARGET_WIDTH' macro to expose vector width to user.
+    std::string target_width = "TARGET_WIDTH=" + std::to_string(g->target->getVectorWidth());
+    opts->addMacroDef(target_width);
 
-    if (g->target->hasHalfConverts())
+    // Add 'TARGET_ELEMENT_WIDTH' macro to expose element width to user.
+    std::string target_element_width = "TARGET_ELEMENT_WIDTH=" + std::to_string(g->target->getDataTypeWidth() / 8);
+    opts->addMacroDef(target_element_width);
+
+    if (g->target->hasHalfConverts()) {
         opts->addMacroDef("ISPC_TARGET_HAS_HALF");
-    if (g->target->hasRand())
+    }
+    if (g->target->hasHalfFullSupport()) {
+        opts->addMacroDef("ISPC_TARGET_HAS_HALF_FULL_SUPPORT");
+    }
+    if (g->target->hasRand()) {
         opts->addMacroDef("ISPC_TARGET_HAS_RAND");
-    if (g->target->hasTranscendentals())
+    }
+    if (g->target->hasTranscendentals()) {
         opts->addMacroDef("ISPC_TARGET_HAS_TRANSCENDENTALS");
-    if (g->opt.forceAlignedMemory)
+    }
+    if (g->target->hasTrigonometry()) {
+        opts->addMacroDef("ISPC_TARGET_HAS_TRIGONOMETRY");
+    }
+    if (g->target->hasRsqrtd()) {
+        opts->addMacroDef("ISPC_TARGET_HAS_RSQRTD");
+    }
+    if (g->target->hasRcpd()) {
+        opts->addMacroDef("ISPC_TARGET_HAS_RCPD");
+    }
+    if (g->target->hasSatArith()) {
+        opts->addMacroDef("ISPC_TARGET_HAS_SATURATING_ARITHMETIC");
+    }
+    if (g->target->hasDotProductVNNI()) {
+        opts->addMacroDef("ISPC_TARGET_HAS_DOT_PRODUCT_VNNI");
+    }
+    // TODO! what is the problem to have g->target->hasXePrefetch function returning bool for non XE_ENABLED builds??
+#ifdef ISPC_XE_ENABLED
+    if (g->target->hasXePrefetch()) {
+        opts->addMacroDef("ISPC_TARGET_HAS_XE_PREFETCH");
+    }
+#endif
+
+    // Define mask bits
+    std::string ispc_mask_bits = "ISPC_MASK_BITS=" + std::to_string(g->target->getMaskBitCount());
+    opts->addMacroDef(ispc_mask_bits);
+
+    if (g->target->is32Bit()) {
+        opts->addMacroDef("ISPC_POINTER_SIZE=32");
+    } else {
+        opts->addMacroDef("ISPC_POINTER_SIZE=64");
+    }
+
+    if (g->target->hasFp16Support()) {
+        // TODO! rename/alias to ISPC_TARGET_HAS_FP16_SUPPORT
+        opts->addMacroDef("ISPC_FP16_SUPPORTED");
+    }
+
+    if (g->target->hasFp64Support()) {
+        // TODO! rename/alias to ISPC_TARGET_HAS_FP64_SUPPORT
+        opts->addMacroDef("ISPC_FP64_SUPPORTED");
+    }
+}
+
+static void lSetCmdlineDependentMacroDefinitions(const std::shared_ptr<clang::PreprocessorOptions> opts) {
+    if (g->opt.disableAsserts) {
+        opts->addMacroDef("ISPC_ASSERTS_DISABLED");
+    }
+
+    if (g->opt.forceAlignedMemory) {
         opts->addMacroDef("ISPC_FORCE_ALIGNED_MEMORY");
+    }
+
+    if (g->opt.fastMaskedVload) {
+        opts->addMacroDef("ISPC_FAST_MASKED_VLOAD");
+    }
+
+    if (g->enableLLVMIntrinsics) {
+        opts->addMacroDef("ISPC_LLVM_INTRINSICS_ENABLED");
+    }
+
+    std::string math_lib = "ISPC_MATH_LIB_VAL=" + std::to_string((int)g->mathLib);
+    opts->addMacroDef(math_lib);
+
+    std::string memory_alignment = "ISPC_MEMORY_ALIGNMENT_VAL=";
+    if (g->forceAlignment != -1) {
+        memory_alignment += std::to_string(g->forceAlignment);
+    } else {
+        auto width = g->target->getVectorWidth();
+        if (width == 1) {
+            // Do we have a scalar target?
+            // It was in m4 like this:
+            // ;; ifelse(WIDTH, 1, `define(`ALIGNMENT', `16')', `define(`ALIGNMENT', `eval(WIDTH*4)')')
+            memory_alignment += std::to_string(16);
+        } else {
+            memory_alignment += std::to_string(width * 4);
+        }
+    }
+    opts->addMacroDef(memory_alignment);
+}
+
+static void lSetPreprocessorOptions(const std::shared_ptr<clang::PreprocessorOptions> opts) {
+    if (g->includeStdlib) {
+        opts->addMacroDef("ISPC_INCLUDE_STDLIB");
+    }
+
+    std::string math_lib_ispc = "ISPC_MATH_LIB_ISPC_VAL=" + std::to_string((int)Globals::MathLib::Math_ISPC);
+    opts->addMacroDef(math_lib_ispc);
+    std::string math_lib_ispc_fast =
+        "ISPC_MATH_LIB_ISPC_FAST_VAL=" + std::to_string((int)Globals::MathLib::Math_ISPCFast);
+    opts->addMacroDef(math_lib_ispc_fast);
+    std::string math_lib_svml = "ISPC_MATH_LIB_SVML_VAL=" + std::to_string((int)Globals::MathLib::Math_SVML);
+    opts->addMacroDef(math_lib_svml);
+    std::string math_lib_system = "ISPC_MATH_LIB_SYSTEM_VAL=" + std::to_string((int)Globals::MathLib::Math_System);
+    opts->addMacroDef(math_lib_system);
 
     constexpr int buf_size = 25;
     char ispc_major[buf_size], ispc_minor[buf_size];
@@ -2984,20 +3209,11 @@ static void lSetPreprocessorOptions(const std::shared_ptr<clang::PreprocessorOpt
     opts->addMacroDef(ispc_major);
     opts->addMacroDef(ispc_minor);
 
-    if (g->target->hasFp16Support()) {
-        opts->addMacroDef("ISPC_FP16_SUPPORTED ");
-    }
+    // Target specific macro definitions
+    lSetTargetSpecificMacroDefinitions(opts);
 
-    if (g->target->hasFp64Support()) {
-        opts->addMacroDef("ISPC_FP64_SUPPORTED ");
-    }
-
-    if (g->includeStdlib) {
-        if (g->opt.disableAsserts)
-            opts->addMacroDef("assert(x)=");
-        else
-            opts->addMacroDef("assert(x)=__assert(#x, x)");
-    }
+    // Set macro definitions that depends on command line flags of ISPC invocation.
+    lSetCmdlineDependentMacroDefinitions(opts);
 
     for (unsigned int i = 0; i < g->cppArgs.size(); ++i) {
         // Sanity check--should really begin with -D
@@ -3063,7 +3279,7 @@ int Module::execPreprocessor(const char *infilename, llvm::raw_string_ostream *o
     // intialize preprocessor
     prep.Initialize(*tgtInfo);
     prep.setPreprocessedOutput(preProcOutOpts.ShowCPP);
-    lInitializePreprocessor(prep, *preProcOpts);
+    lInitializePreprocessor(prep, *preProcOpts, fileMgr, srcMgr);
 
     // do actual preprocessing
     diagPrinter.BeginSourceFile(langOpts, &prep);
@@ -3217,8 +3433,9 @@ static void lCreateDispatchFunction(llvm::Module *module, llvm::Function *setISA
             callingConv = funcs.FTs[i]->GetCallingConv();
             targetFuncs[i]->setCallingConv(callingConv);
             AddUWTableFuncAttr(targetFuncs[i]);
-        } else
+        } else {
             targetFuncs[i] = nullptr;
+        }
     }
 
     bool voidReturn = ftype->getReturnType()->isVoidTy();
@@ -3254,8 +3471,9 @@ static void lCreateDispatchFunction(llvm::Module *module, llvm::Function *setISA
     // the expectation that they are ordered in the Target::ISA enumerant
     // from least to most capable.
     for (int i = Target::NUM_ISAS - 1; i >= 0; --i) {
-        if (targetFuncs[i] == nullptr)
+        if (targetFuncs[i] == nullptr) {
             continue;
+        }
 
         // Emit code to see if the system can run the current candidate
         // variant successfully--"is the system's ISA enumerant value >=
@@ -3311,9 +3529,9 @@ static void lCreateDispatchFunction(llvm::Module *module, llvm::Function *setISA
     // Return an undef value from the function here; we won't get to this
     // point at runtime, but LLVM needs all of the basic blocks to be
     // terminated...
-    if (voidReturn)
+    if (voidReturn) {
         llvm::ReturnInst::Create(*g->ctx, bblock);
-    else {
+    } else {
         llvm::Value *undefRet = llvm::UndefValue::get(ftype->getReturnType());
         llvm::ReturnInst::Create(*g->ctx, undefRet, bblock);
     }
@@ -3328,13 +3546,18 @@ static llvm::Module *lInitDispatchModule() {
     // DataLayout information supposed to be managed in single place in Target class.
     module->setDataLayout(g->target->getDataLayout()->getStringRepresentation());
 
-    // First, link in the definitions from the builtins-dispatch.ll file.
-    const BitcodeLib *dispatch = g->target_registry->getDispatchLib(g->target_os);
-    Assert(dispatch);
-    AddBitcodeToModule(dispatch, module);
-
     lSetCodeModel(module);
     lSetPICLevel(module);
+
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_19_0
+    // LLVM is transitioning to new debug info representation, use "old" style for now.
+    module->setIsNewDbgInfoFormat(false);
+#endif
+
+    if (!g->genStdlib) {
+        // First, link in the definitions from the builtins-dispatch.ll file.
+        LinkDispatcher(module);
+    }
 
     return module;
 }
@@ -3347,15 +3570,16 @@ static llvm::Module *lInitDispatchModule() {
 // appropriate compiled variant of the function.
 static void lEmitDispatchModule(llvm::Module *module, std::map<std::string, FunctionTargetVariants> &functions) {
     // Get pointers to things we need below
-    llvm::Function *setFunc = module->getFunction("__set_system_isa");
+    llvm::Function *setFunc = module->getFunction(builtin::__set_system_isa);
     Assert(setFunc != nullptr);
     llvm::Value *systemBestISAPtr = module->getGlobalVariable("__system_best_isa", true);
     Assert(systemBestISAPtr != nullptr);
 
     // For each exported function, create the dispatch function
     std::map<std::string, FunctionTargetVariants>::iterator iter;
-    for (iter = functions.begin(); iter != functions.end(); ++iter)
+    for (iter = functions.begin(); iter != functions.end(); ++iter) {
         lCreateDispatchFunction(module, setFunc, systemBestISAPtr, iter->first, iter->second);
+    }
 
     // Do some rudimentary cleanup of the final result and make sure that
     // the module is all ok.
@@ -3371,11 +3595,12 @@ static void lEmitDispatchModule(llvm::Module *module, std::map<std::string, Func
 // Determines if two types are compatible.
 // Here we check layout compatibility. We don't care about pointer types.
 static bool lCompatibleTypes(llvm::Type *Ty1, llvm::Type *Ty2) {
-    while (Ty1->getTypeID() == Ty2->getTypeID())
+    while (Ty1->getTypeID() == Ty2->getTypeID()) {
         switch (Ty1->getTypeID()) {
         case llvm::Type::ArrayTyID:
-            if (Ty1->getArrayNumElements() != Ty2->getArrayNumElements())
+            if (Ty1->getArrayNumElements() != Ty2->getArrayNumElements()) {
                 return false;
+            }
             Ty1 = Ty1->getArrayElementType();
             Ty2 = Ty2->getArrayElementType();
             break;
@@ -3393,6 +3618,7 @@ static bool lCompatibleTypes(llvm::Type *Ty1, llvm::Type *Ty2) {
             // Pointers for compatible simple types are assumed equal
             return Ty1 == Ty2;
         }
+    }
     return false;
 }
 
@@ -3460,8 +3686,9 @@ int Module::CompileAndOutput(const char *srcFile, Arch arch, const char *cpu, st
             target = targets[0];
         }
         g->target = new Target(arch, cpu, target, outputFlags.getPICLevel(), outputFlags.getMCModel(), g->printTarget);
-        if (!g->target->isValid())
+        if (!g->target->isValid()) {
             return 1;
+        }
 
         m = new Module(srcFile);
         const int compileResult = m->CompileFile();
@@ -3485,35 +3712,46 @@ int Module::CompileAndOutput(const char *srcFile, Arch arch, const char *cpu, st
                 return 1;
             }
 #endif
-            if (outFileName != nullptr)
-                if (!m->writeOutput(outputType, outputFlags, outFileName))
+            if (outFileName != nullptr) {
+                if (!m->writeOutput(outputType, outputFlags, outFileName)) {
                     return 1;
-            if (headerFileName != nullptr)
-                if (!m->writeOutput(Module::Header, outputFlags, headerFileName))
+                }
+            }
+            if (headerFileName != nullptr) {
+                if (!m->writeOutput(Module::Header, outputFlags, headerFileName)) {
                     return 1;
+                }
+            }
             if (depsFileName != nullptr || outputFlags.isDepsToStdout()) {
                 std::string targetName;
-                if (depsTargetName)
+                if (depsTargetName) {
                     targetName = depsTargetName;
-                else if (outFileName)
+                } else if (outFileName) {
                     targetName = outFileName;
-                else if (!IsStdin(srcFile)) {
+                } else if (!IsStdin(srcFile)) {
                     targetName = srcFile;
                     size_t dot = targetName.find_last_of('.');
-                    if (dot != std::string::npos)
+                    if (dot != std::string::npos) {
                         targetName.erase(dot, std::string::npos);
+                    }
                     targetName.append(".o");
-                } else
+                } else {
                     targetName = "a.out";
-                if (!m->writeOutput(Module::Deps, outputFlags, depsFileName, targetName.c_str(), srcFile))
+                }
+                if (!m->writeOutput(Module::Deps, outputFlags, depsFileName, targetName.c_str(), srcFile)) {
                     return 1;
+                }
             }
-            if (hostStubFileName != nullptr)
-                if (!m->writeOutput(Module::HostStub, outputFlags, hostStubFileName))
+            if (hostStubFileName != nullptr) {
+                if (!m->writeOutput(Module::HostStub, outputFlags, hostStubFileName)) {
                     return 1;
-            if (devStubFileName != nullptr)
-                if (!m->writeOutput(Module::DevStub, outputFlags, devStubFileName))
+                }
+            }
+            if (devStubFileName != nullptr) {
+                if (!m->writeOutput(Module::DevStub, outputFlags, devStubFileName)) {
                     return 1;
+                }
+            }
         } else {
             ++m->errorCount;
         }
@@ -3587,8 +3825,9 @@ int Module::CompileAndOutput(const char *srcFile, Arch arch, const char *cpu, st
         for (unsigned int i = 0; i < targets.size(); ++i) {
             g->target =
                 new Target(arch, cpu, targets[i], outputFlags.getPICLevel(), outputFlags.getMCModel(), g->printTarget);
-            if (!g->target->isValid())
+            if (!g->target->isValid()) {
                 return 1;
+            }
 
             // Issue an error if we've already compiled to a variant of
             // this target ISA.  (It doesn't make sense to compile to both
@@ -3611,8 +3850,9 @@ int Module::CompileAndOutput(const char *srcFile, Arch arch, const char *cpu, st
                 // Create the dispatch module, unless already created;
                 // in the latter case, just do the checking
                 bool check = (dispatchModule != nullptr);
-                if (!check)
+                if (!check) {
                     dispatchModule = lInitDispatchModule();
+                }
                 lExtractOrCheckGlobals(m->module, dispatchModule, check);
 
                 // Grab pointers to the exported functions from the module we
@@ -3645,8 +3885,7 @@ int Module::CompileAndOutput(const char *srcFile, Arch arch, const char *cpu, st
                     DHI.EmitBackMatter = true;
                 }
 
-                const char *isaName;
-                isaName = g->target->GetISAString();
+                const char *isaName = g->target->GetISAString();
                 std::string targetHeaderFileName = lGetTargetFileName(headerFileName, isaName);
                 // write out a header w/o target name for the first target only
                 if (!m->writeOutput(Module::Header, outputFlags, headerFileName, nullptr, nullptr, &DHI)) {
@@ -3703,14 +3942,16 @@ int Module::CompileAndOutput(const char *srcFile, Arch arch, const char *cpu, st
 
             case Bitcode:
             case BitcodeText:
-                if (!writeBitcode(dispatchModule, outFileName, outputType))
+                if (!writeBitcode(dispatchModule, outFileName, outputType)) {
                     return 1;
+                }
                 break;
 
             case Asm:
             case Object:
-                if (!writeObjectFileOrAssembly(firstTargetMachine, dispatchModule, outputType, outFileName))
+                if (!writeObjectFileOrAssembly(firstTargetMachine, dispatchModule, outputType, outFileName)) {
                     return 1;
+                }
                 break;
 
             default:
@@ -3720,20 +3961,23 @@ int Module::CompileAndOutput(const char *srcFile, Arch arch, const char *cpu, st
 
         if (depsFileName != nullptr || outputFlags.isDepsToStdout()) {
             std::string targetName;
-            if (depsTargetName)
+            if (depsTargetName) {
                 targetName = depsTargetName;
-            else if (outFileName)
+            } else if (outFileName) {
                 targetName = outFileName;
-            else if (!IsStdin(srcFile)) {
+            } else if (!IsStdin(srcFile)) {
                 targetName = srcFile;
                 size_t dot = targetName.find_last_of('.');
-                if (dot != std::string::npos)
+                if (dot != std::string::npos) {
                     targetName.erase(dot, std::string::npos);
+                }
                 targetName.append(".o");
-            } else
+            } else {
                 targetName = "a.out";
-            if (!m->writeOutput(Module::Deps, outputFlags, depsFileName, targetName.c_str(), srcFile))
+            }
+            if (!m->writeOutput(Module::Deps, outputFlags, depsFileName, targetName.c_str(), srcFile)) {
                 return 1;
+            }
         }
 
         for (auto module : modules) {
@@ -3758,11 +4002,13 @@ int Module::LinkAndOutput(std::vector<std::string> linkFiles, OutputType outputT
             perror(file.c_str());
             return 1;
         }
-        if (lIsLlvmBitcode(inputStream))
+        if (lIsLlvmBitcode(inputStream)) {
             m = llvm::parseIRFile(file, err, *g->ctx);
+        }
 #ifdef ISPC_XE_ENABLED
-        else if (lIsSpirVBitcode(inputStream))
+        else if (lIsSpirVBitcode(inputStream)) {
             m = translateFromSPIRV(inputStream);
+        }
 #endif
         else {
             Error(SourcePos(), "Unrecognized format of input file %s", file.c_str());
@@ -3774,18 +4020,37 @@ int Module::LinkAndOutput(std::vector<std::string> linkFiles, OutputType outputT
         inputStream.close();
     }
     if (outFileName != nullptr) {
-        if ((outputType == Bitcode) || (outputType == BitcodeText))
+        if ((outputType == Bitcode) || (outputType == BitcodeText)) {
             writeBitcode(llvmLink.get(), outFileName, outputType);
+        }
 #ifdef ISPC_XE_ENABLED
-        else if (outputType == SPIRV)
+        else if (outputType == SPIRV) {
             writeSPIRV(llvmLink.get(), outFileName);
+        }
 #endif
         return 0;
     }
     return 1;
 }
 
+void Module::initCPPBuffer() {
+    // If the CPP stream has been initialized, we have unexpected behavior.
+    if (bufferCPP) {
+        Assert("CPP stream has already been initialized.");
+    }
+
+    // Replace the CPP stream with a newly allocated one.
+    bufferCPP.reset(new CPPBuffer{});
+}
+
+void Module::parseCPPBuffer() {
+    YY_BUFFER_STATE strbuf = yy_scan_string(bufferCPP->str.c_str());
+    yyparse();
+    yy_delete_buffer(strbuf);
+}
+
 void Module::clearCPPBuffer() {
-    if (bufferCPP)
+    if (bufferCPP) {
         bufferCPP.reset();
+    }
 }

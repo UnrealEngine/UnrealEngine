@@ -34,12 +34,8 @@
 #include <llvm/Analysis/TypeBasedAliasAnalysis.h>
 #include <llvm/BinaryFormat/Dwarf.h>
 #include <llvm/IR/DataLayout.h>
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
-#include <llvm/IRPrinter/IRPrintingPasses.h>
-#else
-#include <llvm/IR/IRPrintingPasses.h>
-#endif
 #include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IRPrinter/IRPrintingPasses.h>
 #include <llvm/PassRegistry.h>
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Passes/StandardInstrumentations.h>
@@ -59,7 +55,11 @@
 #include <llvm/Transforms/IPO/SCCP.h>
 #include <llvm/Transforms/IPO/StripDeadPrototypes.h>
 #include <llvm/Transforms/InstCombine/InstCombine.h>
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_20_0
+#include <llvm/Transforms/Utils/Instrumentation.h>
+#else
 #include <llvm/Transforms/Instrumentation.h>
+#endif
 #include <llvm/Transforms/Scalar.h>
 #include <llvm/Transforms/Scalar/ADCE.h>
 #include <llvm/Transforms/Scalar/CorrelatedValuePropagation.h>
@@ -99,8 +99,9 @@ using namespace ispc;
 // Strips all non-alphanumeric characters from given string.
 static std::string lSanitize(std::string in) {
     llvm::Regex r("[^[:alnum:]]");
-    while (r.match(in))
+    while (r.match(in)) {
         in = r.sub("", in);
+    }
     return in;
 }
 
@@ -119,7 +120,11 @@ static std::string getDumpFilePath(std::string className, int pnum) {
 
     std::string pathDirFile;
     if (!g->dumpFilePath.empty()) {
-        llvm::sys::fs::create_directories(g->dumpFilePath);
+        SourcePos noPos;
+        std::error_code EC = llvm::sys::fs::create_directories(g->dumpFilePath);
+        if (EC) {
+            Error(noPos, "Error creating directory '%s': %s", g->dumpFilePath.c_str(), EC.message().c_str());
+        }
         pathDirFile = g->dumpFilePath + pathSep + pathFile;
     } else {
         pathDirFile = pathFile;
@@ -143,11 +148,7 @@ DebugModulePassManager::DebugModulePassManager(llvm::Module &M, int optLevel) : 
         TimePasses.registerCallbacks(PIC);
     }
     // Create the new pass manager builder using our target machine.
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
     pb = llvm::PassBuilder(targetMachine, llvm::PipelineTuningOptions(), std::nullopt, &PIC);
-#else
-    pb = llvm::PassBuilder(targetMachine, llvm::PipelineTuningOptions(), llvm::None, &PIC);
-#endif
 
     // Register all the basic analyses with the managers.
     pb.registerModuleAnalyses(mam);
@@ -296,10 +297,12 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         // Required for matrix intrinsics. This needs to happen before VerifierPass.
         // TODO : Limit pass to only when llvm.matrix.* intrinsics are used.
         optPM.initFunctionPassManager();
-        optPM.addFunctionPass(llvm::LowerMatrixIntrinsicsPass()); // llvm.matrix
+        optPM.addFunctionPass(llvm::LowerMatrixIntrinsicsPass(), INIT_OPT_NUMBER); // llvm.matrix
         optPM.commitFunctionToModulePassManager();
+        optPM.addModulePass(llvm::VerifierPass());
+    } else {
+        optPM.addModulePass(llvm::VerifierPass(), INIT_OPT_NUMBER);
     }
-    optPM.addModulePass(llvm::VerifierPass(), 0);
 
     optPM.initFunctionPassManager();
     optPM.initLoopPassManager();
@@ -327,15 +330,16 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.initFunctionPassManager();
         optPM.addFunctionPass(ImproveMemoryOpsPass(), 100);
 
-        if (g->opt.disableHandlePseudoMemoryOps == false)
+        if (g->opt.disableHandlePseudoMemoryOps == false) {
             optPM.addFunctionPass(ReplacePseudoMemoryOpsPass());
+        }
 
         optPM.addFunctionPass(IntrinsicsOpt(), 102);
         optPM.addFunctionPass(IsCompileTimeConstantPass(true));
         optPM.commitFunctionToModulePassManager();
 
         optPM.addModulePass(llvm::ModuleInlinerWrapperPass());
-        optPM.addModulePass(MakeInternalFuncsStaticPass());
+        optPM.addModulePass(RemovePersistentFuncsPass());
 
         optPM.initFunctionPassManager();
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt));
@@ -348,15 +352,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
             optPM.initFunctionPassManager();
             optPM.addFunctionPass(llvm::PromotePass());
             // This pass is needed for correct prints work
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
             // We don't have any LICM or SimplifyCFG passes scheduled after us, that would cleanup
             // the CFG mess SROAPass may created if allowed to modify CFG, so forbid that.
             optPM.addFunctionPass(llvm::SROAPass(llvm::SROAOptions::PreserveCFG));
-#elif ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
-            optPM.addFunctionPass(llvm::SROAPass());
-#else
-            optPM.addFunctionPass(llvm::SROA());
-#endif
             optPM.addFunctionPass(ReplaceLLVMIntrinsics());
             optPM.addFunctionPass(CheckIRForXeTarget());
             optPM.addFunctionPass(MangleOpenCLBuiltins());
@@ -372,13 +370,7 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
 
         optPM.initFunctionPassManager();
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt), 192);
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
         optPM.addFunctionPass(llvm::SROAPass(llvm::SROAOptions::ModifyCFG));
-#elif ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
-        optPM.addFunctionPass(llvm::SROAPass());
-#else
-        optPM.addFunctionPass(llvm::SROA());
-#endif
         optPM.addFunctionPass(llvm::EarlyCSEPass());
         optPM.addFunctionPass(llvm::LowerExpectIntrinsicPass());
 
@@ -395,11 +387,7 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         // Note: this pass has been added since LLVM 18.1.
         // InstCombine contains similar functionality. It can be enabled back
         // (at the moment) with enable-infer-alignment-pass=false option.
-        // It looks like it is enough to call it once before the last call to
-        // InstCombine pass. But maybe more clear way to preserve previous
-        // functionality is to call it before InstCombine every time.
-        // Let us call it once before the first InstCombine invocation and
-        // before the last one.
+        // To preserve previous functionality let's call it before InstCombine every time.
         optPM.addFunctionPass(llvm::InferAlignmentPass());
 #endif
         if (g->opt.disableGatherScatterOptimizations == false && g->target->getVectorWidth() > 1) {
@@ -413,12 +401,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.addFunctionPass(llvm::DCEPass(), 220);
 
         // On to more serious optimizations
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
         optPM.addFunctionPass(llvm::SROAPass(llvm::SROAOptions::ModifyCFG));
-#elif ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
-        optPM.addFunctionPass(llvm::SROAPass());
-#else
-        optPM.addFunctionPass(llvm::SROA());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
 #endif
         optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt));
@@ -430,6 +415,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.commitLoopToFunctionPassManager();
         optPM.setBlocksFreq(false);
         optPM.addFunctionPass(ReplaceStdlibShiftPass(), 229);
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
         optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt));
         optPM.commitFunctionToModulePassManager();
@@ -452,15 +440,15 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.addFunctionPass(llvm::DCEPass());
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt));
         optPM.addFunctionPass(llvm::ADCEPass());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
         optPM.addFunctionPass(llvm::InstCombinePass(), 241);
         optPM.addFunctionPass(llvm::JumpThreadingPass());
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt));
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
         optPM.addFunctionPass(llvm::SROAPass(llvm::SROAOptions::ModifyCFG));
-#elif ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
-        optPM.addFunctionPass(llvm::SROAPass());
-#else
-        optPM.addFunctionPass(llvm::SROA());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
 #endif
         optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.commitFunctionToModulePassManager();
@@ -470,10 +458,16 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
             // Inline
             optPM.initFunctionPassManager();
             optPM.addFunctionPass(llvm::CorrelatedValuePropagationPass());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+            optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
             optPM.addFunctionPass(llvm::InstCombinePass());
             optPM.commitFunctionToModulePassManager();
             optPM.addModulePass(llvm::GlobalDCEPass());
             optPM.initFunctionPassManager();
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+            optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
             optPM.addFunctionPass(llvm::InstCombinePass());
             optPM.addFunctionPass(llvm::EarlyCSEPass());
             optPM.commitFunctionToModulePassManager();
@@ -489,6 +483,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         }
 
         if (g->opt.disableGatherScatterOptimizations == false && g->target->getVectorWidth() > 1) {
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+            optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
             optPM.addFunctionPass(llvm::InstCombinePass(), 255);
             optPM.addFunctionPass(ImproveMemoryOpsPass());
 
@@ -511,6 +508,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.addFunctionPass(InstructionSimplifyPass());
 
         if (g->opt.disableGatherScatterOptimizations == false && g->target->getVectorWidth() > 1) {
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+            optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
             optPM.addFunctionPass(llvm::InstCombinePass(), 270);
             optPM.addFunctionPass(ImproveMemoryOpsPass());
         }
@@ -520,6 +520,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
 
         optPM.initFunctionPassManager();
         optPM.addFunctionPass(llvm::ADCEPass());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
         optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt));
 
@@ -536,14 +539,10 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.addPostOrderCGSCCPass(llvm::ArgumentPromotionPass());
 
         optPM.initFunctionPassManager();
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
         optPM.addFunctionPass(llvm::SROAPass(llvm::SROAOptions::ModifyCFG));
-#elif ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
-        optPM.addFunctionPass(llvm::SROAPass());
-#else
-        optPM.addFunctionPass(llvm::SROA());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
 #endif
-
         optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.addFunctionPass(InstructionSimplifyPass());
         optPM.addFunctionPass(llvm::SimplifyCFGPass(simplifyCFGopt));
@@ -557,13 +556,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.initLoopPassManager();
         // Loop passes using MemorySSA
         optPM.addLoopPass(llvm::LoopRotatePass(), 291);
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_15_0
         // Use LLVM default options
         llvm::LICMOptions licmOpts;
         optPM.addLoopPass(llvm::LICMPass(licmOpts), 292);
-#else
-        optPM.addLoopPass(llvm::LICMPass(), 292);
-#endif
         if (!g->target->isXeTarget()) {
             // SimpleLoopUnswitch is not a full equivalent of LoopUnswitch pass.
             // It produces much more basic blocks than LoopUnswitch which is
@@ -576,7 +571,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.commitLoopToFunctionPassManager();
         optPM.setMemorySSA(false);
         optPM.setBlocksFreq(false);
-
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
         optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.addFunctionPass(InstructionSimplifyPass());
 
@@ -597,16 +594,16 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         // For Xe targets NewGVN pass produces more efficient code due to better resolving of branches.
         // On CPU targets it is effective in optimizing certain types of code,
         // but it is not be beneficial in all cases.
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
         if (g->target->isXeTarget()) {
             optPM.addFunctionPass(llvm::NewGVNPass(), 301);
         } else {
             optPM.addFunctionPass(llvm::GVNPass(), 301);
         }
-#else
-        optPM.addFunctionPass(llvm::GVN(), 301);
-#endif
         optPM.addFunctionPass(ReplaceMaskedMemOpsPass());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
+        optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.addFunctionPass(IsCompileTimeConstantPass(true));
         optPM.addFunctionPass(IntrinsicsOpt());
         optPM.addFunctionPass(InstructionSimplifyPass());
@@ -628,6 +625,9 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
             optPM.addFunctionPass(llvm::MemCpyOptPass());
         }
         optPM.addFunctionPass(llvm::SCCPPass());
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        optPM.addFunctionPass(llvm::InferAlignmentPass());
+#endif
         optPM.addFunctionPass(llvm::InstCombinePass());
         optPM.addFunctionPass(InstructionSimplifyPass());
         optPM.addFunctionPass(llvm::JumpThreadingPass());
@@ -652,7 +652,7 @@ void ispc::Optimize(llvm::Module *module, int optLevel) {
         optPM.commitFunctionToModulePassManager();
         optPM.addModulePass(llvm::ModuleInlinerWrapperPass());
         optPM.addModulePass(llvm::StripDeadPrototypesPass());
-        optPM.addModulePass(MakeInternalFuncsStaticPass());
+        optPM.addModulePass(RemovePersistentFuncsPass());
         optPM.addModulePass(llvm::GlobalDCEPass());
         optPM.addModulePass(llvm::ConstantMergePass());
 #ifdef ISPC_XE_ENABLED

@@ -34,12 +34,13 @@ using namespace ispc;
  */
 
 static bool lShouldPrintName(const std::string &name) {
-    if (name.size() == 0)
+    if (name.size() == 0) {
         return false;
-    else if (name[0] != '_' && name[0] != '$')
+    } else if (name[0] != '_' && name[0] != '$') {
         return true;
-    else
+    } else {
         return (name.size() == 1) || (name[1] != '_');
+    }
 }
 
 /** Utility routine to create a llvm array type of the given number of
@@ -167,7 +168,9 @@ bool Type::IsVectorType() const { return (CastType<VectorType>(this) != nullptr)
 
 bool Type::IsVoidType() const { return EqualIgnoringConst(this, AtomicType::Void); }
 
-bool Type::IsDependentType() const {
+bool Type::IsDependent() const { return IsTypeDependent() || IsCountDependent(); }
+
+bool Type::IsTypeDependent() const {
     switch (typeId) {
     case ATOMIC_TYPE:
         return CastType<AtomicType>(this)->basicType == AtomicType::TYPE_DEPENDENT;
@@ -175,20 +178,22 @@ bool Type::IsDependentType() const {
         return false;
     case POINTER_TYPE: {
         const Type *baseType = CastType<PointerType>(this)->GetBaseType();
-        return baseType && baseType->IsDependentType();
+        return baseType && baseType->IsTypeDependent();
     }
     case ARRAY_TYPE: {
-        const Type *elemType = CastType<ArrayType>(this)->GetElementType();
-        return elemType && elemType->IsDependentType();
+        const ArrayType *arrayType = CastType<ArrayType>(this);
+        const Type *elemType = arrayType->GetElementType();
+        return elemType && elemType->IsTypeDependent();
     }
     case VECTOR_TYPE: {
-        const Type *elemType = CastType<VectorType>(this)->GetElementType();
-        return elemType && elemType->IsDependentType();
+        const VectorType *vecType = CastType<VectorType>(this);
+        const Type *elemType = vecType->GetElementType();
+        return elemType && elemType->IsTypeDependent();
     }
     case STRUCT_TYPE: {
         const StructType *st = CastType<StructType>(this);
         for (int i = 0; i < st->GetElementCount(); ++i) {
-            if (st->GetRawElementType(i)->IsDependentType()) {
+            if (st->GetRawElementType(i)->IsTypeDependent()) {
                 return true;
             }
         }
@@ -197,21 +202,42 @@ bool Type::IsDependentType() const {
     case UNDEFINED_STRUCT_TYPE:
         return false;
     case REFERENCE_TYPE:
-        return CastType<ReferenceType>(this)->GetReferenceTarget()->IsDependentType();
+        return CastType<ReferenceType>(this)->GetReferenceTarget()->IsTypeDependent();
     case FUNCTION_TYPE: {
         const FunctionType *ft = CastType<FunctionType>(this);
         for (int i = 0; i < ft->GetNumParameters(); ++i) {
-            if (ft->GetParameterType(i)->IsDependentType()) {
+            if (ft->GetParameterType(i)->IsTypeDependent()) {
                 return true;
             }
         }
-        if (ft->GetReturnType()->IsDependentType()) {
+        if (ft->GetReturnType()->IsTypeDependent()) {
             return true;
         }
         return false;
     }
     case TEMPLATE_TYPE_PARM_TYPE:
         return true;
+    }
+    UNREACHABLE();
+}
+
+bool Type::IsCountDependent() const {
+    switch (typeId) {
+    case ATOMIC_TYPE:
+    case ENUM_TYPE:
+    case POINTER_TYPE:
+    case STRUCT_TYPE:
+    case UNDEFINED_STRUCT_TYPE:
+    case FUNCTION_TYPE:
+    case REFERENCE_TYPE:
+    case TEMPLATE_TYPE_PARM_TYPE: {
+        return false;
+    }
+    case VECTOR_TYPE:
+    case ARRAY_TYPE: {
+        const SequentialType *secType = CastType<SequentialType>(this);
+        return secType->IsCountDependent();
+    }
     }
     UNREACHABLE();
 }
@@ -239,11 +265,13 @@ bool AtomicType::IsBoolType() const { return basicType == TYPE_BOOL; }
 bool AtomicType::IsConstType() const { return isConst; }
 
 const AtomicType *AtomicType::GetAsUnsignedType() const {
-    if (IsUnsignedType() == true)
+    if (IsUnsignedType() == true) {
         return this;
+    }
 
-    if (IsIntType() == false)
+    if (IsIntType() == false) {
         return nullptr;
+    }
 
     switch (basicType) {
     case TYPE_INT8:
@@ -261,11 +289,13 @@ const AtomicType *AtomicType::GetAsUnsignedType() const {
 }
 
 const AtomicType *AtomicType::GetAsSignedType() const {
-    if (IsSignedType() == true)
+    if (IsSignedType() == true) {
         return this;
+    }
 
-    if (IsIntType() == false)
+    if (IsIntType() == false) {
         return nullptr;
+    }
 
     switch (basicType) {
     case TYPE_UINT8:
@@ -284,8 +314,9 @@ const AtomicType *AtomicType::GetAsSignedType() const {
 
 const AtomicType *AtomicType::GetAsConstType() const {
     Assert(basicType != TYPE_DEPENDENT);
-    if (isConst == true)
+    if (isConst == true) {
         return this;
+    }
 
     if (asOtherConstType == nullptr) {
         asOtherConstType = new AtomicType(basicType, variability, true);
@@ -296,8 +327,9 @@ const AtomicType *AtomicType::GetAsConstType() const {
 
 const AtomicType *AtomicType::GetAsNonConstType() const {
     Assert(basicType != TYPE_DEPENDENT);
-    if (isConst == false)
+    if (isConst == false) {
         return this;
+    }
 
     if (asOtherConstType == nullptr) {
         asOtherConstType = new AtomicType(basicType, variability, false);
@@ -310,41 +342,47 @@ const AtomicType *AtomicType::GetBaseType() const { return this; }
 
 const AtomicType *AtomicType::GetAsVaryingType() const {
     Assert(basicType != TYPE_VOID && basicType != TYPE_DEPENDENT);
-    if (variability == Variability::Varying)
+    if (variability == Variability::Varying) {
         return this;
+    }
 
     if (asVaryingType == nullptr) {
         asVaryingType = new AtomicType(basicType, Variability::Varying, isConst);
-        if (variability == Variability::Uniform)
+        if (variability == Variability::Uniform) {
             asVaryingType->asUniformType = this;
+        }
     }
     return asVaryingType;
 }
 
 const AtomicType *AtomicType::GetAsUniformType() const {
     Assert(basicType != TYPE_VOID && basicType != TYPE_DEPENDENT);
-    if (variability == Variability::Uniform)
+    if (variability == Variability::Uniform) {
         return this;
+    }
 
     if (asUniformType == nullptr) {
         asUniformType = new AtomicType(basicType, Variability::Uniform, isConst);
-        if (variability == Variability::Varying)
+        if (variability == Variability::Varying) {
             asUniformType->asVaryingType = this;
+        }
     }
     return asUniformType;
 }
 
 const AtomicType *AtomicType::GetAsUnboundVariabilityType() const {
     Assert(basicType != TYPE_VOID && basicType != TYPE_DEPENDENT);
-    if (variability == Variability::Unbound)
+    if (variability == Variability::Unbound) {
         return this;
+    }
     return new AtomicType(basicType, Variability::Unbound, isConst);
 }
 
 const AtomicType *AtomicType::GetAsSOAType(int width) const {
     Assert(basicType != TYPE_VOID && basicType != TYPE_DEPENDENT);
-    if (variability == Variability(Variability::SOA, width))
+    if (variability == Variability(Variability::SOA, width)) {
         return this;
+    }
     return new AtomicType(basicType, Variability(Variability::SOA, width), isConst);
 }
 
@@ -357,15 +395,17 @@ const AtomicType *AtomicType::ResolveDependence(TemplateInstantiation &templInst
 const AtomicType *AtomicType::ResolveUnboundVariability(Variability v) const {
     Assert(basicType != TYPE_DEPENDENT);
     Assert(v != Variability::Unbound);
-    if (variability != Variability::Unbound)
+    if (variability != Variability::Unbound) {
         return this;
+    }
     return new AtomicType(basicType, v, isConst);
 }
 
 std::string AtomicType::GetString() const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     if (basicType != TYPE_VOID) {
         ret += variability.GetString();
         ret += " ";
@@ -423,8 +463,9 @@ std::string AtomicType::GetString() const {
 std::string AtomicType::Mangle() const {
     Assert(basicType != TYPE_DEPENDENT);
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "C";
+    }
     ret += variability.MangleString();
 
     switch (basicType) {
@@ -480,8 +521,9 @@ std::string AtomicType::GetDeclaration(const std::string &name, DeclarationSynta
         Assert(m->errorCount > 0);
         return ret;
     }
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
 
     switch (basicType) {
     case TYPE_VOID:
@@ -553,10 +595,11 @@ static llvm::Type *lGetAtomicLLVMType(llvm::LLVMContext *ctx, const AtomicType *
         case AtomicType::TYPE_VOID:
             return llvm::Type::getVoidTy(*ctx);
         case AtomicType::TYPE_BOOL:
-            if (isStorageType)
+            if (isStorageType) {
                 return isUniform ? LLVMTypes::BoolStorageType : LLVMTypes::BoolVectorStorageType;
-            else
+            } else {
                 return isUniform ? LLVMTypes::BoolType : LLVMTypes::BoolVectorType;
+            }
         case AtomicType::TYPE_INT8:
         case AtomicType::TYPE_UINT8:
             return isUniform ? LLVMTypes::Int8Type : LLVMTypes::Int8VectorType;
@@ -689,30 +732,35 @@ bool TemplateTypeParmType::IsConstType() const { return isConst; }
 const Type *TemplateTypeParmType::GetBaseType() const { return this; }
 
 const Type *TemplateTypeParmType::GetAsVaryingType() const {
-    if (variability == Variability::Varying)
+    if (variability == Variability::Varying) {
         return this;
+    }
     if (asVaryingType == nullptr) {
         asVaryingType = new TemplateTypeParmType(name, Variability::Varying, isConst, pos);
-        if (variability == Variability::Uniform)
+        if (variability == Variability::Uniform) {
             asVaryingType->asUniformType = this;
+        }
     }
     return asVaryingType;
 }
 
 const Type *TemplateTypeParmType::GetAsUniformType() const {
-    if (variability == Variability::Uniform)
+    if (variability == Variability::Uniform) {
         return this;
+    }
     if (asUniformType == nullptr) {
         asUniformType = new TemplateTypeParmType(name, Variability::Uniform, isConst, pos);
-        if (variability == Variability::Varying)
+        if (variability == Variability::Varying) {
             asUniformType->asVaryingType = this;
+        }
     }
     return asUniformType;
 }
 
 const Type *TemplateTypeParmType::GetAsUnboundVariabilityType() const {
-    if (variability == Variability::Unbound)
+    if (variability == Variability::Unbound) {
         return this;
+    }
     return new TemplateTypeParmType(name, Variability::Unbound, isConst, pos);
 }
 
@@ -749,14 +797,16 @@ const Type *TemplateTypeParmType::ResolveDependence(TemplateInstantiation &templ
 
 const Type *TemplateTypeParmType::ResolveUnboundVariability(Variability v) const {
     Assert(v != Variability::Unbound);
-    if (variability != Variability::Unbound)
+    if (variability != Variability::Unbound) {
         return this;
+    }
     return new TemplateTypeParmType(name, v, isConst, pos);
 }
 
 const Type *TemplateTypeParmType::GetAsConstType() const {
-    if (isConst == true)
+    if (isConst == true) {
         return this;
+    }
 
     if (asOtherConstType == nullptr) {
         asOtherConstType = new TemplateTypeParmType(name, variability, true, pos);
@@ -766,8 +816,9 @@ const Type *TemplateTypeParmType::GetAsConstType() const {
 }
 
 const Type *TemplateTypeParmType::GetAsNonConstType() const {
-    if (isConst == false)
+    if (isConst == false) {
         return this;
+    }
 
     if (asOtherConstType == nullptr) {
         asOtherConstType = new TemplateTypeParmType(name, variability, false, pos);
@@ -782,8 +833,9 @@ const SourcePos &TemplateTypeParmType::GetSourcePos() const { return pos; }
 
 std::string TemplateTypeParmType::GetString() const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
 
     ret += variability.GetString();
     ret += " ";
@@ -793,8 +845,9 @@ std::string TemplateTypeParmType::GetString() const {
 
 std::string TemplateTypeParmType::Mangle() const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "C";
+    }
     ret += variability.MangleString();
     ret += name;
     return ret;
@@ -806,8 +859,9 @@ std::string TemplateTypeParmType::GetDeclaration(const std::string &cname, Decla
         Assert(m->errorCount > 0);
         return ret;
     }
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     ret += name;
     if (lShouldPrintName(cname)) {
         ret += " ";
@@ -853,9 +907,9 @@ bool EnumType::IsConstType() const { return isConst; }
 const EnumType *EnumType::GetBaseType() const { return this; }
 
 const EnumType *EnumType::GetAsUniformType() const {
-    if (IsUniformType())
+    if (IsUniformType()) {
         return this;
-    else {
+    } else {
         EnumType *enumType = new EnumType(*this);
         enumType->variability = Variability::Uniform;
         return enumType;
@@ -865,9 +919,9 @@ const EnumType *EnumType::GetAsUniformType() const {
 const EnumType *EnumType::ResolveDependence(TemplateInstantiation &templInst) const { return this; }
 
 const EnumType *EnumType::ResolveUnboundVariability(Variability v) const {
-    if (variability != Variability::Unbound)
+    if (variability != Variability::Unbound) {
         return this;
-    else {
+    } else {
         EnumType *enumType = new EnumType(*this);
         enumType->variability = v;
         return enumType;
@@ -875,9 +929,9 @@ const EnumType *EnumType::ResolveUnboundVariability(Variability v) const {
 }
 
 const EnumType *EnumType::GetAsVaryingType() const {
-    if (IsVaryingType())
+    if (IsVaryingType()) {
         return this;
-    else {
+    } else {
         EnumType *enumType = new EnumType(*this);
         enumType->variability = Variability(Variability::Varying);
         return enumType;
@@ -885,9 +939,9 @@ const EnumType *EnumType::GetAsVaryingType() const {
 }
 
 const EnumType *EnumType::GetAsUnboundVariabilityType() const {
-    if (HasUnboundVariability())
+    if (HasUnboundVariability()) {
         return this;
-    else {
+    } else {
         EnumType *enumType = new EnumType(*this);
         enumType->variability = Variability(Variability::Unbound);
         return enumType;
@@ -895,9 +949,9 @@ const EnumType *EnumType::GetAsUnboundVariabilityType() const {
 }
 
 const EnumType *EnumType::GetAsSOAType(int width) const {
-    if (GetSOAWidth() == width)
+    if (GetSOAWidth() == width) {
         return this;
-    else {
+    } else {
         EnumType *enumType = new EnumType(*this);
         enumType->variability = Variability(Variability::SOA, width);
         return enumType;
@@ -905,9 +959,9 @@ const EnumType *EnumType::GetAsSOAType(int width) const {
 }
 
 const EnumType *EnumType::GetAsConstType() const {
-    if (isConst)
+    if (isConst) {
         return this;
-    else {
+    } else {
         EnumType *enumType = new EnumType(*this);
         enumType->isConst = true;
         return enumType;
@@ -915,9 +969,9 @@ const EnumType *EnumType::GetAsConstType() const {
 }
 
 const EnumType *EnumType::GetAsNonConstType() const {
-    if (!isConst)
+    if (!isConst) {
         return this;
-    else {
+    } else {
         EnumType *enumType = new EnumType(*this);
         enumType->isConst = false;
         return enumType;
@@ -926,13 +980,15 @@ const EnumType *EnumType::GetAsNonConstType() const {
 
 std::string EnumType::GetString() const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     ret += variability.GetString();
 
     ret += " enum ";
-    if (name.size())
+    if (name.size()) {
         ret += name;
+    }
     return ret;
 }
 
@@ -940,8 +996,9 @@ std::string EnumType::Mangle() const {
     Assert(variability != Variability::Unbound);
 
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "C";
+    }
     ret += variability.MangleString();
     //    ret += std::string("enum[") + name + std::string("]");
     ret += std::string("enum_5B_") + name + std::string("_5D_");
@@ -955,11 +1012,13 @@ std::string EnumType::GetDeclaration(const std::string &varName, DeclarationSynt
     }
 
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     ret += "enum";
-    if (name.size())
+    if (name.size()) {
         ret += std::string(" ") + name;
+    }
 
     if (lShouldPrintName(varName)) {
         ret += " ";
@@ -1085,54 +1144,62 @@ bool PointerType::IsConstType() const { return isConst; }
 const Type *PointerType::GetBaseType() const { return baseType; }
 
 const PointerType *PointerType::GetAsVaryingType() const {
-    if (variability == Variability::Varying)
+    if (variability == Variability::Varying) {
         return this;
-    else
+    } else {
         return new PointerType(baseType, Variability(Variability::Varying), isConst, isSlice, isFrozen);
+    }
 }
 
 const PointerType *PointerType::GetAsUniformType() const {
-    if (variability == Variability::Uniform)
+    if (variability == Variability::Uniform) {
         return this;
-    else
+    } else {
         return new PointerType(baseType, Variability(Variability::Uniform), isConst, isSlice, isFrozen);
+    }
 }
 
 const PointerType *PointerType::GetAsUnboundVariabilityType() const {
-    if (variability == Variability::Unbound)
+    if (variability == Variability::Unbound) {
         return this;
-    else
+    } else {
         return new PointerType(baseType, Variability(Variability::Unbound), isConst, isSlice, isFrozen);
+    }
 }
 
 const PointerType *PointerType::GetAsSOAType(int width) const {
-    if (GetSOAWidth() == width)
+    if (GetSOAWidth() == width) {
         return this;
-    else
+    } else {
         return new PointerType(baseType, Variability(Variability::SOA, width), isConst, isSlice, isFrozen);
+    }
 }
 
 const PointerType *PointerType::GetAsSlice() const {
-    if (isSlice)
+    if (isSlice) {
         return this;
+    }
     return new PointerType(baseType, variability, isConst, true);
 }
 
 const PointerType *PointerType::GetAsNonSlice() const {
-    if (isSlice == false)
+    if (isSlice == false) {
         return this;
+    }
     return new PointerType(baseType, variability, isConst, false);
 }
 
 const PointerType *PointerType::GetAsFrozenSlice() const {
-    if (isFrozen)
+    if (isFrozen) {
         return this;
+    }
     return new PointerType(baseType, variability, isConst, true, true);
 }
 
 const PointerType *PointerType::GetWithAddrSpace(AddressSpace as) const {
-    if (addrSpace == as)
+    if (addrSpace == as) {
         return this;
+    }
     return new PointerType(baseType, variability, isConst, isSlice, isFrozen, as);
 }
 
@@ -1160,21 +1227,23 @@ const PointerType *PointerType::ResolveUnboundVariability(Variability v) const {
     Assert(v != Variability::Unbound);
     Variability ptrVariability = (variability == Variability::Unbound) ? v : variability;
     const Type *resolvedBaseType = baseType->ResolveUnboundVariability(Variability::Uniform);
-    return new PointerType(resolvedBaseType, ptrVariability, isConst, isSlice, isFrozen);
+    return new PointerType(resolvedBaseType, ptrVariability, isConst, isSlice, isFrozen, addrSpace);
 }
 
 const PointerType *PointerType::GetAsConstType() const {
-    if (isConst == true)
+    if (isConst == true) {
         return this;
-    else
+    } else {
         return new PointerType(baseType, variability, true, isSlice);
+    }
 }
 
 const PointerType *PointerType::GetAsNonConstType() const {
-    if (isConst == false)
+    if (isConst == false) {
         return this;
-    else
+    } else {
         return new PointerType(baseType, variability, false, isSlice);
+    }
 }
 
 std::string PointerType::GetString() const {
@@ -1185,13 +1254,20 @@ std::string PointerType::GetString() const {
 
     std::string ret = baseType->GetString();
 
+    if (addrSpace != AddressSpace::ispc_default) {
+        ret += std::string(" addrspace(") + std::to_string((int)addrSpace) + std::string(")");
+    }
+
     ret += std::string(" * ");
-    if (isConst)
+    if (isConst) {
         ret += "const ";
-    if (isSlice)
+    }
+    if (isSlice) {
         ret += "slice ";
-    if (isFrozen)
+    }
+    if (isFrozen) {
         ret += "/*frozen*/ ";
+    }
     ret += variability.GetString();
 
     return ret;
@@ -1205,14 +1281,18 @@ std::string PointerType::Mangle() const {
     }
 
     std::string ret = variability.MangleString() + std::string("_3C_"); // <
-    if (isSlice || isFrozen)
+    if (isSlice || isFrozen) {
         ret += "-";
-    if (isSlice)
+    }
+    if (isSlice) {
         ret += "s";
-    if (isFrozen)
+    }
+    if (isFrozen) {
         ret += "f";
-    if (isSlice || isFrozen)
+    }
+    if (isSlice || isFrozen) {
         ret += "-";
+    }
     return ret + baseType->Mangle() + std::string("_3E_"); // >
 }
 
@@ -1231,15 +1311,18 @@ std::string PointerType::GetDeclaration(const std::string &name, DeclarationSynt
     bool baseIsFunction = (CastType<FunctionType>(baseType) != nullptr);
 
     std::string tempName;
-    if (baseIsBasicVarying || baseIsFunction)
+    if (baseIsBasicVarying || baseIsFunction) {
         tempName += std::string("(");
+    }
     tempName += std::string(" *");
-    if (isConst)
+    if (isConst) {
         tempName += " const";
+    }
     tempName += std::string(" ");
     tempName += name;
-    if (baseIsBasicVarying || baseIsFunction)
+    if (baseIsBasicVarying || baseIsFunction) {
         tempName += std::string(")");
+    }
 
     std::string ret;
     if (!baseIsFunction) {
@@ -1296,13 +1379,14 @@ llvm::Type *PointerType::LLVMType(llvm::LLVMContext *ctx) const {
     case Variability::Uniform: {
         llvm::Type *ptype = nullptr;
         const FunctionType *ftype = CastType<FunctionType>(baseType);
-        if (ftype != nullptr)
+        if (ftype != nullptr) {
             ptype = llvm::PointerType::get(ftype->LLVMFunctionType(ctx), (unsigned)addrSpace);
-        else {
-            if (baseType->IsVoidType())
+        } else {
+            if (baseType->IsVoidType()) {
                 ptype = llvm::PointerType::get(llvm::Type::getInt8Ty(*ctx), (unsigned)addrSpace);
-            else
+            } else {
                 ptype = llvm::PointerType::get(baseType->LLVMStorageType(ctx), (unsigned)addrSpace);
+            }
         }
         return ptype;
     }
@@ -1365,11 +1449,16 @@ const Type *SequentialType::GetElementType(int index) const { return GetElementT
 ///////////////////////////////////////////////////////////////////////////
 // ArrayType
 
-ArrayType::ArrayType(const Type *c, int a) : SequentialType(ARRAY_TYPE), child(c), numElements(a) {
+ArrayType::ArrayType(const Type *c, int a) : SequentialType(ARRAY_TYPE), child(c), elementCount(a) {
     // 0 -> unsized array.
-    Assert(numElements >= 0);
+    Assert(elementCount.fixedCount >= 0);
     Assert(c->IsVoidType() == false);
 }
+
+ArrayType::ArrayType(const Type *c, Symbol *num) : SequentialType(ARRAY_TYPE), child(c), elementCount(num) {}
+
+ArrayType::ArrayType(const Type *c, ElementCount elCount)
+    : SequentialType(ARRAY_TYPE), child(c), elementCount(elCount) {}
 
 llvm::ArrayType *ArrayType::LLVMType(llvm::LLVMContext *ctx) const {
     if (child == nullptr) {
@@ -1382,7 +1471,7 @@ llvm::ArrayType *ArrayType::LLVMType(llvm::LLVMContext *ctx) const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return llvm::ArrayType::get(ct, numElements);
+    return llvm::ArrayType::get(ct, elementCount.fixedCount);
 }
 
 Variability ArrayType::GetVariability() const {
@@ -1413,19 +1502,25 @@ const Type *ArrayType::GetBaseType() const {
 }
 
 const ArrayType *ArrayType::GetAsVaryingType() const {
+    if (IsVaryingType()) {
+        return this;
+    }
     if (child == nullptr) {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsVaryingType(), numElements);
+    return new ArrayType(child->GetAsVaryingType(), elementCount);
 }
 
 const ArrayType *ArrayType::GetAsUniformType() const {
+    if (IsUniformType()) {
+        return this;
+    }
     if (child == nullptr) {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsUniformType(), numElements);
+    return new ArrayType(child->GetAsUniformType(), elementCount);
 }
 
 const ArrayType *ArrayType::GetAsUnboundVariabilityType() const {
@@ -1433,7 +1528,7 @@ const ArrayType *ArrayType::GetAsUnboundVariabilityType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsUnboundVariabilityType(), numElements);
+    return new ArrayType(child->GetAsUnboundVariabilityType(), elementCount);
 }
 
 const ArrayType *ArrayType::GetAsSOAType(int width) const {
@@ -1441,7 +1536,7 @@ const ArrayType *ArrayType::GetAsSOAType(int width) const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsSOAType(width), numElements);
+    return new ArrayType(child->GetAsSOAType(width), elementCount);
 }
 
 const ArrayType *ArrayType::ResolveDependence(TemplateInstantiation &templInst) const {
@@ -1449,12 +1544,13 @@ const ArrayType *ArrayType::ResolveDependence(TemplateInstantiation &templInst) 
         Assert(m->errorCount > 0);
         return nullptr;
     }
-
+    int resolvedCount = ResolveElementCount(templInst);
     const Type *resType = child->ResolveDependence(templInst);
-    if (resType == child) {
+    if (resType == child && resolvedCount == elementCount.fixedCount) {
         return this;
     }
-    return new ArrayType(resType, numElements);
+    return (resolvedCount > 0) ? new ArrayType(resType, resolvedCount)
+                               : new ArrayType(resType, elementCount.symbolCount);
 }
 
 const ArrayType *ArrayType::ResolveUnboundVariability(Variability v) const {
@@ -1462,7 +1558,7 @@ const ArrayType *ArrayType::ResolveUnboundVariability(Variability v) const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->ResolveUnboundVariability(v), numElements);
+    return new ArrayType(child->ResolveUnboundVariability(v), elementCount);
 }
 
 const ArrayType *ArrayType::GetAsUnsignedType() const {
@@ -1470,7 +1566,7 @@ const ArrayType *ArrayType::GetAsUnsignedType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsUnsignedType(), numElements);
+    return new ArrayType(child->GetAsUnsignedType(), elementCount);
 }
 
 const ArrayType *ArrayType::GetAsSignedType() const {
@@ -1478,7 +1574,7 @@ const ArrayType *ArrayType::GetAsSignedType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsSignedType(), numElements);
+    return new ArrayType(child->GetAsSignedType(), elementCount);
 }
 
 const ArrayType *ArrayType::GetAsConstType() const {
@@ -1486,7 +1582,7 @@ const ArrayType *ArrayType::GetAsConstType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsConstType(), numElements);
+    return new ArrayType(child->GetAsConstType(), elementCount);
 }
 
 const ArrayType *ArrayType::GetAsNonConstType() const {
@@ -1494,10 +1590,10 @@ const ArrayType *ArrayType::GetAsNonConstType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ArrayType(child->GetAsNonConstType(), numElements);
+    return new ArrayType(child->GetAsNonConstType(), elementCount);
 }
 
-int ArrayType::GetElementCount() const { return numElements; }
+int ArrayType::GetElementCount() const { return elementCount.fixedCount; }
 
 const Type *ArrayType::GetElementType() const { return child; }
 
@@ -1515,10 +1611,13 @@ std::string ArrayType::GetString() const {
     // dimensions
     while (at) {
         char buf[16];
-        if (at->numElements > 0)
-            snprintf(buf, sizeof(buf), "%d", at->numElements);
-        else
+        if (at->elementCount.fixedCount > 0) {
+            snprintf(buf, sizeof(buf), "%d", at->elementCount.fixedCount);
+        } else if (at->elementCount.symbolCount != nullptr) {
+            snprintf(buf, sizeof(buf), "%s", at->elementCount.symbolCount->name.c_str());
+        } else {
             buf[0] = '\0';
+        }
         s += std::string("[") + std::string(buf) + std::string("]");
         at = CastType<ArrayType>(at->child);
     }
@@ -1532,10 +1631,11 @@ std::string ArrayType::Mangle() const {
     }
     std::string s = child->Mangle();
     char buf[16];
-    if (numElements > 0)
-        snprintf(buf, sizeof(buf), "%d", numElements);
-    else
+    if (elementCount.fixedCount > 0) {
+        snprintf(buf, sizeof(buf), "%d", elementCount.fixedCount);
+    } else {
         buf[0] = '\0';
+    }
     //    return s + "[" + buf + "]";
     return s + "_5B_" + buf + "_5D_";
 }
@@ -1557,10 +1657,11 @@ std::string ArrayType::GetDeclaration(const std::string &name, DeclarationSyntax
     Assert(at);
     while (at) {
         char buf[16];
-        if (at->numElements > 0)
-            snprintf(buf, sizeof(buf), "%d", at->numElements);
-        else
+        if (at->elementCount.fixedCount > 0) {
+            snprintf(buf, sizeof(buf), "%d", at->elementCount.fixedCount);
+        } else {
             buf[0] = '\0';
+        }
         s += std::string("[") + std::string(buf) + std::string("]");
         at = CastType<ArrayType>(at->child);
     }
@@ -1582,10 +1683,11 @@ std::string ArrayType::GetDeclaration(const std::string &name, DeclarationSyntax
 
 int ArrayType::TotalElementCount() const {
     const ArrayType *ct = CastType<ArrayType>(child);
-    if (ct != nullptr)
-        return numElements * ct->TotalElementCount();
-    else
-        return numElements;
+    if (ct != nullptr) {
+        return elementCount.fixedCount * ct->TotalElementCount();
+    } else {
+        return elementCount.fixedCount;
+    }
 }
 
 llvm::DIType *ArrayType::GetDIType(llvm::DIScope *scope) const {
@@ -1594,22 +1696,26 @@ llvm::DIType *ArrayType::GetDIType(llvm::DIScope *scope) const {
         return nullptr;
     }
     llvm::DIType *eltType = child->GetDIType(scope);
-    return lCreateDIArray(eltType, numElements);
+    return lCreateDIArray(eltType, elementCount.fixedCount);
 }
 
+bool ArrayType::IsUnsized() const { return (elementCount.fixedCount == 0 && elementCount.symbolCount == nullptr); }
+
 ArrayType *ArrayType::GetSizedArray(int sz) const {
-    Assert(numElements == 0);
+    Assert(elementCount.fixedCount == 0);
     return new ArrayType(child, sz);
 }
 
 const Type *ArrayType::SizeUnsizedArrays(const Type *type, Expr *initExpr) {
     const ArrayType *at = CastType<ArrayType>(type);
-    if (at == nullptr)
+    if (at == nullptr) {
         return type;
+    }
 
     ExprList *exprList = llvm::dyn_cast_or_null<ExprList>(initExpr);
-    if (exprList == nullptr || exprList->exprs.size() == 0)
+    if (exprList == nullptr || exprList->exprs.size() == 0) {
         return type;
+    }
 
     // If the current dimension is unsized, then size it according to the
     // length of the expression list
@@ -1623,8 +1729,9 @@ const Type *ArrayType::SizeUnsizedArrays(const Type *type, Expr *initExpr) {
     // (after checking below that it has the same length as all of the
     // other ones.
     ExprList *nextList = llvm::dyn_cast_or_null<ExprList>(exprList->exprs[0]);
-    if (nextList == nullptr)
+    if (nextList == nullptr) {
         return type;
+    }
 
     Assert(at);
     const Type *nextType = at->GetElementType();
@@ -1658,13 +1765,35 @@ const Type *ArrayType::SizeUnsizedArrays(const Type *type, Expr *initExpr) {
     return new ArrayType(SizeUnsizedArrays(at->GetElementType(), nextList), at->GetElementCount());
 }
 
+int ArrayType::ResolveElementCount(TemplateInstantiation &templInst) const {
+    if (elementCount.fixedCount > 0) {
+        return elementCount.fixedCount;
+    }
+    if (elementCount.symbolCount) {
+        Symbol *instSym = templInst.InstantiateSymbol(elementCount.symbolCount);
+        if (!instSym->constValue) {
+            // failed to resolve constant value, return elementCount.fixedCount
+            return elementCount.fixedCount;
+        }
+        unsigned int constValue[1];
+        int count = instSym->constValue->GetValues(constValue);
+        return (count > 0) ? constValue[0] : 0;
+    }
+    return 0;
+}
+
 ///////////////////////////////////////////////////////////////////////////
 // VectorType
 
-VectorType::VectorType(const AtomicType *b, int a) : SequentialType(VECTOR_TYPE), base(b), numElements(a) {
-    Assert(numElements > 0);
+VectorType::VectorType(const Type *b, int a) : SequentialType(VECTOR_TYPE), base(b), elementCount(a) {
+    Assert(elementCount.fixedCount > 0);
     Assert(base != nullptr);
 }
+
+VectorType::VectorType(const Type *b, Symbol *num) : SequentialType(VECTOR_TYPE), base(b), elementCount(num) {}
+
+VectorType::VectorType(const Type *b, ElementCount elCount)
+    : SequentialType(VECTOR_TYPE), base(b), elementCount(elCount) {}
 
 Variability VectorType::GetVariability() const { return base->GetVariability(); }
 
@@ -1682,22 +1811,45 @@ bool VectorType::IsConstType() const { return base->IsConstType(); }
 
 const Type *VectorType::GetBaseType() const { return base; }
 
-const VectorType *VectorType::GetAsVaryingType() const { return new VectorType(base->GetAsVaryingType(), numElements); }
+const VectorType *VectorType::GetAsVaryingType() const {
+    if (IsVaryingType()) {
+        return this;
+    }
+    if (base == nullptr) {
+        Assert(m->errorCount > 0);
+        return nullptr;
+    }
+    return new VectorType(base->GetAsVaryingType(), elementCount);
+}
 
-const VectorType *VectorType::GetAsUniformType() const { return new VectorType(base->GetAsUniformType(), numElements); }
+const VectorType *VectorType::GetAsUniformType() const {
+    if (IsUniformType()) {
+        return this;
+    }
+    if (base == nullptr) {
+        Assert(m->errorCount > 0);
+        return nullptr;
+    }
+    return new VectorType(base->GetAsUniformType(), elementCount);
+}
 
 const VectorType *VectorType::GetAsUnboundVariabilityType() const {
-    return new VectorType(base->GetAsUnboundVariabilityType(), numElements);
+    return new VectorType(base->GetAsUnboundVariabilityType(), elementCount);
 }
 
 const VectorType *VectorType::GetAsSOAType(int width) const {
-    return new VectorType(base->GetAsSOAType(width), numElements);
+    return new VectorType(base->GetAsSOAType(width), elementCount);
 }
 
-const VectorType *VectorType::ResolveDependence(TemplateInstantiation &templInst) const { return this; }
+const VectorType *VectorType::ResolveDependence(TemplateInstantiation &templInst) const {
+    int resolvedCount = ResolveElementCount(templInst);
+    const Type *resolvedBase = base->ResolveDependence(templInst);
+    return (resolvedCount > 0) ? new VectorType(resolvedBase, resolvedCount)
+                               : new VectorType(resolvedBase, elementCount.symbolCount);
+}
 
 const VectorType *VectorType::ResolveUnboundVariability(Variability v) const {
-    return new VectorType(base->ResolveUnboundVariability(v), numElements);
+    return new VectorType(base->ResolveUnboundVariability(v), elementCount);
 }
 
 const VectorType *VectorType::GetAsUnsignedType() const {
@@ -1705,7 +1857,7 @@ const VectorType *VectorType::GetAsUnsignedType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new VectorType(base->GetAsUnsignedType(), numElements);
+    return new VectorType(base->GetAsUnsignedType(), elementCount);
 }
 
 const VectorType *VectorType::GetAsSignedType() const {
@@ -1713,39 +1865,51 @@ const VectorType *VectorType::GetAsSignedType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new VectorType(base->GetAsSignedType(), numElements);
+    return new VectorType(base->GetAsSignedType(), elementCount);
 }
 
-const VectorType *VectorType::GetAsConstType() const { return new VectorType(base->GetAsConstType(), numElements); }
+const VectorType *VectorType::GetAsConstType() const { return new VectorType(base->GetAsConstType(), elementCount); }
 
 const VectorType *VectorType::GetAsNonConstType() const {
-    return new VectorType(base->GetAsNonConstType(), numElements);
+    return new VectorType(base->GetAsNonConstType(), elementCount);
 }
 
 std::string VectorType::GetString() const {
     std::string s = base->GetString();
     char buf[16];
-    snprintf(buf, sizeof(buf), "<%d>", numElements);
+    if (elementCount.fixedCount > 0 || elementCount.symbolCount == nullptr) {
+        snprintf(buf, sizeof(buf), "<%d>", elementCount.fixedCount);
+    } else {
+        snprintf(buf, sizeof(buf), "<%s>", elementCount.symbolCount->name.c_str());
+    }
     return s + std::string(buf);
 }
 
 std::string VectorType::Mangle() const {
     std::string s = base->Mangle();
     char buf[16];
-    snprintf(buf, sizeof(buf), "_3C_%d_3E_", numElements); // "<%d>"
+    if (elementCount.fixedCount > 0 || elementCount.symbolCount == nullptr) {
+        snprintf(buf, sizeof(buf), "_3C_%d_3E_", elementCount.fixedCount); // "<%d>"
+    } else {
+        snprintf(buf, sizeof(buf), "_3C_%s_3E_", elementCount.symbolCount->name.c_str()); // "<%s>"
+    }
     return s + std::string(buf);
 }
 
 std::string VectorType::GetDeclaration(const std::string &name, DeclarationSyntax syntax) const {
     std::string s = base->GetDeclaration("", syntax);
     char buf[16];
-    snprintf(buf, sizeof(buf), "%d", numElements);
+    if (elementCount.fixedCount > 0 || elementCount.symbolCount == nullptr) {
+        snprintf(buf, sizeof(buf), "%d", elementCount.fixedCount);
+    } else {
+        snprintf(buf, sizeof(buf), "%s", elementCount.symbolCount->name.c_str());
+    }
     return s + std::string(buf) + "  " + name;
 }
 
-int VectorType::GetElementCount() const { return numElements; }
+int VectorType::GetElementCount() const { return elementCount.fixedCount; }
 
-const AtomicType *VectorType::GetElementType() const { return base; }
+const Type *VectorType::GetElementType() const { return base; }
 
 static llvm::Type *lGetVectorLLVMType(llvm::LLVMContext *ctx, const VectorType *vType, bool isStorage) {
 
@@ -1757,17 +1921,19 @@ static llvm::Type *lGetVectorLLVMType(llvm::LLVMContext *ctx, const VectorType *
         return nullptr;
     }
 
-    llvm::Type *bt;
+    llvm::Type *bt = nullptr;
     // Non-uniform vector types are represented in IR as an array.
     // So, creating them with base as storage type similar to arrays.
-    if (isStorage || !base->IsUniformType())
+    if (isStorage || !base->IsUniformType()) {
         bt = base->LLVMStorageType(ctx);
-    else
+    } else {
         bt = base->LLVMType(ctx);
-    if (!bt)
+    }
+    if (!bt) {
         return nullptr;
+    }
 
-    if (base->IsUniformType())
+    if (base->IsUniformType()) {
         // Vectors of uniform types are laid out across LLVM vectors, with
         // the llvm vector size set to be a power of 2 bits in size but not less then 128 bit.
         // This is a roundabout way of ensuring that LLVM lays
@@ -1775,13 +1941,13 @@ static llvm::Type *lGetVectorLLVMType(llvm::LLVMContext *ctx, const VectorType *
         // so that e.g. if we want to add two uniform 4 float
         // vectors, that is turned into a single addps on SSE.
         return LLVMVECTOR::get(bt, vType->getVectorMemoryCount());
-    else if (base->IsVaryingType())
+    } else if (base->IsVaryingType()) {
         // varying types are already laid out to fill HW vector registers,
         // so a vector type here is just expanded out as an llvm array.
         return llvm::ArrayType::get(bt, vType->getVectorMemoryCount());
-    else if (base->IsSOAType())
+    } else if (base->IsSOAType()) {
         return llvm::ArrayType::get(bt, numElements);
-    else {
+    } else {
         FATAL("Unexpected variability in lGetVectorLLVMType()");
         return nullptr;
     }
@@ -1794,14 +1960,14 @@ llvm::Type *VectorType::LLVMType(llvm::LLVMContext *ctx) const { return lGetVect
 llvm::DIType *VectorType::GetDIType(llvm::DIScope *scope) const {
     llvm::DIType *eltType = base->GetDIType(scope);
 
-    llvm::Metadata *sub = m->diBuilder->getOrCreateSubrange(0, numElements);
+    llvm::Metadata *sub = m->diBuilder->getOrCreateSubrange(0, elementCount.fixedCount);
 
     // vectors of varying types are already naturally aligned to the
     // machine's vector width, but arrays of uniform types need to be
     // explicitly aligned to the machines natural vector alignment.
 
     llvm::DINodeArray subArray = m->diBuilder->getOrCreateArray(sub);
-    uint64_t sizeBits = eltType->getSizeInBits() * numElements;
+    uint64_t sizeBits = eltType->getSizeInBits() * elementCount.fixedCount;
     uint64_t align = eltType->getAlignInBits();
 
     if (IsUniformType()) {
@@ -1809,10 +1975,10 @@ llvm::DIType *VectorType::GetDIType(llvm::DIScope *scope) const {
         align = g->target->getDataLayout()->getABITypeAlign(ty).value();
     }
 
-    if (IsUniformType() || IsVaryingType())
+    if (IsUniformType() || IsVaryingType()) {
         return m->diBuilder->createVectorType(sizeBits, align, eltType, subArray);
-    else if (IsSOAType()) {
-        ArrayType at(base, numElements);
+    } else if (IsSOAType()) {
+        ArrayType at(base, elementCount.fixedCount);
         return at.GetDIType(scope);
     } else {
         FATAL("Unexpected variability in VectorType::GetDIType()");
@@ -1821,9 +1987,9 @@ llvm::DIType *VectorType::GetDIType(llvm::DIScope *scope) const {
 }
 
 int VectorType::getVectorMemoryCount() const {
-    if (base->IsVaryingType())
-        return numElements;
-    else if (base->IsUniformType()) {
+    if (base->IsVaryingType()) {
+        return elementCount.fixedCount;
+    } else if (base->IsUniformType()) {
         // Round up the element count to power of 2 bits in size but not less then 128 bit in total vector size
         // where one element size is data type width in bits.
         // This strategy was chosen by the following reasons:
@@ -1833,7 +1999,7 @@ int VectorType::getVectorMemoryCount() const {
         // registers are used. It generally leads to better performance. This strategy also matches OpenCL short
         // vectors.
         // 3. Using data type width of the target to determine element size makes optimization trade off.
-        int nextPow2 = llvm::NextPowerOf2(numElements - 1);
+        int nextPow2 = llvm::NextPowerOf2(elementCount.fixedCount - 1);
         return (nextPow2 * g->target->getDataTypeWidth() < 128) ? (128 / g->target->getDataTypeWidth()) : nextPow2;
     } else if (base->IsSOAType()) {
         FATAL("VectorType SOA getVectorMemoryCount");
@@ -1844,6 +2010,22 @@ int VectorType::getVectorMemoryCount() const {
     }
 }
 
+int VectorType::ResolveElementCount(TemplateInstantiation &templInst) const {
+    if (elementCount.fixedCount > 0) {
+        return elementCount.fixedCount;
+    }
+    if (elementCount.symbolCount) {
+        Symbol *instSym = templInst.InstantiateSymbol(elementCount.symbolCount);
+        if (!instSym->constValue) {
+            // failed to resolve constant value, return elementCount.fixedCount
+            return elementCount.fixedCount;
+        }
+        unsigned int constValue[1];
+        int count = instSym->constValue->GetValues(constValue);
+        return (count > 0) ? constValue[0] : 0;
+    }
+    return 0;
+}
 ///////////////////////////////////////////////////////////////////////////
 // StructType
 
@@ -1893,26 +2075,29 @@ StructType::StructType(const std::string &n, const llvm::SmallVector<const Type 
     finalElementTypes.resize(elts.size(), nullptr);
 
     static int count = 0;
+    // Create a unique anonymous struct name if we have an anonymous struct (name == "")
+    // Ensuring struct is created with a name, prevents each use of original
+    // struct from having different names causing type match errors.
+    if (name == "") {
+        char buf[16];
+        Assert(isAnonymous);
+        snprintf(buf, sizeof(buf), "$anon%d", count);
+        name = std::string(buf);
+        ++count;
+    }
+
     if (variability != Variability::Unbound) {
         // For structs with non-unbound variability, we'll create the
         // correspoing LLVM struct type now, if one hasn't been made
         // already.
 
-        // Create a unique anonymous struct name if we have an anonymous
-        // struct (name == "").
-        if (name == "") {
-            char buf[16];
-            snprintf(buf, sizeof(buf), "$anon%d", count);
-            name = std::string(buf);
-            ++count;
-        }
-
         // If a non-opaque LLVM struct for this type has already been
         // created, we're done.  For an opaque struct type, we'll override
         // the old definition now that we have a full definition.
         std::string mname = lMangleStructName(name, variability);
-        if (m->structTypeMap.find(mname) != m->structTypeMap.end() && m->structTypeMap[mname]->isOpaque() == false)
+        if (m->structTypeMap.find(mname) != m->structTypeMap.end() && m->structTypeMap[mname]->isOpaque() == false) {
             return;
+        }
 
         // Actually make the LLVM struct
         std::vector<llvm::Type *> elementTypes;
@@ -1929,8 +2114,9 @@ StructType::StructType(const std::string &n, const llvm::SmallVector<const Type 
                     Error(elementPositions[i], "Method declarations are not "
                                                "supported.");
                     return;
-                } else
+                } else {
                     elementTypes.push_back(type->LLVMStorageType(g->ctx));
+                }
             }
         }
 
@@ -1942,15 +2128,6 @@ StructType::StructType(const std::string &n, const llvm::SmallVector<const Type 
             // Definition for what was before just a declaration
             m->structTypeMap[mname]->setBody(elementTypes);
         }
-    }
-    // Create a unique anonymous struct name if we have an anonymous struct (name == "")
-    // Ensuring struct is created with a name, prevents each use of original
-    // struct from having different names causing type match errors.
-    if (name == "") {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "$anon%d", count);
-        name = std::string(buf);
-        ++count;
     }
 }
 
@@ -1996,38 +2173,45 @@ bool StructType::IsDefined() const {
     return true;
 }
 
+bool StructType::IsAnonymousType() const { return isAnonymous; }
+
 const Type *StructType::GetBaseType() const { return this; }
 
 const StructType *StructType::GetAsVaryingType() const {
-    if (IsVaryingType())
+    if (IsVaryingType()) {
         return this;
-    else
+    } else {
         return new StructType(name, elementTypes, elementNames, elementPositions, isConst,
                               Variability(Variability::Varying), isAnonymous, pos);
+    }
 }
 
 const StructType *StructType::GetAsUniformType() const {
-    if (IsUniformType())
+    if (IsUniformType()) {
         return this;
-    else
+    } else {
         return new StructType(name, elementTypes, elementNames, elementPositions, isConst,
                               Variability(Variability::Uniform), isAnonymous, pos);
+    }
 }
 
 const StructType *StructType::GetAsUnboundVariabilityType() const {
-    if (HasUnboundVariability())
+    if (HasUnboundVariability()) {
         return this;
-    else
+    } else {
         return new StructType(name, elementTypes, elementNames, elementPositions, isConst,
                               Variability(Variability::Unbound), isAnonymous, pos);
+    }
 }
 
 const StructType *StructType::GetAsSOAType(int width) const {
-    if (GetSOAWidth() == width)
+    if (GetSOAWidth() == width) {
         return this;
+    }
 
-    if (checkIfCanBeSOA(this) == false)
+    if (checkIfCanBeSOA(this) == false) {
         return nullptr;
+    }
 
     return new StructType(name, elementTypes, elementNames, elementPositions, isConst,
                           Variability(Variability::SOA, width), isAnonymous, pos);
@@ -2038,8 +2222,9 @@ const StructType *StructType::ResolveDependence(TemplateInstantiation &templInst
 const StructType *StructType::ResolveUnboundVariability(Variability v) const {
     Assert(v != Variability::Unbound);
 
-    if (variability != Variability::Unbound)
+    if (variability != Variability::Unbound) {
         return this;
+    }
 
     // We don't resolve the members here but leave them unbound, so that if
     // resolve to varying but later want to get the uniform version of this
@@ -2049,11 +2234,11 @@ const StructType *StructType::ResolveUnboundVariability(Variability v) const {
 }
 
 const StructType *StructType::GetAsConstType() const {
-    if (isConst == true)
+    if (isConst == true) {
         return this;
-    else if (oppositeConstStructType != nullptr)
+    } else if (oppositeConstStructType != nullptr) {
         return oppositeConstStructType;
-    else {
+    } else {
         oppositeConstStructType =
             new StructType(name, elementTypes, elementNames, elementPositions, true, variability, isAnonymous, pos);
         oppositeConstStructType->oppositeConstStructType = this;
@@ -2062,11 +2247,11 @@ const StructType *StructType::GetAsConstType() const {
 }
 
 const StructType *StructType::GetAsNonConstType() const {
-    if (isConst == false)
+    if (isConst == false) {
         return this;
-    else if (oppositeConstStructType != nullptr)
+    } else if (oppositeConstStructType != nullptr) {
         return oppositeConstStructType;
-    else {
+    } else {
         oppositeConstStructType =
             new StructType(name, elementTypes, elementNames, elementPositions, false, variability, isAnonymous, pos);
         oppositeConstStructType->oppositeConstStructType = this;
@@ -2074,10 +2259,15 @@ const StructType *StructType::GetAsNonConstType() const {
     }
 }
 
+const StructType *StructType::GetAsNamed(const std::string &n) const {
+    return new StructType(n, elementTypes, elementNames, elementPositions, isConst, variability, false, pos);
+}
+
 std::string StructType::GetString() const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     ret += variability.GetString();
     ret += " struct ";
 
@@ -2105,8 +2295,9 @@ static std::string lMangleStruct(Variability variability, bool isConst, const st
     std::string ret;
     //    ret += "s[";
     ret += "s_5B_";
-    if (isConst)
+    if (isConst) {
         ret += "_c_";
+    }
     ret += variability.MangleString();
 
     //    ret += name + std::string("]");
@@ -2118,8 +2309,9 @@ std::string StructType::Mangle() const { return lMangleStruct(variability, isCon
 
 std::string StructType::GetDeclaration(const std::string &n, DeclarationSyntax syntax) const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     ret += std::string("struct ") + GetCStructName();
 
     // Add _SOA<SOAWIDTH> to end of struct name.
@@ -2199,8 +2391,9 @@ const Type *StructType::GetElementType(int i) const {
         // If the element has unbound variability, resolve its variability to
         // the struct type's variability
         type = type->ResolveUnboundVariability(variability);
-        if (isConst)
+        if (isConst) {
             type = type->GetAsConstType();
+        }
         finalElementTypes[i] = type;
     }
 
@@ -2213,16 +2406,20 @@ const Type *StructType::GetRawElementType(int i) const {
 }
 
 const Type *StructType::GetElementType(const std::string &n) const {
-    for (unsigned int i = 0; i < elementNames.size(); ++i)
-        if (elementNames[i] == n)
+    for (unsigned int i = 0; i < elementNames.size(); ++i) {
+        if (elementNames[i] == n) {
             return GetElementType(i);
+        }
+    }
     return nullptr;
 }
 
 int StructType::GetElementNumber(const std::string &n) const {
-    for (unsigned int i = 0; i < elementNames.size(); ++i)
-        if (elementNames[i] == n)
+    for (unsigned int i = 0; i < elementNames.size(); ++i) {
+        if (elementNames[i] == n) {
             return i;
+        }
+    }
     return -1;
 }
 
@@ -2232,9 +2429,9 @@ bool StructType::checkIfCanBeSOA(const StructType *st) {
         const Type *eltType = st->elementTypes[i];
         const StructType *childStructType = CastType<StructType>(eltType);
 
-        if (childStructType != nullptr)
+        if (childStructType != nullptr) {
             ok &= checkIfCanBeSOA(childStructType);
-        else if (eltType->HasUnboundVariability() == false) {
+        } else if (eltType->HasUnboundVariability() == false) {
             Error(st->elementPositions[i],
                   "Unable to apply SOA conversion to "
                   "struct due to \"%s\" member \"%s\" with bound \"%s\" "
@@ -2262,8 +2459,9 @@ UndefinedStructType::UndefinedStructType(const std::string &n, const Variability
     if (variability != Variability::Unbound) {
         // Create a new opaque LLVM struct type for this struct name
         std::string mname = lMangleStructName(name, variability);
-        if (m->structTypeMap.find(mname) == m->structTypeMap.end())
+        if (m->structTypeMap.find(mname) == m->structTypeMap.end()) {
             m->structTypeMap[mname] = llvm::StructType::create(*g->ctx, mname);
+        }
     }
 }
 
@@ -2284,20 +2482,23 @@ bool UndefinedStructType::IsConstType() const { return isConst; }
 const Type *UndefinedStructType::GetBaseType() const { return this; }
 
 const UndefinedStructType *UndefinedStructType::GetAsVaryingType() const {
-    if (variability == Variability::Varying)
+    if (variability == Variability::Varying) {
         return this;
+    }
     return new UndefinedStructType(name, Variability::Varying, isConst, pos);
 }
 
 const UndefinedStructType *UndefinedStructType::GetAsUniformType() const {
-    if (variability == Variability::Uniform)
+    if (variability == Variability::Uniform) {
         return this;
+    }
     return new UndefinedStructType(name, Variability::Uniform, isConst, pos);
 }
 
 const UndefinedStructType *UndefinedStructType::GetAsUnboundVariabilityType() const {
-    if (variability == Variability::Unbound)
+    if (variability == Variability::Unbound) {
         return this;
+    }
     return new UndefinedStructType(name, Variability::Unbound, isConst, pos);
 }
 
@@ -2311,27 +2512,31 @@ const UndefinedStructType *UndefinedStructType::ResolveDependence(TemplateInstan
 }
 
 const UndefinedStructType *UndefinedStructType::ResolveUnboundVariability(Variability v) const {
-    if (variability != Variability::Unbound)
+    if (variability != Variability::Unbound) {
         return this;
+    }
     return new UndefinedStructType(name, v, isConst, pos);
 }
 
 const UndefinedStructType *UndefinedStructType::GetAsConstType() const {
-    if (isConst)
+    if (isConst) {
         return this;
+    }
     return new UndefinedStructType(name, variability, true, pos);
 }
 
 const UndefinedStructType *UndefinedStructType::GetAsNonConstType() const {
-    if (isConst == false)
+    if (isConst == false) {
         return this;
+    }
     return new UndefinedStructType(name, variability, false, pos);
 }
 
 std::string UndefinedStructType::GetString() const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     ret += variability.GetString();
     ret += " struct ";
     ret += name;
@@ -2342,11 +2547,13 @@ std::string UndefinedStructType::Mangle() const { return lMangleStruct(variabili
 
 std::string UndefinedStructType::GetDeclaration(const std::string &n, DeclarationSyntax syntax) const {
     std::string ret;
-    if (isConst)
+    if (isConst) {
         ret += "const ";
+    }
     ret += std::string("struct ") + name;
-    if (lShouldPrintName(n))
+    if (lShouldPrintName(n)) {
         ret += std::string(" ") + n;
+    }
     return ret;
 }
 
@@ -2450,8 +2657,9 @@ const ReferenceType *ReferenceType::GetAsVaryingType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    if (IsVaryingType())
+    if (IsVaryingType()) {
         return this;
+    }
     return new ReferenceType(targetType->GetAsVaryingType());
 }
 
@@ -2460,8 +2668,9 @@ const ReferenceType *ReferenceType::GetAsUniformType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    if (IsUniformType())
+    if (IsUniformType()) {
         return this;
+    }
     return new ReferenceType(targetType->GetAsUniformType());
 }
 
@@ -2470,8 +2679,9 @@ const ReferenceType *ReferenceType::GetAsUnboundVariabilityType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    if (HasUnboundVariability())
+    if (HasUnboundVariability()) {
         return this;
+    }
     return new ReferenceType(targetType->GetAsUnboundVariabilityType());
 }
 
@@ -2493,7 +2703,7 @@ const ReferenceType *ReferenceType::ResolveUnboundVariability(Variability v) con
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    return new ReferenceType(targetType->ResolveUnboundVariability(v));
+    return new ReferenceType(targetType->ResolveUnboundVariability(v), addrSpace);
 }
 
 const ReferenceType *ReferenceType::GetAsConstType() const {
@@ -2501,8 +2711,9 @@ const ReferenceType *ReferenceType::GetAsConstType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    if (IsConstType())
+    if (IsConstType()) {
         return this;
+    }
 
     if (asOtherConstType == nullptr) {
         asOtherConstType = new ReferenceType(targetType->GetAsConstType());
@@ -2516,8 +2727,9 @@ const ReferenceType *ReferenceType::GetAsNonConstType() const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    if (!IsConstType())
+    if (!IsConstType()) {
         return this;
+    }
 
     if (asOtherConstType == nullptr) {
         asOtherConstType = new ReferenceType(targetType->GetAsNonConstType());
@@ -2531,8 +2743,9 @@ const ReferenceType *ReferenceType::GetWithAddrSpace(AddressSpace as) const {
         Assert(m->errorCount > 0);
         return nullptr;
     }
-    if (addrSpace == as)
+    if (addrSpace == as) {
         return this;
+    }
 
     return new ReferenceType(targetType, as);
 }
@@ -2544,6 +2757,10 @@ std::string ReferenceType::GetString() const {
     }
 
     std::string ret = targetType->GetString();
+
+    if (addrSpace != AddressSpace::ispc_default) {
+        ret += std::string(" addrspace(") + std::to_string((int)addrSpace) + std::string(")");
+    }
 
     ret += std::string(" &");
     return ret;
@@ -2571,19 +2788,22 @@ std::string ReferenceType::GetDeclaration(const std::string &name, DeclarationSy
             // emit unsized arrays as pointers to the base type..
             std::string ret;
             ret += at->GetElementType()->GetAsNonConstType()->GetDeclaration("", syntax) + std::string(" *");
-            if (lShouldPrintName(name))
+            if (lShouldPrintName(name)) {
                 ret += name;
+            }
             return ret;
-        } else
+        } else {
             // otherwise forget about the reference part if it's an
             // array since C already passes arrays by reference...
             return targetType->GetDeclaration(name, syntax);
+        }
     } else {
         std::string ret;
         ret += targetType->GetDeclaration("", syntax);
         ret += syntax == DeclarationSyntax::CPP ? std::string(" &") : std::string(" *");
-        if (lShouldPrintName(name))
+        if (lShouldPrintName(name)) {
             ret += name;
+        }
         return ret;
     }
 }
@@ -2621,11 +2841,11 @@ llvm::DIType *ReferenceType::GetDIType(llvm::DIScope *scope) const {
 // FunctionType
 
 FunctionType::FunctionType(const Type *r, const llvm::SmallVector<const Type *, 8> &a, SourcePos p)
-    : Type(FUNCTION_TYPE), isTask(false), isExported(false), isExternC(false), isExternSYCL(false), isUnmasked(false),
-      isVectorCall(false), isRegCall(false), returnType(r), paramTypes(a),
-      paramNames(llvm::SmallVector<std::string, 8>(a.size(), "")),
+    : Type(FUNCTION_TYPE), isTask(false), isExported(false), isExternalOnly(false), isExternC(false),
+      isExternSYCL(false), isUnmasked(false), isUnmangled(false), isVectorCall(false), isRegCall(false), isCdecl(false),
+      returnType(r), paramTypes(a), paramNames(llvm::SmallVector<std::string, 8>(a.size(), "")),
       paramDefaults(llvm::SmallVector<Expr *, 8>(a.size(), nullptr)),
-      paramPositions(llvm::SmallVector<SourcePos, 8>(a.size(), p)) {
+      paramPositions(llvm::SmallVector<SourcePos, 8>(a.size(), p)), pos(p) {
     Assert(returnType != nullptr);
     isSafe = false;
     costOverride = -1;
@@ -2634,11 +2854,11 @@ FunctionType::FunctionType(const Type *r, const llvm::SmallVector<const Type *, 
 
 FunctionType::FunctionType(const Type *r, const llvm::SmallVector<const Type *, 8> &a,
                            const llvm::SmallVector<std::string, 8> &an, const llvm::SmallVector<Expr *, 8> &ad,
-                           const llvm::SmallVector<SourcePos, 8> &ap, bool it, bool is, bool ec, bool esycl, bool ium,
-                           bool ivc, bool irc)
-    : Type(FUNCTION_TYPE), isTask(it), isExported(is), isExternC(ec), isExternSYCL(esycl), isUnmasked(ium),
-      isVectorCall(ivc), isRegCall(irc), returnType(r), paramTypes(a), paramNames(an), paramDefaults(ad),
-      paramPositions(ap) {
+                           const llvm::SmallVector<SourcePos, 8> &ap, bool it, bool is, bool ric, bool ec, bool esycl,
+                           bool ium, bool imngl, bool ivc, bool irc, bool icl, SourcePos p)
+    : Type(FUNCTION_TYPE), isTask(it), isExported(is), isExternalOnly(ric), isExternC(ec), isExternSYCL(esycl),
+      isUnmasked(ium), isUnmangled(imngl), isVectorCall(ivc), isRegCall(irc), isCdecl(icl), returnType(r),
+      paramTypes(a), paramNames(an), paramDefaults(ad), paramPositions(ap), pos(p) {
     Assert(paramTypes.size() == paramNames.size() && paramNames.size() == paramDefaults.size() &&
            paramDefaults.size() == paramPositions.size());
     Assert(returnType != nullptr);
@@ -2709,8 +2929,9 @@ const FunctionType *FunctionType::ResolveDependence(TemplateInstantiation &templ
         pt.push_back(argt);
     }
 
-    FunctionType *ret = new FunctionType(rt, pt, paramNames, paramDefaults, paramPositions, isTask, isExported,
-                                         isExternC, isExternSYCL, isUnmasked, isVectorCall, isRegCall);
+    FunctionType *ret =
+        new FunctionType(rt, pt, paramNames, paramDefaults, paramPositions, isTask, isExported, isExternalOnly,
+                         isExternC, isExternSYCL, isUnmasked, isUnmangled, isVectorCall, isRegCall, isCdecl, pos);
     ret->isSafe = isSafe;
     ret->costOverride = costOverride;
     return ret;
@@ -2732,8 +2953,9 @@ const FunctionType *FunctionType::ResolveUnboundVariability(Variability v) const
         pt.push_back(paramTypes[i]->ResolveUnboundVariability(v));
     }
 
-    FunctionType *ret = new FunctionType(rt, pt, paramNames, paramDefaults, paramPositions, isTask, isExported,
-                                         isExternC, isExternSYCL, isUnmasked, isVectorCall, isRegCall);
+    FunctionType *ret =
+        new FunctionType(rt, pt, paramNames, paramDefaults, paramPositions, isTask, isExported, isExternalOnly,
+                         isExternC, isExternSYCL, isUnmasked, isUnmangled, isVectorCall, isRegCall, isCdecl, pos);
     ret->isSafe = isSafe;
     ret->costOverride = costOverride;
 
@@ -2745,33 +2967,52 @@ const Type *FunctionType::GetAsConstType() const { return this; }
 const Type *FunctionType::GetAsNonConstType() const { return this; }
 
 const Type *FunctionType::GetAsUnmaskedType() const {
-    if (isUnmasked)
+    if (isUnmasked) {
         return this;
+    }
     if (asUnmaskedType == nullptr) {
         FunctionType *ft = new FunctionType(returnType, paramTypes, paramNames, paramDefaults, paramPositions, isTask,
-                                            isExported, isExternC, isExternSYCL, true, isVectorCall, isRegCall);
+                                            isExported, isExternalOnly, isExternC, isExternSYCL, true, isUnmangled,
+                                            isVectorCall, isRegCall, isCdecl, pos);
         ft->isSafe = isSafe;
         ft->costOverride = costOverride;
         asUnmaskedType = ft;
-        if (!isUnmasked)
+        if (!isUnmasked) {
             asUnmaskedType->asMaskedType = this;
+        }
     }
     return asUnmaskedType;
 }
 
 const Type *FunctionType::GetAsNonUnmaskedType() const {
-    if (!isUnmasked)
+    if (!isUnmasked) {
         return this;
+    }
     if (asMaskedType == nullptr) {
         FunctionType *ft = new FunctionType(returnType, paramTypes, paramNames, paramDefaults, paramPositions, isTask,
-                                            isExported, isExternC, isExternSYCL, false, isVectorCall, isRegCall);
+                                            isExported, isExternalOnly, isExternC, isExternSYCL, false, isUnmangled,
+                                            isVectorCall, isRegCall, isCdecl, pos);
         ft->isSafe = isSafe;
         ft->costOverride = costOverride;
         asMaskedType = ft;
-        if (isUnmasked)
+        if (isUnmasked) {
             asMaskedType->asUnmaskedType = this;
+        }
     }
     return asMaskedType;
+}
+
+const Type *FunctionType::GetWithReturnType(const Type *newReturnType) const {
+    if (returnType == newReturnType) {
+        return this;
+    }
+
+    FunctionType *ft = new FunctionType(newReturnType, paramTypes, paramNames, paramDefaults, paramPositions, isTask,
+                                        isExported, isExternalOnly, isExternC, isExternSYCL, isUnmasked, isUnmangled,
+                                        isVectorCall, isRegCall, isCdecl, pos);
+    ft->isSafe = isSafe;
+    ft->costOverride = costOverride;
+    return ft;
 }
 
 std::string FunctionType::GetString() const {
@@ -2802,14 +3043,17 @@ std::string FunctionType::GetString() const {
 
 std::string FunctionType::Mangle() const {
     std::string ret = "___";
-    if (isUnmasked)
+    if (isUnmasked) {
         ret += "UM_";
+    }
 
-    for (unsigned int i = 0; i < paramTypes.size(); ++i)
-        if (paramTypes[i] == nullptr)
+    for (unsigned int i = 0; i < paramTypes.size(); ++i) {
+        if (paramTypes[i] == nullptr) {
             Assert(m->errorCount > 0);
-        else
+        } else {
             ret += paramTypes[i]->Mangle();
+        }
+    }
 
     return ret;
 }
@@ -2831,12 +3075,14 @@ std::string FunctionType::GetDeclaration(const std::string &fname, DeclarationSy
             type = new ArrayType(pt->GetBaseType(), 0);
         }
 
-        if (paramNames[i] != "")
+        if (paramNames[i] != "") {
             ret += type->GetDeclaration(paramNames[i], syntax);
-        else
+        } else {
             ret += type->GetString();
-        if (i != paramTypes.size() - 1)
+        }
+        if (i != paramTypes.size() - 1) {
             ret += ", ";
+        }
     }
     ret += ")";
     return ret;
@@ -2863,18 +3109,21 @@ std::string FunctionType::GetDeclarationForDispatch(const std::string &fname, De
         if (pt != nullptr && pt->GetBaseType()->IsVaryingType()) {
             PointerType *t = PointerType::Void;
 
-            if (paramNames[i] != "")
+            if (paramNames[i] != "") {
                 ret += t->GetDeclaration(paramNames[i], syntax);
-            else
+            } else {
                 ret += t->GetString();
+            }
         } else {
-            if (paramNames[i] != "")
+            if (paramNames[i] != "") {
                 ret += type->GetDeclaration(paramNames[i], syntax);
-            else
+            } else {
                 ret += type->GetString();
+            }
         }
-        if (i != paramTypes.size() - 1)
+        if (i != paramTypes.size() - 1) {
             ret += ", ";
+        }
     }
     ret += ")";
     return ret;
@@ -2891,9 +3140,9 @@ llvm::DIType *FunctionType::GetDIType(llvm::DIScope *scope) const {
     retArgTypes.push_back(returnType->GetDIType(scope));
     for (int i = 0; i < GetNumParameters(); ++i) {
         const Type *t = GetParameterType(i);
-        if (t == nullptr)
-
+        if (t == nullptr) {
             return nullptr;
+        }
         retArgTypes.push_back(t->GetDIType(scope));
     }
 
@@ -2903,22 +3152,29 @@ llvm::DIType *FunctionType::GetDIType(llvm::DIScope *scope) const {
 }
 
 const std::string FunctionType::GetReturnTypeString() const {
-    if (returnType == nullptr)
+    if (returnType == nullptr) {
         return "/* ERROR */";
+    }
 
     std::string ret;
-    if (isTask)
+    if (isTask) {
         ret += "task ";
-    if (isExported)
+    }
+    if (isExported) {
         ret += "export ";
-    if (isExternC)
+    }
+    if (isExternC) {
         ret += "extern \"C\" ";
-    if (isExternSYCL)
+    }
+    if (isExternSYCL) {
         ret += "extern \"SYCL\" ";
-    if (isUnmasked)
+    }
+    if (isUnmasked) {
         ret += "unmasked ";
-    if (isSafe)
+    }
+    if (isSafe) {
         ret += "/*safe*/ ";
+    }
     if (costOverride > 0) {
         char buf[32];
         snprintf(buf, sizeof(buf), "/*cost=%d*/ ", costOverride);
@@ -2942,6 +3198,11 @@ std::string FunctionType::mangleTemplateArgs(TemplateArgs *templateArgs) const {
 FunctionType::FunctionMangledName FunctionType::GetFunctionMangledName(bool appFunction,
                                                                        TemplateArgs *templateArgs) const {
     FunctionMangledName mangle = {};
+
+    if (isUnmangled) {
+        return mangle;
+    }
+
     // Mangle internal functions name.
     if (!(isExternC || isExternSYCL || appFunction)) {
         mangle.suffix += mangleTemplateArgs(templateArgs);
@@ -2978,15 +3239,20 @@ std::vector<llvm::Type *> FunctionType::LLVMFunctionArgTypes(llvm::LLVMContext *
 
         if (IsISPCExternal() && removeMask) {
             if (argType->IsPointerType()) {
-                const PointerType *argPtr =
-                    (CastType<PointerType>(argType))->GetWithAddrSpace(AddressSpace::ispc_generic);
+                const PointerType *argPtr = CastType<PointerType>(argType);
+                if (argPtr->GetAddressSpace() == AddressSpace::ispc_default) {
+                    argPtr = argPtr->GetWithAddrSpace(AddressSpace::ispc_generic);
+                }
                 castedArgType = argPtr->LLVMType(ctx);
             } else if (argType->IsReferenceType()) {
-                const ReferenceType *refPtr =
-                    (CastType<ReferenceType>(argType))->GetWithAddrSpace(AddressSpace::ispc_generic);
+                const ReferenceType *refPtr = CastType<ReferenceType>(argType);
+                if (refPtr->GetAddressSpace() == AddressSpace::ispc_default) {
+                    refPtr = refPtr->GetWithAddrSpace(AddressSpace::ispc_generic);
+                }
                 castedArgType = refPtr->LLVMType(ctx);
             }
         }
+
         // For extern "SYCL" functions on Xe targets broadcast uniform parameters
         // to varying to match IGC signature by vISA level.
         if (g->target->isXeTarget() && isExternSYCL) {
@@ -3055,9 +3321,25 @@ llvm::FunctionType *FunctionType::LLVMFunctionType(llvm::LLVMContext *ctx, bool 
             llvmReturnType = retType->GetAsVaryingType()->LLVMType(ctx);
         }
     }
-    if (llvmReturnType == nullptr)
+    if (llvmReturnType == nullptr) {
         return nullptr;
+    }
     return llvm::FunctionType::get(llvmReturnType, callTypes, false);
+}
+
+llvm::Function *FunctionType::CreateLLVMFunction(const std::string &name, llvm::LLVMContext *ctx,
+                                                 bool disableMask) const {
+    llvm::FunctionType *llvmFunctionType = LLVMFunctionType(ctx, disableMask);
+    if (llvmFunctionType == nullptr) {
+        return nullptr;
+    }
+    // According to the LLVM philosophy, function declaration itself can't have internal linkage.
+    // Function may have internal linkage only if it is defined in the module.
+    // So here we set external linkage for all function declarations. It will be changed to internal
+    // if the function is defined in the module in Function::GenerateIR().
+    llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::ExternalLinkage;
+    llvm::Function *function = llvm::Function::Create(llvmFunctionType, linkage, name.c_str(), m->module);
+    return function;
 }
 
 unsigned int FunctionType::GetCallingConv() const {
@@ -3066,8 +3348,16 @@ unsigned int FunctionType::GetCallingConv() const {
     // llvm::CallingConv will be used.
     // For Xe targets it is either CallingConv::SPIR_KERNEL for kernels or
     // CallingConv::SPIR_FUNC for all other functions.
-    if (isRegCall && (isExternC || isExternSYCL))
+
+    // If cdecl is provided, use it ignoring --vectorcall and xe target, it is
+    // used inside stdlib to override this global parameters.
+    if (isCdecl) {
+        return (unsigned int)llvm::CallingConv::C;
+    }
+
+    if (isRegCall && (isExternC || isExternSYCL)) {
         return (unsigned int)llvm::CallingConv::X86_RegCall;
+    }
 
     if (g->target->isXeTarget()) {
         if (IsISPCKernel()) {
@@ -3078,8 +3368,9 @@ unsigned int FunctionType::GetCallingConv() const {
     }
 
     if (g->calling_conv == CallingConv::x86_vectorcall) {
-        if ((isVectorCall && isExternC) || !isExternC)
+        if ((isVectorCall && isExternC) || !isExternC) {
             return (unsigned int)llvm::CallingConv::X86_VectorCall;
+        }
     }
     return (unsigned int)llvm::CallingConv::C;
 }
@@ -3174,10 +3465,12 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
     // First, if one or both types are function types, convert them to
     // pointer to function types and then try again.
     if (CastType<FunctionType>(t0) || CastType<FunctionType>(t1)) {
-        if (CastType<FunctionType>(t0))
+        if (CastType<FunctionType>(t0)) {
             t0 = PointerType::GetUniform(t0);
-        if (CastType<FunctionType>(t1))
+        }
+        if (CastType<FunctionType>(t1)) {
             t1 = PointerType::GetUniform(t1);
+        }
         return MoreGeneralType(t0, t1, pos, reason, forceVarying, vecSize);
     }
 
@@ -3193,13 +3486,15 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
     if (vecSize > 0) {
         t0 = lVectorConvert(t0, pos, reason, vecSize);
         t1 = lVectorConvert(t1, pos, reason, vecSize);
-        if (!t0 || !t1)
+        if (!t0 || !t1) {
             return nullptr;
+        }
     }
 
     // Are they both the same type?  If so, we're done, QED.
-    if (Type::Equal(t0, t1))
+    if (Type::Equal(t0, t1)) {
         return t0;
+    }
 
     // If they're function types, it's hopeless if they didn't match in the
     // Type::Equal() call above.  Fail here so that we don't get into
@@ -3212,17 +3507,18 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
 
     // Not the same types, but only a const/non-const difference?  Return
     // the non-const type as the more general one.
-    if (Type::EqualIgnoringConst(t0, t1))
+    if (Type::EqualIgnoringConst(t0, t1)) {
         return t0->GetAsNonConstType();
+    }
 
     const PointerType *pt0 = CastType<PointerType>(t0);
     const PointerType *pt1 = CastType<PointerType>(t1);
     if (pt0 != nullptr && pt1 != nullptr) {
-        if (PointerType::IsVoidPointer(pt0))
+        if (PointerType::IsVoidPointer(pt0)) {
             return pt1;
-        else if (PointerType::IsVoidPointer(pt1))
+        } else if (PointerType::IsVoidPointer(pt1)) {
             return pt0;
-        else {
+        } else {
             Error(pos,
                   "Conversion between incompatible pointer types \"%s\" "
                   "and \"%s\" isn't possible.",
@@ -3244,8 +3540,9 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
             return nullptr;
         }
         const Type *t = MoreGeneralType(vt0->GetElementType(), vt1->GetElementType(), pos, reason, forceVarying);
-        if (!t)
+        if (!t) {
             return nullptr;
+        }
 
         // The 'more general' version of the two vector element types must
         // be an AtomicType (that's all that vectors can hold...)
@@ -3259,8 +3556,9 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
         // return nullptr if t1 is e.g. an array type and it's illegal to have
         // a vector of it..
         const Type *t = MoreGeneralType(vt0->GetElementType(), t1, pos, reason, forceVarying);
-        if (!t)
+        if (!t) {
             return nullptr;
+        }
 
         const AtomicType *at = CastType<AtomicType>(t);
         Assert(at != nullptr);
@@ -3269,8 +3567,9 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
         // As in the above case, see if we can promote t0 to make a vector
         // that matches vt1.
         const Type *t = MoreGeneralType(t0, vt1->GetElementType(), pos, reason, forceVarying);
-        if (!t)
+        if (!t) {
             return nullptr;
+        }
 
         const AtomicType *at = CastType<AtomicType>(t);
         Assert(at != nullptr);
@@ -3289,12 +3588,12 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
         Assert(et0->IsVaryingType() == et1->IsVaryingType());
         return et0->IsVaryingType() ? AtomicType::VaryingUInt32 : AtomicType::UniformUInt32;
     } else if (et0 != nullptr) {
-        if (at1 != nullptr)
+        if (at1 != nullptr) {
             // Enum type and atomic type -> convert the enum to the atomic type
             // TODO: should we return uint32 here, unless the atomic type is
             // a 64-bit atomic type, in which case we return that?
             return at1;
-        else {
+        } else {
             Error(pos,
                   "Implicit conversion from enum type \"%s\" to "
                   "non-atomic type \"%s\" for %s not possible.",
@@ -3302,10 +3601,10 @@ const Type *Type::MoreGeneralType(const Type *t0, const Type *t1, SourcePos pos,
             return nullptr;
         }
     } else if (et1 != nullptr) {
-        if (at0 != nullptr)
+        if (at0 != nullptr) {
             // Enum type and atomic type; see TODO above here as well...
             return at0;
-        else {
+        } else {
             Error(pos,
                   "Implicit conversion from enum type \"%s\" to "
                   "non-atomic type \"%s\" for %s not possible.",
@@ -3333,11 +3632,13 @@ bool Type::IsBasicType(const Type *type) {
 }
 
 static bool lCheckTypeEquality(const Type *a, const Type *b, bool ignoreConst) {
-    if (a == nullptr || b == nullptr)
+    if (a == nullptr || b == nullptr) {
         return false;
+    }
 
-    if (ignoreConst == false && a->IsConstType() != b->IsConstType())
+    if (ignoreConst == false && a->IsConstType() != b->IsConstType()) {
         return false;
+    }
 
     const AtomicType *ata = CastType<AtomicType>(a);
     const AtomicType *atb = CastType<AtomicType>(b);
@@ -3350,21 +3651,24 @@ static bool lCheckTypeEquality(const Type *a, const Type *b, bool ignoreConst) {
     // see if all of the relevant bits are equal...
     const EnumType *eta = CastType<EnumType>(a);
     const EnumType *etb = CastType<EnumType>(b);
-    if (eta != nullptr && etb != nullptr)
+    if (eta != nullptr && etb != nullptr) {
         // Kind of goofy, but this sufficies to check
         return (eta->pos == etb->pos && eta->GetVariability() == etb->GetVariability());
+    }
 
     const ArrayType *arta = CastType<ArrayType>(a);
     const ArrayType *artb = CastType<ArrayType>(b);
-    if (arta != nullptr && artb != nullptr)
+    if (arta != nullptr && artb != nullptr) {
         return (arta->GetElementCount() == artb->GetElementCount() &&
                 lCheckTypeEquality(arta->GetElementType(), artb->GetElementType(), ignoreConst));
+    }
 
     const VectorType *vta = CastType<VectorType>(a);
     const VectorType *vtb = CastType<VectorType>(b);
-    if (vta != nullptr && vtb != nullptr)
+    if (vta != nullptr && vtb != nullptr) {
         return (vta->GetElementCount() == vtb->GetElementCount() &&
                 lCheckTypeEquality(vta->GetElementType(), vtb->GetElementType(), ignoreConst));
+    }
 
     const StructType *sta = CastType<StructType>(a);
     const StructType *stb = CastType<StructType>(b);
@@ -3373,8 +3677,9 @@ static bool lCheckTypeEquality(const Type *a, const Type *b, bool ignoreConst) {
     if ((sta != nullptr || usta != nullptr) && (stb != nullptr || ustb != nullptr)) {
         // Report both defuned and undefined structs as equal if their
         // names are the same.
-        if (a->GetVariability() != b->GetVariability())
+        if (a->GetVariability() != b->GetVariability()) {
             return false;
+        }
 
         const std::string &namea = sta ? sta->GetStructName() : usta->GetStructName();
         const std::string &nameb = stb ? stb->GetStructName() : ustb->GetStructName();
@@ -3383,34 +3688,42 @@ static bool lCheckTypeEquality(const Type *a, const Type *b, bool ignoreConst) {
 
     const PointerType *pta = CastType<PointerType>(a);
     const PointerType *ptb = CastType<PointerType>(b);
-    if (pta != nullptr && ptb != nullptr)
+    if (pta != nullptr && ptb != nullptr) {
         return (pta->IsUniformType() == ptb->IsUniformType() && pta->IsSlice() == ptb->IsSlice() &&
-                pta->IsFrozenSlice() == ptb->IsFrozenSlice() &&
+                pta->IsFrozenSlice() == ptb->IsFrozenSlice() && pta->GetAddressSpace() == ptb->GetAddressSpace() &&
                 lCheckTypeEquality(pta->GetBaseType(), ptb->GetBaseType(), ignoreConst));
+    }
 
     const ReferenceType *rta = CastType<ReferenceType>(a);
     const ReferenceType *rtb = CastType<ReferenceType>(b);
-    if (rta != nullptr && rtb != nullptr)
-        return (lCheckTypeEquality(rta->GetReferenceTarget(), rtb->GetReferenceTarget(), ignoreConst));
+    if (rta != nullptr && rtb != nullptr) {
+        return (rta->GetAddressSpace() == rtb->GetAddressSpace() &&
+                lCheckTypeEquality(rta->GetReferenceTarget(), rtb->GetReferenceTarget(), ignoreConst));
+    }
 
     const FunctionType *fta = CastType<FunctionType>(a);
     const FunctionType *ftb = CastType<FunctionType>(b);
     if (fta != nullptr && ftb != nullptr) {
         // Both the return types and all of the argument types must match
         // for function types to match
-        if (!lCheckTypeEquality(fta->GetReturnType(), ftb->GetReturnType(), ignoreConst))
+        if (!lCheckTypeEquality(fta->GetReturnType(), ftb->GetReturnType(), ignoreConst)) {
             return false;
+        }
 
         if (fta->isTask != ftb->isTask || fta->isExported != ftb->isExported || fta->isExternC != ftb->isExternC ||
-            fta->isExternSYCL != ftb->isExternSYCL || fta->isUnmasked != ftb->isUnmasked)
+            fta->isExternSYCL != ftb->isExternSYCL || fta->isUnmasked != ftb->isUnmasked) {
             return false;
+        }
 
-        if (fta->GetNumParameters() != ftb->GetNumParameters())
+        if (fta->GetNumParameters() != ftb->GetNumParameters()) {
             return false;
+        }
 
-        for (int i = 0; i < fta->GetNumParameters(); ++i)
-            if (!lCheckTypeEquality(fta->GetParameterType(i), ftb->GetParameterType(i), ignoreConst))
+        for (int i = 0; i < fta->GetNumParameters(); ++i) {
+            if (!lCheckTypeEquality(fta->GetParameterType(i), ftb->GetParameterType(i), ignoreConst)) {
                 return false;
+            }
+        }
 
         return true;
     }

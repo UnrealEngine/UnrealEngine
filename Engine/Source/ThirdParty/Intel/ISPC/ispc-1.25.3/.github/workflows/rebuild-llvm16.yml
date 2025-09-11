@@ -12,7 +12,7 @@ on:
       - '**rebuild_llvm**'
     paths:
       - "llvm_patches/*16_0*"
-      - "alloy.py"
+      - "scripts/alloy.py"
       - "superbuild/*"
       - ".github/workflows/rebuild-llvm16.yml"
       - ".github/workflows/reusable.rebuild.yml"
@@ -24,8 +24,8 @@ jobs:
     with:
       version: '16.0'
       full_version: '16.0.6'
-      lto: 'ON'
-      ubuntu: '18.04'
+      lto: 'OFF'
+      ubuntu: '22.04'
       vs_generator: 'Visual Studio 16 2019'
       vs_version_str: 'vs2019'
       win_sdk: '10.0.17763.0'

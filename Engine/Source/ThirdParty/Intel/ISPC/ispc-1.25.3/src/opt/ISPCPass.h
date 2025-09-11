@@ -34,7 +34,11 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Transforms/IPO.h>
 #include <llvm/Transforms/IPO/FunctionAttrs.h>
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_20_0
+#include <llvm/Transforms/Utils/Instrumentation.h>
+#else
 #include <llvm/Transforms/Instrumentation.h>
+#endif
 #include <llvm/Transforms/Utils.h>
 #include <llvm/Transforms/Utils/BasicBlockUtils.h>
 #if ISPC_LLVM_VERSION > ISPC_LLVM_17_0
@@ -86,11 +90,7 @@ enum { BYTE = 1, WORD = 2, DWORD = 4, QWORD = 8, OWORD = 16, GRF = 32 };
 
 /** A helper that reduced LLVM versioning in the code. */
 inline void ReplaceInstWithValueWrapper(llvm::BasicBlock::iterator &BI, llvm::Value *V) {
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
     llvm::ReplaceInstWithValue(BI, V);
-#else
-    llvm::ReplaceInstWithValue(BI->getParent()->getInstList(), BI, V);
-#endif
 }
 
 } // namespace ispc

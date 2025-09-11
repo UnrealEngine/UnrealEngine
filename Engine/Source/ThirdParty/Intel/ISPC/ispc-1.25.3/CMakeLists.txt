@@ -90,6 +90,7 @@ option(ISPC_INCLUDE_UTILS "Generate build targets for the utils." ON)
 option(ISPC_INCLUDE_UTILS_ONLY "Generate build targets only for the utils." OFF)
 option(ISPC_PREPARE_PACKAGE "Generate build targets for ispc package" OFF)
 option(ISPC_PACKAGE_EXAMPLES "Pack examples into the ISPC package" ON)
+option(ISPC_SLIM_BINARY "Build ISPC as slim binary" OFF)
 
 option(ISPC_OPAQUE_PTR_MODE "Build ISPC with usage of opaque pointers" OFF)
 
@@ -149,6 +150,12 @@ else()
     else()
         set(ISPC_LINUX_TARGET ON)
     endif()
+endif()
+if (ISPC_LINUX_TARGET OR ISPC_ANDROID_TARGET OR ISPC_PS_TARGET
+    OR ISPC_FREEBSD_TARGET OR ISPC_IOS_TARGET OR ISPC_MACOS_TARGET)
+    set(ISPC_UNIX_TARGET ON)
+else()
+    set(ISPC_UNIX_TARGET OFF)
 endif()
 
 if (APPLE)
@@ -253,7 +260,7 @@ endif(CMAKE_BUILD_TYPE)
 # Build target for utility checking host ISA
 if (ISPC_INCLUDE_UTILS)
     add_executable(check_isa "")
-    target_sources(check_isa PRIVATE check_isa.cpp)
+    target_sources(check_isa PRIVATE tools/check_isa.cpp)
     set_target_properties(check_isa PROPERTIES FOLDER "Utils")
     if (NOT ISPC_PREPARE_PACKAGE)
         install (TARGETS check_isa DESTINATION bin)
@@ -264,11 +271,13 @@ if (ISPC_INCLUDE_UTILS)
     endif()
 endif()
 
+set(BITCODE2CPP "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bitcode2cpp.py")
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/ispcrt/cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/FixWindowsPath.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindLLVM.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Git.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/CommonStdlibBuiltins.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateBuiltins.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Stdlib.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Version.cmake)
@@ -313,61 +322,70 @@ find_package(FLEX 2.6 REQUIRED)
         )
     endif()
 
-set (ISPC_MASKS 1 8 16 32 64)
-
 if (NOT X86_ENABLED AND NOT ARM_ENABLED AND NOT WASM_ENABLED AND NOT XE_ENABLED)
     message( FATAL_ERROR "Either X86, ARM, WASM or XE targets need to be enabled.")
 endif ()
 
+# All possible ISPC targets
+list(APPEND X86_TARGETS
+    sse2-i32x4 sse2-i32x8
+    sse4-i32x4 sse4-i32x8 sse4-i8x16 sse4-i16x8
+    # Note here that avx1-i32x4 is aliased to sse4-i32x4 plus avx attribute,
+    # sse41* targets are aliased to corresponding sse4 targets.
+    avx1-i32x8 avx1-i32x16 avx1-i64x4
+    avx2-i8x32 avx2-i16x16
+    avx2-i32x4 avx2-i32x8 avx2-i32x16 avx2-i64x4
+    avx2vnni-i32x4 avx2vnni-i32x8 avx2vnni-i32x16
+    avx512skx-x4 avx512skx-x8 avx512skx-x16
+    avx512skx-x32 avx512skx-x64
+    avx512icl-x4 avx512icl-x8 avx512icl-x16
+    avx512icl-x32 avx512icl-x64
+    avx512spr-x4 avx512spr-x8 avx512spr-x16 avx512spr-x32 avx512spr-x64)
+
+# LLVM is removing support for Xeon Phi in 19.0
+if (${LLVM_VERSION_NUMBER} VERSION_LESS "19.0.0")
+    list(APPEND X86_TARGETS avx512knl-x16)
+endif()
+
+list(APPEND ARM_TARGETS neon-i8x16 neon-i16x8 neon-i32x4 neon-i32x8)
+list(APPEND WASM_TARGETS wasm-i32x4)
+list(APPEND XE_TARGETS gen9-x16 gen9-x8 xelp-x16 xelp-x8 xehpg-x16 xehpg-x8 xehpc-x16 xehpc-x32 xelpg-x16 xelpg-x8
+                       xe2hpg-x16 xe2hpg-x32 xe2lpg-x16 xe2lpg-x32)
+
 if (X86_ENABLED)
-    list(APPEND ISPC_TARGETS
-        sse2-i32x4 sse2-i32x8
-        sse4-i32x4 sse4-i32x8 sse4-i8x16 sse4-i16x8
-        # Note here that avx1-i32x4 is aliased to sse4-i32x4 plus avx attribute,
-        # sse41* targets are aliased to corresponding sse4 targets.
-        avx1-i32x8 avx1-i32x16 avx1-i64x4
-        avx2-i8x32 avx2-i16x16
-        avx2-i32x4 avx2-i32x8 avx2-i32x16 avx2-i64x4
-        avx2vnni-i32x4 avx2vnni-i32x8 avx2vnni-i32x16
-        avx512knl-x16
-        avx512skx-x4 avx512skx-x8 avx512skx-x16
-        avx512skx-x32 avx512skx-x64
-        avx512icl-x4 avx512icl-x8 avx512icl-x16
-        avx512icl-x32 avx512icl-x64)
-    if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "14.0.0")
-        list(APPEND ISPC_TARGETS
-            avx512spr-x4 avx512spr-x8 avx512spr-x16 avx512spr-x32 avx512spr-x64)
-    endif()
+    list(APPEND ISPC_TARGETS ${X86_TARGETS})
 endif()
 if (ARM_ENABLED)
-    list(APPEND ISPC_TARGETS neon-i8x16 neon-i16x8 neon-i32x4 neon-i32x8)
+    list(APPEND ISPC_TARGETS ${ARM_TARGETS})
 endif()
+if (WASM_ENABLED)
+    list(APPEND ISPC_TARGETS ${WASM_TARGETS})
+endif()
+if (XE_ENABLED)
+    list(APPEND ISPC_TARGETS ${XE_TARGETS})
+endif()
+
 if (WASM_ENABLED)
     find_program(EMCC_EXECUTABLE emcc)
     if (NOT EMCC_EXECUTABLE)
         message(FATAL_ERROR "emcc not found!")
     endif()
     message(STATUS "EMCC_EXECUTABLE: ${EMCC_EXECUTABLE}")
-    list(APPEND ISPC_TARGETS wasm-i32x4)
 endif()
 
-set(CLANG_LIBRARY_LIST clangFrontend clangBasic clangEdit clangLex)
-if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "15.0.0")
-    list(APPEND CLANG_LIBRARY_LIST clangSupport)
+if (${LLVM_VERSION_NUMBER} VERSION_LESS "16.0.0")
+    message(FATAL_ERROR "ISPC requires LLVM 16.0.0 or later")
 endif()
-if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "16.0.0")
-    list(APPEND CLANG_LIBRARY_LIST clangASTMatchers)
-endif()
+
+set(CLANG_LIBRARY_LIST clangFrontend clangBasic clangEdit clangLex clangSupport clangASTMatchers)
 
 set(LLVM_COMPONENTS engine ipo bitreader bitwriter instrumentation linker option frontendopenmp passes)
 
-if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "15.0.0")
-    # windowsdriver is a small library introduced in LLVM 15. While it's targeted at Windows only,
-    # it's used in the LLVM code without any ifdef and is needed on all platforms.
-    # An interesting fact, that on Linux it is not required, because linker is smart enough to optimize out
-    # the calls to unresolved symbols. It's not the case on macOS though.
-    list(APPEND LLVM_COMPONENTS windowsdriver)
-endif()
+# windowsdriver is a small library introduced in LLVM 15. While it's targeted at Windows only,
+# it's used in the LLVM code without any ifdef and is needed on all platforms.
+# An interesting fact, that on Linux it is not required, because linker is smart enough to optimize out
+# the calls to unresolved symbols. It's not the case on macOS though.
+list(APPEND LLVM_COMPONENTS windowsdriver)
 
 if (X86_ENABLED)
     list(APPEND LLVM_COMPONENTS x86)
@@ -379,7 +397,6 @@ if (WASM_ENABLED)
     list(APPEND LLVM_COMPONENTS webassembly)
 endif()
 if (XE_ENABLED)
-    list(APPEND ISPC_TARGETS gen9-x16 gen9-x8 xelp-x16 xelp-x8 xehpg-x16 xehpg-x8 xehpc-x16 xehpc-x32 xelpg-x16 xelpg-x8)
     if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         set(TARGET_MODIFIER "32")
         set(PB_PATH_MODIFIER "x86")
@@ -405,18 +422,9 @@ else()
     endif()
 endif()
 
-if (ISPC_OPAQUE_PTR_MODE)
-    if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "15.0.0")
-    # Do nothing, opaque pointers mode is default
-    elseif (${LLVM_VERSION_NUMBER} VERSION_EQUAL "14.0.0")
-    # Explicitly enable opaque pointers for LLVM 14.0
-        set(ISPC_OPAQUE_FLAGS "-Xclang" "-opaque-pointers")
-    else()
-        message(FATAL_ERROR "ISPC opaque pointers mode is not supported with LLVM " ${LLVM_VERSION_NUMBER})
-    endif()
-else()
+if (NOT ISPC_OPAQUE_PTR_MODE)
     # Explicitly disable opaque pointers starting LLVM 15.0 till LLVM 17.0
-    if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "15.0.0" AND ${LLVM_VERSION_NUMBER} VERSION_LESS "17.0.0")
+    if (${LLVM_VERSION_NUMBER} VERSION_LESS "17.0.0")
         set(ISPC_OPAQUE_FLAGS "-Xclang" "-no-opaque-pointers")
         set(LLVM_TOOLS_OPAQUE_FLAGS "-opaque-pointers=0")
     endif()
@@ -426,9 +434,19 @@ message(STATUS "ISPC opaque pointers mode is " ${ISPC_OPAQUE_PTR_MODE})
 get_llvm_libfiles(LLVM_LIBRARY_LIST ${LLVM_COMPONENTS})
 get_llvm_cppflags(LLVM_CPP_FLAGS)
 
-generate_target_builtins(BUILTIN_FILES ${ISPC_TARGETS})
-generate_common_builtins(BUILTIN_CPP_FILES)
-generate_stdlib(STDLIB_FILES ${ISPC_MASKS})
+if(CMAKE_GENERATOR MATCHES "Visual Studio")
+    # Visual Studio generator places binaries under bin/$(Configuration) subdirectory.
+    set(BITCODE_FOLDER ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/share/ispc)
+    set(INCLUDE_FOLDER ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/include)
+else()
+    set(BITCODE_FOLDER ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/../share/ispc)
+    set(INCLUDE_FOLDER ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/../include)
+endif()
+message(STATUS "BITCODE_FOLDER is ${BITCODE_FOLDER}")
+file(MAKE_DIRECTORY ${BITCODE_FOLDER})
+
+# Defines builtin target
+generate_builtins()
 
 # Common sources between ispc-opt and ispc
 list(APPEND COMMON_SOURCES
@@ -456,7 +474,7 @@ list(APPEND FRONTEND_SOURCES
     ${STDLIB_FILES}
     ${BISON_CPP_OUTPUT}
     ${FLEX_OUTPUT}
-    ${CMAKE_CURRENT_SOURCE_DIR}/stdlib.ispc
+    ${CMAKE_CURRENT_SOURCE_DIR}/stdlib/stdlib.ispc
     src/ast.cpp
     src/ast.h
     src/builtins.cpp
@@ -499,10 +517,10 @@ list(APPEND OPT_SOURCES
     src/opt/IntrinsicsOptPass.h
     src/opt/MangleOpenCLBuiltins.cpp
     src/opt/MangleOpenCLBuiltins.h
-    src/opt/MakeInternalFuncsStatic.cpp
-    src/opt/MakeInternalFuncsStatic.h
     src/opt/PeepholePass.cpp
     src/opt/PeepholePass.h
+    src/opt/RemovePersistentFuncs.cpp
+    src/opt/RemovePersistentFuncs.h
     src/opt/ReplaceMaskedMemOps.cpp
     src/opt/ReplaceMaskedMemOps.h
     src/opt/ReplacePseudoMemoryOps.cpp
@@ -517,10 +535,23 @@ list(APPEND OPT_SOURCES
     src/opt/XeReplaceLLVMIntrinsics.h
 )
 
+set(STDLIB_HEADERS core.isph stdlib.isph)
+set(ALL_STDLIB_HEADERS
+  builtins.isph
+  core.isph
+  stdlib.isph
+  svml.isph
+  target.isph
+)
+set(STDLIB_ISPC_FILES stdlib/stdlib.ispc)
+foreach (header ${ALL_STDLIB_HEADERS})
+    list(APPEND STDLIB_ISPC_FILES stdlib/include/${header})
+endforeach()
+
 # To show stdlib.ispc in VS solution:
 if (WIN32)
-    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/stdlib.ispc" PROPERTIES HEADER_FILE_ONLY TRUE)
-    source_group("ISPC" FILES "${CMAKE_CURRENT_SOURCE_DIR}/stdlib.ispc")
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/stdlib.ispc" PROPERTIES HEADER_FILE_ONLY TRUE)
+    source_group("ISPC" FILES "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/stdlib.ispc")
 endif()
 
 # Build definitions
@@ -530,15 +561,21 @@ list(APPEND COMPILE_DEFINITIONS
     BUILD_VERSION=\"${GIT_COMMIT_HASH}\"
 )
 if (UNIX)
-    # Compile-time protection against static sized buffer overflows.
-    list(APPEND COMPILE_DEFINITIONS _FORTIFY_SOURCE=2)
+    if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        # Compile-time protection against static sized buffer overflows.
+        list(APPEND COMPILE_DEFINITIONS _FORTIFY_SOURCE=2)
+    endif()
 else()
     list(APPEND COMPILE_DEFINITIONS NOMINMAX)
-    if (NOT CMAKE_BUILD_TYPE STREQUAL "DEBUG" )
+    if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         list(APPEND COMPILE_DEFINITIONS NDEBUG)
     endif()
 endif()
 
+# TODO: It may be confusing that some CMake variables start with ISPC but some
+# not. It can be also useful to have same name for CMake var and the
+# corresponding macro definition. It is not clear why it make sense to have
+# different ones.
 if (X86_ENABLED)
     list(APPEND COMPILE_DEFINITIONS ISPC_X86_ENABLED)
 endif()
@@ -556,26 +593,45 @@ if (WASM_ENABLED)
 endif()
 
 # Compile definitions for cross compilation
-if (NOT ISPC_WINDOWS_TARGET)
+if (ISPC_WINDOWS_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_WINDOWS_TARGET_ON)
+else()
     list(APPEND COMPILE_DEFINITIONS ISPC_WINDOWS_TARGET_OFF)
 endif()
-if (NOT ISPC_LINUX_TARGET)
+if (ISPC_LINUX_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_LINUX_TARGET_ON)
+else()
     list(APPEND COMPILE_DEFINITIONS ISPC_LINUX_TARGET_OFF)
 endif()
-if (NOT ISPC_FREEBSD_TARGET)
+if (ISPC_FREEBSD_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_FREEBSD_TARGET_ON)
+else()
     list(APPEND COMPILE_DEFINITIONS ISPC_FREEBSD_TARGET_OFF)
 endif()
-if (NOT ISPC_MACOS_TARGET)
+if (ISPC_MACOS_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_MACOS_TARGET_ON)
+else()
     list(APPEND COMPILE_DEFINITIONS ISPC_MACOS_TARGET_OFF)
 endif()
-if (NOT ISPC_IOS_TARGET)
+if (ISPC_IOS_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_IOS_TARGET_ON)
+else()
     list(APPEND COMPILE_DEFINITIONS ISPC_IOS_TARGET_OFF)
 endif()
-if (NOT ISPC_ANDROID_TARGET)
+if (ISPC_ANDROID_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_ANDROID_TARGET_ON)
+else()
     list(APPEND COMPILE_DEFINITIONS ISPC_ANDROID_TARGET_OFF)
 endif()
-if (NOT ISPC_PS_TARGET)
+if (ISPC_PS_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_PS_TARGET_ON)
+else()
     list(APPEND COMPILE_DEFINITIONS ISPC_PS_TARGET_OFF)
+endif()
+if (ISPC_UNIX_TARGET)
+    list(APPEND COMPILE_DEFINITIONS ISPC_UNIX_TARGET_ON)
+else()
+    list(APPEND COMPILE_DEFINITIONS ISPC_UNIX_TARGET_OFF)
 endif()
 
 # Compile definition for opaque pointers mode
@@ -591,6 +647,7 @@ list(APPEND INCLUDE_DIRECTORIES
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/common
     ${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_CFG_INTDIR}
+    ${CMAKE_BINARY_DIR}
 )
 
 list(APPEND COMPILE_OPTIONS)
@@ -637,12 +694,12 @@ else()
             -ffunction-sections
         )
     endif()
-    # LLVM 14 switches default DWARF version from v4 to v5
+    # Since 14.0 LLVM has switched default DWARF version from v4 to v5
     # but gdb < 10.1 can't read DWARF v5.
     # https://discourse.llvm.org/t/gdb-10-1-cant-read-clangs-dwarf-v5/6035
     # Use DWARF v4 for ISPC build to allow debugging of ispc binary with gdb
     # on Ubuntu 20.04
-    if (NOT CMAKE_BUILD_TYPE STREQUAL "Release" AND ${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "14.0.0")
+    if (NOT CMAKE_BUILD_TYPE STREQUAL "Release")
         list(APPEND COMPILE_OPTIONS -gdwarf-4)
     endif()
 endif()
@@ -681,6 +738,9 @@ if (WIN32)
         list(APPEND LINK_OPTIONS_PUBLIC /OPT:REF /OPT:ICF)
     endif()
 elseif (APPLE)
+    if(CMAKE_BUILD_TYPE MATCHES Release)
+        list(APPEND LINK_OPTIONS_PUBLIC "SHELL: -Wl,-dead_strip")
+    endif()
 else()
     # Common security hardening options for both Debug and Release
     list(APPEND LINK_OPTIONS_PUBLIC
@@ -748,21 +808,27 @@ endif()
 # System libraries, our own and transitive dependencies from LLVM libs.
 if (WIN32)
     list(APPEND LINK_LIBRARIES version.lib shlwapi.lib odbc32.lib odbccp32.lib Ws2_32.lib)
+    # Required after LLVM commit a5ffabc
+    if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "18.1.0")
+        list(APPEND LINK_LIBRARIES ws2_32.lib)
+    endif()
+    # Required after LLVM commit cb7690a
+    if (${LLVM_VERSION_NUMBER} VERSION_GREATER_EQUAL "19.1.0")
+        list(APPEND LINK_LIBRARIES ntdll.lib)
+    endif()
 else()
-    if (ISPC_STATIC_LINK)
-        list(APPEND LINK_LIBRARIES pthread tinfo.a curses.a)
-    else()
-        find_package(Curses REQUIRED)
-        if (CURSES_EXTRA_LIBRARY)
-            # this contains the tinfo library, if found
-            list(APPEND LINK_LIBRARIES ${CURSES_EXTRA_LIBRARY})
-        endif()
-        # Recommended way to get Curses library is to use CURSES_LIBRARIES variable
-        # https://cmake.org/cmake/help/v3.27/module/FindCurses.html
-        # but it contains both libform.so and libcurses.so.
-        # We need libcurses.so only, so exclude libform.so from the list.
-        list(FILTER CURSES_LIBRARIES EXCLUDE REGEX ".*libform.*")
-        list(APPEND LINK_LIBRARIES pthread ${CURSES_LIBRARIES})
+    run_llvm_config(LLVM_SYSTEM_LIBS "--system-libs")
+    if (LLVM_SYSTEM_LIBS MATCHES "pthread")
+        # ISPC doesn't use pthreads directly, but some LLVM does. Although, it
+        # looks like we do not use LLVM code that depend on pthreads, don't we?
+        find_library(PTHREAD_LIB REQUIRED NAMES pthread)
+        message(STATUS "Link with pthread library ${PTHREAD_LIB}")
+        list(APPEND LINK_LIBRARIES ${PTHREAD_LIB})
+    endif()
+    if (LLVM_SYSTEM_LIBS MATCHES "tinfo" OR LLVM_SYSTEM_LIBS MATCHES "curses")
+        find_library(TINFO_LIB REQUIRED NAMES terminfo tinfo curses ncurses ncursesw)
+        message(STATUS "Link with tinfo library ${TINFO_LIB}")
+        list(APPEND LINK_LIBRARIES ${TINFO_LIB})
     endif()
 endif()
 
@@ -789,28 +855,64 @@ function(configure_ispc_exe TARGET)
     target_link_options(${TARGET} PUBLIC ${LINK_OPTIONS_PUBLIC})
 endfunction()
 
-# Define libraries that are built in the project. Some of them are shared across multiple executable targets.
-add_library(builtin OBJECT ${BUILTIN_FILES} ${BUILTIN_CPP_FILES})
-configure_ispc_obj(builtin)
+# This function creates and configures ispc-slim executable target under the given NAME.
+function(add_ispc_slim NAME)
+    # Defines stdlib target
+    generate_stdlibs(${NAME})
 
-add_library(optimization OBJECT ${OPT_SOURCES})
+    # stdlib, stdlibs-bc, stdlibs-cpp targets are created in Stdlib.cmake
+    configure_ispc_obj(stdlib)
+
+    add_executable(${NAME} src/main.cpp src/binary_slim.cpp)
+    configure_ispc_exe(${NAME})
+    target_link_libraries(${NAME} ${LINK_LIBRARIES} optimization common frontend)
+    add_dependencies(${NAME} builtins-bc)
+    if (${NAME} STREQUAL "ispc")
+        set_target_properties(stdlibs-bc PROPERTIES EXCLUDE_FROM_ALL OFF)
+    endif()
+endfunction()
+
+# Define libraries that are built in the project. Some of them are shared across multiple executable targets.
+add_library(optimization OBJECT EXCLUDE_FROM_ALL ${OPT_SOURCES})
 configure_ispc_obj(optimization)
 
-add_library(common OBJECT ${COMMON_SOURCES})
+add_library(common OBJECT EXCLUDE_FROM_ALL ${COMMON_SOURCES})
 configure_ispc_obj(common)
 
-add_library(frontend OBJECT ${FRONTEND_SOURCES})
+add_library(frontend OBJECT EXCLUDE_FROM_ALL ${FRONTEND_SOURCES})
 configure_ispc_obj(frontend)
 
-# Define executable targets
-add_executable(${PROJECT_NAME} src/main.cpp)
-configure_ispc_exe(${PROJECT_NAME})
-target_link_libraries(${PROJECT_NAME} ${LINK_LIBRARIES} builtin optimization common frontend)
+# builtin target is created in GenerateBuiltins.cmake
+configure_ispc_obj(builtin)
 
-add_executable(ispc-opt ispc-opt.cpp)
+# Define executable targets
+add_executable(ispc-opt tools/ispc-opt.cpp)
 configure_ispc_exe(ispc-opt)
-# TODO! should we link against all the same LLVM/Clang libraries? Clang libs is definetely is not needed
+# TODO! should we link against all the same LLVM/Clang libraries? Clang libs is definetely not needed
 target_link_libraries(ispc-opt ${LINK_LIBRARIES} builtin optimization common)
+
+# The final target has to be ispc due to two use-cases we do not want to
+# interfere with: make ispc and $<TARGET_FILE:ispc>.
+if (ISPC_SLIM_BINARY)
+    add_ispc_slim(ispc)
+    message(STATUS "ISPC will be built as a slim binary")
+else()
+    add_ispc_slim(ispc-slim)
+
+    add_executable(ispc src/main.cpp src/binary_composite.cpp)
+    configure_ispc_exe(ispc)
+    target_link_libraries(ispc ${LINK_LIBRARIES} builtin stdlib optimization common frontend)
+    add_dependencies(ispc ispc-slim)
+    message(STATUS "ISPC will be built as a composite binary")
+endif()
+
+install (TARGETS ispc DESTINATION bin)
+if (ISPC_SLIM_BINARY)
+    foreach (header ${STDLIB_HEADERS})
+        install (FILES "stdlib/include/${header}" DESTINATION include)
+    endforeach()
+    install(DIRECTORY ${BITCODE_FOLDER} DESTINATION share)
+endif()
 
 
 if (ISPC_INCLUDE_TESTS)
@@ -826,11 +928,16 @@ if (ISPC_INCLUDE_RT)
     add_subdirectory(ispcrt)
 endif()
 
+if (NOT X86_ENABLED)
+    # examples use x86 targets
+    set(ISPC_INCLUDE_EXAMPLES OFF)
+endif()
+
 if (ISPC_INCLUDE_EXAMPLES AND NOT ISPC_PREPARE_PACKAGE)
     include(ExternalProject)
     ExternalProject_Add(ispc_cpu_examples
         PREFIX cpu_examples
-        DEPENDS ispc
+        DEPENDS ispc stdlibs-bc stdlib-headers
         SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/examples/cpu"
         CMAKE_CACHE_ARGS
             -DISPC_BUILD:BOOL=TRUE
@@ -856,7 +963,7 @@ if (ISPC_INCLUDE_XE_EXAMPLES AND ISPC_INCLUDE_RT AND NOT ISPC_PREPARE_PACKAGE)
         # using cmake generator conditional expressions were unsuccessful.
         ExternalProject_Add(ispc_xpu_examples
             PREFIX xpu_examples
-            DEPENDS ispc ispcrt benchmark
+            DEPENDS ispc stdlibs-bc stdlib-headers ispcrt benchmark
             SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/examples/xpu"
             CMAKE_CACHE_ARGS
                 -DISPC_BUILD:BOOL=TRUE
@@ -876,7 +983,7 @@ if (ISPC_INCLUDE_XE_EXAMPLES AND ISPC_INCLUDE_RT AND NOT ISPC_PREPARE_PACKAGE)
     else()
         ExternalProject_Add(ispc_xpu_examples
             PREFIX xpu_examples
-            DEPENDS ispc ispcrt
+            DEPENDS ispc stdlibs-bc stdlib-headers ispcrt
             SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/examples/xpu"
             CMAKE_CACHE_ARGS
                 -DISPC_BUILD:BOOL=TRUE
@@ -894,8 +1001,6 @@ if (ISPC_INCLUDE_XE_EXAMPLES AND ISPC_INCLUDE_RT AND NOT ISPC_PREPARE_PACKAGE)
     endif()
 endif()
 
-# Install
-install (TARGETS ${PROJECT_NAME} DESTINATION bin)
 if (ISPC_PREPARE_PACKAGE)
     if (ISPC_PACKAGE_EXAMPLES)
         if (XE_ENABLED)

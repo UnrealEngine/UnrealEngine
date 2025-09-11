@@ -56,8 +56,9 @@ bool IntrinsicsOpt::optimizeIntrinsics(llvm::BasicBlock &bb) {
     for (llvm::BasicBlock::iterator iter = bb.begin(), e = bb.end(); iter != e;) {
         llvm::BasicBlock::iterator curIter = iter++;
         llvm::CallInst *callInst = llvm::dyn_cast<llvm::CallInst>(&*(curIter));
-        if (callInst == nullptr || callInst->getCalledFunction() == nullptr)
+        if (callInst == nullptr || callInst->getCalledFunction() == nullptr) {
             continue;
+        }
 
         BlendInstruction *blend = matchingBlendInstruction(callInst->getCalledFunction());
         if (blend != nullptr) {
@@ -105,7 +106,7 @@ bool IntrinsicsOpt::optimizeIntrinsics(llvm::BasicBlock &bb) {
             }
         } else if (matchesMaskInstruction(callInst->getCalledFunction())) {
             llvm::Value *factor = callInst->getArgOperand(0);
-            uint64_t mask;
+            uint64_t mask = 0;
             if (GetMaskFromValue(factor, &mask) == true) {
                 // If the vector-valued mask has a known value, replace it
                 // with the corresponding integer mask from its elements
@@ -134,16 +135,18 @@ bool IntrinsicsOpt::optimizeIntrinsics(llvm::BasicBlock &bb) {
                 // cast the i8 * to the appropriate type
                 llvm::Value *castPtr =
                     new llvm::BitCastInst(callInst->getArgOperand(0), llvm::PointerType::get(returnType, 0),
-                                          llvm::Twine(callInst->getArgOperand(0)->getName()) + "_cast", callInst);
+                                          llvm::Twine(callInst->getArgOperand(0)->getName()) + "_cast",
+                                          ISPC_INSERTION_POINT_INSTRUCTION(callInst));
                 LLVMCopyMetadata(castPtr, callInst);
-                int align;
-                if (g->opt.forceAlignedMemory)
+                int align = 0;
+                if (g->opt.forceAlignedMemory) {
                     align = g->target->getNativeVectorAlignment();
-                else
+                } else {
                     align = callInst->getCalledFunction() == avxMaskedLoad32 ? 4 : 8;
+                }
                 llvm::Instruction *loadInst = new llvm::LoadInst(
                     returnType, castPtr, llvm::Twine(callInst->getArgOperand(0)->getName()) + "_load",
-                    false /* not volatile */, llvm::MaybeAlign(align).valueOrOne(), (llvm::Instruction *)nullptr);
+                    false /* not volatile */, llvm::MaybeAlign(align).valueOrOne());
                 LLVMCopyMetadata(loadInst, callInst);
                 llvm::ReplaceInstWithInst(callInst, loadInst);
                 modifiedAny = true;
@@ -165,14 +168,16 @@ bool IntrinsicsOpt::optimizeIntrinsics(llvm::BasicBlock &bb) {
                 llvm::Type *storeType = rvalue->getType();
                 llvm::Value *castPtr =
                     new llvm::BitCastInst(callInst->getArgOperand(0), llvm::PointerType::get(storeType, 0),
-                                          llvm::Twine(callInst->getArgOperand(0)->getName()) + "_ptrcast", callInst);
+                                          llvm::Twine(callInst->getArgOperand(0)->getName()) + "_ptrcast",
+                                          ISPC_INSERTION_POINT_INSTRUCTION(callInst));
                 LLVMCopyMetadata(castPtr, callInst);
 
-                int align;
-                if (g->opt.forceAlignedMemory)
+                int align = 0;
+                if (g->opt.forceAlignedMemory) {
                     align = g->target->getNativeVectorAlignment();
-                else
+                } else {
                     align = callInst->getCalledFunction() == avxMaskedStore32 ? 4 : 8;
+                }
                 llvm::StoreInst *storeInst = new llvm::StoreInst(rvalue, castPtr, (llvm::Instruction *)nullptr,
                                                                  llvm::MaybeAlign(align).valueOrOne());
                 LLVMCopyMetadata(storeInst, callInst);

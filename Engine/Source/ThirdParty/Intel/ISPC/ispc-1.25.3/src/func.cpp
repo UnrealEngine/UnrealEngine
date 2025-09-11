@@ -48,15 +48,21 @@ using namespace ispc;
 ///////////////////////////////////////////////////////////////////////////
 // Function
 
-bool Function::IsStdlibSymbol() const {
-    if (sym == nullptr) {
-        return false;
+bool Function::IsInternal() const {
+    ispc::StorageClass sc = sym->storageClass;
+    bool isInline = false;
+    llvm::Function *function = sym->function;
+    if (function != nullptr) {
+        isInline = (function->getAttributes().getFnAttrs().hasAttribute(llvm::Attribute::AlwaysInline));
     }
+    return sc == SC_STATIC || isInline;
+}
 
-    if (sym->pos.name != nullptr && !strcmp(sym->pos.name, "stdlib.ispc")) {
-        return true;
+void Function::UpdateLinkage(llvm::GlobalValue::LinkageTypes linkage) const {
+    llvm::Function *function = sym->function;
+    if (function != nullptr) {
+        function->setLinkage(linkage);
     }
-    return false;
 }
 
 void Function::debugPrintHelper(DebugPrintPoint dumpPoint) {
@@ -147,13 +153,15 @@ Function::Function(Symbol *s, Stmt *c) : sym(s), code(c) {
     for (int i = 0; i < type->GetNumParameters(); ++i) {
         const char *paramName = type->GetParameterName(i).c_str();
         Symbol *paramSym = m->symbolTable->LookupVariable(paramName);
-        if (paramSym == nullptr)
+        if (paramSym == nullptr) {
             Assert(strncmp(paramName, "__anon_parameter_", 17) == 0);
+        }
         args.push_back(paramSym);
 
         const Type *t = type->GetParameterType(i);
-        if (paramSym != nullptr && CastType<ReferenceType>(t) == nullptr)
+        if (paramSym != nullptr && CastType<ReferenceType>(t) == nullptr) {
             paramSym->parentFunction = this;
+        }
     }
 
     if (type->isTask) {
@@ -243,9 +251,10 @@ static void lCopyInTaskParameter(int i, AddressInfo *structArgPtrInfo, const std
     // Get the type of the argument we're copying in and its Symbol pointer
     Symbol *sym = args[i];
 
-    if (sym == nullptr)
+    if (sym == nullptr) {
         // anonymous parameter, so don't worry about it
         return;
+    }
 
     // allocate space to copy the parameter in to
     sym->storageInfo = ctx->AllocaInst(sym->type, sym->name.c_str());
@@ -274,7 +283,7 @@ static llvm::Value *lXeGetTaskVariableValue(FunctionEmitContext *ctx, std::strin
     involves wiring up the function parameter values to be available in the
     function body code.
  */
-void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, SourcePos firstStmtPos) {
+void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, SourcePos firstStmtPos) const {
     // Connect the __mask builtin to the location in memory that stores its
     // value
     maskSymbol->storageInfo = ctx->GetFullMaskAddressInfo();
@@ -283,10 +292,12 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
     maskSymbol->pos = firstStmtPos;
     ctx->EmitVariableDebugInfo(maskSymbol);
 
-    if (g->NoOmitFramePointer)
+    if (g->NoOmitFramePointer) {
         function->addFnAttr("frame-pointer", "all");
-    if (g->target->getArch() == Arch::wasm32 || g->target->getArch() == Arch::wasm64)
+    }
+    if (g->target->getArch() == Arch::wasm32 || g->target->getArch() == Arch::wasm64) {
         function->addFnAttr("target-features", "+simd128");
+    }
 
     g->target->markFuncWithTargetAttr(function);
     const FunctionType *type = CastType<FunctionType>(sym->type);
@@ -317,8 +328,9 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
         AddressInfo *stInfo = new AddressInfo(structParamPtr, st);
         // Copy the function parameter values from the structure into local
         // storage
-        for (unsigned int i = 0; i < args.size(); ++i)
+        for (unsigned int i = 0; i < args.size(); ++i) {
             lCopyInTaskParameter(i, stInfo, args, ctx);
+        }
 
         if (type->isUnmasked == false) {
             // Copy in the mask as well.
@@ -365,9 +377,10 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
         Assert(fType->getFunctionNumParams() >= args.size());
         for (unsigned int i = 0; i < args.size(); ++i, ++argIter) {
             Symbol *argSym = args[i];
-            if (argSym == nullptr)
+            if (argSym == nullptr) {
                 // anonymous function parameter
                 continue;
+            }
 
             argIter->setName(argSym->name.c_str());
 
@@ -470,11 +483,7 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
         // isn't worth the code bloat / overhead.
         bool checkMask =
             (!g->target->isXeTarget() && type->isTask == true) ||
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
             ((function->getAttributes().getFnAttrs().hasAttribute(llvm::Attribute::AlwaysInline) == false) &&
-#else
-            ((function->getAttributes().getFnAttributes().hasAttribute(llvm::Attribute::AlwaysInline) == false) &&
-#endif
              costEstimate > CHECK_MASK_AT_FUNCTION_START_COST);
         checkMask &= (type->isUnmasked == false);
         checkMask &= (g->target->getMaskingIsFree() == false);
@@ -495,11 +504,13 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
             // codegen for this path can be improved with this knowledge in
             // hand...
             ctx->SetCurrentBasicBlock(bbAllOn);
-            if (!g->opt.disableMaskAllOnOptimizations)
+            if (!g->opt.disableMaskAllOnOptimizations) {
                 ctx->SetFunctionMask(LLVMMaskAllOn);
+            }
             code->EmitCode(ctx);
-            if (ctx->GetCurrentBasicBlock())
+            if (ctx->GetCurrentBasicBlock()) {
                 ctx->ReturnInst();
+            }
 
             // not all on: however, at least one lane must be running,
             // since we should never run with all off...  some on: reset
@@ -515,8 +526,9 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
             ctx->InitializeLabelMap(code);
 
             code->EmitCode(ctx);
-            if (ctx->GetCurrentBasicBlock())
+            if (ctx->GetCurrentBasicBlock()) {
                 ctx->ReturnInst();
+            }
         } else {
             // Set up basic blocks for goto targets
             ctx->InitializeLabelMap(code);
@@ -624,10 +636,11 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
 #endif
 }
 
-void Function::GenerateIR() {
-    if (sym == nullptr)
+void Function::GenerateIR() const {
+    if (sym == nullptr) {
         // May be nullptr due to error earlier in compilation
         return;
+    }
 
     llvm::Function *function = sym->function;
     Assert(function != nullptr);
@@ -652,10 +665,11 @@ void Function::GenerateIR() {
     SourcePos firstStmtPos = sym->pos;
     if (code) {
         StmtList *sl = llvm::dyn_cast<StmtList>(code);
-        if (sl && sl->stmts.size() > 0 && sl->stmts[0] != nullptr)
+        if (sl && sl->stmts.size() > 0 && sl->stmts[0] != nullptr) {
             firstStmtPos = sl->stmts[0]->pos;
-        else
+        } else {
             firstStmtPos = code->pos;
+        }
     }
     // And we can now go ahead and emit the code
     if (g->target->isXeTarget()) {
@@ -677,7 +691,7 @@ void Function::GenerateIR() {
         // function which will resolve to particular implementation. The condition below ensures that in case of
         // multi-target compilation we will emit only one-per-target definition of extern "C" function mangled with
         // <target> suffix.
-        if (!((type->isExternC || type->isExternSYCL) && g->mangleFunctionsWithTarget)) {
+        if (!type->isExternalOnly && !((type->isExternC || type->isExternSYCL) && g->mangleFunctionsWithTarget)) {
             llvm::TimeTraceScope TimeScope("emitCode", llvm::StringRef(sym->name));
             FunctionEmitContext ec(this, sym, function, firstStmtPos);
             emitCode(&ec, function, firstStmtPos);
@@ -693,12 +707,10 @@ void Function::GenerateIR() {
         // ISPC external functions.
         if (type->isExported || type->isExternC || type->isExternSYCL || type->IsISPCExternal() ||
             type->IsISPCKernel()) {
-            llvm::FunctionType *ftype = type->LLVMFunctionType(g->ctx, true);
-            llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::ExternalLinkage;
             auto [name_pref, name_suf] = type->GetFunctionMangledName(true);
             std::string functionName = name_pref + sym->name + name_suf;
 
-            llvm::Function *appFunction = llvm::Function::Create(ftype, linkage, functionName.c_str(), m->module);
+            llvm::Function *appFunction = type->CreateLLVMFunction(functionName, g->ctx, /*disableMask*/ true);
             appFunction->setDoesNotThrow();
             appFunction->setCallingConv(type->GetCallingConv());
 
@@ -744,18 +756,13 @@ void Function::GenerateIR() {
                 }
             }
         } else {
-            // Set linkage for the function
-            ispc::StorageClass sc = sym->storageClass;
-            bool isInline =
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
-                (function->getAttributes().getFnAttrs().hasAttribute(llvm::Attribute::AlwaysInline));
-#else
-                (function->getAttributes().getFnAttributes().hasAttribute(llvm::Attribute::AlwaysInline));
-#endif
             // We create regular functions with ExternalLinkage by default.
             // Fix it to InternalLinkage only if the function is static or inline
-            if (sc == SC_STATIC || isInline) {
-                function->setLinkage(llvm::GlobalValue::InternalLinkage);
+            if (IsInternal()) {
+                if (!g->genStdlib) {
+                    // We use stdlib as library so do not add internal attr for its functions.
+                    UpdateLinkage(llvm::GlobalValue::InternalLinkage);
+                }
             }
 
             if (g->target->isXeTarget()) {
@@ -763,14 +770,8 @@ void Function::GenerateIR() {
                 function->addFnAttr("CMStackCall");
                 // Mark all internal ISPC functions as AlwaysInline to facilitate inlining on GPU
                 // if it's not marked as "noinline" explicitly
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
                 if (!(function->getAttributes().getFnAttrs().hasAttribute(llvm::Attribute::NoInline) ||
-                      function->getAttributes().getFnAttrs().hasAttribute(llvm::Attribute::AlwaysInline)))
-#else
-                if (!(function->getAttributes().getFnAttributes().hasAttribute(llvm::Attribute::NoInline) ||
-                      function->getAttributes().getFnAttributes().hasAttribute(llvm::Attribute::AlwaysInline)))
-#endif
-                {
+                      function->getAttributes().getFnAttrs().hasAttribute(llvm::Attribute::AlwaysInline))) {
                     function->addFnAttr(llvm::Attribute::AlwaysInline);
                 }
             }
@@ -891,8 +892,9 @@ bool TemplateArg::IsNonType() const { return argType == ArgType::NonType; };
 bool TemplateArg::IsType() const { return argType == ArgType::Type; }
 
 bool TemplateArg::operator==(const TemplateArg &other) const {
-    if (argType != other.argType)
+    if (argType != other.argType) {
         return false;
+    }
     switch (argType) {
     case ArgType::Type:
         return Type::Equal(type, other.type);
@@ -970,13 +972,9 @@ FunctionTemplate::FunctionTemplate(TemplateSymbol *s, Stmt *c) : sym(s), code(c)
 
 FunctionTemplate::~FunctionTemplate() {
     for (const auto &inst : instantiations) {
-        Function *func = const_cast<Function *>(inst.second->parentFunction);
+        const Function *func = inst.symbol->parentFunction;
         if (func) {
             delete func;
-        }
-        TemplateArgs *templArgs = const_cast<TemplateArgs *>(inst.first);
-        if (templArgs) {
-            delete templArgs;
         }
     }
 }
@@ -1008,13 +1006,40 @@ void FunctionTemplate::Print() const {
     fflush(stdout);
 };
 
+llvm::GlobalValue::LinkageTypes lGetTemplateInstantiationLinkage(TemplateInstantiationKind kind) {
+    llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::LinkageTypes::InternalLinkage;
+    switch (kind) {
+    // Function can be defined multiple times across different translation units without causing conflicts.
+    // The linker will choose a definition for the function based on its default behavior.
+    case TemplateInstantiationKind::Explicit:
+        linkage = llvm::GlobalValue::WeakODRLinkage;
+        break;
+    // The function is only allowed to be defined once across all translation units, but it can be discarded if unused.
+    // If multiple definitions of the function are present across different translation units, the linker
+    // will keep only one of them, discarding the rest.
+    case TemplateInstantiationKind::Implicit:
+        linkage = llvm::GlobalValue::LinkOnceODRLinkage;
+        break;
+    case TemplateInstantiationKind::Specialization:
+        linkage = llvm::GlobalValue::ExternalLinkage;
+        break;
+    default:
+        break;
+    }
+    return linkage;
+}
+
 void FunctionTemplate::GenerateIR() const {
     for (const auto &inst : instantiations) {
-        Function *func = const_cast<Function *>(inst.second->parentFunction);
+        const Function *func = inst.symbol->parentFunction;
         if (func != nullptr) {
             func->GenerateIR();
+            // Update linkage for not internal functions
+            if (!func->IsInternal()) {
+                func->UpdateLinkage(lGetTemplateInstantiationLinkage(inst.kind));
+            }
         } else {
-            Error(inst.second->pos, "Template function specialization was declared but never defined.");
+            Error(inst.symbol->pos, "Template function specialization was declared but never defined.");
         }
     }
 }
@@ -1058,38 +1083,28 @@ void FunctionTemplate::Print(Indent &indent) const {
         code->Print(indent);
     }
 
-    for (const auto &inst : instantiations) {
-        std::string args;
-        for (size_t i = 0; i < inst.first->size(); i++) {
-            const TemplateArg &arg = (*inst.first)[i];
-            args += arg.GetString();
-            if (i + 1 < inst.first->size()) {
-                args += ", ";
+    for (const auto &[args, symbol, kind] : instantiations) {
+        std::string argsStr;
+        for (size_t i = 0; i < args.size(); i++) {
+            const TemplateArg &arg = args[i];
+            argsStr += arg.GetString();
+            if (i + 1 < args.size()) {
+                argsStr += ", ";
             }
         }
-        args = "instantiation <" + args + ">";
-        indent.setNextLabel(args);
-        inst.second->parentFunction->Print(indent);
+        argsStr = "instantiation <" + argsStr + ">";
+        indent.setNextLabel(argsStr);
+        symbol->parentFunction->Print(indent);
     }
 
     indent.Done();
 };
 
-bool FunctionTemplate::IsStdlibSymbol() const {
-    if (sym == nullptr) {
-        return false;
-    }
-    if (sym->pos.name != nullptr && !strcmp(sym->pos.name, "stdlib.ispc")) {
-        return true;
-    }
-    return false;
-};
-
 Symbol *FunctionTemplate::LookupInstantiation(const TemplateArgs &tArgs) {
     TemplateArgs argsToMatch(tArgs);
     for (const auto &inst : instantiations) {
-        if (*(inst.first) == argsToMatch) {
-            return inst.second;
+        if (inst.args == argsToMatch) {
+            return inst.symbol;
         }
     }
     return nullptr;
@@ -1099,7 +1114,7 @@ Symbol *FunctionTemplate::AddInstantiation(const TemplateArgs &tArgs, TemplateIn
                                            bool isNoinline) {
     const TemplateParms *typenames = GetTemplateParms();
     Assert(typenames);
-    TemplateInstantiation templInst(*typenames, tArgs, kind, isInline, isNoinline);
+    TemplateInstantiation templInst(*typenames, tArgs, isInline, isNoinline);
 
     Symbol *instSym = templInst.InstantiateTemplateSymbol(sym);
     Symbol *instMaskSym = templInst.InstantiateSymbol(maskSymbol);
@@ -1112,9 +1127,7 @@ Symbol *FunctionTemplate::AddInstantiation(const TemplateArgs &tArgs, TemplateIn
     Function *inst = new Function(instSym, instCode, instMaskSym, instArgs);
 
     templInst.SetFunction(inst);
-
-    TemplateArgs *templArgs = new TemplateArgs(tArgs);
-    instantiations.push_back(std::make_pair(templArgs, instSym));
+    instantiations.emplace_back(tArgs, instSym, kind);
 
     return instSym;
 }
@@ -1123,7 +1136,7 @@ Symbol *FunctionTemplate::AddSpecialization(const FunctionType *ftype, const Tem
                                             bool isNoInline, SourcePos pos) {
     const TemplateParms *typenames = GetTemplateParms();
     Assert(typenames);
-    TemplateInstantiation templInst(*typenames, tArgs, TemplateInstantiationKind::Specialization, isInline, isNoInline);
+    TemplateInstantiation templInst(*typenames, tArgs, isInline, isNoInline);
 
     // Create a function symbol
     Symbol *instSym = templInst.InstantiateTemplateSymbol(sym);
@@ -1134,15 +1147,12 @@ Symbol *FunctionTemplate::AddSpecialization(const FunctionType *ftype, const Tem
     instSym->pos = pos;
     instSym->storageClass = sym->storageClass;
 
-    TemplateArgs *templArgs = new TemplateArgs(tArgs);
-
     // Check if we have previously declared specialization and we are about to define it.
     Symbol *funcSym = LookupInstantiation(tArgs);
     if (funcSym != nullptr) {
-        delete templArgs;
         return funcSym;
     } else {
-        instantiations.push_back(std::make_pair(templArgs, instSym));
+        instantiations.emplace_back(tArgs, instSym, TemplateInstantiationKind::Specialization);
     }
     return instSym;
 }
@@ -1150,9 +1160,9 @@ Symbol *FunctionTemplate::AddSpecialization(const FunctionType *ftype, const Tem
 ///////////////////////////////////////////////////////////////////////////
 // TemplateInstantiation
 
-TemplateInstantiation::TemplateInstantiation(const TemplateParms &typeParms, const TemplateArgs &tArgs,
-                                             TemplateInstantiationKind k, bool ii, bool ini)
-    : functionSym(nullptr), kind(k), isInline(ii), isNoInline(ini) {
+TemplateInstantiation::TemplateInstantiation(const TemplateParms &typeParms, const TemplateArgs &tArgs, bool ii,
+                                             bool ini)
+    : functionSym(nullptr), isInline(ii), isNoInline(ini) {
     Assert(tArgs.size() <= typeParms.GetCount());
     // Create a mapping from the template parameters to the arguments.
     // Note we do that for all specified templates arguments, which number may be less than a number of template
@@ -1200,7 +1210,7 @@ Symbol *TemplateInstantiation::InstantiateSymbol(Symbol *sym) {
     }
 
     const Type *instType = sym->type->ResolveDependenceForTopType(*this);
-    Symbol *instSym = new Symbol(sym->name, sym->pos, instType, sym->storageClass);
+    Symbol *instSym = new Symbol(sym->name, sym->pos, sym->GetSymbolKind(), instType, sym->storageClass);
     // Update constValue for non-type template parameters
     if (argsMap.find(sym->name) != argsMap.end()) {
         const TemplateArg *arg = argsMap[sym->name];
@@ -1234,7 +1244,8 @@ Symbol *TemplateInstantiation::InstantiateTemplateSymbol(TemplateSymbol *sym) {
     const Type *instType = sym->type->ResolveDependenceForTopType(*this);
 
     // Create a function symbol
-    Symbol *instSym = new Symbol(sym->name, sym->pos, instType, sym->storageClass);
+    Symbol *instSym =
+        new Symbol(sym->name, sym->pos, Symbol::SymbolKind::TemplateInstantiation, instType, sym->storageClass);
     functionSym = instSym;
 
     // Create llvm::Function and attach to the symbol, so the symbol is complete and ready for use.
@@ -1261,42 +1272,12 @@ llvm::Function *TemplateInstantiation::createLLVMFunction(Symbol *functionSym) {
     Assert(functionSym && functionSym->type && CastType<FunctionType>(functionSym->type));
     const FunctionType *functionType = CastType<FunctionType>(functionSym->type);
 
-    // Get the LLVM FunctionType
-    llvm::FunctionType *llvmFunctionType = functionType->LLVMFunctionType(g->ctx, false /*disableMask*/);
-    if (llvmFunctionType == nullptr) {
-        return nullptr;
-    }
-
     // Mangling
     auto [name_pref, name_suf] = functionType->GetFunctionMangledName(false, &templateArgs);
     std::string functionName = name_pref + functionSym->name + name_suf;
 
-    llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::ExternalLinkage;
-    if (functionSym->storageClass == SC_STATIC || isInline) {
-        linkage = llvm::GlobalValue::InternalLinkage;
-    } else {
-        // If the linkage is not internal, apply the Clang linkage rules for templates.
-        switch (kind) {
-        // Function can be defined multiple times across different translation units without causing conflicts.
-        // The linker will choose a definition for the function based on its default behavior.
-        case TemplateInstantiationKind::Explicit:
-            linkage = llvm::GlobalValue::WeakODRLinkage;
-            break;
-        // The function is only allowed to be defined once across all translation units, but it can be discarded if
-        // unused. If multiple definitions of the function are present across different translation units, the linker
-        // will keep only one of them, discarding the rest.
-        case TemplateInstantiationKind::Implicit:
-            linkage = llvm::GlobalValue::LinkOnceODRLinkage;
-            break;
-        case TemplateInstantiationKind::Specialization:
-            linkage = llvm::GlobalValue::ExternalLinkage;
-            break;
-        default:
-            break;
-        }
-    }
     // And create the llvm::Function
-    llvm::Function *function = llvm::Function::Create(llvmFunctionType, linkage, functionName.c_str(), m->module);
+    llvm::Function *function = functionType->CreateLLVMFunction(functionName, g->ctx, false);
 
     // Set function attributes: we never throw exceptions
     function->setDoesNotThrow();

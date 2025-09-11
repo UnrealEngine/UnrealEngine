@@ -42,11 +42,7 @@
 #else
 #include <llvm/Support/Host.h>
 #endif
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
 #include <llvm/MC/TargetRegistry.h>
-#else
-#include <llvm/Support/TargetRegistry.h>
-#endif
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/Target/TargetOptions.h>
@@ -93,7 +89,7 @@ static bool __os_has_avx_support() {
     // Check xgetbv; this uses a .byte sequence instead of the instruction
     // directly because older assemblers do not include support for xgetbv and
     // there is no easy way to conditionally compile based on the assembler used.
-    int rEAX, rEDX;
+    int rEAX = 0, rEDX = 0;
     __asm__ __volatile__(".byte 0x0f, 0x01, 0xd0" : "=a"(rEAX), "=d"(rEDX) : "c"(0));
     return (rEAX & 6) == 6;
 #endif // !defined(ISPC_HOST_IS_WINDOWS)
@@ -119,7 +115,7 @@ static bool __os_has_avx512_support() {
     // Check xgetbv; this uses a .byte sequence instead of the instruction
     // directly because older assemblers do not include support for xgetbv and
     // there is no easy way to conditionally compile based on the assembler used.
-    int rEAX, rEDX;
+    int rEAX = 0, rEDX = 0;
     __asm__ __volatile__(".byte 0x0f, 0x01, 0xd0" : "=a"(rEAX), "=d"(rEDX) : "c"(0));
     return (rEAX & 0xE6) == 0xE6;
 #endif // !defined(ISPC_HOST_IS_WINDOWS)
@@ -140,8 +136,9 @@ static ISPCTarget lGetSystemISA() {
     int info3[4] = {0, 0, 0, 0};
     int max_subleaf = info2[0];
     // Call cpuid with eax=7, ecx=1
-    if (max_subleaf >= 1)
+    if (max_subleaf >= 1) {
         __cpuidex(info3, 7, 1);
+    }
 
     // clang-format off
     bool sse2 =                (info[3] & (1 << 26))  != 0;
@@ -244,17 +241,21 @@ static bool lIsTargetValidforArch(ISPCTarget target, Arch arch) {
     bool ret = true;
     // If target name starts with sse or avx, has to be x86 or x86-64.
     if (ISPCTargetIsX86(target)) {
-        if (arch != Arch::x86_64 && arch != Arch::x86)
+        if (arch != Arch::x86_64 && arch != Arch::x86) {
             ret = false;
+        }
     } else if (target == ISPCTarget::neon_i8x16 || target == ISPCTarget::neon_i16x8) {
-        if (arch != Arch::arm)
+        if (arch != Arch::arm) {
             ret = false;
+        }
     } else if (target == ISPCTarget::neon_i32x4 || target == ISPCTarget::neon_i32x8) {
-        if (arch != Arch::arm && arch != Arch::aarch64)
+        if (arch != Arch::arm && arch != Arch::aarch64) {
             ret = false;
+        }
     } else if (ISPCTargetIsGen(target)) {
-        if (arch != Arch::xe64)
+        if (arch != Arch::xe64) {
             ret = false;
+        }
     }
 
     return ret;
@@ -322,11 +323,12 @@ typedef enum {
     CPU_ICX,
     CPU_TGL,
     CPU_ADL,
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
     CPU_MTL,
-#endif
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
     CPU_SPR,
+    CPU_GNR,
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+    CPU_ARL,
+    CPU_LNL,
 #endif
 
     // Zen 1-2-3
@@ -364,8 +366,10 @@ typedef enum {
     GPU_ACM_G11,
     GPU_ACM_G12,
     GPU_PVC,
-    GPU_MTL_M,
-    GPU_MTL_P,
+    GPU_MTL_U,
+    GPU_MTL_H,
+    GPU_BMG_G21,
+    GPU_LNL_M,
 #endif
     sizeofDeviceType
 } DeviceType;
@@ -396,11 +400,12 @@ std::map<DeviceType, std::set<std::string>> CPUFeatures = {
     {CPU_ICX, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx512", "avx512_vnni"}},
     {CPU_TGL, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx512", "avx512_vnni"}},
     {CPU_ADL, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx_vnni"}},
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
     {CPU_MTL, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx_vnni"}},
-#endif
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
     {CPU_SPR, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx512", "avx_vnni", "avx512_vnni"}},
+    {CPU_GNR, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx512", "avx_vnni", "avx512_vnni"}},
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+    {CPU_ARL, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx_vnni"}},
+    {CPU_LNL, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2", "avx_vnni"}},
 #endif
     {CPU_ZNVER1, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2"}},
     {CPU_ZNVER2, {"mmx", "sse", "sse2", "ssse3", "sse41", "sse42", "avx", "avx2"}},
@@ -426,8 +431,10 @@ std::map<DeviceType, std::set<std::string>> CPUFeatures = {
     {GPU_ACM_G11, {}},
     {GPU_ACM_G12, {}},
     {GPU_PVC, {}},
-    {GPU_MTL_M, {}},
-    {GPU_MTL_P, {}},
+    {GPU_MTL_U, {}},
+    {GPU_MTL_H, {}},
+    {GPU_BMG_G21, {}},
+    {GPU_LNL_M, {}},
 #endif
 };
 
@@ -442,8 +449,9 @@ class AllCPUs {
 
         retn.insert((DeviceType)type);
         va_start(args, type);
-        while ((type = va_arg(args, int)) != CPU_None)
+        while ((type = va_arg(args, int)) != CPU_None) {
             retn.insert((DeviceType)type);
+        }
         va_end(args);
 
         return retn;
@@ -500,17 +508,18 @@ class AllCPUs {
         names[CPU_TGL].push_back("tgl");
         names[CPU_ADL].push_back("alderlake");
         names[CPU_ADL].push_back("adl");
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
         names[CPU_MTL].push_back("meteorlake");
         names[CPU_MTL].push_back("mtl");
-#endif
-// Note for SPR support: it's suported starting LLVM 12, but the support is complete and correct
-// only starting LLVM 15.0.3. LLVM 14 is ok if it's properly patched.
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
         names[CPU_SPR].push_back("sapphirerapids");
         names[CPU_SPR].push_back("spr");
+        names[CPU_GNR].push_back("graniterapids");
+        names[CPU_GNR].push_back("gnr");
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        names[CPU_ARL].push_back("arrowlake");
+        names[CPU_ARL].push_back("arl");
+        names[CPU_LNL].push_back("lunarlake");
+        names[CPU_LNL].push_back("lnl");
 #endif
-
         names[CPU_ZNVER1].push_back("znver1");
         names[CPU_ZNVER2].push_back("znver2");
         names[CPU_ZNVER2].push_back("ps5");
@@ -542,8 +551,10 @@ class AllCPUs {
         // ACM 256EU version
         names[GPU_ACM_G12].push_back("acm-g12");
         names[GPU_PVC].push_back("pvc");
-        names[GPU_MTL_M].push_back("mtl-m");
-        names[GPU_MTL_P].push_back("mtl-p");
+        names[GPU_MTL_U].push_back("mtl-u");
+        names[GPU_MTL_H].push_back("mtl-h");
+        names[GPU_BMG_G21].push_back("bmg-g21");
+        names[GPU_LNL_M].push_back("lnl-m");
 #endif
 
         Assert(names.size() == sizeofDeviceType);
@@ -556,18 +567,25 @@ class AllCPUs {
 
         compat[CPU_SKX] = Set(CPU_SKX, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont,
                               CPU_SandyBridge, CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_None);
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
         compat[CPU_SPR] = Set(CPU_SPR, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont,
                               CPU_SandyBridge, CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_SKX, CPU_ICL,
                               CPU_ICX, CPU_TGL, CPU_ADL, CPU_None);
-#endif
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
+        compat[CPU_GNR] = Set(CPU_GNR, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont,
+                              CPU_SandyBridge, CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_SKX, CPU_ICL,
+                              CPU_ICX, CPU_TGL, CPU_ADL, CPU_SPR, CPU_None);
         compat[CPU_MTL] =
             Set(CPU_MTL, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont, CPU_SandyBridge,
                 CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_ADL, CPU_None);
-#endif
         compat[CPU_ADL] = Set(CPU_ADL, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont,
                               CPU_SandyBridge, CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_None);
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        compat[CPU_ARL] =
+            Set(CPU_ARL, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont, CPU_SandyBridge,
+                CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_ADL, CPU_LNL, CPU_None);
+        compat[CPU_LNL] =
+            Set(CPU_LNL, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont, CPU_SandyBridge,
+                CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_ADL, CPU_ARL, CPU_None);
+#endif
         compat[CPU_TGL] =
             Set(CPU_TGL, CPU_x86_64, CPU_Bonnell, CPU_Penryn, CPU_Core2, CPU_Nehalem, CPU_Silvermont, CPU_SandyBridge,
                 CPU_IvyBridge, CPU_Haswell, CPU_Broadwell, CPU_Skylake, CPU_SKX, CPU_ICL, CPU_ICX, CPU_None);
@@ -629,10 +647,14 @@ class AllCPUs {
         compat[GPU_ACM_G11] = Set(GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_TGLLP, GPU_SKL, CPU_None);
         compat[GPU_ACM_G12] = Set(GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_TGLLP, GPU_SKL, CPU_None);
         compat[GPU_PVC] = Set(GPU_PVC, GPU_SKL, CPU_None);
-        compat[GPU_MTL_M] =
-            Set(GPU_MTL_M, GPU_MTL_P, GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_ACM_G11, GPU_TGLLP, GPU_SKL, CPU_None);
-        compat[GPU_MTL_P] =
-            Set(GPU_MTL_M, GPU_MTL_P, GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_ACM_G11, GPU_TGLLP, GPU_SKL, CPU_None);
+        compat[GPU_MTL_U] =
+            Set(GPU_MTL_U, GPU_MTL_H, GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_ACM_G11, GPU_TGLLP, GPU_SKL, CPU_None);
+        compat[GPU_MTL_H] =
+            Set(GPU_MTL_U, GPU_MTL_H, GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_ACM_G11, GPU_TGLLP, GPU_SKL, CPU_None);
+        compat[GPU_BMG_G21] =
+            Set(GPU_BMG_G21, GPU_MTL_U, GPU_MTL_H, GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_TGLLP, GPU_SKL, CPU_None);
+        compat[GPU_LNL_M] =
+            Set(GPU_LNL_M, GPU_MTL_U, GPU_MTL_H, GPU_ACM_G10, GPU_ACM_G11, GPU_ACM_G12, GPU_TGLLP, GPU_SKL, CPU_None);
 #endif
     }
 
@@ -642,12 +664,14 @@ class AllCPUs {
             CPUs << names[i][0];
             if (names[i].size() > 1) {
                 CPUs << " (synonyms: " << names[i][1];
-                for (int j = 2, je = names[i].size(); j < je; j++)
+                for (int j = 2, je = names[i].size(); j < je; j++) {
                     CPUs << ", " << names[i][j];
+                }
                 CPUs << ")";
             }
-            if (i < sizeofDeviceType - 1)
+            if (i < sizeofDeviceType - 1) {
                 CPUs << ", ";
+            }
         }
         return CPUs.str();
     }
@@ -660,10 +684,13 @@ class AllCPUs {
     DeviceType GetTypeFromName(std::string name) {
         DeviceType retn = CPU_None;
 
-        for (int i = 1; (retn == CPU_None) && (i < sizeofDeviceType); i++)
-            for (int j = 0, je = names[i].size(); (retn == CPU_None) && (j < je); j++)
-                if (!name.compare(names[i][j]))
+        for (int i = 1; (retn == CPU_None) && (i < sizeofDeviceType); i++) {
+            for (int j = 0, je = names[i].size(); (retn == CPU_None) && (j < je); j++) {
+                if (!name.compare(names[i][j])) {
                     retn = (DeviceType)i;
+                }
+            }
+        }
         return retn;
     }
 
@@ -673,6 +700,33 @@ class AllCPUs {
         return compat[what].find(with) != compat[what].end();
     }
 };
+
+void lPrintTargetInfo(const std::string &proc_unit_type, const std::string &triple, const std::string &proc_unit,
+                      const std::string &feature) {
+    printf("Target Triple: %s\n", triple.c_str());
+    printf("Target %s: %s\n", proc_unit_type.c_str(), proc_unit.c_str());
+    printf("Target Feature String: %s\n", feature.c_str());
+}
+
+Arch lGetArchFromTarget(ISPCTarget target) {
+#ifdef ISPC_ARM_ENABLED
+    if (ISPCTargetIsNeon(target)) {
+#if defined(__arm__)
+        return Arch::arm;
+#else
+        return Arch::aarch64;
+#endif
+    }
+#endif
+#if ISPC_XE_ENABLED
+    if (ISPCTargetIsGen(target)) {
+        return Arch::xe64;
+    } else
+#endif
+    {
+        return Arch::x86_64;
+    }
+}
 
 Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picLevel, MCModel code_model,
                bool printTarget)
@@ -746,9 +800,15 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         case GPU_PVC:
             m_ispc_target = ISPCTarget::xehpc_x16;
             break;
-        case GPU_MTL_M:
-        case GPU_MTL_P:
+        case GPU_MTL_U:
+        case GPU_MTL_H:
             m_ispc_target = ISPCTarget::xelpg_x16;
+            break;
+        case GPU_BMG_G21:
+            m_ispc_target = ISPCTarget::xe2hpg_x16;
+            break;
+        case GPU_LNL_M:
+            m_ispc_target = ISPCTarget::xe2lpg_x16;
             break;
 #endif
 
@@ -756,20 +816,24 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
             m_ispc_target = ISPCTarget::avx512knl_x16;
             break;
 
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
         case CPU_SPR:
-#endif
+        case CPU_GNR:
+            m_ispc_target = ISPCTarget::avx512spr_x16;
+            break;
         case CPU_TGL:
         case CPU_ICX:
         case CPU_ICL:
         case CPU_SKX:
             m_ispc_target = ISPCTarget::avx512skx_x16;
             break;
-
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
-        case CPU_MTL:
-#endif
         case CPU_ADL:
+        case CPU_MTL:
+#if ISPC_LLVM_VERSION >= ISPC_LLVM_18_1
+        case CPU_ARL:
+        case CPU_LNL:
+#endif
+            m_ispc_target = ISPCTarget::avx2vnni_i32x8;
+            break;
         case CPU_ZNVER3:
         case CPU_ZNVER1:
         case CPU_ZNVER2:
@@ -778,7 +842,6 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         case CPU_Haswell:
             m_ispc_target = ISPCTarget::avx2_i32x8;
             break;
-
         case CPU_IvyBridge:
         case CPU_SandyBridge:
             m_ispc_target = ISPCTarget::avx1_i32x8;
@@ -814,21 +877,7 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
     }
 
     if (arch == Arch::none) {
-#ifdef ISPC_ARM_ENABLED
-        if (ISPCTargetIsNeon(m_ispc_target)) {
-#if defined(__arm__)
-            arch = Arch::arm;
-#else
-            arch = Arch::aarch64;
-#endif
-        } else
-#endif
-#if ISPC_XE_ENABLED
-            if (ISPCTargetIsGen(m_ispc_target)) {
-            arch = Arch::xe64;
-        } else
-#endif
-            arch = Arch::x86_64;
+        arch = lGetArchFromTarget(m_ispc_target);
     }
 
     bool error = false;
@@ -1216,7 +1265,6 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         this->m_hasDotProductVNNI = (m_ispc_target == ISPCTarget::avx512icl_x32) ? true : false;
         CPUfromISA = (m_ispc_target == ISPCTarget::avx512icl_x32) ? CPU_ICL : CPU_SKX;
         break;
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
     case ISPCTarget::avx512spr_x4:
         this->m_isa = Target::SPR_AVX512;
         this->m_nativeVectorWidth = 16;
@@ -1328,15 +1376,6 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         this->m_hasDotProductVNNI = true;
         CPUfromISA = CPU_SPR;
         break;
-#else
-    case ISPCTarget::avx512spr_x4:
-    case ISPCTarget::avx512spr_x8:
-    case ISPCTarget::avx512spr_x16:
-    case ISPCTarget::avx512spr_x32:
-    case ISPCTarget::avx512spr_x64:
-        unsupported_target = true;
-        break;
-#endif
 #ifdef ISPC_ARM_ENABLED
     case ISPCTarget::neon_i8x16:
         this->m_isa = Target::NEON;
@@ -1564,7 +1603,7 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         this->m_hasTranscendentals = true;
         this->m_hasTrigonometry = true;
         this->m_hasGather = this->m_hasScatter = true;
-        CPUfromISA = GPU_MTL_P;
+        CPUfromISA = GPU_MTL_H;
         break;
     case ISPCTarget::xelpg_x16:
         this->m_isa = Target::XELPG;
@@ -1580,7 +1619,71 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         this->m_hasTranscendentals = true;
         this->m_hasTrigonometry = true;
         this->m_hasGather = this->m_hasScatter = true;
-        CPUfromISA = GPU_MTL_P;
+        CPUfromISA = GPU_MTL_H;
+        break;
+    case ISPCTarget::xe2hpg_x16:
+        this->m_isa = Target::XE2HPG;
+        this->m_nativeVectorWidth = 16;
+        this->m_nativeVectorAlignment = 64;
+        this->m_vectorWidth = 16;
+        this->m_dataTypeWidth = 32;
+        this->m_hasHalfConverts = true;
+        this->m_hasHalfFullSupport = true;
+        this->m_maskingIsFree = true;
+        this->m_maskBitCount = 1;
+        this->m_hasSaturatingArithmetic = true;
+        this->m_hasTranscendentals = true;
+        this->m_hasTrigonometry = true;
+        this->m_hasGather = this->m_hasScatter = true;
+        CPUfromISA = GPU_BMG_G21;
+        break;
+    case ISPCTarget::xe2hpg_x32:
+        this->m_isa = Target::XE2HPG;
+        this->m_nativeVectorWidth = 32;
+        this->m_nativeVectorAlignment = 64;
+        this->m_vectorWidth = 32;
+        this->m_dataTypeWidth = 32;
+        this->m_hasHalfConverts = true;
+        this->m_hasHalfFullSupport = true;
+        this->m_maskingIsFree = true;
+        this->m_maskBitCount = 1;
+        this->m_hasSaturatingArithmetic = true;
+        this->m_hasTranscendentals = true;
+        this->m_hasTrigonometry = true;
+        this->m_hasGather = this->m_hasScatter = true;
+        CPUfromISA = GPU_BMG_G21;
+        break;
+    case ISPCTarget::xe2lpg_x16:
+        this->m_isa = Target::XE2LPG;
+        this->m_nativeVectorWidth = 16;
+        this->m_nativeVectorAlignment = 64;
+        this->m_vectorWidth = 16;
+        this->m_dataTypeWidth = 32;
+        this->m_hasHalfConverts = true;
+        this->m_hasHalfFullSupport = true;
+        this->m_maskingIsFree = true;
+        this->m_maskBitCount = 1;
+        this->m_hasSaturatingArithmetic = true;
+        this->m_hasTranscendentals = true;
+        this->m_hasTrigonometry = true;
+        this->m_hasGather = this->m_hasScatter = true;
+        CPUfromISA = GPU_LNL_M;
+        break;
+    case ISPCTarget::xe2lpg_x32:
+        this->m_isa = Target::XE2LPG;
+        this->m_nativeVectorWidth = 32;
+        this->m_nativeVectorAlignment = 64;
+        this->m_vectorWidth = 32;
+        this->m_dataTypeWidth = 32;
+        this->m_hasHalfConverts = true;
+        this->m_hasHalfFullSupport = true;
+        this->m_maskingIsFree = true;
+        this->m_maskBitCount = 1;
+        this->m_hasSaturatingArithmetic = true;
+        this->m_hasTranscendentals = true;
+        this->m_hasTrigonometry = true;
+        this->m_hasGather = this->m_hasScatter = true;
+        CPUfromISA = GPU_LNL_M;
         break;
 #else
     case ISPCTarget::gen9_x8:
@@ -1593,6 +1696,10 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
     case ISPCTarget::xehpc_x32:
     case ISPCTarget::xelpg_x8:
     case ISPCTarget::xelpg_x16:
+    case ISPCTarget::xe2hpg_x16:
+    case ISPCTarget::xe2hpg_x32:
+    case ISPCTarget::xe2lpg_x16:
+    case ISPCTarget::xe2lpg_x32:
         unsupported_target = true;
         break;
 #endif
@@ -1686,13 +1793,8 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
             return;
         }
 
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_16_0
         std::optional<llvm::Reloc::Model> relocModel;
         std::optional<llvm::CodeModel::Model> mcModel;
-#else
-        llvm::Optional<llvm::Reloc::Model> relocModel;
-        llvm::Optional<llvm::CodeModel::Model> mcModel;
-#endif
 
         if (m_picLevel == PICLevel::SmallPIC || m_picLevel == PICLevel::BigPIC) {
             relocModel = llvm::Reloc::PIC_;
@@ -1714,7 +1816,12 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
             if (g->target_os == TargetOS::custom_linux) {
                 this->m_funcAttributes.push_back(std::make_pair("target-features", "+crypto,+fp-armv8,+neon,+sha2"));
             } else {
-                this->m_funcAttributes.push_back(std::make_pair("target-features", "+neon,+fp16"));
+                if (CPUID != CPU_CortexA9 && CPUID != CPU_CortexA15) {
+                    // fp-armv8 is supported starting cortex-a35
+                    this->m_funcAttributes.push_back(std::make_pair("target-features", "+neon,+fp16,+fp-armv8"));
+                } else {
+                    this->m_funcAttributes.push_back(std::make_pair("target-features", "+neon,+fp16"));
+                }
             }
             featuresString = "+neon,+fp16";
         } else if (arch == Arch::aarch64) {
@@ -1729,11 +1836,17 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
 #endif
 
         // Support 'i64' and 'double' types in cm
-        if (isXeTarget())
+        if (isXeTarget()) {
             featuresString += "+longlong";
+        }
 
-        if (g->opt.disableFMA == false)
+        if (g->opt.disableFMA == false) {
             options.AllowFPOpFusion = llvm::FPOpFusion::Fast;
+        }
+
+        if (g->functionSections) {
+            options.FunctionSections = true;
+        }
 
         // For Xe target we do not need to create target/targetMachine
         if (!isXeTarget()) {
@@ -1767,13 +1880,15 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         // Initialize TargetData/DataLayout in 3 steps.
         // 1. Get default data layout first
         std::string dl_string;
-        if (m_targetMachine != nullptr)
+        if (m_targetMachine != nullptr) {
             dl_string = m_targetMachine->createDataLayout().getStringRepresentation();
-        if (isXeTarget())
+        }
+        if (isXeTarget()) {
             dl_string = m_arch == Arch::xe64 ? "e-p:64:64-i64:64-v16:16-v24:32-v32:32-v48:64-v96:128-v192:256-v256:"
                                                "256-v512:512-v1024:1024-n8:16:32:64"
                                              : "e-p:32:32-i64:64-v16:16-v24:32-v32:32-v48:64-v96:128-v192:256-v256:"
                                                "256-v512:512-v1024:1024-n8:16:32:64";
+        }
 
         // 2. Finally set member data
         m_dataLayout = new llvm::DataLayout(dl_string);
@@ -1784,17 +1899,15 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
         this->m_is32Bit = (getDataLayout()->getPointerSize() == 4);
 
         // TO-DO : Revisit addition of "target-features" and "target-cpu" for ARM support.
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
         llvm::AttrBuilder *fattrBuilder = new llvm::AttrBuilder(*g->ctx);
-#else
-        llvm::AttrBuilder *fattrBuilder = new llvm::AttrBuilder();
-#endif
 #ifdef ISPC_ARM_ENABLED
-        if (m_isa == Target::NEON)
+        if (m_isa == Target::NEON) {
             fattrBuilder->addAttribute("target-cpu", this->m_cpu);
+        }
 #endif
-        for (auto const &f_attr : m_funcAttributes)
+        for (auto const &f_attr : m_funcAttributes) {
             fattrBuilder->addAttribute(f_attr.first, f_attr.second);
+        }
         this->m_tf_attributes = fattrBuilder;
 
         Assert(this->m_vectorWidth <= ISPC_MAX_NVEC);
@@ -1804,13 +1917,14 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
 
     if (printTarget) {
         if (!isXeTarget()) {
-            printf("Target Triple: %s\n", m_targetMachine->getTargetTriple().str().c_str());
-            printf("Target CPU: %s\n", m_targetMachine->getTargetCPU().str().c_str());
-            printf("Target Feature String: %s\n", m_targetMachine->getTargetFeatureString().str().c_str());
+            if (m_targetMachine) {
+                lPrintTargetInfo("CPU", m_targetMachine->getTargetTriple().str(), m_targetMachine->getTargetCPU().str(),
+                                 m_targetMachine->getTargetFeatureString().str());
+            } else {
+                lPrintTargetInfo("CPU", "null", "null", "null");
+            }
         } else {
-            printf("Target Triple: %s\n", this->GetTripleString().c_str());
-            printf("Target GPU: %s\n", this->getCPU().c_str());
-            printf("Target Feature String: %s\n", featuresString.c_str());
+            lPrintTargetInfo("GPU", this->GetTripleString(), this->getCPU(), featuresString);
         }
     }
 
@@ -1818,12 +1932,15 @@ Target::Target(Arch arch, const char *cpu, ISPCTarget ispc_target, PICLevel picL
 }
 
 Target::~Target() {
-    if (m_dataLayout)
+    if (m_dataLayout) {
         delete m_dataLayout;
-    if (m_tf_attributes)
+    }
+    if (m_tf_attributes) {
         delete m_tf_attributes;
-    if (m_targetMachine)
+    }
+    if (m_targetMachine) {
         delete m_targetMachine;
+    }
 }
 
 bool Target::checkIntrinsticSupport(llvm::StringRef name, SourcePos pos) {
@@ -2081,6 +2198,10 @@ const char *Target::ISAToString(ISA isa) {
         return "xehpc";
     case Target::XELPG:
         return "xelpg";
+    case Target::XE2HPG:
+        return "xe2hpg";
+    case Target::XE2LPG:
+        return "xe2lpg";
 #endif
     default:
         FATAL("Unhandled target in ISAToString()");
@@ -2114,6 +2235,8 @@ const char *Target::ISAToTargetString(ISA isa) {
         return "xehpc-x16";
     case Target::XELPG:
         return "xelpg-x16";
+    case Target::XE2HPG:
+        return "xe2hpg-x16";
 #endif
     case Target::SSE2:
         return "sse2-i32x4";
@@ -2143,12 +2266,21 @@ const char *Target::ISAToTargetString(ISA isa) {
 
 const char *Target::GetISATargetString() const { return ISAToTargetString(m_isa); }
 
+std::string Target::GetTargetSuffix() {
+    if (g->isMultiTargetCompilation) {
+        return std::string("_") + GetISAString();
+    } else {
+        return "";
+    }
+}
+
 llvm::Value *Target::SizeOf(llvm::Type *type, llvm::BasicBlock *insertAtEnd) {
     uint64_t byteSize = getDataLayout()->getTypeStoreSize(type);
-    if (m_is32Bit || g->opt.force32BitAddressing)
+    if (m_is32Bit || g->opt.force32BitAddressing) {
         return LLVMInt32((int32_t)byteSize);
-    else
+    } else {
         return LLVMInt64(byteSize);
+    }
 }
 
 llvm::Value *Target::StructOffset(llvm::Type *type, int element, llvm::BasicBlock *insertAtEnd) {
@@ -2162,21 +2294,18 @@ llvm::Value *Target::StructOffset(llvm::Type *type, int element, llvm::BasicBloc
     Assert(sl != nullptr);
 
     uint64_t offset = sl->getElementOffset(element);
-    if (m_is32Bit || g->opt.force32BitAddressing)
+    if (m_is32Bit || g->opt.force32BitAddressing) {
         return LLVMInt32((int32_t)offset);
-    else
+    } else {
         return LLVMInt64(offset);
+    }
 }
 
 void Target::markFuncNameWithRegCallPrefix(std::string &funcName) const { funcName = "__regcall3__" + funcName; }
 
 void Target::markFuncWithTargetAttr(llvm::Function *func) {
     if (m_tf_attributes) {
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_14_0
         func->addFnAttrs(*m_tf_attributes);
-#else
-        func->addAttributes(llvm::AttributeList::FunctionIndex, *m_tf_attributes);
-#endif
     }
 }
 
@@ -2254,9 +2383,13 @@ Target::XePlatform Target::getXePlatform() const {
         return XePlatform::xe_hpg;
     case GPU_PVC:
         return XePlatform::xe_hpc;
-    case GPU_MTL_M:
-    case GPU_MTL_P:
+    case GPU_MTL_U:
+    case GPU_MTL_H:
         return XePlatform::xe_lpg;
+    case GPU_BMG_G21:
+        return XePlatform::xe2_hpg;
+    case GPU_LNL_M:
+        return XePlatform::xe2_lpg;
     default:
         return XePlatform::gen9;
     }
@@ -2272,6 +2405,8 @@ uint32_t Target::getXeGrfSize() const {
     case XePlatform::xe_lpg:
         return 32;
     case XePlatform::xe_hpc:
+    case XePlatform::xe2_hpg:
+    case XePlatform::xe2_lpg:
         return 64;
     default:
         return 32;
@@ -2338,12 +2473,15 @@ Globals::Globals() {
     includeStdlib = true;
     runCPP = true;
     onlyCPP = false;
+    functionSections = false;
     ignoreCPPErrors = false;
     debugPrint = false;
     debugPM = false;
     debugPMTimeTrace = false;
     astDump = Globals::ASTDumpKind::None;
     dumpFile = false;
+    genStdlib = false;
+    isSlimBinary = false;
     printTarget = false;
     NoOmitFramePointer = false;
     debugIR = -1;
@@ -2359,9 +2497,7 @@ Globals::Globals() {
     generateDebuggingSymbols = false;
     debugInfoType = Globals::DebugInfoType::None;
     generateDWARFVersion = 3;
-    enableFuzzTest = false;
     enableLLVMIntrinsics = false;
-    fuzzTestSeed = -1;
     mangleFunctionsWithTarget = false;
     isMultiTargetCompilation = false;
     errorLimit = -1;
@@ -2374,20 +2510,9 @@ Globals::Globals() {
 
 // Opaque pointers mode is supported starting from LLVM 14,
 // became default in LLVM 15
-#ifdef ISPC_OPAQUE_PTR_MODE
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_15_0
-// Do nothing, opaque pointers mode is default
-#elif ISPC_LLVM_VERSION == ISPC_LLVM_14_0
-    // Explicitly enable opaque pointers mode for LLVM 14.0
-    ctx->setOpaquePointers(true);
-#else
-    FATAL("Opaque pointers mode is not supported with this LLVM version!");
-#endif
-#else
-#if ISPC_LLVM_VERSION >= ISPC_LLVM_15_0
+#ifndef ISPC_OPAQUE_PTR_MODE
     // Explicitly disable opaque pointers starting LLVM 15.0
     ctx->setOpaquePointers(false);
-#endif
 #endif
 
 #ifdef ISPC_XE_ENABLED
@@ -2397,8 +2522,9 @@ Globals::Globals() {
 #ifdef ISPC_HOST_IS_WINDOWS
     _getcwd(currentDirectory, sizeof(currentDirectory));
 #else
-    if (getcwd(currentDirectory, sizeof(currentDirectory)) == nullptr)
+    if (getcwd(currentDirectory, sizeof(currentDirectory)) == nullptr) {
         FATAL("Current directory path is too long!");
+    }
 #endif
     forceAlignment = -1;
     dllExport = false;
@@ -2423,10 +2549,11 @@ Globals::Globals() {
 SourcePos::SourcePos(const char *n, int fl, int fc, int ll, int lc) {
     name = n;
     if (name == nullptr) {
-        if (m != nullptr)
+        if (m != nullptr) {
             name = m->module->getModuleIdentifier().c_str();
-        else
+        } else {
             name = "(unknown)";
+        }
     }
     first_line = fl;
     first_column = fc;
@@ -2458,8 +2585,9 @@ bool SourcePos::operator==(const SourcePos &p2) const {
 }
 
 SourcePos ispc::Union(const SourcePos &p1, const SourcePos &p2) {
-    if (strcmp(p1.name, p2.name) != 0)
+    if (strcmp(p1.name, p2.name) != 0) {
         return p1;
+    }
 
     SourcePos ret;
     ret.name = p1.name;

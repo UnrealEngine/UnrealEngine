@@ -127,7 +127,23 @@ class Type : public Traceable {
     bool IsNumericType() const { return IsFloatType() || IsIntType(); }
 
     /** Returns true if the type is any kind of dependent type. */
-    bool IsDependentType() const;
+    bool IsDependent() const;
+
+    /** This function checks whether the size of the collection (e.g., an array or vector)
+        is influenced by a template parameter, indicating that the count may vary based
+        on the specific instantiation of the template. If the count is fixed and known
+        at compile time, this function will return false.
+        Returns true if the element count is dependent on a template parameter;
+   */
+    bool IsCountDependent() const;
+
+    /** This function determines whether the type's definition relies on a template
+        type parameter, indicating that the type may vary based on the specific
+        instantiation of the template. If the type does not depend on
+        template parameters, this function will return false.
+        Returns true if the type is type dependent (based on template type parameter).
+    */
+    bool IsTypeDependent() const;
 
     /** Returns the variability of the type. */
     virtual Variability GetVariability() const = 0;
@@ -512,6 +528,7 @@ class PointerType : public Type {
 
     bool IsSlice() const { return isSlice; }
     bool IsFrozenSlice() const { return isFrozen; }
+    AddressSpace GetAddressSpace() const { return addrSpace; }
     const PointerType *GetAsSlice() const;
     const PointerType *GetAsNonSlice() const;
     const PointerType *GetAsFrozenSlice() const;
@@ -574,6 +591,15 @@ class CollectionType : public Type {
  */
 class SequentialType : public CollectionType {
   public:
+    /** Number of elements in the vector/array or a symbol representing it */
+    struct ElementCount {
+        int fixedCount;
+        Symbol *symbolCount;
+        ElementCount(int count) : fixedCount(count), symbolCount(nullptr) {}
+        ElementCount(Symbol *sym) : fixedCount(0), symbolCount(sym) {}
+        ElementCount(int count, Symbol *sym) : fixedCount(count), symbolCount(sym) {}
+    };
+
     /** Returns the Type of the elements that the sequence stores; for
         SequentialTypes, all elements have the same type . */
     virtual const Type *GetElementType() const = 0;
@@ -585,8 +611,14 @@ class SequentialType : public CollectionType {
      */
     const Type *GetElementType(int index) const;
 
+    /* Returns true if the number of elements in the collection is dependent on a template parameter. */
+    virtual bool IsCountDependent() const = 0;
+
   protected:
     SequentialType(TypeId id) : CollectionType(id) {}
+
+    /** Resolves the total number of elements in the collection in template instantiation. */
+    virtual int ResolveElementCount(TemplateInstantiation &templInst) const = 0;
 };
 
 /** @brief One-dimensional array type.
@@ -610,6 +642,22 @@ class ArrayType : public SequentialType {
                             example).
      */
     ArrayType(const Type *elementType, int numElements);
+    /** An ArrayType can be created with a symbolic number of elements.
+        This constructor initializes an ArrayType with a specified element type
+        and a symbolic representation of the number of elements. It is used when
+        the size of the array is determined through template non-type parameters.
+
+        @param elementType The type of the elements stored in the array.
+        @param num A pointer to a Symbol representing the number of elements.
+     */
+    ArrayType(const Type *elementType, Symbol *num);
+    /** This constructor initializes an ArrayType using an ElementCount structure,
+        which can represent either a fixed count or a symbolic count of elements.
+
+        @param elementType The type of the elements stored in the array.
+        @param elCount An ElementCount structure representing the number of elements.
+    */
+    ArrayType(const Type *elementType, ElementCount elCount);
 
     Variability GetVariability() const;
 
@@ -619,6 +667,8 @@ class ArrayType : public SequentialType {
     bool IsUnsignedType() const;
     bool IsSignedType() const;
     bool IsConstType() const;
+    /* Returns true if the number of elements in the array is dependent on a template parameter. */
+    virtual bool IsCountDependent() const { return elementCount.symbolCount != nullptr; }
 
     const Type *GetBaseType() const;
     const ArrayType *GetAsVaryingType() const;
@@ -646,7 +696,12 @@ class ArrayType : public SequentialType {
 
     int GetElementCount() const;
     const Type *GetElementType() const;
-
+    /* Checks if the array is unsized.
+       An array is considered unsized if its size is not explicitly set
+       as compile-time constant i.e. `fixedCount` is 0 and `symbolCount`
+       is nullptr. Unsized arrays are typically used as functions parameters.
+    */
+    bool IsUnsized() const;
     /** Returns a new array of the same child type, but with the given
         length. */
     virtual ArrayType *GetSizedArray(int length) const;
@@ -663,7 +718,9 @@ class ArrayType : public SequentialType {
     /** Type of the elements of the array. */
     const Type *const child;
     /** Number of elements in the array. */
-    const int numElements;
+    ElementCount elementCount;
+    /** Resolves the total number of elements in the array in template instantiation. */
+    virtual int ResolveElementCount(TemplateInstantiation &templInst) const;
 };
 
 /** @brief A (short) vector of atomic types.
@@ -679,7 +736,9 @@ class ArrayType : public SequentialType {
  */
 class VectorType : public SequentialType {
   public:
-    VectorType(const AtomicType *base, int size);
+    VectorType(const Type *base, int size);
+    VectorType(const Type *base, Symbol *num);
+    VectorType(const Type *base, ElementCount elCount);
 
     Variability GetVariability() const;
 
@@ -689,6 +748,8 @@ class VectorType : public SequentialType {
     bool IsUnsignedType() const;
     bool IsSignedType() const;
     bool IsConstType() const;
+    /* Returns true if the number of elements in the vector is dependent on a template parameter. */
+    virtual bool IsCountDependent() const { return elementCount.symbolCount != nullptr; }
 
     const Type *GetBaseType() const;
     const VectorType *GetAsVaryingType() const;
@@ -713,13 +774,16 @@ class VectorType : public SequentialType {
     llvm::DIType *GetDIType(llvm::DIScope *scope) const;
 
     int GetElementCount() const;
-    const AtomicType *GetElementType() const;
+
+    const Type *GetElementType() const;
 
   private:
     /** Base type that the vector holds elements of */
-    const AtomicType *const base;
+    const Type *const base;
     /** Number of elements in the vector */
-    const int numElements;
+    ElementCount elementCount;
+    /** Resolves the total number of elements in the vector in template instantiation. */
+    virtual int ResolveElementCount(TemplateInstantiation &templInst) const;
 
   public:
     /** Returns the number of elements stored in memory for the vector.
@@ -745,6 +809,7 @@ class StructType : public CollectionType {
     bool IsSignedType() const;
     bool IsConstType() const;
     bool IsDefined() const;
+    bool IsAnonymousType() const;
 
     const Type *GetBaseType() const;
     const StructType *GetAsVaryingType() const;
@@ -756,6 +821,8 @@ class StructType : public CollectionType {
 
     const StructType *GetAsConstType() const;
     const StructType *GetAsNonConstType() const;
+
+    const StructType *GetAsNamed(const std::string &name) const;
 
     std::string GetString() const;
     std::string Mangle() const;
@@ -882,6 +949,7 @@ class ReferenceType : public Type {
     bool IsUnsignedType() const;
     bool IsSignedType() const;
     bool IsConstType() const;
+    AddressSpace GetAddressSpace() const { return addrSpace; }
 
     const Type *GetBaseType() const;
     const Type *GetReferenceTarget() const;
@@ -926,8 +994,9 @@ class FunctionType : public Type {
     FunctionType(const Type *returnType, const llvm::SmallVector<const Type *, 8> &argTypes, SourcePos pos);
     FunctionType(const Type *returnType, const llvm::SmallVector<const Type *, 8> &argTypes,
                  const llvm::SmallVector<std::string, 8> &argNames, const llvm::SmallVector<Expr *, 8> &argDefaults,
-                 const llvm::SmallVector<SourcePos, 8> &argPos, bool isTask, bool isExported, bool isExternC,
-                 bool isExternSYCL, bool isUnmasked, bool isVectorCall, bool isRegCall);
+                 const llvm::SmallVector<SourcePos, 8> &argPos, bool isTask, bool isExported, bool isExternalOnly,
+                 bool isExternC, bool isExternSYCL, bool isUnmasked, bool isUnmangled, bool isVectorCall,
+                 bool isRegCall, bool isCdecl, SourcePos p);
     // Structure holding the mangling suffix and prefix for function
     struct FunctionMangledName {
         std::string prefix;
@@ -958,6 +1027,7 @@ class FunctionType : public Type {
 
     const Type *GetAsUnmaskedType() const;
     const Type *GetAsNonUnmaskedType() const;
+    const Type *GetWithReturnType(const Type *t) const;
 
     std::string GetString() const;
     std::string Mangle() const;
@@ -988,11 +1058,18 @@ class FunctionType : public Type {
         present, removed from the return function signature. */
     llvm::FunctionType *LLVMFunctionType(llvm::LLVMContext *ctx, bool disableMask = false) const;
 
+    /** This method creates LLVM Function that corresponds to this function type with provided name.
+        The \c disableMask parameter indicates whether the llvm::FunctionType should have the trailing mask parameter,
+       if present, removed from the return function signature. */
+    llvm::Function *CreateLLVMFunction(const std::string &name, llvm::LLVMContext *ctx, bool disableMask = false) const;
+
     /* This method returns appropriate llvm::CallingConv for the function*/
     unsigned int GetCallingConv() const;
 
     /* Get string representation of calling convention */
     const std::string GetNameForCallConv() const;
+
+    const SourcePos &GetSourcePos() const { return pos; };
 
     int GetNumParameters() const { return (int)paramTypes.size(); }
     const Type *GetParameterType(int i) const;
@@ -1008,6 +1085,11 @@ class FunctionType : public Type {
         source program. */
     const bool isExported;
 
+    /** This value signals compiler to omit generation of ISPC function copy
+        for function with export qualifier, i.e., ISPC generates only the
+        external function for calling from C/C++ */
+    const bool isExternalOnly;
+
     /** This value is true if the function was declared as an 'extern "C"'
         function in the source program. */
     const bool isExternC;
@@ -1021,11 +1103,18 @@ class FunctionType : public Type {
         mask). */
     const bool isUnmasked;
 
+    const bool isUnmangled;
+
     /** Indicates whether the function has __vectorcall attribute. */
     const bool isVectorCall;
 
     /** Indicates whether the function has __regcall attribute. */
     const bool isRegCall;
+
+    /** Indicates whether the function has __cdecl attribute (default C calling
+        convention). It is useful when --vectorcall is provided globally to not
+        call some function with vectorcall. */
+    const bool isCdecl;
 
     /** Indicates whether this function has been declared to be safe to run
         with an all-off mask. */
@@ -1054,6 +1143,8 @@ class FunctionType : public Type {
     const llvm::SmallVector<SourcePos, 8> paramPositions;
 
     mutable const FunctionType *asMaskedType, *asUnmaskedType;
+
+    const SourcePos pos;
 };
 
 /* Efficient dynamic casting of Types.  First, we specify a default

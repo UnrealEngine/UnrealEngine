@@ -12,8 +12,13 @@
 #pragma once
 
 #include "ast.h"
+#include "decl.h"
 #include "ispc.h"
 
+#include <algorithm>
+#include <string>
+
+#include <clang/Frontend/FrontendOptions.h>
 #include <llvm/IR/DebugInfo.h>
 
 #include <llvm/Support/TimeProfiler.h>
@@ -60,16 +65,13 @@ class Module {
     /** Add a named type definition to the module. */
     void AddTypeDef(const std::string &name, const Type *type, SourcePos pos);
 
-    /** Add a new global variable corresponding to the given Symbol to the
-        module.  If non-nullptr, initExpr gives the initiailizer expression
-        for the global's inital value. */
-    void AddGlobalVariable(const std::string &name, const Type *type, Expr *initExpr, bool isConst,
-                           StorageClass storageClass, SourcePos pos);
+    /** Add a new global variable corresponding to the decl. */
+    void AddGlobalVariable(Declarator *decl, bool isConst);
 
     /** Add a declaration of the function defined by the given function
         symbol to the module. */
-    void AddFunctionDeclaration(const std::string &name, const FunctionType *ftype, StorageClass sc, bool isInline,
-                                bool isNoInline, bool isVectorCall, bool isRegCall, SourcePos pos);
+    void AddFunctionDeclaration(const std::string &name, const FunctionType *ftype, StorageClass sc, Declarator *decl,
+                                bool isInline, bool isNoInline, bool isVectorCall, bool isRegCall, SourcePos pos);
 
     /** Adds the function described by the declaration information and the
         provided statements to the module. */
@@ -115,7 +117,7 @@ class Module {
     /** After a source file has been compiled, output can be generated in a
         number of different formats. */
     enum OutputType {
-        Asm,         /** Generate text assembly language output */
+        Asm = 0,     /** Generate text assembly language output */
         Bitcode,     /** Generate LLVM IR bitcode output */
         BitcodeText, /** Generate LLVM IR Text output */
         Object,      /** Generate a native object file */
@@ -130,6 +132,26 @@ class Module {
         ZEBIN, /** generate L0 binary file */
         SPIRV, /** generate spir-v file */
 #endif
+    };
+
+    // Define a mapping from OutputType to expected suffixes and file type descriptions
+    struct OutputTypeInfo {
+        const char *fileType;
+        std::vector<std::string> validSuffixes;
+
+        // Check if the provided suffix is valid for this fileType by
+        // case-insensitive comparison with valid suffixes that are stored in
+        // validSuffixes vector
+        bool isSuffixValid(const std::string &suffix) const {
+            // dependency suffixes are empty
+            if (validSuffixes.empty()) {
+                return true;
+            }
+            return std::find_if(validSuffixes.begin(), validSuffixes.end(), [&suffix](const std::string &valid) {
+                       return std::equal(suffix.begin(), suffix.end(), valid.begin(), valid.end(),
+                                         [](char a, char b) { return std::tolower(a) == std::tolower(b); });
+                   }) != validSuffixes.end();
+        }
     };
 
     class OutputFlags {
@@ -272,9 +294,18 @@ class Module {
     static bool writeZEBin(llvm::Module *module, const char *outFileName);
 #endif
 
+    int preprocessAndParse();
+    int parse();
+
     /** Run the preprocessor on the given file, writing to the output stream.
         Returns the number of diagnostic errors encountered. */
-    int execPreprocessor(const char *infilename, llvm::raw_string_ostream *ostream) const;
+    int execPreprocessor(const char *filename, llvm::raw_string_ostream *ostream) const;
+
+    /** Helper function to initialize the internal CPP buffer. **/
+    void initCPPBuffer();
+
+    /** Helper function to parse internal CPP buffer. **/
+    void parseCPPBuffer();
 
     /** Helper function to clean internal CPP buffer. **/
     void clearCPPBuffer();
