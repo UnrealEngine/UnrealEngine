@@ -23,19 +23,71 @@ FIOSTargetPlatformSettings::FIOSTargetPlatformSettings(bool bInIsTVOS, bool bInI
 	: TTargetPlatformSettingsBase(nullptr, bInIsVisionOS ? TEXT("VisionOS") : nullptr)
 	, bIsTVOS(bInIsTVOS)
 	, bIsVisionOS(bInIsVisionOS)
-	, MobileShadingPath(0)
-	, bDistanceField(false)
-	, bMobileForwardEnableClusteredReflections(false)
 {
 #if WITH_ENGINE
 	TextureLODSettings = nullptr; // TextureLODSettings are registered by the device profile.
 	StaticMeshLODSettings.Initialize(this);
-	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.DistanceFields"), bDistanceField, GEngineIni);
-	GetConfigSystem()->GetInt(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.ShadingPath"), MobileShadingPath, GEngineIni);
-	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.Forward.EnableClusteredReflections"), bMobileForwardEnableClusteredReflections, GEngineIni);
 #endif // #if WITH_ENGINE
 }
 
+// Using GetConfigSystem instead of GetPlatformValueVariable here because RenderUtils calls this too early.
+bool FIOSTargetPlatformSettings::GetIsDistanceField() const
+{
+	static TOptional<bool> bDistanceField;
+	if (!bDistanceField.IsSet())
+	{
+		bDistanceField = false;
+#if WITH_ENGINE
+		static IConsoleVariable* CvarDistanceFields = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFields"));
+		if (CvarDistanceFields != nullptr)
+		{
+			bDistanceField = CvarDistanceFields->GetInt() != 0;
+		}
+
+		GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.DistanceFields"), bDistanceField.GetValue(), GEngineIni);
+#endif
+	}
+	return bDistanceField.GetValue();
+}
+
+int32 FIOSTargetPlatformSettings::GetMobileShadingPath() const
+{
+	static TOptional<int32> MobileShadingPath;
+	if (!MobileShadingPath.IsSet())
+	{
+		MobileShadingPath = 0;
+#if WITH_ENGINE
+		static IConsoleVariable* CvarShadingPath = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.ShadingPath"));
+		if (CvarShadingPath != nullptr)
+		{
+			MobileShadingPath = CvarShadingPath->GetPlatformValueVariable(*IniPlatformName())->GetInt();
+		}
+#endif
+	}
+	return MobileShadingPath.GetValue();
+}
+
+bool FIOSTargetPlatformSettings::GetIsMobileForwardEnableClusteredReflections() const
+{
+	static TOptional<bool> bMobileForwardEnableClusteredReflections;
+	if (!bMobileForwardEnableClusteredReflections.IsSet())
+	{
+		bMobileForwardEnableClusteredReflections = false;
+#if WITH_ENGINE
+		static IConsoleVariable* CvarFwdEnableClusteredReflections = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.Forward.EnableClusteredReflections"));
+		if (CvarFwdEnableClusteredReflections != nullptr)
+		{
+			bMobileForwardEnableClusteredReflections = CvarFwdEnableClusteredReflections->GetPlatformValueVariable(*IniPlatformName())->GetInt() != 0;
+		}
+#endif
+	}
+	return bMobileForwardEnableClusteredReflections.GetValue();
+}
+
+bool FIOSTargetPlatformSettings::UsesDistanceFields() const
+{
+	return GetIsDistanceField();
+}
 
 FIOSTargetPlatformSettings::~FIOSTargetPlatformSettings()
 {
@@ -156,9 +208,9 @@ void FIOSTargetPlatformSettings::GetAllTargetedShaderFormats( TArray<FName>& Out
 
 void FIOSTargetPlatformSettings::GetReflectionCaptureFormats( TArray<FName>& OutFormats ) const
 {
-	const bool bMobileDeferredShading = (MobileShadingPath == 1);
+	const bool bMobileDeferredShading = (GetMobileShadingPath() == 1);
 
-	if (SupportsMetalMRT() || bMobileDeferredShading || bMobileForwardEnableClusteredReflections)
+	if (SupportsMetalMRT() || bMobileDeferredShading || GetIsMobileForwardEnableClusteredReflections())
 	{
 		OutFormats.Add(FName(TEXT("FullHDR")));
 	}

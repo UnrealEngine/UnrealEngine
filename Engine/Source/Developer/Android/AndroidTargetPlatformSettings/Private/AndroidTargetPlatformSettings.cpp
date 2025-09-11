@@ -9,17 +9,70 @@
 
 FAndroidTargetPlatformSettings::FAndroidTargetPlatformSettings(const TCHAR* CookFlavor, const TCHAR* OverrideIniPlatformName)
 	: TTargetPlatformSettingsBase(CookFlavor, OverrideIniPlatformName)
-	, MobileShadingPath(0)
-	, bDistanceField(false)
-	, bMobileForwardEnableClusteredReflections(false)
 {
 #if WITH_ENGINE
 	TextureLODSettings = nullptr; // These are registered by the device profile system.
 	StaticMeshLODSettings.Initialize(this);
-	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.DistanceFields"), bDistanceField, GEngineIni);
-	GetConfigSystem()->GetInt(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.ShadingPath"), MobileShadingPath, GEngineIni);
-	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.Forward.EnableClusteredReflections"), bMobileForwardEnableClusteredReflections, GEngineIni);
 #endif
+}
+
+// Using GetConfigSystem instead of GetPlatformValueVariable here because RenderUtils calls this too early.
+bool FAndroidTargetPlatformSettings::GetIsDistanceField() const
+{
+	static TOptional<bool> bDistanceField;
+	if (!bDistanceField.IsSet())
+	{
+		bDistanceField = false;
+#if WITH_ENGINE
+		static IConsoleVariable* CvarDistanceFields = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFields"));
+		if (CvarDistanceFields != nullptr)
+		{
+			bDistanceField = CvarDistanceFields->GetInt() != 0;
+		}
+		
+		GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.DistanceFields"), bDistanceField.GetValue(), GEngineIni);
+#endif
+	}
+	return bDistanceField.GetValue();
+}
+
+int32 FAndroidTargetPlatformSettings::GetMobileShadingPath() const
+{
+	static TOptional<int32> MobileShadingPath;
+	if (!MobileShadingPath.IsSet())
+	{
+		MobileShadingPath = 0;
+#if WITH_ENGINE
+		static IConsoleVariable* CvarShadingPath = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.ShadingPath"));
+		if (CvarShadingPath != nullptr)
+		{
+			MobileShadingPath = CvarShadingPath->GetPlatformValueVariable(*IniPlatformName())->GetInt();
+		}
+#endif
+	}
+	return MobileShadingPath.GetValue();
+}
+
+bool FAndroidTargetPlatformSettings::GetIsMobileForwardEnableClusteredReflections() const
+{
+	static TOptional<bool> bMobileForwardEnableClusteredReflections;
+	if (!bMobileForwardEnableClusteredReflections.IsSet())
+	{
+		bMobileForwardEnableClusteredReflections = false;
+#if WITH_ENGINE
+		static IConsoleVariable* CvarFwdEnableClusteredReflections = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.Forward.EnableClusteredReflections"));
+		if (CvarFwdEnableClusteredReflections != nullptr)
+		{
+			bMobileForwardEnableClusteredReflections = CvarFwdEnableClusteredReflections->GetPlatformValueVariable(*IniPlatformName())->GetInt() != 0;
+		}
+#endif
+	}
+	return bMobileForwardEnableClusteredReflections.GetValue();
+}
+
+bool FAndroidTargetPlatformSettings::UsesDistanceFields() const
+{
+	return GetIsDistanceField();
 }
 
 bool FAndroidTargetPlatformSettings::SupportsES31() const
@@ -92,9 +145,9 @@ bool FAndroidTargetPlatformSettings::SupportsFeature(ETargetPlatformFeatures Fea
 #if WITH_ENGINE
 void FAndroidTargetPlatformSettings::GetReflectionCaptureFormats(TArray<FName>& OutFormats) const
 {
-	const bool bMobileDeferredShading = (MobileShadingPath == 1);
+	const bool bMobileDeferredShading = (GetMobileShadingPath() == 1);
 
-	if (SupportsVulkanSM5() || bMobileDeferredShading || bMobileForwardEnableClusteredReflections)
+	if (SupportsVulkanSM5() || bMobileDeferredShading || GetIsMobileForwardEnableClusteredReflections())
 	{
 		// use Full HDR with SM5 and Mobile Deferred
 		OutFormats.Add(FName(TEXT("FullHDR")));
