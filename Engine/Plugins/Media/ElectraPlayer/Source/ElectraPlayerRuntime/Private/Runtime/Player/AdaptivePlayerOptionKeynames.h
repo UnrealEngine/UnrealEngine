@@ -21,6 +21,12 @@ namespace Electra
 	//! (FString) mime type of URL to load
 	const FName OptionKeyMimeType(TEXT("mime_type"));
 
+	//! (int64) value indicating the maximum vertical resolution to be used for any video stream.
+	const FName OptionKeyMaxVerticalResolution(TEXT("max_resoY"));
+
+	//! (int64) value indicating the maximum vertical resolution to be used for video streams of more than 30fps.
+	const FName OptionKeyMaxVerticalResolutionAbove30fps(TEXT("max_resoY_above_30fps"));
+
 	//! (int64) value indicating the bitrate to start playback with (initial start).
 	const FName OptionKeyInitialBitrate(TEXT("initial_bitrate"));
 
@@ -63,6 +69,7 @@ namespace Electra
 	const FName OptionKeyPlaylistProperties(TEXT("playlist_properties"));
 
 	const FName OptionKeyCMCDConfiguration(TEXT("cmcd_configuration"));
+
 } // namespace Electra
 
 

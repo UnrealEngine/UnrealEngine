@@ -132,6 +132,7 @@ namespace Electra
 				}
 				// Assume we parsed the scheme.
 				Scheme = MoveTemp(Component);
+				Scheme.ToLowerInline();
 				bIsFile = Scheme.Equals(URLComponents::SchemeFile);
 
 				// Does an absolute path ('/') or an authority ('//') follow?
@@ -183,13 +184,13 @@ namespace Electra
 
 	void FURL_RFC3986::SetScheme(const FString& InNewScheme)
 	{
-		Scheme = InNewScheme;
+		Scheme = InNewScheme.ToLower();
 		bIsFile = Scheme.Equals(URLComponents::SchemeFile);
 		bIsData = Scheme.Equals(URLComponents::SchemeData);
 	}
 	void FURL_RFC3986::SetHost(const FString& InNewHost)
 	{
-		Host = InNewHost;
+		Host = InNewHost.ToLower();
 	}
 	void FURL_RFC3986::SetPort(const FString& InNewPort)
 	{
@@ -607,6 +608,7 @@ namespace Electra
 					Port += *it++;
 				}
 			}
+			Host.ToLowerInline();
 		}
 		return true;
 	}

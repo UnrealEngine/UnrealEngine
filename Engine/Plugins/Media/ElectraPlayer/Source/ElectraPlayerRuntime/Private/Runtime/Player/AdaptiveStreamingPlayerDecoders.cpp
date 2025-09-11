@@ -15,8 +15,6 @@ namespace Electra
 namespace DecoderOptionKeys
 {
 static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
-static const FName MaxResolutionY(TEXT("max_resoY"));
-static const FName MaxResolutionYAbove30FPS(TEXT("max_resoY_above_30fps"));
 }
 
 // AU memory
@@ -852,15 +850,15 @@ void FAdaptiveStreamingPlayer::Deprecate_InternalInitializeDecoderLimits()
 	// compared against these limits and those that exceed the limit will not be considered for playback.
 
 	// Maximum allowed vertical resolution specified?
-	if (PlayerOptions.HaveKey(DecoderOptionKeys::MaxResolutionY))
+	if (PlayerOptions.HaveKey(OptionKeyMaxVerticalResolution))
 	{
 		PlayerConfig.H264LimitUpto30fps.MaxResolution.Height =
-		PlayerConfig.H264LimitAbove30fps.MaxResolution.Height = (int32)PlayerOptions.GetValue(DecoderOptionKeys::MaxResolutionY).GetInt64();
+		PlayerConfig.H264LimitAbove30fps.MaxResolution.Height = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolution).GetInt64();
 	}
 	// A limit in vertical resolution for streams with more than 30fps?
-	if (PlayerOptions.HaveKey(DecoderOptionKeys::MaxResolutionYAbove30FPS))
+	if (PlayerOptions.HaveKey(OptionKeyMaxVerticalResolutionAbove30fps))
 	{
-		PlayerConfig.H264LimitAbove30fps.MaxResolution.Height = (int32)PlayerOptions.GetValue(DecoderOptionKeys::MaxResolutionYAbove30FPS).GetInt64();
+		PlayerConfig.H264LimitAbove30fps.MaxResolution.Height = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolutionAbove30fps).GetInt64();
 	}
 }
 
