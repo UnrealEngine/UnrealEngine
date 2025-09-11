@@ -81,7 +81,7 @@ FControlRigEditModeToolkit::~FControlRigEditModeToolkit()
 
 void FControlRigEditModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost)
 {
-	SAssignNew(ModeTools, SControlRigEditModeTools, SharedThis(this), EditMode);
+	SAssignNew(ModeTools, SControlRigEditModeTools);
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -119,13 +119,8 @@ void FControlRigEditModeToolkit::BuildToolPalette(FName PaletteName, class FTool
 {
 	if (PaletteName == AnimationName)
 	{
-		ModeTools->CustomizeToolBarPalette(ToolBarBuilder);
+		BuildToolBar(ToolBarBuilder);
 	}
-}
-
-void FControlRigEditModeToolkit::OnToolPaletteChanged(FName PaletteName)
-{
-
 }
 
 void FControlRigEditModeToolkit::TryToggleToolkitUI(const FName InName)
@@ -279,13 +274,12 @@ void FControlRigEditModeToolkit::OnControlsChanged(TConstArrayView<TWeakObjectPt
 
 FText FControlRigEditModeToolkit::GetActiveToolDisplayName() const
 {
-	return ModeTools->GetActiveToolName();
+	return FText::FromString(TEXT("Control Rig Editing"));
 }
 
 FText FControlRigEditModeToolkit::GetActiveToolMessage() const
 {
-
-	return ModeTools->GetActiveToolMessage();
+	return FText::GetEmpty();
 }
 
 TSharedRef<SDockTab> SpawnPoseTab(const FSpawnTabArgs& Args, TWeakPtr<FControlRigEditModeToolkit> SharedToolkit)
@@ -638,6 +632,147 @@ void FControlRigEditModeToolkit::SaveLayoutState() const
 #endif
 	
 	Settings->SaveConfig();
+}
+
+void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
+{
+	//TOGGLE SELECTED RIG CONTROLS
+	InToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateLambda([this] { EditMode.SetOnlySelectRigControls(!EditMode.GetOnlySelectRigControls()); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this] { return EditMode.GetOnlySelectRigControls(); })
+		),
+		NAME_None,
+		LOCTEXT("OnlySelectControls", "Select"),
+		LOCTEXT("OnlySelectControlsTooltip", "Only Select Control Rig Controls"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.OnlySelectControls")),
+		EUserInterfaceActionType::ToggleButton
+		);
+	
+	//POSES
+	InToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::PoseTabName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::PoseTabName)
+			),
+		NAME_None,
+		LOCTEXT("Poses", "Poses"),
+		LOCTEXT("PosesTooltip", "Show Poses"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.PoseTool")),
+		EUserInterfaceActionType::ToggleButton
+	);
+	
+	// Tweens
+	InToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::TweenOverlayName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::TweenOverlayName)
+		),		
+		NAME_None,
+		LOCTEXT("Tweens", "Tweens"),
+		LOCTEXT("TweensTooltip", "Create Tweens.\n\nDefault bindings:\nU - While hidden, temporarily bring widget to your cursor\nU+LMB - While visible, indirectly move the slider\nAlt+U - Toggle visibility\nShift+U - Cycle function\nCtrl+U - Toggle Overshoot Mode"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.TweenTool")),
+		EUserInterfaceActionType::ToggleButton
+	);
+	
+	InToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::ConstrainingTabName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::ConstrainingTabName)
+		),
+		NAME_None,
+		LOCTEXT("Constrain", "Constrain"),
+		LOCTEXT("SnapperTooltip", "Tools for constraining, such as snapping, space picker, and constraints edition."),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SnapperTool")),
+		EUserInterfaceActionType::ToggleButton
+	);
+	
+	// Selection Sets
+#if SELECTION_SETS_AS_TAB
+	InToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsTabName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsTabName)
+		),
+		NAME_None,
+		LOCTEXT("SelectionSets", "Selection Sets"),
+		LOCTEXT("SelectionSetsTooltip", "Open Selection Sets"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SelectionSet")),
+		EUserInterfaceActionType::ToggleButton
+	);
+#else
+	InToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsOverlayName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsOverlayName)
+		),
+		NAME_None,
+		LOCTEXT("SelectionSets", "Selection Sets"),
+		LOCTEXT("SelectionSetsTooltip", "Open Selection Sets"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SelectionSet")),
+		EUserInterfaceActionType::ToggleButton
+	);
+#endif
+	
+	/*  leaving this around for a bit to get animator feedback on the new menu system
+	// Motion Trail
+	ToolBarBuilder.AddToolBarButton(
+		FExecuteAction::CreateRaw(this, &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::MotionTrailTabName),
+		NAME_None,
+		LOCTEXT("MotionTrails", "Trails"),
+		LOCTEXT("MotionTrailsTooltip", "Display motion trails for animated objects"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.EditableMotionTrails")),
+		EUserInterfaceActionType::Button
+	);
+	*/
+	
+	// Anim Layer
+	InToolBarBuilder.AddToolBarButton(
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::AnimLayerTabName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::AnimLayerTabName)
+		),
+		NAME_None,
+		LOCTEXT("Layers", "Layers"),
+		LOCTEXT("AnimLayersTooltip", "Display animation layers"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.AnimLayers")),
+		EUserInterfaceActionType::ToggleButton
+	);
+	//Pivot
+	/** like motion trail leaving it in around for a bi
+	ToolBarBuilder.AddToolBarButton(
+		FUIAction(
+		FExecuteAction::CreateSP(this, &SControlRigEditModeTools::ToggleEditPivotMode),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this] {
+				if (TSharedPtr<IToolkit> Toolkit = OwningToolkit.Pin())
+				{
+					if (Toolkit.IsValid())
+					{
+						const FString ActiveToolName = Toolkit->GetToolkitHost()->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);
+						if (ActiveToolName == TEXT("SequencerPivotTool"))
+						{
+							return true;
+						}
+					}
+				}
+				return false;
+			})
+		),
+		NAME_None,
+		LOCTEXT("TempPivot", "Pivot"),
+		LOCTEXT("TempPivotTooltip", "Create a temporary pivot to rotate the selected Control"),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.TemporaryPivot")),
+		EUserInterfaceActionType::ToggleButton
+		);
+		*/
 }
 
 #undef LOCTEXT_NAMESPACE
