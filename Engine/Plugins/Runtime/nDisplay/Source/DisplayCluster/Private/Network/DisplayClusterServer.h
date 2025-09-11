@@ -76,6 +76,20 @@ public:
 		return SessionClosedEvent;
 	}
 
+	// Wraps SessionOpened to emit it safely from any thread.
+	virtual void NotifySessionOpened(const FDisplayClusterSessionInfo& SessionInfo) override
+	{
+		FScopeLock Lock(&SessionNotifyCritSec);
+		OnSessionOpened().Broadcast(SessionInfo);
+	}
+
+	// Wraps SessionClosed to emit it safely from any thread.
+	virtual void NotifySessionClosed(const FDisplayClusterSessionInfo& SessionInfo) override
+	{
+		FScopeLock Lock(&SessionNotifyCritSec);
+		OnSessionClosed().Broadcast(SessionInfo);
+	}
+
 	//~ End IDisplayClusterServer
 
 protected:
@@ -142,4 +156,12 @@ private:
 
 	/** Critical section to manipulate the connection sessions */
 	mutable FCriticalSection SessionsCritSec;
+
+	/**
+	 * Critical section for safe session notifications. The same critical section
+	 * is used for both SessionOpened and SessionClosed events because they don't
+	 * really interfere in runtime. If there are new session events at some point,
+	 * we might probably need separate critical sections for those.
+	 */
+	mutable FCriticalSection SessionNotifyCritSec;
 };
