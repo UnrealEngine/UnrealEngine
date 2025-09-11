@@ -2429,14 +2429,7 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 {
 	RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderMobileShadowProjections);
 	
-	EPixelFormat ShadowMaskPixelFormat = PF_B8G8R8A8;
-	if (!IsStaticLightingAllowed())
-	{
-		// With pre-computed lighting disabled all lights use single channel
-		ShadowMaskPixelFormat = PF_R8;
-	}
-	
-	FRDGTextureDesc TargetDesc = FRDGTextureDesc::CreateRenderTargetTextureDesc(Extent, ShadowMaskPixelFormat, FClearValueBinding::White, TexCreate_RenderTargetable | TexCreate_ShaderResource, bIsMobileMultiView);
+	FRDGTextureDesc TargetDesc = FRDGTextureDesc::CreateRenderTargetTextureDesc(Extent, PF_B8G8R8A8, FClearValueBinding::White, TexCreate_RenderTargetable | TexCreate_ShaderResource, bIsMobileMultiView);
 	FRDGTextureRef ScreenShadowMaskTexture = GraphBuilder.CreateTexture(TargetDesc, TEXT("ScreenSpaceShadowMaskTextureMobile"));
 	
 	FRDGTextureClearInfo TextureClearInfo;
