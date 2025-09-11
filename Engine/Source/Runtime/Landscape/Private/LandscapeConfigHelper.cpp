@@ -67,7 +67,7 @@ ALandscapeProxy* FLandscapeConfigHelper::FindOrAddLandscapeStreamingProxy(UActor
 	ALandscape* Landscape = InLandscapeInfo->LandscapeActor.Get();
 	check(Landscape);
 
-	auto LandscapeProxyCreated = [InCellCoord, Landscape](APartitionActor* PartitionActor)
+	auto LandscapeProxyCreated = [InCellCoord, Landscape, InLandscapeInfo](APartitionActor* PartitionActor)
 	{
 		const FIntPoint CellLocation(static_cast<int32>(InCellCoord.X) * Landscape->GetGridSize(), static_cast<int32>(InCellCoord.Y) * Landscape->GetGridSize());
 
@@ -80,6 +80,9 @@ ALandscapeProxy* FLandscapeConfigHelper::FindOrAddLandscapeStreamingProxy(UActor
 		LandscapeProxy->SetActorLocationAndRotation(ProxyLocation, Landscape->GetActorRotation());
 		LandscapeProxy->LandscapeSectionOffset = FIntPoint(CellLocation.X, CellLocation.Y);
 		LandscapeProxy->SetIsSpatiallyLoaded(LandscapeProxy->GetLandscapeInfo()->AreNewLandscapeActorsSpatiallyLoaded());
+		// TODO [jonathan.bard] temp fix for the fact that PostRegisterAllComponents doesn't get called anymore, to prevent bad data from creeping in. 
+		//  A proper fix is coming soon
+		InLandscapeInfo->FixupProxiesTransform();
 	};
 
 	const bool bCreate = true;

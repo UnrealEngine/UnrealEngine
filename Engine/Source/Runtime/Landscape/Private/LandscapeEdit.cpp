@@ -6837,7 +6837,10 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		if (bPropagateToProxies)
 		{
 			// Propagate Event to Proxies...
-			for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : Info->StreamingProxies)
+			// First, gather the proxies in a local list so that we don't get screwed by PostEditChangeProperty re-registering streaming proxies while iterating :
+			// TODO [jonathan.bard] : replace by ForEachLandscapeProxy (and make ForEachLandscapeProxy also iterate on the list's local copy)
+			TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> StreamingProxies(Info->StreamingProxies);
+			for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : StreamingProxies)
 			{
 				if (ALandscapeProxy* Proxy = ProxyPtr.Get())
 				{
