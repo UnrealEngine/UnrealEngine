@@ -276,15 +276,9 @@ half4 SampleScreenSpaceShadowMask(float2 BufferUV, uint EyeIndex)
 {
 #if ENABLE_SHADOWMASKTEXTURE 
 	#if MOBILE_MULTI_VIEW
-		half4 Sample = Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(BufferUV, EyeIndex));
+		return Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(BufferUV, EyeIndex));
 	#else
-		half4 Sample = Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, BufferUV);
-	#endif
-
-	#if ALLOW_STATIC_LIGHTING
-		return Sample;
-	#else	
-		return half4(Sample.r, 1.0, 1.0, 1.0); // PG_R8
+		return Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, BufferUV);
 	#endif
 #endif
 	return 1.0;
