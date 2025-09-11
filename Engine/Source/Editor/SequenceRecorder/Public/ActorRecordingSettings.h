@@ -29,6 +29,7 @@ struct FActorRecordingSettings
 	template <typename SettingsType>
 	SettingsType* GetSettingsObject() const
 	{
+		CreateSettingsObjectsIfNeeded();
 		for (UObject* SettingsObject : Settings)
 		{
 			if (SettingsType* TypedSettingsObject = Cast<SettingsType>(SettingsObject))
@@ -39,6 +40,9 @@ struct FActorRecordingSettings
 
 		return nullptr;
 	}
+
+private:
+	UE_API void CreateSettingsObjectsIfNeeded() const;
 
 private:
 	/** External settings objects for recorders that supply them. Displayed via a details customization  */

@@ -13,13 +13,11 @@
 
 FActorRecordingSettings::FActorRecordingSettings()
 {
-	CreateSettingsObjectsFromFactory();
 }
 
 FActorRecordingSettings::FActorRecordingSettings(UObject* InOuter)
 {
 	Outer = InOuter;
-	CreateSettingsObjectsFromFactory();
 }
 
 void FActorRecordingSettings::CreateSettingsObjectsFromFactory()
@@ -32,5 +30,13 @@ void FActorRecordingSettings::CreateSettingsObjectsFromFactory()
 		{
 			Settings.Add(SettingsObject);
 		}
+	}
+}
+
+void FActorRecordingSettings::CreateSettingsObjectsIfNeeded() const
+{
+	if (Settings.Num() == 0)
+	{
+		const_cast<FActorRecordingSettings*>(this)->CreateSettingsObjectsFromFactory();
 	}
 }
