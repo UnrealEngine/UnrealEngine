@@ -104,8 +104,14 @@ bool FMassSubsystemAccess::CacheSubsystem(const uint32 SystemIndex)
 
 	if (SubsystemSubclass)
 	{
-		USubsystem* SystemInstance = FMassSubsystemAccess::FetchSubsystemInstance(World.Get(), SubsystemSubclass);
+		USubsystem* SystemInstance = FetchSubsystemInstance(World.Get(), SubsystemSubclass);
 		Subsystems[SystemIndex] = SystemInstance;
+
+		if (SystemInstance == nullptr)
+		{
+			UE::Mass::ErrorReporting::GetOutputDevice().Logf(TEXT("%s "), *SubsystemClass->GetName());
+		}
+
 		return SystemInstance != nullptr;
 	}
 

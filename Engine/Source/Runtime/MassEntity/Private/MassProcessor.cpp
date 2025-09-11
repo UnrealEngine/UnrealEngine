@@ -277,17 +277,27 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 		Context.DebugSetExecutionDesc(DebugDescription);
 		Context.DebugSetProcessor(this);
 #endif
-		// CacheSubsystemRequirements will return true only if all requirements declared with ProcessorRequirements are met
-		// meaning if it fails there's no point in calling Execute.
-		// Note that we're not testing individual queries in OwnedQueries - processors can function just fine with some 
-		// of their queries not having anything to do.
-		if (Context.CacheSubsystemRequirements(ProcessorRequirements))
+
+		bool bAllRequirementsMet = false;
+		{
+			// Setup output device to collect errors that can be reported by CacheSubsystemRequirements
+			FStringOutputDevice ErrorOutput;
+			UE::Mass::ErrorReporting::FScopedOutputDevice ScopedOutput(ErrorOutput);
+
+			// CacheSubsystemRequirements will return true only if all requirements declared with ProcessorRequirements are met
+			// meaning if it fails there's no point in calling Execute.
+			// Note that we're not testing individual queries in OwnedQueries - processors can function just fine with some
+			// of their queries not having anything to do.
+			bAllRequirementsMet = Context.CacheSubsystemRequirements(ProcessorRequirements);
+			if (!bAllRequirementsMet)
+			{
+				UE_VLOG_UELOG(this, LogMass, Log, TEXT("%s Skipping Execute due to subsystem requirements not being met: %s"), *GetProcessorName(), *ErrorOutput);
+			}
+		}
+
+		if (bAllRequirementsMet)
 		{
 			Execute(EntityManager, Context);
-		}
-		else
-		{
-			UE_VLOG_UELOG(this, LogMass, VeryVerbose, TEXT("%s Skipping Execute due to subsystem requirements not being met"), *GetProcessorName());
 		}
 
 		if (ActivationState == EActivationState::OneShot)

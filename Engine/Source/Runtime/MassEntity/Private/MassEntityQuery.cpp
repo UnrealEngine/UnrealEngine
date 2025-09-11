@@ -43,7 +43,22 @@ struct FScopedEntityQueryContext
 	{
 		CachedExecutionContext.PushQuery(InQuery);
 
+		// Setup output device to collect errors that can be reported by CacheSubsystemRequirements
+		FStringOutputDevice ErrorOutput;
+		UE::Mass::ErrorReporting::FScopedOutputDevice ScopedOutput(ErrorOutput);
 		bSubsystemRequirementsCached = CachedExecutionContext.CacheSubsystemRequirements(InQuery);
+		if (!bSubsystemRequirementsCached)
+		{
+#if WITH_MASSENTITY_DEBUG
+			UE_VLOG_UELOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
+				, TEXT("Mass query '%s' can't be successfully set up due to subsystem requirements not being met: %s")
+				, *ExecutionContext.DebugGetExecutionDesc()
+				, *ErrorOutput);
+#else
+			UE_VLOG_UELOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
+				, TEXT("Mass query can't be successfully set up due to subsystem requirements not being met: %s"), *ErrorOutput);
+#endif
+		}
 	}
 
 	~FScopedEntityQueryContext()

@@ -13,6 +13,26 @@ struct FMassExecutionRequirements;
 struct FMassRequirementAccessDetector;
 class USubsystem;
 
+namespace UE::Mass::ErrorReporting
+{
+extern FOutputDevice& GetOutputDevice();
+
+/**
+ * Helper struct that can be used to set up a threadsafe global output device
+ * so nested calls can use UE::Mass::ErrorReporting::GetOutputDevice() to report
+ * error messages.
+ */
+struct FScopedOutputDevice
+{
+	explicit FScopedOutputDevice(FOutputDevice& OutputDevice);
+	~FScopedOutputDevice();
+
+private:
+	FOutputDevice* ActiveOutputDevice = nullptr;
+};
+
+} //UE::Mass::ErrorReporting
+
 UENUM()
 enum class EMassFragmentAccess : uint8
 {

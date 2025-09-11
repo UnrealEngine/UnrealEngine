@@ -5,6 +5,7 @@
 #include "MassProcessorDependencySolver.h"
 #include "MassTypeManager.h"
 #include "MassEntityManager.h"
+#include "Misc/OutputDeviceNull.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRequirements)
 
@@ -12,6 +13,28 @@
 #include "MassRequirementAccessDetector.h"
 #endif // WITH_MASSENTITY_DEBUG
 
+namespace UE::Mass::ErrorReporting
+{
+thread_local FOutputDevice* GOutputDevice = nullptr;
+FOutputDeviceNull GNullOutput;
+
+FOutputDevice& GetOutputDevice()
+{
+	return GOutputDevice ? *GOutputDevice : GNullOutput;
+}
+
+FScopedOutputDevice::FScopedOutputDevice(FOutputDevice& OutputDevice)
+{
+	ActiveOutputDevice = GOutputDevice;
+	GOutputDevice = &OutputDevice;
+}
+
+FScopedOutputDevice::~FScopedOutputDevice()
+{
+	GOutputDevice = ActiveOutputDevice;
+}
+
+} // UE::Mass::ErrorReporting
 
 namespace UE::Mass::Private
 {
