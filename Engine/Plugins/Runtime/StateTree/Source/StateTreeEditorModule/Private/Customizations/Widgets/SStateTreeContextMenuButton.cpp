@@ -103,6 +103,22 @@ TSharedRef<SWidget> SStateTreeContextMenuButton::MakeContextMenu() const
 			})
 		));
 
+		// Copy all
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CopyAllItems", "Copy all"),
+			LOCTEXT("CopyAllItemsTooltip", "Copy all items"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(
+				FExecuteAction::CreateSPLambda(this, [this]()
+					{
+						StateTreeViewModel->CopyAllNodes(OwnerStateWeak, NodeID);
+					}),
+				FCanExecuteAction::CreateSPLambda(this, [this]()
+					{
+						return !bIsTransition || bIsStateTransition;
+					})
+			));
+
 		// Paste
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("PasteItem", "Paste"),

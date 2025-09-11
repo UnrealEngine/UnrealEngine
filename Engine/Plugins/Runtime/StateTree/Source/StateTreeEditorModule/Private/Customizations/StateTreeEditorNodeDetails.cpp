@@ -30,7 +30,6 @@
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
 #include "Blueprint/StateTreeConsiderationBlueprintBase.h"
 #include "Styling/StyleColors.h"
-#include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "StateTreeEditorNodeUtils.h"
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
@@ -40,9 +39,11 @@
 #include "Styling/SlateTypes.h"
 #include "TextStyleDecorator.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "SourceCodeNavigation.h"
 #include "StateTreeDelegate.h"
-#include "StateTreeScopedEditorDataFixer.h"
+#include "StateTreeEditorDataClipboardHelpers.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -356,6 +357,9 @@ FStateTreeEditorNodeDetails::~FStateTreeEditorNodeDetails()
 void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	StructProperty = StructPropertyHandle;
+	ParentProperty = StructProperty->GetParentHandle();
+	ParentArrayProperty = ParentProperty->AsArray();
+
 	PropUtils = StructCustomizationUtils.GetPropertyUtilities();
 
 	NodeProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Node));
@@ -695,7 +699,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 		]
 		.OverrideResetToDefault(ResetOverride)
 		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnCopyNode)))
-		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnPasteNode)));
+		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnPasteNodes)));
 
 	// Task completion
 	bool bShowCompletion = true;
@@ -850,16 +854,49 @@ FReply FStateTreeEditorNodeDetails::OnRowMouseUp(const FGeometry& MyGeometry, co
 
 void FStateTreeEditorNodeDetails::OnCopyNode()
 {
-	FString Value;
-	// Use PPF_Copy so that all properties get copied.
-	if (StructProperty->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
+	UStateTreeEditorData* EditorDataPtr = EditorData.Get();
+	if (!EditorDataPtr)
 	{
-		FPlatformApplicationMisc::ClipboardCopy(*Value);
+		return;
+	}
+
+	void* EditorNodeAddress = nullptr;
+	if (StructProperty->GetValueData(EditorNodeAddress) == FPropertyAccess::Success)
+	{
+		UE::StateTreeEditor::FClipboardEditorData Clipboard;
+		Clipboard.Append(EditorDataPtr, TConstArrayView<FStateTreeEditorNode>(static_cast<FStateTreeEditorNode*>(EditorNodeAddress), 1));
+		UE::StateTreeEditor::ExportTextAsClipboardEditorData(Clipboard);
 	}
 }
 
-void FStateTreeEditorNodeDetails::OnPasteNode()
+void FStateTreeEditorNodeDetails::OnCopyAllNodes()
 {
+	UStateTreeEditorData* EditorDataPtr = EditorData.Get();
+	if (!EditorDataPtr)
+	{
+		return;
+	}
+
+	if (ParentArrayProperty)
+	{
+		void* EditorNodeArrayAddress = nullptr;
+		if (ParentProperty->GetValueData(EditorNodeArrayAddress) == FPropertyAccess::Success)
+		{
+			UE::StateTreeEditor::FClipboardEditorData Clipboard;
+			Clipboard.Append(EditorDataPtr, *static_cast<TArray<FStateTreeEditorNode>*>(EditorNodeArrayAddress));
+			UE::StateTreeEditor::ExportTextAsClipboardEditorData(Clipboard);
+		}
+	}
+	else
+	{
+		OnCopyNode();
+	}
+}
+
+void FStateTreeEditorNodeDetails::OnPasteNodes()
+{
+	using namespace UE::StateTreeEditor;
+
 	TArray<UObject*> OuterObjects;
 	StructProperty->GetOuterObjects(OuterObjects);
 	if (OuterObjects.IsEmpty())
@@ -867,47 +904,150 @@ void FStateTreeEditorNodeDetails::OnPasteNode()
 		return;
 	}
 
-	FStateTreeEditorNode TempNode;
-	bool bSuccess = UE::StateTreeEditor::EditorNodeUtils::ImportTextAsNode(BaseScriptStruct.Get(), EditorData.Get(), TempNode);
-
-	if (!bSuccess)
+	UStateTreeEditorData* EditorDataPtr = EditorData.Get();
+	if (!EditorDataPtr)
 	{
 		return;
 	}
 
-	TArray<void*> RawNodeData;
-	StructProperty->AccessRawData(RawNodeData);
-	if (OuterObjects.Num() == RawNodeData.Num())
+	// In case its multi selected, we need to have a unique copy for each Object
+	TArray<FClipboardEditorData, TInlineAllocator<2>> ClipboardEditorDatas;
+	ClipboardEditorDatas.AddDefaulted(OuterObjects.Num());
+
+	for (int32 Idx = 0; Idx < OuterObjects.Num(); ++Idx)
 	{
-		if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
+		const bool bSuccess = ImportTextAsClipboardEditorData
+		(BaseScriptStruct.Get(),
+			EditorData.Get(),
+			OuterObjects[Idx],
+			ClipboardEditorDatas[Idx]);
+
+		if (!bSuccess)
 		{
-			FScopedTransaction Transaction(LOCTEXT("PasteNode", "Paste Node"));
+			return;
+		}
+	}
 
-			StructProperty->NotifyPreChange();
+	// make sure each Clipboard has the same number of nodes
+	for (int32 Idx = 0; Idx < ClipboardEditorDatas.Num() - 1; ++Idx)
+	{
+		check(ClipboardEditorDatas[Idx].GetEditorNodesInBuffer().Num() == ClipboardEditorDatas[Idx + 1].GetEditorNodesInBuffer().Num());
+	}
 
-			// we will likely change the bindings on the Editor Data or the editor node could be global, so record
-			EditorDataPtr->Modify();
+	int32 NumEditorNodesInBuffer = ClipboardEditorDatas[0].GetEditorNodesInBuffer().Num();
 
+	if (NumEditorNodesInBuffer == 0)
+	{
+		return;
+	}
+
+	if (!ParentArrayProperty.IsValid() && NumEditorNodesInBuffer != 1)
+	{
+		// Node is not in an array. we can't do multi-to-one paste
+		return;
+	}
+
+	if (OuterObjects.Num() != 1 && NumEditorNodesInBuffer != 1)
+	{
+		// if multiple selected objects, and we have more than one nodes to paste into
+		// Array Handle doesn't support manipulation on multiple objects.
+		FNotificationInfo NotificationInfo(FText::GetEmpty());
+		NotificationInfo.Text = LOCTEXT("NotSupportedByMultipleObjects", "Operation is not supported for multi-selected objects");
+		NotificationInfo.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+
+		return;
+	}
+
+	{
+		FScopedTransaction Transaction(LOCTEXT("PasteNode", "Paste Node"));
+
+		EditorDataPtr->Modify();	// we might modify the bindings on Editor Data
+		StructProperty->NotifyPreChange();
+
+		if (ParentArrayProperty)
+		{
+			// Paste multi nodes into one node
+			const int32 StructIndex = StructProperty->GetIndexInArray();
+			check(StructIndex != INDEX_NONE);
+
+			uint32 NumArrayElements = 0;
+			ParentArrayProperty->GetNumElements(NumArrayElements);
+			check(NumArrayElements > 0);	// since we already have at least one element to paste into
+
+			// Insert or append uninitialized elements after the current node to match the number of nodes in the paste buffer and retain the order of elements 
+			// The first node in the buffer goes into the current node
+			const int32 IndexToInsert = StructIndex + 1;
+			const int32 NumElementsToAddOrInsert = ClipboardEditorDatas[0].GetEditorNodesInBuffer().Num() - 1;
+
+			int32 Cnt = 0;
+			if (IndexToInsert == NumArrayElements)
 			{
-				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
-
-				for (int32 Index = 0; Index < RawNodeData.Num(); Index++)
+				while (Cnt++ < NumElementsToAddOrInsert)
 				{
-					if (FStateTreeEditorNode* EditorNode = static_cast<FStateTreeEditorNode*>(RawNodeData[Index]))
+					FPropertyHandleItemAddResult Result = ParentArrayProperty->AddItem();
+					if (Result.GetAccessResult() != FPropertyAccess::Success)
 					{
-						*EditorNode = TempNode;
-
-						constexpr bool bShouldCopyBindings = true;
-						constexpr bool bShouldReinstantiateObjects = true;
-						constexpr bool bShouldRegenerateGUID = true;
-						DataFixer.EditorNodesToFix.Emplace(OuterObjects[Index], *EditorNode, bShouldCopyBindings, bShouldReinstantiateObjects, bShouldRegenerateGUID);
+						return;
+					}
+				}
+			}
+			else
+			{
+				while (Cnt++ < NumElementsToAddOrInsert)
+				{
+					FPropertyAccess::Result Result = ParentArrayProperty->Insert(IndexToInsert);
+					if (Result != FPropertyAccess::Success)
+					{
+						return;
 					}
 				}
 			}
 
-			StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-			StructProperty->NotifyFinishedChangingProperties();
+			TArray<void*> RawDatasArray;
+			ParentProperty->AccessRawData(RawDatasArray);
+			check(RawDatasArray.Num() == OuterObjects.Num());
+			for (int32 ObjIdx = 0; ObjIdx < OuterObjects.Num(); ++ObjIdx)
+			{
+				if (TArray<FStateTreeEditorNode>* EditorNodesPtr = static_cast<TArray<FStateTreeEditorNode>*>(RawDatasArray[ObjIdx]))
+				{
+					TArrayView<FStateTreeEditorNode> EditorNodesClipboardBuffer = ClipboardEditorDatas[ObjIdx].GetEditorNodesInBuffer();
+					TArray<FStateTreeEditorNode>& EditorNodesToPasteInto = *EditorNodesPtr;
+
+					for (int32 Idx = 0; Idx < EditorNodesClipboardBuffer.Num(); ++Idx)
+					{
+						EditorNodesToPasteInto[StructIndex + Idx] = MoveTemp(EditorNodesClipboardBuffer[Idx]);
+					}
+
+					for (FStateTreePropertyPathBinding& Binding : ClipboardEditorDatas[ObjIdx].GetBindingsInBuffer())
+					{
+						EditorDataPtr->GetPropertyEditorBindings()->AddStateTreeBinding(MoveTemp(Binding));
+					}
+				}
+			}
 		}
+		else
+		{
+			// Paste single node to a single Node
+			TArray<void*> RawDatas;
+			StructProperty->AccessRawData(RawDatas);
+			check(RawDatas.Num() == OuterObjects.Num());
+			for (int32 Idx = 0; Idx < RawDatas.Num(); ++Idx)
+			{
+				if (FStateTreeEditorNode* CurrentEditorNode = static_cast<FStateTreeEditorNode*>(RawDatas[Idx]))
+				{
+					*CurrentEditorNode = MoveTemp(ClipboardEditorDatas[Idx].GetEditorNodesInBuffer()[0]);
+
+					for (FStateTreePropertyPathBinding& Binding : ClipboardEditorDatas[Idx].GetBindingsInBuffer())
+					{
+						EditorDataPtr->GetPropertyEditorBindings()->AddStateTreeBinding(MoveTemp(Binding));
+					}
+				}
+			}
+		}
+
+		StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+		StructProperty->NotifyFinishedChangingProperties();
 	}
 
 	if (PropUtils)
@@ -1954,13 +2094,23 @@ TSharedRef<SWidget> FStateTreeEditorNodeDetails::GenerateOptionsMenu()
 			FCanExecuteAction()
 		));
 
+	// Copy all
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("CopyAllItems", "Copy all"),
+		LOCTEXT("CopyItemTooltip", "Copy all items"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnCopyAllNodes),
+			FCanExecuteAction()
+		));
+
 	// Paste
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("PasteItem", "Paste"),
 		LOCTEXT("PasteItemTooltip", "Paste into this item"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnPasteNode),
+			FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnPasteNodes),
 			FCanExecuteAction()
 		));
 
@@ -2015,21 +2165,17 @@ TSharedRef<SWidget> FStateTreeEditorNodeDetails::GenerateOptionsMenu()
 void FStateTreeEditorNodeDetails::OnDeleteNode() const
 {
 	const int32 Index = StructProperty->GetArrayIndex();
-	if (const TSharedPtr<IPropertyHandle> ParentHandle = StructProperty->GetParentHandle())
+	if (ParentArrayProperty)
 	{
-		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
+		if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
 		{
-			if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
-			{
-				FScopedTransaction Transaction(LOCTEXT("DeleteNode", "Delete Node"));
+			FScopedTransaction Transaction(LOCTEXT("DeleteNode", "Delete Node"));
 
-				EditorDataPtr->Modify();
+			EditorDataPtr->Modify();
 
-				ArrayHandle->DeleteItem(Index);
+			ParentArrayProperty->DeleteItem(Index);
 
-				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
-				DataFixer.bRemoveInvalidBindings = true;
-			}
+			UE::StateTreeEditor::RemoveInvalidBindings(EditorDataPtr);
 		}
 	}
 }
@@ -2048,8 +2194,7 @@ void FStateTreeEditorNodeDetails::OnDeleteAllNodes() const
 
 				ArrayHandle->EmptyArray();
 
-				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
-				DataFixer.bRemoveInvalidBindings = true;
+				UE::StateTreeEditor::RemoveInvalidBindings(EditorDataPtr);
 			}
 		}
 	}
@@ -2064,39 +2209,64 @@ void FStateTreeEditorNodeDetails::OnDuplicateNode() const
 		return;
 	}
 
-	const int32 ArrayIndex = StructProperty->GetArrayIndex();
-	if (const TSharedPtr<IPropertyHandle> ParentHandle = StructProperty->GetParentHandle())
+	if (OuterObjects.Num() != 1)
 	{
-		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
+		// Array Handle Manipulation doesn't support multiple selected objects
+		FNotificationInfo NotificationInfo(FText::GetEmpty());
+		NotificationInfo.Text = LOCTEXT("NotSupportedByMultipleObjects", "Operation is not supported for multi-selected objects");
+		NotificationInfo.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+
+		return;
+	}
+
+	if (ParentArrayProperty)
+	{
+		if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
 		{
-			if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
+			void* NodePtr = nullptr;
+			if (StructProperty->GetValueData(NodePtr) == FPropertyAccess::Success)
 			{
+				UE::StateTreeEditor::FClipboardEditorData Clipboard;
+				Clipboard.Append(EditorDataPtr, TConstArrayView<FStateTreeEditorNode>(static_cast<FStateTreeEditorNode*>(NodePtr), 1));
+				//UE::StateTreeEditor::ExportTextAsClipboardEditorData()
+				Clipboard.ProcessBuffer(nullptr, EditorDataPtr, OuterObjects[0]);
+
+				if (!Clipboard.IsValid())
+				{
+					return;
+				}
+
 				FScopedTransaction Transaction(LOCTEXT("DuplicateNode", "Duplicate Node"));
 
 				// Might modify the bindings data
 				EditorDataPtr->Modify();
 
-				ArrayHandle->DuplicateItem(ArrayIndex);
-				
-				TSharedRef<IPropertyHandle> DuplicatedStructHandle = ArrayHandle->GetElement(ArrayIndex);
+				const int32 Index = StructProperty->GetArrayIndex();
+				ParentArrayProperty->Insert(Index);
 
-				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
-
-				TArray<void*> RawNodeData;
-				StructProperty->AccessRawData(RawNodeData);
-				for (int32 Index = 0; Index < RawNodeData.Num(); ++Index)
+				TSharedPtr<IPropertyHandle> InsertedElementHandle = ParentArrayProperty->GetElement(Index);
+				void* InsertedNodePtr = nullptr;
+				if (InsertedElementHandle->GetValueData(InsertedNodePtr) == FPropertyAccess::Success)
 				{
-					if (FStateTreeEditorNode* EditorNode = static_cast<FStateTreeEditorNode*>(RawNodeData[Index]))
+					*static_cast<FStateTreeEditorNode*>(InsertedNodePtr) = MoveTemp(Clipboard.GetEditorNodesInBuffer()[0]);
+
+					for (FStateTreePropertyPathBinding& Binding : Clipboard.GetBindingsInBuffer())
 					{
-						constexpr bool bShouldCopyBindings = true;
-						constexpr bool bShouldRegenerateGUID = true;
-						constexpr bool bShouldRenstantiateSubObjects = false; // ArrayHandle Duplication has done deep copies for us
-						DataFixer.EditorNodesToFix.Emplace(OuterObjects[Index], *EditorNode, bShouldCopyBindings, bShouldRenstantiateSubObjects, bShouldRegenerateGUID);
+						EditorDataPtr->GetPropertyEditorBindings()->AddStateTreeBinding(MoveTemp(Binding));
 					}
+				}
+
+				// We reinieitalized item nodes on ArrayProperty operations before the data is completely set up. Reinitialize.
+				if (PropUtils)
+				{
+					PropUtils->ForceRefresh();
 				}
 			}
 		}
 	}
+
+	
 }
 
 void FStateTreeEditorNodeDetails::OnRenameNode() const

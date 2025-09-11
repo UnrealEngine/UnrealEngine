@@ -2,7 +2,6 @@
 
 #include "StateTreeViewModel.h"
 
-#include "Customizations/StateTreeEditorNodeUtils.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeDelegates.h"
@@ -17,7 +16,7 @@
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreePropertyHelpers.h"
-#include "StateTreeScopedEditorDataFixer.h"
+#include "StateTreeEditorDataClipboardHelpers.h"
 #include "Misc/NotNull.h"
 #include "Misc/StringOutputDevice.h"
 
@@ -910,9 +909,6 @@ void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, cons
 				{
 					StateNodeHandle.EditorData->Modify();
 
-					UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(InEditorData);
-					DataFixer.bRemoveInvalidBindings = true;
-
 					if (StateNodeHandle.IsTransition())
 					{
 						StateNodeHandle.GetTransitionArray().RemoveAt(StateNodeHandle.GetNodeIndex());
@@ -921,6 +917,8 @@ void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, cons
 					{
 						StateNodeHandle.GetEditorNodeArray().RemoveAt(StateNodeHandle.GetNodeIndex());
 					}
+
+					UE::StateTreeEditor::RemoveInvalidBindings(InEditorData);
 				};
 
 			UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
@@ -955,9 +953,6 @@ void FStateTreeViewModel::DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, 
 				{
 					StateNodeHandle.EditorData->Modify();
 
-					UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(InEditorData);
-					DataFixer.bRemoveInvalidBindings = true;
-
 					if (StateNodeHandle.IsTransition())
 					{
 						StateNodeHandle.GetTransitionArray().Empty();
@@ -966,6 +961,8 @@ void FStateTreeViewModel::DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, 
 					{
 						StateNodeHandle.GetEditorNodeArray().Empty();
 					}
+
+					UE::StateTreeEditor::RemoveInvalidBindings(InEditorData);
 				};
 
 			UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
@@ -996,22 +993,44 @@ void FStateTreeViewModel::CopyNode(TWeakObjectPtr<UStateTreeState> State, const 
 				return;
 			}
 
-			const UScriptStruct* BaseStruct = nullptr;
+			UE::StateTreeEditor::FClipboardEditorData ClipboardEditorData;
 			if (StateNodeHandle.IsTransition())
 			{
-				BaseStruct = FStateTreeTransition::StaticStruct();
+				ClipboardEditorData.Append(EditorData, TConstArrayView<FStateTreeTransition>(&StateNodeHandle.GetTransition(), 1));
 			}
 			else
 			{
-				BaseStruct = FStateTreeEditorNode::StaticStruct();
+				ClipboardEditorData.Append(EditorData, TConstArrayView<FStateTreeEditorNode>(&StateNodeHandle.GetEditorNode(), 1));
+			}
+			UE::StateTreeEditor::ExportTextAsClipboardEditorData(ClipboardEditorData);
+		}
+	}
+}
+
+void FStateTreeViewModel::CopyAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID)
+{
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		if (UStateTreeState* OwnerState = State.Get())
+		{
+			UE::StateTree::Editor::Private::FStateTreeStateNodeEditorHandle StateNodeHandle(EditorData, OwnerState, ID);
+			// If the op can not be executed, don't even start the transaction
+			if (!StateNodeHandle.IsValid())
+			{
+				return;
 			}
 
-			// Use PPF_Copy so that all properties get copied.
-			FString Value;
-			constexpr EPropertyPortFlags PortFlags = PPF_Copy;
-			BaseStruct->ExportText(Value, StateNodeHandle.IsTransition() ? (void*)&StateNodeHandle.GetTransition() : (void*)&StateNodeHandle.GetEditorNode(), nullptr, nullptr, PortFlags, nullptr);
+			UE::StateTreeEditor::FClipboardEditorData ClipboardEditorData;
+			if (StateNodeHandle.IsTransition())
+			{
+				ClipboardEditorData.Append(EditorData, StateNodeHandle.GetTransitionArray());
+			}
+			else
+			{
+				ClipboardEditorData.Append(EditorData, StateNodeHandle.GetEditorNodeArray());
+			}
 
-			FPlatformApplicationMisc::ClipboardCopy(*Value);
+			UE::StateTreeEditor::ExportTextAsClipboardEditorData(ClipboardEditorData);
 		}
 	}
 }
@@ -1029,16 +1048,19 @@ void FStateTreeViewModel::PasteNode(TWeakObjectPtr<UStateTreeState> State, const
 				return;
 			}
 
-			// For Editor Node, we have a validation process which might early out if failed. Dry run with a Temp.
-			FStateTreeEditorNode TempEditorNode;
-			if (!StateNodeHandle.IsTransition())
+			const UScriptStruct* TargetType = nullptr;
+			if (StateNodeHandle.IsTransition())
+			{
+				TargetType = TBaseStructure<FStateTreeTransition>::Get();
+			}
+			else
 			{
 				static const UScriptStruct* TaskBaseStruct = FStateTreeTaskBase::StaticStruct();
 				static const UScriptStruct* ConditionBaseStruct = FStateTreeConditionBase::StaticStruct();
 				static const UScriptStruct* ConsiderationBaseStruct = FStateTreeConsiderationBase::StaticStruct();
 
 				const UScriptStruct* BaseNodeScriptStruct = nullptr;
-				const UScriptStruct* NodeScriptStruct = StateNodeHandle.GetEditorNode().Node.GetScriptStruct();
+				const UScriptStruct* NodeScriptStruct = StateNodeHandle.GetEditorNode().GetNode().GetScriptStruct();
 				if (NodeScriptStruct->IsChildOf(TaskBaseStruct))
 				{
 					BaseNodeScriptStruct = TaskBaseStruct;
@@ -1052,36 +1074,58 @@ void FStateTreeViewModel::PasteNode(TWeakObjectPtr<UStateTreeState> State, const
 					BaseNodeScriptStruct = ConsiderationBaseStruct;
 				}
 
-				const bool bSuccess = UE::StateTreeEditor::EditorNodeUtils::ImportTextAsNode(BaseNodeScriptStruct, StateNodeHandle.EditorData, TempEditorNode);
-				// If the op can not be executed, don't even start the transaction
-				if (!bSuccess)
-				{
-					return;
-				}
+				TargetType = BaseNodeScriptStruct;
 			}
 
-			auto PasteFunc = [&StateNodeHandle, &TempEditorNode](const TNotNull<UStateTreeState*> InOwnerState, const TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
-				{
-					InEditorData->Modify();
+			UE::StateTreeEditor::FClipboardEditorData ClipboardEditorData;
+			const bool bSucceeded = UE::StateTreeEditor::ImportTextAsClipboardEditorData(TargetType, EditorData, OwnerState, ClipboardEditorData);
 
-					UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(StateNodeHandle.EditorData);
-					constexpr bool bShouldCopyBindings = true;
-					constexpr bool bShouldReinstantiateInstanceData = true;
-					constexpr bool bShouldRegenerateGUID = true;
+			if (!bSucceeded)
+			{
+				return;
+			}
+
+			if (StateNodeHandle.IsTransition() && ClipboardEditorData.GetTransitionsInBuffer().IsEmpty())
+			{
+				return;
+			}
+
+			if (!StateNodeHandle.IsTransition() && ClipboardEditorData.GetEditorNodesInBuffer().IsEmpty())
+			{
+				return;
+			}
+
+			auto PasteFunc = [&StateNodeHandle, &ClipboardEditorData](const TNotNull<UStateTreeState*> InOwnerState, const TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+				{
+					auto PasteFuncInternal = [InEditorData, &ClipboardEditorData]<typename T>(TArray<T>& Dest, TArrayView<T> Source, int32 DestIndex) requires
+						std::is_same_v<T, FStateTreeEditorNode> || std::is_same_v<T, FStateTreeTransition>
+					{
+						check(Source.Num());
+
+						const int32 DestStartIndex = DestIndex;
+						Dest[DestIndex++] = MoveTemp(Source[0]);
+
+						Dest.InsertUninitialized(DestIndex, Source.Num() - 1);
+						for (int32 SourceIndex = 1; SourceIndex < Source.Num(); SourceIndex++, DestIndex++)
+						{
+							new (Dest.GetData() + DestIndex) T(MoveTemp(Source[SourceIndex]));
+						}
+
+						for (FStateTreePropertyPathBinding& Binding : ClipboardEditorData.GetBindingsInBuffer())
+						{
+							InEditorData->GetPropertyEditorBindings()->AddStateTreeBinding(MoveTemp(Binding));
+						}
+					};
+
+					InEditorData->Modify();
 
 					if (StateNodeHandle.IsTransition())
 					{
-						FString PastedText;
-						FPlatformApplicationMisc::ClipboardPaste(PastedText);
-
-						const UScriptStruct* TransitionStruct = FStateTreeTransition::StaticStruct();
-						TransitionStruct->ImportText(*PastedText, &StateNodeHandle.GetTransition(), nullptr, PPF_None, nullptr, TransitionStruct->GetName());
-						DataFixer.TransitionsToFix.Emplace(StateNodeHandle.OwnerState, StateNodeHandle.GetTransition(), bShouldCopyBindings, bShouldReinstantiateInstanceData, bShouldRegenerateGUID);
+						PasteFuncInternal(StateNodeHandle.GetTransitionArray(), ClipboardEditorData.GetTransitionsInBuffer(), StateNodeHandle.GetNodeIndex());
 					}
 					else
 					{
-						StateNodeHandle.GetEditorNode() = TempEditorNode;
-						DataFixer.EditorNodesToFix.Emplace(StateNodeHandle.OwnerState, StateNodeHandle.GetEditorNode(), bShouldCopyBindings, bShouldReinstantiateInstanceData, bShouldRegenerateGUID);
+						PasteFuncInternal(StateNodeHandle.GetEditorNodeArray(), ClipboardEditorData.GetEditorNodesInBuffer(), StateNodeHandle.GetNodeIndex());
 					}
 				};
 
@@ -1095,6 +1139,48 @@ void FStateTreeViewModel::PasteNode(TWeakObjectPtr<UStateTreeState> State, const
 				EPropertyChangeType::ValueSet);
 
 			OnStateNodesChanged.Broadcast(OwnerState);
+		}
+	}
+}
+
+void FStateTreeViewModel::PasteNodesToSelectedStates()
+{
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		TArray<UStateTreeState*> CurrentlySelectedStates;
+		GetSelectedStates(CurrentlySelectedStates);
+
+		if (CurrentlySelectedStates.Num())
+		{
+			using namespace UE::StateTreeEditor;
+			TArray<FClipboardEditorData, TInlineAllocator<4>> Clipboards;
+			Clipboards.AddDefaulted(CurrentlySelectedStates.Num());
+
+			for (int32 Idx = 0; Idx < CurrentlySelectedStates.Num(); ++Idx)
+			{
+				FClipboardEditorData& Clipboard = Clipboards[Idx];
+
+				// any editor nodes and transitions
+				constexpr const UScriptStruct* TargetType = nullptr;
+				ImportTextAsClipboardEditorData(TargetType, EditorData, CurrentlySelectedStates[Idx], Clipboard);
+
+				if (!Clipboard.IsValid())
+				{
+					return;
+				}
+			}
+
+			FScopedTransaction ScopedTransaction(LOCTEXT("PasteNodesToSelectedStatesTransaction", "Paste Nodes To Selected States"));
+			EditorData->Modify();
+
+			for (int32 Idx = 0; Idx < CurrentlySelectedStates.Num(); ++Idx)
+			{
+				UStateTreeState* SelectedState = CurrentlySelectedStates[Idx];
+
+				SelectedState->Modify();
+
+				PasteNodesToState(EditorData, SelectedState, Clipboards[Idx]);
+			}
 		}
 	}
 }
@@ -1114,28 +1200,56 @@ void FStateTreeViewModel::DuplicateNode(TWeakObjectPtr<UStateTreeState> State, c
 
 			auto DuplicateFunc = [&StateNodeHandle](const TNotNull<UStateTreeState*> InOwnerState, const TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
 				{
+					int32 DestIndex = StateNodeHandle.GetNodeIndex();
+					UE::StateTreeEditor::FClipboardEditorData Clipboard;
+
+					auto DuplicateFuncInternal = [InEditorData, &Clipboard]<typename T>(TArray<T>& Dest, int32 Index, TArrayView<T> Source)
+						requires std::is_same_v<T, FStateTreeEditorNode> || std::is_same_v<T, FStateTreeTransition>
+					{
+						check(Source.Num());
+						Dest.InsertUninitialized(Index, Source.Num());
+
+						T* BaseAddress = Dest.GetData() + Index;
+						for (int32 SourceIdx = 0; SourceIdx < Source.Num(); ++SourceIdx)
+						{
+							::new (BaseAddress + SourceIdx) T(MoveTemp(Source[SourceIdx]));
+						}
+
+						for (FStateTreePropertyPathBinding& Binding : Clipboard.GetBindingsInBuffer())
+						{
+							InEditorData->GetPropertyEditorBindings()->AddStateTreeBinding(MoveTemp(Binding));
+						}
+					};
+
 					InEditorData->Modify();
-
-					UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(StateNodeHandle.EditorData);
-
-					constexpr bool bShouldCopyBindings = true;
-					constexpr bool bShouldReinstantiateInstanceData = true;
-					constexpr bool bShouldRegenerateGUID = true;
 
 					if (StateNodeHandle.IsTransition())
 					{
-						// Make a temp copy
-						const FStateTreeTransition TempTransition = StateNodeHandle.GetTransition();
-						FStateTreeTransition& NewTransition = StateNodeHandle.GetTransitionArray().Insert_GetRef(TempTransition, StateNodeHandle.GetNodeIndex());
+						FStateTreeTransition& SourceTransition = StateNodeHandle.GetTransition();
 
-						DataFixer.TransitionsToFix.Emplace(StateNodeHandle.OwnerState, NewTransition, bShouldCopyBindings, bShouldReinstantiateInstanceData, bShouldRegenerateGUID);
+						Clipboard.Append(InEditorData, TConstArrayView<FStateTreeTransition>(&SourceTransition, 1));
+						Clipboard.ProcessBuffer(nullptr, InEditorData, InOwnerState);
+
+						if (!Clipboard.IsValid())
+						{
+							return;
+						}
+
+						DuplicateFuncInternal(StateNodeHandle.GetTransitionArray(), DestIndex, Clipboard.GetTransitionsInBuffer());
 					}
 					else
 					{
-						// Make a temp copy
-						const FStateTreeEditorNode TempEditorNode = StateNodeHandle.GetEditorNode();
-						FStateTreeEditorNode& NewEditorNode = StateNodeHandle.GetEditorNodeArray().Insert_GetRef(TempEditorNode, StateNodeHandle.GetNodeIndex());
-						DataFixer.EditorNodesToFix.Emplace(StateNodeHandle.OwnerState, NewEditorNode, bShouldCopyBindings, bShouldReinstantiateInstanceData, bShouldRegenerateGUID);
+						FStateTreeEditorNode& SourceEditorNode = StateNodeHandle.GetEditorNode();
+
+						Clipboard.Append(InEditorData, TConstArrayView<FStateTreeEditorNode>(&SourceEditorNode, 1));
+						Clipboard.ProcessBuffer(nullptr, InEditorData, InOwnerState);
+
+						if (!Clipboard.IsValid())
+						{
+							return;
+						}
+
+						DuplicateFuncInternal(StateNodeHandle.GetEditorNodeArray(), DestIndex, Clipboard.GetEditorNodesInBuffer());
 					}
 				};
 
@@ -1657,6 +1771,30 @@ bool FStateTreeViewModel::CanDisableStates() const
 	return false;
 }
 
+bool FStateTreeViewModel::CanPasteNodesToSelectedStates() const
+{
+	UStateTreeEditorData* TreeData = TreeDataWeak.Get();
+	if (!TreeData)
+	{
+		return false;
+	}
+
+	TArray<UStateTreeState*> States;
+	GetSelectedStates(States);
+	if (States.IsEmpty())
+	{
+		return false;
+	}
+
+	UE::StateTreeEditor::FClipboardEditorData ClipboardEditorData;
+
+	constexpr const UScriptStruct* TargetType = nullptr;
+	constexpr bool bProcessBuffer = false;
+	const bool bSucceeded = UE::StateTreeEditor::ImportTextAsClipboardEditorData(TargetType, TreeData, States[0], ClipboardEditorData, bProcessBuffer);
+
+	return bSucceeded && (ClipboardEditorData.GetEditorNodesInBuffer().Num() || ClipboardEditorData.GetTransitionsInBuffer().Num());
+}
+
 void FStateTreeViewModel::SetSelectedStatesEnabled(const bool bEnable)
 {
 	TArray<UStateTreeState*> States;
@@ -1834,6 +1972,109 @@ void FStateTreeViewModel::BindToDebuggerDelegates()
 		}
 	});
 #endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+void FStateTreeViewModel::PasteNodesToState(TNotNull<UStateTreeEditorData*> InEditorData, TNotNull<UStateTreeState*> InState, UE::StateTreeEditor::FClipboardEditorData& InProcessedClipboard)
+{
+	auto AppendFunc = [&InProcessedClipboard]<typename T>(TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath & InPropertyPath)
+		requires TIsDerivedFrom<T, FStateTreeNodeBase>::IsDerived || std::is_same_v<T, FStateTreeTransition>
+	{
+		if constexpr (std::is_same_v<T, FStateTreeTransition>)
+		{
+			TArrayView<FStateTreeTransition> TransitionsInBuffer = InProcessedClipboard.GetTransitionsInBuffer();
+
+			for (FStateTreeTransition& Transition : TransitionsInBuffer)
+			{
+				InOwnerState->Transitions.Add(MoveTemp(Transition));
+			}
+		}
+		else
+		{
+			const UScriptStruct* NodeType = TBaseStructure<T>::Get();
+
+			TArray<FStateTreeEditorNode>* TargetArray = nullptr;
+			if (NodeType->IsChildOf<FStateTreeTaskBase>())
+			{
+				TargetArray = &InOwnerState->Tasks;
+			}
+			else if (NodeType->IsChildOf<FStateTreeConditionBase>())
+			{
+				TargetArray = &InOwnerState->EnterConditions;
+			}
+			else if (NodeType->IsChildOf<FStateTreeConsiderationBase>())
+			{
+				TargetArray = &InOwnerState->Considerations;
+			}
+
+			TArrayView<FStateTreeEditorNode> EditorNodesInBuffer = InProcessedClipboard.GetEditorNodesInBuffer();
+
+			for (FStateTreeEditorNode& EditorNode : EditorNodesInBuffer)
+			{
+				TStructView<FStateTreeNodeBase> NodeView = EditorNode.GetNode();
+				if (NodeView.IsValid() && NodeView.GetScriptStruct()->IsChildOf(NodeType))
+				{
+					TargetArray->Add(MoveTemp(EditorNode));
+				}
+			}
+		}
+	};
+
+	FScopedTransaction ScopedTransaction(LOCTEXT("PasteNodesToStateTransaction", "Paste Nodes To State"));
+
+	// Property Change requires one property at a time
+	using namespace UE::StateTree::PropertyHelpers;
+
+	// Enter Conditions
+	ModifyStateInPreAndPostEdit(
+		LOCTEXT("PasteNodesToStateTransaction", "Paste Nodes To State"),
+		InState,
+		InEditorData,
+		TEXT("EnterConditions"),
+		[&AppendFunc](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{ AppendFunc.operator() < FStateTreeConditionBase > (InOwnerState, InEditorData, InPropertyPath); },
+		INDEX_NONE,
+		EPropertyChangeType::ValueSet);
+
+	// Considerations
+	ModifyStateInPreAndPostEdit(
+		LOCTEXT("PasteNodesToStateTransaction", "Paste Nodes To State"),
+		InState,
+		InEditorData,
+		TEXT("Considerations"),
+		[&AppendFunc](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{ AppendFunc.operator() < FStateTreeConsiderationBase > (InOwnerState, InEditorData, InPropertyPath); },
+		INDEX_NONE,
+		EPropertyChangeType::ValueSet);
+
+	// Tasks
+	ModifyStateInPreAndPostEdit(
+		LOCTEXT("PasteNodesToStateTransaction", "Paste Nodes To State"),
+		InState,
+		InEditorData,
+		TEXT("Tasks"),
+		[&AppendFunc](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{ AppendFunc.operator() < FStateTreeTaskBase > (InOwnerState, InEditorData, InPropertyPath); },
+		INDEX_NONE,
+		EPropertyChangeType::ValueSet);
+
+	// Transitions
+	ModifyStateInPreAndPostEdit(
+		LOCTEXT("PasteNodesToStateTransaction", "Paste Nodes To State"),
+		InState,
+		InEditorData,
+		TEXT("Transitions"),
+		[&AppendFunc](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{ AppendFunc.operator() < FStateTreeTransition > (InOwnerState, InEditorData, InPropertyPath); },
+		INDEX_NONE,
+		EPropertyChangeType::ValueSet);
+
+	// Dump fixed property bindings in the end to avoid being cleaned up before their corresponding nodes are pushed in
+	for (FStateTreePropertyPathBinding& Binding : InProcessedClipboard.GetBindingsInBuffer())
+	{
+		InEditorData->GetPropertyEditorBindings()->AddStateTreeBinding(MoveTemp(Binding));
+	}
+
+	OnStateNodesChanged.Broadcast(InState);
 }
 
 bool FStateTreeViewModel::IsStateActiveInDebugger(const UStateTreeState& State) const

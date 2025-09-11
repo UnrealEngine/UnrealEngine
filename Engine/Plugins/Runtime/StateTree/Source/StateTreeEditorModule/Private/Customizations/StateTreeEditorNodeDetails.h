@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
+#include "IStateTreeEditorHost.h"
 #include "Widgets/Views/STreeView.h"
 #include "Textures/SlateIcon.h"
 
@@ -13,6 +14,7 @@ class FDetailWidgetRow;
 class FStateTreeViewModel;
 class IDetailChildrenBuilder;
 class IPropertyHandle;
+class IPropertyHandleArray;
 class IPropertyUtilities;
 class SComboButton;
 class SWidget;
@@ -50,7 +52,8 @@ private:
 	bool ShouldResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle) const;
 	void ResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle);
 	void OnCopyNode();
-	void OnPasteNode();
+	void OnCopyAllNodes();
+	void OnPasteNodes();
 	TSharedPtr<IPropertyHandle> GetInstancedObjectValueHandle(TSharedPtr<IPropertyHandle> PropertyHandle);
 
 	FOptionalSize GetIndentSize() const;
@@ -150,6 +153,9 @@ private:
 
 	TSharedPtr<IPropertyHandle> IndentProperty;
 	TSharedPtr<IPropertyHandle> OperandProperty;
+
+	TSharedPtr<IPropertyHandle> ParentProperty;
+	TSharedPtr<IPropertyHandleArray> ParentArrayProperty;
 
 	FDelegateHandle OnBindingChangedHandle;
 	FDelegateHandle OnChangedAssetHandle;

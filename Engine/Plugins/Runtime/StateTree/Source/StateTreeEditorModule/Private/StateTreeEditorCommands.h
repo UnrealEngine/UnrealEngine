@@ -30,6 +30,7 @@ public:
 	TSharedPtr<FUICommandInfo> CopyStates;
 	TSharedPtr<FUICommandInfo> PasteStatesAsSiblings;
 	TSharedPtr<FUICommandInfo> PasteStatesAsChildren;
+	TSharedPtr<FUICommandInfo> PasteNodesToSelectedStates;
 	TSharedPtr<FUICommandInfo> DuplicateStates;
 	TSharedPtr<FUICommandInfo> DeleteStates;
 	TSharedPtr<FUICommandInfo> EnableStates;

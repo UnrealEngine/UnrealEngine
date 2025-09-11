@@ -70,15 +70,17 @@ private:
 	void HandlePasteStatesAsSiblings();
 	void HandlePasteStatesAsChildren();
 	void HandleDuplicateSelectedStates();
+	void HandlePasteNodesToState();
 	void HandleRenameState();
 	void HandleDeleteStates();
 	void HandleEnableSelectedStates();
 	void HandleDisableSelectedStates();
 
 	bool HasSelection() const;
-	bool CanPaste() const;
+	bool CanPasteStates() const;
 	bool CanEnableStates() const;
 	bool CanDisableStates() const;
+	bool CanPasteNodesToSelectedStates() const;
 
 	void BindCommands();
 
