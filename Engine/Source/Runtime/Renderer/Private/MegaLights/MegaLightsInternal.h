@@ -304,7 +304,7 @@ private:
 	FIntVector VolumeViewSize;
 
 	uint32 VolumeVisibleLightHashBufferSize;
-	FRDGTextureRef VolumeLightSamples;
+	FRDGTextureRef VolumeLightSamples = nullptr;
 	FIntVector VolumeVisibleLightHashTileSize;
 	FIntVector VolumeVisibleLightHashSizeInTiles;
 	FIntVector VolumeVisibleLightHashViewSizeInTiles;
@@ -325,15 +325,15 @@ private:
 	FRDGTextureRef DownsampledSceneDepth = nullptr;
 	FRDGTextureRef DownsampledSceneWorldNormal = nullptr;
 
-	FRDGBufferRef TileIndirectArgs;
-	FRDGBufferRef TileAllocator;
-	FRDGBufferRef TileData;
-	FRDGBufferRef DownsampledTileIndirectArgs;
-	FRDGBufferRef DownsampledTileAllocator;
-	FRDGBufferRef DownsampledTileData;
+	FRDGBufferRef TileIndirectArgs = nullptr;
+	FRDGBufferRef TileAllocator = nullptr;
+	FRDGBufferRef TileData = nullptr;
+	FRDGBufferRef DownsampledTileIndirectArgs = nullptr;
+	FRDGBufferRef DownsampledTileAllocator = nullptr;
+	FRDGBufferRef DownsampledTileData = nullptr;
 
-	FRDGTextureRef LightSamples;
-	FRDGTextureRef LightSampleRays;
+	FRDGTextureRef LightSamples = nullptr;
+	FRDGTextureRef LightSampleRays = nullptr;
 
 	TArray<int32> ShadingTileTypes;
 
