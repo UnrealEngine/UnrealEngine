@@ -2668,13 +2668,14 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 		for (int32 LightIndex = SimpleLightsEnd; LightIndex < SortedLights.Num(); LightIndex++)
 		{
 			const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
-			const FLightSceneInfo& LightSceneInfo = *SortedLightInfo.LightSceneInfo;
-			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
 
 			if (bMegaLightsTranslucencyVolume && SortedLightInfo.SortKey.Fields.bHandledByMegaLights)
 			{
 				continue;
 			}
+
+			const FLightSceneInfo& LightSceneInfo = *SortedLightInfo.LightSceneInfo;
+			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
 
 			const bool bDrawShadows = SortedLightInfo.SortKey.Fields.bShadowed;
 			const ELightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
