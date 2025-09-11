@@ -36,28 +36,10 @@ namespace UnrealBuildTool
 		/// <param name="ModuleFileToContext">Map of module files to their context</param>
 		private static void AddModuleRulesWithContext(DirectoryReference BaseDirectory, ModuleRulesContext ModuleContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
 		{
-			IReadOnlyList<FileReference> RulesFiles = Rules.FindAllRulesFiles(BaseDirectory, Rules.RulesFileType.Module);
+			IReadOnlyList<FileReference> RulesFiles = Rules.Get([BaseDirectory], Rules.RulesFileType.Module);
 			foreach (FileReference RulesFile in RulesFiles)
 			{
 				ModuleFileToContext[RulesFile] = ModuleContext;
-			}
-		}
-
-		/// <summary>
-		/// Find all the module rules files under a given directory
-		/// </summary>
-		/// <param name="BaseDirectory">The directory to search under</param>
-		/// <param name="SubDirectoryName">Name of the subdirectory to look under</param>
-		/// <param name="BaseModuleContext">The module context for each found rules instance</param>
-		/// <param name="DefaultUHTModuleType">The UHT module type</param>
-		/// <param name="ModuleFileToContext">Map of module files to their context</param>
-		private static void AddEngineModuleRulesWithContext(DirectoryReference BaseDirectory, string SubDirectoryName, ModuleRulesContext BaseModuleContext, UHTModuleType? DefaultUHTModuleType, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
-		{
-			DirectoryReference Directory = DirectoryReference.Combine(BaseDirectory, SubDirectoryName);
-			if (DirectoryLookupCache.DirectoryExists(Directory))
-			{
-				ModuleRulesContext ModuleContext = new ModuleRulesContext(BaseModuleContext) { DefaultUHTModuleType = DefaultUHTModuleType, bCanHotReload = true };
-				AddModuleRulesWithContext(Directory, ModuleContext, ModuleFileToContext);
 			}
 		}
 
@@ -148,10 +130,47 @@ namespace UnrealBuildTool
 			ModuleRulesContext DefaultModuleContext = new ModuleRulesContext(Scope, RootDirectories[0]);
 			List<FileReference> ProgramTargetFiles = new List<FileReference>();
 
+			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
+			{
+				List<DirectoryReference> populateDirs = [];
+				foreach (PluginInfo info in Plugins)
+				{
+					populateDirs.Add(DirectoryReference.Combine(info.Directory, "Source"));
+					populateDirs.Add(DirectoryReference.Combine(info.Directory, "Tests"));
+					foreach (FileReference ChildFile in info.ChildFiles)
+					{
+						populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Source"));
+						populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Tests"));
+					}
+				}
+				foreach (DirectoryReference RootDirectory in RootDirectories)
+				{
+					populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Source"));
+					populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Shaders"));
+				}
+				Rules.Populate(populateDirs);
+			}
+
+
 			foreach (DirectoryReference RootDirectory in RootDirectories)
 			{
 				using (GlobalTracer.Instance.BuildSpan("Finding engine modules").StartActive())
 				{
+					void AddEngineModuleRulesWithContext(DirectoryReference BaseDirectory, string SubDirectoryName, ModuleRulesContext BaseModuleContext, UHTModuleType? DefaultUHTModuleType, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
+					{
+						DirectoryReference Directory = DirectoryReference.Combine(BaseDirectory, SubDirectoryName);
+						if (DirectoryLookupCache.DirectoryExists(Directory))
+						{
+							ModuleRulesContext ModuleContext = new ModuleRulesContext(BaseModuleContext) { DefaultUHTModuleType = DefaultUHTModuleType, bCanHotReload = true };
+
+							IReadOnlyList<FileReference> RulesFiles = Rules.Get([Directory], Rules.RulesFileType.Module);
+							foreach (FileReference RulesFile in RulesFiles)
+							{
+								ModuleFileToContext[RulesFile] = ModuleContext;
+							}
+						}
+					}
+
 					DirectoryReference SourceDirectory = DirectoryReference.Combine(RootDirectory, "Source");
 
 					AddEngineModuleRulesWithContext(SourceDirectory, "Runtime", DefaultModuleContext, UHTModuleType.EngineRuntime, ModuleFileToContext);
@@ -195,7 +214,7 @@ namespace UnrealBuildTool
 
 				using (GlobalTracer.Instance.BuildSpan("Finding program targets").StartActive())
 				{
-					ProgramTargetFiles.AddRange(Rules.FindAllRulesFiles(SourceDirectory, Rules.RulesFileType.Target));
+					ProgramTargetFiles.AddRange(Rules.Get([SourceDirectory], Rules.RulesFileType.Target));
 				}
 			}
 
@@ -287,15 +306,6 @@ namespace UnrealBuildTool
 					ProjectDirectories.AddRange(Project.AdditionalRootDirectories);
 				}
 
-				// Find all the rules/plugins under the project source directories
-				foreach (DirectoryReference ProjectDirectory in ProjectDirectories)
-				{
-					DirectoryReference ProjectSourceDirectory = DirectoryReference.Combine(ProjectDirectory, "Source");
-
-					AddModuleRulesWithContext(ProjectSourceDirectory, DefaultModuleContext, ModuleFiles);
-					TargetFiles.AddRange(Rules.FindAllRulesFiles(ProjectSourceDirectory, Rules.RulesFileType.Target));
-				}
-
 				// Find all the project plugins
 				List<PluginInfo> ProjectPlugins = new List<PluginInfo>();
 				ProjectPlugins.AddRange(Plugins.ReadProjectPlugins(MainProjectDirectory));
@@ -308,6 +318,35 @@ namespace UnrealBuildTool
 						ProjectPlugins.AddRange(Plugins.ReadAdditionalPlugins(AdditionalPluginDirectory, Logger));
 					}
 				}
+
+				// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
+				{
+					List<DirectoryReference> populateDirs = [];
+					foreach (PluginInfo info in ProjectPlugins)
+					{
+						populateDirs.Add(DirectoryReference.Combine(info.Directory, "Source"));
+						populateDirs.Add(DirectoryReference.Combine(info.Directory, "Tests"));
+						foreach (FileReference ChildFile in info.ChildFiles)
+						{
+							populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Source"));
+							populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Tests"));
+						}
+					}
+					foreach (DirectoryReference RootDirectory in ProjectDirectories)
+					{
+						populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Source"));
+					}
+					Rules.Populate(populateDirs);
+				}
+
+				// Find all the rules/plugins under the project source directories
+				foreach (DirectoryReference ProjectDirectory in ProjectDirectories)
+				{
+					DirectoryReference ProjectSourceDirectory = DirectoryReference.Combine(ProjectDirectory, "Source");
+					AddModuleRulesWithContext(ProjectSourceDirectory, DefaultModuleContext, ModuleFiles);
+					TargetFiles.AddRange(Rules.Get([ProjectSourceDirectory], Rules.RulesFileType.Target));
+				}
+
 
 				Logger.LogTrace(" Found {Count} Plugins:", ProjectPlugins.Count);
 				ProjectPlugins.ForEach(x => { Logger.LogTrace("  {Plugin}", x.File); });
@@ -327,7 +366,7 @@ namespace UnrealBuildTool
 				if (DirectoryReference.Exists(ProjectIntermediateSourceDirectory))
 				{
 					AddModuleRulesWithContext(ProjectIntermediateSourceDirectory, DefaultModuleContext, ModuleFiles);
-					TargetFiles.AddRange(Rules.FindAllRulesFiles(ProjectIntermediateSourceDirectory, Rules.RulesFileType.Target));
+					TargetFiles.AddRange(Rules.Get([ProjectIntermediateSourceDirectory], Rules.RulesFileType.Target));
 				}
 
 				RulesAssembly ProjectRulesAssembly;
@@ -451,8 +490,6 @@ namespace UnrealBuildTool
 		/// <param name="ModuleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
 		private static void FindModuleRulesForPlugins(IReadOnlyList<PluginInfo> Plugins, ModuleRulesContext DefaultContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
 		{
-			Rules.PrefetchRulesFiles(Plugins.Select(x => DirectoryReference.Combine(x.Directory, "Source")));
-
 			foreach (PluginInfo Plugin in Plugins)
 			{
 				FindModuleRulesForPluginInFolder(Plugin, "Source", DefaultContext, ModuleFileToContext);
@@ -468,12 +505,10 @@ namespace UnrealBuildTool
 		/// <param name="TargetFiles">List of target files to add test target rules to</param>
 		private static void FindTestRulesForPlugins(IReadOnlyList<PluginInfo> Plugins, ModuleRulesContext DefaultContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext, List<FileReference> TargetFiles)
 		{
-			Rules.PrefetchRulesFiles(Plugins.Select(x => DirectoryReference.Combine(x.Directory, "Tests")));
-
 			foreach (PluginInfo Plugin in Plugins)
 			{
 				FindModuleRulesForPluginInFolder(Plugin, "Tests", DefaultContext, ModuleFileToContext);
-				TargetFiles.AddRange(Rules.FindAllRulesFiles(DirectoryReference.Combine(Plugin.Directory, "Tests"), Rules.RulesFileType.Target));
+				TargetFiles.AddRange(Rules.Get([DirectoryReference.Combine(Plugin.Directory, "Tests")], Rules.RulesFileType.Target));
 			}
 		}
 
@@ -486,10 +521,11 @@ namespace UnrealBuildTool
 		/// <param name="ModuleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
 		private static void FindModuleRulesForPluginInFolder(PluginInfo Plugin, string Folder, ModuleRulesContext DefaultContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
 		{
-			List<FileReference> PluginModuleFiles = Rules.FindAllRulesFiles(DirectoryReference.Combine(Plugin.Directory, Folder), Rules.RulesFileType.Module).ToList();
+			List<FileReference> PluginModuleFiles = [];
+			PluginModuleFiles.AddRange(Rules.Get([DirectoryReference.Combine(Plugin.Directory, Folder)], Rules.RulesFileType.Module));
 			foreach (FileReference ChildFile in Plugin.ChildFiles)
 			{
-				PluginModuleFiles.AddRange(Rules.FindAllRulesFiles(DirectoryReference.Combine(ChildFile.Directory, Folder), Rules.RulesFileType.Module));
+				PluginModuleFiles.AddRange(Rules.Get([DirectoryReference.Combine(ChildFile.Directory, Folder)], Rules.RulesFileType.Module));
 			}
 			foreach (FileReference ModuleFile in PluginModuleFiles)
 			{

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -221,35 +222,61 @@ namespace UnrealBuildTool
 			// is given because the method is implemented, not because it's called.
 			if (CompiledAssembly != null)
 			{
-				foreach (Type CompiledType in CompiledAssembly.GetTypes())
+				Task.Run(() =>
 				{
-					foreach (MethodInfo Method in CompiledType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
+					//using var timelineScope = Timeline.ScopeEvent("PrejitRules");
+					ParallelQueue queue = new();
+					foreach (Type CompiledType in CompiledAssembly.GetTypes())
 					{
-						ObsoleteOverrideAttribute? Attribute = Method.GetCustomAttribute<ObsoleteOverrideAttribute>(true);
-						if (Attribute != null)
+						if (CompiledType.BaseType == typeof(ModuleRules))
 						{
-							FileReference? Location;
-							if (!TryGetFileNameFromType(CompiledType, out Location))
+							foreach (ConstructorInfo Constructor in CompiledType.GetConstructors())
 							{
-								Location = new FileReference(CompiledAssembly.Location);
+								ParameterInfo[] parameters = Constructor.GetParameters();
+								if (parameters.Length > 0)
+								{
+									if (parameters[0].ParameterType == typeof(ReadOnlyTargetRules))
+									{
+										queue.Enqueue(() => RuntimeHelpers.PrepareMethod(Constructor.MethodHandle));
+									}
+								}
 							}
-							Logger.LogWarning("{Location}: warning: {AttributeMessage}", Location, Attribute.Message);
 						}
 					}
-					if (CompiledType.BaseType == typeof(ModuleRules))
+					queue.Drain();
+					//timelineScope.Finish();
+
+					// Write out warnings as well
+					foreach (Type CompiledType in CompiledAssembly.GetTypes())
 					{
-						ConstructorInfo? Constructor = CompiledType.GetConstructor(new Type[] { typeof(TargetInfo) });
-						if (Constructor != null)
+						foreach (MethodInfo Method in CompiledType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
 						{
-							FileReference? Location;
-							if (!TryGetFileNameFromType(CompiledType, out Location))
+							ObsoleteOverrideAttribute? Attribute = Method.GetCustomAttribute<ObsoleteOverrideAttribute>(true);
+							if (Attribute != null)
 							{
-								Location = new FileReference(CompiledAssembly.Location);
+								FileReference? Location;
+								if (!TryGetFileNameFromType(CompiledType, out Location))
+								{
+									Location = new FileReference(CompiledAssembly.Location);
+								}
+								Logger.LogWarning("{Location}: warning: {AttributeMessage}", Location, Attribute.Message);
 							}
-							Logger.LogWarning("{Location}: warning: Module constructors should take a ReadOnlyTargetRules argument (rather than a TargetInfo argument) and pass it to the base class constructor from 4.15 onwards. Please update the method signature.", Location);
+						}
+						if (CompiledType.BaseType == typeof(ModuleRules))
+						{
+							ConstructorInfo? Constructor = CompiledType.GetConstructor([typeof(TargetInfo)]);
+							if (Constructor != null)
+							{
+								FileReference? Location;
+								if (!TryGetFileNameFromType(CompiledType, out Location))
+								{
+									Location = new FileReference(CompiledAssembly.Location);
+								}
+								Logger.LogWarning("{Location}: warning: Module constructors should take a ReadOnlyTargetRules argument (rather than a TargetInfo argument) and pass it to the base class constructor from 4.15 onwards. Please update the method signature.", Location);
+							}
 						}
 					}
-				}
+				});
 			}
 		}
 
