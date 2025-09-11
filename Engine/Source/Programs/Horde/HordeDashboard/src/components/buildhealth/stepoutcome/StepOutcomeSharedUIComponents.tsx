@@ -4,7 +4,7 @@ import { mergeStyleSets, Spinner, SpinnerSize } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { observer } from "mobx-react-lite";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
-import { StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
+import { FailureStr, SkippedStr, StepOutcomeTableEntry, SuccessStr, WarningStr } from "./StepOutcomeDataTypes";
 
 // #region -- Constants --
 
@@ -29,25 +29,11 @@ export const stepOutcomeTableClasses = mergeStyleSets({
 // #endregion -- Styles --
 
 /**
- * Gets the cell style given the provided StepOutcomeTableEntry.
- * @param entry The entry to base the style off of.
- * @returns The matching style given the state of the entry. 
+ * Gets the color records based off of the string representations of @see StatusColor - which maps to the status string.
+ * @returns A record that maps sates to their corresponding colours. 
  */
-export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: string } {
+export function getColorRecords(): Record<string, string> {
     const scolors = dashboard.getStatusColors();
-    let resultColor: string = 'transparent';
-
-    if (!entry) {
-        return { bgColor: resultColor };
-    }
-
-    const WarningStr: string = "Warnings";
-    const SuccessStr: string = "Success";
-    const SkippedStr: string = "Skipped";
-    const FailureStr: string = "Failure";
-
-    const { stepResponse } = entry;
-    const { outcome, state } = stepResponse;
     const colors: Record<string, string> = {
         "Success": scolors.get(StatusColor.Success)!,
         "Failure": scolors.get(StatusColor.Failure)!,
@@ -58,6 +44,26 @@ export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: st
         "Ready": scolors.get(StatusColor.Ready)!,
         "Unspecified": scolors.get(StatusColor.Skipped)!,
     };
+
+    return colors;
+}
+
+/**
+ * Gets the cell style given the provided StepOutcomeTableEntry.
+ * @param entry The entry to base the style off of.
+ * @returns The matching style given the state of the entry. 
+ */
+export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: string } {
+    const colors: Record<string, string> = getColorRecords();
+
+    let resultColor: string = 'transparent';
+
+    if (!entry) {
+        return { bgColor: resultColor };
+    }
+
+    const { stepResponse } = entry;
+    const { outcome, state } = stepResponse;
 
     // There are some interesting mappings going on internally with respect to state & outcome. Outcome & State have overlapping "result view" space, and as such we need to 
     // narrowly select the edge cases (e.g. outcome=success && state=completed uniquely signifies a completed run with no errors, otherwise outcome=success it could mean ready, waiting, or running).

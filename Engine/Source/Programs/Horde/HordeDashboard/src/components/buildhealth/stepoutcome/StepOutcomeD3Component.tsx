@@ -5,8 +5,8 @@ import * as d3 from "d3";
 import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { useEffect, useRef } from "react";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
-import { ChangeHeader, encodeStepNameFromStepNameHeader, INVALID_CHANGELIST, StepNameHeader, StepOutcomeTable, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
-import { getCellStyle, IncrementalRefreshIndicatorPanel, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
+import { ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, TableEntry } from "./StepOutcomeDataTypes";
+import { getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
 import { getHordeTheme } from "horde/styles/theme";
 
 // #region -- Styles --
@@ -17,6 +17,7 @@ const baseTooltipLine = {
 };
 
 const tooltipClasses = mergeStyleSets({
+    toolTipSection: sharedBorderStyle.bottomBorder,
     tooltipLine: baseTooltipLine,
     tooltipLineWithBorder: {
         ...baseTooltipLine,
@@ -101,6 +102,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
     const containerRef = useRef<HTMLDivElement>(null);
     const { modeColors, _hordeClasses, _detailClasses } = getHordeStyling();
     const theme = getHordeTheme();
+    const colorRecords: Record<string, string> = getColorRecords();
+    const summaryColorScale = d3.scaleLinear<string>()
+        .domain([0, 0.5, 1])
+        .range([colorRecords["Failure"], colorRecords["Warnings"], colorRecords["Success"]]);
 
     const scaffold = useRef<{
         wrapper: d3.Selection<HTMLDivElement, unknown, null, undefined>;
@@ -229,29 +234,39 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 handler.poll();
             });
 
-        // Add all columns to the header row; these will be the changelists.
+        // Add all columns to the header row; these will be the changelists; these control downstream widths
         scaffold.current.theaderrow.selectAll("th.col")
-            .data([...stepOutcomeTable.getDateAnchoredChanges()] as ChangeHeader[])
+            .data([...stepOutcomeTable.getColumnHeaders()] as ColumnHeader[])
             .join("th")
             .attr("class", "col")
             .style("position", "sticky")
             .style("top", "0")
             .style("z-index", "3")
             .style("background-color", modeColors.content)
-            .style("width", "30px")
-            .style("font-size", d => d.change === INVALID_CHANGELIST ? "large" : "small")
+            .style("width", d => isSummaryHeader(d) ? "70px" : "30px")
+            .style("font-size", d => (isDateHeader(d) || isSummaryHeader(d) ? "large" : "small"))
             .style("box-sizing", "border-box")
             .style("writing-mode", "vertical-rl")
             .style("transform", "rotate(180deg)")
             .style("padding-bottom", "5px")
             .style("text-align", "right")
             .style("border", `1px solid ${modeColors.background}`)
-            .text(d => d.change === INVALID_CHANGELIST ? (d.date ?? "") : d.change)
+            .text(entry => isSummaryHeader(entry) ? entry.name : (isChangeHeader(entry) ? entry.change : (entry.date ?? "")))
             .on("mouseover", function (_event, d) {
-                d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
                 const entry = d as unknown as ChangeHeader;
 
-                if (entry && entry.change !== INVALID_CHANGELIST) {
+                if (isDateHeader(entry) || isSummaryHeader(entry)) {
+                    return;
+                }
+
+                d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
+                if (!entry) {
+                    {
+                        return;
+                    }
+                }
+
+                if (isChangeHeader(entry)) {
                     const tooltipContent = document.createElement("div");
                     tooltipContent.style.paddingLeft = "4px";
 
@@ -368,8 +383,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             const cells = tr.selectAll("td.step-name")
                 .data([rowData])
                 .join(
-                    enter => enter.append("td")
-                        .attr("class", "step-name").text(d => d.stepName),
+                    enter => enter.append("td").attr("class", "step-name").text(d => d.stepName),
                     update => update.text(d => d.stepName),
                     exit => exit.remove()
                 );
@@ -411,59 +425,154 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
         rows.selectAll("td.step-name").style("border", `1px solid ${modeColors.background}`);
 
-        const styleAndBindStepCell = (selection: d3.Selection<HTMLDivElement, StepOutcomeTableEntry, any, any>) => {
+        const styleAndBindStepCell = (
+            selection: d3.Selection<HTMLDivElement, TableEntry, any, any>
+        ) => {
             selection
                 .style("vertical-align", "middle")
-                .style("cursor", "pointer")
                 .style("width", "90%")
                 .style("height", "100%")
-                .style("background-color", d => getCellStyle(d).bgColor)
                 .style("display", "inline-block")
                 .style("text-align", "center")
-                .on("click", (_event, d) => {
-                    onCellClick?.(d);
-                })
-                .on("mouseover", function (_event, d) {
-                    if (!d) return;
-                    const entry = d as unknown as StepOutcomeTableEntry;
-                    const tooltipContent = document.createElement("div");
-                    tooltipContent.style.paddingLeft = "4px";
+                .each(function (entry) {
+                    const div = d3.select(this);
 
-                    const changeDiv = document.createElement("div");
-                    changeDiv.innerHTML = `<strong>Change:</strong><p class="${tooltipClasses.tooltipLineWithBorder}">${entry.change ?? "-"}</p>`;
-                    tooltipContent.appendChild(changeDiv);
+                    if (!entry) {
+                        div.text("").style("background-color", "transparent").style("cursor", "default");
+                        return;
+                    }
 
-                    const durationDiv = document.createElement("div");
-                    durationDiv.innerHTML = `<strong>Duration:</strong><p class="${tooltipClasses.tooltipLine}">${entry.getDurationString?.() ?? "-"}</p>`;
-                    tooltipContent.appendChild(durationDiv);
+                    if (isStepOutcome(entry)) { // StepOutcomeTableEntry
+                        div.text(""),
+                            div.style("cursor", "pointer")
+                                .style("background-color", getCellStyle(entry).bgColor)
+                                .on("click", () => onCellClick?.(entry))
+                                .on("mouseover", function () {
+                                    const tooltipContent = document.createElement("div");
+                                    tooltipContent.style.paddingLeft = "4px";
 
-                    const stateDiv = document.createElement("div");
-                    stateDiv.innerHTML = `<strong>State:</strong><p class="${tooltipClasses.tooltipLineWithBorder}">${entry.stepResponse?.state ?? "-"}</p>`;
-                    tooltipContent.appendChild(stateDiv);
+                                    const changeDiv = document.createElement("div");
+                                    changeDiv.innerHTML = `<strong>Change:</strong><p class="${tooltipClasses.tooltipLineWithBorder}">${entry.change ?? "-"}</p>`;
+                                    tooltipContent.appendChild(changeDiv);
 
-                    const streamDiv = document.createElement("div");
-                    streamDiv.innerHTML = `<strong>Stream:</strong><p class="${tooltipClasses.tooltipLine}">${entry.streamId}</p>`;
-                    tooltipContent.appendChild(streamDiv);
+                                    const durationDiv = document.createElement("div");
+                                    durationDiv.innerHTML = `<strong>Duration:</strong><p class="${tooltipClasses.tooltipLine}">${entry.getDurationString?.() ?? "-"}</p>`;
+                                    tooltipContent.appendChild(durationDiv);
 
-                    const jobDiv = document.createElement("div");
-                    jobDiv.innerHTML = `<strong>Job:</strong><p class="${tooltipClasses.tooltipLine}">${entry.jobName ?? "-"}</p>`;
-                    tooltipContent.appendChild(jobDiv);
+                                    const stateDiv = document.createElement("div");
+                                    stateDiv.innerHTML = `<strong>State:</strong><p class="${tooltipClasses.tooltipLineWithBorder}">${entry.stepResponse?.state ?? "-"}</p>`;
+                                    tooltipContent.appendChild(stateDiv);
 
-                    const stepDiv = document.createElement("div");
-                    stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${entry.stepResponse?.name ?? "-"}</p>`;
-                    tooltipContent.appendChild(stepDiv);
+                                    const streamDiv = document.createElement("div");
+                                    streamDiv.innerHTML = `<strong>Stream:</strong><p class="${tooltipClasses.tooltipLine}">${entry.streamId}</p>`;
+                                    tooltipContent.appendChild(streamDiv);
 
-                    attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
-                })
-                .on("mouseout", function () {
-                    scaffold.current!.tooltip.style("opacity", 0);
+                                    const jobDiv = document.createElement("div");
+                                    jobDiv.innerHTML = `<strong>Job:</strong><p class="${tooltipClasses.tooltipLine}">${entry.jobName ?? "-"}</p>`;
+                                    tooltipContent.appendChild(jobDiv);
+
+                                    const stepDiv = document.createElement("div");
+                                    stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${entry.stepResponse?.name ?? "-"}</p>`;
+                                    tooltipContent.appendChild(stepDiv);
+
+                                    attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
+                                })
+                                .on("mouseout", () => {
+                                    scaffold.current!.tooltip.style("opacity", 0);
+                                });
+                    } else if (isSummary(entry)) { // SummaryTableEntry
+                        const ratio = entry.steps > 0 ? entry.stepsPass / entry.stepsCompleted : 0;
+                        let ratioStr: string = `${(ratio * 100).toFixed(1)}%`;
+
+                        div.style("cursor", "default")
+                            .style("background-color", summaryColorScale(ratio))
+                            .style("width", "100%")
+                            .style("display", "flex")
+                            .style("align-items", "center")
+                            .style("justify-content", "center")
+                            .style("font-weight", "900")
+                            .style("color", "black")
+                            .text(entry.steps ? ratioStr : "-")
+                            .on("click", null)
+                            .on("mouseover", function () {
+                                const tooltipContent = document.createElement("div");
+                                tooltipContent.style.paddingLeft = "4px";
+
+                                // Show ratio in proper format
+                                const ratio = document.createElement("div");
+                                ratio.style.display = "flex";
+                                ratio.style.justifyContent = "space-between";
+                                ratio.style.alignItems = "flex-start";
+                                ratio.className = tooltipClasses.toolTipSection;
+
+                                const leftDiv = document.createElement("div");
+                                leftDiv.style.display = "flex";
+                                leftDiv.style.flexDirection = "column";
+
+                                const label = document.createElement("strong");
+                                label.textContent = "Success Ratio:";
+                                leftDiv.appendChild(label);
+
+                                const desc = document.createElement("span");
+                                desc.style.fontSize = "smaller";
+                                desc.textContent = "(Success / Completed Steps)";
+                                leftDiv.appendChild(desc);
+
+                                // Right side: ratio value
+                                const rightDiv = document.createElement("span");
+                                rightDiv.textContent = ratioStr;
+
+                                // Append both sides to the main container
+                                ratio.appendChild(leftDiv);
+                                ratio.appendChild(rightDiv);
+
+                                tooltipContent.appendChild(ratio);
+
+                                // Show totals
+                                const runningSteps = document.createElement("div");
+                                runningSteps.style.display = "flex";
+                                runningSteps.style.justifyContent = "space-between";
+                                runningSteps.innerHTML = `<strong>Pending Steps:</strong><span>${entry.stepsPending ?? "-"}</span>`;
+                                tooltipContent.appendChild(runningSteps);
+
+                                const succeededSteps = document.createElement("div");
+                                succeededSteps.style.display = "flex";
+                                succeededSteps.style.justifyContent = "space-between";
+                                succeededSteps.innerHTML = `<strong>Succeeded Steps:</strong><span>${entry.stepsPass ?? "-"}</span>`;
+                                tooltipContent.appendChild(succeededSteps);
+
+                                const warningSteps = document.createElement("div");
+                                warningSteps.style.display = "flex";
+                                warningSteps.style.justifyContent = "space-between";
+                                warningSteps.innerHTML = `<strong>Warning Steps:</strong><span>${entry.stepsWarning ?? "-"}</span>`;
+                                tooltipContent.appendChild(warningSteps);
+
+                                const failedSteps = document.createElement("div");
+                                failedSteps.style.display = "flex";
+                                failedSteps.style.justifyContent = "space-between";
+                                failedSteps.innerHTML = `<strong>Failed Steps:</strong><span>${entry.stepsFail ?? "-"}</span>`;
+                                tooltipContent.appendChild(failedSteps);
+
+                                const completedStepsDiv = document.createElement("div");
+                                completedStepsDiv.style.display = "flex";
+                                completedStepsDiv.style.justifyContent = "space-between";
+                                completedStepsDiv.innerHTML = `<strong>Completed Steps:</strong><span>${entry.stepsCompleted ?? "-"}</span>`;
+                                tooltipContent.appendChild(completedStepsDiv);
+
+                                attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
+                            })
+                            .on("mouseout", () => {
+                                scaffold.current!.tooltip.style("opacity", 0);
+                            });
+                    }
                 });
-        }
+        };
 
-        // Render all of the step outcome data
+        // Render step outcome data
         rows.each(function (rowData: StepNameHeader) {
             const tr = d3.select(this);
-            const cellsRaw = stepOutcomeTable.getStepOutputRow(encodeStepNameFromStepNameHeader(rowData));
+
+            const cellsRaw = stepOutcomeTable.getStepOutputTableEntries(encodeStepNameFromStepNameHeader(rowData));
             const cells = cellsRaw ? [...cellsRaw] : [];
 
             const dataCells = tr.selectAll("td.step-outcome-data")
@@ -476,7 +585,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             dataCells.selectAll("div")
                 .data(d => [d])
                 .join("div")
-                .call(div => styleAndBindStepCell(div as d3.Selection<HTMLDivElement, StepOutcomeTableEntry, any, any>))
+                .call(div => styleAndBindStepCell(div as d3.Selection<HTMLDivElement, TableEntry, any, any>))
                 .style("height", "25px");
         });
 
@@ -492,7 +601,12 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
     // After the user regains control and can horizontally scroll, we do *not* want to snap to right anymore.
     useEffect(() => {
         if (containerRef.current) {
-            containerRef.current.scrollLeft = containerRef.current.scrollWidth;
+            const container = containerRef.current;
+
+            // We need to make sure the d3 table is fully drawn just so we get the padding included in the width.
+            requestAnimationFrame(() => {
+                container.scrollLeft = container.scrollWidth;
+            });
         }
     }, [handler.StepOutcomeTableData]);
 
