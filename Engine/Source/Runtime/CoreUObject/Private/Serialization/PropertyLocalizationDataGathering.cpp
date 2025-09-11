@@ -597,6 +597,13 @@ void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, co
 		}
 	};
 
+	if (Text.IsInitializedFromString())
+	{
+		// We early out as a text initialized from a string does not have a namespace or key and thus can't be gathered. into the array
+		ResultFlags |= EPropertyLocalizationGathererResultFlags::HasTextInitializedFromString;
+		return;
+	}
+
 	FString Namespace;
 	FString Key;
 	if (!ExtractTextIdentity(Text, Namespace, Key, /*bCleanNamespace*/false))
