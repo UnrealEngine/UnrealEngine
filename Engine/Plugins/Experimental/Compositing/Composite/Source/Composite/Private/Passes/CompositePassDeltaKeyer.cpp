@@ -208,7 +208,7 @@ UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& Obj
 	, GreenWeight(0.5f)
 	, BlueWeight(0.5f)
 	, AlphaThreshold(0.0f, 1.0f)
-	, DespillStrength(1.0f)
+	, DespillStrength(0.0f)
 	, DevignetteStrength(0.0f)
 	, bPreserveVignetteAfterKey(true)
 	, DenoiseMethod(ECompositeDenoiseMethod::None)
