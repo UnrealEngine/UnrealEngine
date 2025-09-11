@@ -100,15 +100,6 @@ bool UReplicationBridge::CacheNetRefHandleCreationInfo(FNetRefHandle Handle)
 	return false;
 }
 
-FReplicationBridgeCreateNetRefHandleResult UReplicationBridge::CreateNetRefHandleFromRemote(FNetRefHandle RootObjectOfSubObject, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context)
-{
-	return FReplicationBridgeCreateNetRefHandleResult();
-};
-
-void UReplicationBridge::SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectRefHandle)
-{
-}
-
 void UReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags,  UE::Net::FNetObjectFactoryId NetFactoryId)
 {
 }
@@ -184,33 +175,6 @@ void UReplicationBridge::DetachSubObjectInstancesFromRemote(FNetRefHandle OwnerH
 	}
 }
 
-void UReplicationBridge::DestroyNetObjectFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
-{
-	using namespace UE::Net::Private;
-
-	if (Handle.IsValid())
-	{
-		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("DestroyNetObjectFromRemote for %s | DestroyReason: %s | DestroyFlags: %s "), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), LexToString(DestroyReason), LexToString(DestroyFlags) );
-
-		FInternalNetRefIndex OwnerInternalIndex = NetRefHandleManager->GetInternalIndex(Handle);
-		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(OwnerInternalIndex);
-		ObjectData.bTearOff = (DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff);
-		ObjectData.bPendingEndReplication = 1U;
-
-		// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
-		// We keep tracking them internally
-		DetachSubObjectInstancesFromRemote(Handle, DestroyReason, DestroyFlags);
-		
-		// Allow derived bridges to cleanup any instance info they have stored
-		CallDetachInstanceFromRemote(Handle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
-
-		// Detach instance protocol
-		InternalDetachInstanceFromNetRefHandle(Handle);
-	
-		// Destroy the NetRefHandle
-		InternalDestroyNetObject(Handle);
-	}
-}
 
 void UReplicationBridge::CallPreSendUpdate(float DeltaSeconds)
 {
@@ -250,76 +214,9 @@ bool UReplicationBridge::CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle)
 	return CacheNetRefHandleCreationInfo(Handle);
 }
 
-FReplicationBridgeCreateNetRefHandleResult UReplicationBridge::CallCreateNetRefHandleFromRemote(FNetRefHandle RootObjectOfSubObject, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context)
-{
-	check(!Context.bIsDestructionInfo);
-
-	FReplicationBridgeCreateNetRefHandleResult CreateResult = CreateNetRefHandleFromRemote(RootObjectOfSubObject, WantedNetHandle, Context);
-
-	// Track subobjects on clients
-	if (CreateResult.NetRefHandle.IsValid() && RootObjectOfSubObject.IsValid())
-	{
-		NetRefHandleManager->AddSubObject(RootObjectOfSubObject, CreateResult.NetRefHandle);
-	}
-
-	return CreateResult;
-}
-
 bool UReplicationBridge::IsAllowedToDestroyInstance(const UObject* Instance) const
 {
 	return true;
-}
-
-void UReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicationBridgeSerializationContext& Context)
-{
-	using namespace UE::Net;
-	using namespace UE::Net::Private;
-
-	check(Context.bIsDestructionInfo);
-
-	UE_NET_TRACE_SCOPE(DestructionInfo, *Context.SerializationContext.GetBitStreamReader(), Context.SerializationContext.GetTraceCollector(), ENetTraceVerbosity::Trace);
-
-	// Destroy instance here, or defer to later?
-	FNetObjectReference ReferenceToDestroy;
-	ReadFullNetObjectReference(Context.SerializationContext, ReferenceToDestroy);
-
-	const FNetObjectFactoryId NetFactoryId = IntCastChecked<FNetObjectFactoryId>(Context.SerializationContext.GetBitStreamReader()->ReadBits(FNetObjectFactoryRegistry::GetMaxBits()));
-
-	// Destroy the reference
-	// Resolve the reference in order to be able to destroy it
-	if (const UObject* Instance = ObjectReferenceCache->ResolveObjectReference(ReferenceToDestroy, Context.SerializationContext.GetInternalContext()->ResolveContext))
-	{
-		const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ReferenceToDestroy.GetRefHandle());
-		if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex)
-		{
-			NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
-		}
-
-		UE_LOG(LogIris, VeryVerbose, TEXT("ReadAndExecuteDestructionInfoFromRemote on %s | %s | NetFactoryId: %u"), *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
-
-		constexpr EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
-		const EReplicationBridgeDestroyInstanceFlags DestroyFlags = IsAllowedToDestroyInstance(Instance) ? EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote : EReplicationBridgeDestroyInstanceFlags::None;
-
-		// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
-		// We keep tracking them internally
-		DetachSubObjectInstancesFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags);
-
-		CallDetachInstanceFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags, NetFactoryId);
-	}
-	else
-	{
-		//$TODO: Need to validate that it's safe if the resolve returns false
-	}
-}
-
-void UReplicationBridge::CallSubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
-{
-	SubObjectCreatedFromReplication(RootObjectIndex, SubObjectCreated);
-}
-
-void UReplicationBridge::CallPostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
-{
-	PostApplyInitialState(InternalObjectIndex);
 }
 
 UReplicationBridge::~UReplicationBridge()
@@ -1078,32 +975,3 @@ void UReplicationBridge::PostSeamlessTravelGarbageCollect()
 void UReplicationBridge::OnPostSeamlessTravelGarbageCollect()
 {
 }
-
-namespace UE::Net::Private
-{
-
-#if UE_NET_ASYNCLOADING_DEBUG
-void FAsyncLoadingSimulator::AddStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject)
-{
-	check(Bridge);
-	if (ReplicatedObject.IsValid())
-	{
-		Bridge->DebugObjectsForcedToStall.AddUnique(ReplicatedObject);
-	}
-}
-
-void FAsyncLoadingSimulator::RemoveStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject)
-{
-	check(Bridge);
-	Bridge->DebugObjectsForcedToStall.Remove(ReplicatedObject);
-}
-
-void FAsyncLoadingSimulator::RemoveAllStalledObjects(UReplicationBridge* Bridge)
-{
-	check(Bridge);
-	Bridge->DebugObjectsForcedToStall.Empty();
-}
-
-#endif // UE_NET_ASYNCLOADING_DEBUG
-
-} // namespace UE::Net::Private

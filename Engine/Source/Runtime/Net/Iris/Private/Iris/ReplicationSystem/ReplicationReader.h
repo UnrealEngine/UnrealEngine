@@ -14,7 +14,7 @@
 #include "Misc/MemStack.h"
 
 // Forward declaration
-class UReplicationBridge;
+class UObjectReplicationBridge;
 
 enum class EIrisAsyncLoadingPriority : uint8;
 
@@ -188,7 +188,7 @@ private:
 	FReplicatedObjectInfo& StartReplication(uint32 InternalIndex);
 
 	// Remove tracking info for the object with InternalIndex
-	void EndReplication(uint32 InternalIndex, bool bTearOff, bool bDestroyInstance);
+	void EndReplication(FInternalNetRefIndex InternalIndex, bool bTearOff, bool bDestroyInstance);
 
 	// Free any data allocated per object
 	void CleanupObjectData(FReplicatedObjectInfo& ObjectInfo);
@@ -249,7 +249,7 @@ private:
 	FReplicationSystemInternal* ReplicationSystemInternal;
 	FNetRefHandleManager* NetRefHandleManager;
 	FReplicationStateStorage* StateStorage;
-	UReplicationBridge* ReplicationBridge;
+	UObjectReplicationBridge* ReplicationBridge;
 
 	// A cache holding unresolved handles that should be resolved each time ResolveAndDispatchUnresolvedReferences() is called.
 	TMap<FNetRefHandle, uint32> HotUnresolvedHandleCache;

@@ -674,15 +674,15 @@ void FReplicationReader::CleanupObjectData(FReplicatedObjectInfo& ObjectInfo)
 	}
 }
 
-void FReplicationReader::EndReplication(uint32 InternalIndex, bool bTearOff, bool bDestroyInstance)
+void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool bTearOff, bool bDestroyInstance)
 {
 	if (!ensure(InternalIndex != ObjectIndexForOOBAttachment))
 	{
 		return;
 	}
+	
 	if (FReplicatedObjectInfo* ObjectInfo = ReplicatedObjects.Find(InternalIndex))
 	{
-		const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
 
 		CleanupReferenceTracking(ObjectInfo);
 		Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
@@ -696,8 +696,8 @@ void FReplicationReader::EndReplication(uint32 InternalIndex, bool bTearOff, boo
 		{
 			DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
 		}
-		EReplicationBridgeDestroyInstanceFlags DestroyFlags = (Data.bAllowDestroyInstanceFromRemote ? EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote : EReplicationBridgeDestroyInstanceFlags::None);
-		ReplicationBridge->DestroyNetObjectFromRemote(Data.RefHandle, DestroyReason, DestroyFlags);
+		
+		FBridgeSerialization::DestroyNetObjectFromRemote(ReplicationBridge, InternalIndex, DestroyReason);
 
 		CleanupObjectData(*ObjectInfo);
 
@@ -796,7 +796,7 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 		ENetObjectReferenceResolveResult ResolveResult = ObjectReferenceCache->ResolveObjectReference(FObjectReferenceCache::MakeNetObjectReference(Handle), ResolveContext, ResolvedObject);
 
 #if UE_NET_ASYNCLOADING_DEBUG
-		if (bForceObjectsToStall && ReplicationBridge->DebugObjectsForcedToStall.Contains(OwnerHandle))
+		if (bForceObjectsToStall && FAsyncLoadingSimulator::IsObjectStalled(ReplicationBridge, OwnerHandle))
 		{
 			Unresolved.Add(Handle);
 			continue;
@@ -996,7 +996,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 		// For destruction infos we inline the exports
 		FForceInlineExportScope ForceInlineExportScope(Context.GetInternalContext());
-		ReplicationBridge->ReadAndExecuteDestructionInfoFromRemote(BridgeContext);
+		FBridgeSerialization::ReadAndExecuteDestructionInfoFromRemote(ReplicationBridge, BridgeContext);
 
 		ReadSentinel(Context, TEXT("DestructionInfo"));
 
@@ -1324,7 +1324,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	
 		// Get Bridge
 		FReplicationBridgeSerializationContext BridgeContext(Context, Parameters.ConnectionId);
-		const FReplicationBridgeCreateNetRefHandleResult CreateResult = ReplicationBridge->CallCreateNetRefHandleFromRemote(RootObjectOfSubObject, IncompleteHandle, BridgeContext);
+		const FReplicationBridgeCreateNetRefHandleResult CreateResult = FBridgeSerialization::CreateNetRefHandleFromRemote(ReplicationBridge, RootObjectOfSubObject, IncompleteHandle, BridgeContext);
 		FNetRefHandle NetRefHandle = CreateResult.NetRefHandle;
 		if (!NetRefHandle.IsValid())
 		{	
@@ -2223,7 +2223,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			// If the object was created this frame it's initial state is now applied
 			if (Info.bHasState && Info.bIsInitialState)
 			{
-				ReplicationBridge->CallPostApplyInitialState(Info.InternalIndex);
+				FBridgeSerialization::PostApplyInitialState(ReplicationBridge, Info.InternalIndex);
 			}
 
 			// Dispatch attachment and enqueue for later resolving
@@ -2273,7 +2273,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		{
 			if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
 			{
-				ReplicationBridge->CallSubObjectCreatedFromReplication(ObjectData.SubObjectRootIndex, ObjectData.RefHandle);
+				FBridgeSerialization::SubObjectCreatedFromReplication(ReplicationBridge, ObjectData.SubObjectRootIndex, ObjectData.RefHandle);
 			}
 		}
 
@@ -2485,11 +2485,11 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferences()
 
 #if UE_NET_ASYNCLOADING_DEBUG
 		// If we want to fake async loading, test if the owner can resolve objects here
-		if (bForceObjectsToStall && !ReplicationBridge->DebugObjectsForcedToStall.IsEmpty())
+		if (bForceObjectsToStall && FAsyncLoadingSimulator::HasStalledObjects(ReplicationBridge))
 		{
 			const FInternalNetRefIndex OwnerIndex = InternalIndex;
 			const FNetRefHandle OwnerHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerIndex);
-			if (ReplicationBridge->DebugObjectsForcedToStall.Contains(OwnerHandle))
+			if (FAsyncLoadingSimulator::IsObjectStalled(ReplicationBridge, OwnerHandle))
 			{
 				continue;
 			}
