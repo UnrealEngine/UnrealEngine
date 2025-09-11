@@ -190,7 +190,7 @@ bool UNaniteAssemblySkeletalMeshBuilder::CreateBindingBySocketName(
 	int32 BoneIndex, SocketIndex;
 	if (TargetMesh->FindSocketInfo(SocketName, SocketTransform, BoneIndex, SocketIndex))
 	{
-		OutBinding.BoneInfluences.Add({ uint32(BoneIndex), 1.0f });
+		OutBinding.BoneInfluences.Add({ BoneIndex, 1.0f });
 		OutBinding.Transform = Transform;
 		OutBinding.TransformSpace = TransformSpace;
 
@@ -225,7 +225,7 @@ bool UNaniteAssemblySkeletalMeshBuilder::AddBoneInfluenceByName(
 		return false;
 	}
 
-	Binding.BoneInfluences.Add( { uint32(BoneIndex), Weight });
+	Binding.BoneInfluences.Add( { BoneIndex, Weight });
 	return true;
 }
 
