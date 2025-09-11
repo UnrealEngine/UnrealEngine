@@ -6,11 +6,11 @@
 #include "Modules/ModuleManager.h"
 
 
-class FLiveLinkStandardDevicesModule : public IModuleInterface
+class FLiveLinkUnrealDeviceModule : public IModuleInterface
 {
 public:
 	//~ Begin IModuleInterface
-	virtual ~FLiveLinkStandardDevicesModule() = default;
+	virtual ~FLiveLinkUnrealDeviceModule() = default;
 
 	virtual void StartupModule()
 	{
@@ -33,4 +33,4 @@ private:
 };
 
 
-IMPLEMENT_MODULE(FLiveLinkStandardDevicesModule, LiveLinkStandardDevices);
+IMPLEMENT_MODULE(FLiveLinkUnrealDeviceModule, LiveLinkUnrealDevice);

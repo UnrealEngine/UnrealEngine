@@ -2,8 +2,8 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "Live Link Hub Standard Devices",
-	"Description": "Built-in support included for a selection of Live Link device types",
+	"FriendlyName": "Live Link Hub Unreal Device",
+	"Description": "Live Link Hub device providing Take Recorder automation. Must be enabled in both Live Link Hub and Unreal Editor.",
 	"Category": "Animation",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -23,7 +23,7 @@
 	],
 	"Modules": [
 		{
-			"Name": "LiveLinkStandardDevices",
+			"Name": "LiveLinkUnrealDevice",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
