@@ -90,13 +90,20 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				const PV::Facades::FBranchFacade BranchFacade(SkeletonCollection);
 				const FString TrunkMaterial = BranchFacade.GetTrunkMaterialPath();
-				if (!TrunkMaterial.IsEmpty())
+				const TArray<FVector2f> TrunkURanges = BranchFacade.GetTrunkURange();
+
+				int32 Generation = 0;
+				for (const FVector2f& URange : TrunkURanges)
 				{
-					MaterialSettings.SetMaterial(TrunkMaterial, 0);
-				}
-				else
-				{
-					MutableSettings->MesherSettings.bOverrideMaterial = true;
+					if (!TrunkMaterial.IsEmpty())
+					{
+						MaterialSettings.SetMaterial(TrunkMaterial, URange, Generation);
+						Generation++;
+					}
+					else
+					{
+						MutableSettings->MesherSettings.bOverrideMaterial = true;
+					}
 				}
 			}
 

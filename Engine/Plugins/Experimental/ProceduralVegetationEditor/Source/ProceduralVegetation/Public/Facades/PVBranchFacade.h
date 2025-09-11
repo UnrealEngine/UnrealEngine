@@ -63,6 +63,10 @@ namespace PV::Facades
 
 		FString GetTrunkMaterialPath() const;
 
+		void SetTrunkURange(const TArray<FVector2f>& InURange);
+
+		const TArray<FVector2f>& GetTrunkURange() const;
+
 		virtual void CopyEntry(const int32 FromIndex, const int32 ToIndex) override;
 
 		virtual void RemoveEntries(const int32 NumEntries, const int32 StartIndex) override;
@@ -84,5 +88,6 @@ namespace PV::Facades
 		TManagedArrayAccessor<int32> BranchHierarchyNumber;
 		TManagedArrayAccessor<int32> BranchSimulationGroupIndex;
 		TManagedArrayAccessor<FString> TrunkMaterialPathAttribute;
+		TManagedArrayAccessor<TArray<FVector2f>> TrunkURangeAttribute;
 	};
 }

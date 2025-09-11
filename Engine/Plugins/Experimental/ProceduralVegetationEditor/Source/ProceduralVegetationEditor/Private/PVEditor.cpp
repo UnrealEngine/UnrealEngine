@@ -333,9 +333,7 @@ bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName,
 	{
 		Pin = Pins[0];
 	}
-		
-	check(Pin)
-		
+	
 	const FPCGStack* PCGStack = GetStackBeingInspected();
 	check(PCGStack)
 		
@@ -344,7 +342,10 @@ bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName,
 	TArray<FPCGStackFrame>& StackFrames = Stack.GetStackFramesMutable();
 	StackFrames.Reserve(StackFrames.Num() + 2);
 	StackFrames.Emplace(InNode);
-	StackFrames.Emplace(Pin);
+	if (Pin)
+	{
+		StackFrames.Emplace(Pin);
+	}
 		
 	const FPCGDataCollection* Data = ExecutionSource->GetExecutionState().GetInspection().GetInspectionData(Stack);
 		
@@ -356,7 +357,7 @@ bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName,
 		{
 			const UPVData* ProceduralVegetationData = Cast<UPVData>(TaggedData->Data);
 		
-			if(ProceduralVegetationData != nullptr)
+			if(ProceduralVegetationData != nullptr && Pin)
 			{
 				OutPinName = Pin->Properties.Label;
 				OutCollection = ProceduralVegetationData->GetCollection();

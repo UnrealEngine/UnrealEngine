@@ -7,6 +7,7 @@
 #include "Facades/PVAttributesNames.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Facades/PVBranchFacade.h"
 #include "Facades/PVMetaInfoFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVProfileFacade.h"
@@ -275,18 +276,11 @@ namespace PV
 
 		Facades::FFoliageFacade Facade(Collection, TotalValues);
 
-		FString AbsolutePath = FPaths::ConvertRelativePathToFull(InPath);
-		FString PackagePath;
-
-		if (FPackageName::TryConvertFilenameToLongPackageName(AbsolutePath, PackagePath))
+		for (FString& FoliageName : FoliageNames)
 		{
-			FString PackageFolder = FPackageName::GetLongPackagePath(PackagePath);
-			Facade.SetFoliagePath(PackageFolder);
-			for (FString& FoliageName : FoliageNames)
-			{
-				FoliageName = PackageFolder / FoliageName + '.' + FoliageName;
-			}
+			FoliageName = FoliageName + '.' + FoliageName;
 		}
+		
 		Facade.SetFoliageNames(FoliageNames);
 
 		int32 FoliageEntryIndex = 0;
@@ -334,6 +328,27 @@ namespace PV
 
 			Facade.SetFoliageIdsArray(Id, FoliageEntryIds);
 		}
+	}
+
+	static void SetFoliagePaths(FManagedArrayCollection& Collection,const FString& FilePath)
+	{
+		Facades::FFoliageFacade Facade(Collection);
+
+		FString AbsolutePath = FPaths::ConvertRelativePathToFull(FilePath);
+		FString PackagePath;
+
+		if (FPackageName::TryConvertFilenameToLongPackageName(AbsolutePath, PackagePath))
+		{
+			TArray<FString> FoliageNames = Facade.GetFoliageNames();
+			FString PackageFolder = FPackageName::GetLongPackagePath(PackagePath);
+			Facade.SetFoliagePath(PackageFolder);
+			for (FString& FoliageName : FoliageNames)
+			{
+				FoliageName = PackageFolder / FoliageName;
+			}
+			Facade.SetFoliageNames(FoliageNames);
+		}
+		
 	}
 
 	static bool HasJsonFieldPath(const TSharedPtr<FJsonObject>& JsonObject, const FString& Path)
@@ -480,6 +495,60 @@ namespace PV
 		Facades::FMetaInfoFacade MetaInfoFacade(Collection);
 		MetaInfoFacade.CreateGuid(FilePath);
 
+		OutErrorMessage = "";
+		return true;
+	}
+
+	static TSharedPtr<FJsonObject> LoadMetaFileIntoJsonObject(const FString& FilePath, FString& OutErrorMessage)
+	{
+		FString MetaData;
+		if (!FFileHelper::LoadFileToString(MetaData, *FilePath))
+		{
+			OutErrorMessage = TEXT("Failed to open skeleton file");
+			return nullptr;
+		}
+
+		TSharedPtr<FJsonObject> LoadedData = MakeShareable(new FJsonObject);
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(MetaData), LoadedData))
+		{
+			OutErrorMessage = TEXT("Failed to deserialize JSON file for skeleton");
+			return nullptr;
+		}
+
+		TArray<FString> RequiredJSONPaths = {
+			TEXT("apix_uv"),
+			TEXT("apix_texture_channels")
+		};
+
+		for (const FString& Path : RequiredJSONPaths)
+		{
+			if (!HasJsonFieldPath(LoadedData, Path))
+			{
+				OutErrorMessage = FString::Printf(TEXT("Failed to find required path in JSON file: %s"), *Path);
+				return nullptr;
+			}
+		}
+
+		OutErrorMessage = "";
+		return LoadedData;
+	}
+
+	static bool LoadMetaJsonToCollection(FManagedArrayCollection& Collection, TSharedPtr<FJsonObject> LoadedData)
+	{
+		
+		const TArray<TSharedPtr<FJsonValue>>& MaterialURanges = LoadedData->GetArrayField(TEXT("apix_uv"));
+
+		TArray<FVector2f> URanges;
+		URanges.Reserve(MaterialURanges.Num());
+		
+		for (int i=0; i < MaterialURanges.Num(); i+= 2)
+		{
+			URanges.Add(FVector2f(MaterialURanges[i]->AsNumber() , MaterialURanges[i+1]->AsNumber()));
+		}
+
+		Facades::FBranchFacade Facade = Facades::FBranchFacade(Collection);
+		Facade.SetTrunkURange(URanges);
+		
 		return true;
 	}
 }
