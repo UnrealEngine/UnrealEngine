@@ -2704,16 +2704,19 @@ void FControlRigParameterTrackEditor::OnChannelChanged(const FMovieSceneChannelM
 void FControlRigParameterTrackEditor::AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,
 	const UConstraintCreationOptions* InSequencerOptions)
 {
-	TGuardValue<bool> DisableTrackCreation(bAutoGenerateControlRigTrack, false);
-	if (InSequencerOptions)
+	if (InConstraint)
 	{
-		InConstraint->Evaluate();
+		TGuardValue<bool> DisableTrackCreation(bAutoGenerateControlRigTrack, false);
+		if (InSequencerOptions)
+		{
+			InConstraint->Evaluate();
+		}
+	
+		static const FSequencerCreationOptions DefaultOptions;
+		const FSequencerCreationOptions& Options = InSequencerOptions ? InSequencerOptions->SequencerOptions : DefaultOptions;
+	
+		FMovieSceneConstraintChannelHelper::AddConstraintToSequencer(InSequencer, InConstraint, Options);
 	}
-	
-	static const FSequencerCreationOptions DefaultOptions;
-	const FSequencerCreationOptions& Options = InSequencerOptions ? InSequencerOptions->SequencerOptions : DefaultOptions;
-	
-	FMovieSceneConstraintChannelHelper::AddConstraintToSequencer(InSequencer, InConstraint, Options);
 }
 
 void FControlRigParameterTrackEditor::AddTrackForComponent(USceneComponent* InComponent, FGuid InBinding) 
