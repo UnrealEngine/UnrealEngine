@@ -241,11 +241,12 @@ namespace UE::RivermaxCore::Private
 		}
 
 
+#if RIVERMAX_PACKET_DEBUG
+		HeaderPacker.Finalize();
+#endif
 
 // Unit test to run when switching platform to make sure that the bit fields are interpreted correctly.
 #if RIVERMAX_USE_BIT_FIELDS & RIVERMAX_PACKET_DEBUG
-		HeaderPacker.Finalize();
-
 		uint8* Ptr = (uint8*) VideoHeader;
 		for (int64 Byte = 0; Byte < FVideoRTPHeader::TwoSRDSize; Byte++)
 		{
@@ -674,7 +675,7 @@ namespace UE::RivermaxCore::Private
 			HeaderMemory = CachedAPI->rmx_output_media_get_dup_sub_block(&Block, StreamMemory.HeaderBlockID);
 			if (HeaderMemory == nullptr)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Faild to get header memory block. Output stream won't be created."));
+				UE_LOG(LogRivermax, Warning, TEXT("Failed to get header memory block. Output stream won't be created."));
 				return false;
 			}
 			StreamMemory.RTPHeaders[BlockIndex] = MakeShareable(
@@ -953,9 +954,10 @@ namespace UE::RivermaxCore::Private
 				HeaderRawPtr->RTPHeader.ExtendedSequenceNumber = ByteSwap((uint16)((StreamData.SequenceNumber >> 16) & 0xFFFF));
 #else
 				FBigEndianHeaderPacker HeaderPacker(DataRawPtr, FVideoRTPHeader::TwoSRDSize, false /*bClearExisting*/);
-				HeaderPacker.UpdateField((StreamData.SequenceNumber & 0xFFFF), 16, 16 DEBUG_FIELD_NAME("SEQ"));
-				HeaderPacker.UpdateField(CurrentFrame->MediaTimestamp, 32, 32 DEBUG_FIELD_NAME("Timestamp"));
-				HeaderPacker.UpdateField((StreamData.SequenceNumber >> 16) & 0xFFFF, 16, 96 DEBUG_FIELD_NAME("Extended Sequence Number"));
+				HeaderPacker.Finalize();
+				HeaderPacker.UpdateField((StreamData.SequenceNumber & 0xFFFF), 16, 16 RIVERMAX_DEBUG_FIELD_NAME("SEQ"));
+				HeaderPacker.UpdateField(CurrentFrame->MediaTimestamp, 32, 32 RIVERMAX_DEBUG_FIELD_NAME("Timestamp"));
+				HeaderPacker.UpdateField((StreamData.SequenceNumber >> 16) & 0xFFFF, 16, 96 RIVERMAX_DEBUG_FIELD_NAME("Extended Sequence Number"));
 #endif
 			}
 			else
