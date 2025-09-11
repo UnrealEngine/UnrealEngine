@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class LiveLinkStandardDevices : ModuleRules
+public class LiveLinkUnrealDevice : ModuleRules
 {
-	public LiveLinkStandardDevices(ReadOnlyTargetRules Target) : base(Target)
+	public LiveLinkUnrealDevice(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
