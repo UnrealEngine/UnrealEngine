@@ -1869,6 +1869,8 @@ void FIKRetargetProcessor::ApplySourceScaleToPose(TArray<FTransform>& InOutSourc
 	const FIKRetargetScaleSourceOp* ScaleSourceOp = GetFirstRetargetOpOfType<FIKRetargetScaleSourceOp>();
 	if (!ScaleSourceOp)
 	{
+		CurrentSourceScale.Factor = 1.0;
+		CurrentSourceScale.Pivot = FVector::ZeroVector;
 		return;
 	}
 	
