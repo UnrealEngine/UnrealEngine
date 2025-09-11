@@ -40,13 +40,13 @@ FPVDebugVisualizationPtr FPVDebugVisualizer::CreateVisualizer(EPVDebugType InDeb
 	switch (InDebugType)
 	{
 		case EPVDebugType::Point:
-			return MakeShared<FMegaPlantPointDebugVisualization>();
+			return MakeShared<FPVPointDebugVisualization>();
 
 		case EPVDebugType::Foliage:
-			return MakeShared<FMegaPlantFoliageDebugVisualization>();
+			return MakeShared<FPVFoliageDebugVisualization>();
 
 		case EPVDebugType::Branches:
-			return MakeShared<FMegaPlantBranchDebugVisualization>();
+			return MakeShared<FPVBranchDebugVisualization>();
 
 		default:
 			return nullptr;

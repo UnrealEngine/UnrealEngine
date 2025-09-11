@@ -12,10 +12,10 @@ struct FPCGContext;
 
 DECLARE_DELEGATE_ThreeParams(FPVRenderCallback, const FManagedArrayCollection&, FPCGSceneSetupParams&, FBoxSphereBounds&);
 
-class FPVPCGDataVisualization : public IPCGSpatialDataVisualization
+class FPVDataVisualization : public IPCGSpatialDataVisualization
 {
 public:
-	FPVPCGDataVisualization();
+	FPVDataVisualization();
 	
 	// ~Begin IPCGDataVisualization interface
 	virtual void ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data, AActor* TargetActor) const override;

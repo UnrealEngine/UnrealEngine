@@ -38,7 +38,7 @@ bool FPVImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	FString ErrorMessage;
 
 	FManagedArrayCollection Collection;
-	bool bSuccess = PV::LoadMegaSeedJsonToCollection(Collection, SkeletonFilePath, ErrorMessage);
+	bool bSuccess = PV::LoadMegaPlantsJsonToCollection(Collection, SkeletonFilePath, ErrorMessage);
 	if (!bSuccess)
 	{
 		UE_LOG(LogProceduralVegetation, Error, TEXT("%s"), *ErrorMessage);
