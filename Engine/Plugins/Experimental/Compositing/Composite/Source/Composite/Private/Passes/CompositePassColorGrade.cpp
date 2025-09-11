@@ -84,7 +84,7 @@ public:
 
 		FCompositeColorGradeShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeColorGradeShader::FParameters>();
 		Parameters->InputTexture = Input.Texture;
-		Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Clamp>::GetRHI();
+		Parameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		Parameters->WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
 		Parameters->Global = FCompositeColorGradeShader::ToParameters(ColorGradingSettings.Global);
 		Parameters->Shadows = FCompositeColorGradeShader::ToParameters(ColorGradingSettings.Shadows);
