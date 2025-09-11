@@ -450,4 +450,19 @@ public:
 	virtual bool IsFilterSupportedImpl(const FString& InFilterName) const { return true; }
 
 #endif
+
+	/** 
+	 * Given a sequence, checks if it is compatible as a subsequence to this sequence. 
+	 */
+	MOVIESCENE_API bool IsSubSequenceCompatible(const UMovieSceneSequence& SubSequence) const;
+
+	/**
+	 * Sequences can determine if the given sequence would be compatible as a subsequence.
+	 */
+	virtual bool IsCompatibleSubSequence(const UMovieSceneSequence& SubSequence) const { return true; }
+
+	/**
+	 * Sequences can determine if they would be compatible as a subsequence to the given parent sequence.
+	 */
+	virtual bool IsCompatibleAsSubSequence(const UMovieSceneSequence& ParentSequence) const { return true; }
 };

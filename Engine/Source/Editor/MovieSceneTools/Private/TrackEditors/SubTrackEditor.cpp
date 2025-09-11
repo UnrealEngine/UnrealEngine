@@ -550,7 +550,7 @@ bool FSubTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObject
 		return true;
 	}
 
-	FNotificationInfo Info(FText::Format( LOCTEXT("InvalidSequence", "Invalid level sequence {0}. There could be a circular dependency."), Sequence->GetDisplayName()));	
+	FNotificationInfo Info(FText::Format( LOCTEXT("InvalidSequence", "Invalid level sequence {0}. There could be a circular dependency or the sequences are not compatible."), Sequence->GetDisplayName()));	
 	Info.bUseLargeFont = false;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
@@ -1694,7 +1694,7 @@ FKeyPropertyResult FSubTrackEditor::AddKeyInternal(FFrameNumber KeyTime, UMovieS
 		return KeyPropertyResult;
 	}
 
-	FNotificationInfo Info(FText::Format( LOCTEXT("InvalidSequence", "Invalid level sequence {0}. There could be a circular dependency."), InMovieSceneSequence->GetDisplayName()));
+	FNotificationInfo Info(FText::Format( LOCTEXT("InvalidSequence", "Invalid level sequence {0}. There could be a circular dependency or the sequences are not compatible."), InMovieSceneSequence->GetDisplayName()));
 	Info.bUseLargeFont = false;
 	FSlateNotificationManager::Get().AddNotification(Info);
 

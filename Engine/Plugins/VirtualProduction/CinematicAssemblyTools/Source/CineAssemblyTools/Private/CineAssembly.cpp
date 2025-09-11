@@ -116,6 +116,11 @@ void UCineAssembly::PostLoad()
 	}
 }
 
+bool UCineAssembly::IsCompatibleAsSubSequence(const UMovieSceneSequence& ParentSequence) const
+{
+	return !bIsDataOnly;
+}
+
 void UCineAssembly::Initialize()
 {
 	Super::Initialize();

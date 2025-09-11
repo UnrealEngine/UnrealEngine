@@ -516,6 +516,16 @@ void UMovieSceneSubSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* Enti
 
 void UMovieSceneSubSection::SetSequence(UMovieSceneSequence* Sequence)
 {
+	if (Sequence != nullptr)
+	{
+		// Confirm compatibility of the sequence as a subsequence with the parent sequence
+		if (UMovieSceneSequence* CurrentSequence = GetTypedOuter<UMovieSceneSequence>();
+			CurrentSequence != nullptr && !CurrentSequence->IsSubSequenceCompatible(*Sequence))
+		{
+			return;
+		}
+	}
+
 	if (!TryModify())
 	{
 		return;
@@ -568,37 +578,46 @@ void UMovieSceneSubSection::PostEditChangeProperty(FPropertyChangedEvent& Proper
 		{
 			if (UMovieSceneSequence* CurrentSequence = TrackOuter->GetTypedOuter<UMovieSceneSequence>())
 			{
-				TArray<UMovieSceneSubTrack*> SubTracks;
-
-				for (UMovieSceneTrack* Track : SubSequenceMovieScene->GetTracks())
+				// Confirm that the newly set subsequence is compatible, otherwise we need to revert to previous
+				if (CurrentSequence->IsSubSequenceCompatible(*SubSequence))
 				{
-					if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
-					{
-						SubTracks.Add(SubTrack);
-					}
-				}
+					TArray<UMovieSceneSubTrack*> SubTracks;
 
-				for (const FMovieSceneBinding& Binding : SubSequenceMovieScene->GetBindings())
-				{
-					for (UMovieSceneTrack* Track : SubSequenceMovieScene->FindTracks(UMovieSceneSubTrack::StaticClass(), Binding.GetObjectGuid()))
+					for (UMovieSceneTrack* Track : SubSequenceMovieScene->GetTracks())
 					{
 						if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
 						{
 							SubTracks.Add(SubTrack);
 						}
 					}
-				}
 
-				for (UMovieSceneSubTrack* SubTrack : SubTracks)
-				{
-					if ( SubTrack->ContainsSequence(*CurrentSequence, true))
+					for (const FMovieSceneBinding& Binding : SubSequenceMovieScene->GetBindings())
 					{
-						UE_LOG(LogMovieScene, Error, TEXT("Invalid level sequence %s. It is already contained by: %s."), *SubSequence->GetDisplayName().ToString(), *CurrentSequence->GetDisplayName().ToString());
-
-						// Restore to the previous sub sequence because there was a circular dependency
-						SubSequence = PreviousSubSequence;
-						break;
+						for (UMovieSceneTrack* Track : SubSequenceMovieScene->FindTracks(UMovieSceneSubTrack::StaticClass(), Binding.GetObjectGuid()))
+						{
+							if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
+							{
+								SubTracks.Add(SubTrack);
+							}
+						}
 					}
+
+					for (UMovieSceneSubTrack* SubTrack : SubTracks)
+					{
+						if (SubTrack->ContainsSequence(*CurrentSequence, true))
+						{
+							UE_LOG(LogMovieScene, Error, TEXT("Invalid level sequence %s. It is already contained by: %s."), *SubSequence->GetDisplayName().ToString(), *CurrentSequence->GetDisplayName().ToString());
+
+							// Restore to the previous sub sequence because there was a circular dependency
+							SubSequence = PreviousSubSequence;
+							break;
+						}
+					}
+				}
+				else
+				{
+					UE_LOG(LogMovieScene, Error, TEXT("Level sequence %s is not a compatible subsequence for %s."), *SubSequence->GetDisplayName().ToString(), *CurrentSequence->GetDisplayName().ToString());
+					SubSequence = PreviousSubSequence;
 				}
 			}
 		}
