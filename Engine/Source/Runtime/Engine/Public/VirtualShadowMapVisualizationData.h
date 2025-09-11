@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 
 class FVirtualShadowMapVisualizationData
 {
@@ -16,12 +17,13 @@ public:
 	/** Describes a single available visualization mode. */
 	struct FModeRecord
 	{
-		FString   ModeString;
-		FName     ModeName;
-		FText     ModeText;
-		FText     ModeDesc;
-		FModeType ModeType;
-		int32     ModeID;
+		FString        ModeString;
+		FName          ModeName;
+		FText          ModeText;
+		FText          ModeDesc;
+		FModeType      ModeType;
+		int32          ModeID;
+		EViewModeIndex ViewModeIndex;
 	};
 
 	/** Mapping of FName to a visualization mode record. */
@@ -47,6 +49,10 @@ public:
 
 	/** Get the display name of a named mode from the available mode map. **/
 	ENGINE_API FText GetModeDisplayName(const FName& InModeName) const;
+
+	ENGINE_API EViewModeIndex GetViewModeIndexForVisualization(const FName& InModeName) const;
+
+	ENGINE_API bool IsVSMViewMode(EViewModeIndex ViewModeIndex) const;
 
 	ENGINE_API int32 GetModeID(const FName& InModeName) const;
 
@@ -82,7 +88,8 @@ private:
 		const FText& ModeText,
 		const FText& ModeDesc,
 		const FModeType ModeType,
-		int32 ModeID
+		int32 ModeID,
+		EViewModeIndex ViewModeIndex = VMI_VisualizeVirtualShadowMap
 	);
 
 	void SetActiveMode(int32 ModeID, const FName& ModeName);
