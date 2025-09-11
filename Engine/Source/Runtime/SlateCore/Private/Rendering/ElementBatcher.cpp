@@ -293,7 +293,6 @@ FSlateElementBatcher::FSlateElementBatcher( TSharedRef<FSlateRenderingPolicy> In
 	, bCompositeHDRViewports(false)
 	, UsedSlatePostBuffers(ESlatePostRT::None)
 	, ResourceUpdatingPostBuffers(ESlatePostRT::None)
-	, SkipDefaultUpdatePostBuffers(ESlatePostRT::None)
 {
 }
 
@@ -3965,6 +3964,5 @@ void FSlateElementBatcher::ResetBatches()
 	bCompositeHDRViewports = false;
 	UsedSlatePostBuffers = ESlatePostRT::None;
 	ResourceUpdatingPostBuffers = ESlatePostRT::None;
-	SkipDefaultUpdatePostBuffers = ESlatePostRT::None;
 	NumPostProcessPasses = 0;
 }
