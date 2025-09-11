@@ -884,21 +884,35 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 				{
 					continue;
 				}
-			}
 
-			const FName VersionTag("MHAssetVersion");
-			UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetMetaHumanAssetVersion();
-			if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(FoundObject))
-			{
-				if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
+				const FName VersionTag("MHAssetVersion");
+				UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetMetaHumanAssetVersion();
+				if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(FoundObject))
 				{
-					UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
-					if (AssetMetaHumanVersion >= CurrentMetaHumanVersion)
+					if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
 					{
-						OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
-						continue;
+						UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
+						if (AssetMetaHumanVersion >= CurrentMetaHumanVersion)
+						{
+							OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
+							continue;
+						}
 					}
 				}
+
+				// Rename any existing object out of the way
+				if (!FoundBlueprint->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_SkipGeneratedClasses))
+				{
+					continue;
+				}
+
+				// Rename the generated classes away to ensure duplicate object can replace the principal
+				// asset without issues. This can be a problem if duplicating on top of an old control rig
+				// asset, as the generated class will be of type URigVMBlueprintGeneratedClass and the new
+				// one will be UControlRigBlueprintGeneratedClass, which will cause a crash during the call to
+				// duplicate object.
+				const FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), FoundBlueprint->StaticClass());
+				FoundBlueprint->RenameGeneratedClasses(*UniqueName.ToString(), GetTransientPackage(), REN_DontCreateRedirectors);
 			}
 		}
 
