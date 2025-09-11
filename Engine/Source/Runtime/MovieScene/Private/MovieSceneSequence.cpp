@@ -438,3 +438,12 @@ bool UMovieSceneSequence::IsFilterSupported(const FString& InFilterName) const
 }
 
 #endif
+
+bool UMovieSceneSequence::IsSubSequenceCompatible(const UMovieSceneSequence& SubSequence) const
+{
+	if (IsCompatibleSubSequence(SubSequence))
+	{
+		return SubSequence.IsCompatibleAsSubSequence(*this);
+	}
+	return false;
+}

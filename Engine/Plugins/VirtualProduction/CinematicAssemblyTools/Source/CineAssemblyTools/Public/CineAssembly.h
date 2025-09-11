@@ -25,6 +25,10 @@ public:
 
 	friend class SCineAssemblyConfigWindow;
 
+	//~ Begin UMovieSceneSequence Interface
+	CINEASSEMBLYTOOLS_API virtual bool IsCompatibleAsSubSequence(const UMovieSceneSequence& ParentSequence) const override;
+	//~ End UMovieSceneSequence Interface
+
 	//~ Begin ULevelSquence Interface
 	CINEASSEMBLYTOOLS_API virtual void Initialize() override;
 	//~ End ULevelSquence Interface

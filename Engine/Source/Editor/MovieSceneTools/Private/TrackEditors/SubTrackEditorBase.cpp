@@ -424,8 +424,13 @@ void FSubSectionEditorUtil::DilateSection(const TRange<FFrameNumber>& NewRange, 
 
 bool FSubTrackEditorUtil::CanAddSubSequence(const UMovieSceneSequence* CurrentSequence, const UMovieSceneSequence& SubSequence)
 {
-	// Prevent adding ourselves and ensure we have a valid movie scene.
+	// Prevent adding ourselves, check the SubSequence is a compatible subsequence and ensure we have a valid movie scene.
 	if ((CurrentSequence == nullptr) || (CurrentSequence == &SubSequence) || (CurrentSequence->GetMovieScene() == nullptr))
+	{
+		return false;
+	}
+
+	if (!CurrentSequence->IsSubSequenceCompatible(SubSequence))
 	{
 		return false;
 	}
