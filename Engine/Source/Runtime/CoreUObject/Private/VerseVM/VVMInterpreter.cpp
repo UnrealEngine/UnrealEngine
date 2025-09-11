@@ -2721,7 +2721,17 @@ class AUTORTFM_DISABLE FInterpreter
 				REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
 				if (UVerseClass* Super = Cast<UVerseClass>(Struct->GetSuperStruct()))
 				{
-					REQUIRE_CONCRETE(Super->ConstructedDefaultObject.Get(Context));
+					VRestValue& CDO = Super->ConstructedDefaultObject;
+					if (CDO.CanDefQuickly() && GUObjectArray.IsDisregardForGC(Super))
+					{
+						VValue Placeholder = CDO.Get(Context);
+						Placeholder.AsPlaceholder().AddRef(Context);
+						REQUIRE_CONCRETE(Placeholder);
+					}
+					else
+					{
+						REQUIRE_CONCRETE(CDO.Get(Context));
+					}
 				}
 
 				Class.ConstructNativeDefaultObject(Context, /*bRequireConcreteEffectToken*/ false);
@@ -2845,7 +2855,17 @@ class AUTORTFM_DISABLE FInterpreter
 					REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
 					if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
 					{
-						REQUIRE_CONCRETE(VerseClass->ConstructedDefaultObject.Get(Context));
+						VRestValue& CDO = VerseClass->ConstructedDefaultObject;
+						if (CDO.CanDefQuickly() && GUObjectArray.IsDisregardForGC(VerseClass))
+						{
+							VValue Placeholder = CDO.Get(Context);
+							Placeholder.AsPlaceholder().AddRef(Context);
+							REQUIRE_CONCRETE(Placeholder);
+						}
+						else
+						{
+							REQUIRE_CONCRETE(CDO.Get(Context));
+						}
 					}
 				}
 
