@@ -228,6 +228,7 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			{
 				ManifestReader = IPlaylistHandlerHLS::Create(this);
 				ManifestType = EMediaFormatType::HLS;
+				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::HLS);
 			}
 			else if (mimeType == Playlist::MIMETypeMP4 || mimeType == Playlist::MIMETypeMP4A || mimeType == Playlist::MIMETypeQuickTime)
 			{
@@ -238,6 +239,7 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			{
 				ManifestReader = IPlaylistReaderDASH::Create(this);
 				ManifestType = EMediaFormatType::DASH;
+				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::DASH);
 			}
 			else if (mimeType == Playlist::MIMETypeMKV || mimeType == Playlist::MIMETypeMKA)
 			{
@@ -359,6 +361,28 @@ bool FAdaptiveStreamingPlayer::SelectManifest()
 			if (NewPresentation->GetPresentationType() == IManifest::EType::Live && HttpResponseCache.IsValid())
 			{
 				HttpResponseCache->Disable();
+			}
+
+			// Update the CMCD handler
+			switch(ManifestType)
+			{
+				case EMediaFormatType::HLS:
+				{
+					CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::HLS);
+					CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : FCMCDHandler::EStreamType::Live);
+					break;
+				}
+				case EMediaFormatType::DASH:
+				{
+					CMCDHandler->SetStreamingFormat(NewPresentation->GetLowLatencyDescriptor().IsValid() ? FCMCDHandler::EStreamingFormat::LowLatencyDASH : FCMCDHandler::EStreamingFormat::DASH);
+					CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : FCMCDHandler::EStreamType::Live);
+					break;
+				}
+				default:
+				{
+					CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::Undefined);
+					break;
+				}
 			}
 
 			return true;

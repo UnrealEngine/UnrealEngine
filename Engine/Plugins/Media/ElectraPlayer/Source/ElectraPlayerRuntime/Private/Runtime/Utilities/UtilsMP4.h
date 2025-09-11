@@ -96,7 +96,7 @@ public:
 		FMP4RootBoxLocator() = default;
 		~FMP4RootBoxLocator();
 		DECLARE_DELEGATE_RetVal(bool, FCancellationCheckDelegate);
-		bool LocateRootBoxes(TArray<FBoxInfo>& OutBoxInfos, const TSharedPtrTS<IElectraHttpManager>& InHTTPManager, const FString& InURL, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, FCancellationCheckDelegate InCheckCancellationDelegate);
+		bool LocateRootBoxes(TArray<FBoxInfo>& OutBoxInfos, const TSharedPtrTS<IElectraHttpManager>& InHTTPManager, const FString& InURL, const TArray<HTTP::FHTTPHeader>& InRequestHeaders, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, FCancellationCheckDelegate InCheckCancellationDelegate);
 
 		int64 GetFileSize() const
 		{ return FileSize; }
@@ -116,10 +116,10 @@ public:
 
 	class FMP4ChunkLoader
 	{
-	public:		
+	public:
 		FMP4ChunkLoader() = default;
 		~FMP4ChunkLoader() = default;
-		
+
 		DECLARE_DELEGATE_RetVal(bool, FCancellationCheckDelegate);
 		TSharedPtrTS<FWaitableBuffer> LoadChunk(const int64 InOffset, const int64 InSize, const TSharedPtrTS<IElectraHttpManager>& InHTTPManager, const TSharedPtrTS<IHTTPResponseCache>& InHttpResponseCache, const FString& InURL, FCancellationCheckDelegate InCheckCancellationDelegate);
 

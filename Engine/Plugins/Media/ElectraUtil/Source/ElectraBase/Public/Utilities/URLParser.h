@@ -47,6 +47,9 @@ namespace Electra
 		// Resolves this URL (which should be relative) against the specified URL.
 		UE_API FURL_RFC3986& ResolveAgainst(const FString& InParentURL);
 
+		// Attempts to make an absolute URL relative to this one.
+		UE_API bool MakeRelativePath(FString& OutRelativePath, const FString& InAbsoluteURLToMakeRelativeToThis) const;
+
 		UE_API void SetScheme(const FString& InNewScheme);
 		UE_API void SetHost(const FString& InNewHost);
 		UE_API void SetPort(const FString& InNewPort);

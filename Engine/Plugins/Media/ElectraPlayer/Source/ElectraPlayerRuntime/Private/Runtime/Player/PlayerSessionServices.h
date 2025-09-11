@@ -14,6 +14,7 @@ namespace Electra
 	class ISynchronizedUTCTime;
 	class IElectraHttpManager;
 	class IAdaptiveStreamSelector;
+	class IPlayerABRLiveControl;
 	class IPlayerStreamFilter;
 	struct FAccessUnitBufferInfo;
 	class IAdaptiveStreamingPlayerResourceProvider;
@@ -22,6 +23,7 @@ namespace Electra
 	class IAdaptiveStreamingPlayerAEMSHandler;
 	class FDRMManager;
 	class FContentSteeringHandler;
+	class FCMCDHandler;
 	class IHTTPResponseCache;
 
 
@@ -97,6 +99,11 @@ namespace Electra
 		virtual TSharedPtrTS<IAdaptiveStreamSelector> GetStreamSelector() = 0;
 
 		/**
+		 * Returns the player ABR control interface.
+		 */
+		virtual IPlayerABRLiveControl* GetPlayerARBControl() = 0;
+
+		/**
 		 * Returns the stream filter interface used by playlist readers to determine whether or not a stream
 		 * can be used on the platform.
 		 */
@@ -127,6 +134,11 @@ namespace Electra
 		 * Returns the content steering handler for this player instance.
 		 */
 		virtual TSharedPtrTS<FContentSteeringHandler> GetContentSteeringHandler() = 0;
+
+		/**
+		 * Returns the CMCD handler for this player instance.
+		 */
+		virtual TSharedPtrTS<FCMCDHandler> GetCMCDHandler() = 0;
 
 		/**
 		 * Returns the "Application Event or Metadata Streams" (AEMS) handler.

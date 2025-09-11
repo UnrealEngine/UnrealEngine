@@ -21,6 +21,7 @@
 #include "Player/DASH/PlayerEventDASH.h"
 #include "Player/DASH/PlayerEventDASH_Internal.h"
 #include "Player/ContentSteeringHandler.h"
+#include "Player/CMCDHandler.h"
 #include "ElectraHTTPStream.h"
 #include "Misc/DateTime.h"
 
@@ -103,6 +104,7 @@ private:
 	void EnqueueInitialXLinkRequests();
 
 	void ManifestDownloadCompleted(FResourceLoadRequestPtr Request, bool bSuccess);
+	void UpdateCMCDParamsFromServiceDescriptions(const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& InServiceDescriptions);
 	void FinishManifestBuildingAfterTimesync(bool bGotTheTime);
 	void PrepareNextTimeSync();
 	void ManifestUpdateDownloadCompleted(FResourceLoadRequestPtr Request, bool bSuccess);
@@ -468,7 +470,7 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 			FURL_RFC3986 RootDocURL;
 			RootDocURL.Parse(RootDocument.URL);
 			// The MPD has no @serviceLocation or the DVB properties. According to DVB-DASH the @serviceLocation is the URL itself and the attributes default to 1.
-			RootDocument.CDN = MPDRoot->IsDVBDash() ? RootDocument.URL : RootDocURL.GetHost();
+			RootDocument.CDN = MPDRoot->IsDVBDash() ? RootDocument.URL : FString();
 			RootDocument.DVBpriority = 1;
 			RootDocument.DVBweight = 1;
 			// Build a list we can pass to the steering handler.
@@ -508,17 +510,9 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 				sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_AnnexIRequestHeader, FVariantValue(AnnexIRequestHeader));
 
 				// If there is no service location then as with DVB-DASH the URL is to be used for that.
-				if (sc.MediaURL.CDN.IsEmpty())
+				if (sc.MediaURL.CDN.IsEmpty() && MPDRoot->IsDVBDash())
 				{
-					if (!MPDRoot->IsDVBDash())
-					{
-						FURL_RFC3986 tmp;tmp.Parse(sc.MediaURL.URL);
-						sc.MediaURL.CDN = tmp.GetHost();
-				}
-					else
-					{
-						sc.MediaURL.CDN = sc.MediaURL.URL;
-					}
+					sc.MediaURL.CDN = sc.MediaURL.URL;
 				}
 			}
 
@@ -895,7 +889,49 @@ void FPlaylistReaderDASH::ExecutePendingRequests(const FTimeValue& TimeNow)
 				Request->Request->URL(Request->Url.URL).Verb(Request->Verb).Range(Request->Range).Headers(Request->Headers).Object(Request);
 				// Set up timeouts and also accepted encodings depending on the type of request.
 				SetupRequestTimeouts(Request);
-				Request->Request->AllowStaticQuery(IAdaptiveStreamingPlayerResourceRequest::EPlaybackResourceType::Playlist);
+				FString CDNId(Request->Url.CDN);
+				switch(Request->GetLoadType())
+				{
+					case FMPDLoadRequestDASH::ELoadType::MPD:
+					{
+						Request->Request->AllowStaticQuery(IAdaptiveStreamingPlayerResourceRequest::EPlaybackResourceType::Playlist);
+						PlayerSessionServices->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::FirstPlaylist, FCMCDHandler::EObjectType::ManifestOrPlaylist, Request->Request->GetRequest()->Parameters.URL, Request->Request->GetRequest()->Parameters.RequestHeaders, CDNId, FCMCDHandler::FRequestObjectInfo());
+						break;
+					}
+					case FMPDLoadRequestDASH::ELoadType::MPDUpdate:
+					{
+						PlayerSessionServices->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::PlaylistUpdate, FCMCDHandler::EObjectType::ManifestOrPlaylist, Request->Request->GetRequest()->Parameters.URL, Request->Request->GetRequest()->Parameters.RequestHeaders, CDNId, FCMCDHandler::FRequestObjectInfo());
+						break;
+					}
+					case FMPDLoadRequestDASH::ELoadType::XLink_Period:
+					case FMPDLoadRequestDASH::ELoadType::XLink_AdaptationSet:
+					case FMPDLoadRequestDASH::ELoadType::XLink_EventStream:
+					case FMPDLoadRequestDASH::ELoadType::XLink_SegmentList:
+					case FMPDLoadRequestDASH::ELoadType::XLink_URLQuery:
+					case FMPDLoadRequestDASH::ELoadType::XLink_InitializationSet:
+					{
+						PlayerSessionServices->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::Other, FCMCDHandler::EObjectType::Other, Request->Request->GetRequest()->Parameters.URL, Request->Request->GetRequest()->Parameters.RequestHeaders, CDNId, FCMCDHandler::FRequestObjectInfo());
+						break;
+					}
+					case FMPDLoadRequestDASH::ELoadType::Steering:
+					{
+						PlayerSessionServices->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::Steering, FCMCDHandler::EObjectType::Other, Request->Request->GetRequest()->Parameters.URL, Request->Request->GetRequest()->Parameters.RequestHeaders, CDNId, FCMCDHandler::FRequestObjectInfo());
+						break;
+					}
+					case FMPDLoadRequestDASH::ELoadType::IndexSegment:
+					case FMPDLoadRequestDASH::ELoadType::InitSegment:
+					{
+						FCMCDHandler::FRequestObjectInfo ri;
+						ri.MediaStreamType = Request->SegmentStreamType;
+						ri.EncodedBitrate = Request->Bitrate;
+						PlayerSessionServices->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::InitSegment, FCMCDHandler::EObjectType::InitSegment, Request->Request->GetRequest()->Parameters.URL, Request->Request->GetRequest()->Parameters.RequestHeaders, CDNId, ri);
+						break;
+					}
+					default:
+					{
+						break;
+					}
+				}
 
 				Request->Request->Callback().BindThreadSafeSP(AsShared(), &FPlaylistReaderDASH::OnHTTPResourceRequestComplete);
 				Request->Request->StartGet(PlayerSessionServices);
@@ -922,6 +958,8 @@ void FPlaylistReaderDASH::SetupRequestTimeouts(FResourceLoadRequestPtr InRequest
 			break;
 		}
 		case FMPDLoadRequestDASH::ELoadType::Segment:
+		case FMPDLoadRequestDASH::ELoadType::IndexSegment:
+		case FMPDLoadRequestDASH::ELoadType::InitSegment:
 		{
 			InRequest->Request->ConnectionTimeout(FTimeValue(FTimeValue::MillisecondsToHNS(1000 * 5)));
 			InRequest->Request->NoDataTimeout(FTimeValue(FTimeValue::MillisecondsToHNS(1000 * 2)));
@@ -973,6 +1011,8 @@ int32 FPlaylistReaderDASH::CheckForRetry(FResourceLoadRequestPtr InRequest, int3
 			return -1;
 		}
 		case FMPDLoadRequestDASH::ELoadType::Segment:
+		case FMPDLoadRequestDASH::ELoadType::IndexSegment:
+		case FMPDLoadRequestDASH::ELoadType::InitSegment:
 		{
 			if (Error < 100 && InRequest->Attempt < 2)
 			{
@@ -1164,7 +1204,6 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 		}
 
 		FString ETag;
-		FString EffectiveURL = ConnInfo->EffectiveURL;
 		TArray<FElectraHTTPStreamHeader> Headers;
 		InitialTimesync.HttpRequestStart = ConnInfo->RequestStartTime;
 		InitialTimesync.UtcTimeThen = MEDIAutcTime::Current();
@@ -1188,6 +1227,7 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 		LastErrorDetail = GetXMLResponseString(XML, Request);
 		if (LastErrorDetail.IsOK())
 		{
+			FString EffectiveURL = PlayerSessionServices->GetCMCDHandler()->RemoveParamsFromURL(ConnInfo->EffectiveURL);
 			Builder.Reset(IManifestBuilderDASH::Create(PlayerSessionServices));
 			TSharedPtrTS<FManifestDASHInternal> NewManifest;
 			LastErrorDetail = Builder->BuildFromMPD(NewManifest, XML.GetCharArray().GetData(), EffectiveURL, ETag, Headers);
@@ -1195,6 +1235,9 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 			{
 				if (NewManifest.IsValid())
 				{
+					// Update the CMCD parameters from the root level service descriptions.
+					UpdateCMCDParamsFromServiceDescriptions(NewManifest->GetMPDRoot()->GetServiceDescriptions());
+
 					// Parse the URL fragment into its components. For a DASH URL the fragment is constructed like a query string with & delimited key/value pairs.
 					TArray<FURL_RFC3986::FQueryParam> URLFragmentComponents;
 					FURL_RFC3986::GetQueryParams(URLFragmentComponents, Fragment, false);	// The fragment is already URL escaped, so no need to do it again.
@@ -1220,6 +1263,98 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 	else
 	{
 		PostError(FString::Printf(TEXT("Failed to download MPD \"%s\" (%s)"), *Request->Url.URL, *Request->GetErrorDetail()), ERRCODE_DASH_MPD_DOWNLOAD_FAILED, UEMEDIA_ERROR_READ_ERROR);
+	}
+}
+
+void FPlaylistReaderDASH::UpdateCMCDParamsFromServiceDescriptions(const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& InServiceDescriptions)
+{
+	// Check if the CMCD handler allows for configuration from the MPD.
+	if (!PlayerSessionServices->GetCMCDHandler()->UseParametersFromPlaylist())
+	{
+		return;
+	}
+	TArray<FString> cmcdConfigs;
+	for(int32 i=0; i<InServiceDescriptions.Num(); ++i)
+	{
+		const TArray<TSharedPtrTS<FDashMPD_ClientDataReportingType>>& cdrt = InServiceDescriptions[i]->GetClientDataReportings();
+		for(int32 j=0; j<cdrt.Num(); ++j)
+		{
+			const TArray<FString>& ServiceLocations = cdrt[j]->GetServiceLocations();
+			if (cdrt[j]->GetCMCDParameters_Elements().Num())
+			{
+				// This may be an array, but the spec allows for 1 entry at most.
+				const TSharedPtrTS<FDashMPD_CMCDParametersType>& pt = cdrt[j]->GetCMCDParameters_Elements()[0];
+				// The keys are mandatory, so if they are not present we ignore this entry.
+				if (pt->GetVersion() == 1 && !pt->GetKeys().IsEmpty())
+				{
+					FString cfg(FString::Printf(TEXT("{\"%s\":\"request\",\"%s\":1"), FCMCDHandler::Key_Type(), FCMCDHandler::Key_Version()));
+					cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_Mode(), *pt->GetMode()));
+					if (pt->GetContentID().Len())
+					{
+						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_ContentId(), *pt->GetContentID()));
+					}
+					if (pt->GetSessionID().Len())
+					{
+						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_SessionId(), *pt->GetSessionID()));
+					}
+					auto MakeList = [](const TArray<FString>& InList) -> FString
+					{
+						FString r;
+						for(int32 i=0; i<InList.Num(); ++i)
+						{
+							if (i)
+							{
+								r.Append(TEXT(" "));
+							}
+							r.Append(InList[i]);
+						}
+						return r;
+					};
+					cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_Keys(), *MakeList(pt->GetKeys())));
+					if (ServiceLocations.Num())
+					{
+						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_CDNs(), *MakeList(ServiceLocations)));
+					}
+					TArray<FString> IncludeIn;
+					for(auto& InR : pt->GetIncludeInRequests())
+					{
+						if (InR.Equals(TEXT("segments")))
+						{
+							IncludeIn.Emplace(FCMCDHandler::IncludeInRequests_Segment());
+						}
+						else if (InR.Equals(TEXT("mpd")))
+						{
+							IncludeIn.Emplace(FCMCDHandler::IncludeInRequests_Playlist());
+						}
+						else if (InR.Equals(TEXT("steering")))
+						{
+							IncludeIn.Emplace(FCMCDHandler::IncludeInRequests_Steering());
+						}
+					}
+					if (IncludeIn.Num())
+					{
+						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_IncludeInRequests(), *MakeList(IncludeIn)));
+					}
+					cfg.Append(TEXT("}"));
+					cmcdConfigs.Emplace(MoveTemp(cfg));
+				}
+			}
+		}
+	}
+	// Build the overall config.
+	if (cmcdConfigs.Num())
+	{
+		FString cfg(FString::Printf(TEXT("{\"%s\":["), FCMCDHandler::Key_CmcdArray()));
+		for(int32 i=0; i<cmcdConfigs.Num(); ++i)
+		{
+			if (i)
+			{
+				cfg.Append(TEXT(","));
+			}
+			cfg.Append(cmcdConfigs[i]);
+		}
+		cfg.Append(TEXT("]}"));
+		PlayerSessionServices->GetCMCDHandler()->UpdateParameters(cfg);
 	}
 }
 

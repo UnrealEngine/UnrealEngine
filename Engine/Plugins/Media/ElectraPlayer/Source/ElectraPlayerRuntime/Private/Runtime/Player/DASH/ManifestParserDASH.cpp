@@ -104,6 +104,8 @@ DEF_ELEMENT(OperatingBandwidth);
 DEF_ELEMENT(ServiceDescription);
 DEF_ELEMENT(Resync);
 DEF_ELEMENT(ContentSteering);
+DEF_ELEMENT(ClientDataReporting);
+DEF_ELEMENT(CMCDParameters);
 
 const TCHAR* const Element_up_UrlQueryInfo = TEXT("up:UrlQueryInfo");
 const TCHAR* const Element_up_ExtUrlQueryInfo = TEXT("up:ExtUrlQueryInfo");
@@ -237,6 +239,14 @@ DEF_ATTR(defaultServiceLocation);
 DEF_ATTR(queryBeforeStart);
 DEF_ATTR(clientRequirement);
 DEF_ATTR(proxyServerURL);
+DEF_ATTR(serviceLocations);
+DEF_ATTR(adaptationSets);
+DEF_ATTR(version);
+DEF_ATTR(mode);
+DEF_ATTR(keys);
+DEF_ATTR(contentID);
+DEF_ATTR(sessionID);
+
 
 // DVB DASH attributes have a colon in them.
 const TCHAR* const Attr_dvb_priority = TEXT("dvb:priority");
@@ -805,7 +815,7 @@ bool IDashMPDElement::ProcessAttribute(FManifestParserDASH* Builder, const TCHAR
 
 	// Since descriptors are largely application specific we cannot know if their elements are meaningful or not, so we don't show a warning.
 	// Similary for anything we don't really understand we also should not emit warnings.
-	if (GetElementType() == EType::Descriptor || GetElementType() == EType::ContentSteering || GetElementType() == EType::Other)
+	if (GetElementType() == EType::Descriptor || GetElementType() == EType::ContentSteering || GetElementType() == EType::ClientDataReporting || GetElementType() == EType::Other)
 	{
 		bEmitWarning = false;
 	}
@@ -1005,6 +1015,7 @@ int32 FDashMPD_MPDType::ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDash
 					// having another xlink on it. Also note that this element was brought in remotely.
 					for(int32 j=0; j<NewRootEntities.Periods.Num(); ++j)
 					{
+						NewRootEntities.Periods[j]->SetParentElement(AsShared());
 						NewRootEntities.Periods[j]->GetXLink().LastResolveID = NewResolveID;
 						NewRootEntities.Periods[j]->GetXLink().bWasRemoteEntity = true;
 					}
@@ -1030,6 +1041,7 @@ int32 FDashMPD_MPDType::ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDash
 					// having another xlink on it. Also note that this element was brought in remotely.
 					for(int32 j=0; j<NewRootEntities.InitializationSets.Num(); ++j)
 					{
+						NewRootEntities.InitializationSets[j]->SetParentElement(AsShared());
 						NewRootEntities.InitializationSets[j]->GetXLink().LastResolveID = NewResolveID;
 						NewRootEntities.InitializationSets[j]->GetXLink().bWasRemoteEntity = true;
 					}
@@ -1284,6 +1296,7 @@ int32 FDashMPD_DescriptorType::ReplaceChildElementWithRemoteEntities(TSharedPtrT
 					// having another xlink on it. Also note that this element was brought in remotely.
 					for(int32 j=0; j<NewRootEntities.UrlQueries.Num(); ++j)
 					{
+						NewRootEntities.UrlQueries[j]->SetParentElement(AsShared());
 						NewRootEntities.UrlQueries[j]->GetXLink().LastResolveID = NewResolveID;
 						NewRootEntities.UrlQueries[j]->GetXLink().bWasRemoteEntity = true;
 						WellKnownDescriptors.Insert(NewRootEntities.UrlQueries[j], i+j);
@@ -1485,6 +1498,7 @@ int32 FDashMPD_PeriodType::ReplaceChildElementWithRemoteEntities(TSharedPtrTS<ID
 					// having another xlink on it. Also note that this element was brought in remotely.
 					for(int32 j=0; j<NewRootEntities.AdaptationSets.Num(); ++j)
 					{
+						NewRootEntities.AdaptationSets[j]->SetParentElement(AsShared());
 						NewRootEntities.AdaptationSets[j]->GetXLink().LastResolveID = NewResolveID;
 						NewRootEntities.AdaptationSets[j]->GetXLink().bWasRemoteEntity = true;
 					}
@@ -1709,6 +1723,7 @@ int32 FDashMPD_RepresentationBaseType::ReplaceChildElementWithRemoteEntities(TSh
 					// having another xlink on it. Also note that this element was brought in remotely.
 					for(int32 j=0; j<NewRootEntities.EventStreams.Num(); ++j)
 					{
+						NewRootEntities.EventStreams[j]->SetParentElement(AsShared());
 						NewRootEntities.EventStreams[j]->GetXLink().LastResolveID = NewResolveID;
 						NewRootEntities.EventStreams[j]->GetXLink().bWasRemoteEntity = true;
 					}
@@ -1947,6 +1962,7 @@ int32 FDashMPD_AdaptationSetType::ReplaceChildElementWithRemoteEntities(TSharedP
 				// having another xlink on it. Also note that this element was brought in remotely.
 				for(int32 j=0; j<NewRootEntities.SegmentLists.Num(); ++j)
 				{
+					NewRootEntities.SegmentLists[j]->SetParentElement(AsShared());
 					NewRootEntities.SegmentLists[j]->GetXLink().LastResolveID = NewResolveID;
 					NewRootEntities.SegmentLists[j]->GetXLink().bWasRemoteEntity = true;
 				}
@@ -2179,6 +2195,72 @@ bool FDashMPD_ContentSteeringType::ProcessAttribute(FManifestParserDASH* Builder
 	else if (AttrEquals(clientRequirement))
 	{
 		return ParseBooleanAttribute(bClientRequirement, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else
+	{
+		return Super::ProcessAttribute(Builder, AttributeName, AttributeValue);
+	}
+}
+
+/*********************************************************************************************************************/
+
+bool FDashMPD_ClientDataReportingType::ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber)
+{
+	if (StringHelpers::StringEquals(ElementName, ELEMENT(CMCDParameters)))
+	{
+		CMCDParameters_Elements.Emplace(MakeSharedTS<FDashMPD_CMCDParametersType>(ElementName, ElementData));
+		return Builder->PushNewElement(CMCDParameters_Elements.Last(), XmlFileLineNumber);
+	}
+	else
+	{
+		return Super::ProcessElement(Builder, ElementName, ElementData, XmlFileLineNumber);
+	}
+}
+bool FDashMPD_ClientDataReportingType::ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue)
+{
+	if (AttrEquals(serviceLocations))
+	{
+		return ParseStringArray(ServiceLocations, TEXT(" "), Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(adaptationSets))
+	{
+		return ParseStringArray(AdaptationSets, TEXT(" "), Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else
+	{
+		return Super::ProcessAttribute(Builder, AttributeName, AttributeValue);
+	}
+}
+
+bool FDashMPD_CMCDParametersType::ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue)
+{
+	if (AttrEquals(version))
+	{
+		return ParseIntAttribute(Version, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(includeInRequests))
+	{
+		return ParseStringArray(IncludeInRequests, TEXT(" "), Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(keys))
+	{
+		return ParseStringArray(Keys, TEXT(" "), Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(mode))
+	{
+		return ParseStringAttribute(Mode, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(contentID))
+	{
+		return ParseStringAttribute(ContentID, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(sessionID))
+	{
+		return ParseStringAttribute(SessionID, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(schemeIdUri))
+	{
+		return ParseStringAttribute(SchemeIdUri, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
 	}
 	else
 	{
@@ -2582,6 +2664,17 @@ bool FDashMPD_ServiceDescriptionType::ProcessElement(FManifestParserDASH* Builde
 		OperatingBandwidths.Emplace(MakeSharedTS<FDashMPD_OperatingBandwidthType>(ElementName, ElementData));
 		return Builder->PushNewElement(OperatingBandwidths.Last(), XmlFileLineNumber);
 	}
+	// Content steering and client data reportings are now provided in the service description.
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(ContentSteering)))
+	{
+		ContentSteerings.Emplace(MakeSharedTS<FDashMPD_ContentSteeringType>(ElementName, ElementData));
+		return Builder->PushNewElement(ContentSteerings.Last(), XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(ClientDataReporting)))
+	{
+		ClientDataReportings.Emplace(MakeSharedTS<FDashMPD_ClientDataReportingType>(ElementName, ElementData));
+		return Builder->PushNewElement(ClientDataReportings.Last(), XmlFileLineNumber);
+	}
 	else
 	{
 		return Super::ProcessElement(Builder, ElementName, ElementData, XmlFileLineNumber);
@@ -2728,6 +2821,7 @@ int32 FDashMPD_RepresentationType::ReplaceChildElementWithRemoteEntities(TShared
 				// having another xlink on it. Also note that this element was brought in remotely.
 				for(int32 j=0; j<NewRootEntities.SegmentLists.Num(); ++j)
 				{
+					NewRootEntities.SegmentLists[j]->SetParentElement(AsShared());
 					NewRootEntities.SegmentLists[j]->GetXLink().LastResolveID = NewResolveID;
 					NewRootEntities.SegmentLists[j]->GetXLink().bWasRemoteEntity = true;
 				}

@@ -1930,6 +1930,21 @@ FActiveHLSPlaylist::FTimelineMediaAsset::ESegSearchResult FActiveHLSPlaylist::FT
 	OutSegment->Segment.bIsLastInPeriod = (mp->bHasEndList || mp->PlaylistType == FPlaylistParserHLS::EPlaylistType::VOD) && SelectedSegmentIndex+1 >= Segments.Num();
 	OutSegment->bIsGapSegment = OutSegment->Segment.bMayBeMissing = !!Seg.bGap;
 
+	// Add next segments for CMCD?
+	if (!OutSegment->Segment.bIsLastInPeriod)
+	{
+		const int32 kMaxNextSegmentsForCMCD = 3;
+		while(++SelectedSegmentIndex < Segments.Num() && OutSegment->Segment.NextMediaURLS.Num() < kMaxNextSegmentsForCMCD)
+		{
+			const FMediaSegmentHLS& NextSeg(Segments[SelectedSegmentIndex]);
+			FSegmentInformationCommon::FURL& Nxt = OutSegment->Segment.NextMediaURLS.Emplace_GetRef();
+			FURL_RFC3986 NxtUrl(mp->ParsedURL);
+			NxtUrl.ResolveWith(NextSeg.URL);
+			Nxt.Url.URL = NxtUrl.Get(true, true);
+			Nxt.Range = NextSeg.ByteRange.GetForHTTP();
+		}
+	}
+
 	return ESegSearchResult::Found;
 }
 

@@ -253,18 +253,9 @@ namespace DASHUrlHelpers
 					{
 						nxt.CDN = bu->GetServiceLocation();
 						// An empty serviceLocation on an absolute URL uses the URL as the serviceLocation according to DVB-DASH.
-						if (nxt.CDN.IsEmpty())
+						if (nxt.CDN.IsEmpty() && bIsDVBDash)
 						{
-							if (bIsDVBDash)
-							{
-								nxt.CDN = nxt.URL;
-							}
-							else
-							{
-								// For non-DVB DASH we use the host as serviceLocation, mostly because it is a shorter string
-								// used in debugging...
-								nxt.CDN = nxt.Parsed.GetHost();
-							}
+							nxt.CDN = nxt.URL;
 						}
 						if (bu->GetDVBPriority().IsSet() && bu->GetDVBPriority().Value() < 0)
 						{

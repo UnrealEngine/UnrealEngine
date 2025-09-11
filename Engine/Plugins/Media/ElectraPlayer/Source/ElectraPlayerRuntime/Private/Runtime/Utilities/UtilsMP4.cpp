@@ -552,7 +552,7 @@ UtilsMP4::FMP4RootBoxLocator::~FMP4RootBoxLocator()
 {
 }
 
-bool UtilsMP4::FMP4RootBoxLocator::LocateRootBoxes(TArray<FBoxInfo>& OutBoxInfos, const TSharedPtrTS<IElectraHttpManager>& InHTTPManager, const FString& InURL, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, FCancellationCheckDelegate InCheckCancellationDelegate)
+bool UtilsMP4::FMP4RootBoxLocator::LocateRootBoxes(TArray<FBoxInfo>& OutBoxInfos, const TSharedPtrTS<IElectraHttpManager>& InHTTPManager, const FString& InURL, const TArray<HTTP::FHTTPHeader>& InRequestHeaders, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, FCancellationCheckDelegate InCheckCancellationDelegate)
 {
 	FMediaEvent ReadCompleted;
 	FString URL(InURL);
@@ -608,6 +608,8 @@ bool UtilsMP4::FMP4RootBoxLocator::LocateRootBoxes(TArray<FBoxInfo>& OutBoxInfos
 		Req->Parameters.Range.SetEndIncluding(LastByte);
 		Req->Parameters.ConnectTimeout = FTimeValue().SetFromMilliseconds(1000 * 8);
 		Req->Parameters.NoDataTimeout = FTimeValue().SetFromMilliseconds(1000 * 6);
+		Req->Parameters.AcceptEncoding.Set(TEXT("identity"));
+		Req->Parameters.RequestHeaders = InRequestHeaders;
 		OutReceiveBuffer = MakeSharedTS<FWaitableBuffer>();
 		OutReceiveBuffer->Reserve(InNumBytes);
 		Req->ReceiveBuffer = OutReceiveBuffer;

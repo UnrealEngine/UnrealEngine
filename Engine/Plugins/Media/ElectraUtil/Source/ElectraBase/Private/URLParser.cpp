@@ -997,5 +997,75 @@ namespace Electra
 	}
 
 
+	bool FURL_RFC3986::MakeRelativePath(FString& OutRelativePath, const FString& InAbsoluteURLToMakeRelativeToThis) const
+	{
+		FURL_RFC3986 Other;
+		if (!Other.Parse(InAbsoluteURLToMakeRelativeToThis))
+		{
+			return false;
+		}
+		// Scheme, user info, host and port have to match.
+		if (!Scheme.Equals(Other.Scheme) || !UserInfo.Equals(Other.UserInfo) || !Host.Equals(Other.Host) || !Port.Equals(Other.Port))
+		{
+			return false;
+		}
+		// Both paths must not end on a slash
+		if (Path.EndsWith(URLComponents::Slash) || Other.Path.EndsWith(URLComponents::Slash))
+		{
+			return false;
+		}
+		// Split the paths into arrays
+		TArray<FString> ThisPaths, OtherPaths;
+		GetPathComponents(ThisPaths, Path);
+		GetPathComponents(OtherPaths, Other.Path);
+		while(ThisPaths.Num() && OtherPaths.Num() && ThisPaths[0].Equals(OtherPaths[0]))
+		{
+			ThisPaths.RemoveAt(0);
+			OtherPaths.RemoveAt(0);
+		}
+
+		auto AssemblePaths = [](const TArray<FString>& InPaths) -> FString
+		{
+			FString p;
+			for(int32 i=0,iMax=InPaths.Num(); i<iMax; ++i)
+			{
+				if (i)
+				{
+					p.Append(URLComponents::Slash);
+				}
+				p.Append(InPaths[i]);
+			}
+			return p;
+		};
+
+		FString RelPath;
+		// If this path is now only the filename, the other is relative to here.
+		if (ThisPaths.Num() == 1)
+		{
+			RelPath = TEXT("./");
+		}
+		else
+		{
+			for(int32 i=1; i<ThisPaths.Num(); ++i)
+			{
+				RelPath.Append(TEXT("../"));
+			}
+		}
+		RelPath.Append(AssemblePaths(OtherPaths));
+
+		if (Other.Query.Len())
+		{
+			RelPath += URLComponents::QuestionMark;
+			RelPath += Other.Query;
+		}
+		if (Other.Fragment.Len())
+		{
+			RelPath += URLComponents::HashTag;
+			UrlEncode(RelPath, Other.Fragment, URLComponents::KeepCharsFragment);
+		}
+		OutRelativePath = MoveTemp(RelPath);
+		return true;
+	}
+
 
 } // namespace Electra

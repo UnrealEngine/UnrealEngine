@@ -41,7 +41,7 @@ namespace Electra
 		bool											bLowLatencyEnabled = false;
 	};
 
-	class IABRInfoInterface : public IAdaptiveStreamSelector::IPlayerLiveControl
+	class IABRInfoInterface : public IPlayerABRLiveControl
 	{
 	public:
 		virtual ~IABRInfoInterface() = default;

@@ -22,6 +22,7 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/DRM/DRMManager.h"
 #include "Player/ContentSteeringHandler.h"
+#include "Player/CMCDHandler.h"
 
 DECLARE_CYCLE_STAT(TEXT("FRepresentation::FindSegment"), STAT_ElectraPlayer_DASH_FindSegment, STATGROUP_ElectraPlayer);
 
@@ -31,6 +32,9 @@ namespace Electra
 #define ERRCODE_DASH_MPD_INTERNAL						1
 #define ERRCODE_DASH_MPD_BAD_REPRESENTATION				1000
 #define ERRCODE_DASH_DRM_ERROR							2000
+
+
+#define MAX_NEXT_SEGMENTS_FOR_CMCD	3
 
 
 namespace DashUtils
@@ -1556,22 +1560,30 @@ IManifest::FResult FDASHPlayPeriod::GetNextOrRetrySegment(TSharedPtrTS<IStreamSe
 	switch(Current->GetType())
 	{
 		case EStreamType::Video:
+		{
 			ActiveAdaptationSetIDByType = ActiveVideoAdaptationSetID;
 			ActiveRepresentationIDByType = ActiveVideoRepresentationID;
 			ActiveQualityIndex = ActiveVideoQualityIndex;
 			break;
+		}
 		case EStreamType::Audio:
+		{
 			ActiveAdaptationSetIDByType = ActiveAudioAdaptationSetID;
 			ActiveRepresentationIDByType = ActiveAudioRepresentationID;
 			ActiveQualityIndex = ActiveAudioQualityIndex;
 			break;
+		}
 		case EStreamType::Subtitle:
+		{
 			ActiveAdaptationSetIDByType = ActiveSubtitleAdaptationSetID;
 			ActiveRepresentationIDByType = ActiveSubtitleRepresentationID;
 			ActiveQualityIndex = ActiveSubtitleQualityIndex;
 			break;
+		}
 		default:
+		{
 			break;
+		}
 	}
 	TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> Adapt = Period->GetAdaptationSetByUniqueID(ActiveAdaptationSetIDByType);
 	TSharedPtrTS<FManifestDASHInternal::FRepresentation> Repr = Adapt.IsValid()? Adapt->GetRepresentationByUniqueID(ActiveRepresentationIDByType) : nullptr;
@@ -2019,7 +2031,7 @@ void FDASHPlayPeriod::HandleRepresentationInitSegmentLoading(const TArray<FInitS
 			if (!PlayerSessionServices->GetEntityCache()->GetCachedEntity(CachedItem, is.InitSegmentInfo.InitializationURL.Url.URL, is.InitSegmentInfo.InitializationURL.Range))
 			{
 				is.LoadRequest = MakeSharedTS<FMPDLoadRequestDASH>();
-				is.LoadRequest->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
+				is.LoadRequest->LoadType = FMPDLoadRequestDASH::ELoadType::InitSegment;
 				is.LoadRequest->Url.URL = is.InitSegmentInfo.InitializationURL.Url.URL;
 				is.LoadRequest->Range = is.InitSegmentInfo.InitializationURL.Range;
 				if (is.InitSegmentInfo.InitializationURL.CustomHeader.Len())
@@ -2269,12 +2281,9 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			DASHUrlHelpers::FDASHMediaURL RootDocument;
 			RootDocument.URL = MPDRepresentation->GetDocumentURL();
 			// The MPD has no @serviceLocation or the DVB properties. According to DVB-DASH the @serviceLocation is the URL itself and the attributes default to 1.
-			RootDocument.CDN = RootDocument.URL;
-			if (!InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
+			if (InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
 			{
-				FURL_RFC3986 RootDocURL;
-				RootDocURL.Parse(RootDocument.URL);
-				RootDocument.CDN = RootDocURL.GetHost();
+				RootDocument.CDN = RootDocument.URL;
 			}
 			RootDocument.DVBpriority = 1;
 			RootDocument.DVBweight = 1;
@@ -2306,7 +2315,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 				{
 					// Create the request.
 					TSharedPtrTS<FMPDLoadRequestDASH> LoadReq = MakeSharedTS<FMPDLoadRequestDASH>();
-					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
+					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::IndexSegment;
 					LoadReq->Url.URL = ChosenIndex.MediaURL.URL;
 					LoadReq->Range = RepresentationIndexSegmentURLRange;
 					if (RequestHeader.Len())
@@ -2318,6 +2327,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 					LoadReq->SegmentStreamType = InSearchOptions.StreamType;
 					LoadReq->SegmentQualityIndex = InSearchOptions.QualityIndex;
 					LoadReq->SegmentQualityIndexMax = InSearchOptions.MaxQualityIndex;
+					LoadReq->Bitrate = Bitrate;
 					LoadReq->CompleteCallback.BindThreadSafeSP(AsShared(), &FManifestDASHInternal::FRepresentation::SegmentIndexDownloadComplete);
 					OutRemoteElementLoadRequests.Emplace(LoadReq);
 					PendingSegmentIndexLoadRequest = MoveTemp(LoadReq);
@@ -2332,7 +2342,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 						LoadReq->NumRemainingInChain = 1;
 					}
 
-					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
+					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::IndexSegment;
 					LoadReq->Url.URL = ChosenIndex.MediaURL.URL;;
 					LoadReq->Range = RepresentationIndexSegmentURLRange;
 					if (RequestHeader.Len())
@@ -2344,6 +2354,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 					LoadReq->SegmentStreamType = InSearchOptions.StreamType;
 					LoadReq->SegmentQualityIndex = InSearchOptions.QualityIndex;
 					LoadReq->SegmentQualityIndexMax = InSearchOptions.MaxQualityIndex;
+					LoadReq->Bitrate = Bitrate;
 					LoadReq->CompleteCallback.BindThreadSafeSP(AsShared(), &FManifestDASHInternal::FRepresentation::SegmentIndexDownloadComplete);
 					OutRemoteElementLoadRequests.Emplace(LoadReq);
 					PendingSegmentIndexLoadRequest = MoveTemp(LoadReq);
@@ -2412,12 +2423,9 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	DASHUrlHelpers::FDASHMediaURL RootDocument;
 	RootDocument.URL = MPDRepresentation->GetDocumentURL();
 	// The MPD has no @serviceLocation or the DVB properties. According to DVB-DASH the @serviceLocation is the URL itself and the attributes default to 1.
-	RootDocument.CDN = RootDocument.URL;
-	if (!InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
+	if (InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
 	{
-		FURL_RFC3986 RootDocURL;
-		RootDocURL.Parse(RootDocument.URL);
-		RootDocument.CDN = RootDocURL.GetHost();
+		RootDocument.CDN = RootDocument.URL;
 	}
 	RootDocument.DVBpriority = 1;
 	RootDocument.DVBweight = 1;
@@ -2518,8 +2526,8 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	}
 
 	// Substitute template parameters for the media and init segments.
-	FString MediaTemplateURL = ApplyTemplateStrings(MediaTemplate, InOutSegmentInfo);
-	FString InitTemplateURL = ApplyTemplateStrings(InitializationTemplate, InOutSegmentInfo);
+	FString MediaTemplateURL = ApplyTemplateStrings(MediaTemplate, InOutSegmentInfo.Number, InOutSegmentInfo.Time, InOutSegmentInfo.SubIndex);
+	FString InitTemplateURL = ApplyTemplateStrings(InitializationTemplate, InOutSegmentInfo.Number, InOutSegmentInfo.Time, InOutSegmentInfo.SubIndex);
 
 	// The URL query might need to be changed. Look for the UrlQuery properties.
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
@@ -2530,12 +2538,9 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	DASHUrlHelpers::FDASHMediaURL RootDocument;
 	RootDocument.URL = MPDRepresentation->GetDocumentURL();
 	// The MPD has no @serviceLocation or the DVB properties. According to DVB-DASH the @serviceLocation is the URL itself and the attributes default to 1.
-	RootDocument.CDN = RootDocument.URL;
-	if (!InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
+	if (InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
 	{
-		FURL_RFC3986 RootDocURL;
-		RootDocURL.Parse(RootDocument.URL);
-		RootDocument.CDN = RootDocURL.GetHost();
+		RootDocument.CDN = RootDocument.URL;
 	}
 	RootDocument.DVBpriority = 1;
 	RootDocument.DVBweight = 1;
@@ -2556,6 +2561,22 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	InOutSegmentInfo.MediaURL.Url = ChosenMedia.MediaURL;
 	InOutSegmentInfo.MediaURL.CustomHeader = ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
 	InOutSegmentInfo.MediaURL.SteeringID = ChosenMedia.SteeringID;
+
+	// If there are future segments to be requested to be conveyed via CMCD `nor`, prepare their URLs now.
+	for(int32 nf=0; nf<InOutSegmentInfo.NextMediaCMCDNumberTimes.Num(); ++nf)
+	{
+		FString NextMediaURL = ApplyTemplateStrings(MediaTemplate, InOutSegmentInfo.NextMediaCMCDNumberTimes[nf].Number, InOutSegmentInfo.NextMediaCMCDNumberTimes[nf].Time, 0);
+
+		TArray<FContentSteeringHandler::FCandidateURL> NextSteeringCandidates;
+		PrepareSteeringCandidates(NextSteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, NextMediaURL);
+		FString DummyMessage;
+		FContentSteeringHandler::FSelectedCandidateURL NextChosenMedia = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(DummyMessage, FContentSteeringHandler::ESelectFor::Segment, NextSteeringCandidates);
+		if (NextChosenMedia.MediaURL.URL.IsEmpty())
+		{
+			break;
+		}
+		InOutSegmentInfo.NextMediaURLS.Emplace_GetRef().Url.URL = NextChosenMedia.MediaURL.URL;
+	}
 
 	// Now do the same for the initialization segment
 	if (!InitTemplateURL.IsEmpty())
@@ -2589,7 +2610,7 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	return true;
 }
 
-FString FManifestDASHInternal::FRepresentation::ApplyTemplateStrings(FString TemplateURL, const FSegmentInformationCommon& InSegmentInfo)
+FString FManifestDASHInternal::FRepresentation::ApplyTemplateStrings(FString TemplateURL, int64 InNumber, int64 InTime, int64 InSubIndex)
 {
 	auto PrintWithWidth = [](int64 Value, int32 Width) -> FString
 	{
@@ -2646,7 +2667,7 @@ FString FManifestDASHInternal::FRepresentation::ApplyTemplateStrings(FString Tem
 				// $Number$ ?
 				else if (token.StartsWith(TEXT("Number")))
 				{
-					NewURL.Append(PrintWithWidth(InSegmentInfo.Number, GetFormatWidth(token.Mid(6))));
+					NewURL.Append(PrintWithWidth(InNumber, GetFormatWidth(token.Mid(6))));
 				}
 				// $Bandwidth$ ?
 				else if (token.StartsWith(TEXT("Bandwidth")))
@@ -2656,12 +2677,12 @@ FString FManifestDASHInternal::FRepresentation::ApplyTemplateStrings(FString Tem
 				// $Time$ ?
 				else if (token.StartsWith(TEXT("Time")))
 				{
-					NewURL.Append(PrintWithWidth(InSegmentInfo.Time, GetFormatWidth(token.Mid(4))));
+					NewURL.Append(PrintWithWidth(InTime, GetFormatWidth(token.Mid(4))));
 				}
 				// $SubNumber$ ?
 				else if (token.StartsWith(TEXT("SubNumber")))
 				{
-					NewURL.Append(PrintWithWidth(InSegmentInfo.SubIndex, GetFormatWidth(token.Mid(9))));
+					NewURL.Append(PrintWithWidth(InSubIndex, GetFormatWidth(token.Mid(9))));
 				}
 				else
 				{
@@ -3071,6 +3092,27 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		OutSegmentInfo.ATO = ATO;
 		OutSegmentInfo.bIsLastInPeriod = CurrentT + CurrentD >= MediaLocalEndTime;
 		OutSegmentInfo.bFrameAccuracyRequired = InSearchOptions.bFrameAccurateSearch;
+		// Look at the next n segment ranges for CMCD `nrr`
+		if (!OutSegmentInfo.bIsLastInPeriod && InPlayerSessionServices->GetCMCDHandler()->IsEnabled())
+		{
+			int64 cbo = OutSegmentInfo.FirstByteOffset + OutSegmentInfo.NumberOfBytes;
+			int64 nlt = CurrentT + CurrentD;
+			for(int32 jj=CurrentN+1; jj<EndNumber && nlt<MediaLocalEndTime; ++jj)
+			{
+				int64 nss = Sidx->GetEntry(jj).Size;
+				int64 nsd = Sidx->GetEntry(jj).SubSegmentDuration;
+				int64 NextSegStart = cbo;
+				int64 NextSegEnd = cbo + nss - 1;
+				OutSegmentInfo.NextMediaURLS.Emplace_GetRef().Range = FString::Printf(TEXT("%lld-%lld"), (long long int)NextSegStart, (long long int)NextSegEnd);
+				if (OutSegmentInfo.NextMediaURLS.Num() >= MAX_NEXT_SEGMENTS_FOR_CMCD)
+				{
+					break;
+				}
+				cbo += nss;
+				nlt += nsd;
+			}
+		}
+
 		CollectInbandEventStreams(InPlayerSessionServices, OutSegmentInfo);
 		SetupProducerReferenceTimeInfo(InPlayerSessionServices, OutSegmentInfo);
 		if (!PrepareDownloadURLs(InPlayerSessionServices, OutSegmentInfo, SegmentBase))
@@ -3314,12 +3356,31 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	OutSegmentInfo.Duration = SegmentDuration;
 	OutSegmentInfo.Number = StartNumber + SegmentNum;
 	OutSegmentInfo.MediaLocalFirstAUTime = OutSegmentInfo.MediaLocalFirstPTS = MediaLocalSearchTime + PTO;
-	OutSegmentInfo.MediaLocalLastAUTime = MediaLocalEndTime + PTO;
+	if ((OutSegmentInfo.MediaLocalLastAUTime = MediaLocalEndTime + PTO) < 0)
+	{
+		OutSegmentInfo.MediaLocalLastAUTime = TNumericLimits<int64>::Max();
+	}
 	OutSegmentInfo.Timescale = MPDTimescale;
 	OutSegmentInfo.bMayBeMissing = SegmentNum + 1 >= MaxSegmentsInPeriod;
 	OutSegmentInfo.bIsLastInPeriod = OutSegmentInfo.bMayBeMissing && InSearchOptions.bHasFollowingPeriod;
 	OutSegmentInfo.bFrameAccuracyRequired = InSearchOptions.bFrameAccurateSearch;
 	OutSegmentInfo.ATO = ATO;
+
+	// Look at the next n segment numbers for CMCD `nro` construction
+	if (!OutSegmentInfo.bIsLastInPeriod && InPlayerSessionServices->GetCMCDHandler()->IsEnabled())
+	{
+		for(uint32 jj=SegmentNum+1; jj<MaxSegmentsInPeriod; ++jj)
+		{
+			auto& nxt = OutSegmentInfo.NextMediaCMCDNumberTimes.Emplace_GetRef();
+			nxt.Number = StartNumber + jj;
+			nxt.Time = PTO + EPTdelta + jj * (int64)SegmentDuration;
+			if (OutSegmentInfo.NextMediaCMCDNumberTimes.Num() >= MAX_NEXT_SEGMENTS_FOR_CMCD)
+			{
+				break;
+			}
+		}
+	}
+
 	CollectInbandEventStreams(InPlayerSessionServices, OutSegmentInfo);
 	SetupProducerReferenceTimeInfo(InPlayerSessionServices, OutSegmentInfo);
 	if (!PrepareDownloadURLs(InPlayerSessionServices, OutSegmentInfo, SegmentTemplate))
@@ -3391,9 +3452,11 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	int64 CurrentN = Selements[0].HaveN ? Selements[0].N : StartNumber;
 	int32 CurrentR = Selements[0].HaveR ? Selements[0].R : 0;
 	int64 CurrentD = Selements[0].D;
+	int32 nIndex = 0;
 	bool bIsCurrentlyAGap = false;
 
 	bool bFound = false;
+	bool bFirstContentMissing = false;
 	// Search for the segment. It is possible that already the first segment has a larger T value than we are searching for.
 	if (CurrentT > MediaLocalSearchTime)
 	{
@@ -3408,13 +3471,14 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Representation \"%s\" <SegmentTimeline> starts with %.3f seconds of missing content that will be skipped over and might lead to playback issues."), *MPDRepresentation->GetID(), MissingContentDuration));
 		}
 		bFound = true;
+		bFirstContentMissing = true;
 	}
 	else
 	{
 		int64 PreviousD = CurrentD;
 		int64 PreviousN = CurrentN - 1;			// start with -1 so we can test if the current N is the previous+1 !
 		int64 PreviousT = CurrentT - CurrentD;	// same for T
-		for(int32 nIndex=0; !bFound && nIndex<Selements.Num(); ++nIndex)
+		for(nIndex=0; nIndex<Selements.Num(); ++nIndex)
 		{
 			if (!Selements[nIndex].HaveD)
 			{
@@ -3626,8 +3690,14 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 					--CurrentN;
 					CurrentD = PreviousD;
 					CurrentT = PreviousT;
+					CurrentR = 0;
 					bFound = true;
 				}
+			}
+
+			if (bFound)
+			{
+				break;
 			}
 		}
 	}
@@ -3652,6 +3722,52 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Representation \"%s\" <SegmentTimeline> gap encountered for needed 't' value of %lld. Replacing with an empty filler segment."), *MPDRepresentation->GetID(), (long long int)CurrentT));
 		}
 		OutSegmentInfo.ATO = ATO;
+
+		// Look at the next n segment numbers for CMCD `nro` construction
+		if (!bFirstContentMissing && !OutSegmentInfo.bIsLastInPeriod && InPlayerSessionServices->GetCMCDHandler()->IsEnabled())
+		{
+			bool bAllDone = false;
+			while(!bAllDone)
+			{
+				while(--CurrentR >= 0)
+				{
+					CurrentT += CurrentD;
+					++CurrentN;
+					if (CurrentT >= MediaLocalEndTime)
+					{
+						bAllDone = true;
+						break;
+					}
+					auto& nxt = OutSegmentInfo.NextMediaCMCDNumberTimes.Emplace_GetRef();
+					nxt.Number = CurrentN;
+					nxt.Time = CurrentT;
+					if (OutSegmentInfo.NextMediaCMCDNumberTimes.Num() >= MAX_NEXT_SEGMENTS_FOR_CMCD)
+					{
+						bAllDone = true;
+						break;
+					}
+				}
+				if (bAllDone)
+				{
+					break;
+				}
+
+				if (++nIndex >= Selements.Num())
+				{
+					bAllDone = true;
+					break;
+				}
+				CurrentD = Selements[nIndex].D;
+				CurrentN = Selements[nIndex].HaveN ? Selements[nIndex].N - 1 : CurrentN;		// -1 since n is incremented right at the start of the loop above
+				CurrentR = (Selements[nIndex].HaveR ? Selements[nIndex].R : 0) + 1;				// +1 due to the predecrement at the start of the loop
+				CurrentT = Selements[nIndex].HaveT ? Selements[nIndex].T - CurrentD : CurrentT;	// subtract one d from the new time as it is added at the start of the loop
+				if (CurrentD == 0)
+				{
+					break;
+				}
+			}
+		}
+
 		CollectInbandEventStreams(InPlayerSessionServices, OutSegmentInfo);
 		SetupProducerReferenceTimeInfo(InPlayerSessionServices, OutSegmentInfo);
 		if (!PrepareDownloadURLs(InPlayerSessionServices, OutSegmentInfo, SegmentTemplate))
@@ -3886,7 +4002,7 @@ void FManifestDASHInternal::FRepresentation::SegmentIndexDownloadComplete(TShare
 			if (LoadRequest->NumRemainingInChain)
 			{
 				TSharedPtrTS<FMPDLoadRequestDASH> NextChainedReq = MakeSharedTS<FMPDLoadRequestDASH>();
-				NextChainedReq->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
+				NextChainedReq->LoadType = FMPDLoadRequestDASH::ELoadType::InitSegment;
 				NextChainedReq->Url = LoadRequest->Url;
 				NextChainedReq->Range = LoadRequest->Range2;
 				NextChainedReq->Headers = LoadRequest->Headers;
