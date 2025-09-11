@@ -27,7 +27,9 @@
 #include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
+#include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
@@ -407,11 +409,22 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	{
 		CreatePrimitiveDescriptors(Context, InBinding);
 
+		TArray<FSoftObjectPath> PathsToLoad;
+		PathsToLoad.Reserve(PrimitiveDescriptors.Num());
+
 		for (const FPCGProceduralISMComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("Request '%s' to load."), *PrimitiveDescriptor.StaticMesh.ToString());
+			if (!PrimitiveDescriptor.StaticMesh.IsNull())
+			{
+				UE_LOG(LogPCG, Verbose, TEXT("Request '%s' to load."), *PrimitiveDescriptor.StaticMesh.ToString());
+				PathsToLoad.Add(PrimitiveDescriptor.StaticMesh.ToSoftObjectPath());
+			}
+		}
 
-			PrimitiveDescriptor.StaticMesh.LoadAsync({});
+		if (!PathsToLoad.IsEmpty())
+		{
+			ensure(!LoadHandle);
+			LoadHandle = UAssetManager::Get().GetStreamableManager().RequestAsyncLoad(MoveTemp(PathsToLoad));
 		}
 
 		bPrimitiveDescriptorsCreated = true;
@@ -500,6 +513,7 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	NumPrimitivesSetup = 0;
 	bRegisteredPrimitives = false;
 	bStaticMeshesLoaded = false;
+	LoadHandle.Reset();
 }
 
 void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding)
@@ -776,7 +790,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 	// Ensure SMs are compiled, required to prevent ensure when partially built SM is accessed later in FastGeo code.
 	for (const FPCGProceduralISMComponentDescriptor& Desc : PrimitiveDescriptors)
 	{
-		if (Desc.StaticMesh->IsCompiling())
+		if (ensure(Desc.StaticMesh.IsValid()) && Desc.StaticMesh->IsCompiling())
 		{
 			return false;
 		}
