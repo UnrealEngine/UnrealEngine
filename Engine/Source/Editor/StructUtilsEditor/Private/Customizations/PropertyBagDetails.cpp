@@ -1762,14 +1762,17 @@ FPropertyBagInstanceDataDetails::EPropertyOverrideState FPropertyBagInstanceData
 {
 	if (!ChildPropertyHandle)
 	{
-		return EPropertyOverrideState::Undetermined;;
+		return EPropertyOverrideState::Undetermined;
+	}
+
+	const FProperty* Property = ChildPropertyHandle->GetProperty();
+	if (!Property)
+	{
+		return EPropertyOverrideState::Undetermined;
 	}
 
 	int32 NumValues = 0;
 	int32 NumOverrides = 0;
-
-	const FProperty* Property = ChildPropertyHandle->GetProperty();
-	check(Property);
 
 	EnumeratePropertyBags(BagStructProperty,
 		[Property, &NumValues, &NumOverrides]
