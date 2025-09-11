@@ -512,14 +512,28 @@ namespace UnrealBuildTool
 			{
 				if (Module.Rules.bPrecompile)
 				{
-					if (Module.GeneratedCodeDirectory != null && DirectoryReference.Exists(Module.GeneratedCodeDirectory))
+					DirectoryItem? GeneratedCodeDirectory = null;
+					if (Module.GeneratedCodeDirectory != null)
 					{
-						foreach (FileReference GeneratedCodeFile in DirectoryReference.EnumerateFiles(Module.GeneratedCodeDirectory, "*", SearchOption.AllDirectories))
+						GeneratedCodeDirectory = DirectoryItem.GetItemByDirectoryReference(Module.GeneratedCodeDirectory);
+					}
+					if (GeneratedCodeDirectory != null && GeneratedCodeDirectory.Exists)
+					{
+						Queue<DirectoryItem> DirQueue = new();
+						DirQueue.Enqueue(GeneratedCodeDirectory);
+						while (DirQueue.TryDequeue(out DirectoryItem? dir))
 						{
-							// Exclude timestamp files, since they're always updated and cause collisions between builds
-							if (!GeneratedCodeFile.GetFileName().Equals("Timestamp", StringComparison.OrdinalIgnoreCase) && !GeneratedCodeFile.HasExtension(".cpp"))
+							foreach (FileItem GeneratedCodeFile in dir.EnumerateFiles())
 							{
-								BuildProducts.Add(GeneratedCodeFile, BuildProductType.BuildResource);
+								// Exclude timestamp files, since they're always updated and cause collisions between builds
+								if (!GeneratedCodeFile.Name.Equals("Timestamp", StringComparison.OrdinalIgnoreCase) && !GeneratedCodeFile.HasExtension(".cpp"))
+								{
+									BuildProducts.Add(GeneratedCodeFile.Location, BuildProductType.BuildResource);
+								}
+							}
+							foreach (DirectoryItem subdir in dir.EnumerateDirectories())
+							{
+								DirQueue.Enqueue(subdir);
 							}
 						}
 					}
