@@ -127,8 +127,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			{
 				foreach (JsonLogEvent line in stepEvent.Lines)
 				{
-					JsonDocument document = JsonDocument.Parse(line.Data);
-
+					using JsonDocument document = JsonDocument.Parse(line.Data);
 					JsonElement properties;
 					if (document.RootElement.TryGetProperty("properties", out properties) && properties.ValueKind == JsonValueKind.Object)
 					{
