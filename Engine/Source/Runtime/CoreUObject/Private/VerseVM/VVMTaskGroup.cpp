@@ -36,8 +36,15 @@ int64 VTaskGroup::GetNumActive()
 	return ActiveTasks.Num();
 }
 
-void VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
+bool VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
 {
+	// Only root-level tasks are needed in the task group.
+	// Child tasks can be found by walking the task graph.
+	if (Task.Parent != nullptr)
+	{
+		return false;
+	}
+
 	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
@@ -45,10 +52,19 @@ void VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
 
 	// If Emplace found this VTask existing in the set already, something is wrong.
 	V_DIE_IF(Result.Get<1>());
+
+	return true;
 }
 
-void VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
+bool VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
 {
+	// Only root-level tasks are needed in the task group.
+	// Child tasks can be found by walking the task graph.
+	if (Task.Parent != nullptr)
+	{
+		return false;
+	}
+
 	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
@@ -59,6 +75,8 @@ void VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
 		V_DIE_IF(Result.Get<1>());
 	});
 	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+
+	return true;
 }
 
 bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
