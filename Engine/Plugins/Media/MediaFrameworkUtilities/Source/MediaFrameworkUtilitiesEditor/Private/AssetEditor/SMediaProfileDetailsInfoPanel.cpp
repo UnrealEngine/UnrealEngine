@@ -323,24 +323,31 @@ FText SMediaObjectInfoPanel::GetCaptureMethodText() const
 		return FText::GetEmpty();
 	}
 
-	bool bHasViewportCaptures = CaptureSettings->ViewportCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info)
+	const bool bHasCurrentViewportCapture = CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
+	const bool bHasViewportCaptures = CaptureSettings->ViewportCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info)
 	{
 		return Info.MediaOutput == MediaOutput;
 	});
 
-	bool bHasRenderTargetCaptures = CaptureSettings->RenderTargetCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& Info)
+	const bool bHasRenderTargetCaptures = CaptureSettings->RenderTargetCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& Info)
 	{
 		return Info.MediaOutput == MediaOutput;
 	});
 
-	if (bHasViewportCaptures && bHasRenderTargetCaptures)
+	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
+	if (bHasMultipleValues)
 	{
 		return LOCTEXT("MultipleCapturesValue", "Multiple Captures");
 	}
 
+	if (bHasCurrentViewportCapture)
+	{
+		return LOCTEXT("CurrentViewportCaptureValue", "Current Viewport");	
+	}
+
 	if (bHasViewportCaptures)
 	{
-		return LOCTEXT("ViewportCaptureValue", "Viewport");
+		return LOCTEXT("ViewportCaptureValue", "Media Viewport");
 	}
 
 	if (bHasRenderTargetCaptures)
@@ -360,6 +367,7 @@ FText SMediaObjectInfoPanel::GetCaptureObjectLabelText() const
 		return FText::GetEmpty();
 	}
 
+	const bool bHasCurrentViewportCapture = CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
 	bool bHasViewportCaptures = CaptureSettings->ViewportCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info)
 	{
 		return Info.MediaOutput == MediaOutput;
@@ -370,9 +378,15 @@ FText SMediaObjectInfoPanel::GetCaptureObjectLabelText() const
 		return Info.MediaOutput == MediaOutput;
 	});
 
-	if (bHasViewportCaptures && bHasRenderTargetCaptures)
+	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
+	if (bHasMultipleValues)
 	{
 		return LOCTEXT("MultipleCaptureObjectsLabel", "Multiple Objects:");
+	}
+
+	if (bHasCurrentViewportCapture)
+	{
+		return FText::GetEmpty();
 	}
 
 	if (bHasViewportCaptures)
@@ -396,6 +410,8 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 	{
 		return FText::GetEmpty();
 	}
+
+	const bool bHasCurrentViewportCapture = CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
 
 	bool bHasViewportCaptures = false;
 	FText CamerasText;
@@ -449,7 +465,8 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 		}
 	}
 
-	if (bHasViewportCaptures && bHasRenderTargetCaptures)
+	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
+	if (bHasMultipleValues)
 	{
 		return FText::GetEmpty();
 	}
@@ -499,6 +516,21 @@ FText SMediaObjectInfoPanel::GetCaptureColorConversionText() const
 	}
 
 	FText ColorConversionText;
+	if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+	{
+		if (ColorConversionText.IsEmpty())
+		{
+			ColorConversionText = FText::FromString(CaptureSettings->CurrentViewportMediaOutput.CaptureOptions.GetColorConversionSettingsString());
+		}
+		else
+		{
+			ColorConversionText = FText::Format(
+				LOCTEXT("AppendColorConversionFormat", "{0}, {1}"),
+				ColorConversionText,
+				FText::FromString(CaptureSettings->CurrentViewportMediaOutput.CaptureOptions.GetColorConversionSettingsString()));
+		}
+	}
+	
 	for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info : CaptureSettings->ViewportCaptures)
 	{
 		if (Info.MediaOutput != MediaOutput)

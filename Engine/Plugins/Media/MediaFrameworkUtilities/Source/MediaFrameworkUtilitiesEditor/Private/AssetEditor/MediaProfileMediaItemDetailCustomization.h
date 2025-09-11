@@ -377,6 +377,7 @@ private:
 	void OnCaptureSettingsObjectChanged();
 
 	void OnCaptureMethodChanged();
+	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 	
 private:
 	/**
