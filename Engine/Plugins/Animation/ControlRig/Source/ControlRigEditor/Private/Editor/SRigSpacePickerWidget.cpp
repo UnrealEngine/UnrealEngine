@@ -22,6 +22,7 @@
 #include "RigVMBlueprintGeneratedClass.h"
 #include "SActionButton.h"
 #include "SPositiveActionButton.h"
+#include "SControlRigDismissDependencyDialog.h"
 
 #define LOCTEXT_NAMESPACE "SRigSpacePickerWidget"
 
@@ -787,7 +788,10 @@ void SRigSpacePickerWidget::HandleClickTreeItemInAddMenu(TSharedPtr<FRigTreeElem
 				for(const FRigElementKey& ControlKey : ControlKeys)
 				{
 					FString FailureReason;
-					const FEmptyRigDependenciesProvider DependencyProvider;
+					FRigDependenciesProviderForControlRig DependencyProvider(Cast<UControlRig>(StrongHierarchy->GetOuter()));
+					DependencyProvider.SetInteractiveDialogEnabled(true);
+					FControlRigDismissDependencyDialogGuard DependencyDialogGuard(StrongHierarchy);
+					
 					if (!StrongHierarchy->CanSwitchToParent(ControlKey, Key, DependencyProvider, &FailureReason))
 					{
 						// notification

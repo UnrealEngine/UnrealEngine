@@ -6,6 +6,7 @@
 #include "ScopedTransaction.h"
 #include "Editor/SRigSpacePickerWidget.h"
 #include "Rigs/RigHierarchyController.h"
+#include "SControlRigDismissDependencyDialog.h"
 
 #define LOCTEXT_NAMESPACE "SFloatingSpacePicker"
 
@@ -60,8 +61,11 @@ void SFloatingSpacePicker_AssetEditor::OnActiveSpaceChanged(
 	{
 		constexpr bool bInitial = false, bAffectChildren = true;
 		const FTransform Transform = InHierarchy->GetGlobalTransform(InControlKey);
+		FRigDependenciesProviderForControlRig DependenciesProvider(RuntimeRig);
+		DependenciesProvider.SetInteractiveDialogEnabled(true);
+		FControlRigDismissDependencyDialogGuard DependencyDialogGuard(InHierarchy);
+
 		FString OutFailureReason;
-		const FEmptyRigDependenciesProvider DependenciesProvider;
 		if (InHierarchy->SwitchToParent(InControlKey, InSpaceKey, bInitial, bAffectChildren, DependenciesProvider, &OutFailureReason))
 		{
 			InHierarchy->SetGlobalTransform(InControlKey, Transform);
