@@ -102,7 +102,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::C
 	const FPCGKernelPin InputKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->ComputeKernelPinDataDesc(InputKernelPin);
 
-	if (!ensure(InputDesc) || InputDesc->DataDescs.IsEmpty())
+	if (!ensure(InputDesc))
 	{
 		return nullptr;
 	}
@@ -159,6 +159,22 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::C
 		else
 		{
 			OutDataDesc->DataDescs.Add(MoveTemp(CountDataDesc));
+		}
+	}
+	else
+	{
+		// Attribute not present on input data. We can't create a zero sized buffer on the GPU, so create a null output.
+		if (bOutputRawBuffer)
+		{
+			// Null output: One pair (string key 0 (invalid), value count 0).
+			OutDataDesc->DataDescs.Emplace(FPCGDataTypeInfoRawBuffer::AsId(), 2);
+		}
+		else
+		{
+			// Null output: One entry: string key 0, value count 0.
+			FPCGDataDesc CountDataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Param, 1);
+			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
+			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
 		}
 	}
 

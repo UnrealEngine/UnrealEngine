@@ -15,6 +15,7 @@ class UPCGStaticMeshSpawnerSettings;
 class UPCGSettings;
 class UPCGStaticMeshSpawnerKernel;
 struct FPCGContext;
+struct FStreamableHandle;
 
 namespace PCGStaticMeshSpawnerDataInterface
 {
@@ -108,6 +109,9 @@ public:
 
 	/** Number of primitives created during primitive setup. */
 	int32 NumPrimitivesSetup = 0;
+
+	/** Keeps loaded objects alive. */
+	TSharedPtr<FStreamableHandle> LoadHandle;
 };
 
 class FPCGStaticMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy
