@@ -80,7 +80,7 @@ class Platform(object):
             # and C-style comments. So we'll try and conform it
             ret = ""
             for line in inp:
-                if m := re.match(r'^(.*[^"])//', line):
+                if m := re.match(r'^(.*[^:"])//', line):
                     line = m.group(1)
                 line = line.strip()
                 if not line:

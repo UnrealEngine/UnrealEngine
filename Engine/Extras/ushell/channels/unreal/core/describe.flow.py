@@ -22,24 +22,24 @@ if bundle := fzf.bundle(platform="darwin-arm64"):
 
 #-------------------------------------------------------------------------------
 ripgrep = flow.describe.Tool()
-ripgrep.version("14.1.0")
+ripgrep.version("14.1.1")
 ripgrep.source("https://github.com/BurntSushi/ripgrep/releases/latest", r"ripgrep-(\d+\.\d+\.\d+)-x86_64")
 if bundle := ripgrep.bundle(platform="win32"):
     bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-pc-windows-msvc.zip")
     bundle.bin("rg.exe")
-    bundle.sha1("ba7820c05aeb49050d9242a109e422585c3fc767")
+    bundle.sha1("b4ffb31dd4ffff1cfbbd5f7efaeccc88d2ed4162")
 if bundle := ripgrep.bundle(platform="linux"):
     bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-unknown-linux-musl.tar.gz")
     bundle.bin("rg")
-    bundle.sha1("8267841999fa96f5a5a375ed518a24bebef6ca4c")
+    bundle.sha1("4fac9ca4ab5b22c9bb3ba5984c12d79de86de6b4")
 if bundle := ripgrep.bundle(platform="darwin-amd64"):
     bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-apple-darwin.tar.gz")
     bundle.bin("rg")
-    bundle.sha1("0d98d699f08c4eed18f4379734d4e1d973f59cde")
+    bundle.sha1("81fb373949dc25ddd2486f63b0701900f9f1fc12")
 if bundle := ripgrep.bundle(platform="darwin-arm64"):
     bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-aarch64-apple-darwin.tar.gz")
     bundle.bin("rg")
-    bundle.sha1("59d0d543a7e25831b29ebe2943da366d4c005d26")
+    bundle.sha1("32f8675774041138541db0588fc828137b79b05c")
 
 
 
