@@ -23,11 +23,13 @@
 #include "ScopedTransaction.h"
 #include "ISequencer.h"
 #include "ConstraintsManager.h"
+#include "ControlRigGizmoActor.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "FrameNumberDetailsCustomization.h"
 #include "SActionButton.h"
 #include "SAssetDropTarget.h"
+#include "SControlRigDismissDependencyDialog.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "Sequencer/EditModeAnimationUtil.h"
 #include "Transform/TransformConstraint.h"
@@ -272,6 +274,17 @@ namespace UE::Private
 		{
 			if (Child != InParent.Object)
 			{
+				// enable the dependency dialog when creating a constraint
+				// for children that are control rig controls.
+				TSharedPtr<FControlRigDismissDependencyDialogGuard> DependencyDialogGuard;
+				if (AControlRigShapeActor* ChildActor = Cast<AControlRigShapeActor>(Child))
+				{
+					if (UControlRig* ControlRig = ChildActor->ControlRig.Get())
+					{
+						DependencyDialogGuard = MakeShared<FControlRigDismissDependencyDialogGuard>(ControlRig->GetHierarchy());
+					}
+				}
+				
 				FScopedTransaction Transaction(LOCTEXT("CreateConstraintKey", "Create Constraint Key"));
 				UTickableTransformConstraint* Constraint =
 					UE::TransformConstraintUtil::CreateAndAddFromObjects(World, Parent, InParent.Socket, Child, NAME_None, InConstraintType, true, bUseDefault);

@@ -5,6 +5,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "RigHierarchyDefines.h"
 #include "RigDependencyRecords.h"
 #include "Units/RigUnitContext.h"
 
@@ -25,6 +26,13 @@ struct IRigDependenciesProvider
 	virtual const TRigHierarchyDependencyMap& GetReverseRigHierarchyDependencies() const = 0;
 	virtual void InvalidateCache() = 0;
 	virtual uint32 GetHash() const = 0;
+
+	bool IsInteractiveDialogEnabled() const { return bInteractiveDialogEnabled; } 
+	void SetInteractiveDialogEnabled(bool InEnabled) { bInteractiveDialogEnabled = InEnabled; }
+
+private:
+
+	bool bInteractiveDialogEnabled = false;
 };
 
 /**
@@ -78,6 +86,8 @@ protected:
 
 struct FRigDependenciesProviderForControlRig : public FRigDependenciesProviderForVM
 {
+public:
+	
 	FRigDependenciesProviderForControlRig() = default;
 	UE_API FRigDependenciesProviderForControlRig(UControlRig* InControlRig, const FName& InEventName = NAME_None, bool InFollowVariables = false);
 	virtual ~FRigDependenciesProviderForControlRig() override = default;

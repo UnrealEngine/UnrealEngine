@@ -58,6 +58,8 @@ static TAutoConsoleVariable<int32> CVarControlRigHierarchyTracePrecision(TEXT("C
 static TAutoConsoleVariable<int32> CVarControlRigHierarchyTraceOnSpawn(TEXT("ControlRig.Hierarchy.TraceOnSpawn"), 0, TEXT("sets the number of frames to trace when a new hierarchy is spawned"));
 TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableRotationOrder(TEXT("ControlRig.Hierarchy.EnableRotationOrder"), true, TEXT("enables the rotation order for controls"));
 TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableModules(TEXT("ControlRig.Hierarchy.Modules"), true, TEXT("enables the modular rigging functionality"));
+static TAutoConsoleVariable<bool> CVarControlRigHierarchyTreatAvailableSpaceSafe(TEXT("ControlRig.Hierarchy.TreatAvailableSpacesAsSafeForSpaceSwitching"), true, TEXT("Controls will be able to space switch to the list of available spaces, even if the space switch would cause a cycle."));
+static TAutoConsoleVariable<bool> CVarControlRigHierarchyAllowToIgnoreCycles(TEXT("ControlRig.Hierarchy.AllowToIgnoreCycles"), true, TEXT("With this option turned on users can ignore cycles by clicking ignore in a modal dialog during the user interaction."));
 static int32 sRigHierarchyLastTrace = INDEX_NONE;
 
 // A console command to trace a single frame / single execution for a control rig anim node / control rig component
@@ -3893,11 +3895,12 @@ bool URigHierarchy::SetParentWeightArray(FRigBaseElement* InChild,  const TArray
 	return false;
 }
 
-bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InParent, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
+bool URigHierarchy::CanCauseCycle(FRigElementKey InChild, FRigElementKey InParent, const IRigDependenciesProvider& InDependencyProvider,
+	FString* OutFailureReason) const
 {
 	InParent = PreprocessParentElementKeyForSpaceSwitching(InChild, InParent);
 
-	FRigBaseElement* Child = Find(InChild);
+	const FRigBaseElement* Child = Find(InChild);
 	if(Child == nullptr)
 	{
 		if(OutFailureReason)
@@ -3907,11 +3910,134 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 		return false;
 	}
 
-	FRigBaseElement* Parent = Find(InParent);
+	const FRigBaseElement* Parent = Find(InParent);
 	if(Parent == nullptr)
 	{
 		// if we don't specify anything and the element is parented directly to the world,
-		// perfomring this switch means unparenting it from world (since there is no default parent)
+		// performing this switch means unparenting it from world (since there is no default parent)
+		if(!InParent.IsValid() && GetFirstParent(InChild) == GetWorldSpaceReferenceKey())
+		{
+			return false;
+		}
+		
+		if(OutFailureReason)
+		{
+			OutFailureReason->Appendf(TEXT("Parent Element %s cannot be found."), *InParent.ToString());
+		}
+		return false;
+	}
+
+	const FRigTransformElement* TransformChild = Cast<FRigTransformElement>(Child);
+	if(TransformChild == nullptr)
+	{
+		if(OutFailureReason)
+		{
+			OutFailureReason->Appendf(TEXT("Child Element %s is not a transform element."), *InChild.ToString());
+		}
+		return false;
+	}
+
+	const FRigTransformElement* TransformParent = Cast<FRigTransformElement>(Parent);
+	if(TransformParent == nullptr)
+	{
+		if(OutFailureReason)
+		{
+			OutFailureReason->Appendf(TEXT("Parent Element %s is not a transform element"), *InParent.ToString());
+		}
+		return false;
+	}
+
+	return CanCauseCycle(TransformChild, TransformParent, InDependencyProvider, OutFailureReason);
+}
+
+bool URigHierarchy::CanCauseCycle(const FRigTransformElement* InChild, const FRigTransformElement* InParent,
+	const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason) const
+{
+	if (!InChild || !InParent)
+	{
+		return false;
+	}
+	
+	// see if this is already parented to the target parent
+	if(GetParents(InChild).Contains(InParent))
+	{
+		return false;
+	}
+
+	FRigHierarchyDependencyChain DependencyChain;
+	if(IsParentedTo(const_cast<FRigTransformElement*>(InParent), const_cast<FRigTransformElement*>(InChild), InDependencyProvider, &DependencyChain))
+	{
+#if WITH_EDITOR
+		if (!DependencyChain.IsEmpty() && InDependencyProvider.IsInteractiveDialogEnabled() && DismissDependencyDelegate.IsBound())
+		{
+			// for dependencies which are not just pure elements - we should ask the user to potentially dismiss it 
+			if (DependencyChain.ContainsByPredicate([](const TPair<FRigHierarchyRecord,FRigHierarchyRecord>& Dependency) -> bool
+			{
+				return !Dependency.Key.IsElement(); 
+			}))
+			{
+				if (CVarControlRigHierarchyTreatAvailableSpaceSafe.GetValueOnAnyThread())
+				{
+					// if this is a defined space for something - allow it even if there's a cycle.
+					// we assume that spaces defined by riggers are safe to use.
+					if (const FRigControlElement* Control = Cast<FRigControlElement>(InParent))
+					{
+						if (Control->Settings.Customization.AvailableSpaces.ContainsByPredicate([InChild](const FRigElementKeyWithLabel& Space) -> bool
+						{
+							return Space.Key == InChild->GetKey();
+						}))
+						{
+							return false;
+						}
+					}
+				}			
+				if (CVarControlRigHierarchyAllowToIgnoreCycles.GetValueOnAnyThread() && IsInGameThread())
+				{
+					// if the user decides to dismiss this dependency - we'll ignore the cycle and will still allow the action.
+					if (DismissDependencyDelegate.Execute(this, InChild->GetKey(), InParent->GetKey(), DependencyChain))
+					{
+						return false;
+					}
+				}
+			}
+		}
+
+		if(OutFailureReason)
+		{
+			if (DependencyChain.IsEmpty())
+			{
+				OutFailureReason->Appendf(TEXT("Relating '%s' to '%s' would cause a cycle."), *InChild->GetKey().ToString(), *InParent->GetKey().ToString());
+			}
+			else
+			{
+				const FString Message = GetMessageFromDependencyChain(DependencyChain);
+				OutFailureReason->Appendf(TEXT("Relating '%s' to '%s' would cause a cycle.\n\n%s"), *InChild->GetKey().ToString(), *InParent->GetKey().ToString(), *Message);
+			}
+		}
+#endif
+		return true;
+	}
+
+	return false;
+}
+
+bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InParent, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason) const
+{
+	const FRigBaseElement* Child = Find(InChild);
+	if(Child == nullptr)
+	{
+		if(OutFailureReason)
+		{
+			OutFailureReason->Appendf(TEXT("Child Element %s cannot be found."), *InChild.ToString());
+		}
+		return false;
+	}
+
+	const FRigBaseElement* Parent = Find(InParent);
+	if(Parent == nullptr)
+	{
+		// if we don't specify anything and the element is parented directly to the world,
+		// performing this switch means unparenting it from world (since there is no default parent)
 		if(!InParent.IsValid() && GetFirstParent(InChild) == GetWorldSpaceReferenceKey())
 		{
 			return true;
@@ -3924,12 +4050,6 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 		return false;
 	}
 
-	// see if this is already parented to the target parent
-	if(GetFirstParent(Child) == Parent)
-	{
-		return true;
-	}
-
 	const FRigMultiParentElement* MultiParentChild = Cast<FRigMultiParentElement>(Child);
 	if(MultiParentChild == nullptr)
 	{
@@ -3939,7 +4059,7 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 		}
 	}
 
-	const FRigTransformElement* TransformParent = Cast<FRigMultiParentElement>(Parent);
+	const FRigTransformElement* TransformParent = Cast<FRigTransformElement>(Parent);
 	if(TransformParent == nullptr)
 	{
 		if(OutFailureReason)
@@ -3948,138 +4068,7 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 		}
 	}
 
-	TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>> DependencyChain;
-	if(IsParentedTo(Parent, Child, InDependencyProvider, &DependencyChain))
-	{
-#if WITH_EDITOR
-		
-		if(OutFailureReason)
-		{
-			if (DependencyChain.IsEmpty())
-			{
-				OutFailureReason->Appendf(TEXT("Cannot switch '%s' to '%s' - would cause a cycle."), *InChild.ToString(), *InParent.ToString());
-			}
-			else
-			{
-				TArray<FString> Messages;
-
-				for (const TPair<FRigHierarchyRecord,FRigHierarchyRecord>& DependencyPair : DependencyChain)
-				{
-					auto GetLabelForRecord = [this](const FRigHierarchyRecord& InRecord) -> FString
-					{
-						FString Label;
-							
-						switch (InRecord.Type)
-						{
-							case FRigHierarchyRecord::EType_RigElement:
-							case FRigHierarchyRecord::EType_Metadata:
-							{
-								Label = GetKey(InRecord.Index).ToString();
-								if (InRecord.IsMetadata())
-								{
-									Label += FString::Printf(TEXT(" Metadata(%s)"), *InRecord.Name.ToString());
-								}
-								return Label;
-							}
-							case FRigHierarchyRecord::EType_Variable:
-							case FRigHierarchyRecord::EType_Instruction:
-							{
-								if (InRecord.IsVariable())
-								{
-									Label = TEXT("Variable");
-								}
-								else
-								{
-									Label = TEXT("Node");
-								}
-
-								UControlRig* ControlRig = Cast<UControlRig>(GetOuter());
-								if (!ControlRig)
-								{
-									break;
-								}
-
-								UModularRig* ModularRig = Cast<UModularRig>(ControlRig);
-
-								const URigVM* VM = nullptr;
-								if (InRecord.Name.IsNone() || !ModularRig)
-								{
-									VM = ControlRig->GetVM();
-								}
-								else
-								{
-									const FRigModuleInstance* RigModule = ModularRig->FindModule(InRecord.Name);
-									if (!RigModule)
-									{
-										break;
-									}
-									UControlRig* ModuleRig = RigModule->GetRig();
-									if (!ModuleRig)
-									{
-										break;
-									}
-									VM = ModuleRig->GetVM();
-								}
-
-								check(VM);
-
-								if (InRecord.IsVariable())
-								{
-									const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
-									if (ExternalVariableDefs.IsValidIndex(InRecord.Index))
-									{
-										Label += FString::Printf(TEXT("(%s)"), *ExternalVariableDefs[InRecord.Index].Name.ToString());
-									}
-								}
-								else
-								{
-									if (!VM->GetByteCode().GetInstructions().IsValidIndex(InRecord.Index))
-									{
-										break;
-									}
-		
-									const FRigVMInstruction Instruction = VM->GetByteCode().GetInstructions()[InRecord.Index];
-									if (Instruction.OpCode != ERigVMOpCode::Execute)
-									{
-										break;
-									}
-
-									URigVMNode* Node = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(InRecord.Index));
-									if (Node == nullptr)
-									{
-										break;
-									}
-
-									Label += FString::Printf(TEXT("(%s)"), *Node->GetPathName());
-								}
-
-								break;
-							}
-							default:
-							{
-								Label = TEXT("Unknown");
-								break;
-							}
-						}
-
-						return Label;
-					};
-
-					const FString TargetLabel = GetLabelForRecord(DependencyPair.Value);
-					const FString SourceLabel = GetLabelForRecord(DependencyPair.Key);
-					Messages.Add(FString::Printf(TEXT("'%s' depends on '%s'."), *TargetLabel, *SourceLabel));
-				}
-
-				const FString JoinedMessages = FString::Join(Messages, TEXT("\n"));
-				
-				OutFailureReason->Appendf(TEXT("Cannot switch '%s' to '%s' - would cause a cycle.\n\n%s"), *InChild.ToString(), *InParent.ToString(), *JoinedMessages);
-			}
-		}
-#endif
-		return false;
-	}
-
-	return true;
+	return !CanCauseCycle(MultiParentChild, TransformParent, InDependencyProvider, OutFailureReason);
 }
 
 bool URigHierarchy::SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial, bool bAffectChildren, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
@@ -6468,9 +6457,9 @@ FRigHierarchyKey URigHierarchy::GetPreviousHierarchyParent(const FRigHierarchyKe
 	return FRigHierarchyKey();
 }
 
-bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IRigDependenciesProvider& InDependencyProvider, TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>>* OutDependencyChain) const
+bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IRigDependenciesProvider& InDependencyProvider, FRigHierarchyDependencyChain* OutDependencyChain) const
 {
-	TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>> DependencyChain;
+	FRigHierarchyDependencyChain DependencyChain;
 
 	bool bActualTopology = false;
 	if (OutDependencyChain == nullptr)
@@ -6494,7 +6483,7 @@ bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InPa
 	return true;
 }
 
-bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const IRigDependenciesProvider& InDependencyProvider, bool bIsOnActualTopology, TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>>& OutDependencyChain) const
+bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const IRigDependenciesProvider& InDependencyProvider, bool bIsOnActualTopology, FRigHierarchyDependencyChain& OutDependencyChain) const
 {
 	if((InDependent == nullptr) || (InDependency == nullptr))
 	{
@@ -6602,7 +6591,7 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 			bool bIsOnActualTopology,
 			const TTuple<int32,int32>& CacheKey,
 			const FRigHierarchyRecord& InDependentRecord,
-			TArray<TPair<FRigHierarchyRecord,FRigHierarchyRecord>>& OutDependencyChain)
+			FRigHierarchyDependencyChain& OutDependencyChain)
 		{
 			const TRigHierarchyDependencyMap& DependencyMap = InDependencyProvider.GetRigHierarchyDependencies();
 			
@@ -6971,13 +6960,13 @@ void URigHierarchy::UpdateCachedChildren()
 }
 
 	
-FRigElementKey URigHierarchy::PreprocessParentElementKeyForSpaceSwitching(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey)
+FRigElementKey URigHierarchy::PreprocessParentElementKeyForSpaceSwitching(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey) const
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 	
 	if(InParentKey == GetWorldSpaceReferenceKey())
 	{
-		return GetOrAddWorldSpaceReference();
+		return const_cast<URigHierarchy*>(this)->GetOrAddWorldSpaceReference();
 	}
 	else if(InParentKey == GetDefaultParentKey())
 	{
@@ -8855,6 +8844,120 @@ void URigHierarchy::NotifyPostUndoSelectionChanges()
 	}
 
 	SelectedKeysBeforeUndo.Reset();
+}
+
+FString URigHierarchy::GetMessageFromDependencyChain(const FRigHierarchyDependencyChain& InDependencyChain) const
+{
+	TArray<FString> Messages;
+
+	for (const TPair<FRigHierarchyRecord,FRigHierarchyRecord>& DependencyPair : InDependencyChain)
+	{
+		auto GetLabelForRecord = [this](const FRigHierarchyRecord& InRecord) -> FString
+		{
+			FString Label;
+				
+			switch (InRecord.Type)
+			{
+				case FRigHierarchyRecord::EType_RigElement:
+				case FRigHierarchyRecord::EType_Metadata:
+				{
+					Label = GetKey(InRecord.Index).ToString();
+					if (InRecord.IsMetadata())
+					{
+						Label += FString::Printf(TEXT(" Metadata(%s)"), *InRecord.Name.ToString());
+					}
+					return Label;
+				}
+				case FRigHierarchyRecord::EType_Variable:
+				case FRigHierarchyRecord::EType_Instruction:
+				{
+					if (InRecord.IsVariable())
+					{
+						Label = TEXT("Variable");
+					}
+					else
+					{
+						Label = TEXT("Node");
+					}
+
+					UControlRig* ControlRig = Cast<UControlRig>(GetOuter());
+					if (!ControlRig)
+					{
+						break;
+					}
+
+					UModularRig* ModularRig = Cast<UModularRig>(ControlRig);
+
+					const URigVM* VM = nullptr;
+					if (InRecord.Name.IsNone() || !ModularRig)
+					{
+						VM = ControlRig->GetVM();
+					}
+					else
+					{
+						const FRigModuleInstance* RigModule = ModularRig->FindModule(InRecord.Name);
+						if (!RigModule)
+						{
+							break;
+						}
+						UControlRig* ModuleRig = RigModule->GetRig();
+						if (!ModuleRig)
+						{
+							break;
+						}
+						VM = ModuleRig->GetVM();
+					}
+
+					check(VM);
+
+					if (InRecord.IsVariable())
+					{
+						const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
+						if (ExternalVariableDefs.IsValidIndex(InRecord.Index))
+						{
+							Label += FString::Printf(TEXT("(%s)"), *ExternalVariableDefs[InRecord.Index].Name.ToString());
+						}
+					}
+					else
+					{
+						if (!VM->GetByteCode().GetInstructions().IsValidIndex(InRecord.Index))
+						{
+							break;
+						}
+
+						const FRigVMInstruction Instruction = VM->GetByteCode().GetInstructions()[InRecord.Index];
+						if (Instruction.OpCode != ERigVMOpCode::Execute)
+						{
+							break;
+						}
+
+						URigVMNode* Node = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(InRecord.Index));
+						if (Node == nullptr)
+						{
+							break;
+						}
+
+						Label += FString::Printf(TEXT("(Instruction %03d, %s)"), InRecord.Index, *Node->GetNodeTitle());
+					}
+
+					break;
+				}
+				default:
+				{
+					Label = TEXT("Unknown");
+					break;
+				}
+			}
+
+			return Label;
+		};
+
+		const FString TargetLabel = GetLabelForRecord(DependencyPair.Value);
+		const FString SourceLabel = GetLabelForRecord(DependencyPair.Key);
+		Messages.Add(FString::Printf(TEXT("'%s' depends on '%s'."), *TargetLabel, *SourceLabel));
+	}
+
+	return FString::Join(Messages, TEXT("\n"));
 }
 #endif
 

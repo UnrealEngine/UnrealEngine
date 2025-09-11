@@ -112,6 +112,7 @@ struct FRigHierarchyRecord
 
 typedef TMap<FRigHierarchyRecord, TSet<FRigHierarchyRecord>> TRigHierarchyDependencyMap;
 typedef TPair<FRigHierarchyRecord, TSet<FRigHierarchyRecord>> TRigHierarchyDependencyMapPair;
+typedef TArray<TPair<FRigHierarchyRecord, FRigHierarchyRecord>> FRigHierarchyDependencyChain;
 
 inline uint32 GetTypeHash(const FRigHierarchyRecord& InRecord)
 {
