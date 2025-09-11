@@ -76,6 +76,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Extra Output Attributes", meta = (PCG_Overridable, EditCondition = "bOutputExtremityNeighborIndexAttribute"))
 	FName ExtremityNeighborIndexAttributeName = TEXT("ExtremityNeighborIndex");
 
+	/** Do not post node errors when the grammar does not fit the segment. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
+	bool bSilenceGrammarDoesNotFitErrors = false;
 };
 
 class PCGSubdivideSegmentHelpers;

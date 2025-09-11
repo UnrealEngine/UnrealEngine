@@ -67,9 +67,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Extra Output Attributes", meta = (PCG_Overridable, EditCondition = "bOutputExtremityAttributes", EditConditionHides))
 	FName IsFinalAttributeName = TEXT("IsFinal");
 
+	/** Do not post node errors when the grammar does not fit the spline. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
+	bool bSilenceGrammarDoesNotFitErrors = false;
+
 	/** Maximum acceptable distance tolerance between placed modules (overlap or gap) - a smaller number is more precise. Affects performance if the number is very small. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable, ClampMin="0.000001"))
-	double ModulePlacementTolerance = 0.01; 
+	double ModulePlacementTolerance = 0.01;
 };
 
 class FPCGSubdivideSplineElement : public FPCGSubdivisionBaseElement

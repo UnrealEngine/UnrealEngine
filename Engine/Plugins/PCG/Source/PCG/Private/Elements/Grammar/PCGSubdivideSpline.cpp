@@ -19,6 +19,7 @@ namespace PCGSubdivideSplineHelpers
 	struct FParameters
 	{
 		FPCGContext* Context = nullptr;
+		const UPCGSubdivideSplineSettings* Settings = nullptr;
 
 		PCGSubdivisionBase::FModuleInfoMap ModulesInfo;
 		TMap<FString, PCGGrammar::FTokenizedGrammar> CachedModules;
@@ -110,6 +111,11 @@ namespace PCGSubdivideSplineHelpers
 		double RemainingSubdivide;
 		if (!Subdivide(*CurrentTokenizedGrammar.ModuleGrammar, SplineLength, ModulesInstances, RemainingSubdivide, InOutParameters.Context, InOutParameters.AdditionalSeed))
 		{
+			if (!InOutParameters.Settings->bSilenceGrammarDoesNotFitErrors)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("GrammarDoesNotFit", "Grammar does not fit for this spline."), InOutParameters.Context);
+			}
+
 			return;
 		}
 
@@ -339,6 +345,7 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 	PCGSubdivideSplineHelpers::FParameters Parameters
 	{
 		.Context = InContext,
+		.Settings = Settings,
 		.ModulesInfo = ModulesInfo,
 		.bAcceptIncompleteSubdivision = Settings->bAcceptIncompleteSubdivision,
 		.BisectionTolerance = Settings->ModulePlacementTolerance

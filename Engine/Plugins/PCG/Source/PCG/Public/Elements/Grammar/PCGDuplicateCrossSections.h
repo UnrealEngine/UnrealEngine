@@ -44,6 +44,10 @@ public:
 	/** Name of the spline index output attribute name. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Extra Output Attributes", meta = (PCG_Overridable, EditCondition = "bOutputSplineIndexAttribute"))
 	FName SplineIndexAttributeName = TEXT("SplineIndex");
+
+	/** Do not post node errors when the grammar does not fit the intended cross-sections. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
+	bool bSilenceGrammarDoesNotFitErrors = false;
 };
 
 class FPCGDuplicateCrossSectionsElement : public FPCGSubdivisionBaseElement

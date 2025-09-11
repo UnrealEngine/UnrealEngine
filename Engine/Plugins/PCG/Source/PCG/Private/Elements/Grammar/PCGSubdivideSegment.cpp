@@ -85,12 +85,17 @@ public:
 
 		if (!bSubdivideSuccess)
 		{
+			if (!InOutParameters.Settings->bSilenceGrammarDoesNotFitErrors)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("GrammarDoesNotFit", "Grammar does not fit for this segment."), InOutParameters.Context);
+			}
+
 			return;
 		}
 
 		if (!InOutParameters.Settings->bAcceptIncompleteSubdivision && !FMath::IsNearlyZero(RemainingSubdivide))
 		{
-			PCGLog::LogWarningOnGraph(LOCTEXT("FailSubdivisionFullLength", "One segment has an incomplete subdivision (grammar doesn't fit the whole segment)."), InOutParameters.Context);
+			PCGLog::LogWarningOnGraph(LOCTEXT("FailSubdivisionFullLength", "One segment has an incomplete subdivision (grammar does not fit the whole segment)."), InOutParameters.Context);
 			return;
 		}
 

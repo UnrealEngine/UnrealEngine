@@ -154,7 +154,11 @@ bool FPCGDuplicateCrossSectionsElement::ExecuteInternal(FPCGContext* InContext) 
 
 		if (!bHeightSubdivideSuccess)
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("SubdivideFailed", "Grammar doesn't fit."), InContext);
+			if (!Settings->bSilenceGrammarDoesNotFitErrors)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("GrammarDoesNotFit", "Grammar does not fit for this segment."), InContext);
+			}
+
 			continue;
 		}
 

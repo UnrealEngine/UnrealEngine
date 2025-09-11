@@ -176,7 +176,7 @@ namespace PCGSubdivisionBase
 	PCGGrammar::FTokenizedGrammar GetTokenizedGrammar(FPCGContext* InContext, const FString& InGrammar, const FModuleInfoMap& InModulesInfo, double& OutMinSize);
 
 	template <typename T>
-	bool Subdivide(const T& Root, double Length, TArray<TModuleInstance<T>>& OutModuleInstances, double& RemainingLength, FPCGContext* InOptionalContext = nullptr, int32 InOptionalAdditionalSeed = 0)
+	bool Subdivide(const T& Root, double Length, TArray<TModuleInstance<T>>& OutModuleInstances, double& RemainingLength, FPCGContext* InOptionalContext = nullptr, int32 InOptionalAdditionalSeed = 0, const bool bQuiet = false)
 	{
 		OutModuleInstances.Reset();
 		RemainingLength = Length;
@@ -195,7 +195,6 @@ namespace PCGSubdivisionBase
 
 		if (RemainingLength < 0)
 		{
-			PCGLog::LogErrorOnGraph(NSLOCTEXT("PCGSubdivisionBase", "SegmentCutFail", "Grammar doesn't fit for this segment."), InOptionalContext);
 			return false;
 		}
 
