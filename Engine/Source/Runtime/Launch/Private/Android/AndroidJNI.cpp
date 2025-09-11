@@ -64,8 +64,8 @@ FOnRouteServiceIntent FJavaWrapper::OnRouteServiceIntentDelegate;
 #define CHECK_JNI_RESULT(Id) \
 if (Id == 0) \
 { \
-	if (bIsOptional) { Env->ExceptionClear(); } \
-	else { Env->ExceptionDescribe(); checkf(Id != 0, TEXT("Failed to find " #Id)); } \
+	if (!bIsOptional) { Env->ExceptionDescribe(); checkf(Id != 0, TEXT("Failed to find " #Id)); } \
+	Env->ExceptionClear(); \
 }
 #endif
 
