@@ -160,7 +160,7 @@ namespace DynamicMeshMikkTWrapper
 	{
 		return false;
 	}
-	bool ComputeTangents(FMeshTangentsd& ComputedTangents, int32 UVLayer)
+	bool ComputeTangents(UE::Geometry::FMeshTangentsd& ComputedTangents, int32 UVLayer)
 	{
 		return false;
 	}
