@@ -67,6 +67,9 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 	UnregisterLevelEditorMenuExtension();
 	UnregisterPinColorAndIcons();
 	FPVEditorCommands::Unregister();
+
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyEditor.UnregisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName());
 }
 
 void FProceduralVegetationEditorModule::RegisterMenus()

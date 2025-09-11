@@ -293,6 +293,9 @@ void FPVFloatRampCustomization::CustomizeChildren(
 		PropertyHandle = InPropertyHandle;
 	}
 
+	check(FloatRampOwner);
+	check(CurveEditor);
+
 	ChildBuilder
 		.AddCustomRow(FText::FromName(FloatRampOwner->GetCurveName()))
 		.WholeRowContent()
