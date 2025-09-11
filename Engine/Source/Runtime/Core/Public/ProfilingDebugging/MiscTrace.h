@@ -158,7 +158,8 @@ if (UE_TRACE_CHANNELEXPR_IS_ENABLED(BookmarkChannel)) \
 FMiscTrace::OutputBeginRegion(RegionName __VA_OPT__(,) __VA_ARGS__);
 
 /**
- * Start a Timing Region, identified by an Id
+ * Start a Timing Region with a name and optionally a category. Returns an Id that may be used with TRACE_END_REGION_WITH_ID to end tracking.
+ * Both the name and the category should be null-terminated TCHAR* strings, and may be dynamic strings or string constants.
  * Example Usage:
  * @code
  * uint64 OpenRegionId = TRACE_BEGIN_REGION_WITH_ID(TEXT("MyRegion"), TEXT("MyCategory"))
