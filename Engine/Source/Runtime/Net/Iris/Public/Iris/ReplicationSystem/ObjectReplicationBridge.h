@@ -213,6 +213,9 @@ public:
 	/** Get the Object from a handle, even if the object was pre-registered and hasn't replicated yet. */
 	IRISCORE_API UObject* GetPreRegisteredObject(FNetRefHandle Handle) const;
 
+	/** Tell the remote connection that we detected a reading error with a specific replicated object */
+	virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}) {}
+
 	/**
 	 * Creates a NetRefHandle explicitly for object Instance and flags it as pre-registered in the ObjectReferenceCache.
 	 * If supported by an object factory, the pre-registered flag is meant to be serialized in a root object creation header
@@ -323,9 +326,6 @@ protected:
 	IRISCORE_API virtual void UpdateInstancesWorldLocation() override;
 	IRISCORE_API virtual void PruneStaleObjects() override;	
 	IRISCORE_API virtual bool CacheNetRefHandleCreationInfo(FNetRefHandle Handle) override;
-	IRISCORE_API virtual FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(FNetRefHandle RootObjectNetHandle, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context) override;
-	IRISCORE_API virtual void SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated) override;
-	IRISCORE_API virtual void PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex) final;
 	IRISCORE_API virtual void DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags,  UE::Net::FNetObjectFactoryId NetFactoryId) override;
 	IRISCORE_API virtual void DetachInstance(FNetRefHandle Handle) override;
 	IRISCORE_API virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) override;
@@ -502,17 +502,42 @@ private:
 
 private:
 
-	// Privates methods available through the FBridgeSerilization interface
+	//------------------------------------------------------------------------
+	// These private methods are available through the FBridgeSerialization interface
+	//------------------------------------------------------------------------
+
 	friend UE::Net::Private::FBridgeSerialization;
 
-	/** Return the destruction info assigned to a replicated object*/
+	/** Return the destruction info assigned to a replicated object */
 	const UE::Net::Private::FStaticDestructionInfo* GetStaticDestructionInfo(UE::Net::FNetRefHandle Handle) const
 	{
 		return StaticObjectsPendingDestroy.Find(Handle);
 	}
 
-	/** Serialize the creation info of a replicated object */
+	/**
+	 * Write data required to instantiate NetObject remotely to bitstream.
+	 * @param Context The serialization context parameters.
+	 * @param Handle The handle of the object to write creation data for.
+	 */
 	bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
+
+	/**
+	 * Client only function that executes the EndReplication request by the authority
+	 * @param Handle The netobject to destroy
+	 * @DestroyReason How the object should be destroyed
+	 */
+	void DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason);
+
+	void ReadAndExecuteDestructionInfoFromRemote(FReplicationBridgeSerializationContext& Context);
+
+	/** Read data required to instantiate NetObject from bitstream. */
+	FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(FNetRefHandle RootObjectNetHandle, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context);
+
+	/** Invoked after we have applied the initial state for an object.*/
+	void PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
+
+	/** Invoked right before we apply the state for a new received subobject but after we have applied state on the root object. */
+	void SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
 
 private:
 
@@ -613,6 +638,16 @@ protected:
 	bool bSuppressCreateInstanceFailedEnsure = false;
 
 private:
+
+#if UE_NET_ASYNCLOADING_DEBUG
+	friend UE::Net::Private::FAsyncLoadingSimulator;
+	/** 
+	 * Debug array that forces objects to be stalled, as if async loading external references.
+	 * Only enabled when net.Iris.AsyncLoading.ForceObjectsToStall is enabled.
+	 */
+	TArray<FNetRefHandle> DebugObjectsForcedToStall;
+#endif
+
 	TMap<FObjectKey, bool> ArchetypesAlreadyPrinted;
 
 	/** Tells if we already logged a warning about a given object or a class type that had a location that is out of bounds. */
@@ -631,25 +666,88 @@ ENUM_CLASS_FLAGS(UObjectReplicationBridge::EPrintDebugInfoTraits);
 namespace UE::Net::Private
 {
 
+#if UE_NET_ASYNCLOADING_DEBUG
+struct FAsyncLoadingSimulator
+{
+	static void AddStalledObject(UObjectReplicationBridge* Bridge, FNetRefHandle ReplicatedObject)
+	{
+		check(Bridge);
+		if (ReplicatedObject.IsValid())
+		{
+			Bridge->DebugObjectsForcedToStall.AddUnique(ReplicatedObject);
+		}
+	}
+
+	static void RemoveStalledObject(UObjectReplicationBridge* Bridge, FNetRefHandle ReplicatedObject)
+	{
+		check(Bridge);
+		Bridge->DebugObjectsForcedToStall.Remove(ReplicatedObject);
+	}
+
+	static void RemoveAllStalledObjects(UObjectReplicationBridge* Bridge)
+	{
+		check(Bridge);
+		Bridge->DebugObjectsForcedToStall.Empty();
+	}
+
+	static bool HasStalledObjects(UObjectReplicationBridge* Bridge)
+	{
+		check(Bridge);
+		return !Bridge->DebugObjectsForcedToStall.IsEmpty();
+	}
+
+	static bool IsObjectStalled(UObjectReplicationBridge* Bridge, FNetRefHandle Handle)
+	{
+		check(Bridge);
+		return Bridge->DebugObjectsForcedToStall.Contains(Handle);
+	}
+
+	static FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(UObjectReplicationBridge* Bridge, FNetRefHandle RootObjectNetHandle, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context)
+	{
+		check(Bridge);
+		return Bridge->CreateNetRefHandleFromRemote(RootObjectNetHandle, WantedNetHandle, Context);
+	}
+};
+#endif // UE_NET_ASYNCLOADING_DEBUG
+
 /** Helper class to handle private functionnalities needed by Iris serialization classes */
 class FBridgeSerialization
 {
 public:
 
-	/**
-	 * Write data required to instantiate NetObject remotely to bitstream.
-	 * @param Context The serialization context parameters.
-	 * @param Handle The handle of the object to write creation data for.
-	 */
 	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
 	{
 		return Bridge->WriteNetRefHandleCreationInfo(Context, Handle);
 	}
 
-	/** Return the destruction info assigned to a replicated object*/
 	static const UE::Net::Private::FStaticDestructionInfo* GetStaticDestructionInfo(UObjectReplicationBridge* Bridge, UE::Net::FNetRefHandle Handle)
 	{
 		return Bridge->GetStaticDestructionInfo(Handle);
+	}
+
+	static void DestroyNetObjectFromRemote(UObjectReplicationBridge* Bridge, FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason)
+	{
+		Bridge->DestroyNetObjectFromRemote(InternalObjectIndex, DestroyReason);
+	}
+
+	static void ReadAndExecuteDestructionInfoFromRemote(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context)
+	{
+		Bridge->ReadAndExecuteDestructionInfoFromRemote(Context);
+	}
+
+	static FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(UObjectReplicationBridge* Bridge, FNetRefHandle RootObjectNetHandle, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context)
+	{
+		return Bridge->CreateNetRefHandleFromRemote(RootObjectNetHandle, WantedNetHandle, Context);
+	}
+
+	static void PostApplyInitialState(UObjectReplicationBridge* Bridge,  FInternalNetRefIndex InternalObjectIndex)
+	{
+		return Bridge->PostApplyInitialState(InternalObjectIndex);
+	}
+
+	static void SubObjectCreatedFromReplication(UObjectReplicationBridge* Bridge, UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
+	{
+		return Bridge->SubObjectCreatedFromReplication(RootObjectIndex, SubObjectCreated);
 	}
 };
 

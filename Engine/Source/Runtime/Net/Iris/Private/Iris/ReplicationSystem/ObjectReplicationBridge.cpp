@@ -45,6 +45,7 @@
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
 #include "Iris/ReplicationSystem/RepTag.h"
 
+#include "Iris/Serialization/ObjectNetSerializer.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
@@ -477,6 +478,48 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 	}
 }
 
+void UObjectReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicationBridgeSerializationContext& Context)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	check(Context.bIsDestructionInfo);
+
+	UE_NET_TRACE_SCOPE(DestructionInfo, *Context.SerializationContext.GetBitStreamReader(), Context.SerializationContext.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
+	// Destroy instance here, or defer to later?
+	FNetObjectReference ReferenceToDestroy;
+	ReadFullNetObjectReference(Context.SerializationContext, ReferenceToDestroy);
+
+	const FNetObjectFactoryId NetFactoryId = IntCastChecked<FNetObjectFactoryId>(Context.SerializationContext.GetBitStreamReader()->ReadBits(FNetObjectFactoryRegistry::GetMaxBits()));
+
+	// Destroy the reference
+	// Resolve the reference in order to be able to destroy it
+	if (const UObject* Instance = ObjectReferenceCache->ResolveObjectReference(ReferenceToDestroy, Context.SerializationContext.GetInternalContext()->ResolveContext))
+	{
+		const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ReferenceToDestroy.GetRefHandle());
+		if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex)
+		{
+			NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
+		}
+
+		UE_LOG(LogIris, VeryVerbose, TEXT("ReadAndExecuteDestructionInfoFromRemote on %s | %s | NetFactoryId: %u"), *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
+
+		constexpr EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
+		const EReplicationBridgeDestroyInstanceFlags DestroyFlags = IsAllowedToDestroyInstance(Instance) ? EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote : EReplicationBridgeDestroyInstanceFlags::None;
+
+		// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
+		// We keep tracking them internally
+		DetachSubObjectInstancesFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags);
+
+		CallDetachInstanceFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags, NetFactoryId);
+	}
+	else
+	{
+		//$TODO: Need to validate that it's safe if the resolve returns false
+	}
+}
+
 UObject* UObjectReplicationBridge::GetReplicatedObject(FNetRefHandle Handle) const
 {
 	return IsReplicatedHandle(Handle) ? GetObjectFromReferenceHandle(Handle) : nullptr;
@@ -867,6 +910,48 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	return SubObjectRefHandle;
 }
 
+
+void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason)
+{
+	using namespace UE::Net::Private;
+
+	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	{
+		return;
+	}
+
+	FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
+
+	ObjectData.bTearOff = (DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff);
+	ObjectData.bPendingEndReplication = 1U;
+
+	const EReplicationBridgeDestroyInstanceFlags DestroyFlags = (ObjectData.bAllowDestroyInstanceFromRemote ? EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote : EReplicationBridgeDestroyInstanceFlags::None);
+
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DestroyNetObjectFromRemote for %s | DestroyReason: %s | DestroyFlags: %s "), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex), LexToString(DestroyReason), LexToString(DestroyFlags) );
+
+	const FNetRefHandle DestroyedObjectHandle = ObjectData.RefHandle;
+	ensureMsgf(DestroyedObjectHandle.IsValid(), TEXT("Object with InternalIndex assigned an invalid handle: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
+	if (!DestroyedObjectHandle.IsValid())
+	{
+		return;
+	}
+
+	//$IRIS TODO: Most of those operate on the InternalIndex. We should simply pass the Index instead of the Handle to them to reduce map lookups.
+
+	// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
+	// We keep tracking them internally
+	DetachSubObjectInstancesFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags);
+		
+	// Allow derived bridges to cleanup any instance info they have stored
+	CallDetachInstanceFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
+
+	// Detach instance protocol
+	InternalDetachInstanceFromNetRefHandle(DestroyedObjectHandle);
+	
+	// Destroy the NetRefHandle
+	InternalDestroyNetObject(DestroyedObjectHandle);
+}
+
 void UObjectReplicationBridge::SetSubObjectDormancyStatus(FNetRefHandle SubObjectRefHandle, FNetRefHandle OwnerRefHandle)
 {
 	using namespace UE::Net;
@@ -1160,6 +1245,8 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
+	check(!Context.bIsDestructionInfo);
+
 	FNetBitStreamReader* Reader = Context.SerializationContext.GetBitStreamReader();
 
 	const FNetObjectFactoryId FactoryId = IntCastChecked<FNetObjectFactoryId>(Reader->ReadBits(FNetObjectFactoryRegistry::GetMaxBits()));
@@ -1196,7 +1283,6 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	// https://jira.it.epicgames.com/browse/UE-127369	
 
 	UObject* InstancePtr = nullptr;
-	FReplicationBridgeCreateNetRefHandleResult CreateResult;
 	
 	// Instantiate the replicated object
 	const UNetObjectFactory::FInstantiateContext InstantiateContext(WantedNetHandle, Context.SerializationContext.GetInternalContext()->ResolveContext, RootObjectOfSubObject);
@@ -1223,7 +1309,6 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	}
 
 	InstancePtr = Result.Instance;
-	CreateResult.Flags |= Result.Flags;
 
 	// Currently remote objects can only receive replicated data
 	FFragmentRegistrationContext FragmentRegistrationContext(GetReplicationStateDescriptorRegistry(), GetReplicationSystem(), EReplicationFragmentTraits::CanReceive, InstancePtr);
@@ -1316,28 +1401,46 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 		.ReplicationProtocol = ReplicationProtocol,
 	};
 
-	CreateResult.NetRefHandle = InternalCreateNetObjectFromRemote(WantedNetHandle, CreateNetObjectParams);
+	const FNetRefHandle CreatedNetRefHandle = InternalCreateNetObjectFromRemote(WantedNetHandle, CreateNetObjectParams);
 
-	if (CreateResult.NetRefHandle.IsValid())
+	if (!CreatedNetRefHandle.IsValid())
 	{
-		RegisterRemoteInstance(CreateResult.NetRefHandle, InstancePtr, ReplicationProtocol, InstanceProtocol.Get(), Context.ConnectionId);
+		return FReplicationBridgeCreateNetRefHandleResult();
+	}
 
-		// Release instance protocol from the uniquePtr as it is now successfully bound to the handle
-		(void)InstanceProtocol.Release();
+	// Finalize the creation process
+	const FReplicationBridgeCreateNetRefHandleResult CreateResult
+	{
+		.NetRefHandle = CreatedNetRefHandle,
+		.Flags = Result.Flags,
+	};
 
-		// Dynamic objects or static objects that request it need to update the object cache
-		if (CreateResult.NetRefHandle.IsDynamic() || EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::BindStaticObjectInReferenceCache))
-		{
-			GetObjectReferenceCache()->BindRemoteReference(CreateResult.NetRefHandle, InstancePtr);
-		}
+	RegisterRemoteInstance(CreateResult.NetRefHandle, InstancePtr, ReplicationProtocol, InstanceProtocol.Get(), Context.ConnectionId);
 
+	// Release instance protocol from the uniquePtr as it is now successfully bound to the handle
+	(void)InstanceProtocol.Release();
+
+	// Dynamic objects or static objects that request it need to update the object cache
+	if (CreateResult.NetRefHandle.IsDynamic() || EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::BindStaticObjectInReferenceCache))
+	{
+		GetObjectReferenceCache()->BindRemoteReference(CreateResult.NetRefHandle, InstancePtr);
+	}
+
+	// Trigger the PostInstantiation callback
+	{
 		const UNetObjectFactory::FPostInstantiationContext PostContext
-		{ 
-			.Instance = InstancePtr, 
-			.Header = Header.Get(), 
-			.ConnectionId = Context.ConnectionId 
+		{
+			.Instance = InstancePtr,
+			.Header = Header.Get(),
+			.ConnectionId = Context.ConnectionId
 		};
 		Factory->PostInstantiation(PostContext);
+	}
+
+	// If it's a subobjects add the new handle to the rootobject list
+	if (RootObjectOfSubObject.IsValid())
+	{
+		NetRefHandleManager->AddSubObject(RootObjectOfSubObject, CreateResult.NetRefHandle);
 	}
 
 	return CreateResult;

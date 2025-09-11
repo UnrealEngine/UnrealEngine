@@ -184,15 +184,6 @@ protected:
 	*/
 	IRISCORE_API virtual bool CacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 
-	/** Read data required to instantiate NetObject from bitstream. */
-	IRISCORE_API virtual FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(FNetRefHandle RootObjectOfSubObject, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context);
-
-	/** Invoked right before we apply the state for a new received subobject but after we have applied state on the root object. */
- 	IRISCORE_API virtual void SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex,FNetRefHandle SubObjectCreated);
-
-	/** Invoked after we have applied the initial state for an object.*/
-	virtual void PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex) {}
-
 	/**
 	 * Called when the instance is detached from the protocol on request by the remote. 
 	 * @param Handle The handle of the object to destroy or tear off.
@@ -264,9 +255,6 @@ protected:
 	/** Called when a remote connection has a critical error caused by a specific NetRefHandle */
 	virtual void OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraNetRefHandle) {}
 
-	/** Tell the remote connection that we detected a reading error with a specific replicated object */
-	virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}) {}
-
 	/** Called from PreSeamlessTravelGarbageCollect. */
 	IRISCORE_API virtual void OnPreSeamlessTravelGarbageCollect();
 
@@ -282,10 +270,9 @@ protected:
 private:
 
 	// Internal operations invoked by ReplicationSystem/ReplicationWriter
-	void ReadAndExecuteDestructionInfoFromRemote(FReplicationBridgeSerializationContext& Context);
+	
 	void DetachSubObjectInstancesFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
-	void DestroyNetObjectFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
-
+	
 	enum class EPendingEndReplicationImmediate : uint8
 	{
 		Yes,
@@ -296,14 +283,11 @@ private:
 	// it will be kept around until the handle is no longer ref-counted by any connection. It will however be removed from the set of scopeable objects after the first update so new connections will not add it to their scope.
 	void AddPendingEndReplication(FNetRefHandle Handle, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate = EPendingEndReplicationImmediate::No);
 
-	FReplicationBridgeCreateNetRefHandleResult CallCreateNetRefHandleFromRemote(FNetRefHandle RootObjectOfSubObject, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context);
 	void CallPreSendUpdate(float DeltaSeconds);	
 	void CallPreSendUpdateSingleHandle(FNetRefHandle Handle);
 	void CallUpdateInstancesWorldLocation();
 	bool CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 	bool CallWriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
-	void CallSubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
-	void CallPostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 	void CallPruneStaleObjects();
 	void CallGetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const;
 	void CallDetachInstance(FNetRefHandle Handle);
@@ -346,7 +330,7 @@ private:
 
 	friend UE::Net::Private::FReplicationSystemImpl;
 	friend UE::Net::Private::FReplicationSystemInternal;
-	friend UE::Net::Private::FReplicationReader;
+
 	friend UObjectReplicationBridge;
 	friend UReplicationSystem;
 
@@ -377,29 +361,8 @@ private:
 	};
 	TArray<FPendingEndReplicationInfo> HandlesPendingEndReplication;
 
-#if UE_NET_ASYNCLOADING_DEBUG
-	friend UE::Net::Private::FAsyncLoadingSimulator;
-	/** 
-	 * Debug array that forces objects to be stalled, as if async loading external references.
-	 * Only enabled when net.Iris.AsyncLoading.ForceObjectsToStall is enabled.
-	 */
-	TArray<FNetRefHandle> DebugObjectsForcedToStall;
-#endif
-
 };
 
-namespace UE::Net::Private
-{
-#if UE_NET_ASYNCLOADING_DEBUG
-	struct FAsyncLoadingSimulator
-	{
-		IRISCORE_API static void AddStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject);
-		IRISCORE_API static void RemoveStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject);
-		IRISCORE_API static void RemoveAllStalledObjects(UReplicationBridge* Bridge);
-	};
-#endif
-
-}
 
 inline FReplicationBridgeSerializationContext::FReplicationBridgeSerializationContext(UE::Net::FNetSerializationContext& InSerialiazationContext, uint32 InConnectionId, bool bInIsDestructionInfo)
 : SerializationContext(InSerialiazationContext)
