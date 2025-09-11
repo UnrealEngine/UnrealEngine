@@ -9,8 +9,8 @@
 namespace PV::Facades
 {
 	/**
-	 * FPlantFacade is used to access and manipulate the data from Plants Group with in the MegaPlant's FManagedArrayCollection
-	 * A MegaPlant asset can consist of multiple plants. Each entry in the group references that plant's associated branch
+	 * FPlantFacade is used to access and manipulate the data from Plants Group with in the ProceduralVegetation's FManagedArrayCollection
+	 * A ProceduralVegetation asset can consist of multiple plants. Each entry in the group references that plant's associated branch
 	 * numbers and indices.
 	 */
 	class PROCEDURALVEGETATION_API FPlantFacade

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVPCGDataVisualization.h"
+#include "PVDataVisualization.h"
 #include "AdvancedPreviewScene.h"
 #include "GeometryCollectionToDynamicMesh.h"
 #include "PVBoneComponent.h"
@@ -27,7 +27,7 @@ class UPVBoneComponent;
 
 DEFINE_LOG_CATEGORY(LogProceduralVegetationDataVisualization);
 
-FPVPCGDataVisualization::FPVPCGDataVisualization()
+FPVDataVisualization::FPVDataVisualization()
 {
 	UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
 	PCGEditorSettings->bAutoFocusViewport = false;
@@ -35,21 +35,21 @@ FPVPCGDataVisualization::FPVPCGDataVisualization()
 	RegisterVisualizations();
 }
 
-void FPVPCGDataVisualization::RegisterVisualizations()
+void FPVDataVisualization::RegisterVisualizations()
 {
-	RenderMap.Add(EPVRenderType::Skeleton, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::SkeletonRenderer));
-	RenderMap.Add(EPVRenderType::Mesh, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::MeshRenderer));
-	RenderMap.Add(EPVRenderType::Foliage, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::FoliageRenderer));
-	RenderMap.Add(EPVRenderType::Bones, FPVRenderCallback::CreateRaw(this, &FPVPCGDataVisualization::BonesRenderer));
+	RenderMap.Add(EPVRenderType::Skeleton, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SkeletonRenderer));
+	RenderMap.Add(EPVRenderType::Mesh, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::MeshRenderer));
+	RenderMap.Add(EPVRenderType::Foliage, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageRenderer));
+	RenderMap.Add(EPVRenderType::Bones, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::BonesRenderer));
 }
 
-void FPVPCGDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
+void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
                                                          AActor* TargetActor) const
 {
 	return;
 }
 
-FPCGSetupSceneFunc FPVPCGDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
+FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
 	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UPCGSettingsInterface>(Cast<UPCGSettingsInterface>(SettingsInterface))](
 		FPCGSceneSetupParams& InOutParams)
@@ -117,10 +117,10 @@ FPCGSetupSceneFunc FPVPCGDataVisualization::GetViewportSetupFunc(const UPCGSetti
 	};
 }
 
-void FPVPCGDataVisualization::MeshRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::MeshRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
                                                   FBoxSphereBounds& OutBounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::MeshRenderer);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::MeshRenderer);
 
 	TArray<UMaterialInterface*> Materials;
 	
@@ -154,10 +154,10 @@ void FPVPCGDataVisualization::MeshRenderer(const FManagedArrayCollection& InColl
 	}
 }
 
-void FPVPCGDataVisualization::SkeletonRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::SkeletonRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
                                                       FBoxSphereBounds& OutBounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::SkeletonRenderer);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::SkeletonRenderer);
 
 	const TObjectPtr<UPVSkeletonVisualizerComponent> VisualizerComponent = NewObject<UPVSkeletonVisualizerComponent>(
 		GetTransientPackage(), NAME_None, RF_Transient);
@@ -170,10 +170,10 @@ void FPVPCGDataVisualization::SkeletonRenderer(const FManagedArrayCollection& In
 	OutBounds = OutBounds + VisualizerComponent->CalcLocalBounds();
 }
 
-void FPVPCGDataVisualization::FoliageRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::FoliageRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
                                                      FBoxSphereBounds& OutBounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::FoliageRenderer);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::FoliageRenderer);
 
 	PV::Facades::FFoliageFacade FoliageFacade(InCollection);
 
@@ -191,10 +191,10 @@ void FPVPCGDataVisualization::FoliageRenderer(const FManagedArrayCollection& InC
 	                                           OutInstancedComponentMap);
 }
 
-void FPVPCGDataVisualization::BonesRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+void FPVDataVisualization::BonesRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVPCGDataVisualization::BonesRenderer);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::BonesRenderer);
 
 	const TObjectPtr<UPVBoneComponent> BoneComponent = NewObject<UPVBoneComponent>(
 		GetTransientPackage(), NAME_None, RF_Transient);

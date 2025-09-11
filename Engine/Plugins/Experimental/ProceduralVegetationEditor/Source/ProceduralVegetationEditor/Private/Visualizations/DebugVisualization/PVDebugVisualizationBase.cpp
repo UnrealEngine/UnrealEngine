@@ -14,9 +14,9 @@
 #include "Components/TextRenderComponent.h"
 #include "Visualizations/PVLineBatchComponent.h"
 
-#define LOCTEXT_NAMESPACE "MegaPlantDebugVisualization"
+#define LOCTEXT_NAMESPACE "PVDebugVisualization"
 
-DEFINE_LOG_CATEGORY(LogMegaPlantDebugVisualization);
+DEFINE_LOG_CATEGORY(LogPVDebugVisualization);
 
 const float FPVDebugVisualizationBase::DefaultDirectionStrength = 20;
 const float FPVDebugVisualizationBase::DefaultTextScale = 2.5;

@@ -17,7 +17,7 @@
 #include "DataTypes/PVFoliageMeshData.h"
 #include "Selection.h"
 #include "Animation/SkeletalMeshActor.h"
-#include "Visualizations/PVPCGDataVisualization.h"
+#include "Visualizations/PVDataVisualization.h"
 #include "Engine/StaticMeshActor.h"
 #include "ToolMenus.h"
 #include "ToolMenuContext.h"
@@ -46,7 +46,7 @@ void FProceduralVegetationEditorModule::StartupModule()
 
 	// Visualizations
 	FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetMutablePCGDataVisualizationRegistry();
-	DataVisRegistry.RegisterPCGDataVisualization(UPVData::StaticClass(), MakeUnique<const FPVPCGDataVisualization>());
+	DataVisRegistry.RegisterPCGDataVisualization(UPVData::StaticClass(), MakeUnique<const FPVDataVisualization>());
 
 	// FAB
 	MegaSeedImportWorkflowFactory = MakeShared<FMegaSeedImportWorkflowFactory>();

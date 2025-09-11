@@ -6,7 +6,7 @@
 
 FText UAssetDefinition_ProceduralVegetation::GetAssetDisplayName() const
 {
-	return INVTEXT("Procedural Vegetation");
+	return NSLOCTEXT("AssetDefinition_ProceduralVegetation", "AssetDisplayName", "Procedural Vegetation");
 }
 
 FLinearColor UAssetDefinition_ProceduralVegetation::GetAssetColor() const

@@ -14,8 +14,8 @@ class UPVPresetLoaderSettings : public UPVBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationPresetLoader")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPresetLoaderSettings", "NodeTitle", "Growth Data Loader"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPresetLoaderSettings", "NodeTooltip", "Load Procedural Vegetation Growth Data"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVPresetLoaderSettings", "NodeTitle", "Procedural Vegetation Preset Loader"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVPresetLoaderSettings", "NodeTooltip", "Load Procedural Vegetation Preset"); }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }
 #endif
@@ -27,8 +27,8 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="Preset Data Asset")
-	TObjectPtr<class UMegaSeedDataAsset> PresetDataAsset = nullptr;
+	UPROPERTY(EditAnywhere, Category="Preset")
+	TObjectPtr<class UProceduralVegetationPreset> Preset = nullptr;
 };
 
 class FPVPresetLoaderElement : public FPVBaseElement

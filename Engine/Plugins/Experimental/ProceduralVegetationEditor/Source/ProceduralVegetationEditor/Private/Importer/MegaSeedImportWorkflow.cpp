@@ -3,7 +3,7 @@
 #include "MegaSeedImportWorkflow.h"
 #include "FabDownloader.h"
 #include "MegaSeedImporter.h"
-#include "MegaSeedDataAsset.h"
+#include "ProceduralVegetationPreset.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
@@ -86,7 +86,7 @@ void FMegaSeedImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 	const FString MegaSeedPackageName = ImportLocation / MegaSeedName;
 
 	UPackage* MegaSeedPackage = CreatePackage(*MegaSeedPackageName);
-	UMegaSeedDataAsset* MegaSeedAsset = NewObject<UMegaSeedDataAsset>(MegaSeedPackage, *MegaSeedName, RF_Public | RF_Standalone);
+	UProceduralVegetationPreset* Preset = NewObject<UProceduralVegetationPreset>(MegaSeedPackage, *MegaSeedName, RF_Public | RF_Standalone);
 
 	TMap<FString, FString> VariantFiles;
 	for (const auto& Variation : MegaSeedVariations)
@@ -97,9 +97,9 @@ void FMegaSeedImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 		const FString VariationPath = MegaSeedDownloadFolder / VariationUri;
 		VariantFiles.Add(VariationName, VariationPath);
 	}
-	MegaSeedAsset->LoadFromVariantFiles(VariantFiles);
+	Preset->LoadFromVariantFiles(VariantFiles);
 
-	IAssetRegistry::Get()->AssetCreated(MegaSeedAsset);
+	IAssetRegistry::Get()->AssetCreated(Preset);
 	MegaSeedPackage->SetDirtyFlag(true);
 
 	const FString ProceduralVegetationName = AssetImportFolder + "_Graph";
@@ -121,7 +121,7 @@ void FMegaSeedImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 		const FString FoliagePath = MegaSeedDownloadFolder / FoliageUri;
 
 		const FString FoliageImportLocation = ImportLocation / "Foliage";
-		for (auto& [VariantName, VariantCollection] : MegaSeedAsset->Variants)
+		for (auto& [VariantName, VariantCollection] : Preset->Variants)
 		{
 			PV::Facades::FFoliageFacade FoliageFacade(VariantCollection);
 			FoliageFacade.SetFoliagePath(FoliageImportLocation);
@@ -133,21 +133,21 @@ void FMegaSeedImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 		FMegaSeedImporter::ImportFoliage(
 			FoliagePath,
 			FoliageImportLocation,
-			[this, ProceduralVegetation, MegaSeedAsset, PreBakedMeshesPaths](const TArray<UObject*>& InImportedObjects)
+			[this, ProceduralVegetation, Preset, PreBakedMeshesPaths](const TArray<UObject*>& InImportedObjects)
 				{
 					AsyncTask(
 						ENamedThreads::GameThread,
-						[this, ProceduralVegetation, MegaSeedAsset]()
+						[this, ProceduralVegetation, Preset]()
 							{
 #if WITH_EDITOR
-								ProceduralVegetation->CreateGraphFromMegaSeed(MegaSeedAsset);
+								ProceduralVegetation->CreateGraphFromPreset(Preset);
 								ProceduralVegetation->MarkPackageDirty();
 #endif
 								ExpireImportNotification(true);
 								CompleteWorkflow();
 							}
 					);
-					for (auto& [VariantName, VariantCollection] : MegaSeedAsset->Variants)
+					for (auto& [VariantName, VariantCollection] : Preset->Variants)
 					{
 						PV::Facades::FFoliageFacade FoliageFacade(VariantCollection);
 						for (int32 FoliageIndex = 0; FoliageIndex < FoliageFacade.NumFoliageNames(); FoliageIndex++)

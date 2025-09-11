@@ -3,7 +3,7 @@
 #include "PVPresetLoaderSettings.h"
 #include "PCGContext.h"
 #include "DataTypes/PVGrowthData.h"
-#include "MegaSeedDataAsset.h"
+#include "ProceduralVegetationPreset.h"
 
 TArray<FPCGPinProperties> UPVPresetLoaderSettings::InputPinProperties() const
 {
@@ -13,9 +13,9 @@ TArray<FPCGPinProperties> UPVPresetLoaderSettings::InputPinProperties() const
 TArray<FPCGPinProperties> UPVPresetLoaderSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	if (PresetDataAsset)
+	if (Preset)
 	{
-		for (const auto& [VariantName, VariantData] : PresetDataAsset->Variants)
+		for (const auto& [VariantName, VariantData] : Preset->Variants)
 		{
 			FPCGPinProperties& Pin = Properties.Emplace_GetRef(*VariantName, GetOutputPinTypeIdentifier());
 			Pin.bAllowMultipleData = false;
@@ -44,13 +44,13 @@ bool FPVPresetLoaderElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPVPresetLoaderSettings* Settings = InContext->GetInputSettings<UPVPresetLoaderSettings>();
 	check(Settings);
 
-	if (!Settings->PresetDataAsset)
+	if (!Settings->Preset)
 	{
 		PCGLog::LogWarningOnGraph(NSLOCTEXT("PVPresetLoaderSettings", "MissingDataAsset", "Preset data asset is not set"), InContext);
 		return true;
 	}
 
-	for (const auto& [VariantName, VariantData] : Settings->PresetDataAsset->Variants)
+	for (const auto& [VariantName, VariantData] : Settings->Preset->Variants)
 	{
 		UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 		OutVariantData->Initialize(CopyTemp(VariantData));

@@ -104,7 +104,7 @@ FName FPVEditor::GetToolkitFName() const
 
 FText FPVEditor::GetBaseToolkitName() const
 {
-	return INVTEXT("Procedural Vegetation Editor");
+	return LOCTEXT("PVEditorToolkitName", "Procedural Vegetation Editor");
 }
 
 FText FPVEditor::GetToolkitToolTipText() const
@@ -169,14 +169,14 @@ IPCGBaseSubsystem* FPVEditor::GetSubsystem() const
 TAttribute<FGraphAppearanceInfo> FPVEditor::GetAppearanceInfo() const
 {
 	FGraphAppearanceInfo AppearanceInfo;
-	AppearanceInfo.CornerText = INVTEXT("PVE Graph");
+	AppearanceInfo.CornerText = LOCTEXT("PVEditorCornerText", "Procedural Vegetation");
 
 	return AppearanceInfo;
 }
 
 TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 {
-	return FTabManager::NewLayout("Standalone_PVPCGGraphEditor_DefaultLayout_v1.0.4")
+	return FTabManager::NewLayout("Standalone_PVGraphEditor_DefaultLayout_v1.0.4")
 	->AddArea // Main PCG Graph Editor Area
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)

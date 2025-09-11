@@ -6,15 +6,15 @@
 
 #include "GeometryCollection/ManagedArrayCollection.h"
 
-#include "MegaSeedDataAsset.generated.h"
+#include "ProceduralVegetationPreset.generated.h"
 
 UCLASS(BlueprintType)
-class PROCEDURALVEGETATION_API UMegaSeedDataAsset : public UDataAsset
+class PROCEDURALVEGETATION_API UProceduralVegetationPreset : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category="MegaSeed")
+	UPROPERTY(EditAnywhere, Category="Preset Data")
 	TMap<FString, FManagedArrayCollection> Variants;
 
 public:

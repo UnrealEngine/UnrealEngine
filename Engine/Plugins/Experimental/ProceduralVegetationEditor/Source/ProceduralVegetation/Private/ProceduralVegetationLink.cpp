@@ -6,7 +6,7 @@
 #include "Nodes/PVMeshBuilderSettings.h"
 #include "Nodes/PVPresetLoaderSettings.h"
 #include "Nodes/PVOutputSettings.h"
-#include "MegaSeedDataAsset.h"
+#include "ProceduralVegetationPreset.h"
 
 void SanitizeFolderName(FString& FolderName)
 {
@@ -34,14 +34,14 @@ void UProceduralVegetation::CreateGraph(const UProceduralVegetationGraph* InGrap
 }
 
 #if WITH_EDITOR
-void UProceduralVegetation::CreateGraphFromMegaSeed(const TObjectPtr<UMegaSeedDataAsset> MegaSeedAsset)
+void UProceduralVegetation::CreateGraphFromPreset(const TObjectPtr<UProceduralVegetationPreset> InPreset)
 {
 	Graph = NewObject<UProceduralVegetationGraph>(this, UProceduralVegetationGraph::StaticClass());
 
 	UPCGSettings* DefaultNodeSettings = nullptr;
 
 	UPVPresetLoaderSettings* PresetLoaderSettings = NewObject<UPVPresetLoaderSettings>(Graph);
-	PresetLoaderSettings->PresetDataAsset = MegaSeedAsset;
+	PresetLoaderSettings->Preset = InPreset;
 	UPCGNode* PresetLoaderNode = Graph->AddNodeCopy(PresetLoaderSettings, DefaultNodeSettings);
 
 	FInt32Vector2 Position(0, 300);
@@ -49,7 +49,7 @@ void UProceduralVegetation::CreateGraphFromMegaSeed(const TObjectPtr<UMegaSeedDa
 	PresetLoaderNode->SetNodePosition(Position.X, Position.Y);
 	Position.X += 100;
 
-	for (const auto& [VariantName, VariantData] : MegaSeedAsset->Variants)
+	for (const auto& [VariantName, VariantData] : InPreset->Variants)
 	{
 		const UPVGravitySettings* GravitySettings = NewObject<UPVGravitySettings>(Graph);
 		const UPVMeshBuilderSettings* MeshBuilderSettings = NewObject<UPVMeshBuilderSettings>(Graph);
