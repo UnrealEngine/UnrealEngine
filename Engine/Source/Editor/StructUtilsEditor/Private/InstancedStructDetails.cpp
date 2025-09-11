@@ -351,8 +351,7 @@ void FInstancedStructDataDetails::GenerateChildContent(IDetailChildrenBuilder& C
 	CachedInstanceTypes = GetInstanceTypes();
 }
 
-void FInstancedStructDataDetails::AddChildRows(IDetailChildrenBuilder& ChildBuilder,
-	const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties)
+void FInstancedStructDataDetails::AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties)
 {
 	// Properties may have Category metadata. If that's the case, they should be added under groups.
 	TMap<TSharedPtr<IPropertyHandle>, IDetailGroup*> PropertyToGroup;
@@ -360,18 +359,24 @@ void FInstancedStructDataDetails::AddChildRows(IDetailChildrenBuilder& ChildBuil
 
 	for (TSharedPtr<IPropertyHandle> ChildHandle : ChildProperties)
 	{
-		// If the property has a group, add it under the group. Otherwise, just add it normally via the builder.
-		IDetailGroup** PropertyGroup = PropertyToGroup.Find(ChildHandle);
-		if (PropertyGroup && *PropertyGroup)
-		{
-			IDetailPropertyRow& Row = (*PropertyGroup)->AddPropertyRow(ChildHandle.ToSharedRef());
-			OnChildRowAdded(Row);
-		}
-		else
-		{
-			IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
-			OnChildRowAdded(Row);
-		}
+		IDetailGroup** PropertyGroupPtr = PropertyToGroup.Find(ChildHandle);
+		IDetailGroup* PropertyGroup = PropertyGroupPtr ? *PropertyGroupPtr : nullptr;
+		AddChildRow(ChildBuilder, ChildHandle, PropertyGroup);
+	}
+}
+
+void FInstancedStructDataDetails::AddChildRow(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> ChildHandle, IDetailGroup* PropertyGroup)
+{
+	// If the property has a group, add it under the group. Otherwise, just add it normally via the builder.
+	if (PropertyGroup)
+	{
+		IDetailPropertyRow& Row = PropertyGroup->AddPropertyRow(ChildHandle.ToSharedRef());
+		OnChildRowAdded(Row);
+	}
+	else
+	{
+		IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+		OnChildRowAdded(Row);
 	}
 }
 

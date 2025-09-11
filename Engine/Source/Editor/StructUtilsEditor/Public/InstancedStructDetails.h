@@ -83,7 +83,10 @@ public:
 
 protected:
 	UE_API static TArray<FString> GetPropertyCategories(TSharedPtr<IPropertyHandle> PropertyHandle);
+	/** Add all the rows for a child properties. */
 	UE_API virtual void AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties);
+	/** Add all the rows for a child's property. */
+	UE_API virtual void AddChildRow(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> ChildHandle, IDetailGroup* PropertyGroup);
 
 private:
 	UE_API void OnUserDefinedStructReinstancedHandle(const class UUserDefinedStruct& Struct);
