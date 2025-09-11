@@ -17,15 +17,12 @@
 #define CHECK_JNI_RESULT(Id)								\
 	if (Id == 0)											\
 	{														\
-		if (bIsOptional)									\
-		{													\
-			JEnv->ExceptionClear();							\
-		}													\
-		else												\
+		if (!bIsOptional)									\
 		{													\
 			JEnv->ExceptionDescribe();						\
 			checkf(Id != 0, TEXT("Failed to find " #Id));	\
 		}													\
+		JEnv->ExceptionClear();								\
 	}
 #endif
 
