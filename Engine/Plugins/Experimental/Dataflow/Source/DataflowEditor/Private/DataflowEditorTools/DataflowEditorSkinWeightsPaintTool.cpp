@@ -13,6 +13,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "DynamicMesh/NonManifoldMappingSupport.h"
+#include "Misc/ScopedSlowTask.h"
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
@@ -175,10 +176,13 @@ bool UDataflowEditorSkinWeightsPaintTool::ExtractSkinWeights(TArray<TArray<int32
 
 void UDataflowEditorSkinWeightsPaintTool::Setup()
 {
+	FScopedSlowTask SlowTask(2, LOCTEXT("UDataflowEditorSkinWeightsPaintTool", "Starting Dataflow Skin Weight Paint Tool..."));
+	SlowTask.MakeDialog(/*bShowCancelButton*/false);
+
 	const int32 VertexOffset = GetVertexOffset();
 	if(VertexOffset != INDEX_NONE)
 	{
-		if(FMeshDescription* MeshDescription = GetCurrentDescription(0))
+		if (FMeshDescription* MeshDescription = GetCurrentDescription(0))
 		{
 			const int32 NumVertices = MeshDescription->Vertices().Num();
 			
@@ -214,6 +218,8 @@ void UDataflowEditorSkinWeightsPaintTool::Setup()
 			}
 		}
 	}
+
+	SlowTask.EnterProgressFrame();
 	USkinWeightsPaintTool::Setup();
 
 	// enable back face option 
