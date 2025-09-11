@@ -1281,7 +1281,7 @@ void UMediaPlateComponent::AddLetterboxes()
 		if (Owner != nullptr)
 		{
 			UStaticMesh* Mesh = LoadObject<UStaticMesh>(NULL, TEXT("/MediaPlate/SM_MediaPlateScreen"), NULL, LOAD_None, NULL);
-			UMaterial* Material = LoadObject<UMaterial>(NULL, TEXT("/MediaPlate/M_MediaPlateLetterbox"), NULL, LOAD_None, NULL);
+			UMaterial* Material = LoadObject<UMaterial>(NULL, TEXT("/MediaPlate/M_MediaPlate_Opaque"), NULL, LOAD_None, NULL);
 			if ((Mesh != nullptr) && (Material != nullptr))
 			{
 				for (int32 Index = 0; Index < 2; ++Index)
