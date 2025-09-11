@@ -407,11 +407,17 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 		// at this point, we know that both handles belong to the same rig
 		FRigControlElement* PossibleParent = AllControls[IndexOfPossibleParent];
 
-		auto IsParentedTo = [ControlElement, PossibleParent](UControlRig* InControlRig, const URigHierarchy* InRigHierarchy)
+		auto CanCauseCycle = [ControlElement, PossibleParent](UControlRig* InControlRig, const URigHierarchy* InRigHierarchy)
 		{
 			if (InControlRig && InRigHierarchy)
 			{
-				return InRigHierarchy->IsParentedTo(ControlElement, PossibleParent);
+			#if WITH_EDITOR
+				FRigDependenciesProviderForControlRig DependencyProvider(InControlRig);
+				DependencyProvider.SetInteractiveDialogEnabled(true);
+				return InRigHierarchy->CanCauseCycle(ControlElement, PossibleParent, DependencyProvider);
+            #else
+				return InRigHierarchy->CanCauseCycle(ControlElement, PossibleParent);
+            #endif	
 			}
 			return false;
 		};
@@ -441,7 +447,7 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 					}
 
 					// NOTE: we'd like to call this here but read URigHierarchy::GetDependenciesForVM about using this function with modular rigs
-					// if (IsParentedTo(ModuleRig, ModuleHierarchy))
+					// if (CanCauseCycle(ModuleRig, ModuleHierarchy))
 					// {
 					// 	return true;
 					// }
@@ -462,7 +468,7 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 		}
 
 		// default control rig test
-		if (IsParentedTo(ControlRigPtr, Hierarchy))
+		if (CanCauseCycle(ControlRigPtr, Hierarchy))
 		{
 			return true;
 		}

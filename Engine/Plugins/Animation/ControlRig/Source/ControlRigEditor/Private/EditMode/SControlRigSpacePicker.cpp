@@ -19,6 +19,7 @@
 #include "MovieScene.h"
 #include "ControlRigSpaceChannelEditors.h"
 #include "Models/RigSelectionViewModel.h"
+#include "SControlRigDismissDependencyDialog.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigSpacePicker"
 
@@ -111,7 +112,10 @@ void SControlRigSpacePicker::HandleActiveSpaceChanged(URigHierarchy* InHierarchy
 		if (UControlRig* ControlRig = GetControlRig())
 		{
 			FString FailureReason;
-			const FEmptyRigDependenciesProvider DependencyProvider;
+			FRigDependenciesProviderForControlRig DependencyProvider(ControlRig);
+			DependencyProvider.SetInteractiveDialogEnabled(true);
+			FControlRigDismissDependencyDialogGuard DependencyDialogGuard(InHierarchy);
+			
 			if (!InHierarchy->CanSwitchToParent(InControlKey, InSpaceKey, DependencyProvider, &FailureReason))
 			{
 				// notification
