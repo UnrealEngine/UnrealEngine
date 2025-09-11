@@ -981,6 +981,7 @@ void FSplineComponentVisualizer::DrawVisualization(const UActorComponent* Compon
 			// are owned by the component itself (and therefore cannot be broadcast if the component is not valid).
 			auto InvalidateCacheFunc = [this, MutableSplineComponent]() { DirtyPDICache(MutableSplineComponent); };
 			
+			MutableSplineComponent->TransformUpdated.AddSPLambda(this, [InvalidateCacheFunc](USceneComponent*, EUpdateTransformFlags, ETeleportType) { InvalidateCacheFunc(); });
 			MutableSplineComponent->GetOnSplineChanged().AddSPLambda(this, InvalidateCacheFunc);
 			MutableSplineComponent->GetOnSplineUpdated().AddSPLambda(this, InvalidateCacheFunc);
 			MutableSplineComponent->GetOnSplineDisplayChanged().AddSPLambda(this, InvalidateCacheFunc);
@@ -4303,6 +4304,11 @@ TSharedPtr<SWidget> FSplineComponentVisualizer::GenerateChannelSelectorWidget() 
 	{
 		SelectionState->SetSelectedAttribute(INDEX_NONE, SelectedItem ? *SelectedItem : NAME_None);
 
+		for (TPair<TWeakObjectPtr<const USplineComponent>, FPDICache>& ComponentPDICache : PDICache)
+		{
+			ComponentPDICache.Value.bDirty = true;
+		}
+			
 		if (TSharedPtr<SComboButton> PinnedComboButton = WeakCombo.Pin())
 		{
 			PinnedComboButton->SetIsOpen(false);

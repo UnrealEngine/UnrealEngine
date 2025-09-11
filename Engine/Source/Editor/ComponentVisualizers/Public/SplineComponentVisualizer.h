@@ -686,7 +686,7 @@ protected:
 	
 private:
 
-	TMap<TWeakObjectPtr<const USplineComponent>, FPDICache> PDICache;
+	mutable TMap<TWeakObjectPtr<const USplineComponent>, FPDICache> PDICache;
 	void DirtyPDICache(const USplineComponent* SplineComp);
 	void UpdatePDICache(const USplineComponent* SplineComp);
 	
