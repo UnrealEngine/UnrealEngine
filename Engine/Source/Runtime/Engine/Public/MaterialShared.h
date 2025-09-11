@@ -39,6 +39,7 @@
 #include "Rendering/SubstrateMaterialShared.h"
 #include "Shader/Preshader.h"
 #include "Shader/ShaderTypes.h"
+#include "RenderUtils.h"
 
 #include <atomic>
 
@@ -135,7 +136,7 @@ inline bool UseSubsurfaceProfile(FMaterialShadingModelField ShadingModel)
 
 inline uint32 GetUseSubsurfaceProfileShadingModelMask()
 {
-	return (1 << MSM_SubsurfaceProfile) | (1 << MSM_Eye);
+	return (1u << MSM_SubsurfaceProfile) | (1u << MSM_Eye) | (Substrate::IsSubstrateEnabled() ? (1u << MSM_PreintegratedSkin) : 0u);
 }
 
 UE_DEPRECATED(5.7, "Please use AllowDitheredLODTransition with a EShaderPlatform argument")
