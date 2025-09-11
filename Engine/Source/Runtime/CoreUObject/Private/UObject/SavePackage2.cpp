@@ -2214,7 +2214,8 @@ void WriteGatherableText(FStructuredArchive::FRecord& StructuredArchiveRoot, FSa
 		// We can only cache packages that:
 		//	1) Don't contain script data, as script data is very volatile and can only be safely gathered after it's been compiled (which happens automatically on asset load).
 		//	2) Don't contain text keyed with an incorrect package localization ID, as these keys will be changed later during save.
-		&& !EnumHasAnyFlags(SaveContext.GatherableTextResultFlags, EPropertyLocalizationGathererResultFlags::HasScript | EPropertyLocalizationGathererResultFlags::HasTextWithInvalidPackageLocalizationID))
+		//	3) Don't contain text initialized from a string which includes text properties pasted into the property matrix 
+		&& !EnumHasAnyFlags(SaveContext.GatherableTextResultFlags, EPropertyLocalizationGathererResultFlags::HasScript | EPropertyLocalizationGathererResultFlags::HasTextWithInvalidPackageLocalizationID | EPropertyLocalizationGathererResultFlags::HasTextInitializedFromString))
 	{
 		FLinkerSave* Linker = SaveContext.GetLinker();
 
