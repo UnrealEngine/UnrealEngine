@@ -3533,6 +3533,8 @@ static void InitBatchedProperties()
 
 struct FPlainPropsBindingScope
 {
+	static const FTransform DefaultTransform;
+
 	FPlainPropsBindingScope()
 		: Transform()
 		, Guid()
@@ -3545,6 +3547,18 @@ struct FPlainPropsBindingScope
 		, DynamicallyTypedValue(GUE.Structs.DynamicallyTypedValue)
 		, ReferencePropertyValue(GUE.Structs.ReferencePropertyValue)
 	{
+		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
+		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
+		GUE.Defaults.BindZeroes<FColor>(Color.BindId);
+		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
+	}
+
+	~FPlainPropsBindingScope()
+	{
+		GUE.Defaults.Drop(Transform.BindId);
+		GUE.Defaults.Drop(Guid.BindId);
+		GUE.Defaults.Drop(Color.BindId);
+		GUE.Defaults.Drop(LinearColor.BindId);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;

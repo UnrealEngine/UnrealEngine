@@ -31,6 +31,9 @@ public:
 	void									Drop(FBindId Id);
 	virtual const void*						Get(FBindId Id) override;
 
+	template<class T>
+	void									BindZeroes(FBindId Id) { BindZeroes(Id, sizeof(T), alignof(T)); }
+
 private:
 	FMutableMemoryView						Zeroes;
 	TBitArray<>								Instanced;
