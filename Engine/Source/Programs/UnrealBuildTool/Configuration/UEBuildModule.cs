@@ -48,7 +48,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Paths to all potential module source directories (with platform extension directories added in)
 		/// </summary>
-		public DirectoryReference[] ModuleDirectories;
+		public DirectoryItem[] ModuleDirectories;
 
 		/// <summary>
 		/// The name of the .Build.cs file this module was created from, if any
@@ -318,7 +318,7 @@ namespace UnrealBuildTool
 			DependenciesToSkipPerArchitecture = Rules.DependenciesToSkipPerArchitecture;
 
 			// get the module directories from the module
-			ModuleDirectories = Rules.GetAllModuleDirectories();
+			ModuleDirectories = Rules.GetAllModuleDirectories().Select(dirRef => DirectoryItem.GetItemByDirectoryReference(dirRef)).ToArray();
 
 			// Add any additional debug visualizers 
 			foreach (string natVisPath in HashSetFromOptionalEnumerableStringParameter(Rules.PublicDebugVisualizerPaths))
@@ -339,7 +339,7 @@ namespace UnrealBuildTool
 			}
 
 			// Add any debug visualizers found in the module directories
-			foreach (DirectoryItem directory in ModuleDirectories.Select(x => DirectoryItem.GetItemByDirectoryReference(x)))
+			foreach (DirectoryItem directory in ModuleDirectories)
 			{
 				NatvisFiles.UnionWith(directory.EnumerateFiles().Where(x => x.HasExtension(".natvis") || x.HasExtension(".natstepfilter") || x.HasExtension(".natjmc")));
 			}
@@ -371,7 +371,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the file is part of this module</returns>
 		public virtual bool ContainsFile(FileReference Location)
 		{
-			return ModuleDirectories.Any(x => Location.IsUnderDirectory(x));
+			return ModuleDirectories.Any(x => Location.IsUnderDirectory(x.Location));
 		}
 
 		/// <summary>
@@ -416,22 +416,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Converts an optional string list parameter to a well-defined hash set.
 		/// </summary>
-		protected HashSet<DirectoryReference> CreateDirectoryHashSet(IEnumerable<string> InEnumerableStrings)
+		protected HashSet<DirectoryReference> CreateDirectoryHashSet(List<string> InEnumerableStrings)
 		{
-			HashSet<DirectoryReference> Directories = new HashSet<DirectoryReference>();
-			if (InEnumerableStrings != null)
+			HashSet<DirectoryReference> Directories = new (InEnumerableStrings.Count);
+			foreach (string InputString in InEnumerableStrings)
 			{
-				foreach (string InputString in InEnumerableStrings)
+				DirectoryReference Dir = new DirectoryReference(ExpandPathVariables(InputString, null, null));
+				if (DirectoryLookupCache.DirectoryExists(Dir))
 				{
-					DirectoryReference Dir = new DirectoryReference(ExpandPathVariables(InputString, null, null));
-					if (DirectoryLookupCache.DirectoryExists(Dir))
-					{
-						Directories.Add(Dir);
-					}
-					else
-					{
-						Log.TraceWarningTask(RulesFile, $"Referenced directory '{Dir}' does not exist.");
-					}
+					Directories.Add(Dir);
+				}
+				else
+				{
+					Log.TraceWarningTask(RulesFile, $"Referenced directory '{Dir}' does not exist.");
 				}
 			}
 			return Directories;

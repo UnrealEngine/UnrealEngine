@@ -517,7 +517,7 @@ namespace UnrealBuildTool
 
 			if (Settings.bUsePerFileIntellisense)
 			{
-				foreach (DirectoryReference ModuleDirectory in Module.ModuleDirectories)
+				foreach (DirectoryItem ModuleDirectory in Module.ModuleDirectories)
 				{
 					List<string> ForceIncludePaths = new List<string>(CompileEnvironment.ForceIncludeFiles.Select(x => InsertPathVariables(x.Location)));
 					if (CompileEnvironment.PrecompiledHeaderIncludeFilename != null)

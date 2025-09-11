@@ -5184,10 +5184,12 @@ namespace UnrealBuildTool
 
 				if (ProjectDescriptor.Plugins != null)
 				{
+					HashSet<string> EnablePlugins = new(Rules.EnablePlugins, StringComparer.InvariantCultureIgnoreCase);
+					HashSet<string> DisablePlugins = new(Rules.DisablePlugins, StringComparer.InvariantCultureIgnoreCase);
 					string ProjectReferenceChain = ProjectFile!.GetFileName();
 					foreach (PluginReferenceDescriptor PluginReference in ProjectDescriptor.Plugins)
 					{
-						if (!Rules.EnablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase) && !Rules.DisablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase))
+						if (!EnablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase) && !DisablePlugins.Contains(PluginReference.Name, StringComparer.InvariantCultureIgnoreCase))
 						{
 							// Make sure we don't have multiple references to the same plugin
 							if (!ReferencedNames.Add(PluginReference.Name))
@@ -5505,12 +5507,14 @@ namespace UnrealBuildTool
 						UEBuildPlugin? NextInstance = AddPlugin(NextReference, PluginReferenceChain, ExcludeFolders, NameToInstance, NameToInfos, Logger);
 						if (NextInstance != null)
 						{
-							Dependencies.Add(NextInstance);
-							if (NextInstance.Dependencies == null)
+							if (Dependencies.Add(NextInstance))
 							{
-								throw new BuildException($"Found circular plugin dependency. {PluginReferenceChain} -> {NextReference.Name}");
+								if (NextInstance.Dependencies == null)
+								{
+									throw new BuildException($"Found circular plugin dependency. {PluginReferenceChain} -> {NextReference.Name}");
+								}
+								Dependencies.UnionWith(NextInstance.Dependencies);
 							}
-							Dependencies.UnionWith(NextInstance.Dependencies);
 						}
 					}
 				}
@@ -6408,7 +6412,7 @@ namespace UnrealBuildTool
 					// If it's a game module (plugin or otherwise), add the root source directory to the include paths.
 					if (RulesObject.File.IsUnderDirectory(BaseSourceDirectory) || (RulesObject.Plugin != null && RulesObject.Plugin.LoadedFrom == PluginLoadedFrom.Project))
 					{
-						if (DirectoryReference.Exists(BaseSourceDirectory))
+						if (DirectoryItem.GetItemByDirectoryReference(BaseSourceDirectory).Exists)
 						{
 							RulesObject.PublicIncludePaths.Add(NormalizeIncludePath(BaseSourceDirectory));
 						}

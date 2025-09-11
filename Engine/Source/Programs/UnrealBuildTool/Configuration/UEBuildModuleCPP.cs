@@ -106,7 +106,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Verse source code directory associated with this module
 		/// </summary>
-		DirectoryReference? AssociatedVerseDirectory;
+		DirectoryItem? AssociatedVerseDirectory;
 
 		/// <summary>
 		/// Create PerModuleInline source file. Defaults to PrimaryModule in a binary but could be another one if primary module does not depend on core
@@ -116,7 +116,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The Verse source code directory associated with this module if any
 		/// </summary>
-		public override DirectoryReference? VerseDirectory => AssociatedVerseDirectory;
+		public override DirectoryReference? VerseDirectory => AssociatedVerseDirectory?.Location;
 
 		protected override void GetReferencedDirectories(HashSet<DirectoryReference> Directories)
 		{
@@ -258,18 +258,23 @@ namespace UnrealBuildTool
 			this.GeneratedCodeDirectory = GeneratedCodeDirectory;
 
 			// Check for a Verse directory next to the rules file
-			DirectoryReference MaybeVerseDirectory = DirectoryReference.Combine(Rules.File.Directory, "Verse");
-			if (IsValidVerseDirectory(MaybeVerseDirectory))
+			DirectoryItem RulesDirectory = DirectoryItem.GetItemByDirectoryReference(Rules.File.Directory);
+			if (RulesDirectory.TryGetDirectory("Verse", out DirectoryItem? MaybeVerseDirectory))
 			{
-				AssociatedVerseDirectory = MaybeVerseDirectory;
-				bDependsOnVerse = true;
+				if (IsValidVerseDirectory(MaybeVerseDirectory.Location))
+				{
+					AssociatedVerseDirectory = MaybeVerseDirectory;
+					bDependsOnVerse = true;
+				}
 			}
-			
+
 			// Check for a Proto directory next to the rules file
-			DirectoryReference MaybeProtoDirectory = DirectoryReference.Combine(Rules.File.Directory, "Proto");
-			if (IsValidProtoDirectory(MaybeProtoDirectory))
+			if (RulesDirectory.TryGetDirectory("Proto", out DirectoryItem? MaybeProtoDirectory))
 			{
-				bHasProto = true;
+				if (IsValidProtoDirectory(MaybeProtoDirectory.Location))
+				{
+					bHasProto = true;
+				}
 			}
 
 			if (Rules.bAddDefaultIncludePaths)
@@ -355,43 +360,39 @@ namespace UnrealBuildTool
 		private void AddDefaultIncludePaths()
 		{
 			// Add the module's parent directory to the public include paths, so other modules may include headers from it explicitly.
-			foreach (DirectoryReference ModuleDir in ModuleDirectories)
+			foreach (DirectoryItem ModuleDir in ModuleDirectories)
 			{
 				// Add the parent directory to the legacy parent include paths.
-				LegacyParentIncludePaths.Add(ModuleDir.ParentDirectory!);
+				LegacyParentIncludePaths.Add(ModuleDir.Location.ParentDirectory!);
 
 				// Add the base directory to the legacy include paths.
-				LegacyPublicIncludePaths.Add(ModuleDir);
+				LegacyPublicIncludePaths.Add(ModuleDir.Location);
 
 				// Add the 'classes' directory, if it exists
-				DirectoryReference ClassesDirectory = DirectoryReference.Combine(ModuleDir, "Classes");
-				if (DirectoryLookupCache.DirectoryExistsAndContainsFiles(ClassesDirectory, SearchOption.AllDirectories))
+				if (ModuleDir.TryGetDirectory("Classes", out DirectoryItem? ClassesDirectory) && ClassesDirectory.ContainsFiles(SearchOption.AllDirectories))
 				{
-					PublicIncludePaths.Add(ClassesDirectory);
+					PublicIncludePaths.Add(ClassesDirectory.Location);
 				}
 
 				// Add all the public directories
-				DirectoryReference PublicDirectory = DirectoryReference.Combine(ModuleDir, "Public");
-				if (DirectoryLookupCache.DirectoryExistsAndContainsFiles(PublicDirectory, SearchOption.AllDirectories))
+				if (ModuleDir.TryGetDirectory("Public", out DirectoryItem? PublicDirectory) && PublicDirectory.ContainsFiles(SearchOption.AllDirectories))
 				{
-					PublicIncludePaths.Add(PublicDirectory);
+					PublicIncludePaths.Add(PublicDirectory.Location);
 
 					IReadOnlySet<string> ExcludeNames = UEBuildPlatform.GetBuildPlatform(Rules.Target.Platform).GetExcludedFolderNames();
-					EnumerateLegacyIncludePaths(DirectoryItem.GetItemByDirectoryReference(PublicDirectory), ExcludeNames, LegacyPublicIncludePaths);
+					EnumerateLegacyIncludePaths(PublicDirectory, ExcludeNames, LegacyPublicIncludePaths);
 				}
 
 				// Add the 'internal' directory, if it exists
-				DirectoryReference InternalDirectory = DirectoryReference.Combine(ModuleDir, "Internal");
-				if (DirectoryLookupCache.DirectoryExistsAndContainsFiles(InternalDirectory, SearchOption.AllDirectories))
+				if (ModuleDir.TryGetDirectory("Internal", out DirectoryItem? InternalDirectory) && InternalDirectory.ContainsFiles(SearchOption.AllDirectories))
 				{
-					InternalIncludePaths.Add(InternalDirectory);
+					InternalIncludePaths.Add(InternalDirectory.Location);
 				}
 
 				// Add the base private directory for this module
-				DirectoryReference PrivateDirectory = DirectoryReference.Combine(ModuleDir, "Private");
-				if (DirectoryLookupCache.DirectoryExistsAndContainsFiles(PrivateDirectory, SearchOption.AllDirectories))
+				if (ModuleDir.TryGetDirectory("Private", out DirectoryItem? PrivateDirectory) && PrivateDirectory.ContainsFiles(SearchOption.AllDirectories))
 				{
-					PrivateIncludePaths.Add(PrivateDirectory);
+					PrivateIncludePaths.Add(PrivateDirectory.Location);
 				}
 			}
 		}
@@ -504,10 +505,9 @@ namespace UnrealBuildTool
 			}
 
 			// Add all the module source directories to the makefile
-			foreach (DirectoryReference ModuleDirectory in ModuleDirectories)
+			foreach (DirectoryItem ModuleDirectory in ModuleDirectories)
 			{
-				DirectoryItem ModuleDirectoryItem = DirectoryItem.GetItemByDirectoryReference(ModuleDirectory);
-				Graph.AddSourceDir(ModuleDirectoryItem);
+				Graph.AddSourceDir(ModuleDirectory);
 			}
 
 			// Find all the input files
@@ -898,9 +898,9 @@ namespace UnrealBuildTool
 				CppCompileEnvironment SingleCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
 				SingleCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
 				SingleCompileEnvironment.bUseUnity = false;
-				foreach (DirectoryReference Directory in ModuleDirectories)
+				foreach (DirectoryItem Directory in ModuleDirectories)
 				{
-					ToolChain.CreateSpecificFileAction(SingleCompileEnvironment, Directory, IntermediateDirectory, Graph);
+					ToolChain.CreateSpecificFileAction(SingleCompileEnvironment, Directory.Location, IntermediateDirectory, Graph);
 				}
 			}
 
@@ -2760,10 +2760,9 @@ namespace UnrealBuildTool
 			InputFileCollection InputFiles = new InputFileCollection();
 
 			SourceDirectories = new HashSet<DirectoryReference>();
-			foreach (DirectoryReference Dir in ModuleDirectories)
+			foreach (DirectoryItem Dir in ModuleDirectories)
 			{
-				DirectoryItem ModuleDirectoryItem = DirectoryItem.GetItemByDirectoryReference(Dir);
-				FindInputFilesFromDirectoryRecursive(ModuleDirectoryItem, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+				FindInputFilesFromDirectoryRecursive(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
 			}
 
 			return InputFiles;

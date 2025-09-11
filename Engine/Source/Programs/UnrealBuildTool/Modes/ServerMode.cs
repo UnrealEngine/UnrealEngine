@@ -358,10 +358,10 @@ namespace UnrealBuildTool
 						}
 
 						CppCompileEnvironment ModuleCompileEnvironment = Module.CreateModuleCompileEnvironment(CurrentTarget.Rules, BinaryCompileEnvironment, Logger);
-						foreach (DirectoryReference Dir in Module.ModuleDirectories)
+						foreach (DirectoryItem Dir in Module.ModuleDirectories)
 						{
 							BrowseConfigurationFolders.Add(Dir.ToString());
-							CurrentTargetIntellisenseInfo.DirToModule.TryAdd(Dir, Module);
+							CurrentTargetIntellisenseInfo.DirToModule.TryAdd(Dir.Location, Module);
 						}
 						if (Module.GeneratedCodeDirectory != null)
 						{

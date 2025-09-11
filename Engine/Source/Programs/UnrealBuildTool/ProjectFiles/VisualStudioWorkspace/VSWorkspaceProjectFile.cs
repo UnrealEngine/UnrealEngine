@@ -279,7 +279,7 @@ namespace UnrealBuildTool
 					CppCompileEnvironment ModuleCompileEnvironment = ModuleCpp.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger);
 					TargetInfo.ModuleToCompileSettings.Add(ModuleCpp.Name, ExportModule(ModuleCpp, TargetToolChain, ModuleCompileEnvironment));
 
-					foreach (DirectoryReference ModuleDirectory in ModuleCpp.ModuleDirectories)
+					foreach (DirectoryItem ModuleDirectory in ModuleCpp.ModuleDirectories)
 					{
 						TargetInfo.DirToModule.TryAdd(ModuleDirectory.FullName, ModuleCpp.Name);
 					}

@@ -486,9 +486,9 @@ namespace UnrealBuildTool
 					{
 						continue;
 					}
-					foreach (DirectoryReference AdditionalDir in Module.ModuleDirectories)
+					foreach (DirectoryItem AdditionalDir in Module.ModuleDirectories)
 					{
-						if (AdditionalDir != Module.ModuleDirectory)
+						if (AdditionalDir.Location != Module.ModuleDirectory)
 						{
 							PathToModule.TryAdd(AdditionalDir.FullName.Replace('\\', '/'), Module);
 						}
@@ -563,9 +563,9 @@ namespace UnrealBuildTool
 					// When adding to ValidPaths, make sure the Module directory ends in a / so we match the exact folder later
 					ValidPaths.Add(AdjustModulePathForMatching(ModuleDir));
 
-					foreach (DirectoryReference AdditionalDir in Module.ModuleDirectories)
+					foreach (DirectoryItem AdditionalDir in Module.ModuleDirectories)
 					{
-						if (AdditionalDir != Module.ModuleDirectory)
+						if (AdditionalDir.Location != Module.ModuleDirectory)
 						{
 							ValidPaths.Add(AdjustModulePathForMatching(AdditionalDir.FullName));
 						}

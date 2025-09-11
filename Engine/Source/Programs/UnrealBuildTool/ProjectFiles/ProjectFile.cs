@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -260,13 +261,13 @@ namespace UnrealBuildTool
 			AddIntelliSenseIncludePaths(SystemIncludePaths, CompileEnvironment.SystemIncludePaths);
 			AddIntelliSenseIncludePaths(UserIncludePaths, CompileEnvironment.UserIncludePaths);
 
-			foreach (DirectoryReference BaseDir in Module.ModuleDirectories)
+			foreach (DirectoryItem BaseDir in Module.ModuleDirectories)
 			{
 				BuildEnvironment? BuildEnvironment;
-				if (!BaseDirToBuildEnvironment.TryGetValue(BaseDir, out BuildEnvironment))
+				if (!BaseDirToBuildEnvironment.TryGetValue(BaseDir.Location, out BuildEnvironment))
 				{
 					BuildEnvironment = new BuildEnvironment();
-					BaseDirToBuildEnvironment.Add(BaseDir, BuildEnvironment);
+					BaseDirToBuildEnvironment.Add(BaseDir.Location, BuildEnvironment);
 				}
 
 				AddIntelliSenseIncludePaths(BuildEnvironment.SystemIncludePaths, CompileEnvironment.SystemIncludePaths);

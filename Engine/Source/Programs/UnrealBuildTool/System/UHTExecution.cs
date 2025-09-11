@@ -98,7 +98,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Paths to all potential module source directories (with platform extension directories added in)
 		/// </summary>
-		public required DirectoryReference[] ModuleDirectories;
+		public required DirectoryItem[] ModuleDirectories;
 
 		/// <summary>
 		/// The include search path for generated headers to include other headers
@@ -229,7 +229,7 @@ namespace UnrealBuildTool
 		{
 			ModuleName = Reader.ReadString()!;
 			ModuleRulesFile = Reader.ReadFileReference();
-			ModuleDirectories = Reader.ReadArray<DirectoryReference>(Reader.ReadDirectoryReferenceNotNull)!;
+			ModuleDirectories = Reader.ReadArray<DirectoryItem>(() => Reader.ReadDirectoryItem()!)!;
 			ModuleIncludePaths = Reader.ReadArray<DirectoryReference>(Reader.ReadDirectoryReferenceNotNull)!;
 			ModuleType = Reader.ReadString()!;
 			OverrideModuleType = Reader.ReadString()!;
@@ -260,7 +260,7 @@ namespace UnrealBuildTool
 		{
 			Writer.WriteString(ModuleName);
 			Writer.WriteFileReference(ModuleRulesFile);
-			Writer.WriteArray<DirectoryReference>(ModuleDirectories, Writer.WriteDirectoryReference);
+			Writer.WriteArray<DirectoryItem>(ModuleDirectories, Writer.WriteDirectoryItem);
 			Writer.WriteArray<DirectoryReference>(ModuleIncludePaths, Writer.WriteDirectoryReference);
 			Writer.WriteString(ModuleType);
 			Writer.WriteString(OverrideModuleType);
@@ -613,7 +613,7 @@ namespace UnrealBuildTool
 				{
 					Queue.Enqueue(() =>
 					{
-						foreach (DirectoryItem ModuleDirectoryItem in Module.ModuleDirectories.Select(x => DirectoryItem.GetItemByDirectoryReference(x)))
+						foreach (DirectoryItem ModuleDirectoryItem in Module.ModuleDirectories)
 						{
 							List<FileItem> HeaderFiles = [];
 							FindHeaders(ModuleDirectoryItem, ExcludedFolders, HeaderFiles);
@@ -716,12 +716,10 @@ namespace UnrealBuildTool
 
 		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue)
 		{
-			foreach (DirectoryReference ModuleDirectory in ModuleInfo.ModuleDirectories)
+			foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
 			{
-				DirectoryItem ModuleDirectoryItem = DirectoryItem.GetItemByDirectoryReference(ModuleDirectory);
-
 				List<FileItem> HeaderFiles = [];
-				FindHeaders(ModuleDirectoryItem, ExcludedFolders, HeaderFiles);
+				FindHeaders(ModuleDirectory, ExcludedFolders, HeaderFiles);
 
 				foreach (FileItem HeaderFile in HeaderFiles)
 				{
@@ -739,19 +737,19 @@ namespace UnrealBuildTool
 				lock (ModuleInfo)
 				{
 					bool bFoundHeaderLocation = false;
-					foreach (DirectoryReference ModuleDirectory in ModuleInfo.ModuleDirectories)
+					foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
 					{
-						if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory, "Classes")))
+						if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Classes")))
 						{
 							ModuleInfo.PublicUObjectClassesHeaders.Add(HeaderFile);
 							bFoundHeaderLocation = true;
 						}
-						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory, "Public")))
+						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Public")))
 						{
 							ModuleInfo.PublicUObjectHeaders.Add(HeaderFile);
 							bFoundHeaderLocation = true;
 						}
-						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory, "Internal")))
+						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Internal")))
 						{
 							ModuleInfo.InternalUObjectHeaders.Add(HeaderFile);
 							bFoundHeaderLocation = true;
