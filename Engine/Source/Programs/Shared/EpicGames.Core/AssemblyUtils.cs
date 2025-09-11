@@ -102,57 +102,54 @@ namespace EpicGames.Core
 			}
 
 			string assemblyName = Path.GetFileNameWithoutExtension(assemblyPath);
+			DateTime assemblyLastWriteTime = File.GetLastWriteTimeUtc(assemblyPath);
 			lock(s_assemblyLocationCache)
 			{
-				if (s_assemblyLocationCache.TryGetValue(assemblyName, out string? oldAssemblyPath))
+				if (s_assemblyLocationCache.ContainsKey(assemblyName))
 				{
-					if (oldAssemblyPath != assemblyPath)
+					// We already have this assembly in our cache. Only replace it if the discovered file is newer (to avoid stale assemblies breaking stuff).
+					if (assemblyLastWriteTime > s_assemblyWriteTimes[assemblyName])
 					{
-						// We already have this assembly in our cache. Only replace it if the discovered file is newer (to avoid stale assemblies breaking stuff).
-						DateTime assemblyLastWriteTime = File.GetLastWriteTimeUtc(assemblyPath);
-						if (assemblyLastWriteTime > s_assemblyWriteTimes[assemblyName])
-						{
-							s_assemblyLocationCache[assemblyName] = assemblyPath;
-							s_assemblyWriteTimes[assemblyName] = assemblyLastWriteTime;
-						}
+						s_assemblyLocationCache[assemblyName] = assemblyPath;
+						s_assemblyWriteTimes[assemblyName] = assemblyLastWriteTime;
 					}
 				}
 				else
 				{
 					// This is the first copy of this assembly ... add it to our cache.
 					s_assemblyLocationCache.Add(assemblyName, assemblyPath);
-					s_assemblyWriteTimes.Add(assemblyName, File.GetLastWriteTimeUtc(assemblyPath));
+					s_assemblyWriteTimes.Add(assemblyName, assemblyLastWriteTime);
 				}
+			}
 
-				if (!s_addedToAssemblyResolver)
+			if (!s_addedToAssemblyResolver)
+			{
+				AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
 				{
-					AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
+					// Name is fully qualified assembly definition - e.g. "p4dn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=ff968dc1933aba6f"
+					string assemblyName = args.Name!.Split(',')[0];
+					lock (s_assemblyLocationCache)
 					{
-						// Name is fully qualified assembly definition - e.g. "p4dn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=ff968dc1933aba6f"
-						string assemblyName = args.Name!.Split(',')[0];
-						lock (s_assemblyLocationCache)
+						if (s_assemblyLocationCache.TryGetValue(assemblyName, out string? assemblyLocation))
 						{
-							if (s_assemblyLocationCache.TryGetValue(assemblyName, out string? assemblyLocation))
+							// We have this assembly in our folder.					
+							if (File.Exists(assemblyLocation))
 							{
-								// We have this assembly in our folder.					
-								if (File.Exists(assemblyLocation))
-								{
-									// The assembly still exists, so load it.
-									return Assembly.LoadFile(assemblyLocation);
-								}
-								else
-								{
-									// The assembly no longer exists on disk, so remove it from our cache.
-									s_assemblyLocationCache.Remove(assemblyName);
-								}
+								// The assembly still exists, so load it.
+								return Assembly.LoadFile(assemblyLocation);
+							}
+							else
+							{
+								// The assembly no longer exists on disk, so remove it from our cache.
+								s_assemblyLocationCache.Remove(assemblyName);
 							}
 						}
+					}
 
-						return null;
-					};
+					return null;
+				};
 
-					s_addedToAssemblyResolver = true;
-				}
+				s_addedToAssemblyResolver = true;
 			}
 		}
 
