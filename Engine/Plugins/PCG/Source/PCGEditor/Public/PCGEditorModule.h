@@ -65,6 +65,8 @@ protected:
 	void RegisterOnEditorModeChange();
 	void OnEditorModeIDChanged(const FEditorModeID& EditorModeID, bool bIsEntering);
 
+	void OnPreExit();
+
 	/** [EXPERIMENTAL] Used to refresh procedural instances when materials are modified which can otherwise be lost.
 	* Note: This function subject to change/removal without deprecation.
 	*/
