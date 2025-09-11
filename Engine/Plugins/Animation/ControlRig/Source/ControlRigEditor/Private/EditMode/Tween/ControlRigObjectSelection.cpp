@@ -187,10 +187,17 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 				}
 			}
 		}
-		const UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(MovieScene->FindTrack(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None));
-		if (Track && Track->GetControlRig() && SelectedControlRigs.Contains(Track->GetControlRig()))
+
+		const TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(
+			UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None
+			);
+		for (const UMovieSceneTrack* Track : Tracks)
 		{
-			SetupControlRigTrackChannels(Track);
+			const UMovieSceneControlRigParameterTrack* ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+			if (ControlRigTrack && ControlRigTrack->GetControlRig() && SelectedControlRigs.Contains(ControlRigTrack->GetControlRig()))
+			{
+				SetupControlRigTrackChannels(ControlRigTrack);
+			}
 		}
 	}
 	
