@@ -285,6 +285,10 @@ namespace UE::RivermaxCore::Private
 	
 	void FRivermaxOutStream::DestroyStream()
 	{
+		constexpr float TimeOutSecs = 3.f;
+		constexpr float TimeToWaitIncrement = 0.3f;
+		float TimeWaited = 0.f;
+
 		auto CancelUnsentChunks = [&] {
 			rmx_status Status = CachedAPI->rmx_output_media_cancel_unsent_chunks(&StreamData.ChunkHandle);
 			if (Status != RMX_OK)
@@ -304,9 +308,16 @@ namespace UE::RivermaxCore::Private
 				// Sometimes the chunks are not cancelled above and this could get into deadlock unless 
 				// unesnt chunks are cancelled again.
 				CancelUnsentChunks();
-				FPlatformProcess::SleepNoStats(0.3);
+				FPlatformProcess::SleepNoStats(TimeToWaitIncrement);
+				TimeWaited += TimeToWaitIncrement;
 			}
-		} while (Status == RMX_BUSY);
+
+		} while (Status == RMX_BUSY && TimeWaited < TimeOutSecs);
+
+		if (Status == RMX_BUSY)
+		{
+			UE_LOG(LogRivermax, Warning, TEXT("Could not destroy the stream. StreamId: %d"), StreamId);
+		}
 	}
 
 	bool FRivermaxOutStream::WaitForNextRound()
@@ -520,6 +531,9 @@ namespace UE::RivermaxCore::Private
 			else if (Status == RMX_HW_SEND_QUEUE_IS_FULL)
 			{
 				Stats.CommitRetries++;
+
+				// Yeild the current timeslice in case there is another equal priority thread because RMX_HW_SEND_QUEUE_IS_FULL can last a few ms.
+				FPlatformProcess::SleepNoStats(0.f);
 				TRACE_CPUPROFILER_EVENT_SCOPE(CommitNextChunks::QUEUEFULL);
 				++ErrorCount;
 			}
