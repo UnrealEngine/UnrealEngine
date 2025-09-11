@@ -137,17 +137,27 @@ namespace UE::Audio::Insights
 
 	bool FAudioInsightsComponent::GetIsLiveSession() const
 	{
-		const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = UnrealInsightsModule.GetAnalysisSession();
 		if (Session.IsValid())
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-			const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*Session.Get());
-			if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
+			const UE::Trace::FStoreClient* StoreClient = UnrealInsightsModule.GetStoreClient();
+			if (StoreClient)
 			{
-				return !Session->IsAnalysisComplete() && DiagnosticsProvider->IsSessionInfoAvailable();
+				const UE::Trace::FStoreClient::FSessionInfo* SessionInfo = StoreClient->GetSessionInfoByTraceId(Session->GetTraceId());
+				return !Session->IsAnalysisComplete() && SessionInfo != nullptr;
+			}
+			// Direct traces have a trace ID of zero and a null StoreClient - check IDiagnosticsProvider to see if we are running a direct trace
+			else if (Session->GetTraceId() == 0)
+			{
+				const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*Session.Get());
+				if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
+				{
+					return !Session->IsAnalysisComplete();
+				}
 			}
 		}
 
