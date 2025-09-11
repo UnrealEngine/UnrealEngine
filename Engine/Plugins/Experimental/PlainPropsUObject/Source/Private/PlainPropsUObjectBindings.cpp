@@ -3533,7 +3533,7 @@ static void InitBatchedProperties()
 
 struct FPlainPropsBindingScope
 {
-	static const FTransform DefaultTransform;
+	inline static const FTransform DefaultTransform;
 
 	FPlainPropsBindingScope()
 		: Transform()
