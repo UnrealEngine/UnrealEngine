@@ -194,6 +194,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
 						(IUhtExportFactory factory) =>
 						{
+							new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
 							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
 						});
 				}
