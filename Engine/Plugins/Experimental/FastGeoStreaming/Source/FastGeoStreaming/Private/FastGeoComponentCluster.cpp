@@ -110,7 +110,7 @@ void FFastGeoComponentCluster::UpdateVisibility()
 	TArray<FFastGeoPrimitiveComponent*> HideComponents;
 	ForEachComponent<FFastGeoPrimitiveComponent>([&ShowComponents, &HideComponents](FFastGeoPrimitiveComponent& Component)
 	{
-		FWriteScopeLock WriteLock(Component.Lock.Get());
+		FWriteScopeLock WriteLock(*Component.Lock.Get());
 		const bool bOldIsDrawnInGame = Component.IsDrawnInGame();
 		Component.UpdateVisibility();
 		const bool bIsDrawnInGame = Component.IsDrawnInGame();
@@ -141,7 +141,7 @@ void FFastGeoComponentCluster::ForceUpdateVisibility(const TArray<FFastGeoPrimit
 	TArray<FFastGeoPrimitiveComponent*> HideComponents;
 	for (FFastGeoPrimitiveComponent* Component : Components)
 	{
-		FWriteScopeLock WriteLock(Component->Lock.Get());
+		FWriteScopeLock WriteLock(*Component->Lock.Get());
 		Component->UpdateVisibility();
 		const bool bIsDrawnInGame = Component->IsDrawnInGame();
 		if (FPrimitiveSceneProxy* SceneProxy = Component->GetSceneProxy())
@@ -179,7 +179,7 @@ void FFastGeoComponentCluster::UpdateVisibility_Internal(TArray<FFastGeoPrimitiv
 			{
 				for (FFastGeoPrimitiveComponent* Component : InOutComponents)
 				{
-					FReadScopeLock ReadLock(Component->Lock.Get());
+					FReadScopeLock ReadLock(*Component->Lock.Get());
 					if (FPrimitiveSceneProxy* Proxy = Component->GetSceneProxy())
 					{
 						// Test whether the primitive was added to the scene (or is pending)
