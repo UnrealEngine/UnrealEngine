@@ -884,7 +884,7 @@ namespace Gauntlet
 				}
 			}
 
-			Horde.OnStepSummary += () => $"* **{ReportName}**: [Open link]({URLLink})";
+			Horde.OnStepSummaryFinalization += () => $"* **{ReportName}**: [Open link]({URLLink})";
 		}
 
 		public virtual void PopulateCommandlineInfo()

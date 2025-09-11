@@ -140,6 +140,11 @@ namespace AutomatedPerfTest
 		private bool GeneratePRSReport = false;
 
 		/// <summary>
+		/// To ensure that PRS report is added only once per report
+		/// </summary>
+		private bool IsPRSAdded = false;
+
+		/// <summary>
 		/// Set up the base list of possible expected errors, plus the messages to deliver if encountered.
 		/// </summary>
 		protected virtual void InitHandledErrors()
@@ -490,10 +495,15 @@ namespace AutomatedPerfTest
 				string UtraceLocation = Path.Combine(OutputPath, "Traces");
 				string FileFilter = "*.utrace";
 				string ArtifactReportName = "Trace Insights Report";
-				string PRSReportName = "PRS Report Upload";
 
 				AddTestReportArtifacts(Result, Report, ArtifactReportName, UtraceLocation, FileFilter);
+			}
+
+			if (!IsPRSAdded)
+			{
+				string PRSReportName = "PRS Report Upload";
 				AddLinkToReport(Report, PRSReportName, PRSReportLink);
+				IsPRSAdded = true;
 			}
 
 			Report.SetMetadata("PerfType", GetSubtestName(Config));

@@ -53,6 +53,13 @@ namespace Gauntlet
 		/// <returns></returns>
 		public static SummaryLineDelegate OnStepSummary;
 
+		/// <summary>
+		/// Delegate called when the Horde step summary is finalized.
+		/// Returned string is appended as a line to the summary report.
+		/// </summary>
+		/// <returns></returns>
+		public static SummaryLineDelegate OnStepSummaryFinalization;
+
 		public static void AddJobBuildMetaData(IBuildSource buildSource)
 		{
 			try
@@ -95,6 +102,14 @@ namespace Gauntlet
 				if (OnStepSummary != null)
 				{
 					foreach (SummaryLineDelegate callback in OnStepSummary.GetInvocationList())
+					{
+						Markdown.AppendLine(callback());
+					}
+				}
+
+				if (OnStepSummaryFinalization != null)
+				{
+					foreach (SummaryLineDelegate callback in OnStepSummaryFinalization.GetInvocationList())
 					{
 						Markdown.AppendLine(callback());
 					}
