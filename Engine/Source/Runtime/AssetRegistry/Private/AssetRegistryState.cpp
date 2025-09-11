@@ -2410,6 +2410,7 @@ bool FAssetRegistryState::Load(FArchive& OriginalAr, const FAssetRegistryLoadOpt
 /* static */ bool FAssetRegistryState::LoadFromDisk(const TCHAR* InPath, const FAssetRegistryLoadOptions& InOptions,
 	FAssetRegistryState& OutState, FAssetRegistryVersion::Type* OutVersion)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FAssetRegistryState::LoadFromDisk");
 	check(InPath);
 
 	TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(InPath));
