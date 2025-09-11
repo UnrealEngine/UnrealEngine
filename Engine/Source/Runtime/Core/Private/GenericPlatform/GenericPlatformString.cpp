@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformString.h"
+#include "GenericPlatform/GenericWidePlatformString.h"
+#include "GenericPlatform/StandardPlatformString.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/Char.h"
+#include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "Logging/LogMacros.h"
 
@@ -20,6 +23,679 @@ template <> const TCHAR* FGenericPlatformString::GetEncodingTypeName<wchar_t>() 
 void* FGenericPlatformString::Memcpy(void* Dest, const void* Src, SIZE_T Count)
 {
 	return FMemory::Memcpy(Dest, Src, Count);
+}
+
+namespace
+{
+	// Output iterator which will not overflow the destination buffer but will keep track of how many characters have been written.
+	// It will also null terminate the output when destructed.
+	template <typename CharType>
+	struct TSafeDestIterator
+	{
+		// Non-copyable
+		TSafeDestIterator(const TSafeDestIterator&) = delete;
+		TSafeDestIterator& operator=(const TSafeDestIterator&) = delete;
+
+		explicit TSafeDestIterator(CharType* InPtr, SIZE_T InEnd)
+			: NumCharsWritten(0)
+			, Ptr(InPtr)
+			, EndMinusOne(InPtr + InEnd - 1)
+		{
+			check(InPtr);
+		}
+
+		FORCENOINLINE ~TSafeDestIterator()
+		{
+			// Auto-terminate buffer
+			*Ptr = 0;
+		}
+
+		// Writes Count instances of Ch to the destination buffer
+		FORCENOINLINE TSafeDestIterator& Write(CharType Ch, int32 Count = 1)
+		{
+			// Ensure we're not in the error state
+			if (EndMinusOne)
+			{
+				NumCharsWritten += Count;
+
+				int32 NumToWrite = FPlatformMath::Min(Count, (int32)(EndMinusOne - Ptr));
+				for (int32 Val = NumToWrite; Val; --Val)
+				{
+					*Ptr++ = Ch;
+				}
+
+				if (NumToWrite != Count)
+				{
+					EndMinusOne = 0;
+				}
+			}
+
+			return *this;
+		}
+
+		// Writes Count characters from Src to the destination buffer
+		template <typename OtherCharType>
+		FORCENOINLINE TSafeDestIterator& Write(const OtherCharType* Src, int32 Count)
+		{
+			// Ensure we're not in the error state
+			if (EndMinusOne)
+			{
+				NumCharsWritten += Count;
+
+				if constexpr (std::is_same_v<ANSICHAR, OtherCharType> && std::is_same_v<WIDECHAR, CharType>)
+				{
+					int32 ConvertedLength = FPlatformString::ConvertedLength<WIDECHAR, UTF8CHAR>((const UTF8CHAR*)Src) - 1;
+					int32 NumToWrite = FPlatformMath::Min(ConvertedLength, (int32)(EndMinusOne - Ptr));
+					CharType* Result = FPlatformString::Convert(Ptr, NumToWrite, (const UTF8CHAR*)Src, Count);
+
+					if (NumToWrite != ConvertedLength)
+					{
+						EndMinusOne = 0;
+					}
+					else
+					{
+						Ptr = Result;
+					}
+				}
+				else if constexpr (std::is_same_v<WIDECHAR, OtherCharType> && std::is_same_v<ANSICHAR, CharType>)
+				{
+					int32 ConvertedLength = FPlatformString::ConvertedLength<UTF8CHAR, WIDECHAR>(Src) - 1;
+					int32 NumToWrite = FPlatformMath::Min(ConvertedLength, (int32)(EndMinusOne - Ptr));
+					CharType* Result = (CharType*)FPlatformString::Convert((UTF8CHAR*)Ptr, NumToWrite, Src, Count);
+
+					if (NumToWrite != ConvertedLength)
+					{
+						EndMinusOne = 0;
+					}
+					else
+					{
+						Ptr = Result;
+					}
+				}
+				else
+				{
+					int32 NumToWrite = FPlatformMath::Min(Count, (int32)(EndMinusOne - Ptr));
+
+					for (int32 Val = NumToWrite; Val; --Val)
+					{
+						*Ptr++ = *Src++;
+					}
+
+					if (NumToWrite != Count)
+					{
+						EndMinusOne = 0;
+					}
+				}
+			}
+
+			return *this;
+		}
+
+		explicit operator bool() const
+		{
+			return !!EndMinusOne;
+		}
+
+		int32 GetNumCharsWritten() const
+		{
+			return NumCharsWritten;
+		}
+
+	private:
+		int32     NumCharsWritten;
+		CharType* Ptr;
+		CharType* EndMinusOne; // when null, this means the iterator has already moved past the writable area of the buffer
+	};
+
+	static inline bool CharIsIntegerFormatSpecifier(TCHAR Char)
+	{
+		return (Char == 'i') | (Char == 'd') | (Char == 'u') | (Char == 'X') | (Char == 'x');
+	}
+
+	template <typename FormatCharType, typename ArgCharType>
+	void WriteStringArg(TSafeDestIterator<FormatCharType>& DestIter, const ArgCharType* Val, int FieldLen, int PrecisionLen)
+	{
+		int RetCnt = PrecisionLen < 0 ? FPlatformString::Strlen(Val) : FPlatformString::Strnlen(Val, PrecisionLen);
+
+		int Spaces = FPlatformMath::Max(FPlatformMath::Abs(FieldLen) - RetCnt, 0);
+		if (Spaces > 0 && FieldLen > 0)
+		{
+			DestIter.Write(TEXT(' '), Spaces);
+		}
+		DestIter.Write(Val, RetCnt);
+		if (Spaces > 0 && FieldLen < 0)
+		{
+			DestIter.Write(TEXT(' '), Spaces);
+		}
+	}
+
+	template <typename ArgCharType, typename FormatCharType, typename VaListType>
+	void ProcessStringArg(TSafeDestIterator<FormatCharType>& DestIter, const FormatCharType*& Src, int FieldLen, int PrecisionLen, VaListType& ArgPtr)
+	{
+		// ArgPtr is taken as a templated parameter, despite being a va_list, because on some
+		// architectures it could be an array type, and when an array is used as a function parameter,
+		// the named value is treated as a pointer and won't bind to an array reference.
+
+		Src++;
+		static const ArgCharType* Null = LITERAL(ArgCharType, "(null)");
+		const ArgCharType* Val = va_arg(ArgPtr, ArgCharType*);
+		if (Val == nullptr)
+		{
+			Val = Null;
+		}
+
+		WriteStringArg(DestIter, Val, FieldLen, PrecisionLen);
+	}
+
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, WIDECHAR Char, const WIDECHAR* InputFormat)													{ printf(MsgFormat, (wint_t)Char, TCHAR_TO_ANSI(InputFormat)); }
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, WIDECHAR Char1, WIDECHAR Char2, const WIDECHAR* InputFormat)									{ printf(MsgFormat, (wint_t)Char1, (wint_t)Char2, TCHAR_TO_ANSI(InputFormat)); }
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, WIDECHAR Char1, WIDECHAR Char2, WIDECHAR Char3, const WIDECHAR* InputFormat)					{ printf(MsgFormat, (wint_t)Char1, (wint_t)Char2, (wint_t)Char3, TCHAR_TO_ANSI(InputFormat)); }
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, WIDECHAR Char1, WIDECHAR Char2, WIDECHAR Char3, WIDECHAR Char4, const WIDECHAR* InputFormat)	{ printf(MsgFormat, (wint_t)Char1, (wint_t)Char2, (wint_t)Char3, (wint_t)Char4, TCHAR_TO_ANSI(InputFormat)); }
+
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, ANSICHAR Char, const ANSICHAR* InputFormat)													{ printf(MsgFormat, Char, InputFormat); }
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, ANSICHAR Char1, ANSICHAR Char2, const ANSICHAR* InputFormat)									{ printf(MsgFormat, Char1, Char2, InputFormat); }
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, ANSICHAR Char1, ANSICHAR Char2, ANSICHAR Char3, const ANSICHAR* InputFormat)					{ printf(MsgFormat, Char1, Char2, Char3, InputFormat); }
+	static void LogUnrecognizedFormatCharacters(const char* MsgFormat, ANSICHAR Char1, ANSICHAR Char2, ANSICHAR Char3, ANSICHAR Char4, const ANSICHAR* InputFormat) { printf(MsgFormat, Char1, Char2, Char3, Char4, InputFormat); }
+
+	template <typename CharType, typename VaListType>
+	static int32 GetVarArgsImpl(CharType* Dest, SIZE_T DestSize, const CharType*& Fmt, VaListType& ArgPtr)
+	{
+		if (Fmt == nullptr)
+		{
+			if ((DestSize > 0) && (Dest != nullptr))
+			{
+				*Dest = 0;
+			}
+			return 0;
+		}
+
+		const CharType* Src = Fmt;
+
+		TSafeDestIterator<CharType> DestIter(Dest, DestSize);
+		while (*Src)
+		{
+			if (*Src != '%')
+			{
+				if (!DestIter.Write(*Src++))
+				{
+					return -1;
+				}
+				continue;
+			}
+
+			const CharType* Percent = Src;
+			int FieldLen = 0;
+			bool bVariablePrecision = false;
+			int PrecisionLen = -1;
+
+			Src++; // skip the '%' char...
+
+			// Skip modifier flags that don't need additional processing;
+			// they still get passed to snprintf() below based on the conversion.
+			while (*Src == '+' || *Src == '#' || *Src == TEXT(' ') || *Src == TEXT('0'))
+			{
+				Src++;
+			}
+
+			// check for field width requests...
+			if ((*Src == '-') || ((*Src >= '0') && (*Src <= '9')))
+			{
+				const CharType* Cur = Src + 1;
+				while ((*Cur >= '0') && (*Cur <= '9'))
+				{
+					Cur++;
+				}
+
+				FieldLen = FPlatformString::Atoi(Src);
+				Src = Cur;
+			}
+
+			// check for dynamic field requests
+			if (*Src == '*')
+			{
+				FieldLen = va_arg(ArgPtr, int32);
+				Src++;
+			}
+
+			if (*Src == '.')
+			{
+				const CharType* Cur = Src + 1;
+				if (*Cur == '*')
+				{
+					bVariablePrecision = true;
+					PrecisionLen = va_arg(ArgPtr, int32);
+					Cur++;
+				}
+				else
+				{
+					while ((*Cur >= '0') && (*Cur <= '9'))
+					{
+						Cur++;
+					}
+
+					PrecisionLen = FPlatformString::Atoi(Src + 1);
+				}
+				Src = Cur;
+			}
+
+			bool bIsNarrowString = std::is_same_v<CharType, ANSICHAR>;
+			// Check for 'ls' field, change to 's' and remember
+			if ((Src[0] == 'l' && Src[1] == 's'))
+			{
+				bIsNarrowString = false;
+				Src++;
+			}
+
+			// Check for 'hs' field, change to 's' and remember
+			if ((Src[0] == 'h' && Src[1] == 's'))
+			{
+				bIsNarrowString = true;
+				Src++;
+			}
+
+			switch (*Src)
+			{
+			case '%':
+			{
+				Src++;
+				if (!DestIter.Write('%'))
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 'c':
+			{
+				CharType Val = (CharType)va_arg(ArgPtr, int);
+				Src++;
+				bool bSuccess = true;
+				if (FieldLen > 1)
+				{
+					bSuccess = !!DestIter.Write(CharType(' '), FieldLen - 1);
+				}
+				bSuccess = bSuccess && !!DestIter.Write(Val);
+				if (FieldLen < -1)
+				{
+					bSuccess = bSuccess && !!DestIter.Write(CharType(' '), FPlatformMath::Abs(FieldLen + 1));
+				}
+				if (!bSuccess)
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 'd':
+			case 'i':
+			case 'X':
+			case 'x':
+			case 'u':
+			{
+				Src++;
+				int Val = va_arg(ArgPtr, int);
+				ANSICHAR AnsiNum[64];
+				ANSICHAR FmtBuf[30];
+
+				// limit width to the buffer size
+				FieldLen = FMath::Min(static_cast<int>(sizeof(AnsiNum)) - 1, FieldLen);
+
+				// Yes, this is lame.
+				int CpyIdx = 0;
+				while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+				{
+					if (LIKELY(*Percent != '*'))
+					{
+						FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+						++CpyIdx;
+					}
+					else
+					{
+						snprintf(&FmtBuf[CpyIdx], sizeof(FmtBuf) - CpyIdx, "%d", FieldLen);
+						while (CpyIdx < UE_ARRAY_COUNT(FmtBuf) && FmtBuf[CpyIdx] != 0)
+						{
+							++CpyIdx;
+						}
+					}
+					++Percent;
+				}
+				FmtBuf[CpyIdx] = 0;
+
+				int RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+				if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 'z':
+			case 'Z':
+			{
+				if (Src[1] == 0)
+				{
+					LogUnrecognizedFormatCharacters("Unknown percent [%lc] in FGenericWidePlatformString::GetVarArgs() [%s]\n.", Src[0], Fmt);
+					Src++;  // skip it, I guess.
+					break;
+				}
+
+				Src += 2;
+
+				size_t Val = va_arg(ArgPtr, size_t);
+
+				ANSICHAR AnsiNum[64];
+				ANSICHAR FmtBuf[30];
+
+				// limit width to the buffer size
+				FieldLen = FMath::Min(static_cast<int>(sizeof(AnsiNum)) - 1, FieldLen);
+
+				// Yes, this is lame.
+				int CpyIdx = 0;
+				while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+				{
+					if (LIKELY(*Percent != '*'))
+					{
+						FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+						++CpyIdx;
+					}
+					else
+					{
+						snprintf(&FmtBuf[CpyIdx], sizeof(FmtBuf) - CpyIdx, "%d", FieldLen);
+						while (CpyIdx < UE_ARRAY_COUNT(FmtBuf) && FmtBuf[CpyIdx] != 0)
+						{
+							++CpyIdx;
+						}
+					}
+					++Percent;
+				}
+				FmtBuf[CpyIdx] = 0;
+
+				int RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+				if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 'p':
+			{
+				Src++;
+				void* Val = va_arg(ArgPtr, void*);
+				ANSICHAR AnsiNum[30];
+				ANSICHAR FmtBuf[30];
+
+				// Yes, this is lame.
+				int CpyIdx = 0;
+				while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+				{
+					FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+					Percent++;
+					CpyIdx++;
+				}
+				FmtBuf[CpyIdx] = 0;
+
+				int RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+				if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 'l':
+			case 'I':
+			case 'h':
+			{
+				int RemainingSize = FPlatformString::Strlen(Src);
+
+				if (RemainingSize < 2)
+				{
+					LogUnrecognizedFormatCharacters("Unknown percent [%lc] in FGenericPlatformString::GetVarArgs() [%s]\n.", Src[0], Fmt);
+					Src++;  // skip it, I guess.
+					break;
+				}
+
+				// treat %ld as %d. Also shorts for %h will be promoted to ints. This path also handles %li, %lu, %lx and %lX.
+				if ((Src[0] == 'l' || Src[0] == 'h') && CharIsIntegerFormatSpecifier(Src[1]))
+				{
+					Src += 2;
+					long int Val = va_arg(ArgPtr, long int);
+					ANSICHAR AnsiNum[30];
+					ANSICHAR FmtBuf[30];
+
+					// Yes, this is lame.
+					int CpyIdx = 0;
+					while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+					{
+						FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+						Percent++;
+						CpyIdx++;
+					}
+					FmtBuf[CpyIdx] = 0;
+
+					int RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+					if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+					{
+						return -1;
+					}
+					break;
+				}
+				// Treat %lf as a %f
+				else if (Src[0] == 'l' && Src[1] == 'f')
+				{
+					Src += 2;
+					double Val = va_arg(ArgPtr, double);
+					ANSICHAR AnsiNum[340]; // make sure buffer is large enough to handle the longest double values, such as the largest number which is 316 characters including decimal point and 6 decimals
+					ANSICHAR FmtBuf[30];
+
+					// Yes, this is lame.
+					int CpyIdx = 0;
+					while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+					{
+						FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+						Percent++;
+						CpyIdx++;
+					}
+					FmtBuf[CpyIdx] = 0;
+
+					int RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+					if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+					{
+						return -1;
+					}
+					break;
+				}
+
+				// At this point we expect RemainingSize >= 3, but we know it's at least 2.
+				if (RemainingSize < 3)
+				{
+					LogUnrecognizedFormatCharacters("Unknown percent [%lc%lc] in FGenericPlatformString::GetVarArgs() [%s]\n.", Src[0], Src[1], Fmt);
+					Src++;  // skip it, I guess.
+					break;
+				}
+
+				// Deal with half-half formats - %hhd, %hhi, %hhu, %hhx and %hhX.
+				if (Src[0] == 'h')
+				{
+					if (Src[1] != 'h' || !CharIsIntegerFormatSpecifier(Src[2]))
+					{
+						LogUnrecognizedFormatCharacters("Unknown percent [%lc%lc%lc] in FGenericPlatformString::GetVarArgs() [%s]\n.", Src[0], Src[1], Src[2], Fmt);
+						Src++;  // skip it, I guess.
+						break;
+					}
+					Src += 3;
+					int Val = va_arg(ArgPtr, int);
+					ANSICHAR AnsiNum[8];
+					ANSICHAR FmtBuf[30];
+
+					// Yes, this is lame.
+					int CpyIdx = 0;
+					while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+					{
+						FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+						Percent++;
+						CpyIdx++;
+					}
+					FmtBuf[CpyIdx] = 0;
+
+					int RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+					if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+					{
+						return -1;
+					}
+					break;
+				}
+				else if (Src[0] == 'l')
+				{
+					if (Src[1] != 'l' || !CharIsIntegerFormatSpecifier(Src[2]))
+					{
+						LogUnrecognizedFormatCharacters("Unknown percent [%lc%lc%lc] in FGenericPlatformString::GetVarArgs() [%s]\n.", Src[0], Src[1], Src[2], Fmt);
+						Src++;  // skip it, I guess.
+						break;
+					}
+				}
+				else if (Src[0] == 'I')
+				{
+					if (RemainingSize < 4)
+					{
+						LogUnrecognizedFormatCharacters("Unknown percent [%lc%lc%lc] in FGenericPlatformString::GetVarArgs() [%s]\n.", Src[0], Src[1], Src[2], Fmt);
+						Src++;  // skip it, I guess.
+						break;
+					}
+					else if (Src[1] != '6' || Src[2] != '4' || !CharIsIntegerFormatSpecifier(Src[3]))
+					{
+						LogUnrecognizedFormatCharacters("Unknown percent [%lc%lc%lc%lc] in FGenericPlatformString::GetVarArgs() [%s]\n.", Src[0], Src[1], Src[2], Src[3], Fmt);
+						Src++;  // skip it, I guess.
+						break;
+					}
+				}
+				else
+				{
+					LogUnrecognizedFormatCharacters("Unknown percent [%lc%lc%lc] in FGenericPlatformString::GetVarArgs() [%s]\n.", Src[0], Src[1], Src[2], Fmt);
+					Src++;  // skip it, I guess.
+					break;
+				}
+
+				// Yes, this is lame.
+				unsigned long long Val = va_arg(ArgPtr, unsigned long long);
+				ANSICHAR AnsiNum[60];
+				ANSICHAR FmtBuf[30];
+
+				int CpyIdx;
+				if (Src[0] == 'I')
+				{
+					// Convert I64 syntax to ll 
+					Src += 4;
+					Percent += 4;
+					CpyIdx = 3;
+					FmtBuf[0] = '%';
+					FmtBuf[1] = 'l';
+					FmtBuf[2] = 'l';
+				}
+				else
+				{
+					Src += 3;
+					CpyIdx = 0;
+				}
+
+				while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+				{
+					FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+					Percent++;
+					CpyIdx++;
+				}
+				FmtBuf[CpyIdx] = 0;
+
+				int RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+				if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 'f':
+			case 'e':
+			case 'g':
+			{
+				Src++;
+				double Val = va_arg(ArgPtr, double);
+				ANSICHAR AnsiNum[340]; // make sure buffer is large enough to handle the longest double values, such as the largest number which is 316 characters including decimal point and 6 decimals
+				ANSICHAR FmtBuf[30];
+
+				// Yes, this is lame.
+				int CpyIdx = 0;
+				while (Percent < Src && CpyIdx < UE_ARRAY_COUNT(FmtBuf))
+				{
+					FmtBuf[CpyIdx] = (ANSICHAR)*Percent;
+					Percent++;
+					CpyIdx++;
+				}
+				FmtBuf[CpyIdx] = 0;
+
+				int RetCnt;
+				if (bVariablePrecision)
+				{
+					RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, PrecisionLen, Val);
+				}
+				else
+				{
+					RetCnt = snprintf(AnsiNum, sizeof(AnsiNum), FmtBuf, Val);
+				}
+				if (RetCnt >= UE_ARRAY_COUNT(AnsiNum))
+				{
+					// We should print what we have written into AnsiNum but ensure we null terminate before printing
+					AnsiNum[UE_ARRAY_COUNT(AnsiNum) - 1] = '\0';
+					checkf(0, TEXT("Attempting to read past the size our buffer. Buffer Size: %" SIZE_T_FMT " Size to read: %d. Current contents: '%s'\n"), UE_ARRAY_COUNT(AnsiNum), RetCnt, UTF8_TO_TCHAR(AnsiNum));
+				}
+				if (RetCnt < 0 || !DestIter.Write(AnsiNum, RetCnt))
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 's':
+			{
+				if (bIsNarrowString)
+				{
+					ProcessStringArg<ANSICHAR>(DestIter, Src, FieldLen, PrecisionLen, ArgPtr);
+				}
+				else
+				{
+					ProcessStringArg<TCHAR>(DestIter, Src, FieldLen, PrecisionLen, ArgPtr);
+				}
+				if (!DestIter)
+				{
+					return -1;
+				}
+				break;
+			}
+
+			case 'S':
+			{
+				// The %S format represents a string which is the opposite of %s - wide if CharType is narrow, or narrow if CharType is wide
+				using OtherCharType = std::conditional_t<std::is_same_v<CharType, ANSICHAR>, WIDECHAR, ANSICHAR>;
+
+				ProcessStringArg<OtherCharType>(DestIter, Src, FieldLen, PrecisionLen, ArgPtr);
+				if (!DestIter)
+				{
+					return -1;
+				}
+				break;
+			}
+
+			default:
+				printf("Unknown percent [%%%c] in FGenericPlatformString::GetVarArgs().\n", *Src);
+				Src++;  // skip char, I guess.
+				break;
+			}
+		}
+
+		int32 Result = DestIter.GetNumCharsWritten();
+		return Result;
+	}
 }
 
 namespace UE::Core::Private
@@ -716,6 +1392,16 @@ int32 StrncmpImpl(const CharType1* String1, const CharType2* String2, SIZE_T Cou
 
 }
 
+int32 FGenericPlatformString::GetVarArgs(ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr)
+{
+	return GetVarArgsImpl(Dest, DestSize, Fmt, ArgPtr);
+}
+
+int32 FGenericPlatformString::GetVarArgs(WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr)
+{
+	return GetVarArgsImpl(Dest, DestSize, Fmt, ArgPtr);
+}
+
 int32 FGenericPlatformString::Strncmp(const ANSICHAR* Str1, const ANSICHAR* Str2, SIZE_T Count) { return GenericPlatformStringPrivate::StrncmpImpl(Str1, Str2, Count); }
 int32 FGenericPlatformString::Strncmp(const WIDECHAR* Str1, const ANSICHAR* Str2, SIZE_T Count) { return GenericPlatformStringPrivate::StrncmpImpl(Str1, Str2, Count); }
 int32 FGenericPlatformString::Strncmp(const UTF8CHAR* Str1, const ANSICHAR* Str2, SIZE_T Count) { return GenericPlatformStringPrivate::StrncmpImpl(Str1, Str2, Count); }
@@ -725,3 +1411,185 @@ int32 FGenericPlatformString::Strncmp(const UTF8CHAR* Str1, const WIDECHAR* Str2
 int32 FGenericPlatformString::Strncmp(const ANSICHAR* Str1, const UTF8CHAR* Str2, SIZE_T Count) { return GenericPlatformStringPrivate::StrncmpImpl(Str1, Str2, Count); }
 int32 FGenericPlatformString::Strncmp(const WIDECHAR* Str1, const UTF8CHAR* Str2, SIZE_T Count) { return GenericPlatformStringPrivate::StrncmpImpl(Str1, Str2, Count); }
 int32 FGenericPlatformString::Strncmp(const UTF8CHAR* Str1, const UTF8CHAR* Str2, SIZE_T Count) { return GenericPlatformStringPrivate::StrncmpImpl(Str1, Str2, Count); }
+
+#if WITH_LOW_LEVEL_TESTS
+
+#include "TestHarness.h"
+#include <catch2/generators/catch_generators.hpp>
+
+constexpr int OUTPUT_SIZE = 256;
+static int32 TestGetVarArgs(WIDECHAR* OutputString, const WIDECHAR* Format, ...)
+{
+	va_list ArgPtr;
+	va_start(ArgPtr, Format);
+	int32 Result = FGenericPlatformString::GetVarArgs(OutputString, OUTPUT_SIZE, Format, ArgPtr);
+	va_end(ArgPtr);
+	return Result;
+}
+
+static int32 TestGetVarArgs(ANSICHAR* OutputString, const ANSICHAR* Format, ...)
+{
+	va_list ArgPtr;
+	va_start(ArgPtr, Format);
+	int32 Result = FGenericPlatformString::GetVarArgs(OutputString, OUTPUT_SIZE, Format, ArgPtr);
+	va_end(ArgPtr);
+	return Result;
+}
+
+static int32 TestGetVarArgs(WIDECHAR* OutputString, int OutputSize, const WIDECHAR* Format, ...)
+{
+	va_list ArgPtr;
+	va_start(ArgPtr, Format);
+	int32 Result = FGenericPlatformString::GetVarArgs(OutputString, OutputSize, Format, ArgPtr);
+	va_end(ArgPtr);
+	return Result;
+}
+
+static int32 TestGetVarArgs(ANSICHAR* OutputString, int OutputSize, const ANSICHAR* Format, ...)
+{
+	va_list ArgPtr;
+	va_start(ArgPtr, Format);
+	int32 Result = FGenericPlatformString::GetVarArgs(OutputString, OutputSize, Format, ArgPtr);
+	va_end(ArgPtr);
+	return Result;
+}
+
+TEST_CASE("Core::GenericPlatformString::GetVarArgs", "[Core][String][Smoke]")
+{
+	{
+		WIDECHAR OutputString[OUTPUT_SIZE];
+
+		TestGetVarArgs(OutputString, TEXT("Test A|%-20s|%20s|%10.2f|%-10.2f|"), TEXT("LEFT"), TEXT("RIGHT"), 33.333333, 66.666666);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test A|LEFT                |               RIGHT|     33.33|66.67     |")));
+
+		TestGetVarArgs(OutputString, TEXT("Test B|Percents:%%%%%%%d|"), 3);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test B|Percents:%%%3|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test C|%d|%i|%X|%x|%u|"), 12345, 54321, 0x123AbC, 15, 99);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test C|12345|54321|123ABC|f|99|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test D|%p|"), 0x12345);
+#ifdef _MSC_VER
+		// MSVC's standard library formats pointers differently
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test D|0000000000012345|")));
+#else
+		// Pointer format (which we get from snprintf) varies from platform to platform.
+		// Call it to make sure it puts the output in the proper place, but don't test for the exact format
+		//	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test D|0x12345|")));
+		{
+			FString OutputStringStr(OutputString);
+			CHECK_MESSAGE(OutputString, OutputStringStr.StartsWith(TEXT("Test D|"))
+				&& OutputStringStr.EndsWith(TEXT("|")) && OutputStringStr.Len() < TEXTVIEW("Test D||").Len() + 20);
+		}
+#endif
+
+		TestGetVarArgs(OutputString, TEXT("Test E|%" INT64_FMT "|"), int64(12345678912345LL));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test E|12345678912345|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test F|%f|%e|%g|"), 123.456, 123.456, 123.456);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test F|123.456000|1.234560e+02|123.456|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test G|%" UPTRINT_X_FMT"|"), UPTRINT(49374));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test G|C0DE|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test H|%" UPTRINT_x_FMT "|"), UPTRINT(49374));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test H|c0de|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test I|%" UINT64_FMT "|"), MAX_uint64);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test I|18446744073709551615|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test J|%*c|"), 10, 'J');
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test J|         J|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test K|%-5c|"), 'K');
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test K|K    |")));
+
+		TestGetVarArgs(OutputString, TEXT("Test L|%hs|"), UTF8TEXT("Hello World"));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test L|Hello World|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test M|%hs|"), "\xF0\x9F\x98\x86\xF0\x9F\x80\x9C");
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(UTF16_TO_TCHAR(u"Test M|\xD83D\xDE06\xD83C\xDC1C|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test N|%ls|"), UTF16_TO_TCHAR(u"\xD83D\xDE06\xD83C\xDC1C"));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(UTF16_TO_TCHAR(u"Test N|\xD83D\xDE06\xD83C\xDC1C|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test O|%s|"), UTF16_TO_TCHAR(u"\xD83D\xDE06\xD83C\xDC1C"));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(UTF16_TO_TCHAR(u"Test O|\xD83D\xDE06\xD83C\xDC1C|")));
+
+		TestGetVarArgs(OutputString, TEXT("Test P|%S|"), "\xF0\x9F\x98\x86\xF0\x9F\x80\x9C");
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString(UTF16_TO_TCHAR(u"Test P|\xD83D\xDE06\xD83C\xDC1C|")));
+
+		WIDECHAR SmallOutputString[9];
+		TestGetVarArgs(SmallOutputString, 9, TEXT("%08x"), 0x12345678);
+		CHECK_MESSAGE(SmallOutputString, FString(SmallOutputString) == FString(TEXT("12345678")));
+	}
+
+	{
+		ANSICHAR OutputString[OUTPUT_SIZE];
+
+		TestGetVarArgs(OutputString, "Test A|%-20s|%20s|%10.2f|%-10.2f|", "LEFT", "RIGHT", 33.333333, 66.666666);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test A|LEFT                |               RIGHT|     33.33|66.67     |"));
+
+		TestGetVarArgs(OutputString, "Test B|Percents:%%%%%%%d|", 3);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test B|Percents:%%%3|"));
+
+		TestGetVarArgs(OutputString, "Test C|%d|%i|%X|%x|%u|", 12345, 54321, 0x123AbC, 15, 99);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test C|12345|54321|123ABC|f|99|"));
+
+		TestGetVarArgs(OutputString, "Test D|%p|", 0x12345);
+#ifdef _MSC_VER
+		// MSVC's standard library formats pointers differently
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test D|0000000000012345|"));
+#else
+		// Pointer format (which we get from snprintf) varies from platform to platform.
+		// Call it to make sure it puts the output in the proper place, but don't test for the exact format
+		//	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test D|0x12345|")));
+		{
+			FString OutputStringStr(OutputString);
+			CHECK_MESSAGE(OutputString, OutputStringStr.StartsWith("Test D|")
+				&& OutputStringStr.EndsWith("|") && OutputStringStr.Len() < TEXTVIEW("Test D||").Len() + 20);
+		}
+#endif
+
+		TestGetVarArgs(OutputString, "Test E|%" INT64_FMT "|", int64(12345678912345LL));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test E|12345678912345|"));
+
+		TestGetVarArgs(OutputString, "Test F|%f|%e|%g|", 123.456, 123.456, 123.456);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test F|123.456000|1.234560e+02|123.456|"));
+
+		TestGetVarArgs(OutputString, "Test G|%" UPTRINT_X_FMT"|", UPTRINT(49374));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test G|C0DE|"));
+
+		TestGetVarArgs(OutputString, "Test H|%" UPTRINT_x_FMT "|", UPTRINT(49374));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test H|c0de|"));
+
+		TestGetVarArgs(OutputString, "Test I|%" UINT64_FMT "|", MAX_uint64);
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test I|18446744073709551615|"));
+
+		TestGetVarArgs(OutputString, "Test J|%*c|", 10, 'J');
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test J|         J|"));
+
+		TestGetVarArgs(OutputString, "Test K|%-5c|", 'K');
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test K|K    |"));
+
+		TestGetVarArgs(OutputString, "Test L|%hs|", UTF8TEXT("Hello World"));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test L|Hello World|"));
+
+		TestGetVarArgs(OutputString, "Test M|%ls|", UTF16_TO_TCHAR(u"\xD83D\xDE06\xD83C\xDC1C"));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test M|\xF0\x9F\x98\x86\xF0\x9F\x80\x9C|"));
+
+		TestGetVarArgs(OutputString, "Test N|%hs|", "\xF0\x9F\x98\x86\xF0\x9F\x80\x9C");
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test N|\xF0\x9F\x98\x86\xF0\x9F\x80\x9C|"));
+
+		TestGetVarArgs(OutputString, "Test O|%s|", "\xF0\x9F\x98\x86\xF0\x9F\x80\x9C");
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test O|\xF0\x9F\x98\x86\xF0\x9F\x80\x9C|"));
+
+		TestGetVarArgs(OutputString, "Test P|%S|", UTF16_TO_TCHAR(u"\xD83D\xDE06\xD83C\xDC1C"));
+		CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test P|\xF0\x9F\x98\x86\xF0\x9F\x80\x9C|"));
+
+		ANSICHAR SmallOutputString[9];
+		TestGetVarArgs(SmallOutputString, 9, "%08x", 0x12345678);
+		CHECK_MESSAGE(SmallOutputString, FString(SmallOutputString) == FString("12345678"));
+	}
+}
+#endif // WITH_LOW_LEVEL_TESTS
