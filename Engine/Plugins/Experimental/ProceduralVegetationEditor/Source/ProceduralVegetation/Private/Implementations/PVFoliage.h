@@ -1,11 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "CoreMinimal.h"
-#include "GeometryCollection/ManagedArrayCollection.h"
+
 #include "Curves/CurveFloat.h"
 
+#include "GeometryCollection/ManagedArrayCollection.h"
+
 #include "PVFoliage.generated.h"
+
+struct FPVFloatRamp;
 
 UENUM(BlueprintType)
 enum class EPhyllotaxyType : uint8
@@ -32,7 +37,7 @@ struct FDistributionSettings
 	const float EthyleneThreshold;
 	const bool OverrideDistribution;
 	const float InstanceSpacing;
-	const FRuntimeFloatCurve* InstanceSpacingRamp;
+	const FPVFloatRamp* InstanceSpacingRamp;
 	const float InstanceSpacingRampEffect;
 	const int32 MaxPerBranch;
 };
@@ -45,14 +50,14 @@ struct FScaleSettings
 	const float MaxScale;
 	const float RandomScaleMin;
 	const float RandomScaleMax;
-	const FRuntimeFloatCurve* ScaleRamp;
+	const FPVFloatRamp* ScaleRamp;
 };
 
 struct FVectorSettings
 {
 	const bool OverrideAxilAngle;
 	const float AxilAngle;
-	const FRuntimeFloatCurve* AxilAngleRamp;
+	const FPVFloatRamp* AxilAngleRamp;
 	const float AxilAngleRampUpperValue;
 	const float AxilAngleRampEffect;
 };
