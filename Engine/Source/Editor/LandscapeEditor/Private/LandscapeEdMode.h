@@ -299,8 +299,8 @@ public:
 	bool HasEndLinearSplineConnection(ESplineNavigationFlags Flags) const;
 	void FlipSelectedSplineSegments();
 	void GetSelectedSplineOwners(TSet<AActor*>& SelectedSplineOwners) const;
-	virtual void SelectAllSplineControlPoints();
-	virtual void SelectAllSplineSegments();
+	virtual void SelectAllSplineControlPoints(ESplineNavigationFlags Flags);
+	virtual void SelectAllSplineSegments(ESplineNavigationFlags Flags);
 	virtual void SelectAllConnectedSplineControlPoints();
 	virtual void SelectAllConnectedSplineSegments();
 	virtual void SelectAdjacentLinearSplineElement(ESplineNavigationFlags Flags) const;
