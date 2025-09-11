@@ -137,7 +137,10 @@ TArray<TObjectPtr<UMaterialInterface>> UAnimationSharingManager::DebugMaterials;
 void UAnimationSharingManager::BeginDestroy()
 {
 	Super::BeginDestroy();
+
 	PerSkeletonData.Empty();
+	AnimationSharingSetups.Empty();
+	Skeletons.Empty();
 	
 	// Unregister tick function
 	TickFunction.UnRegisterTickFunction();
@@ -190,45 +193,134 @@ FTickAnimationSharingFunction& UAnimationSharingManager::GetTickFunction()
 
 void UAnimationSharingManager::Initialise(const UAnimationSharingSetup* InSetup)
 {
+	TickFunction.Manager = this;
+	TickFunction.RegisterTickFunction(GetWorld()->PersistentLevel);
+
+	// Debug materials
+#if DEBUG_MATERIALS 
+	DebugMaterials.Empty();
+	{
+		UMaterialInterface* RedMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/AnimationSharing/AnimSharingRed.AnimSharingRed"));
+		DebugMaterials.Add(RedMaterial);
+		UMaterialInterface* GreenMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/AnimationSharing/AnimSharingGreen.AnimSharingGreen"));
+		DebugMaterials.Add(GreenMaterial);
+		UMaterialInterface* BlueMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/AnimationSharing/AnimSharingBlue.AnimSharingBlue"));
+		DebugMaterials.Add(BlueMaterial);
+	}
+#endif 
+
 	if (InSetup)
 	{
-		TickFunction.Manager = this;
-		TickFunction.RegisterTickFunction(GetWorld()->PersistentLevel);
-
-		ScalabilitySettings = InSetup->ScalabilitySettings;
-
-#if WITH_EDITOR
-		// Update local copy defaults with current platform value
-		const FName PlatformName = UAnimationSharingManager::GetPlatformName();
-		ScalabilitySettings.UseBlendTransitions = ScalabilitySettings.UseBlendTransitions.GetValueForPlatform(PlatformName);
-		ScalabilitySettings.BlendSignificanceValue = ScalabilitySettings.BlendSignificanceValue.GetValueForPlatform(PlatformName);
-		ScalabilitySettings.MaximumNumberConcurrentBlends = ScalabilitySettings.MaximumNumberConcurrentBlends.GetValueForPlatform(PlatformName);
-		ScalabilitySettings.TickSignificanceValue = ScalabilitySettings.TickSignificanceValue.GetValueForPlatform(PlatformName);
-#endif
-
-		// Debug materials
-#if DEBUG_MATERIALS 
-		DebugMaterials.Empty();
-		{
-			UMaterialInterface* RedMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/AnimationSharing/AnimSharingRed.AnimSharingRed"));
-			DebugMaterials.Add(RedMaterial);
-			UMaterialInterface* GreenMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/AnimationSharing/AnimSharingGreen.AnimSharingGreen"));
-			DebugMaterials.Add(GreenMaterial);
-			UMaterialInterface* BlueMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/AnimationSharing/AnimSharingBlue.AnimSharingBlue"));
-			DebugMaterials.Add(BlueMaterial);
-		}
-#endif 
-		UWorld* World = GetWorld();
-
-		for (const FPerSkeletonAnimationSharingSetup& SkeletonSetup : InSetup->SkeletonSetups)
-		{
-			SetupPerSkeletonData(SkeletonSetup);
-		}
+		AddSetup(InSetup);
 	}
 }
 
-const FAnimationSharingScalability& UAnimationSharingManager::GetScalabilitySettings() const
+void UAnimationSharingManager::AddSetup(const UAnimationSharingSetup* InSetup)
 {
+	// check setup doesn't already exist
+	if (InSetup)
+	{
+		if (!AnimationSharingSetups.Contains(InSetup))
+		{
+			AnimationSharingSetups.Add(InSetup);
+
+			FAnimationSharingScalability NewScalabilitySettings = InSetup->ScalabilitySettings;
+
+	#if WITH_EDITOR
+			// Update local copy defaults with current platform value
+			const FName PlatformName = UAnimationSharingManager::GetPlatformName();
+			NewScalabilitySettings.UseBlendTransitions = NewScalabilitySettings.UseBlendTransitions.GetValueForPlatform(PlatformName);
+			NewScalabilitySettings.BlendSignificanceValue = NewScalabilitySettings.BlendSignificanceValue.GetValueForPlatform(PlatformName);
+			NewScalabilitySettings.MaximumNumberConcurrentBlends = NewScalabilitySettings.MaximumNumberConcurrentBlends.GetValueForPlatform(PlatformName);
+			NewScalabilitySettings.TickSignificanceValue = NewScalabilitySettings.TickSignificanceValue.GetValueForPlatform(PlatformName);
+	#endif
+		
+			for (const FPerSkeletonAnimationSharingSetup& SkeletonSetup : InSetup->SkeletonSetups)
+			{
+				SetupPerSkeletonData(SkeletonSetup, InSetup, NewScalabilitySettings);
+			}
+
+			// do broadcast to let interested parties know that a setup was added
+			FAnimSharingModule::GetOnAnimationSharingManagerSetupAdded().Broadcast(this, GetWorld());
+		}
+		else
+		{
+			UE_LOG(LogAnimationSharing, Error, TEXT("Passed duplicate UAnimationSharingSetup '%s' to add to AnimationSharingManager!"), *InSetup->GetName());
+		}
+	}
+	else
+	{
+		UE_LOG(LogAnimationSharing, Error, TEXT("Passed null UAnimationSharingSetup to add to AnimationSharingManager!"));
+	}
+}
+
+void UAnimationSharingManager::RemoveSetup(const UAnimationSharingSetup* InSetup)
+{
+	if (InSetup)
+	{
+		const int32 SetupIdx = AnimationSharingSetups.IndexOfByKey(InSetup);
+		if (SetupIdx != INDEX_NONE)
+		{
+			for (int32 PerSkeletonDataIdx = 0; PerSkeletonDataIdx < PerSkeletonData.Num() ; ++PerSkeletonDataIdx)
+			{
+				// if skeleton instance matches setup being removed, remove it
+				if (PerSkeletonData[PerSkeletonDataIdx]->OwnerSetup == InSetup)
+				{
+					// check no associated actors are registered
+					if (PerSkeletonData[PerSkeletonDataIdx]->RegisteredActors.Num() > 0)
+					{
+						UE_LOG(LogAnimationSharing, Error, TEXT("There are still actors registered to skeleton '%s' when animation sharing setup '%s' is being removed."), 
+							(Skeletons[PerSkeletonDataIdx]) ? *Skeletons[PerSkeletonDataIdx]->GetName() : TEXT("NULL"), 
+							*InSetup->GetName());
+					}
+
+					PerSkeletonData[PerSkeletonDataIdx]->UnregisterAllActors();
+
+					PerSkeletonData.RemoveAt(PerSkeletonDataIdx);
+					Skeletons.RemoveAt(PerSkeletonDataIdx);
+					PerSkeletonDataIdx--;
+				}
+			}
+
+			AnimationSharingSetups.Remove(InSetup);
+
+			// recreate SkeletonIDToSkeletonIndexMap
+			SkeletonIDToSkeletonIndexMap.Empty(PerSkeletonData.Num());
+			for (int32 PerSkeletonDataIdx = 0; PerSkeletonDataIdx < PerSkeletonData.Num(); ++PerSkeletonDataIdx)
+			{				
+				SkeletonIDToSkeletonIndexMap.Add(static_cast<uint8>(PerSkeletonData[PerSkeletonDataIdx]->SkeletonID), static_cast<uint8>(PerSkeletonDataIdx));
+			}
+		}
+		else
+		{
+			UE_LOG(LogAnimationSharing, Error, TEXT("Passed UAnimationSharingSetup '%s' to remove from AnimationSharingManager that was not registered!"), *InSetup->GetName());
+		}
+	}
+	else
+	{
+		UE_LOG(LogAnimationSharing, Error, TEXT("Passed null UAnimationSharingSetup to remove from AnimationSharingManager!"));
+	}
+}
+
+const FAnimationSharingScalability& UAnimationSharingManager::GetScalabilitySettings(const UAnimationSharingSetup* InSetup /*= nullptr*/) const
+{
+	if (InSetup != nullptr)
+	{
+		const TObjectPtr<UAnimSharingInstance>* FirstMatchingSharingInstance = PerSkeletonData.FindByPredicate([InSetup](TObjectPtr<UAnimSharingInstance>& Instance){
+			return (Instance != nullptr && Instance->OwnerSetup == InSetup);
+		});
+		
+		if (FirstMatchingSharingInstance != nullptr && *FirstMatchingSharingInstance != nullptr)
+		{
+			return (*FirstMatchingSharingInstance)->ScalabilitySettings;
+		}
+	}
+	else if (!PerSkeletonData.IsEmpty())
+	{
+		return PerSkeletonData[0]->ScalabilitySettings;
+	}
+
+	// else drop down to default settings.
 	return ScalabilitySettings;
 }
 
@@ -237,45 +329,85 @@ UAnimSharingInstance* UAnimationSharingManager::CreateAnimSharingInstance()
 	return NewObject<UAnimSharingInstance>(this);
 }
 
+// deprecated version
 void UAnimationSharingManager::SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup)
 {
+	SetupPerSkeletonData(SkeletonSetup, nullptr, FAnimationSharingScalability());
+}
+
+void UAnimationSharingManager::SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const UAnimationSharingSetup* SharingSetup, const FAnimationSharingScalability& ScalabilitySettingsForSkeleton)
+{
 	const USkeleton* Skeleton = SkeletonSetup.Skeleton;
-	UAnimationSharingStateProcessor* Processor = SkeletonSetup.StateProcessorClass ?SkeletonSetup.StateProcessorClass->GetDefaultObject<UAnimationSharingStateProcessor>() : nullptr;
-	UEnum* StateEnum = Processor ? Processor->GetAnimationStateEnum() : nullptr;
-	if (Skeleton && StateEnum && Processor)
+	if (PerSkeletonData.Num() < MaxSkeletonIndex)
 	{
-		UAnimSharingInstance* Data = CreateAnimSharingInstance();
-		
-		// Try and setup up instance using provided setup data
-		if (Data->Setup(this, SkeletonSetup, &ScalabilitySettings, Skeletons.Num()))
+		UAnimationSharingStateProcessor* Processor = SkeletonSetup.StateProcessorClass ? SkeletonSetup.StateProcessorClass->GetDefaultObject<UAnimationSharingStateProcessor>() : nullptr;
+		UEnum* StateEnum = Processor ? Processor->GetAnimationStateEnum() : nullptr;
+		if (Skeleton && StateEnum && Processor)
 		{
-			PerSkeletonData.Add(Data);
-			Skeletons.Add(Skeleton);
+			UAnimSharingInstance* Data = CreateAnimSharingInstance();
+		
+			if (!Skeletons.Contains(Skeleton))
+			{
+				// Try and setup up instance using provided setup data
+				const uint32 SkeletonID = NextSkeletonID++;
+				if (Data->Setup(this, SkeletonSetup, &ScalabilitySettingsForSkeleton, SkeletonID))
+				{
+					Data->OwnerSetup = SharingSetup;
+					SkeletonIDToSkeletonIndexMap.Add(static_cast<uint8>(SkeletonID), static_cast<uint8>(PerSkeletonData.Num()));
+				
+					PerSkeletonData.Add(Data);
+					Skeletons.Add(Skeleton);
+				}
+				else
+				{
+					UE_LOG(LogAnimationSharing, Error, TEXT("Errors found when initializing Animation Sharing Data for Skeleton (%s)!"),
+						Skeleton ? *Skeleton->GetName() : TEXT("None"));
+				}
+
+				if (NextSkeletonID > MaxSkeletonID)
+				{
+					UE_LOG(LogAnimationSharing, Error, TEXT("Reached max number of skeletons IDs supported by anim sharing manager. Skeleton Id will be rolled over!"));
+					NextSkeletonID = 0;
+				}
+			}
+			else
+			{
+				UE_LOG(LogAnimationSharing, Error, TEXT("Skeleton (%s) is being registered by sharing setup (%s) but skeleton was already added previously!"),
+					Skeleton ? *Skeleton->GetName() : TEXT("None"), SharingSetup ? *SharingSetup->GetName() : TEXT("None"));
+			}
 		}
 		else
 		{
-			UE_LOG(LogAnimationSharing, Error, TEXT("Failed to initialise Animation Sharing Data for Skeleton (%s)!"),
-				Skeleton ? *Skeleton->GetName() : TEXT("None"));
+			UE_LOG(LogAnimationSharing, Error, TEXT("Invalid Skeleton (%s), State Enum (%s) or State Processor (%s)!"), 
+				Skeleton ? *Skeleton->GetName() : TEXT("None"),
+				StateEnum ? *StateEnum->GetName() : TEXT("None"),
+				Processor ? *Processor->GetName() : TEXT("None"));
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnimationSharing, Error, TEXT("Invalid Skeleton (%s), State Enum (%s) or State Processor (%s)!"), 
-			Skeleton ? *Skeleton->GetName() : TEXT("None"),
-			StateEnum ? *StateEnum->GetName() : TEXT("None"),
-			Processor ? *Processor->GetName() : TEXT("None"));
+		UE_LOG(LogAnimationSharing, Error, TEXT("Skeleton (%s) could not be added as reached max number of skeletons supported by anim sharing manager!"),
+			Skeleton ? *Skeleton->GetName() : TEXT("None"));
 	}
 }
 
-uint32 UAnimationSharingManager::CreateActorHandle(uint8 SkeletonIndex, uint32 ActorIndex) const
+uint32 UAnimationSharingManager::CreateActorHandle(uint8 SkeletonID, uint32 ActorIndex) const
 {
 	ensureMsgf(ActorIndex <= 0xFFFFFF, TEXT("Invalid Actor Handle due to overflow"));
-	return (SkeletonIndex << 24) | ActorIndex;
+	return (SkeletonID << 24) | ActorIndex;
 }
 
 uint8 UAnimationSharingManager::GetSkeletonIndexFromHandle(uint32 InHandle) const
 {
-	return (InHandle & 0xFF000000) >> 24;
+	const uint8 SkeletonID = (InHandle & 0xFF000000) >> 24;
+	const uint8* SkeletonIndex = SkeletonIDToSkeletonIndexMap.Find(SkeletonID);
+
+	if (SkeletonIndex)
+	{
+		return *SkeletonIndex;
+	}
+
+	return static_cast<uint8>(MaxSkeletonIndex);
 }
 
 uint32 UAnimationSharingManager::GetActorIndexFromHandle(uint32 InHandle) const
@@ -416,7 +548,7 @@ void UAnimationSharingManager::RegisterActorWithSkeleton(AActor* InActor, const 
 		return;
 	}
 
-	const AnimationSharingDataHandle Handle = [this, SharingSkeleton]() -> uint32
+	const uint32 InstanceIdx = [this, SharingSkeleton]() -> uint32
 	{
 		uint32 ArrayIndex = Skeletons.IndexOfByPredicate([SharingSkeleton](const USkeleton* Skeleton)
 		{
@@ -425,13 +557,13 @@ void UAnimationSharingManager::RegisterActorWithSkeleton(AActor* InActor, const 
 		return ArrayIndex;
 	}();
 
-	if (Handle != INDEX_NONE)
+	if (InstanceIdx != INDEX_NONE)
 	{
 		TArray<USkeletalMeshComponent*, TInlineAllocator<1>> OwnedComponents;
 		InActor->GetComponents(OwnedComponents);
 		checkf(OwnedComponents.Num(), TEXT("No SkeletalMeshComponents found in actor!"));
 
-		UAnimSharingInstance* Data = PerSkeletonData[Handle];
+		UAnimSharingInstance* Data = PerSkeletonData[InstanceIdx];
 		if (Data->AnimSharingManager != nullptr)
 		{
 			// Register the actor
@@ -467,13 +599,11 @@ void UAnimationSharingManager::RegisterActorWithSkeleton(AActor* InActor, const 
 				Data->OnDemandInstances[ActorData.OnDemandInstanceIndex].StartTime = Data->WorldTime;
 			}
 
-			const int32 ActorHandle = CreateActorHandle(IntCastChecked<uint8>(Handle), ActorIndex);
+			// for the actor handle use the stored skeleton id not the current skeleton index as this can change if setups are removed and added
+			const int32 ActorHandle = CreateActorHandle(IntCastChecked<uint8>(Data->SkeletonID), ActorIndex);
+
 			ActorData.UpdateActorHandleDelegate.ExecuteIfBound(ActorHandle);
 		}
-	}
-	else
-	{
-		UE_LOG(LogAnimationSharing, Error, TEXT("Invalid skeleton (%s) for which there is no sharing setup available!"), SharingSkeleton ? *SharingSkeleton->GetName() : TEXT("None"));
 	}
 }
 
@@ -582,7 +712,19 @@ void UAnimationSharingManager::UpdateSignificanceForActorHandle(uint32 InHandle,
 FPerActorData* UAnimationSharingManager::GetActorDataByHandle(uint32 InHandle)
 {
 	FPerActorData* ActorDataPtr = nullptr;
+
+	if (InHandle == InvalidActorHandle)
+	{
+		return ActorDataPtr;
+	}
+
 	uint8 SkeletonIndex = GetSkeletonIndexFromHandle(InHandle);
+
+	if (SkeletonIndex == MaxSkeletonIndex)
+	{
+		return ActorDataPtr;
+	}
+
 	uint32 ActorIndex = GetActorIndexFromHandle(InHandle);
 	if (PerSkeletonData.IsValidIndex(SkeletonIndex))
 	{
@@ -610,29 +752,7 @@ void UAnimationSharingManager::UnregisterAllActors()
 {
 	for (UAnimSharingInstance* Data : PerSkeletonData)
 	{
-		for (int32 ActorIndex = 0; ActorIndex < Data->RegisteredActors.Num(); ++ActorIndex)
-		{
-			AActor* RegisteredActor = Data->RegisteredActors[ActorIndex];
-			if (RegisteredActor)
-			{
-				FPerActorData& ActorData = Data->PerActorData[ActorIndex];
-				for (int32 ComponentIndex : ActorData.ComponentIndices)
-				{
-					if (USkeletalMeshComponent* Component = Data->GetComponent(Data->PerComponentData[ComponentIndex]))
-					{
-						Component->SetLeaderPoseComponent(nullptr, true);
-						Component->PrimaryComponentTick.bCanEverTick = true;
-						Component->SetComponentTickEnabled(true);
-						Component->bRecentlyRendered = false;
-					}
-				}
-				ActorData.ComponentIndices.Empty();
-			}
-		}
-
-		Data->PerActorData.Empty();
-		Data->PerComponentData.Empty();
-		Data->RegisteredActors.Empty();
+		Data->UnregisterAllActors();
 	}	
 }
 
@@ -737,25 +857,53 @@ USkeletalMeshComponent* UAnimSharingInstance::GetComponent(const FPerComponentDa
 void UAnimSharingInstance::BeginDestroy()
 {
 	Super::BeginDestroy();
-	for (FPerActorData& ActorData : PerActorData)
+
+	UnregisterAllActors();
+
+	if (UWorld* World = GetWorld())
 	{
-		for (uint32 ComponentIndex : ActorData.ComponentIndices)
-		{
-			if (USkeletalMeshComponent* Component = GetComponent(PerComponentData[ComponentIndex]))
-			{
-				Component->SetLeaderPoseComponent(nullptr, true);
-			}
-		}
+		World->DestroyActor(SharingActor);
 	}
 
-	RegisteredActors.Empty();
-	PerActorData.Empty();
-	PerComponentData.Empty();
 	PerStateData.Empty();
 	StateProcessor = nullptr;
 	StateEnum = nullptr;
+	OwnerSetup = nullptr;
 	BlendInstances.Empty();
 	OnDemandInstances.Empty();
+	AdditiveInstances.Empty();
+	UsedAnimationSequences.Empty();
+	SignificanceManager = nullptr;
+	AnimSharingManager = nullptr;
+}
+
+void UAnimSharingInstance::UnregisterAllActors()
+{
+	for (int32 ActorIndex = 0; ActorIndex < RegisteredActors.Num(); ++ActorIndex)
+	{
+		AActor* RegisteredActor = RegisteredActors[ActorIndex];
+		if (RegisteredActor)
+		{
+			FPerActorData& ActorData = PerActorData[ActorIndex];
+			for (int32 ComponentIndex : ActorData.ComponentIndices)
+			{
+				if (USkeletalMeshComponent* Component = GetComponent(PerComponentData[ComponentIndex]))
+				{
+					Component->SetLeaderPoseComponent(nullptr, true);
+					Component->PrimaryComponentTick.bCanEverTick = true;
+					Component->SetComponentTickEnabled(true);
+					Component->bRecentlyRendered = false;
+				}
+			}
+			ActorData.ComponentIndices.Empty();
+
+			ActorData.UpdateActorHandleDelegate.ExecuteIfBound(UAnimationSharingManager::GetInvalidActorHandle());
+		}
+	}
+
+	PerActorData.Empty();
+	PerComponentData.Empty();
+	RegisteredActors.Empty();
 }
 
 uint8 UAnimSharingInstance::DetermineStateForActor(uint32 ActorIndex, bool& bShouldProcess)
@@ -774,7 +922,7 @@ uint8 UAnimSharingInstance::DetermineStateForActor(uint32 ActorIndex, bool& bSho
 	return FMath::Max((uint8)0, IntCastChecked<uint8>(State));
 }
 
-bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManager, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const FAnimationSharingScalability* InScalabilitySettings, uint32 Index)
+bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManager, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const FAnimationSharingScalability* InScalabilitySettings, uint32 InSkeletonID)
 {
 	USkeletalMesh* SkeletalMesh = SkeletonSetup.SkeletalMesh;
 	/** Retrieve the state processor to use */
@@ -788,8 +936,10 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 
 	if (SkeletalMesh && StateProcessor)
 	{
+		SkeletonID = InSkeletonID;
+
 		SkeletalMeshBounds = SkeletalMesh->GetBounds().BoxExtent * 2;
-		ScalabilitySettings = InScalabilitySettings;
+		ScalabilitySettings = *InScalabilitySettings;
 		StateEnum = StateProcessor->GetAnimationStateEnum();
 		const uint32 NumStates = StateEnum->NumEnums();
 		PerStateData.AddDefaulted(NumStates);
@@ -812,7 +962,7 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 			{
 				FPerStateData& StateData = PerStateData[StateIndex];
 				StateData.StateEnumValue = StateValue;
-				SetupState(StateData, StateEntry, SkeletalMesh, SkeletonSetup, Index);
+				SetupState(StateData, StateEntry, SkeletalMesh, SkeletonSetup, SkeletonID);
 
 				// Make sure we have at least one component set up
 				if (StateData.Components.Num() == 0)
@@ -834,10 +984,10 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 		}
 
 		/** Setup blend actors, if enabled*/
-		if (!bErrors && ScalabilitySettings->UseBlendTransitions.Default)
+		if (!bErrors && ScalabilitySettings.UseBlendTransitions.Default)
 		{
-			const uint32 TotalNumberOfBlendActorsRequired = ScalabilitySettings->MaximumNumberConcurrentBlends.Default;
-			const float ZOffset = static_cast<float>((double)Index * SkeletalMeshBounds.Z * 2.0);
+			const uint32 TotalNumberOfBlendActorsRequired = ScalabilitySettings.MaximumNumberConcurrentBlends.Default;
+			const float ZOffset = static_cast<float>((double)SkeletonID * SkeletalMeshBounds.Z * 2.0);
 			for (uint32 BlendIndex = 0; BlendIndex < TotalNumberOfBlendActorsRequired; ++BlendIndex)
 			{
 				const FVector SpawnLocation(BlendIndex * SkeletalMeshBounds.X, 0.f, ZOffset + SkeletalMeshBounds.Z);
@@ -866,10 +1016,10 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 	return !bErrors;
 }
 
-void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimationStateEntry& StateEntry, USkeletalMesh* SkeletalMesh, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, uint32 Index)
+void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimationStateEntry& StateEntry, USkeletalMesh* SkeletalMesh, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, uint32 InSkeletonID)
 {
 	/** Used for placing components into rows / columns at origin for debugging purposes */
-	const float ZOffset = static_cast<float>((double)Index * SkeletalMeshBounds.Z * 2.0);
+	const float ZOffset = static_cast<float>((double)SkeletonID * SkeletalMeshBounds.Z * 2.0);
 
 	/** Setup overall data and flags */
 	StateData.bIsOnDemand = StateEntry.bOnDemand;
@@ -1393,7 +1543,7 @@ void UAnimSharingInstance::TickOnDemandInstances()
 			for (uint32 ActorIndex : Instance.ActorIndices)
 			{
 				// Whether or not we can/should actually blend
-				const bool bShouldBlend = ScalabilitySettings->UseBlendTransitions.Default && PerActorData[ActorIndex].SignificanceValue >= ScalabilitySettings->BlendSignificanceValue.Default;
+				const bool bShouldBlend = ScalabilitySettings.UseBlendTransitions.Default && PerActorData[ActorIndex].SignificanceValue >= ScalabilitySettings.BlendSignificanceValue.Default;
 
 				// Determine state to blend to
 				const uint8 BlendToState = [this, &Instance, bShouldBlend, ActorIndex]() -> uint8
@@ -1502,7 +1652,7 @@ void UAnimSharingInstance::TickActorStates()
 			checkf(ActorData.ComponentIndices.Num(), TEXT("Registered Actor without SkeletalMeshComponents"));
 
 			// Update actor and component visibility
-			ActorData.bRequiresTick = ActorData.SignificanceValue >= ScalabilitySettings->TickSignificanceValue.Default;
+			ActorData.bRequiresTick = ActorData.SignificanceValue >= ScalabilitySettings.TickSignificanceValue.Default;
 			for (int32 ComponentIndex : ActorData.ComponentIndices)
 			{
 				if (USkeletalMeshComponent* Component = GetComponent(PerComponentData[ComponentIndex]))
@@ -1521,7 +1671,7 @@ void UAnimSharingInstance::TickActorStates()
 			const uint8 CurrentState = DetermineStateForActor(ActorIndex, bShouldProcess);
 
 			// Determine whether we should blend according to the scalability settings
-			const bool bShouldBlend = ScalabilitySettings->UseBlendTransitions.Default && ActorData.SignificanceValue >= ScalabilitySettings->BlendSignificanceValue.Default;
+			const bool bShouldBlend = ScalabilitySettings.UseBlendTransitions.Default && ActorData.SignificanceValue >= ScalabilitySettings.BlendSignificanceValue.Default;
 
 			/** If the state is different we need to change animations and setup a transition */
 			if (CurrentState != PreviousState)

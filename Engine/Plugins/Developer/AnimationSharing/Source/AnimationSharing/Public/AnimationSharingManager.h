@@ -283,13 +283,17 @@ public:
 	UE_API virtual void BeginDestroy() override;
 	// End UObject overrides
 
+	/** unregister all actors associated with this sharing instance */
+	UE_API void UnregisterAllActors();
+
 	/** This uses the StateProcessor to determine the state index the actor is currently in */
 	UE_API uint8 DetermineStateForActor(uint32 ActorIndex, bool& bShouldProcess);
 
 	/** Initial set up of all animation sharing data and states */
-	UE_API bool Setup(UAnimationSharingManager* AnimationSharingManager, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const FAnimationSharingScalability* ScalabilitySettings, uint32 Index);
+	UE_API bool Setup(UAnimationSharingManager* AnimationSharingManager, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const FAnimationSharingScalability* InScalabilitySettings, uint32 InSkeletonID);
+
 	/** Populates data for a state setup */
-	UE_API void SetupState(FPerStateData& StateData, const FAnimationStateEntry& StateEntry, USkeletalMesh* SkeletalMesh, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, uint32 Index);
+	UE_API void SetupState(FPerStateData& StateData, const FAnimationStateEntry& StateEntry, USkeletalMesh* SkeletalMesh, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, uint32 InSkeletonID);
 
 	/** Retrieves a blend instance, this could either mean reusing an already in progress one or a brand new one (if available according to scalability settings)
 	returns whether or not the setup was successful */
@@ -420,6 +424,12 @@ public:
 	TObjectPtr<UAnimationSharingStateProcessor> StateProcessor;
 	bool bNativeStateProcessor;
 
+	/** weak ptr back to the setup that owns this instance */
+	TWeakObjectPtr<const UAnimationSharingSetup> OwnerSetup;
+
+	/** id for skeleton associated with this instance that remains even when setups are removed and added. */	
+	uint32 SkeletonID;
+
 	/** Currently running blend instances */
 	TArray<FBlendInstance> BlendInstances;
 	/** Currently running on-demand instance */
@@ -430,7 +440,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Transient, Category = AnimationSharing)
 	TArray<TObjectPtr<UAnimSequence>> UsedAnimationSequences;
 
-	/** Significance manager used for retrieve AI actor significance values */
+	/** Significance manager used to retrieve AI actor significance values */
 	USignificanceManager* SignificanceManager;
 
 	/** Animation sharing manager for the current world */
@@ -444,8 +454,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Transient, Category = AnimationSharing)
 	TObjectPtr<AActor> SharingActor;
 
-	/** Platform specific scalability settings */
-	const FAnimationSharingScalability* ScalabilitySettings;
+	/** Platform specific scalability settings for this instance */
+	FAnimationSharingScalability ScalabilitySettings;
 
 	/** Bounds for the currently used skeletal mesh */
 	FVector SkeletalMeshBounds;
@@ -514,12 +524,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = AnimationSharing, meta = (DisplayName = "Register Actor"))
 	UE_API void RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton);
 
-	UFUNCTION(BlueprintCallable, Category = AnimationSharing, meta = (DisplayName = "Unregister Actor"))
-	void UnregisterActorBP(AActor* InActor)
-	{
-		UnregisterActor(InActor);
-	}
-
 	/** Returns whether or not the animation sharing is enabled */
 	UFUNCTION(BlueprintPure, Category = AnimationSharing)
 	static UE_API bool AnimationSharingEnabled();
@@ -554,8 +558,14 @@ public:
 	/** Initialize sharing data structures */
 	UE_API void Initialise(const UAnimationSharingSetup* InSetup);
 
-	/** Returns current scalability settings */
-	UE_API const FAnimationSharingScalability& GetScalabilitySettings() const;
+	/** Add an animation sharing setup to the manager */
+	UE_API void AddSetup(const UAnimationSharingSetup* InSetup);
+
+	/** Remove an animation sharing setup from the manager */
+	UE_API void RemoveSetup(const UAnimationSharingSetup* InSetup);
+
+	/** Returns current scalability settings, with optional setup parameter to return scalability settings specific to an animation sharing setup */
+	UE_API const FAnimationSharingScalability& GetScalabilitySettings(const UAnimationSharingSetup* InSetup = nullptr) const;
 
 	UE_API void Tick(float DeltaTime);
 	UE_API FTickAnimationSharingFunction& GetTickFunction();
@@ -566,19 +576,25 @@ public:
 	/** Log out internal data */
 	UE_API void LogData() const;
 
+	static uint32 GetInvalidActorHandle() { return InvalidActorHandle; };
+
 protected:
 	
 	/** Populates all data required for a Skeleton setup */
+	UE_DEPRECATED(5.7, "Replaced by SetupPerSkeletonData version below with extra parameters.")
 	UE_API void SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup);
+	UE_API void SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const UAnimationSharingSetup* SharingSetup, const FAnimationSharingScalability& ScalabilitySettingsForSkeleton);
 
 	UE_API virtual UAnimSharingInstance* CreateAnimSharingInstance();
 
 	/** Dealing with Actor data and handles */
-	UE_API uint32 CreateActorHandle(uint8 SkeletonIndex, uint32 ActorIndex) const;
+	UE_API uint32 CreateActorHandle(uint8 SkeletonID, uint32 ActorIndex) const;
 	UE_API uint8 GetSkeletonIndexFromHandle(uint32 InHandle) const;
 	UE_API uint32 GetActorIndexFromHandle(uint32 InHandle) const;
 	UE_API FPerActorData* GetActorDataByHandle(uint32 InHandle);
+	
 protected:
+
 	/** Array of unique skeletons, matches PerSkeletonData array entries*/
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<const USkeleton>> Skeletons;
@@ -586,12 +602,27 @@ protected:
 	/** Sharing data required for the unique Skeleton setups */
 	UPROPERTY(VisibleAnywhere, Transient, Category = AnimationSharing)
 	TArray<TObjectPtr<UAnimSharingInstance>> PerSkeletonData;
+
+	/** map from skeleton id to skeleton index to speed up accesssing from actor handles */
+	TMap< uint8, uint8 > SkeletonIDToSkeletonIndexMap;
+
+	/** Max skeleton id matches the range supported in actor handles */
+	static const uint32 MaxSkeletonID = 0xFF;
+	static const uint32 MaxSkeletonIndex = 0xFF;
+	static const uint32 InvalidActorHandle = INDEX_NONE;
+
+	/** Skeleton ID for next added skeleton setup */
+	uint32 NextSkeletonID = 0;
 	
-	/** Platform specific scalability settings */
+	/** Pointers to animation sharing setups added to manager */
+	TArray< TWeakObjectPtr<const UAnimationSharingSetup> > AnimationSharingSetups;
+
+	/** Platform specific scalability settings (default version, setting from a setup will generally be used instead) */
 	FAnimationSharingScalability ScalabilitySettings;
 
 	/** Tick function for this manager */
 	FTickAnimationSharingFunction TickFunction;
+
 public:
 #if DEBUG_MATERIALS 	
 	static UE_API TArray<TObjectPtr<UMaterialInterface>> DebugMaterials;	

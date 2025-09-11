@@ -8,6 +8,7 @@ IMPLEMENT_MODULE( FAnimSharingModule, AnimationSharing);
 TMap<const UWorld*, TObjectPtr<UAnimationSharingManager>> FAnimSharingModule::WorldAnimSharingManagers;
 
 FOnAnimationSharingManagerCreated FAnimSharingModule::OnAnimationSharingManagerCreated;
+FOnAnimationSharingManagerSetupAdded FAnimSharingModule::OnAnimationSharingManagerSetupAdded;
 
 void FAnimSharingModule::StartupModule()
 {
