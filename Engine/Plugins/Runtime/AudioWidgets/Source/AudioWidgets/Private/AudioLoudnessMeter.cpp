@@ -20,9 +20,9 @@ namespace AudioWidgets
 	{
 		LoudnessMeterWidgetView.AddNumericValue(
 			{
-				.Name = GET_MEMBER_NAME_CHECKED(FLKFSResults, IntegratedLoudness),
+				.Name = GET_MEMBER_NAME_CHECKED(FLKFSResults, GatedLoudness),
 				.DisplayName = LOCTEXT("IntegratedLoudnessDisplayName", "Integrated"),
-				.Value = TAttribute<TOptional<float>>::CreateLambda([this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->IntegratedLoudness) : NullOpt; })
+				.Value = TAttribute<TOptional<float>>::CreateLambda([this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->GatedLoudness) : NullOpt; })
 			});
 
 		LoudnessMeterWidgetView.AddMeterValue(
