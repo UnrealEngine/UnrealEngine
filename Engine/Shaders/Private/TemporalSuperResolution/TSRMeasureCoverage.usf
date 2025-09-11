@@ -10,7 +10,12 @@
 
 #define TILE_ROWS 2
 
-#define CONFIG_HAIR_AS_THIN_GEOMETRY (DIM_HAIR_AS_THIN_GEOMETRY)
+#define THIN_GEOMETRY_SHADING_RANGE_FOLIAGE		 0
+#define THIN_GEOMETRY_SHADING_RANGE_FOLIAGE_HAIR 1
+#define THIN_GEOMETRY_SHADING_RANGE_ALL			 2
+
+#define CONFIG_THIN_GEOMETRY_SHADING_RANGE (DIM_THIN_GEOMETRY_SHADING_RANGE)
+
 
 //------------------------------------------------------- PARAMETERS
 
@@ -19,11 +24,15 @@ RWTexture2DArray<float> ThinGeometryCoverageOutput;
 
 uint GetThinGeometry(const FGBufferData GBufferData)
 {
+#if CONFIG_THIN_GEOMETRY_SHADING_RANGE == THIN_GEOMETRY_SHADING_RANGE_ALL
+	uint ThinGeometryFlag = 2u;
+#else
 	uint ThinGeometryFlag = ((GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE) 
-#if CONFIG_HAIR_AS_THIN_GEOMETRY
+	#if CONFIG_THIN_GEOMETRY_SHADING_RANGE == THIN_GEOMETRY_SHADING_RANGE_FOLIAGE_HAIR
 		    ||(GBufferData.ShadingModelID == SHADINGMODELID_HAIR)
-#endif
+	#endif
 		    ) ? 2u : 1u;
+#endif
 	return select(GBufferData.ShadingModelID == SHADINGMODELID_UNLIT, 0u, ThinGeometryFlag);
 }
 
