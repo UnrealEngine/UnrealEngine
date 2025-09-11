@@ -145,9 +145,18 @@ private:
 
 	/** Groom assets group indices the proxy instance is linked to */
 	TArray<TPair<UGroomAsset*, UE::Groom::Private::FGroupElements>> GroupElements;
+
+	/** Num elements that will be used in deformer for each invocation (usually larger than the number of source elements) */
+	TArray<int32> NumElements;
 	
 	/** Attribute Resources used to dispatch CS on GPU */
 	TArray<FRDGBufferSRVRef> AttributeValuesResources;
+
+	/** Index mappings resources */
+	TArray<FRDGBufferSRVRef> IndexMappingResources;
+
+	/** Check if we need to use the index mappings */
+	TArray<uint32> bHasIndexMapping;
 
 	/** Attribute name */
 	FName GroomAttributeName = NAME_None;
