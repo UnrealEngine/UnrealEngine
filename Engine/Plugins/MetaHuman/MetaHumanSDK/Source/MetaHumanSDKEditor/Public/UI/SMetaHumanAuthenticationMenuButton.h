@@ -5,7 +5,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 /** Widget used to display a combo button that displays MetaHuman authentication menu options. */
-class METAHUMANSDKEDITOR_API SMetaHumanAuthenticationMenuButton : public SCompoundWidget
+class SMetaHumanAuthenticationMenuButton : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanAuthenticationMenuButton)
@@ -14,7 +14,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
-	void Construct(const FArguments& InArgs);
+	METAHUMANSDKEDITOR_API void Construct(const FArguments& InArgs);
 
 private:
 	/** Makes the authentication menu options widget. */
