@@ -219,6 +219,10 @@ public:
 
 	void CopyFiles(const FAssetOperations& AssetOperations, TArray<FString> DestinationAssetRoots, const FText& ProgressBarMessage) const
 	{
+		// Detach all components and reattach them at the end of the operation to avoid constantly reprocessing while loading
+		// many files
+		FGlobalComponentReregisterContext ComponentRegisterContext;
+
 		TArray<FAssetOperationPath> TouchedAssets;
 		TouchedAssets.Reserve(AssetOperations.Update.Num() + AssetOperations.Replace.Num() + AssetOperations.Add.Num());
 		TouchedAssets.Append(AssetOperations.Update);
