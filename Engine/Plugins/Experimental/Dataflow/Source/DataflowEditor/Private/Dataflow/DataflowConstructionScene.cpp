@@ -573,6 +573,10 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 		return;
 	}
 
+	const float AmountOfWork = 1;
+	FScopedSlowTask SlowTask(AmountOfWork, LOCTEXT("FDataflowConstructionScene_UpdateCOmponentFromNode_Progress", "Generating construction view components..."));
+	SlowTask.MakeDialog(/*bShowCancelButton*/false);
+
 	using namespace UE::Geometry;//FDynamicMesh3
 
 	const FDataflowEditorToolkit* EditorToolkit = DataflowEditor ? static_cast<FDataflowEditorToolkit*>(DataflowEditor->GetInstanceInterface()) : nullptr;
