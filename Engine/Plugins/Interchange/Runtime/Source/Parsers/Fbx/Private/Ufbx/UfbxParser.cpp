@@ -44,12 +44,6 @@ FUfbxParser::~FUfbxParser()
 // inspired by UE::Interchange::Private::FFbxHelper::GetFbxObjectName
 FString FUfbxParser::GetElementName(const ufbx_element& Element, bool bIsJoint) const
 {
-	if (!FCStringAnsi::Strnicmp("none", Element.name.data, 5))
-	{
-		//Replace None by Null because None clash with NAME_None and the create asset will instead call the object ClassName_X
-		return TEXT("Null");
-	}
-
 	FString ElementName = Convert::ToUnrealString(Element.name);
 	UE::Interchange::SanitizeName(ElementName, bIsJoint);
 	return ElementName;

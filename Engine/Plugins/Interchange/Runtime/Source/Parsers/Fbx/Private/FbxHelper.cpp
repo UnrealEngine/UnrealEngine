@@ -108,12 +108,6 @@ namespace UE
 				FString PropertyName = FFbxConvert::MakeString(Property.GetName());
 				UE::Interchange::SanitizeName(PropertyName);
 
-				if (PropertyName.Equals(TEXT("none"), ESearchCase::IgnoreCase))
-				{
-					//Replace None by Null because None clash with NAME_None and the create asset will instead call the object ClassName_X
-					PropertyName = TEXT("Null");
-				}
-
 				return PropertyName;
 			}
 
@@ -126,12 +120,6 @@ namespace UE
 
 				FString ObjName = FFbxConvert::MakeString(Object->GetName());
 				UE::Interchange::SanitizeName(ObjName, bIsJoint);
-
-				if (ObjName.Equals(TEXT("none"), ESearchCase::IgnoreCase))
-				{
-					//Replace None by Null because None clash with NAME_None and the create asset will instead call the object ClassName_X
-					ObjName = TEXT("Null");
-				}
 
 				return ObjName;
 			}

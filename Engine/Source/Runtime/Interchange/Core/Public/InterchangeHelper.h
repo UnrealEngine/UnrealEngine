@@ -32,6 +32,14 @@ namespace UE::Interchange
 	 */
 	INTERCHANGECORE_API FString GetAssetNameWBudget(const FString& ParentPackage, int32 CharBudget, TCHAR CharReplacement = TEXT('_'));
 
+	/**
+     * Returns "Null" if the input is empty or equals "None" (case-insensitive), otherwise returns the input unchanged.
+	 * This avoids Unreal Engine's special handling of "None" as the sentinel NAME_None, which can cause issues during UObject creation.
+     * @param InName - Name string to check.
+     * @return "Null" if InName is "None", otherwise InName.
+    */
+	INTERCHANGECORE_API FString ReplaceNoneWithNull(const FString& InName);
+
 	class FScopedLambda
 	{
 	public:

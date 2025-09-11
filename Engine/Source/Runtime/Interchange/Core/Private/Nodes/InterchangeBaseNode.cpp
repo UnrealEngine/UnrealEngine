@@ -7,6 +7,7 @@
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "InterchangeHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeBaseNode)
 
@@ -94,8 +95,7 @@ void UInterchangeBaseNode::InitializeNode(const FString& UniqueID, const FString
 		LogAttributeStorageErrors(Result, TEXT("RegisterAttribute"), UE::Interchange::FBaseNodeStaticData::UniqueIDKey());
 	}
 
-	Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey(), DisplayLabel, UE::Interchange::EAttributeProperty::NoHash);
-	if (!IsAttributeStorageResultSuccess(Result))
+	if (!SetDisplayLabel(DisplayLabel))
 	{
 		LogAttributeStorageErrors(Result, TEXT("RegisterAttribute"), UE::Interchange::FBaseNodeStaticData::DisplayLabelKey());
 	}
@@ -343,9 +343,14 @@ FString UInterchangeBaseNode::GetDisplayLabel() const
 	return DisplayLabel;
 }
 
-bool UInterchangeBaseNode::SetDisplayLabel(const FString& DisplayLabel)
+bool UInterchangeBaseNode::SetDisplayLabel(const FString& InDisplayLabel)
 {
-	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey(), DisplayLabel);
+	//Having None as a display label will most certainly cause issue in the editor when creating any kind of asset.
+	//It's preferable to be very defensive and avoid that value completely.
+	//This can still be bypassed by using the Attributes system directly.
+	FString Sanitized = UE::Interchange::ReplaceNoneWithNull(InDisplayLabel);
+
+	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey(), Sanitized);
 	if (IsAttributeStorageResultSuccess(Result))
 	{
 		UE::Interchange::FAttributeStorage::TAttributeHandle<FString> Handle = Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey());
