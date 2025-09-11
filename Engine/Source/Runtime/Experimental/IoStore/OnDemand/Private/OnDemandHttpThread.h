@@ -44,6 +44,7 @@ extern int32 GIasHttpHealthCheckWaitTime;
 extern int32 GOnDemandBackendThreadPriorityIndex;
 extern int32 GIasHttpConnectionCount;
 extern int32 GIasHttpRecvBufKiB;
+extern int32 GIasHttpSendBufKiB;
 extern int32 GIasHttpRetryCount;
 extern int32 GIasHttpFailTimeOutMs; 
 extern int32 GIasHttpConcurrentRequests; 

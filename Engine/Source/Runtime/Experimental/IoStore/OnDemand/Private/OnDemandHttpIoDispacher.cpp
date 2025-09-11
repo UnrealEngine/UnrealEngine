@@ -497,6 +497,7 @@ bool FHttpDispatcher::Init()
 	{
 		.MaxConnectionCount		= GIasHttpConnectionCount,
 		.ReceiveBufferSize		= GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
+		.SendBufferSize			= GIasHttpSendBufKiB >= 0 ? GIasHttpSendBufKiB << 10 : -1,
 		.MaxRetryCount			= GIasHttpRetryCount,
 		.TimeoutMs				= GIasHttpFailTimeOutMs,
 		.Redirects				= EHttpRedirects::Follow,
