@@ -332,15 +332,18 @@ UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> ULiveLinkUAssetRecord
 
 bool ULiveLinkUAssetRecording::IsFrameRangeBuffered(const TRange<int32>& InRange) const
 {
+	TRangeSet<int32> Union;
+	
 	const UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> Ranges = GetBufferedFrameRanges();
 	for (const TRange<int32>& Range : Ranges)
 	{
-		if (Range.Contains(InRange))
+		if (!Range.IsEmpty())
 		{
-			return true;
+			Union.Add(Range);
 		}
 	}
-	return false;
+	
+	return Union.Contains(InRange);
 }
 
 void ULiveLinkUAssetRecording::CopyRecordingData(FLiveLinkPlaybackTracks& InOutLiveLinkPlaybackTracks) const

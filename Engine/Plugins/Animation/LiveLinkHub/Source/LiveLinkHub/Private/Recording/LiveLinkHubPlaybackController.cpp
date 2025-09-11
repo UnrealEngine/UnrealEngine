@@ -400,6 +400,11 @@ void FLiveLinkHubPlaybackController::BeginPlayback(bool bInReverse)
 
 void FLiveLinkHubPlaybackController::RestartPlayback()
 {
+	if (bIsStopping)
+	{
+		// A stop request is in progress. It's possible a restart request also is occurring because of looping.
+		return;
+	}
 	const bool bOldReverse = bIsReverse; // Stop playback resets reverse
 	StopPlayback();
 	StartTimestamp = GetCurrentTime().AsSeconds();
@@ -418,11 +423,12 @@ void FLiveLinkHubPlaybackController::PausePlayback()
 
 void FLiveLinkHubPlaybackController::StopPlayback()
 {
+	bIsStopping = true;
 	bIsPlaying = false;
-
+	
 	// Wait for the playback thread to exit...
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
-	if (CurrentThreadId != Thread->GetThreadID())
+	if (CurrentThreadId != Thread->GetThreadID() && IsInGameThread() /* Only wait if request came from gamethread, not the playback thread */)
 	{
 		while(!bIsPlaybackWaiting) { }
 	}
@@ -434,6 +440,7 @@ void FLiveLinkHubPlaybackController::StopPlayback()
 
 	RecordingPlayer->RestartPlayback();
 	bIsReverse = false;
+	bIsStopping = false;
 }
 
 void FLiveLinkHubPlaybackController::Eject(TFunction<void()> CompletionCallback)
