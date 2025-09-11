@@ -49,6 +49,14 @@ void FVirtualShadowMapVisualizationData::Initialize()
 			VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW);
 
 		AddVisualizationMode(
+			TEXT("casters"),
+			LOCTEXT("ShadowCasters", "Shadow Casters"),
+			LOCTEXT("ShadowCastersDesc", "Visualize objects that cast shadows, and which type of shadow map they invalidate."),
+			FModeType::Standard,
+			VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_CASTERS,
+			VMI_ShadowCasters);
+
+		AddVisualizationMode(
 			TEXT("raycount"),
 			LOCTEXT("SMRTRayCount", "SMRT Ray Count"),
 			LOCTEXT("SMRTRayCountDesc", "Rays evaluated per pixel: red is more, green is fewer. Penumbra regions require more rays and are more expensive."),
@@ -216,7 +224,8 @@ void FVirtualShadowMapVisualizationData::AddVisualizationMode(
 	const FText& ModeText,
 	const FText& ModeDesc,
 	const FModeType ModeType,
-	int32 ModeID
+	int32 ModeID,
+	EViewModeIndex ViewModeIndex
 )
 {
 	const FName ModeName = FName(ModeString);
@@ -228,6 +237,7 @@ void FVirtualShadowMapVisualizationData::AddVisualizationMode(
 	Record.ModeDesc				= ModeDesc;
 	Record.ModeType				= ModeType;
 	Record.ModeID				= ModeID;
+	Record.ViewModeIndex        = ViewModeIndex;
 }
 
 FText FVirtualShadowMapVisualizationData::GetModeDisplayName(const FName& InModeName) const
@@ -240,6 +250,24 @@ FText FVirtualShadowMapVisualizationData::GetModeDisplayName(const FName& InMode
 	{
 		return FText::GetEmpty();
 	}
+}
+
+EViewModeIndex FVirtualShadowMapVisualizationData::GetViewModeIndexForVisualization(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->ViewModeIndex;
+	}
+	else
+	{
+		return VMI_VisualizeVirtualShadowMap;
+	}
+}
+
+bool FVirtualShadowMapVisualizationData::IsVSMViewMode(EViewModeIndex ViewModeIndex) const
+{
+	return ViewModeIndex == VMI_VisualizeVirtualShadowMap
+		|| ViewModeIndex == VMI_ShadowCasters;
 }
 
 int32 FVirtualShadowMapVisualizationData::GetModeID(const FName& InModeName) const

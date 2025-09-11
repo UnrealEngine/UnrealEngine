@@ -42,6 +42,7 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_GPU_INVALIDATED_PAGE		(1 << 8)
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_MERGED_PAGE				(1 << 9)
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW			(1 << 10)
+#define VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_CASTERS				(1 << 11)
 
 // Bias used to store negative clip levels in less than 32 bits
 #define VSM_PACKED_CLIP_LEVEL_BIAS	1024

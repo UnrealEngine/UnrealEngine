@@ -554,11 +554,18 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_VisualizeActorColoration ||
 			ViewModeIndex == VMI_VisualizeGPUSkinCache ||
 			ViewModeIndex == VMI_LWCComplexity ||
-			ViewModeIndex == VMI_LightmapDensity)
+			ViewModeIndex == VMI_LightmapDensity ||
+			ViewModeIndex == VMI_ShadowCasters)
 		{
 			EngineShowFlags.SetLighting(false);
 			EngineShowFlags.SetAtmosphere(false);
 			EngineShowFlags.SetFog(false);
+		}
+
+		if (ViewModeIndex == VMI_ShadowCasters)
+		{
+			EngineShowFlags.SetTemporalAA(false);
+			EngineShowFlags.SetEditor(false);
 		}
 
 		if( ViewModeIndex == VMI_Lit ||
