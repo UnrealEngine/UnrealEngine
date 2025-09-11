@@ -51,6 +51,7 @@ UMovieSceneCameraCutSection* UMovieSceneCameraCutTrack::AddNewCameraCut(const FM
 	UMovieSceneCameraCutSection* NewSection = ExistingSection;
 	if (ExistingSection != nullptr)
 	{
+		ExistingSection->Modify();
 		ExistingSection->SetCameraBindingID(CameraBindingID);
 	}
 	else
