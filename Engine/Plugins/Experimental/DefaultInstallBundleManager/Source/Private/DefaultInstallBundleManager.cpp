@@ -2606,6 +2606,13 @@ bool FDefaultInstallBundleManager::TickReporting(float dt)
 		PersistentStateCache.SetReport(PersistentState);
 		ReportingDelegate.Broadcast(PersistentState);
 		//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("InstallBundleManager: %s"), *PersistentState.GetLongProgressString());
+
+		// If at any point the "total amount of bytes to download" exceeds 1k, we say we've updated content.
+		// Some platforms do a miniature 30-ish byte update after they've been patched from the outside (e.g. EGL), we don't want to count those as "has updated anything".
+		if (!bHasEverUpdatedContent && PersistentState.TotalDownloadSize() > 1024)
+		{
+			bHasEverUpdatedContent = true;
+		}
 	}
 	return true;
 }
@@ -3564,12 +3571,6 @@ TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> FDefaultInstallBu
 				RequestSharedContext = MakeShared<InstallBundleUtil::FContentRequestSharedContext>();
 			}
 			NewRequest->RequestSharedContext = RequestSharedContext;
-
-			const EBundleState BundleState = GetBundleStatus(*BundleInfo);
-			if (BundleState == EBundleState::NeedsUpdate || BundleState == EBundleState::NotInstalled)
-			{
-				bHasEverUpdatedContent = true;
-			}
 		}
 
 		RetInfo.InfoFlags |= EInstallBundleRequestInfoFlags::EnqueuedBundles;
