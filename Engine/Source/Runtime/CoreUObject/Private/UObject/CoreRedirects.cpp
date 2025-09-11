@@ -2062,7 +2062,17 @@ void FCoreRedirects::RecordRemovedObjectRedirector(const FSoftObjectPath& Source
 	}
 }
 
-#endif
+FCoreRedirects::FGlobalCoreRedirectAddedEvent* FCoreRedirects::GetOnGlobalCoreRedirectAdded()
+{
+	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
+	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
+	{
+		return &Context.GetRedirectionSummary().GetOnGlobalCoreRedirectAdded();
+	}
+	return nullptr;
+}
+
+#endif // #if WITH_EDITOR
 
 bool FCoreRedirects::RunTests()
 {

@@ -83,6 +83,51 @@ static TAutoConsoleVariable<bool> CVarAllowRuntimeDeviceProfiles(
 	TEXT("Allow game feature plugins to generate device profiles from config based on existing parents"),
 	ECVF_Default);
 
+namespace GameFeatureData
+{
+#if WITH_EDITOR
+	class FScopeGlobalCoreRedirectAdded
+	{
+	public:
+		FScopeGlobalCoreRedirectAdded(const FString& PluginName, const FString& PluginConfigFilename)
+		{
+			if (IsRunningDLCCookCommandlet() && UGameFeaturesSubsystem::GetDlcPlugins().Contains(PluginName))
+			{
+				FCoreRedirects::FGlobalCoreRedirectAddedEvent* Event = FCoreRedirects::GetOnGlobalCoreRedirectAdded();
+				if (!Event)
+				{
+					return;
+				}
+
+				OnGlobalCoreRedirectAddedHandle = Event->AddLambda([&PluginName, &PluginConfigFilename](const FCoreRedirect& CoreRedirect)
+					{
+						UE_LOG(LogGameFeatures, Warning, TEXT("Plugin %s added global core redirect defined in file %s (%s -> %s). This will trigger useless recooks."),
+							*PluginName, *PluginConfigFilename, *CoreRedirect.OldName.ToString(), *CoreRedirect.NewName.ToString());
+					});
+			}
+		}
+
+		~FScopeGlobalCoreRedirectAdded()
+		{
+			if (OnGlobalCoreRedirectAddedHandle.IsValid())
+			{
+				FCoreRedirects::GetOnGlobalCoreRedirectAdded()->Remove(OnGlobalCoreRedirectAddedHandle);
+			}
+		}
+
+	private:
+		FDelegateHandle OnGlobalCoreRedirectAddedHandle;
+	};
+#else // #if WITH_EDITOR
+	class FScopeGlobalCoreRedirectAdded
+	{
+	public:
+		FScopeGlobalCoreRedirectAdded(const FString& PluginName, const FString& PluginConfigFilename) {}
+		~FScopeGlobalCoreRedirectAdded(){}
+	};
+#endif // #if WITH_EDITOR
+}
+
 void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalledFilename)
 {
 	const FString PluginName = FPaths::GetBaseFilename(PluginInstalledFilename);
@@ -117,6 +162,8 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 				FConfigCacheIni::RegisterPlugin(*Plugin->GetName(), Plugin->GetBaseDir(), Plugin->GetExtensionBaseDirs(), DynamicLayerPriority::GameFeature, bIncludePluginNameInBranchName);
 			}
 
+			GameFeatureData::FScopeGlobalCoreRedirectAdded ScopeWarnOnDlcAddingGlobalCoreRedirect(PluginName, PluginConfigFilename);
+
 			FCoreRedirects::ReadRedirectsFromIni(PluginConfigFilename);
 			ReloadConfigs(PluginConfig);
 
@@ -147,6 +194,8 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 			ReloadConfigs(*PluginConfig);
 		}
 
+		GameFeatureData::FScopeGlobalCoreRedirectAdded ScopeWarnOnDlcAddingGlobalCoreRedirect(PluginName, PluginConfigFilename);
+
 		// @todo move this into ReloadObjectsFromModifiedConfigSections?
 		FCoreRedirects::ReadRedirectsFromIni(PluginConfigFilename);
 
@@ -167,6 +216,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 		}
 		else
 		{
+			GameFeatureData::FScopeGlobalCoreRedirectAdded ScopeWarnOnDlcAddingGlobalCoreRedirect(PluginName, PluginConfigFilename);
 			FCoreRedirects::ReadRedirectsFromIni(PluginConfigFilename);
 			ReloadConfigs(PluginConfig);
 		}

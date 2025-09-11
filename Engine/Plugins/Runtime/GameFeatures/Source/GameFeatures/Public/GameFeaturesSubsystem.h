@@ -726,6 +726,8 @@ public:
 	/** Used during a DLC cook to determine which plugins should be cooked */
 	static UE_API void GetPluginsToCook(TSet<FString>& OutPlugins);
 
+	static UE_API const TSet<FString>& GetDlcPlugins();
+
 	UE_API bool GetPluginDebugStateEnabled(const FString& PluginUrl);
 	UE_API void SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled);
 
@@ -945,6 +947,8 @@ private:
 	FDelegateHandle GetExplanationForUnavailablePackageDelegateHandle;
 
 	bool bInitializedPolicyManager = false;
+
+	static UE_API TSet<FString> DlcPlugins;
 };
 
 #undef UE_API

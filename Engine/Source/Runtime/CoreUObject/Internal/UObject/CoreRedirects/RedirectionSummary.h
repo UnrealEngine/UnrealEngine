@@ -33,6 +33,8 @@ public:
 	void GetHashAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& HashArray);
 	void AppendHashGlobal(FBlake3& Hasher);
 
+	FCoreRedirects::FGlobalCoreRedirectAddedEvent& GetOnGlobalCoreRedirectAdded();
+
 private:
 	struct FCompareRedirect
 	{
@@ -71,6 +73,8 @@ private:
 	 * them dirty does not cause a data race with the second thread requests them.
 	 */
 	FRWLock Lock;
+
+	FCoreRedirects::FGlobalCoreRedirectAddedEvent OnGlobalCoreRedirectAdded;
 };
 
 #endif

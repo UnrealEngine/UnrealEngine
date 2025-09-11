@@ -423,6 +423,16 @@ struct FCoreRedirects
 	static COREUOBJECT_API void RecordAddedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest);
 	/** Remove the given Source->Path redirector to the summary used for AppendHashOfRedirectsAffectingPackages. */
 	static COREUOBJECT_API void RecordRemovedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest);
+
+	/** Thread-safe delegate broadcasted when a global core redirect is added to FRedirectionSummary. It can be called from any thread. */
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FGlobalCoreRedirectAddedEvent, const FCoreRedirect& CoreRedirect);
+	
+	/** 
+	 * Return the delegate called when a global core redirect is added to FRedirectionSummary.
+	 * Can return nullptr if the current thread context does not use a FRedirectionSummary.
+	 */
+	static COREUOBJECT_API FGlobalCoreRedirectAddedEvent* GetOnGlobalCoreRedirectAdded();
+
 #endif
 
 	/** Runs set of redirector tests, returns false on failure */

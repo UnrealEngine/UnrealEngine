@@ -276,6 +276,8 @@ namespace UE::GameFeatures
 #endif
 }
 
+TSet<FString> UGameFeaturesSubsystem::DlcPlugins;
+
 const FString LexToString(const EBuiltInAutoState BuiltInAutoState)
 {
 	switch (BuiltInAutoState)
@@ -4522,10 +4524,20 @@ void UGameFeaturesSubsystem::GetPluginsToCook(TSet<FString>& OutPlugins)
 			}
 		}
 
+		if (IsRunningDLCCookCommandlet())
+		{
+			DlcPlugins.Append(ReturnList);
+		}
+
 		return ReturnList;
 	}();
 	
 	OutPlugins.Append(PluginsList);	
+}
+
+const TSet<FString>& UGameFeaturesSubsystem::GetDlcPlugins()
+{
+	return DlcPlugins;
 }
 
 bool UGameFeaturesSubsystem::GetPluginDebugStateEnabled(const FString& PluginUrl)

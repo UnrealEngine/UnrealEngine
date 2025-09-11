@@ -55,6 +55,8 @@ void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect)
 	else if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
 	{
 		GlobalRedirects.Add(FCoreRedirect(CoreRedirect));
+
+		OnGlobalCoreRedirectAdded.Broadcast(CoreRedirect);
 	}
 	else
 	{
@@ -203,6 +205,11 @@ void FRedirectionSummary::AppendHashGlobal(FBlake3& Hasher)
 	}
 	FWriteScopeLock WriteLock(Lock);
 	GlobalRedirects.AppendHashInWriteLock(Hasher);
+}
+
+FCoreRedirects::FGlobalCoreRedirectAddedEvent& FRedirectionSummary::GetOnGlobalCoreRedirectAdded()
+{
+	return OnGlobalCoreRedirectAdded;
 }
 
 void FRedirectionSummary::FRedirectContainer::Add(FCoreRedirect&& Redirect)
