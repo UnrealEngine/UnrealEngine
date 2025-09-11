@@ -237,7 +237,7 @@ protected:
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
 #endif
 
-	TDontCopy<FRWLock> Lock;
+	TUniquePtr<FRWLock> Lock;
 
 	friend class FFastGeoComponentCluster;
 	friend class FPrimitiveComponentHelper;
