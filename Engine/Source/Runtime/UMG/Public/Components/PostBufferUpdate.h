@@ -50,17 +50,19 @@ public:
 
 private:
 
+	UE_DEPRECATED(5.7, "Now always true. The value of bUpdateOnlyPaintArea is ignored")
 	/**
 	 * True if we should only update the buffer within the bounds of this widget
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Behavior", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Category = "Behavior", meta = (AllowPrivateAccess = "true"))
 	bool bUpdateOnlyPaintArea;
 
-	/** 
+	UE_DEPRECATED(5.7, "Default post buffer updates are no longer performed under any circumstances")
+	/**
 	 * True if we should do the default post buffer update of the scene before any UI.
 	 * If any PostBufferUpdate widget has this set as false, be default scene copy / processing will not occur.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter="SetPerformDefaultPostBufferUpdate", Category = "Behavior", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Category = "Behavior", meta = (AllowPrivateAccess = "true"))
 	bool bPerformDefaultPostBufferUpdate;
 
 	UE_DEPRECATED(5.5, "BuffersToUpdate is deprecated. Please use UpdateBufferInfos. This array will be ignored if UpdateBufferInfos is used")
@@ -73,11 +75,9 @@ private:
 	TArray<FSlatePostBufferUpdateInfo> UpdateBufferInfos;
 
 public:
-	/** Set the orientation of the stack box. The existing elements will be rearranged. */
-	UMG_API void SetPerformDefaultPostBufferUpdate(bool bInPerformDefaultPostBufferUpdate);
 
 #if WITH_EDITOR
-	bool GetUpdateOnlyPaintArea() const { return bUpdateOnlyPaintArea; }
+	bool GetUpdateOnlyPaintArea() const { return true; }
 
 	/** True if this widget updates any buffer indicated in SlateBufferBits */
 	UMG_API bool DoesUpdateSlatePostRT(ESlatePostRT SlateBufferBits) const ;
@@ -106,11 +106,15 @@ class USlatePostBufferProcessorUpdater : public UObject
 
 public:
 
+	UE_DEPRECATED(5.7, "Now always false. The value of bSkipBufferUpdate is ignored")
 	/**
 	 * True implies we will skip the buffer update & only update the processor.
-	 * Useful to reset params for processor runs next frame
+	 * Previously useful to reset params for processor runs next frame.
+	 * Since there are no default buffer updates anymore, setting parameters
+	 * for subsequent updates is meaningless as non-default updates will set
+	 * all their parameters anyway.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Update")
+	UPROPERTY()
 	bool bSkipBufferUpdate = false;
 
 public:

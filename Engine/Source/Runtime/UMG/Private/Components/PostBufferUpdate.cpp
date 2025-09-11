@@ -13,31 +13,18 @@
 
 UPostBufferUpdate::UPostBufferUpdate()
 {
-	bPerformDefaultPostBufferUpdate = true;
-	bUpdateOnlyPaintArea = false;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bUpdateOnlyPaintArea = true;
+	bPerformDefaultPostBufferUpdate = false;
 	BuffersToUpdate = {};
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UpdateBufferInfos = {};
 }
 
-void UPostBufferUpdate::SetPerformDefaultPostBufferUpdate(bool bInPerformDefaultPostBufferUpdate)
-{
-	if (bPerformDefaultPostBufferUpdate != bInPerformDefaultPostBufferUpdate)
-	{
-		bPerformDefaultPostBufferUpdate = bInPerformDefaultPostBufferUpdate;
-		if (MyPostBufferUpdate)
-		{
-			MyPostBufferUpdate->SetPerformDefaultPostBufferUpdate(bPerformDefaultPostBufferUpdate);
-		}
-	}
-}
-
 TSharedRef<SWidget> UPostBufferUpdate::RebuildWidget()
 {
 	MyPostBufferUpdate = SNew(SPostBufferUpdate)
-		.bUsePaintGeometry(bUpdateOnlyPaintArea)
-		.bPerformDefaultPostBufferUpdate(bPerformDefaultPostBufferUpdate);
+		.bUsePaintGeometry(true);
 
 	bool bSetBuffersToUpdate = true;
 
@@ -62,7 +49,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (TObjectPtr<USlatePostBufferProcessorUpdater> PostParamUpdater = UpdateBufferInfo.PostParamUpdater)
 				{
 					TSharedPtr<FSlatePostProcessorUpdaterProxy> PostParamUpdaterProxy = PostParamUpdater->GetRenderThreadProxy();
-					PostParamUpdaterProxy->bSkipBufferUpdate = PostParamUpdater->bSkipBufferUpdate;
 					TempProcessorUpdaters.Add(UpdateBufferInfo.BufferToUpdate, PostParamUpdaterProxy);
 				}
 			}
@@ -89,8 +75,7 @@ void UPostBufferUpdate::SynchronizeProperties()
 		return;
 	}
 
-	MyPostBufferUpdate->SetPerformDefaultPostBufferUpdate(bPerformDefaultPostBufferUpdate);
-	MyPostBufferUpdate->SetUsePaintGeometry(bUpdateOnlyPaintArea);
+	MyPostBufferUpdate->SetUsePaintGeometry(true);
 
 	bool bSetBuffersToUpdate = true;
 
@@ -115,7 +100,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (TObjectPtr<USlatePostBufferProcessorUpdater> PostParamUpdater = UpdateBufferInfo.PostParamUpdater)
 				{
 					TSharedPtr<FSlatePostProcessorUpdaterProxy> PostParamUpdaterProxy = PostParamUpdater->GetRenderThreadProxy();
-					PostParamUpdaterProxy->bSkipBufferUpdate = PostParamUpdater->bSkipBufferUpdate;
 					TempProcessorUpdaters.Add(UpdateBufferInfo.BufferToUpdate, PostParamUpdaterProxy);
 				}
 			}

@@ -29,12 +29,6 @@ class FSlatePostProcessorUpdaterProxy : public TSharedFromThis<FSlatePostProcess
 {
 public:
 
-	/**
-	 * True implies we will skip the buffer update & only update the processor.
-	 * Useful to reset params for processor runs next frame
-	 */
-	bool bSkipBufferUpdate = false;
-
 public:
 	
 	virtual ~FSlatePostProcessorUpdaterProxy ()
@@ -55,14 +49,10 @@ class SPostBufferUpdate
 public:
 	SLATE_BEGIN_ARGS( SPostBufferUpdate )
 		: _bUsePaintGeometry(false)
-		, _bPerformDefaultPostBufferUpdate(true)
 		{ }
 
 		/** True if we should perform the default post buffer update */
 		SLATE_ARGUMENT(bool, bUsePaintGeometry)
-
-		/** True if we should perform the default post buffer update */
-		SLATE_ARGUMENT(bool, bPerformDefaultPostBufferUpdate)
 	SLATE_END_ARGS()
 
 	/** Constructor */
@@ -78,12 +68,6 @@ public:
 public:
 	/** Set if we should use paint geometry */
 	UMG_API void SetUsePaintGeometry(bool bInUsePaintGeometry);
-
-	/** Set if we should perform the default post buffer update */
-	UMG_API void SetPerformDefaultPostBufferUpdate(bool bInPerformDefaultPostBufferUpdate);
-
-	/** Get if we should perform the default post buffer update */
-	UMG_API bool GetPerformDefaultPostBufferUpdate() const;
 
 	/**
 	 * Set buffers to, this method only affects the 'FPostBufferUpdater' custom drawer once during initialization. 
@@ -120,9 +104,6 @@ private:
 
 	/** True if we should limit processing to our paint geometry */
 	bool bUsePaintGeometry;
-
-	/** True if we should perform the default post buffer update */
-	bool bPerformDefaultPostBufferUpdate;
 
 	/** Buffers that we should update, all of these buffers will be affected by 'bPerformDefaultPostBufferUpdate' if disabled */
 	TArray<ESlatePostRT> BuffersToUpdate;
