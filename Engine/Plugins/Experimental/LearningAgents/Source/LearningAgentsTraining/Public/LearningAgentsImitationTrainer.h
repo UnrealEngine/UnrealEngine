@@ -139,6 +139,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	FString MLflowTrackingUri = "";
 
+	/** Should evaluation run during the training process. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	bool bRunEvaluation = true;
+
+	/** How much data should be used for evaluation */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0", EditCondition = "bRunEvaluation"))
+	float TrainEvalDatasetSplit = 0.1f;
+
+	/** How many training iteration loops between an evaluation run */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0", EditCondition = "bRunEvaluation"))
+	int32 EvaluationFrequency = 50;
+
+	/** How many batches to perform evaluation on? Randomly chosen each evaluation */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0", EditCondition = "bRunEvaluation"))
+	int32 BatchCountPerEvaluation = 10;
+
+
 	UE_API TSharedRef<FJsonObject> AsJsonConfig() const;
 };
 
