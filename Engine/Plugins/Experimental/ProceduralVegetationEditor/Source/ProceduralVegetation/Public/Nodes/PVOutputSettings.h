@@ -15,8 +15,7 @@ public:
 	UPVOutputSettings();
 
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationOutput")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVOutputSettings", "NodeTitle", "Procedural Vegetation Output"); }
+	virtual FName GetDefaultNodeName() const override { return ExportSettings.MeshName.IsNone() ? "ProceduralVegetation Output" : ExportSettings.MeshName; }
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVOutputSettings", "NodeTooltip", "Output node for Procedural Vegetation"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 #endif

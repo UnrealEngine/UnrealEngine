@@ -2,11 +2,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Nodes/PVBaseSettings.h"
-#include "Implementations/PVFoliage.h"
-#include "DataTypes/PVData.h"
-#include "PVFoliageDistributorSettings.generated.h"
+#include "PVFloatRamp.h"
 
+#include "DataTypes/PVData.h"
+
+#include "Implementations/PVFoliage.h"
+
+#include "Nodes/PVBaseSettings.h"
+
+#include "PVFoliageDistributorSettings.generated.h"
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class UPVFoliageDistributorSettings : public UPVBaseSettings
@@ -45,8 +49,8 @@ private:
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
 	float InstanceSpacing = 0.3f;
 
-	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(ClampMin=0.0f, ClampMax=1.0f))
-	FRuntimeFloatCurve InstanceSpacingRamp;
+	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp InstanceSpacingRamp;
 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
 	float InstanceSpacingRampEffect = 0.0f;
@@ -72,8 +76,8 @@ private:
 	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(ClampMin=1.0f, ClampMax=2.0f, UIMin=1.0f, UIMax=2.0f))
 	float RandomScaleMax = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(ClampMin=0.0f, ClampMax=1.0f))
-	FRuntimeFloatCurve ScaleRamp;
+	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp ScaleRamp;
 
 	UPROPERTY(EditAnywhere, Category="Vector Settings")
 	bool OverrideAxilAngle = true;
@@ -81,8 +85,8 @@ private:
 	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(ClampMin=0.0f, ClampMax=90.0f, UIMin=0.0f, UIMax=90.0f))
 	float AxilAngle = 45.0f;
 
-	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(ClampMin=0.0f, ClampMax=1.0f))
-	FRuntimeFloatCurve AxilAngleRamp;
+	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp AxilAngleRamp;
 
 	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(ClampMin=0.0f, ClampMax=90.0f, UIMin=0.0f, UIMax=90.0f))
 	float AxilAngleRampUpperValue = 45.0f;

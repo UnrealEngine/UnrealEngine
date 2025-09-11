@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
 #include "Nodes/PVBaseSettings.h"
 
 #include "PVImporterSettings.generated.h"
@@ -27,7 +28,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="Skeleton")
+	UPROPERTY(EditAnywhere, Category="Skeleton", meta=(RelativeToGameDir))
 	FFilePath SkeletonFile;
 };
 

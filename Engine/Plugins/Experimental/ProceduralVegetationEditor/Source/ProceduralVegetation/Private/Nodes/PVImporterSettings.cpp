@@ -3,12 +3,15 @@
 #include "PVImporterSettings.h"
 
 #include "ProceduralVegetationModule.h"
+
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
+
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Helpers/PVJSONHelper.h"
+
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PVJSONHelper.h"
 
 TArray<FPCGPinProperties> UPVImporterSettings::InputPinProperties() const
 {
@@ -34,7 +37,11 @@ bool FPVImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPVImporterSettings* Settings = InContext->GetInputSettings<UPVImporterSettings>();
 	check(Settings);
 	
-	const FString& SkeletonFilePath = Settings->SkeletonFile.FilePath;
+	FString SkeletonFilePath = Settings->SkeletonFile.FilePath;
+	if (SkeletonFilePath.StartsWith("Content"))
+	{
+		SkeletonFilePath = FPaths::ProjectDir() / SkeletonFilePath;
+	}
 	FString ErrorMessage;
 
 	FManagedArrayCollection Collection;
