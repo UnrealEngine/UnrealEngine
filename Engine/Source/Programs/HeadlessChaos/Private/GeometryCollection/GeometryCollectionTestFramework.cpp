@@ -209,6 +209,7 @@ namespace GeometryCollectionTest
 		// Enable all collisions
 		SimFilterData.Word1 = 0xFFFF; // this body channel
 		SimFilterData.Word3 = 0xFFFF; // collision candidate channels (also enables EPDF_ContactNotify)
+		QueryFilterData.Word3 = 0xFFFF;
 
 		FGeometryCollectionPhysicsProxy* PhysObject =
 			new FGeometryCollectionPhysicsProxy(

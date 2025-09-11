@@ -141,8 +141,7 @@ void FConvexOptimizer::BuildConvexShapes(const FShapesArray& UnionShapes)
 	const TUniquePtr<FPerShapeData>& TemplateData = UnionShapes[0];
 	const TUniquePtr<FShapeInstance>& ShapeData = ShapesArray.Last();
 
-	ShapeData->SetQueryData(TemplateData->GetQueryData());
-	ShapeData->SetSimData(TemplateData->GetSimData());
+	ShapeData->SetCombinedShapeFilterData(TemplateData->GetCombinedShapeFilterData());
 	ShapeData->SetCollisionTraceType(TemplateData->GetCollisionTraceType());
 
 	// Only simulation enabled if all the underlying shapes could be used for physics

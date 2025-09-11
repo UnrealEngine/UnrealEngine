@@ -308,16 +308,9 @@ namespace Chaos
 			}
 
 			{
-				FCollisionFilterData Data = TemplateShape->GetQueryData();
-				Data.Word0 = ActorId;
-				ShapeData->SetQueryData(Data);
-			}
-
-			{
-				FCollisionFilterData Data = TemplateShape->GetSimData();
-				Data.Word0 = 0;
-				Data.Word2 = ComponentId;
-				ShapeData->SetSimData(Data);
+				const Chaos::Filter::FInstanceData InstanceData(ActorId, ComponentId);
+				ShapeData->SetFilterInstanceData(InstanceData);
+				ShapeData->SetShapeFilterData(TemplateShape->GetShapeFilterData());
 			}
 
 			{

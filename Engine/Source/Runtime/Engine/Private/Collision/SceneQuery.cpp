@@ -705,7 +705,8 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 								// is the best hit! But there could be other things we could've hit instead if we ignored the fact that we hit a cluster union.
 								OutRetryParams = Params;
 								// Ignore the actor that was hit (Check the shape data to be sure)
-								uint32 ActorIDFromShape = Traits::GetHits(HitBufferSync)->Shape->GetQueryData().Word0;
+								const Chaos::Filter::FInstanceData& FilterInstanceData = Traits::GetHits(HitBufferSync)->Shape->GetFilterInstanceData();
+								uint32 ActorIDFromShape = FilterInstanceData.GetActorId();
 								OutRetryParams.AddIgnoredActor(ActorIDFromShape);
 								if (ActorIDFromShape != ClusterUnionActor->GetUniqueID())
 								{

@@ -244,6 +244,12 @@ namespace Chaos::Filter
 		return ShapeFilterData.IsValid() || InstanceData.IsValid();
 	}
 
+	bool FCombinedShapeFilterData::IsSimValid() const
+	{
+		FCollisionFilterData SimFilter = FShapeFilterBuilder::GetLegacyShapeSimFilter(*this);
+		return SimFilter.Word0 != 0 || SimFilter.Word1 != 0 || SimFilter.Word2 != 0 || SimFilter.Word3 != 0;
+	}
+
 	FShapeFilterData FShapeFilterBuilder::BuildLegacyShapeFilter(const uint8 InChannelIndex, const uint32 InQueryOverlapChannels, const uint32 InQueryBlockChannels, const uint32 InSimBlockChannels, const uint8 InMaskFilter, const EFilterFlags InFilterFlags)
 	{
 		// (Mask Filter 6 bits) | (Channel Index 5 bits) | (Flags 21 bits)

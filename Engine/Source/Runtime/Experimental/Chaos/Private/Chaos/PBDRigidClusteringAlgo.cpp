@@ -472,7 +472,7 @@ namespace Chaos
 	{
 		SCOPE_CYCLE_COUNTER(STAT_GCUpdateFilterData);
 
-		FCollisionFilterData SelectedSimFilter, SelectedQueryFilter;
+		Filter::FCombinedShapeFilterData SelectedShapeFilter;
 		bool bFilterValid = false;
 		for (FPBDRigidParticleHandle* ChildHandle : Children)
 		{
@@ -480,9 +480,8 @@ namespace Chaos
 			{
 				if (Shape)
 				{
-					SelectedSimFilter = Shape->GetSimData();
-					bFilterValid = SelectedSimFilter.Word0 != 0 || SelectedSimFilter.Word1 != 0 || SelectedSimFilter.Word2 != 0 || SelectedSimFilter.Word3 != 0;
-					SelectedQueryFilter = Shape->GetQueryData();
+					SelectedShapeFilter = Shape->GetCombinedShapeFilterData();
+					bFilterValid = SelectedShapeFilter.IsSimValid();
 
 					if (bFilterValid)
 					{
@@ -503,8 +502,7 @@ namespace Chaos
 			const FShapesArray& ShapesArray = ClusterParent->ShapesArray();
 			for (const TUniquePtr<FPerShapeData>& Shape : ShapesArray)
 			{
-				Shape->SetQueryData(SelectedQueryFilter);
-				Shape->SetSimData(SelectedSimFilter);
+				Shape->SetCombinedShapeFilterData(SelectedShapeFilter);
 			}
 		}
 	}

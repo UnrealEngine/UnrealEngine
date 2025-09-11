@@ -3262,16 +3262,9 @@ void UpdateParticleShapes(const TArray<ParticleType*>& ShapesParticles, const FI
 				}
     
 				{
-					FCollisionFilterData Data = TemplateShape->GetQueryData();
-					Data.Word0 = ActorId;
-					ShapeData->SetQueryData(Data);
-				}
-    
-				{
-					FCollisionFilterData Data = TemplateShape->GetSimData();
-					Data.Word0 = 0;
-					Data.Word2 = ComponentID;
-					ShapeData->SetSimData(Data);
+					const Chaos::Filter::FInstanceData InstanceData(ActorId, ComponentID);
+					ShapeData->SetFilterInstanceData(InstanceData);
+					ShapeData->SetShapeFilterData(TemplateShape->GetShapeFilterData());
 				}
     
 				ShapeData->SetSimEnabled(TemplateShape->GetSimEnabled());

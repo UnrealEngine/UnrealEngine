@@ -198,6 +198,7 @@ namespace Chaos::Filter
 		CHAOS_API void SetShapeFilterData(const FShapeFilterData& InData);
 
 		CHAOS_API bool IsValid() const;
+		UE_INTERNAL CHAOS_API bool IsSimValid() const;
 
 	private:
 		friend class FShapeFilterBuilder;
