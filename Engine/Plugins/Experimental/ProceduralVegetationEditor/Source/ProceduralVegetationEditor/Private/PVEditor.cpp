@@ -76,7 +76,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.ProceduralVegetation.SessionStarted"));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PVE.SessionStarted"));
 	}
 }
 
@@ -129,7 +129,7 @@ void FPVEditor::OnClose()
 		TArray<FAnalyticsEventAttribute> Attributes;
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("TimeActive.Seconds"),  (FDateTime::Now() - SessionStartTime).GetTotalSeconds()));
 				
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.ProceduralVegetation.SessionEnded"), Attributes);
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PVE.SessionEnded"), Attributes);
 	}
 	
 	FPCGEditor::OnClose();
@@ -232,6 +232,9 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 
 void FPVEditor::RegisterToolbarInternal(FToolMenuSection& PCGSection) const
 {
+	RegisterToolbarButton(PCGSection, EPCGToolbarButtons::Find);
+	RegisterToolbarButton(PCGSection, EPCGToolbarButtons::ForceRegen);
+	
 	const FPVEditorCommands& Commands = FPVEditorCommands::Get();
 	PCGSection.AddEntry(FToolMenuEntry::InitToolBarButton(
 			Commands.Export,
