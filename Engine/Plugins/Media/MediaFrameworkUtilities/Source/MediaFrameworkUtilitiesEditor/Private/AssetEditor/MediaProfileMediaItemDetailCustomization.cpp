@@ -96,7 +96,12 @@ public:
 			{
 				FMenuBuilder MenuBuilder(true, nullptr);
 
-				MenuBuilder.AddMenuEntry(LOCTEXT("MediaCaptureViewportMethod", "Viewport"),
+				MenuBuilder.AddMenuEntry(LOCTEXT("MediaCaptureViewportMethod", "Current Viewport"),
+					LOCTEXT("MediaCaptureViewportMethodToolTip", "Capture from the current viewport"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnCurrentViewportMethodSelected)));
+				
+				MenuBuilder.AddMenuEntry(LOCTEXT("MediaCaptureViewportMethod", "Media Viewport"),
 					LOCTEXT("MediaCaptureViewportMethodToolTip", "Capture from a viewport"),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnViewportMethodSelected)));
@@ -118,6 +123,51 @@ public:
 	}
 
 private:
+	void OnCurrentViewportMethodSelected()
+	{
+		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+		if (!MediaCaptureSettings)
+		{
+			return;
+		}
+		
+		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
+		{
+			TStrongObjectPtr<UObject> Object = WeakObject.Pin();
+			UMediaOutput* MediaOutput = Object.IsValid() ? Cast<UMediaOutput>(Object.Get()) : nullptr;
+			if (!MediaOutput)
+			{
+				continue;
+			}
+
+			if (MediaOutput->IsA<UDummyMediaOutput>())
+			{
+				continue;
+			}
+		
+			// We expect there to be only one capture configuration per media output, so clear
+			// any existing viewport and render target capture configurations before adding the new one
+			MediaCaptureSettings->ViewportCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
+			MediaCaptureSettings->RenderTargetCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
+			
+			// Now, if the object has an existing viewport or render target capture config, we want to copy that config over to the current viewport config, so find it
+			if (FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ExistingViewportOutputInfo =
+				MediaCaptureSettings->ViewportCaptures.FindByPredicate(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput)))
+			{
+				MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions = ExistingViewportOutputInfo->CaptureOptions;
+			}
+			else if (FMediaFrameworkCaptureRenderTargetCameraOutputInfo* ExistingRenderTargetOutputInfo =
+				MediaCaptureSettings->RenderTargetCaptures.FindByPredicate(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput)))
+			{
+				MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions = ExistingRenderTargetOutputInfo->CaptureOptions;
+			}
+
+			MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput = MediaOutput;
+		}
+
+		OnMethodChanged.ExecuteIfBound();
+	}
+	
 	void OnViewportMethodSelected()
 	{
 		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
@@ -154,6 +204,11 @@ private:
 			if (ExistingRenderTargetOutputInfo)
 			{
 				NewViewportOutputInfo.CaptureOptions = ExistingRenderTargetOutputInfo->CaptureOptions;
+			}
+
+			if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+			{
+				MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput = nullptr;
 			}
 
 			MediaCaptureSettings->ViewportCaptures.Add(NewViewportOutputInfo);
@@ -201,6 +256,11 @@ private:
 				NewRenderTargetOutputInfo.CaptureOptions = ExistingViewportOutputInfo->CaptureOptions;
 			}
 
+			if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+			{
+				MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput = nullptr;
+			}
+
 			MediaCaptureSettings->RenderTargetCaptures.Add(NewRenderTargetOutputInfo);
 			MediaCaptureSettings->ViewportCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
 		}
@@ -216,6 +276,7 @@ private:
 			return LOCTEXT("MediaCaptureMethodNotConfigured", "Not Configured");
 		}
 		
+		bool bCurrentViewport = false;
 		int32 NumViewports = 0;
 		int32 NumRenderTargets = 0;
 
@@ -228,17 +289,23 @@ private:
 				continue;
 			}
 
+			bCurrentViewport = MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
 			NumViewports += Algo::CountIf(MediaCaptureSettings->ViewportCaptures, GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
 			NumRenderTargets += Algo::CountIf(MediaCaptureSettings->RenderTargetCaptures, GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
 		}
 
-		if (NumViewports > 0 && NumRenderTargets > 0)
+		const bool bMultipleTypes = (bCurrentViewport && (NumViewports > 0 || NumRenderTargets > 0)) || (NumViewports > 0 && NumRenderTargets > 0);
+		if (bMultipleTypes)
 		{
 			return LOCTEXT("MediaCaptureMethodMultipleValues", "Multiple Values");
 		}
+		if (bCurrentViewport)
+		{
+			return LOCTEXT("MediaCaptureCurrentViewportMethod", "Current Viewport");
+		}
 		if (NumViewports > 0)
 		{
-			return LOCTEXT("MediaCaptureViewportMethod", "Viewport");
+			return LOCTEXT("MediaCaptureViewportMethod", "Media Viewport");
 		}
 		if (NumRenderTargets > 0)
 		{
@@ -260,6 +327,34 @@ private:
 private:
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	FSimpleDelegate OnMethodChanged;
+};
+
+class FMediaFrameworkCurrentViewportOutputInfoCustomization : public IPropertyTypeCustomization
+{
+protected:
+	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override { }
+
+	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override
+	{
+		// Manually add all capture options properties to avoid an additional property group getting added
+		TSharedPtr<IPropertyHandle> CaptureOptionsHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCurrentViewportOutputInfo, CaptureOptions));
+		uint32 NumChildren;
+		CaptureOptionsHandle->GetNumChildren(NumChildren);
+		for (uint32 Index = 0; Index < NumChildren; ++Index)
+		{
+			TSharedPtr<IPropertyHandle> ChildHandle = CaptureOptionsHandle->GetChildHandle(Index);
+			ChildHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkCurrentViewportOutputInfoCustomization::PropertyValueChange));			
+			ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+		}
+	}
+	
+	void PropertyValueChange(const FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		if (UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+		{
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaCaptureSettings, const_cast<FPropertyChangedEvent&>(PropertyChangedEvent));
+		}
+	}
 };
 
 class FMediaFrameworkViewportOutputInfoCustomization : public IPropertyTypeCustomization
@@ -329,6 +424,7 @@ protected:
 
 FMediaProfileMediaOutputDetailCustomization::~FMediaProfileMediaOutputDetailCustomization()
 {
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	if (MediaProfileEditor.IsValid())
 	{
 		MediaProfileEditor.Pin()->GetOnCaptureSettingsObjectChanged().RemoveAll(this);
@@ -345,9 +441,17 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 	DetailBuilder.SortCategories([](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap) { });
 	
 	MediaProfileEditor.Pin()->GetOnCaptureSettingsObjectChanged().AddSP(this, &FMediaProfileMediaOutputDetailCustomization::OnCaptureSettingsObjectChanged);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FMediaProfileMediaOutputDetailCustomization::OnObjectPropertyChanged);
 	
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	CachedDetailBuilder.Pin()->GetObjectsBeingCustomized(Objects);
+
+	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
+		FMediaFrameworkCaptureCurrentViewportOutputInfo::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		{
+			return MakeShared<FMediaFrameworkCurrentViewportOutputInfoCustomization>();
+		}));
 	
 	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
 		FMediaFrameworkCaptureCameraViewportCameraOutputInfo::StaticStruct()->GetFName(),
@@ -429,6 +533,7 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 		];
 
 	TArray<TSharedPtr<FStructOnScope>> CaptureSettingStructs;
+	bool bHasCurrentViewportCapture = false;
 	bool bHasViewportCaptures = false;
 	bool bHasRenderTargetCaptures = false;
 	if (UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
@@ -447,6 +552,17 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 				continue;
 			}
 
+			if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+			{
+				TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(
+					FMediaFrameworkCaptureCurrentViewportOutputInfo::StaticStruct(),
+					reinterpret_cast<uint8*>(&MediaCaptureSettings->CurrentViewportMediaOutput));
+				Struct->SetPackage(MediaCaptureSettings->GetPackage());
+					
+				CaptureSettingStructs.Add(Struct);
+				bHasCurrentViewportCapture = true;
+			}
+			
 			for (FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo : MediaCaptureSettings->ViewportCaptures)
 			{
 				if (ViewportOutputInfo.MediaOutput == MediaOutput)
@@ -473,8 +589,9 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 		}
 	}
 
-	// Only show the capture settings if all objects have capture settings of the same type (viewport or render target)
-	if (CaptureSettingStructs.Num() && bHasViewportCaptures != bHasRenderTargetCaptures)
+	// Only show the capture settings if all objects have capture settings of the same type (current viewport, media viewport, or render target)
+	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
+	if (CaptureSettingStructs.Num() && !bHasMultipleValues)
 	{
 		FAddPropertyParams AddPropertyParams;
 		AddPropertyParams.HideRootObjectNode(true);
@@ -565,6 +682,12 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 	}
 
 	bool bHasExistingCaptureInfo = false;
+	if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == InOriginalMediaObject)
+	{
+		CaptureSettings->CurrentViewportMediaOutput.MediaOutput = InNewMediaObject;
+		bHasExistingCaptureInfo = true;
+	}
+	
 	for (FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo : CaptureSettings->ViewportCaptures)
 	{
 		if (ViewportOutputInfo.MediaOutput != InOriginalMediaObject)
@@ -790,6 +913,28 @@ void FMediaProfileMediaOutputDetailCustomization::OnCaptureMethodChanged()
 	}
 	
 	CachedDetailBuilder.Pin()->ForceRefreshDetails();
+}
+
+void FMediaProfileMediaOutputDetailCustomization::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = Cast<UMediaFrameworkWorldSettingsAssetUserData>(InObject))
+	{
+		if (CaptureSettings != FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+		{
+			return;
+		}
+		
+		const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
+		
+		// Refresh the details panel if the MediaOutput property on any captures or the viewport or render target captures lists have changed,
+		// as the capture properties may now be invalid
+		if (PropertyName == TEXT("MediaOutput") ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, ViewportCaptures) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures))
+		{
+			CachedDetailBuilder.Pin()->ForceRefreshDetails();
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

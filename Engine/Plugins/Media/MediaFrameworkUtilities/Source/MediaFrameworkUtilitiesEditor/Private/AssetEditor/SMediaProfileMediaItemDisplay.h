@@ -759,7 +759,8 @@ protected:
 	virtual void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent) override;
 
 private:
-	bool IsCapturingMediaOutput() const;
+	TOptional<EMediaCaptureState> GetMediaOutputCaptureState() const;
+	FOptionalSize GetMediaOutputDesiredAspectRatio() const;
 	
 	void OnCaptureMethodChanged(UMediaOutput* MediaOutput);
 	

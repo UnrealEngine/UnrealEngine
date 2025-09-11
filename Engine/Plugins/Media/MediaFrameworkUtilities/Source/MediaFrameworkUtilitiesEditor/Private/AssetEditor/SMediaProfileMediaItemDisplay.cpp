@@ -202,12 +202,262 @@ FText SMediaProfileMediaSourceDisplay::GetFramerateText() const
 	return FText::Format(LOCTEXT("MediaSourceFramerateFormat", "{0} fps"), MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE));
 }
 
+/** Base widget for rendering the output of a media capture */
+class SMediaCaptureImageBase : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMediaCaptureImageBase) {}
+		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
+		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		MediaCaptureState = InArgs._MediaCaptureState;
+
+		ChildSlot
+		[
+			SNew(SBox)
+			.MinAspectRatio(InArgs._AspectRatio)
+			.MaxAspectRatio(InArgs._AspectRatio)
+			[
+				SNew(SOverlay)
+
+				+SOverlay::Slot()
+				[
+					GetContentWidget()
+				]
+				
+				+SOverlay::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Top)
+				.Padding(16)
+				[
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+					[
+						SNew(SImage).Image(this, &SMediaCaptureImageBase::GetLiveCaptureIcon)
+						.ColorAndOpacity(this, &SMediaCaptureImageBase::GetLiveCaptureIconColor)
+					]
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock).Text(this, &SMediaCaptureImageBase::GetLiveCaptureText)
+					]
+				]
+			]
+		];
+	}
+	
+protected:
+	virtual TSharedRef<SWidget> GetContentWidget() { return SNullWidget::NullWidget; }
+	
+	const FSlateBrush* GetLiveCaptureIcon() const
+	{
+		TOptional<EMediaCaptureState> State = MediaCaptureState.Get();
+		switch (State.Get(EMediaCaptureState::Stopped))
+		{
+		case EMediaCaptureState::Capturing:
+			return FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush("MediaCapture.Capture");
+
+		case EMediaCaptureState::Error:
+			return FAppStyle::Get().GetBrush("Icons.XCircle");
+
+		case EMediaCaptureState::Preparing:
+		case EMediaCaptureState::StopRequested:
+			return FAppStyle::Get().GetBrush("Icons.AlertCircle");
+			
+		case EMediaCaptureState::Stopped:
+		default:
+			return FAppStyle::GetBrush("Icons.Toolbar.Stop");
+		}
+	}
+
+	FSlateColor GetLiveCaptureIconColor() const
+	{
+		TOptional<EMediaCaptureState> State = MediaCaptureState.Get();
+		switch (State.Get(EMediaCaptureState::Stopped))
+		{
+		case EMediaCaptureState::Capturing:
+		case EMediaCaptureState::Preparing:
+		case EMediaCaptureState::Stopped:
+		default:
+			return FSlateColor::UseForeground();
+
+		case EMediaCaptureState::Error:
+			return FStyleColors::Error;
+
+		case EMediaCaptureState::StopRequested:
+			return FStyleColors::Warning;
+		}
+	}
+	
+	FText GetLiveCaptureText() const
+	{
+		TOptional<EMediaCaptureState> State = MediaCaptureState.Get();
+		switch (State.Get(EMediaCaptureState::Stopped))
+		{
+		case EMediaCaptureState::Capturing:
+			return LOCTEXT("CapturingLabel", "Capturing");
+
+		case EMediaCaptureState::Error:
+			return LOCTEXT("ErrorCapturingLabel", "Error occured while capturing");
+			
+		case EMediaCaptureState::StopRequested:
+			return LOCTEXT("StoppingCaptureLabel", "Stopping capture...");
+
+		case EMediaCaptureState::Preparing:
+			return LOCTEXT("PreparingCaptureLabel", "Preparing capture...");
+			
+		case EMediaCaptureState::Stopped:
+		default:
+			return LOCTEXT("NotCapturingLabel", "Not Capturing");
+		}
+	}
+	
+protected:
+	/** Attribute for querying the current media capture state of the media output being displayed */
+	TAttribute<TOptional<EMediaCaptureState>> MediaCaptureState;
+};
+
+/** Widget that outputs the contents of a scene viewport render target */
+class SActiveEditorViewportRenderer : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SActiveEditorViewportRenderer) {}
+		SLATE_ATTRIBUTE(TWeakPtr<FSceneViewport>, ActiveEditorViewport)
+	SLATE_END_ARGS()
+	
+	void Construct(const FArguments& InArgs)
+	{
+		ActiveEditorViewport = InArgs._ActiveEditorViewport;
+
+		ChildSlot
+		[
+			SNew(SBorder)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("NoActiveEditorViewportLabel", "No active editor viewports found"))
+			]
+		];
+	}
+	
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+	{
+		TSharedPtr<FSceneViewport> Viewport = ActiveEditorViewport.IsSet() ? ActiveEditorViewport.Get().Pin() : nullptr;
+		if (!Viewport.IsValid() || Viewport->GetViewportRenderTargetTexture() == nullptr)
+		{
+			// If the viewport is not valid, draw the widget's children, which will display an error message
+			return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+		}
+		
+		ESlateDrawEffect DrawEffects = ESlateDrawEffect::None;
+		DrawEffects |= ESlateDrawEffect::IgnoreTextureAlpha;
+		DrawEffects |= ESlateDrawEffect::NoGamma;
+		DrawEffects |= ESlateDrawEffect::NoBlending;
+		
+		FSlateDrawElement::MakeViewport(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Viewport, DrawEffects);
+		
+		return LayerId + 1;
+	}
+
+private:
+	/**
+	 * Attribute to retrieve the active editor viewport used for the media capture. Using weak pointer to avoid TAttribute caching a shared pointer,
+	 * as PIE viewports specifically don't like having stray shared pointers floating around
+	 */
+	TAttribute<TWeakPtr<FSceneViewport>> ActiveEditorViewport;
+};
+
+/** Widget that displays a current viewport media capture */
+class SMediaCaptureEditorViewportImage : public SMediaCaptureImageBase
+{
+public:
+	SLATE_BEGIN_ARGS(SMediaCaptureEditorViewportImage) {}
+		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
+		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TWeakPtr<FMediaProfileEditor>& InMediaProfileEditor)
+	{
+		MediaProfileEditor = InMediaProfileEditor;
+		AspectRatio = InArgs._AspectRatio;
+		
+		SMediaCaptureImageBase::FArguments BaseArgs;
+		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
+		BaseArgs.AspectRatio(this, &SMediaCaptureEditorViewportImage::GetAspectRatio);
+		
+		SMediaCaptureImageBase::Construct(BaseArgs);
+	}
+
+protected:
+	virtual TSharedRef<SWidget> GetContentWidget() override
+	{
+		return SNew(SActiveEditorViewportRenderer)
+			.ActiveEditorViewport(this, &SMediaCaptureEditorViewportImage::GetActiveEditorViewport);
+	}
+
+private:
+	TWeakPtr<FSceneViewport> GetActiveEditorViewport() const
+	{
+		if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+		{
+			return PinnedMediaProfileEditor->GetActiveEditorViewport();
+		}
+
+		return nullptr;
+	}
+
+	FOptionalSize GetAspectRatio() const
+	{
+		// If we are actively capturing the active editor viewport, use the supplied aspect ratio
+		// Otherwise, use the viewport's desired aspect ratio
+		const EMediaCaptureState State = MediaCaptureState.IsSet() ? MediaCaptureState.Get().Get(EMediaCaptureState::Stopped) : EMediaCaptureState::Stopped;
+		if (State == EMediaCaptureState::Capturing)
+		{
+			return AspectRatio.Get(FOptionalSize());
+		}
+
+		if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+		{
+			if (TSharedPtr<FSceneViewport> Viewport = PinnedMediaProfileEditor->GetActiveEditorViewport())
+			{
+				return Viewport->GetDesiredAspectRatio();
+			}
+		}
+
+		return FOptionalSize();
+	}
+	
+private:
+	/** The media profile editor that manages the media output being displayed */
+	TWeakPtr<FMediaProfileEditor> MediaProfileEditor;
+
+	/** Desired aspect ratio of the media output being captured */
+	TAttribute<FOptionalSize> AspectRatio;
+	
+	/** Command list that manages the show flags for the viewport capture */
+	TSharedPtr<FUICommandList> ShowFlagsCommandList;
+};
+
 /** Widget to display a viewport media capture output */
-class SMediaCaptureViewportImage : public SCompoundWidget
+class SMediaCaptureViewportImage : public SMediaCaptureImageBase
 {
 public:
 	SLATE_BEGIN_ARGS(SMediaCaptureViewportImage) {}
-		SLATE_ATTRIBUTE(bool, IsCapturing)
+		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
+		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
 	SLATE_END_ARGS()
 
 	virtual ~SMediaCaptureViewportImage() override
@@ -218,63 +468,16 @@ public:
 	
 	void Construct(const FArguments& InArgs, const TSharedPtr<FMediaProfileEditor::FViewportCapture> InViewportCapture, const TArray<TLazyObjectPtr<AActor>>& InLockedActors)
 	{
-		IsCapturing = InArgs._IsCapturing;
 		ViewportCapture = InViewportCapture;
 
 		FEditorDelegates::PostPIEStarted.AddSP(this, &SMediaCaptureViewportImage::OnPostPIEStarted);
 		FEditorDelegates::PrePIEEnded.AddSP(this, &SMediaCaptureViewportImage::OnPrePIEEnded);
 		
-		TSharedPtr<SWidget> Content;
-		if (InViewportCapture.IsValid() && InViewportCapture->ViewportWidget.IsValid())
-		{
-			Content = InViewportCapture->ViewportWidget;
-		}
-		else
-		{
-			Content = SNew(SBorder)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.BorderImage(FAppStyle::GetBrush("NoBorder"))
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("ViewportNotConfiguredLabel", "Viewport output not configured for Media Output Capture"))
-				];
-		}
+		SMediaCaptureImageBase::FArguments BaseArgs;
+		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
+		BaseArgs.AspectRatio(InArgs._AspectRatio);
 		
-		ChildSlot
-		[
-			SNew(SOverlay)
-
-			+SOverlay::Slot()
-			[
-				Content.ToSharedRef()
-			]
-			
-			+SOverlay::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Top)
-			.Padding(16)
-			[
-				SNew(SHorizontalBox)
-
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-				[
-					SNew(SImage).Image(this, &SMediaCaptureViewportImage::GetLiveCaptureIcon)
-				]
-
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(this, &SMediaCaptureViewportImage::GetLiveCaptureText)
-				]
-			]
-		];
+		SMediaCaptureImageBase::Construct(BaseArgs);
 
 		Refresh(InLockedActors);
 	}
@@ -348,20 +551,26 @@ public:
 	{
 		PendingViewportSizeChange = InDesiredViewportSize;
 	}
+
+protected:
+	virtual TSharedRef<SWidget> GetContentWidget() override
+	{
+		if (ViewportCapture.IsValid() && ViewportCapture->ViewportWidget.IsValid())
+		{
+			return ViewportCapture->ViewportWidget.ToSharedRef();
+		}
+		
+		return SNew(SBorder)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ViewportNotConfiguredLabel", "Viewport output not configured for Media Output Capture"))
+			];
+	}
 	
 private:
-	const FSlateBrush* GetLiveCaptureIcon() const
-	{
-		bool bIsCapturing = IsCapturing.Get(false);
-		return bIsCapturing ? FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush("MediaCapture.Capture") : FAppStyle::GetBrush("Icons.Toolbar.Stop");
-	}
-	
-	FText GetLiveCaptureText() const
-	{
-		bool bIsCapturing = IsCapturing.Get(false);
-		return bIsCapturing ? LOCTEXT("CapturingLabel", "Capturing") : LOCTEXT("NotCapturingLabel", "Not Capturing");
-	}
-
 	/** Raised when Play-in-Editor is started */
 	void OnPostPIEStarted(bool bIsSimulating)
 	{
@@ -387,9 +596,6 @@ private:
 	/** The current locked actor that functions as the camera. */
 	int32 CurrentLockedActor = INDEX_NONE;
 
-	/** Attribute for querying if the viewport capture is currently actively being captured */
-	TAttribute<bool> IsCapturing;
-
 	/**
 	 * To manually set the viewport size on the capture, we need the SViewport widget to be fully in the slate hierarchy
 	 * (as FSceneViewport needs to be able to find an SWindow from SViewport), so this optional stores any pending size change
@@ -399,51 +605,21 @@ private:
 };
 
 /** Widget to display a render target media capture output */
-class SMediaCaptureRenderTargetImage : public SCompoundWidget
+class SMediaCaptureRenderTargetImage : public SMediaCaptureImageBase
 {
 public:
 	SLATE_BEGIN_ARGS(SMediaCaptureRenderTargetImage) {}
-		SLATE_ATTRIBUTE(bool, IsCapturing)
+		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
+		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UTextureRenderTarget2D* InRenderTarget)
 	{
-		IsCapturing = InArgs._IsCapturing;
+		SMediaCaptureImageBase::FArguments BaseArgs;
+		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
+		BaseArgs.AspectRatio(InArgs._AspectRatio);
 		
-		ChildSlot
-		[
-			SNew(SOverlay)
-
-			+SOverlay::Slot()
-			[
-				SAssignNew(Container, SBox)
-			]
-
-			+SOverlay::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Top)
-			.Padding(16)
-			[
-				SNew(SHorizontalBox)
-
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-				[
-					SNew(SImage).Image(this, &SMediaCaptureRenderTargetImage::GetLiveCaptureIcon)
-				]
-
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(this, &SMediaCaptureRenderTargetImage::GetLiveCaptureText)
-				]
-			]
-		];
+		SMediaCaptureImageBase::Construct(BaseArgs);
 
 		Refresh(InRenderTarget);
 	}
@@ -480,17 +656,10 @@ public:
 		}
 	}
 
-private:
-	const FSlateBrush* GetLiveCaptureIcon() const
+protected:
+	virtual TSharedRef<SWidget> GetContentWidget() override
 	{
-		bool bIsCapturing = IsCapturing.Get(false);
-		return bIsCapturing ? FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush("MediaCapture.Capture") : FAppStyle::GetBrush("Icons.Toolbar.Stop");
-	}
-	
-	FText GetLiveCaptureText() const
-	{
-		bool bIsCapturing = IsCapturing.Get(false);
-		return bIsCapturing ? LOCTEXT("CapturingLabel", "Capturing") : LOCTEXT("NotCapturingLabel", "Not Capturing");
+		return SAssignNew(Container, SBox);
 	}
 	
 private:
@@ -557,6 +726,16 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 	
 	if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
 	{
+		if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+		{
+			MediaImageContainer->SetContent(
+				SAssignNew(ImageWidget, SMediaCaptureEditorViewportImage, MediaProfileEditor)
+				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
+				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
+			);
+			return;
+		}
+		
 		ViewportOutputInfoIndex = CaptureSettings->ViewportCaptures.IndexOfByPredicate(
 		[MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
 			{
@@ -568,25 +747,19 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 			TSharedPtr<FMediaProfileEditor::FViewportCapture> ViewportCapture = MediaProfileEditor.IsValid() ? MediaProfileEditor.Pin()->FindOrCreateViewportCapture(GetMediaItem()) : nullptr;
 			if (ViewportCapture.IsValid())
 			{
+				TSharedPtr<SMediaCaptureViewportImage> ViewportImage;
+				MediaImageContainer->SetContent(
+					SAssignNew(ViewportImage, SMediaCaptureViewportImage, ViewportCapture, CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].LockedActors)
+					.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
+					.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
+				);
+
 				FIntPoint TargetSize = MediaOutput->GetRequestedSize();
 				if (TargetSize == UMediaOutput::RequestCaptureSourceSize)
 				{
 					TargetSize = GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
 				}
-
-				const float AspectRatio = (TargetSize.X > 0 && TargetSize.Y > 0) ? (float)TargetSize.X / (float)TargetSize.Y : 1.77777777f;
-
-				TSharedPtr<SMediaCaptureViewportImage> ViewportImage;
-				MediaImageContainer->SetContent(
-					SNew(SBox)
-					.MinAspectRatio(AspectRatio)
-					.MaxAspectRatio(AspectRatio)
-					[
-						SAssignNew(ViewportImage, SMediaCaptureViewportImage, ViewportCapture, CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].LockedActors)
-						.IsCapturing(this, &SMediaProfileMediaOutputDisplay::IsCapturingMediaOutput)
-					]
-				);
-
+				
 				ViewportImage->QueueViewportSizeChange(TargetSize);
 				ImageWidget = ViewportImage;
 				
@@ -604,21 +777,10 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 
 		if (RenderTargetOutputInfoIndex != INDEX_NONE)
 		{
-			FIntPoint TargetSize = MediaOutput->GetRequestedSize();
-			if (TargetSize == UMediaOutput::RequestCaptureSourceSize)
-			{
-				TargetSize = GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
-			}
-
-			const float AspectRatio = (TargetSize.X > 0 && TargetSize.Y > 0) ? (float)TargetSize.X / (float)TargetSize.Y : 1.77777777f;
 			MediaImageContainer->SetContent(
-				SNew(SBox)
-				.MinAspectRatio(AspectRatio)
-				.MaxAspectRatio(AspectRatio)
-				[
-					SAssignNew(ImageWidget, SMediaCaptureRenderTargetImage, CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].RenderTarget)
-					.IsCapturing(this, &SMediaProfileMediaOutputDisplay::IsCapturingMediaOutput)
-				]
+				SAssignNew(ImageWidget, SMediaCaptureRenderTargetImage, CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].RenderTarget)
+				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
+				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
 			);
 			return;
 		}
@@ -687,8 +849,9 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 		{
 			return;
 		}
-		
-		if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureRenderTargetCameraOutputInfo, RenderTarget))
+
+		const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureRenderTargetCameraOutputInfo, RenderTarget))
 		{
 			if (RenderTargetOutputInfoIndex == INDEX_NONE || !CaptureSettings->RenderTargetCaptures.IsValidIndex(RenderTargetOutputInfoIndex))
 			{
@@ -705,7 +868,7 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 			return;
 		}
 
-		if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, LockedActors))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, LockedActors))
 		{
 			if (ViewportOutputInfoIndex == INDEX_NONE || !CaptureSettings->ViewportCaptures.IsValidIndex(ViewportOutputInfoIndex))
 			{
@@ -721,18 +884,68 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 			ViewportImageWidget->Refresh(CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].LockedActors);
 			return;
 		}
+
+		// If a media output property in the capture settings has changed, or the viewport captures or render target captures lists have changed,
+		// check to see the media output object for this display is still linked to a valid capture. If not, refresh the widget
+		if (PropertyName == TEXT("MediaOutput") ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, ViewportCaptures) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures))
+		{
+			const bool bIsViewportCapture = ViewportOutputInfoIndex != INDEX_NONE;
+			const bool bIsRenderTargetCapture = RenderTargetOutputInfoIndex != INDEX_NONE;
+			const bool bIsActiveEditorViewportCapture = ViewportOutputInfoIndex == INDEX_NONE && RenderTargetOutputInfoIndex == INDEX_NONE;
+
+			bool bResetMediaImage = false;
+			if (bIsViewportCapture)
+			{
+				bResetMediaImage = !CaptureSettings->ViewportCaptures.IsValidIndex(ViewportOutputInfoIndex) ||
+					CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].MediaOutput != GetMediaItem();
+			}
+			else if (bIsRenderTargetCapture)
+			{
+				bResetMediaImage = !CaptureSettings->RenderTargetCaptures.IsValidIndex(RenderTargetOutputInfoIndex) ||
+					CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].MediaOutput != GetMediaItem();
+			}
+			else if (bIsActiveEditorViewportCapture)
+			{
+				bResetMediaImage = CaptureSettings->CurrentViewportMediaOutput.MediaOutput != GetMediaItem();
+			}
+
+			if (bResetMediaImage)
+			{
+				ConfigureMediaImage();
+			}
+		}
 	}
 }
 
-bool SMediaProfileMediaOutputDisplay::IsCapturingMediaOutput() const
+TOptional<EMediaCaptureState> SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState() const
 {
 	TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin();
 	if (!PinnedMediaProfileEditor.IsValid())
 	{
-		return false;
+		return TOptional<EMediaCaptureState>();
 	}
 
-	return PinnedMediaProfileEditor->IsMediaOutputCapturing(GetMediaItem());
+	return PinnedMediaProfileEditor->GetMediaOutputCaptureState(GetMediaItem());
+}
+
+FOptionalSize SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio() const
+{
+	UMediaOutput* MediaOutput = GetMediaItem();
+	if (!MediaOutput)
+	{
+		return FOptionalSize();
+	}
+	
+	FIntPoint TargetSize = MediaOutput->GetRequestedSize();
+	if (TargetSize == UMediaOutput::RequestCaptureSourceSize)
+	{
+		TargetSize = GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
+	}
+	
+	const float AspectRatio = (TargetSize.X > 0 && TargetSize.Y > 0) ? (float)TargetSize.X / (float)TargetSize.Y : 1.77777777f;
+	return AspectRatio;
 }
 
 void SMediaProfileMediaOutputDisplay::OnCaptureMethodChanged(UMediaOutput* MediaOutput)
