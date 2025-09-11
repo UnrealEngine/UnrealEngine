@@ -51,7 +51,7 @@ private:
 	TArray<TWeakObjectPtr<UMediaPlateComponent>> MediaPlatesList;
 
 	/** Whether we have a plane, sphere, etc. */
-	EMediaTextureVisibleMipsTiles MeshMode;
+	EMediaTextureVisibleMipsTiles MeshMode = EMediaTextureVisibleMipsTiles::None;
 
 	/** Handles mesh stuff. */
 	FMediaPlateCustomizationMesh MeshCustomization;
@@ -99,6 +99,16 @@ private:
 	 */
 	TSharedRef<SWidget> OnGetLetterboxAspectRatios();
 
+	/**
+	 * Returns the text to display for a given aspect ratio.
+	 */
+	FText OnGetAspectRatioText() const;
+	
+	/**
+	 * Returns the text to display for a given letter box aspect ratio.
+	 */
+	FText OnGetLetterboxAspectRatioText() const;
+	
 	/**
 	 * Adds menu options for all aspect ratio presets.
 	 */
