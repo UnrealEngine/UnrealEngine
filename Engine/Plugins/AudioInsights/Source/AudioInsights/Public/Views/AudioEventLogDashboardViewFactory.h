@@ -94,6 +94,8 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 	private:
+		void OnAnalysisStarting(const double Timestamp);
+
 		void UpdateCustomEventLogFilters(const IDashboardDataViewEntry& Entry);
 		TSharedRef<FAudioEventLogFilter> CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType);
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
@@ -126,6 +128,8 @@ namespace UE::Audio::Insights
 
 		void OnUpdateAutoScroll();
 
+		double GetTimestampRelativeToAnalysisStart(const double Timestamp) const;
+
 		TSharedPtr<FAudioEventLogTraceProvider> AudioEventLogTraceProvider;
 
 		TSharedPtr<SWidget> DashboardWidget;
@@ -144,6 +148,7 @@ namespace UE::Audio::Insights
 		const TMap<FString, TSet<FString>> InitEventTypeFilters;
 		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
 
+		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;
 
 #if WITH_EDITOR
