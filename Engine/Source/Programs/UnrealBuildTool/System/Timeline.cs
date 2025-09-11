@@ -199,11 +199,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Prints this information to the log
 		/// </summary>
-		/// <param name="MaxUnknownTime">Non-instrumented time limit for inserting an "unknown" event</param>
 		/// <param name="MinKnownTime">Instrumented time limit for printing the labelled event at given verbosity. May be null.</param>
+		/// <param name="MaxUnknownTime">Non-instrumented time limit for inserting an "unknown" event</param>
+		/// <param name="MaxDepth">Maximum tree depth to print.</param>
 		/// <param name="Verbosity">LogLevel of the event.</param>
 		/// <param name="Logger">Logger.</param>
-		public static void Print(TimeSpan? MinKnownTime, TimeSpan MaxUnknownTime, LogLevel Verbosity, ILogger Logger)
+		public static void Print(TimeSpan? MinKnownTime, TimeSpan MaxUnknownTime, int? MaxDepth, LogLevel Verbosity, ILogger Logger)
 		{
 			// Print the start time
 			Logger.Log(Verbosity, "");
@@ -224,6 +225,17 @@ namespace UnrealBuildTool
 				for (int EventIdx = 0; EventIdx < Events.Count; EventIdx++)
 				{
 					Event Event = Events[EventIdx];
+
+					// Skip inner events when MaxDepth has been reached
+					if (MaxDepth != null && OuterEvents.Count == MaxDepth)
+					{
+						Event OuterEvent = OuterEvents.Last();
+						if (Event.StartTime < OuterEvent.FinishTime!.Value)
+						{
+							continue;
+						}
+						LastTime = OuterEvent.FinishTime.Value;
+					}
 
 					// Pop events off the stack
 					for (; OuterEvents.Count > 1; OuterEvents.RemoveAt(OuterEvents.Count - 1))
