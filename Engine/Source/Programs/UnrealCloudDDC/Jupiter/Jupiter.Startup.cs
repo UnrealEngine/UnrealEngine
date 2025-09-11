@@ -173,9 +173,6 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(ISecretResolver), typeof(SecretResolver));
 			services.AddSingleton(typeof(IAmazonSecretsManager), CreateAWSSecretsManager);
 
-			services.AddSingleton<LastAccessServiceReferences>();
-			services.AddHostedService<LastAccessServiceReferences>(p => p.GetService<LastAccessServiceReferences>()!);
-
 			services.AddSingleton<IServiceCredentials, ServiceCredentials>(p => ActivatorUtilities.CreateInstance<ServiceCredentials>(p));
 
 			services.AddSingleton<ReplicationService>();
@@ -217,6 +214,17 @@ namespace Jupiter
 				// add the kubernetes leader instance under its actual type as well to make it easier to find
 				services.AddSingleton<KubernetesLeaderElection>(p => (KubernetesLeaderElection)p.GetService<ILeaderElection>()!);
 				services.AddHostedService<KubernetesLeaderElection>(p => p.GetService<KubernetesLeaderElection>()!);
+			}
+
+			if (settings.UseLastAccessBackgroundService)
+			{
+				services.AddSingleton<LastAccessBackgroundService>();
+				services.AddHostedService<LastAccessBackgroundService>(p => p.GetService<LastAccessBackgroundService>()!);
+			}
+			else
+			{
+				services.AddSingleton<LastAccessServiceReferences>();
+				services.AddHostedService<LastAccessServiceReferences>(p => p.GetService<LastAccessServiceReferences>()!);
 			}
 
 			services.AddSingleton<BlobStoreConsistencyCheckService>();

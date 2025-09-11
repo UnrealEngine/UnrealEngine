@@ -137,6 +137,11 @@ namespace Jupiter
 		/// Used to force a more parallel resolve than normal (which has no limits). Can be used to go wider then the number of processors which improves how quickly the finalize for a ref can be done, especially useful for refs with a lot of dependencies
 		/// </summary>
 		public int RefFinalizeResolveMaxParallel { get; set; } = Environment.ProcessorCount;
+
+		/// <summary>
+		/// Set to enable using the new last access service which is registered as a background service
+		/// </summary>
+		public bool UseLastAccessBackgroundService { get; set; } = false;
 	}
 
 	public class MongoSettings

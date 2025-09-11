@@ -18,44 +18,17 @@ namespace Jupiter.Controllers
 	[Authorize]
 	public class AdminController : Controller
 	{
-		private readonly LastAccessServiceReferences _lastAccessService;
 		private readonly IRefCleanup _refCleanup;
 		private readonly IConfiguration _configuration;
 		private readonly IRequestHelper _requestHelper;
 
-		public AdminController(LastAccessServiceReferences lastAccessService, IRefCleanup refCleanup, IConfiguration configuration, IRequestHelper requestHelper)
+		public AdminController(IRefCleanup refCleanup, IConfiguration configuration, IRequestHelper requestHelper)
 		{
-			_lastAccessService = lastAccessService;
 			_refCleanup = refCleanup;
 			_configuration = configuration;
 			_requestHelper = requestHelper;
 		}
-
-		/// <summary>
-		/// Report last access times to refs store
-		/// </summary>
-		/// <remarks>
-		/// Manually triggers a aggregation of the last access records and commits these to the refs store. This is done automatically so the only reason to use this endpoint is for debugging purposes.
-		/// </remarks>
-		/// <returns></returns>
-		[HttpPost("startLastAccessRollup")]
-		[ProducesResponseType(type: typeof(UpdatedRecordsResponse), 200)]
-		public async Task<IActionResult> StartLastAccessRollupAsync()
-		{
-			ActionResult? result = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.AdminAction });
-			if (result != null)
-			{
-				return result;
-			}
-
-			List<(LastAccessRecord, DateTime)>? updatedRecords = await _lastAccessService.ProcessLastAccessRecordsAsync(HttpContext.RequestAborted);
-
-			return Ok(new UpdatedRecordsResponse(
-				updatedRecords?.Select(tuple => new UpdatedRecordsResponse.UpdatedRecord(tuple.Item1, tuple.Item2))
-					.ToList() ??
-				new List<UpdatedRecordsResponse.UpdatedRecord>()));
-		}
-
+		
 		/// <summary>
 		/// Manually run the refs cleanup
 		/// </summary>

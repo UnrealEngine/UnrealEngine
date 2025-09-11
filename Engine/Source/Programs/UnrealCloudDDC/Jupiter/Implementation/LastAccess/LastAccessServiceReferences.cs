@@ -122,4 +122,78 @@ namespace Jupiter.Implementation
 			}
 		}
 	}
+
+	// ReSharper disable once ClassNeverInstantiated.Global
+	public class LastAccessBackgroundService : BackgroundService
+	{
+		private readonly ILastAccessCache<LastAccessRecord> _lastAccessCacheRecord;
+		private readonly IReferencesStore _referencesStore;
+		private readonly INamespacePolicyResolver _namespacePolicyResolver;
+		private readonly Tracer _tracer;
+		private readonly ILogger _logger;
+		private readonly UnrealCloudDDCSettings _settings;
+
+		public LastAccessBackgroundService(IOptionsMonitor<UnrealCloudDDCSettings> settings, ILastAccessCache<LastAccessRecord> lastAccessCache, IReferencesStore referencesStore, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<LastAccessServiceReferences> logger)
+		{
+			_lastAccessCacheRecord = lastAccessCache;
+			_referencesStore = referencesStore;
+			_namespacePolicyResolver = namespacePolicyResolver;
+			_tracer = tracer;
+			_settings = settings.CurrentValue;
+			_logger = logger;
+		}
+
+		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+		{
+			while (!stoppingToken.IsCancellationRequested)
+			{
+				try
+				{
+					await ProcessLastAccessRecordsAsync(stoppingToken);
+				}
+				catch (Exception e)
+				{
+					_logger.LogError(e, "Exception thrown while processing last access records");
+					Tracer.CurrentSpan.SetStatus(Status.Error);
+					Tracer.CurrentSpan.RecordException(e);
+				}
+
+				await Task.Delay(_settings.LastAccessRollupFrequencySeconds, stoppingToken);
+			}
+		}
+
+		private async Task<List<(LastAccessRecord, DateTime)>> ProcessLastAccessRecordsAsync(CancellationToken cancellationToken)
+		{
+			_logger.LogInformation("Running Last Access Aggregation for refs");
+			List<(LastAccessRecord, DateTime)> records = await _lastAccessCacheRecord.GetLastAccessedRecords();
+			foreach ((LastAccessRecord record, DateTime lastAccessTime) in records)
+			{
+				if (!ShouldTrackLastAccess(record.Namespace))
+				{
+					continue;
+				}
+
+				using TelemetrySpan scope = _tracer.StartActiveSpan("lastAccess.update")
+					.SetAttribute("operation.name", "lastAccess.update")
+					.SetAttribute("resource.name", $"{record.Namespace}:{record.Bucket}.{record.Key}");
+				_logger.LogDebug("Updating last access time to {LastAccessTime} for {Record}", lastAccessTime, record);
+				await _referencesStore.UpdateLastAccessTimeAsync(record.Namespace, record.Bucket, record.Key, lastAccessTime, cancellationToken);
+				// delay 10ms between each record to distribute the load more evenly for the db
+				await Task.Delay(10, cancellationToken);
+			}
+
+			return records;
+		}
+
+		private bool ShouldTrackLastAccess(NamespaceId ns)
+		{
+			if (!_namespacePolicyResolver.GetPoliciesForNs(ns).LastAccessTracking)
+			{
+				return false;
+			}
+
+			NamespacePolicy.StoragePoolGCMethod gcMethod = _namespacePolicyResolver.GetPoliciesForNs(ns).GcMethod ?? NamespacePolicy.StoragePoolGCMethod.LastAccess;
+			return gcMethod == NamespacePolicy.StoragePoolGCMethod.LastAccess;
+		}
+	}
 }

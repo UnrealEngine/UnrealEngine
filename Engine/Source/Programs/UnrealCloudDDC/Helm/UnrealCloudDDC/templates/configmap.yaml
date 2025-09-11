@@ -52,6 +52,10 @@ UnrealCloudDDC:
   EnableInlineSmallBlobs: {{ $config.EnableInlineSmallBlobs }}
 {{- end }}
 
+{{- if hasKey $config "UseLastAccessBackgroundService" }}
+  UseLastAccessBackgroundService: {{ $config.UseLastAccessBackgroundService }}
+{{- end }}
+
 {{ if $config.StorageImplementations }}
   StorageImplementations:
   {{- range $config.StorageImplementations -}}
