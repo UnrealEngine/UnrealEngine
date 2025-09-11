@@ -37,7 +37,7 @@ namespace AutomationUtils.Matchers
 					_ => LogLevel.Information,
 				};
 
-				return builder.ToMatch(LogEventPriority.Low, level, KnownLogEvents.ZenCli_Event);
+				return builder.ToMatch(LogEventPriority.High, level, KnownLogEvents.ZenCli_Event);
 				
 			}
 			return null;
