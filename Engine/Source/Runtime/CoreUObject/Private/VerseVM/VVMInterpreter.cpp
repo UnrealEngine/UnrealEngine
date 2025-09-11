@@ -2587,8 +2587,21 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
-			UObject* Object = ObjectWrapper->WrappedObject().ExtractUObject();
-			if (Object && Object->HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
+			VValue Object = ObjectWrapper->WrappedObject();
+			bool bArchetype;
+			if (UObject* NativeObject = Object.ExtractUObject())
+			{
+				bArchetype = NativeObject->HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject);
+			}
+			else if (VNativeStruct* NativeStruct = ObjectWrapper->WrappedObject().DynamicCast<VNativeStruct>())
+			{
+				bArchetype = NativeStruct->Misc2 & VCell::ArchetypeTag;
+			}
+			else
+			{
+				V_DIE("Unexpected wrapped object");
+			}
+			if (bArchetype)
 			{
 				VValue FieldInitialized = GetOperand(Op.FieldInitialized);
 				REQUIRE_CONCRETE(FieldInitialized);
@@ -2667,6 +2680,32 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
+	template <typename OpType>
+	FOpResult MoveConcreteDefaultObjectImpl(OpType& Op)
+	{
+		VValue ObjectOperand = GetOperand(Op.Source);
+		REQUIRE_CONCRETE(ObjectOperand);
+
+		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			if (VNativeStruct* NativeStruct = ObjectWrapper->WrappedObject().DynamicCast<VNativeStruct>())
+			{
+				if (NativeStruct->Misc2 & VCell::ArchetypeTag)
+				{
+					VValue OutgoingOperand = GetOperand(Op.Outgoing);
+					DEF(Op.Dest, OutgoingOperand);
+					DEF(Op.Incoming, ObjectOperand);
+					return {FOpResult::Return};
+				}
+			}
+		}
+
+		DEF(Op.Dest, ObjectOperand);
+		DEF(Op.Outgoing, VValue::ConstructedMarker());
+		DEF(Op.Incoming, VValue::ConstructedMarker());
+		return {FOpResult::Return};
+	}
+
 	template <typename OpType, typename GetFailureContextType>
 	FOpResult ConstructNativeDefaultObjectImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, GetFailureContextType GetFailureContext, VTask* CurrentTask, FOp* CurrentAwaitPC)
 	{
@@ -2695,7 +2734,7 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult EndDefaultConstructorImpl(OpType& Op)
 	{
-		VValue ObjectOperand = GetOperand(Op.ConstructedObject);
+		VValue ObjectOperand = GetOperand(Op.ConstructedToken);
 		REQUIRE_CONCRETE(ObjectOperand);
 
 		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
@@ -3456,22 +3495,6 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult UnifyNativeObjectImpl(OpType& Op)
-	{
-		VValue TokenOperand = GetOperand(Op.Token);
-		REQUIRE_CONCRETE(TokenOperand);
-
-		VValue ObjectOperand = GetOperand(Op.Object);
-		REQUIRE_CONCRETE(ObjectOperand);
-
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
-		}
-		return {FOpResult::Return};
-	}
-
-	template <typename OpType>
 	FOpResult CreateFieldImpl(OpType& Op, FOp*& NextPC)
 	{
 		VValue TokenOperand = GetOperand(Op.Token);
@@ -3606,6 +3629,22 @@ class AUTORTFM_DISABLE FInterpreter
 	FOpResult CreateFieldSuspensionImpl(OpType& Op)
 	{
 		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return CreateFieldImpl(Op, NextPC); });
+	}
+
+	template <typename OpType>
+	FOpResult UnifyNativeObjectImpl(OpType& Op)
+	{
+		VValue TokenOperand = GetOperand(Op.Token);
+		REQUIRE_CONCRETE(TokenOperand);
+
+		VValue ObjectOperand = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(ObjectOperand);
+
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
+		}
+		return {FOpResult::Return};
 	}
 
 	template <typename OpType>
@@ -4287,6 +4326,8 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(NewClass)
 	OP_IMPL_CAPTURE_EFFECTS(BindNativeClass)
 	OP_IMPL_CAPTURE_EFFECTS(ConstructNativeDefaultObject)
+	OP(RequireConcreteDefaultField)
+	OP(MoveConcreteDefaultObject)
 
 	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
 	// This is currently the case because CallWithSelf requires a concrete Self.
@@ -4328,8 +4369,6 @@ class AUTORTFM_DISABLE FInterpreter
 		OP_IMPL_HELPER(EndDefaultConstructorImpl)
 	}
 	END_OP_CASE(EndDefaultConstructor)
-
-	OP(RequireConcreteDefaultField)
 
 	OP(LoadConstructor)
 	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
@@ -5007,6 +5046,7 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_IMPL_CAPTURE_EFFECTS(ConstructNativeDefaultObject)
 						OP(EndDefaultConstructor)
 						OP(RequireConcreteDefaultField)
+						OP(MoveConcreteDefaultObject)
 
 						OP(LoadConstructor)
 						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
