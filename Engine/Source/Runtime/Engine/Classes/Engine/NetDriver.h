@@ -1476,13 +1476,21 @@ protected:
 
 public:
 
-	/** (Generic Replicaton Only) Enable/disable the execution of received RPC functions. */
+	/** Enable/disable the execution of received RPC functions. */
 	ENGINE_API void EnableExecuteRPCFunctions(bool bEnable);
 	ENGINE_API bool IsExecuteRPCFunctionsEnabled() const;
 
-	/** (Generic Replication Only) Enable/disable calls to AActor::PreReplication(). */
+	/** Enable/disable calls to AActor::PreReplication(). */
 	ENGINE_API void EnablePreReplication(bool bEnable);
 	ENGINE_API bool IsPreReplicationEnabled() const;
+
+	/** Enable/disable swapping local and remote roles of all actors when replicating actors (overrides calls to SetRoleSwapOnReplicate()). */
+	ENGINE_API void EnableRoleSwappingOfAllActors(bool bEnable);
+	ENGINE_API bool IsRoleSwappingOnAllActorsEnabled() const;
+
+	/** (Iris replication only) Enable/disable replication of actors that have a local role other than ROLE_Authority. */
+	ENGINE_API void EnableReplicationOfActorsWithAnyRole(bool bEnable);
+	ENGINE_API bool IsReplicationOfActorsWithAnyRoleEnabled() const;
 
 	/** (Generic Replicaton Only) Treat actors with ROLE_AutonomousProxy as ROLE_SimulatedProxy when replicating state (applies to all client connections). */
 	ENGINE_API void ReplicateAutonomousAsSimulated(bool bEnabled);
@@ -1495,6 +1503,8 @@ private:
 
 	bool bExecuteRPCFunctions = true;
 	bool bCallPreReplication = true;
+	bool bSwapRolesOfAllActors = false;
+	bool bReplicationOfActorsWithAnyRole = false;
 	bool bReplicatingAutonomousAsSimulated = false;
 
 	/** A set of replicators that have queued RPCs for transactions (server only) */

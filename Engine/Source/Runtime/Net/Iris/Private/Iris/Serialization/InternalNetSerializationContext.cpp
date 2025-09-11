@@ -15,6 +15,7 @@ FInternalNetSerializationContext::FInternalNetSerializationContext(UReplicationS
 , bDowngradeAutonomousProxyRole(0)
 , bInlineObjectReferenceExports(0)
 , bSerializeObjectReferencesAsRemoteIds(InReplicationSystem->IsUsingRemoteObjectReferences() ? 1 : 0)
+, bAlwaysSwapRolesOnReplication(0)
 {
 }
 

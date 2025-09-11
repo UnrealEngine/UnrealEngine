@@ -42,7 +42,13 @@ void FNetRoleNetSerializer::Serialize(FNetSerializationContext& Context, const F
 {
 	const ConfigType* Config = static_cast<const ConfigType*>(Args.NetSerializerConfig);
 	const SourceType Value = *reinterpret_cast<const SourceType*>(Args.Source);
-	if (Context.GetInternalContext()->bDowngradeAutonomousProxyRole & (Value == Config->AutonomousProxyValue))
+	if (Context.GetInternalContext()->bAlwaysSwapRolesOnReplication)
+	{
+		FNetSerializeArgs SwapArgs = Args;
+		SwapArgs.Source += Config->RelativeInternalOffsetToOtherRole;
+		Private::FIntRangeNetSerializerBase<SourceType, ConfigType>::Serialize(Context, SwapArgs);
+	}
+	else if (Context.GetInternalContext()->bDowngradeAutonomousProxyRole & (Value == Config->AutonomousProxyValue))
 	{
 		FNetSerializeArgs DowngradedRoleArgs = Args;
 		DowngradedRoleArgs.Source = NetSerializerValuePointer(&Config->SimulatedProxyValue);

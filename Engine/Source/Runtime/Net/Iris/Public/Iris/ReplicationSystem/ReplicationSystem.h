@@ -144,6 +144,15 @@ public:
 
 		/** If true we will only do a minimal update if there are no valid connections */
 		bool bAllowMinimalUpdateIfNoConnections = true;
+		
+		/** If true, call RepNotifies functions associated with replicated properties. */
+		bool bAllowExecuteRepNotifies = true;
+
+		/** If true, call RPC functions associated with replicated objects. */
+		bool bAllowExecuteRPC = true;
+
+		/** If true, swap local and remote roles before replicating ENetRole properties to clients. */
+		bool bAlwaysSwapRolesOnReplication = false;
 
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
@@ -160,6 +169,10 @@ public:
 
 	/** @return Whether the system is run on a server. */
 	bool IsServer() const { return bIsServer; }
+
+	bool AllowExecuteRPC() const { return bAllowExecuteRPC; }
+	bool AllowExecuteRepNotify() const { return bAllowExecuteRepNotify; };
+	bool AlwaysSwapRolesOnReplication() const { return bAlwaysSwapRolesOnReplication; };
 
 	/** @return Is this system configured to replicate object properties. */
 	bool AllowObjectReplication() { return bAllowObjectReplication; }
@@ -775,6 +788,9 @@ private:
 	int32 PIEInstanceID;
 	uint32 bIsServer : 1;
 	uint32 bAllowObjectReplication : 1;
+	uint32 bAllowExecuteRPC : 1;
+	uint32 bAllowExecuteRepNotify : 1;
+	uint32 bAlwaysSwapRolesOnReplication : 1;
 	uint32 bDoCollectGarbage : 1;
 };
 

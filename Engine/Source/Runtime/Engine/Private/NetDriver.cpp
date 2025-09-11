@@ -2300,6 +2300,26 @@ bool UNetDriver::IsPreReplicationEnabled() const
 	return bCallPreReplication;
 }
 
+void UNetDriver::EnableRoleSwappingOfAllActors(bool bEnable)
+{
+	bSwapRolesOfAllActors = bEnable;
+}
+
+bool UNetDriver::IsRoleSwappingOnAllActorsEnabled() const
+{
+	return bSwapRolesOfAllActors;
+}
+
+void UNetDriver::EnableReplicationOfActorsWithAnyRole(bool bEnable)
+{
+	bReplicationOfActorsWithAnyRole = bEnable;
+}
+
+bool UNetDriver::IsReplicationOfActorsWithAnyRoleEnabled() const
+{
+	return bReplicationOfActorsWithAnyRole;
+}
+
 void UNetDriver::ReplicateAutonomousAsSimulated(bool bEnabled)
 {
 	bReplicatingAutonomousAsSimulated = bEnabled;
@@ -5585,7 +5605,7 @@ int32 UNetDriver::ServerReplicateActors_ProcessPrioritizedActorsRange( UNetConne
 				FinalRelevantCount++;
 
 				TOptional<FScopedActorRoleSwap> SwapGuard;
-				if (ActorInfo->bSwapRolesOnReplicate)
+				if (ActorInfo->bSwapRolesOnReplicate || IsRoleSwappingOnAllActorsEnabled())
 				{
 					SwapGuard = FScopedActorRoleSwap(Actor);
 				}
@@ -7459,6 +7479,9 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 		Params.bUseRemoteObjectReferences = IsUsingRemoteObjectReferences();
 		Params.ForwardNetRPCCallDelegate.BindUObject(this, &UNetDriver::ForwardRemoteFunction);
 		UE::Net::Private::ApplyReplicationSystemConfig(RepSystemConfig, Params);
+		Params.bAllowExecuteRPC = IsExecuteRPCFunctionsEnabled();
+		Params.bAllowExecuteRepNotifies = !ShouldSkipRepNotifies();
+		Params.bAlwaysSwapRolesOnReplication = IsRoleSwappingOnAllActorsEnabled();
 		Params.NetTokenStore = NetTokenStore.Get();
 
 		SetReplicationSystem(UE::Net::FReplicationSystemFactory::CreateReplicationSystem(Params));

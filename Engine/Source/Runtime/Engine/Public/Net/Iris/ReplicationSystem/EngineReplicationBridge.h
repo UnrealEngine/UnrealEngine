@@ -149,6 +149,9 @@ public:
 
 	/** Access to the factory id that handles subobjects */
 	UE::Net::FNetObjectFactoryId GetSubObjectFactoryId() const { return SubObjectFactoryId; }
+	
+	/** Return true if AActor::PreReplication() will be called on replicated objects (default: true). */
+	bool AllowExecutePreReplication() const;
 
 protected:
 	// UReplicationBridge
@@ -174,6 +177,9 @@ private:
 	
 	void OnMaxTickRateChanged(UNetDriver* InNetDriver, int32 NewMaxTickRate, int32 OldMaxTickRate);
 
+	/** Return true if actors that have a local role other than ROLE_Authority can be replicated to clients (default: false). */
+	bool AllowReplicationOfActorsWithAnyRole() const;
+
 private:
 
 	UE::Net::FNetObjectFactoryId ActorFactoryId;
@@ -191,4 +197,7 @@ private:
 	UPROPERTY(Config)
 	/** Name of the NetObjectFactory to use for default replicated subobjects */
 	FName SubObjectFactoryName;
+
+	bool bAllowExecutePreReplication = true;
+	bool bAllowReplicationOfActorsWithAnyRole = false;
 };

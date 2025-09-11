@@ -824,6 +824,9 @@ void UReplicationSystem::Init(uint32 InId, const FReplicationSystemParams& Param
 	Id = InId;
 	bIsServer = Params.bIsServer;
 	bAllowObjectReplication = Params.bAllowObjectReplication;
+	bAllowExecuteRPC = Params.bAllowExecuteRPC;
+	bAllowExecuteRepNotify = Params.bAllowExecuteRepNotifies;
+	bAlwaysSwapRolesOnReplication = Params.bAlwaysSwapRolesOnReplication;
 
 	ReplicationBridge = Params.ReplicationBridge;
 

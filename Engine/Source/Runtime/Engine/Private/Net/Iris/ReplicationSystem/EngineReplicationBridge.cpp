@@ -95,6 +95,14 @@ bool IsActorValidForIrisReplication(const AActor* Actor)
 
 void ActorReplicationBridgePreUpdateFunction(TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 {
+	if (const UEngineReplicationBridge* EngineReplicationBridge = Cast<const UEngineReplicationBridge>(Bridge))
+	{
+		if (!EngineReplicationBridge->AllowExecutePreReplication())
+		{
+			return;
+		}
+	}
+	
 	UNetDriver* NetDriver = CastChecked<const UEngineReplicationBridge>(Bridge)->GetNetDriver();
 	for (UObject* Instance : Instances)
 	{
@@ -305,10 +313,13 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		return FNetRefHandle::GetInvalid();
 	}
 
-	if (Actor->GetLocalRole() != ROLE_Authority)
+	if (!AllowReplicationOfActorsWithAnyRole())
 	{
-		UE_LOG_BRIDGEID(LogIris, VeryVerbose, TEXT("Actor %s NetRole isn't Authority."), ToCStr(GetFullNameSafe(Actor)));
-		return FNetRefHandle::GetInvalid();
+		if (Actor->GetLocalRole() != ROLE_Authority)
+		{
+			UE_LOG_BRIDGEID(LogIris, VeryVerbose, TEXT("Actor %s NetRole isn't Authority."), ToCStr(GetFullNameSafe(Actor)));
+			return FNetRefHandle::GetInvalid();
+		}
 	}
 
 	if (Actor->IsActorBeingDestroyed() || !IsValid(Actor) || Actor->IsUnreachable())
@@ -751,7 +762,9 @@ void UEngineReplicationBridge::SetNetDriver(UNetDriver* const InNetDriver)
 				}) != nullptr;
 
 			checkf(bRequiredChannelIsConfigured, TEXT("ObjectReplication needs the netdriver channel %s to work. Add this channel to the netdriver channel definitions config"), *RequiredChannelName.ToString());
-		}
+
+		bAllowExecutePreReplication = InNetDriver->IsPreReplicationEnabled();
+		bAllowReplicationOfActorsWithAnyRole = InNetDriver->IsReplicationOfActorsWithAnyRoleEnabled();}
 	}
 }
 
@@ -1085,4 +1098,13 @@ void UEngineReplicationBridge::ConsumeNetMetrics(TArray<FAnalyticsEventAttribute
 	}
 
 	GetReplicationSystem()->ResetNetMetrics();
+}
+bool UEngineReplicationBridge::AllowExecutePreReplication() const
+{
+	return bAllowExecutePreReplication;
+}
+
+bool UEngineReplicationBridge::AllowReplicationOfActorsWithAnyRole() const
+{
+	return bAllowReplicationOfActorsWithAnyRole;
 }

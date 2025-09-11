@@ -13,7 +13,8 @@ public class MultiServerReplication : ModuleRules
                 "CoreOnline",
                 "Engine",
 				"NetCore",
-				"MultiServerConfiguration"
+				"MultiServerConfiguration",
+				"IrisCore"
             }
         );
 

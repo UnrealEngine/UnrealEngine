@@ -12,6 +12,10 @@
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogNetProxy, Log, All);
 
 namespace UE::MultiServerProxy::Private
@@ -308,18 +312,19 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		UE_LOG(LogNetProxy, Log, TEXT("Created a Proxy Game Server NetDriver (name=%s, url=%s)"), *GameServerConnectionState->NetDriver->GetName(), *GameServerConnectionState->GameServerURL.ToString());
 	}
 
-	const uint32 ClientHandshakeId = ProxyNetDriver->GetNextClientHandshakeId();
-
 	UNetConnection* GameServerConnection = GameServerConnectionState->NetDriver->ServerConnection;
 	const bool bIsFirstGameServerConnection = (GameServerConnection == nullptr);
 	if (bIsFirstGameServerConnection)
 	{
+		const uint32 ParentClientHandshakeId = ProxyNetDriver->GetNextClientHandshakeId();
+
 		// The parent connection will not be associated with a player on the proxy and only exists so to use the control channel
 		// and to allow all players (child connections) to be closed without having to worry about closing a parent connection and
 		// promoting a child connection to parent connection.
 
 		const FPlatformUserId DummyClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
 		ULocalPlayer* DummyPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
+		DummyPlayer->SetConnectionIdentifier(ParentClientHandshakeId);
 		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(DummyPlayer, DummyClientId);
 
 		FURL URL = GameServerConnectionState->GameServerURL;
@@ -330,7 +335,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 			URL.AddOption(*GameLoginOptions);
 		}
 
-		URL.AddOption(*FString::Printf(TEXT("HandshakeId=%u"), ClientHandshakeId));
+		URL.AddOption(*FString::Printf(TEXT("HandshakeId=%u"), ParentClientHandshakeId));
 
 		// Maybe this should be a control message since it changes the server setting (it's global driver setting).
 		URL.AddOption(TEXT("AutonomousAsSimulated"));
@@ -353,13 +358,16 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 			   *ProxyConnection->GetName(),
 			   *GameServerConnection->GetDriver()->GetName(),
 			   *DummyPlayer->GetName(),
-			   ClientHandshakeId);
+			   ParentClientHandshakeId);
 	}
 
 	{
+		const uint32 ChildClientHandshakeId = ProxyNetDriver->GetNextClientHandshakeId();
+
 		// Add a player to use on the game server.
 		const FPlatformUserId GameServerClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
 		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
+		NewPlayer->SetConnectionIdentifier(ChildClientHandshakeId);
 		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(NewPlayer, GameServerClientId);
 
 		// The new player will use the same unique identifier as the incoming proxy connection so that it will be propogated up to 
@@ -370,7 +378,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		FGameServerSplitJoinRequest Request;
 		Request.Player = NewPlayer;
 		Request.Flags = Flags;
-		Request.ClientHandshakeId = ClientHandshakeId;
+		Request.ClientHandshakeId = ChildClientHandshakeId;
 
 		// The NMT_JoinSplit message can only be sent when the parent connection is open.
 		if (GameServerConnectionState->NetDriver->ServerConnection->GetConnectionState() == USOCK_Open)
@@ -403,7 +411,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		// the child connection hasn't been created yet. Once the handshake is complete, it's expected that this entry will
 		// be updated with the new child connection.
 		FMultiServerProxyInternalConnectionRoute Route;
-		Route.ClientHandshakeId = ClientHandshakeId;
+		Route.ClientHandshakeId = ChildClientHandshakeId;
 		Route.ProxyConnection = ProxyConnection;
 		Route.ParentGameServerConnection = GameServerConnection;
 		Route.GameServerConnection = nullptr;
@@ -421,7 +429,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 			Route.State = EProxyConnectionState::Connecting;
 		}
 	
-		ProxyNetDriver->InternalRoutes.Add(ClientHandshakeId, Route);
+		ProxyNetDriver->InternalRoutes.Add(ChildClientHandshakeId, Route);
 	}
 }
 
@@ -491,15 +499,15 @@ TObjectPtr<UProxyNetDriver> UProxyBackendNetDriver::GetProxyNetDriver()
 
 bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
 {
+	// Called before InitBase() because the values can be used during driver initialization.
+	EnableExecuteRPCFunctions(false);
+
 	bool bSuccess = Super::InitBase(bInitAsClient, InNotify, URL, bReuseAddressAndPort, Error);
 
 	if (bSuccess)
 	{
 		NetConnectionClass = UProxyBackendNetConnection::StaticClass();
 		ChildNetConnectionClass = UProxyBackendChildNetConnection::StaticClass();
-
-		// Don't allow any RPCs received game servers to be executed on the proxy.
-		EnableExecuteRPCFunctions(false);
 	}
 
 	SetReplicateTransactionally(false);
@@ -787,6 +795,11 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 
 	ProxyListenerNotify = NewObject<UProxyListenerNotify>(GEngine, UProxyListenerNotify::StaticClass());
 	ProxyListenerNotify->SetProxyNetDriver(this);
+	
+	// Called before InitBase() because the values can be used during driver initialization.
+	DisableActorLogicAndGameCode();
+	EnableRoleSwappingOfAllActors(true);
+	EnableReplicationOfActorsWithAnyRole(true);
 
 	const bool bSuccess = Super::InitBase(bInitAsClient, ProxyListenerNotify, URL, bReuseAddressAndPort, Error);
 
@@ -829,8 +842,6 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	}
 
 	SetReplicateTransactionally(false);
-	
-	DisableActorLogicAndGameCode();
 
 	GuidCache = TSharedPtr<FNetGUIDCache>(new FProxyNetGUIDCache(this));
 
@@ -915,17 +926,6 @@ bool UProxyNetDriver::ShouldReplicateFunction(AActor* Actor, UFunction* Function
 	return false;
 }
 
-void UProxyNetDriver::NotifyActorChannelOpen(UActorChannel* Channel, AActor* Actor)
-{
-	Super::NotifyActorChannelOpen(Channel, Actor);
-
-	// The actor roles in the proxy must be replicated to the client as-is (i.e. the role on the client
-	// must be the same as the role in the proxy). Since the client will always swap roles when receiving
-	// replicated objects and the proxy is transparent to the client, the role is swapped on the proxy 
-	// before replicating.
-	SetRoleSwapOnReplicate(Actor, true);
-}
-
 void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 {
 	// Ideally the proxy shouldn't spawn any actors since it's just used as a cache to pass state
@@ -937,12 +937,18 @@ void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 	// loaded by the proxy and those replicated from the connected game servers. It's assumed that 
 	// the actors replicated from the game servers will not have a role of ROLE_Authority and will
 	// therefore be unaffacted by this code and replicate as normal.
-	if (Actor->GetIsReplicated())
+	//
+	// This is ignored for APlayerController because it's set to ROLE_Authority temporarily in order
+	// to correctly set it bReplicates flag to true when establishing a connection to a backend server.
+	if (!Actor->IsA(APlayerController::StaticClass()))
 	{
-		if (Actor->GetLocalRole() == ROLE_Authority)
+		if (Actor->GetIsReplicated())
 		{
-			Actor->SetReplicates(false);
-			Actor->SetRole(ROLE_None);
+			if (Actor->GetLocalRole() == ROLE_Authority)
+			{
+				Actor->SetReplicates(false);
+				Actor->SetRole(ROLE_None);
+			}
 		}
 	}
 
@@ -951,6 +957,16 @@ void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 
 void UProxyNetDriver::RemoveNetworkActor(AActor* Actor)
 {
+	// Iris will normally stop replicating an actor when AActor::EndReplication() is called, but actor callbacks 
+	// are disabled on the proxy so it needs to be done here.
+	if (UReplicationSystem* DriverReplicationSystem = GetReplicationSystem())
+	{
+		if (UEngineReplicationBridge* Bridge = Cast<UEngineReplicationBridge>(DriverReplicationSystem->GetReplicationBridge()))
+		{
+			Bridge->StopReplicatingActor(Actor, FStopReplicatingActorParams(EEndPlayReason::Destroyed));
+		}
+	}
+
 	Super::RemoveNetworkActor(Actor);
 
 	// Remove this actor from the proxy netguid cache. On a normal dedicated server there's a one-to-one
@@ -1043,6 +1059,23 @@ void UProxyNetDriver::Shutdown()
 
 void UProxyNetDriver::TickFlush(float DeltaSeconds)
 {
+	// The function AssociatePlayerControllerWithProxyConnection() would ideally be called after a connection to a backend server
+	// has been established in UProxyBackendChildNetConnection::HandleClientPlayer(). This is not currently possible because 
+	// the actor is only added to the Iris replication system after HandleClientPlayer() is called (via OnActorChannelOpen()).
+	if (GetReplicationSystem())
+	{
+		for (TPair<TObjectPtr<UNetConnection>, TObjectPtr<const APlayerController>>& ProxyConnectionToPlayerController : ProxyConnectionToPrimaryGameServerPlayerController)
+		{
+			TObjectPtr<UNetConnection> ProxyConnection = ProxyConnectionToPlayerController.Key;
+			TObjectPtr<const APlayerController> PlayerController = ProxyConnectionToPlayerController.Value;
+
+			if (PlayerController->HasActorBegunPlay() || PlayerController->IsActorBeginningPlay())
+			{
+				AssociatePlayerControllerWithProxyConnection(ProxyConnection, const_cast<APlayerController*>(PlayerController.Get()));
+			}
+		}
+	}
+
 	// Update any metrics in the database that aren't tracked while ticking the frame.
 	UpdateProxyNetworkMetrics();
 
@@ -1200,6 +1233,15 @@ void UProxyNetDriver::FinalizeGameServerConnection(FMultiServerProxyInternalConn
 	PlayerController->Player = Route->Player;
 	PlayerController->NetConnection = GameServerConnection;
 	PlayerController->SetRole(ROLE_AutonomousProxy);
+
+	// Set the replication flag on the player controller to ensure that it can be added to the Iris replication system. Calling it from here assumes 
+	// that AActor::OnActorChannelOpen(), which ultimately calls FinalizeGameServerConnection(), is called before UEngineReplicationBridge::StartReplicatingActor().
+	//
+	// This only has an effect on Iris because an actor that doesn't have the replication flag set 
+	ENetRole PreviousRole = PlayerController->GetLocalRole();
+	PlayerController->SetRole(ROLE_Authority);
+	PlayerController->SetReplicates(true);
+	PlayerController->SetRole(PreviousRole);
 
 	GameServerConnection->SetConnectionState(EConnectionState::USOCK_Open);
 	GameServerConnection->SetClientHandshakeId(Route->ClientHandshakeId);
@@ -1413,6 +1455,28 @@ void UProxyNetDriver::ReceivedReassignedNoPawnPlayerController(const FMultiServe
 	else
 	{
 		Route->State = EProxyConnectionState::PendingReassign;
+	}
+}
+
+void UProxyNetDriver::AssociatePlayerControllerWithProxyConnection(UNetConnection* ProxyConnection, APlayerController* PlayerController)
+{
+	// If these ensures hit then the player controller won't be added to the replication system leading to a connectivity issues.
+	ensure(PlayerController->GetIsReplicated());
+	ensure(PlayerController->IsActorBeginningPlay() || PlayerController->HasActorBegunPlay());
+
+	if (UReplicationSystem* DriverReplicationSystem = GetReplicationSystem())
+	{
+		if (UObjectReplicationBridge* ObjectReplicationBridge = DriverReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+		{
+			const uint32 ConnectionId = ProxyConnection->GetConnectionHandle().GetParentConnectionId();
+			const UE::Net::FNetRefHandle RefHandle = ObjectReplicationBridge->GetReplicatedRefHandle(PlayerController);
+			if (RefHandle.IsValid())
+			{
+				DriverReplicationSystem->SetReplicationEnabledForConnection(ProxyConnection->GetConnectionHandle().GetParentConnectionId(), true);
+				DriverReplicationSystem->SetOwningNetConnection(RefHandle, ConnectionId);
+				DriverReplicationSystem->SetReplicationConditionConnectionFilter(RefHandle, UE::Net::EReplicationCondition::RoleAutonomous, ConnectionId, true);
+			}
+		}	
 	}
 }
 

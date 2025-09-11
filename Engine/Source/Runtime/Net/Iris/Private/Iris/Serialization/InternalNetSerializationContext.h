@@ -55,6 +55,9 @@ public:
 	// If true, object references will be quantized & serialized as FRemoteObjectIds instead of FNetObjectReferences.
 	// Requires UE_WITH_REMOTE_OBJECT_HANDLE.
 	uint32 bSerializeObjectReferencesAsRemoteIds : 1;
+
+	// If true, swap local and remote roles when replicating.
+	uint32 bAlwaysSwapRolesOnReplication : 1;
 };
 
 inline FInternalNetSerializationContext::FInternalNetSerializationContext()

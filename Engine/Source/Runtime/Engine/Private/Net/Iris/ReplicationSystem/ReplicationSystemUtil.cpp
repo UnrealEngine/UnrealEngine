@@ -231,8 +231,23 @@ void FReplicationSystemUtil::ForEachReplicationSystem(TFunctionRef<void(UReplica
 
 UReplicationSystem* FReplicationSystemUtil::GetReplicationSystem(const AActor* Actor)
 {
-	UNetDriver* NetDriver = Actor && Actor->GetWorld() ? Actor->GetNetDriver() : nullptr;
-	return NetDriver ? NetDriver->GetReplicationSystem() : nullptr;
+	if (!Actor)
+	{
+		return nullptr;
+	}
+
+	if (const UNetConnection* NetConnection = Actor->GetNetConnection())
+	{
+		return NetConnection->Driver->GetReplicationSystem();
+	}
+
+	UNetDriver* NetDriver = Actor->GetNetDriver();
+	if (!Actor->GetWorld() || !NetDriver)
+	{
+		return nullptr;
+	}
+
+	return NetDriver->GetReplicationSystem();
 }
 
 UReplicationSystem* FReplicationSystemUtil::GetReplicationSystem(const UNetDriver* NetDriver)

@@ -6,6 +6,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Iris/Core/IrisProfiler.h"
 #include "Net/Core/NetBitArray.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
@@ -13,6 +14,7 @@
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetSerializer.h"
+#include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Misc/MemStack.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -254,20 +256,23 @@ void FDequantizeAndApplyHelper::CallLegacyPostApplyFunctions(FContext* Context, 
 	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object) { Object->PostNetReceive(); });
 
 	// CallRepNotifies
-	if (Context->bNeedsLegacyCallbacks)
+	if (NetSerializationContext.GetInternalContext()->ReplicationSystem->AllowExecuteRepNotify())
 	{
-		// We only call rep notifies for states that have received any data
-		for (const FContext::FStateData& StateData : MakeArrayView(Context->CachedStateData, Context->CachedStateCount))
+		if (Context->bNeedsLegacyCallbacks)
 		{
-			if (EnumHasAnyFlags(StateData.Fragment->GetTraits(), EReplicationFragmentTraits::HasRepNotifies))
+			// We only call rep notifies for states that have received any data
+			for (const FContext::FStateData& StateData : MakeArrayView(Context->CachedStateData, Context->CachedStateCount))
 			{
-				FReplicationStateApplyContext SetStateContext;
-				SetStateContext.NetSerializationContext = &NetSerializationContext;
-				SetStateContext.Descriptor = StateData.Descriptor;
-				SetStateContext.StateBufferData = StateData.StateBufferData;
-				SetStateContext.bIsInit = Context->bIsInitialState;
+				if (EnumHasAnyFlags(StateData.Fragment->GetTraits(), EReplicationFragmentTraits::HasRepNotifies))
+				{
+					FReplicationStateApplyContext SetStateContext;
+					SetStateContext.NetSerializationContext = &NetSerializationContext;
+					SetStateContext.Descriptor = StateData.Descriptor;
+					SetStateContext.StateBufferData = StateData.StateBufferData;
+					SetStateContext.bIsInit = Context->bIsInitialState;
 
-				StateData.Fragment->CallRepNotifies(SetStateContext);
+					StateData.Fragment->CallRepNotifies(SetStateContext);
+				}
 			}
 		}
 	}

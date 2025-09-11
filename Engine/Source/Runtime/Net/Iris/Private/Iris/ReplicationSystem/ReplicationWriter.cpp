@@ -2552,6 +2552,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			{
 				FInternalNetSerializationContext* InternalContext = Context.GetInternalContext();
 				InternalContext->bDowngradeAutonomousProxyRole = (Context.GetLocalConnectionId() != ReplicationFiltering->GetOwningConnection(InternalIndex));
+				InternalContext->bAlwaysSwapRolesOnReplication = InternalContext->ReplicationSystem->AlwaysSwapRolesOnReplication();
 			}
 
 			if (Writer.WriteBool(bIsInitialState))

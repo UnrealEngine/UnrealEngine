@@ -346,7 +346,6 @@ public:
 	virtual bool InitConnect(class FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error) override;
 	virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms) override;
 	virtual bool ShouldReplicateFunction(AActor* Actor, UFunction* Function) const override;
-	virtual void NotifyActorChannelOpen(UActorChannel* Channel, AActor* Actor) override;
 	virtual void AddNetworkActor(AActor* Actor) override;
 	virtual void RemoveNetworkActor(AActor* Actor) override;
 	virtual bool ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const;
@@ -404,6 +403,14 @@ private:
 	void UpdateProxyNetworkMetrics();
 	void AggregateBackendNetDriverMetrics();
 	void ResetProxyNetworkMetrics();
+
+	/** 
+	 * Perform logic that associates a player controller with an incoming proxy connection to enable correct replication to that connection.
+	 *
+	 * This logic is required to glue the player controller used to connect to a backend game server with an incoming proxy connection and
+	 * only applies to the Iris replication system.
+	 */
+	void AssociatePlayerControllerWithProxyConnection(UNetConnection* ProxyConnection, APlayerController* PlayerController);
 
 	/** 
 	 * Receive a new game player controller for an already open route.
