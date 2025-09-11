@@ -24,7 +24,7 @@ void VTask::AddToTaskGroup(FAllocationContext Context)
 	{
 		if (ActiveTaskGroup->AddTaskTransactionally(Context, *this))
 		{
-			TaskGroup.Set(Context, *ActiveTaskGroup);
+			TaskGroup.SetTransactionally(Context, *ActiveTaskGroup);
 		}
 	}
 }
@@ -35,7 +35,7 @@ bool VTask::RemoveFromTaskGroup(FAllocationContext Context)
 	if (TaskGroup)
 	{
 		bDidRemove = TaskGroup->RemoveTaskTransactionally(Context, *this);
-		TaskGroup.Reset();
+		TaskGroup.ResetTransactionally(Context);
 	}
 	return bDidRemove;
 }
@@ -345,6 +345,8 @@ template <typename TVisitor>
 void VTask::VisitReferencesImpl(TVisitor& Visitor)
 {
 	TIntrusiveTree<VTask>::VisitReferencesImpl(Visitor);
+
+	Visitor.Visit(TaskGroup, TEXT("TaskGroup"));
 
 	Visitor.Visit(NativeDefer, TEXT("NativeDefer"));
 	Visitor.Visit(NativeAwaitsHead, TEXT("NativeAwaitsHead"));
