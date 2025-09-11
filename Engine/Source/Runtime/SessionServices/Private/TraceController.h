@@ -30,6 +30,7 @@ private:
 	virtual void SendChannelUpdateRequest() override;
 	virtual void SendSettingsUpdateRequest() override;
 	virtual bool HasAvailableInstance(const FGuid& InstanceId) override;
+	virtual bool IsActive(FGuid InstanceId, double TimeoutSec = 5.0f) const override;
 	virtual void WithInstance(FGuid InstanceId, FCallback Func) override;
 	
 	DECLARE_DERIVED_EVENT(FTraceController, ITraceController::FStatusRecievedEvent, FStatusRecievedEvent);
@@ -53,6 +54,7 @@ private:
 	{
 		FTraceStatus Status;
 		FTraceControllerCommands Commands;
+		FDateTime LastMessageTimestamp;
 
 		FTracingInstance(const TSharedRef<IMessageBus>& InMessageBus, FMessageAddress Service);
 		FTracingInstance() = delete;

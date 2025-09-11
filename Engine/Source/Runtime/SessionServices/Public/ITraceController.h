@@ -208,6 +208,13 @@ public:
 	 */
 	virtual bool HasAvailableInstance(const FGuid& InstanceId) = 0;
 
+	/**
+	 * Returns true if the last message received for a specific instance is newer than TimeoutSec.
+	 * @param InstanceId The id of the instance to check.
+	 * @param TimeoutSec The maximum number of seconds that must have passed since the last message for it to be considered active.
+	 */
+	virtual bool IsActive(FGuid InstanceId, double TimeoutSec = 5.0f) const = 0;
+
 	typedef TFunction<void(const FTraceStatus&, ITraceControllerCommands&)> FCallback;
 
 	/**

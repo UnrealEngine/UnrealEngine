@@ -102,6 +102,7 @@ void FTraceController::OnDiscoveryResponse(const FTraceControlDiscovery& Message
 	// same as trace session (maybe overridden by commandline)
 	Instance->Status.SessionId = Message.SessionId;
 	Instance->Status.InstanceId = Message.InstanceId;
+	Instance->LastMessageTimestamp = FDateTime::Now();
 
 	FTraceStatus::EUpdateType UpdateType = FTraceStatus::EUpdateType::ChannelsDesc | FTraceStatus::EUpdateType::ChannelsStatus | FTraceStatus::EUpdateType::Status;
 	StatusReceivedEvent.Broadcast(Instance->Status, UpdateType, Instance->Commands);
@@ -113,9 +114,11 @@ void FTraceController::OnStatus(const FTraceControlStatus& Message, const TShare
 	
 	if (FTracingInstance* Instance = Instances.Find(Context->GetSender()))
 	{
+		Instance->LastMessageTimestamp = FDateTime::Now();
+
 		FTraceStatus& Status = Instance->Status;
 		UpdateStatus(Message, Status);
-		
+
 		StatusReceivedEvent.Broadcast(Status, FTraceStatus::EUpdateType::Status, Instance->Commands);
 	}
 }
@@ -130,6 +133,8 @@ void FTraceController::OnChannelsDesc(const FTraceControlChannelsDesc& Message, 
 	{
 		return;
 	}
+
+	Instance->LastMessageTimestamp = FDateTime::Now();
 
 	FTraceStatus& Status = Instance->Status;
 	check(Message.Channels.Num() == Message.Ids.Num() && Message.Channels.Num() == Message.Descriptions.Num());
@@ -162,6 +167,8 @@ void FTraceController::OnChannelsStatus(const FTraceControlChannelsStatus& Messa
 	
 	if (const auto Instance = Instances.Find(Context->GetSender()))
 	{
+		Instance->LastMessageTimestamp = FDateTime::Now();
+
 		FTraceStatus& Status = Instance->Status;
 		for (auto& [Id, Channel] : Status.Channels)
 		{
@@ -178,6 +185,8 @@ void FTraceController::OnSettings(const FTraceControlSettings& Message, const TS
 	
 	if (const auto Instance = Instances.Find(Context->GetSender()))
 	{
+		Instance->LastMessageTimestamp = FDateTime::Now();
+
 		FTraceStatus& Status = Instance->Status;
 		FTraceStatus::FSettings& Settings = Status.Settings;
 		Settings.bUseImportantCache = Message.bUseImportantCache;
@@ -197,6 +206,19 @@ void FTraceController::OnSettings(const FTraceControlSettings& Message, const TS
 bool FTraceController::HasAvailableInstance(const FGuid& InstanceId)
 {
 	return InstanceToAddress.Contains(InstanceId);
+}
+
+bool FTraceController::IsActive(FGuid InstanceId, double TimeoutSec) const
+{
+	if (const auto& InstanceAddress = InstanceToAddress.Find(InstanceId))
+	{
+		if (auto* Instance = Instances.Find(*InstanceAddress))
+		{
+			return (FDateTime::Now() - Instance->LastMessageTimestamp).GetTotalSeconds() <= TimeoutSec;
+		}
+	}
+
+	return false;
 }
 
 void FTraceController::UpdateStatus(const FTraceControlStatus& Message, FTraceStatus& Status)
