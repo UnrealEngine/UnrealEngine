@@ -53,7 +53,7 @@ public class LiveLinkHubTarget : TargetRules
 			"XInputDevice",
 
 			"LiveLinkDevice",
-			"LiveLinkStandardDevices",
+			"LiveLinkUnrealDevice",
 
 			"LiveLinkOpenVR",
 
