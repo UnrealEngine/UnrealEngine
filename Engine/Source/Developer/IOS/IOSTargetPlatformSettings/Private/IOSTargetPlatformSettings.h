@@ -59,26 +59,13 @@ public:
 
 	//~ Begin ITargetPlatform Interface
 
-	virtual bool UsesDistanceFields() const override
-	{
-		return bDistanceField;
-	}
+	virtual bool UsesDistanceFields() const override;
 
 private:
 	
 	// true if this is targeting TVOS vs IOS
 	bool bIsTVOS;
 	bool bIsVisionOS;
-
-	// r.Mobile.ShadingPath value
-	int32 MobileShadingPath;
-
-	// true if DistanceField is enabled
-	bool bDistanceField;
-
-	// r.Mobile.Forward.EnableClusteredReflections value
-	bool bMobileForwardEnableClusteredReflections;
-
 #if WITH_ENGINE
 	// Holds the cache of the target LOD settings.
 	const UTextureLODSettings* TextureLODSettings;
@@ -86,4 +73,7 @@ private:
 	// Holds the static mesh LOD settings.
 	FStaticMeshLODSettings StaticMeshLODSettings;
 #endif // WITH_ENGINE
+	bool GetIsDistanceField() const;
+	int32 GetMobileShadingPath() const ;
+	bool GetIsMobileForwardEnableClusteredReflections() const;
 };
