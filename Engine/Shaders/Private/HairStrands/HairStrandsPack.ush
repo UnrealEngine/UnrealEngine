@@ -531,3 +531,12 @@ uint ReadHairSourcePointIndex(ByteAddressBuffer InBuffer, uint InIndex, bool bIs
 	}
 	return Out;
 }
+uint ReadHairSourceAttributeIndex(ByteAddressBuffer InBuffer, uint InIndex, bool bIsBufferValid)
+{
+	uint Out = ~0;
+	if (bIsBufferValid)
+	{
+		Out = InBuffer.Load(InIndex * 4u);
+	}
+	return Out;
+}
