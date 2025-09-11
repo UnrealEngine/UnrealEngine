@@ -11,6 +11,7 @@ class UAnimationSharingManager;
 class UAnimationSharingSetup;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAnimationSharingManagerCreated, UAnimationSharingManager*, const UWorld*);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAnimationSharingManagerSetupAdded, UAnimationSharingManager*, const UWorld*);
 
 class FAnimSharingModule : public FDefaultModuleImpl, public FGCObject
 {
@@ -37,6 +38,11 @@ public:
 		return OnAnimationSharingManagerCreated;
 	}
 
+	FORCEINLINE static FOnAnimationSharingManagerSetupAdded& GetOnAnimationSharingManagerSetupAdded()
+	{
+		return OnAnimationSharingManagerSetupAdded;
+	}
+
 	/** Creates an animation sharing manager for the given UWorld (must be a Game World) */
 	static UE_API bool CreateAnimationSharingManager(UWorld* InWorld, const UAnimationSharingSetup* Setup);
 	
@@ -48,7 +54,9 @@ public:
 private:	
 	static UE_API void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	static UE_API TMap<const UWorld*, TObjectPtr<UAnimationSharingManager>> WorldAnimSharingManagers;
+
 	static UE_API FOnAnimationSharingManagerCreated OnAnimationSharingManagerCreated;
+	static UE_API FOnAnimationSharingManagerSetupAdded OnAnimationSharingManagerSetupAdded;
 };
 
 #undef UE_API
