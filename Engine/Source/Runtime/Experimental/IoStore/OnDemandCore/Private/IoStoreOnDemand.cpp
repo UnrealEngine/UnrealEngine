@@ -155,6 +155,8 @@ static void PrintCacheUsage()
 		TStringBuilder<512> Sb;
 		Sb << TEXTVIEW("InstallCache: ") << CacheUsage.InstallCache << TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%s"), Sb.ToString());
+
+		IoStore->DumpMountedContainersToLog();
 	}
 	else
 	{

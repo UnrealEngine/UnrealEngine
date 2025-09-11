@@ -25,6 +25,7 @@
 #include "IO/IoStoreOnDemand.h"
 #include "Serialization/PackageStore.h"
 #include "IasCache.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -2124,7 +2125,7 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 				{
 					if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog))
 					{
-						UE_LOG(LogIoStoreOnDemand, Log, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
+						UE_LOG(LogIoStoreOnDemand, Display, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
 							WeakHandle.HandleId, *WeakHandle.DebugName, double(ReferencedBytesByHandle) / 1024.0);
 					}
 
@@ -2150,6 +2151,68 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 	}
 
 	return CacheUsage;
+}
+
+void FOnDemandIoStore::DumpMountedContainersToLog() const
+{
+	TStringBuilder<128> FlagsSb;
+
+	TUniqueLock Lock(ContainerMutex);
+
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Containers:"));
+	for (const FSharedOnDemandContainer& Container : Containers)
+	{
+		FlagsSb.Reset();
+		bool bFirst = true;
+
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+		{
+			FlagsSb << TEXT("StreamOnDemand");
+			bFirst = false;
+		}
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
+		{
+			if (!bFirst)
+			{
+				FlagsSb << TEXT(", ");
+			}
+
+			FlagsSb << TEXT("InstallOnDemand");
+			bFirst = false;
+		}
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Mounted))
+		{
+			if (!bFirst)
+			{
+				FlagsSb << TEXT(", ");
+			}
+
+			FlagsSb << TEXT("Mounted");
+			bFirst = false;
+		}
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
+		{
+			if (!bFirst)
+			{
+				FlagsSb << TEXT(", ");
+			}
+
+			FlagsSb << TEXT("PendingEncryptionKey");
+			bFirst = false;
+		}
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
+		{
+			if (!bFirst)
+			{
+				FlagsSb << TEXT(", ");
+			}
+
+			FlagsSb << TEXT("PendingHostGroup");
+			bFirst = false;
+		}
+
+		UE_LOGFMT(LogIoStoreOnDemand, Display, "\t Container: {Name}, Flags: {Flags}", *Container->UniqueName(), FlagsSb);
+	}
 }
 
 bool FOnDemandIoStore::IsOnDemandStreamingEnabled() const
