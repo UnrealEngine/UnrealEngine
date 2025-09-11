@@ -1257,7 +1257,7 @@ bool FPropertyBindingBindingCollection::ContainsAnyStruct(const TSet<const UStru
 			}
 			return EVisitResult::Continue;
 		});
-	return false;
+	return bPathContainsStruct;
 }
 
 #if WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
