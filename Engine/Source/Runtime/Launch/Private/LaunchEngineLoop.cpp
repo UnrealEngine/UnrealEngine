@@ -2213,7 +2213,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		{
 			PRIVATE_GIsRunningCookCommandlet = true;
 			UE::Cook::InitializeCookGlobals();
-			PRIVATE_GIsRunningDLCCookCommandlet = (FCString::Strfind(FCommandLine::Get(), TEXT("-dlcname=")) != nullptr);
+			PRIVATE_GIsRunningDLCCookCommandlet = (FCString::Strifind(FCommandLine::Get(), TEXT("-dlcname=")) != nullptr);
 		}
 #endif
 #if WITH_ENGINE
