@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCoreTechMeshUtils.h"
+#include "MetaHumanCoreTechLibGlobals.h"
+#include "DNAReader.h"
 #include <carbon/geometry/KdTree.h>
+#include <rig/RigGeometry.h>
 
 namespace UE::MetaHuman
 {
@@ -22,5 +25,40 @@ namespace UE::MetaHuman
 			CorrespondingIndices.Emplace(static_cast<int32>(Result.first), Result.second);
 		}
 		return CorrespondingIndices;
+	}
+
+	TMap<int32, TArray<int32>> GetNeighbouringVertices(const TSharedPtr<IDNAReader>& InDNAReader, int32 InDNAMeshIndex, const TArray<int32>& InVertexIds)
+	{
+		TMap<int32, TArray<int32>> NeighbouringVertices;
+
+		TITAN_NAMESPACE::RigGeometry<float> RigGeometry;
+		RigGeometry.Init(InDNAReader->Unwrap());
+
+		if (!RigGeometry.IsValid(InDNAMeshIndex))
+		{
+			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("DNA mesh index is not valid for DNA reader"));
+			return {};
+		}
+
+		const TITAN_NAMESPACE::Mesh<float>& Mesh = RigGeometry.GetMesh(InDNAMeshIndex);
+		std::vector<std::vector<int>> MeshVertexNeighbours;
+		MeshVertexNeighbours.resize(Mesh.NumVertices());
+		for (const std::pair<int, int>& Edge : Mesh.GetEdges({}))
+		{
+			MeshVertexNeighbours[Edge.first].push_back(Edge.second);
+			MeshVertexNeighbours[Edge.second].push_back(Edge.first);
+		}
+
+		for (int32 VertexId : InVertexIds)
+		{
+			TArray<int32> MeshNeighbours;
+			if (VertexId >= 0 && VertexId < MeshVertexNeighbours.size())
+			{
+				MeshNeighbours.Append(MeshVertexNeighbours[VertexId].data(), MeshVertexNeighbours[VertexId].size());
+			}
+			NeighbouringVertices.Add(VertexId, MoveTemp(MeshNeighbours));
+		}
+
+		return NeighbouringVertices;
 	}
 }

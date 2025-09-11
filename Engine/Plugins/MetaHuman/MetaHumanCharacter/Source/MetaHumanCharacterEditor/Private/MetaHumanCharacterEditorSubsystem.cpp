@@ -1853,6 +1853,9 @@ bool UMetaHumanCharacterEditorSubsystem::CompareFaceState(const UMetaHumanCharac
 		return false;
 	}
 
+	bool bValidVertices = true;
+	bool bValidNormals = true;
+
 	for (int32 V = 0; V < VerticesAndNormals1.Vertices.Num(); ++V)
 	{
 		const bool bVerticesEqual = VerticesAndNormals1.Vertices[V].Equals(VerticesAndNormals2.Vertices[V], InTolerance);
@@ -1860,7 +1863,7 @@ bool UMetaHumanCharacterEditorSubsystem::CompareFaceState(const UMetaHumanCharac
 		{
 			const float Diff = (VerticesAndNormals1.Vertices[V] - VerticesAndNormals2.Vertices[V]).Length();
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
-			return false;
+			bValidVertices = false;
 		}
 	}
 
@@ -1871,11 +1874,11 @@ bool UMetaHumanCharacterEditorSubsystem::CompareFaceState(const UMetaHumanCharac
 		{
 			const float Diff = (VerticesAndNormals1.VertexNormals[V] - VerticesAndNormals2.VertexNormals[V]).Length();
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex Normal {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
-			return false;
+			bValidNormals = false;
 		}
 	}
 
-	return true;
+	return bValidVertices && bValidNormals;
 }
 
 
@@ -5549,7 +5552,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 				return EImportErrorCode::InvalidInputData;
 			}
 
-			OutVertices.Add(MeshTypes[Mesh], CurVertices); 
+			OutVertices.Add(MeshTypes[Mesh], CurVertices);
 		}
 	}
 	else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
