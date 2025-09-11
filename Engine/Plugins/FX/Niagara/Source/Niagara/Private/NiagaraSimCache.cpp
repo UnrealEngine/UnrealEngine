@@ -236,7 +236,7 @@ bool FNiagaraSimCacheDataBuffers::operator==(const FNiagaraSimCacheDataBuffers& 
 	bMatches &= ThisDataBuffer.Num() == OtherDataBuffer.Num();
 	if (bMatches)
 	{
-		bMatches &= FMemory::Memcmp(ThisDataBuffer.GetData(), OtherDataBuffer.GetData(), ThisDataBuffer.Num()) != 0;
+		bMatches &= FMemory::Memcmp(ThisDataBuffer.GetData(), OtherDataBuffer.GetData(), ThisDataBuffer.Num()) == 0;
 	}
 
 	return bMatches;
@@ -1050,7 +1050,8 @@ bool UNiagaraSimCache::Read(float TimeSeconds, FNiagaraSystemInstance* SystemIns
 	{
 		const float SimulationAgeA = CacheFrames[FrameIndex].SimulationAge;
 		const float SimulationAgeB = CacheFrames[FMath::Min(FrameIndex + 1, NumFramesMinusOne)].SimulationAge;
-		FrameFraction = (TimeSeconds - SimulationAgeA) / (SimulationAgeB - SimulationAgeA);
+		const float AgeDiff = SimulationAgeB - SimulationAgeA;
+		FrameFraction = FMath::IsNearlyEqual(AgeDiff, 0.0f) ? 0.0f : (TimeSeconds - SimulationAgeA) / AgeDiff;
 		if (!CreateParameters.bAllowInterpolation && !CreateParameters.bAllowVelocityExtrapolation && FrameFraction > 0.5f)
 		{
 			FrameFraction = 0.0f;
