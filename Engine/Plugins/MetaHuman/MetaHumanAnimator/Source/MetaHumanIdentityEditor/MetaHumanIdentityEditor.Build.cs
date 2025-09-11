@@ -67,7 +67,8 @@ public class MetaHumanIdentityEditor : ModuleRules
 			"MetaHumanCaptureUtils",
 			"CaptureDataUtils",
 			"MetaHumanCoreTechLib",
-			"MetaHumanCoreTech"
+			"MetaHumanCoreTech",
+			"MetaHumanSDKEditor"
 		});
 	}
 }
