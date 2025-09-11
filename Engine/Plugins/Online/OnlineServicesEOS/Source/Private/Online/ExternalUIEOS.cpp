@@ -103,7 +103,7 @@ TOnlineAsyncOpHandle<FExternalUIShowFriendsUI> FExternalUIEOS::ShowFriendsUI(FEx
 		}
 		else
 		{
-			InAsyncOp.SetError(Errors::Unknown());
+			InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 		}
 	})
 	.Enqueue(GetSerialQueue());
