@@ -19,6 +19,7 @@
 #include "Player/DASH/PlayerEventDASH.h"
 #include "Player/DASH/PlayerEventDASH_Internal.h"
 #include "Player/DRM/DRMManager.h"
+#include "Player/CMCDHandler.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/TimeUtilities.h"
 #include "Utilities/UtilsMP4.h"
@@ -957,19 +958,25 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	// Not cached yet, need to fetch.
 	CurrentConnectionInfo = HTTP::FConnectionInfo();
 	FGenericDataReader StaticSegmentDataReader;
+	TArray<HTTP::FHTTPHeader> ReqHeaders;
+	if (InitURLToUse.CustomHeader.Len() && InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::DASH)
+	{
+		ReqHeaders.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, InitURLToUse.CustomHeader}));
+	}
 	// Self-initializing media?
 	if (!bFetchFromSelfInitializing)
 	{
-		TArray<HTTP::FHTTPHeader> ReqHeaders;
-		if (InitURLToUse.CustomHeader.Len() && InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::DASH)
-		{
-			ReqHeaders.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, InitURLToUse.CustomHeader}));
-		}
-
 		TSharedPtrTS<FHTTPResourceRequest> rr = MakeSharedTS<FHTTPResourceRequest>();
 		TSharedPtr<FHTTPResourceRequestCompletionSignal, ESPMode::ThreadSafe> rrsig = FHTTPResourceRequestCompletionSignal::Create();
 
-		rr->Verb(TEXT("GET")).URL(InitURLToUse.Url.URL).Range(InitURLToUse.Range).Headers(ReqHeaders).AcceptEncoding(TEXT("identity"))
+		FString InitSegmentUrl(InitURLToUse.Url.URL);
+		// Set up information for CMCD.
+		FCMCDHandler::FRequestObjectInfo ri;
+		ri.MediaStreamType = InRequest->StreamType;
+		ri.EncodedBitrate = InRequest->GetBitrate();
+		PlayerSessionService->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::InitSegment, FCMCDHandler::EObjectType::InitSegment, InitSegmentUrl, ReqHeaders, InitURLToUse.Url.CDN, ri);
+
+		rr->Verb(TEXT("GET")).URL(InitSegmentUrl).Range(InitURLToUse.Range).Headers(ReqHeaders).AcceptEncoding(TEXT("identity"))
 			.ConnectionTimeout(FTimeValue().SetFromMilliseconds(5000)).NoDataTimeout(FTimeValue().SetFromMilliseconds(2000))
 			.StreamTypeAndQuality(InRequest->StreamType, InRequest->QualityIndex, InRequest->MaxQualityIndex)
 			.CompletionSignal(rrsig)
@@ -987,6 +994,14 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			return true;
 		}
 		CurrentConnectionInfo = *rr->GetConnectionInfo();
+		// If CMCD added query parameters to the URL then we need to remove them from the effective URL.
+		if (!InitSegmentUrl.Equals(InitURLToUse.Url.URL))
+		{
+			// Keep the initial URL though as it was since it was (a) not modified and (b) it is what the init segment gets cached under.
+			// We do not want to use the redirected effective URL for the cache.
+			CurrentConnectionInfo.EffectiveURL = PlayerSessionService->GetCMCDHandler()->RemoveParamsFromURL(CurrentConnectionInfo.EffectiveURL);
+		}
+
 		TSharedPtrTS<FWaitableBuffer> ResponseBuffer = rr->GetResponseBuffer();
 
 		bool bSuccessful = !rr->GetError() && ResponseBuffer.IsValid();
@@ -1117,7 +1132,14 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> Boxes;
 		const TArray<uint32> FirstBox { Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p') };
 		const TArray<uint32> MoovBox { Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v') };
-		bool bSuccess = BoxLocator.LocateRootBoxes(Boxes, PlayerSessionService->GetHTTPManager(), InitURLToUse.Url.URL, FirstBox, MoovBox, MoovBox, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
+		FString InitSegmentUrl(InitURLToUse.Url.URL);
+
+		// Set up information for CMCD.
+		FCMCDHandler::FRequestObjectInfo ri;
+		ri.MediaStreamType = InRequest->StreamType;
+		ri.EncodedBitrate = InRequest->GetBitrate();
+		PlayerSessionService->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::InitSegment, FCMCDHandler::EObjectType::InitSegment, InitSegmentUrl, ReqHeaders, InitURLToUse.Url.CDN, ri);
+		bool bSuccess = BoxLocator.LocateRootBoxes(Boxes, PlayerSessionService->GetHTTPManager(), InitSegmentUrl, ReqHeaders, FirstBox, MoovBox, MoovBox, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
 		{
 			return HasReadBeenAborted();
 		}));
@@ -1126,6 +1148,13 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			return true;
 		}
 		CurrentConnectionInfo = BoxLocator.GetConnectionInfo();
+		// If CMCD added query parameters to the URL then we need to remove them from the effective URL.
+		if (!InitSegmentUrl.Equals(InitURLToUse.Url.URL))
+		{
+			// Keep the initial URL though as it was since it was (a) not modified and (b) it is what the init segment gets cached under.
+			// We do not want to use the redirected effective URL for the cache.
+			CurrentConnectionInfo.EffectiveURL = PlayerSessionService->GetCMCDHandler()->RemoveParamsFromURL(CurrentConnectionInfo.EffectiveURL);
+		}
 		SetupSegmentDownloadStatsFromConnectionInfo(CurrentConnectionInfo);
 		if (!bSuccess)
 		{
@@ -1356,6 +1385,25 @@ FStreamSegmentReaderCommon::FStreamHandler::EMediaSegmentTriggerResult FStreamSe
 	HTTPRequest->Parameters.ConnectTimeout = PlayerSessionService->GetOptionValue(DASH::OptionKeyMediaSegmentConnectTimeout).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(1000 * 4));
 	HTTPRequest->Parameters.NoDataTimeout = PlayerSessionService->GetOptionValue(DASH::OptionKeyMediaSegmentNoDataTimeout).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(1000 * 4));
 
+	// Set up information for CMCD.
+	FTimeValue SegmentDuration(InRequest->Segment.Duration, InRequest->Segment.Timescale, 0);
+	FCMCDHandler::FRequestObjectInfo ri;
+	ri.MediaStreamType = InRequest->StreamType;
+	ri.EncodedBitrate = InRequest->GetBitrate();
+	ri.ObjectDuration = (int32) SegmentDuration.GetAsMilliseconds();
+	for(auto& NextMediaUrl : InRequest->Segment.NextMediaURLS)
+	{
+		auto& nxt = ri.NextObjectRequest.Emplace_GetRef();
+		nxt.URL = NextMediaUrl.Url.URL;
+		nxt.Range = NextMediaUrl.Range;
+	}
+	FCMCDHandler::EObjectType CMCDot =
+		InRequest->bIsMultiplex && !InRequest->bIgnoreVideo && !InRequest->bIgnoreAudio ? FCMCDHandler::EObjectType::MuxedAudioAndVideo :
+		InRequest->StreamType == EStreamType::Video ? FCMCDHandler::EObjectType::VideoOnly :
+		InRequest->StreamType == EStreamType::Audio ? FCMCDHandler::EObjectType::AudioOnly : FCMCDHandler::EObjectType::CaptionOrSubtitle;
+	PlayerSessionService->GetCMCDHandler()->SetupRequestObject(FCMCDHandler::ERequestType::Segment, CMCDot, HTTPRequest->Parameters.URL, HTTPRequest->Parameters.RequestHeaders, InRequest->Segment.MediaURL.Url.CDN, ri);
+	bAddedCMCDQueryToMediaURL = !HTTPRequest->Parameters.URL.Equals(InRequest->Segment.MediaURL.Url.URL);
+
 	ProgressReportCount = 0;
 	PlayerSessionService->GetHTTPManager()->AddRequest(HTTPRequest, false);
 
@@ -1381,6 +1429,10 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleCommonMediaEnd(EHandleRes
 	{
 		PlayerSessionService->GetHTTPManager()->RemoveRequest(HTTPRequest, false);
 		CurrentConnectionInfo = HTTPRequest->ConnectionInfo;
+		if (bAddedCMCDQueryToMediaURL)
+		{
+			CurrentConnectionInfo.EffectiveURL = PlayerSessionService->GetCMCDHandler()->RemoveParamsFromURL(CurrentConnectionInfo.EffectiveURL);
+		}
 		HTTPRequest.Reset();
 	}
 
@@ -1941,12 +1993,12 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					if (CurrentlyActiveTrackData->MediaLocalLastAUTime != TNumericLimits<int64>::Max())
 					{
 						AccessUnit->LatestPTS.SetFromND(CurrentlyActiveTrackData->MediaLocalLastAUTime - CurrentlyActiveTrackData->PTO, TrackTimescale);
+						AccessUnit->LatestPTS += TimeOffset;
 					}
 					else
 					{
 						AccessUnit->LatestPTS.SetToPositiveInfinity();
 					}
-					AccessUnit->LatestPTS += TimeOffset;
 					AccessUnit->LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 
 					AccessUnit->ProducerReferenceTime = CurrentlyActiveTrackData->ProducerTime.Base + FTimeValue(AUDTS - CurrentlyActiveTrackData->ProducerTime.Media, TrackTimescale);

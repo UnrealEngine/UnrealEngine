@@ -14,68 +14,67 @@
 namespace Electra
 {
 
+class IPlayerABRLiveControl
+{
+public:
+	virtual ~IPlayerABRLiveControl() = default;
+
+	// Provides the current playback position.
+	virtual FTimeValue ABRGetPlayPosition() const = 0;
+
+	// Provides the current full media timeline, not adjusted for seeking.
+	virtual FTimeRange ABRGetTimeline() const = 0;
+
+	// Provides the current wallclock time (server real time).
+	virtual FTimeValue ABRGetWallclockTime() const = 0;
+
+	// Returns true if this is a Live presentation, false for VoD.
+	virtual bool ABRIsLive() const = 0;
+
+	// Returns true if playback should be on the Live edge. false if the user intentionally seeked away from the edge.
+	virtual bool ABRShouldPlayOnLiveEdge() const = 0;
+
+	// Provides the current low latency descriptor if low latency playback is active. Returns nullptr if not.
+	virtual TSharedPtrTS<const FLowLatencyDescriptor> ABRGetLowLatencyDescriptor() const = 0;
+
+	// Provides the desired latency to the live edge for both low-latency and normal live playback.
+	virtual FTimeValue ABRGetDesiredLiveEdgeLatency() const = 0;
+
+	// Provides the currently measured latency to the live edge.
+	virtual FTimeValue ABRGetLatency() const = 0;
+
+	// Provides the current playback speed.
+	virtual FTimeValue ABRGetPlaySpeed() const = 0;
+
+	// Returns the current stream access unit buffer stats.
+	struct FABRBufferStats
+	{
+		FTimeValue PlayableContentDuration;
+		bool bReachedEnd = false;
+		bool bEndOfTrack = false;
+	};
+	virtual void ABRGetStreamBufferStats(FABRBufferStats& OutBufferStats, EStreamType ForStream) = 0;
+
+	virtual FTimeRange ABRGetSupportedRenderRateScale() = 0;
+	virtual void ABRSetRenderRateScale(double InRenderRateScale) = 0;
+	virtual double ABRGetRenderRateScale() const = 0;
+
+	enum class EClockSyncType
+	{
+		Recommended,
+		Required
+	};
+	virtual void ABRTriggerClockSync(EClockSyncType InClockSyncType) = 0;
+
+	virtual void ABRTriggerPlaylistRefresh() = 0;
+};
+
 
 class IAdaptiveStreamSelector : public IAdaptiveStreamingPlayerMetrics
 {
 public:
-	class IPlayerLiveControl
-	{
-	public:
-		virtual ~IPlayerLiveControl() = default;
-
-		// Provides the current playback position.
-		virtual FTimeValue ABRGetPlayPosition() const = 0;
-
-		// Provides the current full media timeline, not adjusted for seeking.
-		virtual FTimeRange ABRGetTimeline() const = 0;
-
-		// Provides the current wallclock time (server real time).
-		virtual FTimeValue ABRGetWallclockTime() const = 0;
-
-		// Returns true if this is a Live presentation, false for VoD.
-		virtual bool ABRIsLive() const = 0;
-
-		// Returns true if playback should be on the Live edge. false if the user intentionally seeked away from the edge.
-		virtual bool ABRShouldPlayOnLiveEdge() const = 0;
-
-		// Provides the current low latency descriptor if low latency playback is active. Returns nullptr if not.
-		virtual TSharedPtrTS<const FLowLatencyDescriptor> ABRGetLowLatencyDescriptor() const = 0;
-
-		// Provides the desired latency to the live edge for both low-latency and normal live playback.
-		virtual FTimeValue ABRGetDesiredLiveEdgeLatency() const = 0;
-
-		// Provides the currently measured latency to the live edge.
-		virtual FTimeValue ABRGetLatency() const = 0;
-
-		// Provides the current playback speed.
-		virtual FTimeValue ABRGetPlaySpeed() const = 0;
-
-		// Returns the current stream access unit buffer stats.
-		struct FABRBufferStats
-		{
-			FTimeValue PlayableContentDuration;
-			bool bReachedEnd = false;
-			bool bEndOfTrack = false;
-		};
-		virtual void ABRGetStreamBufferStats(FABRBufferStats& OutBufferStats, EStreamType ForStream) = 0;
-
-		virtual FTimeRange ABRGetSupportedRenderRateScale() = 0;
-		virtual void ABRSetRenderRateScale(double InRenderRateScale) = 0;
-		virtual double ABRGetRenderRateScale() const = 0;
-
-		enum class EClockSyncType
-		{
-			Recommended,
-			Required
-		};
-		virtual void ABRTriggerClockSync(EClockSyncType InClockSyncType) = 0;
-
-		virtual void ABRTriggerPlaylistRefresh() = 0;
-	};
-
-
 	//! Create an instance of this class
-	static TSharedPtrTS<IAdaptiveStreamSelector> Create(IPlayerSessionServices* PlayerSessionServices, IPlayerLiveControl* PlayerLiveControl);
+	static TSharedPtrTS<IAdaptiveStreamSelector> Create(IPlayerSessionServices* PlayerSessionServices);
 	virtual ~IAdaptiveStreamSelector() = default;
 
 	virtual void SetFormatType(EMediaFormatType FormatType) = 0;

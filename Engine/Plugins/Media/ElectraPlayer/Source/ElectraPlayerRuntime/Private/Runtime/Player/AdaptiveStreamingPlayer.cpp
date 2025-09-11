@@ -1195,6 +1195,11 @@ TSharedPtrTS<IAdaptiveStreamSelector> FAdaptiveStreamingPlayer::GetStreamSelecto
 	return StreamSelector;
 }
 
+IPlayerABRLiveControl* FAdaptiveStreamingPlayer::GetPlayerARBControl()
+{
+	return this;
+}
+
 TSharedPtrTS<IPlaylistReader> FAdaptiveStreamingPlayer::GetManifestReader()
 {
 	return ManifestReader;
@@ -1203,6 +1208,11 @@ TSharedPtrTS<IPlaylistReader> FAdaptiveStreamingPlayer::GetManifestReader()
 TSharedPtrTS<FContentSteeringHandler> FAdaptiveStreamingPlayer::GetContentSteeringHandler()
 {
 	return ContentSteeringHandler;
+}
+
+TSharedPtrTS<FCMCDHandler> FAdaptiveStreamingPlayer::GetCMCDHandler()
+{
+	return CMCDHandler;
 }
 
 TSharedPtrTS<IPlayerEntityCache> FAdaptiveStreamingPlayer::GetEntityCache()
@@ -1429,6 +1439,11 @@ void FAdaptiveStreamingPlayer::InternalHandleOnce()
 		if (ContentSteeringHandler.IsValid())
 		{
 			ContentSteeringHandler->PeriodicHandle();
+		}
+		// Handle CMCD
+		if (CMCDHandler.IsValid())
+		{
+			CMCDHandler->PeriodicHandle();
 		}
 	}
 }
@@ -4504,12 +4519,17 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 	// Create an HTTP response cache.
 	HttpResponseCache = IHTTPResponseCache::Create(GetOptionValue(OptionKeyResponseCacheMaxByteSize).SafeGetInt64(0), (int32)GetOptionValue(OptionKeyResponseCacheMaxEntries).SafeGetInt64(8192), nullptr);
 
+	// Create the ABR stream selector.
+	StreamSelector = IAdaptiveStreamSelector::Create(this);
+	AddMetricsReceiver(StreamSelector.Get());
+
 	// Create the content steering handler.
 	ContentSteeringHandler = MakeSharedTS<FContentSteeringHandler>(this);
 
-	// Create the ABR stream selector.
-	StreamSelector = IAdaptiveStreamSelector::Create(this, this);
-	AddMetricsReceiver(StreamSelector.Get());
+	// Create the CMCD handler.
+	CMCDHandler = MakeSharedTS<FCMCDHandler>(this);
+	CMCDHandler->Initialize(GetOptionValue(OptionKeyContentID).SafeGetFString(), GetOptionValue(OptionKeySessionID).SafeGetFString(), GetOptionValue(OptionKeyCMCDConfiguration).SafeGetFString(FString()));
+	AddMetricsReceiver(CMCDHandler.Get());
 
 	// Create renderers.
 	CreateRenderers();
@@ -4594,14 +4614,16 @@ void FAdaptiveStreamingPlayer::InternalClose()
 	RemoveMetricsReceiver(StreamSelector.Get());
 	StreamSelector.Reset();
 	ContentSteeringHandler.Reset();
+	RemoveMetricsReceiver(CMCDHandler.Get());
+	CMCDHandler.Reset();
 
 	HttpManager.Reset();
 	EntityCache.Reset();
 	HttpResponseCache.Reset();
 
 	// Reset remaining internal state
-	CurrentState   	= EPlayerState::eState_Idle;
-	StreamState		= EStreamState::eStream_Running;
+	CurrentState = EPlayerState::eState_Idle;
+	StreamState = EStreamState::eStream_Running;
 	RebufferCause = ERebufferCause::None;
 	LastBufferingState = EPlayerState::eState_Buffering;
 	RebufferDetectedAtPlayPos.SetToInvalid();
@@ -4814,7 +4836,7 @@ FTimeValue FAdaptiveStreamingPlayer::ABRGetPlaySpeed() const
 {
 	return FTimeValue(RenderClock->IsRunning() ? 1.0 : 0.0);
 }
-void FAdaptiveStreamingPlayer::ABRGetStreamBufferStats(IAdaptiveStreamSelector::IPlayerLiveControl::FABRBufferStats& OutBufferStats, EStreamType ForStream)
+void FAdaptiveStreamingPlayer::ABRGetStreamBufferStats(IPlayerABRLiveControl::FABRBufferStats& OutBufferStats, EStreamType ForStream)
 {
 	UpdateDiagnostics();
 	DiagnosticsCriticalSection.Lock();
@@ -4879,11 +4901,11 @@ double FAdaptiveStreamingPlayer::ABRGetRenderRateScale() const
 	return RenderRateScale;
 }
 
-void FAdaptiveStreamingPlayer::ABRTriggerClockSync(IAdaptiveStreamSelector::IPlayerLiveControl::EClockSyncType InClockSyncType)
+void FAdaptiveStreamingPlayer::ABRTriggerClockSync(IPlayerABRLiveControl::EClockSyncType InClockSyncType)
 {
 	if (Manifest.IsValid())
 	{
-		Manifest->TriggerClockSync(InClockSyncType == IAdaptiveStreamSelector::IPlayerLiveControl::EClockSyncType::Required ?
+		Manifest->TriggerClockSync(InClockSyncType == IPlayerABRLiveControl::EClockSyncType::Required ?
 									IManifest::EClockSyncType::Required : IManifest::EClockSyncType::Recommended);
 	}
 }

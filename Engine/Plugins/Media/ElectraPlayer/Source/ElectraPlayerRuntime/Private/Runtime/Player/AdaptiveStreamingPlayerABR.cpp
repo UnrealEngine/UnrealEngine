@@ -6,10 +6,10 @@
 #include "Player/PlaybackTimeline.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/ABRRules/ABRInternal.h"
-//#include "Player/ABRRules/ABRLeakyBucket.h"
 #include "Player/ABRRules/ABRVoDPlus.h"
 #include "Player/ABRRules/ABRLiveStream.h"
 #include "Player/ABRRules/ABRFixedStream.h"
+#include "Player/CMCDHandler.h"
 
 #include "StreamAccessUnitBuffer.h"
 #include "Utilities/Utilities.h"
@@ -22,7 +22,7 @@ namespace Electra
 	class FAdaptiveStreamSelector : public IAdaptiveStreamSelector, public IABRInfoInterface
 	{
 	public:
-		FAdaptiveStreamSelector(IPlayerSessionServices* PlayerSessionServices, IAdaptiveStreamSelector::IPlayerLiveControl* InPlayerLiveControl);
+		FAdaptiveStreamSelector(IPlayerSessionServices* PlayerSessionServices, IPlayerABRLiveControl* InPlayerLiveControl);
 		virtual ~FAdaptiveStreamSelector();
 		void SetFormatType(EMediaFormatType FormatType) override;
 		void SetBandwidthCeiling(int32 HighestManifestBitrate) override;
@@ -113,7 +113,7 @@ namespace Electra
 		{ return PlayerLiveControl->ABRGetLatency(); }
 		FTimeValue ABRGetPlaySpeed() const override
 		{ return PlayerLiveControl->ABRGetPlaySpeed(); }
-		void ABRGetStreamBufferStats(IAdaptiveStreamSelector::IPlayerLiveControl::FABRBufferStats& OutBufferStats, EStreamType ForStream) override
+		void ABRGetStreamBufferStats(IPlayerABRLiveControl::FABRBufferStats& OutBufferStats, EStreamType ForStream) override
 		{ PlayerLiveControl->ABRGetStreamBufferStats(OutBufferStats, ForStream); }
 		FTimeRange ABRGetSupportedRenderRateScale() override
 		{ return PlayerLiveControl->ABRGetSupportedRenderRateScale(); }
@@ -121,14 +121,14 @@ namespace Electra
 		{ PlayerLiveControl->ABRSetRenderRateScale(InRenderRateScale); }
 		double ABRGetRenderRateScale() const override
 		{ return PlayerLiveControl->ABRGetRenderRateScale(); }
-		void ABRTriggerClockSync(IAdaptiveStreamSelector::IPlayerLiveControl::EClockSyncType InClockSyncType) override
+		void ABRTriggerClockSync(IPlayerABRLiveControl::EClockSyncType InClockSyncType) override
 		{ PlayerLiveControl->ABRTriggerClockSync(InClockSyncType); }
 		void ABRTriggerPlaylistRefresh() override
 		{ PlayerLiveControl->ABRTriggerPlaylistRefresh(); }
 
 
 		IPlayerSessionServices*								PlayerSessionServices;
-		IAdaptiveStreamSelector::IPlayerLiveControl*		PlayerLiveControl;
+		IPlayerABRLiveControl*								PlayerLiveControl;
 
 		FCriticalSection									AccessMutex;
 		TSharedPtrTS<IManifest::IPlayPeriod>				CurrentPlayPeriodVideo;
@@ -155,13 +155,12 @@ namespace Electra
 	 * Create an instance of this class
 	 *
 	 * @param InPlayerSessionServices
-	 * @param InPlayerLiveControl
 	 *
 	 * @return
 	 */
-	TSharedPtrTS<IAdaptiveStreamSelector> IAdaptiveStreamSelector::Create(IPlayerSessionServices* InPlayerSessionServices, IPlayerLiveControl* InPlayerLiveControl)
+	TSharedPtrTS<IAdaptiveStreamSelector> IAdaptiveStreamSelector::Create(IPlayerSessionServices* InPlayerSessionServices)
 	{
-		return TSharedPtrTS<IAdaptiveStreamSelector>(new FAdaptiveStreamSelector(InPlayerSessionServices, InPlayerLiveControl));
+		return TSharedPtrTS<IAdaptiveStreamSelector>(new FAdaptiveStreamSelector(InPlayerSessionServices, InPlayerSessionServices->GetPlayerARBControl()));
 	}
 
 	//-----------------------------------------------------------------------------
@@ -171,7 +170,7 @@ namespace Electra
 	 * @param InPlayerSessionServices
 	 * @param InPlayerLiveControl
 	 */
-	FAdaptiveStreamSelector::FAdaptiveStreamSelector(IPlayerSessionServices* InPlayerSessionServices, IAdaptiveStreamSelector::IPlayerLiveControl* InPlayerLiveControl)
+	FAdaptiveStreamSelector::FAdaptiveStreamSelector(IPlayerSessionServices* InPlayerSessionServices, IPlayerABRLiveControl* InPlayerLiveControl)
 		: PlayerSessionServices(InPlayerSessionServices)
 		, PlayerLiveControl(InPlayerLiveControl)
 	{
@@ -258,7 +257,9 @@ namespace Electra
 							{
 								return a->Bitrate < b->Bitrate;
 							});
-
+							
+							// Set the lowest and highest bitrate with the CMCD handler
+							PlayerSessionServices->GetCMCDHandler()->SetPlayableBitrateRange(EStreamType::Video, StreamInformationVideo.Num() ? StreamInformationVideo[0]->Bitrate : 0, StreamInformationVideo.Num() ? StreamInformationVideo.Last()->Bitrate : 0);
 							break;
 						}
 					}
@@ -304,6 +305,8 @@ namespace Electra
 								return a->Bitrate < b->Bitrate;
 							});
 
+							// Set the lowest and highest bitrate with the CMCD handler
+							PlayerSessionServices->GetCMCDHandler()->SetPlayableBitrateRange(EStreamType::Audio, StreamInformationAudio.Num() ? StreamInformationAudio[0]->Bitrate : 0, StreamInformationAudio.Num() ? StreamInformationAudio.Last()->Bitrate : 0);
 							break;
 						}
 					}

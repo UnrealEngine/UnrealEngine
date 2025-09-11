@@ -24,6 +24,7 @@
 #include "Player/AdaptiveStreamingPlayerABR.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/ContentSteeringHandler.h"
+#include "Player/CMCDHandler.h"
 #include "OutputHandler.h"
 
 #include "Templates/UniqueObj.h"
@@ -1066,7 +1067,7 @@ class FAdaptiveStreamingPlayer : public IAdaptiveStreamingPlayer
 							   , public IAccessUnitMemoryProvider
 							   , public IPlayerStreamFilter
 							   , public TSharedFromThis<FAdaptiveStreamingPlayer, ESPMode::ThreadSafe>
-							   , public IAdaptiveStreamSelector::IPlayerLiveControl
+							   , public IPlayerABRLiveControl
 {
 public:
 	class TDeleter
@@ -1177,10 +1178,12 @@ private:
 	TSharedPtr<IAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe> GetStaticResourceProvider() override;
 	TSharedPtrTS<IElectraHttpManager> GetHTTPManager() override;
 	TSharedPtrTS<IAdaptiveStreamSelector> GetStreamSelector() override;
+	IPlayerABRLiveControl* GetPlayerARBControl() override;
 	IPlayerStreamFilter* GetStreamFilter() override;
 	const FCodecSelectionPriorities& GetCodecSelectionPriorities(EStreamType ForStream) override;
 	TSharedPtrTS<IPlaylistReader> GetManifestReader() override;
 	TSharedPtrTS<FContentSteeringHandler> GetContentSteeringHandler() override;
+	TSharedPtrTS<FCMCDHandler> GetCMCDHandler() override;
 	TSharedPtrTS<IPlayerEntityCache> GetEntityCache() override;
 	TSharedPtrTS<IHTTPResponseCache> GetHTTPResponseCache() override;
 	IAdaptiveStreamingPlayerAEMSHandler* GetAEMSEventHandler() override;
@@ -1197,7 +1200,7 @@ private:
 	bool CanDecodeSubtitle(const FString& MimeType, const FString& Codec) const override;
 
 
-	// Methods from IAdaptiveStreamSelector::IPlayerLiveControl
+	// Methods from IPlayerABRLiveControl
 	FTimeValue ABRGetPlayPosition() const override;
 	FTimeRange ABRGetTimeline() const override;
 	FTimeValue ABRGetWallclockTime() const override;
@@ -1207,11 +1210,11 @@ private:
 	FTimeValue ABRGetDesiredLiveEdgeLatency() const override;
 	FTimeValue ABRGetLatency() const override;
 	FTimeValue ABRGetPlaySpeed() const override;
-	void ABRGetStreamBufferStats(IAdaptiveStreamSelector::IPlayerLiveControl::FABRBufferStats& OutBufferStats, EStreamType ForStream) override;
+	void ABRGetStreamBufferStats(IPlayerABRLiveControl::FABRBufferStats& OutBufferStats, EStreamType ForStream) override;
 	FTimeRange ABRGetSupportedRenderRateScale() override;
 	void ABRSetRenderRateScale(double InRenderRateScale) override;
 	double ABRGetRenderRateScale() const override;
-	void ABRTriggerClockSync(IAdaptiveStreamSelector::IPlayerLiveControl::EClockSyncType InClockSyncType) override;
+	void ABRTriggerClockSync(IPlayerABRLiveControl::EClockSyncType InClockSyncType) override;
 	void ABRTriggerPlaylistRefresh() override;
 
 
@@ -2324,6 +2327,7 @@ private:
 	bool																bIsClosing;
 
 	TSharedPtrTS<FContentSteeringHandler>								ContentSteeringHandler;
+	TSharedPtrTS<FCMCDHandler>											CMCDHandler;
 
 	TSharedPtrTS<IAdaptiveStreamSelector>								StreamSelector;
 	int32																BitrateCeiling;

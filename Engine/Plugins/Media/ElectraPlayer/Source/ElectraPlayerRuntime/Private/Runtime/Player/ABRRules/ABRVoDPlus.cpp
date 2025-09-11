@@ -161,7 +161,7 @@ private:
 
 	double GetPlayablePlayerDuration(bool& bEOS, EStreamType InStreamType)
 	{
-		IAdaptiveStreamSelector::IPlayerLiveControl::FABRBufferStats bs;
+		IPlayerABRLiveControl::FABRBufferStats bs;
 		Info->ABRGetStreamBufferStats(bs, InStreamType);
 		bEOS = bs.bReachedEnd || bs.bEndOfTrack;
 		return bs.PlayableContentDuration.GetAsSeconds();

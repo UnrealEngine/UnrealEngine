@@ -277,7 +277,7 @@ private:
 
 	double GetPlayablePlayerDuration(bool& bEOS, EStreamType InStreamType)
 	{
-		IAdaptiveStreamSelector::IPlayerLiveControl::FABRBufferStats bs;
+		IPlayerABRLiveControl::FABRBufferStats bs;
 		Info->ABRGetStreamBufferStats(bs, InStreamType);
 		bEOS = bs.bReachedEnd || bs.bEndOfTrack;
 		return bs.PlayableContentDuration.GetAsSeconds();
@@ -959,7 +959,7 @@ IAdaptiveStreamSelector::ESegmentAction FABRLiveStream::EvaluateForError(TArray<
 					// For low-latency streams trigger a clock resync as a 404 may be indicative of clock drift.
 					if (WorkVars->bIsLowLatencyEnabled)
 					{
-						Info->ABRTriggerClockSync(IAdaptiveStreamSelector::IPlayerLiveControl::EClockSyncType::Required);
+						Info->ABRTriggerClockSync(IPlayerABRLiveControl::EClockSyncType::Required);
 					}
 					else
 					{

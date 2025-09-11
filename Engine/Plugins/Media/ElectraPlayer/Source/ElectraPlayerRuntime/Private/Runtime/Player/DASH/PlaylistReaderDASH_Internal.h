@@ -37,6 +37,8 @@ struct FMPDLoadRequestDASH : public IHTTPResourceRequestObject
 		XLink_InitializationSet,
 		Callback,
 		Segment,
+		IndexSegment,
+		InitSegment,
 		TimeSync,
 		Sideload,
 		Steering
@@ -55,6 +57,8 @@ struct FMPDLoadRequestDASH : public IHTTPResourceRequestObject
 			case ELoadType::XLink_InitializationSet:return TEXT("remote InitializationSet");
 			case ELoadType::Callback:				return TEXT("Callback");
 			case ELoadType::Segment:				return TEXT("Segment");
+			case ELoadType::IndexSegment:			return TEXT("IndexSegment");
+			case ELoadType::InitSegment:			return TEXT("InitSegment");
 			case ELoadType::TimeSync:				return TEXT("Time sync");
 			case ELoadType::Sideload:				return TEXT("Sideload");
 			default:								return TEXT("<unknown>");
@@ -87,6 +91,7 @@ struct FMPDLoadRequestDASH : public IHTTPResourceRequestObject
 	EStreamType SegmentStreamType = EStreamType::Unsupported;
 	int32 SegmentQualityIndex = 0;
 	int32 SegmentQualityIndexMax = 0;
+	int32 Bitrate = 0;
 
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
 	TSharedPtrTS<FHTTPResourceRequest> Request;
@@ -245,7 +250,7 @@ public:
 		void PrepareSteeringCandidates(TArray<FContentSteeringHandler::FCandidateURL>& OutSteeringCandidates, IPlayerSessionServices* InPlayerSessionServices, const FString& InDocumentURL, const TArray<DASHUrlHelpers::FDASHMediaURL>& InCandidateURLs, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& InUrlQueries, const FString& InTemplateURL);
 		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
 		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate);
-		FString ApplyTemplateStrings(FString TemplateURL, const FSegmentInformationCommon& InSegmentInfo);
+		FString ApplyTemplateStrings(FString TemplateURL, int64 InNumber, int64 InTime, int64 InSubIndex);
 		void CollectInbandEventStreams(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo);
 		void SetupProducerReferenceTimeInfo(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo);
 
