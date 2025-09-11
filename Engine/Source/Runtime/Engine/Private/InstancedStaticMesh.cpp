@@ -1484,11 +1484,28 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 #if RHI_RAYTRACING
 	if (bSupportRayTracing)
 	{
-		ApplyRayTracingWPOSettings();
+		const bool bWantsRayTracingWPO = bEvaluateWorldPositionOffset && bAnySegmentUsesWorldPositionOffset && InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
 
-		// TODO: when using WPO, the base class (FStaticMeshSceneProxy) currently creates DynamicRayTracingGeometries which is not actually used
-		// because FInstancedStaticMeshSceneProxy creates it's own ray tracing geometries for each simulated instance... 
+		if (bWantsRayTracingWPO)
+		{
+			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
+			bool bHasRayTracingRepresentationTmp;
+			bool bDynamicRayTracingGeometryTmp;
+			GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+
+			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
+			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
+		}
+		else
+		{
+			bHasRayTracingRepresentation = true;
+		}
 	}
+
+	// By default, the base class (FStaticMeshSceneProxy) creates DynamicRayTracingGeometries which is not actually used
+	// because FInstancedStaticMeshSceneProxy creates it's own ray tracing geometries for each simulated instance.
+	// disable bCreateDynamicRayTracingGeometries to avoid that
+	bCreateDynamicRayTracingGeometries = false;
 #endif // RHI_RAYTRACING
 
 	if (OverlayMaterial != nullptr)
@@ -1717,8 +1734,6 @@ void FInstancedStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(
 	bool bPrevDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
 
 	FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(RHICmdList, bEvaluate);
-
-	ApplyRayTracingWPOSettings();
 
 	if (bPrevDynamicRayTracingGeometry && !bDynamicRayTracingGeometry)
 	{
@@ -2196,12 +2211,14 @@ void FInstancedStaticMeshSceneProxy::ReleaseRayTracingDynamicInstances()
 	RayTracingDynamicInstanceData.Empty();
 }
 
-void FInstancedStaticMeshSceneProxy::ApplyRayTracingWPOSettings()
+void FInstancedStaticMeshSceneProxy::GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const
 {
+	FStaticMeshSceneProxy::GetRayTracingWPOConfig(bOutHasRayTracingRepresentation, bOutDynamicRayTracingGeometry);
+
 	const int32 WPOEvalMode = CVarRayTracingInstancesEvaluateWPO.GetValueOnAnyThread();
 
-	bDynamicRayTracingGeometry = WPOEvalMode < 0 ? bDynamicRayTracingGeometry : WPOEvalMode != 0;
-	bDynamicRayTracingGeometry &= bAnySegmentUsesWorldPositionOffset;
+	bOutDynamicRayTracingGeometry = WPOEvalMode < 0 ? bOutDynamicRayTracingGeometry : WPOEvalMode != 0;
+	bOutDynamicRayTracingGeometry &= bAnySegmentUsesWorldPositionOffset;
 
 	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
 
@@ -2210,7 +2227,7 @@ void FInstancedStaticMeshSceneProxy::ApplyRayTracingWPOSettings()
 		UE_LOG(LogStaticMesh, Warning, TEXT("Dynamic ray tracing geometry not currently supported for GPU instanced static meshes (%s). Falling back to static ray tracing geometry."), *StaticMesh->GetPathName());
 
 		// TODO: Update FInstancedStaticMeshSceneProxy to make it compatible with GPU Scene when using WPO materials.
-		bDynamicRayTracingGeometry = false;
+		bOutDynamicRayTracingGeometry = false;
 	}
 }
 
@@ -3593,7 +3610,7 @@ int32 UInstancedStaticMeshComponent::AddInstanceInternal(int32 InstanceIndex, FI
 	PerInstanceSMCustomData.AddZeroed(NumCustomDataFloats);
 	if (bHasPreviousTransforms)
 	{
-		// Copy in the current transform - it is somewhat redundant should probably add tracking instead to ensure it gets set, or pass in a struct that can initalize the whole instance 
+		// Copy in the current transform - it is somewhat redundant should probably add tracking instead to ensure it gets set, or pass in a struct that can initialize the whole instance 
 		// (same with custom data where we store a mob of zeroes)
 		PerInstancePrevTransform.Add(NewInstanceData->Transform);
 	}
