@@ -453,23 +453,35 @@ FDebugDrawer FDebugDrawer::MakeDebugDrawer(FPrimitiveDrawInterface* PrimitiveDra
 	return FDebugDrawer(PrimitiveDrawInterface);
 }
 
-FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene)
+FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(
+	UObject* Object, 
+	const FName Category, 
+	const EDrawDebugLogVerbosity Verbosity, 
+	const bool bDrawToScene,
+	const bool bDrawToSceneWhileRecording)
 {
 	FDebugDrawer Drawer;
-	Drawer.World = (Object && bDrawToScene) ? Object->GetWorld() : nullptr;
 	Drawer.VisualLoggerObject = Object;
 	Drawer.VisualLoggerCategory = Category;
 	Drawer.VisualLoggerVerbosity = UE::DrawDebugLibrary::Private::LogVerbosityFromDrawDebugLogVerbosity(Verbosity);
+	Drawer.bVisualLoggerDrawToScene = bDrawToScene;
+	Drawer.bVisualLoggerDrawToSceneWhileRecording = bDrawToSceneWhileRecording;
 	return Drawer;
 }
 
-FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const bool bDrawToScene)
+FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(
+	UObject* Object, 
+	const FLogCategoryBase& Category, 
+	const ELogVerbosity::Type Verbosity, 
+	const bool bDrawToScene,
+	const bool bDrawToSceneWhileRecording)
 {
 	FDebugDrawer Drawer;
-	Drawer.World = (Object && bDrawToScene) ? Object->GetWorld() : nullptr;
 	Drawer.VisualLoggerObject = Object;
 	Drawer.VisualLoggerCategory = Category.GetCategoryName();
 	Drawer.VisualLoggerVerbosity = Verbosity;
+	Drawer.bVisualLoggerDrawToScene = bDrawToScene;
+	Drawer.bVisualLoggerDrawToSceneWhileRecording = bDrawToSceneWhileRecording;
 	return Drawer;
 }
 
@@ -487,6 +499,8 @@ FDebugDrawer FDebugDrawer::MakeMergedDebugDrawer(const TArrayView<const FDebugDr
 			Drawer.VisualLoggerObject = SubDrawer.VisualLoggerObject;
 			Drawer.VisualLoggerCategory = SubDrawer.VisualLoggerCategory;
 			Drawer.VisualLoggerVerbosity = SubDrawer.VisualLoggerVerbosity;
+			Drawer.bVisualLoggerDrawToScene = SubDrawer.bVisualLoggerDrawToScene;
+			Drawer.bVisualLoggerDrawToSceneWhileRecording = SubDrawer.bVisualLoggerDrawToSceneWhileRecording;
 		}
 	}
 
@@ -529,7 +543,7 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 		FVisualLogEntry* CurrentEntry = nullptr;
 		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
 		{
-			// The uin16 integer size is difficult to match to the float thickness used by the other debug drawers. This is my best estimation but I
+			// The uint16 integer size is difficult to match to the float thickness used by the other debug drawers. This is my best estimation but I
 			// am not 100% sure the mapping is correct.
 			const uint16 IntegerSize = Thickness == 0.0f ? 0 : FMath::CeilToInt(FMath::Max(2.0f * Thickness, 0.0f));
 			FVisualLogShapeElement Element(TEXT(""), Color.ToFColor(false), IntegerSize, VisualLoggerCategory);
@@ -538,6 +552,16 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 			Element.Verbosity = VisualLoggerVerbosity;
 			Element.Points.Append(Locations);
 			CurrentEntry->ElementsToDraw.Add(Element);
+		}
+		
+		const UWorld* VisualLoggerWorld = VisualLoggerObject->GetWorld();
+
+		if (VisualLoggerWorld && bVisualLoggerDrawToScene && (bVisualLoggerDrawToSceneWhileRecording || !FVisualLogger::IsRecording()))
+		{
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				::DrawDebugPoint(VisualLoggerWorld, Locations[Idx], Thickness, Color.ToFColor(true), false, -1.0f, bDepthTest ? 0 : 1);
+			}
 		}
 	}
 #endif
@@ -598,6 +622,16 @@ void FDebugDrawer::DrawLines(const TArrayView<const FVector> StartLocations, con
 			}
 			CurrentEntry->ElementsToDraw.Add(Element);
 		}
+
+		const UWorld* VisualLoggerWorld = VisualLoggerObject->GetWorld();
+
+		if (VisualLoggerWorld && bVisualLoggerDrawToScene && (bVisualLoggerDrawToSceneWhileRecording || !FVisualLogger::IsRecording()))
+		{
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				::DrawDebugLine(VisualLoggerWorld, StartLocations[Idx], EndLocations[Idx], Color.ToFColor(true), false, -1.0f, bDepthTest ? 0 : 1, Thickness);
+			}
+		}
 	}
 #endif
 }
@@ -656,6 +690,16 @@ void FDebugDrawer::DrawLinesPairs(const TArrayView<const TPair<FVector, FVector>
 				Element.Points.Add(Segments[Idx].Value);
 			}
 			CurrentEntry->ElementsToDraw.Add(Element);
+		}
+
+		const UWorld* VisualLoggerWorld = VisualLoggerObject->GetWorld();
+
+		if (VisualLoggerWorld && bVisualLoggerDrawToScene && (bVisualLoggerDrawToSceneWhileRecording || !FVisualLogger::IsRecording()))
+		{
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				::DrawDebugLine(VisualLoggerWorld, Segments[Idx].Key, Segments[Idx].Value, Color.ToFColor(true), false, -1.0f, bDepthTest ? 0 : 1, Thickness);
+			}
 		}
 	}
 #endif
@@ -723,19 +767,19 @@ FDebugDrawer UDrawDebugLibrary::MakePDIDebugDrawer(FPrimitiveDrawInterface* Prim
 	return FDebugDrawer::MakeDebugDrawer(PrimitiveDrawInterface);
 }
 
-FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawer(UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene)
+FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawer(UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene,const bool bDrawToSceneWhileRecording)
 {
-	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene);
+	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene, bDrawToSceneWhileRecording);
 }
 
-FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObject(UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene)
+FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObject(UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene, const bool bDrawToSceneWhileRecording)
 {
-	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene);
+	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene, bDrawToSceneWhileRecording);
 }
 
-FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObjectWithCategory(UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const bool bDrawToScene)
+FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObjectWithCategory(UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const bool bDrawToScene, const bool bDrawToSceneWhileRecording)
 {
-	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene);
+	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene, bDrawToSceneWhileRecording);
 }
 
 FDebugDrawer UDrawDebugLibrary::MakeMergedDebugDrawer(const TArray<FDebugDrawer>& DebugDrawers)
