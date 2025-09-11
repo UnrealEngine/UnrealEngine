@@ -9,21 +9,49 @@ void UViewportClickDragBehavior::SetDragConfirmedPriority(FInputCapturePriority 
 
 FInputCapturePriority UViewportClickDragBehavior::GetPriority()
 {
-	if (MouseTraveledDistance > ClickDistanceThreshold)
+	if (const float* TraveledDistance = MouseTraveledDistance.GetPtrOrNull())
 	{
-		return DragConfirmedPriority;
+		if (*TraveledDistance > ClickDistanceThreshold)
+		{
+			return DragConfirmedPriority;
+		}
+		return Super::GetPriority();
 	}
-
-	return Super::GetPriority();
+	return NoCapturePriority;
 }
 
 FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDeviceState& InInputState)
 {
 	bInClickDrag = false;	// should never be true here, but weird things can happen w/ focus
 
-	const bool bIsPressed = IsAnyButtonPressed(InInputState);
-
-	if (bIsPressed)
+	if (InInputState.IsFromDevice(EInputDevices::Mouse) && !HasButtonsDown(InInputState))
+	{
+		// We don't want this event, reset state
+		MouseTraveledDistance = TOptional<float>();
+		return FInputCaptureRequest::Ignore();
+	}
+	
+	const bool bAnyButtonsPressed = AreAnyButtonsPressed(InInputState);
+	const bool bModifiersValid = ModifierCheckFunc == nullptr || ModifierCheckFunc(InInputState);
+	
+	if (ModifierMode == EModifierMode::Continuous && !bModifiersValid)
+	{
+		return FInputCaptureRequest::Ignore();
+	}
+	
+	if (!MouseTraveledDistance.IsSet())
+	{
+		if (!bAnyButtonsPressed && TriggerMode == ETriggerMode::Press)
+		{
+			return FInputCaptureRequest::Ignore();
+		}
+		if (bAnyButtonsPressed && ModifierMode == EModifierMode::OnInitialPress && !bModifiersValid)
+		{
+			return FInputCaptureRequest::Ignore();
+		}
+	}
+	
+	if (!MouseTraveledDistance.IsSet() && bAnyButtonsPressed)
 	{
 		// Traveled distance is 0.0f if mouse was just pressed
 		MouseTraveledDistance = 0.0f;
@@ -36,23 +64,46 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 		MouseTraveledDistance = static_cast<float>(FVector2D::Distance(InInputState.Mouse.Position2D, MouseDownPosition));
 	}
 
-	bool bAnyButtonDown = IsAnyButtonDown(InInputState);
-
-	// When stealing, we check button down state and traveled distance
-	bool bIsStealing = MouseTraveledDistance > ClickDistanceThreshold && bAnyButtonDown;
-
-	if ((bAnyButtonDown || bIsStealing) && (ModifierCheckFunc == nullptr || ModifierCheckFunc(InInputState)) )
+	const FInputRayHit HitResult = CanBeginClickDragSequence(GetDeviceRay(InInputState));
+	if (!HitResult.bHit)
 	{
-		const FInputRayHit HitResult = CanBeginClickDragSequence(GetDeviceRay(InInputState));
-		if (HitResult.bHit)
-		{
-			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
-		}
+		return FInputCaptureRequest::Ignore();
 	}
-	return FInputCaptureRequest::Ignore();
+	
+	return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
 }
 
-bool UViewportClickDragBehavior::IsAnyButtonPressed(const FInputDeviceState& InInput)
+void UViewportClickDragBehavior::ForceEndCapture(const FInputCaptureData& CaptureData)
+{
+	MouseTraveledDistance = TOptional<float>();
+}
+
+bool UViewportClickDragBehavior::HasButtonsDown(const FInputDeviceState& InInput)
+{
+	if (InInput.IsFromDevice(EInputDevices::Mouse)) 
+	{
+		ActiveDevice = EInputDevices::Mouse;
+
+		const FDeviceButtonState& Left = InInput.Mouse.Left;
+		const FDeviceButtonState& Middle = InInput.Mouse.Middle;
+		const FDeviceButtonState& Right = InInput.Mouse.Right;
+		
+		if (bRequireAllButtons)
+		{
+			return (!HandlesLeftMouseButton() || Left.bDown)
+				&& (!HandlesMiddleMouseButton() || Middle.bDown)
+				&& (!HandlesRightMouseButton() || Right.bDown);
+		}
+
+		return (HandlesLeftMouseButton() && Left.bDown)
+				|| (HandlesMiddleMouseButton() && Middle.bDown)
+				|| (HandlesRightMouseButton() && Right.bDown);
+	}
+
+	return false;
+}
+
+bool UViewportClickDragBehavior::AreAnyButtonsPressed(const FInputDeviceState& InInput)
 {
 	if (InInput.IsFromDevice(EInputDevices::Mouse)) 
 	{
@@ -62,11 +113,9 @@ bool UViewportClickDragBehavior::IsAnyButtonPressed(const FInputDeviceState& InI
 		const FDeviceButtonState& Middle = InInput.Mouse.Middle;
 		const FDeviceButtonState& Right = InInput.Mouse.Right;
 
-		const bool bLeftDown = HandlesLeftMouseButton() ? Left.bPressed : false;
-		const bool bMiddleDown = HandlesMiddleMouseButton() ? Middle.bPressed : false;
-		const bool bRightDown = HandlesRightMouseButton() ? Right.bPressed : false;
-
-		return bLeftDown || bMiddleDown || bRightDown;
+		return (HandlesLeftMouseButton() && Left.bPressed)
+			|| (HandlesMiddleMouseButton() && Middle.bPressed)
+			|| (HandlesRightMouseButton() && Right.bPressed);
 	}
 
 	return false;

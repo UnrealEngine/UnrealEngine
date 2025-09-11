@@ -14,6 +14,9 @@ UViewportDragInteraction::UViewportDragInteraction()
 
 	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>();
 	ClickDragBehavior->Initialize();
+	ClickDragBehavior->SetTriggerMode(UViewportClickDragBehavior::ETriggerMode::Down);
+	ClickDragBehavior->SetModifierMode(UViewportClickDragBehavior::EModifierMode::Continuous);
+	ClickDragBehavior->SetRequireAllButtons(true);
 
 	ClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& InPressPos)
 	{

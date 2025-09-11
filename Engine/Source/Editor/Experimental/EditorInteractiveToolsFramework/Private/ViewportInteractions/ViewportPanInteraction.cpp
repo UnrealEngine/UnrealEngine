@@ -22,6 +22,9 @@ UViewportPanInteraction::UViewportPanInteraction()
 	MultiButtonClickDragBehavior->Initialize();
 	MultiButtonClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
 	MultiButtonClickDragBehavior->EnableButton(EKeys::RightMouseButton);
+	MultiButtonClickDragBehavior->SetRequireAllButtons(true);
+	MultiButtonClickDragBehavior->SetTriggerMode(UViewportClickDragBehavior::ETriggerMode::Down);
+	MultiButtonClickDragBehavior->SetModifierMode(UViewportClickDragBehavior::EModifierMode::Continuous);
 
 	MultiButtonClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& InPressPos)
 	{
@@ -32,11 +35,6 @@ UViewportPanInteraction::UViewportPanInteraction()
 		}
 
 		return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
-	};
-
-	MultiButtonClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
-	{
-		return InInputDeviceState.Mouse.Left.bDown && InInputDeviceState.Mouse.Right.bDown;
 	};
 
 	MultiButtonClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
