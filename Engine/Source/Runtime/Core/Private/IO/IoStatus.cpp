@@ -104,6 +104,21 @@ FString FIoStatus::ToString() const
 	return FString::Format(TEXT("{0} ({1}, SystemErrorCode={2})"), { *ErrorMessage, GetIoErrorText(ErrorCode), SystemErrorCode });
 }
 
+void SerializeForLog(FCbWriter& Writer, const FIoStatus& Status)
+{
+	Writer.BeginObject();
+
+	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("IoStatus"));
+	// This probably could be optimized to avoid the FString creation
+	Writer.AddString(ANSITEXTVIEW("$text"), Status.ToString());
+	
+	Writer.AddInteger(ANSITEXTVIEW("ErrorCode"), static_cast<uint32>(Status.ErrorCode));
+	Writer.AddInteger(ANSITEXTVIEW("SystemErrorCode"), Status.SystemErrorCode);
+	Writer.AddString(ANSITEXTVIEW("ErrorMessage"), *Status.ErrorMessage);
+
+	Writer.EndObject();
+}
+
 void StatusOrCrash(const FIoStatus& Status)
 {
 	UE_LOG(LogIoStatus, Fatal, TEXT("I/O Error '%s'"), *Status.ToString());
