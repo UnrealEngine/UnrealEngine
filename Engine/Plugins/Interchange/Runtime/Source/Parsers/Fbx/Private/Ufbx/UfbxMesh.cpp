@@ -72,6 +72,11 @@ namespace UE::Interchange::Private
 			return Convert::ConvertVec3(ufbx_get_vertex_vec3(&Mesh.vertex_normal, TriangulatedIndex));
 		}
 
+		FLinearColor ConvertVertexColor(uint32_t TriangulatedIndex) const
+		{
+			return Convert::ConvertColor(ufbx_get_vertex_vec4(&Mesh.vertex_color, TriangulatedIndex));
+		}
+
 		FVector ConvertVertexTangent(uint32_t TriangulatedIndex) const
 		{
 			return Convert::ConvertVec3(ufbx_get_vertex_vec3(&Mesh.vertex_tangent, TriangulatedIndex));
@@ -111,10 +116,9 @@ namespace UE::Interchange::Private
 					FVertexInstanceID VertexInstanceID = Builder.AppendInstance(VertexMapping[SrcVertexIndices[Vertex]]);
 					Triangle[Vertex] = VertexInstanceID;
 
+					const uint32_t TriangulatedIndex = TriangulatedIndices[Vertex];
 					if (Mesh.vertex_normal.exists)
 					{
-						const uint32_t TriangulatedIndex = TriangulatedIndices[Vertex];
-
 						FVector Normal = ConvertVertexNormal(TriangulatedIndex);
 
 						if (Mesh.vertex_tangent.exists && Mesh.vertex_bitangent.exists)
@@ -130,7 +134,12 @@ namespace UE::Interchange::Private
 						{
 							Builder.SetInstanceNormal(VertexInstanceID, Normal);
 						}
+					}
 
+					if (Mesh.vertex_color.exists)
+					{
+						FLinearColor Color(ConvertVertexColor(TriangulatedIndex));
+						Builder.SetInstanceColor(VertexInstanceID, FVector4f(Color.R, Color.G, Color.B, Color.A));
 					}
 				}
 
@@ -220,7 +229,7 @@ namespace UE::Interchange::Private
 			bool bMeshHasVertexBinormal = Mesh->vertex_bitangent.exists && Mesh->vertex_tangent.exists;
 			bool bMeshHasVertexTangent = bMeshHasVertexBinormal;
 			bool bMeshHasSmoothGroup = true;
-			bool bMeshHasVertexColor = false; // #ufbx_todo: 
+			bool bMeshHasVertexColor = Mesh->vertex_color.exists;
 			int32 MeshUVCount = Mesh->uv_sets.count;
 			
 			// Why are these needed?
