@@ -3626,7 +3626,7 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 	if( bExecuteNextStep && !bIsLevelMakingVisible && !IsLevelMakingInvisible(Level) )
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_CurrentLevelPendingInvisibility);
-		TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("AddToWorld: "), Level->GetOutermost()->GetName()));
+		TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("AddToWorld: "), Level->GetOutermost()->GetName()), TEXT("LevelStreaming"));
 
 		Level->OwningWorld = this;
 
@@ -4076,7 +4076,7 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 			{
 				if (!Timeout.IsExpired())
 				{
-					TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()));
+					TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()), TEXT("LevelStreaming"));
 
 					// Mark level as being in process of being made invisible. 
 					// This will prevent this level from being unloaded or made visible in the meantime
