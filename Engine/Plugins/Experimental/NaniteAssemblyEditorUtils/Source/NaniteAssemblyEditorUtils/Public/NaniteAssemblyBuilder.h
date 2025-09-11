@@ -33,15 +33,15 @@ struct FNaniteAssemblyMaterialMergeOptions
 	GENERATED_BODY()
 
 	/** The material slot group index. Only use 0, or values provided by `AddMaterialSlotGroup` on the Nanite Assembly Builder. */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	int32 MaterialSlotGroup = 0;
 
 	/** Specifies how to merge the materials within the material slot group. */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	ENaniteAssemblyPartMaterialMerge MergeBehavior = ENaniteAssemblyPartMaterialMerge::MergeIdenticalMaterials;
 
 	/** (Optional) An array of material overrides to use. */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	TArray<TObjectPtr<UMaterialInterface>> MaterialOverrides;
 
 	bool operator==(const FNaniteAssemblyMaterialMergeOptions& Other)
@@ -58,18 +58,18 @@ struct FNaniteAssemblyCreateNewParameters
 	GENERATED_BODY()
 
 	/** The content directory in which to store the new mesh asset */
-	UPROPERTY(EditAnywhere, Category = Default, meta = (RelativePath, ContentDir))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default, meta = (RelativePath, ContentDir))
 	FDirectoryPath TargetDirectory;
 
 	/**
 	 * The desired name of the new asset.
 	 * NOTE: Will be amended if bOverwriteExisting=false
 	 */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	FString AssetName;
 
 	/** Whether or not to overwrite the asset if it already exists */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	bool bOverwriteExisting = false;
 };
 
@@ -79,15 +79,15 @@ struct FNaniteAssemblySkeletalMeshPartBinding
 	GENERATED_BODY()
 
 	/** The bone influences and their weights for the binding. */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	TArray<FNaniteAssemblyBoneInfluence> BoneInfluences;
 	
 	/** The transform of the binding. */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	FTransform Transform;
 
 	/** Identifies the space to treat `Transform` as being in. */
-	UPROPERTY(EditAnywhere, Category = Default)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Default)
 	ENaniteAssemblyNodeTransformSpace TransformSpace = ENaniteAssemblyNodeTransformSpace::Local;
 };
 
@@ -121,28 +121,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Materials")
 	int32 AddMaterialSlot(UMaterialInterface* Material, int32 MaterialSlotGroup = 0, FName SlotName = NAME_None);
-
-	/**
-	 * Creates material merge options for a Nanite Assembly build, which describes how to combine materials coming from
-	 * part meshes into their material slot group. Fails if the material slot group doesn't exist.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Materials", meta = ( ReturnDisplayName = "Success" ))
-	bool CreateMaterialMergeOptions(
-		FNaniteAssemblyMaterialMergeOptions& OutOptions,
-		int32 MaterialSlotGroup = 0,
-		ENaniteAssemblyPartMaterialMerge MergeBehavior = ENaniteAssemblyPartMaterialMerge::MergeIdenticalMaterials
-	);
-
-	/**
-	 * Creates material merge options, with the specified set of material overrides.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Materials", meta = ( ReturnDisplayName = "Success" ))
-	bool CreateMaterialMergeOptionsWithOverrides(
-		FNaniteAssemblyMaterialMergeOptions& OutOptions,
-		const TArray<UMaterialInterface*>& OverrideMaterials,
-		int32 MaterialSlotGroup = 0,
-		ENaniteAssemblyPartMaterialMerge MergeBehavior = ENaniteAssemblyPartMaterialMerge::MergeIdenticalMaterials
-	);
 
 protected:
 	struct FAddPartsResult

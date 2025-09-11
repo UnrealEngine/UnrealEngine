@@ -24,45 +24,6 @@ int32 UNaniteAssemblyBuilder::AddMaterialSlot(
 	return Builder.AddMaterialSlot(NewSlot);
 }
 
-bool UNaniteAssemblyBuilder::CreateMaterialMergeOptions(
-	FNaniteAssemblyMaterialMergeOptions& OutOptions,
-	int32 MaterialSlotGroup,
-	ENaniteAssemblyPartMaterialMerge MergeBehavior
-)
-{
-	if (!Builder.IsValidMaterialSlotGroup(MaterialSlotGroup))
-	{
-		return false;
-	}
-
-	OutOptions.MaterialSlotGroup = MaterialSlotGroup;
-	OutOptions.MergeBehavior = MergeBehavior;
-	OutOptions.MaterialOverrides.Reset();
-
-	return true;
-}
-
-bool UNaniteAssemblyBuilder::CreateMaterialMergeOptionsWithOverrides(
-	FNaniteAssemblyMaterialMergeOptions& OutOptions,
-	const TArray<UMaterialInterface*>& OverrideMaterials,
-	int32 MaterialSlotGroup,
-	ENaniteAssemblyPartMaterialMerge MergeBehavior
-)
-{
-	if (!CreateMaterialMergeOptions(OutOptions, MaterialSlotGroup, MergeBehavior))
-	{
-		return false;
-	}
-		
-	OutOptions.MaterialOverrides.Reserve(OverrideMaterials.Num());
-	for (auto MaterialInterface : OverrideMaterials)
-	{
-		OutOptions.MaterialOverrides.Emplace(MaterialInterface);
-	}
-
-	return true;
-}
-
 void UNaniteAssemblyBuilder::Reset()
 {
 	Builder.Reset();
