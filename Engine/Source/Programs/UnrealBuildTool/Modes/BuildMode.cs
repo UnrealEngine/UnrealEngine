@@ -393,7 +393,7 @@ namespace UnrealBuildTool
 
 			for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
 			{
-				using ITimelineEvent SetupScope = Timeline.ScopeEvent($"Creating MakeFile for {TargetDescriptors[Idx].Name}");
+				using ITimelineEvent SetupScope = Timeline.ScopeEvent($"{TargetDescriptors[Idx].Name}");
 				// Create and execute the init scripts
 				FileReference[] InitScripts = CreateInitScripts(TargetDescriptors[Idx]);
 				if (InitScripts.Length > 0)

@@ -2614,7 +2614,7 @@ namespace UnrealBuildTool
 			// Prepare cached data for UHT header generation
 			using (GlobalTracer.Instance.BuildSpan("UHTExecution.SetupUObjectModules()").StartActive())
 			{
-				using var _ = Timeline.ScopeEvent("SetupUObjectModules");
+				using var _ = Timeline.ScopeEvent("UHTModules");
 
 				UHTExecution.SetupUObjectModules(
 					ModulesToGenerateHeadersFor, 
@@ -2667,6 +2667,7 @@ namespace UnrealBuildTool
 			// Prepare cached data for VNI header generation
 			using (new ScopedTimer("UHTExecution.SetupVNIModules()", Logger, LogLevel.Debug, false))
 			{
+				using var _ = Timeline.ScopeEvent("VNIModules");
 				VNIExecution.SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
 			}
 			VNIExecution.PrepopulateDirectoryCache(Makefile);
@@ -2676,13 +2677,14 @@ namespace UnrealBuildTool
 			Task? vniTask = null;
 			if (Makefile.VNIModules.Count > 0)
 			{
-				vniTask = Task.Run(() =>
+				vniTask = new Task(() =>
 				{
 					using (new ScopedTimer("ExternalExecution.ExecuteVNITool()", Logger, LogLevel.Debug, false))
 					{
 						VNIExecution.ExecuteVNITool(Makefile, TargetDescriptor, Logger, false);
 					}
-				});
+				}, TaskCreationOptions.LongRunning);
+				vniTask.Start();
 			}
 
 #endif
