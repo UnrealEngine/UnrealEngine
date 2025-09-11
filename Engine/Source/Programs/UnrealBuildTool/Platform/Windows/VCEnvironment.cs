@@ -516,7 +516,7 @@ namespace UnrealBuildTool
 
 				if (!WindowsPlatform.TryGetToolChainDir(ToolChain, ToolchainVersion, Architecture, Logger, out SelectedToolChainVersion, out SelectedToolChainDir, out SelectedRedistDir))
 				{
-					throw new BuildException("{0} must be installed in order to build this target.", WindowsPlatform.GetCompilerName(WindowsCompiler.VisualStudio2022));
+					throw new BuildException("{0} or newer must be installed in order to build this target.", WindowsPlatform.GetCompilerName(WindowsCompiler.VisualStudio2022));
 				}
 
 				VersionNumber? PreferredSelectedToolChainVersion = SelectedToolChainVersion;
@@ -531,7 +531,7 @@ namespace UnrealBuildTool
 					{
 						if (!WindowsPlatform.TryGetToolChainDir(ToolChain, $"<{SelectedToolChainVersion.GetComponent(0)}.{SelectedToolChainVersion.GetComponent(1)}", Architecture, Logger, out SelectedToolChainVersion, out SelectedToolChainDir, out SelectedRedistDir))
 						{
-							throw new BuildException("{0} compiler that supports Clang {1} must be installed in order to build this target.", WindowsPlatform.GetCompilerName(WindowsCompiler.VisualStudio2022));
+							throw new BuildException("{0} compiler or newer that supports Clang {1} must be installed in order to build this target.", WindowsPlatform.GetCompilerName(WindowsCompiler.VisualStudio2022));
 						}
 					}
 				}

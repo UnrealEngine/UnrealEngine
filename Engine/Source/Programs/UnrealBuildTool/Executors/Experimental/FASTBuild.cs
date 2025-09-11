@@ -923,6 +923,7 @@ namespace UnrealBuildTool
 				switch (VCEnv.Compiler)
 				{
 					case WindowsCompiler.VisualStudio2022:
+					case WindowsCompiler.VisualStudio2026:
 						// For now we are working with the 140 version, might need to change to 141 or 150 depending on the version of the Toolchain you chose
 						// to install
 						platformVersionNumber = "140";

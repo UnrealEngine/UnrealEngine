@@ -18,6 +18,7 @@ namespace UnrealBuildTool
 	{
 		Default,          // Default to the best installed version, but allow SDKs to override
 		VisualStudio2022,
+		VisualStudio2026,
 	}
 
 	class VCProjectFileSettings
@@ -224,34 +225,33 @@ namespace UnrealBuildTool
 		/// "4.0", "12.0", or "14.0", etc...
 		public static string GetProjectFileToolVersionString(VCProjectFileFormat ProjectFileFormat)
 		{
-			switch (ProjectFileFormat)
+			return ProjectFileFormat switch
 			{
-				case VCProjectFileFormat.VisualStudio2022:
-					return "17.0";
-			}
-			return String.Empty;
+				VCProjectFileFormat.VisualStudio2022 => "17.0",
+				VCProjectFileFormat.VisualStudio2026 => "18.0",
+				_ => String.Empty,
+			};
 		}
 
 		/// for instance: <PlatformToolset>v110</PlatformToolset>
 		public static string GetProjectFilePlatformToolsetVersionString(VCProjectFileFormat ProjectFileFormat)
 		{
-			switch (ProjectFileFormat)
+			return ProjectFileFormat switch
 			{
-				case VCProjectFileFormat.VisualStudio2022:
-					return "v143";
-
-			}
-			return String.Empty;
+				VCProjectFileFormat.VisualStudio2022 => "v143",
+				VCProjectFileFormat.VisualStudio2026 => "v145",
+				_ => String.Empty,
+			};
 		}
 
 		public static WindowsCompiler GetCompilerForIntellisense(VCProjectFileFormat ProjectFileFormat)
 		{
-			switch (ProjectFileFormat)
+			return ProjectFileFormat switch
 			{
-				case VCProjectFileFormat.VisualStudio2022:
-					return WindowsCompiler.VisualStudio2022;
-			}
-			return WindowsCompiler.VisualStudio2022;
+				VCProjectFileFormat.VisualStudio2022 => WindowsCompiler.VisualStudio2022,
+				VCProjectFileFormat.VisualStudio2026 => WindowsCompiler.VisualStudio2026,
+				_ => WindowsCompiler.VisualStudio2022,
+			};
 		}
 
 		public static void AppendPlatformToolsetProperty(StringBuilder VCProjectFileContent, VCProjectFileFormat ProjectFileFormat)
@@ -334,6 +334,14 @@ namespace UnrealBuildTool
 					Settings.ProjectFileFormat = VCProjectFileFormat.Default;
 				}
 			}
+			else if (Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2026)
+			{
+				if (!WindowsPlatform.HasCompiler(WindowsCompiler.VisualStudio2026, UnrealArch.X64, Logger))
+				{
+					Logger.LogWarning("Visual Studio C++ 2026 installation not found - ignoring preferred project file format.");
+					Settings.ProjectFileFormat = VCProjectFileFormat.Default;
+				}
+			}
 
 			// Certain platforms override the project file format because their debugger add-ins may not yet support the latest
 			// version of Visual Studio.  This is their chance to override that.
@@ -350,6 +358,11 @@ namespace UnrealBuildTool
 					if (Installation.Compiler == WindowsCompiler.VisualStudio2022)
 					{
 						Format = VCProjectFileFormat.VisualStudio2022;
+						break;
+					}
+					else if (Installation.Compiler == WindowsCompiler.VisualStudio2026)
+					{
+						Format = VCProjectFileFormat.VisualStudio2026;
 						break;
 					}
 				}
@@ -694,6 +707,14 @@ namespace UnrealBuildTool
 				VCSolutionFileContent.AppendLine("VisualStudioVersion = 17.0.31314.256");
 				VCSolutionFileContent.AppendLine("MinimumVisualStudioVersion = 10.0.40219.1");
 			}
+			else if (Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2026)
+			{
+				VCSolutionFileContent.AppendLine();
+				VCSolutionFileContent.AppendLine("Microsoft Visual Studio Solution File, Format Version 12.00");
+				VCSolutionFileContent.AppendLine("# Visual Studio Version 18");
+				VCSolutionFileContent.AppendLine("VisualStudioVersion = 18.0.11005.162");
+				VCSolutionFileContent.AppendLine("MinimumVisualStudioVersion = 10.0.40219.1");
+			}
 			else
 			{
 				throw new BuildException("Unexpected ProjectFileFormat");
@@ -955,15 +976,12 @@ namespace UnrealBuildTool
 			if (bSuccess && Settings.bWriteSolutionOptionFile && OperatingSystem.IsWindows())
 			{
 				// Figure out the filename for the SUO file. VS will automatically import the options from earlier versions if necessary.
-				FileReference SolutionOptionsFileName;
-				switch (Settings.ProjectFileFormat)
+				FileReference SolutionOptionsFileName = Settings.ProjectFileFormat switch
 				{
-					case VCProjectFileFormat.VisualStudio2022:
-						SolutionOptionsFileName = FileReference.Combine(PrimaryProjectPath, ".vs", Path.GetFileNameWithoutExtension(SolutionFileName), "v17", ".suo");
-						break;
-					default:
-						throw new BuildException("Unsupported Visual Studio version");
-				}
+					VCProjectFileFormat.VisualStudio2022 => FileReference.Combine(PrimaryProjectPath, ".vs", Path.GetFileNameWithoutExtension(SolutionFileName), "v17", ".suo"),
+					VCProjectFileFormat.VisualStudio2026 => FileReference.Combine(PrimaryProjectPath, ".vs", Path.GetFileNameWithoutExtension(SolutionFileName), "v18", ".suo"),
+					_ => throw new BuildException("Unsupported Visual Studio version"),
+				};
 
 				// Check it doesn't exist before overwriting it. Since these files store the user's preferences, it'd be bad form to overwrite them.
 				if (!FileReference.Exists(SolutionOptionsFileName))

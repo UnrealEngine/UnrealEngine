@@ -74,7 +74,11 @@
 	"VisualStudio2022SuggestedComponents": [
 	],
 
+	"VisualStudio2026SuggestedComponents": [
+	],
+
 	"MinimumVisualStudio2022Version": "17.8",
+	"MinimumVisualStudio2026Version": "18.0",
 
 	"//05.1": "X64 -- 0xA00 = Win10",
 	"//05.2": "Arm64 -- 0xA00 = Win10",

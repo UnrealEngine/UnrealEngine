@@ -621,6 +621,8 @@ namespace UnrealBuildTool
 			{
 				case WindowsCompiler.VisualStudio2022:
 					return "Visual Studio 2022";
+				case WindowsCompiler.VisualStudio2026:
+					return "Visual Studio 2026";
 				default:
 					return Compiler.ToString();
 			}
@@ -753,8 +755,9 @@ namespace UnrealBuildTool
 							AddClangToolChain(Compiler, new DirectoryReference(LlvmPath), ToolChains, IsAutoSdk: false, Logger);
 						}
 
-						// Check for installations bundled with Visual Studio 2022
-						foreach (VisualStudioInstallation Installation in FindVisualStudioInstallations(WindowsCompiler.VisualStudio2022, Logger))
+						// Check for installations bundled with Visual Studio
+						foreach (VisualStudioInstallation Installation in FindVisualStudioInstallations(WindowsCompiler.VisualStudio2022, Logger)
+							.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudio2026, Logger)))
 						{
 							AddClangToolChain(Compiler, DirectoryReference.Combine(Installation.BaseDir, "VC", "Tools", "Llvm"), ToolChains, IsAutoSdk: false, Logger);
 							AddClangToolChain(Compiler, DirectoryReference.Combine(Installation.BaseDir, "VC", "Tools", "Llvm", "x64"), ToolChains, IsAutoSdk: false, Logger);
@@ -869,6 +872,7 @@ namespace UnrealBuildTool
 							switch (Compiler)
 							{
 								case WindowsCompiler.VisualStudio2022: VSDir = "VS2022"; break;
+								case WindowsCompiler.VisualStudio2026: VSDir = "VS2026"; break;
 							}
 
 							if (!String.IsNullOrEmpty(VSDir))
@@ -986,7 +990,11 @@ namespace UnrealBuildTool
 						int MajorVersion = Version.GetComponent(0);
 
 						WindowsCompiler Compiler;
-						if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2022Version) // Treat any newer versions as 2022, until we have an explicit enum for them
+						if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2026Version) // Treat any newer versions as 2026, until we have an explicit enum for them
+						{
+							Compiler = WindowsCompiler.VisualStudio2026;
+						}
+						else if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2022Version)
 						{
 							Compiler = WindowsCompiler.VisualStudio2022;
 						}
@@ -1440,6 +1448,7 @@ namespace UnrealBuildTool
 			// Get the Visual Studio install directory
 #pragma warning disable CS0618 // Type or member is obsolete
 			IEnumerable<DirectoryReference> InstallDirs = FindVisualStudioInstallations(WindowsCompiler.VisualStudio2022, Logger)
+				.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudio2026, Logger))
 				.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudioUnsupported, Logger))
 				.Select(x => x.BaseDir);
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -1516,6 +1525,7 @@ namespace UnrealBuildTool
 					switch (Compiler)
 					{
 						case WindowsCompiler.VisualStudio2022: VSDir = "VS2022"; break;
+						case WindowsCompiler.VisualStudio2026: VSDir = "VS2026"; break;
 					}
 
 					if (!String.IsNullOrEmpty(VSDir))

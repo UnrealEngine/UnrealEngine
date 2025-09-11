@@ -25,9 +25,19 @@ namespace UnrealBuildTool
 		static readonly string[] s_visualStudio2022SuggestedComponents = SDK.GetStringArrayFromConfig("VisualStudio2022SuggestedComponents");
 
 		/// <summary>
-		/// The minimum supported Visual Studio IDE version
+		/// Additional set of components that should be suggested to be installed for Visual Studio 2026.
+		/// </summary>
+		static readonly string[] s_visualStudio2026SuggestedComponents = SDK.GetStringArrayFromConfig("VisualStudio2026SuggestedComponents");
+
+		/// <summary>
+		/// The minimum supported Visual Studio 2022 IDE version
 		/// </summary>
 		static VersionNumber MinimumVisualStudio2022Version => SDK.GetRequiredVersionNumberFromConfig("MinimumVisualStudio2022Version");
+
+		/// <summary>
+		/// The minimum supported Visual Studio 2026 IDE version
+		/// </summary>
+		static VersionNumber MinimumVisualStudio2026Version => SDK.GetRequiredVersionNumberFromConfig("MinimumVisualStudio2026Version");
 
 		/// <summary>
 		/// Returns the list of suggested of components that should be suggested to be installed for Visual Studio.
@@ -38,12 +48,15 @@ namespace UnrealBuildTool
 			bool platformLinuxValid = (InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.Linux) && UEBuildPlatform.IsPlatformAvailable(UnrealTargetPlatform.Linux))
 				|| (InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.LinuxArm64) && UEBuildPlatform.IsPlatformAvailable(UnrealTargetPlatform.LinuxArm64));
 
-			SortedSet<string> components = new(s_visualStudioSuggestedComponents);
+			SortedSet<string> components = [.. s_visualStudioSuggestedComponents];
 
 			switch (format)
 			{
 				case VCProjectFileFormat.VisualStudio2022:
 					components.UnionWith(s_visualStudio2022SuggestedComponents);
+					break;
+				case VCProjectFileFormat.VisualStudio2026:
+					components.UnionWith(s_visualStudio2026SuggestedComponents);
 					break;
 				default:
 					throw new BuildException("Unsupported Visual Studio version {0}", format);
