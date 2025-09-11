@@ -66,7 +66,7 @@ static TAutoConsoleVariable<int32> CVarVelocityOutputTranslucentClippedDepthEnab
 	1,
 	TEXT("Enable/Disable the translucent velocity clipped depth pass on the fly.\n")\
 	TEXT("0: Skip this pass.\n")\
-	TEXT("1: Provide functions e.g., mark before DoF translucency pixel animation for opacity below clip value.\n"),
+	TEXT("1: Provide functions e.g., mark before DoF translucency Temporal Responsiveness for opacity below clip value.\n"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarVelocityTemporalResponsivenessSupported(
