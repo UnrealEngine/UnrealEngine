@@ -8,6 +8,7 @@
 #include "GeometryCollection/GeometryCollection.h"
 #include "Dataflow/DataflowCollectionSpreadSheetHelpers.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SComboBox.h"
@@ -238,6 +239,10 @@ TSharedRef<ITableRow> SCollectionSpreadSheet::GenerateRow(TSharedPtr<const FColl
 
 void SCollectionSpreadSheetWidget::NodeOutputsComboBoxSelectionChanged(FName InSelectedOutput, ESelectInfo::Type InSelectInfo)
 {
+	const float AmountOfWork = 3;
+	FScopedSlowTask SlowTask(AmountOfWork, LOCTEXT("SCollectionSpreadSheetWidget_SelectionChangedProgress", "Updating Collection Spreadsheet"));
+
+	SlowTask.MakeDialog(/*bShowCancelButton*/false);
 	if (CollectionTable)
 	{
 		if (CollectionTable->GetSelectedOutput() != InSelectedOutput)
@@ -258,6 +263,7 @@ void SCollectionSpreadSheetWidget::NodeOutputsComboBoxSelectionChanged(FName InS
 		}
 	}
 
+	SlowTask.EnterProgressFrame();
 	if (TransformOutliner)
 	{
 		const FString OutputStr = InSelectedOutput.ToString();
@@ -271,6 +277,7 @@ void SCollectionSpreadSheetWidget::NodeOutputsComboBoxSelectionChanged(FName InS
 		}
 	}
 
+	SlowTask.EnterProgressFrame();
 	if (VerticesOutliner)
 	{
 		const FString OutputStr = InSelectedOutput.ToString();
@@ -284,6 +291,7 @@ void SCollectionSpreadSheetWidget::NodeOutputsComboBoxSelectionChanged(FName InS
 		}
 	}
 
+	SlowTask.EnterProgressFrame();
 	if (FacesOutliner)
 	{
 		const FString OutputStr = InSelectedOutput.ToString();
