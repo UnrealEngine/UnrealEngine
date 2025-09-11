@@ -16,12 +16,25 @@ public:
 	UProceduralVegetationGraph(const FObjectInitializer& ObjectInitializer)
 		: UPCGGraph(ObjectInitializer)
 	{
+#if WITH_EDITORONLY_DATA
+		bIsStandaloneGraph = true;
+		bExposeGenerationInAssetExplorer = false;
+#endif
+		
 #if WITH_EDITOR
 		// Hides input and output nodes
 		SetHiddenFlagInputNode(/*bHidden=*/true);
 		SetHiddenFlagOutputNode(/*bHidden=*/true);
 #endif
 	}
+
+#if WITH_EDITOR
+	virtual bool ShouldDisplayDebuggingProperties() const override { return false; }
+	virtual bool CanToggleStandaloneGraph() const override { return false; };
+	virtual bool IsExportToLibraryEnabled() const override { return false; }
+	virtual bool ShowGraphCustomization() const override { return false; }
+	virtual bool IsTemplatePropertyEnabled() const override { return false; }
+#endif
 };
 
 /**
