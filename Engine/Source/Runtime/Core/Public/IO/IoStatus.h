@@ -79,6 +79,8 @@ public:
 	const TCHAR*		GetErrorMessage() const { return ErrorMessage.IsEmpty() ? nullptr : *ErrorMessage; }
 	CORE_API FString	ToString() const;
 
+	CORE_API friend void SerializeForLog(FCbWriter& Writer, const FIoStatus& Value);
+
 	CORE_API static const FIoStatus Ok;
 	CORE_API static const FIoStatus Unknown;
 	CORE_API static const FIoStatus Invalid;
