@@ -399,6 +399,10 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 			}
 			Found->Update(bRefreshBones);
 		}
+		else if (InTask.IsValid(InSkeletalMeshComponent))
+		{
+			InTask.PostEvaluationFunction();
+		}
 		return *Found;
 	}
 	
