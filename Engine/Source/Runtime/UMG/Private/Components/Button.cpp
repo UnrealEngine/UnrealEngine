@@ -241,7 +241,7 @@ bool UButton::GetIsFocusable() const
 UMG_API void UButton::SetAllowDragDrop(bool bInAllowDragDrop)
 {
 	bAllowDragDrop = bInAllowDragDrop;
-	if (MyButton->IsParentValid())
+	if (MyButton.IsValid() && MyButton->IsParentValid())
 	{
 		MyButton->SetAllowDragDrop(bAllowDragDrop);
 	}
