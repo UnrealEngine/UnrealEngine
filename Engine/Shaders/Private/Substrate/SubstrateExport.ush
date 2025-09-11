@@ -945,6 +945,7 @@ struct FExportResult
 	float  ShadingModelID;
 	float IndirectIrradianceScale;
 	float Curvature;
+	float Opacity;
 };
 
 // This is used to export very simple data for lightmaps, material baking or preview on editor node.
@@ -1006,7 +1007,7 @@ FExportResult SubstrateMaterialExportOut(
 			Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);
 			Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
 			Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
-
+			Out.Opacity 				= SubstrateGetBSDFOpacity(CurrentBSDF);
 			Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);
 			Out.SubsurfaceProfileIDFloat= ConvertSubsurfaceProfileToFloat(SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF));
 			Out.WorldTangent			= T;

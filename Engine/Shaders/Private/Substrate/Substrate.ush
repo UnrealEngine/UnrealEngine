@@ -3782,6 +3782,47 @@ float SubstrateGetBSDFAnisotropy(in FSubstrateBSDF BSDF)
 	return 0.f;
 }
 
+float SubstrateGetBSDFOpacity(in FSubstrateBSDF BSDF)
+{
+	// Recompute the 'legacy' opacity value based on feature/BSDF type
+	float Out = 0.f;
+	if (BSDF_GETTYPE(BSDF) == SUBSTRATE_BSDF_TYPE_SLAB)
+	{
+		if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_NONE)
+		{
+			switch (BSDF_GETSSSTYPE(BSDF))
+			{
+				case SSS_TYPE_WRAP				: Out = 1.f-SLAB_SSSPHASEANISOTROPY(BSDF); break;
+				case SSS_TYPE_TWO_SIDED_WRAP	: Out = 1.f-SLAB_SSSPHASEANISOTROPY(BSDF); break;
+				case SSS_TYPE_DIFFUSION			: Out = 1.f; break;
+				case SSS_TYPE_DIFFUSION_PROFILE	: Out = SLAB_SSSPROFILERADIUSSCALE(BSDF); break;
+				case SSS_TYPE_SIMPLEVOLUME		: Out = 1.f; 
+			}
+		}
+		else if (BSDF_GETHASFUZZ(BSDF))
+		{
+			Out = SLAB_FUZZ_AMOUNT(BSDF);	// Cloth
+		}
+		else if (BSDF_GETHASHAZINESS(BSDF))
+		{
+			const FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
+			if (Haziness.bSimpleClearCoat)
+			{
+				Out = Haziness.Weight;		// ClearCoat
+			}
+		}
+	}
+	else if (BSDF_GETTYPE(BSDF) == SUBSTRATE_BSDF_TYPE_EYE)
+	{
+		Out = 1 - EYE_IRISMASK(BSDF);		// IrisMask
+	}
+	else if (BSDF_GETTYPE(BSDF) == SUBSTRATE_BSDF_TYPE_HAIR)
+	{
+		Out = HAIR_BACKLIT(BSDF);			// BackLit
+	}
+	return Out;
+}
+
 float3 SubstrateGetBSDFEmissive(in FSubstrateBSDF BSDF)
 {	
 	return BSDF_GETEMISSIVE(BSDF);

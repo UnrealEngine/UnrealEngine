@@ -78,35 +78,12 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 		Out.WorldTangent		= SubstrateGetWorldTangent(SubstratePixelHeader, BSDF, SubstrateAddressing);
 		Out.Anisotropy			= SubstrateGetBSDFAnisotropy(BSDF);
 		Out.bIsFirstPerson		= SubstratePixelHeader.IsFirstPerson();
+		Out.Opacity				= SubstrateGetBSDFOpacity(BSDF);
 
-		Out.Opacity			= 0.0f;
+		// Override opacity with SSSHeader value if needed
 		if (SubstrateSubSurfaceHeaderGetSSSType(SSSHeader) != SSS_TYPE_NONE)
 		{
 			Out.Opacity = SubstrateSubSurfaceHeaderGetOpacity(SSSHeader);
-		}
-		else if (BSDF_GETTYPE(BSDF) == SUBSTRATE_BSDF_TYPE_SLAB)
-		{
-			if (BSDF_GETHASFUZZ(BSDF))
-			{
-				Out.Opacity = SLAB_FUZZ_AMOUNT(BSDF);	// Cloth
-			}
-			else if (BSDF_GETHASHAZINESS(BSDF))
-			{
-				const FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
-				const bool bHazeAsSimpleClearCoat = Haziness.bSimpleClearCoat;
-				if (bHazeAsSimpleClearCoat)
-				{
-					Out.Opacity = Haziness.Weight;		// ClearCoat
-				}
-			}
-		}
-		else if (BSDF_GETTYPE(BSDF) == SUBSTRATE_BSDF_TYPE_EYE)
-		{
-			Out.Opacity = 1 - EYE_IRISMASK(BSDF);		// IrisMask
-		}
-		else if (BSDF_GETTYPE(BSDF) == SUBSTRATE_BSDF_TYPE_HAIR)
-		{
-			Out.Opacity = HAIR_BACKLIT(BSDF);			// BackLit
 		}
 	}
 	else if (SubstratePixelHeader.State == 0)				// Only Unlit and non written pixels have a state of 0. Those pixels should show up as unlit to respect the legacy behavior.
