@@ -2744,10 +2744,14 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
             values.reserve(inputIndices.size() * outputIndices.size());
             for (const auto oi : outputIndices)
             {
-                for (const auto ii : inputIndices)
-                {
-                    values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset));
-                }
+            	float multiplier = 1.0f;
+            	if (oi % 9 > 2 && oi % 9 < 6){
+            		multiplier = rad2deg;
+            	}
+            	for (const auto ii : inputIndices)
+            	{
+            		values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset) * multiplier);
+            	}
             }
             InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
         }
