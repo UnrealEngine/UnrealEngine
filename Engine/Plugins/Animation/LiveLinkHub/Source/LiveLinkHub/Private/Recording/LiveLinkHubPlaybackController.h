@@ -261,6 +261,8 @@ private:
 	std::atomic<bool> bIsPlaybackWaiting = false;
 	/** Whether a recording is playing. */
 	std::atomic<bool> bIsPlaying = false;
+	/** Stop requested. */
+	std::atomic<bool> bIsStopping = false;
 	/** Whether we're currently paused. */
 	std::atomic<bool> bIsPaused = false;
 	/** If the recording is playing in reverse. */
