@@ -156,6 +156,7 @@ public:
 	virtual void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const {};
 
 	AUDIOEXTENSIONS_API virtual void PostEditUndo() override;
+	AUDIOEXTENSIONS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	void NotifyPropertyChange(FProperty* Property);
 #endif //WITH_EDITOR
