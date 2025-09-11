@@ -161,6 +161,8 @@ struct FLocomotorMovementSettings
 	float Deceleration  = 30.f;
 	// movement styles
 	TArray<EMovementStyle> Styles;
+	// teleportation
+	bool bTeleport = false;
 
 	//static TMap<EMovementStyle, float> StyleOffsets;
 };

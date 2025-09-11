@@ -81,7 +81,8 @@ struct LOCOMOTOR_API FMovementSettings
 		SpeedMin(50.f),
 		Acceleration(100.f),
 		Deceleration(30.f),
-		GlobalTimeScale(1.f){}
+		GlobalTimeScale(1.f),
+		bTeleport(false){}
 	
 	// the length of the smallest step to take in cm
 	UPROPERTY(meta = (Input))
@@ -114,6 +115,10 @@ struct LOCOMOTOR_API FMovementSettings
 	// adjust global speed of the simulation
 	UPROPERTY(meta = (Input))
 	float GlobalTimeScale = 1.f;
+
+	// reset the simulation. this can be used to teleport the locomotor.
+	UPROPERTY(meta = (Input))
+	bool bTeleport;
 
 	// The the movement styles to cycle through based on speed
 	UPROPERTY(meta = (Input))
