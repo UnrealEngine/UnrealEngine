@@ -956,7 +956,7 @@ public:
 
 	// Viewport Focus API
 
-	UFUNCTION(BlueprintCallable, Category = "ScriptableTools|Viewport")
+	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Viewport")
 	UE_API void SetFocusInViewport();
 };
 
