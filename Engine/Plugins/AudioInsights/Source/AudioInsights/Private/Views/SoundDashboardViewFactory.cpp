@@ -3189,10 +3189,24 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::ProcessPlotData()
 	{
+#if WITH_EDITOR
 		if (FilteredEntriesListView.IsValid())
 		{
 			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
 		}
+#else
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
+		}
+		else
+		{
+			// In standalone, we still want to process entries as the trace file loads in
+			// Send an empty array for selected items and broadcast the data
+			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> EmptySelectedEntriesContainer;
+			OnProcessPlotData.Broadcast(DataViewEntries, EmptySelectedEntriesContainer);
+		}
+#endif // WITH_EDITOR
 	}
 
 	TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo> FSoundDashboardViewFactory::GetPlotColumnInfo()

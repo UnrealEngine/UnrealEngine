@@ -303,8 +303,17 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetView::OnTimeControlMethodReset()
 	{
-		GameState = EGameState::Running;
 		bTimeMarkerMoved = false;
+
+#if WITH_EDITOR
+		GameState = EGameState::Running;
+#else
+		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
+		{
+			GameState = EGameState::Running;
+		}
+#endif // WITH_EDITOR
 	}
 
 	TSharedRef<SWidget> FSoundPlotsWidgetView::MakePlotsWidget()
@@ -529,7 +538,15 @@ namespace UE::Audio::Insights
 			}
 			else if (GameState == EGameState::ControlledByTimemarker)
 			{
+#if WITH_EDITOR
 				DataPoints->Empty(DataPoints->Num());
+#else
+				const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+				if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
+				{
+					DataPoints->Empty(DataPoints->Num());
+				}
+#endif // WITH_EDITOR
 			}
 
 			auto DataFunc = GetPlotColumnDataFunc(ColumnName);
@@ -782,7 +799,7 @@ namespace UE::Audio::Insights
 
 		const bool bAnyMessageReceived = CurrentTimestamp != TNumericLimits<double>::Lowest();
 
-		if (GameState != EGameState::Paused && GameState != EGameState ::ControlledByTimemarker && bAnyMessageReceived)
+		if (GameState != EGameState::Paused && GameState != EGameState::ControlledByTimemarker && bAnyMessageReceived)
 		{
 			const double RelativeCurrentTime = CurrentTime - BeginTimestamp;
 			TimestampsDiff = RelativeCurrentTime - (CurrentTimestamp - BeginTimestamp);
