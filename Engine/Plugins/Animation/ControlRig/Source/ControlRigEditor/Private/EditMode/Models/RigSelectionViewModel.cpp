@@ -11,7 +11,7 @@ FRigSelectionViewModel::~FRigSelectionViewModel()
 	CleanupSubscriptions();
 }
 
-void FRigSelectionViewModel::RefreshSubscriptions(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs)
+void FRigSelectionViewModel::SetControls(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs)
 {
 	CleanupSubscriptions();
 
@@ -19,15 +19,17 @@ void FRigSelectionViewModel::RefreshSubscriptions(TConstArrayView<TWeakObjectPtr
 	{
 		if (UControlRig* ControlRig = WeakControlRig.Get())
 		{
-			SubscribedToRigs.AddUnique(ControlRig);
+			RuntimeRigs.AddUnique(ControlRig);
 			ControlRig->ControlSelected().AddRaw(this, &FRigSelectionViewModel::BroadcastOnRigElementSelected);
 		}
 	}
+
+	OnControlsChangedDelegate.Broadcast();
 }
 
 void FRigSelectionViewModel::CleanupSubscriptions()
 {
-	for (const TWeakObjectPtr<UControlRig>& WeakControlRig : SubscribedToRigs)
+	for (const TWeakObjectPtr<UControlRig>& WeakControlRig : RuntimeRigs)
 	{
 		if (UControlRig* ControlRig = WeakControlRig.Get())
 		{
@@ -35,7 +37,7 @@ void FRigSelectionViewModel::CleanupSubscriptions()
 		}
 	}
 		
-	SubscribedToRigs.Reset();
+	RuntimeRigs.Reset();
 }
 
 void FRigSelectionViewModel::BroadcastOnRigElementSelected(

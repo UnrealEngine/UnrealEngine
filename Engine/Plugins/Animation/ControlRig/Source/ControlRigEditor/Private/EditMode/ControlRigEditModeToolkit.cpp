@@ -71,6 +71,11 @@ const FName FControlRigEditModeToolkit::DetailsTabName = FName(TEXT("ControlRigD
 TSharedPtr<UE::ControlRigEditor::SAnimDetailsView> FControlRigEditModeToolkit::Details = nullptr;
 TSharedPtr<SControlRigOutliner> FControlRigEditModeToolkit::Outliner = nullptr;
 
+FControlRigEditModeToolkit::FControlRigEditModeToolkit(FControlRigEditMode& InEditMode)
+	: EditMode(InEditMode)
+	, SelectionViewModel(MakeShared<UE::ControlRigEditor::FRigSelectionViewModel>())
+{}
+
 FControlRigEditModeToolkit::~FControlRigEditModeToolkit()
 {
 	if (ModeTools)
@@ -81,7 +86,7 @@ FControlRigEditModeToolkit::~FControlRigEditModeToolkit()
 
 void FControlRigEditModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost)
 {
-	SAssignNew(ModeTools, SControlRigEditModeTools);
+	SAssignNew(ModeTools, SControlRigEditModeTools, SelectionViewModel);
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -266,10 +271,7 @@ bool FControlRigEditModeToolkit::IsToolkitUIActive(const FName InName) const
 
 void FControlRigEditModeToolkit::OnControlsChanged(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs) const
 {
-	if (SelectionViewModel)
-	{
-		SelectionViewModel->RefreshSubscriptions(InControlRigs);
-	}
+	SelectionViewModel->SetControls(InControlRigs);
 }
 
 FText FControlRigEditModeToolkit::GetActiveToolDisplayName() const
@@ -460,11 +462,9 @@ void FControlRigEditModeToolkit::InvokeUI()
 	// TweenOverlayManager will automatically restore its last visibility state upon construction.
 	TweenOverlayManager = MakeUnique<UE::ControlRigEditor::FTweenOverlayManager>(GetToolkitHost(), GetToolkitCommands(), SharedThis(&EditMode));
 
-	SelectionViewModel = MakeShared<UE::ControlRigEditor::FRigSelectionViewModel>();
-
 	checkf(WorkspaceMenuCategory, TEXT("WorkspaceMenuCategory should have been set in RequestModeUITabs by now."))
 	ConstrainToolsManager = MakeUnique<UE::ControlRigEditor::FConstrainToolsManager>(
-		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), EditMode, SelectionViewModel.ToSharedRef()
+		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), EditMode, SelectionViewModel
 		);
 	
 	const FControlRigUIRestoreStates& RestoreStates = UControlRigEditModeSettings::Get()->LastUIStates;
@@ -562,8 +562,6 @@ void FControlRigEditModeToolkit::UnregisterAndRemoveFloatingTabs()
 	{
 		ConstrainToolsManager.Reset();
 	}
-	
-	SelectionViewModel.Reset();
 
 #if SELECTION_SETS_AS_TAB == 0
 	if (SelectionSetsOverlayManager)

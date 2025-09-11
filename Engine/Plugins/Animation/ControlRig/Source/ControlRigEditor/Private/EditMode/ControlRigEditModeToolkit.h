@@ -36,13 +36,8 @@ class FControlRigEditModeToolkit : public FModeToolkit
 public:
 	friend UE::ControlRigEditor::SControlRigTweenWidget;
 
-	FControlRigEditModeToolkit(FControlRigEditMode& InEditMode)
-		: EditMode(InEditMode)
-	{
-		
-	}
-
-	~FControlRigEditModeToolkit();
+	explicit FControlRigEditModeToolkit(FControlRigEditMode& InEditMode);
+	virtual ~FControlRigEditModeToolkit() override;
 
 	/** IToolkit interface */
 	virtual FName GetToolkitFName() const override { return FName("AnimationMode"); }
@@ -115,8 +110,8 @@ private:
 	/** The edit mode we are bound to */
 	FControlRigEditMode& EditMode;
 
-	/** View model for selection changing. Used by UI that depends on selected control rig. */
-	TSharedPtr<UE::ControlRigEditor::FRigSelectionViewModel> SelectionViewModel;
+	/** View model for the controls rigs that the user is working on. Used by UI. */
+	const TSharedRef<UE::ControlRigEditor::FRigSelectionViewModel> SelectionViewModel;
 	
 	/** Manages the tween viewport UI overlay. */
 	TUniquePtr<UE::ControlRigEditor::FTweenOverlayManager> TweenOverlayManager;

@@ -41,6 +41,7 @@
 #include "Transform/TransformConstraint.h"
 #include "EditMode/ControlRigEditModeToolkit.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
+#include "Models/RigSelectionViewModel.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigEditModeTools"
 
@@ -56,14 +57,11 @@ void SControlRigEditModeTools::Cleanup()
 	}
 }
 
-void SControlRigEditModeTools::SetControlRigs(const TArrayView<TWeakObjectPtr<UControlRig>>& InControlRigs)
+void SControlRigEditModeTools::Construct(const FArguments& InArgs, const TSharedRef<UE::ControlRigEditor::FRigSelectionViewModel>& InRigViewModel)
 {
-	ControlRigs = InControlRigs;
-	UpdateOverridesDetailsView();
-}
-
-void SControlRigEditModeTools::Construct(const FArguments& InArgs)
-{
+	RigViewModel = InRigViewModel;
+	RigViewModel->OnControlsChanged().AddSP(this, &SControlRigEditModeTools::UpdateOverridesDetailsView);
+	
 	// initialize settings view
 	FDetailsViewArgs DetailsViewArgs;
 	{
@@ -130,6 +128,11 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+}
+
+SControlRigEditModeTools::~SControlRigEditModeTools()
+{
+	RigViewModel->OnControlsChanged().RemoveAll(this);
 }
 
 void SControlRigEditModeTools::SetSettingsDetailsObject(const TWeakObjectPtr<>& InObject)
@@ -395,7 +398,7 @@ void SControlRigEditModeTools::UpdateOverridesDetailsView()
 	if(WeakSequencer.IsValid())
 	{
 		ISequencer* Sequencer = WeakSequencer.Pin().Get();
-		for(const TWeakObjectPtr<UControlRig>& WeakControlRig : ControlRigs)
+		for(const TWeakObjectPtr<UControlRig>& WeakControlRig : RigViewModel->GetControlRigs())
 		{
 			if(const UControlRig* ControlRig = WeakControlRig.Get())
 			{
