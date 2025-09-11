@@ -6497,6 +6497,7 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	if (bRunningAsShaderServer)
 	{
 		ODSCClientData = MakeUnique<UE::Cook::FODSCClientData>();
+		bAllowIncompleteShaderMapsDuringCookOnTheFly = true;
 	}
 
 	bSkipSave = FParse::Param(CommandLine, TEXT("CookSkipSave"));
