@@ -426,9 +426,117 @@ namespace UE::MetaHuman
 		}
 	}
 
+	struct DuplicateUVInfo
+	{
+		FVector3f Position;
+		TArray<FVector2f> NeighbouringUVs;
+	};
+
+	void GetTemplateUVsAndPositions(FMeshDescription& InTemplateMeshDescription, TSet<FVertexID>* InVertexIDFilter, TArray<FVector2f>& OutTemplateUVs, TArray<FVector3f>& OutTemplatePositions, TMap<FVector2f, TArray<DuplicateUVInfo>>& OutDuplicateUVInfos)
+	{
+		OutTemplateUVs.Empty();
+		OutTemplatePositions.Empty();
+		OutDuplicateUVInfos.Empty();
+
+		FStaticMeshAttributes Attributes(InTemplateMeshDescription);
+		TVertexInstanceAttributesConstRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+		TVertexAttributesRef<FVector3f> MeshVertices = Attributes.GetVertexPositions();
+
+		TMap<FVector2f, int32> FirstUVIndexMap;
+		TArray<FVertexID> UVIndexToVertexId;
+		TMap<FVertexID, TArray<int32>> VertexIdToUVIndex;
+
+		TMap<FVector2f, TArray<int32>> DuplicateUVIndices;
+
+		for (const FVertexInstanceID VertexInstanceID : InTemplateMeshDescription.VertexInstances().GetElementIDs())
+		{
+			const FVertexID VertexID = InTemplateMeshDescription.GetVertexInstanceVertex(VertexInstanceID);
+			if (InVertexIDFilter && !InVertexIDFilter->Contains(VertexID))
+			{
+				continue;
+			}
+
+			constexpr int32 UVChannel = 0;
+			const FVector2f UV = UVs.Get(VertexInstanceID, UVChannel);
+			const FVector3f Position = MeshVertices.Get(VertexID);
+			const int32 UVIndex = OutTemplateUVs.Num();
+
+			OutTemplateUVs.Add(UV);
+			OutTemplatePositions.Add(Position);
+
+			// Look for duplicates and build indices map
+			if (int32* FoundFirstUVIndexPtr = FirstUVIndexMap.Find(UV))
+			{
+				int32 FoundFirstUVIndex = *FoundFirstUVIndexPtr;
+				if (OutTemplatePositions[FoundFirstUVIndex] != Position)
+				{
+					TArray<int32>& DupicatedIndices = DuplicateUVIndices.FindOrAdd(UV);
+					if (DupicatedIndices.IsEmpty())
+					{
+						DupicatedIndices.Add(FoundFirstUVIndex);
+					}
+					DupicatedIndices.Add(UVIndex);
+				}
+			}
+			else
+			{
+				FirstUVIndexMap.Add(UV, UVIndex);
+			}
+
+			UVIndexToVertexId.Add(VertexID);
+			VertexIdToUVIndex.FindOrAdd(VertexID).Add(UVIndex);
+		}
+
+		// Build UV info containing neighbouring UVs for each set of duplicates 
+		for (const TPair<FVector2f, TArray<int32>>& DuplicateUVGroup : DuplicateUVIndices)
+		{
+			FVector2f UV = DuplicateUVGroup.Key;
+			TArray<UE::MetaHuman::DuplicateUVInfo>& DuplicateInfosGroup = OutDuplicateUVInfos.Emplace(UV);
+
+			for (int32 UVIndex : DuplicateUVGroup.Value)
+			{
+				UE::MetaHuman::DuplicateUVInfo UVInfo;
+				UVInfo.Position = OutTemplatePositions[UVIndex];
+
+				FVertexID VertexID = UVIndexToVertexId[UVIndex];
+				for (const FEdgeID EdgeID : InTemplateMeshDescription.GetVertexConnectedEdgeIDs(VertexID))
+				{
+					const FVertexID Vertex0 = InTemplateMeshDescription.GetEdgeVertex(EdgeID, 0);
+					const FVertexID Vertex1 = InTemplateMeshDescription.GetEdgeVertex(EdgeID, 1);
+
+					FVertexID NeighbourVertexID = (Vertex0 == VertexID) ? Vertex1 : Vertex0;
+					TArray<int32> NeighbourUVIndices = VertexIdToUVIndex[NeighbourVertexID];
+					for (int32 NeighbourUVIndex : NeighbourUVIndices)
+					{
+						UVInfo.NeighbouringUVs.Add(OutTemplateUVs[NeighbourUVIndex]);
+					}
+				}
+
+				DuplicateInfosGroup.Add(UVInfo);
+			}
+		}
+	}
+
+	int32 CountSharedUVs(const TArray<FVector2f>& A, const TArray<FVector2f>& B)
+	{
+		TSet<FVector2f> SetA(A);
+		int32 Count = 0;
+
+		for (const FVector2f& Value : B)
+		{
+			if (SetA.Contains(Value))
+			{
+				++Count;
+			}
+		}
+
+		return Count;
+	}
+
 	bool GetUVCorrespondingVertices(
 		const TArray<FVector2f>& InTemplateUVs,
 		const TArray<FVector3f>& InTemplateVertexPositions,
+		const TMap<FVector2f, TArray<DuplicateUVInfo>>& InDuplicateUVInfos,
 		const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
 		int32 InDNAMeshIndex,
 		TArray<FVector3f>& OutVertices)
@@ -454,14 +562,15 @@ namespace UE::MetaHuman
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("DNA archetype contains no UVs for mesh index %d"), InDNAMeshIndex);
 			return false;
 		}
-		
+
 		// Get UVs from the archetype in dna UV order and keep a mapping from dna position to UV indices
 		TArray<FVector2f> ArchetypeUVs;
-		ArchetypeUVs.AddUninitialized(NumUVs);
+		ArchetypeUVs.Init({}, NumUVs);
 		TArray<bool> UVSet;
 		UVSet.Init(false, NumUVs);
 		TMap<int32, int32> DNAPositionToUVIndices;
 		DNAPositionToUVIndices.Reserve(NumUVs);
+		TArray<int32> DNAPositionsWithDuplicateUVs;
 
 		for (int32 UVIndex = 0; UVIndex < NumUVs; UVIndex++)
 		{
@@ -475,6 +584,11 @@ namespace UE::MetaHuman
 			ArchetypeUVs[DNATextureCoordinateIndex] = ArchetypeUV;
 			UVSet[DNATextureCoordinateIndex] = true;
 			DNAPositionToUVIndices.Emplace(DNAPositionIndex, DNATextureCoordinateIndex);
+
+			if (InDuplicateUVInfos.Contains(ArchetypeUV))
+			{
+				DNAPositionsWithDuplicateUVs.Add(DNAPositionIndex);
+			}
 		}
 
 		// Check map has populated all vertex positions
@@ -502,13 +616,14 @@ namespace UE::MetaHuman
 		// Get template indices in DNA UV order by finding closest corresponding UVs
 		TArray<TPair<int32, float>> TemplateUVIndices = UE::MetaHuman::GetClosestUVIndices(InTemplateUVs, ArchetypeUVs);
 
+		// Pre-compute DNA neighbours. Indices are DNA positions
+		TMap<int32, TArray<int32>> PositionNeighbours = UE::MetaHuman::GetNeighbouringVertices(InArchetypeDNAReader, InDNAMeshIndex, DNAPositionsWithDuplicateUVs);
+
 		// Iterate in DNA vertex order and get the template vertex position using the corresponding indices
 		OutVertices.AddUninitialized(NumVertices);
 		for (uint32 DNAPositionIndex = 0; DNAPositionIndex < NumVertices; DNAPositionIndex++)
 		{
 			int32 DNATextureCoordIndex = DNAPositionToUVIndices[DNAPositionIndex];
-			int32 TemplateMeshIndex = TemplateUVIndices[DNATextureCoordIndex].Key;
-			OutVertices[DNAPositionIndex] = InTemplateVertexPositions[TemplateMeshIndex];
 
 			float Dist = TemplateUVIndices[DNATextureCoordIndex].Value;
 			if (Dist > UE_KINDA_SMALL_NUMBER)
@@ -516,6 +631,46 @@ namespace UE::MetaHuman
 				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("UV mismatch. Closest vertex to DNA Position Index %d is above UV distance threshold: %f"), DNAPositionIndex, Dist);
 				OutVertices.Empty();
 				return false;
+			}
+
+			int32 TemplateMeshIndex = TemplateUVIndices[DNATextureCoordIndex].Key;
+			OutVertices[DNAPositionIndex] = InTemplateVertexPositions[TemplateMeshIndex];
+
+			// Check if there are duplicates and update position using neighbours
+			FVector2f ArchetypeUV = ArchetypeUVs[DNATextureCoordIndex];
+			if (const TArray<DuplicateUVInfo>* DuplicateUVInfos = InDuplicateUVInfos.Find(ArchetypeUV))
+			{
+				TArray<FVector2f> NeighbouringUVs;
+				if (const TArray<int32>* NeighbourPositions = PositionNeighbours.Find(DNAPositionIndex))
+				{
+					for (int32 NeighbourPositionIndex : *NeighbourPositions)
+					{
+						if (int32* NeighbourDNATextureCoordIndex = DNAPositionToUVIndices.Find(NeighbourPositionIndex))
+						{
+							NeighbouringUVs.Add(ArchetypeUVs[*NeighbourDNATextureCoordIndex]);
+						}
+					}
+				}
+
+				int32 MaxMatchingNeighboursCount = 0;
+				bool bMatchedPosition = false;
+				FVector3f BestMatchedPosition = {};
+
+				for (const DuplicateUVInfo& CandidateUVInfo : *DuplicateUVInfos)
+				{
+					int NumMatchingNeighbours = CountSharedUVs(CandidateUVInfo.NeighbouringUVs, NeighbouringUVs);
+					if (NumMatchingNeighbours > MaxMatchingNeighboursCount)
+					{
+						MaxMatchingNeighboursCount = NumMatchingNeighbours;
+						BestMatchedPosition = CandidateUVInfo.Position;
+						bMatchedPosition = true;
+					}
+				}
+
+				if (bMatchedPosition)
+				{
+					OutVertices[DNAPositionIndex] = BestMatchedPosition;
+				}
 			}
 		}
 
@@ -1083,24 +1238,12 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TNot
 		return false;
 	}
 
-	// Get UVs and positions from template mesh
-	FStaticMeshAttributes Attributes(*MeshDescription);
-	TVertexInstanceAttributesConstRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
-	TVertexAttributesRef<FVector3f> MeshVertices = Attributes.GetVertexPositions();
-
 	TArray<FVector2f> TemplateUVs;
 	TArray<FVector3f> TemplateVertexPositions;
-	for (const FVertexInstanceID VertexInstanceID : MeshDescription->VertexInstances().GetElementIDs())
-	{
-		constexpr int32 UVChannel = 0;
-		const FVector2f UV = UVs.Get(VertexInstanceID, UVChannel);
-		const FVertexID VertexID = MeshDescription->GetVertexInstanceVertex(VertexInstanceID);
-		const FVector3f Position = MeshVertices.Get(VertexID);
-		TemplateUVs.Add(UV);
-		TemplateVertexPositions.Add(Position);
-	}
+	TMap<FVector2f, TArray<UE::MetaHuman::DuplicateUVInfo>> DuplicateUVInfos;
+	UE::MetaHuman::GetTemplateUVsAndPositions(*MeshDescription, nullptr, TemplateUVs, TemplateVertexPositions, DuplicateUVInfos);
 
-	return UE::MetaHuman::GetUVCorrespondingVertices(TemplateUVs, TemplateVertexPositions, InArchetypeDNAReader, InDNAMeshIndex, OutVertices);
+	return UE::MetaHuman::GetUVCorrespondingVertices(TemplateUVs, TemplateVertexPositions, DuplicateUVInfos, InArchetypeDNAReader, InDNAMeshIndex, OutVertices);
 }
 
 bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TNotNull<USkeletalMesh*> InTemplateSkelMesh, int32 InLodIndex, const TSharedPtr<IDNAReader>& InArchetypeDNAReader, int32 InDNAMeshIndex, TArray<FVector3f>& OutVertices)
@@ -1118,27 +1261,55 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TN
 	const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[InLodIndex];
 	FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(InArchetypeDNAReader.Get(), InTemplateSkelMesh);
 
-	TArray<FVector2f> TemplateUVs;
-	TArray<FVector3f> TemplateVertexPositions;
-	for (const FSkelMeshSection& Section : LODModel.Sections)
-	{
-		const int32 DNAMeshIndex = DNAToSkelMeshMap->ImportVtxToDNAMeshIndex[InLodIndex][Section.GetVertexBufferIndex()];
-		if (DNAMeshIndex == InDNAMeshIndex)
-		{
-			const int32 NumSoftVertices = Section.GetNumVertices();
-			for (int32 VertexIndex = 0; VertexIndex < NumSoftVertices; VertexIndex++)
-			{
-				const FSoftSkinVertex& SoftVertex = Section.SoftVertices[VertexIndex];
+	FMeshDescription MeshDescription;
+	LODModel.GetMeshDescription(InTemplateSkelMesh, InLodIndex, MeshDescription);
 
-				constexpr int32 UVChannel = 0;
-				FVector2f UV = SoftVertex.UVs[UVChannel];
-				TemplateUVs.Add(UV);
-				TemplateVertexPositions.Add(SoftVertex.Position);
+	// Create a vertex id filter to only check vertices that map to the input DNA mesh index
+	TSet<FVertexID> VertexIdsFilter;
+	{
+		TArray<uint32> SourceToTargetVertexMap;
+		if (LODModel.GetRawPointIndices().Num() == LODModel.NumVertices)
+		{
+			SourceToTargetVertexMap.Reserve(LODModel.GetRawPointIndices().Num());
+
+			for (const uint32 VertexIndex : LODModel.GetRawPointIndices())
+			{
+				SourceToTargetVertexMap.Add(VertexIndex);
+			}
+		}
+		else
+		{
+			SourceToTargetVertexMap.Reserve(LODModel.NumVertices);
+			for (uint32 Index = 0; Index < LODModel.NumVertices; Index++)
+			{
+				SourceToTargetVertexMap.Add(Index);
+			}
+		}
+
+		for (const FSkelMeshSection& Section : LODModel.Sections)
+		{
+			const int32 DNAMeshIndex = DNAToSkelMeshMap->ImportVtxToDNAMeshIndex[InLodIndex][Section.GetVertexBufferIndex()];
+			if (DNAMeshIndex == InDNAMeshIndex)
+			{
+				const uint32 NumSoftVertices = Section.GetNumVertices();
+				for (uint32 VertexIndex = 0; VertexIndex < NumSoftVertices; VertexIndex++)
+				{
+					const FSoftSkinVertex& SoftVertex = Section.SoftVertices[VertexIndex];
+					const uint32 SourceVertexIndex = VertexIndex + Section.BaseVertexIndex;
+					const uint32 TargetVertexIndex = SourceToTargetVertexMap[SourceVertexIndex];
+					const FVertexID VertexID = FVertexID(TargetVertexIndex);
+					VertexIdsFilter.Add(VertexID);
+				}
 			}
 		}
 	}
 
-	return UE::MetaHuman::GetUVCorrespondingVertices(TemplateUVs, TemplateVertexPositions, InArchetypeDNAReader, InDNAMeshIndex, OutVertices);
+	TArray<FVector2f> TemplateUVs;
+	TArray<FVector3f> TemplateVertexPositions;
+	TMap<FVector2f, TArray<UE::MetaHuman::DuplicateUVInfo>> DuplicateUVInfos;
+	UE::MetaHuman::GetTemplateUVsAndPositions(MeshDescription, &VertexIdsFilter, TemplateUVs, TemplateVertexPositions, DuplicateUVInfos);
+
+	return UE::MetaHuman::GetUVCorrespondingVertices(TemplateUVs, TemplateVertexPositions, DuplicateUVInfos, InArchetypeDNAReader, InDNAMeshIndex, OutVertices);
 }
 
 USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSharedPtr<IDNAReader>& InDNAReader, const FString& InAssetPath, const FString& InAssetName,

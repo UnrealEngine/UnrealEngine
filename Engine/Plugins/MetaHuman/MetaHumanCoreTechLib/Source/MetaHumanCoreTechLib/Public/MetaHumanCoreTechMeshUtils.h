@@ -6,6 +6,8 @@
 
 #define UE_API METAHUMANCORETECHLIB_API
 
+class IDNAReader;
+
 namespace UE
 {
 namespace MetaHuman
@@ -17,6 +19,9 @@ namespace MetaHuman
 	* @returns Returns the index of corresponding UV in InMeshUVs and distance to UV for each input UV in InInputUVs
 	 */
 	UE_API TArray<TPair<int32, float>> GetClosestUVIndices(const TArray<FVector2f>& InMeshUVs, const TArray<FVector2f>& InInputUVs);
+
+	UE_API TMap<int32, TArray<int32>> GetNeighbouringVertices(const TSharedPtr<IDNAReader>& InDNAReader, int32 InDNAMeshIndex, const TArray<int32>& InVertexIds);
+
 }
 }
 
