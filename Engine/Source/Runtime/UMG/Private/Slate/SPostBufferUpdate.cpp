@@ -36,9 +36,6 @@ public:
 
 public:
 
-	/** True if we should perform the default post buffer update, used to set related state on ElementBatcher at Gamethread element batch time */
-	bool bPerformDefaultPostBufferUpdate = true;
-
 	/** True if buffers to update has been initialized. Used to ensure 'BuffersToUpdate_Renderthread' is only set once at initialization. */
 	bool bBuffersToUpdateInitialized = false;
 
@@ -104,11 +101,6 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 				if (TSharedPtr<FSlatePostProcessorUpdaterProxy> ProcessorUpdater = *ProcessorUpdaterItr)
 				{
 					ProcessorUpdater->UpdateProcessor_RenderThread(PostProcessorProxy);
-
-					if (ProcessorUpdater->bSkipBufferUpdate)
-					{
-						continue;
-					}
 				}
 			}
 		}
@@ -174,12 +166,6 @@ void FPostBufferUpdater::PostCustomElementAdded(FSlateElementBatcher& ElementBat
 	ESlatePostRT PrevResourceUpdatingPostBuffers = ElementBatcher.GetResourceUpdatingPostBuffers();
 	ElementBatcher.SetResourceUpdatingPostBuffers(PrevResourceUpdatingPostBuffers | BuffersToUpdate_Renderthread);
 
-	if (!bPerformDefaultPostBufferUpdate)
-	{
-		ESlatePostRT PrevSkipDefaultUpdatePostBuffers = ElementBatcher.GetSkipDefaultUpdatePostBuffers();
-		ElementBatcher.SetSkipDefaultUpdatePostBuffers(PrevSkipDefaultUpdatePostBuffers | BuffersToUpdate_Renderthread);
-	}
-
 	// Give proxies a chance to update their renderthread values.
 	if (const USlateRHIRendererSettings* RendererSettings = USlateRHIRendererSettings::Get())
 	{
@@ -210,7 +196,6 @@ void SPostBufferUpdate::PrivateRegisterAttributes(FSlateAttributeInitializer& At
 
 SPostBufferUpdate::SPostBufferUpdate()
 	: bUsePaintGeometry(false)
-	, bPerformDefaultPostBufferUpdate(true)
 	, BuffersToUpdate({})
 	, PostBufferUpdater(nullptr)
 {
@@ -220,15 +205,12 @@ void SPostBufferUpdate::Construct(const FArguments& InArgs)
 {
 #if !UE_SERVER
 	bUsePaintGeometry = InArgs._bUsePaintGeometry;
-	bPerformDefaultPostBufferUpdate = InArgs._bPerformDefaultPostBufferUpdate;
 
 	BuffersToUpdate = {};
 
 	PostBufferUpdater = MakeShared<FPostBufferUpdater>();
 	if (PostBufferUpdater)
 	{
-		PostBufferUpdater->bPerformDefaultPostBufferUpdate = bPerformDefaultPostBufferUpdate;
-
 		// Safe to set RT values here on construct
 		PostBufferUpdater->bUsePaintGeometry_Renderthread = bUsePaintGeometry;
 	}
@@ -254,23 +236,6 @@ void SPostBufferUpdate::SetUsePaintGeometry(bool bInUsePaintGeometry)
 		});
 	}
 #endif // !UE_SERVER
-}
-
-void SPostBufferUpdate::SetPerformDefaultPostBufferUpdate(bool bInPerformDefaultPostBufferUpdate)
-{
-#if !UE_SERVER
-	bPerformDefaultPostBufferUpdate = bInPerformDefaultPostBufferUpdate;
-
-	if (PostBufferUpdater)
-	{
-		PostBufferUpdater->bPerformDefaultPostBufferUpdate = bPerformDefaultPostBufferUpdate;
-	}
-#endif // !UE_SERVER
-}
-
-bool SPostBufferUpdate::GetPerformDefaultPostBufferUpdate() const
-{
-	return bPerformDefaultPostBufferUpdate;
 }
 
 void SPostBufferUpdate::SetBuffersToUpdate(const TArrayView<ESlatePostRT> InBuffersToUpdate)

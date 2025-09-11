@@ -181,20 +181,12 @@ struct FSlateViewportInfo : public FRenderResource
 	}
 };
 
-struct FSlatePostProcessUpdateRequest
-{
-	TSharedPtr<FSlateRHIPostBufferProcessorProxy> PostProcessorProxy;
-	FTextureResource* RenderTargetTextureResource = nullptr;
-	ESlatePostRT RenderTarget = ESlatePostRT::None;
-};
-
 struct FSlateDrawWindowPassInputs
 {
 	FSlateRHIRenderer* Renderer = nullptr;
 	FSlateWindowElementList* WindowElementList = nullptr;
 	SWindow* Window = nullptr;
 	FSlateViewportInfo* ViewportInfo = nullptr;
-	TConstArrayView<FSlatePostProcessUpdateRequest> PostProcessUpdateRequests;
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FIntRect SceneViewRect;
 	float ViewportScaleUI = 0.0f;
@@ -710,48 +702,6 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 		FRDGTexture* ElementsTexture = OutputTexture;
 		const FIntPoint OutputExtent = OutputTexture->Desc.Extent;
 
-		TArray<FRDGTexture*, FRDGArrayAllocator> PostProcessTextures;
-		PostProcessTextures.Reserve(Inputs.PostProcessUpdateRequests.Num());
-
-		for (const FSlatePostProcessUpdateRequest& Request : Inputs.PostProcessUpdateRequests)
-		{
-			FRDGTexture* Texture = RegisterExternalTexture(GraphBuilder, Request.RenderTargetTextureResource->GetTexture2DRHI(), TEXT("PostProcessRT"));
-			PostProcessTextures.Emplace(Texture);
-			GraphBuilder.UseInternalAccessMode(Texture);
-		}
-
-		// The post process input texture will be the separate viewport texture if it exists, or the swap chain.
-		FScreenPassTexture PostProcessInputTexture(RegisterExternalTexture(GraphBuilder, ViewportTextureRHI ? ViewportTextureRHI : SwapChainTextureRHI, TEXT("ViewportTexture")));
-
-		for (int32 PostProcessIndex = 0; PostProcessIndex < Inputs.PostProcessUpdateRequests.Num(); ++PostProcessIndex)
-		{
-			const FSlatePostProcessUpdateRequest& Request = Inputs.PostProcessUpdateRequests[PostProcessIndex];
-			const FScreenPassTexture PostProcessOutputTexture(PostProcessTextures[PostProcessIndex]);
-
-			if (ViewportTextureRHI)
-			{
-				PostProcessInputTexture.ViewRect = FIntRect(FIntPoint::ZeroValue, ViewportTextureRHI->GetSizeXY());
-			}
-			else
-			{
-				PostProcessInputTexture.ViewRect = Inputs.SceneViewRect;
-			}
-
-			if (Request.PostProcessorProxy)
-			{
-				Request.PostProcessorProxy->PostProcess_Renderthread(GraphBuilder, PostProcessInputTexture, PostProcessOutputTexture);
-			}
-			else
-			{
-				AddDrawTexturePass(GraphBuilder, FScreenPassViewInfo(), PostProcessInputTexture, PostProcessOutputTexture);
-			}
-		}
-
-		for (FRDGTexture* Texture : PostProcessTextures)
-		{
-			GraphBuilder.UseExternalAccessMode(Texture, ERHIAccess::SRVMask);
-		}
-
 		const bool bCompositeUIWithSceneHDR = ViewportInfo.bDisplayFormatIsHDR && CompositeUIWithSceneHDR();
 
 		bool bClearElementsTexture = Inputs.bClear || GSlateWireframe;
@@ -1110,7 +1060,6 @@ struct FSlateDrawWindowsCommand : public TConcurrentLinearObject<FSlateDrawWindo
 	bool IsEmpty() { return Windows.IsEmpty() && DeferredUpdates.IsEmpty(); }
 
 	TArray<FSlateDrawWindowPassInputs, FConcurrentLinearArrayAllocator> Windows;
-	TArray<FSlatePostProcessUpdateRequest, FConcurrentLinearArrayAllocator> PostProcessUpdates;
 	TArray<FRenderThreadUpdateContext, FConcurrentLinearArrayAllocator> DeferredUpdates;
 };
 
@@ -1210,7 +1159,6 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		float ViewportScaleUI;
 		ESlatePostRT PostProcessUsedBits;
 		ESlatePostRT PostProcessCustumDrawBits;
-		ESlatePostRT PostProcessSkipUpdateBits;
 		FIntPoint CursorPosition;
 		bool bLockToVsync;
 	};
@@ -1292,7 +1240,6 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				const bool bWindowCanRenderPostProcess       = bAppCanRender && ViewportExtent != FIntPoint::ZeroValue;
 				const ESlatePostRT PostProcessUsedBits       = bWindowCanRenderPostProcess ? ElementBatcher->GetUsedSlatePostBuffers() : ESlatePostRT::None;
 				const ESlatePostRT PostProcessCustomDrawBits = bWindowCanRenderPostProcess ? ElementBatcher->GetResourceUpdatingPostBuffers() : ESlatePostRT::None;
-				const ESlatePostRT PostProcessSkipUpdateBits = bWindowCanRenderPostProcess ? ElementBatcher->GetSkipDefaultUpdatePostBuffers() : ESlatePostRT::None;
 				const bool bLockToVsync                      = IsVSyncRequired(*ElementBatcher);
 
 				ElementBatcher->ResetBatches();
@@ -1309,7 +1256,6 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 					, .ViewportScaleUI           = ViewportScaleUI
 					, .PostProcessUsedBits       = PostProcessUsedBits
 					, .PostProcessCustumDrawBits = PostProcessCustomDrawBits
-					, .PostProcessSkipUpdateBits = PostProcessSkipUpdateBits
 					, .CursorPosition            = FIntPoint(ViewportCursorPosition.X, ViewportCursorPosition.Y)
 					, .bLockToVsync              = bLockToVsync
 				});
@@ -1361,45 +1307,11 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 	TUniquePtr<FSlateDrawWindowsCommand> DrawWindowsCommand = MakeUnique<FSlateDrawWindowsCommand>();
 	DrawWindowsCommand->Windows.Reserve(WindowsToRender.Num());
 	DrawWindowsCommand->DeferredUpdates = MoveTemp(DeferredUpdateContexts);
-	DrawWindowsCommand->PostProcessUpdates.Reserve(WindowsToRender.Num() * FMath::CountBits((int32)PostProcessAnyUsedBits));
 
 	bool bScreenshotProcessed = false;
 
 	for (const FWindowToRender& WindowToRender : WindowsToRender)
 	{
-		const int32 PostProcessUpdatesOffset = DrawWindowsCommand->PostProcessUpdates.Num();
-
-		if (bAppCanRenderPostProcess)
-		{
-			// Process bits that were NOT marked to skip the update.
-			for (ESlatePostRT Bit : MakeFlagsRange(ESlatePostRT::All & WindowToRender.PostProcessUsedBits & ~WindowToRender.PostProcessSkipUpdateBits))
-			{
-				UTextureRenderTarget2D* RenderTarget = RendererSettings->TryGetPostBufferRT(Bit);
-				check(RenderTarget);
-
-				FSlatePostProcessUpdateRequest Request;
-				Request.RenderTarget = Bit;
-				Request.RenderTargetTextureResource = RenderTarget->GetResource();
-
-				if (USlateRHIPostBufferProcessor* PostProcessor = USlateFXSubsystem::GetPostProcessor(Bit))
-				{
-					Request.PostProcessorProxy = PostProcessor->GetRenderThreadProxy();
-				}
-
-				checkf(DrawWindowsCommand->PostProcessUpdates.Num() != DrawWindowsCommand->PostProcessUpdates.Max(), TEXT("This container is about to resize which will result in a dangling memory access"));
-				DrawWindowsCommand->PostProcessUpdates.Add(Request);
-			}
-		}
-
-		TConstArrayView<FSlatePostProcessUpdateRequest> PostProcessUpdatesForWindow;
-
-		const int32 PostProcessUpdateRequestsCount = DrawWindowsCommand->PostProcessUpdates.Num() - PostProcessUpdatesOffset;
-
-		if (PostProcessUpdateRequestsCount != 0)
-		{
-			PostProcessUpdatesForWindow = MakeArrayView(&DrawWindowsCommand->PostProcessUpdates[PostProcessUpdatesOffset], PostProcessUpdateRequestsCount);
-		}
-
 		bScreenshotProcessed |= ScreenshotState.ViewportToCapture == WindowToRender.ViewportInfo;
 
 		if (bAppCanRender)
@@ -1410,7 +1322,6 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				, .WindowElementList         = WindowToRender.WindowElementList
 				, .Window                    = WindowToRender.Window
 				, .ViewportInfo              = WindowToRender.ViewportInfo
-				, .PostProcessUpdateRequests = PostProcessUpdatesForWindow
 				, .CursorPosition            = WindowToRender.CursorPosition
 				, .SceneViewRect             = WindowToRender.ViewportRect
 				, .ViewportScaleUI           = WindowToRender.ViewportScaleUI
