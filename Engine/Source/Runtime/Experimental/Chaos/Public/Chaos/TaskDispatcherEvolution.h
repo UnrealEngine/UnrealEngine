@@ -234,7 +234,7 @@ public:
 		}
 		else if (NumBatchDyn > 0 && IntegrationPendingTasks.Num() != NumBatchDyn)
 		{
-			UE_LOG(LogChaos, Warning, TEXT("No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. IntegrationPendingTasks.Num(): %d !=  NumBatchDyn:  %d"), IntegrationPendingTasks.Num(), NumBatchDyn);
+			UE_LOG(LogChaos, Verbose, TEXT("No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. IntegrationPendingTasks.Num(): %d !=  NumBatchDyn:  %d"), IntegrationPendingTasks.Num(), NumBatchDyn);
 			CurrentPendingTasks.Append(IntegrationPendingTasks);
 		}
 		int32 NumBatchKin = InternalAccelerationQueue.PendingDataArrays.Num() - InternalAccelerationQueue.KinematicBatchStartIndex;
@@ -276,7 +276,7 @@ public:
 		}
 		else if (NumBatchKin > 0 && InternalAccelerationQueue.KinematicBatchStartIndex > 0 && KinematicPendingTasks.Num() != NumBatchKin)
 		{
-			UE_LOG(LogChaos, Warning, TEXT("No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. KinematicPendingTasks.Num(): %d !=  NumBatchKin:  %d"), KinematicPendingTasks.Num(), NumBatchKin);
+			UE_LOG(LogChaos, Verbose, TEXT("No pruning happened in the Spatial Acceleration structure, a slight perfromance hit could occured. KinematicPendingTasks.Num(): %d !=  NumBatchKin:  %d"), KinematicPendingTasks.Num(), NumBatchKin);
 			CurrentPendingTasks.Append(KinematicPendingTasks);
 		}
 		UE::Tasks::Wait(CurrentPendingTasks);
