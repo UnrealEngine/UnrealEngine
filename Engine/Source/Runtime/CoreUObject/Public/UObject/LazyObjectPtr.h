@@ -26,8 +26,6 @@ class UObject;
 template <typename T> struct TIsPODType;
 template <typename T> struct TIsWeakPointerType;
 
-#define MAX_PIE_INSTANCES 10
-
 /**
  * Wrapper structure for a GUID that uniquely identifies registered UObjects.
  * The actual GUID is stored in an object annotation that is updated when a new reference is made.
