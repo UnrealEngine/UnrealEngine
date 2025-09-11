@@ -97,6 +97,11 @@ enum class EPropertyLocalizationGathererResultFlags : uint8
 	 * The call resulted in text with an invalid package localization ID being added to the array.
 	 */
 	HasTextWithInvalidPackageLocalizationID = 1<<2,
+	
+	/**
+	* The call resulted in text initialized from a string being detected. The text is NOT added to the array.
+	*/
+	HasTextInitializedFromString = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EPropertyLocalizationGathererResultFlags);
 
