@@ -5,31 +5,28 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 #include "IDetailKeyframeHandler.h"
+#include "EditMode/ControlRigEditModeUtil.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Editor/SRigSpacePickerWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-class SConstraintsEditionWidget;
-class FControlRigEditMode;
+
 class IDetailsView;
 class ISequencer;
-class SControlPicker;
-class SExpandableArea;
 class SRigHierarchyTreeView;
-class UControlRig;
-class URigHierarchy;
-class FToolBarBuilder;
-class FEditorModeTools;
-class FControlRigEditModeToolkit;
+namespace UE::ControlRigEditor { class FRigSelectionViewModel; }
 
+/** Shows UI for adding override assets to control rig when the ControlRig.Overrides cvar is enabled. */
 class SControlRigEditModeTools : public SCompoundWidget, public IDetailKeyframeHandler
 {
 public:
 	SLATE_BEGIN_ARGS(SControlRigEditModeTools) {}
 	SLATE_END_ARGS();
 
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, const TSharedRef<UE::ControlRigEditor::FRigSelectionViewModel>& InRigViewModel);
+	
+	virtual ~SControlRigEditModeTools() override;
 	void Cleanup();
 
 	/** Set the objects to be displayed in the details panel */
@@ -37,9 +34,6 @@ public:
 
 	/** Set the sequencer we are bound to */
 	void SetSequencer(TWeakPtr<ISequencer> InSequencer);
-
-	/** Set The Control Rig we are using */
-	void SetControlRigs(const TArrayView<TWeakObjectPtr<UControlRig>>& InControlRigs);
 	
 	// IDetailKeyframeHandler interface
 	virtual bool IsPropertyKeyable(const UClass* InObjectClass, const class IPropertyHandle& PropertyHandle) const override;
@@ -49,12 +43,12 @@ public:
 
 private:
 
+	/** Knows about the control rigs that are selected. */
+	TSharedPtr<UE::ControlRigEditor::FRigSelectionViewModel> RigViewModel;
+
 	/** Sequencer we are currently bound to */
 	TWeakPtr<ISequencer> WeakSequencer;
 	TSharedPtr<IDetailsView> SettingsDetailsView;
-	
-	/** Storage for control rigs */
-	TArray<TWeakObjectPtr<UControlRig>> ControlRigs;
 
 	TSharedPtr<IDetailsView> OverridesDetailsView;
 
