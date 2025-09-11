@@ -15,8 +15,8 @@ class FStructRangeLoadIterator;
 
 struct FMemcpyLoadPlan
 {
-	uint32					Size;
-	uint32					Offset;
+	uint32								Size = 0;
+	uint32								Offset = 0;
 };
 
 struct FSchemaLoadHandle

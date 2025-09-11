@@ -801,11 +801,20 @@ private:
 		{
 			if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.Id))
 			{
-				return FLoadStructPlan(*Custom);
+				FMemcpyLoadPlan Memcpy;
+				Custom->PlanCustom(Memcpy);
+				return Memcpy.Size ? FLoadStructPlan(Memcpy) : FLoadStructPlan(*Custom);
 			}
 		}
 		else if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.Id, /* out */ LoweredInners))
 		{
+			FMemcpyLoadPlan Memcpy;
+			Custom->PlanCustom(Memcpy);
+			if (Memcpy.Size)
+			{
+				return FLoadStructPlan(Memcpy);
+			}
+
 			TArray<FInnerStruct, TInlineAllocator<8>> TmpSubset;
 			TConstArrayView<FInnerStruct> LoweredMembers = GetLoweredMembers(LoweredInners, From.GetMemberNames(), /* out */ TmpSubset);
 

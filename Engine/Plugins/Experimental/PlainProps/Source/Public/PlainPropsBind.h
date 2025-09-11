@@ -268,7 +268,7 @@ struct ICustomBinding
 	virtual void	LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const = 0;
 	virtual bool	DiffCustom(const void* StructA, const void* StructB, const FBindContext& Ctx) const = 0;
 
-	// Overload if struct should load via a single memcpy call instead of LoadCustom
+	// Overload to load via a single memcpy call instead of LoadCustom, Out.Offset is 0 by default
 	virtual void	PlanCustom(FMemcpyLoadPlan& Out) const {}
 
 	// Overload to track the first diffing member, see FDiffPath
