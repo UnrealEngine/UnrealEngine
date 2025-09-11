@@ -453,9 +453,6 @@ extern "C"
 {
 #endif
 
-	// for security against attackers, seed the library with a random number, at least time() but stronger is better
-	extern void stbds_rand_seed(size_t seed);
-
 	// these are the hash functions used internally if you want to test them or use them for other purposes
 	extern size_t stbds_hash_bytes(void* p, size_t len, size_t seed);
 	extern size_t stbds_hash_string(char* str, size_t seed);

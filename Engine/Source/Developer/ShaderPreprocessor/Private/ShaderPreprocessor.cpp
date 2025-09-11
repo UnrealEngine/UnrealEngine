@@ -113,6 +113,19 @@ extern "C"
 		}
 		return nullptr;
 	}
+
+	size_t StbLcgNext()
+	{
+		// thread local linear congruential generator
+		static thread_local uint64 Current = 0x31415926;
+		static const uint64 A = 0x27BB2EE687B0B0FDULL;
+		static const uint64 B = 0xB504F32DULL;
+		
+		size_t Next = Current;
+		Current = Current * A + B;
+
+		return (size_t)Next;
+	}
 }
 
 struct FStbLoadedInclude
