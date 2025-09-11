@@ -61,6 +61,7 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(int32 InComponentIndex, F
 	: Super(InComponentIndex, InType)
 	, LocalBounds(ForceInit)
 	, WorldBounds(ForceInit)
+	, Lock(MakeUnique<FRWLock>())
 {
 }
 
@@ -93,6 +94,7 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveCo
 	, bPSOPrecacheRequired(false)
 	, PSOPrecacheRequestPriority(EPSOPrecachePriority::Medium)
 #endif
+	, Lock(MakeUnique<FRWLock>())
 {
 }
 
@@ -344,7 +346,7 @@ FPrimitiveSceneDesc FFastGeoPrimitiveComponent::BuildSceneDesc()
 
 void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Context)
 {
-	FWriteScopeLock WriteLock(Lock.Get());
+	FWriteScopeLock WriteLock(*Lock.Get());
 	ProxyState = EProxyCreationState::Creating;
 	bRenderStateDirty = false;
 
@@ -407,7 +409,7 @@ void FFastGeoPrimitiveComponent::FFastGeoDestroyRenderStateContext::DestroyProxy
 
 void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateContext* Context)
 {
-	FWriteScopeLock WriteLock(Lock.Get());
+	FWriteScopeLock WriteLock(*Lock.Get());
 	if (GetSceneProxy())
 	{
 		check(ProxyState == EProxyCreationState::Created);
