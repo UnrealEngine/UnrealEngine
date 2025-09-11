@@ -20,6 +20,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "SFlattenHeightEyeDropperButton.h"
 #include "LandscapeEdModeTools.h"
+#include "LandscapeSplineSelection.h"
 
 #define LOCTEXT_NAMESPACE "LandscapeEditor.Tools"
 
@@ -479,7 +480,8 @@ FReply FLandscapeEditorDetailCustomization_MiscTools::OnSelectAllControlPointsBu
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
 	{
-		LandscapeEdMode->SelectAllSplineControlPoints();
+		// Clears current selection before selecting all control points
+		LandscapeEdMode->SelectAllSplineControlPoints(ESplineNavigationFlags::None);
 	}
 
 	return FReply::Handled();
@@ -490,7 +492,8 @@ FReply FLandscapeEditorDetailCustomization_MiscTools::OnSelectAllSegmentsButtonC
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
 	{
-		LandscapeEdMode->SelectAllSplineSegments();
+		// Clears current selection before selecting all segments
+		LandscapeEdMode->SelectAllSplineSegments(ESplineNavigationFlags::None);
 	}
 
 	return FReply::Handled();

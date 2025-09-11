@@ -2255,25 +2255,37 @@ void FEdModeLandscape::GetSelectedSplineOwners(TSet<AActor*>& SelectedSplineOwne
 	}
 }
 
-void FEdModeLandscape::SelectAllSplineControlPoints()
+void FEdModeLandscape::SelectAllSplineControlPoints(ESplineNavigationFlags Flags)
 {
+	check(EnumOnlyContainsFlags(Flags, ESplineNavigationFlags::AddToSelection));
+
 	FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectAllPoints", "Select All Landscape Spline Points"));
 
 	ULandscapeInfo* CurrentLandscapeInfo = CurrentToolTarget.LandscapeInfo.Get();
 	if (SplinesTool && CurrentLandscapeInfo)
 	{
+		if (!EnumHasAllFlags(Flags, ESplineNavigationFlags::AddToSelection))
+		{
+			SplinesTool->SplineSelection->ClearSelection();
+		}
 		SplinesTool->SplineSelection->SelectAllControlPoints(*CurrentLandscapeInfo);
 		SplinesTool->SplineSelection->UpdatePropertiesWindows();
 	}
 }
 
-void FEdModeLandscape::SelectAllSplineSegments()
+void FEdModeLandscape::SelectAllSplineSegments(ESplineNavigationFlags Flags)
 {
+	check(EnumOnlyContainsFlags(Flags, ESplineNavigationFlags::AddToSelection));
+
 	FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectAllSegments", "Select All Landscape Spline Segments"));
 
 	ULandscapeInfo* CurrentLandscapeInfo = CurrentToolTarget.LandscapeInfo.Get();
 	if (SplinesTool && CurrentLandscapeInfo)
 	{
+		if (!EnumHasAllFlags(Flags, ESplineNavigationFlags::AddToSelection))
+		{
+			SplinesTool->SplineSelection->ClearSelection();
+		}
 		SplinesTool->SplineSelection->SelectAllSplineSegments(*CurrentLandscapeInfo);
 		SplinesTool->SplineSelection->UpdatePropertiesWindows();
 	}
