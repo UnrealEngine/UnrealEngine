@@ -180,7 +180,7 @@ TSharedRef<SWidget> FVariantManagerVariantSetNode::GetThumbnailWidget()
 	// Use default thumbnail graphic for Variants as a fallback
 	if (!ThumbnailWidget.IsValid())
 	{
-		ThumbnailPool = MakeShared<FAssetThumbnailPool>(1, false);
+		ThumbnailPool = MakeShared<FAssetThumbnailPool>(1);
 
 		TSharedRef<FAssetThumbnail> AssetThumbnail = MakeShared<FAssetThumbnail>(&VariantSet, VARIANT_MANAGER_THUMBNAIL_SIZE, VARIANT_MANAGER_THUMBNAIL_SIZE, ThumbnailPool);
 		ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget();

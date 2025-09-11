@@ -227,11 +227,17 @@ public:
 	 * Constructor 
 	 *
 	 * @param InNumInPool						The number of thumbnails allowed in the pool
-	 * @param InAreRealTimeThumbnailsAllowed	Attribute that determines if thumbnails should be rendered in real-time
 	 * @param InMaxFrameTimeAllowance			The maximum number of seconds per tick to spend rendering thumbnails
 	 * @param InMaxRealTimeThumbnailsPerFrame	The maximum number of real-time thumbnails to render per tick
 	 */
-	UNREALED_API FAssetThumbnailPool( uint32 InNumInPool, double InMaxFrameTimeAllowance = 0.005, uint32 InMaxRealTimeThumbnailsPerFrame = 3 );
+	UNREALED_API explicit FAssetThumbnailPool( uint32 InNumInPool, double InMaxFrameTimeAllowance = 0.005, uint32 InMaxRealTimeThumbnailsPerFrame = 3 );
+	/**
+	 * If you receive a compilation error pointing you here, this is due to a parameter that was removed in 5.5, but was not fully deprecated.
+	 * In the case your call-site was using the removed parameter @param InAreRealTimeThumbnailsAllowed	Attribute that determines if thumbnails should be rendered in real-time
+	 * an implicit cast could occur which would result in unexpected thumbnail pool behavior by setting the tick to implicit cast of a boolean parameter
+	 */
+	template <class T> UE_DEPRECATED(5.7, "If your function is using a bool as parameter 2, consider removing it and see comments in header file.")
+	FAssetThumbnailPool( uint32 InNumInPool, T InMaxFrameTimeAllowance, uint32 InMaxRealTimeThumbnailsPerFrame = 3 ) = delete;
 
 	/** Destructor to free all remaining resources */
 	UNREALED_API ~FAssetThumbnailPool();

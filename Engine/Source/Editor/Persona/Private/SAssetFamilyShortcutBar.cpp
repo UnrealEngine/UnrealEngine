@@ -540,7 +540,7 @@ void SAssetFamilyShortcutBar::Construct(const FArguments& InArgs, const TSharedR
 	WeakHostingApp = InHostingApp;
 	AssetFamily = InAssetFamily;
 
-	ThumbnailPool = MakeShareable(new FAssetThumbnailPool(16, false));
+	ThumbnailPool = MakeShareable(new FAssetThumbnailPool(16));
 
 	InAssetFamily->GetOnAssetFamilyChanged().AddSP(this, &SAssetFamilyShortcutBar::OnAssetFamilyChanged);
 
