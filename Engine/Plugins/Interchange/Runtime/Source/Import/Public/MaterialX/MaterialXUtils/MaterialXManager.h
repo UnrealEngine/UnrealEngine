@@ -66,6 +66,8 @@ public:
 	
 	INTERCHANGEIMPORT_API bool IsSubstrateEnabled() const;
 
+	INTERCHANGEIMPORT_API bool IsSubstrateAdaptiveGBufferEnabled() const;
+
 	/** Return true if the node category should be filtered out during the flattening of the subgraphs*/
 	INTERCHANGEIMPORT_API bool FilterNodeGraph(MaterialX::NodePtr Node) const;
 
@@ -169,6 +171,8 @@ private:
 	std::unordered_map<std::string, std::vector<std::string>> NodeInputsToRemove;
 
 	bool bIsSubstrateEnabled;
+
+	bool bIsSubstrateAdaptiveGBufferEnabled;
 
 	friend bool UE::Interchange::MaterialX::AreMaterialFunctionPackagesLoaded();
 };
