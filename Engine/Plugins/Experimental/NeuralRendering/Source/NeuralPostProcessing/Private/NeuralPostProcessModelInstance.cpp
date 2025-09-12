@@ -26,6 +26,14 @@ TSharedPtr<UE::NNE::IModelInstanceRDG> CreateNNEModelInstance(UNNEModelData* NNE
 #endif
 		return nullptr;
 	}
+	
+	if (RuntimeRDG->CanCreateModelRDG(NNEModelData) != INNERuntimeRDG::ECanCreateModelRDGStatus::Ok)
+	{
+#if WITH_EDITOR
+		UE_LOG(LogNeuralPostProcessing, Error, TEXT("Cannot create model RDG for Model = %s, Runtime = %s"), *NNEModelData->GetName(), *RuntimeName);
+#endif
+		return nullptr;
+	}
 
 	TSharedPtr<UE::NNE::IModelRDG> ModelRDG = RuntimeRDG->CreateModelRDG(NNEModelData);
 	if (!ModelRDG.IsValid())
