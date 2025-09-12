@@ -76,6 +76,8 @@ private:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsCustomRenderPass, BlueprintSetter = SetCustomRenderPass, Category = "", meta = (AllowPrivateAccess = true))
 	bool bCustomRenderPass;
+
+	friend class FCompositeLayerSceneCaptureCustomization;
 };
 
 #undef UE_API
