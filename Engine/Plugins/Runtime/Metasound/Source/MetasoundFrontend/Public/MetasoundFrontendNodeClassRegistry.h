@@ -113,6 +113,8 @@ namespace Metasound::Frontend
 #else
 		UE_API virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const;
 #endif
+		/** Return whether this entry's node configuration is compatible with the given node configuration. */
+		virtual bool IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const = 0;
 
 #if WITH_EDITORONLY_DATA
 		/** Name of the plugin registering this node. */
@@ -361,7 +363,10 @@ namespace Metasound::Frontend
 
 		virtual bool FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass) const = 0;
 
-		/** Return the node extension associated with the node. If there is no extension assoicated with the node, the returned TInstancedStruct will be invalid. */
+		/** Returns true if the provided node configuration is compatible (same derived class) with the registered configuration for the node represented by the registry key. */
+		virtual bool IsCompatibleNodeConfiguration(const FNodeClassRegistryKey& InKey, TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const = 0;
+
+		/** Return the node extension associated with the node. If there is no extension associated with the node, the returned TInstancedStruct will be invalid. */
 		virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration(const FNodeClassRegistryKey& InKey) const = 0;
 
 		virtual bool FindImplementedInterfacesFromRegistered(const FNodeClassRegistryKey& InKey, TSet<FMetasoundFrontendVersion>& OutInterfaceVersions) const = 0;

@@ -51,6 +51,7 @@ namespace Metasound::Frontend
 			UE_API virtual FVertexInterface GetDefaultVertexInterface() const override;
 
 			UE_API virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override;
+			UE_API virtual bool IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const override;
 
 #if WITH_EDITORONLY_DATA
 			UE_API virtual FName GetPluginName() const override;
@@ -118,6 +119,10 @@ namespace Metasound::Frontend
 				return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<ConfigurationType>();
 			}
 
+			virtual bool IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const override 
+			{
+				return InNodeConfiguration.GetScriptStruct() == ConfigurationType::StaticStruct();
+			}
 		};
 
 		// A partial template specialization for scenario where no node extension is provided

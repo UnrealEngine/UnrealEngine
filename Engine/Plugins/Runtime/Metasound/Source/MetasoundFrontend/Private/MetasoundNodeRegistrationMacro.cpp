@@ -51,6 +51,11 @@ namespace Metasound::Frontend
 			return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
 		}
 
+		bool FNodeRegistryEntryBase::IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const
+		{
+			return false;
+		}
+
 		TSharedRef<const FNodeClassMetadata> FNodeRegistryEntryBase::GetNodeClassMetadata() const
 		{
 			return ClassMetadata;

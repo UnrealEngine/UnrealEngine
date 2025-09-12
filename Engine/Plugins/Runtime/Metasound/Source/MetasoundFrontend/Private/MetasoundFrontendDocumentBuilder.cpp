@@ -6624,8 +6624,22 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeConfiguration(const FGuid& InNode
 	if (const int32* NodeIndex = NodeCache.FindNodeIndex(InNodeID))
 	{
 		FMetasoundFrontendNode& Node = Graph.Nodes[*NodeIndex];
-		Node.Configuration = MoveTemp(InNodeConfiguration);
-		return UpdateNodeInterfaceFromConfiguration(InNodeID, InPageID);
+		// Node config derived type must match
+		if (const FMetasoundFrontendClass* Class = FindDependency(Node.ClassID))
+		{
+			const FNodeClassRegistryKey NodeClassKey(Class->Metadata);
+			if (!INodeClassRegistry::Get()->IsCompatibleNodeConfiguration(NodeClassKey, InNodeConfiguration))
+			{
+#if !NO_LOGGING
+				TInstancedStruct<FMetaSoundFrontendNodeConfiguration> RegisteredConfiguration = CreateFrontendNodeConfiguration(Class->Metadata);
+				UE_LOG(LogMetaSound, Warning, TEXT("Cannot set node configuration to type %s, expected registered type %s"), *GetNameSafe(InNodeConfiguration.GetScriptStruct()), *GetNameSafe(RegisteredConfiguration.GetScriptStruct()));
+#endif // !NO_LOGGING
+				return false;
+			}
+
+			Node.Configuration = MoveTemp(InNodeConfiguration);
+			return UpdateNodeInterfaceFromConfiguration(InNodeID, InPageID);
+		}
 	}
 	return false;
 }

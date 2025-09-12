@@ -144,6 +144,11 @@ namespace Metasound
 					// By default, data type related nodes do not offer any extensions. 
 					return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
 				}
+				
+				virtual bool IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const override
+				{
+					return false;
+				}
 
 			protected:
 				void UpdateNodeClassInfo(const FMetasoundFrontendClass& InClass)
