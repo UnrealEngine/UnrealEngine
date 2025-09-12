@@ -540,6 +540,7 @@ bool FStateTreeCompiler::Compile(TNotNull<UStateTree*> InStateTree)
 	StateTree->DefaultInstanceData.Init(*StateTree, InstanceStructs, FStateTreeInstanceData::FAddArgs{ .bDuplicateWrappedObject = false });
 	StateTree->SharedInstanceData.Init(*StateTree, SharedInstanceStructs, FStateTreeInstanceData::FAddArgs{ .bDuplicateWrappedObject = false });
 	StateTree->DefaultEvaluationScopeInstanceData.Init(StateTree, EvaluationScopeStructs, UE::StateTree::InstanceData::FInstanceContainer::FAddArgs{ .bDuplicateWrappedObject = false });
+	StateTree->DefaultExecutionRuntimeData.Init(StateTree, ExecutionRuntimeStructs, UE::StateTree::InstanceData::FInstanceContainer::FAddArgs{ .bDuplicateWrappedObject = false });
 
 	// Store the new compiled dispatchers.
 	EditorData->CompiledDispatchers = BindingsCompiler.GetCompiledDelegateDispatchers();
@@ -785,7 +786,7 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 		return false;
 	}
 	StateTree->States[StateIdx].ChildrenEnd = uint16(ChildrenEnd); // Not using CompactState here because the array may have changed.
-	
+
 	// create sub frame info
 	if (!Parent.IsValid())
 	{
@@ -1894,7 +1895,7 @@ FInstancedStruct* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTre
 	return CreateNode(State, EditorNode, InstanceDesc, DataHandle, SharedInstanceStructs);
 }
 
-TOptional<FStateTreeDataView> FStateTreeCompiler::CreateNodeInstanceData(const FStateTreeEditorNode& EditorNode, FStateTreeNodeBase& Node, FStateTreeBindableStructDesc& InstanceDesc, const FStateTreeDataHandle DataHandle, TArray<FInstancedStruct>& InstancedStructContainer)
+TOptional<FStateTreeDataView> FStateTreeCompiler::CreateNodeInstanceData(const FStateTreeEditorNode& EditorNode, FStateTreeNodeBase& Node, FStateTreeBindableStructDesc& StructDesc, const FStateTreeDataHandle DataHandle, TArray<FInstancedStruct>& InstancedStructContainer)
 {
 	FStateTreeDataView InstanceDataView;
 
@@ -1903,47 +1904,120 @@ TOptional<FStateTreeDataView> FStateTreeCompiler::CreateNodeInstanceData(const F
 
 	if (EditorNode.Instance.IsValid())
 	{
-		// Struct Instance
-		const int32 InstanceIndex = InstancedStructContainer.Add(EditorNode.Instance);
-		InstantiateStructSubobjects(InstancedStructContainer[InstanceIndex]);
-
-		// Create binding source struct descriptor.
-		InstanceDesc.Struct = EditorNode.Instance.GetScriptStruct();
-
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
+		if (ensure(EditorNode.Instance.GetScriptStruct() == Node.GetInstanceDataType()))
 		{
-			Validation.Log(Log, TEXT("InstanceIndex"), InstanceDesc);
+			// Struct Instance
+			const int32 InstanceIndex = InstancedStructContainer.Add(EditorNode.Instance);
+			InstantiateStructSubobjects(InstancedStructContainer[InstanceIndex]);
+
+			// Create binding source struct descriptor.
+			StructDesc.Struct = EditorNode.Instance.GetScriptStruct();
+
+			if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
+			{
+				Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
+				return {};
+			}
+			Node.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
+			Node.InstanceDataHandle = DataHandle;
+			InstanceDataView = FStateTreeDataView(InstancedStructContainer[InstanceIndex]);
+		}
+		else
+		{
+			Log.Reportf(EMessageSeverity::Error, StructDesc, TEXT("The instance data type does not match."));
 			return {};
 		}
-		Node.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Node.InstanceDataHandle = DataHandle;
-		InstanceDataView = FStateTreeDataView(InstancedStructContainer[InstanceIndex]);
 	}
-	else
+	else if (EditorNode.InstanceObject != nullptr)
 	{
-		// Object Instance
-		check(EditorNode.InstanceObject != nullptr);
-		UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, InstanceDesc, EditorNode.ID, EditorNode.InstanceObject, StateTree);
-
-		FInstancedStruct Wrapper;
-		Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
-		const int32 InstanceIndex = InstancedStructContainer.Add(MoveTemp(Wrapper));
-
-		// Create binding source struct descriptor.
-		InstanceDesc.Struct = Instance->GetClass();
-
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
+		if (ensure(EditorNode.InstanceObject->GetClass() == Node.GetInstanceDataType()))
 		{
-			Validation.Log(Log, TEXT("InstanceIndex"), InstanceDesc);
+			UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, EditorNode.ID, EditorNode.InstanceObject, StateTree);
+
+			FInstancedStruct Wrapper;
+			Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
+			const int32 InstanceIndex = InstancedStructContainer.Add(MoveTemp(Wrapper));
+
+			// Create binding source struct descriptor.
+			StructDesc.Struct = Instance->GetClass();
+
+			if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
+			{
+				Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
+				return {};
+			}
+			Node.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
+			Node.InstanceDataHandle = DataHandle.ToObjectSource();
+			InstanceDataView = FStateTreeDataView(Instance);
+		}
+		else
+		{
+			Log.Reportf(EMessageSeverity::Error, StructDesc, TEXT("The instance data type does not match."));
 			return {};
 		}
-		Node.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Node.InstanceDataHandle = DataHandle.ToObjectSource();
-		InstanceDataView = FStateTreeDataView(Instance);
+	}
+	else if (Node.GetInstanceDataType() != nullptr)
+	{
+		Log.Reportf(EMessageSeverity::Error, StructDesc, TEXT("The instance data is missing."));
+		return {};
 	}
 
-	InstanceDesc.DataHandle = Node.InstanceDataHandle;
-	
+	StructDesc.DataHandle = Node.InstanceDataHandle;
+
+	if (EditorNode.ExecutionRuntimeData.IsValid() || EditorNode.ExecutionRuntimeDataObject != nullptr)
+	{
+		if (EditorNode.ExecutionRuntimeData.IsValid())
+		{
+			if (ensure(EditorNode.ExecutionRuntimeData.GetScriptStruct() == Node.GetExecutionRuntimeDataType()))
+			{
+				// Struct Instance
+				const int32 InstanceIndex = ExecutionRuntimeStructs.Add(EditorNode.ExecutionRuntimeData);
+				InstantiateStructSubobjects(ExecutionRuntimeStructs[InstanceIndex]);
+
+				if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
+				{
+					Validation.Log(Log, TEXT("ExecutionRuntime Index"), StructDesc);
+					return {};
+				}
+				Node.ExecutionRuntimeTemplateIndex = FStateTreeIndex16(InstanceIndex);
+			}
+			else
+			{
+				Log.Reportf(EMessageSeverity::Error, StructDesc, TEXT("The execution runtime data type does not match."));
+				return {};
+			}
+		}
+		else if (EditorNode.ExecutionRuntimeDataObject != nullptr)
+		{
+			if (ensure(EditorNode.ExecutionRuntimeDataObject->GetClass() == Node.GetExecutionRuntimeDataType()))
+			{
+				// Object Instance
+				UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, EditorNode.ID, EditorNode.ExecutionRuntimeDataObject, StateTree);
+
+				FInstancedStruct Wrapper;
+				Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
+				const int32 InstanceIndex = ExecutionRuntimeStructs.Add(MoveTemp(Wrapper));
+
+				if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
+				{
+					Validation.Log(Log, TEXT("ExecutionRuntime Index"), StructDesc);
+					return {};
+				}
+				Node.ExecutionRuntimeTemplateIndex = FStateTreeIndex16(InstanceIndex);
+			}
+			else
+			{
+				Log.Reportf(EMessageSeverity::Error, StructDesc, TEXT("The execution runtime data type does not match."));
+				return {};
+			}
+		}
+	}
+	else if (Node.GetExecutionRuntimeDataType() != nullptr)
+	{
+		Log.Reportf(EMessageSeverity::Error, StructDesc, TEXT("The execution runtime data is missing."));
+		return {};
+	}
+
 	return TOptional<FStateTreeDataView>(InstanceDataView);
 }
 

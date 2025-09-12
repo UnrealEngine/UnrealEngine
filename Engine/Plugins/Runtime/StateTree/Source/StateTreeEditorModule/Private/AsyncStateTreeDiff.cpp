@@ -42,8 +42,10 @@ static bool AreObjectsEqual(const UObject* ObjectA, const UObject* ObjectB)
 static bool AreNodesEqual(const FStateTreeEditorNode& NodeA, const FStateTreeEditorNode& NodeB)
 {
 	return AreObjectsEqual(NodeA.InstanceObject.Get(), NodeB.InstanceObject.Get())
+		&& AreObjectsEqual(NodeA.ExecutionRuntimeDataObject.Get(), NodeB.ExecutionRuntimeDataObject.Get())
 		&& NodeA.Node.Identical(&NodeB.Node, PPF_DeepComparison | PPF_ForDiff)
 		&& NodeA.Instance.Identical(&NodeB.Instance, PPF_DeepComparison | PPF_ForDiff)
+		&& NodeA.ExecutionRuntimeData.Identical(&NodeB.ExecutionRuntimeData, PPF_DeepComparison | PPF_ForDiff)
 		&& NodeA.ExpressionIndent == NodeB.ExpressionIndent
 		&& NodeA.ExpressionOperand == NodeB.ExpressionOperand;
 }

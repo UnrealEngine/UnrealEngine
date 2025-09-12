@@ -365,6 +365,8 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 	NodeProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Node));
 	InstanceProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Instance));
 	InstanceObjectProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, InstanceObject));
+	ExecutionRuntimeDataProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeData));
+	ExecutionRuntimeDataObjectProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeDataObject));
 	IDProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ID));
 
 	IndentProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExpressionIndent));
@@ -372,6 +374,9 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 
 	check(NodeProperty.IsValid());
 	check(InstanceProperty.IsValid());
+	check(InstanceObjectProperty.IsValid());
+	check(ExecutionRuntimeDataProperty.IsValid());
+	check(ExecutionRuntimeDataObjectProperty.IsValid());
 	check(IDProperty.IsValid());
 	check(IndentProperty.IsValid());
 	check(OperandProperty.IsValid());
@@ -1121,6 +1126,50 @@ void FStateTreeEditorNodeDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 	}
 	
 	UStateTreeEditorData* EditorDataPtr = EditorData.Get();
+	auto AddObjectInstance = [this, &StructBuilder, EditorNodePtr, EditorDataPtr](TSharedPtr<IPropertyHandle> ValueProperty)
+		{
+			if (ValueProperty.IsValid())
+			{
+				uint32 NumChildren = 0;
+				ValueProperty->GetNumChildren(NumChildren);
+
+				// Find visible child properties and sort them so in order: Context, Input, Param, Output.
+				struct FSortedChild
+				{
+					TSharedPtr<IPropertyHandle> PropertyHandle;
+					EStateTreePropertyUsage Usage = EStateTreePropertyUsage::Invalid;
+				};
+
+				TArray<FSortedChild> SortedChildren;
+				for (uint32 Index = 0; Index < NumChildren; Index++)
+				{
+					if (TSharedPtr<IPropertyHandle> ChildHandle = ValueProperty->GetChildHandle(Index); ChildHandle.IsValid())
+					{
+						FSortedChild Child;
+						Child.PropertyHandle = ChildHandle;
+						Child.Usage = UE::StateTree::GetUsageFromMetaData(Child.PropertyHandle->GetProperty());
+
+						// If the property is set to one of these usages, display it even if it is not edit on instance.
+						// It is a common mistake to forget to set the "eye" on these properties it and wonder why it does not show up.
+						const bool bShouldShowByUsage = Child.Usage == EStateTreePropertyUsage::Input || Child.Usage == EStateTreePropertyUsage::Output || Child.Usage == EStateTreePropertyUsage::Context;
+        				const bool bIsEditable = !Child.PropertyHandle->GetProperty()->HasAllPropertyFlags(CPF_DisableEditOnInstance);
+
+						if (bShouldShowByUsage || bIsEditable)
+						{
+							SortedChildren.Add(Child);
+						}
+					}
+				}
+
+				SortedChildren.StableSort([](const FSortedChild& LHS, const FSortedChild& RHS) { return LHS.Usage < RHS.Usage; });
+
+				for (FSortedChild& Child : SortedChildren)
+				{
+					IDetailPropertyRow& ChildRow = StructBuilder.AddProperty(Child.PropertyHandle.ToSharedRef());
+					UE::StateTreeEditor::Internal::ModifyRow(ChildRow, EditorNodePtr->ID, EditorDataPtr);
+				}
+			}
+		};
 
 	// Node
 	TSharedRef<FBindableNodeInstanceDetails> NodeDetails = MakeShareable(new FBindableNodeInstanceDetails(NodeProperty, EditorNodePtr->GetNodeID(), EditorDataPtr));
@@ -1133,47 +1182,17 @@ void FStateTreeEditorNodeDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 	// InstanceObject
 	// Get the actual UObject from the pointer.
 	TSharedPtr<IPropertyHandle> InstanceObjectValueProperty = GetInstancedObjectValueHandle(InstanceObjectProperty);
-	if (InstanceObjectValueProperty.IsValid())
-	{
-		uint32 NumChildren = 0;
-		InstanceObjectValueProperty->GetNumChildren(NumChildren);
+	AddObjectInstance(InstanceObjectValueProperty);
 
-		// Find visible child properties and sort them so in order: Context, Input, Param, Output.
-		struct FSortedChild
-		{
-			TSharedPtr<IPropertyHandle> PropertyHandle;
-			EStateTreePropertyUsage Usage = EStateTreePropertyUsage::Invalid;
-		};
+	// ExecutionRuntime Instance
+	TSharedRef<FBindableNodeInstanceDetails> ExecutionRuntimeDataDetails = MakeShareable(new FBindableNodeInstanceDetails(ExecutionRuntimeDataProperty, EditorNodePtr->ID, EditorDataPtr));
+	ExecutionRuntimeDataProperty->SetInstanceMetaData(UE::PropertyBinding::MetaDataNoBindingName, TEXT("true"));
+	StructBuilder.AddCustomBuilder(ExecutionRuntimeDataDetails);
 
-		TArray<FSortedChild> SortedChildren;
-		for (uint32 Index = 0; Index < NumChildren; Index++)
-		{
-			if (TSharedPtr<IPropertyHandle> ChildHandle = InstanceObjectValueProperty->GetChildHandle(Index); ChildHandle.IsValid())
-			{
-				FSortedChild Child;
-				Child.PropertyHandle = ChildHandle;
-				Child.Usage = UE::StateTree::GetUsageFromMetaData(Child.PropertyHandle->GetProperty());
-
-				// If the property is set to one of these usages, display it even if it is not edit on instance.
-				// It is a common mistake to forget to set the "eye" on these properties it and wonder why it does not show up.
-				const bool bShouldShowByUsage = Child.Usage == EStateTreePropertyUsage::Input || Child.Usage == EStateTreePropertyUsage::Output || Child.Usage == EStateTreePropertyUsage::Context;
-        		const bool bIsEditable = !Child.PropertyHandle->GetProperty()->HasAllPropertyFlags(CPF_DisableEditOnInstance);
-
-				if (bShouldShowByUsage || bIsEditable)
-				{
-					SortedChildren.Add(Child);
-				}
-			}
-		}
-
-		SortedChildren.StableSort([](const FSortedChild& LHS, const FSortedChild& RHS) { return LHS.Usage < RHS.Usage; });
-
-		for (FSortedChild& Child : SortedChildren)
-		{
-			IDetailPropertyRow& ChildRow = StructBuilder.AddProperty(Child.PropertyHandle.ToSharedRef());
-			UE::StateTreeEditor::Internal::ModifyRow(ChildRow, EditorNodePtr->ID, EditorDataPtr);
-		}
-	}
+	// ExecutionRuntime Instance Object
+	TSharedPtr<IPropertyHandle> ExecutionRuntimeDataObjectValueProperty = GetInstancedObjectValueHandle(ExecutionRuntimeDataObjectProperty);
+	ExecutionRuntimeDataObjectProperty->SetInstanceMetaData(UE::PropertyBinding::MetaDataNoBindingName, TEXT("true"));
+	AddObjectInstance(ExecutionRuntimeDataObjectValueProperty);
 }
 
 TSharedPtr<IPropertyHandle> FStateTreeEditorNodeDetails::GetInstancedObjectValueHandle(TSharedPtr<IPropertyHandle> PropertyHandle)

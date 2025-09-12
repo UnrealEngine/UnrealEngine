@@ -33,6 +33,10 @@ FPropertyBindingPath FStateTreeEditorPropertyBindings::AddFunctionBinding(const 
 	{
 		PropertyFunction.Instance.InitializeAs(InstanceType);
 	}
+	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Function.GetExecutionRuntimeDataType()))
+	{
+		PropertyFunction.ExecutionRuntimeData.InitializeAs(InstanceType);
+	}
 
 	Super::RemoveBindings(TargetPath, ESearchMode::Exact);
 	FPropertyBindingPath SourcePath = FPropertyBindingPath(NodeID, InSourcePathSegments);

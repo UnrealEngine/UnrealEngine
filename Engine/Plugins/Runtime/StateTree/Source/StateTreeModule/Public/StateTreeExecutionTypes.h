@@ -1032,7 +1032,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(Transient)
 	FStateTreeTasksCompletionStatus ActiveTasksStatus;
 
-	/** Unique frame id for this frame. Can be used to identify the frame. */
+	/** Unique frame ID for this frame. Can be used to identify the frame. */
 	UE::StateTree::FActiveFrameID FrameID;
 
 	/**
@@ -1053,6 +1053,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Index within the instance data to the first active state's instance data (e.g. tasks) */
 	UPROPERTY()
 	FStateTreeIndex16 ActiveInstanceIndexBase = FStateTreeIndex16::Invalid;
+
+	/** Index within the execution runtime data to the first execution runtime's instance data (e.g. tasks). */
+	UPROPERTY()
+	FStateTreeIndex16 ExecutionRuntimeIndexBase = FStateTreeIndex16::Invalid;
 
 	/** Handle to the state parameter data, exists in ParentFrame. */
 	UPROPERTY()

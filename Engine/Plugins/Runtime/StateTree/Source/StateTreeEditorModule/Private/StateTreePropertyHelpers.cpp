@@ -72,6 +72,20 @@ namespace Internal
 							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, FStateTreeDataView(InEditorNode.InstanceObject));
 						}
 					}
+					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeData))
+					{
+						if (InEditorNode.ExecutionRuntimeData.IsValid())
+						{
+							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, FStateTreeDataView(InEditorNode.ExecutionRuntimeData));
+						}
+					}
+					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeDataObject))
+					{
+						if (InEditorNode.ExecutionRuntimeDataObject)
+						{
+							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, FStateTreeDataView(InEditorNode.ExecutionRuntimeDataObject));
+						}
+					}
 				}
 			}
 		}
@@ -157,9 +171,17 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 				if (CurrentPropNode)
 				{
 					const FName EditorNodeChildMemberName = CurrentPropNode->GetValue()->GetFName();
-					if (EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Instance) || EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, InstanceObject))
+					if (EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Instance)
+						|| EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, InstanceObject))
 					{
 						CurrentAddress = static_cast<uint8*>(LastEditorNode->GetInstance().GetMutableMemory());
+						CurrentPropNode = CurrentPropNode->GetNextNode();
+						continue;
+					}
+					if (EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeData)
+						|| EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeDataObject))
+					{
+						CurrentAddress = static_cast<uint8*>(LastEditorNode->GetExecutionRuntimeData().GetMutableMemory());
 						CurrentPropNode = CurrentPropNode->GetNextNode();
 						continue;
 					}

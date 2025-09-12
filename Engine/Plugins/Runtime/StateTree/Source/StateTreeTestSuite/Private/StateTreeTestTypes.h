@@ -319,17 +319,28 @@ struct FTestTask_PrintValueInstanceData
 };
 
 USTRUCT()
+struct FTestTask_PrintValueExecutionRuntimeData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	int32 Value = 0;
+};
+
+USTRUCT()
 struct FTestTask_PrintValue : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FTestTask_PrintValueInstanceData;
+	using FExecutionRuntimeDataType = FTestTask_PrintValueExecutionRuntimeData;
 
 	FTestTask_PrintValue() = default;
 	FTestTask_PrintValue(const FName InName) { Name = InName; }
 	virtual ~FTestTask_PrintValue() override {}
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual const UStruct* GetExecutionRuntimeDataType() const override { return FExecutionRuntimeDataType::StaticStruct(); }
 
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
 	{
@@ -338,6 +349,9 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		TestLog.Log(Name, FString::Printf(TEXT("EnterState%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("EnterState:%s"), *InstanceData.GetArrayDescription()));
 		TestLog.Log(Name, FString::Printf(TEXT("EnterState=%s"), *StaticEnum<EStateTreeStateChangeType>()->GetNameStringByValue((int64)Transition.ChangeType)));
+
+		const FExecutionRuntimeDataType& ExecData = Context.GetExecutionRuntimeData(*this);
+		TestLog.Log(Name, FString::Printf(TEXT("EnterStateExec=%d"), ExecData.Value));
 		if (CustomEnterStateFunc)
 		{
 			CustomEnterStateFunc(Context, this);
