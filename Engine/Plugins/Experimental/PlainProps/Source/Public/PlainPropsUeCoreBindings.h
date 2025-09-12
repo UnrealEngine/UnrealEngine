@@ -525,19 +525,26 @@ struct TSetBinding : IItemRangeBinding
 		}
 	}
 
+#if UE_USE_COMPACT_SET_AS_DEFAULT
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
 	{
-		static_assert(offsetof(TSetElement<T>, Value) == 0);
-		const TSparseArray<TSetElement<T>>& Elems = Ctx.Request.GetRange<TSparseArray<TSetElement<T>>>();
+		const SetType& Set = Ctx.Request.GetRange<SetType>();
+		Ctx.Items.SetAll(Set.GetData(), Set.Num());
+	}
+#else
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		static_assert(offsetof(TSparseSetElement<T>, Value) == 0);
+		const TSparseArray<TSparseSetElement<T>>& Elems = Ctx.Request.GetRange<TSparseArray<TSparseSetElement<T>>>();
 
 		if (Elems.IsEmpty())
 		{
-			Ctx.Items.SetAll(nullptr, 0, sizeof(TSetElement<T>));
+			Ctx.Items.SetAll(nullptr, 0, sizeof(TSparseSetElement<T>));
 		}
 		else if (FExistingItemSlice LastRead = Ctx.Items.Slice)
 		{
 			// Continue partial response
-			const TSetElement<T>* NextElem = static_cast<const TSetElement<T>*>(LastRead.Data) + LastRead.Num + /* skip known invalid */ 1;
+			const TSparseSetElement<T>* NextElem = static_cast<const TSparseSetElement<T>*>(LastRead.Data) + LastRead.Num + /* skip known invalid */ 1;
 			Ctx.Items.Slice = GetContiguousSlice(Elems.PointerToIndex(NextElem), Elems);
 		}
 		else if (Elems.IsCompact())
@@ -548,18 +555,19 @@ struct TSetBinding : IItemRangeBinding
 		{
 			// Start partial response
 			Ctx.Items.NumTotal = Elems.Num();
-			Ctx.Items.Stride = sizeof(TSetElement<T>);
+			Ctx.Items.Stride = sizeof(TSparseSetElement<T>);
 			Ctx.Items.Slice = GetContiguousSlice(0, Elems);
 		}
 	}
 
-	static FExistingItemSlice GetContiguousSlice(int32 Idx, const TSparseArray<TSetElement<T>>& Elems)
+	static FExistingItemSlice GetContiguousSlice(int32 Idx, const TSparseArray<TSparseSetElement<T>>& Elems)
 	{
 		int32 Num = 1;
 		for (;!Elems.IsValidIndex(Idx); ++Idx) {}
 		for (; Elems.IsValidIndex(Idx + Num); ++Num) {}
 		return { &Elems[Idx], static_cast<uint64>(Num) };
 	}
+#endif
 };
 
 //////////////////////////////////////////////////////////////////////////

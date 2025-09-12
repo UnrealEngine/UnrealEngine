@@ -169,13 +169,18 @@ void WriteFScriptSparseArrayLayout(const FScriptSparseArrayLayout& SparseArrayLa
 
 void WriteFScriptSetLayout(const FScriptSetLayout& ScriptSetLayout, FJsonUETypeWriter& Writer)
 {
+	Writer.WriteValue(TEXT("Size"), ScriptSetLayout.Size);
+
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+	Writer.WriteValue(TEXT("Alignment"), ScriptSetLayout.Alignment);
+#else
 	Writer.WriteValue(TEXT("HashNextIdOffset"), ScriptSetLayout.HashNextIdOffset);
 	Writer.WriteValue(TEXT("HashIndexOffset"), ScriptSetLayout.HashIndexOffset);
-	Writer.WriteValue(TEXT("Size"), ScriptSetLayout.Size);
 
 	Writer.WriteObjectStart(TEXT("SparseArrayLayout"));
 	WriteFScriptSparseArrayLayout(ScriptSetLayout.SparseArrayLayout, Writer);
 	Writer.WriteObjectEnd();
+#endif
 }
 
 void WriteFScriptMapLayout(const FScriptMapLayout& MapLayout, FJsonUETypeWriter& Writer)

@@ -216,6 +216,18 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 		{
 		}
 
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ElementType* operator->() const
+		{
+			if constexpr (bReverse)
+			{
+				return Ptr - 1;
+			}
+			else
+			{
+				return Ptr;
+			}
+		}
+
 		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator*() const
 		{
 			if constexpr (bReverse)
@@ -264,6 +276,12 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 			ensureMsgf(CurrentNum == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
 			return Ptr != Rhs.Ptr;
 		}
+
+		UE_NODEBUG [[nodiscard]] FORCEINLINE bool operator==(const TCheckedPointerIterator& Rhs) const
+		{
+			return !(*this != Rhs);
+		}
+
 
 	private:
 		ElementType*    Ptr;

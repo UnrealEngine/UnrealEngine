@@ -5,8 +5,9 @@
 #include "Algo/IndexOf.h"
 #include "Algo/RandomShuffle.h"
 #include "Containers/CompactSet.h"
-#include "Containers/Set.h"
 #include "Containers/ScriptCompactSet.h"
+#include "Containers/SparseSet.h"
+#include "Containers/ScriptSparseSet.h"
 #include "Containers/Map.h"
 #include "Tests/TestHarnessAdapter.h"
 
@@ -16,22 +17,22 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #endif
 
-struct FSparseSetResolver
+struct FSparseSetTestResolver
 {
-	template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSetAllocator>
-	using SetType = TSet<InElementType, KeyFuncs, Allocator>;
+	template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSparseSetAllocator>
+	using SetType = TSparseSet<InElementType, KeyFuncs, Allocator>;
 
 	template <typename Type, int32 Size>
-	using FixedSetType = TSet<Type, DefaultKeyFuncs<Type>, TFixedSetAllocator<Size>>;
+	using FixedSetType = TSparseSet<Type, DefaultKeyFuncs<Type>, TFixedSparseSetAllocator<Size>>;
 };
 
-struct FCompactSetResolver
+struct FCompactSetTestResolver
 {
 	template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultCompactSetAllocator>
 	using SetType = TCompactSet<InElementType, KeyFuncs, Allocator>;
 
 	template <typename Type, int32 Size>
-	using FixedSetType = TCompactSet<Type, DefaultKeyFuncs<Type>, UE::Core::Private::CompactSetAllocatorHelpers::TFixedCompactSetAllocator<Size>>;
+	using FixedSetType = TCompactSet<Type, DefaultKeyFuncs<Type>, TFixedCompactSetAllocator<Size>>;
 };
 
 template<typename Type, typename SetType>
@@ -75,7 +76,7 @@ uint32 GetTypeHash(const FSetTestNonCopyableTestData& A)
 }
 
 
-template<typename SetResolver = FCompactSetResolver>
+template<typename SetResolver = FCompactSetTestResolver>
 struct TSetTestHelper
 {
 	template <typename Type>
@@ -247,6 +248,23 @@ struct TSetTestHelper
 			for (int32 Index = 0; Index < 64; ++Index)
 			{
 				Set.Add(Index);
+			}
+		}
+
+		// ensure that duplicate entries overrides existing elements and doesn't cause reordering
+		SECTION("Duplicate Entry Behavior")
+		{
+			SetType<int32> Set;
+
+			Set.Add(0);
+			Set.Add(1);
+			Set.Add(2);
+			Set.Add(3);
+			Set.Add(2);
+
+			for (int32 Index = 0; Index < Set.Num(); ++Index)
+			{
+				CHECK(Set[FSetElementId::FromInteger(Index)] == Index);
 			}
 		}
 
@@ -452,15 +470,27 @@ struct TSetTestHelper
 
 TEST_CASE_NAMED(FCompactSetTest, "System::Core::Containers::CompactSet", "[Core][Containers][CompactSet]")
 {
-	static_assert(TCompactSet<FString>::GetTotalMemoryRequiredInBytes(97) == UE::Core::Private::CompactSetAllocatorHelpers::CalculateRequiredBytes<97, sizeof(FString)>());
+	TSetTestHelper<FCompactSetTestResolver>();
 
-	TSetTestHelper<FCompactSetResolver>();
+	SECTION("Allocation Size")
+	{
+		static const int32 SizeToTest = 139;
+		static_assert(TCompactSet<int32>::GetTotalMemoryRequiredInBytes(SizeToTest) == UE::Core::Private::CompactSetAllocatorHelpers::CalculateRequiredBytes<SizeToTest, sizeof(int32)>());
+		TCompactSet<int32> Container;
+		for (int32 Index = 0; Index < SizeToTest; ++Index)
+		{
+			Container.Add(Index);
+		}
+
+		// Memory allocator may have additional room in block allocated, so the set will fill up that space which can lead to increased memory usage
+		CHECK(Container.GetAllocatedSize() >= TCompactSet<int32>::GetTotalMemoryRequiredInBytes(SizeToTest));
+	}
 
 	// Todo: Move into TSetTestHelper when Stable moved to TSparseSet
 	SECTION("Stability Support")
 	{
 		TArray<FString> StringTestItems = { TEXT("Zero"), TEXT("One"), TEXT("Two"), TEXT("Three") };
-		TSetTestHelper<FCompactSetResolver>::DuplicateSetType<FString> Set(StringTestItems);
+		TSetTestHelper<FCompactSetTestResolver>::DuplicateSetType<FString> Set(StringTestItems);
 
 		Set.RemoveStable(TEXT("One"));
 		StringTestItems.RemoveAt(1);
@@ -490,7 +520,7 @@ TEST_CASE_NAMED(FCompactSetTest, "System::Core::Containers::CompactSet", "[Core]
 
 TEST_CASE_NAMED(FSparseSetTest, "System::Core::Containers::SparseSet", "[Core][Containers][CompactSet]")
 {
-	TSetTestHelper<FSparseSetResolver>();
+	TSetTestHelper<FSparseSetTestResolver>();
 }
 
 TEST_CASE_NAMED(FScriptCompactSetTest, "System::Core::Containers::ScriptCompactSet", "[Core][Containers][CompactSet]")
@@ -548,6 +578,7 @@ TEST_CASE_NAMED(FScriptCompactSetTest, "System::Core::Containers::ScriptCompactS
 
 		auto GetKeyHash = [](const void* Data) { return * (const int32 *)Data; };
 		auto EqualityFn = [](const void* Lhs, const void* Rhs) { return * (const int32 *)Lhs == * (const int32 *)Rhs; };
+		auto DestructFn = [](void* Data) { };
 
 		for (int32 TestItem : IntTestItems)
 		{
@@ -564,7 +595,7 @@ TEST_CASE_NAMED(FScriptCompactSetTest, "System::Core::Containers::ScriptCompactS
 		{
 			if (Index % 2)
 			{
-				Set.RemoveAt(Index, Layout, GetKeyHash);
+				Set.RemoveAt(Index, Layout, GetKeyHash, DestructFn);
 				*(int32 *)Set.GetData(Index, Layout) = *(int32 *)Set.GetData(Set.Num() - 1, Layout);
 				CHECK(Set.FindIndex(&IntTestItems[Index], Layout, GetKeyHash, EqualityFn) == INDEX_NONE);
 			}

@@ -5092,7 +5092,33 @@ public:
 		return WithScriptMap([this, InternalIndex, Count](auto* Map)
 		{
 			check(Map->IsValidIndex(InternalIndex));
+			check(InternalIndex + Count <= Map->Max());
 
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+			auto GetHashKey = [this](const void* ElementKey)
+			{
+				return KeyProp->GetValueTypeHash(ElementKey);
+			};
+
+			auto DestroyElement = [this](void* Element)
+			{
+				if (!(KeyProp->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
+				{
+					KeyProp->DestroyValue(Element);
+				}
+				void* ValuePtr = (uint8*)Element + MapLayout.ValueOffset;
+				if (!(ValueProp->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
+				{
+					ValueProp->DestroyValue(ValuePtr);
+				}
+			};
+
+			// Last element will get swapped into current spot, so go in reverse so everything moves safely
+			for (int32 Index = InternalIndex + Count - 1; Index >= InternalIndex; --Index)
+			{
+				Map->RemoveAt(Index, MapLayout, GetHashKey, DestroyElement);
+			}
+#else
 			DestructItems(InternalIndex, Count);
 			for (int32 LocalCount = Count, LocalIndex = InternalIndex; LocalCount; ++LocalIndex)
 			{
@@ -5102,6 +5128,7 @@ public:
 					--LocalCount;
 				}
 			}
+#endif
 		});
 	}
 
@@ -5903,7 +5930,28 @@ public:
 	void RemoveAt(int32 InternalIndex, int32 Count = 1)
 	{
 		check(IsValidIndex(InternalIndex));
+		check(InternalIndex + Count <= Set->Max());
 
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+		auto GetHashKey = [this](const void* ElementKey)
+		{
+			return ElementProp->GetValueTypeHash(ElementKey);
+		};
+
+		auto DestroyElement = [this](void* Element)
+		{
+			if (!(ElementProp->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
+			{
+				ElementProp->DestroyValue(Element);
+			}
+		};
+
+		// Last element will get swapped into current spot, so go in reverse so everything moves safely
+		for (int32 Index = InternalIndex + Count - 1; Index >= InternalIndex; --Index)
+		{
+			Set->RemoveAt(Index, SetLayout, GetHashKey, DestroyElement);
+		}
+#else
 		DestructItems(InternalIndex, Count);
 		for (; Count; ++InternalIndex)
 		{
@@ -5913,6 +5961,7 @@ public:
 				--Count;
 			}
 		}
+#endif
 	}
 
 	/**
