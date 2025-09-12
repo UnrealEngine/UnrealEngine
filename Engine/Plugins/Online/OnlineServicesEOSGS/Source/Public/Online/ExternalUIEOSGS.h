@@ -40,6 +40,7 @@ public:
 	using Super = FExternalUICommon;
 
 	UE_API FExternalUIEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	UE_API virtual ~FExternalUIEOSGS();
 
 	UE_API virtual void Initialize() override;
 	UE_API virtual void PreShutdown() override;

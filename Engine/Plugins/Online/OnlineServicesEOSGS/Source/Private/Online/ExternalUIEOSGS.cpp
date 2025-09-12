@@ -14,6 +14,8 @@ FExternalUIEOSGS::FExternalUIEOSGS(FOnlineServicesEpicCommon& InServices)
 {
 }
 
+FExternalUIEOSGS::~FExternalUIEOSGS() = default;
+
 void FExternalUIEOSGS::Initialize()
 {
 	Super::Initialize();

@@ -17,6 +17,8 @@ FExternalUIEOS::FExternalUIEOS(FOnlineServicesEpicCommon& InServices)
 {
 }
 
+FExternalUIEOS::~FExternalUIEOS() = default;
+
 void FExternalUIEOS::Initialize()
 {
 	Super::Initialize();
@@ -103,7 +105,7 @@ TOnlineAsyncOpHandle<FExternalUIShowFriendsUI> FExternalUIEOS::ShowFriendsUI(FEx
 		}
 		else
 		{
-			InAsyncOp.SetError(Errors::Unknown());
+			InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 		}
 	})
 	.Enqueue(GetSerialQueue());
