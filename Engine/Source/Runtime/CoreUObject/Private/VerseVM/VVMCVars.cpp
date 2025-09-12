@@ -10,6 +10,7 @@ TAutoConsoleVariable<bool> CVarTraceExecution(TEXT("verse.TraceExecution"), fals
 TAutoConsoleVariable<bool> CVarSingleStepTraceExecution(TEXT("verse.SingleStepTraceExecution"), false, TEXT("When true, require input from stdin before continuing to the next bytecode."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarDumpBytecode(TEXT("verse.DumpBytecode"), false, TEXT("When true, dump bytecode of all functions."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarDumpBytecodeAsCFG(TEXT("verse.DumpBytecodeAsCFG"), false, TEXT("When true, bytecode dumps as a CFG with liveness info.\n"), ECVF_Default);
+TAutoConsoleVariable<int32> CVarHeapMinimumTrigger(TEXT("verse.HeapMinimumTrigger"), 100 * 1024 * 1024, TEXT("Minimum trigger used by FHeap"), ECVF_Default);
 TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocation(
 	TEXT("verse.BytecodeRegisterAllocation"),
 	static_cast<int32>(BytecodeRegisterAllocation::SetLiveRanges),
