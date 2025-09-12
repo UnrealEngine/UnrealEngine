@@ -121,9 +121,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 				.PhyllotaxyFormation = Settings->PhyllotaxyFormation,
 				.MinimumNodeBuds = Settings->MinimumNodeBuds,
 				.MaximumNodeBuds = Settings->MaximumNodeBuds,
-				.ResetPhyllotaxy = Settings->ResetPhyllotaxy,
-				.PhyllotaxyAdditionalAngle = Settings->PhyllotaxyAdditionalAngle,
-				.PhyllotaxyOffset = Settings->PhyllotaxyOffset
+				.PhyllotaxyAdditionalAngle = Settings->PhyllotaxyAdditionalAngle
 			};
 
 			const FMiscSettings MiscSettings = {
