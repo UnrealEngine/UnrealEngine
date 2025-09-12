@@ -174,7 +174,7 @@ namespace uba
 			outPretty.Append(TC("Linux/Wine-")).Append(GetWineVersion());
 		else
 			outPretty.Append(TC("Windows"));
-#elif PLATFORM_MACOS
+#elif PLATFORM_MAC
 		FILE* osRelease = popen("sw_vers -productVersion", "r");
 		if (!osRelease)
 			return false;
