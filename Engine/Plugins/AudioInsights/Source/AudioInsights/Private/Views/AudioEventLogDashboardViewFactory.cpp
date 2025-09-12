@@ -574,6 +574,7 @@ namespace UE::Audio::Insights
 			SAssignNew(FilterBar, SAudioFilterBar<FEventLogFilterID>)
 			.CustomFilters(Filters)
 			.UseSectionsForCategories(false)
+			.Visibility(EVisibility::Collapsed) // Filter bar buttons intentionally hidden in UI
 			.OnFilterChanged_Lambda([this, Filters]()
 			{
 				UpdateFilterReason = EProcessReason::FilterUpdated;

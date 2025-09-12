@@ -126,6 +126,11 @@ namespace UE::Audio::Insights
 			return FText::Format(LOCTEXT("MemoryInMegabytesFormat", "{0}mb"), FText::AsNumber(InMemoryMB, GetMemoryFormat()));
 		}
 
+		float GetSearchBoxMaxHeight() const
+		{
+			return 22.0f;
+		}
+
 		FSlateIcon CreateIcon(FName InName)  const
 		{
 			return { GetStyleName(), InName };
