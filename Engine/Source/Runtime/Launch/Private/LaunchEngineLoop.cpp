@@ -6317,6 +6317,52 @@ void CleanUpPath(FString& InPath)
 	FPaths::RemoveDuplicateSlashes(InPath);
 }
 
+bool DoesCurrentTargetRequireUpgrade(const FString& EditorTargetFileName, FString& InTargetName)
+{
+	FTargetReceipt Receipt;
+
+	if (!FPaths::FileExists(EditorTargetFileName))
+	{
+		return false;
+	}
+
+	// We do not return on Receipt.Read returning false, as Target upgrade requirements occur before a full target receipt can be emitted.
+	// Only partial target receipts exist, of which the most important properties are BuildSettingsVersion && TargetBuildEnvironment.
+	Receipt.Read(EditorTargetFileName);
+
+	// Handle backwards compatibility before we added these properties to the receipt at 5.7.
+	if (Receipt.BuildSettingsVersion.IsEmpty() || Receipt.TargetBuildEnvironment.IsEmpty())
+	{
+		UE_LOG(
+			LogInit,
+			Log,
+			TEXT("Unable to discern build settings version & build environment used for target - target may require upgrade. Target file: %s"),
+			*EditorTargetFileName
+		);
+		return false;
+	}
+
+	InTargetName = Receipt.TargetName;
+	const bool bIsShared = (Receipt.TargetBuildEnvironment == TEXT("Shared"));
+	const bool bIsUpToDate = (Receipt.BuildSettingsVersion == TEXT("V6"));
+
+	if (!bIsUpToDate && bIsShared)
+	{
+		UE_LOG(
+			LogInit,
+			Warning,
+			TEXT("Current target requires upgrade to V6, as it is not a unique build environment. File: %s, BuildSettingsVersion: %s, TargetBuildEnvironment: %s"),
+			*EditorTargetFileName,
+			*Receipt.BuildSettingsVersion,
+			*Receipt.TargetBuildEnvironment
+		);
+
+		return true;
+	}
+
+	return false;
+}
+
 bool DoesCurrentExecutableMatch(const FString& EditorTargetFileName)
 {
 	FTargetReceipt Receipt;
@@ -6568,7 +6614,33 @@ bool FEngineLoop::AppInit( )
 		}
 		if(!bNeedCompile)
 		{
-			// Check if any of the project or plugin modules are out of date, and the user wants to compile them.
+			// Check if any of the target, project or plugin modules are out of date, and the user wants to compile them.
+			FString targetName;
+			bool TargetRequiresUpgrade = DoesCurrentTargetRequireUpgrade(EditorTargetFileName, targetName);
+
+			if (TargetRequiresUpgrade)
+			{
+				FString TargetRequiresUpgradeMessage = FString::Printf(
+					TEXT("The last build used an outdated BuildSettingsVersion, or the target still requires upgrading."
+						"\n\nPlease upgrade %s.Target.cs:"
+						"\n\n  Update the build settings version (Installed Engine Build & Source Build):"
+						"\n    DefaultBuildSettings = BuildSettingsVersion.V6;"
+						"\n\n  OR"
+						"\n\n  Declare a unique build environment (Source Build only):"
+						"\n    BuildEnvironment = TargetBuildEnvironment.Unique;"
+						"\n\nIf you have already updated the target, would you like to rebuild & open the project?"),
+					*targetName
+				);
+
+				if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *TargetRequiresUpgradeMessage, TEXT("Target Upgrade Required")) == EAppReturnType::No)
+				{
+					return false;
+				}
+				
+				// Rebuilding should update the target receipt file, and prevent subsequent checks.
+				bNeedCompile = true;
+			}
+
 			TArray<FString> IncompatibleFiles;
 			ProjectManager.CheckModuleCompatibility(IncompatibleFiles);
 

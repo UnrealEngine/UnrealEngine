@@ -1321,6 +1321,10 @@ namespace UnrealBuildTool
 				catch (Exception)
 				{
 					RulesObject.PrintBuildSettingsInfoWarnings();
+
+					// Prepare and write a partial receipt for downstream systems to use in related messaging about shared environment invalidations.
+					PrepareAndWritePartialReceipt(Descriptor, RulesObject, RulesAssembly, Logger);
+
 					throw;
 				}
 			}
@@ -1390,7 +1394,6 @@ namespace UnrealBuildTool
 			{
 				Target.PreBuildSetup(Logger);
 			}
-
 			return Target;
 		}
 
@@ -2317,7 +2320,12 @@ namespace UnrealBuildTool
 			}
 
 			// Create the receipt
-			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, Rules.IsTestTarget);
+			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, Rules.IsTestTarget, Rules.DefaultBuildSettings, Rules.BuildEnvironment);
+
+			if (BuildProducts.Count == 0 && RuntimeDependencies.Count == 0)
+			{
+				return Receipt;
+			}
 
 			if (!Rules.bShouldCompileAsDLL)
 			{
@@ -2451,6 +2459,42 @@ namespace UnrealBuildTool
 			ToolChain.ModifyTargetReceipt(Rules, Receipt);
 
 			return Receipt;
+		}
+
+		/// <summary>
+		/// Writes out a partial <see cref="TargetReceipt"/>. This contains a minimal set of properties.
+		/// </summary>
+		/// <param name="Descriptor">The target descriptor to use in target receipt construction.</param>
+		/// <param name="RulesObject">The target rules to use in target receipt construction.</param>
+		/// <param name="RulesAssembly">The rules assembly to use in target receipt construction.</param>
+		/// <param name="Logger">Logger for error and info emission.</param>
+		/// <remarks>This should be used to emit minimal target data in failure circumstances.</remarks>
+		static TargetReceipt? PrepareAndWritePartialReceipt(TargetDescriptor Descriptor, TargetRules RulesObject, RulesAssembly RulesAssembly, ILogger Logger)
+		{
+			try
+			{
+				UEBuildTarget incompleteTarget = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly, Logger);
+				UEToolChain targetToolChain = incompleteTarget.CreateToolchain(incompleteTarget.Platform, Logger);
+				TargetReceipt incompleteTargetReceipt = incompleteTarget.PrepareReceipt(targetToolChain, [], []);
+
+				if (incompleteTargetReceipt != null)
+				{
+					FileReference receipt = incompleteTarget.ReceiptFileName;
+					DirectoryReference.CreateDirectory(receipt.Directory);
+					incompleteTargetReceipt.Write(receipt);
+
+					Logger.LogInformation("Wrote partial receipt to {ReceiptPath}", receipt);
+				}
+
+				return incompleteTargetReceipt;
+			}
+			catch (Exception innerEx)
+			{
+				Logger.LogWarning("Failed to write partial receipt for target {Descriptor}: {Message}", Descriptor.Name, innerEx.Message);
+				Logger.LogDebug("{InnerException}", innerEx);
+				
+				return null;
+			}
 		}
 
 		/// <summary>
