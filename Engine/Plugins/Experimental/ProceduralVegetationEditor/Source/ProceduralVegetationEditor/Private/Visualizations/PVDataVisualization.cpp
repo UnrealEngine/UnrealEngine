@@ -62,7 +62,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			
 		UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
 
-		if (PCGEditorSettings && WeakData.IsValid())
+		if (PCGEditorSettings && WeakSettings.IsValid())
 		{
 			PCGEditorSettings->bAutoFocusViewport = WeakSettings->bAutoFocusViewport;
 		}
