@@ -1070,7 +1070,17 @@ namespace Metasound
 			OutNodeConfigurationUpdates.ExistingConfig = GetNodeConfiguration();
 			OutNodeConfigurationUpdates.ExistingClassInterfaceOverride = GetClassInterfaceOverride();
 
-			OutNodeConfigurationUpdates.RegisteredConfig = Registry->CreateFrontendNodeConfiguration(FNodeRegistryKey(InRegisteredClass.Metadata));
+			if (InRegisteredClass.Metadata.GetType() == EMetasoundFrontendClassType::Template)
+			{
+				if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FNodeRegistryKey(InRegisteredClass.Metadata)))
+				{
+					OutNodeConfigurationUpdates.RegisteredConfig = Template->CreateFrontendTemplateNodeConfiguration();
+				}
+			}
+			else
+			{
+				OutNodeConfigurationUpdates.RegisteredConfig = Registry->CreateFrontendNodeConfiguration(FNodeRegistryKey(InRegisteredClass.Metadata));
+			}
 
 			// Determine which node config will be used to create the class interface override;
 			const bool bWillReplaceNodeConfig = ShouldReplaceExistingNodeConfig(OutNodeConfigurationUpdates.RegisteredConfig, OutNodeConfigurationUpdates.ExistingConfig);
