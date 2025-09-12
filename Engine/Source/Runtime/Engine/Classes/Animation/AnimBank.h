@@ -528,10 +528,10 @@ struct FSoftSkinnedMeshComponentDescriptor : public FSkinnedMeshComponentDescrip
 	}
 
 public:
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "ComponentClass"))
 	TSoftObjectPtr<class USkinnedAsset> SkinnedAsset;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "SkinnedAsset"))
 	TSoftObjectPtr<class UTransformProviderData> TransformProvider;
 };
 
