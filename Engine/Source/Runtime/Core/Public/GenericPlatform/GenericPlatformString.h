@@ -11,7 +11,6 @@
 #include "Traits/IsFixedWidthCharEncoding.h"
 
 #include <type_traits>
-#include <stdarg.h>
 
 namespace UE::Core::Private
 {
@@ -339,13 +338,6 @@ struct FGenericPlatformString : public FGenericPlatformStricmp
 	CORE_API static int32 Strncmp(const ANSICHAR* String1, const UTF8CHAR* String2, SIZE_T Count);
 	CORE_API static int32 Strncmp(const WIDECHAR* String1, const UTF8CHAR* String2, SIZE_T Count);
 	CORE_API static int32 Strncmp(const UTF8CHAR* String1, const UTF8CHAR* String2, SIZE_T Count);
-
-	static CORE_API int32 GetVarArgs(ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr);
-	static CORE_API int32 GetVarArgs(WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr);
-	UE_REWRITE static int32 GetVarArgs(UTF8CHAR* Dest, SIZE_T DestSize, const UTF8CHAR*& Fmt, va_list ArgPtr)
-	{
-		return GetVarArgs((ANSICHAR*)Dest, DestSize, (const ANSICHAR*&)(Fmt), ArgPtr);
-	}
 
 private:
 	/**
