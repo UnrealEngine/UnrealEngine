@@ -66,17 +66,17 @@ public:
 		FScopeLock Lock(&InternalsCS);
 
 		bValue = bInValue;
-		bPendingValue = {};
+		bPendingValue.Reset();
 	}
 
 	void UpdateOnPreTick()
 	{
 		FScopeLock Lock(&InternalsCS);
 
-		if (bPendingValue)
+		if (bPendingValue.IsSet())
 		{
 			bValue = *bPendingValue;
-			bPendingValue = {};
+			bPendingValue.Reset();
 		}
 	}
 
