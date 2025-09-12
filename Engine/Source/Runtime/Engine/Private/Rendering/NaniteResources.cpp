@@ -2521,7 +2521,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
 
 		// If Section is hidden, do not cast shadow
-		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, MaterialSection.MaterialIndex);
+		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, MaterialSection.MaterialIndex) || MeshSection.bDisabled;
 
 		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
 		UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(MaterialSection.MaterialIndex);
