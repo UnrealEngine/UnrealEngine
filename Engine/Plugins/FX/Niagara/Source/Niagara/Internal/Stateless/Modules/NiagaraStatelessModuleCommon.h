@@ -43,5 +43,6 @@ namespace NiagaraStateless
 		bool							bNoiseEnabled = false;
 		float							NoiseStrength = 0.0f;
 		float							NoiseFrequency = 0.0f;
+		FNiagaraStatelessRangeVector3	NoiseFieldOffset = FNiagaraStatelessRangeVector3(FVector3f::ZeroVector);
 	};
 }

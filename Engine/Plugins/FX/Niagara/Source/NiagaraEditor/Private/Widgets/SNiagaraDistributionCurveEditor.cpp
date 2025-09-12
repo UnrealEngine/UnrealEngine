@@ -815,13 +815,7 @@ void SNiagaraDistributionCurveEditor::Construct(const FArguments& InArgs, TShare
 				+ SVerticalBox::Slot()
 				.Padding(0, 0, 0, 5)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.FillWidth(1.0f)
-					[
-						CurveEditorPanel.ToSharedRef()
-					]
+					CurveEditorPanel.ToSharedRef()
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()

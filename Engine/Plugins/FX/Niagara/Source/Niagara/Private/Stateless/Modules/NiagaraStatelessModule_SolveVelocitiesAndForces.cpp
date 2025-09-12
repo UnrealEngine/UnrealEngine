@@ -50,9 +50,9 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 		return Age * (Velocity + Wind) + 0.5f * Acceleration * Age * Age;
 	}
 
-	static void EvaluateNoise(TConstArrayView<FVector3f> NoiseLUT, const UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters* Parameters, float Lifetime, float NormalizedAge, FVector3f& Position)
+	void EvaluateNoise(TConstArrayView<FVector3f> NoiseLUT, const UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters* Parameters, float Lifetime, float NormalizedAge, const FVector3f& NoiseFieldOffset, FVector3f& Position)
 	{
-		const FVector3f SamplePosition = Position * Parameters->SolveVelocitiesAndForces_NoiseFrequency;
+		const FVector3f SamplePosition = (Position + NoiseFieldOffset) * Parameters->SolveVelocitiesAndForces_NoiseFrequency;
 
 		const float fRow = FVector3f::DotProduct(SamplePosition.GetAbs(), FVector3f(1.0f / 8.0f, 2.0f / 8.0f, 5.0f / 8.0f));
 		const uint32 RowA = uint32(FMath::FloorToInt(FMath::Abs(fRow))) & Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask;
@@ -85,6 +85,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 		const float* PreviousAgeData			= ParticleSimulationContext.GetParticlePreviousAge();
 		const float* NormalizedAgeData			= ParticleSimulationContext.GetParticleNormalizedAge();
 		const float* PreviousNormalizedAgeData	= ParticleSimulationContext.GetParticlePreviousNormalizedAge();
+		const int32* UniqueIDData				= ParticleSimulationContext.GetParticleUniqueID();
 		const float InvDeltaTime				= ParticleSimulationContext.GetInvDeltaTime();
 
 		TConstArrayView<FVector3f> NoiseLUT = NiagaraStateless::FNoiseLUT::GetGlobalLUT().GetCpuData();
@@ -133,8 +134,9 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 
 			if (Parameters->SolveVelocitiesAndForces_NoiseEnabled != 0)
 			{
-				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], NormalizedAgeData[i], Position);
-				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], PreviousNormalizedAgeData[i], PreviousPosition);
+				const FVector3f NoiseFieldOffset = ParticleSimulationContext.RandomScaleBiasFloat(i, 10, Parameters->SolveVelocitiesAndForces_NoiseFieldOffsetScale, Parameters->SolveVelocitiesAndForces_NoiseFieldOffsetBias);
+				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], NormalizedAgeData[i], NoiseFieldOffset, Position);
+				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], PreviousNormalizedAgeData[i], NoiseFieldOffset, PreviousPosition);
 			}
 
 			Position += IntegratePosition(FMath::Max(AgeData[i], UE_KINDA_SMALL_NUMBER), Drag, InitialVelocity, Wind, Acceleration);
@@ -231,13 +233,14 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 		const NiagaraStateless::FNoiseLUT& NoiseLUT = NiagaraStateless::FNoiseLUT::GetGlobalLUT();
 		checkf(FMath::IsPowerOfTwo(NoiseLUT.GetNumRows()), TEXT("Noise LUT must be PoT"));
 
-		Parameters->SolveVelocitiesAndForces_NoiseEnabled		= PhysicsData.bNoiseEnabled ? 1 : 0;
-		Parameters->SolveVelocitiesAndForces_NoiseStrength		= PhysicsData.NoiseStrength;
-		Parameters->SolveVelocitiesAndForces_NoiseFrequency		= PhysicsData.NoiseFrequency / GFrequencyNormalize;
-		Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize	= (PhysicsData.NoiseFrequency / GFrequencyNormalize) * GFrequencyLUTNormalize;
-		Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask	= NoiseLUT.GetNumRows() - 1;
-		Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth	= NoiseLUT.GetRowWidth();
-		Parameters->SolveVelocitiesAndForces_NoiseLUT			= NoiseLUT.GetGpuData();
+		Parameters->SolveVelocitiesAndForces_NoiseEnabled			= PhysicsData.bNoiseEnabled ? 1 : 0;
+		Parameters->SolveVelocitiesAndForces_NoiseStrength			= PhysicsData.NoiseStrength;
+		Parameters->SolveVelocitiesAndForces_NoiseFrequency			= PhysicsData.NoiseFrequency / GFrequencyNormalize;
+		SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.NoiseFieldOffset, Parameters->SolveVelocitiesAndForces_NoiseFieldOffsetScale, Parameters->SolveVelocitiesAndForces_NoiseFieldOffsetBias);
+		Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize		= (PhysicsData.NoiseFrequency / GFrequencyNormalize) * GFrequencyLUTNormalize;
+		Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask		= NoiseLUT.GetNumRows() - 1;
+		Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth		= NoiseLUT.GetRowWidth();
+		Parameters->SolveVelocitiesAndForces_NoiseLUT				= NoiseLUT.GetGpuData();
 	}
 }
 

@@ -12,7 +12,8 @@ void UNiagaraStatelessModule_CurlNoiseForce::BuildEmitterData(const FNiagaraStat
 	}
 
 	NiagaraStateless::FPhysicsBuildData& PhysicsBuildData = BuildContext.GetTransientBuildData<NiagaraStateless::FPhysicsBuildData>();
-	PhysicsBuildData.bNoiseEnabled = true;
-	PhysicsBuildData.NoiseStrength = NoiseStrength;
-	PhysicsBuildData.NoiseFrequency = NoiseFrequency;
+	PhysicsBuildData.bNoiseEnabled		= true;
+	PhysicsBuildData.NoiseStrength		= NoiseStrength;
+	PhysicsBuildData.NoiseFrequency		= NoiseFrequency;
+	PhysicsBuildData.NoiseFieldOffset	= bBiasNoiseFieldEnabled ? BiasNoiseField.CalculateRange() : FNiagaraStatelessRangeVector3(FVector3f::ZeroVector);
 }
