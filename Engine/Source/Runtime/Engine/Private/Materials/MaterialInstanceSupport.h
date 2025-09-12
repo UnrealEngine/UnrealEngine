@@ -177,7 +177,7 @@ public:
 		// If zero is passed in (or anything invalid), choose a default size
 		if (NumHashBuckets <= 0)
 		{
-			NumHashBuckets = FDefaultSparseSetAllocator::GetNumberOfHashBuckets(Array.Num());
+			NumHashBuckets = FDefaultSetAllocator::GetNumberOfHashBuckets(Array.Num());
 		}
 		if (Array.IsEmpty())
 		{
@@ -278,7 +278,7 @@ public:
 			// FHashedMaterialParameterInfoPacked::HashNext is limited to 14 bits
 			check(ValueArray.Array.Num() <= (1<<14));
 
-			const int32 NumHashBuckets = FDefaultSparseSetAllocator::GetNumberOfHashBuckets(ValueArray.Array.Num());
+			const int32 NumHashBuckets = FDefaultSetAllocator::GetNumberOfHashBuckets(ValueArray.Array.Num());
 			if (NumHashBuckets == ValueArray.HashTable.Num())
 			{
 				ValueArray.HashAddOneItem(ValueArray.Array.Num() - 1);

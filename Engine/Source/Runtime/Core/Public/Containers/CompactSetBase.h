@@ -6,6 +6,89 @@
 #include "Containers/CompactHashTable.h"
 #include "Templates/AlignmentTemplates.h"
 
+//
+// Compact set allocation definitions - It operates entirely with uint8 because it includes its lookup table inline with the overall allocation
+// Todo: move to ContainerAllocationPolicies.h
+//
+
+namespace UE::Core::Private::CompactSetAllocatorHelpers
+{
+	template <uint32 NumInlineElements, int32 ElementSize>
+	constexpr int32 CalculateRequiredBytes()
+	{
+		constexpr uint32 TypeSize = 1 + (NumInlineElements > 0xff) + (NumInlineElements > 0xffff) * 2;
+		constexpr uint32 HashSize = NumInlineElements < 8 ? 4 : FGenericPlatformMath::RoundUpToPowerOfTwo((NumInlineElements / 2) + 1);
+		return Align(NumInlineElements*ElementSize, 4) + 4 + (NumInlineElements + HashSize) * TypeSize;
+	}
+
+	/** Regular iterator */
+	template<typename InElementAllocator = FDefaultAllocator>
+	struct TCompactSetAllocator
+	{
+		/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
+		template <typename ElementType>
+		struct AllocatorAlignment
+		{
+			static constexpr size_t Value = alignof(typename InElementAllocator::template ForElementType<uint8>);
+		};
+
+		template<int32 ElementSize>
+		using ElementAllocator = InElementAllocator;
+	};
+
+	/** An inline allocator that allows sizing of the inline allocations for a set number of elements. */
+	template<uint32 NumInlineElements, typename SecondaryAllocator = TCompactSetAllocator<>>
+	struct TInlineCompactSetAllocator
+	{
+		template<int32 ElementSize>
+		using ElementAllocator = TInlineAllocator<UE::Core::Private::CompactSetAllocatorHelpers::CalculateRequiredBytes<NumInlineElements, ElementSize>(),typename SecondaryAllocator::template ElementAllocator<ElementSize>>;
+
+		/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
+		template <typename ElementType>
+		struct AllocatorAlignment
+		{
+			static constexpr size_t ElementAlignof = alignof(ElementType);
+			static constexpr size_t AllocatorAlignof = alignof(typename ElementAllocator<sizeof(ElementType)>::template ForElementType<uint8>);
+			static constexpr size_t Value = FGenericPlatformMath::Max(ElementAlignof, AllocatorAlignof);
+		};
+	};
+
+	/** An inline allocator that doesn't have any secondary storage. */
+	template <uint32 NumInlineElements>
+	struct TFixedCompactSetAllocator
+	{
+		template<int32 ElementSize>
+		using ElementAllocator = TFixedAllocator<UE::Core::Private::CompactSetAllocatorHelpers::CalculateRequiredBytes<NumInlineElements, ElementSize>()>;
+	
+		/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
+		template <typename ElementType>
+		struct AllocatorAlignment
+		{
+			static constexpr size_t ElementAlignof = alignof(ElementType);
+			static constexpr size_t AllocatorAlignof = alignof(typename ElementAllocator<sizeof(ElementType)>::template ForElementType<uint8>);
+			static constexpr size_t Value = FGenericPlatformMath::Max(ElementAlignof, AllocatorAlignof);
+		};
+	};
+}
+
+template<typename InElementAllocator>
+struct TAllocatorTraits<UE::Core::Private::CompactSetAllocatorHelpers::TCompactSetAllocator<InElementAllocator>> : TAllocatorTraitsBase<UE::Core::Private::CompactSetAllocatorHelpers::TCompactSetAllocator<InElementAllocator>>
+{
+	enum
+	{
+		SupportsFreezeMemoryImage = TAllocatorTraits<InElementAllocator>::SupportsFreezeMemoryImage,
+	};
+};
+
+class FDefaultCompactSetAllocator  : public UE::Core::Private::CompactSetAllocatorHelpers::TCompactSetAllocator<>  { public: typedef UE::Core::Private::CompactSetAllocatorHelpers::TCompactSetAllocator<>  Typedef; };
+
+// End Compact set allocation definitions
+
+// Todo: Move to ContainersFwd.h
+class FDefaultCompactSetAllocator;
+template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultCompactSetAllocator> class TCompactSet;
+// End Move to ContainersFwd.h
+
 /** Used to describe the data layout of the contents of the set */
 struct FCompactSetLayout
 {
@@ -26,48 +109,20 @@ public:
 		return MaxElements == INDEX_NONE;
 	}
 
-	/**
-	 * Returns true if the sets is empty and contains no elements. 
-	 *
-	 * @returns True if the set is empty.
-	 * @see Num
-	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return NumElements == 0;
 	}
 
-	/** @return the number of elements. */
 	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return NumElements;
-	}
-
-	/** @return The number of elements the set can hold before reallocation. */
-	[[nodiscard]] UE_FORCEINLINE_HINT int32 Max() const
-	{
-		return MaxElements;
 	}
 
 	/** Deprecated - unnecessary, keeping this here so TCompactSet can be swapped with TSet without changing code */
 	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetMaxIndex() const
 	{
 		return NumElements;
-	}
-
-	/** 
-	 * Helper function to return the amount of memory allocated by this container 
-	 * Only returns the size of allocations made directly by the container, not the elements themselves.
-	 * @return number of bytes allocated by this container
-	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize(const FCompactSetLayout Layout) const
-	{
-		if (MaxElements == 0)
-		{
-			return 0;
-		}
-
-		return GetTotalMemoryRequiredInBytes(MaxElements, *GetHashTableMemory(Layout), Layout);
 	}
 
 protected:
@@ -78,14 +133,7 @@ protected:
 	static_assert(std::is_same_v<SizeType, int32>, "TCompactSet currently only supports 32-bit allocators");
 	static_assert(sizeof(HashCountType) == UE::Core::CompactHashTable::GetMemoryAlignment(), "Hashtable alignment changed, need to make sure HashCountType is stored correctly");
 
-	[[nodiscard]] UE_FORCEINLINE_HINT TCompactSetBase() = default;
-
-	[[nodiscard]] explicit consteval TCompactSetBase(EConstEval)
-	: Elements(ConstEval)
-	, NumElements(0)
-	, MaxElements(0)
-	{
-	}
+	[[nodiscard]] UE_FORCEINLINE_HINT TCompactSetBase() = default;	
 
 	[[nodiscard]] explicit TCompactSetBase(FIntrusiveUnsetOptionalState Tag)
 	: NumElements(0)
