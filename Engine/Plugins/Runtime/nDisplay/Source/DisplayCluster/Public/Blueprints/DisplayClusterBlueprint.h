@@ -10,6 +10,14 @@
 class USCS_Node;
 class UActorComponent;
 
+/**
+ * Display Cluster Configuration Asset
+ *
+ * Asset containing the full nDisplay cluster setup and settings.
+ * Can also contain any blueprint logic like any other actor blueprints.
+ *
+ * @see UBlueprint
+ */
 UCLASS(BlueprintType, DisplayName = "nDisplay Blueprint")
 class DISPLAYCLUSTER_API UDisplayClusterBlueprint : public UBlueprint
 {
