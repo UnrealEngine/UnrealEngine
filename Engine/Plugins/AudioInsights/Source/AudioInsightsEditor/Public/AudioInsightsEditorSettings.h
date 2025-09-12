@@ -27,6 +27,7 @@ public:
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
 
 	/** Whether to automatically set the first PIE client in Audio Insights World Filter. */
 	UPROPERTY(Config, EditAnywhere, Category="World Filter")
