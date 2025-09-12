@@ -16,7 +16,7 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationPresetLoader")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-
+	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }
 #endif
 
