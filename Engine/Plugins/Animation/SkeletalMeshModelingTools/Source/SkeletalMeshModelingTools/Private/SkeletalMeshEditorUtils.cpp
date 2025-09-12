@@ -6,6 +6,7 @@
 #include "EditorModeManager.h"
 #include "InteractiveToolsContext.h"
 #include "ISkeletonEditorModule.h"
+#include "SkeletalMeshEditingCache.h"
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "SkeletonModifier.h"
 #include "SReferenceSkeletonTree.h"
@@ -52,6 +53,47 @@ USkeletalMeshEditorContextObject* UE::SkeletalMeshEditorUtils::GetEditorContextO
 {
 	return ToolsContext->ContextObjectStore->FindContext<USkeletalMeshEditorContextObject>();
 }
+
+UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope::FSkeletalMeshNotifierBindScope(
+	TWeakPtr<ISkeletalMeshNotifier> InNotifierA,
+	TWeakPtr<ISkeletalMeshNotifier> InNotifierB
+	) : NotifierA(InNotifierA)
+	, NotifierB(InNotifierB)
+{
+
+	DelegateToRemoveFromNotifierA = InNotifierA.Pin()->Delegate().AddLambda(
+	[InNotifierB](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
+	{
+		if (InNotifierB.IsValid())
+		{
+			InNotifierB.Pin()->HandleNotification(BoneNames, InNotifyType);
+		}
+	});
+	
+	DelegateToRemoveFromNotifierB = InNotifierB.Pin()->Delegate().AddLambda(
+	[InNotifierA](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
+	{
+		if (InNotifierA.IsValid())
+		{
+			InNotifierA.Pin()->HandleNotification(BoneNames, InNotifyType);
+		}
+	});
+}
+
+UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope::~FSkeletalMeshNotifierBindScope()
+{
+	if (DelegateToRemoveFromNotifierA.IsValid() && NotifierA.IsValid())
+	{
+		check(NotifierA.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierA));
+	}
+
+	if (DelegateToRemoveFromNotifierB.IsValid() && NotifierB.IsValid())
+	{
+		check(NotifierB.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierB));
+	}
+}
+
+
 
 void USkeletalMeshEditorContextObject::Register(UInteractiveToolManager* InToolManager)
 {
@@ -106,11 +148,24 @@ void USkeletalMeshEditorContextObject::ToggleBoneManipulation(bool bEnable)
 
 const TArray<FTransform>& USkeletalMeshEditorContextObject::GetComponentSpaceBoneTransforms(UToolTarget* InToolTarget)
 {
-	return EditorMode->GetComponentSpaceBoneTransforms();
+	return EditorMode->GetCurrentEditingCache()->GetComponentSpaceBoneTransforms();
 }
 
 
+FName USkeletalMeshEditorContextObject::GetEditingMorphTarget()
+{
+	return EditorMode->GetEditingMorphTarget();
+}
 
+TMap<FName, float> USkeletalMeshEditorContextObject::GetMorphTargetWeights()
+{
+	return EditorMode->GetCurrentEditingCache()->GetMorphTargetWeights();
+}
+
+void USkeletalMeshEditorContextObject::NotifyMorphTargetEdited()
+{
+	return EditorMode->GetCurrentEditingCache()->HandleMorphTargetEdited( EditorMode->GetEditingMorphTarget() );
+}
 
 void USkeletalMeshEditorContextObject::BindTo(ISkeletalMeshEditingInterface* InEditingInterface)
 {
@@ -134,41 +189,23 @@ void USkeletalMeshEditorContextObject::UnbindFrom(ISkeletalMeshEditingInterface*
 	UnbindRefSkeletonTree(InEditingInterface);
 }
 
-TPair<FDelegateHandle, FDelegateHandle> USkeletalMeshEditorContextObject::BindInterfaceTo(
+
+
+USkeletalMeshEditorContextObject::FBindData USkeletalMeshEditorContextObject::BindInterfaceTo(
 	ISkeletalMeshEditingInterface* InInterface,
-	ISkeletalMeshNotifier& InOtherNotifier)
+	TSharedPtr<ISkeletalMeshNotifier> InOtherNotifier)
 {
-	// connect external interface to tool (ie skeletal mesh editor -> tool)
-	FDelegateHandle ToToolNotifierHandle = InOtherNotifier.Delegate().AddLambda(
-	[InInterface](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
-	{
-		InInterface->GetNotifier().HandleNotification(BoneNames, InNotifyType);
-	});
+	FBindData BindData;
+	BindData.BindScope.Reset(new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(InInterface->GetNotifier(), InOtherNotifier));
+	
+	return BindData;
 
-	// connect tool to external interface (ie tool -> skeletal mesh editor)
-	FDelegateHandle FromToolNotifierHandle = InInterface->GetNotifier().Delegate().AddLambda(
-		[&InOtherNotifier](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
-	{
-		InOtherNotifier.HandleNotification(BoneNames, InNotifyType);
-	});
-
-	return {ToToolNotifierHandle, FromToolNotifierHandle};
 }
 
 void USkeletalMeshEditorContextObject::UnbindInterfaceFrom(
-	ISkeletalMeshEditingInterface* InInterface,
-	ISkeletalMeshNotifier& InOtherNotifier,
-	const FBindData& InOutBindData)
+	FBindData& InOutBindData)
 {
-	if (InOutBindData.ToToolNotifierHandle.IsValid())
-	{
-		InOtherNotifier.Delegate().Remove(InOutBindData.ToToolNotifierHandle);
-	}
-
-	if (InOutBindData.FromToolNotifierHandle.IsValid())
-	{
-		InInterface->GetNotifier().Delegate().Remove(InOutBindData.FromToolNotifierHandle);
-	}
+	InOutBindData.BindScope.Reset();
 }
 
 void USkeletalMeshEditorContextObject::BindEditor(ISkeletalMeshEditingInterface* InEditingInterface)
@@ -183,35 +220,22 @@ void USkeletalMeshEditorContextObject::BindEditor(ISkeletalMeshEditingInterface*
 		return;
 	}
 
-	TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode.Pin()->GetEditorBinding();
+	TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode.Pin()->GetModeBinding();
 	if (!Binding.IsValid())
 	{
 		return;
 	}
+	
+	EditorBindings.Emplace(InEditingInterface, BindInterfaceTo(InEditingInterface, Binding->GetNotifier()));
 
-	InEditingInterface->BindTo(Binding);
-
-	FBindData BindData;
-	Tie(BindData.ToToolNotifierHandle, BindData.FromToolNotifierHandle) = BindInterfaceTo(InEditingInterface, Binding->GetNotifier());
-	EditorBindings.Emplace(InEditingInterface, BindData);
-
-	InEditingInterface->GetNotifier().HandleNotification(Binding->GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+	InEditingInterface->GetNotifier()->HandleNotification(Binding->GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 }
 
 void USkeletalMeshEditorContextObject::UnbindEditor(ISkeletalMeshEditingInterface* InEditingInterface)
 {
-	if (const FBindData* BindData = EditorBindings.Find(InEditingInterface))
+	if (FBindData* BindData = EditorBindings.Find(InEditingInterface))
 	{
-		if (BindData->FromToolNotifierHandle.IsValid())
-		{
-			InEditingInterface->Unbind();
-		}
-
-		if (EditorMode.IsValid())
-		{
-			const TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode.Pin()->GetEditorBinding();
-			UnbindInterfaceFrom(InEditingInterface, Binding->GetNotifier(), *BindData);
-		}
+		BindData->BindScope.Reset();
 	
 		EditorBindings.Remove(InEditingInterface);
 	}
@@ -254,34 +278,34 @@ void USkeletalMeshEditorContextObject::BindRefSkeletonTree(ISkeletalMeshEditingI
 	// switch between SSkeletonTree and SReferenceSkeletonTree
 	SkeletonTab->SetContent(RefSkeletonWidget.ToSharedRef());
 
-	FBindData BindData;
-	Tie(BindData.ToToolNotifierHandle, BindData.FromToolNotifierHandle) = BindInterfaceTo(InEditingInterface, RefSkeletonTree->GetNotifier());
-	TreeBindings.Emplace(InEditingInterface, BindData);
+	TreeBindings.Emplace(InEditingInterface, BindInterfaceTo(InEditingInterface, RefSkeletonTree->GetNotifier()));
 
 	// unbind notifications on the initial SSkeletonTree to avoid useless notifications
-	if(const TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode->GetEditorBinding())
+	if(const TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode->GetModeBinding())
 	{
 		const TArray<FName> SelectedBones = Binding->GetSelectedBones();
 		
-		if (const FBindData* EditorBindData = EditorBindings.Find(InEditingInterface))
+		if (FBindData* EditorBindData = EditorBindings.Find(InEditingInterface))
 		{
-			UnbindInterfaceFrom(InEditingInterface, Binding->GetNotifier(), *EditorBindData);
-			Binding->GetNotifier().HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
+			UnbindInterfaceFrom(*EditorBindData);
+			EditorBindings.Remove(InEditingInterface);
+			
+			Binding->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
 		}
 
-		RefSkeletonTree->GetNotifier().HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
+		RefSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
 	}
 }
 
 void USkeletalMeshEditorContextObject::UnbindRefSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
 {
-	if (const FBindData* BindData = TreeBindings.Find(InEditingInterface))
+	if (FBindData* BindData = TreeBindings.Find(InEditingInterface))
 	{
 		TArray<FName> SelectedBones;
 		if (RefSkeletonTree.IsValid())
 		{
 			RefSkeletonTree->GetSelectedBoneNames(SelectedBones);
-			UnbindInterfaceFrom(InEditingInterface, RefSkeletonTree->GetNotifier(), *BindData);
+			UnbindInterfaceFrom(*BindData);
 		}
 
 		if (EditorMode.IsValid())
@@ -299,12 +323,12 @@ void USkeletalMeshEditorContextObject::UnbindRefSkeletonTree(ISkeletalMeshEditin
 				}	
 			}
 
-			// update the SSkeletonTree with the new RefSkeleton and set current selection 
-			if (const TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode->GetEditorBinding())
+			// update the default skeleton widget with the new RefSkeleton and set current selection 
+			if (const TSharedPtr<ISkeletalMeshEditorBinding> Binding = EditorMode->GetModeBinding())
 			{
-				ISkeletalMeshNotifier& Notifier = Binding->GetNotifier();
-				Notifier.HandleNotification(SelectedBones, ESkeletalMeshNotifyType::HierarchyChanged);
-				Notifier.HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
+				TSharedPtr<ISkeletalMeshNotifier> Notifier = Binding->GetNotifier();
+				Notifier->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::HierarchyChanged);
+				Notifier->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
 			}
 		}
 		
@@ -323,5 +347,5 @@ const FName& USkeletalMeshEditorContextObject::GetSkeletonTreeTabId()
 
 TSharedPtr<ISkeletalMeshEditorBinding> USkeletalMeshEditorContextObject::GetBinding() const
 {
-	return EditorMode.IsValid() ? EditorMode->GetEditorBinding() : nullptr;
+	return EditorMode.IsValid() ? EditorMode->GetModeBinding() : nullptr;
 }

@@ -104,6 +104,7 @@ void SBoneItem::Construct(const FArguments& InArgs)
 	    SAssignNew(InlineWidget, SInlineEditableTextBlock)
 		.Text(this, &SBoneItem::GetName)
 		// .Font(TextFont)
+	    .IsReadOnly(InArgs._IsReadOnly)
 		.ColorAndOpacity_Static(&SBoneItem::GetTextColor, InArgs._IsSelected)
 		.MaximumLength(NAME_SIZE-1)
 		.OnVerifyTextChanged(this, &SBoneItem::OnVerifyNameChanged)
@@ -216,6 +217,7 @@ void SReferenceSkeletonRow::Construct(const FArguments& InArgs, const TSharedRef
 	WeakTreeElement = InArgs._TreeElement;
 	WeakModifier = InArgs._WeakModifier;
 	Delegates = InArgs._Delegates;
+	bIsReadOnly = InArgs._IsReadOnly;
 
 	const FSuperRowType::FArguments Args = FSuperRowType::FArguments()
 		.OnDragDetected(InArgs._Delegates.OnDragDetected)
@@ -244,6 +246,7 @@ TSharedRef<SWidget> SReferenceSkeletonRow::GenerateWidgetForColumn(const FName& 
 			.TreeElement(WeakTreeElement)
 			.Delegates(Delegates)
 			.IsSelected(this, &SReferenceSkeletonRow::IsSelected)
+			.IsReadOnly(bIsReadOnly)
 	];
 }
 
@@ -289,6 +292,7 @@ SReferenceSkeletonTree::~SReferenceSkeletonTree()
 void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 {
 	Modifier = InArgs._Modifier;
+	bIsReadOnly = InArgs._bIsReadOnly;
 	TextFilter = MakeShareable(new FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString));
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
@@ -319,6 +323,7 @@ void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 					SNew(SPositiveActionButton)
 					.OnGetMenuContent(this, &SReferenceSkeletonTree::CreateAddNewMenu)
 					.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
+					.Visibility(this, &SReferenceSkeletonTree::GetAddNewButtonVisibility)
 				]
 
 				+SHorizontalBox::Slot()
@@ -348,7 +353,8 @@ void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 						return SNew(SReferenceSkeletonRow, OwnerTable)
 							.WeakModifier(Modifier)
 							.TreeElement(InItem)
-							.Delegates(Delegates);
+							.Delegates(Delegates)
+							.IsReadOnly(bIsReadOnly);
 					})
 					.OnGetChildren(this, &SReferenceSkeletonTree::HandleGetChildrenForTree)
 					.OnSelectionChanged(this, &SReferenceSkeletonTree::OnSelectionChanged)
@@ -505,6 +511,11 @@ void SReferenceSkeletonTree::HandleNewBone()
 
 bool SReferenceSkeletonTree::CanAddNewBone() const
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+	
 	return true;
 }
 
@@ -538,6 +549,11 @@ void SReferenceSkeletonTree::HandleDeleteBone()
 
 bool SReferenceSkeletonTree::CanDeleteBone() const
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+	
 	return HasSelectedItems();
 }
 
@@ -573,6 +589,11 @@ void SReferenceSkeletonTree::HandleUnParentBone()
 
 bool SReferenceSkeletonTree::CanUnParentBone() const
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+	
 	return HasSelectedItems();
 }
 
@@ -596,6 +617,11 @@ void SReferenceSkeletonTree::HandleCopyBones() const
 
 bool SReferenceSkeletonTree::CanCopyBones() const
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+
 	return Modifier.IsValid() && HasSelectedItems();
 }
 
@@ -631,6 +657,11 @@ void SReferenceSkeletonTree::HandlePasteBones()
 
 bool SReferenceSkeletonTree::CanPasteBones() const
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+	
 	return Modifier.IsValid() && SkeletonClipboard::IsClipboardValid();
 }
 
@@ -698,13 +729,14 @@ void SReferenceSkeletonTree::SelectItemFromNames(const TArray<FName>& InBoneName
 	}
 }
 
-ISkeletalMeshNotifier& SReferenceSkeletonTree::GetNotifier()
+TSharedPtr<ISkeletalMeshNotifier> SReferenceSkeletonTree::GetNotifier()
 {
 	if (!Notifier)
 	{
-		Notifier.Reset(new FReferenceSkeletonWidgetNotifier(SharedThis(this)));
+		Notifier = MakeShared<FReferenceSkeletonWidgetNotifier>(SharedThis(this));
 	}
-	return *Notifier;
+	
+	return Notifier;
 }
 
 void SReferenceSkeletonTree::HandleRenameBone(const ReferenceSkeletonTreeLocals::EBoneRenameType InRenameType) const
@@ -719,6 +751,11 @@ void SReferenceSkeletonTree::HandleRenameBone(const ReferenceSkeletonTreeLocals:
 
 bool SReferenceSkeletonTree::CanRenameBone() const
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+	
 	return HasSelectedItems();
 }
 
@@ -1044,8 +1081,18 @@ TSharedRef<SWidget> SReferenceSkeletonTree::CreateAddNewMenu()
 	return MenuBuilder.MakeWidget();
 }
 
+EVisibility SReferenceSkeletonTree::GetAddNewButtonVisibility() const
+{
+	return bIsReadOnly ? EVisibility::Collapsed : EVisibility::Visible;
+}
+
 TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 {
+	if (bIsReadOnly)
+	{
+		return nullptr;
+	}
+	
 	static constexpr bool bCloseAfterSelection = true;
 	FMenuBuilder MenuBuilder(bCloseAfterSelection, CommandList);
 
@@ -1164,6 +1211,11 @@ FReply SReferenceSkeletonTree::OnDragDetected(const FGeometry& MyGeometry, const
 
 TOptional<EItemDropZone> SReferenceSkeletonTree::OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FBoneElement> TargetItem)
 {
+	if (bIsReadOnly)
+	{
+		return TOptional<EItemDropZone>();
+		
+	}
 	TOptional<EItemDropZone> ReturnedDropZone;
 
 	const TSharedPtr<FBoneItemDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FBoneItemDragDropOp>();

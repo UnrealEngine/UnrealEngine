@@ -42,25 +42,16 @@ class ISkeletalMeshEditingInterface
 	GENERATED_BODY()
 
 public:
-	UE_API ISkeletalMeshNotifier& GetNotifier();
+	UE_API TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
 	UE_API bool NeedsNotification() const;
 
-	UE_API virtual TArray<FName> GetSelectedBones() const;
-	UE_API virtual TArray<FName> GetSelectedMorphTargets() const;
-	
-	UE_API void BindTo(TSharedPtr<ISkeletalMeshEditorBinding> InBinding);
-	UE_API void Unbind();
-
 	UE_API virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const;
-	
+
 protected:
 	virtual void HandleSkeletalMeshModified(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType) = 0;
-	UE_API TOptional<FName> GetBoneName(HHitProxy* InHitProxy) const;
 	
-	TWeakPtr<ISkeletalMeshEditorBinding> Binding;
-
 private:
-	TUniquePtr<FSkeletalMeshToolNotifier> Notifier;
+	TSharedPtr<FSkeletalMeshToolNotifier> Notifier;
 	
 	friend FSkeletalMeshToolNotifier;
 };
@@ -159,6 +150,11 @@ public:
 	virtual void ShowSkeleton() PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::ShowSkeleton, return;)
 	virtual void ToggleBoneManipulation(bool bEnable) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::ToggleBoneManipulation, return;)
 	virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms(UToolTarget* InToolTarget) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::GetComponentSpaceBoneTransforms, static TArray<FTransform> Dummy; return Dummy;)
+
+	virtual FName GetEditingMorphTarget()  PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::GetEditingMorphTarget, return NAME_None;);
+	virtual TMap<FName, float> GetMorphTargetWeights() PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::GetMorphTargetWeights, return {};);	
+	virtual void NotifyMorphTargetEdited() PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::NotifyMorphTargetEdited, return;);
+	
 	virtual void BindTo(ISkeletalMeshEditingInterface* InEditingInterface) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::BindTo, return;)
 	virtual void UnbindFrom(ISkeletalMeshEditingInterface* InEditingInterface) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::UnbindFrom, return;)
 };

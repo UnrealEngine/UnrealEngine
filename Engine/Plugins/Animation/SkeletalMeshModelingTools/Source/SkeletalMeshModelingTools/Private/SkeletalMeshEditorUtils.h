@@ -27,6 +27,19 @@ namespace SkeletalMeshEditorUtils
 	UE_API bool UnregisterEditorContextObject(UInteractiveToolsContext* InToolsContext);
 
 	UE_API USkeletalMeshEditorContextObject* GetEditorContextObject(UInteractiveToolsContext* InToolsContext);
+
+
+	struct FSkeletalMeshNotifierBindScope 
+	{
+		FSkeletalMeshNotifierBindScope(TWeakPtr<ISkeletalMeshNotifier> InNotifierA,  TWeakPtr<ISkeletalMeshNotifier> InNotifierB);
+		~FSkeletalMeshNotifierBindScope();
+		
+		TWeakPtr<ISkeletalMeshNotifier> NotifierA;
+		TWeakPtr<ISkeletalMeshNotifier> NotifierB;
+
+		FDelegateHandle	DelegateToRemoveFromNotifierA;	
+		FDelegateHandle	DelegateToRemoveFromNotifierB;	
+	};
 }
 	
 }
@@ -53,6 +66,10 @@ public:
 	UE_API virtual void ToggleBoneManipulation(bool bEnable) override;
 	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms(UToolTarget* InToolTarget) override;
 
+	UE_API virtual FName GetEditingMorphTarget() override;
+	UE_API virtual TMap<FName, float> GetMorphTargetWeights() override;
+	UE_API virtual void NotifyMorphTargetEdited() override;
+	
 
 	UE_API virtual void BindTo(ISkeletalMeshEditingInterface* InEditingInterface) override;
 	UE_API virtual void UnbindFrom(ISkeletalMeshEditingInterface* InEditingInterface) override;
@@ -67,20 +84,17 @@ private:
 
 	struct FBindData
 	{
-		FDelegateHandle ToToolNotifierHandle;
-		FDelegateHandle FromToolNotifierHandle;		
+		TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> BindScope;
 	};
 	TMap< ISkeletalMeshEditingInterface*, FBindData > EditorBindings;
 	TMap< ISkeletalMeshEditingInterface*, FBindData > TreeBindings;
 
-	static UE_API TPair<FDelegateHandle, FDelegateHandle> BindInterfaceTo(
+	static UE_API FBindData BindInterfaceTo(
 		ISkeletalMeshEditingInterface* InInterface,
-		ISkeletalMeshNotifier& InOtherNotifier);
+		TSharedPtr<ISkeletalMeshNotifier> InOtherNotifier);
 	
 	static UE_API void UnbindInterfaceFrom(
-		ISkeletalMeshEditingInterface* InInterface,
-		ISkeletalMeshNotifier& InOtherNotifier,
-		const FBindData& InOutBindData);
+		FBindData& InOutBindData);
 
 	UE_API void BindEditor(ISkeletalMeshEditingInterface* InEditingInterface);
 	UE_API void UnbindEditor(ISkeletalMeshEditingInterface* InEditingInterface);

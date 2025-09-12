@@ -28,7 +28,8 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 				"Core",
 				// ... add other public dependencies that you statically link with here ...
 				"ModelingToolsEditorMode",
-				"SkeletalMeshModelingTools"
+				"SkeletalMeshModelingTools", 
+				"MeshModelingToolsEditorOnly"
 			}
 			);
 			
