@@ -49,16 +49,12 @@ struct FPVMeshBuilderParams
 	float SegmentRetentionImpact = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Longest Segment Allowed",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
+		meta=(ClampMin=0.0f, ClampMax=50.0f, UIMin=0.0f, UIMax=10.0f))
 	float LongestSegmentLength = 0.1f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Shortest Segment Allowed",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
 	float ShortestSegmentLength = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Reduction Accuracy",
-		meta=(ClampMin=3, ClampMax=15, UIMin=1, UIMax=15))
-	int32 Accuracy = 5;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Min Divisions",
 		meta=(ClampMin=3, ClampMax=1024, UIMin=3, UIMax=36))
@@ -68,78 +64,37 @@ struct FPVMeshBuilderParams
 		meta=(ClampMin=3, ClampMax=1024, UIMin=3, UIMax=36))
 	int32 MaxMeshDivisions = 12;
 
-	UPROPERTY(EditAnywhere, Category="Point Removal Settings", DisplayName="Hull Retention",
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Reduction Accuracy",
+		meta=(ClampMin=3, ClampMax=15, UIMin=1, UIMax=15))
+	int32 Accuracy = 5;
+
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Hull Retention",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float PointHullRetention = 0.0f;
+	float HullRetention = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Point Removal Settings", DisplayName="Main Trunk Retention",
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Main Trunk Retention",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float PointMainTrunkRetention = 0.0f;
+	float MainTrunkRetention = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Point Removal Settings", DisplayName="Ground Retention",
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Ground Retention",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float PointGroundRetention = 0.0f;
+	float GroundRetention = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Point Removal Settings", DisplayName="Hull Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp PointHullRetentionGradient;
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Hull Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp HullRetentionGradient;
 
-	UPROPERTY(EditAnywhere, Category="Point Removal Settings", DisplayName="Main Trunk Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp PointMainTrunkRetentionGradient;
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Main Trunk Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp MainTrunkRetentionGradient;
 
-	UPROPERTY(EditAnywhere, Category="Point Removal Settings", DisplayName="Ground Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp PointGroundRetentionGradient;
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Ground Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp GroundRetentionGradient;
 
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Hull Retention",
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Scale Retention",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float SegmentHullRetention = 0.0f;
+	float ScaleRetention = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Main Trunk Retention",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float SegmentMainTrunkRetention = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Ground Retention",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float SegmentGroundRetention = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Scale Retention",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float SegmentScaleRetention = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Hull Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp SegmentHullRetentionGradient;
-
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Main Trunk Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp SegmentMainTrunkRetentionGradient;
-
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Ground Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp SegmentGroundRetentionGradient;
-
-	UPROPERTY(EditAnywhere, Category="Segment Removal Settings", DisplayName="Scale Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp SegmentScaleRetentionGradient;
-
-	UPROPERTY(EditAnywhere, Category="Division Removal Settings", DisplayName="Hull Retention",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float DivisionHullRetention = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Division Removal Settings", DisplayName="Main Trunk Retention",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float DivisionMainTrunkRetention = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Division Removal Settings", DisplayName="Ground Retention",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
-	float DivisionGroundRetention = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Division Removal Settings", DisplayName="Hull Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp DivisionHullRetentionGradient;
-
-	UPROPERTY(EditAnywhere, Category="Division Removal Settings", DisplayName="Main Trunk Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp DivisionMainTrunkRetentionGradient;
-
-	UPROPERTY(EditAnywhere, Category="Division Removal Settings", DisplayName="Ground Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp DivisionGroundRetentionGradient;
-
-	UPROPERTY(EditAnywhere, Category="Division Removal Settings", DisplayName="Scale Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp DivisionScaleRetentionGradient;
+	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Scale Retention Gradient", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp ScaleRetentionGradient;
 
 	UPROPERTY(EditAnywhere, Category="Plant Profile Settings", DisplayName="Profile",
 		meta=(EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides, HideEditConditionToggle, GetOptions="GetPlantProfileOptions"))
@@ -187,17 +142,10 @@ struct FPVMeshBuilderParams
 
 	FPVMeshBuilderParams()
 	{
-		InitializeLinearCurve(PointHullRetentionGradient);
-		InitializeLinearCurve(PointMainTrunkRetentionGradient);
-		InitializeLinearCurve(PointGroundRetentionGradient);
-		InitializeLinearCurve(SegmentHullRetentionGradient);
-		InitializeLinearCurve(SegmentMainTrunkRetentionGradient);
-		InitializeLinearCurve(SegmentGroundRetentionGradient);
-		InitializeLinearCurve(SegmentScaleRetentionGradient);
-		InitializeLinearCurve(DivisionHullRetentionGradient);
-		InitializeLinearCurve(DivisionMainTrunkRetentionGradient);
-		InitializeLinearCurve(DivisionGroundRetentionGradient);
-		InitializeLinearCurve(DivisionScaleRetentionGradient);
+		InitializeLinearCurve(HullRetentionGradient);
+		InitializeLinearCurve(MainTrunkRetentionGradient);
+		InitializeLinearCurve(GroundRetentionGradient);
+		InitializeLinearCurve(ScaleRetentionGradient);
 		InitializeLinearCurve(PlantProfileFallOff);
 	}
 
