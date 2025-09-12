@@ -8,12 +8,12 @@ using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
-namespace UnrealBuildTool
+namespace UnrealBuildBase
 {
 	/// <summary>
 	/// Public interface for a timeline scope. Should be disposed to exit the scope.
 	/// </summary>
-	interface ITimelineEvent : IDisposable
+	public interface ITimelineEvent : IDisposable
 	{
 		void Finish();
 	}
@@ -21,7 +21,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Tracks simple high-level timing data
 	/// </summary>
-	static class Timeline
+	public static class Timeline
 	{
 		/// <summary>
 		/// A marker in the timeline
