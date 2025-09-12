@@ -35,15 +35,8 @@ namespace UE::DisplayCluster::Configuration
 {
 	static inline ADisplayClusterRootActor* ImplGetRootActor(const FDisplayClusterActorRef& InConfigurationRootActorRef)
 	{
-		if (AActor* ActorPtr = InConfigurationRootActorRef.GetOrFindSceneActor())
-		{
-			if (ActorPtr->IsA<ADisplayClusterRootActor>())
-			{
-				return static_cast<ADisplayClusterRootActor*>(ActorPtr);
-			}
-		}
-
-		return nullptr;
+		AActor* const ActorPtr = InConfigurationRootActorRef.GetOrFindSceneActor();
+		return IsValid(ActorPtr) ? Cast<ADisplayClusterRootActor>(ActorPtr) : nullptr;
 	}
 
 	static inline bool ImplIsChangedRootActor(const ADisplayClusterRootActor* InRootActor, FDisplayClusterActorRef& InOutConfigurationRootActorRef)
