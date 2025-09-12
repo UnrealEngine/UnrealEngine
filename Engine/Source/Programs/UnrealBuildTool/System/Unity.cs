@@ -17,6 +17,19 @@ namespace UnrealBuildTool
 		public const string ModulePrefix = "Module.";
 
 		/// <summary>
+		/// Constant used to estimate file size for generated files
+		/// </summary>
+		public const long PlaceholderFileSize = 5000; // The generated files compile quite fast.. so we can pretend they are smaller than they are
+
+		/// <summary>
+		/// Safe way to get file length
+		/// </summary>
+		static long FileLength(FileItem file)
+		{
+			return file.IsPlaceholder ? PlaceholderFileSize : file.Length;
+		}
+
+		/// <summary>
 		/// A class which represents a list of files and the sum of their lengths.
 		/// </summary>
 		public class FileCollection
@@ -41,9 +54,9 @@ namespace UnrealBuildTool
 			{
 				Files.Add(File);
 
-				long FileLength = File.Length;
-				TotalLength += FileLength;
-				VirtualLength += FileLength;
+				long Length = FileLength(File);
+				TotalLength += Length;
+				VirtualLength += Length;
 			}
 
 			/// <summary>
@@ -88,7 +101,7 @@ namespace UnrealBuildTool
 			/// <param name="File">The file to add.</param>
 			public void AddFile(FileItem File)
 			{
-				if (SplitLength != -1 && File.Length > SplitLength)
+				if (SplitLength != -1 && FileLength(File) > SplitLength)
 				{
 					EndCurrentUnityFile();
 				}
@@ -106,7 +119,7 @@ namespace UnrealBuildTool
 			/// <param name="File">The file to add virtually.  Only the size of the file is tracked.</param>
 			public void AddVirtualFile(FileItem File)
 			{
-				if (SplitLength != -1 && File.Length > SplitLength)
+				if (SplitLength != -1 && FileLength(File) > SplitLength)
 				{
 					EndCurrentUnityFile();
 				}
@@ -183,7 +196,7 @@ namespace UnrealBuildTool
 			List<FileItem> NewSourceFiles = new List<FileItem>();
 
 			// Figure out size of all input files combined. We use this to determine whether to use larger unity threshold or not.
-			long TotalBytesInSourceFiles = SourceFiles.Sum(F => F.Length);
+			long TotalBytesInSourceFiles = SourceFiles.Sum(F => FileLength(F));
 
 			// We have an increased threshold for unity file size if, and only if, all files fit into the same unity file. This
 			// is beneficial when dealing with PCH files. The default PCH creation limit is X unity files so if we generate < X 
@@ -218,8 +231,8 @@ namespace UnrealBuildTool
 					// Sort oversized files to the end of the list so they will be placed into their own unity file
 					if (!bForceIntoSingleUnityFile)
 					{
-						bool bAIsOversized = A.Length > NumIncludedBytesPerUnitySource;
-						bool bBIsOversized = B.Length > NumIncludedBytesPerUnitySource;
+						bool bAIsOversized = FileLength(A) > NumIncludedBytesPerUnitySource;
+						bool bBIsOversized = FileLength(B) > NumIncludedBytesPerUnitySource;
 						if (bAIsOversized != bBIsOversized)
 						{
 							return !bAIsOversized && bBIsOversized ? -1 : 1;

@@ -57,7 +57,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Size of the file if it exists, otherwise -1
 		/// </summary>
-		public long Length => Update().Length;
+		public long Length => UpdateCheckPlaceholder("Length").Length;
 
 		/// <summary>
 		/// The attributes for this file
@@ -67,12 +67,12 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// The last write time of the file.
 		/// </summary>
-		public DateTime LastWriteTimeUtc => Update().LastWriteTimeUtc;
+		public DateTime LastWriteTimeUtc => UpdateCheckPlaceholder("LastWriteTimeUtc").LastWriteTimeUtc;
 
 		/// <summary>
 		/// The creation time of the file.
 		/// </summary>
-		public DateTime CreationTimeUtc => Update().CreationTimeUtc;
+		public DateTime CreationTimeUtc => UpdateCheckPlaceholder("CreationTimeUtc").CreationTimeUtc;
 
 		/// <summary>
 		/// Determines if the file has the given extension
@@ -99,6 +99,11 @@ namespace UnrealBuildBase
 				CachedDirectory = new(Directory);
 			}
 		}
+
+		/// <summary>
+		/// Returns true if file is a placeholder file which can only be used to check if it exists. Length, create/write date are not valid
+		/// </summary>
+		public bool IsPlaceholder => Update().Length == long.MaxValue;
 
 		/// <summary>
 		/// Gets a FileItem corresponding to the given path
@@ -245,6 +250,16 @@ namespace UnrealBuildBase
 			}
 			_info = newInfo;
 			return newInfo;
+		}
+
+		private Info UpdateCheckPlaceholder(string property)
+		{
+			Info info = Update();
+			if (info.Length == long.MaxValue)
+			{
+				throw new Exception($"{property} can't be accessed, file {FullName} is placeholder");
+			}
+			return info;
 		}
 
 		internal void Update(DirectoryEnumerator.Entry entry)
