@@ -146,7 +146,7 @@ namespace UE::Audio::Insights
 		DeviceData->GenerateKeyArray(PlayOrderArray);
 
 		TArray<CachedEntryInfo> CachedEntryInfos;
-		CachedEntryInfos.SetNumUninitialized(PlayOrderArray.Num());
+		CachedEntryInfos.SetNum(PlayOrderArray.Num());
 
 #if WITH_EDITOR
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
