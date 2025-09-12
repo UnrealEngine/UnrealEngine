@@ -328,14 +328,6 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 
 		if (CreatorAndTrack.Track.IsValid())
 		{
-			if (CreatorAndTrack.Creator->IsCreatingPrimaryChildTrack())
-			{
-				ensureMsgf(!PrimaryChildTrack.IsValid(), TEXT("Multiple primary tracks is not supported yet."));
-				PrimaryChildTrack = CreatorAndTrack.Track;
-				// Hide the track since its data will be exposed by the current Object track
-				PrimaryChildTrack->SetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
-			}
-
 			if (!bHasDebugInfo)
 			{
 				bChanged = true;
@@ -349,6 +341,15 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 				bChanged = true;
 				CreatorAndTrack.Track = CreatorAndTrack.Creator->CreateTrack(ObjectId);
 			}
+		}
+
+		if (CreatorAndTrack.Track.IsValid()
+			&& CreatorAndTrack.Creator->IsCreatingPrimaryChildTrack())
+		{
+			ensureMsgf(!PrimaryChildTrack.IsValid(), TEXT("Multiple primary tracks is not supported yet."));
+			PrimaryChildTrack = CreatorAndTrack.Track;
+			// Hide the track since its data will be exposed by the current Object track
+			PrimaryChildTrack->SetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
 		}
 	}
 
