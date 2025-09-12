@@ -69,9 +69,7 @@ struct FPhyllotaxySettings
 	const EPhyllotaxyFormation PhyllotaxyFormation;
 	const int32 MinimumNodeBuds;
 	const int32 MaximumNodeBuds;
-	const bool ResetPhyllotaxy;
 	const float PhyllotaxyAdditionalAngle;
-	const float PhyllotaxyOffset;
 };
 
 struct FMiscSettings
