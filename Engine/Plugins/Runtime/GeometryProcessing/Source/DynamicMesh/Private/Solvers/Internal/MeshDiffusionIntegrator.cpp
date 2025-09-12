@@ -136,6 +136,11 @@ void FMeshDiffusionIntegrator::Integrate_BackwardEuler(const EMatrixSolverType M
 
 	MatrixSolver->SetUp(SparseMatrix, bIsSymmetric);
 
+	if (MatrixSolver->bSucceeded() == false)  // check that the factorization succeeded 
+	{
+		return;
+	}
+
 	// We are going to solve the system 
 	FSOAPositions Source(InternalVertexCount);
 
