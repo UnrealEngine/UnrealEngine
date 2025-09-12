@@ -72,10 +72,40 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeNodeBase& operator=(FStateTreeNodeBase&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	struct FNoInstanceDataType
+	{ };
+
+	/**
+	 * The instance data type. The implementation node should set its type.
+	 * The type should match GetInstanceDataType().
+	 */
+	using FInstanceDataType = FNoInstanceDataType;
+
+	/**
+	 * The execution runtime data type.
+	 * Execution runtime is optional. If needed, the implementation node should set its type.
+	 * The type should match GetExecutionRuntimeDataType().
+	 */
+	using FExecutionRuntimeDataType = FNoInstanceDataType;
+
 	virtual ~FStateTreeNodeBase() {}
 
 	/** @return Struct that represents the runtime data of the node. */
-	virtual const UStruct* GetInstanceDataType() const { return nullptr; };
+	virtual const UStruct* GetInstanceDataType() const
+	{
+		return nullptr;
+	}
+
+	/**
+	 * Execution runtime data is always valid between an FStateTreeExecutionContext::Start and FStateTreeExecutionContext::Stop.
+	 * If the node is no longer active but the instance (FStateTreeInstanceData) is active, the data is still valid and will persist.
+	 * @note Be careful about UObject reference, the objects are garbage collected like normal references.
+	 * @return the struct that represents the persistent runtime data of the node.
+	 */
+	virtual const UStruct* GetExecutionRuntimeDataType() const
+	{
+		return nullptr;
+	}
 
 	/**
 	 * Called when the StateTree asset is linked. Allows to resolve references to other StateTree data.
@@ -83,7 +113,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Linker Reference to the linker
 	 * @return true if linking succeeded. 
 	 */
-	[[nodiscard]] virtual bool Link(FStateTreeLinker& Linker) { return true; }
+	[[nodiscard]] virtual bool Link(FStateTreeLinker& Linker)
+	{
+		return true;
+	}
 
 #if WITH_EDITOR
 	/**
@@ -169,9 +202,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	/**
-	* Called after the state tree asset that contains this node is loaded from disk.
-	* @param InstanceDataView view to the instance data, can be struct or class.
-	*/
+	 * Called after the state tree asset that contains this node is loaded from disk.
+	 * @param InstanceDataView view to the instance data, can be struct or class.
+	 */
 	virtual void PostLoad(FStateTreeDataView InstanceDataView) {}
 
 	/** Name of the node. */
@@ -185,6 +218,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Index of template instance data for the node. Can point to Shared or Default instance data in StateTree depending on node type. */
 	UPROPERTY()
 	FStateTreeIndex16 InstanceTemplateIndex = FStateTreeIndex16::Invalid;
+
+	/** Index of template execution runtime data for the node. */
+	UPROPERTY()
+	FStateTreeIndex16 ExecutionRuntimeTemplateIndex = FStateTreeIndex16::Invalid;
 
 	/** Data handle to access the instance data. */
 	UPROPERTY()

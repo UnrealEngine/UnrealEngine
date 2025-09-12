@@ -41,9 +41,17 @@ namespace UE::StateTree::InstanceData
 		};
 
 		/** Initializes the array with specified items. */
+		UE_API void Init(TNotNull<UObject*> InOwner, const FInstanceContainer& InStructs, FAddArgs Args);
+		/** Initializes the array with specified items. */
 		UE_API void Init(TNotNull<UObject*> InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args);
 		/** Initializes the array with specified items. */
 		UE_API void Init(TNotNull<UObject*> InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args);
+		/** Append the specified items to the array. */
+		UE_API int32 Append(TNotNull<UObject*> InOwner, const FInstanceContainer& InStructs, FAddArgs Args);
+		/** Append the specified items to the array. */
+		UE_API int32 Append(TNotNull<UObject*> InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args);
+		/** Append the specified items to the array. */
+		UE_API int32 Append(TNotNull<UObject*> InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args);
 
 		/** @return number of items in the storage. */
 		[[nodiscard]] int32 Num() const
@@ -98,10 +106,29 @@ namespace UE::StateTree::InstanceData
 			InstanceStructs.Reset();
 		}
 
-		/** Returns number of bytes allocated for the array  */
-		[[nodiscard]] int32 GetAllocatedMemory() const
+		/** Returns the estimated memory allocated by the container. */
+		[[nodiscard]] UE_API int32 GetAllocatedMemory() const;
+
+		using FIterator = FInstancedStructContainer::FIterator;
+		using FConstIterator = FInstancedStructContainer::FConstIterator;
+
+		//~ For ranged for, do not use directly.
+		FIterator begin()
 		{
-			return InstanceStructs.GetAllocatedMemory();
+			return InstanceStructs.begin();
+		}
+		FIterator end()
+		{
+			return InstanceStructs.end();
+		}
+
+		FConstIterator begin() const
+		{
+			return InstanceStructs.begin();
+		}
+		FConstIterator end() const
+		{
+			return InstanceStructs.end();
 		}
 
 	private:

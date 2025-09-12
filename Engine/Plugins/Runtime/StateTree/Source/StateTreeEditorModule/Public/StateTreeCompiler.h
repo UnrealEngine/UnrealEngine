@@ -124,6 +124,7 @@ private:
 	TArray<FInstancedStruct> InstanceStructs;
 	TArray<FInstancedStruct> SharedInstanceStructs;
 	TArray<FInstancedStruct> EvaluationScopeStructs;
+	TArray<FInstancedStruct> ExecutionRuntimeStructs;
 	
 	/** Cached result of MakeCompletionTasksMask for global tasks. Indicates where state tasks should start. */
 	int32 GlobalTaskEndBit = 0;

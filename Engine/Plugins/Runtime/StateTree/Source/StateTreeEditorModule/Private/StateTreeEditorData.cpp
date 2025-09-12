@@ -742,26 +742,85 @@ void UStateTreeEditorData::ReparentStates()
 	});
 }
 
-void UStateTreeEditorData::FixObjectInstance(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node)
+void UStateTreeEditorData::FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node)
 {
-	if (Node.InstanceObject)
-	{
-		// Found a duplicate reference to an object, make unique copy.
-		if (SeenObjects.Contains(Node.InstanceObject))
+	auto NewInstances = [this, &Node, &Outer](const UStruct* Struct, const UStruct* ExecutionRuntimeStruct)
 		{
-			UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Making duplicate node instance %s unique."), *GetFullName(), *GetNameSafe(Node.InstanceObject));
-			Node.InstanceObject = DuplicateObject(Node.InstanceObject, &Outer);
-		}
-		else
-		{
-			// Make sure the instance object is property outered.
-			if (Node.InstanceObject->GetOuter() != &Outer)
+			if (Struct && !Node.Instance.IsValid() && Node.InstanceObject == nullptr)
 			{
-				UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Fixing outer on node instance %s."), *GetFullName(), *GetNameSafe(Node.InstanceObject));
-				Node.InstanceObject->Rename(nullptr, &Outer, REN_DontCreateRedirectors | REN_DoNotDirty);
+				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Struct))
+				{
+					Node.Instance.InitializeAs(InstanceType);
+				}
+				else if (const UClass* InstanceClass = Cast<const UClass>(Struct))
+				{
+					Node.InstanceObject = NewObject<UObject>(&Outer, InstanceClass);
+				}
 			}
-		}
-		SeenObjects.Add(Node.InstanceObject);
+			if (ExecutionRuntimeStruct && !Node.ExecutionRuntimeData.IsValid() && Node.ExecutionRuntimeDataObject == nullptr)
+			{
+				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(ExecutionRuntimeStruct))
+				{
+					Node.ExecutionRuntimeData.InitializeAs(InstanceType);
+				}
+				else if (const UClass* InstanceClass = Cast<const UClass>(ExecutionRuntimeStruct))
+				{
+					Node.ExecutionRuntimeDataObject = NewObject<UObject>(&Outer, InstanceClass);
+				}
+			}
+		};
+	auto FixInstance = [this, &SeenObjects, &Outer](FInstancedStruct& Instance, const UStruct* Struct)
+		{
+			if (Instance.IsValid())
+			{
+				if (Instance.GetScriptStruct() != Struct)
+				{
+					Instance.Reset();
+				}
+			}
+		};
+	auto FixInstanceObject = [this, &SeenObjects, &Outer](TObjectPtr<UObject>& InstanceObject, const UStruct* Struct)
+		{
+			if (InstanceObject)
+			{
+				if (InstanceObject->GetClass() != Struct)
+				{
+					InstanceObject = nullptr;
+				}
+				// Found a duplicate reference to an object, make unique copy.
+				else if(SeenObjects.Contains(InstanceObject))				
+				{
+					UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Making duplicate node instance %s unique."), *GetFullName(), *GetNameSafe(InstanceObject));
+					InstanceObject = DuplicateObject(InstanceObject, &Outer);
+				}
+				else
+				{
+					// Make sure the instance object is property outered.
+					if (InstanceObject->GetOuter() != &Outer)
+					{
+						UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Fixing outer on node instance %s."), *GetFullName(), *GetNameSafe(InstanceObject));
+						InstanceObject->Rename(nullptr, &Outer, REN_DontCreateRedirectors | REN_DoNotDirty);
+					}
+				}
+				SeenObjects.Add(InstanceObject);
+			}
+		};
+
+	const FStateTreeNodeBase* NodeBase = Node.Node.GetPtr<FStateTreeNodeBase>();
+	if (NodeBase)
+	{
+		FixInstance(Node.Instance, NodeBase->GetInstanceDataType());
+		FixInstanceObject(Node.InstanceObject, NodeBase->GetInstanceDataType());
+		FixInstance(Node.ExecutionRuntimeData, NodeBase->GetExecutionRuntimeDataType());
+		FixInstanceObject(Node.ExecutionRuntimeDataObject, NodeBase->GetExecutionRuntimeDataType());
+		NewInstances(NodeBase->GetInstanceDataType(), NodeBase->GetExecutionRuntimeDataType());
+	}
+	else
+	{
+		Node.Instance.Reset();
+		Node.InstanceObject = nullptr;
+		Node.ExecutionRuntimeData.Reset();
+		Node.ExecutionRuntimeDataObject = nullptr;
 	}
 };
 
@@ -780,16 +839,16 @@ void UStateTreeEditorData::FixObjectNodes()
 		// Enter conditions
 		for (FStateTreeEditorNode& Node : State.EnterConditions)
 		{
-			TreeData->FixObjectInstance(SeenObjects, State, Node);
+			TreeData->FixObjectInstances(SeenObjects, State, Node);
 		}
 		
 		// Tasks
 		for (FStateTreeEditorNode& Node : State.Tasks)
 		{
-			TreeData->FixObjectInstance(SeenObjects, State, Node);
+			TreeData->FixObjectInstances(SeenObjects, State, Node);
 		}
 
-		TreeData->FixObjectInstance(SeenObjects, State, State.SingleTask);
+		TreeData->FixObjectInstances(SeenObjects, State, State.SingleTask);
 
 
 		// Transitions
@@ -797,7 +856,7 @@ void UStateTreeEditorData::FixObjectNodes()
 		{
 			for (FStateTreeEditorNode& Node : Transition.Conditions)
 			{
-				TreeData->FixObjectInstance(SeenObjects, State, Node);
+				TreeData->FixObjectInstances(SeenObjects, State, Node);
 			}
 		}
 		
@@ -806,12 +865,12 @@ void UStateTreeEditorData::FixObjectNodes()
 
 	for (FStateTreeEditorNode& Node : Evaluators)
 	{
-		FixObjectInstance(SeenObjects, *this, Node);
+		FixObjectInstances(SeenObjects, *this, Node);
 	}
 
 	for (FStateTreeEditorNode& Node : GlobalTasks)
 	{
-		FixObjectInstance(SeenObjects, *this, Node);
+		FixObjectInstances(SeenObjects, *this, Node);
 	}
 }
 

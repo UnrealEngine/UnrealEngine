@@ -29,6 +29,9 @@ namespace UE::StateTree::InstanceData::Private
 	/** @return true if all instances are valid. */
 	[[nodiscard]] bool AreAllInstancesValid(const FInstancedStructContainer& InstanceStructs);
 
+	/** Returns number of bytes allocated for the array  */
+	[[nodiscard]] int32 GetAllocatedMemory(const FInstancedStructContainer& InstanceStructs);
+
 	/** Duplicates object, and tries to covert old BP classes (REINST_*) to their newer version. */
 	[[nodiscard]] TNotNull<UObject*> CopyNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner, bool bDuplicate);
 
@@ -37,10 +40,11 @@ namespace UE::StateTree::InstanceData::Private
 
 	/** Appends new items to the instance, and moves existing data into the allocated instances. */
 	template<typename TOtherType>
-	void AppendToInstanceStructContainer(FInstancedStructContainer& InstanceStructs, TNotNull<UObject*> InOwner, TConstArrayView<TOtherType> InStructs, bool bDuplicateWrappedObject)
+	int32 AppendToInstanceStructContainer(FInstancedStructContainer& InstanceStructs, TNotNull<UObject*> InOwner, TConstArrayView<TOtherType> InStructs, bool bDuplicateWrappedObject)
 	{
 		const int32 StartIndex = InstanceStructs.Num();
 		InstanceStructs.Append(InStructs);
 		PostAppendToInstanceStructContainer(InstanceStructs, InOwner, bDuplicateWrappedObject, StartIndex);
+		return StartIndex;
 	}
 } // namespace

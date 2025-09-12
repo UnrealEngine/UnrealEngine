@@ -244,6 +244,7 @@ void UStateTree::ResetCompiled()
 	Nodes.Reset();
 	DefaultInstanceData.Reset();
 	DefaultEvaluationScopeInstanceData.Reset();
+	DefaultExecutionRuntimeData.Reset();
 	SharedInstanceData.Reset();
 	ContextDataDescs.Reset();
 	PropertyBindings.Reset();
@@ -377,6 +378,17 @@ void UStateTree::PostLoad()
 		FStructView NodeView = Nodes[NodeIndex];
 		if (FStateTreeNodeBase* Node = NodeView.GetPtr<FStateTreeNodeBase>())
 		{
+			auto PostLoadInstance = [&Node]<typename T>(T & Container, FStateTreeIndex16 Index)
+			{
+				if (Container.IsObject(Index.Get()))
+				{
+					Node->PostLoad(Container.GetMutableObject(Index.Get()));
+				}
+				else
+				{
+					Node->PostLoad(Container.GetMutableStruct(Index.Get()));
+				}
+			};
 			if (Node->InstanceTemplateIndex.IsValid())
 			{
 				const bool bIsUsingSharedInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
@@ -385,26 +397,15 @@ void UStateTree::PostLoad()
 					|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject;
 				if (bIsUsingEvaluationScopeInstanceData)
 				{
-					if (DefaultEvaluationScopeInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
-					{
-						Node->PostLoad(DefaultEvaluationScopeInstanceData.GetMutableObject(Node->InstanceTemplateIndex.Get()));
-					}
-					else
-					{
-						Node->PostLoad(DefaultEvaluationScopeInstanceData.GetMutableStruct(Node->InstanceTemplateIndex.Get()));
-					}
+					PostLoadInstance(DefaultEvaluationScopeInstanceData, Node->InstanceTemplateIndex);
+				}
+				else if (bIsUsingSharedInstanceData)
+				{
+					PostLoadInstance(SharedInstanceData, Node->InstanceTemplateIndex);
 				}
 				else
 				{
-					FStateTreeInstanceData& SourceInstanceData = bIsUsingSharedInstanceData ? SharedInstanceData : DefaultInstanceData;
-					if (SourceInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
-					{
-						Node->PostLoad(SourceInstanceData.GetMutableObject(Node->InstanceTemplateIndex.Get()));
-					}
-					else
-					{
-						Node->PostLoad(SourceInstanceData.GetMutableStruct(Node->InstanceTemplateIndex.Get()));
-					}
+					PostLoadInstance(DefaultInstanceData, Node->InstanceTemplateIndex);
 				}
 			}
 		}
@@ -502,115 +503,135 @@ bool UStateTree::ValidateInstanceData()
 		const FStateTreeNodeBase* Node = NodeView.GetPtr<const FStateTreeNodeBase>();
 		if (Node && Node->InstanceTemplateIndex.IsValid())
 		{
-			const UStruct* CurrentInstanceDataType = nullptr;
-			{
-				 const bool bIsUsingSharedInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
-					|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceDataObject;
-				 const bool bIsUsingEvaluationScopeInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
-					 || Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject;
-				if (bIsUsingEvaluationScopeInstanceData)
+			auto TestInstanceData = [this, Node, Index, &bResult](const UStruct* CurrentInstanceDataType, const UStruct* DesiredInstanceDataType)
 				{
-					if (DefaultEvaluationScopeInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+					if (CurrentInstanceDataType == nullptr)
 					{
-						const UObject* InstanceObject = DefaultEvaluationScopeInstanceData.GetObject(Node->InstanceTemplateIndex.Get());
-						CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
+						UE_LOG(LogStateTree, Error, TEXT("%s: node (%d) '%s' with name '%s' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion.")
+							, *GetPathName()
+							, Index
+							, *WriteToString<64>(Node->StaticStruct()->GetFName())
+							, *WriteToString<128>(Node->Name)
+							);
+
+						bResult = false;
+						return;
+					}
+
+					auto HasNewerVersionExists = [](TNotNull<const UStruct*> InstanceDataType)
+					{
+						// Is the class/scriptstruct a blueprint that got replaced by another class.
+						bool bHasNewerVersionExists = InstanceDataType->HasAnyFlags(RF_NewerVersionExists);
+						if (!bHasNewerVersionExists)
+						{
+							if (const UClass* InstanceDataClass = Cast<UClass>(InstanceDataType))
+							{
+								bHasNewerVersionExists = InstanceDataClass->HasAnyClassFlags(CLASS_NewerVersionExists);
+							}
+							else if (const UScriptStruct* InstanceDataStruct = Cast<UScriptStruct>(InstanceDataType))
+							{
+								bHasNewerVersionExists = (InstanceDataStruct->StructFlags & STRUCT_NewerVersionExists) != 0;
+							}
+						}
+						return bHasNewerVersionExists;
+					};
+
+					if (HasNewerVersionExists(CurrentInstanceDataType))
+					{
+						bool bLogError = true;
+#if WITH_EDITOR
+						OutOfDateStructs.Add(CurrentInstanceDataType);
+						bLogError = false;
+#endif
+
+						if (bLogError)
+						{
+							UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' has a newer version."), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
+						}
+
+						bResult = false;
+					}
+
+					{
+						// The FMyInstance::StaticStruct doesn't get a notification like the other objects when reinstanced.
+						const bool bDesiredHasNewerVersion = HasNewerVersionExists(DesiredInstanceDataType);
+
+						// Use strict testing so that the users will have option to initialize data mismatch if the type changes (even if potentially compatible).
+						if (CurrentInstanceDataType != DesiredInstanceDataType
+							&& !bDesiredHasNewerVersion)
+						{
+							bool bLogError = true;
+#if WITH_EDITOR
+							const UClass* CurrentInstanceDataClass = Cast<UClass>(CurrentInstanceDataType);
+							const UClass* DesiredInstanceDataClass = Cast<UClass>(DesiredInstanceDataType);
+							if (CurrentInstanceDataClass && DesiredInstanceDataClass)
+							{
+								// Because of the loading order. It's possible that the OnObjectsReinstanced did not completed.
+								if (CurrentInstanceDataClass->ClassGeneratedBy == DesiredInstanceDataClass->ClassGeneratedBy)
+								{
+									OutOfDateStructs.Add(CurrentInstanceDataType);
+									bLogError = false;
+								}
+							}
+#endif
+							if (bLogError)
+							{
+								UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' does not match '%s'"), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *GetNameSafe(CurrentInstanceDataType), *GetNameSafe(DesiredInstanceDataType));
+							}
+							bResult = false;
+						}
+					}
+				};
+
+			{
+				const UStruct* CurrentInstanceDataType = nullptr;
+				{
+					const bool bIsUsingSharedInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
+						|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceDataObject;
+					const bool bIsUsingEvaluationScopeInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+						|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject;
+					if (bIsUsingEvaluationScopeInstanceData)
+					{
+						if (DefaultEvaluationScopeInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+						{
+							const UObject* InstanceObject = DefaultEvaluationScopeInstanceData.GetObject(Node->InstanceTemplateIndex.Get());
+							CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
+						}
+						else
+						{
+							CurrentInstanceDataType = DefaultEvaluationScopeInstanceData.GetStruct(Node->InstanceTemplateIndex.Get()).GetScriptStruct();
+						}
 					}
 					else
 					{
-						CurrentInstanceDataType = DefaultEvaluationScopeInstanceData.GetStruct(Node->InstanceTemplateIndex.Get()).GetScriptStruct();
+						const FStateTreeInstanceData& SourceInstanceData = bIsUsingSharedInstanceData ? SharedInstanceData : DefaultInstanceData;
+						if (SourceInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+						{
+							const UObject* InstanceObject = SourceInstanceData.GetObject(Node->InstanceTemplateIndex.Get());
+							CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
+						}
+						else
+						{
+							CurrentInstanceDataType = SourceInstanceData.GetStruct(Node->InstanceTemplateIndex.Get()).GetScriptStruct();
+						}
 					}
+				}
+				TestInstanceData(CurrentInstanceDataType, Node->GetInstanceDataType());
+			}
+
+			if (Node->ExecutionRuntimeTemplateIndex.IsValid())
+			{
+				const UStruct* CurrentInstanceDataType = nullptr;
+				if (GetDefaultExecutionRuntimeData().IsObject(Node->ExecutionRuntimeTemplateIndex.Get()))
+				{
+					const UObject* InstanceObject = GetDefaultExecutionRuntimeData().GetObject(Node->ExecutionRuntimeTemplateIndex.Get());
+					CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
 				}
 				else
 				{
-					const FStateTreeInstanceData& SourceInstanceData = bIsUsingSharedInstanceData ? SharedInstanceData : DefaultInstanceData;
-					if (SourceInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
-					{
-						const UObject* InstanceObject = SourceInstanceData.GetObject(Node->InstanceTemplateIndex.Get());
-						CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
-					}
-					else
-					{
-						CurrentInstanceDataType = SourceInstanceData.GetStruct(Node->InstanceTemplateIndex.Get()).GetScriptStruct();
-					}
+					CurrentInstanceDataType = GetDefaultExecutionRuntimeData().GetStruct(Node->ExecutionRuntimeTemplateIndex.Get()).GetScriptStruct();
 				}
-			}
-
-			if (CurrentInstanceDataType == nullptr)
-			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: node (%d) '%s' with name '%s' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion.")
-					, *GetPathName()
-					, Index
-					, *WriteToString<64>(Node->StaticStruct()->GetFName())
-					, *WriteToString<128>(Node->Name)
-					);
-
-				bResult = false;
-				continue;
-			}
-
-			auto HasNewerVersionExists = [](const UStruct* InstanceDataType)
-			{
-				// Is the class/scriptstruct a blueprint that got replaced by another class.
-				bool bHasNewerVersionExists = InstanceDataType->HasAnyFlags(RF_NewerVersionExists);
-				if (!bHasNewerVersionExists)
-				{
-					if (const UClass* InstanceDataClass = Cast<UClass>(InstanceDataType))
-					{
-						bHasNewerVersionExists = InstanceDataClass->HasAnyClassFlags(CLASS_NewerVersionExists);
-					}
-					else if (const UScriptStruct* InstanceDataStruct = Cast<UScriptStruct>(InstanceDataType))
-					{
-						bHasNewerVersionExists = (InstanceDataStruct->StructFlags & STRUCT_NewerVersionExists) != 0;
-					}
-				}
-				return bHasNewerVersionExists;
-			};
-
-			if (HasNewerVersionExists(CurrentInstanceDataType))
-			{
-				bool bLogError = true;
-#if WITH_EDITOR
-				OutOfDateStructs.Add(CurrentInstanceDataType);
-				bLogError = false;
-#endif
-
-				if (bLogError)
-				{
-					UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' has a newer version."), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
-				}
-
-				bResult = false;
-			}
-
-			{
-				const UStruct* DesiredInstanceDataType = Node->GetInstanceDataType();
-				// The FMyInstance::StaticStruct doesn't get a notification like the other objects when reinstanced.
-				const bool bDesiredHasNewerVersion = HasNewerVersionExists(DesiredInstanceDataType);
-
-				// Use strict testing so that the users will have option to initialize data mismatch if the type changes (even if potentially compatible).
-				if (CurrentInstanceDataType != DesiredInstanceDataType
-					&& !bDesiredHasNewerVersion)
-				{
-					bool bLogError = true;
-#if WITH_EDITOR
-					const UClass* CurrentInstanceDataClass = Cast<UClass>(CurrentInstanceDataType);
-					const UClass* DesiredInstanceDataClass = Cast<UClass>(DesiredInstanceDataType);
-					if (CurrentInstanceDataClass && DesiredInstanceDataClass)
-					{
-						// Because of the loading order. It's possible that the OnObjectsReinstanced did not completed.
-						if (CurrentInstanceDataClass->ClassGeneratedBy == DesiredInstanceDataClass->ClassGeneratedBy)
-						{
-							OutOfDateStructs.Add(CurrentInstanceDataType);
-							bLogError = false;
-						}
-					}
-#endif
-					if (bLogError)
-					{
-						UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' does not match '%s'"), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *GetNameSafe(CurrentInstanceDataType), *GetNameSafe(DesiredInstanceDataType));
-					}
-					bResult = false;
-				}
+				TestInstanceData(CurrentInstanceDataType, Node->GetExecutionRuntimeDataType());
 			}
 		}
 	}
@@ -710,6 +731,12 @@ bool UStateTree::Link()
 	if (!DefaultEvaluationScopeInstanceData.AreAllInstancesValid())
 	{
 		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing evaluation scope instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
+		return false;
+	}
+
+	if (!GetDefaultExecutionRuntimeData().AreAllInstancesValid())
+	{
+		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing execution runtime data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
 		return false;
 	}
 	
@@ -1469,53 +1496,35 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		PrintViewNameSafe(Index, Node);
 	}
 
+	auto PrintInstanceData = [&DebugString, &PrintObjectNameSafe, &PrintViewNameSafe]<typename T>(T& Container, const FStringView Name)
+		{
+			DebugString.Appendf(TEXT("\n%s(%d)\n"), Name.GetData(), Container.Num());
+			for (int32 Index = 0; Index < Container.Num(); Index++)
+			{
+				if (Container.IsObject(Index))
+				{
+					const UObject* Data = Container.GetObject(Index);
+					PrintObjectNameSafe(Index, Data);
+				}
+				else
+				{
+					const FConstStructView Data = Container.GetStruct(Index);
+					PrintViewNameSafe(Index, Data);
+				}
+			}
+		};
+
 	// Instance InstanceData data (e.g. tasks)
-	DebugString.Appendf(TEXT("\nInstance Data(%d)\n"), DefaultInstanceData.Num());
-	for (int32 Index = 0; Index < DefaultInstanceData.Num(); Index++)
-	{
-		if (DefaultInstanceData.IsObject(Index))
-		{
-			const UObject* Data = DefaultInstanceData.GetObject(Index);
-			PrintObjectNameSafe(Index, Data);
-		}
-		else
-		{
-			const FConstStructView Data = DefaultInstanceData.GetStruct(Index);
-			PrintViewNameSafe(Index, Data);
-		}
-	}
+	PrintInstanceData(DefaultInstanceData, TEXT("Instance Data"));
 
 	// Shared Instance data (e.g. conditions/evaluators)
-	DebugString.Appendf(TEXT("\nShared Instance Data(%d)\n"), SharedInstanceData.Num());
-	for (int32 Index = 0; Index < SharedInstanceData.Num(); Index++)
-	{
-		if (SharedInstanceData.IsObject(Index))
-		{
-			const UObject* Data = SharedInstanceData.GetObject(Index);
-			PrintObjectNameSafe(Index, Data);
-		}
-		else
-		{
-			const FConstStructView Data = SharedInstanceData.GetStruct(Index);
-			PrintViewNameSafe(Index, Data);
-		}
-	}
+	PrintInstanceData(SharedInstanceData, TEXT("Shared Instance Data"));
 
-	// Execution Scope InstanceData data (e.g. tasks)
-	DebugString.Appendf(TEXT("\nExecution Scope(%d)\n"), DefaultEvaluationScopeInstanceData.Num());
-	for (int32 Index = 0; Index < DefaultEvaluationScopeInstanceData.Num(); Index++)
-	{
-		if (DefaultEvaluationScopeInstanceData.IsObject(Index))
-		{
-			const UObject* Data = DefaultEvaluationScopeInstanceData.GetObject(Index);
-			PrintObjectNameSafe(Index, Data);
-		}
-		else
-		{
-			const FConstStructView Data = DefaultEvaluationScopeInstanceData.GetStruct(Index);
-			PrintViewNameSafe(Index, Data);
-		}
-	}
+	// Evaluation Scope InstanceData data (e.g. conditions/evaluators)
+	PrintInstanceData(DefaultEvaluationScopeInstanceData, TEXT("Evaluation Scope Instance Data"));
+
+	// Execution Runtime InstanceData data (e.g. tasks)
+	PrintInstanceData(GetDefaultExecutionRuntimeData(), TEXT("Execution Runtime Instance Data"));
 
 	// External data (e.g. fragments, subsystems)
 	DebugString.Appendf(TEXT("\nExternal Data(%d)\n"), ExternalDataDescs.Num());

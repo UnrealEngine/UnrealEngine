@@ -40,6 +40,22 @@ namespace UE::StateTree::InstanceData::Private
 		return true;
 	}
 
+	int32 GetAllocatedMemory(const FInstancedStructContainer& InstanceStructs)
+	{
+		int32 Size = InstanceStructs.GetAllocatedMemory();
+		for (FConstStructView Instance : InstanceStructs)
+		{
+			if (const FStateTreeInstanceObjectWrapper* Wrapper = Instance.GetPtr<const FStateTreeInstanceObjectWrapper>())
+			{
+				if (Wrapper->InstanceObject)
+				{
+					Size += Wrapper->InstanceObject->GetClass()->GetStructureSize();
+				}
+			}
+		}
+		return Size;
+	}
+
 	TNotNull<UObject*> CopyNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner, bool bDuplicate)
 	{
 		const UClass* InstanceClass = Instance->GetClass();
@@ -354,6 +370,8 @@ namespace UE::StateTree::InstanceData
 FStateTreeInstanceStorage::FStateTreeInstanceStorage(const FStateTreeInstanceStorage& Other)
 	: InstanceStructs(Other.InstanceStructs)
 	, ExecutionState(Other.ExecutionState)
+	, ExecutionRuntimeData(Other.ExecutionRuntimeData)
+	, ExecutionRuntimeDataInfos(Other.ExecutionRuntimeDataInfos)
 	, TemporaryInstances(Other.TemporaryInstances)
 	, EventQueue(MakeShared<FStateTreeEventQueue>(*Other.EventQueue))
 	, TransitionRequests(Other.TransitionRequests)
@@ -371,6 +389,8 @@ FStateTreeInstanceStorage::FStateTreeInstanceStorage(const FStateTreeInstanceSto
 FStateTreeInstanceStorage::FStateTreeInstanceStorage(FStateTreeInstanceStorage&& Other) noexcept
 	: InstanceStructs(MoveTemp(Other.InstanceStructs))
 	, ExecutionState(MoveTemp(Other.ExecutionState))
+	, ExecutionRuntimeData(MoveTemp(Other.ExecutionRuntimeData))
+	, ExecutionRuntimeDataInfos(MoveTemp(Other.ExecutionRuntimeDataInfos))
 	, TemporaryInstances(MoveTemp(Other.TemporaryInstances))
 	, EventQueue(Other.EventQueue)
 	, TransitionRequests(MoveTemp(Other.TransitionRequests))
@@ -393,6 +413,8 @@ FStateTreeInstanceStorage& FStateTreeInstanceStorage::operator=(const FStateTree
 {
 	InstanceStructs = Other.InstanceStructs;
 	ExecutionState = Other.ExecutionState;
+	ExecutionRuntimeData = Other.ExecutionRuntimeData;
+	ExecutionRuntimeDataInfos = Other.ExecutionRuntimeDataInfos;
 	TemporaryInstances = Other.TemporaryInstances;
 	EventQueue = MakeShared<FStateTreeEventQueue>(*Other.EventQueue);
 	TransitionRequests = Other.TransitionRequests;
@@ -415,6 +437,8 @@ FStateTreeInstanceStorage& FStateTreeInstanceStorage::operator=(FStateTreeInstan
 {
 	InstanceStructs = MoveTemp(Other.InstanceStructs);
 	ExecutionState = MoveTemp(Other.ExecutionState);
+	ExecutionRuntimeData = MoveTemp(Other.ExecutionRuntimeData);
+	ExecutionRuntimeDataInfos = MoveTemp(Other.ExecutionRuntimeDataInfos);
 	TemporaryInstances = MoveTemp(Other.TemporaryInstances);
 	EventQueue = Other.EventQueue;
 	Other.EventQueue = MakeShared<FStateTreeEventQueue>();
@@ -483,7 +507,34 @@ void FStateTreeInstanceStorage::ResetTransitionRequests()
 
 bool FStateTreeInstanceStorage::AreAllInstancesValid() const
 {
-	return UE::StateTree::InstanceData::Private::AreAllInstancesValid(InstanceStructs);
+	return UE::StateTree::InstanceData::Private::AreAllInstancesValid(InstanceStructs)
+		&& ExecutionRuntimeData.AreAllInstancesValid();
+}
+
+int32 FStateTreeInstanceStorage::AddExecutionRuntimeData(TNotNull<UObject*> Owner, const UE::StateTree::FExecutionFrameHandle FrameHandle)
+{
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::InstanceData;
+
+	check(FrameHandle.IsValid());
+
+	const FObjectKey StateTreeKey = FrameHandle.GetStateTree();
+	const FExecutionRuntimeInfo* Info = ExecutionRuntimeDataInfos.FindByPredicate([StateTreeKey](const FExecutionRuntimeInfo& Other)
+		{
+			return Other.StateTree == StateTreeKey;
+		});
+	if (Info != nullptr)
+	{
+		return Info->StartIndex;
+	}
+
+	const int32 StartIndex = ExecutionRuntimeData.Append(Owner, FrameHandle.GetStateTree()->GetDefaultExecutionRuntimeData(), FInstanceContainer::FAddArgs());
+
+	FExecutionRuntimeInfo& NewInfo = ExecutionRuntimeDataInfos.AddDefaulted_GetRef();
+	NewInfo.StateTree = StateTreeKey;
+	NewInfo.StartIndex = StartIndex;
+
+	return StartIndex;
 }
 
 FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData)
@@ -587,6 +638,8 @@ void FStateTreeInstanceStorage::Reset()
 {
 	InstanceStructs.Reset();
 	ExecutionState.Reset();
+	ExecutionRuntimeData.Reset();
+	ExecutionRuntimeDataInfos.Reset();
 	TemporaryInstances.Reset();
 	if (bIsOwningEventQueue)
 	{
@@ -765,18 +818,8 @@ int32 FStateTreeInstanceData::GetEstimatedMemoryUsage() const
 	const FStateTreeInstanceStorage& Storage = GetStorage();
 	int32 Size = sizeof(FStateTreeInstanceData);
 
-	Size += Storage.InstanceStructs.GetAllocatedMemory();
-
-	for (FConstStructView Instance : Storage.InstanceStructs)
-	{
-		if (const FStateTreeInstanceObjectWrapper* Wrapper = Instance.GetPtr<const FStateTreeInstanceObjectWrapper>())
-		{
-			if (Wrapper->InstanceObject)
-			{
-				Size += Wrapper->InstanceObject->GetClass()->GetStructureSize();
-			}
-		}
-	}
+	Size += UE::StateTree::InstanceData::Private::GetAllocatedMemory(Storage.InstanceStructs);
+	Size += Storage.ExecutionRuntimeData.GetAllocatedMemory();
 
 	return Size;
 }

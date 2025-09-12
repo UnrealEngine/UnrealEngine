@@ -249,6 +249,10 @@ public:
 		{
 			EditorNode.Instance.InitializeAs(InstanceType);
 		}
+		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Eval.GetExecutionRuntimeDataType()))
+		{
+			EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
+		}
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
@@ -266,6 +270,10 @@ public:
 		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetInstanceDataType()))
 		{
 			EditorNode.Instance.InitializeAs(InstanceType);
+		}
+		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetExecutionRuntimeDataType()))
+		{
+			EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
 		}
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
@@ -341,7 +349,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 	UE_API virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(const UScriptStruct* NodeStruct, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const override;
 
-	UE_API void FixObjectInstance(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
+	UE_API void FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
 	UE_API void FixObjectNodes();
 	UE_API void FixDuplicateIDs();
 	UE_API void DuplicateIDs();

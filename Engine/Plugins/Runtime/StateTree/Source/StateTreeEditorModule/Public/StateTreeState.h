@@ -103,6 +103,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			CondNode.Instance.InitializeAs(InstanceType);
 		}
+		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
+		{
+			CondNode.ExecutionRuntimeData.InitializeAs(InstanceType);
+		}
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
@@ -275,6 +279,10 @@ public:
 		{
 			CondNode.Instance.InitializeAs(InstanceType);
 		}
+		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
+		{
+			CondNode.ExecutionRuntimeData.InitializeAs(InstanceType);
+		}
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
@@ -292,6 +300,10 @@ public:
 		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
 		{
 			TaskItem.Instance.InitializeAs(InstanceType);
+		}
+		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
+		{
+			TaskItem.ExecutionRuntimeData.InitializeAs(InstanceType);
 		}
 		return static_cast<TStateTreeEditorNode<T>&>(TaskItem);
 	}
