@@ -698,11 +698,13 @@ namespace UE
 				ImportAssetObjectLODDataRef.bDiffPose = false;
 				TArray <Private::FJointInfo> JointInfos;
 				TArray<FString> BoneNotBindNames;
+				TSet<FName> UsedBoneNames;
 				Private::FSkeletonHelper::RecursiveAddBones(Arguments.NodeContainer
 					, RootJointNodeId
 					, JointInfos
 					, INDEX_NONE
 					, ImportAssetObjectLODDataRef.RefBonesBinary
+					, UsedBoneNames
 					, ImportAssetObjectLODDataRef.bUseTimeZeroAsBindPose
 					, ImportAssetObjectLODDataRef.bDiffPose
 					, BoneNotBindNames
