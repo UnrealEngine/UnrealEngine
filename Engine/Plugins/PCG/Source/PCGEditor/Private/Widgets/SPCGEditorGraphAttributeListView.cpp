@@ -805,7 +805,7 @@ const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData() 
 	}
 
 	const FPCGEditorInspectionDataEntry& Entry = PCGEditorPtr.Pin()->GetInspectionDataManager().GetInspectionEntry(WidgetEntryNumber);
-	return Entry.InspectionData;
+	return &Entry.InspectionData;
 }
 
 void SPCGEditorGraphAttributeListView::RefreshAttributeList()

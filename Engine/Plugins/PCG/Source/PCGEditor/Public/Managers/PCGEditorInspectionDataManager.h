@@ -9,13 +9,13 @@ class UPCGEditorGraphNodeBase;
 
 struct FPCGEditorInspectionDataEntry
 {
-	const FPCGDataCollection* InspectionData = nullptr;
+	FPCGDataCollection InspectionData;
 	TWeakObjectPtr<const UPCGEditorGraphNodeBase> Node;
 	FName PinName = NAME_None;
 	bool bIsOutputPin = true;
 	FPCGStack Stack;
 
-	bool IsValid() const { return InspectionData != nullptr; }
+	PCGEDITOR_API bool IsValid() const;
 	PCGEDITOR_API void Clear();
 };
 
@@ -75,11 +75,16 @@ public:
 	// If the entry is invalid at this index, return the first one (so multiple widget would show the same thing).
 	PCGEDITOR_API const FPCGEditorInspectionDataEntry& GetInspectionEntry(int32 EntryIndex);
 
+	/** Add UObject references for GC */
+	PCGEDITOR_API void AddReferencedObjects(FReferenceCollector& Collector);
+
 	FOnInspectedStackChanged OnInspectedStackChangedDelegate;
 	FOnInspectionEntryChanged OnInspectionEntryChangedDelegate;
 
 private:
 	FPCGEditorInspectionDataEntry ConstructEntry(const FPCGEditorInspectionDataEntrySetupParams& InParams) const;
+
+	bool GetInspectionData_Internal(const FPCGEditorInspectionDataEntrySetupParams& InParams, FPCGDataCollection const*& OutData, FPCGStack& OutStack, UPCGPin const*& OutPin) const;
 	
 	FPCGSoftGraphExecutionSource PCGSourceBeingInspected;
 	// Implementation note: we'll keep the last valid source inspected so we don't un-inspect on spurious selection changes
