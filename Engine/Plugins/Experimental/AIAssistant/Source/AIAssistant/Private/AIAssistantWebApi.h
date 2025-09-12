@@ -228,6 +228,8 @@ namespace UE::AIAssistant
 		// Set agent environment for the conversational UI.
 		void SetAgentEnvironment(const FAgentEnvironmentId& AgentEnvironmentId);
 
+		void UpdateGlobalLocale(const FString& LocaleString);
+
 	protected:
 		// Format a function call of a member with result handling.
 		FString FormatFunctionCall(
