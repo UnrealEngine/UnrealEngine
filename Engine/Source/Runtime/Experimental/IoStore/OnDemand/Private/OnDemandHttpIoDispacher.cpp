@@ -1074,7 +1074,14 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 FHttpRequest* FHttpDispatcher::GetNextRequest()
 {
-	return bRecreateHttpClient == false ? HttpQueue.Dequeue() : nullptr;
+	if (!bRecreateHttpClient)
+	{
+		return HttpQueue.Dequeue();
+	}
+	else
+	{
+		return nullptr;
+	}
 }
 
 void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange)
