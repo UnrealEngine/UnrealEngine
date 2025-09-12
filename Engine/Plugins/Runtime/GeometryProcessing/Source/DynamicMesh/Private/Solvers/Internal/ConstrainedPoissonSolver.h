@@ -199,7 +199,13 @@ public:
 	bool Solve(const FSOAPositions& SourceVector, FSOAPositions& SolutionVector) const
 	{
 		checkSlow(bMatrixSolverDirty == false);
-		FConstrainedSolverTimeLogger Timmer(TEXT("Post-setup solve time"));
+
+		if (MatrixSolver->bSucceeded() == false)  // check that the factorization succeeded 
+		{
+			return false;
+		}
+
+		FConstrainedSolverTimeLogger Timer(TEXT("Post-setup solve time"));
 
 		FSparseMatrixD& SymmetricMatrix = *SymmetricMatrixPtr;
 		// Set up the source vector
@@ -224,8 +230,13 @@ public:
 	bool Solve(FSOAPositions& SolutionVector) const
 	{
 		checkSlow(bMatrixSolverDirty == false);
-		
-		FConstrainedSolverTimeLogger Timmer(TEXT("Post-setup solve time"));
+
+		if (MatrixSolver->bSucceeded() == false)  // check that the factorization succeeded 
+		{
+			return false;
+		}
+
+		FConstrainedSolverTimeLogger Timer(TEXT("Post-setup solve time"));
 
 		FSparseMatrixD& SymmetricMatrix = *SymmetricMatrixPtr;
 		FSOAPositions RHSVector((int32)SymmetricMatrix.cols());
