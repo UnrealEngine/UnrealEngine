@@ -1017,11 +1017,11 @@ namespace UnrealBuildTool
 						Logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", Compiler, BaseDir, ProductId, Version);
 					}
 
-					Installations = Installations.OrderByDescending(x => x.Compiler)
+					Installations = [.. Installations.OrderBy(x => x.Compiler)
 						.ThenBy(x => x.bCommunity)
 						.ThenBy(x => x.ReleaseChannel)
 						.ThenByDescending(x => x.Version)
-						.ToList();
+					];
 				}
 				catch (Exception Ex)
 				{
