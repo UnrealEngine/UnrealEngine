@@ -2,13 +2,18 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
+using Polly;
+using Polly.Extensions.Http;
 
 namespace EpicGames.Slack
 {
@@ -68,7 +73,7 @@ namespace EpicGames.Slack
 	/// <summary>
 	/// Wrapper around Slack client functionality
 	/// </summary>
-	public class SlackClient
+	public sealed class SlackClient : IDisposable
 	{
 		class SlackResponse
 		{
@@ -88,14 +93,53 @@ namespace EpicGames.Slack
 		/// </summary>
 		/// <param name="httpClient">Http client for connecting to slack. Should have the necessary authorization headers.</param>
 		/// <param name="logger">Logger interface</param>
-		public SlackClient(HttpClient httpClient, ILogger logger)
+		private SlackClient(HttpClient httpClient, ILogger logger)
 		{
 			_httpClient = httpClient;
-
-			_serializerOptions = new JsonSerializerOptions();
-			_serializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
-
+			_serializerOptions = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 			_logger = logger;
+		}
+		
+		/// <inheritdoc/>
+		public void Dispose()
+		{
+			_httpClient.Dispose();
+		}
+		
+		/// <summary>
+		/// Create a Slack client with a retry policy
+		/// </summary>
+		/// <param name="slackToken">Slack token to use</param>
+		/// <param name="logger">Logger</param>
+		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Polly handler is disposed by HttpClient")]
+		public static SlackClient Create(string? slackToken, ILogger logger)
+		{
+			// Slack has tight rate limiting so respecting their returned retried intervals is useful to avoid TooManyRequests errors
+			Polly.Retry.AsyncRetryPolicy<HttpResponseMessage> retryPolicy = HttpPolicyExtensions
+				.HandleTransientHttpError()
+				.OrResult(r => r.StatusCode == HttpStatusCode.TooManyRequests)
+				.WaitAndRetryAsync(
+					retryCount: 5,
+					sleepDurationProvider: (retryAttempt, outcome, context) =>
+					{
+						if (outcome.Result?.Headers.RetryAfter?.Delta.HasValue == true)
+						{
+							return outcome.Result.Headers.RetryAfter.Delta.Value;
+						}
+						return TimeSpan.FromSeconds(15);
+					},
+					onRetryAsync: (outcome, timespan, retryCount, context) =>
+					{
+						logger.LogInformation("Slack HTTP request to {Uri} was rate limited. Retry {RetryCount}/5. Waiting {WaitTime}s...",
+							outcome.Result.RequestMessage?.RequestUri, retryCount, (int)timespan.TotalSeconds);
+						
+						return Task.CompletedTask;
+					}
+				);
+			PolicyHttpMessageHandler pollyHandler = new (retryPolicy) { InnerHandler = new HttpClientHandler() };
+			HttpClient httpClient = new (pollyHandler, true); // SlackClient will dispose this
+			httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {slackToken ?? ""}");
+			return new SlackClient(httpClient, logger);
 		}
 
 		static bool ShouldLogError<TResponse>(TResponse response) where TResponse : SlackResponse => !response.Ok;
@@ -107,15 +151,11 @@ namespace EpicGames.Slack
 
 		private async Task<TResponse> SendRequestAsync<TResponse>(string requestUrl, object request, Func<TResponse, bool> shouldLogError, CancellationToken cancellationToken) where TResponse : SlackResponse
 		{
-			using (HttpRequestMessage sendMessageRequest = new HttpRequestMessage(HttpMethod.Post, requestUrl))
-			{
-				string requestJson = JsonSerializer.Serialize(request, _serializerOptions);
-				using (StringContent messageContent = new StringContent(requestJson, Encoding.UTF8, "application/json"))
-				{
-					sendMessageRequest.Content = messageContent;
-					return await SendRequestAsync<TResponse>(sendMessageRequest, requestJson, shouldLogError, cancellationToken);
-				}
-			}
+			using HttpRequestMessage sendMessageRequest = new (HttpMethod.Post, requestUrl);
+			string requestJson = JsonSerializer.Serialize(request, _serializerOptions);
+			using StringContent messageContent = new (requestJson, Encoding.UTF8, "application/json");
+			sendMessageRequest.Content = messageContent;
+			return await SendRequestAsync<TResponse>(sendMessageRequest, requestJson, shouldLogError, cancellationToken);
 		}
 
 		private Task<TResponse> SendRequestAsync<TResponse>(HttpRequestMessage request, string requestJson, CancellationToken cancellationToken) where TResponse : SlackResponse

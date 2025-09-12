@@ -236,10 +236,7 @@ namespace HordeServer.Notifications.Sinks
 		static readonly RedisListKey<int> s_redisIssueQueue = "slack/issue-queue";
 		readonly string _redisIssueLockPrefix;
 
-		readonly HttpClient _httpClient;
 		readonly SlackClient _slackClient;
-
-		readonly HttpClient? _adminHttpClient;
 		readonly SlackClient? _adminSlackClient;
 
 		/// <summary>
@@ -272,15 +269,11 @@ namespace HordeServer.Notifications.Sinks
 			_issueQueueTicker = clock.AddSharedTicker("slack-issues", TimeSpan.FromMinutes(1.0), ProcessIssueQueueAsync, _logger);
 			_redisIssueLockPrefix = "slack/issues/";
 
-			_httpClient = new HttpClient();
-			_httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {_settings.SlackToken ?? ""}");
-			_slackClient = new SlackClient(_httpClient, _logger);
+			_slackClient = SlackClient.Create(_settings.SlackToken, _logger);
 
 			if (!String.IsNullOrEmpty(_settings.SlackAdminToken))
 			{
-				_adminHttpClient = new HttpClient();
-				_adminHttpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {_settings.SlackAdminToken}");
-				_adminSlackClient = new SlackClient(_adminHttpClient, _logger);
+				_adminSlackClient = SlackClient.Create(_settings.SlackAdminToken, _logger);
 			}
 
 			_jsonSerializerOptions = new JsonSerializerOptions();
@@ -297,8 +290,8 @@ namespace HordeServer.Notifications.Sinks
 		{
 			await _backgroundTask.DisposeAsync();
 			_userCache.Dispose();
-			_httpClient.Dispose();
-			_adminHttpClient?.Dispose();
+			_slackClient.Dispose();
+			_adminSlackClient?.Dispose();
 			await _issueQueueTicker.DisposeAsync();
 			await _escalateTicker.DisposeAsync();
 		}

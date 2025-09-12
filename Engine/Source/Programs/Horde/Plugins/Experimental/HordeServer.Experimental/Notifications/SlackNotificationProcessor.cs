@@ -45,8 +45,6 @@ namespace HordeServer.Experimental.Notifications
 		readonly IUserCollection _userCollection;
 		readonly IServerInfo _serverInfo;
 		readonly ILogger _logger;
-
-		readonly HttpClient? _httpClient;
 		readonly SlackClient? _slackClient;
 
 		/// <summary>
@@ -110,15 +108,12 @@ namespace HordeServer.Experimental.Notifications
 
 			if (!String.IsNullOrEmpty(buildServerConfig.Value.SlackToken))
 			{
-				_httpClient = new HttpClient();
-				_httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {buildServerConfig.Value.SlackToken}");
-				_slackClient = new SlackClient(_httpClient, _logger);
+				_slackClient = SlackClient.Create(buildServerConfig.Value.SlackToken, _logger);
 			}
 		}
 
 		/// <inheritdoc/>
-		public void Dispose()
-			=> _httpClient?.Dispose();
+		public void Dispose() => _slackClient?.Dispose();
 
 		/// <summary>
 		/// Processes a Job complete notification
