@@ -39,39 +39,29 @@ void FAudioSolveOverridesPropertyTypeCustomization::CustomizeChildren(TSharedRef
 	}};
 	MoodGroup Happiness {FText::FromString("Happy"), {
 		EAudioDrivenAnimationMood::Happiness,
-		EAudioDrivenAnimationMood::Calm,
 		EAudioDrivenAnimationMood::Confidence,
 		EAudioDrivenAnimationMood::Excitement,
-		EAudioDrivenAnimationMood::Playfulness,
-		EAudioDrivenAnimationMood::Love
+		EAudioDrivenAnimationMood::Playfulness
 	}};
 	MoodGroup Sadness {FText::FromString("Sad"), {
 		EAudioDrivenAnimationMood::Sadness,
-		EAudioDrivenAnimationMood::Boredom,
-		EAudioDrivenAnimationMood::Embarrassment,
-		EAudioDrivenAnimationMood::Empathy,
-		EAudioDrivenAnimationMood::Regret,
-		EAudioDrivenAnimationMood::Sulking		
+		EAudioDrivenAnimationMood::Boredom
 	}};
 	MoodGroup Disgust {FText::FromString("Disgust"), {
-		EAudioDrivenAnimationMood::Disgust,
-		EAudioDrivenAnimationMood::Contempt
+		EAudioDrivenAnimationMood::Disgust
 	}};
 	MoodGroup Anger {FText::FromString("Anger"), {
-		EAudioDrivenAnimationMood::Anger},
-		true
+		EAudioDrivenAnimationMood::Anger}
 	};
 	MoodGroup Surprise {FText::FromString("Surprise"), {
-		EAudioDrivenAnimationMood::Surprise,
-		EAudioDrivenAnimationMood::Envy,
+		EAudioDrivenAnimationMood::Surprise
 	}};
 	MoodGroup Fear {FText::FromString("Fear"), {
 		EAudioDrivenAnimationMood::Fear,
-		EAudioDrivenAnimationMood::Concern,
 		EAudioDrivenAnimationMood::Confusion
 	}};
 	
-	TArray<MoodGroup> EnumGroups = {AutoDetect, Neutral, Happiness, Sadness, Disgust, Anger, Surprise, Fear};
+	TArray<MoodGroup> EnumGroups = {AutoDetect, Neutral, Happiness, Sadness, Fear, Disgust, Anger, Surprise};
 
 	EAudioDrivenAnimationMood InitialMood = EAudioDrivenAnimationMood::AutoDetect;
 	uint8 MoodPropertyValue;

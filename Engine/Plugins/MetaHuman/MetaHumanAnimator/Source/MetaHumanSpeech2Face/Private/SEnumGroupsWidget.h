@@ -20,7 +20,6 @@ public:
 	{
 		FText GroupName;
 		TArray<TEnum> EnumValues;
-		bool bForceGrouped = false;
 	};
 	using EnumGroupList = TArray<EnumGroup>;
 
@@ -69,7 +68,7 @@ private:
 		FMenuBuilder MenuBuilder(true, nullptr);
 		for (const EnumGroup& EnumGroup : EnumGroups)
 		{
-			if (EnumGroup.EnumValues.Num() == 1 && !EnumGroup.bForceGrouped)
+			if (EnumGroup.EnumValues.Num() == 1)
 			{
 				TEnum SingleEnum = EnumGroup.EnumValues[0];			
 				MenuBuilder.AddMenuEntry(
