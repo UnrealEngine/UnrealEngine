@@ -570,7 +570,7 @@ bool FMVVMBlueprintPropertyPath::OnFieldRenamed(const UBlueprint* InContext, UCl
 		// Check the path components for the renamed field
 		for (FMVVMBlueprintFieldPath& Path : Paths)
 		{
-			if (bFoundRenamedField)
+			if (bFoundRenamedField && !bIsComponent)
 			{
 				if (!Path.IsFieldSelfContext() && OwnerStruct)
 				{
@@ -603,6 +603,32 @@ bool FMVVMBlueprintPropertyPath::OnFieldRenamed(const UBlueprint* InContext, UCl
 			{
 				Path.SetMemberName(NewObjectName);
 				bFoundRenamedField = true;
+			}
+
+			if (bIsComponent)
+			{
+				const UWidgetBlueprintGeneratedClass* WidgetBPG = Cast<const UWidgetBlueprintGeneratedClass>(OwnerStruct);
+				const UWidgetBlueprint* WidgetBP = WidgetBPG ? Cast<UWidgetBlueprint>(WidgetBPG->ClassGeneratedBy) : Cast<UWidgetBlueprint>(InContext);
+				if (!WidgetBPG)
+				{
+					WidgetBPG = Cast<const UWidgetBlueprintGeneratedClass>(SelfContext);
+				}
+				const FProperty* ComponentProperty = WidgetBPG->FindPropertyByName(Path.GetFieldName(SelfContext));
+				if (const FObjectPropertyBase* ComponentObjectProperty = CastField<FObjectPropertyBase>(ComponentProperty))
+				{
+					if (ComponentObjectProperty->PropertyClass->IsChildOf(UUIComponent::StaticClass()))
+					{ 
+						if (UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBP))
+						{
+							if (UUIComponent* FoundComponent = ComponentWidgetBlueprintExtension->GetComponent(ComponentObjectProperty->PropertyClass, NewObjectName))
+							{
+								const FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(FoundComponent, NewObjectName);
+								Path.SetMemberName(ComponentPropertyName);
+								break;
+							}
+						}
+					}
+				}
 			}
 		}
 	}

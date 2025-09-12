@@ -729,11 +729,12 @@ FMVVMBlueprintPropertyPath SSourceBindingList::CreateBlueprintPropertyPath(SProp
 							if (Source->Key.GetClass() == Component->GetClass())
 							{
 								FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(Component, Widget->GetFName());
-								FProperty* Property = FindFProperty<FObjectPropertyBase>(Cast<UWidgetBlueprintGeneratedClass>(WidgetBlueprint->GeneratedClass), ComponentPropertyName);
-								ensure(Property);
-								FMVVMConstFieldVariant Field = FMVVMConstFieldVariant(Property);
-								PropertyPath.AppendPropertyPath(WidgetBlueprintPtr, Field);
-								CompleteFieldPath.Add(FFieldVariant(Property));
+								if (FProperty* Property = FindFProperty<FObjectPropertyBase>(Cast<UWidgetBlueprintGeneratedClass>(WidgetBlueprint->GeneratedClass), ComponentPropertyName))
+								{
+									FMVVMConstFieldVariant Field = FMVVMConstFieldVariant(Property);
+									PropertyPath.AppendPropertyPath(WidgetBlueprintPtr, Field);
+									CompleteFieldPath.Add(FFieldVariant(Property));
+								}
 								break;
 							}
 						}
