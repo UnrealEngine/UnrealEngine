@@ -8,6 +8,8 @@
 
 class ITargetPlatform;
 class FArchive;
+namespace UE::ZenFileSystemManifest { class FFileFilter; }
+namespace UE::ZenFileSystemManifest { class FManifestGenerator; }
 
 struct FZenFileSystemManifestEntry
 {
@@ -61,8 +63,6 @@ public:
 	}
 
 private:
-	static void GetExtensionDirs(TArray<FString>& OutExtensionDirs, const TCHAR* BaseDir, const TCHAR* SubDir, const TArray<FString>& PlatformDirectoryNames);
-
 	const ITargetPlatform& TargetPlatform;
 	FString CookDirectory;
 	FString ServerRoot;
@@ -74,4 +74,7 @@ private:
 #endif
 
 	static const FZenFileSystemManifestEntry InvalidEntry;
+
+	friend UE::ZenFileSystemManifest::FFileFilter;
+	friend UE::ZenFileSystemManifest::FManifestGenerator;
 };
