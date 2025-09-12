@@ -361,6 +361,7 @@ public:
 	ENGINE_API virtual bool GetIgnoreBoundsForEditorFocus() const override;
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 	//~ End UObject Interface
 
@@ -1004,7 +1005,7 @@ protected:
 	/** Returns the length of the specified spline segment up to the parametric value given */
 	ENGINE_API float GetSegmentLength(const int32 Index, const float Param = 1.0f) const;
 
-	/** Delegate broadcast any time the spline is mutated. */
+	/** Delegate broadcast any time the spline has potentially been mutated. */
 	FSimpleMulticastDelegate OnSplineChanged;
 
 	/** Delegate broadcast any time UpdateSpline is called (regardless of whether or not the spline has changed). */

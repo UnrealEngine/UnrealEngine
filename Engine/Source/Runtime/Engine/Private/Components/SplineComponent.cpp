@@ -24,6 +24,7 @@
 #include "Materials/Material.h"
 #include "DynamicMeshBuilder.h"
 #include "StaticMeshResources.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "UObject/ICookInfo.h"
 
 
@@ -3290,6 +3291,17 @@ void USplineComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& P
 	}
 
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+}
+
+void USplineComponent::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	// Notify listeners that the spline data may now be invalid.
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		OnSplineChanged.Broadcast();
+	}
 }
 #endif
 
