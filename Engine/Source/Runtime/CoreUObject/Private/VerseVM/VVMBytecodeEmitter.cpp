@@ -4,6 +4,7 @@
 
 #include "VerseVM/VVMBytecodeEmitter.h"
 #include "VerseVM/VVMBytecodeAnalysis.h"
+#include "VerseVM/VVMBytecodePrinting.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMProcedure.h"
@@ -147,6 +148,12 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	}
 
 	BytecodeAnalysis::AnalyzeAndTransformResets(Procedure, *CFG);
+
+	if (CVarDumpBytecode.GetValueOnAnyThread())
+	{
+		FString PrintedProcedure = PrintProcedure(Context, Procedure);
+		UE_LOG(LogVerseVM, Display, TEXT("Disassembly:\n%s"), *PrintedProcedure);
+	}
 
 	return Procedure;
 }
