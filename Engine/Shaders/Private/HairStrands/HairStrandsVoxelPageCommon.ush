@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HairStrandsVoxelPageCommonStruct.ush"
+#include "/Engine/Shared/HairStrandsDefinitions.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Define voxel traversal type
@@ -87,13 +88,13 @@ struct FVirtualVoxelNodeDesc
 
 uint PackVoxelWorldSize(float In)
 {
-	// Encode voxel world size [0..10] onto 10bits, i.e.: 10.f / 1023u
-	const float NormalizedVoxelWorldSize = min(In, 10.f) * 0.1f;
+	// Encode voxel world size [0..HAIR_MAX_VOXEL_SIZE] onto 10bits
+	const float NormalizedVoxelWorldSize = min(In, HAIR_MAX_VOXEL_SIZE) * (1.f/HAIR_MAX_VOXEL_SIZE);
 	return PackUnorm10(NormalizedVoxelWorldSize);
 }
 float UnpackVoxelWorldSize(uint In)
 {
-	return UnpackUnorm10(In) * 10.f;
+	return UnpackUnorm10(In) * HAIR_MAX_VOXEL_SIZE;
 }
 
 float QuantizeVoxelWorldSize(float In)

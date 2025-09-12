@@ -2,6 +2,7 @@
 
 #include "../Common.ush"
 #include "HairStrandsAABBCommon.ush"
+#include "/Engine/Shared/HairStrandsDefinitions.h"
 
 #if SHADER_AABBUPDATE 
 
@@ -92,8 +93,7 @@ void Main(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex : SV_Gr
 			VoxelWorldSize = MaxExtent / float(VoxelPageResolution);
 		}
 
-		const float MinVoxelWorldSize = 0.01f; // 0.01mm
-		OutMacroGroupVoxelSizeBuffer[MacroGroupId] = max(MinVoxelWorldSize, VoxelWorldSize);
+		OutMacroGroupVoxelSizeBuffer[MacroGroupId] = max(HAIR_MIN_VOXEL_SIZE, VoxelWorldSize);
 	}
 }
 
