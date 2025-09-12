@@ -121,7 +121,35 @@ namespace UE::Audio::Insights
 
 		}
 
+		// Copy constructor - make sure we take a deep copy of FAudioMeterInfo
+		FAudioBusDashboardEntry(FAudioBusDashboardEntry& Other)
+			: AudioBusId(Other.AudioBusId)
+			, Timestamp(Other.Timestamp)
+			, AudioMeterInfo(MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo))
+			, Name(Other.Name)
+			, bHasActivity(Other.bHasActivity)
+			, AudioBusType(Other.AudioBusType)
+		{
+		}
+
 		virtual ~FAudioBusDashboardEntry() = default;
+
+		FAudioBusDashboardEntry& operator=(const FAudioBusDashboardEntry& Other)
+		{
+			if (this == &Other)
+			{
+				return *this;
+			}
+
+			AudioBusId = Other.AudioBusId;
+			Timestamp = Other.Timestamp;
+			AudioMeterInfo = MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo);
+			Name = Other.Name;
+			bHasActivity = Other.bHasActivity;
+			AudioBusType = Other.AudioBusType;
+
+			return *this;
+		}
 
 		virtual FText GetDisplayName() const override { return FText::FromString(AudioBusType == EAudioBusType::AssetBased ? FSoftObjectPath(Name).GetAssetName() : Name); }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
