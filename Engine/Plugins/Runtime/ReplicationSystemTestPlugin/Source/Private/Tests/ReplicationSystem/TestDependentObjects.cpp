@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ReplicationSystemServerClientTestFixture.h"
+#include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Tests/ReplicationSystem/Filtering/MockNetObjectFilter.h"
-
 
 namespace UE::Net::Private
 {
@@ -943,6 +944,33 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 
 	// Verify that they have replicated in expected order
 	UE_NET_ASSERT_LT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCircularDependencyIsDenied)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Spawn at least two objects on the server
+	constexpr uint32 ObjectCount = 4;
+	UTestReplicatedIrisObject* ServerObjects[ObjectCount];
+	for (UTestReplicatedIrisObject*& ServerObject : ServerObjects)
+	{
+		ServerObject = Server->CreateObject();
+	}
+
+	// Add all dependencies but the one creating the circular dependency
+	for (uint32 ObjectIt = 0, ObjectEndIt = ObjectCount - 1; ObjectIt < ObjectEndIt; ++ObjectIt)
+	{
+		Bridge->AddDependentObject(ServerObjects[ObjectIt]->NetRefHandle, ServerObjects[ObjectIt + 1]->NetRefHandle);
+	}
+
+	// Create circular dependency
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
+		FTestEnsureScope SuppressEnsureScope;
+		Bridge->AddDependentObject(ServerObjects[ObjectCount - 1]->NetRefHandle, ServerObjects[0]->NetRefHandle);
+		UE_NET_ASSERT_EQ(SuppressEnsureScope.GetCount(), 1);
+	}
 }
 
 }
