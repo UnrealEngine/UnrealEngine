@@ -38,11 +38,6 @@ FWebMMediaPlayer::~FWebMMediaPlayer()
 
 void FWebMMediaPlayer::Close()
 {
-	if (CurrentState == EMediaState::Closed)
-	{
-		return;
-	}
-
 	VideoDecoder.Reset();
 	AudioDecoder.Reset();
 	VideoTracks.Empty();
@@ -52,15 +47,19 @@ void FWebMMediaPlayer::Close()
 	MkvCurrentCluster = nullptr;
 	MkvCurrentBlockEntry = nullptr;
 	MediaUrl.Empty();
-	CurrentState = EMediaState::Closed;
 	SelectedAudioTrack = INDEX_NONE;
 	SelectedVideoTrack = INDEX_NONE;
 	CurrentTime = 0;
 	bNoMoreToRead = false;
+	bLooping = false;
 
-	// notify listeners
-	OutEvents.Push(EMediaEvent::TracksChanged);
-	OutEvents.Push(EMediaEvent::MediaClosed);
+	if (CurrentState != EMediaState::Closed)
+	{
+		CurrentState = EMediaState::Closed;
+		// notify listeners
+		OutEvents.Push(EMediaEvent::TracksChanged);
+		OutEvents.Push(EMediaEvent::MediaClosed);
+	}
 }
 
 IMediaCache& FWebMMediaPlayer::GetCache()
