@@ -10,11 +10,11 @@ float 				AdaptiveSamplingErrorThreshold;
 
 // Variance of the tonemapped color can be predicted from the variance of the scene linear color:
 // https://en.wikipedia.org/wiki/Taylor_expansions_for_the_moments_of_functions_of_random_variables
-float PerceptualError(float Mean, float StdErr, float Exposure)
+float PerceptualError(float Mean, float StdErr)
 {
 	// The UE tone mapping curve is quite a bit more involved, so getting its derivative would be messy and likely overkill
 	// instead just use a roughly S-curved shape curve that roughly does something filmic without costing too much
-	float x = Mean * Exposure;
+	float x = Mean;
 #if 0
 	// https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/
 	// saturate((x*(a*x+b))/(x*(c*x+d)+e))
@@ -23,22 +23,11 @@ float PerceptualError(float Mean, float StdErr, float Exposure)
 	float c = 2.43f;
 	float d = 0.59f;
 	float e = 0.14f;
-	return StdErr * Exposure * (a * x * (2 * e + d * x) + b * (e - c * x * x)) / Square(x * (c * x + d) + e);
-#elif 1
+	return StdErr * (a * x * (2 * e + d * x) + b * (e - c * x * x)) / Square(x * (c * x + d) + e);
+#else
 	// Cheap fit to curve above
 	// tonemap(x) = (6*x/(6*x+1))^2
-	return StdErr * Exposure * 72.0 * x * rcp(Pow3(6.0 * x + 1.0));
-#elif 1
-	// Similar curve, but with faster highlight rolloff
-	// tonemap(x) = (1 - exp(-4*x))^2
-	float E = exp(-4.0 * x);
-	return StdErr * Exposure * 8.0 * (E - E * E);
-#elif 0
-	return StdErr * Exposure * Square(rcp(x + 1));
-#elif 0
-	return StdErr * Exposure * 0.5 * rsqrt(x + 0.01);
-#elif 0
-	return StdErr * Exposure * 4.0 * exp(-4.0 * x);
+	return StdErr * 72.0 * x * rcp(Pow3(6.0 * x + 1.0));
 #endif
 }
 
@@ -76,10 +65,10 @@ float4 SampleVarianceTexture(float2 VarianceUV, int Mip)
 #endif
 }
 
-float GetAdaptiveSampleFactor(uint2 TexCoord, float Exposure)
+float GetAdaptiveSampleFactor(uint2 TexCoord)
 {
-	float SampleScaleFactor = 0;
-	for (int Mip = 0, NumMips = VarianceTextureDims.z; Mip < NumMips; Mip++)
+	float SampleScaleFactor = 0, SampleScale = 1;
+	for (int Mip = 0, NumMips = VarianceTextureDims.z; Mip < NumMips; Mip++, SampleScale *= 4)
 	{
 		const int R = 2;
 		for (int dy = -R; dy <= R; dy++)
@@ -93,9 +82,9 @@ float GetAdaptiveSampleFactor(uint2 TexCoord, float Exposure)
 				float OutVariance = abs(Variance.y - Variance.x * Variance.x);
 				float Lum = Variance.x;
 				float StdErr = sqrt(OutVariance / NumSamples);
-				float RelErr = PerceptualError(Lum, StdErr, Exposure);
+				float RelErr = PerceptualError(Lum, StdErr);
 				// project the multiple of how many more samples we will need
-				SampleScaleFactor = max(SampleScaleFactor, (1 + Square(RelErr / AdaptiveSamplingErrorThreshold)) / NumSamples);
+				SampleScaleFactor = max(SampleScaleFactor, (1 + Square(RelErr / AdaptiveSamplingErrorThreshold)) / NumSamples * SampleScale);
 			}
 		}
 	}
