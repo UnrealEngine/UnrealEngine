@@ -199,6 +199,7 @@ FMovieSceneBindingResolveResult UMovieSceneSpawnableBindingBase::ResolveBinding(
 	if (SpawnedObject)
 	{
 		Result.Objects.Add(SpawnedObject);
+		Result.Object = SpawnedObject; // Object deprecated 5.7
 	}
 	return Result;
 }

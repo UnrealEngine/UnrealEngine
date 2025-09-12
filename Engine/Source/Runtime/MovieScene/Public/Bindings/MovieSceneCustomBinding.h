@@ -32,10 +32,8 @@ struct FMovieSceneBindingResolveResult
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General")
 	TArray<TObjectPtr<UObject>> Objects;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use Objects instead."))
-	TObjectPtr<UObject> Object_DEPRECATED = nullptr;
-#endif // WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General", meta = (DeprecatedProperty, DeprecationMessage = "This property is deprecated, please use the array of Objects instead."))
+	TObjectPtr<UObject> Object = nullptr;
 };
 
 /*
