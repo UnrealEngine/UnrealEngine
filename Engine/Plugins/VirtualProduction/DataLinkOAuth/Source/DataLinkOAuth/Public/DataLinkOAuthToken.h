@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/DateTime.h"
 #include "DataLinkOAuthToken.generated.h"
 
 USTRUCT()

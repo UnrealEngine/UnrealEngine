@@ -8,6 +8,7 @@
 #include "IStereoLayers.h"
 #include "IXRLoadingScreen.h"
 #include "XRLoadingScreenBase.h"
+#include "UObject/GCObject.h"
 
 #define UE_API XRBASE_API
 
