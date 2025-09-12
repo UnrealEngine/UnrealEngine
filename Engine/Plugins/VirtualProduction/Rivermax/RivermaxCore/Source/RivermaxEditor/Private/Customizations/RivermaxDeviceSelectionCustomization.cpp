@@ -8,6 +8,7 @@
 #include "IPropertyUtilities.h"
 #include "Widgets/SRivermaxInterfaceComboBox.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 
 namespace UE::RivermaxCore::Utils
 {
@@ -30,7 +31,13 @@ namespace UE::RivermaxCore::Utils
 				.InitialValue(InitialValue)
 				.OnIPAddressSelected_Lambda([InObjectIndex, PropertyHandle](const FString& SelectedIp)
 				{
-					PropertyHandle->SetPerObjectValue(InObjectIndex, SelectedIp);
+						FScopedTransaction Tx(NSLOCTEXT("Rivermax", "ChangeInterfaceAddress", "Change Interface Address"));
+
+						const FPropertyAccess::Result Result = PropertyHandle->SetValue(SelectedIp);
+						if (Result != FPropertyAccess::Success)
+						{
+							UE_LOG(LogTemp, Warning, TEXT("Failed to set InterfaceAddress via IPropertyHandle (Result=%d)"), (int32)Result);
+						}
 				})
 			];
 	}
@@ -41,9 +48,9 @@ namespace UE::RivermaxCore::Utils
 		, const FString& InitialValue
 		, IPropertyTypeCustomizationUtils& CustomizationUtils)
 	{
-		TWeakPtr<IPropertyHandle> WeakInterfaceHandle = InterfaceHandle;
+		IDetailPropertyRow& Row = ChildBuilder.AddProperty(InterfaceHandle);
 
-		ChildBuilder.AddCustomRow(InterfaceHandle->GetPropertyDisplayName())
+		Row.CustomWidget()
 			.NameContent()
 			[
 				InterfaceHandle->CreatePropertyNameWidget()
@@ -53,15 +60,16 @@ namespace UE::RivermaxCore::Utils
 			[
 				SNew(SRivermaxInterfaceComboBox)
 					.InitialValue(InitialValue)
-					.OnIPAddressSelected_Lambda([WeakInterfaceHandle](const FString& SelectedIp)
+					.OnIPAddressSelected_Lambda([InterfaceHandle](const FString& SelectedIp)
+					{
+						FScopedTransaction Tx(NSLOCTEXT("Rivermax", "ChangeInterfaceAddress", "Change Interface Address"));
+
+						const FPropertyAccess::Result Result = InterfaceHandle->SetValue(SelectedIp);
+						if (Result != FPropertyAccess::Success)
 						{
-							if (TSharedPtr<IPropertyHandle> Handle = WeakInterfaceHandle.Pin())
-							{
-								Handle->NotifyPreChange();
-								Handle->SetValue(SelectedIp, EPropertyValueSetFlags::DefaultFlags);
-								Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
-							}
-						})
+							UE_LOG(LogTemp, Warning, TEXT("Failed to set InterfaceAddress via IPropertyHandle (Result=%d)"), (int32)Result);
+						}
+					})
 			];
 	}
 }
