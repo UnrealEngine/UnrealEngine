@@ -18,7 +18,6 @@ class SBox;
 class SBorder;
 class SScrollBox;
 class SWrapBox;
-class SGridPanel;
 class SInlineEditableTextBlock;
 
 class SSelectionSetButton: public SButton
@@ -118,7 +117,7 @@ private:
 	TSharedPtr<SBorder> SearchSetsSlot;
 	TSharedPtr<SBox> ActiveSetsSlot;
 
-	TSharedPtr<SGridPanel> ActiveActorsWidget;
+	TSharedPtr<SWrapBox> ActiveActorsWidget;
 	TSharedPtr<SWrapBox> SelectionSetsWidget;
 
 	TMap<FGuid, TSharedPtr<SSelectionSetButton>> SelectionSetsButton;

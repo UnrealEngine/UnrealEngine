@@ -9,11 +9,6 @@ USelectionSetsSettings::USelectionSetsSettings()
 	CategoryName = TEXT("General");
 	SectionName = TEXT("Animation Selection Sets");
 
-	SelectionSetsLayout = ESelectionSetsLayout::Vertical;
-
-	SelectionSetsActorSetVisibility = ESelectionSetsActorSetVisibility::MultipleControRigs;
-
-
 	if (CustomColors.Num() == 0)
 	{
 		CustomColors.Add(FLinearColor(.904, .323, .539)); //pastel red
@@ -30,19 +25,3 @@ USelectionSetsSettings::USelectionSetsSettings()
 	}
 }
 
-void USelectionSetsSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	FName PropertyName = (PropertyChangedEvent.Property != NULL) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
-	FName MemberPropertyName = (PropertyChangedEvent.MemberProperty != NULL) ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(USelectionSetsSettings, SelectionSetsLayout) ||
-		MemberPropertyName == GET_MEMBER_NAME_CHECKED(USelectionSetsSettings, SelectionSetsLayout))
-	{
-		OnLayoutChanged.Broadcast();
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(USelectionSetsSettings, SelectionSetsActorSetVisibility) ||
-		MemberPropertyName == GET_MEMBER_NAME_CHECKED(USelectionSetsSettings, SelectionSetsActorSetVisibility))
-	{
-		OnActorSetVisibilityChanged.Broadcast();
-	}
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}

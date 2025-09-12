@@ -459,7 +459,7 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 										{
 											if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 											{
-												bEnabled = SelectionSets->bShowSelectedOnly;
+												bEnabled = SelectionSets->GetShowAndSetSelectedOnly();
 											}
 										}
 										return bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -471,7 +471,7 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 										{
 											if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 											{
-												SelectionSets->bShowSelectedOnly = bIsChecked;
+												SelectionSets->SetShowAndSetSelectedOnly(bIsChecked);
 											}
 										}
 										bPopulateUI = true;
@@ -491,7 +491,7 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 												{
 													if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 													{
-														bool bValue = SelectionSets->bShowSelectedOnly;
+														bool bValue = SelectionSets->GetShowAndSetSelectedOnly();
 														if (bValue == true)
 														{
 															SlateColor = FAppStyle::GetSlateColor("SelectionColor");
@@ -532,7 +532,10 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 								SNew(SScrollBox)
 									+ SScrollBox::Slot()
 									[
-										SAssignNew(ActiveActorsWidget, SGridPanel)
+										SAssignNew(ActiveActorsWidget, SWrapBox)
+											.UseAllottedSize(true) // This is the key property
+											.InnerSlotPadding(FVector2D(10.0f, 10.0f))
+											.Orientation(Orient_Horizontal) // Default, but good to be explicit
 									]
 							]
 					]
@@ -622,16 +625,11 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 								.UseAllottedSize(true) // This is the key property
 								.InnerSlotPadding(FVector2D(10.0f, 10.0f))
 								.Orientation(Orient_Horizontal) // Default, but good to be explicit
-
 						]
 				]
 		];
 
-	bool bIsVertical = true;
-	if (const USelectionSetsSettings* Settings = GetDefault<USelectionSetsSettings>())
-	{
-		bIsVertical = Settings->GetSelectionSetsLayout() == ESelectionSetsLayout::Horizontal ? false : true;
-	}
+	constexpr bool bIsVertical = true;
 	if (bIsVertical)
 	{
 		ChildSlot
@@ -798,7 +796,7 @@ TSharedRef<SWidget> SSelectionSets::CreateActorMenu(FActorWithSelectionSet& Acto
 	FUIAction Action = FUIAction(
 		FExecuteAction::CreateLambda([&ActorWithSelectionSet]()
 			{
-				ActorWithSelectionSet.ShowAll();
+				ActorWithSelectionSet.ShowAllControlsOnThisActor();
 			}));
 
 	const FText Label = LOCTEXT("ShowAll", "Show All");
@@ -822,10 +820,11 @@ void SSelectionSets::PopulateActiveActors()
 	{
 		const float MenuIconSize = FAppStyle::Get().GetFloat("Menu.MenuIconSize");
 
-		auto AddActor = [this, WeakSequencer = SequencerPtr->AsWeak(), MenuIconSize](SGridPanel& Grid, int32 Row, int32 Column, TWeakObjectPtr<AActor>& ActorPtr, FActorWithSelectionSet& ActorWithSeletionSet)
+		auto AddActor = [this, WeakSequencer = SequencerPtr->AsWeak(), MenuIconSize](SWrapBox& Grid, int32 Row, int32 Column, TWeakObjectPtr<AActor>& ActorPtr, FActorWithSelectionSet& ActorWithSeletionSet)
 			{
-				Grid.AddSlot(Column, Row)
-					.Padding(4.0, 4.0, 2.0, 2.0)
+				Grid.AddSlot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
 					[
 						SNew(SCheckBox)
 							.OnGetMenuContent_Lambda([WeakSequencer, ActorPtr,this]()
@@ -884,7 +883,7 @@ void SSelectionSets::PopulateActiveActors()
 
 									PopulateSelectionSets();
 								})
-							.CheckBoxContentUsesAutoWidth(false)
+							//.CheckBoxContentUsesAutoWidth(false)
 							//.OnGetMenuContent(this, &SFilter::GetRightClickMenuContent)
 							[
 								SNew(SBorder)

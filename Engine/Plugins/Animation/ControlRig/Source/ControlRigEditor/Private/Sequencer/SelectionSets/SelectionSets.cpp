@@ -235,9 +235,9 @@ void FActorsWithSelectionSets::SetUpFromSequencer(TSharedPtr<ISequencer>& Sequen
 								if (bExists == false)
 								{
 									Set.Color = SelectionSets->GetNextActorColor();
-									Set.Actors.Add(ControlRig);
 									Set.SetSelected(true);
 								}
+								Set.Actors.Add(ControlRig);
 								Set.SetsThatMatch.Add(Pair.Key);
 								if (MakeSelectedIfPresent.Contains(ControlRig))
 								{
@@ -354,25 +354,18 @@ bool FActorWithSelectionSet::IsControlRig() const
 
 bool FActorWithSelectionSet::IsActive(bool bShowSelectedOnly) const
 {
-	if (const USelectionSetsSettings* Settings = GetDefault<USelectionSetsSettings>())
+	if (IsControlRig() == false)
 	{
-		if (Settings->GetSelectionSetsActorSetVisibility() == ESelectionSetsActorSetVisibility::MultipleControRigs)
-		{
-			if (IsControlRig() == false)
-			{
-				return true;
-			}
-		}
+		return true;
 	}
 	if (bShowSelectedOnly)
 	{
 		return IsSelectedInViewport();
 	}
-	
 	return bIsSelected;
 }
 
-void FActorWithSelectionSet::ShowAll() const
+void FActorWithSelectionSet::ShowAllControlsOnThisActor() const
 {
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode)
@@ -452,38 +445,22 @@ UAIESelectionSets* UAIESelectionSets::GetSelectionSets(ULevelSequence* LevelSequ
 
 bool UAIESelectionSets::IsVisible(const FActorWithSelectionSet& ActorWithSelectionSet) const
 {
-	if (const USelectionSetsSettings* Settings = GetDefault<USelectionSetsSettings>())
-	{
-		if (Settings->GetSelectionSetsActorSetVisibility() == ESelectionSetsActorSetVisibility::MultipleControRigs)
-		{
-			if (bShowSelectedOnly)
-			{
-				return false;
-			}
-			if (ActorWithSelectionSet.IsControlRig() == true)
-			{
-				for (const TPair<TWeakObjectPtr<AActor>, FActorWithSelectionSet>& Pair : ActorsWithSelectionSets.ActorsWithSet)
-				{
-					if (Pair.Value.IsControlRig() == true)
-					{
-						if (&ActorWithSelectionSet != &Pair.Value)
-						{
-							return true;
-						}
-					}
-				}
-			}
-			else
-			{
-				return false;
-			}
-		}
-	}
+
 	if (bShowSelectedOnly)
 	{
-		if (ActorWithSelectionSet.IsSelectedInViewport())
+		return false;
+	}
+	if (ActorWithSelectionSet.IsControlRig() == true)
+	{
+		for (const TPair<TWeakObjectPtr<AActor>, FActorWithSelectionSet>& Pair : ActorsWithSelectionSets.ActorsWithSet)
 		{
-			return true;
+			if (Pair.Value.IsControlRig() == true)
+			{
+				if (&ActorWithSelectionSet != &Pair.Value)
+				{
+					return true;
+				}
+			}
 		}
 	}
 	return false;
@@ -575,6 +552,19 @@ TArray<FGuid> UAIESelectionSets::SortSelectionSetsByRow(TArray<FGuid>& InSelecti
 	return OutSelectionSets;
 }
 
+FGuid UAIESelectionSets::CreateSetItemFromSelection()
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return CreateSetItemFromSelection(SequencerPtr);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+	}
+	return FGuid();
+}
+
 FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSequencer)
 {
 	using namespace UE::AIE;
@@ -591,21 +581,9 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 		Item.ViewData.Color = GetNextSelectionSetColor();
 		FSequencerSelected::GetSelectedControlRigsAndBoundObjects(InSequencer.Get(), SelectedCRs, SelectedBoundObjects);
 
-	
 		if (SelectedCRs.Num() <= 0 && SelectedBoundObjects.Num() <= 0)
 		{
-			/* no longer do empty sets for now
-			FString Name = FString::Printf(TEXT("Empty Set %d"), SelectionSets.Num());
-			FText Text;
-			Text = Text.FromString(Name);
-			Item.ItemName = Text;
-			SelectionSets.Add(Item.Guid, Item);
-			SelectionSetsChangedBroadcast();
-
-			return Item.Guid;
-			*/
 			return FGuid();
-
 		}
 
 		FString Name = FString::Printf(TEXT("Set %d"), SelectionSets.Num());
@@ -683,6 +661,19 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 	}
 }
 
+FGuid UAIESelectionSets::CreateMirror(const FGuid& InGuid)
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return CreateMirror(SequencerPtr, InGuid);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+	}
+	return FGuid();
+}
+
 FGuid UAIESelectionSets::CreateMirror(TSharedPtr<ISequencer>& InSequencer, const FGuid& InGuid)
 {
 	using namespace UE::Sequencer;
@@ -737,6 +728,11 @@ FGuid UAIESelectionSets::CreateMirror(TSharedPtr<ISequencer>& InSequencer, const
 	return NewGuid;
 }
 
+bool SetActorAsActive(AActor* InActor, bool bSetActive);
+
+/* Get the actors which are selectable*/
+UFUNCTION(BlueprintCallable, Category = "Actor")
+TArray<AActor> GetActiveActors(AActor* InActore);
 
 void UAIESelectionSets::SequencerBindingsAdded(TSharedPtr<ISequencer>& InSequencer)
 {
@@ -744,6 +740,19 @@ void UAIESelectionSets::SequencerBindingsAdded(TSharedPtr<ISequencer>& InSequenc
 	ActorsWithSelectionSets.SetUpFromSequencer(InSequencer, this, NoObjectsAdded);
 	SelectionSetsChangedBroadcast();
 
+}
+
+bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid)
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return AddSelectionToSetItem(InGuid,SequencerPtr);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+	}
+	return false;
 }
 
 bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer)
@@ -809,6 +818,20 @@ bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<IS
 	}
 	return false;
 }
+
+bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid)
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return RemoveSelectionFromSetItem(InGuid, SequencerPtr);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+	}
+	return false;
+}
+
 bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer)
 {
 	using namespace UE::AIE;
@@ -849,6 +872,17 @@ bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid, TSharedP
 	return false;
 }
 
+void UAIESelectionSets::GetItemGuids(const FText& ItemName, TArray<FGuid>& OutGuids) const
+{
+	for (const TPair<FGuid,FAIESelectionSetItem>& Pair : SelectionSets)
+	{
+		if (Pair.Value.ItemName.IdenticalTo(ItemName))
+		{
+			OutGuids.Add(Pair.Key);
+		}
+	}
+}
+
 bool UAIESelectionSets::GetItemName(const FGuid& InGuid, FText& OutName) const
 {
 	if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
@@ -861,30 +895,105 @@ bool UAIESelectionSets::GetItemName(const FGuid& InGuid, FText& OutName) const
 
 bool UAIESelectionSets::RenameSetItem(const FGuid& InGuid, const  FText& NewName)
 {
-	const FScopedTransaction Transaction(LOCTEXT("RenameSetItem_transaction", "Rename Selection Set"), !GIsTransacting);
-	Modify();
+	FScopedTransaction Transaction(LOCTEXT("RenameSetItem_transaction", "Rename Selection Set"), !GIsTransacting);
 	if (FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
+		Modify();
 		SetItem->ItemName = NewName;
 		return true;
 	}
+	Transaction.Cancel();
 	return false;
 }
+
+bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid) 
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return DeleteSetItem(InGuid, SequencerPtr);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+	}
+	return false;
+}
+
+void UAIESelectionSets::UpdateRowValues(int32 AtRow, bool bIncrease)
+{
+	for (TPair<FGuid, FAIESelectionSetItem>& Pair : SelectionSets)
+	{
+		if (Pair.Value.ViewData.Row >= AtRow)
+		{
+			if (bIncrease)
+			{
+				Pair.Value.ViewData.Row++;
+			}
+			else
+			{
+				Pair.Value.ViewData.Row--;
+			}
+		}
+	}
+}
+
 bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer)
 {
-	const FScopedTransaction Transaction(LOCTEXT("DeleteSetItem_transaction", "Delete Selection Set"), !GIsTransacting);
-	Modify();
+	FScopedTransaction Transaction(LOCTEXT("DeleteSetItem_transaction", "Delete Selection Set"), !GIsTransacting);
 	if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
+		Modify();
 		ShowOrHideControls(InGuid, true, false);
 		SelectionSets.Remove(InGuid);
+		int32 Row = SetItem->ViewData.Row;
+		constexpr bool bIncrease = false;
+		UpdateRowValues(Row, bIncrease);
 		TSet<TWeakObjectPtr<UObject>> NoObjectsAdded;
 		ActorsWithSelectionSets.SetUpFromSequencer(InSequencer, this, NoObjectsAdded);
 		SelectionSetsChangedBroadcast();
 
 		return true;
 	}
+	Transaction.Cancel();
 	return false;
+}
+
+
+bool UAIESelectionSets::SetActorAsActive(AActor* InActor, bool bSetActive)
+{
+	if (FActorWithSelectionSet* ActorWithSeletionSet = ActorsWithSelectionSets.ActorsWithSet.Find(InActor))
+	{
+		ActorWithSeletionSet->SetSelected(bSetActive);
+		return true;
+	}
+	return false;
+}
+
+TArray<AActor*> UAIESelectionSets::GetAllActors() const
+{
+	TArray<AActor*>  Actors;
+	for (const TPair<TWeakObjectPtr<AActor>, FActorWithSelectionSet>& Pair : ActorsWithSelectionSets.ActorsWithSet)
+	{
+		if (Pair.Key.IsValid())
+		{
+			Actors.Add(Pair.Key.Get());
+		}
+	}
+	return Actors;
+}
+
+
+TArray<AActor*> UAIESelectionSets::GetActiveActors() const
+{
+	TArray<AActor*>  Actors;
+	for (const TPair<TWeakObjectPtr<AActor>, FActorWithSelectionSet>& Pair : ActorsWithSelectionSets.ActorsWithSet)
+	{
+		if (Pair.Key.IsValid() && Pair.Value.IsActive(bShowSelectedOnly))
+		{
+			Actors.Add(Pair.Key.Get());
+		}
+	}
+	return Actors;
 }
 
 bool UAIESelectionSets::GetItemColor(const FGuid& InGuid, FLinearColor& OutColor) const
@@ -899,13 +1008,15 @@ bool UAIESelectionSets::GetItemColor(const FGuid& InGuid, FLinearColor& OutColor
 
 bool UAIESelectionSets::SetItemColor(const FGuid& InGuid, const FLinearColor& InColor)
 {
-	const FScopedTransaction Transaction(LOCTEXT("ColorSetItem_transaction", "Color Selection Set"), !GIsTransacting);
-	Modify();
+	FScopedTransaction Transaction(LOCTEXT("ColorSetItem_transaction", "Color Selection Set"), !GIsTransacting);
 	if (FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
+		Modify();
 		SetItem->ViewData.Color = InColor;
+		SelectionSetsChangedBroadcast();
 		return true;
 	}
+	Transaction.Cancel();
 	return false;
 }
 
@@ -1234,7 +1345,7 @@ bool UAIESelectionSets::ShowAllControls(const FGuid& InGuid) const
 						{
 							if (Pair.Value.SetsThatMatch.Contains(Guid))
 							{
-								Pair.Value.ShowAll();
+								Pair.Value.ShowAllControlsOnThisActor();
 							}
 						}
 					}
@@ -1313,6 +1424,24 @@ static UMovieScene3DTransformTrack* Get3DTransformTrack(TSharedPtr<ISequencer>& 
 	return nullptr;
 }
 
+void UAIESelectionSets::SetShowAndSetSelectedOnly(bool bInShowSelectedOnly)
+{
+	bShowSelectedOnly = bInShowSelectedOnly;
+	SelectionSetsChangedBroadcast();
+}
+
+bool UAIESelectionSets::KeyAll(const FGuid& InGuid) const
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return KeyAll(SequencerPtr,InGuid);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+	}
+	return false;
+}
 
 bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid& InGuid) const
 {
@@ -1418,6 +1547,7 @@ bool UAIESelectionSets::RemoveChildFromItem(const FGuid& InParentGuid, const FGu
 
 void UAIESelectionSets::SelectionSetsChangedBroadcast() 
 {
+	GetActiveSelectionSets(); //this will sett up the sets
 	OnSelectionSetsChanged.Broadcast(this);
 }
 
@@ -1472,6 +1602,19 @@ FLinearColor UAIESelectionSets::GetNextActorColor()
 	return UE::AIE::GetNextRandomColor(NextIndex, false);
 }
 
+bool UAIESelectionSets::LoadFromJsonFile(const FFilePath& JsonFilePath)
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return LoadFromJsonFile(SequencerPtr, JsonFilePath);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+	}
+	return false;
+}
+
 bool UAIESelectionSets::LoadFromJsonFile(TSharedPtr<ISequencer>& InSequencer, const FFilePath& JsonFilePath)
 {
 	FString JsonAsString;
@@ -1492,6 +1635,19 @@ bool UAIESelectionSets::ExportAsJsonFile(const FFilePath& JsonFilePath) const
 	if (ExportAsJsonString(JsonString))
 	{
 		return FFileHelper::SaveStringToFile(JsonString, *JsonFilePath.FilePath);
+	}
+	return false;
+}
+
+bool UAIESelectionSets::LoadFromJsonString(const FString& JsonString)
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return LoadFromJsonString(SequencerPtr, JsonString);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
 	}
 	return false;
 }
