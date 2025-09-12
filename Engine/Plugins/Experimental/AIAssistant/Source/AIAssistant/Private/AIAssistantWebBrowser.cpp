@@ -5,6 +5,7 @@
 
 #include "Editor.h"
 #include "WebBrowserModule.h"
+#include "Internationalization/Culture.h"
 #include "Internationalization/Regex.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AssertionMacros.h"
@@ -149,6 +150,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	check(!WebApi.IsSet());
 	WebApi.Emplace(*this, *this);
 
+	FInternationalization::Get().OnCultureChanged().AddSP(SharedThis(this), &SAIAssistantWebBrowser::OnCultureChanged);
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 
@@ -218,6 +220,7 @@ void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
 					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
 				}
 			});
+		SAIAssistantWebBrowser::OnCultureChanged();
 	}
 	else
 	{
@@ -326,4 +329,10 @@ bool SAIAssistantWebBrowser::HasValidAIAssistantWebState() const
 	}
 
 	return EExecuteWhenReadyState::Wait;
+}
+
+void SAIAssistantWebBrowser::OnCultureChanged()
+{
+	FString LanguageCode = FInternationalization::Get().GetCurrentLanguage()->GetName();
+	WebApi->UpdateGlobalLocale(LanguageCode);
 }
