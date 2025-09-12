@@ -127,7 +127,7 @@ void FJointConstraintPhysicsProxy::InitializeOnPhysicsThread(FPBDRigidsSolver* I
 					};
 					FixConnectorTransformsForRoot(OriginalParticleHandles_PT, RootHandles, JointSettings.ConnectorTransforms);
 
-					InSolver->GetEvolution()->CreateJointConstraint(RootHandles, JointSettings);
+					Constraint_PT = InSolver->GetEvolution()->CreateJointConstraint(RootHandles, JointSettings);
 				}
 			}
 		}
