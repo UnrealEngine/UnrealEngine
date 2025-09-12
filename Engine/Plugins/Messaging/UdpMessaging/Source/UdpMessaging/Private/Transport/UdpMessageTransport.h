@@ -138,6 +138,9 @@ private:
 	/** Handles received socket data. */
 	void HandleSocketDataReceived(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Data, const FIPv4Endpoint& Sender);
 
+	/** Handles received socket data for multicast receiver. */
+	void HandleMulticastSocketDataReceived(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Data, const FIPv4Endpoint& Sender);
+		
 private:
 	/** Clear the deny list */
 	void DoClearDenyCandidateList();
