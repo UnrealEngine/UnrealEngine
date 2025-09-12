@@ -159,6 +159,9 @@ void AShooterNPC::Die()
 	// raise the dead flag
 	bIsDead = true;
 
+	// grant the death tag to the character
+	Tags.Add(DeathTag);
+
 	// increment the team score
 	if (AShooterGameMode* GM = Cast<AShooterGameMode>(GetWorld()->GetAuthGameMode()))
 	{
