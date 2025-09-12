@@ -206,6 +206,12 @@ float3 ComputeTransmittance(
 			float3 LightTranslatedWorldPosition = TranslatedWorldPosition + ToLight;
 			Transmittance = AVSM_SampleTransmittance(TranslatedWorldPosition, LightTranslatedWorldPosition);
 		}
+		else if (!BeerShadowMap.bIsEmpty)
+		{
+			float3 TranslatedWorldPosition = DFFastAddDemote(WorldRayOrigin, PrimaryView.PreViewTranslation);
+			float3 LightTranslatedWorldPosition = TranslatedWorldPosition + ToLight;
+			Transmittance = BeerShadowMap_SampleTransmittance(TranslatedWorldPosition, LightTranslatedWorldPosition);
+		}
 		else
 	#endif
 		{
