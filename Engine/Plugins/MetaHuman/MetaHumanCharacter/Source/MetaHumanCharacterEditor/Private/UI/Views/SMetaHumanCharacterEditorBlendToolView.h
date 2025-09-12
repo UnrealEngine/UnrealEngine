@@ -3,8 +3,11 @@
 #pragma once
 
 #include "SMetaHumanCharacterEditorToolView.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 
 struct FMetaHumanCharacterAssetViewItem;
+struct FMetaHumanCharacterAssetViewStatus;
+struct FMetaHumanCharacterAssetViewsPanelStatus;
 class SMetaHumanCharacterEditorBlendToolPanel;
 class UMetaHumanCharacter;
 class UMetaHumanCharacterEditorMeshBlendTool;
@@ -22,6 +25,18 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
+	
+	/** Gets the status parameters of the asset views panel. */
+	virtual FMetaHumanCharacterAssetViewsPanelStatus GetAssetViewsPanelStatus() const;
+	
+	/** Sets the status of the asset views panel according to the given parameters. */
+	virtual void SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status);
+
+	/** Gets an array with the status parameters of all the asset views in the panel. */
+	TArray<FMetaHumanCharacterAssetViewStatus> GetAssetViewsStatusArray() const;
+
+	/** Sets the status of the asset views in the panel according to the given array. */
+	void SetAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray);
 
 	/** Called when an item is dropped in the blend tool panel. */
 	void OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, int32 InItemIndex);
@@ -50,6 +65,8 @@ protected:
 class SMetaHumanCharacterEditorHeadBlendToolView
 	: public SMetaHumanCharacterEditorBlendToolView
 {
+	SLATE_DECLARE_WIDGET(SMetaHumanCharacterEditorHeadBlendToolView, SMetaHumanCharacterEditorBlendToolView)
+
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorHeadBlendToolView)
 		{}
@@ -60,6 +77,7 @@ public:
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
 
 	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual const FName& GetToolViewNameID() const override;
 	virtual void MakeToolView() override;
 	//~ End of SMetaHumanCharacterEditorToolView interface
 
@@ -89,6 +107,8 @@ protected:
 class SMetaHumanCharacterEditorBodyBlendToolView
 	: public SMetaHumanCharacterEditorBlendToolView
 {
+	SLATE_DECLARE_WIDGET(SMetaHumanCharacterEditorBodyBlendToolView, SMetaHumanCharacterEditorBlendToolView)
+
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorBodyBlendToolView)
 	{}
@@ -97,7 +117,9 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
+
 	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual const FName& GetToolViewNameID() const override;
 	virtual void MakeToolView() override;
 	//~ End of SMetaHumanCharacterEditorToolView interface
 

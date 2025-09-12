@@ -24,9 +24,19 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorToolView"
 
+namespace UE::MetaHuman::Private
+{
+	static const FName ToolViewNameID = FName(TEXT("ToolView"));
+}
+
+SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorToolView)
+void SMetaHumanCharacterEditorToolView::PrivateRegisterAttributes(FSlateAttributeInitializer& InAttributeInitializer)
+{
+}
+
 void SMetaHumanCharacterEditorToolView::Construct(const FArguments& InArgs, UInteractiveTool* InTool)
 {
-	if (!ensureMsgf(InTool, TEXT("Invalid interactive tool, can't constuct the tool view correctly.")))
+	if (!ensureMsgf(InTool, TEXT("Invalid interactive tool, can't construct the tool view correctly.")))
 	{
 		return;
 	}
@@ -48,6 +58,24 @@ void SMetaHumanCharacterEditorToolView::Construct(const FArguments& InArgs, UInt
 		];
 
 	MakeToolView();
+}
+
+float SMetaHumanCharacterEditorToolView::GetScrollOffset() const
+{
+	return ToolViewScrollBox.IsValid() ? ToolViewScrollBox->GetScrollOffset() : 0.f;
+}
+
+void SMetaHumanCharacterEditorToolView::SetScrollOffset(float NewScrollOffset)
+{
+	if (ToolViewScrollBox.IsValid())
+	{
+		ToolViewScrollBox->SetScrollOffset(NewScrollOffset);
+	}
+}
+
+const FName& SMetaHumanCharacterEditorToolView::GetToolViewNameID() const
+{
+	return UE::MetaHuman::Private::ToolViewNameID;
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntry(FProperty* InProperty, void* PropertyContainerPtr, const FString& InLabelOverride, const int32 InFractionalDigits)

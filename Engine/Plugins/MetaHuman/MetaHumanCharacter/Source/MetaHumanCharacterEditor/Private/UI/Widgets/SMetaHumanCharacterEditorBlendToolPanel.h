@@ -123,6 +123,9 @@ public:
 	/** Constructs the widget. */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter);
 	
+	/** Gets a reference to the asset views panel. */
+	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> GetAssetViewsPanel() const { return AssetViewsPanel; }
+
 	/** Gets the array of current blendable items displayed by this panel. */
 	TArray<FAssetData> GetBlendableItems() const;
 

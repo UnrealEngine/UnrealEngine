@@ -19,6 +19,27 @@ class SSearchBox;
 class SVerticalBox;
 class UMetaHumanCharacter;
 
+/** Struct used to store the asset views panel status parameters. */
+struct FMetaHumanCharacterAssetViewsPanelStatus
+{
+	FName ToolViewName;
+	FText FilterText;
+	bool bShowFolders = false;
+};
+
+/** Struct used to store the asset view status. */
+struct FMetaHumanCharacterAssetViewStatus
+{
+	FMetaHumanCharacterAssetViewStatus();
+
+	FString Label;
+	FString SlotLabel;
+	float ScrollOffset = 0.f;
+	bool bIsExpanded = true;
+	bool bIsSlotExpanded = true;
+	TArray<FSoftObjectPath> SelectedItemsPaths;
+};
+
 /** Struct used to represent an asset view item. */
 struct FMetaHumanCharacterAssetViewItem
 {
@@ -262,6 +283,12 @@ public:
 		/** True if this view should be treated as a virtual folder. */
 		SLATE_ARGUMENT(bool, HasVirtualFolder)
 
+		/** The tool panel that contains this asset view. */
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, AssetViewToolPanel)
+
+		/** The slot tool panel that contains this asset view. */
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, SlotToolPanel)
+
 		/** Called to get thumbnail brushes overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnOverrideThumbnail)
 
@@ -330,14 +357,35 @@ public:
 	/** Gets the name label of the view. */
 	FString GetLabel() const { return Label; }
 
+	/** Gets the slot name label of the view. */
+	FName GetSlotName() const { return SlotName; }
+
+	/** Gets the tool panel that contains this asset view. */
+	TSharedPtr<SWidget> GetAssetViewToolPanel() const { return AssetViewToolPanel.IsValid() ? AssetViewToolPanel.Pin() : nullptr; }
+
+	/** Gets the slot tool panel that contains this asset view. */
+	TSharedPtr<SWidget> GetSlotToolPanel() const { return SlotToolPanel.IsValid() ? SlotToolPanel.Pin() : nullptr; }
+
 	/** Gets the current scroll offset of the view. */
 	float GetScrollOffset() const;
 
-	/** Populates the list items array. */
-	void PopulateListItems(const FMetaHumanObserverChanges& InChanges);
-
 	/** Sets the scroll offset of the view. */
 	void SetScrollOffset(float InScrollOffset);
+
+	/** Gets the current expansions state of this asset view. */
+	bool IsExpanded() const;
+
+	/** Sets the expansion state of the view. */
+	void SetExpanded(bool bExpand);
+
+	/** Gets the current expansions state of the slot this asset view belongs. */
+	bool IsSlotExpanded() const;
+
+	/** Sets the expansion state of the slot this view belongs. */
+	void SetSlotExpanded(bool bExpand);
+
+	/** Populates the list items array. */
+	void PopulateListItems(const FMetaHumanObserverChanges& InChanges);
 
 	/** Sets the text filter for the view. */
 	void SetFilter(const FText& InNewSearchText);
@@ -357,7 +405,7 @@ public:
 
 private:
 	/** True if the given asset data needs to be filtered. */
-	bool IsAssetFiltered(const FAssetData& InAssetData) const;
+	bool IsAssetFiltered(const TSharedPtr<FMetaHumanCharacterAssetViewItem>& InAssetItem) const;
 
 	/** Called each time an asset view tile is generated. */
 	TSharedRef<ITableRow> OnGenerateTile(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -439,6 +487,12 @@ private:
 
 	/** Reference to the displayed tile view. */
 	TSharedPtr<STileView<TSharedPtr<FMetaHumanCharacterAssetViewItem>>> TileView;
+
+	/** Reference to the tool panel that contains this asset view. */
+	TWeakPtr<SWidget> AssetViewToolPanel;
+
+	/** Reference to the slot tool panel that contains this asset view. */
+	TWeakPtr<SWidget> SlotToolPanel;
 
 	/** The text filter currently applied. */
 	FString SearchText;
@@ -562,6 +616,18 @@ public:
 	/** Gets the owner asset view of the given item, if valid. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetsView> GetOwnerAssetView(TSharedPtr<FMetaHumanCharacterAssetViewItem> InSelectedItem) const;
 
+	/** Gets the status parameters of this panel. */
+	FMetaHumanCharacterAssetViewsPanelStatus GetAssetViewsPanelStatus() const;
+
+	/** Gets an array of all the asset views status parameters. */
+	TArray<FMetaHumanCharacterAssetViewStatus> GetAssetViewsStatusArray() const;
+
+	/** Sets the status of the panel according to the given parameters. */
+	void UpdateAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status);
+
+	/** Sets the status of the asset views according to the given map. */
+	void UpdateAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray);
+
 	/** Requests the refreshing of the panel. */
 	void RequestRefresh();
 
@@ -583,7 +649,7 @@ private:
 	TSharedRef<SWidget> GenerateAssetViewsSlot(const FName& SlotName);
 
 	/** Generates an asset view slot with the given slot name. */
-	TSharedRef<SWidget> GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, const FName& SlotName, bool bHasVirtualFolder = false);
+	TSharedRef<SWidget> GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, const FName& SlotName, const TSharedPtr<SWidget>& AssetViewToolPanel = nullptr, const TSharedPtr<SWidget>& SlotToolPanel = nullptr, bool bHasVirtualFolder = false);
 
 	/** Generates the toolbar for an asset view section. */
 	TSharedRef<SWidget> GenerateSectionToolbar() const;
@@ -602,9 +668,6 @@ private:
 
 	/** Gets the settings menu unique name. */
 	FName GetSettingsMenuName() const { return FName(TEXT("MetaHumanCharacter.AssetViewsPanel.Menu")); }
-
-	/** Gets a map of all the asset view labels with the matching scroll offsets. */
-	TMap<FString, float> GetAssetViewLabelToScrollOffsetMap() const;
 
 	/** Called when the search box text has changed. */
 	void OnSearchBoxTextChanged(const FText& InText);

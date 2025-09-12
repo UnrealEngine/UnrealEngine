@@ -4,10 +4,13 @@
 
 #include "Misc/NotifyHook.h"
 #include "SMetaHumanCharacterEditorToolView.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 
 struct FContentBrowserItem;
 struct FMetaHumanCharacterAssetsSection;
 struct FMetaHumanCharacterAssetViewItem;
+struct FMetaHumanCharacterAssetViewStatus;
+struct FMetaHumanCharacterAssetViewsPanelStatus;
 struct FMetaHumanObserverChanges;
 struct FSlateBrush;
 class FUICommandList;
@@ -20,6 +23,8 @@ class SMetaHumanCharacterEditorPresetsToolView
 	: public SMetaHumanCharacterEditorToolView
 	, public FNotifyHook
 {
+	SLATE_DECLARE_WIDGET(SMetaHumanCharacterEditorPresetsToolView, SMetaHumanCharacterEditorToolView)
+
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorPresetsToolView)
 		{}
@@ -28,6 +33,22 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorPresetsTool* InTool);
+
+	/** Gets the status parameters of the asset views panel. */
+	FMetaHumanCharacterAssetViewsPanelStatus GetAssetViewsPanelStatus() const;
+
+	/** Sets the status of the asset views panel according to the given parameters. */
+	void SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status);
+
+	/** Gets an array with the status parameters of all the asset views in the panel. */
+	TArray<FMetaHumanCharacterAssetViewStatus> GetAssetViewsStatusArray() const;
+
+	/** Sets the status of the asset views in the panel according to the given array. */
+	void SetAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray);
+
+	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual const FName& GetToolViewNameID() const override;
+	//~ End of SMetaHumanCharacterEditorToolView interface
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface
@@ -117,5 +138,5 @@ private:
 	TSharedPtr<SWindow> PresetsPropertiesWindow;
 
 	/** Name identifier for the slot where virtual assets from the presets library are stored. */
-	static FName PresetsLibraryAssetsSlotName;
+	static const FName PresetsLibraryAssetsSlotName;
 };

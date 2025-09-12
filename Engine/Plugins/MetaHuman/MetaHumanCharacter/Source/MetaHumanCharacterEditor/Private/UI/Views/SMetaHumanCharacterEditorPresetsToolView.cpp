@@ -29,11 +29,65 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorPresetsToolView"
 
-FName SMetaHumanCharacterEditorPresetsToolView::PresetsLibraryAssetsSlotName = FName(TEXT("Presets Library"));
+namespace UE::MetaHuman::Private
+{
+	static const FName PresetsToolViewNameID = FName(TEXT("PresetsToolView"));
+}
+
+const FName SMetaHumanCharacterEditorPresetsToolView::PresetsLibraryAssetsSlotName(TEXT("Presets Library"));
+
+SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorPresetsToolView)
+void SMetaHumanCharacterEditorPresetsToolView::PrivateRegisterAttributes(FSlateAttributeInitializer& InAttributeInitializer)
+{
+}
 
 void SMetaHumanCharacterEditorPresetsToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorPresetsTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+FMetaHumanCharacterAssetViewsPanelStatus SMetaHumanCharacterEditorPresetsToolView::GetAssetViewsPanelStatus() const
+{
+	FMetaHumanCharacterAssetViewsPanelStatus Status;
+	if (AssetViewsPanel.IsValid())
+	{
+		Status = AssetViewsPanel->GetAssetViewsPanelStatus();
+	}
+
+	Status.ToolViewName = GetToolViewNameID();
+	return Status;
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status)
+{
+	if (AssetViewsPanel.IsValid() && Status.ToolViewName == GetToolViewNameID())
+	{
+		AssetViewsPanel->UpdateAssetViewsPanelStatus(Status);
+	}
+}
+
+TArray<FMetaHumanCharacterAssetViewStatus> SMetaHumanCharacterEditorPresetsToolView::GetAssetViewsStatusArray() const
+{
+	TArray<FMetaHumanCharacterAssetViewStatus> StatusArray;
+	if (AssetViewsPanel.IsValid())
+	{
+		StatusArray = AssetViewsPanel->GetAssetViewsStatusArray();
+	}
+
+	return StatusArray;
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::SetAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray)
+{
+	if (AssetViewsPanel.IsValid() && !StatusArray.IsEmpty())
+	{
+		AssetViewsPanel->UpdateAssetViewsStatus(StatusArray);
+	}
+}
+
+const FName& SMetaHumanCharacterEditorPresetsToolView::GetToolViewNameID() const
+{
+	return UE::MetaHuman::Private::PresetsToolViewNameID;
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorPresetsToolView::GetToolProperties() const
