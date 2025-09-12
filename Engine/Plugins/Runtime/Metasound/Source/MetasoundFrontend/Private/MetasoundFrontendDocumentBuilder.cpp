@@ -1927,6 +1927,32 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByTempla
 	return NewNode;
 }
 
+TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FMetaSoundFrontendDocumentBuilder::CreateFrontendNodeConfiguration(const FMetasoundFrontendClassMetadata& InClassMetadata) const
+{
+	return CreateFrontendNodeConfiguration(InClassMetadata.GetType(), Metasound::Frontend::FNodeRegistryKey(InClassMetadata));
+}
+
+TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FMetaSoundFrontendDocumentBuilder::CreateFrontendNodeConfiguration(EMetasoundFrontendClassType InClassType, const Metasound::Frontend::FNodeRegistryKey& InClassKey) const
+{
+	using namespace Metasound::Frontend;
+
+	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> NodeConfiguration;
+
+	if (InClassType == EMetasoundFrontendClassType::Template)
+	{
+		if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(InClassKey))
+		{
+			NodeConfiguration = Template->CreateFrontendTemplateNodeConfiguration();
+		}
+	}
+	else
+	{
+		NodeConfiguration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(InClassKey);
+	}
+
+	return NodeConfiguration;
+}
+
 FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeInternal(const FMetasoundFrontendClassMetadata& InClassMetadata, FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID, int32* NewNodeIndex)
 {
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundFrontendDocumentBuilder::AddNodeInternal);
@@ -1945,14 +1971,23 @@ FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeInternal(const
 
 	if (const FMetasoundFrontendClass* Dependency = DocumentCache->FindDependency(InClassKey))
 	{
-		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> NodeConfiguration = INodeClassRegistry::Get()->CreateFrontendNodeConfiguration(InClassKey);
+		// Get the array which holds the graph's nodes
 		FMetasoundFrontendDocument& Document = GetDocumentChecked();
 		FMetasoundFrontendGraph& Graph = Document.RootGraph.FindGraphChecked(InPageID);
 		TArray<FMetasoundFrontendNode>& Nodes = Graph.Nodes;
+
+		// Create a node configuration for the new node
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> NodeConfiguration = CreateFrontendNodeConfiguration(Dependency->Metadata.GetType(), InClassKey);
+
+		// Add the new node into the graphs array
 		FMetasoundFrontendNode& Node = Nodes.Emplace_GetRef(*Dependency, MoveTemp(NodeConfiguration));
+
+		// Make sure the node utilizes the correct and unique NodeID
 		Node.UpdateID(InNodeID);
+
 		FinalizeNode(Node, InClassKey);
 
+		// Update document builder cache
 		const int32 NewIndex = Nodes.Num() - 1;
 		const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(InPageID);
 		DocumentDelegates->FindNodeDelegatesChecked(InPageID).OnNodeAdded.Broadcast(NewIndex);
@@ -3198,13 +3233,10 @@ void FMetaSoundFrontendDocumentBuilder::FindNodeConfigurationUpdates(const FGuid
 {
 	using namespace Metasound::Frontend;
 
-	const INodeClassRegistry* Registry = INodeClassRegistry::Get();
-	checkf(nullptr != Registry, TEXT("The metasound node registry should always be available if the metasound plugin is loaded"));
-
 	OutNodeConfigurationUpdates.ExistingConfig = FindNodeConfiguration(InNodeID, &InPageID);
 	OutNodeConfigurationUpdates.ExistingClassInterfaceOverride = FindClassInterfaceOverride(InNodeID, &InPageID);
 
-	OutNodeConfigurationUpdates.RegisteredConfig = Registry->CreateFrontendNodeConfiguration(FNodeRegistryKey(InRegisteredClass.Metadata));
+	OutNodeConfigurationUpdates.RegisteredConfig = CreateFrontendNodeConfiguration(InRegisteredClass.Metadata);
 
 	// Determine which node config will be used to create the class interface override;
 	const bool bWillReplaceNodeConfig = ShouldReplaceExistingNodeConfig(OutNodeConfigurationUpdates.RegisteredConfig, OutNodeConfigurationUpdates.ExistingConfig);
