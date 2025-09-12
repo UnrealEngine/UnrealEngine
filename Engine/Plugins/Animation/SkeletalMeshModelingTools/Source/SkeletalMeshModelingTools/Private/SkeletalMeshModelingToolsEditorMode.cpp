@@ -1197,6 +1197,14 @@ USkeletalMeshModelingToolsEditorMode::EApplyMode USkeletalMeshModelingToolsEdito
 void USkeletalMeshModelingToolsEditorMode::SetApplyMode(EApplyMode InApplyMode)
 {
 	ApplyMode = InApplyMode;
+	if (ApplyMode == EApplyMode::ApplyManually)
+	{
+		GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(EToolManagerToolSwitchMode::AcceptIfAble);
+	}
+	else
+	{
+		GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(EToolManagerToolSwitchMode::CancelIfAble);
+	}
 }
 
 void USkeletalMeshModelingToolsEditorMode::HideSkeletonForTool()
