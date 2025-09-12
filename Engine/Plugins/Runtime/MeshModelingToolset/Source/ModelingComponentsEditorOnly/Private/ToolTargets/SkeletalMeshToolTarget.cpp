@@ -337,6 +337,7 @@ UToolTarget* USkeletalMeshToolTargetFactory::BuildTarget(UObject* SourceObject, 
 		Target = NewObject<USkeletalMeshReadOnlyToolTarget>();
 	}
 	Target->SkeletalMesh = Cast<USkeletalMesh>(SourceObject);
+	Target->EditingLOD = EditingLOD;
 	checkSlow(Target->SkeletalMesh.IsValid() && Requirements.AreSatisfiedBy(Target));
 
 	return Target;
