@@ -1,22 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DefaultSpectatorScreenController.h"
-#include "HeadMountedDisplayTypes.h"
-#include "PipelineStateCache.h"
-#include "TextureResource.h"
-#include "GlobalRenderResources.h"
-#include "Misc/CoreDelegates.h"
+
+#include "Engine/Engine.h"
 #include "Engine/Texture.h"
+#include "GlobalRenderResources.h"
 #include "HeadMountedDisplayBase.h"
-#include "SceneUtils.h" // for SCOPED_DRAW_EVENT()
+#include "HeadMountedDisplayTypes.h"
 #include "IStereoLayers.h"
+#include "Misc/CoreDelegates.h"
+#include "PipelineStateCache.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
-#include "SystemTextures.h"
-#include "Engine/Engine.h"
-#include "XRCopyTexture.h"
+#include "SceneUtils.h" // for SCOPED_DRAW_EVENT()
 #include "SceneView.h"
-
+#include "TextureResource.h"
+#include "XRCopyTexture.h"
 
 FDefaultSpectatorScreenController::FDefaultSpectatorScreenController(FHeadMountedDisplayBase* InHMDDevice)
 	: FeatureLevel_RenderThread(GMaxRHIFeatureLevel)
