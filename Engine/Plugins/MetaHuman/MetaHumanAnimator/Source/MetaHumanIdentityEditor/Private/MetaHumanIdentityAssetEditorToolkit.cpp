@@ -2980,8 +2980,9 @@ FText FMetaHumanIdentityAssetEditorToolkit::GetPrepareForPerformanceButtonToolti
 	{
 		return PrepareForPerformanceTooltip;
 	}
-	else {
-		return FText::Format(LOCTEXT("PrepareForPerformanceButtonDisabledTooltip", "{0}\nTo enable this option, first send a conformed Template to the Mesh to MetaHuman Service\nusing commands from the drop-down menu in the Mesh to MetaHuman button\non the toolbar"), PrepareForPerformanceTooltip);
+	else 
+	{
+		return FText::Format(LOCTEXT("PrepareForPerformanceButtonDisabledTooltip", "{0}\nTo enable this option run Auto-Rig MetaHuman Identity first"), PrepareForPerformanceTooltip);
 	}
 }
 
