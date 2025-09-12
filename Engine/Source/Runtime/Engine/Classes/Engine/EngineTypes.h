@@ -787,6 +787,22 @@ namespace ESubstrateStorageFormat
 	};
 }
 
+/** 
+ * Enumerates available Substrate closure configuration
+ */
+UENUM()
+namespace ESubstrateClosureConfig
+{
+	enum Type : int
+	{
+		/** Use the mininum between the platform's closure count and the project's closure count, on platforms supporting Adaptive GBuffer */
+		UseMinProjectAndPlatforClosuresPerPixel = 0 UMETA(DisplayName = "Min of project's and platfom's closure count"),
+
+		/** Force the project's closure count, on all platforms supporting Adaptive GBuffer */
+		ForceProjectClosuresPerPixel = 1 UMETA(DisplayName = "Force Closure Count"),
+	};
+}
+
 /**
  * Specifies the Substrate runtime shading model summarized from the material graph
  * Not exposed in UI, only used in code.

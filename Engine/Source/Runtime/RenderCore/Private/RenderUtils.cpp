@@ -1948,8 +1948,20 @@ static TAutoConsoleVariable<int32> CVarSubstrateBytesPerPixel(
 
 static TAutoConsoleVariable<int32> CVarSubstrateClosuresPerPixel(
 	TEXT("r.Substrate.ClosuresPerPixel"),
-	1,	// Substrate 60fps by default. Must be less or equal to SUBSTRATE_MAX_CLOSURE_COUNT
+	1,	// Substrate 60fps by default. Must be less or equal to SUBSTRATE_MAX_CLOSURE_COUNT. This value is set for each platform
 	TEXT("Substrate closure count per pixel can be constrained. That is usefull to reduce the number of byte written durting the base pass, but also to limit the number of closures in Forward. Higher value means more complex material can be represented."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
+
+static TAutoConsoleVariable<int32> CVarSubstrateProjectClosuresPerPixel(
+	TEXT("r.Substrate.ProjectClosuresPerPixel"),
+	4, // 4 closures by default in order to support advanced use case
+	TEXT("Define the maximum number of closures evaluated per pixel for this project. Materials with a number of closures beyond this limit will be simplified until it fits the requirements. This only applies when Adaptive GBuffer is enabled. On platforms not supporting Adaptive GBuffer, the material will be simplified into a single closure."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
+
+static TAutoConsoleVariable<int32> CVarSubstrateProjectClosuresPerPixelOverride(
+	TEXT("r.Substrate.ProjectClosuresPerPixelOverride"),
+	0,	// By default use platform's max closure count (i.e., ESubstrateClosureConfig::Type::UsePlatformMaxClosuresPerPixel)
+	TEXT("Select how the maximum number of closures evaluated per pixel is defined for each platforms.\n - Use Platform Closure Count: Use the mininum between the platform's closure count and the project's closure count.\n - Force Closure Count : Force the project's closure count on platforms supporting Adaptive GBuffer."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
 
 static TAutoConsoleVariable<int32> CVarSubstrateBackCompatibility(
@@ -2130,6 +2142,19 @@ namespace Substrate
 		}		
 		OutClosurePerPixel = FMath::Min(OutClosurePerPixel, ConfigClosurePerPixel);
 		#endif
+
+		// Take min between the platform's settings and the project's settings
+		const int32 ProjectClosurePerPixel = FMath::Clamp(CVarSubstrateProjectClosuresPerPixel.GetValueOnAnyThread(), 1, SUBSTRATE_MAX_CLOSURE_COUNT);
+		OutClosurePerPixel = FMath::Min(ProjectClosurePerPixel, OutClosurePerPixel);
+
+		// Force max closure count if enabled
+		// - ESubstrateClosureConfig::Type::UseMinProjectAndPlatforClosuresPerPixel = 0
+		// - ESubstrateClosureConfig::Type::ForceProjectClosuresPerPixel = 1
+		const uint32 bForceProjectClosureCount = CVarSubstrateProjectClosuresPerPixelOverride.GetValueOnAnyThread() > 0;
+		if (bForceProjectClosureCount)
+		{
+			OutClosurePerPixel = ProjectClosurePerPixel;
+		}
 
 		return uint32(FMath::Max(1, OutClosurePerPixel));
 	}
