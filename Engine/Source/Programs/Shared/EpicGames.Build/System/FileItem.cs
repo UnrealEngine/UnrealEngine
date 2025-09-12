@@ -262,9 +262,9 @@ namespace UnrealBuildBase
 			return info;
 		}
 
-		internal void Update(DirectoryEnumerator.Entry entry)
+		internal void Update(DirectoryEnumerator.Entry entry, bool force)
 		{
-			if (_info == null)
+			if (_info == null || force)
 			{
 				_info = new() { Attributes = entry.Attributes, Length = entry.Size, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
 			}
