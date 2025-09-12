@@ -311,7 +311,8 @@ namespace UE::Audio::Insights
 						{
 							if (!Entry.IsValid())
 							{
-								Entry = InAudioBusDashboardEntry;
+								// We need to take a deep copy to avoid sharing the same entry instance across different audio devices
+								Entry = MakeShared<FAudioBusDashboardEntry>(*InAudioBusDashboardEntry);
 							}
 						});
 					}
@@ -368,7 +369,7 @@ namespace UE::Audio::Insights
 					{
 						if (!Entry.IsValid())
 						{
-							Entry = AudioBusDashboardEntry;
+							Entry = MakeShared<FAudioBusDashboardEntry>(*AudioBusDashboardEntry);;
 						}
 					});
 				}

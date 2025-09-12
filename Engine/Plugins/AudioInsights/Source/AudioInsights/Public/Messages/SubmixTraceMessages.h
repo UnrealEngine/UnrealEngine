@@ -121,7 +121,35 @@ namespace UE::Audio::Insights
 
 		}
 
+		// Copy constructor - make sure we take a deep copy of FAudioMeterInfo
+		FSubmixDashboardEntry(FSubmixDashboardEntry& Other)
+			: SubmixId(Other.SubmixId)
+			, Timestamp(Other.Timestamp)
+			, AudioMeterInfo(MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo))
+			, Name(Other.Name)
+			, bHasActivity(Other.bHasActivity)
+			, bIsMainSubmix(Other.bIsMainSubmix)
+		{
+		}
+
 		virtual ~FSubmixDashboardEntry() = default;
+
+		FSubmixDashboardEntry& operator=(const FSubmixDashboardEntry& Other)
+		{
+			if (this == &Other)
+			{
+				return *this;
+			}
+
+			SubmixId = Other.SubmixId;
+			Timestamp = Other.Timestamp;
+			AudioMeterInfo = MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo);
+			Name = Other.Name;
+			bHasActivity = Other.bHasActivity;
+			bIsMainSubmix = Other.bIsMainSubmix;
+
+			return *this;
+		}
 
 		virtual FText GetDisplayName() const override { return FText::FromString(FSoftObjectPath(Name).GetAssetName()); }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
