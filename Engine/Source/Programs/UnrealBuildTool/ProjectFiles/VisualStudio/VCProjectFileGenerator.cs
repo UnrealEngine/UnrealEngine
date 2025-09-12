@@ -349,7 +349,8 @@ namespace UnrealBuildTool
 			if (Settings.ProjectFileFormat == VCProjectFileFormat.Default)
 			{
 				// Enumerate all the valid installations. This list is already sorted by preference.
-				List<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger).Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger)).ToList();
+				IEnumerable<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger)
+					.Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger));
 
 				// Get the corresponding project file format
 				VCProjectFileFormat Format = VCProjectFileFormat.Default;
