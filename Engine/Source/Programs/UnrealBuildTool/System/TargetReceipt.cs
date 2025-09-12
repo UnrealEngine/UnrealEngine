@@ -273,16 +273,6 @@ namespace UnrealBuildTool
 		public string TargetName;
 
 		/// <summary>
-		/// The build settings version used for this target.
-		/// </summary>
-		public BuildSettingsVersion BuildSettingsVersion;
-
-		/// <summary>
-		/// The build environment used for this target.
-		/// </summary>
-		public TargetBuildEnvironment TargetBuildEnvironment;
-
-		/// <summary>
 		/// Which platform the target is compiled for
 		/// </summary>
 		public UnrealTargetPlatform Platform;
@@ -358,15 +348,11 @@ namespace UnrealBuildTool
 		/// <param name="InVersion">Version information for the target</param>
 		/// <param name="InArchitectures">Architecture information for the target</param>
 		/// <param name="InIsTestTarget">Whether it's a target for low level tests</param>
-		/// <param name="InBuildSettingsVersion">Build settings version of the target.</param>
-		/// <param name="InTargetBuildEnvironment">Build environment used to produce the target.</param>
-		public TargetReceipt(FileReference? InProjectFile, string InTargetName, TargetType InTargetType, UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration, BuildVersion InVersion, UnrealArchitectures InArchitectures, bool InIsTestTarget, BuildSettingsVersion InBuildSettingsVersion, TargetBuildEnvironment InTargetBuildEnvironment)
+		public TargetReceipt(FileReference? InProjectFile, string InTargetName, TargetType InTargetType, UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration, BuildVersion InVersion, UnrealArchitectures InArchitectures, bool InIsTestTarget)
 		{
 			ProjectFile = InProjectFile;
 			ProjectDir = DirectoryReference.FromFile(InProjectFile);
 			TargetName = InTargetName;
-			BuildSettingsVersion = InBuildSettingsVersion;
-			TargetBuildEnvironment = InTargetBuildEnvironment;
 			Platform = InPlatform;
 			Configuration = InConfiguration;
 			TargetType = InTargetType;
@@ -593,22 +579,8 @@ namespace UnrealBuildTool
 			bool IsTestTarget;
 			RawObject.TryGetBoolField("IsTestTarget", out IsTestTarget);
 
-			BuildSettingsVersion BuildSettingsVersion;
-			if(!RawObject.TryGetEnumField<BuildSettingsVersion>("BuildSettingsVersion", out BuildSettingsVersion))
-			{
-				// @todo this doesn't necessailry match how it was compiled - should this be an error case?
-				BuildSettingsVersion = BuildSettingsVersion.Latest;
-			}
-
-			TargetBuildEnvironment TargetBuildEnvironment;
-			if (!RawObject.TryGetEnumField<TargetBuildEnvironment>("TargetBuildEnvironment", out TargetBuildEnvironment))
-			{
-				// @todo this doesn't necessailry match how it was compiled - should this be an error case?
-				TargetBuildEnvironment = TargetBuildEnvironment.Unique;
-			}
-
 			// Create the receipt
-			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, IsTestTarget, BuildSettingsVersion, TargetBuildEnvironment);
+			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, IsTestTarget);
 
 			// Get the project directory
 			DirectoryReference? ProjectDir = Receipt.ProjectDir;
@@ -779,8 +751,6 @@ namespace UnrealBuildTool
 				Writer.WriteValue("TargetName", TargetName);
 				Writer.WriteValue("Platform", Platform.ToString());
 				Writer.WriteValue("Configuration", Configuration.ToString());
-				Writer.WriteValue("BuildSettingsVersion", BuildSettingsVersion.ToString());
-				Writer.WriteValue("TargetBuildEnvironment", TargetBuildEnvironment.ToString());
 				Writer.WriteValue("TargetType", TargetType.ToString());
 				Writer.WriteValue("IsTestTarget", IsTestTarget);
 				Writer.WriteValue("Architecture", Architectures.ToString());
