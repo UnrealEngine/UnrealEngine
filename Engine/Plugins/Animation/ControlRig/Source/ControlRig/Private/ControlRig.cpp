@@ -1103,6 +1103,12 @@ bool UControlRig::Execute(const FName& InEventName)
 			bRecordInstructionsAtRuntime = false;
 		}
 		
+		// only record instructions when running one of the forward solve events for now
+		if (!bIsPreForwardSolve && !bIsForwardSolve && !bIsPostForwardSolve)
+		{
+			bRecordInstructionsAtRuntime = false;
+		}
+		
 		RecordTransformsPerInstructionGuard = MakeShared<TGuardValue<bool>>(Hierarchy->bRecordInstructionsAtRuntime, bRecordInstructionsAtRuntime);
 		if (!bIsEventInQueue || bIsEventFirstInQueue)
 		{
