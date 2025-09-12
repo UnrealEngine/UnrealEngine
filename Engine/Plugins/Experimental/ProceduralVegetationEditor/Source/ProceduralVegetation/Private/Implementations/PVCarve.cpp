@@ -49,79 +49,6 @@ void FPVCarve::UpdatePointScales(PV::Facades::FPointFacade& PointFacadeOut, cons
 	}
 }
 
-void FPVCarve::UpdateBranchLinkedIndices(PV::Facades::FBranchFacade& BranchFacadeOut,
-                                         PV::Facades::FFoliageFacade& FoliageFacadeOut, const TMap<int32, int32>& PointsOldIDsToNewIDs,
-                                         const TArray<bool>& PointsRemoved, const TMap<int32, int32>& FoliageInstancesOldIDsToNewIDs,
-                                         const TArray<bool>& FoliageInstancesRemoved)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(PVCarve::UpdateBranchLinkedIndices);
-
-	const int32 NumOfBranches = BranchFacadeOut.GetElementCount();
-	TSet<int32> CurrentBranchNumbers;
-	CurrentBranchNumbers.Reserve(NumOfBranches);
-	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; ++BranchIndex)
-	{
-		CurrentBranchNumbers.Add(BranchFacadeOut.GetBranchNumber(BranchIndex));
-	}
-
-	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; ++BranchIndex)
-	{
-		TArray<int32> UpdatedPoints;
-		const TArray<int32>& BranchPoints = BranchFacadeOut.GetPoints(BranchIndex);
-		for (const int32& PointIndex : BranchPoints)
-		{
-			if (PointsOldIDsToNewIDs.Contains(PointIndex))
-			{
-				UpdatedPoints.Add(PointsOldIDsToNewIDs[PointIndex]);
-			}
-			else if (!PointsRemoved[PointIndex])
-			{
-				UpdatedPoints.Add(PointIndex);
-			}
-		}
-		BranchFacadeOut.SetPoints(BranchIndex, UpdatedPoints);
-
-		TArray<int32> UpdatedParents;
-		const TArray<int32>& BranchParents = BranchFacadeOut.GetParents(BranchIndex);
-		for (const int32& BranchNumber : BranchParents)
-		{
-			if (BranchNumber == 0 || CurrentBranchNumbers.Contains(BranchNumber))
-			{
-				UpdatedParents.Add(BranchNumber);
-			}
-		}
-		BranchFacadeOut.SetParents(BranchIndex, UpdatedParents);
-
-		TArray<int32> UpdatedChildren;
-		const TArray<int32>& BranchChildren = BranchFacadeOut.GetChildren(BranchIndex);
-		for (const int32& BranchNumber : BranchChildren)
-		{
-			if (CurrentBranchNumbers.Contains(BranchNumber))
-			{
-				UpdatedChildren.Add(BranchNumber);
-			}
-		}
-		BranchFacadeOut.SetChildren(BranchIndex, UpdatedChildren);
-
-		TArray<int32> UpdatedFoliageInstances;
-		const TArray<int32>& FoliageInstances = FoliageFacadeOut.GetFoliageEntryIdsForBranch(BranchIndex);
-		for (const int32& FoliageInstanceIndex : FoliageInstances)
-		{
-			if (FoliageInstancesOldIDsToNewIDs.Contains(FoliageInstanceIndex))
-			{
-				const int32 NewFoliageInstanceID = FoliageInstancesOldIDsToNewIDs[FoliageInstanceIndex];
-				UpdatedFoliageInstances.Add(NewFoliageInstanceID);
-				FoliageFacadeOut.SetFoliageBranchId(NewFoliageInstanceID, BranchIndex);
-			}
-			else if (!FoliageInstancesRemoved[FoliageInstanceIndex])
-			{
-				UpdatedFoliageInstances.Add(FoliageInstanceIndex);
-			}
-		}
-		FoliageFacadeOut.SetFoliageIdsArray(BranchIndex, UpdatedFoliageInstances);
-	}
-}
-
 void FPVCarve::RecomputeAttributes(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
                                    const TMap<int32, int32>& BranchesNewIDsToOldIDs)
 {
@@ -316,7 +243,7 @@ void FPVCarve::CarveFromTop(FManagedArrayCollection& OutCollection, const FManag
 			{
 				const FVector3f& FirstPointPosition = PointFacadeSource.GetPosition(BranchPoints[0]);
 
-				const int32 ParentBranchNumber = BranchFacadeSource.GetParents(BranchIndex).Last();
+				const int32 ParentBranchNumber = BranchFacadeSource.GetParentBranchNumber(BranchIndex);
 				const int32 ParentBranchIndex = BranchNumbersToBranchIDs[ParentBranchNumber];
 				const TArray<int32>& ParentBranchPoints = BranchFacadeSource.GetPoints(ParentBranchIndex);
 
