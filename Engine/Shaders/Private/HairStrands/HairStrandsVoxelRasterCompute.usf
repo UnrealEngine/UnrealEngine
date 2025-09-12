@@ -590,10 +590,8 @@ void FeedbackCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		NextVoxelWorldSize = CPUMinVoxelWorldSize;
 	}
 
-	// Clamp voxel size into a reasonable amount (e.g. 0.1mm - 100mm)
-	const float ClampMinVoxelWorldSize = 0.01f;
-	const float ClampMaxVoxelWorldSize = 10.0f;
-	NextVoxelWorldSize = clamp(RoundHairVoxelSize(NextVoxelWorldSize), ClampMinVoxelWorldSize, ClampMaxVoxelWorldSize);
+	// Clamp voxel size
+	NextVoxelWorldSize = clamp(RoundHairVoxelSize(NextVoxelWorldSize), HAIR_MIN_VOXEL_SIZE, HAIR_MAX_VOXEL_SIZE);
 
 	// Debug
 #if DEBUG_ENABLE

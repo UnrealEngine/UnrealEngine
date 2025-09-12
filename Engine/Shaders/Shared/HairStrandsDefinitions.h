@@ -32,7 +32,6 @@
 #define HAIR_ATTRIBUTE_INVALID_OFFSET 0xFFFFFFFF
 
 // Hair interpolation (in bytes)
-
 #define HAIR_INTERPOLATION_CURVE_STRIDE 8
 #define HAIR_INTERPOLATION_POINT_STRIDE 2
 #define HAIR_INTERPOLATION_MAX_GUIDE_COUNT 2
@@ -105,6 +104,9 @@
 #define HAIR_RBF_ENTRY_COUNT(InSampleCount)	((InSampleCount)+4u)
 
 #define HAIR_CARDS_MAX_TEXTURE_COUNT 6
+
+#define HAIR_MIN_VOXEL_SIZE 0.01f
+#define HAIR_MAX_VOXEL_SIZE 100.f
 
 // Hair instance flags 
 #define HAIR_FLAGS_SCATTER_SCENE_LIGHT 0x1u
