@@ -24,6 +24,8 @@
 #include "Curves/CurveVector.h"
 #include "Curves/CurveLinearColor.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 
 #include "AutoRTFM.h"
 #include "Serialization/AsyncLoadingFlushContext.h"
@@ -2108,7 +2110,16 @@ bool UOnlineHotfixManager::ShouldHotfixAsset(const FString& AssetPath) const
 
 UWorld* UOnlineHotfixManager::GetWorld() const
 {
-	return OwnerWorld.IsValid() ? OwnerWorld.Get() : nullptr;
+	// OwnerWorld may be stale as it is set at the time that ::Get is called.
+	if (OwnerWorld.IsValid())
+	{
+		return OwnerWorld.Get();
+	}
+
+	// Try to get the active world from the game instance.
+	UGameViewportClient* ActiveViewport = GEngine ? GEngine->GameViewport.Get() : nullptr;
+	UGameInstance* GameInstance = ActiveViewport ? ActiveViewport->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetWorld() : nullptr;
 }
 
 void UOnlineHotfixManager::StopTrackingInvalidHotfixedAssets()

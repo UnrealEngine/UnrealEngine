@@ -131,6 +131,38 @@ public:
 };
 
 /**
+ * Collector for aggregating stats related to the update check process.
+ *
+ * Implement collector and pass into RegisterStatsCollector to receive stats.
+ */ 
+class IUpdateManagerStatsCollector
+{
+public:
+	virtual ~IUpdateManagerStatsCollector() = default;
+
+	struct FCheckStartedParams
+	{
+		FString ContextName;
+		bool bEnabled = true;
+		bool bCheckAvailabilityOnly = false;
+		bool bCachedResponse = false;
+		double CacheExpiration = 0.0;
+	};
+
+	// Overall process/
+	virtual void OnCheckStarted(FCheckStartedParams&& Params) = 0;
+	virtual void OnCheckComplete(EUpdateCompletionStatus Result) = 0;
+
+	// Individual stages.
+	virtual void OnCheckStep_PatchCheckStarted() = 0;
+	virtual void OnCheckStep_PatchCheckComplete(EInstallBundleManagerPatchCheckResult PatchResult) = 0;
+	virtual void OnCheckStep_HotfixCheckStarted() = 0;
+	virtual void OnCheckStep_HotfixCheckComplete(EHotfixResult Result) = 0;
+	virtual void OnCheckStep_InitialPreloadStarted() = 0;
+	virtual void OnCheckStep_InitialPreloadComplete() = 0;
+};
+
+/**
  * Update manager
  *
  * Checks the system and/or backend for the possibility of a patch and hotfix
@@ -214,6 +246,11 @@ public:
 	* @return true if the update manager is actively checking
 	*/
 	bool IsActivelyUpdating() const { return IsUpdating() && (CurrentUpdateState != EUpdateState::UpdatePending); }
+
+	/**
+	 * Register a collector for acquiring stats related to the update check process.
+	 */
+	UE_API void RegisterStatsCollector(const TSharedPtr<IUpdateManagerStatsCollector>& InStatsCollector);
 
 	/**
 	 * @return the current state of the update check process
@@ -408,6 +445,8 @@ protected:
 
 	FTSTicker::FDelegateHandle TickerHandle;
 	FTSTicker::FDelegateHandle StartCheckInternalTimerHandle;
+
+	TWeakPtr<IUpdateManagerStatsCollector> StatsCollector;
 
 private:
 
