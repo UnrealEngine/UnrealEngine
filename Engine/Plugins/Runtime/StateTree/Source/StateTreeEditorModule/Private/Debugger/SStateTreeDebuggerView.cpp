@@ -219,6 +219,19 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 
 	Debugger->OnBreakpointHit.BindSP(this, &SStateTreeDebuggerView::OnBreakpointHit, InCommandList);
 
+	// Put debugger in proper simulation state when view is constructed after PIE/SIE was started
+	if (FPlayWorldCommandCallbacks::HasPlayWorldAndPaused())
+	{
+		Debugger->PauseSessionAnalysis();
+	}
+
+	BeginPIEHandle = FEditorDelegates::BeginPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStarted);
+	PausePIEHandle = FEditorDelegates::PausePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEPaused);
+	ResumePIEHandle = FEditorDelegates::ResumePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEResumed);
+	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddSP(this, &SStateTreeDebuggerView::OnPIESingleStepped);
+	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
+	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStopped);
+
 	if (GetDefault<UStateTreeEditorSettings>()->bEnableLegacyDebuggerWindow)
 	{
 		ConstructLegacyView(InCommandList);
@@ -243,19 +256,6 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 
 void SStateTreeDebuggerView::ConstructLegacyView(const TSharedRef<FUICommandList>& InCommandList)
 {
-	// Put debugger in proper simulation state when view is constructed after PIE/SIE was started
-	if (FPlayWorldCommandCallbacks::HasPlayWorldAndPaused())
-	{
-		Debugger->PauseSessionAnalysis();
-	}
-
-	BeginPIEHandle = FEditorDelegates::BeginPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStarted);
-	PausePIEHandle = FEditorDelegates::PausePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEPaused);
-	ResumePIEHandle = FEditorDelegates::ResumePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEResumed);
-	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddSP(this, &SStateTreeDebuggerView::OnPIESingleStepped);
-	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
-	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStopped);
-
 	// Registers a delegate to be notified when the associated StateTree asset get successfully recompiled
 	// to clear any previous recorded data that could mismatch new compiled tree data version.
 	UE::StateTree::Delegates::OnPostCompile.AddSPLambda(this, [this](const UStateTree& RecompiledStateTree)
