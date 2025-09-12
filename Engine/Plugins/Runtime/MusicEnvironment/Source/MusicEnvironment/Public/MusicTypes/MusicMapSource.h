@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/FrameNumber.h"
 #include "UObject/Interface.h"
+
 #include "MusicMapSource.generated.h"
 
 class UFrameBasedMusicMap;
