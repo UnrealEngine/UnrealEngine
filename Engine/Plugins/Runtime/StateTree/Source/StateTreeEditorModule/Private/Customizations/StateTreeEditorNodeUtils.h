@@ -207,13 +207,4 @@ IDetailCategoryBuilder& MakeArrayCategoryHeader(
  * @param ArrayPropertyHandle Property handle pointing to a TArray<FStateTreeEditorNode>.
  */
 void MakeArrayItems(IDetailCategoryBuilder& Category, const TSharedPtr<IPropertyHandle>& ArrayPropertyHandle);
-
-/**
- * Import the text from clipboard as an Editor Node
- * @param BaseScriptStruct the Base Struct of the Editor Node's Node
- * @param EditorData Editor Data of the Node
- * @param OutEditorNode Editor Node reference to which the text will be imported
- * @return Import succeeded or not
- */
-bool ImportTextAsNode(const UScriptStruct* BaseScriptStruct, const UStateTreeEditorData* EditorData, FStateTreeEditorNode& OutEditorNode);
-}; // UE::StateTreeEditor::EditorNodeUtils
+};

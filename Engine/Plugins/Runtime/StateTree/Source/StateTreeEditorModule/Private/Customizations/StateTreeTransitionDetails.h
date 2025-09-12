@@ -7,6 +7,7 @@
 
 class FStateTreeViewModel;
 class IPropertyHandle;
+class IPropertyHandleArray;
 class IPropertyUtilities;
 class IDetailChildrenBuilder;
 class FDetailWidgetRow;
@@ -39,7 +40,9 @@ private:
 	bool GetDelayTransition() const;
 
 	void OnCopyTransition() const;
-	void OnPasteTransition() const;
+	void OnCopyAllTransitions() const;
+
+	void OnPasteTransitions() const;
 
 	FSlateColor GetContentRowColor() const;
 
@@ -66,4 +69,7 @@ private:
 
 	TSharedPtr<IPropertyUtilities> PropUtils;
 	TSharedPtr<IPropertyHandle> StructProperty;
+
+	TSharedPtr<IPropertyHandle> ParentProperty;
+	TSharedPtr<IPropertyHandleArray> ParentArrayProperty;
 };

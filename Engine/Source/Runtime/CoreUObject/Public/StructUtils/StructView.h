@@ -139,7 +139,7 @@ public:
 	explicit TStructView(const UScriptStruct* InScriptStruct, uint8* InStructMemory = nullptr)
 		: FStructView(InScriptStruct, InStructMemory)
 	{
-		checkf(InScriptStruct->IsChildOf(TBaseStructure<T>::Get()), TEXT("ScriptStruct must be a child of T!"));
+		checkf(!InScriptStruct || InScriptStruct->IsChildOf(TBaseStructure<T>::Get()), TEXT("Struct type must be a child of T!"));
 	}
 
 	template<typename T = BaseStructT>
