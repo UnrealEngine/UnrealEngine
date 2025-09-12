@@ -817,9 +817,13 @@ FIoStatus FHttpDispatcher::CacheResponse(const FIoHttpResponse& Response)
 
 bool FHttpDispatcher::TryCreateHttpClient()
 {
+	// Make sure that 'ias.HttpConnectionCount' is within a range that the client will accept
+	const int32 MaxNumberOfConnections = FMath::Clamp(GIasHttpConnectionCount, 1, (int32)MAX_uint16);
+	UE_CLOG(MaxNumberOfConnections != GIasHttpConnectionCount, LogHttpIoDispatcher, Error, TEXT("ias.HttpConnectionCount (%d) outside of valid range 1-%d"), GIasHttpConnectionCount, MAX_uint16);
+
 	HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
 		{
-			.MaxConnectionCount = GIasHttpConnectionCount,
+			.MaxConnectionCount = MaxNumberOfConnections,
 			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
 			.SendBufferSize = GIasHttpSendBufKiB >= 0 ? GIasHttpSendBufKiB << 10 : -1,
 			.MaxRetryCount = GIasHttpRetryCount,
