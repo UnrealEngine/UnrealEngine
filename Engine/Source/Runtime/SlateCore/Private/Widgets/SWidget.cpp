@@ -1966,9 +1966,7 @@ void SWidget::AddMetadataInternal(const TSharedRef<ISlateMetaData>& AddMe)
 
 bool SWidget::SupportsInvalidation() const
 {
-	// We make sure that this exact widget's class is defined and supports invalidation,
-	// as we don't want to assume descendant widgets support invalidation
-	return GetType() == GetWidgetClass().GetWidgetType() ? GetWidgetClass().SupportsInvalidation() : false;
+	return bSupportsInvalidation;
 }
 
 UE_TRACE_EVENT_BEGIN(Cpu, SWidget_SupportsInvalidationRecursive, NoSync)

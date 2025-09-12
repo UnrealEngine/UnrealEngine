@@ -38,17 +38,33 @@ FAutoConsoleVariableRef CVarAlwaysInvalidate(
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 namespace DynamicInvalidationCVars
 {
-	static int32 bDynamicInvalidationOptions = 2;
-	static FAutoConsoleVariableRef CVarEnableDynamicInvalidation(
-		TEXT("Slate.DynamicInvalidationOptions"),
-		bDynamicInvalidationOptions,
+	void ConsoleVariableEnableDynamicInvalidationChanged(IConsoleVariable*);
+
+	static int32 DynamicInvalidationOptions = 2;
+	static FAutoConsoleVariableRef CVarDynamicInvalidationOptions(
+		TEXT("Slate.DynamicInvalidation.Options"),
+		DynamicInvalidationOptions,
 		TEXT("Toggle Dynamic Invalidation options for Invalidation Panels.\n")
 		TEXT(" A Dynamic Invalidation Panel refers to an Invalidation Panel with bUseDynamicInvalidation set to true.\n")
 		TEXT(" 0. Disable Dynamic Invalidation and disable caching for all Dynamic Invalidation Panels\n")
 		TEXT(" 1. Disable Dynamic Invalidation and makes the Dynamic Invalidation Panels act like regular Invalidation Panels\n")
 		TEXT(" 2. Enable Dynamic Invalidation for Dynamic Invalidation Panels\n")
-		TEXT(" 3. Forces Dynamic Invalidation on all Invalidation Panels")
+		TEXT(" 3. Forces Dynamic Invalidation on all Invalidation Panels"),
+	FConsoleVariableDelegate::CreateStatic(ConsoleVariableEnableDynamicInvalidationChanged)
 	);
+
+	void ConsoleVariableEnableDynamicInvalidationChanged(IConsoleVariable*)
+	{
+		DynamicInvalidationOptions = FMath::Clamp(DynamicInvalidationOptions, 0, 4);
+#if UE_SLATE_TRACE_ENABLED
+		const FString Description = DynamicInvalidationOptions == 0 ? TEXT("Disabled") :
+			DynamicInvalidationOptions == 1 ? TEXT("Disabled: forced Static") :
+			DynamicInvalidationOptions == 2 ? TEXT("Enabled") :
+			DynamicInvalidationOptions == 3 ? TEXT("Forced") : TEXT("Unknown");
+
+		UE_TRACE_SLATE_BOOKMARK(TEXT("Dynamic Invalidation changed [%d]: %s"), DynamicInvalidationOptions, *Description)
+#endif // UE_SLATE_TRACE_ENABLED
+	}
 }
 #endif
 
@@ -145,11 +161,11 @@ void SInvalidationPanel::EnableInvalidationPanels(bool bEnable)
 bool SInvalidationPanel::GetCanCache() const
 {
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::bDynamicInvalidationOptions == 3;
-	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::bDynamicInvalidationOptions == 2);
+	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::DynamicInvalidationOptions == 3;
+	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::DynamicInvalidationOptions == 2);
 	if (!bDynamicInvalidationEnabled)
 	{
-		const bool bRevertToRegularInvalidation = !bUseDynamicInvalidation || DynamicInvalidationCVars::bDynamicInvalidationOptions == 1;
+		const bool bRevertToRegularInvalidation = !bUseDynamicInvalidation || DynamicInvalidationCVars::DynamicInvalidationOptions == 1;
 		if (!bRevertToRegularInvalidation)
 		{
 			return false;
@@ -262,8 +278,8 @@ FChildren* SInvalidationPanel::Debug_GetChildrenForReflector()
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 bool SInvalidationPanel::SupportsInvalidationRecursive(bool bUseCachedValue) const
 {
-	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::bDynamicInvalidationOptions == 3;
-	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::bDynamicInvalidationOptions == 2);
+	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::DynamicInvalidationOptions == 3;
+	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::DynamicInvalidationOptions == 2);
 	// For an invalidation panel without bUseDynamicInvalidation, we force the caching of all children, so we always support invalidation
 	return !bDynamicInvalidationEnabled || SWidget::SupportsInvalidationRecursive(bUseCachedValue);
 }

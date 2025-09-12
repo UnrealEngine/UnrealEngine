@@ -17,20 +17,9 @@ namespace SharedPointerInternals
 
 /** */
 #define SLATE_DECLARE_WIDGET(WidgetType, ParentType) \
-	SLATE_DECLARE_WIDGET_IMPL(WidgetType, ParentType, false, NO_API)
-
-#define SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION(WidgetType, ParentType) \
-	SLATE_DECLARE_WIDGET_IMPL(WidgetType, ParentType, true, NO_API)
-
+	SLATE_DECLARE_WIDGET_API(WidgetType, ParentType, NO_API)
 
 #define SLATE_DECLARE_WIDGET_API(WidgetType, ParentType, ModuleApiDefine) \
-	SLATE_DECLARE_WIDGET_IMPL(WidgetType, ParentType, false, ModuleApiDefine)
-
-#define SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(WidgetType, ParentType, ModuleApiDefine) \
-	SLATE_DECLARE_WIDGET_IMPL(WidgetType, ParentType, true, ModuleApiDefine)
-
-
-#define SLATE_DECLARE_WIDGET_IMPL(WidgetType, ParentType, bInSupportsInvalidation, ModuleApiDefine) \
 	private: \
 		using Super = ParentType; \
 		using ThisClass = WidgetType; \
@@ -42,7 +31,7 @@ namespace SharedPointerInternals
 		friend class SharedPointerInternals::TIntrusiveReferenceController; /* Shouldn't really forward-declare this to allow MakeShared to work, but is for legacy reasons */ \
 		static const FSlateWidgetClassData& GetPrivateWidgetClass() \
 		{ \
-			static FSlateWidgetClassData WidgetClassDataInstance = FSlateWidgetClassData(TIdentity<ParentType>(), #WidgetType, bInSupportsInvalidation, &WidgetType::PrivateRegisterAttributes); \
+			static FSlateWidgetClassData WidgetClassDataInstance = FSlateWidgetClassData(TIdentity<ParentType>(), #WidgetType, &WidgetType::PrivateRegisterAttributes); \
 			return WidgetClassDataInstance; \
 		} \
 		static ModuleApiDefine void PrivateRegisterAttributes(FSlateAttributeInitializer&); \
@@ -63,18 +52,12 @@ private:
 
 	FSlateWidgetClassData(FName InWidgetTypeName)
 		: WidgetType(InWidgetTypeName)
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-		, bSupportsInvalidation(false)
-#endif
 	{}
 
 public:
 	template<typename InWidgetParentType>
-	FSlateWidgetClassData(TIdentity<InWidgetParentType>, FName InWidgetTypeName, bool bInSupportsInvalidation, void(*AttributeInitializer)(FSlateAttributeInitializer&))
+	FSlateWidgetClassData(TIdentity<InWidgetParentType>, FName InWidgetTypeName, void(*AttributeInitializer)(FSlateAttributeInitializer&))
 		: WidgetType(InWidgetTypeName)
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-		, bSupportsInvalidation(bInSupportsInvalidation)
-#endif
 	{
 		// Initialize the parent class if it's not already done
 		const FSlateWidgetClassData& ParentWidgetClassData = InWidgetParentType::StaticWidgetClass();
@@ -85,16 +68,10 @@ public:
 
 	const FSlateAttributeDescriptor& GetAttributeDescriptor() const { return Descriptor; };
 	FName GetWidgetType() const { return WidgetType; }
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	bool SupportsInvalidation() const { return bSupportsInvalidation; }
-#endif
 
 private:
 	FSlateAttributeDescriptor Descriptor;
 	FName WidgetType;
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	bool bSupportsInvalidation;
-#endif
 };
 
 /** */
