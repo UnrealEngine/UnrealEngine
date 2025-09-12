@@ -124,6 +124,11 @@ namespace Metasound
 					return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
 				}
 
+				virtual bool IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const override
+				{
+					return false;
+				}
+
 			private:
 				TSet<FMetasoundFrontendVersion> Interfaces;
 				FMetasoundFrontendClass FrontendClass;
