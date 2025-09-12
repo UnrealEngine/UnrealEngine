@@ -2091,6 +2091,25 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			return false;
 		}
 
+		for (const TPair<FName, float>& ValuePair : Graph.InputValues)
+		{
+			const FName ValueName = ValuePair.Key;
+			const float Value = ValuePair.Value;
+			if (FVarArgument* Argument = TextureGraphInstance->InputParams.VarArguments.Find(ValueName))
+			{
+				Argument->Var.SetAs(Value);
+			}
+			else
+			{
+				const FText Message = FText::Format(LOCTEXT("BakeFaceMatsFailure_InputValueNotFound", "Material baking: Failed to find input parameter '{0}' in "),
+													FText::FromName(ValueName));
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message)
+					->AddToken(FUObjectToken::Create(Graph.TextureGraphInstance));
+
+				return false;
+			}
+		}
+
 		bool bSkipDueToPreviousLODMatch = true;
 		for (const FMetaHumanInputMaterialProperties& InputMaterial : Graph.InputMaterials)
 		{
