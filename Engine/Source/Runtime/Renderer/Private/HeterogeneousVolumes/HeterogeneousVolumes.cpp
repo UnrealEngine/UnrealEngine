@@ -23,7 +23,7 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadows(
 	TEXT("r.HeterogeneousVolumes.Shadows"),
 	0,
 	TEXT("Enables heterogeneous volume-casting shadows (default = 0)"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly
+	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarTranslucencyHeterogeneousVolumes(
@@ -81,10 +81,18 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesFilterWidth(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadowMode(
-	TEXT("r.HeterogeneousVolumes.Shadows.Mode"),
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadowType(
+	TEXT("r.HeterogeneousVolumes.Shadows.Type"),
+	1,
+	TEXT("0: Adaptive Volumetric Shadow Map\n")
+	TEXT("1: Beer Shadow Map (Default)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadowPipeline(
+	TEXT("r.HeterogeneousVolumes.Shadows.Pipeline"),
 	0,
-	TEXT("0: Live-Shading (Default)")
+	TEXT("0: Live-Shading (Default)\n")
 	TEXT("1: Preshaded Voxel Grid"),
 	ECVF_RenderThreadSafe
 );
@@ -349,6 +357,12 @@ bool ShouldCompositeHeterogeneousVolumesWithTranslucency()
 
 namespace HeterogeneousVolumes
 {
+	EShadowType GetShadowType()
+	{
+		int32 ShadowValue = FMath::Clamp(CVarHeterogeneousVolumesShadowType.GetValueOnAnyThread(), 0, 1);
+		return static_cast<EShadowType>(ShadowValue);
+	}
+
 	ETranslucencyCompositingMode GetTranslucencyCompositingMode()
 	{
 		int32 ClampedValue = FMath::Clamp(CVarTranslucencyHeterogeneousVolumes.GetValueOnRenderThread(), 0, 2);
@@ -621,9 +635,10 @@ namespace HeterogeneousVolumes
 		return CVarHeterogeneousVolumesDebug.GetValueOnRenderThread();
 	}
 
-	EShadowMode GetShadowMode()
+	EShadowPipeline GetShadowPipeline()
 	{
-		return static_cast<EShadowMode>(CVarHeterogeneousVolumesShadowMode.GetValueOnRenderThread());
+		int32 ShadowValue = FMath::Clamp(CVarHeterogeneousVolumesShadowPipeline.GetValueOnRenderThread(), 0, 1);
+		return static_cast<EShadowPipeline>(ShadowValue);
 	}
 
 	EStochasticFilteringMode GetStochasticFilteringMode()
@@ -894,7 +909,7 @@ bool ShouldBuildVoxelGrids(const FScene* Scene)
 		return true;
 	}
 
-	if (HeterogeneousVolumes::GetShadowMode() == HeterogeneousVolumes::EShadowMode::VoxelGrid)
+	if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::VoxelGrid)
 	{
 		return true;
 	}
@@ -910,7 +925,7 @@ bool ShouldCacheVoxelGrids(const FScene* Scene, FSceneViewState* ViewState)
 		return false;
 	}
 
-	if (HeterogeneousVolumes::GetShadowMode() == HeterogeneousVolumes::EShadowMode::VoxelGrid)
+	if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::VoxelGrid)
 	{
 		return true;
 	}
@@ -934,7 +949,7 @@ void RenderHeterogeneousVolumeShadows(
 	RDG_GPU_STAT_SCOPE(GraphBuilder, HeterogeneousVolumeShadowsStat);
 	SCOPED_NAMED_EVENT(HeterogeneousVolumes, FColor::Emerald);
 
-	if (HeterogeneousVolumes::GetShadowMode() == HeterogeneousVolumes::EShadowMode::LiveShading)
+	if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::LiveShading)
 	{
 		RenderAdaptiveVolumetricShadowMapWithLiveShading(
 			GraphBuilder,
@@ -962,7 +977,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoGridUniformBuffer = nullptr;
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> FrustumGridUniformBuffer = nullptr;
-	if (HeterogeneousVolumes::GetShadowMode() == HeterogeneousVolumes::EShadowMode::VoxelGrid)
+	if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::VoxelGrid)
 	{
 		FVoxelGridBuildOptions BuildOptions;
 		BuildOptions.VoxelGridBuildMode = EVoxelGridBuildMode::Shadows;
@@ -983,7 +998,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 
 		if (HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::VolumetricShadowMap)
 		{
-			if (HeterogeneousVolumes::GetShadowMode() == HeterogeneousVolumes::EShadowMode::LiveShading)
+			if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::LiveShading)
 			{
 				RenderAdaptiveVolumetricCameraMapWithLiveShading(
 					GraphBuilder,
@@ -1009,7 +1024,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 
 		if (ShouldHeterogeneousVolumesCastShadows())
 		{
-			if (HeterogeneousVolumes::GetShadowMode() == HeterogeneousVolumes::EShadowMode::LiveShading)
+			if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::LiveShading)
 			{
 				// This path is taken care of now in ShadowDepthRendering
 #if 0
