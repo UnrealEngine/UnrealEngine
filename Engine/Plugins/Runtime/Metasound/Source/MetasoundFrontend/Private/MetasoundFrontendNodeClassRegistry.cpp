@@ -193,6 +193,11 @@ namespace Metasound::Frontend
 				// overrides in FMetasoundFrontendDocument based nodes is unsupported. 
 				return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
 			}
+
+			virtual bool IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const override
+			{
+				return false;
+			}
 		private:
 			FMetasoundFrontendClass FrontendClass;
 			TSet<FMetasoundFrontendVersion> Interfaces;
@@ -1186,6 +1191,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return false;
+	}
+
+	bool FNodeClassRegistry::IsCompatibleNodeConfiguration(const FNodeClassRegistryKey& InKey, TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const
+	{
+		bool bIsCompatible = false;
+		auto GetNodeConfigurationCompatibility = [&bIsCompatible, &InNodeConfiguration](const INodeClassRegistryEntry& Entry)
+		{
+			bIsCompatible = Entry.IsCompatibleNodeConfiguration(InNodeConfiguration);
+		};
+
+		AccessNodeEntryThreadSafe(InKey, GetNodeConfigurationCompatibility);
+		return bIsCompatible;
 	}
 
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FNodeClassRegistry::CreateFrontendNodeConfiguration(const FNodeClassRegistryKey& InKey) const
