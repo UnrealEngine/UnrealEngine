@@ -1406,7 +1406,6 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	, VisibilityWeightmapChannel(-1)
 	, HeightmapTexture(InComponent->GetHeightmap())
 	, HeightmapScaleBias(InComponent->HeightmapScaleBias)
-	, XYOffsetmapTexture(InComponent->XYOffsetmapTexture)
 	, SharedBuffersKey(0)
 	, SharedBuffers(nullptr)
 	, VertexFactory(nullptr)
@@ -1703,7 +1702,7 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	Algo::Transform(AvailableMaterialInterfaces, MaterialRelevances, [ShaderPlatform](UMaterialInterface* InMaterialInterface) { check(InMaterialInterface != nullptr); return InMaterialInterface->GetRelevance_Concurrent(ShaderPlatform); });
 
 	const int8 SubsectionSizeLog2 = static_cast<int8>(FMath::CeilLogTwo(InComponent->SubsectionSizeQuads + 1));
-	SharedBuffersKey = (SubsectionSizeLog2 & 0xf) | ((NumSubsections & 0xf) << 4) | ((NumRayTracingSections & 0xf) << 8) | (XYOffsetmapTexture == nullptr ? 0 : 1 << 31);
+	SharedBuffersKey = (SubsectionSizeLog2 & 0xf) | ((NumSubsections & 0xf) << 4) | ((NumRayTracingSections & 0xf) << 8);
 
 	bSupportsHeightfieldRepresentation = true;
 
@@ -1772,20 +1771,10 @@ void FLandscapeComponentSceneProxy::CreateRenderThreadResources(FRHICommandListB
 
 		FLandscapeComponentSceneProxy::SharedBuffersMap.Add(SharedBuffersKey, SharedBuffers);
 
-		if (!XYOffsetmapTexture)
-		{
-			FLandscapeVertexFactory* LandscapeVertexFactory = new FLandscapeVertexFactory(FeatureLevel);
-			LandscapeVertexFactory->Data.PositionComponent = FVertexStreamComponent(SharedBuffers->VertexBuffer, 0, sizeof(FLandscapeVertex), VET_UByte4);
-			LandscapeVertexFactory->InitResource(RHICmdList);
-			SharedBuffers->VertexFactory = LandscapeVertexFactory;
-		}
-		else
-		{
-			FLandscapeXYOffsetVertexFactory* LandscapeXYOffsetVertexFactory = new FLandscapeXYOffsetVertexFactory(FeatureLevel);
-			LandscapeXYOffsetVertexFactory->Data.PositionComponent = FVertexStreamComponent(SharedBuffers->VertexBuffer, 0, sizeof(FLandscapeVertex), VET_UByte4);
-			LandscapeXYOffsetVertexFactory->InitResource(RHICmdList);
-			SharedBuffers->VertexFactory = LandscapeXYOffsetVertexFactory;
-		}
+		FLandscapeVertexFactory* LandscapeVertexFactory = new FLandscapeVertexFactory(FeatureLevel);
+		LandscapeVertexFactory->Data.PositionComponent = FVertexStreamComponent(SharedBuffers->VertexBuffer, 0, sizeof(FLandscapeVertex), VET_UByte4);
+		LandscapeVertexFactory->InitResource(RHICmdList);
+		SharedBuffers->VertexFactory = LandscapeVertexFactory;
 
 		bool bNeedsFixedGridVertexFactory = NeedsFixedGridVertexFactory(GetScene().GetShaderPlatform());
 
@@ -1794,11 +1783,10 @@ void FLandscapeComponentSceneProxy::CreateRenderThreadResources(FRHICommandListB
 
 		if (bNeedsFixedGridVertexFactory)
 		{
-			//todo[vt]: We will need a version of this to support XYOffsetmapTexture
-			FLandscapeFixedGridVertexFactory* LandscapeVertexFactory = new FLandscapeFixedGridVertexFactory(FeatureLevel);
-			LandscapeVertexFactory->Data.PositionComponent = FVertexStreamComponent(SharedBuffers->VertexBuffer, 0, sizeof(FLandscapeVertex), VET_UByte4);
-			LandscapeVertexFactory->InitResource(RHICmdList);
-			SharedBuffers->FixedGridVertexFactory = LandscapeVertexFactory;
+			FLandscapeFixedGridVertexFactory* FixedLandscapeVertexFactory = new FLandscapeFixedGridVertexFactory(FeatureLevel);
+			FixedLandscapeVertexFactory->Data.PositionComponent = FVertexStreamComponent(SharedBuffers->VertexBuffer, 0, sizeof(FLandscapeVertex), VET_UByte4);
+			FixedLandscapeVertexFactory->InitResource(RHICmdList);
+			SharedBuffers->FixedGridVertexFactory = FixedLandscapeVertexFactory;
 		}
 	}
 
@@ -1827,8 +1815,7 @@ void FLandscapeComponentSceneProxy::CreateRenderThreadResources(FRHICommandListB
 		GrassBatchParams.Empty(NumMips);
 		GrassBatchParams.AddDefaulted(NumMips);
 
-		// Grass is being generated using LOD0 material only
-		// It uses the fixed grid vertex factory so it doesn't support XY offsets
+		// Grass is being generated using LOD0 material only and uses the fixed grid vertex factory
 		FMaterialRenderProxy* RenderProxy = AvailableMaterials[LODIndexToMaterialIndex[0]];
 		GrassMeshBatch.VertexFactory = FixedGridVertexFactory;
 		GrassMeshBatch.MaterialRenderProxy = RenderProxy;
@@ -2389,18 +2376,6 @@ void FLandscapeComponentSceneProxy::OnTransformChanged(FRHICommandListBase& RHIC
 		LandscapeParams.HeightmapTextureSampler = GBlackTexture->SamplerStateRHI;
 		LandscapeParams.NormalmapTexture = GBlackTexture->TextureRHI;
 		LandscapeParams.NormalmapTextureSampler = GBlackTexture->SamplerStateRHI;
-	}
-
-	FTextureResource* XYOffsetmapResource = XYOffsetmapTexture ? XYOffsetmapTexture->GetResource() : nullptr;
-	if (XYOffsetmapResource)
-	{
-		LandscapeParams.XYOffsetmapTexture = XYOffsetmapTexture->TextureReference.TextureReferenceRHI;
-		LandscapeParams.XYOffsetmapTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-	}
-	else
-	{
-		LandscapeParams.XYOffsetmapTexture = GBlackTexture->TextureRHI;
-		LandscapeParams.XYOffsetmapTextureSampler = GBlackTexture->SamplerStateRHI;
 	}
 
 	LandscapeUniformShaderParameters.SetContents(RHICmdList, LandscapeParams);
@@ -3836,35 +3811,6 @@ void FLandscapeVertexFactory::Copy(const FLandscapeVertexFactory& Other)
 }
 
 //
-// FLandscapeXYOffsetVertexFactory
-//
-
-void FLandscapeXYOffsetVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-{
-	FLandscapeVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	OutEnvironment.SetDefine(TEXT("LANDSCAPE_XYOFFSET"), TEXT("1"));
-}
-
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLandscapeXYOffsetVertexFactory, SF_Vertex, FLandscapeVertexFactoryVertexShaderParameters);
-#if RHI_RAYTRACING
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLandscapeXYOffsetVertexFactory, SF_Compute, FLandscapeVertexFactoryVertexShaderParameters);
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLandscapeXYOffsetVertexFactory, SF_RayHitGroup, FLandscapeVertexFactoryVertexShaderParameters);
-#endif // RHI_RAYTRACING
-IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FLandscapeXYOffsetVertexFactory, SF_Pixel, FLandscapeVertexFactoryPixelShaderParameters);
-
-IMPLEMENT_VERTEX_FACTORY_TYPE(FLandscapeXYOffsetVertexFactory, "/Engine/Private/LandscapeVertexFactory.ush",
-	  EVertexFactoryFlags::UsedWithMaterials
-	| EVertexFactoryFlags::SupportsStaticLighting
-	| EVertexFactoryFlags::SupportsDynamicLighting
-	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
-	| EVertexFactoryFlags::SupportsRayTracing
-	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
-	| EVertexFactoryFlags::SupportsLightmapBaking
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
-	| EVertexFactoryFlags::SupportsLandscape
-);
-
-//
 // FLandscapeFixedGridVertexFactory
 //
 
@@ -4075,7 +4021,6 @@ public:
 			if (VertexFactoryType && VertexFactoryType->SupportsLandscape())
 			{
 				// For now only compile FLandscapeFixedGridVertexFactory for grass and runtime virtual texture page rendering (can change if we need for other cases)
-				// Todo: only compile LandscapeXYOffsetVertexFactory if we are using it
 				const bool bIsGrassShaderType = Algo::Find(GetGrassShaderTypes(), ShaderType->GetFName()) != nullptr;
 				const bool bIsGPULightmassShaderType = Algo::Find(GetGPULightmassShaderTypes(), ShaderType->GetFName()) != nullptr;
 				const bool bIsRuntimeVirtualTextureShaderType = Algo::Find(GetRuntimeVirtualTextureShaderTypes(), ShaderType->GetFName()) != nullptr;
@@ -4457,15 +4402,6 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 		StreamingHeightmap.RenderAsset = HeightmapTexture;
 	}
 
-	// XYOffset has not been accounted for by GetUsedTextures on the material :
-	if (XYOffsetmapTexture)
-	{
-		FStreamingRenderAssetPrimitiveInfo& StreamingXYOffset = *new(OutStreamingRenderAssets)FStreamingRenderAssetPrimitiveInfo;
-		StreamingXYOffset.Bounds = BoundingSphere;
-		StreamingXYOffset.TexelFactor = TexelFactor;
-		StreamingXYOffset.RenderAsset = XYOffsetmapTexture;
-	}
-
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
@@ -4612,9 +4548,6 @@ float FLandscapeComponentSceneProxy::ComputeLODBias() const
 			ComputedLODBias = static_cast<float>(TextureResource->GetCurrentFirstMip());
 		}
 	}
-
-	// TODO: support mipmap LOD bias of XY offset map
-	//XYOffsetmapTexture ? ((FTexture2DResource*)XYOffsetmapTexture->Resource)->GetCurrentFirstMip() : 0.0f);
 
 	return ComputedLODBias;
 }
