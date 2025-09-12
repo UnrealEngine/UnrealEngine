@@ -32,11 +32,13 @@ public:
 		while (bIsRunning)
 		{
 			check(TickEvent);
-			TickEvent->Wait(TickTimeSpan);
+
+			bool bWasTriggeredTick = TickEvent->Wait(TickTimeSpan);
+			TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(FLiveLinkHubTicker::TriggeredTick, bWasTriggeredTick);
+			TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(FLiveLinkHubTicker::ScheduledTick, !bWasTriggeredTick);
 
 			if (bIsRunning) // make sure we were not told to exit during the wait
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubTicker::Tick);
 				OnTickDelegate.Broadcast();
 			}
 		}
@@ -66,6 +68,15 @@ public:
 		}
 	}
 	//~ End FRunnable Interface
+
+	void TriggerUpdate()
+	{
+		if (TickEvent)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubTicker::TriggerUpdate);
+			TickEvent->Trigger();
+		}
+	}
 
 public:
 

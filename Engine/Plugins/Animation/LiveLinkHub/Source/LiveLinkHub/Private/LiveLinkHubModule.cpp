@@ -47,6 +47,7 @@ void FLiveLinkHubModule::StartupModule()
 
 		LiveLinkHub = MakeShared<FLiveLinkHub>();
 		LiveLinkHub->Initialize(Ticker);
+		LiveLinkHub->OnFrameReceived().BindRaw(&Ticker, &FLiveLinkHubTicker::TriggerUpdate);
 	}
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -80,6 +81,8 @@ void FLiveLinkHubModule::ShutdownModule()
 
 	if (bCreateLiveLinkHubInstance)
 	{
+		LiveLinkHub->OnFrameReceived().Unbind();
+
 		Ticker.Stop();
 		Ticker.Exit();
 		// Application modes keep a shared reference to LiveLinkHub so we have to clear them before resetting the livelinkhub shared ptr.
