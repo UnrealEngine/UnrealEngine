@@ -423,8 +423,31 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()
 			.Padding(FMargin(0.0, 0.f, 2.f, 0.f))
 			[
 				SNew(SPrimaryButton)
-				.Text(LOCTEXT("OverlayAccept", "Accept"))
-				.ToolTipText(LOCTEXT("OverlayAcceptTooltip", "Accept/Commit the results of the active Tool [Enter]"))
+				.Text_Lambda([this]()
+					{
+						if (EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyOnToolExit)
+						{
+							return LOCTEXT("OverlayApplyToAsset", "Apply To Asset");
+						}
+						
+						check(EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyManually)
+						
+						return LOCTEXT("OverlayExitTool", "Exit Tool");
+					})
+				.ToolTipText_Lambda([this]()
+				{
+					if (EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyOnToolExit)
+					{
+						return LOCTEXT("OverlayApplyToAssetToolTip",
+							"\"Apply on Tool Exit\" mode is active: changes are applied to the asset immediately. "
+							"Switching to a different tool discards current change");
+					}
+						
+					check(EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyManually)
+						
+					return LOCTEXT("OverlayExitToolToolTip",
+						"\"Apply Manually\" mode is active: changes are saved when Exiting tool or Switching to a different tool");
+				})
 				.OnClicked_Lambda([this]() { GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept); return FReply::Handled(); })
 				.IsEnabled_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->CanAcceptActiveTool(); })
 				.Visibility_Lambda([this]() { return GetScriptableEditorMode()->GetInteractiveToolsContext()->ActiveToolHasAccept() ? EVisibility::Visible : EVisibility::Collapsed; })
@@ -689,10 +712,12 @@ TSharedPtr<SWidget> FSkeletalMeshModelingToolsEditorModeToolkit::MakeFooterWidge
 
 	// Apply Mode Picker Widget
 	{
+		FText ToolTip = LOCTEXT("ApplyModeToolTip", "Select when tool changes should be applied to the asset.\n"
+								"When using \"Apply Manually\", you can switch between different tools directly without waiting for changes to be applied to the asset");
 		ApplyModeLabel =
 			SNew(STextBlock)
 			.Text(LOCTEXT("ApplyModeLabel", "Apply Mode"))
-			.ToolTipText(LOCTEXT("ApplyModeToolTip", "Select when tool changes should be applied to the asset"));
+			.ToolTipText(ToolTip);
 
 		ApplyModeEnums.Add(USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyOnToolExit);
 		ApplyModeStrings.Add(MakeShared<FString>(TEXT("Apply On Tool Exit")));
@@ -702,6 +727,7 @@ TSharedPtr<SWidget> FSkeletalMeshModelingToolsEditorModeToolkit::MakeFooterWidge
 			
 		ApplyModeComboBox =
 			SNew(STextComboBox)
+			.ToolTipText(ToolTip)
 			.OptionsSource(&ApplyModeStrings)
 			.IsEnabled(this, &FSkeletalMeshModelingToolsEditorModeToolkit::CanChangeAssetEditingSettings)
 			.OnSelectionChanged_Lambda([this](TSharedPtr<FString> String, ESelectInfo::Type)
@@ -839,7 +865,7 @@ FText FSkeletalMeshModelingToolsEditorModeToolkit::GetApplyButtonText() const
 		return FText::Format(LOCTEXT("ApplyButtonZeroChangeText", "No Pending Changes"), FText::AsNumber(ChangeCount));
 	}
 	
-	return FText::Format(LOCTEXT("ApplyButtonChangeText", "Apply {0}|plural(one=Change, other=Changes)"), FText::AsNumber(ChangeCount));
+	return FText::Format(LOCTEXT("ApplyButtonChangeText", "Apply {0} {0}|plural(one=Change, other=Changes)"), FText::AsNumber(ChangeCount));
 }
 
 bool FSkeletalMeshModelingToolsEditorModeToolkit::IsDiscardButtonEnabled() const

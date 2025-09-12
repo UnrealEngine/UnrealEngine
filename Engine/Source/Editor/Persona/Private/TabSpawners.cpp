@@ -157,13 +157,13 @@ FMorphTargetTabSummoner::FMorphTargetTabSummoner(TSharedPtr<class FAssetEditorTo
 	: FWorkflowTabFactory(FPersonaTabs::MorphTargetsID, InHostingApp)
 	, ViewerWidget(InViewerWidget)
 {
-	TabLabel = LOCTEXT("MorphTargetTabTitle", "Morph Target Previewer");
+	TabLabel = LOCTEXT("MorphTargetTabTitle", "Morph Targets");
 	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Persona.Tabs.MorphTargetPreviewer");
 
 	EnableTabPadding();
 	bIsSingleton = true;
 
-	ViewMenuDescription = LOCTEXT("MorphTargetTabView", "Morph Target Previewer");
+	ViewMenuDescription = LOCTEXT("MorphTargetTabView", "Morph Targets");
 	ViewMenuTooltip = LOCTEXT("MorphTargetTabView_ToolTip", "Shows the morph target viewer");
 }
 
