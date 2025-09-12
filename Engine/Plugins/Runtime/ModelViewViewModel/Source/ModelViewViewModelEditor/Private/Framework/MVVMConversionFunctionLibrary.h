@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Types/MVVMConversionFunctionValue.h"
+#include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
 
 class UBlueprint;
