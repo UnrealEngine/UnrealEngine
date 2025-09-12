@@ -36,6 +36,21 @@ public:
 
 private:
 	void RefreshDetailsView();
+
+	/** Raised when the Start/Stop Capture button is pressed */
+	void OnCaptureButtonPressed();
+
+	/** Gets the icon to display in the capture button, depending on if there is a live capture or not */
+	const FSlateBrush* GetCaptureButtonImage() const;
+
+	/** Gets the text to display in the capture button, depending on if there is a live capture or not */
+	FText GetCaptureButtonText() const;
+
+	/** Gets the visibility of the capture button, depending on the types of the objects being displayed in the details panel */
+	EVisibility GetCaptureButtonVisibility() const;
+
+	/** Gets whether the capture button is enabled, depending on whether the selected outputs are properly configured to capture */
+	bool IsCaptureButtonEnabled() const;
 	
 private:
 	/** The editor that owns this details panel */
