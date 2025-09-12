@@ -15,8 +15,8 @@ class UPVBoneReductionSettings : public UPVBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationBoneReduction")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVBoneReductionSettings", "NodeTitle", "Bone Reduction"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVBoneReductionSettings", "NodeTooltip", "Controls the number of bones created for skeletal mesh"); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FColor::Cyan; }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{EPVRenderType::Bones, EPVRenderType::Mesh}; }

@@ -16,8 +16,8 @@ class UPVMeshBuilderSettings : public UPVBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationMesher")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVMeshBuilderSettings", "NodeTitle", "Mesh Builder"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVMeshBuilderSettings", "NodeTooltip", "Create a mesh for the skeleton"); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::Cyan); }
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{EPVRenderType::Mesh}; }
 

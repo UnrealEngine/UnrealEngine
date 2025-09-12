@@ -12,7 +12,25 @@
 #include "Implementations/PVMeshBuilder.h"
 #include "Materials/MaterialInterface.h"
 
+#define LOCTEXT_NAMESPACE "PVMeshBuilderSettings"
+
 #if WITH_EDITOR
+FText UPVMeshBuilderSettings::GetDefaultNodeTitle() const
+{ 
+	return LOCTEXT("NodeTitle", "Mesh Builder"); 
+}
+
+FText UPVMeshBuilderSettings::GetNodeTooltipText() const 
+{ 
+	return LOCTEXT("NodeTooltip", 
+		"Builds a 3D Mesh for the plant based on the structure incoming from previous nodes.\n\n"
+		"Users can specify materials to be used for the mesh. By default it uses the materials specified in the Procedural Vegetation Preset. It has 3 groups of settings : \n"
+		"- Material\n"
+		"- Mesh\n"
+		"- Displacement\n"
+	); 
+}
+
 void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -152,3 +170,5 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

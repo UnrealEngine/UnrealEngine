@@ -13,8 +13,8 @@ class UPVScaleSettings : public UPVBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationScale")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVScaleSettings", "NodeTitle", "Scale"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVScaleSettings", "NodeTooltip", "Scale the tree based on the settings"); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }
