@@ -4406,11 +4406,10 @@ void FSplineComponentVisualizer::OnDeselectedInEditor(TObjectPtr<USplineComponen
 	EndEditing();
 }
 
-
 bool FSplineComponentVisualizer::ShouldUseForSpline(const USplineComponent* SplineComponent) const
 {
-	// This implementation should be used when the classic visualizer is enabled for this spline
-	return SplineComponentVisualizerLocals::IsEnabledForSpline(SplineComponent);
+	// This implementation should be used when the classic visualizer is enabled for this spline and this is the registered visualizer for the class of the specified spline.
+	return GUnrealEd->FindComponentVisualizer(SplineComponent->GetClass()).Get() == this && SplineComponentVisualizerLocals::IsEnabledForSpline(SplineComponent);
 }
 
 bool FSplineComponentVisualizer::IsEnabledForSpline(const USplineComponent* InSplineComponent) const
