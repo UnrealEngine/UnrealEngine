@@ -113,31 +113,34 @@ EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InC
 
 		if (KPIValue.GetState() == FKPIValue::Bad)
 		{
-			// Currently exceeding the threshold	
-			EditorPerformanceState = EEditorPerformanceState::Warnings;
-
 			if (EditorPerformanceSettings)
 			{
-				if (EditorPerformanceSettings->NotificationList.Find(KPIValue.Path) != INDEX_NONE && AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone())
+				if (EditorPerformanceSettings->NotifyList.Find(KPIValue.Path) != INDEX_NONE)
 				{
-					NotificationTitle = KPIValue.DisplayName;
+					// Turn into a warning state if the user wants to be notified	
+					EditorPerformanceState = EEditorPerformanceState::Warnings;
 
-					FKPIHint Hint;
-					if (EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, Hint))
+					if (AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone())
 					{
-						CurrentNotificationMessage = Hint.Message;
-					}
-					else
-					{
-						CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s %s"),
-							*KPIValue.Category.ToString(),
-							*KPIValue.Name.ToString(),
-							*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter),
-							*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
-							*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
-					}
+						NotificationTitle = KPIValue.DisplayName;
 
-					CurrentNotificationName = KPIValue.Path;
+						FKPIHint Hint;
+						if (EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, Hint))
+						{
+							CurrentNotificationMessage = Hint.Message;
+						}
+						else
+						{
+							CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s %s"),
+								*KPIValue.Category.ToString(),
+								*KPIValue.Name.ToString(),
+								*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter),
+								*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
+								*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
+						}
+
+						CurrentNotificationName = KPIValue.Path;
+					}
 				}
 			}
 
