@@ -982,6 +982,9 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 
 	float2 WeightAccumulator = 0.0001f;
 	
+	// if the feature is enabled and right side of screen
+	const bool bDebugLookups = DEBUG_LOOKUPS && ViewSpacePosition.x > 0;
+
 #if AO_SAMPLE_QUALITY != 0
 	// no SSAO in this pass, only upsampling
 
@@ -998,9 +1001,6 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 
 	// jitter each frame a bit to get higher quality over multiple frames (only if TemporalAA is enabled), can cause ghosting effects
 	const float2 TemporalOffset = ScreenSpaceAOParams[3].xy;
-
-	// if the feature is enabled and right side of screen
-	const bool bDebugLookups = DEBUG_LOOKUPS && ViewSpacePosition.x > 0;
 
 	float2 RandomVec = (Texture2DSample(RandomNormalTexture, RandomNormalTextureSampler, TemporalOffset + UV * ViewportUVToRandomUV).rg * 2 - 1) * ActualAORadius;
 	{
@@ -1138,7 +1138,7 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 		OutColor.r = pow(1 - OutColor.r, 16);	// constnt is tweaked with radius and sample count
 	}
 
-#if QUAD_MESSAGE_PASSING_BLUR > 0 
+#if !COMPUTE_SHADER && QUAD_MESSAGE_PASSING_BLUR > 0 
 	{	// .x: AO output, .y:SceneDepth .zw:view space normal
 		float4 CenterPixel = float4(OutColor.r, SceneDepth, normalize(ViewSpaceNormal).xy); 
 
@@ -1193,6 +1193,35 @@ void MainPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPositio
 {
 	MainPSandCS(UVAndScreenPos, SvPosition, OutColor);	
 }
+
+#if COMPUTE_SHADER
+/** Output target. In compute, this is a single value buffer. */
+RWTexture2D<float> OutTexture;
+[numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
+void MainCS(
+	uint2 GroupId : SV_GroupID,
+	uint2 DispatchThreadId : SV_DispatchThreadID,
+	uint2 GroupThreadId : SV_GroupThreadID) 
+{
+	float ScaleFactor = ScreenSpaceAOParams[2].x;
+	int2 PixelPos = DispatchThreadId + AOViewport_ViewportMin; 
+	float2 PixelCenter = (float2)PixelPos + float2(0.5, 0.5);
+	float4 SvPosition = float4(PixelCenter, 0, 0) * ScaleFactor;	
+	float2 BufferUV = SvPositionToBufferUV(SvPosition);
+	SvPosition.zw = float2(LookupDeviceZ(BufferUV),1);
+	float4 OutColor = 1;
+	// Test for early exit with out of depth bound.
+	float SceneDepth = ConvertFromDeviceZ(SvPosition.z);
+	float FadeMul = ScreenSpaceAOParams[4].x;
+	float FadeAdd = ScreenSpaceAOParams[4].y;
+	BRANCH
+	if (SceneDepth * FadeMul + FadeAdd < 1)
+	{
+		MainPSandCS(float4(BufferUV, SvPositionToScreenPosition(SvPosition).xy), SvPosition, OutColor);
+	}
+	OutTexture[PixelPos] = OutColor.r;
+}
+#endif // COMPUTE_SHADER
 
 #endif // SSAO
 
