@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleManager.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserItemPath.h"
@@ -149,6 +150,23 @@ void FDirectoryPlaceholderModule::OnDirectoryChanged(const TArray<FFileChangeDat
 		{
 			FString PackagePath;
 			if (!FPackageName::TryConvertFilenameToLongPackageName(FileChange.Filename, PackagePath))
+			{
+				continue;
+			}
+
+			// Do not create directory placeholders in the ExternalActors of ExternalObjects folders
+			if (PackagePath.Contains(FPackagePath::GetExternalActorsFolderName()) || PackagePath.Contains(FPackagePath::GetExternalObjectsFolderName()))
+			{
+				continue;
+			}
+
+			// Do not create directory placeholders in any folders excluded by the project settings
+			const bool bExclude = Algo::AnyOf(Settings->ExcludePaths, [&PackagePath](const FString& ExcludePath)
+				{
+					return FPaths::IsUnderDirectory(PackagePath, ExcludePath);
+				});
+
+			if (bExclude)
 			{
 				continue;
 			}
