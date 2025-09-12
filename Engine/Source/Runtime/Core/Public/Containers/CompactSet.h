@@ -111,10 +111,6 @@ private:
 
 		UE_FORCEINLINE_HINT TBaseIterator& operator++()
 		{
-#if DO_CHECK
-			const int32 SetNum = Set.Num();
-			checkf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
-#endif
 			++Index;
 			return *this;
 		}
@@ -127,6 +123,9 @@ private:
 
 		[[nodiscard]] inline bool operator==(const TBaseIterator& Rhs) const
 		{
+#if DO_CHECK
+			checkf(Set.Num() == InitialNum, TEXT("Sets/Maps should never be mutated during range-for iteration. Use CreateIterator form to allow more flexibility. InitialNum %d CurrentNum %d"), InitialNum, Set.Num());
+#endif
 			checkSlow(&Set == &Rhs.Set);
 			return Index == Rhs.Index;
 		}
@@ -186,7 +185,7 @@ private:
 
 			// Note: Adding new elements is safe, however they will be guaranteed to be missed by the current iteration
 #if DO_CHECK
-			checkf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
+			checkf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, Set.Num());
 #endif
 
 			Index = NextIndex;
@@ -300,11 +299,6 @@ public:
 	/* Constructors */
 
 	[[nodiscard]] UE_FORCEINLINE_HINT TCompactSet() = default;
-
-	[[nodiscard]] explicit consteval TCompactSet(EConstEval)
-		: Super(ConstEval)
-	{
-	}
 
 	[[nodiscard]] UE_FORCEINLINE_HINT TCompactSet(const TCompactSet& Copy)
 	{
@@ -559,7 +553,7 @@ public:
 	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize() const
 	{
-		return Super::GetAllocatedSize(GetSetLayout());
+		return this->Elements.GetAllocationSize();
 	}
 
 	/** Tracks the container's memory use through an archive. */
@@ -612,10 +606,10 @@ public:
 	}
 
 	/**
-	 * Checks if index is in array range.
-	 *
-	 * @param Index Index to check.
-	 */
+		* Checks if index is in array range.
+		*
+		* @param Index Index to check.
+		*/
 	inline void RangeCheck(FSetElementId Id) const
 	{
 		CheckInvariants();
@@ -675,7 +669,6 @@ public:
 	 * Adds an element to the set.
 	 *
 	 * @see		Class documentation section on ByHash() functions
-	 * @param	KeyHash						A precomputed hash value, calculated in the same way as ElementType is hashed.
 	 * @param	InElement					Element to add to set
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
      * @return  A handle to the element stored in the set
@@ -692,35 +685,15 @@ public:
 	/**
 	 * Adds an element to the set.
 	 *
-	 * @param	Arg							The argument(s) to be forwarded to the set element's constructor.
+	 * @param	Args						The argument(s) to be forwarded to the set element's constructor.
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return	A handle to the element stored in the set.
 	 */
-	template<typename ArgType = ElementType>
-	UE_FORCEINLINE_HINT FSetElementId Emplace(ArgType && Arg, bool* bIsAlreadyInSetPtr = nullptr)
+	template<typename ArgsType = ElementType>
+	FSetElementId Emplace(ArgsType && Args, bool* bIsAlreadyInSetPtr = nullptr)
 	{
-		TPair<FSetElementId, bool> Result = Emplace(InPlace, Forward<ArgType>(Arg));
-
-		if (bIsAlreadyInSetPtr)
-		{
-			*bIsAlreadyInSetPtr = Result.Value;
-		}
-
-		return Result.Key;
-	}
-
-    /**
-     * Adds an element to the set by constructing the ElementType in-place with multiple args.
-     *
-     * @param   EInPlace   Tag to disambiguate in-place construction.
-     * @param   InArgs     Arguments forwarded to ElementType's constructor.
-     * @return  Pair of (element id, whether an equivalent element already existed).
-     */
-    template <typename... ArgTypes>
-    TPair<FSetElementId, bool> Emplace(EInPlace, ArgTypes&&... InArgs)
-    {
 		alignas(alignof(ElementType))char StackElement[sizeof(ElementType)];
-		ElementType& TempElement = *new (StackElement) ElementType(Forward<ArgTypes>(InArgs)...);
+		ElementType& TempElement = *new (StackElement) ElementType(Forward<ArgsType>(Args));
 		SizeType ExistingIndex(INDEX_NONE);
 
 		const KeyInitType Key = KeyFuncs::GetSetKey(TempElement);
@@ -731,6 +704,11 @@ public:
 			ExistingIndex = FindIndexByHash(KeyHash, Key);
 		}
 
+		if (bIsAlreadyInSetPtr)
+		{
+			*bIsAlreadyInSetPtr = ExistingIndex != INDEX_NONE;
+		}
+
 		if (ExistingIndex == INDEX_NONE)
 		{
 			ExistingIndex = this->NumElements;
@@ -743,45 +721,22 @@ public:
 			MoveByRelocate(ExistingElement, TempElement);
 		}
 
-		return { FSetElementId::FromInteger(ExistingIndex), ExistingIndex != INDEX_NONE };
+		return FSetElementId::FromInteger(ExistingIndex);
 	}
 	
 	/**
 	 * Adds an element to the set.
 	 *
 	 * @see		Class documentation section on ByHash() functions
-	 * @param	KeyHash						A precomputed hash value, calculated in the same way as ElementType is hashed.
-	 * @param	Arg							The argument(s) to be forwarded to the set element's constructor.
+	 * @param	Args						The argument(s) to be forwarded to the set element's constructor.
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return	A handle to the element stored in the set.
 	 */
-	template<typename ArgType = ElementType>
-	UE_FORCEINLINE_HINT FSetElementId EmplaceByHash(uint32 KeyHash, ArgType && Arg, bool* bIsAlreadyInSetPtr = nullptr)
+	template<typename ArgsType = ElementType>
+	FSetElementId EmplaceByHash(uint32 KeyHash, ArgsType && Args, bool* bIsAlreadyInSetPtr = nullptr)
 	{
-		TPair<FSetElementId, bool> Result = EmplaceByHash(InPlace, KeyHash, Forward<ArgType>(Arg));
-
-		if (bIsAlreadyInSetPtr)
-		{
-			*bIsAlreadyInSetPtr = Result.Value;
-		}
-
-		return Result.Key;
-	}
-
-    /**
-     * Adds an element to the set by constructing in-place with multiple args, using a precomputed hash.
-	 *
-     * @see     Class documentation section on ByHash() functions.
-	 * @param	KeyHash    A precomputed hash value, calculated in the same way as ElementType is hashed.
-     * @param   EInPlace   Tag to disambiguate in-place construction.
-     * @param   InArgs     Arguments forwarded to ElementType's constructor.
-     * @return  Pair of (element id, whether an equivalent element already existed).
-     */
-    template <typename... ArgTypes>
-    TPair<FSetElementId, bool> EmplaceByHash(EInPlace, uint32 KeyHash, ArgTypes&&... InArgs)
-    {
 		alignas(alignof(ElementType))char StackElement[sizeof(ElementType)];
-		ElementType& TempElement = *new (StackElement) ElementType(Forward<ArgTypes>(InArgs)...);
+		ElementType& TempElement = *new (StackElement) ElementType(Forward<ArgsType>(Args));
 		SizeType ExistingIndex(INDEX_NONE);
 
 		if constexpr (!KeyFuncs::bAllowDuplicateKeys)
@@ -789,6 +744,11 @@ public:
 			ExistingIndex = FindIndexByHash(KeyHash, KeyFuncs::GetSetKey(TempElement));
 		}
 
+		if (bIsAlreadyInSetPtr)
+		{
+			*bIsAlreadyInSetPtr = ExistingIndex != INDEX_NONE;
+		}
+
 		if (ExistingIndex == INDEX_NONE)
 		{
 			ExistingIndex = this->NumElements;
@@ -801,16 +761,16 @@ public:
 			MoveByRelocate(ExistingElement, TempElement);
 		}
 
-		return { FSetElementId::FromInteger(ExistingIndex), ExistingIndex != INDEX_NONE };
+		return FSetElementId::FromInteger(ExistingIndex);
 	}
 
 	/**
-	 * Adds an element to the set if not already present and returns a reference to the added or existing element.
-	 *
-	 * @param	InElement					Element to add to set
-	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
-	 * @return	A reference to the element stored in the set.
-	 */
+		* Adds an element to the set if not already present and returns a reference to the added or existing element.
+		*
+		* @param	InElement					Element to add to set
+		* @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
+		* @return	A reference to the element stored in the set.
+		*/
 	UE_FORCEINLINE_HINT ElementType& FindOrAdd(const InElementType& InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return FindOrAddByHash(KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement)), InElement, bIsAlreadyInSetPtr);
@@ -824,7 +784,6 @@ public:
 	 * Adds an element to the set if not already present and returns a reference to the added or existing element.
 	 *
 	 * @see		Class documentation section on ByHash() functions
-	 * @param	KeyHash						A precomputed hash value, calculated in the same way as ElementType is hashed.
 	 * @param	InElement					Element to add to set
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return  A reference to the element stored in the set
@@ -944,10 +903,10 @@ public:
 	}
 
 	/**
-	 * Finds any element in the set and returns a pointer to it.
-	 * Callers should not depend on particular patterns in the behaviour of this function.
-	 * @return A pointer to an arbitrary element, or nullptr if the container is empty.
-	 */
+		* Finds any element in the set and returns a pointer to it.
+		* Callers should not depend on particular patterns in the behaviour of this function.
+		* @return A pointer to an arbitrary element, or nullptr if the container is empty.
+		*/
 	[[nodiscard]] ElementType* FindArbitraryElement()
 	{
 		return (this->NumElements > 0) ? GetData() : nullptr;
@@ -1443,10 +1402,10 @@ private:
 	}
 
 	/**
-	 * Finds an element with a pre-calculated hash and a key that can be compared to KeyType
-	 * @see	Class documentation section on ByHash() functions
-	 * @return The element id that matches the key and hash or an invalid element id
-	 */
+		* Finds an element with a pre-calculated hash and a key that can be compared to KeyType
+		* @see	Class documentation section on ByHash() functions
+		* @return The element id that matches the key and hash or an invalid element id
+		*/
 	template<typename ComparableKey>
 	[[nodiscard]] SizeType FindIndexByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
