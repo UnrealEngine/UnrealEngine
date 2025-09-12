@@ -1386,28 +1386,23 @@ namespace UE::Interchange::Private::MeshHelper
 		for (TPair<FString, TArray<FString>>& NamePerUIDs : KeysPerName)
 		{
 			const FString& MorphTargetNameBase = NamePerUIDs.Key;
-			FString MorphTargetName(MorphTargetNameBase);
+			FName MorphTargetName(UE::Interchange::ReplaceNoneWithNull(MorphTargetNameBase));
 
-			if (MorphTargetName.IsEmpty())
+			for (int32 Suffix = 1; UsedMorphTargetNames.Contains(MorphTargetName); Suffix++)
 			{
-				MorphTargetName = TEXT("__Empty__");
+				MorphTargetName = FName(FString::Printf(TEXT("%s_%d"), *MorphTargetNameBase, Suffix));
 			}
-
-			for (int32 Suffix = 1; UsedMorphTargetNames.Contains(*MorphTargetName); Suffix++)
-			{
-				MorphTargetName = FString::Printf(TEXT("%s_%d"), *MorphTargetNameBase, Suffix);
-			}
-			UsedMorphTargetNames.Add(*MorphTargetName);
+			UsedMorphTargetNames.Add(MorphTargetName);
 
 			if (MorphTargetName != MorphTargetNameBase)
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Duplicate morph target '%s' found, renamed to '%s'."), *MorphTargetNameBase, *MorphTargetName);
+				UE_LOG(LogInterchangeImport, Warning, TEXT("Duplicate morph target '%s' found, renamed to '%s'."), *MorphTargetNameBase, *MorphTargetName.ToString());
 			}
 
-			DestinationMeshAttributes.RegisterMorphTargetAttribute(*MorphTargetName, bUseMorphTargetNormals);
+			DestinationMeshAttributes.RegisterMorphTargetAttribute(MorphTargetName, bUseMorphTargetNormals);
 
-			TVertexAttributesRef<FVector3f> DestinationMeshMorphPosDeltas = DestinationMeshAttributes.GetVertexMorphPositionDelta(*MorphTargetName);
-			TVertexInstanceAttributesRef<FVector3f> DestinationMeshMorphNormals = DestinationMeshAttributes.GetVertexInstanceMorphNormalDelta(*MorphTargetName);
+			TVertexAttributesRef<FVector3f> DestinationMeshMorphPosDeltas = DestinationMeshAttributes.GetVertexMorphPositionDelta(MorphTargetName);
+			TVertexInstanceAttributesRef<FVector3f> DestinationMeshMorphNormals = DestinationMeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName);
 
 			for (const FString& MorphTargetKey : NamePerUIDs.Value)
 			{
@@ -1484,7 +1479,7 @@ namespace UE::Interchange::Private::MeshHelper
 				}
 			}
 
-			SkeletonMorphCurveMetadataNames.Add(MorphTargetName);
+			SkeletonMorphCurveMetadataNames.Add(MorphTargetName.ToString());
 		}
 	}
 
