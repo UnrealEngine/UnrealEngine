@@ -49,9 +49,6 @@ void UPCGBlueprintPointProcessorSimpleElement::Execute_Implementation(const FPCG
 
 		TFunction<int32(int32, int32, int32)> RangeProcessFunc = [this, InputPointData, OutputPointData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 		{
-			const FConstPCGPointValueRanges InputValueRanges(InputPointData);
-			FPCGPointValueRanges OutputValueRanges(OutputPointData, /*bAllocate=*/false);
-
 			FPCGPointInputRange InputRange{ InputPointData, StartReadIndex, Count };
 			FPCGPointOutputRange OutputRange{ OutputPointData, StartWriteIndex, Count };
 

@@ -450,7 +450,7 @@ namespace PCGBasePointData
 
 		if (!PCGBasePointData::IsValidRange<PointProperty>(Range, ValueRange))
 		{
-			UE_LOG(LogPCG, Error, TEXT("GetInputRangeValues '%s' called with input range [%d, %d[ when valid range is [0, %d[."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints());
+			UE_LOG(LogPCG, Error, TEXT("GetInputRangeValues '%s' called with input range [%d, %d[ when valid range is [0, %d]."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints()-1);
 			return {};
 		}
 
@@ -490,7 +490,7 @@ namespace PCGBasePointData
 
 		if (!PCGBasePointData::IsValidRange<PointProperty>(Range, ValueRange))
 		{
-			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with output range [%d, %d[ when valid range is [0, %d[."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints());
+			UE_LOG(LogPCG, Error, TEXT("SetOutputRangeValues '%s' called with output range [%d, %d[ when valid range is [0, %d]."), *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)PointProperty), Range.RangeStartIndex, Range.RangeSize, Range.PointData->GetNumPoints()-1);
 			return;
 		}
 
@@ -1566,6 +1566,42 @@ void UPCGBasePointData::SetSeedValuesFromRange(FPCGPointOutputRange& OutputRange
 void UPCGBasePointData::SetMetadataEntryValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::MetadataEntry>(OutputRange, Values);
+}
+
+FPCGPoint UPCGBasePointData::GetPointFromRange(const FPCGPointInputRange& InputRange, int32 Index)
+{
+	if (!InputRange.PointData)
+	{
+		UE_LOG(LogPCG, Error, TEXT("GetPointFromRange called with invalid point data."));
+		return FPCGPoint();
+	}
+
+	if (Index < 0 || Index >= InputRange.PointData->GetNumPoints())
+	{
+		UE_LOG(LogPCG, Error, TEXT("GetPointFromRange called with invalid index '%d' when valid range is [0, %d]."), Index, InputRange.PointData->GetNumPoints()-1);
+		return FPCGPoint();
+	}
+
+	const FConstPCGPointValueRanges PointRanges(InputRange.PointData);
+	return PointRanges.GetPoint(Index);
+}
+
+void UPCGBasePointData::SetPointFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, int32 Index, const FPCGPoint& Point)
+{
+	if (!OutputRange.PointData)
+	{
+		UE_LOG(LogPCG, Error, TEXT("SetPointFromRange called with invalid point data."));
+		return;
+	}
+
+	if (Index < 0 || Index >= OutputRange.PointData->GetNumPoints())
+	{
+		UE_LOG(LogPCG, Error, TEXT("SetPointFromRange called with invalid index '%d' when valid range is [0, %d]."), Index, OutputRange.PointData->GetNumPoints()-1);
+		return;
+	}
+
+	FPCGPointValueRanges PointRanges(OutputRange.PointData, /*bAllocate=*/false);
+	PointRanges.SetFromPoint(Index, Point);
 }
 
 #undef LOCTEXT_NAMESPACE
