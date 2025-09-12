@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaMaskMaterialReference.h"
+#include "UObject/Object.h"
 
 FString FAvaMaskMaterialReference::ToString() const
 {

@@ -9,6 +9,7 @@
 #include "Containers/Ticker.h"
 #include "GameFramework/Actor.h"
 #include "Interfaces/ChaosVDPooledObject.h"
+#include "UObject/GCObject.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 
