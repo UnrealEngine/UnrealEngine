@@ -94,6 +94,11 @@ void UUpdateManager::SetPending()
 	}
 }
 
+void UUpdateManager::RegisterStatsCollector(const TSharedPtr<IUpdateManagerStatsCollector>& InStatsCollector)
+{
+	StatsCollector = InStatsCollector;
+}
+
 void UUpdateManager::Reset()
 {
 	LastUpdateCheck[0] = LastUpdateCheck[1] = FDateTime(0);
@@ -128,6 +133,13 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 	{
 		UE_LOG(LogHotfixManager, Display, TEXT("Update checks disabled!"));
 		bInitialUpdateFinished = true;
+
+		if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+		{
+			StrongStatsCollector->OnCheckStarted({
+				.ContextName = ContextDefinition.Name,
+				.bEnabled = false });
+		}
 
 		// Move to the pending state until the delayed response can fire, to more closely match non-editor behavior.
 		SetUpdateState(EUpdateState::UpdatePending);
@@ -164,6 +176,13 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 		const double TimeSinceCheck = DeltaTime.GetTotalSeconds();
 		if (bForceCheck || TimeSinceCheck >= CacheTimer)
 		{
+			if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+			{
+				StrongStatsCollector->OnCheckStarted({
+					.ContextName = ContextDefinition.Name,
+					.bCheckAvailabilityOnly = ContextDefinition.bCheckAvailabilityOnly });
+			}
+
 			auto StartDelegate = [this]()
 			{
 				// Check for a patch first, then hotfix application
@@ -177,6 +196,15 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 		}
 		else
 		{
+			if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+			{
+				StrongStatsCollector->OnCheckStarted({
+					.ContextName = ContextDefinition.Name,
+					.bCheckAvailabilityOnly = ContextDefinition.bCheckAvailabilityOnly,
+					.bCachedResponse = true,
+					.CacheExpiration = CacheTimer - TimeSinceCheck });
+			}
+
 			UE_LOG(LogHotfixManager, Display, TEXT("Returning cached update result %d. Cache timeout in %.2f/%.2f seconds."), (int32)LastResult, CacheTimer - TimeSinceCheck, CacheTimer);
 			auto StartDelegate = [this, LastResult]()
 			{
@@ -227,6 +255,11 @@ void UUpdateManager::CheckComplete(EUpdateCompletionStatus Result, bool bUpdateT
 	auto CompletionDelegate = [this, Result, bUpdateTimestamp]()
 	{
 		UE_LOG(LogHotfixManager, Display, TEXT("External CheckComplete %s"), UpdateCompletionEnum ? *UpdateCompletionEnum->GetNameStringByValue((int64)Result) : TEXT("Invalid"));
+		if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+		{
+			StrongStatsCollector->OnCheckComplete(Result);
+		}
+
 		if (!bInitialUpdateFinished)
 		{
 			// Prime the state so that the first "after login" check will occur
@@ -264,6 +297,10 @@ inline FName GetUniqueTag(UUpdateManager* UpdateManager)
 void UUpdateManager::StartPatchCheck()
 {
 	ensure(ChecksEnabled());
+	if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+	{
+		StrongStatsCollector->OnCheckStep_PatchCheckStarted();
+	}
 
 	SetUpdateState(EUpdateState::CheckingForPatch);
 	UGameInstance* GameInstance = GetGameInstance();
@@ -343,6 +380,11 @@ void UUpdateManager::PatchCheckComplete(EPatchCheckResult PatchResult)
 
 void UUpdateManager::InstallBundlePatchCheckComplete(EInstallBundleManagerPatchCheckResult PatchResult)
 {
+	if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+	{
+		StrongStatsCollector->OnCheckStep_PatchCheckComplete(PatchResult);
+	}
+
 	TSharedPtr<IInstallBundleManager> InstallBundleMan = IInstallBundleManager::GetPlatformInstallBundleManager();
 	if (InstallBundleMan && !InstallBundleMan->IsNullInterface())
 	{
@@ -373,6 +415,11 @@ void UUpdateManager::InstallBundlePatchCheckComplete(EInstallBundleManagerPatchC
 
 void UUpdateManager::StartHotfixCheck()
 {
+	if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+	{
+		StrongStatsCollector->OnCheckStep_HotfixCheckStarted();
+	}
+
 	if (bCheckHotfixAvailabilityOnly)
 	{
 		// Just check for the presence of a hotfix
@@ -423,8 +470,13 @@ void UUpdateManager::OnHotfixCheckComplete(EHotfixResult Result)
 
 	LastHotfixResult = Result;
 
-	auto CompletionDelegate = [this]()
+	auto CompletionDelegate = [this, Result]()
 	{
+		if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+		{
+			StrongStatsCollector->OnCheckStep_HotfixCheckComplete(Result);
+		}
+
 		// Always preload data
 		StartInitialPreload();
 	};
@@ -458,6 +510,11 @@ void UUpdateManager::HotfixAvailabilityCheckComplete(EHotfixResult Result)
 	auto CompletionDelegate = [this, Result]()
 	{
 		UE_LOG(LogHotfixManager, Display, TEXT("External HotfixAvailabilityCheckComplete %d"), (int32)Result);
+		if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+		{
+			StrongStatsCollector->OnCheckStep_HotfixCheckComplete(Result);
+		}
+
 		switch (Result)
 		{
 			case EHotfixResult::Success:
@@ -482,6 +539,11 @@ void UUpdateManager::HotfixAvailabilityCheckComplete(EHotfixResult Result)
 
 void UUpdateManager::StartInitialPreload()
 {
+	if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+	{
+		StrongStatsCollector->OnCheckStep_InitialPreloadStarted();
+	}
+
 	SetUpdateState(EUpdateState::WaitingOnInitialLoad);
 
 	// Start ticking
@@ -496,6 +558,11 @@ void UUpdateManager::StartInitialPreload()
 
 void UUpdateManager::InitialPreloadComplete()
 {
+	if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
+	{
+		StrongStatsCollector->OnCheckStep_InitialPreloadComplete();
+	}
+
 	SetUpdateState(EUpdateState::InitialLoadComplete);
 
 	if (LastPatchCheckResult == EInstallBundleManagerPatchCheckResult::PatchCheckFailure)
