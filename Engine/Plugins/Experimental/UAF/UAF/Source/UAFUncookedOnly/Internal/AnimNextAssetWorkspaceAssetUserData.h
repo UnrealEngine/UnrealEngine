@@ -95,6 +95,11 @@ struct FAnimNextCollapseGraphsOutlinerDataBase : public FWorkspaceOutlinerItemDa
 
 	UPROPERTY(VisibleAnywhere, Category=AnimNext)
 	TSoftObjectPtr<URigVMEdGraph> SoftEditorObject;
+
+	static bool IsCollapsedGraphBase(const FWorkspaceOutlinerItemExport& InExport)
+	{
+		return InExport.HasData() && InExport.GetData().GetScriptStruct()->IsChildOf(FAnimNextCollapseGraphsOutlinerDataBase::StaticStruct());
+	}
 };
 
 USTRUCT()

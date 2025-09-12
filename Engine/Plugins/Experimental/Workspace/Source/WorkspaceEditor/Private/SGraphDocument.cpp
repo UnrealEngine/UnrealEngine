@@ -6,6 +6,7 @@
 #include "WorkspaceEditor.h"
 #include "EdGraph/EdGraph.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "GraphEditorActions.h"
 
 namespace UE::Workspace
 {
@@ -28,6 +29,8 @@ void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEd
 	OnPasteNodes = InArgs._OnPasteNodes;
 	OnCanDuplicateSelectedNodes = InArgs._OnCanDuplicateSelectedNodes;
 	OnDuplicateSelectedNodes = InArgs._OnDuplicateSelectedNodes;
+	OnCanOpenInNewTab = InArgs._OnCanOpenInNewTab;
+	OnOpenInNewTab = InArgs._OnOpenInNewTab;
 
 	SGraphEditor::FGraphEditorEvents Events;
 	Events.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateLambda([this, OnCreateActionMenu = InArgs._OnCreateActionMenu](UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bInAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
@@ -96,6 +99,11 @@ void SGraphDocument::BindCommands()
 	CommandList->MapAction(FGenericCommands::Get().SelectAll,
 		FExecuteAction::CreateSP(this, &SGraphDocument::SelectAllNodes),
 		FCanExecuteAction::CreateSP(this, &SGraphDocument::CanSelectAllNodes));
+
+	CommandList->MapAction(FGraphEditorCommands::Get().OpenInNewTab,
+		FExecuteAction::CreateSP(this, &SGraphDocument::OpenInNewTab),
+		FCanExecuteAction::CreateSP(this, &SGraphDocument::CanOpenInNewTab));
+
 }
 
 bool SGraphDocument::CanDeleteSelectedNodes() const
@@ -182,6 +190,20 @@ bool SGraphDocument::CanSelectAllNodes() const
 void SGraphDocument::SelectAllNodes()
 {
 	GraphEditor->SelectAllNodes();
+}
+
+bool SGraphDocument::CanOpenInNewTab() const
+{
+	const bool bCan = OnCanOpenInNewTab.IsBound()
+		? OnCanOpenInNewTab.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetSelectedNodes())
+		: false;
+	return bCan;
+}
+
+void SGraphDocument::OpenInNewTab()
+{
+	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
+	OnOpenInNewTab.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), SelectedNodes);
 }
 
 bool SGraphDocument::IsEditable(UEdGraph* InGraph) const

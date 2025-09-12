@@ -28,16 +28,10 @@ bool FAnimNextCollapseNodeItemDetails::HandleDoubleClick(const FToolMenuContext&
 	{
 		if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorContext->Toolkit.Pin()))
 		{
-			const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = WorkspaceItemContext->SelectedExports[0].GetResolvedExport().GetData();
-			if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
+			if (WorkspaceItemContext->SelectedExports.Num() > 0)
 			{
-				const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Data.Get<FAnimNextCollapseGraphOutlinerData>();
-				if (CollapseGraphData.SoftEditorObject.IsValid())
-				{
-					UObject* EditorObject = CollapseGraphData.SoftEditorObject.Get();
-					WorkspaceEditor->OpenObjects({ EditorObject });
-					return true;
-				}
+				WorkspaceEditor->OpenExports({ WorkspaceItemContext->SelectedExports[0].GetResolvedExport() });
+				return true;
 			}
 		}
 	}
@@ -189,6 +183,26 @@ void FAnimNextCollapseNodeItemDetails::UnregisterToolMenuExtensions()
 {
 }
 
+FString FAnimNextCollapseNodeItemDetails::GetDisplayString(const FWorkspaceOutlinerItemExport& Export) const
+{
+	const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
+	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
+	{
+		const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Data.Get<FAnimNextCollapseGraphOutlinerData>();
+		if (CollapseGraphData.SoftEditorObject.IsValid())
+		{
+			const URigVMEdGraph* EdGraph = CollapseGraphData.SoftEditorObject.Get();
+			if (const UEdGraphSchema* GraphSchema = EdGraph->GetSchema())
+			{
+				FGraphDisplayInfo DisplayInfo;
+				GraphSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
+
+				return DisplayInfo.PlainName.ToString();
+			}
+		}
+	}
+	return Export.GetIdentifier().ToString();
+}
 
 } // UE::UAF::Editor
 

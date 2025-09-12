@@ -1208,9 +1208,15 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 					{
 						if (IRigVMClientHost* RigVMClientHost = ContainedGraph->GetImplementingOuter<IRigVMClientHost>())
 						{
-							if (UObject* EditorObject = RigVMClientHost->GetEditorObjectForRigVMGraph(ContainedGraph))
+							if (const UObject* EditorObject = RigVMClientHost->GetEditorObjectForRigVMGraph(ContainedGraph))
 							{
-								WorkspaceEditor->OpenObjects({ EditorObject });
+								const FSoftObjectPath GraphSoftPath = EditorObject;
+								if (GraphSoftPath.IsValid() && GraphSoftPath.IsSubobject())
+								{
+									const FWorkspaceOutlinerItemExport ParentExport = InContext.Document.Export;
+									FWorkspaceOutlinerItemExport Export = FWorkspaceOutlinerItemExport(*GraphSoftPath.GetSubPathUtf8String(), ParentExport);
+									WorkspaceEditor->OpenExports({ Export });
+								}
 							}
 						}
 					}
@@ -1259,6 +1265,86 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			}
 		}
 	});
+	GraphArgs.OnCanOpenInNewTab = Workspace::FOnCanPerformActionOnSelectedNodes::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& InSelectedNodes)
+	{
+		for (FGraphPanelSelectionSet::TConstIterator NodeIt(InSelectedNodes); NodeIt; ++NodeIt)
+		{
+			URigVMGraph* ContainedGraph = nullptr;
+			if (const UAnimNextEdGraphNode* RigVMEdGraphNode = Cast<UAnimNextEdGraphNode>(*NodeIt))
+			{
+				const URigVMNode* ModelNode = RigVMEdGraphNode->GetModelNode();
+				if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(ModelNode))
+				{
+					ContainedGraph = LibraryNode->GetContainedGraph();
+					if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(LibraryNode))
+					{
+						if (const URigVMLibraryNode* ReferencedNode = FunctionReferenceNode->LoadReferencedNode())
+						{
+							ContainedGraph = ReferencedNode->GetContainedGraph();
+						}
+					}
+				}
+
+				if (ContainedGraph)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	});
+	GraphArgs.OnOpenInNewTab = Workspace::FOnPerformActionOnSelectedNodes::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& InSelectedNodes)
+	{		
+		TArray<FWorkspaceOutlinerItemExport> ExportsToOpen;
+		for (FGraphPanelSelectionSet::TConstIterator NodeIt(InSelectedNodes); NodeIt; ++NodeIt)
+		{
+			if (const UAnimNextEdGraphNode* RigVMEdGraphNode = Cast<UAnimNextEdGraphNode>(*NodeIt))
+			{
+				const URigVMNode* ModelNode = RigVMEdGraphNode->GetModelNode();
+				if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(ModelNode))
+				{
+					const URigVMGraph* ContainedGraph = nullptr;
+					if (const URigVMCollapseNode* CollapsedNode = Cast<URigVMCollapseNode>(ModelNode))
+					{
+						ContainedGraph = CollapsedNode->GetContainedGraph();
+					}
+					else if(const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
+					{
+						if (const URigVMLibraryNode* ReferencedNode = FunctionReferenceNode->LoadReferencedNode())
+						{
+							ContainedGraph = ReferencedNode->GetContainedGraph();
+						}
+					}
+
+					if (ContainedGraph)
+					{
+						if (const IRigVMClientHost* RigVMClientHost = ContainedGraph->GetImplementingOuter<IRigVMClientHost>())
+						{
+							if (const UObject* EditorObject = RigVMClientHost->GetEditorObjectForRigVMGraph(ContainedGraph))
+							{
+								const FSoftObjectPath GraphSoftPath = EditorObject;
+								if (GraphSoftPath.IsValid() && GraphSoftPath.IsSubobject())
+								{
+									const FWorkspaceOutlinerItemExport ParentExport = InContext.Document.Export;
+									FWorkspaceOutlinerItemExport& Export = ExportsToOpen.Add_GetRef(FWorkspaceOutlinerItemExport(*GraphSoftPath.GetSubPathUtf8String(), ParentExport));
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if (ExportsToOpen.Num() > 0)
+		{
+			if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = InContext.WorkspaceEditor)
+			{
+				WorkspaceEditor->OpenExports(ExportsToOpen, FDocumentTracker::EOpenDocumentCause::ForceOpenNewDocument);
+			}
+		}
+	});
+
 
 	Workspace::FObjectDocumentArgs GraphDocumentArgs = WorkspaceEditorModule.CreateGraphDocumentArgs(GraphArgs);
 	Workspace::FOnMakeDocumentWidget WorkspaceMakeDocumentWidgetDelegate = GraphDocumentArgs.OnMakeDocumentWidget;

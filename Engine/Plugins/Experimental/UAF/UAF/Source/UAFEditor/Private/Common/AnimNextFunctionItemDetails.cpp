@@ -28,15 +28,10 @@ bool FAnimNextFunctionItemDetails::HandleDoubleClick(const FToolMenuContext& Too
 	{
 		if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorContext->Toolkit.Pin()))
 		{
-			const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = WorkspaceItemContext->SelectedExports[0].GetResolvedExport().GetData();
-			if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
+			if (WorkspaceItemContext->SelectedExports.Num() > 0)
 			{
-				const FAnimNextGraphFunctionOutlinerData& FunctionData = Data.Get<FAnimNextGraphFunctionOutlinerData>();
-				if (FunctionData.SoftEditorObject.IsValid())
-				{
-					WorkspaceEditor->OpenObjects({ FunctionData.SoftEditorObject.Get() });
-					return true;
-				}
+				WorkspaceEditor->OpenExports({ WorkspaceItemContext->SelectedExports[0].GetResolvedExport() });
+				return true;
 			}
 		}
 	}
@@ -222,6 +217,27 @@ void FAnimNextFunctionItemDetails::RegisterToolMenuExtensions()
 
 void FAnimNextFunctionItemDetails::UnregisterToolMenuExtensions()
 {
+}
+
+FString FAnimNextFunctionItemDetails::GetDisplayString(const FWorkspaceOutlinerItemExport& Export) const
+{
+	const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
+	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
+	{
+		const FAnimNextGraphFunctionOutlinerData& FunctionData = Data.Get<FAnimNextGraphFunctionOutlinerData>();
+		if (FunctionData.SoftEditorObject.IsValid())
+		{
+			const URigVMEdGraph* EdGraph = FunctionData.SoftEditorObject.Get();
+			if (const UEdGraphSchema* GraphSchema = EdGraph->GetSchema())
+			{
+				FGraphDisplayInfo DisplayInfo;
+				GraphSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
+
+				return DisplayInfo.PlainName.ToString();
+			}
+		}
+	}
+	return Export.GetIdentifier().ToString();
 }
 
 } // UE::UAF::Editor
