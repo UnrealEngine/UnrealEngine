@@ -103,7 +103,7 @@ namespace UE::Audio::Insights
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
-					.MaxHeight(22.0f)
+					.MaxHeight(FSlateStyle::Get().GetSearchBoxMaxHeight())
 					.Padding(0.0f, 4.0f, 0.0f, 6.0f)
 					[
 						SAssignNew(SearchBoxWidget, SSearchBox)
