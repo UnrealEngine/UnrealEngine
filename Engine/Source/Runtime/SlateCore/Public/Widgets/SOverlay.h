@@ -18,6 +18,13 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+
+template <>
+struct TWidgetTypeTraits<class SOverlay>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements an overlay widget.
  *
@@ -35,7 +42,7 @@ class FSlateWindowElementList;
  */
 class SOverlay : public SPanel
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SOverlay, SPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SOverlay, SPanel, SLATECORE_API)
 public:	
 
 	/** A slot that support alignment of content and padding and z-order */

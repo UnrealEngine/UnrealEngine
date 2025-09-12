@@ -12,6 +12,12 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+template <>
+struct TWidgetTypeTraits<class SLeafWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements a leaf widget.
  *
@@ -21,7 +27,6 @@ class FSlateWindowElementList;
 class SLeafWidget
 	: public SWidget
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SLeafWidget, SWidget, SLATECORE_API)
 public:
 	SLATECORE_API SLeafWidget();
 

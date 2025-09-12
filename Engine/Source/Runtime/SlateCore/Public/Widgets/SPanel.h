@@ -12,6 +12,12 @@ class FChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+template <>
+struct TWidgetTypeTraits<class SPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A Panel arranges its child widgets on the screen.
  *
@@ -22,7 +28,6 @@ class FSlateWindowElementList;
 class SPanel
 	: public SWidget
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SPanel, SWidget, SLATECORE_API)
 public:	
 
 	/**

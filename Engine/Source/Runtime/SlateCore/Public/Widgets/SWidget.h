@@ -63,6 +63,15 @@ DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Total Widgets"), STAT_SlateTotalWidg
 DECLARE_MEMORY_STAT_EXTERN(TEXT("SWidget Total Allocated Size"), STAT_SlateSWidgetAllocSize, STATGROUP_SlateMemory, SLATECORE_API);
 
 
+/** Type Traits to cover the generic information of a Widget type **/
+template <typename WidgetType>
+struct TWidgetTypeTraits
+{
+	/** Returns true if a widget supports invalidation. **/
+	static constexpr bool SupportsInvalidation() { return false; }
+};
+
+
 enum class EAccessibleType : uint8
 {
 	Main,
@@ -1788,6 +1797,14 @@ private:
 
 	/** Is the PrepassLayoutScaleMultiplier set. */
 	uint8 bPrepassLayoutScaleMultiplierSet : 1;
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	template<class WidgetType, typename RequiredArgsPayloadType>
+	friend struct TSlateDecl;
+
+	// We need to keep this information for each widget as not all widgets have a class to store this information
+	uint8 bSupportsInvalidation : 1 = false;
+#endif
 
 protected:
 	uint8 bHasCustomPrepass : 1;

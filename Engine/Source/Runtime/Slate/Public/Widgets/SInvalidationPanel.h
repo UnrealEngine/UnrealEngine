@@ -18,9 +18,16 @@ class FSlateRenderDataHandle;
 class FSlateWindowElementList;
 class SWindow;
 
+
+template <>
+struct TWidgetTypeTraits<class SInvalidationPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SInvalidationPanel : public SCompoundWidget, public FSlateInvalidationRoot
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SInvalidationPanel, SCompoundWidget, SLATE_API)
+	SLATE_DECLARE_WIDGET_API(SInvalidationPanel, SCompoundWidget, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS( SInvalidationPanel )
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION

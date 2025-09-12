@@ -20,12 +20,19 @@
 
 class FArrangedChildren;
 
+template <>
+struct TWidgetTypeTraits<class SBoxPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+
 /**
  * A BoxPanel contains one child and describes how that child should be arranged on the screen.
  */
 class SBoxPanel : public SPanel
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SBoxPanel, SPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SBoxPanel, SPanel, SLATECORE_API)
 
 protected:
 	/**
@@ -153,10 +160,16 @@ protected:
 };
 
 
+template <>
+struct TWidgetTypeTraits<class SHorizontalBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A Horizontal Box Panel. See SBoxPanel for more info. */
 class SHorizontalBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SHorizontalBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SHorizontalBox, SBoxPanel, SLATECORE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
@@ -297,10 +310,17 @@ public:
 	SLATECORE_API void Construct( const FArguments& InArgs );
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SVerticalBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A Vertical Box Panel. See SBoxPanel for more info. */
 class SVerticalBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SVerticalBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SVerticalBox, SBoxPanel, SLATECORE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
@@ -443,10 +463,17 @@ public:
 	SLATECORE_API void Construct( const FArguments& InArgs );
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SStackBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A Stack Box Panel that stack vertically or horizontally. See SBoxPanel for more info. */
 class SStackBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_SUPPORTING_INVALIDATION_API(SStackBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SStackBox, SBoxPanel, SLATECORE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
