@@ -68,6 +68,14 @@ DECLARE_DELEGATE_OneParam(FOnTableRowDragEnter, FDragDropEvent const&);
 DECLARE_DELEGATE_OneParam(FOnTableRowDragLeave, FDragDropEvent const&);
 DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnTableRowDrop, FDragDropEvent const&);
 
+template<typename ItemType>
+class STableRow;
+
+template <typename ItemType>
+struct TWidgetTypeTraits<STableRow<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * The ListView is populated by Selectable widgets.
@@ -1293,6 +1301,15 @@ private:
 	bool bShowWires;
 };
 
+
+template<typename ItemType>
+class SMultiColumnTableRow;
+
+template <typename ItemType>
+struct TWidgetTypeTraits<SMultiColumnTableRow<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 template<typename ItemType>
 class SMultiColumnTableRow : public STableRow<ItemType>

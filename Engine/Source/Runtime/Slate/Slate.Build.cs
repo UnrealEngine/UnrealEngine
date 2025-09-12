@@ -18,6 +18,10 @@ public class Slate : ModuleRules
 				"SlateCore",
 				"ImageWrapper"
 			});
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"TraceLog",
+			});
 
 		if (Target.bCompileAgainstApplicationCore)
 		{

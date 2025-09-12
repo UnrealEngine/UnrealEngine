@@ -14,6 +14,7 @@
 #include "Trace/SlateMemoryTags.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Accessibility/SlateWidgetAccessibleTypes.h"
+#include "Widgets/SWidget.h"
 #include "Templates/Identity.h"
 
 class IToolTip;
@@ -924,6 +925,10 @@ struct TSlateDecl
 		}
 
 		_Widget->SetDebugInfo(InType, InFile, OnLine, sizeof(WidgetType));
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		_Widget->bSupportsInvalidation = TWidgetTypeTraits<WidgetType>::SupportsInvalidation();
+#endif
 	}
 
 	/**

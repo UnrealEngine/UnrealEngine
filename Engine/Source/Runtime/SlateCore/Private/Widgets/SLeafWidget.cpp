@@ -5,8 +5,6 @@
 
 /* SLeafWidget interface
  *****************************************************************************/
-SLATE_IMPLEMENT_WIDGET(SLeafWidget)
-void SLeafWidget::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer) {}
 
 SLeafWidget::SLeafWidget()
 {
