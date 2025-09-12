@@ -261,6 +261,16 @@ namespace Chaos
 
 		FSpatialAccelerationBroadPhase& GetBroadPhase() { return BroadPhase; }
 
+		// Create a joint constraint connecting two particles
+		CHAOS_API FPBDJointConstraintHandle* CreateJointConstraint(const FParticlePair& InParticlePair, const FPBDJointSettings& InJointSettings);
+
+		// Destroy a joint constraint
+		CHAOS_API void DestroyJointConstraint(FPBDJointConstraintHandle* InJointHandle);
+
+		// Change the settings of a joint constraint.
+		// NOTE: May recreate the joint which would change the handle pointer. (Currently only when changing linear/non-linear solver type)
+		CHAOS_API FPBDJointConstraintHandle* SetJointConstraintSettings(FPBDJointConstraintHandle* InJointHandle, const FPBDJointSettings& InJointSettings);
+
 		CHAOS_API void TransferJointConstraintCollisions();
 
 		// Resets VSmooth value to something plausible based on external forces to prevent object from going back to sleep if it was just impulsed.

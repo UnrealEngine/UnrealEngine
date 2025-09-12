@@ -1366,6 +1366,109 @@ void FPBDRigidsEvolutionGBF::SetCurrentStepResimCache(IResimCacheBase* InCurrent
 	CurrentStepResimCacheImp = static_cast<FEvolutionResimCache*>(InCurrentStepResimCache);
 }
 
+FPBDJointConstraintHandle* FPBDRigidsEvolutionGBF::CreateJointConstraint(const FParticlePair& InConstrainedParticles, const FPBDJointSettings& InJointSettings)
+{
+	FPBDJointConstraintHandle* JointHandle = nullptr;
+
+	if (InJointSettings.bUseLinearSolver)
+	{
+		JointHandle = JointConstraints.LinearConstraints.AddConstraint(InConstrainedParticles, InJointSettings.ConnectorTransforms);
+	}
+	else
+	{
+		JointHandle = JointConstraints.NonLinearConstraints.AddConstraint(InConstrainedParticles, InJointSettings.ConnectorTransforms);
+	}
+
+	if (!InJointSettings.bCollisionEnabled)
+	{
+		GetBroadPhase().GetIgnoreCollisionManager().AddIgnoreCollisions(InConstrainedParticles[0], InConstrainedParticles[1]);
+	}
+
+	JointHandle->SetSettings(InJointSettings);
+
+	// Register the constraint with each particle
+	InConstrainedParticles[0]->AddConstraintHandle(JointHandle);
+	InConstrainedParticles[1]->AddConstraintHandle(JointHandle);
+
+	// We added a joint to the particles, so we need to modify the inertia (See UpdateInertiaConditioning)
+	FGenericParticleHandle(InConstrainedParticles[0])->SetInertiaConditioningDirty();
+	FGenericParticleHandle(InConstrainedParticles[1])->SetInertiaConditioningDirty();
+
+	return JointHandle;
+}
+
+void FPBDRigidsEvolutionGBF::DestroyJointConstraint(FPBDJointConstraintHandle* InJointHandle)
+{
+	FParticlePair ConstrainedParticles = InJointHandle->GetConstrainedParticles();
+
+	const FPBDJointSettings& Settings = InJointHandle->GetSettings();
+	const bool bValidPair = ConstrainedParticles[0] && ConstrainedParticles[1];
+
+	// If this constraint disables collisions - need to restore the collisions after we destroy the constraint
+	if (bValidPair && !Settings.bCollisionEnabled)
+	{
+		GetBroadPhase().GetIgnoreCollisionManager().RemoveIgnoreCollisions(ConstrainedParticles[0], ConstrainedParticles[1]);
+	}
+
+	// Unegister the constraint from each particle
+	if (ConstrainedParticles[0])
+	{
+		ConstrainedParticles[0]->RemoveConstraintHandle(InJointHandle);
+	}
+	if (ConstrainedParticles[1])
+	{
+		ConstrainedParticles[1]->RemoveConstraintHandle(InJointHandle);
+	}
+
+	// Remove from the constraint graph
+	if (InJointHandle->IsInConstraintGraph())
+	{
+		RemoveConstraintFromConstraintGraph(InJointHandle);
+	}
+
+	// Destroy the constraint
+	if (Settings.bUseLinearSolver)
+	{
+		JointConstraints.LinearConstraints.RemoveConstraint(InJointHandle->GetConstraintIndex());
+	}
+	else
+	{
+		JointConstraints.NonLinearConstraints.RemoveConstraint(InJointHandle->GetConstraintIndex());
+	}
+}
+
+FPBDJointConstraintHandle* FPBDRigidsEvolutionGBF::SetJointConstraintSettings(FPBDJointConstraintHandle* InJointHandle, const FPBDJointSettings& InJointSettings)
+{
+	const FPBDJointSettings& CurrentJointSettings = InJointHandle->GetSettings();
+	FParticlePair ConstrainedParticles = InJointHandle->GetConstrainedParticles();
+
+	// Handle changes to the CollisionEnabled flag
+	if (CurrentJointSettings.bCollisionEnabled != InJointSettings.bCollisionEnabled)
+	{
+		if (InJointSettings.bCollisionEnabled)
+		{
+			GetBroadPhase().GetIgnoreCollisionManager().RemoveIgnoreCollisions(ConstrainedParticles[0], ConstrainedParticles[1]);
+		}
+		else
+		{
+			GetBroadPhase().GetIgnoreCollisionManager().AddIgnoreCollisions(ConstrainedParticles[0], ConstrainedParticles[1]);
+		}
+	}
+
+	// NOTE: Changing the solver type requires us to destroy and recreate the joint, which results in
+	// relocating the joint handle. This also resets any state in the joint, e.g., whether it is broken.
+	// @todo(chaos): Improve suport for this feature, but for now, just make it not crash!
+	if (CurrentJointSettings.bUseLinearSolver != InJointSettings.bUseLinearSolver)
+	{
+		DestroyJointConstraint(InJointHandle);
+		return CreateJointConstraint(ConstrainedParticles, InJointSettings);
+	}
+
+	// Update the joint settings
+	InJointHandle->SetSettings(InJointSettings);
+	return InJointHandle;
+}
+
 void FPBDRigidsEvolutionGBF::TransferJointConstraintCollisions()
 {
 	//

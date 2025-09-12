@@ -114,9 +114,9 @@ void FJointConstraintPhysicsProxy::InitializeOnPhysicsThread(FPBDRigidsSolver* I
 
 			if (RootHandles[0] && RootHandles[1])
 			{
-				if (const FPBDJointSettings* JointSettings = RemoteData.FindJointSettings(Manager, DataIdx))
+				if (const FPBDJointSettings* SrcJointSettings = RemoteData.FindJointSettings(Manager, DataIdx))
 				{
-					FTransformPair ConnectorTransforms{ JointSettings->ConnectorTransforms };
+					FPBDJointSettings JointSettings = *SrcJointSettings;
 
 					// if the root particles do not match the actual particles
 					// we need to adjust the frames to be in the root particle space 
@@ -125,24 +125,9 @@ void FJointConstraintPhysicsProxy::InitializeOnPhysicsThread(FPBDRigidsSolver* I
 						BodyPairs->PhysicsBodies[0]->GetParticle<Chaos::EThreadContext::Internal>(),
 						BodyPairs->PhysicsBodies[1]->GetParticle<Chaos::EThreadContext::Internal>(),
 					};
+					FixConnectorTransformsForRoot(OriginalParticleHandles_PT, RootHandles, JointSettings.ConnectorTransforms);
 
-					FixConnectorTransformsForRoot(OriginalParticleHandles_PT, RootHandles, ConnectorTransforms);
-
-					if (JointSettings->bUseLinearSolver)
-					{
-						Constraint_PT = JointConstraints.LinearConstraints.AddConstraint(RootHandles, ConnectorTransforms);
-					}
-					else
-					{
-						Constraint_PT = JointConstraints.NonLinearConstraints.AddConstraint(RootHandles, ConnectorTransforms);
-					}
-
-					RootHandles[0]->AddConstraintHandle(Constraint_PT);
-					RootHandles[1]->AddConstraintHandle(Constraint_PT);
-
-					// We added a joint to the particles, so we need to modify the inertia (See FPBDRigidsEvolutionGBF::UpdateInertiaConditioning)
-					FGenericParticleHandle(RootHandles[0])->SetInertiaConditioningDirty();
-					FGenericParticleHandle(RootHandles[1])->SetInertiaConditioningDirty();
+					InSolver->GetEvolution()->CreateJointConstraint(RootHandles, JointSettings);
 				}
 			}
 		}
@@ -153,43 +138,8 @@ void FJointConstraintPhysicsProxy::DestroyOnPhysicsThread(FPBDRigidsSolver* InSo
 {
 	if (Constraint_PT)
 	{
-		TVec2<FGeometryParticleHandle*> Particles = Constraint_PT->GetConstrainedParticles();
-		
-		const FPBDJointSettings Settings = Constraint_PT->GetSettings();
-		const bool bValidPair = InSolver && Particles[0] && Particles[1];
+		InSolver->GetEvolution()->DestroyJointConstraint(Constraint_PT);
 
-		// If this constraint disables collisions - need to restore the collisions after we destroy the constraint
-		if(bValidPair && !Settings.bCollisionEnabled)
-		{
-			InSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().RemoveIgnoreCollisions(Particles[0], Particles[1]);
-		}
-
-		// Ensure that our connected particles are aware that this constraint no longer exists
-		if(Particles[0])
-		{
-			Particles[0]->RemoveConstraintHandle(Constraint_PT);
-		}
-
-		if(Particles[1])
-		{
-			Particles[1]->RemoveConstraintHandle(Constraint_PT);
-		}
-
-		// @todo(chaos): clean up constraint management
-		if(Constraint_PT->IsInConstraintGraph())
-		{
-			InSolver->GetEvolution()->RemoveConstraintFromConstraintGraph(Constraint_PT);
-		}
-
-		FPBDRigidsSolver::FJointConstraints& JointConstraints = InSolver->GetJointCombinedConstraints();
-		if (Settings.bUseLinearSolver)
-		{
-			JointConstraints.LinearConstraints.RemoveConstraint(Constraint_PT->GetConstraintIndex());
-		}
-		else
-		{
-			JointConstraints.NonLinearConstraints.RemoveConstraint(Constraint_PT->GetConstraintIndex());
-		}
 		Constraint_PT = nullptr;
 		OriginalParticleHandles_PT = { nullptr, nullptr };
 	}
@@ -217,31 +167,14 @@ void FJointConstraintPhysicsProxy::PushStateOnPhysicsThread(FPBDRigidsSolver* In
 	{
 		if (const FPBDJointSettings* Data = RemoteData.FindJointSettings(Manager, DataIdx))
 		{
-			const FPBDJointSettings& JointSettingsBuffer = *Data;
-			const FPBDJointSettings& CurrentConstraintSettings = Constraint_PT->GetSettings();
-
-			// Handle changes to the CollisionEnabled flag
-			if (CurrentConstraintSettings.bCollisionEnabled != JointSettingsBuffer.bCollisionEnabled)
-			{
-				const TVector<FGeometryParticleHandle*, 2>& Particles = Constraint_PT->GetConstrainedParticles();
-				if (JointSettingsBuffer.bCollisionEnabled)
-				{
-					InSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().RemoveIgnoreCollisions(Particles[0], Particles[1]);
-				}
-				else
-				{
-					InSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().AddIgnoreCollisions(Particles[0], Particles[1]);
-				}
-			}
-
-			FPBDJointSettings JointSettingsToSet{ JointSettingsBuffer };
+			FPBDJointSettings JointSettingsToSet = *Data;
 
 			// PushStateOnPhysicsThread is always called right after InitializeOnPhysicsThread
 			// so we need to make sure the root space correction logic is also run here to avoid resetting the transform in the wrong space
 			FixConnectorTransformsForRoot(OriginalParticleHandles_PT, Constraint_PT->GetConstrainedParticles(), JointSettingsToSet.ConnectorTransforms);
 
-			// Update the joint settings
-			Constraint_PT->SetSettings(JointSettingsToSet);
+			// NOTE: If bUseLinearSolver changes, the handle get re-allocated
+			Constraint_PT = InSolver->GetEvolution()->SetJointConstraintSettings(Constraint_PT, JointSettingsToSet);
 		}
 	}
 }
