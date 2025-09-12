@@ -1526,6 +1526,9 @@ void USkinnedMeshComponent::PostEditUndo()
 	NotifyIfSkinnedAssetChanged();
 
 	Super::PostEditUndo();
+
+	// Post undo, make sure that any socket attachments are up to date.
+	UpdateCachedSocketAttachmentFlag();
 }
 
 void USkinnedMeshComponent::PostDuplicate(bool bDuplicateForPIE)
