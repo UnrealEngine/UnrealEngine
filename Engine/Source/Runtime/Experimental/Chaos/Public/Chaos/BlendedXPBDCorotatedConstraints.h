@@ -74,8 +74,8 @@ namespace Chaos::Softs
 
 		virtual ~FBlendedXPBDCorotatedConstraints() {}
 
-
-		virtual void ApplyInSerial(ParticleType& Particles, const T Dt, const int32 ElementIndex) const override
+		template<typename SolverParticlesOrRange>
+		void ApplyInSerial(SolverParticlesOrRange& Particles, const T Dt, const int32 ElementIndex) const
 		{
 			TVec4<TVector<T, 3>> PolarDelta = GetPolarDelta(Particles, Dt, ElementIndex);
 
@@ -100,8 +100,8 @@ namespace Chaos::Softs
 		}
 
 	protected:
-
-		virtual TVec4<TVector<T, 3>> GetDeterminantDelta(const ParticleType& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const override
+		template<typename SolverParticlesOrRange>
+		TVec4<TVector<T, 3>> GetDeterminantDelta(const SolverParticlesOrRange& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosBlendedXPBDCorotatedApplyDet);
 
@@ -162,8 +162,8 @@ namespace Chaos::Softs
 		}
 
 
-
-		virtual TVec4<TVector<T, 3>> GetPolarDelta(const ParticleType& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const override
+		template<typename SolverParticlesOrRange>
+		TVec4<TVector<T, 3>> GetPolarDelta(const SolverParticlesOrRange& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosBlendedXPBDCorotatedApplyPolar);
 			SCOPE_CYCLE_COUNTER(STAT_ChaosXPBDCorotatedPolar);

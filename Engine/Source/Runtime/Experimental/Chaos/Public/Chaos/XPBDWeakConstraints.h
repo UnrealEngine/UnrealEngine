@@ -78,7 +78,8 @@ namespace Chaos::Softs
 
 		virtual ~FXPBDWeakConstraints() {}
 
-		void ApplyInParallel(ParticleType& Particles, const T Dt) const
+		template<typename SolverParticlesOrRange>
+		void ApplyInParallel(SolverParticlesOrRange& Particles, const T Dt) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDWeakConstraintApply);
 
@@ -115,7 +116,8 @@ namespace Chaos::Softs
 			return Indices;
 		}
 
-		void Init(const FSolverParticles& InParticles, const T Dt) const
+		template<typename SolverParticlesOrRange>
+		void Init(const SolverParticlesOrRange& InParticles, const T Dt) const
 		{
 			for (T& Lambdas : LambdaArray) { Lambdas = (T)0.; }
 			if (DebugDrawParams.bVisualizeBindings)
@@ -137,7 +139,8 @@ namespace Chaos::Softs
 			Chaos::ComputeWeakConstraintsColoring(Indices, SecondIndices, Particles, ConstraintsPerColor);
 		}
 
-		void ApplySingleConstraintWithoutSelfTarget(ParticleType& Particles, const T Dt, const int32 ConstraintIndex, const T Tol = UE_KINDA_SMALL_NUMBER) const
+		template<typename SolverParticlesOrRange>
+		void ApplySingleConstraintWithoutSelfTarget(SolverParticlesOrRange& Particles, const T Dt, const int32 ConstraintIndex, const T Tol = UE_KINDA_SMALL_NUMBER) const
 		{
 			if (Stiffness[ConstraintIndex] < Tol)
 			{
@@ -179,7 +182,8 @@ namespace Chaos::Softs
 			}
 		}
 
-		void ApplySingleConstraintWithSelfTarget(ParticleType& Particles, const T Dt, const int32 ConstraintIndex, const T Tol = UE_KINDA_SMALL_NUMBER) const
+		template<typename SolverParticlesOrRange>
+		void ApplySingleConstraintWithSelfTarget(SolverParticlesOrRange& Particles, const T Dt, const int32 ConstraintIndex, const T Tol = UE_KINDA_SMALL_NUMBER) const
 		{
 			if (Stiffness[ConstraintIndex] < Tol)
 			{
@@ -235,7 +239,8 @@ namespace Chaos::Softs
 			}
 		}
 
-		void VisualizeAllBindings(const FSolverParticles& InParticles, const T Dt) const
+		template<typename SolverParticlesOrRange>
+		void VisualizeAllBindings(const SolverParticlesOrRange& InParticles, const T Dt) const
 		{
 #if WITH_EDITOR
 			auto DoubleVert = [](Chaos::TVec3<T> V) { return FVector3d(V.X, V.Y, V.Z); };
