@@ -74,7 +74,10 @@ struct FSlatePostProcessBlurPassInputs
 extern ETextureCreateFlags GetSlateTransientRenderTargetFlags();
 extern ETextureCreateFlags GetSlateTransientDepthStencilFlags();
 
-void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessBlurPassInputs& Inputs);
+/** Directly copies or resamples Input into Output with bilinear interpolation if the extent is different. */
+SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input, FScreenPassTexture Output);
+
+SLATERHIRENDERER_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessBlurPassInputs& Inputs);
 
 struct FSlatePostProcessColorDeficiencyPassInputs
 {

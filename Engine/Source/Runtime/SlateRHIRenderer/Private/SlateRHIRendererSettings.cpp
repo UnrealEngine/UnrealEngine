@@ -15,6 +15,7 @@ static TAutoConsoleVariable<int32> CVarDefaultEnablePostRenderTarget_0(
 
 FSlatePostSettings::FSlatePostSettings()
 	: bEnabled(false)
+	, Resolution(ESlatePostResolution::Full)
 	, PostProcessorClass(nullptr)
 	, PathToSlatePostRT(FString())
 	, CachedSlatePostRT(nullptr)
@@ -113,4 +114,17 @@ UTextureRenderTarget2D* USlateRHIRendererSettings::LoadGetPostBufferRT(ESlatePos
 const TMap<ESlatePostRT, FSlatePostSettings>& USlateRHIRendererSettings::GetSlatePostSettings() const
 {
 	return SlatePostSettings;
+}
+
+int32 USlateRHIRendererSettings::GetSlatePostBufferDownscaleFactor(ESlatePostRT InPostBufferBit) const
+{
+	switch (GetSlatePostSetting(InPostBufferBit).Resolution)
+	{
+		case ESlatePostResolution::Full:
+			return 1;
+		case ESlatePostResolution::Half:
+			return 2;
+	}
+	checkNoEntry(); // Missing case label?
+	return 1;
 }
