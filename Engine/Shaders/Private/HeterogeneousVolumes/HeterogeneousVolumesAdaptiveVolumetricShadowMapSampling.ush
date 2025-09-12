@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HeterogeneousVolumesAdaptiveVolumetricShadowMapUtils.ush"
+#include "HeterogeneousVolumesBeerShadowMapUtils.ush"
 
 #define AVSM_SAMPLE_MODE_DISABLED 0
 #define AVSM_SAMPLE_MODE_TWO_LEVEL_VECTORIZED 1
@@ -14,6 +15,8 @@
 #ifndef AVSM_SAMPLE_MODE
 #define AVSM_SAMPLE_MODE AVSM_SAMPLE_MODE_TWO_LEVEL_VECTORIZED_LOOP
 #endif // AVSM_SAMPLE_MODE
+
+// Adaptive Volumetric Shadow Map implementation
 
 struct FAdaptiveVolumetricShadowMap
 {
@@ -445,14 +448,6 @@ float AVSM_SampleTransmittance(
 		ShadowMap.NumShadowMatrices - 1
 	};
 
-#if 0
-	if (View.GeneralPurposeTweak >= 0)
-	{
-		Face[0] = max(View.GeneralPurposeTweak - 1, 0);
-		Face[1] = min(View.GeneralPurposeTweak, ShadowMap.NumShadowMatrices - 1);
-	}
-	else
-#endif
 	if (AVSM.bIsDirectionalLight)
 	{
 		// Find the highest quality cascade for the shade point
@@ -619,6 +614,239 @@ float4 AVSM_SampleCameraRadianceAndTransmittance4(
 
 	// Extract radiance from precomposited render target and weight based on relative opacity
 	float4 Result = Texture2DSample(AdaptiveVolumetricShadowMap.RadianceTexture, AdaptiveVolumetricShadowMap.TextureSampler, ScreenUV);
+	float3 Radiance = Result.rgb * View.OneOverPreExposure;
+	float Weight = saturate((1.0 - Transmittance) * SafeRcp(1.0 - Result.a));
+
+	return float4(Radiance * Weight, Transmittance);
+}
+
+// Beer Shadow Map implementation
+
+struct FBeerShadowMap
+{
+	float4x4 TranslatedWorldToShadow[6];
+	float3 TranslatedWorldOrigin[6];
+	float4 TranslatedWorldPlane[6];
+	float4 SplitDepths[6];
+	float DownsampleFactor;
+
+	int2 Resolution;
+	int NumShadowMatrices;
+	int MaxSampleCount;
+	bool bIsEmpty;
+	bool bIsDirectionalLight;
+
+	Texture2D<float4> BeerShadowMapTexture;
+	Texture2D<float4> RadianceTexture;
+	SamplerState TextureSampler;
+};
+
+FBeerShadowMap GetBeerShadowMap()
+{
+	FBeerShadowMap ShadowMap;
+	for (int i = 0; i < 6; ++i)
+	{
+		ShadowMap.TranslatedWorldToShadow[i] = BeerShadowMap.TranslatedWorldToShadow[i];
+		ShadowMap.TranslatedWorldOrigin[i] = BeerShadowMap.TranslatedWorldOrigin[i].xyz;
+		ShadowMap.TranslatedWorldPlane[i] = BeerShadowMap.TranslatedWorldPlane[i];
+		ShadowMap.SplitDepths[i] = BeerShadowMap.SplitDepths[i];
+	}
+
+	ShadowMap.Resolution = BeerShadowMap.Resolution;
+	ShadowMap.DownsampleFactor = BeerShadowMap.DownsampleFactor;
+	ShadowMap.NumShadowMatrices = BeerShadowMap.NumShadowMatrices;
+	ShadowMap.MaxSampleCount = BeerShadowMap.MaxSampleCount;
+	ShadowMap.bIsEmpty = BeerShadowMap.bIsEmpty;
+	ShadowMap.bIsDirectionalLight = BeerShadowMap.bIsDirectionalLight;
+
+	ShadowMap.BeerShadowMapTexture = BeerShadowMap.BeerShadowMapTexture;
+	ShadowMap.RadianceTexture = BeerShadowMap.RadianceTexture;
+	ShadowMap.TextureSampler = BeerShadowMap.TextureSampler;
+	return ShadowMap;
+}
+
+float BeerShadowMap_SampleTransmittanceSimple(
+	inout FBeerShadowMap ShadowMap,
+	float3 TranslatedWorldPosition,
+	float3 LightTranslatedWorldPosition
+)
+{
+	if (any(ShadowMap.Resolution == 0))
+	{
+		return 1.0;
+	}
+
+	float Transmittance[] = { 1.0, 1.0 };
+	float Alpha = 0.0;
+
+	float Depth = length(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
+
+	int Face[] = {
+		ShadowMap.NumShadowMatrices - 1,
+		ShadowMap.NumShadowMatrices - 1
+	};
+
+	float4 ShadowPositionAsFloat4 = 0;
+	float3 ShadowPosition = 0;
+	for (int Index = 0; Index < 1; ++Index)
+	{
+		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face[Index]]);
+		if (ShadowPositionAsFloat4.w > 0)
+		{
+			ShadowPosition = ShadowPositionAsFloat4.xyz / ShadowPositionAsFloat4.w;
+
+			// Remap ShadowPosition to Texture UV
+			ShadowPosition.x = (Face[Index] + ShadowPosition.x) / BeerShadowMap.NumShadowMatrices;
+			float3 ClipUV[] = {
+				float3(float(Face[Index]) / BeerShadowMap.NumShadowMatrices, 0, -1),
+				float3(float(Face[Index] + 1) / BeerShadowMap.NumShadowMatrices, 1, 1)
+			};
+
+			if (all(ShadowPosition > ClipUV[0]) && all(ShadowPosition < ClipUV[1]))
+			{
+				float4 PackedData = Texture2DSample(ShadowMap.BeerShadowMapTexture, ShadowMap.TextureSampler, ShadowPosition.xy);
+				FBeerShadowMapData ShadowMapData = UnpackBeerShadowMapData(PackedData);
+
+				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
+				if (ShadowMap.bIsDirectionalLight)
+				{
+					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
+				}
+
+				FAVSMSampleData SampleData[] = {
+					AVSM_CreateSampleData(ShadowMapData.T[0], ShadowMapData.Tau[0]),
+					AVSM_CreateSampleData(ShadowMapData.T[1], ShadowMapData.Tau[1])
+				};
+				Transmittance[Index] = Interpolate(SampleData, ShadowZ);
+			}
+		}
+	}
+
+	return ((1.0 - Alpha) * Transmittance[0]) + (Alpha * Transmittance[1]);
+}
+
+float BeerShadowMap_SampleTransmittance(
+	inout FBeerShadowMap ShadowMap,
+	float3 TranslatedWorldPosition,
+	float3 LightTranslatedWorldPosition
+)
+{
+	if (any(ShadowMap.Resolution == 0))
+	{
+		return 1.0;
+	}
+
+	float Transmittance[] = { 1.0, 1.0 };
+	float Alpha = 1.0;
+
+	float Depth = length(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
+
+	int Face[] = {
+		ShadowMap.NumShadowMatrices - 1,
+		ShadowMap.NumShadowMatrices - 1
+	};
+
+	if (BeerShadowMap.bIsDirectionalLight)
+	{
+		// Find the highest quality cascade for the shade point
+		for (; Face[1] > 0; --Face[1])
+		{
+			float Far = ShadowMap.SplitDepths[Face[1]].y;
+			if (Depth <= Far)
+			{
+				break;
+			}
+		}
+		Face[0] = max(Face[1] - 1, 0);
+
+		// Apply near-far distance fades
+		float Near = ShadowMap.SplitDepths[Face[1]].x;
+		float NearFadeDist = ShadowMap.SplitDepths[Face[1]].z;
+		if (Depth - Near < NearFadeDist)
+		{
+			Alpha = saturate((Depth - Near) / NearFadeDist);
+			Face[0] = min(Face[1] + 1, ShadowMap.NumShadowMatrices - 1);
+		}
+
+		float Far = ShadowMap.SplitDepths[Face[1]].y;
+		float FarFadeDist = ShadowMap.SplitDepths[Face[1]].w;
+		if (Far - Depth < FarFadeDist)
+		{
+			Alpha = saturate((Far - Depth) / FarFadeDist);
+			Face[0] = max(Face[1] - 1, 0);
+		}
+	}
+	else if (BeerShadowMap.NumShadowMatrices > 1)
+	{
+		float3 LightDir = TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[0];
+		float3 LightDirAbs = abs(LightDir);
+
+		Face[0] = LightDirAbs[1] > LightDirAbs[0] ? 1 : 0;
+		Face[0] = LightDirAbs[2] > LightDirAbs[Face[0]] ? 2 : Face[0];
+
+		int FaceOffset = (sign(LightDir[Face[0]]) > 0) ? 1 : 0;
+		Face[0] = Face[1] = Face[0] * 2 + FaceOffset;
+	}
+
+	float4 ShadowPositionAsFloat4 = 0;
+	float3 ShadowPosition = 0;
+	for (int Index = 0; Index < 2; ++Index)
+	{
+		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face[Index]]);
+		if (ShadowPositionAsFloat4.w > 0)
+		{
+			ShadowPosition = ShadowPositionAsFloat4.xyz / ShadowPositionAsFloat4.w;
+
+			// Remap ShadowPosition to Texture UV
+			ShadowPosition.x = (Face[Index] + ShadowPosition.x) / BeerShadowMap.NumShadowMatrices;
+			float3 ClipUV[] = {
+				float3(float(Face[Index]) / BeerShadowMap.NumShadowMatrices, 0, -1),
+				float3(float(Face[Index] + 1) / BeerShadowMap.NumShadowMatrices, 1, 1)
+			};
+
+			if (all(ShadowPosition > ClipUV[0]) && all(ShadowPosition < ClipUV[1]))
+			{
+				float4 PackedData = Texture2DSample(ShadowMap.BeerShadowMapTexture, ShadowMap.TextureSampler, ShadowPosition.xy);
+				FBeerShadowMapData ShadowMapData = UnpackBeerShadowMapData(PackedData);
+
+				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
+				if (ShadowMap.bIsDirectionalLight)
+				{
+					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
+				}
+
+				FAVSMSampleData SampleData[] = {
+					AVSM_CreateSampleData(ShadowMapData.T[0], ShadowMapData.Tau[0]),
+					AVSM_CreateSampleData(ShadowMapData.T[1], ShadowMapData.Tau[1])
+				};
+				Transmittance[Index] = Interpolate(SampleData, ShadowZ);
+			}
+		}
+	}
+
+	return ((1.0 - Alpha) * Transmittance[0]) + (Alpha * Transmittance[1]);
+}
+
+float BeerShadowMap_SampleTransmittance(
+	float3 TranslatedWorldPosition,
+	float3 LightTranslatedWorldPosition
+)
+{
+	FBeerShadowMap BeerShadowMap = GetBeerShadowMap();
+	return BeerShadowMap_SampleTransmittance(BeerShadowMap, TranslatedWorldPosition, LightTranslatedWorldPosition);
+}
+
+float4 BeerShadowMap_SampleCameraRadianceAndTransmittance4(
+	float2 ScreenUV,
+	float3 TranslatedWorldPosition,
+	float3 LightTranslatedWorldPosition
+)
+{
+	FBeerShadowMap BeerShadowMap = GetBeerShadowMap();
+	float Transmittance = BeerShadowMap_SampleTransmittanceSimple(BeerShadowMap, TranslatedWorldPosition, LightTranslatedWorldPosition);
+
+	// Extract radiance from precomposited render target and weight based on relative opacity
+	float4 Result = Texture2DSample(BeerShadowMap.RadianceTexture, BeerShadowMap.TextureSampler, ScreenUV);
 	float3 Radiance = Result.rgb * View.OneOverPreExposure;
 	float Weight = saturate((1.0 - Transmittance) * SafeRcp(1.0 - Result.a));
 

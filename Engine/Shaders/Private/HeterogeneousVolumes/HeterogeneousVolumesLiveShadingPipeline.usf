@@ -44,6 +44,7 @@
 #endif // SUPPORT_OVERLAPPING_VOLUMES
 
 #include "/Engine/Generated/Material.ush"
+#include "HeterogeneousVolumesBeerShadowMapUtils.ush"
 #include "HeterogeneousVolumesStochasticFiltering.ush"
 #include "HeterogeneousVolumesLiveShadingUtils.ush"
 #include "HeterogeneousVolumesTracingUtils.ush"
@@ -632,94 +633,6 @@ void RayMarchSingleScatteringAdaptive(
 
 #endif // USE_CAMERA_AVSM
 
-struct FBeerShadowMapData
-{
-	float T[2];
-	float Tau[2];
-};
-
-FBeerShadowMapData InitializeBeerShadowMapData(float Transmittance)
-{
-	FBeerShadowMapData Data;
-	Data.T[0] = GetMaxTraceDistance();
-	Data.T[1] = 0.0;
-	Data.Tau[0] = Transmittance;
-	Data.Tau[1] = Transmittance;
-	return Data;
-}
-
-FBeerShadowMapData UnpackBeerShadowMapData(float4 PackedData)
-{
-	FBeerShadowMapData Data;
-	Data.T[0] = PackedData.r;
-	Data.T[1] = PackedData.g;
-	Data.Tau[0] = PackedData.b;
-	Data.Tau[1] = PackedData.a;
-	return Data;
-}
-
-float4 PackBeerShadowMapData(FBeerShadowMapData Data)
-{
-	float4 PackedData;
-	PackedData.r = Data.T[0];
-	PackedData.g = Data.T[1];
-	PackedData.b = Data.Tau[0];
-	PackedData.a = Data.Tau[1];
-	return PackedData;
-}
-
-#define BEER_SHADOW_MAP_COMBINE_METHOD_FIRST 0
-#define BEER_SHADOW_MAP_COMBINE_METHOD_EXPAND 1
-
-FBeerShadowMapData ExpandBeerShadowMapData(FBeerShadowMapData Data0, FBeerShadowMapData Data1)
-{
-	FBeerShadowMapData Result;
-	Result.T[0] = min(Data0.T[0], Data1.T[0]);
-	Result.T[1] = max(Data0.T[1], Data1.T[1]);
-	Result.Tau[0] = Data0.Tau[0];
-	Result.Tau[1] = Data1.Tau[1];
-	return Result;
-}
-
-FBeerShadowMapData FirstBeerShadowMapData(FBeerShadowMapData Data0, FBeerShadowMapData Data1)
-{
-	bool bIsValid0 = Data0.T[1] > Data0.T[0];
-	bool bIsValid1 = Data1.T[1] > Data1.T[0];
-
-	if (bIsValid0 && bIsValid1)
-	{
-		if (Data0.T[0] < Data1.T[0])
-		{
-			return Data0;
-		}
-		else
-		{
-			return Data1;
-		}
-	}
-	else if (bIsValid0)
-	{
-		return Data0;
-	}
-	// else
-	return Data1;
-}
-
-FBeerShadowMapData CombineBeerShadowMapData(FBeerShadowMapData Data0, FBeerShadowMapData Data1, int CombineMethod)
-{
-	FBeerShadowMapData Result;
-
-	if (CombineMethod == BEER_SHADOW_MAP_COMBINE_METHOD_FIRST)
-	{
-		Result = FirstBeerShadowMapData(Data0, Data1);
-	}
-	else // if (CombineMethod == BEER_SHADOW_MAP_COMBINE_METHOD_EXPAND)
-	{
-		Result = ExpandBeerShadowMapData(Data0, Data1);
-	}
-	return Result;
-}
-
 void RenderSingleScatteringWithLiveShading(
 	uint2 DispatchThreadId
 )
@@ -746,7 +659,7 @@ void RenderSingleScatteringWithLiveShading(
 	float PrevTransmittance = RWLightingTexture[PixelCoord].a;
 	float PrevOpacity = Luminance(1.0 - PrevTransmittance);
 
-	FBeerShadowMapData BeerShadowMapData = InitializeBeerShadowMapData(PrevTransmittance);
+	FBeerShadowMapData BeerShadowMapData = InitializeBeerShadowMapData(PrevTransmittance, GetMaxTraceDistance());
 
 	// Extract depth
 	float DeviceZ = SceneDepthTexture.Load(int3(ViewPixelCoord, 0)).r;

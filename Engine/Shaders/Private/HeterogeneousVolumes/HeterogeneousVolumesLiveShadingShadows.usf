@@ -15,6 +15,7 @@
 #include "HeterogeneousVolumesLiveShadingUtils.ush"
 #include "HeterogeneousVolumesTracingUtils.ush"
 #include "HeterogeneousVolumesAdaptiveVolumetricShadowMapUtils.ush"
+#include "HeterogeneousVolumesBeerShadowMapUtils.ush"
 #include "../BlueNoise.ush"
 
 #ifndef THREADGROUP_SIZE_1D
@@ -28,6 +29,13 @@
 #ifndef THREADGROUP_SIZE_3D
 #define THREADGROUP_SIZE_3D 1
 #endif // THREADGROUP_SIZE_3D
+
+#define SHADOW_MAP_TYPE_AVSM 0
+#define SHADOW_MAP_TYPE_BEER 1
+
+#ifndef SHADOW_MAP_TYPE
+#define SHADOW_MAP_TYPE SHADOW_MAP_TYPE_AVSM
+#endif // SHADOW_MAP_TYPE
 
 // Object data
 float4x4 LocalToWorld;
@@ -251,6 +259,12 @@ uint GetLinearIndex(uint Face, uint2 PixelCoord)
 	return LinearIndex;
 }
 
+uint2 GetTexture2DIndex(uint Face, uint2 PixelCoord)
+{
+	int2 Texture2DIndex = uint2(Face * ShadowResolution.x + PixelCoord.x, PixelCoord.y);
+	return Texture2DIndex;
+}
+
 // Cinematic feature options
 bool UseInscatteringVolume()
 {
@@ -403,6 +417,120 @@ void AddOrReplaceSample(FAVSMSampleData Data, int PixelIndex, inout int PrevSamp
 
 int CameraDownsampleFactor;
 
+float3 RayMarchTransmittance(
+	inout FRayMarchingContext RayMarchingContext,
+	int PixelIndex,
+	inout FBeerShadowMapData BeerShadowMapData
+)
+{
+	float3 LocalBoundsMin = LocalBoundsOrigin - LocalBoundsExtent;
+	float3 LocalBoundsMax = LocalBoundsOrigin + LocalBoundsExtent;
+
+	float3 Transmittance = 1;
+	InitializeBeerShadowMapData(1.0, GetMaxTraceDistance());
+
+	uint StepCount = CalcStepCount(RayMarchingContext);
+
+	float3 ExpectedExtinction = 0.0;
+	float3 ExpectedTransmittance = 1.0;
+	int PrevElementIndex = AVSM_NULL_PTR;
+	int ElementIndex = 0;
+
+	float StepSize = RayMarchingContext.StepSize;
+	float JitterSize = StepSize * RayMarchingContext.Jitter;
+
+	float LocalHitT = RayMarchingContext.LocalRayTMin;
+	float WorldHitT = LocalHitT * RayMarchingContext.LocalToWorldScale;
+	float LastWorldHitT = WorldHitT;
+	for (uint StepIndex = 0; StepIndex < StepCount; ++StepIndex)
+	{
+		LocalHitT = min(RayMarchingContext.LocalRayTMin + StepSize * (RayMarchingContext.Jitter + StepIndex), RayMarchingContext.LocalRayTMax);
+		if (StepIndex == StepCount - 1)
+		{
+			float UnjitteredLocalHitT = LocalHitT - JitterSize;
+			StepSize = RayMarchingContext.LocalRayTMax - UnjitteredLocalHitT;
+		}
+
+		WorldHitT = LocalHitT * RayMarchingContext.LocalToWorldScale;
+		float3 LocalPosition = RayMarchingContext.LocalRayOrigin + RayMarchingContext.LocalRayDirection * LocalHitT;
+		float3 WorldPosition = RayMarchingContext.WorldRayOrigin + RayMarchingContext.WorldRayDirection * WorldHitT;
+
+		FVolumeSampleContext SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, RayMarchingContext.MipLevel);
+		float3 Extinction = SampleExtinction(SampleContext);
+		Transmittance *= exp(-Extinction * StepSize);
+
+		if (any(Extinction > 0.0))
+		{
+			LastWorldHitT = WorldHitT;
+			bool bFirstEntry = (ElementIndex == 0);
+
+#if SHADOW_MAP_TYPE == SHADOW_MAP_TYPE_BEER
+			if (bFirstEntry)
+			{
+				BeerShadowMapData.T[0] = WorldHitT;
+				BeerShadowMapData.Tau[0] = Luminance(Transmittance);
+				ElementIndex = 1;
+			}
+#else // SHADOW_MAP_TYPE == SHADOW_MAP_TYPE_AVSM
+			if (bFirstEntry)
+			{
+				FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
+				AddSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
+
+				// Set expected values
+				ExpectedExtinction = Extinction;
+				ExpectedTransmittance = Transmittance;
+			}
+			else
+			{
+				// If extrapolated transmittance is beyond relative error tolerance
+				ExpectedTransmittance *= exp(-ExpectedExtinction * StepSize);
+				float AbsoluteError = length(Transmittance - ExpectedTransmittance);
+				float RelativeError = length((Transmittance - ExpectedTransmittance) / ExpectedTransmittance);
+				if ((AbsoluteError > AbsoluteErrorThreshold) && (RelativeError > RelativeErrorThreshold))
+				{
+					FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
+					AddOrReplaceSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
+
+					// Reset expected values
+					ExpectedExtinction = Extinction;
+					ExpectedTransmittance = Transmittance;
+				}
+			}
+#endif
+		}
+
+		// Early termination
+		float Epsilon = 1.0e-7;
+		if (all(Transmittance < Epsilon))
+		{
+			Transmittance = 0.0;
+			break;
+		}
+	}
+
+#if SHADOW_TYPE == SHADOW_TYPE_AVSM
+	// Stitch up the previous entry
+	if (PrevElementIndex != AVSM_NULL_PTR)
+	{
+		AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + PrevElementIndex], ElementIndex);
+
+	}
+
+	// Last Entry
+	AVSM_SetLinkedListSampleData(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], AVSM_CreateSampleData(LastWorldHitT, Transmittance));
+	AVSM_SetLinkedListPrevPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], PrevElementIndex);
+	AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], AVSM_NULL_PTR);
+#endif
+
+#if SHADOW_MAP_TYPE == SHADOW_MAP_TYPE_BEER
+	BeerShadowMapData.T[1] = LastWorldHitT;
+	BeerShadowMapData.Tau[1] = saturate(Luminance(Transmittance));
+#endif
+
+	return Transmittance;
+}
+
 [numthreads(THREADGROUP_SIZE_2D, THREADGROUP_SIZE_2D, 1)]
 void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 	uint2 GroupThreadId : SV_GroupThreadID,
@@ -466,6 +594,7 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 	float3 LocalBoundsMax = LocalBoundsOrigin + LocalBoundsExtent;
 
 	float3 Transmittance = 1;
+	FBeerShadowMapData BeerShadowMapData = InitializeBeerShadowMapData(1.0, GetMaxTraceDistance());
 
 	// Intersect bounding volume
 	float2 HitT = IntersectAABB(LocalRayOrigin, LocalRayDirection, 0.0, LocalRayLength, LocalBoundsMin, LocalBoundsMax);
@@ -495,94 +624,27 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 			bApplyDirectLighting,
 			bApplyShadowTransmittance
 		);
-
 		RayMarchingContext.RandSequence = RandomSequenceCreate(LinearIndex, View.StateFrameIndex);
-		uint StepCount = CalcStepCount(RayMarchingContext);
 
-		float3 ExpectedExtinction = 0.0;
-		float3 ExpectedTransmittance = 1.0;
-		int PrevElementIndex = AVSM_NULL_PTR;
-		int ElementIndex = 0;
-
-		float StepSize = RayMarchingContext.StepSize;
-		float JitterSize = StepSize * RayMarchingContext.Jitter;
-
-		float LocalHitT = HitT.x;
-		float WorldHitT = LocalHitT * RayMarchingContext.LocalToWorldScale;
-		float LastWorldHitT = WorldHitT;
-		for (uint StepIndex = 0; StepIndex < StepCount; ++StepIndex)
-		{
-			LocalHitT = min(RayMarchingContext.LocalRayTMin + StepSize * (RayMarchingContext.Jitter + StepIndex), RayMarchingContext.LocalRayTMax);
-			if (StepIndex == StepCount - 1)
-			{
-				float UnjitteredLocalHitT = LocalHitT - JitterSize;
-				StepSize = RayMarchingContext.LocalRayTMax - UnjitteredLocalHitT;
-			}
-
-			WorldHitT = LocalHitT * RayMarchingContext.LocalToWorldScale;
-			float3 LocalPosition = RayMarchingContext.LocalRayOrigin + RayMarchingContext.LocalRayDirection * LocalHitT;
-			float3 WorldPosition = RayMarchingContext.WorldRayOrigin + RayMarchingContext.WorldRayDirection * WorldHitT;
-
-			FVolumeSampleContext SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, RayMarchingContext.MipLevel);
-			float3 Extinction = SampleExtinction(SampleContext);
-			Transmittance *= exp(-Extinction * StepSize);
-
-			if (any(Extinction > 0.0))
-			{
-				LastWorldHitT = WorldHitT;
-				bool bFirstEntry = (ElementIndex == 0);
-				if (bFirstEntry)
-				{
-					FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
-					AddSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
-
-					// Set expected values
-					ExpectedExtinction = Extinction;
-					ExpectedTransmittance = Transmittance;
-				}
-				else
-				{
-					// If extrapolated transmittance is beyond relative error tolerance
-					ExpectedTransmittance *= exp(-ExpectedExtinction * StepSize);
-					float AbsoluteError = length(Transmittance - ExpectedTransmittance);
-					float RelativeError = length((Transmittance - ExpectedTransmittance) / ExpectedTransmittance);
-					if ((AbsoluteError > AbsoluteErrorThreshold) && (RelativeError > RelativeErrorThreshold))
-					{
-						FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
-						AddOrReplaceSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
-
-						// Reset expected values
-						ExpectedExtinction = Extinction;
-						ExpectedTransmittance = Transmittance;
-					}
-				}
-			}
-
-			// Early termination
-			float Epsilon = 1.0e-7;
-			if (all(Transmittance < Epsilon))
-			{
-				Transmittance = 0.0;
-				break;
-			}
-		}
-
-		// Stitch up the previous entry
-		if (PrevElementIndex != AVSM_NULL_PTR)
-		{
-			AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + PrevElementIndex], ElementIndex);
-
-		}
-
-		// Last Entry
-		AVSM_SetLinkedListSampleData(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], AVSM_CreateSampleData(LastWorldHitT, Transmittance));
-		AVSM_SetLinkedListPrevPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], PrevElementIndex);
-		AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], AVSM_NULL_PTR);
+		Transmittance = RayMarchTransmittance(RayMarchingContext, PixelIndex, BeerShadowMapData);
 	}
+#if SHADOW_MAP_TYPE == SHADOW_MAP_TYPE_AVSM
 	else
+#endif
 	{
 		AVSM_SetLinkedListSampleData(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_CreateSampleData(0.0, Transmittance));
 		AVSM_SetLinkedListPrevPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_NULL_PTR);
 		AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex], AVSM_NULL_PTR);
 	}
+
+#if SHADOW_MAP_TYPE == SHADOW_MAP_TYPE_BEER
+	uint2 BeerShadowMapCoord = GetTexture2DIndex(Face, PixelCoord);
+	RWBeerShadowMapTexture[BeerShadowMapCoord] = PackBeerShadowMapData(
+		CombineBeerShadowMapData(
+			UnpackBeerShadowMapData(RWBeerShadowMapTexture[BeerShadowMapCoord]),
+			BeerShadowMapData,
+			BEER_SHADOW_MAP_COMBINE_METHOD_EXPAND)
+		// BEER_SHADOW_MAP_COMBINE_METHOD_FIRST)
+	);
+#endif
 }
