@@ -177,7 +177,7 @@ void SBackgroundBlur::ComputeEffectiveKernelSize(float Strength, int32& OutKerne
 	// Downsample if needed
 	if (bDownsampleForBlur && OutKernelSize > 9)
 	{
-		OutDownsampleAmount = OutKernelSize >= 64 ? 4 : 2;
+		OutDownsampleAmount = OutKernelSize >= 64 ? OutKernelSize >= 96 ? 4 : 3 : 2;
 		OutKernelSize /= OutDownsampleAmount;
 	}
 
