@@ -810,8 +810,8 @@ namespace Chaos
 				X[2] * Y[2]);
 		}
 
-		static const PMatrix<FRealDouble, 3, 3> Zero;
-		static const PMatrix<FRealDouble, 3, 3> Identity;
+		static CHAOSCORE_API const PMatrix<FRealDouble, 3, 3> Zero;
+		static CHAOSCORE_API const PMatrix<FRealDouble, 3, 3> Identity;
 	};
 
 	template<>
@@ -1252,8 +1252,8 @@ namespace Chaos
 		}
 
 
-		static const PMatrix<FRealSingle, 3, 3> Zero;
-		static const PMatrix<FRealSingle, 3, 3> Identity;
+		static CHAOSCORE_API const PMatrix<FRealSingle, 3, 3> Zero;
+		static CHAOSCORE_API const PMatrix<FRealSingle, 3, 3> Identity;
 	};
 
 	typedef PMatrix<double, 3, 3> PMatrix33d;
