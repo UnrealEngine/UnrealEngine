@@ -7,7 +7,6 @@ import tempfile
 import json
 import os
 from peafour import P4
-import urllib.request
 import string
 import fzf
 
@@ -119,16 +118,21 @@ If you find multiple builds that match you will be given the option to pick one,
                 yield item.name + "/"
 
     def convert_platform(self, platform):
-        wasServer = False
+        was_server = False
         if platform.endswith("-server"):
             platform = platform[0:-7]
-            wasServer = True
+            was_server = True
+
+        # non-windows platforms do not load the windows platform but we still need to translate the platform name
+        # as such we hardcode the conversion for this platform
+        if platform == "win64":
+            platform = "windows"
 
         try:
-            convertedPlatform = self.get_platform(platform).get_config_name()
-            if wasServer:
-                return convertedPlatform + "-server"
-            return convertedPlatform
+            converted_platform = self.get_platform(platform).get_config_name()
+            if was_server:
+                return converted_platform + "-server"
+            return converted_platform
         except ValueError:
             # unknown platform, just assume the name it valid
             return platform
@@ -191,7 +195,7 @@ If you find multiple builds that match you will be given the option to pick one,
                 query[k] = {"$eq": v}
 
         if search_changelist:
-            query["commit"] = {"$lte": search_changelist}
+            query["commit"] = {"$lte": int(search_changelist)}
 
         if build_id:
             query["buildId"] = {"$eq": str(build_id)}
@@ -244,7 +248,13 @@ If you find multiple builds that match you will be given the option to pick one,
         with open(result_file_path, "r") as result_fd:
             results = json.load(result_fd)["results"]
 
-        return [{"name" : r["metadata"]["name"], "bucket": r["bucketId"], "platforms": {r["metadata"]["platform"]: r["buildId"]}, "buildgroup" : r["metadata"].get("buildgroup", ""), "commit": r["metadata"].get("commit", "")} for r in results]
+        return [{
+            "name" : r["metadata"]["name"],
+            "bucket": r["bucketId"],
+            "platforms": {r["metadata"].get("cookPlatform", r["metadata"]["platform"]): r["buildId"]}, # use cook platform over platform if present as that field follows UE conventions for how the platform is called
+            "buildgroup" : r["metadata"].get("buildgroup", ""),
+            "commit": r["metadata"].get("commit", "")
+        } for r in results]
 
     def _show_select_build_prompt(self, branch_cl, builds):
         closest_cl = 1 << 30
