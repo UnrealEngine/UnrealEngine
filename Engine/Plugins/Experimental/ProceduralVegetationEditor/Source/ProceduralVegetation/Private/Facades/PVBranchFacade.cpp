@@ -18,6 +18,8 @@ namespace PV::Facades
 		, BranchSimulationGroupIndex(InCollection, AttributeNames::BranchSimulationGroupIndex, GroupNames::BranchGroup)
 		, TrunkMaterialPathAttribute(InCollection, AttributeNames::TrunkMaterialPath, GroupNames::DetailsGroup)
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
+		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
+		, PlantNumbers(InCollection, AttributeNames::PlantNumber, GroupNames::BranchGroup)
 	{
 	}
 
@@ -34,13 +36,21 @@ namespace PV::Facades
 		, BranchSimulationGroupIndex(InCollection, AttributeNames::BranchSimulationGroupIndex, GroupNames::BranchGroup)
 		, TrunkMaterialPathAttribute(InCollection, AttributeNames::TrunkMaterialPath, GroupNames::DetailsGroup)
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
+		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
+		, PlantNumbers(InCollection, AttributeNames::PlantNumber, GroupNames::BranchGroup)
 	{
 	}
 
 	bool FBranchFacade::IsValid() const
 	{
-		return Parents.IsValid() && Children.IsValid() && BranchPoints.IsValid() && BranchNumbers.IsValid() && BranchSourceBudNumber.IsValid() &&
-			BranchHierarchyNumber.IsValid();
+		return Parents.IsValid()
+			&& Children.IsValid()
+			&& BranchPoints.IsValid()
+			&& BranchNumbers.IsValid()
+			&& BranchSourceBudNumber.IsValid()
+			&& BranchHierarchyNumber.IsValid()
+			&& BranchParentNumbers.IsValid()
+			&& PlantNumbers.IsValid();
 	}
 
 	int32 FBranchFacade::GetElementCount() const
@@ -95,6 +105,26 @@ namespace PV::Facades
 
 		static const TArray<int32> EmptyParents;
 		return EmptyParents;
+	}
+
+	int32 FBranchFacade::GetParentIndex(const int32 BranchIndex) const
+	{
+		if (BranchParentNumbers.IsValid() && BranchParentNumbers.IsValidIndex(BranchIndex))
+		{
+			return BranchNumbers.Get().Find(BranchParentNumbers[BranchIndex]);
+		}
+
+		return INDEX_NONE;
+	}
+
+	int32 FBranchFacade::GetParentBranchNumber(const int32 BranchIndex) const
+	{
+		if (BranchParentNumbers.IsValid() && BranchParentNumbers.IsValidIndex(BranchIndex))
+		{
+			return BranchParentNumbers[BranchIndex];
+		}
+
+		return INDEX_NONE;
 	}
 
 	void FBranchFacade::SetParents(const int32 Index, const TArray<int32>& InParents)
@@ -294,6 +324,8 @@ namespace PV::Facades
 			BranchSourceBudNumber.ModifyAt(ToIndex, BranchSourceBudNumber[FromIndex]);
 			BranchFoliageIDs.ModifyAt(ToIndex, BranchFoliageIDs[FromIndex]);
 			BranchHierarchyNumber.ModifyAt(ToIndex, BranchHierarchyNumber[FromIndex]);
+			BranchParentNumbers.ModifyAt(ToIndex, BranchParentNumbers[FromIndex]);
+			PlantNumbers.ModifyAt(ToIndex, PlantNumbers[FromIndex]);
 			if (BranchUVMaterial.IsValid())
 			{
 				BranchUVMaterial.ModifyAt(ToIndex, BranchUVMaterial[FromIndex]);
