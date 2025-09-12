@@ -20,7 +20,8 @@ public class ScreenShotComparisonTools : ModuleRules
 				"ImageWrapper",
 				"Json",
 				"JsonUtilities",
-				"DesktopPlatform"
+				"DesktopPlatform",
+				"RenderCore"
 			}
 		);
 

@@ -737,6 +737,9 @@ struct FAutomationScreenshotData
 	FString FeatureLevel;
 	bool bIsStereo;
 
+	// Track if ScreenShotData was created with Substrate enabled or not
+	bool bIsSubstrate;
+
 	// Hardware Details
 	FString Vendor;
 	FString AdapterName;
@@ -779,6 +782,7 @@ struct FAutomationScreenshotData
 		, Width(0)
 		, Height(0)
 		, bIsStereo(false)
+		, bIsSubstrate(false)
 		, ResolutionQuality(1.0f)
 		, ViewDistanceQuality(0)
 		, AntiAliasingQuality(0)
