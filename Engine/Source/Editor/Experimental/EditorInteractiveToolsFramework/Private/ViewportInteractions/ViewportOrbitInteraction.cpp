@@ -32,11 +32,6 @@ void UViewportOrbitInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 1"));
 
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
-	{
-		EditorViewportClient->ToggleOrbitCamera(true);
-	}
-
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->SetIsMouseLooking(true);
@@ -48,11 +43,6 @@ void UViewportOrbitInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
 void UViewportOrbitInteraction::OnClickRelease(const FInputDeviceRay& InReleasePos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 0"));
-
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
-	{
-		EditorViewportClient->ToggleOrbitCamera(false);
-	}
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
