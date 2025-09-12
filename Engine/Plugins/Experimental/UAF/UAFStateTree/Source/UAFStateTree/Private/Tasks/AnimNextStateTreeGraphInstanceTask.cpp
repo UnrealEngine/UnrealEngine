@@ -139,30 +139,6 @@ void FAnimNextStateTreeGraphInstanceTask::ExitState(FStateTreeExecutionContext& 
 }
 
 #if WITH_EDITOR
-void FAnimNextStateTreeGraphInstanceTask::PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
-{
-	const FProperty* Property = PropertyChangedEvent.Property;
-	if(Property == nullptr)
-	{
-		return;
-	}
-
-	if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextGraphInstanceTaskInstanceData, Asset))
-	{
-		// Repopulate payload property bag if the selected asset changes
-		FAnimNextGraphInstanceTaskInstanceData& InstanceData = InstanceDataView.GetMutable<FAnimNextGraphInstanceTaskInstanceData>();
-
-		if (InstanceData.Asset == nullptr || InstanceData.Asset.IsA<UAnimNextAnimationGraph>())
-		{
-			InstanceData.Parameters.Reset();
-		}
-		else
-		{
-			// TODO: Copy over matching values before overwrite to avoid losing user edits to matching trait data
-			InstanceData.Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(InstanceData.Asset);
-		}
-	}
-}
 
 void FAnimNextStateTreeGraphInstanceTask::GetObjectReferences(TArray<const UObject*>& OutReferencedObjects, FStateTreeDataView InstanceDataView) const
 {
