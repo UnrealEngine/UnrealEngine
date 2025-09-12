@@ -41,6 +41,11 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub"
 
+static TAutoConsoleVariable<bool> CVarLiveLinkHubEnableTriggeredTick(
+	TEXT("LiveLinkHub.EnableTriggeredTick"), false,
+	TEXT("Whether to allow LiveLinkHub's LiveLink client to tick whenever it receives new data. (Experimental)"),
+	ECVF_RenderThreadSafe);
+
 namespace LiveLinkHubInternalUtils
 {
 	/** Is this a standalone distributed build on the EGS? */
@@ -185,6 +190,11 @@ void FLiveLinkHub::InitializePostEngineInit()
 	LiveLinkHubClient->OnStaticDataReceived_AnyThread().AddSP(this, &FLiveLinkHub::OnStaticDataReceived_AnyThread);
 	LiveLinkHubClient->OnFrameDataReceived_AnyThread().AddSP(this, &FLiveLinkHub::OnFrameDataReceived_AnyThread);
 	LiveLinkHubClient->OnSubjectMarkedPendingKill_AnyThread().AddSP(this, &FLiveLinkHub::OnSubjectMarkedPendingKill_AnyThread);
+
+	FDelegateHandle Handle1;
+	FDelegateHandle Handle2;
+	FLiveLinkSubjectKey GlobalKey = FLiveLinkSubjectKey{ FGuid(), FLiveLinkSubjectName{ UE::LiveLink::Private::ALL_SUBJECTS_DELEGATE_TOKEN }};
+	LiveLinkHubClient->RegisterForFrameDataReceived(GlobalKey, FOnLiveLinkSubjectStaticDataReceived::FDelegate(), FOnLiveLinkSubjectFrameDataReceived::FDelegate::CreateSP(this, &FLiveLinkHub::OnLiveLinkFrameDataReceived), Handle1, Handle2);
 
 	RegisterLiveLinkHubSettings();
 
@@ -423,6 +433,15 @@ void FLiveLinkHub::OnStaticDataReceived_AnyThread(const FLiveLinkSubjectKey& InS
 		RecordingController->RecordStaticData(InSubjectKey, InRole, InStaticDataStruct);
 	}
 }
+
+void FLiveLinkHub::OnLiveLinkFrameDataReceived(const FLiveLinkFrameDataStruct&) const
+{
+	if (CVarLiveLinkHubEnableTriggeredTick.GetValueOnAnyThread())
+	{
+		OnFrameReceivedDelegate.Execute();
+	}
+}
+
 
 void FLiveLinkHub::OnFrameDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, const FLiveLinkFrameDataStruct& InFrameDataStruct) const
 {
