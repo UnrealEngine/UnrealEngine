@@ -1741,6 +1741,9 @@ void AddPostProcessingPasses(
 		{
 			PassInputs.LensDistortionLUT = View.LensDistortionLUT;
 		}
+		PassInputs.OccludedDitheringPatternSize = View.CompositePrimitiveParams.OccludedDitheringPatternSize;
+		PassInputs.OccludedDithering = View.CompositePrimitiveParams.OccludedDithering;
+		PassInputs.OccludedBrightness = View.CompositePrimitiveParams.OccludedBrightness;
 		SceneColor = AddEditorPrimitivePass(GraphBuilder, View, PassInputs, InstanceCullingManager);
 	}
 #endif //WITH_EDITOR

@@ -226,6 +226,7 @@ static void ComposeDebugPrimitives(
 	PassParameters->bCompositeAnyNonNullDepth = bCompositeAnyNonNullDepth;
 	PassParameters->DepthTextureJitter = SceneDepthJitter;
 	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
+	PassParameters->OccludedDitheringPatternSize = Inputs.OccludedDitheringPatternSize; // Initialize, but this won't have any visual effect (dithering is disabled below)
 	PassParameters->OccludedDithering = 0.0f;
 	PassParameters->OccludedBrightness = 1.0f;
 

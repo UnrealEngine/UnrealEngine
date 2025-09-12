@@ -77,6 +77,15 @@ struct FCompositePrimitiveInputs
 	// [Optional] Lens distortion applied on the scene color.
 	FLensDistortionLUT LensDistortionLUT;
 
+	// [Optional] Size (in pixels) of the dithering pattern applied to occluded primitives.
+	float OccludedDitheringPatternSize = 2.0f;
+
+	// [Optional] The strength of the dithering applied to occluded primitives.
+	float OccludedDithering = 0.8f;
+
+	// [Optional] The brightness of occluded primitives.
+	float OccludedBrightness = 0.7f;
+
 	bool bUseMetalMSAAHDRDecode = false;
 };
 
@@ -136,6 +145,7 @@ public:
 		SHADER_PARAMETER(uint32, bCompositeAnyNonNullDepth)
 		SHADER_PARAMETER(FVector2f, DepthTextureJitter)
 		SHADER_PARAMETER(uint32, bProcessAlpha)
+		SHADER_PARAMETER(float, OccludedDitheringPatternSize)
 		SHADER_PARAMETER(float, OccludedDithering)
 		SHADER_PARAMETER(float, OccludedBrightness)
 		RENDER_TARGET_BINDING_SLOTS()

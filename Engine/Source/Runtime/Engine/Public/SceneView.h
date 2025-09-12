@@ -1761,6 +1761,16 @@ public:
 	/** True if any components are selected in isolation (independent of actor selection) */
 	bool bHasSelectedComponents;
 
+	struct FPostProcessCompositePrimitiveParams
+	{
+		/** Size (in pixels) of the dithering pattern applied to occluded primitives. */
+		float OccludedDitheringPatternSize = 2.0f;
+		/** The strength of the dithering applied to occluded primitives. */
+		float OccludedDithering = 0.8f;
+		/** The brightness of occluded primitives. */
+		float OccludedBrightness = 0.7f;
+	} CompositePrimitiveParams;
+
 	/** In editor, this is used to feed rendering info back to the viewport. May be null. */
 	TSharedPtr<UE::RenderViewportFeedback::FCollector> ViewportFeedback;
 #endif
