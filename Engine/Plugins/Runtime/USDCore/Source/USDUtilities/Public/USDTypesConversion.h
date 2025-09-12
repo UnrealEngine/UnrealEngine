@@ -178,6 +178,9 @@ namespace UsdUtils
 	USDUTILITIES_API FTransform ConvertTransformToUsdSpace(const FUsdStageInfo& StageInfo, const FTransform& TransformInUESpace);
 	USDUTILITIES_API FTransform ConvertTransformToUESpace(const FUsdStageInfo& StageInfo, const FTransform& TransformInUsdSpace);
 
+	/** Produces a transform that can be applied to a point from USD space to convert it into UE space */
+	USDUTILITIES_API FTransform GetUsdToUESpaceTransform(const FUsdStageInfo& StageInfo);
+
 	FTransform ConvertAxes(const bool bZUp, const FTransform Transform);
 }
 #endif	  // #if USE_USD_SDK
