@@ -21,7 +21,7 @@ namespace UE::Audio::Insights
 	{
 		if (TickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			FTSTicker::RemoveTicker(TickerHandle);
 		}
 	}
 

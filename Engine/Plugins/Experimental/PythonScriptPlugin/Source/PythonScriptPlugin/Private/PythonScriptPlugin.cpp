@@ -1391,11 +1391,11 @@ void FPythonScriptPlugin::ShutdownPython()
 
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
-	FTSTicker::GetCoreTicker().RemoveTicker(TickOnceHandle);
+	FTSTicker::RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickOnceHandle);
 	if (ModuleDelayedHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ModuleDelayedHandle);
+		FTSTicker::RemoveTicker(ModuleDelayedHandle);
 	}
 
 	FPyWrapperTypeRegistry::Get().OnModuleDirtied().RemoveAll(this);
@@ -1460,7 +1460,7 @@ void FPythonScriptPlugin::RequestStubCodeGeneration()
 	// If there is an existing pending notification, remove it so that it can be reset
 	if (ModuleDelayedHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ModuleDelayedHandle);
+		FTSTicker::RemoveTicker(ModuleDelayedHandle);
 		ModuleDelayedHandle.Reset();
 	}
 

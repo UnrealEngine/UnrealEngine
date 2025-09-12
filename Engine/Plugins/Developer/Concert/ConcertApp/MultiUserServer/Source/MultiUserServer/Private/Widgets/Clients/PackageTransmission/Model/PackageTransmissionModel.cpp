@@ -38,7 +38,7 @@ namespace UE::MultiUserServer
 		ConcertPackageEvents::OnRemoteFinishSendPackage().RemoveAll(this);
 		ConcertPackageEvents::OnRejectRemoteSendPackage().RemoveAll(this);
 		
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		FTSTicker::RemoveTicker(TickHandle);
 	}
 
 	void FPackageTransmissionModel::OnLocalBeginSendPackage(const ConcertSyncCore::ConcertPackageEvents::FConcertBeginSendPackageParams& Args)

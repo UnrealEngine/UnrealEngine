@@ -35,7 +35,7 @@ FMessageRpcServer::FMessageRpcServer(FMessageEndpointBuilder&& InEndpointBuilder
 
 FMessageRpcServer::~FMessageRpcServer()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 }
 
 

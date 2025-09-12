@@ -118,7 +118,7 @@ bool FPerformanceMonitorModule::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputD
 		{
 			if (bRecording)
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(TickHandler);
+				FTSTicker::RemoveTicker(TickHandler);
 				StopRecordingPerformanceTimers();
 			}
 			else

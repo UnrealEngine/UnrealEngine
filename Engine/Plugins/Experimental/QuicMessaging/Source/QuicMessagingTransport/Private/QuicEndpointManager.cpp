@@ -81,7 +81,7 @@ FQuicEndpointManager::~FQuicEndpointManager()
 
 	if (DiscoveryTimeoutTickHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(DiscoveryTimeoutTickHandle);
+		FTSTicker::RemoveTicker(DiscoveryTimeoutTickHandle);
 	}
 	
 	if (MsQuic)

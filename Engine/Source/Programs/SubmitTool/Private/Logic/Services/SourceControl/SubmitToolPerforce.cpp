@@ -164,7 +164,7 @@ FSubmitToolPerforce::~FSubmitToolPerforce()
 		SCCProvider->Close();
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 }
 
 const TUniquePtr<ISourceControlProvider>& FSubmitToolPerforce::GetProvider() const

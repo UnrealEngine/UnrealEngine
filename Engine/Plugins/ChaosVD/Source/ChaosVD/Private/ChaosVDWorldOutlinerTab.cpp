@@ -151,7 +151,7 @@ TSharedRef<SDockTab> FChaosVDWorldOutlinerTab::HandleTabSpawnRequest(const FSpaw
 
 void FChaosVDWorldOutlinerTab::HandleTabClosed(TSharedRef<SDockTab> InTabClosed)
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(DeferredOutlinerUpdateHandle);
+	FTSTicker::RemoveTicker(DeferredOutlinerUpdateHandle);
 	DeferredOutlinerUpdateHandle = FTSTicker::FDelegateHandle();
 
 	FChaosVDTabSpawnerBase::HandleTabClosed(InTabClosed);

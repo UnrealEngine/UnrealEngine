@@ -93,7 +93,7 @@ STraceStoreWindow::~STraceStoreWindow()
 {
 	if (OnTickHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+		FTSTicker::RemoveTicker(OnTickHandle);
 	}
 
 #if WITH_EDITOR

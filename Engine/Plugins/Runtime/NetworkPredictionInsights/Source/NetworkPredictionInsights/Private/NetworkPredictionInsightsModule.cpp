@@ -138,7 +138,7 @@ void FNetworkPredictionInsightsModule::ShutdownModule()
 		FCoreDelegates::OnFEngineLoopInitComplete.Remove(StoreServiceHandle);
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &NetworkPredictionTraceModule);
 }

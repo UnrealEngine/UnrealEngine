@@ -134,7 +134,7 @@ FRewindDebugger::~FRewindDebugger()
 	FEditorDelegates::SingleStepPIE.Remove(SingleStepPIEHandle);
 	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 
 	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
 	{

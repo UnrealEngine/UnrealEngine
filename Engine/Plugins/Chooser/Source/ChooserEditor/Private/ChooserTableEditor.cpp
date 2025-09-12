@@ -200,7 +200,7 @@ const FName FChooserTableEditor::ChooserEditorAppIdentifier( TEXT( "ChooserEdito
 
 FChooserTableEditor::~FChooserTableEditor()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+	FTSTicker::RemoveTicker(TickDelegateHandle);
 	
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);

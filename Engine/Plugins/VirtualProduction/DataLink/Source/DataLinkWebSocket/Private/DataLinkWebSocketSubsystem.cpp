@@ -87,7 +87,7 @@ void UDataLinkWebSocketSubsystem::CleanupInvalidWebSockets()
 
 	// Removing CleanupHandle Ticker while still executing this ticker delegate is by-design valid.
 	// see TickerTests.cpp:112 "a delegate removal from inside the delegate execution (used to be a deadlock)"
-	FTSTicker::GetCoreTicker().RemoveTicker(CleanupHandle);
+	FTSTicker::RemoveTicker(CleanupHandle);
 	CleanupHandle.Reset();
 
 	InvalidWebSockets.Reset();

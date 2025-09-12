@@ -1348,7 +1348,7 @@ void FFrontendFilter_InUseByLoadedLevels::UnregisterDelayedRefresh()
 {
 	if (DelayedRefreshHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(DelayedRefreshHandle);
+		FTSTicker::RemoveTicker(DelayedRefreshHandle);
 		DelayedRefreshHandle.Reset();
 	}
 }

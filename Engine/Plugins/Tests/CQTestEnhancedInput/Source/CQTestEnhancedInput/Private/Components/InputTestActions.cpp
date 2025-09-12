@@ -99,7 +99,7 @@ void FInputTestActions::PerformAction(TFunction<void(const APawn* Pawn)> Action,
 
 void FInputTestActions::Reset()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 	TickHandle.Reset();
 }
 

@@ -55,7 +55,7 @@ FPropertyPermissionList::FPropertyPermissionList()
 
 FPropertyPermissionList::~FPropertyPermissionList()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 	if (GEditor)
 	{
 		GEditor->OnBlueprintCompiled().RemoveAll(this);

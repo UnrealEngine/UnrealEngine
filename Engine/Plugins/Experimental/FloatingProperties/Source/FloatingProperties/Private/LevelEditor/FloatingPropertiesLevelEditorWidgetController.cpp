@@ -27,7 +27,7 @@ FFloatingPropertiesLevelEditorWidgetController::~FFloatingPropertiesLevelEditorW
 
 	if (NextTickTimer.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(NextTickTimer);
+		FTSTicker::RemoveTicker(NextTickTimer);
 		NextTickTimer.Reset();
 	}	
 }

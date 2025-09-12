@@ -219,5 +219,5 @@ void FMessageSanitizerTencent::HandleMessageArraySanitized(bool bSuccess,
 FMessageSanitizerTencent::~FMessageSanitizerTencent()
 {
 	ProcessList.Empty();
-	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+	FTSTicker::RemoveTicker(TickDelegateHandle);
 }

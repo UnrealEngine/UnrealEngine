@@ -205,7 +205,7 @@ FAssetSearchManager::~FAssetSearchManager()
 	FCoreUObjectDelegates::OnAssetLoaded.RemoveAll(this);
 	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.RemoveAll(this);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 }
 
 void FAssetSearchManager::Start()

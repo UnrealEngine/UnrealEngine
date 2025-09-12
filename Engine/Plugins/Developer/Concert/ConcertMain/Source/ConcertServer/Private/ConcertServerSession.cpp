@@ -76,7 +76,7 @@ void FConcertServerSession::Shutdown()
 		ServerSessionEndpoint->UnregisterRequestHandler<FConcertSession_CustomRequest>();
 
 		// Unregister the session tick
-		FTSTicker::GetCoreTicker().RemoveTicker(SessionTick);
+		FTSTicker::RemoveTicker(SessionTick);
 		SessionTick.Reset();
 
 		CommonShutdown();

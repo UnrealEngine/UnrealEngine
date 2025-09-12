@@ -196,7 +196,7 @@ void UCEClonerComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(ClonerTickerHandle);
+	FTSTicker::RemoveTicker(ClonerTickerHandle);
 	ClonerTickerHandle.Reset();
 }
 
@@ -554,7 +554,7 @@ void UCEClonerComponent::RegisterTicker()
 	}
 
 	// Register custom ticker to avoid using component tick and niagara solo mode
-	FTSTicker::GetCoreTicker().RemoveTicker(ClonerTickerHandle);
+	FTSTicker::RemoveTicker(ClonerTickerHandle);
 	ClonerTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UCEClonerComponent::TickCloner));
 }
 

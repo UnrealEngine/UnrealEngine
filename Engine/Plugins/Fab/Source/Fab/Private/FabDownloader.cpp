@@ -70,7 +70,7 @@ void FFabDownloadRequest::ShutdownBpsModule()
 {
 	if (BpsTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(BpsTickerHandle);
+		FTSTicker::RemoveTicker(BpsTickerHandle);
 	}
 	if (BuildPatchServices.IsValid())
 	{
@@ -234,7 +234,7 @@ void FFabDownloadRequest::OnManifestDownloaded(const FString& BaseURL)
 			DownloadStats.bIsSuccess          = true;
 			if (BpsProgressTickerHandle.IsValid())
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(BpsProgressTickerHandle);
+				FTSTicker::RemoveTicker(BpsProgressTickerHandle);
 			}
 			OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
 		}

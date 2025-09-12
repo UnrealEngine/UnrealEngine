@@ -779,7 +779,7 @@ FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Tok
 	Lock.Unlock();
 	if (ExpiredRefreshAccessTokenHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(MoveTemp(ExpiredRefreshAccessTokenHandle));
+		FTSTicker::RemoveTicker(MoveTemp(ExpiredRefreshAccessTokenHandle));
 	}
 }
 
