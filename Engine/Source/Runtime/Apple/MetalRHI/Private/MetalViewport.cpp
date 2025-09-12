@@ -741,12 +741,13 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 	TRefCountPtr<FMetalSurface> MyLastCompleteFrame = GetMetalSurfaceFromRHITexture(VisionOSParams.Texture);
 	TRefCountPtr<FMetalSurface> MyLastCompleteDepth = GetMetalSurfaceFromRHITexture(VisionOSParams.Depth);
 	{
-		MTL::Texture* DrawableTextureParam = nullptr;
-		MTL::Texture* DrawableDepthTextureParam = nullptr;
-		GetDrawableImmersiveTextures(EMetalViewportAccessDisplayLink, VisionOSParams.SwiftDrawable, DrawableTextureParam, DrawableDepthTextureParam);
-		MTLTexturePtr DrawableTexture = NS::RetainPtr(DrawableTextureParam);
-		MTLTexturePtr DrawableDepthTexture = NS::RetainPtr(DrawableDepthTextureParam);
+		if (VisionOSParams.SwiftDrawable)
 		{
+			MTL::Texture* DrawableTextureParam = nullptr;
+			MTL::Texture* DrawableDepthTextureParam = nullptr;
+			GetDrawableImmersiveTextures(EMetalViewportAccessDisplayLink, VisionOSParams.SwiftDrawable, DrawableTextureParam, DrawableDepthTextureParam);
+			MTLTexturePtr DrawableTexture = NS::RetainPtr(DrawableTextureParam);
+			MTLTexturePtr DrawableDepthTexture = NS::RetainPtr(DrawableDepthTextureParam);
 			if (DrawableTexture)
 			{
 				// TODO Currently we are using intermediate back buffer to connect the OXRVisionOS Swapchain to the drawable.
@@ -765,7 +766,7 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 						
 						Context.CopyFromTextureToTexture(Src.get(), 0, 0, MTL::Origin(0, 0, 0), MTL::Size(Width, Height, 1), Dst.get(), 0, 0, MTL::Origin(0, 0, 0));
 					}
-
+					
 					{
 						TRefCountPtr<FMetalSurface> Texture = MyLastCompleteDepth;
 						check(IsValidRef(Texture));
@@ -778,54 +779,58 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 						Context.CopyFromTextureToTexture(Src.get(), 0, 0, MTL::Origin(0, 0, 0), MTL::Size(Width, Height, 1), Dst.get(), 0, 0, MTL::Origin(0, 0, 0));
 					}
 				}
-				
-				// We need to make sure that any outstanding encoders have been completed before
-				// We add our completion handler and encode_present.
-				Context.EndCommandBuffer();
-				Context.StartCommandBuffer();
-
-				// We need to attach the completion handler and the present signal to the final
-				// command buffer
-				FMetalCommandBuffer* FinalCommandBuffer = Context.GetCurrentCommandBuffer();;
-				
-#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-				FMetalProfiler* Profiler = FMetalProfiler::GetProfiler();
-				FMetalCommandBufferStats* Stats = Profiler->AllocateCommandBuffer(FinalCommandBuffer->GetMTLCmdBuffer(), 0);
-#endif
-				
-				{
-					dispatch_semaphore_t& FrameSemaphore = Device.GetFrameSemaphore();
-					dispatch_retain(FrameSemaphore);
-					MTL::HandlerFunction CommandBufferHandler = [FrameSemaphore](MTL::CommandBuffer* cmd_buf)
-					{
-						dispatch_semaphore_signal(FrameSemaphore);
-						dispatch_release(FrameSemaphore);
-						
-#if RHI_NEW_GPU_PROFILER == 0
-						FMetalCommandBufferTimer::RecordPresent(cmd_buf);
-#endif
-					};
-					FinalCommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
-				}
-				
-				cp_drawable_encode_present(VisionOSParams.SwiftDrawable, (__bridge id<MTLCommandBuffer>)FinalCommandBuffer->GetMTLCmdBuffer());
-				cp_frame_t CompositorServicesFrame = VisionOSParams.SwiftFrame;
-
-				METAL_GPUPROFILE(Stats->End(FinalCommandBuffer->GetMTLCmdBuffer()));			
-				
-				TArray<FMetalPayload*> Payloads;
-				Context.Finalize(Payloads);
-
-				FMetalDynamicRHI::Get().SubmitPayloads(MoveTemp(Payloads));
-				
-				Context.ResetContext();
-				
-				cp_frame_end_submission(CompositorServicesFrame);
-				
-				// Wait for the frame semaphore
-				dispatch_semaphore_wait(Device.GetFrameSemaphore(), DISPATCH_TIME_FOREVER);
 			}
+			
+			// We need to make sure that any outstanding encoders have been completed before
+			// We add our completion handler and encode_present.
+			Context.EndCommandBuffer();
+			Context.StartCommandBuffer();
+			
+			// We need to attach the completion handler and the present signal to the final
+			// command buffer
+			FMetalCommandBuffer* FinalCommandBuffer = Context.GetCurrentCommandBuffer();
+			cp_drawable_encode_present(VisionOSParams.SwiftDrawable, (__bridge id<MTLCommandBuffer>)FinalCommandBuffer->GetMTLCmdBuffer());
 		}
+				
+		FMetalCommandBuffer* FinalCommandBuffer = Context.GetCurrentCommandBuffer();;
+
+#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
+		FMetalProfiler* Profiler = FMetalProfiler::GetProfiler();
+		FMetalCommandBufferStats* Stats = Profiler->AllocateCommandBuffer(FinalCommandBuffer->GetMTLCmdBuffer(), 0);
+#endif
+		
+		{
+			dispatch_semaphore_t& FrameSemaphore = Device.GetFrameSemaphore();
+			dispatch_retain(FrameSemaphore);
+			MTL::HandlerFunction CommandBufferHandler = [FrameSemaphore](MTL::CommandBuffer* cmd_buf)
+			{
+				dispatch_semaphore_signal(FrameSemaphore);
+				dispatch_release(FrameSemaphore);
+				
+#if RHI_NEW_GPU_PROFILER == 0
+				FMetalCommandBufferTimer::RecordPresent(cmd_buf);
+#endif
+			};
+			FinalCommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
+		}
+		
+		METAL_GPUPROFILE(Stats->End(FinalCommandBuffer->GetMTLCmdBuffer()));			
+		
+		TArray<FMetalPayload*> Payloads;
+		Context.Finalize(Payloads);
+
+
+		FMetalDynamicRHI::Get().SubmitPayloads(MoveTemp(Payloads));
+		
+		Context.ResetContext();
+		
+		if (VisionOSParams.SwiftDrawable)
+		{
+			cp_frame_end_submission(VisionOSParams.SwiftFrame);
+		}
+		
+		// Wait for the frame semaphore
+		dispatch_semaphore_wait(Device.GetFrameSemaphore(), DISPATCH_TIME_FOREVER);
 	}
 	
 #if RHI_NEW_GPU_PROFILER == 0
