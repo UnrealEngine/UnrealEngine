@@ -93,7 +93,7 @@ namespace EpicGames.Slack
 		/// </summary>
 		/// <param name="httpClient">Http client for connecting to slack. Should have the necessary authorization headers.</param>
 		/// <param name="logger">Logger interface</param>
-		private SlackClient(HttpClient httpClient, ILogger logger)
+		public SlackClient(HttpClient httpClient, ILogger logger)
 		{
 			_httpClient = httpClient;
 			_serializerOptions = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
