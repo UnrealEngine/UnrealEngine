@@ -701,8 +701,8 @@ void FGLTFDelayedLandscapeTask::Process()
 	TArray<uint8> VisibilityData;
 	VisibilityData.SetNumZeroed(VertexCount);
 
-	int OffsetX = Landscape->LandscapeSectionOffset.X;
-	int OffsetY = Landscape->LandscapeSectionOffset.Y;
+	int OffsetX = Landscape->GetSectionBase().X;
+	int OffsetY = Landscape->GetSectionBase().Y;
 	
 	FGLTFLandscapeComponentDataInterface CDI(LandscapeComponent, ExportLOD);
 

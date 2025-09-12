@@ -1737,7 +1737,7 @@ struct FGrassBuilderBase
 
 		DrawScale = Landscape->GetRootComponent()->GetRelativeScale3D();
 		DrawLoc = Landscape->GetActorLocation();
-		LandscapeSectionOffset = Landscape->LandscapeSectionOffset;
+		LandscapeSectionOffset = Landscape->GetSectionBase();
 
 		SectionBase = Component->GetSectionBase();
 		ComponentSizeQuads = Component->ComponentSizeQuads;

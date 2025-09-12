@@ -6,6 +6,7 @@ Landscape.cpp: Terrain rendering
 
 #include "Landscape.h"
 
+#include "Algo/IsSorted.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
@@ -1282,8 +1283,8 @@ void ULandscapeComponent::PostLoad()
 
 		// check SectionBaseX/Y are correct
 		const FVector LocalRelativeLocation = GetRelativeLocation();
-		int32 CheckSectionBaseX = FMath::RoundToInt32(LocalRelativeLocation.X) + LandscapeProxy->LandscapeSectionOffset.X;
-		int32 CheckSectionBaseY = FMath::RoundToInt32(LocalRelativeLocation.Y) + LandscapeProxy->LandscapeSectionOffset.Y;
+		int32 CheckSectionBaseX = FMath::RoundToInt32(LocalRelativeLocation.X) + LandscapeProxy->GetSectionBase().X;
+		int32 CheckSectionBaseY = FMath::RoundToInt32(LocalRelativeLocation.Y) + LandscapeProxy->GetSectionBase().Y;
 		if (CheckSectionBaseX != SectionBaseX ||
 			CheckSectionBaseY != SectionBaseY)
 		{
@@ -1294,12 +1295,12 @@ void ULandscapeComponent::PostLoad()
 		}
 	}
 
-	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject) && ensure(LandscapeProxy))
 	{
 		// This is to ensure that component relative location is exact section base offset value
 		FVector LocalRelativeLocation = GetRelativeLocation();
-		float CheckRelativeLocationX = float(SectionBaseX - LandscapeProxy->LandscapeSectionOffset.X);
-		float CheckRelativeLocationY = float(SectionBaseY - LandscapeProxy->LandscapeSectionOffset.Y);
+		float CheckRelativeLocationX = float(SectionBaseX - LandscapeProxy->GetSectionBase().X);
+		float CheckRelativeLocationY = float(SectionBaseY - LandscapeProxy->GetSectionBase().Y);
 		if (!FMath::IsNearlyEqual(CheckRelativeLocationX, LocalRelativeLocation.X, UE_DOUBLE_KINDA_SMALL_NUMBER) ||
 			!FMath::IsNearlyEqual(CheckRelativeLocationY, LocalRelativeLocation.Y, UE_DOUBLE_KINDA_SMALL_NUMBER))
 		{
@@ -1630,7 +1631,6 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 
 	RootComponent->SetRelativeScale3D(FVector(128.0f, 128.0f, 256.0f)); // Old default scale, preserved for compatibility. See ULandscapeEditorObject::NewLandscape_Scale
 	RootComponent->Mobility = EComponentMobility::Static;
-	LandscapeSectionOffset = FIntPoint::ZeroValue;
 
 	StaticLightingResolution = 1.0f;
 	StreamingDistanceMultiplier = 1.0f;
@@ -1809,7 +1809,7 @@ FTransform ALandscapeProxy::LandscapeActorToWorld() const
 {
 	FTransform TM = ActorToWorld();
 	// Add this proxy landscape section offset to obtain landscape actor transform
-	TM.AddToTranslation(TM.TransformVector(-FVector(LandscapeSectionOffset)));
+	TM.AddToTranslation(TM.TransformVector(-FVector(SectionBase)));
 	return TM;
 }
 
@@ -4686,12 +4686,44 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
+// Deprecated
 FIntPoint ALandscapeProxy::GetSectionBaseOffset() const
 {
-	return LandscapeSectionOffset;
+	return SectionBase;
+}
+
+FIntPoint ALandscapeProxy::GetSectionBase() const
+{
+	return SectionBase;
 }
 
 #if WITH_EDITOR
+void ALandscapeProxy::SetSectionBase(FIntPoint InSectionBase)
+{
+	FIntPoint Difference = InSectionBase - SectionBase;
+	SectionBase = InSectionBase;
+
+	RecreateComponentsRenderState([Difference](ULandscapeComponent* Comp)
+		{
+			FIntPoint AbsoluteSectionBase = Comp->GetSectionBase() + Difference;
+			Comp->SetSectionBase(AbsoluteSectionBase);
+		});
+
+	for (int32 CompIdx = 0; CompIdx < CollisionComponents.Num(); CompIdx++)
+	{
+		ULandscapeHeightfieldCollisionComponent* Comp = CollisionComponents[CompIdx];
+		if (Comp)
+		{
+			FIntPoint AbsoluteSectionBase = Comp->GetSectionBase() + Difference;
+			Comp->SetSectionBase(AbsoluteSectionBase);
+		}
+	}
+
+	// LandscapeInfo sorts on section base
+	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+	check(LandscapeInfo);
+	LandscapeInfo->SortStreamingProxies();
+}
 
 void ALandscapeProxy::Destroyed()
 {
@@ -5141,26 +5173,9 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 	OnLandscapeProxyFixupSharedDataDelegate.Broadcast(/*Proxy = */this, FOnLandscapeProxyFixupSharedDataParams { .Landscape = Landscape, .bUpgradeSharedPropertiesPerformed = bUpgradeSharedPropertiesPerformedBefore });
 }
 
+// Deprecated
 void ALandscapeProxy::SetAbsoluteSectionBase(FIntPoint InSectionBase)
 {
-	FIntPoint Difference = InSectionBase - LandscapeSectionOffset;
-	LandscapeSectionOffset = InSectionBase;
-
-	RecreateComponentsRenderState([Difference](ULandscapeComponent* Comp)
-	{
-		FIntPoint AbsoluteSectionBase = Comp->GetSectionBase() + Difference;
-		Comp->SetSectionBase(AbsoluteSectionBase);
-	});
-	
-	for (int32 CompIdx = 0; CompIdx < CollisionComponents.Num(); CompIdx++)
-	{
-		ULandscapeHeightfieldCollisionComponent* Comp = CollisionComponents[CompIdx];
-		if (Comp)
-		{
-			FIntPoint AbsoluteSectionBase = Comp->GetSectionBase() + Difference;
-			Comp->SetSectionBase(AbsoluteSectionBase);
-		}
-	}
 }
 
 void ALandscapeProxy::RecreateComponentsState()
@@ -5549,7 +5564,7 @@ ALandscapeProxy* ULandscapeInfo::GetLandscapeProxy() const
 	}
 
 	// any proxy in the world
-	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : StreamingProxies)
+	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : SortedStreamingProxies)
 	{
 		ALandscapeStreamingProxy* Proxy = ProxyPtr.Get();
 		USceneComponent* ProxyRootComponent = (Proxy != nullptr) ? Proxy->GetRootComponent() : nullptr;
@@ -5569,7 +5584,7 @@ void ULandscapeInfo::Reset()
 {
 	LandscapeActor.Reset();
 
-	StreamingProxies.Empty();
+	SortedStreamingProxies.Empty();
 	XYtoComponentMap.Empty();
 	XYtoAddCollisionMap.Empty();
 
@@ -5590,7 +5605,7 @@ void ULandscapeInfo::FixupProxiesTransform(bool bDirty)
 	}
 
 	// Make sure section offset of all proxies is multiple of ALandscapeProxy::ComponentSizeQuads
-	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : StreamingProxies)
+	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : SortedStreamingProxies)
 	{
 		ALandscapeProxy* Proxy = ProxyPtr.Get();
 		if (!Proxy)
@@ -5603,25 +5618,25 @@ void ULandscapeInfo::FixupProxiesTransform(bool bDirty)
 			Proxy->Modify();
 		}
 
-		FIntPoint LandscapeSectionOffset = Proxy->LandscapeSectionOffset - Landscape->LandscapeSectionOffset;
+		FIntPoint LandscapeSectionOffset = Proxy->GetSectionBase() - Landscape->GetSectionBase();
 		FIntPoint LandscapeSectionOffsetRem(
 			LandscapeSectionOffset.X % Proxy->ComponentSizeQuads,
 			LandscapeSectionOffset.Y % Proxy->ComponentSizeQuads);
 
 		if (LandscapeSectionOffsetRem.X != 0 || LandscapeSectionOffsetRem.Y != 0)
 		{
-			FIntPoint NewLandscapeSectionOffset = Proxy->LandscapeSectionOffset - LandscapeSectionOffsetRem;
+			FIntPoint NewLandscapeSectionOffset = Proxy->GetSectionBase() - LandscapeSectionOffsetRem;
 
 			UE_LOG(LogLandscape, Warning, TEXT("Landscape section base is not multiple of component size, attempted automated fix: '%s', %d,%d vs %d,%d."),
-				*Proxy->GetFullName(), Proxy->LandscapeSectionOffset.X, Proxy->LandscapeSectionOffset.Y, NewLandscapeSectionOffset.X, NewLandscapeSectionOffset.Y);
+				*Proxy->GetFullName(), Proxy->GetSectionBase().X, Proxy->GetSectionBase().Y, NewLandscapeSectionOffset.X, NewLandscapeSectionOffset.Y);
 
-			Proxy->SetAbsoluteSectionBase(NewLandscapeSectionOffset);
+			Proxy->SetSectionBase(NewLandscapeSectionOffset);
 		}
 	}
 
 	FTransform LandscapeTM = Landscape->LandscapeActorToWorld();
 	// Update transformations of all linked landscape proxies
-	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : StreamingProxies)
+	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : SortedStreamingProxies)
 	{
 		ALandscapeProxy* Proxy = ProxyPtr.Get();
 		if (!Proxy)
@@ -5629,7 +5644,7 @@ void ULandscapeInfo::FixupProxiesTransform(bool bDirty)
 			continue;
 		}
 
-		FTransform ProxyRelativeTM(FVector(Proxy->LandscapeSectionOffset));
+		FTransform ProxyRelativeTM(FVector(Proxy->GetSectionBase()));
 		FTransform ProxyTransform = ProxyRelativeTM * LandscapeTM;
 
 		if (!Proxy->GetTransform().Equals(ProxyTransform))
@@ -5771,6 +5786,17 @@ void ULandscapeInfo::Initialize(UWorld* InWorld, const FGuid& InLandscapeGuid)
 	LandscapeGuid = InLandscapeGuid;
 }
 
+const TArray<TWeakObjectPtr<ALandscapeStreamingProxy>>& ULandscapeInfo::GetSortedStreamingProxies() const
+{
+	check(Algo::IsSorted(SortedStreamingProxies, UE::Landscape::LandscapeProxySortPredicate));
+	return SortedStreamingProxies;
+}
+
+void ULandscapeInfo::SortStreamingProxies()
+{
+	SortedStreamingProxies.Sort(UE::Landscape::LandscapeProxySortPredicate);
+}
+
 void ULandscapeInfo::ForEachLandscapeProxy(TFunctionRef<bool(ALandscapeProxy*)> Fn) const
 {
 	if (ALandscape* Landscape = LandscapeActor.Get())
@@ -5785,7 +5811,9 @@ void ULandscapeInfo::ForEachLandscapeProxy(TFunctionRef<bool(ALandscapeProxy*)> 
 		
 	}
 
-	for (TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr : StreamingProxies)
+	// Gather the proxies in a local list so it won't be updated through a re-register while iterating 
+	const TArray <TWeakObjectPtr<ALandscapeStreamingProxy>> SortedStreamingProxiesCopy(SortedStreamingProxies);
+	for (TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr : SortedStreamingProxiesCopy)
 	{
 		if (ALandscapeProxy* LandscapeProxy = StreamingProxyPtr.Get())
 		{
@@ -5850,7 +5878,7 @@ bool ULandscapeInfo::IsRegistered(const ALandscapeProxy* Proxy) const
 	else if (const ALandscapeStreamingProxy *StreamingProxy = Cast<ALandscapeStreamingProxy>(Proxy))
 	{
 		TWeakObjectPtr<const ALandscapeStreamingProxy> StreamingProxyPtr = StreamingProxy;
-		bResult = StreamingProxies.Contains(StreamingProxyPtr);
+		bResult = SortedStreamingProxies.Contains(StreamingProxyPtr);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -5986,6 +6014,8 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 			}
 		}
 	}
+
+	Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
 #endif // WITH_EDITOR
 }
 
@@ -6052,7 +6082,7 @@ void ULandscapeInfo::RegisterActor(ALandscapeProxy* Proxy, bool bMapCheck, bool 
 
 			// run post-landscape actor registration on the LandscapeActor first, then on each streaming proxy
 			RegisterLandscapeActorWithProxyInternal(Landscape, bMapCheck);
-			for (TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr : StreamingProxies)
+			for (TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr : SortedStreamingProxies)
 			{
 				if (ALandscapeStreamingProxy* StreamingProxy = StreamingProxyPtr.Get())
 				{
@@ -6081,37 +6111,15 @@ void ULandscapeInfo::RegisterActor(ALandscapeProxy* Proxy, bool bMapCheck, bool 
 		}
 #endif // WITH_EDITORONLY_DATA
 
-		auto LamdbdaLowerBound = [](TWeakObjectPtr<ALandscapeProxy> APtr, TWeakObjectPtr<ALandscapeProxy> BPtr)
-		{
-			ALandscapeProxy *A = APtr.Get();
-			ALandscapeProxy *B = BPtr.Get();
-
-			// sort nulls, assuming null < !null
-			if (!A || !B)
-			{
-				return !!B;
-			}
-			
-			FIntPoint SectionBaseA = A->GetSectionBaseOffset();
-			FIntPoint SectionBaseB = B->GetSectionBaseOffset();
-
-			if (SectionBaseA.X != SectionBaseB.X)
-			{
-				return SectionBaseA.X < SectionBaseB.X;
-			}
-
-			return SectionBaseA.Y < SectionBaseB.Y;
-		};
-
 		// Insert Proxies in a sorted fashion into the landscape info Proxies list, for generating deterministic results in the Layer system
 		ALandscapeStreamingProxy* StreamingProxy = CastChecked<ALandscapeStreamingProxy>(Proxy);
 		TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr = StreamingProxy;
-		if (!StreamingProxies.Contains(StreamingProxyPtr))
+		if (!SortedStreamingProxies.Contains(StreamingProxyPtr))
 		{
 			// NOTE: if a streaming proxy somehow gets garbage collected without de-registering from the Proxies list, then
 			// this search may return a non-deterministic index because the Proxies list will contain a null
-			uint32 InsertIndex = Algo::LowerBound(StreamingProxies, StreamingProxyPtr, LamdbdaLowerBound);
-			StreamingProxies.Insert(StreamingProxyPtr, InsertIndex);
+			uint32 InsertIndex = Algo::LowerBound(SortedStreamingProxies, StreamingProxyPtr, UE::Landscape::LandscapeProxySortPredicate);
+			SortedStreamingProxies.Insert(StreamingProxyPtr, InsertIndex);
 		}
 
 #if WITH_EDITORONLY_DATA
@@ -6163,7 +6171,7 @@ void ULandscapeInfo::UnregisterActor(ALandscapeProxy* Proxy)
 		}
 
 		// update proxies reference to landscape actor
-		for (TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr : StreamingProxies)
+		for (TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr : SortedStreamingProxies)
 		{
 			if (ALandscapeStreamingProxy* StreamingProxy = StreamingProxyPtr.Get())
 			{
@@ -6175,7 +6183,7 @@ void ULandscapeInfo::UnregisterActor(ALandscapeProxy* Proxy)
 	{
 		ALandscapeStreamingProxy* StreamingProxy = CastChecked<ALandscapeStreamingProxy>(Proxy);
 		TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr = StreamingProxy;
-		StreamingProxies.Remove(StreamingProxyPtr);
+		SortedStreamingProxies.Remove(StreamingProxyPtr);
 
 		FLandscapeGroup::UnregisterAllComponentsOnStreamingProxy(StreamingProxy);
 	}

@@ -14,6 +14,7 @@
 
 enum EShaderPlatform : uint16;
 class AActor;
+class ALandscapeProxy;
 class FRDGBuilder;
 class FRDGEventName;
 class ULandscapeComponent;
@@ -370,5 +371,8 @@ LANDSCAPE_API FString ConvertTargetLayerNamesToString(const TArrayView<const FNa
 LANDSCAPE_API bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool bInAllowUI);
 
 #endif // WITH_EDITOR
+
+/** Helper to sort ALandscapeProxy actors by their section base. Compares X axis values by default and Y values if needed */
+LANDSCAPE_API bool LandscapeProxySortPredicate(const TWeakObjectPtr<ALandscapeProxy> APtr, const TWeakObjectPtr<ALandscapeProxy> BPtr);
 
 } // end namespace UE::Landscape
