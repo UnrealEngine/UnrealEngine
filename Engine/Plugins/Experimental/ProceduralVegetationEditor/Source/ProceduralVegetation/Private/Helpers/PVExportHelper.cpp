@@ -32,6 +32,8 @@
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 #include "ProceduralVegetation.h"
+#include "SkinnedAssetCompiler.h"
+#include "StaticMeshCompiler.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
 
 namespace PV::Export::Internal
@@ -634,6 +636,7 @@ namespace PV::Export::Internal
 				//Build the nanite assemblies
             	BuildNaniteAssemblyData(ExportedCollection, ExportMesh);
             	ExportMesh->Build(true);
+				FStaticMeshCompilingManager::Get().FinishAllCompilation();
 			}
 			else
 			{
@@ -813,6 +816,7 @@ namespace PV::Export::Internal
 		}
 				
 		ExportMesh->Build();
+		FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
 #endif
 	}
 
@@ -989,10 +993,30 @@ namespace PV::Export
 			UPackage* MeshPackage = CreatePackage(*FullPath);
 			UPackage* SkeletonPackage = CreatePackage(*(FullPath + "_Skeleton"));
 
-			// Create a skeletal mesh to save in content browser
-			const TObjectPtr<USkeletalMesh> ExportMesh = NewObject<USkeletalMesh>(MeshPackage, FName(MeshName), RF_Standalone | RF_Public);
-			const TObjectPtr<USkeleton> ExportSkeleton = NewObject<USkeleton>(SkeletonPackage, FName(MeshName + "_Skeleton"),
-			                                                                  RF_Standalone | RF_Public);
+			FAssetData AssetData;
+			FString ErrorMessage;
+
+			TObjectPtr<USkeletalMesh> ExportMesh = nullptr;
+			
+			if (Utilities::CanOverwriteAsset(FullPath, USkeletalMesh::StaticClass(), AssetData, ErrorMessage))
+			{
+				ExportMesh = CastChecked<USkeletalMesh>(AssetData.GetAsset());
+			}
+			else
+			{
+				ExportMesh = NewObject<USkeletalMesh>(MeshPackage, FName(MeshName), RF_Standalone | RF_Public);
+			}
+
+			TObjectPtr<USkeleton> ExportSkeleton = nullptr;
+			if (Utilities::CanOverwriteAsset(*(FullPath + "_Skeleton"), USkeletalMesh::StaticClass(), AssetData, ErrorMessage))
+			{
+				ExportSkeleton = CastChecked<USkeleton>(AssetData.GetAsset());
+			}
+			else
+			{
+				ExportSkeleton = NewObject<USkeleton>(SkeletonPackage, FName(MeshName + "_Skeleton"),RF_Standalone | RF_Public);
+			}
+			
 			Internal::AttachProceduralVegetationLink(ExportMesh, InProceduralVegetation);
 			Internal::AttachProceduralVegetationLink(ExportSkeleton, InProceduralVegetation);
 			
