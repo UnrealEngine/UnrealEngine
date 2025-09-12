@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h" // To define DLLIMPORT/DLLEXPORT before uLang Common is included
+#include "HAL/Platform.h" // For DLLEXPORT/DLLIMPORT
 
 namespace uLangUE
 {
