@@ -690,6 +690,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CurrentNodeInstanceData.template GetMutable<typename T::FInstanceDataType>();
 	}
 
+	/** @returns pointer to the execution runtime data of specified node. */
+	template <typename T>
+	T* GetExecutionRuntimeDataPtr(const FStateTreeNodeBase& Node) const
+	{
+		check(CurrentNodeDataHandle == Node.InstanceDataHandle && Node.InstanceDataHandle.IsValid());
+		return GetExecutionRuntimeDataView().template GetMutablePtr<T>();
+	}
+
+	/** @returns reference to the execution runtime data of specified node. */
+	template <typename T>
+	T& GetExecutionRuntimeData(const FStateTreeNodeBase& Node) const
+	{
+		check(CurrentNodeDataHandle == Node.InstanceDataHandle && Node.InstanceDataHandle.IsValid());
+		return GetExecutionRuntimeDataView().template GetMutable<T>();
+	}
+
+	/** @returns reference to the execution runtime data of specified node. Infers the execution runtime data type from the node's FExecutionRuntimeDataType. */
+	template <typename T>
+	typename T::FExecutionRuntimeDataType& GetExecutionRuntimeData(const T& Node) const
+	{
+		static_assert(TIsDerivedFrom<T, FStateTreeNodeBase>::IsDerived, "Expecting Node to derive from FStateTreeNodeBase.");
+		check(CurrentNodeDataHandle == Node.InstanceDataHandle && Node.InstanceDataHandle.IsValid());
+		return GetExecutionRuntimeDataView().template GetMutable<typename T::FExecutionRuntimeDataType>();
+	}
+
 	/** @returns reference to instance data struct that can be passed to lambdas. See TStateTreeInstanceDataStructRef for usage. */
 	template <typename T>
 	TStateTreeInstanceDataStructRef<typename T::FInstanceDataType> GetInstanceDataStructRef(const T& Node) const
@@ -798,6 +823,16 @@ protected:
 		/** @return a new temporary frame */
 		UE_API FStateTreeExecutionFrame& MakeAndAddTemporaryFrame(UE::StateTree::FActiveFrameID FrameID, const UE::StateTree::FExecutionFrameHandle& FrameHandle, bool bIsGlobalFrame);
 		UE_API FStateTreeExecutionFrame& MakeAndAddTemporaryFrameWithNewRoot(UE::StateTree::FActiveFrameID FrameID, const UE::StateTree::FExecutionFrameHandle& FrameHandle, FStateTreeExecutionFrame& OtherFrame);
+
+		/** @return a temporary frame by ID. */
+		FStateTreeExecutionFrame* FindTemporaryFrame(UE::StateTree::FActiveFrameID FrameID)
+		{
+			return TemporaryFrames.FindByPredicate(
+				[FrameID = FrameID](const FStateTreeExecutionFrame& Frame)
+				{
+					return Frame.FrameID == FrameID;
+				});
+		}
 
 		//~ITemporaryStorage
 		virtual FFrameAndParent GetExecutionFrame(UE::StateTree::FActiveFrameID ID) override;
@@ -1353,6 +1388,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** @return data view of the specified handle relative to given frame. */
 	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
 	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
+
+	/** @return data view for the execution runtime view of the current node and frame. */
+	[[nodiscard]] UE_API FStateTreeDataView GetExecutionRuntimeDataView() const;
 
 	/** @return true if handle source is valid cified handle relative to given frame. */
 	[[nodiscard]] UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const;

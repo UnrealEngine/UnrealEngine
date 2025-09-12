@@ -5,6 +5,7 @@
 #include "StructUtils/InstancedStructContainer.h"
 #include "Debugger/StateTreeRuntimeValidation.h"
 #include "StateTreeEvents.h"
+#include "StateTreeExecutionRuntimeDataTypes.h"
 #include "StateTreeInstanceContainer.h"
 #include "StateTreeTypes.h"
 #include "StateTreeExecutionTypes.h"
@@ -47,7 +48,7 @@ namespace UE::StateTree::InstanceData
 
 /**
  * Holds temporary instance data created during state selection.
- * The data is identified by Frame (StateTree + RootState) and DataHandle.
+ * The data is identified by Frame and DataHandle.
  */
 USTRUCT()
 struct FStateTreeTemporaryInstanceData
@@ -245,6 +246,24 @@ struct FStateTreeInstanceStorage
 		return ExecutionState;
 	}
 
+	/** @return the storage's execution runtime data for the state tree. */
+	[[nodiscard]] const UE::StateTree::InstanceData::FInstanceContainer& GetExecutionRuntimeData() const
+	{
+		return ExecutionRuntimeData;
+	}
+
+	/** @return the storage's execution runtime data for the state tree. */
+	[[nodiscard]] UE_API UE::StateTree::InstanceData::FInstanceContainer& GetExecutionRuntimeData()
+	{
+		return ExecutionRuntimeData;
+	}
+
+	/**
+	 * Add or reuse the execution runtime data for the state tree.
+	 * Return the base index for the execution runtime data.
+	 */
+	[[nodiscard]] UE_API int32 AddExecutionRuntimeData(TNotNull<UObject*> Owner, UE::StateTree::FExecutionFrameHandle FrameHandle);
+
 	/**
 	 * Adds temporary instance data associated with specified frame and data handle.
 	 * @returns mutable struct view to the instance.
@@ -282,7 +301,7 @@ struct FStateTreeInstanceStorage
 	}
 
 	/** @return a unique number used to make active frame id and active state id. */
-	UE_API uint32 GenerateUniqueId();
+	UE_API uint32 GenerateUniqueId(); //@TODO rename to GenerateUniqueID
 
 	/** Note, called by FStateTreeInstanceData. */
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
@@ -306,13 +325,37 @@ struct FStateTreeInstanceStorage
 	UE_API UE::StateTree::Debug::FRuntimeValidation GetRuntimeValidation() const;
 
 protected:
-	/** Struct instances (Not transient, as we use FStateTreeInstanceData to store default values for instance data) */
+	/**
+	 * Struct for global and active instances.
+	 * The buffer format is:
+	 *  for each frames
+	 *    Global parameters, if it's a global frame.
+	 *    Global node instances, if it's a global frame. (evaluator, global tasks)
+	 *    Active state parameters
+	 *    Active node instances (tasks)
+	 * @note Not transient, as we use FStateTreeInstanceData to store default values for instance data.
+	 */
 	UPROPERTY()
 	FInstancedStructContainer InstanceStructs;
 
 	/** Execution state of the state tree instance. */
 	UPROPERTY(Transient)
 	FStateTreeExecutionState ExecutionState;
+
+	/**
+	 * Struct for the execution runtime data.
+	 * They stay alive until the owning execution context stops.
+	 */
+	UPROPERTY(Transient)
+	UE::StateTree::InstanceData::FInstanceContainer ExecutionRuntimeData;
+
+	/** Info to find the index where the execution runtime data starts for a specific state tree. */
+	struct FExecutionRuntimeInfo
+	{
+		FObjectKey StateTree;
+		int32 StartIndex = 0;
+	};
+	TArray<FExecutionRuntimeInfo, TInlineAllocator<1>> ExecutionRuntimeDataInfos;
 
 	/** Temporary instances */
 	UPROPERTY(Transient)

@@ -149,7 +149,8 @@ bool FStateTreeDataHandle::IsObjectSource() const
 	return Source == EStateTreeDataSourceType::GlobalInstanceDataObject
 		|| Source == EStateTreeDataSourceType::ActiveInstanceDataObject
 		|| Source == EStateTreeDataSourceType::SharedInstanceDataObject
-		|| Source == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject;
+		|| Source == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject
+		|| Source == EStateTreeDataSourceType::ExecutionRuntimeDataObject;
 }
 
 FStateTreeDataHandle FStateTreeDataHandle::ToObjectSource() const
@@ -164,6 +165,8 @@ FStateTreeDataHandle FStateTreeDataHandle::ToObjectSource() const
 		return FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceDataObject, Index, StateHandle);
 	case EStateTreeDataSourceType::EvaluationScopeInstanceData:
 		return FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceDataObject, Index, StateHandle);
+	case EStateTreeDataSourceType::ExecutionRuntimeData:
+		return FStateTreeDataHandle(EStateTreeDataSourceType::ExecutionRuntimeDataObject, Index, StateHandle);
 	default:
 		return *this;
 	}
@@ -191,6 +194,10 @@ FString FStateTreeDataHandle::Describe() const
 		return FString::Printf(TEXT("EvalScope[%d]"), Index);
 	case EStateTreeDataSourceType::EvaluationScopeInstanceDataObject:
 		return FString::Printf(TEXT("EvalScopeObj[%d]"), Index);
+	case EStateTreeDataSourceType::ExecutionRuntimeData:
+		return FString::Printf(TEXT("ExecRun[%d]"), Index);
+	case EStateTreeDataSourceType::ExecutionRuntimeDataObject:
+		return FString::Printf(TEXT("ExecRunObj[%d]"), Index);
 	case EStateTreeDataSourceType::ContextData:
 		return FString::Printf(TEXT("Context[%d]"), Index);
 	case EStateTreeDataSourceType::GlobalParameterData:

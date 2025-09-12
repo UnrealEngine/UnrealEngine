@@ -313,34 +313,55 @@ void GetNodeBaseScriptStructAndClass(const TSharedPtr<IPropertyHandle>& StructPr
 	OutBaseClass = UClass::TryFindTypeSlow<UClass>(BaseClassName);
 }
 
+struct FNodeStructView
+{
+	const UStruct* Struct = nullptr;
+	void* Memory = nullptr;
+	operator bool() const
+	{
+		return Struct != nullptr && Memory != nullptr;
+	}
+};
 
 struct FNodeRetainPropertyData
 {
-	FStateTreeNodeBase* NodeBase = nullptr;
-	const UScriptStruct* NodeBaseStruct = nullptr;
-	const UStruct* InstanceStruct = nullptr;
-	void* InstanceData = nullptr;
+	FNodeStructView Node; // FStateTreeNodeBase
+	FNodeStructView InstanceData; // the instance data for the node
+	FNodeStructView ExecutionRuntimeData; // the execution runtime data for the node (if it exists)
 };
 
 FNodeRetainPropertyData GetNodeData(FStateTreeEditorNode& EditorNode)
 {
 	FNodeRetainPropertyData Data;
-	Data.NodeBase = EditorNode.Node.GetMutablePtr<FStateTreeNodeBase>();
-
-	if (Data.NodeBase)
+	if (FStateTreeNodeBase* NodeBase = EditorNode.Node.GetMutablePtr<FStateTreeNodeBase>(); NodeBase != nullptr)
 	{
-		Data.NodeBaseStruct = EditorNode.Node.GetScriptStruct();
-		if (const UStruct* InstanceDataType = Data.NodeBase->GetInstanceDataType())
+		Data.Node.Struct = EditorNode.Node.GetScriptStruct();
+		Data.Node.Memory = NodeBase;
+
+		if (const UStruct* InstanceDataType = NodeBase->GetInstanceDataType())
 		{
 			if (InstanceDataType->IsA<UScriptStruct>())
 			{
-				Data.InstanceStruct = EditorNode.Instance.GetScriptStruct();
-				Data.InstanceData = EditorNode.Instance.GetMutableMemory();
+				Data.InstanceData.Struct = EditorNode.Instance.GetScriptStruct();
+				Data.InstanceData.Memory = EditorNode.Instance.GetMutableMemory();
 			}
 			else if (InstanceDataType->IsA<UClass>())
 			{
-				Data.InstanceStruct = EditorNode.InstanceObject.GetClass();
-				Data.InstanceData = EditorNode.InstanceObject;
+				Data.InstanceData.Struct = EditorNode.InstanceObject.GetClass();
+				Data.InstanceData.Memory = EditorNode.InstanceObject;
+			}
+		}
+		if (const UStruct* ExecutionRuntimeInstanceDataType = NodeBase->GetExecutionRuntimeDataType())
+		{
+			if (ExecutionRuntimeInstanceDataType->IsA<UScriptStruct>())
+			{
+				Data.ExecutionRuntimeData.Struct = EditorNode.ExecutionRuntimeData.GetScriptStruct();
+				Data.ExecutionRuntimeData.Memory = EditorNode.ExecutionRuntimeData.GetMutableMemory();
+			}
+			else if (ExecutionRuntimeInstanceDataType->IsA<UClass>())
+			{
+				Data.ExecutionRuntimeData.Struct = EditorNode.ExecutionRuntimeDataObject.GetClass();
+				Data.ExecutionRuntimeData.Memory = EditorNode.ExecutionRuntimeDataObject;
 			}
 		}
 	}
@@ -398,44 +419,66 @@ void CopyPropertyValues(const UStruct* OldStruct, const void* OldData, const USt
 	}
 }
 
+void CopyPropertyValues(const FNodeStructView Old, const FNodeStructView New)
+{
+	CopyPropertyValues(Old.Struct, Old.Memory, New.Struct, New.Memory);
+}
+
+
 void RetainProperties(FStateTreeEditorNode& OldNode, FStateTreeEditorNode& NewNode)
 {
 	const FNodeRetainPropertyData OldNodeData = GetNodeData(OldNode);
 	const FNodeRetainPropertyData NewNodeData = GetNodeData(NewNode);
 
-	if (OldNodeData.NodeBase && NewNodeData.NodeBase)
+	// node to ...
+	if (OldNodeData.Node)
 	{
-		// Copy node -> node
-		CopyPropertyValues(
-			OldNodeData.NodeBaseStruct, OldNodeData.NodeBase,
-			NewNodeData.NodeBaseStruct, NewNodeData.NodeBase
-		);
-
-		if (OldNodeData.InstanceStruct && OldNodeData.InstanceData)
+		if (NewNodeData.Node)
 		{
-			// Copy instance data -> node
-			CopyPropertyValues(
-				OldNodeData.InstanceStruct, OldNodeData.InstanceData,
-				NewNodeData.NodeBaseStruct, NewNodeData.NodeBase
-			);
-
-			if (NewNodeData.InstanceStruct && NewNodeData.InstanceData)
-			{
-				// Copy instance data -> instance data
-				CopyPropertyValues(
-					OldNodeData.InstanceStruct, OldNodeData.InstanceData,
-					NewNodeData.InstanceStruct, NewNodeData.InstanceData
-				);
-			}
+			CopyPropertyValues(OldNodeData.Node, NewNodeData.Node);
 		}
-
-		if (NewNodeData.InstanceStruct && NewNodeData.InstanceData)
+		if (NewNodeData.InstanceData)
 		{
-			// Copy node -> instance data
-			CopyPropertyValues(
-				OldNodeData.NodeBaseStruct, OldNodeData.NodeBase,
-				NewNodeData.InstanceStruct, NewNodeData.InstanceData
-			);
+			CopyPropertyValues(OldNodeData.Node, NewNodeData.InstanceData);
+		}
+		if (NewNodeData.ExecutionRuntimeData)
+		{
+			CopyPropertyValues(OldNodeData.Node, NewNodeData.ExecutionRuntimeData);
+		}
+	}
+
+	// instance data to ... 
+	if (OldNodeData.InstanceData)
+	{
+		if (NewNodeData.Node)
+		{
+			CopyPropertyValues(OldNodeData.InstanceData, NewNodeData.Node);
+		}
+		if (NewNodeData.InstanceData)
+		{
+			CopyPropertyValues(OldNodeData.InstanceData, NewNodeData.InstanceData);
+		}
+		if (NewNodeData.ExecutionRuntimeData)
+		{
+			CopyPropertyValues(OldNodeData.InstanceData, NewNodeData.ExecutionRuntimeData);
+		}
+	}
+
+
+	// execution runtime data to ... 
+	if (OldNodeData.ExecutionRuntimeData)
+	{
+		if (NewNodeData.Node)
+		{
+			CopyPropertyValues(OldNodeData.ExecutionRuntimeData, NewNodeData.Node);
+		}
+		if (NewNodeData.InstanceData)
+		{
+			CopyPropertyValues(OldNodeData.ExecutionRuntimeData, NewNodeData.InstanceData);
+		}
+		if (NewNodeData.ExecutionRuntimeData)
+		{
+			CopyPropertyValues(OldNodeData.ExecutionRuntimeData, NewNodeData.ExecutionRuntimeData);
 		}
 	}
 }
@@ -472,52 +515,25 @@ void SetNodeTypeStruct(const TSharedPtr<IPropertyHandle>& StructProperty, const 
 					Node->Node.InitializeAs(InStruct);
 					
 					// Generate new name and instantiate instance data.
-					if (InStruct->IsChildOf(FStateTreeTaskBase::StaticStruct()))
+					if (InStruct->IsChildOf(FStateTreeNodeBase::StaticStruct()))
 					{
-						FStateTreeTaskBase& Task = Node->Node.GetMutable<FStateTreeTaskBase>();
-						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetInstanceDataType()))
+						FStateTreeNodeBase& NodeBase = Node->Node.GetMutable<FStateTreeNodeBase>();
+						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(NodeBase.GetInstanceDataType()))
 						{
 							Node->Instance.InitializeAs(InstanceType);
 						}
-						else if (const UClass* InstanceClass = Cast<const UClass>(Task.GetInstanceDataType()))
+						else if (const UClass* InstanceClass = Cast<const UClass>(NodeBase.GetInstanceDataType()))
 						{
 							Node->InstanceObject = NewObject<UObject>(Outer, InstanceClass);
 						}
-					}
-					else if (InStruct->IsChildOf(FStateTreeEvaluatorBase::StaticStruct()))
-					{
-						FStateTreeEvaluatorBase& Eval = Node->Node.GetMutable<FStateTreeEvaluatorBase>();
-						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Eval.GetInstanceDataType()))
+
+						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(NodeBase.GetExecutionRuntimeDataType()))
 						{
-							Node->Instance.InitializeAs(InstanceType);
+							Node->ExecutionRuntimeData.InitializeAs(InstanceType);
 						}
-						else if (const UClass* InstanceClass = Cast<const UClass>(Eval.GetInstanceDataType()))
+						else if (const UClass* InstanceClass = Cast<const UClass>(NodeBase.GetExecutionRuntimeDataType()))
 						{
-							Node->InstanceObject = NewObject<UObject>(Outer, InstanceClass);
-						}
-					}
-					else if (InStruct->IsChildOf(FStateTreeConditionBase::StaticStruct()))
-					{
-						FStateTreeConditionBase& Cond = Node->Node.GetMutable<FStateTreeConditionBase>();
-						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Cond.GetInstanceDataType()))
-						{
-							Node->Instance.InitializeAs(InstanceType);
-						}
-						else if (const UClass* InstanceClass = Cast<const UClass>(Cond.GetInstanceDataType()))
-						{
-							Node->InstanceObject = NewObject<UObject>(Outer, InstanceClass);
-						}
-					}
-					else if (InStruct->IsChildOf(FStateTreeConsiderationBase::StaticStruct()))
-					{
-						FStateTreeConsiderationBase& Consideration = Node->Node.GetMutable<FStateTreeConsiderationBase>();
-						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Consideration.GetInstanceDataType()))
-						{
-							Node->Instance.InitializeAs(InstanceType);
-						}
-						else if (const UClass* InstanceClass = Cast<const UClass>(Consideration.GetInstanceDataType()))
-						{
-							Node->InstanceObject = NewObject<UObject>(Outer, InstanceClass);
+							Node->ExecutionRuntimeDataObject = NewObject<UObject>(Outer, InstanceClass);
 						}
 					}
 
@@ -670,10 +686,12 @@ void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject
 	}
 
 	const UStruct* CurrentType = EditorNode.GetInstance().GetStruct();
+	const UStruct* ExecutionRuntimeCurrentType = EditorNode.GetExecutionRuntimeData().GetStruct();
 	const UStruct* DesiredType = Node->GetInstanceDataType();
+	const UStruct* ExecutionRuntimeDesiredType = Node->GetExecutionRuntimeDataType();
 
 	// Nothing to upgrade. Instance Data Type is unchanged
-	if (CurrentType == DesiredType)
+	if (CurrentType == DesiredType && ExecutionRuntimeCurrentType == ExecutionRuntimeDesiredType)
 	{
 		return;
 	}
@@ -682,6 +700,8 @@ void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject
 
 	EditorNode.Instance.Reset();
 	EditorNode.InstanceObject = nullptr;
+	EditorNode.ExecutionRuntimeData.Reset();
+	EditorNode.ExecutionRuntimeDataObject = nullptr;
 
 	if (const UScriptStruct* InstanceType = Cast<UScriptStruct>(DesiredType))
 	{
@@ -690,6 +710,14 @@ void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject
 	else if (const UClass* InstanceClass = Cast<UClass>(DesiredType))
 	{
 		EditorNode.InstanceObject = NewObject<UObject>(&InstanceOuter, InstanceClass);
+	}
+	if (const UScriptStruct* InstanceType = Cast<UScriptStruct>(ExecutionRuntimeDesiredType))
+	{
+		EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
+	}
+	else if (const UClass* InstanceClass = Cast<UClass>(ExecutionRuntimeDesiredType))
+	{
+		EditorNode.ExecutionRuntimeDataObject = NewObject<UObject>(&InstanceOuter, InstanceClass);
 	}
 
 	RetainProperties(OldEditorNode, EditorNode);
@@ -703,6 +731,14 @@ void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject
 	else
 	{
 		UE::StateTreeEditor::EditorNodeUtils::InstantiateStructSubobjects(InstanceOuter, EditorNode.Instance);
+	}
+	if (EditorNode.ExecutionRuntimeDataObject)
+	{
+		EditorNode.ExecutionRuntimeDataObject = DuplicateObject(EditorNode.ExecutionRuntimeDataObject, &InstanceOuter);
+	}
+	else
+	{
+		UE::StateTreeEditor::EditorNodeUtils::InstantiateStructSubobjects(InstanceOuter, EditorNode.ExecutionRuntimeData);
 	}
 }
 

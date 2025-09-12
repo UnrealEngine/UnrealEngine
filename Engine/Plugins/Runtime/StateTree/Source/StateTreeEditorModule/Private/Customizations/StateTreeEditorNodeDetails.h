@@ -146,6 +146,8 @@ private:
 	TSharedPtr<IPropertyHandle> NodeProperty;
 	TSharedPtr<IPropertyHandle> InstanceProperty;
 	TSharedPtr<IPropertyHandle> InstanceObjectProperty;
+	TSharedPtr<IPropertyHandle> ExecutionRuntimeDataProperty;
+	TSharedPtr<IPropertyHandle> ExecutionRuntimeDataObjectProperty;
 	TSharedPtr<IPropertyHandle> IDProperty;
 
 	TSharedPtr<IPropertyHandle> IndentProperty;

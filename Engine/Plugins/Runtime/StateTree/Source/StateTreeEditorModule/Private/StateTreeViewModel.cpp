@@ -141,6 +141,14 @@ namespace UE::StateTree::Editor
 			{
 				CollectStateLinks(Node.InstanceObject->GetClass(), Node.InstanceObject, Links);
 			}
+			if (Node.ExecutionRuntimeData.IsValid())
+			{
+				CollectStateLinks(Node.ExecutionRuntimeData.GetScriptStruct(), Node.ExecutionRuntimeData.GetMutableMemory(), Links);
+			}
+			if (Node.ExecutionRuntimeDataObject)
+			{
+				CollectStateLinks(Node.ExecutionRuntimeDataObject->GetClass(), Node.ExecutionRuntimeDataObject, Links);
+			}
 		}
 	}
 

@@ -28,6 +28,15 @@ FScopedEditorDataFixer::~FScopedEditorDataFixer()
 			{
 				EditorNodeUtils::InstantiateStructSubobjects(*NodeOwner, EditorNode.Instance);
 			}
+
+			if (EditorNode.ExecutionRuntimeDataObject)
+			{
+				EditorNode.ExecutionRuntimeDataObject = DuplicateObject(EditorNode.ExecutionRuntimeDataObject, NodeOwner);
+			}
+			else if (EditorNode.ExecutionRuntimeData.IsValid())
+			{
+				EditorNodeUtils::InstantiateStructSubobjects(*NodeOwner, EditorNode.ExecutionRuntimeData);
+			}
 		};
 
 	FStateTreeEditorPropertyBindings* Bindings = EditorData->GetPropertyEditorBindings();

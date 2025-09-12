@@ -136,6 +136,12 @@ public:
 		return DefaultEvaluationScopeInstanceData;
 	}
 
+	/** @return Default execution runtime data. */
+	const UE::StateTree::InstanceData::FInstanceContainer& GetDefaultExecutionRuntimeData() const
+	{
+		return DefaultExecutionRuntimeData;
+	}
+
 	/** @return List of external data required by the state tree */
 	TConstArrayView<FStateTreeExternalDataDesc> GetExternalDataDescs() const
 	{
@@ -396,9 +402,13 @@ private:
 	UPROPERTY()
 	FStateTreeInstanceData DefaultInstanceData;
 
-	/** Default node instance data for evaluation scope (e.g. conditions, considerations, function) */
+	/** Default node instance data for evaluation scope (e.g. conditions, considerations, functions) */
 	UPROPERTY()
 	UE::StateTree::InstanceData::FInstanceContainer DefaultEvaluationScopeInstanceData;
+
+	/** Default node execution runtime data for execution runtime (e.g. tasks, conditions, considerations, functions) */
+	UPROPERTY()
+	UE::StateTree::InstanceData::FInstanceContainer DefaultExecutionRuntimeData;
 
 	/** Shared node instance data (e.g. conditions, considerations). */
 	UPROPERTY()

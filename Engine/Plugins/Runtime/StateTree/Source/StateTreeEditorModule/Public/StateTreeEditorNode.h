@@ -31,6 +31,8 @@ struct FStateTreeEditorNode
 		Node.Reset();
 		Instance.Reset();
 		InstanceObject = nullptr;
+		ExecutionRuntimeData.Reset();
+		ExecutionRuntimeDataObject = nullptr;
 		ID = FGuid();
 	}
 
@@ -69,6 +71,16 @@ struct FStateTreeEditorNode
 		return InstanceObject ? FStateTreeDataView(InstanceObject) : FStateTreeDataView(Instance);
 	}
 
+	FStateTreeDataView GetExecutionRuntimeData() const
+	{
+		return ExecutionRuntimeDataObject ? FStateTreeDataView(ExecutionRuntimeDataObject) : FStateTreeDataView(const_cast<FInstancedStruct&>(ExecutionRuntimeData));
+	}
+
+	FStateTreeDataView GetExecutionRuntimeData()
+	{
+		return ExecutionRuntimeDataObject ? FStateTreeDataView(ExecutionRuntimeDataObject) : FStateTreeDataView(ExecutionRuntimeData);
+	}
+
 	UPROPERTY(EditDefaultsOnly, Category = Node)
 	FInstancedStruct Node;
 
@@ -78,9 +90,13 @@ struct FStateTreeEditorNode
 	UPROPERTY(EditDefaultsOnly, Instanced, Category = Node)
 	TObjectPtr<UObject> InstanceObject = nullptr;
 
-	/**
-	 * ID for the node instance.
-	 */
+	UPROPERTY(EditDefaultsOnly, Category = Node)
+	FInstancedStruct ExecutionRuntimeData;
+
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = Node)
+	TObjectPtr<UObject> ExecutionRuntimeDataObject = nullptr;
+
+	/** ID for the node instance. */
 	UPROPERTY(EditDefaultsOnly, Category = Node)
 	FGuid ID;
 
@@ -97,6 +113,7 @@ struct TStateTreeEditorNode : public FStateTreeEditorNode
 	using NodeType = T;
 	inline T& GetNode() { return Node.template GetMutable<T>(); }
 	inline typename T::FInstanceDataType& GetInstanceData() { return Instance.template GetMutable<typename T::FInstanceDataType>(); }
+	inline typename T::FExecutionRuntimeDataType& GetExecutionRuntimeData() { return ExecutionRuntimeData.template GetMutable<typename T::FExecutionRuntimeDataType>(); }
 };
 
 #undef UE_API
