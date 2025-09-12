@@ -39,6 +39,7 @@ protected:
 	// ~Begin FPCGEditor interface
 	virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const override;
 	virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const override;
+	virtual bool IsPanelAvailable(const FName PanelID) const override;
 	virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const override;
 	virtual void BindCommands() override;
 	virtual void OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection) override;
@@ -51,6 +52,8 @@ private:
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
 
 	FDateTime SessionStartTime;
+
+	bool bFocusViewportOnSelection = true;
 
 #if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
 	static const FName CollectionSpreadSheetTabId;
