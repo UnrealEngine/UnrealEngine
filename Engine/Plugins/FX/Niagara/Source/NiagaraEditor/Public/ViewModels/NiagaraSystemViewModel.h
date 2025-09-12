@@ -418,7 +418,7 @@ public:
 	void SetToolkitCommands(const TSharedRef<FUICommandList>& InToolkitCommands);
 
 	/** Gets the stack module data for the provided module stack entry, for use in determining dependencies. */
-	const TArray<FNiagaraStackModuleData>& GetStackModuleDataByModuleEntry(UNiagaraStackEntry* ModuleEntry);
+	const TArray<FNiagaraStackModuleData>& GetStackModuleDataByModuleEntry(const UNiagaraStackEntry* ModuleEntry);
 
 	/** Gets the stack module data for the provided emitter handled id, for use in determining dependencies. */
 	const TArray<FNiagaraStackModuleData>& GetStackModuleDataByEmitterHandleId(FGuid EmitterHandleId);

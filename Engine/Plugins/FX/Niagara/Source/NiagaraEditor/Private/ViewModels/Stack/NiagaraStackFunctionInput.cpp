@@ -272,9 +272,16 @@ bool UNiagaraStackFunctionInput::GetShouldShowInStack() const
 	// Using the FilterOnlyModified child filter, we let inputs pass that are at default value but have modified children inputs
 	// If we removed them via filter, the modified children inputs also wouldn't be displayed.
 	// Instead, we remove these inputs from the display
-	if(IsFinalized() == false && GetStackEditorData().GetShowOnlyModified())
+	if (IsFinalized() == false)
 	{
-		if(CanReset() == false)
+		if (GetStackEditorData().GetShowOnlyModified())
+		{
+			if (CanReset() == false)
+			{
+				return false;
+			}
+		}
+		if (bIsSharedLinkedValueInput)
 		{
 			return false;
 		}
@@ -694,6 +701,7 @@ FText UNiagaraStackFunctionInput::GetCollapsedStateText() const
 			}
 			break;
 		case EValueMode::Linked:
+		case EValueMode::LinkedShared:
 			CollapsedTextCache = FText::FromString(InputValues.LinkedParameter.GetName().ToString());
 			break;
 		case EValueMode::Expression:
@@ -777,6 +785,7 @@ FText UNiagaraStackFunctionInput::GetValueToolTip() const
 			ValueToolTipCache = LOCTEXT("InvalidOverrideToolTip", "The script is in an invalid and unrecoverable state for this\ninput.  Resetting to default may fix this issue.");
 			break;
 		case EValueMode::Linked:
+		case EValueMode::LinkedShared:
 		{
 			FNiagaraVariable InputVariable = InputValues.LinkedParameter;
 			if (FNiagaraConstants::IsNiagaraConstant(InputVariable))
@@ -1076,6 +1085,15 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 		NewChildren.Add(ValueObjectEntry);
 	}
 
+	if (InputValues.Mode == EValueMode::LinkedShared && InputValues.SharedSourceAssignmentNode.IsValid())
+	{
+		NewChildren.Add(GetSharedLinkedValueInput());
+	}
+	else
+	{
+		SharedLinkedInput = nullptr;
+	}
+
 	DisplayNameOverride.Reset();
 
 	if (InputMetaData)
@@ -1347,7 +1365,7 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 
 void UNiagaraStackFunctionInput::RefreshValues()
 {
-	if (ensureMsgf(IsStaticParameter() || InputParameterHandle.IsModuleHandle(), TEXT("Function inputs can only be generated for module paramters.")) == false)
+	if (ensureMsgf(IsStaticParameter() || InputParameterHandle.IsModuleHandle(), TEXT("Function inputs can only be generated for module parameters.")) == false)
 	{
 		return;
 	}
@@ -3065,6 +3083,7 @@ const UNiagaraClipboardFunctionInput* UNiagaraStackFunctionInput::ToClipboardFun
 		break;
 	}
 	case EValueMode::Linked:
+	case EValueMode::LinkedShared:
 		ClipboardInput = UNiagaraClipboardFunctionInput::CreateLinkedValue(InOuter, InputName, InputType, bEditConditionValue, InputValues.LinkedParameter);
 		break;
 	case EValueMode::Data:
@@ -3682,6 +3701,78 @@ void UNiagaraStackFunctionInput::UpdateValuesFromScriptDefaults(FInputValues& In
 	}
 }
 
+namespace FNiagaraStackFunctionInputLinkedSharedUtilities
+{
+	bool IsSharedParameterName(FName InParameterName)
+	{
+		FNiagaraParameterHandle ParameterHandle = FNiagaraParameterHandle(InParameterName);
+		return ParameterHandle.GetHandleParts().Num() > 2 && ParameterHandle.GetHandleParts()[1] == FNiagaraConstants::SharedNamespace;
+	}
+
+	FName MakeSharedParameterName(TOptional<ENiagaraScriptUsage> TargetScriptUsage, const FString& FunctionName, FName InputName)
+	{
+		TArray<FString> NameParts;
+		if (TargetScriptUsage == ENiagaraScriptUsage::SystemSpawnScript || TargetScriptUsage == ENiagaraScriptUsage::SystemUpdateScript)
+		{
+			NameParts.Add(FNiagaraConstants::SystemNamespaceString);
+		}
+		else if (TargetScriptUsage == ENiagaraScriptUsage::EmitterSpawnScript || TargetScriptUsage == ENiagaraScriptUsage::EmitterUpdateScript)
+		{
+			NameParts.Add(FNiagaraConstants::EmitterNamespaceString);
+		}
+		else if (TargetScriptUsage == ENiagaraScriptUsage::ParticleSpawnScript || TargetScriptUsage == ENiagaraScriptUsage::ParticleUpdateScript)
+		{
+			NameParts.Add(FNiagaraConstants::ParticleAttributeNamespaceString);
+		}
+		else
+		{
+			NameParts.Add(FNiagaraConstants::TransientNamespace.ToString());
+		}
+
+		NameParts.Add(FNiagaraConstants::SharedNamespace.ToString());
+		NameParts.Add(FString::Printf(TEXT("%s_%s"), *FunctionName, *InputName.ToString()));
+
+		return *FString::Join(NameParts, TEXT("."));
+	}
+
+	void GatherSharedParametersAndSharedParameterAssignmentNodes(UNiagaraScript& TargetScript, TSet<FNiagaraVariableBase>& OutSharedParameters, TArray<UNiagaraNodeAssignment*>& OutSharedParameterAssignmentNodes)
+	{
+		UNiagaraScriptSource* TargetScriptSource = CastChecked<UNiagaraScriptSource>(TargetScript.GetLatestSource());
+		UNiagaraGraph* TargetGraph = TargetScriptSource->NodeGraph;
+		UNiagaraNodeOutput* TargetOutputNode = TargetGraph->FindEquivalentOutputNode(TargetScript.GetUsage());
+		if (TargetOutputNode == nullptr)
+		{
+			return;
+		}
+
+		TArray<FNiagaraStackGraphUtilities::FStackNodeGroup> StackGroups;
+		FNiagaraStackGraphUtilities::GetStackNodeGroups(*TargetOutputNode, StackGroups);
+		for (const FNiagaraStackGraphUtilities::FStackNodeGroup& StackGroup : StackGroups)
+		{
+			UNiagaraNodeAssignment* AssignmentNode = Cast<UNiagaraNodeAssignment>(StackGroup.EndNode);
+			if (AssignmentNode == nullptr)
+			{
+				continue;
+			}
+
+			bool bSharedParameterFound = false;
+			for (const FNiagaraVariable& AssignmentTarget : AssignmentNode->GetAssignmentTargets())
+			{
+				if (FNiagaraStackFunctionInputLinkedSharedUtilities::IsSharedParameterName(AssignmentTarget.GetName()))
+				{
+					OutSharedParameters.Add(AssignmentTarget);
+					bSharedParameterFound = true;
+				}
+			}
+
+			if (bSharedParameterFound)
+			{
+				OutSharedParameterAssignmentNodes.Add(AssignmentNode);
+			}
+		}
+	}
+}
+
 void UNiagaraStackFunctionInput::UpdateValuesFromOverridePin(const FInputValues& OldInputValues, FInputValues& NewInputValues, UEdGraphPin& InOverridePin) const
 {
 	NewInputValues.Mode = EValueMode::InvalidOverride;
@@ -3731,8 +3822,34 @@ void UNiagaraStackFunctionInput::UpdateValuesFromOverridePin(const FInputValues&
 		else if (LinkedNode->IsA<UNiagaraNodeParameterMapGet>())
 		{
 			// Parameter map get nodes handle linked values.
-			NewInputValues.Mode = EValueMode::Linked;
 			NewInputValues.LinkedParameter = UEdGraphSchema_Niagara::PinToNiagaraVariable(InOverridePin.LinkedTo[0]);
+			bool bCanBeLinkedShared = FNiagaraStackFunctionInputLinkedSharedUtilities::IsSharedParameterName(NewInputValues.LinkedParameter.GetName());
+			if (bCanBeLinkedShared)
+			{
+				// Parameters with the shared namespace modifier can be displayed inline if they're setup correctly, so check that.
+				const TArray<FNiagaraStackModuleData>& StackModuleData = GetSystemViewModel()->GetStackModuleDataByModuleEntry(this);
+				int32 OwningModuleIndex = StackModuleData.IndexOfByPredicate([this](const FNiagaraStackModuleData& StackModuleDataItem)
+					{ return StackModuleDataItem.WeakModuleNode.IsValid() && StackModuleDataItem.WeakModuleNode.Get() == OwningModuleNode.Get(); });
+				UNiagaraNodeAssignment* SharedSourceAssignmentNode = nullptr;
+				for (int32 StackModuleDataIndex = OwningModuleIndex - 1; StackModuleDataIndex >= 0 && SharedSourceAssignmentNode == nullptr; StackModuleDataIndex--)
+				{
+					UNiagaraNodeAssignment* AssignmentNode = Cast<UNiagaraNodeAssignment>(StackModuleData[StackModuleDataIndex].WeakModuleNode.Get());
+					if (AssignmentNode != nullptr && AssignmentNode->GetAssignmentTargets().Contains(NewInputValues.LinkedParameter))
+					{
+						SharedSourceAssignmentNode = AssignmentNode;
+					}
+				}
+				if (SharedSourceAssignmentNode != nullptr)
+				{
+					NewInputValues.Mode = EValueMode::LinkedShared;
+					NewInputValues.SharedSourceAssignmentNode = SharedSourceAssignmentNode;
+				}
+			}
+
+			if (NewInputValues.Mode != EValueMode::LinkedShared)
+			{
+				NewInputValues.Mode = EValueMode::Linked;
+			}
 		}
 		else if (LinkedNode->IsA<UNiagaraNodeCustomHlsl>())
 		{
@@ -3807,6 +3924,181 @@ bool UNiagaraStackFunctionInput::SupportsCustomExpressions() const
 {
 	const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
 	return NiagaraEditorSettings->IsVisibleClass(UNiagaraNodeCustomHlsl::StaticClass());
+}
+
+void UNiagaraStackFunctionInput::GetAvailableScriptUsagesForSharedParameters(TArray<ENiagaraScriptUsage>& OutUsages) const
+{
+	if (bIsSharedLinkedValueInput)
+	{
+		// Inputs which are already shared linked values can not be linked to additional shared parameters.
+		return;
+	}
+
+	static const TArray<ENiagaraScriptUsage> OrderedUsages =
+	{
+		ENiagaraScriptUsage::SystemSpawnScript,
+		ENiagaraScriptUsage::SystemUpdateScript,
+		ENiagaraScriptUsage::EmitterSpawnScript,
+		ENiagaraScriptUsage::EmitterUpdateScript,
+		ENiagaraScriptUsage::ParticleSpawnScript,
+		ENiagaraScriptUsage::ParticleUpdateScript,
+	};
+
+	ENiagaraScriptUsage SourceUsage = SourceScript->GetUsage();
+	int32 SourceUsageIndex = OrderedUsages.IndexOfByPredicate([SourceUsage](const ENiagaraScriptUsage& Usage)
+	{
+		if (UNiagaraScript::IsEquivalentUsage(Usage, SourceUsage))
+		{
+			return true;
+		}
+		return Usage == ENiagaraScriptUsage::ParticleUpdateScript &&
+			(SourceUsage == ENiagaraScriptUsage::ParticleEventScript || SourceUsage == ENiagaraScriptUsage::ParticleSimulationStageScript);
+	});
+
+	for (int32 UsageIndex = 0; UsageIndex <= SourceUsageIndex; UsageIndex++)
+	{
+		OutUsages.Add(OrderedUsages[UsageIndex]);
+	}
+}
+
+UNiagaraStackFunctionInput* UNiagaraStackFunctionInput::GetSharedLinkedValueInput()
+{
+	if (InputValues.Mode == EValueMode::LinkedShared)
+	{
+		FNiagaraParameterHandle AssignmentInputHandle = FNiagaraParameterHandle(FNiagaraConstants::ModuleNamespace, InputValues.LinkedParameter.GetName());
+		if (SharedLinkedInput == nullptr ||
+			&SharedLinkedInput->GetInputFunctionCallNode() != InputValues.SharedSourceAssignmentNode.Get() ||
+			SharedLinkedInput->GetInputParameterHandle() != AssignmentInputHandle)
+		{
+			SharedLinkedInput = NewObject<UNiagaraStackFunctionInput>(this);
+			SharedLinkedInput->Initialize(CreateDefaultChildRequiredData(),
+				*InputValues.SharedSourceAssignmentNode.Get(),
+				*InputValues.SharedSourceAssignmentNode.Get(),
+				AssignmentInputHandle.GetParameterHandleString(),
+				InputValues.LinkedParameter.GetType(),
+				EStackParameterBehavior::Dynamic,
+				GetOwnerStackItemEditorDataKey());
+			SharedLinkedInput->SetIsSharedLinkedValueInput(true);
+		}
+		return SharedLinkedInput;
+	}
+	return nullptr;
+}
+
+void UNiagaraStackFunctionInput::MoveValueToLinkedSharedParameter(TOptional<ENiagaraScriptUsage> LinkedSharedParameterTargetUsage)
+{
+	// Gather the existing shared parameters and shared parameter assignment nodes.
+	UNiagaraScript* TargetScript = nullptr;
+	UNiagaraScript* SameNamespaceScript = nullptr;
+
+	if (LinkedSharedParameterTargetUsage.IsSet())
+	{
+		switch (LinkedSharedParameterTargetUsage.GetValue())
+		{
+		case ENiagaraScriptUsage::SystemSpawnScript:
+			TargetScript = GetSystemViewModel()->GetSystem().GetSystemSpawnScript();
+			SameNamespaceScript = GetSystemViewModel()->GetSystem().GetSystemUpdateScript();
+			break;
+		case ENiagaraScriptUsage::SystemUpdateScript:
+			TargetScript = GetSystemViewModel()->GetSystem().GetSystemUpdateScript();
+			SameNamespaceScript = GetSystemViewModel()->GetSystem().GetSystemSpawnScript();
+			break;
+		case ENiagaraScriptUsage::EmitterSpawnScript:
+			TargetScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->EmitterSpawnScriptProps.Script;
+			SameNamespaceScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->EmitterUpdateScriptProps.Script;
+			break;
+		case ENiagaraScriptUsage::EmitterUpdateScript:
+			TargetScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->EmitterUpdateScriptProps.Script;
+			SameNamespaceScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->EmitterSpawnScriptProps.Script;
+			break;
+		case ENiagaraScriptUsage::ParticleSpawnScript:
+		case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
+			TargetScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->SpawnScriptProps.Script;
+			SameNamespaceScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->UpdateScriptProps.Script;
+			break;
+		case ENiagaraScriptUsage::ParticleUpdateScript:
+			TargetScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->UpdateScriptProps.Script;
+			SameNamespaceScript = GetEmitterViewModel()->GetEmitter().GetEmitterData()->SpawnScriptProps.Script;
+			break;
+		}
+	}
+	else
+	{
+		TargetScript = SourceScript.Get();
+	}
+
+	if (TargetScript == nullptr)
+	{
+		return;
+	}
+
+	TSet<FNiagaraVariableBase> SharedParameters;
+	TArray<UNiagaraNodeAssignment*> TargetAssignmentNodes;
+	FNiagaraStackFunctionInputLinkedSharedUtilities::GatherSharedParametersAndSharedParameterAssignmentNodes(*TargetScript, SharedParameters, TargetAssignmentNodes);
+	if (SameNamespaceScript != nullptr)
+	{
+		TArray<UNiagaraNodeAssignment*> SameNamespaceAssignmentNodes;
+		FNiagaraStackFunctionInputLinkedSharedUtilities::GatherSharedParametersAndSharedParameterAssignmentNodes(*SameNamespaceScript, SharedParameters, SameNamespaceAssignmentNodes);
+	}
+
+	FName ParameterName = FNiagaraStackFunctionInputLinkedSharedUtilities::MakeSharedParameterName(LinkedSharedParameterTargetUsage, OwningFunctionCallNode->GetFunctionName(), InputParameterHandle.GetName());
+	TSet<FName> SharedParameterNames;
+	for (const FNiagaraVariableBase& SharedParameter : SharedParameters)
+	{
+		SharedParameterNames.Add(SharedParameter.GetName());
+	}
+	FName UniqueParameterName = FNiagaraUtilities::GetUniqueName(ParameterName, SharedParameterNames);
+	FNiagaraVariableBase SharedParameter = FNiagaraVariableBase(InputType, UniqueParameterName);
+
+	// Copy the current value of the input before making any edits so it can be pasted to the shared input.
+	UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+	Copy(ClipboardContent);
+
+	// Add the linked shared input to an existing or new assignment node.
+	FScopedTransaction ScopedTransaction(LOCTEXT("MoveToSharedTransaction", "Move input value to shared parameter."));
+	UNiagaraNodeAssignment* TargetAssignmentNode;
+	if (TargetAssignmentNodes.Num() > 0)
+	{
+		TargetAssignmentNode = TargetAssignmentNodes[0];
+		TargetAssignmentNode->AddAssignmentTarget(SharedParameter);
+		TargetAssignmentNode->RefreshFromExternalChanges();
+	}
+	else
+	{
+		UNiagaraScriptSource* TargetScriptSource = CastChecked<UNiagaraScriptSource>(TargetScript->GetLatestSource());
+		UNiagaraGraph* TargetGraph = TargetScriptSource->NodeGraph;
+		UNiagaraNodeOutput* TargetOutputNode = TargetGraph->FindEquivalentOutputNode(TargetScript->GetUsage(), TargetScript->GetUsageId());
+		if (TargetOutputNode == nullptr)
+		{
+			return;
+		}
+		TargetAssignmentNode = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ FNiagaraVariable(InputType, UniqueParameterName) }, *TargetOutputNode, 0, { FString() });
+	}
+	SetLinkedParameterValue(SharedParameter);
+
+	// Refresh children to make the shared linked input available and then paste the copied value.
+	RefreshChildren();
+	UNiagaraStackFunctionInput* SharedLinkedValueInput = GetSharedLinkedValueInput();
+	if (SharedLinkedValueInput != nullptr)
+	{
+		FText UnusedMessage;
+		SharedLinkedValueInput->Paste(ClipboardContent, UnusedMessage);
+	}
+}
+
+void UNiagaraStackFunctionInput::UnlinkFromSharedParameter()
+{
+	UNiagaraStackFunctionInput* SharedLinkedValueInput = GetSharedLinkedValueInput();
+	if (SharedLinkedValueInput != nullptr)
+	{
+		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+		SharedLinkedValueInput->Copy(ClipboardContent);
+
+		FScopedTransaction ScopedTransaction(LOCTEXT("UnlinkFromSharedParameter", "Unlink from shared parameter."));
+		Reset();
+		FText UnusedMessage;
+		Paste(ClipboardContent, UnusedMessage);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

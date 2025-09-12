@@ -297,6 +297,11 @@ void UNiagaraEditorSettings::SetupNamespaceMetadata()
 			.SetDescription(LOCTEXT("OwnerDescription", "A namespace modifier which specifies that an engine provided parameter comes from the owner, or component."))
 			.SetBackgroundColor(FLinearColor(FColor(170, 170, 170)))
 			.SetForegroundStyle("NiagaraEditor.ParameterName.NamespaceTextDark"),
+		FNiagaraNamespaceMetadata({FNiagaraConstants::SharedNamespace})
+			.SetDisplayName(LOCTEXT("SharedDisplayName", "Shared"))
+			.SetDescription(LOCTEXT("SharedDescription", "A namespace modifier which specifies that a parameter is being used to 'share' a value across multiple inputs and the UI should display it accordingly."))
+			.SetBackgroundColor(FLinearColor(FColor(170, 170, 170)))
+			.SetForegroundStyle("NiagaraEditor.ParameterName.NamespaceTextDark"),
 	};
 }
 

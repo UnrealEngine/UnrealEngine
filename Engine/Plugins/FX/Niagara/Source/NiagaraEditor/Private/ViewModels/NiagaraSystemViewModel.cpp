@@ -1226,7 +1226,7 @@ void FNiagaraSystemViewModel::SetToolkitCommands(const TSharedRef<FUICommandList
 	ToolkitCommands = InToolkitCommands;
 }
 
-const TArray<FNiagaraStackModuleData>& FNiagaraSystemViewModel::GetStackModuleDataByModuleEntry(UNiagaraStackEntry* ModuleEntry)
+const TArray<FNiagaraStackModuleData>& FNiagaraSystemViewModel::GetStackModuleDataByModuleEntry(const UNiagaraStackEntry* ModuleEntry)
 {
 	FGuid EmitterHandleId = FGuid();
 	FVersionedNiagaraEmitter Emitter;

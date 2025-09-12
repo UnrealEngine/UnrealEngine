@@ -376,6 +376,13 @@ void FNiagaraEditorWidgetsStyle::InitButtonStyles()
 	CompactComboButton.DownArrowPadding = FMargin(1.0f, 0.0f);
 	Set("NiagaraEditor.Stack.CompactComboButton", CompactComboButton);
 
+	FComboButtonStyle CompactComboButtonWithBorder = FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
+	CompactComboButtonWithBorder.DownArrowPadding = FMargin(1.0f, 0.0f);
+	CompactComboButtonWithBorder.ContentPadding = FMargin(0.0f, 2.0f);
+	CompactComboButtonWithBorder.ButtonStyle.NormalPadding = FMargin(6, 1, 2, 2);
+	CompactComboButtonWithBorder.ButtonStyle.PressedPadding = FMargin(6, 2, 2, 1);
+	Set("NiagaraEditor.Stack.CompactComboButtonWithBorder", CompactComboButtonWithBorder);
+
 	FButtonStyle InlineParameterButtonStyle = FButtonStyle()
 		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::AccentGray, 4.0f, FStyleColors::Input, 1.f))
 		.SetHovered(FSlateRoundedBoxBrush(FStyleColors::White, 4.0f, FStyleColors::Input, 1.f))

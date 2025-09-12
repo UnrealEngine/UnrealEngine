@@ -44,6 +44,7 @@ const FName FNiagaraConstants::LocalNamespace(TEXT("Local"));
 const FName FNiagaraConstants::InitialNamespace(TEXT("Initial"));
 const FName FNiagaraConstants::PreviousNamespace(TEXT("Previous"));
 const FName FNiagaraConstants::OwnerNamespace(TEXT("Owner"));
+const FName FNiagaraConstants::SharedNamespace(TEXT("Shared"));
 
 const FName FNiagaraConstants::EngineOwnerScopeName(TEXT("EngineOwner"));
 const FName FNiagaraConstants::EngineSystemScopeName(TEXT("EngineSystem"));

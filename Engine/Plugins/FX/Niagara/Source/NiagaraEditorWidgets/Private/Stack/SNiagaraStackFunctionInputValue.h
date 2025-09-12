@@ -33,6 +33,7 @@ public:
 	{
 		FullRow,
 		CompactInline,
+		LinkedInline,
 		EditDropDownOnly
 	};
 
@@ -43,6 +44,7 @@ public:
 		{ }
 		SLATE_ARGUMENT(ELayoutMode, LayoutMode)
 		SLATE_ATTRIBUTE(EVisibility, CompactActionMenuButtonVisibility)
+		SLATE_NAMED_SLOT(FArguments, ValueDecorator)
 	SLATE_END_ARGS();
 
 	void Construct(const FArguments& InArgs, UNiagaraStackFunctionInput* InFunctionInput);
@@ -61,6 +63,8 @@ private:
 	void ConstructLocalValueStructWidgets(TSharedRef<SHorizontalBox>& ValueBox);
 
 	void ConstructLinkedValueWidgets(TSharedRef<SHorizontalBox>& ValueBox);
+
+	void ConstructLinkedSharedValueWidgets(TSharedRef<SHorizontalBox>& ValueBox);
 
 	void ConstructDynamicValueWidgets(TSharedRef<SHorizontalBox>& ValueBox);
 
@@ -170,6 +174,8 @@ private:
 	void SetLibraryOnly(bool bInIsLibraryOnly);
 
 	FReply ScratchButtonPressed() const;
+
+	EVisibility GetVisibilityForHoverOnlyWidgets() const;
 
 private:
 	UNiagaraStackFunctionInput* FunctionInput;

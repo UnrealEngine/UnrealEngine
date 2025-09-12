@@ -1202,7 +1202,8 @@ void UNiagaraValidationRule_LWC::CheckValidity(const FNiagaraValidationContext& 
 				}
 
 				// check if the linked input variable is a vector
-				if (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Linked && Settings->bEnforceStrictStackTypes)
+				if ((Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Linked ||
+					Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::LinkedShared) && Settings->bEnforceStrictStackTypes)
 				{
 					FNiagaraVariable VectorVar(FNiagaraTypeDefinition::GetVec3Def(), Input->GetLinkedParameterValue().GetName());
 					const UNiagaraGraph* NiagaraGraph = Input->GetInputFunctionCallNode().GetNiagaraGraph();

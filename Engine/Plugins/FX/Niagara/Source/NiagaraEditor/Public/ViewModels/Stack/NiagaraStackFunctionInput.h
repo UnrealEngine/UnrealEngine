@@ -43,6 +43,8 @@ public:
 		Local,
 		/** The value is linked to a parameter defined outside of this function. */
 		Linked,
+		/** The value is linked to a shared parameter defined in the top level script. */
+		LinkedShared,
 		/** The value is provided by a secondary dynamic input function. */
 		Dynamic,
 		/** The value is provided by a data interface object. */
@@ -350,6 +352,22 @@ public:
 
 	NIAGARAEDITOR_API bool SupportsCustomExpressions() const;
 
+	/** Gets available target script usages which can be used to create shared linked parameters. */
+	NIAGARAEDITOR_API void GetAvailableScriptUsagesForSharedParameters(TArray<ENiagaraScriptUsage>& OutUsages) const;
+
+	/** Gets a stack function input to display and edit a linked value, when this input is linked to a shared linked parameter, otherwise returns null */
+	NIAGARAEDITOR_API UNiagaraStackFunctionInput* GetSharedLinkedValueInput();
+
+	/** Gets whether or not this input was created by another input to display and edit a shared linked value. */
+	NIAGARAEDITOR_API bool GetIsSharedLinkedValueInput() const { return bIsSharedLinkedValueInput; }
+
+	/** Moves the current value of this input, to a shared parameter and then changes the value of this input to link to that new parameter.  If a target usage is provided
+		the shared input parameter will be added to that script, otherwise the shared parameter will be added to a transient parameter in the current script. */
+	NIAGARAEDITOR_API void MoveValueToLinkedSharedParameter(TOptional<ENiagaraScriptUsage> LinkedSharedParameterTargetUsage);
+
+	/** Breaks the link to a shared parameter and copies the value of the shared parameter this input. */
+	NIAGARAEDITOR_API void UnlinkFromSharedParameter();
+
 protected:
 	//~ UNiagaraStackEntry interface
 	NIAGARAEDITOR_API virtual void FinalizeInternal() override;
@@ -360,11 +378,13 @@ protected:
 	NIAGARAEDITOR_API FString ResolveDisplayNameArgument(const FString& InArg) const;
 	NIAGARAEDITOR_API FStackIssueFixDelegate GetUpgradeDynamicInputVersionFix();
 
+	/** Sets whether or not this input was created by another input to display and edit a shared linked value. */
+	NIAGARAEDITOR_API void SetIsSharedLinkedValueInput(bool bInIsSharedLinkedValueInput) { bIsSharedLinkedValueInput = bInIsSharedLinkedValueInput; }
+
 private:
 	struct FInputValues
 	{
 		FInputValues()
-			: Mode(EValueMode::None)
 		{
 		}
 
@@ -373,9 +393,10 @@ private:
 			return Mode != EValueMode::None && Mode != EValueMode::InvalidOverride && Mode != EValueMode::UnsupportedDefault;
 		}
 
-		EValueMode Mode;
+		EValueMode Mode = EValueMode::None;
 		TSharedPtr<FStructOnScope> LocalStruct;
 		FNiagaraVariableBase LinkedParameter;
+		TWeakObjectPtr<UNiagaraNodeAssignment> SharedSourceAssignmentNode;
 		TWeakObjectPtr<UNiagaraNodeFunctionCall> DynamicNode;
 		TWeakObjectPtr<UNiagaraNodeCustomHlsl> ExpressionNode;
 		TWeakObjectPtr<UNiagaraDataInterface> DataObject;
@@ -584,6 +605,12 @@ private:
 
 	// If true then this stack entry is the semantic child of another stack entry
 	bool bIsSemanticChild = false;
+
+	/** A stack function input to display and edit a linked value, when this input is linked to a shared linked parameter. */
+	UPROPERTY()
+	TObjectPtr<UNiagaraStackFunctionInput> SharedLinkedInput;
+	/** Whether or not this input was created by another input to display and edit a shared linked value. */
+	bool bIsSharedLinkedValueInput = false;
 
 	// The value of the change id for the graph which owns the function call that owns this input as of the last refresh.
 	TOptional<FGuid> LastOwningGraphChangeId;

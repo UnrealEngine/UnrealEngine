@@ -225,6 +225,7 @@ struct FNiagaraConstants
 	static NIAGARA_API const FName InitialNamespace;
 	static NIAGARA_API const FName PreviousNamespace;
 	static NIAGARA_API const FName OwnerNamespace;
+	static NIAGARA_API const FName SharedNamespace;
 
 	static NIAGARA_API const FName EngineOwnerScopeName;
 	static NIAGARA_API const FName EngineSystemScopeName;

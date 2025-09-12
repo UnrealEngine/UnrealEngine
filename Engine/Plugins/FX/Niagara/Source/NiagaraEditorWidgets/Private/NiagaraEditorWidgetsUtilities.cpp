@@ -174,6 +174,7 @@ FText FNiagaraStackEditorWidgetsUtilities::GetIconTextForInputMode(UNiagaraStack
 	switch (InputValueMode)
 	{
 	case UNiagaraStackFunctionInput::EValueMode::Linked:
+	case UNiagaraStackFunctionInput::EValueMode::LinkedShared:
 		return FEditorFontGlyphs::Link;
 	case UNiagaraStackFunctionInput::EValueMode::Data:
 		return FEditorFontGlyphs::Database;
@@ -201,6 +202,8 @@ FText FNiagaraStackEditorWidgetsUtilities::GetIconToolTipForInputMode(UNiagaraSt
 	{
 	case UNiagaraStackFunctionInput::EValueMode::Linked:
 		return LOCTEXT("LinkInputIconToolTip", "Linked Value");
+	case UNiagaraStackFunctionInput::EValueMode::LinkedShared:
+		return LOCTEXT("LinkSharedInputIconToolTip", "Linked Shared Value");
 	case UNiagaraStackFunctionInput::EValueMode::Data:
 		return LOCTEXT("DataInterfaceInputIconToolTip", "Data Value");
 	case UNiagaraStackFunctionInput::EValueMode::ObjectAsset:
@@ -225,6 +228,7 @@ FName FNiagaraStackEditorWidgetsUtilities::GetIconColorNameForInputMode(UNiagara
 	switch (InputValueMode)
 	{
 	case UNiagaraStackFunctionInput::EValueMode::Linked:
+	case UNiagaraStackFunctionInput::EValueMode::LinkedShared:
 		return "NiagaraEditor.Stack.InputValueIconColor.Linked";
 	case UNiagaraStackFunctionInput::EValueMode::Data:
 		return "NiagaraEditor.Stack.InputValueIconColor.Data";
