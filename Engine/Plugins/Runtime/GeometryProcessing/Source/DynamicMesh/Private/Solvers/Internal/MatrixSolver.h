@@ -117,7 +117,8 @@ private:
 		MatrixSolver.analyzePattern(SparseMatrix);
 		MatrixSolver.factorize(SparseMatrix);
 
-		bSetup = true;	
+		// if the factorize succeeded, info() status should return 'success'
+		bSetup = (MatrixSolver.info() == Eigen::ComputationInfo::Success);
 	}
 private:
 
@@ -251,7 +252,7 @@ private:
 		MatrixSolver.analyzePattern(SparseMatrix);
 		MatrixSolver.factorize(SparseMatrix);
 
-		bSetup = true;
+		bSetup = (MatrixSolver.info() == Eigen::ComputationInfo::Success);
 
 		int32 n = Eigen::nbThreads();
 	}
