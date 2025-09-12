@@ -66,7 +66,26 @@ float4 GaussianBlurMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0) : 
 	return float4(OutColor.rgb, 1);
 }
 
-float4 DownsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0) : SV_Target0
+float4 OptimizedKawaseUpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in float4 SvPosition : SV_POSITION) : SV_Target0
+{
+	float2 OffsetScale = 4.0 * (0.5 - frac(0.5 * SvPosition.xy)) * ShaderParams.xy;
+	return (
+		ShaderParams.z * Texture2DSample(ElementTexture, ElementTextureSampler, clamp(InUVAndScreenPos.xy + ShaderParams2.z * OffsetScale, UVBounds.xy, UVBounds.zw)) +
+		0.5 * (1.0 - (ShaderParams.z + ShaderParams.w)) * (
+			Texture2DSample(ElementTexture, ElementTextureSampler, clamp(InUVAndScreenPos.xy + ShaderParams2.xy * OffsetScale, UVBounds.xy, UVBounds.zw)) +
+			Texture2DSample(ElementTexture, ElementTextureSampler, clamp(InUVAndScreenPos.xy + ShaderParams2.yx * OffsetScale, UVBounds.xy, UVBounds.zw))
+		) +
+		ShaderParams.w * Texture2DSample(ElementTexture, ElementTextureSampler, clamp(InUVAndScreenPos.xy + ShaderParams2.w * OffsetScale , UVBounds.xy, UVBounds.zw))
+	);
+}
+
+float4 Resample1Main(in noperspective float4 InUVAndScreenPos : TEXCOORD0) : SV_Target0
+{
+	return Texture2DSample(ElementTexture, ElementTextureSampler, clamp(InUVAndScreenPos.xy, UVBounds.xy, UVBounds.zw));
+}
+
+// Used both for downscaling and for symmetrical Kawase passes
+float4 Resample2x2Main(in noperspective float4 InUVAndScreenPos : TEXCOORD0) : SV_Target0
 {
 	float2 UV[4];
 
@@ -75,9 +94,9 @@ float4 DownsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0) : SV
 
 	// Shader params X/Y stores the UV offset in each direction
 	UV[0] = clamp(InUVAndScreenPos.xy + ShaderParams.xy * float2(-1, -1), MinUV, MaxUV);
-	UV[1] = clamp(InUVAndScreenPos.xy + ShaderParams.xy * float2(1, -1), MinUV, MaxUV);
-	UV[2] = clamp(InUVAndScreenPos.xy + ShaderParams.xy * float2(-1, 1), MinUV, MaxUV);
-	UV[3] = clamp(InUVAndScreenPos.xy + ShaderParams.xy * float2(1, 1), MinUV, MaxUV);
+	UV[1] = clamp(InUVAndScreenPos.xy + ShaderParams.xy * float2(+1, -1), MinUV, MaxUV);
+	UV[2] = clamp(InUVAndScreenPos.xy + ShaderParams.xy * float2(-1, +1), MinUV, MaxUV);
+	UV[3] = clamp(InUVAndScreenPos.xy + ShaderParams.xy * float2(+1, +1), MinUV, MaxUV);
 
 	float4 Sample[4];
 
@@ -86,7 +105,7 @@ float4 DownsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0) : SV
 		Sample[i] = Texture2DSample(ElementTexture, ElementTextureSampler, UV[i]);
 	}
 
-	return float4(Sample[0] + Sample[1] + Sample[2] + Sample[3]) * 0.25f;
+	return 0.25 * float4(Sample[0] + Sample[1] + Sample[2] + Sample[3]);
 }
 
 float2 Map(float2 value, float2 min1, float2 max1, float2 min2, float2 max2)
