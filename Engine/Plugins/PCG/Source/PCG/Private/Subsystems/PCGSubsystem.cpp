@@ -1919,34 +1919,60 @@ void UPCGSubsystem::OnPCGGraphCleaned(UPCGComponent* InComponent)
 
 #endif // WITH_EDITOR
 
-UPCGData* UPCGSubsystem::GetPCGData(FPCGTaskId InGraphExecutionTaskId)
+UPCGData* UPCGSubsystem::GetPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
-	return GraphExecutor ? GraphExecutor->GetPCGData(InGraphExecutionTaskId) : nullptr;
+	bOutFound = false;
+	return GraphExecutor ? GraphExecutor->GetPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
-UPCGData* UPCGSubsystem::GetInputPCGData(FPCGTaskId InGraphExecutionTaskId)
+UPCGData* UPCGSubsystem::GetInputPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
-	return GraphExecutor ? GraphExecutor->GetInputPCGData(InGraphExecutionTaskId) : nullptr;
+	bOutFound = false;
+	return GraphExecutor ? GraphExecutor->GetInputPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
-UPCGData* UPCGSubsystem::GetActorPCGData(FPCGTaskId InGraphExecutionTaskId)
+UPCGData* UPCGSubsystem::GetActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
-	return GraphExecutor ? GraphExecutor->GetActorPCGData(InGraphExecutionTaskId) : nullptr;
+	bOutFound = false;
+	return GraphExecutor ? GraphExecutor->GetActorPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
-UPCGData* UPCGSubsystem::GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId)
+UPCGData* UPCGSubsystem::GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
-	return GraphExecutor ? GraphExecutor->GetLandscapePCGData(InGraphExecutionTaskId) : nullptr;
+	bOutFound = false;
+	return GraphExecutor ? GraphExecutor->GetLandscapePCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
-UPCGData* UPCGSubsystem::GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId)
+UPCGData* UPCGSubsystem::GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
-	return GraphExecutor ? GraphExecutor->GetLandscapeHeightPCGData(InGraphExecutionTaskId) : nullptr;
+	bOutFound = false;
+	return GraphExecutor ? GraphExecutor->GetLandscapeHeightPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
-UPCGData* UPCGSubsystem::GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId)
+UPCGData* UPCGSubsystem::GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
-	return GraphExecutor ? GraphExecutor->GetOriginalActorPCGData(InGraphExecutionTaskId) : nullptr;
+	bOutFound = false;
+	return GraphExecutor ? GraphExecutor->GetOriginalActorPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
+}
+
+TOptional<FBox> UPCGSubsystem::GetBounds(FPCGTaskId InGraphExecutionTaskId)
+{
+	return GraphExecutor ? GraphExecutor->GetBounds(InGraphExecutionTaskId) : TOptional<FBox>();
+}
+
+TOptional<FBox> UPCGSubsystem::GetOriginalBounds(FPCGTaskId InGraphExecutionTaskId)
+{
+	return GraphExecutor ? GraphExecutor->GetOriginalBounds(InGraphExecutionTaskId) : TOptional<FBox>();
+}
+
+TOptional<FBox> UPCGSubsystem::GetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId)
+{
+	return GraphExecutor ? GraphExecutor->GetLocalSpaceBounds(InGraphExecutionTaskId) : TOptional<FBox>();
+}
+
+TOptional<FBox> UPCGSubsystem::GetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId)
+{
+	return GraphExecutor ? GraphExecutor->GetOriginalLocalSpaceBounds(InGraphExecutionTaskId) : TOptional<FBox>();
 }
 
 void UPCGSubsystem::SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData)
@@ -1994,6 +2020,38 @@ void UPCGSubsystem::SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, U
 	if (GraphExecutor)
 	{
 		GraphExecutor->SetOriginalActorPCGData(InGraphExecutionTaskId, InData);
+	}
+}
+
+void UPCGSubsystem::SetBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->SetBounds(InGraphExecutionTaskId, InBounds);
+	}
+}
+
+void UPCGSubsystem::SetOriginalBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->SetOriginalBounds(InGraphExecutionTaskId, InBounds);
+	}
+}
+
+void UPCGSubsystem::SetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->SetLocalSpaceBounds(InGraphExecutionTaskId, InBounds);
+	}
+}
+
+void UPCGSubsystem::SetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->SetOriginalLocalSpaceBounds(InGraphExecutionTaskId, InBounds);
 	}
 }
 

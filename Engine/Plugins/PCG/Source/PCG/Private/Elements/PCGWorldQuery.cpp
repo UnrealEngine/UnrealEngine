@@ -183,10 +183,8 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	UPCGComponent* OriginalComponent = SourceComponent->GetOriginalComponent();
-	AActor* Owner = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
-	FTransform Transform = Owner ? Owner->GetTransform() : FTransform::Identity;
-	FBox LocalBounds = Owner ? PCGHelpers::GetActorLocalBounds(Owner) : FBox(EForceInit::ForceInit);
+	const FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
+	const FBox LocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
 
 	if (!QueryParams.bOverrideDefaultParams)
 	{

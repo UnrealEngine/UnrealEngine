@@ -103,12 +103,16 @@ public:
 	virtual UWorld* GetWorld() const override;
 	virtual bool HasAuthority() const override;
 	virtual FBox GetBounds() const override;
+	virtual FBox GetOriginalBounds() const override;
+	virtual FBox GetLocalSpaceBounds() const override;
+	virtual FBox GetOriginalLocalSpaceBounds() const override;
 	virtual bool Use2DGrid() const override;
 	virtual UPCGGraph* GetGraph() const override;
 	virtual UPCGGraphInstance* GetGraphInstance() const override;
 	virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
 	virtual void Cancel() override;
 	virtual bool IsGenerating() const override;
+	virtual void ExecutePreGraph(FPCGContext* InContext) override;
 	virtual bool IsManagedByRuntimeGenSystem() const override;
 	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
 	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
@@ -551,6 +555,10 @@ public:
 	UE_API UPCGSubsystem* GetSubsystem() const;
 
 	UE_API FBox GetGridBounds() const;
+	UE_API FBox GetOriginalGridBounds() const;
+	UE_API FBox GetLocalSpaceBounds() const;
+	UE_API FBox GetOriginalLocalSpaceBounds() const;
+
 	FBox GetLastGeneratedBounds() const { return LastGeneratedBounds; }
 
 	/** Builds the PCG data from a given actor and its PCG component, and places it in a data collection with appropriate tags */
@@ -654,6 +662,8 @@ private:
 	uint32 RuntimeGridDescriptorHash = 0;
 
 private:
+	void ExecutePreGraph(FPCGContext* InContext);
+
 	UE_API UPCGData* CreatePCGData() const;
 	UE_API UPCGData* CreateInputPCGData() const;
 	UE_API UPCGData* CreateActorPCGData() const;

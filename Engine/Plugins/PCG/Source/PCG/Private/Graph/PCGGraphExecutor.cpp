@@ -217,8 +217,6 @@ FPCGGraphExecutor::FPCGGraphExecutor()
 FPCGGraphExecutor::FPCGGraphExecutor(UWorld* InWorld)
 	: World(InWorld)
 {
-	static_assert((int8)(EExecutionCacheDataType::Count) == ExecutionCacheSize);
-
 	GameThreadHandler = MakeShared<FGameThreadHandler>(this);
 }
 
@@ -702,31 +700,6 @@ IPCGBaseSubsystem* FPCGGraphExecutor::GetSubsystem() const
 	else
 	{
 		return UPCGEngineSubsystem::Get();
-	}
-}
-
-UPCGData* FPCGGraphExecutor::GetExecutionCacheData(FPCGTaskId InGraphExecutionTaskId, EExecutionCacheDataType InExecutionCacheDataType)
-{
-	if (InGraphExecutionTaskId != InvalidPCGTaskId)
-	{
-		PCGGraphExecutor::TScopeLock ScopeLock(GraphExecutionCachesLock);
-		if (FGraphExecutionCache* GraphExecutionCache = GraphExecutionCaches.Find(InGraphExecutionTaskId))
-		{
-			return GraphExecutionCache->Data[(int8)InExecutionCacheDataType];
-		}
-	}
-
-	return nullptr;
-}
-
-void FPCGGraphExecutor::SetExecutionCacheData(FPCGTaskId InGraphExecutionTaskId, EExecutionCacheDataType InExecutionCacheDataType, UPCGData* InData)
-{
-	if (InGraphExecutionTaskId != InvalidPCGTaskId)
-	{
-		PCGGraphExecutor::TScopeLock ScopeLock(GraphExecutionCachesLock);
-		FGraphExecutionCache& GraphExecutionCache = GraphExecutionCaches.FindOrAdd(InGraphExecutionTaskId);
-		check(!GraphExecutionCache.Data[(int8)InExecutionCacheDataType]);
-		GraphExecutionCache.Data[(int8)InExecutionCacheDataType] = InData;
 	}
 }
 
@@ -2448,8 +2421,7 @@ void FPCGGraphExecutor::ClearResults()
 		{
 			NextTaskId = 0;
 
-			PCGGraphExecutor::TScopeLock ChildScopeLock(GraphExecutionCachesLock);
-			GraphExecutionCaches.Empty();
+			PerExecutionCache.Clear();
 		}
 	}
 
@@ -2709,13 +2681,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 		});
 	}
 
-	{
-		PCGGraphExecutor::TScopeLock ScopeLock(GraphExecutionCachesLock);
-		for (TMap<FPCGTaskId, FGraphExecutionCache>::TIterator It = GraphExecutionCaches.CreateIterator(); It; ++It)
-		{
-			It.Value().AddStructReferencedObjects(Collector);
-		}
-	}
+	PerExecutionCache.AddStructReferencedObjects(Collector);
 
 	{
 		PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
@@ -2729,22 +2695,6 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 
 	GraphCompiler.AddReferencedObjects(Collector);
-}
-
-FPCGGraphExecutor::FGraphExecutionCache::FGraphExecutionCache()
-{
-	for (int32 i = 0; i < (int32)EExecutionCacheDataType::Count; ++i)
-	{
-		Data[i] = nullptr;
-	}
-}
-
-void FPCGGraphExecutor::FGraphExecutionCache::AddStructReferencedObjects(FReferenceCollector& Collector)
-{
-	for (int32 i = 0; i < (int32)EExecutionCacheDataType::Count; ++i)
-	{
-		Collector.AddReferencedObject(Data[i]);
-	}
 }
 
 FPCGElementPtr FPCGGraphExecutor::GetFetchInputElement()
@@ -2938,29 +2888,18 @@ bool FPCGPreGraphElement::ExecuteInternal(FPCGContext* Context) const
 
 	check(IsInGameThread());
 	const bool bIsValid = Context->ExecutionSource.IsValid();
-	UPCGComponent* Component = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
 
-	// Early out if the component has been deleted/is invalid
-	if (!Component)
+	// Early out if the execution source has been deleted/is invalid
+	if (!ExecutionSource)
 	{
-		// If the component should exist but it doesn't (which is all the time here, previously we checked for it), then this should be cancelled
+		// If the execution source should exist but it doesn't (which is all the time here, previously we checked for it), then this should be cancelled
 		Context->OutputData.bCancelExecution = !bIsValid;
 		return true;
 	}
 
-#if WITH_EDITOR
-	Component->StartGenerationInProgress();
-#endif
+	ExecutionSource->GetExecutionState().ExecutePreGraph(Context);
 
-	ensureMsgf(Component->GetGenerationTaskId() != InvalidPCGTaskId, TEXT("Component was Scheduled for generation without having its CurrentGenerationTask assigned"));
-
-	{
-		PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(Component);
-		
-		// Call getters which will create the data and cache it
-		Component->GetActorPCGData();
-		Component->GetOriginalActorPCGData();
-	}
 	return true;
 }
 
