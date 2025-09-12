@@ -115,6 +115,8 @@ private:
 
 	/** Cached pointer to the scene depth capture. */
 	mutable TWeakObjectPtr<UCompositeSceneCapture2DComponent> CachedSceneDepthCapture;
+
+	friend class FCompositeLayerSingleLightShadowCustomization;
 };
 
 #undef UE_API

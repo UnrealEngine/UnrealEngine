@@ -17,9 +17,13 @@
 #include "PropertyEditorModule.h"
 #include "Customizations/CompositeActorCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
+#include "Customizations/CompositeLayerSceneCaptureCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
+#include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
+#include "Layers/CompositeLayerSingleLightShadow.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
@@ -158,6 +162,16 @@ void FCompositeEditorModule::RegisterCustomizations()
 	);
 
 	PropertyModule.RegisterCustomClassLayout(
+			UCompositeLayerSceneCapture::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSceneCaptureCustomization::MakeInstance)
+		);
+
+	PropertyModule.RegisterCustomClassLayout(
+			UCompositeLayerSingleLightShadow::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSingleLightShadowCustomization::MakeInstance)
+		);
+
+	PropertyModule.RegisterCustomClassLayout(
 		ACompositeActor::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeActorCustomization::MakeInstance)
 	);
@@ -172,6 +186,8 @@ void FCompositeEditorModule::UnregisterCustomizations()
 			PropertyModule->UnregisterCustomClassLayout(ACompositeActor::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerPlate::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSceneCapture::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSingleLightShadow::StaticClass()->GetFName());
 		}
 	}
 }
