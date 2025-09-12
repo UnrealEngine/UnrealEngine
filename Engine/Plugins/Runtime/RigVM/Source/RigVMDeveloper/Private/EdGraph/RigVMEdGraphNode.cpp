@@ -1513,7 +1513,23 @@ float URigVMEdGraphNode::GetFadedOutState() const
 	}
 	if (IsExcludedFromPreview())
 	{
-		return 0.4f;
+		bool bWasRunDuringLastEval = false;
+		if (CachedModelNode.IsValid())
+		{
+			if(IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
+			{
+				if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
+				{
+					const int32 Count = CachedModelNode->GetInstructionVisitedCount(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
+					bWasRunDuringLastEval = Count > 0;
+				}
+			}
+		}
+
+		if (!bWasRunDuringLastEval)
+		{
+			return 0.4f;
+		}
 	}
 #endif
 	return 1.f;
@@ -2084,15 +2100,15 @@ void URigVMEdGraphNode::InvalidateNodeColor()
 {
 	if(const URigVMNode* ModelNode = GetModelNode())
 	{
-		if (ModelNode->IsOutDated())
-		{
-			static const FLinearColor WarningColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
-			SetColorFromModel(WarningColor);
-		}
-		else if (ModelNode->HasEarlyExitMarker())
+		if (ModelNode->HasEarlyExitMarker())
 		{
 			static constexpr FLinearColor PreviewColor = FLinearColor(0.f,0.f,1.f,1.f);
 			SetColorFromModel(PreviewColor);
+		}
+		else if (ModelNode->IsOutDated())
+		{
+			static const FLinearColor WarningColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
+			SetColorFromModel(WarningColor);
 		}
 		else
 		{

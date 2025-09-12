@@ -276,13 +276,12 @@ public:
 	/**
 	 * Sets the instruction index to exit early on 
 	 */
-	bool SetEarlyExitInstruction(int32 InInstructionIndex);
-	bool SetEarlyExitInstruction(URigVMNode* InNodeToExitEarlyAfter);
+	bool SetEarlyExitInstruction(URigVMNode* InNodeToExitEarlyAfter, int32 InInstruction = INDEX_NONE, bool bRequestHyperLink = false);
 
 	/**
 	 * Resets / removes the instruction index to exit early on 
 	 */
-	bool ResetEarlyExitInstruction();
+	bool ResetEarlyExitInstruction(bool bResetCallstack = true);
 
 	/**
 	 * Toggles the preview here functionality based on the selection
@@ -557,7 +556,7 @@ protected:
 	TObjectPtr<URigVMGraph> TemplateModel;
 	TObjectPtr<URigVMController> TemplateController;
 	mutable TArray<UObject::FAssetRegistryTag> CachedAssetTags;
-
+	TArray<TPair<TWeakObjectPtr<URigVMNode>,int32>> LastPreviewHereNodes;
 	
 
 	bool bSuspendModelNotificationsForSelf;
