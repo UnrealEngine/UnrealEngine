@@ -172,6 +172,8 @@ struct FCachedAnimTransitionData
 	FName ToStateName;
 
 	ENGINE_API float GetCrossfadeDuration(UAnimInstance& InAnimInstance) const;
+	ENGINE_API float GetTimeElapsed(UAnimInstance& InAnimInstance) const;
+	ENGINE_API float GetTimeElapsedFraction(UAnimInstance& InAnimInstance) const;
 
 private:
 	ENGINE_API void CacheIndices(UAnimInstance& InAnimInstance) const;
