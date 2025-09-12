@@ -825,7 +825,7 @@ private:
 	/** 
 	 * True if the 'r.UseClusteredDeferredShading' flag is 1 and sufficient feature level. 
 	 */
-	bool ShouldUseClusteredDeferredShading() const;
+	bool ShouldUseClusteredDeferredShading(EShaderPlatform InPlatform) const;
 
 	/**
 	 * Have the lights been injected into the light grid?

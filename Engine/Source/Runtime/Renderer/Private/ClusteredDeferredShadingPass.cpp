@@ -51,12 +51,12 @@ DECLARE_GPU_STAT_NAMED(ClusteredShading, TEXT("Clustered Shading"));
 
 using namespace LightFunctionAtlas;
 
-bool FDeferredShadingSceneRenderer::ShouldUseClusteredDeferredShading() const
+bool FDeferredShadingSceneRenderer::ShouldUseClusteredDeferredShading(EShaderPlatform InPlatform) const
 {
 	// The feature level is the same as in the shader compile conditions below, maybe we don't need SM5?
 	// NOTE: should also take into account the conditions for building the light grid, since these 
 	//       shaders might have another feature level.
-	return CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0 && GUseClusteredDeferredShading != 0 && Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5;
+	return CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0 && GUseClusteredDeferredShading != 0 && Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM6 && DoesPlatformSupportVirtualShadowMaps(InPlatform);
 }
 
 bool FDeferredShadingSceneRenderer::AreLightsInLightGrid() const
@@ -137,7 +137,13 @@ class FClusteredShadingPS : public FGlobalShader
 			return false;
 		}
 
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0;
+		// Cluster shading requires VSM support
+		if (!DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6) && CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -315,7 +321,7 @@ void FDeferredShadingSceneRenderer::AddClusteredDeferredShadingPass(
 	FRDGTextureRef HairStrandsShadowMaskBits,
 	FRDGTextureRef LightingChannelsTexture)
 {
-	check(ShouldUseClusteredDeferredShading());
+	check(ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform()));
 
 	const int32 NumLightsToRender = SortedLightsSet.ClusteredSupportedEnd;
 
