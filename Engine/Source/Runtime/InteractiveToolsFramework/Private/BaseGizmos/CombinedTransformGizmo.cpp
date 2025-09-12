@@ -820,7 +820,7 @@ bool UCombinedTransformGizmo::SetSubGizmoComponent(ETransformGizmoSubElements El
 	using namespace UE::Geometry;
 	using namespace CombinedTransformGizmoLocals;
 
-	if (!GizmoActor)
+	if (!IsValid(GizmoActor))
 	{
 		return false;
 	}
@@ -990,6 +990,11 @@ void UCombinedTransformGizmo::SetWorldAlignmentFunctions(
 	ShouldAlignDestination = MoveTemp(ShouldAlignTranslationIn);
 	DestinationAlignmentRayCaster = MoveTemp(TranslationAlignmentRayCasterIn);
 
+	if (!ensure(IsValid(GizmoActor)))
+	{
+		return;
+	}
+
 	// We allow this function to be called after Setup(), so modify any existing translation/rotation sub gizmos.
 	// Unfortunately we keep all the sub gizmos in one list, and the scaling gizmos are differentiated from the
 	// translation ones mainly in the components they use. So this ends up being a slightly messy set of checks,
@@ -1136,7 +1141,7 @@ void UCombinedTransformGizmo::Shutdown()
 {
 	ClearActiveTarget();
 
-	if (GizmoActor)
+	if (IsValid(GizmoActor))
 	{
 		GizmoActor->Destroy();
 		GizmoActor = nullptr;
@@ -1147,7 +1152,7 @@ void UCombinedTransformGizmo::Shutdown()
 
 void UCombinedTransformGizmo::UpdateCameraAxisSource()
 {
-	if (CameraAxisSource != nullptr && GizmoActor != nullptr)
+	if (CameraAxisSource != nullptr && IsValid(GizmoActor))
 	{
 		UE::GizmoUtil::UpdateCameraAxisSource(*CameraAxisSource, GetGizmoManager(), 
 			GizmoActor->GetTransform().GetLocation());
@@ -1327,6 +1332,11 @@ void UCombinedTransformGizmo::SetActiveTarget(UTransformProxy* Target, IToolCont
 		ClearActiveTarget();
 	}
 
+	if (!ensure(IsValid(GizmoActor)))
+	{
+		return;
+	}
+
 	ActiveTarget = Target;
 	TransactionProviderAtLastSetActiveTarget = TransactionProvider;
 
@@ -1438,12 +1448,21 @@ void UCombinedTransformGizmo::SetActiveTarget(UTransformProxy* Target, IToolCont
 
 FTransform UCombinedTransformGizmo::GetGizmoTransform() const
 {
+	if (!ensure(IsValid(GizmoActor)))
+	{
+		return FTransform::Identity;
+	}
 	USceneComponent* GizmoComponent = GizmoActor->GetRootComponent();
 	return GizmoComponent->GetComponentTransform();
 }
 
 void UCombinedTransformGizmo::ReinitializeGizmoTransform(const FTransform& NewTransform, bool bKeepGizmoUnscaled)
 {
+	if (!ensure(IsValid(GizmoActor)))
+	{
+		return;
+	}
+
 	// To update the gizmo location without triggering any callbacks, we temporarily
 	// store a copy of the callback list, detach them, reposition, and then reattach
 	// the callbacks.
@@ -1467,8 +1486,11 @@ void UCombinedTransformGizmo::ReinitializeGizmoTransform(const FTransform& NewTr
 
 void UCombinedTransformGizmo::SetNewGizmoTransform(const FTransform& NewTransform, bool bKeepGizmoUnscaled)
 {
-	check(ActiveTarget != nullptr);
-
+	if (!ensure(ActiveTarget))
+	{
+		return;
+	}
+	
 	BeginTransformEditSequence();
 	UpdateTransformDuringEditSequence(NewTransform, bKeepGizmoUnscaled);
 	EndTransformEditSequence();
@@ -1492,7 +1514,10 @@ void UCombinedTransformGizmo::EndTransformEditSequence()
 
 void UCombinedTransformGizmo::UpdateTransformDuringEditSequence(const FTransform& NewTransform, bool bKeepGizmoUnscaled)
 {
-	check(ActiveTarget != nullptr);
+	if (!ensure(ActiveTarget && IsValid(GizmoActor)))
+	{
+		return;
+	}
 
 	USceneComponent* GizmoComponent = GizmoActor->GetRootComponent();
 	FTransform GizmoTransform = NewTransform;
@@ -1518,6 +1543,11 @@ void UCombinedTransformGizmo::SetNewChildScale(const FVector& NewChildScale)
 
 void UCombinedTransformGizmo::SetVisibility(bool bVisible)
 {
+	if (!ensure(IsValid(GizmoActor)))
+	{
+		return;
+	}
+
 	bool bPreviousVisibility = !GizmoActor->IsHidden();
 
 	GizmoActor->SetActorHiddenInGame(bVisible == false);
@@ -1545,7 +1575,7 @@ ETransformGizmoSubElements UCombinedTransformGizmo::GetGizmoElements()
 {
 	using namespace CombinedTransformGizmoLocals;
 
-	return GetSubElementFlagsFromActor(GizmoActor);
+	return GetSubElementFlagsFromActor(GizmoActor.Get());
 }
 
 UInteractiveGizmo* UCombinedTransformGizmo::AddAxisTranslationGizmo(
