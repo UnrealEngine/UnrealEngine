@@ -6,6 +6,7 @@ class UInstancedStaticMeshComponent;
 class UMeshComponent;
 class FFoliageFacade;
 class AActor;
+struct FAssetData;
 
 namespace PV::Utilities
 {
