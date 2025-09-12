@@ -1507,7 +1507,7 @@ void BuildSkinnedAssetMapping(const USkinnedAsset& Asset, FSkinnedAssetMapping& 
 	const int32 NumAnimBones = AnimRefSkeleton.GetRawBoneNum();
 
 	// Get Number of RawBones (no virtual)
-	Mapping.BoneCount = AnimRefSkeleton.GetRawBoneNum();
+	Mapping.BoneCount = NumMeshBones;
 
 	// Get the skeleton reference pose in local space;
 	const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
