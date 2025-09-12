@@ -175,10 +175,10 @@ void FPVMeshBuilder::SetNjordPixelID(FGeometryCollection& OutGeometryCollection)
 	for (const auto& KeyValuePair : BudNumberPointIndicesMap)
 	{
 		int ValueIndex = 0;
-		for (auto Value : KeyValuePair.Value)
+		for (const auto Value : KeyValuePair.Value)
 		{
 			//Modify NjordPixelID
-			float NjordPixelID = KeyValuePair.Key + (float)ValueIndex / KeyValuePair.Value.Num();
+			float NjordPixelID = KeyValuePair.Key + static_cast<float>(ValueIndex) / KeyValuePair.Value.Num();
 			NjordPixelIds[Value] = NjordPixelID;
 			ValueIndex++;
 		}
@@ -302,51 +302,51 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(const PV::Facades::FPointFacad
 
 		// Compute scale removal gradient
 		const float PointHullGradient =
-			MeshBuilderParams.PointHullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient) * MeshBuilderParams.PointHullRetention;
+			MeshBuilderParams.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient) * MeshBuilderParams.HullRetention;
 
 		const float PointMainTrunkGradient =
-			MeshBuilderParams.PointMainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient) * MeshBuilderParams.PointMainTrunkRetention;
+			MeshBuilderParams.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient) * MeshBuilderParams.MainTrunkRetention;
 
 		const float PointGroundGradient =
-			MeshBuilderParams.PointGroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient) * MeshBuilderParams.PointGroundRetention;
+			MeshBuilderParams.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient) * MeshBuilderParams.GroundRetention;
 
 		const float ScaleRemovalGradient =
 			(ScaleGradient + PointHullGradient + PointMainTrunkGradient + PointGroundGradient) * MaxPointScale / 100.0f;
 
 		// Compute mesh divisions gradient
-		const float DivisionsScaleGradient = MeshBuilderParams.DivisionScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
-		const float DivisionsHullGradient = MeshBuilderParams.DivisionHullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
-		const float DivisionsMainTrunkGradient = MeshBuilderParams.DivisionMainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
-		const float DivisionsGroundGradient = MeshBuilderParams.DivisionGroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
+		const float DivisionsScaleGradient = MeshBuilderParams.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
+		const float DivisionsHullGradient = MeshBuilderParams.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
+		const float DivisionsMainTrunkGradient = MeshBuilderParams.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
+		const float DivisionsGroundGradient = MeshBuilderParams.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
 
 		const float InterpolatedHullGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
 			FVector2f(DivisionsHullGradient, 1.0f),
-			1.0f - MeshBuilderParams.DivisionHullRetention);
+			1.0f - MeshBuilderParams.HullRetention);
 		const float InterpolatedMainTrunkGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
 			FVector2f(DivisionsMainTrunkGradient, 1.0f),
-			1.0f - MeshBuilderParams.DivisionMainTrunkRetention);
+			1.0f - MeshBuilderParams.MainTrunkRetention);
 		const float InterpolatedGroundGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
 			FVector2f(DivisionsGroundGradient, 1.0f),
-			1.0f - MeshBuilderParams.DivisionGroundRetention);
+			1.0f - MeshBuilderParams.GroundRetention);
 
 		const float MeshDivisionsGradient = DivisionsScaleGradient * InterpolatedHullGradient * InterpolatedMainTrunkGradient *
 			InterpolatedGroundGradient;
 		OutMeshDivisionsGradients.Add(MeshDivisionsGradient);
 
 		// Compute delta modifier gradient
-		const float SegmentScaleGradient = MeshBuilderParams.SegmentScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
-		const float SegmentHullGradient = MeshBuilderParams.SegmentHullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
-		const float SegmentMainTrunkGradient = MeshBuilderParams.SegmentMainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
-		const float SegmentGroundGradient = MeshBuilderParams.SegmentGroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
+		const float SegmentScaleGradient = MeshBuilderParams.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
+		const float SegmentHullGradient = MeshBuilderParams.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
+		const float SegmentMainTrunkGradient = MeshBuilderParams.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
+		const float SegmentGroundGradient = MeshBuilderParams.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
 
 		const float DeltaModifierGradient =
-			(SegmentScaleGradient * MeshBuilderParams.SegmentScaleRetention) +
-			(SegmentHullGradient * MeshBuilderParams.SegmentHullRetention) +
-			(SegmentMainTrunkGradient * MeshBuilderParams.SegmentMainTrunkRetention) +
-			(SegmentGroundGradient * MeshBuilderParams.SegmentGroundRetention);
+			(SegmentScaleGradient * MeshBuilderParams.ScaleRetention) +
+			(SegmentHullGradient * MeshBuilderParams.HullRetention) +
+			(SegmentMainTrunkGradient * MeshBuilderParams.MainTrunkRetention) +
+			(SegmentGroundGradient * MeshBuilderParams.GroundRetention);
 
 		// Should the point be removed per scale gradient
 		if (!HardPoints.Contains(PointIndex) && MeshBuilderParams.PointRemoval > 0.0f && ScaleRemovalGradient < MeshBuilderParams.PointRemoval)

@@ -27,7 +27,7 @@ struct FPVGravityParams
 	UPROPERTY(EditAnywhere, Category="Gravity")
 	EGravityMode Mode = EGravityMode::Gravity;
 
-	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=1.0f))
 	float Gravity = 0;
 
 	UPROPERTY(EditAnywhere, Category="Gravity", meta=(EditCondition = "Mode == EGravityMode::Gravity"))

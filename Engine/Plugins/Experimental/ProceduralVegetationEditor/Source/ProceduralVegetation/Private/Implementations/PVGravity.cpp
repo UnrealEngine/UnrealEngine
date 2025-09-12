@@ -106,7 +106,7 @@ void FPVGravity::ApplyGravity(
 				FVector2f(FMath::Max(0.1f, 1 - InGravityParams.AngleCorrection), 1),
 				YDot);
 
-			const float GravityImpact = InGravityParams.Gravity * (1 - InPScaleGradient) * YDot;
+			const float GravityImpact = (InGravityParams.Gravity / 10.0f) * (1 - InPScaleGradient) * YDot;
 			const FVector3f GravityForce = FMath::Lerp(InRelativeDirection, GravityDirection, GravityImpact).GetUnsafeNormal();
 			return FQuat4f::FindBetween(InRelativeDirection, GravityForce);
 		};
