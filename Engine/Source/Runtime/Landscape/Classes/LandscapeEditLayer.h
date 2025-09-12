@@ -277,9 +277,6 @@ public:
 
 #endif // WITH_EDITOR
 
-	/**
-	* @return a list of actions that can be triggered on this edit layer
-	*/
 	UE_DEPRECATED(5.7, "Register custom context menu actions using RegisterCustomEditLayerClassLayout from ILandscapeEditorModule")
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual TArray<FEditLayerAction> GetActions() const 
