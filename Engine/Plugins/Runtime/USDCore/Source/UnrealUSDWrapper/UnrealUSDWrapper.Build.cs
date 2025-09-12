@@ -228,6 +228,11 @@ namespace UnrealBuildTool.Rules
 				PublicDefinitions.Add("USD_FORCE_DISABLED=1");
 				bEnableUsdSdk = false;
 			}
+			else if (!Target.bCompilePython && Target.bMergeModules)
+			{
+				PublicDefinitions.Add("USD_FORCE_DISABLED=0");
+				bEnableUsdSdk = false;
+			}
 			else
 			{
 				PublicDefinitions.Add("USD_FORCE_DISABLED=0");
