@@ -59,7 +59,7 @@ public:
 
 private:
 	/** Convenience function to access the actor-managed scene capture component. */
-	class USceneCaptureComponent2D* GetSceneCaptureComponent() const;
+	class UCompositeSceneCapture2DComponent* GetSceneCaptureComponent() const;
 
 	/**
 	 * List of actors to be rendered from the scene capture.

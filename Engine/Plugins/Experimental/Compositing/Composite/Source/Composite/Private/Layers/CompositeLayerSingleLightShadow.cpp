@@ -6,7 +6,7 @@
 #include "CompositeActor.h"
 #include "CompositeRenderTargetPool.h"
 #include "Passes/CompositePassMaterial.h"
-#include "Components/SceneCaptureComponent2D.h"
+#include "Components/CompositeSceneCapture2DComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Passes/CompositeCorePassProxy.h"
@@ -178,15 +178,6 @@ void UCompositeLayerSingleLightShadow::SetEnabled(bool bInEnabled)
 void UCompositeLayerSingleLightShadow::BeginDestroy()
 {
 	Super::BeginDestroy();
-
-	if (USceneCaptureComponent2D* CaptureComponent = CachedShadowMapCapture.Get())
-	{
-		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
-	}
-	if (USceneCaptureComponent2D* CaptureComponent = CachedSceneDepthCapture.Get())
-	{
-		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
-	}
 }
 
 #if WITH_EDITOR
@@ -340,9 +331,9 @@ void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<TSoftObject
 	CachedSceneDepthCapture->HiddenComponents = HiddenComponents;
 }
 
-USceneCaptureComponent2D* UCompositeLayerSingleLightShadow::FindOrCreateSceneDepthCapture(ACompositeActor& InOuter) const
+UCompositeSceneCapture2DComponent* UCompositeLayerSingleLightShadow::FindOrCreateSceneDepthCapture(ACompositeActor& InOuter) const
 {
-	USceneCaptureComponent2D* SceneDepthCapture = InOuter.FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 1, FName("SceneDepthCapture"));
+	UCompositeSceneCapture2DComponent* SceneDepthCapture = InOuter.FindOrCreateSceneCapture<UCompositeSceneCapture2DComponent>(this, 1, FName("SceneDepthCapture"));
 	
 	if (ensure(IsValid(SceneDepthCapture)))
 	{
@@ -355,9 +346,9 @@ USceneCaptureComponent2D* UCompositeLayerSingleLightShadow::FindOrCreateSceneDep
 	return SceneDepthCapture;
 }
 
-USceneCaptureComponent2D* UCompositeLayerSingleLightShadow::FindOrCreateShadowMapCapture(ACompositeActor& InOuter) const
+UCompositeSceneCapture2DComponent* UCompositeLayerSingleLightShadow::FindOrCreateShadowMapCapture(ACompositeActor& InOuter) const
 {
-	USceneCaptureComponent2D* ShadowMapCapture = InOuter.FindOrCreateSceneCapture<USceneCaptureComponent2D>(this, 0, FName("ShadowMapCapture"));
+	UCompositeSceneCapture2DComponent* ShadowMapCapture = InOuter.FindOrCreateSceneCapture<UCompositeSceneCapture2DComponent>(this, 0, FName("ShadowMapCapture"));
 
 	if (ensure(IsValid(ShadowMapCapture)))
 	{
@@ -375,7 +366,7 @@ USceneCaptureComponent2D* UCompositeLayerSingleLightShadow::FindOrCreateShadowMa
 	return ShadowMapCapture;
 }
 
-void UCompositeLayerSingleLightShadow::GetShadowMatrices(USceneCaptureComponent2D& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const
+void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2DComponent& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const
 {
 	FMinimalViewInfo ViewInfo;
 	ShadowMapCapture.GetCameraView(GetWorld()->DeltaTimeSeconds, ViewInfo);

@@ -5,7 +5,6 @@
 #include "CompositeCoreSubsystem.h"
 #include "CompositeModule.h"
 #include "CompositeCoreSettings.h"
-#include "CompositeUtilities.h"
 #include "CompositeRenderTargetPool.h"
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
@@ -26,6 +25,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "SceneView.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
 
@@ -243,21 +243,39 @@ void ACompositeActor::PostLoad()
 
 #if WITH_EDITORONLY_DATA
 	/**
-	* Refactored scene capture management where previous shadow/reflection maps were removed.
+	* Refactored scene capture management.
 	* Instead of polluting the actor with old data structures, we remove old components and rely on their recreation.
 	*/
-	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CompositeActorSceneCaptureRefactor)
+	const bool bHandleSceneCaptureRefactor = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CompositeActorSceneCaptureRefactor;
+	const bool bHandleDerivedSceneCaptureTypes = GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::CompositePluginDerivedSceneCaptures;
+
+	if (bHandleSceneCaptureRefactor || bHandleDerivedSceneCaptureTypes)
 	{
 		TArray<UActorComponent*> ActorComponents;
 		GetComponents(ActorComponents);
 
 		for (auto It = ActorComponents.CreateIterator(); It; ++It)
 		{
-			if (UCompositeShadowReflectionCatcherComponent* CaptureComponent = Cast<UCompositeShadowReflectionCatcherComponent>(*It))
+			if (USceneCaptureComponent2D* CaptureComponent = Cast<USceneCaptureComponent2D>(*It))
 			{
-				RemoveInstanceComponent(CaptureComponent);
-				CaptureComponent->UnregisterComponent();
-				CaptureComponent->DestroyComponent();
+				bool bDestroyComponent = false;
+
+				if (bHandleSceneCaptureRefactor && CaptureComponent->IsA<UCompositeShadowReflectionCatcherComponent>())
+				{
+					bDestroyComponent = true;
+				}
+
+				if (bHandleDerivedSceneCaptureTypes && (CaptureComponent->GetClass() == USceneCaptureComponent2D::StaticClass()))
+				{
+					bDestroyComponent = true;
+				}
+
+				if (bDestroyComponent)
+				{
+					RemoveInstanceComponent(CaptureComponent);
+					CaptureComponent->UnregisterComponent();
+					CaptureComponent->DestroyComponent();
+				}
 			}
 		}
 	}
@@ -567,7 +585,7 @@ void ACompositeActor::SetCamera(const FComponentReference& InComponentReference)
 }
 
 template<>
-USceneCaptureComponent2D* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)
+UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)
 {
 	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
 	{
@@ -584,30 +602,19 @@ USceneCaptureComponent2D* ACompositeActor::FindOrCreateSceneCapture(const UCompo
 		SceneCapturesPerLayer.Add(InLayer, FSceneCaptureComponentArray{});
 	}
 
-	TArray<TObjectPtr<USceneCaptureComponent2D>>& SceneCaptures = SceneCapturesPerLayer[InLayer].Components;
+	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptures = SceneCapturesPerLayer[InLayer].Components;
 
 	if (SceneCaptures.IsValidIndex(InIndex) && IsValid(SceneCaptures[InIndex]))
 	{
 		return SceneCaptures[InIndex];
 	}
 
-	const FName UniqueName = MakeUniqueObjectName(this, USceneCaptureComponent2D::StaticClass(), InBaseName);
-	USceneCaptureComponent2D* Component = NewObject<USceneCaptureComponent2D>(this, UniqueName, RF_Transactional);
+	const FName UniqueName = MakeUniqueObjectName(this, UCompositeSceneCapture2DComponent::StaticClass(), InBaseName);
+	UCompositeSceneCapture2DComponent* Component = NewObject<UCompositeSceneCapture2DComponent>(this, UniqueName, RF_Transactional);
 	Component->SetupAttachment(RootComponent);
 	Component->RegisterComponent();
 	Component->ComponentTags.Add(UE::Composite::DefaultCompositeTag);
 	AddInstanceComponent(Component);
-
-	UE::Composite::ConfigureSceneCapture(*Component, ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList);
-	
-	TArray<FEngineShowFlagsSetting> ShowFlagSettings;
-	ShowFlagSettings.Add(FEngineShowFlagsSetting{ FEngineShowFlags::FindNameByIndex(FEngineShowFlags::EShowFlag::SF_Atmosphere), false });
-	ShowFlagSettings.Add(FEngineShowFlagsSetting{ FEngineShowFlags::FindNameByIndex(FEngineShowFlags::EShowFlag::SF_AllowPrimitiveAlphaHoldout), false });
-	ShowFlagSettings.Add(FEngineShowFlagsSetting{ FEngineShowFlags::FindNameByIndex(FEngineShowFlags::EShowFlag::SF_Bloom), false });
-	ShowFlagSettings.Add(FEngineShowFlagsSetting{ FEngineShowFlags::FindNameByIndex(FEngineShowFlags::EShowFlag::SF_EyeAdaptation), false });
-	ShowFlagSettings.Add(FEngineShowFlagsSetting{ FEngineShowFlags::FindNameByIndex(FEngineShowFlags::EShowFlag::SF_LocalExposure), false });
-	ShowFlagSettings.Add(FEngineShowFlagsSetting{ FEngineShowFlags::FindNameByIndex(FEngineShowFlags::EShowFlag::SF_PostProcessMaterial), false });
-	Component->SetShowFlagSettings(ShowFlagSettings);
 
 	SceneCaptures.EmplaceAt(InIndex, Component);
 
@@ -636,7 +643,7 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 		SceneCapturesPerLayer.Add(InLayer, {});
 	}
 
-	TArray<TObjectPtr<USceneCaptureComponent2D>>& SceneCaptureArray = SceneCapturesPerLayer[InLayer].Components;
+	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptureArray = SceneCapturesPerLayer[InLayer].Components;
 
 	if (SceneCaptureArray.IsValidIndex(InIndex))
 	{
@@ -663,7 +670,7 @@ void ACompositeActor::ActivateSceneCaptures(const UCompositeLayerBase* InLayer, 
 {
 	if (FSceneCaptureComponentArray* SceneCapturesPtr = SceneCapturesPerLayer.Find(InLayer))
 	{
-		for (TObjectPtr<USceneCaptureComponent2D>& SceneCapture : SceneCapturesPtr->Components)
+		for (TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : SceneCapturesPtr->Components)
 		{
 			if (IsValid(SceneCapture))
 			{
@@ -685,7 +692,7 @@ void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 	FSceneCaptureComponentArray RemovedArray;
 	if (SceneCapturesPerLayer.RemoveAndCopyValue(InLayer, RemovedArray))
 	{
-		for (TObjectPtr<USceneCaptureComponent2D>& RemovedComponent : RemovedArray.Components)
+		for (TObjectPtr<UCompositeSceneCapture2DComponent>& RemovedComponent : RemovedArray.Components)
 		{
 			if (IsValid(RemovedComponent))
 			{

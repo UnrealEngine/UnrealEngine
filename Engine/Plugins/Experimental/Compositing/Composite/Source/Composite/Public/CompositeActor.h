@@ -16,7 +16,7 @@ class ACameraActor;
 class UCompositeCoreSubsystem;
 class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
-class USceneCaptureComponent2D;
+class UCompositeSceneCapture2DComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCompositeActorJoinMultiUserSession);
 DECLARE_DELEGATE_TwoParams(FOnCompositeActorEnabledStateChange, bool /* */, UCompositeCoreSubsystem* /* */);
@@ -27,7 +27,7 @@ struct FSceneCaptureComponentArray
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TArray<TObjectPtr<USceneCaptureComponent2D>> Components;
+	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>> Components;
 };
 
 /* Main render color space & encoding output mode. */

@@ -4,9 +4,8 @@
 
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
-#include "Components/SceneCaptureComponent2D.h"
+#include "Components/CompositeSceneCapture2DComponent.h"
 #include "CompositeRenderTargetPool.h"
-#include "CompositeUtilities.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "UObject/Package.h"
 
@@ -33,11 +32,6 @@ void UCompositeLayerSceneCapture::SetEnabled(bool bInEnabled)
 void UCompositeLayerSceneCapture::BeginDestroy()
 {
 	Super::BeginDestroy();
-
-	if (USceneCaptureComponent2D* CaptureComponent = GetSceneCaptureComponent())
-	{
-		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
-	}
 }
 	
 #if WITH_EDITOR
@@ -154,7 +148,7 @@ void UCompositeLayerSceneCapture::SetCustomRenderPass(bool bInIsFastRenderPass)
 {
 	bCustomRenderPass = bInIsFastRenderPass;
 
-	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
+	UCompositeSceneCapture2DComponent* SceneCaptureComponent = GetSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
 		if (bCustomRenderPass)
@@ -170,12 +164,12 @@ void UCompositeLayerSceneCapture::SetCustomRenderPass(bool bInIsFastRenderPass)
 	}
 }
 
-USceneCaptureComponent2D* UCompositeLayerSceneCapture::GetSceneCaptureComponent() const
+UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent() const
 {
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (IsValid(CompositeActor))
 	{
-		return CompositeActor->FindOrCreateSceneCapture<USceneCaptureComponent2D>(this);
+		return CompositeActor->FindOrCreateSceneCapture<UCompositeSceneCapture2DComponent>(this);
 	}
 
 	return nullptr;
