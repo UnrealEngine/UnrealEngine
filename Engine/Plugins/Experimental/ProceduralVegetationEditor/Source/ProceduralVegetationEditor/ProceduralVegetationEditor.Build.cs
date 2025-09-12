@@ -41,6 +41,7 @@ public class ProceduralVegetationEditor : ModuleRules
 				"PCGEditor",
 				"ProceduralVegetation",
 				"Projects",
+				"PropertyEditor",
 				"RenderCore",
 				"Slate",
 				"SlateCore",

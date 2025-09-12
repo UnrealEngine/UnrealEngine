@@ -39,8 +39,8 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Export Mesh Type"))
 	EPVExportMeshType ExportMeshType = EPVExportMeshType::StaticMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Create Nanite Assemblies"))
-	bool bCreateNaniteAssemblies = true;
+	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Create Nanite Foliage"))
+	bool bCreateNaniteFoliage = true;
 	
 	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Nanite Shape Preservation Method"))
 	ENaniteShapePreservation NaniteShapePreservation = ENaniteShapePreservation::Voxelize;
