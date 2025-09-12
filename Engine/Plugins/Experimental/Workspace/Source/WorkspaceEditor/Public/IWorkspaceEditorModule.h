@@ -222,6 +222,9 @@ struct FGraphDocumentWidgetArgs
 	FOnNodeDoubleClicked OnNodeDoubleClicked;
 
 	FOnGraphDocumentCreated OnGraphDocumentCreated;
+
+	FOnCanPerformActionOnSelectedNodes OnCanOpenInNewTab;
+	FOnPerformActionOnSelectedNodes OnOpenInNewTab;
 };
 
 // Enum describing how to open a workspace

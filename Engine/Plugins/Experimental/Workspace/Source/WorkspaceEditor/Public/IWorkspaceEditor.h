@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Tools/BaseAssetToolkit.h"
+#include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 #define UE_API WORKSPACEEDITOR_API
 
@@ -40,10 +41,10 @@ public:
 	virtual void OpenAssets(TConstArrayView<FAssetData> InAssets) = 0;
 
 	// Open the supplied exports for editing within the workspace editor
-	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports) = 0;
+	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride = TOptional<FDocumentTracker::EOpenDocumentCause>()) = 0;
 
 	// Open the supplied objects for editing within the workspace editor
-	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) = 0;
+	virtual void OpenObjects(TConstArrayView<UObject*> InObjects, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride = TOptional<FDocumentTracker::EOpenDocumentCause>()) = 0;
 
 	// Get the current set of opened (loaded) assets of the specified class
 	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const = 0;
