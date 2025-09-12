@@ -6,6 +6,86 @@
 #include "Dataflow/DataflowNodeFactory.h"
 #include "GeometryCollection/Facades/CollectionTransformFacade.h"
 
+
+FAppendTetrahedralCollectionDataflowNode_v2::FAppendTetrahedralCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid) 
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&CollectionToAppend);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&CollectionGeometrySelection);
+	RegisterOutputConnection(&CollectionToAppendGeometrySelection);
+	RegisterOutputConnection(&CollectionGeometryGroupGuids);
+	RegisterOutputConnection(&CollectionToAppendGeometryGroupGuids);
+}
+
+void FAppendTetrahedralCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		TUniquePtr<FFleshCollection> InCollection(GetValue(Context, &Collection).NewCopy<FFleshCollection>());
+		TUniquePtr<FFleshCollection> InCollectionToAppend(GetValue(Context, &CollectionToAppend).NewCopy<FFleshCollection>());
+		TArray<FString> CollectionGeometryGroupGuidsLocal, CollectionToAppendGeometryGroupGuidsLocal;
+		if (const TManagedArray<FString>* CollectionGuidArray = InCollection->FindAttribute<FString>("Guid", FGeometryCollection::GeometryGroup))
+		{
+			CollectionGeometryGroupGuidsLocal = CollectionGuidArray->GetConstArray();
+		}
+		if (const TManagedArray<FString>* CollectionToAppendGuidArray = InCollectionToAppend->FindAttribute<FString>("Guid", FGeometryCollection::GeometryGroup))
+		{
+			CollectionToAppendGeometryGroupGuidsLocal = CollectionToAppendGuidArray->GetConstArray();
+		}
+		GeometryCollection::Facades::FCollectionTransformFacade InCollectionTransformFacade(*InCollection);
+		GeometryCollection::Facades::FCollectionTransformFacade InCollectionToAppendTransformFacade(*InCollectionToAppend);
+		const TMap<FString, int32> InCollectionBoneNameMap = InCollectionTransformFacade.BoneNameIndexMap();
+		const int32 CollectionNumTransform = InCollectionTransformFacade.Num();
+		const int32 CollectionToAppendNumTransform = InCollectionToAppendTransformFacade.Num();
+		//Append
+		InCollectionToAppend->AppendCollection(*InCollection); //InCollection is inserted to the front
+
+		if (bMergeTransform)
+		{
+			//Reorder and delete transform
+			if (const TManagedArray<FString>* InCollectionBoneNames = InCollectionToAppendTransformFacade.FindBoneNames())
+			{
+				TArray<int32> MergeRemapIndex;
+				TArray<int32> SortedMergeList;
+				for (int32 Idx = CollectionNumTransform; Idx < InCollectionBoneNames->Num(); ++Idx)
+				{
+					const FString& BoneName = (*InCollectionBoneNames)[Idx];
+					if (InCollectionBoneNameMap.Contains(BoneName) && !InCollectionToAppend->IsGeometry(Idx))
+					{
+						SortedMergeList.Add(Idx);
+						MergeRemapIndex.Add(InCollectionBoneNameMap[BoneName]);
+					}
+				}
+				InCollectionToAppend->MergeElements(FTransformCollection::TransformGroup, SortedMergeList, MergeRemapIndex);
+			}
+		}
+		const int32 CollectionNumGeometries = InCollection->NumElements(FGeometryCollection::GeometryGroup);
+		const int32 TotalNumGeometries = InCollectionToAppend->NumElements(FGeometryCollection::GeometryGroup);
+		FDataflowGeometrySelection InCollectionGeometrySelection;
+		FDataflowGeometrySelection InCollectionToAppendGeometrySelection;
+		InCollectionGeometrySelection.Initialize(TotalNumGeometries, false);
+		InCollectionToAppendGeometrySelection.Initialize(TotalNumGeometries, false);
+		for (int32 GeometryIdx = 0; GeometryIdx < TotalNumGeometries; ++GeometryIdx)
+		{
+			if (GeometryIdx < CollectionNumGeometries)
+			{
+				InCollectionGeometrySelection.SetSelected(GeometryIdx);
+			}
+			else
+			{
+				InCollectionToAppendGeometrySelection.SetSelected(GeometryIdx);
+			}
+		}
+		SetValue<const FManagedArrayCollection&>(Context, MoveTemp(*InCollectionToAppend), &Collection);
+		SetValue(Context, MoveTemp(InCollectionGeometrySelection), &CollectionGeometrySelection);
+		SetValue(Context, MoveTemp(InCollectionToAppendGeometrySelection), &CollectionToAppendGeometrySelection);
+		SetValue(Context, MoveTemp(CollectionGeometryGroupGuidsLocal), &CollectionGeometryGroupGuids);
+		SetValue(Context, MoveTemp(CollectionToAppendGeometryGroupGuidsLocal), &CollectionToAppendGeometryGroupGuids);
+	}
+}
+
 void FAppendTetrahedralCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection1))
