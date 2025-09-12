@@ -12,6 +12,36 @@
 #include "RivermaxMediaOutput.h"
 
 
+void FRivermaxStreamCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> StructHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	TSharedPtr<IPropertyHandle> StreamTypeHandle = StructHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRivermaxAncStream, StreamType));
+
+	FText HeaderText;
+	if (StreamTypeHandle.IsValid())
+	{
+		FString EnumValue;
+		if (StreamTypeHandle->GetValueAsFormattedString(EnumValue) == FPropertyAccess::Success)
+		{
+			HeaderText = FText::FromString(EnumValue);
+		}
+		else
+		{
+			HeaderText = StreamTypeHandle->GetPropertyDisplayName();
+		}
+	}
+	else
+	{
+		HeaderText = FText::FromString(TEXT("Anc Stream"));
+	}
+
+	HeaderRow.NameContent()
+	[
+		SNew(STextBlock)
+			.Text(HeaderText)
+			.Font(IDetailLayoutBuilder::GetDetailFontBold())
+	];
+}
+
 void FRivermaxStreamCustomization::CustomizeChildren(
 	TSharedRef<IPropertyHandle> StructHandle,
 	IDetailChildrenBuilder& ChildBuilder,

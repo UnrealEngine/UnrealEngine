@@ -21,6 +21,7 @@ public class RivermaxEditor : ModuleRules
 				"InputCore",
 				"Slate",
 				"SlateCore",
+				"UnrealEd",
 			}
 		);
 
