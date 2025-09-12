@@ -125,6 +125,9 @@ public:
 	TObjectPtr<UTextureGraphInstance> TextureGraphInstance;
 
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TMap<FName, float> InputValues;
+
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FMetaHumanInputMaterialProperties> InputMaterials;
 
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
