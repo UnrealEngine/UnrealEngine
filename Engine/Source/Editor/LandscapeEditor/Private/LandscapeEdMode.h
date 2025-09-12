@@ -547,6 +547,7 @@ public:
 	bool IsGridBased() const;
 
 	// Edit Layers
+	void ToggleSplinesTool(const ULandscapeEditLayerBase* InEditLayer);
 	int32 GetLayerCount() const;
 	void SetSelectedEditLayer(int32 InLayerIndex);
 	int32 GetSelectedEditLayerIndex() const;

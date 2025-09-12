@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Misc/Attribute.h"
 #include "LandscapeEditorDetailCustomization_Base.h"
+#include "LandscapeEditorDetailCustomization_EditLayers.h" // FLandscapeEditLayerCustomizationCommon
 #include "LandscapeEdMode.h"
 #include "LandscapeEditLayer.h"
 #include "Layout/Visibility.h"
@@ -30,7 +31,7 @@ class ULandscapeLayerInfoObject;
 class FMenuBuilder;
 
 /**
- * Slate widgets customizer for the layers list in the Landscape Editor
+ * Slate widgets customizer for the edit layer stack in the Landscape Editor
  */
 
 class FLandscapeEditorDetailCustomization_Layers : public FLandscapeEditorDetailCustomization_Base
@@ -47,10 +48,10 @@ protected:
 	static FText GetLayersErrorMessageText();
 };
 
-class FLandscapeEditorCustomNodeBuilder_Layers : public IDetailCustomNodeBuilder, public TSharedFromThis<FLandscapeEditorCustomNodeBuilder_Layers>
+class FLandscapeEditorCustomNodeBuilder_Layers : public IDetailCustomNodeBuilder, public TSharedFromThis<FLandscapeEditorCustomNodeBuilder_Layers>, public FLandscapeEditLayerCustomizationCommon
 {
 public:
-	FLandscapeEditorCustomNodeBuilder_Layers(TSharedRef<FAssetThumbnailPool> ThumbnailPool);
+	FLandscapeEditorCustomNodeBuilder_Layers();
 	~FLandscapeEditorCustomNodeBuilder_Layers();
 
 	virtual void SetOnRebuildChildren( FSimpleDelegate InOnRegenerateChildren ) override;
@@ -62,8 +63,6 @@ public:
 	virtual FName GetName() const override { return "Layers"; }
 
 protected:
-	TSharedRef<FAssetThumbnailPool> ThumbnailPool;
-
 	static class FEdModeLandscape* GetEditorMode();
 
 	TSharedPtr<SWidget> GenerateRow(int32 InLayerIndex);
@@ -75,7 +74,7 @@ protected:
 	FReply HandleAcceptDrop(FDragDropEvent const& DragDropEvent, SDragAndDropVerticalBox::EItemDropZone DropZone, int32 SlotIndex, SVerticalBox::FSlot* Slot);
 
 	bool IsLayerSelected(int32 LayerIndex) const;
-	void OnLayerSelectionChanged(int32 LayerIndex);
+	void OnLayerDoubleClick(int32 LayerIndex) const;
 	TSharedPtr<SWidget> OnLayerContextMenuOpening(int32 InLayerIndex);
 
 	FText GetNumLayersText() const;
@@ -85,54 +84,32 @@ protected:
 
 	const FSlateBrush* GetEditLayerIconBrush(int32 InLayerIndex) const;
 
-	void ClearEditLayerData(int32 InEditLayerIndex, ELandscapeToolTargetType InClearMode);
-	bool CanClearEditLayerData(int32 InEditLayerIndex, ELandscapeToolTargetType InClearMode, FText& OutToolTip) const;
-
 	bool CanRenameLayerTo(const FText& NewText, FText& OutErrorMessage, int32 InLayerIndex);
 	bool CanRenameLayer(int32 InLayerIndex, FText& OutReason) const;
 	void RenameLayer(int32 InLayerIndex);
 
-	bool CanDeleteLayer(int32 InLayerIndex, FText& OutReason) const;
-	void DeleteLayer(int32 InLayerIndex);
-
-	bool CanCollapseLayer(int32 InLayerIndex, FText& OutReason) const;
-	void CollapseLayer(int32 InLayerIndex);
-
-	bool CanExecuteCustomLayerAction(int32 InLayerIndex, const ULandscapeEditLayerBase::FEditLayerAction& InCustomLayerAction, FText& OutReason) const;
-	void ExecuteCustomLayerAction(int32 InLayerIndex, const ULandscapeEditLayerBase::FEditLayerAction& InCustomLayerAction);
-
-	void ShowOnlySelectedLayer(int32 InLayerIndex);
-	void ShowAllLayers();
 	void SetLayerName(const FText& InText, ETextCommit::Type InCommitType, int32 InLayerIndex);
 	FText GetLayerText(int32 InLayerIndex) const;
 	FSlateColor GetLayerTextColor(int32 InLayerIndex) const;
 	FText GetLayerDisplayName(int32 InLayerIndex) const;
 	EVisibility GetLayerAlphaVisibility(int32 InLayerIndex) const;
-	TSharedPtr<IToolTip> GetEditLayerTypeTooltip(int32 InLayerIndex) const;
-	TSubclassOf<ULandscapeEditLayerBase> PickEditLayerClass() const;
+	FText GetEditLayerShortTooltipText(int32 InEditLayerIndex) const;
+	FReply OnEditLayerIconClicked(int32 InEditLayerIndex) const;
 
-	TOptional<float> GetLayerAlpha(int32 InLayerIndex) const;
-	float GetLayerAlphaMinValue() const;
-	bool CanSetLayerAlpha(int32 InLayerIndex, FText& OutReason) const;
-	void SetLayerAlpha(float InAlpha, int32 InLayerIndex, bool bCommit);
-	
-	bool CanToggleVisibility(int32 InLayerIndex, FText& OutReason) const;
-	FReply OnToggleVisibility(int32 InLayerIndex);
-	const FSlateBrush* GetVisibilityBrushForLayer(int32 InLayerIndex) const;
+	TSubclassOf<ULandscapeEditLayerBase> PickEditLayerClass() const;
 	
 	void OnSetInspectedDetailsToEditLayer(int32 InLayerIndex) const;
 
 	FReply OnToggleLock(int32 InLayerIndex);
 	const FSlateBrush* GetLockBrushForLayer(int32 InLayerIndex) const;
 
-	// Add Existing BP Brush (Brushes with no landscape actor assigned)
-	void FillUnassignedBrushMenu(FMenuBuilder& MenuBuilder, TArray<ALandscapeBlueprintBrushBase*> Brushes, int32 InLayerIndex);
-	void AssignBrushToEditLayer(ALandscapeBlueprintBrushBase* Brush, int32 InLayerIndex);
-
 private:
 
 	/** Widgets for displaying and editing the layer name */
 	TArray< TSharedPtr< SInlineEditableTextBlock > > InlineTextBlocks;
+
+	/** The edit layer customization class instances active in this view */
+	TArray<TSharedRef<IEditLayerCustomization>> EditLayerCustomizationClassInstances;
 
 	int32 CurrentSlider;
 };

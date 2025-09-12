@@ -434,35 +434,4 @@ bool ULandscapeEditLayerSplines::SupportsTargetType(ELandscapeToolTargetType InT
 	return (InType == ELandscapeToolTargetType::Heightmap) || (InType == ELandscapeToolTargetType::Weightmap) || (InType == ELandscapeToolTargetType::Visibility);
 }
 
-TArray<ULandscapeEditLayerSplines::FEditLayerAction> ULandscapeEditLayerSplines::GetActions() const
-{
-	TArray<FEditLayerAction> Actions;
-
-#if WITH_EDITOR
-	// Register an "Update Splines" action :
-	Actions.Add(FEditLayerAction(
-		LOCTEXT("LandscapeEditLayerSplines_UpdateSplines", "Update Splines"),
-		FEditLayerAction::FExecuteDelegate::CreateWeakLambda(this, [](const FEditLayerAction::FExecuteParams& InParams)
-		{
-			InParams.GetLandscape()->UpdateAllLandscapeSplines(FGuid(), /*bForceUpdate =*/true);
-			return FEditLayerAction::FExecuteResult(/*bInSuccess = */true);
-		}),
-		FEditLayerAction::FCanExecuteDelegate::CreateWeakLambda(this, [](const FEditLayerAction::FExecuteParams& InParams, FText& OutReason)
-		{
-			const ULandscapeEditLayerBase* EditLayer = InParams.GetEditLayer();
-			check(EditLayer != nullptr);
-			if (EditLayer->IsLocked())
-			{
-				OutReason = FText::Format(LOCTEXT("LandscapeEditLayerSplines_CannotUpdateSplinesOnLockedLayer", "Cannot update splines on layer '{0}' : the layer is currently locked"), FText::FromName(EditLayer->GetName()));
-				return false;
-			}
-
-			OutReason = LOCTEXT("LandscapeEditLayerSplines_UpdateSplines_Tooltip", "Update Landscape Splines");
-			return true;
-		})));
-#endif // WITH_EDITOR
-
-	return Actions;
-}
-
 #undef LOCTEXT_NAMESPACE
