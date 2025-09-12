@@ -24,6 +24,15 @@ void EmitChunk(uint ChunkId, uint ViewMask)
 	OutInstanceWorkGroups[ChunkOutOffset] = uint2(ChunkId, ViewMask);
 }
 
+/**
+ * We do this instead of relying on FNaniteView::CullingViewScreenMultipleSq because that has a number of other factors based into it, some which make no sense for Nanite.
+ * This should ideally be cleaned up in the future.
+ */
+float GetScreenMultipleSquared(FNaniteView NaniteView)
+{
+	return Square(max(NaniteView.ViewToClip[0][0], NaniteView.ViewToClip[1][1]));
+}
+
 [numthreads(THREAD_GROUP_SIZE, 1, 1)]
 void NaniteSkinningUpdateChunkCullCS(uint ChunkId : SV_DispatchThreadID)
 {
@@ -81,8 +90,7 @@ void NaniteSkinningUpdateChunkCullCS(uint ChunkId : SV_DispatchThreadID)
 		// Adjust for cell radius
 		float DrawDist = max(0.0f, length(CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld) - CellRadius);
 
-		//if (NaniteView.CullingViewScreenMultipleSq * Square(ChunkAttributes.MaxInstanceRadius) >= Square(GlobalConservativeAnimationMinScreenSize) * Square(DrawDist))
-		if (NaniteView.CullingViewScreenMultipleSq * Square(CellData.MaxInstanceRadius) >= Square(AnimationMinScreenSize) * Square(DrawDist))
+		if (GetScreenMultipleSquared(NaniteView) * Square(CellData.MaxInstanceRadius) >= Square(AnimationMinScreenSize) * Square(DrawDist))
 		{
 			ViewMask |= 1u << ViewIndex;
 		}
@@ -160,7 +168,7 @@ void NaniteSkinningUpdateViewDataCS(uint3 GroupId : SV_GroupID, uint GroupThread
 		const float3 CenterTranslatedWorld = mul( float4( InstanceSceneData.LocalBoundsCenter, 1.0f ), DynamicData.LocalToTranslatedWorld ).xyz;
 		float InstanceDrawDistSq = length2(CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld);
 
-		if (NaniteView.CullingViewScreenMultipleSq * RadiusSq >= Square(AnimationMinScreenSize) * InstanceDrawDistSq)
+		if (GetScreenMultipleSquared(NaniteView) * RadiusSq >= Square(AnimationMinScreenSize) * InstanceDrawDistSq)
 		{
 			ViewMask |= CurrentViewMask;
 		}
