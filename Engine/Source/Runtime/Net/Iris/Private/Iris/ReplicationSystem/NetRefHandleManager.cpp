@@ -861,6 +861,14 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	// If child was already set as dependent on the parent there is a logic error somewhere.
 	checkf(DependentParentObjectArray.Find(ParentInternalIndex) == INDEX_NONE, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s already dependent of Parent: %s but not the inverse."), *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
 
+	// Make sure adding this dependency wouldn't create a circular dependency chain.
+	if (AddingDependencyWouldCreateCircularDependency(ParentInternalIndex, DependentObjectInternalIndex))
+	{
+		UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s has an implicit or direct dependency on Parent: %s. Denying circular dependency."), *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+		ensureMsgf(false, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s has an implicit or direct dependency on Parent: %s. Denying circular dependency."), *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+		return false;
+	}
+
 	// Add dependent to parent's dependent object list
 	FDependentObjectInfo DependentObjectInfo;
 	DependentObjectInfo.NetRefIndex = DependentObjectInternalIndex;
@@ -1064,6 +1072,36 @@ void FNetRefHandleManager::RemoveDependentObject(FNetRefHandle ParentHandle, FNe
 	}
 
 	InternalRemoveDependentObject(ParentInternalIndex, DependentInternalIndex);
+}
+
+bool FNetRefHandleManager::AddingDependencyWouldCreateCircularDependency(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex) const
+{
+	TArray<FInternalNetRefIndex, TInlineAllocator<64>> DependentObjects;
+	DependentObjects.Push(DependentInternalIndex);
+
+	do 
+	{
+		if (const FInternalNetRefIndex ObjectIndex = DependentObjects.Pop(EAllowShrinking::No))
+		{
+			if (ObjectsWithDependentObjectsInternalIndices.GetBit(ObjectIndex))
+			{
+				TConstArrayView<FDependentObjectInfo> DependentObjectInfos = GetDependentObjectInfos(ObjectIndex);
+				DependentObjects.Reserve(DependentObjects.Num() + DependentObjectInfos.Num());
+				for (const FDependentObjectInfo& DependentObjectInfo : DependentObjectInfos)
+				{
+					if (DependentObjectInfo.NetRefIndex == ParentInternalIndex)
+					{
+						return true;
+					}
+
+					DependentObjects.Add(DependentObjectInfo.NetRefIndex);
+				}
+			}
+		}
+	}
+	while (!DependentObjects.IsEmpty());
+
+	return false;
 }
 
 void FNetRefHandleManager::SetShouldPropagateChangedStates(FInternalNetRefIndex ObjectInternalIndex, bool bShouldPropagateChangedStates)
