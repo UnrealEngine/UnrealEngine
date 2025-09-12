@@ -212,23 +212,22 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 	OutResult.PhysMaterial = nullptr;
 
 	// Grab actor/component
-	if (!OwningComponent.IsExplicitlyNull() || IPhysicsBodyInstanceOwner::GetPhysicsBodyInstandeOwnerFromHitResult(OutResult))
+	if (!OwningComponent.IsExplicitlyNull()
+		|| IPhysicsBodyInstanceOwner::GetPhysicsBodyInstandeOwnerFromHitResult(OutResult)
+		)
 	{
-		if (!OwningComponent.IsExplicitlyNull())
-		{
-			OutResult.Component = OwningComponent;
+		OutResult.Component = OwningComponent;
 
-			// Create a handle that needs to be resolved later when accessed in game thread,
-			// since resolving FActorInstanceHandle may require to access related UObjects (e.g. owner actor), which is not safe outside game thread.
-			OutResult.HitObjectHandle = FActorInstanceHandle::MakeActorHandleToResolve(OwningComponent, OutResult.Item);
-		}
+		// Create a handle that needs to be resolved later when accessed in game thread,
+		// since resolving FActorInstanceHandle may require to access related UObjects (e.g. owner actor), which is not safe outside game thread.
+		OutResult.HitObjectHandle = FActorInstanceHandle::MakeActorHandleToResolve(OwningComponent, OutResult.Item);
+	}
 
-		if (bReturnPhysMat)
+	if (bReturnPhysMat)
+	{
+		if (const FPhysicsMaterial* PhysicsMaterial = GetMaterialFromInternalFaceIndexAndHitLocation(Shape, Actor, FaceIndex, HitLocation))
 		{
-			if (const FPhysicsMaterial* PhysicsMaterial = GetMaterialFromInternalFaceIndexAndHitLocation(Shape, Actor, FaceIndex, HitLocation))
-			{
-				OutResult.PhysMaterial = GetUserData(*PhysicsMaterial);
-			}
+			OutResult.PhysMaterial = GetUserData(*PhysicsMaterial);
 		}
 	}
 
