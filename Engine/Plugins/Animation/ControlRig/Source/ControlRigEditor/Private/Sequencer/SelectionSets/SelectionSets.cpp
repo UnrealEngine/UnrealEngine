@@ -944,8 +944,8 @@ bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer
 	{
 		Modify();
 		ShowOrHideControls(InGuid, true, false);
-		SelectionSets.Remove(InGuid);
 		int32 Row = SetItem->ViewData.Row;
+		SelectionSets.Remove(InGuid);
 		constexpr bool bIncrease = false;
 		UpdateRowValues(Row, bIncrease);
 		TSet<TWeakObjectPtr<UObject>> NoObjectsAdded;
