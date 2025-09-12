@@ -15,6 +15,7 @@
 #include "UObject/GarbageCollection.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMCollectionCycleRequest.h"
 #include "VerseVM/VVMContext.h"
@@ -45,7 +46,6 @@ FSubspace* FHeap::EmergentSpace;
 FHeapIterationSet* FHeap::DestructorIterationSet;
 FHeapIterationSet* FHeap::CensusIterationSet;
 std::byte* FHeap::EmergentTypeBase;
-size_t FHeap::MinimumTrigger = 0;
 bool FHeap::bWithoutThreading;
 FThread* FHeap::CollectorThread;
 UE::FMutex FHeap::GlobalRootMutex;
@@ -137,7 +137,7 @@ void FHeap::Initialize()
 		CensusIterationSet->Add(DestructorAndCensusSpace);
 		EmergentTypeBase = EmergentSpace->GetBase();
 
-		verse_heap_live_bytes_trigger_threshold = MinimumTrigger;
+		verse_heap_live_bytes_trigger_threshold = static_cast<size_t>(CVarHeapMinimumTrigger.GetValueOnAnyThread());
 		verse_heap_live_bytes_trigger_callback = LiveBytesTriggerCallback;
 
 		LiveNativeBytes = 0;
@@ -758,7 +758,7 @@ void FHeap::EndCollection(FIOContext Context)
 	{
 		size_t NewTrigger = static_cast<size_t>(static_cast<double>(SurvivingBytes) * 1.5);
 		V_DIE_UNLESS(NewTrigger >= SurvivingBytes);
-		NewTrigger = std::max(NewTrigger, MinimumTrigger);
+		NewTrigger = std::max(NewTrigger, static_cast<size_t>(CVarHeapMinimumTrigger.GetValueOnAnyThread()));
 		if (LiveBytes >= NewTrigger)
 		{
 			RequestedCycleVersion++;
