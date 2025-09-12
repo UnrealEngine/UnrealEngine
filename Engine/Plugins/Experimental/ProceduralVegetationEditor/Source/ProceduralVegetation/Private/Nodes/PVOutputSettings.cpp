@@ -9,34 +9,6 @@
 
 #define LOCTEXT_NAMESPACE "PVOutputSettings"
 
-FString FormatLongPackageNameErrorCode(const FPackageName::EErrorCode ErrorCode)
-{
-	switch (ErrorCode)
-	{
-	case FPackageName::EErrorCode::PackageNameUnknown:
-		return "Unknown Export Path error";
-	case FPackageName::EErrorCode::PackageNameEmptyPath:
-		return "Empty Export Path";
-	case FPackageName::EErrorCode::PackageNamePathNotMounted:
-		return "Mount Point for Export Path is not valid";
-	case FPackageName::EErrorCode::PackageNamePathIsMemoryOnly:
-		return "Export Path exists in memory only. ";
-	case FPackageName::EErrorCode::PackageNameSpacesNotAllowed:
-		return "Spaces are not allowed in Export Path";	
-	case FPackageName::EErrorCode::PackageNameContainsInvalidCharacters:
-		return FString::Printf(TEXT("Export Path contains one of \n%s\n Invalid Characters"), TEXT(R"(\\:*?\"<>|' ,.&!~\n\r\t@#)"));
-	case FPackageName::EErrorCode::LongPackageNames_PathTooShort:
-		return "Export Path is too small to be a valid path";
-	case FPackageName::EErrorCode::LongPackageNames_PathWithNoStartingSlash:
-		return "Export Path has to start with a slash [/]";
-	case FPackageName::EErrorCode::LongPackageNames_PathWithTrailingSlash:
-		return "Export Path cannot end with a slash [/]";
-	case FPackageName::EErrorCode::LongPackageNames_PathWithDoubleSlash:
-		return "Export Path contains a double slash [/]";
-	}
-	return FString();
-}
-
 UPVOutputSettings::UPVOutputSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
@@ -79,9 +51,12 @@ bool FPVOutputElement::ExecuteInternal(FPCGContext* InContext) const
 		if (const UPVData* InputData = Cast<UPVData>(Input.Data))
 		{
 			const FString OutputPath = Settings->ExportSettings.ContentBrowserFolder.Path;
-			if (FPackageName::EErrorCode ErrorCode; !FPackageName::IsValidLongPackageName(OutputPath, false, &ErrorCode))
+			const FName MeshName = Settings->ExportSettings.MeshName;
+
+			UClass* MeshClass = Settings->ExportSettings.ExportMeshType == EPVExportMeshType::StaticMesh ? UStaticMesh::StaticClass() : USkeletalMesh::StaticClass();
+			if (FString Reason; !PV::Utilities::ValidateMeshPathAndName(MeshName.ToString(), OutputPath, MeshClass, Reason))
 			{
-				PCGLog::LogErrorOnGraph(FText::FromString(FormatLongPackageNameErrorCode(ErrorCode)), InContext);
+				PCGLog::LogErrorOnGraph(FText::FromString(Reason), InContext);
 				return true;
 			}
 

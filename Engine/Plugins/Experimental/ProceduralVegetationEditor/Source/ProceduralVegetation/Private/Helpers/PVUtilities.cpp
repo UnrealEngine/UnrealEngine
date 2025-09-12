@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Helpers/PVUtilities.h"
-
 #include "ProceduralVegetationModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
@@ -10,6 +10,10 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Nodes/PVImporterSettings.h"
+#include "Helpers/PVExportHelper.h"
+#include "Misc/PackageName.h"
+#include "AssetRegistry/AssetData.h"
+#include "Misc/FileHelper.h"
 
 namespace PV::Utilities
 {
@@ -126,5 +130,117 @@ namespace PV::Utilities
 				}
 			}
 		}
+	}
+
+	FString FormatLongPackageNameErrorCode(const FPackageName::EErrorCode ErrorCode)
+	{
+		switch (ErrorCode)
+		{
+		case FPackageName::EErrorCode::PackageNameUnknown:
+			return "Unknown Export Path error";
+		case FPackageName::EErrorCode::PackageNameEmptyPath:
+			return "Empty Export Path";
+		case FPackageName::EErrorCode::PackageNamePathNotMounted:
+			return "Mount Point for Export Path is not valid";
+		case FPackageName::EErrorCode::PackageNamePathIsMemoryOnly:
+			return "Export Path exists in memory only. ";
+		case FPackageName::EErrorCode::PackageNameSpacesNotAllowed:
+			return "Spaces are not allowed in Export Path";	
+		case FPackageName::EErrorCode::PackageNameContainsInvalidCharacters:
+			return FString::Printf(TEXT("Export Path contains one of \n%s\n Invalid Characters"), TEXT(R"(\\:*?\"<>|' ,.&!~\n\r\t@#)"));
+		case FPackageName::EErrorCode::LongPackageNames_PathTooShort:
+			return "Export Path is too small to be a valid path";
+		case FPackageName::EErrorCode::LongPackageNames_PathWithNoStartingSlash:
+			return "Export Path has to start with a slash [/]";
+		case FPackageName::EErrorCode::LongPackageNames_PathWithTrailingSlash:
+			return "Export Path cannot end with a slash [/]";
+		case FPackageName::EErrorCode::LongPackageNames_PathWithDoubleSlash:
+			return "Export Path contains a double slash [/]";
+		}
+		return FString();
+	}
+
+	TArray<FAssetData> GetExistingAssets(FString PackageName)
+	{
+		// Get the Asset Registry Module
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		// Get all asset data in the Content Browser
+		TArray<FAssetData> AssetData;
+		AssetRegistryModule.Get().GetAssetsByPackageName(FName(*PackageName), AssetData);
+		return AssetData;
+	}
+
+	bool ValidateMeshPathAndName(FString MeshName, FString Path, UClass* InClass, FString& OutError)
+	{
+		if (FPackageName::EErrorCode ErrorCode; !FPackageName::IsValidLongPackageName(Path, false, &ErrorCode))
+        {
+			OutError =  FormatLongPackageNameErrorCode(ErrorCode);
+        	return false;
+        }
+
+       if (FText Reason; !IsFileNameValid(FName(MeshName), Reason))
+        {
+			OutError = Reason.ToString();
+        	return false;
+        }
+
+        if (IsInGameThread())
+        {
+        	FString PackageName = FPaths::Combine(Path, MeshName);
+        	bool bPackageExists = GetExistingAssets(PackageName).Num() > 0;
+        	
+        	FAssetData Asset;
+        	if (bPackageExists && !CanOverwriteAsset(PackageName, InClass, Asset, OutError))
+        	{
+        		 return false;
+        	}
+        }
+		else
+		{
+			OutError = FString(TEXT("ValidateMeshPathAndName needs to be called from Game Thread. Returning validation failed result."));
+			return false;
+		}
+
+		return true;
+	}
+
+	bool IsFileNameValid(FName FileName, FText& Reason)
+	{
+		FileName.IsValidObjectName(Reason);
+		FFileHelper::IsFilenameValidForSaving(FileName.ToString(), Reason);
+
+		return Reason.IsEmpty();
+	}
+
+	bool CanOverwriteAsset(FString PackageName, UClass* InClass, FAssetData& OutAsset, FString& OutError)
+	{
+		bool bCanOverwrite = false;
+		
+		TArray<FAssetData> AssetData = GetExistingAssets(PackageName);
+
+		if (AssetData.Num() > 0)
+		{
+			FString AssetType = "";
+			// Iterate through the asset data
+			for (FAssetData& Asset : AssetData)
+			{
+				AssetType = Asset.GetClass()->GetName();
+				if (Asset.IsInstanceOf(InClass))
+				{
+					OutAsset = Asset;
+					bCanOverwrite = true;
+					break;
+				}
+			}
+			// It is an error if we are trying to replace an object of a different class
+			if (!bCanOverwrite)
+			{
+				bCanOverwrite = false;
+				OutError = FString::Format(TEXT("Create a Unique name for the output as another asset of different type {0} exists with same name {1}"), {*AssetType, *PackageName});
+				return false;
+			}
+		}
+
+		return bCanOverwrite;
 	}
 }

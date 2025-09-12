@@ -304,7 +304,9 @@ FReply FPVEditor::ExportInternal()
 
 		FScopedSlowTask Progress(NodesToExport.Num(), NSLOCTEXT("ExportAsset", "ExportAsset_SlowTask", "Exporting Asset(s) ..."));
 		Progress.MakeDialog();
-		
+
+		FString ErrorMessage;
+					
 		for(auto Node : NodesToExport)
 		{
 			if(const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
@@ -313,10 +315,32 @@ FReply FPVEditor::ExportInternal()
 				FName PinName = NAME_None;
 				if (GetCollectionFromNode(Node, PinName, OutCollection))
 				{
-					PV::Export::ExportCollectionAsMesh(ProceduralVegetationBeingEdited, OutCollection, OutCollection, OutputSettings->ExportSettings);
+					FString Reason;
+					UClass* MeshClass = OutputSettings->ExportSettings.ExportMeshType == EPVExportMeshType::StaticMesh ? UStaticMesh::StaticClass() : USkeletalMesh::StaticClass();
+					if (PV::Utilities::ValidateMeshPathAndName(OutputSettings->ExportSettings.MeshName.ToString(), OutputSettings->ExportSettings.ContentBrowserFolder.Path,
+						MeshClass, Reason))
+					{
+						PV::Export::ExportCollectionAsMesh(ProceduralVegetationBeingEdited, OutCollection, OutCollection, OutputSettings->ExportSettings);
+					}
+					else
+					{
+						ErrorMessage += FString::Format( TEXT("Export failed for mesh {0} with error {1}"), {OutputSettings->ExportSettings.MeshName.ToString(), Reason});
+					}
 					Progress.EnterProgressFrame();
 				}
+				else
+				{
+					ErrorMessage += FString::Format( TEXT("Export failed for output node {0}, Invalid output please fix the errors on the node."), { Node->GetAuthoredTitleName().ToString()});
+				}
 			}
+		}
+
+		if (!ErrorMessage.IsEmpty())
+		{
+			FMessageLog EditorErrors("EditorErrors");
+			EditorErrors.Error(LOCTEXT("PVE Mesh Export Failed", "PVE Mesh Export Failed"));
+			EditorErrors.Info(FText::FromString(ErrorMessage));
+			EditorErrors.Notify(LOCTEXT("PVE Mesh Export Failed", "PVE Mesh Export Failed"));
 		}
 	}
 	
