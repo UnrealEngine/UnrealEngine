@@ -663,6 +663,8 @@ void FPCGEditor::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(PCGGraphBeingEdited);
 	Collector.AddReferencedObject(PCGDefaultExecutionSource);
 
+	InspectionDataManager.AddReferencedObjects(Collector);
+
 	for (TSharedPtr<SPCGEditorGraphAttributeListView> ALV : AttributesWidgets)
 	{
 		if (ALV)
