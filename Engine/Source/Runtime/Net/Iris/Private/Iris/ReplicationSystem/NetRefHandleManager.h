@@ -416,6 +416,7 @@ private:
 
 	void InternalRemoveDependentObject(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex, ERemoveDependentObjectFlags Flags = ERemoveDependentObjectFlags::All);
 	void InternalRemoveAllDependencies(FInternalNetRefIndex DependentInternalIndex);
+	bool AddingDependencyWouldCreateCircularDependency(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex) const;
 
 	/**
 	 * Grow the NetObjectLists to fit more internal indexes.
