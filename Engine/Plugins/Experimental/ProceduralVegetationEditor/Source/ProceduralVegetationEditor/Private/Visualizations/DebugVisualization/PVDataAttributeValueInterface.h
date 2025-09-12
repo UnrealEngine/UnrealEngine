@@ -4,8 +4,6 @@
 
 #include "Helpers/PVUtilities.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION
-
 #include "GeometryCollection/ManagedArray.h"
 #include "GeometryCollection/ManagedArrayTypes.h"
 
@@ -28,5 +26,3 @@ public:
 
 	static FPVAttributeValuePtr Create(const FName InGroupName, const FName InAttributeName, EManagedArrayType InAttributeType,const FManagedArrayCollection& InCollection);
 };
-
-#endif

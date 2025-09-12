@@ -16,9 +16,7 @@ public:
 #if WITH_EDITOR
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual TArray<EPVRenderType> GetRenderType() const { return TArray<EPVRenderType>(); }
-#endif
 
-#if PV_SHOW_DEBUG_VISUALIZATION
 	FPVDebugSettings GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }
 #endif
 
@@ -31,8 +29,10 @@ protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const;
 private:
 	
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
 	FPVDebugSettings DebugVisualizationSettings;
+#endif
 };
 
 class FPVBaseElement : public IPCGElement

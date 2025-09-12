@@ -103,12 +103,13 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			InOutParams.Scene->AddComponent(MannequinComponent, FTransform(FVector(-Bounds.BoxExtent.X * 2.0, 0, 0)));
 		}
 
-#if PV_SHOW_DEBUG_VISUALIZATION
+		if (PV::Utilities::DebugModeEnabled())
+		{
 			if (WeakSettings.IsValid() && WeakSettings->bDebug)
 			{
 				FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams);
 			}
-#endif
+		}
 
 		InOutParams.Scene->SetFloorVisibility(true);
 		InOutParams.Scene->SetFloorOffset(1.0f);

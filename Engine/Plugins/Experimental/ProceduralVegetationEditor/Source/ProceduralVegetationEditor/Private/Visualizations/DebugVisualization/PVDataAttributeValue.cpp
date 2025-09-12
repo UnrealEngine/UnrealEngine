@@ -2,8 +2,6 @@
 
 #include "PVDataAttributeValue.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 FPVAttributeScalarValue::FPVAttributeScalarValue(const FName InGroupName, const FName InAttributeName, EManagedArrayType InAttributeType,
@@ -100,5 +98,3 @@ TArray<FVector> FPVAttributeVectorValue::ToVectors()
 
 	return Vectors;
 }
-
-#endif

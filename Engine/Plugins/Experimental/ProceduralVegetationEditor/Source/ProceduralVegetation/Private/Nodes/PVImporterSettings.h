@@ -13,6 +13,8 @@ class UPVImporterSettings : public UPVBaseSettings
 	GENERATED_BODY()
 
 public:
+	UPVImporterSettings();
+
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationImporter")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVImporterSettings", "NodeTitle", "Procedural Vegetation Importer"); }

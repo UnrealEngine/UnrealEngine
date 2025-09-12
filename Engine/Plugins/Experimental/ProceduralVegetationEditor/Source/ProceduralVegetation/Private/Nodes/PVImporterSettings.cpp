@@ -13,6 +13,16 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVJSONHelper.h"
 
+UPVImporterSettings::UPVImporterSettings()
+{
+#if WITH_EDITOR
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		bExposeToLibrary = PV::Utilities::DebugModeEnabled();
+	}
+#endif
+}
+
 TArray<FPCGPinProperties> UPVImporterSettings::InputPinProperties() const
 {
 	return TArray<FPCGPinProperties>();
