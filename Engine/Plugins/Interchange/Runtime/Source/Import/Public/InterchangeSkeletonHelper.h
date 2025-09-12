@@ -56,6 +56,7 @@ namespace UE::Interchange::Private
 			, TArray <FJointInfo>& JointInfos
 			, int32 ParentIndex
 			, TArray<SkeletalMeshImportData::FBone>& RefBonesBinary
+			, TSet<FName>& UsedBoneNames
 			, const bool bUseTimeZeroAsBindPose
 			, bool& bOutDiffPose
 			, TArray<FString>& OutBoneNotBindNames
