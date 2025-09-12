@@ -783,6 +783,11 @@ private:
 	// Used to store and apply keyframes (if deferred)  
 	mutable UE::AnimationEditMode::FControlRigKeyframer Keyframer;
 
+	// whether there are other objects selected in the world that are not shape actors or components bound to the rigs
+	bool bOtherSelectedObjects = false;
+	
+	bool HasAnyOtherSelectedObjects() const;
+
 	friend class FControlRigEditorModule;
 	friend class FControlRigBaseEditor;
 #if WITH_RIGVMLEGACYEDITOR
