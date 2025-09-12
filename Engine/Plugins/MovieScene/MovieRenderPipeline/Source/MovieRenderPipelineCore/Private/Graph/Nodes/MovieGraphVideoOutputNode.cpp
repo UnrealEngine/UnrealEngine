@@ -77,12 +77,6 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 		FImagePixelData* RawRenderPassData = RenderPassData.Value.Get();
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RawRenderPassData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 
-		constexpr bool bIncludeCDOs = false;
-		constexpr bool bExactMatch = true;
-		const UMovieGraphVideoOutputNode* ParentNode = Cast<UMovieGraphVideoOutputNode>(
-			InRawFrameData->EvaluatedConfig->GetSettingForBranch(GetClass(), RenderPassData.Key.RootBranchName, bIncludeCDOs, bExactMatch));
-		checkf(ParentNode, TEXT("Video output should not exist without a parent node in the graph."));
-
 		// This payload may have opted out of being written by this output type.
 		if (!Payload->OutputTypeRestrictions.IsEmpty() && !Payload->OutputTypeRestrictions.Contains(FSoftClassPath(GetClass())))
 		{
@@ -104,9 +98,16 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 			continue;
 		}
 
+		constexpr bool bIncludeCDOs = false;
+		constexpr bool bExactMatch = true;
+		const UMovieGraphVideoOutputNode* ParentNode = Cast<UMovieGraphVideoOutputNode>(
+			InRawFrameData->EvaluatedConfig->GetSettingForBranch(GetClass(), RenderPassData.Key.RootBranchName, bIncludeCDOs, bExactMatch));
+		checkf(ParentNode, TEXT("Video output should not exist without a parent node in the graph."));
+
 		PayloadsToWrite.FindOrAdd(ParentNode).Add(Payload);
 	}
 	
+	// NodeInstanceToPayloads needs to be populated before the loop below; it's used in filename disambiguation
 	InRawFrameData->NodeInstanceToPayloads.Append(PayloadsToWrite);
 
 	for (FMovieGraphPassData& RenderPassData : InRawFrameData->ImageOutputData)
@@ -115,7 +116,10 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 		constexpr bool bExactMatch = true;
 		const UMovieGraphVideoOutputNode* ParentNode = Cast<UMovieGraphVideoOutputNode>(
 			InRawFrameData->EvaluatedConfig->GetSettingForBranch(GetClass(), RenderPassData.Key.RootBranchName, bIncludeCDOs, bExactMatch));
-		checkf(ParentNode, TEXT("Video output should not exist without a parent node in the graph."));
+		if (!IsValid(ParentNode))
+		{
+			continue;
+		}
 
 		TArray<UE::MovieGraph::FMovieGraphSampleState*>* EligiblePayloads = PayloadsToWrite.Find(ParentNode);
 		if (!EligiblePayloads)
