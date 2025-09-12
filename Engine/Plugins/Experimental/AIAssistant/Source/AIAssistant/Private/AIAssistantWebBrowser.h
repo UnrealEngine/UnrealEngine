@@ -115,6 +115,9 @@ private:
 
 	// Update the current browser state.
 	void UpdateWebBrowserLoadState(const EWebBrowserLoadState InWebBrowserLoadState);
+
+	// Handle language / culture changed notification.
+	void OnCultureChanged();
 	
 	
 	// Widgets.

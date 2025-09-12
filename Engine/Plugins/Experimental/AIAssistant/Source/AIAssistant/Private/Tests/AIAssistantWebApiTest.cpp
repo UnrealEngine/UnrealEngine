@@ -342,4 +342,18 @@ bool FAIAssistantWebApiTestSetAgentEnvironment::RunTest(const FString& UnusedPar
 		*this, TEXT("setAgentEnvironment"), *Id.ToJson(false));
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestUpdateGlobalLocale,
+	"AI.Assistant.WebApi.UpdateGlobalLocale",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestUpdateGlobalLocale::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApi WebApi;
+	FString LocaleFromSetting = TEXT("fr");
+	WebApi->UpdateGlobalLocale(LocaleFromSetting);
+	return WebApi->TestExpectAsyncFunctionCall(
+		*this, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""), *LocaleFromSetting));
+}
+
 #endif  // WITH_DEV_AUTOMATION_TESTS

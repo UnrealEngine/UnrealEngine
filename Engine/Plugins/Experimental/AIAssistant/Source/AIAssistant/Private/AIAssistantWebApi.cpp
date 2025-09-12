@@ -72,6 +72,11 @@ try {
 		(void)ExecuteFunctionWithJsonArgument(TEXT("setAgentEnvironment"), AgentEnvironmentId);
 	}
 
+	void FWebApi::UpdateGlobalLocale(const FString& LocaleString)
+	{
+		(void)ExecuteFunction(TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""), *LocaleString));
+	}
+
 	FString FWebApi::FormatFunctionCall(
 		const TCHAR* FunctionName, const TCHAR* Arguments, const FString& HandlerId)
 	{
