@@ -8,7 +8,6 @@ RWBuffer<uint> NextActivePaths;
 RWBuffer<uint> NumPathStates;
 int2 TileTextureOffset;
 uint2 DispatchDim;
-float ViewPreExposure;
 
 
 [numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, 1)]
@@ -28,7 +27,7 @@ void PathTracingAdaptiveStartCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		NumPathStates[2] = 1;
 	}
 
-	float SampleScaleFactor = GetAdaptiveSampleFactor(DispatchIdx + TileTextureOffset, ViewPreExposure);
+	float SampleScaleFactor = GetAdaptiveSampleFactor(DispatchIdx + TileTextureOffset);
 	if (SampleScaleFactor > 1.0)
 	{
 		// This pixel needs more samples, allocate a path state for it

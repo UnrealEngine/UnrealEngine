@@ -2097,7 +2097,6 @@ class FPathTracingAdaptiveStartCS : public FGlobalShader
 		SHADER_PARAMETER(float, AdaptiveSamplingErrorThreshold)
 		SHADER_PARAMETER(FIntPoint, TileTextureOffset)
 		SHADER_PARAMETER(FIntPoint, DispatchDim)
-		SHADER_PARAMETER(float, ViewPreExposure)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, NextActivePaths)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, NumPathStates)
 	END_SHADER_PARAMETER_STRUCT()
@@ -4149,7 +4148,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							PassParameters->VarianceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 							PassParameters->VarianceTextureDims = FIntVector(DispatchResX, DispatchResY, NumVarianceMips);
 							PassParameters->AdaptiveSamplingErrorThreshold = Config.AdaptiveSamplingThreshold;
-							PassParameters->ViewPreExposure = View.PreExposure;
 
 							PassParameters->NextActivePaths = GraphBuilder.CreateUAV(ActivePaths[0], PF_R32_UINT);
 							PassParameters->NumPathStates = GraphBuilder.CreateUAV(NumActivePaths, PF_R32_UINT);
