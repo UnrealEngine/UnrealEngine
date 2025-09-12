@@ -174,6 +174,7 @@ FMultiEndpointHttpClient::FMultiEndpointHttpClient(const FMultiEndpointHttpClien
 
 FMultiEndpointHttpClient::~FMultiEndpointHttpClient()
 {
+	checkf(EventLoop.IsIdle(), TEXT("FMultiEndpointHttpClient still has active requests on shutdown"));
 	check(TicketLookupMap.IsEmpty());
 }
 
