@@ -74,8 +74,9 @@ private:
 	{
 		EBuildType Type;
 		FText UserText;
+		int DefaultSelectionOrdering;
 	};
-	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText);
+	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering = 0);
 	UE_API EBuildType GetSelectedBuildType() const;
 	UE_API void RebuildLists();
 	UE_API void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
@@ -95,6 +96,7 @@ private:
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 
 	FText ConvertBuildTypeToText(const FString& InBuildType);
+	int ConvertBuildTypeToDefaultSelectionOrdering(const FString& InBuildType);
 
 	UE_API void SetUserSelectedDestination(const FStringView InDestination);
 	UE_API FString GetUserSelectedDestination() const;

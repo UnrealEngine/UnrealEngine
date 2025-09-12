@@ -24,10 +24,14 @@ class SBuildLogin : public SCompoundWidget
 
 	SLATE_END_ARGS()
 
-	UE_API void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs);
 
 private:
-	UE_API TSharedRef<SWidget> GetGridPanel();
+	UE::Zen::Build::FBuildServiceInstance::EConnectionState GetEffectiveConnectionState(TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance) const;
+	TSharedRef<SWidget> GetGridPanel();
+
+	UE::Zen::Build::FBuildServiceInstance::EConnectionFailureReason LastConnectionFailureReason = UE::Zen::Build::FBuildServiceInstance::EConnectionFailureReason::None;
+	bool bTriggeredInteractiveLogin = false;
 
 	SVerticalBox::FSlot* GridSlot = nullptr;
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;

@@ -19,6 +19,7 @@
 
 void SBuildLogin::Construct(const FArguments& InArgs)
 {
+	using namespace UE::Zen::Build;
 	ZenServiceInstance = InArgs._ZenServiceInstance;
 	BuildServiceInstance = InArgs._BuildServiceInstance;
 
@@ -35,22 +36,44 @@ void SBuildLogin::Construct(const FArguments& InArgs)
 		]
 	];
 
-	if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		ServiceInstance->Connect(false, [ServiceInstance]
-			(UE::Zen::Build::FBuildServiceInstance::EConnectionState ConnectionState,
-				UE::Zen::Build::FBuildServiceInstance::EConnectionFailureReason FailureReason)
+		ServiceInstance->Connect(false, [this, ServiceInstance]
+			(FBuildServiceInstance::EConnectionState ConnectionState,
+				FBuildServiceInstance::EConnectionFailureReason FailureReason)
 			{
-				if (ConnectionState == UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
+				if (ConnectionState == FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
 				{
 					ServiceInstance->RefreshNamespacesAndBuckets();
+				}
+				else
+				{
+					LastConnectionFailureReason = FailureReason;
 				}
 			});
 	}
 }
 
+UE::Zen::Build::FBuildServiceInstance::EConnectionState SBuildLogin::GetEffectiveConnectionState(TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance) const
+{
+	using namespace UE::Zen::Build;
+	FBuildServiceInstance::EConnectionState ConnectionState = ServiceInstance->GetConnectionState();
+	if (!bTriggeredInteractiveLogin &&
+		(ConnectionState == FBuildServiceInstance::EConnectionState::ConnectionFailed) &&
+		(LastConnectionFailureReason == FBuildServiceInstance::EConnectionFailureReason::FailedToAcquireAccessToken)
+		)
+	{
+		// If we've only tried non-interactive login and it failed due to not being able to acquire a token, treat it as if we've
+		// not started the connection for UI purposes.  Showing a failure in that scenario is confusing messaging.
+		ConnectionState = FBuildServiceInstance::EConnectionState::NotStarted;
+	}
+
+	return ConnectionState;
+}
+
 TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 {
+	using namespace UE::Zen::Build;
 	TSharedRef<SGridPanel> Panel = SNew(SGridPanel);
 
 	const float RowMargin = 0.0f;
@@ -73,20 +96,22 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 		SNew(STextBlock)
 		.Text_Lambda([this]
 		{
-			if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+			if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 			{
-				switch (ServiceInstance->GetConnectionState())
+				FBuildServiceInstance::EConnectionState ConnectionState = GetEffectiveConnectionState(ServiceInstance);
+
+				switch (ConnectionState)
 				{
-				case UE::Zen::Build::FBuildServiceInstance::EConnectionState::NotStarted:
+				case FBuildServiceInstance::EConnectionState::NotStarted:
 					return LOCTEXT("BuildConnect_StatusValueNotConnected", "Not Connected");
-				case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionInProgress:
+				case FBuildServiceInstance::EConnectionState::ConnectionInProgress:
 					return LOCTEXT("BuildConnect_StatusValueConnecting", "Connecting...");
-				case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded:
+				case FBuildServiceInstance::EConnectionState::ConnectionSucceeded:
 					{
 						return FText::Format(LOCTEXT("BuildConnect_StatusValueConnected", "Connected to {0}"),
 							FText::FromStringView(ServiceInstance->GetEffectiveDomain()));
 					}
-				case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionFailed:
+				case FBuildServiceInstance::EConnectionState::ConnectionFailed:
 					return LOCTEXT("BuildConnect_StatusValueConnectionFailed", "Connection failed");
 				}
 			}
@@ -94,9 +119,9 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 		})
 		.Visibility_Lambda([this]
 		{
-			if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+			if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 			{
-				if (ServiceInstance->GetConnectionState() == UE::Zen::Build::FBuildServiceInstance::EConnectionState::NotStarted)
+				if (ServiceInstance->GetConnectionState() == FBuildServiceInstance::EConnectionState::NotStarted)
 				{
 					return EVisibility::Collapsed;
 				}
@@ -111,9 +136,9 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 		SNew(SHorizontalBox)
 		.Visibility_Lambda([this]
 		{
-			if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+			if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 			{
-				if (ServiceInstance->GetConnectionState() != UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionInProgress)
+				if (ServiceInstance->GetConnectionState() != FBuildServiceInstance::EConnectionState::ConnectionInProgress)
 				{
 					return EVisibility::Visible;
 				}
@@ -135,12 +160,14 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 			.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
 			.Text_Lambda([this]
 			{
-				if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+				if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 				{
-					switch (ServiceInstance->GetConnectionState())
+					FBuildServiceInstance::EConnectionState ConnectionState = GetEffectiveConnectionState(ServiceInstance);
+
+					switch (ConnectionState)
 					{
-					case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded:
-					case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionFailed:
+					case FBuildServiceInstance::EConnectionState::ConnectionSucceeded:
+					case FBuildServiceInstance::EConnectionState::ConnectionFailed:
 						return LOCTEXT("BuildLogin_ReconnectLink", "reconnect");
 					}
 				}
@@ -148,15 +175,20 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 			})
 			.OnNavigate_Lambda([this]
 			{
-				if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+				if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 				{
-					ServiceInstance->Connect(true, [ServiceInstance]
-						(UE::Zen::Build::FBuildServiceInstance::EConnectionState ConnectionState,
-							UE::Zen::Build::FBuildServiceInstance::EConnectionFailureReason FailureReason)
+					bTriggeredInteractiveLogin = true;
+					ServiceInstance->Connect(true, [this, ServiceInstance]
+						(FBuildServiceInstance::EConnectionState ConnectionState,
+							FBuildServiceInstance::EConnectionFailureReason FailureReason)
 						{
-							if (ConnectionState == UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
+							if (ConnectionState == FBuildServiceInstance::EConnectionState::ConnectionSucceeded)
 							{
 								ServiceInstance->RefreshNamespacesAndBuckets();
+							}
+							else
+							{
+								LastConnectionFailureReason = FailureReason;
 							}
 						});
 				}

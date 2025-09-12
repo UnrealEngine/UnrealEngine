@@ -45,10 +45,10 @@ namespace UE::BuildSelection::Internal
 	}
 }
 
-TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText)
+TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering)
 {
 	FString Pattern(InPattern);
-	return TPair<FRegexPattern, FKnownBuildType>(Pattern, FKnownBuildType{Type, InText});
+	return TPair<FRegexPattern, FKnownBuildType>(Pattern, FKnownBuildType{Type, InText, InDefaultSelectionOrdering});
 }
 
 void SBuildSelection::Construct(const FArguments& InArgs)
@@ -58,8 +58,8 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	KnownBuildTypePatterns = {
 		// These should be made more constinent and perhaps specified in INI
 		MakeKnownBuildTypePattern(TEXT(".*oplog-?(.*)"), EBuildType::Oplog, LOCTEXT("BuildSelection_BuildType_Oplog", "Cooked Data") ),
-		MakeKnownBuildTypePattern(TEXT(".*packaged-?build-?(.*)"), EBuildType::PackagedBuild, LOCTEXT("BuildSelection_BuildType_PackagedBuild", "Packaged Build")),
-		MakeKnownBuildTypePattern(TEXT(".*staged-?(.*?)-?build.*"), EBuildType::StagedBuild, LOCTEXT("BuildSelection_BuildType_StagedBuild", "Staged Build")),
+		MakeKnownBuildTypePattern(TEXT(".*packaged-?build-?(.*)"), EBuildType::PackagedBuild, LOCTEXT("BuildSelection_BuildType_PackagedBuild", "Packaged Build"), 1),
+		MakeKnownBuildTypePattern(TEXT(".*staged-?(.*?)-?build.*"), EBuildType::StagedBuild, LOCTEXT("BuildSelection_BuildType_StagedBuild", "Staged Build"), 2),
 		MakeKnownBuildTypePattern(TEXT(".*ugs-?pcb-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary")),
 		MakeKnownBuildTypePattern(TEXT(".*installed-?build-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary"))
 	};
@@ -317,7 +317,20 @@ void SBuildSelection::RebuildLists()
 			}
 		}
 		ConvertToSharedPtrs(BuildTypes, BuildTypeList);
-		ConformSelection(SelectedBuildType, BuildTypeList);
+		TArray<TSharedPtr<FString>> BuildTypeListSortedByDefaultPreference = BuildTypeList;
+		BuildTypeListSortedByDefaultPreference.StableSort([this] (const TSharedPtr<FString>& A, const TSharedPtr<FString>& B)
+		{
+			int ASelectionOrdering = ConvertBuildTypeToDefaultSelectionOrdering(*A);
+			int BSelectionOrdering = ConvertBuildTypeToDefaultSelectionOrdering(*B);
+
+			if (ASelectionOrdering != BSelectionOrdering)
+			{
+				return ASelectionOrdering >= BSelectionOrdering;
+			}
+
+			return A < B;
+		});
+		ConformSelection(SelectedBuildType, BuildTypeListSortedByDefaultPreference);
 
 		// Platform list generation
 		for (const TPair<FStringView, TArray<FStringView>>& NamespaceToBucketSegmentViews : NamespacesToBucketSegmentViews)
@@ -1009,6 +1022,20 @@ FText SBuildSelection::ConvertBuildTypeToText(const FString& InBuildType)
 	}
 
 	return FText::FromString(InBuildType);
+}
+
+int SBuildSelection::ConvertBuildTypeToDefaultSelectionOrdering(const FString& InBuildType)
+{
+	for (const TPair<FRegexPattern, FKnownBuildType>& KnownBuildTypeItem : KnownBuildTypePatterns)
+	{
+		FRegexMatcher Matcher(KnownBuildTypeItem.Key, InBuildType);
+		if (Matcher.FindNext())
+		{
+			return KnownBuildTypeItem.Value.DefaultSelectionOrdering;
+		}
+	}
+
+	return 0;
 }
 
 void SBuildSelection::SetUserSelectedDestination(const FStringView InDestination)
