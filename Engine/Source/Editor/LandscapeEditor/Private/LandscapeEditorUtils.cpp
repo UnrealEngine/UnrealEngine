@@ -118,7 +118,7 @@ namespace LandscapeEditorUtils
 	{
 		TArray<FAssetData> LayerInfoAssets = GetLandscapeTargetLayerInfoAssets();
 
-		int32 BestScore = -1.0f;
+		float BestScore = -1.0f;
 		TOptional<FAssetData> BestLayerInfoObj;
 
 		for (const FAssetData& LayerInfoAsset : LayerInfoAssets)
