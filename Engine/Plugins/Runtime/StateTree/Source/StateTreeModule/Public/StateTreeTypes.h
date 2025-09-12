@@ -119,11 +119,14 @@ enum class EStateTreeExpressionOperand : uint8
 	/** Copy result */
 	Copy UMETA(Hidden),
 	
-	/** Combine results with AND. */
+	/** Combine results with AND for Condition, Min(a, b) for Consideration */
 	And,
 	
-	/** Combine results with OR. */
+	/** Combine results with OR for Condition, Max(a, b) for Consideration */
 	Or,
+
+	/** Combine results with (a * b) for Consideration, not applicable for Condition */
+	Multiply,
 };
 
 UENUM()
