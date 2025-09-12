@@ -74,7 +74,7 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 				SpringState.IntermediateVelocity,
 				DesiredVelocity.GetSafeNormal() * SpringState.IntermediateVelocity.Length(),
 				DeltaSeconds,
-				SpringMath::SpringStrengthToSmoothingTime(TurningStrength));
+				SpringMath::StrengthToSmoothingTime(TurningStrength));
 		}
 	}
 
@@ -117,7 +117,7 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 
 	// Get the lag associated with the current velocity smoothing time and perform the same process to estimate the velocity we need to track to
 	// avoid lagging behind
-	const float LagSeconds = DeltaSeconds + VelocitySmoothingCompensation * SpringMath::HalfLifeToLag(SpringMath::SpringSmoothingTimeToHalfLife(VelocitySmoothingTime));
+	const float LagSeconds = DeltaSeconds + (VelocitySmoothingCompensation * VelocitySmoothingTime);
 
 	FVector TrackVelocity =
 		VelocityDifference.Length() > DesiredAcceleration.Length() * LagSeconds ?
