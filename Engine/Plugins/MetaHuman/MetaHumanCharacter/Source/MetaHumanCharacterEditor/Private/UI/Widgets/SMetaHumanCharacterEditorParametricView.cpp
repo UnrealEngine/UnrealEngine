@@ -300,9 +300,9 @@ static FText GetLabelForConstraintName(const FName& ConstraintName)
 	{
 		LabelText = LOCTEXT("ShoulderToApexLabelText", "Shoulder to Apex");
 	}
-	else if (ConstraintName == "Front Interscye")
+	else if (ConstraintName == "Front Interscye Length")
 	{
-		LabelText = LOCTEXT("FrontInterscyeLabelText", "Front Interscye");
+		LabelText = LOCTEXT("FrontInterscyeLengthLabelText", "Front Interscye Length");
 	}
 	else if (ConstraintName == "Chest")
 	{
@@ -432,9 +432,9 @@ static FText GetToolTipForConstraintName(const FName& ConstraintName)
 	{
 		ToolTipText = LOCTEXT("ShoulderToApexToolTipText", "Specify shoulder to apex (cm). Effects chest shaping.");
 	}
-	else if (ConstraintName == "Front Interscye")
+	else if (ConstraintName == "Front Interscye Length")
 	{
-		ToolTipText = LOCTEXT("FrontInterscyeToolTipText", "Specify front interscye width (cm). When used in conjunction with Across Shoulders, can help define chest shaping.");
+		ToolTipText = LOCTEXT("FrontInterscyeLengthToolTipText", "Specify front interscye width (cm). When used in conjunction with Across Shoulders, can help define chest shaping.");
 	}
 	else if (ConstraintName == "Bust " || ConstraintName == "Chest")
 	{
