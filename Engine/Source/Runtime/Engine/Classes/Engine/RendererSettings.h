@@ -1250,7 +1250,7 @@ class URendererSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
 		ConsoleVariable = "r.Substrate.ProjectClosuresPerPixelOverride",
 		DisplayName = "Substrate Closure-Per-Pixel Override",
-		ToolTip = "Select how the maximum number of closures evaluated per pixel is defined for each platforms.\n - Use Platform Closure Count: Use the mininum between the platform's closure count and the project's closure count.\n - Force Closure Count : Force the project's closure count on platforms supporting Adaptive GBuffer.",
+		ToolTip = "Select how the maximum number of closures evaluated per pixel is defined for each platform.\n - Use Platform Closure Count: Use the minimum between the platform's closure count and the project's closure count.\n - Force Closure Count: Force the project's closure count on platforms supporting Adaptive GBuffer.",
 		EditCondition = "SubstrateGBufferFormat == 1",
 		ConfigRestartRequired = true))
 	TEnumAsByte<ESubstrateClosureConfig::Type> SubstrateClosurePerPixelOverride;

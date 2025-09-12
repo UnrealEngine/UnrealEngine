@@ -1960,7 +1960,7 @@ static TAutoConsoleVariable<int32> CVarSubstrateProjectClosuresPerPixel(
 
 static TAutoConsoleVariable<int32> CVarSubstrateProjectClosuresPerPixelOverride(
 	TEXT("r.Substrate.ProjectClosuresPerPixelOverride"),
-	0,	// By default use platform's max closure count (i.e., ESubstrateClosureConfig::Type::UsePlatformMaxClosuresPerPixel)
+	0,	// By default, use the mininum between the platform's closure count and the project's closure count (i.e., ESubstrateClosureConfig::Type::UseMinProjectAndPlatforClosuresPerPixel)
 	TEXT("Select how the maximum number of closures evaluated per pixel is defined for each platforms.\n - Use Platform Closure Count: Use the mininum between the platform's closure count and the project's closure count.\n - Force Closure Count : Force the project's closure count on platforms supporting Adaptive GBuffer."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
 
