@@ -1,21 +1,30 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVEditor.h"
+
 #include "EngineAnalytics.h"
-#include "PVEditorCommands.h"
 #include "PCGDefaultExecutionSource.h"
-#include "PCGEditorSettings.h"
-#include "Subsystems/PCGEngineSubsystem.h"
-#include "PVEditorSchema.h"
+#include "PCGEditorCommands.h"
 #include "ProceduralVegetation.h"
-#include "DataTypes/PVData.h"
-#include "Nodes/PVOutputSettings.h"
+#include "PVEditorCommands.h"
+#include "PVEditorSchema.h"
+#include "PVEditorSettings.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
+
+#include "DataTypes/PVData.h"
+
+#include "Helpers/PVUtilities.h"
+
 #include "Nodes/PCGEditorGraphNodeBase.h"
+#include "Nodes/PVOutputSettings.h"
+
 #include "PCGEditor/Private/PCGEditorGraph.h"
-#include "Widgets/SPVCreateDialog.h"
+
+#include "Subsystems/PCGEngineSubsystem.h"
+
 #include "Widgets/SPVExportSelectionDialog.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -73,14 +82,13 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 	// Select the first available output
 	for (auto EdNode : GetPCGEditorGraph()->Nodes)
 	{
-		if (UPCGEditorGraphNodeBase* PCGEdNode = Cast<UPCGEditorGraphNodeBase>(EdNode))
+		if (const UPCGEditorGraphNodeBase* PCGEdNode = Cast<UPCGEditorGraphNodeBase>(EdNode))
 		{
-			if (auto PCGNode = PCGEdNode->GetPCGNode())
+			if (const UPCGNode* PCGNode = PCGEdNode->GetPCGNode())
 			{
-				if(UPVOutputSettings* Settings = Cast<UPVOutputSettings>(PCGNode->GetSettings()))
+				if(PCGNode->GetSettings()->IsA<UPVOutputSettings>())
 				{
 					GetPCGEditorGraph()->SelectNodeSet({PCGEdNode}, true);
-					
 					break;
 				}
 			}
@@ -266,6 +274,14 @@ void FPVEditor::RegisterToolbarInternal(FToolMenuSection& PCGSection) const
 			TAttribute<FText>(),
 			TAttribute<FText>(),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Export")));
+
+	PCGSection.AddSeparator("Debug Settings");
+
+	PCGSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+		Commands.ShowMannequin,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.PoseAsset")));
 }
 
 void FPVEditor::BindCommands()
@@ -277,6 +293,24 @@ void FPVEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		EditorCommands.Export,
 		FExecuteAction::CreateSP(this, &FPVEditor::OnExport_Clicked));
+
+	ToolkitCommands->MapAction(
+		EditorCommands.ShowMannequin,
+		FExecuteAction::CreateLambda(
+			[this]
+				{
+					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
+					Settings->bShowMannequin = !Settings->bShowMannequin;
+					GetPCGEditorGraph()->GetPCGGraph()->ForceNotificationForEditor(EPCGChangeType::Settings);
+				}
+		),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([]
+			{
+				return GetDefault<UPVEditorSettings>()->bShowMannequin;
+			}
+		)
+	);
 }
 
 void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)

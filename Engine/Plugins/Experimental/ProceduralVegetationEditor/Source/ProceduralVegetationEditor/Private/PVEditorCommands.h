@@ -14,4 +14,6 @@ public:
 	// ~End TCommands<> interface
 
 	TSharedPtr<FUICommandInfo> Export;
+	
+	TSharedPtr<FUICommandInfo> ShowMannequin;
 };
