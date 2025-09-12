@@ -11,6 +11,7 @@ struct FSlatePostProcessSimpleBlurPassInputs
 	float Strength = 0.0f;
 };
 
+SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input, FScreenPassTexture Output);
 SLATERHIRENDERER_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleBlurPassInputs& Inputs);
 
 //////////////////////////////////////////////////////////////////////////

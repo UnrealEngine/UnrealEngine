@@ -73,6 +73,7 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 	{
 		FRDGTexture* Texture = nullptr;
 		TSharedPtr<FSlateRHIPostBufferProcessorProxy> Proxy;
+		int32 Downscale;
 	};
 
 	// Issue internal / external access mode calls in batches before and after to reduce the number of RDG passes.
@@ -108,10 +109,13 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 		// Force the first barrier to be immediate to handle edge case where a prior slate render batch can be referencing an older version of this resource.
 		FRDGTexture* Texture = RegisterExternalTexture(GraphBuilder, SlatePostBuffer->GetRenderTargetResource()->GetTextureRHI(), TEXT("SlatePostProcessTexture"), ERDGTextureFlags::ForceImmediateFirstBarrier);
 
+		const int32 Downscale = RendererSettings->GetSlatePostBufferDownscaleFactor(SlatePostBufferBit);
+
 		ActivePostBuffers[SlatePostBufferIndex] = FActivePostBuffer
 		{
 			  .Texture = Texture
 			, .Proxy = MoveTemp(PostProcessorProxy)
+			, .Downscale = Downscale
 		};
 
 		GraphBuilder.UseInternalAccessMode(Texture);
@@ -131,14 +135,16 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 				if (bUsePaintGeometry_Renderthread && !FMath::IsNearlyZero(PaintGeometry_Renderthread.GetLocalSize().X) && !FMath::IsNearlyZero(PaintGeometry_Renderthread.GetLocalSize().Y))
 				{
 					const FSlateRenderTransform& RenderTransform = PaintGeometry_Renderthread.GetAccumulatedRenderTransform();
+					const FIntPoint DownscalePt(ActivePostBuffer.Downscale);
+					const float InvDownscale = 1.f / float(ActivePostBuffer.Downscale);
 
-					const FVector2f WorldTopLeft = TransformPoint(RenderTransform, FVector2f::ZeroVector).RoundToVector();
-					const FVector2f WorldBottomRight = TransformPoint(RenderTransform, FVector2f(PaintGeometry_Renderthread.GetLocalSize())).RoundToVector();
+					const FVector2f WorldTopLeft = (InvDownscale * TransformPoint(RenderTransform, FVector2f::ZeroVector)).RoundToVector();
+					const FVector2f WorldBottomRight = (InvDownscale * TransformPoint(RenderTransform, FVector2f(PaintGeometry_Renderthread.GetLocalSize()))).RoundToVector();
 
-					const FVector2f InputOffset = FVector2f(InputTexture.ViewRect.Min.X, InputTexture.ViewRect.Min.Y);
-					const FVector2f OutputOffset = FVector2f(OutputTexture.ViewRect.Min.X, OutputTexture.ViewRect.Min.Y);
+					const FVector2f InputOffset = InvDownscale * FVector2f(InputTexture.ViewRect.Min.X, InputTexture.ViewRect.Min.Y);
+					const FVector2f OutputOffset = InvDownscale * FVector2f(OutputTexture.ViewRect.Min.X, OutputTexture.ViewRect.Min.Y);
 
-					InputTexture.ViewRect = FIntRect(WorldTopLeft.IntPoint(), WorldBottomRight.IntPoint());
+					InputTexture.ViewRect = FIntRect(DownscalePt * WorldTopLeft.IntPoint(), DownscalePt * WorldBottomRight.IntPoint());
 
 					// Subtract the input offset because the geometry world transform will have it implicitly added.
 					OutputTexture.ViewRect = FIntRect((WorldTopLeft - InputOffset + OutputOffset).IntPoint(), (WorldBottomRight - InputOffset + OutputOffset).IntPoint());
@@ -147,7 +153,7 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 			}
 			else
 			{
-				AddDrawTexturePass(GraphBuilder, FScreenPassViewInfo(), InputTexture, OutputTexture);
+				AddSlatePostProcessCopy(GraphBuilder, InputTexture, OutputTexture);
 			}
 		}
 	}
