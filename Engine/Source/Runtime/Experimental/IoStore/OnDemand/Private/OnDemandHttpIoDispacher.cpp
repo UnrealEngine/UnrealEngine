@@ -36,6 +36,8 @@ namespace UE::IoStore
 {
 ////////////////////////////////////////////////////////////////////////////////
 
+DECLARE_MULTICAST_DELEGATE(FOnRecreateHttpClient);
+extern FOnRecreateHttpClient OnRecreateHttpClient;
 
 extern int32 GIasHttpTimeOutMs;
 extern int32 GOnDemandBackendThreadPriorityIndex; 
@@ -445,8 +447,12 @@ private:
 	virtual FIoStatus				CacheResponse(const FIoHttpResponse& Response) override;
 	virtual FIoStatus				EvictFromCache(const FIoHttpResponse& Response) override;
 
+	bool							TryCreateHttpClient();
+	void							RecreateHttpClientIfNeeded();
+
 	bool							TryReadFromCache(FHttpRequest* Request);
 	bool							ProcessHttpRequests();
+	FHttpRequest*					GetNextRequest();
 	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange);
 	void							CompleteRequest(FHttpRequest& Request, FIoBuffer& Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached);
 
@@ -457,7 +463,9 @@ private:
 	FHostGroupRegistered					HostGroupRegisterd;
 	FEventRef								WakeUp;
 	FMutex									Mutex;
-	std::atomic_bool						bStopRequested{false};
+	FDelegateHandle							OnRecreateHttpClientHandle;
+	std::atomic_bool						bRecreateHttpClient = false;
+	std::atomic_bool						bStopRequested = false;
 };
 
 static TUniquePtr<FHttpDispatcher> HttpDispatcher;
@@ -488,25 +496,24 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 
 FHttpDispatcher::~FHttpDispatcher()
 {
+	if (OnRecreateHttpClientHandle.IsValid())
+	{
+		OnRecreateHttpClient.Remove(OnRecreateHttpClientHandle);
+		OnRecreateHttpClientHandle.Reset();
+	}
+
 	Thread.Reset();
 }
 
 bool FHttpDispatcher::Init()
 {
-	HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
-	{
-		.MaxConnectionCount		= GIasHttpConnectionCount,
-		.ReceiveBufferSize		= GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
-		.SendBufferSize			= GIasHttpSendBufKiB >= 0 ? GIasHttpSendBufKiB << 10 : -1,
-		.MaxRetryCount			= GIasHttpRetryCount,
-		.TimeoutMs				= GIasHttpFailTimeOutMs,
-		.Redirects				= EHttpRedirects::Follow,
-		.bAllowChunkedTransfer	= true,
-		.LogCategory			= &LogHttpIoDispatcher,
-		.LogVerbosity			= ELogVerbosity::VeryVerbose
-	});
+	OnRecreateHttpClientHandle = OnRecreateHttpClient.AddLambda([this]()
+		{
+			bRecreateHttpClient = true;
+			WakeUp->Trigger();
+		});
 
-	return HttpClient.IsValid();
+	return TryCreateHttpClient();
 }
 
 uint32 FHttpDispatcher::Run()
@@ -548,6 +555,7 @@ void FHttpDispatcher::Stop()
 
 void FHttpDispatcher::Exit()
 {
+	
 }
 
 void FHttpDispatcher::Tick()
@@ -807,6 +815,46 @@ FIoStatus FHttpDispatcher::CacheResponse(const FIoHttpResponse& Response)
 	return Cache->Put(Response.GetCacheKey(), Copy);
 }
 
+bool FHttpDispatcher::TryCreateHttpClient()
+{
+	HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
+		{
+			.MaxConnectionCount = GIasHttpConnectionCount,
+			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
+			.SendBufferSize = GIasHttpSendBufKiB >= 0 ? GIasHttpSendBufKiB << 10 : -1,
+			.MaxRetryCount = GIasHttpRetryCount,
+			.TimeoutMs = GIasHttpFailTimeOutMs,
+			.Redirects = EHttpRedirects::Follow,
+			.bAllowChunkedTransfer = true,
+			.LogCategory = &LogHttpIoDispatcher,
+			.LogVerbosity = ELogVerbosity::VeryVerbose
+		});
+
+	return HttpClient.IsValid();
+}
+
+void FHttpDispatcher::RecreateHttpClientIfNeeded()
+{
+	if (bRecreateHttpClient.exchange(false))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::RecreateHttpClientIfNeeded);
+
+		// Keep the old client at first in case we fail to create the new one so that we can restore it
+		// this way the game can keep on functioning correctly.
+		TUniquePtr<FMultiEndpointHttpClient> OldHttpClient = MoveTemp(HttpClient);
+		if (TryCreateHttpClient())
+		{
+			OldHttpClient.Reset();
+			UE_LOGFMT(LogIas, Display, "FHttpDispatcher: Successfully created a new http client for use");
+		}
+		else
+		{
+			HttpClient = MoveTemp(OldHttpClient);
+			UE_LOGFMT(LogIas, Warning, "FHttpDispatcher: Failed to create a new http client, the existing client will continue to be used");
+		}
+	}
+}
+
 FIoStatus FHttpDispatcher::EvictFromCache(const FIoHttpResponse& Response)
 {
 	// If the cache is disabled we consider the eviction to be a success, otherwise the calling code will
@@ -904,6 +952,10 @@ void FHttpDispatcher::ReleaseRequest(FIoHttpRequestHandle Handle)
 
 bool FHttpDispatcher::ProcessHttpRequests()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::ProcessHttpRequests);
+
+	RecreateHttpClientIfNeeded();
+
 	const int32 MaxConcurrentRequests = FMath::Min(GIasHttpConcurrentRequests, 32);
 	int32		NumConcurrentRequests = 0;
 
@@ -921,7 +973,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 		while (NextHttpRequest)
 		{
 			FHttpRequest* HttpRequest	= NextHttpRequest;
-			NextHttpRequest				= HttpQueue.Dequeue();
+			NextHttpRequest				= GetNextRequest();
 
 			ensure(!HttpRequest->Flags.HasAny(EHttpRequestFlags::HttpQueued | EHttpRequestFlags::CacheInflight));
 
@@ -988,7 +1040,8 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 			if (NumConcurrentRequests >= MaxConcurrentRequests)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::TickHttpSaturated);
+				TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::TickHttpSaturated);
+
 				while (NumConcurrentRequests >= MaxConcurrentRequests) //-V654
 				{
 					HttpClient->Tick(MAX_uint32, GIasHttpRateLimitKiBPerSecond); 
@@ -997,24 +1050,18 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 			if (!NextHttpRequest)
 			{
-				NextHttpRequest = HttpQueue.Dequeue();
+				NextHttpRequest = GetNextRequest();
 			}
 		} // Inner
-		
-		{
-			// Keep processing pending connections until all requests are completed or a new one is issued
-			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::TickHttp);
-			while (HttpClient->Tick(GIasHttpPollTimeoutMs, GIasHttpRateLimitKiBPerSecond))
-			{
-				if (!NextHttpRequest)
-				{
-					NextHttpRequest = HttpQueue.Dequeue();
-				}
 
-				if (NextHttpRequest)
-				{
-					break;
-				}
+		{
+			check(NextHttpRequest == nullptr);
+
+			// Keep processing pending connections until all requests are completed or a new one is issued
+			TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::TickHttp);
+			while (NextHttpRequest == nullptr && HttpClient->Tick(GIasHttpPollTimeoutMs, GIasHttpRateLimitKiBPerSecond))
+			{
+				NextHttpRequest = GetNextRequest();
 			}
 		}
 	} // Outer
@@ -1023,6 +1070,11 @@ bool FHttpDispatcher::ProcessHttpRequests()
 	check(NumConcurrentRequests == 0);
 
 	return true;
+}
+
+FHttpRequest* FHttpDispatcher::GetNextRequest()
+{
+	return bRecreateHttpClient == false ? HttpQueue.Dequeue() : nullptr;
 }
 
 void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange)
