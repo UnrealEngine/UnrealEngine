@@ -739,6 +739,13 @@ namespace UnrealBuildTool
 			string NewProducingAttributes = $"{RootAction.CommandPath.FullName} {RootAction.CommandArguments} (ver {RootAction.CommandVersion})";
 			foreach (FileItem ProducedItem in RootAction.ProducedItems)
 			{
+				ProducedItem.Directory.CacheFiles();
+
+				if (!ProducedItem.HasInfo)
+				{
+					//Console.WriteLine("HASINFO " + ProducedItem);
+				}
+
 				// Check if the command-line of the action previously used to produce the item is outdated.
 				if (ActionHistory.UpdateProducingAttributes(ProducedItem, NewProducingAttributes, Logger) && RootAction.bUseActionHistory)
 				{
@@ -750,6 +757,7 @@ namespace UnrealBuildTool
 
 					bIsOutdated = true;
 				}
+
 
 				// If the produced file doesn't exist or has zero size, consider it outdated.  The zero size check is to detect cases
 				// where aborting an earlier compile produced invalid zero-sized obj files, but that may cause actions where that's
@@ -783,6 +791,8 @@ namespace UnrealBuildTool
 					{
 						continue;
 					}
+
+					PrerequisiteItem.Directory.CacheFiles();
 
 					if (PrerequisiteItem.Exists)
 					{

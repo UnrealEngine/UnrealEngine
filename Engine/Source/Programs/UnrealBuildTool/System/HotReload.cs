@@ -1127,7 +1127,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-				NewAction.PrerequisiteItems = new SortedSet<FileItem>(UpdatePrerequisiteItems);
+				NewAction.PrerequisiteItems = new (UpdatePrerequisiteItems, FileItem.SortByPath);
 
 				// Update this action's list of produced items too
 				List<FileItem> UpdateProducedItems = new List<FileItem>(NewAction.ProducedItems);
@@ -1146,7 +1146,7 @@ namespace UnrealBuildTool
 						AffectedOriginalFileItemAndNewFileItemMap.Add(OriginalProducedItem, NewProducedItem);
 					}
 				}
-				NewAction.ProducedItems = new SortedSet<FileItem>(UpdateProducedItems);
+				NewAction.ProducedItems = new (UpdateProducedItems, FileItem.SortByPath);
 
 				// Fix up the list of items to delete too
 				List<FileItem> UpdateDeleteItems = new List<FileItem>(NewAction.DeleteItems);
@@ -1158,7 +1158,7 @@ namespace UnrealBuildTool
 						UpdateDeleteItems[Idx] = NewItem;
 					}
 				}
-				NewAction.DeleteItems = new SortedSet<FileItem>(UpdateDeleteItems);
+				NewAction.DeleteItems = new (UpdateDeleteItems, FileItem.SortByPath);
 
 				// The status description of the item has the file name, so we'll update it too
 				NewAction.StatusDescription = ReplaceBaseFileName(Action.StatusDescription, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
@@ -1190,7 +1190,7 @@ namespace UnrealBuildTool
 						UpdatePrerequisiteItems[ItemIndex] = NewFileItem;
 					}
 				}
-				NewAction.PrerequisiteItems = new SortedSet<FileItem>(UpdatePrerequisiteItems);
+				NewAction.PrerequisiteItems = new (UpdatePrerequisiteItems, FileItem.SortByPath);
 				Action.Inner = NewAction;
 			}
 

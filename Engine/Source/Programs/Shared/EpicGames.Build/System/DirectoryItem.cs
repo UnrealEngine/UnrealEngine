@@ -14,7 +14,7 @@ namespace UnrealBuildBase
 	/// <summary>
 	/// Stores the state of a directory. May or may not exist.
 	/// </summary>
-	public class DirectoryItem : IComparable<DirectoryItem>, IEquatable<DirectoryItem>
+	public class DirectoryItem
 	{
 		/// <summary>
 		/// Full path to the directory on disk
@@ -129,7 +129,9 @@ namespace UnrealBuildBase
 			foreach (string file in files)
 			{
 				FileReference fileRef = FileReference.Combine(Location, file);
-				cacheFiles.Add(file, new FileItem(fileRef, file, new() { Attributes = FileAttributes.Normal }, this));
+				FileItem fileItem = FileItem.GetItemByFileReference(fileRef);
+				fileItem.Update(new() { Attributes = FileAttributes.Normal }); 
+				cacheFiles.Add(file, fileItem);
 			}
 
 			_cache = new(([], cacheFiles));
@@ -342,6 +344,11 @@ namespace UnrealBuildBase
 		public override string ToString() => Location.ToString();
 
 		/// <summary>
+		/// Sort file items by full path
+		/// </summary>
+		public static readonly IComparer<DirectoryItem?> SortByPath = new SortByPathComparer();
+
+		/// <summary>
 		/// Writes out all the enumerated files full names sorted to OutFile
 		/// </summary>
 		public static void WriteDebugFileWithAllEnumeratedFiles(string OutFile)
@@ -360,68 +367,6 @@ namespace UnrealBuildBase
 			File.WriteAllLines(OutFile, AllFiles);
 		}
 
-		#region IComparable, IEquatbale
-		/// <inheritdoc/>
-		public int CompareTo(DirectoryItem? other) => Location.CompareTo(other?.Location);
-
-		/// <inheritdoc/>
-		public bool Equals(DirectoryItem? other) => Location.Equals(other?.Location);
-
-		/// <inheritdoc/>
-		public override bool Equals(object? obj)
-		{
-			if (ReferenceEquals(this, obj))
-			{
-				return true;
-			}
-
-			if (obj is null)
-			{
-				return false;
-			}
-
-			return Equals(obj as DirectoryItem);
-		}
-
-		/// <inheritdoc/>
-		public override int GetHashCode() => Location.GetHashCode();
-
-		public static bool operator ==(DirectoryItem? left, DirectoryItem? right)
-		{
-			if (left is null)
-			{
-				return right is null;
-			}
-
-			return left.Equals(right);
-		}
-
-		public static bool operator !=(DirectoryItem? left, DirectoryItem? right)
-		{
-			return !(left == right);
-		}
-
-		public static bool operator <(DirectoryItem? left, DirectoryItem? right)
-		{
-			return left is null ? right is not null : left.CompareTo(right) < 0;
-		}
-
-		public static bool operator <=(DirectoryItem? left, DirectoryItem? right)
-		{
-			return left is null || left.CompareTo(right) <= 0;
-		}
-
-		public static bool operator >(DirectoryItem? left, DirectoryItem? right)
-		{
-			return left is not null && left.CompareTo(right) > 0;
-		}
-
-		public static bool operator >=(DirectoryItem? left, DirectoryItem? right)
-		{
-			return left is null ? right is null : left.CompareTo(right) >= 0;
-		}
-		#endregion
-
 		class Info
 		{
 			internal bool Exists;
@@ -432,6 +377,26 @@ namespace UnrealBuildBase
 		Info? _info;
 		Lazy<(Dictionary<string, DirectoryItem>, Dictionary<string, FileItem>)> _cache;
 		static ConcurrentDictionary<DirectoryReference, DirectoryItem> LocationToItem = [];
+
+		class SortByPathComparer : IComparer<DirectoryItem?>
+		{
+			public int Compare(DirectoryItem? a, DirectoryItem? b)
+			{
+				if (a != null && b != null)
+				{
+					return a.Location.CompareTo(b.Location);
+				}
+				if (a == b)
+				{
+					return 0;
+				}
+				if (a is null)
+				{
+					return -1;
+				}
+				return 1;
+			}
+		}
 	}
 
 	/// <summary>

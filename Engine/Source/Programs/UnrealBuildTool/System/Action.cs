@@ -241,21 +241,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Every file this action depends on.  These files need to exist and be up to date in order for this action to even be considered
 		/// </summary>
-		public SortedSet<FileItem> PrerequisiteItems { get; set; } = [];
+		public SortedSet<FileItem> PrerequisiteItems { get; set; } = new(FileItem.SortByPath);
 
 		/// <summary>
 		/// The files that this action produces after completing
 		/// </summary>
-		public SortedSet<FileItem> ProducedItems { get; set; } = [];
+		public SortedSet<FileItem> ProducedItems { get; set; } = new(FileItem.SortByPath);
 
 		/// <summary>
 		/// Items that should be deleted before running this action
 		/// </summary>
-		public SortedSet<FileItem> DeleteItems { get; set; } = [];
+		public SortedSet<FileItem> DeleteItems { get; set; } = new(FileItem.SortByPath);
 
 		/// <summary>
 		/// Root paths for this action (generally engine root project root, toolchain root, sdk root)
-        /// Order needs to be maintained, so a list is used
+		/// Order needs to be maintained, so a list is used
 		/// </summary>
 		public CppRootPaths RootPaths { get; set; } = new();
 
@@ -381,9 +381,9 @@ namespace UnrealBuildTool
 		{
 			ActionType = InOther.ActionType;
 			ArtifactMode = InOther.ArtifactMode;
-			PrerequisiteItems = [.. InOther.PrerequisiteItems];
-			ProducedItems = [.. InOther.ProducedItems];
-			DeleteItems = [.. InOther.DeleteItems];
+			PrerequisiteItems = new (InOther.PrerequisiteItems, FileItem.SortByPath);
+			ProducedItems = new(InOther.ProducedItems, FileItem.SortByPath);
+			DeleteItems = new(InOther.DeleteItems, FileItem.SortByPath);
 			RootPaths = new(InOther.RootPaths);
 			DependencyListFile = InOther.DependencyListFile;
 			WorkingDirectory = InOther.WorkingDirectory;
@@ -430,9 +430,9 @@ namespace UnrealBuildTool
 			bShouldOutputStatusDescription = Reader.ReadBool();
 			bShouldOutputLog = Reader.ReadBool();
 			bProducesImportLibrary = Reader.ReadBool();
-			PrerequisiteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
-			ProducedItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
-			DeleteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
+			PrerequisiteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem(), FileItem.SortByPath)!;
+			ProducedItems = Reader.ReadSortedSet(() => Reader.ReadFileItem(), FileItem.SortByPath)!;
+			DeleteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem(), FileItem.SortByPath)!;
 			RootPaths = new(Reader);
 			DependencyListFile = Reader.ReadFileItem();
 			bUseActionHistory = Reader.ReadBool();

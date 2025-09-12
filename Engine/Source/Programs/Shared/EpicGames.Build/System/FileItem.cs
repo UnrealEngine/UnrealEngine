@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -16,7 +17,7 @@ namespace UnrealBuildBase
 	/// Represents a file on disk that is used as an input or output of a build action. FileItem instances are unique for a given path. Use FileItem.GetItemByFileReference 
 	/// to get the FileItem for a specific path.
 	/// </summary>
-	public class FileItem : IComparable<FileItem>, IEquatable<FileItem>
+	public class FileItem
 	{
 		/// <summary>
 		/// The directory containing this file
@@ -93,7 +94,10 @@ namespace UnrealBuildBase
 		public void UpdateCachedDirectory(DirectoryItem Directory)
 		{
 			Debug.Assert(Directory.Location == Location.Directory);
-			CachedDirectory = new(Directory);
+			if (!CachedDirectory.IsValueCreated)
+			{
+				CachedDirectory = new(Directory);
+			}
 		}
 
 		/// <summary>
@@ -198,68 +202,15 @@ namespace UnrealBuildBase
 		/// <returns>Absolute path to this file item</returns>
 		public override string ToString() => Location.ToString();
 
-		#region IComparable, IEquatbale
-		/// <inheritdoc/>
-		public int CompareTo(FileItem? other) => Location.CompareTo(other?.Location);
+		/// <summary>
+		/// Sort file items by full path
+		/// </summary>
+		public static readonly IComparer<FileItem?> SortByPath = new SortByPathComparer();
 
-		/// <inheritdoc/>
-		public bool Equals(FileItem? other) => Location.Equals(other?.Location);
-
-		/// <inheritdoc/>
-		public override bool Equals(object? obj)
-		{
-			if (ReferenceEquals(this, obj))
-			{
-				return true;
-			}
-
-			if (obj is null)
-			{
-				return false;
-			}
-
-			return Equals(obj as FileItem);
-		}
-
-		/// <inheritdoc/>
-		public override int GetHashCode() => Location.GetHashCode();
-
-		public static bool operator ==(FileItem? left, FileItem? right)
-		{
-			if (left is null)
-			{
-				return right is null;
-			}
-
-			return left.Equals(right);
-		}
-
-		public static bool operator !=(FileItem? left, FileItem? right)
-		{
-			return !(left == right);
-		}
-
-		public static bool operator <(FileItem? left, FileItem? right)
-		{
-			return left is null ? right is not null : left.CompareTo(right) < 0;
-		}
-
-		public static bool operator <=(FileItem? left, FileItem? right)
-		{
-			return left is null || left.CompareTo(right) <= 0;
-		}
-
-		public static bool operator >(FileItem? left, FileItem? right)
-		{
-			return left is not null && left.CompareTo(right) > 0;
-		}
-
-		public static bool operator >=(FileItem? left, FileItem? right)
-		{
-			return left is null ? right is null : left.CompareTo(right) >= 0;
-		}
-		#endregion
-
+		/// <summary>
+		/// For debugging purposes, to know if info has been populated
+		/// </summary>
+		public bool HasInfo => _info != null;
 
 		internal FileItem(FileReference Location, string name, Info? info, DirectoryItem? directory)
 		{
@@ -318,6 +269,26 @@ namespace UnrealBuildBase
 		}
 
 		Info? _info;
+
+		class SortByPathComparer : IComparer<FileItem?>
+		{
+			public int Compare(FileItem? a, FileItem? b)
+			{
+				if (a != null && b != null)
+				{
+					return a.Location.CompareTo(b.Location);
+				}
+				if (a == b)
+				{
+					return 0;
+				}
+				if (a is null)
+				{
+					return -1;
+				}
+				return 1;
+			}
+		}
 	}
 
 	/// <summary>
@@ -356,8 +327,8 @@ namespace UnrealBuildBase
 		{
 			DirectoryItem Directory = Reader.ReadDirectoryItem()!;
 			string Name = Reader.ReadString()!;
-
-			FileItem FileItem = FileItem.GetItemByFileReference(FileReference.Combine(Directory.Location, Name));
+			FileReference fileRef = FileReference.Combine(Directory.Location, Name);
+			FileItem FileItem = FileItem.UniqueSourceFileMap.GetOrAdd(fileRef, loc => new FileItem(loc, Name, null, Directory));
 			FileItem.UpdateCachedDirectory(Directory);
 			return FileItem;
 		}
