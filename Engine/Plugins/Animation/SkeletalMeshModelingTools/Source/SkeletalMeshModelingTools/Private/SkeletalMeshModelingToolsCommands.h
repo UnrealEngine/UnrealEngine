@@ -39,6 +39,9 @@ public:
 	TSharedPtr<FUICommandInfo> CopyBones;
 	TSharedPtr<FUICommandInfo> PasteBones;
 	TSharedPtr<FUICommandInfo> DuplicateBones;
+
+	// Morph Target Editing commands
+	TSharedPtr<FUICommandInfo> NewMorphTarget;
 };
 
 class FSkeletalMeshModelingToolsActionCommands : public TInteractiveToolCommands<FSkeletalMeshModelingToolsActionCommands>

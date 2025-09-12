@@ -839,10 +839,16 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 		}
 	}
 
-	TMap<FName, FSkinWeightsVertexAttributesRef> VertexBoneWeightsMap; 
+	TMap<FName, FSkinWeightsVertexAttributesRef> VertexBoneWeightsMap;
 	if (bHasSkinWeightsAttributes)
 	{
 		FSkeletalMeshAttributes MeshOutAttributes(MeshOut);
+		
+		for (const FName Name : MeshOutAttributes.GetSkinWeightProfileNames())
+		{
+			MeshOutAttributes.UnregisterSkinWeightAttribute(Name);
+		}
+		
 		for (const TTuple<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttributeInfo: MeshIn->Attributes()->GetSkinWeightsAttributes())
 		{
 			FName ProfileName = AttributeInfo.Key;
@@ -856,6 +862,12 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 	if (bHasMorphTargetAttributes)
 	{
 		FSkeletalMeshAttributes MeshOutAttributes(MeshOut);
+		
+		for (const FName Name : MeshOutAttributes.GetMorphTargetNames())
+		{
+			MeshOutAttributes.UnregisterMorphTargetAttribute(Name);
+		}
+		
 		for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo: MeshIn->Attributes()->GetMorphTargetAttributes())
 		{
 			FName MorphTargetName = AttributeInfo.Key;
@@ -863,7 +875,6 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 			MeshOutAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
 			MorphTargetsMap.Add(MorphTargetName, MeshOutAttributes.GetVertexMorphPositionDelta(MorphTargetName));
 		}
-		
 	}
 
 	// always copy when we are baking new mesh? should this be a config option?

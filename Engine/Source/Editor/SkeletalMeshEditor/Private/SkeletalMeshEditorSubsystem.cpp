@@ -1176,6 +1176,21 @@ void USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngineForAllSkele
 	}
 }
 
+void USkeletalMeshEditorSubsystem::GetMorphTargetsGeneratedByEngine(USkeletalMesh* TargetMesh, TArray<FName>& OutNames)
+{
+	constexpr int32 LodIndex = 0;
+	if (FSkeletalMeshLODInfo* LodInfo = TargetMesh->GetLODInfo(LodIndex))
+	{
+		for (const TPair<FString, FMorphTargetImportedSourceFileInfo>& Info : LodInfo->ImportedMorphTargetSourceFilename)
+		{
+			if (Info.Value.IsGeneratedByEngine())
+			{
+				OutNames.Add(*(Info.Key));
+			}
+		}
+	}
+}
+
 void USkeletalMeshEditorSubsystem::GetSkeletonCurveMetaDataNames(const USkeleton* TargetSkeleton, TArray<FName>& OutNames, ESkelSubSysQueryCurvesMetatdataNamesFilter Filter)
 {
 	if (!TargetSkeleton)

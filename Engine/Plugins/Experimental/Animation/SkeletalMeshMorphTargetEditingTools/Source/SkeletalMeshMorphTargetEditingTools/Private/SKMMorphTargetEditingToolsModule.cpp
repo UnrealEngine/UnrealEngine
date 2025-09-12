@@ -5,7 +5,6 @@
 #include "MorphTargetVertexSculptTool.h"
 #include "SKMMorphTargetEditingToolsCommands.h"
 #include "SKMMorphTargetEditingToolsStyle.h"
-#include "SKMMorphTargetToolTarget.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Commands/Commands.h"
 
@@ -50,10 +49,10 @@ bool FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionExtendedInfo(FModel
 
 bool FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionToolTargets(TArray<TSubclassOf<UToolTargetFactory>>& ToolTargetFactoriesOut)
 {
-	ToolTargetFactoriesOut.Add(USkeletalMeshMorphTargetToolTargetFactory::StaticClass());
-	
-	return true;
+	return false;
 }
+
+
 
 
 #undef LOCTEXT_NAMESPACE

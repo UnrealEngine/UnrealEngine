@@ -12,6 +12,7 @@
 #include "Styling/AppStyle.h"
 #include "Engine/SkeletalMesh.h"
 #include "AnimAssetFindReplace.h"
+#include "ISkeletalMeshEditorModule.h"
 #include "PersonaTabs.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshEditorMode"
@@ -119,6 +120,10 @@ FSkeletalMeshEditorMode::FSkeletalMeshEditorMode(
 	PersonaModule.OnRegisterTabs().Broadcast(TabFactories, InHostingApp);
 	LayoutExtender = MakeShared<FLayoutExtender>();
 	PersonaModule.OnRegisterLayoutExtensions().Broadcast(*LayoutExtender.Get());
+
+	ISkeletalMeshEditorModule* Module = &FModuleManager::LoadModuleChecked<ISkeletalMeshEditorModule>("SkeletalMeshEditor");
+	Module->OnRegisterLayoutExtensions().Broadcast(*LayoutExtender);
+	
 	TabLayout->ProcessExtensions(*LayoutExtender.Get());
 
 	SkeletalMeshEditor->RegisterModeToolbarIfUnregistered(GetModeName());

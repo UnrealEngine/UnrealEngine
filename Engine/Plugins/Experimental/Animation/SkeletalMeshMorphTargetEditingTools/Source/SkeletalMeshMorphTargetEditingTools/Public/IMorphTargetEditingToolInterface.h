@@ -7,7 +7,6 @@
 
 #include "IMorphTargetEditingToolInterface.generated.h"
 
-class FMorphTargetEditChange;
 class UMorphTargetEditingToolProperties;
 
 UINTERFACE(MinimalAPI)
@@ -23,7 +22,5 @@ public:
 	virtual void SetupMorphEditingToolCommon();
 	virtual void ShutdownMorphEditingToolCommon();
 	virtual void SetupCommonProperties(const TFunction<void(UMorphTargetEditingToolProperties*)>& InSetupFunction) = 0;
-	// virtual void Apply(const FMorphTargetEditChange& Change) = 0;
-	// virtual void Revert(const FMorphTargetEditChange& Change) = 0;
 };
 

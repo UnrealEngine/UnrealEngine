@@ -43,12 +43,16 @@ public:
 	virtual TSharedPtr<FExtensibilityManager> GetMenuExtensibilityManager() override { return MenuExtensibilityManager; }
 	virtual TSharedPtr<FExtensibilityManager> GetToolBarExtensibilityManager() override { return ToolBarExtensibilityManager; }
 
+	virtual FOnRegisterLayoutExtensions& OnRegisterLayoutExtensions() override { return RegisterLayoutExtensions; }
+	
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 
 	TArray<FOnSkeletalMeshEditorInitialized> SkeletalMeshEditorInitialized;
 	TArray<FSkeletalMeshEditorToolbarExtender> SkeletalMeshEditorToolbarExtenders;
+	
+	FOnRegisterLayoutExtensions	RegisterLayoutExtensions;
 };
 
 IMPLEMENT_MODULE(FSkeletalMeshEditorModule, SkeletalMeshEditor);

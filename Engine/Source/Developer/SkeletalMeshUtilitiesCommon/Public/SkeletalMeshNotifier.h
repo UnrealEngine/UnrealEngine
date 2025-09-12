@@ -49,15 +49,12 @@ public:
 	ISkeletalMeshEditorBinding() = default;
 	virtual ~ISkeletalMeshEditorBinding() = default;
 
-	virtual ISkeletalMeshNotifier& GetNotifier() = 0;
+	virtual TSharedPtr<ISkeletalMeshNotifier> GetNotifier() = 0;
 
-	using NameFunction = TFunction< TOptional<FName>(HHitProxy*) >;
+	using NameFunction = TFunction< TOptional<FName>(HHitProxy*)>;
 	virtual NameFunction GetNameFunction() = 0;
 
 	virtual TArray<FName> GetSelectedBones() const = 0;
-	virtual TArray<FName> GetSelectedMorphTargets() const = 0;
-	
-
 };
 
 #undef UE_API

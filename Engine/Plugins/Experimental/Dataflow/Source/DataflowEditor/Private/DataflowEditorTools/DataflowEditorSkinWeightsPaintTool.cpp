@@ -107,7 +107,7 @@ void UDataflowEditorSkinWeightsPaintTool::SetSkinWeightNode(FDataflowCollectionE
 
 void UDataflowEditorSkinWeightsPaintTool::HandleOnBoneSelectionChanged(const TArray<FName>& BoneNames)
 {
-	GetNotifier().HandleNotification(BoneNames, ESkeletalMeshNotifyType::BonesSelected);
+	GetNotifier()->HandleNotification(BoneNames, ESkeletalMeshNotifyType::BonesSelected);
 }
 
 void UDataflowEditorSkinWeightsPaintTool::SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)

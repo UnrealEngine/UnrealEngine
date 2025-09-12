@@ -12,5 +12,10 @@ class ISkeletalMeshEditor : public FPersonaAssetEditorToolkit, public IHasPerson
 {
 public:
 	virtual TSharedPtr<ISkeletalMeshEditorBinding> GetBinding() = 0;
+	virtual FSimpleMulticastDelegate& OnPreSaveAsset() = 0;
+	virtual FSimpleMulticastDelegate& OnPreSaveAssetAs() = 0;
+
+	virtual TSharedPtr<FUICommandInfo> GetResetBoneTransformsCommand() = 0;
+	virtual TSharedPtr<FUICommandInfo> GetResetAllBonesTransformsCommand() = 0;
 };
 

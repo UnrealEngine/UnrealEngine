@@ -4,58 +4,26 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditingInterface)
 
-IMPLEMENT_HIT_PROXY(HBoneHitProxy, HHitProxy)
-
-ISkeletalMeshNotifier& ISkeletalMeshEditingInterface::GetNotifier()
+TSharedPtr<ISkeletalMeshNotifier> ISkeletalMeshEditingInterface::GetNotifier()
 {
 	if (!Notifier)
 	{
-		Notifier.Reset(new FSkeletalMeshToolNotifier(TWeakInterfacePtr<ISkeletalMeshEditingInterface>(this)));
+		Notifier = MakeShared<FSkeletalMeshToolNotifier>(TWeakInterfacePtr<ISkeletalMeshEditingInterface>(this));
 	}
 	
-	return *Notifier;
+	return Notifier;
 }
+
+
 
 bool ISkeletalMeshEditingInterface::NeedsNotification() const
 {
 	return Notifier && Notifier->Delegate().IsBound(); 
 }
 
-void ISkeletalMeshEditingInterface::BindTo(TSharedPtr<ISkeletalMeshEditorBinding> InBinding)
-{
-	Binding = InBinding;
-}
-
-void ISkeletalMeshEditingInterface::Unbind()
-{
-	Binding.Reset();
-}
-
 TWeakObjectPtr<USkeletonModifier> ISkeletalMeshEditingInterface::GetModifier() const
 {
 	return nullptr;
-}
-
-TOptional<FName> ISkeletalMeshEditingInterface::GetBoneName(HHitProxy* InHitProxy) const
-{
-	if (const HBoneHitProxy* BoneProxy = HitProxyCast<HBoneHitProxy>(InHitProxy))
-	{
-		return BoneProxy->BoneName;
-	}
-
-	return Binding.IsValid() && Binding.Pin()->GetNameFunction() ? Binding.Pin()->GetNameFunction()(InHitProxy) : TOptional<FName>();
-}
-
-TArray<FName> ISkeletalMeshEditingInterface::GetSelectedBones() const
-{
-	static const TArray<FName> Dummy;
-	return Binding.IsValid() ? Binding.Pin()->GetSelectedBones() : Dummy;
-}
-
-TArray<FName> ISkeletalMeshEditingInterface::GetSelectedMorphTargets() const
-{
-	static const TArray<FName> Dummy;
-	return Binding.IsValid() ? Binding.Pin()->GetSelectedMorphTargets() : Dummy;
 }
 
 FSkeletalMeshToolNotifier::FSkeletalMeshToolNotifier(TWeakInterfacePtr<ISkeletalMeshEditingInterface> InInterface)

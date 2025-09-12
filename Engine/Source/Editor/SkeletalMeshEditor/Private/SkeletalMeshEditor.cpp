@@ -67,6 +67,7 @@
 #include "Styling/AppStyle.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeManager.h"
+#include "SkeletalMeshEditorModeUILayer.h"
 
 const FName SkeletalMeshEditorAppIdentifier = FName(TEXT("SkeletalMeshEditorApp"));
 
@@ -215,9 +216,23 @@ bool FSkeletalMeshEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 	return bAllowClose;
 }
 
+void FSkeletalMeshEditor::SaveAsset_Execute()
+{
+	OnPreSaveAssetDelegate.Broadcast();
+	ISkeletalMeshEditor::SaveAsset_Execute();
+}
+
+void FSkeletalMeshEditor::SaveAssetAs_Execute()
+{
+	OnPreSaveAssetAsDelegate.Broadcast();
+	ISkeletalMeshEditor::SaveAssetAs_Execute();
+}
+
 void FSkeletalMeshEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
+
+	SkeletalMeshEditorMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_SkeletalMeshEditor", "SkeletalMeshEditor"));
 }
 
 void FSkeletalMeshEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -254,7 +269,12 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, SkeletalMeshEditorAppIdentifier, FTabManager::FLayout::NullLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, InSkeletalMesh);
-
+	
+	TSharedPtr<class IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
+	check(PinnedToolkitHost.IsValid());
+	ModeUILayer = MakeShareable(new FSkeletalMeshEditorModeUILayer(PinnedToolkitHost.Get()));
+	ModeUILayer->SetModeMenuCategory(SkeletalMeshEditorMenuCategory);
+	
 	BindCommands();
 
 	AddApplicationMode(
@@ -278,6 +298,27 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 	{
 		PostInitDelegate.ExecuteIfBound(SharedThis<ISkeletalMeshEditor>(this));
 	}
+}
+
+void FSkeletalMeshEditor::OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit)
+{
+	ISkeletalMeshEditor::OnToolkitHostingStarted(Toolkit);
+
+	ModeUILayer->OnToolkitHostingStarted(Toolkit);
+}
+
+void FSkeletalMeshEditor::OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit)
+{
+	ISkeletalMeshEditor::OnToolkitHostingFinished(Toolkit);
+	
+	ModeUILayer->OnToolkitHostingFinished(Toolkit);
+}
+
+void FSkeletalMeshEditor::PostInitAssetEditor()
+{
+	ISkeletalMeshEditor::PostInitAssetEditor();
+
+	
 }
 
 FName FSkeletalMeshEditor::GetToolkitFName() const
@@ -1246,7 +1287,7 @@ void FSkeletalMeshEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 					return bIsBoneType && bIsNotNone;
 				},
 				[](const TSharedPtr<ISkeletonTreeItem>& InItem){ return InItem->GetRowItemName(); });
-			Binding->GetNotifier().Notify(BoneSelection, ESkeletalMeshNotifyType::BonesSelected);
+			Binding->GetNotifier()->Notify(BoneSelection, ESkeletalMeshNotifyType::BonesSelected);
 		}
 	}
 }
@@ -1546,13 +1587,38 @@ TSharedPtr<ISkeletalMeshEditorBinding> FSkeletalMeshEditor::GetBinding()
 	return Binding;
 }
 
+FSimpleMulticastDelegate& FSkeletalMeshEditor::OnPreSaveAsset()
+{
+	return OnPreSaveAssetDelegate;
+}
+
+FSimpleMulticastDelegate& FSkeletalMeshEditor::OnPreSaveAssetAs()
+{
+	return OnPreSaveAssetAsDelegate;
+}
+
+TSharedPtr<FUICommandInfo> FSkeletalMeshEditor::GetResetBoneTransformsCommand()
+{
+	const FSkeletalMeshEditorCommands Commands = FSkeletalMeshEditorCommands::Get();
+	return Commands.ResetBoneTransforms;
+}
+
+TSharedPtr<FUICommandInfo> FSkeletalMeshEditor::GetResetAllBonesTransformsCommand()
+{
+	const FSkeletalMeshEditorCommands Commands = FSkeletalMeshEditorCommands::Get();
+	return Commands.ResetAllBonesTransforms;
+}
+
 FSkeletalMeshEditorBinding::FSkeletalMeshEditorBinding(TSharedRef<FSkeletalMeshEditor> InEditor)
 	: Editor(InEditor)
-	, Notifier(InEditor)
 {}
 
-ISkeletalMeshNotifier& FSkeletalMeshEditorBinding::GetNotifier()
+TSharedPtr<ISkeletalMeshNotifier> FSkeletalMeshEditorBinding::GetNotifier()
 {
+	if (!Notifier)
+	{
+		Notifier = MakeShared<FSkeletalMeshEditorNotifier>(Editor.Pin().ToSharedRef());
+	}
 	return Notifier;	
 }
 
@@ -1586,18 +1652,6 @@ TArray<FName> FSkeletalMeshEditorBinding::GetSelectedBones() const
 	[](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetRowItemName(); });
 	
 	return Selection;
-}
-
-TArray<FName> FSkeletalMeshEditorBinding::GetSelectedMorphTargets() const
-{
-	TArray<FName> Selection;
-
-	if (!Editor.IsValid())
-	{
-		return Selection;
-	}
-
-	return Editor.Pin()->GetMorphTargetViewer()->GetSelectedMorphTargetNames();
 }
 
 FSkeletalMeshEditorNotifier::FSkeletalMeshEditorNotifier(TSharedRef<FSkeletalMeshEditor> InEditor)
