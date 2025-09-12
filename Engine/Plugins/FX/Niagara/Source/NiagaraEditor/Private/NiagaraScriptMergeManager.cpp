@@ -2021,6 +2021,7 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::ResetM
 		Results.bModifiedGraph = false;
 		Results.ErrorMessages.Add(FText::Format(LOCTEXT("ResetFailedBecauseOfScratchPadScripts", "Failed to reset input back to it's base value.  Its scratch pad scripts were out of sync.  Emitter: {0}  Input:{1}"),
 			EmitterPath, FText::FromString(InputName)));
+		return Results;
 	}
 	
 	// Remove items from the diff which are not relevant to this input.
