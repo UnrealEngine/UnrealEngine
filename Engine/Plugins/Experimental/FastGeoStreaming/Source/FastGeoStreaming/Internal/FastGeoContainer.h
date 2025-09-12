@@ -127,7 +127,7 @@ public:
 	virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 	//~End IPhysicsBodyInstanceOwnerResolver
 
-	void OnCreated();
+	void OnCreated(bool bCollectReferences = true);
 	void AddComponentCluster(FFastGeoComponentCluster* ComponentCluster);
 
 	void InitializeDynamicProperties(bool bInitForPlay = false);

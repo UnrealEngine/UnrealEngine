@@ -119,7 +119,8 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 
 	FastGeo->AddComponentCluster(ComponentCluster.Get());
 
-	FastGeo->OnCreated();
+	// Disable the default reference collection path as it is currently too costly for runtime use. Instead manually collect references specific to the PISMC below.
+	FastGeo->OnCreated(/*bCollectReferences=*/false);
 
 	FastGeo->PrecachePSOs();
 
@@ -144,7 +145,8 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	});
 
 	UPCGManagedFastGeoContainer* ManagedPrimitives = FPCGContext::NewObject_AnyThread<UPCGManagedFastGeoContainer>(InContext, Cast<UObject>(ExecutionSource));
-	ManagedPrimitives->FastGeo = FastGeo;
+	ManagedPrimitives->SetFastGeoContainer(FastGeo);
+	ManagedPrimitives->SetObjectReferences(CollectObjectReferences());
 
 	ExecutionSource->GetExecutionState().AddToManagedResources(ManagedPrimitives);
 
@@ -154,4 +156,24 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 FBox FPCGPrimitiveFactoryFastGeoPISMC::GetMeshBounds(int32 InPrimitiveIndex) const
 {
 	return ensure(MeshBounds.IsValidIndex(InPrimitiveIndex)) ? MeshBounds[InPrimitiveIndex] : FBox();
+}
+
+TArray<TObjectPtr<UObject>> FPCGPrimitiveFactoryFastGeoPISMC::CollectObjectReferences()
+{
+	TArray<TObjectPtr<UObject>> ObjectReferences;
+	ObjectReferences.Reserve(Descriptors.Num() * 4); // Heuristic
+
+	for (const FPCGProceduralISMComponentDescriptor& Descriptor : Descriptors)
+	{
+		ObjectReferences.Add(Descriptor.StaticMesh.Get());
+
+		if (Descriptor.OverlayMaterial)
+		{
+			ObjectReferences.Add(Descriptor.OverlayMaterial);
+		}
+
+		ObjectReferences.Append(Descriptor.OverrideMaterials);
+	}
+
+	return ObjectReferences;
 }

@@ -29,6 +29,9 @@ public:
 	//~ End IPCGPrimitiveFactoryISMBase interface
 
 protected:
+	TArray<TObjectPtr<UObject>> CollectObjectReferences();
+
+protected:
 	TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
 
 	TArray<FWeakFastGeoComponent> Components;
