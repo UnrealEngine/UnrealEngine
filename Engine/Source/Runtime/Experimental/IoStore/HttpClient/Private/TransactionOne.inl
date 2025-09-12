@@ -689,7 +689,7 @@ FOutcome FBody::Recv(FMutableMemoryView Dest, FTlsPeer& Peer)
 		return FOutcome::Ok(Result);
 	}
 
-	if (Result == Dest.GetSize())
+	if (Result == int32(Dest.GetSize()))
 	{
 		return FOutcome::WaitBuffer(Result);
 	}

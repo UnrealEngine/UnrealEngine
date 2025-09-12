@@ -588,7 +588,7 @@ int32 FDriverNg::OnHeader(nghttp2_rcbuf* Name, nghttp2_rcbuf* Value)
 		return NGHTTP2_ERR_CALLBACK_FAILURE;
 	}
 
-	FHeaderNg Header(Name, Value);
+	FHeaderNg Header = { Name, Value };
 	ResponseHeaders->Add(MoveTemp(Header));
 	return 0;
 }
@@ -780,12 +780,12 @@ FOutcome FStatusHeaders::TryRecvResponse(FTlsPeer& Peer)
 		FAnsiStringView Key = Header.Key.Get();
 		FAnsiStringView Value = Header.Value.Get();
 
-		if ((Flags ^ Flag_Code) && (Key == ":status"))
+		if (!(Flags & Flag_Code) && (Key == ":status"))
 		{
 			StatusCode = uint32(CrudeToInt(Value));
 			Flags |= Flag_Code;
 		}
-		else if ((Flags ^ Flag_Length) && (Key == "content-length"))
+		else if (!(Flags & Flag_Length) && (Key == "content-length"))
 		{
 			ContentLength = CrudeToInt(Value);
 			Flags |= Flag_Length;
