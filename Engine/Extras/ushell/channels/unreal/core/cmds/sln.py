@@ -28,6 +28,7 @@ def _make_temp_vcxproj(ctx, path, name, target, ubt_args=""):
     p.add_import("$(VCTargetsPath)/Microsoft.Cpp.props")
     p.add_import("$(VCTargetsPath)/Microsoft.Cpp.targets")
 
+    path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "wt") as out:
         p.write(out)
 

@@ -544,7 +544,7 @@ def _finalise(manifests):
     primary = {
         "channels"   : _carve_channels(manifests.values()),
         "pylib_dirs" : tuple(pylib_dirs),
-        "tools_dir"  : os.path.abspath("../tools") + "/",
+        "tools_dir"  : os.path.abspath("../../../../tools") + "/",
         "cmd_tree"   : _plant_cmd_tree(manifests.values()),
     }
 

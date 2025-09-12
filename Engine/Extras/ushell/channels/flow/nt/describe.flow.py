@@ -14,9 +14,9 @@ clink.bin("clink_x64.exe")
 
 #-------------------------------------------------------------------------------
 fd = flow.describe.Tool()
-fd.version("8.7.1")
+fd.version("10.3.0")
 fd.payload("https://github.com/sharkdp/fd/releases/download/v$VERSION/fd-v$VERSION-x86_64-pc-windows-msvc.zip")
-fd.sha1("7e8f5d0a9d1fed75b12483809f9619c04b39b60c")
+fd.sha1("7b1aed3c07b66f78d18f7dc78bcfcace65ed0d63")
 fd.platform("win32")
 fd.bin("fd.exe")
 fd.source("https://github.com/sharkdp/fd/releases/latest", "fd-v([0-9.]+)-x86_64")
