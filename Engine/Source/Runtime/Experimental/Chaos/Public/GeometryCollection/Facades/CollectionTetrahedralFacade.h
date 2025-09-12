@@ -64,7 +64,7 @@ namespace GeometryCollection::Facades
 		/**
 		*  Barycentric intersections with Tetarhedron
 		*/
-		CHAOS_API bool Intersection(
+		bool Intersection(
 			const TConstArrayView<Chaos::Softs::FSolverVec3>& SamplePositions, 
 			const TConstArrayView<Chaos::Softs::FSolverVec3>& TetarhedronPositions,
 			TArray<TetrahedralParticleEmbedding>& OutIntersections) const;
