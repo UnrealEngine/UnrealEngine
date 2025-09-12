@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(USE_ANDROID_JNI) && USE_ANDROID_JNI
-
+#if USE_ANDROID_JNI
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJniGameActivity.h"
 #include "CoreMinimal.h"

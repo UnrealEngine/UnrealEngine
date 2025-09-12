@@ -344,7 +344,8 @@ namespace UnrealBuildTool
 				GlobalDefinitions.Add("USE_ANDROID_INPUT=0");
 				GlobalDefinitions.Add("USE_ANDROID_OPENGL=0");
 				GlobalDefinitions.Add("USE_ANDROID_LAUNCH=0");
-				GlobalDefinitions.Add("USE_ANDROID_JNI=0");
+
+				bUseAndroidJni = false;
 
 				// Addresses linker errors when building LowLevelTests for Android
 				// TODO: This should be written to the intermediate directory, somewhere else not when TargetRules are being created

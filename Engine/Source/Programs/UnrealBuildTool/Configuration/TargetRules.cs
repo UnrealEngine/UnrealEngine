@@ -1587,6 +1587,12 @@ namespace UnrealBuildTool
 		private bool? bDefineForceInlineHintToInlinePrivate;
 
 		/// <summary>
+		/// Whether to use Android Java Native Interface.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bUseAndroidJni { get; set; } = true;
+
+		/// <summary>
 		/// Allows setting the FP semantics.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
