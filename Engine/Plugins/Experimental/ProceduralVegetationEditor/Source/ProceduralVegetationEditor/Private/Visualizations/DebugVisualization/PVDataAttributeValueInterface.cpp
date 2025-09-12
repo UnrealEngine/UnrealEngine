@@ -2,8 +2,6 @@
 
 #include "PVDataAttributeValueInterface.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "PVDataAttributeValue.h"
 
@@ -21,4 +19,3 @@ FPVAttributeValuePtr FPVAttributeValueInterface::Create(const FName InGroupName,
 		return nullptr;
 	}
 }
-#endif

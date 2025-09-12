@@ -3,8 +3,6 @@
 
 #include "Helpers/PVUtilities.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "PVDebugVisualizationBase.h"
 
 struct FManagedArrayCollection;
@@ -29,5 +27,3 @@ public:
 private:
 	static FPVDebugVisualizationPtr CreateVisualizer(EPVDebugType InDebugType);
 };
-
-#endif

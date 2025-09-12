@@ -117,9 +117,6 @@ public:
 #if WITH_EDITOR
 	const TArray<EPVRenderType>& GetRenderType() const { return RenderType; }
 	void SetRenderType(TArray<EPVRenderType> InRenderType) const { RenderType = InRenderType; }
-#endif
-
-#if PV_SHOW_DEBUG_VISUALIZATION 
 	void SetDebugSettings(const FPVDebugSettings& InSettings) const { DebugSettings = InSettings; }
 	const FPVDebugSettings& GetDebugSettings() const { return DebugSettings; }
 #endif
@@ -130,11 +127,7 @@ protected:
 
 #if WITH_EDITOR
 	mutable TArray<EPVRenderType> RenderType;
-
-#if PV_SHOW_DEBUG_VISUALIZATION 
 	mutable FPVDebugSettings DebugSettings;
-#endif
-	
 #endif
 	
 	// ~Begin UPCGData interface

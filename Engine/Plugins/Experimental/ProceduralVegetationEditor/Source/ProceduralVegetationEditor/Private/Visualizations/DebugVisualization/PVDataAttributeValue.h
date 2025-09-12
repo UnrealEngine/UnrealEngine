@@ -4,8 +4,6 @@
 
 #include "Helpers/PVUtilities.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "PVDataAttributeValueInterface.h"
 
 class FPVAttributeScalarValue : public FPVAttributeValueInterface
@@ -30,5 +28,3 @@ public:
 private:
 	TArray<FVector> ValueArray;
 };
-
-#endif

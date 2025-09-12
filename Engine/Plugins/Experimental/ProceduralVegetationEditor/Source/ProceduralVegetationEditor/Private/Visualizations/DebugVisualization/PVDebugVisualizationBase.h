@@ -4,8 +4,6 @@
 
 #include "Helpers/PVUtilities.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "GeometryCollection/ManagedArray.h"
 #include "Templates/SharedPointer.h"
 
@@ -48,5 +46,3 @@ protected:
 typedef TSharedPtr<FPVDebugVisualizationBase> FPVDebugVisualizationPtr;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPVDebugVisualization, Log, All);
-
-#endif

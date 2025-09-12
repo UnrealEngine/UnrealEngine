@@ -2,8 +2,6 @@
 
 #include "PVDebugVisualizer.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "PVDebugVisualizationBase.h"
 #include "PVDebugVisualizations.h"
 #include "DataTypes/PVData.h"
@@ -52,5 +50,3 @@ FPVDebugVisualizationPtr FPVDebugVisualizer::CreateVisualizer(EPVDebugType InDeb
 			return nullptr;
 	}
 }
-
-#endif

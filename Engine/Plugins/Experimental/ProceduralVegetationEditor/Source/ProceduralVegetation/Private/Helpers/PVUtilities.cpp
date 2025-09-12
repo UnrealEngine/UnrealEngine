@@ -9,9 +9,31 @@
 #include "UObject/Package.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
+#include "Nodes/PVImporterSettings.h"
 
 namespace PV::Utilities
 {
+#if WITH_EDITOR
+	static TAutoConsoleVariable<bool> CVarEnablePVDebugMode(
+		TEXT("PV.DebugMode.Enabled"),
+		false,
+		TEXT("Enables debug mode for the Procedural Vegetation Editor"), 
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* ConsoleVariable)
+			{
+				UPVImporterSettings::StaticClass()->GetDefaultObject<UPVImporterSettings>()->bExposeToLibrary = ConsoleVariable->GetBool();
+			})
+	);
+#endif
+
+	bool DebugModeEnabled()
+	{
+#if WITH_EDITOR
+		return CVarEnablePVDebugMode.GetValueOnAnyThread();
+#else
+		return false;
+#endif
+	}
+
 	void AddFoliageInstancesToActor(const Facades::FFoliageFacade& FoliageFacade, AActor* Actor,
 	                                TMap<FString, TObjectPtr<UMeshComponent>>& OutInstancedComponentMap)
 	{

@@ -59,10 +59,7 @@ void FPVBaseElement::PostExecuteInternal(FPCGContext* InContext) const
 			if (const UPVData* ProceduralVegetationData = Cast<UPVData>(OutputData.Data))
 			{
 				ProceduralVegetationData->SetRenderType(Settings->GetRenderType());
-
-#if PV_SHOW_DEBUG_VISUALIZATION
 				ProceduralVegetationData->SetDebugSettings(Settings->GetDebugVisualizationSettings());
-#endif
 			}
 		}
 	}
