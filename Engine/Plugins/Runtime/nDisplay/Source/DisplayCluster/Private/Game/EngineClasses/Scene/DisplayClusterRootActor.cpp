@@ -361,16 +361,30 @@ bool ADisplayClusterRootActor::IsRunningDisplayCluster() const
 
 const FDisplayClusterConfigurationICVFX_StageSettings& ADisplayClusterRootActor::GetStageSettings() const
 {
-	check(CurrentConfigData);
-
-	return CurrentConfigData->StageSettings;
+	// [TEMPORARY FIX]
+	// There are various ways we can get to this function while still having an uninitialized 'CurrentConfigData'.
+	// Some of them have already been fixed, while others are still unclear how to reproduce.
+	// UE-297696, UE-218690, UE-222703
+	// Normally, CurrentConfigData should never be nullptr. As a quick work around, we always return
+	// some default settings to avoid nullptr crash. Debug builds will keep reporting the issue.
+	checkSlow(CurrentConfigData);
+	ensureMsgf(IsValid(CurrentConfigData), TEXT("Found invalid DCRA configuration"));
+	static const FDisplayClusterConfigurationICVFX_StageSettings DummyStageSettings;
+	return IsValid(CurrentConfigData) ? CurrentConfigData->StageSettings : DummyStageSettings;
 }
 
 const FDisplayClusterConfigurationRenderFrame& ADisplayClusterRootActor::GetRenderFrameSettings() const 
-{ 
-	check(CurrentConfigData);
-
-	return CurrentConfigData->RenderFrameSettings;
+{
+	// [TEMPORARY FIX]
+	// There are various ways we can get to this function while still having an uninitialized 'CurrentConfigData'.
+	// Some of them have already been fixed, while others are still unclear how to reproduce.
+	// UE-297696, UE-218690, UE-222703
+	// Normally, CurrentConfigData should never be nullptr. As a quick work around, we always return
+	// some default settings to avoid nullptr crash. Debug builds will keep reporting the issue.
+	checkSlow(CurrentConfigData);
+	ensureMsgf(IsValid(CurrentConfigData), TEXT("Found invalid DCRA configuration"));
+	static const FDisplayClusterConfigurationRenderFrame DummyRenderFrameSettings;
+	return IsValid(CurrentConfigData) ? CurrentConfigData->RenderFrameSettings : DummyRenderFrameSettings;
 }
 
 void ADisplayClusterRootActor::InitializeFromConfig(UDisplayClusterConfigurationData* ConfigData)
