@@ -153,6 +153,7 @@ private:
 	IAnalysisSession& Session;
 	TArray<FMetadata> Metadatas;
 	TArray<FMetadataSpec> MetadataSpecs;
+	TMultiMap<uint32, uint32> MetadataSpecMap; // hash(FMetadataSpec) --> MetadataSpecId (index)
 	TArray<FTimingProfilerTimer> Timers;
 	TArray<TSharedRef<TimelineInternal>> Timelines;
 	TTableLayout<FTimingProfilerAggregatedStats> AggregatedStatsTableLayout;

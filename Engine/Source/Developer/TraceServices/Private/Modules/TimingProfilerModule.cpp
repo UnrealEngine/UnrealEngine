@@ -5,6 +5,7 @@
 #include "AnalysisServicePrivate.h"
 #include "Analyzers/CpuProfilerTraceAnalysis.h"
 #include "Analyzers/GpuProfilerTraceAnalysis.h"
+#include "Analyzers/OldGpuProfilerTraceAnalysis.h"
 #include "Analyzers/VerseTraceAnalysis.h"
 #include "Model/CountersPrivate.h"
 #include "Model/ThreadsPrivate.h"
@@ -27,10 +28,20 @@ void FTimingProfilerModule::OnAnalysisBegin(IAnalysisSession& InSession)
 
 	IEditableThreadProvider& EditableThreadProvider = EditThreadProvider(Session);
 
+	// Add the TimingProfiler provider.
 	TSharedPtr<FTimingProfilerProvider> TimingProfilerProvider = MakeShared<FTimingProfilerProvider>(Session);
 	Session.AddProvider(GetTimingProfilerProviderName(), TimingProfilerProvider, TimingProfilerProvider);
+
+	// Add the CPU Profiler analyzer.
 	Session.AddAnalyzer(new FCpuProfilerAnalyzer(Session, *TimingProfilerProvider, EditableThreadProvider));
+
+	// Add the old GPU Profiler analyzer (for backward compatibility with old traces).
+	Session.AddAnalyzer(new FOldGpuProfilerAnalyzer(Session, *TimingProfilerProvider));
+
+	// Add the new GPU Profiler analyzer.
 	Session.AddAnalyzer(new FGpuProfilerAnalyzer(Session, *TimingProfilerProvider, EditCounterProvider(Session)));
+
+	// Add the new Verse Sampling analyzer.
 	Session.AddAnalyzer(new FVerseAnalyzer(Session, *TimingProfilerProvider));
 }
 
