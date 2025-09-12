@@ -99,7 +99,7 @@ void FStageDataProvider::Stop()
 
 		if (TickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			FTSTicker::RemoveTicker(TickerHandle);
 		}
 
 		if (ProviderEndpoint.IsValid())

@@ -108,7 +108,7 @@ void FTaskGraphProfilerManager::Shutdown()
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 
 	// Unregister tick function.
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 
 	FTaskGraphProfilerManager::Instance.Reset();
 }

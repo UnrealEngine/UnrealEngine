@@ -139,7 +139,7 @@ void UChaosVDInstancedStaticMeshComponent::OnDisposed()
 		Owner->RemoveOwnedComponent(this);
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(ExternalTickerHandle);
+	FTSTicker::RemoveTicker(ExternalTickerHandle);
 }
 
 bool UChaosVDInstancedStaticMeshComponent::ExternalTick(float DeltaTime)

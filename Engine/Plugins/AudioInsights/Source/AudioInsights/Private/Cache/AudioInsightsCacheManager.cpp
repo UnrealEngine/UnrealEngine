@@ -28,7 +28,7 @@ namespace UE::Audio::Insights
 
 	FAudioInsightsCacheManager::~FAudioInsightsCacheManager()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	void FAudioInsightsCacheManager::AddMessageToCache(TSharedPtr<IAudioCachedMessage> Message)

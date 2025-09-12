@@ -114,7 +114,7 @@ void FTextureGraphEditorModule::ShutdownTextureGraphEngine()
 	{
 		TextureGraphEngine::Destroy();
 		check(!TextureGraphEngine::GetInstance());
-		FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+		FTSTicker::RemoveTicker(TickDelegateHandle);
 	}
 }
 bool FTextureGraphEditorModule::Tick(float deltaTime)

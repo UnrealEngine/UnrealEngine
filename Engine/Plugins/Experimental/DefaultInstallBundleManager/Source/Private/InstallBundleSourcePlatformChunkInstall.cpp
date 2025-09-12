@@ -36,7 +36,7 @@ FInstallBundleSourcePlatformChunkInstall::~FInstallBundleSourcePlatformChunkInst
 	PlatformChunkInstall->RemoveNamedChunkCompleteDelegate(NamedChunkInstallDelegateHandle);
 	NamedChunkInstallDelegateHandle.Reset();
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 	TickHandle.Reset();
 
 	// Cleanup any Async tasks

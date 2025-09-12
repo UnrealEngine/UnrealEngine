@@ -20,7 +20,7 @@ namespace UE::MultiUserClient::Replication
 
 	FRegularQueryService::~FRegularQueryService()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerDelegateHandle);
+		FTSTicker::RemoveTicker(TickerDelegateHandle);
 	}
 
 	void FRegularQueryService::Tick()

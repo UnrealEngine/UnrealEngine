@@ -86,7 +86,7 @@ bool UnregisterTickerCallback(PyObject* InCallbackHandle)
 	if (TickerDelegateHandle.IsValid())
 	{
 		PythonTickerCallbackHandles.Remove(TickerDelegateHandle);
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerDelegateHandle);
+		FTSTicker::RemoveTicker(TickerDelegateHandle);
 	}
 
 	return true;

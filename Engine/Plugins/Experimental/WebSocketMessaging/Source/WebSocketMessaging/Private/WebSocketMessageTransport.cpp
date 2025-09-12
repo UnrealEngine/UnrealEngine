@@ -133,7 +133,7 @@ bool FWebSocketMessageTransport::StartTransport(IMessageTransportHandler& InHand
 
 void FWebSocketMessageTransport::StopTransport()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(ServerTickerHandle);
+	FTSTicker::RemoveTicker(ServerTickerHandle);
 	
 	if (Server.IsValid())
 	{

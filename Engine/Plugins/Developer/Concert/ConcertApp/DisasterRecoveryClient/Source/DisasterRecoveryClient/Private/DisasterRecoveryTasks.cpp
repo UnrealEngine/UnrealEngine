@@ -35,7 +35,7 @@ FDisasterRecoveryTaskExecutor::FDisasterRecoveryTaskExecutor()
 
 FDisasterRecoveryTaskExecutor::~FDisasterRecoveryTaskExecutor()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 	Abort();
 }
 

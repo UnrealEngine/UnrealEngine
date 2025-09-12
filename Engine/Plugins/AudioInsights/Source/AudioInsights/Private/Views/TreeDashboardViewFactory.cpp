@@ -56,7 +56,7 @@ namespace UE::Audio::Insights
 
 	FTraceTreeDashboardViewFactory::~FTraceTreeDashboardViewFactory()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	TSharedPtr<SWidget> FTraceTreeDashboardViewFactory::GetFilterBarButtonWidget()

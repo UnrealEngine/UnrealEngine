@@ -150,7 +150,7 @@ void FProcessWrapper::Cleanup()
 	Pipes->Reset();
 	ProcessHandle = nullptr;
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 	TickerHandle = nullptr;
 }
 

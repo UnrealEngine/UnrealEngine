@@ -87,8 +87,8 @@ namespace UE::MultiUserServer
 			Statistics->OnInboundTransferUpdatedFromThread().RemoveAll(&InboundStatTracker);
 		}
 		
-		FTSTicker::GetCoreTicker().RemoveTicker(InboundTickHandle);
-		FTSTicker::GetCoreTicker().RemoveTicker(OutboundTickHandle);
+		FTSTicker::RemoveTicker(InboundTickHandle);
+		FTSTicker::RemoveTicker(OutboundTickHandle);
 	}
 
 	const TArray<FConcertTransferSamplePoint>& FTransferStatisticsModelBase::GetTransferStatTimeline(EConcertTransferStatistic StatisticType) const

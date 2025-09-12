@@ -88,7 +88,7 @@ void FInsightsAutomationController::Initialize()
 FInsightsAutomationController::~FInsightsAutomationController()
 {
 #if INSIGHTS_ENABLE_AUTOMATION
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 #endif
 }
 

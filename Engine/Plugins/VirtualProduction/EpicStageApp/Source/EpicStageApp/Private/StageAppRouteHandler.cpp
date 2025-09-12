@@ -369,7 +369,7 @@ void FStageAppRouteHandler::UnregisterRoutes(IWebRemoteControlModule& WebRemoteC
 
 	if (DragTimeoutTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(DragTimeoutTickerHandle);
+		FTSTicker::RemoveTicker(DragTimeoutTickerHandle);
 		DragTimeoutTickerHandle.Reset();
 	}
 

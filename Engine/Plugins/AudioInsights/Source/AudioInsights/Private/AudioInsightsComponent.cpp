@@ -71,7 +71,7 @@ namespace UE::Audio::Insights
 	
 		bIsInitialized = false;
 
-		FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+		FTSTicker::RemoveTicker(OnTickHandle);
 
 		IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
 		TraceModule.ResetTicker();

@@ -140,7 +140,7 @@ FAudioOutputDeviceCustomization::~FAudioOutputDeviceCustomization()
 {
 	if (TickDelegateHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+		FTSTicker::RemoveTicker(TickDelegateHandle);
 	}
 }
 

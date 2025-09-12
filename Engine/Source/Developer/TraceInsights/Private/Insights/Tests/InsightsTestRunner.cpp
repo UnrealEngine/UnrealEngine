@@ -83,7 +83,7 @@ void FInsightsTestRunner::Initialize(IUnrealInsightsModule& InsightsModule)
 
 void FInsightsTestRunner::Shutdown()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

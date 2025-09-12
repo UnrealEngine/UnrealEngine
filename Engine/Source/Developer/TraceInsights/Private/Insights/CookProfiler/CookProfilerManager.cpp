@@ -99,7 +99,7 @@ void FCookProfilerManager::Shutdown()
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 
 	// Unregister tick function.
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 
 	FCookProfilerManager::Instance.Reset();
 }

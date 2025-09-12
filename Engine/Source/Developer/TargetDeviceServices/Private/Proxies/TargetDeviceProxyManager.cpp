@@ -35,7 +35,7 @@ FTargetDeviceProxyManager::FTargetDeviceProxyManager()
 
 FTargetDeviceProxyManager::~FTargetDeviceProxyManager()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+	FTSTicker::RemoveTicker(TickDelegateHandle);
 	FMessageEndpoint::SafeRelease(MessageEndpoint);
 }
 

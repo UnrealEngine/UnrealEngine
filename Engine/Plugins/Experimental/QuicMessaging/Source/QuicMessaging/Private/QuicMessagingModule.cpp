@@ -919,7 +919,7 @@ private:
     {
         if (AutoRepairHandle.IsValid())
         {
-			FTSTicker::GetCoreTicker().RemoveTicker(AutoRepairHandle);
+			FTSTicker::RemoveTicker(AutoRepairHandle);
         }
     }
 

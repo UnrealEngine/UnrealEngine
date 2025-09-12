@@ -171,7 +171,7 @@ void FRCWebSocketServer::Stop()
 {
 	if (TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 		TickerHandle.Reset();
 	}
 	Router.Reset();

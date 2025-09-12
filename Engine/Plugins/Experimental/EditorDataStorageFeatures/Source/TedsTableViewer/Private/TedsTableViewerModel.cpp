@@ -41,7 +41,7 @@ namespace UE::Editor::DataStorage
 
 	FTedsTableViewerModel::~FTedsTableViewerModel()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 	
 	void FTedsTableViewerModel::Refresh()

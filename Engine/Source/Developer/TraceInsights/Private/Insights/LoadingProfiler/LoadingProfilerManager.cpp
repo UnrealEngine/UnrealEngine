@@ -121,7 +121,7 @@ void FLoadingProfilerManager::Shutdown()
 	FLoadingProfilerCommands::Unregister();
 
 	// Unregister tick function.
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 
 	FLoadingProfilerManager::Instance.Reset();
 

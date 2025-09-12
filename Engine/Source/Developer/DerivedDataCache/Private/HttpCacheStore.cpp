@@ -2376,7 +2376,7 @@ FHttpCacheStore::~FHttpCacheStore()
 {
 	if (RefreshAccessTokenHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(RefreshAccessTokenHandle);
+		FTSTicker::RemoveTicker(RefreshAccessTokenHandle);
 	}
 
 	if (StoreStats)
@@ -2636,7 +2636,7 @@ void FHttpCacheStore::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Toke
 	Lock.Unlock();
 	if (ExpiredRefreshAccessTokenHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(MoveTemp(ExpiredRefreshAccessTokenHandle));
+		FTSTicker::RemoveTicker(MoveTemp(ExpiredRefreshAccessTokenHandle));
 	}
 }
 

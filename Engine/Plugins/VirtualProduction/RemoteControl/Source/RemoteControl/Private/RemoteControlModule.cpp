@@ -3195,7 +3195,7 @@ void FRemoteControlModule::UnregisterEditorDelegates()
 	}
 	else
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(FallbackOngoingChangeTimer);
+		FTSTicker::RemoveTicker(FallbackOngoingChangeTimer);
 	}
 }
 

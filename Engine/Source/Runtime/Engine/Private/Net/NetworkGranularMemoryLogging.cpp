@@ -198,7 +198,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 			// TODO: Replace \r\n with some platform specific newline macro.
 			UE_LOG(LogNet, Warning, TEXT("\r\n%s"), *FString::Join(Rows, TEXT("\r\n\r\n")));
 
-			FTSTicker::GetCoreTicker().RemoveTicker(ScopeStack->TickHandle);
+			FTSTicker::RemoveTicker(ScopeStack->TickHandle);
 			ScopeStack.Reset();
 			return true;
 		}

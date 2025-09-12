@@ -71,7 +71,7 @@ void FQuicServer::StopEndpoint()
 
 	if (ConnectionCooldownCheckHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ConnectionCooldownCheckHandle);
+		FTSTicker::RemoveTicker(ConnectionCooldownCheckHandle);
 	}
 
 	if (ConnectionState < EQuicServerState::Failed)

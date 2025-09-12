@@ -353,7 +353,7 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 		Storage->OnUpdateCompleted().RemoveAll(this);
 	}
 	UnregisterQueries();
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 }
 
 FTedsOutlinerImpl::FIsItemCompatible& FTedsOutlinerImpl::IsItemCompatible()

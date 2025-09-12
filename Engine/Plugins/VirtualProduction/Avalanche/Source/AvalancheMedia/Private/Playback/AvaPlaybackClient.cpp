@@ -95,7 +95,7 @@ FAvaPlaybackClient::~FAvaPlaybackClient()
 		AssetRegistry->OnAssetRemoved().RemoveAll(this);
 	}
 	
-	FTSTicker::GetCoreTicker().RemoveTicker(PingTickDelegateHandle);
+	FTSTicker::RemoveTicker(PingTickDelegateHandle);
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 	FMessageEndpoint::SafeRelease(MessageEndpoint);
 

@@ -46,7 +46,7 @@ FPreflightService::FPreflightService(
 
 FPreflightService::~FPreflightService()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 	OnPreflightDataUpdated.Clear();
 }
 

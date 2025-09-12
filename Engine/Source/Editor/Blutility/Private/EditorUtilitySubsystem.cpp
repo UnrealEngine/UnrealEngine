@@ -130,7 +130,7 @@ void UEditorUtilitySubsystem::Deinitialize()
 		IMainFrameModule::Get().OnMainFrameCreationFinished().RemoveAll(this);
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 
 	if (RunTaskCommandObject)
 	{

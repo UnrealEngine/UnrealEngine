@@ -76,7 +76,7 @@ public:
 
 		if (AutoConnectionTickHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(AutoConnectionTickHandle);
+			FTSTicker::RemoveTicker(AutoConnectionTickHandle);
 			AutoConnectionTickHandle.Reset();
 		}
 
@@ -317,7 +317,7 @@ public:
 	{
 		if (ConnectionTick.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(ConnectionTick);
+			FTSTicker::RemoveTicker(ConnectionTick);
 		}
 
 		if (ConnectionTasks.Num() > 0)
@@ -1091,7 +1091,7 @@ void FConcertClient::StopDiscovery()
 	
 	if (DiscoveryTick.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(DiscoveryTick);
+		FTSTicker::RemoveTicker(DiscoveryTick);
 		DiscoveryTick.Reset();
 	}
 }

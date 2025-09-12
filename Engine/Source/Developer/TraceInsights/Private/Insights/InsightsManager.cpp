@@ -159,7 +159,7 @@ void FInsightsManager::Shutdown()
 	FInsightsCommands::Unregister();
 
 	// Unregister tick function.
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 
 	// If the MessageLog module was already unloaded as part of the global Shutdown process, do not load it again.
 	if (FModuleManager::Get().IsModuleLoaded("MessageLog"))

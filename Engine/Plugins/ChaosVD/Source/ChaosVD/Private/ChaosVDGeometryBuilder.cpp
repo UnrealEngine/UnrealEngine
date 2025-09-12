@@ -289,7 +289,7 @@ void FChaosVDGeometryBuilder::DeInitialize()
 
 	FScopedSlowTask CleaningGeometrySlowTask(MaxAmountOfWork, NSLOCTEXT("ChaosVisualDebugger", "DeInitializeGeometrybuilderSlowTask", "Deinitialiing GeometryBuilder"));
 
-	FTSTicker::GetCoreTicker().RemoveTicker(GameThreadTickDelegate);
+	FTSTicker::RemoveTicker(GameThreadTickDelegate);
 
 	int32 TasksFailedToCancelNum = 0;
 
