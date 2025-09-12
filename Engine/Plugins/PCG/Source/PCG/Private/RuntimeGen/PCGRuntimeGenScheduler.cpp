@@ -994,12 +994,16 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 
 		const FIntVector GridCoords = Key.GetGridCoords();
 		UPCGComponent* OriginalComponent = Key.GetOriginalComponent();
-		check(OriginalComponent);
+		if (!OriginalComponent)
+		{
+			UE_LOG(LogPCG, Verbose, TEXT("TickScheduleGeneration: Invalid original component in an InOutComponentsToGenerate entry, generation will be skipped."));
+			continue;
+		}
 
 		// If the Grid is unbounded, we have a non-partitioned or unbounded component.
 		if (Grid == EPCGHiGenGrid::Unbounded)
 		{
-			if (ensure(OriginalComponent) && !OriginalComponent->IsGenerating())
+			if (!OriginalComponent->IsGenerating())
 			{
 				if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread() && OriginalComponent->GetOwner())
 				{
