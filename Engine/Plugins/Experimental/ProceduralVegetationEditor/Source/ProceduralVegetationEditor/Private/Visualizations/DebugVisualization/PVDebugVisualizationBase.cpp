@@ -2,14 +2,19 @@
 
 #include "PVDebugVisualizationBase.h"
 
-#include "UObject/Package.h"
-#include "Engine/StaticMesh.h"
 #include "AdvancedPreviewScene.h"
 #include "PVDataAttributeValueInterface.h"
 #include "PVDebugVisualizer.h"
-#include "DataTypes/PVData.h"
+
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+
+#include "DataTypes/PVData.h"
+
+#include "Engine/StaticMesh.h"
+
+#include "UObject/Package.h"
+
 #include "Visualizations/PVLineBatchComponent.h"
 
 #define LOCTEXT_NAMESPACE "PVDebugVisualization"
@@ -61,8 +66,6 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 
 			FPVAttributeValuePtr AttributeValue = FPVAttributeValueInterface::Create(GroupName, AttributeName, AttributeType, Collection);
 
-			check(AttributeValue);
-			
 			if (AttributeValue)
 			{
 				if (AttributeValue->IsScalar() || VisualizationSettings.VisualizationMode == EPVDebugValueVisualizationMode::Text)

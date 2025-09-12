@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVEditorCommands.h"
+
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "PVEditorCommands"
@@ -17,6 +18,7 @@ FPVEditorCommands::FPVEditorCommands()
 void FPVEditorCommands::RegisterCommands()
 {
 	UI_COMMAND(Export, "Export", "Export outputs.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::E));
+	UI_COMMAND(ShowMannequin, "Mannequin", "Show/Hide Mannequin", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control, EKeys::M));
 }
 
 #undef LOCTEXT_NAMESPACE
