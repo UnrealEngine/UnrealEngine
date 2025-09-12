@@ -9,8 +9,6 @@ struct FManagedArrayCollection;
 class UPCGDefaultExecutionSource;
 class UProceduralVegetation;
 
-#define PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB !UE_BUILD_SHIPPING_WITH_EDITOR 
-
 class FPVEditor : public FPCGEditor
 {
 public:
@@ -55,7 +53,6 @@ private:
 
 	bool bFocusViewportOnSelection = true;
 
-#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
 	static const FName CollectionSpreadSheetTabId;
 
 	TWeakPtr<SDockTab> CollectionSpreadSheetTab;
@@ -66,7 +63,6 @@ private:
 	TSharedRef<SDockTab> SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& SpawnTabArgs);
 	
 	void UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode) const;
-#endif
 	
 	bool GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const;
 	void OnExport_Clicked();
