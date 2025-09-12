@@ -2,11 +2,16 @@
 
 #pragma once
 
-#include "Trace/Analyzer.h"
+#include "CoreTypes.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "TraceServices/Model/TimingProfiler.h"
+
+// TraceAnalysis
+#include "Trace/Analyzer.h"
+
+// TraceServices
 #include "Model/MonotonicTimeline.h"
+#include "TraceServices/Model/TimingProfiler.h"
 
 namespace TraceServices
 {
@@ -77,10 +82,17 @@ private:
 	void EndOpenEvents(FThreadState& ThreadState, double Timestamp);
 	void OnCpuScopeEnter(const FOnEventContext& Context);
 	void OnCpuScopeLeave(const FOnEventContext& Context);
-	uint32 DefineTimer(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File, uint32 Line, bool bMergeByName); // returns the TimerId
-	uint32 DefineNewTimerChecked(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File = nullptr, uint32 Line = 0); // returns the TimerId
-	uint32 GetTimerId(uint32 SpecId);
-	FThreadState& GetThreadState(uint32 ThreadId);
+	void OnEventSpec(const FOnEventContext& Context);
+	void OnMetadataSpec(const FOnEventContext& Context);
+
+	uint32 GetOrAddTimer(uint32 SpecId);
+	uint32 AddCpuTimer(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File = nullptr, uint32 Line = 0); // returns the TimerId
+	uint32 DefineMergedTimer(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File, uint32 Line); // returns the TimerId
+	uint32 DefineUniqueTimer(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File, uint32 Line); // returns the TimerId
+	const TCHAR* GetTimerName(uint32 TimerId) const;
+	void SetTimerName(uint32 SpecId, uint32 TimerId, const TCHAR* TimerName);
+
+	FThreadState& GetOrAddThreadState(uint32 ThreadId);
 
 private:
 	IAnalysisSession& Session;
@@ -98,6 +110,9 @@ private:
 	uint64 TotalEventSize = 0;
 	uint64 TotalScopeCount = 0;
 	double BytesPerScope = 0.0;
+
+	uint32 NumTimerWarnings = 0;
+	static constexpr uint32 NumMaxWarnings = 100;
 };
 
 } // namespace TraceServices

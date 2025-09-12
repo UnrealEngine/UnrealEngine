@@ -2,22 +2,28 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+#include "Containers/Map.h"
+#include "Containers/StringFwd.h"
+#include "Containers/UnrealString.h"
+
+// TraceAnalysis
 #include "Trace/Analyzer.h"
-#include "Model/TimingProfilerPrivate.h"
 
 namespace TraceServices
 {
-	class FAnalysisSession;
-	class IEditableCounter;
-	class IEditableCounterProvider;
 
-class FGpuProfilerAnalyzer
-	: public UE::Trace::IAnalyzer
+class FAnalysisSession;
+class FTimingProfilerProvider;
+class IEditableCounter;
+class IEditableCounterProvider;
+
+// The New GPU Profiler
+class FGpuProfilerAnalyzer : public UE::Trace::IAnalyzer
 {
 private:
 	enum : uint16
 	{
-		// The New GPU Profiler
 		RouteId_Init,
 		RouteId_QueueSpec,
 		RouteId_EventFrameBoundary,
@@ -30,11 +36,6 @@ private:
 		RouteId_EventStats,
 		RouteId_SignalFence,
 		RouteId_WaitFence,
-
-		// The Old GPU Profiler
-		RouteId_EventSpec,
-		RouteId_Frame, // GPU Index 0
-		RouteId_Frame2, // GPU Index 1
 	};
 
 	struct FOpenEvent
@@ -61,6 +62,7 @@ private:
 		static constexpr uint32 NumMaxErrors = 100;
 
 		uint32 NumWarnings = 0;
+		uint32 NumTimerWarnings = 0;
 		uint32 NumErrors = 0;
 
 		uint32 NumInterleavedEvents = 0;
@@ -80,11 +82,15 @@ public:
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
 private:
-	uint32 GetOrAddTimerId(const FString& Breadcrumb);
-	const TCHAR* GetTimerName(uint32 TimerId) const;
 	FQueue& GetOrAddQueue(uint32 QueueId);
 	void BeginEvent(FQueue& Queue, int32 StackIndex, double Time, uint32 TimerId);
 	void EndEvent(FQueue& Queue, int32 StackIndex, double Time, uint32 TimerId);
+	void OnEventBreadcrumbSpec(const FOnEventContext& Context);
+
+	uint32 GetOrAddTimer(uint32 SpecId, const FString& Breadcrumb);
+	uint32 AddGpuTimer(uint32 SpecId, const FString& Breadcrumb);
+	const TCHAR* GetTimerName(uint32 TimerId) const;
+	void SetTimerName(uint32 SpecId, uint32 TimerId, FStringView TimerName);
 
 	void InitCounters(FQueue& FoundQueue);
 	void InitCountersDesc(FQueue& FoundQueue, uint8 Gpu, uint8 Index, const TCHAR* Name);
@@ -94,27 +100,15 @@ private:
 	FTimingProfilerProvider& TimingProfilerProvider;
 	IEditableCounterProvider& EditableCounterProvider;
 
-	//////////////////////////////////////////////////
-	// The New GPU Profiler
-
 	uint32 Version = 0;
 	static constexpr uint32 InvalidTimerId = 0;
 	uint32 GpuWorkTimerId = InvalidTimerId;
 	uint32 GpuWaitTimerId = InvalidTimerId;
-	TMap<uint32, uint32> BreadcrumbSpecMap; // breadcrumb spec id --> GPU timer id
+	TMap<uint32, uint32> SpecIdToTimerIdMap; // breadcrumb spec id --> GPU timer id
 	TMap<FString, uint32> BreadcrumbMap; // breadcrumb name --> GPU timer id
 	TMap<uint32, const TCHAR*> TimerMap; // GPU timer id --> persistent timer name
 	TMap<uint32, FQueue> Queues; // QueueId --> FQueue
 	FErrorData ErrorData;
-
-	//////////////////////////////////////////////////
-	// The Old GPU Profiler
-
-	TMap<uint64, uint32> EventTypeMap;
-	double MinTime = DBL_MIN;
-	double MinTime2 = DBL_MIN;
-	uint32 NumFrames = 0;
-	uint32 NumFramesWithErrors = 0;
 };
 
 } // namespace TraceServices
