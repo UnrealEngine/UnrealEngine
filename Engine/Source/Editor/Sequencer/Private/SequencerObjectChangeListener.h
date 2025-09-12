@@ -76,7 +76,7 @@ private:
 	bool IsObjectValidForListening( UObject* Object ) const;
 
 	/** @return A valid delegate if property a setter could be found for a property on a class */
-	const FOnAnimatablePropertyChanged* FindPropertySetter(const UStruct& PropertyStructure, FAnimatedPropertyKey PropertyKey, const FProperty& Property) const;
+	TOptional<FOnAnimatablePropertyChanged> FindPropertySetter(const UStruct& PropertyStructure, FAnimatedPropertyKey PropertyKey, const FProperty& Property) const;
 
 	/** 
 	 * Internal implementation of CanKeyProperty that allows us to also retrieve a delegate that can be used to broadcast keyable properties.
