@@ -5,6 +5,25 @@
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
 
+#define LOCTEXT_NAMESPACE "PVPresetLoaderSettings"
+
+#if WITH_EDITOR
+FText UPVPresetLoaderSettings::GetDefaultNodeTitle() const
+{ 
+	return LOCTEXT("NodeTitle", "Procedural Vegetation Preset Loader"); 
+}
+
+FText UPVPresetLoaderSettings::GetNodeTooltipText() const
+{	
+	return LOCTEXT("NodeTitle", 
+		"This should be the first node. "
+		"This allows the user to load a procedural vegetation preset. "
+		"A procedural vegatation preset contains data for a specie of vegetaion. "
+		"It contains hormonal information, the main structure of the vegetation, data about the branches, where foliage will / can be attached, references to foliage meshes, materials to be applied"
+	);
+}
+#endif
+
 TArray<FPCGPinProperties> UPVPresetLoaderSettings::InputPinProperties() const
 {
 	return TArray<FPCGPinProperties>();
@@ -62,3 +81,5 @@ bool FPVPresetLoaderElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

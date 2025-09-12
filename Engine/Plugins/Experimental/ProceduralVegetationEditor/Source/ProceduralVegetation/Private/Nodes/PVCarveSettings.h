@@ -17,8 +17,8 @@ class UPVCarveSettings : public UPVBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationCarve")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVCarveSettings", "NodeTitle", "Carve"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVCarveSettings", "NodeTooltip", "Carve branches or trunk"); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{EPVRenderType::Skeleton}; }

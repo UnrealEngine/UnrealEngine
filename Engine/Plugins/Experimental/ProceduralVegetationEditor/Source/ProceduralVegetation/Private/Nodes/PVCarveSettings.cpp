@@ -7,6 +7,26 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
+#define LOCTEXT_NAMESPACE "PVCarveSettings"
+
+#if WITH_EDITOR
+FText UPVCarveSettings::GetDefaultNodeTitle() const
+{ 
+	return LOCTEXT("NodeTitle", "Carve"); 
+}
+
+FText UPVCarveSettings::GetNodeTooltipText() const
+{ 
+	return LOCTEXT("NodeTooltip", 
+		"Allows the user to trim the vegetation structure.The Carve Basis determines the reference used for the cut. \n\n"
+		"LengthFromRoot – distance measured from the plant’s root / trunk base.\n"
+		"From Bottom – relative height starting from the plant’s lowest point.\n"
+		"ZPosition – absolute world - space Z axis position.\n"
+		"Radius – Thickness of branch"
+	); 
+}
+#endif
+
 FPCGDataTypeIdentifier UPVCarveSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
@@ -57,3 +77,5 @@ bool FPVCarveElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

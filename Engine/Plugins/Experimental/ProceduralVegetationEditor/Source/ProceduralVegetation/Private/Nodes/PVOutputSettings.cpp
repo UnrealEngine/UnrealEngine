@@ -12,6 +12,28 @@
 
 #define LOCTEXT_NAMESPACE "PVOutputSettings"
 
+#if WITH_EDITOR
+FText UPVOutputSettings::GetDefaultNodeTitle() const
+{
+	return ExportSettings.MeshName.IsNone() 
+		? LOCTEXT("NodeTitle", "Output") 
+		: FText::FromName(ExportSettings.MeshName);
+}
+
+FText UPVOutputSettings::GetNodeTooltipText() const 
+{ 
+	return LOCTEXT("NodeTooltip", 
+		"This node allows the user to save the output of the graph as:\n"
+		"- Static Mesh\n"
+		"- Static Mesh with Nanite Foliage enabled\n"
+		"- Skeletal Mesh\n"
+		"- Skeletal Mesh with Nanite Foliage enabled\n\n"
+
+		"If the foliage meshes do not contain skeletal data and Skeletal mesh export is selected, it will build the skeletal data for foliage meshes"
+	); 
+}
+#endif
+
 UPVOutputSettings::UPVOutputSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
