@@ -170,21 +170,23 @@ void FLandscapeEditLayerCustomizationCommon::CollapseLayer(int32 InLayerIndex)
 
 bool FLandscapeEditLayerCustomizationCommon::CanToggleVisibility(int32 InLayerIndex, FText& OutReason) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-
-	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-	if (EditLayer == nullptr)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		return false;
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+		if (EditLayer == nullptr)
+		{
+			return false;
+		}
+
+		if (EditLayer->IsLocked())
+		{
+			OutReason = LOCTEXT("ToggleVisibility_CantToggleLocked", "Cannot change the visibility of a locked edit layer");
+			return false;
+		}
+
+		OutReason = LOCTEXT("ToggleVisibility_CanToggle", "Toggle the visibility of the edit layer");
 	}
 
-	if (EditLayer->IsLocked())
-	{
-		OutReason = LOCTEXT("ToggleVisibility_CantToggleLocked", "Cannot change the visibility of a locked edit layer");
-		return false;
-	}
-
-	OutReason = LOCTEXT("ToggleVisibility_CanToggle", "Toggle the visibility of the edit layer");
 	return true;
 }
 
