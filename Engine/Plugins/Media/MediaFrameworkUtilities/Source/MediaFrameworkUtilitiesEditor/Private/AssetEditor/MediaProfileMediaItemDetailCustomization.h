@@ -368,12 +368,6 @@ private:
 	/** Registers a section for the Capture category */
 	void RegisterCaptureSection(FPropertyEditorModule& PropertyModule, const FName& CaptureCategory);
 	
-	void OnCaptureButtonPressed();
-	
-	const FSlateBrush* GetCaptureButtonImage() const;
-	FText GetCaptureButtonText() const;
-	bool IsCaptureButtonEnabled() const;
-	
 	void OnCaptureSettingsObjectChanged();
 
 	void OnCaptureMethodChanged();
