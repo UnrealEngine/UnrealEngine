@@ -121,6 +121,8 @@ void URendererSettings::PostInitProperties()
 
 	UpdateWorkingColorSpaceAndChromaticities();
 
+	SanatizeSubstrateSettings();
+
 #if WITH_EDITOR
 	CheckForMissingShaderModels();
 
@@ -440,6 +442,13 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		}
 
 		FixAntiAliasingOnShadingPathChange(PropertyChangedEvent);
+
+		// Update Substrate closure count if project's GBuffer format change
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SubstrateGBufferFormat) ||
+			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SubstrateProjectClosuresPerPixel))
+		{
+			SanatizeSubstrateSettings();
+		}
 	}
 }
 
@@ -729,6 +738,22 @@ void URendererSettings::SanatizeReflectionCaptureResolution()
 		PreEditReflectionCaptureResolution = ReflectionCaptureResolution;
 	}
 #endif // WITH_EDITOR
+}
+
+void URendererSettings::SanatizeSubstrateSettings()
+{
+	// When blendable GBuffer is used, force project closure count to 1 for clarity
+	if (SubstrateGBufferFormat == ESubstrateStorageFormat::Type::BlendableGBuffer)
+	{
+		SubstrateProjectClosuresPerPixel = 1;
+	}
+
+	// Ensure project settings and the attached CVar are consistent
+	// Don't use ExportValuesToConsoleVariables() as it filters out ReadOnly CVars
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.ProjectClosuresPerPixel")))
+	{
+		CVar->Set((int32)SubstrateProjectClosuresPerPixel, ECVF_SetByProjectSetting);
+	}
 }
 
 void URendererSettings::UpdateWorkingColorSpaceAndChromaticities()
