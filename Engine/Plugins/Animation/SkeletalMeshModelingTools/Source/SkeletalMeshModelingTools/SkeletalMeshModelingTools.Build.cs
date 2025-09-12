@@ -42,7 +42,9 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"GeometryCore",
 				"ModelingComponents",
 				"MeshConversion",
-				"InterchangeEngine"
+				"InterchangeEngine",
+				"GeometryFramework",
+				"EditorWidgets" 
 			}
 		);
 

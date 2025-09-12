@@ -97,6 +97,7 @@ class SBoneItem : public SCompoundWidget
 		SLATE_ARGUMENT(TWeakObjectPtr<USkeletonModifier>, WeakModifier)
 		SLATE_ARGUMENT(FRefSkeletonTreeDelegates, Delegates)
 		SLATE_EVENT( FIsSelected, IsSelected )
+		SLATE_ATTRIBUTE(bool, IsReadOnly)
 	SLATE_END_ARGS()
 
 	virtual ~SBoneItem() override;
@@ -146,6 +147,7 @@ public:
 		SLATE_ARGUMENT(TWeakObjectPtr<USkeletonModifier>, WeakModifier)
 		SLATE_ARGUMENT(TSharedPtr<FBoneElement>, TreeElement)
 		SLATE_ARGUMENT(FRefSkeletonTreeDelegates, Delegates)
+		SLATE_ARGUMENT(bool, IsReadOnly)
 	SLATE_END_ARGS()
 
 	// Slate construction function
@@ -159,6 +161,7 @@ private:
 	TWeakPtr<FBoneElement> WeakTreeElement;
 	TWeakObjectPtr<USkeletonModifier> WeakModifier;
 	FRefSkeletonTreeDelegates Delegates;
+	bool bIsReadOnly = false;
 };
 
 typedef STreeView< TSharedPtr<FBoneElement> > SRefSkeletonTreeView;
@@ -181,6 +184,7 @@ public:
 	SLATE_BEGIN_ARGS(SReferenceSkeletonTree) {}
 		SLATE_ARGUMENT(TWeakObjectPtr<USkeletonModifier>, Modifier)
 		SLATE_ARGUMENT(FRefSkeletonTreeDelegates, Delegates)
+		SLATE_ARGUMENT(bool, bIsReadOnly)
 	SLATE_END_ARGS()
 
 	SReferenceSkeletonTree();
@@ -198,7 +202,7 @@ public:
 	bool HasSelectedItems() const;
 	void SelectItemFromNames(const TArray<FName>& InBoneNames, bool bFrameSelection = false);
 
-	ISkeletalMeshNotifier& GetNotifier();
+	TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
 
 private:
 	// SWidget interface
@@ -238,6 +242,7 @@ private:
 	void OnSelectionChanged(TSharedPtr<FBoneElement> InItem, ESelectInfo::Type InSelectInfo);
 	
 	TSharedRef< SWidget > CreateAddNewMenu();
+	EVisibility GetAddNewButtonVisibility() const;
 	TSharedPtr< SWidget > CreateContextMenu();
 
 	void OnItemDoubleClicked(TSharedPtr<FBoneElement> InItem);
@@ -255,7 +260,7 @@ private:
 	// The modifier that actually does modifications on the reference skeleton
 	TWeakObjectPtr<USkeletonModifier> Modifier;
 	
-	TUniquePtr<FReferenceSkeletonWidgetNotifier> Notifier;
+	TSharedPtr<FReferenceSkeletonWidgetNotifier> Notifier;
 
 	// undo
 	void BeginChange();
@@ -273,6 +278,10 @@ private:
 
 	// filter
 	TSharedPtr<FTextFilterExpressionEvaluator> TextFilter;
+
+
+	bool bIsReadOnly = false;
+	
 
 	friend class FReferenceSkeletonWidgetNotifier;
 };

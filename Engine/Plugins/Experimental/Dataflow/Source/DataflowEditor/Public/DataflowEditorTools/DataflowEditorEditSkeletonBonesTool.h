@@ -87,10 +87,9 @@ public:
 	FDataflowSkeletalMeshEditorBinding();
 
 	//~ Begin ISkeletalMeshEditorBinding interface
-	virtual ISkeletalMeshNotifier& GetNotifier() override;
+	virtual TSharedPtr<ISkeletalMeshNotifier> GetNotifier() override;
 	virtual NameFunction GetNameFunction() override;
 	virtual TArray<FName> GetSelectedBones() const override;
-	virtual TArray<FName> GetSelectedMorphTargets() const override;
 	//~ End ISkeletalMeshEditorBinding interface
 
 	TArray<FName> BoneSelection;
@@ -98,7 +97,7 @@ public:
 private :
 
 	/** Notifier used when the tool selection is changing */
-	FDataflowSkeletalMeshEditorNotifier DataflowNotifier;
+	TSharedPtr<FDataflowSkeletalMeshEditorNotifier> DataflowNotifier;
 };
 
 

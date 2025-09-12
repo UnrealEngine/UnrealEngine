@@ -57,6 +57,7 @@
 #include "TargetInterfaces/DynamicMeshProvider.h"
 #include "TargetInterfaces/SkeletalMeshBackedTarget.h"
 #include "TargetInterfaces/SkeletonProvider.h"
+#include "ToolTargets/DynamicMeshComponentToolTarget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightsPaintTool)
 
@@ -317,6 +318,14 @@ TArray<FName> GetProfilesFromToolTarget(UToolTarget* InTarget, const FName InLOD
 	if (InTarget)
 	{
 		const EMeshLODIdentifier LODId = GetLODId(InLOD);
+
+		// offer a fast path if target is a dynamic mesh component to avoid conversion to mesh description
+		if (UDynamicMeshComponentToolTarget* DynamicMeshToolTarget = Cast<UDynamicMeshComponentToolTarget>(InTarget))
+		{
+			TArray<FName> Profiles;
+			DynamicMeshToolTarget->GetDynamicMesh().Attributes()->GetSkinWeightsAttributes().GenerateKeyArray(Profiles);
+			return Profiles;	
+		}
 		
 		if (IMeshDescriptionProvider* MeshDescriptionProvider = Cast<IMeshDescriptionProvider>(InTarget))
 		{

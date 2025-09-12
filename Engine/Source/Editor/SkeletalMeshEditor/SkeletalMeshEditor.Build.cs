@@ -40,7 +40,8 @@ public class SkeletalMeshEditor : ModuleRules
 				"StatusBar",
 				"PhysicsUtilities",
 				"InterchangeCore",
-				"InterchangeEngine"
+				"InterchangeEngine",
+				"WorkspaceMenuStructure"
 			}
 		);
 	}

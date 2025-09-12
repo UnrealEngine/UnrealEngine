@@ -146,9 +146,6 @@ public:
 	UE_API void UnParentBones();
 	UE_API void SnapBoneToComponentSelection(const bool bCreate);
 	
-	// ISkeletalMeshEditingInterface overrides
-	UE_API virtual TArray<FName> GetSelectedBones() const override;
-
 	UE_API const TArray<FName>& GetSelection() const;
 
 	UE_API const FTransform& GetTransform(const FName InBoneName, const bool bWorld) const;
@@ -177,6 +174,8 @@ protected:
 	UE_API void CreateNewBone();
 	UE_API void ParentBones(const FName& InParentName);
 
+	UE_API static TOptional<FName> GetBoneName(HHitProxy* InHitProxy);
+	
 public:
 	
 	UPROPERTY()

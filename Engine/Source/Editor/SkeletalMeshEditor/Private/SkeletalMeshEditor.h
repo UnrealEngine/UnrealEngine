@@ -13,6 +13,7 @@
 #include "Containers/ArrayView.h"
 #include "Async/Future.h"
 
+class FSkeletalMeshEditorModeUILayer;
 class IDetailLayoutBuilder;
 class IDetailsView;
 class IPersonaToolkit;
@@ -60,6 +61,11 @@ public:
 	/** Edits the specified Skeleton object */
 	void InitSkeletalMeshEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, class USkeletalMesh* InSkeletalMesh);
 
+	// FPersonaAssetEditorToolkit
+	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
+	virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
+	virtual void PostInitAssetEditor() override;
+
 	/** IHasPersonaToolkit interface */
 	virtual TSharedRef<class IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
 
@@ -80,6 +86,8 @@ public:
 	
 	//~ Begin FAssetEditorToolkit Interface.
 	virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
+	virtual void SaveAsset_Execute() override;
+	virtual void SaveAssetAs_Execute() override;
 	//~ End FAssetEditorToolkit Interface.
 
 	/** FEditorUndoClient interface */
@@ -124,6 +132,10 @@ public:
 	TSharedPtr<IToolkit> GetHostedToolkit() const { return HostedToolkit; }
 	
 	virtual TSharedPtr<ISkeletalMeshEditorBinding> GetBinding() override;
+	virtual FSimpleMulticastDelegate& OnPreSaveAsset() override;
+	virtual FSimpleMulticastDelegate& OnPreSaveAssetAs() override;
+	virtual TSharedPtr<FUICommandInfo> GetResetBoneTransformsCommand() override;
+	virtual TSharedPtr<FUICommandInfo> GetResetAllBonesTransformsCommand() override;
 
 private:
 	void HandleObjectSelected(UObject* InObject);
@@ -224,11 +236,19 @@ private:
 	// The toolkit we're currently hosting.
 	TSharedPtr<IToolkit> HostedToolkit;
 
+	// This is set in ModeUILayer to be the menu category where new tabs are registered to be enabled by the user
+	TSharedPtr<FWorkspaceItem> SkeletalMeshEditorMenuCategory;
+	
+	TSharedPtr<FSkeletalMeshEditorModeUILayer> ModeUILayer;
+
 	// The toolbox widget
 	TSharedPtr<SSkeletalMeshEditorToolbox> ToolboxWidget;
 
 	// Binding to send/receive skeletal mesh modifications
 	TSharedPtr<FSkeletalMeshEditorBinding> Binding;
+
+	FSimpleMulticastDelegate OnPreSaveAssetDelegate;
+	FSimpleMulticastDelegate OnPreSaveAssetAsDelegate;
 };
 
 /**
@@ -254,13 +274,11 @@ class FSkeletalMeshEditorBinding: public ISkeletalMeshEditorBinding
 public:
 	FSkeletalMeshEditorBinding(TSharedRef<FSkeletalMeshEditor> InEditor);
 
-	virtual ISkeletalMeshNotifier& GetNotifier() override;
+	virtual TSharedPtr<ISkeletalMeshNotifier> GetNotifier() override;
 	virtual NameFunction GetNameFunction() override;
 	virtual TArray<FName> GetSelectedBones() const override;
-	virtual TArray<FName> GetSelectedMorphTargets() const override;
-
 
 private:
 	TWeakPtr<FSkeletalMeshEditor> Editor;
-	FSkeletalMeshEditorNotifier Notifier;
+	TSharedPtr<FSkeletalMeshEditorNotifier> Notifier;
 };

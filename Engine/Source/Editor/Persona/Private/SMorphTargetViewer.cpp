@@ -411,9 +411,16 @@ float SMorphTargetListRow::GetWeight() const
 	}
 	else
 	{
-		USkeletalMeshComponent* SkelComp = PreviewScenePtr.Pin()->GetPreviewMeshComponent();
-		return SkelComp->GetMorphTargetCurves()[Item->Name];
+		if (USkeletalMeshComponent* SkelComp = PreviewScenePtr.Pin()->GetPreviewMeshComponent())
+		{
+			if (const float* Weight = SkelComp->GetMorphTargetCurves().Find(Item->Name))
+			{
+				return *Weight;
+			}
+		}
 	}
+
+	return 0;
 }
 //////////////////////////////////////////////////////////////////////////
 // SMorphTargetViewer

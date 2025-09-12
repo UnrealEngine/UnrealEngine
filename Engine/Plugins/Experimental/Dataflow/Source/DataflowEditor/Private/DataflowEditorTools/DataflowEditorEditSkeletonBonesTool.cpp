@@ -82,12 +82,11 @@ UInteractiveTool* UDataflowEditorEditSkeletonBonesToolBuilder::BuildTool(const F
 			TSharedPtr<FDataflowSkeletalMeshEditorBinding> SkeletalMeshBinding = MakeShared<FDataflowSkeletalMeshEditorBinding>();
 			
 			EditTool->EditSkeletonBonesNode = EditSkeletonBonesNode;
-			EditTool->BindTo(SkeletalMeshBinding);
 			
 			EditSkeletonBonesNode->OnBoneSelectionChanged.AddLambda(
 				[EditTool, SkeletalMeshBinding](const TArray<FName>& BoneNames)
 			{
-				EditTool->GetNotifier().HandleNotification(BoneNames, ESkeletalMeshNotifyType::BonesSelected);
+				EditTool->GetNotifier()->HandleNotification(BoneNames, ESkeletalMeshNotifyType::BonesSelected);
 				SkeletalMeshBinding->BoneSelection = BoneNames;
 			});
 			EditTool->SetDataflowEditorContextObject(ContextObject);
@@ -120,12 +119,15 @@ void UDataflowEditorEditSkeletonBonesTool::Shutdown(EToolShutdownType ShutdownTy
 }
 
 FDataflowSkeletalMeshEditorBinding::FDataflowSkeletalMeshEditorBinding()
-	: ISkeletalMeshEditorBinding(),
-	DataflowNotifier()
+	: ISkeletalMeshEditorBinding()
 {}
 
-ISkeletalMeshNotifier& FDataflowSkeletalMeshEditorBinding::GetNotifier()
+TSharedPtr<ISkeletalMeshNotifier> FDataflowSkeletalMeshEditorBinding::GetNotifier()
 {
+	if (!DataflowNotifier)
+	{
+		DataflowNotifier = MakeShared<FDataflowSkeletalMeshEditorNotifier>();
+	}
 	return DataflowNotifier;	
 }
 
@@ -146,12 +148,6 @@ ISkeletalMeshEditorBinding::NameFunction FDataflowSkeletalMeshEditorBinding::Get
 TArray<FName> FDataflowSkeletalMeshEditorBinding::GetSelectedBones() const
 {
 	return BoneSelection;
-}
-
-TArray<FName> FDataflowSkeletalMeshEditorBinding::GetSelectedMorphTargets() const
-{
-	TArray<FName> Selection;
-	return Selection;
 }
 
 FDataflowSkeletalMeshEditorNotifier::FDataflowSkeletalMeshEditorNotifier()
