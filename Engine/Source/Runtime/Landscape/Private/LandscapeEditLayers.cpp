@@ -4316,15 +4316,14 @@ void ALandscape::DeleteUnusedLayers()
 		return;
 	}
 
-	for (const TWeakObjectPtr<ALandscapeStreamingProxy>& Proxy : LandscapeInfo->StreamingProxies)
+	LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
 	{
-		if (!Proxy.IsValid())
+		if (Proxy != this)
 		{
-			continue;
+			Proxy->DeleteUnusedLayers();
 		}
-
-		Proxy->DeleteUnusedLayers();
-	}
+		return true;
+	});
 
 	ALandscapeProxy::DeleteUnusedLayers();
 }

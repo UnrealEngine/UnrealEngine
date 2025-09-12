@@ -499,10 +499,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TMap<FName, TObjectPtr<ULandscapeLayerInfoObject>> TargetLayersForFixup;
-#endif //WITH_EDITORONLY_DATA
-	/** Offset in quads from global components grid origin (in quads) **/
-	UPROPERTY()
+
+	UE_DEPRECATED(5.7, "Use private SectionBase with GetSectionBase instead.")
 	FIntPoint LandscapeSectionOffset;
+#endif //WITH_EDITORONLY_DATA
 
 	/** Max LOD level to use when rendering, -1 means the max available */
 	UPROPERTY(EditAnywhere, Category=LOD, meta = (LandscapeInherited))
@@ -1247,8 +1247,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Landscape Export Heightmap to RenderTarget", Keywords = "Push Landscape Heightmap to RenderTarget", UnsafeDuringActorConstruction = "true"), Category = Rendering)
 	bool LandscapeExportHeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, bool InExportHeightIntoRGChannel = false, bool InExportLandscapeProxies = true);
 
-	/** Get landscape position in section space */
+	UE_DEPRECATED(5.7, "Use GetSectionBase instead.")
 	LANDSCAPE_API FIntPoint GetSectionBaseOffset() const;
+
+	/** Get landscape position in section space */
+	LANDSCAPE_API FIntPoint GetSectionBase() const;
 
 	// ILandscapeSplineInterface
 	virtual ULandscapeSplinesComponent* GetSplinesComponent() const override { return SplineComponent; }
@@ -1370,8 +1373,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Assign only mismatching data and mark proxy package dirty
 	LANDSCAPE_API void FixupSharedData(ALandscape* Landscape, bool bMapCheck = false);
 
-	/** Set landscape absolute location in section space */
+	UE_DEPRECATED(5.7, "Use SetSectionBase instead.")
 	LANDSCAPE_API void SetAbsoluteSectionBase(FIntPoint SectionOffset);
+
+	/** Set landscape location in section space */
+	LANDSCAPE_API void SetSectionBase(FIntPoint SectionOffset);
 
 	/** Recreate all components rendering and collision states */
 	LANDSCAPE_API void RecreateComponentsState();
@@ -1701,9 +1707,12 @@ public:
 private:
 	/** Maintain list of Proxies for faster iteration */
 	static TArray<ALandscapeProxy*> LandscapeProxies;
-
 	FAsyncWorkMonitor AsyncWorkMonitor;
 #endif // WITH_EDITORONLY_DATA
+
+	/** Offset in quads from global components grid origin (in quads) **/
+	UPROPERTY()
+	FIntPoint SectionBase = FIntPoint::ZeroValue;
 
 #if WITH_EDITOR
 	static constexpr TCHAR const* LandscapeInheritedTag = TEXT("LandscapeInherited");

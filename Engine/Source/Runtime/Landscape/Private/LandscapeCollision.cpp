@@ -1952,8 +1952,8 @@ void ULandscapeHeightfieldCollisionComponent::PostLoad()
 		{
 			// This is to ensure that component relative location is exact section base offset value
 			FVector LocalRelativeLocation = GetRelativeLocation();
-			float CheckRelativeLocationX = float(SectionBaseX - LandscapeProxy->LandscapeSectionOffset.X);
-			float CheckRelativeLocationY = float(SectionBaseY - LandscapeProxy->LandscapeSectionOffset.Y);
+			float CheckRelativeLocationX = float(SectionBaseX - LandscapeProxy->GetSectionBase().X);
+			float CheckRelativeLocationY = float(SectionBaseY - LandscapeProxy->GetSectionBase().Y);
 			if (!FMath::IsNearlyEqual(CheckRelativeLocationX, LocalRelativeLocation.X, UE_DOUBLE_KINDA_SMALL_NUMBER) ||
 				!FMath::IsNearlyEqual(CheckRelativeLocationY, LocalRelativeLocation.Y, UE_DOUBLE_KINDA_SMALL_NUMBER))
 			{

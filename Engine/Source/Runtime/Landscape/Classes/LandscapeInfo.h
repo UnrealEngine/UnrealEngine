@@ -109,6 +109,8 @@ class ULandscapeInfo : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
+	friend class ALandscapeProxy;
+
 	UPROPERTY()
 	TWeakObjectPtr<ALandscape> LandscapeActor;
 
@@ -151,8 +153,9 @@ public:
 	TMap<FIntPoint, FLandscapeAddCollision> XYtoAddCollisionMap;
 #endif // WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.7, "StreamingProxies rely on a sorted state and should not be modified outside of ULandscapeInfo. Use GetSortedStreamingProxies instead.")
 	UPROPERTY()
-	TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> StreamingProxies;
+	TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> StreamingProxies_DEPRECATED;
 
 private:
 #if WITH_EDITORONLY_DATA
@@ -379,8 +382,11 @@ public:
 	/** Called after creating object so that it can initialize its state */
 	void Initialize(UWorld* InWorld, const FGuid& InLandscapeGuid);
 
+	/** Returns a const reference to the sorted registered streaming proxies */
+	LANDSCAPE_API const TArray<TWeakObjectPtr<ALandscapeStreamingProxy>>& GetSortedStreamingProxies() const;
+
 	/**
-	 * Runs the given function on the root landscape actor and all streaming proxies, with the posibility of early exit
+	 * Runs the given function on the root landscape actor and all streaming proxies, with the possibility of early exit
 	 * Most easily used with a lambda as follows:
 	 * ForEachLandscapeProxy([](ALandscapeProxy* Proxy) -> bool
 	 * {
@@ -464,4 +470,10 @@ private:
 
 private:
 	void RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Proxy, bool bMapCheck);
+
+	/** Sorts registered streaming proxies by their section base offset */
+	void SortStreamingProxies();
+
+	UPROPERTY()
+	TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> SortedStreamingProxies;
 };

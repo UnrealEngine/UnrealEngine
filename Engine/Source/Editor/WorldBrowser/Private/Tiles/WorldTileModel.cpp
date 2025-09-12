@@ -533,7 +533,7 @@ void FWorldTileModel::UpdateLandscapeSectionsOffset(FIntPoint LevelOffset)
 		FIntPoint QuadsSpaceOffset;
 		QuadsSpaceOffset.X = FMath::RoundToInt(LevelOffset.X / DrawScale.X);
 		QuadsSpaceOffset.Y = FMath::RoundToInt(LevelOffset.Y / DrawScale.Y);
-		LandscapeProxy->SetAbsoluteSectionBase(QuadsSpaceOffset + LandscapeProxy->LandscapeSectionOffset);
+		LandscapeProxy->SetSectionBase(QuadsSpaceOffset + LandscapeProxy->GetSectionBase());
 	}
 }
 
@@ -950,8 +950,8 @@ bool FWorldTileModel::CreateAdjacentLandscapeProxy(ALandscapeProxy* SourceLandsc
 	FVector SourceLandscapeScale = SourceLandscape->GetRootComponent()->GetComponentToWorld().GetScale3D();
 	FIntRect SourceLandscapeRect = SourceLandscape->GetBoundingRect();
 	FIntPoint SourceLandscapeSize = SourceLandscapeRect.Size();
-	FIntPoint LandscapeSectionOffset = FIntPoint((SourceLandscape->LandscapeSectionOffset.X+SourceLandscapeRect.Min.X)*SourceLandscapeScale.X, 
-												 (SourceLandscape->LandscapeSectionOffset.Y+SourceLandscapeRect.Min.Y)*SourceLandscapeScale.Y);
+	FIntPoint LandscapeSectionOffset = FIntPoint((SourceLandscape->GetSectionBase().X+SourceLandscapeRect.Min.X)*SourceLandscapeScale.X,
+												 (SourceLandscape->GetSectionBase().Y+SourceLandscapeRect.Min.Y)*SourceLandscapeScale.Y);
 
 	FLandscapeImportSettings ImportSettings = {};
 	ImportSettings.LandscapeGuid		= SourceLandscape->GetLandscapeGuid();
