@@ -544,15 +544,12 @@ public:
 	FLandscapeToolStrokeAddComponent(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
 		, HeightCache(InTarget)
-		, XYOffsetCache(InTarget)
 	{
 	}
 
 	virtual ~FLandscapeToolStrokeAddComponent()
 	{
-		// We flush here so here ~FXYOffsetmapAccessor can safely lock the heightmap data to update bounds
 		HeightCache.Flush();
-		XYOffsetCache.Flush();
 	}
 
 	virtual void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)
@@ -587,9 +584,7 @@ public:
 			TArray<uint16> Data;
 			TArray<FVector> XYOffsetData;
 			HeightCache.CacheData(X1, Y1, X2, Y2);
-			XYOffsetCache.CacheData(X1, Y1, X2, Y2);
 			HeightCache.GetCachedData(X1, Y1, X2, Y2, Data);
-			bool bHasXYOffset = XYOffsetCache.GetCachedData(X1, Y1, X2, Y2, XYOffsetData);
 
 			UWorld* World = ViewportClient->GetScene()->GetWorld();
 			
@@ -634,17 +629,11 @@ public:
 				}
 			}
 
-			// Need to register to use general height/xyoffset data update
+			// Need to register to use general height data update
 			for (int32 Idx = 0; Idx < NewComponents.Num(); Idx++)
 			{
 				NewComponents[Idx]->RegisterComponent();
 			}
-
-			if (bHasXYOffset)
-			{
-				XYOffsetCache.SetCachedData(X1, Y1, X2, Y2, XYOffsetData);
-			}
-			XYOffsetCache.Flush();
 
 			HeightCache.SetCachedData(X1, Y1, X2, Y2, Data);
 			HeightCache.Flush();
@@ -670,7 +659,6 @@ public:
 					NewComponent->UpdateBounds();
 					NewComponent->MarkRenderStateDirty();
 				}
-
 				GEngine->BroadcastOnActorMoved(Landscape);
 			}
 		}
@@ -678,7 +666,6 @@ public:
 
 protected:
 	FLandscapeHeightCache HeightCache;
-	FLandscapeXYOffsetCache<true> XYOffsetCache;
 };
 
 class FLandscapeToolAddComponent : public FLandscapeToolBase<FLandscapeToolStrokeAddComponent>

@@ -2786,7 +2786,6 @@ FLightmassProcessor::~FLightmassProcessor()
 	delete DeferredMappings;
 
 	FLandscapeStaticLightingMesh::LandscapeUpscaleHeightDataCache.Empty();
-	FLandscapeStaticLightingMesh::LandscapeUpscaleXYOffsetDataCache.Empty();
 }
 
 /** Retrieve an exporter for the given channel name */
