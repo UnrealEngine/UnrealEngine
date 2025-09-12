@@ -82,6 +82,7 @@ public:
 		Configuration.OutputPatchDescriptorPath = PatchDescriptorPath;
 		Configuration.bOnlyPatchDescriptors = bOnlyPatchDescriptors;
 		Configuration.bRequireOptimizedDelta = bRequireOptimizedDelta;
+		Configuration.bEmitInstallTime = !bSkipInstallTime;
 
 		// Run the merge manifest routine.
 		bool bSuccess = BpsInterface.DiffManifests(Configuration);
@@ -125,6 +126,7 @@ private:
 
 		bRequireOptimizedDelta = ParseOption(TEXT("RequireOptimizedDelta"), Switches);
 		bOnlyPatchDescriptors = ParseOption(TEXT("OnlyPatchDescriptors"), Switches);
+		bSkipInstallTime = ParseOption(TEXT("SkipInstallTime"), Switches);
 
 		return true;
 #undef PARSE_SWITCH
@@ -159,6 +161,7 @@ private:
 	FString PatchDescriptorPath;
 	bool bRequireOptimizedDelta;
 	bool bOnlyPatchDescriptors;
+	bool bSkipInstallTime;
 };
 
 BuildPatchTool::IToolModeRef BuildPatchTool::FDiffManifestToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
