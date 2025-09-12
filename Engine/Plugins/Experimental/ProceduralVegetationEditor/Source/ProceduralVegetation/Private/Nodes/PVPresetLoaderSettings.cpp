@@ -15,8 +15,7 @@ FText UPVPresetLoaderSettings::GetDefaultNodeTitle() const
 
 FText UPVPresetLoaderSettings::GetNodeTooltipText() const
 {	
-	return LOCTEXT("NodeTitle", 
-		"This should be the first node. "
+	return LOCTEXT("NodeTooltip", 
 		"This allows the user to load a procedural vegetation preset. "
 		"A procedural vegatation preset contains data for a specie of vegetaion. "
 		"It contains hormonal information, the main structure of the vegetation, data about the branches, where foliage will / can be attached, references to foliage meshes, materials to be applied"
