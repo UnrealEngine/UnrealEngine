@@ -61,7 +61,7 @@ void UPCGBlueprintPointProcessorElement::IterationLoopInitialize_Implementation(
 	const UPCGBasePointData* InheritFromData = InputPointDataA ? InputPointDataA : InputPointDataB;
 	if (InheritFromData)
 	{
-		FPCGInitializeFromDataParams InitializeFromDataParams(InputPointDataA);
+		FPCGInitializeFromDataParams InitializeFromDataParams(InheritFromData);
 		InitializeFromDataParams.bInheritMetadata = true;
 		InitializeFromDataParams.bInheritSpatialData = false;
 		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
@@ -77,8 +77,8 @@ void UPCGBlueprintPointProcessorElement::IterationLoop(int32 NumIterations, cons
 	auto ProcessFunc = [this, InputPointDataA, InputPointDataB, OutputPointData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 	{
 		// Give full input ranges as we don't know how those will be accessed in the nested loop body
-		const FPCGPointInputRange InputRangeA{ InputPointDataA, 0, InputPointDataA->GetNumPoints() };
-		const FPCGPointInputRange InputRangeB{ InputPointDataB, 0, InputPointDataB->GetNumPoints() };
+		const FPCGPointInputRange InputRangeA{ InputPointDataA, 0, InputPointDataA ? InputPointDataA->GetNumPoints() : 0 };
+		const FPCGPointInputRange InputRangeB{ InputPointDataB, 0, InputPointDataB ? InputPointDataB->GetNumPoints() : 0 };
 		FPCGPointOutputRange OutputRange{ OutputPointData, StartWriteIndex, Count };
 
 		return IterationLoopBody(StartReadIndex, InputRangeA, InputRangeB, OutputRange);
