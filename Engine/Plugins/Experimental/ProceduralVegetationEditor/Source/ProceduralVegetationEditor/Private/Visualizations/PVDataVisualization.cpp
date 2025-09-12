@@ -1,25 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVDataVisualization.h"
+
 #include "AdvancedPreviewScene.h"
+#include "EditorViewportClient.h"
 #include "GeometryCollectionToDynamicMesh.h"
-#include "PVBoneComponent.h"
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGDataVisualization.h"
 #include "PCGEditorSettings.h"
 #include "PlanarCut.h"
+#include "PVBoneComponent.h"
+#include "PVEditorSettings.h"
+
 #include "Components/DynamicMeshComponent.h"
-#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LineBatchComponent.h"
-#include "Facades/PVFoliageFacade.h"
-#include "GeometryCollection/GeometryCollectionObject.h"
-#include "GeometryCollection/Facades/CollectionRenderingFacade.h"
-#include "Helpers/PVUtilities.h"
-#include "DataTypes/PVData.h"
 #include "Components/TextRenderComponent.h"
+
+#include "DataTypes/PVData.h"
+
 #include "DebugVisualization/PVDebugVisualizer.h"
+
+#include "Facades/PVFoliageFacade.h"
+
+#include "GeometryCollection/GeometryCollectionObject.h"
+
+#include "Helpers/PVUtilities.h"
+
 #include "Nodes/PVBaseSettings.h"
+
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
 
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
@@ -60,6 +69,24 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			return;
 		}
 			
+		InOutParams.EditorViewportClient->SetRealtime(true);
+
+		if (!InOutParams.Scene->IsGridEnabled())
+		{
+			InOutParams.Scene->HandleToggleGrid();
+		}
+		if (!InOutParams.Scene->IsEnvironmentEnabled())
+		{
+			InOutParams.Scene->HandleToggleEnvironment();
+		}
+		if (!InOutParams.Scene->IsPostProcessingEnabled())
+		{
+			InOutParams.Scene->HandleTogglePostProcessing();
+		}
+
+		InOutParams.Scene->SetFloorVisibility(true);
+		InOutParams.Scene->SetFloorOffset(1.0f);
+			
 		UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
 
 		if (PCGEditorSettings && WeakSettings.IsValid())
@@ -80,32 +107,21 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			}
 		}
 
-		if (!InOutParams.Scene->IsGridEnabled())
+		if (GetDefault<UPVEditorSettings>()->bShowMannequin)
 		{
-			InOutParams.Scene->HandleToggleGrid();
-		}
-		if (!InOutParams.Scene->IsEnvironmentEnabled())
-		{
-			InOutParams.Scene->HandleToggleEnvironment();
-		}
-		if (!InOutParams.Scene->IsPostProcessingEnabled())
-		{
-			InOutParams.Scene->HandleTogglePostProcessing();
-		}
-
-		UStaticMesh* MannequinMesh = LoadObject<UStaticMesh>(
-			nullptr,
-			TEXT("/ProceduralVegetationEditor/Mannequin/Viewport_Mannequin_T_Pose.Viewport_Mannequin_T_Pose")
-		);
-
-		constexpr bool bShowMannequin = false;
-		if (bShowMannequin)
-		{
+			UStaticMesh* MannequinMesh = LoadObject<UStaticMesh>(
+				nullptr,
+				TEXT("/ProceduralVegetationEditor/Mannequin/Viewport_Mannequin_T_Pose.Viewport_Mannequin_T_Pose")
+			);
 			UStaticMeshComponent* MannequinComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			MannequinComponent->SetStaticMesh(MannequinMesh);
+			FBoxSphereBounds MannequinBounds = MannequinComponent->CalcLocalBounds();
 
 			InOutParams.ManagedResources.Add(MannequinComponent);
-			InOutParams.Scene->AddComponent(MannequinComponent, FTransform(FVector(-Bounds.BoxExtent.X * 2.0, 0, 0)));
+			InOutParams.Scene->AddComponent(
+				MannequinComponent,
+				FTransform(FVector((-Bounds.BoxExtent.X - MannequinBounds.BoxExtent.X) * 1.5f, 0, 0))
+			);
 		}
 
 		if (PV::Utilities::DebugModeEnabled())
@@ -115,9 +131,6 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 				FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams);
 			}
 		}
-
-		InOutParams.Scene->SetFloorVisibility(true);
-		InOutParams.Scene->SetFloorOffset(1.0f);
 
 		InOutParams.FocusBounds = FBoxSphereBounds(Bounds.Origin, Bounds.BoxExtent, Bounds.SphereRadius);
 	};

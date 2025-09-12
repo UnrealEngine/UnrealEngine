@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Engine/DeveloperSettings.h"
+#include "CoreMinimal.h"
 
 #include "PVEditorSettings.generated.h"
 
@@ -22,4 +22,7 @@ public:
 	/** Color used for data pins of type FoliageMeshData */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor FoliageMeshDataPinColor = FColor(0, 255, 0);
+
+	UPROPERTY(EditAnywhere, config, Category = Debug)
+	bool bShowMannequin = false;
 };
