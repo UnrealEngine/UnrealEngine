@@ -181,7 +181,9 @@ private:
 class SReferenceSkeletonTree : public SCompoundWidget, public FEditorUndoClient
 {
 public:
-	SLATE_BEGIN_ARGS(SReferenceSkeletonTree) {}
+	SLATE_BEGIN_ARGS(SReferenceSkeletonTree)
+		: _bIsReadOnly(false)
+		{}
 		SLATE_ARGUMENT(TWeakObjectPtr<USkeletonModifier>, Modifier)
 		SLATE_ARGUMENT(FRefSkeletonTreeDelegates, Delegates)
 		SLATE_ARGUMENT(bool, bIsReadOnly)
