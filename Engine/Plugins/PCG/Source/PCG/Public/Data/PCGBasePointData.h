@@ -385,6 +385,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	static void SetMetadataEntryValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values);
 
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static FPCGPoint GetPointFromRange(const FPCGPointInputRange& InputRange, int32 Index);
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	static void SetPointFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, int32 Index, const FPCGPoint& Point);
+
 protected:
 
 	void RebuildOctreeIfNeeded() const

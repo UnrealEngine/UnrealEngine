@@ -24,7 +24,11 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGBlueprintChanged, UPCGBlueprintElement
 
 #endif // WITH_EDITOR
 
-UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, hidecategories = (Object))
+/**
+ * Class is no longer supported and doesn't support PCGBasePointData. 
+ * Please sub-class UPCGBlueprintBaseElement instead or use one of its existing child classes (ex: PCGBlueprintPointProcessorElement, PCGBlueprintSimplePointProcessorElement).
+ */
+UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, hidecategories = (Object), meta = (DisplayName = "Deprecated Blueprint Element"))
 class UPCGBlueprintElement : public UPCGBlueprintBaseElement
 {
 	GENERATED_BODY()
