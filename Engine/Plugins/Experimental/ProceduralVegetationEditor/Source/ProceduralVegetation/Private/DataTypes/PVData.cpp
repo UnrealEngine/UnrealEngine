@@ -33,11 +33,7 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 		Ar << Collection;
 #if WITH_EDITOR
 		Ar << RenderType;
-
-#if PV_SHOW_DEBUG_VISUALIZATION 
 		Ar << DebugSettings;
-#endif
-		
 #endif
 	}
 	else
@@ -75,11 +71,7 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 
 #if WITH_EDITOR
 	NewProceduralVegetationData->RenderType = RenderType;
-
-#if PV_SHOW_DEBUG_VISUALIZATION 
 	NewProceduralVegetationData->DebugSettings = DebugSettings;
-#endif
-	
 #endif
 	
 	return NewProceduralVegetationData;

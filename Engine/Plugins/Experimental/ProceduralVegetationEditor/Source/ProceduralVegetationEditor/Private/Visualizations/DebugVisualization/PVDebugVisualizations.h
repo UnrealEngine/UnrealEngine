@@ -4,8 +4,6 @@
 
 #include "Helpers/PVUtilities.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION
-
 #include "PVDebugVisualizationBase.h"
 #include "GeometryCollection/ManagedArray.h"
 
@@ -37,5 +35,3 @@ protected:
 	virtual TArray<FVector3f> GetPivotPositions(const FManagedArrayCollection& InCollection) override;
 	virtual void GetPivot(const FManagedArrayCollection& InCollection, const int InIndex, FVector3f& OutPos, float& OutScale) override;
 };
-
-#endif

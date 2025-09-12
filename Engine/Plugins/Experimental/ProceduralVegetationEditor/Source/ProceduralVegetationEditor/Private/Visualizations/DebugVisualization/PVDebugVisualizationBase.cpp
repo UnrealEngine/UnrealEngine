@@ -2,8 +2,6 @@
 
 #include "PVDebugVisualizationBase.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "UObject/Package.h"
 #include "Engine/StaticMesh.h"
 #include "AdvancedPreviewScene.h"
@@ -208,4 +206,3 @@ void FPVDebugVisualizationBase::AddToScene(FPCGSceneSetupParams& InOutParams, UP
 }
 
 #undef LOCTEXT_NAMESPACE
-#endif

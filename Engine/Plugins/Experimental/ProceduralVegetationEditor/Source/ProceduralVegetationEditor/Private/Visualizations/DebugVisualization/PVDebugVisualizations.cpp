@@ -2,8 +2,6 @@
 
 #include "PVDebugVisualizations.h"
 
-#if PV_SHOW_DEBUG_VISUALIZATION 
-
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
@@ -110,4 +108,3 @@ void FPVBranchDebugVisualization::GetPivot(const FManagedArrayCollection& InColl
 		}
 	}
 }
-#endif
