@@ -198,7 +198,7 @@ void FAnimNextSteeringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 						{
 							// Apply linear correction
 							FQuat LinearCorrection = FQuat::Identity;
-							SpringMath::SimpleSpringDamperQuat(LinearCorrection, InstanceData->AngularVelocity, DeltaToTargetOrientation, SpringMath::SpringHalfLifeToSmoothingTime(SharedData->ProceduralTargetTime), InstanceData->DeltaTime);
+							SpringMath::SimpleSpringDamperQuat(LinearCorrection, InstanceData->AngularVelocity, DeltaToTargetOrientation, SpringMath::HalfLifeToSmoothingTime(SharedData->ProceduralTargetTime), InstanceData->DeltaTime);
 
 #if ENABLE_ANIM_DEBUG
 							UE_VLOG_ARROW(InstanceData->HostObject, "Steering", Display,
