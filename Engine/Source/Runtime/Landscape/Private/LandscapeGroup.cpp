@@ -331,25 +331,25 @@ namespace UE::Landscape::Private
 
 		// Make sure section offset of all proxies is multiple of ALandscapeProxy::ComponentSizeQuads
 		{
-			FIntPoint LandscapeSectionOffset = Proxy->LandscapeSectionOffset - Landscape->LandscapeSectionOffset;
+			FIntPoint LandscapeSectionOffset = Proxy->GetSectionBase() - Landscape->GetSectionBase();
 			FIntPoint LandscapeSectionOffsetRem(
 				LandscapeSectionOffset.X % Proxy->ComponentSizeQuads,
 				LandscapeSectionOffset.Y % Proxy->ComponentSizeQuads);
 			if (LandscapeSectionOffsetRem.X != 0 || LandscapeSectionOffsetRem.Y != 0)
 			{
-				FIntPoint NewLandscapeSectionOffset = Proxy->LandscapeSectionOffset - LandscapeSectionOffsetRem;
+				FIntPoint NewLandscapeSectionOffset = Proxy->GetSectionBase() - LandscapeSectionOffsetRem;
 
 				UE_LOG(LogLandscape, Warning, TEXT("Landscape section base is not multiple of component size, attempted automated fix: '%s', %d,%d vs %d,%d."),
-					*Proxy->GetFullName(), Proxy->LandscapeSectionOffset.X, Proxy->LandscapeSectionOffset.Y, NewLandscapeSectionOffset.X, NewLandscapeSectionOffset.Y);
+					*Proxy->GetFullName(), Proxy->GetSectionBase().X, Proxy->GetSectionBase().Y, NewLandscapeSectionOffset.X, NewLandscapeSectionOffset.Y);
 
-				Proxy->SetAbsoluteSectionBase(NewLandscapeSectionOffset);
+				Proxy->SetSectionBase(NewLandscapeSectionOffset);
 			}
 		}
 
 		// Update transformations of all linked landscape proxies
 		FTransform LandscapeTM = Landscape->LandscapeActorToWorld();
 		{
-			FTransform ProxyRelativeTM(FVector(Proxy->LandscapeSectionOffset));
+			FTransform ProxyRelativeTM(FVector(Proxy->GetSectionBase()));
 			FTransform ProxyTransform = ProxyRelativeTM * LandscapeTM;
 
 			if (!Proxy->GetTransform().Equals(ProxyTransform))

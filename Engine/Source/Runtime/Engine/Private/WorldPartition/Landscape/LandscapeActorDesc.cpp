@@ -17,7 +17,7 @@ void FLandscapeActorDesc::Init(const AActor* InActor)
 		const ALandscapeProxy* LandscapeProxy = CastChecked<ALandscapeProxy>(InActor);
 		check(LandscapeProxy);
 
-		SetGridIndices(LandscapeProxy->LandscapeSectionOffset.X, LandscapeProxy->LandscapeSectionOffset.Y, 0);
+		SetGridIndices(LandscapeProxy->GetSectionBase().X, LandscapeProxy->GetSectionBase().Y, 0);
 
 		const ALandscape* LandscapeActor = LandscapeProxy->GetLandscapeActor();
 		if (LandscapeActor)

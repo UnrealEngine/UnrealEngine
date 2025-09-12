@@ -1182,7 +1182,7 @@ void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, T
 				ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
 				if (LandscapeInfo != nullptr)
 				{
-					Algo::Transform(LandscapeInfo->StreamingProxies, FinalProxiesToBuild, [](const TWeakObjectPtr<ALandscapeStreamingProxy>& InStreamingProxy) { return InStreamingProxy.Get(); });
+					Algo::Transform(LandscapeInfo->GetSortedStreamingProxies(), FinalProxiesToBuild, [](const TWeakObjectPtr<ALandscapeStreamingProxy>& InStreamingProxy) { return InStreamingProxy.Get(); });
 				}
 			}
 		}

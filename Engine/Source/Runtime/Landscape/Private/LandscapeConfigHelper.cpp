@@ -78,10 +78,9 @@ ALandscapeProxy* FLandscapeConfigHelper::FindOrAddLandscapeStreamingProxy(UActor
 
 		LandscapeProxy->CreateLandscapeInfo();
 		LandscapeProxy->SetActorLocationAndRotation(ProxyLocation, Landscape->GetActorRotation());
-		LandscapeProxy->LandscapeSectionOffset = FIntPoint(CellLocation.X, CellLocation.Y);
+		LandscapeProxy->SetSectionBase(FIntPoint(CellLocation.X, CellLocation.Y));
 		LandscapeProxy->SetIsSpatiallyLoaded(LandscapeProxy->GetLandscapeInfo()->AreNewLandscapeActorsSpatiallyLoaded());
-		// TODO [jonathan.bard] temp fix for the fact that PostRegisterAllComponents doesn't get called anymore, to prevent bad data from creeping in. 
-		//  A proper fix is coming soon
+		// Fixup the transform based on the section base offset
 		InLandscapeInfo->FixupProxiesTransform();
 	};
 
@@ -251,16 +250,20 @@ bool FLandscapeConfigHelper::PartitionLandscape(UWorld* InWorld, ULandscapeInfo*
 	// Handle Landscapes with missing LandscapeActor(s)
 	if (!InLandscapeInfo->LandscapeActor.Get())
 	{
-		// Use the first proxy as the landscape template
-		if (ALandscapeProxy* FirstProxy = InLandscapeInfo->StreamingProxies[0].Get())
+		const TArray<TWeakObjectPtr<ALandscapeStreamingProxy>>& StreamingProxies = InLandscapeInfo->GetSortedStreamingProxies();
+		if (!StreamingProxies.IsEmpty())
 		{
-			FActorSpawnParameters SpawnParams;
-			FTransform LandscapeTransform = FirstProxy->LandscapeActorToWorld();
-			ALandscape* NewLandscape = InWorld->SpawnActor<ALandscape>(ALandscape::StaticClass(), LandscapeTransform, SpawnParams);
+			// Use the first proxy as the landscape template
+			if (ALandscapeProxy* FirstProxy = StreamingProxies[0].Get())
+			{
+				FActorSpawnParameters SpawnParams;
+				FTransform LandscapeTransform = FirstProxy->LandscapeActorToWorld();
+				ALandscape* NewLandscape = InWorld->SpawnActor<ALandscape>(ALandscape::StaticClass(), LandscapeTransform, SpawnParams);
 
-			NewLandscape->CopySharedProperties(FirstProxy);
+				NewLandscape->CopySharedProperties(FirstProxy);
 
-			InLandscapeInfo->RegisterActor(NewLandscape);
+				InLandscapeInfo->RegisterActor(NewLandscape);
+			}
 		}
 	}
 

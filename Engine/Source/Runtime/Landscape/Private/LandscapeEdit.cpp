@@ -143,7 +143,7 @@ void ULandscapeComponent::Init(int32 InBaseX, int32 InBaseY, int32 InComponentSi
 	LandscapeProxy->LandscapeComponents.Add(this);
 
 	SetSectionBase(FIntPoint(InBaseX, InBaseY));
-	SetRelativeLocation(FVector(GetSectionBase() - GetLandscapeProxy()->LandscapeSectionOffset));
+	SetRelativeLocation(FVector(GetSectionBase() - GetLandscapeProxy()->GetSectionBase()));
 	ComponentSizeQuads = InComponentSizeQuads;
 	NumSubsections = InNumSubsections;
 	SubsectionSizeQuads = InSubsectionSizeQuads;
@@ -3799,13 +3799,8 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 	// Must be after the FMaterialUpdateContext is destroyed
 	RecreateRenderStateContexts.Reset();
 
-	// Create the default layer first
 	ALandscape* LandscapeActor = GetLandscapeActor();
 	check(LandscapeActor != nullptr);
-	if (LandscapeActor->GetEditLayersConst().IsEmpty() && InImportLayers.IsEmpty())
-	{
-		LandscapeActor->CreateDefaultLayer();
-	}
 
 	// Create and initialize landscape info object after default layer exists
 	ULandscapeInfo* LandscapeInfo = CreateLandscapeInfo();
@@ -3813,6 +3808,12 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 	// Components need to be registered to be able to import the layer content and we will remove them if they should have not been visible
 	bool ShouldComponentBeRegistered = GetLevel()->bIsVisible;
 	RegisterAllComponents();
+
+	// Create the default layer after components are registered
+	if (LandscapeActor->GetEditLayersConst().IsEmpty() && InImportLayers.IsEmpty())
+	{
+		LandscapeActor->CreateDefaultLayer();
+	}
 
 	TSet<ULandscapeComponent*> ComponentsToProcess;
 
@@ -4263,10 +4264,8 @@ bool ALandscapeProxy::ExportToRawMeshDataCopy(const FRawMeshExportParams& InExpo
 	{
 		check(Component->ComponentSizeQuads == ComponentSizeQuads);		// must all be the same number of quads
 
-		FIntPoint SectionBase{ Component->SectionBaseX, Component->SectionBaseY };
-
-		MinSectionBase = MinSectionBase.ComponentMin(SectionBase);
-		MaxSectionBase = MaxSectionBase.ComponentMax(SectionBase);
+		MinSectionBase = MinSectionBase.ComponentMin(Component->SectionBaseX);
+		MaxSectionBase = MaxSectionBase.ComponentMax(Component->SectionBaseY);
 	}
 
 	FVector2f ExportedSectionMinQuadCoord(MinSectionBase.X, MinSectionBase.Y);
@@ -4352,7 +4351,7 @@ bool ALandscapeProxy::ExportToRawMeshDataCopy(const FRawMeshExportParams& InExpo
 
 		const FLandscapeComponentDataInterfaceBase& CDI = *AsyncData.ComponentData.Find(Component)->ComponentDataInterface;
 
-		const FIntPoint ComponentOffsetRelativeToProxyBoundsQuads = Component->GetSectionBase() - LandscapeSectionOffset - LandscapeProxyBoundsRect.Min;
+		const FIntPoint ComponentOffsetRelativeToProxyBoundsQuads = Component->GetSectionBase() - SectionBase - LandscapeProxyBoundsRect.Min;
 		const FVector2f ComponentOffsetRelativeToProxyBoundsQuadsLOD = FVector2f(ComponentOffsetRelativeToProxyBoundsQuads) * LODScale;
 
 		const FVector2f GlobalQuadCoordsOffset = FVector2f(Component->GetSectionBase());
@@ -4736,7 +4735,7 @@ FIntRect ALandscapeProxy::GetBoundingRect() const
 			}
 		}
 		Rect.Max += FIntPoint(ComponentSizeQuads, ComponentSizeQuads);
-		Rect -= LandscapeSectionOffset;
+		Rect -= SectionBase;
 		return Rect;
 	}
 
@@ -5649,7 +5648,7 @@ ALandscapeProxy* ULandscapeInfo::MoveComponentsToProxy(const TArray<ULandscapeCo
 		// by default first component location
 		ULandscapeComponent* FirstComponent = *TargetSelectedComponents.CreateConstIterator();
 		LandscapeProxy->GetRootComponent()->SetWorldLocationAndRotation(FirstComponent->GetComponentLocation(), FirstComponent->GetComponentRotation());
-		LandscapeProxy->LandscapeSectionOffset = FirstComponent->GetSectionBase();
+		LandscapeProxy->SetSectionBase(FirstComponent->GetSectionBase());
 	}
 
 	// Hide(unregister) the new landscape if owning level currently in hidden state
@@ -6506,7 +6505,7 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 	int32 UndeletedSplineCount = 0;
 
 	// Check Registered Proxies
-	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : StreamingProxies)
+	for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : SortedStreamingProxies)
 	{
 		ALandscapeProxy* RegisteredProxy = ProxyPtr.Get();
 		if (!RegisteredProxy || RegisteredProxy == LandscapeActor)
@@ -6536,7 +6535,7 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 						const bool bIsLoaded = ActorDescInstance->IsLoaded();
 						const bool bIsAllocated = (LandscapeProxy != nullptr);
 						const bool bIsGarbage = bIsAllocated && !IsValidChecked(LandscapeProxy);
-						const bool bIsRegistered = bIsAllocated && StreamingProxies.Contains(CastChecked<ALandscapeStreamingProxy>(LandscapeProxy));
+						const bool bIsRegistered = bIsAllocated && SortedStreamingProxies.Contains(CastChecked<ALandscapeStreamingProxy>(LandscapeProxy));
 						const bool bRegisteredComps = bIsAllocated && LandscapeProxy->HasActorRegisteredAllComponents();
 						check(bIsRegistered == bRegisteredComps);
 
@@ -6765,17 +6764,16 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		if (bPropagateToProxies)
 		{
 			// Propagate Event to Proxies...
-			// First, gather the proxies in a local list so that we don't get screwed by PostEditChangeProperty re-registering streaming proxies while iterating :
-			// TODO [jonathan.bard] : replace by ForEachLandscapeProxy (and make ForEachLandscapeProxy also iterate on the list's local copy)
-			TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> StreamingProxies(Info->StreamingProxies);
-			for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : StreamingProxies)
+			Info->ForEachLandscapeProxy([this, &PropertyChangedEvent](ALandscapeProxy* Proxy)
 			{
-				if (ALandscapeProxy* Proxy = ProxyPtr.Get())
+				// The ALandscape is included in ForEachLandscapeProxy, avoid getting stuck in a PostEditChange loop
+				if (Proxy != this)
 				{
 					Proxy->SynchronizeSharedProperties(this);
 					Proxy->PostEditChangeProperty(PropertyChangedEvent);
 				}
-			}
+				return true;
+			});
 		}
 
 		if (bMarkAllLandscapeRenderStateDirty)
@@ -8228,13 +8226,11 @@ bool ALandscapeProxy::LandscapeExportHeightmapToRenderTarget(UTextureRenderTarge
 	{
 		ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 
-		for (TWeakObjectPtr<ALandscapeStreamingProxy> ProxyPtr : LandscapeInfo->StreamingProxies)
+		LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
 		{
-			if (ALandscapeProxy* Proxy = ProxyPtr.Get())
-			{
-				LandscapeComponentsToExport.Append(Proxy->LandscapeComponents);
-			}
-		}
+			LandscapeComponentsToExport.Append(Proxy->LandscapeComponents);
+			return true;
+		});
 	}
 
 	if (LandscapeComponentsToExport.Num() == 0)

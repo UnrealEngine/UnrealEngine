@@ -523,7 +523,7 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* In
 	// Then compute FComponentInfo's ViewOffset with the knowledge of the total render target size : 
 	for (FComponentInfo& ComponentInfo : ComponentInfos)
 	{
-		FIntPoint ComponentOffset = (ComponentInfo.Component->GetSectionBase() - LandscapeProxy->LandscapeSectionOffset);
+		FIntPoint ComponentOffset = (ComponentInfo.Component->GetSectionBase() - LandscapeProxy->GetSectionBase());
 		FVector2D ViewOffset(-ComponentOffset.X, ComponentOffset.Y);
 		ViewOffset.X += ComponentInfo.PixelOffsetX;
 		ViewOffset /= (FVector2D(TargetSize) * 0.5f);
