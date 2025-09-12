@@ -5,10 +5,13 @@
 #include "Misc/NotifyHook.h"
 #include "EditorUndoClient.h"
 #include "SMetaHumanCharacterEditorToolView.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 
 struct FContentBrowserItem;
 struct FMetaHumanCharacterAssetsSection;
 struct FMetaHumanCharacterAssetViewItem;
+struct FMetaHumanCharacterAssetViewStatus;
+struct FMetaHumanCharacterAssetViewsPanelStatus;
 struct FMetaHumanObserverChanges;
 class FReply;
 class FUICommandList;
@@ -24,6 +27,8 @@ class SMetaHumanCharacterEditorWardrobeToolView
 	, public FNotifyHook
 	, public FSelfRegisteringEditorUndoClient
 {
+	SLATE_DECLARE_WIDGET(SMetaHumanCharacterEditorWardrobeToolView, SMetaHumanCharacterEditorToolView)
+
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorWardrobeToolView)
 		{}
@@ -32,6 +37,22 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorWardrobeTool* InTool);
+
+	/** Gets the status parameters of the asset views panel. */
+	FMetaHumanCharacterAssetViewsPanelStatus GetAssetViewsPanelStatus() const;
+
+	/** Sets the status of the asset views panel according to the given parameters. */
+	void SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status);
+
+	/** Gets an array with the status parameters of all the asset views in the panel. */
+	TArray<FMetaHumanCharacterAssetViewStatus> GetAssetViewsStatusArray() const;
+
+	/** Sets the status of the asset views in the panel according to the given array. */
+	void SetAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray);
+
+	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual const FName& GetToolViewNameID() const override;
+	//~ End of SMetaHumanCharacterEditorToolView interface
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface

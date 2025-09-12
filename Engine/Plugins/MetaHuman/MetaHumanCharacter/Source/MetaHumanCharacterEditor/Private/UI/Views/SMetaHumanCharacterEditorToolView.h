@@ -5,6 +5,7 @@
 #include "ScopedTransaction.h"
 #include "Templates/UniquePtr.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorComboBox.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
@@ -19,10 +20,12 @@ class SVerticalBox;
 class UInteractiveTool;
 class UInteractiveToolPropertySet;
 
-/** View for displaying an interactive tool in the MetahHumanCharacter editor */
+/** View for displaying an interactive tool in the MetaHumanCharacter editor */
 class SMetaHumanCharacterEditorToolView
 	: public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET(SMetaHumanCharacterEditorToolView, SCompoundWidget)
+
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorToolView)
 		{}
@@ -31,6 +34,15 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UInteractiveTool* InTool);
+
+	/** Gets the current scroll offset of the view. */
+	float GetScrollOffset() const;
+
+	/** Sets the scroll offset of the view. */
+	void SetScrollOffset(float NewScrollOffset);
+
+	/** Gets the name identifier of the view. */
+	virtual const FName& GetToolViewNameID() const;
 
 protected:
 	/** Gets the Tool this view is based on. */

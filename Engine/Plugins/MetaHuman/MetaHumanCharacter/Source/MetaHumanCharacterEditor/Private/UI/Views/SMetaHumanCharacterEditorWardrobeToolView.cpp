@@ -65,9 +65,63 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorWardrobeToolView"
 
+namespace UE::MetaHuman::Private
+{
+	static const FName WardrobeToolViewNameID = FName(TEXT("WardrobeToolView"));
+}
+
+SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorWardrobeToolView)
+void SMetaHumanCharacterEditorWardrobeToolView::PrivateRegisterAttributes(FSlateAttributeInitializer& InAttributeInitializer)
+{
+}
+
 void SMetaHumanCharacterEditorWardrobeToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorWardrobeTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+FMetaHumanCharacterAssetViewsPanelStatus SMetaHumanCharacterEditorWardrobeToolView::GetAssetViewsPanelStatus() const
+{
+	FMetaHumanCharacterAssetViewsPanelStatus Status;
+	if (AssetViewsPanel.IsValid())
+	{
+		Status = AssetViewsPanel->GetAssetViewsPanelStatus();
+	}
+
+	Status.ToolViewName = GetToolViewNameID();
+	return Status;
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status)
+{
+	if (AssetViewsPanel.IsValid() && Status.ToolViewName == GetToolViewNameID())
+	{
+		AssetViewsPanel->UpdateAssetViewsPanelStatus(Status);
+	}
+}
+
+TArray<FMetaHumanCharacterAssetViewStatus> SMetaHumanCharacterEditorWardrobeToolView::GetAssetViewsStatusArray() const
+{
+	TArray<FMetaHumanCharacterAssetViewStatus> StatusArray;
+	if (AssetViewsPanel.IsValid())
+	{
+		StatusArray = AssetViewsPanel->GetAssetViewsStatusArray();
+	}
+
+	return StatusArray;
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::SetAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray)
+{
+	if (AssetViewsPanel.IsValid() && !StatusArray.IsEmpty())
+	{
+		AssetViewsPanel->UpdateAssetViewsStatus(StatusArray);
+	}
+}
+
+const FName& SMetaHumanCharacterEditorWardrobeToolView::GetToolViewNameID() const
+{
+	return UE::MetaHuman::Private::WardrobeToolViewNameID;
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorWardrobeToolView::GetToolProperties() const
@@ -163,7 +217,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToo
 			.AllowDragging(false)
 			.AllowSlots(true)
 			.AllowMultiSelection(true)
-			.AllowSlotMultiSelection(true)
+			.AllowSlotMultiSelection(false)
 			.IsItemAvailable(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemValid)
 			.IsItemCompatible(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible)
 			.IsItemChecked(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemChecked)

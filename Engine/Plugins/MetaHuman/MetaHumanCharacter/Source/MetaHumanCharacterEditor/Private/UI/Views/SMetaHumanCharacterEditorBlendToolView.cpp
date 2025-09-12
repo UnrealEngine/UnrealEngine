@@ -28,6 +28,9 @@
 
 namespace UE::MetaHuman::Private
 {
+	static const FName HeadBlendToolViewNameID = FName(TEXT("HeadBlendToolView"));
+	static const FName BodyBlendToolViewNameID = FName(TEXT("BodyBlendToolView"));
+
 	UTexture2D* ThumbnailToTexture(const FObjectThumbnail* InThumbnailObject)
 	{
 		if (InThumbnailObject)
@@ -60,12 +63,57 @@ namespace UE::MetaHuman::Private
 	}
 }
 
-FName SMetaHumanCharacterEditorHeadBlendToolView::HeadBlendAssetsSlotName = FName(TEXT("Head Blend"));
-FName SMetaHumanCharacterEditorBodyBlendToolView::BodyBlendAssetsSlotName = FName(TEXT("Body Blend"));
+FName SMetaHumanCharacterEditorHeadBlendToolView::HeadBlendAssetsSlotName(TEXT("Head Blend"));
+FName SMetaHumanCharacterEditorBodyBlendToolView::BodyBlendAssetsSlotName(TEXT("Body Blend"));
 
 void SMetaHumanCharacterEditorBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+FMetaHumanCharacterAssetViewsPanelStatus SMetaHumanCharacterEditorBlendToolView::GetAssetViewsPanelStatus() const
+{
+	FMetaHumanCharacterAssetViewsPanelStatus Status;
+
+	const TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel = BlendToolPanel.IsValid() ? BlendToolPanel->GetAssetViewsPanel() : nullptr;
+	if (AssetViewsPanel.IsValid())
+	{
+		Status = AssetViewsPanel->GetAssetViewsPanelStatus();
+	}
+
+	Status.ToolViewName = GetToolViewNameID();
+	return Status;
+}
+
+void SMetaHumanCharacterEditorBlendToolView::SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status)
+{
+	const TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel = BlendToolPanel.IsValid() ? BlendToolPanel->GetAssetViewsPanel() : nullptr;
+	if (AssetViewsPanel.IsValid() && Status.ToolViewName == GetToolViewNameID())
+	{
+		AssetViewsPanel->UpdateAssetViewsPanelStatus(Status);
+	}
+}
+
+TArray<FMetaHumanCharacterAssetViewStatus> SMetaHumanCharacterEditorBlendToolView::GetAssetViewsStatusArray() const
+{
+	TArray<FMetaHumanCharacterAssetViewStatus> StatusArray;
+	
+	const TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel = BlendToolPanel.IsValid() ? BlendToolPanel->GetAssetViewsPanel() : nullptr;
+	if (AssetViewsPanel.IsValid())
+	{
+		StatusArray = AssetViewsPanel->GetAssetViewsStatusArray();
+	}
+
+	return StatusArray;
+}
+
+void SMetaHumanCharacterEditorBlendToolView::SetAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray)
+{
+	const TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel = BlendToolPanel.IsValid() ? BlendToolPanel->GetAssetViewsPanel() : nullptr;
+	if (AssetViewsPanel.IsValid() && !StatusArray.IsEmpty())
+	{
+		AssetViewsPanel->UpdateAssetViewsStatus(StatusArray);
+	}
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorBlendToolView::GetToolProperties() const
@@ -125,9 +173,19 @@ void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated(TSharedPtr
 	}
 }
 
+SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorHeadBlendToolView)
+void SMetaHumanCharacterEditorHeadBlendToolView::PrivateRegisterAttributes(FSlateAttributeInitializer& InAttributeInitializer)
+{
+}
+
 void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+const FName& SMetaHumanCharacterEditorHeadBlendToolView::GetToolViewNameID() const
+{
+	return UE::MetaHuman::Private::HeadBlendToolViewNameID;
 }
 
 void SMetaHumanCharacterEditorHeadBlendToolView::MakeToolView()
@@ -344,11 +402,19 @@ FReply SMetaHumanCharacterEditorHeadBlendToolView::OnResetNeckButtonClicked() co
 	return FReply::Handled();
 }
 
-
+SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorBodyBlendToolView)
+void SMetaHumanCharacterEditorBodyBlendToolView::PrivateRegisterAttributes(FSlateAttributeInitializer& InAttributeInitializer)
+{
+}
 
 void SMetaHumanCharacterEditorBodyBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+const FName& SMetaHumanCharacterEditorBodyBlendToolView::GetToolViewNameID() const
+{
+	return UE::MetaHuman::Private::BodyBlendToolViewNameID;
 }
 
 void SMetaHumanCharacterEditorBodyBlendToolView::MakeToolView()
