@@ -145,6 +145,42 @@ struct TDeltaSetup
 				}
 			}
 		}
+
+		void Gather(const FElement& SingleSourceElement)
+		{
+			if (!Setup.bIsEnabled)
+			{
+				return;
+			}
+
+			if (Setup.Delta.IsEmpty())
+			{
+				Setup.DeltaDataArray.Reset();
+			}
+			else 
+			{
+				const int32 TotalNumItems = Setup.Delta.GetNumItems() * Setup.ElementStride;
+				bool bIsFull = !Setup.Delta.IsDelta();
+
+				if (bIsFull)
+				{
+					// full update, bulk initialization
+					Setup.DeltaDataArray.Init(SingleSourceElement, TotalNumItems);
+				}
+				else
+				{
+					Setup.DeltaDataArray.Reset();
+					for (auto It = Setup.Delta.GetIterator(); It; ++It)
+					{
+						check(Setup.DeltaDataArray.Num() + Setup.ElementStride <= TotalNumItems);
+						for (int32 i = 0; i < Setup.ElementStride; ++i)
+						{
+							Setup.DeltaDataArray.Add(SingleSourceElement);
+						}
+					}
+				}
+			}
+		}
 	};
 
 	/**

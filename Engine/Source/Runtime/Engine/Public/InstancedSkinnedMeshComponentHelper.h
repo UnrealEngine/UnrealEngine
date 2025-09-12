@@ -45,10 +45,8 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	}
 #endif
 
-	USkinnedAsset* SkinnedAsset = InComponent.GetSkinnedAsset();
-
+	const USkinnedAsset* SkinnedAsset = InComponent.GetSkinnedAsset();
 	const UTransformProviderData* TransformProvider = InComponent.GetTransformProvider();
-
 	const bool bForceRefPose = UInstancedSkinnedMeshComponent::ShouldForceRefPose();
 	const bool bValidTransformProvider = !bForceRefPose && TransformProvider != nullptr && TransformProvider->IsEnabled();
 
@@ -56,7 +54,6 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
 	Flags.bHasPerInstanceDynamicData = false;
 	Flags.bHasPerInstanceSkinningData = true;
-
 
 	Flags.bHasPerInstanceLMSMUVBias = false;//IsStaticLightingAllowed();
 
@@ -72,40 +69,52 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 
 	const FTransform& ComponentTransform = InComponent.GetComponentTransform();
 
-	ComponentDesc.BuildChangeSet = [&, MeshBounds = ComponentDesc.MeshBounds](FInstanceUpdateChangeSet& ChangeSet)
+	ComponentDesc.BuildChangeSet =
+	[
+		&InComponent,
+		ComponentTransform,
+		TransformProvider = bValidTransformProvider ? TransformProvider : nullptr,
+		MeshBounds = ComponentDesc.MeshBounds,
+		bHasPerInstanceLocalBounds = Flags.bHasPerInstanceLocalBounds
+	] (FInstanceUpdateChangeSet& ChangeSet)
 	{
 		// publish data
-		ChangeSet.GetTransformWriter().Gather([&](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
+		ChangeSet.GetTransformWriter().Gather([&InComponent](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
 		ChangeSet.GetCustomDataWriter().Gather(MakeArrayView(InComponent.InstanceCustomData), InComponent.NumCustomDataFloats);
 
-		ChangeSet.GetSkinningDataWriter().Gather(
-			[&](int32 InstanceIndex) -> uint32
-			{
-				if (bValidTransformProvider)
+		if (TransformProvider)
+		{
+			ChangeSet.GetSkinningDataWriter().Gather(
+				[&InComponent, TransformProvider, ComponentTransform](int32 InstanceIndex)->uint32
 				{
 					check(InComponent.InstanceData.IsValidIndex(InstanceIndex));
 					const FSkinnedMeshInstanceData& Instance = InComponent.InstanceData[InstanceIndex];
 					return TransformProvider->GetSkinningDataOffset(InstanceIndex, ComponentTransform, Instance);
-				}
+				});
+		}
+		else
+		{
+			ChangeSet.GetSkinningDataWriter().Gather(0u);
+		}
 
-				return 0u;
-			});
-
-		ChangeSet.GetLocalBoundsWriter().Gather(
-			[&](int32 InstanceIndex) -> FRenderBounds
-			{
-				const uint32 AnimationIndex = InComponent.InstanceData[InstanceIndex].AnimationIndex;
-				if (bValidTransformProvider && Flags.bHasPerInstanceLocalBounds)
+		if (TransformProvider && bHasPerInstanceLocalBounds)
+		{
+			ChangeSet.GetLocalBoundsWriter().Gather(
+				[&InComponent, TransformProvider, MeshBounds](int32 InstanceIndex) -> FRenderBounds
 				{
+					const uint32 AnimationIndex = InComponent.InstanceData[InstanceIndex].AnimationIndex;
 					FRenderBounds AnimationBounds;
 					if (TransformProvider->GetAnimationBounds(AnimationIndex, AnimationBounds))
 					{
 						return AnimationBounds;
 					}
-				}
-
-				return MeshBounds;
-			});
+					return MeshBounds;
+				});
+		}
+		else
+		{
+			ChangeSet.GetLocalBoundsWriter().Gather(MeshBounds);
+		}
 
 #if WITH_EDITOR
 		if constexpr (bSupportHitProxies)
