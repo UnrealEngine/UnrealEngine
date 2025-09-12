@@ -31,7 +31,7 @@ public:
 	{
 		if (bPendingHardwareSurveyResults)
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			FTSTicker::RemoveTicker(TickerHandle);
 			bPendingHardwareSurveyResults = false;
 		}
 	}

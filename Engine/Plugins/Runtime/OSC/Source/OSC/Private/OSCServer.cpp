@@ -82,7 +82,7 @@ void UOSCServer::SetTickInEditor(bool bInTickInEditor)
 
 void UOSCServer::Stop()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 	TickHandle.Reset();
 
 	// CDO May have this not set by initializer ctor, so have to check if valid

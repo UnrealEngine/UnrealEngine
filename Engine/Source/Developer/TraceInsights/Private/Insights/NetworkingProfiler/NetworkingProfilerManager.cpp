@@ -106,7 +106,7 @@ void FNetworkingProfilerManager::Shutdown()
 	FNetworkingProfilerCommands::Unregister();
 
 	// Unregister tick function.
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 
 	FNetworkingProfilerManager::Instance.Reset();
 

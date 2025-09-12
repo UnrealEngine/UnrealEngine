@@ -145,7 +145,7 @@ void FTimingProfilerManager::Shutdown()
 	Filter->Reset();
 
 	// Unregister tick function.
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 
 	FTimingProfilerManager::Instance.Reset();
 

@@ -20,7 +20,7 @@ public:
 
 	virtual ~FPortalRpcLocatorImpl()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 public:

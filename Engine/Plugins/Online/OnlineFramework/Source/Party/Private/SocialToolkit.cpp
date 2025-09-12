@@ -1449,7 +1449,7 @@ void USocialToolkit::Debug_OnStartRandomizeUserPresence(uint8 NumRandomUser, flo
 {
 	if (Debug_PresenceTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(Debug_PresenceTickerHandle);
+		FTSTicker::RemoveTicker(Debug_PresenceTickerHandle);
 		Debug_PresenceTickerHandle.Reset();
 	}
 
@@ -1465,7 +1465,7 @@ void USocialToolkit::Debug_OnStopRandomizeUserPresence(bool bClearGeneratedPrese
 	bDebug_IsRandomlyChangingUserPresence = false;
 	if (Debug_PresenceTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(Debug_PresenceTickerHandle);
+		FTSTicker::RemoveTicker(Debug_PresenceTickerHandle);
 		Debug_PresenceTickerHandle.Reset();
 	}
 

@@ -1730,7 +1730,7 @@ static void HandleNewIntentUri_GameThread()
 	}
 	else if (ProtocolActivationTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ProtocolActivationTickerHandle);
+		FTSTicker::RemoveTicker(ProtocolActivationTickerHandle);
 		ProtocolActivationTickerHandle.Reset();
 	}
 }

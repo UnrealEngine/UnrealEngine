@@ -55,7 +55,7 @@ namespace EditorDatabaseMonitor
 	{
 		if (MonitorTickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(MonitorTickerHandle);
+			FTSTicker::RemoveTicker(MonitorTickerHandle);
 			MonitorTickerHandle.Reset();
 		}
 	}

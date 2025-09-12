@@ -34,7 +34,7 @@ FCollectionManager::FCollectionManager()
 
 FCollectionManager::~FCollectionManager()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickFileCacheDelegateHandle);
+	FTSTicker::RemoveTicker(TickFileCacheDelegateHandle);
 
 	ProjectCollectionContainer->OnCollectionCreated().RemoveAll(this);
 	ProjectCollectionContainer->OnCollectionDestroyed().RemoveAll(this);

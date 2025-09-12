@@ -194,7 +194,7 @@ namespace UE::Audio::Insights
 			UnregisterDelegates();
 #endif // WITH_EDITOR
 
-			FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			FTSTicker::RemoveTicker(TickerHandle);
 		}
 
 		const TMap<::Audio::FDeviceId, FDeviceData>& GetDeviceDataMap() const

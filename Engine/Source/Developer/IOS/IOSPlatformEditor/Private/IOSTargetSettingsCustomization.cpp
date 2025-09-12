@@ -135,7 +135,7 @@ FIOSTargetSettingsCustomization::~FIOSTargetSettingsCustomization()
 	if (IPPProcess.IsValid())
 	{
 		IPPProcess = NULL;
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	FIOSPlatformEditorModule::OnSelect.RemoveAll(this);

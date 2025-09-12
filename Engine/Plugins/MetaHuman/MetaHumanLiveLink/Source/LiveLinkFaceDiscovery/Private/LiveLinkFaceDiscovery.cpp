@@ -76,7 +76,7 @@ void FLiveLinkFaceDiscovery::Stop()
 	}
 	
 	Servers.Reset();
-	FTSTicker::GetCoreTicker().RemoveTicker(MoveTemp(RefreshTickerHandle));
+	FTSTicker::RemoveTicker(MoveTemp(RefreshTickerHandle));
 }
 
 uint32 FLiveLinkFaceDiscovery::Pack(const uint8 InA, const uint8 InB, const uint8 InC, const uint8 InD)

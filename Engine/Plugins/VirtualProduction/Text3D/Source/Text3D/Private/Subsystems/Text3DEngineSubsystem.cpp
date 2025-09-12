@@ -89,7 +89,7 @@ void UText3DEngineSubsystem::CancelCacheCleanup()
 {
 	if (CacheCleanupDelegate.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(CacheCleanupDelegate);
+		FTSTicker::RemoveTicker(CacheCleanupDelegate);
 		CacheCleanupDelegate.Reset();
 	}
 }

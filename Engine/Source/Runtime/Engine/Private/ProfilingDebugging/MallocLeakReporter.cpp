@@ -78,8 +78,8 @@ void FMallocLeakReporter::Stop()
 	UE_LOG(LogLeakDetector, Log, TEXT("Stopped tracking allocations"));
 	FMallocLeakDetection::Get().SetAllocationCollection(false);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(CheckpointTicker);
-	FTSTicker::GetCoreTicker().RemoveTicker(ReportTicker);
+	FTSTicker::RemoveTicker(CheckpointTicker);
+	FTSTicker::RemoveTicker(ReportTicker);
 
 	CheckpointTicker.Reset();
 	ReportTicker.Reset();

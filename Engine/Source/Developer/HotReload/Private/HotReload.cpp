@@ -585,7 +585,7 @@ void FHotReloadModule::ShutdownModule()
 		return;
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerDelegateHandle);
+	FTSTicker::RemoveTicker(TickerDelegateHandle);
 	ShutdownHotReloadWatcher();
 
 	UEHotReload_Private::DeleteFileThatIndicatesEditorRunIfNeeded();

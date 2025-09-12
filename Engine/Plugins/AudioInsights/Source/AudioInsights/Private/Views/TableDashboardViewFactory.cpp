@@ -400,7 +400,7 @@ namespace UE::Audio::Insights
 
 	FTraceTableDashboardViewFactory::~FTraceTableDashboardViewFactory()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	FText FSoundAssetDashboardEntry::GetDisplayName() const

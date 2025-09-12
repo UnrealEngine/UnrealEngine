@@ -180,7 +180,7 @@ FUnsavedAssetsTracker::FUnsavedAssetsTracker()
 
 FUnsavedAssetsTracker::~FUnsavedAssetsTracker()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 
 	UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);
 	UPackage::PackageMarkedDirtyEvent.RemoveAll(this);

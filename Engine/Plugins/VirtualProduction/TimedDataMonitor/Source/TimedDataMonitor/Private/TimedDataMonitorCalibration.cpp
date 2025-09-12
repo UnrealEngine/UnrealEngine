@@ -358,7 +358,7 @@ void FTimedDataMonitorCalibration::Reset()
 	NumberOfRetry = 0;
 	if (TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	if (OnCalibrationCompleted.IsBound())

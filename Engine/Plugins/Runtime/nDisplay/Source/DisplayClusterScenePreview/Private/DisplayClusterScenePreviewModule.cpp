@@ -39,7 +39,7 @@ void FDisplayClusterScenePreviewModule::Release()
 {
 	if (RenderTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(RenderTickerHandle);
+		FTSTicker::RemoveTicker(RenderTickerHandle);
 		RenderTickerHandle.Reset();
 	}
 

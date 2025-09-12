@@ -71,7 +71,7 @@ struct FCmdLinkServerModule::FTickStateMachine
 
 	~FTickStateMachine()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(Ticker);
+		FTSTicker::RemoveTicker(Ticker);
 	}
 
 	void Emplace(int32 Key, TFunction<int32(float)>&& Task)

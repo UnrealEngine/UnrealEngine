@@ -326,7 +326,7 @@ int CommonUnixMain(int argc, char *argv[], int (*RealMain)(const TCHAR * Command
 #if !UE_BUILD_SHIPPING && WITH_ENGINE
 			if (bReadCommandsFromStdin)
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(UnixStdinTerminal::CurrentTicker);
+				FTSTicker::RemoveTicker(UnixStdinTerminal::CurrentTicker);
 			}
 #endif
 		}

@@ -95,7 +95,7 @@ FCameraCalibrationStepsController::~FCameraCalibrationStepsController()
 {
 	if (TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	Cleanup();

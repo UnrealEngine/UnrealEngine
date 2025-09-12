@@ -670,7 +670,7 @@ void UScrollBox::OnDescendantSelectedByDesigner( UWidget* DescendantWidget )
 
 		if ( TickHandle.IsValid() )
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker( TickHandle );
+			FTSTicker::RemoveTicker( TickHandle );
 			TickHandle.Reset();
 		}
 	}
@@ -680,7 +680,7 @@ void UScrollBox::OnDescendantDeselectedByDesigner( UWidget* DescendantWidget )
 {
 	if ( TickHandle.IsValid() )
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker( TickHandle );
+		FTSTicker::RemoveTicker( TickHandle );
 		TickHandle.Reset();
 	}
 

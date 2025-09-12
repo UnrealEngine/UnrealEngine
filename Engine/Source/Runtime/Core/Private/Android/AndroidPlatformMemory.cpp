@@ -765,7 +765,7 @@ void FAndroidPlatformMemory::AndroidMemoryProbeStop()
 
 	GAndroidMemoryProbeTask = {};
 
-	FTSTicker::GetCoreTicker().RemoveTicker(GAndroidMemoryProbeTicker);
+	FTSTicker::RemoveTicker(GAndroidMemoryProbeTicker);
 	GAndroidMemoryProbeTicker = {};
 }
 

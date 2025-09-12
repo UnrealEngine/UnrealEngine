@@ -446,7 +446,7 @@ namespace UE::Audio::Insights
 	{
 		if (OnTickHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+			FTSTicker::RemoveTicker(OnTickHandle);
 		}
 	}
 

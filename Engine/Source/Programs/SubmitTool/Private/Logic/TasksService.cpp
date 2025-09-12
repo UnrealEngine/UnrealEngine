@@ -23,7 +23,7 @@ FTasksService::FTasksService(const TMap<FString, FString>& InTasks, const FStrin
 
 FTasksService::~FTasksService()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 	OnTasksRunResultUpdated.Clear();
 	OnSingleTaskFinished.Clear();
 	OnTasksQueueFinished.Clear();

@@ -130,7 +130,7 @@ void FMemoryProfilerManager::Shutdown()
 	FMemoryProfilerCommands::Unregister();
 
 	// Unregister tick function.
-	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+	FTSTicker::RemoveTicker(OnTickHandle);
 
 	FMemoryProfilerManager::Instance.Reset();
 

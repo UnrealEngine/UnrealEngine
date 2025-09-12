@@ -339,7 +339,7 @@ void SOperatorStackEditorPanel::FilterItemsAsync(const FText& InNewSearch, float
 	// Cancel previous search
 	if (LastSearchHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(LastSearchHandle);
+		FTSTicker::RemoveTicker(LastSearchHandle);
 		LastSearchHandle.Reset();
 	}
 

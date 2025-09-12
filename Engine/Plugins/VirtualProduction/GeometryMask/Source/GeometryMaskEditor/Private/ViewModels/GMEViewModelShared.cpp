@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GMEViewModelShared.h"
 
@@ -11,7 +11,7 @@ FGMETickableViewModelBase::FGMETickableViewModelBase()
 
 FGMETickableViewModelBase::~FGMETickableViewModelBase()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(UpdateCheckHandle);
+	FTSTicker::RemoveTicker(UpdateCheckHandle);
 }
 
 FGMEListViewModelBase::FGMEListViewModelBase(FPrivateToken)

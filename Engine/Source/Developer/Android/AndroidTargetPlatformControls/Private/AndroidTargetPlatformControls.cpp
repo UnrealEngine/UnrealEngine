@@ -204,7 +204,7 @@ FAndroidTargetPlatformControls::FAndroidTargetPlatformControls(bool bInIsClient,
 
 FAndroidTargetPlatformControls::~FAndroidTargetPlatformControls()
 {
-	 FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+	 FTSTicker::RemoveTicker(TickDelegateHandle);
 }
 
 
