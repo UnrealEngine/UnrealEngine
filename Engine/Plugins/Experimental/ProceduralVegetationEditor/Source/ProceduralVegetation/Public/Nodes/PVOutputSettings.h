@@ -34,4 +34,6 @@ public:
 class FPVOutputElement : public FPVBaseElement
 {
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 };
