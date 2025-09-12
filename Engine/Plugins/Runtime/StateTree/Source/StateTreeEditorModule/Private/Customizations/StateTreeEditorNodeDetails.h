@@ -67,8 +67,12 @@ private:
 	FSlateColor GetContentRowColor() const;
 
 	FText GetOperandText() const;
+	FText GetConditionOperandText() const;
+	FText GetConsiderationOperandText() const;
 	FSlateColor GetOperandColor() const;
 	TSharedRef<SWidget> OnGetOperandContent() const;
+	TSharedRef<SWidget> GetConditionOperandContent() const;
+	TSharedRef<SWidget> GetConsiderationOperandContent() const;
 	bool IsOperandEnabled() const;
 
 	void SetOperand(const EStateTreeExpressionOperand Operand) const;

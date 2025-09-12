@@ -4806,6 +4806,10 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 			case EStateTreeExpressionOperand::Or:
 				Values[Level] |= Values[Level + 1];
 				break;
+			case EStateTreeExpressionOperand::Multiply:
+			default:
+				checkf(false, TEXT("Unhandled operand %s"), *UEnum::GetValueAsString(Operand));
+				break;
 			}
 			Operands[Level] = EStateTreeExpressionOperand::Copy;
 		}
@@ -4916,6 +4920,12 @@ float FStateTreeExecutionContext::EvaluateUtilityWithValidation(const FStateTree
 				break;
 			case EStateTreeExpressionOperand::Or:
 				Values[Level] = FMath::Max(Values[Level], Values[Level + 1]);
+				break;
+			case EStateTreeExpressionOperand::Multiply:
+				Values[Level] = Values[Level] * Values[Level + 1];
+				break;
+			default:
+				checkf(false, TEXT("Unhandled operand %s"), *UEnum::GetValueAsString(Operand));
 				break;
 			}
 			Operands[Level] = EStateTreeExpressionOperand::Copy;
