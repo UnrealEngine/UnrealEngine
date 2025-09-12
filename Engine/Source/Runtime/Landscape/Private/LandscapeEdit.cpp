@@ -1508,18 +1508,16 @@ void ULandscapeComponent::ClearDirtyCollisionHeightData()
 	LayerDirtyCollisionHeightData = FIntRect();
 }
 
-void ULandscapeComponent::UpdateCollisionHeightData(const FColor* const HeightmapTextureMipData, const FColor* const SimpleCollisionHeightmapTextureData, int32 ComponentX1/*=0*/, int32 ComponentY1/*=0*/, int32 ComponentX2/*=MAX_int32*/, int32 ComponentY2/*=MAX_int32*/, bool bUpdateBounds/*=false*/, const FColor* XYOffsetTextureMipData/*=nullptr*/, bool bInUpdateHeightfieldRegion/*=true*/)
+void ULandscapeComponent::UpdateCollisionHeightData(const FColor* const HeightmapTextureMipData, const FColor* const SimpleCollisionHeightmapTextureData, int32 ComponentX1/*=0*/, int32 ComponentY1/*=0*/, int32 ComponentX2/*=MAX_int32*/, int32 ComponentY2/*=MAX_int32*/, bool bUpdateBounds/*=false*/, bool bInUpdateHeightfieldRegion/*=true*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeComponent::UpdateCollisionHeightData);
 	
 	ALandscapeProxy* Proxy = GetLandscapeProxy();
 	FIntPoint ComponentKey = GetSectionBase() / ComponentSizeQuads;
 	ULandscapeHeightfieldCollisionComponent* CollisionComp = GetCollisionComponent();
-	ULandscapeMeshCollisionComponent* MeshCollisionComponent = Cast<ULandscapeMeshCollisionComponent>(CollisionComp);
 	ULandscapeHeightfieldCollisionComponent* OldCollisionComponent = CollisionComp;
 
-	// Simple collision is not currently supported with mesh collision components
-	const bool bUsingSimpleCollision = (SimpleCollisionMipLevel > CollisionMipLevel && SimpleCollisionHeightmapTextureData && !XYOffsetmapTexture);
+	const bool bUsingSimpleCollision = (SimpleCollisionMipLevel > CollisionMipLevel && SimpleCollisionHeightmapTextureData);
 	
 	FCollisionSize CollisionSize = FCollisionSize::Create(NumSubsections, SubsectionSizeQuads, CollisionMipLevel);
 	FCollisionSize SimpleCollisionSize = FCollisionSize::CreateSimple(bUsingSimpleCollision, NumSubsections, SubsectionSizeQuads, SimpleCollisionMipLevel);
@@ -1527,7 +1525,6 @@ void ULandscapeComponent::UpdateCollisionHeightData(const FColor* const Heightma
 	const int32 TotalCollisionSize = CollisionSize.SizeVertsSquare + SimpleCollisionSize.SizeVertsSquare;
 
 	uint16* CollisionHeightData = nullptr;
-	uint16* CollisionXYOffsetData = nullptr;
 	bool CreatedNew = false;
 	bool ChangeType = false;
 
@@ -1541,8 +1538,7 @@ void ULandscapeComponent::UpdateCollisionHeightData(const FColor* const Heightma
 	}
 	ClearDirtyCollisionHeightData();
 
-	// Existing collision component is same type with collision
-	if (CollisionComp && ((XYOffsetmapTexture == nullptr) == (MeshCollisionComponent == nullptr)))
+	if (CollisionComp)
 	{
 		ComponentX1 = FMath::Clamp(ComponentX1, 0, ComponentSizeQuads);
 		ComponentY1 = FMath::Clamp(ComponentY1, 0, ComponentSizeQuads);
@@ -1572,22 +1568,15 @@ void ULandscapeComponent::UpdateCollisionHeightData(const FColor* const Heightma
 
 		RecreateCollisionComponent(bUsingSimpleCollision);
 		CollisionComp = GetCollisionComponent();
-        MeshCollisionComponent = Cast<ULandscapeMeshCollisionComponent>(CollisionComp);
 	}
 
 	CollisionHeightData = (uint16*)CollisionComp->CollisionHeightData.Lock(LOCK_READ_WRITE);
-	
-	if (XYOffsetmapTexture && MeshCollisionComponent)
-	{
-		CollisionXYOffsetData = (uint16*)MeshCollisionComponent->CollisionXYOffsetData.Lock(LOCK_READ_WRITE);
-	}
 
 	const int32 HeightmapSizeU = GetHeightmap()->Source.GetSizeX();
 	const int32 HeightmapSizeV = GetHeightmap()->Source.GetSizeY();
 
 	// Handle Material WPO baked into heightfield collision
-	// Material WPO is not currently supported for mesh collision components
-	const bool bUsingGrassMapHeights = Proxy->bBakeMaterialPositionOffsetIntoCollision && !MeshCollisionComponent && GrassData->HasData() && !IsGrassMapOutdated();
+	const bool bUsingGrassMapHeights = Proxy->bBakeMaterialPositionOffsetIntoCollision && GrassData->HasData() && !IsGrassMapOutdated();
 	uint16* GrassHeights = nullptr;
 	if (bUsingGrassMapHeights)
 	{
@@ -1604,31 +1593,21 @@ void ULandscapeComponent::UpdateCollisionHeightData(const FColor* const Heightma
 		}
 	}
 
-	UpdateCollisionHeightBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, CollisionMipLevel, HeightmapSizeU, HeightmapSizeV, HeightmapTextureMipData, CollisionHeightData, GrassHeights, XYOffsetTextureMipData, CollisionXYOffsetData);
+	UpdateCollisionHeightBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, CollisionMipLevel, HeightmapSizeU, HeightmapSizeV, HeightmapTextureMipData, CollisionHeightData, GrassHeights);
 		
 	if (bUsingSimpleCollision)
 	{
 		uint16* SimpleCollisionGrassHeights = bUsingGrassMapHeights && GrassData->HeightMipData.Contains(SimpleCollisionMipLevel) ? GrassData->HeightMipData[SimpleCollisionMipLevel].GetData() : nullptr;
 		uint16* const SimpleCollisionHeightData = CollisionHeightData + CollisionSize.SizeVertsSquare;
-		UpdateCollisionHeightBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, SimpleCollisionMipLevel, HeightmapSizeU, HeightmapSizeV, SimpleCollisionHeightmapTextureData, SimpleCollisionHeightData, SimpleCollisionGrassHeights, nullptr, nullptr);
+		UpdateCollisionHeightBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, SimpleCollisionMipLevel, HeightmapSizeU, HeightmapSizeV, SimpleCollisionHeightmapTextureData, SimpleCollisionHeightData, SimpleCollisionGrassHeights);
 	}
 
 	CollisionComp->CollisionHeightData.Unlock();
 
-	if (XYOffsetmapTexture && MeshCollisionComponent)
-	{
-		MeshCollisionComponent->CollisionXYOffsetData.Unlock();
-	}
-
 	// If we updated an existing component, we need to update the phys x heightfield edit data
 	if (!CreatedNew && bInUpdateHeightfieldRegion)
 	{
-		if (MeshCollisionComponent)
-		{
-			// Will be done once for XY Offset data update in FXYOffsetmapAccessor() destructor with UpdateCachedBounds()
-			//MeshCollisionComponent->RecreateCollision();
-		}
-		else if (CollisionMipLevel == 0)
+		if (CollisionMipLevel == 0)
 		{
 			CollisionComp->UpdateHeightfieldRegion(ComponentX1, ComponentY1, ComponentX2, ComponentY2);
 		}
@@ -1698,22 +1677,16 @@ void ULandscapeComponent::UpdateCollisionData(bool bInUpdateHeightfieldRegion)
 	{
 		verify( GetHeightmap()->Source.GetMipData(SimpleCollisionMipData, SimpleCollisionMipLevel) );
 	}
-	if (XYOffsetmapTexture)
-	{
-		verify( XYOffsetmapTexture->Source.GetMipData(XYOffsetMipData, CollisionMipLevel) );
-	}
 
 	UpdateCollisionHeightData(
 		(FColor*)CollisionMipData.GetData(),
 		SimpleCollisionMipLevel > CollisionMipLevel ? (FColor*)SimpleCollisionMipData.GetData() : nullptr,
-		0, 0, MAX_int32, MAX_int32, true,
-		XYOffsetmapTexture ? (FColor*)XYOffsetMipData.GetData() : nullptr, bInUpdateHeightfieldRegion);
+		0, 0, MAX_int32, MAX_int32, true, bInUpdateHeightfieldRegion);
 }
 
 void ULandscapeComponent::RecreateCollisionComponent(bool bUseSimpleCollision)
 {
 	ULandscapeHeightfieldCollisionComponent* CollisionComp = GetCollisionComponent();
-	ULandscapeMeshCollisionComponent* MeshCollisionComponent = nullptr;
 	TArray<uint8> DominantLayerData;
 	TArray<ULandscapeLayerInfoObject*> LayerInfos;
 	ALandscapeProxy* Proxy = GetLandscapeProxy();
@@ -1743,16 +1716,7 @@ void ULandscapeComponent::RecreateCollisionComponent(bool bUseSimpleCollision)
 		CollisionComp = nullptr;
 	}
 
-	if (XYOffsetmapTexture)
-	{
-		MeshCollisionComponent = NewObject<ULandscapeMeshCollisionComponent>(Proxy, NAME_None, RF_Transactional);
-		CollisionComp = MeshCollisionComponent;
-	}
-	else
-	{
-		MeshCollisionComponent = nullptr;
-		CollisionComp = NewObject<ULandscapeHeightfieldCollisionComponent>(Proxy, NAME_None, RF_Transactional);
-	}
+	CollisionComp = NewObject<ULandscapeHeightfieldCollisionComponent>(Proxy, NAME_None, RF_Transactional);
 
 	CollisionComp->SetRelativeLocation(GetRelativeLocation());
 	CollisionComp->SetupAttachment(Proxy->GetRootComponent(), NAME_None);
@@ -1771,15 +1735,6 @@ void ULandscapeComponent::RecreateCollisionComponent(bool bUseSimpleCollision)
 	uint16* CollisionHeightData = (uint16*)CollisionComp->CollisionHeightData.Realloc(TotalCollisionSize);
 	FMemory::Memzero(CollisionHeightData, TotalCollisionSize * CollisionComp->CollisionHeightData.GetElementSize());
 	CollisionComp->CollisionHeightData.Unlock();
-	
-	if (XYOffsetmapTexture && MeshCollisionComponent)
-	{
-		// Need XYOffsetData for Collision Component
-		MeshCollisionComponent->CollisionXYOffsetData.Lock(LOCK_READ_WRITE);
-		uint16* CollisionXYOffsetData = (uint16*)MeshCollisionComponent->CollisionXYOffsetData.Realloc(TotalCollisionSize * 2);
-		FMemory::Memzero(CollisionXYOffsetData, TotalCollisionSize * 2 * MeshCollisionComponent->CollisionXYOffsetData.GetElementSize());
-		MeshCollisionComponent->CollisionXYOffsetData.Unlock();
-	}
 
 	if (DominantLayerData.Num())
 	{
@@ -1797,8 +1752,7 @@ void ULandscapeComponent::RecreateCollisionComponent(bool bUseSimpleCollision)
 }
 
 void ULandscapeComponent::UpdateCollisionHeightBuffer(	int32 InComponentX1, int32 InComponentY1, int32 InComponentX2, int32 InComponentY2, int32 InCollisionMipLevel, int32 InHeightmapSizeU, int32 InHeightmapSizeV,
-														const FColor* const InHeightmapTextureMipData, uint16* OutCollisionHeightData, uint16* InGrassHeightData,
-														const FColor* const InXYOffsetTextureMipData, uint16* OutCollisionXYOffsetData)
+														const FColor* const InHeightmapTextureMipData, uint16* OutCollisionHeightData, uint16* InGrassHeightData)
 {
 	FCollisionSize CollisionSize = FCollisionSize::Create(NumSubsections, SubsectionSizeQuads, InCollisionMipLevel);
 
@@ -1815,8 +1769,6 @@ void ULandscapeComponent::UpdateCollisionHeightBuffer(	int32 InComponentX1, int3
 
 	const int32 HeightmapOffsetX = FMath::RoundToInt32(HeightmapScaleBias.Z * (float)InHeightmapSizeU) >> InCollisionMipLevel;
 	const int32 HeightmapOffsetY = FMath::RoundToInt32(HeightmapScaleBias.W * (float)InHeightmapSizeV) >> InCollisionMipLevel;
-
-	const int32 XYMipSizeU = XYOffsetmapTexture ? XYOffsetmapTexture->Source.GetSizeX() >> InCollisionMipLevel : 0;
 
 	for (int32 SubsectionY = SubSectionY1; SubsectionY < SubSectionY2; ++SubsectionY)
 	{
@@ -1867,28 +1819,13 @@ void ULandscapeComponent::UpdateCollisionHeightBuffer(	int32 InComponentX1, int3
 
 						CollisionHeight = NewHeight;
 					}
-
-					if (XYOffsetmapTexture && InXYOffsetTextureMipData && OutCollisionXYOffsetData)
-					{
-						const int32 TexX = CollisionSize.SubsectionSizeVerts * SubsectionX + VertX;
-						const int32 TexY = CollisionSize.SubsectionSizeVerts * SubsectionY + VertY;
-						const FColor& TexData = InXYOffsetTextureMipData[TexX + TexY * XYMipSizeU];
-
-						// Copy collision data
-						const uint16 NewXOffset = TexData.R << 8 | TexData.G;
-						const uint16 NewYOffset = TexData.B << 8 | TexData.A;
-
-						const int32 XYIndex = CompVertX + CompVertY * CollisionSize.SizeVerts;
-						OutCollisionXYOffsetData[XYIndex * 2] = NewXOffset;
-						OutCollisionXYOffsetData[XYIndex * 2 + 1] = NewYOffset;
-					}
 				}
 			}
 		}
 	}
 }
 
-void ULandscapeComponent::UpdateDominantLayerBuffer(int32 InComponentX1, int32 InComponentY1, int32 InComponentX2, int32 InComponentY2, int32 InCollisionMipLevel, int32 InWeightmapSizeU, int32 InDataLayerIdx, const TArray<uint8*>& InCollisionDataPtrs, const TArray<ULandscapeLayerInfoObject*>& InLayerInfos, uint8* OutDominantLayerData)
+void ULandscapeComponent::UpdateDominantLayerBuffer(int32 InComponentX1, int32 InComponentY1, int32 InComponentX2, int32 InComponentY2, int32 InCollisionMipLevel, int32 InWeightmapSizeU, int32 InVisibilityLayerIdx, const TArray<uint8*>& InCollisionDataPtrs, const TArray<ULandscapeLayerInfoObject*>& InLayerInfos, uint8* OutDominantLayerData)
 {
 	const int32 MipSizeU = InWeightmapSizeU >> InCollisionMipLevel;
 
@@ -1940,7 +1877,7 @@ void ULandscapeComponent::UpdateDominantLayerBuffer(int32 InComponentX1, int32 I
 						const uint8 LayerWeight = InCollisionDataPtrs[LayerIdx][DataOffset];
 						const uint8 LayerMinimumWeight = InLayerInfos[LayerIdx] ? (uint8)(InLayerInfos[LayerIdx]->MinimumCollisionRelevanceWeight * 255) :  0;
 
-						if (LayerIdx == InDataLayerIdx) // Override value for hole
+						if (LayerIdx == InVisibilityLayerIdx) // Override value for visibility layer holes
 						{
 							if (LayerWeight > 170) // 255 * 0.66...
 							{
@@ -1976,15 +1913,14 @@ void ULandscapeComponent::UpdateCollisionLayerData(const FColor* const* const We
 
 	if (CollisionComp)
 	{
-		// Simple collision is not currently supported with mesh collision components
-		const bool bUsingSimpleCollision = (SimpleCollisionMipLevel > CollisionMipLevel && SimpleCollisionWeightmapTextureMipData && !XYOffsetmapTexture);
+		const bool bUsingSimpleCollision = (SimpleCollisionMipLevel > CollisionMipLevel && SimpleCollisionWeightmapTextureMipData);
 
 		TArray<ULandscapeLayerInfoObject*> CandidateLayers;
 		TArray<uint8*> CandidateDataPtrs;
 		TArray<uint8*> SimpleCollisionDataPtrs;
 
 		bool bExistingLayerMismatch = false;
-		int32 DataLayerIdx = INDEX_NONE;
+		int32 VisibilityLayerIdx = INDEX_NONE;
 
 		const TArray<FWeightmapLayerAllocationInfo>& ComponentWeightmapLayerAllocations = GetWeightmapLayerAllocations(false);
 		const TArray<UTexture2D*>& ComponentWeightmapsTexture = GetWeightmapTextures(false);
@@ -1994,7 +1930,7 @@ void ULandscapeComponent::UpdateCollisionLayerData(const FColor* const* const We
 		{
 			const FWeightmapLayerAllocationInfo& AllocInfo = ComponentWeightmapLayerAllocations[AllocIdx];
 			ULandscapeLayerInfoObject* LayerInfo = AllocInfo.LayerInfo;
-			if (LayerInfo == ALandscapeProxy::VisibilityLayer || AllocInfo.IsAllocated())
+			if (LayerInfo != nullptr && AllocInfo.IsAllocated())
 			{
 				int32 Idx = CandidateLayers.Add(LayerInfo);
 				CandidateDataPtrs.Add(((uint8*)WeightmapTextureMipData[AllocInfo.WeightmapTextureIndex]) + ChannelOffsets[AllocInfo.WeightmapTextureChannel]);
@@ -2012,7 +1948,7 @@ void ULandscapeComponent::UpdateCollisionLayerData(const FColor* const* const We
 
 				if (LayerInfo == ALandscapeProxy::VisibilityLayer)
 				{
-					DataLayerIdx = Idx;
+					VisibilityLayerIdx = Idx;
 					bExistingLayerMismatch = true; // always rebuild whole component for hole
 				}
 			}
@@ -2057,12 +1993,12 @@ void ULandscapeComponent::UpdateCollisionLayerData(const FColor* const* const We
 			const int32 WeightmapSizeU = ComponentWeightmapsTexture[0]->Source.GetSizeX();
 						
 			// gmartin: WeightmapScaleBias not handled?			
-			UpdateDominantLayerBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, CollisionMipLevel, WeightmapSizeU, DataLayerIdx, CandidateDataPtrs, CollisionComp->ComponentLayerInfos, DominantLayerData);
+			UpdateDominantLayerBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, CollisionMipLevel, WeightmapSizeU, VisibilityLayerIdx, CandidateDataPtrs, CollisionComp->ComponentLayerInfos, DominantLayerData);
 
 			if (bUsingSimpleCollision)
 			{
 				uint8* const SimpleCollisionHeightData = DominantLayerData + CollisionSize.SizeVertsSquare;
-				UpdateDominantLayerBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, SimpleCollisionMipLevel, WeightmapSizeU, DataLayerIdx, SimpleCollisionDataPtrs, CollisionComp->ComponentLayerInfos, SimpleCollisionHeightData);
+				UpdateDominantLayerBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, SimpleCollisionMipLevel, WeightmapSizeU, VisibilityLayerIdx, SimpleCollisionDataPtrs, CollisionComp->ComponentLayerInfos, SimpleCollisionHeightData);
 			}
 
 			CollisionComp->DominantLayerData.Unlock();
@@ -5450,18 +5386,20 @@ void ALandscapeProxy::RemoveXYOffsets()
 	for (int32 i = 0; i < LandscapeComponents.Num(); ++i)
 	{
 		ULandscapeComponent* Comp = LandscapeComponents[i];
-		if (Comp && Comp->XYOffsetmapTexture)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (Comp && Comp->XYOffsetmapTexture_DEPRECATED)
 		{
-			Comp->XYOffsetmapTexture->SetFlags(RF_Transactional);
-			Comp->XYOffsetmapTexture->Modify();
-			Comp->XYOffsetmapTexture->MarkPackageDirty();
-			Comp->XYOffsetmapTexture->ClearFlags(RF_Standalone);
+			Comp->XYOffsetmapTexture_DEPRECATED->SetFlags(RF_Transactional);
+			Comp->XYOffsetmapTexture_DEPRECATED->Modify();
+			Comp->XYOffsetmapTexture_DEPRECATED->MarkPackageDirty();
+			Comp->XYOffsetmapTexture_DEPRECATED->ClearFlags(RF_Standalone);
 			Comp->Modify();
 			Comp->MarkPackageDirty();
-			Comp->XYOffsetmapTexture = nullptr;
+			Comp->XYOffsetmapTexture_DEPRECATED = nullptr;
 			Comp->MarkRenderStateDirty();
 			bFoundXYOffset = true;
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (bFoundXYOffset)
@@ -5743,16 +5681,6 @@ ALandscapeProxy* ULandscapeInfo::MoveComponentsToProxy(const TArray<ULandscapeCo
 
 	LandscapeProxy->Modify();
 	LandscapeProxy->MarkPackageDirty();
-
-	// Handle XY-offset textures (these don't need splitting, as they aren't currently shared between components like heightmaps/weightmaps can be)
-	for (ULandscapeComponent* Component : TargetSelectedComponents)
-	{
-		if (Component->XYOffsetmapTexture)
-		{
-			Component->XYOffsetmapTexture->Modify();
-			Component->XYOffsetmapTexture->Rename(nullptr, LandscapeProxy);
-		}
-	}
 
 	// Change Weight maps...
 	{
