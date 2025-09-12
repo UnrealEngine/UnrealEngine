@@ -18,6 +18,13 @@ public:
 	UDirectoryPlaceholderSettings() = default;
 
 	/** If enabled, Directory Placeholder assets will be automatically created in new folders, and automatically deleted from folders being deleted */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(Config, EditAnywhere, Category = "Default")
 	bool bAutomaticallyCreatePlaceholders = true;
+
+	/** 
+	 * Directory Placeholder assets will not be automatically created in new folders under any of the paths in this list.
+	 * Use content browser paths, such as "/Game/MyFolder/" or "/MyPlugin/MyFolder/".
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Default")
+	TArray<FString> ExcludePaths;
 };
