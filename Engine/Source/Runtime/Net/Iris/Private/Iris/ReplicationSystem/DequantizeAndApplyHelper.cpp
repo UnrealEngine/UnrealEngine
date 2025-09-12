@@ -256,7 +256,7 @@ void FDequantizeAndApplyHelper::CallLegacyPostApplyFunctions(FContext* Context, 
 	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object) { Object->PostNetReceive(); });
 
 	// CallRepNotifies
-	if (NetSerializationContext.GetInternalContext()->ReplicationSystem->AllowExecuteRepNotify())
+	if (NetSerializationContext.GetInternalContext()->bAllowExecuteRepNotify)
 	{
 		if (Context->bNeedsLegacyCallbacks)
 		{

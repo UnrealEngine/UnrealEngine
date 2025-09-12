@@ -420,6 +420,8 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsFixture, InitPropertyIsNotUpdatedW
 
 	// Copy data from test object to buffer
 	FNetSerializationContext NetContext;
+	FInternalNetSerializationContext InternalContext;
+	NetContext.SetInternalContext(&InternalContext);
 	NetContext.SetIsInitState(false);
 	FReplicationInstanceOperations::Quantize(NetContext, AlignedBuffer, GetChangeMaskWriter(Protocol->ChangeMaskBitCount), ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle), Protocol);
 

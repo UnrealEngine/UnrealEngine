@@ -15,7 +15,8 @@ FInternalNetSerializationContext::FInternalNetSerializationContext(UReplicationS
 , bDowngradeAutonomousProxyRole(0)
 , bInlineObjectReferenceExports(0)
 , bSerializeObjectReferencesAsRemoteIds(InReplicationSystem->IsUsingRemoteObjectReferences() ? 1 : 0)
-, bAlwaysSwapRolesOnReplication(0)
+, bAlwaysSwapRolesOnReplication(InReplicationSystem->AlwaysSwapRolesOnReplication() ? 1 : 0)
+, bAllowExecuteRepNotify(ReplicationSystem->AllowExecuteRepNotify() ? 1 : 0)
 {
 }
 
@@ -36,8 +37,7 @@ void* FInternalNetSerializationContext::Realloc(void* PrevAddress, SIZE_T NewSiz
 
 void FInternalNetSerializationContext::Init(const FInitParameters& InitParams)
 {
-	ReplicationSystem = InitParams.ReplicationSystem;
-	ObjectReferenceCache = &InitParams.ReplicationSystem->GetReplicationSystemInternal()->GetObjectReferenceCache();
+	*this = FInternalNetSerializationContext(InitParams.ReplicationSystem);
 	PackageMap = InitParams.PackageMap;
 	ResolveContext = InitParams.ObjectResolveContext;
 }

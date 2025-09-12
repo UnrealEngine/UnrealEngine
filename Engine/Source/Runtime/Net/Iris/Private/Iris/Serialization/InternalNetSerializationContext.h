@@ -58,6 +58,9 @@ public:
 
 	// If true, swap local and remote roles when replicating.
 	uint32 bAlwaysSwapRolesOnReplication : 1;
+
+	// If true, allow calling rep notifies
+	uint32 bAllowExecuteRepNotify : 1;
 };
 
 inline FInternalNetSerializationContext::FInternalNetSerializationContext()
@@ -67,6 +70,8 @@ inline FInternalNetSerializationContext::FInternalNetSerializationContext()
 , bDowngradeAutonomousProxyRole(0)
 , bInlineObjectReferenceExports(0)
 , bSerializeObjectReferencesAsRemoteIds(0)
+, bAlwaysSwapRolesOnReplication(0)
+, bAllowExecuteRepNotify(1)
 {}
 
 // Scope used when we actually want to export references.
