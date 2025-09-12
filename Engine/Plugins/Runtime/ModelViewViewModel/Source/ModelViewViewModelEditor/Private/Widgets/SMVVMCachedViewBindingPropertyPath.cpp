@@ -40,8 +40,8 @@ void SCachedViewBindingPropertyPath::Tick(const FGeometry& AllottedGeometry, con
 	FMVVMBlueprintPropertyPath NewPropertyPath = OnGetPropertyPath.Execute();
 	if (NewPropertyPath != CachedPropertyPath)
 	{
+		CachedPropertyPath = NewPropertyPath;
 		PropertyPathWidget->SetPropertyPath(NewPropertyPath);
-		CachedPropertyPath = MoveTemp(NewPropertyPath);
 	}
 }
 
