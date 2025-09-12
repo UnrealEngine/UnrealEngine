@@ -2,12 +2,20 @@
 
 #include "TraceServices/Model/TimingProfiler.h"
 
-#include "TraceServices/Model/Frames.h"
-#include "Model/TimingProfilerPrivate.h"
+#include "Templates/TypeHash.h"
+
+// TraceServices
 #include "AnalysisServicePrivate.h"
 #include "Common/StringStore.h"
 #include "Common/TimelineStatistics.h"
-#include "Templates/TypeHash.h"
+#include "Common/Utils.h"
+#include "Model/TimingProfilerPrivate.h"
+#include "TraceServices/Model/Frames.h"
+
+#define TIMING_PROFILER_DETECT_TIMER_CHANGES 0
+#define TIMING_PROFILER_LOG_INVALID_METADATA_1 //{ UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler][1] MetadataTimerId=%u >= 0"), MetadataTimerId); UE_DEBUG_BREAK(); }
+#define TIMING_PROFILER_LOG_INVALID_METADATA_2 //{ UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler][2] MetadataTimerId=%u >= Num=%u"), MetadataTimerId, uint32(Metadatas.Num())); UE_DEBUG_BREAK(); }
+#define TIMING_PROFILER_LOG_INVALID_METADATA_SPEC //{ UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler][3] MetadataSpecId=%u >= Num=%u"), MetadataSpecId, uint32(MetadataSpecs.Num())); UE_DEBUG_BREAK(); }
 
 namespace TraceServices
 {
@@ -152,7 +160,16 @@ void FTimingProfilerProvider::SetTimerName(uint32 TimerId, FStringView Name)
 	if (ensure(TimerId < uint32(Timers.Num())))
 	{
 		FTimingProfilerTimer& Timer = Timers[TimerId];
-		Timer.Name = Session.StoreString(Name);
+
+		const TCHAR* NewName = Session.StoreString(Name);
+#if TIMING_PROFILER_DETECT_TIMER_CHANGES
+		if (!ensure(Timer.Name == nullptr || Timer.Name == NewName || Timer.Name[0] == TEXT('<')))
+		{
+			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Name changed for timer %u: from \"%s\" to \"%s\" !!!"),
+				TimerId, Timer.Name, NewName);
+		}
+#endif
+		Timer.Name = NewName;
 	}
 }
 
@@ -163,8 +180,27 @@ void FTimingProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringVie
 	if (ensure(TimerId < uint32(Timers.Num())))
 	{
 		FTimingProfilerTimer& Timer = Timers[TimerId];
-		Timer.Name = Session.StoreString(Name);
-		Timer.File = File ? Session.StoreString(File) : nullptr;
+
+		const TCHAR* NewName = Session.StoreString(Name);
+#if TIMING_PROFILER_DETECT_TIMER_CHANGES
+		if (!ensure(Timer.Name == nullptr || Timer.Name == NewName || Timer.Name[0] == TEXT('<')))
+		{
+			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Name changed for timer %u: from \"%s\" to \"%s\" !!!"),
+				TimerId, Timer.Name, NewName);
+		}
+#endif
+		Timer.Name = NewName;
+
+		const TCHAR* NewFile = File ? Session.StoreString(File) : nullptr;
+#if TIMING_PROFILER_DETECT_TIMER_CHANGES
+		if (!ensure(Timer.File == nullptr || Timer.File == NewFile))
+		{
+			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Location changed for timer %u (%s): from \"%s\" (%u) to \"%s\" (%u) !!!"),
+				TimerId, Timer.Name, Timer.File, Timer.Line, NewFile, Line);
+		}
+#endif
+		Timer.File = NewFile;
+
 		Timer.Line = Line;
 	}
 }
@@ -176,7 +212,17 @@ void FTimingProfilerProvider::SetTimerLocation(uint32 TimerId, const TCHAR* File
 	if (ensure(TimerId < uint32(Timers.Num())))
 	{
 		FTimingProfilerTimer& Timer = Timers[TimerId];
-		Timer.File = File ? Session.StoreString(File) : nullptr;
+
+		const TCHAR* NewFile = File ? Session.StoreString(File) : nullptr;
+#if TIMING_PROFILER_DETECT_TIMER_CHANGES
+		if (!ensure(Timer.File == nullptr || Timer.File == NewFile))
+		{
+			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Location changed for timer %u (%s): from \"%s\" (%u) to \"%s\" (%u) !!!"),
+				TimerId, Timer.Name, Timer.File, Timer.Line, NewFile, Line);
+		}
+#endif
+		Timer.File = NewFile;
+
 		Timer.Line = Line;
 	}
 }
@@ -188,6 +234,16 @@ void FTimingProfilerProvider::SetMetadataSpec(uint32 TimerId, uint32 MetadataSpe
 	if (ensure(TimerId < uint32(Timers.Num())))
 	{
 		FTimingProfilerTimer& Timer = Timers[TimerId];
+#if TIMING_PROFILER_DETECT_TIMER_CHANGES
+		if (!ensure(Timer.MetadataSpecId == FMetadataSpec::InvalidMetadataSpecId ||
+					Timer.MetadataSpecId == MetadataSpecId))
+		{
+			UE_LOG(LogTraceServices, Warning, TEXT("Metadata changed for timer %u (%s): from \"%s\" (%d fields) to \"%s\" (%d fields) !!!"),
+				TimerId, Timer.Name,
+				MetadataSpecs[Timer.MetadataSpecId].Format, MetadataSpecs[Timer.MetadataSpecId].FieldNames.Num(),
+				MetadataSpecs[MetadataSpecId].Format, MetadataSpecs[MetadataSpecId].FieldNames.Num());
+		}
+#endif
 		Timer.MetadataSpecId = MetadataSpecId;
 	}
 }
@@ -208,12 +264,14 @@ uint32 FTimingProfilerProvider::GetOriginalTimerIdFromMetadata(uint32 MetadataTi
 
 	if (int32(MetadataTimerId) >= 0)
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_1;
 		return MetadataTimerId;
 	}
 
 	MetadataTimerId = ~MetadataTimerId;
 	if (MetadataTimerId >= uint32(Metadatas.Num()))
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_2;
 		return 0;
 	}
 
@@ -227,12 +285,14 @@ TArrayView<const uint8> FTimingProfilerProvider::GetMetadata(uint32 MetadataTime
 
 	if (int32(MetadataTimerId) >= 0)
 	{
+		//TIMING_PROFILER_LOG_INVALID_METADATA_1; // expected in the normal use case
 		return TArrayView<const uint8>();
 	}
 
 	MetadataTimerId = ~MetadataTimerId;
 	if (MetadataTimerId >= uint32(Metadatas.Num()))
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_2;
 		return TArrayView<const uint8>();
 	}
 
@@ -246,12 +306,14 @@ void FTimingProfilerProvider::SetMetadata(uint32 MetadataTimerId, TArray<uint8>&
 
 	if (int32(MetadataTimerId) >= 0)
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_1;
 		return;
 	}
 
 	MetadataTimerId = ~MetadataTimerId;
 	if (MetadataTimerId >= uint32(Metadatas.Num()))
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_2;
 		return;
 	}
 
@@ -265,12 +327,14 @@ void FTimingProfilerProvider::SetMetadata(uint32 MetadataTimerId, TArray<uint8>&
 
 	if (int32(MetadataTimerId) >= 0)
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_1;
 		return;
 	}
 
 	MetadataTimerId = ~MetadataTimerId;
 	if (MetadataTimerId >= uint32(Metadatas.Num()))
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_2;
 		return;
 	}
 
@@ -285,12 +349,14 @@ TArrayView<uint8> FTimingProfilerProvider::GetEditableMetadata(uint32 MetadataTi
 
 	if (int32(MetadataTimerId) >= 0)
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_1;
 		return TArrayView<uint8>();
 	}
 
 	MetadataTimerId = ~MetadataTimerId;
 	if (MetadataTimerId >= uint32(Metadatas.Num()))
 	{
+		TIMING_PROFILER_LOG_INVALID_METADATA_2;
 		return TArrayView<uint8>();
 	}
 
@@ -302,8 +368,49 @@ uint32 FTimingProfilerProvider::AddMetadataSpec(FMetadataSpec&& Metadata)
 {
 	Session.WriteAccessCheck();
 
+	uint32 Hash = PointerHash(Metadata.Format);
+	for (const TCHAR* Field : Metadata.FieldNames)
+	{
+		Hash ^= PointerHash(Field);
+	}
+
+	TArray<uint32> FoundMetadataSpecIds;
+	MetadataSpecMap.MultiFind(Hash, FoundMetadataSpecIds);
+	if (FoundMetadataSpecIds.Num() > 0)
+	{
+		for (uint32 FoundMetadataSpecId : FoundMetadataSpecIds)
+		{
+			check(FoundMetadataSpecId < uint32(MetadataSpecs.Num()));
+			const FMetadataSpec& FoundMetadataSpec = MetadataSpecs[FoundMetadataSpecId];
+			if (Metadata.Format == FoundMetadataSpec.Format)
+				//|| FCString::Strcmp(Metadata.Format, FoundMetadataSpec.Format) == 0)
+			{
+				const int32 NumFields = Metadata.FieldNames.Num();
+				if (NumFields == FoundMetadataSpec.FieldNames.Num())
+				{
+					bool bSame = true;
+					for (int32 FieldIndex = 0; FieldIndex < NumFields; ++FieldIndex)
+					{
+						if (Metadata.FieldNames[FieldIndex] == FoundMetadataSpec.FieldNames[FieldIndex])
+							//|| FCString::Strcmp(Metadata.FieldNames[FieldIndex], FoundMetadataSpec.FieldNames[FieldIndex]) == 0)
+						{
+							continue;
+						}
+						bSame = false;
+						break;
+					}
+					if (bSame)
+					{
+						return FoundMetadataSpecId;
+					}
+				}
+			}
+		}
+	}
+
 	uint32 MetadataSpecId = MetadataSpecs.Num();
 	MetadataSpecs.Add(MoveTemp(Metadata));
+	MetadataSpecMap.Add(Hash, MetadataSpecId);
 
 	return MetadataSpecId;
 }
@@ -312,12 +419,13 @@ const FMetadataSpec* FTimingProfilerProvider::GetMetadataSpec(uint32 MetadataSpe
 {
 	Session.ReadAccessCheck();
 
-	if (MetadataSpecId < (uint32)MetadataSpecs.Num())
+	if (MetadataSpecId >= (uint32)MetadataSpecs.Num())
 	{
-		return &MetadataSpecs[MetadataSpecId];
+		TIMING_PROFILER_LOG_INVALID_METADATA_SPEC;
+		return nullptr;
 	}
 
-	return nullptr;
+	return &MetadataSpecs[MetadataSpecId];
 }
 
 IEditableTimeline<FTimingProfilerEvent>& FTimingProfilerProvider::GetCpuThreadEditableTimeline(uint32 ThreadId)
@@ -1248,3 +1356,8 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterflyInternal(TArra
 }
 
 } // namespace TraceServices
+
+#undef TIMING_PROFILER_LOG_INVALID_METADATA_SPEC
+#undef TIMING_PROFILER_LOG_INVALID_METADATA_2
+#undef TIMING_PROFILER_LOG_INVALID_METADATA_1
+#undef TIMING_PROFILER_DETECT_TIMER_CHANGES
