@@ -61,6 +61,14 @@ bool FTargetReceipt::Read(const FString& FileName, bool bExpandVariables)
 	{
 		return false;
 	}
+	if (!Object->TryGetStringField(TEXT("BuildSettingsVersion"), BuildSettingsVersion))
+	{
+		// This was added at 5.7; no-op on failure.
+	}
+	if (!Object->TryGetStringField(TEXT("TargetBuildEnvironment"), TargetBuildEnvironment))
+	{
+		// This was added at 5.7; no-op on failure.
+	}
 
 	// Read the configuration
 	FString ConfigurationString;
