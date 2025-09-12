@@ -54,6 +54,12 @@ namespace UE::MetaHuman::Private
 	static constexpr int32 ThumbnailPoolSize = 128;
 }
 
+FMetaHumanCharacterAssetViewStatus::FMetaHumanCharacterAssetViewStatus()
+	: Label(TEXT(""))
+	, SlotLabel(TEXT(""))
+{
+}
+
 FMetaHumanCharacterAssetViewItem::FMetaHumanCharacterAssetViewItem(const FAssetData& InAssetData,
 																   const FName& InSlotName,
 																   const FMetaHumanPaletteItemKey& InPaletteItemKey,
@@ -647,6 +653,9 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 	Label = InArgs._Label;
 	MaxHeight = InArgs._MaxHeight;
 
+	AssetViewToolPanel = InArgs._AssetViewToolPanel;
+	SlotToolPanel = InArgs._SlotToolPanel;
+
 	bAutoHeight = InArgs._AutoHeight;
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowDropping = InArgs._AllowDropping;
@@ -762,6 +771,56 @@ float SMetaHumanCharacterEditorAssetsView::GetScrollOffset() const
 	return TileView.IsValid() ? TileView->GetScrollOffset() : 0.f;
 }
 
+void SMetaHumanCharacterEditorAssetsView::SetScrollOffset(float InScrollOffset)
+{
+	if (TileView.IsValid())
+	{
+		TileView->SetScrollOffset(InScrollOffset);
+	}
+}
+
+bool SMetaHumanCharacterEditorAssetsView::IsExpanded() const
+{
+	bool bIsExpanded = false;
+	const TSharedPtr<SMetaHumanCharacterEditorToolPanel> ToolPanel = StaticCastSharedPtr<SMetaHumanCharacterEditorToolPanel>(AssetViewToolPanel.Pin());
+	if (ToolPanel.IsValid() && ToolPanel->GetType() == SMetaHumanCharacterEditorToolPanel::StaticWidgetClass().GetWidgetType())
+	{
+		bIsExpanded = ToolPanel->IsExpanded();
+	}
+
+	return bIsExpanded;
+}
+
+void SMetaHumanCharacterEditorAssetsView::SetExpanded(bool bExpand)
+{
+	const TSharedPtr<SMetaHumanCharacterEditorToolPanel> ToolPanel = StaticCastSharedPtr<SMetaHumanCharacterEditorToolPanel>(AssetViewToolPanel.Pin());
+	if (ToolPanel.IsValid() && ToolPanel->GetType() == SMetaHumanCharacterEditorToolPanel::StaticWidgetClass().GetWidgetType())
+	{
+		ToolPanel->SetExpanded(bExpand);
+	}
+}
+
+bool SMetaHumanCharacterEditorAssetsView::IsSlotExpanded() const
+{
+	bool bIsExpanded = false;
+	const TSharedPtr<SMetaHumanCharacterEditorToolPanel> ToolPanel = StaticCastSharedPtr<SMetaHumanCharacterEditorToolPanel>(SlotToolPanel.Pin());
+	if (ToolPanel.IsValid() && ToolPanel->GetType() == SMetaHumanCharacterEditorToolPanel::StaticWidgetClass().GetWidgetType())
+	{
+		bIsExpanded = ToolPanel->IsExpanded();
+	}
+
+	return bIsExpanded;
+}
+
+void SMetaHumanCharacterEditorAssetsView::SetSlotExpanded(bool bExpand)
+{
+	const TSharedPtr<SMetaHumanCharacterEditorToolPanel> ToolPanel = StaticCastSharedPtr<SMetaHumanCharacterEditorToolPanel>(SlotToolPanel.Pin());
+	if (ToolPanel.IsValid() && ToolPanel->GetType() == SMetaHumanCharacterEditorToolPanel::StaticWidgetClass().GetWidgetType())
+	{
+		ToolPanel->SetExpanded(bExpand);
+	}
+}
+
 void SMetaHumanCharacterEditorAssetsView::PopulateListItems(const FMetaHumanObserverChanges& InChanges)
 {
 	TArray<FMetaHumanCharacterAssetViewItem> Items;
@@ -789,18 +848,14 @@ void SMetaHumanCharacterEditorAssetsView::PopulateListItems(const FMetaHumanObse
 				return ItemPtr.IsValid() && ItemPtr->AssetData.GetSoftObjectPath() == AssetPath;
 			}) > 0;
 
-		if (IsAssetFiltered(Item.AssetData) && !bIsAlreadyContained)
+		if (!bIsAlreadyContained)
 		{
-			ListItems->Add(MakeShared<FMetaHumanCharacterAssetViewItem>(Item.AssetData, Item.SlotName, Item.PaletteItemKey, AssetThumbnailPool, Item.bIsValid));
+			const TSharedRef<FMetaHumanCharacterAssetViewItem> AssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(Item.AssetData, Item.SlotName, Item.PaletteItemKey, AssetThumbnailPool, Item.bIsValid);
+			if (IsAssetFiltered(AssetItem))
+			{
+				ListItems->Add(AssetItem);
+			}
 		}
-	}
-}
-
-void SMetaHumanCharacterEditorAssetsView::SetScrollOffset(float InScrollOffset)
-{
-	if (TileView.IsValid())
-	{
-		TileView->SetScrollOffset(InScrollOffset);
 	}
 }
 
@@ -977,20 +1032,25 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 	return FReply::Handled();
 }
 
-bool SMetaHumanCharacterEditorAssetsView::IsAssetFiltered(const FAssetData& InAssetData) const
+bool SMetaHumanCharacterEditorAssetsView::IsAssetFiltered(const TSharedPtr<FMetaHumanCharacterAssetViewItem>& InAssetItem) const
 {
 	bool bIsFiltered = true;
-	if (!SearchText.IsEmpty())
+
+	const FAssetData& AssetData = InAssetItem.IsValid() ? InAssetItem->AssetData : FAssetData();
+	if (!SearchText.IsEmpty() && AssetData.IsValid())
 	{
-		bIsFiltered &= InAssetData.AssetName.ToString().Contains(SearchText);
+		bIsFiltered &=
+		 AssetData.AssetName.ToString().ToLower().Contains(SearchText.ToLower()) ||
+		 (OnOverrideThumbnailNameDelegate.IsBound() && 
+		 OnOverrideThumbnailNameDelegate.Execute(InAssetItem).ToString().ToLower().Contains(SearchText.ToLower()));
 	}
 
-	if (!ExcludedObjects.IsEmpty())
+	if (!ExcludedObjects.IsEmpty() && AssetData.IsValid())
 	{
 		bIsFiltered &= !ExcludedObjects.ContainsByPredicate(
-			[InAssetData](const TWeakObjectPtr<UObject>& Object)
+			[AssetData](const TWeakObjectPtr<UObject>& Object)
 			{
-				return Object.IsValid() && FSoftObjectPath(Object.Get()) == InAssetData.GetSoftObjectPath();
+				return Object.IsValid() && FSoftObjectPath(Object.Get()) == AssetData.GetSoftObjectPath();
 			});
 	}
 
@@ -1266,6 +1326,118 @@ TSharedPtr<SMetaHumanCharacterEditorAssetsView> SMetaHumanCharacterEditorAssetVi
 	return nullptr;
 }
 
+FMetaHumanCharacterAssetViewsPanelStatus SMetaHumanCharacterEditorAssetViewsPanel::GetAssetViewsPanelStatus() const
+{
+	FMetaHumanCharacterAssetViewsPanelStatus Status;
+	Status.bShowFolders = bShowFolders;
+	if (SearchBox.IsValid())
+	{
+		Status.FilterText = SearchBox->GetText();
+	}
+	
+	return Status;
+}
+
+TArray<FMetaHumanCharacterAssetViewStatus> SMetaHumanCharacterEditorAssetViewsPanel::GetAssetViewsStatusArray() const
+{
+	TArray<FMetaHumanCharacterAssetViewStatus> StatusArray;
+	for (const TSharedPtr<SMetaHumanCharacterEditorAssetsView>& AssetView : AssetViews)
+	{
+		if (!AssetView.IsValid())
+		{
+			continue;
+		}
+
+		TArray<FSoftObjectPath> SelectedItemPaths;
+		TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> Items = AssetView->GetSelectedItems();
+		for (const TSharedPtr<FMetaHumanCharacterAssetViewItem>& Item : Items)
+		{
+			if (Item.IsValid())
+			{
+				SelectedItemPaths.AddUnique(Item->AssetData.ToSoftObjectPath());
+			}
+		}
+
+		FMetaHumanCharacterAssetViewStatus AssetViewStatus;
+		AssetViewStatus.Label = AssetView->GetLabel();
+		AssetViewStatus.SlotLabel = AssetView->GetSlotName().ToString();
+		AssetViewStatus.ScrollOffset = AssetView->GetScrollOffset();
+		AssetViewStatus.bIsExpanded = AssetView->IsExpanded();
+		AssetViewStatus.bIsSlotExpanded = AssetView->IsSlotExpanded();
+		AssetViewStatus.SelectedItemsPaths = SelectedItemPaths;
+
+		StatusArray.Add(AssetViewStatus);
+	}
+
+	return StatusArray;
+}
+
+void SMetaHumanCharacterEditorAssetViewsPanel::UpdateAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status)
+{
+	if (SearchBox.IsValid())
+	{
+		SearchBox->SetText(Status.FilterText);
+	}
+
+	if (bShowFolders != Status.bShowFolders)
+	{
+		ToggleShowFolders();
+	}
+}
+
+void SMetaHumanCharacterEditorAssetViewsPanel::UpdateAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray)
+{
+	if (StatusArray.IsEmpty())
+	{
+		return;
+	}
+
+	for (const FMetaHumanCharacterAssetViewStatus& Status : StatusArray)
+	{
+		const TSharedPtr<SMetaHumanCharacterEditorAssetsView>* AssetViewPtr =
+			Algo::FindByPredicate(AssetViews,
+			[Status](const TSharedPtr<SMetaHumanCharacterEditorAssetsView>& AssetView)
+			{
+					return AssetView.IsValid() && AssetView->GetLabel() == Status.Label;
+			});
+
+		const TSharedPtr<SMetaHumanCharacterEditorAssetsView> AssetView = AssetViewPtr ? (*AssetViewPtr) : nullptr;
+		if (!AssetView.IsValid())
+		{
+			continue;
+		}
+
+		AssetView->SetExpanded(Status.bIsExpanded);
+		AssetView->SetSlotExpanded(Status.bIsSlotExpanded);
+		AssetView->SetScrollOffset(Status.ScrollOffset);
+		
+		if (Status.SelectedItemsPaths.IsEmpty())
+		{
+			continue;
+		}
+
+		const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> Items = AssetView->GetItems();
+		for (const TSharedPtr<FMetaHumanCharacterAssetViewItem>& Item : Items)
+		{
+			if (!Item.IsValid())
+			{
+				continue;
+			}
+
+			const bool bSelectItem = Status.SelectedItemsPaths.ContainsByPredicate(
+				[Item](const FSoftObjectPath& SelectedItemPath)
+				{
+					return Item->AssetData.ToSoftObjectPath() == SelectedItemPath;
+				});
+
+			if (bSelectItem)
+			{
+				AssetView->SetItemSelection(Item, bSelectItem, ESelectInfo::Direct);
+			}
+		}
+	}
+}
+
 void SMetaHumanCharacterEditorAssetViewsPanel::RequestRefresh()
 {
 	if (!RefreshAssetViewsTimerHandle.IsValid())
@@ -1376,25 +1548,27 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 
 	if (bShowSingleFolder)
 	{
-		const bool bHasVirtualFolder = true;
+		const TSharedRef<SMetaHumanCharacterEditorToolPanel> AssetViewToolPanel =
+			SNew(SMetaHumanCharacterEditorToolPanel)
+			.HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Middle)
+			.Label(MultiFolderText)
+			.RoundedBorders(!bAllowSlots)
+			.Padding(8.f)
+			.HeaderContent()
+			[
+				GenerateSectionToolbar()
+			];
+
+		constexpr bool bHasVirtualFolder = true;
+		const TSharedRef<SWidget> AssetView = GenerateAssetView(Sections, SlotName, AssetViewToolPanel, AssetViewsSlotWidget, bHasVirtualFolder);
+		AssetViewToolPanel->SetContent(AssetView);
+
 		// Add a single asset view for all sections
 		AssetViewsBox->AddSlot()
 			.Padding(-6.f, -4.f)
 			.AutoHeight()
 			[
-				SNew(SMetaHumanCharacterEditorToolPanel)
-				.HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Middle)
-				.Label(MultiFolderText)
-				.RoundedBorders(!bAllowSlots)
-				.Padding(8.f)
-				.HeaderContent()
-				[
-					GenerateSectionToolbar()
-				]
-				.Content()
-				[
-					GenerateAssetView(Sections, SlotName, bHasVirtualFolder)
-				]
+				AssetViewToolPanel
 			];
 	}
 	else
@@ -1406,24 +1580,26 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 			const FString FolderName = Section.ContentDirectoryToMonitor.Path;
 			const FSlateBrush* FolderIcon = bHasVirtualFolder ? nullptr : FAppStyle::Get().GetBrush(TEXT("Icons.FolderClosed"));
 
+			const TSharedRef<SMetaHumanCharacterEditorToolPanel> AssetViewToolPanel =
+				SNew(SMetaHumanCharacterEditorToolPanel)
+				.HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Middle)
+				.IconBrush(FolderIcon)
+				.Label(FText::FromString(FolderName))
+				.RoundedBorders(!bAllowSlots)
+				.Padding(8.f)
+				.HeaderContent()
+				[
+					GenerateSectionToolbar()
+				];
+
+			const TSharedRef<SWidget> AssetView = GenerateAssetView({ Section }, SlotName, AssetViewToolPanel, AssetViewsSlotWidget, bHasVirtualFolder);
+			AssetViewToolPanel->SetContent(AssetView);
+
 			AssetViewsBox->AddSlot()
 				.Padding(-6.f, -4.f)
 				.AutoHeight()
 				[
-					SNew(SMetaHumanCharacterEditorToolPanel)
-					.HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Middle)
-					.IconBrush(FolderIcon)
-					.Label(FText::FromString(FolderName))
-					.RoundedBorders(!bAllowSlots)
-					.Padding(8.f)
-					.HeaderContent()
-					[
-						GenerateSectionToolbar()
-					]
-					.Content()
-					[
-						GenerateAssetView({ Section }, SlotName, bHasVirtualFolder)
-					]
+					AssetViewToolPanel
 				];
 		}
 	}
@@ -1431,7 +1607,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 	return AssetViewsSlotWidget.ToSharedRef();
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, const FName& SlotName, bool bHasVirtualFolder)
+TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, const FName& SlotName, const TSharedPtr<SWidget>& AssetViewToolPanel, const TSharedPtr<SWidget>& SlotToolPanel, bool bHasVirtualFolder)
 {
 	const FString Label = GenerateAssetViewNameLabel(Sections, SlotName, bHasVirtualFolder);
 
@@ -1444,6 +1620,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.ExcludedObjects(ExcludedObjects)
 		.SelectionMode(bAllowMultiSelection ? ESelectionMode::Multi : ESelectionMode::Single)
 		.AutoHeight(bAutoHeight)
+		.AssetViewToolPanel(AssetViewToolPanel)
+		.SlotToolPanel(SlotToolPanel)
 		.AllowDragging(bAllowDragging)
 		.AllowDropping(bHasVirtualFolder)
 		.HasVirtualFolder(bHasVirtualFolder)
@@ -1605,19 +1783,6 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorAssetViewsPane
 	return Sections;
 }
 
-TMap<FString, float> SMetaHumanCharacterEditorAssetViewsPanel::GetAssetViewLabelToScrollOffsetMap() const
-{
-	TMap<FString, float> LabelToScrollOffsetMap;
-	for (const TSharedPtr<SMetaHumanCharacterEditorAssetsView>& AssetView : AssetViews)
-	{
-		if (AssetView.IsValid())
-		{
-			LabelToScrollOffsetMap.FindOrAdd(AssetView->GetLabel(), AssetView->GetScrollOffset());
-		}
-	}
-	return LabelToScrollOffsetMap;
-}
-
 void SMetaHumanCharacterEditorAssetViewsPanel::OnSearchBoxTextChanged(const FText& InText)
 {
 	for (const TSharedPtr<SMetaHumanCharacterEditorAssetsView>& AssetView : AssetViews)
@@ -1681,58 +1846,32 @@ void SMetaHumanCharacterEditorAssetViewsPanel::ToggleShowFolders()
 {
 	bShowFolders = !bShowFolders;
 
-	RequestRefresh();
+	Refresh();
 }
 
 void SMetaHumanCharacterEditorAssetViewsPanel::Refresh()
 {
 	RefreshAssetViewsTimerHandle.Invalidate();
 
-	// Remember the last selection before refreshing the view
-	const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> LastSelectedItems = GetSelectedItems();
-	const TMap<FString, float> AssetViewLabelToScrollOffsetMap = GetAssetViewLabelToScrollOffsetMap();
+	// Remember the last selection and scroll offsets before refreshing the view
+	const FMetaHumanCharacterAssetViewsPanelStatus Status = GetAssetViewsPanelStatus();
+	const TArray<FMetaHumanCharacterAssetViewStatus> StatusArray = GetAssetViewsStatusArray();
+	
+	// Update the show folder status before regenerating the panel
+	bShowFolders = Status.bShowFolders;
 
+	// Regenerate the panel
 	MakeAssetViewsPanel();
 
-	// Update filters
-	const FText FilterText = SearchBox->GetText();
-	OnSearchBoxTextChanged(FilterText);
-
-	// Synch scroll bars and selection
-	for (const TSharedPtr<SMetaHumanCharacterEditorAssetsView>& AssetView : AssetViews)
+	// Update the text filter
+	if (SearchBox.IsValid())
 	{
-		if (!AssetView.IsValid())
-		{
-			continue;
-		}
-
-		const FString Label = AssetView->GetLabel();
-		if (AssetViewLabelToScrollOffsetMap.Contains(Label))
-		{
-			const float& ScrollOffset = AssetViewLabelToScrollOffsetMap.FindChecked(Label);
-			AssetView->SetScrollOffset(ScrollOffset);
-		}
-
-		const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> Items = AssetView->GetItems();
-		for (const TSharedPtr<FMetaHumanCharacterAssetViewItem>& Item : Items)
-		{
-			if (!Item.IsValid())
-			{
-				continue;
-			}
-
-			const bool bSelectItem = LastSelectedItems.ContainsByPredicate(
-				[Item](const TSharedPtr<FMetaHumanCharacterAssetViewItem>& SelectedItem)
-				{
-					return SelectedItem.IsValid() && SelectedItem->AssetData.ToSoftObjectPath() == Item->AssetData.ToSoftObjectPath();
-				});
-
-			if (bSelectItem)
-			{
-				AssetView->SetItemSelection(Item, bSelectItem, ESelectInfo::Direct);
-			}
-		}
+		SearchBox->SetText(Status.FilterText);
+		OnSearchBoxTextChanged(Status.FilterText);
 	}
+
+	// Update the asset views status
+	UpdateAssetViewsStatus(StatusArray);
 }
 
 #undef LOCTEXT_NAMESPACE

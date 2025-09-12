@@ -4,6 +4,9 @@
 
 #include "StatusBarSubsystem.h"
 #include "Toolkits/BaseToolkit.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorAssetViewsPanel.h"
+
+enum class EToolShutdownType : uint8;
 
 /**
  * The Mode toolkit is responsible for the panel on the side in the asset editor
@@ -43,7 +46,7 @@ private:
 	TSharedRef<SWidget> CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const;
 
 	/** Creates the view used to display the current active tool. */
-	TSharedRef<SWidget> CreateToolView(UInteractiveTool* Tool) const;
+	TSharedRef<SWidget> CreateToolView(UInteractiveTool* Tool);
 
 	/** Creates a details view used to display the current active tool. */
 	TSharedRef<IDetailsView> CreateToolDetailsView(UInteractiveTool* Tool) const;
@@ -63,11 +66,17 @@ private:
 	/** Updates the subtools toolbar according to the active tool. */
 	void UpdateSubToolsToolbar();
 
+	/** Updates the active tool view status according to the active tool. */
+	void UpdateActiveToolViewStatus();
+
 	/** Handles the activation of auto-activating tools. */
 	void HandleAutoActivatingTools();
 
 	/** Handles the recovery of the last tool activation. */
 	void HandleLastToolActivation(UInteractiveTool* Tool);
+
+	/** Handles the shutdown of a tool. */
+	void HandleToolShutdown();
 
 	/** Called when the active palette has been changed. */
 	void OnActivePaletteChanged();
@@ -94,12 +103,27 @@ private:
 	/** Contains the widget container for the Active Tool view */
 	TSharedPtr<SWidget> ActiveToolViewWidget;
 
+	/** Contains the Active Tool view */
+	TSharedPtr<SWidget> ActiveToolView;
+
 	/** The map used for remembering the last active tool of a mode */
 	TMap<FName, FName> ModeNameToLastActiveToolNameMap;
 
 	/** The map used for remembering the last active subtool of a tool */
 	TMap<FName, FName> ToolNameToLastActiveSubToolNameMap;
 
+	/** The map used for remembering the last scroll offset tool of a tool */
+	TMap<FName, float> ToolNameToLastScrollOffsetMap;
+
+	/** The map used for remembering the status of the asset views panels in the tool views */
+	TMap<FName, FMetaHumanCharacterAssetViewsPanelStatus> ToolViewNameToStatusMap;
+
+	/** The map used for remembering the status of the asset views in the tool views */
+	TMap<FName, TArray<FMetaHumanCharacterAssetViewStatus>> ToolViewNameToStatusArrayMap;
+
 	/** Custom warning */
 	FText CustomWarning;
+
+	/** True if the toolkit is displaying a tool view widget */
+	bool bHasToolView = false;
 };

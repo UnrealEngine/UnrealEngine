@@ -16,6 +16,8 @@
 
 void SMetaHumanCharacterEditorArrowButton::Construct(const FArguments& InArgs)
 {
+	bIsExpanded = InArgs._IsExpanded;
+
 	ChildSlot
 		[
 			SAssignNew(Button, SButton)
@@ -74,9 +76,16 @@ const FSlateBrush* SMetaHumanCharacterEditorArrowButton::GetArrowButtonImage() c
 	}
 }
 
+SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorToolPanel)
+void SMetaHumanCharacterEditorToolPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& InAttributeInitializer)
+{
+}
+
 void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 {
+	LabelAttribute = InArgs._Label;
 	bRoundedBorders = InArgs._RoundedBorders;
+
 	HierarchyLevel = InArgs._HierarchyLevel;
 	IconBrushAttribute = InArgs._IconBrush;
 
@@ -169,6 +178,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 									.AutoWidth()
 									[
 										SAssignNew(ArrowButton, SMetaHumanCharacterEditorArrowButton)
+										.IsExpanded(InArgs._IsExpanded)
 									]
 
 									+ SHorizontalBox::Slot()
@@ -189,7 +199,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 									[
 										SNew(STextBlock)
 										.Clipping(EWidgetClipping::ClipToBoundsAlways)
-										.Text(InArgs._Label)
+										.Text(LabelAttribute)
 										.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
 										.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
 									]
@@ -212,7 +222,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 				.Padding(0.f, 2.f, 0.f, 0.f)
 				.AutoHeight()
 				[
-					SNew(SBox)
+					SAssignNew(ContentBox, SBox)
 					.Visibility(this, &SMetaHumanCharacterEditorToolPanel::GetContentSlotVisibility)
 					[
 						InArgs._Content.Widget
@@ -220,6 +230,32 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 				]
 			]
 		];
+}
+
+bool SMetaHumanCharacterEditorToolPanel::IsExpanded() const
+{
+	return ArrowButton.IsValid() && ArrowButton->IsExpanded();
+}
+
+void SMetaHumanCharacterEditorToolPanel::SetExpanded(bool bExpand)
+{
+	if(ArrowButton.IsValid())
+	{
+		ArrowButton->SetExpanded(bExpand);
+	}
+}
+
+FText SMetaHumanCharacterEditorToolPanel::GetLabel() const
+{
+	return LabelAttribute.IsSet() ? LabelAttribute.Get() : FText::GetEmpty();
+}
+
+void SMetaHumanCharacterEditorToolPanel::SetContent(const TSharedRef<SWidget>& InContent)
+{
+	if (ContentBox.IsValid())
+	{
+		ContentBox->SetContent(InContent);
+	}
 }
 
 const FSlateBrush* SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush() const
@@ -232,7 +268,7 @@ const FSlateBrush* SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush() con
 
 EVisibility SMetaHumanCharacterEditorToolPanel::GetContentSlotVisibility() const
 {
-	return ArrowButton.IsValid() && ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
+	return IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE
