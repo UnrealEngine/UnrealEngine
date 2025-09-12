@@ -17,7 +17,7 @@
 
 class AActor;
 class ALight;
-class USceneCaptureComponent2D;
+class UCompositeSceneCapture2DComponent;
 
 /**
 * Layer for catching shadows from a single light.
@@ -94,13 +94,13 @@ public:
 
 private:
 	/** Find or create scene depth capture component, correctly configured. */
-	USceneCaptureComponent2D* FindOrCreateSceneDepthCapture(ACompositeActor& InOuter) const;
+	UCompositeSceneCapture2DComponent* FindOrCreateSceneDepthCapture(ACompositeActor& InOuter) const;
 
 	/** Find or create shadow map capture component, correctly configured. */
-	USceneCaptureComponent2D* FindOrCreateShadowMapCapture(ACompositeActor& InOuter) const;
+	UCompositeSceneCapture2DComponent* FindOrCreateShadowMapCapture(ACompositeActor& InOuter) const;
 
 	/** Convenience function to calculate shadow matrices. */
-	void GetShadowMatrices(USceneCaptureComponent2D& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const;
+	void GetShadowMatrices(UCompositeSceneCapture2DComponent& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const;
 
 private:
 	/**
@@ -111,10 +111,10 @@ private:
 	TArray<TSoftObjectPtr<AActor>> ShadowCastingActors;
 
 	/** Cached pointer to the composite-managed shadow map scene capture. */
-	mutable TWeakObjectPtr<USceneCaptureComponent2D> CachedShadowMapCapture;
+	mutable TWeakObjectPtr<UCompositeSceneCapture2DComponent> CachedShadowMapCapture;
 
 	/** Cached pointer to the scene depth capture. */
-	mutable TWeakObjectPtr<USceneCaptureComponent2D> CachedSceneDepthCapture;
+	mutable TWeakObjectPtr<UCompositeSceneCapture2DComponent> CachedSceneDepthCapture;
 };
 
 #undef UE_API
