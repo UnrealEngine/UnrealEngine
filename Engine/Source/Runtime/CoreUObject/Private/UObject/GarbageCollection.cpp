@@ -1924,7 +1924,7 @@ private:
 struct FSparseStructArray
 {
 	FSchemaView Schema{NoInit};
-	FScriptSparseArray* Array;
+	FScriptSet* Array;
 	int32 Num;
 	uint32 Stride;
 };
@@ -1959,7 +1959,7 @@ class FStructBatcher : public FBatcherBase
 public:
 	explicit FStructBatcher(FWorkerContext& Context) : ValidatedStructArrays(Context) {}
 
-	FORCEINLINE_DEBUGGABLE void PushSparseStructArray(FSchemaView Schema, FScriptSparseArray& Array)
+	FORCEINLINE_DEBUGGABLE void PushSparseStructArray(FSchemaView Schema, FScriptSet& Array)
 	{
 		CheckValid(Schema);
 
@@ -2010,8 +2010,11 @@ private:
 		{
 			if (Entry.Num)
 			{
-				FScriptSparseArray& Array = *Entry.Array;
-				FStructArray Slice = { Entry.Schema, Private::GetSparseData(Array), Entry.Num, Entry.Stride };
+				FScriptSet& Array = *Entry.Array;
+				FStructArray Slice = { Entry.Schema, Private::GetSetData(Array), Entry.Num, Entry.Stride };
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+				ValidatedStructArrays.Push(Slice);
+#else
 				if (Array.IsCompact())
 				{
 					ValidatedStructArrays.Push(Slice);
@@ -2021,7 +2024,7 @@ private:
 					Slice.Num = 0;
 					for (uint32 Idx = 0, NumIndices = Array.GetMaxIndex(); Idx < NumIndices; ++Idx)
 					{
-						if (Array.IsAllocated(Idx))
+						if (Array.IsValidIndex(Idx))
 						{
 							++Slice.Num;
 						}
@@ -2043,6 +2046,7 @@ private:
 						ValidatedStructArrays.Push(Slice);
 					}
 				}
+#endif
 			}
 		}
 
@@ -3196,7 +3200,7 @@ struct TBatchDispatcher
 		StructBatcher.PushStructArray(Schema, Data, Num);
 	}
 
-	FORCEINLINE_DEBUGGABLE void QueueSparseStructArray(FSchemaView Schema, FScriptSparseArray& Array)
+	FORCEINLINE_DEBUGGABLE void QueueSparseStructArray(FSchemaView Schema, FScriptSet& Array)
 	{
 		StructBatcher.PushSparseStructArray(Schema, Array);
 	}
@@ -6723,7 +6727,7 @@ void FMapProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseO
 			}
 		}
 
-		Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC(), EMemberType::SparseStructArray, PairSchema.Build()));
+		Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC(), EMemberType::StructSet, PairSchema.Build()));
 	}
 }
 
@@ -6735,7 +6739,7 @@ void FSetProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseO
 		FSchemaBuilder ElementSchema(GetStride());
 		FPropertyStackScope PropertyScope(DebugPath, ElementProp);
 		ElementProp->EmitReferenceInfo(ElementSchema, 0, EncounteredStructProps, DebugPath);
-		Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC(), EMemberType::SparseStructArray, ElementSchema.Build()));
+		Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC(), EMemberType::StructSet, ElementSchema.Build()));
 	}
 }
 

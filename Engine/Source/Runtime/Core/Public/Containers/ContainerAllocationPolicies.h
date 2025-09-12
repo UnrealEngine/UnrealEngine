@@ -8,6 +8,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/AlignmentTemplates.h"
 #include "Templates/IsPolymorphic.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -133,12 +134,6 @@ struct FArraySlackTrackingHeader
 #endif
 static_assert(UE_CONTAINER_SLACK_GROWTH_FACTOR_DENOMINATOR > 0, "UE_CONTAINER_SLACK_GROWTH_FACTOR_DENOMINATOR must be greater than 0");
 static_assert(UE_CONTAINER_SLACK_GROWTH_FACTOR_DENOMINATOR > UE_CONTAINER_SLACK_GROWTH_FACTOR_NUMERATOR, "UE_CONTAINER_SLACK_GROWTH_FACTOR_DENOMINATOR must be greater than UE_CONTAINER_SLACK_GROWTH_FACTOR_NUMERATOR");
-
-
-class FDefaultBitArrayAllocator;
-
-template<int IndexSize> class TSizedDefaultAllocator;
-using FDefaultAllocator = TSizedDefaultAllocator<32>;
 
 template <typename SizeType>
 UE_FORCEINLINE_HINT SizeType DefaultCalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T BytesPerElement, bool bAllowQuantize, uint32 Alignment = DEFAULT_ALIGNMENT)
@@ -623,6 +618,7 @@ class TSizedHeapAllocator
 {
 public:
 	using SizeType = typename TBitsToSizeType<IndexSize>::Type;
+	using BaseMalloc = BaseMallocType;
 
 private:
 	using USizeType = std::make_unsigned_t<SizeType>;
@@ -831,6 +827,9 @@ public:
 	};
 };
 
+template <int IndexSize> class TSizedDefaultAllocator : public TSizedHeapAllocator<IndexSize> { public: typedef TSizedHeapAllocator<IndexSize> Typedef; };
+using FDefaultAllocator = TSizedDefaultAllocator<32>;
+
 // Define the ResizeAllocation functions with the regular allocator as exported to avoid bloat
 #if !IS_MERGEDMODULES && !defined(UE_HEADER_UNITS)
 extern template CORE_API FORCENOINLINE void TSizedHeapAllocator<32, FMemory>::ForAnyElementType::ResizeAllocation(SizeType CurrentNum, SizeType NewMax, SIZE_T NumBytesPerElement);
@@ -920,6 +919,9 @@ public:
 
 		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax,SIZE_T NumBytesPerElement)
 		{
+			// Make sure the number of live elements is still withing the allocation since we only memmove, not destruct
+			checkSlow(CurrentNum <= NewMax);
+
 			// Check if the new allocation will fit in the inline data area.
 			if(NewMax <= NumInlineElements)
 			{
@@ -1113,6 +1115,9 @@ public:
 
 		void ResizeAllocation(SizeType CurrentNum, SizeType NewMax,SIZE_T NumBytesPerElement)
 		{
+			// Make sure the number of live elements is still withing the allocation since we only memmove, not destruct
+			checkSlow(CurrentNum <= NewMax);
+
 			// Check if the new allocation will fit in the inline data area.
 			if(NewMax <= NumInlineElements)
 			{
@@ -1328,6 +1333,8 @@ public:
 #define NumBitsPerDWORD ((int32)32)
 #define NumBitsPerDWORDLogTwo ((int32)5)
 
+class FDefaultBitArrayAllocator;
+
 //
 // Sparse array allocation definitions
 //
@@ -1383,6 +1390,79 @@ public:
 	typedef TFixedAllocator<InlineBitArrayDWORDs> BitArrayAllocator;
 };
 
+//
+// Compact set allocation definitions - It operates entirely with uint8 because it includes its lookup table inline with the overall allocation
+//
+
+namespace UE::Core::Private::CompactSetAllocatorHelpers
+{
+	template <uint32 NumInlineElements, int32 ElementSize>
+	constexpr int32 CalculateRequiredBytes()
+	{
+		constexpr uint32 TypeSize = 1 + (NumInlineElements > 0xff) + (NumInlineElements > 0xffff) * 2;
+		constexpr uint32 HashSize = NumInlineElements < 8 ? 4 : FGenericPlatformMath::RoundUpToPowerOfTwo((NumInlineElements / 2) + 1);
+		return Align(NumInlineElements*ElementSize, 4) + 4 + (NumInlineElements + HashSize) * TypeSize;
+	}
+}
+
+/** Regular iterator */
+template<typename InElementAllocator = FDefaultAllocator>
+struct TCompactSetAllocator
+{
+	/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
+	template <typename ElementType>
+	struct AllocatorAlignment
+	{
+		static constexpr size_t Value = alignof(typename InElementAllocator::template ForElementType<uint8>);
+	};
+
+	template<int32 ElementSize>
+	using ElementAllocator = InElementAllocator;
+};
+
+template<typename InElementAllocator>
+struct TAllocatorTraits<TCompactSetAllocator<InElementAllocator>> : TAllocatorTraitsBase<TCompactSetAllocator<InElementAllocator>>
+{
+	enum
+	{
+		SupportsFreezeMemoryImage = TAllocatorTraits<InElementAllocator>::SupportsFreezeMemoryImage,
+	};
+};
+
+/** An inline allocator that allows sizing of the inline allocations for a set number of elements. */
+template<uint32 NumInlineElements, typename SecondaryAllocator = TCompactSetAllocator<>>
+struct TInlineCompactSetAllocator
+{
+	template<int32 ElementSize>
+	using ElementAllocator = TInlineAllocator<UE::Core::Private::CompactSetAllocatorHelpers::CalculateRequiredBytes<NumInlineElements, ElementSize>(),typename SecondaryAllocator::template ElementAllocator<ElementSize>>;
+
+	/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
+	template <typename ElementType>
+	struct AllocatorAlignment
+	{
+		static constexpr size_t ElementAlignof = alignof(ElementType);
+		static constexpr size_t AllocatorAlignof = alignof(typename ElementAllocator<sizeof(ElementType)>::template ForElementType<uint8>);
+		static constexpr size_t Value = FGenericPlatformMath::Max(ElementAlignof, AllocatorAlignof);
+	};
+};
+
+/** An inline allocator that doesn't have any secondary storage. */
+template <uint32 NumInlineElements>
+struct TFixedCompactSetAllocator
+{
+	template<int32 ElementSize>
+	using ElementAllocator = TFixedAllocator<UE::Core::Private::CompactSetAllocatorHelpers::CalculateRequiredBytes<NumInlineElements, ElementSize>()>;
+	
+	/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
+	template <typename ElementType>
+	struct AllocatorAlignment
+	{
+		static constexpr size_t ElementAlignof = alignof(ElementType);
+		static constexpr size_t AllocatorAlignof = alignof(typename ElementAllocator<sizeof(ElementType)>::template ForElementType<uint8>);
+		static constexpr size_t Value = FGenericPlatformMath::Max(ElementAlignof, AllocatorAlignof);
+	};
+};
+
 
 
 //
@@ -1403,7 +1483,7 @@ template<
 	uint32   BaseNumberOfHashBuckets              = DEFAULT_BASE_NUMBER_OF_HASH_BUCKETS,
 	uint32   MinNumberOfHashedElements            = DEFAULT_MIN_NUMBER_OF_HASHED_ELEMENTS
 	>
-class TSetAllocator
+class TSparseSetAllocator
 {
 public:
 
@@ -1418,8 +1498,8 @@ public:
 		return 1;
 	}
 
-	typedef InSparseArrayAllocator SparseArrayAllocator;
-	typedef InHashAllocator        HashAllocator;
+	using SparseArrayAllocator = InSparseArrayAllocator;
+	using HashAllocator = InHashAllocator;
 };
 
 template<
@@ -1429,8 +1509,8 @@ template<
 	uint32   BaseNumberOfHashBuckets,
 	uint32   MinNumberOfHashedElements
 >
-struct TAllocatorTraits<TSetAllocator<InSparseArrayAllocator, InHashAllocator, AverageNumberOfElementsPerHashBucket, BaseNumberOfHashBuckets, MinNumberOfHashedElements>> :
-	TAllocatorTraitsBase<TSetAllocator<InSparseArrayAllocator, InHashAllocator, AverageNumberOfElementsPerHashBucket, BaseNumberOfHashBuckets, MinNumberOfHashedElements>>
+struct TAllocatorTraits<TSparseSetAllocator<InSparseArrayAllocator, InHashAllocator, AverageNumberOfElementsPerHashBucket, BaseNumberOfHashBuckets, MinNumberOfHashedElements>> :
+	TAllocatorTraitsBase<TSparseSetAllocator<InSparseArrayAllocator, InHashAllocator, AverageNumberOfElementsPerHashBucket, BaseNumberOfHashBuckets, MinNumberOfHashedElements>>
 {
 	enum
 	{
@@ -1441,11 +1521,11 @@ struct TAllocatorTraits<TSetAllocator<InSparseArrayAllocator, InHashAllocator, A
 /** An inline set allocator that allows sizing of the inline allocations for a set number of elements. */
 template<
 	uint32   NumInlineElements,
-	typename SecondaryAllocator                   = TSetAllocator<TSparseArrayAllocator<FDefaultAllocator,FDefaultAllocator>,FDefaultAllocator>,
+	typename SecondaryAllocator                   = TSparseSetAllocator<TSparseArrayAllocator<FDefaultAllocator,FDefaultAllocator>,FDefaultAllocator>,
 	uint32   AverageNumberOfElementsPerHashBucket = DEFAULT_NUMBER_OF_ELEMENTS_PER_HASH_BUCKET,
 	uint32   MinNumberOfHashedElements            = DEFAULT_MIN_NUMBER_OF_HASHED_ELEMENTS
 	>
-class TInlineSetAllocator
+class TInlineSparseSetAllocator
 {
 private:
 
@@ -1472,8 +1552,8 @@ public:
 		return NumDesiredHashBuckets;
 	}
 
-	typedef TInlineSparseArrayAllocator<NumInlineElements,typename SecondaryAllocator::SparseArrayAllocator> SparseArrayAllocator;
-	typedef TInlineAllocator<NumInlineHashBuckets,typename SecondaryAllocator::HashAllocator>                HashAllocator;
+	using SparseArrayAllocator = TInlineSparseArrayAllocator<NumInlineElements,typename SecondaryAllocator::SparseArrayAllocator>;
+	using HashAllocator = TInlineAllocator<NumInlineHashBuckets,typename SecondaryAllocator::HashAllocator>;
 };
 
 /** An inline set allocator that doesn't have any secondary storage. */
@@ -1482,7 +1562,7 @@ template<
 	uint32 AverageNumberOfElementsPerHashBucket = DEFAULT_NUMBER_OF_ELEMENTS_PER_HASH_BUCKET,
 	uint32 MinNumberOfHashedElements            = DEFAULT_MIN_NUMBER_OF_HASHED_ELEMENTS
 	>
-class TFixedSetAllocator
+class TFixedSparseSetAllocator
 {
 private:
 
@@ -1509,8 +1589,8 @@ public:
 		return NumDesiredHashBuckets;
 	}
 
-	typedef TFixedSparseArrayAllocator<NumInlineElements> SparseArrayAllocator;
-	typedef TFixedAllocator<NumInlineHashBuckets>         HashAllocator;
+	using SparseArrayAllocator = TFixedSparseArrayAllocator<NumInlineElements>;
+	using HashAllocator = TFixedAllocator<NumInlineHashBuckets>;
 };
 
 
@@ -1521,16 +1601,38 @@ public:
  * 'forward' these TAllocatorTraits specializations below.
  */
 
-template <int IndexSize> class TSizedDefaultAllocator : public TSizedHeapAllocator<IndexSize> { public: typedef TSizedHeapAllocator<IndexSize> Typedef; };
-
-class FDefaultSetAllocator         : public TSetAllocator<>         { public: typedef TSetAllocator<>         Typedef; };
+class FDefaultSparseSetAllocator   : public TSparseSetAllocator<>   { public: typedef TSparseSetAllocator<>   Typedef; };
+class FDefaultCompactSetAllocator  : public TCompactSetAllocator<>  { public: typedef TCompactSetAllocator<>  Typedef; };
 class FDefaultBitArrayAllocator    : public TInlineAllocator<4>     { public: typedef TInlineAllocator<4>     Typedef; };
 class FDefaultSparseArrayAllocator : public TSparseArrayAllocator<> { public: typedef TSparseArrayAllocator<> Typedef; };
+
+#ifndef UE_USE_COMPACT_SET_AS_DEFAULT
+#define UE_USE_COMPACT_SET_AS_DEFAULT 0
+#endif
+
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+class FDefaultSetAllocator         : public TCompactSetAllocator<>  { public: typedef TCompactSetAllocator<>  Typedef; };
+template<typename InSparseArrayAllocator = TSparseArrayAllocator<>, typename InHashAllocator = TInlineAllocator<1,FDefaultAllocator>, uint32... N>
+class TSetAllocator        		   : public TCompactSetAllocator<InHashAllocator>  { public: typedef TCompactSetAllocator<InHashAllocator>  Typedef; };
+template <uint32 N, typename S = TCompactSetAllocator<>, uint32... NN>
+class TInlineSetAllocator          : public TInlineCompactSetAllocator<N, S>  { public: typedef TInlineCompactSetAllocator<N, S>  Typedef; };
+template <uint32 N, uint32... Y>
+class TFixedSetAllocator           : public TFixedCompactSetAllocator<N>  { public: typedef TFixedCompactSetAllocator<N>  Typedef; };
+#else
+class FDefaultSetAllocator         : public TSparseSetAllocator<>         { public: typedef TSparseSetAllocator<>         Typedef; };
+template<typename InSparseArrayAllocator = TSparseArrayAllocator<>, typename InHashAllocator = TInlineAllocator<1,FDefaultAllocator>, uint32... N>
+class TSetAllocator         	   : public TSparseSetAllocator<InSparseArrayAllocator, InHashAllocator, N...>  { public: typedef TSparseSetAllocator<InSparseArrayAllocator, InHashAllocator, N...>  Typedef; };
+template<uint32 N, typename S = TSparseSetAllocator<TSparseArrayAllocator<FDefaultAllocator,FDefaultAllocator>,FDefaultAllocator>, uint32... NN>
+class TInlineSetAllocator          : public TInlineSparseSetAllocator<N, S, NN...>  { public: typedef TInlineSparseSetAllocator<N, S, NN...>  Typedef; };
+template <uint32... N>
+class TFixedSetAllocator           : public TFixedSparseSetAllocator<N...>  { public: typedef TFixedSparseSetAllocator<N...>  Typedef; };
+#endif
 
 template <int IndexSize> struct TAllocatorTraits<TSizedDefaultAllocator<IndexSize>> : TAllocatorTraits<typename TSizedDefaultAllocator<IndexSize>::Typedef> {};
 
 template <> struct TAllocatorTraits<FDefaultAllocator>            : TAllocatorTraits<typename FDefaultAllocator           ::Typedef> {};
 template <> struct TAllocatorTraits<FDefaultSetAllocator>         : TAllocatorTraits<typename FDefaultSetAllocator        ::Typedef> {};
+template <> struct TAllocatorTraits<FDefaultSparseSetAllocator>   : TAllocatorTraits<typename FDefaultSparseSetAllocator  ::Typedef> {};
 template <> struct TAllocatorTraits<FDefaultBitArrayAllocator>    : TAllocatorTraits<typename FDefaultBitArrayAllocator   ::Typedef> {};
 template <> struct TAllocatorTraits<FDefaultSparseArrayAllocator> : TAllocatorTraits<typename FDefaultSparseArrayAllocator::Typedef> {};
 
