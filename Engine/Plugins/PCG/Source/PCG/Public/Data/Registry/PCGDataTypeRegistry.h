@@ -105,6 +105,9 @@ private:
 	void RegisterEntry(const FPCGDataTypeBaseId& BaseID);
 	
 	bool IsRegistered(const FPCGDataTypeBaseId& BaseID) const { return Mapping.Contains(BaseID); }
+
+	// To be called by the FPCGModule on PreExit as we have to make sure the structs FPCGDataTypeInfo are still alive.
+	void Shutdown();
 	
 	TMap<FPCGDataTypeBaseId, TInstancedStruct<FPCGDataTypeInfo>> Mapping;
 	TUniquePtr<PCGDataTypeHierarchy::FTree> HierarchyTree;

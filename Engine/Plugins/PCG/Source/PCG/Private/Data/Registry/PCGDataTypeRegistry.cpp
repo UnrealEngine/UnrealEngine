@@ -338,6 +338,19 @@ void FPCGDataTypeRegistry::RegisterEntry(const FPCGDataTypeBaseId& BaseID)
 	HierarchyTree->AddEntry(BaseID);
 }
 
+void FPCGDataTypeRegistry::Shutdown()
+{
+	Mapping.Empty();
+	HierarchyTree.Reset();
+
+#if WITH_EDITOR
+	CombinationPinColors.Empty();
+	SingleTypePinColors.Empty();
+	CombinationPinIcons.Empty();
+	SingleTypePinIcons.Empty();
+#endif // WITH_EDITOR
+}
+
 FPCGDataTypeRegistry::~FPCGDataTypeRegistry() = default;
 
 EPCGDataTypeCompatibilityResult FPCGDataTypeRegistry::IsCompatible(const FPCGDataTypeIdentifier& InType, const FPCGDataTypeIdentifier& OutType, FText* OptionalOutCompatibilityMessage) const

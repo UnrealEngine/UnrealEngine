@@ -129,6 +129,8 @@ void FPCGModule::PreExit()
 	AttributeAccessorFactory.UnregisterMethods<UPCGBasePointData>();
 	AttributeAccessorFactory.UnregisterDefaultMethods();
 
+	DataTypeRegistry.Shutdown();
+
 #if WITH_EDITOR
 	DeregisterNativeElementDeterminismTests();
 
