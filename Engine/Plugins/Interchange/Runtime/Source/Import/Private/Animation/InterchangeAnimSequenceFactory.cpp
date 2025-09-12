@@ -8,6 +8,7 @@
 #include "InterchangeAssetImportData.h"
 #include "InterchangeCommonAnimationPayload.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
+#include "InterchangeHelper.h"
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeMeshNode.h"
@@ -107,7 +108,7 @@ namespace UE::Interchange::Private
 		for (int32 CurveIndex = 0; CurveIndex < Curves.Num(); ++CurveIndex)
 		{
 			FRichCurve& Curve = Curves[CurveIndex];
-			FName Name = *CurveNames[CurveIndex];
+			FName Name(UE::Interchange::ReplaceNoneWithNull(CurveNames[CurveIndex]));
 
 			if (bDoNotImportCurveWithZero)
 			{
