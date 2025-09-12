@@ -675,7 +675,7 @@ UToolMenu* SEditorPerformanceReportDialog::RegisterSettingsMenu()
 
 					if (EditorPerformanceSettings)
 					{
-						EditorPerformanceSettings->bEnableSnapshots = !EditorPerformanceSettings->bEnableNotifications;
+						EditorPerformanceSettings->bEnableNotifications = !EditorPerformanceSettings->bEnableNotifications;
 						EditorPerformanceSettings->PostEditChange();
 						EditorPerformanceSettings->SaveConfig();
 
