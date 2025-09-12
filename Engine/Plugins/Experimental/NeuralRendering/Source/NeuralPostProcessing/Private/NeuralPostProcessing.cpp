@@ -157,7 +157,11 @@ public:
 			return;
 		}
 
-		UNeuralPostProcessModelInstance* ModelInstance = NewObject<UNeuralPostProcessModelInstance>();
+		UNeuralPostProcessModelInstance* ModelInstance = nullptr;
+		{
+			FGCScopeGuard GCScopeGuard;
+			ModelInstance = NewObject<UNeuralPostProcessModelInstance>();
+		}
 		ModelInstance->Update(RawNNEModelData, RuntimeName);
 
 		FNeuralPostProcessModelInstanceManager::Get()->SetModelInstance(AllocationId, ModelInstance->IsValid()? ModelInstance : nullptr);
