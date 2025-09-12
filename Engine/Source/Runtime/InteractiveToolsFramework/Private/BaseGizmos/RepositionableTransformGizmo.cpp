@@ -53,6 +53,11 @@ UInteractiveGizmo* URepositionableTransformGizmoBuilder::BuildGizmo(const FToolB
 
 void URepositionableTransformGizmo::SetActiveTarget(UTransformProxy* Target, IToolContextTransactionProvider* TransactionProvider)
 {
+	if (!ensure(IsValid(GizmoActor)))
+	{
+		return;
+	}
+
 	// We're going to add on to the original transform gizmo, adding extra gizmos centered around
 	// existing gizmo components. These will respond to middle clicks and take "set pivot" code
 	// paths in their transform source and state target.

@@ -439,7 +439,7 @@ public:
 	/**
 	 * @return the internal GizmoActor used by the Gizmo
 	 */
-	ACombinedTransformGizmoActor* GetGizmoActor() const { return GizmoActor; }
+	ACombinedTransformGizmoActor* GetGizmoActor() const { return GizmoActor.Get(); }
 
 	/**
 	 * @return current transform of Gizmo
@@ -493,7 +493,7 @@ public:
 	 */
 	virtual bool IsVisible()
 	{
-		return GizmoActor && !GizmoActor->IsHidden();
+		return IsValid(GizmoActor) && !GizmoActor->IsHidden();
 	}
 
 	/**
@@ -664,8 +664,14 @@ protected:
 	/** GizmoActors will be spawned in this World */
 	UWorld* World;
 
-	/** Current active GizmoActor that was spawned by this Gizmo. Will be destroyed when Gizmo is. */
-	ACombinedTransformGizmoActor* GizmoActor;
+	/** 
+	 * Current active GizmoActor that was spawned by this Gizmo. Will be destroyed when
+	 *  this gizmo is, and expected not to be destroyed otherwise. Still, needs to be
+	 *  validated in case things go wrong and the world is destroyed before calling Shutdown
+	 *  on the gizmo.
+	 */
+	UPROPERTY()
+	TObjectPtr<ACombinedTransformGizmoActor> GizmoActor;
 
 	//
 	// Axis Sources
