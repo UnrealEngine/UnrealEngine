@@ -177,5 +177,8 @@ UE5_RELEASE_VERSION(WorldPartitionAddStandaloneHLODSupport, 55)
 // Fixed the missing bounds for cloth assets that don't have them serialized
 UE5_RELEASE_VERSION(RecalculateClothAssetSerializedBounds, 56)
 
+// Composite plugin now uses its own derived scene capture components
+UE5_RELEASE_VERSION(CompositePluginDerivedSceneCaptures, 57)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION
