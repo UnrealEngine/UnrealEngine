@@ -637,19 +637,25 @@ void UFastGeoContainer::CollectAssetReferences()
 	Assets = FFastGeoGatherFastGeoContainerAssetRefsArchive(*this).GetUniqueAssets().Array();
 }
 
-void UFastGeoContainer::OnCreated()
+void UFastGeoContainer::OnCreated(bool bCollectReferences)
 {
+	const bool bIsGameWorld = GetWorld()->IsGameWorld();
+
 	// Initialize component clusters & components dynamic properties
-	InitializeDynamicProperties(GetLevel()->GetWorld()->IsGameWorld());
+	InitializeDynamicProperties(bIsGameWorld);
 
 #if WITH_EDITOR
 	// In editor, we need a UObject representation of the components for some operations
 	CreateEditorProxyObjects();
 #endif
 
-	// Collect references in order to avoid garbage collection of objects that may now be unreferenced
-	// The fast geo container will hold onto those objects if necessary.
-	CollectAssetReferences();
+	// Always collect references outside of game worlds.
+	if (bCollectReferences || !bIsGameWorld)
+	{
+		// Collect references in order to avoid garbage collection of objects that may now be unreferenced
+		// The fast geo container will hold onto those objects if necessary.
+		CollectAssetReferences();
+	}
 }
 
 void UFastGeoContainer::Serialize(FArchive& Ar)
