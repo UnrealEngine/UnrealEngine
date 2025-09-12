@@ -2178,41 +2178,13 @@ public:
         }
     }
 
-    void AnalyzeNonPersistableCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
-    {
-        if (SemanticTypeUtils::IsPurchasableType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
-        {
-            EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
-            if (!SemanticTypeUtils::IsPurchasableType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
-            {
-                AppendGlitch(
-                    *Class.GetAstNode(),
-                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                    "The published definition is a concrete purchasable subclass, but this definition is not a purchasable subclass. Removal of a concrete purchasable subclass is not backwards compatible.");
-            }
-            if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
-            {
-                AppendGlitch(
-                    *Class.GetAstNode(),
-                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                    "The published definition is a concrete purchasable subclass, but this definition is not concrete. Removing `concrete` from a purchasable subclass is not backwards compatible.");
-            }
-        }
-    }
-
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
-        EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
-
-        if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint && !CompatConstraintClass.IsPersistable())
-        {
-            AnalyzeNonPersistableCompatConstraints(Class, CompatConstraintClass);
-            return;
-        }
-
         AnalyzeCompatConstraintScope(CompatConstraintClass);
         AnalyzeCompatConstraintsForNewFields(Class, CompatConstraintClass, Class.IsPersistable(), Class.IsStruct());
+
+        EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
 
         // Changing a final class with no inheritance to a struct is allowed, but no other struct<->class changes.
         if (Class.IsStruct() && !CompatConstraintClass.IsStruct())
@@ -3229,30 +3201,18 @@ public:
             {
                 switch (Definition.GetKind())
                 {
-                case CDefinition::EKind::Class:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CClassDefinition>(), CompatConstraintDefinition->AsChecked<CClassDefinition>(), VisitStamp);
-                    break;
-                case CDefinition::EKind::Enumeration:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CEnumeration>(), CompatConstraintDefinition->AsChecked<CEnumeration>(), VisitStamp);
-                    break;
-                case CDefinition::EKind::Interface:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CInterface>(), CompatConstraintDefinition->AsChecked<CInterface>(), VisitStamp);
-                    break;
-                case CDefinition::EKind::Module:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CModule>(), CompatConstraintDefinition->AsChecked<CModule>(), VisitStamp);
-                    break;
-                case CDefinition::EKind::Function:
-                    LinkFunctionCompatConstraints(Definition.AsChecked<CFunction>(), CompatConstraintDefinition->AsChecked<CFunction>(), VisitStamp);
-                    break;
+                case CDefinition::EKind::Class:       LinkScopeCompatConstraints   (Definition.AsChecked<CClassDefinition>(), CompatConstraintDefinition->AsChecked<CClassDefinition>(), VisitStamp); break;
+                case CDefinition::EKind::Enumeration: LinkScopeCompatConstraints   (Definition.AsChecked<CEnumeration    >(), CompatConstraintDefinition->AsChecked<CEnumeration    >(), VisitStamp); break;
+                case CDefinition::EKind::Interface:   LinkScopeCompatConstraints   (Definition.AsChecked<CInterface      >(), CompatConstraintDefinition->AsChecked<CInterface      >(), VisitStamp); break;
+                case CDefinition::EKind::Module:      LinkScopeCompatConstraints   (Definition.AsChecked<CModule         >(), CompatConstraintDefinition->AsChecked<CModule         >(), VisitStamp); break;
+                case CDefinition::EKind::Function:    LinkFunctionCompatConstraints(Definition.AsChecked<CFunction       >(), CompatConstraintDefinition->AsChecked<CFunction       >(), VisitStamp); break;
 
                 case CDefinition::EKind::Data:
                 case CDefinition::EKind::ModuleAlias:
                 case CDefinition::EKind::TypeAlias:
                 case CDefinition::EKind::TypeVariable:
-                case CDefinition::EKind::Enumerator:
-                    break;
-                default:
-                    ULANG_UNREACHABLE();
+                case CDefinition::EKind::Enumerator: break;
+                default: ULANG_UNREACHABLE();
                 };
             }
         }
@@ -4581,8 +4541,8 @@ private:
     }
 
     // Inheriting from an abstract base type that resides in different module is not allowed because changing the base-type can break
-    // the derived type out in the wild. However, we allow it in the case where both base and derived types are in epic_internal modules
-    // because we're taking responsibility for revision locking the two modules together; avoiding the problem.
+    //  the derived type out in the wild. However, we allow it in the case where both base and derived types are in epic_internal modules
+    //  because we're taking responsibility for revision locking the two modules together; avoiding the problem.
     void ValidateConcreteClassAbstractProperAncestors(const CClass& Class, const CAstNode& AstNode)
     {
         const CModule* ClassModule = Class.Definition()->_EnclosingScope.GetModule();
@@ -5312,11 +5272,6 @@ private:
 
                 bool bClassIsConcrete = Class->IsExplicitlyConcrete();
 
-                if (bClassIsConcrete && SemanticTypeUtils::IsPurchasableType(Class, _Context._Package->_UploadedAtFNVersion))
-                {
-                    Class->_Definition->MarkPersistenceCompatConstraint();
-                }
-
                 if (Class->IsAbstract())
                 {
                     if (bClassIsConcrete)
@@ -5395,7 +5350,10 @@ private:
 
                 if (bClassIsPersistable)
                 {
-                    Class->_Definition->MarkPersistenceCompatConstraint();
+                    if (const CModule* ParentModule = Class->GetModule())
+                    {
+                        ParentModule->MarkPersistenceCompatConstraint();
+                    }
                     ValidatePersistableClass(*Class, *DefinitionAst);
                     ValidatePersistableClassDataMemberTypes(*Class);
                 }
@@ -5603,7 +5561,10 @@ private:
 
                 if (bClassIsPersistable)
                 {
-                    Class->_Definition->MarkPersistenceCompatConstraint();
+                    if (const CModule* ParentModule = Class->GetModule())
+                    {
+                        ParentModule->MarkPersistenceCompatConstraint();
+                    }
                     if (Class->GetParentScope()->GetKind() == CScope::EKind::Function)
                     {
                         AppendGlitch(
@@ -6168,7 +6129,7 @@ private:
                 // permissible but it will need to qualify use of any overlapping conflict.
                 // `CScope::AddUsingInstance()` uses a similar test mechanism.
                 // [Note that `IsSubtype()` also matches for same type.]
-                if (_Context._Self && UsingType && IsSubtype(_Context._Self, UsingType))
+                if (_Context._Self && UsingType && SemanticTypeUtils::IsSubtype(_Context._Self, UsingType, _Context._Package->_UploadedAtFNVersion))
                 {
                     // The domain of the using type is entirely overlapped by the Self type and so cannot be differentiated
                     AppendGlitch(
@@ -15784,7 +15745,7 @@ private:
             return;
         }
 
-        if (Class && SemanticTypeUtils::IsLeaderboardType(Class, _Context._Package->_UploadedAtFNVersion) && !ExprArgs.bIsValidLeaderboard)
+        if (Class && SemanticTypeUtils::IsLeaderboardType(Class->GetNormalType()) && !ExprArgs.bIsValidLeaderboard)
         {
             AppendGlitch(InstantiationAst,
                 EDiagnostic::ErrSemantic_NonModuleLeaderboardInstantiation);
@@ -17470,11 +17431,12 @@ private:
     {
         if (const CClass* LeaderboardType = DataDefAst.GetResultType(*_Program)->GetNormalType().AsNullable<CClass>())
         {
-            if (SemanticTypeUtils::IsLeaderboardType(LeaderboardType, _Context._Package->_UploadedAtFNVersion))
+            if (SemanticTypeUtils::IsLeaderboardType(LeaderboardType->GetNormalType()))
             {
                 return LeaderboardType;
             }
         }
+
         return nullptr;
     }
 
