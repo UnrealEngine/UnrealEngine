@@ -201,11 +201,11 @@ void UNiagaraDataChannelHandler::OnComputeDispatchInterfaceDestroyed(FNiagaraGpu
 void UNiagaraDataChannelHandler::VerifyAccessContext(FNDCAccessContextInst& AccessContext)
 {
 #if !UE_BUILD_SHIPPING
-	if(const UNiagaraDataChannel* Channel = DataChannel.Get())
+	if (const UNiagaraDataChannel* Channel = DataChannel.Get())
 	{
 		const UScriptStruct* Expected = Channel->GetAccessContextType().Get();
 		const UScriptStruct* Actual = AccessContext.GetScriptStruct();
-		if(Actual->IsChildOf(Expected) == false)
+		if (Actual == nullptr || Actual->IsChildOf(Expected) == false)
 		{
 			UE_LOGFMT(LogNiagara, Warning, "Attempting to find Niagara Data Channel with incorrect access context type.\nData Channel: {DataChannel}\nExpected Type:{Expected}\nActual:{ActualType}", 
 				GetNameSafe(DataChannel->GetAsset()), GetNameSafe(Expected), GetNameSafe(Actual));
@@ -218,7 +218,7 @@ FNiagaraDataChannelDataPtr UNiagaraDataChannelHandler::FindData(FNiagaraDataChan
 {
 	UE_LOGFMT(LogNiagara, Error, 
 	"Using legacy SearchParams API when accessing Niagara Data Channel that does not support the legacy path.\nPlease update access code to use the newer Access Context based access path.\nData Channel: {DataChannel}",
-	DataChannel->GetAsset() ? DataChannel->GetAsset()->GetPathName() : TEXT(""));
+	DataChannel.IsValid() && DataChannel->GetAsset() ? DataChannel->GetAsset()->GetPathName() : TEXT(""));
 	return nullptr;
 }
 
