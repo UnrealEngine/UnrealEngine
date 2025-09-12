@@ -18,11 +18,18 @@
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "ScreenShotComparisonSettings.h"
 #include "ILauncherServicesModule.h"
-
+#include "RenderUtils.h"
 
 DEFINE_LOG_CATEGORY(LogScreenShotManager);
 
 #define LOCTEXT_NAMESPACE "ScreenShotManager"
+
+/* Return true of the Reference screenshot is compatible with the incoming one */
+static bool IsCompatible(const FAutomationScreenshotMetadata& Reference, const FAutomationScreenshotMetadata& Incoming)
+{
+	// If Substrate is disabled and the screenshot was approved with Substrate enabled, mark it as incompatible as it might contains result specific to Substrate.
+	return Substrate::IsSubstrateEnabled() ? true : !Reference.bIsSubstrate;
+}
 
 class FScreenshotComparisons
 {
@@ -242,7 +249,6 @@ TFuture<FImageComparisonResult> FScreenShotManager::CompareScreenshotAsync(const
 	return Async(EAsyncExecution::Thread, [this, IncomingPath, MetaData, Options] () { return CompareScreenshot(IncomingPath, MetaData, Options); });
 }
 
-
 /**
  * Takes an incoming file and returns a comparison based on comparing it to a reference image that exists in the project.
  * The comparison results (incoming image, approved image, comparison image, report metadata) will be placed in the provided
@@ -317,6 +323,13 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 					FAutomationScreenshotMetadata Metadata;
 					if ( FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Metadata, 0, 0) )
 					{
+						// If there is only one reference screenshot, use it.
+						const bool bCompatibleScreenShot = ApprovedDeviceShots.Num() == 1 || IsCompatible(Metadata, ExistingMetadata.GetValue());
+						if (!bCompatibleScreenShot)
+						{
+							continue;
+						}
+
 						int32 Comparison = Metadata.Compare(ExistingMetadata.GetValue());
 						if ( Comparison > MatchScore )
 						{

@@ -25,6 +25,7 @@
 #include "IRenderCaptureProvider.h"
 #include "Modules/ModuleManager.h"
 #include "Algo/Accumulate.h"
+#include "RenderUtils.h"
 
 #if WITH_AUTOMATION_TESTS
 
@@ -488,6 +489,7 @@ namespace AutomationCommon
 		Data.Rhi = FHardwareInfo::GetHardwareInfo(NAME_RHI);
 		GetFeatureLevelName(GMaxRHIFeatureLevel, Data.FeatureLevel);
 		Data.bIsStereo = GEngine->StereoRenderingDevice.IsValid() ? GEngine->StereoRenderingDevice->IsStereoEnabled() : false;
+		Data.bIsSubstrate = Substrate::IsSubstrateEnabled();
 		Data.Vendor = RHIVendorIdToString();
 		Data.AdapterName = GRHIAdapterName;
 		Data.AdapterInternalDriverVersion = GRHIAdapterInternalDriverVersion;
