@@ -23,6 +23,7 @@
 #include "Components/StaticMeshComponent.h"
 
 #include "Customizations/PVFloatRampCustomization.h"
+#include "Customizations/PVOutputSettingsCustomizations.h"
 
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVFoliageMeshData.h"
@@ -34,6 +35,8 @@
 #include "Engine/StaticMeshActor.h"
 
 #include "GameFramework/Actor.h"
+
+#include "Helpers/PVExportHelper.h"
 
 #include "Modules/ModuleManager.h"
 
@@ -58,7 +61,7 @@ void FProceduralVegetationEditorModule::StartupModule()
 	DataVisRegistry.RegisterPCGDataVisualization(UPVData::StaticClass(), MakeUnique<const FPVDataVisualization>());
 
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-
+	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVExportParams::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVOutputSettingsCustomizations::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVFloatRampCustomization::MakeInstance));
 }
 
@@ -68,8 +71,14 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 	UnregisterPinColorAndIcons();
 	FPVEditorCommands::Unregister();
 
-	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyEditor.UnregisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName());
+	if (UObjectInitialized() && !IsEngineExitRequested())
+	{
+		if (FPropertyEditorModule* PropertyEditor = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVExportParams::StaticStruct()->GetFName());
+			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName());
+		}
+	}
 }
 
 void FProceduralVegetationEditorModule::RegisterMenus()

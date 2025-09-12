@@ -980,7 +980,7 @@ namespace PV::Export
 			PV::Export::Internal::ExportCollectionToStaticMesh(
 				ExportMesh,
 				Collection,
-				ExportParams.bCreateNaniteAssemblies,
+				ExportParams.bCreateNaniteFoliage,
 				ExportParams.NaniteShapePreservation
 			);
 
@@ -1026,7 +1026,7 @@ namespace PV::Export
 				ExportMesh,
 				Collection,
 				ExportParams.NaniteShapePreservation,
-				ExportParams.bCreateNaniteAssemblies
+				ExportParams.bCreateNaniteFoliage
 			);
 
 			MeshPackage->SetDirtyFlag(true);
