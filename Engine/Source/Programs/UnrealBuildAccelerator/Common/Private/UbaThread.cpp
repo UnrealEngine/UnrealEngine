@@ -119,7 +119,7 @@ namespace uba
 		UBA_ASSERT(err == 0); (void)err;
 		if (!description)
 			description = "UbaUnknown";
-		#if PLATFORM_MACOS
+		#if PLATFORM_MAC
 		pthread_setname_np(description);
 		#else
 		pthread_setname_np(pth, description);
