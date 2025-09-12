@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "Serialization/MemoryLayout.h"
 #include "Templates/MemoryOps.h"
-#include "Templates/Tuple.h"
 #include "Templates/UnrealTypeTraits.h"
 
 /**

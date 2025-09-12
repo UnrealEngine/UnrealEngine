@@ -26,7 +26,6 @@
 
 #include "CuttingOps/PlaneCutOp.h"
 
-#include "Containers/SparseSet.h"
 #include "Misc/MessageDialog.h"
 
 #include "ModelingToolTargetUtil.h"
@@ -468,7 +467,7 @@ void UExtractSplineTool::GatherSplineDataFromPolygroupSelection()
 	// Basic algorithim:
 	// Starting with an edge from the set, sequentially pull edges out of the set which connect to the last selected edge. 
 	// Once an ordered list of boundary edges is generated, generate a list of spline points from these polygroup edges which connect into a continous polyline.
-	auto ProcessSelectedEdges = [this](TSparseSet<int32>& ToProcessEdges)
+	auto ProcessSelectedEdges = [this](TSet<int32>& ToProcessEdges)
 	{
 		if (ToProcessEdges.IsEmpty())
 		{
@@ -581,9 +580,8 @@ void UExtractSplineTool::GatherSplineDataFromPolygroupSelection()
 		return;
 	}
 
-	// Use sparse set so we can remove multiple and compact once
-	TSparseSet<int32> MultipleCountedEdges;
-	TSparseSet<int32> ToProcessEdges;
+	TSet<int32> MultipleCountedEdges;
+	TSet<int32> ToProcessEdges;
 	if (!Selection.SelectedGroupIDs.IsEmpty())
 	{
 		// Use this to develop equivalence relations between groups.
@@ -640,12 +638,7 @@ void UExtractSplineTool::GatherSplineDataFromPolygroupSelection()
 	}
 	else
 	{
-		// Manual copy since SelectedEdgeIDs may be a different set type based on compile switches
-		ToProcessEdges.Empty(Selection.SelectedEdgeIDs.Num());
-		for (const int32 Id : Selection.SelectedEdgeIDs)
-		{
-			ToProcessEdges.Add(Id);
-		}
+		ToProcessEdges = Selection.SelectedEdgeIDs;		
 
 		ProcessSelectedEdges(ToProcessEdges);
 	}

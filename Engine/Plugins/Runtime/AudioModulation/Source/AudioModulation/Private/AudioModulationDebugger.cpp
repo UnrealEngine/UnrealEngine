@@ -565,7 +565,7 @@ namespace AudioModulation
 				// Bus mix is global if it only has one stage and its ID is the Control Bus's ID.
 				if (Proxy->Stages.Num() == 1)
 				{
-					uint32 BusId = Proxy->Stages.FindArbitraryElement()->Key;
+					uint32 BusId = Proxy->Stages.begin().Key();
 					DebugInfo.bIsGlobal = ModulationSystem->IsBusMixGlobal(BusId);
 				}
 			

@@ -625,7 +625,7 @@ private:
 
 bool FAssetViewItemCollection::RefreshLookup()
 {
-	uint32 HashSize = FDefaultSparseSetAllocator::GetNumberOfHashBuckets(Items.Num());
+	uint32 HashSize = TSetAllocator<>::GetNumberOfHashBuckets(Items.Num());
 	if (Lookup.GetHashSize() < HashSize)
 	{
 		Lookup.Clear(HashSize, Items.Max());
@@ -3481,7 +3481,7 @@ void FAssetViewItemCollection::RefreshItemsFromBackend(const FAssetViewContentSo
 	bItemsPendingRemove = false;
 
 	// Create or recyle FAssetViewItem for each FContentBrowserItemData. Build new hashtable concurrently at the same time
-	uint32 HashSize = FDefaultSparseSetAllocator::GetNumberOfHashBuckets(Items.Num());
+	uint32 HashSize = TSetAllocator<>::GetNumberOfHashBuckets(Items.Num());
 	std::atomic<bool> bAnyFolders(false);
 	std::atomic<bool> bAnyRecycled(false);
 	Lookup.Clear(HashSize, Items.Num());
