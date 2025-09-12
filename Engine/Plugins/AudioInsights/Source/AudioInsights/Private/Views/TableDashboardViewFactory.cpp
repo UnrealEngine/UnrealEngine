@@ -270,15 +270,23 @@ namespace UE::Audio::Insights
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
-					SAssignNew(SearchBoxWidget, SSearchBox)
-					.SelectAllTextWhenFocused(true)
-					.HintText(LOCTEXT("TableDashboardView_SearchBoxHintText", "Filter"))
-					.MinDesiredWidth(100)
-					.OnTextChanged(this, &FTraceTableDashboardViewFactory::SetSearchBoxFilterText)
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.MaxHeight(FSlateStyle::Get().GetSearchBoxMaxHeight())
+					.Padding(0.0f, 4.0f, 0.0f, 4.0f)
+					[
+						SAssignNew(SearchBoxWidget, SSearchBox)
+						.SelectAllTextWhenFocused(true)
+						.HintText(LOCTEXT("TableDashboardView_SearchBoxHintText", "Filter"))
+						.MinDesiredWidth(100)
+						.OnTextChanged(this, &FTraceTableDashboardViewFactory::SetSearchBoxFilterText)
+					]
 				]
 
 				// Optional : Active filters area
 				+ SHorizontalBox::Slot()
+				.AutoWidth()
 				[
 					CreateFilterBarWidget()
 				]
