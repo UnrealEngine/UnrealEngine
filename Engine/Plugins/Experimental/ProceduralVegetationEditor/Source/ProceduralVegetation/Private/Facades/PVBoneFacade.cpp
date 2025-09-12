@@ -223,7 +223,7 @@ namespace PV::Facades
 		for (int32 BranchIdx = 0; BranchIdx < NumBranches; ++BranchIdx)
 		{
 			TArray<int32> ParentIndices = BranchFacade.GetParentBranchIndices(BranchIdx);
-			int32 ParentIndex = ParentIndices.Num() > 0 ? ParentIndices.Last() : -1;
+			int32 ParentIndex = BranchFacade.GetParentIndex(BranchIdx);
 
 			if (BranchRootPScales.IsValidIndex(ParentIndex) && ParentIndex > 0 )
 			{
@@ -289,12 +289,11 @@ namespace PV::Facades
 			{
 				int32 BranchIndex = SortedBranchIndices[i];
 				int32 BranchNumber = BranchFacade.GetBranchNumber(BranchIndex);
-				UE_LOG(LogProceduralVegetation, Log, TEXT("Sorted i{%i} Branch Index{%i} Branch Number{%i}"), i, BranchIndex, BranchNumber);
-			
+				
 				auto BranchPoints = BranchFacade.GetPoints(BranchIndex);
 			
 				check(BranchPoints.IsValidIndex(0));
-				int32 ParentIndex = BranchFacade.GetParentBranchIndices(BranchIndex).Last();
+				int32 ParentIndex = BranchFacade.GetParentIndex(BranchIndex);
 				TArray<FBoneNode> ParentBoneNodes = GetParentBranchBones(Bones, ParentIndex);
 			
 				FString Message;
@@ -326,9 +325,9 @@ namespace PV::Facades
 					const float PScale = PointFacade.GetPointScale(PointIdx);
 				
 					FVector NextPosition = PointPosition;
-					if (BranchPoints.IsValidIndex(Idx + 1))
+					if (Idx + 1 < BranchPoints.Num())
 					{
-						NextPosition = FVector(BranchPoints[Idx + 1]);
+						NextPosition = FVector(Positions[BranchPoints[Idx + 1]]);
 					}
 				
 					float NjordPixelID = PointFacade.GetNjordPixelIndex(PointIdx);

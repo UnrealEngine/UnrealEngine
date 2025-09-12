@@ -41,10 +41,6 @@ private:
 	                              const TArray<int>& BranchPoints, const float LastPointScale, const int32 LastPointIndex, const float CarveRatio,
 	                              const int32 EndIndex, const float FirstPointTargetPScale);
 
-	static void UpdateBranchLinkedIndices(PV::Facades::FBranchFacade& BranchFacadeOut, PV::Facades::FFoliageFacade& FoliageFacadeOut,
-	                                      const TMap<int32, int32>& PointsOldIDsToNewIDs, const TArray<bool>& PointsRemoved,
-	                                      const TMap<int32, int32>& FoliageInstancesOldIDsToNewIDs, const TArray<bool>& FoliageInstancesRemoved);
-
 	static void RecomputeAttributes(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
 	                                const TMap<int32, int32>& BranchesNewIDsToOldIDs);
 

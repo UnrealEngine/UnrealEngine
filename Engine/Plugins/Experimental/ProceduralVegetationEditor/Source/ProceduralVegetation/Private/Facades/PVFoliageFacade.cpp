@@ -219,7 +219,7 @@ namespace PV::Facades
 	void FFoliageFacade::SetFoliageIdsArray(const int32 Index, const TArray<int32>& InputIds)
 	{
 		check(!IsConst());
-		if (IsValid() && Index >= 0)
+		if (IsValid() && FoliageIdsAttribute.IsValidIndex(Index))
 		{
 			FoliageIdsAttribute.Modify()[Index] = InputIds;
 		}

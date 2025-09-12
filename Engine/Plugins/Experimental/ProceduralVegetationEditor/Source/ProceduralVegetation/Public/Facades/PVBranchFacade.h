@@ -35,6 +35,10 @@ namespace PV::Facades
 
 		const TArray<int32>& GetParents(const int32 Index) const;
 
+		int32 GetParentIndex(const int32 BranchIndex) const;
+
+		int32 GetParentBranchNumber(const int32 BranchIndex) const;
+
 		void SetParents(const int32 Index, const TArray<int32>& InParents);
 
 		int32 GetBranchNumber(const int32 Index) const;
@@ -89,5 +93,7 @@ namespace PV::Facades
 		TManagedArrayAccessor<int32> BranchSimulationGroupIndex;
 		TManagedArrayAccessor<FString> TrunkMaterialPathAttribute;
 		TManagedArrayAccessor<TArray<FVector2f>> TrunkURangeAttribute;
+		TManagedArrayAccessor<int32> BranchParentNumbers;
+		TManagedArrayAccessor<int32> PlantNumbers;
 	};
 }
