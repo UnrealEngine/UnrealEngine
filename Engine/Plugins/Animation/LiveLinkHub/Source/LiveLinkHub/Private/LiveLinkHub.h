@@ -102,6 +102,9 @@ public:
 	/** Save an existing recording as a new file. */
 	void UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording);
 	
+	/** Delegate triggered whenever the Live Link Client receives frame data. */
+	FSimpleDelegate& OnFrameReceived() { return OnFrameReceivedDelegate; }
+
 	//~ FAssetEditorToolkit interface
 	virtual void MapToolkitCommands() override;
 	virtual void OnClose() override;
@@ -117,6 +120,9 @@ private:
 	void OnStaticDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, TSubclassOf<ULiveLinkRole> InRole, const FLiveLinkStaticDataStruct& InStaticDataStruct) const;
 	void OnFrameDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, const FLiveLinkFrameDataStruct& InFrameDataStruct) const;
 	void OnSubjectMarkedPendingKill_AnyThread(const FLiveLinkSubjectKey& InSubjectKey) const;
+
+	/** Called whenever LiveLinkClient receives data to wake up the LiveLink Ticker if LiveLinkHub.EnableTriggeredTick is enabled. */
+	void OnLiveLinkFrameDataReceived(const FLiveLinkFrameDataStruct&) const;
 	//~ LiveLink Client delegates
 
 	/** Register settings relevant to the livelink hub. */
@@ -187,6 +193,8 @@ private:
 	TOptional<ELiveLinkTopologyMode> OverrideTopologyMode;
 	/** Delegate called when the topology mode changed. */
 	FOnTopologyModeChanged TopologyModeChangedDelegate;
+	/** Delegate called whenever LL Client receives a frame. */
+	FSimpleDelegate OnFrameReceivedDelegate;
 
 	friend class FLiveLinkHubModule;
 };

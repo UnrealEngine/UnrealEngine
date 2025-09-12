@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ILiveLinkClient.h"
+#include "Containers/Set.h"
 
 #define UE_API LIVELINK_API
 
@@ -28,6 +29,20 @@ struct FLiveLinkSubjectTimeSyncData
 	FFrameRate SampleFrameRate;
 };
 
+/** Describes what triggered the LiveLinkClient Tick. */
+enum class ELiveLinkTickType
+{
+	Default, // Default tick path, used in UE. 
+	Scheduled, // Scheduled tick that's triggered by the LiveLinkHub ticker.
+	Triggered  // Tick triggered by frame data being received outside of the Game Thread.
+};
+
+namespace UE::LiveLink::Private
+{
+	/** Name token  used to register to all subject updates. */
+	static const FName ALL_SUBJECTS_DELEGATE_TOKEN = "__Internal_AllSubjects_Update";
+}
+
 class FLiveLinkClient : public ILiveLinkClient
 {
 public:
@@ -37,6 +52,9 @@ public:
 	//~ Constructor that allow providing a custom delegate for ticking LiveLink.  
 	UE_API FLiveLinkClient(FSimpleMulticastDelegate& InTickingDelegate);
 	UE_API FLiveLinkClient(FTSSimpleMulticastDelegate& InTickingDelegate);
+
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FLiveLinkTickDelegate, ELiveLinkTickType)
+	UE_API FLiveLinkClient(FLiveLinkTickDelegate& InTickingDelegate);
 
 	UE_API virtual ~FLiveLinkClient();
 
@@ -145,7 +163,7 @@ public:
 
 
 	/** The tick callback to update the pending work and clear the subject's snapshot*/
-	UE_API void Tick();
+	UE_API void Tick(ELiveLinkTickType TickType = ELiveLinkTickType::Default);
 
 	/** Remove all sources from the live link client */
 	UE_API void RemoveAllSources();
@@ -208,15 +226,18 @@ private:
 	void Initialize();
 
 	/** Remove old sources & subject,  */
-	void DoPendingWork(TSet<FLiveLinkSubjectKey>& OutReceivedSubjects);
+	void DoPendingWork(TSet<FLiveLinkSubjectKey>& OutUpdatedSubjects);
 
 	/** Update the added sources */
 	void UpdateSources();
 
 	/**
-	 * Build subject data so that during the rest of the tick it can be read without thread locking or mem copying
+	 * Build subject data so that during the rest of the tick it can be read without
+	 * thread locking or mem copying
+	 * @return Subjects that were updated by this method.
 	 */
 	TSet<FLiveLinkSubjectKey> BuildThisTicksSubjectSnapshot(const TSet<FLiveLinkSubjectKey>& ReceivedSubjects);
+
 
 	/** Rebroadcast live (if using evaluated data) and virtual subjects. */
 	void RebroadcastSubjects(const TSet<FLiveLinkSubjectKey>& UpdatedSubjects);
@@ -306,8 +327,6 @@ private:
 	FString RebroadcastLiveLinkProviderName;
 	TSet<FLiveLinkSubjectKey> RebroadcastedSubjects;
 
-	/** Name token  used to register to all subject updates. */
-	const FName ALL_SUBJECTS_DELEGATE_TOKEN = "__Internal_AllSubjects_Update";
 
 	/** Whether to Preprocess frames before rebroadcasting them. */
 	bool bPreProcessRebroadcastFrames = false;
