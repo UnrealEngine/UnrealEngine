@@ -103,8 +103,6 @@ public:
 	// we need a DestructorAndCensusSpace), then this will contain all of them.
 	COREUOBJECT_API static FHeapIterationSet* CensusIterationSet;
 
-	COREUOBJECT_API static size_t MinimumTrigger;
-
 	static bool IsMarking()
 	{
 		return State == EState::Marking;
