@@ -36,6 +36,8 @@
 #include "LandscapeEditorDetailCustomization_CopyPaste.h"
 #include "LandscapeEditorDetailCustomization_ImportLayers.h"
 #include "LandscapeEditorDetailCustomization_TargetLayers.h"
+#include "LandscapeEditorDetailCustomization_EditLayers.h"
+#include "LandscapeEditLayerCustomization.h"
 #include "LandscapeSplineDetails.h"
 #include "LandscapeGrassTypeDetails.h"
 #include "LandscapeProxyUIDetails.h"
@@ -106,6 +108,12 @@ public:
 
 		PropertyModule.RegisterCustomClassLayout("LandscapeProxy", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeProxyUIDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout("LandscapeGrassType", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeGrassTypeDetails::MakeInstance));
+
+		// register edit layer customizations (Ex. custom Context Menu)
+		RegisterCustomEditLayerClassLayout("LandscapeEditLayerBase", FOnGetLandscapeEditLayerCustomizationInstance::CreateStatic(&FLandscapeEditLayerContextMenuCustomization_Base::MakeInstance));
+		RegisterCustomEditLayerClassLayout("LandscapeEditLayer", FOnGetLandscapeEditLayerCustomizationInstance::CreateStatic(&FLandscapeEditLayerContextMenuCustomization_Layer::MakeInstance));
+		RegisterCustomEditLayerClassLayout("LandscapeEditLayerPersistent", FOnGetLandscapeEditLayerCustomizationInstance::CreateStatic(&FLandscapeEditLayerContextMenuCustomization_Persistent::MakeInstance));
+		RegisterCustomEditLayerClassLayout("LandscapeEditLayerSplines", FOnGetLandscapeEditLayerCustomizationInstance::CreateStatic(&FLandscapeEditLayerContextMenuCustomization_Splines::MakeInstance));
 
 		// register property sections
 		RegisterPropertySectionMappings();
@@ -199,6 +207,12 @@ public:
 
 		PropertyModule.UnregisterCustomClassLayout("LandscapeProxy");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeGrassType");
+
+		// unregister edit layer customizations (Ex. custom Context Menu)
+		UnregisterCustomEditLayerClassLayout("LandscapeEditLayerBase");
+		UnregisterCustomEditLayerClassLayout("LandscapeEditLayer");
+		UnregisterCustomEditLayerClassLayout("LandscapeEditLayerPersistent");
+		UnregisterCustomEditLayerClassLayout("LandscapeEditLayerSplines");
 
 		// unregister property sections
 		UnregisterPropertySectionMappings();
@@ -302,6 +316,86 @@ public:
 		}
 	}
 
+	void RegisterCustomEditLayerClassLayout(FName ClassName, FOnGetLandscapeEditLayerCustomizationInstance EditLayerLayoutDelegate) override
+	{
+		if (ClassName != NAME_None)
+		{
+			FOnGetLandscapeEditLayerCustomizationInstance Callback;
+			Callback = EditLayerLayoutDelegate;
+
+			ClassNameToEditLayerCustomizationMap.Add(ClassName, Callback);
+		}
+	}
+
+	void UnregisterCustomEditLayerClassLayout(FName ClassName)
+	{
+		if (ClassName.IsValid() && (ClassName != NAME_None))
+		{
+			ClassNameToEditLayerCustomizationMap.Remove(ClassName);
+		}
+	}
+
+	TArray<TSharedRef<IEditLayerCustomization>> QueryCustomEditLayerLayoutRecursive(UStruct* InClass)
+	{
+		TArray<TSharedRef<IEditLayerCustomization>> EditLayerCustomizationClassInstances;
+		if (InClass == nullptr)
+		{
+			return EditLayerCustomizationClassInstances;
+		}
+
+		TSet<UStruct*> ClassesToQuery;
+	
+		// Ensure that the base class and its parents are always queried
+		ClassesToQuery.Add(InClass);
+
+		UStruct* ParentStruct = InClass->GetSuperStruct();
+		while (ParentStruct && ParentStruct->IsA(UClass::StaticClass()) && !ClassesToQuery.Contains(ParentStruct))
+		{
+			ClassesToQuery.Add(ParentStruct);
+			ParentStruct = ParentStruct->GetSuperStruct();
+		}
+
+		// Query class inheritance chain
+		for (auto ParentIt = ClassesToQuery.CreateConstIterator(); ParentIt; ++ParentIt)
+		{
+			if (TSharedPtr<IEditLayerCustomization> CustomizationInstance = QueryCustomEditLayerLayoutForClass(*ParentIt))
+			{
+				EditLayerCustomizationClassInstances.Add(CustomizationInstance.ToSharedRef());
+			} 
+		}
+
+		return EditLayerCustomizationClassInstances;
+	}
+
+	TSharedPtr<IEditLayerCustomization> QueryCustomEditLayerLayoutForClass(UStruct* InClass)
+	{
+		const FOnGetLandscapeEditLayerCustomizationInstance* CustomizationDelegate = ClassNameToEditLayerCustomizationMap.Find(InClass->GetFName());
+
+		if (CustomizationDelegate && CustomizationDelegate->IsBound())
+		{
+			// Create a new instance of the customization for the current edit layer class
+			TSharedPtr<IEditLayerCustomization> CustomizationInstance = CustomizationDelegate->Execute();
+
+			// Caller's responsibility to handle the instance lifetime
+			return CustomizationInstance;
+		}
+
+		return nullptr;
+	}
+
+	void ApplyEditLayerContextMenuCustomizations(ULandscapeEditLayerBase* InEditLayer, const TArray<TSharedRef<IEditLayerCustomization>>& InCustomizations, FEditLayerCategoryToEntryMap& OutContextMenuEntryMap)
+	{
+		if (InEditLayer == nullptr || InCustomizations.IsEmpty())
+		{
+			return;
+		}
+
+		for (TSharedRef<IEditLayerCustomization> CustomizationInstance : InCustomizations)
+		{
+			CustomizationInstance->CustomizeContextMenu(InEditLayer, OutContextMenuEntryMap);
+		}
+	}
+
 	virtual const TCHAR* GetHeightmapImportDialogTypeString() const override;
 	virtual const TCHAR* GetWeightmapImportDialogTypeString() const override;
 
@@ -339,6 +433,9 @@ protected:
 
 	TMultiMap<FName, FName> RegisteredPropertySections;
 	TArray<FName> PropertyTypesToUnregisterOnShutdown;
+
+	/** A mapping of class names to edit layer delegates, called when querying for custom edit layer layouts */
+	FCustomEditLayerLayoutNameMap ClassNameToEditLayerCustomizationMap;
 };
 
 IMPLEMENT_MODULE(FLandscapeEditorModule, LandscapeEditor);

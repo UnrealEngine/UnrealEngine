@@ -14,7 +14,7 @@ class ULandscapePatchComponent;
  * Special edit layer used only for landscape patches. Patches point to the layer via a guid
  *  and determine their ordering by their Priority values.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (ShortToolTip = "Special edit layer for landscape patches"))
 class ULandscapePatchEditLayer : public ULandscapeEditLayerProcedural
 	, public ILandscapeBrushRenderCallAdapter_GlobalMergeLegacySupport
 {

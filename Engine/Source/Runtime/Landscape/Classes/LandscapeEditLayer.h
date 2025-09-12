@@ -47,13 +47,12 @@ class ULandscapeEditLayerBase : public UObject
 	GENERATED_BODY()
 
 public:
-	// Little wrapper class to let edit layers expose some actions generically : 
-	class FEditLayerAction
+	class UE_DEPRECATED(5.7, "Expose custom actions to the editor with IEditLayerCustomization and RegisterCustomEditLayerClassLayout") FEditLayerAction
 	{
 		FEditLayerAction() = delete;
 
 	public:
-		class FExecuteParams
+		class UE_DEPRECATED(5.7, "Expose custom actions to the editor with IEditLayerCustomization and RegisterCustomEditLayerClassLayout") FExecuteParams
 		{
 			FExecuteParams() = delete;
 
@@ -84,7 +83,7 @@ public:
 			ALandscape* Landscape = nullptr;
 		};
 
-		struct FExecuteResult
+		struct UE_DEPRECATED(5.7, "Expose custom actions to the editor with IEditLayerCustomization and RegisterCustomEditLayerClassLayout") FExecuteResult
 		{
 			FExecuteResult() = default;
 			FExecuteResult(bool bInSuccess, const FText& InReason = FText())
@@ -281,7 +280,10 @@ public:
 	/**
 	* @return a list of actions that can be triggered on this edit layer
 	*/
+	UE_DEPRECATED(5.7, "Register custom context menu actions using RegisterCustomEditLayerClassLayout from ILandscapeEditorModule")
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual TArray<FEditLayerAction> GetActions() const 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{ 
 		return {}; 
 	}
@@ -425,7 +427,7 @@ public:
 /** 
 * This is the standard type of edit layer. It can be manually authored (sculpted, painted, etc.) in the landscape editor 
 */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (ShortToolTip = "Standard edit layer"))
 class ULandscapeEditLayer : public ULandscapeEditLayerPersistent
 {
 	GENERATED_BODY()
@@ -464,7 +466,7 @@ public:
 /** 
 * Procedural edit layer that lets the user manipulate its content using landscape splines (Splines tool in the Manage panel) 
 */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (ShortToolTip = "Special edit layer for landscape splines"))
 class ULandscapeEditLayerSplines : public ULandscapeEditLayerPersistent
 {
 	GENERATED_BODY()
@@ -477,7 +479,6 @@ public:
 	virtual bool SupportsMultiple() const override { return false; } // only one layer of this type is allowed
 	virtual bool SupportsBeingCollapsedAway() const override { return false; } // this is a procedural and therefore cannot be collapsed 
 	virtual FString GetDefaultName() const override { return TEXT("Splines"); }
-	virtual TArray<FEditLayerAction> GetActions() const override;
 #if WITH_EDITOR
 	virtual ELandscapeBlendMode GetBlendMode() const override { return ELandscapeBlendMode::LSBM_AlphaBlend; };
 	bool SupportsAlphaForTargetType(ELandscapeToolTargetType InType) const override { return false; };

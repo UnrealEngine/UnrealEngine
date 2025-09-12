@@ -7,6 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/EnableIf.h"
+#include "Containers/Map.h" 
 
 template<class T>
 class ILandscapeFileFormat;
@@ -16,6 +17,15 @@ using ILandscapeWeightmapFileFormat = ILandscapeFileFormat<uint8>;
 
 class FUICommandList;
 class FLandscapeImageFileCache;
+class IEditLayerCustomization;
+class ULandscapeEditLayerBase;
+struct FEditLayerMenuBlock;
+using FEditLayerCategoryToEntryMap = TMap<FName, FEditLayerMenuBlock>;
+
+/** Delegate called to get customizations for a specific edit layer class */
+DECLARE_DELEGATE_RetVal(TSharedRef<IEditLayerCustomization>, FOnGetLandscapeEditLayerCustomizationInstance);
+
+using FCustomEditLayerLayoutNameMap = TMap<FName, FOnGetLandscapeEditLayerCustomizationInstance>;
 
 /**
  * LandscapeEditor module interface
@@ -34,6 +44,15 @@ public:
 	virtual const TCHAR* GetWeightmapImportDialogTypeString() const = 0;
 	virtual const TCHAR* GetHeightmapExportDialogTypeString() const = 0;
 	virtual const TCHAR* GetWeightmapExportDialogTypeString() const = 0;
+
+	// Edit layer customizations
+	virtual void RegisterCustomEditLayerClassLayout(FName ClassName, FOnGetLandscapeEditLayerCustomizationInstance EditLayerLayoutDelegate) = 0;
+	virtual void UnregisterCustomEditLayerClassLayout(FName ClassName) = 0;
+
+	virtual TArray<TSharedRef<IEditLayerCustomization>> QueryCustomEditLayerLayoutRecursive(UStruct* InClass) = 0;
+	virtual TSharedPtr<IEditLayerCustomization> QueryCustomEditLayerLayoutForClass(UStruct* InClass) = 0;
+
+	virtual void ApplyEditLayerContextMenuCustomizations(ULandscapeEditLayerBase* InEditLayer, const TArray<TSharedRef<IEditLayerCustomization>>& InCustomizations, FEditLayerCategoryToEntryMap& OutContextMenuEntryMap) = 0;
 
 	// Gets the heightmap/weightmap format associated with a given extension (null if no plugin is registered for this extension)
 	virtual const ILandscapeHeightmapFileFormat* GetHeightmapFormatByExtension(const TCHAR* Extension) const = 0;

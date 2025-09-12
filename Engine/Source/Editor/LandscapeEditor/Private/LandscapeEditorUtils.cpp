@@ -22,6 +22,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Algo/LevenshteinDistance.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "LandscapeEditLayerCustomization.h"
 
 namespace LandscapeEditorUtils
 {
@@ -144,6 +146,28 @@ namespace LandscapeEditorUtils
 		return BestLayerInfoObj;
 	}
 
+	void BuildContextMenuFromCategoryEntryMap(const FEditLayerCategoryToEntryMap& InMap, FMenuBuilder& OutMenuBuilder)
+	{
+		for (const TPair<FName, FEditLayerMenuBlock>& CategoryPair : InMap)
+		{
+			const FName& CategoryName = CategoryPair.Key;
+			const TArray<FMenuEntryParams>& MenuEntries = CategoryPair.Value.Entries;
+
+			if (MenuEntries.IsEmpty())
+			{
+				continue;
+			}
+
+			check(!CategoryPair.Value.SectionLabel.IsEmpty()); 
+
+			OutMenuBuilder.BeginSection(CategoryName, CategoryPair.Value.SectionLabel);
+			for (const FMenuEntryParams& Entry : MenuEntries)
+			{
+				OutMenuBuilder.AddMenuEntry(Entry);
+			}
+			OutMenuBuilder.EndSection();
+		}
+	}
 }
 
 
