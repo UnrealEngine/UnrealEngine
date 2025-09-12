@@ -6,8 +6,6 @@
 
 namespace uba
 {
-	static constexpr u32 PathTableMaxSize = 128*1024*1024; // Max size for string memory
-	static constexpr u32 CasKeyTableMaxSize = 256*1024*1024;
 	static constexpr u32 CasKeyLookupInitialCount = 1024;
 	static constexpr u32 CasKeyArrayMaxSize = 16;
 
@@ -46,6 +44,9 @@ namespace uba
 	u32 CompactPathTable::AddNoLock(const tchar* str, u64 strLen)
 	{
 		InitMem();
+
+		if (m_pathTableMem.writtenSize >= PathTableMaxSize - (strLen + 5))
+			return ~0u;
 
 		const tchar* stringKeyString = str;
 		StringBuffer<MaxPath> tempStringKeyStr;
@@ -641,6 +642,9 @@ namespace uba
 			m_casKeyTableMem.Init(CasKeyTableMaxSize);
 		if (!m_offsets.IsInitialized())
 			m_offsets.Init(CasKeyLookupInitialCount);
+
+		if (m_casKeyTableMem.writtenSize >= CasKeyTableMaxSize - sizeof(CasKey) + 5)
+			return ~0u;
 
 		bool added = false;
 		u32* casKeyOffset = InternalAdd(casKey, stringOffset, added);
