@@ -658,9 +658,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Initialization, meta = (EditCondition = "!bBaseResolutionOffLandscape", ClampMin = "1"))
 	int32 InitTextureSizeY = 33;
 
-	UTexture2D* GetHeightInternalTexture();
-	UTextureRenderTarget2D* GetWeightPatchRenderTarget(ULandscapeWeightPatchTextureInfo* WeightPatch);
-	UTexture2D* GetWeightPatchInternalTexture(ULandscapeWeightPatchTextureInfo* WeightPatch);
+	LANDSCAPEPATCH_API UTexture2D* GetHeightInternalTexture();
+	LANDSCAPEPATCH_API UTextureRenderTarget2D* GetWeightPatchRenderTarget(ULandscapeWeightPatchTextureInfo* WeightPatch);
+	LANDSCAPEPATCH_API UTexture2D* GetWeightPatchInternalTexture(ULandscapeWeightPatchTextureInfo* WeightPatch);
 
 private:
 	void UpdateHeightConvertToNativeParamsIfNeeded();
