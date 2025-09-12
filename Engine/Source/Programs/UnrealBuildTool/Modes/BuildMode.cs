@@ -389,7 +389,8 @@ namespace UnrealBuildTool
 		{
 			List<TargetMakefile> TargetMakefiles = new List<TargetMakefile>();
 
-			List<Task> SaveMakeFileTasks = new();
+			Task? LastSaveMakefileTask = null;
+			Task? LastUHTTimestampTask = null;
 
 			for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
 			{
@@ -402,16 +403,23 @@ namespace UnrealBuildTool
 					Utils.ExecuteCustomBuildSteps(InitScripts, Logger);
 				}
 
-				(TargetMakefile NewMakefile, FileReference? SaveToLocation) = await CreateMakefileAsync2(BuildConfiguration, TargetDescriptor, WorkingSet, Logger);
+				// Need to make sure to wait on previous run's timestamp since there are targets that write to same place..
+				// Code should be revisited
+				LastSaveMakefileTask?.Wait();
+				LastUHTTimestampTask?.Wait();
+
+				(TargetMakefile NewMakefile, FileReference? SaveToLocation, Task? UHTTimestampTask) = CreateMakefile2(BuildConfiguration, TargetDescriptor, WorkingSet, Logger);
 				TargetMakefiles.Add(NewMakefile);
+
+				LastUHTTimestampTask = UHTTimestampTask;
 
 				if (SaveToLocation != null)
 				{
-					SaveMakeFileTasks.Add(Task.Run(() =>
+					LastSaveMakefileTask = Task.Run(() =>
 					{
 						using ITimelineEvent _ = Timeline.ScopeEvent($"SavingMakefile");
 						NewMakefile.Save(SaveToLocation);
-					}));
+					});
 				}
 
 				if (!bSkipPreBuildTargets)
@@ -429,7 +437,8 @@ namespace UnrealBuildTool
 
 			await BuildAsync(TargetMakefiles.ToArray(), TargetDescriptors, BuildConfiguration, Options, WriteOutdatedActionsFile, Logger, ActionTypeFilter);
 
-			Task.WaitAll(SaveMakeFileTasks.ToArray());
+			LastSaveMakefileTask?.Wait();
+			LastUHTTimestampTask?.Wait();
 		}
 
 		static Lazy<MemoryMappedFileCache> s_memoryMappedFileCache = new Lazy<MemoryMappedFileCache>(() => new MemoryMappedFileCache());
@@ -1138,7 +1147,9 @@ namespace UnrealBuildTool
 		/// <returns>Makefile for the given target</returns>
 		internal static async Task<TargetMakefile> CreateMakefileAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger)
 		{
-			var (NewMakefile, SaveToLocation) = await CreateMakefileAsync2(BuildConfiguration, TargetDescriptor, WorkingSet, Logger);
+			await Task.CompletedTask;
+
+			var (NewMakefile, SaveToLocation, UHTTimestampTask) = CreateMakefile2(BuildConfiguration, TargetDescriptor, WorkingSet, Logger);
 			if (SaveToLocation != null)
 			{
 				// Save the makefile for next time
@@ -1147,10 +1158,11 @@ namespace UnrealBuildTool
 					NewMakefile.Save(SaveToLocation);
 				}
 			}
+			UHTTimestampTask?.Wait();
 			return NewMakefile;
 		}
 
-		private static async Task<(TargetMakefile, FileReference?)> CreateMakefileAsync2(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger)
+		private static (TargetMakefile, FileReference?, Task?) CreateMakefile2(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger)
 		{
 			FileReference? SaveToLocation = null;
 
@@ -1195,6 +1207,8 @@ namespace UnrealBuildTool
 				}
 			}
 
+			Task? uhtTimeStampsTask = null;
+
 			// If we couldn't load a makefile, create a new one
 			if (Makefile == null)
 			{
@@ -1218,7 +1232,7 @@ namespace UnrealBuildTool
 				// Build the target
 				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Build()").StartActive())
 				{
-					Makefile = await Target.BuildAsync(BuildConfiguration, WorkingSet, TargetDescriptor, Logger);
+					(Makefile, uhtTimeStampsTask) = Target.BuildMakefile(BuildConfiguration, WorkingSet, TargetDescriptor, Logger);
 				}
 
 				Makefile.MemoryPerActionGB = Target.Rules.MemoryPerActionGB;
@@ -1263,14 +1277,15 @@ namespace UnrealBuildTool
 				// If the target needs UHT to be run, we'll go ahead and do that now
 				if (Makefile.UObjectModules.Count > 0)
 				{
-					await UHTExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, TargetDescriptor.ProjectFile, Makefile, TargetDescriptor.Name, Logger);
+					(Task uhtRunTask, uhtTimeStampsTask) = UHTExecution.ExecuteHeaderToolIfNecessary(BuildConfiguration, TargetDescriptor.ProjectFile, Makefile, TargetDescriptor.Name, Logger, true);
+					uhtRunTask.Wait();
 				}
 
 #if __VPROJECT_AVAILABLE__
 				VNITask.Wait();
 #endif
 			}
-			return (Makefile, SaveToLocation);
+			return (Makefile, SaveToLocation, uhtTimeStampsTask);
 		}
 
 		/// <summary>

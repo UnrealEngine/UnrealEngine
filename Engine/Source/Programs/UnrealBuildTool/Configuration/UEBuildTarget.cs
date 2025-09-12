@@ -2528,7 +2528,13 @@ namespace UnrealBuildTool
 		public async Task<TargetMakefile> BuildAsync(BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, TargetDescriptor TargetDescriptor, ILogger Logger, bool bInitOnly = false)
 		{
 			await Task.CompletedTask;
+			(TargetMakefile Makefile, Task? UHTTimestampTask) = BuildMakefile(BuildConfiguration, WorkingSet, TargetDescriptor, Logger, bInitOnly);
+			UHTTimestampTask?.Wait();
+			return Makefile;
 
+		}
+		public (TargetMakefile, Task?) BuildMakefile(BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, TargetDescriptor TargetDescriptor, ILogger Logger, bool bInitOnly = false)
+		{
 			CppConfiguration CppConfiguration = GetCppConfiguration(Configuration);
 
 			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
@@ -2648,7 +2654,7 @@ namespace UnrealBuildTool
 			// UHT mode uses this to create the makefile at least to the point where UHT would have valid manifest information
 			if (bInitOnly)
 			{
-				return Makefile;
+				return (Makefile, null);
 			}
 
 			// We inject all files that we know UHT/VNI will create into the directory cache.. this way we can run UHT/VNI without waiting
@@ -2657,10 +2663,11 @@ namespace UnrealBuildTool
 
 			// NOTE: Even in Gather mode, we need to run UHT to make sure the files exist for the static action graph to be setup correctly.  This is because UHT generates .cpp
 			// files that are injected as top level prerequisites.  If UHT only emitted included header files, we wouldn't need to run it during the Gather phase at all.
-			Task? uhtTask = null;
+			Task? uhtRunTask = null;
+			Task? uhtTimestampTask = null;
 			if (Makefile.UObjectModules.Count > 0)
 			{
-				uhtTask = Task.Run(() => UHTExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger, false));
+				(uhtRunTask, uhtTimestampTask) = UHTExecution.ExecuteHeaderToolIfNecessary(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger, false);
 			}
 
 #if __VPROJECT_AVAILABLE__
@@ -3124,15 +3131,15 @@ namespace UnrealBuildTool
 			}
 #endif
 
-			if (uhtTask != null)
+			if (uhtRunTask != null)
 			{
-				UHTExecution.WaitForExecution(uhtTask, Makefile);
+				UHTExecution.WaitForExecution(uhtRunTask, Makefile);
 
 				// Prefetch directory items for UHT folders since they are going to be used later for check out-of-date actions
 				Task task = FileMetadataPrefetch.QueueDirectoryTrees(ModulesToGenerateHeadersFor.Select(m => m.GeneratedCodeDirectoryUHT));
 			}
 
-			return Makefile;
+			return (Makefile, uhtTimestampTask);
 		}
 
 		void CreateStripExportsActions(UEToolChain TargetToolChain, TargetMakefileBuilder MakefileBuilder, TargetMakefile Makefile, CppCompileEnvironment CompileEnvironment)

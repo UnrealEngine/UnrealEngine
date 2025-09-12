@@ -1033,7 +1033,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static void UpdateTimestamps(List<UHTModuleInfo> UObjectModules, bool resetDirectoryCaches)
 		{
-			Parallel2.ForEach(UObjectModules, async Module =>
+			Parallel2.ForEach(UObjectModules, Module =>
 			{
 				if (!Module.bIsReadOnly)
 				{
@@ -1087,7 +1087,6 @@ namespace UnrealBuildTool
 							WriteHeaders(Module.PublicUObjectHeaders);
 							WriteHeaders(Module.InternalUObjectHeaders);
 							WriteHeaders(Module.PrivateUObjectHeaders);
-							await Task.CompletedTask;
 
 							if (resetDirectoryCaches)
 							{
@@ -1272,214 +1271,235 @@ namespace UnrealBuildTool
 			}
 		}
 
+		public static Task ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration BuildConfiguration, FileReference? ProjectFile, TargetMakefile Makefile, string TargetName, ILogger Logger, bool resetDirectoryCaches = true)
+		{
+			return ExecuteHeaderToolIfNecessary(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger, resetDirectoryCaches).timestamp;
+		}
+
 		/// <summary>
 		/// Builds and runs the header tool and touches the header directories.
 		/// Performs any early outs if headers need no changes, given the UObject modules, tool path, game name, and configuration
 		/// </summary>
-		public static async Task ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration BuildConfiguration, FileReference? ProjectFile, TargetMakefile Makefile, string TargetName, ILogger Logger, bool resetDirectoryCaches = true)
+		public static (Task run, Task timestamp) ExecuteHeaderToolIfNecessary(BuildConfiguration BuildConfiguration, FileReference? ProjectFile, TargetMakefile Makefile, string TargetName, ILogger Logger, bool resetDirectoryCaches = true)
 		{
-			if (ProgressWriter.bWriteMarkup)
+			bool runTimestamp = false;
+
+			Task runTask = new Task(() =>
 			{
-				Logger.LogInformation("@progress push 5%");
-			}
-			using (ProgressWriter Progress = new("Generating code...", false, Logger))
-			{
-				using var uhtManifestScope = Timeline.ScopeEvent("UHTManifest");
-
-				string RootLocalPath = Unreal.RootDirectory.FullName;
-
-				// Get the path to the assemblies we care about
-				string UhtAssemblyPath = typeof(UhtSession).Assembly.Location;
-
-				// Get a composite date/time for critical assemblies being used
-				DateTime CompositeTimestamp = LatestDateTime(new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc, new FileInfo(UhtAssemblyPath).LastWriteTimeUtc);
-				if (Makefile.EnabledUhtPlugins != null)
+				if (ProgressWriter.bWriteMarkup)
 				{
-					foreach (FileReference Plugin in Makefile.EnabledUhtPlugins)
+					Logger.LogInformation("@progress push 5%");
+				}
+				using (ProgressWriter Progress = new("Generating code...", false, Logger))
+				{
+					using var uhtManifestScope = Timeline.ScopeEvent("UHTManifest");
+
+					string RootLocalPath = Unreal.RootDirectory.FullName;
+
+					// Get the path to the assemblies we care about
+					string UhtAssemblyPath = typeof(UhtSession).Assembly.Location;
+
+					// Get a composite date/time for critical assemblies being used
+					DateTime CompositeTimestamp = LatestDateTime(new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc, new FileInfo(UhtAssemblyPath).LastWriteTimeUtc);
+					if (Makefile.EnabledUhtPlugins != null)
 					{
-						CompositeTimestamp = LatestDateTime(CompositeTimestamp, new FileInfo(Plugin.FullName).LastWriteTimeUtc);
+						foreach (FileReference Plugin in Makefile.EnabledUhtPlugins)
+						{
+							CompositeTimestamp = LatestDateTime(CompositeTimestamp, new FileInfo(Plugin.FullName).LastWriteTimeUtc);
+						}
 					}
-				}
 
-				bool bUHTNeedsToRun = false;
+					bool bUHTNeedsToRun = false;
 
-				// Check explicit settings passed to UHT - this info is also saved in the manifest but we load just the settings here
-				FileReference UHTSettingsFileName = GetUHTSettingsFileName(Makefile, TargetName);
-				if (!FileReference.Exists(UHTSettingsFileName))
-				{
-					bUHTNeedsToRun = true;
-				}
-				else
-				{
-					using (BinaryArchiveReader reader = new(UHTSettingsFileName))
+					// Check explicit settings passed to UHT - this info is also saved in the manifest but we load just the settings here
+					FileReference UHTSettingsFileName = GetUHTSettingsFileName(Makefile, TargetName);
+					if (!FileReference.Exists(UHTSettingsFileName))
 					{
-						// Note that even if default/omitted values cause the settings to compare equal here, the UHT module version check below 
-						// will ensure that we rerun UHT when new properties are added to UHTTargetSettings
-						UHTTargetSettings settings = new(reader);
-						if (settings != Makefile.UHTTargetSettings)
+						bUHTNeedsToRun = true;
+					}
+					else
+					{
+						using (BinaryArchiveReader reader = new(UHTSettingsFileName))
+						{
+							// Note that even if default/omitted values cause the settings to compare equal here, the UHT module version check below 
+							// will ensure that we rerun UHT when new properties are added to UHTTargetSettings
+							UHTTargetSettings settings = new(reader);
+							if (settings != Makefile.UHTTargetSettings)
+							{
+								bUHTNeedsToRun = true;
+							}
+						}
+					}
+
+					// ensure the headers are up to date
+					if (BuildConfiguration.bForceHeaderGeneration)
+					{
+						bUHTNeedsToRun = true;
+					}
+					else if (!bUHTNeedsToRun && AreGeneratedCodeFilesOutOfDate(Makefile.UObjectModules, CompositeTimestamp, Logger))
+					{
+						bUHTNeedsToRun = true;
+					}
+
+					// Check we're not using a different version of UHT
+					FileReference ModuleInfoFileName = GetUHTModuleInfoFileName(Makefile, TargetName);
+					FileReference ToolInfoFile = ModuleInfoFileName.ChangeExtension(".uhtpath");
+					if (!bUHTNeedsToRun)
+					{
+						if (!FileReference.Exists(ToolInfoFile))
+						{
+							bUHTNeedsToRun = true;
+						}
+						else if (FileReference.ReadAllText(ToolInfoFile) != UhtAssemblyPath)
 						{
 							bUHTNeedsToRun = true;
 						}
 					}
-				}
 
-				// ensure the headers are up to date
-				if (BuildConfiguration.bForceHeaderGeneration)
-				{
-					bUHTNeedsToRun = true;
-				}
-				else if (!bUHTNeedsToRun && AreGeneratedCodeFilesOutOfDate(Makefile.UObjectModules, CompositeTimestamp, Logger))
-				{
-					bUHTNeedsToRun = true;
-				}
-
-				// Check we're not using a different version of UHT
-				FileReference ModuleInfoFileName = GetUHTModuleInfoFileName(Makefile, TargetName);
-				FileReference ToolInfoFile = ModuleInfoFileName.ChangeExtension(".uhtpath");
-				if (!bUHTNeedsToRun)
-				{
-					if (!FileReference.Exists(ToolInfoFile))
+					// Get the file containing dependencies for the generated code
+					FileReference ExternalDependenciesFile = GetUHTDepsFileName(ModuleInfoFileName);
+					if (AreExternalDependenciesOutOfDate(ExternalDependenciesFile))
 					{
 						bUHTNeedsToRun = true;
 					}
-					else if (FileReference.ReadAllText(ToolInfoFile) != UhtAssemblyPath)
+
+
+					if (bUHTNeedsToRun)
 					{
-						bUHTNeedsToRun = true;
-					}
-				}
+						Progress.Write(1, 3);
 
-				// Get the file containing dependencies for the generated code
-				FileReference ExternalDependenciesFile = GetUHTDepsFileName(ModuleInfoFileName);
-				if (AreExternalDependenciesOutOfDate(ExternalDependenciesFile))
-				{
-					bUHTNeedsToRun = true;
-				}
+						WriteUHTManifest(Makefile, TargetName, ModuleInfoFileName, ExternalDependenciesFile);
+						string ActualTargetName = String.IsNullOrEmpty(TargetName) ? "UE5" : TargetName;
+						Logger.LogInformation("Parsing headers for {ActualTargetName}", ActualTargetName);
 
-
-				if (bUHTNeedsToRun)
-				{
-					Progress.Write(1, 3);
-
-					WriteUHTManifest(Makefile, TargetName, ModuleInfoFileName, ExternalDependenciesFile);
-					string ActualTargetName = String.IsNullOrEmpty(TargetName) ? "UE5" : TargetName;
-					Logger.LogInformation("Parsing headers for {ActualTargetName}", ActualTargetName);
-
-					// Generate the command line
-					List<string> CmdArgs = [
-						(ProjectFile != null) ? ProjectFile.FullName : TargetName,
+						// Generate the command line
+						List<string> CmdArgs = [
+							(ProjectFile != null) ? ProjectFile.FullName : TargetName,
 						ModuleInfoFileName.FullName,
 						"-WarningsAsErrors",
 					];
 
-					if (Unreal.IsEngineInstalled())
-					{
-						CmdArgs.Add("-installed");
-					}
-
-					if (BuildConfiguration.bFailIfGeneratedCodeChanges)
-					{
-						CmdArgs.Add("-FailIfGeneratedCodeChanges");
-					}
-
-					if (Makefile.UHTAdditionalArguments != null)
-					{
-						foreach (string Arg in Makefile.UHTAdditionalArguments)
+						if (Unreal.IsEngineInstalled())
 						{
-							if (Arg[0] == '"' && Arg[^1] == '"')
+							CmdArgs.Add("-installed");
+						}
+
+						if (BuildConfiguration.bFailIfGeneratedCodeChanges)
+						{
+							CmdArgs.Add("-FailIfGeneratedCodeChanges");
+						}
+
+						if (Makefile.UHTAdditionalArguments != null)
+						{
+							foreach (string Arg in Makefile.UHTAdditionalArguments)
 							{
-								CmdArgs.Add(Arg[1..^1]);
+								if (Arg[0] == '"' && Arg[^1] == '"')
+								{
+									CmdArgs.Add(Arg[1..^1]);
+								}
+								else
+								{
+									CmdArgs.Add(Arg);
+								}
 							}
-							else
+						}
+						CommandLineArguments Arguments = new([.. CmdArgs]);
+
+						StringBuilder CmdLine = new();
+						foreach (string Arg in CmdArgs)
+						{
+							CmdLine.AppendArgument(Arg);
+						}
+
+						uhtManifestScope.Finish();
+
+						Logger.LogInformation("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
+
+						using var uhtExecute = Timeline.ScopeEvent("UHT");
+
+						// Run UHT
+						IScope Timer = GlobalTracer.Instance.BuildSpan("Executing UnrealHeaderTool").StartActive();
+						UnrealHeaderToolMode UHTTool = new();
+
+						CompilationResult UHTResult = (CompilationResult)UHTTool.ExecuteAsync(Arguments, Logger).Result;
+						Timer.Span.Finish();
+
+						uhtExecute.Dispose();
+
+						if (UHTResult != CompilationResult.Succeeded)
+						{
+							// On Linux and Mac, the shell will return 128+signal number exit codes if UHT gets a signal (e.g. crashes or is interrupted)
+							if ((BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux ||
+								BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac) &&
+								(int)(UHTResult) >= 128
+								)
 							{
-								CmdArgs.Add(Arg);
+								// SIGINT is 2, so 128 + SIGINT is 130
+								UHTResult = ((int)(UHTResult) == 130) ? CompilationResult.Canceled : CompilationResult.CrashOrAssert;
+							}
+
+							if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 &&
+								(int)(UHTResult) < 0)
+							{
+								Logger.LogError("UnrealHeaderTool failed with exit code 0x{Result:X} - check that Unreal Engine prerequisites are installed.", (int)UHTResult);
+							}
+
+							throw new CompilationResultException(UHTResult);
+						}
+
+						// Update the tool info file
+						DirectoryReference.CreateDirectory(ToolInfoFile.Directory);
+						FileReference.WriteAllText(ToolInfoFile, UhtAssemblyPath);
+
+						// Update saved UHT settings
+						using (BinaryArchiveWriter writer = new(UHTSettingsFileName))
+						{
+							Makefile.UHTTargetSettings.Write(writer);
+						}
+
+						if (resetDirectoryCaches)
+						{
+							// Now that UHT has successfully finished generating code, we need to update all cached FileItems in case their last write time has changed.
+							// Otherwise UBT might not detect changes UHT made.
+							using (GlobalTracer.Instance.BuildSpan("UHTExecution.ResetCachedHeaderInfo()").StartActive())
+							{
+								ResetCachedHeaderInfo(Makefile.UObjectModules);
 							}
 						}
 					}
-					CommandLineArguments Arguments = new([.. CmdArgs]);
-
-					StringBuilder CmdLine = new();
-					foreach (string Arg in CmdArgs)
+					else
 					{
-						CmdLine.AppendArgument(Arg);
+						uhtManifestScope.Finish();
+
+						Logger.LogDebug("Generated code is up to date.");
 					}
 
-					uhtManifestScope.Finish();
+					Progress.Write(2, 3);
 
-					Logger.LogInformation("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
+					runTimestamp = true;
 
-					using var uhtExecute = Timeline.ScopeEvent("UHT");
-
-					// Run UHT
-					IScope Timer = GlobalTracer.Instance.BuildSpan("Executing UnrealHeaderTool").StartActive();
-					UnrealHeaderToolMode UHTTool = new();
-
-					CompilationResult UHTResult = (CompilationResult)await UHTTool.ExecuteAsync(Arguments, Logger);
-					Timer.Span.Finish();
-
-					uhtExecute.Dispose();
-
-					if (UHTResult != CompilationResult.Succeeded)
-					{
-						// On Linux and Mac, the shell will return 128+signal number exit codes if UHT gets a signal (e.g. crashes or is interrupted)
-						if ((BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux ||
-							BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac) &&
-							(int)(UHTResult) >= 128
-							)
-						{
-							// SIGINT is 2, so 128 + SIGINT is 130
-							UHTResult = ((int)(UHTResult) == 130) ? CompilationResult.Canceled : CompilationResult.CrashOrAssert;
-						}
-
-						if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 &&
-							(int)(UHTResult) < 0)
-						{
-							Logger.LogError("UnrealHeaderTool failed with exit code 0x{Result:X} - check that Unreal Engine prerequisites are installed.", (int)UHTResult);
-						}
-
-						throw new CompilationResultException(UHTResult);
-					}
-
-					// Update the tool info file
-					DirectoryReference.CreateDirectory(ToolInfoFile.Directory);
-					FileReference.WriteAllText(ToolInfoFile, UhtAssemblyPath);
-					
-					// Update saved UHT settings
-					using (BinaryArchiveWriter writer = new(UHTSettingsFileName))
-					{
-						Makefile.UHTTargetSettings.Write(writer);
-					}
-					
-					if (resetDirectoryCaches)
-					{
-						// Now that UHT has successfully finished generating code, we need to update all cached FileItems in case their last write time has changed.
-						// Otherwise UBT might not detect changes UHT made.
-						using (GlobalTracer.Instance.BuildSpan("UHTExecution.ResetCachedHeaderInfo()").StartActive())
-						{
-							ResetCachedHeaderInfo(Makefile.UObjectModules);
-						}
-					}
+					Progress.Write(3, 3);
 				}
-				else
+				if (ProgressWriter.bWriteMarkup)
 				{
-					uhtManifestScope.Finish();
-
-					Logger.LogDebug("Generated code is up to date.");
+					Logger.LogInformation("@progress pop");
 				}
-
-				Progress.Write(2, 3);
-
-				using (GlobalTracer.Instance.BuildSpan("UHTExecution.UpdateTimestamps()").StartActive())
-				{
-					using var uhtExecute = Timeline.ScopeEvent("UHTTimestamps");
-					UpdateTimestamps(Makefile.UObjectModules, resetDirectoryCaches);
-				}
-
-				Progress.Write(3, 3);
-			}
-			if (ProgressWriter.bWriteMarkup)
+			});
+			Task timestampTask = runTask.ContinueWith((prev) =>
 			{
-				Logger.LogInformation("@progress pop");
-			}
+				if (runTimestamp)
+				{
+					using (GlobalTracer.Instance.BuildSpan("UHTExecution.UpdateTimestamps()").StartActive())
+					{
+						using var uhtExecute = Timeline.ScopeEvent("UHTTimestamps");
+						UpdateTimestamps(Makefile.UObjectModules, resetDirectoryCaches);
+					}
+				}
+			});
+
+			runTask.Start();
+
+			return (runTask, timestampTask);
 		}
 
 		/// <summary>
