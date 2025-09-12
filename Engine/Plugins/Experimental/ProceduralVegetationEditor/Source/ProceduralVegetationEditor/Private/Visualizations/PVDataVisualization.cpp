@@ -19,6 +19,7 @@
 #include "DataTypes/PVData.h"
 #include "Components/TextRenderComponent.h"
 #include "DebugVisualization/PVDebugVisualizer.h"
+#include "Nodes/PVBaseSettings.h"
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
 
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
@@ -29,9 +30,6 @@ DEFINE_LOG_CATEGORY(LogProceduralVegetationDataVisualization);
 
 FPVDataVisualization::FPVDataVisualization()
 {
-	UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
-	PCGEditorSettings->bAutoFocusViewport = false;
-
 	RegisterVisualizations();
 }
 
@@ -51,7 +49,7 @@ void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGS
 
 FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UPCGSettingsInterface>(Cast<UPCGSettingsInterface>(SettingsInterface))](
+	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UPVBaseSettings>(Cast<UPVBaseSettings>(SettingsInterface))](
 		FPCGSceneSetupParams& InOutParams)
 	{
 		check(InOutParams.Scene);
@@ -61,7 +59,14 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			UE_LOG(LogProceduralVegetationDataVisualization, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
 			return;
 		}
+			
+		UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
 
+		if (PCGEditorSettings && WeakData.IsValid())
+		{
+			PCGEditorSettings->bAutoFocusViewport = WeakSettings->bAutoFocusViewport;
+		}
+			
 		const FManagedArrayCollection& Collection = WeakData->GetCollection();
 
 		FBoxSphereBounds Bounds(ForceInit);
@@ -93,7 +98,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			TEXT("/ProceduralVegetationEditor/Mannequin/Viewport_Mannequin_T_Pose.Viewport_Mannequin_T_Pose")
 		);
 
-		constexpr bool bShowMannequin = true;
+		constexpr bool bShowMannequin = false;
 		if (bShowMannequin)
 		{
 			UStaticMeshComponent* MannequinComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);

@@ -4,6 +4,7 @@
 #include "EngineAnalytics.h"
 #include "PVEditorCommands.h"
 #include "PCGDefaultExecutionSource.h"
+#include "PCGEditorSettings.h"
 #include "Subsystems/PCGEngineSubsystem.h"
 #include "PVEditorSchema.h"
 #include "ProceduralVegetation.h"
@@ -13,6 +14,7 @@
 #include "ToolMenuSection.h"
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
+#include "PCGEditor/Private/PCGEditorGraph.h"
 #include "Widgets/SPVCreateDialog.h"
 #include "Widgets/SPVExportSelectionDialog.h"
 
@@ -71,6 +73,23 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 
 	// Ask for generation
 	ExecutionSource->Generate();
+
+	// Select the first available output
+	for (auto EdNode : GetPCGEditorGraph()->Nodes)
+	{
+		if (UPCGEditorGraphNodeBase* PCGEdNode = Cast<UPCGEditorGraphNodeBase>(EdNode))
+		{
+			if (auto PCGNode = PCGEdNode->GetPCGNode())
+			{
+				if(UPVOutputSettings* Settings = Cast<UPVOutputSettings>(PCGNode->GetSettings()))
+				{
+					GetPCGEditorGraph()->SelectNodeSet({PCGEdNode}, true);
+					
+					break;
+				}
+			}
+		}
+	}
 
 	SessionStartTime = FDateTime::Now();
 
@@ -230,6 +249,20 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 	);
 }
 
+bool FPVEditor::IsPanelAvailable(const FName PanelID) const
+{
+	static TSet<FName> SupportedIDs = {
+		GetPanelID(EPCGEditorPanel::Find),
+		GetPanelID(EPCGEditorPanel::GraphEditor),
+		GetPanelID(EPCGEditorPanel::Log),
+		GetPanelID(EPCGEditorPanel::PropertyDetails1),
+		GetPanelID(EPCGEditorPanel::UserParams),
+		GetPanelID(EPCGEditorPanel::Viewport1),
+		GetPanelID(EPCGEditorPanel::Attributes1)
+	};
+	return SupportedIDs.Contains(PanelID);
+}
+
 void FPVEditor::RegisterToolbarInternal(FToolMenuSection& PCGSection) const
 {
 	RegisterToolbarButton(PCGSection, EPCGToolbarButtons::Find);
@@ -258,17 +291,29 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 {
 	FPCGEditor::OnSelectedNodesChanged(InNewSelection);
 
-#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
 	const UPCGNode* PCGNode = nullptr;
 	
 	if (!InNewSelection.IsEmpty())
 	{
-		const UPCGEditorGraphNodeBase* Node = Cast<UPCGEditorGraphNodeBase>(*InNewSelection.CreateConstIterator());
-		PCGNode = Node->GetPCGNode();
-	}
+		UPCGEditorGraphNodeBase* Node = Cast<UPCGEditorGraphNodeBase>(*InNewSelection.CreateConstIterator());
 
-	UpdateCollectionSpreadSheet(PCGNode);
-#endif
+		if (Node && Node->GetPCGNode())
+		{
+			PCGNode = Node->GetPCGNode();
+
+#if PROCEDURAL_VEGETATION_DEBUG_SHOW_COLLECTION_TAB
+			UpdateCollectionSpreadSheet(PCGNode);
+#endif			
+
+			if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(PCGNode->GetSettings()))
+			{
+				Settings->bAutoFocusViewport = bFocusViewportOnSelection;
+				bFocusViewportOnSelection = false;
+			}
+			
+			SetNodeInspected(Node, true);
+		}
+	}
 }
 
 void FPVEditor::OnExport_Clicked()
