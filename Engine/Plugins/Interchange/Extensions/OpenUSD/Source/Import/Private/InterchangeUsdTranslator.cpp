@@ -6040,7 +6040,17 @@ TOptional<UE::Interchange::FVolumePayloadData> UInterchangeUSDTranslator::GetVol
 	const IInterchangeVolumePayloadInterface* VolumeInterface = Cast<IInterchangeVolumePayloadInterface>(ExistingTranslator.Get());
 	if (VolumeInterface)
 	{
-		return VolumeInterface->GetVolumePayloadData(PayloadKey);
+		if (TOptional<UE::Interchange::FVolumePayloadData> Result = VolumeInterface->GetVolumePayloadData(PayloadKey))
+		{
+			// Bake our stage coordinate system transform into the volume, just like we do for geometry.
+			// We do this here because OpenVDB doesn't really specify a fixed coordinate system, and so we interpret it as just meaning
+			// "units" in general. This means we must go through a metersPerUnit / upAxis conversion to get it into UE's world space
+			const FUsdStageInfo StageInfo{Impl->UsdStage};
+			FTransform StageInfoTransform = UsdUtils::GetUsdToUESpaceTransform(StageInfo);
+			Result.GetValue().Transform = Result->Transform * StageInfoTransform;
+
+			return Result;
+		}
 	}
 #endif	  // USE_USD_SDK
 
