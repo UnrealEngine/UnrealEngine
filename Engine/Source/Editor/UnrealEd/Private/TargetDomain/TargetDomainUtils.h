@@ -67,7 +67,7 @@ private:
 	static void StaticInit();
 	static bool IsReservedOplogKey(FUtf8StringView Key);
 
-	UE::FZenStoreHttpClient HttpClient;
+	TUniquePtr<UE::FZenStoreHttpClient> HttpClient;
 	FCriticalSection Lock;
 	TMap<FName, FOplogEntry> Entries;
 	bool bConnectSuccessful = false;

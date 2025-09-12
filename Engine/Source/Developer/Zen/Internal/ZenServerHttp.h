@@ -107,7 +107,14 @@ public:
 		return int(ResponseCode);
 	}
 
+	inline const int GetErrorCode() const
+	{
+		return int(CurlResult);
+	}
+
 	ZEN_API FAnsiStringView GetError() const;
+
+	ZEN_API FString GetDetailedResultString(FStringView Uri) const;
 
 	inline const bool GetResponseFormatValid() const
 	{

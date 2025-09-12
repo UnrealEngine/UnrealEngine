@@ -315,7 +315,13 @@ public:
 	bool IsServiceRunningLocally() const { return bIsRunningLocally; }
 	const FZenServiceEndpoint& GetEndpoint() const { return Endpoint; }
 
-	UE_API bool TryRecovery();
+	enum class ERecoveryMode
+	{
+		Soft,	// Try to recover if we haven't done so recently and be relaxed if it fails
+		Hard	// Try to recover always and put more effort and retries to it
+	};
+
+	UE_API bool TryRecovery(ERecoveryMode RecoveryMode);
 
 	UE_API bool GetCacheStats(FZenCacheStats& Stats);
 	UE_API bool GetProjectStats(FZenProjectStats& Stats);
@@ -338,7 +344,7 @@ private:
 	bool WriteLocalPluginsConfig();
 	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FZenServiceEndpoint& OutEndpoint);
 	bool ConditionalUpdateSystemServiceInstall(const FSystemServiceSettings& InSettings);
-	bool PingService(uint32_t AttemptCount);
+	bool PingService(uint32_t AttemptCount, bool Silent);
 
 	mutable TFuture<TOptional<FGCStatus>> GCStatusRequest;
 	mutable TOptional<FGCStatus> LastGCStatus;

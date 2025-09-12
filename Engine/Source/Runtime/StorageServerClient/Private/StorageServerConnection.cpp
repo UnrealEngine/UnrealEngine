@@ -921,28 +921,31 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 bool FStorageServerConnection::HandshakeRequest()
 {
 	// Handshakes are done with a limited connection timeout so that we can find out if the destination is unreachable in a timely manner.
-	const float ConnectionTimeoutSeconds = 5.0f;
+	const float ConnectionTimeoutSeconds = 2.0f;
 
-	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(
-		BaseURI,
-		EStorageServerContentType::Unknown,
-		"GET",
-		TOptional<FIoBuffer>(),
-		EStorageServerContentType::Unknown,
-		TOptional<FIoBuffer>(),
-		ConnectionTimeoutSeconds,
-		false
-	);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
-	if (Result.IsOk())
+	for (uint32_t Attempt = 0; Attempt < 3; Attempt++)
 	{
-		FMemoryReaderView Reader(Result.ValueOrDie().GetView());
-		FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
-		// we currently don't have any concept of protocol versioning, if
-		// we succeed in communicating with the endpoint we're good since
-		// any breaking API change would need to be done in a backward
-		// compatible manner
-		return true;
+		IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(
+			BaseURI,
+			EStorageServerContentType::Unknown,
+			"GET",
+			TOptional<FIoBuffer>(),
+			EStorageServerContentType::Unknown,
+			TOptional<FIoBuffer>(),
+			ConnectionTimeoutSeconds,
+			false
+		);
+		TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+		if (Result.IsOk())
+		{
+			FMemoryReaderView Reader(Result.ValueOrDie().GetView());
+			FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
+			// we currently don't have any concept of protocol versioning, if
+			// we succeed in communicating with the endpoint we're good since
+			// any breaking API change would need to be done in a backward
+			// compatible manner
+			return true;
+		}
 	}
 
 	return false;

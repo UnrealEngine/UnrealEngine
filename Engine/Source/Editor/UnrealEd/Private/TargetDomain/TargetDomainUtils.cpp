@@ -136,13 +136,20 @@ TUniquePtr<FEditorDomainOplog> GEditorDomainOplog;
 TArray<const UTF8CHAR*> FEditorDomainOplog::ReservedOplogKeys;
 
 FEditorDomainOplog::FEditorDomainOplog()
-#if UE_WITH_ZEN
-: HttpClient(TEXT("localhost"), UE::Zen::FZenServiceInstance::GetAutoLaunchedPort() > 0 ? UE::Zen::FZenServiceInstance::GetAutoLaunchedPort() : 8558)
-#else
-: HttpClient(TEXT("localhost"), 8558)
-#endif
 {
 	StaticInit();
+
+#if UE_WITH_ZEN
+	if (UE::Zen::FZenServiceInstance::GetAutoLaunchedPort() != 0)
+	{
+		// Connect to auto-launched service
+		HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
+	}
+	else
+#endif
+	{
+		HttpClient = MakeUnique<UE::FZenStoreHttpClient>(TEXT("localhost"), 8558);
+	}
 
 	FString ProjectId = FApp::GetZenStoreProjectId();
 	FString OplogId = TEXT("EditorDomain");
@@ -164,9 +171,9 @@ FEditorDomainOplog::FEditorDomainOplog()
 #if UE_WITH_ZEN
 	if (UE::Zen::IsDefaultServicePresent())
 	{
-		bool IsLocalConnection = HttpClient.GetZenServiceInstance().IsServiceRunningLocally();
-		HttpClient.TryCreateProject(ProjectId, FStringView(), OplogId, AbsServerRoot, AbsEngineDir, AbsProjectDir, IsLocalConnection ? ProjectFilePath : FStringView());
-		HttpClient.TryCreateOplog(ProjectId, OplogId, TEXT("") /*InOplogMarkerFile*/);
+		bool IsLocalConnection = HttpClient->GetZenServiceInstance().IsServiceRunningLocally();
+		HttpClient->TryCreateProject(ProjectId, FStringView(), OplogId, AbsServerRoot, AbsEngineDir, AbsProjectDir, IsLocalConnection ? ProjectFilePath : FStringView());
+		HttpClient->TryCreateOplog(ProjectId, OplogId, TEXT("") /*InOplogMarkerFile*/);
 	}
 #endif
 }
@@ -179,7 +186,7 @@ void FEditorDomainOplog::InitializeRead()
 	}
 	UE_LOG(LogEditorDomain, Display, TEXT("Fetching EditorDomain oplog..."));
 
-	TFuture<FIoStatus> FutureOplogStatus = HttpClient.GetOplog().Next([this](TIoStatusOr<FCbObject> OplogStatus)
+	TFuture<FIoStatus> FutureOplogStatus = HttpClient->GetOplog().Next([this](TIoStatusOr<FCbObject> OplogStatus)
 		{
 			if (!OplogStatus.IsOk())
 			{
@@ -259,7 +266,7 @@ bool FEditorDomainOplog::IsReservedOplogKey(FUtf8StringView Key)
 
 bool FEditorDomainOplog::IsValid() const
 {
-	return HttpClient.IsConnected();
+	return HttpClient->IsConnected();
 }
 
 void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments)
@@ -310,7 +317,7 @@ void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWri
 
 	FCbObject Obj = PackageObj.Save().AsObject();
 	Pkg.SetObject(Obj);
-	HttpClient.AppendOp(Pkg);
+	HttpClient->AppendOp(Pkg);
 }
 
 // Note that this is destructive - we yank out the buffer memory from the 
@@ -416,7 +423,7 @@ void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
 		return;
 	}
 
-	HttpClient.ReadChunks(AttachmentHashes, [Callback = MoveTemp(Callback),&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
+	HttpClient->ReadChunks(AttachmentHashes, [Callback = MoveTemp(Callback),&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
 	{
 		for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
 		{

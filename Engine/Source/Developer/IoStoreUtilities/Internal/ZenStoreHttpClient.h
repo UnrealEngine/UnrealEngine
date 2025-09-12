@@ -86,14 +86,15 @@ public:
 	static UE_API const UTF8CHAR* FindAttachmentId(FUtf8StringView AttachmentText);
 
 private:
-	UE_API TIoStatusOr<FIoBuffer> ReadOpLogUri(FStringBuilderBase& ChunkUri, uint64 Offset = 0, uint64 Size = ~0ull);
-	UE_API bool Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType);
-	UE_API bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView Obj);
-	UE_API bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FMemoryView Payload);
-	UE_API void Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, FCbPackage& OutResponse);
-	UE_API void RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObject, TUniqueFunction<void(const FCbPackage& Response)>&& ResponseCallback);
-	UE_API bool Delete(Zen::FZenHttpRequest& Request, FStringView Uri);
-	UE_API bool ShouldRecoverAndRetry(Zen::FZenHttpRequest& Request);
+	TIoStatusOr<FIoBuffer> ReadOpLogUri(FStringBuilderBase& ChunkUri, uint64 Offset = 0, uint64 Size = ~0ull);
+	bool Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType);
+	bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView Obj);
+	bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FMemoryView Payload);
+	void Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, FCbPackage& OutResponse);
+	void RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObject, TUniqueFunction<void(const FCbPackage& Response)>&& ResponseCallback);
+	bool Delete(Zen::FZenHttpRequest& Request, FStringView Uri);
+	bool ShouldRetry(Zen::FZenHttpRequest& Request);
+	bool TryRecover();
 	void SetRequestUri(class IHttpRequest& Request, FAnsiStringView Path);
 
 	template<bool bAsync, typename T>

@@ -28,21 +28,20 @@ public:
 		THttpUniquePtr<IHttpRequest>&& InRequest,
 		FZenServiceInstance& InZenServiceInstance,
 		FOnComplete&& InOnComplete,
-		int InMaxAttempts = 1);
+		int InMaxAttempts,
+		bool InUseSoftRecovery);
 
 	ZEN_API const IHttpResponse& GetHttpResponse() { return *Response; }
 	ZEN_API const FCbPackage& GetResponsePackage() { return Package; }
 
-
 	ZEN_API void SendAsync();
 
+	ZEN_API FString GetPayloadAsString() const;
 protected:
 	// IHttpReceiver Interface
 
 	ZEN_API IHttpReceiver* OnCreate(IHttpResponse& LocalResponse);
 	ZEN_API IHttpReceiver* OnComplete(IHttpResponse& LocalResponse);
-
-	ZEN_API FString GetPayloadAsString() const;
 
 protected:
 	THttpUniquePtr<IHttpRequest> Request;
@@ -52,6 +51,7 @@ protected:
 	UE::Zen::FCbPackageReceiver BaseReceiver;
 	FOnComplete OnCompleteCallback;
 	const int MaxAttempts;
+	const bool UseSoftRecovery;
 	int Attempt;
 };
 

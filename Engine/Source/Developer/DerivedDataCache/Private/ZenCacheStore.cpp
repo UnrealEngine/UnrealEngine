@@ -1564,17 +1564,16 @@ private:
 		return &BaseReceiver;
 	}
 
-	bool ShouldRecoverAndRetry(IHttpResponse& LocalResponse)
+	bool ShouldRetry(IHttpResponse& LocalResponse)
 	{
-		if (!ZenServiceInstance.IsServiceRunningLocally())
-		{
-			return false;
-		}
-
 		if ((LocalResponse.GetErrorCode() == EHttpErrorCode::Connect) ||
 			(LocalResponse.GetErrorCode() == EHttpErrorCode::TlsConnect) ||
 			(LocalResponse.GetErrorCode() == EHttpErrorCode::TimedOut))
 		{
+			if (ZenServiceInstance.IsServiceRunningLocally())
+			{
+				return ZenServiceInstance.TryRecovery(Zen::FZenServiceInstance::ERecoveryMode::Soft);
+			}
 			return true;
 		}
 
@@ -1585,7 +1584,7 @@ private:
 	{
 		Owner->End(this, [Self = this, &LocalResponse]
 		{
-			if (Self->ShouldRecoverAndRetry(LocalResponse) && Self->ZenServiceInstance.TryRecovery())
+			if (Self->ShouldRetry(LocalResponse))
 			{
 				new FAsyncHealthReceiver(MoveTemp(Self->Request), Self->Owner, Self->ZenServiceInstance, MoveTemp(Self->OnHealthComplete));
 				return;
@@ -1639,7 +1638,8 @@ public:
 				InnerOnComplete(Self->Response, Self->Package, Self->GetPayloadAsString());
 			});
 		},
-		/*MaxAttempts*/ 3)
+		/*MaxAttempts*/ 3,
+		/*UseSoftRecovery*/ true)
 		, Owner(InOwner)
 	{
 	}

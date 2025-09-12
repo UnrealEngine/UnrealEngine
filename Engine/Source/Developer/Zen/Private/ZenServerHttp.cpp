@@ -576,6 +576,33 @@ namespace UE::Zen {
 		return GetAnsiBufferAsString(ResponseBuffer);
 	}
 
+	FString FZenHttpRequest::GetDetailedResultString(FStringView Uri) const
+	{
+		TStringBuilder<256> SB;
+		if (CurlResult != CURLE_OK)
+		{
+			SB << TEXTVIEW("Failed: ") << GetError();
+			SB << TEXTVIEW(" (") << CurlResult << TEXTVIEW(") ");
+		}
+		SB << TEXTVIEW("Url: ") << Uri;
+
+		if (ResponseCode != 0)
+		{
+			SB << TEXTVIEW(" Response: ") << LexResponseCodeToString(ResponseCode) << TEXTVIEW(" (") << ResponseCode << TEXTVIEW(")");
+		}
+
+		FString ResponseString = GetResponseAsString();
+		if (!ResponseString.IsEmpty())
+		{
+			SB << TEXTVIEW(" \"") << ResponseString << TEXTVIEW("\"");
+		}
+		else if (int64 PayloadSize = ResponseBuffer.Num(); PayloadSize > 0)
+		{
+			SB << TEXTVIEW(" ") << PayloadSize << TEXTVIEW(" bytes");
+		}
+		return SB.ToString();
+	}
+
 	FCbObjectView FZenHttpRequest::GetResponseAsObject() const
 	{
 		return FCbObjectView(ResponseBuffer.GetData());

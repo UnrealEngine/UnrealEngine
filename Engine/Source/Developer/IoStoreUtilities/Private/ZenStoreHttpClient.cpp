@@ -147,20 +147,29 @@ FZenStoreHttpClient::TryCreateProject(FStringView InProjectId,
 
 			if (!Post(*Request, ProjectUri, ProjInfo.Save().AsObject()))
 			{
-				UE_LOG(LogZenStore, Display, TEXT("Zen project '%s' creation FAILED"), *FString(InProjectId));
+				UE_LOG(LogZenStore, Warning, TEXT("Zen project '%s' creation FAILED: %s"), *FString(InProjectId), *Request->GetDetailedResultString(ProjectUri));
 				bConnectionSucceeded = false;
 
 				// TODO: how to recover / handle this?
 			}
-			else if (Request->GetResponseCode() == 201)
-			{
-				UE_LOG(LogZenStore, Display, TEXT("Zen project '%s' created"), *FString(InProjectId));
-				bConnectionSucceeded = true;
-			}
 			else
 			{
-				UE_LOG(LogZenStore, Warning, TEXT("Zen project '%s' creation returned success but not HTTP 201"), *FString(InProjectId));
-				bConnectionSucceeded = true;
+				const int ResponseCode = Request->GetResponseCode();
+				if (ResponseCode == 201)
+				{
+					UE_LOG(LogZenStore, Display, TEXT("Zen project '%s' created"), *FString(InProjectId));
+					bConnectionSucceeded = true;
+				}
+				else if (200 <= ResponseCode && ResponseCode < 300)
+				{
+					UE_LOG(LogZenStore, Warning, TEXT("Zen project '%s' creation returned success but unexpected result: %s"), *FString(InProjectId), *Request->GetDetailedResultString(ProjectUri));
+					bConnectionSucceeded = true;
+				}
+				else
+				{
+					UE_LOG(LogZenStore, Warning, TEXT("Zen project '%s' creation FAILED: %s"), *FString(InProjectId), *Request->GetDetailedResultString(ProjectUri));
+					bConnectionSucceeded = false;
+				}
 			}
 		}
 	}
@@ -183,10 +192,14 @@ bool FZenStoreHttpClient::TryDeleteOplog(FStringView InProjectId, FStringView In
 	{
 		return false;
 	}
-	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
 	UE_LOG(LogZenStore, Display, TEXT("Deleting oplog '%s/%s' if it exists"), *FString(InProjectId), *FString(InOplogId));
 	bool Success = Delete(*Request, OplogPath);
+	if (!Success && Request->GetResponseCode() != 404)
+	{
+		UE_LOG(LogZenStore, Warning, TEXT("Deleting oplog FAILED: %s"), *Request->GetDetailedResultString(OplogPath));
+	}
 	return Success;
 }
 
@@ -197,7 +210,7 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 		return false;
 	}
 
-	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
 	TArray64<uint8> GetBuffer;
 	FCbObjectView OplogInfo;
@@ -220,18 +233,29 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 
 		if (!Post(*Request, OplogPath, OplogCreateInfo.AsObjectView()))
 		{
-			UE_LOG(LogZenStore, Error, TEXT("Zen oplog '%s/%s' creation FAILED"), *FString(InProjectId), *FString(InOplogId));
+			UE_LOG(LogZenStore, Warning, TEXT("Zen oplog '%s/%s' creation FAILED: %s"), *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
 			// Demote the connection status back to not connected
 			bConnectionSucceeded = false;
 			return false;
 		}
-		else if (Request->GetResponseCode() == 201)
-		{
-			UE_LOG(LogZenStore, Display, TEXT("Zen oplog '%s/%s' created"), *FString(InProjectId), *FString(InOplogId));
-		}
 		else
 		{
-			UE_LOG(LogZenStore, Warning, TEXT("Zen oplog '%s/%s' creation returned success but not HTTP 201"), *FString(InProjectId), *FString(InOplogId));
+			const int ResponseCode = Request->GetResponseCode();
+			if (ResponseCode == 201)
+			{
+				UE_LOG(LogZenStore, Display, TEXT("Zen oplog '%s/%s' created"), *FString(InProjectId), *FString(InOplogId));
+			}
+			else if (200 <= ResponseCode && ResponseCode < 300)
+			{
+				UE_LOG(LogZenStore, Warning, TEXT("Zen oplog '%s/%s' creation returned success but unexpected result: %s"), *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
+			}
+			else
+			{
+				UE_LOG(LogZenStore, Warning, TEXT("Zen oplog '%s/%s' creation FAILED: %s"), *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
+				// Demote the connection status back to not connected
+				bConnectionSucceeded = false;
+				return false;
+			}
 		}
 
 		// Issue another GET to retrieve information
@@ -241,6 +265,12 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 		if (Download(*Request, OplogPath, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
 		{
 			OplogInfo = FCbObjectView(GetBuffer.GetData());
+		}
+		else
+		{
+			UE_LOG(LogZenStore, Warning, TEXT("Zen oplog '%s/%s' get FAILED: %s"), *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
+			bConnectionSucceeded = false;
+			return false;
 		}
 	}
 
@@ -252,21 +282,22 @@ void FZenStoreHttpClient::InitializeReadOnly(FStringView InProjectId, FStringVie
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenStoreHttp_InitializeReadOnly);
 
-	UE_LOG(LogZenStore, Display, TEXT("Establishing oplog %s / %s"), *FString(InProjectId), *FString(InOplogId));
+	UE_LOG(LogZenStore, Display, TEXT("Opening oplog %s / %s"), *FString(InProjectId), *FString(InOplogId));
 
 	// Establish project
 
+	ProjectPath = WriteToString<128>("/prj/", InProjectId);
 	{
-		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
 		TArray64<uint8> GetBuffer;
 
 		// TODO: how to handle failure here? This is probably the most likely point of failure
 		// if the service is not up or not responding
 
-		if (!Download(*Request, WriteToString<128>("/prj/", InProjectId), &GetBuffer, Zen::EContentType::CbObject) || Request->GetResponseCode() != 200)
+		if (!Download(*Request, ProjectPath, &GetBuffer, Zen::EContentType::CbObject) || Request->GetResponseCode() != 200)
 		{
-			UE_LOG(LogZenStore, Fatal, TEXT("Zen project '%s' not found"), *FString(InProjectId));
+			UE_LOG(LogZenStore, Fatal, TEXT("Zen project '%s' get FAILED: %s"), *FString(InProjectId), *Request->GetDetailedResultString(ProjectPath));
 			bConnectionSucceeded = false;
 		}
 		else
@@ -279,15 +310,15 @@ void FZenStoreHttpClient::InitializeReadOnly(FStringView InProjectId, FStringVie
 	check(IsConnected());
 
 	{
-		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
 		OplogPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId);
-		ProjectPath = WriteToString<128>("/prj/", InProjectId);
 
 		TArray64<uint8> GetBuffer;
 		if (!Download(*Request, OplogPath, &GetBuffer, Zen::EContentType::CbObject) || Request->GetResponseCode() != 200)
 		{
-			UE_LOG(LogZenStore, Fatal, TEXT("Zen oplog '%s'/'%s' not found"), *FString(InProjectId), *FString(InOplogId));
+			UE_LOG(LogZenStore, Fatal, TEXT("Zen oplog '%s/%s' get FAILED: %s"), *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
+			bConnectionSucceeded = false;
 		}
 	}
 
@@ -297,7 +328,7 @@ void FZenStoreHttpClient::InitializeReadOnly(FStringView InProjectId, FStringVie
 bool FZenStoreHttpClient::Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType)
 {
 	Zen::FZenHttpRequest::Result Res = Request.PerformBlockingDownload(Uri, Buffer, AcceptType);
-	if (ShouldRecoverAndRetry(Request))
+	if (ShouldRetry(Request))
 	{
 		Request.Reset();
 		Res = Request.PerformBlockingDownload(Uri, Buffer, AcceptType);
@@ -308,7 +339,7 @@ bool FZenStoreHttpClient::Download(Zen::FZenHttpRequest& Request, FStringView Ur
 bool FZenStoreHttpClient::Post(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView Obj)
 {
 	Zen::FZenHttpRequest::Result Res = Request.PerformBlockingPost(Uri, Obj);
-	if (ShouldRecoverAndRetry(Request))
+	if (ShouldRetry(Request))
 	{
 		Request.Reset();
 		Res = Request.PerformBlockingPost(Uri, Obj);
@@ -319,7 +350,7 @@ bool FZenStoreHttpClient::Post(Zen::FZenHttpRequest& Request, FStringView Uri, F
 bool FZenStoreHttpClient::Post(Zen::FZenHttpRequest& Request, FStringView Uri, FMemoryView Payload)
 {
 	Zen::FZenHttpRequest::Result Res = Request.PerformBlockingPost(Uri, Payload);
-	if (ShouldRecoverAndRetry(Request))
+	if (ShouldRetry(Request))
 	{
 		Request.Reset();
 		Res = Request.PerformBlockingPost(Uri, Payload);
@@ -373,7 +404,7 @@ void FZenStoreHttpClient::Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, F
 		Request->Send(&Receiver, HttpResponse);
 		int StatusCode = HttpResponse->GetStatusCode();
 
-		bRetry = Receiver.ShouldRecoverAndRetry(ZenService.GetInstance(), *HttpResponse) && (++Attempt < MaxAttempts);
+		bRetry = Receiver.ShouldRetry(ZenService.GetInstance(), *HttpResponse, /*UseSoftRecovery*/ false) && (++Attempt < MaxAttempts);
 	}
 	while (bRetry);
 }
@@ -405,14 +436,15 @@ void FZenStoreHttpClient::RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObje
 				delete Receiver;
 			});
 		},
-		/*MaxAttempts*/ 2);
+		/*MaxAttempts*/ 2,
+		/*UseSoftRecovery */ false);
 	PackageReceiver->SendAsync();
 } //-V773
 
 bool FZenStoreHttpClient::Delete(Zen::FZenHttpRequest& Request, FStringView Uri)
 {
 	Zen::FZenHttpRequest::Result Res = Request.PerformBlockingDelete(Uri);
-	if (ShouldRecoverAndRetry(Request))
+	if (ShouldRetry(Request))
 	{
 		Request.Reset();
 		Res = Request.PerformBlockingDelete(Uri);
@@ -420,25 +452,39 @@ bool FZenStoreHttpClient::Delete(Zen::FZenHttpRequest& Request, FStringView Uri)
 	return Res == Zen::FZenHttpRequest::Result::Success;
 }
 
-bool FZenStoreHttpClient::ShouldRecoverAndRetry(Zen::FZenHttpRequest& Request)
+bool FZenStoreHttpClient::ShouldRetry(Zen::FZenHttpRequest& Request)
 {
-	if (!ZenService.GetInstance().IsServiceRunningLocally())
-	{
-		return false;
-	}
-
 	const int ConnectError = 7;
 	const int SSLConnectError = 35;
 	const int TimeoutError = 28;
+	const int SendError = 55;
+	const int ReceiveError = 56;
 
-	if ((Request.GetResponseCode() == ConnectError) ||
-		(Request.GetResponseCode() == SSLConnectError) ||
-		(Request.GetResponseCode() == TimeoutError))
+	if ((Request.GetErrorCode() == ConnectError) ||
+		(Request.GetErrorCode() == SSLConnectError) ||
+		(Request.GetErrorCode() == TimeoutError) ||
+		(Request.GetErrorCode() == SendError) ||
+		(Request.GetErrorCode() == ReceiveError))
 	{
-		return true;
+		return TryRecover();
+	}
+	else if (Request.GetResponseCode() == 404 && Request.GetResponseAsString().Contains("No suitable route found"))
+	{
+		// This is a special case if we happen to hit the port while zenserver is starting up - it is worth a retry
+		return TryRecover();
 	}
 
 	return false;
+}
+
+bool FZenStoreHttpClient::TryRecover()
+{
+	Zen::FZenServiceInstance& ZenInstance = ZenService.GetInstance();
+	if (ZenInstance.IsServiceRunningLocally())
+	{
+		return ZenInstance.TryRecovery(Zen::FZenServiceInstance::ERecoveryMode::Hard);
+	}
+	return true;
 }
 
 TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
@@ -454,7 +500,7 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 		const int32 Salt = SaltGen.Next();
 		bool bIsUsingTempFiles = false;
 
-		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
 		if (TempDirPath.IsEmpty())
 		{
@@ -486,26 +532,19 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 				FCbFieldIterator Prep = Writer.Save();
 
-				bool IsOk = false;			
-				if (Post(*Request, OplogPrepNewEntryPath, Prep.AsObjectView()))
+				if (Post(*Request, OplogPrepNewEntryPath, Prep.AsObjectView()) && Request->GetResponseCode() == 200)
 				{
-					FCbObjectView NeedObject;
+					FCbObjectView NeedObject = FCbObjectView(Request->GetResponseBuffer().GetData());
 
-					if (Request->GetResponseCode() == 200)
+					for (auto& Entry : NeedObject["need"])
 					{
-						NeedObject = FCbObjectView(Request->GetResponseBuffer().GetData());
-
-						for (auto& Entry : NeedObject["need"])
-						{
-							NeedChunks.Add(Entry.AsHash());
-						}
-
-						IsOk = true;
+						NeedChunks.Add(Entry.AsHash());
 					}
 				}
-
-				if (!IsOk)
+				else
 				{
+					UE_LOG(LogZenStore, Warning, TEXT("Oplog prep FAILED: %s"), *Request->GetDetailedResultString(OplogPrepNewEntryPath));
+
 					UE_LOG(LogZenStore, Warning, TEXT("Unable to check for needed chunks, assuming all are needed"));
 					for (const FCbAttachment& Attachment : Attachments)
 					{
@@ -605,12 +644,13 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 		Request->Reset();
 
-		if (Post(*Request, NewOpPostUri, SerializedPackage.GetView()))
+		if (Post(*Request, NewOpPostUri, SerializedPackage.GetView()) && (Request->GetResponseCode() == 200 || Request->GetResponseCode() == 201))
 		{
 			return TIoStatusOr<uint64>(SerializedPackage.TotalSize());
 		}
 		else
 		{
+			UE_LOG(LogZenStore, Warning, TEXT("Oplog write FAILED: %s"), *Request->GetDetailedResultString(OplogPrepNewEntryPath));
 			return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Append OpLog failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("'")));
 		}
 	}
@@ -622,7 +662,7 @@ TIoStatusOr<uint64> FZenStoreHttpClient::GetChunkSize(const FIoChunkId& Id)
 
 	check(bAllowRead);
 
-	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 	TStringBuilder<128> ChunkUri;
 	ChunkUri << OplogPath << '/' << Id << "/info";
 	if (Download(*Request, ChunkUri, nullptr, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
@@ -631,9 +671,9 @@ TIoStatusOr<uint64> FZenStoreHttpClient::GetChunkSize(const FIoChunkId& Id)
 		const uint64 ChunkSize = ResponseObj["size"].AsUInt64(0);
 		return ChunkSize;
 	}
-	else if (int ResponseCode = Request->GetResponseCode(); ResponseCode != 404)
+	if (int ResponseCode = Request->GetResponseCode(); ResponseCode != 404)
 	{
-		UE_LOG(LogZenStore, Verbose, TEXT("Request '%s' failed. Error: %s. Status: %s (%d). \"%s\""), *ChunkUri, *FString(Request->GetError()), *FString(UE::Zen::FZenHttpRequest::LexResponseCodeToString(ResponseCode)), ResponseCode, *Request->GetResponseAsString());
+		UE_LOG(LogZenStore, Verbose, TEXT("Get chunk request FAILED: %s"), *Request->GetDetailedResultString(ChunkUri));
 	}
 	return FIoStatus(EIoErrorCode::NotFound);
 }
@@ -827,7 +867,7 @@ TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadOpLogUri(FStringBuilderBase& Chu
 {
 	check(bAllowRead);
 
-	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 	TArray64<uint8> GetBuffer;
 
 	bool bHaveQuery = false;
@@ -894,14 +934,10 @@ TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadOpLogUri(FStringBuilderBase& Chu
 	else
 	{
 		int ResponseCode = Request->GetResponseCode();
+		UE_LOG(LogZenStore, Log, TEXT("Get chunk request FAILED: %s"), *Request->GetDetailedResultString(ChunkUri));
 		if (ResponseCode == 404)
 		{
-			UE_LOG(LogZenStore, Log, TEXT("Request '%s' failed with %s (%d). \"%s\""), *ChunkUri, *FString(UE::Zen::FZenHttpRequest::LexResponseCodeToString(ResponseCode)), ResponseCode, *Request->GetResponseAsString());
 			return FIoStatus(EIoErrorCode::NotFound);
-		}
-		else
-		{
-			UE_LOG(LogZenStore, Log, TEXT("Request '%s' failed. Error: %s. Status: %s (%d). \"%s\""), *ChunkUri, *FString(Request->GetError()), *FString(UE::Zen::FZenHttpRequest::LexResponseCodeToString(ResponseCode)), ResponseCode, *Request->GetResponseAsString());
 		}
 	}
 	return FIoStatus(EIoErrorCode::ReadError);
@@ -1084,15 +1120,16 @@ FZenStoreHttpClient::EndBuildPass(FCbPackage OpEntry)
 
 	UE_LOG(LogZenStore, Verbose, TEXT("Package size: %lld"), SerializedPackage.TotalSize());
 
-	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
 	FMemoryView Payload { SerializedPackage.GetData(), (uint64)SerializedPackage.TotalSize()};
-	if (Post(*Request, OplogNewEntryPath, Payload))
+	if (Post(*Request, OplogNewEntryPath, Payload) && (Request->GetResponseCode() == 200 || Request->GetResponseCode() == 201))
 	{
 		return static_cast<uint64>(Payload.GetSize());
 	}
 	else
 	{
+		UE_LOG(LogZenStore, Warning, TEXT("Oplog end FAILED: %s"), *Request->GetDetailedResultString(OplogNewEntryPath));
 		return (FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("End build pass failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("'"));
 	}
 }

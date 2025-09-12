@@ -1562,20 +1562,30 @@ static bool ShutdownZenServerProcess(int Pid, double MaximumWaitDurationSeconds 
 				}
 			}
 		}
+		if (!ZenServerState::IsProcessRunning(Pid))
+		{
+			UE_LOG(LogZenServiceInstance, Display, TEXT("Successfully shut down zenserver process with pid %d"), Pid);
+			return true;
+		}
+	}
+	else if (!ZenServerState::IsProcessRunning(Pid))
+	{
+		UE_LOG(LogZenServiceInstance, Display, TEXT("Found no active process with pid %d"), Pid);
+		return true;
+	}
+
+	UE_LOG(LogZenServiceInstance, Display, TEXT("Attempting termination of process with pid %d"), Pid);
+	if (ZenServerState::Terminate(Pid))
+	{
+		UE_LOG(LogZenServiceInstance, Warning, TEXT("Terminated process with pid %d"), Pid);
+		return true;
 	}
 	if (ZenServerState::IsProcessRunning(Pid))
 	{
-		UE_LOG(LogZenServiceInstance, Display, TEXT("Attempting termination of zenserver process with pid %d"), Pid);
-		if (!ZenServerState::Terminate(Pid))
-		{
-			if (ZenServerState::IsProcessRunning(Pid))
-			{
-				UE_LOG(LogZenServiceInstance, Warning, TEXT("Failed to terminate zenserver process with pid %d"), Pid);
-				return false;
-			}
-		}
+		UE_LOG(LogZenServiceInstance, Warning, TEXT("Failed to terminate process with pid %d"), Pid);
+		return false;
 	}
-	UE_LOG(LogZenServiceInstance, Display, TEXT("Successfully shut down zenserver process with pid %d"), Pid);
+	UE_LOG(LogZenServiceInstance, Display, TEXT("No longer any active process with pid %d"), Pid);
 	return true;
 }
 
@@ -2270,11 +2280,11 @@ FZenServiceInstance::IsServiceRunning()
 bool
 FZenServiceInstance::IsServiceReady()
 {
-	return PingService(2);
+	return PingService(2, /*Silent*/ false);
 }
 
 bool 
-FZenServiceInstance::PingService(uint32_t AttemptCount)
+FZenServiceInstance::PingService(uint32_t AttemptCount, bool Silent)
 {
 	uint32 Attempt = 0;
 	while (IsServiceRunning())
@@ -2286,7 +2296,10 @@ FZenServiceInstance::PingService(uint32_t AttemptCount)
 		
 		if (Result == Zen::FZenHttpRequest::Result::Success && Zen::IsSuccessCode(Request.GetResponseCode()))
 		{
-			UE_LOGFMT(LogZenServiceInstance, Display, "Unreal Zen Storage Server HTTP service at {Domain} status: {Response}.", Endpoint.GetURL(), Request.GetResponseAsString());
+			if (!Silent)
+			{
+				UE_LOGFMT(LogZenServiceInstance, Display, "Unreal Zen Storage Server HTTP service at {Domain} status: {Response}.", Endpoint.GetURL(), Request.GetResponseAsString());
+			}
 			return true;
 		}
 
@@ -2294,13 +2307,19 @@ FZenServiceInstance::PingService(uint32_t AttemptCount)
 		{
 			if (Attempt == AttemptCount)
 			{
-				UE_LOGFMT(LogZenServiceInstance, Warning, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", Endpoint.GetURL(), Request.GetResponseCode(), Request.GetResponseAsString());
+				if (!Silent)
+				{
+					UE_LOGFMT(LogZenServiceInstance, Warning, "Unable to reach Local Unreal Zen Storage Server HTTP service at {Domain}: {Result}", Endpoint.GetURL(), Request.GetDetailedResultString(Endpoint.GetURL()));
+				}
 				break;
 			}
 		}
 		else
 		{
-			UE_LOGFMT(LogZenServiceInstance, Display, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", Endpoint.GetURL(), Request.GetResponseCode(), Request.GetResponseAsString());
+			if (!Silent)
+			{
+				UE_LOGFMT(LogZenServiceInstance, Display, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}: {Result}", Endpoint.GetURL(), Request.GetDetailedResultString(Endpoint.GetURL()));
+			}
 			break;
 		}
 	}
@@ -2308,11 +2327,17 @@ FZenServiceInstance::PingService(uint32_t AttemptCount)
 }
 
 bool 
-FZenServiceInstance::TryRecovery()
+FZenServiceInstance::TryRecovery(ERecoveryMode RecoveryMode)
 {
 	if (!bHasLaunchedLocal)
 	{
 		return false;
+	}
+
+	if (PingService(1, /*Silent*/ true))
+	{
+		UE_LOG(LogZenServiceInstance, Verbose, TEXT("Local ZenServer status: Healthy. Skipping recovery"));
+		return true;
 	}
 
 	const FString ExecutablePath = GetLocalServiceInstallPath();
@@ -2325,81 +2350,102 @@ FZenServiceInstance::TryRecovery()
 
 	FTimespan TimespanSinceLastRecovery = FDateTime::UtcNow() - FDateTime(LastRecoveryTicks.load(std::memory_order_relaxed));
 
-	if (TimespanSinceLastRecovery > MinimumDurationSinceLastRecovery)
+	if (RecoveryMode == ERecoveryMode::Hard || (TimespanSinceLastRecovery > MinimumDurationSinceLastRecovery))
 	{
-		FSystemWideCriticalSection RecoveryCriticalSection(TEXT("ZenServerLaunch"), MaximumWaitForHealth);
-		if (!RecoveryCriticalSection.IsValid())
+		const uint32_t MaxAttempts = RecoveryMode == ERecoveryMode::Hard ? 3 : 1;
+		uint32_t Attempts = 0;
+		for(;;)
 		{
-			// A recovery is already in progress but did not complete in time, we assume we failed and let recovery continue on a different thread
-			return false;
-		}
-
-		// We test if the service is healthy as a different process might already have triggered a recovery
-		bLastRecoveryResult = PingService(1);
-		if (bLastRecoveryResult)
-		{
-			UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer status: Healthy. Skipping recovery"));
-		}
-		else
-		{
-			// Update timespan since it may have changed since we waited to enter the crit section
-			TimespanSinceLastRecovery = FDateTime::UtcNow() - FDateTime(LastRecoveryTicks.load(std::memory_order_relaxed));
-			if (TimespanSinceLastRecovery > MinimumDurationSinceLastRecovery)
+			Attempts++;
+			FSystemWideCriticalSection RecoveryCriticalSection(TEXT("ZenServerLaunch"), MaximumWaitForHealth);
+			if (!RecoveryCriticalSection.IsValid())
 			{
-				UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer recovery being attempted..."));
-
-				uint16 Port = GetEndpoint().GetPort();
-
-				bool bShutdownExistingInstance = true;
+				// A recovery is already in progress but did not complete in time, we assume we failed and let recovery continue on a different thread
+				if (PingService(1, /*Silent*/ true))
 				{
-					const ZenServerState ServerState(/* ReadOnly */true);
-					const ZenServerState::ZenServerEntry* Entry = ServerState.LookupByEffectiveListenPort(Port);
-					if (Entry)
-					{
-						if (Entry->Pid.load(std::memory_order_relaxed) != AutoLaunchedPid)
-						{
-							// The running process pid is not the same as the one we launched.  The process was relaunched elsewhere. Avoid shutting it down again.
-							bShutdownExistingInstance = false;
-						}
-					}
+					return true;
 				}
-				if (bShutdownExistingInstance && !ShutdownZenServerProcess((int)AutoLaunchedPid))	// !ShutdownRunningServiceUsingEffectivePort(Port))
+				if (Attempts == MaxAttempts)
 				{
+					UE_LOG(LogZenServiceInstance, Verbose, TEXT("Waiting for other process to complete recovery failed, abandonding recovery attempt"));
 					return false;
-				}
-
-				AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, Endpoint);
-				Port = GetEndpoint().GetPort();
-
-				FDateTime StartedWaitingForHealth = FDateTime::UtcNow();
-				bLastRecoveryResult = PingService(1);
-				while (!bLastRecoveryResult)
-				{
-					FTimespan WaitForHealth = FDateTime::UtcNow() - StartedWaitingForHealth;
-					if (WaitForHealth > MaximumWaitForHealth)
-					{
-						UE_LOG(LogZenServiceInstance, Warning, TEXT("Local ZenServer recovery timed out waiting for service to become healthy"));
-						break;
-					}
-
-					FPlatformProcess::Sleep(0.5f);
-					if (!IsZenProcessUsingEffectivePort(Port))
-					{
-						AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, Endpoint);
-					}
-					bLastRecoveryResult = PingService(1);
-				}
-				LastRecoveryTicks.store(FDateTime::UtcNow().GetTicks(), std::memory_order_relaxed);
-				UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer recovery finished."));
-				if (bLastRecoveryResult)
-				{
-					UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer post recovery status: Healthy"));
 				}
 				else
 				{
-					UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer post recovery status: NOT healthy"));
+					UE_LOG(LogZenServiceInstance, Verbose, TEXT("Waiting for other process to complete recovery failed, retrying..."));
+					continue;
 				}
 			}
+
+			// We test if the service is healthy as a different process might already have triggered a recovery
+			bLastRecoveryResult = PingService(1, /*Silent*/ false);
+			if (!bLastRecoveryResult)
+			{
+				const uint64_t RecoveryStartTime = FPlatformTime::Cycles64();
+
+				// Update timespan since it may have changed since we waited to enter the crit section
+				TimespanSinceLastRecovery = FDateTime::UtcNow() - FDateTime(LastRecoveryTicks.load(std::memory_order_relaxed));
+				if (RecoveryMode == ERecoveryMode::Hard || (TimespanSinceLastRecovery > MinimumDurationSinceLastRecovery))
+				{
+					UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer is unreachable, initiating recovery..."));
+
+					uint16 Port = GetEndpoint().GetPort();
+
+					bool bShutdownExistingInstance = true;
+					{
+						const ZenServerState ServerState(/* ReadOnly */true);
+						const ZenServerState::ZenServerEntry* Entry = ServerState.LookupByEffectiveListenPort(Port);
+						if (Entry)
+						{
+							if (Entry->Pid.load(std::memory_order_relaxed) != AutoLaunchedPid)
+							{
+								// The running process pid is not the same as the one we launched.  The process was relaunched elsewhere. Avoid shutting it down again.
+								bShutdownExistingInstance = false;
+							}
+						}
+					}
+					if (bShutdownExistingInstance && !ShutdownZenServerProcess((int)AutoLaunchedPid))	// !ShutdownRunningServiceUsingEffectivePort(Port))
+					{
+						UE_LOG(LogZenServiceInstance, Warning, TEXT("Local ZenServer recovery failed to shut down running instance with pid %d"), AutoLaunchedPid);
+						return false;
+					}
+
+					AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, Endpoint);
+					Port = GetEndpoint().GetPort();
+
+					FDateTime StartedWaitingForHealth = FDateTime::UtcNow();
+					bLastRecoveryResult = PingService(1, /*Silent*/ true);
+					while (!bLastRecoveryResult)
+					{
+						FTimespan WaitForHealth = FDateTime::UtcNow() - StartedWaitingForHealth;
+						if (WaitForHealth > MaximumWaitForHealth)
+						{
+							UE_LOG(LogZenServiceInstance, Warning, TEXT("Local ZenServer recovery timed out waiting for service to become healthy"));
+							break;
+						}
+
+						FPlatformProcess::Sleep(0.5f);
+						if (!IsZenProcessUsingEffectivePort(Port))
+						{
+							AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, Endpoint);
+						}
+						bLastRecoveryResult = PingService(1, /*Silent*/ false);
+					}
+
+					double ZenRecoveryDuration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - RecoveryStartTime);
+					if (bLastRecoveryResult)
+					{
+						UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer at %s post recovery finished in %.3lf seconds, status: Healthy"), *Endpoint.GetURL(), ZenRecoveryDuration);
+						LastRecoveryTicks.store(0, std::memory_order_relaxed);
+					}
+					else
+					{
+						UE_LOG(LogZenServiceInstance, Warning, TEXT("Local ZenServer at %s post recovery finished in %.3lf seconds, status: NOT healthy"), *Endpoint.GetURL(), ZenRecoveryDuration);
+						LastRecoveryTicks.store(FDateTime::UtcNow().GetTicks(), std::memory_order_relaxed);
+					}
+				}
+			}
+			break;
 		}
 	}
 
@@ -2527,9 +2573,13 @@ FZenServiceInstance::Initialize()
 							}
 							AutoLaunchedPort = GetEndpoint().GetPort();
 							bIsRunningLocally = true;
-							if (PingService(2))
+							if (IsServiceReady())
 							{
 								break;
+							}
+							else
+							{
+								UE_LOG(LogZenServiceInstance, Warning, TEXT("Local ZenServer AutoLaunch completed but unable to reach service at %s"), *Endpoint.GetURL());
 							}
 						}
 					}
@@ -2843,6 +2893,24 @@ bool AddCurrentProcessAsSponsor(uint16 DesiredPort)
 static
 bool UninstallSystemService(FString UtilityPath)
 {
+	{
+		FString Output;
+		int32 ReturnCode;
+		if (RunZenUtility(UtilityPath, TEXT("service status"), Output, ReturnCode))
+		{
+			// 2 = bad arguments (old zen.exe version)
+			if (ReturnCode == 2)
+			{
+				return true;
+			}
+			// 1 = not installed
+			if (ReturnCode == 1 && Output.Contains("is not installed"))
+			{
+				return true;
+			}
+		}
+	}
+
 	FString RunningExecutable;
 	FString RunningCommandLine;
 	uint16 RunningPort;
@@ -2888,13 +2956,13 @@ bool UninstallSystemService(FString UtilityPath)
 
 	// Versions of zen that don't know about the service command will still return 0 for 'service status', leading to warnings
 	// later on in this code when we try to uninstall.
-	if (Output.StartsWith("Unknown command"))
+	if (Output.Contains("Unknown command"))
 	{
 		return true;
 	}
 
 	// zen returns 1 for status of a service that's not installed
-	if (ReturnCode == 1)
+	if (ReturnCode == 1 && Output.Contains("is not installed"))
 	{
 		return true;
 	}
