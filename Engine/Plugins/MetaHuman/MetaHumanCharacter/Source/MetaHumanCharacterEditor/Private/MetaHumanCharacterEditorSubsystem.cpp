@@ -1649,6 +1649,7 @@ void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<con
 
 	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(OutFaceMaterials, InCharacter->SynthesizedFaceTextures);
 	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(OutFaceMaterials, OutBodyMaterial, InCharacter->SkinSettings);
+	FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(OutFaceMaterials, InCharacter->EyesSettings);
 	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Foundation, bUseFaceMaterialsWithVTSupport);
 	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Eyes, bUseFaceMaterialsWithVTSupport);
 	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Blush, bUseFaceMaterialsWithVTSupport);
