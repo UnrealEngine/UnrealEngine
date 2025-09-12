@@ -4,10 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "FileHelpers.h"
+#include "Containers/Map.h"
 
 class ALandscapeProxy;
 class ALandscapeStreamingProxy;
 class ULandscapeLayerInfoObject;
+class FMenuBuilder;
+struct FEditLayerMenuBlock;
+using FEditLayerCategoryToEntryMap = TMap<FName, FEditLayerMenuBlock>;
 
 namespace LandscapeEditorUtils
 {
@@ -29,4 +33,7 @@ namespace LandscapeEditorUtils
 
 	TArray<FAssetData> GetLandscapeTargetLayerInfoAssets();
 	TOptional<FAssetData> FindLandscapeTargetLayerInfoAsset(const FName& LayerName, const FString& TargetLayerAssetPackagePath);
+
+	// Edit layer context menu customization
+	void BuildContextMenuFromCategoryEntryMap(const FEditLayerCategoryToEntryMap& InMap, FMenuBuilder& OutMenuBuilder);
 }

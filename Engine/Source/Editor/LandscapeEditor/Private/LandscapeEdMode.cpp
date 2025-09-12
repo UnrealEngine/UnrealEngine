@@ -4010,17 +4010,33 @@ void FEdModeLandscape::SetSelectedEditLayer(int32 InLayerIndex)
 	{
 		Landscape->Modify(false);
 		Landscape->SetSelectedEditLayerIndex(InLayerIndex);
-		const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(InLayerIndex);
-
-		if (EditLayer && EditLayer->IsA<ULandscapeEditLayerSplines>())
-		{
-			SetCurrentToolMode("ToolMode_Manage", false);
-			SetCurrentTool(FName("Splines"));
-		}
 	}
 
 	RefreshDetailPanel();
 	RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_Client_Editing);
+}
+
+void FEdModeLandscape::ToggleSplinesTool(const ULandscapeEditLayerBase* InEditLayer)
+{
+	const ALandscape* Landscape = GetLandscape();
+	 
+	if (Landscape == nullptr || InEditLayer == nullptr)
+	{
+		return;
+	}
+
+	if (InEditLayer->IsA<ULandscapeEditLayerSplines>() && CurrentTool->GetToolName() != FName("Splines"))
+	{
+		SetCurrentToolMode("ToolMode_Manage", false);
+		SetCurrentTool(FName("Splines"));
+	}
+	else
+	{
+		SetCurrentToolMode("ToolMode_Sculpt", false);
+		SetCurrentTool(FName("Sculpt"));
+	}
+
+	SetSelectedEditLayer(Landscape->GetLayerIndex(InEditLayer->GetGuid()));
 }
 
 int32 FEdModeLandscape::GetSelectedEditLayerIndex() const
