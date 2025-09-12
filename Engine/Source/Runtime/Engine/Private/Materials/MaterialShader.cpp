@@ -3439,6 +3439,23 @@ FPSOPrecacheDataArray FMaterialShaderMap::CollectPSOPrecacheData(const FMaterial
 #endif // PSO_PRECACHING_VALIDATE
 
 				PSOCollector->CollectPSOInitializers(SceneTexturesConfig, *PrecacheParams.Material, PrecacheParams.VertexFactoryData, PrecacheParams.PrecachePSOParams, PSOInitializers);
+
+#if PLATFORM_ANDROID
+				// TODO: AJB temporarily un-set subpass index if no subpass hint was specified.
+				for (FPSOPrecacheData& PrecacheData : PSOInitializers)
+				{
+					switch (PrecacheData.Type)
+					{
+						case FPSOPrecacheData::EType::Graphics:
+						{
+							if (PrecacheData.GraphicsPSOInitializer.SubpassHint == ESubpassHint::None)
+							{
+								PrecacheData.GraphicsPSOInitializer.SubpassIndex = 0;
+							}
+						}
+					}
+				}
+#endif
 				delete PSOCollector;
 			}
 		}

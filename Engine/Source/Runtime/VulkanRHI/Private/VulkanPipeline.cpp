@@ -2293,7 +2293,9 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 		DescriptorSetLayoutInfo.FinalizeBindings<false>(*Device, UBGatherInfo, ImmutableSamplers, (NumBindlessShaders != 0));
 	}
 
-	OutGfxEntry->SubpassIndex = PSOInitializer.SubpassIndex;
+
+	// TODO: AJB - temporarily un-set subpass index if no subpass hint was specified.
+	OutGfxEntry->SubpassIndex = PSOInitializer.SubpassHint == ESubpassHint::None ? 0 : PSOInitializer.SubpassIndex;
 
 	FVulkanBlendState* BlendState = ResourceCast(PSOInitializer.BlendState);
 
