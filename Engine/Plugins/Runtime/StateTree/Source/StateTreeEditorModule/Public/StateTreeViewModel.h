@@ -4,11 +4,15 @@
 
 #include "UObject/WeakObjectPtr.h"
 #include "EditorUndoClient.h"
-#include "PropertyHandle.h"
-#include "StateTreeEditorNode.h"
+#include "IStateTreeEditorHost.h"
 #include "StateTreeViewModel.generated.h"
 
 #define UE_API STATETREEEDITORMODULE_API
+
+namespace UE::StateTreeEditor
+{
+	struct FClipboardEditorData;
+}
 
 struct FStateTreeTransition;
 class FMenuBuilder;
@@ -111,14 +115,17 @@ public:
 	UE_API void MoveSelectedStatesInto(UStateTreeState* TargetState);
 	UE_API bool CanEnableStates() const;
 	UE_API bool CanDisableStates() const;
+	UE_API bool CanPasteNodesToSelectedStates() const;
 	UE_API void SetSelectedStatesEnabled(bool bEnable);
 
 	// EditorNode and Transition manipulation
-	// @todo: support Add, ReplaceWith and Rename
+	// @todo: support ReplaceWith and Rename
 	UE_API void DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 	UE_API void DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 	UE_API void CopyNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	UE_API void CopyAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 	UE_API void PasteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	UE_API void PasteNodesToSelectedStates();
 	UE_API void DuplicateNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 
 	// Force to update the view externally.
@@ -207,7 +214,9 @@ protected:
 	UE_API void HandleIdentifierChanged(const UStateTree& StateTree) const;
 	
 	UE_API void BindToDebuggerDelegates();
-	
+
+	UE_API void PasteNodesToState(TNotNull<UStateTreeEditorData*> InEditorData, TNotNull<UStateTreeState*> InState, UE::StateTreeEditor::FClipboardEditorData& InProcessedClipboard);
+
 	TWeakObjectPtr<UStateTreeEditorData> TreeDataWeak;
 	TSet<TWeakObjectPtr<UStateTreeState>> SelectedStates;
 
