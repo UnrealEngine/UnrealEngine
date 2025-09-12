@@ -69,6 +69,12 @@ struct FTargetReceipt
 	/** Which platform the target is compiled for */
 	FString Architecture;
 
+	/** What build settings version the target is using */
+	FString BuildSettingsVersion;
+
+	/** What build environment the target is using */
+	FString TargetBuildEnvironment;
+
 	/** Which configuration this target is compiled in */
 	EBuildConfiguration Configuration;
 
