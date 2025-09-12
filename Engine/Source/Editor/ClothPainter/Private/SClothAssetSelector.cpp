@@ -431,14 +431,19 @@ public:
 		if(InColumnName == Column_CurrentTarget)
 		{
 			// Retrieve the mask names for the current clothing simulation factory
-			const TSubclassOf<class UClothingSimulationFactory> ClothingSimulationFactory = UClothingSimulationFactory::GetDefaultClothingSimulationFactoryClass();
-			if (ClothingSimulationFactory.Get() != nullptr)
+			if (const TSharedPtr<const SClothAssetSelector> AssetSelector = AssetSelectorPtr.Pin())
 			{
-				const UEnum* const Enum = ClothingSimulationFactory.GetDefaultObject()->GetWeightMapTargetEnum();
-				const FPointWeightMap* const Mask = Item->GetMask();
-				if(Enum && Mask)
+				if (const TStrongObjectPtr<const UClothingAssetBase> ClothingAsset = AssetSelector->GetSelectedAsset().Pin())
 				{
-					return SNew(STextBlock).Text(Enum->GetDisplayNameTextByValue((int64)Mask->CurrentTarget));
+					if (const UClothingSimulationFactory* const ClothingSimulationFactory = UClothingSimulationFactory::GetClothingSimulationFactory(ClothingAsset.Get()))
+					{
+						const UEnum* const Enum = ClothingSimulationFactory->GetWeightMapTargetEnum();
+						const FPointWeightMap* const Mask = Item->GetMask();
+						if (Enum && Mask)
+						{
+							return SNew(STextBlock).Text(Enum->GetDisplayNameTextByValue((int64)Mask->CurrentTarget));
+						}
+					}
 				}
 			}
 		}
@@ -630,21 +635,26 @@ private:
 		Builder.BeginSection(NAME_None, LOCTEXT("MaskTargets_SectionName", "Targets"));
 		{
 			// Retrieve the mask names for the current clothing simulation factory
-			const TSubclassOf<class UClothingSimulationFactory> ClothingSimulationFactory = UClothingSimulationFactory::GetDefaultClothingSimulationFactoryClass();
-			if (ClothingSimulationFactory.Get() != nullptr)
+			if (const TSharedPtr<const SClothAssetSelector> AssetSelector = AssetSelectorPtr.Pin())
 			{
-				if (const UEnum* const Enum = ClothingSimulationFactory.GetDefaultObject()->GetWeightMapTargetEnum())
+				if (const TStrongObjectPtr<const UClothingAssetBase> ClothingAsset = AssetSelector->GetSelectedAsset().Pin())
 				{
-					const int32 NumEntries = Enum->NumEnums();
-
-					// Iterate to -1 to skip the _MAX entry appended to the end of the enum
-					for(int32 Index = 0; Index < NumEntries - 1; ++Index)
+					if (const UClothingSimulationFactory* const ClothingSimulationFactory = UClothingSimulationFactory::GetClothingSimulationFactory(ClothingAsset.Get()))
 					{
-						FUIAction EntryAction(FExecuteAction::CreateSP(this, &SMaskListRow::OnSetTarget, (int32)Enum->GetValueByIndex(Index)));
+						if (const UEnum* const Enum = ClothingSimulationFactory->GetWeightMapTargetEnum())
+						{
+							const int32 NumEntries = Enum->NumEnums();
 
-						FText EntryText = Enum->GetDisplayNameTextByIndex(Index);
+							// Iterate to -1 to skip the _MAX entry appended to the end of the enum
+							for (int32 Index = 0; Index < NumEntries - 1; ++Index)
+							{
+								FUIAction EntryAction(FExecuteAction::CreateSP(this, &SMaskListRow::OnSetTarget, (int32)Enum->GetValueByIndex(Index)));
 
-						Builder.AddMenuEntry(EntryText, FText::GetEmpty(), FSlateIcon(), EntryAction);
+								FText EntryText = Enum->GetDisplayNameTextByIndex(Index);
+
+								Builder.AddMenuEntry(EntryText, FText::GetEmpty(), FSlateIcon(), EntryAction);
+							}
+						}
 					}
 				}
 			}
