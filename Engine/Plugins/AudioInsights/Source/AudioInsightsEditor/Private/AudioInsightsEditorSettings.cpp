@@ -112,6 +112,14 @@ void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedC
 	}
 }
 
+void UAudioInsightsEditorSettings::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	FAudioEventLogSettings::OnReadSettings.Broadcast(EventLogSettings);
+	FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings);
+}
+
 bool UAudioInsightsEditorSettings::VerifyEventLogInput(const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode& ActiveMemberNode, FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	check(ActiveMemberNode.GetValue() != nullptr);
