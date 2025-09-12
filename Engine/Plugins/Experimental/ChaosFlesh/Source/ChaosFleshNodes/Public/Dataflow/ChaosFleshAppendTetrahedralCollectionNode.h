@@ -14,16 +14,52 @@
 #include "ChaosFleshAppendTetrahedralCollectionNode.generated.h"
 
 /**
- * Append another Tetrahedral Collection to this collection. All attributes will be copied.
+ * Append another Tetrahedral Collection to this collection. All attributes will be appended to the end.
  */
 USTRUCT(meta = (DataflowFlesh))
+struct FAppendTetrahedralCollectionDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FAppendTetrahedralCollectionDataflowNode_v2, "AppendTetrahedralCollection", "Flesh", "")
+public:
+	FAppendTetrahedralCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowRenderGroups = "Surface"));
+	FManagedArrayCollection Collection;
+
+	UPROPERTY(meta = (DataflowInput));
+	FManagedArrayCollection CollectionToAppend;
+
+	/* If checked, non-geometry transforms from CollectionToAppend are merged into Collection by matching transform names. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "Merge Transform"));
+	bool bMergeTransform = false;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowGeometrySelection CollectionGeometrySelection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowGeometrySelection CollectionToAppendGeometrySelection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FString> CollectionGeometryGroupGuids;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FString> CollectionToAppendGeometryGroupGuids;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Append another Tetrahedral Collection to this collection. All attributes will be copied.
+ */
+USTRUCT(meta = (Deprecated = "5.7"))
 struct FAppendTetrahedralCollectionDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FAppendTetrahedralCollectionDataflowNode, "AppendTetrahedralCollection", "Flesh", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection1")
 public:
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection1", DataflowPassthrough = "Collection1"));
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection1", DataflowPassthrough = "Collection1", DataflowRenderGroups = "Surface"));
 	FManagedArrayCollection Collection1;
 
 	UPROPERTY(meta = (DataflowInput, DisplayName = "Collection2"));
