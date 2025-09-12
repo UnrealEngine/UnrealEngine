@@ -1233,6 +1233,29 @@ class URendererSettings : public UDeveloperSettings
 	TEnumAsByte<ESubstrateStorageFormat::Type> SubstrateGBufferFormat;
 
 	/**
+	"Substrate maximum number of closure evaluated per pixel for this project."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
+		ConsoleVariable = "r.Substrate.ProjectClosuresPerPixel", 
+		DisplayName = "Substrate Closure Per Pixel (Project)",
+		ToolTip = "Define the maximum number of closures evaluated per pixel for this project. Materials with a number of closures beyond this limit will be simplified until it fits the requirements. This only applies when Adaptive GBuffer is enabled. On platforms not supporting Adaptive GBuffer, the material will be simplified into a single closure",
+		ClampMin = "1", ClampMax = "8", 
+		EditCondition = "SubstrateGBufferFormat == 1",
+		ConfigRestartRequired = true))
+	uint32 SubstrateProjectClosuresPerPixel;
+
+	/**
+	"Substrate maximum number of closure evaluated per pixel override behavior."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
+		ConsoleVariable = "r.Substrate.ProjectClosuresPerPixelOverride",
+		DisplayName = "Substrate Closure-Per-Pixel Override",
+		ToolTip = "Select how the maximum number of closures evaluated per pixel is defined for each platforms.\n - Use Platform Closure Count: Use the mininum between the platform's closure count and the project's closure count.\n - Force Closure Count : Force the project's closure count on platforms supporting Adaptive GBuffer.",
+		EditCondition = "SubstrateGBufferFormat == 1",
+		ConfigRestartRequired = true))
+	TEnumAsByte<ESubstrateClosureConfig::Type> SubstrateClosurePerPixelOverride;
+
+	/**
 	"Enable Substrate opaque material rough refractions effect from top layers over layers below."
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
@@ -1542,7 +1565,7 @@ private:
 #endif // WITH_EDITOR
 
 	void SanatizeReflectionCaptureResolution();
-
+	void SanatizeSubstrateSettings();
 	void UpdateWorkingColorSpaceAndChromaticities();
 };
 
