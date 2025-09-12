@@ -564,7 +564,7 @@ FDisplayClusterViewport_CameraMotionBlur FDisplayClusterViewportConfigurationHel
 	switch (InCfgCameraSettings.CameraMotionBlur.MotionBlurMode)
 	{
 	case EDisplayClusterConfigurationCameraMotionBlurMode::Override:
-		if (ADisplayClusterRootActor* SceneRootActor = static_cast<ADisplayClusterRootActor*>(InSceneCameraComponent.GetOwner()))
+		if (ADisplayClusterRootActor* SceneRootActor = Cast<ADisplayClusterRootActor>(InSceneCameraComponent.GetOwner()))
 		{
 			UDisplayClusterCameraComponent* OuterCamera = SceneRootActor->GetDefaultCamera();
 			if (OuterCamera)
