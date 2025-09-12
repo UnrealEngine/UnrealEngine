@@ -4623,14 +4623,14 @@ FSpawnableRestoreState::FSpawnableRestoreState(UMovieScene* MovieScene, TSharedP
 			}
 		}
 	}
-
+}
+FSpawnableRestoreState::~FSpawnableRestoreState()
+{
 	if (bWasChanged)
 	{
 		GEditor->EndTransaction();
 	}
-}
-FSpawnableRestoreState::~FSpawnableRestoreState()
-{
+
 	if (!bWasChanged || !WeakMovieScene.IsValid())
 	{
 		return;
