@@ -267,7 +267,8 @@ void SetupMobileBasePassUniformParameters(
 	EMobileSceneTextureSetupMode SetupMode,
 	FMobileBasePassUniformParameters& BasePassParameters,
 	const FMobileBasePassTextures& MobileBasePassTextures,
-	bool bForRealtimeSkyCapture)
+	bool bForRealtimeSkyCapture,
+	bool bIsRenderingDeferredBasepass)
 {
 	const FViewInfo* InstancedView = View.GetInstancedView();
 
@@ -311,7 +312,8 @@ void SetupMobileBasePassUniformParameters(
 	const bool bIsMobileMultiViewEnabled = View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled();
 	BasePassParameters.DBuffer = GetDBufferParameters(GraphBuilder, MobileBasePassTextures.DBufferTextures, View.GetShaderPlatform(), bIsMobileMultiViewEnabled);
 
-	if (HasBeenProduced(MobileBasePassTextures.AmbientOcclusionTexture))
+	// Don't bind the SSAO texture if we're rendering the deferred basepass. It's not needed and will result in additional barriers
+	if (!bIsRenderingDeferredBasepass && HasBeenProduced(MobileBasePassTextures.AmbientOcclusionTexture))
 	{
 		BasePassParameters.AmbientOcclusionTexture = MobileBasePassTextures.AmbientOcclusionTexture;
 	}
@@ -321,8 +323,8 @@ void SetupMobileBasePassUniformParameters(
 	}
 	BasePassParameters.AmbientOcclusionSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	BasePassParameters.AmbientOcclusionStaticFraction = FMath::Clamp(View.FinalPostProcessSettings.AmbientOcclusionStaticFraction, 0.0f, 1.0f);
-
-	if (HasBeenProduced(MobileBasePassTextures.ScreenSpaceShadowMaskTexture))
+	
+	if (!bIsRenderingDeferredBasepass && HasBeenProduced(MobileBasePassTextures.ScreenSpaceShadowMaskTexture))
 	{
 		BasePassParameters.ScreenSpaceShadowMaskTexture = MobileBasePassTextures.ScreenSpaceShadowMaskTexture;
 		BasePassParameters.ScreenSpaceShadowMaskTextureArray = MobileBasePassTextures.ScreenSpaceShadowMaskTexture;
@@ -408,10 +410,11 @@ TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUnifo
 	EMobileBasePass BasePass,
 	EMobileSceneTextureSetupMode SetupMode,
 	const FMobileBasePassTextures& MobileBasePassTextures,
-	bool bForRealtimeSkyCapture)
+	bool bForRealtimeSkyCapture,
+	bool bIsRenderingDeferredBasepass)
 {
 	FMobileBasePassUniformParameters* BasePassParameters = GraphBuilder.AllocParameters<FMobileBasePassUniformParameters>();
-	SetupMobileBasePassUniformParameters(GraphBuilder, View, BasePass, SetupMode, *BasePassParameters, MobileBasePassTextures, bForRealtimeSkyCapture);
+	SetupMobileBasePassUniformParameters(GraphBuilder, View, BasePass, SetupMode, *BasePassParameters, MobileBasePassTextures, bForRealtimeSkyCapture, bIsRenderingDeferredBasepass);
 
 	return GraphBuilder.CreateUniformBuffer(BasePassParameters);
 }
@@ -642,15 +645,15 @@ void FMobileSceneRenderer::RenderMobileDebugPrimitives(FRHICommandList& RHICmdLi
 
 	if (View.DebugSimpleElementCollector.HasAnyPrimitives())
 	{
-		FMeshPassProcessorRenderState DrawRenderState;
-		DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
-		DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+	FMeshPassProcessorRenderState DrawRenderState;
+	DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
+	DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+		
+	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
+	View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
 
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
-		View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
-
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
-		View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
-	}
+	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
+	View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
+}
 }
 #endif

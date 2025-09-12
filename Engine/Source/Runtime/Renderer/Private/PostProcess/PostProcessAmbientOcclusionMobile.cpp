@@ -56,6 +56,7 @@ static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionQuality(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+// NOTE: this only applies to GTAO
 static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionShaderType(
 	TEXT("r.Mobile.AmbientOcclusionShaderType"),
 	2,
@@ -64,6 +65,17 @@ static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionShaderType(
 	TEXT("2: PixelShader.\n"),
 	ECVF_RenderThreadSafe
 );
+
+static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionSSAOCompute(
+	TEXT("r.Mobile.AmbientOcclusionSSAOCompute"),
+	0,
+	TEXT("Whether to use the compute shader variant of mobile SSAO\n")
+	TEXT("0: Disabled (PS).\n")
+	TEXT("1: Compute (graphics pipe)\n")
+	TEXT("2: Compute (async pipe)\n"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 
 static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusionCompression(
 	TEXT("r.Mobile.AmbientOcclusionCompression"),
@@ -468,7 +480,7 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 
 	const int32 MobileGTAOPreIntegratedTextureType = FMath::Min(CVarMobileGTAOPreIntegratedTextureType.GetValueOnRenderThread(), 2);
 	const int32 MobileAmbientOcclusionQuality = FMath::Min(CVarMobileAmbientOcclusionQuality.GetValueOnRenderThread(), 3);
-		
+
 	FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Resolve;
 	const FIntPoint DepthBufferSize = SceneDepthTexture->Desc.Extent;
 	const FIntPoint BufferSize = AmbientOcclusionTexture->Desc.Extent;
@@ -492,7 +504,7 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 	FMath::SinCos(&SinDeltaAngle, &CosDeltaAngle, PI / NumAngles);
 
 	const EMobileAmbientOcclusionShaderType ShaderType = GetCVarMobileAmbientOcclusionShaderTypeOnRenderThread();
-	
+
 	FRDGTextureUAVRef AmbientOcclusionTextureUAV{};
 	if (IsComputeShaderType(ShaderType))
 	{
@@ -739,6 +751,40 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FMobileAmbientOcclusionPS, "/Engine/Private/PostProcessAmbientOcclusionMobile.usf", "MainPS", SF_Pixel);
 
+class FMobileAmbientOcclusionCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FMobileAmbientOcclusionCS);
+	SHADER_USE_PARAMETER_STRUCT(FMobileAmbientOcclusionCS, FGlobalShader);
+
+	class FUseUpsampleDim : SHADER_PERMUTATION_BOOL("USE_UPSAMPLE");
+	class FShaderQualityDim : SHADER_PERMUTATION_INT("SHADER_QUALITY", 5);
+
+	using FPermutationDomain = TShaderPermutationDomain<FUseUpsampleDim, FShaderQualityDim>;
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADER"), 1);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), 16);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), 16);
+		OutEnvironment.SetDefine(TEXT("SSAO"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_AO_SETUP_AS_INPUT"), 0);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsMobileAmbientOcclusionEnabled(Parameters.Platform);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientOcclusionParameters, SharedParameters)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutTexture)
+	END_SHADER_PARAMETER_STRUCT();
+};
+IMPLEMENT_GLOBAL_SHADER(FMobileAmbientOcclusionCS, "/Engine/Private/PostProcessAmbientOcclusionMobile.usf", "MainCS", SF_Compute);
+
+
 class FMobileAmbientOcclusionUpsamplePS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMobileAmbientOcclusionUpsamplePS);
@@ -927,78 +973,106 @@ static void AddMobileAmbientOcclusionPass(
 	SharedParameters.RandomNormalTexture = GraphBuilder.RegisterExternalTexture(GSystemTextures.SSAORandomization, TEXT("SSAORandomization"));
 	SharedParameters.RandomNormalTextureSampler = TStaticSamplerState<SF_Point, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 
-	FRDGEventName EventName(TEXT("AmbientOcclusionPS %dx%d"),
+	const int32 MobileAmbientOcclusionQuality = FMath::Min(CVarMobileAmbientOcclusionQuality.GetValueOnRenderThread(), 3) - 1;
+
+	int32 ComputeMethod = CVarMobileAmbientOcclusionSSAOCompute.GetValueOnRenderThread();
+	if (ComputeMethod>0)
+	{
+		FRDGEventName EventName(TEXT("AmbientOcclusionCS %dx%d"),
 		OutputViewport.Rect.Width(), OutputViewport.Rect.Height());
 
-	FMobileAmbientOcclusionPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileAmbientOcclusionPS::FParameters>();
-	PassParameters->SharedParameters = MoveTemp(SharedParameters);
-	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-	if (bDepthBoundsTestEnabled)
-	{
-		PassParameters->RenderTargets.DepthStencil = DepthStencilBinding;
+		// Compute Shader Path
+		FMobileAmbientOcclusionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileAmbientOcclusionCS::FParameters>();
+		PassParameters->SharedParameters = MoveTemp(SharedParameters);
+		PassParameters->OutTexture = GraphBuilder.CreateUAV(Output.Texture);
+
+		FMobileAmbientOcclusionCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FMobileAmbientOcclusionCS::FUseUpsampleDim>(bHalfResolution);
+		PermutationVector.Set<FMobileAmbientOcclusionCS::FShaderQualityDim>(MobileAmbientOcclusionQuality);
+
+		TShaderMapRef<FMobileAmbientOcclusionCS> ComputeShader(View.ShaderMap, PermutationVector);
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			MoveTemp(EventName),
+			ComputeMethod == 1 ? ERDGPassFlags::Compute : ERDGPassFlags::AsyncCompute,
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(OutputViewport.Rect.Size(), 16));
 	}
-
-	const int32 MobileAmbientOcclusionQuality = FMath::Min(CVarMobileAmbientOcclusionQuality.GetValueOnRenderThread(), 3) - 1; 
-	FMobileAmbientOcclusionPS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FMobileAmbientOcclusionPS::FShaderQualityDim>(MobileAmbientOcclusionQuality);
-	PermutationVector.Set<FMobileAmbientOcclusionPS::FOutputDepth>(bOutputDepth);
-
-	TShaderMapRef<FMobileAmbientOcclusionPS> PixelShader(View.ShaderMap, PermutationVector);
-	TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-
-	check(PassParameters);
-	ClearUnusedGraphResources(PixelShader, PassParameters);
-
-	GraphBuilder.AddPass(
-		MoveTemp(EventName),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[&View, Output, OutputViewport, InputViewport, VertexShader, PixelShader, PassParameters, bHalfResolution, bDepthBoundsTestEnabled, DepthFar](FRHICommandListImmediate& RHICmdList)
+	else
+	{
+		FRDGEventName EventName(TEXT("AmbientOcclusionPS %dx%d"),
+		OutputViewport.Rect.Width(), OutputViewport.Rect.Height());
+    
+		FMobileAmbientOcclusionPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileAmbientOcclusionPS::FParameters>();
+		PassParameters->SharedParameters = MoveTemp(SharedParameters);
+		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+		if (bDepthBoundsTestEnabled)
 		{
-			const FIntRect InputRect = InputViewport.Rect;
-			const FIntPoint InputSize = InputViewport.Extent;
-			const FIntRect OutputRect = OutputViewport.Rect;
-			const FIntPoint OutputSize = OutputRect.Size();
-
-			RHICmdList.SetViewport(OutputRect.Min.X, OutputRect.Min.Y, 0.0f, OutputRect.Max.X, OutputRect.Max.Y, 1.0f);
-
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-
-			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-			GraphicsPSOInit.bDepthBounds = bDepthBoundsTestEnabled;
-
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
-
-			if (bDepthBoundsTestEnabled)
+			PassParameters->RenderTargets.DepthStencil = DepthStencilBinding;
+		}
+    
+		FMobileAmbientOcclusionPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FMobileAmbientOcclusionPS::FShaderQualityDim>(MobileAmbientOcclusionQuality);
+		PermutationVector.Set<FMobileAmbientOcclusionPS::FOutputDepth>(bOutputDepth);
+    
+		TShaderMapRef<FMobileAmbientOcclusionPS> PixelShader(View.ShaderMap, PermutationVector);
+		TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
+    
+		check(PassParameters);
+		ClearUnusedGraphResources(PixelShader, PassParameters);
+    
+		GraphBuilder.AddPass(
+			MoveTemp(EventName),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[&View, Output, OutputViewport, InputViewport, VertexShader, PixelShader, PassParameters, bHalfResolution, bDepthBoundsTestEnabled, DepthFar](FRHICommandListImmediate& RHICmdList)
 			{
-				RHICmdList.SetDepthBounds(DepthFar, 1.0f);
-			}
-
-			DrawPostProcessPass(
-				RHICmdList,
-				0, 0, OutputSize.X, OutputSize.Y,
-				InputRect.Min.X, InputRect.Min.Y, InputRect.Width(), InputRect.Height(),
-				OutputSize,
-				InputSize,
-				VertexShader,
-				View.StereoViewIndex,
-				false,
-				EDRF_UseTriangleOptimization);
-
-			if (bDepthBoundsTestEnabled)
-			{
-				RHICmdList.SetDepthBounds(0, 1.0f);
-			}
-		});	
+				const FIntRect InputRect = InputViewport.Rect;
+				const FIntPoint InputSize = InputViewport.Extent;
+				const FIntRect OutputRect = OutputViewport.Rect;
+				const FIntPoint OutputSize = OutputRect.Size();
+    
+				RHICmdList.SetViewport(OutputRect.Min.X, OutputRect.Min.Y, 0.0f, OutputRect.Max.X, OutputRect.Max.Y, 1.0f);
+    
+				FGraphicsPipelineStateInitializer GraphicsPSOInit;
+				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+    
+				GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+				GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+				GraphicsPSOInit.bDepthBounds = bDepthBoundsTestEnabled;
+    
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+    
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+    
+				if (bDepthBoundsTestEnabled)
+				{
+					RHICmdList.SetDepthBounds(DepthFar, 1.0f);
+				}
+    
+				DrawPostProcessPass(
+					RHICmdList,
+					0, 0, OutputSize.X, OutputSize.Y,
+					InputRect.Min.X, InputRect.Min.Y, InputRect.Width(), InputRect.Height(),
+					OutputSize,
+					InputSize,
+					VertexShader,
+					View.StereoViewIndex,
+					false,
+					EDRF_UseTriangleOptimization);
+    
+				if (bDepthBoundsTestEnabled)
+				{
+					RHICmdList.SetDepthBounds(0, 1.0f);
+				}
+			});	
+	}
 }
 
 static void AddMobileAmbientOcclusionUpsamplePass(
@@ -1130,8 +1204,13 @@ static void RenderSSAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 		// Bilateral requires 32bit format for AO + depth.
 		const EPixelFormat Format = bBilateralUpsample ? PF_R8G8B8A8 : PF_R8;
 		const FIntPoint Extent = GetDownscaledExtent(AmbientOcclusionTexture->Desc.Extent, 2);
+		ETextureCreateFlags TextureCreateFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
+		if (CVarMobileAmbientOcclusionSSAOCompute.GetValueOnRenderThread() > 0)
+		{
+			TextureCreateFlags |= TexCreate_UAV;
+		}
 		HalfResolutionTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(Extent, Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable),
+			FRDGTextureDesc::Create2D(Extent, Format, FClearValueBinding::None, TextureCreateFlags),
 			TEXT("HalfResolutionScreenSpaceAO"));
 	}
 
@@ -1174,17 +1253,17 @@ FRDGTextureRef CreateMobileScreenSpaceAOTexture(FRDGBuilder& GraphBuilder, const
 	const FIntPoint Extent = FIntPoint::DivideAndRoundUp(Config.Extent, DownsampleFactor);
 	EPixelFormat Format = PF_R8;
 
-	const EMobileAmbientOcclusionShaderType ShaderType = GetCVarMobileAmbientOcclusionShaderTypeOnRenderThread();
+	const EMobileAmbientOcclusionShaderType GtaoShaderType = GetCVarMobileAmbientOcclusionShaderTypeOnRenderThread();
+
+	const bool bComputeShader = ( bGTAO && IsComputeShaderType(GtaoShaderType) ) || CVarMobileAmbientOcclusionSSAOCompute.GetValueOnRenderThread() > 0;
+
 	// G8 isn't supported as UAV on Android OpenGLES, fall back to RGBA8 for compute shader usage.
-	if (bGTAO
-		&& IsOpenGLPlatform(Config.ShaderPlatform)
-		&& IsComputeShaderType(ShaderType)
-		)
+	if (bComputeShader && IsOpenGLPlatform(Config.ShaderPlatform) )
 	{
 		Format = PF_R8G8B8A8;
 	}
 	ETextureCreateFlags TextureCreateFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
-	if (IsComputeShaderType(ShaderType))
+	if (bComputeShader)
 	{
 		TextureCreateFlags |= TexCreate_UAV;
 	}
