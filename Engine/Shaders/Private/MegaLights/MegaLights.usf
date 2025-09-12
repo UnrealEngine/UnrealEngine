@@ -256,7 +256,7 @@ void HairTransmittanceCS(
 
 			if (bUseScreenTrace)
 			{
-				Result.HairCount += ComputeScreenTraceHairCount(PixelCoord, PixelRadius, Material.Depth, TranslatedWorldPosition, LightDirection, SampleIt, SampleCount, VirtualVoxel.JitterMode > 0);
+				Result.HairCount += ComputeScreenTraceHairCount(PixelCoord, PixelRadius, Material.Depth, TranslatedWorldPosition, LightDirection, SampleIt, SampleCount, VirtualVoxel.JitterMode == 1);
 			}
 
 			FHairTransmittanceMask Out;
