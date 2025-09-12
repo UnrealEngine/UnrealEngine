@@ -143692,6 +143692,10 @@
     <File Name="Templates/TP_ME_VProdBP/Media/TP_ME_BlankBP_Preview.png" Hash="01dc37305ea61c71af91a65bde8716a8783d55eb" />
     <File Name="Templates/TP_ME_VProdBP/Media/TP_ME_VprodBP.png" Hash="eec5ef4a3f6bdd4431e277538f2b51c3c45b3176" />
     <File Name="Templates/TP_ME_VProdBP/Media/TP_ME_VprodBP_Preview.png" Hash="b4f983f0e9b9cb24da1930d564a2160a097713de" />
+    <File Name="Templates/TP_MFG_BlankBP/Content/Main.umap" Hash="8b3d44e3e5c7d77a2fbe0de67ad04d63fee0f446" />
+    <File Name="Templates/TP_MFG_BlankBP/Content/Main_BuiltData.uasset" Hash="afe94a001749b05aa9a22168e843538dd56c47f5" />
+    <File Name="Templates/TP_MFG_BlankBP/Media/TP_MFG_BlankBP.png" Hash="b7acad1b159d9ade9713ba77db37524c966c7d53" />
+    <File Name="Templates/TP_MFG_BlankBP/Media/TP_MFG_BlankBP_Preview.png" Hash="12b02f8046c1c957e97966ddffafdfc3b271b42f" />
     <File Name="Templates/TP_MFG_CollabBP/Media/TP_MFG_CollabBP.png" Hash="6db292e2c6140e8eb40599a64dbe7c7f4cfecae8" />
     <File Name="Templates/TP_MFG_CollabBP/Media/TP_MFG_CollabBP_Preview.png" Hash="bac77685c6dd257bb9c961e97d6f283bbecf5463" />
     <File Name="Templates/TP_MFG_HandheldARBP/Content/ProductAssets/BP_ProductAssetRef.uasset" Hash="338ced64527dbe5f128e2c9a2fc84436ed02681d" />
