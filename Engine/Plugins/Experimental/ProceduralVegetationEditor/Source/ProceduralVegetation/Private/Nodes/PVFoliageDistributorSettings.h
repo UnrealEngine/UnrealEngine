@@ -24,8 +24,8 @@ public:
 
 	#if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationFoliageDistributor")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVFoliageDistributorSettings", "NodeTitle", "Foliage Distributor"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVFoliageDistributorSettings", "NodeTooltip", "Distributes the Foliage"); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Blue; }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Mesh, EPVRenderType::Foliage }; }

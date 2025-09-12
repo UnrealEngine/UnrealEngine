@@ -8,6 +8,20 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVRemoveBranches.h"
 
+#define LOCTEXT_NAMESPACE "PVRemoveBranchesSettings"
+
+#if WITH_EDITOR
+FText UPVRemoveBranchesSettings::GetDefaultNodeTitle() const
+{ 
+	return LOCTEXT("NodeTitle", "Remove Branches");
+}
+
+FText UPVRemoveBranchesSettings::GetNodeTooltipText() const
+{ 
+	return LOCTEXT("NodeTooltip", "Removes certain branches on the basis of Length, Radius, Light (How exposed a branch is to the light), Age and Generation"); 
+}
+#endif
+
 FPCGDataTypeIdentifier UPVRemoveBranchesSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
@@ -54,3 +68,5 @@ bool FPVRemoveBranchesElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

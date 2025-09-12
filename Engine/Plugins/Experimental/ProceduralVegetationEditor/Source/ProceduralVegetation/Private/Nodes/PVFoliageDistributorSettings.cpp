@@ -9,6 +9,26 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
+#define LOCTEXT_NAMESPACE "PVFoliageDistributorSettings"
+
+#if WITH_EDITOR
+FText UPVFoliageDistributorSettings::GetDefaultNodeTitle() const 
+{ 
+	return LOCTEXT("NodeTitle", "Foliage Distributor"); 
+}
+
+FText UPVFoliageDistributorSettings::GetNodeTooltipText() const 
+{ 
+	return LOCTEXT("NodeTooltip", 
+		"Allows the user to customize the distribution of the foliage. \n"
+		"Ethylene plays a key role in plant aging and leaf abscission (falling).\n"
+		"EthyleneThreshold: Defines how sensitive the procedural system is to \"ethylene levels.\"\n"
+		"\tHigher Threshold = more buds/branches retained, making the plant denser and bushier.\n"
+		"\tLower Threshold = fewer buds/branches retained, resulting in a sparser, pruned structure."
+	); 
+}
+#endif
+
 UPVFoliageDistributorSettings::UPVFoliageDistributorSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
@@ -125,3 +145,5 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

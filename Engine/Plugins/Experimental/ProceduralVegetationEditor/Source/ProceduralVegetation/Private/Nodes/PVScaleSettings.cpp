@@ -8,6 +8,20 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVScale.h"
 
+#define LOCTEXT_NAMESPACE "PVScaleSettings"
+
+#if WITH_EDITOR
+FText UPVScaleSettings::GetDefaultNodeTitle() const
+{ 
+	return LOCTEXT("NodeTitle", "Scale"); 
+}
+
+FText UPVScaleSettings::GetNodeTooltipText() const
+{ 
+	return LOCTEXT("NodeTooltip", "This node defines how large or small vegetation elements appear within the generated structure. Scaling affects trunks, branches, leaves, or entire sub-structures.");
+}
+#endif
+
 FPCGDataTypeIdentifier UPVScaleSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
@@ -54,3 +68,5 @@ bool FPVScaleElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -14,8 +14,8 @@ class UPVGravitySettings : public UPVBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationGravity")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVGravitySettings", "NodeTitle", "Gravity"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVGravitySettings", "NodeTooltip", "Apply gravity to branches and main trunk"); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
 	
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }

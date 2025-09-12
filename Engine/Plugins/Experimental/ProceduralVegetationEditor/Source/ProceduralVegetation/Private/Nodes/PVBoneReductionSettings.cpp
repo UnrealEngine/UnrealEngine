@@ -8,6 +8,23 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
+#define LOCTEXT_NAMESPACE "PVBoneReductionSettings"
+
+#if WITH_EDITOR
+FText UPVBoneReductionSettings::GetDefaultNodeTitle() const 
+{ 
+	return LOCTEXT("NodeTitle", "Bone Reduction"); 
+}
+
+FText UPVBoneReductionSettings::GetNodeTooltipText() const 
+{ 
+	return LOCTEXT("NodeTooltip", 
+		"Allows the user to reduce the complexity of the skeletal bones generated. "
+		"Reduced bone complexity helps in optimizing performance but can effect the accuracy of wind simulation"
+	);
+}
+#endif
+
 FPCGDataTypeIdentifier UPVBoneReductionSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
@@ -67,3 +84,5 @@ bool FPVBoneReductionElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

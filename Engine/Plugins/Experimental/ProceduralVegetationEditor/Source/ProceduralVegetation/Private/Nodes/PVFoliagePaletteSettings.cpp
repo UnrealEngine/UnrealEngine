@@ -12,7 +12,23 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
+#define LOCTEXT_NAMESPACE "PVFoliagePaletteSettings"
+
 #if WITH_EDITOR
+FText UPVFoliagePaletteSettings::GetDefaultNodeTitle() const 
+{ 
+	return LOCTEXT("NodeTitle", "Foliage Palette");
+}
+
+FText UPVFoliagePaletteSettings::GetNodeTooltipText() const 
+{ 
+	return LOCTEXT("NodeTooltip", 
+		"Allows the user to visualize and optionally change the foliage meshes. "
+		"Foliage mesh data is loaded from the Procedrual Vegetation preset. "
+		"The user can replace or remove foliage meshes. The placement of folliage meshes is driven by the procedural vegetaiton preset and cannot be modifed"
+	);
+}
+
 void UPVFoliagePaletteSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -117,3 +133,5 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

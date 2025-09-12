@@ -14,8 +14,8 @@ class UPVFoliagePaletteSettings : public UPVBaseSettings
 public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationFoliage")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVFoliagePaletteSettings", "NodeTitle", "Foliage Palette"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVFoliagePaletteSettings", "NodeTooltip", "Foliage setup for the tree"); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Green; }
 
 	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{EPVRenderType::Mesh, EPVRenderType::Foliage}; }
