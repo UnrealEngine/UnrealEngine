@@ -136,7 +136,6 @@
 #include "LevelSequenceActor.h"
 #include "IVREditorModule.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "SequencerKeyActor.h"
 #include "ISequencerChannelInterface.h"
 #include "IMovieRendererInterface.h"
 #include "MVVM/ViewModels/OutlinerColumns/IOutlinerColumn.h"
@@ -2792,18 +2791,6 @@ void FSequencer::NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChan
 		else if (NodeTree->UpdateFiltersOnTrackValueChanged())
 		{
 			bNeedTreeRefresh = true;
-		}
-	}
-
-	if (DataChangeType == EMovieSceneDataChangeType::TrackValueChanged || 
-		DataChangeType == EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately || 
-		DataChangeType == EMovieSceneDataChangeType::Unknown ||
-		DataChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemRemoved)
-	{
-		FSequencerEdMode* SequencerEdMode = (FSequencerEdMode*)(GLevelEditorModeTools().GetActiveMode(FSequencerEdMode::EM_SequencerMode));
-		if (SequencerEdMode != nullptr)
-		{
-			SequencerEdMode->CleanUpMeshTrails();
 		}
 	}
 
@@ -6582,17 +6569,6 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 
 	SynchronizeExternalSelectionWithSequencerSelection();
 
-	FSequencerEdMode* SequencerEdMode = (FSequencerEdMode*)(GLevelEditorModeTools().GetActiveMode(FSequencerEdMode::EM_SequencerMode));
-	if (SequencerEdMode != nullptr)
-	{
-		AActor* NewlySelectedActor = GEditor->GetSelectedActors()->GetTop<AActor>();
-		// If we selected an Actor or a node for an Actor that is a potential autokey candidate, clean up any existing mesh trails
-		if (NewlySelectedActor && !NewlySelectedActor->IsEditorOnly())
-		{
-			SequencerEdMode->CleanUpMeshTrails();
-		}
-	}
-
 	TSet<UMovieSceneTrack*> SelectedTracks;
 	for (TViewModelPtr<ITrackExtension> TrackModel : ViewModel->GetSelection()->Outliner.Filter<ITrackExtension>())
 	{
@@ -7007,9 +6983,6 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 	USelection* ActorSelection = GEditor->GetSelectedActors();
 	
 	// Get the selected sequencer keys for viewport interaction
-	TArray<ASequencerKeyActor*> SelectedSequencerKeyActors;
-	ActorSelection->GetSelectedObjects<ASequencerKeyActor>(SelectedSequencerKeyActors);
-
 	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
 
 	FObjectBindingModelStorageExtension* ObjectModelStorage = ViewModel->GetRootModel()->CastDynamic<FObjectBindingModelStorageExtension>();
@@ -7030,20 +7003,6 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 			if (RuntimeObject == nullptr)
 			{
 				continue;
-			}
-
-			for (ASequencerKeyActor* KeyActor : SelectedSequencerKeyActors)
-			{
-				if (KeyActor->IsEditorOnly())
-				{
-					AActor* TrailActor = KeyActor->GetAssociatedActor();
-					if (TrailActor != nullptr && RuntimeObject == TrailActor)
-					{
-						NodesToSelect.Add(ObjectModel);
-						bAllAlreadySelected = false;
-						break;
-					}
-				}
 			}
 
 			AActor* Actor = Cast<AActor>(RuntimeObject);
