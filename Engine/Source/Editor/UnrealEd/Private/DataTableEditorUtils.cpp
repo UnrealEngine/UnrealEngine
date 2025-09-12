@@ -465,15 +465,12 @@ bool FDataTableEditorUtils::RemoveRow(UDataTable* DataTable, FName Name)
 		BroadcastPreChange(DataTable, EDataTableChangeInfo::RowList);
 		DataTable->Modify();
 		uint8* RowData = nullptr;
-		const bool bRemoved = DataTable->GetNonConstRowMap().RemoveAndCopyValue(Name, RowData);
+		const bool bRemoved = DataTable->GetNonConstRowMap().RemoveAndCopyValueStable(Name, RowData);
 		if (bRemoved && RowData)
 		{
 			DataTable->RowStruct->DestroyStruct(RowData);
 			FMemory::Free(RowData);
 			bResult = true;
-
-			// Compact the map so that a subsequent add goes at the end of the table
-			DataTable->GetNonConstRowMap().CompactStable();
 		}
 		BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
 	}

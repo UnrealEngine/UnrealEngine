@@ -8,6 +8,7 @@
 
 // Dependencies.
 
+#include "Containers/SparseSet.h"
 #include "Misc/Guid.h"
 #include "Math/RandomStream.h"
 #include "Templates/PimplPtr.h"
@@ -2157,7 +2158,7 @@ public:
 	TArray<int32> IndicesToUpdateInObjectBuffers;
 	TSet<int32> IndicesToUpdateInObjectBuffersSet;
 
-	TSet<FDistanceFieldAssetState, TFDistanceFieldAssetStateFuncs> AssetStateArray;
+	TSparseSet<FDistanceFieldAssetState, TFDistanceFieldAssetStateFuncs> AssetStateArray;
 	TRefCountPtr<FRDGPooledBuffer> AssetDataBuffer;
 	FRDGScatterUploadBuffer AssetDataUploadBuffer;
 

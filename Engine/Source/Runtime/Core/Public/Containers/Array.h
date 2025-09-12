@@ -205,7 +205,7 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 	struct TCheckedPointerIterator
 	{
 		// This iterator type only supports the minimal functionality needed to support
-		// C++ ranged-for syntax.  For example, it does not provide post-increment ++ nor ==.
+		// C++ ranged-for syntax.  For example, it does not provide post-increment ++ or any operation you wouldn't expect from a raw pointer.
 		//
 		// We do add an operator-- to help FString implementation
 
@@ -214,6 +214,18 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 			, CurrentNum(InNum)
 			, InitialNum(InNum)
 		{
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ElementType* operator->() const
+		{
+			if constexpr (bReverse)
+			{
+				return Ptr - 1;
+			}
+			else
+			{
+				return Ptr;
+			}
 		}
 
 		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator*() const
@@ -264,6 +276,12 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 			ensureMsgf(CurrentNum == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
 			return Ptr != Rhs.Ptr;
 		}
+
+		UE_NODEBUG [[nodiscard]] FORCEINLINE bool operator==(const TCheckedPointerIterator& Rhs) const
+		{
+			return !(*this != Rhs);
+		}
+
 
 	private:
 		ElementType*    Ptr;

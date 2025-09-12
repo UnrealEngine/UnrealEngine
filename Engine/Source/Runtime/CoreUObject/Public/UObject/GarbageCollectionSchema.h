@@ -29,7 +29,7 @@ enum class EMemberType : uint8
 	ReferenceArray,						// Member - Array of references, e.g. TArray<MyObject*> and TArray<TObjectPtr<MyObject>>
 	StructArray,						// Array of structs
 	StridedArray,						// Array of structs with single reference per struct (~half of struct instances)
-	SparseStructArray,					// TMap/TSet of structs
+	StructSet,							// TMap/TSet of structs
 	FieldPath,							// Field path strong reference to owner
 	FieldPathArray,					 	// Array of field paths
 	FreezableReferenceArray,			// Freezable array of references

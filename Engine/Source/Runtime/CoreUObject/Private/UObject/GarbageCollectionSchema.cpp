@@ -14,7 +14,7 @@ namespace UE::GC {
 //////////////////////////////////////////////////////////////////////////
 
 static constexpr uint32 ToBit(EMemberType Type)		{ return 1u << static_cast<uint32>(Type); }
-static constexpr uint32 InnerSchemaTypes =			ToBit(EMemberType::StructArray) | ToBit(EMemberType::SparseStructArray) | ToBit(EMemberType::FreezableStructArray) | ToBit(EMemberType::Optional);
+static constexpr uint32 InnerSchemaTypes =			ToBit(EMemberType::StructArray) | ToBit(EMemberType::StructSet) | ToBit(EMemberType::FreezableStructArray) | ToBit(EMemberType::Optional);
 static constexpr uint32 AROTypes =					ToBit(EMemberType::ARO) | ToBit(EMemberType::SlowARO) | ToBit(EMemberType::MemberARO);
 static constexpr uint32 AROPointerTypes =			ToBit(EMemberType::ARO) | ToBit(EMemberType::MemberARO);
 static constexpr uint32 ExtraWordTypes =			InnerSchemaTypes | AROPointerTypes | ToBit(EMemberType::StridedArray);
@@ -46,7 +46,7 @@ FName ToName(EMemberType Type)
 			Names[(uint8)EMemberType::ReferenceArray] =					"ReferenceArray";
 			Names[(uint8)EMemberType::StructArray] =					"StructArray";
 			Names[(uint8)EMemberType::StridedArray] =					"StridedArray";
-			Names[(uint8)EMemberType::SparseStructArray] =				"SparseStructArray";
+			Names[(uint8)EMemberType::StructSet] =						"StructSet";
 			Names[(uint8)EMemberType::FieldPath] =						"FieldPath";
 			Names[(uint8)EMemberType::FieldPathArray] =					"FieldPathArray";
 			Names[(uint8)EMemberType::FreezableReferenceArray] =		"FreezableReferenceArray";
@@ -649,7 +649,7 @@ struct FStructMemberStats
 		{ 
 			case EMemberType::StructArray:			VisitArray(*(const FScriptArray*)Container, Visitor);
 			break;
-			case EMemberType::SparseStructArray:	VisitSparseArray(*(const FScriptSparseArray*)Container, Visitor);
+			case EMemberType::StructSet:			VisitSet(*(const FScriptSet*)Container, Visitor);
 			break;
 			case EMemberType::FreezableStructArray:	VisitArray(*(const FFreezableScriptArray*)Container, Visitor);
 			break;
@@ -678,13 +678,13 @@ private:
 	}
 
 	template<typename Fn>
-	void VisitSparseArray(const FScriptSparseArray& Array, Fn Visitor) const
+	void VisitSet(const FScriptSet& Set, Fn Visitor) const
 	{
-		const uint8* Data = Private::GetSparseData(Array);
+		const uint8* Data = Private::GetSetData(Set);
 		const uint32 Stride = Schema.GetStructStride();
-		for (int32 Idx = 0, Num = Array.Num(); Idx < Num; ++Idx)
+		for (int32 Idx = 0, Num = Set.GetMaxIndex(); Idx < Num; ++Idx)
 		{
-			if (Array.IsValidIndex(Idx))
+			if (Set.IsValidIndex(Idx))
 			{
 				Visitor(Data + Idx * Stride);
 			}

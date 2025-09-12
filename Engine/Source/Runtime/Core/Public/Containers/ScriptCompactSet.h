@@ -79,19 +79,25 @@ public:
 		this->NumElements = 0;
 	}
 
-	void RemoveAt(int32 Index, const FScriptCompactSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash)
+	void RemoveAt(int32 Index, const FScriptCompactSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash, TFunctionRef<void (void*)> DestructItem)
 	{
 		check(IsValidIndex(Index));
 
-		const uint32 KeyHash = GetKeyHash(GetData(Index, Layout));
+		void* Dst = GetData(Index, Layout);
+		const uint32 KeyHash = GetKeyHash(Dst);
 
 		if (Index == this->NumElements - 1)
 		{
 			this->GetHashTableView(Layout).Remove(Index, KeyHash, Index, 0);
+			DestructItem(Dst);
 		}
 		else
 		{
-			this->GetHashTableView(Layout).Remove(Index, KeyHash, this->NumElements - 1, GetKeyHash(GetData(this->NumElements - 1, Layout)));
+			void* Src = GetData(this->NumElements - 1, Layout);
+
+			this->GetHashTableView(Layout).Remove(Index, KeyHash, this->NumElements - 1, GetKeyHash(Src));
+			DestructItem(Dst);
+			FMemory::Memmove(Dst, Src, Layout.Size);
 		}
 
 		--this->NumElements;
