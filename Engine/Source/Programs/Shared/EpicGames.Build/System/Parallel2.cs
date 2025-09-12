@@ -131,6 +131,16 @@ namespace UnrealBuildBase
 		/// <param name="useTasks">Use tasks or threads</param>
 		public static void For(int from, int to, Action<int> body, int helperCount = -1, bool useTasks = true)
 		{
+			int distance = to - from;
+			if (distance <= 1)
+			{
+				if (distance == 1)
+				{
+					body(from);
+				}
+				return;
+			}
+
 			using EventWaitHandle Handle = new(false, EventResetMode.ManualReset);
 
 			ForContext context = new() { Handle = Handle, Index = from, End = to, Finished = from };
@@ -169,7 +179,7 @@ namespace UnrealBuildBase
 
 			if (helperCount > 0)
 			{
-				helperCount = Math.Min(to - from, helperCount);
+				helperCount = Math.Min(distance, helperCount);
 				if (helperCount > 0)
 				{
 					--helperCount;
