@@ -64,6 +64,40 @@ void SMediaProfileDetailsPanel::Construct(const FArguments& InArgs, const TShare
 		[
 			SAssignNew(InfoPanel, SMediaObjectInfoPanel, OwningEditor, MediaProfile.Get())
 		]
+
+		+SVerticalBox::Slot()
+		.Padding(6.0f, 4.0f)
+		.AutoHeight()
+		[
+			SNew(SButton)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.IsEnabled(this, &SMediaProfileDetailsPanel::IsCaptureButtonEnabled)
+			.Visibility(this, &SMediaProfileDetailsPanel::GetCaptureButtonVisibility)
+			.OnPressed(this, &SMediaProfileDetailsPanel::OnCaptureButtonPressed)
+			[
+				SNew(SHorizontalBox)
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)				
+				[
+					SNew(SImage)
+					.Image(this, &SMediaProfileDetailsPanel::GetCaptureButtonImage)
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(this, &SMediaProfileDetailsPanel::GetCaptureButtonText)
+				]
+			]
+		]
 		
 		+SVerticalBox::Slot()
 		[
@@ -195,6 +229,177 @@ void SMediaProfileDetailsPanel::RefreshDetailsView()
 	{
 		InfoPanel->SetMediaObject(nullptr);
 	}
+}
+
+void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
+{
+	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return;
+	}
+	
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
+	{
+		return;
+	}
+	
+	bool bIsCapturing = false;
+	for (int32 OutputIndex : SelectedMediaOutputs)
+	{
+		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
+		{
+			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			{
+				bIsCapturing = true;
+				break;
+			}
+		}
+	}
+		
+	if (bIsCapturing)
+	{
+		for (int32 OutputIndex : SelectedMediaOutputs)
+		{
+			if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
+			{
+				PinnedEditor->StopCapturingMediaOutput(MediaOutput);
+			}
+		}
+	}
+	else
+	{
+		for (int32 OutputIndex : SelectedMediaOutputs)
+		{
+			if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
+			{
+				PinnedEditor->StartCapturingMediaOutput(MediaOutput);
+			}
+		}
+	}
+}
+
+const FSlateBrush* SMediaProfileDetailsPanel::GetCaptureButtonImage() const
+{
+	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return nullptr;
+	}
+
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
+	{
+		return nullptr;
+	}
+	
+	bool bIsCapturing = false;
+	for (int32 OutputIndex : SelectedMediaOutputs)
+	{
+		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
+		{
+			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			{
+				bIsCapturing = true;
+				break;
+			}
+		}
+	}
+		
+	return !bIsCapturing ? FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush("MediaCapture.Capture") : FAppStyle::GetBrush("Icons.Toolbar.Stop");
+}
+
+FText SMediaProfileDetailsPanel::GetCaptureButtonText() const
+{
+	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	
+	bool bIsCapturing = false;
+	for (int32 OutputIndex : SelectedMediaOutputs)
+	{
+		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
+		{
+			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			{
+				bIsCapturing = true;
+				break;
+			}
+		}
+	}
+	
+	return !bIsCapturing ? LOCTEXT("MediaOutputStartCapture", "Start Capture") : LOCTEXT("MediaOutputStopCapture", "Stop Capture");
+}
+
+EVisibility SMediaProfileDetailsPanel::GetCaptureButtonVisibility() const
+{
+	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	bool bHasMediaOutputs = false;
+	for (int32 OutputIndex : SelectedMediaOutputs)
+	{
+		if (OutputIndex > INDEX_NONE && OutputIndex < PinnedMediaProfile->NumMediaOutputs())
+		{
+			bHasMediaOutputs = true;
+			break;
+		}
+	}
+
+	return bHasMediaOutputs ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+bool SMediaProfileDetailsPanel::IsCaptureButtonEnabled() const
+{
+	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
+	{
+		return false;
+	}
+	
+	bool bIsCapturing = false;
+	bool bIsInvalidCaptureConfig = false;
+	for (int32 OutputIndex : SelectedMediaOutputs)
+	{
+		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
+		{
+			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			{
+				bIsCapturing = true;
+			}
+					
+			if (!PinnedEditor->CanMediaOutputCapture(MediaOutput))
+			{
+				bIsInvalidCaptureConfig = true;
+			}
+		}
+	}
+	
+	return bIsCapturing || !bIsInvalidCaptureConfig;
 }
 
 #undef LOCTEXT_NAMESPACE
