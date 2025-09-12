@@ -21,7 +21,6 @@ struct SToolchainInjections
     TSRefArray<IPostSemAnalysisInjection>  _PostSemAnalysisInjections;
     TSRefArray<IPreTranslateInjection>     _PreTranslateInjections;
     TSRefArray<IPreLinkInjection>          _PreLinkInjections;
-    TSRefArray<IPostLinkInjection>         _PostLinkInjections;
 };
 
 /**
