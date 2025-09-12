@@ -183,7 +183,7 @@ bool FRewindDebuggerTrack::UpdateInternal()
 
 			// Events need to be updated for a new scrub time
 			FScrubState ScrubState(&EventCollection);
-			ScrubState.SetScrubTime(ScrubTime);
+			ScrubState.SetScrubTime(ScrubTime, /*ForceRefresh*/true);
 			EventsView->RequestRefresh(ScrubState);
 
 			// Tree view only need to be updated on new timeline data or new active states
