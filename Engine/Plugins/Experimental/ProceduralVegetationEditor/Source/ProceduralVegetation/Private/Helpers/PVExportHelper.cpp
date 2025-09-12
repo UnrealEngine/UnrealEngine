@@ -35,6 +35,7 @@
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
+#include "AssetRegistry/AssetData.h"
 
 namespace PV::Export::Internal
 {
@@ -1008,7 +1009,7 @@ namespace PV::Export
 			}
 
 			TObjectPtr<USkeleton> ExportSkeleton = nullptr;
-			if (Utilities::CanOverwriteAsset(*(FullPath + "_Skeleton"), USkeletalMesh::StaticClass(), AssetData, ErrorMessage))
+			if (Utilities::CanOverwriteAsset(*(FullPath + "_Skeleton"), USkeleton::StaticClass(), AssetData, ErrorMessage))
 			{
 				ExportSkeleton = CastChecked<USkeleton>(AssetData.GetAsset());
 			}
