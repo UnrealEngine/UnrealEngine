@@ -4328,7 +4328,7 @@ void UNiagaraComponent::SetPreviewLODDistance(bool bInEnablePreviewLODDistance, 
 	{
 		if (bEnablePreviewLODDistance)
 		{
-			SystemInstanceController->SetLODDistance(PreviewLODDistance, InPreviewLODDistance, true);
+			SystemInstanceController->SetLODDistance(PreviewLODDistance, InPreviewMaxDistance, true);
 		}
 		else
 		{

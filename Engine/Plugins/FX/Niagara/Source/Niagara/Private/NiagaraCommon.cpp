@@ -184,7 +184,7 @@ void FNiagaraSystemUpdateContext::CommitUpdate()
 			PostWork.ExecuteIfBound(Comp);
 		}
 	}
-	ComponentsToReInit.Empty();
+	ComponentsToNotifySimDestroy.Empty();
 }
 
 void FNiagaraSystemUpdateContext::AddAll(bool bReInit)
