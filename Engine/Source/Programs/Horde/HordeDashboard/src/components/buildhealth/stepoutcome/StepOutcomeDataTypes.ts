@@ -153,6 +153,22 @@ export class StepOutcomeTableEntry {
 
         return durationStr;
     }
+
+    /**
+     * Gets the CSV representation of the the table entry. Property ordering matches @see getCSVHeader .
+     * @returns CSV representation of the table entry.
+     */
+    toCSVRepresntation(): string {
+        return `${this.change},${this.streamId},${this.jobName},${this?.jobId},${this?.stepResponse.name},${this?.stepResponse.state},${this?.stepResponse.outcome},${this?.stepResponse.stepDurationMs / 1000}\n`;
+    }
+
+    /**
+     * Gets the CSV property names of the step outcome entry. Property ordering matches @see toCSVRepresntation .
+     * @returns The comma separated properties serialization.
+     */
+    static getCSVHeader() {
+        return "Change,StreamId,JobName,JobId,StepName,StepState,StepOutcome,Duration(Sec)\n";
+    }
     // #endregion -- Public API --
 }
 
@@ -237,7 +253,6 @@ export class StepOutcomeTable {
 
     /**
      * Sets whether @see getDateAnchoredChanges is supported for the given data.
-     * @todo - UE-315881 will remove the need for this constraint.
      */
     supportsDateAnchoredChanges: boolean = true;
 
@@ -284,6 +299,43 @@ export class StepOutcomeTable {
         }
         priorCount = priorCount + 1;
         this.tableStreamMetadata.set(streamId, priorCount);
+    }
+
+    /**
+     * Gets the the date anchored changes. 
+     * @returns * Generator of all of the @see ChangeHeader items separated by @see DateHeader that represent dates. 
+     */
+    private *getDateAnchoredChanges(): Generator<ChangeHeader | DateHeader> {
+        if (!this.supportsDateAnchoredChanges) {
+            for (const header of this.changeColHeaders) {
+                yield header;
+            }
+
+            return;
+        }
+
+        let prevDay: string | null = null;
+        for (let i: number = 0; i < this.changeColHeaders.length; ++i) {
+
+            // If the date associated with the changelist header has changed since the last, we are on a new day. Set that as the colimn.
+            let changeHeader = this.changeColHeaders[i];
+            if (changeHeader.date !== undefined) {
+                const headerDate = new Date(changeHeader.date!);
+
+                // Extract the day portion as YYYY-MM-DD
+                const dayStr = `${headerDate.getUTCFullYear()}-${headerDate.getUTCMonth() + 1}-${headerDate.getUTCDate()}`;
+
+                if (prevDay !== dayStr) {
+                    prevDay = dayStr;
+                    let dateAnchorChangelistHeader: DateHeader = {
+                        type: "date",
+                        date: dayStr
+                    }
+                    yield dateAnchorChangelistHeader;
+                }
+                yield changeHeader;
+            }
+        }
     }
 
     // #endregion -- Private API --
@@ -524,40 +576,43 @@ export class StepOutcomeTable {
     }
 
     /**
-     * Gets the the date anchored changes. 
-     * @returns * Generator of all of the @see ChangeHeader items separated by @see DateHeader that represent dates. 
+     * Generates the csv string representation of the step outcome table, in row order.
+     * @returns A string in CSV format that represents the underlying step outcome table, row order.
      */
-    private *getDateAnchoredChanges(): Generator<ChangeHeader | DateHeader> {
-        if (!this.supportsDateAnchoredChanges) {
-            for (const header of this.changeColHeaders) {
-                yield header;
-            }
-
-            return;
-        }
-
-        let prevDay: string | null = null;
-        for (let i: number = 0; i < this.changeColHeaders.length; ++i) {
-
-            // If the date associated with the changelist header has changed since the last, we are on a new day. Set that as the colimn.
-            let changeHeader = this.changeColHeaders[i];
-            if (changeHeader.date !== undefined) {
-                const headerDate = new Date(changeHeader.date!);
-
-                // Extract the day portion as YYYY-MM-DD
-                const dayStr = `${headerDate.getUTCFullYear()}-${headerDate.getUTCMonth() + 1}-${headerDate.getUTCDate()}`;
-
-                if (prevDay !== dayStr) {
-                    prevDay = dayStr;
-                    let dateAnchorChangelistHeader: DateHeader = {
-                        type: "date",
-                        date: dayStr
-                    }
-                    yield dateAnchorChangelistHeader;
+    toRowOrderedCSV(): string {
+        let resultString: string = StepOutcomeTableEntry.getCSVHeader();
+        for (let rowIndex = 0; rowIndex < this.tableEntries.length; rowIndex++) {
+            const row = this.tableEntries[rowIndex];
+            for (let i: number = 0; i < row.length; ++i) {
+                if (!row[i]) {
+                    continue;
                 }
-                yield changeHeader;
+                let tableEntry: StepOutcomeTableEntry = row[i]!;
+                resultString += tableEntry.toCSVRepresntation();
             }
         }
+
+        return resultString;
+    }
+
+    /**
+     * Generates the csv string representation of the step outcome table, in column order.
+     * @returns A string in CSV format that represents the underlying step outcome table, column order.
+     */
+    toColOrderedCSV(): string {
+        let resultString: string = StepOutcomeTableEntry.getCSVHeader();
+        for (let changeIdx = 0; changeIdx < this.changeColHeaders.length; changeIdx++) {
+            const changeEntries = [...this.getChangeColumn(this.changeColHeaders[changeIdx].change)];
+            for (let i: number = 0; i < changeEntries.length; ++i) {
+                if (!changeEntries[i]) {
+                    continue;
+                }
+                let tableEntry: StepOutcomeTableEntry = changeEntries[i]!;
+                resultString += tableEntry.toCSVRepresntation();
+            }
+        }
+
+        return resultString;
     }
 
     // #endregion -- Public API --

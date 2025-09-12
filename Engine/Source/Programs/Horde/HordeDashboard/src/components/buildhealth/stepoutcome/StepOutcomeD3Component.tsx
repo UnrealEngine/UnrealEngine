@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { mergeStyleSets } from "@fluentui/react";
+import { DefaultButton, DirectionalHint, mergeStyleSets, Stack, TooltipHost } from "@fluentui/react";
 import * as d3 from "d3";
 import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { useEffect, useRef } from "react";
@@ -26,6 +26,42 @@ const tooltipClasses = mergeStyleSets({
 });
 
 // #endregion -- Styles --
+
+// #region -- Step Outcome Table Download Handlers --
+
+function saveFile(content: string, filename: string) {
+    const blob = new Blob([content], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+
+    URL.revokeObjectURL(url);
+}
+
+function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable) {
+    const defaultName = new Date()
+        .toLocaleDateString("en-US", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+        })
+        .replace(/,/g, "")
+        .replace(/ /g, "-");
+
+    const filename = window.prompt("Enter name of export:", "ProjectExport");
+    if (!filename) return;
+
+    const stepOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV();
+    const changeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV();
+
+    saveFile(stepOrderedCsvContent, `${filename}-StepOrderedData-${defaultName}.csv`);
+    saveFile(changeOrderedCsvContent, `${filename}-ChangeOrderedData-${defaultName}.csv`);
+}
+
+// #endregion -- Step Outcome Table Download Handlers --
 
 /**
  * Function to create a D3 format table for the step outcome table.
@@ -639,7 +675,44 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 }}
             />
             {/* Right side: incremental spinner */}
-            <IncrementalRefreshIndicatorPanel handler={handler} />
+            <Stack
+                key={"export-incremental-container"}
+                verticalAlign="stretch"
+                styles={{
+                    root: {
+                        display: "flex",
+                        flexDirection: "column",
+                        justifyContent: "space-between",
+                        height: "100%",
+                    },
+                }}
+            >
+                {/* Top: spinner */}
+                <IncrementalRefreshIndicatorPanel handler={handler} />
+                {/* Bottom: button */}
+                <TooltipHost
+                    content="Export the current step outcome history data to CSV."
+                    directionalHint={DirectionalHint.topLeftEdge}
+                >
+                    <DefaultButton
+                        text=">"
+                        styles={{
+                            root: {
+                                width: 30,
+                                height: 30,
+                                minWidth: 0,
+                                padding: 0,
+                                lineHeight: "15px",
+                            },
+                            label: {
+                                fontSize: 10,
+                                lineHeight: "15px",
+                            },
+                        }}
+                        onClick={() => exportStepOutcomeDataToCSV(stepOutcomeTable)}
+                    />
+                </TooltipHost>
+            </Stack>
         </div>
     );
 };

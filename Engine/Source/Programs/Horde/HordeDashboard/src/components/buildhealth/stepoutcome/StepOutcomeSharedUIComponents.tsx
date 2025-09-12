@@ -99,7 +99,8 @@ export const IncrementalRefreshIndicatorPanel: React.FC<{ handler: StepOutcomeDa
             gridRow: '1 / span 2',
             gridColumn: 3,
             overflowY: 'auto',
-            width: 25,
+            width: 30,
+            height: 30,
         }}
     >
         {handler.isInIncrementalDataRefresh && <Spinner size={SpinnerSize.small} />}
