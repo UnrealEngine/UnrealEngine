@@ -24,10 +24,10 @@ struct FPVCarveParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Carve")
+	UPROPERTY(EditAnywhere, Category="Carve", meta=(Tooltip="Sets the reference used to trim the plant.\n\nChooses the basis for trimming the plant structure (e.g., length from root, bottom height, world Z, or radial distance). \nLengthFromRoot – distance measured from the plant’s root/trunk base.\n\nFrom Bottom – relative height starting from the plant’s lowest point.\n\nZPosition – absolute world-space Z axis position.\n\nRadius – Radius/Thickness of branch"))
 	ECarveBasis CarveBasis = ECarveBasis::LengthFromRoot;
 
-	UPROPERTY(EditAnywhere, Category="Carve", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere, Category="Carve", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Amount of trimming based on the selected basis.\n\nControls how much of the structure is removed according to the chosen Carve Basis. Lower values keep more geometry; higher values trim more. Use to reveal or mask regions procedurally."))
 	float Carve = 0.0f;
 };
 

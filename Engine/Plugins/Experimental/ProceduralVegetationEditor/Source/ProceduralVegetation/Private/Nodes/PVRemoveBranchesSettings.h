@@ -28,10 +28,10 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Settings, meta=(Tooltip="Sets the rule used to remove branches.\n\nChooses the basis for pruning (e.g., generation, length from root, age, or radius). Determines which branches are candidates for removal."))
 	ERemoveBranchesBasis BranchRemoveBasis = ERemoveBranchesBasis::Length;
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta=(ClampMin = 0f, ClampMax = 10.0f, UIMin = 0f, UIMax = 1.0f))
+	UPROPERTY(EditAnywhere, Category = Settings, meta=(ClampMin = 0f, ClampMax = 10.0f, UIMin = 0f, UIMax = 1.0f, Tooltip="Removal threshold for the chosen basis.\n\nBranches exceeding or falling below this threshold (per the selected basis) are removed. Use lower/higher values to prune sparsely or aggressively."))
 	float Threshold = 0;
 };
 
