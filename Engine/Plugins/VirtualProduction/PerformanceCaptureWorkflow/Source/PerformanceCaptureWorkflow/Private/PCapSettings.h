@@ -92,7 +92,14 @@ public:
 	 * @param NewDataTable Datatable ref. Must be of the FPCapProduction struct type.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Settings")
-	void SetProductionTable(TSoftObjectPtr<UPCapDataTable> NewDataTable); 
+	void SetProductionTable(TSoftObjectPtr<UPCapDataTable> NewDataTable);
+
+	/**
+	 * Set the default session template in Performance Capture Settings.
+	 * @param NewSessionTemplate Session Template data asset ref.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Performance Capture|Settings")
+	void SetDefaultSessionTemplate(TSoftObjectPtr<UPCapSessionTemplate> NewSessionTemplate); 
 
 #if WITH_EDITOR
 	
@@ -106,4 +113,17 @@ public:
 	
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+};
+
+/**
+ * Utility object for choosing a content browser path in a message dialog.
+ */
+UCLASS(Blueprintable)
+class  UPCapDialogObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=nocategory, meta=(ContentDir, DisplayName="PCap Path", ToolTip="Choose a folder for your Performance Capture data"))
+	FDirectoryPath Path;
 };
