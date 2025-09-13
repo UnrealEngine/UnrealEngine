@@ -440,6 +440,10 @@ public:
 
 	virtual bool ShouldInvalidateShadows(const FSceneView& InView, float InLODValue, float InLastShadowInvalidationLODValue) const { return false; }
 
+#if RHI_RAYTRACING
+	virtual void RayTracingNotifyViewDeleted(uint32 ViewKey) = 0;
+#endif
+
 public:
 	// A hash of the world and (LandscapeGUID or LOD Group Key)
 	uint32 LandscapeKey = 0;
@@ -942,6 +946,11 @@ public:
 	LANDSCAPE_API virtual void GetSectionCenterAndVectors(FVector& OutSectionCenterWorldSpace, FVector& OutSectionXVectorWorldSpace, FVector& OutSectionYVectorWorldSpace) const override;
 	LANDSCAPE_API virtual const FPrimitiveSceneInfo* GetPrimitiveSceneInfo() const override;
 	LANDSCAPE_API virtual bool ShouldInvalidateShadows(const FSceneView& InView, float InLODValue, float InLastShadowInvalidationLODValue) const override;
+
+#if RHI_RAYTRACING
+	LANDSCAPE_API virtual void RayTracingNotifyViewDeleted(uint32 ViewKey) override;
+#endif
+
 };
 
 class FLandscapeDebugMaterialRenderProxy : public FMaterialRenderProxy
