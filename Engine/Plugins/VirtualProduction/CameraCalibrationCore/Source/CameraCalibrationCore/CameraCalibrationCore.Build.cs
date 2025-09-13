@@ -15,6 +15,8 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"Engine",
 					"GameplayCameras",
+					"OpenCV",
+					"OpenCVHelper",
 					"RenderCore",
 					"RHI",
 					"Slate",

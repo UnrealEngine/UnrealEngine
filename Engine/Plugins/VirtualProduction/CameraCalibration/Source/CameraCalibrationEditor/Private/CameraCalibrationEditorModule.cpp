@@ -8,6 +8,7 @@
 #include "AssetEditor/Curves/LensDataCurveModel.h"
 #include "AssetEditor/SCameraCalibrationCurveEditorView.h"
 #include "AssetToolsModule.h"
+#include "CameraCalibrationCharucoBoard.h"
 #include "CameraCalibrationEditorLog.h"
 #include "CameraCalibrationSubsystem.h"
 #include "CameraCalibrationTypes.h"
@@ -132,6 +133,19 @@ void FCameraCalibrationEditorModule::RegisterPlacementModeItems()
 				TOptional<int32>(),
 				NSLOCTEXT("PlacementMode", "TrackerV3", "TrackerV3")
 				)));
+		}
+
+		// Register the Charuco Board
+		{
+			PlaceActors.Add(IPlacementModeModule::Get().RegisterPlaceableItem(Info->UniqueHandle, MakeShared<FPlaceableItem>(
+				*UActorFactory::StaticClass(),
+				FAssetData(ACameraCalibrationCharucoBoard::StaticClass()),
+				NAME_None,
+				NAME_None,
+				TOptional<FLinearColor>(),
+				TOptional<int32>(),
+				NSLOCTEXT("PlacementMode", "CharucoBoard", "Charuco Board")
+			)));
 		}
 	};
 
