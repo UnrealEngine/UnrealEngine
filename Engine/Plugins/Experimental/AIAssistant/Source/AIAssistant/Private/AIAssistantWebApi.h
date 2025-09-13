@@ -9,8 +9,10 @@
 #include "Misc/Variant.h"
 #include "Serialization/JsonSerializable.h"
 #include "Serialization/JsonSerializerMacros.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
+#include "Templates/UnrealTemplate.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -217,7 +219,7 @@ namespace UE::AIAssistant
 		void AddMessageToConversation(const FAddMessageToConversationOptions& Options);
 
 		// Create a new conversation.
-		void CreateConversation();
+		TFuture<TValueOrError<void, FString>> CreateConversation();
 
 		// Add an agent environment for the currently logged in user
 		// returning the ID. If a matching environment already exists for the
@@ -257,39 +259,77 @@ namespace UE::AIAssistant
 			return ExecuteFunction(FunctionName, *Argument.ToJson(false));
 		}
 
-		// Execute a function marshalling an argument to JSON and the return value from JSON or
-		// setting an error.
-		template<typename JsonSerializableReturnType, typename JsonSerializableArgType>
-		TFuture<TValueOrError<JsonSerializableReturnType, FString>>
-			ExecutionFunctionParseJson(const TCHAR* FunctionName, const JsonSerializableArgType& Argument)
+		// Create a promise and handler for the execution of a JavaScript function that optionally
+		// parses a JSON result value.
+		template<typename JsonSerializableReturnType>
+		TTuple<
+			TSharedPtr<TPromise<TValueOrError<JsonSerializableReturnType, FString>>>, 
+			TFunction<void(const TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult>&)>>
+			CreatePromiseAndHandlerForFunction()
 		{
-			auto Result = MakeShared<TPromise<TValueOrError<JsonSerializableReturnType, FString>>>();
-			ExecuteFunctionWithJsonArgument(FunctionName, Argument).Then(
+			auto Result =
+				MakeShared<TPromise<TValueOrError<JsonSerializableReturnType, FString>>>();
+			auto ResultHandler =
 				[Result](
 					const TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult>&
-						ExecutionResultFuture) mutable -> void
+					ExecutionResultFuture) mutable -> void
 				{
 					auto ExecutionResult = ExecutionResultFuture.Get();
 					const FString& Json = ExecutionResult.Json;
-					bool bIsError = ExecutionResult.bJsonIsError;
 					if (ExecutionResult.bJsonIsError)
 					{
 						Result->SetValue(MakeError(Json));
 					}
 					else
 					{
-						JsonSerializableReturnType Parsed;
-						if (!Parsed.FromJson(Json))
-						{
-							Result->SetValue(MakeError(FString(TEXT("Failed to parse: ")) + Json));
-						}
-						else
-						{
-							Result->SetValue(MakeValue(MoveTemp(Parsed)));
-						}
+						Result->SetValue(ParseJsonIfNotVoid<JsonSerializableReturnType>(Json));
 					}
-				});
-			return Result->GetFuture();
+				};
+			return MakeTuple(Result, MoveTemp(ResultHandler));
+		}
+
+		// Execute a function with no arguments optionally marshalling a return value from JSON or
+		// setting an error.
+		template<typename JsonSerializableReturnType>
+		TFuture<TValueOrError<JsonSerializableReturnType, FString>>
+			ExecutionFunctionParseJson(const TCHAR* FunctionName)
+		{
+			auto ResultAndHandler = CreatePromiseAndHandlerForFunction<JsonSerializableReturnType>();
+			ExecuteFunction(FunctionName).Then(MoveTemp(ResultAndHandler.Value));
+			return ResultAndHandler.Key->GetFuture();
+		}
+
+		// Execute a function marshalling an argument to JSON and the return value from JSON or
+		// setting an error.
+		template<typename JsonSerializableReturnType, typename JsonSerializableArgType>
+		TFuture<TValueOrError<JsonSerializableReturnType, FString>>
+			ExecutionFunctionParseJson(
+				const TCHAR* FunctionName,
+				const JsonSerializableArgType& Argument)
+		{
+			auto ResultAndHandler = CreatePromiseAndHandlerForFunction<JsonSerializableReturnType>();
+			ExecuteFunctionWithJsonArgument(FunctionName, Argument).Then(
+				MoveTemp(ResultAndHandler.Value));
+			return ResultAndHandler.Key->GetFuture();
+		}
+
+		// Parse a JSON string if JsonSerializableReturnType is not void otherwise return an empty value.
+		template<typename JsonSerializableReturnType>
+		static TValueOrError<JsonSerializableReturnType, FString> ParseJsonIfNotVoid(const FString& Json)
+		{
+			JsonSerializableReturnType Parsed;
+			if (!Parsed.FromJson(Json))
+			{
+				return MakeError(FString(TEXT("Failed to parse: ")) + Json);
+			}
+			return MakeValue(MoveTemp(Parsed));
+		}
+
+		// Overload that ignores the supplied JSON string and returns an empty value.
+		template<>
+		inline TValueOrError<void, FString> ParseJsonIfNotVoid(const FString& UnusedJson)
+		{
+			return MakeValue();
 		}
 
 	private:

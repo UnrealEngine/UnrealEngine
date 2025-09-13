@@ -51,6 +51,20 @@ public:
 		return bCalled;
 	}
 
+	// If possible, get the value of a result as JSON.  If the value cannot be converted to JSON
+	// return an empty string.
+	template<typename ValueType>
+	FString GetValueOrEmptyString(const TValueOrError<ValueType, FString>& ValueOrError)
+	{
+		return ValueOrError.GetValue().ToJson(false);
+	}
+
+	template<>
+	FString GetValueOrEmptyString<void>(const TValueOrError<void, FString>& UnusedValueOrError)
+	{
+		return FString();
+	}
+
 	// Ensure a JavaScript function was called with the specified arguments and complete it
 	// with ResultJson as a result of error if bResultJsonIsError is true.
 	template<typename ResultFutureType>
@@ -88,7 +102,7 @@ public:
 			Result.HasError(), bResultJsonIsError);
 		bCompletedAsExpected = TestCase.TestEqual(
 			FString::Printf(TEXT("%s_HasExpectedResult"), FunctionName),
-			bResultJsonIsError ? Result.GetError() : Result.GetValue().ToJson(false),
+			bResultJsonIsError ? Result.GetError() : GetValueOrEmptyString(Result),
 			ResultJson) && bCompletedAsExpected;
 		return bCompletedAsExpected;
 	}
@@ -265,8 +279,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedParameters)
 {
 	FFakeWebApi WebApi;
-	WebApi->CreateConversation();
-	return WebApi->TestExpectAsyncFunctionCall(*this, TEXT("createConversation"));
+	auto Result = WebApi->CreateConversation();
+	return WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
