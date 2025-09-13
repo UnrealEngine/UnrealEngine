@@ -9,10 +9,11 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantConsole.h"
+#include "AIAssistantConversationReadyExecutor.h"
+#include "AIAssistantExecuteWhenReady.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 #include "AIAssistantWebApi.h"
-#include "AIAssistantExecuteWhenReady.h"
 
 
 //
@@ -31,15 +32,11 @@
 class SAIAssistantWebBrowser :
 	public SCompoundWidget,
 	public UE::AIAssistant::IWebJavaScriptDelegateBinder,
-	public UE::AIAssistant::IWebJavaScriptExecutor,
-	public UE::AIAssistant::FExecuteWhenReady
+	public UE::AIAssistant::IWebJavaScriptExecutor
 {
 public:
-
-
 	SLATE_BEGIN_ARGS(SAIAssistantWebBrowser) {}
 	SLATE_END_ARGS()
-
 
 	void Construct(const FArguments& InArgs);
 
@@ -71,26 +68,22 @@ public:
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override { return FReply::Handled(); }
 
 
-	/**
-	 * Get the current Web API.
-	 * @return Web API.
-	 */
-	UE::AIAssistant::FWebApi& GetWebApi();
-	
-	/**
-	 * Tells us if we are in a state suitable for using the AI Assistant.
-	 * @return Whether we have a valid AI Assistant web state.
-	 */
-	bool HasValidAIAssistantWebState() const;
+	// High level conversation API.
 
+	// Asynchronously create a new conversation.
+	void CreateConversation();
+
+	// Add a message to the existing conversation.
+	// If a new conversation is being currently being created, clear enqueued messages and
+	// enqueue the specified message.
+	void AddUserMessageToConversation(
+		const FString& VisiblePrompt, const FString& HiddenContext = FString());
 	
 private:
 
-	
 	// FExecuteWhenReady interface
-	virtual EExecuteWhenReadyState GetExecuteWhenReadyState() override;
+	UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState GetExecuteWhenReadyState() const;
 
-	
 	enum class EWebBrowserLoadState : uint8
 	{
 		Default = 0,
@@ -102,13 +95,26 @@ private:
 	// Current load state of web browser page.
 	EWebBrowserLoadState WebBrowserLoadState = EWebBrowserLoadState::Default;
 	
-	
 	// Determine whether a URL can be loaded.
 	bool CanLoadUrl(const FString& Url) const;
-
 	
 	// Load or reload the assistant configuration.
 	void LoadConfig();
+
+	// Initialize conversation ready executor.
+	void InitializeConversationReadyExecutor();
+
+	/**
+	 * Whether the AI assistant page has loaded.
+	 * @return Whether we have a valid AI Assistant web state.
+	 */
+	bool IsAssistantPageLoaded() const;
+
+	/**
+	 * Get the current low level web API.
+	 * @return Web API.
+	 */
+	UE::AIAssistant::FWebApi& GetWebApi();
 
 	// Set / update the agent environment.
 	void UpdateAgentEnvironment(bool bUseUefnMode);
@@ -119,10 +125,8 @@ private:
 	// Handle language / culture changed notification.
 	void OnCultureChanged();
 	
-	
 	// Widgets.
 	TSharedPtr<SWebBrowser> WebBrowserWidget;
-	
 	
 	// Configuration.
 	FAIAssistantConfig Config;
@@ -134,12 +138,12 @@ private:
 	bool bOpenedUrlChanged = false;
 	// Previously loaded URL that was not a redirect.
 	FString LastOpenedNonRedirectUrl;
-
+	// Interface for the assistant web application.
 	TOptional<UE::AIAssistant::FWebApi> WebApi;
 	// Whether the agent environment has been configured since loading the page.
 	TOptional<bool> bAgentEnvironmentIsUefn;
-
+	// Subscription to a cvar that controls the mode of the assistant.
 	TOptional<UE::AIAssistant::FUefnModeSubscription> UefnModeSubscription;
-
-	bool bHasAgentEnvironment = false;
+	// Handles deferring adding messages until a conversation is ready.
+	TOptional<UE::AIAssistant::FConversationReadyExecutor> ConversationReadyExecutor;
 };
