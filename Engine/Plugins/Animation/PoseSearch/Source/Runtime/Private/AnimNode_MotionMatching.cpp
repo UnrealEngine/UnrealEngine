@@ -104,16 +104,6 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		MotionMatchingState.Reset();
 	}
 #endif // WITH_EDITOR
-	else
-	{
-		// We adjust the motion matching state asset time to the current player node's asset time. This is done 
-		// because the player node may have ticked more or less time than we expected due to variable dt or the 
-		// dynamic playback rate adjustment and as such the motion matching state does not update by itself
-		MotionMatchingState.SearchResult.SelectedAnim = GetAnimAsset();
-		MotionMatchingState.SearchResult.SelectedTime = GetAccumulatedTime();
-		MotionMatchingState.SearchResult.bIsMirrored = GetMirror();
-		MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
-	}
 
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
 
@@ -168,11 +158,20 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 
 		const UObject* AnimContext = Context.AnimInstanceProxy->GetAnimInstanceObject();
 		check(AnimContext);
+		// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally, so there's no need to update it with the blendstack information
 		const bool bIsInteraction = UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory, bValidateResultAgainstAvailabilities, bKeepInteractionAlive, BlendTime);
 
 		// performing the regular single character motion matching search in case there's no MM interaction
 		if (!bIsInteraction)
 		{
+			// We adjust the motion matching state asset time to the current player node's asset time. This is done 
+			// because the player node may have ticked more or less time than we expected due to variable dt or the 
+			// dynamic playback rate adjustment and as such the motion matching state does not update by itself
+			MotionMatchingState.SearchResult.SelectedAnim = GetAnimAsset();
+			MotionMatchingState.SearchResult.SelectedTime = GetAccumulatedTime();
+			MotionMatchingState.SearchResult.bIsMirrored = GetMirror();
+			MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
+
 			FFloatInterval PoseSearchPlayRate = PlayRate;
 #if ENABLE_ANIM_DEBUG
 			bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
