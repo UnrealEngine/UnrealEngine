@@ -1169,9 +1169,10 @@ namespace UnrealBuildTool
 						int index = buildGroup[i];
 						TargetDescriptor TargetDescriptor = TargetDescriptors[index];
 
+						using ITimelineEvent SetupScope = Timeline.ScopeEvent($"{TargetDescriptor.Name} {TargetDescriptor.Platform} {TargetDescriptor.Configuration}");
+
 						if (runInitScripts)
 						{
-							using ITimelineEvent SetupScope = Timeline.ScopeEvent($"{TargetDescriptor.Name} {TargetDescriptor.Platform} {TargetDescriptor.Configuration}");
 							// Create and execute the init scripts
 							FileReference[] InitScripts = CreateInitScripts(TargetDescriptor);
 							if (InitScripts.Length > 0)
