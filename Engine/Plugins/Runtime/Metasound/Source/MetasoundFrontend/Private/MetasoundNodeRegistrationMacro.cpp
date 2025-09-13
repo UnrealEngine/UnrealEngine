@@ -53,7 +53,8 @@ namespace Metasound::Frontend
 
 		bool FNodeRegistryEntryBase::IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const
 		{
-			return false;
+			// No node configuration supported for this node type, so only compatible if setting to invalid (null) configuration
+			return !InNodeConfiguration.IsValid();
 		}
 
 		TSharedRef<const FNodeClassMetadata> FNodeRegistryEntryBase::GetNodeClassMetadata() const
