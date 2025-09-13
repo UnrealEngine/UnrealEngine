@@ -47,25 +47,25 @@ struct FTrunkGenerationMaterialSetup
 	UPROPERTY(EditAnywhere, Category="Materials")
 	TObjectPtr<UMaterialInterface> Material;
 
-	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "Y Texture Mode"))
+	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "Y Texture Mode", Tooltip="Projection/alignment mode along Y.\n\nChooses how textures are aligned or projected along the Y axis of the mesh (e.g., to align bark grain vertically on trunk and branches)."))
 	EYTextureMode YTextureMode = EYTextureMode::Default;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Scale", EditCondition = "YTextureMode == EYTextureMode::Default"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Scale", EditCondition = "YTextureMode == EYTextureMode::Default", Tooltip="Texture tiling scale along Y.\n\nAdjusts vertical texture scale. Higher values increase tiling frequency (finer detail); lower values broaden patterns."))
 	float YScale = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Offset", EditCondition = "YTextureMode == EYTextureMode::Default"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Offset", EditCondition = "YTextureMode == EYTextureMode::Default", Tooltip="Shifts texture position along Y.\n\nMoves the material vertically without changing scale. Useful for aligning repeats or hiding seams."))
 	float YOffset = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Offset Random", EditCondition = "YTextureMode == EYTextureMode::Default"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "Y Offset Random", EditCondition = "YTextureMode == EYTextureMode::Default", Tooltip="Randomizes Y offset per instance.\n\nAdds per-instance variation to the vertical texture offset to avoid visible repetitions across branches."))
 	float YOffsetRandom = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials")
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="Shifts texture position along X.\n\nMoves the material horizontally across the mesh to fine-tune alignment or hide seams."))
 	float XOffset = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "X Offset Random"))
+	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "X Offset Random", Tooltip="Randomizes X offset per instance.\n\nAdds per-instance variation to the horizontal texture offset to break pattern repetition."))
 	float XOffsetRandom = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "X Range"))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "X Range", Tooltip="Limits horizontal coverage range.\n\nSets the portion of the mesh affected along the X axis, useful for restricting materials (e.g., moss/lichen) to a subsection."))
 	FFloatRange URange = FFloatRange(0,1);
 	
 };
@@ -78,19 +78,19 @@ struct FPVMaterialSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Materials")
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="Shifts which branch generation the material targets.\n\nAdjusts the generation index used for material assignment. For example, an offset of 1 targets branches one level above the default (trunk → gen0, first branches → gen1, etc.)."))
 	int32 GenerationOffset = 0;
 
-	UPROPERTY(EditAnywhere, Category="Materials")
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="How generation offset is interpreted.\n\nDefines handling of GenerationOffset: Clamped keeps values within valid generations; Refit rescales offsets across available generations for smoother distribution."))
 	EGenerationOffsetMethod OffsetMethod = EGenerationOffsetMethod::Clamped;
 
-	UPROPERTY(EditAnywhere, Category="Materials")
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="How materials are selected based on number of materials available vs generations\n\nIf number of generations exceed the number of materials, Fit will fit all generations between available materials. Repeat will apply the last material entry to all generations exceeding number of materials"))
 	EMaterialDistributionMethod DistributionMethod = EMaterialDistributionMethod::Repeat;
 
-	UPROPERTY(EditAnywhere, Category="Materials" , DisplayName="Generation Materials")
+	UPROPERTY(EditAnywhere, Category="Materials" , DisplayName="Generation Materials", meta=(Tooltip="List of materials applied to the mesh.\n\nDefines the collection of materials that can be distributed by generation, age, or radius. Enables complex setups (e.g., bark, moss, twig materials by region)."))
 	TArray<FTrunkGenerationMaterialSetup> MaterialSetups;
 
-	UPROPERTY(EditAnywhere, Category="Materials")
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="Distributes materials by generation, age, or radius.\n\nSelects the logic for assigning materials: Generation (branch hierarchy), Age (segment age), or Radius (thickness). Useful for realistic variation across the plant."))
 	EUVMaterialMode MaterialMode = EUVMaterialMode::Generation;
 
 	/*
