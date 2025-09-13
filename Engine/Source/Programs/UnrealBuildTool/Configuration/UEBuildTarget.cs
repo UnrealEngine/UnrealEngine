@@ -15,8 +15,6 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.UHT.Tables;
-using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
@@ -1258,13 +1256,31 @@ namespace UnrealBuildTool
 		/// <returns>The build target object for the specified build rules source file</returns>
 		public static UEBuildTarget Create(TargetDescriptor Descriptor, bool bSkipRulesCompile, bool bForceRulesCompile, bool bUsePrecompiled, UnrealIntermediateEnvironment IntermediateEnvironment, ILogger Logger)
 		{
+			Task<SourceFileMetadataCache> metaDataTask = Task.Run(() => SourceFileMetadataCache.CreateHierarchy(Descriptor.ProjectFile, Logger));
+
+			var (RulesObject, RulesAssembly) = CreateRulesObject(Descriptor, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, IntermediateEnvironment, Logger);
+
+			// Generate a build target from this rules module
+			UEBuildTarget Target;
+			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget constructor").StartActive())
+			{
+				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly, metaDataTask.Result, Logger);
+			}
+			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup()").StartActive())
+			{
+				Target.PreBuildSetup(Logger);
+			}
+
+			return Target;
+		}
+
+		internal static (TargetRules, RulesAssembly) CreateRulesObject(TargetDescriptor Descriptor, bool bSkipRulesCompile, bool bForceRulesCompile, bool bUsePrecompiled, UnrealIntermediateEnvironment IntermediateEnvironment, ILogger Logger)
+		{
 			// make sure we are allowed to build this platform
 			if (!UEBuildPlatform.IsPlatformAvailable(Descriptor.Platform))
 			{
 				throw new BuildException("Platform {0} is not a valid platform to build. Check that the SDK is installed properly and that you have the necessary platform support files (DataDrivenPlatformInfo.ini, SDK.json, etc).", Descriptor.Platform);
 			}
-
-			Task<SourceFileMetadataCache> metaDataTask = Task.Run(() => SourceFileMetadataCache.CreateHierarchy(Descriptor.ProjectFile, Logger));
 
 			RulesAssembly RulesAssembly;
 			using (GlobalTracer.Instance.BuildSpan("RulesCompiler.CreateTargetRulesAssembly()").StartActive())
@@ -1396,18 +1412,7 @@ namespace UnrealBuildTool
 			{
 				RulesObject.bIgnoreBuildOutputs = true;
 			}
-
-			// Generate a build target from this rules module
-			UEBuildTarget Target;
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget constructor").StartActive())
-			{
-				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly, metaDataTask.Result, Logger);
-			}
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup()").StartActive())
-			{
-				Target.PreBuildSetup(Logger);
-			}
-			return Target;
+			return (RulesObject, RulesAssembly);
 		}
 
 		/// <summary>
@@ -1810,7 +1815,7 @@ namespace UnrealBuildTool
 		/// <param name="InRulesAssembly">The chain of rules assemblies that this target was created with</param>
 		/// <param name="InMetadataCache"></param>
 		/// <param name="Logger">Logger for output</param>
-		private UEBuildTarget(TargetDescriptor InDescriptor, ReadOnlyTargetRules InRules, RulesAssembly InRulesAssembly, SourceFileMetadataCache InMetadataCache, ILogger Logger)
+		internal UEBuildTarget(TargetDescriptor InDescriptor, ReadOnlyTargetRules InRules, RulesAssembly InRulesAssembly, SourceFileMetadataCache InMetadataCache, ILogger Logger)
 		{
 			MetadataCache = InMetadataCache;
 			ProjectFile = InDescriptor.ProjectFile;
@@ -1968,6 +1973,15 @@ namespace UnrealBuildTool
 				default:
 					throw new BuildException("Invalid target type ({0})", (int)Type);
 			}
+		}
+
+		public static string GetAppName(TargetRules Rules)
+		{
+			if (Rules.BuildEnvironment == TargetBuildEnvironment.Shared && Rules.Type != TargetType.Program)
+			{
+				return GetAppNameForTargetType(Rules.Type);
+			}
+			return Rules.Name;
 		}
 
 		/// <summary>

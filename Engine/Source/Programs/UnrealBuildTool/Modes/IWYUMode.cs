@@ -627,7 +627,7 @@ namespace UnrealBuildTool
 					{
 						try
 						{
-							await BuildMode.BuildAsync(new TargetMakefile[] { Makefile }, new List<TargetDescriptor>() { Descriptor }, BuildConfiguration, BuildOptions.None, null, Logger);
+							await BuildMode.BuildAsync([(Descriptor, Makefile)], BuildConfiguration, BuildOptions.None, null, Logger);
 						}
 						finally
 						{
