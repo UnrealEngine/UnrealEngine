@@ -31,20 +31,27 @@ void UPerformanceCaptureSettings::SetSessionTable(TSoftObjectPtr<UPCapDataTable>
 	SessionTable = NewDataTable;
 
 	FProperty* SessionTableProperty = FindFieldChecked<FProperty>(UPerformanceCaptureSettings::StaticClass(),GET_MEMBER_NAME_CHECKED(UPerformanceCaptureSettings, SessionTable));
-	FPropertyChangedEvent  PCapSessionTableChangedEvent = FPropertyChangedEvent(SessionTableProperty);
+	FPropertyChangedEvent  PCapSessionTableChangedEvent = FPropertyChangedEvent(SessionTableProperty, EPropertyChangeType::ValueSet);
 	PostEditChangeProperty(PCapSessionTableChangedEvent);
 	TryUpdateDefaultConfigFile();
-	SaveConfig();
 }
 
 void UPerformanceCaptureSettings::SetProductionTable(TSoftObjectPtr<UPCapDataTable> NewDataTable)
 {
 	ProductionTable = NewDataTable;
 	FProperty* ProductionTableProperty = FindFieldChecked<FProperty>(UPerformanceCaptureSettings::StaticClass(),GET_MEMBER_NAME_CHECKED(UPerformanceCaptureSettings, ProductionTable));
-	FPropertyChangedEvent  PCapProductionTableChangedEvent = FPropertyChangedEvent(ProductionTableProperty);
+	FPropertyChangedEvent  PCapProductionTableChangedEvent = FPropertyChangedEvent(ProductionTableProperty, EPropertyChangeType::ValueSet);
 	PostEditChangeProperty(PCapProductionTableChangedEvent);
 	TryUpdateDefaultConfigFile();
-	SaveConfig();
+}
+
+void UPerformanceCaptureSettings::SetDefaultSessionTemplate(TSoftObjectPtr<UPCapSessionTemplate> NewSessionTemplate)
+{
+	DefaultSessionTemplate = NewSessionTemplate;
+	FProperty* DefaultSessionTemplateProperty = FindFieldChecked<FProperty>(UPerformanceCaptureSettings::StaticClass(), GET_MEMBER_NAME_CHECKED(UPerformanceCaptureSettings, DefaultSessionTemplate));
+	FPropertyChangedEvent  PCapDefaultSessionTemplateChangedEvent = FPropertyChangedEvent(DefaultSessionTemplateProperty, EPropertyChangeType::ValueSet);
+	PostEditChangeProperty(PCapDefaultSessionTemplateChangedEvent);
+	TryUpdateDefaultConfigFile();
 }
 
 
