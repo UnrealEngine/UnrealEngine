@@ -55,9 +55,9 @@ try {
 		(void)ExecuteFunctionWithJsonArgument(TEXT("addMessageToConversation"), Options);
 	}
 
-	void FWebApi::CreateConversation()
+	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation()
 	{
-		(void)ExecuteFunction(TEXT("createConversation"));
+		return ExecutionFunctionParseJson<void>(TEXT("createConversation"));
 	}
 
 	TFuture<TValueOrError<FAgentEnvironmentHandle, FString>> FWebApi::AddAgentEnvironment(
