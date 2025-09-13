@@ -126,7 +126,8 @@ namespace Metasound
 
 				virtual bool IsCompatibleNodeConfiguration(TConstStructView<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration) const override
 				{
-					return false;
+					// No node configuration supported for this node type, so only compatible if setting to invalid (null) configuration
+					return !InNodeConfiguration.IsValid();
 				}
 
 			private:
