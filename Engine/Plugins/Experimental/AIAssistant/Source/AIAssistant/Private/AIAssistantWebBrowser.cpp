@@ -13,8 +13,6 @@
 #include "Misc/FileHelper.h"
 
 #include "AIAssistantLog.h"
-#include "AIAssistantSubsystem.h"
-
 
 using namespace UE::AIAssistant;
 
@@ -149,6 +147,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	
 	check(!WebApi.IsSet());
 	WebApi.Emplace(*this, *this);
+	InitializeConversationReadyExecutor();
 
 	FInternationalization::Get().OnCultureChanged().AddSP(SharedThis(this), &SAIAssistantWebBrowser::OnCultureChanged);
 	
@@ -173,8 +172,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 void SAIAssistantWebBrowser::OnClosed()
 {
 	WebBrowserLoadState = EWebBrowserLoadState::Default;
-	
-	ResetExecuteWhenReady();
+	ConversationReadyExecutor.Reset();
 }
 
 
@@ -182,17 +180,24 @@ void SAIAssistantWebBrowser::UpdateWebBrowserLoadState(const EWebBrowserLoadStat
 {
 	WebBrowserLoadState = InWebBrowserLoadState; // ..set this first
 
-	UpdateExecuteWhenReady();
-};
+	ConversationReadyExecutor->UpdateExecuteWhenReady();
+}
 
+
+void SAIAssistantWebBrowser::InitializeConversationReadyExecutor()
+{
+	ConversationReadyExecutor.Emplace(
+		[this]() -> UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState
+		{
+			return GetExecuteWhenReadyState();
+		});
+}
 
 void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
 {
-	check(WebApi.IsSet());
-	bool bIsAssistantPage = LastOpenedUrl.StartsWith(Config.MainUrl);
 	bool bUefnModeChanged =
 		bAgentEnvironmentIsUefn.IsSet() && bAgentEnvironmentIsUefn.GetValue() != bUseUefnMode;
-	if (bIsAssistantPage && (bUefnModeChanged || !bAgentEnvironmentIsUefn.IsSet()))
+	if (IsAssistantPageLoaded() && (bUefnModeChanged || !bAgentEnvironmentIsUefn.IsSet()))
 	{
 		bAgentEnvironmentIsUefn.Emplace(bUseUefnMode);
 
@@ -200,7 +205,7 @@ void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
 		FAgentEnvironment AgentEnvironment;
 		AgentEnvironment.Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
 		AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
-		WebApi->AddAgentEnvironment(AgentEnvironment).Then(
+		GetWebApi().AddAgentEnvironment(AgentEnvironment).Then(
 			[this, bUseUefnMode](const auto& ResultFuture) mutable -> void
 			{
 				const auto& Result = ResultFuture.Get();
@@ -208,15 +213,15 @@ void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
 				{
 					UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
 					bAgentEnvironmentIsUefn.Reset();
+					InitializeConversationReadyExecutor();
 
-					bHasAgentEnvironment = false;
 					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
 				}
 				else
 				{
-					WebApi->SetAgentEnvironment(Result.GetValue().Id);
+					GetWebApi().SetAgentEnvironment(Result.GetValue().Id);
 
-					bHasAgentEnvironment = true;
+					ConversationReadyExecutor->NotifyAgentEnvironmentConfigured();
 					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadComplete);
 				}
 			});
@@ -292,43 +297,85 @@ void SAIAssistantWebBrowser::LoadConfig()
 }
 
 
+void SAIAssistantWebBrowser::CreateConversation()
+{
+	if (!ConversationReadyExecutor->SetCreatingConversation(true))
+	{
+		GetWebApi().CreateConversation().Then(
+			[this](const TFuture<TValueOrError<void, FString>>& UnusedResult) -> void
+			{
+				ConversationReadyExecutor->SetCreatingConversation(false);
+			});
+	}
+}
+
+
+void SAIAssistantWebBrowser::AddUserMessageToConversation(
+	const FString& VisiblePrompt, const FString& HiddenContext)
+{
+	FAddMessageToConversationOptions Options;
+	auto& Message = Options.Message;
+	Message.MessageRole = EMessageRole::User;
+	auto& MessageContent = Message.MessageContent;
+	for (const auto& PromptAndVisible : {
+			TPair<const FString&, bool>(VisiblePrompt, true),
+			TPair<const FString&, bool>(HiddenContext, false),
+		})
+	{
+		const auto& Prompt = PromptAndVisible.Key;
+		bool bVisible = PromptAndVisible.Value;
+		if (Prompt.IsEmpty()) continue;
+
+		auto& MessageContentItem = MessageContent.Emplace_GetRef();
+		MessageContentItem.bVisibleToUser = bVisible;
+		MessageContentItem.ContentType = EMessageContentType::Text;
+		MessageContentItem.Content.Emplace<FTextMessageContent>();
+		MessageContentItem.Content.Get<FTextMessageContent>().Text = Prompt;
+	}
+
+	ConversationReadyExecutor->ExecuteWhenReady(
+		[this, Options = MoveTemp(Options)]() -> void
+		{
+			GetWebApi().AddMessageToConversation(Options);
+		});
+}
+
 FWebApi& SAIAssistantWebBrowser::GetWebApi()
 {
 	return *WebApi;
 }
 
-
-bool SAIAssistantWebBrowser::HasValidAIAssistantWebState() const
+bool SAIAssistantWebBrowser::IsAssistantPageLoaded() const
 {
-	return (LastOpenedUrl.StartsWith(Config.MainUrl) && bHasAgentEnvironment);
+	return LastOpenedUrl.StartsWith(Config.MainUrl);
 }
 
 
-/*virtual*/ FExecuteWhenReady::EExecuteWhenReadyState SAIAssistantWebBrowser::GetExecuteWhenReadyState() /*override*/
+UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState SAIAssistantWebBrowser::GetExecuteWhenReadyState() const
 {
 	if (WebBrowserLoadState == EWebBrowserLoadState::LoadComplete)
 	{
 		// We assume that the deferred functions only apply while having a valid AI Assistant web state. Executing them otherwise might result in
 		// undefined behavior.
 		
-		if (HasValidAIAssistantWebState())
+		if (IsAssistantPageLoaded())
 		{
-			return EExecuteWhenReadyState::Execute;
+			return FExecuteWhenReady::EExecuteWhenReadyState::Execute;
 		}
 		else
 		{
 			// Keep the deferred functions, if any, for whenever we do arrive at a valid AI Assistant web state.
 			// (If this becomes a problem, reject instead.)
 			
-			return EExecuteWhenReadyState::Wait;
+			return FExecuteWhenReady::EExecuteWhenReadyState::Wait;
 		}
 	}
 	else if (WebBrowserLoadState == EWebBrowserLoadState::LoadError)
 	{
-		return EExecuteWhenReadyState::Reject;
+		return FExecuteWhenReady::EExecuteWhenReadyState::Reject;
 	}
 
-	return EExecuteWhenReadyState::Wait;
+	return FExecuteWhenReady::EExecuteWhenReadyState::Wait;
 }
 
 void SAIAssistantWebBrowser::OnCultureChanged()

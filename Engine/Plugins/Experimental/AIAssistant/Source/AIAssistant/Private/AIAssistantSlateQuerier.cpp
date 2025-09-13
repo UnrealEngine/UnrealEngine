@@ -21,9 +21,9 @@
 #include "Framework/Application/SlateApplication.h"
 
 #include "AIAssistant.h"
+#include "AIAssistantLog.h"
 #include "AIAssistantSubsystem.h"
 #include "AIAssistantWebBrowser.h"
-#include "AIAssistantLog.h"
 
 
 #define LOCTEXT_NAMESPACE "FAIAssistantSlateQuerier"
@@ -842,13 +842,8 @@ static FString CleanExtraWhiteSpaceFromString(const FString& InString)
 
 void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor()
 {
-	TSharedPtr<SAIAssistantWebBrowser> AIAssistantWebBrowserWidget =
-		FModuleManager::LoadModuleChecked<FAIAssistantModule>(UE_PLUGIN_NAME).GetAIAssistantWebBrowserWidget();
-	check(AIAssistantWebBrowserWidget.IsValid());
-
-
 	// Get the path to the widget under the cursor.
-	
+
 	FWidgetPath WidgetPath;
 	{
 		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
@@ -1005,29 +1000,26 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor(
 		}
 	}
 
-	// OPTIONAL - We're done using these members. We can clear them to reduce size for lambda capture below.
-	
+	// OPTIONAL - We're done using these members. We can clear them to reduce size as they're
+	// not used below.
 	SlateQueryContext.LastPickedWidget.Reset();
 	SlateQueryContext.GeneratedContextItems.Empty();
 
 	// Send widget query to AI Assistant.
-
-	AIAssistantWebBrowserWidget->ExecuteWhenReady([SlateQueryContext]
-		{
-			UAIAssistantSubsystem::NewChatThread();
-
+	TSharedPtr<SAIAssistantWebBrowser> WebBrowser =
+		UAIAssistantSubsystem::GetAIAssistantWebBrowserWidget();
+	WebBrowser->CreateConversation();
 				
-			const FString VisiblePromptString =
-				CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQuery.ToString());
+	const FString VisiblePromptString =
+		CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQuery.ToString());
 
-			const FString HiddenContextString = 
-				CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQueryInstructions.ToString()) +
-				FText(LOCTEXT("ContextPrefix", "(Context: ")).ToString() +
-				CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedContext.ToString()) +
-				FText(LOCTEXT("ContextPostfix", ")")).ToString();
-				
-			UAIAssistantSubsystem::SendUserPrompt(VisiblePromptString, HiddenContextString);
-		});
+	const FString HiddenContextString = 
+		CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedQueryInstructions.ToString()) +
+		FText(LOCTEXT("ContextPrefix", "(Context: ")).ToString() +
+		CleanExtraWhiteSpaceFromString(SlateQueryContext.GeneratedContext.ToString()) +
+		FText(LOCTEXT("ContextPostfix", ")")).ToString();
+
+	WebBrowser->AddUserMessageToConversation(VisiblePromptString, HiddenContextString);
 }
 
 
