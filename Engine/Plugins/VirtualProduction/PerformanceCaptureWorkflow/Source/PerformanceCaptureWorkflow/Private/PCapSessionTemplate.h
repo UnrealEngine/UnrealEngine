@@ -59,7 +59,7 @@ public:
 	* Core session fields
 	*/
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Template", meta = (DisplayName = "Root Folder", ContentDir, EditCondition="bIsEditable"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Template", meta = (DisplayName = "Root Folder", ContentDir, EditCondition="bIsEditable"))
 	FDirectoryPath TemplateRootFolder;
 
 	/*
