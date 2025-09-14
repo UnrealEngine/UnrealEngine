@@ -625,7 +625,7 @@ FText FSimulcamEditorViewportClient::GetDisplayedResolution() const
 	}
 
 	return FText::Format(
-		FText::FromString("Displayed: {0}x{1}\nTextureSize: {2}x{3}\nTexturePosition: {4}x{5}\nZoom: {6}\n\nCtrl+Alt+Drag: Marquee ROI selection"),
+		FText::FromString("Displayed: {0}x{1}\nTextureSize: {2}x{3}\nTexturePosition: {4}x{5}\nZoom: {6}"),
 		FText::AsNumber(ScaledTextureSize.X),
 		FText::AsNumber(ScaledTextureSize.Y),
 		FText::AsNumber(TextureSize.X),

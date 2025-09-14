@@ -88,17 +88,6 @@ bool UNodalOffsetTool::OnViewportClicked(const FGeometry& MyGeometry, const FPoi
 	return NodalOffsetAlgo->OnViewportClicked(MyGeometry, MouseEvent);
 }
 
-bool UNodalOffsetTool::OnViewportMarqueeSelect(FVector2D StartPosition, FVector2D EndPosition)
-{
-	if (!bIsActive || !NodalOffsetAlgo)
-	{
-		return false;
-	}
-
-	// Each algo has its own reaction to the marquee selection.
-	return NodalOffsetAlgo->OnViewportMarqueeSelect(StartPosition, EndPosition);
-}
-
 bool UNodalOffsetTool::OnViewportInputKey(const FKey& InKey, const EInputEvent& InEvent)
 {
 	if (!bIsActive)
