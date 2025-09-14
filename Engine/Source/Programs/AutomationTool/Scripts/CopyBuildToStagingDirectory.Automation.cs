@@ -958,21 +958,47 @@ namespace AutomationScripts
 			return HostName;
 		}
 
-		private static List<ZenCookedFile> ReadZenCookedFilesFromZenServer(ProjectParams Params, DeploymentContext SC, bool bAutoLaunch, string PackageStoreFileArgName, string PackageStoreFileArgValue)
+		private static List<ZenCookedFile> ReadZenCookedFilesFromZenServer(ProjectParams Params, DeploymentContext SC,
+			bool bAutoLaunch, string PackageStoreFileArgName, string PackageStoreFileArgValue)
 		{
 			List<ZenCookedFile> ZenCookedFiles = new List<ZenCookedFile>();
 
+			string HostNameAndPort = GetZenHostName(SC);
 			string ProjectId = SC.PackageStoreData.ZenServerStore.ProjectId;
 			string OplogId = SC.PackageStoreData.ZenServerStore.OplogId;
 
-			bool bAttemptAutoLaunchOnFailure = bAutoLaunch;
-			HttpResponseMessage HttpGetResult = null;
-			string HostName;
-			for (; ; )
+			if (!ZenUtils.IsZenServerRunning(HostNameAndPort))
 			{
-				HostName = GetZenHostName(SC);
+				if (!bAutoLaunch)
+				{
+					string ExceptionMessage = string.Format(
+						"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), and bAutoLaunch == false.",
+						HostNameAndPort);
+					throw new AutomationException(ExceptionMessage);
+				}
+
+				string Arguments = String.Format("IoStore -StartZenServerForStage -SponsorProcessID={0} -{1}={2}",
+					Environment.ProcessId, PackageStoreFileArgName, MakePathSafeToUseWithCommandLine(PackageStoreFileArgValue));
+				if (Params.Unattended)
+				{
+					Arguments += " -unattended";
+				}
+				RunUnrealPak(Params.RawProjectPath, Arguments, "ZenAutoLaunch");
+				if (!ZenUtils.IsZenServerRunning(HostNameAndPort))
+				{
+					string ExceptionMessage = string.Format(
+						"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), even after attempting to AutoLaunch.",
+						HostNameAndPort);
+					throw new AutomationException(ExceptionMessage);
+				}
+			}
+
+			HttpResponseMessage HttpGetResult = null;
+			{
 				HttpClient HttpClient = CreateZenHttpClient(SC);
-				string Uri = string.Format("http://{0}/prj/{1}/oplog/{2}/entries", HostName, ProjectId, OplogId);
+				HttpClient.Timeout = TimeSpan.FromMinutes(20);
+
+				string Uri = string.Format("http://{0}/prj/{1}/oplog/{2}/entries", HostNameAndPort, ProjectId, OplogId);
 				Uri += "?trim_by_referencedset=true";
 
 				using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
@@ -980,37 +1006,19 @@ namespace AutomationScripts
 				try
 				{
 					HttpGetResult = HttpClient.Send(Request);
-					break;
 				}
 				catch (Exception Ex)
 				{
-					if (bAttemptAutoLaunchOnFailure)
-					{
-						string Arguments = String.Format("IoStore -StartZenServerForStage -SponsorProcessID={0} -{1}={2}", Environment.ProcessId, PackageStoreFileArgName, MakePathSafeToUseWithCommandLine(PackageStoreFileArgValue));
-						if (Params.Unattended)
-						{
-							Arguments += " -unattended";
-						}
-
-						RunUnrealPak(Params.RawProjectPath, Arguments, "ZenAutoLaunch");
-						bAttemptAutoLaunchOnFailure = false;
-					}
-					else
-					{
-						string RetryMessage = bAutoLaunch
-							? "Failed even after attempting restart."
-							: "bAutoLaunch is false so did not attempt restart. Ensure that the server is running.";
-						string ExceptionMessage = String.Format("Failed sending oplog request to Zen at {0} for oplog {1}.{2}: {3}. {4}",
-								HostName, ProjectId, OplogId, Ex.Message, RetryMessage);
-						throw new AutomationException(ExceptionMessage);
-					}
+					string ExceptionMessage = String.Format("Failed sending oplog request to Zen at {0} for oplog {1}.{2}: {3}.",
+							HostNameAndPort, ProjectId, OplogId, Ex.Message);
+					throw new AutomationException(ExceptionMessage);
 				}
 			}
 			if (!HttpGetResult.IsSuccessStatusCode)
 			{
 				string ExceptionMessage = String.Format("Failed reading oplog from Zen at {0} for oplog {1}.{2}, "
 					+ "HttpClient.Send returned StatusCode {3}. Ensure that cooking was successful.",
-					HostName, ProjectId, OplogId, HttpGetResult.StatusCode);
+					HostNameAndPort, ProjectId, OplogId, HttpGetResult.StatusCode);
 				throw new AutomationException(ExceptionMessage);
 			}
 			Task<byte[]> ReadOplogTask = HttpGetResult.Content.ReadAsByteArrayAsync();

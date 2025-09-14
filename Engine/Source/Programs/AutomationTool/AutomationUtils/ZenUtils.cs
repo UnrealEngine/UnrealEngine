@@ -48,6 +48,56 @@ namespace AutomationUtils
 		public bool IsValid { get; private set; } = false;
 
 		public static ILogger Logger => Log.Logger;
+		public static int DefaultPort { get { return 8558; } }
+
+		public void InitializeFromHostNameAndPort(string HostNameAndPort)
+		{
+			// Leading and trailing spaces are trimmed, but spaces before or after the colon are not trimmed and are
+			// treated as part of the hostname.
+			// Valid strings:
+			// "hostname", "1.2.3.4", "[::1]"
+			// "hostname:1234", "1.2.3.4:1234", "[::1]:1234"
+			HostNameAndPort = HostNameAndPort.Trim();
+			string[] Parts = HostNameAndPort.Split(':');
+
+			string LocalHostName;
+			int LocalHostPort;
+			if (Parts.Length >= 2)
+			{
+				int PortIndex = Parts.Length - 1;
+				if (!int.TryParse(Parts[PortIndex], out LocalHostPort))
+				{
+					LocalHostName = HostNameAndPort;
+					LocalHostPort = DefaultPort;
+				}
+				else
+				{
+					LocalHostName = string.Join(':', Parts.Take(PortIndex));
+				}
+			}
+			else
+			{
+				LocalHostName = HostNameAndPort;
+				LocalHostPort = DefaultPort;
+			}
+
+			HostName = LocalHostName;
+			HostPort = LocalHostPort;
+			IsValid = true;
+		}
+
+		public void InitializeFromHostNameAndPort(string InHostName, int InHostPort)
+		{
+			HostName = InHostName;
+			HostPort = InHostPort;
+			IsValid = true;
+		}
+
+		public void InitializeFromHostName(string InHostName)
+		{
+			HostName = InHostName;
+			HostPort = DefaultPort;
+		}
 
 		public static ZenRunContext ReadFromContextFile(FileReference ContextFile)
 		{
@@ -458,6 +508,20 @@ namespace AutomationUtils
 			}
 
 			return Context.IsServiceRunning();
+		}
+
+		public static bool IsZenServerRunning(string HostNameAndPort)
+		{
+			ZenRunContext ZenServerContext = new ZenRunContext();
+			ZenServerContext.InitializeFromHostNameAndPort(HostNameAndPort);
+			return ZenServerContext.IsServiceRunning();
+		}
+
+		public static bool IsZenServerRunning(string HostName, int HostPort)
+		{
+			ZenRunContext ZenServerContext = new ZenRunContext();
+			ZenServerContext.InitializeFromHostNameAndPort(HostName, HostPort);
+			return ZenServerContext.IsServiceRunning();
 		}
 
 		public static JsonSerializerOptions GetDefaultJsonSerializerOptions()
