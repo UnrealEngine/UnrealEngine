@@ -28,40 +28,6 @@ const FString FJsonInternationalizationArchiveSerializer::TAG_METADATA_KEY = TEX
 const FString FJsonInternationalizationArchiveSerializer::NAMESPACE_DELIMITER = TEXT(".");
 
 
-struct FCompareArchiveEntryBySourceAndKey
-{
-	FORCEINLINE bool operator()( TSharedPtr< FArchiveEntry > A, TSharedPtr< FArchiveEntry > B ) const
-	{
-		bool bResult = false;
-		if( A->Source < B->Source )
-		{
-			bResult = true;
-		}
-		else if( A->Source == B->Source )
-		{
-			if( A->KeyMetadataObj.IsValid() != B->KeyMetadataObj.IsValid() )
-			{
-				bResult = B->KeyMetadataObj.IsValid();
-			}
-			else if( A->KeyMetadataObj.IsValid() && B->KeyMetadataObj.IsValid() )
-			{
-				bResult = (*(A->KeyMetadataObj) < *(B->KeyMetadataObj));
-			}
-		}
-		return bResult;
-	}
-};
-
-
-struct FCompareStructuredArchiveEntryByNamespace
-{
-	FORCEINLINE bool operator()( TSharedPtr< FStructuredArchiveEntry > A, TSharedPtr< FStructuredArchiveEntry > B ) const
-	{
-		return A->Namespace < B->Namespace;
-	}
-};
-
-
 bool FJsonInternationalizationArchiveSerializer::DeserializeArchive(const FString& InStr, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
 {
 	TSharedPtr< FJsonObject > JsonArchiveObj;
@@ -391,41 +357,32 @@ bool FJsonInternationalizationArchiveSerializer::JsonObjToArchive(TSharedRef<FJs
 
 void FJsonInternationalizationArchiveSerializer::GenerateStructuredData( TSharedRef< const FInternationalizationArchive > InArchive, TSharedPtr<FStructuredArchiveEntry> RootElement )
 {
-	//Loop through all the unstructured archive entries and build up our structured hierarchy
-	for(FArchiveEntryByStringContainer::TConstIterator It( InArchive->GetEntriesBySourceTextIterator() ); It; ++It)
+	// Loop through all the unstructured archive entries and build up our structured hierarchy
+	TArray<FString> NamespaceTokens;
+	for (FArchiveEntryByStringContainer::TConstIterator It(InArchive->GetEntriesBySourceTextIterator()); It; ++It)
 	{
-		const TSharedRef< FArchiveEntry > UnstructuredArchiveEntry = It.Value();
-
-		TArray< FString > NamespaceTokens;
+		const TSharedRef<FArchiveEntry> UnstructuredArchiveEntry = It.Value();
 
 		// Tokenize the namespace by using '.' as a delimiter
-		int32 NamespaceTokenCount = UnstructuredArchiveEntry->Namespace.GetString().ParseIntoArray( NamespaceTokens, *NAMESPACE_DELIMITER, true );
+		NamespaceTokens.Reset();
+		UnstructuredArchiveEntry->Namespace.GetString().ParseIntoArray(NamespaceTokens, *NAMESPACE_DELIMITER, true);
 
-		TSharedPtr< FStructuredArchiveEntry > StructuredArchiveEntry = RootElement;
-		//Loop through all the namespace tokens and find the appropriate structured entry, if it does not exist add it.  At the end StructuredArchiveEntry
-		//  will point to the correct hierarchy entry for a given namespace
-		for( int32 TokenIndex = 0; TokenIndex < NamespaceTokenCount; ++TokenIndex )
+		TSharedPtr<FStructuredArchiveEntry> StructuredArchiveEntry = RootElement;
+
+		// Loop through all the namespace tokens and find the appropriate structured entry, if it does not exist add it.
+		// At the end StructuredArchiveEntry will point to the correct hierarchy entry for a given namespace
+		for (const FString& NamespaceToken : NamespaceTokens)
 		{
-			TSharedPtr<FStructuredArchiveEntry> FoundNamespaceEntry;
-			for( int SubNamespaceIndex = 0; SubNamespaceIndex < StructuredArchiveEntry->SubNamespaces.Num(); SubNamespaceIndex++ )
+			TSharedPtr<FStructuredArchiveEntry> FoundNamespaceEntry = StructuredArchiveEntry->SubNamespaces.FindRef(NamespaceToken);
+			if (!FoundNamespaceEntry)
 			{
-				if( StructuredArchiveEntry->SubNamespaces[SubNamespaceIndex]->Namespace.Equals(NamespaceTokens[TokenIndex], ESearchCase::CaseSensitive) )
-				{
-					FoundNamespaceEntry = StructuredArchiveEntry->SubNamespaces[SubNamespaceIndex];
-					break;
-				}
+				FoundNamespaceEntry = StructuredArchiveEntry->SubNamespaces.Add(NamespaceToken, MakeShared<FStructuredArchiveEntry>(NamespaceToken));
 			}
-
-			if( !FoundNamespaceEntry.IsValid() )
-			{
-				int32 index = StructuredArchiveEntry->SubNamespaces.Add( MakeShareable( new FStructuredArchiveEntry( NamespaceTokens[TokenIndex] ) ) );
-				FoundNamespaceEntry = StructuredArchiveEntry->SubNamespaces[index];
-			}
-			StructuredArchiveEntry = FoundNamespaceEntry;
+			StructuredArchiveEntry = MoveTemp(FoundNamespaceEntry);
 		}
 
 		// We add the unstructured Archive entry to the hierarchy
-		StructuredArchiveEntry->ArchiveEntries.AddUnique( UnstructuredArchiveEntry );
+		StructuredArchiveEntry->ArchiveEntries.Add(UnstructuredArchiveEntry);
 	}
 }
 
@@ -437,16 +394,39 @@ void FJsonInternationalizationArchiveSerializer::SortStructuredData( TSharedPtr<
 		return;
 	}
 
-	// Sort the manifest entries by source text.
-	InElement->ArchiveEntries.Sort( FCompareArchiveEntryBySourceAndKey() );
+	// Sort the manifest entries by source text (primary) and key (secondary).
+	InElement->ArchiveEntries.Sort(
+		[](const TSharedPtr<FArchiveEntry>& A, const TSharedPtr<FArchiveEntry>& B)
+		{
+			if (A->Source == B->Source)
+			{
+				if (A->Key == B->Key)
+				{
+					if (A->KeyMetadataObj.IsValid() != B->KeyMetadataObj.IsValid())
+					{
+						return B->KeyMetadataObj.IsValid();
+					}
+					if (A->KeyMetadataObj.IsValid() && B->KeyMetadataObj.IsValid())
+					{
+						return (*A->KeyMetadataObj < *B->KeyMetadataObj);
+					}
+				}
+				return A->Key < B->Key;
+			}
+			return A->Source < B->Source;
+		});
 
 	// Sort the subnamespaces by namespace string
-	InElement->SubNamespaces.Sort( FCompareStructuredArchiveEntryByNamespace() );
+	InElement->SubNamespaces.KeySort(
+		[](const FString& A, const FString& B)
+		{
+			return A.Compare(B, ESearchCase::CaseSensitive) < 0;
+		});
 
 	// Do the sorting for each of the subnamespaces
-	for( TArray< TSharedPtr< FStructuredArchiveEntry > >::TIterator Iter( InElement->SubNamespaces.CreateIterator() ); Iter; ++Iter )
+	for( auto Iter = InElement->SubNamespaces.CreateIterator(); Iter; ++Iter )
 	{
-		TSharedPtr< FStructuredArchiveEntry > SubElement = *Iter;
+		TSharedPtr< FStructuredArchiveEntry > SubElement = Iter->Value;
 
 		SortStructuredData( SubElement );
 	}
@@ -522,9 +502,9 @@ void FJsonInternationalizationArchiveSerializer::StructuredDataToJsonObj( TShare
 	}
 
 	//Write the subnamespaces
-	for( TArray< TSharedPtr< FStructuredArchiveEntry > >::TConstIterator Iter( InElement->SubNamespaces ); Iter; ++Iter )
+	for( auto Iter = InElement->SubNamespaces.CreateConstIterator(); Iter; ++Iter )
 	{
-		const TSharedPtr<FStructuredArchiveEntry> SubElement = *Iter;
+		const TSharedPtr<FStructuredArchiveEntry> SubElement = Iter->Value;
 		if( SubElement.IsValid() )
 		{
 			TSharedRef<FJsonObject> SubObject = MakeShareable( new FJsonObject );
