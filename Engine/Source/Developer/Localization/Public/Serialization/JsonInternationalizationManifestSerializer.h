@@ -3,35 +3,24 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
 #include "Internationalization/InternationalizationManifest.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API LOCALIZATION_API
 
 class FInternationalizationManifest;
-
-struct FStructuredEntry
-{
-public:
-	FStructuredEntry( const FString& InNamespace )
-		: Namespace( InNamespace )
-		, SubNamespaces()
-	{
-	}
-
-	const FString Namespace;
-	TArray< TSharedPtr< FStructuredEntry > > SubNamespaces;
-	TArray< TSharedPtr< class FManifestEntry > > ManifestEntries;
-};
-
-
+class FManifestEntry;
 class FJsonObject;
 
-
+/**
+ * Implements a serializer that serializes to and from Json encoded data.
+ */
 class FJsonInternationalizationManifestSerializer
 {
 public:
@@ -91,6 +80,18 @@ public:
 	static UE_API bool SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile );
 
 protected:
+
+	struct FStructuredEntry
+	{
+		explicit FStructuredEntry(const FString& InNamespace)
+			: Namespace(InNamespace)
+		{
+		}
+
+		const FString Namespace;
+		TMap<FString, TSharedPtr<FStructuredEntry>, FDefaultSetAllocator, FLocKeyMapFuncs<TSharedPtr<FStructuredEntry>>> SubNamespaces;
+		TArray<TSharedPtr<FManifestEntry>> ManifestEntries;
+	};
 
 	/**
 	 * Convert a JSON object to a Internationalization manifest.

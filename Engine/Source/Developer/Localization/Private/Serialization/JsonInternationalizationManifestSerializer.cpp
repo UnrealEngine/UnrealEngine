@@ -334,41 +334,32 @@ bool FJsonInternationalizationManifestSerializer::JsonObjToManifest( TSharedRef<
 
 void FJsonInternationalizationManifestSerializer::GenerateStructuredData( TSharedRef< const FInternationalizationManifest > InManifest, TSharedPtr< FStructuredEntry > RootElement )
 {
-	//Loop through all the unstructured manifest entries and build up our structured hierarchy
-	for( FManifestEntryByStringContainer::TConstIterator It( InManifest->GetEntriesBySourceTextIterator() ); It; ++It )
+	// Loop through all the unstructured manifest entries and build up our structured hierarchy
+	TArray<FString> NamespaceTokens;
+	for (FManifestEntryByStringContainer::TConstIterator It(InManifest->GetEntriesBySourceTextIterator()); It; ++It)
 	{
-		const TSharedRef< FManifestEntry > UnstructuredManifestEntry = It.Value();
-
-		TArray< FString > NamespaceTokens;
+		const TSharedRef<FManifestEntry> UnstructuredManifestEntry = It.Value();
 
 		// Tokenize the namespace by using '.' as a delimiter
-		int32 NamespaceTokenCount = UnstructuredManifestEntry->Namespace.GetString().ParseIntoArray( NamespaceTokens, *NAMESPACE_DELIMITER, true );
+		NamespaceTokens.Reset();
+		UnstructuredManifestEntry->Namespace.GetString().ParseIntoArray(NamespaceTokens, *NAMESPACE_DELIMITER, true);
 
-		TSharedPtr< FStructuredEntry > StructuredManifestEntry = RootElement;
-		//Loop through all the namespace tokens and find the appropriate structured entry, if it does not exist add it.  At the end StructuredManifestEntry
-		//  will point to the correct hierarchy entry for a given namespace
-		for( int32 TokenIndex = 0; TokenIndex < NamespaceTokenCount; ++TokenIndex )
+		TSharedPtr<FStructuredEntry> StructuredManifestEntry = RootElement;
+
+		// Loop through all the namespace tokens and find the appropriate structured entry, if it does not exist add it.
+		// At the end StructuredManifestEntry will point to the correct hierarchy entry for a given namespace
+		for (const FString& NamespaceToken : NamespaceTokens)
 		{
-			TSharedPtr< FStructuredEntry > FoundNamespaceEntry;
-			for( int SubNamespaceIndex = 0; SubNamespaceIndex < StructuredManifestEntry->SubNamespaces.Num(); SubNamespaceIndex++ )
+			TSharedPtr<FStructuredEntry> FoundNamespaceEntry = StructuredManifestEntry->SubNamespaces.FindRef(NamespaceToken);
+			if (!FoundNamespaceEntry)
 			{
-				if( StructuredManifestEntry->SubNamespaces[SubNamespaceIndex]->Namespace.Equals(NamespaceTokens[TokenIndex], ESearchCase::CaseSensitive) )
-				{
-					FoundNamespaceEntry = StructuredManifestEntry->SubNamespaces[SubNamespaceIndex];
-					break;
-				}
+				FoundNamespaceEntry = StructuredManifestEntry->SubNamespaces.Add(NamespaceToken, MakeShared<FStructuredEntry>(NamespaceToken));
 			}
-
-			if( !FoundNamespaceEntry.IsValid() )
-			{
-				int32 index = StructuredManifestEntry->SubNamespaces.Add( MakeShareable( new FStructuredEntry( NamespaceTokens[TokenIndex] ) ) );
-				FoundNamespaceEntry = StructuredManifestEntry->SubNamespaces[index];
-			}
-			StructuredManifestEntry = FoundNamespaceEntry;
+			StructuredManifestEntry = MoveTemp(FoundNamespaceEntry);
 		}
 
 		// We add the unstructured manifest entry to the hierarchy
-		StructuredManifestEntry->ManifestEntries.AddUnique( UnstructuredManifestEntry );
+		StructuredManifestEntry->ManifestEntries.Add(UnstructuredManifestEntry);
 	}
 }
 
@@ -398,7 +389,7 @@ void FJsonInternationalizationManifestSerializer::SortStructuredData( TSharedPtr
 				{
 					if (A == B)
 					{
-						return A.SourceLocation < B.SourceLocation;
+						return A.SourceLocation.Compare(B.SourceLocation, ESearchCase::CaseSensitive) < 0;
 					}
 					return A < B;
 				});
@@ -406,16 +397,16 @@ void FJsonInternationalizationManifestSerializer::SortStructuredData( TSharedPtr
 	}
 	
 	// Sort the subnamespaces by namespace string
-	InElement->SubNamespaces.Sort(
-		[](const TSharedPtr< FStructuredEntry >& A, const TSharedPtr< FStructuredEntry >& B)
+	InElement->SubNamespaces.KeySort(
+		[](const FString& A, const FString& B)
 		{
-			return A->Namespace < B->Namespace;
+			return A.Compare(B, ESearchCase::CaseSensitive) < 0;
 		});
 
 	// Do the sorting for each of the subnamespaces
-	for( TArray< TSharedPtr< FStructuredEntry > >::TIterator Iter( InElement->SubNamespaces.CreateIterator() ); Iter; ++Iter )
+	for( auto Iter = InElement->SubNamespaces.CreateIterator(); Iter; ++Iter )
 	{
-		TSharedPtr< FStructuredEntry > SubElement = *Iter;
+		TSharedPtr< FStructuredEntry > SubElement = Iter->Value;
 
 		SortStructuredData( SubElement );
 	}
@@ -512,9 +503,9 @@ void FJsonInternationalizationManifestSerializer::StructuredDataToJsonObj( TShar
 	}
 
 	//Write the subnamespaces
-	for( TArray< TSharedPtr< FStructuredEntry > >::TConstIterator Iter( InElement->SubNamespaces.CreateConstIterator() ); Iter; ++Iter )
+	for( auto Iter = InElement->SubNamespaces.CreateConstIterator(); Iter; ++Iter )
 	{
-		const TSharedPtr< FStructuredEntry > SubElement = *Iter;
+		const TSharedPtr< FStructuredEntry > SubElement = Iter->Value;
 
 		if(SubElement.IsValid())
 		{
