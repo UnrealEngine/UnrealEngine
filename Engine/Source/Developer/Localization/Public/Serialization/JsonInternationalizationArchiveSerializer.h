@@ -3,34 +3,21 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
 #include "Internationalization/InternationalizationArchive.h"
 #include "Internationalization/InternationalizationManifest.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API LOCALIZATION_API
 
+class FArchiveEntry;
 class FInternationalizationArchive;
 class FInternationalizationManifest;
 class FJsonObject;
-
-/**
- * Used to arrange Internationalization archive data in a hierarchy based on namespace prior to json serialization.
- */
-struct FStructuredArchiveEntry
-{
-public:
-	FStructuredArchiveEntry( const FString& InNamespace )
-		: Namespace( InNamespace )
-	{ }
-
-	const FString Namespace;
-	TArray< TSharedPtr< FStructuredArchiveEntry > > SubNamespaces;
-	TArray< TSharedPtr< class FArchiveEntry > > ArchiveEntries;
-};
-
 
 /**
  * Implements a serializer that serializes to and from Json encoded data.
@@ -106,6 +93,21 @@ public:
 	static UE_API bool SerializeArchiveToFile(TSharedRef<const FInternationalizationArchive> InArchive, const FString& InJsonFile);
 
 protected:
+
+	/**
+	 * Used to arrange Internationalization archive data in a hierarchy based on namespace prior to json serialization.
+	 */
+	struct FStructuredArchiveEntry
+	{
+		explicit FStructuredArchiveEntry(const FString& InNamespace)
+			: Namespace(InNamespace)
+		{
+		}
+
+		const FString Namespace;
+		TMap<FString, TSharedPtr<FStructuredArchiveEntry>, FDefaultSetAllocator, FLocKeyMapFuncs<TSharedPtr<FStructuredArchiveEntry>>> SubNamespaces;
+		TArray<TSharedPtr<FArchiveEntry>> ArchiveEntries;
+	};
 
 	/**
 	 * Deserializes an archive from a JSON object.
