@@ -8,9 +8,12 @@
 #include "AssetEditor/Curves/LensDataCurveModel.h"
 #include "AssetEditor/SCameraCalibrationCurveEditorView.h"
 #include "AssetToolsModule.h"
+#include "CameraCalibrationCharucoBoard.h"
 #include "CameraCalibrationEditorLog.h"
 #include "CameraCalibrationSubsystem.h"
 #include "CameraCalibrationTypes.h"
+#include "CameraCalibrationUtilsPrivate.h"
+#include "Engine/Texture2D.h"
 #include "IAssetTools.h"
 #include "ICurveEditorModule.h"
 #include "IPlacementModeModule.h"
@@ -18,6 +21,7 @@
 #include "LevelEditor.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "OpenCVHelper.h"
 #include "UI/CameraCalibrationEditorStyle.h"
 #include "UI/CameraCalibrationMenuEntry.h"
 #include "WorkspaceMenuStructure.h"
@@ -46,6 +50,8 @@ void FCameraCalibrationEditorModule::StartupModule()
 	RegisterPlacementModeItems();
 
 	RegisterOverlayMaterials();
+
+	RegisterCharucoBoardTextureGenerator();
 
 	ICurveEditorModule& CurveEditorModule = FModuleManager::LoadModuleChecked<ICurveEditorModule>("CurveEditor");
 	FLensDataCurveModel::ViewId = CurveEditorModule.RegisterView(FOnCreateCurveEditorView::CreateStatic(
@@ -133,6 +139,19 @@ void FCameraCalibrationEditorModule::RegisterPlacementModeItems()
 				NSLOCTEXT("PlacementMode", "TrackerV3", "TrackerV3")
 				)));
 		}
+
+		// Register the Charuco Board
+		{
+			PlaceActors.Add(IPlacementModeModule::Get().RegisterPlaceableItem(Info->UniqueHandle, MakeShared<FPlaceableItem>(
+				*UActorFactory::StaticClass(),
+				FAssetData(ACameraCalibrationCharucoBoard::StaticClass()),
+				NAME_None,
+				NAME_None,
+				TOptional<FLinearColor>(),
+				TOptional<int32>(),
+				NSLOCTEXT("PlacementMode", "CharucoBoard", "Charuco Board")
+			)));
+		}
 	};
 
 	if (FApp::CanEverRender())
@@ -143,7 +162,57 @@ void FCameraCalibrationEditorModule::RegisterPlacementModeItems()
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterPlaceActors);
+			PostEngineInitHandle_PlacementMode = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterPlaceActors);
+		}
+	}
+}
+
+void FCameraCalibrationEditorModule::RegisterCharucoBoardTextureGenerator()
+{
+	auto RegisterGenerator = [this]()
+	{
+		UCameraCalibrationSubsystem* SubSystem = GEngine->GetEngineSubsystem<UCameraCalibrationSubsystem>();
+		
+		// Create delegate that converts shadow types to OpenCV types and generates texture
+		FGenerateCharucoBoardDelegate GeneratorDelegate;
+		GeneratorDelegate.BindLambda([](const FCharucoBoardConfigShadow& BoardConfig, FIntPoint ImageSize, int32 MarginSize) -> UTexture2D*
+		{
+			// Convert shadow config to OpenCV config
+			FCharucoBoardConfig OpenCVConfig;
+			OpenCVConfig.SquaresX = BoardConfig.SquaresX;
+			OpenCVConfig.SquaresY = BoardConfig.SquaresY;
+			OpenCVConfig.SquareSize = BoardConfig.SquareSize;
+			OpenCVConfig.MarkerSize = BoardConfig.MarkerSize;
+			OpenCVConfig.Dictionary = UE::CameraCalibration::Private::ShadowToOpenCV(BoardConfig.Dictionary);
+			
+			// Generate texture using OpenCV
+			return FOpenCVHelper::GenerateCharucoBoard(OpenCVConfig, ImageSize, MarginSize);
+		});
+		
+		SubSystem->SetCharucoBoardTextureGenerator(GeneratorDelegate);
+	};
+
+	if (FApp::CanEverRender())
+	{
+		if (GEngine && GEngine->IsInitialized())
+		{
+			RegisterGenerator();
+		}
+		else
+		{
+			PostEngineInitHandle_CharucoGenerator = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterGenerator);
+		}
+	}
+}
+
+void FCameraCalibrationEditorModule::UnregisterCharucoBoardTextureGenerator()
+{
+	if (GEngine)
+	{
+		if (UCameraCalibrationSubsystem* SubSystem = GEngine->GetEngineSubsystem<UCameraCalibrationSubsystem>())
+		{
+			// Clear the generator delegate
+			SubSystem->SetCharucoBoardTextureGenerator(FGenerateCharucoBoardDelegate());
 		}
 	}
 }
@@ -165,7 +234,7 @@ void FCameraCalibrationEditorModule::RegisterOverlayMaterials()
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterOverlays);
+			PostEngineInitHandle_OverlayMaterials = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterOverlays);
 		}
 	}
 }
@@ -195,11 +264,28 @@ void FCameraCalibrationEditorModule::ShutdownModule()
 		UnregisterPlacementModeItems();
 
 		UnregisterOverlayMaterials();
+
+		UnregisterCharucoBoardTextureGenerator();
 	}
 
 	if (PostEngineInitHandle.IsValid())
 	{
 		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+	}
+	
+	if (PostEngineInitHandle_PlacementMode.IsValid())
+	{
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle_PlacementMode);
+	}
+	
+	if (PostEngineInitHandle_OverlayMaterials.IsValid())
+	{
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle_OverlayMaterials);
+	}
+	
+	if (PostEngineInitHandle_CharucoGenerator.IsValid())
+	{
+		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle_CharucoGenerator);
 	}
 
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>("CurveEditor"))

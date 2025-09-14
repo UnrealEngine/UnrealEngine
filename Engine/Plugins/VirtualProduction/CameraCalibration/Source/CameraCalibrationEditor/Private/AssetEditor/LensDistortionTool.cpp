@@ -5,6 +5,7 @@
 #include "AssetToolsModule.h"
 #include "CalibrationPointComponent.h"
 #include "Camera/CameraActor.h"
+#include "CameraCalibrationCharucoBoard.h"
 #include "CameraCalibrationCheckerboard.h"
 #include "CameraCalibrationEditorLog.h"
 #include "CameraCalibrationSettings.h"
@@ -186,19 +187,27 @@ bool ULensDistortionTool::OnViewportClicked(const FGeometry& MyGeometry, const F
 
 bool ULensDistortionTool::OnViewportMarqueeSelect(FVector2D StartPosition, FVector2D EndPosition)
 {
-	// Marquee select currently only supports providing an ROI for checkerboard detection
-	if (CaptureSettings.CalibrationPattern != ECalibrationPattern::Checkerboard)
+	// Marquee select supports ROI for checkerboard and Charuco detection
+	if (CaptureSettings.CalibrationPattern != ECalibrationPattern::Checkerboard && 
+	    CaptureSettings.CalibrationPattern != ECalibrationPattern::Charuco)
 	{
 		return false;
 	}
 
+	// Normalize the marquee selection to ensure Min <= Max for both axes
 	FIntRect MarqueeSelection;
-	MarqueeSelection.Min = FIntPoint(FMath::Floor(StartPosition.X), FMath::Floor(StartPosition.Y));
-	MarqueeSelection.Max = FIntPoint(FMath::Floor(EndPosition.X), FMath::Floor(EndPosition.Y));
+	MarqueeSelection.Min = FIntPoint(
+		FMath::Min(FMath::Floor(StartPosition.X), FMath::Floor(EndPosition.X)),
+		FMath::Min(FMath::Floor(StartPosition.Y), FMath::Floor(EndPosition.Y))
+	);
+	MarqueeSelection.Max = FIntPoint(
+		FMath::Max(FMath::Floor(StartPosition.X), FMath::Floor(EndPosition.X)),
+		FMath::Max(FMath::Floor(StartPosition.Y), FMath::Floor(EndPosition.Y))
+	);
 
-	// These are unused by the checkerboard detection
 	const FGeometry MyGeometryUnused;
 	const FPointerEvent MouseEventUnused;
+
 	return CaptureCalibrationData(MyGeometryUnused, MouseEventUnused, MarqueeSelection);
 }
 
@@ -255,6 +264,15 @@ bool ULensDistortionTool::CaptureCalibrationData(const FGeometry& MyGeometry, co
 		else if (CaptureSettings.CalibrationPattern == ECalibrationPattern::Aruco)
 		{
 			bDetectionResult = DetectArucoPattern(Pixels, ImageSize, NewRow);
+		}
+		else if (CaptureSettings.CalibrationPattern == ECalibrationPattern::Charuco)
+		{
+			// If no ROI was provided, use the full image size
+			if (RegionOfInterest.IsEmpty())
+			{
+				RegionOfInterest = FIntRect(FIntPoint(0), ImageSize);
+			}
+			bDetectionResult = DetectCharucoPattern(Pixels, ImageSize, RegionOfInterest, NewRow);
 		}
 
 		if (!bDetectionResult)
@@ -459,6 +477,170 @@ bool ULensDistortionTool::DetectArucoPattern(TArray<FColor>& Pixels, FIntPoint S
 	}
 
 	FOpenCVHelper::DrawArucoMarkers(IdentifiedMarkers, OverlayTexture);
+
+	return true;
+}
+
+bool ULensDistortionTool::DetectCharucoPattern(TArray<FColor>& Pixels, FIntPoint Size, FIntRect RegionOfInterest, TSharedPtr<FCalibrationRow> OutRow)
+{
+	const FText ErrorTitle = LOCTEXT("CaptureError", "Capture Error");
+
+	AActor* CalibratorActor = CaptureSettings.Calibrator.Get();
+	if (!CalibratorActor)
+	{
+		const FText ErrorMessage = LOCTEXT("NoCalibratorError", "Please select a valid calibrator actor.");
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+		return false;
+	}
+
+	ACameraCalibrationCharucoBoard* CharucoBoard = Cast<ACameraCalibrationCharucoBoard>(CalibratorActor);
+	if (!CharucoBoard)
+	{
+		const FText ErrorMessage = LOCTEXT("NoCharucoBoardError", "The selected calibrator is not a Charuco board.");
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+		return false;
+	}
+
+	// Setup board configuration
+
+	FCharucoBoardConfig BoardConfig;
+
+	BoardConfig.SquaresX = CharucoBoard->NumCornerCols + 1;
+	BoardConfig.SquaresY = CharucoBoard->NumCornerRows + 1;
+	BoardConfig.SquareSize = CharucoBoard->SquareSideLength;
+	BoardConfig.MarkerSize = CharucoBoard->SquareSideLength * CharucoBoard->MarkerSizeRatio;
+	BoardConfig.Dictionary = UE::CameraCalibration::Private::ShadowToOpenCV(CharucoBoard->ArucoDictionary);
+
+	// Handle ROI by cropping the image (if needed)
+
+	TArray<FColor> ProcessedPixels;
+	FIntPoint ProcessedSize;
+	FVector2D ROIOffset(0, 0);
+	
+	if (!RegionOfInterest.IsEmpty() && RegionOfInterest != FIntRect(FIntPoint(0), Size))
+	{
+		// Crop the image to the ROI
+
+		const int32 ROIWidth = RegionOfInterest.Width();
+		const int32 ROIHeight = RegionOfInterest.Height();
+
+		ProcessedPixels.Reserve(ROIWidth * ROIHeight);
+		
+		for (int32 Y = RegionOfInterest.Min.Y; Y < RegionOfInterest.Max.Y; ++Y)
+		{
+			for (int32 X = RegionOfInterest.Min.X; X < RegionOfInterest.Max.X; ++X)
+			{
+				if (X >= 0 && X < Size.X && Y >= 0 && Y < Size.Y)
+				{
+					ProcessedPixels.Add(Pixels[Y * Size.X + X]);
+				}
+				else
+				{
+					ProcessedPixels.Add(FColor::Black);
+				}
+			}
+		}
+		
+		ProcessedSize = FIntPoint(ROIWidth, ROIHeight);
+		ROIOffset = FVector2D(RegionOfInterest.Min.X, RegionOfInterest.Min.Y);
+	}
+	else
+	{
+		// Use the full image
+		ProcessedPixels = Pixels;
+		ProcessedSize = Size;
+	}
+
+	// Detect Charuco corners
+	FCharucoCorners DetectedCorners;
+	bool bResult = FOpenCVHelper::IdentifyCharucoCorners(ProcessedPixels, ProcessedSize, BoardConfig, DetectedCorners);
+	
+	// Adjust detected coordinates by ROI offset
+	if (bResult && ROIOffset != FVector2D::ZeroVector)
+	{
+		for (FVector2f& Corner : DetectedCorners.Corners)
+		{
+			Corner.X += ROIOffset.X;
+			Corner.Y += ROIOffset.Y;
+		}
+		for (FArucoMarker& Marker : DetectedCorners.Markers)
+		{
+			for (int32 CornerIdx = 0; CornerIdx < 4; ++CornerIdx)
+			{
+				Marker.Corners[CornerIdx].X += ROIOffset.X;
+				Marker.Corners[CornerIdx].Y += ROIOffset.Y;
+			}
+		}
+	}
+
+	if (!bResult || DetectedCorners.Corners.IsEmpty())
+	{
+		const FText ErrorMessage = FText::FromString(FString::Printf(TEXT(
+			"Failed to detect Charuco corners in the image. "
+			"Make sure the board is clearly visible and well-lit. "
+			"Expected board: %dx%d squares with ArUco dictionary %s"),
+			BoardConfig.SquaresX, BoardConfig.SquaresY,
+			*UEnum::GetValueAsString(BoardConfig.Dictionary)
+		));
+
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+
+		return false;
+	}
+
+	// Convert detected corners to calibration row format
+	//
+
+	// Corners and CornerIds arrays must have the same size
+	if (DetectedCorners.Corners.Num() != DetectedCorners.CornerIds.Num())
+	{
+		const FText ErrorMessage = FText::Format(LOCTEXT("CornerDataMismatchError", 
+			"Charuco detection data is corrupted: {0} corners but {1} corner IDs. Data integrity check failed."),
+			DetectedCorners.Corners.Num(), DetectedCorners.CornerIds.Num());
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+		return false;
+	}
+
+	for (int32 CornerIdx = 0; CornerIdx < DetectedCorners.Corners.Num(); ++CornerIdx)
+	{
+		int32 CornerId = DetectedCorners.CornerIds[CornerIdx];
+		FVector2f ImageCorner = DetectedCorners.Corners[CornerIdx];
+		
+		// Get the 3D position of this corner from the board
+		FVector WorldCorner = CharucoBoard->GetCornerPosition(CornerId);
+				
+		OutRow->ObjectPoints.Points.Add(WorldCorner);
+		OutRow->ImagePoints.Points.Add(FVector2D(ImageCorner.X, ImageCorner.Y));
+	}
+
+	// Set target pose from the board transform
+	OutRow->TargetPose = CharucoBoard->GetActorTransform();
+
+	// Rescale corners to match overlay texture size before drawing
+	if (OverlayTexture)
+	{
+		const FIntPoint OverlayTextureSize = FIntPoint(OverlayTexture->GetSizeX(), OverlayTexture->GetSizeY());
+		const FVector2D TopLeftCorner = (OverlayTextureSize - Size) / 2.0f;
+		
+		// Create a copy of detected corners with rescaled positions
+		FCharucoCorners RescaledCorners = DetectedCorners;
+		for (FVector2f& Corner : RescaledCorners.Corners)
+		{
+			Corner.X += TopLeftCorner.X;
+			Corner.Y += TopLeftCorner.Y;
+		}
+		for (FArucoMarker& Marker : RescaledCorners.Markers)
+		{
+			for (int32 CornerIdx = 0; CornerIdx < 4; ++CornerIdx)
+			{
+				Marker.Corners[CornerIdx].X += TopLeftCorner.X;
+				Marker.Corners[CornerIdx].Y += TopLeftCorner.Y;
+			}
+		}
+		
+		// Draw the rescaled corners on overlay
+		FOpenCVHelper::DrawCharucoCorners(RescaledCorners, OverlayTexture);
+	}
 
 	return true;
 }

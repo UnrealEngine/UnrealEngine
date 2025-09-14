@@ -21,6 +21,11 @@
 #define UE_API CAMERACALIBRATIONCORE_API
 
 class UCineCameraComponent;
+class UTexture2D;
+struct FCharucoBoardConfigShadow;
+
+/** Delegate for generating Charuco board textures without OpenCV dependency */
+DECLARE_DELEGATE_RetVal_ThreeParams(UTexture2D*, FGenerateCharucoBoardDelegate, const FCharucoBoardConfigShadow&, FIntPoint, int32);
 
 /**
  * Camera Calibration subsystem
@@ -129,6 +134,12 @@ public:
 	/** Get lens distortion scene view extension. */
 	UE_API const TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe>& GetSceneViewExtension() const;
 
+	/** Set the delegate for generating Charuco board textures */
+	UE_API void SetCharucoBoardTextureGenerator(FGenerateCharucoBoardDelegate InDelegate);
+
+	/** Generate a Charuco board texture using the registered delegate (if available) */
+	UE_API UTexture2D* GenerateCharucoBoardTexture(const FCharucoBoardConfigShadow& BoardConfig, FIntPoint ImageSize, int32 MarginSize = 10);
+
 private:
 	/** Default lens file to use when no override has been provided */
 	UPROPERTY(Transient)
@@ -158,6 +169,9 @@ private:
 
 	/** Lens Distortion Scene View Extension, used to render distortion and undistortion displacement maps */
 	TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe> SceneViewExtension;
+
+	/** Delegate for generating Charuco board textures without OpenCV dependency */
+	FGenerateCharucoBoardDelegate CharucoBoardTextureGenerator;
 
 private:
 

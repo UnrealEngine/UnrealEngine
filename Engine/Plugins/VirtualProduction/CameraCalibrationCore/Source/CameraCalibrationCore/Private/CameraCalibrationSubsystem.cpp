@@ -2,10 +2,12 @@
 
 #include "CameraCalibrationSubsystem.h"
 
+#include "CameraCalibrationCharucoBoard.h"
 #include "CameraCalibrationCoreLog.h"
 #include "CameraCalibrationSettings.h"
 #include "CineCameraComponent.h"
 #include "Engine/TimecodeProvider.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/UObjectIterator.h"
@@ -205,6 +207,24 @@ void UCameraCalibrationSubsystem::ClearLensDistortionSVEState(ACameraActor* Came
 const TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe>& UCameraCalibrationSubsystem::GetSceneViewExtension() const
 {
 	return SceneViewExtension;
+}
+
+void UCameraCalibrationSubsystem::SetCharucoBoardTextureGenerator(FGenerateCharucoBoardDelegate InDelegate)
+{
+	CharucoBoardTextureGenerator = InDelegate;
+}
+
+UTexture2D* UCameraCalibrationSubsystem::GenerateCharucoBoardTexture(const FCharucoBoardConfigShadow& BoardConfig, FIntPoint ImageSize, int32 MarginSize)
+{
+	if (CharucoBoardTextureGenerator.IsBound())
+	{
+		return CharucoBoardTextureGenerator.Execute(BoardConfig, ImageSize, MarginSize);
+	}
+	else
+	{
+		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Charuco board texture generator not registered. OpenCV dependency may not be available."));
+		return nullptr;
+	}
 }
 
 void UCameraCalibrationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
