@@ -256,6 +256,9 @@ private:
 
 	/** Replace tracked checkerboard calibration points with a set of dummy 3D points */
 	void GenerateDummyCheckerboardPoints(TArray<FObjectPoints>& Samples3d, int32 NumImages, FIntPoint CheckerboardDimensions);
+	
+	/** Generates the object points in local space. Available in case the solver requires it. */
+	void GenerateObjectPointsInLocalSpace(TArray<FObjectPoints>& Samples3d);
 
 	/** Get the directory for the current session */
 	FString GetSessionSaveDir() const;

@@ -32,6 +32,18 @@
 
 #define LOCTEXT_NAMESPACE "LensDistortionTool"
 
+
+// Console variable to control whether to generate object points in local space for Charuco calibration
+static TAutoConsoleVariable<bool> CVarCharucoUseLocalSpaceObjectPoints(
+	TEXT("CameraCalibration.Charuco.UseLocalSpaceObjectPoints"),
+	false,
+	TEXT("If true, generate object points in local space for Charuco calibration instead of using world space points.\n")
+	TEXT("The custom solver should not need object points in a canonical plane anymore but leaving this option here while it gets battle-testd\n")
+	TEXT("Default: false"),
+	ECVF_Default
+);
+
+
 namespace UE::CameraCalibration::Private::LensDistortionTool
 {
 	static const FString SessionDateTimeField(TEXT("SessionDateTime"));
@@ -776,6 +788,14 @@ void ULensDistortionTool::CalibrateLens()
 	{
 		GenerateDummyCheckerboardPoints(Samples3d, Dataset.CalibrationRows.Num(), Dataset.CalibrationRows[0]->CheckerboardDimensions);
 	}
+	else if (CaptureSettings.CalibrationPattern == ECalibrationPattern::Charuco)
+	{
+		// Custom solver should not need object points in a canonical plane anymore, but leaving this here while this is battle-tested.
+		if (CVarCharucoUseLocalSpaceObjectPoints.GetValueOnGameThread())
+		{
+			GenerateObjectPointsInLocalSpace(Samples3d);
+		}
+	}
 
 	if (CaptureSettings.bIsCalibratorTracked && CaptureSettings.CalibrationPattern != ECalibrationPattern::Points)
 	{
@@ -813,27 +833,42 @@ void ULensDistortionTool::CalibrateLens()
 
 	CalibrationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [InSolver = this->Solver, Model, Samples3d, Samples2d, ImageSize, FocalLength, ImageCenter, DistortionGuess, CameraPoses, TargetPoses, PixelAspect, SolverFlags, LensFileEvalInputs]() mutable
 		{
-			FDistortionCalibrationResult Result = InSolver->Solve(
-				Samples3d,
-				Samples2d,
-				ImageSize,
-				FocalLength,
-				ImageCenter,
-				DistortionGuess.Parameters,
-				CameraPoses,
-				TargetPoses,
-				Model,
-				PixelAspect,
-				SolverFlags
-			);
+			FDistortionCalibrationResult Result;
+			
+			try
+			{
+				Result = InSolver->Solve(
+					Samples3d,
+					Samples2d,
+					ImageSize,
+					FocalLength,
+					ImageCenter,
+					DistortionGuess.Parameters,
+					CameraPoses,
+					TargetPoses,
+					Model,
+					PixelAspect,
+					SolverFlags
+				);
 
-			// CalibrateCamera() returns focal length and image center in pixels, but the result is expected to be normalized by the image size
-			Result.FocalLength.FxFy = Result.FocalLength.FxFy / ImageSize;
-			Result.ImageCenter.PrincipalPoint = Result.ImageCenter.PrincipalPoint / ImageSize;
+				// CalibrateCamera() returns focal length and image center in pixels, but the result is expected to be normalized by the image size
+				Result.FocalLength.FxFy = Result.FocalLength.FxFy / ImageSize;
+				Result.ImageCenter.PrincipalPoint = Result.ImageCenter.PrincipalPoint / ImageSize;
 
-			// FZ inputs to LUT
-			Result.EvaluatedFocus = LensFileEvalInputs.Focus;
-			Result.EvaluatedZoom = LensFileEvalInputs.Zoom;
+				// FZ inputs to LUT
+				Result.EvaluatedFocus = LensFileEvalInputs.Focus;
+				Result.EvaluatedZoom = LensFileEvalInputs.Zoom;
+			}
+			catch (const std::exception& Exception)
+			{
+				Result.ErrorMessage = FText::FromString(FString::Printf(TEXT("Calibration solver reported the error: %s"), ANSI_TO_TCHAR(Exception.what())));
+				UE_LOG(LogCameraCalibrationEditor, Error, TEXT("LensDistortionTool: Solver crashed with std::exception: %s"), ANSI_TO_TCHAR(Exception.what()));
+			}
+			catch (...)
+			{
+				Result.ErrorMessage = FText::FromString(TEXT("Calibration solver returned with an unspecified error"));
+				UE_LOG(LogCameraCalibrationEditor, Error, TEXT("LensDistortionTool: Solver crashed with unknown exception"));
+			}
 
 			return Result;
 		});
@@ -1064,9 +1099,10 @@ void ULensDistortionTool::RescalePoints(TArray<FVector2D>& Points, FIntPoint Deb
 
 void ULensDistortionTool::GenerateDummyCheckerboardPoints(TArray<FObjectPoints>& Samples3d, int32 NumImages, FIntPoint CheckerboardDimensions)
 {
-	// If the camera is not tracked, the distortion solver must initialize the camera pose for each image using linear algebra techniques.
-	// However, it struggles to do so when "real" tracking data is used for the calibrator. So in this case, we replace the tracked calibrator data 
+	// If the camera is not tracked, the distortion solver must initialize the camera pose for each image.
+	// However, it may struggle when "real" tracking data is used for the calibrator. So in this case, we replace the tracked calibrator data 
 	// with a set of dummy points for the 3D checkerboard corners. The board is assumed to lie in the YZ plane with the TopLeft corner at (0, 0, 0) in world space.
+
 	Samples3d.Empty();
 	for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 	{
@@ -1079,6 +1115,31 @@ void ULensDistortionTool::GenerateDummyCheckerboardPoints(TArray<FObjectPoints>&
 			}
 		}
 
+		Samples3d.Add(Points3d);
+	}
+}
+
+void ULensDistortionTool::GenerateObjectPointsInLocalSpace(TArray<FObjectPoints>& Samples3d)
+{
+	Samples3d.Empty();
+		
+	for (const TSharedPtr<FCalibrationRow>& Row : Dataset.CalibrationRows)
+	{
+		FObjectPoints Points3d;
+		
+		// Get the inverse of the calibrator transform that was used for this capture
+		const FTransform InverseTargetPose = Row->TargetPose.Inverse();
+		
+		for (int32 PointIdx = 0; PointIdx < Row->ObjectPoints.Points.Num(); ++PointIdx)
+		{
+			const FVector& WorldPoint = Row->ObjectPoints.Points[PointIdx];
+			
+			// Transform back to local space using the stored target pose
+			const FVector LocalPoint = InverseTargetPose.TransformPosition(WorldPoint);
+			
+			Points3d.Points.Add(LocalPoint);
+		}
+		
 		Samples3d.Add(Points3d);
 	}
 }

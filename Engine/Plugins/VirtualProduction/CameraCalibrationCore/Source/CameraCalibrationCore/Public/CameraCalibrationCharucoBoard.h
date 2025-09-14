@@ -176,10 +176,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Calibration", meta = (ClampMin = "256", ClampMax = "4096", UIMin = "256", UIMax = "4096"))
 	int32 MaxTextureResolution = 2048;
 
-	/** Display the generated Charuco pattern on the board mesh */
-	UPROPERTY(EditAnywhere, Category = "Calibration")
-	bool bDisplayPattern = true;
-
 private:
 	/** Generated texture containing the Charuco pattern */
 	UPROPERTY(Transient)

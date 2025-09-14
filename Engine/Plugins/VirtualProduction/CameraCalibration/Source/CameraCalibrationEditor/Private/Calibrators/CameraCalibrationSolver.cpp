@@ -251,10 +251,13 @@ FDistortionCalibrationResult ULensDistortionSolverOpenCV::Solve_Implementation(
 		return Result;
 	}
 
+	// Compute canonical plane detection once to avoid redundant calculations
+	const bool bUseCanonicalPlaneInit = CanUseHomographyInitialization(ObjectPointsMat);
+	
 	// If the flag to use a starting guess for the camera intrinsics is not set, calculate some initial values for the intrinsic parameters
 	if (!(EnumHasAnyFlags(SolverFlags, ECalibrationFlags::UseIntrinsicGuess)))
 	{
-		InitCameraIntrinsics(ObjectPointsMat, ImagePointsMat, NumPointsMat, CvImageSize, CameraMatrix);
+		InitCameraIntrinsics(ObjectPointsMat, ImagePointsMat, NumPointsMat, CvImageSize, CameraMatrix, bUseCanonicalPlaneInit);
 	}
 
 	// Initialize the solver with the number of parameters to solve, and the maximum number of iterations to run
@@ -371,7 +374,7 @@ FDistortionCalibrationResult ULensDistortionSolverOpenCV::Solve_Implementation(
 
 			ObjectPointsIndex += NumImagePoints;
 
-			InitCameraExtrinsics(LensModel, ObjectPointsInImage, ImagePointsInImage, CameraMatrix, DistCoeffs, CvImageSize, Rotation, Translation, SolverFlags);
+			InitCameraExtrinsics(LensModel, ObjectPointsInImage, ImagePointsInImage, CameraMatrix, DistCoeffs, CvImageSize, Rotation, Translation, SolverFlags, bUseCanonicalPlaneInit);
 		}
 	}
 
@@ -674,8 +677,29 @@ void ULensDistortionSolverOpenCV::InitCameraIntrinsics(
 	const cv::Mat& ImagePoints,
 	const cv::Mat& NumPoints,
 	const cv::Size ImageSize,
+	cv::Mat& CameraMatrix,
+	bool bUseCanonicalPlaneInit)
+{	
+	if (bUseCanonicalPlaneInit)
+	{
+		UE_LOG(LogCameraCalibrationSolver, Verbose, TEXT("Using homography-based initialization for objects point in a canonical plane"));
+		InitIntrinsicsFromCanonicalPlane(ObjectPoints, ImagePoints, NumPoints, ImageSize, CameraMatrix);
+	}
+	else
+	{
+		UE_LOG(LogCameraCalibrationSolver, Verbose, TEXT("Using 3D point initialization for object points in general world coordinates"));
+		InitIntrinsicsFrom3DPoints(ObjectPoints, ImagePoints, NumPoints, ImageSize, CameraMatrix);
+	}
+}
+
+void ULensDistortionSolverOpenCV::InitIntrinsicsFromCanonicalPlane(
+	const cv::Mat& ObjectPoints,
+	const cv::Mat& ImagePoints,
+	const cv::Mat& NumPoints,
+	const cv::Size ImageSize,
 	cv::Mat& CameraMatrix)
 {
+	// Use homography-based method for 2D plane points (checkerboard, dummy points)
 	const int NumImages = NumPoints.cols;
 
 	const double Cx = (ImageSize.width - 1) * 0.5;
@@ -734,7 +758,7 @@ void ULensDistortionSolverOpenCV::InitCameraIntrinsics(
 		N[2] = FMath::InvSqrt(N[2]);
 		N[3] = FMath::InvSqrt(N[3]);
 
-		for (int Index = 0; Index < 3; ++Index)
+		for (int32 Index = 0; Index < 3; ++Index)
 		{
 			H[Index] *= N[0];
 			V[Index] *= N[1];
@@ -760,6 +784,18 @@ void ULensDistortionSolverOpenCV::InitCameraIntrinsics(
 
 	cv::solve(MatrixA, VecB, FxFyMat, cv::DECOMP_NORMAL + cv::DECOMP_SVD);
 
+	constexpr double MinFocalLength = 1e-6;
+
+	if (FxFy[0] < MinFocalLength || FxFy[1] < MinFocalLength)
+	{
+		UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("InitIntrinsicsFromPlane2d: FxFy did not have reasonable values: [%f, %f]. "),
+			FxFy[0], FxFy[1]
+		);
+
+		FxFy[0] = FMath::Max(FxFy[0], MinFocalLength);
+		FxFy[1] = FMath::Max(FxFy[1], MinFocalLength);
+	}
+
 	const double Fx = FMath::Sqrt(FMath::Abs(1.0 / FxFy[0]));
 	const double Fy = FMath::Sqrt(FMath::Abs(1.0 / FxFy[1]));
 
@@ -778,7 +814,8 @@ void ULensDistortionSolverOpenCV::InitCameraExtrinsics(
 	const cv::Size ImageSize,
 	cv::Mat& Rotation,
 	cv::Mat& Translation,
-	const ECalibrationFlags SolverFlags)
+	const ECalibrationFlags SolverFlags,
+	bool bUseCanonicalPlaneInit)
 {
 	const int NumPoints = ObjectPoints.total();
 
@@ -808,8 +845,8 @@ void ULensDistortionSolverOpenCV::InitCameraExtrinsics(
 
 	cv::SVDecomp(MM, MatrixW, cv::noArray(), MatrixV, cv::SVD::MODIFY_A + cv::SVD::FULL_UV);
 
-	// a planar structure case (all object points lie in the same plane)
-	if (W[2] / W[1] < 1e-3)
+	// Use the same canonical plane detection as intrinsics initialization
+	if (bUseCanonicalPlaneInit)
 	{
 		cv::Mat RotationMatrix = MatrixV;
 
@@ -869,12 +906,45 @@ void ULensDistortionSolverOpenCV::InitCameraExtrinsics(
 
 		cv::Rodrigues(RotationMatrix, Rotation);
 	}
-	else // non-planar structure, not currently supported
+	else // Case of not being in a 2d canonical plane
 	{
-		cv::Mat RotationMatrix = cv::Mat::eye(3, 3, CV_64F);
-		cv::Rodrigues(RotationMatrix, Rotation);
-
-		Translation.setTo(cv::Scalar::all(0));
+		UE_LOG(LogCameraCalibrationSolver, Verbose, TEXT("Initializing extrinsics for non-planar 3D points using solvePnP"));
+		
+		// For 3D world coordinates, use cv::solvePnP to get initial pose estimate
+		// Convert ObjectPoints format: from (3 x NumPoints) to (NumPoints x 3)
+		cv::Mat ObjectPoints3x1 = ObjectPoints.reshape(1, NumPoints);
+		
+		// Convert ImagePoints format: from (1 x NumPoints, 2-channel) to (NumPoints x 1, 2-channel)  
+		cv::Mat ImagePoints2x1 = ImagePoints.reshape(2, NumPoints);
+		
+		try
+		{
+			bool bSolveSuccess = cv::solvePnP(
+				ObjectPoints3x1,    // (NumPoints x 3) object points
+				ImagePoints2x1,     // (NumPoints x 1, 2-channel) image points
+				CameraMatrix,       // 3x3 camera matrix
+				cv::Mat::zeros(5, 1, CV_64F), // No distortion for initial estimate
+				Rotation,           // Output: 3x1 rotation vector
+				Translation,        // Output: 3x1 translation vector
+				false,              // useExtrinsicGuess = false
+				cv::SOLVEPNP_ITERATIVE
+			);
+			
+			if (!bSolveSuccess)
+			{
+				UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("solvePnP failed, using identity pose"));
+				cv::Mat RotationMatrix = cv::Mat::eye(3, 3, CV_64F);
+				cv::Rodrigues(RotationMatrix, Rotation);
+				Translation.setTo(cv::Scalar::all(0));
+			}
+		}
+		catch (const cv::Exception& e)
+		{
+			UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("solvePnP exception: %s, using identity pose"), ANSI_TO_TCHAR(e.what()));
+			cv::Mat RotationMatrix = cv::Mat::eye(3, 3, CV_64F);
+			cv::Rodrigues(RotationMatrix, Rotation);
+			Translation.setTo(cv::Scalar::all(0));
+		}
 	}
 
 	// Refine extrinsic parameters
@@ -2055,6 +2125,109 @@ double FOptimizeNodalOffsetSolver::calc(const double* x) const
 
 	return RootMeanSquareError;
 }
+
+bool ULensDistortionSolverOpenCV::CanUseHomographyInitialization(const cv::Mat& ObjectPoints, double StdDevTolerance)
+{
+	if (ObjectPoints.channels() == 2)
+	{
+		return true;
+	}
+
+	if (ObjectPoints.channels() != 3)
+	{
+		return false;
+	}
+
+	// Check if any coordinate has low variance, indicating canonical plane (X=0, Y=0, or Z=0)
+	cv::Scalar Mean, StdDev;
+	cv::meanStdDev(ObjectPoints, Mean, StdDev);
+	
+	return (StdDev[0] < StdDevTolerance) || (StdDev[1] < StdDevTolerance) || (StdDev[2] < StdDevTolerance);
+}
+
+void ULensDistortionSolverOpenCV::InitIntrinsicsFrom3DPoints(
+	const cv::Mat& ObjectPoints,
+	const cv::Mat& ImagePoints,
+	const cv::Mat& NumPoints,
+	const cv::Size ImageSize,
+	cv::Mat& CameraMatrix)
+{
+	// For 3D world coordinates, we'll use cv::calibrateCamera to get initial intrinsic estimates
+	// This is more robust than homography-based methods for non XY plane points.
+	
+	const int32 NumImages = NumPoints.cols;
+	
+	// Convert the input matrices to the format expected by cv::calibrateCamera
+	std::vector<std::vector<cv::Point3f>> ObjectPointsVec;
+	std::vector<std::vector<cv::Point2f>> ImagePointsVec;
+	
+	ObjectPointsVec.reserve(NumImages);
+	ImagePointsVec.reserve(NumImages);
+	
+	int32 ObjectPointsIndex = 0;
+	for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
+	{
+		const int32 NumImagePoints = NumPoints.ptr<int32>()[ImageIndex];
+		
+		std::vector<cv::Point3f> ObjectPointsInImage;
+		std::vector<cv::Point2f> ImagePointsInImage;
+		
+		ObjectPointsInImage.reserve(NumImagePoints);
+		ImagePointsInImage.reserve(NumImagePoints);
+		
+		for (int32 PointIndex = 0; PointIndex < NumImagePoints; ++PointIndex)
+		{
+			const cv::Point3d& ObjectPoint = ObjectPoints.at<cv::Point3d>(0, ObjectPointsIndex + PointIndex);
+			const cv::Point2d& ImagePoint = ImagePoints.at<cv::Point2d>(0, ObjectPointsIndex + PointIndex);
+			
+			ObjectPointsInImage.push_back(cv::Point3f(ObjectPoint.x, ObjectPoint.y, ObjectPoint.z));
+			ImagePointsInImage.push_back(cv::Point2f(ImagePoint.x, ImagePoint.y));
+		}
+		
+		ObjectPointsVec.push_back(ObjectPointsInImage);
+		ImagePointsVec.push_back(ImagePointsInImage);
+		
+		ObjectPointsIndex += NumImagePoints;
+	}
+	
+	// Use cv::calibrateCamera to get initial estimates
+	cv::Mat DistCoeffs = cv::Mat::zeros(5, 1, CV_64F);
+	std::vector<cv::Mat> Rvecs, Tvecs;
+	
+	try
+	{
+		cv::calibrateCamera(
+			ObjectPointsVec,
+			ImagePointsVec,
+			ImageSize,
+			CameraMatrix,
+			DistCoeffs,
+			Rvecs,
+			Tvecs,
+			cv::CALIB_USE_INTRINSIC_GUESS
+		);
+		
+		UE_LOG(LogCameraCalibrationSolver, Log, TEXT("Initialized intrinsics from 3D points: Fx=%.2f, Fy=%.2f, Cx=%.2f, Cy=%.2f"), 
+			CameraMatrix.at<double>(0, 0), CameraMatrix.at<double>(1, 1), 
+			CameraMatrix.at<double>(0, 2), CameraMatrix.at<double>(1, 2));
+	}
+	catch (const cv::Exception& e)
+	{
+		UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("cv::calibrateCamera failed for 3D point initialization: %s"), ANSI_TO_TCHAR(e.what()));
+		
+		// Fallback to basic initialization
+		const double Fx = ImageSize.width;
+		const double Fy = ImageSize.width; 
+		const double Cx = (ImageSize.width - 1) * 0.5;
+		const double Cy = (ImageSize.height - 1) * 0.5;
+		
+		CameraMatrix.at<double>(0, 0) = Fx;
+		CameraMatrix.at<double>(1, 1) = Fy;
+		CameraMatrix.at<double>(0, 2) = Cx;
+		CameraMatrix.at<double>(1, 2) = Cy;
+	}
+}
+
 #endif // WITH_OPENCV
 
 #undef LOCTEXT_NAMESPACE

@@ -91,8 +91,7 @@ void ACameraCalibrationCharucoBoard::PostEditChangeProperty(FPropertyChangedEven
 			PropertyName == GET_MEMBER_NAME_CHECKED(ACameraCalibrationCharucoBoard, Thickness) ||
 			PropertyName == GET_MEMBER_NAME_CHECKED(ACameraCalibrationCharucoBoard, BoardMesh) ||
 			PropertyName == GET_MEMBER_NAME_CHECKED(ACameraCalibrationCharucoBoard, BoardMaterial) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(ACameraCalibrationCharucoBoard, MaxTextureResolution) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(ACameraCalibrationCharucoBoard, bDisplayPattern))
+			PropertyName == GET_MEMBER_NAME_CHECKED(ACameraCalibrationCharucoBoard, MaxTextureResolution))
 		{
 			Rebuild();
 		}
@@ -141,8 +140,8 @@ void ACameraCalibrationCharucoBoard::CreateBoardMesh()
 	// The cube mesh has its origin at center, so offset by half the scaled dimensions  
 	BoardMeshComponent->SetRelativeLocation(FVector(0.0f, BoardWidth / 2.0f, BoardHeight / 2.0f));
 
-	// Apply material if pattern display is enabled
-	if (bDisplayPattern && BoardMaterial)
+	// Apply material for pattern display
+	if (BoardMaterial)
 	{
 		DynamicBoardMaterial = UMaterialInstanceDynamic::Create(BoardMaterial, this);
 		BoardMeshComponent->SetMaterial(0, DynamicBoardMaterial);
@@ -200,16 +199,15 @@ void ACameraCalibrationCharucoBoard::GenerateCharucoTexture()
 	}
 
 	// Apply texture to material if available
-	if (CharucoBoardTexture && DynamicBoardMaterial && bDisplayPattern)
+	if (CharucoBoardTexture && DynamicBoardMaterial)
 	{
 		DynamicBoardMaterial->SetTextureParameterValue(TEXT("Texture"), CharucoBoardTexture);
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Cannot apply texture - CharucoBoardTexture: %s, DynamicBoardMaterial: %s, bDisplayPattern: %s"),
+		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Cannot apply texture - CharucoBoardTexture: %s, DynamicBoardMaterial: %s"),
 			CharucoBoardTexture ? TEXT("Valid") : TEXT("NULL"),
-			DynamicBoardMaterial ? TEXT("Valid") : TEXT("NULL"),
-			bDisplayPattern ? TEXT("True") : TEXT("False"));
+			DynamicBoardMaterial ? TEXT("Valid") : TEXT("NULL"));
 	}
 }
 

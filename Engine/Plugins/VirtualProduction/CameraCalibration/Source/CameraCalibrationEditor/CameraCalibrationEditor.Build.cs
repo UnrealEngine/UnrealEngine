@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public CameraCalibrationEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// Enable C++ exceptions for try-catch blocks in calibration solver because it relies on OpenCV and it can produce them when calibrations fail.
+			bEnableExceptions = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
