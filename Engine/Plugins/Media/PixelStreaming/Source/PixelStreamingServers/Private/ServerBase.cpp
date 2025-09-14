@@ -4,10 +4,21 @@
 #include "PixelStreamingServersLog.h"
 
 namespace UE::PixelStreamingServers
-{
+{	
+	FServerBase::FServerBase()
+		: FTickableGameObject(ETickableTickType::Never)
+	{
+	}
+
+	FServerBase::~FServerBase()
+	{
+		SetTickableTickType(ETickableTickType::Never);
+	}
 
 	bool FServerBase::Launch(FLaunchArgs& InLaunchArgs)
 	{
+		SetTickableTickType(ETickableTickType::Always);
+		
 		LaunchArgs = InLaunchArgs;
 		bPollUntilReady = InLaunchArgs.bPollUntilReady;
 

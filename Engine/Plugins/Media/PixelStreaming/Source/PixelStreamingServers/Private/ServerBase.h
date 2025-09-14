@@ -13,7 +13,8 @@ namespace UE::PixelStreamingServers
 	{
 	
 	public:
-		virtual ~FServerBase() = default;
+		FServerBase();
+		virtual ~FServerBase() override;
 
 		/* Begin IServer */
 		virtual void Stop() = 0;

@@ -11,9 +11,9 @@ namespace UE::PixelStreaming2Servers
 	// Base class for all servers, provides functionality for servers to be polled for readiness while they start up.
 	class FServerBase : public IServer, public FTickableGameObject
 	{
-	
 	public:
-		virtual ~FServerBase() = default;
+		FServerBase();
+		virtual ~FServerBase() override;
 
 		/* Begin IServer */
 		virtual void Stop() = 0;

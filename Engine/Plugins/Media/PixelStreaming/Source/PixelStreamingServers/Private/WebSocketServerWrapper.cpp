@@ -64,7 +64,8 @@ namespace UE::PixelStreamingServers
 	*/
 
 	FWebSocketServerWrapper::FWebSocketServerWrapper()
-		: bLaunched(false)
+		: FTickableGameObject(ETickableTickType::Never)
+		, bLaunched(false)
 	{
 
 	}
@@ -82,6 +83,8 @@ namespace UE::PixelStreamingServers
 
 	bool FWebSocketServerWrapper::Launch(uint16 Port)
 	{
+		SetTickableTickType(ETickableTickType::Always);
+
 		WSServer = FModuleManager::Get().LoadModuleChecked<IWebSocketNetworkingModule>(TEXT("WebSocketNetworking")).CreateServer();
 		
 		if(bEnableWebServer)
@@ -159,6 +162,8 @@ namespace UE::PixelStreamingServers
 
 	void FWebSocketServerWrapper::Stop()
 	{
+		SetTickableTickType(ETickableTickType::Never);
+		
 		bLaunched = false;
 		Connections.Empty();
 		OnClientConnectedCallback.Unbind();
