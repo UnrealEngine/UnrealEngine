@@ -38,7 +38,7 @@ void SBuildLogin::Construct(const FArguments& InArgs)
 
 	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		ServiceInstance->Connect(false, [this, ServiceInstance]
+		ServiceInstance->Connect(false, [this, SharedThis=AsShared(), ServiceInstance]
 			(FBuildServiceInstance::EConnectionState ConnectionState,
 				FBuildServiceInstance::EConnectionFailureReason FailureReason)
 			{
@@ -178,7 +178,7 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 				if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 				{
 					bTriggeredInteractiveLogin = true;
-					ServiceInstance->Connect(true, [this, ServiceInstance]
+					ServiceInstance->Connect(true, [this, SharedThis=AsShared(), ServiceInstance]
 						(FBuildServiceInstance::EConnectionState ConnectionState,
 							FBuildServiceInstance::EConnectionFailureReason FailureReason)
 						{

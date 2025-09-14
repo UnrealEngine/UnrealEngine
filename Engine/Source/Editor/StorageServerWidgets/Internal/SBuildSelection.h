@@ -55,6 +55,7 @@ class SBuildSelection : public SCompoundWidget
 		FString Category;
 		FString Job;
 		TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord> PerPlatformBuilds;
+		bool bIsPreflight;
 	};
 
 	UE_API void Construct(const FArguments& InArgs);
@@ -77,35 +78,37 @@ private:
 		int DefaultSelectionOrdering;
 	};
 	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering = 0);
-	UE_API EBuildType GetSelectedBuildType() const;
-	UE_API void RebuildLists();
-	UE_API void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
-	UE_API void ConditionalSortBuildGroups();
-	UE_API void RegenerateActivePlatformFilters();
-	UE_API void ValidateBuildGroupSelection();
-	UE_API TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
-	UE_API TSharedRef<SWidget> OnGenerateBuildTypeTextBlockFromString(TSharedPtr<FString> Item);
-	UE_API bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
-	UE_API TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
-	UE_API TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
-	UE_API void OnOpenDestinationDirectoryClicked();
-	UE_API TSharedRef<SWidget> GetBuildDestinationPanel();
-	UE_API TSharedRef<SWidget> GetGridPanel();
-	UE_API void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
+	EBuildType GetSelectedBuildType() const;
+	void RebuildLists();
+	void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
+	void ConditionalSortBuildGroups();
+	void RegenerateActivePlatformFilters();
+	void ValidateBuildGroupSelection();
+	TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
+	TSharedRef<SWidget> OnGenerateBuildTypeTextBlockFromString(TSharedPtr<FString> Item);
+	bool DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) const;
+	bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
+	TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
+	void OnOpenDestinationDirectoryClicked();
+	TSharedRef<SWidget> GetBuildDestinationPanel();
+	TSharedRef<SWidget> GetGridPanel();
+	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 
 	FText ConvertBuildTypeToText(const FString& InBuildType);
 	int ConvertBuildTypeToDefaultSelectionOrdering(const FString& InBuildType);
 
-	UE_API void SetUserSelectedDestination(const FStringView InDestination);
-	UE_API FString GetUserSelectedDestination() const;
-	UE_API FString GetDefaultDestination() const;
-	UE_API FString GetEffectiveDestination() const;
+	void SetUserSelectedDestination(const FStringView InDestination);
+	FString GetUserSelectedDestination() const;
+	FString GetDefaultDestination() const;
+	FString GetEffectiveDestination() const;
 
 	void SetSelectedStream(const TSharedPtr<FString> InSelectedStream);
 	void SetSelectedProject(const TSharedPtr<FString> InSelectedProject);
 	void SetSelectedBuildType(const TSharedPtr<FString> InBuildType);
+	void SetIncludePreflights(const bool bInIncludePreflights);
 
 	bool WriteSetting(FStringView InSectionName, FStringView InKeyName, FStringView InValue);
 	bool WriteSetting(FStringView InKeyName, FStringView InValue);
@@ -114,13 +117,13 @@ private:
 
 	void SetUserSelectedProjectDictionaryRoot(FStringView InRoot);
 
-	static UE_API FString SanitizeForPath(const FString& InString);
-	static UE_API FString SanitizeForZenId(const FString& InString);
-	static UE_API FString SanitizeBucketSegment(const FString& InString);
+	static FString SanitizeForPath(const FString& InString);
+	static FString SanitizeForZenId(const FString& InString);
+	static FString SanitizeBucketSegment(const FString& InString);
 
 	static const TCHAR* LexToString(EBuildType BuildType);
 
-	UE_API FReply ExploreDestination_OnClicked();
+	FReply ExploreDestination_OnClicked();
 
 	static const FString EmptyString;
 
@@ -140,7 +143,7 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ProjectWidget;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> StreamWidget;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> BuildTypeWidget;
-	TSharedPtr<SMultiSelectComboBox> RequiredPlatformsWidget;
+	TSharedPtr<SMultiSelectComboBox> PlatformFiltersWidget;
 
 	TSharedPtr<SGridPanel> SelectedGroupPlatformGrid;
 	TArray<FString> SelectedGroupSelectedPlatforms;
@@ -159,7 +162,8 @@ private:
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
 	TSharedPtr<FString> SelectedBuildType;
-	FString SelectedCommitFilter;
+	FString SelectedTextFilter;
+	bool bIncludePreflights = true;
 
 	TArray<TPair<FRegexPattern, FKnownBuildType>> KnownBuildTypePatterns;
 

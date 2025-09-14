@@ -7,6 +7,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/FastDecimalFormat.h"
+#include "Internationalization/TextChronoFormatter.h"
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Math/UnitConversion.h"
 #include "Misc/App.h"
@@ -117,6 +118,12 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	if (BranchName.IsEmpty())
 	{
 		ReadSetting(TEXT("Branch"), BranchName);
+	}
+	
+	FString IncludePreflightsString;
+	if (ReadSetting(TEXT("IncludePreflights"), IncludePreflightsString))
+	{
+		bIncludePreflights = FCString::ToBool(*IncludePreflightsString);
 	}
 
 	for (bool& bAppendBuildNameToDestination : bAppendBuildNameToDestinations)
@@ -328,7 +335,7 @@ void SBuildSelection::RebuildLists()
 				return ASelectionOrdering >= BSelectionOrdering;
 			}
 
-			return A < B;
+			return *A < *B;
 		});
 		ConformSelection(SelectedBuildType, BuildTypeListSortedByDefaultPreference);
 
@@ -452,7 +459,9 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 
 	BuildGroups.Empty();
 
-	auto MakeGroupKey = [](const FString& Namespace, const FString& CommitIdentifier, const FBuildServiceInstance::FBuildRecord& BuildRecord)
+	const bool bDoConfigurationSplitting = true;
+
+	auto MakeGroupKey = [bDoConfigurationSplitting](const FString& Namespace, const FString& CommitIdentifier, const FBuildServiceInstance::FBuildRecord& BuildRecord)
 	{
 		// TODO: Append the configuration to the group key if present to workaround  issues with multiple uploads with the same build group but separate configuration
 		// Should be removed once we improve the platform handling to be more flexible and thus include configurations
@@ -464,7 +473,7 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 
 		if (FCbFieldView BuildGroupField = BuildRecord.Metadata["buildgroup"]; BuildGroupField.HasValue() && !BuildGroupField.HasError())
 		{
-			if (Configuration.IsEmpty()) 
+			if (Configuration.IsEmpty() || !bDoConfigurationSplitting) 
 			{
 				return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString()));
 			}
@@ -530,16 +539,16 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 					Category = FUTF8ToTCHAR(TemplateIdField.AsString());
 				}
 
-				bool IsPreflight = false;
+				bool bIsPreflight = false;
 				if (FCbFieldView IsPreflightField = BuildRecord.Metadata["ispreflight"]; IsPreflightField.HasValue() && !IsPreflightField.HasError())
 				{
 					FString IsPreflightString;
 					IsPreflightString = FUTF8ToTCHAR(IsPreflightField.AsString());
-					IsPreflight = IsPreflightString.ToBool();;
+					bIsPreflight = IsPreflightString.ToBool();
 				}
 
 				FString Suffix("");
-				if (IsPreflight)
+				if (bIsPreflight)
 				{
 					Suffix.Append("PF");
 				}
@@ -594,7 +603,7 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 					}
 
 					// TODO: Configuration appending is temporary until we have improved the platform grouping to include configuration
-					if (!Configuration.IsEmpty() && !ItemName.EndsWith(Configuration))
+					if (bDoConfigurationSplitting && !Configuration.IsEmpty() && !ItemName.EndsWith(Configuration))
 					{
 						// append the configuration to the item name if present
 						ItemName = *WriteToString<64>(ItemName, "-", Configuration);
@@ -625,6 +634,7 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				BuildGroup->Category = Category;
 				BuildGroup->CreatedAt = CreatedAt;
 				BuildGroup->Job = Job;
+				BuildGroup->bIsPreflight = bIsPreflight;
 			}
 
 			BuildGroup->PerPlatformBuilds.FindOrAdd(BuildState.Platform, MoveTemp(BuildRecord));
@@ -718,9 +728,9 @@ void SBuildSelection::RegenerateActivePlatformFilters()
 	ActivePlatformFilters.Empty();
 	for (TSharedPtr<FString> Platform : PlatformList)
 	{
-		if (Platform && RequiredPlatformsWidget)
+		if (Platform && PlatformFiltersWidget)
 		{
-			if (RequiredPlatformsWidget->IsChecked(*Platform))
+			if (PlatformFiltersWidget->IsChecked(*Platform))
 			{
 				ActivePlatformFilters.Add(*Platform);
 				SelectedGroupSelectedPlatforms.AddUnique(*Platform);
@@ -762,7 +772,7 @@ TSharedRef<SWidget> SBuildSelection::OnGenerateBuildTypeTextBlockFromString(TSha
 		.Text(Item ? ConvertBuildTypeToText(*Item) : FText::GetEmpty());
 }
 
-bool SBuildSelection::BuildGroupIsSelectableOrNavigable(FBuildSelectionBuildGroupPtr InItem) const
+bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) const
 {
 	if (!InItem)
 	{
@@ -777,11 +787,37 @@ bool SBuildSelection::BuildGroupIsSelectableOrNavigable(FBuildSelectionBuildGrou
 		}
 	}
 
-	if (!SelectedCommitFilter.IsEmpty() && !InItem->CommitIdentifier.Contains(SelectedCommitFilter))
+	if (!bIncludePreflights && InItem->bIsPreflight)
 	{
 		return false;
 	}
-	return true;
+
+	if (SelectedTextFilter.IsEmpty())
+	{
+		return true;
+	}
+
+	if (InItem->Namespace.Contains(SelectedTextFilter) ||
+		InItem->DisplayName.Contains(SelectedTextFilter) ||
+		InItem->CommitIdentifier.Contains(SelectedTextFilter) ||
+		InItem->Suffix.Contains(SelectedTextFilter) ||
+		InItem->Category.Contains(SelectedTextFilter) ||
+		InItem->Job.Contains(SelectedTextFilter))
+	{
+		return true;
+	}
+
+	if (FText::AsDateTime(InItem->CreatedAt, EDateTimeStyle::Short).ToString().Contains(SelectedTextFilter))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool SBuildSelection::BuildGroupIsSelectableOrNavigable(FBuildSelectionBuildGroupPtr InItem) const
+{
+	return DoesPassAllViewFilters(InItem);
 }
 
 TSharedRef<ITableRow> SBuildSelection::GenerateBuildGroupRow(FBuildSelectionBuildGroupPtr InItem, const TSharedRef<STableViewBase>& InOwningTable)
@@ -789,19 +825,11 @@ TSharedRef<ITableRow> SBuildSelection::GenerateBuildGroupRow(FBuildSelectionBuil
 	return SNew(SBuildGroupTableRow, InOwningTable, InItem)
 		.Visibility_Lambda([this, InItem]()
 		{
-			for (const FString& ActivePlatformFilter : ActivePlatformFilters)
+			if (DoesPassAllViewFilters(InItem))
 			{
-				if (!InItem->PerPlatformBuilds.Contains(ActivePlatformFilter))
-				{
-					return EVisibility::Collapsed;
-				}
+				return EVisibility::Visible;
 			}
-
-			if (!SelectedCommitFilter.IsEmpty() && !InItem->CommitIdentifier.Contains(SelectedCommitFilter))
-			{
-				return EVisibility::Collapsed;
-			}
-			return EVisibility::Visible;
+			return EVisibility::Collapsed;
 		});
 }
 
@@ -1144,6 +1172,12 @@ void SBuildSelection::SetSelectedBuildType(const TSharedPtr<FString> InBuildType
 {
 	SelectedBuildType = InBuildType;
 	WriteSetting(TEXT("BuildType"), *SelectedBuildType);
+}
+
+void SBuildSelection::SetIncludePreflights(const bool bInIncludePreflights)
+{
+	bIncludePreflights = bInIncludePreflights;
+	WriteSetting(TEXT("IncludePreflights"), bIncludePreflights ? TEXT("True") : TEXT("False"));
 }
 
 bool SBuildSelection::WriteSetting(const FStringView InSectionName, const FStringView InKeyName, const FStringView InValue)
@@ -1639,7 +1673,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			]
 		]
 
-		// Commit
+		// Text Filter
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.FillWidth(1.0f)
@@ -1656,7 +1690,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				SNew(STextBlock)
 				.ColorAndOpacity(TitleColor)
 				.Font(TitleFont)
-				.Text(LOCTEXT("BuildSelection_Commit", "Commit"))
+				.Text(LOCTEXT("BuildSelection_TextFilter", "Text Filter"))
 			]
 
 			+ SVerticalBox::Slot()
@@ -1667,21 +1701,17 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			[
 				SNew(SEditableTextBox)
 				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
-				.HintText_Lambda([this]()
-				{
-					return LOCTEXT("BuildSelection_AnyCommit", "Any");
-				})
 				.Text_Lambda([this]()
 				{
-					return FText::FromString(SelectedCommitFilter);
+					return FText::FromString(SelectedTextFilter);
 				})
 				.OnTextChanged_Lambda([this](const FText& Text)
 				{
-					SelectedCommitFilter = Text.ToString();
+					SelectedTextFilter = Text.ToString();
 				})
 				.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
 				{
-					SelectedCommitFilter = Text.ToString();
+					SelectedTextFilter = Text.ToString();
 				})
 			]
 		]
@@ -1703,7 +1733,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				SNew(STextBlock)
 				.ColorAndOpacity(TitleColor)
 				.Font(TitleFont)
-				.Text(LOCTEXT("BuildSelection_RequiredPlatforms", "Required Platforms"))
+				.Text(LOCTEXT("BuildSelection_PlatformFilters", "Platforms"))
 			]
 
 			+ SVerticalBox::Slot()
@@ -1712,12 +1742,56 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Top)
 			[
-				SAssignNew(RequiredPlatformsWidget, SMultiSelectComboBox)
+				SAssignNew(PlatformFiltersWidget, SMultiSelectComboBox)
 				.SelectValues(&PlatformList)
 				.OnCheckedValuesChanged_Lambda([this]()
 				{
 					RegenerateActivePlatformFilters();
 					ValidateBuildGroupSelection();
+				})
+			]
+		]
+
+		// Include Preflights
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Top)
+		[
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(ColumnMargin, RowMargin))
+			.VAlign(VAlign_Top)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(TitleColor)
+				.Font(TitleFont)
+				.Text(LOCTEXT("BuildSelection_ShowPreflights", "Preflights"))
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(ColumnMargin, RowMargin))
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Top)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]
+				{
+					return bIncludePreflights ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState)
+				{
+					if (InNewState == ECheckBoxState::Checked)
+					{
+						SetIncludePreflights(true);
+					}
+					else if (InNewState == ECheckBoxState::Unchecked)
+					{
+						SetIncludePreflights(false);
+					}
 				})
 			]
 		]
@@ -1802,27 +1876,11 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 					return LOCTEXT("BuildSelection_ResultLoading", "Loading...");
 				}
 				int32 VisibleItemCount = 0;
-				if (ActivePlatformFilters.IsEmpty())
+				for (FBuildSelectionBuildGroupPtr BuildGroup : BuildGroups)
 				{
-					VisibleItemCount = BuildGroups.Num();
-				}
-				else
-				{
-					for (FBuildSelectionBuildGroupPtr BuildGroup : BuildGroups)
+					if (DoesPassAllViewFilters(BuildGroup))
 					{
-						bool bHasAllRequiredPlatforms = true;
-						for (const FString& ActivePlatformFilter : ActivePlatformFilters)
-						{
-							if (!BuildGroup->PerPlatformBuilds.Contains(ActivePlatformFilter))
-							{
-								bHasAllRequiredPlatforms = false;
-								break;
-							}
-						}
-						if (bHasAllRequiredPlatforms)
-						{
-							VisibleItemCount++;
-						}
+						VisibleItemCount++;
 					}
 				}
 				return FText::Format(LOCTEXT("BuildSelection_ResultDescription", "{0} {0}|plural(one=item,other=items)"), FText::AsNumber(VisibleItemCount));
