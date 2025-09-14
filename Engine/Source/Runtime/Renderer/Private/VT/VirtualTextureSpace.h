@@ -136,6 +136,9 @@ private:
 
 	TArray<FPageTableUpdate> PageTableUpdates[VIRTUALTEXTURE_SPACE_MAXLAYERS];
 
+	FBufferRHIRef UpdateBuffer;
+	FShaderResourceViewRHIRef UpdateBufferSRV;
+
 	uint32 NumRefs = 0;
 	uint32 ReleasedFrame = 0;
 
