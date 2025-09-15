@@ -352,10 +352,24 @@ private:
 	/* Meshes utilities, to parse the translated graph and extract the meshes informations. */
 	TObjectPtr<UInterchangePipelineMeshesUtilities> PipelineMeshesUtilities = nullptr;
 
+	/** Table to access the corresponding factory node for the given mesh uid*/
+	TMap<FString, UInterchangeMeshFactoryNode*> AssemblyPartMeshUidToFactoryNodeTable;
+
 	static UE_API bool IsImpactingAnyMeshesRecursive(const UInterchangeSceneNode* SceneNode
 		, const UInterchangeBaseNodeContainer* InBaseNodeContainer
 		, const TArray<FString>& StaticMeshNodeUids
 		, TMap<const UInterchangeSceneNode*, bool>& CacheProcessSceneNodes);
+
+	/**
+	* Update the MeshUid to MeshFactoryNode table with the given node uids
+	* @param NodeUidsPerLodIndex - The NodeUids can be a UInterchangeSceneNode or a UInterchangeMeshNode.
+	*/
+	UE_API void UpdateAssemblyPartDependencyTable(UInterchangeMeshFactoryNode* MeshFactoryNode, const TMap<int32, TArray<FString>>& NodeUidsPerLodIndex);
+
+	/**
+	* Creates the final dependencies between nanite assembly parts
+	*/
+	UE_API void CreateAssemblyPartDependencies();
 
 	/************************************************************************/
 	/* Skeletal mesh API BEGIN                                              */

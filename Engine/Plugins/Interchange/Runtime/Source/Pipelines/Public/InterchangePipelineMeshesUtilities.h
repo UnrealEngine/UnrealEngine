@@ -358,6 +358,17 @@ public:
 
 	UE_API FString GetMeshGeometrySkeletonRootUid(const FInterchangeMeshGeometry& MeshGeometry) const;
 
+	/**
+    * Returns true if there are nanite assembly mesh-to-mesh dependencies specified by the input meshes.
+    */
+	UE_API bool HasAssemblyMeshDependencies() const;
+
+	/**
+	* Returns true if the given mesh uid is the base or part mesh of a nanite assembly.
+	*/
+	UE_API bool IsAssemblyMeshUid(const FString& MeshUid) const;
+
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
 	void SetContext(const FInterchangePipelineMeshesUtilitiesContext& Context) const
 	{
@@ -368,6 +379,7 @@ protected:
 	TMap<FString, FInterchangeMeshGeometry> MeshGeometriesPerMeshUid;
 	TMap<FString, FInterchangeMeshInstance> MeshInstancesPerMeshInstanceUid;
 	TMap<FString, FString> SkeletonRootUidPerMeshUid;
+	TSet<FString> AssemblyMeshUids;
 
 	UInterchangeBaseNodeContainer* BaseNodeContainer;
 

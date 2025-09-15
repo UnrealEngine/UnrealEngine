@@ -9,6 +9,7 @@
 #include "ClothingAsset.h"
 #include "Components.h"
 #include "CoreGlobals.h"
+#include "Engine/NaniteAssemblyData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
@@ -843,6 +844,67 @@ namespace UE
 				}
 				return true;
 			}
+
+			TMap<FString, int32> GetSkeletonBoneIndexByBoneNameTable(const USkeleton& Skeleton)
+			{
+				TMap<FString, int32> BoneIndexByBoneNameTable;
+
+				const FReferenceSkeleton& ReferenceSkeleton = Skeleton.GetReferenceSkeleton();
+				const int32 NumBones = ReferenceSkeleton.GetNum();
+				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+				{
+					// Get bone name by index
+					const FName BoneName = ReferenceSkeleton.GetBoneName(BoneIndex);
+					BoneIndexByBoneNameTable.Add(BoneName.ToString(), BoneIndex);
+				}
+
+				return BoneIndexByBoneNameTable;
+			}
+
+			bool RemapNaniteAssemblyBoneIndices(UE::Interchange::FMeshPayloadData& MeshPayloadData
+				, const TMap<FString, int32>& NewBoneIndexByBoneNameMap
+			    , const FString& AssetName)
+			{
+				using FNaniteAssemblyDescription = UE::Interchange::FNaniteAssemblyDescription;
+
+				if (!MeshPayloadData.NaniteAssemblyDescription.IsSet())
+				{
+					return false;
+				}
+
+				FNaniteAssemblyDescription& Description = MeshPayloadData.NaniteAssemblyDescription.GetValue();
+
+				// Remap the bone influence bone indices to our actual skeleton.  Note that Nanite assembly 
+				// bone indices are uint32, while the indices held in the table are int32.
+
+				const TArray<FString>& JointNames = MeshPayloadData.JointNames;
+				int32 bNumRemapped = 0;
+				for (FNaniteAssemblyDescription::FBoneInfluence& BoneInfluence : Description.BoneInfluences)
+				{
+					const uint32 OldBoneIndex = BoneInfluence.BoneIndex;
+					if (IntFitsIn<uint32, int32>(OldBoneIndex) && JointNames.IsValidIndex(static_cast<int32>(OldBoneIndex)))
+					{
+						const FString& OriginalName = JointNames[OldBoneIndex];
+						if (const int32* RemappedIndexPtr = NewBoneIndexByBoneNameMap.Find(OriginalName))
+						{
+							BoneInfluence.BoneIndex = static_cast<uint32>(*RemappedIndexPtr);
+							bNumRemapped++;
+						}
+					}
+				}
+
+				if (bNumRemapped != Description.BoneInfluences.Num())
+				{
+					UE_LOG(LogInterchangeImport, Warning
+						, TEXT("Failed to remap one or more Nanite Assembly Bone Influence's while processing skeletal mesh '%s'")
+						, *AssetName
+					);
+					return false;
+				}
+
+				return true;
+			}
+
 		} //Namespace Private
 	} //namespace Interchange
 } //namespace UE
@@ -1586,7 +1648,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 			MeshDescription = *OriginalMeshDescription;
 		}
 
-		//Store the existing material import data before updating it so we can remap properly the material  and section data
+		//Store the existing material import data before updating it so we can remap properly the material and section data
 		TArray<FName> ExistingOriginalPerSectionMaterialImportName;
 		if (ImportAssetObjectData.bIsReImport)
 		{
@@ -1660,9 +1722,13 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 				ImportAssetObjectLODData.ImportedMaterials.Add(Material);
 			}
 		}
-		
-		PayloadsPerLodIndex.Remove(LodIndex);
-		
+
+		// TODO: reinstate this by checking and retaining only the payloads that have Nanite assembly
+		// data. Also, even if we can't remove the payload entirely, we should be ok to call Empty()  
+		// on the mesh description to free up resources most of the resources.
+		// 
+		// // PayloadsPerLodIndex.Remove(LodIndex);
+
 		CurrentLodIndex++;
 	}
 
@@ -2178,6 +2244,62 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 			}
 
 #if WITH_EDITOR
+			// Build Nanite Assembly Data
+			if (SkeletalMeshFactoryNode && !ImportAssetObjectData.LodDatas.IsEmpty())
+			{
+				if (USkeleton* SkeletonReference = ImportAssetObjectData.SkeletonReference)
+				{
+					auto ForEachLOD0MeshPayload = [this](TFunctionRef<void(UE::Interchange::FMeshPayloadData* MeshPayloadData)> IterationLambda)
+						{
+							constexpr int32 LOD0 = 0;
+							FImportAssetObjectLODData& ImportAssetObjectLODData = ImportAssetObjectData.LodDatas[LOD0];
+							if (UInterchangeSkeletalMeshFactory::FLodPayloads* LodPayloads = PayloadsPerLodIndex.Find(LOD0))
+							{
+								for (const UE::Interchange::FMeshNodeContext& MeshNodeContext : ImportAssetObjectLODData.MeshNodeContexts)
+								{
+									const FInterchangeMeshPayLoadKey Key = MeshNodeContext.GetTranslatorAndTransformPayloadKey();
+									if (TOptional<UE::Interchange::FMeshPayloadData>* MeshPayload = LodPayloads->MeshPayloadPerKey.Find(Key))
+									{
+										if (UE::Interchange::FMeshPayloadData* MeshPayloadData = MeshPayload->GetPtrOrNull())
+										{
+											IterationLambda(MeshPayloadData);
+										}
+									}
+								}	
+							}
+						};
+
+					// Two passes here to avoid Nanite assembly builder construction for the common case of zero nanite assemblies.
+
+					int32 NumActiveNaniteAssemblyPayloads = 0;
+					ForEachLOD0MeshPayload([&NumActiveNaniteAssemblyPayloads](UE::Interchange::FMeshPayloadData* MeshPayloadData)
+						{
+							if (MeshPayloadData->NaniteAssemblyDescription.IsSet())
+							{
+								NumActiveNaniteAssemblyPayloads++;
+							}
+						});
+
+					if (NumActiveNaniteAssemblyPayloads > 0)
+					{
+						using namespace UE::Interchange::Private::MeshHelper;
+
+						const TMap<FString, int32> NewBoneIndexByBoneNameTable = UE::Interchange::Private::GetSkeletonBoneIndexByBoneNameTable(*SkeletonReference);
+						FInterchangeNaniteAssemblyBuilder Builder = FInterchangeNaniteAssemblyBuilder::Create(SkeletalMesh, SkeletalMeshFactoryNode, Arguments.NodeContainer);
+
+						ForEachLOD0MeshPayload([&Builder, &NewBoneIndexByBoneNameTable, &Arguments](UE::Interchange::FMeshPayloadData* MeshPayloadData)
+							{
+								// The bone influence bone indices data in the payload likely needs remapping since translation may have added extra bones and/or 
+								// changed the indices. Note the remapping here may as well be done in-place since the current (invalid) indices are of little use.
+								if (UE::Interchange::Private::RemapNaniteAssemblyBoneIndices(*MeshPayloadData, NewBoneIndexByBoneNameTable, Arguments.NodeUniqueID))
+								{
+									Builder.AddDescription(MeshPayloadData->NaniteAssemblyDescription);
+								}
+							});
+					}
+				}
+			}
+
 			//Re-apply the alternate skinning data
 			if (ImportAssetObjectData.ExistingSkinWeightProfileInfos.Num() > 0)
 			{
@@ -2342,6 +2464,9 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 			}
 		}
 	}
+
+	// Payloads have been processed, so remove
+	PayloadsPerLodIndex.Empty();
 }
 
 void UInterchangeSkeletalMeshFactory::BuildObject_GameThread(const FSetupObjectParams& Arguments, bool& OutPostEditchangeCalled)

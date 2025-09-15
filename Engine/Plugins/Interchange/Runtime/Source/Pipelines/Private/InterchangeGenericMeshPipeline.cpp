@@ -603,3 +603,140 @@ bool UInterchangeGenericMeshPipeline::IsImpactingAnyMeshesRecursive(const UInter
 	}
 	return false;
 }
+
+void UInterchangeGenericMeshPipeline::UpdateAssemblyPartDependencyTable(UInterchangeMeshFactoryNode* MeshFactoryNode, const TMap<int32, TArray<FString>>& NodeUidsPerLodIndex)
+{
+	// Early exit for the common case of no assemblies
+	if (!PipelineMeshesUtilities || !PipelineMeshesUtilities->HasAssemblyMeshDependencies() || !ensure(MeshFactoryNode))
+	{
+		return;
+	}
+
+	for (const TPair<int32, TArray<FString>>& LodIndexAndNodeUids : NodeUidsPerLodIndex)
+	{
+		const TArray<FString>& NodeUids = LodIndexAndNodeUids.Value;
+		for (const FString& NodeUid : NodeUids)
+		{
+			const UInterchangeBaseNode* BaseNode = BaseNodeContainer->GetNode(NodeUid);
+			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
+			{
+				FString MeshDependency;
+				SceneNode->GetCustomAssetInstanceUid(MeshDependency);
+				if (BaseNodeContainer->IsNodeUidValid(MeshDependency))
+				{
+					if (const UInterchangeMeshNode* MeshDependencyNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshDependency)))
+					{
+						if (PipelineMeshesUtilities->IsAssemblyMeshUid(MeshDependencyNode->GetUniqueID()))
+						{
+							AssemblyPartMeshUidToFactoryNodeTable.Add(MeshDependencyNode->GetUniqueID(), MeshFactoryNode);
+						}
+					}
+				}
+			}
+			else if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode))
+			{
+				if (PipelineMeshesUtilities->IsAssemblyMeshUid(MeshNode->GetUniqueID()))
+				{
+					AssemblyPartMeshUidToFactoryNodeTable.Add(MeshNode->GetUniqueID(), MeshFactoryNode);
+				}
+			}
+		}
+	}
+}
+
+void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
+{
+	if (!PipelineMeshesUtilities)
+	{
+		return;
+	}
+
+	// Table to help identify invalid part dependencies. Nested assemblies - parts that themselves have assemblies that
+	// use more parts and so are both a base and part mesh at the same time are not supported right now.
+	TMap<FString, FString> GlobalPartUidToBaseUidTable;
+
+	for (const TPair<FString, UInterchangeMeshFactoryNode*>& MeshUidAndFactoryNode : AssemblyPartMeshUidToFactoryNodeTable)
+	{
+		UInterchangeMeshFactoryNode* CurrentFactoryNode = MeshUidAndFactoryNode.Value;
+		if (!CurrentFactoryNode)
+		{
+			continue;
+		}
+
+		const FString& CurrentMeshUid = MeshUidAndFactoryNode.Key;
+		if (!PipelineMeshesUtilities->IsValidMeshGeometryUid(CurrentMeshUid))
+		{
+			UE_LOG(LogInterchangePipeline, Warning
+				, TEXT("Failed to find mesh geometry '%s' while creating mesh-to-mesh factory node dependencies.")
+				, *CurrentMeshUid
+			);
+			continue;
+		}
+
+		const FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->GetMeshGeometryByUid(CurrentMeshUid);
+		if (!MeshGeometry.MeshNode || MeshGeometry.MeshNode->GetAssemblyPartDependenciesCount() <= 0)
+		{
+			continue;
+		}
+		
+		TArray<FString> AssemblyPartDependencies;
+		MeshGeometry.MeshNode->GetAssemblyPartDependencies(AssemblyPartDependencies);
+
+		// Check that the current mesh hasn't already been used as a part itself
+		if (const FString* BaseUid = GlobalPartUidToBaseUidTable.Find(CurrentMeshUid))
+		{
+			FString Message = FString::Printf(
+				TEXT("Mesh '%s' has already been used as an assembly part by mesh '%s' and therefore must not ")
+				TEXT("specify its own dependencies as well. The (%d) dependencies that will be ignored are : \n")
+				, *CurrentMeshUid
+				, **BaseUid
+				, AssemblyPartDependencies.Num()
+			);
+			for (const FString& AssemblyPartUid : AssemblyPartDependencies)
+			{
+				Message.Append(FString::Printf(TEXT("... %s"), *AssemblyPartUid));
+			}
+
+			UE_LOG(LogInterchangePipeline, Warning, TEXT("%s"), *Message);
+
+			continue;
+		}
+
+		// Assuming we can find the part, set up the required factory node dependency so that 
+		// the part mesh asset is imported and built before the base mesh asset.
+
+		TArray<FString> FactoryDependencies;
+		CurrentFactoryNode->GetFactoryDependencies(FactoryDependencies);
+
+		for (const FString& AssemblyPartUid : AssemblyPartDependencies)
+		{
+			if (AssemblyPartUid == CurrentMeshUid)
+			{
+				continue;
+			}
+
+			if (!AssemblyPartMeshUidToFactoryNodeTable.Contains(AssemblyPartUid))
+			{
+				UE_LOG(LogInterchangePipeline, Warning
+					, TEXT("Failed to create mesh-to-mesh factory node dependency '%s' -> '%s' - target not found.")
+					, *CurrentMeshUid
+					, *AssemblyPartUid
+				);
+				continue;
+			}
+			
+			const UInterchangeMeshFactoryNode* AssemblyPartFactoryNode = AssemblyPartMeshUidToFactoryNodeTable.FindChecked(AssemblyPartUid);
+			if (AssemblyPartFactoryNode)
+			{
+				const FString AssemblyPartFactoryNodeUid = AssemblyPartFactoryNode->GetUniqueID();
+				CurrentFactoryNode->SetAssemblyPartDependencyUid(AssemblyPartUid, AssemblyPartFactoryNodeUid);
+				// Create a factory dependency so the part asset is imported before the mesh asset
+				if (!FactoryDependencies.Contains(AssemblyPartFactoryNodeUid))
+				{
+					CurrentFactoryNode->AddFactoryDependencyUid(AssemblyPartFactoryNodeUid);
+				}
+				GlobalPartUidToBaseUidTable.Add(AssemblyPartUid, CurrentMeshUid);
+			}
+		}
+	}
+}

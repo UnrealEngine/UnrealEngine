@@ -63,6 +63,12 @@ namespace UE
 			return Dependencies_BaseKey;
 		}
 
+		const FAttributeKey& FMeshNodeStaticData::GetAssemblyPartDependenciesKey()
+		{
+			static FAttributeKey Dependencies_BaseKey(TEXT("__AssemblyPartDependencies__"));
+			return Dependencies_BaseKey;
+		}
+
 	}//ns Interchange
 }//ns UE
 
@@ -72,6 +78,7 @@ UInterchangeMeshNode::UInterchangeMeshNode()
 	MorphTargetDependencies.Initialize(Attributes, UE::Interchange::FMeshNodeStaticData::GetMorphTargetDependenciesKey().ToString());
 	SceneInstancesUids.Initialize(Attributes, UE::Interchange::FMeshNodeStaticData::GetSceneInstancesUidsKey().ToString());
 	SlotMaterialDependencies.Initialize(Attributes.ToSharedRef(), UE::Interchange::FMeshNodeStaticData::GetSlotMaterialDependenciesKey().ToString());
+	AssemblyPartDependencies.Initialize(Attributes, UE::Interchange::FMeshNodeStaticData::GetAssemblyPartDependenciesKey().ToString());
 }
 
 #if WITH_EDITOR
@@ -536,6 +543,31 @@ bool UInterchangeMeshNode::SetSlotMaterialDependencyUid(const FString& SlotName,
 bool UInterchangeMeshNode::RemoveSlotMaterialDependencyUid(const FString& SlotName)
 {
 	return SlotMaterialDependencies.RemoveKey(SlotName);
+}
+
+int32 UInterchangeMeshNode::GetAssemblyPartDependenciesCount() const
+{
+	return AssemblyPartDependencies.GetCount();
+}
+
+void UInterchangeMeshNode::GetAssemblyPartDependencies(TArray<FString>& OutDependencies) const
+{
+	AssemblyPartDependencies.GetItems(OutDependencies);
+}
+
+void UInterchangeMeshNode::GetAssemblyPartDependency(const int32 Index, FString& OutDependency) const
+{
+	AssemblyPartDependencies.GetItem(Index, OutDependency);
+}
+
+bool UInterchangeMeshNode::AddAssemblyPartDependencyUid(const FString& DependencyUid)
+{
+	return AssemblyPartDependencies.AddItem(DependencyUid);
+}
+
+bool UInterchangeMeshNode::RemoveAssemblyPartDependencyUid(const FString& DependencyUid)
+{
+	return AssemblyPartDependencies.RemoveItem(DependencyUid);
 }
 
 bool UInterchangeMeshNode::GetCustomCollisionType(EInterchangeMeshCollision& AttributeValue) const

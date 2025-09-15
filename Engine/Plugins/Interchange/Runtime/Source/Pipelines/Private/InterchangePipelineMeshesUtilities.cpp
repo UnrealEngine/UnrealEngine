@@ -322,6 +322,14 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 					FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.FindOrAdd(NodeUid);
 					MeshGeometry.MeshUid = NodeUid;
 					MeshGeometry.MeshNode = MeshNode;
+
+					if (MeshNode->GetAssemblyPartDependenciesCount() > 0)
+					{
+						PipelineMeshesUtilities->AssemblyMeshUids.Add(NodeUid);
+						TArray<FString> AssemblyPartDependencies;
+						MeshNode->GetAssemblyPartDependencies(AssemblyPartDependencies);
+						PipelineMeshesUtilities->AssemblyMeshUids.Append(AssemblyPartDependencies);
+					}
 				}
 			}
 		}
@@ -1060,4 +1068,14 @@ FString UInterchangePipelineMeshesUtilities::GetMeshGeometrySkeletonRootUid(cons
 		SkeletonRootUid = SkeletonRootUidPerMeshUid.FindChecked(MeshGeometry.MeshUid);
 	}
 	return SkeletonRootUid;
+}
+
+bool UInterchangePipelineMeshesUtilities::HasAssemblyMeshDependencies() const
+{
+	return !AssemblyMeshUids.IsEmpty();
+}
+
+bool UInterchangePipelineMeshesUtilities::IsAssemblyMeshUid(const FString& MeshUid) const
+{
+	return AssemblyMeshUids.Contains(MeshUid);
 }
