@@ -107,6 +107,11 @@ namespace UnrealBuildTool.Rules
 				bEnableUsdSdk = false;
 			}
 
+			if (!Target.bCompilePython)
+			{
+				bEnableUsdSdk = false;
+			}
+
 			bool bIsGameOrMonolithic = Target.LinkType == TargetLinkType.Monolithic || Target.Type == TargetType.Client || Target.Type == TargetType.Server || Target.Type == TargetType.Game;
 			if (bEnableUsdSdk &&
 				bIsGameOrMonolithic &&
