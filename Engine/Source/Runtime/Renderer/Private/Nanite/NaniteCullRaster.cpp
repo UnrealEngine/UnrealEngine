@@ -1334,7 +1334,7 @@ class FRasterBinDepthBlock_CS : public FNaniteGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		// We can only depth bucket when using extended cluster sizes
-		return Nanite::FGlobalResources::UseExtendedClusterSize();
+		return FNaniteGlobalShader::ShouldCompilePermutation(Parameters) && Nanite::FGlobalResources::UseExtendedClusterSize();
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
