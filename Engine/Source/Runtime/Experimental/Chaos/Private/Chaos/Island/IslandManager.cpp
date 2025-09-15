@@ -57,7 +57,12 @@ namespace Chaos::CVars
 
 	/** Cvar to enable/disable partial island waking for all islands */
 	bool bChaosSolverPartialIslandWake = true;
-	FAutoConsoleVariableRef CVarChaosSolverPartialIslandWake(TEXT("p.Chaos.Solver.Sleep.PartialIslandWake"), bChaosSolverPartialIslandWake, TEXT("[EXPERIMENTAL] New constraints and particle state changes will only wake particles farther away from the closest kinematic including the ground (partial island sleep only)."));
+	FAutoConsoleVariableRef CVarChaosSolverPartialIslandWake(TEXT("p.Chaos.Solver.Sleep.PartialIslandWake"), bChaosSolverPartialIslandWake, TEXT("[EXPERIMENTAL] New constraints and particle state changes will trigger partial wake events instead of waking up the entire island (partial island sleep only)."));
+	
+	/** Cvar to enable/disable forcing a partial island waking for all islands even if all particles are already awake.
+	This is just a safeguard to force resetting the particle sleep counter when a new wake event occurs. It should generally be set to false. */
+	bool bChaosSolverForcePartialIslandWake = false;
+	FAutoConsoleVariableRef CVarChaosSolverForcePartialIslandWake(TEXT("p.Chaos.Solver.Sleep.ForcePartialIslandWake"), bChaosSolverForcePartialIslandWake, TEXT("[EXPERIMENTAL] Safeguard only: We force partial wake events even if all particles in the island are already awake to guarantee resetting the particle sleep counter (partial island sleep only).[def:0]"));
 
 	/** Cvar to enable/disable waking up the entire island if the state of any particle has changed (partial island sleeping only) */
 	bool bChaosSolverWakeOnParticleStateChanged = false;
@@ -494,6 +499,7 @@ namespace Chaos::Private
 	{
 		Flags.bIsSleepAllowed = true;
 		Flags.bIsPartialSleepAllowed = true;
+		Flags.bHasSleepingNode = false;
 		Flags.bIsSleeping = true;
 	}
 
@@ -1365,6 +1371,7 @@ namespace Chaos::Private
 		Node->Flags.bNeedsResim = bNeedsResim;
 
 		UpdateIslandPartialSleepAllowed(Node->Island, Node->Particle);
+		UpdateIslandHasSleepingNode(Node->Island, Node->Particle);
 
 		// Did we change between dynamic and kinematic?
 		if (bIsDynamic != bWasDynamic)
@@ -1529,6 +1536,7 @@ namespace Chaos::Private
 			const bool bIsSleepAllowed = true;
 			EnqueueIslandCheckSleep(Island, bIsSleepAllowed);
 			UpdateIslandPartialSleepAllowed(Island, Node->Particle);
+			UpdateIslandHasSleepingNode(Island, Node->Particle);
 		}
 	}
 
@@ -1664,6 +1672,15 @@ namespace Chaos::Private
 		for (FPBDIsland* Island : Islands)
 		{
 			Island->Flags.bIsPartialSleepAllowed = true;
+		}
+	}
+
+	void FPBDIslandManager::UpdateIslandHasSleepingNode(FPBDIsland* Island, const FGeometryParticleHandle* Particle)
+	{
+		const FPBDRigidParticleHandle* Rigid = Particle->CastToRigidParticle();
+		if (Island != nullptr && Rigid != nullptr)
+		{
+			Island->Flags.bHasSleepingNode = (!!Island->Flags.bHasSleepingNode) || Rigid->IsSleeping();
 		}
 	}
 
@@ -1928,6 +1945,7 @@ namespace Chaos::Private
 			ParentIsland->Flags.bItemsRemoved = !!ParentIsland->Flags.bItemsRemoved || !!ChildIsland->Flags.bItemsRemoved;
 			ParentIsland->Flags.bIsSleepAllowed = !!ParentIsland->Flags.bIsSleepAllowed && !!ChildIsland->Flags.bIsSleepAllowed;
 			ParentIsland->Flags.bIsPartialSleepAllowed = !!ParentIsland->Flags.bIsPartialSleepAllowed && !!ChildIsland->Flags.bIsPartialSleepAllowed;
+			ParentIsland->Flags.bHasSleepingNode = !!ParentIsland->Flags.bHasSleepingNode || !!ChildIsland->Flags.bHasSleepingNode;
 			ParentIsland->Flags.bIsSleeping = !!ParentIsland->Flags.bIsSleeping && !!ChildIsland->Flags.bIsSleeping;
 			ParentIsland->Flags.bWasSleeping = !!ParentIsland->Flags.bWasSleeping || !!ChildIsland->Flags.bWasSleeping;
 			ParentIsland->Flags.bCheckSleep = !!ParentIsland->Flags.bCheckSleep || !!ChildIsland->Flags.bCheckSleep;
@@ -2023,14 +2041,18 @@ namespace Chaos::Private
 		FPBDIsland* CurrentIsland = Island;
 
 		// Reset partial sleep allowed flag
-		// Will be updated when the island is repopulated (call to EnqueueIslandPartialSleepAllowed) 
+		// Will be updated when the island is repopulated (call to UpdateIslandPartialSleepAllowed) 
 		CurrentIsland->Flags.bIsPartialSleepAllowed = true;
+
+		// Reset has sleeping node flag
+		// Will be updated when the island is repopulated (call to UpdateIslandHasSleepingNodes) 
+		CurrentIsland->Flags.bHasSleepingNode = false;
 
 		// Visit all nodes and put connected nodes into an island
 		TArray<FPBDIslandParticle*> NodeQueue;
 		NodeQueue.Reserve(Island->Nodes.Num());
 
-		// We need to remember this value bacause it gets overwriten when
+		// We need to remember this value because it gets overwritten when
 		// rebuilding the islands below (see AddNodeToIsland)
 		const bool bCheckSleep = Island->Flags.bCheckSleep;
 
@@ -2048,6 +2070,7 @@ namespace Chaos::Private
 				// Add the root node to the island and visit all connected nodes
 				AddNodeToIsland(RootNode, CurrentIsland);
 				UpdateIslandPartialSleepAllowed(CurrentIsland, RootNode->Particle);
+				UpdateIslandHasSleepingNode(CurrentIsland, RootNode->Particle);
 				NodeQueue.Add(RootNode);
 				RootNode->VisitEpoch = VisitEpoch;
 
@@ -2071,6 +2094,7 @@ namespace Chaos::Private
 							{
 								AddNodeToIsland(EdgeOtherNode, CurrentIsland);
 								UpdateIslandPartialSleepAllowed(CurrentIsland, EdgeOtherNode->Particle);
+								UpdateIslandHasSleepingNode(CurrentIsland, EdgeOtherNode->Particle);
 								NodeQueue.Add(EdgeOtherNode);
 								EdgeOtherNode->VisitEpoch = VisitEpoch;
 							}
@@ -2261,7 +2285,8 @@ namespace Chaos::Private
 			// @todo(chaos) : (island sleeping only) we should only need to do this when the state changes... ?
 			if (!Island->Flags.bIsSleeping || (Island->Flags.bIsSleeping != Island->Flags.bWasSleeping) || !!Island->Flags.bCheckSleep)
 			{
-				if (CVars::bChaosSolverPartialIslandSleep && !!Island->Flags.bIsSleepAllowed && !!Island->Flags.bIsPartialSleepAllowed)
+				if (CVars::bChaosSolverPartialIslandSleep && !!Island->Flags.bIsSleepAllowed && !!Island->Flags.bIsPartialSleepAllowed && 
+					(CVars::bChaosSolverForcePartialIslandWake || !!Island->Flags.bHasSleepingNode))
 				{
 					if (!Island->Flags.bIsSleeping)
 					{
@@ -2377,6 +2402,8 @@ namespace Chaos::Private
 					Island->SleepCounter = 0;
 				}
 
+				// @todo(Chaos): Island->Flags.bHasSleepingNode is always false here since it's reset in ProcessSleep and will be repopulated in CreateConstraintGraph.
+				// Since this code is rarely executed, we tolerate this and just do partial wakes even though it's not necessary (i.e. flag is not used here).
 				if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverPartialWakePreIntegration && !!Island->Flags.bIsSleepAllowed && !!Island->Flags.bIsPartialSleepAllowed)
 				{
 					if (!Island->Flags.bIsSleeping)
@@ -2447,6 +2474,8 @@ namespace Chaos::Private
 
 			// This gets set to false again next tick if there are moving kinematics in the island
 			Island->Flags.bIsSleepAllowed = true;
+
+			Island->Flags.bHasSleepingNode = false; // not valid anymore, repopulated in CreateConstraintGraph
 		}
 	}
 
