@@ -3143,14 +3143,37 @@ void FMaterialEditor::UpdateMaterialinfoList_Old()
 		GetFeatureLevelName(FeatureLevel,FeatureLevelName);
 		for(int32 ErrorIndex = 0; ErrorIndex < CompileErrors.Num(); ErrorIndex++)
 		{
-			FString ErrorString = FString::Printf(TEXT("[%s] %s"), *FeatureLevelName, *CompileErrors[ErrorIndex]);
+			const FString ErrorString = FString::Printf(TEXT("[%s] %s"), *FeatureLevelName, *CompileErrors[ErrorIndex]);
 			TempMaterialInfoList.Add(MakeShareable(new FMaterialInfo(ErrorString, FLinearColor::Red)));
 			TSharedRef<FTokenizedMessage> Line = FTokenizedMessage::Create( EMessageSeverity::Error );
+			bool bHyperlinkAdded = false;
+
 			if(FailingExpression.Num() && ensure(FailingExpression.Num() == CompileErrors.Num()) && FailingExpression[ErrorIndex])
 			{
 				Line->SetMessageLink(FUObjectToken::Create(FailingExpression[ErrorIndex]));
+
+				const FString& CompilerError = CompileErrors[ErrorIndex];
+				int32 NodeNameEndPos = INDEX_NONE;
+
+				// If we have a failing expression, first matching parantheses will be for its name
+				if (CompilerError.FindChar(L')', NodeNameEndPos))
+				{
+					bHyperlinkAdded = true;
+					Line->AddToken(FTextToken::Create(FText::FromString(FeatureLevelName)));
+
+					const FString NodeName = CompilerError.Left(NodeNameEndPos + 1);
+					const FString ErrorBody = CompilerError.RightChop(NodeNameEndPos + 2);
+
+					Line->AddToken(FUObjectToken::Create(FailingExpression[ErrorIndex], FText::FromString(NodeName)));
+					Line->AddToken(FTextToken::Create(FText::FromString(ErrorBody)));
+				}
 			}
-			Line->AddToken( FTextToken::Create( FText::FromString( ErrorString ) ) );
+
+			if (!bHyperlinkAdded)
+			{
+				Line->AddToken(FTextToken::Create(FText::FromString(ErrorString)));
+			}
+
 			Messages.Add(Line);
 			bForceDisplay = true;
 		}
