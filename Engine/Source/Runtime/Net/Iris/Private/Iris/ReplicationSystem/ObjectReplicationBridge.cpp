@@ -510,9 +510,9 @@ void UObjectReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicat
 
 		// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
 		// We keep tracking them internally
-		DetachSubObjectInstancesFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags);
+		DetachSubObjectInstancesFromRemote(InternalReplicationIndex, DestroyReason, DestroyFlags);
 
-		CallDetachInstanceFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags, NetFactoryId);
+		DetachInstanceFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags, NetFactoryId);
 	}
 	else
 	{
@@ -936,17 +936,15 @@ void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInt
 		return;
 	}
 
-	//$IRIS TODO: Most of those operate on the InternalIndex. We should simply pass the Index instead of the Handle to them to reduce map lookups.
-
 	// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
 	// We keep tracking them internally
-	DetachSubObjectInstancesFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags);
+	DetachSubObjectInstancesFromRemote(InternalObjectIndex, DestroyReason, DestroyFlags);
 		
 	// Allow derived bridges to cleanup any instance info they have stored
-	CallDetachInstanceFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
+	DetachInstanceFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
 
 	// Detach instance protocol
-	InternalDetachInstanceFromNetRefHandle(DestroyedObjectHandle);
+	InternalDetachInstanceFromNetRefHandle(InternalObjectIndex);
 	
 	// Destroy the NetRefHandle
 	InternalDestroyNetObject(DestroyedObjectHandle);
@@ -1204,8 +1202,43 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 	}
 	
 	UnregisterInstance(Handle);	
+}
 
-	// $IRIS TODO: Cleanup any pending creation data if we have not yet instantiated the instance.
+void UObjectReplicationBridge::DetachSubObjectInstancesFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
+{
+	using namespace UE::Net::Private;
+
+	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	{
+		return;
+	}
+
+	for (const FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetChildSubObjects(InternalObjectIndex))
+	{
+		FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
+		const FNetRefHandle SubObjectHandle = SubObjectData.RefHandle;
+		SubObjectData.bTearOff = (DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff);
+		SubObjectData.bPendingEndReplication = 1U;
+
+		EReplicationBridgeDestroyInstanceFlags SubObjectDestroyFlags = DestroyFlags;
+		// The subobject is allowed to be destroyed if both the owner and the subobject allows it.
+		if (!SubObjectData.bAllowDestroyInstanceFromRemote)
+		{
+			EnumRemoveFlags(SubObjectDestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
+		}
+
+		if (DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy && SubObjectData.bAllowDestroyInstanceFromRemote)
+		{
+			// When ending replication of static objects without destroying them, we should always destroy instances spawned from replication
+			// as they will be recreated when the static object is scoped again.
+			EnumAddFlags(SubObjectDestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
+			DetachInstanceFromRemote(SubObjectHandle, EReplicationBridgeDestroyInstanceReason::Destroy, SubObjectDestroyFlags, SubObjectData.NetFactoryId);
+		}
+		else
+		{
+			DetachInstanceFromRemote(SubObjectHandle, DestroyReason, SubObjectDestroyFlags, SubObjectData.NetFactoryId);
+		}
+	}
 }
 
 void UObjectReplicationBridge::DetachInstance(FNetRefHandle RefHandle)
