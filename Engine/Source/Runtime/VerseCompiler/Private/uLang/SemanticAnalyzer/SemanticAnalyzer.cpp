@@ -1670,7 +1670,7 @@ public:
                 {
                     OverriddenFunctionCandidates.Add(OverriddenFunctionCandidate);
                 }
-                else if (!SemanticTypeUtils::AreDomainsDistinct(&OverriddenFunctionCandidateType->GetParamsType(), &FunctionType->GetParamsType()))
+                else if (!SemanticTypeUtils::AreDomainsDistinct(&OverriddenFunctionCandidateType->GetParamsType(), &FunctionType->GetParamsType(), _Context._Package->_UploadedAtFNVersion))
                 {
                     IndistinctDomainFunctions.Add(OverriddenFunctionCandidate);
                 }
@@ -4069,7 +4069,7 @@ private:
 
             // Allow two definitions that are valid overloads.
             const CFunctionType* FunctionOfType2 = DefinitionAsFunctionOfType(*ExistingResolvedDefn._Definition);
-            if (ParamType && FunctionOfType2 && SemanticTypeUtils::AreDomainsDistinct(ParamType, &FunctionOfType2->GetParamsType()))
+            if (ParamType && FunctionOfType2 && SemanticTypeUtils::AreDomainsDistinct(ParamType, &FunctionOfType2->GetParamsType(), _Context._Package->_UploadedAtFNVersion))
             {
                 continue;
             }

@@ -441,6 +441,8 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _purchasableClassDefinition{ *this, "/Verse.org/PurchaseAPI/purchasable" };
 
+    TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
+
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
     CFunction* _ComparableNotEqualOp{nullptr};
