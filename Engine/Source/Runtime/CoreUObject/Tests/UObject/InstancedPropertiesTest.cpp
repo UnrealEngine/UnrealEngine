@@ -458,7 +458,7 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 #endif
 	}
 
-	SECTION("Optional instanced object property - unset semantics (TObjectPtr)")
+	SECTION("Optional instanced object property - unset semantics")
 	{
 		const FName OptionalNullableInstancedObjectPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, OptionalNullableInnerObjectUnset);
 		const FOptionalProperty* OptionalNullableInstancedObjectProperty = CastField<FOptionalProperty>(USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(OptionalNullableInstancedObjectPropertyName));
@@ -472,22 +472,6 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 		CHECK_FALSE(ValueProperty->HasIntrusiveUnsetOptionalState());
 		CHECK_FALSE(ValueProperty->HasAnyPropertyFlags(CPF_NonNullable));
 		CHECK(ValueProperty->HasAnyPropertyFlags(CPF_TObjectPtrWrapper));
-	}
-
-	SECTION("Optional instanced object property - unset semantics (TNonNullPtr)")
-	{
-		const FName OptionalNonNullableInstancedObjectPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, OptionalNonNullableInnerObjectUnset);
-		const FOptionalProperty* OptionalNonNullableInstancedObjectProperty = CastField<FOptionalProperty>(USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(OptionalNonNullableInstancedObjectPropertyName));
-
-		REQUIRE(OptionalNonNullableInstancedObjectProperty != nullptr);
-
-		const FProperty* ValueProperty = OptionalNonNullableInstancedObjectProperty->GetValueProperty();
-		REQUIRE(ValueProperty != nullptr);
-
-		CHECK(ValueProperty->IsA<FObjectProperty>());
-		CHECK(ValueProperty->HasIntrusiveUnsetOptionalState());
-		CHECK(ValueProperty->HasAnyPropertyFlags(CPF_NonNullable));
-		CHECK_FALSE(ValueProperty->HasAnyPropertyFlags(CPF_TObjectPtrWrapper));
 	}
 }
 

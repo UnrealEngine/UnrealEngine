@@ -171,9 +171,6 @@ public:
 	TOptional<TObjectPtr<USubobjectInstancingTestObject>> OptionalNullableInnerObjectUnset;
 
 	UPROPERTY(Instanced)
-	TOptional<TNonNullPtr<USubobjectInstancingTestObject>> OptionalNonNullableInnerObjectUnset;
-
-	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestDirectlyNestedObject> InnerObjectWithDirectlyNestedObject;
 
 	UPROPERTY(Instanced)
