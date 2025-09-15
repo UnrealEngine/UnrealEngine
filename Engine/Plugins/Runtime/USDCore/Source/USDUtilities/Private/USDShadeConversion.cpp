@@ -616,6 +616,21 @@ namespace UE::UsdShadeConversion::Private
 				}
 				else
 				{
+					// Prefer to retrieve the original filepath string as this TexturePath will likely just
+					// be the empty string if we failed to resolve
+					FString RawFilePath = TexturePath;
+					if (FileInput)
+					{
+						pxr::SdfAssetPath AssetPath;
+						FileInput.Get<pxr::SdfAssetPath>(&AssetPath);
+						RawFilePath = UsdToUnreal::ConvertString(AssetPath.GetAssetPath());
+					}
+
+					USD_LOG_WARNING(
+						TEXT("Failed to find the file '%s', used by shader prim '%s'."),
+						*RawFilePath,
+						*UsdToUnreal::ConvertPath(InputOrOutput.GetPrim().GetPrimPath())
+					);
 					return false;
 				}
 

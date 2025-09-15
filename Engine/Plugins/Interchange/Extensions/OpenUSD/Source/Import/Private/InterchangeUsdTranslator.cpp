@@ -2405,6 +2405,27 @@ namespace UE::InterchangeUsdTranslator::Private
 				LightNode->SetCustomCubemapDependency(TextureCubeNodeUid);
 				LightNode->SetCustomSourceType(EInterchangeSkyLightSourceType::SpecifiedCubemap);
 			}
+
+			// If this file doesn't exist then retrieving the payload will fail, but we emit the warning from here as
+			// we can provide a better error message than the the payload retrieval function
+			if (!FPaths::FileExists(ResolvedDomeTexturePath))
+			{
+				// Prefer to retrieve the original filepath string as this ResolvedDomeTexturePath will likely just
+				// be the empty string if we failed to resolve
+				FString RawFilePath = ResolvedDomeTexturePath;
+				if (FileAttribute)
+				{
+					FileAttribute.Get(RawFilePath);
+				}
+
+				UE_LOG(
+					LogUsd,
+					Warning,
+					TEXT("Failed to find the file '%s' specified by DomeLight prim '%s'"),
+					*RawFilePath,
+					*Prim.GetPrimPath().GetString()
+				);
+			}
 		}
 
 		return NodeUid;
