@@ -784,6 +784,13 @@ void AActor::RerunConstructionScripts()
 			GEditor->NotifyToolsOfObjectReplacement(OldToNewComponentMapping);
 		}
 
+		// NotifyToolsOfObjectReplacement works only with UEditorEngine
+		// OnComponentsReplaced delegate broadcasts in standalone editor as well
+		if (OldToNewComponentMapping.Num() > 0)
+		{
+			OnComponentsReplaced.Broadcast(OldToNewComponentMapping);
+		}
+
 		if (bErrorFree)
 		{
 			CurrentTransactionAnnotation = nullptr;

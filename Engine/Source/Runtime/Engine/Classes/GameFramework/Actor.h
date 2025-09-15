@@ -185,6 +185,9 @@ DECLARE_DELEGATE_SixParams(FMakeNoiseDelegate, AActor*, float /*Loudness*/, clas
 
 #if WITH_EDITOR
 DECLARE_EVENT_TwoParams(AActor, FActorOnPackagingModeChanged, AActor*, bool /* bExternal */);
+
+using FReplacementComponentMap = TMap<UObject*, UObject*>;
+DECLARE_MULTICAST_DELEGATE_OneParam(FActorOnComponentsReplaced, const FReplacementComponentMap&);
 #endif
 
 #if !UE_BUILD_SHIPPING
@@ -4344,6 +4347,10 @@ public:
 
 	/** Returns the instance components array */
 	ENGINE_API const TArray<UActorComponent*>& GetInstanceComponents() const;
+
+#if WITH_EDITOR
+	FActorOnComponentsReplaced OnComponentsReplaced;
+#endif
 
 	//~=============================================================================
 	// Navigation/AI related functions
