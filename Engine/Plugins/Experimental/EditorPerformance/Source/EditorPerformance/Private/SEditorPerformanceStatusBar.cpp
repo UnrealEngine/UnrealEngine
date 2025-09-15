@@ -38,7 +38,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -52,118 +52,43 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "EditorPerformance"
 
 
-TSharedRef<FUICommandList> FEditorPerformanceStatusBarMenuCommands::ActionList(new FUICommandList());
-
-FEditorPerformanceStatusBarMenuCommands::FEditorPerformanceStatusBarMenuCommands()
-	: TCommands<FEditorPerformanceStatusBarMenuCommands>
-	(
-		"EditorPerformanceSettings",
-		LOCTEXT("Editor Performance", "Editor Performance"),
-		"LevelEditor",
-		FAppStyle::GetAppStyleSetName()
-		)
-{}
-
-void FEditorPerformanceStatusBarMenuCommands::RegisterCommands()
-{
-	UI_COMMAND(ChangeSettings, "Change Performance Settings", "Opens the Editor Performance Settings.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(ViewPerformanceReport, "View Performance Report", "Opens the Editor Performance Report panel.", EUserInterfaceActionType::Button, FInputChord());
-
-	ActionList->MapAction(
-		ChangeSettings,
-		FExecuteAction::CreateStatic(&FEditorPerformanceStatusBarMenuCommands::ChangeSettings_Clicked)
-	);
-
-	ActionList->MapAction(
-		ViewPerformanceReport,
-		FExecuteAction::CreateStatic(&FEditorPerformanceStatusBarMenuCommands::ViewPerformanceReport_Clicked)
-	);
-} 
-
-void FEditorPerformanceStatusBarMenuCommands::ChangeSettings_Clicked()
-{
-	FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer("Editor", "General", "EditorPerformanceSettings");
-}
-
-void FEditorPerformanceStatusBarMenuCommands::ViewPerformanceReport_Clicked()
+FReply SEditorPerformanceStatusBarWidget::ViewPerformanceReport_Clicked()
 {
 	FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance").ShowPerformanceReportTab();
-}
 
-TSharedRef<SWidget> SEditorPerformanceStatusBarWidget::CreateStatusBarMenu()
-{
-	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu("StatusBar.ToolBar.EditorPerformance", NAME_None, EMultiBoxType::Menu, false);
-
-	{
-		FToolMenuSection& Section = Menu->AddSection("PerformanceSettingsSection", LOCTEXT("PerformanceSettingsSection", "Settings"));
-
-		Section.AddMenuEntry(
-			FEditorPerformanceStatusBarMenuCommands::Get().ChangeSettings,
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorPerformance.Settings")
-		);
-	}
-
-	{
-		FToolMenuSection& Section = Menu->AddSection("PerformanceReportSection", LOCTEXT("PerformanceReportSection", "Panels"));
-
-		Section.AddMenuEntry(
-			FEditorPerformanceStatusBarMenuCommands::Get().ViewPerformanceReport,
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorPerformance.Report.Panel")
-		);
-	}
-
-	return UToolMenus::Get()->GenerateWidget("StatusBar.ToolBar.EditorPerformance", FToolMenuContext(FEditorPerformanceStatusBarMenuCommands::ActionList));
+	return FReply::Handled();
 }
 
 void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 {
 	this->ChildSlot
 		[
-			SNew(SComboButton)
-			.ContentPadding(FMargin(6.0f, 0.0f))
-			.MenuPlacement(MenuPlacement_AboveAnchor)
-			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
-			.ButtonContent()
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+			.Content()
 			[
-
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(0, 0, 3, 0)
+				.Padding(0.f)
 				[
 					SNew(SOverlay)
 					+ SOverlay::Slot()
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Top)
-				[
-					SNew(SImage)
-					.ColorAndOpacity_Lambda([this] { return GetStatusIconColor(); })
-					.Image_Lambda([this] { return GetStatusIcon(); })
-					.ToolTipText_Lambda([this] { return GetStatusToolTipText(); })
+					[
+						SNew(SImage)
+						.ColorAndOpacity_Lambda([this] { return GetStatusIconColor(); })
+						.Image_Lambda([this] { return GetStatusIcon(); })
+						.ToolTipText_Lambda([this] { return GetStatusToolTipText(); })
+					]
 				]
 			]
-
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0, 0, 10, 0)
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this] { return GetTitleText(); })
-					.ToolTipText_Lambda([this] { return GetStatusToolTipText(); })
-				]
-	]
-	.OnGetMenuContent(FOnGetContent::CreateRaw(this, &SEditorPerformanceStatusBarWidget::CreateStatusBarMenu))
+			.OnClicked(FOnClicked::CreateStatic(&SEditorPerformanceStatusBarWidget::ViewPerformanceReport_Clicked))
 		];
 
 	RegisterActiveTimer(5.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SEditorPerformanceStatusBarWidget::UpdateState));
-
-
 }
 
 EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InCurrentTime, float InDeltaTime)
@@ -314,19 +239,7 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusIcon() const
 
 const FSlateColor SEditorPerformanceStatusBarWidget::GetStatusIconColor() const
 {
-	switch (EditorPerformanceState)
-	{
-		default:
-		case EEditorPerformanceState::Good:
-		{
-			return FLinearColor::White; 
-		}
-
-		case EEditorPerformanceState::Warnings:
-		{
-			return FLinearColor::White;
-		}
-	}
+	return FSlateColor::UseForeground();
 }
 
 FText SEditorPerformanceStatusBarWidget::GetStatusToolTipText() const

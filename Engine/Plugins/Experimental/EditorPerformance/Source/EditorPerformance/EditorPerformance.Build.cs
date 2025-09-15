@@ -28,7 +28,8 @@ public class EditorPerformance : ModuleRules
 				"ToolWidgets",
 				"DerivedDataCache",
 				"Virtualization",
-				"StudioTelemetry"
+				"StudioTelemetry",
+				"StallLogSubsystem"
 			});
 
 		PrivateIncludePathModuleNames.AddRange
