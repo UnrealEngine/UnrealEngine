@@ -59,7 +59,7 @@ public:
 public:
 
 	/** Selected type of pipeline to run the assembly */
-	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly", InvalidEnumValues = "UEFN")) // Disable UEFN exports for the Preview releases since assets will not be compatible with the current UEFN engine
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 
 	static inline const FName AnimationSystemNameAnimBP = TEXT("AnimBP");
