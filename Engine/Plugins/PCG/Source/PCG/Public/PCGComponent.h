@@ -100,6 +100,7 @@ public:
 	virtual int32 GetSeed() const override;
 	virtual FString GetDebugName() const override;
 	virtual FTransform GetTransform() const override;
+	virtual FTransform GetOriginalTransform() const override;
 	virtual UWorld* GetWorld() const override;
 	virtual bool HasAuthority() const override;
 	virtual FBox GetBounds() const override;
