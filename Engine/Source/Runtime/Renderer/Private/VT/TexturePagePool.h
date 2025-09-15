@@ -149,11 +149,10 @@ private:
 	{
 		uint32 vAddress : 24;
 		uint32 vLogSize : 4;
-		uint32 SpaceID : 4;
+		uint32 MaxLevel : 4;
 
 		uint32 NextIndex : 24;
-		uint32 MaxLevel : 4;
-		uint32 Pad : 4;
+		uint32 SpaceID : 8;
 
 		uint32 PrevIndex : 24;
 		uint32 PageTableLayerIndex : 8;
