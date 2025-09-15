@@ -87,9 +87,6 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 	SCOPED_NAMED_EVENT(FAudioProxyMutatorSearchObject_SearchVolumes, FColor::Blue);
 
 	OutResult.Reset();
-	FAudioProxyMutatorPriorities MutatorPriorities;
-	MutatorPriorities.PayloadType = PayloadType;
-	MutatorPriorities.bFilterPayload = bFilterPayload;
 
 	for (const UAudioGameplayVolumeProxy* ProxyVolume : ProxyVolumes)
 	{
@@ -110,8 +107,7 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 
 		if (bCollectMutators)
 		{
-			// We only need to calculate priorities for mutators if we're collecting them.
-			ProxyVolume->FindMutatorPriority(MutatorPriorities);
+			ProxyVolume->CollectMutators(OutResult.MatchingMutators);
 		}
 		OutResult.VolumeSet.Add(ProxyVolume->GetVolumeID());
 	}
@@ -122,19 +118,46 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 		AudioDeviceHandle->GetDefaultAudioSettings(WorldID, OutResult.ReverbSettings, OutResult.InteriorSettings);
 	}
 
+	// Sort our mutators and apply interior settings
 	if (bCollectMutators)
 	{
-		for (const UAudioGameplayVolumeProxy* ProxyVolume : ProxyVolumes)
+		auto SortPredicate = [](TSharedPtr<FProxyVolumeMutator>& A, TSharedPtr<FProxyVolumeMutator>& B)
 		{
-			if (!ProxyVolume)
+			check(A.IsValid() && B.IsValid());
+
+			if (A->MutatorName.IsEqual(B->MutatorName))
+			{
+				return A->Priority > B->Priority;
+			}
+
+			return A->MutatorName.FastLess(B->MutatorName);
+		};
+
+		// Remove invalid mutators and sort
+		OutResult.MatchingMutators.RemoveAllSwap([](TSharedPtr<FProxyVolumeMutator>& ProxyMutator) { return !ProxyMutator.IsValid(); });
+		Algo::Sort(OutResult.MatchingMutators, SortPredicate);
+
+		FName MutatorGroup;
+		int32 CurrentPriority = INDEX_NONE;
+
+		// Apply mutators to our interior settings.
+		// Mutators are sorted by type (name) and descending priority, so we can quickly apply the highest priority mutators.
+		for (TSharedPtr<FProxyVolumeMutator>& Mutator : OutResult.MatchingMutators)
+		{
+			// If we encounter a new name, it's a new type - with the highest priority for that group
+			if (!Mutator->MutatorName.IsEqual(MutatorGroup))
+			{
+				MutatorGroup = Mutator->MutatorName;
+				CurrentPriority = Mutator->Priority;
+			}
+
+			// Lower priority mutators are ignored, we need to advance to the next named group
+			if (Mutator->Priority < CurrentPriority)
 			{
 				continue;
 			}
 
-			if (OutResult.VolumeSet.Contains(ProxyVolume->GetVolumeID()))
-			{
-				ProxyVolume->GatherMutators(MutatorPriorities, OutResult);
-			}
+			Mutator->Apply(OutResult.InteriorSettings);
 		}
 	}
 }
@@ -284,13 +307,32 @@ void UAudioGameplayVolumeSubsystem::ApplyInteriorSettings(const FActiveSound& Ac
 	FAudioProxyActiveSoundParams Params(*ActiveSoundInfo, Listener);
 	Params.bAllowSpatialization = ActiveSound.bAllowSpatialization;
 
-	for (const TSharedPtr<FProxyVolumeMutator>& SoundMutator : ActiveSoundInfo->CurrentMutators)
+	// Apply mutators to our active sound params
+	// Mutators are sorted by type (name) and descending priority, so we can quickly apply the highest priority mutators.
+	FName MutatorGroup;
+	int32 CurrentPriority = INDEX_NONE;
+	for (const TSharedPtr<FProxyVolumeMutator>& Mutator : ActiveSoundInfo->CurrentMutators)
 	{
-		if (SoundMutator.IsValid())
+		if (!Mutator.IsValid())
 		{
-			Params.bListenerInVolume = IsAnyListenerInVolume(WorldID, SoundMutator->VolumeID);
-			SoundMutator->Apply(Params);
+			continue;
 		}
+
+		// If we encounter a new name, it's a new type - with the highest priority for that group
+		if (!Mutator->MutatorName.IsEqual(MutatorGroup))
+		{
+			MutatorGroup = Mutator->MutatorName;
+			CurrentPriority = Mutator->Priority;
+		}
+
+		// Lower priority mutators are ignored, we need to advance to the next named group
+		if (Mutator->Priority < CurrentPriority)
+		{
+			continue;
+		}
+
+		Params.bListenerInVolume = IsAnyListenerInVolume(WorldID, Mutator->VolumeID);
+		Mutator->Apply(Params);
 	}
 
 	// Update interior values

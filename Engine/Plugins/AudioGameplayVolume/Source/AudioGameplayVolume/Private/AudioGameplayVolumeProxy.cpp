@@ -104,37 +104,12 @@ void UAudioGameplayVolumeProxy::InitFromComponent(const UAudioGameplayVolumeComp
 	Audio::Analytics::RecordEvent_Usage(TEXT("AudioGameplayVolume.InitializedFromComponent"));
 }
 
-void UAudioGameplayVolumeProxy::FindMutatorPriority(FAudioProxyMutatorPriorities& Priorities) const
+void UAudioGameplayVolumeProxy::CollectMutators(ProxyMutatorList& OutMutators) const
 {
 	check(IsInAudioThread());
-	for (const TSharedPtr<FProxyVolumeMutator>& ProxyVolumeMutator : ProxyVolumeMutators)
-	{
-		if (!ProxyVolumeMutator.IsValid())
-		{
-			continue;
-		}
-
-		ProxyVolumeMutator->UpdatePriority(Priorities);
-	}
+	OutMutators.Append(ProxyVolumeMutators);
 }
 
-void UAudioGameplayVolumeProxy::GatherMutators(const FAudioProxyMutatorPriorities& Priorities, FAudioProxyMutatorSearchResult& OutResult) const
-{
-	check(IsInAudioThread());
-	for (const TSharedPtr<FProxyVolumeMutator>& ProxyVolumeMutator : ProxyVolumeMutators)
-	{
-		if (!ProxyVolumeMutator.IsValid())
-		{
-			continue;
-		}
-
-		if (ProxyVolumeMutator->CheckPriority(Priorities))
-		{
-			ProxyVolumeMutator->Apply(OutResult.InteriorSettings);
-			OutResult.MatchingMutators.Add(ProxyVolumeMutator);
-		}
-	}
-}
 
 void UAudioGameplayVolumeProxy::AddPayloadType(PayloadFlags InType)
 {

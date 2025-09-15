@@ -14,8 +14,6 @@ class FSceneView;
 class UActorComponent;
 class UAudioGameplayVolumeComponent;
 class UPrimitiveComponent;
-struct FAudioProxyMutatorPriorities;
-struct FAudioProxyMutatorSearchResult;
 struct FBodyInstance;
 
 /**
@@ -40,8 +38,7 @@ public:
 	UE_API virtual bool ContainsPosition(const FVector& Position) const;
 	UE_API virtual void InitFromComponent(const UAudioGameplayVolumeComponent* Component);
 
-	UE_API void FindMutatorPriority(FAudioProxyMutatorPriorities& Priorities) const;
-	UE_API void GatherMutators(const FAudioProxyMutatorPriorities& Priorities, FAudioProxyMutatorSearchResult& OutResult) const;
+	UE_API void CollectMutators(ProxyMutatorList& OutMutators) const;
 
 	UE_API void AddPayloadType(PayloadFlags InType);
 	UE_API bool HasPayloadType(PayloadFlags InType) const;
