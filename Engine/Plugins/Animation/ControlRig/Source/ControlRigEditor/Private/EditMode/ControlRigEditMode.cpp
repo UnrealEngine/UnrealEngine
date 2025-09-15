@@ -4501,6 +4501,15 @@ void FControlRigEditMode::RecreateControlShapeActors()
 
 void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 {
+	if (URigVMHost::IsGarbageOrDestroyed(WorldPtr))
+	{
+		return;
+	}
+	if (URigVMHost::IsGarbageOrDestroyed(WorldPtr->GetCurrentLevel()))
+	{
+		return;
+	}
+	
 	using namespace ControlRigEditMode::Shapes;
 	
 	if(bShowControlsAsOverlay)
