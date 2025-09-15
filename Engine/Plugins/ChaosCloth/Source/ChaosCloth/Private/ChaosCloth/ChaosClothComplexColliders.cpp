@@ -150,7 +150,7 @@ namespace Chaos {
 				SubBoneTransforms.Emplace(TRigidTransform<FReal, 3>(CollisionSubBones.X[SubBoneIndex], CollisionSubBones.R[SubBoneIndex]) * RootTransformInv);
 			}
 			SkinnedLevelSet.DeformPoints(SubBoneTransforms);
-			SkinnedLevelSet.UpdateSpatialHierarchy();
+			SkinnedLevelSet.UpdateSpatialHierarchy(MinLODSize);
 		}
 
 		// Update MLLevelSets
@@ -186,7 +186,7 @@ namespace Chaos {
 					InterpolatedPositions[VtxIndex] = Frame.TransformPositionNoScale(Alpha * Data.SkinnedPositions.Positions[VtxIndex] + OneMinusAlpha * Data.SkinnedPositions.OldPositions[VtxIndex]);
 				}
 				SkinnedTriangleMesh.UpdateLocalBoundingBox();
-				SkinnedTriangleMesh.UpdateSpatialHierarchy();
+				SkinnedTriangleMesh.UpdateSpatialHierarchy(MinLODSize);
 			}
 		}
 	}

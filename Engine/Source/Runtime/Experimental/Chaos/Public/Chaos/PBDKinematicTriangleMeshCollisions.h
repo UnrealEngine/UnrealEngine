@@ -257,6 +257,16 @@ namespace Chaos::Softs
 			return bEnableSkinnedTriangleMeshCollisions;
 		}
 
+		FSolverReal GetCollisionThickness() const
+		{
+			return CollisionThickness;
+		}
+
+		FSolverReal GetMaxClothCollisionThickness() const
+		{
+			return FMath::Max(ClothCollisionThickness.GetLow(), ClothCollisionThickness.GetHigh());
+		}
+
 	private:
 		int32 NumParticles;
 		FPBDFlatWeightMap ClothCollisionThickness;
