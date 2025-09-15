@@ -110,6 +110,12 @@ namespace UE::Learning
 			const TLearningArrayView<1, const int32> RangeOffsets,
 			const TLearningArrayView<1, const int32> RangeLengths)>;
 
+		/** In-place op function. Takes a single frame attribute and modifies it in-place. */
+		using InplaceOpFunction = TFunctionRef<void(
+			FFrameAttribute& InOut,
+			const TLearningArrayView<1, const int32> RangeOffsets,
+			const TLearningArrayView<1, const int32> RangeLengths)>;
+
 		/** Binary op function. Takes a two frame attributes as input and produces as output a single frame attribute. */
 		using BinaryOpFunction = TFunctionRef<void(
 			FFrameAttribute& Out,
@@ -131,11 +137,13 @@ namespace UE::Learning
 			const TArrayView<const TLearningArrayView<1, const int32>> InRangeOffsets,
 			const TLearningArrayView<1, const int32> RangeLengths)>;
 
+
 		/** Computes the intersection of a frame attribute and frame range set */
 		UE_API void Intersection(FFrameAttribute& OutFrameAttribute, const FFrameAttribute& FrameAttribute, const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the frame range set where the given channel is non-zero in the frame attribute. */
 		UE_API void NonZeroFrameRangeSet(FFrameRangeSet& OutFrameRangeSet, const FFrameAttribute& FrameAttribute, const int32 ChannelIdx);
+
 
 		/** Computes a reduction on a frame attribute */
 		UE_API void ReduceOp(
@@ -156,6 +164,11 @@ namespace UE::Learning
 			const FFrameAttribute& In,
 			const UnaryOpFunction Op);
 
+		/** Modifies a frame attribute in-place using the given op */
+		UE_API void InplaceOp(
+			FFrameAttribute& InOut,
+			const InplaceOpFunction Op);
+
 		/** Creates a frame attribute from two others and the given op. Performs an intersection of the Lhs and Rhs if they do not match. */
 		UE_API void BinaryOp(
 			FFrameAttribute& Out,
@@ -171,6 +184,7 @@ namespace UE::Learning
 			const TArrayView<const ConstFrameAttributePtr> Inputs,
 			const NaryOpFunction Op);
 
+
 		/** Find the channel and frame with the smallest value */
 		UE_API bool FindMinimum(
 			int32& OutChannelIdx,
@@ -185,6 +199,7 @@ namespace UE::Learning
 			float& OutMaximumValue, 
 			const FFrameAttribute& In);
 
+
 		/** Create a frame attribute made up of zeros */
 		UE_API void Zeros(FFrameAttribute& Out, const FFrameRangeSet& FrameRangeSet, const int32 ChannelNum);
 
@@ -193,6 +208,7 @@ namespace UE::Learning
 
 		/** Create a frame attribute filled with the given value at each frame */
 		UE_API void Fill(FFrameAttribute& Out, const FFrameRangeSet& FrameRangeSet, const TLearningArrayView<1, const float> Values);
+
 
 		/** Add two frame attributes. Channel numbers must match. */
 		UE_API void Add(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
@@ -206,8 +222,10 @@ namespace UE::Learning
 		/** Divide two frame attributes. Channel numbers must match. */
 		UE_API void Div(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
+
 		/** Compute the dot product of two frame attributes. Channel numbers must match. */
 		UE_API void Dot(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
+
 
 		/** Negate a frame attribute. */
 		UE_API void Neg(FFrameAttribute& Out, const FFrameAttribute& In);
@@ -224,6 +242,32 @@ namespace UE::Learning
 		/** Compute the exp of a frame attribute. */
 		UE_API void Exp(FFrameAttribute& Out, const FFrameAttribute& In);
 
+		/** Compute the sqrt of a frame attribute. */
+		UE_API void Sqrt(FFrameAttribute& Out, const FFrameAttribute& In);
+
+
+		/** Compute the negation of a frame attribute in place. */
+		UE_API void NegInplace(FFrameAttribute& InOut);
+
+		/** Compute 1/x of a frame attribute in place. */
+		UE_API void InvInplace(FFrameAttribute& InOut);
+
+		/** Compute the absolute value of a frame attribute in place. */
+		UE_API void AbsInplace(FFrameAttribute& InOut);
+
+		/** Compute the log of a frame attribute in place. */
+		UE_API void LogInplace(FFrameAttribute& InOut);
+
+		/** Compute the exp of a frame attribute in place. */
+		UE_API void ExpInplace(FFrameAttribute& InOut);
+
+		/** Compute the square root of a frame attribute in place. */
+		UE_API void SqrtInplace(FFrameAttribute& InOut);
+
+		/** Compute the approximate acos of a frame attribute in place. */
+		UE_API void ApproxAcosInplace(FFrameAttribute& InOut);
+
+
 		/** Compute the length of a frame attribute over the channels dimension. */
 		UE_API void Length(FFrameAttribute& Out, const FFrameAttribute& In);
 
@@ -232,6 +276,9 @@ namespace UE::Learning
 
 		/** Extract a single channel from frame attribute. */
 		UE_API void Index(FFrameAttribute& Out, const FFrameAttribute& In, const int32 ChannelIdx);
+
+		/** Extract a range of channels from frame attribute. */
+		UE_API void Slice(FFrameAttribute& Out, const FFrameAttribute& In, const int32 StartChannelIdx, const int32 ChannelNum);
 
 		/** Add a constant value to a frame attribute. Channel number must match the size of Rhs. */
 		UE_API void AddConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const TLearningArrayView<1, const float> Rhs);
@@ -245,6 +292,7 @@ namespace UE::Learning
 		/** Divide a frame attribute by a constant value. Channel number must match the size of Rhs. */
 		UE_API void DivConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const TLearningArrayView<1, const float> Rhs);
 
+
 		/** Add a constant value to a frame attribute. Channel number must match the size of Lhs. */
 		UE_API void ConstantAdd(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
 
@@ -257,11 +305,36 @@ namespace UE::Learning
 		/** Divide a frame attribute by a constant value. Channel number must match the size of Lhs. */
 		UE_API void ConstantDiv(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
 
+
+		/** Gets the dot product with a constant value. Channel number must match the size of Lhs. */
+		UE_API void ConstantDot(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
+
+		/** Gets the squared euclidean distance to a constant value. Channel number must match the size of Lhs. */
+		UE_API void ConstantSquaredDist(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
+
+		/** Gets the euclidean distance to a constant value. Channel number must match the size of Lhs. */
+		UE_API void ConstantDist(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
+
+
+		/** Add a frame attribute by a constant value in-place. Channel number must match the size of Rhs. */
+		UE_API void AddConstantInplace(FFrameAttribute& InOut, const TLearningArrayView<1, const float> Rhs);
+
+		/** Subtract a frame attribute by a constant value in-place. Channel number must match the size of Rhs. */
+		UE_API void SubConstantInplace(FFrameAttribute& InOut, const TLearningArrayView<1, const float> Rhs);
+
+		/** Multiply a frame attribute by a constant value in-place. Channel number must match the size of Rhs. */
+		UE_API void MulConstantInplace(FFrameAttribute& InOut, const TLearningArrayView<1, const float> Rhs);
+
+		/** Divide a frame attribute by a constant value in-place. Channel number must match the size of Rhs. */
+		UE_API void DivConstantInplace(FFrameAttribute& InOut, const TLearningArrayView<1, const float> Rhs);
+
+
 		/** Compute the sum of an array of frame attributes. Channel numbers must match. */
 		UE_API void Sum(FFrameAttribute& Out, const TArrayView<const ConstFrameAttributePtr> Inputs);
 
 		/** Compute the product of an array of frame attributes. Channel numbers must match. */
 		UE_API void Prod(FFrameAttribute& Out, const TArrayView<const ConstFrameAttributePtr> Inputs);
+
 
 		/** Computes the logical and of two frame attributes. Channel numbers must match. */
 		UE_API void LogicalAnd(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
@@ -271,6 +344,7 @@ namespace UE::Learning
 
 		/** Computes the logical not of a frame attribute. */
 		UE_API void LogicalNot(FFrameAttribute& Out, const FFrameAttribute& In);
+
 
 		/** Computes if the values in one frame attribute are greater than another. Channel numbers must match. */
 		UE_API void Gt(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
@@ -290,6 +364,7 @@ namespace UE::Learning
 		/** Computes if the values in one frame attribute are not equal to another. Channel numbers must match. */
 		UE_API void Neq(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
+
 		/** Computes if the values in a frame attribute are greater than a constant. Channel number must match the size of Rhs. */
 		UE_API void GtConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const TLearningArrayView<1, const float> Rhs);
 
@@ -307,6 +382,7 @@ namespace UE::Learning
 
 		/** Computes if the values in a frame attribute are not equal to a constant. Channel number must match the size of Rhs. */
 		UE_API void NeqConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const TLearningArrayView<1, const float> Rhs);
+
 
 		/** Computes if the values in a frame attribute are greater than a constant. Channel number must match the size of Lhs. */
 		UE_API void ConstantGt(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
@@ -326,6 +402,7 @@ namespace UE::Learning
 		/** Computes if the values in a frame attribute are not equal to a constant. Channel number must match the size of Lhs. */
 		UE_API void ConstantNeq(FFrameAttribute& Out, const TLearningArrayView<1, const float> Lhs, const FFrameAttribute& Rhs);
 
+
 		/** Applies a Gaussian smoothing filter to the ranges of values in the frame attribute. */
 		UE_API void FilterGaussian(FFrameAttribute& Out, const FFrameAttribute& In, const float StdInFrames);
 
@@ -337,6 +414,7 @@ namespace UE::Learning
 
 		/** Computes the mean and log std across all frames in the log space. OutMean and OutLogStd should be size of the number of channels */
 		UE_API void LogMeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutLogStd, const FFrameAttribute& In);
+
 
 		/** Computes the quaternion multiplication of two frame attributes. Both arguments are assumed to have 4 channels. */
 		UE_API void QuatMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
@@ -392,6 +470,9 @@ namespace UE::Learning
 		/** Computes the quaternion between the given frame attribute and vector. Lhs is assumed to have 3 channels. */
 		UE_API void QuatBetweenConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FVector3f Rhs);
 
+		/** Computes a fast approximation of the shortest angle between the given frame attribute and the quaternion. Lhs is assumed to have 4 channels. */
+		UE_API void QuatApproxShortestAngleBetweenConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FQuat4f Rhs);
+
 		/** Computes the quaternion multiplication of a frame attribute by the given quaternion. Rhs is assumed to have 4 channels. */
 		UE_API void QuatConstantMul(FFrameAttribute& Out, const FQuat4f Lhs, const FFrameAttribute& Rhs);
 
@@ -415,6 +496,43 @@ namespace UE::Learning
 
 		/** Computes the quaternion mean and std across all frames. */
 		UE_API void QuatMeanStd(FQuat4f& OutMean, FVector3f& OutStd, const FFrameAttribute& In);
+
+
+		/** Make a transform attribute from a location, rotation, and scale */
+		UE_API void TransformMake(FFrameAttribute& Out, const FFrameAttribute& Location, const FFrameAttribute& Rotation, const FFrameAttribute& Scale);
+
+		/** Make a transform attribute from a location and rotation */
+		UE_API void TransformMake(FFrameAttribute& Out, const FFrameAttribute& Location, const FFrameAttribute& Rotation);
+
+		/** Computes the transform multiplication of two frame attributes. Both arguments are assumed to have 10 channels. */
+		UE_API void TransformMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
+
+		/** Computes the transform division of two frame attributes. Both arguments are assumed to have 10 channels. */
+		UE_API void TransformDiv(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
+
+		/** Computes the transform multiplication of two frame attributes. Argument is assumed to have 10 channels. */
+		UE_API void TransformMulConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FTransform3f& Rhs);
+
+		/** Computes the transform division of a frame attribute and a constrant value. Argument is assumed to have 10 channels. */
+		UE_API void TransformDivConstant(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FTransform3f& Rhs);
+
+		/** Computes the transform multiplication of a frame attribute and a constrant value Argument is assumed to have 10 channels. */
+		UE_API void TransformConstantMul(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs);
+
+		/** Computes the transform division of a frame attribute and a constrant value. Argument is assumed to have 10 channels. */
+		UE_API void TransformConstantDiv(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs);
+
+		/** Compute the transform inverse of a frame attribute. Argument is assumed to have 10 channels. */
+		UE_API void TransformInv(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Gets the location part of a transform. Argument is assumed to have 10 channels. */
+		UE_API void TransformLocation(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Gets the rotation part of a transform. Argument is assumed to have 10 channels. */
+		UE_API void TransformRotation(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Gets the scale part of a transform. Argument is assumed to have 10 channels. */
+		UE_API void TransformScale(FFrameAttribute& Out, const FFrameAttribute& In);
 	}
 }
 
