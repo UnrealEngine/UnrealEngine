@@ -400,7 +400,6 @@ namespace CQTestTests
 		}
 	};
 
-
 	TEST_CLASS(LatentActionOnTearDown, "TestFramework.CQTest.Core")
 	{
 		FString ExpectedError = TEXT("ExpectedErrorShouldBeCleared");
