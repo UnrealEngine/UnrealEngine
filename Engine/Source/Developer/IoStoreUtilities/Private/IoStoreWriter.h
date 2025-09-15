@@ -71,6 +71,7 @@ public:
 		uint64 CompressedChunksByType[(int8)EIoChunkType::MAX] = { 0 };
 		uint64 SerializedChunksCount = 0;
 		uint64 ScheduledCompressionTasksCount = 0;
+		uint64 ScheduledCompressionMemoryBytes = 0;
 		uint64 CompressionDDCHitsByType[(int8)EIoChunkType::MAX] = { 0 };
 		uint64 CompressionDDCPutsByType[(int8)EIoChunkType::MAX] = { 0 };
 		uint64 CompressionDDCHitCount = 0;
