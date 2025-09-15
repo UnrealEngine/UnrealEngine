@@ -104,7 +104,11 @@ namespace UnrealGameSyncCmd
 				new CommandInfo("tools", typeof(ToolsCommand), typeof(ToolsCommandCommandOptions),
 				"ugs tools",
 				"Install a Custom Tool. Only available for windows."
-				)
+				),
+				new CommandInfo("archive", typeof(ArchiveCommand), typeof(ArchiveCommandOptions),
+				"ugs archive",
+				"Execute a command related to archives."
+			),
 			};
 		}
 	}
