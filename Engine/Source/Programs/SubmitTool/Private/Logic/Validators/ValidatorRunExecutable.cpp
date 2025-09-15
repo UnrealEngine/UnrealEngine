@@ -151,7 +151,7 @@ bool FValidatorRunExecutable::Activate()
 			}
 		}
 
-		if(TypedDefinition->ExecutableCandidates.Num() == 0)
+		if(TypedDefinition->bValidateExecutableExists && TypedDefinition->ExecutableCandidates.Num() == 0)
 		{
 			ActivationErrors.Add(FString::Printf(TEXT("Task '%s' does not have a value for 'ExecutablePath' or 'ExecutableCandidates'."), *ValidatorName));
 			bIsValidSetup = false;
