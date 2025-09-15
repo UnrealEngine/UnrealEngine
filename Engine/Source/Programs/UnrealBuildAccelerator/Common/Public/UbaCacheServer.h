@@ -104,6 +104,7 @@ namespace uba
 		Atomic<u64> m_cacheKeyHitCount;
 		Atomic<bool> m_isRunningMaintenance;
 		Atomic<bool> m_bucketIsOverflowing;
+		Atomic<bool> m_forceMaintenance;
 
 		Futex m_bucketsLock;
 		Map<u64, Bucket> m_buckets;
