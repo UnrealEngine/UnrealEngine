@@ -4444,7 +4444,14 @@ FTransform FPCGComponentExecutionState::GetTransform() const
 
 FTransform FPCGComponentExecutionState::GetOriginalTransform() const
 {
-	return GetOriginalSource()->GetExecutionState().GetTransform();
+	if (IPCGGraphExecutionSource* OriginalSource = GetOriginalSource())
+	{
+		return OriginalSource->GetExecutionState().GetTransform();
+	}
+	else
+	{
+		return GetTransform();
+	}
 }
 
 UWorld* FPCGComponentExecutionState::GetWorld() const
