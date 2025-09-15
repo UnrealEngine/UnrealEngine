@@ -42,8 +42,12 @@ class UEditorPerformanceSettings : public UDeveloperSettings
 	bool bEnableNotifications = false;
 
 	/** Specific measurements to notify */
-	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Notification List", ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
-	TArray<FName> NotificationList;
+	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
+	TArray<FName> NotifyList;
+
+	/** Specific measurements to notify */
+	UPROPERTY(config, meta = (DisplayName = "Notification List", ConfigRestartRequired = false))
+	TArray<FName> NotificationList_DEPRECATED;
 
 	/** Whether to enable Telemetry */
 	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Enable Telemetry", ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
