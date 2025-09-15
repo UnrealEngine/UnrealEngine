@@ -7,6 +7,13 @@
 
 #include "PCGGetAssetList.generated.h"
 
+UENUM(BlueprintType)
+enum class EPCGAssetListSource : uint8
+{
+	Folder UMETA(Tooltip="Retrieves all the assets from the provided folder."),
+	Collection UMETA(Tooltip="Retrieves all the assets from the provided collection name.")
+};
+
 class FPCGGetAssetListElement : public IPCGElement
 {
 public:
@@ -26,7 +33,7 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetAssetList")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGGetAssetListElement", "NodeTitle", "Get Asset List"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGGetAssetListElement", "NodeTooltip", "Returns the list of asset from a collection or a folder."); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGGetAssetListElement", "NodeTooltip", "Returns the list of asset, with options (class, bp generated class, etc.) from a source - collection or folder."); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
 #endif // WITH_EDITOR
 
@@ -40,14 +47,14 @@ protected:
 public:
 	/** Controls whether we will retrieve the files from a specified directory or from a collection. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	bool bGetAssetsFromFolderPath = true;
+	EPCGAssetListSource AssetListSource = EPCGAssetListSource::Folder;
 
 	/** Directory path to parse for assets. In 'long package name' format, e.g. '/Game/' and so on. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (LongPackageName, EditCondition = "bGetAssetsFromFolderPath", EditConditionHides, PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (LongPackageName, EditCondition = "AssetListSource == EPCGAssetListSource::Folder", EditConditionHides, PCG_Overridable))
 	FDirectoryPath Directory;
 
 	/** Name of the collection to parse for assets. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bGetAssetsFromFolderPath", EditConditionHides, PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "AssetListSource == EPCGAssetListSource::Collection", EditConditionHides, PCG_Overridable))
 	FName Collection;
 
 	/** Controls whether the class path will also be exported as part of this node in the 'ClassPath' attribute. */
