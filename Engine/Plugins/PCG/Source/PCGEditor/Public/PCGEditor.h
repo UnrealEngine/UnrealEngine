@@ -240,6 +240,9 @@ protected:
 	/** Whether we can toggle enabled state of selected nodes */
 	PCGEDITOR_API virtual bool CanToggleEnabled() const;
 
+	/** Create a new viewport widget. Can be subclassed to have customization around the viewport. */
+	PCGEDITOR_API virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget();
+
 private:
 	/** Register PCG specific toolbar for the editor */
 	void RegisterToolbar() const;
@@ -433,9 +436,6 @@ private:
 
 	/** Create a new user graph parameters tab widget */
 	TSharedRef<SPCGEditorGraphUserParametersView> CreateGraphParamsWidget();
-
-	/** Create a new viewport widget */
-	TSharedRef<SPCGEditorViewport> CreateViewportWidget();
 
 	/** Called when the component inspected is generated/cleaned */
 	void OnSourceGenerated(IPCGGraphExecutionSource* InSource);
