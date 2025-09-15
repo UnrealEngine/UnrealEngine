@@ -165,7 +165,7 @@ public:
 
 	COREUOBJECT_API static Verse::VValue ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property);
 	COREUOBJECT_API static bool ConvertFromVValueLegacy(Verse::FAllocationContext Context, void* Container, FProperty* Property, Verse::VValue Value);
-	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FRunningContext Context);
+	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 #endif
 
 private:
