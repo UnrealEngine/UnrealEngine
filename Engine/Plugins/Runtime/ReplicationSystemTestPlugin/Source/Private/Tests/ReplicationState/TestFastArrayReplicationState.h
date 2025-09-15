@@ -28,6 +28,9 @@ struct FTestFastArrayReplicationState_FastArrayItem : public FFastArraySerialize
 	UPROPERTY()
 	TObjectPtr<UObject> ObjectRef = nullptr;
 
+	UPROPERTY(NotReplicated)
+	bool bSkipWriteFastArrayItem = false;
+
 	// Callbacks
 	void PostReplicatedAdd(const struct FTestFastArrayReplicationState_FastArraySerializer& InArraySerializer);
 	void PostReplicatedChange(const struct FTestFastArrayReplicationState_FastArraySerializer& InArraySerializer);
@@ -49,8 +52,7 @@ struct FTestFastArrayReplicationState_FastArraySerializer : public FIrisFastArra
 	{
 	}
 
-	// Test of TIrisFastArrayEditor interface
-	// This is just to see if it works out as expected
+	// Test of experimental TIrisFastArrayEditor interface
 	typedef TArray<FTestFastArrayReplicationState_FastArrayItem> ItemArrayType;
 	const ItemArrayType& GetItemArray() const { return Items; }
 	ItemArrayType& GetItemArray() { return Items; }
@@ -64,6 +66,23 @@ struct FTestFastArrayReplicationState_FastArraySerializer : public FIrisFastArra
 	uint8 bHitPostReplicatedReceive : 1;
 
 	bool bPostReplicatedReceiveWasHitWithUnresolvedReferences;
+
+	// Should really never have non replicated elements in a fastarray especially on server, but that does not mean that we should not test it.
+	template<typename Type, typename SerializerType>
+	bool ShouldWriteFastArrayItem(const Type& Item, const bool bIsWritingOnClient) const
+	{
+		if (Item.bSkipWriteFastArrayItem)
+		{
+			return false;
+		}
+
+		if (bIsWritingOnClient)
+		{
+			return Item.ReplicationID != INDEX_NONE;
+		}
+
+		return true;
+	}
 	
 	void PostReplicatedReceive(const FFastArraySerializer::FPostReplicatedReceiveParameters& Parameters)
 	{

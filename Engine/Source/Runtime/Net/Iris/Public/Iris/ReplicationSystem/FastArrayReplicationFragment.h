@@ -210,10 +210,10 @@ bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollAllSta
 	// First we must resize target to match size of source data
 	bool bMarkArrayDirty = false;
 	const uint32 ElementCount = SrcWrappedArray->Num();
+	const uint32 OldDstElementCount = DstWrappedArray->Num();
 	if (DstWrappedArray->Num() != ElementCount)
 	{
 		DstWrappedArray->SetNum(ElementCount);
-		bMarkArrayDirty = true;
 	}
 
 	const FReplicationStateDescriptor* ArrayElementDescriptor = GetArrayElementDescriptor();
@@ -231,6 +231,8 @@ bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollAllSta
 	FastArrayItemType* DstItems = DstWrappedArray->GetData();
 	FastArrayItemType* SrcItems = SrcWrappedArray->GetData();
 
+	// We keep a separate count as we do not care about items that should not be replicated.
+	int32 DstItemCount = 0;
 	{
 #if WITH_PUSH_MODEL
 		// Disable push model by temporarily setting the FastArray's RepIndex to none.
@@ -241,8 +243,9 @@ bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollAllSta
 		// Iterate over array entries and copy the statedata using internal data if it has changed
 		for (int32 ElementIt = 0, ElementEndIt = ElementCount; ElementIt < ElementEndIt; ++ElementIt)
 		{
+			const int32 DstElementIt = DstItemCount;
 			FastArrayItemType& SrcItem = SrcItems[ElementIt];
-			FastArrayItemType& DstItem = DstItems[ElementIt];
+			FastArrayItemType& DstItem = DstItems[DstElementIt];
 
 			const bool bIsWritingOnClient = false;
 			if (SrcArraySerializer->template ShouldWriteFastArrayItem<FastArrayItemType, FastArrayType>(SrcItem, bIsWritingOnClient))
@@ -261,13 +264,24 @@ bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollAllSta
 					// Mark element as dirty and mark array as dirty as well.
 					if (ChangeMaskBitCount)
 					{
-						MemberChangeMask.SetBit((ElementIt % ChangeMaskBitCount) + ChangeMaskBitOffset);
+						MemberChangeMask.SetBit((DstElementIt % ChangeMaskBitCount) + ChangeMaskBitOffset);
 					}
 					bMarkArrayDirty = true;
 				}
+				++DstItemCount;
 			}
 		}
 	}
+
+	// Set actual num replicated items.
+	if (DstWrappedArray->Num() != DstItemCount)
+	{
+		// Set actual num, but keeping the allocated size of the source array
+		DstWrappedArray->SetNum(DstItemCount, EAllowShrinking::No);
+	}
+
+	// Mark dirty if the new filtered size differs from our previous state.
+	bMarkArrayDirty = bMarkArrayDirty || (OldDstElementCount != DstItemCount);
 
 	// We update this after the poll since every call to MarkItem() dirty will Increase the ArrayReplicationKey
 	DstArraySerializer->ArrayReplicationKey = SrcArraySerializer->ArrayReplicationKey;
@@ -458,6 +472,24 @@ bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, Polli
 					SrcArraySerializer->MarkItemDirty(SrcItem);
 				}
 
+				if (SrcItem.ReplicationKey != DstItem.ReplicationKey || SrcItem.ReplicationID != DstItem.ReplicationID)
+				{
+					DstItem.ReplicationKey = SrcItem.ReplicationKey;
+					DstItem.ReplicationID = SrcItem.ReplicationID;
+
+					// Mark element as dirty and mark array as dirty as well.
+					if (ChangeMaskBitCount)
+					{
+						MemberChangeMask.SetBit((ElementIt % ChangeMaskBitCount) + ChangeMaskBitOffset);
+					}
+					bMarkArrayDirty = true;
+				}
+			}
+			else
+			{
+				ensureMsgf(false, TEXT("Native IrisFastArraySerializer does not support local non-replicated items, use FastArraySerializer intead if this is required."));
+
+				// Even if the native variant do not really support not replicated entries we still mark the item dirty and update the stored data to keep logic working.
 				if (SrcItem.ReplicationKey != DstItem.ReplicationKey || SrcItem.ReplicationID != DstItem.ReplicationID)
 				{
 					DstItem.ReplicationKey = SrcItem.ReplicationKey;

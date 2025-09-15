@@ -277,7 +277,7 @@ void FFastArrayReplicationFragmentHelper::ApplyReplicatedState(FastArrayType* Ds
 			else
 			{
 				// Since we zero initialize our replicated properties we can end up with ReplicationID == 0 when receiving partial changes which should be ignored.
-				if (SrcItems[It].ReplicationID != 0)
+				if (!(SrcItems[It].ReplicationID == INDEX_NONE || SrcItems[It].ReplicationID == 0))
 				{
 					int32 AddedIndex = DstWrappedArray->Add(SrcItems[It]);
 

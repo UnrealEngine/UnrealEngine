@@ -139,7 +139,7 @@ void TIrisFastArrayEditor<FastArrayType>::MarkItemDirty(FastArrayItemType& Item)
 				for (FastArrayItemType& ArrayItem : MakeArrayView(&Item, Array.Num() - Index))
 				{
 					const bool bIsWritingOnClient = false;
-					if (!FastArray.template ShouldWriteFastArrayItem<FastArrayItemType, FastArrayType>(ArrayItem, bIsWritingOnClient))
+					if (FastArray.template ShouldWriteFastArrayItem<FastArrayItemType, FastArrayType>(ArrayItem, bIsWritingOnClient))
 					{
 						if (ArrayItem.ReplicationID == INDEX_NONE)
 						{
@@ -195,9 +195,14 @@ void TIrisFastArrayEditor<FastArrayType>::Remove(int32 ItemIdx)
 		// If the Item is at the end we only need to mark the array as dirty
 		ItemArray.RemoveAt(ItemIdx);
 		MarkArrayDirty();
+
 		if (ItemIdx < ItemArray.Num())
 		{
-			FIrisFastArraySerializerPrivateAccessor::MarkAllArrayItemsDirty(FastArray, ItemIdx);
+			const FReplicationStateHeader& Header = FIrisFastArraySerializerPrivateAccessor::GetReplicationStateHeader(FastArray);
+			if (Header.IsBound())
+			{
+				FIrisFastArraySerializerPrivateAccessor::MarkAllArrayItemsDirty(FastArray, ItemIdx);
+			}
 		}
 	}
 }

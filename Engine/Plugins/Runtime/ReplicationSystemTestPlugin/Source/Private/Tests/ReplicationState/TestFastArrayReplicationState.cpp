@@ -201,9 +201,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestAddItem)
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -230,9 +228,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestAddItem)
 	ServerObject->FastArray.Edit().Add(NewEntry);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray().Num(), ClientObject->FastArray.GetItemArray().Num());
@@ -253,9 +249,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemoveItem)
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -282,9 +276,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemoveItem)
 	ServerObject->FastArray.Edit().Add(NewEntry);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray().Num(), ClientObject->FastArray.GetItemArray().Num());
@@ -300,9 +292,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemoveItem)
 	ServerObject->FastArray.Edit().Remove(0);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_TRUE(ClientObject!= nullptr);
@@ -321,9 +311,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLocalItemAreP
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -359,9 +347,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLocalItemAreP
 	ServerObject->FastArray.Edit().Add(NewEntry);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(3, ClientObject->FastArray.GetItemArray().Num());
@@ -379,9 +365,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLocalItemAreP
 	ServerObject->FastArray.Edit().Remove(0);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the remove
 	UE_NET_ASSERT_EQ(2, ClientObject->FastArray.GetItemArray().Num());
@@ -404,9 +388,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestModifyItem)
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -433,9 +415,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestModifyItem)
 	ServerObject->FastArray.Edit().Add(NewEntry);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray().Num(), ClientObject->FastArray.GetItemArray().Num());
@@ -455,9 +435,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestModifyItem)
 	ServerObject->FastArray.Edit()[0].RepInt32 = 3U;
 	
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	UE_NET_ASSERT_FALSE(ClientObject->FastArray.bHitReplicatedAdd);
 	UE_NET_ASSERT_TRUE(ClientObject->FastArray.bHitReplicatedChange);
@@ -477,9 +455,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestInsertItem)
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -514,9 +490,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestInsertItem)
 	ServerObject->FastArray.Edit()[1].RepInt32 = 13U;
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray().Num(), ClientObject->FastArray.GetItemArray().Num());
@@ -536,9 +510,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestInsertItem)
 	ServerObject->FastArray.Edit()[0].RepInt32 = 3U;
 	
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	UE_NET_ASSERT_FALSE(ClientObject->FastArray.bHitReplicatedAdd);
 	UE_NET_ASSERT_TRUE(ClientObject->FastArray.bHitReplicatedChange);
@@ -559,9 +531,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestModifyItemDoe
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -591,9 +561,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestModifyItemDoe
 	FastArrayEditor.Add(NewEntry);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(FastArrayEditor.Num(), ClientObject->FastArray.GetItemArray().Num());
@@ -617,9 +585,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestModifyItemDoe
 	FastArrayEditor.Edit(0).RepInt32 = 3;
 	
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	UE_NET_ASSERT_FALSE(ClientObject->FastArray.bHitReplicatedAdd);
 	UE_NET_ASSERT_TRUE(ClientObject->FastArray.bHitReplicatedChange);
@@ -685,9 +651,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestChangeMaskWra
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -717,9 +681,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestChangeMaskWra
 	int32 CurrentItemCount = FastArrayEditor.Num();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(CurrentItemCount, ClientObject->FastArray.GetItemArray().Num());
@@ -745,9 +707,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestChangeMaskWra
 	}
 	
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[CurrentItemCount - 1].RepInt32, ClientObject->FastArray.GetItemArray()[CurrentItemCount - 1].RepInt32);
 
@@ -764,9 +724,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestChangeMaskWra
 	}
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// We should both have a change and an add
 	UE_NET_ASSERT_TRUE(ClientObject->FastArray.bHitReplicatedAdd);
@@ -807,10 +765,8 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestPostReplicate
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectB->NetRefHandle);
 	
-	// Replicate
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
 
 	// Verify that object has been spawned on client
 	auto ClientObject = Client->GetObjectAs<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(ServerObject->NetRefHandle);
@@ -837,10 +793,8 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestPostReplicate
 	// Enable replication for ServerReferenceObjectA
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
-	// Replicate
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
 
 	// Verify that we managed to resolve objectA even though we have other unresolved objects in the array
 	UE_NET_ASSERT_TRUE(ClientFastArray.GetItemArray()[0].ObjectRef != nullptr);
@@ -856,10 +810,8 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestPostReplicate
 	// Enable replication for ServerReferenceObjectB 
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectB->NetRefHandle);
 
-	// Replicate
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
 
 	// Verify that we managed to resolve both objects and that the 
 	UE_NET_ASSERT_TRUE(ClientFastArray.GetItemArray()[0].ObjectRef != nullptr);
@@ -877,11 +829,8 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestFastArrayWith
 
 	UTestFastArrayReplicationState_FastArray_TestClassFastArrayWithExtraProperty* ServerObject = Server->CreateObject<UTestFastArrayReplicationState_FastArray_TestClassFastArrayWithExtraProperty>();
 
-
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArrayWithExtraProperty* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArrayWithExtraProperty>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -909,9 +858,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestFastArrayWith
 	ServerObject->FastArray.Edit().Add(NewEntry);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray().Num(), ClientObject->FastArray.GetItemArray().Num());
@@ -928,9 +875,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestFastArrayWith
 	ServerObject->FastArray.ExtraInt = 3;
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the data
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.ExtraInt, ClientObject->FastArray.ExtraInt);
@@ -944,9 +889,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLostDataDirti
 	FReplicationSystemTestClient* Client = CreateClient();
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -980,9 +923,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLostDataDirti
 	Server->DeliverTo(Client, true);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that we received the expected data, for both elements
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray().Num(), ClientObject->FastArray.GetItemArray().Num());
@@ -990,5 +931,223 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLostDataDirti
 	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[1].RepInt32, ClientObject->FastArray.GetItemArray()[1].RepInt32);
 }
 
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNativeFastArrayWithNotReplicatedItems)
+{
+	IConsoleVariable* CVarToOverride = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.UseNativeFastArray"));
+	UE_NET_ASSERT_NE(CVarToOverride, nullptr);
+	UE_NET_ASSERT_TRUE(CVarToOverride->IsVariableBool());
+	const bool bPrevUseNativeFastArray = CVarToOverride->GetBool();
+	ON_SCOPE_EXIT
+	{
+		CVarToOverride->Set(bPrevUseNativeFastArray, ECVF_SetByCode);
+	};
+
+	// Use native fastarray
+	CVarToOverride->Set(true, ECVF_SetByCode);
+
+	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ServerObject = Server->CreateObject<UTestFastArrayReplicationState_FastArray_TestClassFastArray>();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Store Pointer to objects
+	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+
+	// Verify initial replication
+	UE_NET_ASSERT_TRUE(ClientObject!= nullptr);
+
+	// Add Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.RepInt32 = 0U;
+		ServerObject->FastArray.Edit().Add(ReplicatedEntry);
+	}
+
+	// Add local explicitly not Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.bSkipWriteFastArrayItem = true;
+		ReplicatedEntry.RepInt32 = 1000U;
+		ServerObject->FastArray.Edit().AddLocal(ReplicatedEntry);
+	}
+
+	// Add Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.RepInt32 = 1U;
+		ServerObject->FastArray.Edit().Add(ReplicatedEntry);
+	}
+
+	// Add local explicitly not Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.bSkipWriteFastArrayItem = true;
+		ReplicatedEntry.RepInt32 = 1000U;
+		ServerObject->FastArray.Edit().AddLocal(ReplicatedEntry);
+	}
+
+	{
+		// We do expect an ensure if we are using the Native IrisFastArraySerializer
+		FTestEnsureScope SuppressEnsureScope;
+
+		// Send and deliver packet
+		Server->UpdateAndSend({Client});
+	}
+
+	// Verify status
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 2);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[0].RepInt32, ClientObject->FastArray.GetItemArray()[0].RepInt32);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[2].RepInt32, ClientObject->FastArray.GetItemArray()[1].RepInt32);
+
+	// Remove not replicated item at index 1
+	ServerObject->FastArray.Edit().Remove(1);
+	
+	// Remove replicated item at index 0
+	ServerObject->FastArray.Edit().Remove(0);
+
+	{
+		// We do expect an ensure if we are using the Native IrisFastArraySerializer
+		FTestEnsureScope SuppressEnsureScope;
+
+		// Send and deliver packet
+		Server->UpdateAndSend({Client});
+	}
+
+	// Verify status
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 1);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[0].RepInt32, ClientObject->FastArray.GetItemArray()[0].RepInt32);
+
+	// Remove local item (now index 1)
+	ServerObject->FastArray.Edit().Remove(1);
+
+	{
+		// We do expect an ensure if we are using the Native IrisFastArraySerializer
+		FTestEnsureScope SuppressEnsureScope;
+
+		// Send and deliver packet
+		Server->UpdateAndSend({Client});
+	}
+
+	// Verify status, should be same as last time
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 1);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[0].RepInt32, ClientObject->FastArray.GetItemArray()[0].RepInt32);
+
+	// Remove remaining replicated item (now index 0)
+	ServerObject->FastArray.Edit().Remove(0);
+
+	{
+		// We do expect an ensure if we are using the Native IrisFastArraySerializer
+		FTestEnsureScope SuppressEnsureScope;
+
+		// Send and deliver packet
+		Server->UpdateAndSend({Client});
+	}
+
+	// Verify status, should be same as last time
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 0);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestFastArrayWithNotReplicatedItems)
+{
+	IConsoleVariable* CVarToOverride = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.UseNativeFastArray"));
+	UE_NET_ASSERT_NE(CVarToOverride, nullptr);
+	UE_NET_ASSERT_TRUE(CVarToOverride->IsVariableBool());
+	const bool bPrevUseNativeFastArray = CVarToOverride->GetBool();
+	ON_SCOPE_EXIT
+	{
+		CVarToOverride->Set(bPrevUseNativeFastArray, ECVF_SetByCode);
+	};
+
+	// Use "normal" fastarray
+	CVarToOverride->Set(false, ECVF_SetByCode);
+
+	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ServerObject = Server->CreateObject<UTestFastArrayReplicationState_FastArray_TestClassFastArray>();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Store Pointer to objects
+	UTestFastArrayReplicationState_FastArray_TestClassFastArray* ClientObject = Cast<UTestFastArrayReplicationState_FastArray_TestClassFastArray>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+
+	// Verify initial replication
+	UE_NET_ASSERT_TRUE(ClientObject!= nullptr);
+
+	// Add Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.RepInt32 = 0U;
+		ServerObject->FastArray.Edit().Add(ReplicatedEntry);
+	}
+
+	// Add local explicitly not Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.bSkipWriteFastArrayItem = true;
+		ReplicatedEntry.RepInt32 = 1000U;
+		ServerObject->FastArray.Edit().AddLocal(ReplicatedEntry);
+	}
+
+	// Add Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.RepInt32 = 1U;
+		ServerObject->FastArray.Edit().Add(ReplicatedEntry);
+	}
+
+	// Add local explicitly not Replicated item
+	{
+		FTestFastArrayReplicationState_FastArrayItem ReplicatedEntry;
+		ReplicatedEntry.bSkipWriteFastArrayItem = true;
+		ReplicatedEntry.RepInt32 = 1000U;
+		ServerObject->FastArray.Edit().AddLocal(ReplicatedEntry);
+	}
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify status
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 2);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[0].RepInt32, ClientObject->FastArray.GetItemArray()[0].RepInt32);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[2].RepInt32, ClientObject->FastArray.GetItemArray()[1].RepInt32);
+
+	// Remove not replicated item at index 1
+	ServerObject->FastArray.Edit().Remove(1);
+	
+	// Remove replicated item at index 0
+	ServerObject->FastArray.Edit().Remove(0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify status
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 1);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[0].RepInt32, ClientObject->FastArray.GetItemArray()[0].RepInt32);
+
+	// Remove local item (now index 1)
+	ServerObject->FastArray.Edit().Remove(1);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify status, should be same as last time
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 1);
+	UE_NET_ASSERT_EQ(ServerObject->FastArray.GetItemArray()[0].RepInt32, ClientObject->FastArray.GetItemArray()[0].RepInt32);
+
+	// Remove remaining replicated item (now index 0)
+	ServerObject->FastArray.Edit().Remove(0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify status, should be same as last time
+	UE_NET_ASSERT_EQ(ClientObject->FastArray.GetItemArray().Num(), 0);
+
+}
 
 }
