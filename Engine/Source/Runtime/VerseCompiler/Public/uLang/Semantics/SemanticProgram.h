@@ -432,6 +432,8 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this,"/Verse.org/Verse/message" };
 
+    TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
+
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
     CFunction* _ComparableNotEqualOp{nullptr};

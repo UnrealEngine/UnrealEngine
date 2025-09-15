@@ -1781,10 +1781,16 @@ namespace {
     bool MatchClassClass(
         const CClass& Class1, TArg1&& Arg1,
         const CClass& Class2, TArg2&& Arg2,
+        const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
         if (Class1._GeneralizedClass != Class2._GeneralizedClass)
         {
+            if (!VerseFN::UploadedAtFNVersion::AgentInheritsFromEntity(UploadedAtFnVersion) && SemanticTypeUtils::IsAgentTypeExclusive(Class1._GeneralizedClass))
+            {
+                return false;
+            }
+
             if (const CClass* Superclass = Class1._Superclass)
             {
                 return uLang::Invoke(
@@ -2349,6 +2355,7 @@ namespace {
             return MatchClassClass(
                 Class1, uLang::ForwardArg<TArg1>(Arg1),
                 Class2, uLang::ForwardArg<TArg2>(Arg2),
+                UploadedAtFnVersion,
                 F);
         }
         case ETypeKind::Interface:
@@ -4145,8 +4152,8 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
 
 namespace {
 
-bool AreDomainsDistinct(const CNormalType&, const CNormalType&);
-bool AreDomainsDistinct(const CTypeBase*, const CTypeBase*);
+bool AreDomainsDistinct(const CNormalType&, const CNormalType&, const uint32_t UploadedAtFnVersion);
+bool AreDomainsDistinct(const CTypeBase*, const CTypeBase*, const uint32_t UploadedAtFnVersion);
 
 bool IsDomainTop(const CNormalType& DomainType)
 {
@@ -4181,7 +4188,7 @@ bool IsDomainTrueDistinct(const CNormalType& DomainType)
     return true;
 }
 
-bool IsNamedTypeDistinct(const CNamedType& NamedType1, const CNormalType& Type2)
+bool IsNamedTypeDistinct(const CNamedType& NamedType1, const CNormalType& Type2, const uint32_t UploadedAtFnVersion)
 {
     // We need to handle cases like this, which are not distinct. The first F
     // has a single parameter which is a named type, and the second F has a tuple
@@ -4201,7 +4208,7 @@ bool IsNamedTypeDistinct(const CNamedType& NamedType1, const CNormalType& Type2)
     // F(A:tuple(int, tuple(?X:int, ?Y:int=42)))
     if (const CTupleType* Tuple = Type2.AsNullable<CTupleType>())
     {
-        return AreDomainsDistinct(NamedType1.ToTupleType(), *Tuple);
+        return AreDomainsDistinct(NamedType1.ToTupleType(), *Tuple, UploadedAtFnVersion);
     }
 
     const CNamedType* NamedType2 = Type2.AsNullable<CNamedType>();
@@ -4228,10 +4235,10 @@ bool IsNamedTypeDistinct(const CNamedType& NamedType1, const CNormalType& Type2)
     // decide based on that value's type. If a value isn't provided for X, we can
     // decide based only having one function with a default value. Naturally, if 
     // neither has a default value, the only way to tell a difference is via their types.
-    return AreDomainsDistinct(NamedType1.GetValueType(), NamedType2->GetValueType());
+    return AreDomainsDistinct(NamedType1.GetValueType(), NamedType2->GetValueType(), UploadedAtFnVersion);
 }
 
-bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleType& DomainTupleType2)
+bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleType& DomainTupleType2, const uint32_t UploadedAtFnVersion)
 {
     if (DomainType1.IsA<CFunctionType>())
     {
@@ -4246,14 +4253,14 @@ bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleT
         const CNormalType& ValueType = MapType->GetValueType()->GetNormalType();
         return AnyOf(
             DomainTupleType2.GetElements(),
-            [&](const CTypeBase* Arg) { return AreDomainsDistinct(ValueType, Arg->GetNormalType()); });
+            [&](const CTypeBase* Arg) { return AreDomainsDistinct(ValueType, Arg->GetNormalType(), UploadedAtFnVersion); });
     }
     if (const CArrayType* ArrayType = DomainType1.AsNullable<CArrayType>())
     {
         const CNormalType& ElementType = ArrayType->GetElementType()->GetNormalType();
         return AnyOf(
             DomainTupleType2.GetElements(),
-            [&](const CTypeBase* Arg) { return AreDomainsDistinct(ElementType, Arg->GetNormalType()); });
+            [&](const CTypeBase* Arg) { return AreDomainsDistinct(ElementType, Arg->GetNormalType(), UploadedAtFnVersion); });
     }
     if (DomainType1.IsA<CLogicType>())
     {
@@ -4268,7 +4275,7 @@ bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleT
         const CNormalType& ValueType = OptionType->GetValueType()->GetNormalType();
         return
             !ValueType.IsA<CIntType>() ||
-            AreDomainsDistinct(ValueType, DomainTupleType2[0]->GetNormalType());
+            AreDomainsDistinct(ValueType, DomainTupleType2[0]->GetNormalType(), UploadedAtFnVersion);
     }
     if (const CTupleType* DomainTupleType1 = DomainType1.AsNullable<CTupleType>())
     {
@@ -4279,7 +4286,7 @@ bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleT
         }
 
         bool bAreAnyNonNamedDistinct = AnyOf(TUntil{NumNonNamedElements},
-            [&](auto I) { return AreDomainsDistinct((*DomainTupleType1)[I], DomainTupleType2[I]); });
+            [&](auto I) { return AreDomainsDistinct((*DomainTupleType1)[I], DomainTupleType2[I], UploadedAtFnVersion); });
         if (bAreAnyNonNamedDistinct)
         {
             return true;
@@ -4299,7 +4306,7 @@ bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleT
 
             if (const CNamedType* Match = DomainTupleType2.FindNamedType(NamedType.GetName()))
             {
-                if (IsNamedTypeDistinct(NamedType, *Match))
+                if (IsNamedTypeDistinct(NamedType, *Match, UploadedAtFnVersion))
                 {
                     return true;
                 }
@@ -4333,7 +4340,7 @@ bool IsAnyClassDistinct(const CNormalType& Type)
     return true;
 }
 
-bool IsClassDistinct(const CNormalType& Type1, const CClass& Class2)
+bool IsClassDistinct(const CNormalType& Type1, const CClass& Class2, const uint32_t UploadedAtFnVersion)
 {
     if (Type1.GetKind() == ETypeKind::Interface)
     {
@@ -4347,7 +4354,7 @@ bool IsClassDistinct(const CNormalType& Type1, const CClass& Class2)
         }
         const CClass& PositiveClass1 = AsPositiveClass(*Class1);
         const CClass& PositiveClass2 = AsPositiveClass(Class2);
-        return !PositiveClass1.IsClass(PositiveClass2) && !PositiveClass2.IsClass(PositiveClass1);
+        return !IsSubtype(&PositiveClass1, &PositiveClass2, UploadedAtFnVersion) && !IsSubtype(&PositiveClass2, &PositiveClass1, UploadedAtFnVersion);
     }
     return true;
 }
@@ -4361,15 +4368,15 @@ bool IsStructDistinct(const CNormalType& Type1, const CClass& Struct2)
     return true;
 }
 
-bool IsDomainTypeDistinct(const CNormalType& DomainType1, const CTypeType& DomainTypeType2)
+bool IsDomainTypeDistinct(const CNormalType& DomainType1, const CTypeType& DomainTypeType2, const uint32_t UploadedAtFnVersion)
 {
     if (const CTypeType* DomainTypeType1 = DomainType1.AsNullable<CTypeType>())
     {
-        if (!AreDomainsDistinct(DomainTypeType1->NegativeType(), DomainTypeType2.NegativeType()))
+        if (!AreDomainsDistinct(DomainTypeType1->NegativeType(), DomainTypeType2.NegativeType(), UploadedAtFnVersion))
         {
             return false;
         }
-        if (!AreDomainsDistinct(DomainTypeType1->PositiveType(), DomainTypeType2.PositiveType()))
+        if (!AreDomainsDistinct(DomainTypeType1->PositiveType(), DomainTypeType2.PositiveType(), UploadedAtFnVersion))
         {
             return false;
         }
@@ -4377,15 +4384,15 @@ bool IsDomainTypeDistinct(const CNormalType& DomainType1, const CTypeType& Domai
     return true;
 }
 
-bool IsPointerDistinct(const CNormalType& Type1, const CPointerType& PointerType2)
+bool IsPointerDistinct(const CNormalType& Type1, const CPointerType& PointerType2, const uint32_t UploadedAtFnVersion)
 {
     if (const CPointerType* PointerType1 = Type1.AsNullable<CPointerType>())
     {
-        if (!AreDomainsDistinct(PointerType1->NegativeValueType(), PointerType2.NegativeValueType()))
+        if (!AreDomainsDistinct(PointerType1->NegativeValueType(), PointerType2.NegativeValueType(), UploadedAtFnVersion))
         {
             return false;
         }
-        if (!AreDomainsDistinct(PointerType1->PositiveValueType(), PointerType2.PositiveValueType()))
+        if (!AreDomainsDistinct(PointerType1->PositiveValueType(), PointerType2.PositiveValueType(), UploadedAtFnVersion))
         {
             return false;
         }
@@ -4393,15 +4400,15 @@ bool IsPointerDistinct(const CNormalType& Type1, const CPointerType& PointerType
     return true;
 }
 
-bool IsReferenceDistinct(const CNormalType& Type1, const CReferenceType& ReferenceType2)
+bool IsReferenceDistinct(const CNormalType& Type1, const CReferenceType& ReferenceType2, const uint32_t UploadedAtFnVersion)
 {
     if (const CReferenceType* ReferenceType1 = Type1.AsNullable<CReferenceType>())
     {
-        if (!AreDomainsDistinct(ReferenceType1->NegativeValueType(), ReferenceType2.NegativeValueType()))
+        if (!AreDomainsDistinct(ReferenceType1->NegativeValueType(), ReferenceType2.NegativeValueType(), UploadedAtFnVersion))
         {
             return false;
         }
-        if (!AreDomainsDistinct(ReferenceType1->PositiveValueType(), ReferenceType2.PositiveValueType()))
+        if (!AreDomainsDistinct(ReferenceType1->PositiveValueType(), ReferenceType2.PositiveValueType(), UploadedAtFnVersion))
         {
             return false;
         }
@@ -4441,7 +4448,7 @@ bool IsFloatDistinct(const CNormalType& Type1, const CFloatType& Float2)
     return true;
 }
 
-bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& DomainType2)
+bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& DomainType2, const uint32_t UploadedAtFnVersion)
 {
     // If two types do not share a subtype above `false`, they are distinct. In
     // other words, if the intersection of the sets of values contained in two
@@ -4497,11 +4504,11 @@ bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& Domai
     // and tuple comparison, so we do named types first.
     if (const CNamedType* NamedType1 = DomainType1.AsNullable<CNamedType>())
     {
-        return IsNamedTypeDistinct(*NamedType1, DomainType2);
+        return IsNamedTypeDistinct(*NamedType1, DomainType2, UploadedAtFnVersion);
     }
     if (const CNamedType* NamedType2 = DomainType2.AsNullable<CNamedType>())
     {
-        return IsNamedTypeDistinct(*NamedType2, DomainType1);
+        return IsNamedTypeDistinct(*NamedType2, DomainType1, UploadedAtFnVersion);
     }
     // Tuples for which `true` is not a subtype, i.e. non-empty tuples
     //
@@ -4510,11 +4517,11 @@ bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& Domai
     // also above `true` and are handled by `IsTrueDistinct`.
     if (const CTupleType* DomainTupleType1 = DomainType1.AsNullable<CTupleType>(); DomainTupleType1 && DomainTupleType1->Num() != 0)
     {
-        return IsDomainNonEmptyTupleDistinct(DomainType2, *DomainTupleType1);
+        return IsDomainNonEmptyTupleDistinct(DomainType2, *DomainTupleType1, UploadedAtFnVersion);
     }
     if (const CTupleType* DomainTupleType2 = DomainType2.AsNullable<CTupleType>(); DomainTupleType2 && DomainTupleType2->Num() != 0)
     {
-        return IsDomainNonEmptyTupleDistinct(DomainType1, *DomainTupleType2);
+        return IsDomainNonEmptyTupleDistinct(DomainType1, *DomainTupleType2, UploadedAtFnVersion);
     }
     // Types strictly above classes
     if (!IsAnyClassDistinct(DomainType1) && !IsAnyClassDistinct(DomainType2))
@@ -4524,38 +4531,38 @@ bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& Domai
     // Classes and structs
     if (const CClass* DomainClass1 = DomainType1.AsNullable<CClass>())
     {
-        return DomainClass1->IsStruct() ? IsStructDistinct(DomainType2, *DomainClass1) : IsClassDistinct(DomainType2, *DomainClass1);
+        return DomainClass1->IsStruct() ? IsStructDistinct(DomainType2, *DomainClass1) : IsClassDistinct(DomainType2, *DomainClass1, UploadedAtFnVersion);
     }
     if (const CClass* DomainClass2 = DomainType2.AsNullable<CClass>())
     {
-        return DomainClass2->IsStruct() ? IsStructDistinct(DomainType1, *DomainClass2) : IsClassDistinct(DomainType1, *DomainClass2);
+        return DomainClass2->IsStruct() ? IsStructDistinct(DomainType1, *DomainClass2) : IsClassDistinct(DomainType1, *DomainClass2, UploadedAtFnVersion);
     }
     // Subtype types
     if (const CTypeType* DomainTypeType1 = DomainType1.AsNullable<CTypeType>())
     {
-        return IsDomainTypeDistinct(DomainType2, *DomainTypeType1);
+        return IsDomainTypeDistinct(DomainType2, *DomainTypeType1, UploadedAtFnVersion);
     }
     if (const CTypeType* DomainTypeType2 = DomainType2.AsNullable<CTypeType>())
     {
-        return IsDomainTypeDistinct(DomainType1, *DomainTypeType2);
+        return IsDomainTypeDistinct(DomainType1, *DomainTypeType2, UploadedAtFnVersion);
     }
     // Pointer types
     if (const CPointerType* DomainPointerType1 = DomainType1.AsNullable<CPointerType>())
     {
-        return IsPointerDistinct(DomainType2, *DomainPointerType1);
+        return IsPointerDistinct(DomainType2, *DomainPointerType1, UploadedAtFnVersion);
     }
     if (const CPointerType* DomainPointerType2 = DomainType2.AsNullable<CPointerType>())
     {
-        return IsPointerDistinct(DomainType1, *DomainPointerType2);
+        return IsPointerDistinct(DomainType1, *DomainPointerType2, UploadedAtFnVersion);
     }
     // Reference types
     if (const CReferenceType* DomainReferenceType1 = DomainType1.AsNullable<CReferenceType>())
     {
-        return IsReferenceDistinct(DomainType2, *DomainReferenceType1);
+        return IsReferenceDistinct(DomainType2, *DomainReferenceType1, UploadedAtFnVersion);
     }
     if (const CReferenceType* DomainReferenceType2 = DomainType2.AsNullable<CReferenceType>())
     {
-        return IsReferenceDistinct(DomainType1, *DomainReferenceType2);
+        return IsReferenceDistinct(DomainType1, *DomainReferenceType2, UploadedAtFnVersion);
     }
     // Enumerations
     if (const CEnumeration* DomainEnumeration1 = DomainType1.AsNullable<CEnumeration>())
@@ -4588,14 +4595,14 @@ bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& Domai
     return true;
 }
 
-bool AreDomainsDistinct(const CTypeBase* DomainType1, const CTypeBase* DomainType2)
+bool AreDomainsDistinct(const CTypeBase* DomainType1, const CTypeBase* DomainType2, const uint32_t UploadedAtFnVersion)
 {
     ULANG_ASSERTF(DomainType1 && DomainType2, "Expected non-null arguments to AreTypesDistinct");
-    return AreDomainsDistinct(DomainType1->GetNormalType(), DomainType2->GetNormalType());
+    return AreDomainsDistinct(DomainType1->GetNormalType(), DomainType2->GetNormalType(), UploadedAtFnVersion);
 }
 }
 
-bool SemanticTypeUtils::AreDomainsDistinct(const CTypeBase* DomainType1, const CTypeBase* DomainType2)
+bool SemanticTypeUtils::AreDomainsDistinct(const CTypeBase* DomainType1, const CTypeBase* DomainType2, const uint32_t UploadedAtFnVersion)
 {
     ULANG_ASSERTF(DomainType1 && DomainType2, "Expected non-null arguments to AreTypesDistinct");
     ULANG_ASSERTF(
@@ -4603,7 +4610,7 @@ bool SemanticTypeUtils::AreDomainsDistinct(const CTypeBase* DomainType1, const C
         "Types '%s' and '%s' are from different programs",
         DomainType1->AsCode().AsCString(),
         DomainType2->AsCode().AsCString());
-    return uLang::AreDomainsDistinct(DomainType1, DomainType2);
+    return uLang::AreDomainsDistinct(DomainType1, DomainType2, UploadedAtFnVersion);
 }
 
 namespace
@@ -5054,6 +5061,13 @@ bool SemanticTypeUtils::IsLeaderboardType(const CNormalType& NormalType)
     }
 
     return false;
+}
+
+bool SemanticTypeUtils::IsAgentTypeExclusive(const CTypeBase* Type)
+{
+    const CClass* TypeAsClass = Type ? Type->GetNormalType().AsNullable<CClass>() : nullptr;
+    const CClass* TypeAsPositiveClass = TypeAsClass ? &AsPositiveClass(*TypeAsClass) : nullptr;
+    return TypeAsPositiveClass && (TypeAsPositiveClass == Type->GetNormalType().GetProgram()._agent_class.Get());
 }
 
 SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type, const CAstPackage* ContextPackage)

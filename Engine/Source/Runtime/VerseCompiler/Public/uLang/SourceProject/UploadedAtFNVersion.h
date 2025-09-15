@@ -56,5 +56,6 @@ namespace VerseFN
         inline bool ForcePublicInternalTransformsOnTransformComponent(const uint32_t CurrentVersion) { return CurrentVersion < 3630; }
         inline bool EnforceConvergesInDefaultInitializers(const uint32_t CurrentVersion)   { return CurrentVersion >= 3730; }
         inline bool ScopeDefinitionsToDefaultInitializers(const uint32_t CurrentVersion)   { return CurrentVersion >= 3730; }
+        inline bool AgentInheritsFromEntity(const uint32_t CurrentVersion)                 { return CurrentVersion >= 3800; }
     }
 }

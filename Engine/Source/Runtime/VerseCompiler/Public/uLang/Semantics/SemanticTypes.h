@@ -1481,7 +1481,7 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CTypeBase* Meet(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion);
 
     /// Determine whether there two types are distinct; i.e. that there are no values that are members of both types.
-    VERSECOMPILER_API bool AreDomainsDistinct(const CTypeBase* DomainType1, const CTypeBase* DomainType2);
+    VERSECOMPILER_API bool AreDomainsDistinct(const CTypeBase* DomainType1, const CTypeBase* DomainType2, const uint32_t UploadedAtFnVersion);
 
     VERSECOMPILER_API bool IsUnknownType(const CTypeBase* Type);
 
@@ -1507,6 +1507,9 @@ namespace SemanticTypeUtils
 
     // Returns whether the type is a localizable message type
     bool IsMessageType(const CNormalType& NormalType);
+
+    // Returns whether the type is agent
+    bool IsAgentTypeExclusive(const CTypeBase* Type);
 
     // Returns whether the type is a leaderboard type
     bool IsLeaderboardType(const CNormalType& NormalType);
