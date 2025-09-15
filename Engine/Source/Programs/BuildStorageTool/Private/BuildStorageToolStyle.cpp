@@ -67,6 +67,8 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 	Style.Set("Zen.FolderView", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-open", Icon12x12));
 	Style.Set("Zen.BrowserView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/WebBrowser", Icon12x12));
 
+	Style.Set("Zen.Cancel", new CORE_IMAGE_BRUSH_SVG("Starship/Common/reject", Icon12x12));
+
 	const FTextBlockStyle DefaultText = FTextBlockStyle()
 		.SetFont(DEFAULT_FONT("Bold", 10))
 		.SetColorAndOpacity(FSlateColor::UseForeground())
