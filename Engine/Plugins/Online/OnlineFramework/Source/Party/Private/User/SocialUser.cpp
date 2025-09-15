@@ -113,6 +113,12 @@ TAutoConsoleVariable<FString> USocialUser::FDebugInitializer::CVarSocialUserDefe
 TArray<TWeakObjectPtr<USocialUser>> USocialUser::FDebugInitializer::PausedSocialUsers;
 #endif // !UE_BUILD_SHIPPING
 
+TAutoConsoleVariable<bool> CVarSocialUserRemoveInvitationOnJoinPartyCompleteEnabled(
+	TEXT("party.SocialUserRemoveInvitationOnJoinPartyCompleteEnabled"),
+	true,
+	TEXT("When enabled, will remove invitation on join party complete, instead of remove immediately")
+);
+
 //////////////////////////////////////////////////////////////////////////
 // FSocialQuery_UserInfo
 //////////////////////////////////////////////////////////////////////////
@@ -1484,10 +1490,20 @@ void USocialUser::JoinParty(const FOnlinePartyTypeId& PartyTypeId, const FName& 
 {
 	IOnlinePartyJoinInfoConstPtr SentInvite = GetSentPartyInvite(PartyTypeId);
 
-	GetOwningToolkit().GetSocialManager().JoinParty(*this, PartyTypeId, USocialManager::FOnJoinPartyAttemptComplete(), JoinMethod);
+	GetOwningToolkit().GetSocialManager().JoinParty(*this, PartyTypeId, USocialManager::FOnJoinPartyAttemptComplete::CreateUObject(this, &USocialUser::OnJoinPartyComplete, PartyTypeId, SentInvite), JoinMethod);
 
 	// Regardless of the outcome, note that the invite was accepted (deletes it from the OSS party system)
-	if (SentInvite)
+	if (SentInvite && !CVarSocialUserRemoveInvitationOnJoinPartyCompleteEnabled.GetValueOnAnyThread())
+	{
+		IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
+		PartyInterface->ClearInvitations(*GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary), *GetUserId(ESocialSubsystem::Primary), nullptr);
+		OnPartyInviteAcceptedInternal(PartyTypeId, *SentInvite);
+	}
+}
+
+void USocialUser::OnJoinPartyComplete(const FJoinPartyResult& JoinPartyResult, FOnlinePartyTypeId PartyTypeId, IOnlinePartyJoinInfoConstPtr SentInvite) const
+{
+	if (SentInvite && CVarSocialUserRemoveInvitationOnJoinPartyCompleteEnabled.GetValueOnAnyThread() && JoinPartyResult.GetResult() != EJoinPartyCompletionResult::NoResponse)
 	{
 		IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 		PartyInterface->ClearInvitations(*GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary), *GetUserId(ESocialSubsystem::Primary), nullptr);
