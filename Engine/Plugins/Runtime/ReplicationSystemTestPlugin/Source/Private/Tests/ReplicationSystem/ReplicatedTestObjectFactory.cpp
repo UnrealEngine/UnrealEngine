@@ -239,7 +239,7 @@ void UReplicatedTestObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNet
 	}
 }
 
-void UReplicatedTestObjectFactory::SubObjectDestroyedFromReplication(const FDestroyedContext& Context)
+void UReplicatedTestObjectFactory::SubObjectDetachedFromReplication(const FDestroyedContext& Context)
 {
 	UReplicatedTestObject* RootInstance = Cast<UReplicatedTestObject>(Context.RootObject);
 	if (ensure(RootInstance))
