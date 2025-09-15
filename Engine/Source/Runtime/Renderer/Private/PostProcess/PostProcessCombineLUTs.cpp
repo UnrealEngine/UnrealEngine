@@ -116,7 +116,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESSceneColorMultiplier)
 	SHADER_PARAMETER(float, ACESGamutCompression)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
-	SHADER_PARAMETER_SRV(Texture2D<FVector3f>, ACESGamutTable)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
 END_SHADER_PARAMETER_STRUCT()
 
