@@ -3,7 +3,7 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/ScreenPass.ush"
 
-#include "CompositeDeltaKeyerCommon.ush"
+#include "CompositeColorKeyerCommon.ush"
 
 #ifndef TILE_SIZE
     #error TILE_SIZE must be defined

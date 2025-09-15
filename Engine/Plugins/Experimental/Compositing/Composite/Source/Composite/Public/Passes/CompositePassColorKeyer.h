@@ -4,13 +4,13 @@
 
 #include "CompositePassBase.h"
 
-#include "CompositePassDeltaKeyer.generated.h"
+#include "CompositePassColorKeyer.generated.h"
 
 #define UE_API COMPOSITE_API
 
 /** Visualization mode, for inspecting your key.*/
 UENUM(BlueprintType)
-enum class ECompositeDeltaKeyerVisualization : uint8
+enum class ECompositeColorKeyerVisualization : uint8
 {
 	Key = 0,
 	Fill = 1,
@@ -19,7 +19,7 @@ enum class ECompositeDeltaKeyerVisualization : uint8
 
 /** Background screen color type (red, green or blue).*/
 UENUM(BlueprintType)
-enum class ECompositeDeltaKeyerScreenType : uint8
+enum class ECompositeColorKeyerScreenType : uint8
 {
 	Red = 0,
 	Green = 1,
@@ -38,17 +38,17 @@ enum class ECompositeDenoiseMethod : uint8
 /**
  * Color keyer with clean plate & spill removal support.
 */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Delta Keyer Pass"))
-class UCompositePassDeltaKeyer : public UCompositePassBase
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Color Keyer Pass"))
+class UCompositePassColorKeyer : public UCompositePassBase
 {
 	GENERATED_BODY()
 
 public:
 	/** Constructor */
-	UE_API UCompositePassDeltaKeyer(const FObjectInitializer& ObjectInitializer);
+	UE_API UCompositePassColorKeyer(const FObjectInitializer& ObjectInitializer);
 	
 	/** Destructor */
-	UE_API ~UCompositePassDeltaKeyer();
+	UE_API ~UCompositePassColorKeyer();
 
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
@@ -60,7 +60,7 @@ public:
 public:
 	/** Type of screen color (required). The keyer works best against red, green or blue backgrounds. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
-	ECompositeDeltaKeyerScreenType ScreenType;
+	ECompositeColorKeyerScreenType ScreenType;
 
 	/** Static background key color.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (OnlyUpdateOnInteractionEnd, EditCondition = "CleanPlate == nullptr"))
@@ -74,15 +74,15 @@ public:
 	TObjectPtr<UTexture> CleanPlate;
 
 	/** Weight of the foreground red channel contributing to the key matte hardness. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeDeltaKeyerScreenType::Red"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeColorKeyerScreenType::Red"))
 	float RedWeight;
 
 	/** Weight of the foreground green channel contributing to the key matte hardness. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeDeltaKeyerScreenType::Green"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeColorKeyerScreenType::Green"))
 	float GreenWeight;
 
 	/** Weight of the foreground blue channel contributing to the key matte hardness. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeDeltaKeyerScreenType::Blue"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeColorKeyerScreenType::Blue"))
 	float BlueWeight;
 
 	/** Thresholds any alpha value outside the specified range to zero or one respectively, with linear interpolation in-between. */
@@ -107,7 +107,7 @@ public:
 
 	/** Vizualize the alpha key or fill. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
-	ECompositeDeltaKeyerVisualization Visualization;
+	ECompositeColorKeyerVisualization Visualization;
 
 	/** Invert the alpha key. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
