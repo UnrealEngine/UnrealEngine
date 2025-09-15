@@ -356,6 +356,10 @@ void UControlRigPoseAsset::PostLoad()
 
 void UControlRigPoseAsset::SavePose(UControlRig* InControlRig, bool bUseAll)
 {
+	if (!InControlRig)
+	{
+		return;
+	}
 	Pose.SavePose(InControlRig,bUseAll);
 }
 
@@ -382,6 +386,11 @@ void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, boo
 
 void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMirror, bool bClearSelection)
 {
+	if (!InControlRig)
+	{
+		return;
+	}
+	
 #if WITH_EDITOR
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"));
 	InControlRig->Modify();
@@ -420,6 +429,10 @@ void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMir
 
 void UControlRigPoseAsset::GetCurrentPose(UControlRig* InControlRig, FControlRigControlPose& OutPose)
 {
+	if (!InControlRig)
+	{
+		return;
+	}
 	OutPose.SavePose(InControlRig, true);
 }
 
@@ -427,7 +440,10 @@ void UControlRigPoseAsset::GetCurrentPose(UControlRig* InControlRig, FControlRig
 TArray<FRigControlCopy> UControlRigPoseAsset::GetCurrentPose(UControlRig* InControlRig) 
 {
 	FControlRigControlPose TempPose;
-	TempPose.SavePose(InControlRig,true);
+	if (InControlRig)
+	{
+		TempPose.SavePose(InControlRig,true);
+	}
 	return TempPose.GetPoses();
 }
 
