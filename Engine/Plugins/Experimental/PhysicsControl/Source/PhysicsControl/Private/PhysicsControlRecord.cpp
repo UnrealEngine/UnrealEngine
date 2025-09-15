@@ -32,7 +32,8 @@ FVector FPhysicsControlRecord::GetControlPoint() const
 }
 
 //======================================================================================================================
-bool FPhysicsControlRecord::InitConstraint(UObject* ConstraintDebugOwner, FName ControlName)
+bool FPhysicsControlRecord::InitConstraint(
+	UObject* ConstraintDebugOwner, FName ControlName, bool bWarnAboutInvalidNames)
 {
 	if (!ConstraintInstance.IsValid())
 	{
@@ -47,18 +48,24 @@ bool FPhysicsControlRecord::InitConstraint(UObject* ConstraintDebugOwner, FName 
 
 	if (ParentComponent.IsValid() && !PhysicsControl.ParentBoneName.IsNone() && !ParentBody)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("Failed to find expected parent body %s when making constraint for control %s"),
-			*PhysicsControl.ParentBoneName.ToString(),
-			*ControlName.ToString());
+		if (bWarnAboutInvalidNames)
+		{
+			UE_LOG(LogPhysicsControl, Warning,
+				TEXT("Failed to find expected parent body %s when making constraint for control %s"),
+				*PhysicsControl.ParentBoneName.ToString(),
+				*ControlName.ToString());
+		}
 		return false;
 	}
 	if (ChildComponent.IsValid() && !PhysicsControl.ChildBoneName.IsNone() && !ChildBody)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("Failed to find expected child body %s when making constraint for control %s"),
-			*PhysicsControl.ChildBoneName.ToString(),
-			*ControlName.ToString());
+		if (bWarnAboutInvalidNames)
+		{
+			UE_LOG(LogPhysicsControl, Warning,
+				TEXT("Failed to find expected child body %s when making constraint for control %s"),
+				*PhysicsControl.ChildBoneName.ToString(),
+				*ControlName.ToString());
+		}
 		return false;
 	}
 
@@ -78,7 +85,6 @@ bool FPhysicsControlRecord::InitConstraint(UObject* ConstraintDebugOwner, FName 
 	ConstraintInstance->SetLinearPositionDrive(true, true, true);
 	ConstraintInstance->SetLinearVelocityDrive(true, true, true);
 
-	// Ensure the control point is set
 	UpdateConstraintControlPoint();
 
 	return true;
