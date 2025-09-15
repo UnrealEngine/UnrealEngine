@@ -21,9 +21,25 @@ void VTaskGroup::VisitReferencesImpl(TVisitor& Visitor)
 {
 	FCellUniqueLock Lock(Mutex);
 
-	for (TSet<TWriteBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
+	for (TSet<TWeakBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
 	{
 		Visitor.Visit(Iter->Get(), TEXT("ActiveTasks"));
+	}
+}
+
+void VTaskGroup::ConductCensusImpl()
+{
+	FCellUniqueLock Lock(Mutex);
+
+	for (TSet<TWeakBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
+	{
+		// If the cell that the VTask is allocated in is not marked (i.e. non-live) during GC marking,
+		// the weak reference will be removed; thus, we can remove the task from our group.
+		// This can happen if a task is garbage-collected after it starts but before ending naturally.
+		if (Iter->ClearWeakDuringCensus())
+		{
+			Iter.RemoveCurrent();
+		}
 	}
 }
 
@@ -34,7 +50,7 @@ int64 VTaskGroup::GetNumActive()
 	return ActiveTasks.Num();
 }
 
-bool VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
+bool VTaskGroup::AddTask(FAllocationContext, VTask& Task)
 {
 	// Only root-level tasks are needed in the task group.
 	// Child tasks can be found by walking the task graph.
@@ -45,15 +61,12 @@ bool VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
 
 	FCellUniqueLock Lock(Mutex);
 
-	TPair<FSetElementId, bool> Result = ActiveTasks.Emplace(InPlace, Context, Task);
-
-	// If Emplace found this VTask existing in the set already, something is wrong.
-	V_DIE_IF(Result.Get<1>());
+	ActiveTasks.Emplace(InPlace, Task);
 
 	return true;
 }
 
-bool VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
+bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 {
 	// Only root-level tasks are needed in the task group.
 	// Child tasks can be found by walking the task graph.
@@ -64,11 +77,8 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
 
 	FCellUniqueLock Lock(Mutex);
 
-	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Context, &Task] {
-		TPair<FSetElementId, bool> Result = ActiveTasks.Emplace(InPlace, Context, Task);
-
-		// If Emplace found this VTask existing in the set already, something is wrong.
-		V_DIE_IF(Result.Get<1>());
+	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Task] {
+		ActiveTasks.Emplace(InPlace, Task);
 	});
 	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
 
@@ -79,10 +89,7 @@ bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 {
 	FCellUniqueLock Lock(Mutex);
 
-	// RemoveByHash allows us to avoid constructing a temporary TWriteBarrier<VTask> and
-	// running an unnecessary write barrier.
-	uint32 KeyHash = GetTypeHash(Task);
-	return ActiveTasks.RemoveByHash(KeyHash, &Task) > 0;
+	return ActiveTasks.Remove(TWeakBarrier<VTask>(Task)) > 0;
 }
 
 bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
@@ -91,10 +98,9 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 
 	// RemoveByHash allows us to avoid constructing a temporary TWriteBarrier<VTask> and
 	// running an unnecessary write barrier.
-	uint32 KeyHash = GetTypeHash(Task);
 	bool bFoundTask = false;
-	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, KeyHash, TaskPtr = &Task, &bFoundTask] {
-		bFoundTask = ActiveTasks.RemoveByHash(KeyHash, TaskPtr) > 0;
+	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
+		bFoundTask = ActiveTasks.Remove(TWeakBarrier<VTask>(Task)) > 0;
 	});
 	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
 	return bFoundTask;
