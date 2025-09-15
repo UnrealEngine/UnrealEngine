@@ -43,26 +43,27 @@
 #if WITH_EDITOR
 void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh)
 {
-	FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
-
-	if (const FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel())
+	if (HasAnyMeshClothingAssetBindings(&SkeletalMesh))
 	{
-		const int32 NumLods = Mesh->LODModels.Num();
-		for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
+		FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
+
+		if (const FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel())
 		{
-			UnbindFromSkeletalMesh(Asset, SkeletalMesh, LodIndex);
+			const int32 NumLods = Mesh->LODModels.Num();
+			for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
+			{
+				UnbindFromSkeletalMesh(Asset, SkeletalMesh, LodIndex);
+			}
 		}
 	}
 }
 
 void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex)
 {
-	// Find the chunk(s) we created
-	if (FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel())
+	if (HasAnyLodMeshClothingAssetBindings(&SkeletalMesh, MeshLodIndex))
 	{
-		bool bChangedMesh = false;
-
-		if (!Mesh->LODModels.IsValidIndex(MeshLodIndex))
+		FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel();
+		if (!Mesh || !Mesh->LODModels.IsValidIndex(MeshLodIndex))
 		{
 			UE_LOG(LogClothingAsset, Warning, TEXT("Failed to remove clothing asset [%s] from mesh LOD%d as that LOD doesn't exist."),
 				*Asset.GetName(),
@@ -70,6 +71,7 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 			return;
 		}
 
+		bool bChangedMesh = false;
 		FSkeletalMeshLODModel& LodModel = Mesh->LODModels[MeshLodIndex];
 
 		for (int32 SectionIdx = LodModel.Sections.Num() - 1; SectionIdx >= 0; --SectionIdx)
@@ -124,6 +126,33 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 			FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
 		}
 	}
+}
+
+bool ClothingAssetUtils::HasAnyMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh)
+{
+	if (const FSkeletalMeshModel* const MeshModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr)
+	{
+		for (int32 LodIndex = 0; LodIndex < MeshModel->LODModels.Num(); ++LodIndex)
+		{
+			if (MeshModel->LODModels[LodIndex].HasClothData())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool ClothingAssetUtils::HasAnyLodMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh, int32 LodIndex)
+{
+	if (const FSkeletalMeshModel* const MeshModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr)
+	{
+		if (MeshModel->LODModels.IsValidIndex(LodIndex) && MeshModel->LODModels[LodIndex].HasClothData())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void ClothingAssetUtils::GetAllMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh, TArray<FClothingAssetMeshBinding>& OutBindings)
