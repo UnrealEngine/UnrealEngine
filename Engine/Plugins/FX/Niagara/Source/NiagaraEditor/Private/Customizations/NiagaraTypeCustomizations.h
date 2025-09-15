@@ -279,6 +279,7 @@ private:
 	TSharedPtr<SComboButton> NiagaraParameterButton;
 	class UNiagaraSystem* BaseSystem;
 	FVersionedNiagaraEmitter BaseEmitter;
+	FGuid BaseEmitterHandleId;
 	UNiagaraRendererProperties* RenderProps;
 	//-TODO:stateless:Remove and unify emitter
 	class UNiagaraStatelessEmitter* StatelessEmitter = nullptr;

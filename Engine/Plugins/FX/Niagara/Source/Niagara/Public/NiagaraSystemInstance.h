@@ -20,6 +20,8 @@ class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraGPUSystemTick;
 class UNiagaraSimCache;
 class FNiagaraSystemGpuComputeProxy;
+struct FNiagaraParameterStore;
+struct FNiagaraScriptResolvedDataInterfaceInfo;
 
 using FNiagaraSystemInstancePtr = TSharedPtr<FNiagaraSystemInstance, ESPMode::ThreadSafe>;
 
@@ -364,6 +366,8 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API bool UsesCollection(const UNiagaraParameterCollection* Collection) const;
+
+	FORCEINLINE int32 GetPerInstanceDIFunctionNum(ENiagaraSystemSimulationScript ScriptType) const { return PerInstanceDIFunctions[(int32)ScriptType].Num(); }
 #endif
 
 	inline bool IsPendingSpawn() const { return (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawn) || (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawnPaused); }

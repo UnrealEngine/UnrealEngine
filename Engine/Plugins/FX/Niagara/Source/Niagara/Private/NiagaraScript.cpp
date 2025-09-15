@@ -705,15 +705,6 @@ UNiagaraScript* UNiagaraScript::CreateCompilationCopy()
 	return Result;
 }
 
-// intended to be used for scripts belonging to standalone emitters.  This ensures that no runtime data generated from
-// transient systems are stored in the script.
-void UNiagaraScript::ClearResolvedData()
-{
-	ResolvedDataInterfaces.Empty();
-	ResolvedUserDataInterfaceBindings.Empty();
-	ResolvedUObjectInfos.Empty();
-}
-
 #endif
 
 FVersionedNiagaraEmitter UNiagaraScript::GetOuterEmitter() const
@@ -1576,45 +1567,6 @@ bool UNiagaraScript::ContainsUsage(ENiagaraScriptUsage InUsage) const
 	return false;
 }
 
-const FNiagaraScriptExecutionParameterStore* UNiagaraScript::GetExecutionReadyParameterStore(ENiagaraSimTarget SimTarget)
-{
-#if WITH_EDITORONLY_DATA
-	if (!IsScriptCooked())
-	{
-		if (SimTarget == ENiagaraSimTarget::CPUSim && IsReadyToRun(ENiagaraSimTarget::CPUSim))
-		{
-			if (!ScriptExecutionParamStoreCPU.bInitialized)
-			{
-				ScriptExecutionParamStoreCPU.InitFromOwningScript(this, SimTarget, false);
-
-				// generate the function bindings for those external functions where there's no user (per-instance) data required
-				GenerateDefaultFunctionBindings();
-			}
-			return &ScriptExecutionParamStoreCPU;
-		}
-		else if (SimTarget == ENiagaraSimTarget::GPUComputeSim && IsReadyToRun(ENiagaraSimTarget::GPUComputeSim))
-		{
-			if (!ScriptExecutionParamStoreGPU.bInitialized)
-			{
-				ScriptExecutionParamStoreGPU.InitFromOwningScript(this, SimTarget, false);
-			}
-			return &ScriptExecutionParamStoreGPU;
-		}
-	}
-#endif
-	TOptional<ENiagaraSimTarget> ActualSimTarget = GetSimTarget();
-	if (ActualSimTarget.IsSet())
-	{
-		if (ActualSimTarget == SimTarget)
-		{
-			return &ScriptExecutionParamStore;
-		}
-
-		UE_LOG(LogNiagara, Warning, TEXT("SimTarget is '%d' but expecting '%d' on Script '%s' Usage '%d'"), int(ActualSimTarget.GetValue()), int(SimTarget), *GetFullName(), int(Usage));
-	}
-	return nullptr;
-}
-
 TOptional<ENiagaraSimTarget> UNiagaraScript::GetSimTarget() const
 {
 	switch (Usage)
@@ -1648,51 +1600,6 @@ TOptional<ENiagaraSimTarget> UNiagaraScript::GetSimTarget() const
 	return TOptional<ENiagaraSimTarget>();
 }
 
-void UNiagaraScript::GenerateDefaultFunctionBindings()
-{
-	// generate the function bindings for those external functions where there's no user (per-instance) data required
-	auto SimTarget = GetSimTarget();
-	const int32 ExternalFunctionCount = CachedScriptVM.CalledVMExternalFunctions.Num();
-
-	if (SimTarget.IsSet() && ExternalFunctionCount)
-	{
-		CachedScriptVM.CalledVMExternalFunctionBindings.Empty(ExternalFunctionCount);
-
-		const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = GetExecutionReadyParameterStore(*SimTarget);
-		const auto& ScriptDataInterfaces = ScriptParameterStore->GetDataInterfaces();
-
-		const int32 DataInterfaceCount = FMath::Min(CachedScriptVM.DataInterfaceInfo.Num(), ScriptDataInterfaces.Num());
-
-		// If we are transacting do not perform the ensures here as they can result in false positives UE-201266
-		// For example, if we were to undo / redo these ensures will execute and ScriptDataInterfaces could be out of date resulting in a false positive, we will recache the script data post action and get the correct data
-	#if WITH_EDITORONLY_DATA
-		if ( !GIsTransacting )
-	#endif
-		{
-			ensureMsgf(DataInterfaceCount == CachedScriptVM.DataInterfaceInfo.Num(), TEXT("DataInterface count does not match VM this is likely caused by missing data interface classes"));
-			ensureMsgf(DataInterfaceCount == ScriptDataInterfaces.Num(), TEXT("DataInterface count does not match script data interfaces this is likely caused by missing data interface classes"));
-		}
-
-		for (const FVMExternalFunctionBindingInfo& BindingInfo : CachedScriptVM.CalledVMExternalFunctions)
-		{
-			FVMExternalFunction& FuncBind = CachedScriptVM.CalledVMExternalFunctionBindings.AddDefaulted_GetRef();
-
-			for (int32 DataInterfaceIt = 0; DataInterfaceIt < DataInterfaceCount; ++DataInterfaceIt)
-			{
-				const FNiagaraScriptDataInterfaceCompileInfo& ScriptInfo = CachedScriptVM.DataInterfaceInfo[DataInterfaceIt];
-				if (ScriptInfo.UserPtrIdx == INDEX_NONE && ScriptInfo.Name == BindingInfo.OwnerName)
-				{
-					UNiagaraDataInterface* ScriptDataInterface = ScriptDataInterfaces[DataInterfaceIt];
-					if ( ensureMsgf(ScriptDataInterface, TEXT("Script(%s) Data Interface Slot %d is nullptr"), *GetFullNameSafe(this), DataInterfaceIt) )
-					{
-						ScriptDataInterfaces[DataInterfaceIt]->GetVMExternalFunction(BindingInfo, nullptr, FuncBind);
-					}
-				}
-			}
-		}
-	}
-}
-
 void UNiagaraScript::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -1705,61 +1612,6 @@ void UNiagaraScript::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		SystemOwner->EnsureFullyLoaded();
 		SystemOwner->WaitForCompilationComplete();
-	}
-
-	ScriptExecutionParamStore.Empty();
-	ScriptExecutionBoundParameters.Empty();
-
-	// Make sure the data interfaces are consistent to prevent crashes in later caching operations.
-	if (CachedScriptVM.DataInterfaceInfo.Num() != ResolvedDataInterfaces.Num())
-	{
-		UE_LOG(LogNiagara, Warning, TEXT("Data interface count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %s"), *GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("Compiled DataInterfaceInfos:"));
-		for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo : CachedScriptVM.DataInterfaceInfo)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *DataInterfaceCompileInfo.Name.ToString(), *DataInterfaceCompileInfo.Type.GetName());
-		}
-		UE_LOG(LogNiagara, Log, TEXT("Resolved DataInterfaceInfos:"));
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceInfo : ResolvedDataInterfaces)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s, Path:%s"),
-				*ResolvedDataInterfaceInfo.Name.ToString(), *ResolvedDataInterfaceInfo.ResolvedVariable.GetType().GetName(),
-				ResolvedDataInterfaceInfo.ResolvedDataInterface != nullptr
-					? *ResolvedDataInterfaceInfo.ResolvedDataInterface->GetPathName()
-					: TEXT("None"));
-		}
-
-		InvalidateCompileResults(TEXT("Data interface count mismatch during script presave."));
-		return;
-	}
-
-	if (CachedScriptVM.UObjectInfos.Num() != CachedDefaultUObjects.Num())
-	{
-		UE_LOG(LogNiagara, Warning, TEXT("UObject count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %s"), *GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("Compiled UObjects:"));
-		for (const FNiagaraScriptUObjectCompileInfo& Info : CachedScriptVM.UObjectInfos)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *Info.Variable.GetName().ToString(), *Info.Variable.GetType().GetName());
-		}
-		UE_LOG(LogNiagara, Log, TEXT("Cached UObjects:"));
-		for (const FNiagaraScriptUObjectCompileInfo& Info : CachedDefaultUObjects)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *Info.Variable.GetName().ToString(), *Info.Variable.GetType().GetName());
-		}
-		InvalidateCompileResults(TEXT("UObject count mismatch during script presave."));
-		return;
-	}
-
-	const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
-	if (TargetPlatform && TargetPlatform->RequiresCookedData())
-	{
-		TOptional<ENiagaraSimTarget> SimTarget = GetSimTarget();
-		if (SimTarget)
-		{
-			// Partial execution of InitFromOwningScript()
-			ScriptExecutionParamStore.AddScriptParams(this, SimTarget.GetValue(), false);
-			FNiagaraParameterStoreBinding::GetBindingData(&ScriptExecutionParamStore, &RapidIterationParameters, ScriptExecutionBoundParameters);
-		}
 	}
 
 	ResolveParameterCollectionReferences();
@@ -1870,16 +1722,6 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 		Super::Serialize(Ar);
 	}
 
-#if WITH_EDITORONLY_DATA
-	if (Ar.IsCooking() && Ar.IsSaving())
-	{
-		if (!HasValidParameterBindings())
-		{
-			UE_LOG(LogNiagara, Warning, TEXT("Mismatch between binding between RapidIterationParamters and ScriptExecutionParameters for system %s"), *GetFullName());
-		}
-	}
-#endif
-
 	bool IsValidShaderScript = false;
 	if (NiagaraVer < FNiagaraCustomVersion::DontCompileGPUWhenNotNeeded)
 	{
@@ -1896,6 +1738,7 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 		IsValidShaderScript = CanBeRunOnGpu();
 	}
 
+#if WITH_EDITOR
 	if (IsValidShaderScript)
 	{
 		if (NiagaraVer < FNiagaraCustomVersion::UseHashesToIdentifyCompileStateOfTopLevelScripts)
@@ -1913,7 +1756,6 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 		}
 	}
 
-#if WITH_EDITOR
 	if (Ar.IsSaving() && Ar.IsCooking() && Ar.IsPersistent() && !Ar.IsObjectReferenceCollector() && FShaderLibraryCooker::NeedsShaderStableKeys(EShaderPlatform::SP_NumPlatforms))
 	{
 		SaveShaderStableKeys(Ar.CookingTarget());
@@ -2100,54 +1942,7 @@ void UNiagaraScript::PostLoad()
 	
 	RapidIterationParameters.PostLoad(this);
 
-	if (FPlatformProperties::RequiresCookedData() || IsScriptCooked())
-	{
-		ScriptExecutionParamStore.PostLoad(this);
-
-		// if our bindings aren't valid, then something has gone wrong with our cook and we need to disable this Script, which will in turn
-		// disable the owning script and system
-		
-		if (!HasValidParameterBindings())
-		{
-#if WITH_EDITOR && IS_MONOLITHIC
-			UE_LOG(LogNiagara, Warning, TEXT("Mismatch between binding between RapidIterationParamters and ScriptExecutionParameters for system %s"), *GetFullName());
-#else
-			UE_LOG(LogNiagara, Error, TEXT("Mismatch between binding between RapidIterationParamters and ScriptExecutionParameters for system %s"), *GetFullName());
-#endif
-			
-			CachedScriptVM.Reset();
-			return;
-		}
-
-		RapidIterationParameters.Bind(&ScriptExecutionParamStore, &ScriptExecutionBoundParameters);
-		ScriptExecutionParamStore.bInitialized = true;
-		ScriptExecutionBoundParameters.Empty();
-
-		// generate the function bindings for those external functions where there's no user (per-instance) data required
-		GenerateDefaultFunctionBindings();
-	}
-
 #if WITH_EDITORONLY_DATA
-	// Only post load resolved data interfaces with editor data to avoid issues around postloading a data interace who's outer is to a different object.
-	// I.e. if we were to post load a data interface during UNiagaraEmitter postload phase that was outered to the UNiagaraSystem then the system would be post loaded during the emitters postload
-	// this can result in emitters not running because the shader has not been processed yet.
-	// When we run with editor data we defer this process to OnAssetLoaded but this doesn't exist in cooked builds
-	for (FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface : ResolvedDataInterfaces)
-	{
-		if (ResolvedDataInterface.ResolvedDataInterface != nullptr)
-		{
-			ResolvedDataInterface.ResolvedDataInterface->ConditionalPostLoad();
-		}
-	}
-
-	for (FNiagaraResolvedUObjectInfo& ResolvedUObject : ResolvedUObjectInfos)
-	{
-		if (ResolvedUObject.Object != nullptr)
-		{
-			ResolvedUObject.Object->ConditionalPostLoad();
-		}
-	}
-
 	// Because we might be using these cached data interfaces, we need to make sure that they are properly postloaded.
 	for (FNiagaraScriptDataInterfaceInfo& Info : CachedDefaultDataInterfaces)
 	{
@@ -2638,11 +2433,6 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 		++Iter;
 	}
 
-	if (bConvertedAnything)
-	{
-		InvalidateExecutionReadyParameterStores();
-	}
-
 	return bConvertedAnything;
 }
 
@@ -2897,7 +2687,6 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 
 	ResolveParameterCollectionReferences();
 	InvalidateAndEmptyDefaultDataInterfaces(CachedScriptVM.DataInterfaceInfo.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
-	ResolvedDataInterfaces.Empty();
 	for (const FNiagaraScriptDataInterfaceCompileInfo& Info : CachedScriptVM.DataInterfaceInfo)
 	{
 		int32 Idx = CachedDefaultDataInterfaces.AddDefaulted();
@@ -2971,8 +2760,6 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 			}
 		}
 	}
-
-	InvalidateExecutionReadyParameterStores();
 
 	OnVMScriptCompiled().Broadcast(this, InCompileId.ScriptVersionID);
 }
@@ -3184,15 +2971,6 @@ bool UNiagaraScript::ApplyRapidIterationParameters(TConstArrayView<FNiagaraVaria
 	}
 
 	return bStoreDirty;
-}
-
-void UNiagaraScript::InvalidateExecutionReadyParameterStores()
-{
-#if WITH_EDITORONLY_DATA
-	// Make sure that we regenerate any parameter stores, since they must be kept in sync with the layout from script compilation.
-	ScriptExecutionParamStoreCPU.Empty();
-	ScriptExecutionParamStoreGPU.Empty();
-#endif
 }
 
 void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompile)
@@ -3874,8 +3652,6 @@ void UNiagaraScript::SyncAliases(const FNiagaraAliasContext& ResolveAliasesConte
 	#endif
 	}
 
-	InvalidateExecutionReadyParameterStores();
-
 	// Now handle any Parameters overall..
 	for (int32 i = 0; i < GetVMExecutableData().Parameters.Parameters.Num(); i++)
 	{
@@ -3970,28 +3746,6 @@ void UNiagaraScript::SyncAliases(const FNiagaraAliasContext& ResolveAliasesConte
 		++Iterator;
 	}
 
-	// and cached default data interfaces
-	for (FNiagaraScriptDataInterfaceInfo& DataInterfaceInfo : CachedDefaultDataInterfaces)
-	{
-		const FNiagaraVariableBase TempNamedVariable(FNiagaraTypeDefinition::GetFloatDef(), DataInterfaceInfo.Name);
-		const FNiagaraVariableBase ResolvedVariable = FNiagaraUtilities::ResolveAliases(TempNamedVariable, ResolveAliasesContext);
-
-		// update the name
-		DataInterfaceInfo.Name = ResolvedVariable.GetName();
-
-		auto UpdateName = [&](FName& NameVariable)
-		{
-			if (NameVariable == TempNamedVariable.GetName())
-			{
-				NameVariable = ResolvedVariable.GetName();
-			}
-		};
-
-		// also update the MapRead/MapWrite member variables, they seem to typically match the Name parameter, but may be None
-		UpdateName(DataInterfaceInfo.RegisteredParameterMapRead);
-		UpdateName(DataInterfaceInfo.RegisteredParameterMapWrite);
-	}
-
 	// and UObjects
 	for (FNiagaraScriptUObjectCompileInfo& Info : CachedDefaultUObjects)
 	{
@@ -4046,7 +3800,6 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 		CachedParameterCollectionReferences = Script->CachedParameterCollectionReferences;
 		CachedDefaultUObjects = Script->CachedDefaultUObjects;
 		InvalidateAndEmptyDefaultDataInterfaces(Script->CachedDefaultDataInterfaces.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
-		ResolvedDataInterfaces.Empty();
 		for (const FNiagaraScriptDataInterfaceInfo& Info : Script->CachedDefaultDataInterfaces)
 		{
 			FNiagaraScriptDataInterfaceInfo AddInfo;
@@ -4087,7 +3840,6 @@ void UNiagaraScript::InvalidateCompileResults(const FString& Reason)
 	}
 	CachedDefaultUObjects.Reset();
 	InvalidateAndEmptyDefaultDataInterfaces(0, EDataInterfaceInvalidationMode::QueueInvaliation);
-	ResolvedDataInterfaces.Reset();
 }
 
 FText UNiagaraScript::GetDescription(const FGuid& VersionGuid)
@@ -4452,13 +4204,16 @@ bool UNiagaraScript::CanBeRunOnGpu()const
 	{
 		return false;
 	}
+#if WITH_EDITORONLY_DATA
 	for (const FNiagaraScriptDataInterfaceCompileInfo& InterfaceInfo : CachedScriptVM.DataInterfaceInfo)
 	{
-		if (InterfaceInfo.Type.IsValid() && !InterfaceInfo.CanExecuteOnTarget(ENiagaraSimTarget::GPUComputeSim))
+		const UNiagaraDataInterface* DefaultDataInterface = InterfaceInfo.GetDefaultDataInterface();
+		if (DefaultDataInterface == nullptr || DefaultDataInterface->CanExecuteOnTarget(ENiagaraSimTarget::GPUComputeSim) == false)
 		{
 			return false;
 		}
 	}
+#endif
 	return true;
 }
 
@@ -4550,23 +4305,4 @@ bool UNiagaraScript::UsesCollection(const UNiagaraParameterCollection* Collectio
 #endif
 	}
 	return false;
-}
-
-bool UNiagaraScript::HasValidParameterBindings() const
-{
-	const int32 RapidIterationParameterSize = RapidIterationParameters.GetParameterDataArray().Num();
-	const int32 ScriptExecutionParameterSize = ScriptExecutionParamStore.GetParameterDataArray().Num();
-
-	for (const auto& Binding : ScriptExecutionBoundParameters)
-	{
-		const int32 ParameterSize = Binding.Parameter.GetSizeInBytes();
-
-		if (((Binding.SrcOffset + ParameterSize) > RapidIterationParameterSize)
-			|| ((Binding.DestOffset + ParameterSize) > ScriptExecutionParameterSize))
-		{
-			return false;
-		}
-	}
-
-	return true;
 }

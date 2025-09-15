@@ -4,6 +4,8 @@
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
+#include "NiagaraSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScriptExecutionParameterStore)
 
@@ -179,16 +181,16 @@ uint32 FNiagaraScriptExecutionParameterStore::GenerateLayoutInfoInternal(TArray<
 	return InSrcOffset;
 }
 
-void FNiagaraScriptExecutionParameterStore::InitFromOwningScript(UNiagaraScript* Script, ENiagaraSimTarget SimTarget, bool bNotifyAsDirty)
+void FNiagaraScriptExecutionParameterStore::InitFromOwningScript(UNiagaraScript* Script, const FNiagaraScriptRuntimeCompiledData* ScriptRuntimeCompiledData, bool bNotifyAsDirty)
 {
 	//TEMPORARTY:
 	//We should replace the storage on the script with an FNiagaraParameterStore also so we can just copy that over here. Though that is an even bigger refactor job so this is a convenient place to break that work up.
 
 	Empty();
 
-	if (Script)
+	if (Script != nullptr && ScriptRuntimeCompiledData != nullptr)
 	{
-		AddScriptParams(Script, SimTarget, false);
+		AddScriptParams(Script, ScriptRuntimeCompiledData);
 
 		Script->RapidIterationParameters.Bind(this);
 
@@ -202,9 +204,9 @@ void FNiagaraScriptExecutionParameterStore::InitFromOwningScript(UNiagaraScript*
 	bInitialized = true;
 }
 
-void FNiagaraScriptExecutionParameterStore::AddScriptParams(UNiagaraScript* Script, ENiagaraSimTarget SimTarget, bool bTriggerRebind)
+void FNiagaraScriptExecutionParameterStore::AddScriptParams(UNiagaraScript* Script, const FNiagaraScriptRuntimeCompiledData* ScriptRuntimeCompiledData)
 {
-	if (Script == nullptr)
+	if (Script == nullptr || ScriptRuntimeCompiledData == nullptr)
 	{
 		return;
 	}
@@ -235,13 +237,13 @@ void FNiagaraScriptExecutionParameterStore::AddScriptParams(UNiagaraScript* Scri
 	}
 
 	// for VM scripts we need to build the script literals; in cooked builds this is already in the cached VM data
-	if (SimTarget != ENiagaraSimTarget::GPUComputeSim)
+	if (ScriptRuntimeCompiledData->SimTarget != ENiagaraSimTarget::GPUComputeSim)
 	{
 		ExecutableData.BakeScriptLiterals(CachedScriptLiterals);
 	}
 
-	check(Script->GetVMExecutableData().DataInterfaceInfo.Num() == Script->GetCachedDefaultDataInterfaces().Num());
-	for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface : Script->GetResolvedDataInterfaces())
+	check(Script->GetVMExecutableData().DataInterfaceInfo.Num() == ScriptRuntimeCompiledData->ResolvedDataInterfaces.Num());
+	for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface : ScriptRuntimeCompiledData->ResolvedDataInterfaces)
 	{
 		int32 VarOffset = INDEX_NONE;
 		bAdded |= AddParameter(ResolvedDataInterface.ParameterStoreVariable, false, false, &VarOffset);
@@ -251,20 +253,14 @@ void FNiagaraScriptExecutionParameterStore::AddScriptParams(UNiagaraScript* Scri
 		}
 	}
 
-	check(Script->GetVMExecutableData().UObjectInfos.Num() == Script->GetCachedDefaultUObjects().Num());
-	for (const FNiagaraResolvedUObjectInfo& Info : Script->GetResolvedUObjects())
+	for (const FNiagaraResolvedUObjectInfo& ResolvedUObject : ScriptRuntimeCompiledData->ResolvedUObjects)
 	{
 		int32 VarOffset = INDEX_NONE;
-		bAdded |= AddParameter(Info.ResolvedVariable, false, false, &VarOffset);
+		bAdded |= AddParameter(ResolvedUObject.ResolvedVariable, false, false, &VarOffset);
 		if (GetUObjects().IsValidIndex(VarOffset))
 		{
-			SetUObject(Info.Object, VarOffset);
+			SetUObject(ResolvedUObject.Object, VarOffset);
 		}
-	}
-
-	if (bAdded && bTriggerRebind)
-	{
-		OnLayoutChange();
 	}
 }
 #endif
@@ -278,9 +274,10 @@ FNiagaraScriptInstanceParameterStore::FNiagaraScriptInstanceParameterStore()
 	, bInitialized(false)
 {}
 
-void FNiagaraScriptInstanceParameterStore::InitFromOwningContext(UNiagaraScript* Script, ENiagaraSimTarget SimTarget, bool bNotifyAsDirty)
+void FNiagaraScriptInstanceParameterStore::InitFromOwningContext(UNiagaraScript* Script, const FNiagaraScriptRuntimeData* InScriptRuntimeData, bool bNotifyAsDirty)
 {
-	const FNiagaraScriptExecutionParameterStore* SrcStore = Script ? Script->GetExecutionReadyParameterStore(SimTarget) : nullptr;
+	const FNiagaraScriptExecutionParameterStore* SrcStore = InScriptRuntimeData != nullptr 
+		? InScriptRuntimeData->GetExecutionReadyParameterStore() : nullptr;
 
 #if WITH_EDITORONLY_DATA
 	DebugName = Script ? FString::Printf(TEXT("ScriptExecParamStore %s %p"), *Script->GetFullName(), this) : TEXT("");

@@ -31,6 +31,8 @@ class UNiagaraEmitter;
 class UNiagaraEventReceiverEmitterAction;
 class UNiagaraSimulationStageBase;
 class UNiagaraEditorDataBase;
+class UNiagaraSystem;
+struct FNiagaraScriptRuntimeCompiledData;
 
 //TODO: Event action that spawns other whole Systems?
 //One that calls a BP exposed delegate?
@@ -385,7 +387,7 @@ struct FVersionedNiagaraEmitterData
 	UNiagaraScript* GetGPUComputeScript() { return GPUComputeScript; }
 	const UNiagaraScript* GetGPUComputeScript() const { return GPUComputeScript; }
 	inline const TArray<FNiagaraEventScriptProperties>& GetEventHandlers() const { return EventHandlerScriptProps; }
-	NIAGARA_API void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter);
+	NIAGARA_API void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter, const FGuid& EmitterHandleId);
 	NIAGARA_API void CacheFromShaderCompiled();
 	bool IsAllowedToExecute() const { return bIsAllowedToExecute; }
 	NIAGARA_API bool UsesInterpolatedSpawning() const;
@@ -429,8 +431,10 @@ struct FVersionedNiagaraEmitterData
 	template<typename TAction>
 	void ForEachScript(TAction Func) const;
 
+	/** Performs the passed action for all platform sets in this emitter.
+	Include NiagaraEmitterImpl.h to be able to call this function */
 	template<typename TAction>
-	void ForEachPlatformSet(TAction Func);
+	inline void ForEachPlatformSet(const UNiagaraSystem& OwningSystem, const FGuid& EmitterHandleId, TAction Func);
 
 	/** Returns true if this emitter's platform filter allows it on this platform and quality level. */
 	NIAGARA_API bool IsAllowedByScalability() const;
@@ -1125,38 +1129,4 @@ void FVersionedNiagaraEmitterData::ForEachScript(TAction Func) const
 	{
 		Func(EventScriptProps.Script);
 	}
-}
-
-template<typename TAction>
-void FVersionedNiagaraEmitterData::ForEachPlatformSet(TAction Func)
-{
-	Func(Platforms);
-
-	for (FNiagaraEmitterScalabilityOverride& Override : ScalabilityOverrides.Overrides)
-	{
-		Func(Override.Platforms);
-	}
-
-	for (UNiagaraRendererProperties* Renderer : RendererProperties)
-	{
-		if(Renderer)
-		{
-			Renderer->ForEachPlatformSet(Func);
-		}
-	}
-
-	auto HandleScript = [Func](UNiagaraScript* NiagaraScript)
-	{
-		if (NiagaraScript)
-		{
-			for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceInfo : NiagaraScript->GetResolvedDataInterfaces())
-			{
-				if (UNiagaraDataInterfacePlatformSet* PlatformSetDI = Cast<UNiagaraDataInterfacePlatformSet>(DataInterfaceInfo.ResolvedDataInterface))
-				{
-					Func(PlatformSetDI->Platforms);
-				}
-			}
-		}
-	};
-	ForEachScript(HandleScript);
 }

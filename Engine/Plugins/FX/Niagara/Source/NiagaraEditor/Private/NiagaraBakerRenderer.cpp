@@ -10,6 +10,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraBatchedElements.h"
 #include "NiagaraEditorCommon.h"
+#include "NiagaraScriptRuntimeData.h"
 
 #include "NiagaraDataInterfaceGrid2DCollection.h"
 
@@ -206,7 +207,9 @@ void FNiagaraBakerOutputBindingHelper::ForEachEmitterDataInterface(UNiagaraSyste
 		EmitterData->ForEachScript(
 			[&](UNiagaraScript* NiagaraScript)
 			{
-				if (const FNiagaraScriptExecutionParameterStore* SrcStore = NiagaraScript->GetExecutionReadyParameterStore(EmitterData->SimTarget))
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = NiagaraSystem->GetScriptRuntimeData(&EmitterHandle, *NiagaraScript).Get();
+				const FNiagaraScriptExecutionParameterStore* SrcStore = ScriptRuntimeData != nullptr ? ScriptRuntimeData->GetExecutionReadyParameterStore() : nullptr;
+				if (SrcStore != nullptr)
 				{
 					for (const FNiagaraVariableWithOffset& Variable : SrcStore->ReadParameterVariables())
 					{

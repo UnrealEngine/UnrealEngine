@@ -36,6 +36,7 @@
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
@@ -4882,11 +4883,17 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 				FString EmitterName = EmitterHandle != nullptr ? EmitterHandle->GetUniqueInstanceName() : FString();
 				bool bIsParameterMapDataInterface = false;
 				FName DataInterfaceName = FNiagaraHlslTranslator::GetDataInterfaceName(OuterInputNode->Input.GetName(), EmitterName, bIsParameterMapDataInterface);
-				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : CompiledScript->GetResolvedDataInterfaces())
+				
+				const FNiagaraEmitterHandle* EmitterHandleForScript = UNiagaraScript::IsSystemScript(CompiledScript->GetUsage()) ? nullptr : EmitterHandle;
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem.GetScriptRuntimeData(EmitterHandleForScript, *CompiledScript).Get();
+				if (ScriptRuntimeData != nullptr)
 				{
-					if (ResolvedDI.Name == DataInterfaceName)
+					for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
 					{
-						return ResolvedDI.ResolvedDataInterface;
+						if (ResolvedDI.Name == DataInterfaceName)
+						{
+							return ResolvedDI.ResolvedDataInterface;
+						}
 					}
 				}
 			}

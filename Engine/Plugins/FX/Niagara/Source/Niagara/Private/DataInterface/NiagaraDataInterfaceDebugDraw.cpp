@@ -2996,17 +2996,22 @@ bool UNiagaraDataInterfaceDebugDraw::GenerateCompilerTagPrefix(const FNiagaraFun
 
 #endif
 
-bool UNiagaraDataInterfaceDebugDraw::GPUContextInit(const FNiagaraScriptDataInterfaceCompileInfo& InInfo, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const
+bool UNiagaraDataInterfaceDebugDraw::GPUContextInit(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData, const TArray<FVMExternalFunctionBindingInfo>& CalledFunctions, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const
 {
-#if NIAGARA_COMPUTEDEBUG_ENABLED && WITH_EDITORONLY_DATA
-	FNDIDebugDrawInstanceData_GameThread* InstanceData = reinterpret_cast<FNDIDebugDrawInstanceData_GameThread*>(PerInstanceData);
-	for (const FNiagaraFunctionSignature& Sig : InInfo.RegisteredFunctions)
+	if (PerInstanceData == nullptr)
 	{
-		if (PerInstanceData && Sig.FunctionSpecifiers.Num() > 0)
+		return true;
+	}
+#if NIAGARA_COMPUTEDEBUG_ENABLED && WITH_EDITORONLY_DATA
+
+	FNDIDebugDrawInstanceData_GameThread* InstanceData = reinterpret_cast<FNDIDebugDrawInstanceData_GameThread*>(PerInstanceData);
+	for (const FVMExternalFunctionBindingInfo& Sig : CalledFunctions)
+	{
+		if (Sig.OwnerName == ResolvedDataInterfaceData.CompileName && Sig.FunctionSpecifiers.Num() > 0)
 		{
 			// The HLSL translator adds this function specifier in so that we have a unqiue key during compilation.
-			const FName* Specifier = Sig.FunctionSpecifiers.Find(NDIDebugDrawLocal::CompileTagKey);
-
+			const FVMFunctionSpecifier* SpecifierPtr = Sig.FindSpecifier(NDIDebugDrawLocal::CompileTagKey);
+			const FName* Specifier = SpecifierPtr != nullptr ? &SpecifierPtr->Value : nullptr;
 			if (Specifier && !Specifier->IsNone())
 			{
 				if (Sig.Name == NDIDebugDrawLocal::DrawLinePersistentName)
