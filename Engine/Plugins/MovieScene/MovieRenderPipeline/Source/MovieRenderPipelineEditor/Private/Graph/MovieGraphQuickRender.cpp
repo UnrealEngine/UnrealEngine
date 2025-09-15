@@ -351,7 +351,6 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 	OutJob->JobName = FString(TEXT("QuickRender"));
 
 	// Update the job to use the quick render graph (either the default, or the one specified in the settings)
-	TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>> OriginalGraphToDupeMap;
 	const UMovieGraphConfig* QuickRenderGraph = GetQuickRenderGraph(InQuickRenderSettings->GraphPreset.LoadSynchronous(), OriginalGraphToDupeMap);
 	if (!QuickRenderGraph)
 	{
@@ -395,6 +394,7 @@ void UMovieGraphQuickRenderSubsystem::PerformPostRenderCleanup()
 	TemporaryGraph = nullptr;
 	TemporaryExecutor = nullptr;
 	TemporaryEvaluatedGraph = nullptr;
+	OriginalGraphToDupeMap.Empty();
 	RenderingLevelSequence = nullptr;
 	UtilityLevelSequence = nullptr;
 	QuickRenderModeSettings = nullptr;
