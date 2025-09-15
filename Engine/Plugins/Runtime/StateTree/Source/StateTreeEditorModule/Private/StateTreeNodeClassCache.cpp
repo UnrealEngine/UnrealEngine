@@ -20,9 +20,9 @@
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 FStateTreeNodeClassData::FStateTreeNodeClassData(TNotNull<UStruct*> InStruct)
+	: StructAssetPath(InStruct->GetStructPathName())
+	, CachedStruct(InStruct)
 {
-	CachedStruct = InStruct;
-	StructAssetPath = InStruct->GetStructPathName();
 }
 
 // deprecated
@@ -54,9 +54,9 @@ UStruct* FStateTreeNodeClassData::GetStruct(bool bSilent)
 			{
 				Result = *BlueprintOb->GeneratedClass;
 			}
-			else if (Object != nullptr)
+			else if (UStruct* Struct = Cast<UStruct>(Object))
 			{
-				Result = Object->GetClass();
+				Result = Struct;
 			}
 
 			CachedStruct = Result;
@@ -88,7 +88,8 @@ const UStruct* FStateTreeNodeClassData::GetInstanceDataStruct(bool bSilent /*= f
 			TInstancedStruct<FStateTreeNodeBase> NodeInstance;
 			NodeInstance.InitializeAsScriptStruct(ScriptStruct);
 
-			CachedInstanceDataStruct = NodeInstance.Get().GetInstanceDataType();
+			Result = NodeInstance.Get().GetInstanceDataType();
+			CachedInstanceDataStruct = Result;
 		}
 	}
 

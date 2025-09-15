@@ -25,11 +25,11 @@ struct FStateTreeNodeClassData
 	UE_API FStateTreeNodeClassData(TNotNull<UStruct*> InStruct);
 	UE_API FStateTreeNodeClassData(const FTopLevelAssetPath& AssetPath);
 
-	UE_DEPRECATED(5.7, "Use the constructor with FAssetData")
+	UE_DEPRECATED(5.7, "Use the constructor with FTopLevelAssetPath")
 	UE_API FStateTreeNodeClassData(const FString& InClassAssetName, const FString& InClassPackage, const FName InStructName, UStruct* InStruct);
 
 	UE_DEPRECATED(5.7, "Use GetStructPath")
-	FName GetStructNameA() const
+	FName GetStructName() const
 	{
 		return StructAssetPath.GetAssetName();
 	}
@@ -53,7 +53,7 @@ struct FStateTreeNodeClassData
 	UE_API const UStruct* GetInstanceDataStruct(bool bSilent = false);
 
 private:
-	/**  struct or class asset path. */
+	/** struct or class asset path. */
 	FTopLevelAssetPath StructAssetPath;
 
 	/** Pointer to described struct or class. */
