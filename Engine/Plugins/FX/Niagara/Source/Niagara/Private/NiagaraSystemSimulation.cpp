@@ -1140,11 +1140,11 @@ void FNiagaraSystemSimulation::Tick_GameThread(float DeltaSeconds, const FGraphE
 	}
 }
 
-void FNiagaraSystemSimulation::MultiTick_GameThread(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent)
+bool FNiagaraSystemSimulation::MultiTick_GameThread(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	if (DeltaSecondsPerTick <= 0 || TicksToProcess <= 0)
 	{
-		return;
+		return false;
 	}
 
 	TickInfo.UsesFixedTick = true;
@@ -1180,6 +1180,8 @@ void FNiagaraSystemSimulation::MultiTick_GameThread(int32 TicksToProcess, float 
 			}
 		}
 	}
+
+	return TickInfo.TickNumber != (TicksToProcess - 1);
 }
 
 void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent)

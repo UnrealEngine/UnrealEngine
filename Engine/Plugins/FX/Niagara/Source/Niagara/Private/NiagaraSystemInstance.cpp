@@ -2345,7 +2345,7 @@ void FNiagaraSystemInstance::ManualTick(float DeltaSeconds, const FGraphEventRef
 	SystemSim->Tick_GameThread(DeltaSeconds, MyCompletionGraphEvent);
 }
 
-void FNiagaraSystemInstance::MultiTick(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent)
+bool FNiagaraSystemInstance::MultiTick(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraOverview_GT);
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraSystemInst_ComponentTickGT);
@@ -2354,7 +2354,7 @@ void FNiagaraSystemInstance::MultiTick(int32 TicksToProcess, float DeltaSecondsP
 
 	if (IsDisabled())
 	{
-		return;
+		return false;
 	}
 
 	TSharedPtr<FNiagaraSystemSimulation> SystemSim = GetSystemSimulation();
@@ -2362,7 +2362,7 @@ void FNiagaraSystemInstance::MultiTick(int32 TicksToProcess, float DeltaSecondsP
 	check(IsInGameThread());
 	check(bSolo);
 
-	SystemSim->MultiTick_GameThread(TicksToProcess, DeltaSecondsPerTick, MaxSimTime, MyCompletionGraphEvent);
+	return SystemSim->MultiTick_GameThread(TicksToProcess, DeltaSecondsPerTick, MaxSimTime, MyCompletionGraphEvent);
 }
 
 void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache, float DesiredAge, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent)
