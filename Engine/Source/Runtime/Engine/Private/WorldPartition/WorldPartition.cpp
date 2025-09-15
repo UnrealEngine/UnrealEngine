@@ -2517,21 +2517,22 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 			});
 		
 			TMap<UObject*, UObject*> CombinedReplacementMap;
-			FDelegateHandle OnObjectsReplacedHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddLambda([&CombinedReplacementMap](const TMap<UObject*, UObject*>& ReplacementMap)
-			{
-				CombinedReplacementMap.Append(ReplacementMap);
-			});
 
 			for (TObjectPtr<AActor>& LevelActor : LevelActors)
 			{
 				// Deal with deleted child actors that might have been deleted from previous calls to RerunConstructionScripts
 				if (IsValid(LevelActor))
 				{
+					FDelegateHandle OnComponentsReplacedHandle = LevelActor->OnComponentsReplaced.AddLambda([&CombinedReplacementMap](const TMap<UObject*, UObject*>& ReplacementMap)
+					{
+						CombinedReplacementMap.Append(ReplacementMap);
+					});
+
 					LevelActor->RerunConstructionScripts();
+					
+					LevelActor->OnComponentsReplaced.Remove(OnComponentsReplacedHandle);
 				}
 			}
-		
-			FCoreUObjectDelegates::OnObjectsReplaced.Remove(OnObjectsReplacedHandle);
 		
 			TMap<UObject*, UObject*> FinalReplacementMap;
 			TSet<UObject*> CurrentlyResolving;
