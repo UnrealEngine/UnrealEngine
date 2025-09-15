@@ -65,7 +65,7 @@ struct FKShapeElem
 	, Name(Copy.Name)
 	, ShapeType(Copy.ShapeType)
 	, bContributeToMass(Copy.bContributeToMass)
-	, CollisionEnabled(ECollisionEnabled::QueryAndPhysics)
+	, CollisionEnabled(Copy.CollisionEnabled)
 	, UserData(this)
 	{
 	}
