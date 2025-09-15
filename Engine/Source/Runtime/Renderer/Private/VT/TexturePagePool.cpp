@@ -39,7 +39,6 @@ void FTexturePagePool::Initialize(uint32 InNumPages)
 	{
 		FPageMapping& Mapping = PageMapping[i];
 		FMemory::Memset(Mapping, 0xff);
-		Mapping.Pad = 0u;
 		Mapping.NextIndex = Mapping.PrevIndex = i;
 	}
 }
