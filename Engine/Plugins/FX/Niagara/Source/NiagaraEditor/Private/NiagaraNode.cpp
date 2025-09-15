@@ -472,7 +472,10 @@ void UNiagaraNode::AutowireNewNode(UEdGraphPin* FromPin)
 
 		if (FirstPinOfSameType && GetSchema()->TryCreateConnection(FromPin, FirstPinOfSameType))
 		{
-			FromPin->GetOwningNode()->NodeConnectionListChanged();
+			if (UEdGraphNode* FromPinNode = FromPin->GetOwningNodeUnchecked())
+			{
+				FromPinNode->NodeConnectionListChanged();
+			}
 		}
 	}
 }
