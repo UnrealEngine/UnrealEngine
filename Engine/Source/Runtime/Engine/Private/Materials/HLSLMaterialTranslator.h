@@ -692,7 +692,7 @@ public:
 
 	const FShaderCodeChunk& AtParameterCodeChunk(int32 Index) const;
 	EDerivativeStatus GetDerivativeStatus(int32 Index) const;
-	FDerivInfo GetDerivInfo(int32 Index, bool bAllowNonFloat = false) const;
+	FDerivInfo GetDerivInfo(int32 Index, bool bAllowNonFloat = false);
 
 protected:
 	bool GetParameterOverrideValueForCurrentFunction(EMaterialParameterType ParameterType, FName ParameterName, FMaterialParameterMetadata& OutResult) const;
