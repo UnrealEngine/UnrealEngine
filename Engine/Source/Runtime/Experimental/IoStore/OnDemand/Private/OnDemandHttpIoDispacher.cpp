@@ -32,6 +32,9 @@
 
 #define UE_ALLOW_CACHE_POISONING !UE_BUILD_SHIPPING
 
+// TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
+
+extern const TCHAR* LexToString(EThreadPriority Priority);
 namespace UE::IoStore
 {
 ////////////////////////////////////////////////////////////////////////////////
@@ -45,6 +48,16 @@ extern float GIaxInvalidUrlChance;
 #if UE_ALLOW_CACHE_POISONING
 extern bool GIasPoisonCache;
 #endif // UE_ALLOW_CACHE_POISONING
+
+/** Matches the priority set up found in Engine/Source/Runtime/Online/HTTP/Private/HttpThread.cpp */
+static constexpr int32 GThreadPriorities[5] =
+{
+	EThreadPriority::TPri_Lowest,
+	EThreadPriority::TPri_BelowNormal,
+	EThreadPriority::TPri_SlightlyBelowNormal,
+	EThreadPriority::TPri_Normal,
+	EThreadPriority::TPri_AboveNormal
+};
 
 bool GHttpCacheEnabled = true;
 static FAutoConsoleVariableRef CVar_HttpCacheEnabled(
@@ -452,6 +465,8 @@ private:
 	virtual FIoStatus				CacheResponse(const FIoHttpResponse& Response) override;
 	virtual FIoStatus				EvictFromCache(const FIoHttpResponse& Response) override;
 
+	void							UpdateThreadPriorityIfNeeded();
+
 	bool							TryCreateHttpClient();
 	void							RecreateHttpClientIfNeeded();
 
@@ -464,6 +479,7 @@ private:
 	TUniquePtr<IIasCache>					Cache;
 	TUniquePtr<FMultiEndpointHttpClient>	HttpClient;
 	TUniquePtr<FRunnableThread>				Thread;
+	EThreadPriority							ThreadPriority = EThreadPriority::TPri_Normal;
 	FHttpQueue								HttpQueue;
 	FHostGroupRegistered					HostGroupRegisterd;
 	FEventRef								WakeUp;
@@ -479,18 +495,10 @@ static TUniquePtr<FHttpDispatcher> HttpDispatcher;
 FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 	: Cache(MoveTemp(InCache))
 {
-	static constexpr int32 ThreadPriorities[5] =
-	{
-		EThreadPriority::TPri_Lowest,
-		EThreadPriority::TPri_BelowNormal,
-		EThreadPriority::TPri_SlightlyBelowNormal,
-		EThreadPriority::TPri_Normal,
-		EThreadPriority::TPri_AboveNormal
-	};
+	const int32 ThreadPriorityIndex			= FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GThreadPriorities) - 1);
+	EThreadPriority DesiredThreadPriority	= (EThreadPriority)GThreadPriorities[ThreadPriorityIndex];
+	ThreadPriority							= DesiredThreadPriority;
 
-	const int32 ThreadPriorityIndex			= FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(ThreadPriorities) - 1);
-	EThreadPriority DesiredThreadPriority	= (EThreadPriority)ThreadPriorities[ThreadPriorityIndex];
-	EThreadPriority ThreadPriority			= EThreadPriority::TPri_Normal;
 	const uint32 StackSize					= 0; // Use default stack size
 	const uint64 ThreadAffinityMask			= FGenericPlatformAffinity::GetNoAffinityMask();
 	const EThreadCreateFlags CreateFlags	= EThreadCreateFlags::None;
@@ -527,6 +535,8 @@ uint32 FHttpDispatcher::Run()
 
 	for (;;)
 	{
+		UpdateThreadPriorityIfNeeded();
+
 		Tick();
 
 		if (bStopRequested.load(std::memory_order_relaxed))
@@ -803,6 +813,20 @@ FIoStatus FHttpDispatcher::CacheResponse(const FIoHttpResponse& Response)
 
 	FIoBuffer Copy(Response.GetBody());
 	return Cache->Put(Response.GetCacheKey(), Copy);
+}
+
+void FHttpDispatcher::UpdateThreadPriorityIfNeeded()
+{
+	// TODO - We should wake up the thread when 'ias.onDemandBackendThreadPriority' is updated
+	int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GThreadPriorities) - 1);
+	EThreadPriority DesiredThreadPriority = (EThreadPriority)GThreadPriorities[ThreadPriorityIndex];
+	if (DesiredThreadPriority != ThreadPriority)
+	{
+		UE_LOGFMT(LogHttpIoDispatcher, Log, "Updated IoService.Http thread priority to '{Priority}'", LexToString(DesiredThreadPriority));
+
+		FPlatformProcess::SetThreadPriority(DesiredThreadPriority);
+		ThreadPriority = DesiredThreadPriority;
+	}
 }
 
 bool FHttpDispatcher::TryCreateHttpClient()
