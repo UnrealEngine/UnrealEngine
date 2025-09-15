@@ -63,7 +63,7 @@ namespace Metasound::Frontend
 			.AddStep<FMapClassRegistrationEventsToNodeRegistryKeys>()
 			.AddStep<FReduceRegistrationEventsToCurrentStatus>()
 			.AddStep<FTransformNodeClassRegistrationEventsToClassInfo>()
-			.AddStep<FMapToFullClassName>();
+			.AddStep<FMapToNull>();
 		return Query;
 	}
 
