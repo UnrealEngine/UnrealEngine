@@ -361,11 +361,6 @@ public:
 			return false;
 		}
 
-		if (PermutationVector.Get<FMobileSSRQuality>() != EMobileSSRQuality::Disabled && !AreMobileScreenSpaceReflectionsEnabled(Parameters.Platform))
-		{
-			return false;
-		}
-
 		if (PermutationVector.Get<FSkyShadowing>() && !IsMobileDistanceFieldAOEnabled(Parameters.Platform))
 		{
 			return false;
