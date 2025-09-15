@@ -6,8 +6,9 @@ import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { useEffect, useRef } from "react";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
 import { ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, TableEntry } from "./StepOutcomeDataTypes";
-import { getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
+import { getCellAccents, getCellClasses, getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, resetCellClasses, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
 import { getHordeTheme } from "horde/styles/theme";
+import { observer } from "mobx-react-lite";
 
 // #region -- Styles --
 
@@ -270,7 +271,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 handler.poll();
             });
 
-        // Add all columns to the header row; these will be the changelists; these control downstream widths
+        // Add all columns to the header row; these will be the changelists & the summary; these control downstream widths
         scaffold.current.theaderrow.selectAll("th.col")
             .data([...stepOutcomeTable.getColumnHeaders()] as ColumnHeader[])
             .join("th")
@@ -281,12 +282,16 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("background-color", modeColors.content)
             .style("width", d => isSummaryHeader(d) ? "70px" : "30px")
             .style("font-size", d => (isDateHeader(d) || isSummaryHeader(d) ? "large" : "small"))
+            .style("right", d => isSummaryHeader(d) ? "0" : null)
+            .style("z-index", d => isSummaryHeader(d) ? 4 : 3)
             .style("box-sizing", "border-box")
             .style("writing-mode", "vertical-rl")
             .style("transform", "rotate(180deg)")
             .style("padding-bottom", "5px")
             .style("text-align", "right")
             .style("border", `1px solid ${modeColors.background}`)
+            .style("border", d => isSummaryHeader(d) ? `2px solid ${modeColors.content}` : `1px solid ${modeColors.background}`)
+
             .text(entry => isSummaryHeader(entry) ? entry.name : (isChangeHeader(entry) ? entry.change : (entry.date ?? "")))
             .on("mouseover", function (_event, d) {
                 const entry = d as unknown as ChangeHeader;
@@ -307,17 +312,21 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                     tooltipContent.style.paddingLeft = "4px";
 
                     const changeHeader = { change: entry.change ?? "-", date: entry.date ?? "-" };
+                    const original = new Date(changeHeader.date!);
+
+                    // UE-324856 - This is a temporary fix until the horde server is fixed.
+                    const corrected = new Date(original.getTime() - 4 * 60 * 60 * 1000);
 
                     const changeDiv = document.createElement("div");
                     changeDiv.innerHTML = `<strong>Change:</strong><p class="${tooltipClasses.tooltipLine}">${changeHeader.change}</p>`;
                     tooltipContent.appendChild(changeDiv);
 
                     const dateUTCDiv = document.createElement("div");
-                    dateUTCDiv.innerHTML = `<strong>Date (UTC):</strong><p class="${tooltipClasses.tooltipLine}">${new Date(changeHeader.date!).toISOString()}</p>`;
+                    dateUTCDiv.innerHTML = `<strong>Date (UTC):</strong><p class="${tooltipClasses.tooltipLine}">${corrected.toISOString()}</p>`;
                     tooltipContent.appendChild(dateUTCDiv);
 
                     const dateLocalDiv = document.createElement("div");
-                    dateLocalDiv.innerHTML = `<strong>Date (Local):</strong><p class="${tooltipClasses.tooltipLine}">${new Date(changeHeader.date!).toString()}</p>`;
+                    dateLocalDiv.innerHTML = `<strong>Date (Local):</strong><p class="${tooltipClasses.tooltipLine}">${corrected.toString()}</p>`;
                     tooltipContent.appendChild(dateLocalDiv);
 
                     attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
@@ -406,11 +415,23 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
         });
 
         // Accessability row highlights.
-        rows.on("mouseover", function () {
-            d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
+        rows.on("mouseover", function (_event, _d) {
+            const row = d3.select(this);
+            // color the row (optional)
+            row.style("background-color", theme.semanticColors.bodyBackgroundHovered, "important");
+
+            // also color the sticky step-name cell in this row so it shows the hover
+            row.select("td.step-name")
+                .style("background-color", theme.semanticColors.bodyBackgroundHovered, "important");
         })
             .on("mouseout", function () {
-                d3.select(this).style("background-color", null);
+                const row = d3.select(this);
+                // remove row-level inline background
+                row.style("background-color", null);
+
+                // restore the sticky cell background to the normal mode color
+                row.select("td.step-name")
+                    .style("background-color", modeColors.content, "important");
             });
 
         // Add the first "step name" column item.
@@ -470,18 +491,22 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("height", "100%")
                 .style("display", "inline-block")
                 .style("text-align", "center")
+                .style("border-right", d => isSummary(d) ? `2px solid ${modeColors.background}` : null)
+                .style("border-left", d => isSummary(d) ? `2px solid ${modeColors.background}` : null)
+                .style("box-shadow", "none")
                 .each(function (entry) {
                     const div = d3.select(this);
+                    resetCellClasses().forEach(cls => div.classed(cls, false));
 
                     if (!entry) {
                         div.text("").style("background-color", "transparent").style("cursor", "default");
                         return;
                     }
-
                     if (isStepOutcome(entry)) { // StepOutcomeTableEntry
                         div.text(""),
                             div.style("cursor", "pointer")
-                                .style("background-color", getCellStyle(entry).bgColor)
+                                .style("background-color", getCellStyle(entry, stepOutcomeTable.viewModelOptions).bgColor)
+                                .style("box-shadow", getCellAccents(entry).boxShadow)
                                 .on("click", () => onCellClick?.(entry))
                                 .on("mouseover", function () {
                                     const tooltipContent = document.createElement("div");
@@ -515,9 +540,21 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                 })
                                 .on("mouseout", () => {
                                     scaffold.current!.tooltip.style("opacity", 0);
-                                });
+                                })
+                        getCellClasses(entry).forEach(cls => div.classed(cls, true));
                     } else if (isSummary(entry)) { // SummaryTableEntry
-                        const ratio = entry.steps > 0 ? entry.stepsPass / entry.stepsCompleted : 0;
+                        let ratio: number = 0;
+
+                        if (entry.steps > 0) {
+                            let numerator: number = entry.stepsPass
+
+                            if (stepOutcomeTable.viewModelOptions.warningsAsSummarySuccess) {
+                                numerator += entry.stepsWarning;
+                            }
+
+                            ratio = numerator / entry.stepsCompleted;
+                        }
+
                         let ratioStr: string = `${(ratio * 100).toFixed(1)}%`;
 
                         div.style("cursor", "default")
@@ -616,7 +653,11 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .join("td")
                 .attr("class", "step-outcome-data");
 
-            dataCells.style("text-align", "center").style("border-right", `1px solid ${modeColors.content}`);
+            dataCells.style("text-align", "center")
+                .style("border-right", `1px solid ${modeColors.content}`)
+                .style("position", d => isSummary(d) ? "sticky" : null)
+                .style("right", d => isSummary(d) ? "0" : null)
+                .style("z-index", d => isSummary(d) ? 2 : 1);
 
             dataCells.selectAll("div")
                 .data(d => [d])
@@ -625,7 +666,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("height", "25px");
         });
 
-    }, [stepOutcomeTable.tableEntries, getCellStyle]);
+    }, [stepOutcomeTable.tableEntries, stepOutcomeTable.viewModelOptions, handler.lastRefreshDate, getCellStyle]);
 
     const gridStyle: React.CSSProperties = {
         display: 'grid',
@@ -644,7 +685,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 container.scrollLeft = container.scrollWidth;
             });
         }
-    }, [handler.StepOutcomeTableData]);
+    }, [handler.StepOutcomeTableData, stepOutcomeTable.viewModelOptions]);
 
     const updateMaxHeight = () => {
         if (containerRef.current) {
@@ -724,6 +765,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
  * @param onCellSelected Cell selected callback.
  * @returns React Component.
  */
-export const StepOutcomeD3Table: React.FC<{ stepOutcomeTable: StepOutcomeTable; handler: StepOutcomeDataHandler, onCellSelected: any; }> = ({ stepOutcomeTable, handler, onCellSelected }) => {
+export const StepOutcomeD3Table: React.FC<{ stepOutcomeTable: StepOutcomeTable; handler: StepOutcomeDataHandler, onCellSelected: any; }> = observer(({ stepOutcomeTable, handler, onCellSelected }) => {
     return GenerateD3Table(stepOutcomeTable, handler, onCellSelected);
-};
+});

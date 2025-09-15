@@ -5,21 +5,24 @@ import { Text } from '@fluentui/react/lib/Text';
 import { observer } from "mobx-react-lite";
 import React, { useEffect, useState } from 'react';
 import { StepOutcomeD3Table } from "./StepOutcomeD3Component";
-import { prettyPrintStepOutcomeFilters, prettyPrintStepOutcomeFiltersSummary, StepOutcomeDataHandler, StepOutcomeFilters } from "./StepOutcomeDataHandler";
+import { prettyPrintStepOutcomeFilters, prettyPrintStepOutcomeFiltersSummary, StepOutcomeDataHandler, StepOutcomeFilters, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
 import { StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import { sharedBorderStyle, stepOutcomeTableClasses } from "./StepOutcomeSharedUIComponents";
-import { toDate } from "./StepOutcomeUtilities";
+import { isTerminalState, toDate } from "./StepOutcomeUtilities";
 
 // #region -- View Components --
 
 type StepOutcomeTableProps = {
     filters: StepOutcomeFilters;
+    uiOptions: StepOutcomeViewOptions;
+
     handler: StepOutcomeDataHandler;
     onCellSelected: (item: StepOutcomeTableEntry) => void;
 };
 
 interface StepOutcomeViewProps {
     filter: StepOutcomeFilters;
+    uiOptions: StepOutcomeViewOptions;
     refreshTime?: number;
 }
 
@@ -50,6 +53,19 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
         }
     }, []);
 
+    const details: (string | JSX.Element)[][] = [
+        ['Date', startDate ? startDate.toDateString() : "N/A"],
+        ['Stream', item.streamId],
+        ['Code Change', item.change],
+        ['Job', item.jobName],
+        ['Step', item.stepResponse.name],
+        ['Duration', item.getDurationString()],
+        ['State', item.stepResponse.state],
+        isTerminalState(item) ? ['Outcome', item.stepResponse.outcome] : null,
+        ['Job Link', <a href={`/job/${item.jobId}`} target="_blank" rel="noopener noreferrer">View Job</a>],
+        ['Step Link', <a href={`/job/${item.jobId}?step=${item.stepResponse.id}`} target="_blank" rel="noopener noreferrer">View Step</a>],
+    ].filter((d): d is (string | JSX.Element)[] => Boolean(d));
+
     return (
         <Dialog
             modalProps={{
@@ -76,21 +92,9 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
             }}>
             <Stack>
                 <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { width: '100%', flexGrow: 0 } }}>
-
-                    {/* Left Column - Step Details*/}
+                    {/* Left Column - Step Details */}
                     <Stack styles={{ root: { width: '35%' } }} tokens={{ childrenGap: 4 }}>
-                        {[
-                            ['Date', startDate ? startDate.toDateString() : "N/A"],
-                            ['Stream', item.streamId],
-                            ['Code Change', item.change],
-                            ['Job', item.jobName],
-                            ['Step', item.stepResponse.name],
-                            ['Duration', item.getDurationString()],
-                            ['State', item.stepResponse.state],
-                            ['Outcome', item.stepResponse.outcome],
-                            ['Job Link', <a href={`/job/${item.jobId}`} target="_blank" rel="noopener noreferrer">View Job</a>],
-                            ['Step Link', <a href={`/job/${item.jobId}?step=${item.stepResponse.id}`} target="_blank" rel="noopener noreferrer">View Step</a>]
-                        ].map(([label, value], index) => (
+                        {details.map(([label, value], index) => (
                             <Stack key={`modal_step_item_${index}`} horizontal tokens={{ childrenGap: 12 }}>
                                 <Label styles={{ root: { minWidth: 100, padding: 0 } }}>{label}:</Label>
                                 <Text>{value}</Text>
@@ -142,8 +146,9 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
 /**
  * React Component that acts as a observable binder for data handler updates, and allows for easy swapping of other table types.
  */
-const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ handler, filters, onCellSelected }) => {
+const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ handler, filters, uiOptions, onCellSelected }) => {
     handler.updated;
+    uiOptions;
     const [dataCount, setDataCount] = useState(() => handler.StepOutcomeTableData.dataCount);
 
     useEffect(() => {
@@ -196,7 +201,7 @@ const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ h
  * @param StepOutcomeViewProps The filter to use for the step outcome, and the refresh cadence of the data.
  * @returns React Component.
  */
-export const StepOutcomeView: React.FC<StepOutcomeViewProps> = ({ filter, refreshTime }) => {
+export const StepOutcomeView: React.FC<StepOutcomeViewProps> = ({ filter, uiOptions, refreshTime }) => {
     useEffect(() => {
         handler.start();
 
@@ -211,6 +216,10 @@ export const StepOutcomeView: React.FC<StepOutcomeViewProps> = ({ filter, refres
     }, [filter]);
 
     useEffect(() => {
+        handler.StepOutcomeTableData.setViewModelOptions(uiOptions);
+    }, [uiOptions]);
+
+    useEffect(() => {
         if (refreshTime) {
             handler.setRefreshTime(refreshTime);
         }
@@ -222,7 +231,7 @@ export const StepOutcomeView: React.FC<StepOutcomeViewProps> = ({ filter, refres
         <Stack>
             <Stack key="step-outcome-table">
                 {selectedItem && (<StepOutcomeFocusModal item={selectedItem} onDismiss={() => setSelectedItem(null)} />)}
-                <StepOutcomeTableComponent handler={handler} filters={filter} onCellSelected={setSelectedItem} />
+                <StepOutcomeTableComponent handler={handler} filters={filter} uiOptions={uiOptions} onCellSelected={setSelectedItem} />
             </Stack>
         </Stack>
     );

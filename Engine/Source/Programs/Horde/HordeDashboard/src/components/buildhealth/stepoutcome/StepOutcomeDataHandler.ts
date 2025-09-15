@@ -78,6 +78,15 @@ export function prettyPrintStepOutcomeFiltersSummary(filters: StepOutcomeFilters
 }
 
 /**
+ * Data structure that controls the visual options for the StepOutcome
+ */
+export interface StepOutcomeViewOptions {
+    includeDateAnchors: boolean;
+    skippedAsRed: boolean;
+    warningsAsSummarySuccess: boolean;
+}
+
+/**
  * Data structure that controls the filtering & queries of the Data Handler.
  * @todo UE-309726 - This data structure can be simplified to reduce duplication, and reduce the need for the internal container to decode.
  */
@@ -88,7 +97,6 @@ export interface StepOutcomeFilters {
     steps?: string[];
     maxJobCount?: number;
     includePreflights: boolean;
-    includeDateAnchors: boolean;
 }
 
 // #endregion -- API Data Types & Utilities --
@@ -233,7 +241,7 @@ export class StepOutcomeDataHandler extends PollBase {
         if (jobHistoryCount.size > 0) {
             // Parallelize backend calls for change summaries
             const changeResults = await Promise.all(
-                changeQueries.map(({ streamId, query }) => backend.getChangeSummaries(streamId, undefined, undefined, jobHistoryCount.get(streamId), query.filter))
+                changeQueries.map(({ streamId, query }) => backend.getChangeSummaries(streamId, undefined, undefined, [...new Set(jobHistoryCount.get(streamId))], query.filter))
             );
 
             let flattenedResults = changeResults.flat();
@@ -276,14 +284,12 @@ export class StepOutcomeDataHandler extends PollBase {
                 // Summarize each row
             }
         }
-        
+
         this.StepOutcomeTableData.summarize();
 
         console.info(`Retrieved: ${this.jobData.length} job instance results for StepOutcome query.`);
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
-
-        this.StepOutcomeTableData.supportsDateAnchoredChanges = this.activeFilter.includeDateAnchors;
 
         this.setUpdated();
 

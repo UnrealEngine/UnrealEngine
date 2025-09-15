@@ -2,6 +2,8 @@
 
 import { ChangeSummaryData, GetStepResponse, IssueData } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
+import { StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
+import { action, makeObservable, observable } from "mobx";
 
 export const WarningStr: string = "Warnings";
 export const SuccessStr: string = "Success";
@@ -9,6 +11,7 @@ export const SkippedStr: string = "Skipped";
 export const FailureStr: string = "Failure";
 export const WaitingStr: string = "Waiting";
 export const RunningStr: string = "Running";
+export const AbortedStr: string = "Aborted";
 
 /**
  * Encodes a step outcome table entry to a stream qualified step name.
@@ -277,12 +280,19 @@ export class StepOutcomeTable {
 
     tableStreamMetadata: Map<string, number> = new Map<string, number>();
 
+    @observable
+    viewModelOptions: StepOutcomeViewOptions;
+
     /**
      * Table data structure
      */
     tableEntries: (StepOutcomeTableEntry | null)[][] = [];
 
     // #endregion --  Public Members --
+
+    constructor() {
+        makeObservable(this);
+    }
 
     // #region -- Private API --
 
@@ -384,7 +394,8 @@ export class StepOutcomeTable {
         if (insertionCol === undefined) {
             insertionCol = this.changeColHeaders.length;
             this.changeColLookup.set(tableEntry.change, insertionCol);
-            this.changeColHeaders.push({ type: "change", change: tableEntry.change, date: toDate(changeSummaryData?.dateUtc)?.toISOString() });
+            let changeDate = changeSummaryData?.dateUtc ? changeSummaryData?.dateUtc : tableEntry.jobCreateTime;
+            this.changeColHeaders.push({ type: "change", change: tableEntry.change, date: toDate(changeDate)?.toISOString() });
 
             for (const row of this.tableEntries) {
                 if (row) {
@@ -613,6 +624,16 @@ export class StepOutcomeTable {
         }
 
         return resultString;
+    }
+
+    /**
+     * Sets the view model options to use when interacting with the StepOutcomeTable.
+     * @param viewModelOptions The view model options to set.
+     */
+    @action
+    setViewModelOptions(viewModelOptions: StepOutcomeViewOptions) {
+        this.viewModelOptions = viewModelOptions;
+        this.supportsDateAnchoredChanges = viewModelOptions.includeDateAnchors;
     }
 
     // #endregion -- Public API --

@@ -1,6 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { RunningStr, StepOutcomeTableEntry, WaitingStr } from "./StepOutcomeDataTypes";
+
 export const DURATION_NOT_SET: number = -1;
+
+/**
+ * Gets whether the step outcome table entry is in a terminal state (no more work to be done), or results are still pending.
+ * @param stepOutcomeEntry The entry to consider.
+ * @returns True if the step has run to completion, false otherwise.
+ */
+export function isTerminalState(stepOutcomeEntry: StepOutcomeTableEntry): boolean {
+    if(stepOutcomeEntry.stepResponse.state === RunningStr || stepOutcomeEntry.stepResponse.state === WaitingStr)
+    {
+        return false;
+    }
+
+    return true;
+}
 
 /**
  * Normalizes an ambiguous input (Date | string) to a Date object. 

@@ -3,8 +3,8 @@
 import { mergeStyleSets, Spinner, SpinnerSize } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { observer } from "mobx-react-lite";
-import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
-import { FailureStr, SkippedStr, StepOutcomeTableEntry, SuccessStr, WarningStr } from "./StepOutcomeDataTypes";
+import { StepOutcomeDataHandler, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
+import { AbortedStr, FailureStr, RunningStr, SkippedStr, StepOutcomeTableEntry, SuccessStr, WarningStr } from "./StepOutcomeDataTypes";
 
 // #region -- Constants --
 
@@ -23,6 +23,29 @@ export const sharedBorderStyle = {
 export const stepOutcomeTableClasses = mergeStyleSets({
     root: {
         maxWidth: "min(85vw, 2400px)",
+    },
+    redX: {
+        position: "relative",
+        overflow: "visible",
+        selectors: {
+            "&::before, &::after": {
+                content: "''",
+                position: "absolute",
+                left: "50%",
+                top: "50%",
+                width: "140%",
+                height: "2px",
+                background: "red",
+                transformOrigin: "center",
+                pointerEvents: "none",
+            },
+            "&::before": {
+                transform: "translate(-50%, -50%) rotate(45deg)",
+            },
+            "&::after": {
+                transform: "translate(-50%, -50%) rotate(-45deg)",
+            },
+        },
     },
 });
 
@@ -49,15 +72,63 @@ export function getColorRecords(): Record<string, string> {
 }
 
 /**
+ * Gets the set of conditional classes to remove from the cells.
+ * @returns The list of all conditional classes to remove from the cell.
+ */
+export function resetCellClasses(): string[] {
+    const allClasses = [
+        stepOutcomeTableClasses.redX,
+    ];
+
+    return allClasses;
+}
+
+/**
+ * Gets the classes for a step outcome table entry cell.
+ * @param entry The step outcome table entry of which to base the classes on.
+ * @returns The classes to apply to the cell.
+ */
+export function getCellClasses(entry: StepOutcomeTableEntry | null): string[] {
+    const classes: string[] = [];
+
+    if (!entry) return classes;
+
+    if (entry.stepResponse.state === AbortedStr) {
+        classes.push(stepOutcomeTableClasses.redX);
+    }
+
+    return classes;
+}
+
+/**
+ * Gets the accents for a step outcome table entry cell.
+ * @param entry The step outcome table entry of which to base the accents on.
+ * @returns The accents to apply to the cell.
+ */
+export function getCellAccents(entry: StepOutcomeTableEntry | null): { boxShadow: string } {
+    const standard = { boxShadow: "none" };
+
+    if (!entry) {
+        return standard;
+    }
+
+    if (entry.stepResponse.state == SkippedStr || entry.stepResponse.state == AbortedStr) {
+        return { boxShadow: "inset 0 0 0 4px black" };
+    }
+
+    return standard;
+}
+
+/**
  * Gets the cell style given the provided StepOutcomeTableEntry.
  * @param entry The entry to base the style off of.
+ * @param viewModelOptions The view model options to consider while applying styles.
  * @returns The matching style given the state of the entry. 
  */
-export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: string } {
+export function getCellStyle(entry: StepOutcomeTableEntry | null, viewModelOptions: StepOutcomeViewOptions): { bgColor: string } {
     const colors: Record<string, string> = getColorRecords();
 
     let resultColor: string = 'transparent';
-
     if (!entry) {
         return { bgColor: resultColor };
     }
@@ -69,7 +140,7 @@ export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: st
     // narrowly select the edge cases (e.g. outcome=success && state=completed uniquely signifies a completed run with no errors, otherwise outcome=success it could mean ready, waiting, or running).
     // Then we can fall back to the state as the truth.
     if (outcome === FailureStr) {
-        resultColor = state === SkippedStr ? colors[SkippedStr] : colors[FailureStr];
+        resultColor = (state === SkippedStr && !viewModelOptions.skippedAsRed) ? colors[SkippedStr] : colors[FailureStr];
     }
     // A step can be emitting warnings whilst still running, so we narrowly select this colouring.
     else if (outcome === WarningStr) {

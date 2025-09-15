@@ -192,6 +192,19 @@ export async function loadBuildHealthOptionsFromParams(
 /**
  * Build Health View Options.
  */
+export class BuildHealthUIOptionsState {
+    @observable includeDateAnchors: boolean = true;
+    @observable skippedIsFailure: boolean = false;
+    @observable warningsAsSummarySuccess: boolean = false;
+
+    constructor() {
+        makeObservable(this);
+    }
+}
+
+/**
+ * Build Health Filter Options.
+ */
 export class BuildHealthOptionsState {
 
     // #region -- Published Options --
@@ -212,7 +225,6 @@ export class BuildHealthOptionsState {
     @observable enabledSteps: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
     @observable includePreflight: boolean = false;
-    @observable includeDateAnchors: boolean = true;
 
     // #endregion -- User Selected Options --
 
@@ -237,6 +249,8 @@ export class BuildHealthOptionsController {
     // #region -- Private Members --
 
     readonly state: BuildHealthOptionsState;
+    readonly uiState: BuildHealthUIOptionsState;
+
     private lastSynchronize = -1;
 
     // #endregion -- Private Members --
@@ -249,8 +263,9 @@ export class BuildHealthOptionsController {
 
     // #region -- Constructor --
 
-    constructor(state: BuildHealthOptionsState) {
+    constructor(state: BuildHealthOptionsState, uiState: BuildHealthUIOptionsState) {
         this.state = state;
+        this.uiState = uiState;
         makeObservable(this);
     }
 
@@ -271,6 +286,7 @@ export class BuildHealthOptionsController {
     @action
     toggleSingleProject(id: string, name: string) {
         this.state.enabledProjects = { [id]: name };
+         this.clearStreams(true);
         this.setOptionsChanged();
     }
 
@@ -381,8 +397,25 @@ export class BuildHealthOptionsController {
      */
     @action
     setHideDateAnchors(includeDateAnchors: boolean) {
-        this.state.includeDateAnchors = includeDateAnchors;
-        this.setOptionsChanged();
+        this.uiState.includeDateAnchors = includeDateAnchors;
+    }
+
+    /**
+     * Sets whether entries in the table that are skipped state should be rendered as failures.
+     * @param skippedIsFailure True to render as failures, false otherwise.
+     */
+    @action
+    setSkippedIsFailure(skippedIsFailure: boolean) {
+        this.uiState.skippedIsFailure = skippedIsFailure;
+    }
+
+    /**
+ * Sets whether summary rows should consider warnings as a success, or failure.
+ * @param warningsAsSummarySuccess True to include warnings in the numerator of success ratio, false otherwise.
+ */
+    @action
+    setWarningsAsSummarySuccess(warningsAsSummarySuccess: boolean) {
+        this.uiState.warningsAsSummarySuccess = warningsAsSummarySuccess;
     }
 
     /**

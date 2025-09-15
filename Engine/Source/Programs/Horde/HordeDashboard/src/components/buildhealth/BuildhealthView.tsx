@@ -12,7 +12,7 @@ import { TopNav } from "../TopNav";
 import { StepOutcomeView } from "../buildhealth/stepoutcome/StepOutcome";
 import { BuildHealthDataHandler, DataHandlerRefreshRequest, expandRefreshRequest } from "./BuildHealthDataHandler";
 import { KEY_SEPARATOR, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
-import { BuildHealthOptionsController, BuildHealthOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan } from "./BuildHealthOptions";
+import { BuildHealthOptionsController, BuildHealthOptionsState, BuildHealthUIOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan } from "./BuildHealthOptions";
 import { encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
 
@@ -471,10 +471,17 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
  * @returns React Component.
  */
 const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions }) {
-    const { hordeClasses } = getHordeStyling();
+    const { hordeClasses, modeColors } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
     const [includePreflight, setIncludePreflight] = useState(() => buildHealthOptions.state.includePreflight)
-    const [hideDateAnchors, setHideDateAnchors] = useState(() => buildHealthOptions.state.includeDateAnchors)
+
+    // #region -- Visual Options -- 
+
+    const [hideDateAnchors, setHideDateAnchors] = useState(() => buildHealthOptions.uiState.includeDateAnchors)
+    const [skippedAsRed, setSkippedAsRed] = useState(() => buildHealthOptions.uiState.skippedIsFailure)
+    const [warningsAsSummarySuccess, setWarningsAsSummarySuccess] = useState(() => buildHealthOptions.uiState.warningsAsSummarySuccess)
+
+    // #ednregion -- Visual Options --
 
     // #region -- Property Callbacks --
 
@@ -494,6 +501,16 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         buildHealthOptions.setHideDateAnchors(isChecked);
     }
 
+    const updateSkippedIsFailure = (isChecked) => {
+        setSkippedAsRed(isChecked);
+        buildHealthOptions.setSkippedIsFailure(isChecked);
+    }
+
+    const updateWarningsAsSummarySuccess = (isChecked) => {
+        setWarningsAsSummarySuccess(isChecked);
+        buildHealthOptions.setWarningsAsSummarySuccess(isChecked);
+    }
+
     // #endregion -- Property Callbacks --
 
     // #region -- Property Use Effects --
@@ -507,8 +524,16 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     }, [buildHealthOptions.state.includePreflight]);
 
     useEffect(() => {
-        setHideDateAnchors(buildHealthOptions.state.includeDateAnchors);
-    }, [buildHealthOptions.state.includeDateAnchors]);
+        setHideDateAnchors(buildHealthOptions.uiState.includeDateAnchors);
+    }, [buildHealthOptions.uiState.includeDateAnchors]);
+
+    useEffect(() => {
+        setSkippedAsRed(buildHealthOptions.uiState.skippedIsFailure);
+    }, [buildHealthOptions.uiState.skippedIsFailure]);
+
+    useEffect(() => {
+        setWarningsAsSummarySuccess(buildHealthOptions.uiState.warningsAsSummarySuccess);
+    }, [buildHealthOptions.uiState.warningsAsSummarySuccess]);
 
     // #endregion -- Property Use Effects --
 
@@ -516,17 +541,29 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 
     return (
         <Stack style={{ minWidth: 300, maxWidth: 450, paddingRight: 18 }}>
-            <Stack className={hordeClasses.modal}>
-                <Stack>
+            <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
+                <Stack
+                    styles={{
+                        root: {
+                            border: `1px solid ${modeColors.content}`,
+                            borderRadius: 4,
+                            padding: 8,
+                        },
+                    }}
+                >
                     <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
-                        <Label>Step Outcome Filter</Label>
+                        <Label>Step Outcome Filters</Label>
                     </Stack>
                     <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
                     <StreamDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                     <Stack>
-                        <TooltipHost content="Adjust the historical job history time span.">
+                        <TooltipHost content="Adjust the historical job history time span."
+                            calloutProps={{
+                                directionalHint: DirectionalHint.rightCenter
+                            }}
+                        >
                             <Label>Jobs Since:</Label>
                         </TooltipHost>
                         <ComboBox
@@ -538,34 +575,87 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                                 buildHealthOptions.synchronizeDerivedKeys();
                             }}
                         />
-                        {/* @todo - UE-315881 will remove the need for this constraint. */}
                         <TooltipHost content={
                             <div style={{ maxWidth: 300 }}>
                                 <div>
-                                    Include preflights in the job history results, or not.
+                                    Include presubmits in the job history results, or not.
                                 </div>
                             </div>
-                        }>
+                        }
+                            calloutProps={{
+                                directionalHint: DirectionalHint.rightCenter
+                            }}
+                        >
                             <Checkbox
-                                label="Include Preflights"
+                                label="Include presubmits"
                                 checked={includePreflight}
                                 onChange={(_, isChecked) => updateIncludePreflight(!!isChecked)}
                             />
                         </TooltipHost>
-                        <TooltipHost content={
-                            <div style={{ maxWidth: 300 }}>
-                                <div>
-                                    Include change submit date anchors in the header to separate changes.
-                                </div>
-                            </div>
-                        }>
-                            <Checkbox
-                                label="Use Date Anchors"
-                                checked={hideDateAnchors}
-                                onChange={(_, isChecked) => updateIncludeDateAnchors(!!isChecked)}
-                            />
-                        </TooltipHost>
                     </Stack>
+                </Stack>
+                <Stack
+                    styles={{
+                        root: {
+                            border: `1px solid ${modeColors.content}`,
+                            borderRadius: 4,
+                            padding: 8,
+                        },
+                    }}>
+                    <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
+                        <Label>Step Outcome Visual Options</Label>
+                    </Stack>
+                    <TooltipHost content={
+                        <div style={{ maxWidth: 300 }}>
+                            <div>
+                                Include change submit date anchors in the header to separate changes.
+                            </div>
+                        </div>
+                    }
+                        calloutProps={{
+                            directionalHint: DirectionalHint.rightCenter
+                        }}
+                    >
+                        <Checkbox
+                            label="Use date anchors"
+                            checked={hideDateAnchors}
+                            onChange={(_, isChecked) => updateIncludeDateAnchors(!!isChecked)}
+                        />
+                    </TooltipHost>
+                    <TooltipHost content={
+                        <div style={{ maxWidth: 300 }}>
+                            <div>
+                                Skipped steps (due to dependency failures) render the same as failures.
+                            </div>
+                        </div>
+                    }
+                        calloutProps={{
+                            directionalHint: DirectionalHint.rightCenter
+                        }}
+                    >
+                        <Checkbox
+                            label="Skipped is failure"
+                            checked={skippedAsRed}
+                            onChange={(_, isChecked) => updateSkippedIsFailure(!!isChecked)}
+                        />
+                    </TooltipHost>
+                    <TooltipHost content={
+                        <div style={{ maxWidth: 300 }}>
+                            <div>
+                                Warnings are considered success in succes/failure ratio for summary.
+                            </div>
+                        </div>
+                    }
+                        calloutProps={{
+                            directionalHint: DirectionalHint.rightCenter
+                        }}
+                    >
+                        <Checkbox
+                            label="Warnings as summary success"
+                            checked={warningsAsSummarySuccess}
+                            onChange={(_, isChecked) => updateWarningsAsSummarySuccess(!!isChecked)}
+                        />
+                    </TooltipHost>
                 </Stack>
             </Stack>
         </Stack>
@@ -580,20 +670,33 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
     const windowSize = useWindowSize();
     const { hordeClasses, modeColors } = getHordeStyling();
 
+    const jobHistorySpan = useMemo(() => ({
+        start: buildHealthState.startDate,
+        end: buildHealthState.endDate
+    }), [buildHealthState.startDate, buildHealthState.endDate]);
+
     const filter = useMemo(() => ({
         streams: buildHealthState.stepOutcomeEnabledStreamKeys,
         jobs: buildHealthState.stepOutcomeEnabledJobKeys,
         steps: buildHealthState.stepOutcomeEnabledStepKeys,
-        jobHistorySpan: { start: buildHealthState.startDate, end: buildHealthState.endDate },
+        jobHistorySpan,
         includePreflights: buildHealthState.includePreflight,
-        includeDateAnchors: buildHealthState.includeDateAnchors
     }), [
         buildHealthState.stepOutcomeEnabledStreamKeys,
         buildHealthState.stepOutcomeEnabledJobKeys,
         buildHealthState.stepOutcomeEnabledStepKeys,
-        { start: buildHealthState.startDate, end: buildHealthState.endDate },
-        buildHealthState.includePreflight,
-        buildHealthState.includeDateAnchors
+        jobHistorySpan,
+        buildHealthState.includePreflight
+    ]);
+
+    const uiOptions = useMemo(() => ({
+        includeDateAnchors: buildHealthUIState.includeDateAnchors,
+        skippedAsRed: buildHealthUIState.skippedIsFailure,
+        warningsAsSummarySuccess: buildHealthUIState.warningsAsSummarySuccess
+    }), [
+        buildHealthUIState.includeDateAnchors,
+        buildHealthUIState.skippedIsFailure,
+        buildHealthUIState.warningsAsSummarySuccess
     ]);
 
     return (
@@ -607,8 +710,8 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
                     <Stack styles={{ root: { width: "100%" } }}>
                         <Stack horizontal styles={{ root: { minHeight: '85vh' } }} >
                             <BuildHealthSidebar handler={handler} buildHealthOptions={buildHealthController} />
-                            <Stack id="parent-buildhealth-stepoutcome" className={stepOutcomeTableClasses.root} grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "1200px", position: "relative", border: `${modeColors.content} solid 2px` }}>
-                                <StepOutcomeView filter={filter} />
+                            <Stack id="parent-buildhealth-stepoutcome" className={stepOutcomeTableClasses.root} grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "800px", position: "relative", border: `${modeColors.content} solid 2px` }}>
+                                <StepOutcomeView key="step-outcome-inline" filter={filter} uiOptions={uiOptions} />
                             </Stack>
                         </Stack>
                     </Stack>
@@ -623,7 +726,8 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
 // #region -- Script --
 
 const buildHealthState = new BuildHealthOptionsState();
-const buildHealthController = new BuildHealthOptionsController(buildHealthState);
+const buildHealthUIState = new BuildHealthUIOptionsState();
+const buildHealthController = new BuildHealthOptionsController(buildHealthState, buildHealthUIState);
 const handler = new BuildHealthDataHandler(buildHealthState, buildHealthController);
 
 // #endregion -- Script --
