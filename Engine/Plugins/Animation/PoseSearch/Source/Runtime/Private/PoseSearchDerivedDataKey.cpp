@@ -452,6 +452,11 @@ bool FKeyBuilder::ShouldInclude(const UObject* Object)
 		return false;
 	}
 
+	if (Object->IsTemplate())
+	{
+		return false;
+	}
+
 	if (Object->HasAnyFlags(RF_Transient | RF_MirroredGarbage | RF_NewerVersionExists | RF_BeginDestroyed | RF_FinishDestroyed | RF_DuplicateTransient | RF_NonPIEDuplicateTransient))
 	{
 		return false;
