@@ -1663,22 +1663,25 @@ public:
 	float VelocityPredictionTime = 0.2f;
 
 	/**
-	 * Upper limit on the number of controls or modifiers that will be created using the same name (which
-	 * will get a numerical postfix). When this limit is reached a warning will be issued  and the control 
-	 * or modifier won't be created. This is to avoid problems if controls or modifiers are being created 
-	 * dynamically, and can generally be a "moderately large" number, depending on how many controls or 
-	 * modifiers you expect to create.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
-	int32 MaxNumControlsOrModifiersPerName = 256;
-
-	/** 
-	 * Warn if an an invalid control or body modifier name is used. This can happen quite easily since 
+	 * Warn if an an invalid control or body modifier name is used. This can happen quite easily since
 	 * they're only referenced through names, which are likely auto-generated. However, it may happen for
 	 * valid reasons, in which case you'll want to disable this.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
 	bool bWarnAboutInvalidNames = true;
+
+	// Upper limit on the number of controls or modifiers that will be created using the same name (which
+	// will get a numerical postfix). When this limit is reached a warning will be issued  and the control 
+	// or modifier won't be created. This is to avoid problems if controls or modifiers are being created 
+	// dynamically, and can generally be a "moderately large" number, depending on how many controls or 
+	// modifiers you expect to create.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	int32 MaxNumControlsOrModifiersPerName = 256;
+
+	// If set then controls that have been disabled due to the bodies being set to NoCollision (for
+	// example) will be reinitialized, if possible, when those bodies are returned to the simulation.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	bool bAttemptToRecreateDisabledControls = true;
 
 public:
 	//Begin ActorComponent interface
