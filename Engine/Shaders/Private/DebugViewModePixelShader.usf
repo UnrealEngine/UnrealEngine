@@ -510,7 +510,7 @@ void Main(
 	in FDebugPSIn DebugInputs
 	OPTIONAL_IsFrontFace,
 	out float4 OutColor : SV_Target0,
-	out uint4 OutDebugAux : SV_Target1
+	out uint OutDebugAux : SV_Target1
 	)
 {
 	StereoSetupPS(DebugInputs.StereoInput);
@@ -520,7 +520,7 @@ void Main(
 
 	// If we see pink something went wrong.
 	float4 VisualizeColor = float4(1, 0, 1, 1);
-	uint4 DebugAux = uint4(0, 0, 0, 0);
+	uint DebugAux = 0;
 	bool bApplyDebugShading = false;
 
 	BRANCH
@@ -567,7 +567,7 @@ void Main(
 			discard;
 			return;
 		}
-		DebugAux = uint4(InstanceId, 0, 0, 0);
+		DebugAux = InstanceId;
 		VisualizeColor = float4(1, 1, 1, 1);
 		bApplyDebugShading = true;
 	}
