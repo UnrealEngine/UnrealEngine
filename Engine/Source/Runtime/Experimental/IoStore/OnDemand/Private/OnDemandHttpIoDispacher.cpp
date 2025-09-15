@@ -421,6 +421,11 @@ private:
 	virtual uint32					Run() override;
 	virtual void					Stop() override;
 	virtual void					Exit() override;
+	virtual FSingleThreadRunnable*	GetSingleThreadInterface() override
+	{
+		return this;
+	}
+
 	//FSingleThreadRunnable
 	virtual void					Tick() override;
 	// IHttpIoDispatcher
@@ -522,16 +527,7 @@ uint32 FHttpDispatcher::Run()
 
 	for (;;)
 	{
-		FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
-
-		// TODO: It would be better to only update connections as they need it, consider doing this on
-		// hostgroup connect/disconnect events.
-		HttpClient->UpdateConnections();
-
-		if (ProcessHttpRequests())
-		{
-			continue;
-		}
+		Tick();
 
 		if (bStopRequested.load(std::memory_order_relaxed))
 		{
@@ -560,19 +556,13 @@ void FHttpDispatcher::Exit()
 
 void FHttpDispatcher::Tick()
 {
-	for (;;)
-	{
-		FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
+	FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
 
-		// TODO: It would be better to only update connections as they need it, consider doing this on
-		// hostgroup connect/disconnect events.
-		HttpClient->UpdateConnections();
+	// TODO: It would be better to only update connections as they need it, consider doing this on
+	// hostgroup connect/disconnect events.
+	HttpClient->UpdateConnections();
 
-		if (ProcessHttpRequests() == false)
-		{
-			break;
-		}
-	}
+	ProcessHttpRequests();
 }
 
 void FHttpDispatcher::Shutdown()
