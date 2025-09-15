@@ -371,27 +371,19 @@ private:
 	/** When registering PAs, we might not have a PCG World Actor already registered (at runtime). In that case we'll look for a World Actor in the same level.*/
 	UE_API APCGWorldActor* GetPCGWorldActorForPartitionActor(APCGPartitionActor* InActor);
 
-	UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	UPCGData* GetInputPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	UPCGData* GetActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	UPCGData* GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	UPCGData* GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	UPCGData* GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	TOptional<FBox> GetBounds(FPCGTaskId InGraphExecutionTaskId);
-	TOptional<FBox> GetOriginalBounds(FPCGTaskId InGraphExecutionTaskId);
-	TOptional<FBox> GetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId);
-	TOptional<FBox> GetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetInputPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetActorPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId);
 
-	void SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-	void SetOriginalBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-	void SetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-	void SetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
+	UE_API void SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
 
 	UE_API void ExecuteBeginTickActions();
 
