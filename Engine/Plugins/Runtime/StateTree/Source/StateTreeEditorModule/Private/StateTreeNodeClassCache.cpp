@@ -19,82 +19,80 @@
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
-FStateTreeNodeClassData::FStateTreeNodeClassData(UStruct* InStruct) :
-	Struct(InStruct)
+FStateTreeNodeClassData::FStateTreeNodeClassData(TNotNull<UStruct*> InStruct)
 {
-	if (InStruct)
-	{
-		StructName = InStruct->GetFName();
-	}
+	CachedStruct = InStruct;
+	StructAssetPath = InStruct->GetStructPathName();
 }
 
-FStateTreeNodeClassData::FStateTreeNodeClassData(const FString& InClassAssetName, const FString& InClassPackageName, const FName InStructName, UStruct* InStruct) :
-	Struct(InStruct),
-	StructName(InStructName),
-	ClassAssetName(InClassAssetName),
-	ClassPackageName(InClassPackageName)
+// deprecated
+FStateTreeNodeClassData::FStateTreeNodeClassData(const FString& InClassAssetName, const FString& InClassPackageName, const FName InStructName, UStruct* InStruct)
+	: StructAssetPath(*InClassPackageName, InStructName)
+	, CachedStruct(InStruct)
 {
 }
+
+FStateTreeNodeClassData::FStateTreeNodeClassData(const FTopLevelAssetPath& AssetPath)
+	: StructAssetPath(AssetPath)
+{
+}
+
+
 
 UStruct* FStateTreeNodeClassData::GetStruct(bool bSilent)
 {
-	UStruct* Ret = Struct.Get();
+	UStruct* Result = CachedStruct.Get();
 	
-	if (Ret == nullptr && ClassPackageName.Len())
+	if (Result == nullptr && StructAssetPath.IsValid())
 	{
 		GWarn->BeginSlowTask(LOCTEXT("LoadPackage", "Loading Package..."), true);
 
-		UPackage* Package = LoadPackage(nullptr, *ClassPackageName, LOAD_NoRedirects);
-		if (Package)
+		UObject* Object = StaticLoadAsset(nullptr, StructAssetPath);
+		if (Object)
 		{
-			Package->FullyLoad();
-
-			UObject* Object = FindObject<UObject>(Package, *ClassAssetName);
-
-			GWarn->EndSlowTask();
-
 			if (UBlueprint* BlueprintOb = Cast<UBlueprint>(Object))
 			{
-				Ret = *BlueprintOb->GeneratedClass;
+				Result = *BlueprintOb->GeneratedClass;
 			}
 			else if (Object != nullptr)
 			{
-				Ret = Object->GetClass();
+				Result = Object->GetClass();
 			}
 
-			Struct = Ret;
+			CachedStruct = Result;
 		}
 		else
 		{
-			GWarn->EndSlowTask();
-
 			if (!bSilent)
 			{
 				FMessageLog EditorErrors("EditorErrors");
 				EditorErrors.Error(LOCTEXT("PackageLoadFail", "Package Load Failed"));
-				EditorErrors.Info(FText::FromString(ClassPackageName));
+				EditorErrors.Info(FText::FromName(StructAssetPath.GetPackageName()));
 				EditorErrors.Notify(LOCTEXT("PackageLoadFail", "Package Load Failed"));
 			}
 		}
+
+		GWarn->EndSlowTask();
 	}
 
-	return Ret;
+	return Result;
 }
 
 const UStruct* FStateTreeNodeClassData::GetInstanceDataStruct(bool bSilent /*= false*/)
 {
-	if (!InstanceDataStruct.IsValid())
+	const UStruct* Result = CachedInstanceDataStruct.Get();
+	if (Result == nullptr && StructAssetPath.IsValid())
 	{
 		if (const UScriptStruct* ScriptStruct = GetScriptStruct(bSilent))
 		{
 			TInstancedStruct<FStateTreeNodeBase> NodeInstance;
 			NodeInstance.InitializeAsScriptStruct(ScriptStruct);
 
-			InstanceDataStruct = NodeInstance.Get().GetInstanceDataType();
+			CachedInstanceDataStruct = NodeInstance.Get().GetInstanceDataType();
 		}
 	}
 
-	return InstanceDataStruct.Get();
+	return Result;
 }
 
 //----------------------------------------------------------------------//
@@ -146,9 +144,12 @@ FStateTreeNodeClassCache::~FStateTreeNodeClassCache()
 	}
 }
 
-void FStateTreeNodeClassCache::AddRootStruct(UStruct* RootStruct)
+void FStateTreeNodeClassCache::AddRootStruct(TNotNull<UStruct*> RootStruct)
 {
-	if (RootClasses.ContainsByPredicate([RootStruct](const FRootClassContainer& RootClass){ return RootClass.BaseStruct == RootStruct; }))
+	if (RootClasses.ContainsByPredicate([RootStruct](const FRootClassContainer& RootClass)
+		{
+			return RootClass.BaseStruct == RootStruct;
+		}))
 	{
 		return;
 	}
@@ -158,11 +159,14 @@ void FStateTreeNodeClassCache::AddRootStruct(UStruct* RootStruct)
 	InvalidateCache();
 }
 
-void FStateTreeNodeClassCache::GetStructs(const UStruct* BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses)
+void FStateTreeNodeClassCache::GetStructs(TNotNull<const UStruct*> BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses)
 {
 	AvailableClasses.Reset();
 	
-	const int32 RootClassIndex = RootClasses.IndexOfByPredicate([BaseStruct](const FRootClassContainer& RootClass){ return RootClass.BaseStruct == BaseStruct; });
+	const int32 RootClassIndex = RootClasses.IndexOfByPredicate([BaseStruct](const FRootClassContainer& RootClass)
+		{
+			return RootClass.BaseStruct == BaseStruct;
+		});
 	if (RootClassIndex != INDEX_NONE)
 	{
 		const FRootClassContainer& RootClass = RootClasses[RootClassIndex];
@@ -185,17 +189,16 @@ void FStateTreeNodeClassCache::OnAssetRemoved(const FAssetData& AssetData)
 {
 	FString AssetClassName;
 	FString AssetNativeParentClassName;
-
 	if (AssetData.GetTagValue(FBlueprintTags::GeneratedClassPath, AssetClassName) && AssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, AssetNativeParentClassName))
 	{
-		ConstructorHelpers::StripObjectClass(AssetClassName);
-		AssetClassName = FPackageName::ObjectPathToObjectName(AssetClassName);
-
 		if (const int32* RootClassIndex = ClassNameToRootIndex.Find(AssetNativeParentClassName))
 		{
 			FRootClassContainer& RootClass = RootClasses[*RootClassIndex];
-			const FName ClassName(AssetClassName);
-			RootClass.ClassData.RemoveAll([&ClassName](const TSharedPtr<FStateTreeNodeClassData>& ClassData) { return ClassData->GetStructName() == ClassName; });
+			const FTopLevelAssetPath StructAssetPath = FTopLevelAssetPath(AssetClassName);
+			RootClass.ClassData.RemoveAll([&StructAssetPath](const TSharedPtr<FStateTreeNodeClassData>& ClassData)
+			{
+				return ClassData->GetStructPath() == StructAssetPath;
+			});
 		}
 	}
 }
@@ -219,30 +222,37 @@ void FStateTreeNodeClassCache::UpdateBlueprintClass(const FAssetData& AssetData)
 {
 	FString AssetClassName;
 	FString AssetNativeParentClassName;
-
 	if (AssetData.GetTagValue(FBlueprintTags::GeneratedClassPath, AssetClassName) && AssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, AssetNativeParentClassName))
 	{
-		UObject* AssetClassPackage = nullptr;
-		ResolveName(AssetClassPackage, AssetClassName, false, false);
-
-		UObject* AssetNativeParentClassPackage = nullptr;
-		ResolveName(AssetNativeParentClassPackage, AssetNativeParentClassName, false, false);
-
+		ConstructorHelpers::StripObjectClass(AssetNativeParentClassName);
 		if (const int32* RootClassIndex = ClassNameToRootIndex.Find(AssetNativeParentClassName))
 		{
-			FRootClassContainer& RootClass = RootClasses[*RootClassIndex];
-
-			const FName ClassName(AssetClassName);
-			const int32 ClassDataIndex = RootClass.ClassData.IndexOfByPredicate([&ClassName](const TSharedPtr<FStateTreeNodeClassData>& ClassData) { return ClassData->GetStructName() == ClassName; });
-			
-			if (ClassDataIndex == INDEX_NONE)
+			const FTopLevelAssetPath StructAssetPath = FTopLevelAssetPath(AssetClassName);
+			if (StructAssetPath.IsValid())
 			{
-				UObject* AssetOb = AssetData.IsAssetLoaded() ? AssetData.GetAsset() : nullptr;
-				UBlueprint* AssetBP = Cast<UBlueprint>(AssetOb);
-				UClass* AssetClass = AssetBP ? *AssetBP->GeneratedClass : AssetOb ? AssetOb->GetClass() : nullptr;
+				FRootClassContainer& RootClass = RootClasses[*RootClassIndex];
+				const int32 ClassDataIndex = RootClass.ClassData.IndexOfByPredicate([&StructAssetPath](const TSharedPtr<FStateTreeNodeClassData>& ClassData)
+					{
+						return ClassData->GetStructPath() == StructAssetPath;
+					});
 
-				TSharedPtr<FStateTreeNodeClassData> NewData = MakeShareable(new FStateTreeNodeClassData(AssetData.AssetName.ToString(), AssetData.PackageName.ToString(), ClassName, AssetClass));
-				RootClass.ClassData.Add(NewData);
+				if (ClassDataIndex == INDEX_NONE)
+				{
+					UObject* AssetOb = AssetData.IsAssetLoaded() ? AssetData.GetAsset() : nullptr;
+					UBlueprint* AssetBP = Cast<UBlueprint>(AssetOb);
+					UClass* AssetClass = AssetBP ? *AssetBP->GeneratedClass : AssetOb ? AssetOb->GetClass() : nullptr;
+
+					if (AssetClass)
+					{
+						TSharedRef<FStateTreeNodeClassData> NewData = MakeShared<FStateTreeNodeClassData>(AssetClass);
+						RootClass.ClassData.Add(NewData);
+					}
+					else
+					{
+						TSharedRef<FStateTreeNodeClassData> NewData = MakeShared<FStateTreeNodeClassData>(StructAssetPath);
+						RootClass.ClassData.Add(NewData);
+					}
+				}
 			}
 		}
 	}
@@ -256,7 +266,7 @@ void FStateTreeNodeClassCache::CacheClasses()
 		RootClass->bUpdated = true;
 
 		// gather all native classes
-		if (const UClass* Class = Cast<UClass>(RootClass->BaseStruct))
+		if (const UClass* Class = Cast<UClass>(RootClass->BaseStruct.Get()))
 		{
 			for (TObjectIterator<UClass> It; It; ++It)
 			{
@@ -264,11 +274,11 @@ void FStateTreeNodeClassCache::CacheClasses()
 				if (TestClass->HasAnyClassFlags(CLASS_Native) && TestClass->IsChildOf(Class))
 				{
 					RootClass->ClassData.Add(MakeShareable(new FStateTreeNodeClassData(TestClass)));
-					ClassNameToRootIndex.Add(TestClass->GetName(), RootClass.GetIndex());
+					ClassNameToRootIndex.Add(TestClass->GetPathName(), RootClass.GetIndex());
 				}
 			}
 		}
-		else if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(RootClass->BaseStruct))
+		else if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(RootClass->BaseStruct.Get()))
 		{
 			for (TObjectIterator<UScriptStruct> It; It; ++It)
 			{
@@ -276,7 +286,7 @@ void FStateTreeNodeClassCache::CacheClasses()
 				if (TestStruct->IsChildOf(ScriptStruct))
 				{
 					RootClass->ClassData.Add(MakeShareable(new FStateTreeNodeClassData(TestStruct)));
-					ClassNameToRootIndex.Add(TestStruct->GetName(), RootClass.GetIndex());
+					ClassNameToRootIndex.Add(TestStruct->GetPathName(), RootClass.GetIndex());
 				}
 			}
 		}
