@@ -208,7 +208,7 @@ public:
 	inline const FAnimBankData& GetData() const
 	{
 #if WITH_EDITOR
-		check(!IsCompiling());
+		ensure(!IsCompiling());
 #endif
 		return Data;
 	}
