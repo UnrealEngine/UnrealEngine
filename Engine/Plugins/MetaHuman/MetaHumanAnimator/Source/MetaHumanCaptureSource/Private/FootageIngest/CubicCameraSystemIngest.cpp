@@ -15,6 +15,8 @@
 
 #define LOCTEXT_NAMESPACE "FootageIngest"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FCubicCameraSystemIngest::FCubicCameraSystemIngest(const FString& InInputDirectory, 
 												   bool bInShouldCompressDepthFiles, 
 												   bool bInCopyImagesToProject,
@@ -356,5 +358,7 @@ TResult<void, FMetaHumanCaptureError> FCubicCameraSystemIngest::PrepareAssetsFor
 
 	return ResultOk;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

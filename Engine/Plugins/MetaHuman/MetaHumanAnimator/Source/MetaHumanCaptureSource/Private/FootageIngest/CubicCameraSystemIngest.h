@@ -7,6 +7,8 @@
 
 #include "CubicCameraSystemTakeMetadata.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 class FCubicCameraSystemIngest
 	: public FFileFootageIngest
 {
@@ -76,3 +78,5 @@ protected:
 		const TMap<FString, FCubicCameraInfo>& InTakeCameras,
 		FCameraCalibration& OutDepthCameraCalibration) = 0;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

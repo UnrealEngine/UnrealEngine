@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LiveLinkFaceFootageIngest.h"
+
 #include "LiveLinkFaceMetadata.h"
 #include "MetaHumanCaptureSourceLog.h"
 #include "MetaHumanEditorSettings.h"
@@ -21,6 +22,8 @@
 #include "MetaHumanViewportModes.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceFootageIngest"
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 /////////////////////////////////////////////////////
 // FLiveLinkFaceIngestBase
@@ -181,7 +184,7 @@ void FLiveLinkFaceIngestBase::GetTakesProcessing(const TArray<TakeId>& InTakeIdL
 
 	for (TakeId TakeId : InTakeIdList)
 	{
-		TakeIngestStopTokens.Add(TakeId, FStopToken());
+		TakeIngestStopTokens.Emplace(TakeId, FStopToken());
 		TakeProgress[TakeId].store(0.0f, std::memory_order_relaxed);
 
 		{
@@ -701,5 +704,6 @@ const FString& FLiveLinkFaceArchiveIngest::GetTakesOriginDirectory() const
 {
 	return InputDirectory;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

@@ -6,9 +6,7 @@
 #define CPS_CHECK_RESULT_RET_ERROR(Result) \
 if (Result.IsError())                      \
 {                                          \
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS    \
 	return Result.ClaimError();            \
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS     \
 }
 
 FExportResponse::FExportResponse(EStatus InStatus, uint64 InLength)
@@ -17,6 +15,7 @@ FExportResponse::FExportResponse(EStatus InStatus, uint64 InLength)
 {
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<FExportResponse> FExportResponse::Deserialize(ITcpSocketReader& InReader)
 {
 	FExportResponse Response;
@@ -77,6 +76,7 @@ TProtocolResult<void> FExportResponse::SerializeHash(const TStaticArray<uint8, 1
 
 	return InWriter.SendMessage(Data);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FExportResponse::EStatus FExportResponse::GetStatus() const
 {

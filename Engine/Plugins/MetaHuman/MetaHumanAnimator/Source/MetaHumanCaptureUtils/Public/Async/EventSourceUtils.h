@@ -6,9 +6,12 @@
 
 #define UE_API METAHUMANCAPTUREUTILS_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 namespace detail
 {
-	class FCaptureEventSourceBase : public ICaptureEventSource
+	class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureUtils is deprecated. This functionality is now available in the CaptureManagerCore/CaptureUtils module")
+		FCaptureEventSourceBase : public ICaptureEventSource
 	{
 	public:
 		UE_API virtual ~FCaptureEventSourceBase();
@@ -109,5 +112,7 @@ private:
 	const int32 ThresholdMillis;
 	std::atomic<int64> LastPublish;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API
