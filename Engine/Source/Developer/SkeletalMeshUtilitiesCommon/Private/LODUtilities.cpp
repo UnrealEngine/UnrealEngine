@@ -3482,29 +3482,38 @@ void FLODUtilities::BuildMorphTargets(USkeletalMesh* SkeletalMesh, const FMeshDe
 
 void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 {
-	for (int32 LODIndex = 0; LODIndex < SkeletalMesh->GetImportedModel()->LODModels.Num(); ++LODIndex)
+	ClothingBindings.Reset();
+
+	if (ClothingAssetUtils::HasAnyMeshClothingAssetBindings(SkeletalMesh))  // Don't run the PostEditChange unless strictly necessary
 	{
-		TArray<ClothingAssetUtils::FClothingAssetMeshBinding> LODBindings;
-		UnbindClothingAndBackup(SkeletalMesh, LODBindings, LODIndex);
-		ClothingBindings.Append(LODBindings);
+		FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(SkeletalMesh);
+
+		for (int32 LODIndex = 0; LODIndex < SkeletalMesh->GetImportedModel()->LODModels.Num(); ++LODIndex)
+		{
+			TArray<ClothingAssetUtils::FClothingAssetMeshBinding> LODBindings;
+			UnbindClothingAndBackup(SkeletalMesh, LODBindings, LODIndex);
+			ClothingBindings.Append(LODBindings);
+		}
 	}
 }
 
 void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex)
 {
-	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
+	if (!ClothingAssetUtils::HasAnyLodMeshClothingAssetBindings(SkeletalMesh, LODIndex))  // Early exit to avoid the FScopedSkeletalMeshPostEditChange whenever possible
 	{
 		return;
 	}
-	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
-	//Store the clothBinding
+	// Guard the unbinding with a scoped PostEditChange
+	FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(SkeletalMesh);
+	// Store the clothBinding
 	ClothingAssetUtils::GetAllLodMeshClothingAssetBindings(SkeletalMesh, ClothingBindings, LODIndex);
-	//Unbind the Cloth for this LOD before we reduce it, we will put back the cloth after the reduction, if it still match the sections
+	// Unbind the Cloth for this LOD before we reduce it, we will put back the cloth after the reduction, if it still match the sections
+	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	for (ClothingAssetUtils::FClothingAssetMeshBinding& Binding : ClothingBindings)
 	{
 		if (Binding.LODIndex == LODIndex)
 		{
-			//Use the UserSectionsData original section index, this will ensure we remap correctly the cloth if the reduction has change the number of sections
+			// Use the UserSectionsData original section index, this will ensure we remap correctly the cloth if the reduction has change the number of sections
 			int32 OriginalDataSectionIndex = LODModel.Sections[Binding.SectionIndex].OriginalDataSectionIndex;
 			if (Binding.Asset)
 			{
@@ -3512,16 +3521,27 @@ void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<
 				Binding.SectionIndex = OriginalDataSectionIndex;
 			}
 			
-			FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindChecked(OriginalDataSectionIndex);
-			SectionUserData.ClothingData.AssetGuid = FGuid();
-			SectionUserData.ClothingData.AssetLodIndex = INDEX_NONE;
-			SectionUserData.CorrespondClothAssetIndex = INDEX_NONE;
+			if (FSkelMeshSourceSectionUserData* const SectionUserData = LODModel.UserSectionsData.Find(OriginalDataSectionIndex);
+				ensureMsgf(SectionUserData, TEXT("A FScopedSkeletalMeshPostEditChange guard must be used to ensure that the model isn't getting rebuilt while this function is called.")))
+			{
+				SectionUserData->ClothingData.AssetGuid = FGuid();
+				SectionUserData->ClothingData.AssetLodIndex = INDEX_NONE;
+				SectionUserData->CorrespondClothAssetIndex = INDEX_NONE;
+			}
 		}
 	}
 }
 
 void FLODUtilities::RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 {
+	if (!SkeletalMesh ||
+		!SkeletalMesh->GetImportedModel() ||
+		!ClothingBindings.Num())  // Early exit to avoid the FScopedSkeletalMeshPostEditChange whenever possible
+	{
+		return;
+	}
+	// Guard the binding with a scoped PostEditChange
+	FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(SkeletalMesh);
 	for (int32 LODIndex = 0; LODIndex < SkeletalMesh->GetImportedModel()->LODModels.Num(); ++LODIndex)
 	{
 		RestoreClothingFromBackup(SkeletalMesh, ClothingBindings, LODIndex);
@@ -3530,10 +3550,16 @@ void FLODUtilities::RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArra
 
 void FLODUtilities::RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex)
 {
-	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
+	if (!SkeletalMesh ||
+		!SkeletalMesh->GetImportedModel() ||
+		!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex) ||
+		!ClothingBindings.Num())  // Early exit to avoid the FScopedSkeletalMeshPostEditChange whenever possible
 	{
 		return;
 	}
+	// Guard the binding with a scoped PostEditChange
+	FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(SkeletalMesh);
+
 	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	for (ClothingAssetUtils::FClothingAssetMeshBinding& Binding : ClothingBindings)
 	{
@@ -3547,10 +3573,13 @@ void FLODUtilities::RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArra
 			{
 				if (Binding.Asset->BindToSkeletalMesh(SkeletalMesh, Binding.LODIndex, SectionIndex, Binding.AssetInternalLodIndex))
 				{
-					//If successfull set back the section user data
-					FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindChecked(Binding.SectionIndex);
-					SectionUserData.CorrespondClothAssetIndex = LODModel.Sections[SectionIndex].CorrespondClothAssetIndex;
-					SectionUserData.ClothingData = LODModel.Sections[SectionIndex].ClothingData;
+					// If successfull set back the section user data
+					if (FSkelMeshSourceSectionUserData* const SectionUserData = LODModel.UserSectionsData.Find(Binding.SectionIndex);
+						ensureMsgf(SectionUserData, TEXT("A FScopedSkeletalMeshPostEditChange guard must be used to ensure that the model isn't getting rebuilt while this function is called.")))
+					{
+						SectionUserData->CorrespondClothAssetIndex = LODModel.Sections[SectionIndex].CorrespondClothAssetIndex;
+						SectionUserData->ClothingData = LODModel.Sections[SectionIndex].ClothingData;
+					}
 				}
 			}
 			break;
