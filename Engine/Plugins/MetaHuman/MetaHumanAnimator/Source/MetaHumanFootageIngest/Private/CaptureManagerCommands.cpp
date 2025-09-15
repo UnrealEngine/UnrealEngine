@@ -9,9 +9,7 @@ FCaptureManagerCommands::FCaptureManagerCommands()
 	: TCommands<FCaptureManagerCommands>(TEXT("CaptureManager"),
 		LOCTEXT("CaptureManagerCommandsContext", "CaptureManager Toolkit Context"),
 		NAME_None,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FMetaHumanFootageRetrievalWindowStyle::Get().GetStyleSetName())
-	    PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {}
 
 void FCaptureManagerCommands::RegisterCommands()

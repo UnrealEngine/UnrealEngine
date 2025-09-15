@@ -4,8 +4,6 @@
 
 #include "MetaHumanCaptureSourceSync.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(TCaptureSourceProperties, "MetaHumanCaptureSource.Synchronous.MetaHumanCaptureSourcePropertyNotVisible", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TCaptureSourceProperties::RunTest(const FString& InParameters)
 {
@@ -32,5 +30,3 @@ bool TCaptureSourceProperties::RunTest(const FString& InParameters)
 
 	return true;
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

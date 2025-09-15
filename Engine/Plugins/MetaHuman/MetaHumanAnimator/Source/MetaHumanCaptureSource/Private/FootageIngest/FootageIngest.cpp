@@ -25,8 +25,6 @@
 
 #define LOCTEXT_NAMESPACE "FootageIngest"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 FFootageIngest::FFootageIngest()
 {
 	RegisterEvent(FTakeListResetEvent::Name);
@@ -194,7 +192,5 @@ void FFootageIngest::ClearTakesFromIngestCache()
 	FScopeLock Lock(&CurrentIngestedTakeMutex);
 	CurrentIngestedTakes.Empty();
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

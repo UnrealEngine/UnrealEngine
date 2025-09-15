@@ -10,8 +10,6 @@
 #include "Utils/IngestAssetCreator.h"
 #include "Async/StopToken.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 /////////////////////////////////////////////////////
 // FLiveLinkFaceIngestBase
 
@@ -48,6 +46,7 @@ public:
 	virtual void GetTake(TakeId InTaskTakeId, FTakeConversionTaskInfo& OutTaskInfo);
 
 protected:
+	
 	static bool IsMetaHumanAnimatorTake(const FString& Directory, const FLiveLinkFaceTakeInfo& TakeInfo);
 
 	void GetTakesProcessing(const TArray<TakeId>& InTakeIdList, TPerTakeCallback<void> InCallback, const FStopToken& InStopToken);
@@ -66,6 +65,7 @@ protected:
 
 	mutable FCriticalSection TakeInfoCacheMutex;
 	TMap<TakeId, FLiveLinkFaceTakeInfo> TakeInfoCache;
+
 	TMap<TakeId, FStopToken> TakeIngestStopTokens;
 	bool bShouldCompressDepthFiles;
 
@@ -113,4 +113,3 @@ private:
 	FString InputDirectory;
 	TUniquePtr<FAbortableAsyncTask> RefreshTakeListTask;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -31,15 +31,15 @@ FExportClient::FExportClient(FString InServerIp, const uint16 InExportPort)
 	Thread.Reset(FRunnableThread::Create(&ExportWorker, TEXT("Queue Runner"), 128 * 1024, TPri_Normal, FPlatformAffinity::GetPoolThreadMask()));
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 FExportClient::~FExportClient()
 {
 	Thread->Kill(true);
 	Stop();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FExportClient::FTaskId FExportClient::ExportTakeFiles(FString InTakeName, FTakeFileArray InTakeFileArray, TUniquePtr<FBaseStream> InStream)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	check(InStream);
 	check(ServerPort != 0);
@@ -53,7 +53,9 @@ FExportClient::FTaskId FExportClient::ExportTakeFiles(FString InTakeName, FTakeF
 	return StartExport(MoveTemp(ExportContexts), MoveTemp(InStream));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FExportClient::FTaskId FExportClient::ExportFiles(TMap<FString, FTakeFileArray> InTakesFilesMap, TUniquePtr<FBaseStream> InStream)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	check(InStream);
 	check(ServerPort != 0);
@@ -70,18 +72,24 @@ FExportClient::FTaskId FExportClient::ExportFiles(TMap<FString, FTakeFileArray> 
 	return StartExport(MoveTemp(ExportContexts), MoveTemp(InStream));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FExportClient::AbortExport(const FTaskId InTaskId)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	TProtocolResult<TUniquePtr<FExportTakeTask>> RemovedTaskResult = ExportWorker.Remove(InTaskId);
 	if (RemovedTaskResult.IsValid())
 	{
 		TUniquePtr<FExportTakeTask> RemovedTask = RemovedTaskResult.ClaimResult();
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RemovedTask->Stream->Done(FCaptureProtocolError(TEXT("Take aborted")));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CurrentTaskStopToken.IsValid() ? CurrentTaskStopToken->Cancel() : void();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -91,13 +99,19 @@ void FExportClient::AbortAllExports()
 
 	for (const TUniquePtr<FExportTakeTask>& Task : Tasks)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Task->Stream->Done(FCaptureProtocolError(TEXT("Take aborted")));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CurrentTaskStopToken.IsValid() ? CurrentTaskStopToken->Cancel() : void();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FExportClient::FTaskId FExportClient::StartExport(FExportTakeTask::FExportContexts InContexts, TUniquePtr<FBaseStream> InStream)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	TUniquePtr<FExportTakeTask> ExportTakeTask =
 		MakeUnique<FExportTakeTask>(MoveTemp(InContexts), MoveTemp(InStream));
@@ -135,16 +149,22 @@ void FExportClient::OnTask(TUniquePtr<FExportTakeTask> InTask)
 	TProtocolResult<void> StartResult = Start();
 	if (StartResult.IsError())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InTask->Stream->Done(StartResult.ClaimError());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CurrentTaskStopToken = MakeUnique<FExportTaskStopToken>();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bShouldKeepConnection = OnExportTask(MoveTemp(InTask));
 
 	if (ExportWorker.IsEmpty() || 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CurrentTaskStopToken->IsCanceled() || 
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		!bShouldKeepConnection)
 	{
 		CurrentTaskStopToken = nullptr;
@@ -157,7 +177,9 @@ bool FExportClient::OnExportTask(TUniquePtr<FExportTakeTask> InTask)
 {
 	if (!Communication.IsValid())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InTask->Stream->Done(FCaptureProtocolError(TEXT("Failed to start export")));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
@@ -165,7 +187,9 @@ bool FExportClient::OnExportTask(TUniquePtr<FExportTakeTask> InTask)
 	TProtocolResult<TMap<uint32, TPair<FString, FTakeFile>>> SendResult = SendRequests(MoveTemp(InTask->ExportContexts));
 	if (SendResult.IsError())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InTask->Stream->Done(SendResult.ClaimError());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
@@ -175,7 +199,9 @@ bool FExportClient::OnExportTask(TUniquePtr<FExportTakeTask> InTask)
 	TProtocolResult<void> ReceiveResult = ReceiveResponses(MoveTemp(RequestToResponseData), *InTask->Stream);
 	if (ReceiveResult.IsError())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InTask->Stream->Done(ReceiveResult.ClaimError());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
@@ -190,10 +216,12 @@ TProtocolResult<TMap<uint32, TPair<FString, FTakeFile>>> FExportClient::SendRequ
 
 	for (FExportTakeTask::FExportContext& ExportContext : InContexts)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (CurrentTaskStopToken->IsCanceled())
 		{
 			return FCaptureProtocolError(TEXT("Take aborted"));
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		uint32 TransactionId = TransactionIdCounter++;
 
@@ -204,7 +232,9 @@ TProtocolResult<TMap<uint32, TPair<FString, FTakeFile>>> FExportClient::SendRequ
 
 		if (SendRequestResult.IsError())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return SendRequestResult.ClaimError();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		ResponseMap.Emplace(TransactionId, { ExportContext.TakeName, MoveTemp(ExportContext.File) });
@@ -218,16 +248,20 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 {
 	while (!InResponseMap.IsEmpty())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (CurrentTaskStopToken->IsCanceled())
 		{
 			return FCaptureProtocolError(TEXT("Take aborted"));
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TProtocolResult<FExportResponseHeader> ResponseHeaderResult = Communication->ReceiveResponseHeader();
 
 		if (ResponseHeaderResult.IsError())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return ResponseHeaderResult.ClaimError();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		FExportResponseHeader ResponseHeader = ResponseHeaderResult.ClaimResult();
@@ -237,7 +271,9 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 
 		if (Status != FExportResponse::EStatus::Success)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Server responded with error status"), static_cast<int32>(Status));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		const TPair<FString, FTakeFile>& TakeFile = InResponseMap[ResponseTransactionId];
@@ -246,7 +282,9 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 		if (!InBaseStream.StartFile(TakeFile.Key, File.FileName))
 		{
 			// Error is already handled
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Stream error"));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		uint64 BytesLeft = File.Length;
@@ -255,10 +293,12 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 
 		while (BytesLeft != 0)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (CurrentTaskStopToken->IsCanceled())
 			{
 				return FCaptureProtocolError(TEXT("Take aborted"));
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			uint32 ChunkSize = BytesLeft > MaxChunkSize ? MaxChunkSize : BytesLeft;
 
@@ -266,7 +306,9 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 
 			if (FileDataResult.IsError())
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				return FileDataResult.ClaimError();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			TArray<uint8> FileData = FileDataResult.ClaimResult();
@@ -274,7 +316,9 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 			if (!InBaseStream.ProcessData(TakeFile.Key, File.FileName, FileData))
 			{
 				// Error is already handled
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				return FCaptureProtocolError(TEXT("Stream error"));
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			BytesLeft -= FileData.Num();
@@ -283,12 +327,16 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 		TProtocolResult<TStaticArray<uint8, 16>> FileHashResult = Communication->ReceiveFileHash();
 		if (FileHashResult.IsError())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FileHashResult.ClaimError();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (!InBaseStream.FinishFile(TakeFile.Key, File.FileName, FileHashResult.ClaimResult()))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Stream error"));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		InResponseMap.Remove(ResponseTransactionId);
@@ -296,4 +344,3 @@ TProtocolResult<void> FExportClient::ReceiveResponses(TMap<uint32, TPair<FString
 
 	return ResultOk;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
