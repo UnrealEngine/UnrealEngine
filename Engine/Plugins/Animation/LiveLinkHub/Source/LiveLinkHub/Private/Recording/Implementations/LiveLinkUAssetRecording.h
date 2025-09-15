@@ -60,8 +60,11 @@ public:
 	/** The size in bytes of each animation frame. */
 	int32 GetFrameDiskSize() const { return MaxFrameDiskSize; }
 	
-	/** Return all buffered frame ranges, including inactive. */
-	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> GetBufferedFrameRanges() const;
+	/**
+	 * Return all buffered frame ranges.
+	 * @param bIncludeInactive If buffer ranges that are considered inactive should be included in the result.
+	 */
+	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> GetBufferedFrameRanges(bool bIncludeInactive = true) const;
 	
 	/** Checks if a specific frame range is buffered. */
 	bool IsFrameRangeBuffered(const TRange<int32>& InRange) const;
@@ -212,6 +215,8 @@ private:
 
 	/** Frames buffered, divided into ranges. */
 	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> BufferedFrameRanges;
+	/** Ranges that are buffered but considered inactive. */
+	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> InactiveBufferedFrameRanges;
 	
 	/** The first (left most) frame to stream. */
 	int32 EarliestFrameToStream = 0;

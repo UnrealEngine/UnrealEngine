@@ -317,7 +317,7 @@ bool ULiveLinkUAssetRecording::WaitForBufferedFrames(int32 InMinFrame, int32 InM
 	return true;
 }
 
-UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> ULiveLinkUAssetRecording::GetBufferedFrameRanges() const
+UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> ULiveLinkUAssetRecording::GetBufferedFrameRanges(bool bIncludeInactive) const
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ULiveLinkUAssetRecording::GetBufferedFrameRanges"), STAT_ULiveLinkUAssetRecording_GetBufferedFrameRanges, STATGROUP_LiveLinkHub);
 	
@@ -327,14 +327,21 @@ UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> ULiveLinkUAssetRecord
 	}
 
 	FScopeLock Lock(&BufferedFrameMutex);
-	return BufferedFrameRanges;
+	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> Result = BufferedFrameRanges;
+	if (bIncludeInactive)
+	{
+		Result.Append(InactiveBufferedFrameRanges);
+	}
+	return Result;
 }
 
 bool ULiveLinkUAssetRecording::IsFrameRangeBuffered(const TRange<int32>& InRange) const
 {
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ULiveLinkUAssetRecording::IsFrameRangeBuffered"), STAT_ULiveLinkUAssetRecording_IsFrameRangeBuffered, STATGROUP_LiveLinkHub);
+    	
 	TRangeSet<int32> Union;
 	
-	const UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> Ranges = GetBufferedFrameRanges();
+	const UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> Ranges = GetBufferedFrameRanges(/*bIncludeInactive*/ false);
 	for (const TRange<int32>& Range : Ranges)
 	{
 		if (!Range.IsEmpty())
@@ -342,8 +349,59 @@ bool ULiveLinkUAssetRecording::IsFrameRangeBuffered(const TRange<int32>& InRange
 			Union.Add(Range);
 		}
 	}
+
+	// Quick verification the buffered range contains our desired range. 
+	if (Union.Contains(InRange))
+	{
+		// -------------------------------------------------------------------------------------------------------------------------------------
+		// The buffered range is only exact across all tracks the initial time frames are loaded, since the range is only updated once a given
+		// frame is buffered for all tracks. Once we move the scrubber position, it's no longer completely accurate, as one track might have some
+		// frames unloaded, and another track might have moved frames to a cache. This depends on buffer size, track frame rate, etc.
+
+		// We can run into issues when one track has frames loaded for the range size, but another track no longer does. Without additional checks
+		// this method won't correctly report if the range is really buffered, causing the wrong frame to be displayed for certain tracks.
+
+		// Rather than check if every frame in the range is truly loaded across all tracks, we can just check if the target frame is. This
+		// method is only used to wait for loaded frames and gets updated when the scrubber position changes, so this single check should
+		// always ensure the frame we are displaying across all tracks is correct while being reasonably efficient.
+		// -------------------------------------------------------------------------------------------------------------------------------------
+		
+		// Check the target frame we're landing on is actually ready. The lower bound value is the exact
+		// frame we are scrubbing to, so it must be ready on all tracks.
+		const FQualifiedFrameTime TargetFrame(FFrameTime(InRange.GetLowerBoundValue()), GetGlobalFrameRate());
+		const double TargetFrameTime = TargetFrame.AsSeconds();
+		const int32 FrameIdx = TargetFrame.Time.GetFrame().Value;
+		
+		using namespace UE::LiveLinkHub::FrameData::Private;
+
+		// Iterate each frame data and verify the target frame is loaded and ready.
+		for (const TPair<FLiveLinkSubjectKey, FLiveLinkRecordingBaseDataContainer>& Pair : RecordingData.FrameData)
+		{
+			// Quickly check the frame idx to see if it is loaded for the track. O(1)
+			if (!Pair.Value.IsFrameLoaded(FrameIdx))
+			{
+				// If the frame is not loaded, but we've passed the buffer check above, then there is at least one other track
+				// that has this frame loaded. What might be happening is this particular track has different frame dispersion.
+
+				// O(1)
+				const FFrameMetaData& MetaData = FrameFileData.FindChecked(Pair.Key);
+
+				// Find the closest frame to the target frame: O(log n)
+				// This frame is either approximately close, or it could be farther in the past or future depending on the track's frames.
+				// Either way, this frame is required and will be loaded next if it isn't already.
+				const int32 LocalTargetFrameHint = TargetFrame.ConvertTo(MetaData.LocalFrameRate).FrameNumber.Value;
+				const int32 ClosestFrameIdx = MetaData.FindFrameFromTimestamp(TargetFrameTime, LocalTargetFrameHint);
+				if (!Pair.Value.IsFrameLoaded(ClosestFrameIdx))
+				{
+					return false;
+				}
+			}
+		}
 	
-	return Union.Contains(InRange);
+		return true;
+	}
+	
+	return false;
 }
 
 void ULiveLinkUAssetRecording::CopyRecordingData(FLiveLinkPlaybackTracks& InOutLiveLinkPlaybackTracks) const
@@ -888,6 +946,9 @@ void ULiveLinkUAssetRecording::LoadFrameData(UE::LiveLinkHub::FrameData::Private
 		{
 			// Don't go past requested frames or max frames.
 			MaxFrames = FMath::Min(MaxFrames, RequestedStartFrame + RequestedFramesToLoad + 1);
+			// Ensure we're always at least streaming in the initial frame. This is usually the case, but depending on the track's
+			// frames and how the RequestedFramesToLoad was divided, it may cut off the initial frame if it's the last frame of the track.
+			MaxFrames = FMath::Max(MaxFrames, RequestedInitialFrame + 1);
 		}
 
 		const int32 LastFrame = MaxFrames - 1;
@@ -1472,6 +1533,7 @@ void ULiveLinkUAssetRecording::UpdateBufferedFrames()
 	// Find all buffered ranges and convert them to the global frame rate. We don't want to report the local frames that are buffered, but
 	// the ranges as viewed by the recording/scrubber.
 	BufferedFrameRanges.Reset();
+	InactiveBufferedFrameRanges.Reset();
 	for (TTuple<FLiveLinkSubjectKey, FrameData::Private::FFrameMetaData>& FrameDataKeyVal : FrameFileData)
 	{
 		FrameData::Private::FFrameMetaData& FrameData = FrameDataKeyVal.Value;
@@ -1484,7 +1546,7 @@ void ULiveLinkUAssetRecording::UpdateBufferedFrames()
 		TRange<int32> ActiveBufferFrames = RecordingData.FrameData.FindChecked(*FrameData.FrameDataSubjectKey.Get()).GetBufferedFrames(/*bIncludeOffset*/ true);
 		ActiveBufferFrames = RangeHelpers::Private::ConvertRangeFrameRate(ActiveBufferFrames, FrameData.LocalFrameRate, GlobalFrameRate);
 		
-		BufferedFrameRanges.Append(MoveTemp(CacheBufferRanges));
+		InactiveBufferedFrameRanges.Append(MoveTemp(CacheBufferRanges));
 		BufferedFrameRanges.Add(MoveTemp(ActiveBufferFrames));
 	}
 }
