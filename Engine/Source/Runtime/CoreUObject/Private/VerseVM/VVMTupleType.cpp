@@ -22,8 +22,7 @@ void VTupleType::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(MangledName, TEXT("MangledName"));
 	Visitor.Visit(Elements, NumElements, TEXT("Elements"));
 
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 	Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
 }
 
@@ -71,8 +70,7 @@ VTupleType& VTupleType::New(FAllocationContext Context, VProgram& Program, VUniq
 
 void VTupleType::AddUStruct(FAllocationContext Context, UPackage* Package, UVerseStruct* Struct)
 {
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 	AssociatedUStructs.Add({Context, Package}, {Context, Struct});
 }
 

@@ -19,8 +19,7 @@ TGlobalTrivialEmergentTypePtr<&VTaskGroup::StaticCppClassInfo> VTaskGroup::Globa
 template <typename TVisitor>
 void VTaskGroup::VisitReferencesImpl(TVisitor& Visitor)
 {
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 
 	for (TSet<TWriteBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
 	{
@@ -30,8 +29,7 @@ void VTaskGroup::VisitReferencesImpl(TVisitor& Visitor)
 
 int64 VTaskGroup::GetNumActive()
 {
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 
 	return ActiveTasks.Num();
 }
@@ -45,8 +43,7 @@ bool VTaskGroup::AddTask(FAllocationContext Context, VTask& Task)
 		return false;
 	}
 
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 
 	TPair<FSetElementId, bool> Result = ActiveTasks.Emplace(InPlace, Context, Task);
 
@@ -65,8 +62,7 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
 		return false;
 	}
 
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 
 	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Context, &Task] {
 		TPair<FSetElementId, bool> Result = ActiveTasks.Emplace(InPlace, Context, Task);
@@ -81,8 +77,7 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
 
 bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 {
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 
 	// RemoveByHash allows us to avoid constructing a temporary TWriteBarrier<VTask> and
 	// running an unnecessary write barrier.
@@ -92,8 +87,7 @@ bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 
 bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 {
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 
 	// RemoveByHash allows us to avoid constructing a temporary TWriteBarrier<VTask> and
 	// running an unnecessary write barrier.
