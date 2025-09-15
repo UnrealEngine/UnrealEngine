@@ -5198,21 +5198,21 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	// Wait for all outstanding RHI command lists so we can safely modify proxies.
 	GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
 
-	FSkeletalMeshUpdater::FSubmitTasks GPUSkinTasks;
+	const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData = &FSkeletalMeshUpdater::FSubmitData::EmptyData;
 
 	// Only allow async compute when we are updating as part of a render and are allowing async ops to occur.
 	const ERHIPipeline GPUSkinCachePipeline = GPUSkinCache && Parameters.AsyncOps != EUpdateAllPrimitiveSceneInfosAsyncOps::None ? FGPUSkinCache::GetDispatchPipeline(GraphBuilder) : ERHIPipeline::Graphics;
 
 	if (SkeletalMeshUpdater)
 	{
-		GPUSkinTasks = SkeletalMeshUpdater->Submit(GraphBuilder, GPUSkinCachePipeline);
-		GPUSkinUpdateTask = GPUSkinTasks.SkinCache;
+		SkeletalMeshSubmitData = &SkeletalMeshUpdater->Submit(GraphBuilder, GPUSkinCachePipeline);
+		GPUSkinUpdateTask = SkeletalMeshSubmitData->GetSkinCacheTask();
 	}
 
 	// Check if the skin cache is available here, because we might be midway through a feature level change
 	if (GPUSkinCache && IsGPUSkinCacheAvailable(GetFeatureLevelShaderPlatform(GetFeatureLevel())))
 	{
-		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, GPUSkinTasks.SkinCache, GPUSkinCachePipeline);
+		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, SkeletalMeshSubmitData->GetSkinCacheTask(), GPUSkinCachePipeline);
 	}
 
 	UE::Tasks::FTask UpdateUniformExpressionsTask;
@@ -6197,7 +6197,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveSceneInfo->bPendingFlushRuntimeVirtualTexture = false;
 		}
 
-	}, MakeArrayView({ UpdateUniformExpressionsTask, GPUSkinTasks.Inline }), UE::Tasks::ETaskPriority::High, bAsyncCacheMeshDrawCommands);
+	}, MakeArrayView({ UpdateUniformExpressionsTask, SkeletalMeshSubmitData->GetInlineTask() }), UE::Tasks::ETaskPriority::High, bAsyncCacheMeshDrawCommands);
 
 	UpdateReflectionSceneData(this);
 
@@ -6357,7 +6357,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	
 	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
 	{
-		SkinningUpdater->PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate);
+		SkinningUpdater->PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate, SkeletalMeshSubmitData);
 	}
 
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : AddedPrimitiveSceneInfos)

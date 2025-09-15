@@ -346,11 +346,6 @@ void FSkeletalMeshObject::Update(int32 LODIndex, const USkinnedMeshComponent* In
 	return Update(LODIndex, FSkinnedMeshSceneProxyDynamicData(InMeshComponent), InMeshComponent->GetSceneProxy(), InMeshComponent->GetSkinnedAsset(), InActiveMorphTargets, MorphTargetWeights, PreviousBoneTransformUpdateMode, InExternalMorphWeightData);
 }
 
-FSkinningSceneExtensionProxy* FSkeletalMeshObject::CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
-{
-	return new FSkinningSceneExtensionProxy(this, InSkinnedAsset, bAllowScaling);
-}
-
 void FSkeletalMeshObject::UpdateSkinWeightBuffer(const USkinnedMeshComponent* InMeshComponent)
 {
 	UpdateSkinWeightBuffer(InMeshComponent->LODInfo);

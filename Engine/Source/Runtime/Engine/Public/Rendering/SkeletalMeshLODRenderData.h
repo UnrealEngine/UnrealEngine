@@ -124,6 +124,24 @@ struct FSkelMeshRenderSection
 	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
 };
 
+class FSectionBoneMapBuffer : public FVertexBufferWithSRV
+{
+public:
+	FSectionBoneMapBuffer() = default;
+
+	ENGINE_API void Init(TConstArrayView<FSkelMeshRenderSection> Sections);
+
+	ENGINE_API void InitRHI(FRHICommandListBase& RHICmdList) override;
+
+	uint32 GetSize() const
+	{
+		return VertexBufferRHI ? VertexBufferRHI->GetSize() : 0;
+	}
+
+private:
+	TArray<FBoneIndexType> Indices;
+};
+
 class FSkeletalMeshLODRenderData : public FRefCountBase
 {
 public:
@@ -153,6 +171,9 @@ public:
 
 	/** GPU buffer for half edge data of an LOD, useful for mesh deformers */
 	FSkeletalMeshHalfEdgeBuffer HalfEdgeBuffer;
+
+	/** Buffer containing bone indices laid out by section. */
+	FSectionBoneMapBuffer SectionBoneMapBuffer;
 
 	TArray<FBoneIndexType> ActiveBoneIndices;
 

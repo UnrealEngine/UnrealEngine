@@ -565,18 +565,25 @@ bool FGPUBaseSkinVertexFactory::GetAlwaysUseDeformerForUnlimitedBoneInfluences(E
 #endif
 }
 
+// These must match the defines in GpuSkinVertexFactory.ush
+#define GPUSKIN_TRANSFORM_VERTEX_FACTORY              0
+#define GPUSKIN_TRANSFORM_SCENE                       1
+#define GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP 2
+
 BEGIN_SHADER_PARAMETER_STRUCT(FGPUSkinVertexFactoryCommonShaderParameters, )
 	// Bits 0-7 => Size of the bone weight index in bytes / bits 8-15 => Size of the bone weight weights value in bytes
 	SHADER_PARAMETER(uint32, InputWeightIndexSize)
 	// number of influences for this draw call, 4 or 8
 	SHADER_PARAMETER(uint32, NumBoneInfluencesParam)
 	SHADER_PARAMETER(uint32, bIsMorphTarget)
+	SHADER_PARAMETER(uint32, BoneTransformAccess)
 	SHADER_PARAMETER(uint32, BoneOffset)
 	SHADER_PARAMETER(uint32, BoneUpdatedFrameNumber)
 	SHADER_PARAMETER(uint32, MorphUpdatedFrameNumber)
 	SHADER_PARAMETER_SRV(Buffer<float4>, BoneMatrices)
 	SHADER_PARAMETER_SRV(Buffer<float4>, PreviousBoneMatrices)
 	SHADER_PARAMETER_SRV(Buffer<uint>, InputWeightStream)
+	SHADER_PARAMETER_SRV(Buffer<uint>, SectionBoneMap)
 	SHADER_PARAMETER_SRV(Buffer<float>, PreviousMorphBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -591,15 +598,21 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(FGPUSkinVertexFactoryCommonSh
 	const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 	const FMorphVertexBuffer* PreviousMorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(true);
 
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-	ShaderParameters.BoneMatrices = GNullVertexBuffer.VertexBufferSRV;
-	ShaderParameters.PreviousBoneMatrices = GNullVertexBuffer.VertexBufferSRV;
-	ShaderParameters.BoneUpdatedFrameNumber = 0;
-#else
-	ShaderParameters.BoneMatrices = ShaderData.GetBoneBufferForReading(false).VertexBufferSRV;
-	ShaderParameters.PreviousBoneMatrices = ShaderData.GetBoneBufferForReading(true).VertexBufferSRV;
-	ShaderParameters.BoneUpdatedFrameNumber = ShaderData.UpdatedFrameNumber;
-#endif
+	if (ShaderData.HasBoneBufferForReading(false))
+	{
+		ShaderParameters.BoneMatrices = ShaderData.GetBoneBufferForReading(false).VertexBufferSRV;
+		ShaderParameters.PreviousBoneMatrices = ShaderData.GetBoneBufferForReading(true).VertexBufferSRV;
+		ShaderParameters.BoneUpdatedFrameNumber = ShaderData.UpdatedFrameNumber;
+		ShaderParameters.BoneTransformAccess = GPUSKIN_TRANSFORM_VERTEX_FACTORY;
+	}
+	else
+	{
+		ShaderParameters.BoneMatrices = GNullVertexBuffer.VertexBufferSRV;
+		ShaderParameters.PreviousBoneMatrices = GNullVertexBuffer.VertexBufferSRV;
+		ShaderParameters.BoneUpdatedFrameNumber = 0;
+		ShaderParameters.BoneTransformAccess = ShaderData.SectionBoneMapBuffer.IsValid() ? GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP : GPUSKIN_TRANSFORM_SCENE;
+	}
+	ShaderParameters.SectionBoneMap = ShaderData.SectionBoneMapBuffer ? ShaderData.SectionBoneMapBuffer : GNullVertexBuffer.VertexBufferSRV;
 	ShaderParameters.bIsMorphTarget = VertexFactory->IsMorphTarget() ? 1 : 0;
 	ShaderParameters.PreviousMorphBuffer = PreviousMorphVertexBuffer ? PreviousMorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
 	ShaderParameters.MorphUpdatedFrameNumber = VertexFactory->GetMorphVertexBufferUpdatedFrameNumber();
@@ -838,7 +851,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::ModifyCompilationEnvironment(cons
 	// Whether the material supports morph targets
 	OutEnvironment.SetDefine(TEXT("GPUSKIN_MORPH_BLEND"), Parameters.MaterialParameters.bIsUsedWithMorphTargets || Parameters.MaterialParameters.bIsSpecialEngineMaterial);
 
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if GPUSKIN_USE_SCENE_EXTENSION
 	OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 #endif
 }

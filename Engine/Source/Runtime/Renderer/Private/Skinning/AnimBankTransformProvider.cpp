@@ -65,7 +65,7 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if GPUSKIN_USE_SCENE_EXTENSION
 		return true;
 #else
 		return DoesPlatformSupportNanite(Parameters.Platform);
@@ -102,7 +102,7 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if GPUSKIN_USE_SCENE_EXTENSION
 		return true;
 #else
 		return DoesPlatformSupportNanite(Parameters.Platform);
@@ -131,11 +131,7 @@ IMPLEMENT_GLOBAL_SHADER(FAnimBankScatterCS, "/Engine/Private/Skinning/AnimBankEv
 
 bool FAnimBankTransformProvider::ShouldCreateExtension(FScene& InScene)
 {
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-	return true;
-#else
-	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
-#endif
+	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
 }
 
 void FAnimBankTransformProvider::InitExtension(FScene& InScene)
@@ -573,6 +569,7 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FProviderContext& Context)
 {
 	const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
+	const float DeltaTime = Context.ViewFamily.Time.GetDeltaWorldTimeSeconds();
 
 	for (auto& RecordPair : BankRecordMap)
 	{
@@ -583,7 +580,7 @@ void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FP
 		}
 
 		BankRecord.PreviousTime = BankRecord.CurrentTime;
-		BankRecord.CurrentTime += (Context.DeltaTime * BankRecord.Desc.PlayRate) * GlobalTimeScale;
+		BankRecord.CurrentTime += (DeltaTime * BankRecord.Desc.PlayRate) * GlobalTimeScale;
 	}
 }
 
@@ -622,7 +619,9 @@ void FAnimBankTransformProvider::ScatterAnimation(
 
 		const uint32 FullBlockCount = TransformCount / BonesPerGroup;
 		const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);
-		const bool bUseBoneMap = Proxy->UseSectionBoneMap();
+
+		// The proxy may need bones laid out with the bone map indirection built-in.
+		const bool bUseBoneMapBuffer = Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::IndirectBoneMap;
 
 		uint32 DstTransformOffset = Indirection.TransformOffset;
 
@@ -639,9 +638,9 @@ void FAnimBankTransformProvider::ScatterAnimation(
 			const bool bIsPending = (SrcTransformOffset == ~uint32(0));
 			const uint32 BlockStart = BlockWriteIndex;
 
-			uint32 BlockBoneMapOffset = bUseBoneMap ? Indirection.HierarchyOffset : ~uint32(0);
+			uint32 BlockBoneMapOffset = bUseBoneMapBuffer ? Indirection.HierarchyOffset : ~uint32(0);
 
-			auto WriteBlockHeaderFunction = [&SrcTransformOffset, &BlockBoneMapOffset, &DstTransformOffset, TransformCount, bUseBoneMap]
+			auto WriteBlockHeaderFunction = [&SrcTransformOffset, &BlockBoneMapOffset, &DstTransformOffset, TransformCount, bUseBoneMapBuffer]
 				(UE::HLSL::FBankScatterHeader& BlockHeader, uint32 BlockIndex, uint32 BlockTransformCount) mutable
 			{
 				BlockHeader.BlockLocalIndex         = BlockIndex;
@@ -652,7 +651,7 @@ void FAnimBankTransformProvider::ScatterAnimation(
 				BlockHeader.TotalTransformCount     = TransformCount;
 
 				// When using the bone map, increment the source bone map offset for each block.
-				if (bUseBoneMap)
+				if (bUseBoneMapBuffer)
 				{
 					BlockBoneMapOffset += (BlockTransformCount * sizeof(uint32));
 				}

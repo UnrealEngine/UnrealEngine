@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "PrimitiveSceneProxy.h"
+#include "SkeletalRenderPublic.h"
 
-class FSkeletalMeshObject;
 class USkinnedAsset;
 class FSkeletalMeshRenderData;
 class UTransformProviderData;
@@ -16,7 +16,7 @@ struct FInstancedSkinnedMeshSceneProxyDesc;
 class FSkinningSceneExtensionProxy
 {
 public:
-	ENGINE_API FSkinningSceneExtensionProxy(FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
+	ENGINE_API FSkinningSceneExtensionProxy(const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
 
 	virtual ~FSkinningSceneExtensionProxy() = default;
 
@@ -52,7 +52,7 @@ public:
 
 	uint32 GetMaxBoneObjectSpaceCount() const
 	{
-		return UseSectionBoneMap() ? 0 : MaxBoneTransformCount;
+		return GetBoneTransformStorageMode() == EBoneTransformStorageMode::IndirectBoneMap ? 0 : MaxBoneTransformCount;
 	}
 
 	uint32 GetMaxBoneInfluenceCount() const
@@ -65,6 +65,12 @@ public:
 		return UniqueAnimationCount;
 	}
 
+	uint32 GetSectionBoneMapLOD() const
+	{
+		check(SectionBoneMapLOD != INDEX_NONE);
+		return SectionBoneMapLOD;
+	}
+
 	bool HasScale() const
 	{
 		return bHasScale;
@@ -75,14 +81,14 @@ public:
 		return bUseSkeletonBatching;
 	}
 
-	bool UseSectionBoneMap() const
-	{
-		return bUseSectionBoneMap;
-	}
-
 	bool UseInstancing() const
 	{
 		return bUseInstancing;
+	}
+
+	EBoneTransformStorageMode GetBoneTransformStorageMode() const
+	{
+		return BoneTransformStorageMode;
 	}
 
 	// TODO: TEMP - Move to shared location with GPU
@@ -90,6 +96,8 @@ public:
 	{
 		return 4 /* quat */ + 3 /* XYZ translation */ + (HasScale() ? 3 : 0 /* XYZ scale */);
 	}
+
+	ENGINE_API void SetSectionBoneMapLOD(int32 LODIndex);
 
 	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) {}
 
@@ -101,7 +109,7 @@ public:
 
 protected:
 	const USkinnedAsset* SkinnedAsset = nullptr;
-	FSkeletalMeshObject* MeshObject = nullptr;
+	const FSkeletalMeshObject* MeshObject = nullptr;
 
 	TArray<uint32> BoneHierarchy;
 	TArray<float> BoneObjectSpace;
@@ -109,17 +117,19 @@ protected:
 	uint16 MaxBoneTransformCount        = 0u;
 	uint16 MaxBoneInfluenceCount        = 0u;
 	uint16 UniqueAnimationCount         = 1u;
+	uint16 SectionBoneMapLOD            = (uint16)INDEX_NONE;
+
+	EBoneTransformStorageMode BoneTransformStorageMode = EBoneTransformStorageMode::Direct;
 
 	uint8 bHasScale            : 1 = false;
 	uint8 bUseSkeletonBatching : 1 = false;
-	uint8 bUseSectionBoneMap   : 1 = false;
 	uint8 bUseInstancing       : 1 = false;
 };
 
 class FInstancedSkinningSceneExtensionProxy : public FSkinningSceneExtensionProxy
 {
 public:
-	ENGINE_API FInstancedSkinningSceneExtensionProxy(TObjectPtr<UTransformProviderData> InTransformProvider, FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
+	ENGINE_API FInstancedSkinningSceneExtensionProxy(TObjectPtr<UTransformProviderData> InTransformProvider, const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
 
 	ENGINE_API void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList);
 	ENGINE_API void DestroyRenderThreadResources();

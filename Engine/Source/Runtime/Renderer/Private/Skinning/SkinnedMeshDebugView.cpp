@@ -33,8 +33,12 @@ class FSkinnedMeshDrawLineVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+#if !GPUSKIN_USE_SCENE_EXTENSION
 		// TODO: Have an animation bank test
 		return DoesPlatformSupportNanite(Parameters.Platform);
+#else
+		return true;
+#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -47,7 +51,7 @@ class FSkinnedMeshDrawLineVS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-		//SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FBatchedPrimitiveParameters, BatchedPrimitive)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FBatchedPrimitiveParameters, BatchedPrimitive)
 		SHADER_PARAMETER(uint32, PersistentPrimitiveIndex)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -59,8 +63,12 @@ class FSkinnedMeshDrawLinePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+#if !GPUSKIN_USE_SCENE_EXTENSION
 		// TODO: Have an animation bank test
 		return DoesPlatformSupportNanite(Parameters.Platform);
+#else
+		return true;
+#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -118,6 +126,10 @@ FScreenPassTexture FSkinnedMeshDebugViewExtension::PostProcessPass_RenderThread(
 	{
 		Output = FScreenPassRenderTarget(SceneColor.Texture, SceneColor.ViewRect, View.GetOverwriteLoadAction());
 	}
+	else
+	{
+		AddDrawTexturePass(GraphBuilder, View, SceneColorSlice, Output);
+	}
 
 	RenderSkeletons(GraphBuilder, View, Output);
 
@@ -158,7 +170,7 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 
 		FSkinningSceneExtensionProxy* Proxy = SceneInfo->Proxy->GetSkinningSceneExtensionProxy();
 
-		if (!Proxy || Proxy->UseSectionBoneMap())
+		if (!Proxy || Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::IndirectBoneMap)
 		{
 			continue;
 		}
@@ -192,6 +204,12 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 	PassParameters->VSParameters.View = View.ViewUniformBuffer;
 	PassParameters->VSParameters.Scene = SceneUniformParameters;
 	PassParameters->PSParameters.RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	{
+		FBatchedPrimitiveParameters* UniformParameters = GraphBuilder.AllocParameters<FBatchedPrimitiveParameters>();
+		UniformParameters->Data = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4));
+		PassParameters->VSParameters.BatchedPrimitive = GraphBuilder.CreateUniformBuffer(UniformParameters);
+	}
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("RenderSkinnedMeshDebug"),

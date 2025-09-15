@@ -28,6 +28,10 @@
 #define GPUSKIN_UNLIMITED_BONE_INFLUENCE 0
 #endif
 
+#define GPUSKIN_TRANSFORM_VERTEX_FACTORY              0
+#define GPUSKIN_TRANSFORM_SCENE                       1
+#define GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP 2
+
 #define MAX_INFLUENCES_PER_STREAM	4
 
 #define FIXED_VERTEX_INDEX 0xFFFF
@@ -207,7 +211,7 @@ void SetUV(inout FVertexFactoryInterpolantsVSToPS Interpolants, int UVIndex, flo
 /** Converts from vertex factory specific interpolants to a FMaterialPixelParameters, which is used by material inputs. */
 FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVSToPS Interpolants, float4 SvPosition)
 {
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if GPUSKIN_USE_SCENE_EXTENSION
 	// Hack to make pixel shader use 2021 features.
 	FSkinningHeader HackHeader = (FSkinningHeader)0;
 #endif
@@ -521,11 +525,16 @@ FBoneMatrix GetBoneMatrix(int Index)
 FBoneMatrix CalcBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData SceneData)
 {
 #if GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithUnlimitedInfluences(SceneData, false, GPUSkinVF.BoneOffset, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#else
+#if GPUSKIN_USE_SCENE_EXTENSION
+	if (GPUSkinVF.BoneTransformAccess != GPUSKIN_TRANSFORM_VERTEX_FACTORY)
+	{
+		return ComputeBoneMatrixWithUnlimitedInfluences(SceneData, false, GPUSkinVF.BoneTransformAccess == GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP, GPUSkinVF.BoneOffset, GPUSkinVF.SectionBoneMap, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
+	}
+	else
+#endif
+	{
 		return ComputeBoneMatrixWithUnlimitedInfluences(GPUSkinVF.BoneMatrices, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#endif
+	}
 #else
 	const bool bHasExtraInfluences = GPUSkinVF.NumBoneInfluencesParam > MAX_INFLUENCES_PER_STREAM;
 	FGPUSkinIndexAndWeight In = (FGPUSkinIndexAndWeight)0;
@@ -536,22 +545,32 @@ FBoneMatrix CalcBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData SceneDa
 		In.BlendIndices2 = Input.BlendIndicesExtra;
 		In.BlendWeights2 = Input.BlendWeightsExtra;
 	}
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithLimitedInfluences(SceneData, false, GPUSkinVF.BoneOffset, In, bHasExtraInfluences);
-	#else
+#if GPUSKIN_USE_SCENE_EXTENSION
+	if (GPUSkinVF.BoneTransformAccess != GPUSKIN_TRANSFORM_VERTEX_FACTORY)
+	{
+		return ComputeBoneMatrixWithLimitedInfluences(SceneData, false, GPUSkinVF.BoneTransformAccess == GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP, GPUSkinVF.BoneOffset, GPUSkinVF.SectionBoneMap, In, bHasExtraInfluences);
+	}
+	else
+#endif
+	{
 		return ComputeBoneMatrixWithLimitedInfluences(GPUSkinVF.BoneMatrices, In, bHasExtraInfluences);
-	#endif
+	}
 #endif
 }
 
 FBoneMatrix CalcPreviousBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData SceneData)
 {
 #if GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithUnlimitedInfluences(SceneData, true, GPUSkinVF.BoneOffset, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#else
+#if GPUSKIN_USE_SCENE_EXTENSION
+	if (GPUSkinVF.BoneTransformAccess != GPUSKIN_TRANSFORM_VERTEX_FACTORY)
+	{
+		return ComputeBoneMatrixWithUnlimitedInfluences(SceneData, true, GPUSkinVF.BoneTransformAccess == GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP, GPUSkinVF.BoneOffset, GPUSkinVF.SectionBoneMap,  GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
+	}
+	else
+#endif
+	{
 		return ComputeBoneMatrixWithUnlimitedInfluences(GPUSkinVF.PreviousBoneMatrices, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#endif
+	}
 #else
 	const bool bHasExtraInfluences = GPUSkinVF.NumBoneInfluencesParam > MAX_INFLUENCES_PER_STREAM;
 	FGPUSkinIndexAndWeight In = (FGPUSkinIndexAndWeight)0;
@@ -562,11 +581,16 @@ FBoneMatrix CalcPreviousBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData
 		In.BlendIndices2 = Input.BlendIndicesExtra;
 		In.BlendWeights2 = Input.BlendWeightsExtra;
 	}
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithLimitedInfluences(SceneData, true, GPUSkinVF.BoneOffset, In, bHasExtraInfluences);
-	#else
+#if GPUSKIN_USE_SCENE_EXTENSION
+	if (GPUSkinVF.BoneTransformAccess != GPUSKIN_TRANSFORM_VERTEX_FACTORY)
+	{
+		return ComputeBoneMatrixWithLimitedInfluences(SceneData, true, GPUSkinVF.BoneTransformAccess == GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP, GPUSkinVF.BoneOffset, GPUSkinVF.SectionBoneMap, In, bHasExtraInfluences);
+	}
+	else
+#endif
+	{
 		return ComputeBoneMatrixWithLimitedInfluences(GPUSkinVF.PreviousBoneMatrices, In, bHasExtraInfluences);
-	#endif
+	}
 #endif
 }
 
@@ -610,7 +634,7 @@ float3 SkinPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermedia
 	FBoneMatrix BlendMatrix = Intermediates.BlendMatrix;
 
 	// Previous Blend Matrix (used for position in velocity rendering)
-#if !USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if !GPUSKIN_USE_SCENE_EXTENSION
 	if (ResolvedView.FrameCounter == GPUSkinVF.BoneUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0)
 #endif
 	{

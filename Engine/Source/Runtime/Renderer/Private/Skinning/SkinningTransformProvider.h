@@ -84,7 +84,7 @@ public:
 			const TConstArrayView<FSkinningSceneExtensionProxy*> InProxies,
 			const TConstArrayView<FProviderIndirection> InIndirections,
 			const TConstArrayView<FSkeletonBatch> InSkeletonBatches,
-			float InDeltaTime,
+			const FSceneViewFamily& InViewFamily,
 			FRDGBuilder& InGraphBuilder,
 			FRDGBufferRef InTransformBuffer,
 			FRDGBufferSRVRef InHierarchyBufferSRV
@@ -96,7 +96,7 @@ public:
 		, GraphBuilder(InGraphBuilder)
 		, TransformBuffer(InTransformBuffer)
 		, HierarchyBufferSRV(InHierarchyBufferSRV)
-		, DeltaTime(InDeltaTime)
+		, ViewFamily(InViewFamily)
 		{
 		}
 
@@ -109,7 +109,7 @@ public:
 		FRDGBufferRef TransformBuffer;
 		FRDGBufferSRVRef HierarchyBufferSRV;
 
-		float DeltaTime = 0.0f;
+		const FSceneViewFamily& ViewFamily;
 	};
 
 	DECLARE_DELEGATE_OneParam(FOnProvideTransforms, FProviderContext&);

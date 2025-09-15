@@ -1485,7 +1485,7 @@ void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArr
 ERHIPipeline FGPUSkinCache::GetDispatchPipeline(FRDGBuilder& GraphBuilder)
 {
 	// Morph targets require the skeletal mesh updater to be able to support async compute.
-	return FSkeletalMeshUpdater::IsEnabled() && GSkinCacheAsyncCompute && GraphBuilder.IsAsyncComputeEnabled() ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
+	return GSkinCacheAsyncCompute && GraphBuilder.IsAsyncComputeEnabled() ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
 }
 
 struct FGPUSkinCache::FTaskData
@@ -1494,7 +1494,7 @@ struct FGPUSkinCache::FTaskData
 		: Pipeline(InPipeline)
 		, bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled() && !GNumDispatchesToCapture)
 	{
-		if (DoesPlatformSupportDynamicMeshBounds(ShaderPlatform) && FSkeletalMeshUpdater::IsEnabled())
+		if (DoesPlatformSupportDynamicMeshBounds(ShaderPlatform))
 		{
 			DynamicMeshBoundsBlackboardStruct = &GraphBuilder.Blackboard.Create<FDynamicMeshBoundsBlackboardStruct>();
 		}

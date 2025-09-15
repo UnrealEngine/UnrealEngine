@@ -756,6 +756,8 @@ void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const 
 	BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
 	BatchElement.MinVertexIndex = Section.GetVertexBufferIndex();
 	BatchElement.MaxVertexIndex = Section.GetVertexBufferIndex() + Section.GetNumVertices() - 1;
+	BatchElement.bFetchInstanceCountFromScene = bInstancedSkinnedMesh;
+	BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
 
 	BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
 	BatchElement.NumPrimitives = Section.NumTriangles;
@@ -905,6 +907,8 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 					OverlayMeshBatch.MaterialRenderProxy = ActiveOverlayMaterial->GetRenderProxy();
 					// make sure overlay is always rendered on top of base mesh
 					OverlayMeshBatch.MeshIdInPrimitive += LODData.RenderSections.Num();
+					OverlayMeshBatch.Elements[0].bFetchInstanceCountFromScene = bInstancedSkinnedMesh;
+					OverlayMeshBatch.Elements[0].NumInstances = GetInstanceDataHeader().NumInstances;
 					Collector.AddMesh(ViewIndex, OverlayMeshBatch);
 				
 					INC_DWORD_STAT_BY(STAT_SkelMeshTriangles, OverlayMeshBatch.GetNumPrimitives());
@@ -1530,7 +1534,7 @@ void FSkeletalMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList
 
 FSkinningSceneExtensionProxy* FSkeletalMeshSceneProxy::GetSkinningSceneExtensionProxy() const
 {
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if GPUSKIN_USE_SCENE_EXTENSION
 	return SceneExtensionProxy.Get();
 #else
 	return nullptr;

@@ -67,6 +67,33 @@ enum class EPreviousBoneTransformUpdateMode
 	DuplicateCurrentToPrevious,
 };
 
+enum class EBoneTransformAllocationMode : uint8
+{
+	// Transforms are allocated and sourced from the scene extension buffer.
+	Scene,
+
+	// Transforms are allocated and sourced from individual section vertex buffers in the vertex factory.
+	VertexFactory
+};
+
+// Returns the globally configured bone transform allocation mode.
+EBoneTransformAllocationMode GetBoneTransformAllocationMode();
+
+enum class EBoneTransformStorageMode : uint8
+{
+	// Transforms are stored directly without modification on the GPU. This may require a section bone map buffer indirection on the GPU.
+	Direct,
+
+	// Transforms are stored with a built-in bone map indirection for the specific LOD. This representation is only valid for the current LOD.
+	IndirectBoneMap
+};
+
+// Returns the globally configured bone transform storage mode.
+EBoneTransformStorageMode GetBoneTransformStorageMode();
+
+// If true, the skinning scene extension supports GPU skin skeletal mesh objects.
+ENGINE_API extern bool IsGPUSkinSceneExtensionEnabled();
+
 struct FSkinBatchVertexFactoryUserData
 {
 	FGPUSkinCacheEntry* SkinCacheEntry = nullptr;
@@ -189,7 +216,50 @@ public:
 		return nullptr;
 	}
 
-	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling);
+	struct FBoneTransforms
+	{
+		FBoneTransforms() = default;
+
+		FBoneTransforms(TConstArrayView<FMatrix44f> InCurrentTransforms, uint32 InCurrentRevisionNumber)
+			: CurrentTransforms(InCurrentTransforms)
+			, CurrentRevisionNumber(InCurrentRevisionNumber)
+		{
+		}
+
+		FBoneTransforms(
+			TConstArrayView<FMatrix44f> InCurrentTransforms,
+			uint32 InCurrentRevisionNumber,
+			TConstArrayView<FMatrix44f> InPreviousTransforms,
+			uint32 InPreviousRevisionNumber,
+			uint32 InBoneUpdatedFrameNumber,
+			uint32 InCurrentFrameNumber,
+			bool bInWorldIsPaused)
+			: CurrentTransforms(InCurrentTransforms)
+			, CurrentRevisionNumber(InCurrentRevisionNumber)
+			, PreviousRevisionNumber(InPreviousRevisionNumber)
+		{
+			if (InCurrentRevisionNumber - InPreviousRevisionNumber == 1 && InBoneUpdatedFrameNumber == InCurrentFrameNumber && !bInWorldIsPaused)
+			{
+				PreviousTransforms = InPreviousTransforms;
+			}
+			else
+			{
+				PreviousTransforms = InCurrentTransforms;
+			}
+		}
+
+		TConstArrayView<FMatrix44f> CurrentTransforms;
+		TConstArrayView<FMatrix44f> PreviousTransforms;
+		uint32 CurrentRevisionNumber = 0;
+		uint32 PreviousRevisionNumber = 0;
+	};
+
+	virtual FBoneTransforms GetBoneTransforms(uint32 CurrentFrameNumber, bool bWorldIsPaused) const
+	{
+		return FBoneTransforms{};
+	}
+
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const { return nullptr; }
 
 	/**
 	 * If we are caching geometry deformation through skin-cache/mesh-deformers or other, then this returns the currently cached geoemtry.
@@ -248,6 +318,18 @@ public:
 	/** @return if per-bone motion blur is enabled for this object. This includes is the system overwrites the skeletal mesh setting. */
 	bool ShouldUsePerBoneMotionBlur() const { return bUsePerBoneMotionBlur; }
 	
+	/** Returns the mode for storing transforms on the GPU. */
+	EBoneTransformStorageMode GetBoneTransformStorageMode() const
+	{
+		return BoneTransformStorageMode;
+	}
+
+	/** Returns the mode for allocating transforms on the GPU. */
+	EBoneTransformAllocationMode GetBoneTransformAllocationMode() const
+	{
+		return BoneTransformAllocationMode;
+	}
+
 	/** Returns the size of memory allocated by render data */
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) = 0;
 
@@ -441,6 +523,9 @@ protected:
 
 	/** If true, the skeletal mesh will take the static relevance path using cached mesh draw commands. */
 	bool bSupportsStaticRelevance = false;
+
+	EBoneTransformStorageMode BoneTransformStorageMode = EBoneTransformStorageMode::Direct;
+	EBoneTransformAllocationMode BoneTransformAllocationMode = EBoneTransformAllocationMode::VertexFactory;
 
 	/** Used for dynamic stats */
 	TStatId StatId;

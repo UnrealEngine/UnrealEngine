@@ -2,21 +2,21 @@
 
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
-#include "SkeletalRenderNanite.h"
-#include "SkeletalRenderGPUSkin.h"
+#include "InstancedSkeletalMeshObject.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
 #include "Rendering/NaniteResourcesHelper.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 FSkeletalMeshObject* FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	if (InMeshDesc.ShouldNaniteSkin())
 	{
-		return new FInstancedSkeletalMeshObjectNanite(InMeshDesc, InRenderData, InFeatureLevel);
+		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::Nanite);
 	}
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if GPUSKIN_USE_SCENE_EXTENSION
 	else if (!InMeshDesc.ShouldCPUSkin())
 	{
-		return new FInstancedSkeletalMeshObjectGPUSkin(InMeshDesc, InRenderData, InFeatureLevel);
+		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::GPUSkin);
 	}
 #endif
 	return nullptr;
@@ -56,7 +56,7 @@ FPrimitiveSceneProxy* FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(cons
 						Result = ::new FNaniteInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
 					}
 				}
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
+#if GPUSKIN_USE_SCENE_EXTENSION
 				else if (MeshObject->IsGPUSkinMesh())
 				{
 					Result = ::new FInstancedSkinnedMeshSceneProxy(Desc, SkelMeshRenderData);

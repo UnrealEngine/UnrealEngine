@@ -17,7 +17,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Animation/MeshDeformerGeometry.h"
 #include "NaniteSceneProxy.h"
-#include "Animation/AnimBank.h"
+#include "InstancedSkeletalMeshObject.h"
 
 class FPrimitiveDrawInterface;
 class UMorphTarget;
@@ -27,7 +27,7 @@ class FSkeletalMeshObjectNanite;
 * Stores the updated matrices needed to skin the verts.
 * Created by the game thread and sent to the rendering thread as an update 
 */
-class FDynamicSkelMeshObjectDataNanite final : public TSkeletalMeshDynamicData<FDynamicSkelMeshObjectDataNanite>
+class FDynamicSkelMeshObjectDataNanite final : public TPooledSkeletalMeshDynamicData<FDynamicSkelMeshObjectDataNanite>
 {
 	friend class TSkeletalMeshDynamicDataPool<FDynamicSkelMeshObjectDataNanite>;
 	int32 Reset();
@@ -79,7 +79,6 @@ public:
 	uint8 bNeedsBoneTransformsPrevious : 1;
 
 	// Current LOD for bones being updated
-	int32 LODIndex;
 	int32 RayTracingLODIndex;
 
 	// Returns the size of memory allocated by render data
@@ -121,13 +120,14 @@ public:
 	
 	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData);
 
-	void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataNanite* InDynamicData);
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
 
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;
+	FBoneTransforms GetBoneTransforms(uint32 CurrentFrameNumber, bool bWorldIsPaused) const override;
 
 	virtual int32 GetLOD() const override;
 
@@ -255,7 +255,7 @@ public:
 		const FExternalMorphWeightData& InExternalMorphWeightData) override
 	{}
 
-	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) override;
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
 
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override
 	{

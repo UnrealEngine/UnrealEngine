@@ -6,15 +6,6 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderGraphBuilder.h"
 
-bool GUseSkeletalMeshUpdater = true;
-static FAutoConsoleVariableRef CVarUseSkeletalMeshUpdater(
-	TEXT("r.SkeletalMesh.UpdateMethod"),
-	GUseSkeletalMeshUpdater,
-	TEXT("Controls how skeletal mesh updates are pushed to the renderer.\n")
-	TEXT(" 0: Use the skeletal mesh render commands. This is the legacy path, which is simpler but can become a bottleneck with large workloads.\n")
-	TEXT(" 1: Use the skeletal mesh updater system, which processes and parallelizes the skeletal mesh work more efficiently. (default)\n"),
-	ECVF_Default);
-
 int32 GSkeletalMeshDynamicDataPoolBudget = 4 * 1024;
 static FAutoConsoleVariableRef CVarSkeletalMeshDynamicDataPoolSize(
 	TEXT("r.SkeletalMesh.DynamicDataPoolBudget"),
@@ -22,10 +13,7 @@ static FAutoConsoleVariableRef CVarSkeletalMeshDynamicDataPoolSize(
 	TEXT("Controls the maximum size of the skeletal mesh dynamic data pools, in KB. A value <=0 disables the pool.\n"),
 	ECVF_RenderThreadSafe);
 
-bool FSkeletalMeshUpdater::IsEnabled()
-{
-	return GUseSkeletalMeshUpdater;
-}
+const FSkeletalMeshUpdater::FSubmitData FSkeletalMeshUpdater::FSubmitData::EmptyData;
 
 int64 FSkeletalMeshDynamicDataPool::GetPoolBudget()
 {
@@ -249,26 +237,21 @@ void FSkeletalMeshUpdateChannel::Release(FSkeletalMeshUpdateHandle&& Handle)
 	Handle.Channel = nullptr;
 }
 
-bool FSkeletalMeshUpdateChannel::Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData)
+void FSkeletalMeshUpdateChannel::Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData)
 {
 	check(IsInGameThread() || IsInParallelGameThread());
 	check(MeshDynamicData);
 	check(Handle.Channel == this);
 
-	if (GUseSkeletalMeshUpdater)
-	{
-		FOp Op;
-		Op.HandleIndex = Handle.Index;
-		Op.Type = FOp::EType::Update;
-		Op.Data_Update.MeshDynamicData = MeshDynamicData;
-	
-		check(OpQueue);
-		OpQueue->Queue.Enqueue(Op);
-		OpQueue->NumUpdates.fetch_add(1, std::memory_order_relaxed);
-		OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
-		return true;
-	}
-	return false;
+	FOp Op;
+	Op.HandleIndex = Handle.Index;
+	Op.Type = FOp::EType::Update;
+	Op.Data_Update.MeshDynamicData = MeshDynamicData;
+
+	check(OpQueue);
+	OpQueue->Queue.Enqueue(Op);
+	OpQueue->NumUpdates.fetch_add(1, std::memory_order_relaxed);
+	OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FSkeletalMeshUpdateChannel::Shutdown()
@@ -390,14 +373,19 @@ UE::Tasks::FTask FSkeletalMeshUpdater::AddPushCommandsTask(const UE::Tasks::FTas
 	return PushCommandsTask;
 }
 
-RDG_REGISTER_BLACKBOARD_STRUCT(FSkeletalMeshUpdater::FSubmitTasks);
+RDG_REGISTER_BLACKBOARD_STRUCT(FSkeletalMeshUpdater::FTaskData);
 
-struct FSkeletalMeshUpdater::FTaskData
+struct FSkeletalMeshUpdater::FTaskData : public FSkeletalMeshUpdater::FSubmitData
 {
 	FTaskData(FRDGBuilder& GraphBuilder, ERHIPipeline InGPUSkinCachePipeline)
 		: GPUSkinCachePipeline(InGPUSkinCachePipeline)
 		, bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled())
 	{
+		Tasks.Filter       = TaskEvents.Filter;
+		Tasks.Inline       = TaskEvents.Inline;
+		Tasks.MeshDeformer = TaskEvents.MeshDeformer;
+		Tasks.SkinCache    = TaskEvents.SkinCache;
+
 		if (bAsyncCommandList)
 		{
 			RHICmdList = new FRHICommandList;
@@ -442,33 +430,33 @@ struct FSkeletalMeshUpdater::FTaskData
 
 	void ProcessForeground()
 	{
-		Tasks.Filter.Trigger();
+		TaskEvents.Filter.Trigger();
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Inline);
 			for (auto& UpdatePacket : Packets)
 			{
-				UpdatePacket->ProcessStage_Inline(*RHICmdList, Tasks.Inline);
+				UpdatePacket->ProcessStage_Inline(*RHICmdList, TaskEvents.Inline);
 			}
-			Tasks.Inline.Trigger();
+			TaskEvents.Inline.Trigger();
 		}
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshDeformer);
 			for (auto& UpdatePacket : Packets)
 			{
-				UpdatePacket->ProcessStage_MeshDeformer(*RHICmdList, Tasks.MeshDeformer);
+				UpdatePacket->ProcessStage_MeshDeformer(*RHICmdList, TaskEvents.MeshDeformer);
 			}
-			Tasks.MeshDeformer.Trigger();
+			TaskEvents.MeshDeformer.Trigger();
 		}
 	
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache);
 			for (auto& UpdatePacket : Packets)
 			{
-				UpdatePacket->ProcessStage_SkinCache(*RHICmdList, Tasks.SkinCache);
+				UpdatePacket->ProcessStage_SkinCache(*RHICmdList, TaskEvents.SkinCache);
 			}
-			Tasks.SkinCache.Trigger();
+			TaskEvents.SkinCache.Trigger();
 		}
 	}
 
@@ -495,10 +483,10 @@ struct FSkeletalMeshUpdater::FTaskData
 		UE::Tasks::FTaskEvent MeshDeformer{ UE_SOURCE_LOCATION };
 		UE::Tasks::FTaskEvent SkinCache{ UE_SOURCE_LOCATION };
 
-	} Tasks;
+	} TaskEvents;
 };
 
-FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& GraphBuilder, ERHIPipeline GPUSkinCachePipeline)
+const FSkeletalMeshUpdater::FSubmitData& FSkeletalMeshUpdater::Submit(FRDGBuilder& GraphBuilder, ERHIPipeline GPUSkinCachePipeline)
 {
 	bool bAllOpsEmpty = true;
 
@@ -513,13 +501,13 @@ FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& Gra
 
 	if (bAllOpsEmpty)
 	{
-		return {};
+		return FSubmitData::EmptyData;
 	}
 
 	checkf(!bSubmitting, TEXT("Submit was called twice on the same RDG builder. This is not allowed."));
 	bSubmitting = true;
 
-	FTaskData& TaskData = *GraphBuilder.AllocObject<FTaskData>(GraphBuilder, GPUSkinCachePipeline);
+	FTaskData& TaskData = GraphBuilder.Blackboard.Create<FTaskData>(GraphBuilder, GPUSkinCachePipeline);
 
 	UE::Tasks::FTask ForegroundTask = GraphBuilder.AddSetupTask([this, &TaskData]
 	{
@@ -530,7 +518,7 @@ FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& Gra
 			TUniquePtr<FSkeletalMeshUpdatePacket> Packet = Channel.CreatePacket();
 
 			Packet->Init(Scene, GPUSkinCache, TaskData.GPUSkinCachePipeline, Channel.GetPacketInitializer());
-			Channel.Replay(*TaskData.RHICmdList, *Packet);
+			Channel.Replay(*TaskData.RHICmdList, *Packet, TaskData.LODChanges);
 			Packet->Finalize();
 
 			TaskData.Packets.Emplace(MoveTemp(Packet));
@@ -549,37 +537,31 @@ FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& Gra
 
 	}, ForegroundTask, UE::Tasks::ETaskPriority::BackgroundHigh);
 
-	return GraphBuilder.Blackboard.Create<FSubmitTasks>(FSubmitTasks
-	{
-		  .Filter       = TaskData.Tasks.Filter
-		, .Inline       = TaskData.Tasks.Inline
-		, .MeshDeformer = TaskData.Tasks.MeshDeformer
-		, .SkinCache    = MoveTemp(ForegroundTask)
-	});
+	return TaskData;
 }
 
 void FSkeletalMeshUpdater::WaitForStage(FRDGBuilder& GraphBuilder, ESkeletalMeshUpdateStage Stage)
 {
-	if (FSubmitTasks* SubmitTasks = GraphBuilder.Blackboard.GetMutable<FSubmitTasks>())
+	if (FTaskData* TaskData = GraphBuilder.Blackboard.GetMutable<FTaskData>())
 	{
 		switch (Stage)
 		{
 		default: checkNoEntry();
 		case ESkeletalMeshUpdateStage::Filter:
-			SubmitTasks->Filter.Wait();
-			SubmitTasks->Filter = {};
+			TaskData->Tasks.Filter.Wait();
+			TaskData->Tasks.Filter = {};
 			break;
 		case ESkeletalMeshUpdateStage::Inline:
-			SubmitTasks->Inline.Wait();
-			SubmitTasks->Inline = {};
+			TaskData->Tasks.Inline.Wait();
+			TaskData->Tasks.Inline = {};
 			break;
 		case ESkeletalMeshUpdateStage::MeshDeformer:
-			SubmitTasks->MeshDeformer.Wait();
-			SubmitTasks->MeshDeformer = {};
+			TaskData->Tasks.MeshDeformer.Wait();
+			TaskData->Tasks.MeshDeformer = {};
 			break;
 		case ESkeletalMeshUpdateStage::SkinCache:
-			SubmitTasks->SkinCache.Wait();
-			SubmitTasks->SkinCache = {};
+			TaskData->Tasks.SkinCache.Wait();
+			TaskData->Tasks.SkinCache = {};
 			break;
 		}
 	}

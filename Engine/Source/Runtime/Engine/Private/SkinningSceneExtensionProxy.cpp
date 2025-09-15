@@ -10,42 +10,15 @@
 
 extern TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose;
 
-FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
+FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
 	: SkinnedAsset(InSkinnedAsset)
 	, MeshObject(InMeshObject)
 {
 	FSkeletalMeshRenderData& RenderData = MeshObject->GetSkeletalMeshRenderData();
 	MaxBoneInfluenceCount = RenderData.GetNumBoneInfluences();
+	BoneTransformStorageMode = MeshObject->GetBoneTransformStorageMode();
 
-	if (MeshObject->IsGPUSkinMesh())
-	{
-		const int32 MostDetailedLODIndex = 0; // TODO: Support LOD switching - needs dynamic data updates.
-		TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(MostDetailedLODIndex);
-
-		MaxBoneTransformCount = 0;
-		for (const FSkelMeshRenderSection& Section : Sections)
-		{
-			if (Section.IsValid())
-			{
-				MaxBoneTransformCount += Section.BoneMap.Num();
-			}
-		}
-		BoneHierarchy.Reserve(MaxBoneTransformCount);
-
-		for (const FSkelMeshRenderSection& Section : Sections)
-		{
-			if (Section.IsValid())
-			{
-				for (FBoneIndexType BoneIndex : Section.BoneMap)
-				{
-					BoneHierarchy.Emplace(BoneIndex);
-				}
-			}
-		}
-
-		bUseSectionBoneMap = true;
-	}
-	else
+	if (BoneTransformStorageMode == EBoneTransformStorageMode::Direct)
 	{
 		const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
 		const TArray<FTransform>& RefBonePose = RefSkeleton.GetRawRefBonePose();
@@ -121,6 +94,33 @@ FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(FSkeletalMeshObject* 
 	}
 }
 
+void FSkinningSceneExtensionProxy::SetSectionBoneMapLOD(int32 LODIndex)
+{
+	check(BoneTransformStorageMode == EBoneTransformStorageMode::IndirectBoneMap);
+
+	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(LODIndex);
+
+	MaxBoneTransformCount = 0;
+	for (const FSkelMeshRenderSection& Section : Sections)
+	{
+		if (Section.IsValid())
+		{
+			MaxBoneTransformCount += Section.BoneMap.Num();
+		}
+	}
+	BoneHierarchy.Empty(MaxBoneTransformCount);
+
+	for (const FSkelMeshRenderSection& Section : Sections)
+	{
+		if (Section.IsValid())
+		{
+			BoneHierarchy.Append(Section.BoneMap);
+		}
+	}
+
+	SectionBoneMapLOD = LODIndex;
+}
+
 TConstArrayView<uint64> FSkinningSceneExtensionProxy::GetAnimationProviderData(bool& bOutValid) const
 {
 	bOutValid = false;
@@ -133,7 +133,7 @@ const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderId() const
 	return AnimRuntimeId;
 }
 
-FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(TObjectPtr<UTransformProviderData> InTransformProvider, FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
+FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(TObjectPtr<UTransformProviderData> InTransformProvider, const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
 	: FSkinningSceneExtensionProxy(InMeshObject, InSkinnedAsset, bAllowScaling)
 	, TransformProvider(InTransformProvider)
 {

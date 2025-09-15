@@ -282,6 +282,10 @@ public:
 
 		int32 InputWeightIndexSize = 0;
 		FShaderResourceViewRHIRef InputWeightStream;
+
+		// References a bone map buffer to use as an indirection on the GPU.
+		FShaderResourceViewRHIRef SectionBoneMapBuffer;
+
 		// Frame number of the bone data that is last updated
 		uint64 UpdatedFrameNumber = 0;
 

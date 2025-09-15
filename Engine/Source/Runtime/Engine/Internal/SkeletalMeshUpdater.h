@@ -43,10 +43,7 @@ class FSkeletalMeshUpdateChannel;
 	Commands are automatically pushed by the system from the game thread to the render thread at sync points prior to rendering.
 	A delegate associated with UE::RenderCommandPipe::FSyncScope is used for this, as it already instruments key sync points.
 	Updates are not actually replayed until the next scene render, so an instance can very well receive multiple update requests
-	and then get removed. Removal is handled safely by releasing all pending updates and unregistering the instance. For multiple
-	updates, all intermediates must be processed back-to-back immediately and only the final update can get batched. This is to
-	simplify the batched path so that it does not have to handle multiple queued up states. In practice this scenario is rare and
-	is not on the performance critical path.
+	and then get removed. Removal is handled safely by releasing all pending updates and unregistering the instance.
 
 	Backend Usage:
 
@@ -68,11 +65,6 @@ class FSkeletalMeshUpdateChannel;
 		void Add(MeshObjectType* MeshObject, MeshDynamicDataType* MeshDynamicData)
 		{
 			// Filter the mesh object into the N stages of processing.
-		}
-
-		void UpdateImmediate(FRHICommandList& RHICmdList, MeshObjectType* MeshObject, MeshDynamicDataType* MeshDynamicData)
-		{
-			// Process this update immediately instead. This is how intermediate updates are handled if multiples get queued up.
 		}
 
 		void Process_SkinCache(FRHICommandList& RHICmdList)
@@ -97,6 +89,8 @@ class FSkeletalMeshDynamicData
 public:
 	virtual ~FSkeletalMeshDynamicData() = default;
 
+	int32 LODIndex = 0;
+
 private:
 	FSkeletalMeshDynamicData* Next = nullptr;
 	friend FSkeletalMeshUpdateChannel;
@@ -106,6 +100,29 @@ private:
 
 	template <typename DynamicDataType>
 	friend class TSkeletalMeshDynamicDataPool;
+};
+
+template <typename InMeshObjectType, typename InDynamicDataType>
+class TSkeletalMeshDynamicData : public FSkeletalMeshDynamicData
+{
+	using MeshObjectType      = InMeshObjectType;
+	using MeshDynamicDataType = InDynamicDataType;
+
+public:
+	static void TrimPool() {}
+
+	static MeshDynamicDataType* Acquire(int32 LODIndex)
+	{
+		return new MeshDynamicDataType;
+	}
+
+	static void Release(MeshDynamicDataType* DynamicData)
+	{
+		delete DynamicData;
+	}
+
+protected:
+	TSkeletalMeshDynamicData() = default;
 };
 
 class FSkeletalMeshDynamicDataPool
@@ -205,7 +222,7 @@ private:
 };
 
 template <typename DynamicDataType>
-class TSkeletalMeshDynamicData : public FSkeletalMeshDynamicData
+class TPooledSkeletalMeshDynamicData : public FSkeletalMeshDynamicData
 {
 	friend class TSkeletalMeshDynamicDataPool<DynamicDataType>;
 	friend class FSkeletalMeshUpdater;
@@ -229,12 +246,12 @@ public:
 	}
 
 protected:
-	TSkeletalMeshDynamicData() = default;
+	TPooledSkeletalMeshDynamicData() = default;
 	void Reset() {}
 };
 
 template <typename DynamicDataType>
-TSkeletalMeshDynamicDataPool<DynamicDataType> TSkeletalMeshDynamicData<DynamicDataType>::Pool;
+TSkeletalMeshDynamicDataPool<DynamicDataType> TPooledSkeletalMeshDynamicData<DynamicDataType>::Pool;
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -302,6 +319,11 @@ public:
 #endif
 	}
 
+	bool ShouldRecordLODChanges(FSkeletalMeshObject* MeshObject) const
+	{
+		return false;
+	}
+
 protected:
 	FSceneInterface* Scene = nullptr;
 	FGPUSkinCache* GPUSkinCache = nullptr;
@@ -311,7 +333,7 @@ private:
 	void Init(FSceneInterface* Scene, FGPUSkinCache* GPUSkinCache, ERHIPipeline GPUSkinCachePipeline, const FInitializer& Initializer);
 	void Finalize();
 
-	virtual void TrimPool() = 0;
+	virtual void TrimPool() {}
 
 #if RHI_RAYTRACING
 	bool bSkinCacheForRayTracingSupported = false;
@@ -335,14 +357,11 @@ public:
 	// Filter the update into a container to process by stage.
 	void Add(MeshObjectType* MeshObject, MeshDynamicDataType* MeshDynamicData) {}
 
-	// Process the update immediately. This is for intermediate updates if multiples get queued up between scene renders.
-	void UpdateImmediate(FRHICommandList& RHICmdList, MeshObjectType* MeshObject, MeshDynamicDataType* MeshDynamicData) {}
-
 	///////////////////////////////////////////////////////////////////////////////
 
 	void TrimPool() override
 	{
-		TSkeletalMeshDynamicData<MeshDynamicDataType>::TrimPool();
+		MeshDynamicDataType::TrimPool();
 	}
 };
 
@@ -381,7 +400,7 @@ public:
 	}
 
 	template <typename SkeletalMeshDynamicDataType>
-	[[nodiscard]] bool Update(SkeletalMeshDynamicDataType* MeshDynamicData);
+	void Update(SkeletalMeshDynamicDataType* MeshDynamicData);
 
 	void Release();
 
@@ -394,11 +413,15 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////
 
+struct FSkeletalMeshLODChange
+{
+	const FSkeletalMeshObject* MeshObject;
+	uint16 LODIndex;
+};
+
 class FSkeletalMeshUpdater
 {
 public:
-	static bool IsEnabled();
-
 	ENGINE_API FSkeletalMeshUpdater(FSceneInterface* InScene, FGPUSkinCache* InGPUSkinCache);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -432,17 +455,58 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Render Thread Methods
 
-	struct FSubmitTasks
+	class FSubmitData
 	{
-		// These fire in order; e.g. syncing SkinCache syncs everything.
-		UE::Tasks::FTask Filter;
-		UE::Tasks::FTask Inline;
-		UE::Tasks::FTask MeshDeformer;
-		UE::Tasks::FTask SkinCache;
+	public:
+		static ENGINE_API const FSubmitData EmptyData;
+
+		FSubmitData() = default;
+		FSubmitData(const FSubmitData&) = delete;
+
+		// Returns set of LOD changes this update. Must wait on the Filter task before calling.
+		TConstArrayView<FSkeletalMeshLODChange> GetLODChanges() const
+		{
+			check(Tasks.Filter.IsCompleted());
+			return LODChanges;
+		}
+
+		const UE::Tasks::FTask& GetFilterTask() const
+		{
+			return Tasks.Filter;
+		}
+
+		const UE::Tasks::FTask& GetInlineTask() const
+		{
+			return Tasks.Inline;
+		}
+
+		const UE::Tasks::FTask& GetMeshDeformerTask() const
+		{
+			return Tasks.MeshDeformer;
+		}
+
+		const UE::Tasks::FTask& GetSkinCacheTask() const
+		{
+			return Tasks.SkinCache;
+		}
+
+	protected:
+		TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator> LODChanges;
+
+		struct
+		{
+			UE::Tasks::FTask Filter;
+			UE::Tasks::FTask Inline;
+			UE::Tasks::FTask MeshDeformer;
+			UE::Tasks::FTask SkinCache;
+
+		} Tasks;
+
+		friend FSkeletalMeshUpdater;
 	};
 
 	// Issues setup tasks to process commands pushed from the game side. Use the provided tasks to sync stages as needed. The builder automatically syncs otherwise.
-	ENGINE_API FSubmitTasks Submit(FRDGBuilder& GraphBuilder, ERHIPipeline GPUSkinCachePipeline);
+	ENGINE_API const FSubmitData& Submit(FRDGBuilder& GraphBuilder, ERHIPipeline GPUSkinCachePipeline);
 
 	// Waits for tasks associated with the provided update stage.
 	ENGINE_API static void WaitForStage(FRDGBuilder& GraphBuilder, ESkeletalMeshUpdateStage Stage);
@@ -522,17 +586,6 @@ class FSkeletalMeshUpdateChannel
 		};
 	};
 
-	struct FDynamicDataList
-	{
-		FSkeletalMeshDynamicData* Head = nullptr;
-		FSkeletalMeshDynamicData* Tail = nullptr;
-
-		void Add(FSkeletalMeshDynamicData* MeshDynamicData);
-
-		template <typename LambdaType>
-		void Consume(LambdaType&& Lambda);
-	};
-
 	struct FOpQueue
 	{
 		TClosableMpscQueue<FOp> Queue;
@@ -554,7 +607,9 @@ class FSkeletalMeshUpdateChannel
 	struct FSlot
 	{
 		FSkeletalMeshObject* MeshObject = nullptr;
-		FDynamicDataList UpdateList;
+		FSkeletalMeshDynamicData* DynamicData = nullptr;
+		int16 PendingLODIndex = INDEX_NONE;
+		int16 CurrentLODIndex = INDEX_NONE;
 	};
 
 	struct FSlotRegistry
@@ -577,7 +632,7 @@ class FSkeletalMeshUpdateChannel
 		ENGINE_API virtual ~FBackend();
 
 		virtual TUniquePtr<FSkeletalMeshUpdatePacket> CreatePacket() const = 0;
-		virtual void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet) const = 0;
+		virtual void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges) const = 0;
 
 		int32 GlobalListIndex = INDEX_NONE;
 		TArray<FSkeletalMeshUpdateChannel*> Channels;
@@ -619,9 +674,9 @@ public:
 			return TUniquePtr<FSkeletalMeshUpdatePacket>(new SkeletalMeshUpdatePacketType());
 		}
 
-		void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet) const override
+		void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges) const override
 		{
-			Channel.Replay(RHICmdList, static_cast<SkeletalMeshUpdatePacketType&>(Packet));
+			Channel.Replay(RHICmdList, static_cast<SkeletalMeshUpdatePacketType&>(Packet), LODChanges);
 		}
 
 		friend FSkeletalMeshUpdateChannel;
@@ -644,7 +699,7 @@ public:
 	ENGINE_API ~FSkeletalMeshUpdateChannel();
 	
 	FSkeletalMeshUpdateHandle Create(FSkeletalMeshObject* MeshObject);
-	[[nodiscard]] bool Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData);
+	void Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData);
 	void Release(FSkeletalMeshUpdateHandle&& Handle);
 
 private:
@@ -654,10 +709,10 @@ private:
 		return Backend->CreatePacket();
 	}
 
-	void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdatePacket& Packet)
+	void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges)
 	{
 		checkf(Backend, TEXT("Backend was released but the channel is still being used."));
-		Backend->Replay(RHICmdList, *this, Packet);
+		Backend->Replay(RHICmdList, *this, Packet, LODChanges);
 	}
 
 	void Shutdown();
@@ -667,7 +722,7 @@ private:
 	void PushToStream(TUniquePtr<FOpQueue>&& Ops);
 
 	template <typename SkeletalMeshUpdatePacketType>
-	void Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& Packet);
+	void Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges);
 
 	FSkeletalMeshUpdatePacket::FInitializer GetPacketInitializer() const
 	{

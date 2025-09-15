@@ -10,11 +10,7 @@ IMPLEMENT_SCENE_EXTENSION(FSkinningTransformProvider);
 
 bool FSkinningTransformProvider::ShouldCreateExtension(FScene& InScene)
 {
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-	return true;
-#else
-	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
-#endif
+	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
 }
 
 void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvider::FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches)

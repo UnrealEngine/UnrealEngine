@@ -104,32 +104,59 @@ FBoneTransform LoadSkinningBoneObjectSpace(uint BufferOffset, uint BoneIndex)
 	return Scene.Skinning.BoneObjectSpace.Load<FBoneTransform>(BufferOffsetBytes + BoneIndex * (uint)sizeof(FBoneTransform));
 }
 
-FBoneMatrix ComputeBoneMatrixWithLimitedInfluences(FInstanceSceneData InstanceData, bool bPreviousTransform, uint BoneIndexOffset, FGPUSkinIndexAndWeight In, bool bExtraInfluences = GPUSKIN_USE_EXTRA_INFLUENCES)
+template <bool bUseSectionBoneMapBuffer>
+float4x3 LoadSkinningBoneTransform(uint BaseOffset, uint TransformIndex, Buffer<uint> SectionBoneMap)
+{
+	if (bUseSectionBoneMapBuffer)
+	{
+		return LoadSkinningBoneTransform(BaseOffset + SectionBoneMap[TransformIndex]);
+	}
+	else
+	{
+		return LoadSkinningBoneTransform(BaseOffset + TransformIndex);
+	}
+}
+
+template <bool bUseSectionBoneMapBuffer>
+FBoneMatrix ComputeBoneMatrixWithLimitedInfluencesInner(FInstanceSceneData InstanceData, bool bPreviousTransform, uint SectionBoneOffset, Buffer<uint> InSectionBoneMap, FGPUSkinIndexAndWeight In, bool bExtraInfluences = GPUSKIN_USE_EXTRA_INFLUENCES)
 {
 	FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
-	uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData + (bPreviousTransform ? 1 : 0)) * SkinningHeader.MaxTransformCount + BoneIndexOffset;
+	uint BoneTransformBaseOffset = SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData + (bPreviousTransform ? 1 : 0)) * SkinningHeader.MaxTransformCount;
 
 	float4x3
-	BoneMatrix  = In.BlendWeights.x * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices.x);
-	BoneMatrix += In.BlendWeights.y * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices.y);
+	BoneMatrix  = In.BlendWeights.x * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices.x, InSectionBoneMap);
+	BoneMatrix += In.BlendWeights.y * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices.y, InSectionBoneMap);
 #if !GPUSKIN_LIMIT_2BONE_INFLUENCES
-	BoneMatrix += In.BlendWeights.z * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices.z);
-	BoneMatrix += In.BlendWeights.w * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices.w);
+	BoneMatrix += In.BlendWeights.z * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices.z, InSectionBoneMap);
+	BoneMatrix += In.BlendWeights.w * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices.w, InSectionBoneMap);
 	if (bExtraInfluences)
 	{
-		BoneMatrix += In.BlendWeights2.x * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices2.x);
-		BoneMatrix += In.BlendWeights2.y * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices2.y);
-		BoneMatrix += In.BlendWeights2.z * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices2.z);
-		BoneMatrix += In.BlendWeights2.w * LoadSkinningBoneTransform(BoneTransformIndex + In.BlendIndices2.w);
+		BoneMatrix += In.BlendWeights2.x * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices2.x, InSectionBoneMap);
+		BoneMatrix += In.BlendWeights2.y * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices2.y, InSectionBoneMap);
+		BoneMatrix += In.BlendWeights2.z * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices2.z, InSectionBoneMap);
+		BoneMatrix += In.BlendWeights2.w * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + In.BlendIndices2.w, InSectionBoneMap);
 	}
 #endif // GPUSKIN_LIMIT_2BONE_INFLUENCES
 	return transpose(BoneMatrix);
 }
 
-FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FInstanceSceneData InstanceData, bool bPreviousTransform, uint BoneIndexOffset, Buffer<uint> InVertexWeights, uint InWeightIndexSize, uint InBlendOffsetCount)
+FBoneMatrix ComputeBoneMatrixWithLimitedInfluences(FInstanceSceneData InstanceData, bool bPreviousTransform, bool bUseSectionBoneMapBuffer, uint BoneIndexOffset, Buffer<uint> InSectionBoneMap, FGPUSkinIndexAndWeight In, bool bExtraInfluences = GPUSKIN_USE_EXTRA_INFLUENCES)
+{
+	if (bUseSectionBoneMapBuffer)
+	{
+		return ComputeBoneMatrixWithLimitedInfluencesInner<true>(InstanceData, bPreviousTransform, BoneIndexOffset, InSectionBoneMap, In, bExtraInfluences);
+	}
+	else
+	{
+		return ComputeBoneMatrixWithLimitedInfluencesInner<false>(InstanceData, bPreviousTransform, BoneIndexOffset, InSectionBoneMap, In, bExtraInfluences);
+	}
+}
+
+template <bool bUseSectionBoneMapBuffer>
+FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluencesInner(FInstanceSceneData InstanceData, bool bPreviousTransform, uint SectionBoneOffset, Buffer<uint> InSectionBoneMap, Buffer<uint> InVertexWeights, uint InWeightIndexSize, uint InBlendOffsetCount)
 {
 	FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
-	uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData + (bPreviousTransform ? 1 : 0)) * SkinningHeader.MaxTransformCount + BoneIndexOffset;
+	uint BoneTransformBaseOffset = SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData + (bPreviousTransform ? 1 : 0)) * SkinningHeader.MaxTransformCount;
 
 	int NumBoneInfluences = InBlendOffsetCount & 0xff;
 	int StreamOffset = InBlendOffsetCount >> 8;
@@ -156,7 +183,7 @@ FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FInstanceSceneData Instance
 			{
 				BoneWeight = half(InVertexWeights[BoneWeightOffset]) / 255.0f;
 			}
-			BoneMatrix += BoneWeight * LoadSkinningBoneTransform(BoneTransformIndex + BoneIndex);
+			BoneMatrix += BoneWeight * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + BoneIndex, InSectionBoneMap);
 		}
 		else
 		{
@@ -170,10 +197,22 @@ FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FInstanceSceneData Instance
 			{
 				BoneWeight = half(InVertexWeights[BoneWeightOffset]) / 255.0f;
 			}
-			BoneMatrix += BoneWeight * LoadSkinningBoneTransform(BoneTransformIndex + BoneIndex);
+			BoneMatrix += BoneWeight * LoadSkinningBoneTransform<bUseSectionBoneMapBuffer>(BoneTransformBaseOffset, SectionBoneOffset + BoneIndex, InSectionBoneMap);
 		}
 	}
 	return transpose(BoneMatrix);
+}
+
+FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FInstanceSceneData InstanceData, bool bPreviousTransform, bool bUseSectionBoneMapBuffer, uint BoneIndexOffset, Buffer<uint> InSectionBoneMap, Buffer<uint> InVertexWeights, uint InWeightIndexSize, uint InBlendOffsetCount)
+{
+	if (bUseSectionBoneMapBuffer)
+	{
+		return ComputeBoneMatrixWithUnlimitedInfluencesInner<true>(InstanceData, bPreviousTransform, BoneIndexOffset, InSectionBoneMap, InVertexWeights, InWeightIndexSize, InBlendOffsetCount);
+	}
+	else
+	{
+		return ComputeBoneMatrixWithUnlimitedInfluencesInner<false>(InstanceData, bPreviousTransform, BoneIndexOffset, InSectionBoneMap, InVertexWeights, InWeightIndexSize, InBlendOffsetCount);
+	}
 }
 
 #endif // !COMPILER_SUPPORTS_HLSL2021
