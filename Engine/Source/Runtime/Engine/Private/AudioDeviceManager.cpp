@@ -1165,15 +1165,12 @@ void FAudioDeviceManager::FreeBufferResource(FSoundBuffer* SoundBuffer)
 // (deprecated)
 FSoundBuffer* FAudioDeviceManager::GetSoundBufferForResourceID(uint32 ResourceID)
 {
-	// maxtodo: warn
 	return {};
 }
 
 // deprecated
 void FAudioDeviceManager::RemoveSoundBufferForResourceID(uint32)
 {
-	// maxtodo: warn
-	// WaveBufferMap.Remove(ResourceID);
 }
 
 void FAudioDeviceManager::RemoveSoundMix(USoundMix* SoundMix)

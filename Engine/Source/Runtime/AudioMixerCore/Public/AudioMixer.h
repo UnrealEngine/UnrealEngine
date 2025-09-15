@@ -568,7 +568,8 @@ namespace Audio
 		virtual int32 GetNumFrames(const int32 InNumReqestedFrames) { return InNumReqestedFrames; }
 
 		/** Whether or not the platform disables caching of decompressed PCM data (i.e. to save memory on fixed memory platforms) */
-		virtual bool DisablePCMAudioCaching() const { return false; }
+		UE_DEPRECATED(5.7, "PCM Audio Caching is a leagacy feature that is now disabled for all platforms")
+		virtual bool DisablePCMAudioCaching() const { return true; }
 
 		/** Whether or not this platform has hardware decompression. */
 		virtual bool SupportsHardwareDecompression() const { return false; }

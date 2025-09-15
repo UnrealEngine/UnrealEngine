@@ -242,9 +242,7 @@ protected:
 private:
 
 	// Used to support adpcm streaming
-	virtual bool HasCompressedAudioInfoClass(USoundWave* SoundWave) override { return true; }
-
-	virtual bool SupportsRealtimeDecompression() const override { return true; }	
+	virtual bool HasCompressedAudioInfoClass(USoundWave* SoundWave) override { return true; }	
 
 	void HandleError(const TCHAR* InLogOutput, bool bTeardown = false);
 

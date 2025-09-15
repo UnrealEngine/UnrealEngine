@@ -623,11 +623,13 @@ public:
 	 */
 	ENGINE_API virtual void Precache(USoundWave* SoundWave, bool bSynchronous = false, bool bTrackMemory = true, bool bForceFullDecompression = false);
 
+	UE_DEPRECATED(5.7, "With PCM audio caching removed, this hueristic is no longer used.")
 	ENGINE_API float GetCompressionDurationThreshold(const FSoundGroup &SoundGroup);
 
 	/**
 	 * Returns true if a sound wave should be decompressed.
 	 */
+	UE_DEPRECATED(5.7, "Most of these arguments are no longer used, replace calls with the caller's value for bForceFullDecompression")
 	ENGINE_API bool ShouldUseRealtimeDecompression(bool bForceFullDecompression, const FSoundGroup &SoundGroup, USoundWave* SoundWave, float CompressedDurationThreshold) const;
 
 	/**
@@ -1138,15 +1140,17 @@ public:
 	virtual bool HasCompressedAudioInfoClass(USoundWave* SoundWave) { return false; }
 
 	/** Whether this device supports realtime decompression of sound waves (i.e. DTYPE_RealTime) */
+	UE_DEPRECATED(5.7, "Realtime decpmpression is available on all platforms")
 	virtual bool SupportsRealtimeDecompression() const
 	{
-		return false;
+		return true;
 	}
 
 	/** Whether or not the platform disables caching of decompressed PCM data (i.e. to save memory on fixed memory platforms */
+	UE_DEPRECATED(5.7, "PCM Audio Caching is a leagacy feature that is now disabled for all platforms")
 	virtual bool DisablePCMAudioCaching() const
 	{
-		return false;
+		return true;
 	}
 
 	/**
@@ -2149,7 +2153,8 @@ private:
 
 public:
 	/** HACK: Temporarily disable audio caching.  This will be done better by changing the decompression pool size in the future */
-	uint8 bDisableAudioCaching:1;
+	UE_DEPRECATED(5.7, "bDisableAudioCaching has no effect and will be removed in 5.8")
+	uint8 bDisableAudioCaching:1 = false;
 
 	/** Whether or not the lower-level audio device hardware initialized. */
 	uint8 bIsAudioDeviceHardwareInitialized : 1;

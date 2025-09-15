@@ -319,11 +319,6 @@ namespace Audio
 		return 0;
 	}
 
-	bool FMixerPlatformNonRealtime::DisablePCMAudioCaching() const
-	{
-		return true;
-	}
-
 	void FMixerPlatformNonRealtime::FadeIn()
 	{
 		bFadedOut = false;
