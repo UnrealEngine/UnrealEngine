@@ -38,6 +38,7 @@ public:
 		, _BackgroundColor(255,255,255,255)
 		, _BrowserFrameRate(24)
 		, _PopupMenuMethod(TOptional<EPopupMethod>())
+		, _UseSmoothResizing(true)
 		, _ViewportSize(FVector2D::ZeroVector)
 	{ }
 
@@ -77,6 +78,9 @@ public:
 		/** Override the popup menu method used for popup menus. If not set, parent widgets will be queried instead. */
 		SLATE_ARGUMENT(TOptional<EPopupMethod>, PopupMenuMethod)
 
+		/** Whether we should use a workaround for CEF bugs. */
+		SLATE_ARGUMENT(bool, UseSmoothResizing);
+		
 		/** Desired size of the web browser viewport. */
 		SLATE_ATTRIBUTE(FVector2D, ViewportSize);
 
@@ -134,6 +138,9 @@ public:
 
 	virtual bool SupportsKeyboardFocus() const override {return true;}
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	
 	/**
 	 * Construct the widget.
 	 *
@@ -313,4 +320,6 @@ private:
 	/** The initial throbber setting */
 	bool bShowInitialThrobber;
 
+	/** The WebBrowserWindow itself. */
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
 };

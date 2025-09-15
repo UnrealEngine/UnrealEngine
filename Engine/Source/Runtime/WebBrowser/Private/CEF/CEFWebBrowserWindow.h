@@ -14,9 +14,9 @@
 #include "IWebBrowserWindow.h"
 #include "CEFBrowserHandler.h"
 
-
 #include "CEFLibCefIncludes.h"
 
+#include "CapturedCefBuffer.h"
 
 #endif
 
@@ -576,6 +576,32 @@ public:
 	*/
 	bool URLRequestAllowsCredentials(const FString& URL) const { return WebBrowserHandler->URLRequestAllowsCredentials(URL); }
 
+	/**
+	 * Tells us whether this has the correct CEF image buffer.
+	 */
+	WEBBROWSER_API bool HasCorrectNativeCefBuffer() const;
+	
+	/**
+	 * Whether we should use a workaround for this bug -
+	 * https://github.com/chromiumembedded/cef/issues/3826
+	 */
+	WEBBROWSER_API void SetUseCapturedCefBuffer(const bool bValue);
+	
+	/**
+	 * Whether we are using the captured CEF buffer.
+	 */
+	WEBBROWSER_API bool IsUsingCapturedCefBuffer() const;
+	
+	/**
+	 * Gets an undistorted buffer captured from CEF. Format is PF_B8G8R8A8.
+	 */
+	WEBBROWSER_API TSharedPtr<FCapturedCefBuffer> GetCapturedCefBuffer();
+
+	/**
+	 * Set if a resize is needed.
+	 */
+	WEBBROWSER_API void SetNeedsResize(const bool bInValue);
+	
 private:
 
 	/** @return the currently valid renderer, if available */
@@ -806,6 +832,9 @@ private:
 #if PLATFORM_WINDOWS || PLATFORM_MAC
 	bool bInDirectHwndMode;
 #endif
+
+	bool bHasCorrectNativeCefBuffer = true;
+	TSharedPtr<FCapturedCefBuffer> CapturedCefBuffer;
 };
 
 typedef FCEFWebBrowserWindow FWebBrowserWindow;

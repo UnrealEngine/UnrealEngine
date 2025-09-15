@@ -10,13 +10,14 @@ public class WebBrowser : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Engine",
 				"Core",
 				"CoreUObject",
 				"ApplicationCore",
 				"RHI",
 				"InputCore",
 				"Serialization",
-				"HTTP"
+				"HTTP",
 			}
 		);
 
