@@ -357,7 +357,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 			if (FPaths::HasProjectPersistentDownloadDir())
 			{
 				FString CacheDir = FPaths::ProjectPersistentDownloadDir();
-				HttpCache = MakeIasCache(*CacheDir, CacheConfig);
+				HttpCache = MakeIasCache(*CacheDir, CacheConfig, DiskCacheGovernor);
 
 				UE_CLOG(!HttpCache.IsValid(), LogIoStoreOnDemand, Warning, TEXT("HTTP cache disabled"));
 			}
@@ -552,7 +552,7 @@ FIoStatus FOnDemandIoStore::InitializeStreamingBackend(const FOnDemandEndpointCo
 		if (FPaths::HasProjectPersistentDownloadDir())
 		{
 			FString CacheDir = FPaths::ProjectPersistentDownloadDir();
-			StreamingCache = MakeIasCache(*CacheDir, CacheConfig);
+			StreamingCache = MakeIasCache(*CacheDir, CacheConfig, DiskCacheGovernor);
 
 			UE_CLOG(!StreamingCache.IsValid(), LogIas, Warning, TEXT("File cache disabled - streaming only (init-fail)"));
 		}
