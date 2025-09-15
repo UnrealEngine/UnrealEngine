@@ -948,6 +948,9 @@ namespace Chaos::Private
 	{
 		SCOPE_CYCLE_COUNTER(STAT_IslandManager_UpdateParticles);
 
+		// Reset per-island flag before updating graph nodes and repopulating it.
+		ResetIslandPartialSleepAllowed();
+
 		// Process state changed from registered particles.
 		// To reduce cache-misses it would be nice to iterate over transient particle handles 
 		// here but the view we need (Particles.GetActiveDynamicMovingKinematicParticlesView()) 
@@ -1653,6 +1656,14 @@ namespace Chaos::Private
 		if (Island != nullptr && Rigid != nullptr)
 		{
 			Island->Flags.bIsPartialSleepAllowed = (Island->Flags.bIsPartialSleepAllowed != 0) && Rigid->PartialIslandSleepAllowed();
+		}
+	}
+
+	void FPBDIslandManager::ResetIslandPartialSleepAllowed()
+	{
+		for (FPBDIsland* Island : Islands)
+		{
+			Island->Flags.bIsPartialSleepAllowed = true;
 		}
 	}
 
@@ -2436,7 +2447,6 @@ namespace Chaos::Private
 
 			// This gets set to false again next tick if there are moving kinematics in the island
 			Island->Flags.bIsSleepAllowed = true;
-			Island->Flags.bIsPartialSleepAllowed = true;
 		}
 	}
 
