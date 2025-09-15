@@ -242,16 +242,28 @@ void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily,
 	}
 }
 
-void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef DebugAuxTexture, const FRenderTargetBindingSlots& RenderTargets)
+void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef DebugAuxTexture, const FRenderTargetBinding& SceneColorRTBinding, const FDepthStencilBinding& SceneDepthBinding)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "DebugViewMode");
+
+	check(SceneColorRTBinding.GetTexture());
 
 	if (Views.Num() == 0)
 	{
 		return;
 	}
+	
+	FIntPoint SceneColorExtent = SceneColorRTBinding.GetTexture()->Desc.Extent;
+	
+	// Dummy needs to have the correct size and type to prevent validation errors, but we can use R8 instead of R32.
+	const FRDGTextureDesc RenderTarget1Desc = FRDGTextureDesc::Create2D(SceneColorExtent, PF_R8_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
+	FRDGTextureRef DummyRenderTarget1 = GraphBuilder.CreateTexture(RenderTarget1Desc, TEXT("DummyDebugAux"));
 
-	FRenderTargetBindingSlots DebugRenderTargets = RenderTargets;
+	FRenderTargetBindingSlots DebugRenderTargets{};
+	DebugRenderTargets.DepthStencil = SceneDepthBinding;
+	DebugRenderTargets[0] = SceneColorRTBinding;
+	DebugRenderTargets[1] = FRenderTargetBinding(DummyRenderTarget1, ERenderTargetLoadAction::ENoAction);
+
 	FRDGTextureRef QuadOverdrawTexture = nullptr;
 
 	EDebugViewShaderMode DebugViewMode = Views[0].Family->GetDebugViewShaderMode();
@@ -748,10 +760,11 @@ void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily,
 {}
 
 void RenderDebugViewMode(
-	FRDGBuilder& GraphBuilder,
-	TArrayView<FViewInfo> Views,
-	FRDGTextureRef DebugAuxTexture,
-	const FRenderTargetBindingSlots& RenderTargets)
+	FRDGBuilder& GraphBuilder, 
+	TArrayView<FViewInfo> Views, 
+	FRDGTextureRef DebugAuxTexture, 
+	const FRenderTargetBinding& SceneColorRTBinding, 
+	const FDepthStencilBinding& SceneDepthBinding)
 {}
 
 #endif // WITH_DEBUG_VIEW_MODES
