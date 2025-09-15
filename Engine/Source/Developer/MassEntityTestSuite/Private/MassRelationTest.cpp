@@ -699,6 +699,43 @@ namespace UE::Mass::Test::Relations
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FReRegisteringRelationType, "System.Mass.Relations.Type.Registration");
 
+	struct FSymmetricCleanup : FRelationTestBase
+	{
+		virtual void TweakRelation(FRelationTypeTraits& TempRelationTraits) override
+		{
+			TempRelationTraits.RoleTraits[0].DestructionPolicy = ERemovalPolicy::CleanUp;
+			TempRelationTraits.RoleTraits[1].DestructionPolicy = ERemovalPolicy::CleanUp;
+		}
+
+		virtual bool InstantTest() override
+		{
+			const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
+
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(OriginalArchetype, 2, Entities);
+
+			constexpr int32 ObjectIndex = 1;
+			constexpr int32 SubjecIndex = 0;
+			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entities[SubjecIndex], Entities[ObjectIndex]);
+
+			TArray<FMassEntityHandle> SubjectEntities = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Entities[ObjectIndex]);
+			AITEST_EQUAL("Expected number of object's subjects", SubjectEntities.Num(), 1);
+			AITEST_TRUE("Object's subject meets expectations", SubjectEntities[0] == Entities[SubjecIndex]);
+
+			TArray<FMassEntityHandle> ObjectEntities = RelationshipManagerPtr->GetRelationObjects(RelationTypeHandle, Entities[SubjecIndex]);
+			AITEST_EQUAL("Expected number of subject's objects", ObjectEntities.Num(), 1);
+			AITEST_TRUE("Subject's object meets expectations", ObjectEntities[0] == Entities[ObjectIndex]);
+
+			EntityManager->DestroyEntity(Entities[ObjectIndex]);
+
+			ObjectEntities = RelationshipManagerPtr->GetRelationObjects(RelationTypeHandle, Entities[SubjecIndex]);
+			AITEST_EQUAL("After object's destruction: Expected number of subject's objects", ObjectEntities.Num(), 0);
+			
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSymmetricCleanup, "System.Mass.Relations.SymmetricCleanup");
+
 }// UE::Mass::Test::Relations
 
 UE_ENABLE_OPTIMIZATION_SHIP

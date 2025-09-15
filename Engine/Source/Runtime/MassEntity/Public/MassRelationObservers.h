@@ -36,7 +36,8 @@ protected:
 	/** Relevant only when ObservedType is a fragment */
 	EMassFragmentAccess ObservedTypeAccess = EMassFragmentAccess::ReadWrite;
 	EMassFragmentAccess RelationFragmentAccessType = EMassFragmentAccess::ReadWrite;
-	bool bAutoAddRelationFragment = true;
+	bool bAutoAddRelationFragmentRequirement = true;
+	bool bAutoAddRelationTagRequirement = true;
 
 	FString DebugDescription;
 };
@@ -94,7 +95,16 @@ protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	FMassExecuteFunction ExecuteFunction;
+
+	/**
+	 * indicates which side of the relation the given destructor handles. MAX indicates both sides.
+	 */
 	UE::Mass::Relations::ERelationRole RelationRole = UE::Mass::Relations::ERelationRole::MAX;
+
+	/**
+	 * indicates the relation-specific fragment, that characterizes relation-entities. We use this
+	 * information to filer these entities out - this observer is meant to only handle "role" entities
+	 */
 	const UScriptStruct* ExcludedRelationFragmentType = nullptr;
 };
 
