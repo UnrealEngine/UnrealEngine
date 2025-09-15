@@ -118,20 +118,14 @@ public:
 
 	UStruct* AsUEStructNullableUnsafeDoNotUse() const
 	{
-		UStruct* Result = nullptr;
-		AutoRTFM::Open([&] {
-			FRunningContext Context = FRunningContextPromise{};
-			Context.EnterVM([&] {
-				if (Type)
-				{
-					if (VClass* Class = Type->DynamicCast<VClass>())
-					{
-						Result = Class->GetOrCreateNativeType(Context);
-					}
-				}
-			});
-		});
-		return Result;
+		if (Type)
+		{
+			if (VClass* Class = Type->DynamicCast<VClass>())
+			{
+				return Class->GetUETypeChecked<UStruct>();
+			}
+		}
+		return nullptr;
 	}
 
 	UClass* AsUEClassNullableUnsafeDoNotUse() const

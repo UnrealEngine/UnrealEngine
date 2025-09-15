@@ -513,9 +513,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 		return *ExistingEmergentType->Get();
 	}
 
-	// Lying about having an FRunningContext here is okay, because GetOrCreateNativeType only re-enters
-	// the interpreter for non-native class types (to construct their CDO) but this is a struct type.
-	UStruct* Struct = GetOrCreateNativeType(FRunningContextPromise{});
+	UStruct* Struct = GetUETypeChecked<UStruct>();
 	V_DIE_UNLESS(Struct->GetMinAlignment() <= VObject::DataAlignment);
 
 	VShape* Shape = nullptr;
@@ -694,7 +692,7 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& In
 	InitOrValidate.SetValue(Type->QualifiedName, QualifiedName.ToString(), TEXT("QualifiedName")); // TODO - Enable move temp???
 }
 
-void VClass::Prepare(FRunningContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type)
+void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type)
 {
 	// -----------------------------------------------------------------------------------------------------
 	// Keep the following code in sync with FSolClassGenerator::Prepare for structs, classes, and interfaces
@@ -792,7 +790,7 @@ void VClass::Prepare(FRunningContext Context, FInitOrValidateUVerseClass& InitOr
 	InitOrValidate.ValidateInterfaces();
 }
 
-UStruct* VClass::GetOrCreateNativeType(FRunningContext Context, bool bRequireConcreteEffectToken)
+UStruct* VClass::GetOrCreateNativeType(FAllocationContext Context)
 {
 	if (NativeType)
 	{
@@ -824,7 +822,7 @@ UStruct* VClass::GetOrCreateNativeType(FRunningContext Context, bool bRequireCon
 	return Struct;
 }
 
-VShape* VClass::BindNativeClass(FRunningContext Context, bool bImported)
+VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);

@@ -2454,7 +2454,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 
 			// TODO: Native functions should require this shape (and by proxy the UClass) to be concrete before being called.
-			UStruct* Struct = Class.GetOrCreateNativeType(Context, false);
+			UStruct* Struct = Class.GetOrCreateNativeType(Context);
 			VShape* Shape = Class.BindNativeClass(Context, Op.bImported);
 			if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 			{
@@ -2714,31 +2714,30 @@ class AUTORTFM_DISABLE FInterpreter
 
 		VClass& Class = ClassValue.StaticCast<VClass>();
 
-		return Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, IncomingEffectToken, nullptr, State.PC, State.Frame, [&]() -> FOpResult {
-			UStruct* Struct = Class.GetOrCreateNativeType(Context, false);
-			if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+		UStruct* Struct = Class.GetOrCreateNativeType(Context);
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+		{
+			REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
+			if (UVerseClass* Super = Cast<UVerseClass>(Struct->GetSuperStruct()))
 			{
-				REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
-				if (UVerseClass* Super = Cast<UVerseClass>(Struct->GetSuperStruct()))
+				VRestValue& CDO = Super->ConstructedDefaultObject;
+				if (CDO.CanDefQuickly() && GUObjectArray.IsDisregardForGC(Super))
 				{
-					VRestValue& CDO = Super->ConstructedDefaultObject;
-					if (CDO.CanDefQuickly() && GUObjectArray.IsDisregardForGC(Super))
-					{
-						VValue Placeholder = CDO.Get(Context);
-						Placeholder.AsPlaceholder().AddRef(Context);
-						REQUIRE_CONCRETE(Placeholder);
-					}
-					else
-					{
-						REQUIRE_CONCRETE(CDO.Get(Context));
-					}
+					VValue Placeholder = CDO.Get(Context);
+					Placeholder.AsPlaceholder().AddRef(Context);
+					REQUIRE_CONCRETE(Placeholder);
 				}
-
-				Class.ConstructNativeDefaultObject(Context, /*bRequireConcreteEffectToken*/ false);
+				else
+				{
+					REQUIRE_CONCRETE(CDO.Get(Context));
+				}
 			}
 
-			return {FOpResult::Return};
-		});
+			Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
+				Class.ConstructNativeDefaultObject(Context, /*bRequireConcreteEffectToken*/ false);
+			});
+		}
+		return {FOpResult::Return};
 	}
 
 	template <typename OpType>
@@ -2847,9 +2846,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			else
 			{
-				UStruct* Struct = Context.PushNativeFrame(
-					GetFailureContext(), CurrentTask, CurrentAwaitPC, IncomingEffectToken, nullptr, State.PC, State.Frame,
-					[&] { return Class.GetOrCreateNativeType(Context, false); });
+				UStruct* Struct = Class.GetOrCreateNativeType(Context);
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 				{
 					REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
