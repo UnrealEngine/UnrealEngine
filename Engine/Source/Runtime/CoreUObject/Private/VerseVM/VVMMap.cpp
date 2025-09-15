@@ -27,8 +27,7 @@ DEFINE_DERIVED_VCPPCLASSINFO(VMapBase);
 template <typename TVisitor>
 void VMapBase::VisitReferencesImpl(TVisitor& Visitor)
 {
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 
 	Visitor.VisitAux(Data.Get().GetPtr(), TEXT("Data")); // Visit the buffer we allocated for the array as Aux memory
 	Visitor.VisitAux(SequenceData.Get().GetPtr(), TEXT("SequenceData"));
@@ -266,8 +265,7 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 				// GC is guaranteed to visit valid VValues even if we race with it. It
 				// might see uninitialized, the new value, or the old value -- all which
 				// are valid VValues.
-				UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-				UE::TUniqueLock Lock(ExternalMutex);
+				FCellUniqueLock Lock(Mutex);
 
 				if (bAddedNewEntry)
 				{

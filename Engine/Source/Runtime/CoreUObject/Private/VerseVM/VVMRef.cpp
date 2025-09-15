@@ -35,8 +35,7 @@ void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 			Visitor.Visit(LiveTask, TEXT("LiveTask"));
 		}
 	}
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex{Mutex};
-	UE::TUniqueLock Lock{ExternalMutex};
+	FCellUniqueLock Lock(Mutex);
 	for (auto I = AwaitTasks.CreateIterator(); I; ++I)
 	{
 		if (ContainsAwaitTask(*I->Key, *I->Value))
@@ -63,8 +62,7 @@ VTask* VRefRareData::GetLiveTask() const
 
 void VRefRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
 {
-	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-	UE::TUniqueLock Lock(ExternalMutex);
+	FCellUniqueLock Lock(Mutex);
 	TNativeAllocationGuard NativeAllocationGuard{this};
 	// `Emplace` invalidates iterators, even when the added element is
 	// already in the set.
