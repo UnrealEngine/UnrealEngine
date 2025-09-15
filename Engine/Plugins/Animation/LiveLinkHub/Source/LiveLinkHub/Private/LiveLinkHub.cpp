@@ -438,7 +438,7 @@ void FLiveLinkHub::OnLiveLinkFrameDataReceived(const FLiveLinkFrameDataStruct&) 
 {
 	if (CVarLiveLinkHubEnableTriggeredTick.GetValueOnAnyThread())
 	{
-		OnFrameReceivedDelegate.Execute();
+		OnFrameReceivedDelegate.ExecuteIfBound();
 	}
 }
 
