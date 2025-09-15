@@ -61,8 +61,9 @@ namespace UE::Dataflow
 		template<typename T>
 		const T& GetCachedValue() const
 		{
+			static const T StaticDefaultValue;
 			const FContextCacheKey Key = ComputeCacheKey();
-			return EvaluationContext.GetData<T>(Key, nullptr);
+			return EvaluationContext.GetData<T>(Key, nullptr, StaticDefaultValue);
 		}
 
 		template<typename T>
