@@ -93,6 +93,7 @@ namespace Audio
 		virtual void OnDeviceAdded(const FString& DeviceId, bool bIsRenderDevice) override;
 		virtual void OnDeviceRemoved(const FString& DeviceId, bool bIsRenderDevice) override;
 		virtual void OnDeviceStateChanged(const FString& DeviceId, const EAudioDeviceState InState, bool bIsRenderDevice) override;
+		virtual void OnFormatChanged(const FString& InDeviceId, const FFormatChangedData& InFormat) override;
 		virtual void OnSessionDisconnect(Audio::IAudioMixerDeviceChangedListener::EDisconnectReason InReason) override;
 		virtual FString GetDeviceId() const override;
 		//~ End IAudioMixerDeviceChangedListener
