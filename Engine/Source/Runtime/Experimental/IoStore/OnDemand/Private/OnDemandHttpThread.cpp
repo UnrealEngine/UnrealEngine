@@ -23,7 +23,7 @@
 #define UE_ALLOW_INVALID_URL_DEBUGGING !UE_BUILD_SHIPPING
 
 // TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
-static const TCHAR* LexToString(EThreadPriority Priority)
+const TCHAR* LexToString(EThreadPriority Priority)
 {
 	switch (Priority)
 	{
