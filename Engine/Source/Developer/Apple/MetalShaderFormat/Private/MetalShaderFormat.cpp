@@ -185,7 +185,7 @@ public:
 		const EShaderPlatform Platform = FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(ShaderFormatName);
 		if(FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform)
 		   && UE::ShaderCompiler::GetBindlessConfiguration(Platform) != ERHIBindlessConfiguration::Disabled
-		   && ShouldGenerateShaderSymbolsInfo(ShaderFormatName))
+		   && ShouldGenerateShaderSymbols(ShaderFormatName))
 		{
 			NumShadersPerLibrary = 1000;
 		}
