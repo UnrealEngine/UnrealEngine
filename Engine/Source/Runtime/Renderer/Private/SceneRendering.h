@@ -2948,7 +2948,6 @@ private:
 	bool bShouldRenderCustomDepth;
 	bool bShouldRenderVelocities;
 	bool bShouldRenderHZB;
-	bool bRequiresScreenSpaceReflections;
 	bool bIsFullDepthPrepassEnabled;
 	bool bIsMaskedOnlyDepthPrepassEnabled;
 	bool bRequiresSceneDepthAux;

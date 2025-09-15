@@ -4549,11 +4549,11 @@ static TAutoConsoleVariable<int32> CVarSkyLightingQuality(
 
 static TAutoConsoleVariable<int32> CVarMobileDefaultAntiAliasing(
 	TEXT("r.Mobile.AntiAliasing"),
-	1,
+	2,
 	TEXT("Mobile default AntiAliasingMethod\n"
 		 " 0: off (no anti-aliasing)\n"
-		 " 1: FXAA (default, faster than TemporalAA but much more shimmering for non static cases)\n"
-		 " 2: TemporalAA(it will fallback to FXAA if SupportsGen4TAA is disabled) \n"
+		 " 1: FXAA (faster than TemporalAA but much more shimmering for non static cases)\n"
+		 " 2: TemporalAA (default, it will fallback to FXAA if SupportsGen4TAA is disabled) \n"
 		 " 3: MSAA \n"
 		 " 4: TSR(it will fallback to TAA if SupportsGen5TAA is disabled) \n"
 		 " 5: SMAA"),
