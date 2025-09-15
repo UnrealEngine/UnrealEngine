@@ -187,6 +187,11 @@ void FNiagaraDataChannelDebugUtilities::TearDown()
 
 FString FNiagaraDataChannelDebugUtilities::ToJson(FNiagaraDataChannelGameData* Data)
 {
+	if(Data == nullptr)
+	{
+		return TEXT("{}");
+	}
+
 	FString JsonString;
 	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
 	JsonWriter->WriteArrayStart();
