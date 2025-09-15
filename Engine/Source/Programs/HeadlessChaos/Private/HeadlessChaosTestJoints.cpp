@@ -4,6 +4,7 @@
 #include "HeadlessChaosTestConstraints.h"
 
 #include "Modules/ModuleManager.h"
+#include "Chaos/ChaosEngineInterface.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PBDRigidsEvolution.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
@@ -20,6 +21,9 @@
 #include "Chaos/Levelset.h"
 #include "Chaos/UniformGrid.h"
 #include "Chaos/Utilities.h"
+#include "PBDRigidsSolver.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 namespace ChaosTest {
 
@@ -83,8 +87,19 @@ namespace ChaosTest {
 			for (int32 JointIndex = 0; JointIndex < JointPositions.Num(); ++JointIndex)
 			{
 				const TVec2<FGeometryParticleHandle*> ConstraintedParticleIds(GetParticle(JointParticleIndices[JointIndex][0]), GetParticle(JointParticleIndices[JointIndex][1]));
-				AddJoint(ConstraintedParticleIds, JointPositions[JointIndex]);
+				FPBDJointConstraintHandle*  Joint = AddJoint(ConstraintedParticleIds, JointPositions[JointIndex]);
+				Joints.Add(Joint);
 			}
+		}
+
+		int32 GetNumJoints() const
+		{
+			return Joints.Num();
+		}
+
+		FPBDJointConstraintHandle* GetJoint(int32 Index)
+		{
+			return Joints[Index];
 		}
 
 		TFunction<void(FPBDJointSettings&)>& SetSetTestJointSetting() { return SetTestJointSetting; }
@@ -99,6 +114,9 @@ namespace ChaosTest {
 		TArray<TVec2<int32>> JointParticleIndices;
 
 		TFunction<void(FPBDJointSettings&)> SetTestJointSetting = [](FPBDJointSettings& InputSetting) {};
+
+		// Created joints
+		TArray<FPBDJointConstraintHandle*> Joints;
 	};
 
 	/**
@@ -1066,5 +1084,56 @@ namespace ChaosTest {
 		EXPECT_EQ(JointContainer.GetConstraintLevel(1), 0);
 	}
 
+	// Change the linear/non-linear solver mode of a constraint after creation using the GT Proxy API.
+	// Bug Fix: changing the solver type after creation would result in an attempt to remove the constraint
+	// from the wrong Container on destruction, leading to an OOB array access, or destruction of the wrong
+	// constraint and a later OOB access attempting to destroy that constraint.
+	GTEST_TEST(JointTests, TestSetUseLinearJointSolver)
+	{
+		using namespace Chaos;
+		auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
+		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
+
+		// Make a solver
+		auto* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
+
+		// Make 2 particles for our constraint
+		auto Proxy1 = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
+		auto& Particle1 = Proxy1->GetGameThreadAPI();
+		Particle1.SetGeometry(Sphere);
+		Solver->RegisterObject(Proxy1);
+
+		auto Proxy2 = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
+		auto& Particle2 = Proxy2->GetGameThreadAPI();
+		Particle2.SetGeometry(Sphere);
+		Solver->RegisterObject(Proxy2);
+
+		// Confirm solver doesn't have any joint constraint proxies yet.
+		EXPECT_EQ(Solver->GetJointConstraintPhysicsProxies_Internal().Num(), 0);
+
+		FTransform IdentityTransform(FTransform::Identity);
+		FPhysicsConstraintHandle Constraint = FChaosEngineInterface::CreateConstraint(Proxy1, Proxy2, IdentityTransform, IdentityTransform);
+		FChaosEngineInterface::SetUseLinearJointSolver_AssumesLocked(Constraint, false);
+
+		// Tick physics thread to create the PT constraint
+		Solver->AdvanceAndDispatch_External(/*Dt=*/1.0f);
+
+		// Change the solver type for the joint
+		FChaosEngineInterface::SetUseLinearJointSolver_AssumesLocked(Constraint, true);
+
+		// Tick physics thread
+		Solver->AdvanceAndDispatch_External(/*Dt=*/1.0f);
+
+		// Release constraint
+		FChaosEngineInterface::ReleaseConstraint(Constraint);
+
+		// Tick physics thread
+		// Bug Fix: This would crash in FPBDJointConstraints::RemoveConstraint
+		Solver->AdvanceAndDispatch_External(/*Dt=*/1.0f);
+
+		Solver->UnregisterObject(Proxy1);
+		Solver->UnregisterObject(Proxy2);
+		Module->DestroySolver(Solver);
+	}
 }
 
