@@ -37,9 +37,20 @@ namespace Chaos
 	{
 		int32 LODIndex = INDEX_NONE;
 
-		if (Asset && SkeletalMeshComponent)
+		if (SkeletalMeshComponent)
 		{
 			const int32 OwnerLODIndex = SkeletalMeshComponent->GetPredictedLODLevel();
+			LODIndex = GetLODIndexFromOwnerLODIndex(OwnerLODIndex);
+		}
+		return LODIndex;
+	}
+
+	int32 FClothingSimulationSkeletalMesh::GetLODIndexFromOwnerLODIndex(int32 OwnerLODIndex) const
+	{
+		int32 LODIndex = INDEX_NONE;
+
+		if (Asset)
+		{
 			if (Asset->LodMap.IsValidIndex(OwnerLODIndex))
 			{
 				const int32 ClothLODIndex = Asset->LodMap[OwnerLODIndex];
@@ -50,6 +61,7 @@ namespace Chaos
 			}
 		}
 		return LODIndex;
+
 	}
 
 	int32 FClothingSimulationSkeletalMesh::GetOwnerLODIndex(int32 LODIndex) const

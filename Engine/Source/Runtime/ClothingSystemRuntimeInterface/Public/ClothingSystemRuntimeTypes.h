@@ -20,6 +20,11 @@ struct FClothSimulData
 		LODIndex = INDEX_NONE;
 	}
 
+	bool IsReset() const
+	{
+		return Positions.IsEmpty() && Normals.IsEmpty() && LODIndex == INDEX_NONE;
+	}
+
 	// Positions of the simulation mesh particles (aligned for SIMD loads)
 	TArray<FVector3f, TAlignedHeapAllocator<16>> Positions;
 

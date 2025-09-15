@@ -121,57 +121,57 @@ namespace Private
 template<typename T>
 TConstArrayView<T> GetPBDParticleConstArrayView(const TUniquePtr<Softs::FPBDEvolution>& PBDEvolution, const int32 ParticleRangeId, const TArray<T>& Array)
 {
-	return TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TConstArrayView<T>() : TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId));
 }
 
 template<typename T>
 TArrayView<T> GetPBDParticleArrayView(TUniquePtr<Softs::FPBDEvolution>& PBDEvolution, const int32 ParticleRangeId, TArray<T>& Array)
 {
-	return TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TArrayView<T>() : TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId));
 }
 
 template<typename T>
 TConstArrayView<T> GetParticleConstArrayView(const TUniquePtr<Softs::FEvolution>& Evolution, const TUniquePtr<Softs::FPBDEvolution>& PBDEvolution,
 	const int32 ParticleRangeId, const TArray<T>& Array)
 {
-	return Evolution ? Evolution->GetSoftBodyParticles(ParticleRangeId).GetConstArrayView(Array) :
-		TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TConstArrayView<T>() : (Evolution ? Evolution->GetSoftBodyParticles(ParticleRangeId).GetConstArrayView(Array) :
+		TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId)));
 }
 
 template<typename T>
 TArrayView<T> GetParticleArrayView(TUniquePtr<Softs::FEvolution>& Evolution, TUniquePtr<Softs::FPBDEvolution>& PBDEvolution,
 	const int32 ParticleRangeId, TArray<T>& Array)
 {
-	return Evolution ? Evolution->GetSoftBodyParticles(ParticleRangeId).GetArrayView(Array) :
-		TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TArrayView<T>() : (Evolution ? Evolution->GetSoftBodyParticles(ParticleRangeId).GetArrayView(Array) :
+		TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetParticleRangeSize(ParticleRangeId)));
 }
 
 template<typename T>
 TConstArrayView<T> GetPBDCollisionParticleConstArrayView(const TUniquePtr<Softs::FPBDEvolution>& PBDEvolution, const int32 ParticleRangeId, const TArray<T>& Array)
 {
-	return TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TConstArrayView<T>() : TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId));
 }
 
 template<typename T>
 TArrayView<T> GetPBDCollisionParticleArrayView(TUniquePtr<Softs::FPBDEvolution>& PBDEvolution, const int32 ParticleRangeId, TArray<T>& Array)
 {
-	return TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TArrayView<T>() : TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId));
 }
 
 template<typename T>
 TConstArrayView<T> GetCollisionParticleConstArrayView(const TUniquePtr<Softs::FEvolution>& Evolution, const TUniquePtr<Softs::FPBDEvolution>& PBDEvolution,
 	const int32 ParticleRangeId, const TArray<T>& Array)
 {
-	return Evolution ? Evolution->GetCollisionParticleRange(ParticleRangeId).GetConstArrayView(Array) :
-		TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TConstArrayView<T>() : (Evolution ? Evolution->GetCollisionParticleRange(ParticleRangeId).GetConstArrayView(Array) :
+		TConstArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId)));
 }
 
 template<typename T>
 TArrayView<T> GetCollisionParticleArrayView(TUniquePtr<Softs::FEvolution>& Evolution, TUniquePtr<Softs::FPBDEvolution>& PBDEvolution,
 	const int32 ParticleRangeId, TArray<T>& Array)
 {
-	return Evolution ? Evolution->GetCollisionParticleRange(ParticleRangeId).GetArrayView(Array) :
-		TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId));
+	return ParticleRangeId == INDEX_NONE ? TArrayView<T>() : (Evolution ? Evolution->GetCollisionParticleRange(ParticleRangeId).GetArrayView(Array) :
+		TArrayView<T>(Array.GetData() + ParticleRangeId, PBDEvolution->GetCollisionParticleRangeSize(ParticleRangeId)));
 }
 }
 

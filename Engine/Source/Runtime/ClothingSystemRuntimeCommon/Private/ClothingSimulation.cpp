@@ -203,7 +203,7 @@ FClothingSimulationCommon::FClothingSimulationCommon()
 FClothingSimulationCommon::~FClothingSimulationCommon()
 {}
 
-void FClothingSimulationCommon::FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const
+void FClothingSimulationCommon::FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly)
 {
 	check(InOutContext);
 	FClothingSimulationContextCommon* const Context = static_cast<FClothingSimulationContextCommon*>(InOutContext);

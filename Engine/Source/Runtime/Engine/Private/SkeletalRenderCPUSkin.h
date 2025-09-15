@@ -78,10 +78,6 @@ public:
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ReferenceToLocal.GetAllocatedSize());
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ActiveMorphTargets.GetAllocatedSize());
  	}
-
-	/** Update Simulated Positions & Normals from Clothing actor */
-	UE_DEPRECATED(5.2, "Use USkinnedMeshComponent::GetUpdateClothSimulationData_AnyThread() instead.")
-	ENGINE_API bool UpdateClothSimulationData(USkinnedMeshComponent* InMeshComponent);
 };
 
 /**

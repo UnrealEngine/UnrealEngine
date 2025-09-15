@@ -4,6 +4,7 @@
 #include "ClothCollisionData.h"
 #include "ClothingSimulationInteractor.h"
 #include "ClothingSimulationFactory.h"
+#include "Components/SkeletalMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingSimulationInstance)
 
@@ -16,8 +17,8 @@ FClothingSimulationInstance::FClothingSimulationInstance(USkeletalMeshComponent*
 	check(ClothingSimulation);
 	ClothingSimulation->Initialize();
 
-	const bool bIsInitialization = true;
-	FillContext(SkeletalMeshComponent, 0.f, bIsInitialization);
+	constexpr bool bIsInitialization = true;
+	FillContextAndPrepareTick(SkeletalMeshComponent, 0.f, bIsInitialization);
 
 	for (int32 ClothingAssetIndex = 0; ClothingAssetIndex < FactoryAssetGroup.ClothingAssets.Num(); ++ClothingAssetIndex)
 	{
@@ -63,17 +64,22 @@ void FClothingSimulationInstance::RemoveAllClothingActors()
 	ClothingSimulation->DestroyActors();
 }
 
-void FClothingSimulationInstance::SyncClothingInteractor(bool bNeedsHardReset)
+void FClothingSimulationInstance::SyncClothingInteractor()
 {
-	if (ClothingSimulationInteractor)
+	if (ClothingSimulationInteractor && ClothingSimulation->ShouldSimulateLOD(CurrentOwnerLODIndex))
 	{
-		if (bNeedsHardReset)
-		{
-			ClothingSimulationInteractor->ClothConfigUpdated();
-		}
-
 		ClothingSimulationInteractor->Sync(ClothingSimulation, ClothingSimulationContext);
 	}
+}
+
+void FClothingSimulationInstance::FillContextAndPrepareTick(const USkeletalMeshComponent* OwnerComponent, float DeltaTime, bool bIsInitialization)
+{
+	if (!bIsInitialization)
+	{
+		CurrentOwnerLODIndex = OwnerComponent ? OwnerComponent->GetPredictedLODLevel() : INDEX_NONE;
+	}
+	const bool bForceTeleportResetOnly = !bIsInitialization && !ClothingSimulation->ShouldSimulateLOD(CurrentOwnerLODIndex);
+	ClothingSimulation->FillContextAndPrepareTick(OwnerComponent, DeltaTime, ClothingSimulationContext, bIsInitialization, bForceTeleportResetOnly);
 }
 
 void FClothingSimulationInstance::AppendUniqueCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const

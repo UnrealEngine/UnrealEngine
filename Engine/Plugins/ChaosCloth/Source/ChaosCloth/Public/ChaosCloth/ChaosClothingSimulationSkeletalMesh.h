@@ -25,6 +25,7 @@ namespace Chaos
 		//~ Begin FClothingSimulationMesh Interface
 		virtual int32 GetNumLODs() const override;
 		virtual int32 GetLODIndex() const override;
+		virtual int32 GetLODIndexFromOwnerLODIndex(int32 OwnerLODIndex) const override;
 		virtual int32 GetOwnerLODIndex(int32 LODIndex) const override;
 		virtual bool IsValidLODIndex(int32 LODIndex) const override;
 		virtual int32 GetNumPoints(int32 LODIndex) const override;

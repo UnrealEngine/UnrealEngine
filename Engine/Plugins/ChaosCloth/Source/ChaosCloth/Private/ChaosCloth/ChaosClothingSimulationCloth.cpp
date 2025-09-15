@@ -423,28 +423,32 @@ void FClothingSimulationCloth::FLODData::Update(FClothingSimulationSolver* Solve
 	const FSolverData& SolverDatum = SolverData.FindChecked(Solver);
 
 	const int32 ParticleRangeId = SolverDatum.ParticleRangeId;
-	check(ParticleRangeId != INDEX_NONE);
 
-	// Update the animatable constraint parameters
-	FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
+	if (ParticleRangeId != INDEX_NONE)
+	{
+		// Update the animatable constraint parameters
+		FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
 
-	check(Cloth->Config);
-	const FReal LocalSpaceScale = Solver->GetLocalSpaceScale();
-	check(LocalSpaceScale > UE_SMALL_NUMBER);
-	const FReal LocalSpaceScaleInv = 1. / LocalSpaceScale;
-	const Softs::FSolverReal MeshScale = Cloth->Mesh->GetScale() * LocalSpaceScaleInv;
-	const Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)Cloth->MaxDistancesMultiplier;
-	ClothConstraints.Update(Cloth->Config->GetProperties(SolverDatum.LODIndex), WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, Solver->GetLocalSpaceRotation(), Cloth->ReferenceSpaceTransform.GetRotation());
+		check(Cloth->Config);
+		const FReal LocalSpaceScale = Solver->GetLocalSpaceScale();
+		check(LocalSpaceScale > UE_SMALL_NUMBER);
+		const FReal LocalSpaceScaleInv = 1. / LocalSpaceScale;
+		const Softs::FSolverReal MeshScale = Cloth->Mesh->GetScale() * LocalSpaceScaleInv;
+		const Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)Cloth->MaxDistancesMultiplier;
+		ClothConstraints.Update(Cloth->Config->GetProperties(SolverDatum.LODIndex), WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, Solver->GetLocalSpaceRotation(), Cloth->ReferenceSpaceTransform.GetRotation());
+	}
 }
 
 void FClothingSimulationCloth::FLODData::Enable(FClothingSimulationSolver* Solver, bool bEnable) const
 {
 	check(Solver);
 	const int32 ParticleRangeId = SolverData.FindChecked(Solver).ParticleRangeId;
-	check(ParticleRangeId != INDEX_NONE);
-	
-	// Enable particles (and related constraints)
-	Solver->EnableParticles(ParticleRangeId, bEnable);
+
+	if (ParticleRangeId != INDEX_NONE)
+	{
+		// Enable particles (and related constraints)
+		Solver->EnableParticles(ParticleRangeId, bEnable);
+	}
 }
 
 void FClothingSimulationCloth::FLODData::ResetStartPose(FClothingSimulationSolver* Solver)
@@ -453,10 +457,11 @@ void FClothingSimulationCloth::FLODData::ResetStartPose(FClothingSimulationSolve
 
 	FSolverData& SolverDatum = SolverData.FindChecked(Solver);
 	const int32 ParticleRangeId = SolverDatum.ParticleRangeId;
-	check(ParticleRangeId != INDEX_NONE);
-
-	Solver->ResetStartPose(ParticleRangeId, NumParticles);
-	ResetAccessoryMeshes(Solver);
+	if (ParticleRangeId != INDEX_NONE)
+	{
+		Solver->ResetStartPose(ParticleRangeId, NumParticles);
+		ResetAccessoryMeshes(Solver);
+	}
 }
 
 void FClothingSimulationCloth::FLODData::UpdateAccessoryMeshes(FClothingSimulationSolver* Solver)
@@ -761,7 +766,7 @@ int32 FClothingSimulationCloth::GetNumParticles(int32 InLODIndex) const
 
 int32 FClothingSimulationCloth::GetParticleRangeId(const FClothingSimulationSolver* Solver, int32 InLODIndex) const
 {
-	return LODData.IsValidIndex(InLODIndex) ? LODData[InLODIndex]->SolverData.FindChecked(Solver).ParticleRangeId : 0;
+	return LODData.IsValidIndex(InLODIndex) ? LODData[InLODIndex]->SolverData.FindChecked(Solver).ParticleRangeId : INDEX_NONE;
 }
 
 TVec3<FRealSingle> FClothingSimulationCloth::GetGravity(const FClothingSimulationSolver* Solver) const
@@ -973,19 +978,19 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 	// Update the source mesh skinned positions
 	const int32 PrevParticleRangeId = GetParticleRangeId(Solver, PrevLODIndex);
 	const int32 ParticleRangeId = GetParticleRangeId(Solver, LODIndex);
-	if (PrevParticleRangeId == INDEX_NONE || ParticleRangeId == INDEX_NONE)
+	if (PrevParticleRangeId == INDEX_NONE && ParticleRangeId == INDEX_NONE)
 	{
 		return;
 	}
 
 	// Retrieve config
 	check(Config);
-	const Softs::FCollectionPropertyFacade& ConfigProperties = Config->GetProperties(LODIndex);
+	const Softs::FCollectionPropertyFacade* const ConfigProperties = LODIndex == INDEX_NONE ? nullptr : &Config->GetProperties(LODIndex);
 	int32 CurrentLODMorphTargetIndex = INDEX_NONE;
 	float CurrentLODMorphTargetWeight = 0.f;
 	if (LODIndex != INDEX_NONE)
 	{
-		LODData[LODIndex]->UpdateCachedProperties(*Mesh, LODIndex, ConfigProperties);
+		LODData[LODIndex]->UpdateCachedProperties(*Mesh, LODIndex, *ConfigProperties);
 		CurrentLODMorphTargetIndex = LODData[LODIndex]->ActiveMorphTarget;
 		CurrentLODMorphTargetWeight = LODData[LODIndex]->ActiveMorphTargetWeight;
 		LODData[LODIndex]->UpdateAccessoryMeshes(Solver);
@@ -995,7 +1000,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 
 	const int32 CoarseLODIndex = LODIndex != INDEX_NONE ? LODData[LODIndex]->SolverData.FindChecked(Solver).MultiResCoarseLODIndex : INDEX_NONE;
 	const int32 CoarseParticleRangeId = CoarseLODIndex != INDEX_NONE ? GetParticleRangeId(Solver, CoarseLODIndex) : INDEX_NONE;
-	if (CoarseLODIndex != INDEX_NONE)
+	if (CoarseParticleRangeId != INDEX_NONE)
 	{
 		LODData[CoarseLODIndex]->UpdateCachedProperties(*Mesh, CoarseLODIndex, Config->GetProperties(CoarseLODIndex));
 		LODData[CoarseLODIndex]->Enable(Solver, true);
@@ -1029,15 +1034,16 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			NumActiveDynamicParticles = LODData[LODIndex]->NumDynamicParticles;
 
 			// Wrap new LOD based on previous LOD if possible (can only do 1 level LOD at a time, and if previous LOD exists)
-			bNeedsReset = bNeedsReset || !Mesh->WrapDeformLOD(
-				PrevLODIndex,
-				LODIndex,
-				Solver->GetNormals(PrevParticleRangeId),
-				Solver->GetParticlePandInvMs(PrevParticleRangeId),
-				Solver->GetParticleVs(PrevParticleRangeId),
-				Solver->GetParticlePandInvMs(ParticleRangeId),
-				Solver->GetParticleXs(ParticleRangeId),
-				Solver->GetParticleVs(ParticleRangeId));
+			bNeedsReset = bNeedsReset || ParticleRangeId == INDEX_NONE || PrevParticleRangeId == INDEX_NONE ||
+				!Mesh->WrapDeformLOD(
+					PrevLODIndex,
+					LODIndex,
+					Solver->GetNormals(PrevParticleRangeId),
+					Solver->GetParticlePandInvMs(PrevParticleRangeId),
+					Solver->GetParticleVs(PrevParticleRangeId),
+					Solver->GetParticlePandInvMs(ParticleRangeId),
+					Solver->GetParticleXs(ParticleRangeId),
+					Solver->GetParticleVs(ParticleRangeId));
 
 			if (!bNeedsReset)
 			{
@@ -1047,7 +1053,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			if (Solver->IsLegacySolver())
 			{
 				// Update the wind velocity field for the new LOD mesh
-				Solver->SetWindAndPressureGeometry(GroupId, GetTriangleMesh(Solver), ConfigProperties, LODData[LODIndex]->WeightMaps);
+				Solver->SetWindAndPressureGeometry(GroupId, GetTriangleMesh(Solver), *ConfigProperties, LODData[LODIndex]->WeightMaps);
 			}
 		}
 		else
@@ -1058,7 +1064,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 	}
 
 	// Update Cloth group parameters  TODO: Cloth groups should exist as their own node object so that they can be used by several cloth objects
-	if (LODIndex != INDEX_NONE)
+	if (LODIndex != INDEX_NONE && ParticleRangeId != INDEX_NONE)
 	{
 		// TODO: Move all groupID updates out of the cloth update to allow to use of the same GroupId with different cloths
 
@@ -1090,7 +1096,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 				Collider->ResetStartPose(Solver, this);
 			}
 
-			if (CoarseLODIndex != INDEX_NONE)
+			if (CoarseLODIndex != INDEX_NONE && CoarseParticleRangeId != INDEX_NONE)
 			{
 				LODData[CoarseLODIndex]->ResetStartPose(Solver);
 			}
@@ -1110,18 +1116,18 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		else
 		{
 			// Use the cloth config parameters
-			VelocityScaleSpace = (EChaosSoftsSimulationSpace)GetVelocityScaleSpace(ConfigProperties, (int32)ClothingSimulationClothDefault::VelocityScaleSpace);
-			OutLinearVelocityScale = GetLinearVelocityScale(ConfigProperties, FVector3f(ClothingSimulationClothDefault::VelocityScale));
-			OutAngularVelocityScale = GetAngularVelocityScale(ConfigProperties, ClothingSimulationClothDefault::VelocityScale);
-			OutMaxVelocityScale = GetMaxVelocityScale(ConfigProperties, ClothingSimulationClothDefault::MaxVelocityScale);
-			MaxLinearVelocity = GetMaxLinearVelocity(ConfigProperties, MaxLinearVelocity);
-			MaxLinearAcceleration = GetMaxLinearAcceleration(ConfigProperties, MaxLinearAcceleration);
-			MaxAngularVelocity = GetMaxAngularVelocity(ConfigProperties, MaxAngularVelocity);
-			MaxAngularAcceleration = GetMaxAngularAcceleration(ConfigProperties, MaxAngularAcceleration);
+			VelocityScaleSpace = (EChaosSoftsSimulationSpace)GetVelocityScaleSpace(*ConfigProperties, (int32)ClothingSimulationClothDefault::VelocityScaleSpace);
+			OutLinearVelocityScale = GetLinearVelocityScale(*ConfigProperties, FVector3f(ClothingSimulationClothDefault::VelocityScale));
+			OutAngularVelocityScale = GetAngularVelocityScale(*ConfigProperties, ClothingSimulationClothDefault::VelocityScale);
+			OutMaxVelocityScale = GetMaxVelocityScale(*ConfigProperties, ClothingSimulationClothDefault::MaxVelocityScale);
+			MaxLinearVelocity = GetMaxLinearVelocity(*ConfigProperties, MaxLinearVelocity);
+			MaxLinearAcceleration = GetMaxLinearAcceleration(*ConfigProperties, MaxLinearAcceleration);
+			MaxAngularVelocity = GetMaxAngularVelocity(*ConfigProperties, MaxAngularVelocity);
+			MaxAngularAcceleration = GetMaxAngularAcceleration(*ConfigProperties, MaxAngularAcceleration);
 		}
 
 		// NOTE: Force-based solver doesn't actually use FictitiousAngularScale here. It gets it from the property collection directly.
-		const FRealSingle FictitiousAngularScale = GetFictitiousAngularScale(ConfigProperties, ClothingSimulationClothDefault::FictitiousAngularScale);
+		const FRealSingle FictitiousAngularScale = GetFictitiousAngularScale(*ConfigProperties, ClothingSimulationClothDefault::FictitiousAngularScale);
 		Solver->SetReferenceVelocityScale(
 			GroupId,
 			OldReferenceSpaceTransform,
@@ -1147,8 +1153,8 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		}
 		if (!Solver->IsLegacySolver())
 		{
-			Solver->SetProperties(ParticleRangeId, ConfigProperties, LODData[LODIndex]->WeightMaps);
-			if (CoarseLODIndex != INDEX_NONE)
+			Solver->SetProperties(ParticleRangeId, *ConfigProperties, LODData[LODIndex]->WeightMaps);
+			if (CoarseLODIndex != INDEX_NONE && CoarseParticleRangeId != INDEX_NONE)
 			{
 				Solver->SetProperties(CoarseParticleRangeId, Config->GetProperties(CoarseLODIndex), LODData[CoarseLODIndex]->WeightMaps);
 			}
@@ -1162,15 +1168,15 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			Solver->SetGravity(GroupId, GetGravity(Solver));
 
 			// External forces (legacy wind+field)
-			const bool bUsePointBasedWindModel = GetUsePointBasedWindModel(ConfigProperties, false);
+			const bool bUsePointBasedWindModel = GetUsePointBasedWindModel(*ConfigProperties, false);
 			Solver->AddExternalForces(GroupId, bUsePointBasedWindModel);
 
 			const bool bPointBasedWindDisablesAccurateWind = ClothingSimulationClothConsoleVariables::CVarLegacyDisablesAccurateWind.GetValueOnAnyThread();
 			const bool bEnableAerodynamics = !(bUsePointBasedWindModel && bPointBasedWindDisablesAccurateWind);
-			Solver->SetWindAndPressureProperties(GroupId, ConfigProperties, LODData[LODIndex]->WeightMaps, bEnableAerodynamics);
+			Solver->SetWindAndPressureProperties(GroupId, *ConfigProperties, LODData[LODIndex]->WeightMaps, bEnableAerodynamics);
 
 			constexpr float WorldScale = 100.f;  // VelocityField wind is in m/s in the config (same as the wind unit), but cm/s in the solver  TODO: Cleanup the Solver SetWindVelocity functions to be consistent with the unit
-			const FVec3f WindVelocity = Softs::FVelocityAndPressureField::GetWindVelocity(ConfigProperties, FVector3f(0.f)) * WorldScale;
+			const FVec3f WindVelocity = Softs::FVelocityAndPressureField::GetWindVelocity(*ConfigProperties, FVector3f(0.f)) * WorldScale;
 			Solver->SetWindVelocity(GroupId, WindVelocity + Solver->GetWindVelocity());
 
 			// Update general solver properties
@@ -1179,14 +1185,14 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			const FReal LocalSpaceScaleInv = 1. / LocalSpaceScale;
 			const Softs::FSolverReal MeshScale = Mesh->GetScale() * LocalSpaceScaleInv;
 
-			const FRealSingle DampingCoefficient = GetDampingCoefficient(ConfigProperties, ClothingSimulationClothDefault::DampingCoefficient);
-			const FRealSingle LocalDampingCoefficient = GetLocalDampingCoefficient(ConfigProperties, ClothingSimulationClothDefault::LocalDampingCoefficient);
-			const FRealSingle CollisionThickness = GetCollisionThickness(ConfigProperties, ClothingSimulationClothDefault::CollisionThickness);
-			const FRealSingle FrictionCoefficient = GetFrictionCoefficient(ConfigProperties, ClothingSimulationClothDefault::FrictionCoefficient);
+			const FRealSingle DampingCoefficient = GetDampingCoefficient(*ConfigProperties, ClothingSimulationClothDefault::DampingCoefficient);
+			const FRealSingle LocalDampingCoefficient = GetLocalDampingCoefficient(*ConfigProperties, ClothingSimulationClothDefault::LocalDampingCoefficient);
+			const FRealSingle CollisionThickness = GetCollisionThickness(*ConfigProperties, ClothingSimulationClothDefault::CollisionThickness);
+			const FRealSingle FrictionCoefficient = GetFrictionCoefficient(*ConfigProperties, ClothingSimulationClothDefault::FrictionCoefficient);
 			Solver->SetProperties(GroupId, DampingCoefficient, LocalDampingCoefficient, CollisionThickness * MeshScale, FrictionCoefficient);
 
 			// Update use of continuous collision detection
-			const bool bUseCCD = GetUseCCD(ConfigProperties, false);
+			const bool bUseCCD = GetUseCCD(*ConfigProperties, false);
 			Solver->SetUseCCD(GroupId, bUseCCD);
 		}
 
