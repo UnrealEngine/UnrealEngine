@@ -44,6 +44,8 @@
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorWardrobeToolView.h"
+#include "MetaHumanCharacterAnalytics.h"
+#include "MetaHumanCharacterEditorMode.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -135,6 +137,18 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	FModeToolkit::OnToolStarted(Manager, Tool);
 
 	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
+
+	if (UMetaHumanCharacterEditorMode* MetaHumanCharacterEditorMode = Cast<UMetaHumanCharacterEditorMode>(OwningEditorMode))
+	{
+		if (TObjectPtr<UMetaHumanCharacter> Character = MetaHumanCharacterEditorMode->GetCharacter())
+		{
+			if (ToolkitBuilder.IsValid())
+			{
+				const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
+				UE::MetaHuman::Analytics::RecordOnToolStartEvent(Character, ActiveToolName.ToString(), PaletteName.ToString());
+			}
+		}
+	}
 
 	// Update last selected tool
 	HandleLastToolActivation(Tool);

@@ -7,6 +7,7 @@
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanCharacterAnalytics.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "InteractiveToolManager.h"
 #include "ToolTargetManager.h"
@@ -199,6 +200,8 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 		check(Character);
 
+		UE::MetaHuman::Analytics::RecordConformFaceFromDnaEvent(Character);
+
 		EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromFaceDna(Character, DNAReader.ToSharedRef(), ImportOptions);
 
 		if (ErrorCode == EImportErrorCode::Success)
@@ -286,6 +289,8 @@ void UMetaHumanCharacterImportIdentityProperties::Import()
 	ImportIdentityTask.EnterProgressFrame(1.5f);
 	EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromIdentity(Character, ImportedMetaHumanIdentity, ImportOptions);
 
+	UE::MetaHuman::Analytics::RecordConformFaceFromIdentityEvent(Character);
+
 	if (ErrorCode == EImportErrorCode::Success)
 	{
 		// Add command change to undo stack
@@ -347,6 +352,8 @@ void UMetaHumanCharacterImportTemplateProperties::Import()
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	ImportTemplateTask.EnterProgressFrame(0.5f);
 	TNotNull<UObject*> ImportedMetaHumanTemplate = Mesh.LoadSynchronous();
+
+	UE::MetaHuman::Analytics::RecordConformFaceFromTemplateEvent(Character);
 
 	UObject* ImportedLeftEyeMesh = nullptr;
 	UObject* ImportedRightEyeMesh = nullptr;

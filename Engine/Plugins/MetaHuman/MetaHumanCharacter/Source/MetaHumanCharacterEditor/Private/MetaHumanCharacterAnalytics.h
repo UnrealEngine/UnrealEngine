@@ -32,4 +32,11 @@ namespace UE::MetaHuman::Analytics
 	void RecordWardrobeItemWornEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FName& ItemSlotName, const FName& ItemAssetName);
 	void RecordImportFaceDNAEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
 	void RecordImportBodyDNAEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+
+	void RecordOnToolStartEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FString& ToolIdString, const FString& ActivePaletteNameString);
+	void RecordConformFaceFromIdentityEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordConformFaceFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordConformFaceFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordConformBodyFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordConformBodyFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
 }

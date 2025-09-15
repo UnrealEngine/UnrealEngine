@@ -96,30 +96,33 @@ namespace UE::MetaHuman::Analytics
 #define NO_ANALYTICS_CIRCUIT_BREAK()\
 if (!FEngineAnalytics::IsAvailable()) return
 
+#define EVENT_BEGIN_BODY(EventName)\
+	NO_ANALYTICS_CIRCUIT_BREAK();\
+	const FString EventNameStr = TEXT(#EventName);\
+	TArray<FAnalyticsEventAttribute> EventAttributes;\
+	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
+	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter)
+
+#define EVENT_END_BODY()\
+	FinishRecordEvent(EventNameStr, EventAttributes)
+
 #define BEGIN_RECORD_EVENT(EventName,FuncName,...)\
 void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, __VA_ARGS__)\
 {\
-	const FString EventNameStr = TEXT(#EventName);\
-	if (!FEngineAnalytics::IsAvailable()) return;\
-	TArray<FAnalyticsEventAttribute> EventAttributes;\
-	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
-	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);
-
+	EVENT_BEGIN_BODY(EventName);
 
 #define END_RECORD_EVENT()\
-FinishRecordEvent(EventNameStr, EventAttributes);\
+	EVENT_END_BODY();\
 }
 
 #define DEFINE_RECORD_EVENT(EventName,FuncName)\
 void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)\
 {\
-	const FString EventNameStr = TEXT(#EventName);\
-	if (!FEngineAnalytics::IsAvailable()) return;\
-	TArray<FAnalyticsEventAttribute> EventAttributes;\
-	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
-	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);\
-	FinishRecordEvent(EventNameStr, EventAttributes);\
+	EVENT_BEGIN_BODY(EventName);\
+	EVENT_END_BODY();\
 }
+
+	// Event implementations ==============================================================================================================================
 
 	DEFINE_RECORD_EVENT(New, NewCharacter);
 	DEFINE_RECORD_EVENT(OpenEditor, OpenCharacterEditor);
@@ -172,5 +175,110 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SlotName"), SlotName.ToString())); //< this doesn't need to be anonymized since it's something *we* have defined
 	}
 	END_RECORD_EVENT();
+
+	void RecordOnToolStartEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FString& ToolNameString, const FString& ActivePaletteNameString)
+	{
+		NO_ANALYTICS_CIRCUIT_BREAK();
+
+		if (ToolNameString.Contains(TEXT("Conform")))
+		{
+			// we ignore this here because we pick the required details up in the RecordConform...events defined below
+			return;
+		}
+
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+		SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);
+
+		if (ActivePaletteNameString.Contains(TEXT("Head")))
+		{
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Face")));
+		}
+		else if (ActivePaletteNameString.Contains(TEXT("Body")))
+		{
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Body")));
+		}
+
+		FString EventNameStr;
+		static const TArray<FString, TInlineAllocator<5>> ToolNames =
+		{
+			TEXT("Conform"),
+			TEXT("Move"),
+			TEXT("Model"),
+			TEXT("Blend"),
+			TEXT("Sculpt"),
+		};		
+		EventNameStr = TEXT("ToolActivate.") + ToolNameString;
+		FinishRecordEvent(EventNameStr, EventAttributes);
+	}
+
+	namespace
+	{
+		enum class EConformSource
+		{
+			DNA,
+			Template,
+			Identity
+		};
+
+		enum class EConformType
+		{
+			Face,
+			Body
+		};
+
+		void RecordConformEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, EConformType ConformType, EConformSource ConformSource)
+		{
+			EVENT_BEGIN_BODY(ToolActivate.Conform);
+			switch (ConformType)
+			{
+			case EConformType::Face:
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Face")));
+				break;
+			case EConformType::Body:
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Body")));
+				break;
+			default:;
+			}
+			switch (ConformSource)
+			{
+			case EConformSource::DNA:
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), TEXT("DNA")));
+				break;
+			case EConformSource::Identity:
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), TEXT("Identity")));
+				break;
+			case EConformSource::Template:
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), TEXT("Template")));
+				break;
+			default:;
+			}			
+			EVENT_END_BODY();
+		}
+	}
+	void RecordConformFaceFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformType::Face, EConformSource::DNA);
+	}
+
+	void RecordConformFaceFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformType::Face, EConformSource::Template);
+	}
+
+	void RecordConformFaceFromIdentityEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformType::Face, EConformSource::Identity);
+	}
+
+	void RecordConformBodyFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformType::Body, EConformSource::DNA);
+	}
+
+	void RecordConformBodyFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformType::Body, EConformSource::Template);
+	}
 }
 

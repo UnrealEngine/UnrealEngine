@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanCharacterAnalytics.h"
 #include "Logging/MessageLog.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "InteractiveToolManager.h"
@@ -183,6 +184,8 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 		check(Character);
 
+		UE::MetaHuman::Analytics::RecordConformBodyFromDnaEvent(Character);
+
 		EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromBodyDna(Character, DNAReader.ToSharedRef(), ImportOptions);
 
 		if (ErrorCode == EImportErrorCode::Success)
@@ -260,6 +263,8 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Import()
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	ImportTemplateTask.EnterProgressFrame(0.5f);
 	TNotNull<UObject*> ImportedMetaHumanTemplate = Mesh.LoadSynchronous();
+
+	UE::MetaHuman::Analytics::RecordConformBodyFromTemplateEvent(Character);
 
 	ImportTemplateTask.EnterProgressFrame(1.5f);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();

@@ -11,6 +11,7 @@
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
+#include "MetaHumanCharacterAnalytics.h"
 
 #include "TG_Material.h"
 #include "TG_Graph.h"

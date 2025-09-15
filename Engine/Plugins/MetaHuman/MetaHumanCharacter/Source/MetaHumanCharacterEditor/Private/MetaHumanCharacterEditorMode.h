@@ -29,7 +29,9 @@ public:
 
 	/** Set the Character which we are editing */
 	void SetCharacter(TNotNull<UMetaHumanCharacter*> InCharacter);
-
+	/** Get the Character which we are editing */
+	TObjectPtr<UMetaHumanCharacter> GetCharacter() const;
+	
 	/**
 	 * @brief Restarts the current active tool.
 	 * 
@@ -45,7 +47,7 @@ protected:
 	virtual void OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
 	virtual void OnToolEnded(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
 	//~End UEdMode Interface
-
+	
 private:
 	/** Register the tools used by this mode (see ToolTarget.h for more info on tools) */
 	void RegisterModeTools();

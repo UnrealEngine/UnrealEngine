@@ -81,6 +81,11 @@ void UMetaHumanCharacterEditorMode::SetCharacter(TNotNull<UMetaHumanCharacter*> 
 	OnRiggingStateChanged();
 }
 
+TObjectPtr<UMetaHumanCharacter> UMetaHumanCharacterEditorMode::GetCharacter() const
+{
+	return Character;
+}
+
 void UMetaHumanCharacterEditorMode::RestartCurrentlyActiveTool()
 {
 	if (UInteractiveToolManager* ToolManager = GetToolManager())
