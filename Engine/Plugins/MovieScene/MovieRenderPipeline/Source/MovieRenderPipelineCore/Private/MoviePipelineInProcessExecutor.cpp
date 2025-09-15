@@ -191,6 +191,14 @@ void UMoviePipelineInProcessExecutor::OnTick()
 
 	FText WindowTitle = GetWindowTitle();
 	UKismetSystemLibrary::SetWindowTitle(WindowTitle);
+
+	if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
+	{
+		if (TSharedPtr<SWindow> GameViewportWindow = GameEngine->GameViewportWindow.Pin())
+		{
+			GameViewportWindow->SetAcceptsInput(false);
+		}
+	}
 }
 
 void UMoviePipelineInProcessExecutor::OnApplicationQuit()
@@ -306,6 +314,14 @@ void UMoviePipelineInProcessExecutor::RestoreState()
 		{
 			UKismetSystemLibrary::SetWindowTitle(SavedState.WindowTitle.GetValue());
 			SavedState.WindowTitle.Reset();
+		}
+	}
+	
+	if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
+	{
+		if (TSharedPtr<SWindow> GameViewportWindow = GameEngine->GameViewportWindow.Pin())
+		{
+			GameViewportWindow->SetAcceptsInput(true);
 		}
 	}
 }
