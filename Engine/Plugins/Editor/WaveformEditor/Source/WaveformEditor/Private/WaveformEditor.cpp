@@ -319,6 +319,8 @@ TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTra
 
 		TrimFadeTransformation->FadeFunctions.FadeIn->Duration = 0.f;
 		TrimFadeTransformation->FadeFunctions.FadeOut->Duration = 0.f;
+
+		TransformationChainConfig = SoundWave->UpdateTransformations();
 	}
 
 	return TrimFadeTransformation;
