@@ -3475,6 +3475,7 @@ FCsvProfiler::FCsvProfiler()
 	CommandlineStr.ReplaceInline(TEXT("\r"), TEXT(""));
 	FString BuildVersionString = FApp::GetBuildVersion();
 	FString EngineVersionString = FEngineVersion::Current().ToString();
+	FString EngineReleaseVersionString = FEngineVersion::Current().ToString(EVersionComponent::Patch);
 
 	FString OSMajor, OSMinor;
 	FPlatformMisc::GetOSVersions(OSMajor, OSMinor);
@@ -3488,6 +3489,7 @@ FCsvProfiler::FCsvProfiler()
 	SetMetadataInternal(TEXT("Config"), *BuildConfigurationStr);
 	SetMetadataInternal(TEXT("BuildVersion"), *BuildVersionString);
 	SetMetadataInternal(TEXT("EngineVersion"), *EngineVersionString);
+	SetMetadataInternal(TEXT("EngineReleaseVersion"), *EngineReleaseVersionString);
 	SetMetadataInternal(TEXT("OS"), *OSString);
 	SetMetadataInternal(TEXT("CPU"), *FPlatformMisc::GetDeviceMakeAndModel());
 	SetMetadataInternal(TEXT("PGOEnabled"), FPlatformMisc::IsPGOEnabled() ? TEXT("1") : TEXT("0"));
