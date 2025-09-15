@@ -628,7 +628,10 @@ public:
 		{
 			for (FLandscapeSectionInfo* SectionInfo : System.Value->SectionInfos)
 			{
-				SectionInfo->RayTracingNotifyViewDeleted(ViewKey);
+				if (SectionInfo)
+				{
+					SectionInfo->RayTracingNotifyViewDeleted(ViewKey);
+				}
 			}
 		}
 	}
