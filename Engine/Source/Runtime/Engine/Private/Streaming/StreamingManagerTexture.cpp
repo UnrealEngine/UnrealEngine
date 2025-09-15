@@ -1952,7 +1952,7 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 		STAT(GatheredStats.CallbacksCycles = 0);
 #if STATS
 		UpdateStats();
-#elif UE_BUILD_TEST
+#elif UE_WITH_RENDER_ASSET_STREAMING_CSV_STATS
 		UpdateCSVOnlyStats();
 #endif // STATS
 	}
@@ -2053,9 +2053,9 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 
 		STAT(GatheredStats.StreamRenderAssetsCycles += FPlatformTime::Cycles();)
 #if STATS
-			UpdateStats();
-#elif UE_BUILD_TEST
-			UpdateCSVOnlyStats();
+		UpdateStats();
+#elif UE_WITH_RENDER_ASSET_STREAMING_CSV_STATS
+		UpdateCSVOnlyStats();
 #endif // STATS
 	}
 

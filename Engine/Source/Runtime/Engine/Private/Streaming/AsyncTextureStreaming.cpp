@@ -1068,7 +1068,7 @@ void FRenderAssetStreamingMipCalcTask::DoWork()
 
 #if STATS
 	UpdateStats_Async();
-#elif UE_BUILD_TEST
+#elif UE_WITH_RENDER_ASSET_STREAMING_CSV_STATS
 	UpdateCSVOnlyStats_Async();
 #endif // STATS
 }
@@ -1137,7 +1137,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 	Stats.RequiredVirtualTexturePool = 0;
 	Stats.UsedVirtualTexturePool = 0;
 
-	for (FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
+	for (const FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
 		if (IsAborted()) break;
 		if (!StreamingRenderAsset.RenderAsset) continue;

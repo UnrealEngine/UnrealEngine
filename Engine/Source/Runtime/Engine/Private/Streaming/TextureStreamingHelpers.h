@@ -141,6 +141,10 @@ typedef TArray<const UStreamableRenderAsset*, TInlineAllocator<12> > FRemovedRen
 #define MAX_MIPDELTA			5.0f
 #define MAX_LASTRENDERTIME		90.0f
 
+#ifndef UE_WITH_RENDER_ASSET_STREAMING_CSV_STATS
+#define UE_WITH_RENDER_ASSET_STREAMING_CSV_STATS UE_BUILD_TEST
+#endif
+
 class UPrimitiveComponent;
 class FDynamicRenderAssetInstanceManager;
 template<typename T>
