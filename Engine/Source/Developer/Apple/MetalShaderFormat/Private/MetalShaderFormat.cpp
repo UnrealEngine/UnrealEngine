@@ -632,9 +632,12 @@ void FMetalCompilerToolchain::CreateAndInit()
 
 void FMetalCompilerToolchain::Destroy()
 {
-	Singleton->Teardown();
-	delete Singleton;
-	Singleton = nullptr;
+	if (Singleton != nullptr)
+	{
+		Singleton->Teardown();
+		delete Singleton;
+		Singleton = nullptr;
+	}
 }
 
 EShaderPlatform FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(FName ShaderFormat)
