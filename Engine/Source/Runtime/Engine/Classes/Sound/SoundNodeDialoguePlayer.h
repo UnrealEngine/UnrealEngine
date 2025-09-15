@@ -8,6 +8,7 @@
 #include "SoundNodeDialoguePlayer.generated.h"
 
 class FAudioDevice;
+class UDialogueSoundWaveProxy;
 class UDialogueWave;
 struct FActiveSound;
 struct FSoundParseParameters;
@@ -32,6 +33,9 @@ public:
 
 	ENGINE_API UDialogueWave* GetDialogueWave() const;
 	ENGINE_API void SetDialogueWave(UDialogueWave* Value);
+
+	// Subtitles need to be able to grab the UDialogueSoundWaveProxy to for localized text and duration.
+	ENGINE_API const UDialogueSoundWaveProxy* GetContextualDialogueSoundWaveProxy() const;
 
 	//~ Begin USoundNode Interface
 	virtual int32 GetMaxChildNodes() const override;
