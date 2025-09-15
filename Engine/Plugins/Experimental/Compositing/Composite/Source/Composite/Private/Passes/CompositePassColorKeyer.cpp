@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Passes/CompositePassDeltaKeyer.h"
+#include "Passes/CompositePassColorKeyer.h"
 
 #include "Engine/Texture.h"
 #include "Passes/CompositeCorePassProxy.h"
@@ -12,7 +12,7 @@
 #endif
 
 DECLARE_GPU_STAT_NAMED(FCompositeDenoise, TEXT("Composite.Denoise"));
-DECLARE_GPU_STAT_NAMED(FCompositeDeltaKeyer, TEXT("Composite.DeltaKeyer"));
+DECLARE_GPU_STAT_NAMED(FCompositeColorKeyer, TEXT("Composite.ColorKeyer"));
 
 class FCompositePassDenoiseShader : public FGlobalShader
 {
@@ -35,10 +35,10 @@ class FCompositePassDenoiseShader : public FGlobalShader
 	static const uint32 ThreadGroupSize = 16;
 };
 
-class FCompositePassDeltaKeyerShader : public FGlobalShader
+class FCompositePassColorKeyerShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositePassDeltaKeyerShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositePassDeltaKeyerShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositePassColorKeyerShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassColorKeyerShader, FGlobalShader);
 
 	class FUseCleanPlate : SHADER_PERMUTATION_BOOL("USE_CLEAN_PLATE");
 	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate>;
@@ -72,16 +72,16 @@ class FCompositePassDeltaKeyerShader : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FCompositePassDenoiseShader, "/Plugin/Composite/Private/CompositeDenoise.usf", "MainCS", SF_Compute);
-IMPLEMENT_GLOBAL_SHADER(FCompositePassDeltaKeyerShader, "/Plugin/Composite/Private/CompositeDeltaKeyer.usf", "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassColorKeyerShader, "/Plugin/Composite/Private/CompositeColorKeyer.usf", "MainCS", SF_Compute);
 
 namespace UE
 {
 	namespace CompositeCore
 	{
-		class FCompositePassDeltaKeyerProxy : public FCompositeCorePassProxy
+		class FCompositePassColorKeyerProxy : public FCompositeCorePassProxy
 		{
 		public:
-			IMPLEMENT_COMPOSITE_PASS(FCompositePassDeltaKeyerProxy);
+			IMPLEMENT_COMPOSITE_PASS(FCompositePassColorKeyerProxy);
 
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
@@ -116,8 +116,8 @@ namespace UE
 
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDeltaKeyer, "Composite.DeltaKeyer");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDeltaKeyer);
+				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorKeyer, "Composite.ColorKeyer");
+				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeColorKeyer);
 
 				check(ValidateInputs(Inputs));
 
@@ -133,7 +133,7 @@ namespace UE
 				// If the override output is provided, it means that this is the last pass in post processing.
 				if (!Output.IsValid())
 				{
-					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("DeltaKeyerCompositePass"));
+					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("ColorKeyerCompositePass"));
 				}
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
@@ -142,7 +142,7 @@ namespace UE
 				const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input));
 				const FScreenPassTextureViewportParameters OutputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 
-				FCompositePassDeltaKeyerShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDeltaKeyerShader::FParameters>();
+				FCompositePassColorKeyerShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassColorKeyerShader::FParameters>();
 				PassParameters->InputTexture = Input.Texture;
 				PassParameters->InputSampler = bSameSize ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI();
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
@@ -169,28 +169,28 @@ namespace UE
 					}
 				}
 
-				FCompositePassDeltaKeyerShader::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FCompositePassDeltaKeyerShader::FUseCleanPlate>(bUseCleanPlate);
+				FCompositePassColorKeyerShader::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(bUseCleanPlate);
 
 				const FIntPoint OutputSize = Output.ViewRect.Size();
-				TShaderMapRef<FCompositePassDeltaKeyerShader> ComputeShader(GlobalShaderMap, PermutationVector);
+				TShaderMapRef<FCompositePassColorKeyerShader> ComputeShader(GlobalShaderMap, PermutationVector);
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.DeltaKeyer (%dx%d)", OutputSize.X, OutputSize.Y),
+					RDG_EVENT_NAME("Composite.ColorKeyer (%dx%d)", OutputSize.X, OutputSize.Y),
 					ERDGPassFlags::Compute,
 					ComputeShader,
 					PassParameters,
-					FComputeShaderUtils::GetGroupCount(OutputSize, FCompositePassDeltaKeyerShader::ThreadGroupSize)
+					FComputeShaderUtils::GetGroupCount(OutputSize, FCompositePassColorKeyerShader::ThreadGroupSize)
 				);
 
 				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 			}
 
-			ECompositeDeltaKeyerScreenType ScreenType;
+			ECompositeColorKeyerScreenType ScreenType;
 			FLinearColor KeyColor;
 			FVector4f Params0;
 			FVector4f Params1;
-			ECompositeDeltaKeyerVisualization Visualization;
+			ECompositeColorKeyerVisualization Visualization;
 			bool bPreserveVignetteAfterKey;
 			ECompositeDenoiseMethod DenoiseMethod;
 			bool bInvertAlpha;
@@ -199,9 +199,9 @@ namespace UE
 	}
 }
 
-UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& ObjectInitializer)
+UCompositePassColorKeyer::UCompositePassColorKeyer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, ScreenType(ECompositeDeltaKeyerScreenType::Green)
+	, ScreenType(ECompositeColorKeyerScreenType::Green)
 	, KeyColor(FLinearColor::Green)
 	, CleanPlate(nullptr)
 	, RedWeight(0.5f)
@@ -212,18 +212,18 @@ UCompositePassDeltaKeyer::UCompositePassDeltaKeyer(const FObjectInitializer& Obj
 	, DevignetteStrength(0.0f)
 	, bPreserveVignetteAfterKey(true)
 	, DenoiseMethod(ECompositeDenoiseMethod::None)
-	, Visualization(ECompositeDeltaKeyerVisualization::Key)
+	, Visualization(ECompositeColorKeyerVisualization::Key)
 	, bInvertAlpha(false)
 { 
 }
 
-UCompositePassDeltaKeyer::~UCompositePassDeltaKeyer() = default;
+UCompositePassColorKeyer::~UCompositePassColorKeyer() = default;
 
-bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 
-	FCompositePassDeltaKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassDeltaKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+	FCompositePassColorKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassColorKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->KeyColor = KeyColor;
 	Proxy->Params0 = FVector4f(RedWeight, GreenWeight, BlueWeight, DespillStrength);
 	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, DevignetteStrength, 0.0f);
@@ -239,7 +239,7 @@ bool UCompositePassDeltaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 }
 
 #if WITH_EDITOR
-void UCompositePassDeltaKeyer::PreEditChange(FProperty* PropertyThatWillChange)
+void UCompositePassColorKeyer::PreEditChange(FProperty* PropertyThatWillChange)
 {
 	Super::PreEditChange(PropertyThatWillChange);
 
@@ -273,7 +273,7 @@ void UCompositePassDeltaKeyer::PreEditChange(FProperty* PropertyThatWillChange)
 	}
 }
 
-void UCompositePassDeltaKeyer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UCompositePassColorKeyer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
