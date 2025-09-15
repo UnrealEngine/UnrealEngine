@@ -90,7 +90,61 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 	return true;
 }
 
-void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& InPreflightListPtr, const TMap<FString, FPreflightData>& InUnlinkedPreflights)
+const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
+{
+	const FString FailedPreflightProp = TEXT("$(FailedPreflightUrls)");
+
+	if(Definition->PopupMessageWhenFailed.Contains(FailedPreflightProp))
+	{
+		TSharedPtr<FPreflightService> PreflightService = ServiceProvider.Pin()->GetService<FPreflightService>();
+		const TArray<FString>& PreflightValues = PreflightTag->GetValues();
+
+		TStringBuilder<1024> PreflightURLs;
+
+		for (FString PreflightId : PreflightValues)
+		{
+			if (PreflightId.Contains(TEXT("/")))
+			{
+				int32 SlashIdx;
+				PreflightId.FindLastChar(TCHAR('/'), SlashIdx);
+				PreflightId = PreflightId.RightChop(SlashIdx + 1);
+			}
+			PreflightId.TrimStartAndEndInline();
+
+			FRegexPattern Pattern = FRegexPattern(TEXT("(?:[0-9]|[a-f]){24}"), ERegexPatternFlags::CaseInsensitive);
+			FRegexMatcher regex = FRegexMatcher(Pattern, PreflightId);
+			if (regex.FindNext())
+			{
+				// Look into the linked preflights and if we don't find it check the unlinked preflights
+				const FPreflightData* FoundData = PreflightService->GetPreflightData()->PreflightList.FindByPredicate([&PreflightId](const FPreflightData& InData) { return InData.ID == PreflightId; });
+				if (FoundData == nullptr)
+				{
+					FoundData = PreflightService->GetUnlinkedPreflights().Find(PreflightId);
+				}
+
+				if(FoundData != nullptr && (FoundData->CachedResults.State != EPreflightState::Completed || FoundData->CachedResults.Outcome != EPreflightOutcome::Success))
+				{
+					if(PreflightURLs.Len() != 0)
+					{
+						PreflightURLs << TEXT(" - ");
+					}
+					PreflightURLs << GetURLTextblock(FoundData->ID);
+				}
+			}
+		}
+
+		return Definition->PopupMessageWhenFailed.Replace(*FailedPreflightProp, PreflightURLs.ToString());
+	}
+
+	return Definition->PopupMessageWhenFailed;
+}
+
+	const FString FPreflightValidator::GetURLTextblock(const FString& InPFId) const
+	{
+		return FString::Printf(TEXT("<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s</>"), *SubmitToolParameters.HordeParameters.HordeServerAddress, *InPFId, *InPFId);
+	}
+
+	void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& InPreflightListPtr, const TMap<FString, FPreflightData>& InUnlinkedPreflights)
 {
 	if (!InPreflightListPtr.IsValid())
 	{

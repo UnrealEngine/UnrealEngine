@@ -7,6 +7,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Version/AppVersion.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Containers/Ticker.h"
 #include "Configuration/Configuration.h"
 #include "SourceControlOperations.h"
@@ -366,30 +369,7 @@ void FModelInterface::EvaluateDisabledValidatorsTag()
 	FString DescriptionCopy = ChangelistService->GetCLDescription();
 	const FString DisabledTag = TEXT("#DisabledValidations ");
 
-	int32 Loc = DescriptionCopy.Find(DisabledTag);
-	if (Loc != INDEX_NONE)
-	{
-		size_t EndPos = Loc + DisabledTag.Len();
-		while (EndPos < DescriptionCopy.Len())
-		{
-			if (DescriptionCopy[EndPos] == TCHAR('\n'))
-			{
-				++EndPos;
-				break;
-			}
-			++EndPos;
-		}
-
-		if (Loc != 0 && DescriptionCopy[Loc - 1] == '\n' && (EndPos - DescriptionCopy.Len()) < 2)
-		{
-			Loc--;
-		}
-
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Removed Disabled Validations tag %s"), *DescriptionCopy.Mid(Loc, EndPos - Loc));
-		DescriptionCopy.RemoveAt(Loc, EndPos - Loc);
-		bUpdateDescription = true;
-	}
-
+	bUpdateDescription = RemoveTagFromDescription(DisabledTag, DescriptionCopy);
 
 	TStringBuilder<256> DisabledValidatorsString;
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
@@ -411,9 +391,57 @@ void FModelInterface::EvaluateDisabledValidatorsTag()
 		const FString FinalString = DisabledValidatorsString.ToString();
 		UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Disabled validators tag %s"), *FinalString);
 		DescriptionCopy.Append(TEXT("\n") + FinalString);
+		bUpdateDescription = true;
 	}
 
-	if (Loc != INDEX_NONE || DisabledValidatorsString.Len() != 0)
+
+	if (bUpdateDescription)
+	{
+		ChangelistService->SetCLDescription(DescriptionCopy, true);
+		TagService->ParseCLDescription();
+	}
+}
+
+
+void FModelInterface::EvaluateFailedValidatorsTag()
+{
+	bool bUpdateDescription = false;
+
+	FString DescriptionCopy = ChangelistService->GetCLDescription();
+	const FString FailedTag = TEXT("#FailedValidations ");
+
+	bUpdateDescription = RemoveTagFromDescription(FailedTag, DescriptionCopy);
+
+	TStringBuilder<256> FailedValidatorsString;
+	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+	{
+		TSharedPtr<const FValidatorBase> ValidatorPtr = Validator.Pin();
+
+		if (ValidatorPtr != nullptr &&
+		ValidatorPtr->Definition->bRegisterFailureInCLDescription &&
+		!ValidatorPtr->GetHasPassed() &&
+		!ValidatorPtr->Definition->bIsDisabled)
+		{
+			if (FailedValidatorsString.Len() != 0)
+			{
+				FailedValidatorsString << TEXT(", ");
+			}
+
+			FailedValidatorsString << Validator.Pin()->GetValidatorNameId();
+		}
+	}
+
+	if (FailedValidatorsString.Len() != 0)
+	{
+		FailedValidatorsString.InsertAt(0, FailedTag);
+		const FString FinalString = FailedValidatorsString.ToString();
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Failed validators tag %s"), *FinalString);
+		DescriptionCopy.Append(TEXT("\n") + FinalString);
+		bUpdateDescription = true;
+	}
+
+
+	if (bUpdateDescription)
 	{
 		ChangelistService->SetCLDescription(DescriptionCopy, true);
 		TagService->ParseCLDescription();
@@ -442,28 +470,10 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 	}
 	else if (HasSubmitToolTag())
 	{
-		FString VersionlessTag = TEXT("#submittool ");
-		int32 Loc = DescriptionCopy.Find(VersionlessTag);
-		if (Loc >= 0)
+		const FString VersionlessTag = TEXT("#submittool ");
+
+		if (RemoveTagFromDescription(VersionlessTag, DescriptionCopy))
 		{
-			size_t EndPos = Loc + VersionlessTag.Len();
-			while (EndPos < DescriptionCopy.Len())
-			{
-				if (DescriptionCopy[EndPos] == TCHAR('\n'))
-				{
-					++EndPos;
-					break;
-				}
-				++EndPos;
-			}
-
-			if (Loc != 0 && DescriptionCopy[Loc - 1] == '\n' && (EndPos - DescriptionCopy.Len()) < 2)
-			{
-				Loc--;
-			}
-
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Removed Submit Tool tag"));
-			DescriptionCopy.RemoveAt(Loc, EndPos - Loc);
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
 			TagService->ParseCLDescription();
 		}
@@ -556,6 +566,85 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			PrepareSubmitCallBack.Broadcast();
 		}
 
+
+		TStringBuilder<1024> SubmitOverFailedValidatorsMessages;
+
+		for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
+		{
+			TSharedPtr<const FValidatorBase> ValidatorPtr = Validator.Pin();
+
+			if (ValidatorPtr != nullptr)
+			{
+				// If it was an active validator that failed, and has a popup message set up, build the message
+				if (!ValidatorPtr->Definition->PopupMessageWhenFailed.IsEmpty() &&
+					!ValidatorPtr->Definition->bIsDisabled &&
+					!ValidatorPtr->GetHasPassed())
+				{
+					if (SubmitOverFailedValidatorsMessages.Len() != 0)
+					{
+						SubmitOverFailedValidatorsMessages << TEXT("\n");
+					}
+
+					SubmitOverFailedValidatorsMessages << TEXT("- <RichTextBlock.Red>") << ValidatorPtr->GetValidatorName() << TEXT("</> - ") << ValidatorPtr->GetPopupMessageWhenFailedText() << TEXT("\n");
+				}
+			}
+		}
+
+		if (SubmitOverFailedValidatorsMessages.Len() > 0)
+		{
+			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("You have failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
+
+			TArray<FString> Buttons{TEXT("Continue with submission"), TEXT("Cancel")};
+
+			bool bConfirmedSubmission = false;
+
+			TSharedPtr<SHorizontalBox> ConfirmSubmission = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([&bConfirmedSubmission]() { return bConfirmedSubmission ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([&bConfirmedSubmission](ECheckBoxState InNewState)
+						{
+							bConfirmedSubmission = InNewState == ECheckBoxState::Checked;
+						})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+					.IsFocusable(false)
+					.OnClicked_Lambda([&bConfirmedSubmission]() { bConfirmedSubmission = !bConfirmedSubmission; return FReply::Handled(); })
+					[
+						SNew(STextBlock)
+							.Justification(ETextJustify::Left)
+							.MinDesiredWidth(60)
+							.Text(FText::FromString(TEXT("I confirm I want to submit with these failed validations")))
+					]
+			];
+
+			auto BtnEnabledFunc = [&bConfirmedSubmission](size_t InBtnIdx) 
+			{ 
+				if (InBtnIdx == static_cast<size_t>(EDialogFactoryResult::Confirm))
+				{
+					return bConfirmedSubmission;
+				}
+
+				return true;
+			};
+
+			EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
+
+			if (DialogResult != EDialogFactoryResult::Confirm)
+			{
+				return;
+			}
+		}
+
+		EvaluateFailedValidatorsTag();
 		EvaluateDisabledValidatorsTag();
 		UpdateSubmitToolTag(true);
 
@@ -1130,5 +1219,35 @@ void FModelInterface::OnSwarmCreateCompleted(bool InResult, const FString& InErr
 void FModelInterface::ToggleValidator(const FName& ValidatorId)
 {
 	ValidationService->ToggleEnabled(ValidatorId);
-	EvaluateDisabledValidatorsTag();	
+	EvaluateDisabledValidatorsTag();
 }
+
+bool FModelInterface::RemoveTagFromDescription(const FString& InTag, FString& InOutCLDescription) const
+{
+	int32 Loc = InOutCLDescription.Find(InTag);
+	if (Loc != INDEX_NONE)
+	{
+		size_t EndPos = Loc + InTag.Len();
+		while (EndPos < InOutCLDescription.Len())
+		{
+			if (InOutCLDescription[EndPos] == TCHAR('\n'))
+			{
+				++EndPos;
+				break;
+			}
+			++EndPos;
+		}
+
+		if (Loc != 0 && InOutCLDescription[Loc - 1] == '\n' && (EndPos - InOutCLDescription.Len()) < 2)
+		{
+			Loc--;
+		}
+
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Removed tag %s"), *InOutCLDescription.Mid(Loc, EndPos - Loc));
+		InOutCLDescription.RemoveAt(Loc, EndPos - Loc);
+		return true;
+	}
+
+	return false;
+}
+

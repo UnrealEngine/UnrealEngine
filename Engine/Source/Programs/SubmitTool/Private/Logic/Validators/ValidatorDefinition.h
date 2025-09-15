@@ -235,6 +235,19 @@ struct FValidatorDefinition
 
 	UPROPERTY()
 	bool bBlocksPreflightStart = true;
+
+	///
+	/// Only usable when optional - If this property is specified and the validator has failed, submit tool will show a 
+	/// pop up with all the failed validator messages that the user has to confirm through.
+	/// 
+	UPROPERTY()
+	FString PopupMessageWhenFailed = FString();
+
+	///
+	///	When enabled this validator failures will be registered in the #FailedValidations tag
+	/// 
+	UPROPERTY()
+	bool bRegisterFailureInCLDescription = false;
 };
 
 USTRUCT()
@@ -339,7 +352,6 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	FString RegexWarningParsing = TEXT("^(?!.*(?:Display: |Log: )).*( warning |warning:).*$");
 
 	TSharedPtr<FRegexPattern> BuiltRegexWarning;
-
 };
 
 

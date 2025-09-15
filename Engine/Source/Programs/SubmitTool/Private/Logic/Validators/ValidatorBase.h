@@ -166,7 +166,10 @@ public:
 	virtual void InvalidateLocalFileModifications();
 	virtual bool EvaluateTagSkip();
 	virtual bool IsRelevantToCL() const;
-
+	virtual const FString GetPopupMessageWhenFailedText() const
+	{
+		return Definition->PopupMessageWhenFailed;
+	}
 
 	const FString GetStatusText() const;
 	const EValidationStates GetValidatorState() const
