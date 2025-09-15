@@ -17,6 +17,7 @@ public:
 	void CaptureManagerMenuSelected();
 
 private:
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	class FCaptureManager* CaptureManager = nullptr;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

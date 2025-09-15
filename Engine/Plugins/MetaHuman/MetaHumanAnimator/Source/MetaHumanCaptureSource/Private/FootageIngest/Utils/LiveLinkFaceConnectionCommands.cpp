@@ -2,6 +2,7 @@
 
 #include "Commands/LiveLinkFaceConnectionCommands.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FString FStartCaptureCommandArgs::CommandName = TEXT("StartCapture");
 
 FStartCaptureCommandArgs::FStartCaptureCommandArgs(FString InSlateName,
@@ -25,3 +26,5 @@ FStopCaptureCommandArgs::FStopCaptureCommandArgs(bool bInShouldFetchTake)
 	, bShouldFetchTake(bInShouldFetchTake)
 {
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

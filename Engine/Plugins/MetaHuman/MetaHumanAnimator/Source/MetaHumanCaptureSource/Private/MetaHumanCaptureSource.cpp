@@ -4,6 +4,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCaptureSource)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FMetaHumanCaptureVoidResult::SetResult(TResult<void, FMetaHumanCaptureError> InResult)
 {
 	bIsValid = InResult.IsValid();
@@ -15,6 +16,7 @@ void FMetaHumanCaptureVoidResult::SetResult(TResult<void, FMetaHumanCaptureError
 		Message = Error.GetMessage();
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 void UMetaHumanCaptureSource::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -29,8 +31,11 @@ void UMetaHumanCaptureSource::PostLoad()
 {
 	Super::PostLoad();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!DeviceAddress_DEPRECATED.IsEmpty())
 	{
 		DeviceIpAddress.IpAddress = DeviceAddress_DEPRECATED;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+

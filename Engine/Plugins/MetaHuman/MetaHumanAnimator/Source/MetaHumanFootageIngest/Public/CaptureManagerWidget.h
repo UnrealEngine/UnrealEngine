@@ -16,8 +16,9 @@ template <typename NumericType> class SNumericEntryBox;
 
 #define SHOW_MISC_WIDGETS
 
-UCLASS()
-class UCaptureManagerEditorContext : public UObject
+UCLASS(meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module"))
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
+	UCaptureManagerEditorContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -29,11 +30,14 @@ public:
 /**
  * A widget that allows management of capture sources, footage ingestion and controlling of capture devices
  */
-class SCaptureManagerWidget : public SCompoundWidget
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
+	SCaptureManagerWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SCaptureManagerWidget) {}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SLATE_ARGUMENT(TSharedPtr<FCaptureManagerCommands>, CaptureManagerCommands)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SLATE_END_ARGS()
 
 	SCaptureManagerWidget();
@@ -148,7 +152,9 @@ private:
 
 //AssetEditorToolkit API End
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TSharedPtr<FCaptureManagerCommands> Commands;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TUniquePtr<FAutoConsoleCommand> StartCapture;
 	TUniquePtr<FAutoConsoleCommand> StopCapture;

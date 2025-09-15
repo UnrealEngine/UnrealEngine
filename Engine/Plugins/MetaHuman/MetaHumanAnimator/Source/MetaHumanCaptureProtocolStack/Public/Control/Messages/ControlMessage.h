@@ -6,7 +6,8 @@
 
 #define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
 
-class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FControlMessage final
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureProtocolStack is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")
+	FControlMessage final
 {
 public:
 

@@ -22,7 +22,9 @@ public:
 	virtual ~FFootageIngest();
 
 	//~ IFootageIngestAPI interface
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void Startup(ETakeIngestMode InMode) override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsProcessing() const override;
 	virtual void CancelProcessing(const TArray<TakeId>& InIdList) override;
 	virtual bool IsCancelling() const override;
@@ -67,6 +69,8 @@ private:
 	void ProcessTakesFinished();
 
 protected:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	FString TargetIngestBaseDirectory;
 	FString TargetIngestBasePackagePath;
 	ETakeIngestMode Mode;
@@ -91,5 +95,7 @@ protected:
 	// The Take cache for the current execution of GetTakesAsync
 	mutable FCriticalSection CurrentIngestedTakeMutex;
 	TArray<FMetaHumanTake> CurrentIngestedTakes;
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
