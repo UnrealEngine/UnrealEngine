@@ -2351,6 +2351,7 @@ static void GetAssetRegistryTagFromProperty(const void* BaseMemoryLocation, cons
 			PropertyStr.Reserve(8192);
 			const uint8* PropertyAddr = Prop->ContainerPtrToValuePtr<uint8>(BaseMemoryLocation);
 			Prop->ExportTextItem_Direct(PropertyStr, PropertyAddr, PropertyAddr, nullptr, PPF_None);
+			PropertyStr.Shrink();
 		}
 
 		Context.AddTag(UObject::FAssetRegistryTag(Prop->GetFName(), MoveTemp(PropertyStr), TagType));
