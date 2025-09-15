@@ -10,6 +10,7 @@
 class UBodySetup;
 class UInterchangeBaseNodeContainer;
 class UInterchangeSceneNode;
+class UInterchangeMeshFactoryNode;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeStaticMeshLodDataNode;
 class UMaterialInterface;
@@ -24,6 +25,7 @@ namespace UE::Interchange
 {
 	struct FMeshPayloadData;
 	struct FMeshPayload;
+	struct FNaniteAssemblyDescription;
 }
 
 namespace UE::Interchange::Private::MeshHelper
@@ -128,4 +130,35 @@ namespace UE::Interchange::Private::MeshHelper
 	INTERCHANGEIMPORT_API void RemapSkeletalMeshVertexColorToMeshDescription(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, FMeshDescription& MeshDescription);
 #endif
 
+#if WITH_EDITOR
+	/** Nanite assembly builder helper for static and skeletal meshes. */
+	class FInterchangeNaniteAssemblyBuilder
+	{
+	public:
+		~FInterchangeNaniteAssemblyBuilder();
+
+		/**
+		 * Create a builder for the given skeletal mesh. The given mesh factory node must hold the mesh part dependency information. 
+		 */
+		static FInterchangeNaniteAssemblyBuilder Create(USkeletalMesh* SkeletalMesh, const UInterchangeMeshFactoryNode* MeshFactoryNode, const UInterchangeBaseNodeContainer* NodeContainer);
+
+		/**
+		 * Create a builder for the given static mesh. The given mesh factory node must hold the mesh part dependency information. 
+		 */
+		static FInterchangeNaniteAssemblyBuilder Create(UStaticMesh* StaticMesh, const UInterchangeMeshFactoryNode* MeshFactoryNode, const UInterchangeBaseNodeContainer* NodeContainer);
+
+		/**
+		 * Add the given FNaniteAssemblyDescription data to the builder. This can be called more than
+		 * once in order to merge multiple descriptions into a single skeletal/static mesh assembly.
+		 */
+		INTERCHANGEIMPORT_API void AddDescription(const TOptional<UE::Interchange::FNaniteAssemblyDescription>& Description);
+
+		class ImplBase;
+
+	private:
+
+		TUniquePtr<ImplBase> Impl;
+		explicit FInterchangeNaniteAssemblyBuilder(TUniquePtr<ImplBase> Impl);
+	};
+#endif
 } //ns UE::Interchange::Private::MeshHelper

@@ -566,10 +566,6 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 			}
 		}
 
-		// Payload has been processed and moved to ImportAssetObjectData.LodMeshDescriptions.
-		// Remove it to make sure it's not reused.
-		PayloadsPerLodIndex.Remove(LodIndex); 
-
 		CurrentLodIndex++;
 	}
 
@@ -1098,8 +1094,56 @@ void UInterchangeStaticMeshFactory::SetupObject_GameThread(const FSetupObjectPar
 		UE::Interchange::FFactoryCommon::FUpdateImportAssetDataParameters UpdateImportAssetDataParameters(StaticMesh, ImportDataPtr, Arguments.SourceData, Arguments.NodeUniqueID, Arguments.NodeContainer, Arguments.OriginalPipelines, Arguments.Translator);
 		ImportDataPtr = UE::Interchange::FFactoryCommon::UpdateImportAssetData(UpdateImportAssetDataParameters);
 		StaticMesh->SetAssetImportData(ImportDataPtr);
+
+#if WITH_EDITOR
+		// Create nanite assembly from all LOD0 payloads 
+		if (const UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<const UInterchangeStaticMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(Arguments.NodeUniqueID)))
+		{
+			auto ForEachLOD0MeshPayload = [this](TFunctionRef<void(const UE::Interchange::FMeshPayloadData* MeshPayloadData)> IterationLambda)
+				{
+					constexpr int32 LOD0 = 0;
+					if (const FLodPayloads* LodPayloads = PayloadsPerLodIndex.Find(LOD0))
+					{
+						for (const TPair<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload>& KeyAndPayload : LodPayloads->MeshPayloadPerKey)
+						{
+							const TOptional<UE::Interchange::FMeshPayloadData>& MeshPayload = KeyAndPayload.Value.PayloadData;
+							if (const UE::Interchange::FMeshPayloadData* MeshPayloadData = MeshPayload.GetPtrOrNull())
+							{
+								IterationLambda(MeshPayloadData);
+							}
+						}
+					}
+				};
+
+			// Two passes here to avoid Nanite assembly builder construction for the common case of zero nanite assemblies.
+
+			int32 NumActiveNaniteAssemblyPayloads = 0;
+			ForEachLOD0MeshPayload([&NumActiveNaniteAssemblyPayloads](const UE::Interchange::FMeshPayloadData* const MeshPayloadData)
+				{
+					if (MeshPayloadData->NaniteAssemblyDescription.IsSet())
+					{
+						NumActiveNaniteAssemblyPayloads++;
+					}
+				});
+
+			if (NumActiveNaniteAssemblyPayloads > 0)
+			{
+				using namespace UE::Interchange::Private::MeshHelper;
+
+				FInterchangeNaniteAssemblyBuilder Builder = FInterchangeNaniteAssemblyBuilder::Create(StaticMesh, StaticMeshFactoryNode, Arguments.NodeContainer);
+
+				ForEachLOD0MeshPayload([&Builder](const UE::Interchange::FMeshPayloadData* const MeshPayloadData)
+					{
+						Builder.AddDescription(MeshPayloadData->NaniteAssemblyDescription);
+					});
+			}
+		}
+#endif //WITH_EDITOR
+
+		// Payloads have been processed, so remove
+		PayloadsPerLodIndex.Empty();
 	}
-#endif
+#endif // WITH_EDITORONLY_DATA
 }
 
 void UInterchangeStaticMeshFactory::BuildObject_GameThread(const FSetupObjectParams& Arguments, bool& OutPostEditchangeCalled)

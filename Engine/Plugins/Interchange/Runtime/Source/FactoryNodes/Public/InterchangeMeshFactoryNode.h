@@ -16,6 +16,7 @@ namespace UE::Interchange
 	{
 		static UE_API const FAttributeKey& GetLodDependenciesBaseKey();
 		static UE_API const FAttributeKey& GetSlotMaterialDependencyBaseKey();
+		static UE_API const FAttributeKey& GetAssemblyPartDependencyBaseKey();
 	};
 } // namespace Interchange
 
@@ -120,13 +121,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
 	UE_API bool SetSlotMaterialDependencyUid(const FString& SlotName, const FString& MaterialDependencyUid);
 
-	/** Remove the Material dependency associated with the specfied slot name of this object. */
+	/** Remove the Material dependency associated with the specified slot name of this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
 	UE_API bool RemoveSlotMaterialDependencyUid(const FString& SlotName);
 
 	/** Reset all the material dependencies. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
 	UE_API bool ResetSlotMaterialDependencies();
+	
+	/** Retrieve the number of Nanite assembly part dependencies for this object. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API int32 GetAssemblyPartDependenciesCount() const;
+
+	/** Retrieve the Nanite assembly part dependencies for this object. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API void GetAssemblyPartDependencies(TMap<FString, FString>& OutAssemblyPartDependencies) const;
+
+	/** Add a Nanite assembly part dependency to this object. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API bool SetAssemblyPartDependencyUid(const FString& MeshUid, const FString& AssemblyPartDependencyUid);
+
+	/** Remove a Nanite assembly part dependency associated with this object */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API bool RemoveAssemblyPartDependencyUid(const FString& MeshUid);
+
+	/** Reset all the Nanite assembly dependencies. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API bool ResetAssemblyDependencies();
 
 	/** Query whether a custom LOD group is set for the mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
@@ -263,6 +284,7 @@ private:
 
 	UE::Interchange::TArrayAttributeHelper<FString> LodDependencies;
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
+	UE::Interchange::TMapAttributeHelper<FString, FString> AssemblyPartDependencies;
 
 protected:
 	virtual void FillAssetClassFromAttribute() PURE_VIRTUAL("FillAssetClassFromAttribute");

@@ -85,6 +85,12 @@ namespace UE::Interchange
 		return SlotMaterialDependency_BaseKey;
 	}
 
+	const FAttributeKey& FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey()
+	{
+		static FAttributeKey SlotMaterialDependency_BaseKey(TEXT("__AssemblyPartDependency__"));
+		return SlotMaterialDependency_BaseKey;
+	}
+
 } // namespace UE::Interchange
 
 
@@ -92,6 +98,7 @@ UInterchangeMeshFactoryNode::UInterchangeMeshFactoryNode()
 {
 	LodDependencies.Initialize(Attributes, UE::Interchange::FMeshFactoryNodeStaticData::GetLodDependenciesBaseKey().ToString());
 	SlotMaterialDependencies.Initialize(Attributes.ToSharedRef(), UE::Interchange::FMeshFactoryNodeStaticData::GetSlotMaterialDependencyBaseKey().ToString());
+	AssemblyPartDependencies.Initialize(Attributes.ToSharedRef(), UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey().ToString());
 }
 
 #if WITH_EDITOR
@@ -144,6 +151,21 @@ FString UInterchangeMeshFactoryNode::GetKeyDisplayName(const UE::Interchange::FA
 		}
 		return KeyDisplayName;
 	}
+	else if (NodeAttributeKey == UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey())
+	{
+		KeyDisplayName = TEXT("Nanite Assembly Part Dependencies Count");
+	}
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey().ToString()))
+	{
+		KeyDisplayName = TEXT("Nanite Assembly Part Dependencies Index ");
+		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
+		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
+		if (IndexPosition < NodeAttributeKeyString.Len())
+		{
+			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
+		}
+		return KeyDisplayName;
+	}
 	return Super::GetKeyDisplayName(NodeAttributeKey);
 }
 
@@ -156,6 +178,10 @@ FString UInterchangeMeshFactoryNode::GetAttributeCategory(const UE::Interchange:
 	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetSlotMaterialDependencyBaseKey().ToString()))
 	{
 		return TEXT("Materials Dependencies");
+	}
+	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey().ToString()))
+	{
+		return TEXT("Nanite Assembly Part Dependencies");
 	}
 	else
 	{
@@ -299,6 +325,38 @@ bool UInterchangeMeshFactoryNode::ResetSlotMaterialDependencies()
 {
 	SlotMaterialDependencies.Empty();
 	SlotMaterialDependencies.RebuildCache();
+	return true;
+}
+
+int32 UInterchangeMeshFactoryNode::GetAssemblyPartDependenciesCount() const
+{
+	return AssemblyPartDependencies.GetCount();
+}
+
+void UInterchangeMeshFactoryNode::GetAssemblyPartDependencies(TMap<FString, FString>& OutAssemblyPartDependencies) const
+{
+	OutAssemblyPartDependencies = AssemblyPartDependencies.ToMap();
+}
+
+bool UInterchangeMeshFactoryNode::SetAssemblyPartDependencyUid(const FString& MeshUid, const FString& AssemblyPartDependencyUid)
+{
+	return AssemblyPartDependencies.SetKeyValue(MeshUid, AssemblyPartDependencyUid);
+}
+
+bool UInterchangeMeshFactoryNode::RemoveAssemblyPartDependencyUid(const FString& MeshUid)
+{
+	if (AssemblyPartDependencies.RemoveKey(MeshUid))
+	{
+		AssemblyPartDependencies.RebuildCache();
+		return true;
+	}
+	return false;
+}
+
+bool UInterchangeMeshFactoryNode::ResetAssemblyDependencies()
+{
+	AssemblyPartDependencies.Empty();
+	AssemblyPartDependencies.RebuildCache();
 	return true;
 }
 

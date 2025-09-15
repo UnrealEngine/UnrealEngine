@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 #include "BSPOps.h"
 #endif
+#include "Engine/NaniteAssemblyData.h"
 #include "Engine/Polys.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -18,7 +19,9 @@
 #include "Mesh/InterchangeMeshPayload.h"
 #include "MeshDescription.h"
 #include "MeshUVChannelInfo.h"
+#include "Misc/PackageName.h"
 #include "Model.h"
+#include "NaniteAssemblyDataBuilder.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -38,6 +41,8 @@
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
 #include "Nodes/InterchangeSourceNode.h"
+
+#include <type_traits>
 
 namespace UE::Interchange::Private::MeshHelper
 {
@@ -1626,4 +1631,474 @@ namespace UE::Interchange::Private::MeshHelper
 	}
 #endif
 
+#if WITH_EDITOR
+	/** Nanite assembly builder abstract base class (to hide underlying USkeletalMesh/UStaticMesh templated type) */
+
+	class FInterchangeNaniteAssemblyBuilder::ImplBase
+	{
+	public:
+
+		ImplBase() = default;
+		virtual ~ImplBase() = default;
+		UE_NONCOPYABLE(ImplBase);
+
+		virtual void AddDescription(const TOptional<UE::Interchange::FNaniteAssemblyDescription>& Description) = 0;
+	};
+
+	/** Nanite assembly builder implementation templated by either USkeletalMesh or UStaticMesh. The main responsibility of this class
+	  * is to translate instance data from one or more interchange FNaniteAssemblyDescription items, to node data on the underlying
+	  * FNaniteAssemblyDataBuilder (nanite assembly API refers to an instance as a 'node', and a prototype mesh as a 'part').
+	  * 
+	  * Note that in addition to the typical transform + prototype/part id per-instance data, skeletal mesh nanite assembly nodes also
+	  * require one or more FNaniteAssemblyBoneInfluence bindings (basically joint index and a weight). This data tells nanite where/how
+	  * to attach the root bone from the skeletal mesh part being instanced onto the main skeletal mesh skeleton.
+	  */
+
+	template<typename MeshType>
+	class FInternalNaniteAssemblyBuilder : public FInterchangeNaniteAssemblyBuilder::ImplBase
+	{
+		static_assert(
+			std::is_same_v<UStaticMesh, MeshType> || std::is_same_v<USkeletalMesh, MeshType>,
+			"MeshType must be either UStaticMesh or USkeletalMesh"
+		);
+
+		friend class FInterchangeNaniteAssemblyBuilder;
+
+		using FNaniteAssemblyDescription = UE::Interchange::FNaniteAssemblyDescription;
+
+		// List of USkeletalMesh/UStaticMesh objects per part/prototype index (most commonly just a single object)  
+		using FPartObjectList = TArray<TArray<MeshType*, TInlineAllocator<1>>>;
+
+		// The assembly builder instance used to create the assembly nodes and parts.
+		FNaniteAssemblyDataBuilder Builder;
+		
+		// The base USkeletalMesh/UStaticMesh object we're enabling nanite assembly on.
+		MeshType* Mesh = nullptr;
+
+		// The UInterchangeMeshFactoryNode for this mesh that holds the part dependency information.
+		const UInterchangeMeshFactoryNode* MeshFactoryNode = nullptr;
+
+		// The base node container
+		const UInterchangeBaseNodeContainer* NodeContainer = nullptr;
+
+		bool bCtorIsValid = false;
+
+		FInternalNaniteAssemblyBuilder(MeshType* InMesh
+			, const UInterchangeMeshFactoryNode* InMeshFactoryNode
+			, const UInterchangeBaseNodeContainer* InNodeContainer)
+		  : Mesh(InMesh)
+		  , MeshFactoryNode(InMeshFactoryNode)
+		  , NodeContainer(InNodeContainer)
+		  , bCtorIsValid(Mesh && MeshFactoryNode && NodeContainer)
+		{
+			if (!ensure(bCtorIsValid))
+			{
+				return;
+			}
+
+			// Add the initial base mesh materials to the builder
+			ForEachMeshMaterial(
+				Mesh,
+				[this](int32 LocalMaterialIndex, const TObjectPtr<UMaterialInterface>& Material)
+				{
+					Builder.AddMaterialSlot(Material);
+				}
+			);
+		}
+
+		static constexpr bool IsSkeletalMesh()
+		{
+			return std::is_same_v<USkeletalMesh, MeshType>;
+		}
+
+		static constexpr bool IsStaticMesh()
+		{
+			return std::is_same_v<UStaticMesh, MeshType>;
+		}
+
+		~FInternalNaniteAssemblyBuilder()
+		{
+			EnableNaniteAndFinalize();
+		}
+
+		/** Main entry point to add an interchange FNaniteAssemblyDescription to the builder */
+		void AddDescription(const TOptional<FNaniteAssemblyDescription>& InDescription) override
+		{
+			if (!bCtorIsValid || !InDescription.IsSet())
+			{
+				return;
+			}
+
+			const FNaniteAssemblyDescription& Description = InDescription.GetValue();
+
+			// Verify the description data is well-formed. This check will also ensure that iterating over the
+			// bone influence data (based on the description's supplied stride data) later on is safe. 
+			if (FString Reason; !Description.IsValid(&Reason))
+			{
+				UE_LOG(LogInterchangeImport, Warning 
+					,TEXT("Invalid description while building nanite assembly data for mesh '%s' - %s")
+					,*MeshFactoryNode->GetDisplayLabel()
+					,*Reason
+				);
+				return;
+			}
+
+			// Skeletal mesh assemblies must have binding data.
+			if (IsSkeletalMesh() && Description.BoneInfluences.IsEmpty())
+			{
+				UE_LOG(LogInterchangeImport, Warning
+					,TEXT("Invalid description while building nanite assembly data for mesh '%s' - Skeletal "
+						  "meshes must have at least one bone influence per instance.")
+					,*MeshFactoryNode->GetDisplayLabel()
+				);
+				return;
+			}
+
+			// Get valid UStaticMesh/USkeletal objects from the descriptions part list.
+			FPartObjectList PartObjects;
+			if (!GetPartObjects(Description, PartObjects))
+			{
+				return;
+			}
+
+			// Setup our binding data. Each instance can have a variable number of bindings as specified by the
+			// NumInfluencesPerInstance field on the description, and so the pointer must be advanced accordingly.
+			// Note that the call to Description.IsValid() above will have checked that the binding array is 
+			// appropriately sized. Note also that when adding static mesh nodes we must still supply an empty binding.
+
+			FNaniteAssemblyBoneInfluence* BoneInfluenceData = nullptr;
+			TArray<FNaniteAssemblyBoneInfluence> NaniteBoneInfluences;
+			NaniteBoneInfluences.Reserve(Description.BoneInfluences.Num());
+			if constexpr (IsSkeletalMesh())
+			{
+				for (const FNaniteAssemblyDescription::FBoneInfluence& Influence : Description.BoneInfluences)
+				{
+					NaniteBoneInfluences.Emplace(Influence.BoneIndex, Influence.BoneWeight);
+				}
+				BoneInfluenceData = NaniteBoneInfluences.GetData();
+			}
+
+			TArrayView<const FNaniteAssemblyBoneInfluence> Binding{};
+
+			// Loop over every instance and add a node for each part object.
+			const int32 NumInstances = Description.Transforms.Num();
+			int32 NumInstancesWithInvalidPartIndex = 0;
+			for (int32 Index = 0; Index < NumInstances; ++Index)
+			{
+				// Update the skeletal mesh binding view
+				if constexpr (IsSkeletalMesh())
+				{
+					const int32 NumInfluences = Description.NumInfluencesPerInstance[Index];
+					Binding = MakeArrayView(BoneInfluenceData, NumInfluences);
+					BoneInfluenceData += NumInfluences;
+				}
+
+				const int32 PartIndex = Description.PartIndices[Index];
+				if (PartObjects.IsValidIndex(PartIndex))
+				{
+					for (MeshType* PartObject : PartObjects[PartIndex])
+					{
+						AddNodeAndBindMaterials(PartObject, Description.Transforms[Index], Binding);
+					}
+				}
+				else
+				{
+					NumInstancesWithInvalidPartIndex++;
+				}
+			}
+
+			// Report invalid instance indices and return false if we failed to add any nodes at all.
+			if (NumInstancesWithInvalidPartIndex > 0)
+			{
+				UE_LOG(LogInterchangeImport, Warning
+					, TEXT("Nanite assembly description part index data for mesh '%s' contains one or more invalid indices.")
+					, *MeshFactoryNode->GetDisplayLabel()
+				);
+
+				if (NumInstancesWithInvalidPartIndex == NumInstances)
+				{
+					return;
+				}
+			}
+
+			return;
+		}
+
+		/** Enable nanite and finalize/apply the FNaniteAssemblyDataBuilder data to the mesh. If the finalize process 
+		  * fails for any reason, revert the nanite enabled flag to the original value.
+		  */
+		void EnableNaniteAndFinalize()
+		{
+			if (!bCtorIsValid)
+			{
+				return;
+			}
+
+			if (!Builder.GetData().IsValid())
+			{
+				UE_LOG(LogInterchangeImport, Warning
+					,TEXT("Nanite assembly builder data for mesh '%s' is invalid, skipping.")
+					, *MeshFactoryNode->GetDisplayLabel()
+				);
+				return;
+			}
+
+			// Enable nanite, apply the builder data and re-cache references ...
+
+			const bool bOriginalNaniteEnabledValue = SetNaniteEnabled(true);
+
+			bool ApplyResult = false;
+
+			if constexpr (IsSkeletalMesh())
+			{
+				ApplyResult = Builder.ApplyToSkeletalMesh(*Mesh);
+			}
+			else if constexpr (IsStaticMesh())
+			{
+				ApplyResult = Builder.ApplyToStaticMesh(*Mesh);
+			}
+
+			if (!ApplyResult)
+			{
+				SetNaniteEnabled(bOriginalNaniteEnabledValue);
+
+				UE_LOG(LogInterchangeImport, Warning
+					, TEXT("Failed to apply assembly builder data to mesh '%s', skipping.")
+					, * MeshFactoryNode->GetDisplayLabel()
+				);
+				return;
+			}
+
+			Mesh->RecacheNaniteAssemblyReferences();
+
+			return;
+		}
+
+		/** Add a node to the FNaniteAssemblyDataBuilder. Also add a new part if this is the first time the part
+		  * the first time the part mesh has been encountered.
+		  * 
+		  * Note that the bool return value is not success/failure, but whether or not a new part was created.
+		  */
+		bool AddNode(const MeshType* PartMesh
+			, const FTransform& LocalTransform
+			, const TArrayView<const FNaniteAssemblyBoneInfluence>& Bindings
+			, int32& OutPartIndex)
+		{
+			const FSoftObjectPath MeshPath(PartMesh);
+			OutPartIndex = Builder.FindPart(MeshPath);
+
+			const bool bNewPart = (OutPartIndex == INDEX_NONE);
+			if (bNewPart)
+			{
+				OutPartIndex = Builder.AddPart(MeshPath);
+			}
+
+			Builder.AddNode(OutPartIndex, FTransform3f(LocalTransform), ENaniteAssemblyNodeTransformSpace::Local, Bindings);
+
+			return bNewPart;
+		}
+
+		/** Add a node and materials from the given part mesh to the builder */
+		void AddNodeAndBindMaterials(const MeshType* PartMesh
+			, const FTransform& LocalTransform
+			, const TArrayView<const FNaniteAssemblyBoneInfluence>& Bindings)
+		{
+			int32 PartIndex;
+			if (AddNode(PartMesh, LocalTransform, Bindings, PartIndex))
+			{
+				ForEachMeshMaterial(
+					PartMesh,
+					[this, PartIndex](int32 LocalMaterialIndex, const TObjectPtr<UMaterialInterface>& PartMaterial)
+					{
+						int32 MaterialIndex = INDEX_NONE;
+						
+						// For now we always merge identical materials. There are however more advanced workflows 
+						// that require exact control over material and slot management apparently, and so more
+						// flexibility may be required in the future.
+						constexpr bool bMergeIdenticalMaterialSlots = true;
+						if (bMergeIdenticalMaterialSlots)
+						{
+							MaterialIndex = Builder.GetMaterialSlots().IndexOfByPredicate(
+								[&PartMaterial](const FNaniteAssemblyDataBuilder::FMaterialSlot& ExistingMaterial)
+								{
+									return ExistingMaterial.Material == PartMaterial;
+								}
+							);
+						}
+
+						if (MaterialIndex == INDEX_NONE)
+						{
+							MaterialIndex = Builder.AddMaterialSlot(PartMaterial);
+						}
+
+						Builder.RemapPartMaterial(PartIndex, LocalMaterialIndex, MaterialIndex);
+					}
+				);
+			}
+		}
+
+		/* Resolve the string mesh uids and/or top-level asset references from the given description to valid
+         * USkeletalMesh/UStaticMesh objects. Note that invalid (null) objects will be omitted from the inner array.
+		 * The outer array length is guaranteed to match the number of parts in the input description however, so that 
+		 * each per-instance part index indexes into the correct list of part objects. 
+		 * 
+		 * Returns false if every uid was invalid and so we effectively have no parts to work with.
+		 * 
+		 */
+		bool GetPartObjects(const UE::Interchange::FNaniteAssemblyDescription& Description, FPartObjectList& OutPartObjects)
+		{
+			TSet<FString> MissingPartUids;
+			bool bFoundAtLeastOnePartObject = false;
+
+			TMap<FString, FString> PartUidToFactoryNodeUidTable;
+			MeshFactoryNode->GetAssemblyPartDependencies(PartUidToFactoryNodeUidTable);
+
+			// Note the length of output part array must match the length of the incoming part uids from the description.
+			OutPartObjects.SetNum(Description.PartUids.Num());
+
+			for (int Index = 0; Index < Description.PartUids.Num(); ++Index)
+			{
+				const TArray<FString>& PartUids = Description.PartUids[Index];
+				for (const FString& PartUid : PartUids)
+				{
+					if (PartUid.IsEmpty())
+					{
+						MissingPartUids.Add(TEXT(""));
+						continue;
+					}
+
+					// First check if this part relates to a factory node (most common case) and if so get the UObject from
+					// from the node. If that fails, try loading the part as an already existing asset.
+
+					bool bFoundPartObject = false;
+					if (const FString* FactoryNodeDependencyUid = PartUidToFactoryNodeUidTable.Find(PartUid))
+					{
+						if (const UInterchangeMeshFactoryNode* PartMeshFactoryNode = Cast<const UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(*FactoryNodeDependencyUid)))
+						{
+							FSoftObjectPath PartReferenceObject;
+							if (PartMeshFactoryNode->GetCustomReferenceObject(PartReferenceObject))
+							{
+								if (MeshType* MeshObject = Cast<MeshType>(PartReferenceObject.TryLoad()))
+								{
+									OutPartObjects[Index].Add(MeshObject);
+									bFoundPartObject = true;
+								}
+							}
+						}
+					}
+					else if (FPackageName::IsValidLongPackageName(PartUid) || FPackageName::IsValidObjectPath(PartUid))
+					{
+						FTopLevelAssetPath AssetPath(PartUid);
+						if (AssetPath.IsValid())
+						{
+							if (UObject* MeshObject = StaticLoadAsset(MeshType::StaticClass(), AssetPath))
+							{
+								OutPartObjects[Index].Add(Cast<MeshType>(MeshObject));
+								bFoundPartObject = true;
+							}
+						}
+					}
+
+					if (bFoundPartObject)
+					{
+						bFoundAtLeastOnePartObject = true;
+					}
+					else
+					{
+						MissingPartUids.Add(PartUid);
+					}
+				}
+			}
+
+			if (!MissingPartUids.IsEmpty())
+			{
+				FString Message = FString::Printf(
+					TEXT("Failed to resolve (%d) parts to valid objects while processing nanite assembly description for mesh '%s' : \n")
+					, MissingPartUids.Num()
+					, *MeshFactoryNode->GetDisplayLabel()
+				);
+				for (const FString& PartUid : MissingPartUids)
+				{
+					Message.Append(FString::Printf(TEXT("... %s"), *PartUid));
+				}
+				UE_LOG(LogInterchangeImport, Warning, TEXT("%s"), *Message);
+			}
+
+			return bFoundAtLeastOnePartObject;
+		}
+
+		/** Set the nanite enabled flag to the given value. Note the bool return value here is the previous enabled 
+		  * on/off state (since we may need to revert it), not whether the new setting succeeded/failed. 
+		  */
+		bool SetNaniteEnabled(bool Value)
+		{
+			FMeshNaniteSettings Settings = Mesh->GetNaniteSettings();
+			const bool bOriginalValue = Settings.bEnabled;
+			if (Value != bOriginalValue)
+			{
+				Settings.bEnabled = Value;
+				Mesh->SetNaniteSettings(Settings);
+			}
+			return bOriginalValue;
+		}
+
+		/** Loop over the materials for the given mesh object, and call Func for each MaterialInterface */
+		template <typename TFunc>
+		static void ForEachMeshMaterial(const UObject* MeshObject, TFunc&& Func)
+		{
+			const MeshType* MeshTypeObject = Cast<MeshType>(MeshObject);
+			if (!ensure(MeshTypeObject))
+			{
+				return;
+			}
+
+			int32 LocalMaterialIndex = 0;
+			if constexpr (IsSkeletalMesh())
+			{
+				for (const FSkeletalMaterial& SkeletalMaterial : MeshTypeObject->GetMaterials())
+				{
+					Func(LocalMaterialIndex++, SkeletalMaterial.MaterialInterface);
+				}
+			}
+			else if constexpr (IsStaticMesh())
+			{
+				for (const FStaticMaterial& StaticMaterial : MeshTypeObject->GetStaticMaterials())
+				{
+					Func(LocalMaterialIndex++, StaticMaterial.MaterialInterface);
+				}
+			}
+		}
+	};
+
+	/** Nanite assembly builder public interface */
+
+	FInterchangeNaniteAssemblyBuilder FInterchangeNaniteAssemblyBuilder::Create(USkeletalMesh* SkeletalMesh
+		, const UInterchangeMeshFactoryNode* MeshFactoryNode
+		, const UInterchangeBaseNodeContainer* NodeContainer)
+	{
+		return FInterchangeNaniteAssemblyBuilder(TUniquePtr<ImplBase>(new FInternalNaniteAssemblyBuilder<USkeletalMesh>(SkeletalMesh, MeshFactoryNode, NodeContainer)));
+	}
+
+	FInterchangeNaniteAssemblyBuilder FInterchangeNaniteAssemblyBuilder::Create(UStaticMesh* StaticMesh
+		, const UInterchangeMeshFactoryNode* MeshFactoryNode
+		, const UInterchangeBaseNodeContainer* NodeContainer)
+	{
+		return FInterchangeNaniteAssemblyBuilder(TUniquePtr<ImplBase>(new FInternalNaniteAssemblyBuilder<UStaticMesh>(StaticMesh, MeshFactoryNode, NodeContainer)));
+	}
+
+	void FInterchangeNaniteAssemblyBuilder::AddDescription(const TOptional<UE::Interchange::FNaniteAssemblyDescription>& InDescription)
+	{
+		Impl->AddDescription(InDescription);
+	}
+
+	/** Nanite assembly builder ctor/dtor */
+
+	FInterchangeNaniteAssemblyBuilder::FInterchangeNaniteAssemblyBuilder(TUniquePtr<ImplBase> InImpl)
+		: Impl(MoveTemp(InImpl))
+	{
+
+	}
+
+	FInterchangeNaniteAssemblyBuilder::~FInterchangeNaniteAssemblyBuilder() = default;
+#endif // WITH_EDITOR
 } //ns UE::Interchange::Private::MeshHelper
