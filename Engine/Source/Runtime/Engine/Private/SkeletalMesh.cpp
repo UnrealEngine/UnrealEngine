@@ -1638,7 +1638,9 @@ void USkeletalMesh::PostEditUndo()
 		// A morph target remove has been undone, reinitialise
 		InitMorphTargets();
 	}
-	
+
+	UpdateSkeletalMaterialsInfoCache(GetMaterials());
+
 	bTransacting = false;
 }
 
