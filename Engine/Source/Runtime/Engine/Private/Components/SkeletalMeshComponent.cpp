@@ -793,7 +793,12 @@ bool USkeletalMeshComponent::ShouldRunClothTick() const
 		return false;
 	}
 
-	if(CanSimulateClothing())
+	if(!CanSimulateClothing())
+	{
+		return false;
+	}
+
+	if (GetSkeletalMeshAsset()->HasActiveClothingAssetsForLOD(GetPredictedLODLevel()))
 	{
 		return true;
 	}
@@ -1865,38 +1870,41 @@ void USkeletalMeshComponent::TickComponent(float DeltaTime, enum ELevelTick Tick
 	}
 #endif
 
-	if(!PrimaryComponentTick.bRunOnAnyThread)
-	{
-		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-		{
-			ClothingSimulationInstance.UpdateWorldForces(this);
-		}
-
-		UpdateEndPhysicsTickRegisteredState();
-		UpdateClothTickRegisteredState();
-
-		// If we are suspended, we will not simulate clothing, but as clothing is simulated in local space
-		// relative to a root bone we need to extract simulation positions as this bone could be animated.
-		if (!CVarEnableClothPhysics.GetValueOnGameThread() || bClothingSimulationSuspended)
-		{
-			CSV_SCOPED_TIMING_STAT(Animation, Cloth);
-
-			for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-			{
-				// First update the simulation context, since the simulation isn't ticking
-				// and it is still required to get the correct simulation data and bounds.
-				constexpr bool bIsInitialization = false;
-				ClothingSimulationInstance.FillContext(this, DeltaTime, bIsInitialization);
-
-				ClothingSimulationInstance.GetSimulationData(CurrentSimulationData, this, Cast<USkeletalMeshComponent>(LeaderPoseComponent.Get()));
-			}
-		}
-	}
-
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	if(!PrimaryComponentTick.bRunOnAnyThread)
 	{
+		// Cloth work must be done after Super::TickComponent so that it has the correct PredictedLOD
+
+		UpdateEndPhysicsTickRegisteredState();
+		UpdateClothTickRegisteredState();
+		if(!ClothTickFunction.IsTickFunctionRegistered())
+		{
+			// Do any cloth work that needs to be done when it doesn't tick.
+			CSV_SCOPED_TIMING_STAT(Animation, Cloth);
+			const int32 PredictedLOD = GetPredictedLODLevel();
+
+			// If we are suspended, we will not simulate clothing, but as clothing is simulated in local space
+			// relative to a root bone we need to extract simulation positions as this bone could be animated.
+			if (!CVarEnableClothPhysics.GetValueOnGameThread() || bClothingSimulationSuspended)
+			{
+				for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+				{
+					// First update the simulation context, since the simulation isn't ticking
+					// and it is still required to get the correct simulation data and bounds.
+					constexpr bool bIsInitialization = false;
+					ClothingSimulationInstance.FillContextAndPrepareTick(this, DeltaTime, bIsInitialization);
+				}
+
+				WritebackClothingSimulationData();
+			}
+			else
+			{
+				// Since cloth isn't ticking, force a teleport and reset the next time it does.
+				ForceClothNextUpdateTeleportAndReset();
+			}
+		}
+
 		PendingRadialForces.Reset();
 
 		// Update bOldForceRefPose
@@ -2513,11 +2521,17 @@ void USkeletalMeshComponent::UpdateClothSimulationContext(float InDeltaTime)
 	}
 
 	// Fill the contexts for the next simulation
+	const int32 PredictedLOD = GetPredictedLODLevel();
 	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 	{
-		const bool bIsInitialization = false;
-		ClothingSimulationInstance.FillContext(this, InDeltaTime, bIsInitialization);
-		ClothingSimulationInstance.SyncClothingInteractor(bNeedsHardReset);
+		constexpr bool bIsInitialization = false;
+		ClothingSimulationInstance.FillContextAndPrepareTick(this, InDeltaTime, bIsInitialization);
+		if (bNeedsHardReset)
+		{
+			ClothingSimulationInstance.HardResetSimulation();
+		}
+
+		ClothingSimulationInstance.SyncClothingInteractor();
 	}
 
 	PendingTeleportType = ETeleportType::None;
@@ -2565,9 +2579,23 @@ void USkeletalMeshComponent::WritebackClothingSimulationData()
 			}
 		}
 
+		// Reset all existing CurrentSimulationData so that the ClothingSimulationInstances can append their data.
+		for (TMap<int32, FClothSimulData>::TIterator DataIter = CurrentSimulationData.CreateIterator(); DataIter; ++DataIter)
+		{
+			DataIter.Value().Reset();
+		}
+
 		for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 		{
-			ClothingSimulationInstance.GetSimulationData(CurrentSimulationData, this, OverrideComponent);
+			ClothingSimulationInstance.AppendSimulationData(CurrentSimulationData, this, OverrideComponent);
+		}
+
+		for (TMap<int32, FClothSimulData>::TIterator DataIter = CurrentSimulationData.CreateIterator(); DataIter; ++DataIter)
+		{
+			if (DataIter.Value().IsReset())
+			{
+				DataIter.RemoveCurrent();
+			}
 		}
 	}
 }

@@ -373,7 +373,7 @@ protected:
 		checkf(GetSimulationGroupId(InAsset, ModelIndex) != INDEX_NONE, TEXT("Invalid arguments"));
 		return GetPropertyCollections(ModelIndex);  // There's only this one asset for now, therefore this is the same as calling GetPropertyCollections(ModelIndex)
 	}
-	UE_API virtual bool HasAnyRenderClothMappingData(int32 LODIndex) const override;
+	UE_API virtual bool HasAnySimulationMeshData(int32 LODIndex) const override;
 	//~ End IClothComponentAdapter Interface
 
 	/** Override this function for setting up custom simulation proxies when the component is registered. */

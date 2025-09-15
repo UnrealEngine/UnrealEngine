@@ -191,6 +191,7 @@ namespace UE::Chaos::ClothAsset
 		Solver->SetLocalSpaceRotation((FQuat)ClothSimulationContext->ComponentTransform.GetRotation());
 
 		// Create mesh simulation thread objects
+		// HardResetSimulation_GameThread expects to find Cloths added in this order, so update it if you change Cloths initialization order here.
 		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
 		{
 			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
@@ -298,6 +299,81 @@ namespace UE::Chaos::ClothAsset
 		return bIsSimulating;
 	}
 
+	void FClothSimulationProxy::HardResetSimulation_GameThread()
+	{
+		// Reset solver, cloths, and configs, but keep existing meshes
+		using namespace ::Chaos;
+
+		check(IsInGameThread());
+
+		// Need a valid context to initialize startup transforms
+		constexpr bool bIsInitialization = true;
+		constexpr Softs::FSolverReal NoAdvanceDt = 0.f;
+		ClothSimulationContext->Fill(ClothComponentAdapter, NoAdvanceDt, MaxDeltaTime, bIsInitialization);
+
+		// Setup startup transforms
+		constexpr bool bNeedsReset = true;
+		const FReal LocalSpaceScale = 1. / FMath::Max(ClothSimulationContext->SolverGeometryScale, UE_SMALL_NUMBER);
+		Solver->SetLocalSpaceScale(LocalSpaceScale, bNeedsReset);
+		Solver->SetLocalSpaceLocation((FVec3)ClothSimulationContext->ComponentTransform.GetLocation(), bNeedsReset);
+		Solver->SetLocalSpaceRotation((FQuat)ClothSimulationContext->ComponentTransform.GetRotation());
+
+		// Reset stats
+		int32 LocalNumCloths = 0;
+		int32 LocalNumKinematicParticles = 0;
+		int32 LocalNumDynamicParticles = 0;
+
+		// Clear all cloths from the solver
+		Solver->RemoveCloths();
+
+		// Recreate all cloths.
+		// This loop matches the loop in BeginInitialization_GameThread and expects Cloths to have been added in that order (and for the assets to have not changed since last initialization).
+		int32 ClothIndex = 0;
+		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
+		{
+			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
+			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
+			{
+				const int32 SimulationGroupId = ClothComponentAdapter.GetSimulationGroupId(Asset, ModelIndex);
+				if (SimulationGroupId != INDEX_NONE)  // INDEX_NONE means this model shouldn't be added to the simulation
+				{
+					check(Cloths.IsValidIndex(ClothIndex));
+
+					TUniquePtr<FClothingSimulationCloth>& Cloth = Cloths[ClothIndex++];
+					check(SimulationGroupId == Cloth->GetGroupId());
+
+					FClothSimulationMesh* const Mesh = static_cast<FClothSimulationMesh*>(Cloth->GetMesh());
+					TArray<FClothingSimulationCollider*> ClothColliders = Cloth->GetColliders();
+
+					// Update cloth config runtime simulation object
+					FClothingSimulationConfig* const Config = Cloth->GetConfig();
+					Config->Initialize(ClothComponentAdapter.GetPropertyCollections(Asset, ModelIndex));
+
+					// Recreate cloth runtime simulation object
+					Cloth = MakeUnique<FClothingSimulationCloth>(
+						Config,
+						Mesh,
+						MoveTemp(ClothColliders),
+						SimulationGroupId);
+
+					// Re-add cloth to the solver
+					Solver->AddCloth(Cloth.Get());
+
+					// Update stats
+					++LocalNumCloths;
+					LocalNumKinematicParticles += Cloth->GetNumActiveKinematicParticles();
+					LocalNumDynamicParticles += Cloth->GetNumActiveDynamicParticles();
+				}
+			}
+		}
+		check(ClothIndex == Cloths.Num());
+
+		// Update cloth stats
+		NumCloths = LocalNumCloths;
+		NumKinematicParticles = LocalNumKinematicParticles;
+		NumDynamicParticles = LocalNumDynamicParticles;
+	}
+
 	void FClothSimulationProxy::PreProcess_GameThread(float DeltaTime, bool bForceWaitForInitialization)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FClothSimulationProxy_PreProcess_GameThread);
@@ -360,8 +436,8 @@ namespace UE::Chaos::ClothAsset
 			return false;
 		}
 
-		// Check that the render mesh current LOD isn't just fully skinned
-		if (!ClothComponentAdapter.HasAnyRenderClothMappingData(ClothSimulationContext->LodIndex))
+		// Check that the there's any simulation data for this LOD
+		if (!ClothComponentAdapter.HasAnySimulationMeshData(ClothSimulationContext->LodIndex))
 		{
 			return false;
 		}
@@ -426,7 +502,30 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
-	bool FClothSimulationProxy::Tick_GameThread(float DeltaTime, bool bUseParallelTask)
+	void FClothSimulationProxy::ForcePendingReset_GameThread()
+	{
+		// Check for any in-flight work.
+		if (IsValidRef(ParallelInitializationTask))
+		{
+			if (!bWaitForAsyncClothInitialization && !ParallelInitializationTask->IsComplete())
+			{
+				return;
+			}
+			CompleteInitialization_GameThread();
+		}
+
+		check(bIsInitialized);
+
+		CompleteParallelSimulation_GameThread();
+
+		using namespace ::Chaos;
+		for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
+		{
+			Cloth->Reset();
+		}
+	}
+
+	bool FClothSimulationProxy::Tick_GameThread(float DeltaTime)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_TickGame);
 
@@ -435,14 +534,9 @@ namespace UE::Chaos::ClothAsset
 
 		if (bIsSimulating)
 		{
-			if (bUseParallelTask)
-			{
-				ParallelTask = TGraphTask<FClothSimulationProxyParallelTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(*this);
+			ParallelTask = TGraphTask<FClothSimulationProxyParallelTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(*this);
 
-				return true;  // Note: Post simulate and post process will be handled when the parallel task completes
-			}
-
-			Tick();
+			return true;  // Note: Post simulate and post process will be handled when the parallel task completes
 		}
 
 		PostSimulate_GameThread();

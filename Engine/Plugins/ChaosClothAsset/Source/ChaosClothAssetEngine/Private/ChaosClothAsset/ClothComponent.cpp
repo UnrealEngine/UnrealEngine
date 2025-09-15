@@ -626,15 +626,21 @@ void UChaosClothComponent::UnregisterOnBoneTransformsFinalizedDelegate(const FDe
 	OnBoneTransformsFinalizedMC.Remove(DelegateHandle);
 }
 
-bool UChaosClothComponent::HasAnyRenderClothMappingData(int32 LODIndex) const
+bool UChaosClothComponent::HasAnySimulationMeshData(int32 LODIndex) const
 {
-	if (const UChaosClothAssetBase* const AssetToRender = GetAsset())
+	if (const UChaosClothAssetBase* const AssetToSimulate = GetAsset())
 	{
-		if (const FSkeletalMeshRenderData* const SkeletalMeshRenderData = AssetToRender->GetResourceForRendering())
+		const int32 NumSimulationModels = AssetToSimulate->GetNumClothSimulationModels();
+		for (int32 ModelIndex = 0; ModelIndex < NumSimulationModels; ++ModelIndex)
 		{
-			return
-				SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex) &&
-				SkeletalMeshRenderData->LODRenderData[LODIndex].HasClothData();
+			if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = AssetToSimulate->GetClothSimulationModel(ModelIndex))
+			{
+				if (ClothSimulationModel->IsValidLodIndex(LODIndex)
+					&& ClothSimulationModel->GetNumVertices(LODIndex) > 0)
+				{
+					return true;
+				}
+			}
 		}
 	}
 	return false;

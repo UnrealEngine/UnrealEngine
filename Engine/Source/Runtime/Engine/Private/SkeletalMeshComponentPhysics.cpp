@@ -2906,12 +2906,10 @@ bool USkeletalMeshComponent::ComponentOverlapMultiImpl(TArray<struct FOverlapRes
 
 void USkeletalMeshComponent::AddClothingBounds(FBoxSphereBounds& InOutBounds, const FTransform& LocalToWorld) const
 {
+	const int32 PredictedLOD = GetPredictedLODLevel();
 	for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 	{
-		if (ClothingSimulationInstance.ShouldSimulate())
-		{
-			InOutBounds = InOutBounds + ClothingSimulationInstance.GetBounds(this).TransformBy(LocalToWorld);
-		}
+		InOutBounds = InOutBounds + ClothingSimulationInstance.GetBounds(this).TransformBy(LocalToWorld);
 	}
 }
 
@@ -3097,11 +3095,8 @@ void USkeletalMeshComponent::CopyClothCollisionsToChildren()
 		{
 			for (const FClothingSimulationInstance& ClothingSimulationInstance : Child->ClothingSimulationInstances)
 			{
-				if (ClothingSimulationInstance.ShouldSimulate())
-				{
-					ClothChildren.Add(Child);
-					break;
-				}
+				ClothChildren.Add(Child);
+				break;
 			}
 		}
 	}
@@ -3286,11 +3281,8 @@ void USkeletalMeshComponent::UpdateClothTransformImp()
 	{
 		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 		{
-			if (ClothingSimulationInstance.ShouldSimulate())
-			{
-				// Component has moved, and there is something to simulate, update all external cloth collisions
-				ClothingSimulationInstance.ClearExternalCollisions();
-			}
+			// Component has moved, and there is something to simulate, update all external cloth collisions
+			ClothingSimulationInstance.ClearExternalCollisions();
 		}
 
 		if (bCollideWithAttachedChildren)
@@ -3573,6 +3565,12 @@ void USkeletalMeshComponent::UpdateClothStateAndSimulate(float DeltaTime, FTickF
 	}
 #endif // WITH_CLOTH_COLLISION_DETECTION
 
+
+	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+	{
+		ClothingSimulationInstance.UpdateWorldForces(this);
+	}
+
 	UpdateClothSimulationContext(DeltaTime);
 
 	ParallelClothTask = TGraphTask<FParallelClothTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(*this, DeltaTime);
@@ -3641,28 +3639,6 @@ void USkeletalMeshComponent::TickClothing(float DeltaTime, FTickFunction& ThisTi
 	else
 	{
 		ForceClothNextUpdateTeleportAndReset();
-	}
-}
-
-void USkeletalMeshComponent::GetUpdateClothSimulationData(TMap<int32, FClothSimulData>& OutClothSimData, USkeletalMeshComponent* OverrideLocalRootComponent)
-{
-	if(CVarEnableClothPhysics.GetValueOnAnyThread() == 0)
-	{
-		return;
-	}
-
-	SCOPE_CYCLE_COUNTER(STAT_ClothTotalTime);
-	CSV_SCOPED_TIMING_STAT(Animation, Cloth);
-
-	if(bDisableClothSimulation)
-	{
-		OutClothSimData.Reset();
-		return;
-	}
-
-	for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-	{
-		ClothingSimulationInstance.GetSimulationData(OutClothSimData, this, OverrideLocalRootComponent);
 	}
 }
 

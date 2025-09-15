@@ -7,6 +7,7 @@
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/ClothComponent.h"  // For FChaosClothSimulationProperties  TODO: Move FChaosClothSimulationProperties to its own header file?
+#include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
 #include "ChaosClothAsset/CollisionSources.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -74,12 +75,31 @@ namespace UE::Chaos::ClothAsset
 		ClothSimulationProxy = nullptr;
 	}
 
-	void FSKMClothingSimulation::FillContext(const USkeletalMeshComponent* /*InComponent*/, float InDeltaTime, IClothingSimulationContext* InOutContext, bool /*bIsInitialization*/) const
+	void FSKMClothingSimulation::FillContextAndPrepareTick(const USkeletalMeshComponent* /*InComponent*/, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly)
 	{
 		if (FSKMClothingSimulationContext* const Context = static_cast<FSKMClothingSimulationContext*>(InOutContext))
 		{
 			Context->DeltaTime = InDeltaTime;
 		}
+		if (!bIsInitialization) // Actual context and cloths will be initialized as part of EndCreateActor when initializing
+		{
+			if (ClothSimulationProxy.IsValid())
+			{
+				if (bForceTeleportResetOnly)
+				{
+					ClothSimulationProxy->ForcePendingReset_GameThread();
+				}
+				else
+				{
+					ClothSimulationProxy->PreProcess_GameThread(InDeltaTime);
+					ClothSimulationProxy->PreSimulate_GameThread(InDeltaTime);
+
+					// Reset the bNeedsResetRestLengths at every pass
+					bNeedsResetRestLengths = false;
+				}
+			}
+		}
+
 	}
 
 	void FSKMClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* ClothingAsset, int32 SimDataIndex)
@@ -142,6 +162,8 @@ namespace UE::Chaos::ClothAsset
 
 	void FSKMClothingSimulation::EndCreateActor()
 	{
+		CalculateLODHasAnyRenderClothMappingData();
+
 		if (ClothSimulationProxy.IsValid())
 		{
 			// Add all assets to the proxy
@@ -152,25 +174,16 @@ namespace UE::Chaos::ClothAsset
 	void FSKMClothingSimulation::DestroyActors()
 	{
 		AssetClothSimulationProperties.Reset();
+		LODHasAnyRenderClothMappingData.Reset();
 	}
 
-	bool FSKMClothingSimulation::ShouldSimulate() const
+	bool FSKMClothingSimulation::ShouldSimulateLOD(int32 OwnerLODIndex) const
 	{
 		if (!OwnerComponent)
 		{
 			return false;
 		}
-		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
-		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
-			{
-				if (ClothAssetSKMClothingAsset->GetClothSimulationModelIndex() != INDEX_NONE)
-				{
-					return true;
-				}
-			}
-		}
-		return false;
+		return LODHasAnyRenderClothMappingData.IsValidIndex(OwnerLODIndex) && LODHasAnyRenderClothMappingData[OwnerLODIndex] && HasAnySimulationMeshData(OwnerLODIndex);
 	}
 
 	void FSKMClothingSimulation::Simulate(const IClothingSimulationContext* Context)
@@ -179,23 +192,37 @@ namespace UE::Chaos::ClothAsset
 		{
 			if (ClothSimulationProxy.IsValid())
 			{
-				constexpr bool bUseParallelTask = false;  // The SKM component already deals with calling Simulate() in its own parallel task
-				ClothSimulationProxy->Tick_GameThread(SKMClothingSimulationContext->DeltaTime, bUseParallelTask);
+				ClothSimulationProxy->Tick();
 			}
 		}
-		// Reset the bNeedsResetRestLengths at every pass
-		bNeedsResetRestLengths = false;
+	}
+	
+	void FSKMClothingSimulation::ForceClothNextUpdateTeleportAndReset()
+	{
+		// Do nothing here. This is handled in FillContextAndPrepareTick
 	}
 
-	void FSKMClothingSimulation::GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* /*InOwnerComponent*/, const USkinnedMeshComponent* /*OverrideComponent*/) const
+	void FSKMClothingSimulation::HardResetSimulation(const IClothingSimulationContext* InContext)
+	{
+		ResetConfigProperties();
+		if (ClothSimulationProxy.IsValid())
+		{
+			ClothSimulationProxy->HardResetSimulation_GameThread();
+		}
+	}
+
+	void FSKMClothingSimulation::AppendSimulationData(TMap<int32, FClothSimulData>& InOutData, const USkeletalMeshComponent* /*InOwnerComponent*/, const USkinnedMeshComponent* /*OverrideComponent*/) const
 	{
 		if (ClothSimulationProxy.IsValid())
 		{
-			OutData = ClothSimulationProxy->GetCurrentSimulationData_AnyThread();  // TODO: Add a way to get the simulationdata without the unnecessary copy: GetCurrentSimulationData_GameThread(TMap<int32, FClothSimulData>& OutData)?
-		}
-		else
-		{
-			OutData.Reset();
+			ClothSimulationProxy->PostSimulate_GameThread();
+			ClothSimulationProxy->PostProcess_GameThread();
+
+			// TODO: Add a way to get the simulationdata without the unnecessary copy: GetCurrentSimulationData_GameThread(TMap<int32, FClothSimulData>& OutData)?
+			for (TMap<int32, FClothSimulData>::TConstIterator CurrentDataIter = ClothSimulationProxy->GetCurrentSimulationData_AnyThread().CreateConstIterator(); CurrentDataIter; ++CurrentDataIter)
+			{
+				InOutData.FindOrAdd(CurrentDataIter.Key()) = CurrentDataIter.Value();
+			}
 		}
 	}
 
@@ -346,29 +373,16 @@ namespace UE::Chaos::ClothAsset
 		return EmptyManagedArrayCollectionArray;
 	}
 
-	bool FSKMClothingSimulation::HasAnyRenderClothMappingData(int32 LodIndex) const
+	bool FSKMClothingSimulation::HasAnySimulationMeshData(int32 LodIndex) const
 	{
-		if (const USkeletalMesh* const SkeletalMesh = OwnerComponent->GetSkeletalMeshAsset())
+		// Note that for ClothAsset-based simulation, OwnerLODIndex == ClothAssetLODIndex
+		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
 		{
-			if (const FSkeletalMeshRenderData* const SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering())
+			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
 			{
-				if (SkeletalMeshRenderData->LODRenderData.IsValidIndex(LodIndex))
+				if (ClothAssetSKMClothingAsset->HasAnySimulationMeshData(LodIndex))
 				{
-					for (const FSkelMeshRenderSection& SkelMeshRenderSection : SkeletalMeshRenderData->LODRenderData[LodIndex].RenderSections)
-					{
-						if (SkelMeshRenderSection.HasClothingData() &&
-							AssetClothSimulationProperties.IsValidIndex(SkelMeshRenderSection.CorrespondClothAssetIndex))
-						{
-							if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = AssetClothSimulationProperties[SkelMeshRenderSection.CorrespondClothAssetIndex].Key)
-							{
-								if (SkelMeshRenderSection.ClothingData.AssetGuid == ClothAssetSKMClothingAsset->GetAssetGuid() &&
-									SkelMeshRenderSection.ClothingData.AssetLodIndex == LodIndex)
-								{
-									return true;
-								}
-							}
-						}
-					}
+					return true;
 				}
 			}
 		}
@@ -414,6 +428,40 @@ namespace UE::Chaos::ClothAsset
 		}
 		static const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> EmptyManagedArrayCollectionArray;
 		return EmptyManagedArrayCollectionArray;
+	}
+
+	void FSKMClothingSimulation::CalculateLODHasAnyRenderClothMappingData()
+	{
+		LODHasAnyRenderClothMappingData.Reset();
+		if (OwnerComponent)
+		{
+			if (const USkeletalMesh* const SkeletalMesh = OwnerComponent->GetSkeletalMeshAsset())
+			{
+				if (const FSkeletalMeshRenderData* const SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering())
+				{
+					LODHasAnyRenderClothMappingData.Init(false, SkeletalMeshRenderData->LODRenderData.Num());
+					for (int32 LodIndex = 0; LodIndex < SkeletalMeshRenderData->LODRenderData.Num(); ++LodIndex)
+					{
+						for (const FSkelMeshRenderSection& SkelMeshRenderSection : SkeletalMeshRenderData->LODRenderData[LodIndex].RenderSections)
+						{
+							if (SkelMeshRenderSection.HasClothingData() &&
+								AssetClothSimulationProperties.IsValidIndex(SkelMeshRenderSection.CorrespondClothAssetIndex))
+							{
+								if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = AssetClothSimulationProperties[SkelMeshRenderSection.CorrespondClothAssetIndex].Key)
+								{
+									if (SkelMeshRenderSection.ClothingData.AssetGuid == ClothAssetSKMClothingAsset->GetAssetGuid() &&
+										SkelMeshRenderSection.ClothingData.AssetLodIndex == LodIndex)
+									{
+										LODHasAnyRenderClothMappingData[LodIndex] = true;
+										continue;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }  // namespace UE::Chaos::ClothAsset
 

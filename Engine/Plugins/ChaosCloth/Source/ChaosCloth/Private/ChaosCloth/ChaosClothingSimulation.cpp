@@ -17,6 +17,7 @@
 #include "PhysicsProxy/PerSolverFieldSystem.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "PrimitiveDrawingUtils.h"
 
 #if !UE_BUILD_SHIPPING
@@ -411,6 +412,47 @@ void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, 
 	UE_LOG(LogChaosCloth, Verbose, TEXT("Added Cloth asset to %s in sim slot %d"), InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
 }
 
+void FClothingSimulation::EndCreateActor()
+{
+	LODHasAnyRenderClothMappingData.Reset();
+	for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
+	{
+		const int32 AssetIndex = Cloth->GetGroupId();
+		if (const FClothingSimulationSkeletalMesh* const SimulationMesh = static_cast<const FClothingSimulationSkeletalMesh*>(Cloth->GetMesh()))
+		{
+			if (const USkeletalMeshComponent* const OwnerComponent = SimulationMesh->GetSkeletalMeshComponent())
+			{
+				if (const USkeletalMesh* const SkeletalMesh = OwnerComponent->GetSkeletalMeshAsset())
+				{
+					if (const FSkeletalMeshRenderData* const SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering())
+					{
+						if (LODHasAnyRenderClothMappingData.Num() < SkeletalMeshRenderData->LODRenderData.Num())
+						{
+							LODHasAnyRenderClothMappingData.SetNum(SkeletalMeshRenderData->LODRenderData.Num(), false);
+						}
+						for (int32 LodIndex = 0; LodIndex < SkeletalMeshRenderData->LODRenderData.Num(); ++LodIndex)
+						{
+							if (LODHasAnyRenderClothMappingData[LodIndex])
+							{
+								continue;
+							}
+							for (const FSkelMeshRenderSection& SkelMeshRenderSection : SkeletalMeshRenderData->LODRenderData[LodIndex].RenderSections)
+							{
+								if (SkelMeshRenderSection.HasClothingData() &&
+									SkelMeshRenderSection.CorrespondClothAssetIndex == AssetIndex)
+								{
+									LODHasAnyRenderClothMappingData[LodIndex] = true;
+									continue;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 void FClothingSimulation::UpdateWorldForces(const USkeletalMeshComponent* OwnerComponent)
 {
 	if (OwnerComponent)
@@ -483,16 +525,44 @@ void FClothingSimulation::SetNumSubsteps(int32 InNumSubsteps)
 	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(FClothingSimulationSolver::NumSubstepsName, InNumSubsteps);
 }
 
-bool FClothingSimulation::ShouldSimulate() const
+void FClothingSimulation::FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly)
 {
+	if (bForceTeleportResetOnly)
+	{
+		// Nothing to do in this case.
+		return;
+	}
+
+	FClothingSimulationCommon::FillContextAndPrepareTick(InComponent, InDeltaTime, InOutContext, bIsInitialization, bForceTeleportResetOnly);
+}
+
+bool FClothingSimulation::ShouldSimulateLOD(int32 OwnerLODIndex) const
+{
+	if (!LODHasAnyRenderClothMappingData.IsValidIndex(OwnerLODIndex) || !LODHasAnyRenderClothMappingData[OwnerLODIndex])
+	{
+		return false;
+	}
+
 	for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
 	{
-		if (Cloth->GetLODIndex(Solver.Get()) != INDEX_NONE && Cloth->GetParticleRangeId(Solver.Get()) != INDEX_NONE)
+		if (const FClothingSimulationMesh* const SimulationMesh = Cloth->GetMesh())
 		{
-			return true;
+			const int32 ClothLODIndex = SimulationMesh->GetLODIndexFromOwnerLODIndex(OwnerLODIndex);
+			if (SimulationMesh->IsValidLODIndex(ClothLODIndex) && SimulationMesh->GetNumPoints(ClothLODIndex) > 0)
+			{
+				return true;
+			}
 		}
 	}
 	return false;
+}
+
+void FClothingSimulation::ForceClothNextUpdateTeleportAndReset()
+{
+	for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
+	{
+		Cloth->Reset();
+	}
 }
 
 void FClothingSimulation::Simulate(const IClothingSimulationContext* InContext)
@@ -611,7 +681,7 @@ void FClothingSimulation::Simulate(const IClothingSimulationContext* InContext)
 #endif  // #if CHAOS_DEBUG_DRAW
 }
 
-void FClothingSimulation::GetSimulationData(
+void FClothingSimulation::AppendSimulationData(
 	TMap<int32, FClothSimulData>& OutData,
 	const USkeletalMeshComponent* InOwnerComponent,
 	const USkinnedMeshComponent* InOverrideComponent) const
@@ -619,17 +689,6 @@ void FClothingSimulation::GetSimulationData(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulation_GetSimulationData);
 	SCOPE_CYCLE_COUNTER(STAT_ChaosClothGetSimulationData);
 
-	if (!Cloths.Num() || !InOwnerComponent)
-	{
-		OutData.Reset();
-		return;
-	}
-
-	// Reset map when new cloths have appeared
-	if (OutData.Num() != Cloths.Num())
-	{
-		OutData.Reset();
-	}
 
 	// Get the solver's local space
 	const FVec3& LocalSpaceLocation = Solver->GetLocalSpaceLocation(); // Note: Since the ReferenceSpaceTransform can be suspended with the simulation, it is important that the suspended local space location is used too in order to get the simulation data back into reference space
@@ -672,7 +731,6 @@ void FClothingSimulation::GetSimulationData(
 		{
 			UE_CLOG(!bHasInvalidReferenceBoneTransforms, LogSkeletalMesh, Warning, TEXT("Failed to write back clothing simulation data for component %s as bone transforms are invalid."), *InOwnerComponent->GetName());
 			bHasInvalidReferenceBoneTransforms = true;
-			OutData.Reset();
 			return;
 		}
 

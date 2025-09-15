@@ -1688,10 +1688,6 @@ public:
 	/** Tick Clothing Animation , basically this is called inside TickComponent */
 	ENGINE_API void TickClothing(float DeltaTime, FTickFunction& ThisTickFunction);
 
-	/** Store cloth simulation data into OutClothSimData */
-	UE_DEPRECATED(5.2, "Use GetUpdateClothSimulationData_AnyThread instead.")
-	ENGINE_API void GetUpdateClothSimulationData(TMap<int32, FClothSimulData>& OutClothSimData, USkeletalMeshComponent* OverrideLocalRootComponent = nullptr);
-
 	/** Store cloth simulation data into OutClothSimulData. Override USkinnedMeshComponent. */
 	ENGINE_API virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight) const override;
 

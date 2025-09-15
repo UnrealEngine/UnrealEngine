@@ -86,7 +86,7 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollisionSources::AddExternalCollisions(const FClothCollisionData& InExternalCollisions)
 	{
-		ExternalCollisions = InExternalCollisions;
+		ExternalCollisions.Append(InExternalCollisions);
 	}
 
 	void FCollisionSources::ClearExternalCollisions()
