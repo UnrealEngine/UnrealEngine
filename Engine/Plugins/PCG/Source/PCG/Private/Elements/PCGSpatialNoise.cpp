@@ -303,20 +303,20 @@ namespace PCGSpatialNoise
 		return 1.0 / (1.0 + FMath::Pow(Value / (1.0 - Value), -Contrast));
 	}
 
-	FLocalCoordinates2D CalcLocalCoordinates2D(const FBox& LocalBox, const FTransform& TransformInverse, FVector2D Scale, const FVector& InPosition)
+	FLocalCoordinates2D CalcLocalCoordinates2D(const FBox& ActorLocalBox, const FTransform& ActorTransformInverse, FVector2D Scale, const FVector& InPosition)
 	{
-		if (!LocalBox.IsValid)
+		if (!ActorLocalBox.IsValid)
 		{
 			return {};
 		}
 
-		const FVector2D LocalPosition = FVector2D(TransformInverse.TransformPosition(InPosition));
+		const FVector2D LocalPosition = FVector2D(ActorTransformInverse.TransformPosition(InPosition));
 
-		const double LeftDist = LocalPosition.X-LocalBox.Min.X;
-		const double RightDist = LocalPosition.X-LocalBox.Max.X;
+		const double LeftDist = LocalPosition.X-ActorLocalBox.Min.X;
+		const double RightDist = LocalPosition.X-ActorLocalBox.Max.X;
 
-		const double TopDist = LocalPosition.Y-LocalBox.Min.Y;
-		const double BottomDist = LocalPosition.Y-LocalBox.Max.Y;
+		const double TopDist = LocalPosition.Y-ActorLocalBox.Min.Y;
+		const double BottomDist = LocalPosition.Y-ActorLocalBox.Max.Y;
 
 		FLocalCoordinates2D Result;
 
@@ -325,8 +325,8 @@ namespace PCGSpatialNoise
 		Result.Y0 = TopDist * Scale.Y;
 		Result.Y1 = BottomDist * Scale.Y;
 
-		Result.FracX = FMath::Clamp(LeftDist / (LocalBox.Max.X - LocalBox.Min.X), 0.0, 1.0);
-		Result.FracY = FMath::Clamp(TopDist / (LocalBox.Max.Y - LocalBox.Min.Y), 0.0, 1.0);
+		Result.FracX = FMath::Clamp(LeftDist / (ActorLocalBox.Max.X - ActorLocalBox.Min.X), 0.0, 1.0);
+		Result.FracY = FMath::Clamp(TopDist / (ActorLocalBox.Max.Y - ActorLocalBox.Min.Y), 0.0, 1.0);
 
 		return Result;
 	};
@@ -349,8 +349,8 @@ namespace PCGSpatialNoise
 	struct FSharedParams
 	{
 		FPCGContext* Context = nullptr;
-		FTransform TransformInverse;
-		FBox LocalBox;
+		FTransform ActorTransformInverse;
+		FBox ActorLocalBox;
 		FTransform Transform;
 
 		double Brightness;
@@ -435,8 +435,8 @@ namespace PCGSpatialNoise
 					if (SharedParams.bTiling)
 					{
 						const FLocalCoordinates2D LocalCoords = CalcLocalCoordinates2D(
-							SharedParams.LocalBox,
-							SharedParams.TransformInverse,
+							SharedParams.ActorLocalBox,
+							SharedParams.ActorTransformInverse,
 							FVector2D(SharedParams.Transform.GetScale3D()),
 							PointPos
 						);
@@ -506,8 +506,8 @@ namespace PCGSpatialNoise
 					const FVector InPosition = InTransformRange[ReadIndex].GetTranslation();
 
 					const FLocalCoordinates2D LocalCoords = CalcLocalCoordinates2D(
-						SharedParams.LocalBox,
-						SharedParams.TransformInverse,
+						SharedParams.ActorLocalBox,
+						SharedParams.ActorTransformInverse,
 						FVector2D(SharedParams.Transform.GetScale3D()),
 						InPosition
 					);
@@ -631,12 +631,12 @@ namespace PCGSpatialNoise
 			const FInt32Point InteriorOffset = FloorInt(FVector2D(SharedParams.Transform.GetTranslation()));
 			const int32 TiledVoronoiResolution = FMath::Max(1, Settings.TiledVoronoiResolution);
 			const int32 MaxBlendingTileIndex = TiledVoronoiResolution - Settings.TiledVoronoiEdgeBlendCellCount;
-			const FVector LocalBoxSize = SharedParams.LocalBox.GetSize();
+			const FVector LocalBoxSize = SharedParams.ActorLocalBox.GetSize();
 
 			// copy this so the new transform converts to the cell index
 			FSharedParams UseSharedParams = SharedParams;
 
-			UseSharedParams.Transform = SharedParams.TransformInverse * FTransform(
+			UseSharedParams.Transform = SharedParams.ActorTransformInverse * FTransform(
 				FRotator::ZeroRotator,
 				FVector(double(TiledVoronoiResolution) * 0.5 + 0.5, double(TiledVoronoiResolution) * 0.5 + 0.5, 1.0), // offset to the center
 				FVector(double(TiledVoronoiResolution)/LocalBoxSize.X, double(TiledVoronoiResolution)/LocalBoxSize.Y, 1.0) // scale to the range of 0 .. TiledVoronoiResolution
@@ -689,22 +689,27 @@ bool FPCGSpatialNoise::ExecuteInternal(FPCGContext* Context) const
 	PCGSpatialNoise::FSharedParams SharedParams;
 	SharedParams.Context = Context;
 
-	IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(Context->ExecutionSource.Get());
-	if (!ExecutionSource)
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (!SourceComponent)
 	{
-		PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoExecutionSource", "No Execution Source."));
-		return true;
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoSourceComponent", "No Source Component."));
+		return true;		
 	}
 
 	{
-		SharedParams.LocalBox = ExecutionSource->GetExecutionState().GetLocalSpaceBounds();
+		AActor* Actor = SourceComponent->GetOwner();
+		if (!Actor)
+		{
+			PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoActor", "Source Component has no actor"));
+			return true;		
+		}
 
-		const FTransform Transform = ExecutionSource->GetExecutionState().GetTransform();
-		SharedParams.LocalBox.Min *= Transform.GetScale3D();
-		SharedParams.LocalBox.Max *= Transform.GetScale3D();
+		SharedParams.ActorLocalBox = PCGHelpers::GetActorLocalBounds(Actor);
+		SharedParams.ActorLocalBox.Min *= Actor->GetTransform().GetScale3D();
+		SharedParams.ActorLocalBox.Max *= Actor->GetTransform().GetScale3D();
 
-		const FTransform ActorTransform = FTransform(Transform.Rotator(), Transform.GetTranslation(), FVector::One());
-		SharedParams.TransformInverse = ActorTransform.Inverse();
+		const FTransform ActorTransform = FTransform(Actor->GetTransform().Rotator(), Actor->GetTransform().GetTranslation(), FVector::One());
+		SharedParams.ActorTransformInverse = ActorTransform.Inverse();
 	}
 
 	SharedParams.Transform = Settings->Transform * FTransform(FRotator::ZeroRotator, RandomOffset, FVector(PCGSpatialNoise::MAGIC_SCALE_FACTOR));

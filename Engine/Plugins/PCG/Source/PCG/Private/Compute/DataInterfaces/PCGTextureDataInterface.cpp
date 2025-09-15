@@ -344,9 +344,16 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 		return;
 	}
 
-	const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
-	FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
-	Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
+	// @todo_pcg: Instead of using this helper and relying on an actor (which may not exist for some cases), we should use the context execution source/state.
+	AActor* OriginalActor = UPCGBlueprintHelpers::GetOriginalComponent(*Context)->GetOwner();
+	if (!ensure(OriginalActor))
+	{
+		return;
+	}
+
+	const FBox OriginalActorLocalBounds = PCGHelpers::GetActorLocalBounds(OriginalActor);
+	FTransform Transform = OriginalActor->GetTransform();
+	Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalActorLocalBounds.Max - OriginalActorLocalBounds.Min));
 
 	for (int DataIndex = 0; DataIndex < PinDesc->DataDescs.Num(); ++DataIndex)
 	{

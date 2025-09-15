@@ -207,10 +207,12 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			const FTransform OriginalTransform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
-			Context->Transform = Settings->Transform * OriginalTransform;
+			AActor* OriginalActor = UPCGBlueprintHelpers::GetOriginalComponent(*Context)->GetOwner();
 
-			const FBox OriginalActorLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
+			FTransform OriginalActorTransform = OriginalActor->GetTransform();
+			Context->Transform = Settings->Transform * OriginalActorTransform;
+
+			FBox OriginalActorLocalBounds = PCGHelpers::GetActorLocalBounds(OriginalActor);
 			Context->Transform.SetScale3D(Context->Transform.GetScale3D() * 0.5 * (OriginalActorLocalBounds.Max - OriginalActorLocalBounds.Min));
 		}
 
