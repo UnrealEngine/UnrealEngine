@@ -17,8 +17,12 @@ struct FIrisFastArraySerializerPrivateAccessor;
  * Specialization of FFastArraySerializer in order to add state tracking support for Iris
  * Current usage is to inherit from this struct instead of FFastArraySerializer, backwards compatible with existing system as it simply forwards calls to MarkDirty/MarkItemDirty
  * This class could be named FFastArrayReplicationState, but kept the FIrisFastArraySerializer to match old naming for the time being
+ *
+ * NOTE: IrisFastArraySerializer, does not support having local not replicated items in the array.
+ * If ShouldWriteFastArrayItem is overridden and filters out items, an ensure will be triggered. 
+ * Logic should still work, but extra elements will be replicated and filtered out on receiving end.
  */
-USTRUCT()
+USTRUCT(Experimental)
 struct FIrisFastArraySerializer : public FFastArraySerializer
 {
 	// At the moment as we have no way to specify this per derived type, currently we reserve a fixed range of bits used for the changemask, the first bit is used for the array itself
