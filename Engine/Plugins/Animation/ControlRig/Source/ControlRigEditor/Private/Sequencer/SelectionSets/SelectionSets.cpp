@@ -599,29 +599,32 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 		for (FControlRigAndControlsAndTrack& CRControls : SelectedCRs)
 		{
 			UControlRig* ControlRig = CRControls.ControlRig;
-			LastOwnerControlRig = ControlRig;
-			TempPose.SavePose(ControlRig, true);
-			for (FName& ControlName : CRControls.Controls)
+			if (ControlRig)
 			{
-				FAIESelectionSetItemName ItemName;
-				ItemName.Name = ControlName.ToString();
-				if (FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig, TempPose, ControlName, true))
+				LastOwnerControlRig = ControlRig;
+				TempPose.SavePose(ControlRig, true);
+				for (FName& ControlName : CRControls.Controls)
 				{
-					ItemName.MirrorName = CopyRigControl->Name.ToString();
-				}
-				else
-				{
-					ItemName.MirrorName = ItemName.Name;
-				}
+					FAIESelectionSetItemName ItemName;
+					ItemName.Name = ControlName.ToString();
+					if (FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig, TempPose, ControlName, true))
+					{
+						ItemName.MirrorName = CopyRigControl->Name.ToString();
+					}
+					else
+					{
+						ItemName.MirrorName = ItemName.Name;
+					}
 				
-				ItemName.Type = (int32)EAIESelectionSetItemType::ControlRig;
-				Duplicates.SetNum(0);
-				ActiveNames.MultiFind(ItemName.Name, Duplicates);
-				ItemName.Duplicates = Duplicates.Num();
-				Item.Names.Add(ItemName);
-				ActiveNames.Add(ItemName.Name, ItemName.Name);
+					ItemName.Type = (int32)EAIESelectionSetItemType::ControlRig;
+					Duplicates.SetNum(0);
+					ActiveNames.MultiFind(ItemName.Name, Duplicates);
+					ItemName.Duplicates = Duplicates.Num();
+					Item.Names.Add(ItemName);
+					ActiveNames.Add(ItemName.Name, ItemName.Name);
+				}
+				ObjectsAdded.Add(CRControls.ControlRig);
 			}
-			ObjectsAdded.Add(CRControls.ControlRig);
 		}
 		TOptional<FString> OwnerActorName;
 		if (LastOwnerControlRig)
@@ -784,20 +787,23 @@ bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<IS
 		for (FControlRigAndControlsAndTrack& CRControls : SelectedCRs)
 		{
 			UControlRig* ControlRig = CRControls.ControlRig;
-			TempPose.SavePose(ControlRig, true);
-			for (FName& ControlName : CRControls.Controls)
+			if (ControlRig)
 			{
-				FAIESelectionSetItemName ItemName;
-				ItemName.Name = ControlName.ToString();
-				ItemName.Type = (int32)EAIESelectionSetItemType::ControlRig;
-				if (FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig, TempPose, ControlName, true))
+				TempPose.SavePose(ControlRig, true);
+				for (FName& ControlName : CRControls.Controls)
 				{
-					ItemName.MirrorName = CopyRigControl->Name.ToString();
+					FAIESelectionSetItemName ItemName;
+					ItemName.Name = ControlName.ToString();
+					ItemName.Type = (int32)EAIESelectionSetItemType::ControlRig;
+					if (FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig, TempPose, ControlName, true))
+					{
+						ItemName.MirrorName = CopyRigControl->Name.ToString();
+					}
+					Duplicates.SetNum(0);
+					ActiveNames.MultiFind(ItemName.Name, Duplicates);
+					ItemName.Duplicates = Duplicates.Num();
+					SetItem->Names.Add(ItemName);
 				}
-				Duplicates.SetNum(0);
-				ActiveNames.MultiFind(ItemName.Name, Duplicates);
-				ItemName.Duplicates = Duplicates.Num();
-				SetItem->Names.Add(ItemName);
 			}
 		}
 		for (FObjectAndTrack& ObjectAndTrack : SelectedBoundObjects)
