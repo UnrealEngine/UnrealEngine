@@ -52,7 +52,8 @@ class FMetalShaderFormat : public UE::ShaderCompilerCommon::FBaseShaderFormat
 public:
 	FMetalShaderFormat()
 	{
-		FMetalCompilerToolchain::CreateAndInit();
+		// Delayed until first use
+		//FMetalCompilerToolchain::CreateAndInit();
 	}
 	virtual ~FMetalShaderFormat()
 	{

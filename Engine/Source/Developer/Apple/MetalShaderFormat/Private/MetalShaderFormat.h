@@ -125,6 +125,10 @@ public:
 	// The Singleton Toolchain object
 	static const FMetalCompilerToolchain* Get()
 	{
+		if (Singleton == nullptr)
+		{
+			CreateAndInit();
+		}
 		return Singleton;
 	}
 
