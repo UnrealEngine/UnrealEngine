@@ -115,7 +115,7 @@ void FInteractionAssetPreviewActor::UpdatePreviewActor(const UPoseSearchInteract
 			if (PreviewAsset != Sampler.GetAsset() || !Origin.Equals(Sampler.GetRootTransformOrigin()))
 			{
 				// reinitializing the Sampler if the PreviewAsset or the origin transform changed
-				Sampler.Init(PreviewAsset, Origin, BlendParameters);
+				Sampler.Init(PreviewAsset, Origin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
 				bSamplerReinitialized = true;
 			}
 
