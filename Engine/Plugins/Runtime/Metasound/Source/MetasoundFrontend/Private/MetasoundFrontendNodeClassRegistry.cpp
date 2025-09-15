@@ -108,7 +108,6 @@ namespace Metasound::Frontend
 #endif // WITH_EDITOR
 		}
 
-
 		// FDocumentNodeClassRegistryEntry encapsulates a node registry entry for a FGraph
 		class FDocumentNodeClassRegistryEntry : public INodeClassRegistryEntry
 		{
@@ -116,12 +115,10 @@ namespace Metasound::Frontend
 			FDocumentNodeClassRegistryEntry(
 				const FMetasoundFrontendGraphClass& InGraphClass,
 				const TSet<FMetasoundFrontendVersion>& InInterfaces,
-				FNodeClassInfo&& InNodeClassInfo,
 				TSharedPtr<const IGraph> InGraph,
 				FTopLevelAssetPath InAssetPath)
 			: FrontendClass(InGraphClass)
 			, Interfaces(InInterfaces)
-			, ClassInfo(MoveTemp(InNodeClassInfo))
 			, Graph(InGraph)
 			, AssetPath(InAssetPath)
 			{
@@ -131,11 +128,6 @@ namespace Metasound::Frontend
 			FDocumentNodeClassRegistryEntry(const FDocumentNodeClassRegistryEntry&) = default;
 
 			virtual ~FDocumentNodeClassRegistryEntry() = default;
-
-			virtual const FNodeClassInfo& GetClassInfo() const override
-			{
-				return ClassInfo;
-			}
 
 			virtual TUniquePtr<INode> CreateNode(const FNodeInitData& InNodeInitData) const override
 			{
@@ -207,7 +199,12 @@ namespace Metasound::Frontend
 			FTopLevelAssetPath AssetPath;
 		};
 	} // namespace RegistryPrivate
-	  
+	
+	const FNodeClassInfo& INodeTemplateRegistryEntry::GetClassInfo() const
+	{
+		return FNodeClassInfo::GetInvalid();
+	}
+
 	TUniquePtr<INode> INodeClassRegistryEntry::CreateNode(FNodeData InNodeData) const
 	{
 #if !UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
@@ -216,9 +213,10 @@ namespace Metasound::Frontend
 		if (!bDidLogError)
 		{
 			bDidLogError = true;
-
-			FNodeClassInfo ClassInfo = GetClassInfo();
-			UE_LOG(LogMetaSound, Warning, TEXT("Use of deprecated code path for node registration. First occurrence on node %s. Please implement INodeClassRegistryEntry::CreateNode(FNodeData) const"), *ClassInfo.ClassName.ToString());
+			UE_LOG(LogMetaSound, Warning,
+				TEXT("Use of deprecated code path for node registration. First occurrence on node %s. "
+					"Please implement INodeClassRegistryEntry::CreateNode(FNodeData) const"),
+				*GetFrontendClass().Metadata.GetClassName().ToString());
 		}
 #endif
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -233,7 +231,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		static bool bDidWarn = false;
 		if (!bDidWarn)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Please implement INodeClassRegistryEntry::CreateFrontendNodeConfiguration for the registry entry class representing node %s. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION in order to build with this method as a pure virtual on the interface."), *GetClassInfo().ClassName.ToString());
+			UE_LOG(LogMetaSound, Warning,
+				TEXT("Please implement INodeClassRegistryEntry::CreateFrontendNodeConfiguration for the registry entry class representing node %s. "
+					"This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION in order "
+					"to build with this method as a pure virtual on the interface."),
+				*GetFrontendClass().Metadata.GetClassName().ToString());
 		}
 		return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
 	}
@@ -254,8 +256,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	FNodeClassRegistryTransaction::FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FNodeClassRegistryTransaction::FTimeType InTimestamp)
+		: Type(InType)
+		, RegistryKey()
+		, Timestamp(InTimestamp)
+	{
+	}
+
+	FNodeClassRegistryTransaction::FNodeClassRegistryTransaction(ETransactionType InType, FNodeClassRegistryKey InRegistryKey, FNodeClassRegistryTransaction::FTimeType InTimestamp)
 	: Type(InType)
-	, NodeClassInfo(InNodeClassInfo)
+	, RegistryKey(MoveTemp(InRegistryKey))
 	, Timestamp(InTimestamp)
 	{
 	}
@@ -267,12 +276,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const FNodeClassInfo& FNodeClassRegistryTransaction::GetNodeClassInfo() const
 	{
-		return NodeClassInfo;
+		return FNodeClassInfo::GetInvalid();
 	}
 
 	FNodeClassRegistryKey FNodeClassRegistryTransaction::GetNodeRegistryKey() const
 	{
-		return FNodeClassRegistryKey(NodeClassInfo);
+		return RegistryKey;
 	}
 
 	FNodeClassRegistryTransaction::FTimeType FNodeClassRegistryTransaction::GetTimestamp() const
@@ -355,15 +364,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return FNodeClassRegistryKey(InGraphClass);
 		}
-
-		FNodeClassRegistryKey CreateKey(const FNodeClassInfo& InClassInfo)
-		{
-			return FNodeClassRegistryKey(InClassInfo);
-		}
 	} // namespace NodeClassRegistryKey
 	  
 
-	void FNodeClassRegistry::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, FNodeClassInfo&& InNodeClassInfo, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder)
+	void FNodeClassRegistry::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder)
 	{
 		using namespace RegistryPrivate;
 
@@ -373,7 +377,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FGuid AssetClassID;
 		if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
 		{
-			ensureAlways(AssetManager->TryGetAssetIDFromClassName(InNodeClassInfo.ClassName, AssetClassID));
+			ensureAlways(AssetManager->TryGetAssetIDFromClassName(InClassName, AssetClassID));
 		}
 		else
 		{
@@ -392,7 +396,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TUniquePtr<INodeClassRegistryEntry> RegistryEntry = MakeUnique<FDocumentNodeClassRegistryEntry>(
 			InDocument.RootGraph,
 			InDocument.Interfaces,
-			MoveTemp(InNodeClassInfo),
 			GraphToRegister,
 			AssetPath);
 
@@ -612,10 +615,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Store update to newly registered node in history so nodes
 		// can be queried by transaction ID
-		FNodeClassInfo NodeClassInfo(Document.RootGraph);
 		{
 			FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, NodeClassInfo, Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, RegistryKey.NodeKey, Timestamp));
 		}
 
 		if (bAsync)
@@ -623,12 +625,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TArray<FGuid> PageOrder(InPageOrder.GetData(), InPageOrder.Num());
 			Tasks::FTask BuildAndRegisterTask = AsyncRegistrationPipe.Launch(
 				UE_SOURCE_LOCATION,
-				[RegistryKey, ClassInfo = MoveTemp(NodeClassInfo), AssetPath, RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache), PageOrder = MoveTemp(PageOrder)]() mutable
+				[RegistryKey, AssetPath, RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache), PageOrder = MoveTemp(PageOrder)]() mutable
 				{
 					FNodeClassRegistry& Registry = FNodeClassRegistry::Get();
 					// Unregister the graph before re-registering
 					Registry.UnregisterGraphInternal(RegistryKey);
-					Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, MoveTemp(ClassInfo), AssetPath, PageOrder);
+					Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey.NodeKey.ClassName, AssetPath, PageOrder);
 					Registry.RemoveRegistrationTask(RegistryKey, FNodeClassRegistryTransaction::ETransactionType::NodeRegistration);
 					Registry.RemoveDocumentReference(RegistryDocInterface);
 				}
@@ -647,7 +649,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UnregisterGraphInternal(RegistryKey);
 
 			// Build and register graph synchronously
-			BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, MoveTemp(NodeClassInfo), AssetPath, InPageOrder);
+			BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey.NodeKey.ClassName, AssetPath, InPageOrder);
 		}
 
 		return RegistryKey;
@@ -785,7 +787,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		using namespace RegistryPrivate;
 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::UnregisterGraph);
+
+#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*InRegistryKey.ToString(TEXT("FNodeClassRegistry::UnregisterGraph")));
+#endif // (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 
 		check(IsInGameThread());
 		check(InDocumentInterface);
@@ -797,19 +802,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return false;
 		}
 
-		const FMetasoundFrontendDocument& Document = InDocumentInterface->GetConstDocument();
-		FNodeClassInfo NodeClassInfo(Document.RootGraph.Metadata);
-
-		// This is a hack to avoid requiring the asset path to be passed while unregistering.
-		// The asset path may be invalid by this point if the object being unregistered is being GC'ed.
-		// FNodeClassInfo needs to be deprecated in favor of more precise types as a key, editor data, etc.
-		// Its currently kind of a dumping ground as it stands.
-		NodeClassInfo.Type = EMetasoundFrontendClassType::External;
-
 		// Store update to unregistered node in history so nodes can be queried by transaction ID
 		{
 			FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, NodeClassInfo, Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, InRegistryKey.NodeKey, Timestamp));
 		}
 
 		// Async registration is only available if:
@@ -877,9 +873,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return { };
 		}
 
-		const FNodeClassRegistryKey Key = FNodeClassRegistryKey(InEntry->GetClassInfo());
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Key.ToString(TEXT("FNodeClassRegistry::RegisterNodeInternal")))
+		const FNodeClassRegistryKey Key = FNodeClassRegistryKey(InEntry->GetFrontendClass().Metadata);
 
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Key.ToString(TEXT("FNodeClassRegistry::RegisterNodeInternal")))
+#else // !(UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE("FNodeClassRegistry::RegisterNodeInternal")
+#endif // !(UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 
 #if !NO_LOGGING
 		TArray<TSharedRef<INodeClassRegistryEntry>> Entries;
@@ -920,7 +920,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FNodeClassRegistryKey FNodeClassRegistry::RegisterNode(TUniquePtr<INodeClassRegistryEntry>&& InEntry)
 	{
-		const FNodeClassInfo ClassInfo = InEntry->GetClassInfo();
 		const FNodeClassRegistryKey Key = RegisterNodeInternal(MoveTemp(InEntry));
 
 		if (Key.IsValid())
@@ -928,7 +927,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Store update to newly registered node in history so nodes
 			// can be queried by transaction ID
 			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, ClassInfo, Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, Key, Timestamp));
 		}
 
 		return Key;
@@ -937,12 +936,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITORONLY_DATA
 	bool FNodeClassRegistry::RegisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo)
 	{
-		FNodeClassInfo ClassInfo;
-		ClassInfo.ClassName = InMigrationInfo.ClassName;
-		ClassInfo.Version = FMetasoundFrontendVersionNumber{ .Major=InMigrationInfo.MajorVersion, .Minor=InMigrationInfo.MinorVersion };
-		ClassInfo.Type = EMetasoundFrontendClassType::External;
-
-		const FNodeClassRegistryKey Key{ClassInfo};
+		const FNodeClassRegistryKey Key(
+			EMetasoundFrontendClassType::External,
+			InMigrationInfo.ClassName,
+			FMetasoundFrontendVersionNumber
+			{
+				.Major = InMigrationInfo.MajorVersion,
+				.Minor = InMigrationInfo.MinorVersion
+			}
+		);
 
 		// Attempts to register the exact same migration info twice will result in bSuccess=false
 		bool bSuccess = false;
@@ -961,7 +963,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Add to transactions so that the search engine knows it exists. 
 			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationRegistration, ClassInfo, Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationRegistration, Key, Timestamp));
 		}
 
 		UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Invalid attempt to register node migration more than once: %s. Please ensure node migration info is unique."), *InMigrationInfo.ToString());
@@ -972,12 +974,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FNodeClassRegistry::UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo)
 	{
-		FNodeClassInfo ClassInfo;
-		ClassInfo.ClassName = InMigrationInfo.ClassName;
-		ClassInfo.Version = FMetasoundFrontendVersionNumber{ .Major=InMigrationInfo.MajorVersion, .Minor=InMigrationInfo.MinorVersion };
-		ClassInfo.Type = EMetasoundFrontendClassType::External;
-
-		const FNodeClassRegistryKey Key{ClassInfo};
+		const FNodeClassRegistryKey Key(
+			EMetasoundFrontendClassType::External,
+			InMigrationInfo.ClassName,
+			FMetasoundFrontendVersionNumber
+			{
+				.Major = InMigrationInfo.MajorVersion,
+				.Minor = InMigrationInfo.MinorVersion
+			}
+		);
 
 		// Attempts to unregister a migration that does not exist will result in bSuccess=false
 		bool bSuccess = false;
@@ -996,7 +1001,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Add to transactions so that the search engine knows it exists. 
 			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationUnregistration, ClassInfo, Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationUnregistration, Key, Timestamp));
 		}
 
 		UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Invalid attempt to unregister node migration more than once: %s. Please ensure node migration info is unique."), *InMigrationInfo.ToString());
@@ -1017,7 +1022,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
 
-			Key = FNodeClassRegistryKey(Entry->GetClassInfo());
+			Key = FNodeClassRegistryKey(Entry->GetFrontendClass().Metadata);
 
 			{
 				UE::TScopeLock Lock(RegistryMapsCriticalSection);
@@ -1034,28 +1039,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Store update to newly registered node in history so nodes
 			// can be queried by transaction ID
 
-			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, Entry->GetClassInfo(), Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, Key, Timestamp));
 		}
 
 		return Key;
 	}
 
-	bool FNodeClassRegistry::UnregisterNodeInternal(const FNodeClassRegistryKey& InKey, FNodeClassInfo* OutClassInfo)
+	bool FNodeClassRegistry::UnregisterNodeInternal(const FNodeClassRegistryKey& InKey)
 	{
 		METASOUND_LLM_SCOPE;
 
 		if (InKey.IsValid())
 		{
+#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FNodeClassRegistry::UnregisterNodeInternal key %s"), *InKey.ToString()))
+#else // !(UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(TEXT("FNodeClassRegistry::UnregisterNodeInternal"))
+#endif // !(UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 
 			UE::TScopeLock Lock(RegistryMapsCriticalSection);
 			if (const TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe>* EntryPtr = RegisteredNodes.Find(InKey))
 			{
 				const TSharedRef<INodeClassRegistryEntry>& Entry = *EntryPtr;
-				if (OutClassInfo)
-				{
-					*OutClassInfo = Entry->GetClassInfo();
-				}
 				const uint32 NumRemoved = RegisteredNodes.RemoveSingle(InKey, Entry);
 				if (ensure(NumRemoved == 1))
 				{
@@ -1064,20 +1069,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		if (OutClassInfo)
-		{
-			*OutClassInfo = { };
-		}
 		return false;
 	}
 
 	bool FNodeClassRegistry::UnregisterNode(const FNodeClassRegistryKey& InKey)
 	{
-		FNodeClassInfo ClassInfo;
-		if (UnregisterNodeInternal(InKey, &ClassInfo))
+		if (UnregisterNodeInternal(InKey))
 		{
 			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, ClassInfo, Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, InKey, Timestamp));
 
 			return true;
 		}
@@ -1095,7 +1095,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
 
-				TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, Entry->GetClassInfo(), Timestamp));
+				TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, InKey, Timestamp));
 
 				{
 					UE::TScopeLock Lock(RegistryMapsCriticalSection);
@@ -1333,7 +1333,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Only call function on classes of certain type.
 			auto IsMatchingClassType = [&](const TPair<FNodeClassRegistryKey, TSharedPtr<INodeClassRegistryEntry, ESPMode::ThreadSafe>>& Pair)
 			{
-				return Pair.Value->GetClassInfo().Type == InClassType;
+				return Pair.Value->GetFrontendClass().Metadata.GetType() == InClassType;
 			};
 			Algo::ForEachIf(RegisteredNodes, IsMatchingClassType, WrappedFunc);
 		}

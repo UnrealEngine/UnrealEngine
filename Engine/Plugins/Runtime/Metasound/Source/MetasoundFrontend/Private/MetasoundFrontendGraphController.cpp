@@ -1549,7 +1549,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FNodeHandle FGraphController::AddNode(const FNodeRegistryKey& InKey, FGuid InNodeGuid)
 		{
-			// Construct a FNodeClassInfo from this lookup key.
 			FConstClassAccessPtr Class = OwningDocument->FindOrAddClass(InKey);
 			const bool bIsValidClass = (nullptr != Class.Get());
 
@@ -1573,7 +1572,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FNodeHandle FGraphController::AddTemplateNode(const INodeTemplate& InTemplate, FNodeTemplateGenerateInterfaceParams Params, FGuid InNodeGuid)
 		{
-			// Construct a FNodeClassInfo from this lookup key.
 			const FNodeRegistryKey Key(InTemplate.GetFrontendClass().Metadata);
 			FConstClassAccessPtr Class = OwningDocument->FindOrAddClass(Key);
 			const bool bIsValidClass = (nullptr != Class.Get());

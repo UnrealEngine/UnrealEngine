@@ -1032,27 +1032,6 @@ namespace Metasound
 			return ClassInterfaceOverride;
 		}
 
-		bool FBaseNodeController::FindRegisteredClass(const FMetasoundFrontendClassMetadata& InMetadata, bool bInUseHighestMinorVersion, FMetasoundFrontendClass& OutRegisteredClass) const
-		{
-			bool bFoundInRegistry = false;
-
-			const INodeClassRegistry* Registry = INodeClassRegistry::Get();
-			checkf(nullptr != Registry, TEXT("The metasound node registry should always be available if the metasound plugin is loaded"));
-
-			if (bInUseHighestMinorVersion)
-			{
-				// Find class with same name and major version in the search engine
-				bFoundInRegistry = ISearchEngine::Get().FindClassWithHighestMinorVersion(InMetadata.GetClassName().ToNodeClassName(), InMetadata.GetVersion().Major, OutRegisteredClass);
-			}
-			else
-			{
-				// Find class with same metadata in the node registry.
-				bFoundInRegistry = Registry->FindFrontendClassFromRegistered(FNodeRegistryKey(InMetadata), OutRegisteredClass);
-			}
-
-			return bFoundInRegistry;
-		}
-
 		bool FBaseNodeController::ShouldReplaceExistingNodeConfig(TConstStructView<FMetaSoundFrontendNodeConfiguration> InRegisteredNodeConfig, TConstStructView<FMetaSoundFrontendNodeConfiguration> InExistingConfig) const
 		{
 			// The existing node configuration is not always replaced. Replacing
@@ -1177,8 +1156,22 @@ namespace Metasound
 			const FMetasoundFrontendClassInterface& NodeClassInterface = GetClassInterface();
 			Metasound::FNodeClassName NodeClassName = NodeClassMetadata.GetClassName().ToNodeClassName();
 
-			bool bDidFindClass = FindRegisteredClass(NodeClassMetadata, bInUseHighestMinorVersion, OutInterfaceUpdates.RegistryClass);
+			FNodeClassRegistryKey RegistryKey;
+			if (bInUseHighestMinorVersion)
+			{
+				FMetaSoundClassInfo ClassInfo;
+				const bool bIsRegistered = ISearchEngine::Get().FindRegisteredClass(NodeClassMetadata.GetClassName().ToNodeClassName(), NodeClassMetadata.GetVersion().Major, ClassInfo);
+				if (bIsRegistered)
+				{
+					RegistryKey = ClassInfo.ToRegistryKey();
+				}
+			}
+			else
+			{
+				RegistryKey = FNodeClassRegistryKey(NodeClassMetadata);
+			}
 
+			const bool bDidFindClass = INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(RegistryKey, OutInterfaceUpdates.RegistryClass);
 			if (!bDidFindClass)
 			{
 				// The class couldn't be found. Mark all relevant fields as removed. 
@@ -1233,11 +1226,13 @@ namespace Metasound
 			const FMetasoundFrontendClassMetadata& NodeClassMetadata = GetClassMetadata();
 			const IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FMetasoundFrontendClass RegistryClass;
 			if (!ISearchEngine::Get().FindClassWithHighestMinorVersion( NodeClassMetadata.GetClassName().ToNodeClassName(), NodeClassMetadata.GetVersion().Major, RegistryClass))
 			{
 				return false;
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// 1. Document's class version is somehow higher than registries, so can't update.
 			if (RegistryClass.Metadata.GetVersion() < NodeClassMetadata.GetVersion())

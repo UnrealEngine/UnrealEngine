@@ -1556,7 +1556,7 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = Metasound, meta = (Bitmask, BitmaskEnum = "/Script/MetasoundFrontend.EMetasoundFrontendClassAccessFlags"))
-	uint16 AccessFlags = static_cast<uint8>(EMetasoundFrontendClassAccessFlags::Referenceable);
+	uint16 AccessFlags = static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Referenceable);
 
 #if WITH_EDITORONLY_DATA
 	// If true, auto-update will manage (add and remove)

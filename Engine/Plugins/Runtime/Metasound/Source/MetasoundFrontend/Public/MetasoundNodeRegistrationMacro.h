@@ -36,8 +36,6 @@ namespace Metasound::Frontend
 
 			virtual ~FNodeRegistryEntryBase() = default;
 
-			UE_API virtual const FNodeClassInfo& GetClassInfo() const override;
-
 			UE_API virtual const FMetasoundFrontendClass& GetFrontendClass() const override;
 
 			// Unhide CreateNode overloads which exist on INodeClassRegistryEntry
@@ -64,10 +62,9 @@ namespace Metasound::Frontend
 			UE_API TSharedRef<const FNodeClassMetadata> GetNodeClassMetadata() const;
 
 		private:
-			
 			TSharedRef<FNodeClassMetadata> ClassMetadata;
-			FNodeClassInfo ClassInfo;
 			FMetasoundFrontendClass FrontendClass;
+
 #if WITH_EDITORONLY_DATA
 			FName PluginName;
 			FName ModuleName;

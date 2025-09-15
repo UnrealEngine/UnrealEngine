@@ -412,23 +412,6 @@ namespace Metasound
 				FMetasoundFrontendClassMetadata Metadata;
 			};
 
-			/** A callable object for testing whether a class contains a matching node info. */
-			class FIsClassWithNodeInfo
-			{
-			public:
-				FIsClassWithNodeInfo(const FNodeClassInfo& InNodeInfo)
-				: NodeInfo(InNodeInfo)
-				{
-				}
-
-				bool operator()(const FMetasoundFrontendClass& InClass) const
-				{
-					return NodeRegistryKey::IsEqual(NodeInfo, InClass.Metadata);
-				};
-			private:
-				FNodeClassInfo NodeInfo;
-			};
-
 			/** A callable object for testing whether a class contains a matching registry key. */
 			class FIsClassWithNodeRegistryKey
 			{
@@ -898,12 +881,7 @@ namespace Metasound
 
 		FClassAccessPtr FDocumentAccessPtr::GetClassWithInfo(const FNodeClassInfo& InInfo)
 		{
-			using namespace MetasoundFrontendDocumentAccessPtrPrivate;
-
-			using FFinder = TFindClassInDocument<FMetasoundFrontendClass, FIsClassWithNodeInfo>;
-			FFinder Finder(InInfo);
-
-			return GetMemberAccessPtr<FClassAccessPtr>(Finder);
+			return { };
 		}
 
 		FClassAccessPtr FDocumentAccessPtr::GetClassWithRegistryKey(const FNodeRegistryKey& InKey)
@@ -964,12 +942,7 @@ namespace Metasound
 
 		FConstClassAccessPtr FDocumentAccessPtr::GetClassWithInfo(const FNodeClassInfo& InInfo) const
 		{
-			using namespace MetasoundFrontendDocumentAccessPtrPrivate;
-
-			using FFinder = TFindClassInDocument<const FMetasoundFrontendClass, FIsClassWithNodeInfo>;
-			FFinder Finder(InInfo);
-
-			return GetMemberAccessPtr<FConstClassAccessPtr>(Finder);
+			return { };
 		}
 
 		FConstClassAccessPtr FDocumentAccessPtr::GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const
@@ -1030,14 +1003,8 @@ namespace Metasound
 
 		FConstClassAccessPtr FConstDocumentAccessPtr::GetClassWithInfo(const FNodeClassInfo& InInfo) const
 		{
-			using namespace MetasoundFrontendDocumentAccessPtrPrivate;
-
-			using FFinder = TFindClassInDocument<const FMetasoundFrontendClass, FIsClassWithNodeInfo>;
-			FFinder Finder(InInfo);
-
-			return GetMemberAccessPtr<FConstClassAccessPtr>(Finder);
+			return { };
 		}
-
 
 		FConstClassAccessPtr FConstDocumentAccessPtr::GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const
 		{

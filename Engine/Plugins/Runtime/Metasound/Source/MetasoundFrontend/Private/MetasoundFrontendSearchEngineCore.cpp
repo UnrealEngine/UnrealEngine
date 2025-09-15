@@ -469,42 +469,6 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	bool FSearchEngineCore::FindClassWithHighestMinorVersion(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetasoundFrontendClass& OutClass)
-	{
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineCore::FindClassWithHighestMinorVersion);
-		using namespace SearchEngineQuerySteps;
-
-		const FFrontendQueryKey QueryKey = CreateKeyFromFullClassNameAndMajorVersion(InName, InMajorVersion);
-		FNodeRegistryKey NodeRegistryKey; 
-		if (FindClassWithHighestMinorVersionQuery.UpdateAndFindResult(QueryKey, NodeRegistryKey))
-		{
-			if (FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get())
-			{
-				return NodeRegistry->FindFrontendClassFromRegistered(NodeRegistryKey, OutClass);
-			}
-		}
-		return false;
-	}
-
-	TArray<FMetasoundFrontendInterface> FSearchEngineCore::FindUClassDefaultInterfaces(FName InUClassName)
-	{
-		using namespace SearchEngineQuerySteps;
-
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineCore::FindUClassDefaultInterfaces);
-
-		TArray<FMetasoundFrontendInterface> Interfaces;
-		TArray<FMetasoundFrontendVersion> InterfaceVersions = FindUClassDefaultInterfaceVersions(FTopLevelAssetPath(InUClassName.ToString()));
-		Algo::Transform(InterfaceVersions, Interfaces, [](const FMetasoundFrontendVersion& Version)
-		{
-			FMetasoundFrontendInterface Interface;
-			const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Version);
-			ensure(IInterfaceRegistry::Get().FindInterface(Key, Interface));
-			return Interface;
-		});
-
-		return Interfaces;
-	}
-
 	TArray<FMetasoundFrontendVersion> FSearchEngineCore::FindUClassDefaultInterfaceVersions(const FTopLevelAssetPath& InUClassPath)
 	{
 		using namespace SearchEngineQuerySteps;

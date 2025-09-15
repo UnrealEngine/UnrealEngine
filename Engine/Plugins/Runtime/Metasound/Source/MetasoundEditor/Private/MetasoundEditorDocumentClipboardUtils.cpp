@@ -371,10 +371,10 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					FMetasoundFrontendClass RegisteredClass;
-					if (ISearchEngine::Get().FindClassWithHighestMinorVersion(Breadcrumb.ClassName, Breadcrumb.Version.Major, RegisteredClass))
+					FMetaSoundClassInfo ClassInfo;
+					if (ISearchEngine::Get().FindRegisteredClass(Breadcrumb.ClassName, Breadcrumb.Version.Major, ClassInfo))
 					{
-						if (EnumHasAnyFlags(RegisteredClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+						if (EnumHasAnyFlags(ClassInfo.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
 						{
 							const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName, Breadcrumb.Version.Major);
 							if (NewNode)
@@ -424,10 +424,10 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					FMetasoundFrontendClass ExternalClass;
-					if (ISearchEngine::Get().FindClassWithHighestMinorVersion(Breadcrumb.ClassName, Breadcrumb.Version.Major, ExternalClass))
+					FMetaSoundClassInfo ClassInfo;
+					if (ISearchEngine::Get().FindRegisteredClass(Breadcrumb.ClassName, Breadcrumb.Version.Major, ClassInfo))
 					{
-						if (EnumHasAnyFlags(ExternalClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+						if (EnumHasAnyFlags(ClassInfo.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
 						{
 							const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName, Breadcrumb.Version.Major);
 							if (NewNode)

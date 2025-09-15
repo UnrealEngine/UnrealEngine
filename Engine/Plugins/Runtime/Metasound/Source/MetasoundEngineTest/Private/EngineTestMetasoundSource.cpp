@@ -73,11 +73,14 @@ namespace EngineTestMetaSoundSourcePrivate
 	{
 		Metasound::Frontend::FNodeHandle Node = Metasound::Frontend::INodeController::GetInvalidHandle();
 		FMetasoundFrontendClass NodeClass;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ensure(Metasound::Frontend::ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, InMajorVersion, NodeClass)))
 		{
 			Node = InGraph.AddNode(NodeClass.Metadata);
 			check(Node->IsValid());
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Node;
 	}
 

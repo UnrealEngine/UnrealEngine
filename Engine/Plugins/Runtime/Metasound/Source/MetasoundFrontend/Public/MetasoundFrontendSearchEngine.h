@@ -44,16 +44,14 @@ namespace Metasound::Frontend
 			/** Find the class info with the given ClassName & Major Version. Returns false if not found, true if found. */
 			virtual bool FindRegisteredClass(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetaSoundClassInfo& OutClass) = 0;
 
-			virtual bool FindClassWithHighestMinorVersion(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetasoundFrontendClass& OutClass) = 0;
+			UE_DEPRECATED(5.8, "Use FindRegisteredClass.  If a full class definition is required, use the resulting class info to look-up the class directly from the INodeClassRegistry.")
+			virtual bool FindClassWithHighestMinorVersion(const FMetasoundFrontendClassName& InName, int32 InMajorVersion, FMetasoundFrontendClass& OutClass);
 
 			/** Finds all registered interfaces with the given name. */
 			virtual TArray<FMetasoundFrontendVersion> FindAllRegisteredInterfacesWithName(FName InInterfaceName) = 0;
 
 			/** Finds the registered interface with the highest version of the given name. Returns true if found, false if not. */
 			virtual bool FindInterfaceWithHighestVersion(FName InInterfaceName, FMetasoundFrontendInterface& OutInterface) = 0;
-
-			UE_DEPRECATED(5.3, "Use ISearchEngine::FindUClassDefaultInterfaceVersions using TopLevelAssetPath instead.")
-			virtual TArray<FMetasoundFrontendInterface> FindUClassDefaultInterfaces(FName InUClassName) = 0;
 
 			/** Returns all interfaces that are to be added to a given document when it is initialized on an object with the given class**/
 			virtual TArray<FMetasoundFrontendVersion> FindUClassDefaultInterfaceVersions(const FTopLevelAssetPath& InUClassPath) = 0;
@@ -63,11 +61,9 @@ namespace Metasound::Frontend
 				* Options - If set to 'All', include all versions (i.e. deprecated classes and versions of classes that are not the highest major version).
 				* bIncludeUnloadedAssets - If true, include class info for assets not loaded/registered.
 				*/
-			virtual TArray<FMetaSoundClassInfo> FindAllClasses(EResultVersion Options, bool bIncludeUnloadedAssets) = 0;
+			virtual TArray<FMetaSoundClassInfo> FindAllClasses(EResultVersion Options, bool bIncludeUnloadedAssets = false) = 0;
 
-			/** (To be deprecated) Find all FMetasoundFrontendClasses.
-				* (Optional) Include all versions (i.e. deprecated classes and versions of classes that are not the highest major version).
-				*/
+			UE_DEPRECATED(5.8, "Use FindAllClasses overload that returns ClassInfo instead")
 			virtual TArray<FMetasoundFrontendClass> FindAllClasses(bool bInIncludeAllVersions);
 
 			/** Find all class info with the given ClassName.

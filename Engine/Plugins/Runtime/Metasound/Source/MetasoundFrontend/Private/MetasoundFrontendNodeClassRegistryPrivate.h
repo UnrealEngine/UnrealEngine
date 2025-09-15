@@ -34,13 +34,8 @@ namespace Metasound::Frontend
 	public:
 		virtual ~INodeTemplateRegistryEntry() = default;
 
-		/** Return FNodeClassInfo for the node class.
-		 *
-		 * Implementations of method should avoid any expensive operations
-		 * (e.g. loading from disk, allocating memory) as this method is called
-		 * frequently when querying nodes.
-		 */
-		virtual const FNodeClassInfo& GetClassInfo() const = 0;
+		UE_DEPRECATED(5.8, "Use GetFrontendClass() instead")
+		virtual const FNodeClassInfo& GetClassInfo() const;
 
 		/** Return a FMetasoundFrontendClass which describes the node. */
 		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
@@ -144,7 +139,7 @@ namespace Metasound::Frontend
 			FTopLevelAssetPath AssetPath;
 		};
 
-		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, FNodeClassInfo&& InNodeClassInfo, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder);
+		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder);
 
 		void AddRegistrationTask(const FGraphRegistryKey& InKey, FActiveRegistrationTaskInfo&& TaskInfo);
 		void RemoveRegistrationTask(const FGraphRegistryKey& InKey, FNodeClassRegistryTransaction::ETransactionType TransactionType);
@@ -157,7 +152,7 @@ namespace Metasound::Frontend
 		// indicating async registration/unregistration task(s) are no longer depending on it.
 		void RemoveDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface);
 
-		bool UnregisterNodeInternal(const FNodeClassRegistryKey& InKey, FNodeClassInfo* OutClassInfo = nullptr);
+		bool UnregisterNodeInternal(const FNodeClassRegistryKey& InKey);
 		FNodeClassRegistryKey RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry);
 
 		static FNodeClassRegistry* LazySingleton;

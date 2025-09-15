@@ -12,18 +12,12 @@ namespace Metasound::Frontend
 	{
 		FNodeRegistryEntryBase::FNodeRegistryEntryBase(const Metasound::FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo)
 		: ClassMetadata(MakeShared<FNodeClassMetadata>(InMetadata))
-		, ClassInfo(FMetasoundFrontendClassMetadata::GenerateClassMetadata(InMetadata, EMetasoundFrontendClassType::External))
 		, FrontendClass(GenerateClass(InMetadata))
 #if WITH_EDITORONLY_DATA
 		, PluginName(InOwningModuleInfo.PluginName)
 		, ModuleName(InOwningModuleInfo.ModuleName)
 #endif
 		{
-		}
-
-		const FNodeClassInfo& FNodeRegistryEntryBase::GetClassInfo() const
-		{
-			return ClassInfo;
 		}
 
 		const FMetasoundFrontendClass& FNodeRegistryEntryBase::GetFrontendClass() const

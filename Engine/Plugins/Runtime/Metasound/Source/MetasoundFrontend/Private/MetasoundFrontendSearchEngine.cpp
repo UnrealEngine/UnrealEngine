@@ -32,10 +32,13 @@ namespace Metasound::Frontend
 	TArray<FMetasoundFrontendClass> ISearchEngine::FindAllClasses(bool bInIncludeAllVersions)
 	{
 		constexpr bool bIncludeUnloadedAssets = false;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TArray<FMetaSoundClassInfo> AllClasses = FindAllClasses(bInIncludeAllVersions
 			? ISearchEngine::EResultVersion::All
 			: ISearchEngine::EResultVersion::Highest,
 			bIncludeUnloadedAssets);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TArray<FMetasoundFrontendClass> ToReturn;
 		for (const FMetaSoundClassInfo& ClassInfo : AllClasses)

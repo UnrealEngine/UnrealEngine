@@ -119,11 +119,6 @@ namespace Metasound
 
 				virtual ~FDataTypeNodeRegistryEntry() = default;
 
-				virtual const FNodeClassInfo& GetClassInfo() const override
-				{
-					return ClassInfo;
-				}
-
 				virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const override
 				{
 					return nullptr;
@@ -150,16 +145,6 @@ namespace Metasound
 					// No node configuration supported for this node type, so only compatible if setting to invalid (null) configuration
 					return !InNodeConfiguration.IsValid();
 				}
-
-			protected:
-				void UpdateNodeClassInfo(const FMetasoundFrontendClass& InClass)
-				{
-					ClassInfo = FNodeClassInfo(InClass.Metadata);
-				}
-
-			private:
-				
-				FNodeClassInfo ClassInfo;
 			};
 
 			// Node registry entry for input nodes created from a data type registry entry.
@@ -171,7 +156,6 @@ namespace Metasound
 				FInputNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendInputClass());
 				}
 
 				virtual ~FInputNodeRegistryEntry() = default;
@@ -226,7 +210,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FConstructorInputNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendConstructorInputClass());
 				}
 
 				virtual ~FConstructorInputNodeRegistryEntry() = default;
@@ -281,7 +264,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FOutputNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendOutputClass());
 				}
 
 				virtual ~FOutputNodeRegistryEntry() = default;
@@ -322,7 +304,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FConstructorOutputNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendConstructorOutputClass());
 				}
 
 				virtual ~FConstructorOutputNodeRegistryEntry() = default;
@@ -364,7 +345,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FLiteralNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendLiteralClass());
 				}
 
 				virtual ~FLiteralNodeRegistryEntry() = default;
@@ -407,7 +387,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FVariableNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendVariableClass());
 				}
 
 				virtual ~FVariableNodeRegistryEntry() = default;
@@ -458,7 +437,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FVariableMutatorNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendVariableMutatorClass());
 				}
 
 				virtual ~FVariableMutatorNodeRegistryEntry() = default;
@@ -504,7 +482,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FVariableAccessorNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendVariableAccessorClass());
 				}
 
 				virtual ~FVariableAccessorNodeRegistryEntry() = default;
@@ -550,7 +527,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FVariableDeferredAccessorNodeRegistryEntry(const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>& InDataTypeEntry)
 				: DataTypeEntry(InDataTypeEntry)
 				{
-					UpdateNodeClassInfo(DataTypeEntry->GetFrontendVariableDeferredAccessorClass());
 				}
 
 				virtual ~FVariableDeferredAccessorNodeRegistryEntry() = default;

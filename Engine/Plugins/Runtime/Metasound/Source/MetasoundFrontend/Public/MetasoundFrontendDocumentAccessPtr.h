@@ -149,7 +149,10 @@ namespace Metasound
 			UE_API FClassAccessPtr GetDependencyWithID(const FGuid& InID);
 			UE_API FClassAccessPtr GetClassWithID(const FGuid& InID);
 			UE_API FClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata);
+
+			UE_DEPRECATED(5.8, "FNodeClassinfo is actively being deprecated, use overload with FNodeClassRegistryKey instead")
 			UE_API FClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo);
+
 			UE_API FClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey);
 
 			UE_API FConstGraphClassAccessPtr GetRootGraph() const;
@@ -157,7 +160,10 @@ namespace Metasound
 			UE_API FConstClassAccessPtr GetDependencyWithID(const FGuid& InID) const;
 			UE_API FConstClassAccessPtr GetClassWithID(const FGuid& InID) const;
 			UE_API FConstClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata) const;
+
+			UE_DEPRECATED(5.8, "FNodeClassinfo is actively being deprecated, use overload with FNodeClassRegistryKey instead")
 			UE_API FConstClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo) const;
+
 			UE_API FConstClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const;
 		};
 
@@ -174,7 +180,10 @@ namespace Metasound
 			UE_API FConstClassAccessPtr GetDependencyWithID(const FGuid& InID) const;
 			UE_API FConstClassAccessPtr GetClassWithID(const FGuid& InID) const;
 			UE_API FConstClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata) const;
+
+			UE_DEPRECATED(5.8, "FNodeClassinfo is actively being deprecated, use overload with FNodeClassRegistryKey instead")
 			UE_API FConstClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo) const;
+
 			UE_API FConstClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const;
 		};
 	}

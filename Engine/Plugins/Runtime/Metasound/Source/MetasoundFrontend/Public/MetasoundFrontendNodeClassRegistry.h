@@ -41,13 +41,8 @@ namespace Metasound::Frontend
 	public:
 		virtual ~INodeClassRegistryEntry() = default;
 
-		/** Return FNodeClassInfo for the node class.
-			*
-			* Implementations of method should avoid any expensive operations 
-			* (e.g. loading from disk, allocating memory) as this method is called
-			* frequently when querying nodes.
-			*/
-		virtual const FNodeClassInfo& GetClassInfo() const = 0;
+		UE_DEPRECATED(5.8, "NodeClassInfo is actively being deprecated. Use FNodeClassRegistryKey instead (which can be generated from the frontend class)")
+		virtual const FNodeClassInfo& GetClassInfo() const { return FNodeClassInfo::GetInvalid(); }
 
 		/** Create a node given FDefaultNamedVertexNodeConstructorParams.
 			*
@@ -228,16 +223,22 @@ namespace Metasound::Frontend
 			}
 		}
 
+		UE_DEPRECATED(5.8, "Use constructor providing RegistryKey instead as NodeClassInfo is actively being deprecated")
 		UE_API FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FTimeType InTimestamp);
 
+		UE_API FNodeClassRegistryTransaction(ETransactionType InType, FNodeClassRegistryKey InRegistryKey, FTimeType InTimestamp);
+
 		UE_API ETransactionType GetTransactionType() const;
+
+		UE_DEPRECATED(5.8, "NodeClassInfo is actively being deprecated. Use NodeRegistryKey instead (and SearchEngine to enquire about node class data via newer FMetaSoundClassInfo struct)")
 		UE_API const FNodeClassInfo& GetNodeClassInfo() const;
+
 		UE_API FNodeClassRegistryKey GetNodeRegistryKey() const;
 		UE_API FTimeType GetTimestamp() const;
 
 	private:
 		ETransactionType Type;
-		FNodeClassInfo NodeClassInfo;
+		FNodeClassRegistryKey RegistryKey;
 		FTimeType Timestamp;
 	};
 

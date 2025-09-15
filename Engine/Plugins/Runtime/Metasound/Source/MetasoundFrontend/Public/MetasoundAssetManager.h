@@ -321,7 +321,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool GetReferencedPresetHierarchy(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const = 0;
 #endif // WITH_EDITOR
 
-		// returns whether or not the given class is defined as a registered asset
+		// Returns whether or not the given ClassMetadata is both valid asset ClassMetadata and is registered.
 		virtual bool IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const = 0;
 
 		UE_DEPRECATED(5.6, "Moved to Iterate ClassInfo")

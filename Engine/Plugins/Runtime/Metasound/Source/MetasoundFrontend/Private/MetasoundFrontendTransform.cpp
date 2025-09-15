@@ -546,16 +546,16 @@ namespace Metasound
 					UpdatedClasses.Add(Class.ID);
 
 					// Check if a updated minor version exists.
-					FMetasoundFrontendClass ClassWithHighestMinorVersion;
-					const bool bFoundClassInSearchEngine = Frontend::ISearchEngine::Get().FindClassWithHighestMinorVersion(NodeClassKey.ClassName, NodeClassKey.Version.Major, ClassWithHighestMinorVersion);
+					FMetaSoundClassInfo ClassInfoWithHighestMinorVersion;
+					const bool bFoundClassInSearchEngine = Frontend::ISearchEngine::Get().FindRegisteredClass(NodeClassKey.ClassName, NodeClassKey.Version.Major, ClassInfoWithHighestMinorVersion);
 
-					if (bFoundClassInSearchEngine && (ClassWithHighestMinorVersion.Metadata.GetVersion() > NodeClassKey.Version))
+					if (bFoundClassInSearchEngine && (ClassInfoWithHighestMinorVersion.Version > NodeClassKey.Version))
 					{
-						const FMetasoundFrontendVersionNumber UpdateVersion = ClassWithHighestMinorVersion.Metadata.GetVersion();
+						const FMetasoundFrontendVersionNumber UpdateVersion = ClassInfoWithHighestMinorVersion.Version;
 
 						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': Newer version '%s' found."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *UpdateVersion.ToString());
 
-						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, FNodeClassRegistryKey(ClassWithHighestMinorVersion.Metadata)));
+						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, ClassInfoWithHighestMinorVersion.ToRegistryKey()));
 					}
 					else if (InterfaceUpdates.ContainsChanges())
 					{

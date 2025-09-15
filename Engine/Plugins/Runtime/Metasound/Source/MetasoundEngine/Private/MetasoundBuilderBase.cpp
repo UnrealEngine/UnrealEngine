@@ -300,15 +300,15 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNodeByClassName(const FMetasoundF
 	using namespace Metasound::Frontend;
 
 	FMetaSoundNodeHandle NewHandle;
-	FMetasoundFrontendClass RegisteredClass;
-	if (!ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, MajorVersion, RegisteredClass))
+	FMetaSoundClassInfo ClassInfo;
+	if (!ISearchEngine::Get().FindRegisteredClass(InClassName, MajorVersion, ClassInfo))
 	{
 		UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d': Class not found"), *InClassName.ToString(), MajorVersion);
 		OutResult = EMetaSoundBuilderResult::Failed;
 		return NewHandle;
 	}
 
-	if (!EnumHasAnyFlags(RegisteredClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+	if (!EnumHasAnyFlags(ClassInfo.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
 	{
 		UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
 			*InClassName.ToString(),

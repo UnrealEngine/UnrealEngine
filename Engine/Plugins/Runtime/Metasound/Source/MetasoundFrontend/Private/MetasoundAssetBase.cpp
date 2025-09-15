@@ -83,7 +83,6 @@ namespace Metasound
 				FDocumentNodeRegistryEntryForSerialization(const FMetasoundFrontendDocument& InDocument, const FTopLevelAssetPath& InAssetPath)
 					: Interfaces(InDocument.Interfaces)
 					, FrontendClass(InDocument.RootGraph)
-					, ClassInfo(InDocument.RootGraph)
 					, AssetPath(InAssetPath)
 				{
 					// Copy FrontendClass to preserve original document.
@@ -93,11 +92,6 @@ namespace Metasound
 				FDocumentNodeRegistryEntryForSerialization(const FDocumentNodeRegistryEntryForSerialization& InOther) = default;
 
 				virtual ~FDocumentNodeRegistryEntryForSerialization() = default;
-
-				virtual const FNodeClassInfo& GetClassInfo() const override
-				{
-					return ClassInfo;
-				}
 
 				virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const override { return nullptr; }
 				virtual TUniquePtr<INode> CreateNode(FNodeData) const override { return nullptr; }
@@ -133,7 +127,6 @@ namespace Metasound
 			private:
 				TSet<FMetasoundFrontendVersion> Interfaces;
 				FMetasoundFrontendClass FrontendClass;
-				FNodeClassInfo ClassInfo;
 				FTopLevelAssetPath AssetPath;
 			};
 
