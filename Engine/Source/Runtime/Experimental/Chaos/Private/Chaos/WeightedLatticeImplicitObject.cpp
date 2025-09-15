@@ -361,7 +361,7 @@ struct FWeightedLatticeBvEntry
 	}
 };
 
-void FWeightedLatticeImplicitObject::UpdateSpatialHierarchy()
+void FWeightedLatticeImplicitObject::UpdateSpatialHierarchy(const FReal MinLodSize)
 {
 	if (!bSpatialDirty)
 	{
@@ -384,7 +384,7 @@ void FWeightedLatticeImplicitObject::UpdateSpatialHierarchy()
 		}
 	}
 
-	Spatial.Initialize(Entries);
+	Spatial.Initialize(Entries, MinLodSize);
 
 	bSpatialDirty = false;
 }

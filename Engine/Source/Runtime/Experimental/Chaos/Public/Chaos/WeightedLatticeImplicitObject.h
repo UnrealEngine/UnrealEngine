@@ -87,7 +87,7 @@ public:
 	CHAOS_API virtual void Serialize(FChaosArchive& Ar) override;
 
 	CHAOS_API FVec3 GetDeformedPoint(const FVec3& UndeformedPoint) const;
-	CHAOS_API void UpdateSpatialHierarchy();
+	CHAOS_API void UpdateSpatialHierarchy(const FReal MinLodSize = 0.);
 	CHAOS_API void FinalizeConstruction();
 	CHAOS_API void DeformPoints(const TArray<FTransform>& RelativeTransforms);
 
