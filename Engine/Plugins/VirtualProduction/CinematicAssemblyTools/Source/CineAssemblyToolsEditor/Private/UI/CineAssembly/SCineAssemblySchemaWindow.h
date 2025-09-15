@@ -6,7 +6,6 @@
 
 #include "CineAssemblySchema.h"
 #include "Input/DragAndDrop.h"
-#include "PropertyCustomizationHelpers.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -37,9 +36,6 @@ class SSchemaAssetTableRow : public STableRow<TSharedPtr<FSchemaAssetParameters>
 public:
 	/** Editable text widget stored in this row to easily trigger edit mode */
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
-
-	/** Object entry box for picking possible Template sequences, and stored in this row to easily trigger edit mode. */
-	TSharedPtr<SObjectPropertyEntryBox> TemplateObjectEntry;
 };
 
 /** An entry in the content folder tree view with knowledge of its path, children, and parent */
@@ -72,9 +68,6 @@ struct FSchemaTreeItem
 
 	/** The text widget that displays this item's name and supports renaming */
 	TSharedPtr<SInlineEditableTextBlock> NameWidget;
-
-	/** Object entry box for picking possible Template sequences and supports changing the template. */
-	TSharedPtr<SObjectPropertyEntryBox> TemplateObjectEntry;
 };
 
 /** Drag and Drop operation to handle dragging schema assets and folders  */
@@ -209,6 +202,9 @@ private:
 
 	/** Create the context menu when the content tree view is right-clicked */
 	TSharedPtr<SWidget> MakeContentTreeContextMenu();
+
+	/** Handles double clicks on the tree view to rename the item */
+	void OnTreeViewDoubleClick(TSharedPtr<FSchemaTreeItem> TreeItem);
 
 	/** Handles key presses on the tree view */
 	FReply OnTreeViewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
