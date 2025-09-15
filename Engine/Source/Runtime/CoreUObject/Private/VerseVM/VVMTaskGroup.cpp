@@ -96,13 +96,12 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 {
 	FCellUniqueLock Lock(Mutex);
 
-	// RemoveByHash allows us to avoid constructing a temporary TWriteBarrier<VTask> and
-	// running an unnecessary write barrier.
 	bool bFoundTask = false;
 	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
 		bFoundTask = ActiveTasks.Remove(TWeakBarrier<VTask>(Task)) > 0;
 	});
 	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+
 	return bFoundTask;
 }
 
