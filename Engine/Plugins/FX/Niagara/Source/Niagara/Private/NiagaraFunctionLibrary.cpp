@@ -671,6 +671,50 @@ void UNiagaraFunctionLibrary::SetVolumeTextureObject(UNiagaraComponent* NiagaraS
 	SetTextureObject(NiagaraSystem, OverrideName, Texture);
 }
 
+TArray<FNiagaraUserParameterInfo> UNiagaraFunctionLibrary::GetAllUserParameters(UNiagaraSystem* NiagaraSystem)
+{
+	TArray<FNiagaraUserParameterInfo> Result;
+	if (NiagaraSystem)
+	{
+		TArray<FNiagaraVariable> Parameters;
+		NiagaraSystem->GetExposedParameters().GetUserParameters(Parameters);
+		for (const FNiagaraVariable& UserVar : Parameters)
+		{
+			FNiagaraUserParameterInfo& ParameterInfo = Result.AddDefaulted_GetRef();
+			ParameterInfo.ParameterName = UserVar.GetName();
+			ParameterInfo.ParameterType = UserVar.GetType().GetStruct();
+			ParameterInfo.TypeName = UserVar.GetType().GetFName();
+			ParameterInfo.ParameterSizeBytes = UserVar.GetType().GetSize();
+			ParameterInfo.bIsEnumType = UserVar.GetType().IsEnum();
+		}
+	}
+	return Result;
+}
+
+TArray<FNiagaraMinimalEmitterInfo> UNiagaraFunctionLibrary::GetAllEmitters(UNiagaraSystem* NiagaraSystem)
+{
+	TArray<FNiagaraMinimalEmitterInfo> Result;
+	if (NiagaraSystem)
+	{
+		for (const FNiagaraEmitterHandle& EmitterHandle : NiagaraSystem->GetEmitterHandles())
+		{
+			
+			FNiagaraMinimalEmitterInfo& EmitterInfo = Result.AddDefaulted_GetRef();
+			EmitterInfo.EmitterName = EmitterHandle.GetName();
+			EmitterInfo.bIsEnabled = EmitterHandle.GetIsEnabled();
+			EmitterInfo.bIsLightweight = EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless;
+			
+			EmitterHandle.ForEachEnabledRendererWithIndex([&EmitterInfo](const UNiagaraRendererProperties* Properties, int32)
+				{
+					TArray<UMaterialInterface*> Materials;
+					Properties->GetUsedMaterials(nullptr, Materials);
+					EmitterInfo.UsedRendererMaterials.Append(Materials);
+				});
+		}
+	}
+	return Result;
+}
+
 UNiagaraDataInterface* UNiagaraFunctionLibrary::GetDataInterface(UClass* DIClass, UNiagaraComponent* NiagaraSystem, FName OverrideName)
 {
 	if (NiagaraSystem == nullptr)

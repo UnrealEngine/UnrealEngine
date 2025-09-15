@@ -16,6 +16,51 @@
 class UNiagaraComponent;
 class USceneComponent;
 class UVolumeTexture;
+class UMaterialInterface;
+
+USTRUCT(MinimalAPI, BlueprintType)
+struct FNiagaraUserParameterInfo
+{
+	GENERATED_BODY()
+
+	/** The name of the user parameter */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	FName ParameterName;
+
+	// the underlying struct, uobject class or enum of the parameter
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	TObjectPtr<UStruct> ParameterType;
+
+	// the name of the underlying type (e.g. Vector3f)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	FName TypeName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	int32 ParameterSizeBytes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	bool bIsEnumType;
+};
+
+USTRUCT(MinimalAPI, BlueprintType)
+struct FNiagaraMinimalEmitterInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	FName EmitterName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	bool bIsEnabled = false;
+
+	// set to true if this is a lightweight emitter
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	bool bIsLightweight = false;
+
+	// A list of all materials referenced by renderers in this emitter. Could actually be less on the cooked target platform, depending on scalability settings.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	TArray<TObjectPtr<UMaterialInterface>> UsedRendererMaterials;
+};
 
 /**
 * A C++ and Blueprint accessible library of utility functions for accessing Niagara simulations
@@ -96,6 +141,14 @@ public:
 	/** Overrides the Volume Texture for a Niagara Volume Texture Data Interface User Parameter.*/
 	UFUNCTION(BlueprintCallable, Category = Niagara)
 	static NIAGARA_API void SetVolumeTextureObject(UNiagaraComponent* NiagaraSystem, UPARAM(DisplayName = "Parameter Name") const FString& OverrideName, UVolumeTexture* Texture);
+
+	/** Returns basic info on all user parameters of a niagara system.*/
+	UFUNCTION(BlueprintCallable, Category = Niagara)
+	static NIAGARA_API TArray<FNiagaraUserParameterInfo> GetAllUserParameters(UNiagaraSystem* NiagaraSystem);
+
+	/** Returns basic info on all emitters of a niagara system.*/
+	UFUNCTION(BlueprintCallable, Category = Niagara)
+	static NIAGARA_API TArray<FNiagaraMinimalEmitterInfo> GetAllEmitters(UNiagaraSystem* NiagaraSystem);
 	
 	/** Finds an array interface of the given class. */
 	static NIAGARA_API UNiagaraDataInterface* GetDataInterface(UClass* DIClass, UNiagaraComponent* NiagaraSystem, FName OverrideName);
