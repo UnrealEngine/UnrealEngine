@@ -10,8 +10,6 @@
 #include "FootageIngest/LiveLinkFaceConnectionIngest.h"
 #include "FootageIngest/HMCArchiveIngest.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 namespace UE::MetaHuman
 {
 FIngesterParams::FIngesterParams(
@@ -317,6 +315,5 @@ void FIngester::ProxyEvent(TSharedPtr<const FCaptureEvent> Event)
 {
 	PublishEventPtr(MoveTemp(Event));
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 }

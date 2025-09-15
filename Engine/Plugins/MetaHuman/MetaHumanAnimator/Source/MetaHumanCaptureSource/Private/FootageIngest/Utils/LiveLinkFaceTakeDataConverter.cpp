@@ -16,8 +16,6 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanTakeDataConverter"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 /**
 * Utility class that closes an input/output media operation upon destruction
 */
@@ -678,8 +676,6 @@ void FLiveLinkFaceTakeDataConverter::OnAsyncTaskProgressUpdate(const FIngestTask
 
 	NotifyProgress(TotalProgress / AsyncTaskProgresses.Num());
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 #undef LOCTEXT_NAMESPACE

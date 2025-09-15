@@ -8,7 +8,6 @@ FExportCommunication::FExportCommunication()
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<void> FExportCommunication::Init()
 {
 	return Client.Init();
@@ -37,7 +36,9 @@ TProtocolResult<void> FExportCommunication::SendRequest(FExportHeader InHeader, 
 	TProtocolResult<void> SerializeResult = FExportRequestPacket::Serialize(Packet, Writer);
 	if (SerializeResult.IsError())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return SerializeResult.ClaimError();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return ResultOk;
@@ -64,8 +65,10 @@ TProtocolResult<TStaticArray<uint8, 16>> FExportCommunication::ReceiveFileHash()
 
 TProtocolResult<void> FExportRequestPacket::Serialize(const FExportRequestPacket& InRequestPacket, ITcpSocketWriter& InWriter)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CPS_CHECK_VOID_RESULT(FExportHeader::Serialize(InRequestPacket.Header, InWriter));
 	CPS_CHECK_VOID_RESULT(FExportRequest::Serialize(InRequestPacket.Request, InWriter));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return ResultOk;
 }
@@ -75,16 +78,19 @@ TProtocolResult<FExportResponseHeader> FExportResponseHeader::Deserialize(ITcpSo
 	TProtocolResult<FExportHeader> HeaderResult = FExportHeader::Deserialize(InReader);
 	if (HeaderResult.IsError())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return HeaderResult.ClaimError();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	TProtocolResult<FExportResponse> ResponseResult = FExportResponse::Deserialize(InReader);
 	if (ResponseResult.IsError())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ResponseResult.ClaimError();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FExportResponseHeader ResponseHeader = { HeaderResult.ClaimResult(), ResponseResult.ClaimResult() };
 	return ResponseHeader;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

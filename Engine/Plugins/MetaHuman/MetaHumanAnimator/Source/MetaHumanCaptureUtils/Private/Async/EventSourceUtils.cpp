@@ -39,7 +39,6 @@ namespace detail
 		EventToHandlersMap.Add({ InEventName, FHandlers{} });
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void FCaptureEventSourceBase::PublishEventInternal(TSharedPtr<const FCaptureEvent> InEvent) const
 	{
 		FRWScopeLock Guard(HandlersLock, FRWScopeLockType::SLT_ReadOnly);
@@ -47,5 +46,4 @@ namespace detail
 		check(Handlers != nullptr);
 		Handlers->Broadcast(InEvent);
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

@@ -65,7 +65,6 @@ FString FLiveLinkFaceTakeMetadata::MOVFileName() const
 	return FString::Format(TEXT("{0}.mov"), { CommonFileNamePrefix() });
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FMetaHumanTakeInfo FLiveLinkFaceTakeInfo::ConvertToMetaHumanTakeInfo(const FString& InTakesOriginDirectory) const
 {
 	FMetaHumanTakeInfo TakeInfo;
@@ -84,7 +83,6 @@ FMetaHumanTakeInfo FLiveLinkFaceTakeInfo::ConvertToMetaHumanTakeInfo(const FStri
 	TakeInfo.Issues = Issues;
 	return TakeInfo;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FString FLiveLinkFaceTakeInfo::GetTakeName() const
 {	
@@ -332,7 +330,6 @@ bool FLiveLinkFaceMetadataParser::ParseTakeInfo(const FString& InTakeDirectory, 
 	// 	"deviceModel" : "iPhone13,3"
 	// }
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TValueOrError<FLiveLinkFaceTakeMetadata, FMetaHumanCaptureError> ParseResult = ParseTakeMetadata(TakeMetadataJson);
 
 	if (ParseResult.HasError())
@@ -341,7 +338,6 @@ bool FLiveLinkFaceMetadataParser::ParseTakeInfo(const FString& InTakeDirectory, 
 		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Failed to parse take metadata: %s"), *Error.GetMessage());
 		return false;
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (!ParseResult.HasValue())
 	{
@@ -362,7 +358,6 @@ bool FLiveLinkFaceMetadataParser::ParseThumbnail(const FString& InTakeDirectory,
 	return FFileHelper::LoadFileToArray(OutTakeInfo.RawThumbnailData, *ThumbnailFile);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TValueOrError<FLiveLinkFaceTakeMetadata, FMetaHumanCaptureError> FLiveLinkFaceMetadataParser::ParseTakeMetadata(const TSharedPtr<FJsonObject> JsonObject)
 {
 	FLiveLinkFaceTakeMetadata TakeMetadata;
@@ -427,7 +422,6 @@ FMetaHumanCaptureError FLiveLinkFaceMetadataParser::CreateErrorForMissingJsonKey
 {
 	return FMetaHumanCaptureError(NotFound, FString::Format(TEXT("Missing value for key '{0}' in Live Link Face Metadata"), {Key}));
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TArray<TSharedPtr<FJsonValue>> FLiveLinkFaceMetadataParser::ParseJsonArrayFromFile(const FString& InFilePath)
 {

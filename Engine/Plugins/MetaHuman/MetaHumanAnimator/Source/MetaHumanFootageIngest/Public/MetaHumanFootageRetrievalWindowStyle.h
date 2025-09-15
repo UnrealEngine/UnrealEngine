@@ -6,8 +6,7 @@
 #include "Styling/SlateStyle.h"
 
 /** A Style set for Footage Retrieval window */
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
-	FMetaHumanFootageRetrievalWindowStyle : public FSlateStyleSet
+class FMetaHumanFootageRetrievalWindowStyle: public FSlateStyleSet
 {
 public:
 
