@@ -34,6 +34,7 @@ public:
 
 		EGroupType GroupType = EGroupType::Root;
 		EAllowedReferences AllowedReferences = EAllowedReferences::None;
+		int32 DesiredChunkId = INDEX_NONE;
 	};
 
 	typedef TMap<FName, FGroup> TGroupMap;
@@ -61,6 +62,11 @@ public:
 	void SetAllowedReferences(FName InGroupName, EAllowedReferences InAllowedReferences)
 	{
 		PackageGroups.FindOrAdd(InGroupName).AllowedReferences = InAllowedReferences;
+	}
+
+	void SetDesiredChunkId(FName InGroupName, int32 InChunkId)
+	{
+		PackageGroups.FindOrAdd(InGroupName).DesiredChunkId = InChunkId;
 	}
 
 	void AddReleasedKey(FGuid InKey)
