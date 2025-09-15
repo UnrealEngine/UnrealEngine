@@ -267,6 +267,8 @@ private:
 	bool bIsInitialized = false;
 	UE_API void FinishInitialization();
 
+	UE_API void OnJoinPartyComplete(const FJoinPartyResult& JoinPartyResult, FOnlinePartyTypeId PartyTypeId, IOnlinePartyJoinInfoConstPtr SentInvite) const;
+
 #if !UE_BUILD_SHIPPING
 	// Debug info for initializing social user
 	class FDebugInitializer;
