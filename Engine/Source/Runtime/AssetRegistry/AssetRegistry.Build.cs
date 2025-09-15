@@ -13,7 +13,8 @@ public class AssetRegistry : ModuleRules
 				"TraceLog",
 				"ApplicationCore",
 				"Projects",
-				"TelemetryUtils"
+				"TelemetryUtils",
+				"PakFile"
 			}
 			);
 
