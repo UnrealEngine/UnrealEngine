@@ -17,12 +17,17 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct F
 
 		const bool bMoodChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Mood);
 		const bool bMoodIntensityChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MoodIntensity);
+		const bool bLookaheadChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Lookahead);
 
 		FMetaHumanAudioBaseLiveLinkSubject* AudioSubject = (FMetaHumanAudioBaseLiveLinkSubject*) Subject;
 
 		if (bMoodChanged || bMoodIntensityChanged)
 		{
 			AudioSubject->SetMood(Mood, MoodIntensity);
+		}
+		else if (bLookaheadChanged)
+		{
+			AudioSubject->SetLookahead(Lookahead);
 		}
 	}
 }

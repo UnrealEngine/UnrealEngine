@@ -690,6 +690,7 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 
 			RealtimeSpeechToAnimSolver->SetMood(RealtimeAudioDrivenAnimationSolveOverrides.Mood);
 			RealtimeSpeechToAnimSolver->SetMoodIntensity(RealtimeAudioDrivenAnimationSolveOverrides.MoodIntensity);
+			RealtimeSpeechToAnimSolver->SetLookahead(RealtimeAudioDrivenAnimationSolveOverrides.Lookahead);
 		}
 		else
 		{
@@ -1269,6 +1270,7 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 	  * @EventParam <RealtimeAudioSolve> <bool>
 	  * @EventParam <Mood> <string>
 	  * @EventParam <MoodIntensity> <float>
+	  * @EventParam <Lookahead> <int32>
 	  * @EventParam <FrameRanges> <string>
 	  * @EventParam <ExcludedFrames> <string>
 	  * @EventParam <TimeTaken> <double>
@@ -1354,6 +1356,7 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 		{
 			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Mood"), UEnum::GetDisplayValueAsText(RealtimeAudioDrivenAnimationSolveOverrides.Mood).ToString()));
 			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MoodIntensity"), RealtimeAudioDrivenAnimationSolveOverrides.MoodIntensity));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Lookahead"), RealtimeAudioDrivenAnimationSolveOverrides.Lookahead));
 		}
 		else
 		{

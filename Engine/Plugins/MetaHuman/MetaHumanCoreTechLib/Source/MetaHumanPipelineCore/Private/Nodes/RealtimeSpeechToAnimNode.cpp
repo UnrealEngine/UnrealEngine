@@ -183,7 +183,7 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 			// Prepare the lookahead array
 			TArray<int64> LookaheadArray;
 			LookaheadArray.SetNumZeroed(1);
-			LookaheadArray[0] = 4; // 4 frames of lookahead = 80ms latency
+			LookaheadArray[0] = GetLookahead() / 20; // lookahead needs to be in frames, 1 frame = 20ms
 
 			// Run the speech solver
 			TArray<UE::NNE::FTensorBindingCPU> Inputs, Outputs;
@@ -301,6 +301,20 @@ float FRealtimeSpeechToAnimNode::GetMoodIntensity(void)
 	FScopeLock Lock(&MoodMutex);
 
 	return MoodIntensity;
+}
+
+void FRealtimeSpeechToAnimNode::SetLookahead(int32 InLookahead)
+{
+	FScopeLock Lock(&LookaheadMutex);
+
+	Lookahead = InLookahead;
+}
+
+int32 FRealtimeSpeechToAnimNode::GetLookahead(void)
+{
+	FScopeLock Lock(&LookaheadMutex);
+
+	return Lookahead;
 }
 
 }
