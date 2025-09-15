@@ -194,6 +194,11 @@ namespace UnrealBuildTool.Rules
 				bEnableUsdSdk = false;
 			}
 
+			if (!Target.bCompilePython)
+			{
+				bEnableUsdSdk = false;
+			}
+
 			// If you want to use USD in a monolithic target, you'll have to use the ANSI allocator.
 			// USD always uses the ANSI C allocators directly. In a DLL UE build (so not monolithic) we can just override the operators new and delete
 			// on each module with versions that use either the ANSI (so USD-compatible) allocators or the UE allocators (ModuleBoilerplate.h) when appropriate.
@@ -226,11 +231,6 @@ namespace UnrealBuildTool.Rules
 			)
 			{
 				PublicDefinitions.Add("USD_FORCE_DISABLED=1");
-				bEnableUsdSdk = false;
-			}
-			else if (!Target.bCompilePython && Target.bMergeModules)
-			{
-				PublicDefinitions.Add("USD_FORCE_DISABLED=0");
 				bEnableUsdSdk = false;
 			}
 			else
