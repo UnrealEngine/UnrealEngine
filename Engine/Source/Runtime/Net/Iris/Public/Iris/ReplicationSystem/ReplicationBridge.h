@@ -184,14 +184,6 @@ protected:
 	*/
 	IRISCORE_API virtual bool CacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 
-	/**
-	 * Called when the instance is detached from the protocol on request by the remote. 
-	 * @param Handle The handle of the object to destroy or tear off.
-	 * @param DestroyReason Reason for destroying the instance. 
-	 * @param DestroyFlags Special flags such as whether the instance may be destroyed when reason is TearOff, which may revert to destroying, or Destroy.
-	 */
-	IRISCORE_API virtual void DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags,  UE::Net::FNetObjectFactoryId NetFactoryId);
-
 	/** Called when we detach instance protocol from the local instance */
 	IRISCORE_API virtual void DetachInstance(FNetRefHandle Handle);
 
@@ -224,7 +216,7 @@ protected:
 	IRISCORE_API void InternalAttachInstanceToNetRefHandle(FNetRefHandle RefHandle, bool bBindInstanceProtocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, UObject* Instance, FNetHandle NetHandle);
 
 	/** Detach instance from NetRefHandle and destroy the instance protocol. */
-	IRISCORE_API void InternalDetachInstanceFromNetRefHandle(FNetRefHandle Handle);
+	IRISCORE_API void InternalDetachInstanceFromNetRefHandle(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 
 	/** Destroy the handle and all internal book keeping associated with it. */
 	IRISCORE_API void InternalDestroyNetObject(FNetRefHandle Handle);
@@ -271,8 +263,6 @@ private:
 
 	// Internal operations invoked by ReplicationSystem/ReplicationWriter
 	
-	void DetachSubObjectInstancesFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
-	
 	enum class EPendingEndReplicationImmediate : uint8
 	{
 		Yes,
@@ -283,15 +273,12 @@ private:
 	// it will be kept around until the handle is no longer ref-counted by any connection. It will however be removed from the set of scopeable objects after the first update so new connections will not add it to their scope.
 	void AddPendingEndReplication(FNetRefHandle Handle, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate = EPendingEndReplicationImmediate::No);
 
-	void CallPreSendUpdate(float DeltaSeconds);	
+	void CallPreSendUpdate(float DeltaSeconds);
 	void CallPreSendUpdateSingleHandle(FNetRefHandle Handle);
 	void CallUpdateInstancesWorldLocation();
 	bool CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle);
-	bool CallWriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
 	void CallPruneStaleObjects();
-	void CallGetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const;
 	void CallDetachInstance(FNetRefHandle Handle);
-	void CallDetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags, UE::Net::FNetObjectFactoryId NetFactoryId);
 
 	void PreReceiveUpdate();
 	void PostReceiveUpdate();
