@@ -88,7 +88,7 @@ bool FAESGCMHandlerComponent::IsValid() const
 }
 
 
-// Incoming & Outgoing pakcets will always operate on byte level. No bit-aligned stuff is supported here for efficiency reasons.
+// Incoming & Outgoing packets will always operate on byte level. No bit-aligned stuff is supported here for efficiency reasons.
 
 // Encrypted packed layout: 
 // [iv:12] [auth:16] [ciphertext:N]
@@ -376,9 +376,9 @@ EPlatformCryptoResult FAESGCMHandlerComponent::Encrypt(TArrayView<uint8> OutCiph
 
 int32 FAESGCMHandlerComponent::GetReservedPacketBits() const
 {
-	// Worst case includes the IV and AuthTag
-	// For unencrypted packets it is just an extra one byte, which is smaller
-	return (IVSizeInBytes + AuthTagSizeInBytes) * 8;
+	// Worst case includes padding up to the next whole byte and the IV and AuthTag
+	// For unencrypted packets it is padding plus an extra one byte, which is smaller
+	return 7 + (IVSizeInBytes + AuthTagSizeInBytes) * 8;
 }
 
 void FAESGCMHandlerComponent::CountBytes(FArchive& Ar) const
