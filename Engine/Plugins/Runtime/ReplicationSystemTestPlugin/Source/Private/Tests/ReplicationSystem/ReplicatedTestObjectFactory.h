@@ -44,7 +44,7 @@ public:
 	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
 	virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
-	virtual void SubObjectDestroyedFromReplication(const FDestroyedContext& Context) override;
+	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) override;
 
 	//------------------------------------------------------------------------
 
