@@ -336,6 +336,8 @@ bool FSourceControlBackend::Initialize(const FString& ConfigEntry)
 
 IVirtualizationBackend::EConnectionStatus FSourceControlBackend::OnConnect()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSourceControlBackend::OnConnect);
+
 	FScopedSlowTask SlowTask(1.0f, LOCTEXT("OnConnect", "Connecting to virtualized asset revision control backend..."));
 	SlowTask.EnterProgressFrame(1.0f);
 	SlowTask.ForceRefresh();
