@@ -1419,7 +1419,10 @@ void URigVMEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2D& P
 	{
 		if (URigVMController* Controller = RigNode->GetController())
 		{
-			Controller->SetNodePosition(RigNode->GetModelNode(), Position, bSetupUndo, false, false);
+			if  (!URigVMHost::IsGarbageOrDestroyed(Controller))
+			{
+				Controller->SetNodePosition(RigNode->GetModelNode(), Position, bSetupUndo, false, false);
+			}
 		}
 	}
 	
@@ -1429,7 +1432,10 @@ void URigVMEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2D& P
 		{
 			if (URigVMController* Controller = Graph->GetController())
 			{
-				Controller->SetNodePositionByName(CommentNode->GetFName(), Position, bSetupUndo, false, false);
+				if  (!URigVMHost::IsGarbageOrDestroyed(Controller))
+				{
+					Controller->SetNodePositionByName(CommentNode->GetFName(), Position, bSetupUndo, false, false);
+				}
 			}
 		}
 	}
