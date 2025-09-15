@@ -1338,11 +1338,6 @@ void UNiagaraRendererProperties::SetIsEnabled(bool bInIsEnabled)
 	#endif
 
 		bIsEnabled = bInIsEnabled;
-
-		if (UNiagaraSystem* NiagaraSystem = GetTypedOuter<UNiagaraSystem>())
-		{
-			NiagaraSystem->ComputeRenderersDrawOrder();
-		}
 	}
 }
 
