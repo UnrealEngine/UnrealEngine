@@ -198,6 +198,8 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 
 		EditorViewportClient->Invalidate();
 	}
+
+	OnSetupScene();
 }
 
 void SPCGEditorViewport::ResetScene()
@@ -229,6 +231,8 @@ void SPCGEditorViewport::ResetScene()
 	{
 		OnFocusViewportToSelection();
 	}
+
+	OnResetScene();
 }
 
 TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()

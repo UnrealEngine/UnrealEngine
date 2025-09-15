@@ -6,5 +6,5 @@
 
 namespace UE::PCGEditor
 {
-	FToolMenuEntry CreatePCGViewportSubmenu();
+	PCGEDITOR_API FToolMenuEntry CreatePCGViewportSubmenu();
 }
