@@ -78,6 +78,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = Mover, meta = (Keywords = "HasTag"))
 	CHAOSMOVER_API bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
+	ENetRole GetLocalRole() const { return OwnerLocalRole; }
+
 	struct FInitParams
 	{
 		TMap<FName, TWeakObjectPtr<UBaseMovementMode>> ModesToRegister;
@@ -97,6 +99,7 @@ public:
 	};
 
 	CHAOSMOVER_API void Init(const FInitParams& InitParams);
+	CHAOSMOVER_API void SetOwner(const AActor* Owner);
 	CHAOSMOVER_API void Deinit();
 
 	CHAOSMOVER_API void ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
@@ -217,4 +220,5 @@ private:
 	int32 InternalServerFrame = 0;
 
 	bool bInitialized = false;
+	ENetRole OwnerLocalRole = ENetRole::ROLE_None;
 };

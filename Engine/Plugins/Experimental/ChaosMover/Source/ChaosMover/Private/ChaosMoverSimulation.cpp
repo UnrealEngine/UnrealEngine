@@ -161,6 +161,16 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	bInitialized = true;
 }
 
+void UChaosMoverSimulation::SetOwner(const AActor* Owner)
+{
+	if (ensure(Owner))
+	{
+		OwnerLocalRole = Owner->GetLocalRole();
+		StateMachine.SetOwnerActorName(Owner->GetName());
+		StateMachine.SetOwnerActorLocalNetRole(OwnerLocalRole);
+	}
+}
+
 void UChaosMoverSimulation::Deinit()
 {
 	bInitialized = false;
