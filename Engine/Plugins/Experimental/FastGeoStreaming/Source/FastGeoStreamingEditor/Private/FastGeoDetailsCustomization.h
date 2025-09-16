@@ -13,7 +13,7 @@ class FConvertFastGeoSettingsAssetButtonCustomization : public IPropertyTypeCust
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 	
-	// IDetailCustomization interface
+	// IPropertyTypeCustomization interface
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override {}
 };
