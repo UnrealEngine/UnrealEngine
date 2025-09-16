@@ -3,7 +3,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "Async/ExternalMutex.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMType.h"

@@ -3,8 +3,6 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMMap.h"
-#include "Async/ExternalMutex.h"
-#include "Async/UniqueLock.h"
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"

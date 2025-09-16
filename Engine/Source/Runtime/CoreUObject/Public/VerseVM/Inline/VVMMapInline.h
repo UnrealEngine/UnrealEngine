@@ -4,8 +4,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "Async/ExternalMutex.h"
-#include "Async/UniqueLock.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMNativeAllocationGuard.h"
