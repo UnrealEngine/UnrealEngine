@@ -36,7 +36,7 @@ UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& Objec
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
 
 #if WITH_EDITOR
-	if (!IsTemplate())
+	if (!IsTemplate() && !HasAnyFlags(RF_Transient))
 	{
 		FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UAnimNextAnimationGraph::OnPreForceDeleteObjects);
 	}
@@ -112,7 +112,7 @@ void UAnimNextAnimationGraph::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	if (!IsTemplate())
+	if (!IsTemplate() && !HasAnyFlags(RF_Transient))
 	{
 		FEditorDelegates::OnPreForceDeleteObjects.RemoveAll(this);
 	}
