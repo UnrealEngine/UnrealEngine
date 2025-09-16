@@ -200,8 +200,6 @@ FOnDemandIoStore::FOnDemandIoStore()
 	DebugCommands = MakeUnique<FOnDemandDebugCommands>(this);
 #endif // !UE_BUILD_SHIPPING
 
-	HttpClient = MakeUnique<FOnDemandHttpThread>();
-	Installer = MakeUnique<FOnDemandContentInstaller>(*this, *HttpClient);
 	FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FOnDemandIoStore::OnEncryptionKeyAdded);
 }
 
@@ -389,6 +387,12 @@ FIoStatus FOnDemandIoStore::Initialize()
 		FIoDispatcher::Get().Mount(HttpIoBackend.ToSharedRef(), HttpBackendPriority);
 		FHttpIoDispatcher::OnHostGroupRegistered().AddRaw(this, &FOnDemandIoStore::OnHostGroupRegistered);
 	}
+	else
+	{
+		HttpClient = MakeUnique<FOnDemandHttpThread>();
+	}
+
+	Installer = MakeUnique<FOnDemandContentInstaller>(*this, HttpClient.Get());
 
 	return InstallCacheStatus;
 }
