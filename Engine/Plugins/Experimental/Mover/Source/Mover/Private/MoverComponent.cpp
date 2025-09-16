@@ -377,6 +377,14 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		UpdateCachedFrameState(SyncState, AuxState);
 	}
 
+	if (PrimaryVisualComponent)
+	{
+		if (!PrimaryVisualComponent->GetRelativeTransform().Equals(BaseVisualComponentTransform))
+		{
+			PrimaryVisualComponent->SetRelativeTransform(BaseVisualComponentTransform);
+		}
+	}
+	
 	if (OnPostFinalize.IsBound())
 	{
 		OnPostFinalize.Broadcast(MoverSyncStateDoubleBuffer.GetReadable(), CachedLastAuxState);
@@ -406,13 +414,6 @@ void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, c
 			{
 				FTransform ActorTransform = FTransform(MoverState->GetOrientation_WorldSpace(), MoverState->GetLocation_WorldSpace(), FVector::OneVector);
 				PrimaryVisualComponent->SetWorldTransform(BaseVisualComponentTransform * ActorTransform);	// smoothed location with base offset applied
-			}
-		}
-		else
-		{
-			if (!PrimaryVisualComponent->GetRelativeTransform().Equals(BaseVisualComponentTransform))
-			{
-				PrimaryVisualComponent->SetRelativeTransform(BaseVisualComponentTransform);
 			}
 		}
 	}
