@@ -196,6 +196,32 @@ public:
 		return PointCloud && PointCloud->HasPointsByRay(Ray.TransformBy(GetComponentTransform().Inverse()), Radius, bVisibleOnly);
 	}
 
+	UFUNCTION(BlueprintPure, Category = "Lidar Point Cloud")
+	TArray<FLidarPointCloudPoint> GetSelectedPointsAsCopies(bool bReturnWorldSpace) const
+	{
+		TArray<FLidarPointCloudPoint> Points;
+#if WITH_EDITOR
+		GetSelectedPointsAsCopies(Points, bReturnWorldSpace);
+#endif
+		return Points;
+	}
+#if WITH_EDITOR
+	void GetSelectedPointsAsCopies(TArray<FLidarPointCloudPoint>& Points, bool bReturnWorldSpace) const
+	{
+		if(PointCloud)
+		{
+			PointCloud->GetSelectedPointsAsCopies(Points, bReturnWorldSpace ? GetComponentTransform() : FTransform());
+		}
+	}
+	void GetSelectedPointsAsCopies(TArray64<FLidarPointCloudPoint>& Points, bool bReturnWorldSpace) const
+	{
+		if(PointCloud)
+		{
+			PointCloud->GetSelectedPointsAsCopies(Points, bReturnWorldSpace ? GetComponentTransform() : FTransform());
+		}
+	}
+#endif
+	
 	/** Populates the array with the list of points within the given sphere. */
 	void GetPointsInSphere(TArray<FLidarPointCloudPoint*>& SelectedPoints, const FVector& Center, const float& Radius, const bool& bVisibleOnly) { GetPointsInSphere(SelectedPoints, FSphere(Center, Radius), bVisibleOnly); }
 	void GetPointsInSphere(TArray64<FLidarPointCloudPoint*>& SelectedPoints, const FVector& Center, const float& Radius, const bool& bVisibleOnly) { GetPointsInSphere(SelectedPoints, FSphere(Center, Radius), bVisibleOnly); }
@@ -243,6 +269,7 @@ public:
 		GetPointsInSphereAsCopies(Points, FSphere(Center, Radius), bVisibleOnly, bReturnWorldSpace);
 		return Points;
 	}
+
 	void GetPointsInSphereAsCopies(TArray<FLidarPointCloudPoint>& SelectedPoints, const FSphere& Sphere, const bool& bVisibleOnly, const bool& bReturnWorldSpace)
 	{
 		if (PointCloud)
@@ -509,7 +536,6 @@ public:
 	void DeleteSelected();
 	void InvertSelection();
 	int64 NumSelectedPoints();
-	void GetSelectedPointsAsCopies(TArray64<FLidarPointCloudPoint>& SelectedPoints);
 	void ClearSelection();
 #endif
 	

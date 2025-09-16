@@ -1934,7 +1934,8 @@ void FLidarPointCloudOctree::GetSelectedPoints(TArray64<FLidarPointCloudPoint*>&
 	ITERATE_SELECTED({ SelectedPoints.Add(Point); }, {});
 }
 
-void FLidarPointCloudOctree::GetSelectedPointsAsCopies(TArray64<FLidarPointCloudPoint>& SelectedPoints, const FTransform& Transform) const
+template <typename T>
+void FLidarPointCloudOctree::GetSelectedPointsAsCopies_Internal(TArray<FLidarPointCloudPoint, T>& SelectedPoints, const FTransform& Transform) const
 {
 	const FTransform3f Transform3F = (FTransform3f)Transform;
 
@@ -1942,6 +1943,16 @@ void FLidarPointCloudOctree::GetSelectedPointsAsCopies(TArray64<FLidarPointCloud
 	{
 		SelectedPoints.Add(Point->Transform(Transform3F));
 	},{});
+}
+
+void FLidarPointCloudOctree::GetSelectedPointsAsCopies(TArray<FLidarPointCloudPoint>& SelectedPoints, const FTransform& Transform) const
+{
+	GetSelectedPointsAsCopies_Internal(SelectedPoints, Transform);
+}
+
+void FLidarPointCloudOctree::GetSelectedPointsAsCopies(TArray64<FLidarPointCloudPoint>& SelectedPoints, const FTransform& Transform) const
+{
+	GetSelectedPointsAsCopies_Internal(SelectedPoints, Transform);
 }
 
 void FLidarPointCloudOctree::GetSelectedPointsInBox(TArray64<const FLidarPointCloudPoint*>& SelectedPoints, const FBox& Box) const
