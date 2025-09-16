@@ -577,16 +577,26 @@ static void SetShaderParameters(
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     for (const FRHIShaderParameterResource& Parameter : InBindlessParameters)
     {
-        const FRHIDescriptorHandle Handle = UE::RHICore::GetBindlessParameterHandle(Parameter);
-        if (Handle.IsValid())
+        FRHIDescriptorHandle Handle = UE::RHICore::GetBindlessParameterHandle(Parameter);
+        if (!Handle.IsValid())
         {
-            checkf(Handle.IsValid(), TEXT("Metal resource did not provide a valid descriptor handle. Please validate that all Metal types can provide this or that the resource is still valid."));
-            Binder.SetBindlessHandle(Handle, Parameter.Index);
+			if (Parameter.Type == FRHIShaderParameterResource::EType::Texture)
+			{
+				if (FRHIResource* Resource = Parameter.Resource)
+				{
+					FMetalSurface* Surface = static_cast<FMetalSurface*>(Resource);
+					if(Surface->Viewport)
+					{
+						// We need to update the drawable texture on the surface and create a bindless handle, we can ignore the return value.
+						Surface->GetDrawableTexture();
+						Handle = UE::RHICore::GetBindlessParameterHandle(Parameter);
+					}
+				}
+			}
         }
-    }
-	
-	for (const FRHIShaderParameterResource& Parameter : InBindlessParameters)
-	{
+				
+		Binder.SetBindlessHandle(Handle, Parameter.Index);
+			
 		if (Parameter.Type == FRHIShaderParameterResource::EType::UnorderedAccessView)
 		{
 			if (ShaderFrequency == SF_Pixel || ShaderFrequency == SF_Compute)
@@ -602,7 +612,11 @@ static void SetShaderParameters(
 		{
 			Binder.StateCache.IRMakeSRVResident(GetShaderStage(ShaderFrequency), static_cast<FMetalShaderResourceView*>(Parameter.Resource));
 		}
-	}
+		else if(Parameter.Type == FRHIShaderParameterResource::EType::Texture)
+		{
+			Binder.StateCache.IRMakeTextureResident(GetShaderStage(ShaderFrequency), static_cast<FMetalSurface*>(Parameter.Resource)->Texture.get());
+		}
+    }
 #endif 
 	
     for (const FRHIShaderParameterResource& Parameter : InResourceParameters)
@@ -648,14 +662,6 @@ static void SetShaderParameters(
             break;
         }
     }
-    
-    
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-    if(IsMetalBindlessEnabled())
-    {
-        Binder.StateCache.IRForwardBindlessParameters(Binder.Stage, InBindlessParameters);
-    }
-#endif
 }
 
 void FMetalRHICommandContext::RHISetShaderParameters(FRHIGraphicsShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters)

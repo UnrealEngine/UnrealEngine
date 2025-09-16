@@ -1642,55 +1642,6 @@ void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency,
 	}
 }
 
-void FMetalStateCache::IRForwardBindlessParameters(EMetalShaderStages const Frequency, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters)
-{
-    FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-
-    // Collect resources we need to map for this frame.
-    for (FRHIShaderParameterResource const& Parameter : InBindlessParameters)
-    {
-		if(Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
-		{
-			continue;
-		}
-		
-        const FRHIDescriptorHandle Handle = UE::RHICore::GetBindlessParameterHandle(Parameter);
-        if (Handle.IsValid())
-        {
-            if (Parameter.Type != FRHIShaderParameterResource::EType::Sampler)
-            {
-                switch (Parameter.Type)
-                {
-                    case FRHIShaderParameterResource::EType::Texture:
-                    {
-                        FRHITexture* Texture = static_cast<FRHITexture*>(Parameter.Resource);
-                        IRMakeTextureResident(Frequency, GetMetalSurfaceFromRHITexture(Texture)->Texture.get());
-                        break;
-                    }
-
-                    case FRHIShaderParameterResource::EType::ResourceView:
-                    {
-                        FMetalShaderResourceView* SRV = static_cast<FMetalShaderResourceView*>(Parameter.Resource);
-                        IRMakeSRVResident(Frequency, SRV);
-                        break;
-                    }
-
-                    case FRHIShaderParameterResource::EType::UnorderedAccessView:
-                    {
-                        FMetalUnorderedAccessView* UAV = static_cast<FMetalUnorderedAccessView*>(Parameter.Resource);
-                        IRMakeUAVResident(Frequency, UAV);
-                        break;
-                    }
-
-                    default:
-                        checkNoEntry();
-                        break;
-                }
-            }
-        }
-    }
-}
-
 void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size, FMetalBufferPtr& Buffer)
 {
 	uint64 PackedUniformsVA;
