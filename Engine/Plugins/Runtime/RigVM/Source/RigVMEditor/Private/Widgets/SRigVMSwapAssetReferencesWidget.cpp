@@ -72,7 +72,10 @@ bool FRigVMTreeAssetVariantFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode, c
 				const FProperty* AssetVariantProperty = CastField<FProperty>(SwapContext->GetSourceAsset().GetClass()->FindPropertyByName(AssetVariantPropertyName));
 				const FString VariantStr = SwapContext->GetSourceAsset().GetTagValueRef<FString>(AssetVariantPropertyName);
 				FRigVMVariant AssetVariant;
-				AssetVariantProperty->ImportText_Direct(*VariantStr, &AssetVariant, nullptr, EPropertyPortFlags::PPF_None);
+				if (!VariantStr.IsEmpty())
+				{
+					AssetVariantProperty->ImportText_Direct(*VariantStr, &AssetVariant, nullptr, EPropertyPortFlags::PPF_None);
+				}
 
 				if (!AssetVariant.Guid.IsValid())
 				{
