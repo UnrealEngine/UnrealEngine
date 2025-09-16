@@ -564,6 +564,13 @@ static ERasterHardwarePath GetRasterHardwarePath(EShaderPlatform ShaderPlatform,
 		HardwarePath = ERasterHardwarePath::PrimitiveShader;
 	}
 
+	if (FDataDrivenShaderPlatformInfo::GetStripNaniteVertexShaders(ShaderPlatform))
+	{
+		checkf(HardwarePath != ERasterHardwarePath::VertexShader,
+			TEXT("Vertex shaders are not compiled in for Nanite, which is a fatal error when disabling mesh or primitive shaders. Set bStripNaniteVertexShaders=false in DDPI and recook.")
+		);
+	}
+
 	return HardwarePath;
 }
 
@@ -1828,6 +1835,12 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!PermutationVector.Get<FPrimShaderDim>() && FDataDrivenShaderPlatformInfo::GetStripNaniteVertexShaders(Parameters.Platform))
+		{
+			// HW rasterization vertex shaders have been removed from the build
+			return false;
+		}
 		
 		// Only some platforms support native 64-bit atomics.
 		if (!FDataDrivenShaderPlatformInfo::GetSupportsUInt64ImageAtomics(Parameters.Platform))
@@ -1939,7 +1952,6 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizeVS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("HWRasterizeVS"), SF_Vertex);
 
-// TODO: Consider making a common base shader class for VS and MS (where possible)
 class FHWRasterizeMS : public FNaniteMaterialShader
 {
 	DECLARE_SHADER_TYPE(FHWRasterizeMS, Material);

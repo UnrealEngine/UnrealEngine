@@ -69,6 +69,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 MaximumWaveSize : 8;
 	uint32 bSupportsIntrinsicWaveOnce : 1;
 	uint32 bSupportsConservativeRasterization : 1;
+	uint32 bStripNaniteVertexShaders : 1;
 	uint32 bRequiresExplicit128bitRT : 1;
 	uint32 bSupportsGen5TemporalAA : 1;
 	uint32 bTargetsTiledGPU : 1;
@@ -495,6 +496,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresExplicit128bitRT;
+	}
+
+	static inline const bool GetStripNaniteVertexShaders(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bStripNaniteVertexShaders;
 	}
 
 	static inline const bool GetSupportsPrimitiveShaders(const FStaticShaderPlatform Platform)
