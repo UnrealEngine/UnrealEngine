@@ -438,7 +438,7 @@ void UStateTreeComponent::ValidateStateTreeReference()
  	 	return;
  	}
 
-	const FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	FStateTreeReadOnlyExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
 	if (!Context.IsValid())
 	{
 		STATETREE_LOG(Error, TEXT("%hs: Failed to init StateTreeContext."), __FUNCTION__);
