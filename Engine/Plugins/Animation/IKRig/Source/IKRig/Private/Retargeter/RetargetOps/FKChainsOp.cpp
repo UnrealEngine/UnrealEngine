@@ -1078,8 +1078,6 @@ const UScriptStruct* FIKRetargetFKChainsOp::GetType() const
 
 void FIKRetargetFKChainsOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
 {
-	Super::PostLoad(InVersion);
-	
 	if (InVersion >= FIKRigObjectVersion::OpsOwnChainMapping
 		&& InVersion < FIKRigObjectVersion::MovedChainMappingToFKChainOpSettings)
 	{

@@ -37,8 +37,7 @@ struct FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 	/** Custom serialization to handle conversion from deprecated CopyBasePoseRoot to CopyFromStart */
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
-	bool Serialize(FArchive& Ar);
+	void PostSerialize(const FArchive& Ar);
 };
 
 // Custom serialization to load deprecated settings
@@ -46,7 +45,7 @@ template<> struct TStructOpsTypeTraits<FIKRetargetCopyBasePoseOpSettings> : publ
 {
 	enum
 	{
-		WithSerializer = true,
+		WithPostSerialize = true,
 	};
 };
 
@@ -78,7 +77,9 @@ struct FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 	UE_API virtual const UScriptStruct* GetType() const override;
 
 	virtual bool IsSingleton() const override { return true; };
-	
+
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+
 	UPROPERTY()
 	FIKRetargetCopyBasePoseOpSettings Settings;
 
