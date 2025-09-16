@@ -33,7 +33,7 @@ struct FStatDefinition
 	/* How the stat will be modified */
 	EStatModifyMethod ModifyMethod = EStatModifyMethod::Set;
 	/* Store the default type and value */
-	FStatValue DefaultValue = FStatValue(int64(0));
+	FStatValue DefaultValue = FStatValue(static_cast<int64>(0));
 };
 
 struct FStatsCommonConfig
@@ -86,7 +86,14 @@ public:
 	UE_API virtual TOnlineAsyncOpHandle<FUpdateStats> UpdateStats(FUpdateStats::Params&& Params) override;
 	UE_API virtual TOnlineAsyncOpHandle<FQueryStats> QueryStats(FQueryStats::Params&& Params) override;
 	UE_API virtual TOnlineAsyncOpHandle<FBatchQueryStats> BatchQueryStats(FBatchQueryStats::Params&& Params) override;
+
+	// Example implementation that uses the event to stats mapping rules
+	// In this version we assume that FTriggerEvent::Params is a mapping of property names to values,
+	// Assumes that FTriggerEvent::Params is defined as TMap<FString, FSchemaVariant>
+	// and that each stat referenced in the event has a defined modify rule: Set, Sum, Largest, Smallest
+	// After applying the stat changes to the base class cache, we're also broadcasting an update through OnStatsUpdatedEvent.Broadcast().
 	UE_API virtual TOnlineAsyncOpHandle<FTriggerEvent> TriggerEvent(FTriggerEvent::Params&& Params) override;
+
 #if !UE_BUILD_SHIPPING
 	UE_API virtual TOnlineAsyncOpHandle<FResetStats> ResetStats(FResetStats::Params&& Params) override;
 #endif // !UE_BUILD_SHIPPING
@@ -96,7 +103,9 @@ public:
 	UE_API const FStatDefinition* GetStatDefinition(const FString& StatName) const;
 
 protected:
-	UE_API void CacheUserStats(const FUserStats& UserStats);
+	UE_API virtual TOnlineAsyncOpRef<FUpdateStats> UpdateStats_Implementation(FUpdateStats::Params&& Params);
+	UE_API virtual void ReadStatsFromCache(const FUserStats* ExistingUserStats, const TArray<FString>& StatNames, TMap<FString, FStatValue>& OutStats) const;
+	UE_API virtual void CacheUserStats(const FUserStats& UserStats);
 
 	TMap<FString, FStatDefinition> StatDefinitions;
 	TOnlineEventCallable<void(const FStatsUpdated& StatsUpdated)> OnStatsUpdatedEvent;
