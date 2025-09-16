@@ -504,6 +504,14 @@ bool URigVMEdGraph::HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifTyp
 							TargetRigPin->LinkedTo.Remove(nullptr);
 						}
 					}
+
+					if (const URigVMNode* SourceNode = SourcePin->GetNode())
+					{
+						if (SourceNode->IsA<URigVMVariableNode>() && TargetRigNode)
+						{
+							TargetRigNode->ModelPinsChanged(true);
+						}
+					}
 				}
 			}
 			break;
