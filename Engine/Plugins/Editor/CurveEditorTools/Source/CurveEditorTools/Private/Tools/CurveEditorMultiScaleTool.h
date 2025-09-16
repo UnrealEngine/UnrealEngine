@@ -127,6 +127,16 @@ private:
 	void UpdateBoundingBox();
 
 	void ScaleUnique(const FVector2D& InChangeAmount, const bool bInAffectsX, const bool bInAffectsY);
+	
+	/**
+	 * Calls SetKeyPositions with FKeyData::LastDraggedKeyPositions and EPropertyChangeType::ValueSet tro trigger any final operations.
+	 * 
+	 * Some FCurveModels, such as Sequencer's FCurveChannelModel, perform special operations with EPropertyChangeType::ValueSet, e.g. cleansing of
+	 * stacked values.
+	 * 
+	 * Called at end of drag.
+	 */
+	void ApplyLastKeyPositions();
 
 private:
 	/** Weak pointer back to the owning curve editor. */
@@ -154,6 +164,8 @@ private:
 		TArray<FKeyHandle> Handles;
 		/** The extended key info for each of the above handles */
 		TArray<FKeyPosition> StartKeyPositions;
+		/** Used in OnEndDrag to send final key updates */
+		TArray<FKeyPosition> LastDraggedKeyPositions;
 		/** Pivot to scale from */
 		FVector2D Pivot;
 	};
