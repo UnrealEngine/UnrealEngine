@@ -13,16 +13,14 @@ FExportQueue::FExportQueue()
 	: Semaphore(0, MaxNumberOfElements) {
 }
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<void> FExportQueue::Add(const uint32 InTaskId, TUniquePtr<FExportTakeTask> InElement)
 {
 	{
 		FScopeLock Lock(&Mutex);
 		if (Queue.Num() >= MaxNumberOfElements)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FCaptureProtocolError(TEXT("Number of elements exceeded"));
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		Queue.Add({ InTaskId, MoveTemp(InElement) });
@@ -65,9 +63,7 @@ TProtocolResult<TUniquePtr<FExportTakeTask>> FExportQueue::Remove(uint32 InTaskI
 
 	if (Index == Queue.Num())
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FCaptureProtocolError(TEXT("Element doesn't exist"));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	TUniquePtr<FExportTakeTask> RemovedItem = MoveTemp(Queue[Index].Value);
@@ -148,3 +144,4 @@ void FExportWorker::Stop()
 
 	Queue.Add(0, nullptr);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

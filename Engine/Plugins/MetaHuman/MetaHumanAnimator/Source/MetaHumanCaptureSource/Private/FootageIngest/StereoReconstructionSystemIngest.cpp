@@ -4,6 +4,7 @@
 
 #define LOCTEXT_NAMESPACE "FootageIngest"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FStereoReconstructionSystemIngest::FStereoReconstructionSystemIngest(const FString& InInputDirectory, 
 									 bool bInShouldCompressDepthFiles, 
 									 bool bInCopyImagesToProject,
@@ -14,6 +15,7 @@ FStereoReconstructionSystemIngest::FStereoReconstructionSystemIngest(const FStri
 	DepthDistance(MoveTemp(InDepthDistance))
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FStereoReconstructionSystemIngest::~FStereoReconstructionSystemIngest() = default;
 

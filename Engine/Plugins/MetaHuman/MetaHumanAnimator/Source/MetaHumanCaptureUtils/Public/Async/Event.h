@@ -19,7 +19,8 @@
 #define UE_API METAHUMANCAPTUREUTILS_API
 
 // Base class for all event sublasses
-class FCaptureEvent
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureUtils is deprecated. This functionality is now available in the CaptureManagerCore/CaptureUtils module")
+	FCaptureEvent
 {
 public:
 	UE_API const FString& GetName() const;
@@ -45,7 +46,9 @@ private:
 
 // The SharedPtr points to a `const` event object because the shared event might end up on multiple
 // threads in which case we'd have a thread safety issue without the event being `const`
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 using FCaptureEventHandler = TManagedDelegate<TSharedPtr<const FCaptureEvent>>;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // Interface for classes that wish to provide capture event subscription to their clients
 class ICaptureEventSource

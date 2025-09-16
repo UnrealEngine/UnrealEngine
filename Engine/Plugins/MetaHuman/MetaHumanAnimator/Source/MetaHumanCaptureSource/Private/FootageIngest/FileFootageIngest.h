@@ -5,12 +5,12 @@
 #include "FootageIngest.h"
 
 #include "MetaHumanCaptureError.h"
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #include "Error/Result.h"
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #include "Async/Task.h"
 #include "Utils/IngestAssetCreator.h"
 #include "Async/StopToken.h"
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 class FFileFootageIngest
 	: public FFootageIngest
@@ -60,8 +60,10 @@ protected:
 	
 private:
 
-	void DeleteDataForTake(int32 InTakeIndex);
+	void DeleteDataForTake(TakeId InTakeIndex);
 	TakeId GenerateNewTakeId();
 
 	TResult<void, FMetaHumanCaptureError> ReadTakeList(const FStopToken& InStopToken);
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
