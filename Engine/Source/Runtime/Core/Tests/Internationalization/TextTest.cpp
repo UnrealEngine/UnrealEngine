@@ -502,7 +502,7 @@ public:
 				TArray<uint8> FormattedHistoryAsFrenchCanadian;
 				TArray<uint8> InvariantFTextData;
 
-				FString InvariantString = TEXT("This is a culture invariant string.");
+				FString InvariantString = "This is a culture invariant string.";
 				FString FormattedTestLayer2_OriginalLanguageSourceString;
 				FText FormattedTestLayer2;
 
@@ -1503,8 +1503,8 @@ TEST_CASE_NAMED(FICUTextTest, "System::Core::Misc::ICUText", "[.][EditorContext]
 {
 	// Test to make sure that ICUUtilities converts strings correctly
 
-	const FString SourceString(TEXT("This is a test"));
-	const FString SourceString2(TEXT("This is another test"));
+	const FString SourceString("This is a test");
+	const FString SourceString2("This is another test");
 	icu::UnicodeString ICUString;
 	FString ConversionBackStr;
 

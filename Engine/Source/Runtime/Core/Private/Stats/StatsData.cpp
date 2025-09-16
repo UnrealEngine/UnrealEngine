@@ -27,7 +27,7 @@ const FName FStatConstants::NAME_ThreadRoot = "ThreadRoot";
 const char* FStatConstants::ThreadGroupName = STAT_GROUP_TO_FStatGroup( STATGROUP_Threads )::GetGroupName();
 const FName FStatConstants::NAME_ThreadGroup = FStatConstants::ThreadGroupName;
 const FName FStatConstants::RAW_SecondsPerCycle = FStatNameAndInfo( GET_STATFNAME( STAT_SecondsPerCycle ), true ).GetRawName();
-const FName FStatConstants::NAME_NoCategory = FName(TEXT("STATCAT_None"));
+const FName FStatConstants::NAME_NoCategory = FName("STATCAT_None");
 
 const FString FStatConstants::StatsFileExtension = TEXT( ".uestats" );
 const FString FStatConstants::StatsFileRawExtension = TEXT( ".uestatsraw" );
@@ -265,7 +265,7 @@ void FRawStatStackNode::AddNameHierarchy(int32 CurrentPrefixDepth)
 						MaxCommonality = TestDepth + 1;
 					}
 				}
-				FString NewName(TEXT("NameFolder//"));
+				FString NewName("NameFolder//");
 				for (int32 TestDepth = 0; TestDepth < MaxCommonality; TestDepth++)
 				{
 					NewName += ChildNames[StartIndex][TestDepth].ToString();
@@ -1679,7 +1679,7 @@ FName FStatsThreadState::GetStatThreadName( const FStatPacket& Packet ) const
 	}
 	else if ( Packet.ThreadType == EThreadType::EndOfPipe )
 	{
-		static const FName NAME_EndOfPipe = TEXT("EndOfPipe");
+		static const FName NAME_EndOfPipe = "EndOfPipe";
 		ThreadName = NAME_EndOfPipe;
 	}
 	else if( Packet.ThreadType == EThreadType::Other )
@@ -1690,7 +1690,7 @@ FName FStatsThreadState::GetStatThreadName( const FStatPacket& Packet ) const
 		{
 			UE_LOG( LogStats, Display, TEXT( "There is no thread with id: %u. Please add thread metadata for this thread." ), Packet.ThreadId );
 
-			static const FName NAME_UnknownThread = TEXT( "UnknownThread" );
+			static const FName NAME_UnknownThread = "UnknownThread";
 			NewThreadName = FName( *FStatsUtils::BuildUniqueThreadName( Packet.ThreadId ) );
 
 			UE_AUTORTFM_OPEN
@@ -1863,7 +1863,7 @@ void FStatsUtils::GetNameAndGroup(FStatMessage const& Item, FString& OutName, FS
 
 FString FStatsUtils::DebugPrint(FStatMessage const& Item)
 {
-	FString Result(TEXT("Invalid"));
+	FString Result("Invalid");
 	switch (Item.NameAndInfo.GetField<EStatDataType>())
 	{
 	case EStatDataType::ST_int64:

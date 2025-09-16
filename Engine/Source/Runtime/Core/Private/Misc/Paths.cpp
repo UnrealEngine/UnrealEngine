@@ -806,7 +806,7 @@ bool FPaths::IsRestrictedPath(const FString& InPath)
 	if (!StaticData.bRestrictedSlashedFolderNamesInitialized)
 	{
 		// Add leading and trailing slashes to restricted folder names.
-		FString LeadingSlash(TEXT("/"));
+		FString LeadingSlash("/");
 
 		for (const FString& FolderStr : GetRestrictedFolderNames())
 		{
@@ -1161,7 +1161,7 @@ bool FPaths::IsDrive(const FString& InPath)
 			TempPath += TEXT("\\");
 		}
 
-		FString CheckPath = TEXT("");
+		FString CheckPath;
 		int32 ColonSlashIndex = TempPath.Find(TEXT(":\\"), ESearchCase::CaseSensitive);
 		if (ColonSlashIndex != INDEX_NONE)
 		{

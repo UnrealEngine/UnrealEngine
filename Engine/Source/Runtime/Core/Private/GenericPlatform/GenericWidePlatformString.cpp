@@ -250,22 +250,22 @@ TEST_CASE("Core::PlatformString::GetVarArgs", "[Core][String][Smoke]")
 	WIDECHAR OutputString[OUTPUT_SIZE];
 
 	TestGetVarArgs(OutputString, TEXT("Test A|%-20s|%20s|%10.2f|%-10.2f|"), TEXT("LEFT"), TEXT("RIGHT"), 33.333333, 66.666666);
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test A|LEFT                |               RIGHT|     33.33|66.67     |")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test A|LEFT                |               RIGHT|     33.33|66.67     |"));
 
 	TestGetVarArgs(OutputString, TEXT("Test B|Percents:%%%%%%%d|"), 3);
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test B|Percents:%%%3|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test B|Percents:%%%3|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test C|%d|%i|%X|%x|%u|"), 12345, 54321, 0x123AbC, 15, 99);
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test C|12345|54321|123ABC|f|99|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test C|12345|54321|123ABC|f|99|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test D|%p|"), 0x12345);
 #ifdef _MSC_VER
 	// MSVC's standard library formats pointers differently
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test D|0000000000012345|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test D|0000000000012345|"));
 #else
 	// Pointer format (which we get from snprintf) varies from platform to platform.
 	// Call it to make sure it puts the output in the proper place, but don't test for the exact format
-//	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test D|0x12345|")));
+//	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test D|0x12345|"));
 	{
 		FString OutputStringStr(OutputString);
 		CHECK_MESSAGE(OutputString, OutputStringStr.StartsWith(TEXT("Test D|"))
@@ -274,25 +274,25 @@ TEST_CASE("Core::PlatformString::GetVarArgs", "[Core][String][Smoke]")
 #endif
 
 	TestGetVarArgs(OutputString, TEXT("Test E|%" INT64_FMT "|"), int64(12345678912345LL));
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test E|12345678912345|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test E|12345678912345|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test F|%f|%e|%g|"), 123.456, 123.456, 123.456);
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test F|123.456000|1.234560e+02|123.456|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test F|123.456000|1.234560e+02|123.456|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test G|%" UPTRINT_X_FMT"|"), UPTRINT(49374));
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test G|C0DE|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test G|C0DE|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test H|%" UPTRINT_x_FMT "|"), UPTRINT(49374));
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test H|c0de|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test H|c0de|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test I|%" UINT64_FMT "|"), MAX_uint64);
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test I|18446744073709551615|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test I|18446744073709551615|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test J|%*c|"), 10, 'J');
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test J|         J|")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test J|         J|"));
 
 	TestGetVarArgs(OutputString, TEXT("Test K|%-5c|"), 'K');
-	CHECK_MESSAGE(OutputString, FString(OutputString) == FString(TEXT("Test K|K    |")));
+	CHECK_MESSAGE(OutputString, FString(OutputString) == FString("Test K|K    |"));
 }
 #endif // WITH_LOW_LEVEL_TESTS
 

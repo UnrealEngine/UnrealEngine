@@ -430,7 +430,7 @@ void ApplyDefaultCultureSettings(const ELocalizationLoadFlags LocLoadFlags)
 		return TargetCultureName;
 	};
 
-	FString FallbackLanguage = TEXT("en");
+	FString FallbackLanguage = "en";
 	if (EnumHasAnyFlags(LocLoadFlags, ELocalizationLoadFlags::Game))
 	{
 		// If this is a game, use the native culture of the game as the fallback

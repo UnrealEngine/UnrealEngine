@@ -828,7 +828,7 @@ public:
 
 		if( IsBound() )
 		{
-			FString AllDelegatesString = TEXT( "[" );
+			FString AllDelegatesString = "[";
 			bool bAddComma = false;
 			for( typename InvocationListType::TConstIterator CurDelegate( InvocationList ); CurDelegate; ++CurDelegate )
 			{

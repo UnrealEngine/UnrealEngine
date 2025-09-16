@@ -756,7 +756,7 @@ namespace
 		// Add elements in stably randomized order
 		for (int32 i = 0; i < NumObjects; i++)
 		{
-			Map.Add(KeyArray[i], FString(TEXT("New Value")));
+			Map.Add(KeyArray[i], FString("New Value"));
 		}
 
 		// Now do searches

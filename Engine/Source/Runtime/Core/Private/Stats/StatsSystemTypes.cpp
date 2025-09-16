@@ -587,7 +587,7 @@ public:
 	{
 		FString MaybeGroup;
 		FParse::Token(Cmd, MaybeGroup, false);
-		MaybeGroup = FString(TEXT("STATGROUP_")) + MaybeGroup;
+		MaybeGroup = FString("STATGROUP_") + MaybeGroup;
 		FName MaybeGroupFName(*MaybeGroup);
 
 		FGroupEnable* Found = HighPerformanceEnable.Find(MaybeGroupFName);
@@ -1205,7 +1205,7 @@ void FThreadStats::FlushRawStats(bool bHasBrokenCallstacks /*= false*/, bool bFo
 void FThreadStats::CheckForCollectingStartupStats()
 {
 	FString CmdLine(FCommandLine::Get());
-	FString StatCmds(TEXT("-StatCmds="));
+	FString StatCmds("-StatCmds=");
 	while (1)
 	{
 		FString Cmds;

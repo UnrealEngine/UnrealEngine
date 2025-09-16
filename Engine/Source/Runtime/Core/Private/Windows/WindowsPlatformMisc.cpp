@@ -132,8 +132,8 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 
 	OSVERSIONINFOEX OsVersionInfo = {0};
 	OsVersionInfo.dwOSVersionInfoSize = sizeof( OSVERSIONINFOEX );
-	FString OSVersionLabel = TEXT("Windows (unknown version)");
-	FString OSSubVersionLabel = TEXT("");
+	FString OSVersionLabel = "Windows (unknown version)";
+	FString OSSubVersionLabel;
 #ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -2603,7 +2603,7 @@ const TCHAR* FWindowsPlatformMisc::GetPlatformFeaturesModuleName()
 	// If running a dedicated server then we use the default PlatformFeatures
 	if (!IsRunningDedicatedServer())
 	{
-		static FString PlatformFeaturesName = TEXT("WindowsPlatformFeatures");
+		static FString PlatformFeaturesName = "WindowsPlatformFeatures";
 		static bool bIniChecked = false;
 		if (!bIniChecked && !GEngineIni.IsEmpty())
 		{
@@ -2710,7 +2710,7 @@ bool FWindowsPlatformMisc::SetStoredValue(const FString& InStoreId, const FStrin
 	check(!InSectionName.IsEmpty());
 	check(!InKeyName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	HKEY hKey;
@@ -2738,7 +2738,7 @@ bool FWindowsPlatformMisc::GetStoredValue(const FString& InStoreId, const FStrin
 	check(!InSectionName.IsEmpty());
 	check(!InKeyName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	return QueryRegKey(HKEY_CURRENT_USER, *FullRegistryKey, *InKeyName, OutValue);
@@ -2752,7 +2752,7 @@ bool FWindowsPlatformMisc::DeleteStoredValue(const FString& InStoreId, const FSt
 	check(!InSectionName.IsEmpty());
 	check(!InKeyName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	HKEY hKey;
@@ -2790,7 +2790,7 @@ bool FWindowsPlatformMisc::DeleteStoredSection(const FString& InStoreId, const F
 	check(!InStoreId.IsEmpty());
 	check(!InSectionName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	return ::RegDeleteTree(HKEY_CURRENT_USER, *FullRegistryKey) == ERROR_SUCCESS;
@@ -3599,7 +3599,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 	
 	HDEVINFO hDevInfo = SetupDiGetClassDevs(&GUID_DEVCLASS_DISPLAY, NULL, NULL, DIGCF_PRESENT);
 
-	FString RegistryKey = "";
+	FString RegistryKey;
 	
 	if (hDevInfo != INVALID_HANDLE_VALUE)
 	{
@@ -3728,7 +3728,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 		
 		if(FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, *Key, TEXT("Catalyst_Version"), Out.UserDriverVersion))
 		{
-			Out.UserDriverVersion = FString(TEXT("Catalyst ")) + Out.UserDriverVersion;
+			Out.UserDriverVersion = FString("Catalyst ") + Out.UserDriverVersion;
 		}
 
 		FString Edition;
@@ -3810,7 +3810,7 @@ static void GetVideoDriverDetails(const FString& Key, FGPUDriverInfo& Out)
 	{
 		if(FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, *Key, TEXT("Catalyst_Version"), Out.UserDriverVersion))
 		{
-			Out.UserDriverVersion = FString(TEXT("Catalyst ")) + Out.UserDriverVersion;
+			Out.UserDriverVersion = FString("Catalyst ") + Out.UserDriverVersion;
 		}
 
 		FString Edition;
@@ -3929,7 +3929,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 			if(DriverLocation.Left(18) == TEXT("\\Registry\\Machine\\"))		// not case sensitive
 			{
-				DriverLocation = FString(TEXT("\\HKEY_LOCAL_MACHINE\\")) + DriverLocation.RightChop(18);
+				DriverLocation = FString("\\HKEY_LOCAL_MACHINE\\") + DriverLocation.RightChop(18);
 			}
 			if(DriverLocation.Left(20) == TEXT("\\HKEY_LOCAL_MACHINE\\"))		// not case sensitive
 			{
@@ -4030,7 +4030,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 		{
 			if(DriverLocation.Left(18) == TEXT("\\Registry\\Machine\\"))		// not case sensitive
 			{
-				DriverLocation = FString(TEXT("\\HKEY_LOCAL_MACHINE\\")) + DriverLocation.RightChop(18);
+				DriverLocation = FString("\\HKEY_LOCAL_MACHINE\\") + DriverLocation.RightChop(18);
 			}
 			if(DriverLocation.Left(20) == TEXT("\\HKEY_LOCAL_MACHINE\\"))		// not case sensitive
 			{

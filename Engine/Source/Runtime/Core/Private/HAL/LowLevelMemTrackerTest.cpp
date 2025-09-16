@@ -30,8 +30,8 @@ bool FLLMScopeTest::RunTest(const FString& Parameters)
 		AllocationByNameExisting = new int[10];
 		if (bIsEnabled)
 		{
-			TestEqual(TEXT("NameExisting has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName(TEXT("LLMTestParentTag_LLMTestChildTag1")));
-			TestEqual(TEXT("NameExisting has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName(TEXT("LLMTestParentTag")));
+			TestEqual(TEXT("NameExisting has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName("LLMTestParentTag_LLMTestChildTag1"));
+			TestEqual(TEXT("NameExisting has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName("LLMTestParentTag"));
 		}
 	}
 	{
@@ -39,8 +39,8 @@ bool FLLMScopeTest::RunTest(const FString& Parameters)
 		AllocationByNameNew = new int[10];
 		if (bIsEnabled)
 		{
-			TestEqual(TEXT("NameNew has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName(TEXT("LLMTestParentTag_LLMTestChildTag4")));
-			TestEqual(TEXT("NameNew has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName(TEXT("LLMTestParentTag")));
+			TestEqual(TEXT("NameNew has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName("LLMTestParentTag_LLMTestChildTag4"));
+			TestEqual(TEXT("NameNew has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName("LLMTestParentTag"));
 		}
 	}
 	{
@@ -48,8 +48,8 @@ bool FLLMScopeTest::RunTest(const FString& Parameters)
 		AllocationByTag = new int[10];
 		if (bIsEnabled)
 		{
-			TestEqual(TEXT("ByTag has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName(TEXT("LLMTestParentTag_LLMTestChildTag2")));
-			TestEqual(TEXT("ByTag has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName(TEXT("LLMTestParentTag")));
+			TestEqual(TEXT("ByTag has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName("LLMTestParentTag_LLMTestChildTag2"));
+			TestEqual(TEXT("ByTag has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName("LLMTestParentTag"));
 		}
 	}
 	{
@@ -57,8 +57,8 @@ bool FLLMScopeTest::RunTest(const FString& Parameters)
 		AllocationByTag3 = new int[10];
 		if (bIsEnabled)
 		{
-			TestEqual(TEXT("Parsed parent tag has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName(TEXT("LLMTestParentTag_LLMTestChildTag3")));
-			TestEqual(TEXT("Parsed parent tag has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName(TEXT("LLMTestParentTag")));
+			TestEqual(TEXT("Parsed parent tag has proper name"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetName(), FName("LLMTestParentTag_LLMTestChildTag3"));
+			TestEqual(TEXT("Parsed parent tag has proper parent"), LocalLLM.GetActiveTagData(ELLMTracker::Default)->GetParent()->GetName(), FName("LLMTestParentTag"));
 		}
 	}
 	delete[] AllocationByNameExisting;

@@ -34,10 +34,10 @@ TEST_CASE_NAMED(FUniqueTest, "System::Core::Algo::Unique", "[ApplicationContextM
 		CHECK_MESSAGE(TEXT("`Unique` with duplicates and unique items must return correct result"), (Array == TArray<int32>{1, 2, 3}));
 	}
 	{
-		FString Str = TEXT("aa");
+		FString Str = "aa";
 		Str = Str.Mid(0, Unique(Str));
 		CHECK_MESSAGE(TEXT("`Unique` on `FString` as an example of arbitrary random-access container must compile and return correct result"),
-			Str == FString(TEXT("a")));
+			Str == FString("a"));
 	}
 	{
 		int32 Array[] = { 1 };
@@ -78,10 +78,10 @@ TEST_CASE_NAMED(FUniqueByTest, "System::Core::Algo::UniqueBy", "[ApplicationCont
 		CHECK_MESSAGE(TEXT("`UniqueBy` with duplicates and unique items must return correct result"), (Array == TArray<FIntPair>{ { 1, 0 }, { 2, 0 }, { 3, 0 } }));
 	}
 	{
-		FString Str = TEXT("aa");
+		FString Str = "aa";
 		Str = Str.Mid(0, UniqueBy(Str, FIdentityFunctor()));
 		CHECK_MESSAGE(TEXT("`UniqueBy` on `FString` as an example of arbitrary random-access container must compile and return correct result"),
-			Str == FString(TEXT("a")));
+			Str == FString("a"));
 	}
 	{
 		FIntPair Array[] = { { 1, 0 } };

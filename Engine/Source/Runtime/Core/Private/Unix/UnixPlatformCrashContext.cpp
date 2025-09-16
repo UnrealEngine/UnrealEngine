@@ -168,7 +168,7 @@ void GracefulTerminationHandler(int32 Signal, siginfo_t* Info, void* Context)
 
 void CreateExceptionInfoString(int32 Signal, siginfo_t* Info, ucontext_t *Context)
 {
-	FString ErrorString = TEXT("Unhandled Exception: ");
+	FString ErrorString = "Unhandled Exception: ";
 	ErrorString += DescribeSignal(Signal, Info, Context);
 	FCString::Strncpy(GErrorExceptionDescription, *ErrorString, FMath::Min(ErrorString.Len() + 1, (int32)UE_ARRAY_COUNT(GErrorExceptionDescription)));
 }
@@ -696,13 +696,13 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 					}
 					else
 					{
-						FFileHelper::SaveStringToFile(FString(TEXT("Log not available, too large for submission to crash reporting backend")), *LogDstAbsolute);
+						FFileHelper::SaveStringToFile(FString("Log not available, too large for submission to crash reporting backend"), *LogDstAbsolute);
 					}
 				}
 			}
 			else if (TotalDiskFreeSpace >= MaxFileSizeForCrashLog)
 			{
-				FFileHelper::SaveStringToFile(FString(TEXT("Log not available, server has low available disk space")), *LogDstAbsolute);
+				FFileHelper::SaveStringToFile(FString("Log not available, server has low available disk space"), *LogDstAbsolute);
 			}
 #endif // !NO_LOGGING
 
@@ -721,7 +721,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 #endif
 			FString CrashReportLogFilename = LogBaseFilename + TEXT("-CRC") + LogExtension;
 			FString CrashReportLogFilepath = FPaths::Combine(*LogFolder, *CrashReportLogFilename);
-			FString CrashReportClientArguments = TEXT(" -Abslog=");
+			FString CrashReportClientArguments = " -Abslog=";
 			CrashReportClientArguments += TEXT("\"\"") + CrashReportLogFilepath + TEXT("\"\"");
 			CrashReportClientArguments += TEXT(" ");
 

@@ -1703,13 +1703,13 @@ static FName GetTagName_CustomName()
 {
 	// This FName can be read before c++ global constructors are complete, by LLM_SCOPE_BY_BOOTSTRAP_TAG
 	// so it needs to be a function static rather than a global.
-	static FName TagName_CustomName(TEXT("CustomName"));
+	static FName TagName_CustomName("CustomName");
 	return TagName_CustomName;
 }
-static FName TagName_Untagged(TEXT("Untagged"));
-static FName TagName_UntaggedAsset(TEXT("UntaggedAsset"));
-static FName TagName_UntaggedAssetClass(TEXT("UntaggedAssetClass"));
-static FName TagName_UntaggedUObjectClasses(TEXT("UntaggedUObjectClasses"));
+static FName TagName_Untagged("Untagged");
+static FName TagName_UntaggedAsset("UntaggedAsset");
+static FName TagName_UntaggedAssetClass("UntaggedAssetClass");
+static FName TagName_UntaggedUObjectClasses("UntaggedUObjectClasses");
 
 FName LLMGetTagUniqueName(ELLMTag Tag)
 {
@@ -5565,7 +5565,7 @@ bool FLLMTracker::DumpForkedAllocationInfo()
 
 	uint16 ForkId = FForkProcessHelper::GetForkedChildProcessIndex();
 
-	FString ForkString = ForkId == 0 ? FString(TEXT("Parent")) : FString::Printf(TEXT("Child%d"), ForkId);
+	FString ForkString = ForkId == 0 ? FString("Parent") : FString::Printf(TEXT("Child%d"), ForkId);
 	const TCHAR* TrackerString = TEXT("Default");
 	if (Tracker == ELLMTracker::Platform)
 	{

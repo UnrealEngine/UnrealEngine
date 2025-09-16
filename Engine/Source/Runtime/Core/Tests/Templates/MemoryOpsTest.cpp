@@ -93,9 +93,9 @@ TEST_CASE_NAMED(FRelocateConstructItemsTest, "UE::Core::RelocateConstructItems",
 
 		FString* TypedBuffer = (FString*)Buffer;
 
-		new ((void*)(TypedBuffer + 2)) FString(TEXT("String A1"));
-		new ((void*)(TypedBuffer + 3)) FString(TEXT("String B1"));
-		new ((void*)(TypedBuffer + 4)) FString(TEXT("String C1"));
+		new ((void*)(TypedBuffer + 2)) FString("String A1");
+		new ((void*)(TypedBuffer + 3)) FString("String B1");
+		new ((void*)(TypedBuffer + 4)) FString("String C1");
 
 		RelocateConstructItems<FString>((void*)Buffer, TypedBuffer + 2, 3);
 
@@ -114,9 +114,9 @@ TEST_CASE_NAMED(FRelocateConstructItemsTest, "UE::Core::RelocateConstructItems",
 
 		FString* TypedBuffer = (FString*)Buffer;
 
-		new ((void*)(TypedBuffer + 0)) FString(TEXT("String A2"));
-		new ((void*)(TypedBuffer + 1)) FString(TEXT("String B2"));
-		new ((void*)(TypedBuffer + 2)) FString(TEXT("String C2"));
+		new ((void*)(TypedBuffer + 0)) FString("String A2");
+		new ((void*)(TypedBuffer + 1)) FString("String B2");
+		new ((void*)(TypedBuffer + 2)) FString("String C2");
 
 		RelocateConstructItems<FString>((void*)(TypedBuffer + 2), TypedBuffer, 3);
 

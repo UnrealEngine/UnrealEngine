@@ -61,8 +61,8 @@ public:
 	/** Returns the name of a thread given its TLS id */
 	inline static const FString& GetThreadName(uint32 ThreadId)
 	{
-		static FString GameThreadName(TEXT("GameThread"));
-		static FString RenderThreadName(TEXT("RenderThread"));
+		static FString GameThreadName("GameThread");
+		static FString RenderThreadName("RenderThread");
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ThreadId == GGameThreadId)
 		{

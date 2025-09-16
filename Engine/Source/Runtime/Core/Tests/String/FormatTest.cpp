@@ -182,7 +182,7 @@ TEST_CASE_NAMED(FStringFormattingTestOrderedAllTypes, "System::Core::String Form
 	const uint64 Value4 = 400;
 	const float Value5 = 500.0;
 	const double Value6 = 600.0;
-	const FString Value7 = TEXT("Text");
+	const FString Value7 = "Text";
 	const TCHAR* Value8 = TEXT("Text");
 
 	TArray<FStringFormatArg> Args;

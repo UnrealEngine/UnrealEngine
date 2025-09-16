@@ -16,7 +16,7 @@ struct IEngineCrypto : public IModularFeature
 	*/
 	static inline FName GetFeatureName()
 	{
-		static const FName Name(TEXT("EngineCryptoFeature"));
+		static const FName Name("EngineCryptoFeature");
 		return Name;
 	}
 

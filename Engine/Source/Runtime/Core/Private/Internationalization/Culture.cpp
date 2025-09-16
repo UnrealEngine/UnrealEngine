@@ -370,7 +370,7 @@ void FCulture::RefreshCultureDisplayNames(const TArray<FString>& InPrioritizedDi
 	if (bFullRefresh)
 	{
 		{
-			static const FString EnglishCultureName = TEXT("en");
+			static const FString EnglishCultureName = "en";
 			CachedEnglishName = Implementation->GetEnglishName();
 			ApplyCultureDisplayNameSubstitutes(MakeArrayView(&EnglishCultureName, 1), CachedEnglishName);
 		}

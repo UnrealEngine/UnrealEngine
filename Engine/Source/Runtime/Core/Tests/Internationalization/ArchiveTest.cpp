@@ -46,8 +46,8 @@ TEST_CASE_NAMED(FArchiveTest, "System::Core::Misc::Internationalization Archive"
 	FLocItem Translation = SourceA;
 	Translation.Text = TEXT("TranslatedTextA");
 
-	FString TestNamespace = TEXT("TestNamespace");
-	FString SourceAKey = TEXT("TextA");
+	FString TestNamespace = "TestNamespace";
+	FString SourceAKey = "TextA";
 
 	// Test entry add
 	{

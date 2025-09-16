@@ -22,8 +22,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMMapFileReadTest, "System.Engine.Files.MMapFil
 bool FMMapFileReadTest::RunTest(const FString& InParameter)
 {
 	const FString TempDir = FPaths::AutomationTransientDir();
-	const FString ReadPrefix = TEXT("MMap_FileToRead");
-	const FString TxtExtension = TEXT(".txt");
+	const FString ReadPrefix = "MMap_FileToRead";
+	const FString TxtExtension = ".txt";
 	const FString TempFileToRead = FPaths::ConvertRelativePathToFull(FPaths::CreateTempFilename(*TempDir, *ReadPrefix, *TxtExtension));
 	const FString TestDirectory = FPaths::GetPath(TempFileToRead);
 
@@ -79,8 +79,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMMapFileWriteTest, "System.Engine.Files.MMapFi
 bool FMMapFileWriteTest::RunTest(const FString& InParameter)
 {
 	const FString TempDir = FPaths::AutomationTransientDir();
-	const FString WritePrefix = TEXT("MMap_FileToWrite");
-	const FString TxtExtension = TEXT(".txt");
+	const FString WritePrefix = "MMap_FileToWrite";
+	const FString TxtExtension = ".txt";
 	const FString TempFileToWrite = FPaths::ConvertRelativePathToFull(FPaths::CreateTempFilename(*TempDir, *WritePrefix, *TxtExtension));
 	const int64	  MapAddressSpaceSize = 1024;
 	const FString TestDirectory = FPaths::GetPath(TempFileToWrite);

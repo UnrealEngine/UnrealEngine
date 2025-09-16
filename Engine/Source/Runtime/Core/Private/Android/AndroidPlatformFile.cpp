@@ -895,7 +895,7 @@ public:
 		}
 		else
 		{
-			GLastOBBComment = FString("");
+			GLastOBBComment = FString();
 		}
 
 

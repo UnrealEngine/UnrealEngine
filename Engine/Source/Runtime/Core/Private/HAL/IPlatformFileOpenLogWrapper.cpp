@@ -60,7 +60,7 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 #if WITH_EDITOR
 			LogFilePath = FPaths::Combine(*LogFileDirectory, TEXT("EditorOpenOrder.log"));
 #else 
-			FString OrderSuffix = TEXT("");
+			FString OrderSuffix;
 			FParse::Value(CommandLineParam, TEXT("FooSuffix="), OrderSuffix);
 
 			FString GameOpenOrderFileName = FString::Printf(TEXT("GameOpenOrder%s.log"), *OrderSuffix);

@@ -22,7 +22,7 @@ void FUProjectDictionary::Refresh()
 
 	// Find all the .uprojectdirs files contained in the root folder
 	TArray<FString> ProjectDirsFiles;
-	IFileManager::Get().FindFiles(ProjectDirsFiles, *(RootDir / FString(TEXT("*.uprojectdirs"))), true, false);
+	IFileManager::Get().FindFiles(ProjectDirsFiles, *(RootDir / FString("*.uprojectdirs")), true, false);
 
 	// Get the normalized path to the root directory
 	FString NormalizedRootDir = FPaths::ConvertRelativePathToFull(RootDir);
@@ -60,7 +60,7 @@ void FUProjectDictionary::Refresh()
 	{
 		// Enumerate the subdirectories
 		TArray<FString> ProjectDirs;
-		IFileManager::Get().FindFiles(ProjectDirs, *(ProjectRootDir / FString(TEXT("*"))), false, true);
+		IFileManager::Get().FindFiles(ProjectDirs, *(ProjectRootDir / FString("*")), false, true);
 
 		// Check each one for project files
 		for(const FString& ProjectDir: ProjectDirs)

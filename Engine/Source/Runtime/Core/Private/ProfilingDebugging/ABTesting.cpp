@@ -249,18 +249,18 @@ FABTest& FABTest::Get()
 void FABTest::ABTestCmdFunc(const TArray<FString>& Args)
 {
 	FString ABTestCmds[2];
-	if (Args.Num() == 1 && Args[0].Compare(FString(TEXT("framelog")), ESearchCase::IgnoreCase) == 0)
+	if (Args.Num() == 1 && Args[0].Compare(FString("framelog"), ESearchCase::IgnoreCase) == 0)
 	{
 		Get().Stop();
 		Get().StartFrameLog();
 		return;
 	}
-	if (Args.Num() == 1 && Args[0].Compare(FString(TEXT("stop")), ESearchCase::IgnoreCase) == 0)
+	if (Args.Num() == 1 && Args[0].Compare(FString("stop"), ESearchCase::IgnoreCase) == 0)
 	{
 		Get().Stop();		
 		return;
 	}
-	if (Args.Num() == 1 && Args[0].Compare(FString(TEXT("scope")), ESearchCase::IgnoreCase) == 0)
+	if (Args.Num() == 1 && Args[0].Compare(FString("scope"), ESearchCase::IgnoreCase) == 0)
 	{
 		ABTestCmds[0] = FString("ScopeA");
 		ABTestCmds[1] = FString("ScopeB");
@@ -339,8 +339,8 @@ void FABTest::Start(FString* InABTestCmds, bool bScopeTest)
 	}
 	else
 	{
-		ABTestCmds[0] = FString("");
-		ABTestCmds[1] = FString("");
+		ABTestCmds[0] = FString();
+		ABTestCmds[1] = FString();
 	}
 	
 	bABScopeTestActive = bScopeTest;

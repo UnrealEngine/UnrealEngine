@@ -2375,10 +2375,10 @@ inline FString TVector<T>::ToCompactString() const
 {
     if(IsNearlyZero())
     {
-        return FString(TEXT("V(0)"));
+        return FString("V(0)");
     }
 
-    FString ReturnString(TEXT("V("));
+    FString ReturnString("V(");
     bool bIsEmptyString = true;
     if(!FMath::IsNearlyZero(X))
     {
@@ -2389,7 +2389,7 @@ inline FString TVector<T>::ToCompactString() const
     {
         if(!bIsEmptyString)
         {
-            ReturnString += FString(TEXT(", "));
+            ReturnString += FString(", ");
         }
         ReturnString += FString::Printf(TEXT("Y=%.2f"), Y);
         bIsEmptyString = false;
@@ -2398,12 +2398,12 @@ inline FString TVector<T>::ToCompactString() const
     {
         if(!bIsEmptyString)
         {
-            ReturnString += FString(TEXT(", "));
+            ReturnString += FString(", ");
         }
         ReturnString += FString::Printf(TEXT("Z=%.2f"), Z);
         bIsEmptyString = false;
     }
-    ReturnString += FString(TEXT(")"));
+    ReturnString += FString(")");
     return ReturnString;
 }
 

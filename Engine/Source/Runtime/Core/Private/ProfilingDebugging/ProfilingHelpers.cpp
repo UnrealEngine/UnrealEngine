@@ -156,7 +156,7 @@ FString CreateProfileFilename( const FString& InFilename, const FString& InFileE
 
 	/** This is meant to hold the name of the "sessions" that is occurring **/
 	static bool bSetProfilingSessionFolderName = false;
-	static FString ProfilingSessionFolderName = TEXT(""); 
+	static FString ProfilingSessionFolderName; 
 
 	// here we want to have just the same profiling session name so all of the files will go into that folder over the course of the run so you don't just have a ton of folders
 	FString FolderName;

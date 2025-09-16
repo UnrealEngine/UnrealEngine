@@ -349,7 +349,7 @@ void FGenericPlatformMemory::DumpStats( class FOutputDevice& Ar )
 #if !NO_LOGGING
 	const FName CategoryName(LogMemory.GetCategoryName());
 #else
-	const FName CategoryName(TEXT("LogMemory"));
+	const FName CategoryName("LogMemory");
 #endif
 	Ar.CategorizedLogf(CategoryName, ELogVerbosity::Log, TEXT("Platform Memory Stats for %s"), ANSI_TO_TCHAR(FPlatformProperties::PlatformName()));
 	Ar.CategorizedLogf(CategoryName, ELogVerbosity::Log, TEXT("Process Physical Memory: %.2f MB used, %.2f MB peak"), (float)MemoryStats.UsedPhysical*InvMB, (float)MemoryStats.PeakUsedPhysical*InvMB);

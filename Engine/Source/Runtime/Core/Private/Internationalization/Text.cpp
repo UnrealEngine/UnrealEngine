@@ -804,7 +804,7 @@ FText FText::AsMemory(uint64 NumBytes, const FNumberFormattingOptions* const Opt
 
 	static const TCHAR* Prefixes = TEXT("KMGTPEZYkMGTPEZY");
 	int32 Prefix = 0;
-	FString Suffix = TEXT("iB");
+	FString Suffix = "iB";
 	uint64 Unit = 1024;
 	if (UnitStandard == EMemoryUnitStandard::SI)
 	{
@@ -817,7 +817,7 @@ FText FText::AsMemory(uint64 NumBytes, const FNumberFormattingOptions* const Opt
 	if (NumBytes < 1000)
 	{
 		Args.Add( TEXT("Number"), FText::AsNumber( NumBytes, Options, TargetCulture) );
-		Args.Add( TEXT("Unit"), FText::FromString( FString( TEXT("B") ) ) );
+		Args.Add( TEXT("Unit"), FText::FromString( FString( "B" ) ) );
 		return FText::Format( NSLOCTEXT("Internationalization", "ComputerMemoryFormatting", "{Number} {Unit}"), Args );
 	}
 	while (NumBytes >= (1000000))
@@ -1611,7 +1611,7 @@ const TCHAR* FFormatArgumentValue::FromExportedString(const TCHAR* Buffer)
 {
 	// Is this a text gender?
 	{
-		static const FString TextGenderMarker = TEXT("ETextGender::");
+		static const FString TextGenderMarker = "ETextGender::";
 
 		ETextGender LocalGender = ETextGender::Masculine;
 		const TCHAR* Result = TextStringificationUtil::ReadScopedEnumFromBuffer(Buffer, TextGenderMarker, LocalGender);

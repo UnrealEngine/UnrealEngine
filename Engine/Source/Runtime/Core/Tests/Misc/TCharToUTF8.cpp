@@ -17,15 +17,15 @@ TEST_CASE_NAMED(FTCharToUTF8Test, "System::Core::Misc::TCharToUtf8", "[Applicati
 		{
 			const FTCHARToUTF8 ConvertedValue(*TestString);
 			const FUTF8ToTCHAR ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 1 to have different encoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 1 to have different decoded value")), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 1 to have different encoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 1 to have different decoded value"), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
 		}
 
 		{
 			const FUTF8ToTCHAR ConvertedValue(ExpectedResult);
 			const FTCHARToUTF8 ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 2 to have different encoded value")), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 2 to have different decoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 2 to have different encoded value"), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 2 to have different decoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
 		}
 	}
 
@@ -36,15 +36,15 @@ TEST_CASE_NAMED(FTCharToUTF8Test, "System::Core::Misc::TCharToUtf8", "[Applicati
 		{
 			const FTCHARToUTF8 ConvertedValue(*TestString);
 			const FUTF8ToTCHAR ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 3 to have different encoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 3 to have different decoded value")), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 3 to have different encoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 3 to have different decoded value"), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
 		}
 
 		{
 			const FUTF8ToTCHAR ConvertedValue(ExpectedResult);
 			const FTCHARToUTF8 ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 4 to have different encoded value")), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 4 to have different decoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 4 to have different encoded value"), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 4 to have different decoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
 		}
 	}
 
@@ -55,15 +55,15 @@ TEST_CASE_NAMED(FTCharToUTF8Test, "System::Core::Misc::TCharToUtf8", "[Applicati
 		{
 			const FTCHARToUTF8 ConvertedValue(*TestString);
 			const FUTF8ToTCHAR ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 5 to have different encoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 5 to have different decoded value")), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 5 to have different encoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 5 to have different decoded value"), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
 		}
 
 		{
 			const FUTF8ToTCHAR ConvertedValue(ExpectedResult);
 			const FTCHARToUTF8 ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 6 to have different encoded value")), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 6 to have different decoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 6 to have different encoded value"), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 6 to have different decoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
 		}
 	}
 
@@ -74,21 +74,21 @@ TEST_CASE_NAMED(FTCharToUTF8Test, "System::Core::Misc::TCharToUtf8", "[Applicati
 		{
 			const FTCHARToUTF8 ConvertedValue(*TestString);
 			const FUTF8ToTCHAR ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 7 to have different encoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 7 to have different decoded value")), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 7 to have different encoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 7 to have different decoded value"), FCString::Strcmp(*TestString, ReverseConvertedValue.Get()) == 0);
 		}
 
 		{
 			const FUTF8ToTCHAR ConvertedValue(ExpectedResult);
 			const FTCHARToUTF8 ReverseConvertedValue(ConvertedValue.Get());
-			CHECK_MESSAGE(FString(TEXT("Expected test string 8 to have different encoded value")), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
-			CHECK_MESSAGE(FString(TEXT("Expected test string 8 to have different decoded value")), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 8 to have different encoded value"), FCString::Strcmp(*TestString, ConvertedValue.Get()) == 0);
+			CHECK_MESSAGE(FString("Expected test string 8 to have different decoded value"), FCStringAnsi::Strcmp(ExpectedResult, (const ANSICHAR*)ReverseConvertedValue.Get()) == 0);
 		}
 	}
 
 	{
 		// Null terminator
-		const FString TestString = TEXT("Test");
+		const FString TestString = "Test";
 		{
 			const FTCHARToUTF8 ConvertedValue(*TestString);
 			const bool bIsNullTerminated = *(ConvertedValue.Get() + ConvertedValue.Length()) == 0;

@@ -87,7 +87,7 @@ FCustomVersionRegistration GRegisterGameNetworkCustomVersion(FGameNetworkCustomV
 
 FString& FNetworkVersion::GetProjectVersion_Internal()
 {
-	static FString ProjectVersion = TEXT("1.0.0");
+	static FString ProjectVersion = "1.0.0";
 	return ProjectVersion;
 }
 

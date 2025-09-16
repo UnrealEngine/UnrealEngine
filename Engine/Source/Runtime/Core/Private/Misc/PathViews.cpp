@@ -1128,7 +1128,7 @@ FStringView FPathViews::GetMountPointNameFromPath(const FStringView InPath, bool
 			MountPointStringView = FStringView(InPath.GetData() + WithoutSlashes, InPath.Len() - WithoutSlashes);
 		}
 
-		static const FString ClassesPrefix = TEXT("Classes_");
+		static const FString ClassesPrefix = "Classes_";
 		const bool bHasClassesPrefix = MountPointStringView.StartsWith(ClassesPrefix);
 		if (bHasClassesPrefix)
 		{

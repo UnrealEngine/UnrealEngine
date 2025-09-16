@@ -115,7 +115,7 @@ bool FICUInternationalization::Initialize()
 
 	u_setMemoryFunctions(nullptr, &FICUOverrides::Malloc, &FICUOverrides::Realloc, &FICUOverrides::Free, &ICUStatus);
 
-	const FString DataDirectoryRelativeToContent = TEXT("Internationalization");
+	const FString DataDirectoryRelativeToContent = "Internationalization";
 	const FString PotentialDataDirectories[] =
 	{
 		FPaths::ProjectContentDir() / DataDirectoryRelativeToContent, // Try game content directory.
@@ -234,13 +234,13 @@ void FICUInternationalization::LoadDLLs()
 
 #if PLATFORM_WINDOWS
 #if PLATFORM_64BITS
-	const FString PlatformFolderName = TEXT("Win64");
+	const FString PlatformFolderName = "Win64";
 #elif PLATFORM_32BITS
-	const FString PlatformFolderName = TEXT("Win32");
+	const FString PlatformFolderName = "Win32";
 #endif //PLATFORM_*BITS
 
 #if _MSC_VER >= 1900
-	const FString VSVersionFolderName = TEXT("VS2015");
+	const FString VSVersionFolderName = "VS2015";
 #else
 	#error "FICUInternationalization::LoadDLLs - Unknown _MSC_VER! Please update this code for this version of MSVC."
 #endif //_MSVC_VER
@@ -277,9 +277,9 @@ void FICUInternationalization::LoadDLLs()
 #endif //PLATFORM_*
 
 #if UE_BUILD_DEBUG && !defined(NDEBUG)
-	const FString LibraryNamePostfix = TEXT("d");
+	const FString LibraryNamePostfix = "d";
 #else
-	const FString LibraryNamePostfix = TEXT("");
+	const FString LibraryNamePostfix;
 #endif //DEBUG
 
 	for(FString Stem : LibraryNameStems)

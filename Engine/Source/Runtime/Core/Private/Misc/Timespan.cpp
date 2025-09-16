@@ -161,7 +161,7 @@ bool FTimespan::Parse(const FString& TimespanString, FTimespan& OutTimespan)
 		}
 		else if (FractionalLen < 9)
 		{
-			Tokens[4] += FString(TEXT("000000000")).Left(9 - FractionalLen);
+			Tokens[4] += FString("000000000").Left(9 - FractionalLen);
 		}
 	}
 

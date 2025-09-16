@@ -509,7 +509,7 @@ namespace UEAsserts_Private
 #define GET_FUNCTION_NAME_STRING_VIEW_CHECKED(ClassName, FunctionName) \
 	((void)sizeof(&ClassName::FunctionName), TEXTVIEW(#FunctionName))
 
-// Returns FName(TEXT("FunctionName")), while statically verifying that the function exists in ClassName
+// Returns FName("FunctionName"), while statically verifying that the function exists in ClassName
 // Handles overloaded functions by specifying the argument of the overload to use
 #define GET_FUNCTION_NAME_CHECKED_OneParam(ClassName, FunctionName, ArgType) \
 	(FName(GET_FUNCTION_NAME_STRING_CHECKED_OneParam(ClassName, FunctionName, ArgType)))

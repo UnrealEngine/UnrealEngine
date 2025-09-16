@@ -382,11 +382,11 @@ bool FSerializedUATProcess::LaunchInternal()
 FString FSerializedUATProcess::GetUATPath()
 {
 #if PLATFORM_WINDOWS
-	FString RunUATScriptName = TEXT("RunUAT.bat");
+	FString RunUATScriptName = "RunUAT.bat";
 #elif PLATFORM_LINUX
-	FString RunUATScriptName = TEXT("RunUAT.sh");
+	FString RunUATScriptName = "RunUAT.sh";
 #else
-	FString RunUATScriptName = TEXT("RunUAT.command");
+	FString RunUATScriptName = "RunUAT.command";
 #endif
 
 	return FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Build/BatchFiles") / RunUATScriptName);

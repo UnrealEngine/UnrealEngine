@@ -60,13 +60,13 @@ TEST_CASE_NAMED(FBase64EncodeDecodeRFCTestVectorsTest, "System::Core::Serializat
 	// This test does a good job of verifying the correct padding of various lengths by going through 2 cycles of the padding modulus.
 	const FBase64StringTest TestVectors[] =
 	{
-		{ FString(TEXT("")), FString(TEXT("")) },
-		{ FString(TEXT("f")), FString(TEXT("Zg==")) },
-		{ FString(TEXT("fo")), FString(TEXT("Zm8=")) },
-		{ FString(TEXT("foo")), FString(TEXT("Zm9v")) },
-		{ FString(TEXT("foob")), FString(TEXT("Zm9vYg==")) },
-		{ FString(TEXT("fooba")), FString(TEXT("Zm9vYmE=")) },
-		{ FString(TEXT("foobar")), FString(TEXT("Zm9vYmFy")) },
+		{ FString(), FString() },
+		{ FString("f"), FString("Zg==") },
+		{ FString("fo"), FString("Zm8=") },
+		{ FString("foo"), FString("Zm9v") },
+		{ FString("foob"), FString("Zm9vYg==") },
+		{ FString("fooba"), FString("Zm9vYmE=") },
+		{ FString("foobar"), FString("Zm9vYmFy") },
 	};
 	RunRoundTripSuccessfulBase64Tests(TestVectors, EBase64Mode::Standard);
 
@@ -79,7 +79,7 @@ TEST_CASE_NAMED(FBase64StandartEncodeDecodeEverySixBitInputTest, "System::Core::
 {
 	const TBase64Test<48> TestVectors[] =
 	{
-		{ { 0,16,131,16,81,135,32,146,139,48,211,143,65,20,147,81,85,151,97,150,155,113,215,159,130,24,163,146,89,167,162,154,171,178,219,175,195,28,179,211,93,183,227,158,187,243,223,191 }, FString(TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")) }
+		{ { 0,16,131,16,81,135,32,146,139,48,211,143,65,20,147,81,85,151,97,150,155,113,215,159,130,24,163,146,89,167,162,154,171,178,219,175,195,28,179,211,93,183,227,158,187,243,223,191 }, FString("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") }
 	};
 
 	RunRoundTripSuccessfulBase64Tests(TestVectors, EBase64Mode::Standard);
@@ -90,7 +90,7 @@ TEST_CASE_NAMED(FBase64URLSafeTest, "System::Core::Serialization::Base64::URLSaf
 {
 	const TBase64Test<48> TestVectors[] = 
 	{
-		{ { 0,16,131,16,81,135,32,146,139,48,211,143,65,20,147,81,85,151,97,150,155,113,215,159,130,24,163,146,89,167,162,154,171,178,219,175,195,28,179,211,93,183,227,158,187,243,223,191 }, FString(TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")) }
+		{ { 0,16,131,16,81,135,32,146,139,48,211,143,65,20,147,81,85,151,97,150,155,113,215,159,130,24,163,146,89,167,162,154,171,178,219,175,195,28,179,211,93,183,227,158,187,243,223,191 }, FString("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") }
 	};
 
 	RunRoundTripSuccessfulBase64Tests(TestVectors, EBase64Mode::UrlSafe);

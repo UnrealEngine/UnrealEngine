@@ -224,23 +224,23 @@ static FAutoConsoleCommand GLogNamedEventsCmd(
 
 			if (Args.Num() >= 1)
 			{
-				if (Args[0].Compare(FString(TEXT("Reset")), ESearchCase::IgnoreCase) == 0)
+				if (Args[0].Compare(FString("Reset"), ESearchCase::IgnoreCase) == 0)
 				{
 					LogNameEventStats.StartFrame = GFrameCounter;
 					LogNameEventStats.Reset();
 				}
-				else if (Args[0].Compare(FString(TEXT("Dump")), ESearchCase::IgnoreCase) == 0)
+				else if (Args[0].Compare(FString("Dump"), ESearchCase::IgnoreCase) == 0)
 				{
 					LogNameEventStats.Dump();
 				}
-				else if (Args[0].Compare(FString(TEXT("Sort")), ESearchCase::IgnoreCase) == 0)
+				else if (Args[0].Compare(FString("Sort"), ESearchCase::IgnoreCase) == 0)
 				{
 					if (Args.Num() == 2)
 					{
 						LogNameEventStats.ParseSortType(Args[1]);
 					}
 				}
-				else if (Args[0].Compare(FString(TEXT("MaxOutput")), ESearchCase::IgnoreCase) == 0)
+				else if (Args[0].Compare(FString("MaxOutput"), ESearchCase::IgnoreCase) == 0)
 				{
 					if (Args.Num() == 2)
 					{
@@ -644,13 +644,13 @@ EProcessDiagnosticFlags FGenericPlatformMisc::GetProcessDiagnostics()
 FString FGenericPlatformMisc::GetCPUVendor()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	return FString( TEXT( "GenericCPUVendor" ) );
+	return FString( "GenericCPUVendor" );
 }
 
 FString FGenericPlatformMisc::GetCPUBrand()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	return FString( TEXT( "GenericCPUBrand" ) );
+	return FString( "GenericCPUBrand" );
 }
 
 uint32 FGenericPlatformMisc::GetCPUModelID()
@@ -667,7 +667,7 @@ uint32 FGenericPlatformMisc::GetCPUMicrocodeRevision()
 
 FString FGenericPlatformMisc::GetCPUChipset()
 {
-	return FString( TEXT( "Unknown" ) );
+	return FString( "Unknown" );
 }
 
 uint32 FGenericPlatformMisc::GetCPUInfo()
@@ -696,7 +696,7 @@ FString FGenericPlatformMisc::GetHostArchitecture()
 FString FGenericPlatformMisc::GetPrimaryGPUBrand()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	return FString( TEXT( "GenericGPUBrand" ) );
+	return FString( "GenericGPUBrand" );
 }
 
 FString FGenericPlatformMisc::GetDeviceMakeAndModel()
@@ -724,8 +724,8 @@ FGPUDriverInfo FGenericPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 void FGenericPlatformMisc::GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel )
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	out_OSVersionLabel = FString( TEXT( "GenericOSVersionLabel" ) );
-	out_OSSubVersionLabel = FString( TEXT( "GenericOSSubVersionLabel" ) );
+	out_OSVersionLabel = FString( "GenericOSVersionLabel" );
+	out_OSSubVersionLabel = FString( "GenericOSSubVersionLabel" );
 }
 
 
@@ -868,7 +868,7 @@ bool FGenericPlatformMisc::SetStoredValue(const FString& InStoreId, const FStrin
 	check(!InKeyName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 		
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -884,7 +884,7 @@ bool FGenericPlatformMisc::GetStoredValue(const FString& InStoreId, const FStrin
 	check(!InKeyName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 		
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -899,7 +899,7 @@ bool FGenericPlatformMisc::DeleteStoredValue(const FString& InStoreId, const FSt
 	check(!InKeyName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -918,7 +918,7 @@ bool FGenericPlatformMisc::DeleteStoredSection(const FString& InStoreId, const F
 	check(!InSectionName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -1215,7 +1215,7 @@ void FGenericPlatformMisc::AddAdditionalRootDirectory(const FString& RootDir)
 static void MakeEngineDir(FString& OutEngineDir)
 {
 	// See if we are a root-level project
-	FString DefaultEngineDir = TEXT("../../../Engine/");
+	FString DefaultEngineDir = "../../../Engine/";
 #if PLATFORM_DESKTOP
 #if !defined(DISABLE_CWD_CHANGES) || DISABLE_CWD_CHANGES == 0
 	FPlatformProcess::SetCurrentWorkingDirectoryToBaseDir();
@@ -1905,7 +1905,7 @@ FGuid FGenericPlatformMisc::GetMachineId()
 
 FString FGenericPlatformMisc::GetDeviceTag()
 	{
-		FString DeviceTag = TEXT("");
+		FString DeviceTag;
 		FParse::Value( FCommandLine::Get(), TEXT("DeviceTag="), DeviceTag );
 
 		return DeviceTag;

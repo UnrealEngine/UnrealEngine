@@ -923,7 +923,7 @@ bool FAndroidMisc::UseRenderThread()
 	// tested with lg optimus 2x and motorola xoom
 	// come back and revisit this later
 	// https://code.google.com/p/android/issues/detail?id=32636
-	if (FAndroidMisc::GetGPUFamily() == FString(TEXT("NVIDIA Tegra")) && FPlatformMisc::NumberOfCores() <= 2 && FAndroidMisc::GetGLVersion().StartsWith(TEXT("OpenGL ES 2.")))
+	if (FAndroidMisc::GetGPUFamily() == FString("NVIDIA Tegra") && FPlatformMisc::NumberOfCores() <= 2 && FAndroidMisc::GetGLVersion().StartsWith(TEXT("OpenGL ES 2.")))
 	{
 		return false;
 	}
@@ -935,13 +935,13 @@ bool FAndroidMisc::UseRenderThread()
 	}
 
 	// there is an issue with presenting the buffer on kindle fire (1st gen) with multiple threads using opengl
-	if (FAndroidMisc::GetDeviceModel() == FString(TEXT("Kindle Fire")))
+	if (FAndroidMisc::GetDeviceModel() == FString("Kindle Fire"))
 	{
 		return false;
 	}
 
 	// there is an issue with swapbuffer ordering on startup on samsung s3 mini with multiple threads using opengl
-	if (FAndroidMisc::GetDeviceModel() == FString(TEXT("GT-I8190L")))
+	if (FAndroidMisc::GetDeviceModel() == FString("GT-I8190L"))
 	{
 		return false;
 	}
@@ -1758,7 +1758,7 @@ TArray<uint8> FAndroidMisc::GetSystemFontBytes()
 {
 #if USE_ANDROID_FILE
 	TArray<uint8> FontBytes;
-	static FString FullFontPath = GFontPathBase + FString(TEXT("DroidSans.ttf"));
+	static FString FullFontPath = GFontPathBase + FString("DroidSans.ttf");
 	FFileHelper::LoadFileToArray(FontBytes, *FullFontPath);
 	return FontBytes;
 #else 
@@ -2671,7 +2671,7 @@ const TCHAR* FAndroidMisc::GamePersistentDownloadDir()
 
 FString FAndroidMisc::GetLoginId()
 {
-	static FString LoginId = TEXT("");
+	static FString LoginId;
 
 	// Return already loaded or generated Id
 	if (!LoginId.IsEmpty())

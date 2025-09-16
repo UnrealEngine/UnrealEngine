@@ -489,7 +489,7 @@ FString FUnixPlatformProcess::GenerateApplicationPath( const FString& AppName, E
 
 FString FUnixPlatformProcess::GetApplicationName( uint32 ProcessId )
 {
-	FString Output = TEXT("");
+	FString Output;
 
 	const int32 ReadLinkSize = 1024;	
 	char ReadLinkCmd[ReadLinkSize] = {0};
@@ -2015,7 +2015,7 @@ bool FUnixPlatformProcess::IsApplicationRunning( uint32 ProcessId )
 
 bool FUnixPlatformProcess::IsApplicationRunning( const TCHAR* ProcName )
 {
-	FString Commandline = TEXT("pidof '");
+	FString Commandline = "pidof '";
 	Commandline += ProcName;
 	Commandline += TEXT("'  > /dev/null");
 	return !system(TCHAR_TO_UTF8(*Commandline));

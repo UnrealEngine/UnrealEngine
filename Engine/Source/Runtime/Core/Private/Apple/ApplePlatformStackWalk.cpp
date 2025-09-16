@@ -395,7 +395,7 @@ uint32 FApplePlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, uin
 
 void CreateExceptionInfoString(int32 Signal, struct __siginfo* Info)
 {
-	FString ErrorString = TEXT("Unhandled Exception: ");
+	FString ErrorString = "Unhandled Exception: ";
 	
 #define HANDLE_CASE(a,b) case a: ErrorString += TEXT(#a #b); break;
 	

@@ -966,7 +966,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 
 #if	STATS
 	// This is fine here, we only load a handful of modules.
-	static FString Module = TEXT( "Module" );
+	static FString Module = "Module";
 	const FString LongName = Module / InModuleName.GetPlainNameString();
 	const TStatId StatId = FDynamicStats::CreateStatId<FStatGroup_STATGROUP_UObjects>( LongName );
 	FScopeCycleCounter CycleCounter( StatId );
@@ -2064,7 +2064,7 @@ bool FModuleManager::DoesLoadedModuleHaveUObjects( const FName ModuleName ) cons
 {
 	if (IsModuleLoaded(ModuleName) && IsPackageLoaded.IsBound())
 	{
-		return IsPackageLoaded.Execute(*FString(FString(TEXT("/Script/")) + ModuleName.ToString()));
+		return IsPackageLoaded.Execute(*FString(FString("/Script/") + ModuleName.ToString()));
 	}
 
 	return false;

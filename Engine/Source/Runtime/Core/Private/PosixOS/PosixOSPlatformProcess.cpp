@@ -24,7 +24,7 @@ bool FPosixOSPlatformProcess::IsFirstInstance()
 		// create the file if it doesn't exist
 		if (GFileLockDescriptor == -1)
 		{
-			FString LockFileName(TEXT("/tmp/"));
+			FString LockFileName("/tmp/");
 			FString ExecPath(FPlatformProcess::ExecutableName());
 			ExecPath.ReplaceInline(TEXT("/"), TEXT("-"), ESearchCase::CaseSensitive);
 			// [RCL] 2015-09-20: can run out of filename limits (256 bytes) due to a long path, be conservative and assume 4-char UTF-8 name like e.g. Japanese

@@ -171,7 +171,7 @@ static const char* GetClassCode()
 // e.g. 13.2.1
 static void MacPlatformGetOSProductVersion(FString &OutOSVersion)
 {
-	static FString OSVersion = TEXT("");
+	static FString OSVersion;
 	if (OSVersion.IsEmpty())
 	{
 		SIZE_T OSProductVersionStringSize = 0;
@@ -191,7 +191,7 @@ static void MacPlatformGetOSProductVersion(FString &OutOSVersion)
 // e.g. 22D68
 static void MacPlatformGetOSVersion(FString &OutOSBuild)
 {
-	static FString OSBuild = TEXT("");
+	static FString OSBuild;
 	if (OSBuild.IsEmpty())
 	{
 		SIZE_T OSVersionStringSize = 0;
@@ -1718,7 +1718,7 @@ bool FMacPlatformMisc::HasSeparateChannelForDebugOutput()
 
 FString FMacPlatformMisc::GetBonjourName()
 {
-	static FString BonjourName = TEXT("");
+	static FString BonjourName;
 	if (BonjourName.IsEmpty())
 	{
 		CFStringRef LocalHostNameRef = SCDynamicStoreCopyLocalHostName(NULL);

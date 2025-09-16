@@ -86,7 +86,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 			return false;
 		}
 		
-		static FName NAME_Only(TEXT("only"));
+		static FName NAME_Only("only");
 		if (NAME_Only != FName(*CommandParts[1]))
 		{
 			return false;
@@ -126,8 +126,8 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		// e.g., Set specific filter  : `log logshaders verbose
 		// e.g., Combo command        : `log global none, log logshaders verbose
 
-		static FName NAME_BootGlobal(TEXT("BootGlobal"));
-		static FName NAME_Reset(TEXT("Reset"));
+		static FName NAME_BootGlobal("BootGlobal");
+		static FName NAME_Reset("Reset");
 		FString Cmds = CmdString;
 		Cmds = Cmds.TrimStart().TrimQuotes().TrimStart();
 		TArray<FString> SubCmds;
@@ -231,14 +231,14 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 				for (int32 PartIndex = 1; PartIndex < CommandParts.Num(); PartIndex++)
 				{
 					FName CmdToken = FName(*CommandParts[PartIndex]);
-					static FName NAME_Verbose(TEXT("Verbose"));
-					static FName NAME_VeryVerbose(TEXT("VeryVerbose"));
-					static FName NAME_On(TEXT("On"));
-					static FName NAME_Off(TEXT("Off"));
-					static FName NAME_Break(TEXT("Break"));
-					static FName NAME_Fatal(TEXT("Fatal"));
-					static FName NAME_Log(TEXT("Log"));
-					static FName NAME_Display(TEXT("Display"));
+					static FName NAME_Verbose("Verbose");
+					static FName NAME_VeryVerbose("VeryVerbose");
+					static FName NAME_On("On");
+					static FName NAME_Off("Off");
+					static FName NAME_Break("Break");
+					static FName NAME_Fatal("Fatal");
+					static FName NAME_Log("Log");
+					static FName NAME_Display("Display");
 					if (CmdToken == NAME_None)
 					{
 						Value &= ~ELogVerbosity::VerbosityMask;
@@ -411,7 +411,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		else
 		{
 			// see if we had a boot global override
-			static FName NAME_BootGlobal(TEXT("BootGlobal"));
+			static FName NAME_BootGlobal("BootGlobal");
 			Boot = BootAssociations.Find(NAME_BootGlobal);
 			if (Boot)
 			{
@@ -516,7 +516,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 #if !UE_BUILD_SHIPPING
 		// and the command line overrides the config values
 		FString CmdLine(FCommandLine::Get());
-		FString LogCmds(TEXT("-LogCmds="));
+		FString LogCmds("-LogCmds=");
 		int32 IndexOfEnv = CmdLine.Find(TEXT("-EnvAfterHere"));
 		if (IndexOfEnv != INDEX_NONE)
 		{

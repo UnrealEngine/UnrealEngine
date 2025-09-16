@@ -1497,7 +1497,7 @@ FConsoleVariableBase* FindOrCreatePlatformCVar(IConsoleVariable* CVar, FName Pla
 	return nullptr;
 }
 
-static const FString GSpecialDPNameForPremadePlatformKey(TEXT("/"));
+static const FString GSpecialDPNameForPremadePlatformKey("/");
 /**
  * Helper function to make a single key used in the PlatformValues set, that combines Platform and a DP name. If the DP name is empty, this will use
  * Platform name as the DP name. This matches up with how GetPlatformValueVariable() was generally used in the past - get the CVar using the platform-named
@@ -2491,8 +2491,8 @@ void FConsoleManager::LoadHistoryIfNeeded()
 	FConfigFile Ini;
 	FConfigContext::ReadSingleIntoLocalFile(Ini).Load(*(FPaths::GeneratedConfigDir() + TEXT("ConsoleHistory.ini")));
 
-	const FString SectionName = TEXT("ConsoleHistory");
-	const FName KeyName = TEXT("History");
+	const FString SectionName = "ConsoleHistory";
+	const FName KeyName = "History";
 
 	for (const auto& ConfigPair : AsConst(Ini))
 	{
@@ -2525,8 +2525,8 @@ void FConsoleManager::SaveHistory()
 {
 	FConfigFile Ini;
 	
-	const FString SectionName = TEXT("ConsoleHistory");
-	const FName KeyName = TEXT("History");
+	const FString SectionName = "ConsoleHistory";
+	const FName KeyName = "History";
 
 	for (const auto& HistoryPair : HistoryEntriesMap)
 	{

@@ -167,7 +167,7 @@ struct FBudgetData
 	/** Builds any extra meta data from the stats provided **/
 	void Process()
 	{
-		FString ChildPrefix(TEXT("-"));
+		FString ChildPrefix("-");
 		for (FString& Stat : Stats)
 		{
 			if (Stat.RemoveFromStart(ChildPrefix))
@@ -249,7 +249,7 @@ struct FStatSlowParams : public FStatParams
 	FStatSlowParams( const TCHAR* Cmd = nullptr )
 		: FStatParams( Cmd )
 	{
-		static FName NAME_Slow = TEXT( "Slow" );
+		static FName NAME_Slow = "Slow";
 		Group = TParsedValueWithDefault<FName>( nullptr, nullptr, NAME_Slow );
 		CullMs = TParsedValueWithDefault<float>( Cmd, TEXT( "ms=" ), 1.0f );
 		MaxHierarchyDepth = TParsedValueWithDefault<int32>( Cmd, TEXT( "maxdepth=" ), 4 );
@@ -753,7 +753,7 @@ static bool HandleToggleCommandBroadcast(const FName& InStatName, bool& bOutCurr
 	bOutOthersEnabled = false;
 
 	// Check to see if all stats have been disabled... 
-	static const FName NAME_NoGroup = FName(TEXT("STATGROUP_None"));
+	static const FName NAME_NoGroup = FName("STATGROUP_None");
 	if (InStatName == NAME_NoGroup)
 	{
 		// Iterate through all enabled groups.
@@ -955,7 +955,7 @@ struct FHUDGroupManager
 
 		ResizeFramesHistory( Params.MaxHistoryFrames.Get() );
 
-		const FName MaybeGroupFName = FName(*(FString(TEXT("STATGROUP_")) + Params.Group.Get().GetPlainNameString()));
+		const FName MaybeGroupFName = FName(*(FString("STATGROUP_") + Params.Group.Get().GetPlainNameString()));
 		const bool bResults = HandleToggleCommandBroadcast( MaybeGroupFName, bCurrentEnabled, bOthersEnabled );
 		if (!bResults)
 		{
@@ -1235,7 +1235,7 @@ struct FHUDGroupManager
 				
 				if(MergedTaskGraphThreads.Num())
 				{
-					NewFrame.InclusiveAggregateThreadBreakdown.Add(FName(TEXT("MergedTaskGraphThreads")), MergedTaskGraphThreads);
+					NewFrame.InclusiveAggregateThreadBreakdown.Add(FName("MergedTaskGraphThreads"), MergedTaskGraphThreads);
 				}
 			}
 		}
@@ -1944,7 +1944,7 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 			FString MaybeGroup;
 			FParse::Token(Cmd, MaybeGroup, false);
 
-			DumpNonFrame(Stats, MaybeGroup.Len() == 0 ? NAME_None : FName(*(FString(TEXT("STATGROUP_")) + MaybeGroup)));
+			DumpNonFrame(Stats, MaybeGroup.Len() == 0 ? NAME_None : FName(*(FString("STATGROUP_") + MaybeGroup)));
 		}
 		else if (FParse::Command(&Cmd, TEXT("DUMPCPU")))
 		{
@@ -2393,7 +2393,7 @@ namespace UE::Stats
 							MaybeGroup.RemoveAt(PlusPos, EAllowShrinking::No);
 						}
 
-						const FName MaybeGroupFName = FName(*(FString(TEXT("STATGROUP_")) + MaybeGroup));
+						const FName MaybeGroupFName = FName(*(FString("STATGROUP_") + MaybeGroup));
 						bResult = FStatGroupGameThreadNotifier::Get().StatGroupNames.Contains(MaybeGroupFName);
 					}
 				}
@@ -2417,7 +2417,7 @@ namespace UE::Stats
 							if (!Line.Contains(TEXT("+Stats=")))	//ignore stats array
 							{
 								FString ThreadName;
-								Line.Split(FString(TEXT("=")), &ThreadName, nullptr);
+								Line.Split(FString("="), &ThreadName, nullptr);
 								float Budget = -1.f;
 								if (GConfig->GetFloat(*BudgetSection, *ThreadName, Budget, GEngineIni))
 								{

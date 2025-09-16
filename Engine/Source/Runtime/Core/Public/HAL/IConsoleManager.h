@@ -879,7 +879,7 @@ public:
 	 */
 	static FName ModularFeatureName()
 	{
-		static const FName Name = TEXT("ConsoleCommandExecutor");
+		static const FName Name = "ConsoleCommandExecutor";
 		return Name;
 	}
 

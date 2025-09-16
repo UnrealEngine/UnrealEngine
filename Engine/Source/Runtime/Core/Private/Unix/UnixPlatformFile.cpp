@@ -700,7 +700,7 @@ public:
 				return FString();
 			}
 
-			FString FoundFilename(TEXT("/"));	// Start from the root.
+			FString FoundFilename("/");	// Start from the root.
 			bFound = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
 			if (bFound)
 			{
@@ -764,7 +764,7 @@ public:
 				int MaxPathComponents = CountPathComponents(Filename);
 				if (MaxPathComponents > 0)
 				{
-					FString FoundFilename(TEXT("/"));	// start with root
+					FString FoundFilename("/");	// start with root
 					if (MapFileRecursively(Filename, 0, MaxPathComponents, FoundFilename))
 					{
 						Handle = open(TCHAR_TO_UTF8(*FoundFilename), O_RDONLY | O_CLOEXEC);

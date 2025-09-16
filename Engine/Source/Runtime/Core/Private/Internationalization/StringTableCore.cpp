@@ -83,7 +83,7 @@ FTextId FStringTableEntry::GetDisplayStringId() const
 
 const FString& FStringTableEntry::GetPlaceholderSourceString()
 {
-	static const FString MissingSourceString = TEXT("<MISSING STRING TABLE ENTRY>");
+	static const FString MissingSourceString = "<MISSING STRING TABLE ENTRY>";
 	return MissingSourceString;
 }
 
@@ -592,7 +592,7 @@ void FStringTableRedirects::InitStringTableRedirects()
 	{
 		for (FConfigSection::TConstIterator It(*CoreStringTableSection); It; ++It)
 		{
-			static const FName StringTableRedirectsName = TEXT("StringTableRedirects");
+			static const FName StringTableRedirectsName = "StringTableRedirects";
 			if (It.Key() == StringTableRedirectsName)
 			{
 				const FString& ConfigValue = It.Value().GetValue();

@@ -20,11 +20,11 @@ extern double GPerformLoadTime;
 
 namespace
 {
-	FString VersionName = TEXT("Version");
-	FString PreserveName = TEXT("Preserve");
-	FString LegacyIniVersionString = TEXT("IniVersion");
-	FString LegacyEngineString = TEXT("Engine.Engine");
-	FString CurrentIniVersionString = TEXT("CurrentIniVersion");
+	FString VersionName = "Version";
+	FString PreserveName = "Preserve";
+	FString LegacyIniVersionString = "IniVersion";
+	FString LegacyEngineString = "Engine.Engine";
+	FString CurrentIniVersionString = "CurrentIniVersion";
 	const TCHAR* SectionsToSaveString = TEXT("SectionsToSave");
 	const TCHAR* SaveAllSectionsKey = TEXT("bCanSaveAllSections");
 
@@ -164,7 +164,7 @@ const FConfigContext::FPerPlatformDirs& FConfigContext::GetPerPlatformDirs(const
 	FConfigContext::FPerPlatformDirs* Dirs = FConfigContext::PerPlatformDirs.Find(PlatformName);
 	if (Dirs == nullptr)
 	{
-		FString PluginExtDir = TEXT("<skip>");
+		FString PluginExtDir = "<skip>";
 		if (bIsForPlugin)
 		{
 			// look if there's a plugin extension for this platform, it will have the platform name in the path

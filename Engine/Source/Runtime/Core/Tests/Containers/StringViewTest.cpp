@@ -75,7 +75,7 @@ TEST_CASE_NAMED(FStringViewConstructorTest, "System::Core::String::StringView::C
 
 	SECTION("Construct from FString")
 	{
-		FString String(TEXT("String Object"));
+		FString String("String Object");
 		FStringView View(String);
 
 		CHECK(View.Len() == String.Len());
@@ -132,7 +132,7 @@ TEST_CASE_NAMED(FStringViewConstructorTest, "System::Core::String::StringView::C
 		STATIC_CHECK(std::is_same_v<decltype(ViewWideStringBuilder)::ElementType, WIDECHAR>);
 		STATIC_CHECK(std::is_same_v<decltype(ViewUtf8StringBuilder)::ElementType, UTF8CHAR>);
 
-		FString String(TEXT("Test"));
+		FString String("Test");
 		TStringView ViewString(String);
 		STATIC_CHECK(std::is_same_v<decltype(ViewString)::ElementType, WIDECHAR>);
 	}

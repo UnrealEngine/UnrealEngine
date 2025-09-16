@@ -84,7 +84,7 @@ void FMicrosoftPlatformCrashContext::ConvertProgramCountersToStackFrames(
 	OutStackFrames.Reset(NumPCs);
 
 	TCHAR Buffer[PLATFORM_MAX_FILEPATH_LENGTH_DEPRECATED];
-	FString Unknown = TEXT("Unknown");
+	FString Unknown = "Unknown";
 
 	HANDLE Process = ProcessHandle.IsValid() ? ProcessHandle.Get() : GetCurrentProcess();
 	// Create the crash context

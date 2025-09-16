@@ -218,7 +218,7 @@ FString FIOSPlatformProcess::GenerateApplicationPath( const FString& AppName, EB
 {
     SCOPED_AUTORELEASE_POOL;
     
-    FString PlatformName = TEXT("IOS");
+    FString PlatformName = "IOS";
     FString ExecutableName = AppName;
     if (BuildConfiguration != EBuildConfiguration::Development && BuildConfiguration != EBuildConfiguration::DebugGame)
     {

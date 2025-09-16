@@ -90,7 +90,7 @@ namespace UE::Core::Private
  * @code
  *	void UseString(FStringView InString);
  *
- *	FString String(TEXT("ABC"));
+ *	FString String("ABC");
  *	const TCHAR* CString = *String;
  *	TStringBuilder<16> StringBuilder;
  *	StringBuilder.Append(TEXT("ABC"));

@@ -1041,13 +1041,13 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 				CrashReportClientArguments += TEXT(" -nullrhi");
 			}
 
-			CrashReportClientArguments += FString(TEXT(" -AppName=")) + AppName;
-			CrashReportClientArguments += FString(TEXT(" -CrashGUID=")) + CrashGUID;
+			CrashReportClientArguments += FString(" -AppName=") + AppName;
+			CrashReportClientArguments += FString(" -CrashGUID=") + CrashGUID;
 
 			const FString DownstreamStorage = FWindowsPlatformStackWalk::GetDownstreamStorage();
 			if (!DownstreamStorage.IsEmpty())
 			{
-				CrashReportClientArguments += FString(TEXT(" -DebugSymbols=")) + DownstreamStorage;
+				CrashReportClientArguments += FString(" -DebugSymbols=") + DownstreamStorage;
 			}
 
 			// CrashReportClient.exe should run without dragging in binaries from an inherited dll directory
@@ -1146,7 +1146,7 @@ THIRD_PARTY_INCLUDES_END
 void CreateExceptionInfoString(EXCEPTION_RECORD* ExceptionRecord, TCHAR* OutErrorString, int32 ErrorStringBufSize)
 {
 	// #CrashReport: 2014-08-18 Fix FString usage?
-	FString ErrorString = TEXT("Unhandled Exception: ");
+	FString ErrorString = "Unhandled Exception: ";
 
 #define HANDLE_CASE(x) case x: ErrorString += TEXT(#x); break;
 

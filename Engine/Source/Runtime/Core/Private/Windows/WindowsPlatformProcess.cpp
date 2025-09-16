@@ -1027,7 +1027,7 @@ bool FWindowsPlatformProcess::IsApplicationRunning( const TCHAR* ProcName )
 
 FString FWindowsPlatformProcess::GetApplicationName( uint32 ProcessId )
 {
-	FString Output = TEXT("");
+	FString Output;
 	HANDLE ProcessHandle = ::OpenProcess(PROCESS_QUERY_INFORMATION, false, ProcessId);
 	if (ProcessHandle != NULL)
 	{

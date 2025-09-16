@@ -252,7 +252,7 @@ public:
 		default:
 			break;
 		}
-		static const FString EmptyString = TEXT("");
+		static const FString EmptyString;
 		return EmptyString;
 	}
 

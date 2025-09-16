@@ -39,9 +39,9 @@
 
 namespace
 {
-	const FString CurrentIniVersionStr = TEXT("CurrentIniVersion");
-	const FName VersionSectionName = TEXT("Version");
-	const FString SectionsToSaveStr = TEXT("SectionsToSave");
+	const FString CurrentIniVersionStr = "CurrentIniVersion";
+	const FName VersionSectionName = "Version";
+	const FString SectionsToSaveStr = "SectionsToSave";
 
 	TMap<FString, FString> SectionRemap;
 	TMap<FString, TMap<FString, FString>> KeyRemap;
@@ -299,7 +299,7 @@ static void CheckLongSectionNames(const TCHAR* Section, const FConfigFile* File)
 		else
 		{
 			// Section is a short name
-			FString LongName = FString(TEXT("/Script/")) + Section;
+			FString LongName = FString("/Script/") + Section;
 			if (File->FindSection(*LongName))
 			{
 				UE_LOG(LogConfig, Fatal, TEXT("Short config section used instead of long %s"), Section);
@@ -1824,7 +1824,7 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 {
 	LLM_SCOPE(ELLMTag::ConfigSystem);
 
-	static const FName ConfigFileClassName = TEXT("ConfigFile");
+	static const FName ConfigFileClassName = "ConfigFile";
 	const FName FileName = FName(*FileHint);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(FileName, ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(ConfigFileClassName, ELLMTagSet::AssetClasses);

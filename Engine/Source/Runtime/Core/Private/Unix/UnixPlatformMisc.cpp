@@ -509,7 +509,7 @@ namespace
 void FUnixPlatformMisc::GetOSVersions(FString& out_OSVersionLabel, FString& out_OSSubVersionLabel)
 {
 	// Set up Fallback Details
-	out_OSVersionLabel = FString(TEXT("GenericLinuxVersion"));
+	out_OSVersionLabel = FString("GenericLinuxVersion");
 	// Get Kernel Version
 	out_OSSubVersionLabel = GetKernelVersion();
 
@@ -1234,7 +1234,7 @@ uint32 FUnixPlatformMisc::GetCPUInfo()
 FString FUnixPlatformMisc::GetCPUBrand()
 {
 #if PLATFORM_HAS_CPUID
-	static FString Result = TEXT("NonX86CPUBrand");
+	static FString Result = "NonX86CPUBrand";
 	static bool bHaveResult = false;
 
 	if (!bHaveResult)
@@ -1818,7 +1818,7 @@ bool FUnixPlatformMisc::SetStoredValues(const FString& InStoreId, const FString&
 	check(!InStoreId.IsEmpty());
 	check(!InSectionName.IsEmpty());
 
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -2128,7 +2128,7 @@ bool FUnixPlatformMisc::StopPGOCollectionAndCloseFile()
 	fflush(stdout);
 
 	// write out a fake file to make sure the previous file is no longer kept open by the LLVM machinery
-	FString DummyProfileFileName = TEXT("/tmp/");
+	FString DummyProfileFileName = "/tmp/";
 	DummyProfileFileName += FGuid::NewGuid().ToString();
 	FPlatformMisc::SetEnvironmentVar(TEXT("LLVM_PROFILE_FILE"), *DummyProfileFileName);
 	__llvm_profile_reset_counters();

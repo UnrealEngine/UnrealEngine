@@ -49,8 +49,8 @@ TEST_CASE_NAMED(FKeysCultureTest, "Development::System::Core::Misc::KeysCulture"
 {
 	FRestoreCultureStateGuard RestoreCultureStateGuard;
 	
-	static const FString NativeCulture = TEXT("en");
-	static const FString TargetCulture = TEXT("ja");
+	static const FString NativeCulture = "en";
+	static const FString TargetCulture = "ja";
 
 	// Test Overview
 	// 1. We set up the test environment and change the culture to the native culture

@@ -428,8 +428,8 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 		};
 
 		// override from command line :
-		FString Method = "";
-		FString Level = "";
+		FString Method;
+		FString Level;
 
 		// let commandline override
 		//FParse::Value does not change output fields if they are not found
@@ -464,7 +464,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 
 			// NOTE : we get OodleCompressDLL from Engine.ini for the platform we are running *on* not the platform we are packaging *for*
 			// the ProjectPackaging settings we get on the command line from Game.ini come from the *target* platform
-			FString OodleDLL = TEXT("");
+			FString OodleDLL;
 
 			// do NOT read OodleCompressDLL from GConfig here; it is passed on command line from CopyBuildToStagingDirectory.Automation.cs : 
 			FParse::Value(FCommandLine::Get(), TEXT("OodleCompressDLL="), OodleDLL);

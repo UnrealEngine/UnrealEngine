@@ -337,7 +337,7 @@ void FIOSPlatformMisc::PlatformHandleSplashScreen(bool ShowSplashScreen)
 
 const TCHAR* FIOSPlatformMisc::GamePersistentDownloadDir()
 {
-    static FString GamePersistentDownloadDir = TEXT("");
+    static FString GamePersistentDownloadDir;
     
     if (GamePersistentDownloadDir.Len() == 0)
     {
@@ -2080,25 +2080,25 @@ static TMap<FString, FString> GetPredefinedConfigRuleVars()
 	FString OSVersionLabel,OSSubVersionLabel;
 	FIOSPlatformMisc::GetOSVersions(OSVersionLabel,OSSubVersionLabel);
 	
-	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_OSVersion")), OSSubVersionLabel);
-	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_OSLanguage")), *FString([[NSLocale preferredLanguages] objectAtIndex:0]));
+	PredefinedConfigRuleVars.Add(FString("SRC_OSVersion"), OSSubVersionLabel);
+	PredefinedConfigRuleVars.Add(FString("SRC_OSLanguage"), *FString([[NSLocale preferredLanguages] objectAtIndex:0]));
 	
-	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_GPUFamily")), CpuVendor);
-	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_DeviceMake")), CpuVendor);
-	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_DeviceModel")), CPUBrand);
-	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_TotalPhysicalGB")), FString::FromInt(totalMemoryGB));
-	PredefinedConfigRuleVars.Add(FString(TEXT("memory")), FString::FromInt(totalMemoryMB));
+	PredefinedConfigRuleVars.Add(FString("SRC_GPUFamily"), CpuVendor);
+	PredefinedConfigRuleVars.Add(FString("SRC_DeviceMake"), CpuVendor);
+	PredefinedConfigRuleVars.Add(FString("SRC_DeviceModel"), CPUBrand);
+	PredefinedConfigRuleVars.Add(FString("SRC_TotalPhysicalGB"), FString::FromInt(totalMemoryGB));
+	PredefinedConfigRuleVars.Add(FString("memory"), FString::FromInt(totalMemoryMB));
 
-	PredefinedConfigRuleVars.Add(FString(TEXT("versionCode")), BuildNumber);
-	PredefinedConfigRuleVars.Add(FString(TEXT("versionName")), ProjectVersion);
+	PredefinedConfigRuleVars.Add(FString("versionCode"), BuildNumber);
+	PredefinedConfigRuleVars.Add(FString("versionName"), ProjectVersion);
 	
-	PredefinedConfigRuleVars.Add(FString(TEXT("processorCount")), FString::FromInt(FIOSPlatformMisc::NumberOfCores()));
+	PredefinedConfigRuleVars.Add(FString("processorCount"), FString::FromInt(FIOSPlatformMisc::NumberOfCores()));
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	id<MTLDevice> DefaultMetalDevice = MTLCreateSystemDefaultDevice();
 	if(DefaultMetalDevice)
 	{
 		FString GpuName([DefaultMetalDevice name]);
-		PredefinedConfigRuleVars.Add(FString(TEXT("SRC_GPUFamily")), GpuName);
+		PredefinedConfigRuleVars.Add(FString("SRC_GPUFamily"), GpuName);
 		MTLGPUFamily Families[] = {
 			MTLGPUFamilyApple1,
 			MTLGPUFamilyApple2,

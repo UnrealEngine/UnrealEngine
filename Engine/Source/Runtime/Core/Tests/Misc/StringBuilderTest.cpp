@@ -157,7 +157,7 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 	SECTION("Append FString")
 	{
 		TStringBuilder<4> Builder;
-		Builder << FString(TEXT("ABC"));
+		Builder << FString("ABC");
 		CHECK(Builder == TEXTVIEW("ABC"));
 	}
 

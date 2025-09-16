@@ -68,7 +68,7 @@ namespace AutomationTest
 		bLightweightStereoTestVariants,
 		TEXT("Whether to skip variants when the baseline test fails, and skip saving screenshots for successful variants"));
 
-	FString TestTagGlobalFilter = "";
+	FString TestTagGlobalFilter;
 	static FAutoConsoleVariableRef CVarAutomationTestTagGlobalFilter(
 		TEXT("Automation.TestTagGlobalFilter"),
 		TestTagGlobalFilter,
@@ -258,7 +258,7 @@ void FAutomationTestFramework::FAutomationTestOutputDevice::Serialize( const TCH
 			// using this log interception stuff.
 
 			FString LogString = FString(V);
-			FString AnalyticsString = TEXT("AUTOMATIONANALYTICS");
+			FString AnalyticsString = "AUTOMATIONANALYTICS";
 			if (LogString.StartsWith(*AnalyticsString))
 			{
 				//Remove "analytics" from the string
@@ -330,7 +330,7 @@ FAutomationTestFramework& FAutomationTestFramework::Get()
 
 FString FAutomationTestFramework::GetUserAutomationDirectory() const
 {
-	const FString DefaultAutomationSubFolder = TEXT("Unreal Automation");
+	const FString DefaultAutomationSubFolder = "Unreal Automation";
 	return FString(FPlatformProcess::UserDir()) + DefaultAutomationSubFolder;
 }
 

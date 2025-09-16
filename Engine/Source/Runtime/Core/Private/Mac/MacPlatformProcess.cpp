@@ -97,7 +97,7 @@ FString FMacPlatformProcess::GenerateApplicationPath( const FString& AppName, EB
 {
 	SCOPED_AUTORELEASE_POOL;
 	
-	FString PlatformName = TEXT("Mac");
+	FString PlatformName = "Mac";
 	FString ExecutableName = AppName;
 	if (BuildConfiguration != EBuildConfiguration::Development)
 	{
@@ -993,7 +993,7 @@ bool FMacPlatformProcess::IsApplicationRunning( uint32 ProcessId )
 
 FString FMacPlatformProcess::GetApplicationName( uint32 ProcessId )
 {
-	FString Output = TEXT("");
+	FString Output;
 
 	char Buffer[MAC_MAX_PATH];
 	int32 Ret = proc_pidpath(ProcessId, Buffer, sizeof(Buffer));
@@ -1115,7 +1115,7 @@ static TCHAR* UserLibrarySubDirectory()
 	static TCHAR Result[MAC_MAX_PATH] = TEXT("");
 	if (!Result[0])
 	{
-		FString SubDirectory = IsRunningGame() ? FString(FApp::GetProjectName()) : FString(TEXT("Unreal Engine")) / FApp::GetProjectName();
+		FString SubDirectory = IsRunningGame() ? FString(FApp::GetProjectName()) : FString("Unreal Engine") / FApp::GetProjectName();
 		if (IsRunningDedicatedServer())
 		{
 			SubDirectory += TEXT("Server");

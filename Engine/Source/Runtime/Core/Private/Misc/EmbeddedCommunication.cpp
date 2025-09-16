@@ -445,7 +445,7 @@ FString FEmbeddedCommunication::GetDebugInfo()
 #if BUILD_EMBEDDED_APP
 	FScopeLock Lock(&GEmbeddedLock);
 
-	FString Str = "";
+	FString Str;
 	for (auto It : GRenderingWakeMap)
 	{
 		Str += FString::Printf(TEXT("%s:%d "), *It.Key.ToString(), It.Value);

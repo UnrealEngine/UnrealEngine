@@ -3292,7 +3292,7 @@ PrecLoop:
 	}
 	else if( c == TEXT(")") )
 	{
-		*pStr = FString(TEXT(")")) + *pStr;
+		*pStr = FString(")") + *pStr;
 		*pResult = V;
 		return 1;
 	}

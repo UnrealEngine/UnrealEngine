@@ -318,7 +318,7 @@ const TCHAR* ReadNumberFormattingOptionsFromBuffer(const TCHAR* Buffer, FNumberF
 
 	auto ReadRoundingModeOption = [](const TCHAR* InValueBuffer, ERoundingMode& OutValue) -> const TCHAR*
 	{
-		static const FString RoundingModeMarker = TEXT("ERoundingMode::");
+		static const FString RoundingModeMarker = "ERoundingMode::";
 		return ReadScopedEnumFromBuffer(InValueBuffer, RoundingModeMarker, OutValue);
 	};
 
@@ -524,7 +524,7 @@ const TCHAR* ReadDateTimeFromBuffer(const TCHAR* Buffer, const FString& TokenMar
 {
 	auto ReadDateTimeStyle = [](const TCHAR* InValueBuffer, EDateTimeStyle::Type& OutValue) -> const TCHAR*
 	{
-		static const FString DateTimeStyleMarker = TEXT("EDateTimeStyle::");
+		static const FString DateTimeStyleMarker = "EDateTimeStyle::";
 		return ReadScopedEnumFromBuffer(InValueBuffer, DateTimeStyleMarker, OutValue);
 	};
 
