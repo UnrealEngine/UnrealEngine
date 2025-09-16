@@ -1552,8 +1552,8 @@ private:
 	void FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent& PropertyChangedEvent);
 #endif // WITH_EDITOR
 
-	void SanatizeReflectionCaptureResolution();
-	void SanatizeSubstrateSettings();
+	void SanitizeReflectionCaptureResolution();
+	void SanitizeSubstrateSettings(bool bSyncConsoleVariables);
 	void UpdateWorkingColorSpaceAndChromaticities();
 };
 
