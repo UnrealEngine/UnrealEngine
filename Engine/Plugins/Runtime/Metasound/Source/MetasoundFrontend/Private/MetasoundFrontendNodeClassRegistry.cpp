@@ -137,7 +137,9 @@ namespace Metasound::Frontend
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot create MetaSound node from class %s due to prior failure to build graph"), *ClassInfo.ClassName.ToString());
+					UE_LOG(LogMetaSound, Error,
+						TEXT("Cannot create MetaSound node from class %s due to prior failure to build graph"),
+						*FrontendClass.Metadata.GetClassName().ToString());
 					return TUniquePtr<INode>();
 				}
 			}
@@ -191,10 +193,10 @@ namespace Metasound::Frontend
 				// No node configuration supported for this node type, so only compatible if setting to invalid (null) configuration
 				return !InNodeConfiguration.IsValid();
 			}
+
 		private:
 			FMetasoundFrontendClass FrontendClass;
 			TSet<FMetasoundFrontendVersion> Interfaces;
-			FNodeClassInfo ClassInfo;
 			TSharedPtr<const IGraph> Graph;
 			FTopLevelAssetPath AssetPath;
 		};
