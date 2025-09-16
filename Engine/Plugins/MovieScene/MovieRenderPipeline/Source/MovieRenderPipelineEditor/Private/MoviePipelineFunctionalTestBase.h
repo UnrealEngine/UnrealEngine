@@ -43,6 +43,26 @@ protected:
 	UE_API void OnMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
 	UE_API void CompareRenderOutputToGroundTruth(FMoviePipelineOutputData InOutputData);
 
+private:
+	/**
+	 * Gets the resolution that the test-generated images are expected to be.
+	 *
+	 * If there was an error getting this, OutErrorMsg will be populated with the error message, and the returned point will be (0, 0).
+	 */
+	FIntPoint GetExpectedOutputResolution(const FMoviePipelineOutputData& InOutputData, FString& OutErrorMsg) const;
+
+	/**
+	 * Updates OutGroundTruthToTestImageMap by linking frames in InGroundTruthData to those in InTestData.
+	 *
+	 * Keys in OutGroundTruthToTestImageMap are the ground-truth frame path (absolute), and values are the test-generated frame path (absolute).
+	 */
+	template<typename IdentifierType, typename OutputDataType>
+	void UpdateGroundTruthToTestImageMap(
+		const TMap<IdentifierType, OutputDataType>& InGroundTruthData,
+		const TMap<IdentifierType, OutputDataType>& InTestData,
+		const FString& InReportDirectory,
+		TMap<FString, FString>& OutGroundTruthToTestImageMap);
+
 protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
@@ -64,7 +84,7 @@ protected:
 
 protected:
 	UPROPERTY(Transient)
-	TObjectPtr<UMoviePipeline> ActiveMoviePipeline;
+	TObjectPtr<UMoviePipelineBase> ActiveMoviePipeline;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMoviePipelineQueue> ActiveQueue;

@@ -129,6 +129,11 @@ struct FMoviePipelinePassIdentifier
 		return HashCombine(GetTypeHash(OutputState.Name), GetTypeHash(OutputState.CameraName));
 	}
 
+	friend FString LexToString(const FMoviePipelinePassIdentifier InIdentifier)
+	{
+		return FString::Printf(TEXT("Name: %s, Camera: %s"), *InIdentifier.Name, *InIdentifier.CameraName);
+	}
+
 public:
 	// The name of the pass such as "FinalImage" or "ObjectId", etc.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Pipeline")
