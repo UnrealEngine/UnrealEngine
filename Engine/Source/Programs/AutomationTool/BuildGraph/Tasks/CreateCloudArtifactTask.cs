@@ -541,7 +541,14 @@ namespace AutomationTool.Tasks
 					int[] waitDurationSeconds = [60, 300, 900];
 					int waitDuration = waitDurationSeconds[countOfRetries];
 					int exitCode = (int)e.ErrorCode;
-					if (exitCode is 502 or 504)
+					// 502 or 504 are the old exit codes that indicate errors
+					// new exit codes for retries that also work on mac and linux are 69, 92 and 93
+					// From zen: 
+					// kHttpServiceUnavailable  = 69,	// ServiceUnavailable(503)
+					// kHttpBadGateway          = 92,	// BadGateway(502)
+					// kHttpGatewayTimeout      = 93,	// GatewayTimeout(504)
+
+					if (exitCode is 502 or 504 or 69 or 92 or 93)
 					{
 						// zen returns http status code as exit codes if it had an issue
 						Logger.LogInformation("Http Status code {ExitCode} returned from zen. Waiting {WaitDuration}s before trying.", exitCode, waitDuration);
