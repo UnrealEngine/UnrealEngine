@@ -1634,10 +1634,10 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard		*?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param SearchCase	Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given. 
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	template <
 		typename CharRangeType,
@@ -1658,10 +1658,10 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard		*?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param SearchCase	Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given.
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	[[nodiscard]] bool MatchesWildcard(const ElementType* Wildcard, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase) const
 	{
@@ -1671,10 +1671,10 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard		*?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param SearchCase	Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given.
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	[[nodiscard]] bool MatchesWildcard(const UE_STRING_CLASS& Wildcard, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase) const
 	{
@@ -1684,11 +1684,11 @@ public:
 	/**
 	 * Searches this string for a given wild card
 	 *
-	 * @param Wildcard     *?-type wildcard
+	 * @param Wildcard		*?-type wildcard. '*' matches 0 or more arbitrary characters, '?' matches either an arbitrary character or nothing, all other characters match themselves.
 	 * @param WildcardLen  The length of Wildcard
 	 * @param SearchCase   Indicates whether the search is case sensitive or not (defaults to ESearchCase::IgnoreCase)
 	 * @return true if this string matches the *?-type wildcard given.
-	 * @warning This is a simple, SLOW routine. Use with caution
+	 * @warning This is a simple, SLOW routine. Use with caution. Also note that '?' can match nothing (not common for wildcard patterns).
 	 */
 	[[nodiscard]] CORE_API bool MatchesWildcard(const ElementType* Wildcard, int32 WildcardLen, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase) const;
 

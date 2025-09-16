@@ -43,7 +43,7 @@ namespace UE::Core::Private
 				break;
 			}
 
-			if (!Compare(*Target, WCh))
+			if (TargetLength == 0 || !Compare(*Target, WCh))
 			{
 				return false;
 			}
@@ -54,14 +54,22 @@ namespace UE::Core::Private
 			--WildcardLength;
 		}
 
-		// Test for common suffix
+		// Test for common suffix. If we make it here, WildcardLength != 0, and *Wildcard
+		// is an actual wildcard character. (Postcondition of previous loop.)
 		const UE_STRING_CHARTYPE* TPtr = Target   + TargetLength;
 		const UE_STRING_CHARTYPE* WPtr = Wildcard + WildcardLength;
 		for (;;)
 		{
+			if (TargetLength == 0)
+			{
+				break;
+			}
+
 			--TPtr;
 			--WPtr;
 
+			// Since *Wildcard is a wildcard character, which we will dereference here when
+			// WildcardLength is 1, we know we won't decrement WildcardLength past 1.
 			UE_STRING_CHARTYPE WCh = *WPtr;
 			if (WCh == CHARTEXT(UE_STRING_CHARTYPE, '*') || WCh == CHARTEXT(UE_STRING_CHARTYPE, '?'))
 			{
@@ -75,11 +83,6 @@ namespace UE::Core::Private
 
 			--TargetLength;
 			--WildcardLength;
-
-			if (TargetLength == 0)
-			{
-				break;
-			}
 		}
 
 		// Match * against anything and ? against single (and zero?) chars
