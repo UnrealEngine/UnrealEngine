@@ -35,7 +35,7 @@ public:
 class FGeometryCollectionFacesTreeItemGeometry : public FGeometryCollectionFacesTreeItem
 {
 public:
-	FGeometryCollectionFacesTreeItemGeometry(TSharedPtr<FManagedArrayCollection> InCollection, int32 InGeoemtryIdx, TSharedPtr<STreeView<FGeometryCollectionFacesTreeItemPtr>> InTreeView)
+	FGeometryCollectionFacesTreeItemGeometry(TSharedPtr<const FManagedArrayCollection> InCollection, int32 InGeoemtryIdx, TSharedPtr<STreeView<FGeometryCollectionFacesTreeItemPtr>> InTreeView)
 		: Collection(InCollection)
 		, GeometryIdx(InGeoemtryIdx)
 		, TreeView(InTreeView)
@@ -58,7 +58,7 @@ public:
 	void RegenerateChildren();
 	void RequestTreeRefresh();
 
-	TSharedPtr<FManagedArrayCollection> GetCollection() { return Collection; }
+	TSharedPtr<const FManagedArrayCollection> GetCollection() { return Collection; }
 
 	bool IsValid() const;
 
@@ -71,7 +71,7 @@ public:
 private:
 	bool FilterBoneIndex(int32 BoneIndex) const;
 
-	TSharedPtr<FManagedArrayCollection> Collection;
+	TSharedPtr<const FManagedArrayCollection> Collection;
 	int32 GeometryIdx;
 
 	TSharedPtr<STreeView<FGeometryCollectionFacesTreeItemPtr>> TreeView;
@@ -104,7 +104,7 @@ public:
 	virtual int32 GetFaceIndex() const override { return FaceIndex; }
 	FSlateColor GetItemColor() const { return ItemColor; }
 	bool HasChildren() const;
-	TSharedPtr<FManagedArrayCollection> GetCollection() const;
+	TSharedPtr<const FManagedArrayCollection> GetCollection() const;
 
 protected:
 
@@ -155,7 +155,7 @@ public:
 	TSharedPtr<SWidget> OnOpenContextMenu();
 
 	void UpdateGeometryCollection();
-	void SetCollection(const TSharedPtr<FManagedArrayCollection>& InCollection);
+	void SetCollection(const TSharedPtr<const FManagedArrayCollection>& InCollection);
 	int32 GetBoneSelectionCount() const;
 
 	void ExpandAll();
@@ -168,6 +168,6 @@ private:
 	TSharedPtr<SHeaderRow> HeaderRowWidget;
 	TArray<TSharedPtr<FGeometryCollectionFacesTreeItemGeometry>> RootNodes;
 	bool bPerformingSelection;
-	TSharedPtr<FManagedArrayCollection> Collection;
+	TSharedPtr<const FManagedArrayCollection> Collection;
 };
 

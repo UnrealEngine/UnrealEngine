@@ -117,6 +117,9 @@ void FGeometryCollectionVerticesTreeItemGeometry::RegenerateChildren()
 
 			RootIndex = FGeometryCollection::Invalid;
 
+			ItemsByVertexIndex.Reserve(VertexCount);
+			ChildItems.Reserve(VertexCount);
+
 			// Add a sub item to the outliner tree for each of the bones/chunks in this GeometryCollection
 			for (int32 Index = 0; Index < VertexCount; ++Index)
 			{
@@ -162,7 +165,7 @@ bool FGeometryCollectionVerticesTreeItemGeometry::IsValid() const
 // --- FGeometryCollectionVerticesTreeItemGeometry ---
 
 
-TSharedPtr<FManagedArrayCollection> FGeometryCollectionVerticesTreeItemVertex::GetCollection() const
+TSharedPtr<const FManagedArrayCollection> FGeometryCollectionVerticesTreeItemVertex::GetCollection() const
 {
 	ensure(ParentCollectionItem);
 	return ParentCollectionItem->GetCollection();
@@ -177,14 +180,14 @@ TSharedRef<ITableRow> FGeometryCollectionVerticesTreeItemVertex::MakeTreeRowWidg
 {
 	UpdateItemColorFromCollection();
 
-	TSharedPtr<FManagedArrayCollection> Collection = GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = GetCollection();
 
 	return SNew(SVerticesOutlinerRow, InOwnerTable, SharedThis(this));
 }
 
 bool FGeometryCollectionVerticesTreeItemVertex::IsValidVertex() const
 {
-	TSharedPtr<FManagedArrayCollection> Collection = GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = GetCollection();
 
 	if (ParentCollectionItem && ParentCollectionItem->IsValid())
 	{
@@ -231,7 +234,7 @@ bool FGeometryCollectionVerticesTreeItemVertex::HasChildren() const
 
 TSharedRef<SWidget> SVerticesOutlinerRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	TSharedPtr<FManagedArrayCollection> Collection = Item->GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = Item->GetCollection();
 	FName AttrType = UE::Dataflow::CollectionSpreadSheetHelpers::GetArrayTypeString(Collection->GetAttributeType(ColumnName, FGeometryCollection::VerticesGroup));
 
 	// This can happen because sometimes slate retains old items until the next tick, and keeps calling callbacks on them until then
@@ -393,11 +396,16 @@ TSharedPtr<SWidget> SVerticesOutliner::OnOpenContextMenu()
 void SVerticesOutliner::UpdateGeometryCollection()
 {
 	TreeView->RequestTreeRefresh();
-	ExpandAll();
+	//ExpandAll();
 }
 
-void SVerticesOutliner::SetCollection(const TSharedPtr<FManagedArrayCollection>& InCollection)
+void SVerticesOutliner::SetCollection(const TSharedPtr<const FManagedArrayCollection>& InCollection)
 {
+	if (Collection == InCollection)
+	{
+		return;
+	}
+
 	// Clear the cached Tree ItemSelection without affecting the SelectedBones as 
 	// we want to refresh the tree selection using selected bones
 	TGuardValue<bool> ExternalSelectionGuard(bPerformingSelection, true);
@@ -421,7 +429,7 @@ void SVerticesOutliner::SetCollection(const TSharedPtr<FManagedArrayCollection>&
 	}
 
 	TreeView->RequestTreeRefresh();
-	ExpandAll();
+	//ExpandAll();
 
 	Collection = InCollection;
 }

@@ -42,7 +42,7 @@ public:
 class FDataflowOutlinerTreeItemCollection : public FDataflowOutlinerTreeItem
 {
 public:
-	FDataflowOutlinerTreeItemCollection(TSharedPtr<FManagedArrayCollection> InCollection, FName InOutputName, TSharedPtr<STreeView<FDataflowOutlinerTreeItemPtr>> InTreeView)
+	FDataflowOutlinerTreeItemCollection(TSharedPtr<const FManagedArrayCollection> InCollection, FName InOutputName, TSharedPtr<STreeView<FDataflowOutlinerTreeItemPtr>> InTreeView)
 		: Collection(InCollection)
 		, OutputName(InOutputName)
 		, TreeView(InTreeView)
@@ -66,7 +66,7 @@ public:
 	void RequestTreeRefresh();
 	void ExpandByLevel(const int32 InLevel);
 
-	TSharedPtr<FManagedArrayCollection> GetCollection() { return Collection; }
+	TSharedPtr<const FManagedArrayCollection> GetCollection() { return Collection; }
 
 	bool IsValid() const;
 
@@ -79,7 +79,7 @@ public:
 private:
 	bool FilterBoneIndex(int32 BoneIndex) const;
 
-	TSharedPtr<FManagedArrayCollection> Collection;
+	TSharedPtr<const FManagedArrayCollection> Collection;
 	FName OutputName;
 
 	TSharedPtr<STreeView<FDataflowOutlinerTreeItemPtr>> TreeView;
@@ -113,7 +113,7 @@ public:
 	virtual int32 GetBoneIndex() const override { return BoneIndex; }
 	FSlateColor GetItemColor() const { return ItemColor; }
 	bool HasChildren() const;
-	TSharedPtr<FManagedArrayCollection> GetCollection() const;
+	TSharedPtr<const FManagedArrayCollection> GetCollection() const;
 
 protected:
 
@@ -164,7 +164,7 @@ public:
 	TSharedPtr<SWidget> OnOpenContextMenu();
 
 	void UpdateGeometryCollection();
-	void SetCollection(const TSharedPtr<FManagedArrayCollection>& InCollection, const FName InOutputName);
+	void SetCollection(const TSharedPtr<const FManagedArrayCollection>& InCollection, const FName InOutputName);
 	int32 GetBoneSelectionCount() const;
 
 	void ExpandAll();
@@ -184,6 +184,6 @@ private:
 	TSharedPtr<SHeaderRow> HeaderRowWidget;
 	TArray<TSharedPtr<FDataflowOutlinerTreeItemCollection>> RootNodes;
 	bool bPerformingSelection;
-	TSharedPtr<FManagedArrayCollection> Collection;
+	TSharedPtr<const FManagedArrayCollection> Collection;
 };
 

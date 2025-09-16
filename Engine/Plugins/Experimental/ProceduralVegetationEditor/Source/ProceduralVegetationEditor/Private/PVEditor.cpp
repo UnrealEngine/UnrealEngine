@@ -491,8 +491,9 @@ void FPVEditor::UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode) cons
 			FName OutputName;
 			GetCollectionFromNode(InSelectedNode, OutputName, OutCollection);
 			
+			TSharedPtr<const FManagedArrayCollection> CopiedCollectionPtr = MakeShared<const FManagedArrayCollection>(OutCollection);
 			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Empty();
-			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Add(OutputName.ToString(), { OutCollection });
+			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Add(OutputName.ToString(), { CopiedCollectionPtr });
 			CollectionSpreadSheetWidget->SetData(InSelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString());
 		}
 		else

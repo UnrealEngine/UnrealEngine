@@ -240,7 +240,7 @@ bool FDataflowOutlinerTreeItemCollection::IsValid() const
 // --- FDataflowOutlinerTreeItemBone ---
 
 
-TSharedPtr<FManagedArrayCollection> FDataflowOutlinerTreeItemBone::GetCollection() const
+TSharedPtr<const FManagedArrayCollection> FDataflowOutlinerTreeItemBone::GetCollection() const
 {
 	ensure(ParentCollectionItem);
 	return ParentCollectionItem->GetCollection();
@@ -255,7 +255,7 @@ TSharedRef<ITableRow> FDataflowOutlinerTreeItemBone::MakeTreeRowWidget(const TSh
 {
 	UpdateItemColorFromCollection();
 
-	TSharedPtr<FManagedArrayCollection> Collection = GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = GetCollection();
 
 	// This gets displayed in the pinned rows
 	if (bIsPinned)
@@ -288,7 +288,7 @@ TSharedRef<ITableRow> FDataflowOutlinerTreeItemBone::MakeTreeRowWidget(const TSh
 
 bool FDataflowOutlinerTreeItemBone::IsValidBone() const
 {
-	TSharedPtr<FManagedArrayCollection> Collection = GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = GetCollection();
 
 	if (ParentCollectionItem && ParentCollectionItem->IsValid())
 	{
@@ -334,7 +334,7 @@ bool FDataflowOutlinerTreeItemBone::HasChildren() const
 
 TSharedRef<SWidget> STransformOutlinerRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	TSharedPtr<FManagedArrayCollection> Collection = Item->GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = Item->GetCollection();
 	FName AttrType = UE::Dataflow::CollectionSpreadSheetHelpers::GetArrayTypeString(Collection->GetAttributeType(ColumnName, DataCollectionGroup));
 
 	// This can happen because sometimes slate retains old items until the next tick, and keeps calling callbacks on them until then
@@ -518,8 +518,13 @@ void STransformOutliner::UpdateGeometryCollection()
 	ExpandAll();
 }
 
-void STransformOutliner::SetCollection(const TSharedPtr<FManagedArrayCollection>& InCollection, const FName InOutputName)
+void STransformOutliner::SetCollection(const TSharedPtr<const FManagedArrayCollection>& InCollection, const FName InOutputName)
 {
+	if (InCollection == Collection)
+	{
+		return;
+	}
+
 	// Clear the cached Tree ItemSelection without affecting the SelectedBones as 
 	// we want to refresh the tree selection using selected bones
 	TGuardValue<bool> ExternalSelectionGuard(bPerformingSelection, true);
