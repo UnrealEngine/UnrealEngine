@@ -31,12 +31,6 @@ bool FIKChainRetargeter::Initialize(
 		return false;
 	}
 
-	if (InTargetBoneChain.BoneIndices.Num() < 3)
-	{
-		InLog.LogWarning(LOCTEXT("TargetChainLessThanThree", "IK Chains Op: trying to retarget target bone chain with IK but it has less than 3 joints."));
-		return false;
-	}
-
 	// store pointers to required data
 	SourceBoneChain = &InSourceBoneChain;
 	TargetBoneChain = &InTargetBoneChain;
