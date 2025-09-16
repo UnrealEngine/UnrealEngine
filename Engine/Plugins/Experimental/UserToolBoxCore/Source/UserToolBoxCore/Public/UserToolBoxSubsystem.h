@@ -7,6 +7,7 @@
 #include "EditorSubsystem.h"
 #include "UTBBaseTab.h"
 #include "UTBBaseUITab.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "UserToolBoxSubsystem.generated.h"
 
 class UUTBCommandUMGUI;
@@ -48,10 +49,11 @@ class USERTOOLBOXCORE_API UUserToolboxSubsystem : public UEditorSubsystem
 	
 	/** Implement this for initialization of instances of the system */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-
 	/** Implement this for deinitialization of instances of the system */
 	virtual void Deinitialize() override;
-
+	
+	TSharedRef<SDockTab> CreateTab(const FSpawnTabArgs& SpawnTabArgs);
+	void ReinitializeUIs();
 	
 	static EAssetTypeCategories::Type AssetCategory;
 	private:
@@ -72,4 +74,5 @@ private:
 
 	TSharedPtr<SWidget>	LevelViewportOverlayWdget;
 	TArray<FName>		RegisteredDrawer;
+	TArray<FAssetData> AvailableTabList;
 };
