@@ -55,10 +55,6 @@
 #define REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES 1
 #define REFLECTION_COMPOSITE_HAS_BOX_CAPTURES 1
 #include "ReflectionEnvironmentComposite.ush"
-// In-line Contact Shadows only in mobile deferred multi-pass
-#if SUPPORT_CONTACT_SHADOWS
-float3 ContactShadows;
-#endif
 
 half GetSurfaceShadow(FGBufferData GBuffer, FShadowTerms ShadowTerms)
 {
@@ -307,14 +303,6 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half Out
 	LightData.bRadialLight = false;
 	LightData.SpecularScale = MobileDirectionalLight.DirectionalLightDistanceFadeMADAndSpecularScale.z;
 	LightData.DiffuseScale = MobileDirectionalLight.DirectionalLightDistanceFadeMADAndSpecularScale.w;
-
-// In-line Contact Shadows only in mobile deferred multi-pass
-#if SUPPORT_CONTACT_SHADOWS
-	LightData.ContactShadowLength = abs(ContactShadows.x);
-	LightData.ContactShadowLengthInWS = ContactShadows.x < 0.0f;
-	LightData.ContactShadowCastingIntensity = ContactShadows.y;
-	LightData.ContactShadowNonCastingIntensity = ContactShadows.z;
-#endif
 
 	LightData.ShadowedBits = MobileDirectionalLight.ShadowedBits;
 	LightData.HairTransmittance = InitHairTransmittanceData();

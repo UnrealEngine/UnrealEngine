@@ -60,12 +60,6 @@ static FAutoConsoleVariableRef CVarMobileIgnoreDeferredShadingSkyLightChannels(
 	ECVF_RenderThreadSafe
 );
 
-bool IsMobileInlineContactShadowsEnabled(EShaderPlatform ShaderPlatform)
-{
-	static auto* ContactShadowsCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ContactShadows"));
-	return !MobileAllowFramebufferFetch(ShaderPlatform) && ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() != 0;
-}
-
 BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileSceneTextureUniformParameters, MobileSceneTextures)
 	RENDER_TARGET_BINDING_SLOTS()
@@ -76,7 +70,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredCommonParameters, )
 	SHADER_PARAMETER(FVector4f, LightFunctionParameters)
 	SHADER_PARAMETER(FVector2f, LightFunctionParameters2)
 	SHADER_PARAMETER(FVector3f, CameraRelativeLightPosition)
-	SHADER_PARAMETER(FVector3f, ContactShadows)
 END_SHADER_PARAMETER_STRUCT()
 
 class FMobileDirectionalLightFunctionPS : public FMaterialShader
@@ -91,7 +84,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 	class FEnableCSM					: SHADER_PERMUTATION_BOOL("ENABLE_MOBILE_CSM");
 	class FShadowQuality				: SHADER_PERMUTATION_RANGE_INT("MOBILE_SHADOW_QUALITY", 1, 3); // not using Quality=0
 	class FSkyShadowing					: SHADER_PERMUTATION_BOOL("APPLY_SKY_SHADOWING");
-	class FInlineContactShadows			: SHADER_PERMUTATION_BOOL("SUPPORT_CONTACT_SHADOWS");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FEnableShadingModelSupport,
@@ -100,8 +92,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		FEnableScreenSpaceShadowMask,
 		FEnableCSM, 
 		FShadowQuality,
-		FSkyShadowing,
-		FInlineContactShadows>;
+		FSkyShadowing>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FMobileDirectionalLightShaderParameters, MobileDirectionalLight)
@@ -146,11 +137,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 			PermutationVector.Set<FSkyShadowing>(false);
 		}
 		
-		if (MobileAllowFramebufferFetch(Platform))
-		{
-			PermutationVector.Set<FInlineContactShadows>(false);
-		}
-
 		return PermutationVector;
 	}
 
@@ -195,7 +181,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		PermutationVector.Set<FEnableCSM>(ShadowQuality > 0);
 		PermutationVector.Set<FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
 		PermutationVector.Set<FSkyShadowing>(bInlineReflectionAndSky && bApplySkyShadowing);
-		PermutationVector.Set<FInlineContactShadows>(IsMobileInlineContactShadowsEnabled(ShaderPlatform));
 		return PermutationVector;
 	}
 
@@ -225,8 +210,7 @@ public:
 	class FIESProfileDim			: SHADER_PERMUTATION_BOOL("USE_IES_PROFILE");
 	class FSpotLightShadowDim		: SHADER_PERMUTATION_BOOL("SUPPORT_SPOTLIGHTS_SHADOW");
 	class FSimpleLightDim			: SHADER_PERMUTATION_BOOL("SIMPLE_LIGHT");
-	class FInlineContactShadows		: SHADER_PERMUTATION_BOOL("SUPPORT_CONTACT_SHADOWS");
-	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSpotLightShadowDim, FSimpleLightDim, FInlineContactShadows>;
+	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSpotLightShadowDim, FSimpleLightDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
@@ -271,18 +255,12 @@ public:
 			PermutationVector.Set<FEnableShadingModelSupport>(false);
 		}
 
-		if (MobileAllowFramebufferFetch(Platform))
-		{
-			PermutationVector.Set<FInlineContactShadows>(false);
-		}
-
 		if (PermutationVector.Get<FSimpleLightDim>() == true)
 		{
 			PermutationVector.Set<FEnableShadingModelSupport>(false);
 			PermutationVector.Set<FRadialLightTypeDim>(LIGHT_TYPE_POINT);
 			PermutationVector.Set<FIESProfileDim>(false);
 			PermutationVector.Set<FSpotLightShadowDim>(false);
-			PermutationVector.Set<FInlineContactShadows>(false);
 		}
 
 		return PermutationVector;
@@ -573,25 +551,6 @@ static void SetDirectionalLightDepthStencilState(FGraphicsPipelineStateInitializ
 	}
 }
 
-extern void GetLightContactShadowParameters(const FLightSceneProxy* Proxy, float& OutLength, bool& bOutLengthInWS, float& OutCastingIntensity, float& OutNonCastingIntensity);
-void SetupContactShadowParameters(const FLightSceneProxy* Proxy, const FViewInfo& View, FVector3f& OutContactShadowsParameter)
-{
-	float ContactShadowLength = 0.f;
-	float ContactShadowCastingIntensity = 1.f;
-	float ContactShadowNonCastingIntensity = 0.f;
-	// Only do in-line contact shadows on deferred multi pass
-	if (IsMobileInlineContactShadowsEnabled(View.GetShaderPlatform()) && View.Family->EngineShowFlags.ContactShadows)
-	{
-		bool bContactShadowLengthInWS = false;
-		GetLightContactShadowParameters(Proxy, ContactShadowLength, bContactShadowLengthInWS, ContactShadowCastingIntensity, ContactShadowNonCastingIntensity);
-		// Sign indicates if contact shadow length is in world space or screen space.
-		ContactShadowLength *= bContactShadowLengthInWS ? -1.0f : 1.0f;
-	}
-	OutContactShadowsParameter.X = ContactShadowLength;
-	OutContactShadowsParameter.Y = ContactShadowCastingIntensity;
-	OutContactShadowsParameter.Z = ContactShadowNonCastingIntensity;
-}
-
 static void RenderDirectionalLight(
 	FRHICommandList& RHICmdList, 
 	const FScene& Scene, 
@@ -673,7 +632,6 @@ static void RenderDirectionalLight(
 	const bool bInsetShadows = (CVarMobileSupportInsetShadows != nullptr && CVarMobileSupportInsetShadows->GetInt() != 0);
 	const bool bMobileUsesShadowMaskTexture = (MobileUsesShadowMaskTexture(View.GetShaderPlatform()) || bInsetShadows);
 
-	SetupContactShadowParameters(DirectionalLight.Proxy, View, PassParameters.MobileDeferredCommonParameters.ContactShadows);
 	const uint8 LightingChannelStencilValue = GetLightingChannelStencilValue(LightingChannel);
 	SetDirectionalLightDepthStencilState(GraphicsPSOInit, LightingChannel);
 	
@@ -958,7 +916,6 @@ static void RenderLocalLight(
 	PassParameters.MobileDeferredCommonParameters.TranslatedWorldToLight = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * WorldToLight);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, LightSceneInfo);
 	
-	SetupContactShadowParameters(LightSceneInfo.Proxy, View, PassParameters.MobileDeferredCommonParameters.ContactShadows);
 	// Do two passes, first masking DefautLit, second masking all other shading models
 	const bool bOnlyDefaultLitInView = IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView);
 	int32 NumPasses = !bOnlyDefaultLitInView && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()) ? 2 : 1;
@@ -973,7 +930,6 @@ static void RenderLocalLight(
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FRadialLightTypeDim>(LightType);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FSpotLightShadowDim>(bShouldCastShadow);
-		PermutationVector.Set<FMobileRadialLightFunctionPS::FInlineContactShadows>(IsMobileInlineContactShadowsEnabled(View.GetShaderPlatform()));
 		FCachedLightMaterial LightMaterial;
 		TShaderRef<FMobileRadialLightFunctionPS> PixelShader;
 		GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader);
@@ -1064,7 +1020,6 @@ static void RenderSimpleLights(
 		// Render light
 		FMobileRadialLightFunctionPS::FParameters ParametersPS;
 		ParametersPS.Light = GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData).LightParameters;
-		ParametersPS.MobileDeferredCommonParameters.ContactShadows = FVector3f(0.f /*ContactShadowLength*/, 1.f /*ContactShadowCastingIntensity*/, 0.f /*ContactShadowNonCastingIntensity*/);
 		SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
 		SetShaderParametersMixedPS(RHICmdList, PixelShader, ParametersPS, View, DefaultMaterial.MaterialProxy, *DefaultMaterial.Material);
 

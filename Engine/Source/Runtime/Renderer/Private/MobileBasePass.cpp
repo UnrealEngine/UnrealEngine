@@ -121,7 +121,7 @@ void SetMobileBasePassDepthState(
 	}
 	else
 	{
-		// TODO: ContactShadows do not work with deferred shading atm
+		// TODO: ContactShadows do not work with deferred shading single pass
 		uint8 CastContactShadows = (PrimitiveSceneProxy && PrimitiveSceneProxy->CastsContactShadow() ? 0x01 : 0x00);
 		StencilValue |= GET_STENCIL_BIT_MASK(MOBILE_CAST_CONTACT_SHADOW, CastContactShadows);
 	}

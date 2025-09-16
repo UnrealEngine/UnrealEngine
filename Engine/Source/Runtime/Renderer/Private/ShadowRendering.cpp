@@ -2425,6 +2425,31 @@ void FMobileSceneRenderer::RenderModulatedShadowProjections(FRHICommandList& RHI
 	}
 }
 
+void FMobileSceneRenderer::RenderMobileScreenSpaceShadows(FRDGBuilder& GraphBuilder, FIntPoint Extent, FRDGTextureRef ScreenShadowMaskTexture)
+{
+	RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderMobileScreenSpaceShadows);
+
+	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
+	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	{
+		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
+		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
+
+		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
+		const FLightSceneProxy* LightSceneProxy = LightSceneInfo->Proxy;
+
+		const bool bProjectingForForwardShading = true;
+
+		if (LightSceneProxy->GetLightType() == LightType_Directional &&
+			LightSceneInfo->GetDynamicShadowMapChannel() != -1)
+		{
+			// Dynamic shadows are projected into channels of the light attenuation texture based on their assigned DynamicShadowMapChannel
+			// Only render screen space shadows if light is assigned to a valid DynamicShadowMapChannel
+			RenderScreenSpaceShadows(GraphBuilder, SceneTextures, Views, LightSceneInfo, bProjectingForForwardShading, ScreenShadowMaskTexture);
+		}
+	}
+}
+
 FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& GraphBuilder, FIntPoint Extent, bool bIsMobileMultiView)
 {
 	RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderMobileShadowProjections);
@@ -2460,16 +2485,6 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 				bProjectingForForwardShading);
 		}
 		RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ScreenShadowMaskTexture, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
-
-		if (LightSceneProxy->GetLightType() == LightType_Directional && 
-			LightSceneInfo->GetDynamicShadowMapChannel() != -1 &&
-			// For deferred multi-pass contact shadows are done inline
-			!(bRequiresMultiPass && bDeferredShading))
-		{
-			// Dynamic shadows are projected into channels of the light attenuation texture based on their assigned DynamicShadowMapChannel
-			// Only render screen space shadows if light is assigned to a valid DynamicShadowMapChannel
-			RenderScreenSpaceShadows(GraphBuilder, SceneTextures, Views, LightSceneInfo, bProjectingForForwardShading, ScreenShadowMaskTexture);
-		}
 	}
 
 	return ScreenShadowMaskTexture;

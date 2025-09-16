@@ -1470,6 +1470,12 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjection");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
 			BasePassTextures.ScreenSpaceShadowMaskTexture = RenderMobileShadowProjections(GraphBuilder, SceneTextures.Config.Extent, bIsMobileMultiView);
+			// In mobile deferred we always render screen space shadows after the base pass
+			// TODO: ContactShadows do not work with deferred shading single pass
+			if (!bDeferredShading)
+			{
+				RenderMobileScreenSpaceShadows(GraphBuilder, SceneTextures.Config.Extent, BasePassTextures.ScreenSpaceShadowMaskTexture);
+			}
 		}
 
 		// Local Light prepass
@@ -2558,15 +2564,19 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false, false);
 	}
 
-	if (bRequiresShadowProjections && !bIsFullDepthPrepassEnabled)
+	if (bRequiresShadowProjections)
 	{
-		FViewInfo* MainView = Views.Num() > 0 ? &Views[0] : nullptr;
-		const bool bIsMobileMultiView = SceneTextures.Config.bRequireMultiView || (MainView && MainView->Aspects.IsMobileMultiViewEnabled());
-		
-		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderMobileShadowProjections);
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjection");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
-		BasePassTextures.ScreenSpaceShadowMaskTexture = RenderMobileShadowProjections(GraphBuilder, SceneTextures.Config.Extent, bIsMobileMultiView);
+		if (!bIsFullDepthPrepassEnabled)
+		{
+			FViewInfo* MainView = Views.Num() > 0 ? &Views[0] : nullptr;
+			const bool bIsMobileMultiView = SceneTextures.Config.bRequireMultiView || (MainView && MainView->Aspects.IsMobileMultiViewEnabled());
+
+			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderMobileShadowProjections);
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjection");
+			RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
+			BasePassTextures.ScreenSpaceShadowMaskTexture = RenderMobileShadowProjections(GraphBuilder, SceneTextures.Config.Extent, bIsMobileMultiView);
+		}
+		RenderMobileScreenSpaceShadows(GraphBuilder, SceneTextures.Config.Extent, BasePassTextures.ScreenSpaceShadowMaskTexture);
 	}
 
 	const bool bSupportsSM5Nodes = MobileSupportsSM5MaterialNodes(ShaderPlatform);
