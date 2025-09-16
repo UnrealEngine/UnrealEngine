@@ -469,7 +469,7 @@ void RenderScreenSpaceShadows(
 {
 	static auto* ContactShadowsCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ContactShadows"));
 
-	if (ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() == 0)
+	if (ScreenShadowMaskTexture == nullptr || (ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() == 0))
 	{
 		return;
 	}
