@@ -757,15 +757,16 @@ void FHttpManager::UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar)
 	for (const FString& UrlPatternToMockResponseString : UrlPatternsToMockResponseStrings)
 	{
 		// Example runtime args(NOTE: It can't contain space in body of each url pattern): 
-		//  -ini:Engine:[ConsoleVariables]:http.UrlPatternsToMockResponse="www.mydomain.com/mypath->403++{\"friendly_error\":\"online.presence.restricted\",\"error_code\":3456}++Content-Type:application/json"
+		//  -ini:Engine:[ConsoleVariables]:http.UrlPatternsToMockResponse="www.mydomain.com/mypath++POST->403++{\"friendly_error\":\"online.presence.restricted\",\"error_code\":3456}++Content-Type:application/json"
 		TArray<FString> UrlPattern;
 		UrlPatternToMockResponseString.ParseIntoArray(UrlPattern, TEXT("->"));
+		const FStringView PayloadSeparator = TEXT("++");
+
 		if (UrlPattern.Num() == 2)
 		{
 			FMockResponse MockResponse;
 
 			FString MockResponseStr = UrlPattern[1];
-			const FStringView PayloadSeparator = TEXT("++");
 			const int32 PayloadSeparatorIndex = UE::String::FindFirst(MockResponseStr, PayloadSeparator);
 			if (PayloadSeparatorIndex != INDEX_NONE)
 			{
@@ -797,21 +798,32 @@ void FHttpManager::UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar)
 				MockResponse.StatusCode = FCString::Atoi(*MockResponseStr);
 			}
 
-			UrlPatternsToMockResponse.Emplace(UrlPattern[0], MoveTemp(MockResponse));
+			TArray<FString> UrlInfo;
+			UrlPattern[0].ParseIntoArray(UrlInfo, PayloadSeparator.GetData());
+
+			FUrlToMatch UrlToMatch;
+			UrlToMatch.Str = UrlInfo[0];
+			if (UrlInfo.Num() > 1)
+			{
+				UrlToMatch.Verb = UrlInfo[1];
+			}
+			UrlPatternsToMockResponse.Emplace(UrlToMatch, MoveTemp(MockResponse));
 		}
 	}
 }
 
-TOptional<FHttpManager::FMockResponse> FHttpManager::GetMockResponse(FStringView Url) const
+TOptional<FHttpManager::FMockResponse> FHttpManager::GetMockResponse(FStringView Url, FStringView Verb) const
 {
 	TOptional<FMockResponse> Result;
 	const FScopeLock CacheLock(&UrlPatternsToMockResponseCriticalSection);
 
-	for (const TPair<FString, FMockResponse>& UrlPattern : UrlPatternsToMockResponse)
+	for (const TPair<FUrlToMatch, FMockResponse>& UrlPatternPair : UrlPatternsToMockResponse)
 	{
-		if (Url.Contains(UrlPattern.Key))
+		const FUrlToMatch& UrlToMatch = UrlPatternPair.Key;
+		if (Url.Contains(UrlToMatch.Str) && (UrlToMatch.Verb.IsEmpty() || UrlToMatch.Verb.Compare(FString(Verb), ESearchCase::IgnoreCase) == 0))
 		{
-			Result = UrlPattern.Value;
+			Result = UrlPatternPair.Value;
+			break;
 		}
 	}
 

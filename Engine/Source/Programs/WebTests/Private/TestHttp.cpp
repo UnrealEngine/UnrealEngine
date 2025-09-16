@@ -573,6 +573,32 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock response failure throu
 	HttpRequest->ProcessRequest();
 }
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock different responses for different verbs", HTTP_TAG)
+{
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com++GET->500 epicgames.com++POST->503"));
+
+	TSharedRef<IHttpRequest> HttpRequestGet = CreateRequest();
+	HttpRequestGet->SetVerb(FHttpConstants::VERB_GET);
+	HttpRequestGet->SetURL(TEXT("https://www.epicgames.com/"));
+	HttpRequestGet->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 500);
+	});
+	HttpRequestGet->ProcessRequest();
+
+	TSharedRef<IHttpRequest> HttpRequestPost = CreateRequest();
+	HttpRequestPost->SetVerb(FHttpConstants::VERB_POST);
+	HttpRequestPost->SetURL(TEXT("https://www.epicgames.com/"));
+	HttpRequestPost->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 503);
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
+	});
+	HttpRequestPost->ProcessRequest();
+}
+
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock successful response through CVar", HTTP_TAG)
 {
 	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com->200 unrealengine_wrong_domain.com->200++{\"var_str\":\"abcd\",\"var_int\":20}++Content-Type:application/json"));
