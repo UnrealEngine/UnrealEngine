@@ -337,7 +337,8 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 				FPhysicsControlData ControlData;
 				// This is to match the skeletal mesh component velocity drive, which does not use the
 				// target animation velocity.
-				ControlData.SkeletalAnimationVelocityMultiplier = 0;
+				ControlData.AngularTargetVelocityMultiplier = 0;
+				ControlData.LinearTargetVelocityMultiplier = 0;
 				FConstraintProfileProperties ProfileProperties;
 				if (!SkeletalMeshComponent->GetConstraintProfilePropertiesOrDefault(
 					ProfileProperties, ChildBoneName, ConstraintProfile))
@@ -450,7 +451,8 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 		FPhysicsControlData ControlData;
 		// This is to match the skeletal mesh component velocity drive, which does not use the
 		// target animation velocity.
-		ControlData.SkeletalAnimationVelocityMultiplier = 0;
+		ControlData.AngularTargetVelocityMultiplier = 0;
+		ControlData.LinearTargetVelocityMultiplier = 0;
 		FConstraintProfileProperties ProfileProperties;
 		if (!SkeletalMeshComponent->GetConstraintProfilePropertiesOrDefault(
 			ProfileProperties, ChildBoneName, ConstraintProfile))
@@ -624,7 +626,8 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 			FPhysicsControlData ControlData;
 			// This is to match the skeletal mesh component velocity drive, which does not use the
 			// target animation velocity.
-			ControlData.SkeletalAnimationVelocityMultiplier = 0;
+			ControlData.AngularTargetVelocityMultiplier = 0;
+			ControlData.LinearTargetVelocityMultiplier = 0;
 
 			FConstraintProfileProperties ProfileProperties;
 			if (!SkeletalMeshComponent->GetConstraintProfilePropertiesOrDefault(
@@ -1400,13 +1403,15 @@ bool UPhysicsControlComponent::SetControlTargetPoses(
 bool UPhysicsControlComponent::SetControlUseSkeletalAnimation(
 	const FName Name,
 	const bool  bUseSkeletalAnimation,
-	const float SkeletalAnimationVelocityMultiplier)
+	const float AngularTargetVelocityMultiplier,
+	const float LinearTargetVelocityMultiplier)
 {
 	FPhysicsControl* PhysicsControl = FindControl(Name);
 	if (PhysicsControl)
 	{
 		PhysicsControl->ControlData.bUseSkeletalAnimation = bUseSkeletalAnimation;
-		PhysicsControl->ControlData.SkeletalAnimationVelocityMultiplier = SkeletalAnimationVelocityMultiplier;
+		PhysicsControl->ControlData.AngularTargetVelocityMultiplier = AngularTargetVelocityMultiplier;
+		PhysicsControl->ControlData.LinearTargetVelocityMultiplier = LinearTargetVelocityMultiplier;
 		return true;
 	}
 	if (bWarnAboutInvalidNames)
@@ -1421,11 +1426,13 @@ bool UPhysicsControlComponent::SetControlUseSkeletalAnimation(
 void UPhysicsControlComponent::SetControlsUseSkeletalAnimation(
 	const TArray<FName>& Names,
 	const bool           bUseSkeletalAnimation,
-	const float          SkeletalAnimationVelocityMultiplier)
+	const float          AngularTargetVelocityMultiplier,
+	const float          LinearTargetVelocityMultiplier)
 {
 	for (FName Name : Names)
 	{
-		SetControlUseSkeletalAnimation(Name, bUseSkeletalAnimation, SkeletalAnimationVelocityMultiplier);
+		SetControlUseSkeletalAnimation(
+			Name, bUseSkeletalAnimation, AngularTargetVelocityMultiplier, LinearTargetVelocityMultiplier);
 	}
 }
 
@@ -1433,10 +1440,12 @@ void UPhysicsControlComponent::SetControlsUseSkeletalAnimation(
 void UPhysicsControlComponent::SetControlsInSetUseSkeletalAnimation(
 	const FName SetName,
 	const bool  bUseSkeletalAnimation,
-	const float SkeletalAnimationVelocityMultiplier)
+	const float AngularTargetVelocityMultiplier,
+	const float LinearTargetVelocityMultiplier)
 {
 	SetControlsUseSkeletalAnimation(
-		GetControlNamesInSet(SetName), bUseSkeletalAnimation, SkeletalAnimationVelocityMultiplier);
+		GetControlNamesInSet(SetName), 
+		bUseSkeletalAnimation, AngularTargetVelocityMultiplier, LinearTargetVelocityMultiplier);
 }
 
 //======================================================================================================================

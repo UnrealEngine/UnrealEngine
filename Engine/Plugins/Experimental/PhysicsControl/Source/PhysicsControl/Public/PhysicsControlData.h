@@ -349,7 +349,6 @@ struct FPhysicsControlSparseData
 		, MaxTorque(0)
 		, LinearTargetVelocityMultiplier(1)
 		, AngularTargetVelocityMultiplier(1)
-		, SkeletalAnimationVelocityMultiplier(1)
 		, CustomControlPoint(FVector::ZeroVector)
 		, bEnabled(true)
 		, bUseCustomControlPoint(false)
@@ -367,7 +366,6 @@ struct FPhysicsControlSparseData
 		, bEnableMaxTorque(true)
 		, bEnableLinearTargetVelocityMultiplier(true)
 		, bEnableAngularTargetVelocityMultiplier(true)
-		, bEnableSkeletalAnimationVelocityMultiplier(true)
 		, bEnableCustomControlPoint(true)
 		, bEnablebEnabled(true)
 		, bEnablebUseCustomControlPoint(true)
@@ -449,13 +447,6 @@ struct FPhysicsControlSparseData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableAngularTargetVelocityMultiplier"))
 	float AngularTargetVelocityMultiplier;
 
-	/** 
-	 * The amount of skeletal animation velocity to use in the targets 
-	 * NOTE This is currently only used in the PhysicsControlComponent implementation
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableSkeletalAnimationVelocityMultiplier"))
-	float SkeletalAnimationVelocityMultiplier;
-
 	/**
 	 * The position of the control point relative to the child mesh, when using a custom control point. 
 	 */
@@ -520,9 +511,6 @@ struct FPhysicsControlSparseData
 	uint8 bEnableAngularTargetVelocityMultiplier : 1;
 
 	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
-	uint8 bEnableSkeletalAnimationVelocityMultiplier : 1;
-
-	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
 	uint8 bEnableCustomControlPoint : 1;
 
 	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
@@ -562,7 +550,6 @@ struct FPhysicsControlData
 		, MaxTorque(0.0f)
 		, LinearTargetVelocityMultiplier(1.0f)
 		, AngularTargetVelocityMultiplier(1.0f)
-		, SkeletalAnimationVelocityMultiplier(1.0f)
 		, CustomControlPoint(FVector::ZeroVector)
 		, bUseCustomControlPoint(false)
 		, bUseSkeletalAnimation(true)
@@ -573,27 +560,7 @@ struct FPhysicsControlData
 
 	bool operator==(const FPhysicsControlData& other) const = default;
 
-	friend FArchive& operator<<(FArchive& Ar, FPhysicsControlData& Data)
-	{
-		Ar << Data.LinearStrength;
-		Ar << Data.LinearDampingRatio;
-		Ar << Data.LinearExtraDamping;
-		Ar << Data.MaxForce;
-		Ar << Data.AngularStrength;
-		Ar << Data.AngularDampingRatio;
-		Ar << Data.AngularExtraDamping;
-		Ar << Data.MaxTorque;
-		Ar << Data.LinearTargetVelocityMultiplier;
-		Ar << Data.AngularTargetVelocityMultiplier;
-		Ar << Data.SkeletalAnimationVelocityMultiplier;
-		Ar << Data.CustomControlPoint;
-		Ar << Data.bEnabled;
-		Ar << Data.bUseCustomControlPoint;
-		Ar << Data.bUseSkeletalAnimation;
-		Ar << Data.bDisableCollision;
-		Ar << Data.bOnlyControlChildObject;
-		return Ar;
-	}
+	friend UE_API FArchive& operator<<(FArchive& Ar, FPhysicsControlData& Data);
 
 	/** Applies the values that have been flagged as enabled from the sparse data */
 	UE_API void UpdateFromSparseData(const FPhysicsControlSparseData& SparseData);
@@ -652,7 +619,6 @@ struct FPhysicsControlData
 	 * Multiplier on the velocity, which gets applied to the damping. A value of 1 means the animation target
 	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
 	 * - so damping acts like drag on the movement.
-	 * NOTE This is currently only used in the RigidBodyWithControl implementation
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float LinearTargetVelocityMultiplier;
@@ -661,17 +627,9 @@ struct FPhysicsControlData
 	 * Multiplier on the angular velocity, which gets applied to the damping. A value of 1 means the animation target
 	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
 	 * - so damping acts like drag on the movement.
-	 * NOTE This is currently only used in the RigidBodyWithControl implementation
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float AngularTargetVelocityMultiplier;
-
-	/** 
-	 * The amount of skeletal animation velocity to use in the targets 
-	 * NOTE This is currently only used in the PhysicsControlComponent implementation
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	float SkeletalAnimationVelocityMultiplier;
 
 	/** The position of the control point relative to the child mesh, when using a custom control point. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
