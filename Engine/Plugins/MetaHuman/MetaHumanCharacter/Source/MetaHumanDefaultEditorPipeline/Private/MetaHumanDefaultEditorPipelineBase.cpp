@@ -2481,22 +2481,18 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 
 			return nullptr;
 		}
-
-		// Set the current MetaHuman version to the update BP
-		FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedBP);
 	}
-	else
+
+	// Generate a new Blueprint, replacing the existing one, if any
+	GeneratedBP = GenerateBlueprintFunc(BPPackage);
+
+	if (!GeneratedBP)
 	{
-		GeneratedBP = GenerateBlueprintFunc(BPPackage);
-
-		if (!GeneratedBP)
-		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("FailedToGenerateBlueprint", "Failed to generate the MetaHuman actor blueprint."));
-			return nullptr;
-		}
-
-		GeneratedBP->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("FailedToGenerateBlueprint", "Failed to generate the MetaHuman actor blueprint."));
+		return nullptr;
 	}
+
+	GeneratedBP->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 
 	FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedBP);
 	GeneratedBP->MarkPackageDirty();
