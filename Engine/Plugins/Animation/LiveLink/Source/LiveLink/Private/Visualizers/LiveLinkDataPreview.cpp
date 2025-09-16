@@ -38,13 +38,17 @@ ALiveLinkDataPreview::ALiveLinkDataPreview()
 	SetRootComponent(SceneRoot);
 	BillboardComponent = CreateDefaultSubobject<UBillboardComponent>("Sprite");
 	BillboardComponent->SetupAttachment(SceneRoot);
-	UTexture2D* SpriteTex = SpriteTexture.LoadSynchronous();
-	if(SpriteTex)
+
+	if (!IsTemplate())
 	{
-		BillboardComponent->SetSprite(SpriteTex);
-		BillboardComponent->bIsScreenSizeScaled = true;
-		BillboardComponent->ScreenSize = 0.0006;
-		BillboardComponent->SetRelativeLocation(FVector(0,0,10));
+		UTexture2D* SpriteTex = SpriteTexture.LoadSynchronous();
+		if (SpriteTex)
+		{
+			BillboardComponent->SetSprite(SpriteTex);
+			BillboardComponent->bIsScreenSizeScaled = true;
+			BillboardComponent->ScreenSize = 0.0006;
+			BillboardComponent->SetRelativeLocation(FVector(0, 0, 10));
+		}
 	}
 }
 
