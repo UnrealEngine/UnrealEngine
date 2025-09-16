@@ -11,8 +11,6 @@
 	"MarketplaceURL": "",
 	"SupportURL": "",
 	"CanContainContent": true,
-	"IsBetaVersion": true,
-	"IsExperimentalVersion": false,
 	"Installed": false,
 	"PlatformAllowList": [
 		"Win64",
