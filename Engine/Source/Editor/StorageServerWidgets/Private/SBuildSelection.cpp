@@ -66,6 +66,31 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		MakeKnownBuildTypePattern(TEXT(".*installed-?build-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary"))
 	};
 
+	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+	{
+		DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
+	}
+
+	// If the tool was launched with an explicit project file, use it to set the engine installation directory and the project
+	// regardless of past settings.  These values should then persist as new settings.
+	FString ProjectFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-ProjectFile"), ProjectFile))
+	{
+		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+		{
+			for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
+			{
+				if (FPaths::IsUnderDirectory(ProjectFile, EngineInstallation.Value))
+				{
+					WriteSetting(TEXT("UserSelectedEngineInstallation"), EngineInstallation.Key);
+					SetUserSelectedProjectDictionaryRoot(EngineInstallation.Value);
+					break;
+				}
+			}
+		}
+		SetSelectedProject(MakeShared<FString>(FPaths::GetBaseFilename(ProjectFile)));
+	}
+
 	FString UserSelectedEngineInstallation;
 	if (ReadSetting(TEXT("UserSelectedEngineInstallation"), UserSelectedEngineInstallation))
 	{
@@ -82,14 +107,6 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	for (int32 BuildTypeIndex = 0; BuildTypeIndex < (int32)EBuildType::Count; ++BuildTypeIndex)
 	{
 		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedDestination"), UserSelectedDestinations[BuildTypeIndex]);
-	}
-
-	if (EngineInstallations.IsEmpty())
-	{
-		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
-		{
-			DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
-		}
 	}
 
 	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
@@ -114,6 +131,13 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		BranchName = SanitizeBucketSegment(CurrentBuildVersion.BranchName);
 
 		EffectiveCompatibleChangelist = CurrentBuildVersion.GetEffectiveCompatibleChangelist();
+	}
+
+	// If the tool was launched with an explicit branch, use it to set the branch name
+	// regardless of past settings.
+	if (FParse::Value(FCommandLine::Get(), TEXT("-Branch"), BranchName))
+	{
+		BranchName = SanitizeBucketSegment(BranchName);
 	}
 
 	if (BranchName.IsEmpty())
@@ -1078,14 +1102,6 @@ void SBuildSelection::SetUserSelectedDestination(const FStringView InDestination
 
 	if (BuildType != EBuildType::Oplog)
 	{
-		if (EngineInstallations.IsEmpty())
-		{
-			if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
-			{
-				DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
-			}
-		}
-
 		for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
 		{
 			if (FPaths::IsUnderDirectory(UserSelectedDestinations[BuildTypeIndex], EngineInstallation.Value))
