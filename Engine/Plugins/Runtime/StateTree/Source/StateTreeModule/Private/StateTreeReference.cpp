@@ -109,14 +109,22 @@ void FStateTreeReference::SetPropertyOverridden(const FGuid PropertyID, const bo
 
 bool FStateTreeReference::Serialize(FStructuredArchive::FSlot Slot)
 {
-	Slot.GetUnderlyingArchive().UsingCustomVersion(FStateTreeCustomVersion::GUID);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FGuid StateTreeCustomVersion = FStateTreeCustomVersion::GUID;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	Slot.GetUnderlyingArchive().UsingCustomVersion(StateTreeCustomVersion);
 	return false; // Let the default serializer handle serializing.
 }
 
 void FStateTreeReference::PostSerialize(const FArchive& Ar)
 {
-	const int32 CurrentVersion = Ar.CustomVer(FStateTreeCustomVersion::GUID);
-	if (CurrentVersion < FStateTreeCustomVersion::OverridableParameters)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const int32 CurrentStateTreeCustomVersion = Ar.CustomVer(FStateTreeCustomVersion::GUID);
+	constexpr int32 OverridableParametersVersion = FStateTreeCustomVersion::OverridableParameters;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (CurrentStateTreeCustomVersion < OverridableParametersVersion)
 	{
 		// In earlier versions, all parameters were overwritten.
 		if (const UPropertyBag* Bag = Parameters.GetPropertyBagStruct())

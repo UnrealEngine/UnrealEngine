@@ -21,7 +21,9 @@ template<bool>
 struct TStateTreeStrongExecutionContext;
 
 /** Custom serialization version for StateTree Asset */
-struct FStateTreeCustomVersion
+struct
+UE_DEPRECATED(all, "Use a stream custom version. Data made with a custom version for feature do not merge between streams.")
+FStateTreeCustomVersion
 {
 	enum Type
 	{
