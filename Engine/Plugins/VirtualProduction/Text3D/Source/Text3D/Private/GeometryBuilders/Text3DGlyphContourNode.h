@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "Logs/Text3DLogs.h"
+#include "Text3D/Private/Logs/Text3DLogs.h"
 #include "Polygon2.h"
 #include "Templates/SharedPointer.h"
 

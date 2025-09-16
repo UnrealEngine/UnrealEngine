@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Ticker.h"
-#include "GeometryBuilders/Text3DGlyphContourNode.h"
+#include "Text3D/Private/GeometryBuilders/Text3DGlyphContourNode.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Text3DTypes.h"
 
