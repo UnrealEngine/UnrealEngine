@@ -53,6 +53,7 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"Blutility",
 			"GeometryScriptingCore",
 			"SkeletalMeshUtilitiesCommon",
+			"ImageCore",
 		});
 	}
 }

@@ -28,6 +28,9 @@ public:
 	TObjectPtr<USkeletalMesh> CombinedBodyMesh;
 
 	UPROPERTY()
+	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
+
+	UPROPERTY()
 	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 
 	// The source sizes of the outfit that were available
@@ -79,6 +82,9 @@ public:
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BodyHiddenFaceMap;

@@ -238,9 +238,13 @@ struct FMetaHumanCharacterEditorData
 	TObjectPtr<class UMaterialInstanceDynamic> BodyMaterial;
 
 	UPROPERTY()
+	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
+	UPROPERTY()
 	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 
-	// A temporary texture used to combine multiple hidden face maps into one for the character preview
+	// Temporary textures used to combine multiple hidden face maps into one for the character preview
+	UPROPERTY()
+	TObjectPtr<UTexture2D> TempCombinedHeadHiddenFaceMap;
 	UPROPERTY()
 	TObjectPtr<UTexture2D> TempCombinedBodyHiddenFaceMap;
 
@@ -1573,14 +1577,14 @@ private:
 	static void UpdatePhysicsAssetFromBodyState(TNotNull<UPhysicsAsset*> InPhysicsAsset, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
 
 	/**
-	 * Called on character instance updated. Updates body hidden faces map and body material
+	 * Called on character instance updated. Updates head and body hidden face maps and materials
 	 */
 	void OnCharacterInstanceUpdated(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Updates hidden faces map on body material
 	 */
-	void UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+	void UpdateCharacterPreviewMaterialHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 private:
 
