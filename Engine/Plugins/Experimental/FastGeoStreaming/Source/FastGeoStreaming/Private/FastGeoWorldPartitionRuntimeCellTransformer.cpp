@@ -133,17 +133,39 @@ UFastGeoWorldPartitionRuntimeCellTransformer::UFastGeoWorldPartitionRuntimeCellT
 	{
 		USelection::SelectionChangedEvent.AddUObject(this, &UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged);
 	}
+
+	EmbeddedSettings = CreateDefaultSubobject<UFastGeoTransformerSettings>(TEXT("EmbeddedSettings"));
 #endif
 }
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
 	Super::Serialize(Ar);
 
 #if WITH_EDITOR
 	if (Ar.GetPortFlags() & PPF_DuplicateForPIE)
 	{
 		Ar << bDebugMode;
+	}
+
+	if (Ar.IsLoading())
+	{
+		// Convert setting properties to embedded settings asset
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::FastGeoTransformerSettingAssets)
+		{
+			EmbeddedSettings->AllowedActorClasses                   = AllowedActorClasses_DEPRECATED;
+			EmbeddedSettings->AllowedExactActorClasses              = AllowedExactActorClasses_DEPRECATED;
+			EmbeddedSettings->AllowedComponentClasses               = AllowedComponentClasses_DEPRECATED;
+			EmbeddedSettings->AllowedExactComponentClasses          = AllowedExactComponentClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedActorClasses                = DisallowedActorClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedExactActorClasses           = DisallowedExactActorClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedComponentClasses            = DisallowedComponentClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedExactComponentClasses       = DisallowedExactComponentClasses_DEPRECATED;
+			EmbeddedSettings->IgnoredRemainingComponentClasses      = IgnoredRemainingComponentClasses_DEPRECATED;
+			EmbeddedSettings->IgnoredRemainingExactComponentClasses = IgnoredRemainingExactComponentClasses_DEPRECATED;
+		}
 	}
 #endif
 }
@@ -373,17 +395,18 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredComponentClass(
 {
 	Super::ForEachIgnoredComponentClass(Func);
 
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingComponentClasses)
+	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
+
+	for (const TSubclassOf<UActorComponent>& IgnoredRemainingComponentClass : EffectiveSettings->IgnoredRemainingComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(IgnoredRemainingComponentClass))
 		{
 			return;
 		}
 	}
-
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingComponentClasses)
+	for (const TSubclassOf<UActorComponent>& BuiltinIgnoredRemainingComponentClass : BuiltinIgnoredRemainingComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(BuiltinIgnoredRemainingComponentClass))
 		{
 			return;
 		}
@@ -394,17 +417,18 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredExactComponentC
 {
 	Super::ForEachIgnoredExactComponentClass(Func);
 
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingExactComponentClasses)
+	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
+
+	for (const TSubclassOf<UActorComponent>& IgnoredRemainingExactComponentClass : EffectiveSettings->IgnoredRemainingExactComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(IgnoredRemainingExactComponentClass))
 		{
 			return;
 		}
 	}
-
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingExactComponentClasses)
+	for (const TSubclassOf<UActorComponent>& BuiltinIgnoredRemainingExactComponentClass : BuiltinIgnoredRemainingExactComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(BuiltinIgnoredRemainingExactComponentClass))
 		{
 			return;
 		}
@@ -631,8 +655,10 @@ bool UFastGeoWorldPartitionRuntimeCellTransformer::IsBlueprintActorWithLogic(AAc
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedActorClass(AActor* InActor) const
 {
+	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
 	UClass* ActorClass = InActor->GetClass();
-	for (TSubclassOf<AActor> DisallowedActorClass : DisallowedActorClasses)
+
+	for (TSubclassOf<AActor> DisallowedActorClass : EffectiveSettings->DisallowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(DisallowedActorClass))
 		{
@@ -648,15 +674,15 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	for (TSubclassOf<AActor> DisallowedActorClass : DisallowedExactActorClasses)
+	for (TSubclassOf<AActor> DisallowedExactActorClass : EffectiveSettings->DisallowedExactActorClasses)
 	{
-		if (ActorClass == DisallowedActorClass)
+		if (ActorClass == DisallowedExactActorClass)
 		{
-			return { EFastGeoTransform::Reject, [InActor, DisallowedActorClass] { return FString::Printf(TEXT("Actor %s class is a disallowed exact class (%s)"), *InActor->GetName(), *DisallowedActorClass->GetName()); } };
+			return { EFastGeoTransform::Reject, [InActor, DisallowedExactActorClass] { return FString::Printf(TEXT("Actor %s class is a disallowed exact class (%s)"), *InActor->GetName(), *DisallowedExactActorClass->GetName()); } };
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedActorClass : AllowedActorClasses)
+	for (TSubclassOf<AActor> AllowedActorClass : EffectiveSettings->AllowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(AllowedActorClass))
 		{
@@ -664,17 +690,17 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedActorClass : BuiltinAllowedActorClasses)
+	for (TSubclassOf<AActor> BuiltinAllowedActorClass : BuiltinAllowedActorClasses)
 	{
-		if (ActorClass->IsChildOf(AllowedActorClass))
+		if (ActorClass->IsChildOf(BuiltinAllowedActorClass))
 		{
 			return EFastGeoTransform::Allow;
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedActorClass : AllowedExactActorClasses)
+	for (TSubclassOf<AActor> AllowedExactActorClass : EffectiveSettings->AllowedExactActorClasses)
 	{
-		if (ActorClass->IsChildOf(AllowedActorClass))
+		if (ActorClass == AllowedExactActorClass)
 		{
 			return EFastGeoTransform::Allow;
 		}
@@ -797,6 +823,8 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedComponentClass(UActorComponent* InComponent) const
 {
+	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
+
 	FFastGeoElementType FastGeoComponentType = FastGeo::GetFastGeoComponentType(InComponent->GetClass());
 	if (!FastGeoComponentType.IsValid())
 	{
@@ -804,31 +832,31 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 	}
 
 	UClass* ComponentClass = InComponent->GetClass();
-	for (TSubclassOf<UActorComponent> DisallowedComponentClass : DisallowedComponentClasses)
+	for (TSubclassOf<UActorComponent> DisallowedComponentClass : EffectiveSettings->DisallowedComponentClasses)
 	{
 		if (ComponentClass->IsChildOf(DisallowedComponentClass))
 		{
 			return { EFastGeoTransform::Reject, [InComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is child of a disallowed class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedComponentClass->GetName()); } };
 		}
 	}
-
-	for (TSubclassOf<UActorComponent> DisallowedComponentClass : BuiltinDisallowedComponentClasses)
+	
+	for (TSubclassOf<UActorComponent> BuiltinDisallowedComponentClass : BuiltinDisallowedComponentClasses)
 	{
-		if (ComponentClass->IsChildOf(DisallowedComponentClass))
+		if (ComponentClass->IsChildOf(BuiltinDisallowedComponentClass))
 		{
-			return { EFastGeoTransform::Reject, [InComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is child of a built-in disallowed class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedComponentClass->GetName()); } };
+			return { EFastGeoTransform::Reject, [InComponent, BuiltinDisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is child of a built-in disallowed class (%s)"), *FastGeo::GetComponentShortName(InComponent), *BuiltinDisallowedComponentClass->GetName()); } };
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> DisallowedComponentClass : DisallowedExactComponentClasses)
+	for (TSubclassOf<UActorComponent> DisallowedExactComponentClass : EffectiveSettings->DisallowedExactComponentClasses)
 	{
-		if (ComponentClass == DisallowedComponentClass)
+		if (ComponentClass == DisallowedExactComponentClass)
 		{
-			return { EFastGeoTransform::Reject, [InComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is a disallowed exact class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedComponentClass->GetName()); } };
+			return { EFastGeoTransform::Reject, [InComponent, DisallowedExactComponentClass] { return FString::Printf(TEXT("Component %s class is a disallowed exact class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedExactComponentClass->GetName()); } };
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> AllowedComponentClass : AllowedComponentClasses)
+	for (TSubclassOf<UActorComponent> AllowedComponentClass : EffectiveSettings->AllowedComponentClasses)
 	{
 		if (ComponentClass->IsChildOf(AllowedComponentClass))
 		{
@@ -836,17 +864,17 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> AllowedComponentClass : BuiltinAllowedComponentClasses)
+	for (TSubclassOf<UActorComponent> BuiltinAllowedComponentClass : BuiltinAllowedComponentClasses)
 	{
-		if (ComponentClass->IsChildOf(AllowedComponentClass))
+		if (ComponentClass->IsChildOf(BuiltinAllowedComponentClass))
 		{
 			return EFastGeoTransform::Allow;
 		}
 	}
-
-	for (TSubclassOf<UActorComponent> AllowedComponentClass : AllowedExactComponentClasses)
+	
+	for (TSubclassOf<UActorComponent> AllowedExactComponentClass : EffectiveSettings->AllowedExactComponentClasses)
 	{
-		if (ComponentClass == AllowedComponentClass)
+		if (ComponentClass == AllowedExactComponentClass)
 		{
 			return EFastGeoTransform::Allow;
 		}

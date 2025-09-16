@@ -7,6 +7,7 @@
 #include "Templates/SubclassOf.h"
 #include "HAL/IConsoleManager.h"
 #endif 
+#include "Engine/DataAsset.h"
 #include "FastGeoWorldPartitionRuntimeCellTransformer.generated.h"
 
 class UActorComponent;
@@ -38,6 +39,63 @@ public:
 
 private:
 	EFastGeoTransform TransformResult;
+};
+
+// Empty type used to present a Button in the property grid - not actual data
+USTRUCT()
+struct FFastGeoConversionButton
+{
+	GENERATED_BODY()
+};
+
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories)
+class UFastGeoTransformerSettings : public UDataAsset
+{
+	GENERATED_BODY()
+	
+public:
+	/** Allowed actor classes (recursive) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<AActor>> AllowedActorClasses;
+
+	/** Allowed actor classes (exact) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<AActor>> AllowedExactActorClasses;
+
+	/** Allowed component classes (recursive) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<UActorComponent>> AllowedComponentClasses;
+
+	/** Allowed component classes (exact) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<UActorComponent>> AllowedExactComponentClasses;
+
+	/** Disallowed actor classes (recursive) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<AActor>> DisallowedActorClasses;
+
+	/** Disallowed actor classes (exact) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<AActor>> DisallowedExactActorClasses;
+
+	/** Disallowed component classes (recursive) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<UActorComponent>> DisallowedComponentClasses;
+
+	/** Disallowed component classes (exact) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<UActorComponent>> DisallowedExactComponentClasses;
+
+	/** Component classes (recursive) to ignore when deciding to destroy a converted actor to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingComponentClasses;
+
+	/** Component classes (exact) to ignore when deciding to destroy a converted actor to FastGeo */
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingExactComponentClasses;
+
+	UPROPERTY(VisibleAnywhere, Category = "Settings", meta = (DisplayName = "Convert settings to reusable Asset"))
+	FFastGeoConversionButton FastGeoConversionButton;
 };
 
 UCLASS(Config = FastGeoStreaming, DefaultConfig)
@@ -104,55 +162,58 @@ protected:
 	void GatherTransformableActors(const TArray<AActor*>& InActors, const ULevel* InLevel, TMap<AActor*, FTransformableActor>& OutTransformableActors, FTransformationStats& OutStats);
 #endif
 
+public:
 #if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UFastGeoTransformerSettings> Settings = nullptr;
+#endif
+
 protected:
-	/** When enabled, PIE will log the reason why actors/components are not transformable */
-	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = FastGeo)
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Instanced, Meta = (EditCondition = "Settings == nullptr", Tooltip = "Fallback only available when no Settings asset is used."), Category = "Settings")
+	TObjectPtr<UFastGeoTransformerSettings> EmbeddedSettings;
+	
+	const UFastGeoTransformerSettings* GetSettings() const
+	{
+		return (Settings != nullptr) ? Settings : EmbeddedSettings;
+	}
+
+	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = "Debug")
 	bool bDebugMode;
 
-	/** When enabled, will log the reason why selected actors/components are not transformable. Works in both PIE and Editor. */
-	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = FastGeo)
+	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = "Debug")
 	bool bDebugModeOnSelection;
+	
+	// The following properties are all deprecated in favor of the separate Settings property pointing to a reusable settings asset
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<AActor>> AllowedActorClasses_DEPRECATED;
 
-	/** Allowed actor classes (recursive) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<AActor>> AllowedActorClasses;
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<AActor>> AllowedExactActorClasses_DEPRECATED;
 
-	/** Allowed actor classes (exact) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<AActor>> AllowedExactActorClasses;
-
-	/** Allowed component classes (recursive) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<UActorComponent>> AllowedComponentClasses;
-
-	/** Allowed component classes (exact) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<UActorComponent>> AllowedExactComponentClasses;
-
-	/** Disallowed actor classes (recursive) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<AActor>> DisallowedActorClasses;
-
-	/** Disallowed actor classes (exact) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<AActor>> DisallowedExactActorClasses;
-
-	/** Disallowed component classes (recursive) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<UActorComponent>> DisallowedComponentClasses;
-
-	/** Disallowed component classes (exact) to convert to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<UActorComponent>> DisallowedExactComponentClasses;
-
-	/** Component classes (recursive) to ignore when deciding to destroy a converted actor to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingComponentClasses;
-
-	/** Component classes (exact) to ignore when deciding to destroy a converted actor to FastGeo */
-	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingExactComponentClasses;
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<UActorComponent>> AllowedComponentClasses_DEPRECATED;
+ 
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<UActorComponent>> AllowedExactComponentClasses_DEPRECATED;
+ 
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<AActor>> DisallowedActorClasses_DEPRECATED;
+ 
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<AActor>> DisallowedExactActorClasses_DEPRECATED;
+ 
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<UActorComponent>> DisallowedComponentClasses_DEPRECATED;
+ 
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<UActorComponent>> DisallowedExactComponentClasses_DEPRECATED;
+ 
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingComponentClasses_DEPRECATED;
+ 
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingExactComponentClasses_DEPRECATED;
 #endif
 
 #if WITH_EDITOR

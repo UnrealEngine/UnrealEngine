@@ -688,5 +688,8 @@ FORTNITE_MAIN_VERSION(DynamicMeshAttributesMorphTargets, 224)
 // Introduce landscape advanced weight blending 
 FORTNITE_MAIN_VERSION(LandscapeAdvancedWeightBlending, 225)
 
+// Add support for FastGeo transformer setting assets
+FORTNITE_MAIN_VERSION(FastGeoTransformerSettingAssets, 226)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
