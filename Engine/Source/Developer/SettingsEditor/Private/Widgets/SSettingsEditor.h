@@ -117,6 +117,12 @@ private:
 
 	/** Callback when the timer has been ticked to refresh the categories latently. */
 	bool UpdateCategoriesCallback(float InDeltaTime);
+
+	/** Callback for exporting all sections as a single ini. */
+	FReply HandleExportButtonClicked();
+
+	/** Callback for importing all sections from a single ini. */
+	FReply HandleImportButtonClicked();
 private:
 
 	/** Holds the vertical box for settings categories. */
