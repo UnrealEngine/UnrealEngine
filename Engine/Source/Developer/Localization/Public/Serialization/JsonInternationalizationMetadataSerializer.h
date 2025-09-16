@@ -16,7 +16,7 @@ public:
 	/**
 	 * Deserializes manifest metadata from a JSON object.
 	 *
-	 * @param InJsonObj The JSON object to serialize from.
+	 * @param InJsonObj The JSON object to deserialize from.
 	 * @param OutMetadataObj The resulting metadata object, or an unmodified object if the serialize is not successful.
 	 */
 	static UE_API void DeserializeMetadata( UE::Json::FConstObject JsonObj, TSharedPtr< FLocMetadataObject >& OutMetadataObj );
@@ -24,15 +24,15 @@ public:
 	/**
 	 * Serializes manifest metadata object to a JSON object.
 	 *
-	 * @param Manifest The Internationalization metadata to serialize.
-	 * @param OutJsonObj The resulting JSON object or an unmodified object if the serilize is not successful.
+	 * @param Metadata The Internationalization metadata to serialize.
+	 * @param OutJsonObj The resulting JSON object or an unmodified object if the serialize is not successful.
 	 */
 	static UE_API void SerializeMetadata( const TSharedRef< FLocMetadataObject > Metadata, UE::Json::FValue& OutJsonObj, UE::Json::FAllocator& Allocator );
 
 	/**
-	 * Utility function that will convert metadata to string using the JSON metadata serializers.
+	 * Utility function that will convert metadata to string using the JSON metadata serializer.
 	 *
-	 * @param Manifest The Internationalization metadata to convert to string.
+	 * @param Metadata The Internationalization metadata to convert to string.
 	 */
 	static UE_API FString MetadataToString( const TSharedPtr<FLocMetadataObject> Metadata );
 };
