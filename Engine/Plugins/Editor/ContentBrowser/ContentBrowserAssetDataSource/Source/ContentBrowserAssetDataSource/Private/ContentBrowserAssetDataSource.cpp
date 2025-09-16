@@ -158,16 +158,8 @@ void UContentBrowserAssetDataSource::Initialize(const bool InAutoRegister)
 
 	AssetRegistry = &FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
 	AssetRegistry->OnFileLoadProgressUpdated().AddUObject(this, &UContentBrowserAssetDataSource::OnAssetRegistryFileLoadProgress);
-
-	{
-		static const FName NAME_AssetTools = "AssetTools";
-		AssetTools = &FModuleManager::GetModuleChecked<FAssetToolsModule>(NAME_AssetTools).Get();
-	}
-
-	{
-		static const FName NAME_ContentBrowser = "ContentBrowser";
-		ContentBrowserModule = &FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(NAME_ContentBrowser);
-	}
+	AssetTools = &FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	ContentBrowserModule = &FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
 	CollectionManager = &FCollectionManagerModule::GetModule().Get();
 
