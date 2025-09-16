@@ -6368,17 +6368,24 @@ void FRigConnectorElementDetails::CustomizeConnectorTargets(IDetailLayoutBuilder
 	});
 
 	TArray<FRigElementKey> CurrentTargets;
-	if(const UControlRig* ControlRig = Hierarchy->GetTypedOuter<UControlRig>())
+	if(UControlRig* ControlRig = Hierarchy->GetTypedOuter<UControlRig>())
 	{
 		if(const FRigConnectorElement* Connector = PerElementInfos[0].Element.Get<FRigConnectorElement>())
 		{
-			const FRigElementKeyRedirector Redirector = ControlRig->GetElementKeyRedirector();
-			const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(Connector->GetKey());
-			if(Cache && !Cache->IsEmpty())
+			if (const UModularRig* ModularRig = Cast<UModularRig>(ControlRig))
 			{
-				for(int32 Index = 0; Index < Cache->Num(); Index++)
+				CurrentTargets = ModularRig->GetModularRigModel().Connections.FindTargetsFromConnector(Connector->GetKey());
+			}
+			else
+			{
+				const FRigElementKeyRedirector& Redirector = ControlRig->GetElementKeyRedirector();
+				const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(Connector->GetKey());
+				if(Cache && !Cache->IsEmpty())
 				{
-					CurrentTargets.Add((*Cache)[Index].GetKey());
+					for(int32 Index = 0; Index < Cache->Num(); Index++)
+					{
+						CurrentTargets.Add((*Cache)[Index].GetKey());
+					}
 				}
 			}
 		}
