@@ -1428,6 +1428,38 @@ private:
     int64_t _MaxRanking;
 };
 
+struct STypeVariablePolarity
+{
+    const CTypeVariable* TypeVariable;
+    ETypePolarity Polarity;
+
+    friend bool operator<(const STypeVariablePolarity& Left, const STypeVariablePolarity& Right)
+    {
+        if (Left.TypeVariable < Right.TypeVariable)
+        {
+            return true;
+        }
+        if (Right.TypeVariable < Left.TypeVariable)
+        {
+            return false;
+        }
+        return Left.Polarity < Right.Polarity;
+    }
+};
+
+using STypeVariablePolarities = TArray<STypeVariablePolarity>;
+
+struct SNormalTypePolarity
+{
+    const CNormalType* NormalType;
+    const ETypePolarity Polarity;
+
+    friend bool operator==(const SNormalTypePolarity& Left, const SNormalTypePolarity& Right)
+    {
+        return Left.NormalType == Right.NormalType && Left.Polarity == Right.Polarity;
+    }
+};
+
 /**
  * Helper utilities for managing different types.
  **/
@@ -1540,6 +1572,16 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase&);
+
+    VERSECOMPILER_API void FillTypeVariablePolarities(
+        const CTypeBase*,
+        ETypePolarity,
+        STypeVariablePolarities&);
+    VERSECOMPILER_API void FillTypeVariablePolaritiesImpl(
+        const CTypeBase*,
+        ETypePolarity,
+        STypeVariablePolarities&,
+        TArray<SNormalTypePolarity>& Visited);
 }
 }  // namespace uLang
 

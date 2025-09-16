@@ -5328,4 +5328,278 @@ const CTypeBase* SemanticTypeUtils::DecayReference(const CTypeBase& Type)
     }
     return ReferenceType->PositiveValueType();
 }
+
+void SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
+    const CTypeBase* Type,
+    ETypePolarity Polarity,
+    STypeVariablePolarities& TypeVariablePolarities,
+    TArray<SNormalTypePolarity>& Visited)
+{
+    const CNormalType& NormalType = Type->GetNormalType();
+    if (auto Last = Visited.end(); uLang::Find(Visited.begin(), Last, SNormalTypePolarity{&NormalType, Polarity}) != Last)
+    {
+        return;
+    }
+    Visited.Add({&NormalType, Polarity});
+    switch (NormalType.GetKind())
+    {
+    case ETypeKind::Unknown:
+    case ETypeKind::False:
+    case ETypeKind::True:
+    case ETypeKind::Void:
+    case ETypeKind::Any:
+    case ETypeKind::Comparable:
+    case ETypeKind::Persistable:
+    case ETypeKind::Logic:
+    case ETypeKind::Int:
+    case ETypeKind::Rational:
+    case ETypeKind::Float:
+    case ETypeKind::Char8:
+    case ETypeKind::Char32:
+    case ETypeKind::Path:
+    case ETypeKind::Range:
+    case ETypeKind::Module:
+    case ETypeKind::Enumeration:
+        break;
+    case ETypeKind::Class:
+    {
+        const CClass& Class = NormalType.AsChecked<CClass>();
+        if (Class.GetParentScope()->GetKind() != CScope::EKind::Function)
+        {
+            break;
+        }
+        if (const CClass* Superclass = Class._Superclass)
+        {
+            FillTypeVariablePolaritiesImpl(Superclass, Polarity, TypeVariablePolarities, Visited);
+        }
+        for (const CInterface* SuperInterface : Class._SuperInterfaces)
+        {
+            FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
+        }
+        for (CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
+        {
+            FillTypeVariablePolaritiesImpl(
+                DataMember->GetType(),
+                Polarity,
+                TypeVariablePolarities,
+                Visited);
+        }
+        for (CFunction* Function : Class.GetDefinitionsOfKind<CFunction>())
+        {
+            FillTypeVariablePolaritiesImpl(
+                Function->_Signature.GetFunctionType(),
+                Polarity,
+                TypeVariablePolarities,
+                Visited);
+        }
+        break;
+    }
+    case ETypeKind::Array:
+        FillTypeVariablePolaritiesImpl(
+            NormalType.AsChecked<CArrayType>().GetElementType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    case ETypeKind::Generator:
+        FillTypeVariablePolaritiesImpl(
+            NormalType.AsChecked<CGeneratorType>().GetElementType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    case ETypeKind::Map:
+    {
+        const CMapType& MapType = NormalType.AsChecked<CMapType>();
+        FillTypeVariablePolaritiesImpl(
+            MapType.GetKeyType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        FillTypeVariablePolaritiesImpl(
+            MapType.GetValueType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    }
+    case ETypeKind::Pointer:
+    {
+        const CPointerType& PointerType = NormalType.AsChecked<CPointerType>();
+        FillTypeVariablePolaritiesImpl(
+            PointerType.NegativeValueType(),
+            FlipPolarity(Polarity),
+            TypeVariablePolarities,
+            Visited);
+        FillTypeVariablePolaritiesImpl(
+            PointerType.PositiveValueType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    }
+    case ETypeKind::Reference:
+    {
+        const CReferenceType& ReferenceType = NormalType.AsChecked<CReferenceType>();
+        FillTypeVariablePolaritiesImpl(
+            ReferenceType.NegativeValueType(),
+            FlipPolarity(Polarity),
+            TypeVariablePolarities,
+            Visited);
+        FillTypeVariablePolaritiesImpl(
+            ReferenceType.PositiveValueType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    }
+    case ETypeKind::Option:
+        FillTypeVariablePolaritiesImpl(
+            NormalType.AsChecked<COptionType>().GetValueType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    case ETypeKind::Type:
+    {
+        const CTypeType& TypeType = NormalType.AsChecked<CTypeType>();
+        FillTypeVariablePolaritiesImpl(
+            TypeType.NegativeType(),
+            FlipPolarity(Polarity),
+            TypeVariablePolarities,
+            Visited);
+        FillTypeVariablePolaritiesImpl(
+            TypeType.PositiveType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    }
+    case ETypeKind::Castable:
+    {
+        const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
+        FillTypeVariablePolaritiesImpl(
+            &CastableType.SuperType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    }
+    case ETypeKind::Concrete:
+    {
+        const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
+        FillTypeVariablePolaritiesImpl(
+            &ConcreteType.SuperType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    }
+    case ETypeKind::Interface:
+    {
+        const CInterface& Interface = NormalType.AsChecked<CInterface>();
+        if (Interface.GetParentScope()->GetKind() != CScope::EKind::Function)
+        {
+            break;
+        }
+        for (const CInterface* SuperInterface : Interface._SuperInterfaces)
+        {
+            FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
+        }
+        for (const CFunction* Function : Interface.GetDefinitionsOfKind<CFunction>())
+        {
+            FillTypeVariablePolaritiesImpl(
+                Function->_Signature.GetFunctionType(),
+                Polarity,
+                TypeVariablePolarities,
+                Visited);
+        }
+        break;
+    }
+    case ETypeKind::Tuple:
+    {
+        const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
+        for (const CTypeBase* ElementType : TupleType.GetElements())
+        {
+            FillTypeVariablePolaritiesImpl(
+                ElementType,
+                Polarity,
+                TypeVariablePolarities,
+                Visited);
+        }
+        break;
+    }
+    case ETypeKind::Function:
+    {
+        const CFunctionType& FunctionType = NormalType.AsChecked<CFunctionType>();
+        FillTypeVariablePolaritiesImpl(
+            &FunctionType.GetParamsType(),
+            FlipPolarity(Polarity),
+            TypeVariablePolarities,
+            Visited);
+        FillTypeVariablePolaritiesImpl(
+            &FunctionType.GetReturnType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    }
+    case ETypeKind::Variable:
+    {
+        const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
+        TypeVariablePolarities.Add({ &TypeVariable, Polarity });
+        // Use the same type that instantiation uses (and not `GetType()`).
+        const CTypeBase* NegativeType = TypeVariable.GetNegativeType();
+        if (!NegativeType)
+        {
+            break;
+        }
+        const CTypeType* NegativeTypeType = NegativeType->GetNormalType().AsNullable<CTypeType>();
+        if (!NegativeTypeType)
+        {
+            break;
+        }
+        if (Polarity == ETypePolarity::Negative)
+        {
+            // Recurse with the negative type, i.e. the negative `type`'s
+            // `PositiveType()`, if `Polarity` is negative.
+            FillTypeVariablePolaritiesImpl(
+                NegativeTypeType->PositiveType(),
+                ETypePolarity::Negative,
+                TypeVariablePolarities,
+                Visited);
+        }
+        else
+        {
+            // Otherwise, recurse with the positive type, i.e. the negative
+            // `type`'s `NegativeType()`.
+            ULANG_ASSERT(Polarity == ETypePolarity::Positive);
+            FillTypeVariablePolaritiesImpl(
+                NegativeTypeType->NegativeType(),
+                ETypePolarity::Positive,
+                TypeVariablePolarities,
+                Visited);
+        }
+        break;
+    }
+    case ETypeKind::Named:
+        FillTypeVariablePolaritiesImpl(
+            NormalType.AsChecked<CNamedType>().GetValueType(),
+            Polarity,
+            TypeVariablePolarities,
+            Visited);
+        break;
+    default:
+        ULANG_UNREACHABLE();
+    }
+}
+
+void SemanticTypeUtils::FillTypeVariablePolarities(
+    const CTypeBase* Type,
+    ETypePolarity Polarity,
+    STypeVariablePolarities& TypeVariablePolarities)
+{
+    TArray<SNormalTypePolarity> Visited;
+    FillTypeVariablePolaritiesImpl(Type, Polarity, TypeVariablePolarities, Visited);
+}
 } // namespace uLang

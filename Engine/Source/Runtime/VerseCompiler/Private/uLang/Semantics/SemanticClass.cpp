@@ -256,7 +256,7 @@ SmallDefinitionArray CClass::FindDefinitions(const CSymbol& Name, EMemberOrigin 
 SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
 {
     SmallDefinitionArray Result;
-    // Diamond inheritance (of interfaces) makes it neccessary to 
+    // Diamond inheritance (of interfaces) makes it necessary to 
     // first do class inheritance ...
     const CClass* OriginClass = Origin == EMemberOrigin::Inherited ? this->_Superclass : this;
     while (OriginClass && OriginClass->TryMarkVisited(VisitStamp))
