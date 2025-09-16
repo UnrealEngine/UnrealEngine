@@ -59,6 +59,7 @@ THIRD_PARTY_INCLUDES_START
 #include "rapidjson/document.h"
 #include "rapidjson/encodings.h"
 #include "rapidjson/writer.h"
+#include "rapidjson/prettywriter.h"
 #include "rapidjson/stringbuffer.h"
 #include "rapidjson/schema.h"
 // just for non-user facing logging purposes use the English error descriptions
