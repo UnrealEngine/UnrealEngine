@@ -440,6 +440,39 @@ FText UPCGNode::GetNodeTooltipText() const
 		return FText::GetEmpty();
 	}
 }
+
+bool UPCGNode::SetNodeTitle(FName NewTitle, bool bApplySanitization)
+{	
+	if (NewTitle == NodeTitle)
+	{
+		return false;
+	}
+
+	if (bApplySanitization)
+	{
+		// Ask the graph and the settings to do sanitization if needed.
+		if (const UPCGGraph* Graph = GetGraph())
+		{
+			Graph->SanitizeNodeTitle(NewTitle, this);
+		}
+
+		if (const UPCGSettings* Settings = GetSettings())
+		{
+			Settings->SanitizeNodeTitle(NewTitle);
+		}
+	}
+
+	// Re-check if after the sanitization the name is the same or not.
+	if (NewTitle == NodeTitle)
+	{
+		return false;
+	}
+
+	Modify();
+	NodeTitle = NewTitle;
+
+	return true;
+}
 #endif
 
 bool UPCGNode::IsInstance() const

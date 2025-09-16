@@ -924,6 +924,9 @@ UPCGNode* UPCGGraph::AddNode(UPCGSettingsInterface* InSettingsInterface)
 			// Flags added because default flags favor tick/interactive, not load-time renaming.
 			Node->Rename(*NodeName.ToString(), nullptr, REN_DontCreateRedirectors);
 		}
+
+		// Give the chance to the graph/settings to update the node title.
+		Node->SetNodeTitle(NAME_None);
 #endif
 
 		Nodes.Add(Node);

@@ -91,6 +91,9 @@ public:
 #if WITH_EDITOR
 	/** Tooltip that describes node functionality and other information. */
 	UE_API FText GetNodeTooltipText() const;
+	
+	/** Set the node title. Can be sanitized by the graph/settings if asked. Returns true if the title changed. */
+	UE_API bool SetNodeTitle(FName NewTitle, bool bApplySanitization = true);
 #endif
 
 	/** Returns all the input pin properties */

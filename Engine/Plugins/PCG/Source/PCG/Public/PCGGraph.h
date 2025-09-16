@@ -462,6 +462,9 @@ public:
 	UE_API bool Recompile();
 
 	UE_API void OnPCGQualityLevelChanged();
+
+	/** Overridable function for child classes to have a graph-wide node title sanitization when the title of a node changes. Returns true if the title have changed. */
+	virtual bool SanitizeNodeTitle(FName& InOutTitle, const UPCGNode* InNode) const { return false; }
 #endif
 
 #if WITH_EDITOR

@@ -63,7 +63,7 @@ void UPCGEditorGraphGetUserParameter::OnRenameNode(const FString& NewName)
 		}
 
 		const FString NodeTitle = GetNodeTitle(ENodeTitleType::FullTitle).ToString();
-		PCGNode->NodeTitle = FName(NodeTitle);
+		PCGNode->SetNodeTitle(FName(NodeTitle));
 		Super::OnRenameNode(NodeTitle);
 	}
 }
