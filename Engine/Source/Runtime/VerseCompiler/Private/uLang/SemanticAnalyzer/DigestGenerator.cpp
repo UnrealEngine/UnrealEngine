@@ -33,7 +33,7 @@ class CDigestGeneratorImpl
 public:
 
     CDigestGeneratorImpl(
-        const CSemanticProgram& Program,
+        CSemanticProgram& Program,
         const CAstPackage& Package,
         const TSRef<CDiagnostics>& Diagnostics,
         const CUTF8String* Notes,
@@ -62,6 +62,8 @@ public:
         // Do the actual generation work
         GenerateForScope(*_Package._RootModule->GetModule(), DigestSnippet);
 
+        SetLastChildNewLinesAfter(*DigestSnippet);
+
         // Prepend a list of required using declarations
         PrependUsings(*DigestSnippet);
 
@@ -88,7 +90,6 @@ public:
     }
 
 private:
-
     bool GenerateForScope(const CLogicalScope& Scope, const TSRef<Verse::Vst::Node>& Parent) const
     {
         TGuardValue<const CScope*> CurrentScopeGuard(_CurrentScope, &Scope);
@@ -123,15 +124,6 @@ private:
             default: ULANG_UNREACHABLE();
             }
         }
-        // NOTE: (yiliang.siew) So that things appear nicely in digests, we do not set extra newlines
-        // on the last definition so that the parent definition can handle adding the newline instead
-        // of "doubling up" on newlines - since we want to have consistent spacing between definitions.
-        if (bGeneratedAnything)
-        {
-            const TSRef<Verse::Vst::Node>& GeneratedDefinition = Parent->AccessChildren().Last();
-            const int32_t NumNewLinesAfter = GeneratedDefinition->NumNewLinesAfter() - NumNewLinesForSpacing;
-            GeneratedDefinition->SetNumNewLinesAfter(NumNewLinesAfter < 0 ? 0 : NumNewLinesAfter);
-        }
 
         return bGeneratedAnything;
     }
@@ -152,7 +144,11 @@ private:
         {
             TGuardValue UsingsGuard{_Usings, {}};
 
-            if (!GenerateForScope(Module, InnerClause))
+            if (GenerateForScope(Module, InnerClause))
+            {
+                SetLastChildNewLinesAfter(*InnerClause);
+            }
+            else
             {
                 // TODO: (yiliang.siew) This hack is so that we don't produce module definitions for modules whose clauses
                 // are empty. We should probably just always prune modules that have no significant children (i.e. comments, empty modules, etc.).
@@ -350,6 +346,8 @@ private:
     }
 
     TSRef<Verse::Vst::Macro> GenerateMacroForClassOrInterface(
+        const CNominalType& NominalType,
+        const TArray<const CTypeVariable*>& TypeVariables,
         const CUTF8StringView& MacroName,
         const CLogicalScope& MemberScope,
         const TArray<TSRef<CExpressionBase>>& SuperTypes,
@@ -395,14 +393,118 @@ private:
         {
             GenerateForAttributes(*EffectsAttributable, ConstructorAccessLevel, ClassId);
         }
+        
+        // Add `Variance` field as needed
+        GenerateVariance(NominalType, TypeVariables, MemberScope, *InnerClause);
 
-        // And process its members
+        // Process its members
         GenerateForScope(MemberScope, InnerClause);
+
+        SetLastChildNewLinesAfter(*InnerClause);
 
         return ClassMacro;
     }
 
+    void SetLastChildNewLinesAfter(Verse::Vst::Node& Parent) const
+    {
+        // NOTE: (yiliang.siew) So that things appear nicely in digests, we do not set extra newlines
+        // on the last definition so that the parent definition can handle adding the newline instead
+        // of "doubling up" on newlines - since we want to have consistent spacing between definitions.
+        if (Parent.IsEmpty())
+        {
+            return;
+        }
+        const TSRef<Verse::Vst::Node>& LastChild = Parent.AccessChildren().Last();
+        int32_t NumNewLinesAfter = LastChild->NumNewLinesAfter() - NumNewLinesForSpacing;
+        LastChild->SetNumNewLinesAfter(NumNewLinesAfter < 0 ? 0 : NumNewLinesAfter);
+    }
+
+    bool GenerateVariance(
+        const CNominalType& NominalType,
+        const TArray<const CTypeVariable*>& TypeVariables,
+        const CLogicalScope& MemberScope,
+        Verse::Vst::Node& Parent) const
+    {
+        using namespace Verse;
+
+        if (TypeVariables.IsEmpty())
+        {
+            return false;
+        }
+
+        STypeVariablePolarities TypeVariablePolarities;
+        TArray<SNormalTypePolarity> VisitedTypes;
+        for (const TSRef<CDefinition>& MemberDefinition : MemberScope.GetDefinitions())
+        {
+            const CTypeBase* MemberDefinitionType;
+            if (MemberDefinition->GetKind() == CDefinition::EKind::Data)
+            {
+                MemberDefinitionType = MemberDefinition->AsChecked<CDataDefinition>().GetType();
+            }
+            else if (MemberDefinition->GetKind() == CDefinition::EKind::Function)
+            {
+                MemberDefinitionType = MemberDefinition->AsChecked<CFunction>()._Signature.GetFunctionType();
+            }
+            else
+            {
+                ULANG_UNREACHABLE();
+            }
+            SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
+                MemberDefinitionType,
+                ETypePolarity::Positive,
+                TypeVariablePolarities,
+                VisitedTypes);
+        }
+        CTupleType::ElementArray NegativeTypes;
+        CTupleType::ElementArray PositiveTypes;
+        for (auto [TypeVariable, Polarity] : TypeVariablePolarities)
+        {
+            if (Polarity == ETypePolarity::Negative)
+            {
+                NegativeTypes.Add(TypeVariable);
+            }
+            else
+            {
+                PositiveTypes.Add(TypeVariable);
+            }
+        }
+        CTupleType& NegativeType = _Program.GetOrCreateTupleType(Move(NegativeTypes));
+        CTupleType& PositiveType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
+        COptionType& VarianceType = _Program.GetOrCreateOptionType(&_Program.GetOrCreateFunctionType(NegativeType, PositiveType));
+        TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope), NullWhence());
+        CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+        Identifier->AppendChild(TSRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
+        GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
+        TSRef<Vst::TypeSpec> TypeSpec = TSRef<Vst::TypeSpec>::New(NullWhence(), Move(Identifier), GenerateForType(VarianceType));
+        TSRef<Vst::Definition> Definition = TSRef<Vst::Definition>::New(
+            NullWhence(),
+            Move(TypeSpec),
+            GenerateExternalMacro());
+        Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
+        Parent.AppendChild(Move(Definition));
+        return true;
+    }
+
+    CUTF8String GetVarianceName(const CNominalType& NominalType, const CLogicalScope& LogicalScope) const
+    {
+        const TSPtr<CSymbolTable>& Symbols = _Program.GetSymbols();
+        // Data qualification is currently not accounted for, so instead add the name of the enclosing scope as a prefix.
+        CUTF8String VarianceBaseName = LogicalScope.GetScopePath('_', EPathMode::PackageRelativeWithRoot) + "_Variance";
+        CUTF8String VarianceName = VarianceBaseName;
+        for (uint32_t I = 0;; ++I)
+        {
+            CSymbol VarianceSymbol = Symbols->AddChecked(VarianceName);
+            if (NominalType.FindInstanceMember(VarianceSymbol, EMemberOrigin::Inherited, SQualifier::Unknown()).IsEmpty() &&
+                LogicalScope.ResolveDefinition(VarianceSymbol).IsEmpty())
+            {
+                return VarianceName;
+            }
+            VarianceName = CUTF8String("%s%u", *VarianceBaseName, I);
+        }
+    }
+
     bool GenerateDefinitionForClassOrInterface(
+        const CNominalType& NominalType,
         const CUTF8StringView& MacroName,
         const CLogicalScope& MemberScope,
         const CDefinition& DefinitionAst,
@@ -417,7 +519,14 @@ private:
 
         // Create the class/interface definition.
         TSRef<Identifier> Name = GenerateDefinitionIdentifier(DefinitionAst);
-        TSRef<Macro> ClassMacro = GenerateMacroForClassOrInterface(MacroName, MemberScope, SuperTypes, EffectsAttributable, ConstructorAccessLevel);
+        TSRef<Macro> ClassMacro = GenerateMacroForClassOrInterface(
+            NominalType,
+            {},
+            MacroName,
+            MemberScope,
+            SuperTypes,
+            EffectsAttributable,
+            ConstructorAccessLevel);
         TSRef<Definition> DefinitionVst = TSRef<Definition>::New(NullWhence(), Name, ClassMacro);
         DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
         GenerateForAttributes(DefinitionAst, Name, DefinitionVst);
@@ -434,6 +543,7 @@ private:
             return false;
         }
         return GenerateDefinitionForClassOrInterface(
+            Class,
             Class.IsStruct()? "struct" : "class",
             Class,
             Class,
@@ -443,10 +553,13 @@ private:
             Class._ConstructorAccessLevel);
     }
 
-    TSRef<Verse::Vst::Macro> GenerateMacroForClass(const CClassDefinition& Class) const
+    TSRef<Verse::Vst::Macro> GenerateMacroForClass(const CClassDefinition& Class, const TArray<const CTypeVariable*>& TypeVariables) const
     {
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Class.GetAstNode());
         return GenerateMacroForClassOrInterface(
+            Class,
+            // Structs have not need for, nor the ability to hide, a `Variance` field.
+            Class.IsStruct()? TArray<const CTypeVariable*>{} : TypeVariables,
             Class.IsStruct()? "struct" : "class",
             Class,
             Class.GetIrNode()->SuperTypes(),
@@ -462,6 +575,7 @@ private:
             return false;
         }
         return GenerateDefinitionForClassOrInterface(
+            Interface,
             "interface",
             Interface,
             Interface,
@@ -471,10 +585,12 @@ private:
             Interface._ConstructorAccessLevel);
     }
 
-    TSRef<Verse::Vst::Macro> GenerateMacroForInterface(const CInterface& Interface) const
+    TSRef<Verse::Vst::Macro> GenerateMacroForInterface(const CInterface& Interface, const TArray<const CTypeVariable*>& TypeVariables) const
     {
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Interface.GetAstNode());
         return GenerateMacroForClassOrInterface(
+            Interface,
+            TypeVariables,
             "interface",
             Interface,
             Interface.GetIrNode()->SuperInterfaces(),
@@ -515,6 +631,7 @@ private:
         TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
         InnerClause->SetNewLineAfter(true); // If to use vertical format
         GenerateForScope(Enumeration, InnerClause);
+        SetLastChildNewLinesAfter(*InnerClause);
         TSRef<Identifier> Name = GenerateDefinitionIdentifier(Enumeration);
         TSRef<Identifier> EnumIdentifierVst = GenerateUseOfIntrinsic("enum");
         GenerateForAttributes(
@@ -675,7 +792,9 @@ private:
                 TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
                     NullWhence(),
                     Call,
-                    GenerateMacroForClass(*Class._Definition));
+                    GenerateMacroForClass(
+                        *Class._Definition,
+                        Function._Signature.GetFunctionType()->GetTypeVariables()));
                 DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
 
                 TArray<SAttribute> Attributes = Function._Attributes;
@@ -691,7 +810,9 @@ private:
                 TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
                     NullWhence(),
                     Call,
-                    GenerateMacroForInterface(static_cast<const CExprInterfaceDefinition&>(*Body)._Interface));
+                    GenerateMacroForInterface(
+                        static_cast<const CExprInterfaceDefinition&>(*Body)._Interface,
+                        Function._Signature.GetFunctionType()->GetTypeVariables()));
                 DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
                 GenerateForAttributes(Function, FunctionName, DefinitionVst);
                 Parent->AppendChild(DefinitionVst);
@@ -781,7 +902,7 @@ private:
             TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
                 NullWhence(),
                 TypeSpecNode,
-                TSRef<Macro>::New(NullWhence(), GenerateUseOfIntrinsic("external"), ClauseArray{ TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline) }));
+                GenerateExternalMacro());
             DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
             GenerateForAttributes(DataDefinition, NameNode, DefinitionVst);
             Parent->AppendChild(DefinitionVst);
@@ -2142,30 +2263,23 @@ private:
         {
             return GenerateUseOfIntrinsic("local");
         }
-        // Use GenerateForType, but handle module "types" as a reference to the module value.
-        else if (Qualifier._Type == SQualifier::EType::NominalType && Qualifier.GetNominalType()->GetKind() == ETypeKind::Module)
-        {
-            const CModule& Module = Qualifier.GetNominalType()->AsChecked<CModule>();
-            const CUTF8String UsingVersePath = Module.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-            return TSRef<Verse::Vst::PathLiteral>::New(UsingVersePath, NullWhence());
-        }
-        else
+        const CLogicalScope* LogicalScope;
+        if (Qualifier._Type == SQualifier::EType::NominalType)
         {
             ULANG_ASSERTF(Qualifier.GetNominalType(), "Invalid qualifier state encountered.");
             // TODO: (yiliang.siew) For now we are always using the full path for the qualifier in this case until we implement
             // logic to use the minimum qualification path possible.
             const CDefinition* Definition = Qualifier.GetNominalType()->Definition();
-            if (ULANG_ENSUREF(Definition, "Invalid qualifier; no valid definition exists for it."))
-            {
-                const CLogicalScope* LogicalScope = Definition->DefinitionAsLogicalScopeNullable();
-                if (ULANG_ENSUREF(LogicalScope, "Invalid qualifier; definition for it is not a logical scope."))
-                {
-                    const CUTF8String QualifierPath = LogicalScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-                    return TSRef<Verse::Vst::PathLiteral>::New(QualifierPath, NullWhence());
-                }
-            }
-            ULANG_UNREACHABLE();
+            LogicalScope = Definition->DefinitionAsLogicalScopeNullable();
         }
+        else
+        {
+            ULANG_ASSERT(Qualifier._Type == SQualifier::EType::LogicalScope);
+            LogicalScope = Qualifier.GetLogicalScope();
+        }
+        ULANG_ASSERT(LogicalScope);
+        CUTF8String QualifierPath = LogicalScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+        return TSRef<Verse::Vst::PathLiteral>::New(QualifierPath, NullWhence());
     }
 
     static const CClass* ScopeAsClass(const CScope& Scope)
@@ -2268,7 +2382,7 @@ private:
         return Result;
     }
 
-    const CSemanticProgram& _Program;
+    CSemanticProgram& _Program;
     const CAstPackage& _Package;
     TSRef<CDiagnostics> _Diagnostics;
     bool _bIncludeInternalDefinitions;
@@ -2290,7 +2404,7 @@ namespace DigestGenerator
 {
 
 bool Generate(
-    const CSemanticProgram& Program, 
+    CSemanticProgram& Program, 
     const CAstPackage& Package,
     bool bIncludeInternalDefinitions,
     bool bIncludeEpicInternalDefinitions,

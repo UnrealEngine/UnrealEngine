@@ -890,14 +890,16 @@ SQualifier CLogicalScope::AsQualifier() const
     {
         return SQualifier::Local();
     }
-    else if (const CTypeBase* Scope = ScopeAsType())
+    if ((GetKind() == EKind::Class || GetKind() == EKind::Interface) &&
+        (_Parent && _Parent->GetKind() == CScope::EKind::Function))
     {
-        return SQualifier::NominalType(Scope->GetNormalType().AsNominalType());
+        return SQualifier::LogicalScope(static_cast<const CFunction*>(_Parent));
     }
-    else
+    if (const CTypeBase* Type = ScopeAsType())
     {
-        return SQualifier::Unknown();
+        return SQualifier::NominalType(Type->GetNormalType().AsNominalType());
     }
+    return SQualifier::Unknown();
 }
 
 void CLogicalScope::AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition)

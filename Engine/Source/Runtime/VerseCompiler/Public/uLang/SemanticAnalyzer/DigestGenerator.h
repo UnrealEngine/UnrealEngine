@@ -19,7 +19,7 @@ namespace DigestGenerator
 
 /// Generates a text digest for a given program and a package within it
 VERSECOMPILER_API bool Generate(
-    const CSemanticProgram& Program,
+    CSemanticProgram& Program,
     const CAstPackage& Package,
     bool bIncludeInternalDefinitions,
     bool bIncludeEpicInternalDefinitions,
