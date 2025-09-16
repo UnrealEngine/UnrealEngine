@@ -19,6 +19,8 @@ struct FDockingConstants
 {
 	static const FVector2D MaxMinorTabSize;
 	static const FVector2D MaxMajorTabSize;
+	static const float MaxTabSizeNoNameWidth;
+	static const float MaxTabSizeNoNameCantCloseWidth;
 	static const FVector2D SLATE_API GetMaxTabSizeFor( ETabRole TabRole );
 };
 
