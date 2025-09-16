@@ -10060,11 +10060,15 @@ int32 UMaterialExpressionParticleSubUV::Compile(class FMaterialCompiler* Compile
 	TEnumAsByte<enum EMaterialSamplerType> SamplerTypeToUse = SamplerType; 
 	if (TextureObject.GetTracedInput().Expression != nullptr)
 	{
-		TObjectPtr<UMaterialExpressionTextureObjectParameter> TextureObjectParameter = Cast<UMaterialExpressionTextureObjectParameter>(TextureObject.GetTracedInput().Expression);
-		if (TextureObjectParameter.Get())
+		if (UMaterialExpressionTextureObject* TextureObjectParameter = Cast<UMaterialExpressionTextureObject>(TextureObject.GetTracedInput().Expression))
 		{
 			TextureToCompile = TextureObjectParameter->Texture;
 			SamplerTypeToUse = TextureObjectParameter->SamplerType;
+		}
+		else if (UMaterialExpressionTextureObjectParameter* TextureSampleParameter = Cast<UMaterialExpressionTextureObjectParameter>(TextureObject.GetTracedInput().Expression))
+		{
+			TextureToCompile = TextureSampleParameter->Texture;
+			SamplerTypeToUse = TextureSampleParameter->SamplerType;
 		}
 	}
 
