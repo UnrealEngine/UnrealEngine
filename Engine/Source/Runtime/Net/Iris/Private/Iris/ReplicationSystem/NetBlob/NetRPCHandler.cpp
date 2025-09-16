@@ -45,11 +45,6 @@ TRefCountPtr<UE::Net::FNetBlob> UNetRPCHandler::CreateNetBlob(const FNetBlobCrea
 
 void UNetRPCHandler::OnNetBlobReceived(UE::Net::FNetSerializationContext& NetContext, const TRefCountPtr<FNetBlob>& NetBlob)
 {
-	if (!NetContext.GetInternalContext()->ReplicationSystem->AllowExecuteRPC())
-	{
-		return;
-	}
-
 	const UE::Net::FForwardNetRPCCallMulticastDelegate& ForwardNetRPCCallDelegate = ReplicationSystem->GetReplicationSystemInternal()->GetForwardNetRPCCallMulticastDelegate();
 	UE::Net::FNetRPCCallContext CallContext(NetContext, ForwardNetRPCCallDelegate);
 	FNetRPC* RPC = static_cast<FNetRPC*>(NetBlob.GetReference());

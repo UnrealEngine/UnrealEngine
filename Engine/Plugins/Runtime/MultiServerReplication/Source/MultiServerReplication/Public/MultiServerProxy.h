@@ -281,7 +281,6 @@ public:
 	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error);
 	virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms) override;
 	virtual bool ShouldSkipRepNotifies() const override;
-	virtual void InternalProcessRemoteFunction(class AActor* Actor, class UObject* SubObject, class UNetConnection* Connection, class UFunction* Function, void* Parms, FOutParmRec* OutParms, FFrame* Stack, bool bIsServer) override;
 	virtual bool ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const;
 
 	virtual bool ShouldUpdateStats() const override;
@@ -330,6 +329,9 @@ public:
 	/** Register a game server. */
 	void RegisterGameServer(const FURL& GameServerURL);
 
+	/** Cycle through game servers as primary game servers each time a client connects to the proxy. */
+	void SetCyclePrimaryGameServer(bool bEnable);
+
 	/** Return true if all registered servers are connected. */
 	bool IsConnectedToAllGameServers() const;
 
@@ -349,7 +351,6 @@ public:
 	virtual void AddNetworkActor(AActor* Actor) override;
 	virtual void RemoveNetworkActor(AActor* Actor) override;
 	virtual bool ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const;
-	virtual void InternalProcessRemoteFunction(class AActor* Actor, class UObject* SubObject, class UNetConnection* Connection, class UFunction* Function, void* Parms, FOutParmRec* OutParms, FFrame* Stack, bool bIsServer) override;
 	virtual int32 ServerReplicateActors(float DeltaSeconds) override;
 	virtual bool CanDowngradeActorRole(UNetConnection* ProxyConnection, AActor* Actor) const override;
 	virtual void Shutdown() override;
@@ -405,12 +406,15 @@ private:
 	void ResetProxyNetworkMetrics();
 
 	/** 
-	 * Perform logic that associates a player controller with an incoming proxy connection to enable correct replication to that connection.
+	 * Send an RPC correct proxy connection based on the actor's owner and local player.
 	 *
-	 * This logic is required to glue the player controller used to connect to a backend game server with an incoming proxy connection and
-	 * only applies to the Iris replication system.
+	 * This function won't perform logic to send the RPC; that logic is expected to be called as part of the function
+	 * argument RPCSendingFunction. RPCSendingFunction will be provided the derived proxy connection, if one can be found, as an argument.
 	 */
-	void AssociatePlayerControllerWithProxyConnection(UNetConnection* ProxyConnection, APlayerController* PlayerController);
+	void RedirectRPCToProxyConnection(AActor* Actor, UFunction* Function, TFunction<void(UNetConnection*)> RPCSendingFunction);
+
+	/** (Iris only) Configure the connection to own this particular actor (required for replication conditionals and internal filtering logic). */
+	void SetProxyConnectionAsOwner(UNetConnection* ProxyConnection, const AActor* Actor);
 
 	/** 
 	 * Receive a new game player controller for an already open route.

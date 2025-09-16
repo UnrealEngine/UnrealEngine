@@ -625,6 +625,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 	}
 
 	// Call function
+	if (ReplicationSystem->AllowExecuteRPC())
 	{
 #if IRIS_CLIENT_PROFILER_ENABLE
 		UE::Net::FClientProfiler::RecordRPC(ActualFunction->GetFName());

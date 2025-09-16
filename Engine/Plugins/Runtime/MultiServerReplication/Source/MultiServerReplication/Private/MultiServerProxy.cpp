@@ -2,6 +2,7 @@
 
 #include "MultiServerProxy.h"
 #include "UnrealEngine.h"
+#include "EngineUtils.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetworkObjectList.h"
@@ -572,95 +573,23 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 
 	UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Pre-forwarding %s on %s from game server %s to proxy connection."), *Function->GetName(), *OwningActor->GetName(), *GetName());
 
-	// The OwningActor actor will be associated with a connection (the return value of AActor::GetNetConnection()) to the backend game server, but
-	// when UProxyNetDriver::InternalProcessRemoteFunction() is called the owning player will be used to lookup the actual proxy connection to
-	// forward the RPC.
-	ProxyNetDriver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+	if (UReplicationSystem* ProxyReplicationSystem = ProxyNetDriver->GetReplicationSystem())
+	{
+		ProxyNetDriver->RedirectRPCToProxyConnection(OwningActor, Function, [ProxyReplicationSystem, OwningActor, SubObject, Function, Parms](UNetConnection* ProxyConnection) {
+			ProxyReplicationSystem->SendRPC(ProxyConnection->GetConnectionHandle().GetParentConnectionId(), OwningActor, SubObject, Function, Parms);
+		});
+	}
+	else
+	{
+		ProxyNetDriver->RedirectRPCToProxyConnection(OwningActor, Function, [this, OwningActor, SubObject, Function, Parms](UNetConnection* ProxyConnection) {
+			ProxyNetDriver->InternalProcessRemoteFunction(OwningActor, SubObject, ProxyConnection, Function, Parms, nullptr, nullptr, true);
+		});
+	}
 }
 
 bool UProxyBackendNetDriver::ShouldSkipRepNotifies() const
 {
 	return true;
-}
-
-void UProxyBackendNetDriver::InternalProcessRemoteFunction(
-	class AActor* Actor,
-	class UObject* SubObject,
-	class UNetConnection* Connection,
-	class UFunction* Function,
-	void* Parms,
-	FOutParmRec* OutParms,
-	FFrame* Stack,
-	bool bIsServer)
-{
-	bool bShouldForwardRPC = true;
-
-	// If the sub-object is not owned by the actor, attempt to find an component in that actor that matches the same type.
-	// This logic assumes that an actor only has one component of a given type and will fail if that assumption is incorrect.
-	if (UActorComponent* SubObjectAsActorComponent = Cast<UActorComponent>(SubObject))
-	{
-		if (SubObjectAsActorComponent->GetOwner() != Actor)
-		{
-			int32 MatchingComponents = 0;
-			UActorComponent* MappedActorComponent = SubObjectAsActorComponent;
-
-			for (UActorComponent* ActorComponent : Actor->GetComponents())
-			{
-				if (ActorComponent->GetClass() == SubObjectAsActorComponent->GetClass())
-				{
-					MappedActorComponent = ActorComponent;
-					MatchingComponents++;
-
-					UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Remapping sub-object %s to sub-object %s in actor %s"),
-						*SubObjectAsActorComponent->GetName(),
-						*MappedActorComponent ->GetName(),
-						*Actor->GetName());
-				}
-			}
-
-			if (MappedActorComponent->GetOwner() != Actor)
-			{
-				bShouldForwardRPC = false;
-
-				UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Unable map sub-object %s to actor %s"),
-					   *SubObjectAsActorComponent->GetName(),
-					   *Actor->GetName());
-			}
-
-			// Detect an actor with two components of the same type.
-			else if (MatchingComponents > 1)
-			{
-				bShouldForwardRPC = false;
-
-				UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Found an actor %s with more than one component %s."), *Actor->GetName(), *SubObject->GetName());
-			}
-			else
-			{
-				SubObject = MappedActorComponent;
-			}
-		}
-	}
-
-	if (bShouldForwardRPC)
-	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s (owner:%s sub-object:%s) to game server connection %s:%s"), 
-			   *Function->GetName(), 
-			   *Actor->GetName(), 
-			   *GetNameSafe(Actor->GetOwner()),
-			   *GetNameSafe(SubObject),
-			   *Connection->GetDriver()->GetName(),
-			   *Connection->GetName());
-
-		Super::InternalProcessRemoteFunction(Actor, SubObject, Connection, Function, Parms, OutParms, Stack, bIsServer);
-	}
-	else
-	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s (sub-object:%s) to game server connection %s."), 
-			   *Function->GetName(), 
-			   *Actor->GetName(), 
-			   *GetNameSafe(SubObject),
-			   *Connection->GetName());
-	}
 }
 
 bool UProxyBackendNetDriver::ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const
@@ -689,6 +618,11 @@ void UProxyNetDriver::RegisterGameServer(const FURL& GameServerURL)
 {
 	UE_LOG(LogNetProxy, Log, TEXT("Registering Game Server for URL: %s"), *GameServerURL.ToString());
 	GameServerConnections.Emplace(GameServerURL);
+}
+
+void UProxyNetDriver::SetCyclePrimaryGameServer(bool bEnable)
+{
+	bCyclePrimaryGameServer = bEnable;
 }
 
 bool UProxyNetDriver::IsConnectedToAllGameServers() const
@@ -898,6 +832,54 @@ void UProxyNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObj
 
 	UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Pre-forwarding %s on %s from proxy connection to game server."), *Function->GetName(), *OwningActor->GetName());
 
+	// If the sub-object is not owned by the actor, attempt to find an component in that actor that matches the same type.
+	// This logic assumes that an actor only has one component of a given type and will fail if that assumption is incorrect.
+	bool bShouldForwardRPC = true;
+
+	if (UActorComponent* SubObjectAsActorComponent = Cast<UActorComponent>(SubObject))
+	{
+		if (SubObjectAsActorComponent->GetOwner() != OwningActor)
+		{
+			int32 MatchingComponents = 0;
+			UActorComponent* MappedActorComponent = SubObjectAsActorComponent;
+
+			for (UActorComponent* ActorComponent : OwningActor->GetComponents())
+			{
+				if (ActorComponent->GetClass() == SubObjectAsActorComponent->GetClass())
+				{
+					MappedActorComponent = ActorComponent;
+					MatchingComponents++;
+
+					UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Remapping sub-object %s to sub-object %s in actor %s"),
+						   *SubObjectAsActorComponent->GetName(),
+						   *MappedActorComponent ->GetName(),
+						   *OwningActor->GetName());
+				}
+			}
+
+			if (MappedActorComponent->GetOwner() != OwningActor)
+			{
+				bShouldForwardRPC = false;
+
+				UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Unable map sub-object %s to actor %s"),
+					   *SubObjectAsActorComponent->GetName(),
+					   *OwningActor->GetName());
+			}
+
+			// Detect an actor with two components of the same type.
+			else if (MatchingComponents > 1)
+			{
+				bShouldForwardRPC = false;
+
+				UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Found an actor %s with more than one component %s."), *OwningActor->GetName(), *SubObject->GetName());
+			}
+			else
+			{
+				SubObject = MappedActorComponent;
+			}
+		}
+	}
+
 	if (TObjectPtr<const APlayerController>* GamePlayerControllerPtr = PlayerToPrimaryGameServerPlayerController.Find(OwningPlayer))
 	{
 		UNetConnection* GameConnection = GamePlayerControllerPtr->Get()->NetConnection;
@@ -906,7 +888,19 @@ void UProxyNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObj
 			const bool bIsConnectionToGameServer = GameConnection->IsA(UProxyBackendNetConnection::StaticClass()) || GameConnection->IsA(UProxyBackendChildNetConnection::StaticClass());
 			if (ensure(bIsConnectionToGameServer))
 			{
-				GameConnection->Driver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+				if (bShouldForwardRPC)
+				{
+					UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s to game server connection %s:%s for player %s"), *GetNameSafe(Function), *GetNameSafe(OwningActor), *GameConnection->Driver->GetName(), *GetNameSafe(GameConnection), *GetNameSafe(OwningPlayer));
+					GameConnection->Driver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+				}
+				else
+				{
+					UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s (sub-object:%s) to game server connection %s."),
+						   *Function->GetName(),
+						   *OwningActor->GetName(),
+						   *GetNameSafe(SubObject),
+						   *GameConnection->GetName());
+				}
 			}
 			else
 			{
@@ -983,37 +977,6 @@ bool UProxyNetDriver::ShouldCallRemoteFunction(UObject* Object, UFunction* Funct
 	return !RepFlags.bIgnoreRPCs;
 }
 
-void UProxyNetDriver::InternalProcessRemoteFunction(
-	class AActor* Actor,
-	class UObject* SubObject,
-	class UNetConnection* Connection,
-	class UFunction* Function,
-	void* Parms,
-	FOutParmRec* OutParms,
-	FFrame* Stack,
-	bool bIsServer)
-{
-	if (ULocalPlayer* Player = Cast<ULocalPlayer>(Actor->GetNetOwningPlayerAnyRole()))
-	{
-		// RPCs from game servers will be routed to proxy connections. Only RPCs from a connections primary game server will
-		// be routed to the game client; other RPCs will be ignored.
-		if (UNetConnection* ProxyConnection = GetProxyConnectionFromPrimaryPlayer(Player))
-		{
-			UPlayer* Owner = Actor->GetNetOwningPlayerAnyRole();
-			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s (owner:%s) to proxy connection %s:%s for player %s"), *GetNameSafe(Function), *GetNameSafe(Actor), *GetNameSafe(Owner), *ProxyConnection->Driver->GetName(), *GetNameSafe(ProxyConnection), *GetNameSafe(Player));
-			Super::InternalProcessRemoteFunction(Actor, SubObject, ProxyConnection, Function, Parms, OutParms, Stack, bIsServer);
-		}
-		else
-		{
-			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because player %s isn't a primary player."), *Function->GetName(), *Actor->GetName(), *Player->GetName());
-		}
-	}
-	else
-	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because there is no actor owning player."), *Function->GetName(), *Actor->GetName());
-	}
-}
-
 int32 UProxyNetDriver::ServerReplicateActors(float DeltaSeconds)
 {
 	PrepareStateForRelevancy();
@@ -1059,19 +1022,43 @@ void UProxyNetDriver::Shutdown()
 
 void UProxyNetDriver::TickFlush(float DeltaSeconds)
 {
-	// The function AssociatePlayerControllerWithProxyConnection() would ideally be called after a connection to a backend server
-	// has been established in UProxyBackendChildNetConnection::HandleClientPlayer(). This is not currently possible because 
-	// the actor is only added to the Iris replication system after HandleClientPlayer() is called (via OnActorChannelOpen()).
 	if (GetReplicationSystem())
 	{
-		for (TPair<TObjectPtr<UNetConnection>, TObjectPtr<const APlayerController>>& ProxyConnectionToPlayerController : ProxyConnectionToPrimaryGameServerPlayerController)
+		// Enumerating through all of the actors in the world is not efficient, but it's currently the most
+		// reliable way to ensure that all actor's owners are correctly set on the proxy.
+		// 
+		// Ideally the call to SetProxyConnectionAsOwner() should be made when an actor is registered with the 
+		// replication system, but there isn't currently a hook in the proxy driver to do that: AddNetworkActor() 
+		// and NotifyActorChannelOpen() cannot be used because they are called before the actor is registered 
+		// in the replication system.
+		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			TObjectPtr<UNetConnection> ProxyConnection = ProxyConnectionToPlayerController.Key;
-			TObjectPtr<const APlayerController> PlayerController = ProxyConnectionToPlayerController.Value;
-
-			if (PlayerController->HasActorBegunPlay() || PlayerController->IsActorBeginningPlay())
+			const AActor* Actor = *It;
+			const AActor* Owner = Actor->GetOwner();
+			
+			if (!Actor->GetIsReplicated() || !(Actor->IsActorBeginningPlay() || Actor->HasActorBegunPlay()))
 			{
-				AssociatePlayerControllerWithProxyConnection(ProxyConnection, const_cast<APlayerController*>(PlayerController.Get()));
+				continue;
+			}
+
+			if (Actor->GetOwner() == nullptr && !Actor->IsA(APlayerController::StaticClass()))
+			{
+				continue;
+			}
+
+			UNetConnection* ProxyConnection = nullptr;
+			for (TPair<TObjectPtr<UNetConnection>, TObjectPtr<const APlayerController>>& Pair : ProxyConnectionToPrimaryGameServerPlayerController)
+			{
+				if (Actor == Pair.Value || Owner == Pair.Value)
+				{
+					ProxyConnection = Pair.Key;
+					break;
+				}
+			}
+
+			if (ProxyConnection)
+			{
+				SetProxyConnectionAsOwner(ProxyConnection, Actor);
 			}
 		}
 	}
@@ -1458,18 +1445,37 @@ void UProxyNetDriver::ReceivedReassignedNoPawnPlayerController(const FMultiServe
 	}
 }
 
-void UProxyNetDriver::AssociatePlayerControllerWithProxyConnection(UNetConnection* ProxyConnection, APlayerController* PlayerController)
+void UProxyNetDriver::RedirectRPCToProxyConnection(AActor* Actor, UFunction* Function, TFunction<void(UNetConnection*)> RPCSendingFunction)
 {
-	// If these ensures hit then the player controller won't be added to the replication system leading to a connectivity issues.
-	ensure(PlayerController->GetIsReplicated());
-	ensure(PlayerController->IsActorBeginningPlay() || PlayerController->HasActorBegunPlay());
+	if (ULocalPlayer* Player = Cast<ULocalPlayer>(Actor->GetNetOwningPlayerAnyRole()))
+	{
+		// RPCs from game servers will be routed to proxy connections. Only RPCs from a connections primary game server will
+		// be routed to the game client; other RPCs will be ignored.
+		if (UNetConnection* ProxyConnection = GetProxyConnectionFromPrimaryPlayer(Player))
+		{
+			UPlayer* Owner = Actor->GetNetOwningPlayerAnyRole();
+			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s (owner:%s) to proxy connection %s:%s for player %s"), *GetNameSafe(Function), *GetNameSafe(Actor), *GetNameSafe(Owner), *ProxyConnection->Driver->GetName(), *GetNameSafe(ProxyConnection), *GetNameSafe(Player));
+			RPCSendingFunction(ProxyConnection);
+		}
+		else
+		{
+			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because player %s isn't a primary player."), *Function->GetName(), *Actor->GetName(), *Player->GetName());
+		}
+	}
+	else
+	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because there is no actor owning player."), *Function->GetName(), *Actor->GetName());
+	}
+}
 
+void UProxyNetDriver::SetProxyConnectionAsOwner(UNetConnection* ProxyConnection, const AActor* Actor)
+{
 	if (UReplicationSystem* DriverReplicationSystem = GetReplicationSystem())
 	{
 		if (UObjectReplicationBridge* ObjectReplicationBridge = DriverReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
 		{
 			const uint32 ConnectionId = ProxyConnection->GetConnectionHandle().GetParentConnectionId();
-			const UE::Net::FNetRefHandle RefHandle = ObjectReplicationBridge->GetReplicatedRefHandle(PlayerController);
+			const UE::Net::FNetRefHandle RefHandle = ObjectReplicationBridge->GetReplicatedRefHandle(Actor);
 			if (RefHandle.IsValid())
 			{
 				DriverReplicationSystem->SetReplicationEnabledForConnection(ProxyConnection->GetConnectionHandle().GetParentConnectionId(), true);
