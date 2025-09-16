@@ -38,25 +38,38 @@ namespace UE::Dataflow
 			const TSharedRef<const IDataflowToolActionCommands>& ToolActionCommands, 
 			const FSlateIcon& AddNodeButtonIcon,
 			const FText& AddNodeButtonText, 
-			const FName& ToolCategory = FName("General"));
+			const FName& ToolCategory = FName("General"),
+			const FName& AddNodeConnectionType = FName("FManagedArrayCollection"),
+			const FName& AddNodeConnectionName = FName("Collection")
+		);
 
 		UE_DEPRECATED(5.6, "Please use the version of AddNodeToToolMapping taking AddNodeButtonIcon and AddNodeButtonText")
-		UE_API void AddNodeToToolMapping(const FName& NodeName,
+		void AddNodeToToolMapping(const FName& NodeName,
 			TObjectPtr<UInteractiveToolBuilder> ToolBuilder,
-			const TSharedRef<const IDataflowToolActionCommands>& ToolActionCommands);
+			const TSharedRef<const IDataflowToolActionCommands>& ToolActionCommands)
+		{
+			AddNodeToToolMapping(NodeName, ToolBuilder, ToolActionCommands, FSlateIcon(), FText());
+		}
 
 		UE_API void RemoveNodeToToolMapping(const FName& NodeName);
 
 		UE_API TArray<FName> GetNodeNames() const;
 
+		bool HasToolInfoForNodeType(const FName& NodeType) const
+		{
+			return NodeTypeToToolMap.Contains(NodeType);
+		}
+
 		UE_API TSharedPtr<FUICommandInfo>& GetAddNodeCommandForNode(const FName& NodeType);
 		UE_API const FSlateIcon& GetAddNodeButtonIcon(const FName& NodeType) const;
 		UE_API const FText& GetAddNodeButtonText(const FName& NodeType) const;
+		UE_API const FName& GetAddNodeConnectionType(const FName& NodeType) const;
+		UE_API const FName& GetAddNodeConnectionName(const FName& NodeType) const;
 
 		UE_API TSharedPtr<FUICommandInfo>& GetToolCommandForNode(const FName& NodeName);
 
 		/** Return the category the tool has been registered in */
-		UE_API const FName& GetToolCategoryForNode(const FName& NodeName);
+		UE_API const FName& GetToolCategoryForNode(const FName& NodeName) const;
 
 		UE_API UInteractiveToolBuilder* GetToolBuilderForNode(const FName& NodeName);
 		UE_API const UInteractiveToolBuilder* GetToolBuilderForNode(const FName& NodeName) const;
@@ -73,6 +86,8 @@ namespace UE::Dataflow
 			TSharedRef<const IDataflowToolActionCommands> ToolActionCommands;
 			FSlateIcon AddNodeButtonIcon;
 			FText AddNodeButtonText;
+			FName AddNodeConnectionType;
+			FName AddNodeConnectionName;
 
 			// Constructed automatically in FDataflowEditorCommandsImpl::RegisterCommands
 			TSharedPtr<FUICommandInfo> AddNodeCommand;
