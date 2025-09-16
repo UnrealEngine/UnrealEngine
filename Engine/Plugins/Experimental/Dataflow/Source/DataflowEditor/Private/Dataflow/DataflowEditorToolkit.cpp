@@ -842,6 +842,7 @@ void FDataflowEditorToolkit::ClearGraphCache()
 		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
 		{
 			DataflowContext->ClearAllData();
+			DataflowContext->ClearAllPerfData();
 		}
 	}
 }

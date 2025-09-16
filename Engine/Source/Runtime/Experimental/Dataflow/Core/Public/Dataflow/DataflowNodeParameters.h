@@ -46,11 +46,13 @@ namespace UE::Dataflow
 	{
 		void Reset();
 		void Accumulate(const FDataflowConnection* Connection, uint64 TotalTime, uint64 ExternalTime);
+		void Append(const FContextPerfData& InPerfData);
 
 		struct FData
 		{
 			float InclusiveTimeMs = 0;
 			float ExclusiveTimeMs = 0;
+			int32 NumCalls = 0;
 			FTimestamp LastTimestamp = FTimestamp(0); // timestamp of the owner node when data was last collected
 		};
 		TMap<FGuid, FData> DataPerOutput;
@@ -304,6 +306,8 @@ namespace UE::Dataflow
 
 		DATAFLOWCORE_API FContextPerfData::FData GetPerfDataForNode(const FDataflowNode& Node) const;
 		DATAFLOWCORE_API void ResetPerfDataForNode(const FDataflowNode& Node);
+		DATAFLOWCORE_API void AddExternalPerfData(const FContextPerfData& InPerfData);
+		DATAFLOWCORE_API void ClearAllPerfData();
 		DATAFLOWCORE_API void EnablePerfData(bool bEnable);
 		DATAFLOWCORE_API bool IsPerfDataEnabled() const;
 
@@ -340,6 +344,8 @@ namespace UE::Dataflow
 
 	protected:
 		DATAFLOWCORE_API void BeginContextEvaluation(const FDataflowNode* Node, const FDataflowOutput* Output);
+
+		DATAFLOWCORE_API const FContextPerfData& GetPerfData() const;
 
 	private:
 

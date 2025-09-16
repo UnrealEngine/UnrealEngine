@@ -87,6 +87,8 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 	DataflowGraphNode = Cast<UDataflowEdNode>(InNode);
 	DataflowInterface = InArgs._DataflowInterface;
 
+	this->TitleBorderMargin = FMargin(5.f, 5.f, 5.f, 5.f);
+
 	UpdateGraphNode();
 
 	//
@@ -266,7 +268,17 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 					FmtOptions.MaximumFractionalDigits = 2;
 					FmtOptions.MinimumFractionalDigits = 2;
 
-					PerfWidget->SetText(FText::Format(LOCTEXT("DataflowNodePerfDataFormat", "Time: {0} ms"), FText::AsNumber(PerfData.ExclusiveTimeMs, &FmtOptions)));
+					FText PerfText;
+					if (PerfData.NumCalls > 1)
+					{
+						PerfText = FText::Format(LOCTEXT("DataflowNodePerfDataFormat", "Time: {0} ms - {1} calls"), FText::AsNumber(PerfData.ExclusiveTimeMs, &FmtOptions), FText::AsNumber(PerfData.NumCalls));
+					}
+					else
+					{
+						PerfText = FText::Format(LOCTEXT("DataflowNodePerfDataFormat", "Time: {0} ms"), FText::AsNumber(PerfData.ExclusiveTimeMs, &FmtOptions));
+					}
+					
+					PerfWidget->SetText(PerfText);
 				}
 				else
 				{
