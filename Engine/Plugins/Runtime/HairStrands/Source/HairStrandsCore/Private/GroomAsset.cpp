@@ -1319,6 +1319,13 @@ void UGroomAsset::PostLoad()
 
 	Super::PostLoad();
 
+	// Early out if hair strands are disabled
+	const bool bIsHairEnabled = IsGroomEnabled();
+	if (!bIsHairEnabled)
+	{
+		return;
+	}
+
 	// Compute a hash of the Groom asset fullname for finding unique groom during LOD selection/streaming
 	AssetNameHash = GetAssetNameHash(GetFullName());
 
