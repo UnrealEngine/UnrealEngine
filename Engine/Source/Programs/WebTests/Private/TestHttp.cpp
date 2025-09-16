@@ -16,6 +16,7 @@
 #include "HttpServerModule.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ScopeExit.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include "Serialization/JsonSerializerMacros.h"
@@ -2191,7 +2192,12 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Cancel http request without Pro
 
 TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Cancel http request with ProcessRequest called but before started from queue", HTTP_TAG)
 {
+	int32 OriginalMaxConcurrentRequests = CVarHttpMaxConcurrentRequests.GetValueOnAnyThread();
 	CVarHttpMaxConcurrentRequests->Set(1);
+	ON_SCOPE_EXIT
+	{
+		CVarHttpMaxConcurrentRequests->Set(OriginalMaxConcurrentRequests);
+	};
 
 	std::atomic<bool> bFirstRequestCompleted = false;
 
@@ -2246,7 +2252,12 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Cancel http request with ProcessRequ
 
 TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Requests with different priorities will be inserted to correct position in the queue", HTTP_TAG)
 {
+	int32 OriginalMaxConcurrentRequests = CVarHttpMaxConcurrentRequests.GetValueOnAnyThread();
 	CVarHttpMaxConcurrentRequests->Set(1);
+	ON_SCOPE_EXIT
+	{
+		CVarHttpMaxConcurrentRequests->Set(OriginalMaxConcurrentRequests);
+	};
 
 	std::atomic<bool> bRunningRequestCompleted = false;
 	std::atomic<bool> bHttpRequestWithNormalPriorityCompleted = false;
