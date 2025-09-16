@@ -24,6 +24,8 @@
 
 #define UE_API KISMET_API
 
+class FFBlueprintEditorSCSEditorUICustomization;
+class ISCSEditorUICustomization;
 class FBlueprintEditor;
 class FExtender;
 class FFieldClass;
@@ -230,7 +232,14 @@ public:
 	virtual void SetDetailsCustomization(TSharedPtr<class FDetailsViewObjectFilter> InDetailsObjectFilter, TSharedPtr<class IDetailRootObjectCustomization> InDetailsRootCustomization);
 
 	/** Sets SCS editor UI customization */
-	virtual void SetSubobjectEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> InSCSEditorUICustomization);
+	UE_DEPRECATED(5.7, "Please use AddCustomization instead.")
+	virtual void SetSubobjectEditorUICustomization(TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization);
+
+	/** Adds the SCS editor UI customization to the array of customizations to be invoked */
+	virtual void AddCustomization(TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization);
+
+	/** Removes the SCS editor UI customization from the array of customizations to be invoked */
+	virtual void RemoveCustomization(TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization);
 
 	/**
 	 * Register a customization for interacting with the SCS editor 
@@ -392,7 +401,7 @@ private:
 	TSharedPtr<class FDetailsViewObjectFilter> DetailsObjectFilter;
 
 	/** UI customizations for the SCS editor inside the blueprint editor */
-	TSharedPtr<class ISCSEditorUICustomization> SCSEditorUICustomization;
+	TSharedPtr<FFBlueprintEditorSCSEditorUICustomization> SCSEditorUICustomization;
 
 	/** 
 	 * A command list that can be passed around and isn't bound to an instance 

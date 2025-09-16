@@ -50,6 +50,7 @@ void SSubobjectBlueprintEditor::Construct(const FArguments& InArgs)
 	AllowEditing = InArgs._AllowEditing;
 	HideComponentClassCombo = InArgs._HideComponentClassCombo;
 	bAllowTreeUpdates = true;
+	UICustomization = InArgs._SCSEditorUICustomization;
 	
 	CreateCommandList();
 

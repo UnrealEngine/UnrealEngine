@@ -246,8 +246,9 @@ public:
 	 * @param	InitToolkitHost			When Mode is WorldCentric, this is the level editor instance to spawn this editor within
 	 * @param	InBlueprints			The blueprints to edit
 	 * @param	bShouldOpenInDefaultsMode	If true, the editor will open in defaults editing mode
+	 * @param	InSCSEditorUICustomization	UI customizations for the SCS editor inside the blueprint editor
 	 */
-	UE_API void InitBlueprintEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, const TArray<class UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode);
+	UE_API void InitBlueprintEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost >& InitToolkitHost, const TArray<UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode, TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization = nullptr);
 
 public:
 	//~ Begin FAssetEditorToolkit Interface
@@ -684,12 +685,12 @@ public:
 	UE_API void SetDetailsCustomization(TSharedPtr<class FDetailsViewObjectFilter> DetailsObjectFilter, TSharedPtr<class IDetailRootObjectCustomization> DetailsRootCustomization);
 
 	/** Sets subobject editor UI customization */
-	UE_API void SetSubobjectEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> SCSEditorUICustomization);
+	UE_API void SetSubobjectEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> InSCSEditorUICustomization);
 
 	UE_DEPRECATED(5.0, "SetSCSEditorUICustomization has been deprecated. Use SetSubobjectEditorUICustomization instead.")
-	void SetSCSEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> SCSEditorUICustomization)
+	void SetSCSEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> InSCSEditorUICustomization)
 	{
-		return SetSubobjectEditorUICustomization(SCSEditorUICustomization);
+		return SetSubobjectEditorUICustomization(InSCSEditorUICustomization);
 	}
 
 	/**
@@ -1624,6 +1625,9 @@ private:
 
 	/** analytics statistics for the Editor */ 
 	FAnalyticsStatistics AnalyticsStats;
+
+	/** UI customizations for the SCS editor inside the blueprint editor */
+	TSharedPtr<ISCSEditorUICustomization> SCSEditorUICustomization;
 
 	/** Customizations for the Subobject editor */
 	TMap<FName, TSharedPtr<ISCSEditorCustomization>> SubobjectEditorCustomizations;

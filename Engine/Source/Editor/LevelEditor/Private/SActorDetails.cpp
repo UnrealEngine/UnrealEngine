@@ -2,6 +2,7 @@
 
 #include "SActorDetails.h"
 
+#include "ActorDetailsSCSEditorUICustomization.h"
 #include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
 #include "DetailsViewObjectFilter.h"
@@ -278,7 +279,8 @@ void SActorDetails::Construct(const FArguments& InArgs, UTypedElementSelectionSe
 		.ObjectContext(this, &SActorDetails::GetObjectContext)
 		.AllowEditing(this, &SActorDetails::GetAllowComponentTreeEditing)
 		.OnSelectionUpdated(this, &SActorDetails::OnSubobjectEditorTreeViewSelectionChanged)
-		.OnItemDoubleClicked(this, &SActorDetails::OnSubobjectEditorTreeViewItemDoubleClicked);
+		.OnItemDoubleClicked(this, &SActorDetails::OnSubobjectEditorTreeViewItemDoubleClicked)
+		.SCSEditorUICustomization(InArgs._SCSEditorUICustomization);
 
 	ComponentsBox->SetContent(SubobjectEditor.ToSharedRef());
 
