@@ -11,10 +11,14 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 #include "AIAssistantLog.h"
 
 using namespace UE::AIAssistant;
+
+
+#define LOCTEXT_NAMESPACE "SAIAssistantWebBrowser"
 
 
 //
@@ -34,23 +38,41 @@ using namespace UE::AIAssistant;
 void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 {
 	// Load config.
+
 	LoadConfig();
+	
+	
+	// Web connection widget.
+	
+	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
+		.OnConnected_Lambda([this]() -> void
+			{
+				if (WebBrowserWidget.IsValid())
+				{
+					// Must reload to (1) clear any error page, (2) make sure the correct page is actually loaded
+					WebBrowserWidget->LoadURL(Config.MainUrl);
+				}
+			});
 
-
+	
 	// We need to call this mainly to initialize CEF (Chromium Embedded Framework.)
 	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would not be necessary, and this would have been taken
 	// care of for us.
 
 	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
+	if (IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
+		WebBrowserSingleton)
 	{
 		FCreateBrowserWindowSettings WindowSettings;
-		WindowSettings.bUseTransparency = true;
 		WindowSettings.BrowserFrameRate = 60;
 
-		IWebBrowserModule& WebBrowserModule = FModuleManager::LoadModuleChecked<IWebBrowserModule>("WebBrowser");
-		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
 		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
 	}
+	else
+	{
+		UE_LOG(LogAIAssistant, Error, TEXT("Could not get Web Browser singleton."));
+	}
+
 	
 	// Web Browser.
 
@@ -59,113 +81,134 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		.InitialURL(Config.MainUrl) 
 #endif
 		.ShowControls(false)
+		.ShowErrorMessage(false) // ..suppress showing error pages
 		.Visibility(EVisibility::Visible)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
-		{
-			bOpenedUrlChanged = Url != LastOpenedUrl;
-			LastOpenedUrl = Url;
-			
-			// 'Navigation' means an attempt to redirect the current browser window.
-			bool bOpenInThisBrowser = CanLoadUrl(Url);
-				
-			// If this is a redirect and the last non-redirect page loaded is in the allow-list, allow the
-			// page to load.
-				
-			if (!bOpenInThisBrowser && Request.bIsRedirect)
 			{
-				bOpenInThisBrowser = CanLoadUrl(LastOpenedNonRedirectUrl);
-			}
+				bOpenedUrlChanged = (Url != LastOpenedUrl);
+				LastOpenedUrl = Url;
 				
-			if (bOpenInThisBrowser)
-			{
-				if (!Request.bIsRedirect)
+				// 'Navigation' means an attempt to redirect the current browser window.
+				bool bOpenInThisBrowser = CanLoadUrl(Url);
+					
+				// If this is a redirect and the last non-redirect page loaded is in the allow-list, allow the
+				// page to load.
+				if (!bOpenInThisBrowser && Request.bIsRedirect)
 				{
-					LastOpenedNonRedirectUrl = Url;
+					bOpenInThisBrowser = CanLoadUrl(LastOpenedNonRedirectUrl);
 				}
-				
-				return false; // ..means don't block navigation in THIS browser
-			}
-			else
+					
+				if (bOpenInThisBrowser)
+				{
+					if (!Request.bIsRedirect)
+					{
+						LastOpenedNonRedirectUrl = Url;
+					}
+					
+					return false; // ..means don't block navigation in THIS browser
+				}
+				else
+				{
+					(void) LoadUrl(Url, true); // ..open link externally instead
+
+					return true; // ..means block navigation in THIS browser
+				}
+			})
+		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 			{
+				// 'Popup' means an attempt to open a new browser window.
+
 				(void) LoadUrl(Url, true); // ..open link externally instead
 
 				return true; // ..means block navigation in THIS browser
-			}
-		})
-		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
-		{
-			// 'Popup' means an attempt to open a new browser window.
-
-			(void) LoadUrl(Url, true); // ..open link externally instead
-
-			return true; // ..means block navigation in THIS browser
-		})
+			})
 		.OnConsoleMessage_Lambda([](const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity WebBrowserConsoleLogSeverity) -> void
-		{
-			// Logs messages from JavaScript.
-								
-			if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Error || WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Fatal)
 			{
-				UE_LOG(LogAIAssistant, Error, TEXT("JavaScript Error - '%s' @ %s:%d"), *Message, *Source, Line);
-			}
-			else if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Warning)
-			{
-				UE_LOG(LogAIAssistant, Warning, TEXT("JavaScript Warning - '%s' @ %s:%d"), *Message, *Source, Line);
-			}
-			else
-			{
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
-			}
-		})
+				// Receives messages from JavaScript.
+									
+				if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Error || WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Fatal)
+				{
+					UE_LOG(LogAIAssistant, Error, TEXT("JavaScript Error - '%s' @ %s:%d"), *Message, *Source, Line);
+				}
+				else if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Warning)
+				{
+					UE_LOG(LogAIAssistant, Warning, TEXT("JavaScript Warning - '%s' @ %s:%d"), *Message, *Source, Line);
+				}
+				else
+				{
+					UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
+				}
+			})
 		.OnLoadStarted_Lambda([this]() -> void
-		{
-			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadStarted);
-		})
+			{
+				UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadStarted);
+			})
 		.OnLoadError_Lambda([this]() -> void
-		{
-			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
-		})
+			{
+				WebConnectionWidget->ForceDisconnection();
+
+				UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
+			})
 		.OnLoadCompleted_Lambda([this]() -> void
-		{
-			// If UEFN mode changes aren't being monitored, subscribe to updates.
-			if (!UefnModeSubscription.IsSet())
 			{
-				UefnModeSubscription.Emplace(
-					[this](bool bIsUefnMode) -> void
-					{
-						UpdateAgentEnvironment(bIsUefnMode);
-					});
-			}
-			// If the URL changed, try updating the agent environment mode.
-			if (bOpenedUrlChanged)
+				// If UEFN mode changes aren't being monitored, subscribe to updates.
+				if (!UefnModeSubscription.IsSet())
+				{
+					UefnModeSubscription.Emplace(
+						[this](bool bIsUefnMode) -> void
+						{
+							UpdateAgentEnvironment(bIsUefnMode);
+						});
+				}
+				// If the URL changed, try updating the agent environment mode.
+				if (bOpenedUrlChanged)
+				{
+					UpdateAgentEnvironment(
+						bAgentEnvironmentIsUefn.IsSet() ? bAgentEnvironmentIsUefn.GetValue() : false);
+				}
+			});
+	
+	
+	// Widget switcher widget.
+	
+	const TSharedPtr<SWidgetSwitcher> WebBrowserOrWebConnectionWidgetSwitcherWidget = SNew(SWidgetSwitcher)
+		.WidgetIndex_Lambda([this]() -> int32
 			{
-				UpdateAgentEnvironment(
-					bAgentEnvironmentIsUefn.IsSet() ? bAgentEnvironmentIsUefn.GetValue() : false);
-			}
-		});
+				return (WebConnectionWidget->IsConnected() ? 0 : 1);
+			})
+		+SWidgetSwitcher::Slot()
+			[
+				WebBrowserWidget.ToSharedRef()
+			]
+		+SWidgetSwitcher::Slot()
+			[
+				WebConnectionWidget.ToSharedRef()	
+			];
+	
+	
+	// Widget tree.
+	
+	ChildSlot
+		[
+			WebBrowserOrWebConnectionWidgetSwitcherWidget.ToSharedRef()
+		];
 	
 	
 	check(!WebApi.IsSet());
 	WebApi.Emplace(*this, *this);
 	InitializeConversationReadyExecutor();
 
+	
 	FInternationalization::Get().OnCultureChanged().AddSP(SharedThis(this), &SAIAssistantWebBrowser::OnCultureChanged);
+
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 
 	// Load main URL.
 	
-	(void) LoadUrl(Config.MainUrl, false);
+	(void) LoadUrl(Config.MainUrl);
 	
 #endif
-	
-	
-	// Widget tree.
-	
-	ChildSlot
-	[
-		WebBrowserWidget.ToSharedRef()
-	];
 }
 
 
@@ -278,6 +321,18 @@ void SAIAssistantWebBrowser::UnbindUObject(const FString& Name, UObject* Object,
 }
 
 
+FReply SAIAssistantWebBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	return FReply::Handled();
+}
+
+
+FReply SAIAssistantWebBrowser::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	return FReply::Handled();
+}
+
+
 bool SAIAssistantWebBrowser::CanLoadUrl(const FString& Url) const
 {
 	for (const FRegexPattern& Pattern : AllowedUrlRegexPatterns)
@@ -364,7 +419,7 @@ UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState SAIAssistantWebBrowse
 		}
 		else
 		{
-			// Keep the deferred functions, if any, for whenever we do arrive at a valid AI Assistant web state.
+			// Keeps the deferred functions, if any, for whenever we do arrive at a valid AI Assistant web state.
 			// (If this becomes a problem, reject instead.)
 			
 			return FExecuteWhenReady::EExecuteWhenReadyState::Wait;
@@ -383,3 +438,6 @@ void SAIAssistantWebBrowser::OnCultureChanged()
 	FString LanguageCode = FInternationalization::Get().GetCurrentLanguage()->GetName();
 	WebApi->UpdateGlobalLocale(LanguageCode);
 }
+
+
+#undef LOCTEXT_NAMESPACE

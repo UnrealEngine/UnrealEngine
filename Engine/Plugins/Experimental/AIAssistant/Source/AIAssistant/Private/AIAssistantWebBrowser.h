@@ -14,6 +14,7 @@
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 #include "AIAssistantWebApi.h"
+#include "AIAssistantWebConnectionWidget.h"
 
 
 //
@@ -51,7 +52,7 @@ public:
 	 * @param Url Url to load.
 	 * @param bOpenInExternalBrowser to open the URL in an external web browser.
 	 */
-	bool LoadUrl(const FString& Url, const bool bOpenInExternalBrowser) const;
+	bool LoadUrl(const FString& Url, const bool bOpenInExternalBrowser = false) const;
 	
 	
 	/**
@@ -64,12 +65,12 @@ public:
 	virtual void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 	virtual void UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 	// Treat all keys as handled by this widget when it has focus. This prevents hotkeys from firing when users chat with the assistant.
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override { return FReply::Handled(); }
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override { return FReply::Handled(); }
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 
 	// High level conversation API.
-
+	
 	// Asynchronously create a new conversation.
 	void CreateConversation();
 
@@ -97,7 +98,7 @@ private:
 	
 	// Determine whether a URL can be loaded.
 	bool CanLoadUrl(const FString& Url) const;
-	
+
 	// Load or reload the assistant configuration.
 	void LoadConfig();
 
@@ -121,12 +122,13 @@ private:
 
 	// Update the current browser state.
 	void UpdateWebBrowserLoadState(const EWebBrowserLoadState InWebBrowserLoadState);
-
+	
 	// Handle language / culture changed notification.
 	void OnCultureChanged();
 	
 	// Widgets.
 	TSharedPtr<SWebBrowser> WebBrowserWidget;
+	TSharedPtr<SAIAssistantWebConnectionWidget> WebConnectionWidget;
 	
 	// Configuration.
 	FAIAssistantConfig Config;
