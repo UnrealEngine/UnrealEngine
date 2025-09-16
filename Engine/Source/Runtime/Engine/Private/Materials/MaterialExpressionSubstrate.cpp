@@ -936,75 +936,6 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 	return OutputCodeChunk;
 }
 
-int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler* Compiler, FVector3f EmissiveOverride)
-{
-	/**
-	 * This creates a default slab, primarily for material function previews where the input may be optional/missing.
-	 */
-	if (!Substrate::IsSubstrateEnabled())
-	{
-		return Compiler->SubstrateCreateAndRegisterNullMaterial();
-	}
-
-	FGuid PathUniqueId = Compiler->SubstrateTreeStackGetPathUniqueId();
-	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(PathUniqueId);
-
-	int32 SSSProfileCodeChunk = INDEX_NONE;
-	int32 SpecularProfileCodeChunk = INDEX_NONE;
-	int32 TangentCodeChunk = INDEX_NONE;
-	int32 NormalCodeChunk = Compiler->VertexNormal();
-	int32 ThicknessCodeChunk = Compiler->Constant(SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
-
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, TangentCodeChunk);
-	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
-
-	int32 DiffuseAlbedoCodeChunk = Compiler->Constant3(0.0f, 0.0f, 0.0f);
-	const float DefaultF0 = 0.04f;
-	int32 F0CodeChunk = Compiler->Constant3(DefaultF0, DefaultF0, DefaultF0);
-	int32 RoughnessCodeChunk = Compiler->Constant(0.5f);
-	int32 AnisotropyCodeChunk = Compiler->Constant(0.0f);
-	int32 F90CodeChunk = Compiler->Constant3(1.0f, 1.0f, 1.0f);
-	int32 SSSMFPCodeChunk = Compiler->Constant3(0.0f, 0.0f, 0.0f);
-	int32 SSSMFPScaleCodeChunk = Compiler->Constant(1.0f);
-	int32 SSSPhaseAnisotropyCodeChunk = Compiler->Constant(0.0f);
-	int32 SecondRoughnessCodeChunk = Compiler->Constant(0.0f);
-	int32 SecondRoughnessWeightCodeChunk = Compiler->Constant(0.0f);
-	int32 FuzzAmountCodeChunk = Compiler->Constant(0.0f);
-	int32 FuzzColorCodeChunk = Compiler->Constant3(0.0f, 0.0f, 0.0f);
-	int32 FuzzRoughnessCodeChunk = Compiler->Constant(0.5f);
-	int32 GlintValueCodeChunk = Compiler->Constant(0.0f);
-	int32 GlintUVCodeChunk = Compiler->Constant2(0.0f, 0.0f);
-
-	return Compiler->SubstrateSlabBSDF(
-		DiffuseAlbedoCodeChunk,
-		F0CodeChunk,
-		F90CodeChunk,
-		RoughnessCodeChunk,
-		AnisotropyCodeChunk,
-		Compiler->Constant(0.0f),
-		SSSMFPCodeChunk,
-		SSSMFPScaleCodeChunk,
-		SSSPhaseAnisotropyCodeChunk,
-		Compiler->Constant(EMaterialSubSurfaceType::MSS_None),
-		Compiler->Constant3(EmissiveOverride.X, EmissiveOverride.Y, EmissiveOverride.Z),
-		SecondRoughnessCodeChunk,
-		SecondRoughnessWeightCodeChunk,
-		Compiler->Constant(0.0f),										// SecondRoughnessAsSimpleClearCoat
-		NormalCodeChunk,
-		FuzzAmountCodeChunk,
-		FuzzColorCodeChunk,
-		FuzzRoughnessCodeChunk,
-		ThicknessCodeChunk,
-		GlintValueCodeChunk,
-		GlintUVCodeChunk,
-		Compiler->Constant(0.0f),
-		false, 															// bIsAtTheBottomOfTopology
-		NormalCodeChunk,
-		TangentCodeChunk,
-		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
-		(SubstrateOperator.Index != INDEX_NONE && SubstrateOperator.BSDFIndex != INDEX_NONE) && (!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree)) ? &SubstrateOperator : nullptr);
-}
-
 FSubstrateMaterialComplexity UMaterialExpressionSubstrateSlabBSDF::GetHighestComplexity() const
 {
 	// This function returns the highest complexity of a materials.
@@ -4022,6 +3953,63 @@ int32 UMaterialExpressionSubstrateConvertMaterialAttributes::Compile(class FMate
 		WaterScatteringCoefficients, WaterAbsorptionCoefficients, WaterPhaseG, ColorScaleBehindWater,
 		HasSSS(), SubsurfaceProfile,
 		DummyInput, DummyInput);
+}
+
+int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(FMaterialCompiler* Compiler, int32 EmissiveOverride)
+{
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		return Compiler->SubstrateCreateAndRegisterNullMaterial();
+	}
+
+	FGuid PathUniqueId = Compiler->SubstrateTreeStackGetPathUniqueId();
+	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(PathUniqueId);
+
+	int32 NormalCodeChunk = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_Normal);
+
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, INDEX_NONE);
+	const FString BasisIndexMacro = Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis);
+
+	return Compiler->SubstrateConversionFromLegacy(
+		false,
+		// Metalness workflow
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_BaseColor),
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_Specular),
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_Metallic),
+		// Roughness
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_Roughness),
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_Anisotropy),
+		// SSS
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_SubsurfaceColor),
+		CreateDefaultSubsurfaceProfileParameter(Compiler),
+		// Clear Coat / Custom
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_CustomData0),// Clear coat
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_CustomData1),// Clear coat roughness
+		// Misc
+		EmissiveOverride != INDEX_NONE ? EmissiveOverride : FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_EmissiveColor),
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_Opacity),
+		Compiler->Constant3(0.5f, 0.5f, 0.5f),
+		Compiler->Constant(1.0f),
+		// Water
+		Compiler->Constant3(0.0f, 0.0f, 0.0f),
+		Compiler->Constant3(0.0f, 0.0f, 0.0f),
+		Compiler->Constant(0.0f),
+		Compiler->Constant3(1.0f, 1.0f, 1.0f),
+		// Shading model
+		FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MP_ShadingModel),
+		NormalCodeChunk,
+		INDEX_NONE,
+		BasisIndexMacro,
+		NormalCodeChunk,
+		INDEX_NONE,
+		BasisIndexMacro,
+		NormalCodeChunk,
+		(SubstrateOperator.Index != INDEX_NONE && SubstrateOperator.BSDFIndex != INDEX_NONE) && (!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree)) ? &SubstrateOperator : nullptr);
+}
+
+int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(FMaterialCompiler* Compiler, FVector3f EmissiveOverride)
+{
+	return CompileDefaultSlab(Compiler, Compiler->Constant3(EmissiveOverride.X, EmissiveOverride.Y, EmissiveOverride.Z));
 }
 
 void UMaterialExpressionSubstrateConvertMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

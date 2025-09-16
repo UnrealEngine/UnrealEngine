@@ -16278,7 +16278,7 @@ int32 UMaterialExpressionFunctionInput::CompilePreviewValue(FMaterialCompiler* C
 		}
 		case FunctionInput_Substrate:
 		{
-			return UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(Compiler, FVector3f(PreviewValue.X, PreviewValue.Y, PreviewValue.Z));
+			return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(Compiler, FVector3f(PreviewValue.X, PreviewValue.Y, PreviewValue.Z));
 		}
 		case FunctionInput_Texture2D:
 		case FunctionInput_TextureCube:
@@ -16764,13 +16764,17 @@ int32 UMaterialExpressionFunctionOutput::CompilePreview(class FMaterialCompiler*
 {
 	FExpressionInput ATraced = A.GetTracedInput();
 	UMaterialExpression* AExpression = ATraced.Expression;
-	if (AExpression && AExpression->IsResultSubstrateMaterial(ATraced.OutputIndex))
+
+	if (Substrate::IsSubstrateEnabled() && AExpression)
 	{
 		// Compile the SubstrateData output.
 		int32 SubstrateDataCodeChunk = Compile(Compiler, ATraced.OutputIndex);
+		if (!AExpression->IsResultSubstrateMaterial(ATraced.OutputIndex))
+		{
+			SubstrateDataCodeChunk = UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(Compiler, SubstrateDataCodeChunk);			
+		}
 		// Convert the SubstrateData to a preview color.
-		int32 PreviewCodeChunk = Compiler->SubstrateCompilePreview(SubstrateDataCodeChunk);
-		return PreviewCodeChunk;
+		return Compiler->SubstrateCompilePreview(SubstrateDataCodeChunk);
 	}
 
 	// Compile the preview value, outputting a float type
