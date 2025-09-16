@@ -2,6 +2,7 @@
 
 #include "CineAssemblySchemaFactory.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "AssetToolsModule.h"
 #include "CineAssemblySchema.h"
@@ -99,6 +100,12 @@ void UCineAssemblySchemaFactory::CreateConfiguredSchema(UCineAssemblySchema* Con
 	ConfiguredSchema->ClearFlags(RF_Transient);
 
 	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateAssemblySchema();
+
+	// Notify the asset registry about the new schema
+	FAssetRegistryModule::AssetCreated(ConfiguredSchema);
+
+	// Mark the package dirty
+	Package->MarkPackageDirty();
 
 	// Refresh the content browser to make any new assets and folders are immediately visible
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
