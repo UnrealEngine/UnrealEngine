@@ -201,10 +201,14 @@ private:
 	UE_API bool SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct);
 	UE_API void* AllocateDataIfRequired();
 	UE_API void FreeDataIfRequired();
-	UE_API void* AllocateDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray) const;
-	UE_API void FreeDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray) const;
+	UE_API void* AllocateDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray, uint32& InOutPropertyHash) const;
+	UE_API void FreeDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray, uint32& InOutPropertyHash) const;
 	UE_API void CopyValue(void* InDestPtr, const void* InSourcePtr) const;
 	UE_API void UpdateHash();
+	UE_API bool IsDataValid() const;
+	UE_API bool IsDataValid(const TArray<uint8, TAlignedHeapAllocator<16>>& InDataArray, const uint32& InOutPropertyHash) const;
+	UE_API uint32 GetPropertyHash() const;
+	UE_API static uint32 GetPropertyHash(const FProperty* InProperty);
 
 	template<typename T>
 	bool InitFromLegacyString(const FString& InLegacyString, const T& InDefault)
@@ -234,6 +238,7 @@ private:
 
 	TArray<FPropertyInfo> Properties;
 	TArray<uint8, TAlignedHeapAllocator<16>> DataArray;
+	uint32 DataPropertyHash;
 	
 	friend class UModularRigController;
 };

@@ -130,6 +130,9 @@ struct FControlRigObjectVersion
 		// New setting for connectors to optionally specify their use only during post construction
 		RigHierarchyPostConstructionConnectors,
 
+		// Overrides store TOC data for properties to solidify loading of data when the definition has changed
+		OverridesStoreTOCDataForProperties,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
