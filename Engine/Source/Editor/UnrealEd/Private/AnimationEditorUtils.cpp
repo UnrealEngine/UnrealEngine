@@ -524,7 +524,7 @@ namespace AnimationEditorUtils
 
 				if (bAllowReplaceExisting)
 				{
-					UPackage* ExistingPackage = FindPackage(nullptr, *PackageName);
+					UPackage* ExistingPackage = LoadPackage(nullptr, *PackageName, LOAD_None);
 					UObject* ExistingObject = StaticFindObject(AssetClass.Get(), ExistingPackage, *Name);
 					if (ExistingObject)
 					{
