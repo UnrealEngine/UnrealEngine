@@ -88,8 +88,6 @@ public:
 	bool NeedsShaderInitialisation;
 
 	// Resources preallocated on rendering thread.
-	void* PrimitiveIdBufferData;
-	int32 PrimitiveIdBufferDataSize;
 	FMeshCommandOneFrameArray TempVisibleMeshDrawCommands;
 
 	// For UpdateTranslucentMeshSortKeys.
