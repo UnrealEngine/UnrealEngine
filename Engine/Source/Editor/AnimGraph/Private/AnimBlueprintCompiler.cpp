@@ -709,8 +709,15 @@ void FAnimBlueprintCompilerContext::ProcessAllAnimationNodes()
 		PruneIsolatedAnimationNodes(RootSet, RootAnimNodeList);
 
 		// Validate the graph
-		ValidateGraphIsWellFormed(ConsolidatedEventGraph);
-
+		{
+			TGuardValue<bool> SilentModeGuard(MessageLog.bSilentMode, true);
+			TGuardValue<bool> AnnotateMentionedNodesGuard(MessageLog.bAnnotateMentionedNodes, false);
+			
+			ValidateGraphIsWellFormed(ConsolidatedEventGraph);
+			
+			MessageLog.Messages.Empty();
+		}
+		
 		FAnimBlueprintGeneratedClassCompiledData CompiledData(GetNewAnimBlueprintClass());
 		FAnimBlueprintCompilationContext CompilerContext(this);
 		UAnimBlueprintExtension::ForEachExtension(AnimBlueprint, [&AllSubGraphsAnimNodeList, &CompiledData, &CompilerContext](UAnimBlueprintExtension* InExtension)
