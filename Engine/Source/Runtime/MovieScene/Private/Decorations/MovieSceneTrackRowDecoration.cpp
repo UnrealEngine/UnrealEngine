@@ -4,6 +4,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTrackRowDecoration)
 
+UMovieSceneTrackRowDecoration::UMovieSceneTrackRowDecoration()
+{
+	// Track Row Decoration is not meant to be saved
+	SetFlags(RF_Transient); 
+}
+
 void UMovieSceneTrackRowDecoration::SetMuted(int32 InRowIndex, bool bMuted)
 {
 	if (!MuteSoloData.Contains(InRowIndex))

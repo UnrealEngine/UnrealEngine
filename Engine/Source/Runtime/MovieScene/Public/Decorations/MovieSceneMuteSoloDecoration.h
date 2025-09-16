@@ -21,6 +21,8 @@ class UMovieSceneMuteSoloDecoration
 {
 public:
 
+	UMovieSceneMuteSoloDecoration();
+
 	GENERATED_BODY()
 
 	void SetMuted(bool bMuted) { MuteSoloData.bMuted = bMuted; }
