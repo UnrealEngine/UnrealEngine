@@ -421,6 +421,9 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 			}
 		}
 
+		bool bMetadataDomainWarned = false;
+		bool bAttributeFailedWarned = false;
+
 		TArray<FSplinePoint> SplinePoints;
 		// Create the splines from the tiers
 		for (const FCrossSection& CrossSection : CrossSections)
@@ -443,8 +446,29 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 			OutSplineData->Initialize(SplinePoints, true, FTransform::Identity);
 			OutputData.Data = OutSplineData;
 
-			check(OutSplineData->Metadata);
-			OutSplineData->Metadata->CreateAttribute(Settings->ExtrusionVectorAttribute.GetName(), SliceDirection * CrossSection.Height, /*bAllowsInterpolation=*/false, /*bOverridesParent=*/true);
+			UPCGMetadata* Metadata = OutSplineData->MutableMetadata();
+			check(Metadata);
+
+			const FPCGMetadataDomainID MetadataDomainID = OutSplineData->GetMetadataDomainIDFromSelector(Settings->ExtrusionVectorAttribute);
+			FPCGMetadataDomain* MetadataDomain = Metadata->GetMetadataDomain(MetadataDomainID);
+
+			const FName AttributeName = Settings->ExtrusionVectorAttribute.GetName();
+
+			if (MetadataDomain)
+			{
+				const FPCGMetadataAttributeBase* Attribute = MetadataDomain->CreateAttribute<FVector>(AttributeName, SliceDirection * CrossSection.Height, /*bAllowsInterpolation=*/false, /*bOverridesParent=*/true);
+				
+				if (Attribute == nullptr && !bAttributeFailedWarned)
+				{
+					bAttributeFailedWarned = true;
+					PCGLog::Metadata::LogFailToCreateAttributeError<FVector>(AttributeName, Context);
+				}
+			}
+			else if (!bMetadataDomainWarned)
+			{
+				bMetadataDomainWarned = true;
+				PCGLog::Metadata::LogInvalidMetadataDomain(Settings->ExtrusionVectorAttribute, Context);
+			}
 		}
 	}
 

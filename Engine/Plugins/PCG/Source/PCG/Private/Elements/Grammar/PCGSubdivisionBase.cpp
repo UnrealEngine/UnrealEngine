@@ -317,7 +317,7 @@ TMap<FString, PCGGrammar::FTokenizedGrammar> FPCGSubdivisionBaseElement::GetToke
 	return Result;
 }
 
-bool FPCGSubdivisionBaseElement::MatchAndSetAttributes(const TArray<FPCGTaggedData>& InputData, TArray<FPCGTaggedData>& OutputData, const UPCGParamData* InModuleInfoParamData, const UPCGSubdivisionBaseSettings* InSettings) const
+bool FPCGSubdivisionBaseElement::MatchAndSetAttributes(const TArray<FPCGTaggedData>& InputData, TArray<FPCGTaggedData>& OutputData, const UPCGParamData* InModuleInfoParamData, const UPCGSubdivisionBaseSettings* InSettings, const FPCGMetadataDomainID& InTargetDomain) const
 {
 	check(InModuleInfoParamData && InModuleInfoParamData->Metadata);
 
@@ -372,10 +372,20 @@ bool FPCGSubdivisionBaseElement::MatchAndSetAttributes(const TArray<FPCGTaggedDa
 		check(OutData && OutData->MutableMetadata());
 
 		UPCGMetadata* OutputMetadata = OutData->MutableMetadata();
+		check(OutputMetadata);
+
+		FPCGMetadataDomain* OutputMetadataDomain = OutputMetadata->GetMetadataDomain(InTargetDomain);
+
+		if (!OutputMetadataDomain)
+		{
+			continue;
+		}
+
+		const bool bSupportMultipleValues = OutputMetadataDomain->SupportsMultiEntries();
 
 		// Look for the Symbol Attribute in the output metadata to query its value.
-		const FPCGMetadataAttribute<FName>* OutSymbolAttribute = OutputMetadata->GetConstTypedAttribute<FName>(InSettings->SymbolAttributeName);
-		if (!ensure(OutSymbolAttribute))
+		const FPCGMetadataAttribute<FName>* OutSymbolAttribute = OutputMetadataDomain->GetConstTypedAttribute<FName>(InSettings->SymbolAttributeName);
+		if (!OutSymbolAttribute)
 		{
 			continue;
 		}
@@ -398,20 +408,45 @@ bool FPCGSubdivisionBaseElement::MatchAndSetAttributes(const TArray<FPCGTaggedDa
 				}
 
 				// If the attribute already exists, override it
-				if (OutputMetadata->HasAttribute(AttributeName))
+				if (OutputMetadataDomain->HasAttribute(AttributeName))
 				{
-					OutputMetadata->DeleteAttribute(AttributeName);
+					OutputMetadataDomain->DeleteAttribute(AttributeName);
 				}
 
 				InAttributes.Add(InputMetadata->GetConstAttribute(AttributeName));
-				OutAttributes.Add(OutputMetadata->CopyAttribute(InAttributes.Last(), AttributeName, /*bKeepParent=*/false, /*bCopyEntries=*/false, /*bCopyValues=*/true));
+				OutAttributes.Add(OutputMetadataDomain->CopyAttribute(InAttributes.Last(), AttributeName, /*bKeepParent=*/false, /*bCopyEntries=*/false, /*bCopyValues=*/bSupportMultipleValues));
 			}
 
-			// @todo_pcg: potential optimization GetValuesFromItemKeys / SetValuesFromValueKeys
-			TPCGValueRange<int64> MetadataEntryRange = OutPointData->GetMetadataEntryValueRange(/*bAllocate=*/true);
-			for (int32 Index = 0; Index < OutPointData->GetNumPoints(); ++Index)
+			// @todo_pcg: potential optimization GetValuesFromItemKeys / SetValuesFromValueKeys. Would need support for TPCGValueRange on those.
+			if (bSupportMultipleValues)
 			{
-				const FName Symbol = OutSymbolAttribute->GetValueFromItemKey(MetadataEntryRange[Index]);
+				TPCGValueRange<int64> MetadataEntryRange = OutPointData->GetMetadataEntryValueRange(/*bAllocate=*/true);
+				for (int32 Index = 0; Index < OutPointData->GetNumPoints(); ++Index)
+				{
+					const FName Symbol = OutSymbolAttribute->GetValueFromItemKey(MetadataEntryRange[Index]);
+
+					if (!SymbolToEntryKeyMapping.Contains(Symbol))
+					{
+						continue;
+					}
+
+					const PCGMetadataEntryKey InputEntryKey = SymbolToEntryKeyMapping[Symbol];
+
+					if (InputEntryKey == PCGInvalidEntryKey)
+					{
+						continue;
+					}
+
+					for (int32 i = 0; i < InAttributes.Num(); ++i)
+					{
+						PCGMetadataValueKey InputValueKey = InAttributes[i]->GetValueKey(InputEntryKey);
+						OutAttributes[i]->SetValueFromValueKey(MetadataEntryRange[Index], InputValueKey);
+					}
+				}
+			}
+			else
+			{
+				const FName Symbol = OutSymbolAttribute->GetValueFromItemKey(PCGFirstEntryKey);
 
 				if (!SymbolToEntryKeyMapping.Contains(Symbol))
 				{
@@ -424,11 +459,15 @@ bool FPCGSubdivisionBaseElement::MatchAndSetAttributes(const TArray<FPCGTaggedDa
 				{
 					continue;
 				}
+				
+				if (OutputMetadataDomain->GetItemCountForChild() == 0)
+				{
+					OutputMetadataDomain->AddEntry();
+				}
 
 				for (int32 i = 0; i < InAttributes.Num(); ++i)
 				{
-					PCGMetadataValueKey InputValueKey = InAttributes[i]->GetValueKey(InputEntryKey);
-					OutAttributes[i]->SetValueFromValueKey(MetadataEntryRange[Index], InputValueKey);
+					OutAttributes[i]->SetValue(PCGFirstEntryKey, InAttributes[i], InputEntryKey);
 				}
 			}
 		}
@@ -439,18 +478,18 @@ bool FPCGSubdivisionBaseElement::MatchAndSetAttributes(const TArray<FPCGTaggedDa
 			const FName Symbol = OutSymbolAttribute->GetValue(PCGDefaultValueKey);
 			const PCGMetadataEntryKey InputEntryKey = SymbolToEntryKeyMapping[Symbol];
 
-			auto AddAttribute = [InputMetadata, OutputMetadata, InputEntryKey]<typename T>(T Dummy, const FName AttributeName)
+			auto AddAttribute = [InputMetadata, OutputMetadataDomain, InputEntryKey]<typename T>(T Dummy, const FName AttributeName)
 			{
 				const FPCGMetadataAttribute<T>* InAttribute = InputMetadata->GetConstTypedAttribute<T>(AttributeName);
 				check(InAttribute);
 
 				// Overwrite any existing attribute
-				if (OutputMetadata->HasAttribute(AttributeName))
+				if (OutputMetadataDomain->HasAttribute(AttributeName))
 				{
-					OutputMetadata->DeleteAttribute(AttributeName);
+					OutputMetadataDomain->DeleteAttribute(AttributeName);
 				}
 
-				OutputMetadata->CreateAttribute<T>(AttributeName, InAttribute->GetValueFromItemKey(InputEntryKey), InAttribute->AllowsInterpolation(), /*bOverrideParent=*/true);
+				OutputMetadataDomain->CreateAttribute<T>(AttributeName, InAttribute->GetValueFromItemKey(InputEntryKey), InAttribute->AllowsInterpolation(), /*bOverrideParent=*/true);
 			};
 
 			for (int32 i = 0; i < AttributeNames.Num(); ++i)
@@ -462,7 +501,7 @@ bool FPCGSubdivisionBaseElement::MatchAndSetAttributes(const TArray<FPCGTaggedDa
 				}
 
 				// Skip any attribute that already exists in the output data
-				if (OutputMetadata->HasAttribute(AttributeNames[i]))
+				if (OutputMetadataDomain->HasAttribute(AttributeNames[i]))
 				{
 					continue;
 				}

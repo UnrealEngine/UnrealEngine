@@ -180,7 +180,7 @@ namespace PCGMetadataElementCommon
 
 	/**
 	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values ranges get from the multiple accessors.
-	* There can be 1 Keys for all accessors or 1 per accessor, but in that case if Count is set to -1, it will use the first key for the number of elements to process.
+	* There can be 1 Keys for all accessors or 1 per accessor, but in that case if Count is set to -1, it will use the first key in the list with more than 1 element for the number of elements to process.
 	* ChunkSize influence the max number of values to get in one go with GetRange.
 	* Callback should have a signature: void(const TArrayView<T>&... Args, int32 Start, int32 Range). Can also return a bool to know if we need to continue.
 	* Return false if it processes nothing.
@@ -198,14 +198,25 @@ namespace PCGMetadataElementCommon
 		}
 
 		// Also make sure that the keys are matching in num (or just have a single entry)
-		if (!ensure(Algo::AllOf(MultiKeys, [FirstKeys=MultiKeys[0]](const IPCGAttributeAccessorKeys* Keys){ return Keys->GetNum() == FirstKeys->GetNum() || Keys->GetNum() == 1; })))
+		int32 NumElements = 1;
+		for (const IPCGAttributeAccessorKeys* Keys : MultiKeys)
 		{
-			return false;
+			const int32 KeysNum = Keys->GetNum();
+			if (NumElements == 1)
+			{
+				NumElements = KeysNum;
+			}
+
+			if (NumElements != KeysNum && KeysNum != 1)
+			{
+				PCGLog::LogErrorOnGraph(NSLOCTEXT("PCGApplyOnMultiAccessorsRange", "InvalidKeyCardinality", "Try to use ApplyOnMultiAccessorsRange with keys nums that doesn't match."));
+				return false;
+			}
 		}
 
-		const int32 NumberOfEntries = Count < 0 ? MultiKeys[0]->GetNum() : Count;
+		const int32 NumberOfEntries = Count < 0 ? NumElements : Count;
 
-		if (NumberOfEntries == 0)
+		if (NumElements == 0 || NumberOfEntries == 0)
 		{
 			return false;
 		}

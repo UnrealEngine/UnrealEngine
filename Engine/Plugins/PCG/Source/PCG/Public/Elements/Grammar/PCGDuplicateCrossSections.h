@@ -14,6 +14,10 @@ class UPCGDuplicateCrossSectionsSettings : public UPCGSubdivisionBaseSettings
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject interface
+	void PostLoad() override;
+	//~End UObject interface
+	
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override;
@@ -37,6 +41,10 @@ public:
 	/** Attribute to be taken from the input spline containing the extrude vector for the slicing. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bExtrudeVectorAsAttribute", EditConditionHides, DisplayAfter = bExtrudeVectorAsAttribute, PCG_Overridable))
 	FPCGAttributePropertyInputSelector ExtrudeVectorAttribute;
+
+	/** Choose if the Extra Output Attributes are added to the Data domain or the Elements domain. If ForwardAttributesFromModulesInfo is true, module info attributes will also be pushed to the data domain. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Extra Output Attributes", meta = (PCG_Overridable))
+	bool bExtraOutputAttributesOnDataDomain = true;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Extra Output Attributes", meta = (PCG_Overridable, InlineEditConditionToggle))
 	bool bOutputSplineIndexAttribute = true;
