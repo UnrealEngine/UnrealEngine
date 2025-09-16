@@ -67,21 +67,41 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
 			.Content()
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.f)
+				SNew(SBox)
+				.HAlign(HAlign_Fill)
+				.Padding(6.f, 0.f)
 				[
-					SNew(SOverlay)
-					+ SOverlay::Slot()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Top)
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 3.f, 0.f)
 					[
-						SNew(SImage)
-						.ColorAndOpacity_Lambda([this] { return GetStatusIconColor(); })
-						.Image_Lambda([this] { return GetStatusIcon(); })
-						.ToolTipText_Lambda([this] { return GetStatusToolTipText(); })
+						SNew(SOverlay)
+						+SOverlay::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image_Lambda([this] { return GetStatusIcon(); })
+							.ToolTipText_Lambda([this] { return GetStatusToolTipText(); })
+						]
+						+ SOverlay::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image_Lambda([this] { return GetStatusBadgeIcon(); })
+						]
+					]
+					+SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("Diagnostics", "Diagnostics"))
 					]
 				]
 			]
@@ -94,7 +114,7 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InCurrentTime, float InDeltaTime)
 {
 	EditorPerformanceState = EEditorPerformanceState::Good;
-	EditorPerformanceStateMessage = LOCTEXT("EditorPerfMesssageGood", "Good");
+	EditorPerformanceStateMessage = LOCTEXT("ToolTipMessageGood", "Nothing to report.");
 
 	FEditorPerformanceModule& EditorPerfModule = FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance");
 
@@ -156,14 +176,7 @@ EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InC
 
 	if (WarningCount > 0)
 	{
-		if (WarningCount == 1)
-		{
-			EditorPerformanceStateMessage = FText::FromString(*FString::Printf(TEXT("There Is 1 Warning.\n\nView Performance Report For Details.")));
-		}
-		else
-		{
-			EditorPerformanceStateMessage = FText::FromString(*FString::Printf(TEXT("There Are %d Warnings.\n\nView Performance Report For Details."), WarningCount));
-		}
+		EditorPerformanceStateMessage = LOCTEXT("ToolTipWarning", "Warning. View report for details.");
 	}
 
 	if (EditorPerformanceSettings && EditorPerformanceSettings->bEnableNotifications)
@@ -230,34 +243,36 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusIcon() const
 		default:
 		case EEditorPerformanceState::Good:
 		{
-			return FAppStyle::Get().GetBrush("EditorPerformance.Notification.Good");
+			return FAppStyle::Get().GetBrush("EditorDiagnostics.StatusBar.Icon");
 		}
 
 		case EEditorPerformanceState::Warnings:
 		{
-			return FAppStyle::Get().GetBrush("EditorPerformance.Notification.Warning");
+			return FAppStyle::Get().GetBrush("EditorDiagnostics.StatusBar.BadgeBG");
 		}
 	}
 }
 
-const FSlateColor SEditorPerformanceStatusBarWidget::GetStatusIconColor() const
+const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon() const
 {
-	return FSlateColor::UseForeground();
+	switch (EditorPerformanceState)
+	{
+		default:
+		case EEditorPerformanceState::Good:
+		{
+			return FAppStyle::Get().GetBrush("NoBrush");
+		}
+
+		case EEditorPerformanceState::Warnings:
+		{
+			return FAppStyle::Get().GetBrush("EditorDiagnostics.StatusBar.WarningBadge");
+		}
+	}
 }
 
 FText SEditorPerformanceStatusBarWidget::GetStatusToolTipText() const
 {
-	return EditorPerformanceStateMessage;
-}
-
-FText SEditorPerformanceStatusBarWidget::GetTitleText() const
-{
-	return LOCTEXT("EditorPerformanceToolBarName", "Performance");
-}
-
-FText SEditorPerformanceStatusBarWidget::GetTitleToolTipText() const
-{
-	return GetTitleText();
+	return FText::Format(LOCTEXT("ToolTipFormat", "Editor Diagnostics: {0}"), EditorPerformanceStateMessage);
 }
 
 #undef LOCTEXT_NAMESPACE
