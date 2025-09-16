@@ -121,7 +121,7 @@ void URendererSettings::PostInitProperties()
 
 	UpdateWorkingColorSpaceAndChromaticities();
 
-	SanatizeSubstrateSettings();
+	SanitizeSubstrateSettings();
 
 #if WITH_EDITOR
 	CheckForMissingShaderModels();
@@ -443,7 +443,7 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SubstrateGBufferFormat) ||
 			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SubstrateProjectClosuresPerPixel))
 		{
-			SanatizeSubstrateSettings();
+			SanitizeSubstrateSettings();
 		}
 	}
 }
@@ -731,7 +731,7 @@ void URendererSettings::SanatizeReflectionCaptureResolution()
 #endif // WITH_EDITOR
 }
 
-void URendererSettings::SanatizeSubstrateSettings()
+void URendererSettings::SanitizeSubstrateSettings()
 {
 	// When blendable GBuffer is used, force project closure count to 1 for clarity
 	if (SubstrateGBufferFormat == ESubstrateStorageFormat::Type::BlendableGBuffer)

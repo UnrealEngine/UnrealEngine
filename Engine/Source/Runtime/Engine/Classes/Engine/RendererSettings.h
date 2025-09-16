@@ -1553,7 +1553,7 @@ private:
 #endif // WITH_EDITOR
 
 	void SanatizeReflectionCaptureResolution();
-	void SanatizeSubstrateSettings();
+	void SanitizeSubstrateSettings();
 	void UpdateWorkingColorSpaceAndChromaticities();
 };
 
