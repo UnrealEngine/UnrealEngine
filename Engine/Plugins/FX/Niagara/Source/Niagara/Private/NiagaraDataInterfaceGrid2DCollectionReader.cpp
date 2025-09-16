@@ -4,7 +4,6 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraComputeExecutionContext.h"
 #include "NiagaraEmitterInstance.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceGrid2DCollectionReader)
@@ -77,9 +76,9 @@ bool UNiagaraDataInterfaceGrid2DCollectionReader::InitPerInstanceData(void* PerI
 	if (EmitterInstanceToUse != nullptr)
 	{
 		FNiagaraComputeExecutionContext* ExecContext = EmitterInstanceToUse->GetGPUContext();
-		if (ExecContext != nullptr && ExecContext->GPUScript != nullptr && ExecContext->GetScriptRuntimeData() != nullptr)
+		if ((ExecContext != nullptr) && (ExecContext->GPUScript != nullptr))
 		{
-			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> DataInterfaceInfo = ExecContext->GetScriptRuntimeData()->GetResolvedDataInterfaces();
+			const TArray<FNiagaraScriptDataInterfaceCompileInfo>& DataInterfaceInfo = ExecContext->GPUScript->GetVMExecutableData().DataInterfaceInfo;
 			const TArray<UNiagaraDataInterface*>& DataInterfaces = ExecContext->CombinedParamStore.GetDataInterfaces();
 
 			FString FullName = FString("Emitter.") + DIName;
@@ -89,7 +88,7 @@ bool UNiagaraDataInterfaceGrid2DCollectionReader::InitPerInstanceData(void* PerI
 
 			for (UNiagaraDataInterface* Interface : DataInterfaces)
 			{
-				if (DataInterfaceInfo[Index].CompileName.GetPlainNameString() == FullName)
+				if (DataInterfaceInfo[Index].Name.GetPlainNameString() == FullName)
 				{
 					GridInterface = static_cast<UNiagaraDataInterfaceGrid2DCollection*>(Interface);
 					ProxyToUse = Interface->GetProxy();

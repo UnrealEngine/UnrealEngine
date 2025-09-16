@@ -16,7 +16,6 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSimStageData.h"
 #include "NiagaraSystemInstanceController.h"
-#include "NiagaraScriptRuntimeData.h"
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
@@ -2158,14 +2157,14 @@ bool UNiagaraDataInterfaceGrid2DCollection::GetExposedVariableValue(const FNiaga
 	return false;
 }
 
-void UNiagaraDataInterfaceGrid2DCollection::CollectAttributesForScript(UNiagaraScript* Script, const FNiagaraScriptRuntimeData& ScriptRuntimeData, const UNiagaraDataInterface* DataInterface, TArray<FNiagaraVariableBase>& OutVariables, TArray<uint32>& OutVariableOffsets, int32& TotalAttributes, TArray<FText>* OutWarnings)
+void UNiagaraDataInterfaceGrid2DCollection::CollectAttributesForScript(UNiagaraScript* Script, const UNiagaraDataInterface* DataInterface, TArray<FNiagaraVariableBase>& OutVariables, TArray<uint32>& OutVariableOffsets, int32& TotalAttributes, TArray<FText>* OutWarnings)
 {
-	if (const FNiagaraScriptExecutionParameterStore* ParameterStore = ScriptRuntimeData.GetExecutionReadyParameterStore())
+	if (const FNiagaraScriptExecutionParameterStore* ParameterStore = Script->GetExecutionReadyParameterStore(ENiagaraSimTarget::GPUComputeSim))
 	{
 		int32 IndexOfDataInterface = ParameterStore->GetDataInterfaces().IndexOfByKey(DataInterface);
-		TConstArrayView<FNiagaraDataInterfaceGPUParamInfo> ParamInfoArray = Script->GetDataInterfaceGPUParamInfos();
-		if (IndexOfDataInterface != INDEX_NONE && IndexOfDataInterface < ParamInfoArray.Num())
+		if (IndexOfDataInterface != INDEX_NONE)
 		{
+			TConstArrayView<FNiagaraDataInterfaceGPUParamInfo> ParamInfoArray = Script->GetDataInterfaceGPUParamInfos();
 			for (const FNiagaraDataInterfaceGeneratedFunction& Func : ParamInfoArray[IndexOfDataInterface].GeneratedFunctions)
 			{
 				if (const FName* AttributeName = Func.FindSpecifierValue(UNiagaraDataInterfaceRWBase::NAME_Attribute))
@@ -2215,11 +2214,7 @@ void UNiagaraDataInterfaceGrid2DCollection::FindAttributes(TArray<FNiagaraVariab
 		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
 		if (EmitterData && EmitterHandle.GetIsEnabled() && EmitterData->IsValid() && (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim))
 		{
-			TSharedPtr<const FNiagaraScriptRuntimeData> ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(EmitterHandle.GetId(), ENiagaraScriptUsage::ParticleGPUComputeScript, FGuid());
-			if (ScriptRuntimeData.IsValid())
-			{
-				CollectAttributesForScript(EmitterData->GetGPUComputeScript(), *ScriptRuntimeData, this, OutVariables, OutVariableOffsets, TotalAttributes, OutWarnings);
-			}
+			CollectAttributesForScript(EmitterData->GetGPUComputeScript(), this, OutVariables, OutVariableOffsets, TotalAttributes, OutWarnings);
 		}
 	}
 	OutNumAttribChannelsFound = TotalAttributes - NumAttributes;

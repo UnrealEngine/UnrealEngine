@@ -370,7 +370,6 @@ void UNiagaraSystem::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	EnsureFullyLoaded();
 #if WITH_EDITORONLY_DATA
 	WaitForCompilationComplete();
-	PreSaveScriptRuntimeData(ObjectSaveContext);
 #endif
 }
 
@@ -594,140 +593,6 @@ bool UNiagaraSystem::IsLooping() const
 { 
 	return false; 
 } //sckime todo fix this!
-
-UNiagaraScript* UNiagaraSystem::GetTargetCompiledScript(const FNiagaraScriptDataKey& ScriptDataKey) const
-{
-	switch(ScriptDataKey.ScriptUsage)
-	{
-	case ENiagaraScriptUsage::SystemSpawnScript:
-	case ENiagaraScriptUsage::EmitterSpawnScript:
-		return SystemSpawnScript;
-	case ENiagaraScriptUsage::SystemUpdateScript:
-	case ENiagaraScriptUsage::EmitterUpdateScript:
-		return SystemUpdateScript;
-	default:
-		if (ScriptDataKey.EmitterHandleId.IsValid())
-		{
-			const FNiagaraEmitterHandle* EmitterHandle = EmitterHandles.FindByPredicate([&ScriptDataKey]
-				(const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetId() == ScriptDataKey.EmitterHandleId; });
-			if (EmitterHandle != nullptr)
-			{
-				FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData();
-				switch (ScriptDataKey.ScriptUsage)
-				{
-				case ENiagaraScriptUsage::ParticleSpawnScript:
-				case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
-					return EmitterData->SpawnScriptProps.Script;
-				case ENiagaraScriptUsage::ParticleUpdateScript:
-					return EmitterData->UpdateScriptProps.Script;
-				case ENiagaraScriptUsage::ParticleGPUComputeScript:
-				case ENiagaraScriptUsage::ParticleSimulationStageScript:
-					return EmitterData->GetGPUComputeScript();
-				case ENiagaraScriptUsage::ParticleEventScript:
-					return EmitterData->GetScript(ScriptDataKey.ScriptUsage, ScriptDataKey.ScriptUsageId);
-				}
-			}
-		}
-	}
-	return nullptr;
-}
-
-TSharedPtr<const FNiagaraScriptRuntimeData> UNiagaraSystem::GetScriptRuntimeData(const FNiagaraScriptDataKey& ScriptDataKey) const
-{
-	const TSharedPtr<FNiagaraScriptRuntimeData>* ScriptRuntimeDataPtr = ScriptRuntimeDataMap.Find(ScriptDataKey);
-	if (ScriptRuntimeDataPtr != nullptr)
-	{
-		return *ScriptRuntimeDataPtr;
-	}
-
-#if WITH_EDITORONLY_DATA
-	TSharedPtr<FNiagaraScriptRuntimeData> ScriptRuntimeData;
-
-	TSharedPtr<const FNiagaraScriptRuntimeCompiledDataHandle> ScriptRuntimeCompiledDataHandle = CreateScriptRuntimeCompiledDataHandle(ScriptDataKey);
-	if (ScriptRuntimeCompiledDataHandle.IsValid())
-	{
-		UNiagaraScript* TargetCompiledScript = GetTargetCompiledScript(ScriptDataKey);
-		if (TargetCompiledScript != nullptr)
-		{
-			TSharedPtr<const FNiagaraScriptRuntimeTransientData> ScriptRuntimeTransientData = MakeShared<FNiagaraScriptRuntimeTransientData>(*TargetCompiledScript, *ScriptRuntimeCompiledDataHandle->Instance);
-			ScriptRuntimeData = MakeShared<FNiagaraScriptRuntimeData>(ScriptRuntimeCompiledDataHandle.ToSharedRef(), ScriptRuntimeTransientData.ToSharedRef());
-		}
-	}
-
-	ScriptRuntimeDataMap.Add(ScriptDataKey, ScriptRuntimeData);
-	return ScriptRuntimeData;
-#else
-	return TSharedPtr<FNiagaraScriptRuntimeData>();
-#endif
-}
-
-#if WITH_EDITORONLY_DATA
-UNiagaraSystem::FEditorRuntimeCompiledDataHandleDeleter::FEditorRuntimeCompiledDataHandleDeleter(const UNiagaraSystem* System)
-	: SystemWeak(TWeakObjectPtr<const UNiagaraSystem>(System))
-{
-}
-
-void UNiagaraSystem::FEditorRuntimeCompiledDataHandleDeleter::operator()(FNiagaraScriptRuntimeCompiledDataHandle* ObjectToDelete) const
-{
-	FObjectKey OwnerEditorReferenceKey = ObjectToDelete->OwnerEditorReferenceKey;
-	FNiagaraScriptDataKey OwnerScriptDataKey = ObjectToDelete->OwnerScriptDataKey;
-
-	delete ObjectToDelete;
-
-	const UNiagaraSystem* System = SystemWeak.Get();
-	if (System != nullptr)
-	{
-		System->NotifyScriptRuntimeCompiledDataHandleDeleted(OwnerEditorReferenceKey, OwnerScriptDataKey);
-	}
-}
-
-void UNiagaraSystem::NotifyScriptRuntimeCompiledDataHandleDeleted(const FObjectKey& OwnerEditorReferenceKey, const FNiagaraScriptDataKey& OwnerScriptDataKey) const
-{
-	TArray<FNiagaraScriptDataKey>* StaleRuntimeCompiledDataHandleUsage = StaleRuntimeCompiledDataUsageMap.Find(OwnerEditorReferenceKey);
-	if (StaleRuntimeCompiledDataHandleUsage != nullptr)
-	{
-		StaleRuntimeCompiledDataHandleUsage->Remove(OwnerScriptDataKey);
-		if (StaleRuntimeCompiledDataHandleUsage->Num() == 0)
-		{
-			StaleRuntimeCompiledDataUsageMap.Remove(OwnerEditorReferenceKey);
-
-			int32 StaleDataIndex = StaleRuntimeCompiledDataForEditor.IndexOfByPredicate([&OwnerEditorReferenceKey]
-				(const UNiagaraScriptRuntimeCompiledDataEditorReference* StaleData) { return FObjectKey(StaleData) == OwnerEditorReferenceKey; });
-			if (StaleDataIndex != INDEX_NONE)
-			{
-				StaleRuntimeCompiledDataForEditor[StaleDataIndex]->ScriptRuntimeCompiledDataMap.Empty();
-				StaleRuntimeCompiledDataForEditor.RemoveAt(StaleDataIndex);
-			}
-		}
-	}
-}
-#endif //WITH_EDITORONLY_DATA
-
-TSharedPtr<const FNiagaraScriptRuntimeCompiledDataHandle> UNiagaraSystem::CreateScriptRuntimeCompiledDataHandle(const FNiagaraScriptDataKey& ScriptDataKey) const
-{
-	if (ScriptRuntimeCookedDataMap.Num() > 0)
-	{
-		const FNiagaraScriptRuntimeCookedData* ScriptRuntimeCookedData = ScriptRuntimeCookedDataMap.Find(ScriptDataKey);
-		return ScriptRuntimeCookedData != nullptr
-			? MakeShared<FNiagaraScriptRuntimeCompiledDataHandle>(ScriptRuntimeCookedData->CookedScriptRuntimeCompiledData)
-			: TSharedPtr<const FNiagaraScriptRuntimeCompiledDataHandle>();
-	}
-
-#if WITH_EDITORONLY_DATA
-	if (ScriptRuntimeCompiledDataForEditor != nullptr)
-	{
-		const FNiagaraScriptRuntimeCompiledData* ScriptRuntimeCompiledData = ScriptRuntimeCompiledDataForEditor->ScriptRuntimeCompiledDataMap.Find(ScriptDataKey);
-		if (ScriptRuntimeCompiledData != nullptr)
-		{
-			FNiagaraScriptRuntimeCompiledDataHandle* ScriptRuntimeCompiledDataHandle = 
-				new FNiagaraScriptRuntimeCompiledDataHandle(FObjectKey(ScriptRuntimeCompiledDataForEditor), ScriptDataKey, *ScriptRuntimeCompiledData);
-			return MakeShareable(ScriptRuntimeCompiledDataHandle, FEditorRuntimeCompiledDataHandleDeleter(this));
-		}
-	}
-#endif
-
-	return TSharedPtr<const FNiagaraScriptRuntimeCompiledDataHandle>();
-}
 
 bool UNiagaraSystem::UsesCollection(const UNiagaraParameterCollection* Collection)const
 {
@@ -1537,8 +1402,6 @@ void UNiagaraSystem::PostLoad()
 
 #endif // WITH_EDITORONLY_DATA
 
-	PostLoadScriptRuntimeData();
-
 	//Apply platform set redirectors
 	auto ApplyPlatformSetRedirects = [](FNiagaraPlatformSet& PlatformSet)
 	{
@@ -1678,7 +1541,48 @@ bool UNiagaraSystem::ReferencesInstanceEmitter(const FVersionedNiagaraEmitter& E
 	}
 	return false;
 }
+
+void UNiagaraSystem::RefreshSystemParametersFromEmitter(const FNiagaraEmitterHandle& EmitterHandle)
+{
+	InitEmitterCompiledData();
+	if (ensureMsgf(EmitterHandles.ContainsByPredicate([=](const FNiagaraEmitterHandle& OwnedEmitterHandle) { return OwnedEmitterHandle.GetId() == EmitterHandle.GetId(); }),
+		TEXT("Can't refresh parameters from an emitter handle this system doesn't own.")))
+	{
+		if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+		{
+			if (EmitterHandle.GetIsEnabled())
+			{
+				EmitterData->EmitterSpawnScriptProps.Script->RapidIterationParameters.CopyParametersTo(SystemSpawnScript->RapidIterationParameters, false, FNiagaraParameterStore::EDataInterfaceCopyMethod::None);
+				EmitterData->EmitterUpdateScriptProps.Script->RapidIterationParameters.CopyParametersTo(SystemUpdateScript->RapidIterationParameters, false, FNiagaraParameterStore::EDataInterfaceCopyMethod::None);
+			}
+			else
+			{
+				EmitterData->EmitterSpawnScriptProps.Script->RapidIterationParameters.RemoveParameters(SystemSpawnScript->RapidIterationParameters);
+				EmitterData->EmitterUpdateScriptProps.Script->RapidIterationParameters.RemoveParameters(SystemUpdateScript->RapidIterationParameters);
+			}
+
+			ForEachScript([&](UNiagaraScript* Script) { Script->InvalidateExecutionReadyParameterStores(); });
+		}
+	}
+}
+
+void UNiagaraSystem::RemoveSystemParametersForEmitter(const FNiagaraEmitterHandle& EmitterHandle)
+{
+	InitEmitterCompiledData();
+	if (ensureMsgf(EmitterHandles.ContainsByPredicate([=](const FNiagaraEmitterHandle& OwnedEmitterHandle) { return OwnedEmitterHandle.GetId() == EmitterHandle.GetId(); }),
+		TEXT("Can't remove parameters for an emitter handle this system doesn't own.")))
+	{
+		if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+		{
+			EmitterData->EmitterSpawnScriptProps.Script->RapidIterationParameters.RemoveParameters(SystemSpawnScript->RapidIterationParameters);
+			EmitterData->EmitterUpdateScriptProps.Script->RapidIterationParameters.RemoveParameters(SystemUpdateScript->RapidIterationParameters);
+		}
+
+		ForEachScript([&](UNiagaraScript* Script) { Script->InvalidateExecutionReadyParameterStores(); });
+	}
+}
 #endif
+
 
 TArray<FNiagaraEmitterHandle>& UNiagaraSystem::GetEmitterHandles()
 {
@@ -2219,19 +2123,70 @@ void UNiagaraSystem::FindEventDependencies(FVersionedNiagaraEmitterData* Emitter
 	}
 }
 
-void UNiagaraSystem::FindDataInterfaceDependencies(const FGuid& EmitterHandleId, const UNiagaraScript* Script, TArray<FVersionedNiagaraEmitter>& Dependencies)
+void UNiagaraSystem::FindDataInterfaceDependencies(FVersionedNiagaraEmitterData* EmitterData, UNiagaraScript* Script, TArray<FVersionedNiagaraEmitter>& Dependencies)
 {
-	const FNiagaraScriptRuntimeData* ScriptRuntimeData = GetScriptRuntimeData(FNiagaraScriptDataKey(EmitterHandleId, Script->GetUsage(), Script->GetUsageId())).Get();
-	if (ScriptRuntimeData == nullptr)
+	const FNiagaraScriptExecutionParameterStore* ParameterStore = Script->GetExecutionReadyParameterStore(EmitterData->SimTarget);
+	if (ParameterStore == nullptr)
 	{
 		return;
 	}
 
-	for (UNiagaraDataInterface* DataInterface : ScriptRuntimeData->GetExecutionReadyParameterStore()->GetDataInterfaces())
+	// Note we need to null check here as merging can leave parameter stores with nullptrs to user data interfaces, once the compilation is complete they will be valid.
+	if (EmitterData->SimTarget == ENiagaraSimTarget::CPUSim)
 	{
-		if (DataInterface != nullptr)
+		for (UNiagaraDataInterface* DataInterface : ParameterStore->GetDataInterfaces())
 		{
-			DataInterface->GetEmitterDependencies(this, Dependencies);
+			if (DataInterface != nullptr)
+			{
+				DataInterface->GetEmitterDependencies(this, Dependencies);
+			}
+		}
+	}
+	else
+	{
+		const TArray<UNiagaraDataInterface*>& StoreDataInterfaces = ParameterStore->GetDataInterfaces();
+		if (StoreDataInterfaces.Num() > 0)
+		{
+			auto FindCachedDefaultDI =
+				[](UNiagaraScript* Script, const FNiagaraVariableBase& Variable) -> UNiagaraDataInterface*
+			{
+				if (Script)
+				{
+					for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceInfo : Script->GetResolvedDataInterfaces())
+					{
+						if (DataInterfaceInfo.ParameterStoreVariable == Variable)
+						{
+							return DataInterfaceInfo.ResolvedDataInterface;
+						}
+					}
+				}
+				return nullptr;
+			};
+
+			for (const FNiagaraVariableWithOffset& Variable : ParameterStore->ReadParameterVariables())
+			{
+				if (!Variable.IsDataInterface())
+				{
+					continue;
+				}
+
+				if (UNiagaraDataInterface* DefaultDI = FindCachedDefaultDI(SystemSpawnScript, Variable))
+				{
+					DefaultDI->GetEmitterDependencies(this, Dependencies);
+					continue;
+				}
+
+				if (UNiagaraDataInterface* DefaultDI = FindCachedDefaultDI(SystemUpdateScript, Variable))
+				{
+					DefaultDI->GetEmitterDependencies(this, Dependencies);
+					continue;
+				}
+
+				if (StoreDataInterfaces[Variable.Offset] != nullptr)
+				{
+					StoreDataInterfaces[Variable.Offset]->GetEmitterDependencies(this, Dependencies);
+				}
+			}
 		}
 	}
 }
@@ -2289,14 +2244,14 @@ void UNiagaraSystem::ComputeEmittersExecutionOrder()
 			if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim && EmitterData->GetGPUComputeScript())
 			{
 				// GPU emitters have a combined execution context for spawn and update.
-				FindDataInterfaceDependencies(EmitterHandle.GetId(), EmitterData->GetGPUComputeScript(), EmitterDependencies);
+				FindDataInterfaceDependencies(EmitterData, EmitterData->GetGPUComputeScript(), EmitterDependencies);
 			}
 			else
 			{
 				// CPU emitters have separate contexts for spawn and update, so we need to gather DIs from both. They also support events,
 				// so we need to look at the event sources for extra dependencies.
-				FindDataInterfaceDependencies(EmitterHandle.GetId(), EmitterData->SpawnScriptProps.Script, EmitterDependencies);
-				FindDataInterfaceDependencies(EmitterHandle.GetId(), EmitterData->UpdateScriptProps.Script, EmitterDependencies);
+				FindDataInterfaceDependencies(EmitterData, EmitterData->SpawnScriptProps.Script, EmitterDependencies);
+				FindDataInterfaceDependencies(EmitterData, EmitterData->UpdateScriptProps.Script, EmitterDependencies);
 				FindEventDependencies(EmitterData, EmitterDependencies);
 			}
 
@@ -2476,8 +2431,8 @@ void UNiagaraSystem::CacheFromCompiledData()
 
 	FGraphEventArray PSOPrecacheEvents;
 
+	TSet<FName> DataInterfaceGpuUsage;
 	FNameBuilder ExecutionStateNameBuilder;
-
 	for (int32 i=0; i < EmitterHandles.Num(); ++i)
 	{
 		FNiagaraEmitterHandle& EmitterHandle = EmitterHandles[i];
@@ -2516,9 +2471,43 @@ void UNiagaraSystem::CacheFromCompiledData()
 					}
 				}
 				EmitterHandle.GetInstance().Emitter->ConditionalPostLoad();
-				EmitterData->CacheFromCompiledData(DataSetCompiledData, *EmitterHandle.GetInstance().Emitter, EmitterHandle.GetId());
+				EmitterData->CacheFromCompiledData(DataSetCompiledData, *EmitterHandle.GetInstance().Emitter);
 
 				PSOPrecacheEvents.Append(EmitterData->PrecacheComputePSOs(*EmitterHandle.GetInstance().Emitter));
+
+				// Allow data interfaces to cache static buffers
+				UNiagaraScript* NiagaraEmitterScripts[] =
+				{
+					EmitterData->SpawnScriptProps.Script,
+					EmitterData->UpdateScriptProps.Script,
+					EmitterData->GetGPUComputeScript(),
+				};
+
+				for (UNiagaraScript* NiagaraScript : NiagaraEmitterScripts)
+				{
+					if (NiagaraScript == nullptr)
+					{
+						continue;
+					}
+
+					const bool bUsedByCPU = EmitterData->SimTarget == ENiagaraSimTarget::CPUSim;
+					const bool bUsedByGPU = EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim;
+					for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceInfo : NiagaraScript->GetResolvedDataInterfaces())
+					{
+						if (UNiagaraDataInterface* DataInterface = DataInterfaceInfo.ResolvedDataInterface)
+						{
+							DataInterface->CacheStaticBuffers(*StaticBuffers.Get(), DataInterfaceInfo.ResolvedVariable, bUsedByCPU, bUsedByGPU);
+
+							if ( bUsedByGPU )
+							{
+								if (DataInterfaceInfo.bIsInternal == false)
+								{
+									DataInterfaceGpuUsage.Add(DataInterfaceInfo.ParameterStoreVariable.GetName()); 
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 		//-TODO:Stateless:Abstract this away
@@ -2544,43 +2533,22 @@ void UNiagaraSystem::CacheFromCompiledData()
 		TGraphTask<FNiagaraSystemNullCompletionTask>::CreateTask(&CompleteTaskPrereqs, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(this, &PSOPrecacheCompletionEvent);
 	}
 
-	// Collect the static buffer flags for all data interfaces in the system.
-	TMap<UNiagaraDataInterface*, FStaticBuffersCachingFlags> DataInterfaceToStaticCachingFlagsMap;
-	ForEachScriptWithOwningContext([this, &DataInterfaceToStaticCachingFlagsMap](const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
+	// Loop over system scripts these are more awkward because we need to determine the usage
+	for (UNiagaraScript* NiagaraScript : { SystemSpawnScript, SystemUpdateScript })
 	{
-		if (Script == nullptr)
+		if (NiagaraScript == nullptr)
 		{
-			return;
+			continue;
 		}
 
-		FVersionedNiagaraEmitterData* EmitterData = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetEmitterData() : nullptr;
-		FGuid EmitterHandleId = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetId() : FGuid();
-		bool bUsedByCPU = EmitterData == nullptr || EmitterData->SimTarget == ENiagaraSimTarget::CPUSim;
-		bool bUsedByGPU = EmitterData != nullptr && EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim;
-
-		const FNiagaraScriptRuntimeData* ScriptRuntimeData = GetScriptRuntimeData(FNiagaraScriptDataKey(EmitterHandleId, Script->GetUsage(), Script->GetUsageId())).Get();
-		if (ScriptRuntimeData == nullptr)
+ 		for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceInfo : NiagaraScript->GetResolvedDataInterfaces())
 		{
-			return;
-		}
-
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceData : ScriptRuntimeData->GetResolvedDataInterfaces())
-		{
-			if (UNiagaraDataInterface* DataInterface = DataInterfaceData.ResolvedDataInterface)
+			if (UNiagaraDataInterface* DataInterface = DataInterfaceInfo.ResolvedDataInterface)
 			{
-				FStaticBuffersCachingFlags& CachingFlagsForDataInterface = DataInterfaceToStaticCachingFlagsMap.FindOrAdd(DataInterface);
-				CachingFlagsForDataInterface.bIsUsedByCpu |= bUsedByCPU;
-				CachingFlagsForDataInterface.bIsUsedByGpu |= bUsedByGPU;
-				CachingFlagsForDataInterface.bIsExternalDataInterface |= DataInterfaceData.ResolvedVariable.IsInExternalNamespace();
+				const bool bUsedByGPU = DataInterfaceGpuUsage.Contains(DataInterfaceInfo.ParameterStoreVariable.GetName());
+				DataInterface->CacheStaticBuffers(*StaticBuffers.Get(), DataInterfaceInfo.ResolvedVariable, true, bUsedByGPU);
 			}
 		}
-	});
-
-	for (const TPair<UNiagaraDataInterface*, FStaticBuffersCachingFlags>& DataInterfaceStaticCachingFlagsPair : DataInterfaceToStaticCachingFlagsMap)
-	{
-		UNiagaraDataInterface* DataInterface = DataInterfaceStaticCachingFlagsPair.Key;
-		const FStaticBuffersCachingFlags& StaticCachingFlags = DataInterfaceStaticCachingFlagsPair.Value;
-		DataInterface->CacheStaticBuffers(*StaticBuffers.Get(), StaticCachingFlags.bIsExternalDataInterface, StaticCachingFlags.bIsUsedByCpu, StaticCachingFlags.bIsUsedByGpu);
 	}
 
 	// Finalize static buffers
@@ -2596,34 +2564,10 @@ FBox UNiagaraSystem::GetFixedBounds() const
 
 const FGuid UNiagaraSystem::ResolveDIsMessageId(0xB6ACDD97, 0xA2C04B02, 0xAB9FA4E4, 0xDBC73E51);
 
-void UNiagaraSystem::InitScriptCompiledData()
+void UNiagaraSystem::ResolveParameterStoreBindings()
 {
-	UNiagaraScriptRuntimeCompiledDataEditorReference* OldScriptRuntimeCompiledData = ScriptRuntimeCompiledDataForEditor;
-	if (OldScriptRuntimeCompiledData != nullptr)
-	{
-		TArray<FNiagaraScriptDataKey> ScriptsInUse;
-		for (TPair<FNiagaraScriptDataKey, TSharedPtr<FNiagaraScriptRuntimeData>>& ScriptKeyRuntimeDataPair : ScriptRuntimeDataMap)
-		{
-			if (ScriptKeyRuntimeDataPair.Value.IsValid())
-			{
-				ScriptsInUse.Add(ScriptKeyRuntimeDataPair.Key);
-			}
-		}
-
-		if (ScriptsInUse.Num() > 0)
-		{
-			StaleRuntimeCompiledDataForEditor.Add(OldScriptRuntimeCompiledData);
-			StaleRuntimeCompiledDataUsageMap.Add(FObjectKey(OldScriptRuntimeCompiledData)).Append(ScriptsInUse);
-		}
-
-		ScriptRuntimeCompiledDataForEditor = nullptr;
-		ScriptRuntimeDataMap.Empty();
-	}
-
-	ScriptRuntimeCompiledDataForEditor = NewObject<UNiagaraScriptRuntimeCompiledDataEditorReference>(this);
-
 	TArray<FText> ErrorMessages;
-	FNiagaraResolveDIHelpers::ResolveDIs(this, ScriptRuntimeCompiledDataForEditor->ScriptRuntimeCompiledDataMap, ErrorMessages);
+	FNiagaraResolveDIHelpers::ResolveDIs(this, ErrorMessages);
 	if (ErrorMessages.Num() > 0)
 	{
 		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
@@ -2652,20 +2596,18 @@ void UNiagaraSystem::InitScriptCompiledData()
 
 	// Resolve Object bindings
 	{
-		ForEachScriptWithOwningContext(
-			[&](const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
+		ForEachScript(
+			[&](UNiagaraScript* Script)
 			{
-				if (Script == nullptr || Script->GetCachedDefaultUObjects().Num() == 0)
+				if (Script->GetCachedDefaultUObjects().Num() == 0)
 				{
 					return;
 				}
 
 				const FNiagaraParameterStore& InstanceParamStore = GetSystemCompiledData().InstanceParamStore;
 
-				FGuid EmitterHandleId = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetId() : FGuid();
-				FNiagaraScriptDataKey ScriptDataKey = FNiagaraScriptDataKey(EmitterHandleId, Script->GetUsage(), Script->GetUsageId());
-				FNiagaraScriptRuntimeCompiledData& ScriptRuntimeCompiledData = ScriptRuntimeCompiledDataForEditor->ScriptRuntimeCompiledDataMap.FindOrAdd(ScriptDataKey);
-				ScriptRuntimeCompiledData.ResolvedUObjects.Empty(Script->GetCachedDefaultUObjects().Num());
+				TArray<FNiagaraResolvedUObjectInfo> ResolvedUObjects;
+				ResolvedUObjects.Reserve(Script->GetCachedDefaultUObjects().Num());
 
 				for (const FNiagaraScriptUObjectCompileInfo& DefaultInfo : Script->GetCachedDefaultUObjects())
 				{
@@ -2674,7 +2616,7 @@ void UNiagaraSystem::InitScriptCompiledData()
 
 					for (const FName WriteName : DefaultInfo.RegisteredParameterMapWrites)
 					{
-						FNiagaraResolvedUObjectInfo& ResolvedInfo = ScriptRuntimeCompiledData.ResolvedUObjects.AddDefaulted_GetRef();
+						FNiagaraResolvedUObjectInfo& ResolvedInfo = ResolvedUObjects.AddDefaulted_GetRef();
 						const FNiagaraVariableBase WriteVariable(DefaultInfo.Variable.GetType(), WriteName);
 						ResolvedInfo.ReadVariableName = ReadVariable.GetName();
 						ResolvedInfo.ResolvedVariable = WriteVariable;
@@ -2689,53 +2631,10 @@ void UNiagaraSystem::InitScriptCompiledData()
 					}
 				}
 
-				ScriptRuntimeCompiledData.ResolvedUObjects.Shrink();
-			});
-	}
-}
-
-void UNiagaraSystem::InvalidateScriptRuntimeData()
-{
-	ScriptRuntimeDataMap.Empty();
-}
-
-void UNiagaraSystem::PreSaveScriptRuntimeData(FObjectPreSaveContext ObjectSaveContext)
-{
-	const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
-	ForEachScriptWithOwningContext([this, &ObjectSaveContext, &TargetPlatform](const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
-	{
-		if (Script == nullptr)
-		{
-			return;
-		}
-
-		FGuid EmitterHandleId = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetId() : FGuid();
-		FNiagaraScriptDataKey ScriptDataKey = FNiagaraScriptDataKey(EmitterHandleId, Script->GetUsage(), Script->GetUsageId());
-		const FNiagaraScriptRuntimeCompiledData* ScriptRuntimeCompiledData = ScriptRuntimeCompiledDataForEditor != nullptr 
-			? ScriptRuntimeCompiledDataForEditor->ScriptRuntimeCompiledDataMap.Find(ScriptDataKey) : nullptr;
-		if (ScriptRuntimeCompiledData == nullptr)
-		{
-			return;
-		}
-
-
-		if (ScriptRuntimeCompiledData->ValidateWithScript(*Script) == false)
-		{
-			Script->InvalidateCompileResults(TEXT("Failed to validate script compiled data during presave."));
-			return;
-		}
-
-		if (TargetPlatform != nullptr && TargetPlatform->RequiresCookedData())
-		{
-			FNiagaraScriptRuntimeCookedData& ScriptCookedRuntimeData = ScriptRuntimeCookedDataMap.FindOrAdd(ScriptDataKey);
-			ScriptCookedRuntimeData.Init(*Script, *ScriptRuntimeCompiledData);
-		}
-	});
-
-
-	if (TargetPlatform != nullptr && TargetPlatform->RequiresCookedData() == false)
-	{
-		ScriptRuntimeCookedDataMap.Empty();
+				ResolvedUObjects.Shrink();
+				Script->SetResolvedUObjects(ResolvedUObjects);
+			}
+		);
 	}
 }
 
@@ -2766,42 +2665,16 @@ void UNiagaraSystem::UpdatePostCompileDIInfo()
 		}
 	}
 
-	TSet<UNiagaraDataInterface*> ResolvedDataInterfaces;
-	if (ScriptRuntimeCookedDataMap.Num() > 0)
+	ForEachScript([&](UNiagaraScript* Script) 
 	{
-		for (const TPair<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCookedData>& ScriptRuntimeCookedDataPair : ScriptRuntimeCookedDataMap)
+		for(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDIInfo : Script->GetResolvedDataInterfaces())
 		{
-			const FNiagaraScriptRuntimeCookedData& ScriptRuntimeCookedData = ScriptRuntimeCookedDataPair.Value;
-			for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDIInfo : ScriptRuntimeCookedData.CookedScriptRuntimeCompiledData.ResolvedDataInterfaces)
+			if(ResolvedDIInfo.ResolvedDataInterface)
 			{
-				if (ResolvedDIInfo.ResolvedDataInterface)
-				{
-					ResolvedDataInterfaces.Add(ResolvedDIInfo.ResolvedDataInterface);
-				}
+				ResolvedDIInfo.ResolvedDataInterface->PostCompile(*this);
 			}
-		}
-	}
-#if WITH_EDITORONLY_DATA
-	else if (ScriptRuntimeCompiledDataForEditor != nullptr)
-	{
-		for (const TPair<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& ScriptRuntimeCompiledDataPair : ScriptRuntimeCompiledDataForEditor->ScriptRuntimeCompiledDataMap)
-		{
-			const FNiagaraScriptRuntimeCompiledData& ScriptRuntimeCompiledData = ScriptRuntimeCompiledDataPair.Value;
-			for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDIInfo : ScriptRuntimeCompiledData.ResolvedDataInterfaces)
-			{
-				if(ResolvedDIInfo.ResolvedDataInterface)
-				{
-					ResolvedDataInterfaces.Add(ResolvedDIInfo.ResolvedDataInterface);
-				}
-			}		
-		}
-	}
-#endif // WITH_EDITORONLY_Data
-
-	for (UNiagaraDataInterface* ResolvedDataInterface : ResolvedDataInterfaces)
-	{
-		ResolvedDataInterface->PostCompile(*this);
-	}
+		}		
+	});
 }
 
 void UNiagaraSystem::UpdateDITickFlags()
@@ -2809,22 +2682,42 @@ void UNiagaraSystem::UpdateDITickFlags()
 	bHasDIsWithPostSimulateTick = false;
 	bAllDIsPostSimulateCanOverlapFrames = true;
 	bAllDIsPostStageCanOverlapTickGroups = true;
-
-	ForEachScriptWithRuntimeData([&](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
+	auto CheckPostSimTick = [&](UNiagaraScript* Script)
 	{
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ScriptRuntimeData->GetResolvedDataInterfaces())
+		if (Script)
 		{
-			if(const UNiagaraDataInterface* ResolvedDataInterface = ResolvedDataInterfaceData.ResolvedDataInterface)
+			for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
 			{
-				if (ResolvedDataInterface->HasPostSimulateTick())
+				if(UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface())
 				{
-					bHasDIsWithPostSimulateTick |= true;
-					bAllDIsPostSimulateCanOverlapFrames &= ResolvedDataInterface->PostSimulateCanOverlapFrames();
-				}
-				bAllDIsPostStageCanOverlapTickGroups &= ResolvedDataInterface->PostStageCanOverlapTickGroups();
-			}				
+					if (DefaultDataInterface->HasPostSimulateTick())
+					{
+						bHasDIsWithPostSimulateTick |= true;
+						bAllDIsPostSimulateCanOverlapFrames &= DefaultDataInterface->PostSimulateCanOverlapFrames();
+					}
+					bAllDIsPostStageCanOverlapTickGroups &= DefaultDataInterface->PostStageCanOverlapTickGroups();
+				}				
+			}
 		}
-	});
+	};
+
+	CheckPostSimTick(SystemSpawnScript);
+	CheckPostSimTick(SystemUpdateScript);
+	for (FNiagaraEmitterHandle& Handle : EmitterHandles)
+	{
+		if (Handle.GetIsEnabled())
+		{
+			if (FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
+			{
+				TArray<UNiagaraScript*> Scripts;
+				EmitterData->GetScripts(Scripts);
+				for (UNiagaraScript* Script : Scripts)
+				{
+					CheckPostSimTick(Script);
+				}
+			}
+		}
+	}
 }
 
 void UNiagaraSystem::UpdateHasGPUEmitters()
@@ -2842,60 +2735,19 @@ void UNiagaraSystem::UpdateHasGPUEmitters()
 	}
 }
 
-void UNiagaraSystem::PostLoadScriptRuntimeData()
-{
-	if (FPlatformProperties::RequiresCookedData() == false && GetOutermost()->HasAnyPackageFlags(EPackageFlags::PKG_Cooked) == false)
-	{
-		ScriptRuntimeCookedDataMap.Empty();
-		return;
-	}
-
-	ScriptRuntimeDataMap.Empty();
-	ForEachScriptWithOwningContext([this](const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
-	{
-		if (Script == nullptr)
-		{
-			return;
-		}
-
-		FNiagaraScriptDataKey ScriptDataKey = FNiagaraScriptDataKey(OwningEmitterHandle, *Script);
-		FNiagaraScriptRuntimeCookedData* ScriptCookedRuntimeData = ScriptRuntimeCookedDataMap.Find(ScriptDataKey);
-		if (ScriptCookedRuntimeData == nullptr)
-		{
-			return;
-		}
-
-		Script->PostLoad();
-		ScriptCookedRuntimeData->CookedExecutionParameterStore.PostLoad(this);
-
-		if (ScriptCookedRuntimeData->ValidateWithScript(*Script) == false)
-		{
-			Script->GetVMExecutableData().Reset();
-			return;
-		}
-
-		Script->RapidIterationParameters.Bind(&ScriptCookedRuntimeData->CookedExecutionParameterStore, &ScriptCookedRuntimeData->CookedRapidIterationBindings);
-		ScriptCookedRuntimeData->CookedExecutionParameterStore.bInitialized = true;
-
-		TSharedRef<FNiagaraScriptRuntimeCompiledDataHandle> RuntimeCompiledDataHandle = MakeShared<FNiagaraScriptRuntimeCompiledDataHandle>(ScriptCookedRuntimeData->CookedScriptRuntimeCompiledData);
-		TSharedRef<FNiagaraScriptRuntimeTransientData> RuntimeTransientData = MakeShared<FNiagaraScriptRuntimeTransientData>(*Script, ScriptCookedRuntimeData->CookedScriptRuntimeCompiledData, ScriptCookedRuntimeData->CookedExecutionParameterStore);
-		ScriptRuntimeDataMap.Add(ScriptDataKey, MakeShared<FNiagaraScriptRuntimeData>(RuntimeCompiledDataHandle, RuntimeTransientData)); 
-	});
-}
-
 #if WITH_EDITORONLY_DATA
 
 void UNiagaraSystem::OnCompiledDataInterfaceChanged()
 {
 	// We need to make sure our execution ready parameter stores are invalidated so that the DI's will rebind functions
-	InvalidateScriptRuntimeData();
+	ForEachScript([&](UNiagaraScript* Script) { Script->InvalidateExecutionReadyParameterStores(); });
 	UpdatePostCompileDIInfo();
 	UpdateDITickFlags();
 }
 
 void UNiagaraSystem::OnCompiledUObjectChanged()
 {
-	InvalidateScriptRuntimeData();
+	ForEachScript([&](UNiagaraScript* Script) { Script->InvalidateExecutionReadyParameterStores(); });
 }
 
 #endif
@@ -2981,6 +2833,7 @@ FNiagaraEmitterHandle UNiagaraSystem::AddEmitterHandle(UNiagaraEmitter& InEmitte
 		NewEmitter->GetLatestEmitterData()->RemoveParent();
 	}
 	EmitterHandles.Add(EmitterHandle);
+	RefreshSystemParametersFromEmitter(EmitterHandle);
 	InvalidateCachedData();
 	return EmitterHandle;
 }
@@ -2988,6 +2841,7 @@ FNiagaraEmitterHandle UNiagaraSystem::AddEmitterHandle(UNiagaraEmitter& InEmitte
 void UNiagaraSystem::AddEmitterHandleDirect(FNiagaraEmitterHandle& EmitterHandle)
 {
 	EmitterHandles.Add(EmitterHandle);
+	RefreshSystemParametersFromEmitter(EmitterHandle);
 	InvalidateCachedData();
 }
 
@@ -3009,12 +2863,14 @@ FNiagaraEmitterHandle UNiagaraSystem::DuplicateEmitterHandle(const FNiagaraEmitt
 	NewHandle.SetIsEnabled(EmitterHandleToDuplicate.GetIsEnabled(), *this, false);
 	NewHandle.SetStatelessEmitter(DuplicateStatelessEmitter);
 	NewHandle.SetEmitterMode(*this, EmitterHandleToDuplicate.GetEmitterMode());
+	RefreshSystemParametersFromEmitter(NewHandle);
 	InvalidateCachedData();
 	return NewHandle;
 }
 
 void UNiagaraSystem::RemoveEmitterHandle(const FNiagaraEmitterHandle& EmitterHandleToDelete)
 {
+	RemoveSystemParametersForEmitter(EmitterHandleToDelete);
 	auto RemovePredicate = [&](const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetId() == EmitterHandleToDelete.GetId(); };
 	EmitterHandles.RemoveAll(RemovePredicate);
 	InvalidateCachedData();
@@ -3029,6 +2885,7 @@ void UNiagaraSystem::RemoveEmitterHandlesById(const TSet<FGuid>& HandlesToRemove
 		{
 			continue;
 		}
+		RemoveSystemParametersForEmitter(EmitterHandle);
 		It.RemoveCurrent();
 	}
 
@@ -3560,10 +3417,8 @@ bool UNiagaraSystem::QueryCompileComplete(bool bWait)
 
 	InitEmitterCompiledData();
 	InitSystemCompiledData();
-	InitScriptCompiledData();
 
-	InvalidateScriptRuntimeData();
-
+	ResolveParameterStoreBindings();
 	UpdatePostCompileDIInfo();
 	ComputeEmittersExecutionOrder();
 	ComputeRenderersDrawOrder();
@@ -4468,6 +4323,7 @@ void UNiagaraSystem::SetBakerGeneratedSettings(UNiagaraBakerSettings* Settings)
 }
 
 #endif
+
 
 #if NIAGARA_SYSTEM_CAPTURE
 const FNiagaraDataSetCompiledData& FNiagaraEmitterCompiledData::GetGPUCaptureDataSetCompiledData()const

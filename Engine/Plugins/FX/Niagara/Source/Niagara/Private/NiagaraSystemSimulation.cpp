@@ -645,8 +645,8 @@ bool FNiagaraSystemSimulation::Init(UNiagaraSystem* InSystem, UWorld* InWorld, b
 			//SCOPE_CYCLE_COUNTER(STAT_NiagaraSystemSim_Init_ExecContexts);
 			SpawnExecContext = MakeUnique<FNiagaraSystemScriptExecutionContext>(ENiagaraSystemSimulationScript::Spawn);
 			UpdateExecContext = MakeUnique<FNiagaraSystemScriptExecutionContext>(ENiagaraSystemSimulationScript::Update);
-			bCanExecute &= SpawnExecContext->Init(nullptr, SpawnScript, System->GetScriptRuntimeData(nullptr, *SpawnScript));
-			bCanExecute &= UpdateExecContext->Init(nullptr, UpdateScript, System->GetScriptRuntimeData(nullptr, *UpdateScript));
+			bCanExecute &= SpawnExecContext->Init(nullptr, SpawnScript, ENiagaraSimTarget::CPUSim);
+			bCanExecute &= UpdateExecContext->Init(nullptr, UpdateScript, ENiagaraSimTarget::CPUSim);
 		}
 
 		{

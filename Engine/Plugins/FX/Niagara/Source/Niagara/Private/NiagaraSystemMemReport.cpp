@@ -188,10 +188,10 @@ void FNiagaraSystemMemReport::GenerateReport(EReportType ReportType, UNiagaraSys
 {
 	Nodes.Empty();
 	DataInterfaceSizeBytes = 0;
-	GatherResourceMemory(ReportType, System, System, 0);
+	GatherResourceMemory(ReportType, System, 0);
 }
 
-uint64 FNiagaraSystemMemReport::GatherResourceMemory(EReportType ReportType, UNiagaraSystem* OwningSystem, UObject* Object, uint32 Depth)
+uint64 FNiagaraSystemMemReport::GatherResourceMemory(EReportType ReportType, UObject* Object, uint32 Depth)
 {
 	using namespace NiagaraMemReportInternal;
 
@@ -211,18 +211,12 @@ uint64 FNiagaraSystemMemReport::GatherResourceMemory(EReportType ReportType, UNi
 			Nodes[NodeIndex].ExclusiveSizeBytes -= Nodes.Last().ExclusiveSizeBytes;
 
 			ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim;
-			FGuid EmitterHandleId;
 			const FVersionedNiagaraEmitter VersionedNiagaraEmitter = NiagaraScript->GetOuterEmitter();
 			if (const FVersionedNiagaraEmitterData* EmitterData = VersionedNiagaraEmitter.GetEmitterData())
 			{
 				SimTarget = EmitterData->SimTarget;
-				const FNiagaraEmitterHandle* EmitterHandle = OwningSystem->GetEmitterHandles().FindByPredicate([&EmitterData]
-					(const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetEmitterData() == EmitterData; });
-				EmitterHandleId = EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid();
 			}
-
-			const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem->GetScriptRuntimeData(EmitterHandleId, NiagaraScript->GetUsage(), NiagaraScript->GetUsageId()).Get();
-			if (const FNiagaraScriptExecutionParameterStore* ExecParameterStore = ScriptRuntimeData != nullptr ? ScriptRuntimeData->GetExecutionReadyParameterStore() : nullptr)
+			if (const FNiagaraScriptExecutionParameterStore* ExecParameterStore = NiagaraScript->GetExecutionReadyParameterStore(SimTarget))
 			{
 				Nodes.Emplace(NAME_ScriptExecutionParamStore, Depth + 1, ExecParameterStore->GetResourceSize());
 				Nodes[NodeIndex].ExclusiveSizeBytes -= Nodes.Last().ExclusiveSizeBytes;
@@ -240,7 +234,7 @@ uint64 FNiagaraSystemMemReport::GatherResourceMemory(EReportType ReportType, UNi
 
 		for (UObject* SubObject : SubObjects)
 		{
-			Nodes[NodeIndex].InclusiveSizeBytes += GatherResourceMemory(ReportType, OwningSystem, SubObject, Depth + 1);
+			Nodes[NodeIndex].InclusiveSizeBytes += GatherResourceMemory(ReportType, SubObject, Depth + 1);
 		}
 	}
 

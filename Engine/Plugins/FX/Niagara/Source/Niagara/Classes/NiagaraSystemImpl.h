@@ -4,7 +4,6 @@
 
 #include "NiagaraDataInterfacePlatformSet.h"
 #include "NiagaraEmitter.h"
-#include "NiagaraEmitterImpl.h"
 #include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "NiagaraDataInterface.h"
@@ -29,45 +28,6 @@ void UNiagaraSystem::ForEachScript(TAction Func) const
 	}
 }
 
-template<typename TAction>
-void UNiagaraSystem::ForEachScriptWithOwningContext(TAction Func) const
-{
-	Func(this, nullptr, SystemSpawnScript);
-	Func(this, nullptr, SystemUpdateScript);
-
-	for (const FNiagaraEmitterHandle& Handle : EmitterHandles)
-	{
-		if (Handle.GetIsEnabled())
-		{
-			if (FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
-			{
-				EmitterData->ForEachScript([this, &Handle, &Func](UNiagaraScript* Script) { Func(this, &Handle, Script); });
-			}
-		}
-	}
-}
-
-template<typename TAction>
-void UNiagaraSystem::ForEachScriptWithRuntimeData(TAction Func) const
-{
-	auto RuntimeDataFunc = [&Func](const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
-	{
-		if (Script == nullptr)
-		{
-			return;
-		}
-
-		FGuid EmitterHandleId = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetId() : FGuid();
-		const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem->GetScriptRuntimeData(OwningEmitterHandle, *Script).Get();
-		if (ScriptRuntimeData != nullptr)
-		{ 
-			Func(Script, ScriptRuntimeData);
-		}
-	};
-
-	ForEachScriptWithOwningContext(RuntimeDataFunc);
-}
-
 /** Performs the passed action for all FNiagaraPlatformSets in this system. */
 template<typename TAction>
 void UNiagaraSystem::ForEachPlatformSet(TAction Func)
@@ -88,19 +48,15 @@ void UNiagaraSystem::ForEachPlatformSet(TAction Func)
 	}
 
 	//Handle all platform set DIs held in scripts for this system.
-	auto HandleScript = [this,Func](UNiagaraScript* NiagaraScript)
+	auto HandleScript = [Func](UNiagaraScript* NiagaraScript)
 	{
 		if (NiagaraScript)
 		{
-			const FNiagaraScriptRuntimeData* ScriptRuntimeData = GetScriptRuntimeData(nullptr, *NiagaraScript).Get();
-			if (ScriptRuntimeData != nullptr)
+			for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceInfo : NiagaraScript->GetResolvedDataInterfaces())
 			{
-				for (const FNiagaraScriptResolvedDataInterfaceInfo& DataInterfaceInfo : ScriptRuntimeData->GetResolvedDataInterfaces())
+				if (UNiagaraDataInterfacePlatformSet* PlatformSetDI = Cast<UNiagaraDataInterfacePlatformSet>(DataInterfaceInfo.ResolvedDataInterface))
 				{
-					if (UNiagaraDataInterfacePlatformSet* PlatformSetDI = Cast<UNiagaraDataInterfacePlatformSet>(DataInterfaceInfo.ResolvedDataInterface))
-					{
-						Func(PlatformSetDI->Platforms);
-					}
+					Func(PlatformSetDI->Platforms);
 				}
 			}
 		}
@@ -113,7 +69,7 @@ void UNiagaraSystem::ForEachPlatformSet(TAction Func)
 	{
 		if (FVersionedNiagaraEmitterData* Emitter = Handle.GetEmitterData())
 		{
-			Emitter->ForEachPlatformSet(*this, Handle.GetId(), Func);
+			Emitter->ForEachPlatformSet(Func);
 		}
 	}
 }

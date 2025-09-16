@@ -5,7 +5,6 @@
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraScript.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "UObject/UObjectIterator.h"
@@ -301,7 +300,7 @@ namespace FNiagaraComponentSettings
 		return bUseSystemDenyList ? !SystemDenyList.Contains(System->GetFName()) : true;
 	}
 
-	bool IsEmitterAllowedToRun(const FVersionedNiagaraEmitterData& EmitterData, const UNiagaraEmitter& NiagaraEmitter, const FGuid& EmitterHandleId)
+	bool IsEmitterAllowedToRun(const FVersionedNiagaraEmitterData& EmitterData, const UNiagaraEmitter& NiagaraEmitter)
 	{
 		if (bUseEmitterDenyList)
 		{
@@ -323,13 +322,11 @@ namespace FNiagaraComponentSettings
 					return false;
 				}
 
-				if (GpuDataInterfaceDenyList.Num() > 0 && NiagaraSystem != nullptr && EmitterData.GetGPUComputeScript() != nullptr)
+				if (GpuDataInterfaceDenyList.Num() > 0)
 				{
-					const UNiagaraScript* GPUComputeScript = EmitterData.GetGPUComputeScript();
-					TSharedPtr<const FNiagaraScriptRuntimeData> GPUComputeScriptRuntimeData = NiagaraSystem->GetScriptRuntimeData(EmitterHandleId, GPUComputeScript->GetUsage(), GPUComputeScript->GetUsageId());
-					if (GPUComputeScriptRuntimeData.IsValid())
+					if (const UNiagaraScript* GPUComputeScript = EmitterData.GetGPUComputeScript())
 					{
-						for (const FNiagaraScriptResolvedDataInterfaceInfo& DefaultDIInfo : GPUComputeScriptRuntimeData->GetResolvedDataInterfaces())
+						for (const FNiagaraScriptResolvedDataInterfaceInfo& DefaultDIInfo : GPUComputeScript->GetResolvedDataInterfaces())
 						{
 							if (GpuDataInterfaceDenyList.Contains(DefaultDIInfo.ResolvedVariable.GetType().GetFName()))
 							{

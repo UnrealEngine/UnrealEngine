@@ -16,7 +16,6 @@ NiagaraEmitterInstance.h: Niagara emitter simulation class
 
 struct FNiagaraDataInterfaceProxy;
 class FNiagaraSystemInstance;
-class FNiagaraScriptRuntimeData;
 
 /** All scripts that will use the system script execution context. */
 enum class ENiagaraSystemSimulationScript : uint8
@@ -130,10 +129,6 @@ struct FNiagaraScriptExecutionContextBase
 {
 	UNiagaraScript* Script;
 
-protected:
-	TSharedPtr<const FNiagaraScriptRuntimeData> ScriptRuntimeData;
-public:
-
 	VectorVM::Runtime::FVectorVMState* VectorVMState = nullptr;
 	
 	/** Table of external function delegate handles called from the VM. */
@@ -170,7 +165,7 @@ public:
 	FNiagaraScriptExecutionContextBase();
 	virtual ~FNiagaraScriptExecutionContextBase();
 
-	virtual bool Init(FNiagaraSystemInstance* Instance, UNiagaraScript* InScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData);
+	virtual bool Init(class FNiagaraSystemInstance* Instance, UNiagaraScript* InScript, ENiagaraSimTarget InTarget);
 	virtual void InitDITickLists(class FNiagaraSystemInstance* Instance);
 	virtual bool Tick(class FNiagaraSystemInstance* Instance, ENiagaraSimTarget SimTarget) = 0;
 	virtual bool Execute(class FNiagaraSystemInstance* Instance, float DeltaSeconds, uint32 NumInstances, const FScriptExecutionConstantBufferTable& ConstantBufferTable);
@@ -190,8 +185,6 @@ public:
 	//Unused. These are only useful in the new SystemScript context.
 	virtual void BindSystemInstances(TArray<FNiagaraSystemInstance*>& InSystemInstances) {}
 	virtual bool GeneratePerInstanceDIFunctionTable(FNiagaraSystemInstance* Inst, TArray<struct FNiagaraPerInstanceDIFuncInfo>& OutFunctions) {return true;}
-
-	const FNiagaraScriptRuntimeData* GetScriptRuntimeData() const { return ScriptRuntimeData.Get(); }
 
 private:
 	bool ExecuteInternal(uint32 NumInstances, const FScriptExecutionConstantBufferTable& ConstantBufferTable);
@@ -241,7 +234,7 @@ protected:
 public:
 	FNiagaraSystemScriptExecutionContext(ENiagaraSystemSimulationScript InScriptType) : SystemInstances(nullptr) { ScriptType = InScriptType; }
 	
-	virtual bool Init(FNiagaraSystemInstance* Instance, UNiagaraScript* InScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData) override;
+	virtual bool Init(FNiagaraSystemInstance* Instance, UNiagaraScript* InScript, ENiagaraSimTarget InTarget)override;
 	virtual bool Tick(FNiagaraSystemInstance* Instance, ENiagaraSimTarget SimTarget)override;
 	virtual bool Execute(FNiagaraSystemInstance* Instance, float DeltaSeconds, uint32 NumInstances, const FScriptExecutionConstantBufferTable& ConstantBufferTable)override;
 

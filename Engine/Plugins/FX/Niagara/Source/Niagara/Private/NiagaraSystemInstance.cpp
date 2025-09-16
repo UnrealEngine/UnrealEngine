@@ -1772,8 +1772,8 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 
 	//Initialize our DI Tick Stage handlers for the system spawn and update scripts.
 	//If needed, the system script execution will use these to perform per instance pre and post tick operations on our DIs.
-	SystemSpawnDIStageTickHandler.Init(ENiagaraScriptUsage::SystemSpawnScript, System->GetScriptRuntimeData(FGuid(), ENiagaraScriptUsage::SystemSpawnScript, FGuid()).Get(), this);
-	SystemUpdateDIStageTickHandler.Init(ENiagaraScriptUsage::SystemUpdateScript, System->GetScriptRuntimeData(FGuid(), ENiagaraScriptUsage::SystemUpdateScript, FGuid()).Get(), this);
+	SystemSpawnDIStageTickHandler.Init(SystemSimulation->GetSpawnExecutionContext()->Script, this);
+	SystemUpdateDIStageTickHandler.Init(SystemSimulation->GetUpdateExecutionContext()->Script, this);
 	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)
 	{
 		//-TODO:Stateless: Avoid Casting
@@ -1789,14 +1789,11 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 void FNiagaraSystemInstance::ResolveUserDataInterfaceBindings()
 {
 	const TArray<UNiagaraDataInterface*>& InstanceParameterDataInterfaces = InstanceParameters.GetDataInterfaces();
-	auto ResolveUserDIs = [&InstanceParameterDataInterfaces](FNiagaraParameterStore& TargetParameterStore, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
+	auto ResolveUserDIs = [&InstanceParameterDataInterfaces](FNiagaraParameterStore& TargetParameterStore, const UNiagaraScript* TargetScript)
 	{
-		if (ScriptRuntimeData == nullptr)
-		{
-			return;
-		}
+		TArrayView<const FNiagaraResolvedUserDataInterfaceBinding> ResolvedUserDataInterfaceBindings = TargetScript->GetResolvedUserDataInterfaceBindings();
 		const TArray<UNiagaraDataInterface*>& TargetDataInterfaces = TargetParameterStore.GetDataInterfaces();
-		for (const FNiagaraResolvedUserDataInterfaceBinding& ResolvedUserDIBinding : ScriptRuntimeData->GetResolvedUserDataInterfaceBindings())
+		for (const FNiagaraResolvedUserDataInterfaceBinding& ResolvedUserDIBinding : ResolvedUserDataInterfaceBindings)
 		{
 			if (ResolvedUserDIBinding.UserParameterStoreDataInterfaceIndex != INDEX_NONE &&
 				ResolvedUserDIBinding.UserParameterStoreDataInterfaceIndex < InstanceParameterDataInterfaces.Num() &&
@@ -1810,10 +1807,6 @@ void FNiagaraSystemInstance::ResolveUserDataInterfaceBindings()
 		}
 	};
 	
-	// NOTE: We do not resolve the system/emitter script user parameters here because they are handled differently.  There
-	// is only one execution parameter store for all system instances, and each system instance can have different user
-	// data interfaces, so the derived system script execution context handles these bindings by parameter name, rather than
-	// by using the index mapping.
 	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)
 	{
 		//-TODO:Stateless: Avoid Casting
@@ -1823,15 +1816,24 @@ void FNiagaraSystemInstance::ResolveUserDataInterfaceBindings()
 			continue;
 		}
 
-		ResolveUserDIs(Emitter->GetSpawnExecutionContext().Parameters, Emitter->GetSpawnExecutionContext().GetScriptRuntimeData());
-		ResolveUserDIs(Emitter->GetUpdateExecutionContext().Parameters, Emitter->GetUpdateExecutionContext().GetScriptRuntimeData());
-		if (Emitter->GetGPUContext() != nullptr)
+		if (Emitter->GetSpawnExecutionContext().Script != nullptr)
 		{
-			ResolveUserDIs(Emitter->GetGPUContext()->CombinedParamStore, Emitter->GetGPUContext()->GetScriptRuntimeData());
+			ResolveUserDIs(Emitter->GetSpawnExecutionContext().Parameters, Emitter->GetSpawnExecutionContext().Script);
+		}
+		if (Emitter->GetUpdateExecutionContext().Script != nullptr)
+		{
+			ResolveUserDIs(Emitter->GetUpdateExecutionContext().Parameters, Emitter->GetUpdateExecutionContext().Script);
+		}
+		if (Emitter->GetGPUContext() != nullptr && Emitter->GetGPUContext()->GPUScript != nullptr)
+		{
+			ResolveUserDIs(Emitter->GetGPUContext()->CombinedParamStore, Emitter->GetGPUContext()->GPUScript);
 		}
 		for (FNiagaraScriptExecutionContext& EventContext : Emitter->GetEventExecutionContexts())
 		{
-			ResolveUserDIs(EventContext.Parameters, EventContext.GetScriptRuntimeData());
+			if (EventContext.Script != nullptr)
+			{
+				ResolveUserDIs(EventContext.Parameters, EventContext.Script);
+			}
 		}
 	}
 }

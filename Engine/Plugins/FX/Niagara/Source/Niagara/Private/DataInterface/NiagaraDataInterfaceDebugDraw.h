@@ -9,6 +9,8 @@
 enum class ENiagaraSimTarget : uint8;
 struct FNiagaraDataInterfaceGeneratedFunction;
 struct FNiagaraFunctionSignature;
+struct FNiagaraScriptDataInterfaceCompileInfo;
+struct FVMExternalFunctionBindingInfo;
 
 UCLASS(EditInlineNew, Category = "Debug", CollapseCategories, meta = (DisplayName = "DebugDraw"), MinimalAPI)
 class UNiagaraDataInterfaceDebugDraw : public UNiagaraDataInterface
@@ -66,7 +68,7 @@ public:
 	NIAGARA_API void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance);
 
 	virtual bool NeedsGPUContextInit() const override { return true; }
-	NIAGARA_API virtual bool GPUContextInit(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData, const TArray<FVMExternalFunctionBindingInfo>& CalledFunctions, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const override;
+	NIAGARA_API virtual bool GPUContextInit(const FNiagaraScriptDataInterfaceCompileInfo& InInfo, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const override;
 
 	NIAGARA_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
 

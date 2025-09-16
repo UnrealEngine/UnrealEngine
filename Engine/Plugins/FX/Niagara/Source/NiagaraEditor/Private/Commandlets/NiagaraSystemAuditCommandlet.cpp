@@ -683,10 +683,10 @@ TArray<class UNiagaraDataInterface*> UNiagaraSystemAuditCommandlet::GetDataInter
 		}
 	}
 
-	NiagaraSystem->ForEachScriptWithRuntimeData(
-		[&DataInterfaces](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
+	NiagaraSystem->ForEachScript(
+		[&DataInterfaces](UNiagaraScript* NiagaraScript)
 		{
-			for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolveDataInterfaceInfo : ScriptRuntimeData->GetResolvedDataInterfaces())
+			for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolveDataInterfaceInfo : NiagaraScript->GetResolvedDataInterfaces())
 			{
 				if ( UNiagaraDataInterface* DataInterface = ResolveDataInterfaceInfo.ResolvedDataInterface )
 				{

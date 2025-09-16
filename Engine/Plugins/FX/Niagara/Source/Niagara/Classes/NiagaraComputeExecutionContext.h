@@ -13,7 +13,6 @@ class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraGPUSystemTick;
 struct FNiagaraComputeInstanceData;
 struct FNiagaraComputeExecutionContext;
-class FNiagaraScriptComputeRuntimeData;
 
 class FNiagaraRHIUniformBufferLayout : public FRHIUniformBufferLayout
 {
@@ -92,7 +91,7 @@ struct FNiagaraComputeExecutionContext : public INiagaraComputeDataBufferInterfa
 
 	void Reset(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface);
 
-	void InitParams(UNiagaraScript* InGPUComputeScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData);
+	void InitParams(UNiagaraScript* InGPUComputeScript, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData, ENiagaraSimTarget InSimTarget);
 	void DirtyDataInterfaces();
 	bool Tick(FNiagaraSystemInstance* ParentSystemInstance);
 
@@ -108,8 +107,6 @@ struct FNiagaraComputeExecutionContext : public INiagaraComputeDataBufferInterfa
 
 	int32 GetConstantBufferSize() const;
 	uint8* WriteConstantBufferInstanceData(uint8* InTargetBuffer, FNiagaraComputeInstanceData& InstanceData) const;
-
-	const FNiagaraScriptRuntimeData* GetScriptRuntimeData() const { return ScriptRuntimeData.Get(); }
 
 	struct 
 	{
@@ -156,10 +153,6 @@ public:
 	class FNiagaraDataSet *MainDataSet;
 	UNiagaraScript* GPUScript;
 	class FNiagaraShaderScript*  GPUScript_RT;
-
-private:
-	TSharedPtr<const FNiagaraScriptRuntimeData> ScriptRuntimeData;
-public:
 
 	// persistent layouts used to create the constant buffers for the compute sim shader
 	uint32 ExternalCBufferLayoutSize = 0;

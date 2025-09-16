@@ -3,7 +3,6 @@
 #include "NiagaraDataInterfaceEmitterBinding.h"
 #include "NiagaraConstants.h"
 #include "NiagaraEmitterInstance.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 
@@ -33,12 +32,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 			{
 				if (NiagaraScript != nullptr)
 				{
-					const FNiagaraScriptRuntimeData* ScriptRuntimeData = NiagaraSystem->GetScriptRuntimeData(nullptr, *NiagaraScript).Get();
-					if (ScriptRuntimeData == nullptr)
-					{
-						continue;
-					}
-					const FNiagaraScriptResolvedDataInterfaceInfo* MatchingResolvedDataInterface = ScriptRuntimeData->GetResolvedDataInterfaces().FindByPredicate(
+					const FNiagaraScriptResolvedDataInterfaceInfo* MatchingResolvedDataInterface = NiagaraScript->GetResolvedDataInterfaces().FindByPredicate(
 						[&DataInterface](const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface) { return ResolvedDataInterface.ResolvedDataInterface == DataInterface; });
 					if (MatchingResolvedDataInterface != nullptr)
 					{
@@ -134,14 +128,9 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 					bool bFoundDI = false;
 					bool bIsEmitterNamespace = false;
 					EmitterData->ForEachScript(
-						[OwnerSystem, &EmitterHandle, DataInterface, &bFoundDI, &bIsEmitterNamespace](const UNiagaraScript* Script)
+						[DataInterface, &bFoundDI, &bIsEmitterNamespace](const UNiagaraScript* Script)
 						{
-							const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(&EmitterHandle, *Script).Get();
-							if (ScriptRuntimeData == nullptr)
-							{
-								return;
-							}
-							for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
+							for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : Script->GetResolvedDataInterfaces())
 							{
 								if (ResolvedDI.ResolvedDataInterface == DataInterface)
 								{
@@ -163,12 +152,7 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 			TArray<UNiagaraScript*> SystemScripts = { OwnerSystem->GetSystemSpawnScript(), OwnerSystem->GetSystemUpdateScript() };
 			for (UNiagaraScript* SystemScript : SystemScripts)
 			{
-				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(nullptr, *SystemScript).Get();
-				if (ScriptRuntimeData == nullptr)
-				{
-					continue;
-				}
-				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
+				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : SystemScript->GetResolvedDataInterfaces())
 				{
 					if (ResolvedDI.ResolvedDataInterface == DataInterface)
 					{

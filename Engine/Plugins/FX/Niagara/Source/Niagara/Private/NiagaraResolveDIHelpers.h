@@ -5,8 +5,6 @@
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h"
 
-#include "NiagaraCommon.h"
-#include "NiagaraScriptRuntimeCompiledData.h"
 #include "NiagaraTypes.h"
 
 class UNiagaraDataInterface;
@@ -16,7 +14,7 @@ class UNiagaraSystem;
 
 namespace FNiagaraResolveDIHelpers
 {
-	void ResolveDIs(UNiagaraSystem* System, TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& OutScriptRuntimeCompiledDataMap, TArray<FText>& OutErrorMessages);
+	void ResolveDIs(UNiagaraSystem* System,	TArray<FText>& OutErrorMessages);
 }
 
 #endif

@@ -27,7 +27,6 @@ class UNiagaraSystem;
 class UNiagaraScript;
 class UNiagaraDataInterface;
 class UNiagaraEmitter;
-struct FNiagaraEmitterHandle;
 class FNiagaraSystemInstance;
 class UNiagaraParameterCollection;
 class UNiagaraParameterDefinitionsBase;
@@ -1224,50 +1223,6 @@ enum ENiagaraBindingSource : int
 	ExplicitSystem,
 	ExplicitUser,
 	MaxBindingSource
-};
-
-USTRUCT()
-struct FNiagaraScriptDataKey
-{
-	GENERATED_BODY();
-
-	FNiagaraScriptDataKey()
-		: ScriptUsage(ENiagaraScriptUsage::Function)
-	{
-	}
-
-	FNiagaraScriptDataKey(const FGuid& InEmitterHandleId, ENiagaraScriptUsage InScriptUsage, const FGuid& InScriptUsageId)
-		: EmitterHandleId(InEmitterHandleId)
-		, ScriptUsage(InScriptUsage)
-		, ScriptUsageId(InScriptUsageId)
-	{
-	}
-
-	NIAGARA_API FNiagaraScriptDataKey(const FNiagaraEmitterHandle* EmitterHandle, const UNiagaraScript& Script);
-
-	FORCEINLINE bool operator==(const FNiagaraScriptDataKey& Other) const
-	{
-		return EmitterHandleId == Other.EmitterHandleId && 
-			ScriptUsage == Other.ScriptUsage &&
-			ScriptUsageId == Other.ScriptUsageId;
-	}
-
-	friend uint32 GetTypeHash(const FNiagaraScriptDataKey& Ref)
-	{
-		uint32 Hash = GetTypeHash(Ref.EmitterHandleId);
-		Hash = HashCombine(Hash, GetTypeHash(Ref.ScriptUsage));
-		Hash = HashCombine(Hash, GetTypeHash(Ref.ScriptUsageId));
-		return Hash;
-	}
-
-	UPROPERTY()
-	FGuid EmitterHandleId;
-
-	UPROPERTY()
-	ENiagaraScriptUsage ScriptUsage;
-
-	UPROPERTY()
-	FGuid ScriptUsageId;
 };
 
 #if STATS

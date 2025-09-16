@@ -27,8 +27,6 @@ class FNiagaraSystemInstance;
 struct FNiagaraDataInterfaceHlslGenerationContext;
 class FNiagaraGPUInstanceCountManager;
 class FNiagaraGpuReadbackManager;
-class FNiagaraScriptRuntimeData;
-struct FNiagaraScriptResolvedDataInterfaceInfo;
 
 namespace ERHIFeatureLevel { enum Type : int; }
 
@@ -556,7 +554,7 @@ struct FNDIStageTickHandler
 	TArray<int32> PostStageTickList;
 	ENiagaraScriptUsage Usage;
 
-	void Init(ENiagaraScriptUsage ScriptUsage, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraSystemInstance* Instance);
+	void Init(UNiagaraScript* Script, FNiagaraSystemInstance* Instance);
 	void PreStageTick(FNiagaraSystemInstance* Instance, float DeltaSeconds);
 	void PostStageTick(FNiagaraSystemInstance* Instance, float DeltaSeconds);
 	void Empty()
@@ -606,10 +604,10 @@ public:
 #endif
 
 	/** Allows data interfaces to cache any static data that may be shared between instances */
-	virtual void CacheStaticBuffers(struct FNiagaraSystemStaticBuffers& StaticBuffers, bool bIsExternalDataInterface, bool bUsedByCPU, bool bUsedByGPU) {}
+	virtual void CacheStaticBuffers(struct FNiagaraSystemStaticBuffers& StaticBuffers, const FNiagaraVariable& ResolvedVariable, bool bUsedByCPU, bool bUsedByGPU) {}
 
 	virtual bool NeedsGPUContextInit() const { return false; }
-	virtual bool GPUContextInit(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData, const TArray<FVMExternalFunctionBindingInfo>& CalledFunctions, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const { return false; }
+	virtual bool GPUContextInit(const FNiagaraScriptDataInterfaceCompileInfo& InInfo, void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) const { return false; }
 
 	/** Initializes the per instance data for this interface. Returns false if there was some error and the simulation should be disabled. */
 	virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) { return true; }

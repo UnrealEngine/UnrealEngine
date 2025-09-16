@@ -15,7 +15,6 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraScript.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
@@ -388,11 +387,11 @@ namespace NiagaraDebugLocal
 		}
 	}
 
-	void FindScriptVariablesByWildcard(UNiagaraScript* NiagaraScript, const FNiagaraScriptRuntimeData* ScriptRuntimeData, const TArray<FNiagaraDebugHUDVariable>& DebugVariables, FCachedVariables* CachedVariables, EParameterStoreLocation StoreLocation, int32 EmitterIndex = INDEX_NONE, ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim)
+	void FindScriptVariablesByWildcard(UNiagaraScript* NiagaraScript, const TArray<FNiagaraDebugHUDVariable>& DebugVariables, FCachedVariables* CachedVariables, EParameterStoreLocation StoreLocation, int32 EmitterIndex = INDEX_NONE, ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim)
 	{
-		if (NiagaraScript && ScriptRuntimeData)
+		if (NiagaraScript)
 		{
-			FindParameterStoreVariablesByWildcard(ScriptRuntimeData->GetExecutionReadyParameterStore(), DebugVariables, CachedVariables, StoreLocation, EmitterIndex, SimTarget);
+			FindParameterStoreVariablesByWildcard(NiagaraScript->GetExecutionReadyParameterStore(SimTarget), DebugVariables, CachedVariables, StoreLocation, EmitterIndex, SimTarget);
 
 		#if WITH_EDITORONLY_DATA
 			FindVariablesByWildcard(
@@ -422,10 +421,8 @@ namespace NiagaraDebugLocal
 		);
 
 		FindParameterStoreVariablesByWildcard(&NiagaraSystem->GetExposedParameters(), DebugVariables, CachedVariables, EParameterStoreLocation::UserOverride);
-		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemSpawnScript(), NiagaraSystem->GetScriptRuntimeData(nullptr, *NiagaraSystem->GetSystemSpawnScript()).Get(),
-			DebugVariables, CachedVariables, EParameterStoreLocation::SystemSpawn);
-		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemUpdateScript(), NiagaraSystem->GetScriptRuntimeData(nullptr, *NiagaraSystem->GetSystemUpdateScript()).Get(),
-			DebugVariables, CachedVariables, EParameterStoreLocation::SystemUpdate);
+		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemSpawnScript(), DebugVariables, CachedVariables, EParameterStoreLocation::SystemSpawn);
+		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemUpdateScript(), DebugVariables, CachedVariables, EParameterStoreLocation::SystemUpdate);
 
 		int32 EmitterIndex = 0;
 		for (const FNiagaraEmitterHandle& EmitterHandle : NiagaraSystem->GetEmitterHandles())
@@ -433,10 +430,8 @@ namespace NiagaraDebugLocal
 			FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
 			if (EmitterData && EmitterHandle.GetIsEnabled())
 			{
-				FindScriptVariablesByWildcard(EmitterData->SpawnScriptProps.Script, NiagaraSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->SpawnScriptProps.Script).Get(),
-					DebugVariables, CachedVariables, EParameterStoreLocation::EmitterSpawn, EmitterIndex, EmitterData->SimTarget);
-				FindScriptVariablesByWildcard(EmitterData->UpdateScriptProps.Script, NiagaraSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->UpdateScriptProps.Script).Get(),
-					DebugVariables, CachedVariables, EParameterStoreLocation::EmitterUpdate, EmitterIndex, EmitterData->SimTarget);
+				FindScriptVariablesByWildcard(EmitterData->SpawnScriptProps.Script, DebugVariables, CachedVariables, EParameterStoreLocation::EmitterSpawn, EmitterIndex, EmitterData->SimTarget);
+				FindScriptVariablesByWildcard(EmitterData->UpdateScriptProps.Script, DebugVariables, CachedVariables, EParameterStoreLocation::EmitterUpdate, EmitterIndex, EmitterData->SimTarget);
 				FindParameterStoreVariablesByWildcard(&EmitterData->RendererBindings, DebugVariables, CachedVariables, EParameterStoreLocation::EmitterRenderBindings, EmitterIndex);
 			}
 			++EmitterIndex;

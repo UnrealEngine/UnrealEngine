@@ -299,7 +299,7 @@ FString NiagaraValidation::GetPlatformConflictsString(const FNiagaraPlatformSet&
 	return GetPlatformConflictsString(ConflictInfos, MaxPlatformsToShow);
 }
 
-TSharedPtr<FNiagaraEmitterHandleViewModel> NiagaraValidation::GetEmitterViewModel(const FNiagaraValidationContext& Context, const UNiagaraEmitter* NiagaraEmitter)
+TSharedPtr<FNiagaraEmitterHandleViewModel> NiagaraValidation::GetEmitterViewModel(const FNiagaraValidationContext& Context, UNiagaraEmitter* NiagaraEmitter)
 {
 	if (NiagaraEmitter == nullptr)
 	{
@@ -819,7 +819,7 @@ void UNiagaraValidationRule_BannedDataInterfaces::CheckValidity(const FNiagaraVa
 			static const FText EmitterDescFormat(LOCTEXT("BannedDataInteraceEmitterFormatDesc", "DataInterface '{0} - {1}' is banned on currently enabled platforms '{2}'"));
 
 			UObject* WarningObject = nullptr;
-			if (const UNiagaraEmitter* NiagaraEmitter = Cast<UNiagaraEmitter>(UsageContext.OwnerObject))
+			if (UNiagaraEmitter* NiagaraEmitter = Cast<UNiagaraEmitter>(const_cast<UObject*>(UsageContext.OwnerObject)))
 			{
 				const TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterViewModel = NiagaraValidation::GetEmitterViewModel(Context, NiagaraEmitter);
 				if (EmitterViewModel == nullptr)
@@ -1418,10 +1418,10 @@ void UNiagaraValidationRule_TickDependencyCheck::CheckValidity(const FNiagaraVal
 	}
 
 	TSet<UNiagaraDataInterface*> VisitedDIs;
-	NiagaraSystem->ForEachScriptWithRuntimeData(
-		[&](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
+	NiagaraSystem->ForEachScript(
+		[&](UNiagaraScript* NiagaraScript)
 		{
-			for ( const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
+			for ( const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : NiagaraScript->GetResolvedDataInterfaces() )
 			{
 				// Have we already encounted this DI?
 				UNiagaraDataInterface* RuntimeDI = ResolvedDI.ResolvedDataInterface;

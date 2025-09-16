@@ -2,7 +2,6 @@
 
 #include "NiagaraScriptExecutionContext.h"
 #include "NiagaraScript.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSettings.h"
 #include "NiagaraStats.h"
 #include "NiagaraDataInterface.h"
@@ -50,27 +49,25 @@ FNiagaraScriptExecutionContextBase::~FNiagaraScriptExecutionContextBase()
 	VectorVM::Runtime::FreeVectorVMState(VectorVMState);
 }
 
-bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* ParentSystemInstance, UNiagaraScript* InScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData)
+bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* Instance, UNiagaraScript* InScript, ENiagaraSimTarget InTarget)
 {
-	if (InScript == nullptr || InScriptRuntimeData.IsValid() == false)
+	Script = InScript;
+	if (!ensure(Script != nullptr))
 	{
 		return false;
 	}
 
-	Script = InScript;
-	ScriptRuntimeData = InScriptRuntimeData;
-
-	Parameters.InitFromOwningContext(Script, ScriptRuntimeData.Get(), true);
+	Parameters.InitFromOwningContext(Script, InTarget, true);
 
 	HasInterpolationParameters = Script && Script->GetComputedVMCompilationId().HasInterpolatedParameters();
 
 	VectorVMState = VectorVM::Runtime::AllocVectorVMState(Script->GetVMExecutableData().ExperimentalContextData);
 
 	//If the instance is null, aka a system script, we need to pre calculate whether we'll have pre/post ticks or not.
-	if(ParentSystemInstance == nullptr)
+	if(Instance == nullptr)
 	{
 		ENiagaraScriptUsage Usage = Script->GetUsage();
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDIInfo : ScriptRuntimeData->GetResolvedDataInterfaces())
+		for (auto& ResolvedDIInfo : Script->GetResolvedDataInterfaces())
 		{
 			if (ResolvedDIInfo.ResolvedDataInterface)
 			{
@@ -90,7 +87,7 @@ bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* ParentSyst
 void FNiagaraScriptExecutionContextBase::InitDITickLists(class FNiagaraSystemInstance* Instance)
 {
 	ENiagaraScriptUsage Usage = Script->GetUsage();
-	for (auto& ResolvedDIInfo : ScriptRuntimeData->GetResolvedDataInterfaces())
+	for (auto& ResolvedDIInfo : Script->GetResolvedDataInterfaces())
 	{
 		if (ResolvedDIInfo.ResolvedDataInterface)
 		{
@@ -105,7 +102,7 @@ void FNiagaraScriptExecutionContextBase::InitDITickLists(class FNiagaraSystemIns
 
 	if (Instance && (bHasDIsWithPreStageTick || bHasDIsWithPostStageTick))
 	{
-		DIStageTickHandler.Init(Usage, ScriptRuntimeData.Get(), Instance);
+		DIStageTickHandler.Init(Script, Instance);
 	}
 }
 
@@ -291,7 +288,7 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 	if (Parameters.GetInterfacesDirty())
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NiagaraScriptExecContextTick);
-		if (Script && Script->IsReadyToRun(ENiagaraSimTarget::CPUSim) && SimTarget == ENiagaraSimTarget::CPUSim && ScriptRuntimeData.IsValid())//TODO: Remove. Script can only be null for system instances that currently don't have their script exec context set up correctly.
+		if (Script && Script->IsReadyToRun(ENiagaraSimTarget::CPUSim) && SimTarget == ENiagaraSimTarget::CPUSim)//TODO: Remove. Script can only be null for system instances that currently don't have their script exec context set up correctly.
 		{
 			const FNiagaraVMExecutableData& ScriptExecutableData = Script->GetVMExecutableData();
 			const TArray<UNiagaraDataInterface*>& DataInterfaces = GetDataInterfaces();
@@ -300,12 +297,14 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 			// UE_LOG(LogNiagara, Log, TEXT("Updating data interfaces for script %s"), *Script->GetFullName());
 
 			// We must make sure that the data interfaces match up between the original script values and our overrides...
-			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
-			if (ScriptDataInterfaceInfos.Num() != DataInterfaces.Num())
+			if (ScriptExecutableData.DataInterfaceInfo.Num() != DataInterfaces.Num())
 			{
 				UE_LOG(LogNiagara, Warning, TEXT("Mismatch between Niagara Exectuion Context data interfaces and those in it's script!"));
 				return false;
 			}
+
+			const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = Script->GetExecutionReadyParameterStore(SimTarget);
+			check(ScriptParameterStore != nullptr);
 
 			//Fill the instance data table.
 			if (ParentSystemInstance)
@@ -315,7 +314,7 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 				{
 					UNiagaraDataInterface* Interface = DataInterfaces[i];
 
-					int32 UserPtrIdx = ScriptDataInterfaceInfos[i].UserPtrIdx;
+					int32 UserPtrIdx = ScriptExecutableData.DataInterfaceInfo[i].UserPtrIdx;
 					if (UserPtrIdx != INDEX_NONE)
 					{
 						if (void* InstData = ParentSystemInstance->FindDataInterfaceInstanceData(Interface))
@@ -345,12 +344,10 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 			TArray<int32> LocalFunctionTableIndices;
 			LocalFunctionTableIndices.Reserve(FunctionCount);
 
-			const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = ScriptRuntimeData->GetExecutionReadyParameterStore();
-			check(ScriptParameterStore != nullptr);
 			const auto& ScriptDataInterfaces = ScriptParameterStore->GetDataInterfaces();
-			TConstArrayView<FVMExternalFunction> ScriptCalledVMExternalFunctionBindings = ScriptRuntimeData->GetCalledVMExternalFunctionBindings();
 
 			bool bSuccessfullyMapped = true;
+
 			for (int32 FunctionIt = 0; FunctionIt < FunctionCount; ++FunctionIt)
 			{
 				const FVMExternalFunctionBindingInfo& BindingInfo = ScriptExecutableData.CalledVMExternalFunctions[FunctionIt];
@@ -364,18 +361,18 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 					continue;
 				}
 
-				for (int32 i = 0; i < ScriptDataInterfaceInfos.Num(); i++)
+				for (int32 i = 0; i < ScriptExecutableData.DataInterfaceInfo.Num(); i++)
 				{
-					const FNiagaraScriptResolvedDataInterfaceInfo& ScriptInfo = ScriptDataInterfaceInfos[i];
+					const FNiagaraScriptDataInterfaceCompileInfo& ScriptInfo = ScriptExecutableData.DataInterfaceInfo[i];
 					UNiagaraDataInterface* ExternalInterface = DataInterfaces[i];
-					if (ScriptInfo.CompileName == BindingInfo.OwnerName)
+					if (ScriptInfo.Name == BindingInfo.OwnerName)
 					{
 						// first check to see if we should just use the one from the script
-						if (ScriptCalledVMExternalFunctionBindings.IsValidIndex(FunctionIt)
+						if (ScriptExecutableData.CalledVMExternalFunctionBindings.IsValidIndex(FunctionIt)
 							&& ScriptDataInterfaces.IsValidIndex(i)
 							&& ExternalInterface == ScriptDataInterfaces[i])
 						{
-							const FVMExternalFunction& ScriptFuncBind = ScriptCalledVMExternalFunctionBindings[FunctionIt];
+							const FVMExternalFunction& ScriptFuncBind = ScriptExecutableData.CalledVMExternalFunctionBindings[FunctionIt];
 							if (ScriptFuncBind.IsBound())
 							{
 								FunctionTable[FunctionIt] = &ScriptFuncBind;
@@ -485,14 +482,14 @@ static void PerInsFn(FVectorVMExternalFunctionContext& ParentContext, FVectorVME
 	}
 }
 
-bool FNiagaraSystemScriptExecutionContext::Init(FNiagaraSystemInstance* ParentSystemInstance, UNiagaraScript* InScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData)
+bool FNiagaraSystemScriptExecutionContext::Init(FNiagaraSystemInstance* ParentSystemInstance, UNiagaraScript* InScript, ENiagaraSimTarget InTarget)
 {
 	check(ParentSystemInstance == nullptr);
 	//FORT - 314222 - There is a bug currently when system scripts execute in parallel.
 	//This is unlikely for these scripts but we're explicitly disallowing it for safety.
 	bAllowParallel = false;
 
-	return FNiagaraScriptExecutionContextBase::Init(ParentSystemInstance, InScript, InScriptRuntimeData);
+	return FNiagaraScriptExecutionContextBase::Init(ParentSystemInstance, InScript, InTarget);
 }
 
 bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* Instance, ENiagaraSimTarget SimTarget)
@@ -511,19 +508,9 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 			FunctionTable.Init(nullptr, FunctionCount);
 			ExtFunctionInfo.Init(FExternalFuncInfo(), FunctionCount);
 
-			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
-			const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = ScriptRuntimeData->GetExecutionReadyParameterStore();
+			const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = Script->GetExecutionReadyParameterStore(ENiagaraSimTarget::CPUSim);
 			check(ScriptParameterStore != nullptr);
 			const auto& ScriptDataInterfaces = ScriptParameterStore->GetDataInterfaces();
-			if (ScriptDataInterfaceInfos.Num() != ScriptDataInterfaces.Num())
-			{
-				UE_LOG(LogNiagara, Warning, TEXT("Error building data interface function table for system script! %s"), *Instance->GetSystem()->GetPathName());
-				FunctionTable.Empty();
-				return false;
-			}
-
-			TConstArrayView<FVMExternalFunction> ScriptCalledVMExternalFunctionBindings = ScriptRuntimeData->GetCalledVMExternalFunctionBindings();
-
 			int32 NumPerInstanceFunctions = 0;
 			for (int32 FunctionIndex = 0; FunctionIndex < FunctionCount; ++FunctionIndex)
 			{
@@ -541,13 +528,13 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 				UserPtrTable.SetNumZeroed(ScriptExecutableData.NumUserPtrs, EAllowShrinking::No);
 
 				//Next check DI functions.
-				for (int32 i = 0; i < ScriptDataInterfaceInfos.Num(); i++)
+				for (int32 i = 0; i < ScriptExecutableData.DataInterfaceInfo.Num(); i++)
 				{
-					const FNiagaraScriptResolvedDataInterfaceInfo& ScriptDIInfo = ScriptDataInterfaceInfos[i];
+					const FNiagaraScriptDataInterfaceCompileInfo& ScriptDIInfo = ScriptExecutableData.DataInterfaceInfo[i];
 					UNiagaraDataInterface* ScriptInterface = ScriptDataInterfaces[i];
-					UNiagaraDataInterface* ExternalInterface = DataInterfaces[i];
+					UNiagaraDataInterface* ExternalInterface = GetDataInterfaces()[i];
 
-					if (ScriptDIInfo.CompileName == BindingInfo.OwnerName)
+					if (ScriptDIInfo.Name == BindingInfo.OwnerName)
 					{
 						//Currently we must assume that any User DI is overridden but maybe we can be less conservative with this in future.
 						if (ScriptDIInfo.NeedsPerInstanceBinding())
@@ -563,11 +550,11 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 						else
 						{
 							// first check to see if we should just use the one from the script
-							if (ScriptCalledVMExternalFunctionBindings.IsValidIndex(FunctionIndex)
+							if (ScriptExecutableData.CalledVMExternalFunctionBindings.IsValidIndex(FunctionIndex)
 								&& ScriptInterface
 								&& ExternalInterface == ScriptDataInterfaces[i])
 							{
-								const FVMExternalFunction& ScriptFuncBind = ScriptCalledVMExternalFunctionBindings[FunctionIndex];
+								const FVMExternalFunction& ScriptFuncBind = ScriptExecutableData.CalledVMExternalFunctionBindings[FunctionIndex];
 								if (ScriptFuncBind.IsBound())
 								{
 									FuncInfo.Function = ScriptFuncBind;
@@ -654,34 +641,39 @@ bool FNiagaraSystemScriptExecutionContext::Execute(FNiagaraSystemInstance* Paren
 
 bool FNiagaraSystemScriptExecutionContext::GeneratePerInstanceDIFunctionTable(FNiagaraSystemInstance* Inst, TArray<FNiagaraPerInstanceDIFuncInfo>& OutFunctions)
 {
-	const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = ScriptRuntimeData->GetExecutionReadyParameterStore();
+	const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = Script->GetExecutionReadyParameterStore(ENiagaraSimTarget::CPUSim);
 	const FNiagaraVMExecutableData& ScriptExecutableData = Script->GetVMExecutableData();
-	TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
-	const TArray<UNiagaraDataInterface*>& ContextDataInterfaces = GetDataInterfaces();
-	if (ScriptDataInterfaceInfos.Num() != ContextDataInterfaces.Num())
-	{
-		return false;
-	}
 
 	for (int32 FunctionIndex = 0; FunctionIndex < ScriptExecutableData.CalledVMExternalFunctions.Num(); ++FunctionIndex)
 	{
 		const FVMExternalFunctionBindingInfo& BindingInfo = ScriptExecutableData.CalledVMExternalFunctions[FunctionIndex];
 
-		for (int32 i = 0; i < ScriptDataInterfaceInfos.Num(); i++)
+		for (int32 i = 0; i < ScriptExecutableData.DataInterfaceInfo.Num(); i++)
 		{
-			const FNiagaraScriptResolvedDataInterfaceInfo& ScriptDIInfo = ScriptDataInterfaceInfos[i];
-			UNiagaraDataInterface* ExternalInterface = ContextDataInterfaces[i];
+			const FNiagaraScriptDataInterfaceCompileInfo& ScriptDIInfo = ScriptExecutableData.DataInterfaceInfo[i];
+			const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDIInfo = Script->GetResolvedDataInterfaces()[i];
+			//UNiagaraDataInterface* ScriptInterface = ScriptDataInterfaces[i];
+			UNiagaraDataInterface* ExternalInterface = GetDataInterfaces()[i];
 
-			if (ScriptDIInfo.CompileName == BindingInfo.OwnerName && (ScriptDIInfo.NeedsPerInstanceBinding()))
+			if (ScriptDIInfo.Name == BindingInfo.OwnerName && (ScriptDIInfo.NeedsPerInstanceBinding() || ResolvedDIInfo.NeedsPerInstanceBinding()))
 			{
 				UNiagaraDataInterface* DIToBind = nullptr;
 				FNiagaraPerInstanceDIFuncInfo& NewFuncInfo = OutFunctions.AddDefaulted_GetRef();
 				void* InstData = nullptr;
 
-				if (const int32* UserDIIndex = Inst->GetInstanceParameters().FindParameterOffset(ScriptDIInfo.ResolvedVariable))
+				if (const int32* DIIndex = Inst->GetInstanceParameters().FindParameterOffset(FNiagaraVariable(ScriptDIInfo.Type, ScriptDIInfo.Name)))
 				{
 					//If this is a User DI we bind to the user DI and find instance data with it.
-					if (UNiagaraDataInterface* UserInterface = Inst->GetInstanceParameters().GetDataInterface(*UserDIIndex))
+					if (UNiagaraDataInterface* UserInterface = Inst->GetInstanceParameters().GetDataInterface(*DIIndex))
+					{
+						DIToBind = UserInterface;
+						InstData = Inst->FindDataInterfaceInstanceData(UserInterface);
+					}
+				}
+				else if (const int32* ResolvedDIIndex = Inst->GetInstanceParameters().FindParameterOffset(ResolvedDIInfo.ResolvedVariable))
+				{
+					//If this is a User DI we bind to the user DI and find instance data with it.
+					if (UNiagaraDataInterface* UserInterface = Inst->GetInstanceParameters().GetDataInterface(*ResolvedDIIndex))
 					{
 						DIToBind = UserInterface;
 						InstData = Inst->FindDataInterfaceInstanceData(UserInterface);

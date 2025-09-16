@@ -37,8 +37,8 @@ void ForEachVMFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInter
 
 	// Loop through all scripts
 	bool bContinueSearching = true;
-	NiagaraSystem->ForEachScriptWithRuntimeData(
-		[&](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
+	NiagaraSystem->ForEachScript(
+		[&](UNiagaraScript* Script)
 		{
 			if (bContinueSearching == false)
 			{
@@ -51,9 +51,10 @@ void ForEachVMFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInter
 				return;
 			}
 
+			TArrayView<const FNiagaraScriptResolvedDataInterfaceInfo> ResolvedDIs = Script->GetResolvedDataInterfaces();
 			for (const FVMExternalFunctionBindingInfo& FunctionBinding : ScriptExecutableData.CalledVMExternalFunctions)
 			{
-				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
+				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ResolvedDIs)
 				{
 					if (ResolvedDI.CompileName != FunctionBinding.OwnerName)
 					{
@@ -97,15 +98,15 @@ void ForEachGpuFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInte
 
 	// Loop through all scripts
 	bool bContinueSearching = true;
-	NiagaraSystem->ForEachScriptWithRuntimeData(
-		[&](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
+	NiagaraSystem->ForEachScript(
+		[&](UNiagaraScript* Script)
 		{
 			if (bContinueSearching == false)
 			{
 				return;
 			}
 
-			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ResolvedDIs = ScriptRuntimeData->GetResolvedDataInterfaces();
+			TArrayView<const FNiagaraScriptResolvedDataInterfaceInfo> ResolvedDIs = Script->GetResolvedDataInterfaces();
 			TConstArrayView<FNiagaraDataInterfaceGPUParamInfo> DataInterfaceParamInfos = Script->GetDataInterfaceGPUParamInfos();
 
 			const int NumDataInterfaces = FMath::Min(ResolvedDIs.Num(), DataInterfaceParamInfos.Num());	// Note: Should always be equal but lets be safe
@@ -302,32 +303,43 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(const UNiagaraSystem* 
 		return;
 	}
 
-	NiagaraSystem->ForEachScriptWithOwningContext([&Action](const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
+	FDataInterfaceUsageContext UsageContext;
+	UsageContext.OwnerObject = NiagaraSystem;
+
+	for (const UNiagaraScript* SystemScript : { NiagaraSystem->GetSystemSpawnScript(), NiagaraSystem->GetSystemUpdateScript() } )
 	{
-		if (Script == nullptr)
+		if (SystemScript == nullptr)
 		{
-			return;
+			continue;
 		}
 
-		FGuid EmitterHandleId;
-		FDataInterfaceUsageContext UsageContext;
-		if (OwningEmitterHandle != nullptr)
+		if (const FNiagaraScriptExecutionParameterStore* ParameterStore = const_cast<UNiagaraScript*>(SystemScript)->GetExecutionReadyParameterStore(ENiagaraSimTarget::CPUSim))
 		{
-			EmitterHandleId = OwningEmitterHandle->GetId();
-			UsageContext.OwnerObject = OwningEmitterHandle->GetInstance().Emitter;
+			ForEachDataInterface(UsageContext, *ParameterStore, Action);
 		}
-		else
-		{
-			EmitterHandleId = FGuid();
-			UsageContext.OwnerObject = OwningSystem;
-		}
+	}
 
-		const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem->GetScriptRuntimeData(OwningEmitterHandle, *Script).Get();
-		if (ScriptRuntimeData == nullptr)
+	for (const FNiagaraEmitterHandle& EmitterHandle : NiagaraSystem->GetEmitterHandles())
+	{
+		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
+		if (EmitterHandle.GetIsEnabled() == false || EmitterData == nullptr)
 		{
-			return;
+			continue;
 		}
+		const ENiagaraSimTarget SimTarget = EmitterData->SimTarget;
+		UsageContext.OwnerObject = EmitterHandle.GetInstance().Emitter;
 
-		ForEachDataInterface(UsageContext, *ScriptRuntimeData->GetExecutionReadyParameterStore(), Action);
-	});
+		EmitterData->ForEachScript(
+			[&](UNiagaraScript* NiagaraScript)
+			{
+				const FNiagaraParameterStore* ParameterStore = NiagaraScript->GetExecutionReadyParameterStore(SimTarget);
+				if (ParameterStore == nullptr)
+				{
+					return;
+				}
+
+				ForEachDataInterface(UsageContext, *ParameterStore, Action);
+			}
+		);
+	}
 }

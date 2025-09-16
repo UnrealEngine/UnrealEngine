@@ -13,34 +13,28 @@
 #include "ShaderCompilerCore.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraSystemInstance.h"
-#include "NiagaraScriptRuntimeData.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterface)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterface"
 
-void FNDIStageTickHandler::Init(ENiagaraScriptUsage ScriptUsage, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraSystemInstance* Instance)
+void FNDIStageTickHandler::Init(UNiagaraScript* Script, FNiagaraSystemInstance* Instance)
 {
-	check(ScriptRuntimeData);
+	check(Script);
 	check(Instance);
-	Usage = ScriptUsage;
+	Usage = Script->GetUsage();
 	PreStageTickList.Empty();
 	PostStageTickList.Empty();
-
-	// Resolved interfaces can point to duplicate instances so we need to make sure that we're only adding
-	// each data interface instance to the tick lists once.
-	TSet<UNiagaraDataInterface*> SeenDataInterfaces;
-	for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDIData : ScriptRuntimeData->GetResolvedDataInterfaces())
+	for (auto& ResolvedDIInfo : Script->GetResolvedDataInterfaces())
 	{
-		if (ResolvedDIData.ResolvedDataInterface && SeenDataInterfaces.Contains(ResolvedDIData.ResolvedDataInterface) == false)
+		if (ResolvedDIInfo.ResolvedDataInterface)
 		{
-			SeenDataInterfaces.Add(ResolvedDIData.ResolvedDataInterface);
-			bool bPreStage = ResolvedDIData.ResolvedDataInterface->HasPreStageTick(Usage);
-			bool bPostStage = ResolvedDIData.ResolvedDataInterface->HasPostStageTick(Usage);
+			bool bPreStage = ResolvedDIInfo.ResolvedDataInterface->HasPreStageTick(Usage);
+			bool bPostStage = ResolvedDIInfo.ResolvedDataInterface->HasPostStageTick(Usage);
 			if (bPreStage || bPostStage)
 			{
-				int32 InstDataIdx = Instance->FindDataInterfaceInstanceDataIndex(ResolvedDIData.ResolvedDataInterface);
+				int32 InstDataIdx = Instance->FindDataInterfaceInstanceDataIndex(ResolvedDIInfo.ResolvedDataInterface);
 				if (InstDataIdx != INDEX_NONE)
 				{
 					if (bPreStage)

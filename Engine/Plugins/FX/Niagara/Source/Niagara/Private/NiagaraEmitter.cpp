@@ -14,7 +14,6 @@
 #include "NiagaraRendererProperties.h"
 #include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraSettings.h"
 #include "NiagaraShader.h"
@@ -998,11 +997,8 @@ void UNiagaraEmitter::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 			{
 				for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
 				{
-					const UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
-					if (DefaultDataInterface != nullptr)
-					{
-						DataInterfaces.AddUnique(DefaultDataInterface);
-					}
+					UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
+					DataInterfaces.AddUnique(DefaultDataInterface);
 				}
 			}
 		};
@@ -1632,7 +1628,7 @@ UNiagaraScript* FVersionedNiagaraEmitterData::GetScript(ENiagaraScriptUsage Usag
 	return nullptr;
 }
 
-void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter, const FGuid& EmitterHandleId)
+void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter)
 {
 	bIsAllowedToExecute = true;
 	bRequiresViewUniformBuffer = false;
@@ -1803,7 +1799,7 @@ void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCo
 		}
 	}
 
-	bIsAllowedToExecute &= FNiagaraComponentSettings::IsEmitterAllowedToRun(*this, Emitter, EmitterHandleId);
+	bIsAllowedToExecute &= FNiagaraComponentSettings::IsEmitterAllowedToRun(*this, Emitter);
 }
 
 void FVersionedNiagaraEmitterData::UpdateDebugName(const UNiagaraEmitter& Emitter, const FNiagaraDataSetCompiledData* CompiledData)
@@ -1894,35 +1890,21 @@ void FVersionedNiagaraEmitterData::RebuildRendererBindings(const UNiagaraEmitter
 
 	if (bAnyRendererBindingsAdded)
 	{
-		TArray<TPair<UNiagaraScript*,const FNiagaraScriptRuntimeData*>> TargetScriptPairs;
-		const FNiagaraEmitterHandle* EmitterHandle = nullptr;
-		UNiagaraSystem* SystemOwner = Emitter.GetTypedOuter<UNiagaraSystem>();
-		if (SystemOwner != nullptr)
+		TArray<UNiagaraScript*> TargetScripts;
+		if (UNiagaraSystem* SystemOwner = Emitter.GetTypedOuter<UNiagaraSystem>())
 		{
-			TargetScriptPairs.Add(TPair<UNiagaraScript*,const FNiagaraScriptRuntimeData*>(
-				SystemOwner->GetSystemSpawnScript(), SystemOwner->GetScriptRuntimeData(nullptr, *SystemOwner->GetSystemSpawnScript()).Get()));
-			TargetScriptPairs.Add(TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>(
-				SystemOwner->GetSystemUpdateScript(), SystemOwner->GetScriptRuntimeData(nullptr, *SystemOwner->GetSystemUpdateScript()).Get()));
-			EmitterHandle = SystemOwner->GetEmitterHandles().FindByPredicate([this]
-				(const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetInstance().GetEmitterData() == this; });
+			TargetScripts.Add(SystemOwner->GetSystemSpawnScript());
+			TargetScripts.Add(SystemOwner->GetSystemUpdateScript());
 		}
-
-		if (EmitterHandle != nullptr)
-		{
-			TArray<UNiagaraScript*> EmitterScripts;
-			GetScripts(EmitterScripts, false, true);
-			for (UNiagaraScript* EmitterScript : EmitterScripts)
-			{
-				TargetScriptPairs.Add(TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>(EmitterScript, SystemOwner->GetScriptRuntimeData(EmitterHandle, *EmitterScript).Get()));
-			}
-		}
+		const int32 EmitterScriptIndex = TargetScripts.Num();
+		GetScripts(TargetScripts, false, true);
 
 		TArrayView<const FNiagaraVariableWithOffset> Vars = TempStore.ReadParameterVariables();
 		for (const FNiagaraVariableWithOffset& Var : Vars)
 		{
-			for (TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>& TargetScriptPair : TargetScriptPairs)
+			for (int iScript=0; iScript < TargetScripts.Num(); ++iScript)
 			{
-				UNiagaraScript* Script = TargetScriptPair.Key;
+				UNiagaraScript* Script = TargetScripts[iScript];
 				if (Script == nullptr)
 				{
 					continue;
@@ -1933,9 +1915,8 @@ void FVersionedNiagaraEmitterData::RebuildRendererBindings(const UNiagaraEmitter
 				// Note: Most parameters are pushed in as part of the DataSet -> Parameters process
 				if (Var.GetType().IsUObject() && !Var.GetType().IsDataInterface())
 				{
-					const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = TargetScriptPair.Value != nullptr
-						? TargetScriptPair.Value->GetExecutionReadyParameterStore() : nullptr;
-					if (ScriptParameterStore != nullptr)
+					const ENiagaraSimTarget ScriptSimTarget = iScript < EmitterScriptIndex ? ENiagaraSimTarget::CPUSim : SimTarget;
+					if (const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = Script->GetExecutionReadyParameterStore(ScriptSimTarget))
 					{
 						if (ScriptParameterStore->IndexOf(Var) != INDEX_NONE)
 						{
@@ -1968,9 +1949,8 @@ void FVersionedNiagaraEmitterData::RebuildRendererBindings(const UNiagaraEmitter
 
 		if (RendererBindings.GetUObjects().Num() > 0)
 		{
-			for (TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>& TargetScriptPair : TargetScriptPairs)
+			for (const UNiagaraScript* Script : TargetScripts)
 			{
-				const UNiagaraScript* Script = TargetScriptPair.Key;
 				for (const FNiagaraScriptUObjectCompileInfo& DefaultInfo : Script->GetCachedDefaultUObjects())
 				{
 					const FNiagaraVariableBase ReadVariable(DefaultInfo.Variable.GetType(), DefaultInfo.RegisteredParameterMapRead);
