@@ -1866,12 +1866,15 @@ void FVisualizeTetrahedronsDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 					{
 						const FTransform CollectionSpaceTransform = CollectionSpaceTransforms[TransformIndex];
 						const int32 GeoIndex = TransformToGeometryIndex[TransformIndex];
-						const int32 VertexStart = VertexStartArr[GeoIndex];
-						const int32 VertexCount = VertexCountArr[GeoIndex];
-
-						for (int32 VertexIdx = VertexStart; VertexIdx < VertexStart + VertexCount; ++VertexIdx)
+						if (VertexStartArr.IsValidIndex(GeoIndex))
 						{
-							VerticesInCollectionSpace[VertexIdx] = CollectionSpaceTransform.TransformPosition((FVector)Vertex[VertexIdx]);
+							const int32 VertexStart = VertexStartArr[GeoIndex];
+							const int32 VertexCount = VertexCountArr[GeoIndex];
+
+							for (int32 VertexIdx = VertexStart; VertexIdx < VertexStart + VertexCount; ++VertexIdx)
+							{
+								VerticesInCollectionSpace[VertexIdx] = CollectionSpaceTransform.TransformPosition((FVector)Vertex[VertexIdx]);
+							}
 						}
 					}
 
