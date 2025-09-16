@@ -8,13 +8,16 @@
 
 #define UE_API METAHUMANCAPTURESOURCE_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 class IFootageIngestAPI;
 class FBaseCommandArgs;
 
 namespace UE::MetaHuman
 {
 
-struct FIngesterParams
+struct UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
+	FIngesterParams
 {
 	UE_API FIngesterParams(
 		EMetaHumanCaptureSourceType InCaptureSourceType,
@@ -41,7 +44,8 @@ struct FIngesterParams
 	EMetaHumanCaptureDepthResolutionType DepthResolution;
 };
 
-class FIngester : public FCaptureEventSource
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
+	FIngester : public FCaptureEventSource
 {
 public:
 	using FRefreshCallback = TManagedDelegate<FMetaHumanCaptureVoidResult>;
@@ -91,5 +95,7 @@ private:
 };
 
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

@@ -42,6 +42,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureManagerWidget)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 namespace
 {
@@ -1711,5 +1712,7 @@ ECheckBoxState SCaptureManagerWidget::GetShowOtherDevelopersCheckState() const
 
 	return CheckBoxState;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

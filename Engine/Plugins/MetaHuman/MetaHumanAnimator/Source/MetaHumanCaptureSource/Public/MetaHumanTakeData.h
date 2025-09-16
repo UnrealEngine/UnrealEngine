@@ -11,8 +11,9 @@
 /**
  * Enum that describes how the operations of the capture source should be executed
  */
-UENUM()
-enum class ETakeIngestMode : uint8
+UENUM(meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
+enum class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
+	ETakeIngestMode : uint8
 {
 	Async,
 	Blocking,
@@ -21,10 +22,14 @@ enum class ETakeIngestMode : uint8
 using TakeId = int32;
 enum { INVALID_ID = -1 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
+// DEPRECATED: This functionality is now available in the CaptureManager/CaptureManagerDevices module.
 struct FMetaHumanTakeInfo
 {
 	GENERATED_BODY()
+
+	// Note: We can't use UE_DEPRECATED to deprecate this type unfortunately. If we try, we hit warnings in TTuple which
+	// we can't suppress, or else warnings in UHT generated files which we likewise can't suppress.
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Take Info")
 	FString Name;
@@ -74,8 +79,9 @@ struct FMetaHumanTakeInfo
 	TArray<FText> Issues;
 };
 
-USTRUCT(BlueprintType)
-struct FMetaHumanTakeView
+USTRUCT(BlueprintType, meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
+struct UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
+	FMetaHumanTakeView
 {
 	GENERATED_BODY()
 
@@ -104,16 +110,19 @@ struct FMetaHumanTakeView
 	FFrameRate DepthTimecodeRate;
 };
 
-USTRUCT(BlueprintType)
-struct FMetaHumanTake
+USTRUCT(BlueprintType, meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
+struct UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
+	FMetaHumanTake
 {
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Take")
 	int32 TakeId = INVALID_ID;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Take")
 	TArray<FMetaHumanTakeView> Views;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Take")
 	TObjectPtr<class UCameraCalibration> CameraCalibration;

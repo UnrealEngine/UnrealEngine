@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCaptureSourceFactory"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 UMetaHumanCaptureSourceFactoryNew::UMetaHumanCaptureSourceFactoryNew()
 {
 	bCreateNew = true;
@@ -43,5 +45,7 @@ UObject* UMetaHumanCaptureSourceSyncFactoryNew::FactoryCreateNew(UClass* InClass
 {
 	return NewObject<UMetaHumanCaptureSourceSync>(InParent, InClass, InName, InFlags);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

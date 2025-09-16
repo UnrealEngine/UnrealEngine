@@ -53,6 +53,7 @@ struct FCreateAssetsData
 	TArray<FFrameRange> CaptureExcludedFrames;
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FIngestAssetCreator
 {
 public:
@@ -108,3 +109,4 @@ private:
 	static UObject* GetOrCreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
 	static void PrepareSoundWave(const FMetaHumanTake& InMetaHumanTake, const UAssetImportTask* InAssetImportTask, USoundWave* OutSoundWave);
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

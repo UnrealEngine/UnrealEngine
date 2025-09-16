@@ -36,7 +36,8 @@ enum class EFootageTakeItemStatus
 	Ingest_Succeeded_with_Warnings,
 };
 
-class FFootageTakeItem : public FGCObject
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
+	FFootageTakeItem : public FGCObject
 {
 public:
 
@@ -80,6 +81,7 @@ enum class EFootageCaptureSourceStatus
 	Online
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct FFootageCaptureSource
 {
 	explicit FFootageCaptureSource(UE::MetaHuman::FIngesterParams InIngesterParams);
@@ -99,6 +101,7 @@ struct FFootageCaptureSource
 private:
 	TUniquePtr<UE::MetaHuman::FIngester> Ingester;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 struct FFootageFolderTreeItem
 {
@@ -110,17 +113,23 @@ struct FFootageFolderTreeItem
 DECLARE_DELEGATE_TwoParams(FOnCurrentCaptureSourceChanged, const TSharedPtr<FFootageCaptureSource>, ESelectInfo::Type InSelectInfo)
 DECLARE_DELEGATE_OneParam(FOnCaptureSourcesChanged, const TArray<TSharedPtr<FFootageCaptureSource>>)
 DECLARE_DELEGATE_OneParam(FOnCaptureSourceUpdated, const TSharedPtr<FFootageCaptureSource>)
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 DECLARE_DELEGATE_TwoParams(FOnCaptureSourceFinishedImportingTakes, const TArray<FMetaHumanTake>& InTakes, TSharedPtr<FFootageCaptureSource> InCaptureSource)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 DECLARE_DELEGATE_OneParam(FOnCaptureSourceRemoved, TSharedPtr<FFootageCaptureSource>)
 
-class UCaptureSourceSet : public UObject
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
+	UCaptureSourceSet : public UObject
 {
 
 public:
 	TArray<TObjectPtr<FFootageCaptureSource>> CaptureSources;
 };
 
-class SCaptureSourcesWidget : public SCompoundWidget
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
+	SCaptureSourcesWidget : public SCompoundWidget
 {
 public:
 
@@ -163,7 +172,11 @@ public:
 private:
 
 	void OnCurrentCaptureSourceChanged(TSharedPtr<FFootageCaptureSource> InCaptureSource, ESelectInfo::Type InSelectInfo);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void OnCaptureSourceFinishedImportingTakes(const TArray<FMetaHumanTake>& InTakes, TSharedPtr<FFootageCaptureSource> InCaptureSource);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	void OnCaptureSourcePropertyEvent(UObject* InObject, FPropertyChangedEvent& InEvent);
 
 	UFootageCaptureData* GetOrCreateCaptureData(const FString& InTargetIngestPath, const FString& InAssetName) const;
