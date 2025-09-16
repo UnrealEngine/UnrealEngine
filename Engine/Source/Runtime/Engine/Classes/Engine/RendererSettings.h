@@ -1244,6 +1244,18 @@ class URendererSettings : public UDeveloperSettings
 	TEnumAsByte<ESubstrateClosureConfig::Type> SubstrateClosurePerPixelOverride;
 
 	/**
+	"Substrate maximum number of bytes allocated per pixels for storing GBuffer information for this project with Adaptive GBuffer."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
+		ConsoleVariable = "r.Substrate.BytesPerPixel", 
+		DisplayName = "Substrate Bytes Per Pixel",
+		ToolTip = "Define the maximum number of bytes per pixel allocated. Materials requiring memory beyond this limit will be simplified until it fits the requirements. This only applies when Adaptive GBuffer is enabled. On platforms not supporting Adaptive GBuffer, the material will be simplified to a smaller fix limit.",
+		ClampMin = "20", ClampMax = "256", 
+		EditCondition = "SubstrateGBufferFormat == 1",
+		ConfigRestartRequired = true))
+	uint32 SubstrateProjectBytesPerPixel;
+
+	/**
 	"Enable Substrate opaque material rough refractions effect from top layers over layers below."
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
