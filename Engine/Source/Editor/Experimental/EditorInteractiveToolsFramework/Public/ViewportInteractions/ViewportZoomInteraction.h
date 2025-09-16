@@ -44,8 +44,8 @@ private:
 	UE_API void PerspectiveZoom(bool bInZoomIn) const;
 	UE_API void MouseWheelZoom(bool bInZoomIn) const;
 
-	UE_API void OnClickPress(const FInputDeviceRay& InPressPos);
-	UE_API void OnClickRelease(const FInputDeviceRay& InReleasePos);
+	UE_API void OnDragStart(const FInputDeviceRay& InDragStartPos);
+	UE_API void OnDragEnd(const FInputDeviceRay& InDragEndPos);
 	UE_API void OnClickDrag(const FInputDeviceRay& InDragPos);
 
 	int16 ZoomDirection = 0;

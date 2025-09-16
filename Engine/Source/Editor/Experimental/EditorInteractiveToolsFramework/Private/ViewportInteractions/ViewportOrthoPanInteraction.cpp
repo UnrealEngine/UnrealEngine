@@ -26,24 +26,24 @@ FInputRayHit UViewportOrthoPanInteraction::CanBeginClickDragSequence(const FInpu
 	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
 }
 
-void UViewportOrthoPanInteraction::OnClickPress(const FInputDeviceRay& PressPos)
+void UViewportOrthoPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO PAN 1"));
 
-	UViewportDragInteraction::OnClickPress(PressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
-		GetViewportInteractionsBehaviorSource()->SetMouseCursorOverride(EMouseCursor::Type::GrabHandClosed);
+		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Type::GrabHandClosed);
 		BehaviorSource->SetIsMouseLooking(true);
 	}
 }
 
-void UViewportOrthoPanInteraction::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UViewportOrthoPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO PAN 0"));
 
-	UViewportDragInteraction::OnClickRelease(ReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{

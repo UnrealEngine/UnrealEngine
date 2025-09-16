@@ -21,11 +21,11 @@ class UViewportPanInteraction : public UViewportDragInteraction
 public:
 	UE_API UViewportPanInteraction();
 
-	//~ Begin IClickDragBehaviorTarget
+	//~ Begin IViewportClickDragBehaviorTarget
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
-	//~ End IClickDragBehaviorTarget
+	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
+	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
+	//~ End IViewportClickDragBehaviorTarget
 
 	//~ Begin UViewportDragInteraction
 	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;

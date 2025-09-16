@@ -27,11 +27,11 @@ FInputRayHit UViewportViewAngleInteraction::CanBeginClickDragSequence(const FInp
 	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
 }
 
-void UViewportViewAngleInteraction::OnClickPress(const FInputDeviceRay& PressPos)
+void UViewportViewAngleInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("VIEW ANGLE 1"));
 
-	UViewportDragInteraction::OnClickPress(PressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -39,11 +39,11 @@ void UViewportViewAngleInteraction::OnClickPress(const FInputDeviceRay& PressPos
 	}
 }
 
-void UViewportViewAngleInteraction::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UViewportViewAngleInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("VIEW ANGLE 0"));
 
-	UViewportDragInteraction::OnClickRelease(ReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -79,7 +79,3 @@ FDeviceButtonState UViewportViewAngleInteraction::GetActiveMouseButtonState(cons
 	return Input.Mouse.Right;
 }
 
-void UViewportViewAngleInteraction::OnUpdateModifierState(int ModifierID, bool bIsOn)
-{
-	Super::OnUpdateModifierState(ModifierID, bIsOn);
-}

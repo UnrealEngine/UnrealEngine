@@ -28,11 +28,11 @@ FInputRayHit UViewportMoveYawInteraction::CanBeginClickDragSequence(const FInput
 	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
 }
 
-void UViewportMoveYawInteraction::OnClickPress(const FInputDeviceRay& PressPos)
+void UViewportMoveYawInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("MOVE YAW 1"));
 
-	UViewportDragInteraction::OnClickPress(PressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -40,11 +40,11 @@ void UViewportMoveYawInteraction::OnClickPress(const FInputDeviceRay& PressPos)
 	}
 }
 
-void UViewportMoveYawInteraction::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UViewportMoveYawInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("MOVE YAW 0"));
 
-	UViewportDragInteraction::OnClickRelease(ReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{

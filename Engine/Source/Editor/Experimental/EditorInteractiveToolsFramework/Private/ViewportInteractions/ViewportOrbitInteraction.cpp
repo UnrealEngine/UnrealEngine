@@ -36,7 +36,7 @@ FInputRayHit UViewportOrbitInteraction::CanBeginClickDragSequence(const FInputDe
 	return FInputRayHit();
 }
 
-void UViewportOrbitInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
+void UViewportOrbitInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 1"));
 
@@ -45,10 +45,10 @@ void UViewportOrbitInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
 		BehaviorSource->SetIsMouseLooking(true);
 	}
 
-	UViewportDragInteraction::OnClickPress(InPressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 }
 
-void UViewportOrbitInteraction::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void UViewportOrbitInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 0"));
 
@@ -57,7 +57,7 @@ void UViewportOrbitInteraction::OnClickRelease(const FInputDeviceRay& InReleaseP
 		BehaviorSource->SetIsMouseLooking(false);
 	}
 
-	UViewportDragInteraction::OnClickRelease(InReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 }
 
 void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)

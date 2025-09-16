@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportInteractions/ViewportDragInteraction.h"
-#include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -12,7 +11,7 @@ UViewportDragInteraction::UViewportDragInteraction()
 	MouseX = 0;
 	MouseY = 0;
 
-	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>();
+	ULocalViewportClickDragBehavior* ClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	ClickDragBehavior->Initialize();
 	ClickDragBehavior->SetTriggerMode(UViewportClickDragBehavior::ETriggerMode::Down);
 	ClickDragBehavior->SetModifierMode(UViewportClickDragBehavior::EModifierMode::Continuous);
@@ -23,19 +22,19 @@ UViewportDragInteraction::UViewportDragInteraction()
 		return CanBeginClickDragSequence(InPressPos);
 	};
 
-	ClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
+	ClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InPressPos)
 	{
-		OnClickPress(InPressPos);
+		OnDragStart(InPressPos);
 	};
 
-	ClickDragBehavior->OnClickReleaseFunc = [this](const FInputDeviceRay& InReleasePos)
+	ClickDragBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InReleasePos)
 	{
-		OnClickRelease(InReleasePos);
+		OnDragEnd(InReleasePos);
 	};
 
 	ClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
 	{
-		OnClickDrag(InDragPos);
+		OnDrag(InDragPos);
 	};
 
 	ClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
@@ -54,7 +53,7 @@ FInputRayHit UViewportDragInteraction::CanBeginClickDragSequence(const FInputDev
 	return FInputRayHit();
 }
 
-void UViewportDragInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
+void UViewportDragInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
 	if (!IsEnabled())
 	{
@@ -62,15 +61,15 @@ void UViewportDragInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
 		return;
 	}
 
-	MouseX = static_cast<int32>(InPressPos.ScreenPosition.X);
-	MouseY = static_cast<int32>(InPressPos.ScreenPosition.Y);
+	MouseX = static_cast<int32>(InDragStartPos.ScreenPosition.X);
+	MouseY = static_cast<int32>(InDragStartPos.ScreenPosition.Y);
 
 	bIsDragging = true;
 
 	GetViewportInteractionsBehaviorSource()->SetMouseCursorOverride(EMouseCursor::None);
 }
 
-void UViewportDragInteraction::OnClickDrag(const FInputDeviceRay& InDragPos)
+void UViewportDragInteraction::OnDrag(const FInputDeviceRay& InDragPos)
 {
 	if (!IsEnabled())
 	{
@@ -89,17 +88,17 @@ void UViewportDragInteraction::OnClickDrag(const FInputDeviceRay& InDragPos)
 	OnDragDelta(static_cast<float>(MouseDeltaX), static_cast<float>(MouseDeltaY));
 }
 
-void UViewportDragInteraction::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void UViewportDragInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	MouseX = static_cast<int32>(InReleasePos.ScreenPosition.X);
-	MouseY = static_cast<int32>(InReleasePos.ScreenPosition.Y);
+	MouseX = static_cast<int32>(InDragEndPos.ScreenPosition.X);
+	MouseY = static_cast<int32>(InDragEndPos.ScreenPosition.Y);
 
 	bIsDragging = false;
 }
 
 void UViewportDragInteraction::OnForceEndCapture()
 {
-	OnClickRelease(FInputDeviceRay());
+	OnDragEnd(FInputDeviceRay());
 }
 
 void UViewportDragInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)
@@ -108,11 +107,6 @@ void UViewportDragInteraction::Initialize(UViewportInteractionsBehaviorSource* c
 
 	if (ViewportClickDragBehavior.IsValid())
 	{
-		ViewportClickDragBehavior->SetUseCustomMouseButton([this](const FInputDeviceState& InInputDeviceState)
-		{
-			return GetActiveMouseButtonState(InInputDeviceState);
-		});
-
 		ViewportClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
 		{
 			return CanBeActivated(InInputDeviceState);

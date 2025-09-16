@@ -2,7 +2,6 @@
 
 #include "ViewportInteractions/ViewportPanInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "Behaviors/MultiButtonClickDragBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -18,7 +17,7 @@ UViewportPanInteraction::UViewportPanInteraction()
 	EnableButton(EKeys::MiddleMouseButton);
 
 	// LMB + RMB + Drag to Pan
-	UViewportClickDragBehavior* MultiButtonClickDragBehavior = NewObject<UViewportClickDragBehavior>();
+	ULocalViewportClickDragBehavior* MultiButtonClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	MultiButtonClickDragBehavior->Initialize();
 	MultiButtonClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
 	MultiButtonClickDragBehavior->EnableButton(EKeys::RightMouseButton);
@@ -37,20 +36,20 @@ UViewportPanInteraction::UViewportPanInteraction()
 		return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
 	};
 
-	MultiButtonClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
+	MultiButtonClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
 	{
-		OnClickPress(InPressPos);
+		OnDragStart(InDragStartPos);
 		bMultiButtonPanInteraction = true;
 	};
 
-	MultiButtonClickDragBehavior->OnClickReleaseFunc = [this](const FInputDeviceRay& InReleasePos)
+	MultiButtonClickDragBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
 	{
-		OnClickRelease(InReleasePos);
+		OnDragEnd(InDragEndPos);
 	};
 
 	MultiButtonClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
 	{
-		OnClickDrag(InDragPos);
+		OnDrag(InDragPos);
 	};
 
 	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_PRIORITY);
@@ -72,11 +71,11 @@ FInputRayHit UViewportPanInteraction::CanBeginClickDragSequence(const FInputDevi
 	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
 }
 
-void UViewportPanInteraction::OnClickPress(const FInputDeviceRay& PressPos)
+void UViewportPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("PAN 1"));
 
-	UViewportDragInteraction::OnClickPress(PressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -86,11 +85,11 @@ void UViewportPanInteraction::OnClickPress(const FInputDeviceRay& PressPos)
 	bMultiButtonPanInteraction = false;
 }
 
-void UViewportPanInteraction::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UViewportPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
 	UE::Editor::ViewportInteractions::LOG(TEXT("PAN 0"));
 
-	UViewportDragInteraction::OnClickRelease(ReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{

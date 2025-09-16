@@ -4,6 +4,7 @@
 
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "ViewportInteraction.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
 
 #include "ViewportDragInteraction.generated.h"
 
@@ -20,23 +21,22 @@ class UViewportClickDragBehavior;
 UCLASS(MinimalAPI, Transient, Abstract)
 class UViewportDragInteraction
 	: public UViewportInteraction
-	, public IClickDragBehaviorTarget
+	, public IViewportClickDragBehaviorTarget
 {
+private:
 	GENERATED_BODY()
 public:
 	UE_API UViewportDragInteraction();
 
-	//~ Begin IClickDragBehaviorTarget
+	//~ Begin IViewportClickDragBehaviorTarget
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	UE_API virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
-	UE_API virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
-	UE_API virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
-	virtual void OnTerminateDragSequence() override {};
-	//~ End IClickDragBehaviorTarget
-
-	//~ Begin IModifierToggleBehaviorTarget
+	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
+	UE_API virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
+	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
+	UE_API virtual void OnTerminateDragSequence() override {}
+	UE_API virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override {}
 	UE_API virtual void OnForceEndCapture() override;
-	//~ End IModifierToggleBehaviorTarget
+	//~ End IViewportClickDragBehaviorTarget
 
 	//~ Begin FViewportInputToolBase
 	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;

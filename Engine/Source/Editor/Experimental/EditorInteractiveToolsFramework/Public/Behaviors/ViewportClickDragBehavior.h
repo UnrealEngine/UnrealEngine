@@ -5,14 +5,67 @@
 #include "MultiButtonClickDragBehavior.h"
 #include "ViewportClickDragBehavior.generated.h"
 
+class IViewportClickDragBehaviorTarget
+{
+public:
+	virtual ~IViewportClickDragBehaviorTarget()
+	{
+	}
+
+	/**
+	 * Test if target can begin click-drag interaction at this point
+	 * @param PressPos device position/ray at click point
+	 * @return hit information at this point
+	 */
+	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) = 0;
+
+	/**
+	 * Notify Target that drag has started
+	 * @param InDragStartPos device position/ray at drag start point
+	 */
+	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) = 0;
+
+	/**
+	 * Notify Target that input position has changed
+	 * @param DragPos device position/ray at click point
+	 */
+	virtual void OnDrag(const FInputDeviceRay& DragPos) = 0;
+
+	/**
+	 * Notify Target that drag has ended
+	 * @param InDragEndPos device position/ray at drag end point
+	 */
+	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) = 0;
+
+	/**
+	 * Notify Target button state has changed
+	 * @param InInputDeviceState current device position/ray
+	 */
+	virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) = 0;
+
+	/**
+	 * Notify Target that click-drag sequence has been explicitly terminated (eg by escape key)
+	 */
+	virtual void OnTerminateDragSequence() = 0;
+
+	/**
+	 * Notify Target that capture is ending
+	 */
+	virtual void OnForceEndCapture()
+	{
+	}
+};
+
 /**
- * 
+ * A behavior dedicated to Viewport Drag Interactions, directly supporting threshold-based capture.
+ * It can be used when capture stealing e.g. a single click behavior. The
+ * IViewportClickDragBehaviorTarget of this behavior will receive OnDragStart and OnDragEnd when drag
+ * starts/ends, and not on actual button press/release
  */
 UCLASS(MinimalAPI)
-class UViewportClickDragBehavior : public UMultiButtonClickDragBehavior
+class UViewportClickDragBehavior : public UInputBehavior
 {
 	GENERATED_BODY()
-
 public:
 
 	enum class ETriggerMode
@@ -31,6 +84,8 @@ public:
 		Continuous
 	};
 
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(IViewportClickDragBehaviorTarget* InTarget);
+
 	/**
 	 * Set the priority this Drag Behavior will return from GetPriority once the current interaction is confirmed to be a drag.
 	 * Should be higher than its DefaultPriority, and higher than the priority of any other behavior it wants to steal capture from
@@ -40,7 +95,21 @@ public:
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCapturePriority GetPriority() override;
 
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& InputState) override;
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginCapture(
+		const FInputDeviceState& InputState, EInputCaptureSide eSide
+	) override;
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateCapture(
+		const FInputDeviceState& InputState, const FInputCaptureData& CaptureData
+	) override;
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void ForceEndCapture(const FInputCaptureData& CaptureData) override;
+
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void EnableButton(const FKey& InButton);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void DisableButton(const FKey& InButton);
+
+	/** @return current 3D world ray and optional 2D position for Target Device */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputDeviceRay GetDeviceRay(const FInputDeviceState& input);
+
+	TFunction<bool(const FInputDeviceState&)> ModifierCheckFunc = nullptr;
 
 	void SetRequireAllButtons(bool bInRequireAllButtons) { bRequireAllButtons = bInRequireAllButtons; }
 	void SetTriggerMode(ETriggerMode InTriggerMode) { TriggerMode = InTriggerMode; }
@@ -53,6 +122,28 @@ protected:
 	
 	/** @return true if any target button has been pressed. */
     bool AreAnyButtonsPressed(const FInputDeviceState& InInput);
+
+	/** @return true if any target button has been released. */
+	bool AreAnyButtonsReleased(const FInputDeviceState& InInput);
+
+	/** @return true if any captured button changed its bPressed/bReleased state. */
+	bool DidAnyButtonChangeState(const FInputDeviceState& InInput) const;
+
+	bool IsModifiersStateValid(const FInputDeviceState& InInputState) const;
+
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnDragStartInternal(const FInputDeviceState& InputState);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnClickDragInternal(
+		const FInputDeviceState& InputState, const FInputCaptureData& Data
+	);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnDragEndInternal(
+		const FInputDeviceState& InputState, const FInputCaptureData& Data
+	);
+
+	virtual void OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState);
+
+	bool IsLeftButtonActive() const;
+	bool IsMiddleButtonActive() const;
+	bool IsRightButtonActive() const;
 
 	/** Distance after which a drag is considered such */
 	float ClickDistanceThreshold = 1.0f;
@@ -77,4 +168,93 @@ protected:
 	 * Should be higher than its DefaultPriority, and higher than the priority of any other behavior it wants to steal capture from
 	 */
 	FInputCapturePriority DragConfirmedPriority;
+
+	IViewportClickDragBehaviorTarget* Target = nullptr;
+
+	TSet<FKey> ActiveMouseButtons;
+
+	/** True when capturing and dragging */
+	bool bDragging = false;
+};
+
+/**
+ * An implementation of UViewportClickDragBehavior that also implements IViewportClickDragBehaviorTarget directly, using
+ * a set of local lambda functions.
+ */
+UCLASS(MinimalAPI)
+class ULocalViewportClickDragBehavior
+	: public UViewportClickDragBehavior
+	, public IViewportClickDragBehaviorTarget
+{
+	GENERATED_BODY()
+protected:
+	using UViewportClickDragBehavior::Initialize;
+
+public:
+	/** Call this to initialize the class */
+	virtual void Initialize()
+	{
+		Initialize(this);
+	}
+
+	/** lambda implementation of CanBeginClickDragSequence */
+	TUniqueFunction<FInputRayHit(const FInputDeviceRay& PressPos)> CanBeginClickDragFunc = [](const FInputDeviceRay&)
+	{
+		return FInputRayHit();
+	};
+
+	/** lambda implementation of OnDragStart */
+	TUniqueFunction<void(const FInputDeviceRay& PressPos)> OnDragStartFunc = [](const FInputDeviceRay&)
+	{
+	};
+
+	/** lambda implementation of OnClickDrag */
+	TUniqueFunction<void(const FInputDeviceRay& PressPos)> OnClickDragFunc = [](const FInputDeviceRay&)
+	{
+	};
+
+	/** lambda implementation of OnDragEnd */
+	TUniqueFunction<void(const FInputDeviceRay& ReleasePos)> OnDragEndFunc = [](const FInputDeviceRay&)
+	{
+	};
+
+	/** lambda implementation of OnTerminateDragSequence */
+	TUniqueFunction<void()> OnTerminateFunc = []()
+	{
+	};
+
+	/** lambda implementation of OnStateUpdated */
+	TUniqueFunction<void(const FInputDeviceState& Input)> OnStateUpdatedFunc = [](const FInputDeviceState&)
+	{
+	};
+
+	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override
+	{
+		return CanBeginClickDragFunc(PressPos);
+	}
+
+	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override
+	{
+		OnDragStartFunc(InDragStartPos);
+	}
+
+	virtual void OnDrag(const FInputDeviceRay& DragPos) override
+	{
+		OnClickDragFunc(DragPos);
+	}
+
+	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override
+	{
+		OnDragEndFunc(InDragEndPos);
+	}
+
+	virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override
+	{
+		OnStateUpdatedFunc(InInputDeviceState);
+	}
+
+	virtual void OnTerminateDragSequence() override
+	{
+		OnTerminateFunc();
+	}
 };
