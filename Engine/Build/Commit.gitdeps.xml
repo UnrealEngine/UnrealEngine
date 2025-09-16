@@ -102143,6 +102143,7 @@
     <File Name="Engine/Plugins/AudioGameplay/Content/FilteredGameplayTagContainerTestTags.uasset" Hash="1134025939d0e4d26303e0e29fd293fa6fd3789e" />
     <File Name="Engine/Plugins/AudioGameplay/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
     <File Name="Engine/Plugins/AudioGameplayVolume/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/EventLog/cache_marked_for_delete.svg" Hash="ac0e36db43b11464c0a20a293c941ab678a7c0c8" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/browse.svg" Hash="7a65e8152954f11e3db5312962841ad56af2ba81" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/edit.svg" Hash="f7a0f1cde20baa7b69968c82448fe3b7b919c427" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/filter.svg" Hash="9283c2c31e1c7966ce7db9ce4624cbd810ca2b12" />

@@ -42,6 +42,10 @@ namespace UE::Audio::Insights
 		// If the timestamp does not exist within the current cache, the returned result will be unset
 		UE_API TOptional<uint32> TryGetNumChunksFromStartForTimestamp(const double Timestamp) const;
 
+		// Returns a chunk by index relative to the start of the cache
+		// e.g. NumChunksFromStart = 0u will return the chunk with the earliest messages in the cache
+		UE_API const FAudioCachedMessageChunk* const GetChunk(const uint32 NumChunksFromStart) const;
+
 		// Find the closest message to a timestamp in the cache for a specific message type
 		// Will look backwards from the chosen timestamp until a message is found
 		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.

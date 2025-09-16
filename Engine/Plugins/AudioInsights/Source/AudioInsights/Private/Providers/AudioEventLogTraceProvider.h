@@ -31,6 +31,7 @@ namespace UE::Audio::Insights
 
 #if WITH_EDITOR
 		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
+		double GetAboutToBeDeletedFromCacheTimeThreshold() const;
 #endif // WITH_EDITOR
 
 		FAudioEventLogMessages TraceMessages;

@@ -170,8 +170,16 @@ namespace UE::Audio::Insights
 			return false;
 		}
 
+		const double AboutToBeDeletedTimestamp = GetAboutToBeDeletedFromCacheTimeThreshold();
+
 		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-		const uint32 HalfNumChunks = CacheManager.GetNumChunks() > 1 ? CacheManager.GetNumChunks() / 2 : 1;
+
+		const uint32 HalfNumChunks = CacheManager.GetNumChunks() / 2;
+		ensure(HalfNumChunks > 0u);
+		if (HalfNumChunks == 0u)
+		{
+			return false;
+		}
 
 		bool bAnyEntriesRemoved = false;
 		for (auto& [DeviceID, MessageIDToDashboardEntryMap] : DeviceDataMap)
@@ -184,6 +192,11 @@ namespace UE::Audio::Insights
 				if (DashboardEntry->Timestamp < CacheStartTimestamp)
 				{
 					MessagesToRemove.Add(MessageID);
+				}
+				else if (DashboardEntry->Timestamp <= AboutToBeDeletedTimestamp)
+				{
+					DashboardEntry->CachedState = EAudioEventCacheState::NextToBeDeleted;
+					DashboardEntry->bCacheStatusIsDirty = true; // Mark as dirty so UI will update deleted rows and cache status icon at the same time
 				}
 				else
 				{
@@ -200,7 +213,6 @@ namespace UE::Audio::Insights
 		}
 
 		bCacheChunksUpdated = false;
-
 		return bAnyEntriesRemoved;
 #else
 		return false;
@@ -261,6 +273,34 @@ namespace UE::Audio::Insights
 	{
 		CacheStartTimestamp = NewCacheStartTimestamp;
 		bCacheChunksUpdated = true;
+	}
+
+	double FAudioEventLogTraceProvider::GetAboutToBeDeletedFromCacheTimeThreshold() const
+	{
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		constexpr int32 NumChunksDeletedAtOnce = 1;
+
+		const int32 NumUsedChunks = CacheManager.GetNumUsedChunks();
+		const int32 MaxNumChunks = CacheManager.GetNumChunks();
+
+		ensure(MaxNumChunks > NumChunksDeletedAtOnce);
+		if (MaxNumChunks <= NumChunksDeletedAtOnce)
+		{
+			return TNumericLimits<double>::Lowest();
+		}
+
+		// We don't mark anything as leaving the cache if the cache isn't close to overwriting chunks yet
+		if (NumUsedChunks < (MaxNumChunks - NumChunksDeletedAtOnce))
+		{
+			return TNumericLimits<double>::Lowest();
+		}
+
+		const int32 BeingDeletedChunkIndex = NumUsedChunks - MaxNumChunks + NumChunksDeletedAtOnce - 1;
+
+		const FAudioCachedMessageChunk* const NextToBeDeletedChunk = BeingDeletedChunkIndex >= 0 ? CacheManager.GetChunk(BeingDeletedChunkIndex) : nullptr;
+
+		return NextToBeDeletedChunk ? NextToBeDeletedChunk->GetChunkTimeRangeEnd() : TNumericLimits<double>::Lowest();
 	}
 #endif // WITH_EDITOR
 
