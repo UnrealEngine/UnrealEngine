@@ -12,15 +12,6 @@
 #include "ChooserTypes.h"
 #include "AnimNode_ChooserPlayer.generated.h"
 
-UENUM()
-enum class EChooserEvaluationFrequency
-{
-	OnInitialUpdate,
-	OnBecomeRelevant,
-	OnLoop,
-	OnUpdate
-};
-
 USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNode_ChooserPlayer : public FAnimNode_BlendStack_Standalone
 #if CPP

@@ -7,6 +7,17 @@
 #include "Animation/BlendProfile.h"
 #include "ChooserTypes.generated.h"
 
+
+UENUM()
+enum class EChooserEvaluationFrequency
+{
+	OnInitialUpdate,
+	OnBecomeRelevant,
+	OnLoop,
+	OnUpdate
+};
+
+
 USTRUCT(BlueprintType)
 struct FAnimCurveOverride
 {

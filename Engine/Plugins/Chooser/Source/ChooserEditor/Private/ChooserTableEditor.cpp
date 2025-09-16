@@ -1296,6 +1296,7 @@ void FChooserTableEditor::RefreshRowSelectionDetails()
 	{
 		// Make sure details window is pointing to our object
 		DetailsView->SetObjects( DetailsObjects );
+		DetailsView->ForceRefresh();
 	}
 }
 

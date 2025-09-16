@@ -8,10 +8,16 @@
 #include "ChooserInitializer.generated.h"
 
 USTRUCT()
-struct FChooserInitializer
+struct CHOOSEREDITOR_API FChooserInitializer
 {
 	GENERATED_BODY()
 	virtual ~FChooserInitializer() {}
+
+	virtual UClass* OverrideClass(UClass* Class) const
+	{
+		return Class;
+	}
+	
 	virtual void InitializeSignature(UChooserSignature* ChooserSignature) const
 	{
 		// fallback codepath in case there are any old Initializers out there that haven't updated to InitalizeSignature

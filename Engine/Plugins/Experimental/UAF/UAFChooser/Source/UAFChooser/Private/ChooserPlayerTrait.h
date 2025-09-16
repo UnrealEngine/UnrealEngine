@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "TraitCore/Trait.h"
+#include "TraitCore/TraitSharedData.h"
+#include "TraitInterfaces/IAttributeProvider.h"
+#include "TraitInterfaces/IEvaluate.h"
+#include "TraitInterfaces/ITimelinePlayer.h"
+#include "TraitInterfaces/IUpdate.h"
+
+#include "Chooser.h"
+#include "TraitInterfaces/IBlendStack.h"
+#include "ChooserPlayerTraitData.h"
+
+namespace UE::UAF
+{
+/**
+ * this trait will Evaluate a Chooser, and play an animation graph constructed from whatever asset the chooser returns 
+ */
+struct FChooserPlayerTrait : FAdditiveTrait, IUpdate
+{
+	DECLARE_ANIM_TRAIT(FChooserPlayerTrait, FAdditiveTrait)
+
+	using FSharedData = FChooserPlayerData;
+
+	struct FInstanceData : FTrait::FInstanceData
+	{
+		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
+		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
+
+		TObjectPtr<UObject> CurrentSelection = nullptr;
+	};
+
+	// IUpdate impl
+	virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
+	virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
+
+};
+	
+} // namespace UE::UAF
