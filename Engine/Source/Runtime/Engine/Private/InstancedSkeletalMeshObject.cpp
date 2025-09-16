@@ -25,7 +25,7 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 	}
 
 	BoneTransformAllocationMode = EBoneTransformAllocationMode::Scene;
-	BoneTransformStorageMode    = ::GetBoneTransformStorageMode();
+	BoneTransformStorageMode    = Type == EType::GPUSkin ? ::GetBoneTransformStorageMode() : EBoneTransformStorageMode::Direct;
 
 	InitResources(InMeshDesc);
 
