@@ -251,7 +251,7 @@ TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::Consume
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore, FOnDemandHttpThread& InHttpClient)
+FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore, FOnDemandHttpThread* InHttpClient)
 	: IoStore(InIoStore)
 	, HttpClient(InHttpClient)
 	, InstallerPipe(TEXT("IoStoreOnDemandInstallerPipe"))
@@ -397,10 +397,12 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 					}
 					else 
 					{
+						check(HttpClient != nullptr);
+
 						TUniqueLock HttpLock(HttpMutex);
 						if (PendingHttpRequest.Handle != nullptr)
 						{
-							HttpClient.ReprioritizeRequest(PendingHttpRequest.Handle, Request.Priority);
+							HttpClient->ReprioritizeRequest(PendingHttpRequest.Handle, Request.Priority);
 						}
 					}
 				}
@@ -827,13 +829,15 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	}
 	else
 	{
+		check(HttpClient != nullptr);
+
 		for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
 			FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
 			const FOnDemandChunkEntry& ChunkEntry	= Container->ChunkEntries[HttpRequest.EntryIndex];
 
-			HttpRequest.Handle = HttpClient.IssueRequest(
+			HttpRequest.Handle = HttpClient->IssueRequest(
 				FOnDemandChunkInfo(Container, ChunkEntry),
 				FIoOffsetAndLength(),
 				Request.Priority,
@@ -1006,12 +1010,14 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 			}
 			else
 			{
+				check(HttpClient != nullptr);
+
 				TUniqueLock Lock(HttpMutex);
 				for (FChunkHttpRequestHandle& PendingHttpRequest : InstallRequest.HttpRequestHandles)
 				{
 					if (PendingHttpRequest.Handle != nullptr)
 					{
-						HttpClient.CancelRequest(PendingHttpRequest.Handle);
+						HttpClient->CancelRequest(PendingHttpRequest.Handle);
 						PendingHttpRequest.Handle = nullptr;
 						++NumCancelled;
 					}
