@@ -590,9 +590,9 @@ USkeleton* FBoneReferenceCustomization::GetSkeleton() const
 			if (Object->Implements<UBoneReferenceSkeletonProvider>())
 			{
 				Objects.Add(Object);
-				return true; // stop scanning this package because the object with the skeleton provider has been found
+				return false; // stop scanning this package because the object with the skeleton provider has been found
 			}
-			return false;
+			return true;
 		},
 		false, RF_ClassDefaultObject | RF_Transient);
 	}
