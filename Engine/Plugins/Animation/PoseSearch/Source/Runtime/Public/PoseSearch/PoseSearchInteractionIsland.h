@@ -16,51 +16,7 @@ namespace UE::PoseSearch
 {
 struct FInteractionIsland;
 struct IInteractionIslandDependency;
-
-// Experimental, this feature might be removed without warning, not for production use
-struct FInteractionSearchContextBase
-{
-private:
-	TArray<TWeakObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
-	TArray<TWeakPtr<const UE::PoseSearch::IPoseHistory, ESPMode::ThreadSafe>, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
-	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
-
-public:
-	TWeakObjectPtr<const UPoseSearchDatabase> Database;
-	bool bDisableCollisions = false;
-
-	void Add(const UObject* AnimContext, const UE::PoseSearch::IPoseHistory* PoseHistory, const UE::PoseSearch::FRole Role)
-	{
-		check(AnimContext && PoseHistory);
-		
-		// AnimContexts must be sorted to have deterministic searches across multiple frames
-		// as well as for faster IsEquivalent implementation
-		check(AnimContexts.IsEmpty() || GetAnimContext(AnimContexts.Num() - 1) < AnimContext);
-
-		AnimContexts.Add(AnimContext);
-		PoseHistories.Add(PoseHistory->AsWeak());
-		Roles.Add(Role);
-	}
-
-	int32 Num() const { return AnimContexts.Num(); }
-	const UObject* GetAnimContext(int32 Index) const { return AnimContexts[Index].Get(); }
-	const UE::PoseSearch::IPoseHistory* GetPoseHistory(int32 Index) const;
-	const UE::PoseSearch::FRole GetRole(int32 Index) const { return Roles[Index]; }
-	const TConstArrayView<UE::PoseSearch::FRole> GetRoles() const { return Roles; }
-
-	bool IsValid() const { return !AnimContexts.IsEmpty(); }
-	bool IsEquivalent(const FInteractionSearchContextBase& Other) const;
-
-#if ENABLE_VISUAL_LOG
-	void VLogContext(const FColor& Color) const;
-#endif // ENABLE_VISUAL_LOG
-
-#if DO_CHECK
-	// method that queries the HistoryCollectors. the PoseHistory will complain if accessed in a non thread safe manner!
-	void TestHistoryCollectorsThreadingAccess() const;
-	bool CheckForConsistency() const;
-#endif // DO_CHECK
-};
+struct FInteractionSearchContext;
 
 // Experimental, this feature might be removed without warning, not for production use
 typedef TArray<TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>>> FDisabledCollisions;
@@ -68,39 +24,65 @@ typedef TArray<TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>>> FDisabledC
 // Experimental, this feature might be removed without warning, not for production use
 struct FValidInteractionSearch
 {
-	FInteractionSearchContextBase SearchContext;
+	void Init(const FInteractionSearchContext& Other);
+	void DoDisableCollisions();
+	void UndoDisableCollisions();
+
+#if ENABLE_VISUAL_LOG
+	void VLogContext(const FColor& Color) const;
+#endif // ENABLE_VISUAL_LOG
+
+private:
+	TWeakObjectPtr<const UPoseSearchDatabase> Database;
+	bool bDisableCollisions = false;
+
+	TArray<TWeakObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
+	TArray<TWeakPtr<const UE::PoseSearch::IPoseHistory, ESPMode::ThreadSafe>, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
+	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
 	FDisabledCollisions DisabledCollisions;
 };
 
-// @todo: make FPoseSearchContinuingProperties.PlayingAsset a TWeakObjectPtr and remove this struct!
 // Experimental, this feature might be removed without warning, not for production use
-struct FInteractionSearchContext : FInteractionSearchContextBase
+// stack allocated temporary struct used to generate interaction contexts, then stored using weak pointers as FValidInteractionSearch
+struct FInteractionSearchContext
 {
-	// TWeakObjectPtr version of FPoseSearchContinuingProperties to be GC friendly
-	TWeakObjectPtr<const UObject> PlayingAsset = nullptr;
+	uint32 GetHashForEquivalence() const;
+	void Add(const UObject* AnimContext, const UE::PoseSearch::IPoseHistory* PoseHistory, const UE::PoseSearch::FRole Role);
+	int32 Num() const { return AnimContexts.Num(); }
+	const UObject* GetAnimContext(int32 Index) const { return AnimContexts[Index]; }
+	const UE::PoseSearch::IPoseHistory* GetPoseHistory(int32 Index) const;
+	const UE::PoseSearch::FRole GetRole(int32 Index) const { return Roles[Index]; }
+	const TConstArrayView<UE::PoseSearch::FRole> GetRoles() const { return Roles; }
+	FPoseSearchContinuingProperties GetContinuingProperties() const;
+
+	bool IsValid() const { return !AnimContexts.IsEmpty(); }
+	bool IsEquivalent(const FInteractionSearchContext& Other) const;
+
+#if DO_CHECK
+	bool CheckForConsistency() const;
+#endif // DO_CHECK
+
+	const UPoseSearchDatabase* Database = nullptr;
+	bool bDisableCollisions = false;
+
+	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
+	TArray<const UE::PoseSearch::IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
+	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Roles;
+
+	const UObject* PlayingAsset = nullptr;
 	float PlayingAssetAccumulatedTime = 0.f;
 	bool bIsPlayingAssetMirrored = false;
 	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 	bool bIsContinuingInteraction = false;
-	TArray<int32, TInlineAllocator<PreallocatedRolesNum>> TickPriorities;
+	TArray<int32, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> TickPriorities;
 
 #if ENABLE_ANIM_DEBUG
-	TArray<FPoseSearchInteractionAvailability, TInlineAllocator<PreallocatedRolesNum>> DebugAvailabilities;
+	TArray<float, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> DebugBroadPhaseRadius;
+	TArray<float, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> BroadPhaseRadiusIncrementOnInteraction;
 #endif // ENABLE_ANIM_DEBUG
-
-	FPoseSearchContinuingProperties GetContinuingProperties() const
-	{
-		FPoseSearchContinuingProperties ContinuingProperties;
-		ContinuingProperties.PlayingAsset = PlayingAsset.Get();
-		ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAssetAccumulatedTime;
-		ContinuingProperties.bIsPlayingAssetMirrored = bIsPlayingAssetMirrored;
-		ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
-		ContinuingProperties.InterruptMode = InterruptMode;
-		ContinuingProperties.bIsContinuingInteraction = bIsContinuingInteraction;
-		return ContinuingProperties;
-	}
 };
+
 // Experimental, this feature might be removed without warning, not for production use
 typedef TArray<FInteractionSearchContext, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> FInteractionSearchContexts;
 
@@ -132,7 +114,7 @@ struct FInteractionIsland
 	FInteractionIsland(ULevel* Level, UPoseSearchInteractionSubsystem* Subsystem);
 	~FInteractionIsland();
 
-	bool DoSearch_AnyThread(const UObject* AnimContext, const TConstArrayView<FValidInteractionSearch> ValidInteractionSearches, FPoseSearchBlueprintResult& Result);
+	bool DoSearch_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result);
 	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetTickActorComponents() const { return TickActorComponents; }

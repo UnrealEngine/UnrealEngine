@@ -124,6 +124,10 @@ private:
 	static void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 	static void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 
+#if WITH_EDITOR
+	void OnBlueprintPreCompile(UBlueprint* BlueprintToCompile);
+#endif // WITH_EDITOR
+
 	// it could contain duplicated availabilities
 	UPROPERTY(Transient)
 	TArray<FPoseSearchInteractionAnimContextAvailabilities> AnimContextsAvailabilitiesBuffer;
@@ -133,7 +137,7 @@ private:
 	// array of groups of characters that needs to be anaylzed together for possible interactions
 	TArray<UE::PoseSearch::FInteractionIsland*> Islands;
 
-	TArray<UE::PoseSearch::FValidInteractionSearch> ValidInteractionSearches;
+	TMap<uint32, UE::PoseSearch::FValidInteractionSearch> ValidInteractionSearches;
 };
 
 #undef UE_API

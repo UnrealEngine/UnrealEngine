@@ -293,26 +293,96 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 	}
 }
 
-// FInteractionSearchContextBase
+// FValidInteractionSearch
 ///////////////////////////////////////////////////////////
-const UE::PoseSearch::IPoseHistory* FInteractionSearchContextBase::GetPoseHistory(int32 Index) const
+void FValidInteractionSearch::Init(const FInteractionSearchContext& Other)
 {
-	check(PoseHistories.IsValidIndex(Index));
-	check(PoseHistories[Index].IsValid());
-	return PoseHistories[Index].Pin().Get();
+	Database = Other.Database;
+	bDisableCollisions = Other.bDisableCollisions;
+		
+	AnimContexts.SetNum(Other.AnimContexts.Num());
+	PoseHistories.SetNum(Other.PoseHistories.Num());
+	Roles = Other.Roles;
+
+	for (int32 Index = 0; Index < Other.AnimContexts.Num(); ++Index)
+	{
+		AnimContexts[Index] = Other.AnimContexts[Index];
+	}
+
+	for (int32 Index = 0; Index < Other.PoseHistories.Num(); ++Index)
+	{
+		PoseHistories[Index] = Other.PoseHistories[Index]->AsWeak();
+	}
 }
 
-bool FInteractionSearchContextBase::IsEquivalent(const FInteractionSearchContextBase& Other) const
+void FValidInteractionSearch::DoDisableCollisions()
 {
-	// skipping bDisableCollisions for equality
-	return Database == Other.Database &&
-		AnimContexts == Other.AnimContexts &&
-		PoseHistories == Other.PoseHistories &&
-		Roles == Other.Roles;
+	check(DisabledCollisions.IsEmpty());
+	if (bDisableCollisions)
+	{
+		FMemMark Mark(FMemStack::Get());
+		TArray<AActor*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Actors;
+		TArray<UPrimitiveComponent*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PrimitiveComponents;
+
+		for (int32 AnimContextIndex = 0; AnimContextIndex < AnimContexts.Num(); ++AnimContextIndex)
+		{
+			if (const UObject* AnimContext = AnimContexts[AnimContextIndex].Get())
+			{
+				AActor* Actor = const_cast<AActor*>(GetContextOwningActor(AnimContext, false));
+				check(Actor);
+				Actors.Add(Actor);
+				PrimitiveComponents.Add(Cast<UPrimitiveComponent>(Actor->GetRootComponent()));
+			}
+		}
+
+		for (int32 IndexA = 0; IndexA < Actors.Num(); ++IndexA)
+		{
+			UPrimitiveComponent* PrimitiveComponentA = PrimitiveComponents[IndexA];
+			AActor* ActorA = Actors[IndexA];
+			check(ActorA);
+
+			for (int32 IndexB = IndexA + 1; IndexB < Actors.Num(); ++IndexB)
+			{
+				AActor* ActorB = Actors[IndexB];
+				check(ActorB);
+
+				UPrimitiveComponent* PrimitiveComponentB = PrimitiveComponents[IndexB];
+
+				if (PrimitiveComponentA && !PrimitiveComponentA->GetMoveIgnoreActors().Contains(ActorB))
+				{
+					DisabledCollisions.Add({ ActorA, ActorB });
+					PrimitiveComponentA->IgnoreActorWhenMoving(ActorB, true);
+				}
+
+				if (PrimitiveComponentB && !PrimitiveComponentB->GetMoveIgnoreActors().Contains(ActorA))
+				{
+					DisabledCollisions.Add({ ActorB, ActorA });
+					PrimitiveComponentB->IgnoreActorWhenMoving(ActorA, true);
+				}
+			}
+		}
+	}
+}
+
+void FValidInteractionSearch::UndoDisableCollisions()
+{
+	for (const FDisabledCollisions::ElementType& DisabledCollision : DisabledCollisions)
+	{
+		if (AActor* ActorA = DisabledCollision.Key.Get())
+		{
+			if (AActor* ActorB = DisabledCollision.Value.Get())
+			{
+				if (UPrimitiveComponent* PrimitiveComponentA = Cast<UPrimitiveComponent>(ActorA->GetRootComponent()))
+				{
+					PrimitiveComponentA->IgnoreActorWhenMoving(ActorB, false);
+				}
+			}
+		}
+	}
 }
 
 #if ENABLE_VISUAL_LOG
-void FInteractionSearchContextBase::VLogContext(const FColor& Color) const
+void FValidInteractionSearch::VLogContext(const FColor& Color) const
 {
 	using namespace UE::PoseSearch;
 
@@ -348,8 +418,75 @@ void FInteractionSearchContextBase::VLogContext(const FColor& Color) const
 }
 #endif // ENABLE_VISUAL_LOG
 
+// FInteractionSearchContext
+///////////////////////////////////////////////////////////
+const UE::PoseSearch::IPoseHistory* FInteractionSearchContext::GetPoseHistory(int32 Index) const
+{
+	check(PoseHistories.IsValidIndex(Index));
+	check(PoseHistories[Index]);
+	return PoseHistories[Index];
+}
+
+uint32 FInteractionSearchContext::GetHashForEquivalence() const
+{
+	uint32 Hash = GetTypeHash(Database);
+
+	// skipping bDisableCollisions for hashing
+
+	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(AnimContexts[Index]));
+	}
+
+	for (int32 Index = 0; Index < PoseHistories.Num(); ++Index)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(PoseHistories[Index]));
+	}
+
+	for (int32 Index = 0; Index < Roles.Num(); ++Index)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(Roles[Index]));
+	}
+
+	return Hash;
+}
+
+void FInteractionSearchContext::Add(const UObject* AnimContext, const UE::PoseSearch::IPoseHistory* PoseHistory, const UE::PoseSearch::FRole Role)
+{
+	check(AnimContext && PoseHistory);
+		
+	// AnimContexts must be sorted to have deterministic searches across multiple frames
+	// as well as for faster IsEquivalent implementation
+	check(AnimContexts.IsEmpty() || GetAnimContext(AnimContexts.Num() - 1) < AnimContext);
+
+	AnimContexts.Add(AnimContext);
+	PoseHistories.Add(PoseHistory);
+	Roles.Add(Role);
+}
+
+FPoseSearchContinuingProperties FInteractionSearchContext::GetContinuingProperties() const
+{
+	FPoseSearchContinuingProperties ContinuingProperties;
+	ContinuingProperties.PlayingAsset = PlayingAsset;
+	ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAssetAccumulatedTime;
+	ContinuingProperties.bIsPlayingAssetMirrored = bIsPlayingAssetMirrored;
+	ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
+	ContinuingProperties.InterruptMode = InterruptMode;
+	ContinuingProperties.bIsContinuingInteraction = bIsContinuingInteraction;
+	return ContinuingProperties;
+}
+
+bool FInteractionSearchContext::IsEquivalent(const FInteractionSearchContext& Other) const
+{
+	// skipping bDisableCollisions for equality
+	return Database == Other.Database &&
+		AnimContexts == Other.AnimContexts &&
+		PoseHistories == Other.PoseHistories &&
+		Roles == Other.Roles;
+}
+
 #if DO_CHECK
-bool FInteractionSearchContextBase::CheckForConsistency() const
+bool FInteractionSearchContext::CheckForConsistency() const
 {
 	if (Database == nullptr)
 	{
@@ -391,7 +528,7 @@ bool FInteractionSearchContextBase::CheckForConsistency() const
 	for (int32 IndexA = 1; IndexA < Num; ++IndexA)
 	{
 		// AnimContexts must be sorted to have deterministic searches across multiple frames
-		if (AnimContexts[IndexA - 1].Get() >= AnimContexts[IndexA].Get())
+		if (AnimContexts[IndexA - 1] >= AnimContexts[IndexA])
 		{
 			return false;
 		}
@@ -427,24 +564,8 @@ bool FInteractionSearchContextBase::CheckForConsistency() const
 	return true;
 }
 
-void FInteractionSearchContextBase::TestHistoryCollectorsThreadingAccess() const
-{
-	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
-	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[Index].Get()))
-		{
-			const IPoseHistory* PoseHistory = GetPoseHistory(Index);
-			check(PoseHistory);
-			
-			const USkeleton* Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
-			check(Skeleton);
-
-			FTransform ActorRootBoneTransform;
-			PoseHistory->GetTransformAtTime(0.f, ActorRootBoneTransform, Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
-		}
-	}
-}
 #endif // DO_CHECK
+
 
 // FInteractionSearchResult
 ///////////////////////////////////////////////////////////
@@ -473,7 +594,7 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 				if (const UObject* AnimContext = SearchContext.GetAnimContext(Index))
 				{
 					const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(Index);
-					check(PoseHistory);
+					check(PoseHistory && PoseHistory->AsWeak().IsValid());
 					
 					// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the IPoseHistory
 					const_cast<IPoseHistory*>(PoseHistory)->GenerateTrajectory(AnimContext, DeltaTime);
@@ -486,7 +607,7 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 		{
 			// @todo: need to figure out why when creating a new island FPreTickFunction gets called twice (it's not a real issue rather than a performance hit)
 			//		  use GVarPoseSearchInteractionCacheIslands = false to debug the issue (it destroys the islands every frame)
-			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::FPreTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!"));
+			UE_LOG(LogPoseSearch, Log, TEXT("FInteractionIsland::FPreTickFunction::ExecuteTick, called twice before UPoseSearchInteractionSubsystem::Tick!"));
 		}
 		else
 		{
@@ -963,7 +1084,7 @@ void FInteractionIsland::LogTickDependencies() const
 }
 #endif // ENABLE_ANIM_DEBUG
 
-bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TConstArrayView<FValidInteractionSearch> ValidInteractionSearches, FPoseSearchBlueprintResult& Result)
+bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result)
 {
 	check(AnimContext);
 
@@ -996,7 +1117,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 	for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
 	{
 		FInteractionSearchContext& InteractionSearchContext = SearchContexts[SearchIndex];
-		const UPoseSearchDatabase* Database = InteractionSearchContext.Database.Get();
+		const UPoseSearchDatabase* Database = InteractionSearchContext.Database;
 		if (!Database)
 		{
 			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid context database"));

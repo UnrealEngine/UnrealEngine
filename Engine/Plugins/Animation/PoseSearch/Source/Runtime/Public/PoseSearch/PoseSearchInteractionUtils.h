@@ -25,9 +25,9 @@ POSESEARCH_API void CalculateFullAlignedTransforms(const FPoseSearchBlueprintRes
 // Experimental, this feature might be removed without warning, not for production use
 POSESEARCH_API FTransform CalculateDeltaAlignment(const FTransform& MeshWithoutOffset, const FTransform& MeshWithOffset, const FTransform& FullAlignedTransform, float WarpingRotationRatio, float WarpingTranslationRatio);
 
-
+// Experimental, this feature might be removed without warning, not for production use
 template <typename EvaluateCombinationType>
-static void GenerateCombinationsRecursive(int32 DataCardinality, int32 DataIndex, TArrayView<int32> Combination, int32 CombinationIndex, EvaluateCombinationType EvaluateCombination)
+static void GenerateCombinationsRecursive(int32 DataCardinality, int32 DataIndex, TArray<int32, TInlineAllocator<PreallocatedRolesNum>>& Combination, int32 CombinationIndex, EvaluateCombinationType EvaluateCombination)
 {
 	if (CombinationIndex == Combination.Num())
 	{ 
@@ -41,6 +41,7 @@ static void GenerateCombinationsRecursive(int32 DataCardinality, int32 DataIndex
 	}
 } 
 
+// Experimental, this feature might be removed without warning, not for production use
 // generates all the possible (unique) combinations for the indexes of a set of DataCardinality number of elements grouped in tuples of CombinationCardinality size:
 // the number of generated combinations P(DataCardinality, CombinationCardinality) = (DataCardinality! / (DataCardinality - CombinationCardinality)!) / CombinationCardinality!
 // see: https://en.wikipedia.org/wiki/Combination
