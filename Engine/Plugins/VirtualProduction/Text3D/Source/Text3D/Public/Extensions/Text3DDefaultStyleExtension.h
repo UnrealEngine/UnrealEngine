@@ -58,7 +58,7 @@ protected:
 	 * Define your styles and use them in text like this <MyStyle>...</>,
 	 * the text between start and end tag will have this style applied
 	 */
-	UPROPERTY(EditInstanceOnly, Instanced, Category="Style", NoClear, meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Instanced, DisplayName="Styles Override", Category="Style", NoClear, meta=(AllowPrivateAccess="true"))
 	TArray<TObjectPtr<UText3DStyleBase>> Styles;
 
 private:

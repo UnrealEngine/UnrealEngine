@@ -311,6 +311,7 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 
 		switch (Style)
 		{
+		default:	
 		case EText3DMaterialStyle::Solid:
 			DynFrontMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, FrontColor);
 			DynBackMaterial->SetVectorParameterValue(UText3DProjectSettings::FMaterialParameters::SolidColor, BackColor);
@@ -331,8 +332,6 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::TexturedVTiling, TextureTiling.Y);
 			SetTextureParameter(Materials, UText3DProjectSettings::FMaterialParameters::MainTexture, TextureAsset);
 			SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Mode, 2);
-			break;
-		default:
 			break;
 		}
 
@@ -539,7 +538,10 @@ UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGrou
 	FText3DMaterialGroupKey GroupKey(MaterialKey, InGroup, InTag);
 	if (const TObjectPtr<UMaterialInstanceDynamic>* Material = GroupDynamicMaterials.Find(GroupKey))
 	{
-		return *Material;
+		if (*Material)
+		{
+			return *Material;
+		}
 	}
 
 	UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
@@ -711,6 +713,14 @@ void UText3DDefaultMaterialExtension::PostLoad()
 {
 	Super::PostLoad();
 	
+	PreCacheMaterials();
+}
+
+void UText3DDefaultMaterialExtension::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	GroupDynamicMaterials.Empty();
 	PreCacheMaterials();
 }
 

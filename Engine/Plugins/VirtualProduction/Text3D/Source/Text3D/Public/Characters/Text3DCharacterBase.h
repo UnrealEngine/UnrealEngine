@@ -110,12 +110,13 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter="SetVisibility", Getter="GetVisibility", Category="Character", meta=(AllowPrivateAccess = "true"))
 	bool bVisible = true;
 
+	/** Tag used to identify the custom style applied to this character */
+	UPROPERTY(VisibleAnywhere, Setter, Getter, Category="Character")
+	FName StyleTag = NAME_None;
+
 	/** Final transform after all extensions are applied */
 	FTransform Transform = FTransform::Identity;
 
 	/** Handle to the current glyph mesh this character represents */
 	UE::Text3D::Geometry::FCachedFontFaceGlyphHandle FontFaceGlyphHandle;
-
-	/** Tag used to identify the custom style applied to this character */
-	FName StyleTag = NAME_None;
 };

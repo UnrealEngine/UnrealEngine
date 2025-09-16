@@ -11,7 +11,6 @@
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
 #include "Logs/Text3DLogs.h"
-#include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
 #include "Utilities/Text3DUtilities.h"
@@ -31,10 +30,7 @@ void UText3DStaticMeshesRenderer::OnCreate()
 		TextRoot->SetupAttachment(TextComponent);
 	}
 
-	for (const TObjectPtr<UStaticMeshComponent>& CharacterMesh : CharacterMeshes)
-	{
-		CharacterMesh->RegisterComponent();
-	}
+	AllocateComponents(0);
 }
 
 void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
@@ -210,7 +206,8 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 
 	const int32 RemainingCharacterCount = CharacterMeshes.Num() - InCount;
 
-	AActor* Actor = GetTypedOuter<AActor>();
+	const UText3DComponent* TextComponent = GetText3DComponent();
+	AActor* Actor = TextComponent->GetOwner();
 
 	if (RemainingCharacterCount > 0)
 	{
@@ -222,7 +219,10 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			if (UStaticMeshComponent* MeshComponent = CharacterMeshes[CharacterIndex])
 			{
 				MeshComponent->DetachFromComponent(DetachmentRule);
-				MeshComponent->UnregisterComponent();
+				if (MeshComponent->IsRegistered())
+				{
+					MeshComponent->UnregisterComponent();
+				}
 				Actor->RemoveInstanceComponent(MeshComponent);
 				Actor->RemoveOwnedComponent(MeshComponent);
 				CharacterMeshesPool.Add(MeshComponent);
@@ -256,24 +256,6 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	CharacterMeshes.SetNum(InCount);
 }
 
-void UText3DStaticMeshesRenderer::CollectComponents()
-{
-	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(this, OwnedObjects, /** Include nested */false);
-
-	for (UObject* OwnedObject : OwnedObjects)
-	{
-		if (UStaticMeshComponent* MeshComponent = Cast<UStaticMeshComponent>(OwnedObject))
-		{
-			if (!CharacterMeshes.Contains(MeshComponent)
-				&& !CharacterMeshesPool.Contains(MeshComponent))
-			{
-				CharacterMeshes.Add(MeshComponent);
-			}
-		}
-	}
-}
-
 int32 UText3DStaticMeshesRenderer::GetGlyphCount()
 {
 	if (!TextRoot)
@@ -297,12 +279,6 @@ UStaticMeshComponent* UText3DStaticMeshesRenderer::GetGlyphMeshComponent(int32 I
 const TArray<UStaticMeshComponent*>& UText3DStaticMeshesRenderer::GetGlyphMeshComponents()
 {
 	return CharacterMeshes;
-}
-
-void UText3DStaticMeshesRenderer::PostEditImport()
-{
-	Super::PostEditImport();
-	CollectComponents();
 }
 
 #if WITH_EDITOR

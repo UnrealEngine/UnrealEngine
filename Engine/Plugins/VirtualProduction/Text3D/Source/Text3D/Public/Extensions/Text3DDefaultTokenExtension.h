@@ -32,9 +32,10 @@ protected:
 
 	/**
 	 * Define your tokens and use them in text like this {MyCustomToken},
-	 * {MyCustomToken} will be swapped by the content of the token called MyCustomToken
+	 * {MyCustomToken} will be swapped by the content of the token called MyCustomToken,
+	 * This can be used with remote control or sequencer to swap part of the text
 	 */
-	UPROPERTY(EditInstanceOnly, Instanced, Category="Token", NoClear, meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Instanced, Category="Token", NoClear, meta=(AllowPrivateAccess="true"))
 	TArray<TObjectPtr<UText3DTokenBase>> Tokens;
 
 	UPROPERTY(Transient)
