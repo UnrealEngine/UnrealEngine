@@ -496,9 +496,9 @@ FReply FCurveColorCustomization::OnCurvePreviewDoubleClick(const FGeometry& InMy
 				.ClientSize( FCurveColorCustomization::DEFAULT_WINDOW_SIZE )
 				.ScreenPosition(AdjustedSummonLocation)
 				.AutoCenter(EAutoCenter::None)
-				.SupportsMaximize(false)
+				.SupportsMaximize(true)
 				.SupportsMinimize(false)
-				.SizingRule( ESizingRule::FixedSize );
+				.SizingRule( ESizingRule::UserSized );
 
 			// init the mini curve editor widget
 			TSharedRef<SMiniCurveEditor> MiniCurveEditor =
