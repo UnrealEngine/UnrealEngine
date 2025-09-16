@@ -9,10 +9,11 @@ const TArray<uint8> FControlPacketHeader::Header = { 'C', 'P', 'S', 'C', 'O', 'N
 #define CPS_CHECK_RESULT_RET_ERROR(Result) \
 if (Result.IsError())                      \
 {                                          \
+    PRAGMA_DISABLE_DEPRECATION_WARNINGS    \
     return Result.ClaimError();            \
+    PRAGMA_ENABLE_DEPRECATION_WARNINGS     \
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<FControlPacketHeader> FControlPacketHeader::Deserialize(ITcpSocketReader& InReader)
 {
     TProtocolResult<TArray<uint8>> HeaderResult = InReader.ReceiveMessage(Header.Num());
@@ -22,7 +23,9 @@ TProtocolResult<FControlPacketHeader> FControlPacketHeader::Deserialize(ITcpSock
 
     if (FMemory::Memcmp(HeaderData.GetData(), Header.GetData(), Header.Num()) != 0)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Header doesn't match"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
 	TProtocolResult<TArray<uint8>> VersionResult = InReader.ReceiveMessage(sizeof(uint16));
@@ -41,7 +44,6 @@ TProtocolResult<FControlPacketHeader> FControlPacketHeader::Deserialize(ITcpSock
 
     return PacketHeader;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 uint32 FControlPacketHeader::GetHeaderSize()
 {
@@ -68,7 +70,6 @@ uint32 FControlPacketHeader::GetPayloadSize() const
     return PayloadSize;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<FControlPacket> FControlPacket::Deserialize(const FControlPacketHeader& InPacketHeader, ITcpSocketReader& InReader)
 {
     TProtocolResult<TArray<uint8>> PayloadResult = InReader.ReceiveMessage(InPacketHeader.GetPayloadSize());
@@ -97,7 +98,6 @@ TProtocolResult<void> FControlPacket::Serialize(const FControlPacket& InMessage,
 
 	return InWriter.SendMessage(Data);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FControlPacket::FControlPacket()
 {

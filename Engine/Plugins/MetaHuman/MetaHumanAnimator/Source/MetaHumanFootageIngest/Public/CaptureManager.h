@@ -9,8 +9,8 @@ class SCaptureManagerWidget;
 class UMetaHumanCaptureSource;
 class SWidget;
 
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
-	FCaptureManager : public TSharedFromThis<SWidget> // Enables 'this->AsShared()'
+class FCaptureManager:
+	public TSharedFromThis<SWidget>		// Enables 'this->AsShared()'
 {
 public:
 	static FCaptureManager* Get();

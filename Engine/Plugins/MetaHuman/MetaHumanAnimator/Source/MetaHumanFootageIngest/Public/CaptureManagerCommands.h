@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "Framework/Commands/Commands.h"
 
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
-	FCaptureManagerCommands : public TCommands<FCaptureManagerCommands>
+class FCaptureManagerCommands
+	: public TCommands<FCaptureManagerCommands>
 {
 public:
 

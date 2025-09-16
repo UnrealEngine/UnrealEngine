@@ -48,7 +48,6 @@ FMetaHumanFootageRetrievalWindowStyle::FMetaHumanFootageRetrievalWindowStyle()
 	Set("ClassIcon.MetaHumanCaptureSource", new IMAGE_BRUSH_SVG("Icons/AssetCaptureSource_16", Icon16x16));
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FName& FMetaHumanFootageRetrievalWindowStyle::GetStyleSetName() const
 {
 	return StyleName;
@@ -60,7 +59,6 @@ const FMetaHumanFootageRetrievalWindowStyle& FMetaHumanFootageRetrievalWindowSty
 
 	return StyleInstance;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMetaHumanFootageRetrievalWindowStyle::ReloadTextures()
 {

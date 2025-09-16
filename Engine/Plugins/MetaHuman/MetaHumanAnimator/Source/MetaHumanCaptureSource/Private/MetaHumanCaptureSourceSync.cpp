@@ -15,8 +15,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCaptureSourceSync)
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 UMetaHumanCaptureSourceSync::UMetaHumanCaptureSourceSync() : 
 	MetaHumanCaptureSource(NewObject<UMetaHumanCaptureSource>())
 {
@@ -217,6 +215,3 @@ void UMetaHumanCaptureSourceSync::PostEditChangeProperty(FPropertyChangedEvent& 
 #undef SET_TRANSATIONAL_PROPERTY
 
 #endif
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-

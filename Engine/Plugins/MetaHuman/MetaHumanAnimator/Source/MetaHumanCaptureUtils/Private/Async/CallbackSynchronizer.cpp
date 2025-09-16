@@ -2,8 +2,6 @@
 
 #include "Async/CallbackSynchronizer.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 FCallbackSynchronizer::FCallbackSynchronizer() = default;
 
 FCallbackSynchronizer::~FCallbackSynchronizer()
@@ -33,5 +31,3 @@ void FCallbackSynchronizer::Decrease()
 		AfterAllDelegate.ExecuteIfBound();
 	}
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
