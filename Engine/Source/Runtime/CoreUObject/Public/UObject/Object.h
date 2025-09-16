@@ -1305,7 +1305,7 @@ public:
 		bool bAllowCopyToDefaultObject = true;
 
 		bool bSaveToLayer = false;
-		FName SinglePropertyName;
+		TSet<FName> PropertyNames = {};
 		FString OverrideConfigSectionName;
 	};
 	COREUOBJECT_API void SaveConfig(const FSaveConfigContext& Context);

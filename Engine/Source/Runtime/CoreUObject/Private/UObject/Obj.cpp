@@ -3556,7 +3556,7 @@ void UObject::SaveConfig(const FSaveConfigContext& Context)
 	for (FProperty* Property = GetClass()->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
 		// we just check names, in case this property is a duplicated but same property as this object's class
-		if (Context.SinglePropertyName != NAME_None && Property->GetFName() != Context.SinglePropertyName)
+		if (!Context.PropertyNames.IsEmpty() && !Context.PropertyNames.Contains(Property->GetFName()))
 		{
 			continue;
 		}
@@ -3891,7 +3891,7 @@ void UObject::UpdateSinglePropertyInConfigFile(const FProperty* InProperty, cons
 		FSaveConfigContext Context;
 		Context.Filename = InConfigIniName;
 		Context.bSaveToLayer = true;
-		Context.SinglePropertyName = InProperty->GetFName();
+		Context.PropertyNames = { InProperty->GetFName() };
 		SaveConfig(Context);
 		return;
 	}

@@ -106,7 +106,7 @@ void FConfigPropertyHelperDetails::OnPropertyValueChanged(UObject* Object, FProp
 			UObject::FSaveConfigContext Context;
 			Context.Filename = ConfigIniName;
 			Context.bSaveToLayer = true;
-			Context.SinglePropertyName = OriginalProperty->GetFName();
+			Context.PropertyNames = { OriginalProperty->GetFName() };
 			Context.OverrideConfigSectionName = OriginalProperty->GetOwnerClass()->GetPathName();
 			Object->SaveConfig(Context);
 
