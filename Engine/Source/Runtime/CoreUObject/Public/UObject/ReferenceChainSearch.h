@@ -91,7 +91,7 @@ public:
 		/** Type of reference to the object being referenced */
 		EReferenceType Type;
 		/** Name of the object or property that is referencing this object */
-		FName ReferencerName;
+		FString ReferencerName;
 
 		/** Default ctor */
 		TReferenceInfo()
@@ -110,13 +110,13 @@ public:
 		TReferenceInfo(
 			T* InObject, 
 			EReferenceType InType, 
-			FName InReferencerName,
+			FString InReferencerName,
 			TConstArrayView<uint64> InStackFrames = {}
 		)
 			: Object(InObject)
 			, StackFrames(InStackFrames)
 			, Type(InType)
-			, ReferencerName(InReferencerName)
+			, ReferencerName(MoveTemp(InReferencerName))
 		{
 		}
 
@@ -138,13 +138,13 @@ public:
 		{
 			if (Type == EReferenceType::Property)
 			{
-				return FString::Printf(TEXT("->%s"), *ReferencerName.ToString());
+				return FString::Printf(TEXT("->%s"), *ReferencerName);
 			}
 			else if (Type == EReferenceType::AddReferencedObjects)
 			{
-				if (!ReferencerName.IsNone())
+				if (!ReferencerName.IsEmpty())
 				{
-					return FString::Printf(TEXT("::AddReferencedObjects(): %s"), *ReferencerName.ToString());
+					return FString::Printf(TEXT("::AddReferencedObjects(): %s"), *ReferencerName);
 				}
 				else
 				{

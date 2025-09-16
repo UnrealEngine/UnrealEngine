@@ -261,7 +261,7 @@ namespace UE::ReferenceChainSearch
 
 					if (Object != ReferencingObject)
 					{
-						This->HandleObjectReference(ThreadIndex, Object, ReferencingObject, MemberId, Origin);
+						This->HandleObjectReference(Context, ThreadIndex, Object, ReferencingObject, MemberId, Origin);
 					}
 				}
 			}
@@ -506,6 +506,7 @@ namespace UE::ReferenceChainSearch
 		}
 
 		void HandleObjectReference(
+			UE::GC::FWorkerContext& Context,
 			int32 ThreadIndex, UObject* Object, UObject* ReferencingObject, UE::GC::FTokenId TokenIndex, UE::GC::EOrigin TokenType)
 		{
 			FThreadData& ThreadData = AllThreadData[ThreadIndex];
@@ -571,6 +572,7 @@ namespace UE::ReferenceChainSearch
 		}
 
 		void HandleObjectReference(
+			UE::GC::FWorkerContext& Context,
 			int32 ThreadIndex,
 			UObject* Object,
 			UObject* ReferencingObject,
@@ -1073,6 +1075,7 @@ namespace UE::ReferenceChainSearch
 		}
 
 		void HandleObjectReference(
+			UE::GC::FWorkerContext& Context,
 			int32 ThreadIndex, UObject* Object, UObject* ReferencingObject, UE::GC::FMemberId MemberId, UE::GC::EOrigin Origin)
 		{
 			if (!Object || Object == ReferencingObject) // Skip self-references just in case
@@ -1099,8 +1102,7 @@ namespace UE::ReferenceChainSearch
 			*RefInfo = FReferenceChainSearch::FObjectReferenceInfo(ObjectInfo);
 			if (MemberId != UE::GC::EMemberlessId::Collector)
 			{
-				FName MemberName = GetMemberDebugInfo(ReferencingObject->GetClass()->ReferenceSchema.Get(), MemberId).Name;
-				RefInfo->ReferencerName = MemberName;
+				RefInfo->ReferencerName = Context.SchemaStack->ToString();
 				RefInfo->Type = FReferenceChainSearch::EReferenceType::Property;
 			}
 			else
@@ -1112,27 +1114,17 @@ namespace UE::ReferenceChainSearch
 
 				if (FGCObject::GGCObjectReferencer && (!ReferencingObject || ReferencingObject == FGCObject::GGCObjectReferencer))
 				{
-					FString RefName;
-					if (FGCObject::GGCObjectReferencer->GetReferencerName(Object, RefName, true))
+					if (FGCObject::GGCObjectReferencer->GetReferencerName(Object, RefInfo->ReferencerName, true))
 					{
-						// In case FGCObjects misbehave and give us long strings, truncate so we can make them an FName.
-						if (RefName.Len() >= NAME_SIZE)
-						{
-							RefName.LeftInline(NAME_SIZE - 1);
-						}
-						else
-						{
-							RefInfo->ReferencerName = FName(*RefName);
-						}
 					}
 					else if (FGCObject* ReferencingFGCObject = FGCObject::GGCObjectReferencer->GetCurrentlySerializingObject())
 					{
-						RefInfo->ReferencerName = *ReferencingFGCObject->GetReferencerName();
+						RefInfo->ReferencerName = ReferencingFGCObject->GetReferencerName();
 					}
 				}
 				else if (ReferencingObject)
 				{
-					RefInfo->ReferencerName = *ReferencingObject->GetFullName();
+					RefInfo->ReferencerName = ReferencingObject->GetFullName();
 				}
 			}
 		}
@@ -1171,7 +1163,7 @@ namespace UE::ReferenceChainSearch
 					if (RefInfo)
 					{
 						FReferenceChainSearch::EReferenceType ReferenceType = FReferenceChainSearch::EReferenceType::Unknown;
-						if (SourceVertex == GCObjReferencerVertex || RefInfo->ReferencerName == NAME_None)
+						if (SourceVertex == GCObjReferencerVertex || RefInfo->ReferencerName.IsNone())
 						{
 							ReferenceType = FReferenceChainSearch::EReferenceType::AddReferencedObjects;
 						}
@@ -1179,7 +1171,7 @@ namespace UE::ReferenceChainSearch
 						{
 							ReferenceType = FReferenceChainSearch::EReferenceType::Property;
 						}
-						TargetPair.Value = FReferenceChainSearch::FObjectReferenceInfo(TargetInfo, ReferenceType, RefInfo->ReferencerName);
+						TargetPair.Value = FReferenceChainSearch::FObjectReferenceInfo(TargetInfo, ReferenceType, RefInfo->ReferencerName.ToString());
 					}
 				}
 			}
@@ -1451,13 +1443,13 @@ void FReferenceChainSearch::DumpChain(FReferenceChainSearch::FReferenceChain* Ch
 						*InnermostProperty->GetCPPType(),
 						OutermostProperty->GetOwnerClass()->GetPrefixCPP(),
 						*OutermostProperty->GetOwnerClass()->GetName(),
-						*ReferenceInfo->ReferencerName.ToString());
+						*ReferenceInfo->ReferencerName);
 				}
 				else
 				{
 					// Handle base UObject referencer info (it's only exposed to the GC token stream and not to the reflection system)
-					static const FName ClassPropertyName(TEXT("Class"));
-					static const FName OuterPropertyName(TEXT("Outer"));
+					static const FStringView ClassPropertyName = TEXTVIEW("Class");
+					static const FStringView OuterPropertyName = TEXTVIEW("Outer");
 
 					FString ClassName;
 					if (ReferenceInfo->ReferencerName == ClassPropertyName || ReferenceInfo->ReferencerName == OuterPropertyName)
@@ -1475,7 +1467,7 @@ void FReferenceChainSearch::DumpChain(FReferenceChainSearch::FReferenceChain* Ch
 						// Revert to the internal class name if not
 						ClassName = ReferencerObject->GetClassName();
 					}
-					ReferencingPropertyName = FString::Printf(TEXT("UObject* %s::%s"), *ClassName, *ReferenceInfo->ReferencerName.ToString());
+					ReferencingPropertyName = FString::Printf(TEXT("UObject* %s::%s"), *ClassName, *ReferenceInfo->ReferencerName);
 				}
 
 				Out.Logf(InVerbosityForPrint, TEXT("%s-> %s = %s %s"),
@@ -1487,7 +1479,7 @@ void FReferenceChainSearch::DumpChain(FReferenceChainSearch::FReferenceChain* Ch
 			else if (ReferenceInfo && ReferenceInfo->Type == EReferenceType::AddReferencedObjects)
 			{
 				FString UObjectOrGCObjectName;
-				if (ReferenceInfo->ReferencerName.IsNone())
+				if (ReferenceInfo->ReferencerName.IsEmpty())
 				{
 					UClass* ReferencerClass = Cast<UClass>(ReferencerObject->GetClass()->TryResolveObject());
 					if (ReferencerClass)
@@ -1502,7 +1494,7 @@ void FReferenceChainSearch::DumpChain(FReferenceChainSearch::FReferenceChain* Ch
 				}
 				else
 				{
-					UObjectOrGCObjectName = ReferenceInfo->ReferencerName.ToString();
+					UObjectOrGCObjectName = ReferenceInfo->ReferencerName;
 				}
 
 				Out.Logf(InVerbosityForPrint, TEXT("%s-> %s::AddReferencedObjects(%s %s)"),
