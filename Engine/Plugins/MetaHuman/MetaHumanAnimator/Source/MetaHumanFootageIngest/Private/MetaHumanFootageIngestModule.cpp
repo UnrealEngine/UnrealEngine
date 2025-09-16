@@ -10,9 +10,6 @@
 #include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanFootageIngestModule"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 static const FName MetaHumanFootageRetrievalWindowTabName("MetaHumanFootageRetrieval");
 static const FName CaptureManagerWindowTabName("CaptureManager");
 
@@ -45,8 +42,6 @@ void FMetaHumanFootageIngestModule::CaptureManagerMenuSelected()
 {
 	CaptureManager->Show();
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE
 

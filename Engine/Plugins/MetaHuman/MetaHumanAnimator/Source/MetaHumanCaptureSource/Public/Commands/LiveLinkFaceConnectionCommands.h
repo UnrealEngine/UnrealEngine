@@ -7,10 +7,8 @@
 
 #define UE_API METAHUMANCAPTURESOURCE_API
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
-	FStartCaptureCommandArgs : public FBaseCommandArgs
+class FStartCaptureCommandArgs
+	: public FBaseCommandArgs
 {
 public:
 	static UE_API const FString CommandName;
@@ -30,8 +28,8 @@ public:
 	TOptional<TArray<FString>> Tags;
 };
 
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
-	FStopCaptureCommandArgs: public FBaseCommandArgs
+class FStopCaptureCommandArgs
+	: public FBaseCommandArgs
 {
 public:
 	static UE_API const FString CommandName;
@@ -44,7 +42,5 @@ public:
 	// Should be removed when a proper design is in place.
 	bool bShouldFetchTake;
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

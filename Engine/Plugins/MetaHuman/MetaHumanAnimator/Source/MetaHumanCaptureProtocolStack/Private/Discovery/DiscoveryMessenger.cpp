@@ -10,14 +10,14 @@ FDiscoveryMessenger::FDiscoveryMessenger()
 
 FDiscoveryMessenger::~FDiscoveryMessenger()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     Stop();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TProtocolResult<void> FDiscoveryMessenger::Start()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     CPS_CHECK_VOID_RESULT(Communication.Start());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
     Communication.SetReceiveHandler(
         FDiscoveryCommunication::FOnPacketReceived::CreateRaw(this, &FDiscoveryMessenger::OnPacketArrived));
 

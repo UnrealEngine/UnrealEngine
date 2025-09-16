@@ -19,8 +19,6 @@
 
 static constexpr float WaitOnFutureTimeout = 0.3; // seconds
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 FFileFootageIngest::FFileFootageIngest(const FString& InInputDirectory)
 	: FFootageIngest()
 	, InputDirectory{ InInputDirectory }
@@ -449,7 +447,5 @@ TResult<void, FMetaHumanCaptureError> FFileFootageIngest::ReadTakeList(const FSt
 
 	return ResultOk;
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

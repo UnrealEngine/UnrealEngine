@@ -18,9 +18,7 @@ FLinearColor UAssetDefinition_MetaHumanCaptureSource::GetAssetColor() const
 
 TSoftClassPtr<UObject> UAssetDefinition_MetaHumanCaptureSource::GetAssetClass() const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return UMetaHumanCaptureSource::StaticClass();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanCaptureSource::GetAssetCategories() const
