@@ -49,6 +49,9 @@ namespace UnrealBuildTool.Rules
 
             if (Target.Platform == UnrealTargetPlatform.Win64)
             {
+				PrivateDefinitions.Add("OPENXRHMD_HAVE_DX11");
+				PrivateDefinitions.Add("OPENXRHMD_HAVE_DX12");
+
 				PublicDependencyModuleNames.AddRange(new string[] {
 					"D3D11RHI",
 					"D3D12RHI"
@@ -65,6 +68,16 @@ namespace UnrealBuildTool.Rules
 
             if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Android)
             {
+				if (Target.Platform == UnrealTargetPlatform.Win64)
+				{
+					PrivateDefinitions.Add("OPENXRHMD_HAVE_OPENGL");
+				}
+			
+				if (Target.Platform == UnrealTargetPlatform.Android)
+				{
+					PrivateDefinitions.Add("OPENXRHMD_HAVE_OPENGLES");
+				}
+
 				PublicDependencyModuleNames.Add("OpenGLDrv");
 
 				if (!bUsePrecompiled || Target.LinkType == TargetLinkType.Monolithic)
@@ -76,6 +89,8 @@ namespace UnrealBuildTool.Rules
 			if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Android  
 			    || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
             {
+				PrivateDefinitions.Add("OPENXRHMD_HAVE_VULKAN");
+
 				PublicDependencyModuleNames.Add("VulkanRHI");
 
 				if (!bUsePrecompiled || Target.LinkType == TargetLinkType.Monolithic)
