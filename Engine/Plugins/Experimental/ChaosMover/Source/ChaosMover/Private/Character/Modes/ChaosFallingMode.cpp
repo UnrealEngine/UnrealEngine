@@ -4,6 +4,7 @@
 
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
+#include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterLandingCheck.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
@@ -66,9 +67,20 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	const FVector StartHorizontalVelocity = FVector::VectorPlaneProject(StartVelocity, DefaultSimInputs->UpDir);
 
 	FFreeMoveParams Params;
-	Params.MoveInputType = CharacterInputs->GetMoveInputType();
-	const bool bMaintainInputMagnitude = true;
-	Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(FPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
+
+	const FChaosMoverRequestedMoveInputs* RequestedMove = StartState.InputCmd.InputCollection.FindDataByType<FChaosMoverRequestedMoveInputs>();
+	if (RequestedMove)
+	{
+		Params.MoveInputType = EMoveInputType::Velocity;
+		Params.MoveInput = RequestedMove->bForceMaxSpeed ? RequestedMove->RequestedVelocity : RequestedMove->RequestedVelocity.GetClampedToMaxSize(GetMaxSpeed());
+	}
+	else
+	{
+		Params.MoveInputType = CharacterInputs->GetMoveInputType();
+		constexpr bool bMaintainInputMagnitude = true;
+		Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(FPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
+	}
+
 	Params.MoveInput *= AirControlPercentage;
 	// Don't care about up axis input since falling - if up input matters that should probably be a different movement mode
 	Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, DefaultSimInputs->UpDir);

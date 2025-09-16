@@ -8,6 +8,7 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterFallingCheck.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterJumpCheck.h"
@@ -90,50 +91,73 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 
 	const FQuat WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, DefaultSimInputs->UpDir);
 	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, WorldToGravityTransform, bShouldCharacterRemainUpright);
-
-	FGroundMoveParams Params;
-
-	if (CharacterInputs)
-	{
-		Params.MoveInputType = CharacterInputs->GetMoveInputType();
-
-		const bool bMaintainInputMagnitude = true;
-		Params.MoveInput = CharacterInputs->GetMoveInput_WorldSpace();
-		//Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(MoverComp->GetPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
-	}
-	else
-	{
-		Params.MoveInputType = EMoveInputType::None;
-		Params.MoveInput = FVector::ZeroVector;
-	}
-
 	const FVector CurrentVelocity = StartingSyncState->GetVelocity_WorldSpace();
 
-	Params.OrientationIntent = IntendedOrientation_WorldSpace;
-	Params.PriorVelocity = FVector::VectorPlaneProject(CurrentVelocity, MovementNormal);
-	Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
-	Params.GroundNormal = MovementNormal;
-	Params.TurningRate = SharedSettings->TurningRate;
-	Params.TurningBoost = SharedSettings->TurningBoost;
-	Params.MaxSpeed = GetMaxSpeed();
-	Params.Acceleration = GetAcceleration();
-	Params.Deceleration = SharedSettings->Deceleration;
-	Params.DeltaSeconds = DeltaSeconds;
-	Params.WorldToGravityQuat = WorldToGravityTransform;
-	Params.UpDirection = UpDirection;
-	Params.bUseAccelerationForVelocityMove = SharedSettings->bUseAccelerationForVelocityMove;
-
-	if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, SharedSettings->MaxSpeed))
+	const FChaosMoverRequestedMoveInputs* RequestedMove = StartState.InputCmd.InputCollection.FindDataByType<FChaosMoverRequestedMoveInputs>();
+	if (RequestedMove)
 	{
-		Params.Friction = SharedSettings->GroundFriction;
+		FRequestedMoveParams Params;
+
+		Params.PriorVelocity = FVector::VectorPlaneProject(CurrentVelocity, MovementNormal);
+		Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
+		Params.GroundNormal = MovementNormal;
+		Params.TurningRate = SharedSettings->TurningRate;
+		Params.MaxSpeed = GetMaxSpeed();
+		Params.Acceleration = GetAcceleration();
+		Params.Deceleration = SharedSettings->Deceleration;
+		Params.DeltaSeconds = DeltaSeconds;
+		Params.WorldToGravityQuat = WorldToGravityTransform;
+
+		Params.bRequestedMoveWithMaxSpeed = RequestedMove->bForceMaxSpeed;
+		Params.bShouldComputeAcceleration = RequestedMove->bUseAcceleration;
+		Params.RequestedVelocity = RequestedMove->RequestedVelocity;
+
+		OutProposedMove = UChaosGroundMovementUtils::ComputeRequestedMove(Params);
 	}
 	else
 	{
-		Params.Friction = SharedSettings->bUseSeparateBrakingFriction ? SharedSettings->BrakingFriction : SharedSettings->GroundFriction;
-		Params.Friction *= SharedSettings->BrakingFrictionFactor;
-	}
+		FGroundMoveParams Params;
 
-	OutProposedMove = UGroundMovementUtils::ComputeControlledGroundMove(Params);
+		if (CharacterInputs)
+		{
+			Params.MoveInputType = CharacterInputs->GetMoveInputType();
+
+			const bool bMaintainInputMagnitude = true;
+			Params.MoveInput = CharacterInputs->GetMoveInput_WorldSpace();
+			//Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(MoverComp->GetPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
+		}
+		else
+		{
+			Params.MoveInputType = EMoveInputType::None;
+			Params.MoveInput = FVector::ZeroVector;
+		}
+
+		Params.OrientationIntent = IntendedOrientation_WorldSpace;
+		Params.PriorVelocity = FVector::VectorPlaneProject(CurrentVelocity, MovementNormal);
+		Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
+		Params.GroundNormal = MovementNormal;
+		Params.TurningRate = SharedSettings->TurningRate;
+		Params.TurningBoost = SharedSettings->TurningBoost;
+		Params.MaxSpeed = GetMaxSpeed();
+		Params.Acceleration = GetAcceleration();
+		Params.Deceleration = SharedSettings->Deceleration;
+		Params.DeltaSeconds = DeltaSeconds;
+		Params.WorldToGravityQuat = WorldToGravityTransform;
+		Params.UpDirection = UpDirection;
+		Params.bUseAccelerationForVelocityMove = SharedSettings->bUseAccelerationForVelocityMove;
+
+		if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, SharedSettings->MaxSpeed))
+		{
+			Params.Friction = SharedSettings->GroundFriction;
+		}
+		else
+		{
+			Params.Friction = SharedSettings->bUseSeparateBrakingFriction ? SharedSettings->BrakingFriction : SharedSettings->GroundFriction;
+			Params.Friction *= SharedSettings->BrakingFrictionFactor;
+		}
+
+		OutProposedMove = UGroundMovementUtils::ComputeControlledGroundMove(Params);
+	}
 
 	if (SimBlackboard)
 	{

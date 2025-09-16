@@ -169,3 +169,43 @@ void FChaosMovementSettingsOverridesRemover::Interpolate(const FMoverDataStructB
 void FChaosMovementSettingsOverridesRemover::Merge(const FMoverDataStructBase& From)
 {
 }
+
+bool FChaosMoverRequestedMoveInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	Super::NetSerialize(Ar, Map, bOutSuccess);
+
+	Ar << RequestedVelocity;
+	Ar << bForceMaxSpeed;
+	Ar << bUseAcceleration;
+
+	bOutSuccess = true;
+	return true;
+}
+
+void FChaosMoverRequestedMoveInputs::ToString(FAnsiStringBuilderBase& Out) const
+{
+	Super::ToString(Out);
+
+	Out.Appendf("RequestedVelocity: X=%.2f Y=%.2f Z=%.2f |", RequestedVelocity.X, RequestedVelocity.Y, RequestedVelocity.Z);
+	Out.Appendf("bForceMaxSpeed: %u |", bForceMaxSpeed);
+	Out.Appendf("bUseAcceleration: %u\n", bUseAcceleration);
+}
+
+bool FChaosMoverRequestedMoveInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FChaosMoverRequestedMoveInputs& TypedAuthority = static_cast<const FChaosMoverRequestedMoveInputs&>(AuthorityState);
+	return RequestedVelocity != TypedAuthority.RequestedVelocity;
+}
+
+void FChaosMoverRequestedMoveInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	const FChaosMoverRequestedMoveInputs& TypedFrom = static_cast<const FChaosMoverRequestedMoveInputs&>(From);
+	const FChaosMoverRequestedMoveInputs& TypedTo = static_cast<const FChaosMoverRequestedMoveInputs&>(To);
+	bForceMaxSpeed = Pct < 0.5f ? TypedFrom.bForceMaxSpeed : TypedTo.bForceMaxSpeed;
+	bUseAcceleration = Pct < 0.5f ? TypedFrom.bUseAcceleration : TypedTo.bUseAcceleration;
+	RequestedVelocity = FMath::Lerp(TypedFrom.RequestedVelocity, TypedTo.RequestedVelocity, Pct);
+}
+
+void FChaosMoverRequestedMoveInputs::Merge(const FMoverDataStructBase& From)
+{
+}
