@@ -8,12 +8,23 @@
 
 namespace Chaos::CVars
 {
+	// NOTE: ChaosInertiaConditioningInvInertiaTolerance of 1e-4 effectively disables inertia conditioning for medium and larger object.
+	// If you want inertia conditioning on large objects, make ChaosInertiaConditioningInvInertiaTolerance very small (say, 1e-30).
 	float ChaosInertiaConditioningInvMassTolerance = 1.e-20f;
-	float ChaosInertiaConditioningInvInertiaTolerance = 1.e-30f;
+	float ChaosInertiaConditioningInvInertiaTolerance = 1.e-4f;	
 	float ChaosInertiaConditioningExtentTolerance = 1.e-8f;
-	FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvMassTolerance(TEXT("p.Chaos.InertiaConditioning.InvMassTolerance"), ChaosInertiaConditioningInvMassTolerance, TEXT(""));
-	FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvInertiaTolerance(TEXT("p.Chaos.InertiaConditioning.InvInertiaTolerance"), ChaosInertiaConditioningInvInertiaTolerance, TEXT(""));
-	FAutoConsoleVariableRef  CVarChaosInertiaConditioningExtentTolerance(TEXT("p.Chaos.InertiaConditioning.ExtentTolerance"), ChaosInertiaConditioningExtentTolerance, TEXT(""));
+	FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvMassTolerance(
+		TEXT("p.Chaos.InertiaConditioning.InvMassTolerance"), 
+		ChaosInertiaConditioningInvMassTolerance, 
+		TEXT("Inertia conditioning is disabled for objects with inverse mass less than this."));
+	FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvInertiaTolerance(
+		TEXT("p.Chaos.InertiaConditioning.InvInertiaTolerance"), 
+		ChaosInertiaConditioningInvInertiaTolerance, 
+		TEXT("Inertia conditioning is disabled for objects with inverse inertia less than this. The default value disables Inertia Conditioing for mediums to large objects."));
+	FAutoConsoleVariableRef  CVarChaosInertiaConditioningExtentTolerance(
+		TEXT("p.Chaos.InertiaConditioning.ExtentTolerance"), 
+		ChaosInertiaConditioningExtentTolerance, 
+		TEXT("Inertia conditioning is disabled for objects with dimensions smaller than this."));
 }
 
 namespace Chaos

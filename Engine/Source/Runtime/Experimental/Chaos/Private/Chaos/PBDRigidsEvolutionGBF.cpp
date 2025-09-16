@@ -32,8 +32,6 @@
 #include "ChaosDebugDraw/ChaosDDScene.h"
 #include "ChaosDebugDraw/ChaosDDTimeline.h"
 
-//UE_DISABLE_OPTIMIZATION
-
 namespace Chaos
 {
 #if !UE_BUILD_SHIPPING
@@ -113,8 +111,9 @@ namespace Chaos
 		FRealSingle ChaosSolverInertiaConditioningDistance = 20;
 		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningDistance(TEXT("p.Chaos.Solver.InertiaConditioning.Distance"), ChaosSolverInertiaConditioningDistance, TEXT("An input to inertia conditioning system. The joint distance error which needs to be stable (generate a low rotation)."));
 
-		// The ratio of joint error correction that comes from particle rotation versus translation
-		FRealSingle ChaosSolverInertiaConditioningRotationRatio = 2;
+		// The ratio of joint error correction that comes from particle rotation versus translation.
+		// NOTE: A value of 2.5 means that spheres (and cubes) are not effected by inertia conditioning (unless they have constraints outside their bounds).
+		FRealSingle ChaosSolverInertiaConditioningRotationRatio = 2.5f;
 		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningRotationRatio(TEXT("p.Chaos.Solver.InertiaConditioning.RotationRatio"), ChaosSolverInertiaConditioningRotationRatio, TEXT("An input to inertia conditioning system. The maximum ratio of joint correction from rotation versus translation"));
 
 		// If > 1, limits the inverse inertia components to be mo more than this multiple of the smallest component. Makes the objects more round. Set to 0 to disable.
