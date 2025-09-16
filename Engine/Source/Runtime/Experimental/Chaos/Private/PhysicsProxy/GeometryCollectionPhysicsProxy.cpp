@@ -378,24 +378,26 @@ void SetImplicitToPTParticles(Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3>* H
 	{
 		// Override collision filters and make this body collide with everything.
 		int32 CurrShape = 0;
-		FCollisionFilterData FilterData;
-		FilterData.Word1 = 0xFFFF; // this body channel
-		FilterData.Word3 = 0xFFFF; // collision candidate channels
+		FCollisionFilterData SimFilterData;
+		SimFilterData.Word1 = 0xFFFF; // this body channel
+		SimFilterData.Word3 = 0xFFFF; // collision candidate channels
+		FCollisionFilterData QueryFilterData;
+		QueryFilterData.Word3 = SimFilterData.Word3;
+		const Chaos::Filter::FCombinedShapeFilterData CombinedFilterData = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryFilterData, SimFilterData);
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Handle->ShapesArray())
 		{
 			Shape->SetSimEnabled(true);
 			Shape->SetCollisionTraceType(Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseDefault);
 			//Shape->CollisionTraceType = Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseSimpleAndComplex;
-			Shape->SetSimData(FilterData);
-			Shape->SetQueryData(FCollisionFilterData());
+			Shape->SetCombinedShapeFilterData(CombinedFilterData);
 		}
 	}
 	else
 	{
+		const Chaos::Filter::FCombinedShapeFilterData CombinedFilterData = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryFilterIn, SimFilterIn);
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Handle->ShapesArray())
 		{
-			Shape->SetSimData(SimFilterIn);
-			Shape->SetQueryData(QueryFilterIn);
+			Shape->SetCombinedShapeFilterData(CombinedFilterData);
 		}
 	}
 }

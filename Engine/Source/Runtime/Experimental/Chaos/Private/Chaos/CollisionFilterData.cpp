@@ -18,6 +18,9 @@ namespace Chaos::Filter
 	constexpr uint32 CollisionChannelMask = ((1 << NumCollisionChannelBits) - 1) << CollisionChannelBitsOffset;
 	constexpr uint32 MaskFilterMask = ((1 << NumMaskFilterBits) - 1) << MaskFilterBitsOffset;
 
+	constexpr uint32 LegacyQueryFlagsMask = (uint32)(EFilterFlags::SimpleCollision | EFilterFlags::ComplexCollision);
+	constexpr uint32 LegacySimFlagsMask = (uint32)(EFilterFlags::All) & ~LegacyQueryFlagsMask;
+
 	uint32 GetFlags(uint32 Word3)
 	{
 		const uint32 FilterFlags = (Word3 & FilterFlagsMask);
@@ -27,7 +30,7 @@ namespace Chaos::Filter
 	void SetFlags(uint32& Word3, uint32 Flags)
 	{
 		const uint32 Word3Cleared = Word3 & ~FilterFlagsMask;
-		Word3 = Word3Cleared | (Flags | FilterFlagsMask);
+		Word3 = Word3Cleared | (Flags & FilterFlagsMask);
 	}
 
 	bool HasFlag(uint32 Word3, EFilterFlags InFlag)
@@ -52,13 +55,17 @@ namespace Chaos::Filter
 		return Word3 >> (32u - NumMaskFilterBits);
 	}
 
-	void SetMaskFilter(uint32& Word3, uint8 MaskFilter)
+	void SetMaskFilter(uint32& Word3, uint8 InMaskFilter)
 	{
+		// Mask the input to make sure there's no bit overflows
+		constexpr uint32 InFilterMask = (1 << NumMaskFilterBits) - 1;
+		const uint32 MaskFilter = uint32(InMaskFilter) & InFilterMask;
+
 		static_assert(NumMaskFilterBits <= 8, "Only up to 8 extra filter bits are supported.");
 		// Clear the old mask filter bits
 		Word3 &= ~MaskFilterMask;
 		// Set the new mask filter bits
-		Word3 |= uint32(MaskFilter) << MaskFilterBitsOffset;
+		Word3 |= MaskFilter << MaskFilterBitsOffset;
 	}
 
 	FInstanceData::FInstanceData(const uint32 ActorId, const uint32 ComponentId)
@@ -105,6 +112,7 @@ namespace Chaos::Filter
 	void FShapeFilterData::SetFlags(EFilterFlags InFlags)
 	{
 		Chaos::Filter::SetFlags(Word3, (uint32)InFlags);
+		Chaos::Filter::SetFlags(SimWord3, (uint32)InFlags);
 	}
 
 	bool FShapeFilterData::HasFlag(EFilterFlags InFlag) const
@@ -120,6 +128,7 @@ namespace Chaos::Filter
 	void FShapeFilterData::SetMaskFilter(uint8 MaskFilter)
 	{
 		Chaos::Filter::SetMaskFilter(Word3, MaskFilter);
+		Chaos::Filter::SetMaskFilter(SimWord3, MaskFilter);
 	}
 
 	uint8 FShapeFilterData::GetCollisionChannelIndex() const
@@ -290,6 +299,22 @@ namespace Chaos::Filter
 
 	FCombinedShapeFilterData FShapeFilterBuilder::BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData)
 	{
+		// This is often called with logic like: (bComplex ? SimpleFilter : ComplexFilter, SimFilter).
+		// In this case, the sim filter won't match because of the simple/complex flags.
+		// Word3 should be separate apart from these flags though, so simply pretend we're setting a new query filter.
+		// Do a basic ensure that the filter mask and collision channels are the same, if not this is a bug.
+		if (QueryFilterData.Word3 != 0 && SimFilterData.Word3 != 0)
+		{
+			const uint32 SimFilterMask = SimFilterData.Word3 & MaskFilterMask;
+			const uint32 SimCollisionChannel = SimFilterData.Word3 & CollisionChannelMask;
+			const uint32 QueryFilterMask = QueryFilterData.Word3 & MaskFilterMask;
+			const uint32 QueryCollisionChannel = QueryFilterData.Word3 & CollisionChannelMask;
+			ensure(SimFilterMask == QueryFilterMask);
+			ensure(SimCollisionChannel == QueryCollisionChannel);
+		}
+		const uint32 Word3 = GetWord3FromNewQueryFilter(QueryFilterData.Word3, SimFilterData.Word3);
+
+
 		FCombinedShapeFilterData CombinedShapeFilterData;
 		CombinedShapeFilterData.InstanceData.ActorId = QueryFilterData.Word0;
 		CombinedShapeFilterData.InstanceData.ComponentId = SimFilterData.Word2;
@@ -297,36 +322,44 @@ namespace Chaos::Filter
 
 		CombinedShapeFilterData.ShapeFilterData.QueryBlockChannels = QueryFilterData.Word1;
 		CombinedShapeFilterData.ShapeFilterData.QueryOverlapChannels = QueryFilterData.Word2;
-		CombinedShapeFilterData.ShapeFilterData.Word3 = QueryFilterData.Word3;
+		CombinedShapeFilterData.ShapeFilterData.Word3 = Word3;
 		CombinedShapeFilterData.ShapeFilterData.SimBlockChannels = SimFilterData.Word1;
-		CombinedShapeFilterData.ShapeFilterData.SimWord3 = SimFilterData.Word3;
+		CombinedShapeFilterData.ShapeFilterData.SimWord3 = Word3;
 
 		return CombinedShapeFilterData;
 	}
 
 	void FShapeFilterBuilder::SetLegacyShapeQueryFilter(FCombinedShapeFilterData& CombinedShapeFilterData, const FCollisionFilterData& QueryFilterData)
 	{
-		const FCollisionFilterData SimFilterData = GetLegacyShapeSimFilter(CombinedShapeFilterData);
-		CombinedShapeFilterData = BuildFromLegacyShapeFilter(QueryFilterData, SimFilterData);
+		FCollisionFilterData SimFilterData = GetLegacyShapeSimFilter(CombinedShapeFilterData);
+		const uint32 Word3 = GetWord3FromNewQueryFilter(QueryFilterData.Word3, SimFilterData.Word3);
+		BuildFromLegacyShapeFilter(QueryFilterData, SimFilterData, Word3, CombinedShapeFilterData);
 	}
 
 	void FShapeFilterBuilder::SetLegacyShapeSimFilter(FCombinedShapeFilterData& CombinedShapeFilterData, const FCollisionFilterData& SimFilterData)
 	{
 		const FCollisionFilterData QueryFilterData = GetLegacyShapeQueryFilter(CombinedShapeFilterData);
-		CombinedShapeFilterData = BuildFromLegacyShapeFilter(QueryFilterData, SimFilterData);
+		const uint32 Word3 = GetWord3FromNewSimFilter(SimFilterData.Word3, QueryFilterData.Word3);
+		BuildFromLegacyShapeFilter(QueryFilterData, SimFilterData, Word3, CombinedShapeFilterData);
 	}
 
 	void FShapeFilterBuilder::GetLegacyShapeFilter(const FCombinedShapeFilterData& CombinedShapeFilterData, FCollisionFilterData& OutQueryFilterData, FCollisionFilterData& OutSimFilterData)
 	{
+		// Grab whichever word3 is valid (temporary safeguard for legacy).
+		const FShapeFilterData& ShapeFilterData = CombinedShapeFilterData.ShapeFilterData;
+		const uint32 Word3 = ShapeFilterData.Word3 != 0 ? ShapeFilterData.Word3 : ShapeFilterData.SimWord3;
+		// We expect the word3's to always be equal in the transition period before removal of SimWord3.
+		ensure(ShapeFilterData.Word3 == ShapeFilterData.SimWord3);
+
 		OutQueryFilterData.Word0 = CombinedShapeFilterData.InstanceData.ActorId;
 		OutSimFilterData.Word2 = CombinedShapeFilterData.InstanceData.ComponentId;
 		OutSimFilterData.Word0 = CombinedShapeFilterData.InstanceData.BodyIndex;
 
 		OutQueryFilterData.Word1 = CombinedShapeFilterData.ShapeFilterData.QueryBlockChannels;
 		OutQueryFilterData.Word2 = CombinedShapeFilterData.ShapeFilterData.QueryOverlapChannels;
-		OutQueryFilterData.Word3 = CombinedShapeFilterData.ShapeFilterData.Word3;
+		OutQueryFilterData.Word3 = Word3;
 		OutSimFilterData.Word1 = CombinedShapeFilterData.ShapeFilterData.SimBlockChannels;
-		OutSimFilterData.Word3 = CombinedShapeFilterData.ShapeFilterData.SimWord3;
+		OutSimFilterData.Word3 = Word3;
 	}
 
 	FCollisionFilterData FShapeFilterBuilder::GetLegacyShapeQueryFilter(const FCombinedShapeFilterData& CombinedShapeFilterData)
@@ -341,6 +374,45 @@ namespace Chaos::Filter
 		FCollisionFilterData QueryFilter, SimFilter;
 		GetLegacyShapeFilter(CombinedShapeFilterData, QueryFilter, SimFilter);
 		return SimFilter;
+	}
+
+	uint32 FShapeFilterBuilder::GetWord3FromNewSimFilter(const uint32 SimWord3, const uint32 QueryWord3)
+	{
+		// If the sim's word3 isn't set, this is likely legacy setting an empty sim word or an ordering issue, so we just use the query word3.
+		// Otherwise, the new word3 is the sim's word3 with a few bits stolen from the flag of the query word3 (simple/complex only affect queries currently).
+		if (SimWord3 != 0)
+		{
+			const uint32 MaskFilter = SimWord3 & MaskFilterMask;
+			const uint32 ChannelIndex = SimWord3 & CollisionChannelMask;
+			const uint32 Flags = (SimWord3 & LegacySimFlagsMask) | (QueryWord3 & LegacyQueryFlagsMask);
+			return MaskFilter | ChannelIndex | Flags;
+		}
+		return QueryWord3;
+	}
+
+	uint32 FShapeFilterBuilder::GetWord3FromNewQueryFilter(const uint32 QueryWord3, const uint32 SimWord3)
+	{
+		if (QueryWord3 != 0)
+		{
+			const uint32 MaskFilter = QueryWord3 & MaskFilterMask;
+			const uint32 ChannelIndex = QueryWord3 & CollisionChannelMask;
+			const uint32 Flags = (SimWord3 & LegacySimFlagsMask) | (QueryWord3 & LegacyQueryFlagsMask);
+			return MaskFilter | ChannelIndex | Flags;
+		}
+		return SimWord3;
+	}
+
+	void FShapeFilterBuilder::BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData, const uint32 Word3, FCombinedShapeFilterData& OutCombinedShapeFilterData)
+	{
+		OutCombinedShapeFilterData.InstanceData.ActorId = QueryFilterData.Word0;
+		OutCombinedShapeFilterData.InstanceData.ComponentId = SimFilterData.Word2;
+		OutCombinedShapeFilterData.InstanceData.BodyIndex = SimFilterData.Word0;
+
+		OutCombinedShapeFilterData.ShapeFilterData.QueryBlockChannels = QueryFilterData.Word1;
+		OutCombinedShapeFilterData.ShapeFilterData.QueryOverlapChannels = QueryFilterData.Word2;
+		OutCombinedShapeFilterData.ShapeFilterData.Word3 = Word3;
+		OutCombinedShapeFilterData.ShapeFilterData.SimBlockChannels = SimFilterData.Word1;
+		OutCombinedShapeFilterData.ShapeFilterData.SimWord3 = Word3;
 	}
 
 	FQueryFilterData FQueryFilterBuilder::CreateLegacyObjectTypeFilter(const uint32 ObjectTypesToQuery, const bool bMultiTrace, const uint8 IgnoreMask, const EFilterFlags FilterFlags)

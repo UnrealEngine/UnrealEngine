@@ -15,6 +15,7 @@ namespace Chaos
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		QueryData = InQueryData;
+		SimData.Word3 = QueryData.Word3 = Chaos::Filter::FShapeFilterBuilder::GetWord3FromNewQueryFilter(QueryData.Word3, SimData.Word3);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -29,6 +30,7 @@ namespace Chaos
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SimData = InSimData;
+		SimData.Word3 = QueryData.Word3 = Chaos::Filter::FShapeFilterBuilder::GetWord3FromNewSimFilter(SimData.Word3, QueryData.Word3);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 

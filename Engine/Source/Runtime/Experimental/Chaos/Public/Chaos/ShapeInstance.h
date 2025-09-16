@@ -442,6 +442,7 @@ namespace Chaos
 		}
 
 		template <typename Lambda>
+		UE_DEPRECATED(5.8, "Get/SetCombinedShapeFilterData instead")
 		void ModifySimData(const Lambda& LambdaFunc)
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -690,7 +691,9 @@ namespace Chaos
 		void SetProxy(IPhysicsProxyBase* InProxy) { check(false); }
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		template <typename Lambda> void ModifySimData(const Lambda& LambdaFunc) { LambdaFunc(CollisionData.SimData); }
+		template <typename Lambda>
+		UE_DEPRECATED(5.8, "Get/SetCombinedShapeFilterData instead")
+		void ModifySimData(const Lambda& LambdaFunc) { LambdaFunc(CollisionData.SimData); }
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		template <typename Lambda> void ModifyMaterials(const Lambda& LambdaFunc) { LambdaFunc(GetMaterialDataImpl().Materials); }
 		template <typename Lambda> void ModifyMaterialMasks(const Lambda& LambdaFunc) { LambdaFunc(GetMaterialDataImpl().MaterialMasks); }

@@ -590,11 +590,6 @@ namespace ChaosTest {
 		InParticles.SetObjectStateLowLevel(EObjectStateType::Dynamic);
 
 		::ChaosTest::SetParticleSimDataToCollide({ &InParticles });
-		//for (const TUniquePtr<Chaos::FPerShapeData>& Shape : InParticles.ShapesArray())
-		//{
-		//	Shape->SimData.Word3 = 1;
-		//	Shape->SimData.Word1 = 1;
-		//}
 	}
 
 	FPBDRigidParticleHandle* AppendDynamicParticleConvexBox(FPBDRigidsSOAs& SOAs, const FVec3& Scale)
@@ -672,17 +667,22 @@ namespace ChaosTest {
 		return FVec3(FVector::UpVector);
 	}
 
+	void SetShapeFilterToCollide(Chaos::FPerShapeData& Shape)
+	{
+		// TODO @ JoshD: Update to use new API once builder API is finalized.
+		FCollisionFilterData FilterData = Shape.GetSimData();
+		FilterData.Word1 = 1;
+		FilterData.Word3 = 1;
+		Shape.SetSimData(FilterData);
+	}
+
 	void SetParticleSimDataToCollide(TArray< Chaos::FGeometryParticle* > ParticleArray)
 	{
 		for (Chaos::FGeometryParticle* Particle : ParticleArray)
 		{
 			for (const TUniquePtr<Chaos::FPerShapeData>& Shape :Particle->ShapesArray())
 			{
-				Shape->ModifySimData([](auto& SimData)
-				{
-					SimData.Word3 = 1;
-					SimData.Word1 = 1;
-				});
+				SetShapeFilterToCollide(*Shape);
 			}
 		}
 	}
@@ -692,11 +692,7 @@ namespace ChaosTest {
 		{
 			for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle->ShapesArray())
 			{
-				Shape->ModifySimData([](auto& SimData)
-				{
-					SimData.Word3 = 1;
-					SimData.Word1 = 1;
-				});
+				SetShapeFilterToCollide(*Shape);
 			}
 		}
 	}

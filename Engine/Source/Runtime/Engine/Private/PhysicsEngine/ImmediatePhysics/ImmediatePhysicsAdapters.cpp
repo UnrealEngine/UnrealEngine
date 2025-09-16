@@ -126,6 +126,9 @@ namespace ImmediatePhysics
 		// @todo(chaos): we need an API for setting up filters
 		BodyCollisionData.CollisionFilterData.SimFilter.Word1 = 0xFFFF;
 		BodyCollisionData.CollisionFilterData.SimFilter.Word3 = 0xFFFF;
+		// Ensure the word3s are equal (until collision filter refactor is complete)
+		BodyCollisionData.CollisionFilterData.QuerySimpleFilter.Word3 = 0xFFFF;
+		BodyCollisionData.CollisionFilterData.QueryComplexFilter.Word3 = 0xFFFF;
 		BodyCollisionData.CollisionFlags.bEnableSimCollisionSimple = true;
 
 		BodyInstance->BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, BodyInstance->GetCollisionEnabled(), BodyInstance->BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);

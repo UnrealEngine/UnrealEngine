@@ -510,6 +510,7 @@ namespace ChaosTest {
 		FCollisionFilterData NewParticleQueryFilter;
 		NewParticleQueryFilter.Word1 = TNumericLimits<int32>::Max();
 		NewParticleQueryFilter.Word2 = TNumericLimits<int32>::Max();
+		NewParticleQueryFilter.Word3 = TNumericLimits<int32>::Max();
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
 		{
 			PRAGMA_DISABLE_INTERNAL_WARNINGS

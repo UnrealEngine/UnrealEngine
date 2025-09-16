@@ -104,6 +104,7 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 	QueryFilterData.Word2 |= QueryFilterData.Word1;
 	QueryFilterData.Word1 = 0;
 	QueryFilterData.Word3 |= EPDF_SimpleCollision | EPDF_ComplexCollision;
+	SimFilterData.Word3 = QueryFilterData.Word3;
 
 	// Make the geometry
 	ParticleHandle.SetGeometry(BoxGeom);
