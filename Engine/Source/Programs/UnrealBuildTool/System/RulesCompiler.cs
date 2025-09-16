@@ -335,6 +335,7 @@ namespace UnrealBuildTool
 					foreach (DirectoryReference RootDirectory in ProjectDirectories)
 					{
 						populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Source"));
+						populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Intermediate", "Source"));
 					}
 					Rules.Populate(populateDirs);
 				}
