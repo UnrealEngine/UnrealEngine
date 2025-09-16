@@ -81,7 +81,7 @@ class FPCGEditor : public FAssetEditorToolkit, public FGCObject, public FSelfReg
 {
 public:
 	/** Edits the specified PCGGraph */
-	PCGEDITOR_API void Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UPCGGraph* InPCGGraph);
+	PCGEDITOR_API void Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UPCGGraph* InPCGGraph, UObject* InObjectToEdit = nullptr);
 
 	/** Get the PCG editor graph being edited. */
 	PCGEDITOR_API UPCGEditorGraph* GetPCGEditorGraph();
