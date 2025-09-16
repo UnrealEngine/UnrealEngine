@@ -5322,15 +5322,17 @@ void UPrimitiveComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
 {
 	Super::ComputeHLODHash(HashBuilder);
 
-	FHLODHashScope HashScope(HashBuilder, TEXT("UPrimitiveComponent"));
+	HashBuilder.HashField(GetComponentTransform(), TEXT("TransformHash"));
+	HashBuilder.HashField(HLODBatchingPolicy, GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, HLODBatchingPolicy));
+	HashBuilder.HashField(CastShadow, GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, CastShadow));
+	HashBuilder.HashField(bCastStaticShadow, GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastStaticShadow));
+	HashBuilder.HashField(bCastDynamicShadow, GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastDynamicShadow));
+	HashBuilder.HashField(bCastFarShadow, GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastFarShadow));
 
-	HashBuilder << GetComponentTransform() << FHLODHashContext(TEXT("Transform"));
-	HashBuilder << HLODBatchingPolicy << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, HLODBatchingPolicy));
-	HashBuilder << CastShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, CastShadow));
-	HashBuilder << bCastStaticShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastStaticShadow));
-	HashBuilder << bCastDynamicShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastDynamicShadow));
-	HashBuilder << bCastFarShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastFarShadow));
-	HashBuilder << GetCustomPrimitiveData() << FHLODHashContext(TEXT("CustomPrimitiveData"));
+	if (!GetCustomPrimitiveData().Data.IsEmpty())
+	{
+		HashBuilder.HashField(GetCustomPrimitiveData(), TEXT("CustomPrimitiveData"));
+	}
 	
 	// Materials
 	const int32 NumMaterials = GetNumMaterials();

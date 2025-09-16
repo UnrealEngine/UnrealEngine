@@ -21,6 +21,7 @@ class AActor;
 class AWorldPartitionHLOD;
 class UHLODBuilder;
 class UHLODBuilderSettings;
+class FHLODHashBuilder;
 class UMaterial;
 class UWorldPartition;
 class UWorldPartitionHLODModifier;
@@ -59,6 +60,7 @@ public:
 	UHLODLayer* GetParentLayer() const { return ParentLayer; }
 	void SetParentLayer(UHLODLayer* InParentLayer) { ParentLayer = InParentLayer; }
 	ENGINE_API bool DoesRequireWarmup() const;
+	ENGINE_API void ComputeHLODHash(FHLODHashBuilder& InHLODHashBuilder) const;
 
 	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
 	ENGINE_API FName GetRuntimeGrid(uint32 InHLODLevel) const;

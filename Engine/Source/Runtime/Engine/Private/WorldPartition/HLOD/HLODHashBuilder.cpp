@@ -5,24 +5,24 @@
 #if WITH_EDITOR
 
 #include "Engine/HLODProxy.h"
+#include "Engine/Level.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/TransformUtilities.h"
 #include "WorldPartition/HLOD/HLODBuilder.h"
 
-void FHLODHashBuilder::PushContext(const TCHAR* Context)
+void FHLODHashBuilder::PushObjectContext(const UObject* InObjectContext)
 {
-	LogContext(Context, false);
-
-	++IndentationLevel;
+	UObject* StopOuter = InObjectContext->IsA<UActorComponent>() ? InObjectContext->GetTypedOuter<ULevel>() : nullptr;
+	FString ObjectPath = InObjectContext->GetFullName(StopOuter);
+	ObjectContextStack.Push(*ObjectPath);
 }
 
-void FHLODHashBuilder::PopContext()
+void FHLODHashBuilder::PopObjectContext()
 {
-	check(IndentationLevel > 0);
-	--IndentationLevel;
+	check(!ObjectContextStack.IsEmpty());
+	ObjectContextStack.Pop();
 }
 
 FArchive& FHLODHashBuilder::operator<<(FTransform InTransform)
@@ -31,14 +31,34 @@ FArchive& FHLODHashBuilder::operator<<(FTransform InTransform)
 	return *this;
 }
 
+uint32 FHLODHashBuilder::AddAssetReference(UObject* Asset, TFunctionRef<uint32()> GetHashFunc)
+{
+	check(Asset != nullptr);
+
+	FName AssetName(Asset->GetPathName());
+
+	FAssetHash& AssetHash = AssetsHashes.FindOrAdd(AssetName);
+	if (AssetHash.Hash == 0)
+	{
+		AssetHash.Hash = GetHashFunc();
+		AssetHash.AssetType = Asset->GetClass()->GetFName();
+	}
+
+	if (!ObjectContextStack.IsEmpty())
+	{		
+		ObjectsReferences.FindOrAdd(ObjectContextStack.Top()).ReferencedAssets.Add(AssetName);
+	}
+
+	return AssetHash.Hash;
+}
+
 FArchive& FHLODHashBuilder::operator<<(UObject*& InObject)
 {
 	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(InObject))
 	{
-		FHLODHashScope HashScope(*this, TEXT("UMaterialInterface"));
+		*this << AddAssetReference(MaterialInterface, [&]() { return UHLODProxy::GetCRC(MaterialInterface); });
 
-		*this << UHLODProxy::GetCRC(MaterialInterface);
-		*this << FHLODHashContext(TEXT("%s (%s)"), *InObject->GetClass()->GetName(), *InObject->GetName());
+		FHLODHashScope HashScopeMaterial(*this, MaterialInterface);
 
 		TArray<UTexture*> Textures;
 		MaterialInterface->GetUsedTextures(Textures);
@@ -46,8 +66,9 @@ FArchive& FHLODHashBuilder::operator<<(UObject*& InObject)
 	
 		if (UMaterialInterface* NaniteOverride = MaterialInterface->GetNaniteOverride())
 		{ 
-			*this << UHLODProxy::GetCRC(NaniteOverride);
-			*this << FHLODHashContext(TEXT("%s (%s)"), *NaniteOverride->GetClass()->GetName(), *NaniteOverride->GetName());
+			*this << AddAssetReference(NaniteOverride, [&]() { return UHLODProxy::GetCRC(NaniteOverride); });
+
+			FHLODHashScope HashScopeNaniteMaterial(*this, NaniteOverride);
 
 			Textures.Reset();
 			NaniteOverride->GetUsedTextures(Textures);
@@ -56,17 +77,11 @@ FArchive& FHLODHashBuilder::operator<<(UObject*& InObject)
 	}
 	else if (UTexture* Texture = Cast<UTexture>(InObject))
 	{
-		FHLODHashScope HashScope(*this, TEXT("UTexture"));
-
-		*this << UHLODProxy::GetCRC(Texture);
-		*this << FHLODHashContext(TEXT("%s (%s)"), *InObject->GetClass()->GetName(), *InObject->GetName());
+		*this << AddAssetReference(Texture, [&]() { return UHLODProxy::GetCRC(Texture); });
 	}
 	else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InObject))
 	{
-		FHLODHashScope HashScope(*this, TEXT("UStaticMesh"));
-
-		*this << UHLODProxy::GetCRC(StaticMesh);
-		*this << FHLODHashContext(TEXT("%s (%s)"), *InObject->GetClass()->GetName(), *InObject->GetName());
+		*this << AddAssetReference(StaticMesh, [&]() { return UHLODProxy::GetCRC(StaticMesh); });
 	}
 	else
 	{
@@ -100,18 +115,183 @@ FArchive& FHLODHashBuilder::operator<<(USkinnedAsset* InSkinnedAsset)
 	return *this << Object;
 }
 
-void FHLODHashBuilder::LogContext(const TCHAR* Context, bool bOutputHash)
+static FString GetTypePrefixFromClassName(const FName& ClassFName)
 {
-	FString Indentation = FString::ChrN(IndentationLevel * 4, TEXT(' '));
+	const FString C = ClassFName.ToString();
+	if (C.Contains(TEXT("Material")))                             		 return TEXT("MAT");
+	if (C.Contains(TEXT("Texture")))                              		 return TEXT("TEX");
+	if (C.Contains(TEXT("StaticMesh")))                           		 return TEXT("SM");
+	if (C.Contains(TEXT("SkeletalMesh")) || C.Contains(TEXT("Skinned"))) return TEXT("SK");
+	return TEXT("OBJ");
+}
 
-	if (bOutputHash)
+static uint16 StablePathId16(const FName& AssetPath)
+{
+	FString Norm = AssetPath.ToString();
+	Norm.ToLowerInline();
+	Norm.ReplaceInline(TEXT("\\"), TEXT("/"), ESearchCase::CaseSensitive);
+	return static_cast<uint16>(FCrc::StrCrc32(*Norm) & 0xFFFF);
+}
+
+// Build final label from type prefix + 16-bit id.
+static FString MakeTypeAwareLabel16(const FString& TypePrefix, uint16 Id16)
+{
+	return FString::Printf(TEXT("@%s-%04X"), *TypePrefix, Id16);
+}
+
+FString FHLODHashBuilder::BuildHashReport() const
+{
+	FString Out;
+	static constexpr int32 ReserveSize = 64 * 1024;
+	Out.Reserve(ReserveSize);
+
+	// Collect & sort asset paths
+	TArray<FName> SortedAssetNames;
+	SortedAssetNames.Reserve(AssetsHashes.Num());
+	AssetsHashes.GenerateKeyArray(SortedAssetNames);
+	SortedAssetNames.Sort([](const FName& A, const FName& B)
 	{
-		UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("%s- %s = %x"), *Indentation, Context, GetCrc());
-	}
-	else
+		return A.ToString().Compare(B.ToString(), ESearchCase::IgnoreCase) < 0;
+	});
+
+	// Generate short asset labels ("@TYP-XXXX")
+	TMap<FName, FString> AssetLabels;	// AssetName to label
+	TSet<FString>        UsedLabels;	// "@TYP-XXXX" taken?
+	AssetLabels.Reserve(SortedAssetNames.Num());
+	UsedLabels.Reserve(SortedAssetNames.Num());
+
+	for (const FName& AssetName : SortedAssetNames)
 	{
-		UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("%s- %s"), *Indentation, Context);
+		const FAssetHash* Entry = AssetsHashes.Find(AssetName);
+		const FName AssetType = Entry ? Entry->AssetType : NAME_None;
+
+		const FString Prefix = GetTypePrefixFromClassName(AssetType);
+		uint16 Id16 = StablePathId16(AssetName);
+
+		// Handle collisions - increment id until a free one is found
+		// This is deterministic because input order is the sorted asset path order.
+		FString Token;
+		for (uint32 Attempt = 0; Attempt < 65536u; ++Attempt)
+		{
+			Token = MakeTypeAwareLabel16(Prefix, Id16);
+			if (!UsedLabels.Contains(Token))
+			{
+				UsedLabels.Add(Token);
+				break;
+			}
+			Id16 = static_cast<uint16>(Id16 + 1);
+		}
+
+		AssetLabels.Add(AssetName, Token);
 	}
+
+	Out += TEXT("## Global Fields ##\n");
+	for (const TTuple<FName, FString>& Field : GlobalFields)
+	{
+		Out += FString::Printf(TEXT("\n    * %s: %s"), *Field.Key.ToString(), *Field.Value);
+	}
+
+	Out += TEXT("\n\n## Referenced Assets ##\n");
+
+ 	// Referenced assets have no fields, we only track their hashes. We don't want to show them in the Objects section.
+	// Keep a list of the keys we consume here so we can skip them later
+	TSet<FString> SuppressedObjectKeys;
+	SuppressedObjectKeys.Reserve(SortedAssetNames.Num());
+
+	// Get a string containing all referenced assets (sorted)
+	auto GetReferencesString = [&AssetLabels](const FObjectHash& ObjectHashes)
+	{
+		TArray<FString> Labels;
+		Labels.Reserve(ObjectHashes.ReferencedAssets.Num());
+		for (const FName& RefAssetName : ObjectHashes.ReferencedAssets)
+		{
+			if (const FString* Label = AssetLabels.Find(RefAssetName))
+			{
+				Labels.Add(*Label);
+			}
+		}
+		Labels.Sort([](const FString& A, const FString& B)
+		{
+			return A.Compare(B, ESearchCase::CaseSensitive) < 0;
+		});
+
+		FString RefsStr;
+		for (int32 i = 0; i < Labels.Num(); ++i)
+		{
+			if (i > 0)
+			{
+				RefsStr += TEXT(" ");
+			}
+			RefsStr += Labels[i];
+		}
+		return RefsStr;
+	};
+
+	// Assets section (sorted by asset path)
+	for (const FName& AssetName : SortedAssetNames)
+	{
+		const FAssetHash* AssetEntry = AssetsHashes.Find(AssetName);
+		const uint32 Hash = AssetEntry ? AssetEntry->Hash : 0u;
+		const FName  Type = AssetEntry ? AssetEntry->AssetType : NAME_None;
+		const FString& Label = AssetLabels.FindChecked(AssetName);
+
+		FString RefsStr;
+		const FString ContextKey = Type.ToString() + TEXT(" ") + AssetName.ToString();
+		if (const FObjectHash* ContextObj = ObjectsReferences.Find(ContextKey))
+		{
+			if (!ContextObj->ReferencedAssets.IsEmpty())
+			{
+				RefsStr = TEXT(", References=") + GetReferencesString(*ContextObj);
+			}
+			SuppressedObjectKeys.Add(ContextKey);
+		}
+
+		Out += FString::Printf(TEXT("%s: %s %s (Hash=%08X%s)\n"),
+			*Label,
+			*Type.ToString(),
+			*AssetName.ToString(),
+			Hash,
+			*RefsStr);
+	}
+
+	// Objects section (sorted), skipping any keys consumed above
+	TArray<FString> SortedObjectPaths;
+	SortedObjectPaths.Reserve(ObjectsReferences.Num());
+	ObjectsReferences.GenerateKeyArray(SortedObjectPaths);
+	SortedObjectPaths.Sort([](const FString& A, const FString& B)
+	{
+		return A.Compare(B, ESearchCase::IgnoreCase) < 0;
+	});
+
+	Out += TEXT("\n## Source Components ##\n");
+
+	for (const FString& ObjPath : SortedObjectPaths)
+	{
+		if (SuppressedObjectKeys.Contains(ObjPath))
+		{
+			continue; // Object already shown in the "Referenced Assets" section
+		}
+
+		const FObjectHash& ObjectHashes = ObjectsReferences.FindChecked(ObjPath);
+
+		Out += ObjPath;
+
+		for (const TTuple<FName, FString>& Field : ObjectHashes.Fields)
+		{
+			Out += FString::Printf(TEXT("    * %s: %s\n"), *Field.Key.ToString(), *Field.Value);
+		}
+
+		if (!ObjectHashes.ReferencedAssets.IsEmpty())
+		{
+			Out += TEXT("    * References: ");
+			Out += GetReferencesString(ObjectHashes);
+			Out += TEXT("\n");
+		}
+
+		Out += TEXT("\n");
+	}
+
+	return Out;
 }
 
 #endif // #if WITH_EDITOR

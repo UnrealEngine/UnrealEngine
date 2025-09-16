@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/Builders/HLODBuilderMeshMerge.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 
 #include "Algo/ForEach.h"
 #include "Engine/Engine.h"
@@ -52,40 +53,25 @@ UHLODBuilderMeshMergeSettings::UHLODBuilderMeshMergeSettings(const FObjectInitia
 	}
 }
 
-uint32 UHLODBuilderMeshMergeSettings::GetCRC() const
+void UHLODBuilderMeshMergeSettings::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 {
-	UHLODBuilderMeshMergeSettings& This = *const_cast<UHLODBuilderMeshMergeSettings*>(this);
-
-	FArchiveCrc32 Ar;
-
 	// Base mesh merge key, changing this will force a rebuild of all HLODs from this builder
-	FString HLODBaseKey = "F906DCC49BCB4102A821B20D64C6E93B";
-	Ar << HLODBaseKey;
+	FString HLODBaseKey = TEXT("F906DCC49BCB4102A821B20D64C6E93B");
+	InHashBuilder.HashField(HLODBaseKey, TEXT("MeshMergeBaseKey"));
 
-	Ar << This.MeshMergeSettings;
-	UE_LOG(LogHLODBuilder, VeryVerbose, TEXT(" - MeshMergeSettings = %d"), Ar.GetCrc());
+	InHashBuilder.HashField(MeshMergeSettings, TEXT("MeshMergeSettingsHash"));
 
 	if (MeshMergeSettings.bMergeMaterials)
 	{
 		IMaterialBakingModule& Module = FModuleManager::Get().LoadModuleChecked<IMaterialBakingModule>("MaterialBaking");
-		uint32 MaterialBakingModuleCRC = Module.GetCRC();
-		Ar << MaterialBakingModuleCRC;
+		InHashBuilder.HashField(Module.GetCRC(), TEXT("MaterialBakingModuleHash"));
 
 		static const auto MeshMergeUtilitiesUVGenerationMethodCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("MeshMergeUtilities.UVGenerationMethod"));
 		int32 MeshMergeUtilitiesUVGenerationMethod = (MeshMergeUtilitiesUVGenerationMethodCVar != nullptr) ? MeshMergeUtilitiesUVGenerationMethodCVar->GetInt() : 0;
-		Ar << MeshMergeUtilitiesUVGenerationMethod;
+		InHashBuilder.HashField(MeshMergeUtilitiesUVGenerationMethod, TEXT("MeshMergeUtilitiesUVGenerationMethod"));
 	}
 
-	uint32 Hash = Ar.GetCrc();
-
-	if (HLODMaterial)
-	{
-		uint32 MaterialCRC = UHLODProxy::GetCRC(HLODMaterial);
-		UE_LOG(LogHLODBuilder, VeryVerbose, TEXT(" - Material = %d"), MaterialCRC);
-		Hash = HashCombineFast(Hash, MaterialCRC);
-	}
-
-	return Hash;
+	InHashBuilder << HLODMaterial;
 }
 
 TSubclassOf<UHLODBuilderSettings> UHLODBuilderMeshMerge::GetSettingsClass() const

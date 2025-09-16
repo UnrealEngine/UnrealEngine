@@ -16,7 +16,7 @@ class UHLODBuilderMeshSimplifySettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	WORLDPARTITIONHLODUTILITIES_API virtual uint32 GetCRC() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const override;
 
 	/** Simplified mesh generation settings */
 	UPROPERTY(EditAnywhere, Category = HLOD)

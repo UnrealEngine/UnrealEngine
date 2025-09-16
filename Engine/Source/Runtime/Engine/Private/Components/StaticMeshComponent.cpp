@@ -3042,22 +3042,24 @@ void UStaticMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
 {
 	Super::ComputeHLODHash(HashBuilder);
 
-	FHLODHashScope HashScope(HashBuilder, TEXT("UStaticMeshComponent"));
-
-	HashBuilder << ForcedLodModel << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, ForcedLodModel));
+	if (ForcedLodModel > 0)
+	{
+		HashBuilder.HashField(ForcedLodModel, GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, ForcedLodModel));
+	}
 	
 	int32 Width, Height;
 	if (GetLightMapResolution(Width, Height))
 	{
-		HashBuilder << Width << Height << FHLODHashContext(TEXT("LightMapResolution"));
+		HashBuilder.HashField(FIntVector2(Width, Height), TEXT("LightMapResolution"));
 	}
 	
 	for (const FStaticMeshComponentLODInfo& LODInfo : LODData)
 	{
 		if (LODInfo.OverrideVertexColors)
 		{
-			HashBuilder.Serialize((uint8*)LODInfo.OverrideVertexColors->GetVertexData(), LODInfo.OverrideVertexColors->GetNumVertices() * LODInfo.OverrideVertexColors->GetStride());
-			HashBuilder << FHLODHashContext(TEXT("OverrideVertexColors"));
+			FArchiveCrc32 Ar;
+			Ar.Serialize((uint8*)LODInfo.OverrideVertexColors->GetVertexData(), LODInfo.OverrideVertexColors->GetNumVertices() * LODInfo.OverrideVertexColors->GetStride());
+			HashBuilder.HashField(Ar.GetCrc(), TEXT("OverrideVertexColors"));
 		}
 	}
 	

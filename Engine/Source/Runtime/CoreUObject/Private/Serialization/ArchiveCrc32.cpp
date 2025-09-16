@@ -8,6 +8,7 @@
 
 FArchiveCrc32::FArchiveCrc32(uint32 InCRC, UObject* InRootObject)
 	: CRC(InCRC)
+	, InitialCRC(InCRC)
 	, RootObject(InRootObject)
 {
 }
@@ -44,4 +45,10 @@ FArchive& FArchiveCrc32::operator<<(class UObject*& Object)
 	}
 
 	return *this;
+}
+
+void FArchiveCrc32::Reset()
+{
+	FArchiveUObject::Reset();
+	CRC = InitialCRC;
 }

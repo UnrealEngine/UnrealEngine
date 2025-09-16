@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/Builders/HLODBuilderMeshApproximate.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 
 #include "Algo/ForEach.h"
 #include "Components/StaticMeshComponent.h"
@@ -40,29 +41,13 @@ UHLODBuilderMeshApproximateSettings::UHLODBuilderMeshApproximateSettings(const F
 #endif
 }
 
-uint32 UHLODBuilderMeshApproximateSettings::GetCRC() const
+void UHLODBuilderMeshApproximateSettings::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 {
-	UHLODBuilderMeshApproximateSettings& This = *const_cast<UHLODBuilderMeshApproximateSettings*>(this);
-
-	FArchiveCrc32 Ar;
-
 	// Base key, changing this will force a rebuild of all HLODs from this builder
-	FString HLODBaseKey = "4E9BB187B38645A08B424895C5268B8A";
-	Ar << HLODBaseKey;
-
-	Ar << This.MeshApproximationSettings;
-	UE_LOG(LogHLODBuilder, VeryVerbose, TEXT(" - MeshApproximationSettings = %d"), Ar.GetCrc());
-
-	uint32 Hash = Ar.GetCrc();
-
-	if (HLODMaterial)
-	{
-		uint32 MaterialCRC = UHLODProxy::GetCRC(HLODMaterial);
-		UE_LOG(LogHLODBuilder, VeryVerbose, TEXT(" - Material = %d"), MaterialCRC);
-		Hash = HashCombineFast(Hash, MaterialCRC);
-	}
-
-	return Hash;
+	FString HLODBaseKey = TEXT("4E9BB187B38645A08B424895C5268B8A");
+	InHashBuilder.HashField(HLODBaseKey, TEXT("MeshApproximateBaseKey"));
+	InHashBuilder.HashField(MeshApproximationSettings, TEXT("MeshApproximationSettingsHash"));
+	InHashBuilder << HLODMaterial;
 }
 
 TSubclassOf<UHLODBuilderSettings> UHLODBuilderMeshApproximate::GetSettingsClass() const

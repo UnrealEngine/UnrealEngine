@@ -10,6 +10,7 @@
 #include "WorldPartition/ContentBundle/ContentBundleActivationScope.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
@@ -32,6 +33,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstance.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -50,41 +52,33 @@ TAutoConsoleVariable<bool> CVarHLODUseLegacy32BitNameHash(
 	TEXT("Force the use of 32-bit hashing to use when generating HLOD actor names. Switching to 64-bit will result in new names/new actor files."),
 	ECVF_ReadOnly);
 
-static uint32 ComputeHLODHash(AWorldPartitionHLOD* InHLODActor, const TArray<UActorComponent*>& InSourceComponents)
+static void ComputeHLODHash(FHLODHashBuilder& InHashBuilder, AWorldPartitionHLOD* InHLODActor, const TArray<UActorComponent*>& InSourceComponents)
 {
-	FArchiveCrc32 Ar;
-
 	// Base key, changing this will force a rebuild of all HLODs
-	FString HLODBaseKey = "0D33837AB1A04CC2AEEB04C5C217DE96";
-	Ar << HLODBaseKey;
+	FString HLODBaseKey = TEXT("0D33837AB1A04CC2AEEB04C5C217DE96");
+	InHashBuilder.HashField(HLODBaseKey, TEXT("HLODBaseKey"));
 
 	// HLOD Source Actors
 	if (ensure(InHLODActor->GetSourceActors()))
 	{
-		uint32 SourceActorsHash = InHLODActor->GetSourceActors()->GetHLODHash();
-		UE_LOG(LogHLODHash, VeryVerbose, TEXT(" - SourceActorsHash = %x"), SourceActorsHash);
-		Ar << SourceActorsHash;
+		InHLODActor->GetSourceActors()->ComputeHLODHash(InHashBuilder);
 	}
 	
 	// Min Visible Distance
-	double MinVisibleDistance = InHLODActor->GetMinVisibleDistance();
-	UE_LOG(LogHLODHash, VeryVerbose, TEXT(" - HLOD Min Visible Distance = %.02f"), InHLODActor->GetMinVisibleDistance());
-	Ar << MinVisibleDistance;
+	InHashBuilder.HashField(InHLODActor->GetMinVisibleDistance(), TEXT("MinVisibleDistance"));
 
 	// ISM Component Class
 	TSubclassOf<UHLODInstancedStaticMeshComponent> HLODISMComponentClass = UHLODBuilder::GetInstancedStaticMeshComponentClass();
 	if (HLODISMComponentClass != UHLODInstancedStaticMeshComponent::StaticClass())
 	{
-		UE_LOG(LogHLODHash, VeryVerbose, TEXT(" - HLOD ISM Component Class = %s"), *HLODISMComponentClass->GetName());
-		Ar << HLODISMComponentClass;
+		InHashBuilder.HashField(HLODISMComponentClass->GetPathName(), TEXT("HLODISMComponentClass"));
 	}
 
-	// Append all components CRCs
-	uint32 HLODComponentsHash = UHLODBuilder::ComputeHLODHash(InSourceComponents);
-	UE_LOG(LogHLODHash, VeryVerbose, TEXT(" - HLOD Source Components = %x"), HLODComponentsHash);
-	Ar << HLODComponentsHash;
-
-	return Ar.GetCrc();
+	// Append all components hashes
+	UHLODBuilder::ComputeHLODHash(InHashBuilder, InSourceComponents);
+	
+	FString HashReport = InHashBuilder.BuildHashReport();
+	UE_LOG(LogHLODHash, Warning, TEXT("%s"), *HashReport);
 }
 
 void AddSourceActor(const FStreamingGenerationActorDescView& ActorDescView, const FName WorldPackageName, TMap<FGuid, FWorldPartitionRuntimeCellObjectMapping>& SourceActors)
@@ -302,8 +296,8 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 			bool bSourceActorsChanged = HLODSourceActors->GetActors().Num() != SourceActorsArray.Num();
 			if (!bSourceActorsChanged)
 			{
-				const uint32 NewHash = UWorldPartitionHLODSourceActorsFromCell::GetHLODHash(SourceActorsArray);
-				const uint32 PreviousHash = UWorldPartitionHLODSourceActorsFromCell::GetHLODHash(HLODSourceActors->GetActors());
+				const uint32 NewHash = UWorldPartitionHLODSourceActorsFromCell::GetSourceActorsHash(SourceActorsArray);
+				const uint32 PreviousHash = UWorldPartitionHLODSourceActorsFromCell::GetSourceActorsHash(HLODSourceActors->GetActors());
 				bSourceActorsChanged = NewHash != PreviousHash;
 			}
 
@@ -392,6 +386,7 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		if (DirtyReason)
 		{
 			HLODActor->MarkPackageDirty();
+			HLODActor->UpdateHLODBuildReportHeader();
 			UE_CLOG(!bNewActor, LogHLODBuilder, Log, TEXT("Marking existing HLOD actor \"%s\" dirty, reason \"%s\"."), *HLODActor->GetActorLabel(), DirtyReason);
 		}
 
@@ -777,8 +772,11 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 		HLODRelevantComponents = GatherHLODRelevantComponents(LevelStreaming->GetLoadedLevel()->Actors);
 	}
 
+	FHLODHashBuilder HashBuilder;
+	ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
+
+	uint32 NewHLODHash = HashBuilder.GetCrc();
 	uint32 OldHLODHash = bIsDirty ? 0 : InHLODActor->GetHLODHash();
-	uint32 NewHLODHash = ComputeHLODHash(InHLODActor, HLODRelevantComponents);
 
 	if (HLODBuildEvaluatorDelegate.IsBound())
 	{
@@ -990,6 +988,9 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	InHLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeLoadMilliseconds, LoadTimeMS);
 	InHLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeBuildMilliseconds, BuildTimeMS);
 	InHLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeTotalMilliseconds, TotalTimeMS);
+
+	// Update HLOD hash and provide the detailed hash report to help future investigation into what caused HLODs to be rebuilt.
+	InHLODActor->SetHLODHash(NewHLODHash, HashBuilder.BuildHashReport());
 
 	return NewHLODHash;
 }

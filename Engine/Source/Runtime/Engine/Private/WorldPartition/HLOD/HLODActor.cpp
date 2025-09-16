@@ -322,6 +322,11 @@ void AWorldPartitionHLOD::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
+	if (ObjectSaveContext.IsProceduralSave())
+	{
+		return;
+	}
+
 	// Always disable collisions on HLODs
 	SetActorEnableCollision(false);
 
@@ -571,6 +576,12 @@ uint32 AWorldPartitionHLOD::GetHLODHash() const
 	return HLODHash;
 }
 
+void AWorldPartitionHLOD::SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent)
+{
+	HLODHash = InHLODHash;
+	UpdateHLODBuildReportContent(InHLODBuildReportContent);
+}
+
 void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 {
 	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
@@ -581,7 +592,7 @@ void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 			HLODHash = 0;
 		}
 
-		HLODHash = WPHLODUtilities->BuildHLOD(this);
+		WPHLODUtilities->BuildHLOD(this);
 	}
 
 	// When generating WorldPartition HLODs, we have the renderer initialized.
@@ -595,6 +606,111 @@ void AWorldPartitionHLOD::GetAssetRegistryTags(FAssetRegistryTagsContext Context
 {
 	Super::GetAssetRegistryTags(Context);
 	Context.AddTag(UObject::FAssetRegistryTag(NAME_HLODHash_AssetTag, LexToString(HLODHash), UObject::FAssetRegistryTag::TT_Hidden));
+}
+
+const TCHAR* HLOD_REPORT_BEGIN = TEXT("### HLOD_REPORT_BEGIN ###");
+const TCHAR* HLODLastBuildInfoSectionHeader = TEXT("### Last Build Info ###");
+const TCHAR* HLODActorDetailsSectionHeader = TEXT("### HLOD Actor Details ###");
+const TCHAR* HLODBuildDetailsSectionHeader = TEXT("### HLOD Build Details ###");
+const TCHAR* HLOD_REPORT_END = TEXT("### HLOD_REPORT_END ###");
+
+FString AWorldPartitionHLOD::GenerateHLODBuildReportHeaderString() const
+{
+	TStringBuilder<1024> BuildReportHeader;
+
+	// add constant metadata
+	FString BuildVersion = FApp::GetBuildVersion();
+	FString EngineVersion = FEngineVersion::Current().ToString();
+	FString ExecutingJobURL = FApp::GetExecutingJobURL();
+	FString Platform = ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
+	FString BuildConfiguration = LexToString(FApp::GetBuildConfiguration());
+	FString CommandLine = FCommandLine::Get();
+	CommandLine.TrimStartAndEndInline();
+	CommandLine.ReplaceInline(TEXT("\n"), TEXT(""));
+	CommandLine.ReplaceInline(TEXT("\r"), TEXT(""));
+	FString EngineMode = FGenericPlatformMisc::GetEngineMode();
+	FString GraphicsRHI = FApp::GetGraphicsRHI();
+	FString DateTimeUTC = FDateTime::UtcNow().ToString(TEXT("%Y-%m-%d %H:%M:%S"));
+
+	BuildReportHeader << HLODLastBuildInfoSectionHeader << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * BuildVersion:       ") << BuildVersion       << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * EngineVersion:      ") << EngineVersion      << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * ExecutingJobURL:    ") << ExecutingJobURL    << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * Platform:           ") << Platform           << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * BuildConfiguration: ") << BuildConfiguration << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * CommandLine:        ") << CommandLine        << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * EngineMode:         ") << EngineMode         << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * GraphicsRHI:	      ") << GraphicsRHI        << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * DateTimeUTC:        ") << DateTimeUTC        << LINE_TERMINATOR;
+	BuildReportHeader << LINE_TERMINATOR;
+	// Actor Details
+	FString ActorDesc = CreateActorDesc()->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff).TrimEnd();
+
+	BuildReportHeader << HLODActorDetailsSectionHeader << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * HLOD Actor Descriptor:   ") << LINE_TERMINATOR << TEXT("\t") << ActorDesc << LINE_TERMINATOR; // Will log on multiple lines
+	BuildReportHeader << TEXT(" * HLOD Actor Build Hash:   ") << FString::Printf(TEXT("%08X"), HLODHash) << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * HLOD Actor IsStandalone: ") << (IsStandalone() ? TEXT("1") : TEXT("0")) << LINE_TERMINATOR;
+
+	return FString(BuildReportHeader);
+}
+
+void AWorldPartitionHLOD::UpdateHLODBuildReportHeader()
+{
+	// The HLOD report is formatted as such:
+	//
+	// ### HLOD_REPORT_BEGIN ###
+	// ### Last Build Info ###
+	// * Info1:
+	// * Info2:
+	// * Info3:
+	// * ...
+	// 
+	// ### HLOD Actor Details ###
+	// * Detail1:
+	// * Detail2:
+	// 
+	// ### HLOD Build Details ###
+	// >> HLODBuildReportContent <<
+	// ### HLOD_REPORT_END ###
+
+	// Extract existing content section
+	FString BuildReportContent;
+	int32 Pos = HLODBuildReport.Find(HLODBuildDetailsSectionHeader);
+	if (Pos != INDEX_NONE)
+	{
+		HLODBuildReport.RightChopInline(Pos, EAllowShrinking::No);
+		BuildReportContent = MoveTemp(HLODBuildReport);
+	}
+	else
+	{
+		// No report content was ever written, so create an empty one
+		BuildReportContent = LINE_TERMINATOR;
+		BuildReportContent += HLODBuildDetailsSectionHeader;
+		BuildReportContent += LINE_TERMINATOR;
+		BuildReportContent += HLOD_REPORT_END;
+	}
+
+	HLODBuildReport  = HLOD_REPORT_BEGIN;
+	HLODBuildReport += LINE_TERMINATOR;
+	HLODBuildReport += GenerateHLODBuildReportHeaderString();
+	HLODBuildReport += BuildReportContent;
+}
+
+void AWorldPartitionHLOD::UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent)
+{
+	HLODBuildReport.Reset();
+
+	HLODBuildReport += LINE_TERMINATOR;
+	HLODBuildReport += HLOD_REPORT_BEGIN;
+	HLODBuildReport += LINE_TERMINATOR;
+	HLODBuildReport += GenerateHLODBuildReportHeaderString();
+	HLODBuildReport += LINE_TERMINATOR;
+	HLODBuildReport += HLODBuildDetailsSectionHeader;
+	HLODBuildReport += LINE_TERMINATOR;
+	HLODBuildReport += InHLODBuildReportContent.TrimEnd();
+	HLODBuildReport += LINE_TERMINATOR;
+	HLODBuildReport += HLOD_REPORT_END;
+	HLODBuildReport += LINE_TERMINATOR;
 }
 
 #endif // WITH_EDITOR

@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 #endif
@@ -40,7 +41,7 @@ ULevelStreaming* UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool&
 	return LevelStreaming;
 }
 
-uint32 UWorldPartitionHLODSourceActorsFromCell::GetHLODHash(const TArray<FWorldPartitionRuntimeCellObjectMapping>& InSourceActors)
+uint32 UWorldPartitionHLODSourceActorsFromCell::GetSourceActorsHash(const TArray<FWorldPartitionRuntimeCellObjectMapping>& InSourceActors)
 {
 	TArray<FWorldPartitionRuntimeCellObjectMapping>& MutableSourceActors(const_cast<TArray<FWorldPartitionRuntimeCellObjectMapping>&>(InSourceActors));
 
@@ -53,16 +54,13 @@ uint32 UWorldPartitionHLODSourceActorsFromCell::GetHLODHash(const TArray<FWorldP
 	return Ar.GetCrc();
 }
 
-uint32 UWorldPartitionHLODSourceActorsFromCell::GetHLODHash() const
+void UWorldPartitionHLODSourceActorsFromCell::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 {
-	uint32 HLODHash = Super::GetHLODHash();
+	Super::ComputeHLODHash(InHashBuilder);
 
 	// Source Actors
-	uint32 SourceActorsHash = GetHLODHash(Actors);
-	UE_LOG(LogHLODHash, VeryVerbose, TEXT(" - Source Actors (%d actors) = %x"), Actors.Num(), SourceActorsHash);
-	HLODHash = HashCombineFast(HLODHash, SourceActorsHash);
-
-	return HLODHash;
+	uint32 SourceActorsHash = GetSourceActorsHash(Actors);
+	InHashBuilder.HashField(SourceActorsHash, TEXT("SourceActorsHash"));
 }
 
 void UWorldPartitionHLODSourceActorsFromCell::SetActors(const TArray<FWorldPartitionRuntimeCellObjectMapping>&& InSourceActors)

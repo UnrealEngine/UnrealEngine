@@ -34,6 +34,7 @@ public:
 	COREUOBJECT_API virtual void Serialize(void* Data, int64 Num) override;
 	COREUOBJECT_API virtual FArchive& operator<<(class FName& Name);
 	COREUOBJECT_API virtual FArchive& operator<<(class UObject*& Object);
+	COREUOBJECT_API virtual void Reset() override;
 	virtual FString GetArchiveName() const { return TEXT("FArchiveCrc32"); }
 	//~ End FArchive Interface
 
@@ -54,8 +55,11 @@ public:
 
 	using FArchiveUObject::operator<<; // For visibility of the overloads we don't override
 
+	
+
 private:
 	uint32 CRC;
+	uint32 InitialCRC;
 	UObject* RootObject;
 };
 

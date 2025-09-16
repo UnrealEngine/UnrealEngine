@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/World.h"
 #endif
@@ -35,10 +36,11 @@ ULevelStreaming* UWorldPartitionHLODSourceActorsFromLevel::LoadSourceActors(bool
 	return nullptr;
 }
 
-uint32 UWorldPartitionHLODSourceActorsFromLevel::GetHLODHash() const
+void UWorldPartitionHLODSourceActorsFromLevel::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 {
-	// SourceLevel
-	return FCrc::StrCrc32(*SourceLevel.GetUniqueID().GetLongPackageName(), Super::GetHLODHash());
+	Super::ComputeHLODHash(InHashBuilder);
+
+	InHashBuilder.HashField(SourceLevel.GetUniqueID().GetLongPackageName(), GET_MEMBER_NAME_CHECKED(UWorldPartitionHLODSourceActorsFromLevel, SourceLevel));
 }
 
 
