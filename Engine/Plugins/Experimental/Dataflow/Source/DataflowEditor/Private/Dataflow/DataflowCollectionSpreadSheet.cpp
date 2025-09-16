@@ -25,7 +25,7 @@ void FDataflowCollectionSpreadSheet::SetSupportedOutputTypes()
 
 void FDataflowCollectionSpreadSheet::UpdateViewData()
 {
-	if (CollectionSpreadSheet)
+	if (CollectionSpreadSheet && CollectionSpreadSheet->GetCollectionTable())
 	{
 		CollectionSpreadSheet->GetCollectionTable()->GetCollectionInfoMap().Empty();
 
@@ -42,14 +42,13 @@ void FDataflowCollectionSpreadSheet::UpdateViewData()
 						{
 							for (FDataflowOutput* Output : Outputs)
 							{
-								FName Name = Output->GetName();
-								FName Type = Output->GetType();
-
 								if (Output->GetType() == "FManagedArrayCollection")
 								{
+									const FName Name = Output->GetName();
 									const FManagedArrayCollection DefaultCollection;
 									const FManagedArrayCollection& Value = Output->ReadValue(*Context, DefaultCollection);
-									CollectionSpreadSheet->GetCollectionTable()->GetCollectionInfoMap().Add(Name.ToString(), { Value });
+									TSharedPtr<const FManagedArrayCollection> CopiedCollectionPtr = MakeShared<const FManagedArrayCollection>(Value);
+									CollectionSpreadSheet->GetCollectionTable()->GetCollectionInfoMap().Add(Name.ToString(), { CopiedCollectionPtr });
 								}
 							}
 						}

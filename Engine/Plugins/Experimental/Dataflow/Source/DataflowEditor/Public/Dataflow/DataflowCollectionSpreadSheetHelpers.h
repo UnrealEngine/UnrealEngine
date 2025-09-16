@@ -102,9 +102,9 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 
 	FColor GetColorPerDepth(uint32 Depth);
 
-	FSlateColor UpdateItemColorFromCollection(const TSharedPtr<FManagedArrayCollection> InCollection, const FName InGroup, const int32 InItemIndex);
+	FSlateColor UpdateItemColorFromCollection(const TSharedPtr<const FManagedArrayCollection> InCollection, const FName InGroup, const int32 InItemIndex);
 
-	TSharedRef<SWidget> MakeColumnWidget(const TSharedPtr<FManagedArrayCollection> InCollection,
+	TSharedRef<SWidget> MakeColumnWidget(const TSharedPtr<const FManagedArrayCollection> InCollection,
 		const FName InGroup,
 		const FName InAttr,
 		const int32 InItemIndex,

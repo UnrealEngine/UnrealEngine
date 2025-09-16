@@ -353,7 +353,7 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 		return DataflowSettings->TransformLevelColors.LevelColors[Depth % ColorPerDepthCount].ToFColor(true);
 	}
 
-	FSlateColor UpdateItemColorFromCollection(const TSharedPtr<FManagedArrayCollection> InCollection, const FName InGroup, const int32 InItemIndex)
+	FSlateColor UpdateItemColorFromCollection(const TSharedPtr<const FManagedArrayCollection> InCollection, const FName InGroup, const int32 InItemIndex)
 	{
 		constexpr FLinearColor InvalidColor(0.1f, 0.1f, 0.1f);
 
@@ -422,7 +422,7 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 		return InvalidColor;
 	}
 
-	TSharedRef<SWidget> MakeColumnWidget(const TSharedPtr<FManagedArrayCollection> InCollection,
+	TSharedRef<SWidget> MakeColumnWidget(const TSharedPtr<const FManagedArrayCollection> InCollection,
 		const FName InGroup,
 		const FName InAttr,
 		const int32 InItemIndex,

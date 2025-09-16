@@ -121,6 +121,9 @@ void FGeometryCollectionFacesTreeItemGeometry::RegenerateChildren()
 
 			RootIndex = FGeometryCollection::Invalid;
 
+			ItemsByFaceIndex.Reserve(FaceCount);
+			ChildItems.Reserve(FaceCount);
+
 			// Add a sub item to the outliner tree for each of the bones/chunks in this GeometryCollection
 			for (int32 Index = 0; Index < FaceCount; ++Index)
 			{
@@ -166,7 +169,7 @@ bool FGeometryCollectionFacesTreeItemGeometry::IsValid() const
 // --- FGeometryCollectionFacesTreeItemGeometry ---
 
 
-TSharedPtr<FManagedArrayCollection> FGeometryCollectionFacesTreeItemFace::GetCollection() const
+TSharedPtr<const FManagedArrayCollection> FGeometryCollectionFacesTreeItemFace::GetCollection() const
 {
 	ensure(ParentCollectionItem);
 	return ParentCollectionItem->GetCollection();
@@ -181,14 +184,14 @@ TSharedRef<ITableRow> FGeometryCollectionFacesTreeItemFace::MakeTreeRowWidget(co
 {
 	UpdateItemColorFromCollection();
 
-	TSharedPtr<FManagedArrayCollection> Collection = GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = GetCollection();
 
 	return SNew(SFacesOutlinerRow, InOwnerTable, SharedThis(this));
 }
 
 bool FGeometryCollectionFacesTreeItemFace::IsValidFace() const
 {
-	TSharedPtr<FManagedArrayCollection> Collection = GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = GetCollection();
 
 	if (ParentCollectionItem && ParentCollectionItem->IsValid())
 	{
@@ -235,7 +238,7 @@ bool FGeometryCollectionFacesTreeItemFace::HasChildren() const
 
 TSharedRef<SWidget> SFacesOutlinerRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	TSharedPtr<FManagedArrayCollection> Collection = Item->GetCollection();
+	TSharedPtr<const FManagedArrayCollection> Collection = Item->GetCollection();
 	FName AttrType = UE::Dataflow::CollectionSpreadSheetHelpers::GetArrayTypeString(Collection->GetAttributeType(ColumnName, FGeometryCollection::FacesGroup));
 
 	// This can happen because sometimes slate retains old items until the next tick, and keeps calling callbacks on them until then
@@ -397,11 +400,16 @@ TSharedPtr<SWidget> SFacesOutliner::OnOpenContextMenu()
 void SFacesOutliner::UpdateGeometryCollection()
 {
 	TreeView->RequestTreeRefresh();
-	ExpandAll();
+	//ExpandAll();
 }
 
-void SFacesOutliner::SetCollection(const TSharedPtr<FManagedArrayCollection>& InCollection)
+void SFacesOutliner::SetCollection(const TSharedPtr<const FManagedArrayCollection>& InCollection)
 {
+	if (Collection == InCollection)
+	{
+		return;
+	}
+
 	// Clear the cached Tree ItemSelection without affecting the SelectedBones as 
 	// we want to refresh the tree selection using selected bones
 	TGuardValue<bool> ExternalSelectionGuard(bPerformingSelection, true);
@@ -425,7 +433,7 @@ void SFacesOutliner::SetCollection(const TSharedPtr<FManagedArrayCollection>& In
 	}
 
 	TreeView->RequestTreeRefresh();
-	ExpandAll();
+	//ExpandAll();
 
 	Collection = InCollection;
 }
