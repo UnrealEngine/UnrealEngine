@@ -190,7 +190,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(
 {
 	check(InputStreamType == EVertexInputStreamType::Default);
 
-	if (StreamComponentData.PositionComponent.VertexBuffer != NULL)
+	if (StreamComponentData.PositionComponent.VertexBuffer != NULL || StreamComponentData.bIsDummyData)
 	{
 		OutElements.Add(AccessStreamComponent(StreamComponentData.PositionComponent, 0, InOutStreams));
 		OutPositionStreamIndex = OutElements.Last().StreamIndex;
@@ -200,7 +200,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(
 	uint8 TangentBasisAttributes[2] = { 1, 2 };
 	for (int32 AxisIndex = 0; AxisIndex < 2; AxisIndex++)
 	{
-		if (StreamComponentData.TangentBasisComponents[AxisIndex].VertexBuffer != NULL)
+		if (StreamComponentData.TangentBasisComponents[AxisIndex].VertexBuffer != NULL || StreamComponentData.bIsDummyData)
 		{
 			OutElements.Add(AccessStreamComponent(StreamComponentData.TangentBasisComponents[AxisIndex], TangentBasisAttributes[AxisIndex], InOutStreams));
 		}
@@ -218,7 +218,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(
 		OutElements.Add(AccessStreamComponent(NullColorComponent, 3, InOutStreams));
 	}
 
-	if (StreamComponentData.MotionBlurDataComponent.VertexBuffer)
+	if (StreamComponentData.MotionBlurDataComponent.VertexBuffer || StreamComponentData.bIsDummyData)
 	{
 		OutElements.Add(AccessStreamComponent(StreamComponentData.MotionBlurDataComponent, 4, InOutStreams));
 	}

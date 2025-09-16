@@ -1519,6 +1519,8 @@ FGeomCacheVertexFactory::FGeomCacheVertexFactory(ERHIFeatureLevel::Type InFeatur
 
 void FGeomCacheVertexFactory::InitDummyComponentVF(FGeometryCacheVertexVertexFactory::FDataType& OutData)
 {
+	OutData.bIsDummyData = true;
+	
 	// Provide empty buffers for all entries
 	FGeomCacheVertexBuffer PositionBuffers[2];
 	FGeomCacheTangentBuffer TangentXBuffer;
