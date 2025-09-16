@@ -191,7 +191,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			FString MorphName = MorphNameRef;
 
 			// It would be great to be able to do this conversion in a worker thread, but the engine doesn't support it yet.
-			auto LoadMeshFunc = [MeshData, MorphName, ResolvedMesh, CompletionEvent, WeakCompiler = WeakCompiler]() mutable
+			auto ConvertMeshFunc = [MeshData, MorphName, ResolvedMesh, CompletionEvent, WeakCompiler = WeakCompiler, bRunImmediatlyIfPossible]() mutable
 				{
 					MUTABLE_CPUPROFILER_SCOPE(LoadMeshFunc);
 					check(IsInGameThread());
@@ -212,34 +212,106 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 						return;
 					}
 
-					// Ensure we don't pull unwanted data into the package when cooking.
-					FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-
 					TSharedRef<FMeshConversionContext> MeshConversionContext = MakeShared<FMeshConversionContext>();
 					MeshConversionContext->Source = MeshData;
 					MeshConversionContext->MorphName = MorphName;
 					MeshConversionContext->CompilationContext = Compiler->CompilationContext;
 
-					// Todo: Load assets async
-					MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(MeshData.Mesh)));
-					MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(MeshData.TableReferenceSkeletalMesh)));
-					MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadClass(MeshData.AnimInstance)));
+					// Convert Synchronously
+					if (bRunImmediatlyIfPossible)
+					{
+						MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(MeshData.Mesh)));
+						MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(MeshData.TableReferenceSkeletalMesh)));
+						MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadClass(MeshData.AnimInstance)));
 
-					*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshConversionContext);
+						UE::Tasks::FTask ConvertTask = ConvertSkeletalMeshToMutable(MeshConversionContext);
+						ConvertTask.Wait();
+						
+						*ResolvedMesh = MeshConversionContext->Result;
+						CompletionEvent.Trigger();
+						return;
+					}
 
-					CompletionEvent.Trigger();
+					auto ConvertSkeletalMesh = [ResolvedMesh, MeshConversionContext, CompletionEvent]()
+						{
+							UE::Tasks::FTask ConvertTask = ConvertSkeletalMeshToMutable(MeshConversionContext);
+
+							UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConvertSkeletalMeshToMutable Callback"),
+								[ResolvedMesh, MeshConversionContext, CompletionEvent]() mutable
+								{
+									*ResolvedMesh = MeshConversionContext->Result;
+									CompletionEvent.Trigger();
+								},
+								ConvertTask,
+								UE::Tasks::ETaskPriority::Inherit);
+						};
+
+					// Find assets to stream
+					TArray<FSoftObjectPath> AssetsToStream;
+					auto AddReferencedStreamableRenderAsset = [MeshConversionContext, &AssetsToStream](TSoftObjectPtr<UStreamableRenderAsset>& SoftObject)
+						{
+							if (UObject* Object = SoftObject.Get())
+							{
+								MeshConversionContext->ReferencedObjects.Add(TStrongObjectPtr<UObject>(Object));
+							}
+							else if (!SoftObject.IsNull())
+							{
+								AssetsToStream.Add(SoftObject.ToSoftObjectPath());
+							}
+						};
+
+					AddReferencedStreamableRenderAsset(MeshData.Mesh);
+					AddReferencedStreamableRenderAsset(MeshData.TableReferenceSkeletalMesh);
+
+					if (UObject* Object = MeshData.AnimInstance.Get())
+					{
+						MeshConversionContext->ReferencedObjects.Add(TStrongObjectPtr<UObject>(Object));
+					}
+					else if (!MeshData.AnimInstance.IsNull())
+					{
+						AssetsToStream.Add(MeshData.AnimInstance.ToSoftObjectPath());
+					}
+
+					if (AssetsToStream.IsEmpty())
+					{
+						ConvertSkeletalMesh();
+					}
+					else
+					{
+						UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
+						const TSharedRef<FMutableStreamableManager>& Streamable = System->GetPrivate()->StreamableManager;
+
+						auto OnAssetLoadCallback = [MeshConversionContext, ConvertSkeletalMesh]()
+							{
+								MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MeshConversionContext->Source.Mesh.Get()));
+								MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MeshConversionContext->Source.TableReferenceSkeletalMesh.Get()));
+								MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MeshConversionContext->Source.AnimInstance.Get()));
+
+								ConvertSkeletalMesh();
+							};
+
+						if (IsRunningCookCommandlet())
+						{
+							Streamable->RequestSyncLoad(AssetsToStream);
+							OnAssetLoadCallback();
+						}
+						else
+						{
+							Streamable->RequestAsyncLoad(AssetsToStream, OnAssetLoadCallback, true);
+						}
+					}
 				};
 
 			if (IsInGameThread())
 			{
-				LoadMeshFunc();
+				ConvertMeshFunc();
 			}
 			else
 			{
 				check(!bRunImmediatlyIfPossible);
 				if (TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin())
 				{
-					Compiler->AddGameThreadCompileTask(MoveTemp(LoadMeshFunc));	
+					Compiler->AddGameThreadCompileTask(MoveTemp(ConvertMeshFunc));
 				}
 				else
 				{

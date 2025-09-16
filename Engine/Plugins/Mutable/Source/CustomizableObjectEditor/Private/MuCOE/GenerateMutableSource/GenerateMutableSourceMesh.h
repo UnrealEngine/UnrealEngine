@@ -95,10 +95,3 @@ TSharedPtr<UE::Mutable::Private::FMesh> BuildMorphedMutableMesh(const UEdGraphPi
  * @param bOnlyConnectedLOD Corrected LOD and Section will unconditionally always be the connected ones.
  * @return  Mutable Mesh Node. */
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FMutableSourceMeshData& BaseMeshData, bool bLinkedToExtendMaterial, bool bOnlyConnectedLOD);
-
-
-/** */
-extern void SetSurfaceFormat(FMutableCompilationContext&,
-	UE::Mutable::Private::FMeshBufferSet& OutVertexBufferFormat, 
-	UE::Mutable::Private::FMeshBufferSet& OutIndexBufferFormat, 
-	const FMutableGraphMeshGenerationData& MeshData);
