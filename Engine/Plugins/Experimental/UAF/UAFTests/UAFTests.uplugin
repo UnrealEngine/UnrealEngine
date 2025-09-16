@@ -19,6 +19,16 @@
 			"Name": "UAFTests",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name" : "UAFTestSuite",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "UAFAnimGraphTestSuite",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
 		}
 	],
 	"Plugins": [		
