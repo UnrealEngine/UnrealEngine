@@ -468,7 +468,7 @@ void CalculateFinalPageHierarchyDepth(const FResources& Resources, TArray<FPage>
 			check(DependencyPageIndex < PageIndex);
 
 			const uint32 DependencyPageDepth = Pages[DependencyPageIndex].MaxHierarchyDepth;
-			if (DependencyPageDepth > DependencyMaxDepth)
+			if (DependencyPageDepth >= DependencyMaxDepth)	// >= so DependencyMaxDepthIndex also gets initialized for DependencyPageDepth=0
 			{
 				DependencyMaxDepth = DependencyPageDepth;
 				DependencyMaxDepthIndex = i;
