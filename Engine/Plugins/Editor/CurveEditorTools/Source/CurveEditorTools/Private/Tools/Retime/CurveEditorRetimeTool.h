@@ -8,6 +8,7 @@
 #include "ScopedTransaction.h"
 #include "RetimeAnchor.h"
 #include "RetimeDragData.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
 #include "CurveEditorRetimeTool.generated.h"
 
 class FCurveEditor;
@@ -80,14 +81,16 @@ private:
 	struct FTransaction
 	{
 		FScopedTransaction Transaction;
-		UE::CurveEditor::FScopedCurveChange KeyChange;
+		CurveEditor::FScopedCurveChange KeyChange;
 
 		explicit FTransaction(TWeakPtr<FCurveEditor> InCurveEditor, const FText& Description)
 			: Transaction(Description)
 			, KeyChange([InCurveEditor]
 			{
 				using namespace UE::CurveEditor;
-				return FCurvesSnapshotBuilder(InCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackAllCurves();
+				return FCurvesSnapshotBuilder(
+					InCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeysAndRemoveStackedKeys
+					).TrackAllCurves();
 			}())
 		{}
 	};
