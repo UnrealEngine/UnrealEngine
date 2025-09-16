@@ -186,6 +186,18 @@ namespace UnrealIdentifiers
 	const TfToken CollapsingAllow = TfToken("allow");
 	const TfToken CollapsingDefault = TfToken("default");
 	const TfToken CollapsingNever = TfToken("never");
+
+	const TfToken NaniteAssemblyRootAPI = TfToken("NaniteAssemblyRootAPI");
+	const TfToken NaniteAssemblyExternalRefAPI = TfToken("NaniteAssemblyExternalRefAPI");
+	const TfToken NaniteAssemblySkelBindingAPI = TfToken("NaniteAssemblySkelBindingAPI");
+	const TfToken UnrealNaniteAssemblyMeshType = TfToken("unreal:naniteAssembly:meshType");
+	const TfToken UnrealNaniteAssemblyMeshAssetPath = TfToken("unreal:naniteAssembly:meshAssetPath");
+	const TfToken UnrealNaniteAssemblySkeleton = TfToken("unreal:naniteAssembly:skeleton");
+	const TfToken PrimvarsUnrealNaniteAssemblyBindJoints = TfToken("primvars:unreal:naniteAssembly:bindJoints");
+	const TfToken PrimvarsUnrealNaniteAssemblyBindJointWeights = TfToken("primvars:unreal:naniteAssembly:bindJointWeights");
+	const TfToken NaniteAssemblyStaticMesh = TfToken("staticMesh");
+	const TfToken NaniteAssemblySkeletalMesh = TfToken("skeletalMesh");
+
 }	 // namespace UnrealIdentifiers
 
 bool IUsdPrim::IsValidPrimName(const FString& Name, FText& OutReason)

@@ -572,6 +572,18 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API const pxr::TfToken CollapsingAllow;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken CollapsingDefault;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken CollapsingNever;
+
+	extern UNREALUSDWRAPPER_API const pxr::TfToken NaniteAssemblyRootAPI;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken NaniteAssemblyExternalRefAPI;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken NaniteAssemblySkelBindingAPI;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken UnrealNaniteAssemblyMeshType;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken UnrealNaniteAssemblyMeshAssetPath;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken UnrealNaniteAssemblySkeleton;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken PrimvarsUnrealNaniteAssemblyBindJoints;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken PrimvarsUnrealNaniteAssemblyBindJointWeights;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken NaniteAssemblyStaticMesh;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken NaniteAssemblySkeletalMesh;
+
 #endif	  // #if USE_USD_SDK
 
 	extern UNREALUSDWRAPPER_API const TCHAR* LayerSavedComment;
