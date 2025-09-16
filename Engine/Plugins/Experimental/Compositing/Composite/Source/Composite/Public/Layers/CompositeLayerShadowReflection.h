@@ -77,22 +77,16 @@ private:
 	/** Convenience function to configure actor primitives. */
 	void ConfigurePrimitivesForHiddenShadowReflectionCatching();
 
-	/** Find or create scene capture with CG. */
-	UCompositeShadowReflectionCatcherComponent* FindOrCreateSceneCapture_CG(ACompositeActor& InOuter) const;
-
-	/** Find or create scene capture without CG. */
-	UCompositeShadowReflectionCatcherComponent* FindOrCreateSceneCapture_NoCG(ACompositeActor& InOuter) const;
+	/** Find or create scene captures with CG and without CG. */
+	TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> FindOrCreateSceneCapturePair(ACompositeActor& InOuter) const;
 
 private:
 	/** List of reflection & shadow caster actors. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "")
 	TArray<TSoftObjectPtr<AActor>> Actors;
 
-	/** Cached pointer to the scene capture with CG. */
-	mutable TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent> CachedSceneCapture_CG;
-
-	/** Cached pointer to the scene capture without CG. */
-	mutable TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent> CachedSceneCapture_NoCG;
+	/** Cached pointer to the scene captures with CG and without CG. */
+	mutable TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> CachedSceneCaptures;
 
 	friend class FCompositeLayerShadowReflectionCustomization;
 };

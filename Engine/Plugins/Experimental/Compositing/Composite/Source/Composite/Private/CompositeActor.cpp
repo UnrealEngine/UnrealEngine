@@ -662,7 +662,12 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 	Component->ComponentTags.Add(UE::Composite::DefaultCompositeTag);
 	AddInstanceComponent(Component);
 
-	SceneCaptureArray.EmplaceAt(InIndex, Component);
+	const int32 MinSize = InIndex + 1;
+	if (SceneCaptureArray.Num() < MinSize)
+	{
+		SceneCaptureArray.SetNumZeroed(MinSize);
+	}
+	SceneCaptureArray[InIndex] = Component;
 
 #if WITH_EDITOR
 	FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").BroadcastComponentsEdited();
