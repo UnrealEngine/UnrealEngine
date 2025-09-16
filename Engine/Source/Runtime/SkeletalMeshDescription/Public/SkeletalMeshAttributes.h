@@ -27,6 +27,11 @@ namespace MeshAttribute
  		extern SKELETALMESHDESCRIPTION_API const FName ImportPointIndex;
  	}
 
+	namespace PolygonGroup
+ 	{
+ 		extern SKELETALMESHDESCRIPTION_API const FName ParentPolygonGroup;
+ 	}
+
 	namespace Bone
 	{
 		extern SKELETALMESHDESCRIPTION_API const FName Name;
@@ -91,6 +96,11 @@ public:
 	
 	SKELETALMESHDESCRIPTION_API FSkeletalMeshAttributesShared(const FMeshDescription& InMeshDescription);
 
+	/**
+	 * Returns the parent polygon group read-only attribute.
+	 */
+	TPolygonGroupAttributesConstRef<int32> GetPolygonGroupParents() const { return MeshDescriptionShared.PolygonGroupAttributes().GetAttributesRef<int32>(MeshAttribute::PolygonGroup::ParentPolygonGroup); }
+	
 	//
 	// Skin Weights Methods
 	//
@@ -233,6 +243,8 @@ public:
 		return FStaticMeshAttributes::IsReservedAttributeName(InAttributeName) ||
 			   IsSkinWeightAttribute(InAttributeName) ||
 			   IsMorphTargetAttribute(InAttributeName) ||
+			   InAttributeName == MeshAttribute::Vertex::ImportPointIndex ||
+			   InAttributeName == MeshAttribute::PolygonGroup::ParentPolygonGroup ||
 			   InAttributeName == MeshAttribute::Bone::Name ||
 			   InAttributeName == MeshAttribute::Bone::ParentIndex ||
 			   InAttributeName == MeshAttribute::Bone::Pose ||
@@ -251,6 +263,18 @@ public:
 	 *  so this map cannot possibly be accurate).
 	 */
 	SKELETALMESHDESCRIPTION_API void UnregisterImportPointIndexAttribute();
+
+	/**
+	 * Register an attribute on the polygon group that can be used for polygon groups that have been split to indicate which
+	 * group they got split off from.
+	 * @see FSkeletalMeshOperations::PartitionByMaximumUniqueBoneIndexCount
+	 */
+	SKELETALMESHDESCRIPTION_API bool RegisterPolygonGroupParentAttribute();
+
+	/**
+	 * Returns the parent polygon group attribute.
+	 */
+	TPolygonGroupAttributesRef<int32> GetPolygonGroupParents() { return MeshDescription.PolygonGroupAttributes().GetAttributesRef<int32>(MeshAttribute::PolygonGroup::ParentPolygonGroup); }
 	
 	//
 	// Skin Weights Methods

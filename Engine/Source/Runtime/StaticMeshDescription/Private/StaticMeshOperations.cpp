@@ -165,7 +165,7 @@ void FStaticMeshOperations::ComputeTriangleTangentsAndNormals(FMeshDescription& 
 			TArrayView<FVector3f> TriangleTangents = Attributes.GetTriangleTangents().GetRawArray();
 			TArrayView<FVector3f> TriangleBinormals = Attributes.GetTriangleBinormals().GetRawArray();
 
-			if (Attributes.GetVertexInstanceUVs().GetNumChannels() > 0)
+			if (Attributes.GetVertexInstanceUVs().IsValid() && Attributes.GetVertexInstanceUVs().GetNumChannels() > 0)
 			{
 				VertexUVs = Attributes.GetVertexInstanceUVs().GetRawArray(0);
 			}
@@ -1395,7 +1395,7 @@ void FStaticMeshOperations::ComputeTangentsAndNormals(FMeshDescription& MeshDesc
 
 			// If the mesh has no UVs, average all tangents/bi-normals for a given vertex, rather than try to maintain
 			// the UV flow.
-			if (Attributes.GetVertexInstanceUVs().GetNumChannels() > 0)
+			if (Attributes.GetVertexInstanceUVs().IsValid() && Attributes.GetVertexInstanceUVs().GetNumChannels() > 0)
 			{
 				// Use UV0 as the base. Same as with ComputeTriangleTangentsAndNormals 
 				VertexUVs = Attributes.GetVertexInstanceUVs().GetRawArray(0);

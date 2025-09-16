@@ -81,6 +81,13 @@ void FStaticMeshAttributes::RegisterTriangleNormalAndTangentAttributes()
 	MeshDescription.TriangleAttributes().RegisterAttribute<FVector3f>(MeshAttribute::Triangle::Binormal, 1, FVector3f::ZeroVector, EMeshAttributeFlags::Transient);
 }
 
+void FStaticMeshAttributes::UnregisterTriangleNormalAndTangentAttributes()
+{
+	MeshDescription.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Normal);
+	MeshDescription.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Tangent);
+	MeshDescription.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Binormal);
+}
+
 
 void FStaticMeshAttributes::RegisterPolygonObjectNameAttribute()
 {

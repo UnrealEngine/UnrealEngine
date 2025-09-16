@@ -5,6 +5,7 @@
 #include "BoneIndices.h"
 #include "Containers/Array.h"
 #include "CoreMinimal.h"
+#include "BoneWeights.h"
 #include "HAL/Platform.h"
 #include "Logging/LogMacros.h"
 #include "MeshTypes.h"
@@ -212,4 +213,32 @@ public:
 	 *										with current implementation we try the NearestVertices with the same principle as the FindMatchingPositionVertexIndexes. (aka based on GetSmallestDeltaBetweenTriangleLists)
 	 */
 	static SKELETALMESHDESCRIPTION_API void ApplyRigToGeo(FMeshDescription& RigMeshDescription /*Base/From/'Other'*/, FMeshDescription& GeoMeshDescription /*Target/To*/);
+
+	/**
+	 * Prune the skin weights on the given profiles to match the bone weight settings.
+	 * @param InOutMeshDescription The mesh description to modify.
+	 * @param InSettings The bone weight settings to use for controlling the pruning. 
+	 * @param InProfileNames The profile names to prune. If empty, will prune every profile. For only the default
+	 *   profile, use FSkeletalMeshAttributes::DefaultSkinWeightProfileName
+	 */
+	static SKELETALMESHDESCRIPTION_API void PruneBoneWeights(
+		FMeshDescription& InOutMeshDescription,
+		const UE::AnimationCore::FBoneWeightsSettings& InSettings,
+		TConstArrayView<FName> InProfileNames = {}
+		);
+
+	/**
+	 * Splits the mesh into further polygon groups if the number of unique bones being bound to by all the triangles
+	 * in that group exceeds the given maximum bone count. If a split happens, a new polygroup attribute is created 
+	 * ("ParentPolygonGroup") that points to the polygon group ID that the split-off group got created from.
+	 * @param InOutMeshDescription The mesh to partition.
+	 * @param InMaxBoneCount The maximum number of unique bones in each group.
+	 * @param InProfileNames The skin weight profiles to consider. If empty, will consider every profile. For only the 
+	 *   default profile, use FSkeletalMeshAttributes::DefaultSkinWeightProfileName
+	 */
+	static SKELETALMESHDESCRIPTION_API void PartitionByMaximumUniqueBoneIndexCount(
+		FMeshDescription& InOutMeshDescription,
+		const int32 InMaxBoneCount,
+		const TArray<FName>& InProfileNames = {}
+		);
 };
