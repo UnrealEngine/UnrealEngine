@@ -29,6 +29,12 @@ namespace Chaos
 
 namespace RenderInterpolationCVars
 {
+	extern bool bUseConstantDecayMechanism;
+	extern float ConstantDecayLinearRate;
+	extern float ConstantDecayAngularRate;
+	extern float MinimumLinearThreshold;
+	extern float MinimumAngularThreshold;
+	
 	extern float RenderInterpErrorCorrectionDuration;
 	extern float RenderInterpMaximumErrorCorrectionBeforeSnapping;
 	extern float RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
@@ -334,6 +340,7 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 
 	CHAOS_API virtual const bool IsErrorSmoothing() const override;
 
+
 	virtual const Chaos::FVec3 GetErrorX(const Chaos::FRealSingle Alpha) const override { return FMath::Lerp(ErrorXPrev, ErrorX, Alpha); }
 
 	virtual const FQuat GetErrorR(const Chaos::FRealSingle Alpha) const override { return FQuat::Slerp(ErrorRPrev, ErrorR, Alpha); }
@@ -343,7 +350,6 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 	CHAOS_API virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) override;
 
 	CHAOS_API virtual const bool DirectionalDecay(Chaos::FVec3 Direction, float ErrorDirectionalDecayMultiplier) override;
-	
 protected:
 	CHAOS_API virtual const bool DecayError(const Chaos::FReal AsyncFixedTimeStep);
 

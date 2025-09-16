@@ -5,6 +5,14 @@
 
 namespace RenderInterpolationCVars
 {
+	bool bUseConstantDecayMechanism = false;
+	static FAutoConsoleVariableRef CVarRenderInterpbUseConstantDecayMechanism(TEXT("p.RenderInterp.UseConstantDecayMechanism"), bUseConstantDecayMechanism, TEXT(""));
+	float ConstantDecayLinearRate = 4.f;
+	static FAutoConsoleVariableRef CVarRenderInterpConstantDecayLinearRate(TEXT("p.RenderInterp.ConstantDecayLinearRate"), ConstantDecayLinearRate, TEXT(""));
+	float ConstantDecayAngularRate = 5.f;
+	static FAutoConsoleVariableRef CVarRenderInterpConstantDecayAngularRate(TEXT("p.RenderInterp.ConstantDecayAngularRate"), ConstantDecayAngularRate, TEXT(""));
+
+	
 	float RenderInterpErrorCorrectionDuration = 0.3f;
 	static FAutoConsoleVariableRef CVarRenderInterpErrorCorrectionDuration(TEXT("p.RenderInterp.ErrorCorrectionDuration"), RenderInterpErrorCorrectionDuration, TEXT("How long in seconds to apply error correction over."));
 
@@ -69,6 +77,12 @@ int32 IPhysicsProxyBase::GetSolverSyncTimestamp_External() const
 
 const bool FProxyInterpolationError::IsErrorSmoothing() const
 {
+	if (RenderInterpolationCVars::bUseConstantDecayMechanism)
+	{
+		return ErrorX.SizeSquared() > RenderInterpolationCVars::RenderInterpMinimumLinearThreshold
+			|| ErrorR.GetAngle() > RenderInterpolationCVars::RenderInterpMinimumAngularThreshold;
+	}
+	
 	const bool ApplyExponentialDecay = ErrorInterpolationSettings.Get() ? ErrorInterpolationSettings.Get()->bApplyExponentialDecay : RenderInterpolationCVars::bRenderInterpApplyExponentialDecay;
 	if (ApplyExponentialDecay)
 	{
@@ -89,7 +103,7 @@ void FProxyInterpolationError::AccumlateErrorXR(const Chaos::FVec3 X, const FQua
 	SimTicks = 0;
 
 	const bool ApplyExponentialDecay = ErrorInterpolationSettings.Get() ? ErrorInterpolationSettings.Get()->bApplyExponentialDecay : RenderInterpolationCVars::bRenderInterpApplyExponentialDecay;
-	if (ApplyExponentialDecay || IsErrorSmoothing())
+	if (RenderInterpolationCVars::bUseConstantDecayMechanism || ApplyExponentialDecay || IsErrorSmoothing())
 	{
 		ErrorX += X;
 		ErrorR = R * ErrorR;
@@ -105,9 +119,26 @@ const bool FProxyInterpolationError::UpdateError(const int32 CurrentSimTick, con
 	// Cache how many simulation ticks have passed since last call
 	SimTicks = CurrentSimTick - LastSimTick;
 	LastSimTick = CurrentSimTick;
-
+		
 	if (SimTicks > 0)
 	{
+		if (RenderInterpolationCVars::bUseConstantDecayMechanism)
+		{
+			if (!IsErrorSmoothing())
+			{
+				Reset();
+				return false;
+			}
+			ErrorXPrev = ErrorX;
+			ErrorRPrev = ErrorR;
+			const double LinearDecayPerTick = RenderInterpolationCVars::ConstantDecayLinearRate * AsyncFixedTimeStep;
+			const double LinearErrorPercentToRemove = FMath::Min( LinearDecayPerTick * SimTicks, 1.);
+			ErrorX = ErrorX * (1. - LinearErrorPercentToRemove);
+			const double AngularDecayPerTick = RenderInterpolationCVars::ConstantDecayAngularRate * AsyncFixedTimeStep;
+			const double AngularErrorPercentToRemove = FMath::Min(AngularDecayPerTick * SimTicks, 1.);
+			ErrorR = FMath::Lerp(FQuat::Identity, ErrorR, 1.0 - AngularErrorPercentToRemove);
+			return true;
+		}
 		return DecayError(AsyncFixedTimeStep);
 	}
 	return false;

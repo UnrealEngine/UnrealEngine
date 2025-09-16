@@ -1216,6 +1216,8 @@ void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const
 			{
 				if (FDirtyParticleErrorInfo* Found = DirtyParticleErrors.Find(&Obj))
 				{
+					UE_LOG(LogChaos, Error, TEXT("CLIENT | PT | AccumulateErrorIfNecessary | Found an Existing Dirty Particle for Resim."));
+
 					return *Found;
 				}
 
