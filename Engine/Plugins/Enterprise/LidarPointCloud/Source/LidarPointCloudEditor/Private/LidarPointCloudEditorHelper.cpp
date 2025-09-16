@@ -469,7 +469,7 @@ namespace
 			SelectedPoints.Reserve(NumPoints);
 			ProcessAll([&SelectedPoints](ALidarPointCloudActor* Actor)
 			{
-				Actor->GetPointCloudComponent()->GetSelectedPointsAsCopies(SelectedPoints);
+				Actor->GetPointCloudComponent()->GetSelectedPointsAsCopies(SelectedPoints, true);
 			});
 			
 			NewPointCloud->SetData(SelectedPoints);
