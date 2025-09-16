@@ -122,11 +122,11 @@ namespace UnrealBuildTool
 				else if (bRebuildTests)
 				{
 					new CleanMode().Clean(TargetDescriptors, BuildConfiguration, Logger);
-					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
+					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, Logger);
 				}
 				else
 				{
-					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
+					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, Logger);
 				}
 			}
 			return 0;
