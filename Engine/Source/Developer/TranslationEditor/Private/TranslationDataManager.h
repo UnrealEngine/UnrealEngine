@@ -96,8 +96,8 @@ private:
 	/** Retrieve an archive data structure from ArchiveFilePath */
 	TSharedPtr< FInternationalizationArchive > ReadArchive(const FString& ArchiveFilePath);
 
-	/** Write JSON file to text file */
-	bool WriteJSONToTextFile( TSharedRef<FJsonObject>& Output, const FString& Filename );
+	/** Write JSON string to text file */
+	bool WriteJSONToTextFile( const FString& Output, const FString& Filename );
 
 	/** Removes each UTranslationUnit in the passed array from the root set, allowing it to be garbage collected */
 	void RemoveTranslationUnitArrayfromRoot( TArray<UTranslationUnit*>& TranslationUnits );

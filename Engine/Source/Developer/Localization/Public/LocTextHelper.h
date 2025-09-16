@@ -26,7 +26,6 @@ class FArchiveEntry;
 class FInternationalizationArchive;
 class FLocMetadataObject;
 class FText;
-class FJsonObject;
 
 /** Flags controlling the behavior used when loading manifests and archives into FLocTextHelper */
 enum class ELocTextHelperLoadFlags : uint8
@@ -381,13 +380,6 @@ public:
 	 * @return True if the file was saved, false otherwise.
 	 */
 	UE_API bool SaveManifest(FText* OutError = nullptr) const;
-
-
-	/**
-	 * Attempt to serialize the entire manifest to an input json object
-	 * @return True if the serialization succeeds false otherwise.
-	 */
-	UE_API bool SerializeManifestToJson(TSharedRef<FJsonObject> JsonObject);
 
 	/**
 	 * Attempt to save the manifest file to the given file path.
