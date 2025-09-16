@@ -42,7 +42,7 @@ namespace
 		if (RequiredBytes > DestBufferSize)
 		{
 			UE_LOG(LogOpenCVHelper, Error, TEXT("SafeCopyMatToBuffer: Destination buffer too small. Required: %llu bytes, Available: %llu bytes"), 
-				RequiredBytes, DestBufferSize);
+				static_cast<uint64>(RequiredBytes), static_cast<uint64>(DestBufferSize));
 			return false;
 		}
 		

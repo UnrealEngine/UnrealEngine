@@ -705,11 +705,15 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFromCanonicalPlane(
 	const double Cx = (ImageSize.width - 1) * 0.5;
 	const double Cy = (ImageSize.height - 1) * 0.5;
 
-	cv::Mat MatrixA = cv::Mat(2 * NumImages, 2, CV_64F);
-	cv::Mat VecB = cv::Mat(2 * NumImages, 1, CV_64F);
+	// Collect valid homography constraint rows to avoid uninitialized matrix data
+	std::vector<double> ValidMatrixARows;
+	std::vector<double> ValidVecBRows;
+	ValidMatrixARows.reserve(2 * NumImages * 2); // Each image contributes 2 rows with 2 columns
+	ValidVecBRows.reserve(2 * NumImages);
 
 	// extract vanishing points in order to obtain initial value for the focal length
 	int ObjectPointsIndex = 0;
+	int ValidImageCount = 0;
 	for (int ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 	{
 		const int NumImagePoints = NumPoints.ptr<int>()[ImageIndex];
@@ -720,6 +724,12 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFromCanonicalPlane(
 		ObjectPointsIndex += NumImagePoints;
 
 		cv::Mat HomographyMat = cv::findHomography(ObjectPointsInImage, ImagePointsInImage);
+
+		if (HomographyMat.empty() || HomographyMat.rows != 3 || HomographyMat.cols != 3 || HomographyMat.type() != CV_64F)
+		{
+			UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("findHomography failed or returned invalid matrix for image %d"), ImageIndex);
+			continue;
+		}
 
 		double* Homography = HomographyMat.ptr<double>();
 
@@ -767,17 +777,37 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFromCanonicalPlane(
 			D2[Index] *= N[3];
 		}
 
-		double* MatrixAPtr = MatrixA.ptr<double>(ImageIndex * 2);
-		double* VecBPtr = VecB.ptr<double>(ImageIndex * 2);
+		// Store valid constraint rows
+		ValidMatrixARows.push_back(H[0] * V[0]);
+		ValidMatrixARows.push_back(H[1] * V[1]);
+		ValidMatrixARows.push_back(D1[0] * D2[0]);
+		ValidMatrixARows.push_back(D1[1] * D2[1]);
 
-		MatrixAPtr[0] = H[0] * V[0];
-		MatrixAPtr[1] = H[1] * V[1];
-		MatrixAPtr[2] = D1[0] * D2[0];
-		MatrixAPtr[3] = D1[1] * D2[1];
+		ValidVecBRows.push_back(-H[2] * V[2]);
+		ValidVecBRows.push_back(-D1[2] * D2[2]);
 
-		VecBPtr[0] = -H[2] * V[2];
-		VecBPtr[1] = -D1[2] * D2[2];
+		ValidImageCount++;
 	}
+
+	// Check if we have enough valid homographies for focal length estimation
+	if (ValidImageCount < 2)
+	{
+		UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("InitIntrinsicsFromCanonicalPlane: Insufficient valid homographies (%d) for focal length estimation. Need at least 2."), ValidImageCount);
+
+		// Fallback to basic initialization
+		const double Fx = ImageSize.width;
+		const double Fy = ImageSize.width;
+
+		CameraMatrix.at<double>(0, 0) = Fx;
+		CameraMatrix.at<double>(1, 1) = Fy;
+		CameraMatrix.at<double>(0, 2) = Cx;
+		CameraMatrix.at<double>(1, 2) = Cy;
+		return;
+	}
+
+	// Build matrices only with valid data
+	cv::Mat MatrixA = cv::Mat(2 * ValidImageCount, 2, CV_64F, ValidMatrixARows.data());
+	cv::Mat VecB = cv::Mat(2 * ValidImageCount, 1, CV_64F, ValidVecBRows.data());
 
 	double FxFy[2] = { 0 };
 	cv::Mat FxFyMat = cv::Mat(2, 1, CV_64F, FxFy);

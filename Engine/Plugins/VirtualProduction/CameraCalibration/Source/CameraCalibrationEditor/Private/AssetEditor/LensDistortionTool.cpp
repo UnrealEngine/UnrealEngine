@@ -36,10 +36,10 @@
 // Console variable to control whether to generate object points in local space for Charuco calibration
 static TAutoConsoleVariable<bool> CVarCharucoUseLocalSpaceObjectPoints(
 	TEXT("CameraCalibration.Charuco.UseLocalSpaceObjectPoints"),
-	false,
+	true,
 	TEXT("If true, generate object points in local space for Charuco calibration instead of using world space points.\n")
-	TEXT("The custom solver should not need object points in a canonical plane anymore but leaving this option here while it gets battle-testd\n")
-	TEXT("Default: false"),
+	TEXT("The solvers don't require object points in a canonical plane anymore, but can yield less accurate results otherwise.\n")
+	TEXT("Default: true"),
 	ECVF_Default
 );
 
@@ -790,7 +790,7 @@ void ULensDistortionTool::CalibrateLens()
 	}
 	else if (CaptureSettings.CalibrationPattern == ECalibrationPattern::Charuco)
 	{
-		// Custom solver should not need object points in a canonical plane anymore, but leaving this here while this is battle-tested.
+		// The solvers don't require object points in a canonical plane anymore, but can yield less accurate results otherwise.
 		if (CVarCharucoUseLocalSpaceObjectPoints.GetValueOnGameThread())
 		{
 			GenerateObjectPointsInLocalSpace(Samples3d);

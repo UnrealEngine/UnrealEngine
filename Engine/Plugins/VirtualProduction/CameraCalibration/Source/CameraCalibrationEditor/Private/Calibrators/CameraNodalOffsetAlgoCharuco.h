@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CameraCalibrationCharucoBoard.h" // For shadow types
+#include "CameraCalibrationCharucoBoard.h"
 #include "CameraNodalOffsetAlgoPoints.h"
 #include "OpenCVHelper.h"
 
