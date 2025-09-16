@@ -575,6 +575,28 @@ USkeleton* FBoneReferenceCustomization::GetSkeleton() const
 		}
 	}
 
+	TArray<UPackage*> CandidatePackages;
+	StructProperty->GetOuterPackages(CandidatePackages);
+
+	// Scan each candidate Package for a provider Object
+	for (const UPackage* Package : CandidatePackages)
+	{
+		if (!Package)
+		{
+			continue; // skip invalid packages
+		}
+		ForEachObjectWithPackage(Package, [&Objects](UObject* Object)
+		{
+			if (Object->Implements<UBoneReferenceSkeletonProvider>())
+			{
+				Objects.Add(Object);
+				return true; // stop scanning this package because the object with the skeleton provider has been found
+			}
+			return false;
+		},
+		false, RF_ClassDefaultObject | RF_Transient);
+	}
+
 	auto FindSkeletonForObject = [this](UObject* InObject) -> USkeleton* 
 	{
 		for( ; InObject; InObject = InObject->GetOuter())
