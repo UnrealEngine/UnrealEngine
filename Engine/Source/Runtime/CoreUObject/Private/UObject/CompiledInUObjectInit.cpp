@@ -397,7 +397,7 @@ void FCompiledInObjectRegistry::FinishConstructingObjects(FName InModuleName)
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UObjectLoadAllCompiledInDefaultProperties"));
 	SCOPED_BOOT_TIMING("UObjectLoadAllCompiledInDefaultProperties");
 
-	static FName LongEnginePackageName(TEXT("/Script/Engine"));
+	static FName LongEnginePackageName("/Script/Engine");
 
 	TArray<UClass*> NewClasses;
 	TArray<UClass*> NewClassesInCoreUObject;

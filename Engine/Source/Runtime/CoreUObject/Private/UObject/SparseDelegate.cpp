@@ -448,7 +448,7 @@ void FSparseDelegateStorage::SparseDelegateReport(const TArray<FString>& Args, U
 			}
 		}
 	}
-	FString SummaryString = TEXT("Bound Sparse Delegates");
+	FString SummaryString = "Bound Sparse Delegates";
 	if (ObjectType)
 	{
 		SummaryString += FString::Printf(TEXT(" - Class=%s"), *ObjectType->GetName());

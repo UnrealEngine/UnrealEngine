@@ -383,8 +383,8 @@ private:
  *
  * Changing the layout from code:
  *
- *		static const FName TemperatureName(TEXT("Temperature"));
- *		static const FName IsHotName(TEXT("bIsHot"));
+ *		static const FName TemperatureName("Temperature");
+ *		static const FName IsHotName("bIsHot");
  *
  *		FInstancedPropertyBag Bag;
  *

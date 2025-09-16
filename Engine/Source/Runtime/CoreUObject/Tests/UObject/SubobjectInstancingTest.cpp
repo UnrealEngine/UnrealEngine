@@ -146,12 +146,12 @@ namespace UE
 
 namespace SubobjectInstancingTest::Private
 {
-	static const FName NonNativeSelfReferencePropertyName(TEXT("NonNativeSelfRef"));
-	static const FName NonNativeInnerObjectPropertyName(TEXT("NonNativeInnerObject"));
-	static const FName NonNativeOuterObjectPropertyName(TEXT("NonNativeOwnerObject"));
-	static const FName NonNativeEditTimeInnerObjectPropertyName(TEXT("NonNativeEditTimeInnerObject"));
-	static const FName NonNullableInnerObjectPropertyName(TEXT("NonNullableInnerObject"));
-	static const FName NonNullableOptionalInnerObjectPropertyName(TEXT("OptionalNonNullableInnerObject"));
+	static const FName NonNativeSelfReferencePropertyName("NonNativeSelfRef");
+	static const FName NonNativeInnerObjectPropertyName("NonNativeInnerObject");
+	static const FName NonNativeOuterObjectPropertyName("NonNativeOwnerObject");
+	static const FName NonNativeEditTimeInnerObjectPropertyName("NonNativeEditTimeInnerObject");
+	static const FName NonNullableInnerObjectPropertyName("NonNullableInnerObject");
+	static const FName NonNullableOptionalInnerObjectPropertyName("OptionalNonNullableInnerObject");
 
 	template<typename ClassType>
 	static UClass* NewTestClass(UClass* SuperClass)
@@ -239,7 +239,7 @@ namespace SubobjectInstancingTest::Private
 
 		// Simulate a non-native class constructor instantiation of a default subobject, which will be "captured" by the CDO and used to initialize all new objects of this type
 		// Note: Non-native default subobjects should not include the RF_DefaultSubObject flag - that flag is used to identify subobjects constructed using the CreateDefaultSubobject() API
-		static const FName NonNativeInnerObjectName(TEXT("NonNativeInnerObject"));
+		static const FName NonNativeInnerObjectName("NonNativeInnerObject");
 		UObject* NonNativeInnerDefaultSubobject = NewObject<USubobjectInstancingTestObject>(TestCDO, NonNativeInnerObjectName, RF_ArchetypeObject | TestCDO->GetMaskedFlags(RF_PropagateToSubObjects));
 		NonNativeInnerObjectProperty->SetObjectPropertyValue_InContainer(TestCDO, NonNativeInnerDefaultSubobject);
 
@@ -1239,7 +1239,7 @@ namespace SubobjectInstancingTest::Private
 			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_NoFlags, Template);
 
 			CHECK_FALSE(OuterObject->OptionalNullableInnerObjectUnset.IsSet());
-	
+
 			Template->OptionalNullableInnerObjectUnset = nullptr;
 
 			CHECK(Template->OptionalNullableInnerObjectUnset.IsSet());

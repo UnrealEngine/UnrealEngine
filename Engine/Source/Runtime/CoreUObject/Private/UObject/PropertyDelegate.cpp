@@ -131,7 +131,7 @@ FString FDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint3
 			UnmangledFunctionName += TEXT("__SinglecastDelegate");
 		}
 	}
-	return FString(TEXT("F")) + UnmangledFunctionName;
+	return FString("F") + UnmangledFunctionName;
 }
 
 void FDelegateProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const

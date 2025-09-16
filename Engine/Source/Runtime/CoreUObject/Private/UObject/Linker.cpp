@@ -184,7 +184,7 @@ FLinker::FLinker(ELinkerType::Type InType, UPackage* InRoot)
 /** Returns a descriptor of the PackagePath this Linker is reading from or writing to, usable for an identifier in warning and log messages */
 FString FLinker::GetDebugName() const
 {
-	return FString(TEXT("UnexpectedCallToBaseClassGetDebugName"));
+	return FString("UnexpectedCallToBaseClassGetDebugName");
 }
 
 
@@ -234,7 +234,7 @@ FString FLinkerTables::GetImportPathName(int32 ImportIndex)
 			}
 			else
 			{
-				Result = FString(TEXT(".")) + Result;
+				Result = FString(".") + Result;
 			}
 		}
 
@@ -470,7 +470,7 @@ static void LogGetPackageLinkerError(FUObjectSerializeContext* LoadContext, cons
 
 	FLinkerLoad* SerializedPackageLinker = LoadContext ? LoadContext->SerializedPackageLinker : nullptr;
 	UObject* SerializedObject = LoadContext ? LoadContext->SerializedObject : nullptr;
-	FString LoadingFile = !PackagePath.IsEmpty() ? PackagePath.GetDebugName() : FString(TEXT("NULL"));
+	FString LoadingFile = !PackagePath.IsEmpty() ? PackagePath.GetDebugName() : FString("NULL");
 	
 	FFormatNamedArguments Arguments;
 	Arguments.Add(TEXT("LoadingFile"), FText::FromString(LoadingFile));

@@ -180,7 +180,7 @@ TEST_CASE_NAMED(FPropertyTypeNameSmokeTest, "CoreUObject::PropertyTypeName::Smok
 
 	SECTION("IsEnum(EnumProperty)")
 	{
-		const FName EnumName = TEXT("Key");
+		const FName EnumName = "Key";
 		FPropertyTypeNameBuilder Builder;
 		Builder.AddName(NAME_EnumProperty);
 		CHECK_FALSE(Builder.Build().IsEnum(EnumName));
@@ -190,7 +190,7 @@ TEST_CASE_NAMED(FPropertyTypeNameSmokeTest, "CoreUObject::PropertyTypeName::Smok
 
 	SECTION("IsEnum(ByteProperty)")
 	{
-		const FName EnumName = TEXT("Key");
+		const FName EnumName = "Key";
 		FPropertyTypeNameBuilder Builder;
 		Builder.AddName(NAME_ByteProperty);
 		CHECK_FALSE(Builder.Build().IsEnum(EnumName));

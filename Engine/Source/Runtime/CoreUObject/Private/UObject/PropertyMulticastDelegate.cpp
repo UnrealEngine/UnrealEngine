@@ -186,7 +186,7 @@ FString FMulticastDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL
 	// we need the type for an error message.  We deliberately format it so that it's unambiguously not CPP code, but is still human-readable.
 	if (!SignatureFunction)
 	{
-		return FString(TEXT("{multicast delegate type}"));
+		return FString("{multicast delegate type}");
 	}
 
 	FString UnmangledFunctionName = SignatureFunction->GetName().LeftChop( FString( HEADER_GENERATED_DELEGATE_SIGNATURE_SUFFIX ).Len() );
@@ -221,7 +221,7 @@ FString FMulticastDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL
 			UnmangledFunctionName += TEXT("__MulticastDelegate");
 		}
 	}
-	return FString(TEXT("F")) + UnmangledFunctionName;
+	return FString("F") + UnmangledFunctionName;
 }
 
 

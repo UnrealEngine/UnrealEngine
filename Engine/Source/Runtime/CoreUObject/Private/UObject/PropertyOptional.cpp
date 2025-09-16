@@ -37,7 +37,7 @@ struct FLegacyFOptionPropertyCustomVersion
 	{}
 };
 static FLegacyFOptionPropertyCustomVersion LegacyFOptionPropertyCustomVersion;
-static const FString InitString = TEXT("__INIT__");
+static const FString InitString = "__INIT__";
 
 FOptionalProperty::FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: Super(InOwner, InName, InObjectFlags)

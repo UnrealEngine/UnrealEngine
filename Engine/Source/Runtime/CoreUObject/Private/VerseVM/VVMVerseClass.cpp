@@ -278,7 +278,7 @@ FString UVerseClass::GetAuthoredNameForField(const FField* Field) const
 	if (Field)
 	{
 #if WITH_EDITORONLY_DATA
-		static const FName NAME_DisplayName(TEXT("DisplayName"));
+		static const FName NAME_DisplayName("DisplayName");
 		if (const FString* NativeDisplayName = Field->FindMetaData(NAME_DisplayName))
 		{
 			return *NativeDisplayName;
@@ -1207,8 +1207,8 @@ namespace VerseClassPrivate
 
 #if WITH_EDITOR
 // Property attributes used by the editor implementation. Set here to avoid requiring a recompile on cooked class types.
-static const FName MD_EditInline(TEXT("EditInline"));
-static const FName MD_SupportsDynamicInstance(TEXT("SupportsDynamicInstance"));
+static const FName MD_EditInline("EditInline");
+static const FName MD_SupportsDynamicInstance("SupportsDynamicInstance");
 #endif // WITH_EDITOR
 
 // Determines if the given property can be treated as an instanced reference.

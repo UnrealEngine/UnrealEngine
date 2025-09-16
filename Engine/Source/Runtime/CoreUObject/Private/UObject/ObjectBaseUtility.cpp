@@ -136,7 +136,7 @@ COREUOBJECT_API FName GetClassTraceScope(const UObjectBaseUtility* Object)
 	}
 	else
 	{
-		static const FName NAME_Blueprint(TEXT("Blueprint"));
+		static const FName NAME_Blueprint("Blueprint");
 		return NAME_Blueprint;
 	}
 }

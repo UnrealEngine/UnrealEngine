@@ -471,7 +471,7 @@ FString UnicodeToCPPIdentifier(const FString& InName, bool bDeprecated, const TC
 	FString Ret = InName;
 	// Initialize postfix with a unique identifier. This prevents potential collisions between names that have unicode
 	// characters and those that do not. The drawback is that it is not safe to put '__pf' in a blueprint name.
-	FString Postfix = TEXT("__pf");
+	FString Postfix = "__pf";
 	for (auto& Char : Ret)
 	{
 		// if the character is not a valid character for a c++ identifier, then we need to encode it using valid characters:
@@ -753,7 +753,7 @@ void FFrame::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const cla
 				*Object->GetFullName(),
 				*Node->GetFullName(),
 				Code - Node->Script.GetData(),
-				ShowKismetScriptStackOnWarnings() ? *(FString(TEXT("\r\n")) + GetStackTrace()) : TEXT("")
+				ShowKismetScriptStackOnWarnings() ? *(FString("\r\n") + GetStackTrace()) : TEXT("")
 			);
 		}
 #endif
@@ -1432,7 +1432,7 @@ bool UObject::CallFunctionByNameWithArguments(const TCHAR* Str, FOutputDevice& A
 #if WITH_EDITOR
 		if (!FCString::Strcmp(*ArgStr, TEXT("")))
 		{
-			const FName DefaultPropertyKey(*(FString(TEXT("CPP_Default_")) + PropertyParam->GetName()));
+			const FName DefaultPropertyKey(*(FString("CPP_Default_") + PropertyParam->GetName()));
 			const FString& PropertyDefaultValue = Function->GetMetaData(DefaultPropertyKey);
 			if (!PropertyDefaultValue.IsEmpty()) 
 			{

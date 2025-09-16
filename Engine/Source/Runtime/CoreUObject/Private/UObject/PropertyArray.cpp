@@ -175,7 +175,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 			for (int32 i = 0; i < ElementCount; ++i)
 			{
 #if WITH_EDITOR
-				static const FName NAME_UArraySerialize = FName(TEXT("FArrayProperty::Serialize"));
+				static const FName NAME_UArraySerialize = FName("FArrayProperty::Serialize");
 				FName NAME_UArraySerializeCount = FName(NAME_UArraySerialize);
 				NAME_UArraySerializeCount.SetNumber(i);
 				FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_UArraySerializeCount);
@@ -789,7 +789,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 		while (i < ElementCount)
 		{
 #if WITH_EDITOR
-			static const FName NAME_UArraySerialize = FName(TEXT("FArrayProperty::Serialize"));
+			static const FName NAME_UArraySerialize = FName("FArrayProperty::Serialize");
 			FName NAME_UArraySerializeCount = FName(NAME_UArraySerialize);
 			NAME_UArraySerializeCount.SetNumber(i);
 			FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_UArraySerializeCount);

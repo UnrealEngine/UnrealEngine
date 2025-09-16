@@ -1434,7 +1434,7 @@ static const int32 ReadArrayIndex(const UStruct* ObjectStruct, const TCHAR*& Str
 	if (*Str == '(' || *Str == '[')
 	{
 		Str++;
-		FString IndexText(TEXT(""));
+		FString IndexText;
 		while ( *Str && *Str != ')' && *Str != ']' )
 		{
 			// Stop at either we reach the = or the beginning of the overridable operation ex: <replace>
@@ -1516,7 +1516,7 @@ static TOptional<EOverriddenPropertyOperation> ReadOverriddenOperation(const TCH
 	if (*Str == '<')
 	{
 		Str++;
-		FString IndexText(TEXT(""));
+		FString IndexText;
 		while (*Str && *Str != '>')
 		{
 			if (*Str == TCHAR('='))

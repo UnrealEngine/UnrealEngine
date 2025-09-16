@@ -259,7 +259,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 			TArray<FCoreRedirect> NewRedirects;
 			FDeferredMessageLog RedirectErrors(NAME_LoadErrors);
 
-			static FName ActiveClassRedirectsKey(TEXT("ActiveClassRedirects"));
+			static FName ActiveClassRedirectsKey("ActiveClassRedirects");
 			for( FConfigSection::TConstIterator It(*PackageRedirects); It; ++It )
 			{
 				if (It.Key() == ActiveClassRedirectsKey)
@@ -366,8 +366,8 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 					FParse::Value( *It.Value().GetValue(), TEXT("OldPluginName="), OldPluginName );
 					FParse::Value( *It.Value().GetValue(), TEXT("NewPluginName="), NewPluginName );
 
-					OldPluginName = FString(TEXT("/")) + OldPluginName + FString(TEXT("/"));
-					NewPluginName = FString(TEXT("/")) + NewPluginName + FString(TEXT("/"));
+					OldPluginName = FString("/") + OldPluginName + FString("/");
+					NewPluginName = FString("/") + NewPluginName + FString("/");
 
 					NewRedirects.Emplace(ECoreRedirectFlags::Type_Package | ECoreRedirectFlags::Option_MatchSubstring, OldPluginName, NewPluginName);
 				}
@@ -2096,7 +2096,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 		// Fix up imports, not required if everything is cooked.
 		if (!FPlatformProperties::RequiresCookedData())
 		{
-			static const FName NAME_BlueprintGeneratedClass(TEXT("BlueprintGeneratedClass"));
+			static const FName NAME_BlueprintGeneratedClass("BlueprintGeneratedClass");
 
 			auto AddNewPackageImport = [this](FObjectImport*& CurrentImport, int32 CurrentIndex, FName NewPackageName)
 				{
@@ -4845,7 +4845,7 @@ void FLinkerLoad::Preload( UObject* Object )
 					else
 					{
 #if WITH_EDITOR
-						static const FName NAME_UObjectSerialize = FName(TEXT("UObject::Serialize, Name, ClassName"));
+						static const FName NAME_UObjectSerialize = FName("UObject::Serialize, Name, ClassName");
 						FArchive::FScopeAddDebugData P(*this, NAME_UObjectSerialize);
 						FArchive::FScopeAddDebugData N(*this, Object->GetFName());
 						FArchive::FScopeAddDebugData C(*this, Object->GetClass()->GetFName());
@@ -7035,7 +7035,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					if (OuterClassName == NAME_BlueprintGeneratedClass || OuterClassName == NAME_Blueprint)
 					{
 						static const UClass* ActorComponentClass = FindObjectChecked<UClass>(nullptr, TEXT("/Script/Engine.ActorComponent"), EFindObjectFlags::ExactClass);
-						static const FString BPGeneratedClassPostfix(TEXT("_C"));
+						static const FString BPGeneratedClassPostfix("_C");
 						const FString NameClassString = NameClass.ToString();
 						UPackage* ClassPackage = Cast<UPackage>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, NamePackage));
 						UClass* Class = Cast<UClass>(StaticFindObjectFast(UClass::StaticClass(), ClassPackage, NameClass));

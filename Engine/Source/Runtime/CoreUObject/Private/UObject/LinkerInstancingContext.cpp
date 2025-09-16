@@ -470,12 +470,12 @@ bool FLinkerInstancingContextTests::RunTest(const FString& Parameters)
 {
 	// Disabled SoftObjectPath Remapping
 	{
-		FName MappedSourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName UnmappedSourcePackage(TEXT("/Game/PathA/PathB/PackageNameOther"));
-		FName InstancedPackage(TEXT("/Game/PathA/PathB/PackageName_Instance"));
+		FName MappedSourcePackage("/Game/PathA/PathB/PackageName");
+		FName UnmappedSourcePackage("/Game/PathA/PathB/PackageNameOther");
+		FName InstancedPackage("/Game/PathA/PathB/PackageName_Instance");
 
-		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))));
-		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")));
+		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 
 		const bool bSoftObjectPathRemappingEnabled = false;
 		FLinkerInstancingContext LinkerInstancingContext(bSoftObjectPathRemappingEnabled);
@@ -496,13 +496,13 @@ bool FLinkerInstancingContextTests::RunTest(const FString& Parameters)
 
 	// Enabled SoftObjectPath Remapping
 	{
-		FName MappedSourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName UnmappedSourcePackage(TEXT("/Game/PathA/PathB/PackageNameOther"));
-		FName InstancedPackage(TEXT("/Game/PathA/PathB/PackageName_Instance"));
+		FName MappedSourcePackage("/Game/PathA/PathB/PackageName");
+		FName UnmappedSourcePackage("/Game/PathA/PathB/PackageNameOther");
+		FName InstancedPackage("/Game/PathA/PathB/PackageName_Instance");
 
-		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))));
+		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")));
 		const FSoftObjectPath RemappedPackagePath(FTopLevelAssetPath(InstancedPackage, MappedSourcePackagePath.GetAssetFName()));
-		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 		const FSoftObjectPath RemappedObjectPath(FTopLevelAssetPath(InstancedPackage, MappedSourceObjectPath.GetAssetFName()), MappedSourceObjectPath.GetSubPathString());
 
 		const bool bSoftObjectPathRemappingEnabled = true;
@@ -549,49 +549,49 @@ bool FLinkerInstancingContextTests::RunTest(const FString& Parameters)
 			TestEqual(FString::Format(TEXT("{0} - Reverse FixupSoftObjectPath"), { Description }), CopySource, InSource);
 		};
 
-		const FSoftObjectPath SourcePackagePath(FTopLevelAssetPath(InSourceGeneratorPackage, FName(TEXT("PackageName"))));
+		const FSoftObjectPath SourcePackagePath(FTopLevelAssetPath(InSourceGeneratorPackage, FName("PackageName")));
 		const FSoftObjectPath RemappedPackagePath(FTopLevelAssetPath(InInstancedGeneratorPackage, SourcePackagePath.GetAssetFName()));
 		TestSoftObjectPathFixup(SourcePackagePath, RemappedPackagePath, Description);
 
-		const FSoftObjectPath SourceObjectPath(FTopLevelAssetPath(InSourceGeneratorPackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath SourceObjectPath(FTopLevelAssetPath(InSourceGeneratorPackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 		const FSoftObjectPath RemappedSourceObjectPath(FTopLevelAssetPath(InInstancedGeneratorPackage, SourceObjectPath.GetAssetFName()), SourceObjectPath.GetSubPathString());
 		TestSoftObjectPathFixup(SourceObjectPath, RemappedSourceObjectPath, Description);
 
-		const FSoftObjectPath SourceGeneratedPackagePath(FTopLevelAssetPath(InSourceGeneratedPackage, FName(TEXT("PackageName"))));
+		const FSoftObjectPath SourceGeneratedPackagePath(FTopLevelAssetPath(InSourceGeneratedPackage, FName("PackageName")));
 		const FSoftObjectPath RemappedGeneratedPackagePath(FTopLevelAssetPath(InInstancedGeneratedPackage, SourceGeneratedPackagePath.GetAssetFName()));
 		TestSoftObjectPathFixup(SourceGeneratedPackagePath, RemappedGeneratedPackagePath, Description);
 
-		const FSoftObjectPath SourceGeneratedObjectPath(FTopLevelAssetPath(InSourceGeneratedPackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath SourceGeneratedObjectPath(FTopLevelAssetPath(InSourceGeneratedPackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 		const FSoftObjectPath RemappedSourceGeneratedObjectPath(FTopLevelAssetPath(InInstancedGeneratedPackage, SourceGeneratedObjectPath.GetAssetFName()), SourceGeneratedObjectPath.GetSubPathString());
 		TestSoftObjectPathFixup(SourceGeneratedObjectPath, RemappedSourceGeneratedObjectPath, Description);
 	};
 
 	{
 		// Generated Package Mapping (Suffix)
-		FName SourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName InstancedPackage(TEXT("/Game/PathA/PathB/PackageName_LevelInstance1"));
-		FName SourceGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
-		FName InstancedGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1"));
+		FName SourcePackage("/Game/PathA/PathB/PackageName");
+		FName InstancedPackage("/Game/PathA/PathB/PackageName_LevelInstance1");
+		FName SourceGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
+		FName InstancedGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1");
 
 		TestGeneratedPathFixup(SourcePackage, InstancedPackage, SourceGeneratedPackage, InstancedGeneratedPackage, TEXT("Suffix"));
 	}
 
 	{
 		// Generated Package Mapping (Prefix)
-		FName SourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName InstancedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName"));
-		FName SourceGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
-		FName InstancedGeneratedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
+		FName SourcePackage("/Game/PathA/PathB/PackageName");
+		FName InstancedPackage("/Temp/Game/PathA/PathB/PackageName");
+		FName SourceGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
+		FName InstancedGeneratedPackage("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
 
 		TestGeneratedPathFixup(SourcePackage, InstancedPackage, SourceGeneratedPackage, InstancedGeneratedPackage, TEXT("Prefix"));
 	}
 
 	{
 		// Generated Package Mapping (Prefix + Suffix)
-		FName SourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName InstancedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName_LevelInstance1"));
-		FName SourceGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
-		FName InstancedGeneratedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1"));
+		FName SourcePackage("/Game/PathA/PathB/PackageName");
+		FName InstancedPackage("/Temp/Game/PathA/PathB/PackageName_LevelInstance1");
+		FName SourceGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
+		FName InstancedGeneratedPackage("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1");
 
 		TestGeneratedPathFixup(SourcePackage, InstancedPackage, SourceGeneratedPackage, InstancedGeneratedPackage, TEXT("Suffix+Prefix"));
 	}

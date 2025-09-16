@@ -170,7 +170,7 @@ FString UVerseStruct::GetAuthoredNameForField(const FField* Field) const
 
 	if (Field)
 	{
-		static const FName NAME_DisplayName(TEXT("DisplayName"));
+		static const FName NAME_DisplayName("DisplayName");
 		if (const FString* NativeDisplayName = Field->FindMetaData(NAME_DisplayName))
 		{
 			return *NativeDisplayName;

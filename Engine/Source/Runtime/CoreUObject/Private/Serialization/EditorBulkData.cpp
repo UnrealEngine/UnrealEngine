@@ -228,7 +228,7 @@ FString GetDebugNameFromOwner(UObject* Owner)
 	}
 	else
 	{
-		return FString(TEXT("Unknown"));
+		return FString("Unknown");
 	}
 }
 
@@ -742,7 +742,7 @@ void FEditorBulkData::LogRegisterError(UE::BulkDataRegistry::ERegisterResult Val
 		{
 			if (UE::SavePackageUtilities::OnAddResaveOnDemandPackage.IsBound() && OwnerPackage)
 			{
-				static FName BulkDataDuplicatesSystemName(TEXT("BulkDataDuplicates"));
+				static FName BulkDataDuplicatesSystemName("BulkDataDuplicates");
 				UE::SavePackageUtilities::OnAddResaveOnDemandPackage.Execute(BulkDataDuplicatesSystemName, OwnerPackage->GetFName());
 				UE_LOG(LogBulkDataRegistry, Display, TEXT("AddPackageToResave %s: BulkData %s collided with an ID in package %s."),
 					*OwnerPathName, *FailedBulkDataId.ToString(), *OtherOwnerPackageName);

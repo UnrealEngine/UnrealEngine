@@ -469,7 +469,7 @@ namespace UE::GC
 		for (const TPair<FName, uint64>& Pair : ClassToCountMap)
 		{
 			const float Percent = 100.f * Pair.Value / TotalCount;
-			const FString PercentString = (TotalCount > 0) ? FString::Printf(TEXT("%6.2f%%"), Percent) : FString(TEXT("  N/A  "));
+			const FString PercentString = (TotalCount > 0) ? FString::Printf(TEXT("%6.2f%%"), Percent) : FString("  N/A  ");
 			UE_LOG(LogGarbage, Log, TEXT("%5" UINT64_FMT "[% s] % s Class % s"), Pair.Value, *PercentString, LogText, *Pair.Key.ToString() ); 
 		}
 
@@ -3302,7 +3302,7 @@ FORCEINLINE static FName GetReferencerName(const UObject* Referencer, FMemberId 
 		}
 		else
 		{
-			static const FName NAME_Unknown = FName(TEXT("Unknown"));
+			static const FName NAME_Unknown = FName("Unknown");
 			return NAME_Unknown;
 		}
 	}
@@ -4404,7 +4404,7 @@ private:
 #if !UE_BUILD_SHIPPING && ENABLE_GC_HISTORY
 		if (FGCHistory::Get().IsActive())
 		{
-			static const FName NAME_Barrier = FName(TEXT("Barrier"));
+			static const FName NAME_Barrier = FName("Barrier");
 
 			TArray<FGCDirectReference>& DirectReferences = GetContextHistoryReferences(Context, FReferenceToken(FGCHistory::Get().GetBarrierObject()), InitialObjects.Num());
 			for (UObject* BarrierObject : InitialObjects)

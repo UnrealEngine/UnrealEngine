@@ -584,8 +584,8 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 			// Standard INI section case
 			else
 			{
-				const FString NativeClassPrefix(TEXT("/Script/"));
-				const FString BPClassPrefix(TEXT("/Game/"));
+				const FString NativeClassPrefix("/Script/");
+				const FString BPClassPrefix("/Game/");
 				
 				UClass* ObjClass = nullptr;
 				// handle /Script and /Game (/Game is for BP classes)
@@ -734,12 +734,12 @@ void FScopeCycleCounterUObject::ReportHitch()
 		}
 		else
 		{
-			StackString = FString(TEXT("[UObject was invalid]"));
+			StackString = FString("[UObject was invalid]");
 		}
 	}
 	else
 	{
-		StackString = FString(TEXT("[Not grabbing UObject name from other threads]"));
+		StackString = FString("[Not grabbing UObject name from other threads]");
 	}
 	UE_LOG(LogCore, Error, TEXT("Leaving UObject scope on hitch (+%8.2fms) [%s] %s"), Delta, *ThreadString, *StackString);
 }

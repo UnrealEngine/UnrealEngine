@@ -773,7 +773,7 @@ public:
 	 */
 	virtual FName GetExporterName( void )
 	{
-		return( FName( TEXT( "" ) ) );
+		return( FName() );
 	}
 
 	/**

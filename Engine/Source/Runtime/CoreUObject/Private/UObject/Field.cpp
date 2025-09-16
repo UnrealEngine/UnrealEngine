@@ -925,7 +925,7 @@ struct FFieldDisplayNameHelper
 FText FField::GetDisplayNameText() const
 {
 	static const FTextKey Namespace = TEXT("UObjectDisplayNames");
-	static const FName NAME_DisplayName(TEXT("DisplayName"));
+	static const FName NAME_DisplayName("DisplayName");
 
 	const FString Key = GetFullGroupName(false);
 
@@ -950,8 +950,8 @@ FText FField::GetDisplayNameText() const
 FText FField::GetToolTipText(bool bShortTooltip) const
 {
 	bool bFoundShortTooltip = false;
-	static const FName NAME_Tooltip(TEXT("Tooltip"));
-	static const FName NAME_ShortTooltip(TEXT("ShortTooltip"));
+	static const FName NAME_Tooltip("Tooltip");
+	static const FName NAME_ShortTooltip("ShortTooltip");
 	FText LocalizedToolTip;
 	FString NativeToolTip;
 
@@ -978,8 +978,8 @@ FText FField::GetToolTipText(bool bShortTooltip) const
 	{
 		if (!NativeToolTip.IsEmpty())
 		{
-			static const FString DoxygenSee(TEXT("@see"));
-			static const FString TooltipSee(TEXT("See:"));
+			static const FString DoxygenSee("@see");
+			static const FString TooltipSee("See:");
 			if (NativeToolTip.ReplaceInline(*DoxygenSee, *TooltipSee) > 0)
 			{
 				NativeToolTip.TrimEndInline();

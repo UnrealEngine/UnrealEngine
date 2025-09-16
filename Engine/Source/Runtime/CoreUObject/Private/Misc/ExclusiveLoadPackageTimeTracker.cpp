@@ -17,8 +17,8 @@ FExclusiveLoadPackageTimeTracker* FExclusiveLoadPackageTimeTracker::TrackerInsta
 
 FExclusiveLoadPackageTimeTracker::FExclusiveLoadPackageTimeTracker()
 	: TrackerOverhead(0.f)
-	, EndLoadName(FName(TEXT("EndLoad")))
-	, UnknownAssetName(FName(TEXT("Unknown")))
+	, EndLoadName(FName("EndLoad"))
+	, UnknownAssetName(FName("Unknown"))
 	, DumpReportCommand(
 		TEXT("LoadTimes.DumpReport"),
 		*LOCTEXT("CommandText_DumpReport", "Dumps a report about the amount of time spent loading assets").ToString(),

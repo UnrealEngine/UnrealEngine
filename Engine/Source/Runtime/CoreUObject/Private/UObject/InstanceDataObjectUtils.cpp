@@ -344,7 +344,7 @@ namespace UE
 		TEXT("When enabled, IDOs will include unknown structs and the properties within them.")
 	);
 
-	FString ExcludedUnknownPropertyTypesVar = TEXT("VerseFunctionProperty");
+	FString ExcludedUnknownPropertyTypesVar = "VerseFunctionProperty";
 	FAutoConsoleVariableRef ExcludedUnknownPropertyTypesCVar(
 		TEXT("IDO.Unknowns.ExcludedTypes"),
 		ExcludedUnknownPropertyTypesVar,
@@ -672,7 +672,7 @@ namespace UE
 
 	static const UObject* GetBlueprintGeneratedObject(const UObject* InObject)
 	{
-		static const FName NAME_BlueprintGeneratedClass(TEXT("BlueprintGeneratedClass"));
+		static const FName NAME_BlueprintGeneratedClass("BlueprintGeneratedClass");
 		const UObject* Current = InObject;
 		while (Current && !Current->IsA<UPackage>())
 		{

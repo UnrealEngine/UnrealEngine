@@ -572,7 +572,7 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	else
 	{
 #if WITH_EDITOR
-		static const FName NAME_SerializeTaggedProperty = FName(TEXT("SerializeTaggedProperty"));
+		static const FName NAME_SerializeTaggedProperty = FName("SerializeTaggedProperty");
 		FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_SerializeTaggedProperty);
 		FArchive::FScopeAddDebugData A(UnderlyingArchive, Property->GetFName());
 #endif

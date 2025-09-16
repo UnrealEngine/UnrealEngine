@@ -2012,7 +2012,7 @@ void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 		static const FBoolConfigValueHelper BreakSerializationRecursion(TEXT("StructSerialization"), TEXT("BreakSerializationRecursion"));
 		const bool bBreakSerializationRecursion = BreakSerializationRecursion && UnderlyingArchive.IsLoading() && UnderlyingArchive.GetLinker();
 
-		static const FName NAME_SerializeScriptProperties = FName(TEXT("SerializeScriptProperties"));
+		static const FName NAME_SerializeScriptProperties = FName("SerializeScriptProperties");
 		FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_SerializeScriptProperties);
 		FArchive::FScopeAddDebugData S(UnderlyingArchive, ObjClass->GetFName());
 #else 
@@ -2838,7 +2838,7 @@ void CheckMissingSection(const FString& SectionName, const FString& IniFilename)
 #endif
 
 #if WITH_EDITOR
-static FName GConsoleVariableFName(TEXT("ConsoleVariable"));
+static FName GConsoleVariableFName("ConsoleVariable");
 #endif
 
 void UObject::LoadConfig(UClass* ConfigClass/*=nullptr*/, const TCHAR* InFilename/*=nullptr*/,
@@ -3603,7 +3603,7 @@ void UObject::SaveConfig(const FSaveConfigContext& Context)
 			// Before modifying any key in the section, first check to see if it is different from the parent.
 			
 #if WITH_METADATA
-			static const FName NAME_DeprecatedProperty = TEXT("DeprecatedProperty");
+			static const FName NAME_DeprecatedProperty = "DeprecatedProperty";
 			const bool bPropDeprecated = Property->HasAnyPropertyFlags(CPF_Deprecated) || Property->HasMetaData(NAME_DeprecatedProperty);
 #else
 			const bool bPropDeprecated = Property->HasAnyPropertyFlags(CPF_Deprecated);

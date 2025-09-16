@@ -319,7 +319,7 @@ struct FDisplayNameHelper
 FText UField::GetDisplayNameText() const
 {
 	static const FTextKey Namespace = TEXT("UObjectDisplayNames");
-	static const FName NAME_DisplayName(TEXT("DisplayName"));
+	static const FName NAME_DisplayName("DisplayName");
 
 	const FString Key = GetFullGroupName(false);
 
@@ -340,8 +340,8 @@ FText UField::GetDisplayNameText() const
 FText UField::GetToolTipText(bool bShortTooltip) const
 {
 	bool bFoundShortTooltip = false;
-	static const FName NAME_Tooltip(TEXT("Tooltip"));
-	static const FName NAME_ShortTooltip(TEXT("ShortTooltip"));
+	static const FName NAME_Tooltip("Tooltip");
+	static const FName NAME_ShortTooltip("ShortTooltip");
 	FText LocalizedToolTip;
 	FString NativeToolTip;
 	
@@ -383,8 +383,8 @@ FText UField::GetToolTipText(bool bShortTooltip) const
 void UField::FormatNativeToolTip(FString& ToolTipString, bool bRemoveExtraSections)
 {
 	// First do doxygen replace
-	static const FString DoxygenSee(TEXT("@see"));
-	static const FString TooltipSee(TEXT("See:"));
+	static const FString DoxygenSee("@see");
+	static const FString TooltipSee("See:");
 	ToolTipString.ReplaceInline(*DoxygenSee, *TooltipSee);
 
 	bool bCurrentLineIsEmpty = true;
@@ -2061,7 +2061,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 							DefaultValue = nullptr;
 						}
 #if WITH_EDITOR
-						static const FName NAME_PropertySerialize = FName(TEXT("PropertySerialize"));
+						static const FName NAME_PropertySerialize = FName("PropertySerialize");
 						FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_PropertySerialize);
 						FArchive::FScopeAddDebugData S(UnderlyingArchive, Property->GetFName());
 #endif
@@ -4151,7 +4151,7 @@ static void FindUninitializedScriptStructMembers(UScriptStruct* ScriptStruct, ES
 	for (const FProperty* Property : TFieldRange<FProperty>(ScriptStruct, EFieldIteratorFlags::ExcludeSuper))
 	{
 #if	WITH_EDITORONLY_DATA
-		static const FName NAME_IgnoreForMemberInitializationTest(TEXT("IgnoreForMemberInitializationTest"));
+		static const FName NAME_IgnoreForMemberInitializationTest("IgnoreForMemberInitializationTest");
 		if (Property->HasMetaData(NAME_IgnoreForMemberInitializationTest))
 		{
 			continue;
@@ -4225,7 +4225,7 @@ static FString GetFieldLocation(const UField* Field)
 	UPackage* ScriptPackage = Field->GetOutermost();
 	FString StructLocation = FString::Printf(TEXT(" Module:%s"), *FPackageName::GetShortName(ScriptPackage->GetName()));
 #if WITH_EDITORONLY_DATA
-	static const FName NAME_ModuleRelativePath(TEXT("ModuleRelativePath"));
+	static const FName NAME_ModuleRelativePath("ModuleRelativePath");
 	const FString& ModuleRelativeIncludePath = Field->GetMetaData(NAME_ModuleRelativePath);
 	if (!ModuleRelativeIncludePath.IsEmpty())
 	{
@@ -4496,7 +4496,7 @@ TEST_CASE_NAMED(FTestUninitializedStructMemberTest, "System::CoreUObject::Script
 static bool CheckIfMetaDataValueIsShortTypeName(FName MetaDataKey, const FString& MetaDataValue, FString& OutParsedMetaDataValue)
 {
 	// Some keys require additional parsing
-	static const FName NAME_RequiredAssetDataTags(TEXT("RequiredAssetDataTags"));
+	static const FName NAME_RequiredAssetDataTags("RequiredAssetDataTags");
 
 	if (MetaDataKey == NAME_RequiredAssetDataTags) // @see SPropertyEditorAsset::InitializeAssetDataTags
 	{
@@ -4535,7 +4535,7 @@ static FString GetSuggestedPathNameForTypeShortName(const FString& ShortName)
 	}
 	else
 	{
-		return FString(TEXT("No valid type found in memory."));
+		return FString("No valid type found in memory.");
 	}
 }
 
@@ -5416,7 +5416,7 @@ void UClass::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTag
 
 	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
 
-	static const FName ParentClassFName(TEXT("ParentClass"));
+	static const FName ParentClassFName("ParentClass");
 	FString ParentClassTagValue = Context.GetAssetData().GetTagValueRef<FString>(ParentClassFName);
 	if (!ParentClassTagValue.IsEmpty() && FPackageName::IsShortPackageName(ParentClassTagValue))
 	{
@@ -7341,7 +7341,7 @@ bool UClass::IsShortTypeName(FStringView InClassPath)
 #if WITH_EDITOR
 void UClass::GetHideFunctions(TArray<FString>& OutHideFunctions) const
 {
-	static const FName NAME_HideFunctions(TEXT("HideFunctions"));
+	static const FName NAME_HideFunctions("HideFunctions");
 	if (const FString* HideFunctions = FindMetaData(NAME_HideFunctions))
 	{
 		HideFunctions->ParseIntoArray(OutHideFunctions, TEXT(" "), true);
@@ -7350,7 +7350,7 @@ void UClass::GetHideFunctions(TArray<FString>& OutHideFunctions) const
 
 bool UClass::IsFunctionHidden(const TCHAR* InFunction) const
 {
-	static const FName NAME_HideFunctions(TEXT("HideFunctions"));
+	static const FName NAME_HideFunctions("HideFunctions");
 	if (const FString* HideFunctions = FindMetaData(NAME_HideFunctions))
 	{
 		return !!FCString::StrfindDelim(**HideFunctions, InFunction, TEXT(" "));
@@ -7360,7 +7360,7 @@ bool UClass::IsFunctionHidden(const TCHAR* InFunction) const
 
 void UClass::GetAutoExpandCategories(TArray<FString>& OutAutoExpandCategories) const
 {
-	static const FName NAME_AutoExpandCategories(TEXT("AutoExpandCategories"));
+	static const FName NAME_AutoExpandCategories("AutoExpandCategories");
 	if (const FString* AutoExpandCategories = FindMetaData(NAME_AutoExpandCategories))
 	{
 		AutoExpandCategories->ParseIntoArray(OutAutoExpandCategories, TEXT(" "), true);
@@ -7369,7 +7369,7 @@ void UClass::GetAutoExpandCategories(TArray<FString>& OutAutoExpandCategories) c
 
 bool UClass::IsAutoExpandCategory(const TCHAR* InCategory) const
 {
-	static const FName NAME_AutoExpandCategories(TEXT("AutoExpandCategories"));
+	static const FName NAME_AutoExpandCategories("AutoExpandCategories");
 	if (const FString* AutoExpandCategories = FindMetaData(NAME_AutoExpandCategories))
 	{
 		return !!FCString::StrfindDelim(**AutoExpandCategories, InCategory, TEXT(" "));
@@ -7379,7 +7379,7 @@ bool UClass::IsAutoExpandCategory(const TCHAR* InCategory) const
 
 void UClass::GetPrioritizeCategories(TArray<FString>& OutPrioritizedCategories) const
 {
-	static const FName NAME_PrioritizeCategories(TEXT("PrioritizeCategories"));
+	static const FName NAME_PrioritizeCategories("PrioritizeCategories");
 	if (const FString* PrioritizeCategories = FindMetaData(NAME_PrioritizeCategories))
 	{
 		PrioritizeCategories->ParseIntoArray(OutPrioritizedCategories, TEXT(" "), true);
@@ -7388,7 +7388,7 @@ void UClass::GetPrioritizeCategories(TArray<FString>& OutPrioritizedCategories) 
 
 bool UClass::IsPrioritizeCategory(const TCHAR* InCategory) const
 {
-	static const FName NAME_PrioritizeCategories(TEXT("PrioritizeCategories"));
+	static const FName NAME_PrioritizeCategories("PrioritizeCategories");
 	if (const FString* PrioritizeCategories = FindMetaData(NAME_PrioritizeCategories))
 	{
 		return !!FCString::StrfindDelim(**PrioritizeCategories, InCategory, TEXT(" "));
@@ -7398,7 +7398,7 @@ bool UClass::IsPrioritizeCategory(const TCHAR* InCategory) const
 
 void UClass::GetAutoCollapseCategories(TArray<FString>& OutAutoCollapseCategories) const
 {
-	static const FName NAME_AutoCollapseCategories(TEXT("AutoCollapseCategories"));
+	static const FName NAME_AutoCollapseCategories("AutoCollapseCategories");
 	if (const FString* AutoCollapseCategories = FindMetaData(NAME_AutoCollapseCategories))
 	{
 		AutoCollapseCategories->ParseIntoArray(OutAutoCollapseCategories, TEXT(" "), true);
@@ -7407,7 +7407,7 @@ void UClass::GetAutoCollapseCategories(TArray<FString>& OutAutoCollapseCategorie
 
 bool UClass::IsAutoCollapseCategory(const TCHAR* InCategory) const
 {
-	static const FName NAME_AutoCollapseCategories(TEXT("AutoCollapseCategories"));
+	static const FName NAME_AutoCollapseCategories("AutoCollapseCategories");
 	if (const FString* AutoCollapseCategories = FindMetaData(NAME_AutoCollapseCategories))
 	{
 		return !!FCString::StrfindDelim(**AutoCollapseCategories, InCategory, TEXT(" "));
@@ -7417,7 +7417,7 @@ bool UClass::IsAutoCollapseCategory(const TCHAR* InCategory) const
 
 void UClass::GetClassGroupNames(TArray<FString>& OutClassGroupNames) const
 {
-	static const FName NAME_ClassGroupNames(TEXT("ClassGroupNames"));
+	static const FName NAME_ClassGroupNames("ClassGroupNames");
 	if (const FString* ClassGroupNames = FindMetaData(NAME_ClassGroupNames))
 	{
 		ClassGroupNames->ParseIntoArray(OutClassGroupNames, TEXT(" "), true);
@@ -7426,7 +7426,7 @@ void UClass::GetClassGroupNames(TArray<FString>& OutClassGroupNames) const
 
 bool UClass::IsClassGroupName(const TCHAR* InGroupName) const
 {
-	static const FName NAME_ClassGroupNames(TEXT("ClassGroupNames"));
+	static const FName NAME_ClassGroupNames("ClassGroupNames");
 	if (const FString* ClassGroupNames = FindMetaData(NAME_ClassGroupNames))
 	{
 		return !!FCString::StrfindDelim(**ClassGroupNames, InGroupName, TEXT(" "));
@@ -7561,7 +7561,7 @@ void UFunction::Invoke(UObject* Obj, FFrame& Stack, RESULT_DECL)
 void UFunction::Serialize( FArchive& Ar )
 {
 #if WITH_EDITOR
-	const static FName NAME_UFunction(TEXT("UFunction"));
+	const static FName NAME_UFunction("UFunction");
 	FArchive::FScopeAddDebugData S(Ar, NAME_UFunction);
 	FArchive::FScopeAddDebugData Q(Ar, GetFName());
 #endif

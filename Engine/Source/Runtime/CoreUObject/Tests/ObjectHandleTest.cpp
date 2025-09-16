@@ -102,7 +102,7 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Pointer Beh
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Resolve Engine Content Target", "[CoreUObject][ObjectHandle]")
 {
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectPtrDefaultSerialize/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectPtrDefaultSerialize/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* TestSoftObject = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("DefaultSerializeObject"));
@@ -122,7 +122,7 @@ DISABLED_TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Re
 	// Confirm we don't successfully resolve an incorrect reference to engine content
 	TestResolveFailure("/Engine/EngineResources/NonExistentPackageName_0", "DefaultTexture");
 
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectPtrDefaultSerialize/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectPtrDefaultSerialize/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* TestSoftObject = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("DefaultSerializeObject"));
@@ -150,7 +150,7 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::TObjectPtr::HandleNullGetC
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 TEST_CASE("CoreUObject::FObjectHandle::Names")
 {
-	const FName TestPackageName(TEXT("/Engine/Test/PackageResolve/Transient"));
+	const FName TestPackageName("/Engine/Test/PackageResolve/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("DefaultSerializeObject"));
@@ -182,7 +182,7 @@ TEST_CASE("CoreUObject::FObjectHandle::Names")
 
 TEST_CASE("CoreUObject::ObjectRef")
 {
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectRef/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectRef/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("DefaultSerializeObject"));
@@ -283,11 +283,11 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::TObjectPtr::Null Behavior"
 	CHECK(TestObject != Ptr); CHECK(ResolveCount == 0u);
 
 	//creating a real object for something that can resolve
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectPtrDefaultSerialize/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectPtrDefaultSerialize/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 
-	const FName TestObjectName(TEXT("MyObject"));
+	const FName TestObjectName("MyObject");
 	TestObject = NewObject<UObjectPtrTestClass>(TestPackage, TestObjectName, RF_Transient);
 	TObjectPtr<UObject> TestNotLazyObject = NewObject<UObjectPtrNotLazyTestClass>(TestPackage, TEXT("NotLazy"), RF_Transient);
 
@@ -375,7 +375,7 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Hash Object
 #if UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
 TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Type Safety", "[CoreUObject][ObjectHandle]")
 {
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectHandle/TypeSafety/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectHandle/TypeSafety/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	ON_SCOPE_EXIT

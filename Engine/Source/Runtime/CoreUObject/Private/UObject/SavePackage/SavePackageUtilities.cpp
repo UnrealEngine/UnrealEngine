@@ -156,7 +156,7 @@ void FSavePackageStats::AddSavePackageStats(FCookStatsManager::AddStatFuncRef Ad
 	AddStat(TEXT("Package.DiffTotal"), StatsList);
 
 #undef ADD_COOK_STAT		
-	const FString TotalString = TEXT("Total");
+	const FString TotalString = "Total";
 }
 
 void FSavePackageStats::MergeStats(const TMap<FName, FArchiveDiffStats>& ToMerge)

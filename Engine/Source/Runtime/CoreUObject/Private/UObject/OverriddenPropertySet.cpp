@@ -368,7 +368,7 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const UObject*> In
 FOverriddenPropertyNodeID FOverriddenPropertyNodeID::RootNodeId()
 {
 	FOverriddenPropertyNodeID Result;
-	Result.Path = FName(TEXT("root"));
+	Result.Path = FName("root");
 	return Result;
 }
 

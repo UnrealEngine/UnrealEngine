@@ -554,7 +554,7 @@ void FJsonArchiveOutputFormatter::WriteOptionalAttributedBlockClosing()
 
 void FJsonArchiveOutputFormatter::SerializeStringInternal(const FString& String)
 {
-	FString Result = TEXT("\"");
+	FString Result = "\"";
 
 	// Escape the string characters
 	for (int32 Idx = 0; Idx < String.Len(); Idx++)

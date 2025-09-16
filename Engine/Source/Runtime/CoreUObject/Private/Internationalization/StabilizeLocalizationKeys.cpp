@@ -18,10 +18,10 @@ void StabilizeLocalizationKeys::StabilizeLocalizationKeysForProperty(FProperty* 
 		// UserDefinedStructs should use the display name rather than the raw name, since the raw name doesn't match what the user generally sees or entered as the property name
 		for (UStruct* PropOwnerStruct : InProp->GetOwnerStruct()->GetSuperStructIterator())
 		{
-			static const FName UserDefinedStructName = TEXT("UserDefinedStruct");
+			static const FName UserDefinedStructName = "UserDefinedStruct";
 			if (PropOwnerStruct->GetClass()->GetFName() == UserDefinedStructName)
 			{
-				static const FName DisplayNameKey = TEXT("DisplayName");
+				static const FName DisplayNameKey = "DisplayName";
 				return InProp->HasMetaData(DisplayNameKey) ? InProp->GetMetaData(DisplayNameKey) : InProp->GetName();
 			}
 		}

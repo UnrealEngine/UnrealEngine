@@ -2060,7 +2060,7 @@ UPackage* LoadPackage(UPackage* InOuter, const FPackagePath& PackagePath, uint32
 	COOK_STAT(FScopedDurationTimer LoadTimer(LoadPackageStats::LoadPackageTimeSec));
 	// Change to 1 if you want more detailed stats for loading packages, but at the cost of adding dynamic stats.
 #if	STATS && 0
-	static FString Package = TEXT( "Package" );
+	static FString Package = "Package";
 	const FString LongName = Package / PackagePath.GetPackageNameOrFallback();
 	const TStatId StatId = FDynamicStats::CreateStatId<FStatGroup_STATGROUP_UObjects>( LongName );
 	FScopeCycleCounter CycleCounter( StatId );
@@ -3486,7 +3486,7 @@ bool StaticAllocateObjectErrorTests( const UClass* InClass, UObject* InOuter, FN
 //@todo UE this is clunky
 static thread_local FRestoreForUObjectOverwrite* ObjectRestoreAfterInitProps = nullptr;
 
-extern const FName NAME_UniqueObjectNameForCooking(TEXT("UniqueObjectNameForCooking"));
+extern const FName NAME_UniqueObjectNameForCooking("UniqueObjectNameForCooking");
 COREUOBJECT_API bool GOutputCookingWarnings = false;
 
 // Used by StaticAllocateObject when constructing an object on top of existing object to simulate GC behavior

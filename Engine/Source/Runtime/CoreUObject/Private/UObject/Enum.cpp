@@ -693,7 +693,7 @@ int64 UEnum::LookupEnumNameSlow(FName PackageName, const TCHAR* InTestShortName,
 {
 	FReadScopeLock ScopeLock(AllEnumNamesLock);
 	FName TestName(InTestShortName);
-	FString TestShortName(FString(TEXT("::")) + InTestShortName);
+	FString TestShortName(FString("::") + InTestShortName);
 	UEnum* TheEnum = LookupAllEnumNamesWithOptions(PackageName, Options, [TestName, &TestShortName](FName EnumValueName) { return TestName == EnumValueName || EnumValueName.ToString().Contains(TestShortName); });
 
 	if (OutFoundEnum != nullptr)
@@ -1148,8 +1148,8 @@ FText UEnum::GetToolTipTextByIndex(int32 NameIndex) const
 		
 	if ( !FText::FindTextInLiveTable_Advanced( Namespace, Key, /*OUT*/LocalizedToolTip, &NativeToolTip ) )
 	{
-		static const FString DoxygenSee(TEXT("@see"));
-		static const FString TooltipSee(TEXT("See:"));
+		static const FString DoxygenSee("@see");
+		static const FString TooltipSee("See:");
 		if (NativeToolTip.ReplaceInline(*DoxygenSee, *TooltipSee) > 0)
 		{
 			NativeToolTip.TrimEndInline();
@@ -1310,7 +1310,7 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 	NativePackage->SetPackageFlags(PKG_CompiledIn);
 
 	{
-		const FName BitfieldTestEnumName(TEXT("EBitfieldTestEnum"));
+		const FName BitfieldTestEnumName("EBitfieldTestEnum");
 		TArray<TPair<FName, int64>> BitfieldTestEnumValueNames =
 		{
 		 { TEXT("EBitfieldTestEnum::TestValue0"), 0 },
@@ -1325,23 +1325,23 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 		NativeEnum->SetEnumFlags(EEnumFlags::Flags);
 
 		FString BitfieldTestValueOf3 = NativeEnum->GetValueOrBitfieldAsString(3);
-		TestEqual(TEXT("Test bitfield with value 3"), BitfieldTestValueOf3, FString(TEXT("TestValue1 | TestValue2")));
+		TestEqual(TEXT("Test bitfield with value 3"), BitfieldTestValueOf3, FString("TestValue1 | TestValue2"));
 
 		FString BitfieldTestValueOf1 = NativeEnum->GetValueOrBitfieldAsString(1);
-		TestEqual(TEXT("Test bitfield with value 1"), BitfieldTestValueOf1, FString(TEXT("TestValue1")));
+		TestEqual(TEXT("Test bitfield with value 1"), BitfieldTestValueOf1, FString("TestValue1"));
 
 		FString BitfieldTestValueOf0 = NativeEnum->GetValueOrBitfieldAsString(0);
-		TestEqual(TEXT("Test bitfield with value 0"), BitfieldTestValueOf0, FString(TEXT("TestValue0")));
+		TestEqual(TEXT("Test bitfield with value 0"), BitfieldTestValueOf0, FString("TestValue0"));
 
 		FString BitfieldTestValueOf2to63 = NativeEnum->GetValueOrBitfieldAsString(1ll << 63);
-		TestEqual(TEXT("Test bitfield with value 2^63"), BitfieldTestValueOf2to63, FString(TEXT("TestValue2to63")));
+		TestEqual(TEXT("Test bitfield with value 2^63"), BitfieldTestValueOf2to63, FString("TestValue2to63"));
 
 		FString BitfieldTestValueOf8 = NativeEnum->GetValueOrBitfieldAsString(1ll << 3);
-		TestEqual(TEXT("Test bitfield with invalid value 8"), BitfieldTestValueOf8, FString(TEXT("")));
+		TestEqual(TEXT("Test bitfield with invalid value 8"), BitfieldTestValueOf8, FString());
 	}
 
 	{
-		const FName BitfieldTestStandardEnumName(TEXT("EBitfieldTestStandardEnum"));
+		const FName BitfieldTestStandardEnumName("EBitfieldTestStandardEnum");
 		TArray<TPair<FName, int64>> BitfieldTestStandardEnumValueNames =
 		{
 		 { TEXT("EBitfieldTestStandardEnum::TestValue0"), 0 },
@@ -1355,19 +1355,19 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 		NativeEnum->SetEnums(BitfieldTestStandardEnumValueNames, UEnum::ECppForm::EnumClass);
 
 		FString BitfieldTestValueOf3 = NativeEnum->GetValueOrBitfieldAsString(3);
-		TestEqual(TEXT("Test non bitfield with value 3"), BitfieldTestValueOf3, FString(TEXT("TestValue3")));
+		TestEqual(TEXT("Test non bitfield with value 3"), BitfieldTestValueOf3, FString("TestValue3"));
 
 		FString BitfieldTestValueOf1 = NativeEnum->GetValueOrBitfieldAsString(1);
-		TestEqual(TEXT("Test non bitfield with value 1"), BitfieldTestValueOf1, FString(TEXT("TestValue1")));
+		TestEqual(TEXT("Test non bitfield with value 1"), BitfieldTestValueOf1, FString("TestValue1"));
 
 		FString BitfieldTestValueOf0 = NativeEnum->GetValueOrBitfieldAsString(0);
-		TestEqual(TEXT("Test non bitfield with value 0"), BitfieldTestValueOf0, FString(TEXT("TestValue0")));
+		TestEqual(TEXT("Test non bitfield with value 0"), BitfieldTestValueOf0, FString("TestValue0"));
 
 		FString BitfieldTestValueOf2to63 = NativeEnum->GetValueOrBitfieldAsString(1ll << 63);
-		TestEqual(TEXT("Test non bitfield with value 2^63"), BitfieldTestValueOf2to63, FString(TEXT("TestValue2to63")));
+		TestEqual(TEXT("Test non bitfield with value 2^63"), BitfieldTestValueOf2to63, FString("TestValue2to63"));
 
 		FString BitfieldTestValueOf8 = NativeEnum->GetValueOrBitfieldAsString(8);
-		TestEqual(TEXT("Test non bitfield with bad value"), BitfieldTestValueOf8, FString(TEXT("")));
+		TestEqual(TEXT("Test non bitfield with bad value"), BitfieldTestValueOf8, FString());
 	}
 	return true;
 }

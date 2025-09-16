@@ -179,7 +179,7 @@ struct FEDLBootNotificationManager
 		{
 			return;
 		}
-		static FName LongCoreUObjectPackageName(TEXT("/Script/CoreUObject")); // can't use the global here because it may not be initialized yet
+		static FName LongCoreUObjectPackageName("/Script/CoreUObject"); // can't use the global here because it may not be initialized yet
 		if (PackageFName == LongCoreUObjectPackageName)
 		{
 			return; // We assume nothing in coreuobject ever loads assets in a constructor
@@ -444,7 +444,7 @@ struct FEDLBootNotificationManager
 
 	bool IsObjComplete(UObject* Obj)
 	{
-		static FName LongCoreUObjectPackageName(TEXT("/Script/CoreUObject")); // can't use the global here because it may not be initialized yet
+		static FName LongCoreUObjectPackageName("/Script/CoreUObject"); // can't use the global here because it may not be initialized yet
 		FName PackageName = Obj->GetOutermost()->GetFName();
 		if (PackageName == LongCoreUObjectPackageName)
 		{

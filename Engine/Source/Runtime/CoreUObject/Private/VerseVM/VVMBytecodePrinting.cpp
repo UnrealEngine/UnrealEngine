@@ -130,7 +130,7 @@ struct FBytecodePrinter
 
 				auto GetLiveness = [](const BytecodeAnalysis::FLiveSet& Live) -> FString {
 					bool bDidPrint = false;
-					FString Result = TEXT("[");
+					FString Result = "[";
 					Live.ForEach([&](FRegisterIndex Register) {
 						if (bDidPrint)
 						{
@@ -144,7 +144,7 @@ struct FBytecodePrinter
 				};
 
 				auto GetBlocks = [](const TArray<BytecodeAnalysis::FBasicBlock*>& Blocks) -> FString {
-					FString Result = TEXT("[");
+					FString Result = "[";
 					bool bDidPrint = false;
 					for (BytecodeAnalysis::FBasicBlock* Block : Blocks)
 					{

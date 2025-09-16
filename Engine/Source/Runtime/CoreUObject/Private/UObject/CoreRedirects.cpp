@@ -871,7 +871,7 @@ FName FCoreRedirectObjectName::GetSearchKey(ECoreRedirectFlags Type) const
 
 bool FCoreRedirectObjectName::HasValidCharacters(ECoreRedirectFlags Type) const
 {
-	static FString InvalidObjectNameCharacters = TEXT(".\n\r\t"); // Object and field names in Blueprints are very permissive
+	static FString InvalidObjectNameCharacters = ".\n\r\t"; // Object and field names in Blueprints are very permissive
 	if (FPackageName::IsVersePackage(WriteToString<NAME_SIZE>(PackageName)))
 	{
 		// Verse allows the visible character ASCII set minus these CR, LF, TAB chars.
@@ -879,13 +879,13 @@ bool FCoreRedirectObjectName::HasValidCharacters(ECoreRedirectFlags Type) const
 		// Until support is added (UE-248198) we reject such names since they can't work correctly.
 		// For redirecting verse names, a verse specific transformation must occur before using FCoreRedirects
 		// which ensures '.' is no longer used as a non-delimiting character.
-		static FString InvalidVerseCharacters = TEXT("\n\r\t");
+		static FString InvalidVerseCharacters = "\n\r\t";
 		return  ObjectName.IsValidXName(InvalidObjectNameCharacters) &&
 				OuterName.IsValidXName(InvalidVerseCharacters) &&
 				PackageName.IsValidXName(InvalidVerseCharacters);
 	}
 
-	static FString InvalidRedirectNameCharacters = TEXT("\"',|&!~\n\r\t@#(){}[]=;^%$`");
+	static FString InvalidRedirectNameCharacters = "\"',|&!~\n\r\t@#(){}[]=;^%$`";
 	const bool bUsePermissiveObjectNames = EnumHasAnyFlags(Type, 
 		ECoreRedirectFlags::Type_Object | ECoreRedirectFlags::Type_Property | ECoreRedirectFlags::Type_Function);
 
@@ -2354,13 +2354,13 @@ bool FCoreRedirectObjectNameTest::RunTest(const FString& Parameters)
 	FCoreRedirectObjectName Child;
 	FCoreRedirectObjectName ExpectedChild;
 	FCoreRedirectObjectName ExpectedParent;
-	FName NamePackage(TEXT("/Root/Package"));
-	FName NameA(TEXT("A"));
-	FName NameB(TEXT("B"));
-	FName NameC(TEXT("C"));
-	FName NameD(TEXT("D"));
-	FName NameADotB(TEXT("A.B"));
-	FName NameADotBDotC(TEXT("A.B.C"));
+	FName NamePackage("/Root/Package");
+	FName NameA("A");
+	FName NameB("B");
+	FName NameC("C");
+	FName NameD("D");
+	FName NameADotB("A.B");
+	FName NameADotBDotC("A.B.C");
 
 	// AppendObjectName
 	Parent = FCoreRedirectObjectName(NAME_None, NAME_None, NAME_None);

@@ -115,7 +115,7 @@ FString FObjectPtr::GetPathName() const
 			}
 		}
 	}
-	return FString(TEXT("None"));
+	return FString("None");
 }
 
 FName FObjectPtr::GetFName() const

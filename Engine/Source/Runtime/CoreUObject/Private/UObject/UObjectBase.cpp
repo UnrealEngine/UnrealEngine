@@ -464,7 +464,7 @@ static void UObjectReleaseModuleRegistrants(FName Module)
 
 	FName Package = IPluginManager::Get().PackageNameFromModuleName(Module);
 
-	FName ScriptName = *(FString(TEXT("/Script/")) + Package.ToString());
+	FName ScriptName = *(FString("/Script/") + Package.ToString());
 
 	TArray<FPendingRegistrant*>* Array = PerModuleMap.Find(ScriptName);
 	if (Array)
@@ -841,7 +841,7 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 {
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UObjectLoadAllCompiledInDefaultProperties"));
 
-	static FName LongEnginePackageName(TEXT("/Script/Engine"));
+	static FName LongEnginePackageName("/Script/Engine");
 
 	FClassDeferredRegistry& ClassRegistry = FClassDeferredRegistry::Get();
 

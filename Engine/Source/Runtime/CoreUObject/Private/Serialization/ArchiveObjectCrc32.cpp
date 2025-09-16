@@ -56,7 +56,7 @@ FArchive& FArchiveObjectCrc32::operator<<(FObjectPtr& ObjectPtr)
 {
 	if (!ObjectPtr)
 	{
-		FString UniqueName(TEXT("None"));
+		FString UniqueName("None");
 		*this << UniqueName;
 	}
 	else if (!RootObject || !ObjectPtr.IsIn(FObjectPtr(const_cast<UObject*>(RootObject))))

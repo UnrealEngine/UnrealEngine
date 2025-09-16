@@ -3826,12 +3826,12 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 {
 	// Mounting and Unmounting Paths
 	{
-		FString TestMountLongPackageName(TEXT("/PackageNameTestDNE"));
-		FString TestMountLocalPathRoot(TEXT("../../../Engine/Intermediate/PackageNameTestDNE"));
-		FString TestMountLocalPath(TEXT("../../../Engine/Intermediate/PackageNameTestDNE/Content"));
-		FString TestLongPackageName(TEXT("/PackageNameTestDNE/Package1"));
-		FString TestLocalPath(TEXT("../../../Engine/Intermediate/PackageNameTestDNE/Content/Package1.uasset"));
-		FString TestExtension(TEXT(".uasset"));
+		FString TestMountLongPackageName("/PackageNameTestDNE");
+		FString TestMountLocalPathRoot("../../../Engine/Intermediate/PackageNameTestDNE");
+		FString TestMountLocalPath("../../../Engine/Intermediate/PackageNameTestDNE/Content");
+		FString TestLongPackageName("/PackageNameTestDNE/Package1");
+		FString TestLocalPath("../../../Engine/Intermediate/PackageNameTestDNE/Content/Package1.uasset");
+		FString TestExtension(".uasset");
 		FString ActualLocalPath;
 		ON_SCOPE_EXIT
 		{
@@ -3840,7 +3840,7 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly before Register.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly before Register."));
 		}
 
 		// Register,UnRegister,Register,Unregister works
@@ -3848,36 +3848,36 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register."));
 		}
 
 		// Unregister
 		FPackageName::UnRegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly mounted after Register, Unregister.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly mounted after Register, Unregister."));
 		}
 
 		// Register
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register, Unregister, Register.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register, Unregister, Register."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register, Unregister, Register.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register, Unregister, Register."));
 		}
 
 		// Unregister
 		FPackageName::UnRegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly mounted after Register, Unregister, Register, Unregister.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly mounted after Register, Unregister, Register, Unregister."));
 		}
 
 		// Register,Register a duplicate, Unregister should remove all duplicates
@@ -3886,27 +3886,27 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register."));
 		}
 		// Register a duplicate
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register, RegisterDuplicate.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register, RegisterDuplicate."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register, RegisterDuplicate.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register, RegisterDuplicate."));
 		}
 		// Unregister
 		FPackageName::UnRegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly mounted after Register, RegisterDuplicate, Unregister.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly mounted after Register, RegisterDuplicate, Unregister."));
 		}
 	}
 	return true;

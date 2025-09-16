@@ -36,7 +36,7 @@ void FMetaDataUtilities::DumpMetaData(UPackage* Package)
 		for (TMap<FName, FString>::TIterator MetaDataIt(MetaDataValues); MetaDataIt; ++MetaDataIt)
 		{
 			FName Key = MetaDataIt.Key();
-			if (Key != FName(TEXT("ToolTip")))
+			if (Key != FName("ToolTip"))
 			{
 				UE_LOG(LogMetaData, Log, TEXT("%s: %s=%s"), *It.Key().ToString(), *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
 			}
@@ -46,7 +46,7 @@ void FMetaDataUtilities::DumpMetaData(UPackage* Package)
 	for (TMap<FName, FString>::TIterator MetaDataIt(PackageMetaData.RootMetaDataMap); MetaDataIt; ++MetaDataIt)
 	{
 		FName Key = MetaDataIt.Key();
-		if (Key != FName(TEXT("ToolTip")))
+		if (Key != FName("ToolTip"))
 		{
 			UE_LOG(LogMetaData, Log, TEXT("Root: %s=%s"), *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
 		}
@@ -271,7 +271,7 @@ void UDEPRECATED_MetaData::InitializeRedirectMap()
 	{
 		if (GConfig)
 		{
-			const FName MetadataRedirectsName(TEXT("MetadataRedirects"));
+			const FName MetadataRedirectsName("MetadataRedirects");
 
 			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("CoreUObject.Metadata"), false, GEngineIni);
 			if (PackageRedirects)
@@ -557,7 +557,7 @@ void FMetaData::InitializeRedirectMap()
 	{
 		if (GConfig)
 		{
-			const FName MetadataRedirectsName(TEXT("MetadataRedirects"));
+			const FName MetadataRedirectsName("MetadataRedirects");
 
 			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("CoreUObject.Metadata"), false, GEngineIni);
 			if (PackageRedirects)

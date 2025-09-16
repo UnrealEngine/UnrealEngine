@@ -794,19 +794,19 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 	{
 		ObjectsToCheck = &ObjectsInOtherMaps;
 		ErrorPrologue = FString::Printf(TEXT("Can't save '%s': Illegal reference to private object: "), SaveContext.GetFilename());
-		ErrorEpilogue = FString(TEXT(" (private object belongs to an external map)."));
+		ErrorEpilogue = FString(" (private object belongs to an external map).");
 	}
 	else if (PrivateObjects.Num() > 0)
 	{
 		ObjectsToCheck = &PrivateObjects;
 		ErrorPrologue = FString::Printf(TEXT("Can't save '%s': Illegal reference to private object: "), SaveContext.GetFilename());
-		ErrorEpilogue = FString(TEXT("."));
+		ErrorEpilogue = FString(".");
 	}
 	else if (PrivateContentObjects.Num() > 0)
 	{
 		ObjectsToCheck = &PrivateContentObjects;
 		ErrorPrologue = FString::Printf(TEXT("Can't save package: PKG_NotExternallyReferenceable: Package '%s' imports object: "), SaveContext.GetFilename());
-		ErrorEpilogue = FString(TEXT(", which is in a different mount point and its package is marked as PKG_NotExternallyReferenceable."));
+		ErrorEpilogue = FString(", which is in a different mount point and its package is marked as PKG_NotExternallyReferenceable.");
 	}
 
 	if (ObjectsToCheck)
@@ -2810,7 +2810,7 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 	{
 			if (CookedIndex.IsDefault())
 			{
-				FString FileExt = bIsOptionalRealm ? FString(TEXT(".o")) + LexToString(Ext) : LexToString(Ext);
+				FString FileExt = bIsOptionalRealm ? FString(".o") + LexToString(Ext) : LexToString(Ext);
 				return FPathViews::ChangeExtension(SaveContext.GetFilename(), FileExt);
 			}
 			else

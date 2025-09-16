@@ -20,9 +20,9 @@ FString FReferenceToken::GetDescription() const
 	switch (GetType())
 	{
 	case EReferenceTokenType::None:
-		return FString(TEXT("None"));
+		return FString("None");
 	case EReferenceTokenType::Barrier:
-		return FString(TEXT("Barrier"));
+		return FString("Barrier");
 	case EReferenceTokenType::Object:
 		return AsObject()->GetFullName();
 	case EReferenceTokenType::GCObjectInfo:

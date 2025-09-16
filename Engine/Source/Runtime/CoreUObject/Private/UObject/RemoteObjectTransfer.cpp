@@ -180,7 +180,7 @@ public:
 				{
 					FString ObjectName = Object->GetName();
 
-					static FName SendObjectRegionName(TEXT("ObjectTransferQueue_SendObject"));
+					static FName SendObjectRegionName("ObjectTransferQueue_SendObject");
 					UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(SendObjectRegionName);
 
 					// send the object
@@ -821,7 +821,7 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 		ByteSize += Chunk.Bytes.Num();
 	}
 
-	static FName GetObjectRegionName(TEXT("ObjectTransferQueue_RecvObject"));
+	static FName GetObjectRegionName("ObjectTransferQueue_RecvObject");
 	UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(GetObjectRegionName);
 
 	check(!AutoRTFM::IsClosed());

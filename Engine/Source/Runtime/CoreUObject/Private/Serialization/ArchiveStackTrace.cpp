@@ -362,7 +362,7 @@ void FArchiveCallstacks::Add(
 		{
 			FCStringAnsi::Strcat(StackTrace.Get(), StackTraceSize, DebugDataStackMarker);
 
-			const FString SubIndent = FString(FDiffFormatHelper::Get().Indent) + FString(TEXT("    "));
+			const FString SubIndent = FString(FDiffFormatHelper::Get().Indent) + FString("    ");
 
 			bool bIsIndenting = true;
 			for (const auto& DebugData : DebugDataStack)

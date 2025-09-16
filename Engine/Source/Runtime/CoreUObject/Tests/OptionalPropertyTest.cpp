@@ -19,7 +19,7 @@ struct FOptionalTestObject
 
     FOptionalTestObject()
     {
-        const FName TestPackageName(TEXT("/Engine/TestPackage"));
+        const FName TestPackageName("/Engine/TestPackage");
         UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
         Obj = NewObject<UOptionalPropertyTestObject>(TestPackage);
 
@@ -101,7 +101,7 @@ TEST_CASE_NAMED(FOptionalPropertyTestCopyValueIn, "UE::CoreUObject::OptionalProp
 	FOptionalTestObject TestData = FOptionalTestObject();
     REQUIRE(TestData.IsValid());
 
-    TOptional<FString> OptString(FString(TEXT("Optional")));
+    TOptional<FString> OptString(FString("Optional"));
     TOptional<FText> OptText(FText::FromStringView(TEXTVIEW("Optional")));
     TOptional<FName> OptName("Optional");
     TOptional<int32> OptInt(58);
@@ -130,7 +130,7 @@ TEST_CASE_NAMED(FOptionalPropertyTestCopyValueOut, "UE::CoreUObject::OptionalPro
 	FOptionalTestObject TestData = FOptionalTestObject();
     REQUIRE(TestData.IsValid());
 
-    TOptional<FString> OptString(FString(TEXT("Optional")));
+    TOptional<FString> OptString(FString("Optional"));
     TOptional<FText> OptText(FText::FromStringView(TEXTVIEW("Optional")));
     TOptional<FName> OptName("Optional");
     TOptional<int32> OptInt(58);
@@ -169,7 +169,7 @@ TEST_CASE_NAMED(FOptionalPropertyTestIdentical, "UE::CoreUObject::OptionalProper
     CHECK(TestData.NameProperty->Identical(&TestData.Obj->OptionalName, &UnsetOptName, PPF_None));
     CHECK(TestData.IntProperty->Identical(&TestData.Obj->OptionalInt, &UnsetOptInt, PPF_None));
 
-    TOptional<FString> OptString(FString(TEXT("Optional")));
+    TOptional<FString> OptString(FString("Optional"));
     TOptional<FText> OptText(FText::FromStringView(TEXTVIEW("Optional")));
     TOptional<FName> OptName("Optional");
     TOptional<int32> OptInt(58);
@@ -200,7 +200,7 @@ TEST_CASE_NAMED(FOptionalPropertyTestGetValueTypeHash, "UE::CoreUObject::Optiona
 	FOptionalTestObject TestData = FOptionalTestObject();
     REQUIRE(TestData.IsValid());
 
-    TOptional<FString> OptString(FString(TEXT("Optional")));
+    TOptional<FString> OptString(FString("Optional"));
     // GetTypeHash is undefined for FText 
     // TOptional<FText> OptText(FText::FromStringView(TEXTVIEW("Optional")));
     TOptional<FName> OptName("Optional");

@@ -66,17 +66,17 @@ const TCHAR* LexToString(ECookDependency CookDependency)
 namespace ResultProjection
 {
 
-FName All(TEXT("UE_Cook_ResultProjection_All"));
-FName PackageAndClass(TEXT("UE_Cook_ResultProjection_PackageAndClass"));
-FName None(TEXT("UE_Cook_ResultProjection_None"));
+FName All("UE_Cook_ResultProjection_All");
+FName PackageAndClass("UE_Cook_ResultProjection_PackageAndClass");
+FName None("UE_Cook_ResultProjection_None");
 
 }
 
 namespace BuildResult
 {
 
-FName NAME_Save(TEXT("Save"));
-FName NAME_Load(TEXT("Load"));
+FName NAME_Save("Save");
+FName NAME_Load("Load");
 
 }
 

@@ -178,7 +178,7 @@ TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Default Serialize
 {
 	FSnapshotObjectRefMetrics ObjectRefMetrics(*this);
 
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectPtrDefaultSerialize/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectPtrDefaultSerialize/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* TestSoftObject = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("DefaultSerializeObject"));
@@ -225,7 +225,7 @@ TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Soft Object Path"
 {
 	FSnapshotObjectRefMetrics ObjectRefMetrics(*this);
 
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectPtrSoftObjectPath/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectPtrSoftObjectPath/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* TestSoftObject = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("TestSoftObject"));
@@ -265,7 +265,7 @@ TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Forward Declared"
 
 TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Hash Consistency", "[CoreUObject][ObjectPtr]")
 {
-	const FName TestPackage1Name(TEXT("/Engine/Test/ObjectPtrHashConsistency1/Transient"));
+	const FName TestPackage1Name("/Engine/Test/ObjectPtrHashConsistency1/Transient");
 	UPackage* TestPackage1 = NewObject<UPackage>(nullptr, TestPackage1Name, RF_Transient);
 	TestPackage1->AddToRoot();
 	UObject* TestOuter1 = NewObject<UObjectPtrTestClass>(TestPackage1, TEXT("TestOuter1"));
@@ -320,7 +320,7 @@ TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Hash Consistency"
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Long Path", "[CoreUObject][ObjectPtr]")
 {
-	const FName TestPackage1Name(TEXT("/Engine/Test/FObjectPtrTestLongPath/Transient"));
+	const FName TestPackage1Name("/Engine/Test/FObjectPtrTestLongPath/Transient");
 	UPackage* TestPackage1 = NewObject<UPackage>(nullptr, TestPackage1Name, RF_Transient);
 	TestPackage1->AddToRoot();
 
@@ -349,7 +349,7 @@ TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Type Specializati
 {
 	FSnapshotObjectRefMetrics ObjectRefMetrics(*this);
 
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectPtrTypeSafety/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectPtrTypeSafety/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	ON_SCOPE_EXIT
@@ -399,7 +399,7 @@ TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Type Specializati
 
 void ObjectPtrStressTest(int32 NumTestNodes, bool bIsContiguousTest, bool bIsEvalOnlyTest)
 {
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectPtr/EvalStressTest/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectPtr/EvalStressTest/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	ON_SCOPE_EXIT
@@ -510,7 +510,7 @@ DISABLED_TEST_CASE_METHOD(FObjectPtrTestBase, "CoreUObject::TObjectPtr::Stress T
 
 TEST_CASE("CoreUObject::TObjectPtr::GetPathName", "[CoreUObject][ObjectPtr]")
 {
-	const FName TestPackage1Name(TEXT("/Engine/Test/FObjectPtrTestLongPath/Transient"));
+	const FName TestPackage1Name("/Engine/Test/FObjectPtrTestLongPath/Transient");
 	UPackage* TestPackage1 = NewObject<UPackage>(nullptr, TestPackage1Name, RF_Transient);
 	TestPackage1->AddToRoot();
 	UObject* TestObject1 = NewObject<UObjectPtrTestClass>(TestPackage1, TEXT("TestObject1"));
@@ -566,7 +566,7 @@ TEST_CASE("CoreUObject::TObjectPtr::GetPathName", "[CoreUObject][ObjectPtr]")
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 TEST_CASE("CoreUObject::TObjectPtr::PackageRename")
 {
-	const FName TestPackageName(TEXT("/Engine/Test/TestName/Transient"));
+	const FName TestPackageName("/Engine/Test/TestName/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 
@@ -617,7 +617,7 @@ TEST_CASE("CoreUObject::TObjectPtr::PackageRename")
 
 TEST_CASE("CoreUObject::TObjectPtr::InnerRename")
 {
-	const FName TestPackageName(TEXT("/Engine/TestPackage"));
+	const FName TestPackageName("/Engine/TestPackage");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("Obj1"));
@@ -682,7 +682,7 @@ TEST_CASE("CoreUObject::TObjectPtr::InnerRename")
 
 TEST_CASE("CoreUObject::TObjectPtr::Swap")
 {
-	const FName TestPackageName(TEXT("/Engine/TestPackage"));
+	const FName TestPackageName("/Engine/TestPackage");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("Obj1"));
@@ -719,7 +719,7 @@ TEST_CASE("CoreUObject::TObjectPtr::Swap")
 #if !UE_DEPRECATE_MUTABLE_TOBJECTPTR
 TEST_CASE("CoreUObject::TObjectPtr::SwapArray")
 {
-	const FName TestPackageName(TEXT("/Engine/TestPackage"));
+	const FName TestPackageName("/Engine/TestPackage");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("Obj1"));
@@ -953,7 +953,7 @@ TEST_CASE("CoreUObject::TObjectPtr::GetTypeHash")
 template<typename TObj>
 void TestArrayConversion()
 {
-	const FName TestPackageName(TEXT("/Engine/TestPackage"));
+	const FName TestPackageName("/Engine/TestPackage");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("Obj1"));
@@ -1144,7 +1144,7 @@ TEST_CASE("CoreUObject::TObjectPtr::ArrayConversion")
 
 TEST_CASE("CoreUObject::TObjectPtr::ArrayConversionReferenceForSet")
 {
-	const FName TestPackageName(TEXT("/Engine/TestPackage"));
+	const FName TestPackageName("/Engine/TestPackage");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("Obj1"));
@@ -1333,12 +1333,12 @@ TEST_CASE("CoreUObject::TObjectPtr::GetOuter")
 // IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FObjectPtrTestExternalPackages, FObjectPtrTestBase, TEXT(TEST_NAME_ROOT ".ExternalPackages"), ObjectPtrTestFlags)
 // bool FObjectPtrTestExternalPackages::RunTest(const FString& Parameters)
 // {
-// 	const FName TestExternalPackage1Name(TEXT("/Engine/Test/ObjectPtrExternalPackages1/Transient"));
+// 	const FName TestExternalPackage1Name("/Engine/Test/ObjectPtrExternalPackages1/Transient");
 // 	UPackage* TestExternalPackage1 = NewObject<UPackage>(nullptr, TestExternalPackage1Name, RF_Transient);
 // 	TestExternalPackage1->SetPackageFlags(PKG_EditorOnly | PKG_ContainsMapData);
 // 	TestExternalPackage1->AddToRoot();
 
-// 	const FName TestPackage1Name(TEXT("/Engine/Test/ObjectPtrExternalPackages1/Transient"));
+// 	const FName TestPackage1Name("/Engine/Test/ObjectPtrExternalPackages1/Transient");
 // 	UPackage* TestPackage1 = NewObject<UPackage>(nullptr, TestPackage1Name, RF_Transient);
 // 	TestPackage1->AddToRoot();
 // 	UObject* TestOuter1 = NewObject<UObjectPtrTestClass>(TestPackage1, TEXT("TestOuter1"));
@@ -1379,7 +1379,7 @@ class FForwardDeclaredNotObjDerived {};
 
 TEST_CASE("CoreUObject::TObjectPtr::TestEquals")
 {
-	const FName TestPackageName(TEXT("/Engine/Test/TestEquals/Transient"));
+	const FName TestPackageName("/Engine/Test/TestEquals/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UDerrivedClass* Obj = NewObject<UDerrivedClass>(TestPackage, TEXT("DefaultSerializeObject"));
@@ -1392,7 +1392,7 @@ TEST_CASE("CoreUObject::TObjectPtr::TestEquals")
 
 TEST_CASE("CoreUObject::TObjectPtr::DecayAndWrap")
 {
-	const FName TestPackageName(TEXT("/Engine/Test/TestName/Transient"));
+	const FName TestPackageName("/Engine/Test/TestName/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	

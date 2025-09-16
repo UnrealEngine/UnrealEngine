@@ -26,7 +26,7 @@ EImportBehavior FindLoadBehavior(const UClass& Class)
 		return EImportBehavior::LazyOnDemand;
 	}
 
-	static const FName Name_LoadBehavior(TEXT("LoadBehavior"));
+	static const FName Name_LoadBehavior("LoadBehavior");
 	if (const FString* LoadBehaviorMeta = Class.FindMetaData(Name_LoadBehavior))
 	{
 		if (*LoadBehaviorMeta == TEXT("LazyOnDemand"))
