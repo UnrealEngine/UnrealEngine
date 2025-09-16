@@ -779,6 +779,8 @@ namespace JobDriver.Utility
 					throw new TempStorageException($"Missing block \"{blockName}\" from node \"{nodeName}\". If running Horde against a 5.4 or earlier version of Unreal Engine, please make sure you have integrated //UE5/Main/Engine/Source/Programs/AutomationTool/BuildGraph/BuildGraph.cs#70.");
 				}
 
+				_ = Int32.TryParse(Environment.GetEnvironmentVariable("UE_HORDE_TEMP_STORAGE_MAX_BATCH_SIZE"), out int maxBatchSize);
+
 				for (int attempt = 0; ; attempt++)
 				{
 					StorageStats initialStats = storageNamespace.GetStats();
@@ -788,6 +790,7 @@ namespace JobDriver.Utility
 					ExtractOptions options = new ExtractOptions();
 					options.Progress = new ExtractStatsLogger(logger);
 					options.VerifyOutput = options.VerboseOutput = (attempt > 0);
+					options.MaxBatchSize = maxBatchSize;
 
 					await rootDirEntry.Handle.ExtractAsync(rootDir.ToDirectoryInfo(), options, logger, cancellationToken);
 
