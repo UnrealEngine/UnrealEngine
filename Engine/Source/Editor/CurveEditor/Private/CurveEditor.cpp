@@ -1864,10 +1864,7 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 	
 	const FScopedTransaction Transaction(LOCTEXT("PasteKeys", "Paste Keys")); // Selection and key change should be part of same undo / redo op.
 	const FScopedSelectionChange SelectionChange(SharedThis(this));
-	constexpr ECurveChangeFlags Flags = ECurveChangeFlags::AddKeys | ECurveChangeFlags::RemoveKeys | ECurveChangeFlags::KeyAttributes
-		// Even though paste uses FCurveModel::AddKeys - if you call AddKeys with an x-position that is over an existing key, then no new key is added.
-		// The pre-existing key is moved. So we ECurveChangeFlags::MoveKeys, as well.
-		| ECurveChangeFlags::MoveKeys;
+	constexpr ECurveChangeFlags Flags = ECurveChangeFlags::MoveKeysAndRemoveStackedKeys | ECurveChangeFlags::RemoveKeys | ECurveChangeFlags::KeyAttributes;
 	const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(SharedThis(this), TargetCurves, Flags));
 	Selection.Clear();
 
@@ -2167,7 +2164,7 @@ void FCurveEditor::SmartSnapSelection()
 	const FScopedTransaction Transaction(LOCTEXT("SmartSnapKeys", "Smart Snap")); // Selection and key change should be part of same undo / redo op.
 	const FScopedSelectionChange SelectionChange(SharedThis(this));
 	const FScopedCurveChange KeyChange(
-		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::MoveKeys | ECurveChangeFlags::RemoveKeys).TrackSelectedCurves()
+		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::MoveKeysAndRemoveStackedKeys).TrackSelectedCurves()
 		);
 	
 	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
