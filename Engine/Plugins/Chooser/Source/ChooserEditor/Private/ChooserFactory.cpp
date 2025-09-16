@@ -32,11 +32,18 @@ bool UChooserTableFactory::ConfigureProperties()
 
 UObject* UChooserTableFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
 {
-	UChooserTable* NewChooser =  NewObject<UChooserTable>(InParent, Class, Name, Flags);
+	UChooserTable* NewChooser = nullptr;
 	if (ChooserInitializer.IsValid())
 	{
-		ChooserInitializer.Get<FChooserInitializer>().InitializeSignature(NewChooser);
+		const FChooserInitializer& Initializer = ChooserInitializer.Get<FChooserInitializer>();
+		UClass* ChooserType = Initializer.OverrideClass(Class);
+		NewChooser = NewObject<UChooserTable>(InParent, ChooserType, Name, Flags);
+		Initializer.InitializeSignature(NewChooser);
 		UChooserEditorSettings::Get().DefaultCreateType = ChooserInitializer.GetScriptStruct()->GetStructPathName().ToString();
+	}
+	else
+	{
+		NewObject<UChooserTable>(InParent, Class, Name, Flags);
 	}
 	return NewChooser;
 }

@@ -10,5 +10,5 @@ struct FUAFAnimationChooserInitializer : public FChooserInitializer
 {
 	GENERATED_BODY()
 	virtual void InitializeSignature(UChooserSignature* Chooser) const override;
-	virtual UClass* OverrideClass(UClass* Class) const;
+	virtual UClass* OverrideClass(UClass* Class) const override;
 };
