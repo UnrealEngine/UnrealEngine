@@ -2592,7 +2592,8 @@ namespace UnrealBuildTool
 
 		public (TargetMakefile, Task?) BuildMakefile(BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, TargetDescriptor TargetDescriptor, ILogger Logger, bool bInitOnly = false)
 		{
-			BuildContext context = BuildMakefile1(TargetDescriptor, Logger, null);
+			SourceFileMetadataCache cache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
+			BuildContext context = BuildMakefile1(TargetDescriptor, Logger, cache);
 
 			// UHT mode uses this to create the makefile at least to the point where UHT would have valid manifest information
 			if (bInitOnly)
@@ -2636,15 +2637,9 @@ namespace UnrealBuildTool
 			required internal List<GenerateHeaderFunc> GenerateHeaderFuncs;
 		}
 
-		internal BuildContext BuildMakefile1(TargetDescriptor TargetDescriptor, ILogger Logger, SourceFileMetadataCache? MetadataCache)
+		internal BuildContext BuildMakefile1(TargetDescriptor TargetDescriptor, ILogger Logger, SourceFileMetadataCache MetadataCache)
 		{
 			CppConfiguration CppConfiguration = GetCppConfiguration(Configuration);
-
-			if (MetadataCache == null)
-			{
-				MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
-			}
-
 			CppCompileEnvironment GlobalCompileEnvironment = new CppCompileEnvironment(Platform, CppConfiguration, Architectures, MetadataCache);
 			LinkEnvironment GlobalLinkEnvironment = new LinkEnvironment(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
 
@@ -2811,10 +2806,10 @@ namespace UnrealBuildTool
 			}
 
 			CodeGenContext? lastRunContext = null;
-			HashSet<string>? lastRunUObjectModules = null;
+			Dictionary<string, UHTModuleInfo>? lastRunUObjectModules = null;
 			HashSet<string>? lastRunVNIModules = null;
 
-			string GetTargetName(TargetDescriptor desc) => $"{desc.Name}{desc.Platform}{desc.Configuration}";
+			string GetTargetName(TargetDescriptor desc) => $"{desc.Name}-{desc.Platform}-{desc.Configuration}";
 
 			foreach (CodeGenContext context in contexts)
 			{
@@ -2835,14 +2830,22 @@ namespace UnrealBuildTool
 
 					if (lastRunUObjectModules == null)
 					{
-						lastRunUObjectModules = new(lastRunContext.Makefile.UObjectModules.Select(m => m.ModuleName));
+						lastRunUObjectModules = lastRunContext.Makefile.UObjectModules.ToDictionary(k => k.ModuleName, k => k);
 					}
 
 					foreach (var module in makefile.UObjectModules)
 					{
-						if (!lastRunUObjectModules.Contains(module.ModuleName))
+						if (lastRunUObjectModules.TryGetValue(module.ModuleName, out UHTModuleInfo? lastModule))
 						{
-							throw new Exception($"Target {GetTargetName(context.Descriptor)} has uht modules that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
+							int CountHeaders(UHTModuleInfo info) => info.PublicUObjectClassesHeaders.Count + info.PublicUObjectHeaders.Count + info.InternalUObjectHeaders.Count + info.PrivateUObjectHeaders.Count;
+							if (CountHeaders(module) != CountHeaders(lastModule))
+							{
+								throw new Exception($"Target {GetTargetName(context.Descriptor)} module {module.ModuleName} has different number of headers than previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
+							}
+						}
+						else
+						{
+							throw new Exception($"Target {GetTargetName(context.Descriptor)} has uht module {module.ModuleName} that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
 						}
 					}
 

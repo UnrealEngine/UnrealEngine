@@ -156,9 +156,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of partitions
 		/// </summary>
-		static List<(DirectoryReference Root, List<(string Filter, CachePartition Partition)>)> GlobalPartitions = [];
+		List<(DirectoryReference Root, List<(string Filter, CachePartition Partition)>)> GlobalPartitions = [];
 
-		static List<Task> GlobalTasks = [];
+		List<Task> GlobalTasks = [];
 
 		/// <summary>
 		/// Minimum version of a MSVC source dependency json
@@ -243,7 +243,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static readonly string SearchString = $"Intermediate{Path.DirectorySeparatorChar}Build";
+		readonly string SearchString = $"Intermediate{Path.DirectorySeparatorChar}Build";
 
 		/// <summary>
 		/// Attempts to read dependencies from the given file.
@@ -327,7 +327,7 @@ namespace UnrealBuildTool
 		/// <param name="InputFile">File to be read</param>
 		/// <param name="OutDependencyItems">Receives a list of output items</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		public static bool TryGetDependenciesUncached(FileItem InputFile, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
+		public bool TryGetDependenciesUncached(FileItem InputFile, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
 		{
 			if (!InputFile.Exists)
 			{
@@ -472,7 +472,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Save all the caches that have been modified
 		/// </summary>
-		public static void SaveAll()
+		public void SaveAll()
 		{
 			Parallel2.ForEach(GlobalPartitions.SelectMany(p => p.Item2).Select(f => f.Partition), Cache =>
 			{

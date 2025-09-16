@@ -625,13 +625,14 @@ namespace UnrealBuildTool
 					// Use the make file to build unless -NoCompile is set.
 					if (!bNoCompile)
 					{
+						CppDependencyCache dependencyCache = new();
 						try
 						{
-							await BuildMode.BuildAsync([(Descriptor, Makefile)], BuildConfiguration, BuildOptions.None, null, Logger);
+							await BuildMode.BuildAsync([(Descriptor, Makefile)], BuildConfiguration, BuildOptions.None, null, dependencyCache, Logger);
 						}
 						finally
 						{
-							CppDependencyCache.SaveAll();
+							dependencyCache.SaveAll();
 						}
 					}
 
