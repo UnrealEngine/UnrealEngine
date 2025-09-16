@@ -30,11 +30,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTree)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FGuid FStateTreeCustomVersion::GUID(0x28E21331, 0x501F4723, 0x8110FA64, 0xEA10DA1E);
 namespace UE::StateTree::Private
 {
 FCustomVersionRegistration GRegisterStateTreeCustomVersion(FStateTreeCustomVersion::GUID, FStateTreeCustomVersion::LatestVersion, TEXT("StateTreeAsset"));
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UStateTree::IsReadyToRun() const
 {
@@ -421,12 +423,14 @@ void UStateTree::PostLoad()
 		Compile();
 	}
 #else
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 CurrentVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
 	if (CurrentVersion < FStateTreeCustomVersion::LatestVersion)
 	{		
 		UE_LOG(LogStateTree, Error, TEXT("%s: compiled data is in older format. Please recompile the StateTree asset."), *GetPathName());
 		return;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	if (Schema)
@@ -468,7 +472,11 @@ void UStateTree::Serialize(const FStructuredArchiveRecord Record)
 {
 	Super::Serialize(Record);
 
-	Record.GetUnderlyingArchive().UsingCustomVersion(FStateTreeCustomVersion::GUID);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FGuid StateTreeCustomVersion = FStateTreeCustomVersion::GUID;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	Record.GetUnderlyingArchive().UsingCustomVersion(StateTreeCustomVersion);
 	
 	// We need to link and rebind property bindings each time a BP is compiled,
 	// because property bindings may get invalid, and instance data potentially needs refreshed.
