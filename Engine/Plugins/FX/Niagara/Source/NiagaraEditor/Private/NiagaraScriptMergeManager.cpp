@@ -1433,7 +1433,7 @@ void FNiagaraScriptMergeManager::UpdateModuleVersions(const FVersionedNiagaraEmi
 	{
 		TSharedPtr<FNiagaraSystemViewModel> SystemViewModel;
 		
-		System = NewObject<UNiagaraSystem>(GetTransientPackage(), NAME_None, RF_Transient | RF_Standalone);
+		System = NewObject<UNiagaraSystem>(GetTransientPackage(), NAME_None, RF_Transient);
 		UNiagaraSystemFactoryNew::InitializeSystem(System, true);
 		SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
 		FNiagaraSystemViewModelOptions SystemOptions;
@@ -1507,6 +1507,7 @@ void FNiagaraScriptMergeManager::UpdateModuleVersions(const FVersionedNiagaraEmi
 	if (System)
 	{
 		System->ResetToEmptySystem();
+		System->MarkAsGarbage();
 	}
 }
 
