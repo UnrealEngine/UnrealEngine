@@ -90,6 +90,11 @@ namespace EpicGames.Horde.Issues
 		public string ChangeFilter { get; set; }
 
 		/// <summary>
+		/// Issue grouping rules
+		/// </summary>
+		public IIssueGroupingRules GroupingRules { get; set; }
+
+		/// <summary>
 		/// Individual log events
 		/// </summary>
 		public List<IssueEvent> Events { get; } = new List<IssueEvent>();
@@ -105,6 +110,7 @@ namespace EpicGames.Horde.Issues
 			Type = type;
 			SummaryTemplate = summaryTemplate;
 			ChangeFilter = changeFilter;
+			GroupingRules = DefaultIssueGroupingRules.Instance;
 		}
 
 		/// <summary>

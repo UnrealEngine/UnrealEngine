@@ -40,6 +40,11 @@ namespace EpicGames.Horde.Issues
 		/// Filter for changes that should be included in this issue
 		/// </summary>
 		public string ChangeFilter { get; }
+
+		/// <summary>
+		/// Issue grouping rules
+		/// </summary>
+		public IIssueGroupingRules GroupingRules { get; }
 	}
 
 	/// <summary>
@@ -55,33 +60,11 @@ namespace EpicGames.Horde.Issues
 		/// <returns>True is the fingerprints match</returns>
 		public static bool IsMatch(this IIssueFingerprint fingerprint, IIssueFingerprint other)
 		{
-			if (!fingerprint.Type.Equals(other.Type, StringComparison.Ordinal))
+			if (fingerprint.GroupingRules != null)
 			{
-				return false;
+				return fingerprint.GroupingRules.IsMatch(fingerprint, other);
 			}
-			if (!fingerprint.SummaryTemplate.Equals(other.SummaryTemplate, StringComparison.Ordinal))
-			{
-				return false;
-			}
-			if (fingerprint.Keys.Count == 0)
-			{
-				if (other.Keys.Count > 0)
-				{
-					return false;
-				}
-			}
-			else
-			{
-				if (!fingerprint.Keys.Any(x => other.Keys.Contains(x)))
-				{
-					return false;
-				}
-			}
-			if (fingerprint.RejectKeys != null && fingerprint.RejectKeys.Any(x => other.Keys.Contains(x)))
-			{
-				return false;
-			}
-			return true;
+			return DefaultIssueGroupingRules.Instance.IsMatch(fingerprint, other);
 		}
 
 		/// <summary>
@@ -92,15 +75,11 @@ namespace EpicGames.Horde.Issues
 		/// <returns>True is the fingerprints match</returns>
 		public static bool IsMatchForNewSpan(this IIssueFingerprint fingerprint, IIssueFingerprint other)
 		{
-			if (!fingerprint.Type.Equals(other.Type, StringComparison.Ordinal))
+			if(fingerprint.GroupingRules != null)
 			{
-				return false;
+				return fingerprint.GroupingRules.IsMatchForNewSpan(fingerprint, other);
 			}
-			if (fingerprint.RejectKeys != null && fingerprint.RejectKeys.Any(x => other.Keys.Contains(x)))
-			{
-				return false;
-			}
-			return true;
+			return DefaultIssueGroupingRules.Instance.IsMatchForNewSpan(fingerprint, other);
 		}
 	}
 }

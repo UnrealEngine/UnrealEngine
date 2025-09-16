@@ -363,17 +363,22 @@ namespace HordeServer.Issues
 		/// <inheritdoc/>
 		public string ChangeFilter { get; set; }
 
+		/// <inheritdoc/>
+		public IIssueGroupingRules GroupingRules { get; set; }
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="type">The type of issue</param>
 		/// <param name="summaryTemplate">Template for the summary string to display for the issue</param>
 		/// <param name="changeFilter">Filter for changes covered by this issue</param>
-		public NewIssueFingerprint(string type, string summaryTemplate, string changeFilter)
+		/// <param name="groupingRules">Grouping rules used by this issue</param>
+		public NewIssueFingerprint(string type, string summaryTemplate, string changeFilter, IIssueGroupingRules groupingRules)
 		{
 			Type = type;
 			SummaryTemplate = summaryTemplate;
 			ChangeFilter = changeFilter;
+			GroupingRules = groupingRules;
 		}
 
 		/// <summary>
@@ -385,7 +390,8 @@ namespace HordeServer.Issues
 		/// <param name="rejectKeys">Keys which should not match with this issue</param>
 		/// <param name="metadata">Additional metadata added by the issue handler</param>
 		/// <param name="changeFilter">Filter for changes covered by this issue</param>
-		public NewIssueFingerprint(string type, string summaryTemplate, IEnumerable<IssueKey> keys, IEnumerable<IssueKey>? rejectKeys, IEnumerable<IssueMetadata>? metadata, string changeFilter)
+		/// <param name="groupingRules">Grouping rules used by this issue</param>
+		public NewIssueFingerprint(string type, string summaryTemplate, IEnumerable<IssueKey> keys, IEnumerable<IssueKey>? rejectKeys, IEnumerable<IssueMetadata>? metadata, string changeFilter, IIssueGroupingRules groupingRules)
 		{
 			Type = type;
 			SummaryTemplate = summaryTemplate;
@@ -401,6 +407,8 @@ namespace HordeServer.Issues
 			}
 
 			ChangeFilter = changeFilter;
+
+			GroupingRules = groupingRules;
 		}
 
 		/// <summary>
@@ -408,7 +416,7 @@ namespace HordeServer.Issues
 		/// </summary>
 		/// <param name="other">The fingerprint to copy from</param>
 		public NewIssueFingerprint(IIssueFingerprint other)
-			: this(other.Type, other.SummaryTemplate, other.Keys, other.RejectKeys, other.Metadata, other.ChangeFilter)
+			: this(other.Type, other.SummaryTemplate, other.Keys, other.RejectKeys, other.Metadata, other.ChangeFilter, other.GroupingRules)
 		{
 		}
 

@@ -2,7 +2,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 #pragma warning disable CA2227 // Change 'x' to be read-only by removing the property setter
 
@@ -53,6 +55,12 @@ namespace EpicGames.Horde.Issues
 		public string ChangeFilter { get; set; } = "...";
 
 		/// <summary>
+		/// Issue grouping rules
+		/// </summary>
+		[JsonPropertyName("groupingRules")]
+		public IIssueGroupingRules GroupingRules { get; set; } = DefaultIssueGroupingRules.Instance;
+
+		/// <summary>
 		/// Keys set which is null when empty
 		/// </summary>
 		[JsonPropertyName("keys")]
@@ -89,5 +97,36 @@ namespace EpicGames.Horde.Issues
 			Type = type;
 			SummaryTemplate = summaryTemplate;
 		}
+
+		private static readonly JsonSerializerOptions? s_jsonSerializerOptions = new JsonSerializerOptions()
+		{
+			TypeInfoResolver = new DefaultJsonTypeInfoResolver
+			{
+				Modifiers =
+					{
+						typeInfo =>
+						{
+							if(typeInfo.Type == typeof(IIssueGroupingRules))
+							{
+								typeInfo.PolymorphismOptions = new JsonPolymorphismOptions
+								{
+									TypeDiscriminatorPropertyName = "$type",
+									IgnoreUnrecognizedTypeDiscriminators = false,
+									UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization
+								};
+
+								typeInfo.PolymorphismOptions.DerivedTypes.Add(new JsonDerivedType(typeof(DefaultIssueGroupingRules), "d"));
+								typeInfo.PolymorphismOptions.DerivedTypes.Add(new JsonDerivedType(typeof(CustomizableIssueGroupingRules), "c"));
+							}
+						}
+					}
+			},
+			PropertyNameCaseInsensitive = true
+		};
+
+		/// <summary>
+		/// Always use those JsonSerializerOptions when serializing/deserializing a JSON IssueFingerprint
+		/// </summary>
+		public static JsonSerializerOptions? JsonSerializerOptions => s_jsonSerializerOptions;
 	}
 }
