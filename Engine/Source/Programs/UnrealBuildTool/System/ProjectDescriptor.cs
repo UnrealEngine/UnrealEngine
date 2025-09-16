@@ -230,6 +230,10 @@ namespace UnrealBuildTool
 			{
 				throw new JsonException($"{ex.Message} (in {FileName})", FileName.FullName, ex.LineNumber, ex.BytePositionInLine, ex);
 			}
+			catch (Exception ex)
+			{
+				throw new Exception($"{ex.Message} (while reading project file {FileName})", ex);
+			}
 		}
 
 		/// <summary>
