@@ -21,11 +21,24 @@ namespace EpicGames.Horde.Storage
 	/// </summary>
 	class BatchChunkReader : BatchBlobReader<ChunkReadRequest>, IDisposable
 	{
+		public const int DefaultMaxBatchSize = 20;
+
 		/// <summary>
 		/// Maximum number of exports to write in a single request
 		/// </summary>
-		public int MaxBatchSize { get; } = 20;
+		public int MaxBatchSize
+		{
+			get => _maxBatchSize;
+			init
+			{
+				if (value > 0)
+				{
+					_maxBatchSize = value;
+				}
+			}
+		}
 
+		readonly int _maxBatchSize = DefaultMaxBatchSize;
 		readonly ChannelWriter<OutputChunk[]> _writer;
 
 		/// <summary>

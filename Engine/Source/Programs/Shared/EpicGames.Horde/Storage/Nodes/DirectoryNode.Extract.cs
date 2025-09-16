@@ -156,6 +156,11 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// Output verbose logging about operations being performed
 		/// </summary>
 		public bool VerboseOutput { get; set; }
+
+		/// <summary>
+		/// Maximum number of exports to write in a single request
+		/// </summary>
+		public int? MaxBatchSize { get; set; }
 	}
 
 	/// <summary>
@@ -250,7 +255,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			int numReadTasks = options.NumReadTasks ?? ExtractOptions.DefaultNumReadTasks;
 			int numDecodeTasks = options.NumDecodeTasks ?? ExtractOptions.DefaultNumDecodeTasks;
 			int numWriteTasks = options.NumWriteTasks ?? Math.Min(1 + (int)(directoryNode.Length / (16 * 1024 * 1024)), 16);
-			logger.LogDebug("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks", numReadTasks, numDecodeTasks, numWriteTasks);
+			int maxBatchSize = options.MaxBatchSize ?? BatchChunkReader.DefaultMaxBatchSize;
 
 			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
 			{
@@ -258,8 +263,10 @@ namespace EpicGames.Horde.Storage.Nodes
 				outputWriter.VerifyOutput = options.VerifyOutput;
 				outputWriter.VerboseOutput = options.VerboseOutput;
 
-				using BatchChunkReader chunkReader = new BatchChunkReader(outputWriter.RequestWriter);
+				using BatchChunkReader chunkReader = new BatchChunkReader(outputWriter.RequestWriter) { MaxBatchSize = maxBatchSize };
 				chunkReader.VerifyHashes = options.VerifyOutput;
+
+				logger.LogDebug("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks, {MaxBatchSize} max batch size", numReadTasks, numDecodeTasks, numWriteTasks, chunkReader.MaxBatchSize);
 
 				Channel<ChunkReadRequest> blobRequests = Channel.CreateBounded<ChunkReadRequest>(new BoundedChannelOptions(chunkReader.MinQueueLength * 2));
 				_ = pipeline.AddTask(ctx => FindOutputChunksRootAsync(directoryInfo, directoryNode, blobRequests.Writer, options, logger, ctx));
