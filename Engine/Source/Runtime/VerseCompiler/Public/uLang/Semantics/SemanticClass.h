@@ -254,7 +254,7 @@ public:
     {
     }
 
-    virtual bool CanBeCustomAccessorDataType() const override { return false; };
+    virtual bool CanBeCustomAccessorDataType() const override { return true; };
 
 protected:
     UE_API virtual const CNormalType& CreateNormalType() const override;
