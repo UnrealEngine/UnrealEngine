@@ -5289,7 +5289,10 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 	}
 #endif
 
-	SetLightMapResolution(FMath::Max(GetLightMapResolution(), 0));
+	if (PropertyName == GetLightMapResolutionName())
+	{
+		SetLightMapResolution(FMath::Max(GetLightMapResolution(), 0));
+	}
 
 	if (PropertyChangedEvent.MemberProperty 
 		&& (PropertyChangedEvent.MemberProperty->GetFName() == UStaticMesh::GetPositiveBoundsExtensionName() || 
