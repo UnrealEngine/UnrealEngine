@@ -421,7 +421,7 @@ namespace UnrealBuildTool
 				// Create the C++ dependency cache
 				for (int TargetIdx = 0; TargetIdx < Targets.Count; TargetIdx++)
 				{
-					cppDependencyCache.Mount(Targets[TargetIdx].Descriptor, Makefiles[TargetIdx].TargetType, Logger);
+					cppDependencyCache.MountAsync(Targets[TargetIdx].Descriptor, "", Targets[TargetIdx].Makefile.TargetType, Logger);
 				}
 
 #if false // Doesn't seem to make things faster. Revisit since it feels like this should be faster
@@ -1197,7 +1197,7 @@ namespace UnrealBuildTool
 					// Queue up cppdependencies loading
 					if (cppDependencyCache != null)
 					{
-						cppDependencyCache.MountAsync(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
+						cppDependencyCache.MountAsync(descriptor, buildTarget.AppName, buildTarget.TargetType, logger);
 					}
 
 					// Add target to proper app name group
