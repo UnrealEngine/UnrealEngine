@@ -32,6 +32,8 @@ UPCGGetLandscapeSettings::UPCGGetLandscapeSettings()
 		ActorSelector.bMustOverlapSelf = true;
 		ActorSelector.ActorSelection = EPCGActorSelection::ByClass;
 		ActorSelector.ActorSelectionClass = ALandscapeProxy::StaticClass();
+
+		SamplingProperties.bSampleVirtualTextures = false;
 	}
 }
 
