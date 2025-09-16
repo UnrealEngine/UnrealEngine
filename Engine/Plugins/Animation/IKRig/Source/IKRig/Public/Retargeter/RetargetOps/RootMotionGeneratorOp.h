@@ -84,9 +84,6 @@ struct FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
 #if WITH_EDITOR
 	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
-
-	// patch to load old bone names into new FBoneReference
-	UE_API void PostSerialize(const FArchive& Ar);
 	
 	// Changed to FBoneReference to support bone selector UI
 	UPROPERTY(meta=(DeprecatedProperty))
@@ -95,15 +92,15 @@ struct FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
 	FName TargetRootBone_DEPRECATED;
 	UPROPERTY(meta=(DeprecatedProperty))
 	FName TargetPelvisBone_DEPRECATED;
+
+	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+	bool Serialize(FArchive& Ar);
 };
 
 template<>
 struct TStructOpsTypeTraits<FIKRetargetRootMotionOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetRootMotionOpSettings>
 {
-	enum
-	{
-		WithPostSerialize = true,
-	};
+	enum { WithSerializer = true };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Root Motion"))
@@ -137,9 +134,7 @@ struct FIKRetargetRootMotionOp : public FIKRetargetOpBase
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
 	UE_API virtual const UScriptStruct* GetType() const override;
-
-	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
-
+	
 	UPROPERTY()
 	FIKRetargetRootMotionOpSettings Settings;
 

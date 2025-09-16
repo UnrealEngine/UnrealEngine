@@ -127,13 +127,14 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(meta = (DeprecatedProperty))
 	bool bEnableDebugDraw_DEPRECATED = true;
 
-	void PostSerialize(const FArchive& Ar);
+	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+	bool Serialize(FArchive& Ar);
 };
 
 template<>
 struct TStructOpsTypeTraits<FIKRetargetPelvisMotionOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetPelvisMotionOpSettings>
 {
-	enum { WithPostSerialize = true };
+	enum { WithSerializer = true };
 };
 
 struct FPelvisSource
@@ -197,8 +198,6 @@ struct FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 	IKRIG_API FVector GetAffectIKWeightAsVector() const;
 
 	IKRIG_API FVector GetPelvisTranslationOffset() const;
-
-	IKRIG_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 
 	int32 GetPelvisBoneIndex(ERetargetSourceOrTarget SourceOrTarget) const;
 

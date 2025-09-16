@@ -30,6 +30,11 @@ UIKRetargetOpControllerBase* FIKRetargetOpSettingsBase::CreateControllerIfNeeded
 	return Controller.Get();
 }
 
+void FIKRetargetOpBase::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	GetSettings()->PostLoad(InVersion);
+}
+
 void FIKRetargetOpBase::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
 {
 	GetSettings()->CopySettingsAtRuntime(InSettings);

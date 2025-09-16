@@ -136,16 +136,13 @@ struct FRetargetIKChainSettings
 	UE_API bool operator==(const FRetargetIKChainSettings& Other) const;
 
 	/** Custom serialization to handle loading old assets */
-	void PostSerialize(const FArchive& Ar);
+	bool Serialize(FArchive& Ar);
 };
 
-// Custom serialization to patch old settings
-template<> struct TStructOpsTypeTraits<FRetargetIKChainSettings> : public TStructOpsTypeTraitsBase2<FRetargetIKChainSettings>
+template<>
+struct TStructOpsTypeTraits<FRetargetIKChainSettings> : public TStructOpsTypeTraitsBase2<FRetargetIKChainSettings>
 {
-	enum
-	{
-		WithPostSerialize = true,
-	};
+	enum { WithSerializer = true };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals Settings"))
@@ -175,6 +172,15 @@ struct FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual const UClass* GetControllerType() const override;
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
+	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+	bool Serialize(FArchive& Ar);
+};
+
+template<>
+struct TStructOpsTypeTraits<FIKRetargetIKChainsOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetIKChainsOpSettings>
+{
+	enum { WithSerializer = true };
 };
 
 #if WITH_EDITOR
@@ -223,9 +229,7 @@ struct FIKRetargetIKChainsOp : public FIKRetargetOpBase
 	UE_API virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
 
 	UE_API virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
-
-	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
-
+	
 	UPROPERTY()
 	FIKRetargetIKChainsOpSettings Settings;
 
