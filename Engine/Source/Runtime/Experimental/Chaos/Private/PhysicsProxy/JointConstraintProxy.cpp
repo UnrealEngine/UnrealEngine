@@ -21,8 +21,8 @@ namespace Chaos
 
 FJointConstraintPhysicsProxy::FJointConstraintPhysicsProxy(FJointConstraint* InConstraint, FPBDJointConstraintHandle* InHandle, UObject* InOwner)
 	: Base(EPhysicsProxyType::JointConstraintType, InOwner, MakeShared<FProxyTimestampBase>())
-	, Constraint_GT(InConstraint) // This proxy assumes ownership of the Constraint, and will free it during DestroyOnPhysicsThread
-	, Constraint_PT(InHandle)
+	, Constraint_GT(InConstraint)	// This proxy assumes ownership of the Constraint, and will free it in DestroyOnGameThread
+	, Constraint_PT(InHandle)		// This proxy assumes ownership of the Handle, and will free it in DestroyOnPhysicsThread
 	, OriginalParticleHandles_PT(nullptr, nullptr)
 {
 	check(Constraint_GT !=nullptr);
