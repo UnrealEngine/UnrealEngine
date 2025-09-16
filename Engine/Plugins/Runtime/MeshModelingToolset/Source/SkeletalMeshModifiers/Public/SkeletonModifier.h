@@ -284,6 +284,8 @@ private:
 	UE_API ESkeletonModificationType PreCommitSkeleton(const ESkeletalMeshModificationType InSkeletalMeshModifications) const;
 	UE_API void PostCommitSkeleton(const ESkeletonModificationType InSkeletonModifications) const;
 
+	UE_API void EnsureSingleRoot();
+	
 	// does the skeleton have any references other than the skeletal mesh currently being edited
 	UE_API bool HasAnyOtherReferences(const bool bSkeletalMeshOnly) const;
 

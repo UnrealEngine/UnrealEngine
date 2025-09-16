@@ -506,6 +506,8 @@ bool USkeletonModifier::CommitSkeletonToDynamicMesh()
 	TSharedPtr<FDynamicMesh3> OldMeshShared = MakeShared<FDynamicMesh3>();
 	DynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh) { *OldMeshShared = ReadMesh; });
 
+	EnsureSingleRoot();
+	
 	DynamicMesh->EditMesh([&](FDynamicMesh3& Mesh)
 	{
 		const int32 NumBones = ReferenceSkeleton->GetNum();
@@ -607,30 +609,7 @@ bool USkeletonModifier::IsReferenceSkeletonValid(const bool bLog) const
 
 ESkeletalMeshModificationType USkeletonModifier::PreCommitSkeletalMesh()
 {
-	// before commiting, we have to reparent non-root bones with no parent as the animation pipeline
-	// doesn't support multi-roots
-	const TArray<FMeshBoneInfo>& BoneInfos = ReferenceSkeleton->GetRawRefBoneInfo();
-	if (!BoneInfos.IsEmpty())
-	{
-		TArray<FName> BonesToParent;
-		for (int32 Index = 1; Index < BoneInfos.Num(); Index++)
-		{
-			const FMeshBoneInfo& BoneInfo = BoneInfos[Index];
-			if (BoneInfo.ParentIndex == INDEX_NONE)
-			{
-				BonesToParent.Add(BoneInfo.Name);
-			}
-		}
-		
-		if (!BonesToParent.IsEmpty())
-		{
-			for (const FName& BoneName: BonesToParent)
-			{
-				UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: %s will be parented to the root bone before commiting."), *BoneName.ToString());
-			}
-			ParentBones(BonesToParent, {BoneInfos[0].Name});
-		}
-	}
+	EnsureSingleRoot();
 
 	// check topological change from this modifier
 	auto HasBoneIndexesChanged = [this]()
@@ -1099,6 +1078,34 @@ void USkeletonModifier::PostCommitSkeleton(const ESkeletonModificationType InSke
 				FText::Format(NSLOCTEXT("SkeletonModifier", "SkeletonModifier_RemergingBones", "Failed to merge SkeletalMesh '{0}'."), FText::FromString(ExtraSkeletalMesh->GetName())));
 		}
 	}
+}
+
+void USkeletonModifier::EnsureSingleRoot()
+{
+	// before commiting, we have to reparent non-root bones with no parent as the animation pipeline
+	// doesn't support multi-roots
+	const TArray<FMeshBoneInfo>& BoneInfos = ReferenceSkeleton->GetRawRefBoneInfo();
+	if (!BoneInfos.IsEmpty())
+	{
+		TArray<FName> BonesToParent;
+		for (int32 Index = 1; Index < BoneInfos.Num(); Index++)
+		{
+			const FMeshBoneInfo& BoneInfo = BoneInfos[Index];
+			if (BoneInfo.ParentIndex == INDEX_NONE)
+			{
+				BonesToParent.Add(BoneInfo.Name);
+			}
+		}
+		
+		if (!BonesToParent.IsEmpty())
+		{
+			for (const FName& BoneName: BonesToParent)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: %s will be parented to the root bone before commiting."), *BoneName.ToString());
+			}
+			ParentBones(BonesToParent, {BoneInfos[0].Name});
+		}
+	}	
 }
 
 bool USkeletonModifier::HasAnyOtherReferences(const bool bSkeletalMeshOnly) const
