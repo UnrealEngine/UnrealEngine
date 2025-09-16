@@ -1235,7 +1235,7 @@ void Main(
 #endif // TEMPLATE_USES_SUBSTRATE
 
 
-#if !TEMPLATE_USES_SUBSTRATE || SUBSTRATE_INLINE_SINGLELAYERWATER
+#if !SUBSTRATE_ENABLED || TEMPLATE_USES_LEGACYGBUFFERDATA || SUBSTRATE_INLINE_SINGLELAYERWATER
 
 #if !MATERIAL_SHADINGMODEL_UNLIT
 	half3 Color = DirectLighting.TotalLight;
@@ -1262,11 +1262,11 @@ void Main(
 
 	Color += Emissive;
 
-	// This logic matches MaterialRequiresColorTransmittanceBlending
-#if (MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_DUAL_SRC_BLENDING || MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT) && !TEMPLATE_USES_SUBSTRATE
+#if MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE
 	half3 DualBlendSurfaceLuminancePostCoverage = 0.0f;
 	half3 DualBlendSurfaceTransmittancePreCoverage = 1.0f;
 	half DualBlendSurfaceCoverage = 1.0f;
+#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && (!SUBSTRATE_ENABLED || TEMPLATE_USES_LEGACYGBUFFERDATA)
 	{
 		AccumulateThinTranslucentModel(
 			DualBlendSurfaceLuminancePostCoverage,
@@ -1282,7 +1282,8 @@ void Main(
 		Color = 0;
 		Opacity = 1.0f;
 	}
-#endif // MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+#endif
+#endif // MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE
 	
 	// MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT must come first because it also has MATERIALBLENDING_TRANSLUCENT defined
 	#if MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE
@@ -1325,7 +1326,7 @@ void Main(
 			OutColor.a = uint((Mask + 0.25f) * 4.0f) / 4.0f;
 		#endif
 	#endif
-#endif // TEMPLATE_USES_SUBSTRATE
+#endif
 
 #if HAS_SCENE_DEPTH_AUX_OUTPUT
 	OutSceneDepthAux = SvPosition.z;
