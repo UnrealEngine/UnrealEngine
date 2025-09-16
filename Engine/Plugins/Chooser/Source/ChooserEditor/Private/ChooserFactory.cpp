@@ -43,7 +43,7 @@ UObject* UChooserTableFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	}
 	else
 	{
-		NewObject<UChooserTable>(InParent, Class, Name, Flags);
+		NewChooser = NewObject<UChooserTable>(InParent, Class, Name, Flags);
 	}
 	return NewChooser;
 }
