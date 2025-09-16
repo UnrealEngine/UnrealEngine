@@ -34,8 +34,11 @@ void USkeletalMeshBackedDynamicMeshComponent::FSkeletonChangeTracker::HandleSkel
 	for (int32 BoneIndex = 0; BoneIndex < BoneIndexTracker.Num(); BoneIndex++)
 	{
 		int32 PreviousNewBoneIndex = BoneIndexTracker[BoneIndex];
-		int32 NewBoneIndex = ToolBoneIndexTracker[PreviousNewBoneIndex];
-		BoneIndexTracker[BoneIndex] = NewBoneIndex;
+		if (ToolBoneIndexTracker.IsValidIndex(PreviousNewBoneIndex))
+		{
+			int32 NewBoneIndex = ToolBoneIndexTracker[PreviousNewBoneIndex];
+			BoneIndexTracker[BoneIndex] = NewBoneIndex;
+		}
 	}
 
 	ChangeCount++;
