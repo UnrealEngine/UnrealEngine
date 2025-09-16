@@ -106,24 +106,38 @@ public class ScyllaBlobIndex : IBlobIndex
 		region ??= _jupiterSettings.CurrentValue.CurrentSite;
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.insert_blob_index").SetAttribute("resource.name", $"{ns}.{id}");
 
-		await _mapper.InsertAsync<ScyllaBlobIndexEntry>(new ScyllaBlobIndexEntry(ns.ToString(), id, region));
+		try
+		{
+			await _mapper.InsertAsync<ScyllaBlobIndexEntry>(new ScyllaBlobIndexEntry(ns.ToString(), id, region));
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	private async Task<List<string>?> GetOldBlobRegionsAsync(NamespaceId ns, BlobId id)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.fetch_old_blob_index").SetAttribute("resource.name", $"{ns}.{id}");
 
-		if (_scyllaSessionManager.IsScylla)
+		try
 		{
-			ScyllaBlobIndexTable o;
-			o = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), new ScyllaBlobIdentifier(id));
-			return o?.Regions?.ToList();
+			if (_scyllaSessionManager.IsScylla)
+			{
+				ScyllaBlobIndexTable o;
+				o = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), new ScyllaBlobIdentifier(id));
+				return o?.Regions?.ToList();
+			}
+			else
+			{
+				CassandraBlobIndexTable o;
+				o = await _mapper.SingleOrDefaultAsync<CassandraBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), id.HashData);
+				return o?.Regions?.ToList();
+			}
 		}
-		else
+		catch (QueryExecutionException e)
 		{
-			CassandraBlobIndexTable o;
-			o = await _mapper.SingleOrDefaultAsync<CassandraBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), id.HashData);
-			return o?.Regions?.ToList();
+			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 	}
 
@@ -131,17 +145,24 @@ public class ScyllaBlobIndex : IBlobIndex
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.fetch_old_blob_index_references").SetAttribute("resource.name", $"{ns}.{id}");
 
-		if (_scyllaSessionManager.IsScylla)
+		try
 		{
-			ScyllaBlobIndexTable o;
-			o = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), new ScyllaBlobIdentifier(id));
-			return o?.References?.ToList();
+			if (_scyllaSessionManager.IsScylla)
+			{
+				ScyllaBlobIndexTable o;
+				o = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), new ScyllaBlobIdentifier(id));
+				return o?.References?.ToList();
+			}
+			else
+			{
+				CassandraBlobIndexTable o;
+				o = await _mapper.SingleOrDefaultAsync<CassandraBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), id.HashData);
+				return o?.References?.ToList();
+			}
 		}
-		else
+		catch (QueryExecutionException e)
 		{
-			CassandraBlobIndexTable o;
-			o = await _mapper.SingleOrDefaultAsync<CassandraBlobIndexTable>("SELECT namespace, blob_id, regions, references FROM blob_index WHERE namespace = ? AND blob_id = ?", ns.ToString(), id.HashData);
-			return o?.References?.ToList();
+			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 	}
 
@@ -150,14 +171,28 @@ public class ScyllaBlobIndex : IBlobIndex
 		region ??= _jupiterSettings.CurrentValue.CurrentSite;
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.remove_blob_index_region").SetAttribute("resource.name", $"{ns}.{id}");
 
-		await _mapper.DeleteAsync<ScyllaBlobIndexEntry>(new ScyllaBlobIndexEntry(ns.ToString(), id, region));
+		try
+		{
+			await _mapper.DeleteAsync<ScyllaBlobIndexEntry>(new ScyllaBlobIndexEntry(ns.ToString(), id, region));
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async Task RemoveBlobFromAllRegionsAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken = default)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.remove_blob_index_all_regions").SetAttribute("resource.name", $"{ns}.{id}");
 
-		await _mapper.DeleteAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ?", ns.ToString(), id.HashData);
+		try
+		{
+			await _mapper.DeleteAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ?", ns.ToString(), id.HashData);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 	
 	public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId blobIdentifier, string? region = null, CancellationToken cancellationToken = default)
@@ -167,7 +202,14 @@ public class ScyllaBlobIndex : IBlobIndex
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_blob_index").SetAttribute("resource.name", $"{ns}.{blobIdentifier}");
 
-			entry = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ? AND region = ?", ns.ToString(), blobIdentifier.HashData, region);
+			try
+			{
+				entry = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ? AND region = ?", ns.ToString(), blobIdentifier.HashData, region);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		bool blobMissing = entry == null;
@@ -197,7 +239,17 @@ public class ScyllaBlobIndex : IBlobIndex
 
 		string cqlOptions = _scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
 
-		foreach (ScyllaBlobIndexEntry blobIndex in await _mapper.FetchAsync<ScyllaBlobIndexEntry>(cqlOptions))
+		IEnumerable<ScyllaBlobIndexEntry> entries;
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBlobIndexEntry>(cqlOptions);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBlobIndexEntry blobIndex in entries)
 		{
 			yield return (new NamespaceId(blobIndex.Namespace), new BlobId(blobIndex.BlobId));
 		}
@@ -217,7 +269,17 @@ public class ScyllaBlobIndex : IBlobIndex
 		foreach (int index in tableRangeIndices)
 		{
 			(long, long) range = tableRanges[index];
-			RowSet rowSet = await _session.ExecuteAsync(_getBlobReferenceStatement.Bind(range.Item1, range.Item2));
+
+			RowSet rowSet;
+			try
+			{
+				rowSet = await _session.ExecuteAsync(_getBlobReferenceStatement.Bind(range.Item1, range.Item2));
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
+			
 			foreach (Row row in rowSet)
 			{
 				string ns = row.GetValue<string>("namespace");
@@ -242,7 +304,18 @@ public class ScyllaBlobIndex : IBlobIndex
 	public async Task<List<string>> GetBlobRegionsAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken)
 	{
 		List<string> regions = new List<string>();
-		foreach (ScyllaBlobIndexEntry blobIndex in await _mapper.FetchAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ?", ns.ToString(), blob.HashData))
+
+		IEnumerable<ScyllaBlobIndexEntry> entries;
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ?", ns.ToString(), blob.HashData);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBlobIndexEntry blobIndex in entries)
 		{
 			regions.Add(blobIndex.Region);
 		}
@@ -279,7 +352,14 @@ public class ScyllaBlobIndex : IBlobIndex
 		string nsAsString = ns.ToString();
 		ScyllaBlobIncomingReference incomingReference = new ScyllaBlobIncomingReference(nsAsString, sourceBlob, targetBlob);
 
-		await _mapper.InsertAsync<ScyllaBlobIncomingReference>(incomingReference);
+		try
+		{
+			await _mapper.InsertAsync<ScyllaBlobIncomingReference>(incomingReference);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -290,7 +370,18 @@ public class ScyllaBlobIndex : IBlobIndex
 		string cqlOptions = _scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
 
 		bool noReferencesFound = true;
-		foreach (ScyllaBlobIncomingReference incomingReference in await _mapper.FetchAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ? " + cqlOptions, ns.ToString(), id.HashData))
+
+		IEnumerable<ScyllaBlobIncomingReference> references;
+		try
+		{
+			references = await _mapper.FetchAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ? " + cqlOptions, ns.ToString(), id.HashData);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBlobIncomingReference incomingReference in references)
 		{
 			noReferencesFound = false;
 			ScyllaBlobIncomingReference.BlobReferenceType referenceType = (ScyllaBlobIncomingReference.BlobReferenceType)incomingReference.ReferenceType;
@@ -353,7 +444,14 @@ public class ScyllaBlobIndex : IBlobIndex
 
 		if (referencesToRemove == null)
 		{
-			await _mapper.DeleteAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ?", nsAsString, id.HashData);
+			try
+			{
+				await _mapper.DeleteAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ?", nsAsString, id.HashData);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 		else
 		{

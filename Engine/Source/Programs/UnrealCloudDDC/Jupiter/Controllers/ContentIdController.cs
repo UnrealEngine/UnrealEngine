@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Net;
 using System.Net.Mime;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Jupiter.Implementation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -42,14 +44,22 @@ namespace Jupiter.Controllers
 			{
 				return result;
 			}
-			BlobId[]? blobs = await _contentIdStore.ResolveAsync(ns, contentId, mustBeContentId: true);
 
-			if (blobs == null)
+			try
 			{
-				return NotFound(new ProblemDetails { Title = $"Unable to resolve content id {contentId} ({ns})." });
-			}
+				BlobId[]? blobs = await _contentIdStore.ResolveAsync(ns, contentId, mustBeContentId: true);
 
-			return Ok(new ResolvedContentIdResponse(blobs));
+				if (blobs == null)
+				{
+					return NotFound(new ProblemDetails { Title = $"Unable to resolve content id {contentId} ({ns})." });
+				}
+
+				return Ok(new ResolvedContentIdResponse(blobs));
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		/// <summary>
@@ -69,7 +79,15 @@ namespace Jupiter.Controllers
 			{
 				return result;
 			}
-			await _contentIdStore.PutAsync(ns, contentId, new BlobId[] {blobIdentifier}, contentWeight);
+
+			try
+			{
+				await _contentIdStore.PutAsync(ns, contentId, new BlobId[] {blobIdentifier}, contentWeight);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			return Ok();
 		}

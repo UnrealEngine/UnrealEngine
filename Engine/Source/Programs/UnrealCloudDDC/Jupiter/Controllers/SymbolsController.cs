@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Mime;
 using System.Text;
@@ -97,6 +98,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound("Symbol not found");
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			if (refContents == null)
 			{
@@ -108,67 +113,78 @@ namespace Jupiter.Controllers
 			CbObject cb = new CbObject(blobMemory);
 			IoHash payloadHash = cb["pdbPayload"].AsBinaryAttachment().Hash;
 
-			BlobContents referencedBlobContents = await _blobStore.GetObjectAsync(ns, BlobId.FromIoHash(payloadHash), storageLayers: null, supportsRedirectUri: supportsRedirect, bucketHint: bucket);
-
-			if (referencedBlobContents.RedirectUri != null)
+			try
 			{
-				return Redirect(referencedBlobContents.RedirectUri.ToString());
-			}
+				BlobContents referencedBlobContents = await _blobStore.GetObjectAsync(ns, BlobId.FromIoHash(payloadHash), storageLayers: null,
+					supportsRedirectUri: supportsRedirect, bucketHint: bucket);
 
-			if (_nginxRedirectHelper.CanRedirect(Request, referencedBlobContents))
-			{
-				return _nginxRedirectHelper.CreateActionResult(referencedBlobContents, CustomMediaTypeNames.UnrealCompressedBuffer);
-			}
-
-			async Task WriteBody(BlobContents blobContents, string contentType)
-			{
-				IServerTiming? serverTiming = Request.HttpContext.RequestServices.GetService<IServerTiming>();
-				using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("body.write", "Time spent writing body");
-
-				long contentLength = blobContents.Length;
-				using TelemetrySpan scope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write");
-				scope.SetAttribute("content-length", contentLength);
-				const int BufferSize = 64 * 1024;
-				Stream outputStream = Response.Body;
-				Response.ContentLength = contentLength;
-				Response.ContentType = contentType;
-				Response.StatusCode = StatusCodes.Status200OK;
-				try
+				if (referencedBlobContents.RedirectUri != null)
 				{
-					await StreamCopyOperation.CopyToAsync(blobContents.Stream, outputStream, count: null, bufferSize: BufferSize, cancel: Response.HttpContext.RequestAborted);
+					return Redirect(referencedBlobContents.RedirectUri.ToString());
 				}
-				catch (OperationCanceledException)
+
+				if (_nginxRedirectHelper.CanRedirect(Request, referencedBlobContents))
 				{
-					// do not raise exceptions for cancelled writes
-					// as we have already started writing a response we can not change the status code
-					// so we just drop a warning and proceed
-					_logger.LogWarning("The operation was canceled while writing the body");
+					return _nginxRedirectHelper.CreateActionResult(referencedBlobContents, CustomMediaTypeNames.UnrealCompressedBuffer);
+				}
+
+				async Task WriteBody(BlobContents blobContents, string contentType)
+				{
+					IServerTiming? serverTiming = Request.HttpContext.RequestServices.GetService<IServerTiming>();
+					using ServerTimingMetricScoped? serverTimingScope =
+						serverTiming?.CreateServerTimingMetricScope("body.write", "Time spent writing body");
+
+					long contentLength = blobContents.Length;
+					using TelemetrySpan scope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write");
+					scope.SetAttribute("content-length", contentLength);
+					const int BufferSize = 64 * 1024;
+					Stream outputStream = Response.Body;
+					Response.ContentLength = contentLength;
+					Response.ContentType = contentType;
+					Response.StatusCode = StatusCodes.Status200OK;
+					try
+					{
+						await StreamCopyOperation.CopyToAsync(blobContents.Stream, outputStream, count: null, bufferSize: BufferSize,
+							cancel: Response.HttpContext.RequestAborted);
+					}
+					catch (OperationCanceledException)
+					{
+						// do not raise exceptions for cancelled writes
+						// as we have already started writing a response we can not change the status code
+						// so we just drop a warning and proceed
+						_logger.LogWarning("The operation was canceled while writing the body");
+					}
+				}
+
+				string responseType = _formatResolver.GetResponseType(Request, null, MediaTypeNames.Application.Octet);
+				Tracer.CurrentSpan.SetAttribute("response-type", responseType);
+				switch (responseType)
+				{
+					case CustomMediaTypeNames.UnrealCompressedBuffer:
+						{
+							await WriteBody(referencedBlobContents, CustomMediaTypeNames.UnrealCompressedBuffer);
+							break;
+						}
+					case MediaTypeNames.Application.Octet:
+						{
+							CompressedBufferUtils utils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
+							(IBufferedPayload, IoHash) decompressResult = await utils.DecompressContentAsync(referencedBlobContents.Stream,
+								(ulong)referencedBlobContents.Length, HttpContext.RequestAborted);
+							using IBufferedPayload payload = decompressResult.Item1;
+
+							await using Stream s = payload.GetStream();
+							await using BlobContents contents = new BlobContents(s, s.Length);
+							await WriteBody(contents, MediaTypeNames.Application.Octet);
+							break;
+						}
+
+					default:
+						throw new NotImplementedException($"Unknown expected response type {responseType}");
 				}
 			}
-
-			string responseType = _formatResolver.GetResponseType(Request, null, MediaTypeNames.Application.Octet);
-			Tracer.CurrentSpan.SetAttribute("response-type", responseType);
-			switch (responseType)
+			catch (RemoteServiceException e)
 			{
-				case CustomMediaTypeNames.UnrealCompressedBuffer:
-					{
-						await WriteBody(referencedBlobContents, CustomMediaTypeNames.UnrealCompressedBuffer);
-						break;
-					}
-				case MediaTypeNames.Application.Octet:
-					{
-						CompressedBufferUtils utils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
-						(IBufferedPayload, IoHash) decompressResult = await utils.DecompressContentAsync(referencedBlobContents.Stream, (ulong)referencedBlobContents.Length, HttpContext.RequestAborted);
-						using IBufferedPayload payload = decompressResult.Item1;
-
-						await using Stream s = payload.GetStream();
-						await using BlobContents contents = new BlobContents(s, s.Length);
-						await WriteBody(contents, MediaTypeNames.Application.Octet);
-						break;
-					}
-
-				default:
-					throw new NotImplementedException($"Unknown expected response type {responseType}");
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			// content was written above
@@ -230,14 +246,21 @@ namespace Jupiter.Controllers
 
 			bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
 
-			await _blobStore.PutObjectKnownHashAsync(ns, payload, attachmentHash, bucketName, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
-
-			(ContentId[], BlobId[]) missingHashes = await _refService.PutAsync(ns, bucketName, RefId.FromName($"{moduleName}.{pdbIdentifier}{pdbAge}.{filename}"), blobHeader, o, cancellationToken: HttpContext.RequestAborted);
-
-			if (missingHashes.Item1.Any() || missingHashes.Item2.Any())
+			try
 			{
-				// this shouldn't be able to handle as we upload the object just before adding the ref
-				return BadRequest("Missing references from object");
+				await _blobStore.PutObjectKnownHashAsync(ns, payload, attachmentHash, bucketName, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+
+				(ContentId[], BlobId[]) missingHashes = await _refService.PutAsync(ns, bucketName, RefId.FromName($"{moduleName}.{pdbIdentifier}{pdbAge}.{filename}"), blobHeader, o, cancellationToken: HttpContext.RequestAborted);
+
+				if (missingHashes.Item1.Any() || missingHashes.Item2.Any())
+				{
+					// this shouldn't be able to handle as we upload the object just before adding the ref
+					return BadRequest("Missing references from object");
+				}
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			return Ok(new PutSymbolResponse(moduleName, pdbIdentifier, pdbAge, attachmentIoHash));

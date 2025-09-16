@@ -261,6 +261,10 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpPost("{ns}")]
@@ -301,6 +305,10 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpDelete("{ns}/{id}")]
@@ -330,6 +338,10 @@ namespace Jupiter.Controllers
 				catch (BlobNotFoundException)
 				{
 					// if the blob is already missing that is fine
+				}
+				catch (RemoteServiceException e)
+				{
+					return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 				}
 			}
 

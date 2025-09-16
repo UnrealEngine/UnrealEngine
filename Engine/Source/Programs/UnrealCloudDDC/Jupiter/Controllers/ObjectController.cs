@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Jupiter.Implementation;
 using Jupiter.Utils;
@@ -69,6 +70,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(new ValidationProblemDetails { Title = $"Object {e.Blob} not found" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpHead("{ns}/{id}")]
@@ -83,11 +88,18 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
-			bool exists = await _storage.ExistsAsync(ns, id);
-
-			if (!exists)
+			try
 			{
-				return NotFound(new ValidationProblemDetails { Title = $"Object {id} not found" });
+				bool exists = await _storage.ExistsAsync(ns, id);
+
+				if (!exists)
+				{
+					return NotFound(new ValidationProblemDetails { Title = $"Object {id} not found" });
+				}
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			return Ok();
@@ -169,6 +181,10 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpGet("{ns}/{id}/references")]
@@ -190,6 +206,10 @@ namespace Jupiter.Controllers
 			catch (BlobNotFoundException e)
 			{
 				return NotFound(new ValidationProblemDetails { Title = $"Object {e.Blob} not found" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
@@ -221,6 +241,10 @@ namespace Jupiter.Controllers
 			{
 				return BadRequest(new ValidationProblemDetails { Title = $"Object {id} is missing blobs", Detail = $"Following blobs are missing: {string.Join(",", e.MissingBlobs)}" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpDelete("{ns}/{id}")]
@@ -234,12 +258,19 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
-			await _storage.DeleteObjectAsync(ns, id, HttpContext.RequestAborted);
-
-			return Ok(new DeletedResponse
+			try
 			{
-				DeletedCount = 1
-			});
+				await _storage.DeleteObjectAsync(ns, id, HttpContext.RequestAborted);
+
+				return Ok(new DeletedResponse
+				{
+					DeletedCount = 1
+				});
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpDelete("{ns}")]
@@ -252,7 +283,14 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
-			await _storage.DeleteNamespaceAsync(ns, HttpContext.RequestAborted);
+			try
+			{
+				await _storage.DeleteNamespaceAsync(ns, HttpContext.RequestAborted);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			return Ok();
 		}

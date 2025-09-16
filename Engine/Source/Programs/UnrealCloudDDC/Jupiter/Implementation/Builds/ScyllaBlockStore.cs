@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Cassandra;
 using Cassandra.Mapping;
 using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -63,49 +64,80 @@ public class ScyllaBlockStore : IBlockStore
 	public async Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId metadataBlockId)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.update_block_index");
-		await _mapper.InsertAsync<ScyllaBlockContextEntry>(new ScyllaBlockContextEntry(ns, blockContext, DateTime.Now, metadataBlockId));
+
+		try
+		{
+			await _mapper.InsertAsync<ScyllaBlockContextEntry>(new ScyllaBlockContextEntry(ns, blockContext, DateTime.Now, metadataBlockId));
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async Task PutBlockMetadataAsync(NamespaceId ns, BlobId blockIdentifier, BlobId metadataObjectId)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.put_block_metadata");
 
-		await _mapper.InsertAsync<ScyllaBlockIndexEntry>(new ScyllaBlockIndexEntry(ns, blockIdentifier, metadataObjectId));
+		try
+		{
+			await _mapper.InsertAsync<ScyllaBlockIndexEntry>(new ScyllaBlockIndexEntry(ns, blockIdentifier, metadataObjectId));
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async Task<BlobId?> GetBlockMetadataAsync(NamespaceId ns, BlobId blockIdentifier)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_block_metadata");
-		ScyllaBlockIndexEntry? scyllaBlockIndexEntry = await _mapper.SingleOrDefaultAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
 
-		if (scyllaBlockIndexEntry != null)
+		try
 		{
-			scope.SetAttribute("found", bool.TrueString);
-			return new BlobId(scyllaBlockIndexEntry.MetadataBlobId);
+			ScyllaBlockIndexEntry? scyllaBlockIndexEntry = await _mapper.SingleOrDefaultAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
+
+			if (scyllaBlockIndexEntry != null)
+			{
+				scope.SetAttribute("found", bool.TrueString);
+				return new BlobId(scyllaBlockIndexEntry.MetadataBlobId);
+			}
+			scope.SetAttribute("found", bool.FalseString);
+			return null;
 		}
-		scope.SetAttribute("found", bool.FalseString);
-		return null;
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async Task DeleteBlockAsync(NamespaceId ns, BlobId blockIdentifier)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_block_metadata");
-		List<string> foundContexts = new ();
-		foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>("SELECT * FROM block_context WHERE block_id = ? ", blockIdentifier.HashData))
+		
+		try
 		{
-			if (string.Equals(blockEntry.Namespace, ns.ToString(), StringComparison.OrdinalIgnoreCase))
+			List<string> foundContexts = new ();
+			foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>("SELECT * FROM block_context WHERE block_id = ? ", blockIdentifier.HashData))
 			{
-				foundContexts.Add(blockEntry.BlockContext);
+				if (string.Equals(blockEntry.Namespace, ns.ToString(), StringComparison.OrdinalIgnoreCase))
+				{
+					foundContexts.Add(blockEntry.BlockContext);
+				}
 			}
-		}
 
-		foreach (string blockContext in foundContexts)
+			foreach (string blockContext in foundContexts)
+			{
+				await _mapper.DeleteAsync<ScyllaBlockContextEntry>("WHERE namespace = ? AND block_context = ? AND block_id = ?", ns.ToString(), blockContext, blockIdentifier.HashData);
+			}
+
+			scope.SetAttribute("UsedInCountOfContexts", foundContexts.Count);
+			await _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
+		}
+		catch (QueryExecutionException e)
 		{
-			await _mapper.DeleteAsync<ScyllaBlockContextEntry>("WHERE namespace = ? AND block_context = ? AND block_id = ?", ns.ToString(), blockContext, blockIdentifier.HashData);
+			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
-
-		scope.SetAttribute("UsedInCountOfContexts", foundContexts.Count);
-		await _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
 	}
 }
 

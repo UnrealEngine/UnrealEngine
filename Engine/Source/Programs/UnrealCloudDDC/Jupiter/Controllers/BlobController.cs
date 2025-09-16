@@ -84,6 +84,10 @@ namespace Jupiter.Controllers
 			{
 				return e.Result;
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpHead("{ns}/{id}")]
@@ -98,11 +102,19 @@ namespace Jupiter.Controllers
 			{
 				return result;
 			}
-			bool exists = await _storage.ExistsAsync(ns, id, storageLayers);
 
-			if (!exists)
+			try
 			{
-				return NotFound(new ValidationProblemDetails { Title = $"Blob {id} not found" });
+				bool exists = await _storage.ExistsAsync(ns, id, storageLayers);
+
+				if (!exists)
+				{
+					return NotFound(new ValidationProblemDetails { Title = $"Blob {id} not found" });
+				}
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			return Ok();
@@ -214,6 +226,10 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpPost("{ns}")]
@@ -245,6 +261,10 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpDelete("{ns}/{id}")]
@@ -258,7 +278,14 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
-			await DeleteImplAsync(ns, id);
+			try
+			{
+				await DeleteImplAsync(ns, id);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			return NoContent();
 		}
@@ -273,7 +300,14 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
-			await _storage.DeleteNamespaceAsync(ns, HttpContext.RequestAborted);
+			try
+			{
+				await _storage.DeleteNamespaceAsync(ns, HttpContext.RequestAborted);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			return NoContent();
 		}

@@ -89,25 +89,32 @@ namespace Jupiter.Controllers
 		[ProducesResponseType(type: typeof(ProblemDetails), 400)]
 		public async Task<IActionResult> GetNamespacesAsync()
 		{
-			NamespaceId[] namespaces = await _refService.GetNamespacesAsync(HttpContext.RequestAborted).ToArrayAsync(HttpContext.RequestAborted);
-
-			// filter namespaces down to only the namespaces the user has access to
-			List<NamespaceId> namespacesWithAccess = new();
-			foreach (NamespaceId ns in namespaces)
+			try
 			{
-				ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-				if (accessResult == null)
+				NamespaceId[] namespaces = await _refService.GetNamespacesAsync(HttpContext.RequestAborted).ToArrayAsync(HttpContext.RequestAborted);
+
+				// filter namespaces down to only the namespaces the user has access to
+				List<NamespaceId> namespacesWithAccess = new();
+				foreach (NamespaceId ns in namespaces)
 				{
-					namespacesWithAccess.Add(ns);
+					ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+					if (accessResult == null)
+					{
+						namespacesWithAccess.Add(ns);
+					}
 				}
-			}
 
-			if (!namespacesWithAccess.Any())
+				if (!namespacesWithAccess.Any())
+				{
+					return new ForbidResult();
+				}
+
+				return Ok(new GetNamespacesResponse(namespacesWithAccess.ToArray()));
+			}
+			catch (RemoteServiceException e)
 			{
-				return new ForbidResult();
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
-
-			return Ok(new GetNamespacesResponse(namespacesWithAccess.ToArray()));
 		}
 
 		/// <summary>
@@ -132,8 +139,16 @@ namespace Jupiter.Controllers
 			{
 				return Forbid();
 			}
-			RefId[] refIds = await _refService.GetRecordsInBucketAsync(ns, bucket).ToArrayAsync();
-			return Ok(new EnumerateBucketResponse(refIds));
+
+			try
+			{
+				RefId[] refIds = await _refService.GetRecordsInBucketAsync(ns, bucket).ToArrayAsync();
+				return Ok(new EnumerateBucketResponse(refIds));
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		/// <summary>
@@ -477,6 +492,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(new ProblemDetails { Title = $"Object {e.Blob} in {e.Ns} not found" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		/// <summary>
@@ -516,6 +535,10 @@ namespace Jupiter.Controllers
 			catch (BlobNotFoundException e)
 			{
 				return NotFound(new ProblemDetails { Title = $"Object {e.Blob} in {e.Ns} not found" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -572,6 +595,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(new ProblemDetails { Title = $"Object {e.Blob} in {e.Ns} not found" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		/// <summary>
@@ -609,6 +636,10 @@ namespace Jupiter.Controllers
 			catch (RefNotFoundException e)
 			{
 				return NotFound(new ProblemDetails { Title = $"Object {e.Bucket} {e.Key} did not exist" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			if (blob == null)
@@ -650,6 +681,10 @@ namespace Jupiter.Controllers
 			catch (ReferenceIsMissingBlobsException e)
 			{
 				return BadRequest(new ValidationProblemDetails { Title = $"Object {bucket} {key} did not exist", Detail = $"Following blobs are missing: {string.Join(",", e.MissingBlobs)}" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -721,6 +756,10 @@ namespace Jupiter.Controllers
 			catch (ReferenceIsMissingBlobsException)
 			{
 				return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing some blobs" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			return Ok();
@@ -902,6 +941,10 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			try
 			{
@@ -941,6 +984,10 @@ namespace Jupiter.Controllers
 				Response.StatusCode = (int)HttpStatusCode.Conflict;
 				await Response.Body.WriteAsync(payload);
 				return new EmptyResult();
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -996,15 +1043,26 @@ namespace Jupiter.Controllers
 					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
 				});
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			CbObject rootObject = packageReader.RootObject;
 			BlobId rootObjectHash = BlobId.FromIoHash(packageReader.RootHash);
 
-			(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, rootObjectHash, rootObject, cancellationToken: HttpContext.RequestAborted);
+			try
+			{
+				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, rootObjectHash, rootObject, cancellationToken: HttpContext.RequestAborted);
 
-			List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-			missingHashes.AddRange(missingBlobs);
-			return Ok(new PutObjectResponse(missingHashes.ToArray()));
+				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+				missingHashes.AddRange(missingBlobs);
+				return Ok(new PutObjectResponse(missingHashes.ToArray()));
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpPost("{ns}/{bucket}/{key}/finalize/{hash}.{format?}")]
@@ -1038,6 +1096,10 @@ namespace Jupiter.Controllers
 			catch (RefNotFoundException e)
 			{
 				return NotFound(e.Message);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -1096,6 +1158,10 @@ namespace Jupiter.Controllers
 			catch (ContentIdResolveException e)
 			{
 				return NotFound(new ValidationProblemDetails { Title = $"Content Id {e.ContentId} not found" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -1163,6 +1229,10 @@ namespace Jupiter.Controllers
 			catch (ClientSendSlowException e)
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -1415,6 +1485,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(new ProblemDetails { Title = $"Namespace {e.Namespace} did not exist" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			return NoContent();
 		}
@@ -1444,6 +1518,10 @@ namespace Jupiter.Controllers
 			catch (NamespaceNotFoundException e)
 			{
 				return NotFound(new ProblemDetails { Title = $"Namespace {e.Namespace} did not exist" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			return Ok(new BucketDeletedResponse(countOfDeletedRecords));
@@ -1481,6 +1559,10 @@ namespace Jupiter.Controllers
 			catch (RefNotFoundException)
 			{
 				return Ok(new RefDeletedResponse(0));
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 	}

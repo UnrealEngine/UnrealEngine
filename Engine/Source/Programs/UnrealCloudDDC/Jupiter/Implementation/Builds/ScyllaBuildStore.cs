@@ -9,6 +9,7 @@ using Cassandra;
 using Cassandra.Mapping;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -58,7 +59,18 @@ public class ScyllaBuildStore : IBuildStore
 	public async IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket, bool includeTTL = false)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.list_builds");
-		foreach (ScyllaBuildEntry buildEntry in await _mapper.FetchAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ?", ns.ToString(), bucket.ToString()))
+		
+		IEnumerable<ScyllaBuildEntry> entries;
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ?", ns.ToString(), bucket.ToString());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBuildEntry buildEntry in entries)
 		{
 			BuildMetadata? metadata = buildEntry.ToBuildMetadata();
 			// ignore invalid metadata
@@ -81,21 +93,42 @@ public class ScyllaBuildStore : IBuildStore
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.put_build");
 
-		await _mapper.InsertAsync<ScyllaBuildEntry>(new ScyllaBuildEntry(ns, bucket, buildId, buildObject), insertNulls: false, ttl: (int)ttl);
+		try
+		{
+			await _mapper.InsertAsync<ScyllaBuildEntry>(new ScyllaBuildEntry(ns, bucket, buildId, buildObject), insertNulls: false, ttl: (int)ttl);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl)
 	{
-		await _mapper.UpdateAsync<ScyllaBuildEntry>("USING TTL ? SET is_finalized = true WHERE namespace = ? and bucket_id = ? AND build_id = ?", (int)ttl, ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+		try
+		{
+			await _mapper.UpdateAsync<ScyllaBuildEntry>("USING TTL ? SET is_finalized = true WHERE namespace = ? and bucket_id = ? AND build_id = ?", (int)ttl, ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		ScyllaBuildEntry? buildEntry = await _mapper.SingleOrDefaultAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
-
-		if (buildEntry != null && buildEntry.BuildObject != null) 
+		try
 		{
-			return new BuildRecord {BuildObject = new CbObject(buildEntry.BuildObject), IsFinalized = buildEntry.IsFinalized};
+			ScyllaBuildEntry? buildEntry = await _mapper.SingleOrDefaultAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+
+			if (buildEntry != null && buildEntry.BuildObject != null) 
+			{
+				return new BuildRecord {BuildObject = new CbObject(buildEntry.BuildObject), IsFinalized = buildEntry.IsFinalized};
+			}
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 
 		return null;
@@ -105,13 +138,32 @@ public class ScyllaBuildStore : IBuildStore
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.put_build_part");
 
-		await _mapper.InsertAsync<ScyllaBuildPartEntry>(new ScyllaBuildPartEntry(ns, bucket, buildId, partId, partName), insertNulls: false, ttl: (int)ttl);
+		try
+		{
+			await _mapper.InsertAsync<ScyllaBuildPartEntry>(new ScyllaBuildPartEntry(ns, bucket, buildId, partId, partName), insertNulls: false, ttl: (int)ttl);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async IAsyncEnumerable<(string, CbObjectId)> GetBuildPartsAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_build_parts");
-		foreach (ScyllaBuildPartEntry buildPartEntry in await _mapper.FetchAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray()))
+		
+		IEnumerable<ScyllaBuildPartEntry> entries;
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(),
+				bucket.ToString(), buildId.ToByteArray());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBuildPartEntry buildPartEntry in entries)
 		{
 			yield return (buildPartEntry.PartName, new CbObjectId(buildPartEntry.PartId));
 		}
@@ -121,16 +173,23 @@ public class ScyllaBuildStore : IBuildStore
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_build_ttl");
 
-		BoundStatement? boundStatement = _getTtlStatement.Bind(ns.ToString(), bucket.ToString(), buildId.ToByteArray());
-		RowSet rowSet = await _session.ExecuteAsync(boundStatement);
-		foreach (Row row in rowSet)
+		try
 		{
-			// we only expect one row here so we just return once we have a value
-
-			if (row["ttl"] is int ttl)
+			BoundStatement? boundStatement = _getTtlStatement.Bind(ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+			RowSet rowSet = await _session.ExecuteAsync(boundStatement);
+			foreach (Row row in rowSet)
 			{
-				return (uint)ttl;
+				// we only expect one row here so we just return once we have a value
+
+				if (row["ttl"] is int ttl)
+				{
+					return (uint)ttl;
+				}
 			}
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 
 		return null;
@@ -142,7 +201,17 @@ public class ScyllaBuildStore : IBuildStore
 
 		string cqlOptions = _scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
 
-		foreach (ScyllaBuildEntry buildEntry in await _mapper.FetchAsync<ScyllaBuildEntry>(cqlOptions))
+		IEnumerable<ScyllaBuildEntry> entries;
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBuildEntry>(cqlOptions);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBuildEntry buildEntry in entries)
 		{
 			yield return (new NamespaceId(buildEntry.Namespace), new BucketId(buildEntry.BucketId), new CbObjectId(buildEntry.BuildId));
 		}
@@ -150,18 +219,36 @@ public class ScyllaBuildStore : IBuildStore
 
 	public async Task UpdateTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl)
 	{
-		ScyllaBuildEntry? buildEntry = await _mapper.SingleOrDefaultAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
-
-		if (buildEntry == null)
+		try
 		{
-			// failed to find the full build, very unlikely, should have failed earlier
-			return;
+			ScyllaBuildEntry? buildEntry = await _mapper.SingleOrDefaultAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+
+			if (buildEntry == null)
+			{
+				// failed to find the full build, very unlikely, should have failed earlier
+				return;
+			}
+
+			// scylla does not support updating the ttl, instead we reinsert the same value with a new ttl
+			await _mapper.InsertAsync<ScyllaBuildEntry>(buildEntry, false, (int)ttl);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
 
-		// scylla does not support updating the ttl, instead we reinsert the same value with a new ttl
-		await _mapper.InsertAsync<ScyllaBuildEntry>(buildEntry, false, (int)ttl);
+		IEnumerable<ScyllaBuildPartEntry> entries;
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(),
+				bucket.ToString(), buildId.ToByteArray());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 
-		foreach (ScyllaBuildPartEntry buildPartEntry in await _mapper.FetchAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray()))
+		foreach (ScyllaBuildPartEntry buildPartEntry in entries)
 		{
 			await _mapper.InsertAsync<ScyllaBuildPartEntry>(buildPartEntry, false, (int)ttl);
 		}
@@ -169,8 +256,15 @@ public class ScyllaBuildStore : IBuildStore
 
 	public async Task DeleteBuild(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
-		await _mapper.DeleteAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
-		await _mapper.DeleteAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+		try
+		{
+			await _mapper.DeleteAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+			await _mapper.DeleteAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 }
 
