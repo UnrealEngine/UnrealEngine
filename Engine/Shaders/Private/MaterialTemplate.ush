@@ -598,7 +598,7 @@ struct FMaterialPixelParameters
 	uint WaterWaveParamIndex;
 #endif
 
-#if SHADER_TYPE == ST_GrayscaleFont || SHADER_TYPE == ST_ColorFont || SHADER_TYPE == ST_SdfFont || SHADER_TYPE == ST_MsdfFont
+#if SHADER_TYPE == ST_GrayscaleFont || SHADER_TYPE == ST_ColorFont || SHADER_TYPE == ST_SdfFont || SHADER_TYPE == ST_MsdfFont || SHADER_TYPE == ST_Dynamic
 	float4 FontSignedDistanceData;
 #endif
 
@@ -1989,7 +1989,7 @@ MaterialFloat GetDistanceCullFade()
 
 MaterialFloat4 GetFontSignedDistanceData(FMaterialPixelParameters Parameters)
 {
-#if SHADER_TYPE == ST_GrayscaleFont || SHADER_TYPE == ST_ColorFont || SHADER_TYPE == ST_SdfFont || SHADER_TYPE == ST_MsdfFont
+#if SHADER_TYPE == ST_GrayscaleFont || SHADER_TYPE == ST_ColorFont || SHADER_TYPE == ST_SdfFont || SHADER_TYPE == ST_MsdfFont || SHADER_TYPE == ST_Dynamic
 	return Parameters.FontSignedDistanceData;
 #else
 	return float4(0.0f, 0.0f, 0.0f, 0.0f);

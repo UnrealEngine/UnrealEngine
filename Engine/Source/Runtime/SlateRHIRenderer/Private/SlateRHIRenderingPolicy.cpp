@@ -57,6 +57,14 @@ static FAutoConsoleVariableRef CVarGSlateMaterialPSOPrecache(
 	TEXT("Precache all possible required PSOs for loaded Slate Materials."),
 	ECVF_ReadOnly);
 
+static int32 GSlateDynamicShaders = 0;
+static FAutoConsoleVariableRef CVarGSlateDynamicShaders(
+	TEXT("r.Slate.DynamicShaders"),
+	GSlateDynamicShaders,
+	TEXT("Whether to use a dynamic branch path for all Slate materials instead of static specializations. ")
+	TEXT("This reduces the number of unique Slate PSOs, but may result in some GPU overhead. (Default: 0)"),
+	ECVF_Default);
+
 static const TCHAR* SlateGlobalPSOCollectorName = TEXT("SlateGlobalPSOCollector");
 static const TCHAR* SlateMaterialPSOCollectorName = TEXT("SlateMaterialPSOCollector");
 
@@ -431,34 +439,41 @@ TShaderRef<FSlateElementPS> GetTexturePixelShader(FGlobalShaderMap* ShaderMap, E
 
 bool ChooseMaterialShaderTypes(ESlateShader ShaderType, bool bUseInstancing, FMaterialShaderTypes& OutShaderTypes)
 {
-	switch (ShaderType)
+	if (GSlateDynamicShaders)
 	{
-	case ESlateShader::Default:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Default>>();
-		break;
-	case ESlateShader::Border:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Border>>();
-		break;
-	case ESlateShader::GrayscaleFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::GrayscaleFont>>();
-		break;
-	case ESlateShader::ColorFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::ColorFont>>();
-		break;
-	case ESlateShader::Custom:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Custom>>();
-		break;
-	case ESlateShader::RoundedBox:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::RoundedBox>>();
-		break;
-	case ESlateShader::SdfFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::SdfFont>>();
-		break;
-	case ESlateShader::MsdfFont:
-		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::MsdfFont>>();
-		break;
-	default:
-		return false;
+		OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Dynamic>>();
+	}
+	else
+	{
+		switch (ShaderType)
+		{
+		case ESlateShader::Default:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Default>>();
+			break;
+		case ESlateShader::Border:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Border>>();
+			break;
+		case ESlateShader::GrayscaleFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::GrayscaleFont>>();
+			break;
+		case ESlateShader::ColorFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::ColorFont>>();
+			break;
+		case ESlateShader::Custom:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::Custom>>();
+			break;
+		case ESlateShader::RoundedBox:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::RoundedBox>>();
+			break;
+		case ESlateShader::SdfFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::SdfFont>>();
+			break;
+		case ESlateShader::MsdfFont:
+			OutShaderTypes.AddShaderType<TSlateMaterialShaderPS<ESlateShader::MsdfFont>>();
+			break;
+		default:
+			return false;
+		}
 	}
 
 	if (bUseInstancing)
@@ -1123,7 +1138,7 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		PixelBindings = FSlateDrawShaderBindings::Create(GraphBuilder, PixelShader);
 		PixelShader->SetMaterialShaderParameters(*PixelBindings, Scene, ViewUniformBuffer, MaterialRenderProxy, EffectiveMaterial, ShaderParams);
 		PixelShader->SetDisplayGammaAndContrast(*PixelBindings, FinalGamma, FinalContrast);
-		PixelShader->SetDrawFlags(*PixelBindings, bDrawDisabled);
+		PixelShader->SetDrawFlags(*PixelBindings, ShaderType, bDrawDisabled);
 
 		auto* MaskResource = static_cast<TSlateTexture<FTextureRHIRef>*>(MaterialShaderResource->GetTextureMaskResource());
 
@@ -1708,14 +1723,26 @@ void AddSlateDrawElementsPass(
 	INC_DWORD_STAT_BY(STAT_SlateStencilClips, ClippingCreateContext.NumStencils);
 }
 
-static TArray<ESlateShader> SlateShaderTypesToPrecache =
+TConstArrayView<ESlateShader> GetSlateShaderTypesToPrecache()
 {
-	ESlateShader::Default,
-	ESlateShader::Border,
-	ESlateShader::GrayscaleFont,
-	ESlateShader::Custom,
-	ESlateShader::RoundedBox
-};
+	static const ESlateShader DynamicShaderTypes[] =
+	{ 
+		ESlateShader::Dynamic 
+	};
+
+	static const ESlateShader StaticShaderTypes[] =
+	{
+		ESlateShader::Default,
+		ESlateShader::Border,
+		ESlateShader::GrayscaleFont,
+		ESlateShader::Custom,
+		ESlateShader::RoundedBox
+	};
+
+	return GSlateDynamicShaders 
+		? TConstArrayView<ESlateShader>(DynamicShaderTypes)
+		: TConstArrayView<ESlateShader>(StaticShaderTypes);
+}
 
 static EPixelFormat GetDefaultBackBufferPixelFormat()
 {
@@ -1848,8 +1875,8 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 		return;
 	}
 
-	bool bRequired = false;	
-	for (ESlateShader ShaderType : SlateShaderTypesToPrecache)
+	const bool bRequired = false;
+	for (ESlateShader ShaderType : GetSlateShaderTypesToPrecache())
 	{
 		int32 UseInstancingCount = ShaderType == ESlateShader::Custom ? 2 : 1;
 		for (int32 UseInstancingIndex = 0; UseInstancingIndex < UseInstancingCount; ++UseInstancingIndex)
@@ -1870,8 +1897,8 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 			
 			TShaderRef<FSlateMaterialShaderVS> VertexShader;
 			TShaderRef<FSlateMaterialShaderPS> PixelShader;
-			Shaders.TryGetVertexShader(VertexShader); 
-			Shaders.TryGetPixelShader(PixelShader);						
+			Shaders.TryGetVertexShader(VertexShader);
+			Shaders.TryGetPixelShader(PixelShader);
 			if (!VertexShader.IsValid() || !PixelShader.IsValid())
 			{
 				continue;

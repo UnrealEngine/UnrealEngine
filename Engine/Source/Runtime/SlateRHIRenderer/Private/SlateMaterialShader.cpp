@@ -101,9 +101,9 @@ void FSlateMaterialShaderPS::SetDisplayGammaAndContrast(FMeshDrawSingleShaderBin
 	ShaderBindings.Add(GammaAndAlphaValues, InGammaValues);
 }
 
-void FSlateMaterialShaderPS::SetDrawFlags(FMeshDrawSingleShaderBindings& ShaderBindings, bool bDrawDisabledEffect)
+void FSlateMaterialShaderPS::SetDrawFlags(FMeshDrawSingleShaderBindings& ShaderBindings, ESlateShader InShaderType, bool bDrawDisabledEffect)
 {
-	FVector4f InDrawFlags((bDrawDisabledEffect ? 1.f : 0.f), 0.f, 0.f, 0.f);
+	FUintVector4 InDrawFlags((bDrawDisabledEffect ? 1u : 0u), uint32(InShaderType), 0, 0);
 
 	ShaderBindings.Add(DrawFlags, InDrawFlags);
 }
@@ -129,3 +129,4 @@ IMPLEMENT_SLATE_MATERIALSHADER_TYPE(ColorFont);
 IMPLEMENT_SLATE_MATERIALSHADER_TYPE(RoundedBox);
 IMPLEMENT_SLATE_MATERIALSHADER_TYPE(SdfFont);
 IMPLEMENT_SLATE_MATERIALSHADER_TYPE(MsdfFont);
+IMPLEMENT_SLATE_MATERIALSHADER_TYPE(Dynamic);
