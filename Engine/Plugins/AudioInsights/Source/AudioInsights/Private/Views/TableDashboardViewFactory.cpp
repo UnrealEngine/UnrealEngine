@@ -54,12 +54,32 @@ namespace UE::Audio::Insights
 		// Icon
 		+ SHorizontalBox::Slot()
 		.Padding(0.0f, 2.0f)
+		.HAlign(ColumnData.Alignment)
 		.AutoWidth()
 		[
-			IconName != NAME_None
+			ColumnData.GetIconName.IsSet()
 
 			? SNew(SImage)
-			.Image(FSlateStyle::Get().GetBrush(IconName))
+			.Image_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return FSlateStyle::Get().GetBrush(ColumnData.GetIconName(InRowData.Get()));
+			})
+			.ColorAndOpacity_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetIconColor.IsSet() ? ColumnData.GetIconColor(InRowData.Get()) : FLinearColor::White;
+			})
+			.ToolTipText_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetIconTooltip.IsSet() ? ColumnData.GetIconTooltip(InRowData.Get()) : FText::GetEmpty();
+			})
+			.Visibility_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetIconName(InRowData.Get()) == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+			})
 
 			: SNullWidget::NullWidget
 		]
@@ -338,11 +358,20 @@ namespace UE::Audio::Insights
 	{
 		for (TSharedPtr<FTraceProviderBase> Provider : Providers)
 		{
-			const FName ProviderName = Provider->GetName();
-			if (const uint64* CurrentUpdateId = UpdateIds.Find(ProviderName))
+			if (!Provider.IsValid())
 			{
-				const uint64 LastUpdateId = Provider->GetLastUpdateId();
-				if (*CurrentUpdateId != LastUpdateId)
+				continue;
+			}
+
+			if (Provider->ShouldForceUpdate())
+			{
+				Provider->ResetShouldForceUpdate();
+
+				UpdateFilterReason = EProcessReason::EntriesUpdated;
+			}
+			else if (const uint64* CurrentUpdateId = UpdateIds.Find(Provider->GetName()))
+			{
+				if (*CurrentUpdateId != Provider->GetLastUpdateId())
 				{
 					UpdateFilterReason = EProcessReason::EntriesUpdated;
 				}
@@ -436,17 +465,37 @@ namespace UE::Audio::Insights
 
 		return SNew(SHorizontalBox)
 
-		// Icon
-		+ SHorizontalBox::Slot()
-		.Padding(0.0f, 2.0f)
-		.AutoWidth()
-		[
-			IconName != NAME_None
+			// Icon
+			+ SHorizontalBox::Slot()
+			.Padding(0.0f, 2.0f)
+			.HAlign(ColumnData.Alignment)
+			.AutoWidth()
+			[
+				ColumnData.GetIconName.IsSet()
 
-			? SNew(SImage)
-			.Image(FSlateStyle::Get().GetBrush(IconName))
+				? SNew(SImage)
+				.Image_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return FSlateStyle::Get().GetBrush(ColumnData.GetIconName(InRowData.Get()));
+				})
+				.ColorAndOpacity_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return ColumnData.GetIconColor.IsSet() ? ColumnData.GetIconColor(InRowData.Get()) : FLinearColor::White;
+				})
+				.ToolTipText_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return ColumnData.GetIconTooltip.IsSet() ? ColumnData.GetIconTooltip(InRowData.Get()) : FText::GetEmpty();
+				})
+				.Visibility_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return ColumnData.GetIconName(InRowData.Get()) == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+				})
 
-			: SNullWidget::NullWidget
+				: SNullWidget::NullWidget
 		]
 
 		+ SHorizontalBox::Slot()

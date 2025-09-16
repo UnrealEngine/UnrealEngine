@@ -20,7 +20,7 @@ namespace UE::Audio::Insights
 		UI_COMMAND(Edit, "Edit", "Opens the selected sound for edit.", EUserInterfaceActionType::Button, FInputChord(EKeys::E, EModifierKey::Control));
 		UI_COMMAND(ResetInspectTimestamp, "Reset Inspect Timestamp", "Resumes gathering the latest audio data and auto-scrolling in the Event Log if previously paused.", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
 
-		UI_COMMAND(AutoStopCachingWhenLastInCache, "When last in cache", "Automatically stops caching new data when inspecting an event that is about to be deleted from the cache.", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::F1, EModifierKey::Control));
+		UI_COMMAND(AutoStopCachingWhenLastInCache, "When marked for deletion", "Automatically stops caching new data when inspecting an event that has been marked for deletion from the cache.", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::F1, EModifierKey::Control));
 		UI_COMMAND(AutoStopCachingOnInspect, "On inspect", "Automatically stops caching new data when inspecting an event.", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::F2, EModifierKey::Control));
 		UI_COMMAND(AutoStopCachingDisabled, "Never", "Disable automatically stopping the cache. Inspected events may be deleted from the cache during inspection.", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::F3, EModifierKey::Control));
 	}
