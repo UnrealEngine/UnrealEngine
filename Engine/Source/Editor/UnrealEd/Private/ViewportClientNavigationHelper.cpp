@@ -30,6 +30,7 @@ void FViewportClientNavigationHelper::ResetTransformDelta()
 {
 	LocationDelta = FVector::ZeroVector;
 	RotationDelta = FRotator::ZeroRotator;
+	OrbitDelta = FVector::ZeroVector;
 }
 
 void FViewportClientNavigationHelper::ConsumeImpulseData(FCameraControllerUserImpulseData& OutImpulseData)
