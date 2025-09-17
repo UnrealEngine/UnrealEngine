@@ -752,6 +752,10 @@ public:
 				ConcertClient->DisconnectSession();
 			}
 		}
+		else if (ConcertClient->IsAutoConnecting())
+		{
+			ConcertClient->StopAutoConnect();
+		}
 
 		return true; // The client is disconnected.
 	}
