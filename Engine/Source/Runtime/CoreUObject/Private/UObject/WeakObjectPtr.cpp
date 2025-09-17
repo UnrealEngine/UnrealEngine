@@ -283,9 +283,9 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 	return nullptr;
 }
 
-bool FWeakObjectPtr::CanBeResolved() const
+bool FWeakObjectPtr::CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior CanResolveObjectBehavior) const
 {
-	return UE::RemoteObject::Handle::CanResolveObject(ObjectRemoteId);
+	return UE::RemoteObject::Handle::CanResolveObject(ObjectRemoteId, CanResolveObjectBehavior);
 }
 
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE

@@ -22,6 +22,17 @@ namespace UE::RemoteObject::Private
 {
 	struct FRemoteIdLocalizationHelper;
 }
+namespace UE::RemoteObject::Handle
+{
+	enum class ECanResolveObjectBehavior
+	{
+		/** Do not consider any state when considering if an Object is resolvable */
+		Default,
+
+		/** If an Object is garbage, say it is not resolvable (optimize away nullptr resolves) */
+		CannotResolveGarbageObjects
+	};
+}
 
 constexpr inline int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
 constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;

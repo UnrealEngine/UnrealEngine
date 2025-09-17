@@ -178,12 +178,12 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API UClass* GetClass(FRemoteObjectId ObjectId, ERemoteObjectGetClassBehavior GetClassBehavior);
 
 	/**
-	* Resolves a remote object
-	* @param Object Object id to resolve
-	* @param RefType Reference type that wants to resolve an object
-	* @return True if a remote object can be resolved
+	 * Determine if an Object can be resolved (exists in memory, or could be migrated)
+	 * @param ObjectId The ObjectId to consider for resolution
+	 * @param CanResolveObjectBehavior which behavior semantics should we consider when determining if an object is resolvable?
+	 * @return True if a remote object can be resolved using the given behavior semantics
 	*/
-	COREUOBJECT_API bool CanResolveObject(FRemoteObjectId ObjectId);
+	COREUOBJECT_API bool CanResolveObject(FRemoteObjectId ObjectId, ECanResolveObjectBehavior CanResolveObjectBehavior);
 
 	/**
 	* Checks if an object associated with the specified unique id is remote

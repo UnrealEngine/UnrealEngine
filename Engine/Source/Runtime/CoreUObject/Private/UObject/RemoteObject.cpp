@@ -786,7 +786,7 @@ void TouchResidentObject(UObject* Object)
 	UE::RemoteObject::Transfer::TouchResidentObject(Object);
 }
 
-bool CanResolveObject(FRemoteObjectId ObjectId)
+bool CanResolveObject(FRemoteObjectId ObjectId, ECanResolveObjectBehavior CanResolveObjectBehavior)
 {
 	using namespace UE::RemoteObject::Private;
 
@@ -794,14 +794,27 @@ bool CanResolveObject(FRemoteObjectId ObjectId)
 	
 	if (UObject* Object = StaticFindObjectFastInternal(ObjectId))
 	{
+		// If we want to treat garbage objects as unresolvable, check the flag
+		if (CanResolveObjectBehavior == ECanResolveObjectBehavior::CannotResolveGarbageObjects)
+		{
+			return IsValid(Object);
+		}
+
 		// Object memory is local and even if it's already been migrated we can resolve it
 		return true;
 	}
 
 	if (FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(ObjectId))
 	{
-		// A stub exists so the object memory is not local but we can (attempt to) migrate it back if we're not garbage collecting
-		// Note: GIsGarbageCollecting checks are not thread safe
+		// A stub exists so the object memory is not local but we can (attempt to) migrate it back if:
+		// 1. It's not already Garbage (unless we're allowing a migration of Garbage objects)
+		if (CanResolveObjectBehavior == ECanResolveObjectBehavior::CannotResolveGarbageObjects && Stub->bWasGarbage)
+		{
+			return false;
+		}
+
+		// 2. We're not explicitly saying it's unsafe to migrate objects (FUnsafeToMigrateScope)
+		// 3. During Garbage Collection. Note: GIsGarbageCollecting checks are not thread safe
 		return IsSafeToMigrateObjects();
 	}
 

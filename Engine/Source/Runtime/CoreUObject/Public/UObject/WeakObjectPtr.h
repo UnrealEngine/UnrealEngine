@@ -392,7 +392,7 @@ private:
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	COREUOBJECT_API FUObjectItem* TryResolveRemoteObject() const;
-	COREUOBJECT_API bool CanBeResolved() const;
+	COREUOBJECT_API bool CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior CanResolveObjectBehavior) const;
 #endif
 
 	/**  
@@ -513,7 +513,14 @@ private:
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
 		if (!ObjectItem || !SerialNumbersMatch(ObjectItem))
 		{
-			return CanBeResolved();
+			if (bEvenIfGarbage)
+			{
+				return CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior::Default);
+			}
+			else
+			{
+				return CanBeResolved(UE::RemoteObject::Handle::ECanResolveObjectBehavior::CannotResolveGarbageObjects);
+			}
 		}
 		else if (bThreadsafeTest)
 		{
