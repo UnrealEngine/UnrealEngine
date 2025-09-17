@@ -114,6 +114,8 @@ public:
 
     bool IsNative() const { return Definition()->IsNative(); }
 
+    bool IsNativeRepresentation() const;
+
     UE_API bool IsAbstract() const;
 
     UE_API bool IsPersistent() const;
