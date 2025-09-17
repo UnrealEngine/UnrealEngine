@@ -137,19 +137,7 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	FModeToolkit::OnToolStarted(Manager, Tool);
 
 	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
-
-	if (UMetaHumanCharacterEditorMode* MetaHumanCharacterEditorMode = Cast<UMetaHumanCharacterEditorMode>(OwningEditorMode))
-	{
-		if (TObjectPtr<UMetaHumanCharacter> Character = MetaHumanCharacterEditorMode->GetCharacter())
-		{
-			if (ToolkitBuilder.IsValid())
-			{
-				const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
-				UE::MetaHuman::Analytics::RecordOnToolStartEvent(Character, ActiveToolName.ToString(), PaletteName.ToString());
-			}
-		}
-	}
-
+	
 	// Update last selected tool
 	HandleLastToolActivation(Tool);
 
@@ -157,6 +145,8 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	// Its important to have the tool identifiers used registering tools to match
 	// the command names so we can build the correct icon name here
 	FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Mouse);
+	UE::MetaHuman::Analytics::RecordOnToolStartEvent(Cast<UMetaHumanCharacterEditorMode>(OwningEditorMode), ToolkitBuilder.Get(), ActiveToolIdentifier);
+	
 	ActiveToolIdentifier.InsertAt(0, ".");
 	FName ActiveToolIconName = ISlateStyle::Join(FMetaHumanCharacterEditorToolCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
 	ActiveToolIcon = FMetaHumanCharacterEditorStyle::Get().GetOptionalBrush(ActiveToolIconName);

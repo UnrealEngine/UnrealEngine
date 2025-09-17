@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanCharacterAssetEditor.h"
+#include "MetaHumanCharacterEditorMode.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 
 #include "Editor.h"
@@ -13,13 +14,14 @@
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "GeneralProjectSettings.h"
+#include "ToolkitBuilder.h"
 
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Tools/UAssetEditor.h"
 
 namespace UE::MetaHuman::Analytics
 {
-	namespace
+	namespace Private
 	{
 		const FString EventNamePrefix = TEXT("Editor.MetaHumanCharacter.");
 
@@ -123,6 +125,7 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 }
 
 	// Event implementations ==============================================================================================================================
+	using namespace Private;
 
 	DEFINE_RECORD_EVENT(New, NewCharacter);
 	DEFINE_RECORD_EVENT(OpenEditor, OpenCharacterEditor);
@@ -176,6 +179,7 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 	}
 	END_RECORD_EVENT();
 
+	
 	void RecordOnToolStartEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FString& ToolNameString, const FString& ActivePaletteNameString)
 	{
 		NO_ANALYTICS_CIRCUIT_BREAK();
@@ -199,20 +203,38 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Body")));
 		}
 
-		FString EventNameStr;
-		static const TArray<FString, TInlineAllocator<5>> ToolNames =
+		static TArray<FString, TInlineAllocator<4>> ToolNameIds =
 		{
-			TEXT("Conform"),
-			TEXT("Move"),
-			TEXT("Model"),
 			TEXT("Blend"),
 			TEXT("Sculpt"),
-		};		
-		EventNameStr = TEXT("ToolActivate.") + ToolNameString;
-		FinishRecordEvent(EventNameStr, EventAttributes);
+			TEXT("Model"),
+			TEXT("Move")
+		};
+
+		FString ToolEventId = TEXT("Unknown");
+		for (int32 ToolNameIdIndex = 0; ToolNameIdIndex < ToolNameIds.Num(); ToolNameIdIndex++)
+		{
+			if (ToolNameString.Contains(ToolNameIds[ToolNameIdIndex]))
+			{
+				ToolEventId = ToolNameIds[ToolNameIdIndex];
+				break;
+			}
+		}
+		FinishRecordEvent(TEXT("ToolActivate.") + ToolEventId, EventAttributes);
 	}
 
-	namespace
+	void RecordOnToolStartEvent(UMetaHumanCharacterEditorMode* MetaHumanCharacterEditorMode, FToolkitBuilder* ToolkitBuilder, const FString& ToolName)
+	{
+		if (MetaHumanCharacterEditorMode && ToolkitBuilder)
+		{
+			if (TObjectPtr<UMetaHumanCharacter> Character = MetaHumanCharacterEditorMode->GetCharacter())
+			{
+				UE::MetaHuman::Analytics::RecordOnToolStartEvent(Character, ToolName, ToolkitBuilder->GetActivePaletteName().ToString());
+			}
+		}
+	}
+
+	namespace Private
 	{
 		enum class EConformSource
 		{
@@ -256,6 +278,7 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 			EVENT_END_BODY();
 		}
 	}
+
 	void RecordConformFaceFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
 		RecordConformEvent(InMetaHumanCharacter, EConformType::Face, EConformSource::DNA);

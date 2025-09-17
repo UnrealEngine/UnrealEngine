@@ -15,6 +15,9 @@ namespace UE::MetaHuman
 	enum class ERigType;
 }
 
+class FToolkitBuilder;
+class UMetaHumanCharacterEditorMode;
+
 namespace UE::MetaHuman::Analytics
 {
 	void RecordNewCharacterEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
@@ -32,8 +35,7 @@ namespace UE::MetaHuman::Analytics
 	void RecordWardrobeItemWornEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FName& ItemSlotName, const FName& ItemAssetName);
 	void RecordImportFaceDNAEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
 	void RecordImportBodyDNAEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
-
-	void RecordOnToolStartEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FString& ToolIdString, const FString& ActivePaletteNameString);
+	void RecordOnToolStartEvent(UMetaHumanCharacterEditorMode* MetaHumanCharacterEditorMode, FToolkitBuilder* ToolkitBuilder, const FString& ToolName);
 	void RecordConformFaceFromIdentityEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
 	void RecordConformFaceFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
 	void RecordConformFaceFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
