@@ -237,6 +237,9 @@ protected:
 
 	TMap<TObjectKey<UObject>, TSharedPtr<IAvaMaskMaterialCollectionHandle>> MaterialCollectionHandles;
 
+	/** Last scanned primitive components */
+	TSet<TObjectKey<UPrimitiveComponent>> ScannedPrimitiveComponents;
+
 private:
 #if WITH_EDITOR
 	/** Used for PECP */

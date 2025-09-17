@@ -40,29 +40,32 @@ class AVALANCHEMASK_API UAvaMask2DWriteModifier
 	friend class UAvaMask2DModifierShared;
 	
 public:
+	EGeometryMaskCompositeOperation GetWriteOperation() const
+	{
+		return WriteOperation;
+	}
+	void SetWriteOperation(const EGeometryMaskCompositeOperation InWriteOperation);
+
+protected:
 	//~ Begin UObject
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
 
-	EGeometryMaskCompositeOperation GetWriteOperation() const { return WriteOperation; }
-	void SetWriteOperation(const EGeometryMaskCompositeOperation InWriteOperation);
-
-protected:
 	//~ Begin UActorModifierCoreBase
 	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
 	virtual void Apply() override;
 	//~ End UActorModifierCoreBase
 
+	//~ Begin UAvaMask2DBaseModifier
+	virtual void SetupMaskComponent(UActorComponent* InComponent) override;
+	//~ End UAvaMask2DBaseModifier
+
 	void OnWriteOperationChanged();
-
-	void SetupMaskComponent(UActorComponent* InComponent);
 	void SetupMaskWriteComponent(IGeometryMaskWriteInterface* InMaskWriter);
-
 	bool ApplyWrite(AActor* InActor, FAvaMask2DActorData& InActorData);
 
-protected:
 	/** How to write to the chosen mask channel */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, Category = "Mask2D", meta = (ValidEnumValues = "Add, Subtract", AllowPrivateAccess = "true"))
 	EGeometryMaskCompositeOperation WriteOperation = EGeometryMaskCompositeOperation::Add;
