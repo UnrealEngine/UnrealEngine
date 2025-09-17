@@ -97,7 +97,7 @@ class FMalloc* MemoryTrace_Create(class FMalloc* InMalloc);
 void MemoryTrace_Initialize();
 
 /**
- * Returns the untracked allocator used to initalize memory tracing. Only internally used.
+ * Returns the untracked allocator used to initialize memory tracing. Only internally used.
  * @return A valid allocator if exists, nullptr otherwise.
  */
 class FMalloc* MemoryTrace_GetAllocator();
