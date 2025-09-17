@@ -4,6 +4,7 @@
 
 FViewportClientNavigationHelper::FViewportClientNavigationHelper()
 	: bIsMouseLooking(false)
+	, bCameraFollowsGizmo(false)
 {
 	ResetTransformDelta();
 	ResetImpulseData();

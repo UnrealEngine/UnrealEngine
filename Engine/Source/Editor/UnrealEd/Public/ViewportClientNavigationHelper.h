@@ -75,4 +75,9 @@ public:
 	 * This flag is true when the user is controlling a viewport camera using the mouse
 	 */
 	bool bIsMouseLooking;
+
+	/**
+	 * Can be used by Editor Viewport Client in case camera needs to move together with gizmo dragged selection (e.g. see FLevelEditorViewportClient::InputWidgetDelta)
+	 */
+	bool bCameraFollowsGizmo;
 };

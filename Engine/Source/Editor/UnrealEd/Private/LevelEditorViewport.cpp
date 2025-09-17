@@ -92,6 +92,7 @@
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "ActorGroupingUtils.h"
+#include "ContextObjectStore.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorWorldExtension.h"
 #include "VREditorMode.h"
@@ -113,6 +114,7 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "TextureResource.h"
+#include "ViewportClientNavigationHelper.h"
 #include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
@@ -3388,12 +3390,38 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				ModeTools->PivotLocation += Drag;
 				ModeTools->SnappedLocation += Drag;
 
-				if (IsShiftPressed() && !UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
+				const bool CameraFollowsGizmo = GetViewportNavigationHelper()->bCameraFollowsGizmo;
+				if ((IsShiftPressed() && !UEditorInteractiveGizmoManager::UsesNewTRSGizmos()) || CameraFollowsGizmo)
 				{
 					bApplyCameraSpeedScaleByDistance = false;
 					FVector CameraDelta( Drag );
 					MoveViewportCamera( CameraDelta, FRotator::ZeroRotator );
 					bApplyCameraSpeedScaleByDistance = true;
+
+					// New TRS Gizmos need un updated GizmoViewContext
+					if (CameraFollowsGizmo)
+					{
+						if (ModeTools)
+						{
+							if (const UModeManagerInteractiveToolsContext* const ModeManagerInteractiveContext =
+									ModeTools->GetInteractiveToolsContext())
+							{
+								if (const UContextObjectStore* const ContextObjectStore = ModeManagerInteractiveContext->ContextObjectStore)
+								{
+									if (UGizmoViewContext* const GizmoViewContext = ContextObjectStore->FindContext<UGizmoViewContext>())
+									{
+										FSceneViewFamilyContext ViewFamily(
+											FSceneViewFamily::ConstructionValues(Viewport, GetScene(), EngineShowFlags)
+												.SetRealtimeUpdate(IsRealtime())
+										);
+ 
+										FSceneView* View = CalcSceneView(&ViewFamily);
+										GizmoViewContext->ResetFromSceneView(*View);
+									}
+								}
+							}
+						}
+					}
 				}
 
 				ModeTools->UpdateInternalData();

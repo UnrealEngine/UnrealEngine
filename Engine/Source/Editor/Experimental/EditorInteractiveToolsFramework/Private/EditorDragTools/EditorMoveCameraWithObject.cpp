@@ -7,10 +7,13 @@
 #include "EditorGizmos/EditorTransformGizmo.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorInteractiveGizmoManager.h"
+#include "ILevelEditor.h"
 #include "InteractiveGizmo.h"
 #include "InteractiveGizmoManager.h"
 #include "InteractiveToolManager.h"
 #include "LevelEditorViewport.h"
+#include "SLevelViewport.h"
+#include "ViewportClientNavigationHelper.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
 FEditorMoveCameraWithObject::FEditorMoveCameraWithObject(UInteractiveToolManager* InToolManager)
@@ -59,9 +62,6 @@ void FEditorMoveCameraWithObject::Initialize()
 
 			OnEndPivotEditDelegate =
 				TransformProxy->OnEndTransformEdit.AddRaw(this, &FEditorMoveCameraWithObject::OnGizmoMovementEnd);
-
-			OnTransformChangedDelegate =
-				TransformProxy->OnTransformChanged.AddRaw(this, &FEditorMoveCameraWithObject::OnGizmoTransformChanged);
 		}
 	}
 }
@@ -75,7 +75,6 @@ void FEditorMoveCameraWithObject::Reset()
 		{
 			TransformProxy->OnBeginTransformEdit.Remove(OnBeginPivotEditDelegate);
 			TransformProxy->OnEndTransformEdit.Remove(OnEndPivotEditDelegate);
-			TransformProxy->OnTransformChanged.Remove(OnTransformChangedDelegate);
 		}
 
 		TransformGizmo = nullptr;
@@ -98,6 +97,22 @@ void FEditorMoveCameraWithObject::OnUsesNewTRSGizmosChanged(bool bInUseNewTRSGiz
 	{
 		Reset();
 	}
+}
+
+FLevelEditorViewportClient* FEditorMoveCameraWithObject::GetLevelEditorViewportClient()
+{
+	if (GCurrentLevelEditingViewportClient)
+	{
+		if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+		{
+			if (TSharedPtr<SLevelViewport> ViewportInterface = LevelEditor->GetActiveViewportInterface())
+			{
+				return &ViewportInterface->GetLevelViewportClient();
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 FEditorMoveCameraWithObject::~FEditorMoveCameraWithObject()
@@ -128,22 +143,38 @@ void FEditorMoveCameraWithObject::OnUpdateModifierState(int InModifierID, bool b
 	{
 		bModifierKeyIsPressed = bInIsOn;
 	}
+
+	if (FLevelEditorViewportClient* LevelEditorViewportClient = GetLevelEditorViewportClient())
+	{
+		if (FViewportClientNavigationHelper* NavigationHelper = LevelEditorViewportClient->GetViewportNavigationHelper())
+		{
+			NavigationHelper->bCameraFollowsGizmo = bGizmoIsDragged && bModifierKeyIsPressed;
+		}
+	}
 }
 
 void FEditorMoveCameraWithObject::OnGizmoMovementBegin(UTransformProxy* InTransformProxy)
 {
 	bGizmoIsDragged = true;
+
+	if (FLevelEditorViewportClient* LevelEditorViewportClient = GetLevelEditorViewportClient())
+	{
+		if (FViewportClientNavigationHelper* NavigationHelper = LevelEditorViewportClient->GetViewportNavigationHelper())
+		{
+			NavigationHelper->bCameraFollowsGizmo = bGizmoIsDragged && bModifierKeyIsPressed;
+		}
+	}
 }
 
 void FEditorMoveCameraWithObject::OnGizmoMovementEnd(UTransformProxy* InTransformProxy)
 {
 	bGizmoIsDragged = false;
-}
 
-void FEditorMoveCameraWithObject::OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform)
-{
-	if (bGizmoIsDragged && bModifierKeyIsPressed && GCurrentLevelEditingViewportClient)
+	if (FLevelEditorViewportClient* LevelEditorViewportClient = GetLevelEditorViewportClient())
 	{
-		GCurrentLevelEditingViewportClient->MoveViewportCamera(InTransform.GetLocation(), FRotator::ZeroRotator);
+		if (FViewportClientNavigationHelper* NavigationHelper = LevelEditorViewportClient->GetViewportNavigationHelper())
+		{
+			NavigationHelper->bCameraFollowsGizmo = false;
+		}
 	}
 }

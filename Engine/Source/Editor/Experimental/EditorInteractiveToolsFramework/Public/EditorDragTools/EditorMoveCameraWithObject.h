@@ -27,6 +27,8 @@ public:
 	UE_API virtual ~FEditorMoveCameraWithObject() override;
 
 protected:
+	static FLevelEditorViewportClient* GetLevelEditorViewportClient();
+
 	//~Begin IModifierToggleBehaviorTarget
 	UE_API virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
 	//~End IModifierToggleBehaviorTarget
@@ -41,7 +43,6 @@ protected:
 
 	UE_API void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
 	UE_API void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
-	UE_API void OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform);
 
 	UE_API void Initialize();
 	UE_API void Reset();
