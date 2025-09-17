@@ -95,6 +95,13 @@ struct VTask : VValueObject
 	COREUOBJECT_API void AddToTaskGroup(FAllocationContext Context);
 	COREUOBJECT_API bool RemoveFromTaskGroup(FAllocationContext Context);
 
+	/**
+	 * Terminates this task and all of its child sub-tasks. This immediately sets their phase to cancelled.
+	 * This is only safe if we are in the process of unwinding the stack, or the stack is already empty.
+	 * This is not done transactionally and cannot be rolled back.
+	 */
+	void Terminate(FAllocationContext Context);
+
 	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
 	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
 
@@ -254,6 +261,8 @@ private:
 	}
 
 	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
+
+	COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
 };
 
 // A counting semaphore with room for a single waiting task. Used for structured concurrency.
