@@ -12,6 +12,7 @@ class _Impl(unrealcmd.Cmd):
     style    = unrealcmd.Arg("auto", "Type of result to stage")
     uatargs  = unrealcmd.Arg([str], "Additional arguments to pass to UAT")
     debug    = unrealcmd.Opt(False, "Use a debug variant of UAT")
+    attach   = unrealcmd.Opt(False, "Attach a debugger to UAT")
 
     complete_target = ("game", "client", "server")
 
@@ -137,6 +138,7 @@ class _Impl(unrealcmd.Cmd):
         dot_uat_args = (
             "BuildCookRun",
             "--debug" if self.args.debug else None,
+            "--attach" if self.args.attach else None,
             "--", # NB. NOT a UAT arg!
             #"-project=" + ue_context.get_project().get_path() <-- implicit via _uat
             target_arg,
