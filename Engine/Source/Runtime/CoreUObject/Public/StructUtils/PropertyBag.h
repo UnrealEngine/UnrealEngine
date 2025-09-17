@@ -52,7 +52,6 @@ enum class EPropertyBagContainerType : uint8
 
 namespace FPropertyBagCustomVersion
 {
-	UE_DEPRECATED(5.7, "Use a stream custom version. Data made with a custom version for feature do not merge between streams.")
 	COREUOBJECT_API extern const FGuid GUID;
 }
 
@@ -884,7 +883,7 @@ struct FInstancedPropertyBag
 	UE_API TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> GetSetRef(const FName Name) const;
 
 	UE_API bool Identical(const FInstancedPropertyBag* Other, uint32 PortFlags) const;
-	UE_API bool Serialize(FArchive& Ar, UStruct* DefaultsStruct = nullptr, const void* Defaults = nullptr);
+	UE_API bool Serialize(FArchive& Ar);
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps);
 
