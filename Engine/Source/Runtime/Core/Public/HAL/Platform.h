@@ -1287,7 +1287,7 @@ namespace UE::Core::Private
 #define UTF16TEXT(x) UTF16TEXT_PASTE(x)
 #define WIDETEXT(str) WIDETEXT_PASTE(str)
 
-// Expands out to x, TEXT(x) or UTF8TEXT(x) depending on CharType
+// Expands out to x, TEXT(x), WIDETEXT(x) or UTF8TEXT(x) depending on CharType
 #define CHARTEXT(CharType, x) \
 	( \
 		[]() -> decltype(auto) \
@@ -1301,6 +1301,10 @@ namespace UE::Core::Private
 			else if constexpr (std::is_same_v<UnqualifiedCharType, TCHAR>) \
 			{ \
 				return TEXT(x); \
+			} \
+			else if constexpr (std::is_same_v<UnqualifiedCharType, WIDECHAR>) \
+			{ \
+				return WIDETEXT(x); \
 			} \
 			else if constexpr (std::is_same_v<UnqualifiedCharType, UTF8CHAR>) \
 			{ \
