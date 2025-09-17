@@ -99,10 +99,12 @@ INLINE_ATTR bool IsRayTracingDebugTraversalMode(UINT_TYPE DebugVisualizationMode
 INLINE_ATTR bool RayTracingDebugModeSupportsInline(UINT_TYPE DebugVisualizationMode)
 {
 	const bool bIsBarycentricsMode = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS;
+	const bool bIsWorldNormalMode = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL;
 	const bool bUsesDebugCHSAndNotHitCount = RequiresRayTracingDebugCHS(DebugVisualizationMode)
 		&& (DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT)
 		&& (DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE);
 	const bool bIsTraversalMode = IsRayTracingDebugTraversalMode(DebugVisualizationMode);
+	const bool bIsPickingMode = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER;
 
-	return bIsBarycentricsMode || bUsesDebugCHSAndNotHitCount || bIsTraversalMode;
+	return bIsBarycentricsMode || bIsWorldNormalMode || bIsPickingMode || bUsesDebugCHSAndNotHitCount || bIsTraversalMode;
 }
