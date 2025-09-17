@@ -161,7 +161,7 @@ private:
 
 	UE_API void CreateContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
-	/** Updates our distance to all of the curves we represent. */
+	/** Updates our distance to the curve neareast to the cursor. */
 	UE_API void UpdateCurveProximities(FVector2D MousePixel);
 
 	UE_API TOptional<FCurvePointHandle> HitPoint(FVector2D MousePixel) const;
@@ -230,7 +230,7 @@ private:
 
 	TOptional<FCachedToolTipData> CachedToolTipData;
 
-	/** Array of curve proximities in slate units that's updated on mouse move */
+	/** Array of curve proximities in slate units that's updated on mouse move. Does not necessarily hold all curves. */
 	TArray<TTuple<FCurveModelID, float>> CurveProximities;
 
 	/** Track if we have a context menu active. Used to supress hover updates as it causes flickers in the CanExecute bindings. */
