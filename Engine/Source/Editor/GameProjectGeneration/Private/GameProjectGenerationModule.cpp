@@ -182,7 +182,7 @@ void FGameProjectGenerationModule::LoadTemplateCategories()
 	TemplateRootFolders.Add(FPaths::EnterpriseDir() / TEXT("Templates"));
 
 	// allow plugins to define templates
-	TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetEnabledPlugins();
+	TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
 	for (const TSharedRef<IPlugin>& Plugin : Plugins)
 	{
 		FString PluginDirectory = Plugin->GetBaseDir();
@@ -221,8 +221,8 @@ void FGameProjectGenerationModule::LoadTemplateCategories()
 				TemplateCategory->Description = FLocalizedTemplateString::GetLocalizedText(Category.LocalizedDescriptions);
 				
 				const FName BrushName(*Category.Icon);
-				
-				FSlateDynamicImageBrush* Brush = new FSlateDynamicImageBrush(BrushName, FVector2D(300, 100));
+
+				TSharedPtr<FSlateDynamicImageBrush> Brush = MakeShared<FSlateDynamicImageBrush>(BrushName, FAppStyle::Get().GetVector("ProjectBrowser.MajorCategory.Size"));
 				Brush->OutlineSettings.CornerRadii = FVector4(4, 4, 4, 4);
 				Brush->OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 				Brush->DrawAs = ESlateBrushDrawType::RoundedBox;

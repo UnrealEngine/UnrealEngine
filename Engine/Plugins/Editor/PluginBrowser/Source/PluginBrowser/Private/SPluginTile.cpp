@@ -58,13 +58,10 @@ void SPluginTile::RecreateWidgets()
 
 	// Plugin thumbnail image
 	FString Icon128FilePath = Plugin->GetBaseDir() / TEXT("Resources/Icon128.png");
-	if(!FPlatformFileManager::Get().GetPlatformFile().FileExists(*Icon128FilePath))
-	{
-		Icon128FilePath = IPluginManager::Get().FindPlugin(TEXT("PluginBrowser"))->GetBaseDir() / TEXT("Resources/DefaultIcon128.png");
-	}
-
-	const FName BrushName( *Icon128FilePath );
+	
+	const FName BrushName(*Icon128FilePath);
 	const FIntPoint Size = FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(BrushName);
+
 	if ((Size.X > 0) && (Size.Y > 0))
 	{
 		PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(Size.X, Size.Y)));
@@ -373,7 +370,7 @@ void SPluginTile::RecreateWidgets()
 									.BorderImage(FPluginStyle::Get()->GetBrush("PluginTile.ThumbnailBorderImage"))
 									[
 										SNew(SImage)
-										.Image(PluginIconDynamicImageBrush.Get())
+										.Image(PluginIconDynamicImageBrush.IsValid() ? PluginIconDynamicImageBrush.Get() : FPluginStyle::Get()->GetBrush("PluginTile.ThumbnailImageFallBack"))
 									]
 								]
 								

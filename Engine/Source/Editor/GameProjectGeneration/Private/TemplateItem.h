@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Styling/SlateBrush.h"
 #include "TemplateProjectDefs.h"
+#include "Interfaces/IPluginManager.h"
 
 /** Struct describing a single template project */
 struct FTemplateItem
@@ -18,6 +19,8 @@ struct FTemplateItem
 
 	TSharedPtr<FSlateBrush> Thumbnail;
 	TSharedPtr<FSlateBrush> PreviewImage;
+	TWeakPtr<IPlugin> PluginWeak;
+
 
 	FString		ClassTypes;
 	FString		AssetTypes;
@@ -32,4 +35,5 @@ struct FTemplateItem
 	bool		bIsEnterprise = false;
 	bool		bIsBlankTemplate = false;
 	bool		bThumbnailAsIcon = false;
+	
 };

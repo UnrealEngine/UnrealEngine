@@ -15,7 +15,7 @@ struct FTemplateCategory
 	FText Description;
 
 	/** A thumbnail to help identify this category (on the tab) */
-	const FSlateBrush* Icon;
+	TSharedPtr<FSlateBrush> Icon;
 
 	/** A unique key for this category */
 	FName Key;

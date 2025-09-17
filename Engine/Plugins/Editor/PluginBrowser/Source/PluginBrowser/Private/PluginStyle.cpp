@@ -136,6 +136,9 @@ void FPluginStyle::Initialize()
 	const float ThumbnailImageSize = 69.0f;
 	StyleSet->Set( "PluginTile.ThumbnailImageSize", ThumbnailImageSize );
 
+	FString ThumbnailImageFallBack = IPluginManager::Get().FindPlugin(TEXT("PluginBrowser"))->GetBaseDir() / TEXT("Resources/DefaultIcon128.png");
+	StyleSet->Set( "PluginTile.ThumbnailImageFallBack", new FSlateImageBrush(ThumbnailImageFallBack, CoreStyleConstants::Icon128x128) );
+
 	StyleSet->Set( "PluginTile.BackgroundBrush", new FSlateNoResource );
 	StyleSet->Set( "PluginTile.BackgroundPadding", FMargin( PaddingAmount ) );
 
