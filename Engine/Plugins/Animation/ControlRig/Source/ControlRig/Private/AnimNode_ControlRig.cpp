@@ -343,8 +343,8 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 							// garbage collected in the future. 
 							(void)NewControlRig->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 														
-							ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
-							ControlRig->GetObjectBinding()->BindToObject(InAnimInstance->GetOwningComponent());
+							NewControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+							NewControlRig->GetObjectBinding()->BindToObject(InAnimInstance->GetOwningComponent());
 							NewControlRig->Initialize(true);
 							NewControlRig->RequestInit();
 						}
