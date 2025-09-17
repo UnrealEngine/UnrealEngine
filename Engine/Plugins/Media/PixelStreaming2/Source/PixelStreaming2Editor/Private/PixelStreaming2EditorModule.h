@@ -37,6 +37,9 @@ namespace UE::EditorPixelStreaming2
 		virtual FString GetSSLCertificatePath() override { return SSLCertificatePath; }
 		virtual void	SetSSLPrivateKeyPath(const FString& Path) override;
 		virtual FString GetSSLPrivateKeyPath() override { return SSLPrivateKeyPath; }
+		/** End IModuleInterface implementation */
+
+		virtual FString GetEditorStreamerID() const { return EditorStreamerID; }
 
 	private:
 		void InitEditorStreaming(IPixelStreaming2RTCModule& Module);
@@ -71,6 +74,8 @@ namespace UE::EditorPixelStreaming2
 		FString SSLCertificatePath;
 		//
 		FString SSLPrivateKeyPath;
+
+		FString EditorStreamerID;
 
 		// The streamer used by the PixelStreaming2Editor module
 		TSharedPtr<IPixelStreaming2Streamer> EditorStreamer;

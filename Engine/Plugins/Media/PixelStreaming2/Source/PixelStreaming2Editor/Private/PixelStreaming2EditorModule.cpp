@@ -148,7 +148,6 @@ namespace UE::EditorPixelStreaming2
 
 	void FPixelStreaming2EditorModule::InitEditorStreaming(IPixelStreaming2RTCModule& Module)
 	{
-		FString EditorStreamerID;
 		if (!FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingID="), EditorStreamerID))
 		{
 			EditorStreamerID = "Editor";

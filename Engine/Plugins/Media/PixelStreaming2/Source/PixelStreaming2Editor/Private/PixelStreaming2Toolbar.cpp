@@ -164,7 +164,8 @@ namespace UE::EditorPixelStreaming2
 				IPixelStreaming2EditorModule::Get().StartStreaming(EPixelStreaming2EditorStreamTypes::LevelEditorViewport);
 			}),
 			FCanExecuteAction::CreateLambda([] {
-				if (TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer("Editor"))
+				FPixelStreaming2EditorModule& EditorModule = static_cast<FPixelStreaming2EditorModule&>(IPixelStreaming2EditorModule::Get());
+				if (TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer(EditorModule.GetEditorStreamerID()))
 				{
 					return !Streamer->IsStreaming();
 				}
@@ -177,7 +178,8 @@ namespace UE::EditorPixelStreaming2
 				IPixelStreaming2EditorModule::Get().StartStreaming(EPixelStreaming2EditorStreamTypes::Editor);
 			}),
 			FCanExecuteAction::CreateLambda([] {
-				if (TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer("Editor"))
+				FPixelStreaming2EditorModule& EditorModule = static_cast<FPixelStreaming2EditorModule&>(IPixelStreaming2EditorModule::Get());
+				if (TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer(EditorModule.GetEditorStreamerID()))
 				{
 					return !Streamer->IsStreaming();
 				}
@@ -451,8 +453,9 @@ namespace UE::EditorPixelStreaming2
 					  .AutoWidth()
 						  [SNew(SEditableTextBox)
 								  .Text_Lambda([]() {
-									  TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer("Editor");
-									  return FText::FromString(Streamer->GetConnectionURL());
+									   FPixelStreaming2EditorModule& EditorModule = static_cast<FPixelStreaming2EditorModule&>(IPixelStreaming2EditorModule::Get());
+									   TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer(EditorModule.GetEditorStreamerID());
+									   return FText::FromString(Streamer->GetConnectionURL());
 								  })
 								  .OnTextChanged_Lambda([](const FText& InText) {
 									  IPixelStreaming2Module::Get().ForEachStreamer([InText](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
@@ -545,7 +548,8 @@ namespace UE::EditorPixelStreaming2
 				}
 				else
 				{
-					if (Streamer->GetId() == "Editor")
+					FPixelStreaming2EditorModule& EditorModule = static_cast<FPixelStreaming2EditorModule&>(IPixelStreaming2EditorModule::Get());
+					if (Streamer->GetId() == EditorModule.GetEditorStreamerID())
 					{
 						MenuBuilder.AddMenuEntry(FPixelStreaming2Commands::Get().StreamLevelEditor);
 						MenuBuilder.AddMenuEntry(FPixelStreaming2Commands::Get().StreamEditor);
