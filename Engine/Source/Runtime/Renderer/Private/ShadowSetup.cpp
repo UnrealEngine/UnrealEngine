@@ -4832,6 +4832,7 @@ struct FGatherShadowPrimitivesPacket
 	TArray<FAddSubjectPrimitiveOverflowedIndices> ViewDependentWholeSceneShadowOverflowedIndices;
 	TArray<FShadowSubjectPrimitives> PreShadowSubjectPrimitives;
 	TArray<FShadowSubjectPrimitives> ViewDependentWholeSceneShadowSubjectPrimitives;
+	bool bSupportMobileInsetShadows = false;
 
 	FGatherShadowPrimitivesPacket(
 		FScenePrimitiveOctree::FNodeIndex InNodeIndex,
@@ -4866,6 +4867,12 @@ struct FGatherShadowPrimitivesPacket
 		ViewDependentWholeSceneShadowSubjectPrimitives.Empty(NumVDWSShadows);
 		ViewDependentWholeSceneShadowSubjectPrimitives.AddDefaulted(NumVDWSShadows);
 
+		if (TaskData.FeatureLevel < ERHIFeatureLevel::SM5)
+		{
+			bSupportMobileInsetShadows = CVarMobileInsetShadows.GetValueOnRenderThread() 
+				&& (MobileUsesFullDepthPrepass(TaskData.ShaderPlatform) || (IsMobileDeferredShadingEnabled(TaskData.ShaderPlatform) && !MobileAllowFramebufferFetch(TaskData.ShaderPlatform)));
+		}
+		
 		if (NodeIndex != INDEX_NONE)
 		{
 			// Check all the primitives in this octree node.
@@ -5033,8 +5040,7 @@ struct FGatherShadowPrimitivesPacket
 				// if we are on mobile also check if inset shadows are supported
 				if (bCastsInsetShadow && TaskData.FeatureLevel < ERHIFeatureLevel::SM5)
 				{
-					const bool bMobileInsetShadows = CVarMobileInsetShadows.GetValueOnRenderThread();
-					bCastsInsetShadow &= bMobileInsetShadows;
+					bCastsInsetShadow &= bSupportMobileInsetShadows;
 				}
 
 				if (!bScreenSpaceSizeCulled
