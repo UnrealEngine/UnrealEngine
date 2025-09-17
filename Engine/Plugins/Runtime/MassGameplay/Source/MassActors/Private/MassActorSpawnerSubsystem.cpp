@@ -1,19 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassActorSpawnerSubsystem.h"
-#include "MassAgentComponent.h"
-#include "MassSimulationSettings.h"
-#include "Engine/World.h"
-#include "MassActorTypes.h"
-#include "VisualLogger/VisualLogger.h"
-#include "MassActorPoolableInterface.h"
-#include "MassSimulationSubsystem.h"
-#include "Logging/LogScopedVerbosityOverride.h"
-#include "ProfilingDebugging/CsvProfiler.h"
+
 #include "Engine/Level.h"
+#include "Engine/World.h"
+#include "MassActorPoolableInterface.h"
+#include "MassActorTypes.h"
+#include "MassAgentComponent.h"
+#include "MassEntitySubsystem.h"
+#include "MassSimulationSettings.h"
+#include "MassSimulationSubsystem.h"
+#include "MassSpawner.h"
+#include "MassSpawnerInternalTypes.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassActorSpawnerSubsystem)
-
 
 CSV_DEFINE_CATEGORY(MassActors, true);
 
@@ -220,13 +222,11 @@ FMassActorSpawnRequestHandle UMassActorSpawnerSubsystem::GetNextRequestToSpawn(i
 	return BestSpawnRequestHandle;
 }
 
-ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor)
+ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(const FSpawnArgs& Args)
 {
-	const FMassActorSpawnRequest& SpawnRequest = SpawnRequestView.Get<const FMassActorSpawnRequest>();
-
 	if (IsActorPoolingEnabled())
 	{
-		auto* Pool = PooledActors.Find(SpawnRequest.Template);
+		auto* Pool = PooledActors.Find(Args.Request.Template);
 
 		if (Pool && Pool->Num() > 0)
 		{
@@ -240,7 +240,7 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(FConstSt
 			if (IsValid(PooledActor))
 			{
 				PooledActor->SetActorHiddenInGame(false);
-				PooledActor->SetActorTransform(SpawnRequest.Transform, false, nullptr, ETeleportType::ResetPhysics);
+				PooledActor->SetActorTransform(Args.Request.Transform, false, nullptr, ETeleportType::ResetPhysics);
 
 				IMassActorPoolableInterface::Execute_PrepareForGame(PooledActor);
 
@@ -251,18 +251,18 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(FConstSt
 					AgentComp->RegisterWithAgentSubsystem();
 				}
 
-				OutSpawnedActor = PooledActor;
+				Args.Request.SpawnedActor = PooledActor;
 				return ESpawnRequestStatus::Succeeded;
 			}
 		}
 	}
 
 	FActorSpawnParameters ActorSpawnParameters;
-	ESpawnRequestStatus SpawnStatus = SpawnActor(SpawnRequestView, OutSpawnedActor, ActorSpawnParameters);
+	ESpawnRequestStatus SpawnStatus = SpawnActor(Args, ActorSpawnParameters);
 
 	if (SpawnStatus == ESpawnRequestStatus::Succeeded)
 	{
-		if (IsValidChecked(OutSpawnedActor))
+		if (IsValidChecked(Args.Request.SpawnedActor))
 		{
 			++NumActorSpawned;
 		}
@@ -270,12 +270,12 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(FConstSt
 	else
 	{
 		UE_VLOG_CAPSULE(this, LogMassActor, Error,
-					SpawnRequest.Transform.GetLocation(),
-					SpawnRequest.Template.GetDefaultObject()->GetSimpleCollisionHalfHeight(),
-					SpawnRequest.Template.GetDefaultObject()->GetSimpleCollisionRadius(),
-					SpawnRequest.Transform.GetRotation(),
+					Args.Request.Transform.GetLocation(),
+					Args.Request.Template.GetDefaultObject()->GetSimpleCollisionHalfHeight(),
+					Args.Request.Template.GetDefaultObject()->GetSimpleCollisionRadius(),
+					Args.Request.Transform.GetRotation(),
 					FColor::Red,
-					TEXT("Unable to spawn actor for Mass entity [%s]"), *SpawnRequest.MassAgent.DebugGetDescription());
+					TEXT("Unable to spawn actor for Mass entity [%s]"), *Args.Request.MassAgent.DebugGetDescription());
 	}
 
 	return SpawnStatus;
@@ -301,34 +301,43 @@ TObjectPtr<AActor> UMassActorSpawnerSubsystem::FindActorByName(const FName Actor
 	return FoundActor;
 }
 
- ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const
+ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnActor(const FSpawnArgs& Args, FActorSpawnParameters& InOutSpawnParameters) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMassActorSpawnerSubsystem::SpawnActor);
 
-	UWorld* World = GetWorld();
-	check(World);
-
-	const FMassActorSpawnRequest& SpawnRequest = SpawnRequestView.Get<const FMassActorSpawnRequest>();
-
-	if (SpawnRequest.Guid.IsValid())
+	if (Args.Request.Guid.IsValid())
 	{
 		// offsetting `D` by 1 since `0` has special meaning for FNames
-		InOutSpawnParameters.Name = FName(FString::Printf(TEXT("%s_%ud_%ud_%ud"), *SpawnRequest.Template->GetName(), SpawnRequest.Guid.A, SpawnRequest.Guid.B, SpawnRequest.Guid.C), SpawnRequest.Guid.D + 1);
+		InOutSpawnParameters.Name = FName(FString::Printf(TEXT("%s_%ud_%ud_%ud"), *Args.Request.Template->GetName(), Args.Request.Guid.A, Args.Request.Guid.B, Args.Request.Guid.C), Args.Request.Guid.D + 1);
 		//InOutSpawnParameters.OverrideLevel = InOutSpawnParameters.OverrideLevel ? OverrideLevel : World->GetCurrentLevel();
 
-		OutSpawnedActor = FindActorByName(InOutSpawnParameters.Name, InOutSpawnParameters.OverrideLevel ? InOutSpawnParameters.OverrideLevel : World->GetCurrentLevel());
-		if (OutSpawnedActor)
+		Args.Request.SpawnedActor = FindActorByName(InOutSpawnParameters.Name, InOutSpawnParameters.OverrideLevel ? InOutSpawnParameters.OverrideLevel : Args.World->GetCurrentLevel());
+		if (Args.Request.SpawnedActor)
 		{
-			OutSpawnedActor->SetActorEnableCollision(true);
-			OutSpawnedActor->SetActorHiddenInGame(false);
+			Args.Request.SpawnedActor->SetActorEnableCollision(true);
+			Args.Request.SpawnedActor->SetActorHiddenInGame(false);
 			return ESpawnRequestStatus::Succeeded;
 		}
 	}
-	
-	InOutSpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	OutSpawnedActor = World->SpawnActor<AActor>(SpawnRequest.Template, SpawnRequest.Transform, InOutSpawnParameters);
 
-	return IsValid(OutSpawnedActor) ? ESpawnRequestStatus::Succeeded : ESpawnRequestStatus::Failed;
+	InOutSpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Args.Request.SpawnedActor = Args.World->SpawnActor<AActor>(Args.Request.Template, Args.Request.Transform, InOutSpawnParameters);
+	if (IsValid(Args.Request.SpawnedActor))
+	{
+#if WITH_EDITOR
+		const FMassCreatedBySpawner* CreatedBy = Args.EntityManager.GetFragmentDataPtr<FMassCreatedBySpawner>(Args.Request.MassAgent);
+		if (CreatedBy && CreatedBy->Spawner)
+		{
+			const FString& FolderName = CreatedBy->Spawner->GetActorLabel();
+			Args.Request.SpawnedActor->SetFolderPath(FName(FolderName));
+		}
+#endif
+		return ESpawnRequestStatus::Succeeded;
+	}
+	else
+	{
+		return ESpawnRequestStatus::Failed;
+	}
 }
 
 void UMassActorSpawnerSubsystem::ProcessPendingSpawningRequest(const double MaxTimeSlicePerTick)
@@ -342,6 +351,9 @@ void UMassActorSpawnerSubsystem::ProcessPendingSpawningRequest(const double MaxT
 	const int32 IterationsLimit = SpawnRequestHandleManager.CalcNumUsedHandles();
 	int32 IterationsCount = 0;
 
+	TNotNull<UWorld*> World = GetWorld();
+	FMassEntityManager& EntityManager = World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager();
+
 	while (FPlatformTime::Seconds() < TimeSliceEnd && IterationsCount++ < IterationsLimit)
 	{
 		const FMassActorSpawnRequestHandle SpawnRequestHandle = GetNextRequestToSpawn(StartingHandleIndex);
@@ -354,15 +366,23 @@ void UMassActorSpawnerSubsystem::ProcessPendingSpawningRequest(const double MaxT
 		}
 
 		FStructView SpawnRequestView = SpawnRequests[SpawnRequestHandle.GetIndex()];
-		FMassActorSpawnRequest& SpawnRequest = SpawnRequestView.Get<FMassActorSpawnRequest>();
 
-		if (!ensureMsgf(SpawnRequest.SpawnStatus == ESpawnRequestStatus::Pending ||
-						SpawnRequest.SpawnStatus == ESpawnRequestStatus::RetryPending, TEXT("GetNextRequestToSpawn returned a request that was already processed, need to return only request with pending status.")))
+		FSpawnArgs Args =
+		{
+			.World         = World,
+			.EntityManager = EntityManager,
+			.RequestHandle = SpawnRequestHandle,
+			.RequestView   = SpawnRequestView,
+			.Request       = SpawnRequestView.Get<FMassActorSpawnRequest>(),
+		};
+
+		if (!ensureMsgf(Args.Request.SpawnStatus == ESpawnRequestStatus::Pending ||
+						Args.Request.SpawnStatus == ESpawnRequestStatus::RetryPending, TEXT("GetNextRequestToSpawn returned a request that was already processed, need to return only request with pending status.")))
 		{
 			return;
 		}
 
-		ESpawnRequestStatus Result = ProcessSpawnRequest(SpawnRequestHandle, SpawnRequestView, SpawnRequest);
+		ESpawnRequestStatus Result = ProcessSpawnRequestImpl(Args);
 		ensureMsgf(Result != ESpawnRequestStatus::None, TEXT("Getting ESpawnRequestStatus::None as a result in this context is unexpected. Needs to be investigated."));
 	}
 }
@@ -383,54 +403,68 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequest(const FMassA
 
 ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle, FStructView SpawnRequestView, FMassActorSpawnRequest& SpawnRequest)
 {
-	if (!ensureMsgf(SpawnRequest.IsFinished() == false, TEXT("Finished spawn requests are not expected to be processed again. Bailing out.")))
+	UWorld* World = GetWorld();
+	FSpawnArgs Args =
+	{
+		.World         = World,
+		.EntityManager = World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager(),
+		.RequestHandle = SpawnRequestHandle,
+		.RequestView   = SpawnRequestView,
+		.Request       = SpawnRequest,
+	};
+	return ProcessSpawnRequestImpl(Args);
+}
+
+ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequestImpl(const FSpawnArgs& Args)
+{
+	if (!ensureMsgf(Args.Request.IsFinished() == false, TEXT("Finished spawn requests are not expected to be processed again. Bailing out.")))
 	{
 		// returning None rather than the actual SpawnRequest.SpawnStatus to indicate the issue has occurred. 
 		return ESpawnRequestStatus::None;
 	}
 
 	// Do the spawning
-	SpawnRequest.SpawnStatus = ESpawnRequestStatus::Processing;
+	Args.Request.SpawnStatus = ESpawnRequestStatus::Processing;
 
 	// Call the pre spawn delegate on the spawn request
-	if (SpawnRequest.ActorPreSpawnDelegate.IsBound())
+	if (Args.Request.ActorPreSpawnDelegate.IsBound())
 	{
-		SpawnRequest.ActorPreSpawnDelegate.Execute(SpawnRequestHandle, SpawnRequestView);
+		Args.Request.ActorPreSpawnDelegate.Execute(Args.RequestHandle, Args.RequestView);
 	}
 
-	SpawnRequest.SpawnStatus = SpawnOrRetrieveFromPool(SpawnRequestView, SpawnRequest.SpawnedActor);
+	Args.Request.SpawnStatus = SpawnOrRetrieveFromPool(Args);
 
-	if (SpawnRequest.IsFinished())
+	if (Args.Request.IsFinished())
 	{
-		if (SpawnRequest.SpawnStatus == ESpawnRequestStatus::Succeeded && IsValid(SpawnRequest.SpawnedActor))
+		if (Args.Request.SpawnStatus == ESpawnRequestStatus::Succeeded && IsValid(Args.Request.SpawnedActor))
 		{
-			if (UMassAgentComponent* AgentComp = SpawnRequest.SpawnedActor->FindComponentByClass<UMassAgentComponent>())
+			if (UMassAgentComponent* AgentComp = Args.Request.SpawnedActor->FindComponentByClass<UMassAgentComponent>())
 			{
-				AgentComp->SetPuppetHandle(SpawnRequest.MassAgent);
+				AgentComp->SetPuppetHandle(Args.Request.MassAgent);
 			}
 		}
 
 		EMassActorSpawnRequestAction PostAction = EMassActorSpawnRequestAction::Remove;
 
 		// Call the post spawn delegate on the spawn request
-		if (SpawnRequest.ActorPostSpawnDelegate.IsBound())
+		if (Args.Request.ActorPostSpawnDelegate.IsBound())
 		{
-			PostAction = SpawnRequest.ActorPostSpawnDelegate.Execute(SpawnRequestHandle, SpawnRequestView);
+			PostAction = Args.Request.ActorPostSpawnDelegate.Execute(Args.RequestHandle, Args.RequestView);
 		}
 
 		if (PostAction == EMassActorSpawnRequestAction::Remove)
 		{
 			// If notified, remove the spawning request
-			ensureMsgf(SpawnRequestHandleManager.RemoveHandle(SpawnRequestHandle), TEXT("When providing a delegate, the spawn request gets automatically removed, no need to remove it on your side"));
+			ensureMsgf(SpawnRequestHandleManager.RemoveHandle(Args.RequestHandle), TEXT("When providing a delegate, the spawn request gets automatically removed, no need to remove it on your side"));
 		}
 	}
 	else
 	{
 		// lower priority
-		SpawnRequest.SpawnStatus = ESpawnRequestStatus::RetryPending;
+		Args.Request.SpawnStatus = ESpawnRequestStatus::RetryPending;
 	}
 
-	return SpawnRequest.SpawnStatus;
+	return Args.Request.SpawnStatus;
 }
 
 void UMassActorSpawnerSubsystem::ProcessPendingDestruction(const double MaxTimeSlicePerTick)

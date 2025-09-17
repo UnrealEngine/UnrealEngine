@@ -1,24 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSpawner.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
-#include "UObject/ConstructorHelpers.h"
-#include "Components/SceneComponent.h"
+
 #include "Components/BillboardComponent.h"
-#include "MassSpawnerTypes.h"
-#include "MassSpawnerSubsystem.h"
-#include "MassSimulationSubsystem.h"
-#include "VisualLogger/VisualLogger.h"
+#include "Components/SceneComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/Engine.h"
+#include "Engine/StreamableManager.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityManager.h"
-#include "EngineUtils.h"
-#include "Engine/StreamableManager.h"
-#include "Engine/AssetManager.h"
-#include "MassSpawnLocationProcessor.h"
-#include "MassExecutor.h"
+#include "MassEntitySubsystem.h"
 #include "MassEntityUtils.h"
+#include "MassExecutor.h"
 #include "MassProcessingContext.h"
+#include "MassSimulationSubsystem.h"
+#include "MassSpawnerInternalTypes.h"
+#include "MassSpawnerSubsystem.h"
+#include "MassSpawnerTypes.h"
+#include "UObject/ConstructorHelpers.h"
+#include "VisualLogger/VisualLogger.h"
 #if WITH_EDITOR
 #include "Engine/Texture2D.h"
 #endif
@@ -451,8 +453,21 @@ void AMassSpawner::SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGe
 		return;
 	}
 
+#if WITH_EDITOR
+	for (FMassSpawnedEntityType& EntityType : EntityTypes)
+	{
+		if (UMassEntityConfigAsset* EntityConfig = EntityType.GetEntityConfig())
+		{
+			EntityConfig->AddTrait(UMassCreatedBySpawnerTrait::StaticClass());
+		}
+	}
+#endif
+
 	UWorld* World = GetWorld();
 	check(World);
+
+	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystemChecked<UMassEntitySubsystem>();
+	FMassEntityManager&   EntityManager   = EntitySubsystem->GetMutableEntityManager();
 
 	int32 TotalNum = 0;
 	const int32 StartIndex = AllSpawnedEntities.Num();
@@ -478,6 +493,14 @@ void AMassSpawner::SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGe
 				SpawnedEntities.TemplateID = EntityTemplate.GetTemplateID();
 				SpawnerSystem->SpawnEntities(EntityTemplate.GetTemplateID(), Result.NumEntities, Result.SpawnData, Result.SpawnDataProcessor, SpawnedEntities.Entities);
 				TotalNum += SpawnedEntities.Entities.Num();
+
+#if WITH_EDITOR
+				for (FMassEntityHandle Entity : SpawnedEntities.Entities)
+				{
+					FMassCreatedBySpawner& CreatedBy = EntityManager.GetFragmentDataChecked<FMassCreatedBySpawner>(Entity);
+					CreatedBy.Spawner = this;
+				}
+#endif
 			}
 		}
 	}
@@ -505,7 +528,6 @@ void AMassSpawner::SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGe
 
 		if (Processors.Num() > 0)
 		{
-			FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(*World);
 			FMassProcessingContext ProcessingContext(EntityManager, /*TimeDelta=*/0.0f);
 
 			// gather freshly spawned entities

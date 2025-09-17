@@ -42,7 +42,7 @@ protected:
 	//~ Begin USubsystem Overrides
 	
 	//~ Begin UMassActorSpawnerSubsystem Overrides
-	UE_API virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const override;
+	UE_API virtual ESpawnRequestStatus SpawnActor(const FSpawnArgs& Args, FActorSpawnParameters& InOutSpawnParameters) const override;
     //~ End UMassActorSpawnerSubsystem Overrides
 
 	TSharedPtr<FMassEntityManager> EntityManager;
