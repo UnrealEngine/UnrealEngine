@@ -39,23 +39,12 @@ struct FPhysicsStanceModifier : public FStanceModifier
 	UE_API virtual void OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
 
 protected:
+	void ApplyModifierMove(UMoverComponent* MoverComp, const FMoverSyncState& InSyncState, float OriginalHalfHeight, float NewHalfHeight, float NewRadius);
+	
+	void UpdateCapsule(Chaos::FPBDRigidParticleHandle* ParticleHandle, float NewHalfHeight, float NewRadius, float TargetHeight, float GroundClearance);
 
-	template <class T>
-	void UpdateTargetHeight(UMoverComponent* MoverComp, float OriginalHalfHeight, float CrouchedHalfHeight, bool bCrouching)
-	{
-		if (T* MovementMode = MoverComp->FindMode_Mutable<T>())
-		{
-			if (MovementMode->template Implements<UPhysicsCharacterMovementModeInterface>())
-			{
-				const float OriginalTargetHeight = GetDefault<T>(MovementMode->GetClass())->GetTargetHeight();
-				const float Offset = OriginalTargetHeight - OriginalHalfHeight;
-				
-				MovementMode->SetTargetHeightOverride(Offset + (bCrouching ? CrouchedHalfHeight : OriginalHalfHeight));
-			}
-		}
-	}
-
-	void ApplyModifierMove(UMoverComponent* MoverComp, const FMoverSyncState& InSyncState);
+private:
+	static const Chaos::FCapsule GenerateNewCapsule(float NewHalfHeight, float NewRadius, float NewGroundClearance, float TargetHeight);
 };
 
 #undef UE_API
