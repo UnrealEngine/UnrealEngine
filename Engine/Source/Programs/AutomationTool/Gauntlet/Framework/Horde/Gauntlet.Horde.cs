@@ -36,6 +36,18 @@ namespace Gauntlet
 				return Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
 			}
 		}
+
+		/// <summary>
+		/// Whether to generate test data v1 model when writing test results for Horde
+		/// </summary>
+		static public bool UseTestDataV1
+		{
+			get
+			{
+				return Globals.Params.ParseParam("UseTestDataV1");
+			}
+		}
+
 		public class JobStepReport
 		{
 			public string scope { get; } = "Step";
@@ -116,7 +128,7 @@ namespace Gauntlet
 				}
 
 				// detect if any testdata was generated
-				if (Globals.Params.ParseParam("UseTestDataV2"))
+				if (!UseTestDataV1)
 				{
 					DirectoryInfo TestDataOutputFolder = new DirectoryInfo(Path.Combine(CommandUtils.CmdEnv.EngineSavedFolder, "TestData"));
 					if (TestDataOutputFolder.Exists && TestDataOutputFolder.GetFiles("*.json", SearchOption.TopDirectoryOnly).Any())

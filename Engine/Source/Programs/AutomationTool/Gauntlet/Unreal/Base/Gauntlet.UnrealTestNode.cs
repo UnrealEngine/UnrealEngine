@@ -1416,7 +1416,13 @@ namespace Gauntlet
 			string ArtifactPathForReport = ArtifactPath;
 			Horde.OnStepSummary += () => Horde.GenerateArtifactLink(ArtifactPathForReport);
 			BaseHordeReport HordeTestReport = null;
-			if (Globals.Params.ParseParam("UseTestDataV2"))
+			if (Horde.UseTestDataV1)
+			{
+				// Legacy
+				SimpleTestReport SimpleReport = CreateSimpleReportForHorde_legacy(Result);
+				HordeTestReport = SimpleReport;
+			}
+			else
 			{
 				AutomatedTestSessionData TestReport = new AutomatedTestSessionData(HordeReportTestKey, HordeReportTestName);
 				DateTime SessionTime = SessionStartTime.ToUniversalTime();
@@ -1462,19 +1468,6 @@ namespace Gauntlet
 				HordeTestReport = TestReport;
 				// Metadata
 				SetReportMetadata(HordeTestReport, new UnrealTestRole[] { GetCachedConfiguration().GetMainRequiredRole() });
-			}
-			if (HordeTestReport == null || Globals.Params.ParseParam("AddTestDataV1"))
-			{
-				SimpleTestReport SimpleReport = CreateSimpleReportForHorde_legacy(Result);
-				// Set or Attach
-				if (HordeTestReport == null)
-				{
-					HordeTestReport = SimpleReport;
-				}
-				else
-				{
-					HordeTestReport.AttachDependencyReport(SimpleReport.GetTestData(), GetHordeTestDataKey_legacy());
-				}
 			}
 			string HordeArtifactPath = string.IsNullOrEmpty(GetCachedConfiguration().HordeArtifactPath) ? DefaultArtifactsDir : GetCachedConfiguration().HordeArtifactPath;
 			string ArtifactPathLabel = new DirectoryInfo(ArtifactPath).Name;
@@ -1622,7 +1615,7 @@ namespace Gauntlet
 
 			BaseHordeReport HordeTestPassResults = null;
 			// Handle initialization phase
-			if (Globals.Params.ParseParam("UseTestDataV2"))
+			if (!Horde.UseTestDataV1)
 			{
 				AutomatedTestSessionData SessionReport = new AutomatedTestSessionData(HordeReportTestKey, HordeReportTestName);
 				string ArtifactPathLabel = new DirectoryInfo(ArtifactPath).Name;
@@ -1689,27 +1682,20 @@ namespace Gauntlet
 					}
 					SessionReport.PopulateFromUnrealAutomatedTests(JsonTestPassResults, UnrealAutomatedTestReportPath);
 				}
-				if (HordeTestPassResults == null || Globals.Params.ParseParam("AddTestDataV1"))
+				else if (HordeTestPassResults == null)
 				{
+					// Legacy report
 					string HordeArtifactPath = GetCachedConfiguration().HordeArtifactPath;
 					AutomatedTestSessionData_legacy LegacyTestPassResults = AutomatedTestSessionData_legacy.FromUnrealAutomatedTests(
 						JsonTestPassResults, Type, Suite, UnrealAutomatedTestReportPath, HordeArtifactPath
 					);
 					// Pre Flight information
 					LegacyTestPassResults.PreFlightChange = GetCachedConfiguration().PreFlightChange;
-					// Set or Attach
-					if (HordeTestPassResults == null)
+					HordeTestPassResults = LegacyTestPassResults;
+					// Check dependencies
+					foreach (var Item in LegacyTestPassResults.GetReportDependencies())
 					{
-						HordeTestPassResults = LegacyTestPassResults;
-					}
-					else
-					{
-						SetReportMetadata(LegacyTestPassResults, RoleList);
-						HordeTestPassResults.AttachDependencyReport(LegacyTestPassResults.GetTestData(), GetHordeTestDataKey_legacy());
-						foreach (var Item in LegacyTestPassResults.GetReportDependencies())
-						{
-							HordeTestPassResults.AttachDependencyReport(Item.Value, Item.Key);
-						}
+						HordeTestPassResults.AttachDependencyReport(Item.Value, Item.Key);
 					}
 					// Make a copy of the report in the old way - until we decide the transition is over
 					UnrealEngineTestPassResults CopyTestPassResults = UnrealEngineTestPassResults.FromUnrealAutomatedTests(JsonTestPassResults, ReportURL);
@@ -1758,7 +1744,7 @@ namespace Gauntlet
 						string DeviceKey = Artifact.AppInstance.Device.Name.Replace(".", "-"); // Key must not contains dot
 						if (!string.IsNullOrEmpty(Artifact.LogPath))
 						{
-							string LogName = FileUtils.ConvertPathToUnix(Path.GetRelativePath(Path.GetFullPath(Globals.Params.ParseParam("UseTestDataV2") ? ArtifactPath : Context.Options.LogDir), Path.GetFullPath(Artifact.LogPath)));
+							string LogName = FileUtils.ConvertPathToUnix(Path.GetRelativePath(Path.GetFullPath(Horde.UseTestDataV1 ? Context.Options.LogDir : ArtifactPath), Path.GetFullPath(Artifact.LogPath)));
 							if (HordeTestPassResults is BaseHordeReport Report)
 							{
 								Report.AttachDeviceLog(DeviceKey, Artifact.LogPath, LogName);

@@ -25,7 +25,7 @@
 	<Option Name="ExtraGauntletCommonArgs" DefaultValue="" Description="Additional Common arguments passed to Gauntlet command line"/>
 	<Option Name="ExtraGauntletTargetTestArgs" DefaultValue="" Description="Additional Target test arguments passed to Gauntlet command line"/>
 	<Option Name="ExtraGauntletEditorTestArgs" DefaultValue="" Description="Additional Editor test arguments passed to Gauntlet command line"/>
-	<Option Name="UseTestDataV2" DefaultValue="$(Horde)" Description="Publish report as TestData v2 for Horde"/>
+	<Option Name="UseTestDataV1" DefaultValue="false" Description="Publish report as TestData v1 for Horde"/>
 
 	<Option Name="AdbKeysPath" DefaultValue="" Description="Path to adbkeys location (for Android)"/>
 
@@ -33,7 +33,7 @@
 
 	<Property Name="GauntletCommonArgs" Value="-maxduration=$(GauntletTimeOut) -unattended -verbose -ResumeOnCriticalFailure $(ExtraGauntletCommonArgs)" />
 	<Property Name="GauntletCommonArgs" Value="$(GauntletCommonArgs) -WriteTestResultsForHorde" If="$(Horde) and !$(DisableTestResultsForHorde)"/>
-	<Property Name="GauntletCommonArgs" Value="$(GauntletCommonArgs) -UseTestDataV2" If="$(Horde) and !$(DisableTestResultsForHorde) and $(UseTestDataV2)"/>
+	<Property Name="GauntletCommonArgs" Value="$(GauntletCommonArgs) -UseTestDataV1" If="$(Horde) and !$(DisableTestResultsForHorde) and $(UseTestDataV1)"/>
 	<Property Name="GauntletCommonArgs" Value="$(GauntletCommonArgs) -branch=&quot;$(Branch)&quot; -changelist=&quot;$(Change)&quot;" />
 
 	<Property Name="GauntletDeviceArgs" Value="" />
