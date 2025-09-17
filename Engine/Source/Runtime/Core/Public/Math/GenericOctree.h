@@ -86,6 +86,13 @@ public:
 		return FBox(Center - Extent,Center + Extent);
 	}
 
+
+	/** Comparison operator for FBoxCenterAndExtra*/
+	[[nodiscard]] bool operator==(const FBoxCenterAndExtent& Other) const
+	{
+		return Center == Other.Center && Extent == Other.Extent;
+	}
+
 	/**
 	 * Determines whether two boxes intersect.
 	 * Warning: this operates on the W of the bounds positions!
@@ -138,6 +145,11 @@ public:
 		// For each axis, the boxes intersect on that axis if the projected distance between their centers is less than the sum of their
 		// extents.  If the boxes don't intersect on any of the axes, they don't intersect.
 		return VectorAnyGreaterThan(CenterDifference,CompositeExtent) == false;
+	}
+
+	[[nodiscard]] friend inline uint32 GetTypeHash(const FBoxCenterAndExtent& Box)
+	{
+		return HashCombine(GetTypeHash(Box.Center), GetTypeHash(Box.Extent));
 	}
 };
 
