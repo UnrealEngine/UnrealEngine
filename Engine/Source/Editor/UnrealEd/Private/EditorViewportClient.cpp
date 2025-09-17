@@ -210,18 +210,12 @@ namespace PreviewLightConstants
 	const float MinMouseRadius = 100.0f;
 	const float MinArrowLength = 10.0f;
 	const float ArrowLengthToSizeRatio = 0.1f;
-	const float MouseLengthToArrowLengthRatio = 0.2f;
+	const float MouseLengthToArrowLenghtRatio = 0.2f;
 
 	const float ArrowLengthToThicknessRatio = 0.05f;
 	const float MinArrowThickness = 2.0f;
 
 	// Note: MinMouseRadius must be greater than MinArrowLength
-}
-
-namespace GeometryInspectionZebraMaterialParameterNames
-{
-	const FName Orientation = TEXT("XYZ");
-	const FName StripeCount = TEXT("Stripe Counts");
 }
 
 /**
@@ -4915,7 +4909,7 @@ void FEditorViewportClient::DrawPreviewLightVisualization(const FSceneView* View
 		const FVector LightToMousePos = LastMouseWorldPos - LightLocalToWorld.GetTranslation();
 		const float LightToMouseRadius = FMath::Max<FVector::FReal>(LightToMousePos.Size(), PreviewLightConstants::MinMouseRadius);
 
-		const float ArrowLength = FMath::Max(PreviewLightConstants::MinArrowLength, LightToMouseRadius * PreviewLightConstants::MouseLengthToArrowLengthRatio);
+		const float ArrowLength = FMath::Max(PreviewLightConstants::MinArrowLength, LightToMouseRadius * PreviewLightConstants::MouseLengthToArrowLenghtRatio);
 		const float ArrowSize = PreviewLightConstants::ArrowLengthToSizeRatio * ArrowLength;
 		const float ArrowThickness = FMath::Max(PreviewLightConstants::ArrowLengthToThicknessRatio * ArrowLength, PreviewLightConstants::MinArrowThickness);
 
@@ -6195,73 +6189,6 @@ void FEditorViewportClient::SetViewMode(EViewModeIndex InViewModeIndex)
 
 	UpdateHiddenCollisionDrawing();
 	Invalidate();
-}
-
-void FEditorViewportClient::SetZebraViewMode(bool bHorizontalZebraMode)
-{
-	if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
-	{
-		FLinearColor Color  = bHorizontalZebraMode ? FLinearColor(0, 0, 1) : FLinearColor(1, 0, 0);
-
-		MaterialInstance->SetVectorParameterValue(GeometryInspectionZebraMaterialParameterNames::Orientation, Color);
-	}
-
-	SetViewMode(VMI_Zebra);
-}
-
-bool FEditorViewportClient::IsZebraViewModeEnabled(bool bHorizontal) const
-{
-	if (IsViewModeEnabled(VMI_Zebra))
-	{
-		if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
-		{
-			FLinearColor Color;
-			if (MaterialInstance->GetVectorParameterValue(GeometryInspectionZebraMaterialParameterNames::Orientation, Color))
-			{
-				if (Color.B == 1.0f && bHorizontal)
-				{
-					return true;
-				}
-
-				if (Color.R == 1.0f && !bHorizontal)
-				{
-					return true;
-				}
-
-				return false;
-			}
-		}
-	}
-
-	return false;
-}
-
-void FEditorViewportClient::SetZebraViewModeStripeCount(uint8 InStripeCount)
-{
-	if (InStripeCount>0 && InStripeCount<32)
-	{
-		if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
-		{
-			MaterialInstance->SetScalarParameterValue(GeometryInspectionZebraMaterialParameterNames::StripeCount, InStripeCount);
-
-			Invalidate();
-		}
-	}
-}
-
-uint8 FEditorViewportClient::GetZebraViewModeStripeCount()
-{
-	if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
-	{
-		FHashedMaterialParameterInfo ParameterInfo(GeometryInspectionZebraMaterialParameterNames::StripeCount);
-		float Value;
-		if (MaterialInstance->GetScalarParameterValue(ParameterInfo, Value))
-		{
-			return Value;
-		}
-	}
-
-	return 1;
 }
 
 void FEditorViewportClient::SetViewModes(const EViewModeIndex InPerspViewModeIndex, const EViewModeIndex InOrthoViewModeIndex)

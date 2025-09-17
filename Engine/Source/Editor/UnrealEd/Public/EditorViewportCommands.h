@@ -158,14 +158,6 @@ public:
 	TSharedPtr< FUICommandInfo > CollisionPawn;
 	TSharedPtr< FUICommandInfo > CollisionVisibility;
 
-	/** Geometry Inspection Modes */
-	TSharedPtr< FUICommandInfo > GeometryInspectionClayMode;
-	TSharedPtr< FUICommandInfo > GeometryInspectionZebraHorizontalMode;
-	TSharedPtr< FUICommandInfo > GeometryInspectionZebraVerticalMode;
-	TSharedPtr< FUICommandInfo > GeometryInspectionFrontBackFaceMode;
-	TSharedPtr< FUICommandInfo > GeometryInspectionRandomColorMode;
-	TSharedPtr< FUICommandInfo > GeometryInspectionShowWireframe;
-
 	/** Toggles realtime rendering in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleRealTime;
 

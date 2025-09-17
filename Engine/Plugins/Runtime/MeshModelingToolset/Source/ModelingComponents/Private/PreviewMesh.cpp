@@ -55,10 +55,6 @@ void UPreviewMesh::CreateInWorld(UWorld* World, const FTransform& WithTransform)
 
 	TemporaryParentActor->SetActorTransform(WithTransform);
 	//Builder.NewMeshComponent->SetWorldTransform(PlaneFrame.ToFTransform());
-
-	// Disable View Mode Overrides because we don't want editor mode visualizations 
-	// to be removed/replaced by View Mode Overrides
-	DynamicMeshComponent->SetViewModeOverridesEnabled(false);
 }
 
 

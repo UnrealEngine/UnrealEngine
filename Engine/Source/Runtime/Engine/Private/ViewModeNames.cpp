@@ -192,24 +192,6 @@ TArray<FText> FillViewModeDisplayNames()
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeActorColoration", "Actor Coloration Visualization"));
 		}
 
-		// Geometry Inspection Modes
-		else if (ViewModeIndex == VMI_Clay)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI__Clay", "Clay"));
-		}
-		else if (ViewModeIndex == VMI_Zebra)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI__Zebra", "Zebra"));
-		}
-		else if (ViewModeIndex == VMI_FrontBackFace)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI__FrontBackFace", "Front/Back Face"));
-		}
-		else if (ViewModeIndex == VMI_RandomColor)
-		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI__RandomColor", "Random Color"));
-		}
-
 		// VMI_Max
 		else if (ViewModeIndex == VMI_Max)
 		{
@@ -274,7 +256,6 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	static FName RayTracingDebugIcon("EditorViewport.RayTracingDebugMode");
 	static FName VisualizeVirtualTextureIcon("EditorViewport.VisualizeVirtualTextureMode");
 	static FName VisualizeActorColorationIcon("EditorViewport.VisualizeActorColorationMode");
-	static FName GeometryInspectionIcon("EditorViewport.CollisionVisibility");
 
 	FName Icon = NAME_None;
 
@@ -382,12 +363,6 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 		Icon = VisualizeActorColorationIcon;
 		break;
 	case VMI_Max:
-		break;
-	case VMI_Clay:
-	case VMI_Zebra:
-	case VMI_FrontBackFace:
-	case VMI_RandomColor:
-		Icon = GeometryInspectionIcon;
 		break;
 	case VMI_Unknown:
 		break;

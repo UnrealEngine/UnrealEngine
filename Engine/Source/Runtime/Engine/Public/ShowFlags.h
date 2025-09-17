@@ -531,11 +531,6 @@ private:
 		SetLumenFarFieldTraces(true);
 		SetLumenSecondaryBounces(true);
 		SetLumenShortRangeAmbientOcclusion(true);
-
-		SetClay(false);
-		SetZebra(false);
-		SetFrontBackFace(false);
-		SetRandomColor(false);
 	}
 
 
