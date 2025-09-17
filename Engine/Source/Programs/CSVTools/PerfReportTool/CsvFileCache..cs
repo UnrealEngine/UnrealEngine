@@ -121,7 +121,7 @@ namespace PerfReportTool
 
 		private void AddDerivedMetadataToCsv(CsvStats csvStats)
 		{
-			bool bVerboseErrors = CommandLineTool.commandLine.GetBoolArg("derivedStatVerboseErrors", false);
+			bool bVerboseErrors = CommandLineTool.GetGlobalCommandLine().GetBoolArg("derivedStatVerboseErrors", false);
 			foreach (DerivedCsvStatDefinition derivedStat in derivedCsvStatDefinitions)
 			{
 				finalCsv.AddDerivedStatFromExpression(derivedStat.getExpressionStr(), bVerboseErrors);
