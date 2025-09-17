@@ -52,10 +52,6 @@ public:
 	}
 
 protected:
-	/**
-	 * Returns the state of the mouse button currently used by this Interaction. Left mouse by default, override for other buttons.
-	 */
-	UE_API virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input);
 
 	UE_API void EnableButton(const FKey& InButton) const;
 

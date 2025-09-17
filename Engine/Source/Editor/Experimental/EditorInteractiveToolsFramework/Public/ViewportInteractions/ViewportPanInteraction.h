@@ -11,7 +11,7 @@
 class UViewportInteractionsBehaviorSource;
 
 /**
- * Implements the LMB + Drag Horizontal plane move + Yaw interaction
+ * Implements the middle mouse pan interaction
  */
 UCLASS(MinimalAPI, Transient)
 class UViewportPanInteraction : public UViewportDragInteraction
@@ -29,12 +29,25 @@ public:
 
 	//~ Begin UViewportDragInteraction
 	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
-	UE_API virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input) override;
 	//~ End UViewportDragInteraction
+	
+protected:
+	static void PanCamera(FEditorViewportClient& Client, float MouseDeltaX, float MouseDeltaY, bool bInvert, bool bUseWorldSpaceUp);
+};
 
-private:
-	// Pan direction can be inverted e.g. with a key modifier
-	bool bMultiButtonPanInteraction = false;
+/**
+ * Implements the LMB + RMB Drag world-space-up Pan interaction
+ */
+UCLASS(MinimalAPI, Transient)
+class UViewportMovePanInteraction : public UViewportPanInteraction
+{
+	GENERATED_BODY()
+	
+public:
+	UE_API UViewportMovePanInteraction();
+	
+protected:
+	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
 };
 
 #undef UE_API

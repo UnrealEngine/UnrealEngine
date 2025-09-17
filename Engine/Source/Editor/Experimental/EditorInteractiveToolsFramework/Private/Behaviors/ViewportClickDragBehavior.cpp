@@ -2,6 +2,8 @@
 
 #include "Behaviors/ViewportClickDragBehavior.h"
 
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+
 void UViewportClickDragBehavior::Initialize(IViewportClickDragBehaviorTarget* InTarget)
 {
 	check(InTarget != nullptr);
@@ -30,7 +32,6 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 {
 	if (InInputState.IsFromDevice(EInputDevices::Mouse) && !HasButtonsDown(InInputState))
 	{
-		// We don't want this event, reset state
 		MouseTraveledDistance = TOptional<float>();
 		return FInputCaptureRequest::Ignore();
 	}
@@ -40,6 +41,7 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 	
 	if (ModifierMode == EModifierMode::Continuous && !bModifiersValid)
 	{
+		MouseTraveledDistance = TOptional<float>();
 		return FInputCaptureRequest::Ignore();
 	}
 	
@@ -88,6 +90,13 @@ FInputCaptureUpdate UViewportClickDragBehavior::BeginCapture(const FInputDeviceS
 
 FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDeviceState& InputState, const FInputCaptureData& CaptureData)
 {
+	// This happens when a keyboard event is routed to the active mouse capture for updating modifier states
+	// The behavior should always continue here so that subsequent mouse updates can end capture more correctly	
+	if (!InputState.IsFromDevice(EInputDevices::Mouse))
+	{
+		return FInputCaptureUpdate::Continue();
+	}
+
 	MouseTraveledDistance = static_cast<float>(FVector2D::Distance(InputState.Mouse.Position2D, MouseDownPosition));
 
 	if (!bDragging)

@@ -30,7 +30,6 @@ public:
 
 	//~ Begin UViewportDragInteraction
 	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
-	UE_API virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input) override;
 	UE_API virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
 	//~ End UViewportDragInteraction
 };

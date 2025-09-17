@@ -1825,6 +1825,21 @@ private:
 	UNREALED_API void UpdateCameraMovement( float DeltaTime );
 
 	/**
+	 * Updates the camera based on external movement sources.
+	 */
+	bool ConsumeExternalCameraMovement();
+
+	/**
+	 * Directs the camera to orbit based on a screen space movement delta
+	 */
+	void OrbitPerspectiveCamera(const FRotator& InOrbit);
+
+	/**
+	 * Dollies the camera towards or away from its orbit point
+	 */
+	void DollyPerspectiveCamera(double InDelta);
+
+	/**
 	 * Forcibly disables lighting show flags if there are no lights in the scene, or restores lighting show
 	 * flags if lights are added to the scene.
 	 */

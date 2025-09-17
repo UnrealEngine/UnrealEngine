@@ -258,6 +258,7 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 	UViewportInteraction* Interaction = NewObject<UViewportInteraction>(GetTransientPackage(), InInteractionClass);
 	Interaction->Initialize(this);
 
+	UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Initializing Viewport Interaction \"%s\""), *InInteractionClass->GetName()));
 	ViewportInteractions.Add(Interaction->GetInteractionName(), Interaction);
 
 	for (UInputBehavior* const InputBehavior : Interaction->GetInputBehaviors())

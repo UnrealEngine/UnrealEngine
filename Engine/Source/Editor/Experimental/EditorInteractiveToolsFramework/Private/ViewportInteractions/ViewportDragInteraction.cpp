@@ -11,31 +11,11 @@ UViewportDragInteraction::UViewportDragInteraction()
 	MouseX = 0;
 	MouseY = 0;
 
-	ULocalViewportClickDragBehavior* ClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
-	ClickDragBehavior->Initialize();
+	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>();
+	ClickDragBehavior->Initialize(this);
 	ClickDragBehavior->SetTriggerMode(UViewportClickDragBehavior::ETriggerMode::Down);
 	ClickDragBehavior->SetModifierMode(UViewportClickDragBehavior::EModifierMode::Continuous);
 	ClickDragBehavior->SetRequireAllButtons(true);
-
-	ClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& InPressPos)
-	{
-		return CanBeginClickDragSequence(InPressPos);
-	};
-
-	ClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InPressPos)
-	{
-		OnDragStart(InPressPos);
-	};
-
-	ClickDragBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InReleasePos)
-	{
-		OnDragEnd(InReleasePos);
-	};
-
-	ClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
-	{
-		OnDrag(InDragPos);
-	};
 
 	ClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
 	ClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::DRAG_CONFIRMED_PRIORITY);
@@ -112,11 +92,6 @@ void UViewportDragInteraction::Initialize(UViewportInteractionsBehaviorSource* c
 			return CanBeActivated(InInputDeviceState);
 		};
 	}
-}
-
-FDeviceButtonState UViewportDragInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
-{
-	return Input.Mouse.Left;
 }
 
 void UViewportDragInteraction::EnableButton(const FKey& InButton) const

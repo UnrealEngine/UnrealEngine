@@ -5,6 +5,7 @@
 #include "EditorViewportClient.h"
 #include "ViewportClientNavigationHelper.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
+#include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportOrbitInteraction::UViewportOrbitInteraction()
@@ -12,15 +13,12 @@ UViewportOrbitInteraction::UViewportOrbitInteraction()
 	ToolType = UE::Editor::ViewportInteractions::Orbit;
 
 	InteractionName = TEXT("Orbit");
+	
+	// TODO: Make behaviors with more buttons automatically have higher priority
+	ViewportClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_PRIORITY);
+	ViewportClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_CONFIRMED_PRIORITY);
 
 	EnableButton(EKeys::LeftMouseButton);
-	EnableButton(EKeys::RightMouseButton);
-
-	// LMB and RMB work separately
-	if (const TStrongObjectPtr<UViewportClickDragBehavior> ClickDragBehavior = ViewportClickDragBehavior.Pin())
-	{
-		ClickDragBehavior->SetRequireAllButtons(false);
-	}
 }
 
 FInputRayHit UViewportOrbitInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
@@ -64,17 +62,15 @@ void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		constexpr bool bNudge = false;
+		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+		const float Direction = ViewportSettings->bInvertOrbitYAxis ? -1.0f : 1.0f;
 
-		EditorViewportClient->SetCurrentWidgetAxis(EAxisList::None);
-
-		// TODO: we can probably extract just the part dedicated to perspective view from EditorViewportClient->TranslateDelta
-		FVector Delta = FVector::ZeroVector;
-		Delta += EditorViewportClient->TranslateDelta(EKeys::MouseX, InMouseDeltaX, bNudge);
-		Delta += EditorViewportClient->TranslateDelta(EKeys::MouseY, -InMouseDeltaY, bNudge);
-
-		FVector& ViewportOrbitDelta = EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta;
-		ViewportOrbitDelta += Delta;
+		// Change the viewing angle
+		FVector OrbitDelta = FVector::ZeroVector;
+		OrbitDelta.X = InMouseDeltaX * ViewportSettings->MouseSensitivty;
+		OrbitDelta.Y = -InMouseDeltaY * ViewportSettings->MouseSensitivty * Direction;
+	
+		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += OrbitDelta;
 	}
 }
 

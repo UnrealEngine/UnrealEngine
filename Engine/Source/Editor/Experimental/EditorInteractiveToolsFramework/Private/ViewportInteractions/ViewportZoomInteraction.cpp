@@ -322,8 +322,7 @@ void UViewportZoomInteraction::OnClickDrag(const FInputDeviceRay& InDragPos)
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		FVector LocationDelta(0.0f, 0.0f, -DeltaY);
-		FVector& ViewportLocationDelta = EditorViewportClient->GetViewportNavigationHelper()->LocationDelta;
-		ViewportLocationDelta += LocationDelta;
+		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += LocationDelta;
 	}
 
 	LastZoomDragY = ScreenPosY;

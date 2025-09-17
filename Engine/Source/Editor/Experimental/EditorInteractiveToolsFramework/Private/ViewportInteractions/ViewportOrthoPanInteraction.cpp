@@ -96,10 +96,6 @@ void UViewportOrthoPanInteraction::OnDragDelta(float InMouseDeltaX, float InMous
 	}
 }
 
-FDeviceButtonState UViewportOrthoPanInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
-{
-	return Input.Mouse.Right;
-}
 bool UViewportOrthoPanInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
 {
 	return IsEnabled();

@@ -15,13 +15,15 @@ bool FViewportClientNavigationHelper::HasTransformDelta() const
 	return !RotationDelta.IsNearlyZero() || !LocationDelta.IsNearlyZero() || !OrbitDelta.IsNearlyZero();
 }
 
-void FViewportClientNavigationHelper::ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta)
+void FViewportClientNavigationHelper::ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta, FVector& OutOrbitDelta)
 {
 	OutLocationDelta = LocationDelta;
 	OutRotationDelta = RotationDelta;
+	OutOrbitDelta = OrbitDelta;
 
 	// Reset after use
 	ResetTransformDelta();
+	OrbitDelta = FVector::ZeroVector;
 }
 
 void FViewportClientNavigationHelper::ResetTransformDelta()

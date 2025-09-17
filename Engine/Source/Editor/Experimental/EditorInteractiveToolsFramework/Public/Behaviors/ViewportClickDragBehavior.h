@@ -140,7 +140,7 @@ protected:
 	);
 
 	virtual void OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState);
-
+	
 	bool IsLeftButtonActive() const;
 	bool IsMiddleButtonActive() const;
 	bool IsRightButtonActive() const;

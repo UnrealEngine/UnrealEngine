@@ -59,23 +59,16 @@ void UViewportMoveYawInteraction::OnDragDelta(float InMouseDeltaX, float InMouse
 		FVector LocationDelta = FVector::ZeroVector;
 		FRotator RotDelta = FRotator::ZeroRotator;
 
-		LocationDelta.X = -InMouseDeltaY * FMath::Cos(EditorViewportClient->GetViewRotation().Yaw * PI / 180.f);
-		LocationDelta.Y = -InMouseDeltaY * FMath::Sin(EditorViewportClient->GetViewRotation().Yaw * PI / 180.f);
+		const double YawRadians = FMath::DegreesToRadians(EditorViewportClient->GetViewRotation().Yaw);
+		LocationDelta.X = -InMouseDeltaY * FMath::Cos(YawRadians);
+		LocationDelta.Y = -InMouseDeltaY * FMath::Sin(YawRadians);
 
 		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 		RotDelta.Yaw = InMouseDeltaX * ViewportSettings->MouseSensitivty;
 
-		FVector& ViewportLocationDelta = EditorViewportClient->GetViewportNavigationHelper()->LocationDelta;
-		ViewportLocationDelta += LocationDelta;
-
-		FRotator& ViewportRotationDelta = EditorViewportClient->GetViewportNavigationHelper()->RotationDelta;
-		ViewportRotationDelta += RotDelta;
+		EditorViewportClient->GetViewportNavigationHelper()->LocationDelta += LocationDelta;
+		EditorViewportClient->GetViewportNavigationHelper()->RotationDelta += RotDelta;
 	}
-}
-
-FDeviceButtonState UViewportMoveYawInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
-{
-	return Super::GetActiveMouseButtonState(Input);
 }
 
 bool UViewportMoveYawInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const

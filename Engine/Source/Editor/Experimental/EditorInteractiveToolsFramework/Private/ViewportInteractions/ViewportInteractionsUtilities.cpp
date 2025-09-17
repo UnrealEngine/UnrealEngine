@@ -5,6 +5,7 @@
 #include "ViewportInteractions/ViewportCameraSpeedMouseWheelInteraction.h"
 #include "ViewportInteractions/ViewportCameraRotateInteraction.h"
 #include "ViewportInteractions/ViewportCameraTranslateInteraction.h"
+#include "ViewportInteractions/ViewportDollyInteraction.h"
 #include "ViewportInteractions/ViewportFOVInteraction.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportMoveYawInteraction.h"
@@ -24,9 +25,11 @@ void UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(
 			{UViewportCameraSpeedMouseWheelInteraction::StaticClass(),
 				UViewportOrbitInteraction::StaticClass(),
 				UViewportMoveYawInteraction::StaticClass(),
+				UViewportMovePanInteraction::StaticClass(),
 				UViewportViewAngleInteraction::StaticClass(),
 				UViewportOrthoPanInteraction::StaticClass(),
 				UViewportPanInteraction::StaticClass(),
+				UViewportDollyInteraction::StaticClass(),
 				UViewportZoomInteraction::StaticClass(),
 				UViewportCameraTranslateInteraction::StaticClass(),
 				UViewportCameraRotateInteraction::StaticClass(),

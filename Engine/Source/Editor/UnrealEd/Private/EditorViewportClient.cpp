@@ -141,6 +141,18 @@ static bool GetDefaultLowDPIPreviewValue()
 	return CVarEditorViewportHighDPIPtr->GetInt() == 0;
 }
 
+bool UsesViewportInteractions(const FEditorModeTools* InModeTools)
+{
+	if (InModeTools && UE::Editor::ViewportInteractions::UseEditorViewportInteractions())
+	{
+		if (UModeManagerInteractiveToolsContext* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext())
+		{
+			return InputToolsBehaviorSource->UsesViewportInteractions();
+		}
+	}
+	return false;
+}
+
 /**
  * Returns true if any viewport interaction of the specified type is active
  */
@@ -1595,10 +1607,6 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 		View->AdditionalSelectionOutlineColors[OutlineColorIndex] = EditorStyle->AdditionalSelectionColors[OutlineColorIndex];
 	}
 
-	View->CompositePrimitiveParams.OccludedDitheringPatternSize = EditorStyle->OccludedDitheringPatternSize;
-	View->CompositePrimitiveParams.OccludedDithering = EditorStyle->OccludedDithering;
-	View->CompositePrimitiveParams.OccludedBrightness = EditorStyle->OccludedBrightness;
-
 	int32 FamilyIndex = ViewFamily->Views.Add(View);
 	check(FamilyIndex == View->StereoViewIndex || View->StereoViewIndex == INDEX_NONE);
 
@@ -1723,8 +1731,15 @@ void FEditorViewportClient::Tick(float DeltaTime)
 		// Update any real-time camera movement
 		UpdateCameraMovement( DeltaTime );
 
-		UpdateMouseDelta();
-
+		if (UsesViewportInteractions(ModeTools.Get()))
+		{
+			ConsumeExternalCameraMovement();
+		}
+		else
+		{
+			UpdateMouseDelta();
+		}
+		
 		UpdateGestureDelta();
 
 		EndCameraMovement();
@@ -2088,8 +2103,10 @@ bool FEditorViewportClient::IsActiveViewportType(ELevelViewportType InViewportTy
 // Updates real-time camera movement.  Should be called every viewport tick!
 void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 {
+	const bool bIsITFInteractions = UsesViewportInteractions(ModeTools.Get());
+	
 	// We only want to move perspective cameras around like this
-	if( Viewport != nullptr && IsPerspective() && !ShouldOrbitCamera() )
+	if( Viewport != nullptr && IsPerspective() && (bIsITFInteractions ? ViewportNavigationHelper->OrbitDelta.IsNearlyZero() : !ShouldOrbitCamera()))
 	{
 		const bool bEnable = false;
 		ToggleOrbitCamera(bEnable);
@@ -2097,26 +2114,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		const bool bIsUsingTrackpad = FSlateApplication::Get().IsUsingTrackpad();
 
 		// Certain keys are only available while the flight camera input mode is active
-		const bool bUsingFlightInput = IsFlightCameraInputModeActive() || bIsUsingTrackpad || ViewportNavigationHelper->bIsMouseLooking;
-
-		// Is the current press unmodified?
-		const bool bUnmodifiedPress = !IsAltPressed() && !IsShiftPressed() && !IsCtrlPressed() && !IsCmdPressed();
-
-		// Do we want to use the regular arrow keys for flight input?
-		// Because the arrow keys are used for things like nudging actors, we'll only do this while the press is unmodified
-		const bool bRemapArrowKeys = bUnmodifiedPress || IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraTranslate);
-
-		const bool bITFCameraTranslateActive = IsViewportInteractionActive(ModeTools.Get(),UE::Editor::ViewportInteractions::CameraTranslate);
-		const bool bITFCameraRotateActive = IsViewportInteractionActive(ModeTools.Get(),UE::Editor::ViewportInteractions::CameraRotate);
-		const bool bITFFOVActive = IsViewportInteractionActive(ModeTools.Get(),UE::Editor::ViewportInteractions::FOV);
-
-		// Do we want to remap the various WASD keys for flight input?
-		const bool bRemapWASDKeys =
-			(bUnmodifiedPress || (GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlExperimentalNavigation && IsShiftPressed())) &&
-			(GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_Always ||
-			( bUsingFlightInput &&
-			( GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_RMBOnly && (Viewport->KeyState(EKeys::RightMouseButton ) ||Viewport->KeyState(EKeys::MiddleMouseButton) || Viewport->KeyState(EKeys::LeftMouseButton) || bIsUsingTrackpad ) ) ) ) &&
-			!MouseDeltaTracker->UsingDragTool();
+		const bool bUsingFlightInput = (bIsITFInteractions ? ViewportNavigationHelper->bIsMouseLooking : IsFlightCameraInputModeActive()) || bIsUsingTrackpad;
 
 		// Apply impulse from magnify gesture and reset impulses if we're using WASD keys
 		CameraUserImpulseData->MoveForwardBackwardImpulse = GestureMoveForwardBackwardImpulse;
@@ -2129,53 +2127,66 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		CameraUserImpulseData->RotateRollImpulse = 0.0f;
 
 		GestureMoveForwardBackwardImpulse = 0.0f;
-
-		bool bForwardKeyState = false;
-		bool bBackwardKeyState = false;
-		bool bRightKeyState = false;
-		bool bLeftKeyState = false;
-
-		bool bWorldUpKeyState = false;
-		bool bWorldDownKeyState = false;
-		bool bLocalUpKeyState = false;
-		bool bLocalDownKeyState = false;
-		bool bZoomOutKeyState = false;
-		bool bZoomInKeyState = false;
-
-		bool bRotateUpKeyState = false;
-		bool bRotateDownKeyState = false;
-		bool bRotateLeftKeyState = false;
-		bool bRotateRightKeyState = false;
-		// Iterate through all key mappings to generate key state flags
-		for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
+		
+		if (bIsITFInteractions && ViewportNavigationHelper)
 		{
-			EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex> (i);
-			bForwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Forward->GetActiveChord(ChordIndex)->Key);
-			bBackwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Backward->GetActiveChord(ChordIndex)->Key);
-			bRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Right->GetActiveChord(ChordIndex)->Key);
-			bLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Left->GetActiveChord(ChordIndex)->Key);
-
-			bWorldUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldUp->GetActiveChord(ChordIndex)->Key);
-			bWorldDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldDown->GetActiveChord(ChordIndex)->Key);
-			bLocalUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalUp->GetActiveChord(ChordIndex)->Key);
-			bLocalDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalDown->GetActiveChord(ChordIndex)->Key);
-			bZoomOutKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomOut->GetActiveChord(ChordIndex)->Key);
-			bZoomInKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomIn->GetActiveChord(ChordIndex)->Key);
-
-			bRotateUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateUp->GetActiveChord(ChordIndex)->Key);
-			bRotateDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateDown->GetActiveChord(ChordIndex)->Key);
-			bRotateLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateLeft->GetActiveChord(ChordIndex)->Key);
-			bRotateRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateRight->GetActiveChord(ChordIndex)->Key);
+			ViewportNavigationHelper->ConsumeImpulseData(*CameraUserImpulseData);
 		}
-
-		if (!CameraController->IsRotating())
+		else
 		{
-			CameraController->GetConfig().bForceRotationalPhysics = false;
-		}
+			// Is the current press unmodified?
+			const bool bUnmodifiedPress = !IsAltPressed() && !IsShiftPressed() && !IsCtrlPressed() && !IsCmdPressed();
 
-		// Check if we need to use legacy translation input
-		if (!bITFCameraTranslateActive)
-		{
+			// Do we want to use the regular arrow keys for flight input?
+			// Because the arrow keys are used for things like nudging actors, we'll only do this while the press is unmodified
+			const bool bRemapArrowKeys = bUnmodifiedPress;
+
+			// Do we want to remap the various WASD keys for flight input?
+			const bool bRemapWASDKeys =
+				(bUnmodifiedPress || (GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlExperimentalNavigation && IsShiftPressed())) &&
+				(GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_Always ||
+				( bUsingFlightInput &&
+				( GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_RMBOnly && (Viewport->KeyState(EKeys::RightMouseButton ) ||Viewport->KeyState(EKeys::MiddleMouseButton) || Viewport->KeyState(EKeys::LeftMouseButton) || bIsUsingTrackpad ) ) ) ) &&
+				!MouseDeltaTracker->UsingDragTool();
+				
+			bool bForwardKeyState = false;
+			bool bBackwardKeyState = false;
+			bool bRightKeyState = false;
+			bool bLeftKeyState = false;
+
+			bool bWorldUpKeyState = false;
+			bool bWorldDownKeyState = false;
+			bool bLocalUpKeyState = false;
+			bool bLocalDownKeyState = false;
+			bool bZoomOutKeyState = false;
+			bool bZoomInKeyState = false;
+
+			bool bRotateUpKeyState = false;
+			bool bRotateDownKeyState = false;
+			bool bRotateLeftKeyState = false;
+			bool bRotateRightKeyState = false;
+			// Iterate through all key mappings to generate key state flags
+			for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
+			{
+				EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex> (i);
+				bForwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Forward->GetActiveChord(ChordIndex)->Key);
+				bBackwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Backward->GetActiveChord(ChordIndex)->Key);
+				bRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Right->GetActiveChord(ChordIndex)->Key);
+				bLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Left->GetActiveChord(ChordIndex)->Key);
+
+				bWorldUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldUp->GetActiveChord(ChordIndex)->Key);
+				bWorldDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldDown->GetActiveChord(ChordIndex)->Key);
+				bLocalUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalUp->GetActiveChord(ChordIndex)->Key);
+				bLocalDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalDown->GetActiveChord(ChordIndex)->Key);
+				bZoomOutKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomOut->GetActiveChord(ChordIndex)->Key);
+				bZoomInKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomIn->GetActiveChord(ChordIndex)->Key);
+
+				bRotateUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateUp->GetActiveChord(ChordIndex)->Key);
+				bRotateDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateDown->GetActiveChord(ChordIndex)->Key);
+				bRotateLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateLeft->GetActiveChord(ChordIndex)->Key);
+				bRotateRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateRight->GetActiveChord(ChordIndex)->Key);
+			}
+
 			// Forward/back
 			if( ( bRemapWASDKeys && bForwardKeyState ) ||
 				( bRemapArrowKeys && Viewport->KeyState( EKeys::Up ) ) ||
@@ -2227,11 +2238,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			{
 				CameraUserImpulseData->MoveLocalUpDownImpulse -= 1.0f;
 			}
-		}
 
-		// Check if we need to use legacy FOV input
-		if (!bITFFOVActive)
-		{
 			// Zoom FOV out/in
 			if( ( bRemapWASDKeys && bZoomOutKeyState) ||
 				( bUnmodifiedPress && bUseNumpadCameraControl && Viewport->KeyState( EKeys::NumPadOne ) ) )
@@ -2243,11 +2250,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			{
 				CameraUserImpulseData->ZoomOutInImpulse -= 1.0f;
 			}
-		}
 
-		// Check if we need to use legacy rotation input
-		if (!bITFCameraRotateActive)
-		{
 			// Rotate up/down
 			if (bRemapWASDKeys && bRotateUpKeyState)
 			{
@@ -2273,10 +2276,13 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			}
 		}
 
-		// Add camera inputs coming from ITF, if any
-		if (bITFCameraTranslateActive || bITFCameraRotateActive || bITFFOVActive)
+		if (!CameraController->IsRotating())
 		{
-			ViewportNavigationHelper->ConsumeImpulseData(*CameraUserImpulseData);
+			CameraController->GetConfig().bForceRotationalPhysics = false;
+		}
+		
+		if (CameraUserImpulseData->HasRotationalImpulse())
+		{
 			CameraController->GetConfig().bForceRotationalPhysics = true;
 		}
 
@@ -2378,8 +2384,8 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			// Something has changed!
 			const bool bInvalidateChildViews=true;
 
-			// When flying the camera around the hit proxies dont need to be invalidated since we are flying around and not clicking on anything
-			const bool bInvalidateHitProxies= UE::Editor::ViewportInteractions::UseEditorViewportInteractions()
+			// When flying the camera around the hit proxies don't need to be invalidated since we are flying around and not clicking on anything
+			const bool bInvalidateHitProxies = bIsITFInteractions
             	? !ViewportNavigationHelper->bIsMouseLooking
             	: !IsFlightCameraActive();
 			Invalidate(bInvalidateChildViews,bInvalidateHitProxies);
@@ -2402,6 +2408,186 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			}
 		}
 	}
+}
+
+bool FEditorViewportClient::ConsumeExternalCameraMovement()
+{
+	if (!Viewport || !ViewportNavigationHelper || !ViewportNavigationHelper->HasTransformDelta())
+	{
+		return false;
+	}
+	
+	FVector Translation = FVector::ZeroVector;
+	FRotator Rotation = FRotator::ZeroRotator;
+	FVector Orbit = FVector::ZeroVector;
+	
+	BeginCameraMovement(true);
+	
+	ViewportNavigationHelper->ConsumeTransformDelta(Translation, Rotation, Orbit);
+	
+	if (IsPerspective())
+	{
+		if (!FMath::IsNearlyZero(Orbit.X) || !FMath::IsNearlyZero(Orbit.Y))
+		{
+			FRotator NewRotation = FRotator::ZeroRotator;
+            NewRotation.Yaw = Orbit.X;
+            NewRotation.Pitch = Orbit.Y;
+    
+            OrbitPerspectiveCamera(NewRotation);
+		}
+		
+		if (!FMath::IsNearlyZero(Orbit.Z))
+		{
+			DollyPerspectiveCamera(Orbit.Z);
+		}
+		
+		if (!Translation.IsNearlyZero() || !Rotation.IsNearlyZero())
+		{
+			MoveViewportPerspectiveCamera(Translation * GetCameraSpeed(), Rotation);
+		}
+	}
+	else
+	{
+		if (!FMath::IsNearlyZero(Orbit.Z))
+		{
+			float NewOrthoRatio = 1 + (FMath::Abs(Orbit.Z) / CAMERA_ZOOM_DAMPEN);
+			if ( Orbit.Z < 0 )
+			{
+				NewOrthoRatio = 1 / NewOrthoRatio;
+			}
+		
+			const float Zoom = GetOrthoZoom() * NewOrthoRatio;
+			SetOrthoZoom( FMath::Clamp<float>( Zoom, GetMinimumOrthoZoom(), MAX_ORTHOZOOM ) );
+		}
+		
+		if (!Translation.IsNearlyZero())
+		{
+			SetViewLocation(GetViewLocation() + Translation);
+		}
+	}
+	
+	return true;
+}
+
+void FEditorViewportClient::OrbitPerspectiveCamera(const FRotator& InOrbit)
+{
+	// This is pulled from InputAxisForOrbit(), with the input checking code removed
+	if (GetDefault<ULevelEditorViewportSettings>()->bOrbitCameraAroundSelection)
+	{
+		FRotator NewRotation = InOrbit;
+		
+		FVector OrbitPoint;
+		if (GetPivotForOrbit(OrbitPoint))
+		{
+			DefaultOrbitLocation = OrbitPoint;
+		}
+
+		// Override the default orbit behavior to allow orbiting around a given pivot
+		// This uses different computations from the default orbit behavior so it must not ToggleOrbitCamera
+		const bool bEnable = false;
+		ToggleOrbitCamera(bEnable);
+		
+		const FRotator ViewRotation = GetViewRotation();
+		
+		// Compute the look-at and view location centered on the orbit point
+		const FVector LookAtOffset = GetLookAtLocation() - DefaultOrbitLocation;
+		const FVector ViewLocationOffset = GetViewLocation() - DefaultOrbitLocation;
+		
+		// When the roll is at 180 degrees, it means the view is upside down, so invert the yaw rotation
+		if (ViewRotation.Roll == 180.f)
+		{
+			NewRotation.Yaw = -NewRotation.Yaw;
+		}
+		
+		// Compute the delta rotation to apply as a transform
+		FRotator DeltaRotation(NewRotation);
+		FRotator ViewRotationNoPitch = ViewRotation;
+		ViewRotationNoPitch.Pitch = 0;
+
+		FTransform ViewRotationTransform = FTransform(ViewRotationNoPitch);
+		FTransform DeltaRotationTransform = ViewRotationTransform.Inverse() * FTransform(DeltaRotation) * ViewRotationTransform;
+
+		// Apply the delta rotation to the view rotation
+		FRotator RotatedView = (FTransform(ViewRotation) * DeltaRotationTransform).Rotator();
+	
+		// Correct the rotation to remove drift in the roll
+		if (FMath::IsNearlyEqual(FMath::Abs(RotatedView.Roll), 180.f, 1.f))
+		{
+			RotatedView.Roll = 180.f;
+		}
+		else if (FMath::IsNearlyZero(RotatedView.Roll, 1.f))
+		{
+			RotatedView.Roll = 0.f;
+		}
+		else
+		{
+			// FTransform::Rotator() returns an invalid RotatedView with roll in it when the initial pitch is at +/-90 degrees due to a singularity
+			// FVector::ToOrientationRotator uses an alternate computation that doesn't suffer from the singularity. However, the roll it returns
+			// is always 0 so it's not possible to tell if it's upside down and its yaw is flipped 180 degrees
+			FVector ViewVector = ViewRotation.Vector();
+			FVector RotatedViewVector = DeltaRotationTransform.TransformVector(ViewVector);
+			FRotator RotatedViewRotator = RotatedViewVector.ToOrientationRotator();
+
+			RotatedView = RotatedViewRotator + FRotator(0.f, -180.f, ViewRotation.Roll);
+		}
+
+		SetViewRotation(RotatedView);
+
+		// Set the new rotated look-at
+		FVector RotatedLookAtOffset = DeltaRotationTransform.TransformVector(LookAtOffset);
+		FVector RotatedLookAt = DefaultOrbitLocation + RotatedLookAtOffset;
+		SetLookAtLocation(RotatedLookAt);
+
+		// Set the new rotated view location
+		FVector RotatedViewOffset = DeltaRotationTransform.TransformVector(ViewLocationOffset);
+		FVector RotatedViewLocation = DefaultOrbitLocation + RotatedViewOffset;
+		SetViewLocation(RotatedViewLocation);
+	}
+	else
+	{
+		ToggleOrbitCamera(true);
+
+		FViewportCameraTransform& ViewTransform = GetViewTransform();
+		
+		SetViewRotation( GetViewRotation() + FRotator( InOrbit.Pitch, -InOrbit.Yaw, InOrbit.Roll ) );
+
+		/*
+		 * Recalculates the view location according to the new SetViewRotation() did earlier.
+		 */
+		SetViewLocation(ViewTransform.ComputeOrbitMatrix().Inverse().GetOrigin());
+
+		ToggleOrbitCamera(false);
+	}
+	
+	PerspectiveCameraMoved();
+}
+
+void FEditorViewportClient::DollyPerspectiveCamera(double InDelta)
+{
+	ToggleOrbitCamera(true);
+	
+	FViewportCameraTransform& ViewTransform = GetViewTransform();
+	
+	const float CameraSpeed = GetCameraSpeed();
+	const float CameraSpeedDistanceScale = ShouldScaleCameraSpeedByDistance() ? FMath::Min(FVector::Dist( GetViewLocation(), GetLookAtLocation() ) / 1000.f, 1000.f) : 1.0f;
+	
+	FMatrix OrbitMatrix = ViewTransform.ComputeOrbitMatrix().InverseFast();
+
+	FVector DeltaLocation = FVector(0, InDelta * CameraSpeed * CameraSpeedDistanceScale, 0);
+
+	FVector LookAt = ViewTransform.GetLookAt();
+
+	// Orient the delta down the view direction towards the look at
+	FMatrix RotMat =
+		FTranslationMatrix( -LookAt ) *
+		FRotationMatrix( FRotator(0,GetViewRotation().Yaw,0) ) *
+		FRotationMatrix( FRotator(0, 0, GetViewRotation().Pitch));
+
+	FVector TransformedDelta = RotMat.InverseFast().TransformVector(DeltaLocation);
+
+	SetViewLocation( OrbitMatrix.GetOrigin() + TransformedDelta );
+
+	ToggleOrbitCamera(false);
 }
 
 /**
@@ -2648,7 +2834,7 @@ void FEditorViewportClient::UpdateMouseDelta()
 	if( Viewport )
 	{
 		// If mouse delta tracker has delta OR there is transform delta coming from ITF Viewport Interaction, handle it
-		if (!DragDelta.IsNearlyZero() || ViewportNavigationHelper->HasTransformDelta())
+		if (!DragDelta.IsNearlyZero())
 		{
 			const bool LeftMouseButtonDown = Viewport->KeyState(EKeys::LeftMouseButton);
 			const bool MiddleMouseButtonDown = Viewport->KeyState(EKeys::MiddleMouseButton);
@@ -2666,13 +2852,7 @@ void FEditorViewportClient::UpdateMouseDelta()
 			FVector Scale = FVector::ZeroVector;
 			EAxisList::Type CurrentAxis = Widget->GetCurrentAxis();
 
-			// Try to handle ITF Viewport inputs before legacy (currently zoom and camera drag ones)
-			if (IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Zoom) ||
-				IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraDrag))
-			{
-				ViewportNavigationHelper->ConsumeTransformDelta(Drag, Rot);
-			}
-			else if ( IsOrtho() && ( LeftMouseButtonDown || bIsUsingTrackpad ) && RightMouseButtonDown )
+			if ( IsOrtho() && ( LeftMouseButtonDown || bIsUsingTrackpad ) && RightMouseButtonDown )
 			{
 				bWidgetAxisControlledByDrag = false;
 				Widget->SetCurrentAxis( EAxisList::None );

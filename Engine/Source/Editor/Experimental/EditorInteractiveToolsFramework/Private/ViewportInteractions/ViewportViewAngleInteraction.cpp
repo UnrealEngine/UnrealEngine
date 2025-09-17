@@ -73,9 +73,3 @@ void UViewportViewAngleInteraction::OnDragDelta(float InMouseDeltaX, float InMou
 		ViewportRotationDelta += RotDelta;
 	}
 }
-
-FDeviceButtonState UViewportViewAngleInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
-{
-	return Input.Mouse.Right;
-}
-
