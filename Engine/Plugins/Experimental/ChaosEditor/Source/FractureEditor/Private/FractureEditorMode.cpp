@@ -260,10 +260,16 @@ void UFractureEditorMode::DrawHUD(FEditorViewportClient* ViewportClient, FViewpo
 
 void UFractureEditorMode::RenderSelectionAsBoxes(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
 {
-	// this is a uggestion has nanite based geometry collection may want to override it 
+	// this is a suggestion has nanite based geometry collection may want to override it 
 	bool bShouldDisplayBounds = false;
 	if (const UFractureSettings* FractureSettings = GetDefault<UFractureSettings>())
 	{
+		// early exit if the None option has been selected
+		if (FractureSettings->SelectionDisplayMode == EFractureSelectionDisplayMode::None)
+		{
+			return;
+		}
+
 		bShouldDisplayBounds = (FractureSettings->SelectionDisplayMode == EFractureSelectionDisplayMode::BoundingBox);
 	}
 
