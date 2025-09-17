@@ -2616,19 +2616,37 @@ void UObject::ThreadedPostLoadAssetRegistryTags(FPostLoadAssetRegistryTagsContex
 	ensureMsgf(GetClass()->HasAnyClassFlags(CLASS_Native), TEXT("ThreadedPostLoadAssetRegistryTags should not be called on non-native types. Detected a call on type '%s'"),
 		*GetClass()->GetName());
 
+	// Before executing any postloads, check whether we will be able to complete.
+	bool bHasAssetRegistrySearchableProperties = GetClass()->HasAssetRegistrySearchableProperties();
+	UScriptStruct* SparseClassDataStruct = nullptr;
+	const void* SparseClassData = nullptr;
+	if (bHasAssetRegistrySearchableProperties)
+	{
+		SparseClassDataStruct = GetClass()->GetSparseClassDataStruct();
+		if (SparseClassDataStruct)
+		{
+			SparseClassData = GetClass()->GetSparseClassData(
+				Context.CanCreateObjects() ? EGetSparseClassDataMethod::ArchetypeIfNull
+				: EGetSparseClassDataMethod::DeferIfNull);
+			if (!SparseClassData)
+			{
+				Context.SetPostLoadCouldComplete(false);
+				return;
+			}
+		}
+	}
+
 	ThreadedPostLoadAssetRegistryTagsOverride(Context);
 
-	if (GetClass()->HasAssetRegistrySearchableProperties())
+	if (bHasAssetRegistrySearchableProperties)
 	{
 		for (TFieldIterator<FProperty> PropertyIt(GetClass()); PropertyIt; ++PropertyIt)
 		{
 			PostLoadAssetRegistryTagProperty(*PropertyIt, Context);
 		}
 
-		UScriptStruct* SparseClassDataStruct = GetClass()->GetSparseClassDataStruct();
 		if (SparseClassDataStruct)
 		{
-			const void* SparseClassData = GetClass()->GetSparseClassData(EGetSparseClassDataMethod::ArchetypeIfNull);
 			for (TFieldIterator<FProperty> PropertyIt(SparseClassDataStruct); PropertyIt; ++PropertyIt)
 			{
 				PostLoadAssetRegistryTagProperty(*PropertyIt, Context);

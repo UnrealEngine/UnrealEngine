@@ -355,6 +355,23 @@ struct FFilterTagRules
 	bool bContainsAnyUnresolvedRule = false;
 };
 } // namespace Impl within namespace UE::AssetRegistry
+
+/** Options for how AssetRegistry functions should handle operations that must only be run on the gamethread. */
+enum class EDeferFlag
+{
+	/** The function is running on the gamethread currently, it can execute the operation. */
+	CanExecuteGameThread,
+	/** The function should mark itself temporarily failed and the caller will try again later. */
+	RetryLater,
+	/** The function should send a message to the game thread to execute the operation there. */
+	QueueToGameThread,
+	/**
+	 * The function can not execute, can not defer, cannot queue; it has to complete its task now.
+	 * Skip the operation, and log warnings or errors if the skipping will cause problems.
+	 */
+	BypassNow,
+};
+
 } // namespace UE::AssetRegistry
 
 /** Returns true if ANY work remains to be done. This work might require the game thread. */
@@ -463,7 +480,20 @@ public:
 	void WaitForGathererIdle(float TimeoutSeconds);
 	/** Consume any results from the gatherer and return its status */
 	Impl::EGatherStatus TickGatherer(Impl::FTickContext& TickContext);
-
+	/**
+	 * During gamethread tick, if we find that the background thread is active in TickGatherer, process any classes
+	 * that the background requested from the gamethread tick.
+	 */
+	void ProcessGameThreadRequestedClasses();
+	/**
+	 * If TickContext is on a background thread and the game thread has executed ProcessGameThreadRequestedClasses,
+	 * retry all assets in AssetsForGameThread by moving them to the any-thread Assets queue.
+	 */
+	void ConditionalRetryGatherAssetsForGameThread(Impl::FTickContext& TickContext);
+	/** Clear GameThreadRequestedClasses if AssetsForGameThread is empty. */
+	void ConditionalClearGameThreadRequestedClasses(Impl::FTickContext& TickContext);
+	/** Add a class to GameThreadRequestedClasses and set the sentry flag to request processing. */
+	void RequestGameThreadProcessClass(const FTopLevelAssetPath& RequestedGameThreadClass);
 	/**
 	 * At some times during editor startup, depending on config settings, we might want to block
 	 * on the gather, and not tick the rest of the editor. When we want that to happen, we set
@@ -613,13 +643,14 @@ private:
 	/**
 	 * Called every tick to when data is retrieved by the background asset search.
 	 * If TickStartTime is < 0, the entire list of gathered assets will be cached. Also used in sychronous searches
-	 * The DeferredResults array contains assets that were not ready for processing due to required UClass's not being loaded
+	 * The DeferredResults array receives assets that were not ready for processing due to required UClass's not being loaded.
 	 */
 	void AssetSearchDataGathered(Impl::FEventContext& EventContext,
 		TMultiMap<FName, TUniquePtr<FAssetData>>& AssetResults, 
-		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredResults,\
+		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredResults,
 		Impl::FInterruptionContext& InOutInterruptionContext,
-		TOptional<TSet<FString>>& MountPointsForVerifyAfterGather);
+		TOptional<TSet<FString>>& MountPointsForVerifyAfterGather,
+		EDeferFlag DeferFlag);
 	/** Validate assets gathered from disk before adding them to the AssetRegistry. */
 	bool ShouldSkipGatheredAsset(FAssetData& AssetData);
 
@@ -666,9 +697,12 @@ private:
 	/**
 	 * Calls PostLoadAssetRegistryTags on the CDO of the asset class this data represents.
 	 * @param AssetData Existing asset data
-	 * @return Returns false if the required parent UClass is not yet available
+	 * @param OutRequestedGameThreadClass If the postload fails because a class needs processing on the gamethread, this
+	 *        variable receives the classname. Otherwise it is empty.
+	 * @return Returns false if required UClass data is not yet available and we are not forced to complete.
 	 */
-	bool TryPostLoadAssetRegistryTags(FAssetData* AssetData);
+	bool TryPostLoadAssetRegistryTags(FAssetData* AssetData, EDeferFlag DeferFlag,
+		FTopLevelAssetPath& OutRequestedGameThreadClass);
 
 	/** If new gatherers were registered, this call will refresh the mapping */
 	void RebuildAssetDependencyGathererMapIfNeeded();
@@ -764,6 +798,12 @@ private:
 	TMultiMap<FName, TUniquePtr<FAssetData>> DeferredAssetsForGameThread;
 	TMultiMap<FName, FPackageDependencyData> DeferredDependencies;
 	TMultiMap<FName, FPackageDependencyData> DeferredDependenciesForGameThread;
+	/** Classes that some of the AssetsForGameThread need processed on the gamethread before a retry. */
+	TSet<FTopLevelAssetPath> GameThreadRequestedClasses;
+	FCriticalSection GameThreadRequestedClassesLock;
+	/** Sentry values read by gamethread and gatherthread to performantly coordinate on GameThreadRequestedClasses. */
+	std::atomic<bool> bGameThreadRequestedClassesShouldRetry{ false };
+	std::atomic<bool> bGameThreadRequestedClassesShouldProcess{ false };
 
 #if !NO_LOGGING
 	/** Memory profiling information: How much memory is being used by the tags for each class. */
@@ -818,7 +858,8 @@ private:
 
 	bool bVerboseLogging;
 
-	bool bForceCompletionEvenIfPostLoadsFail = false;
+	bool bForceCompletionEvenIfClassNotLoaded = false;
+	bool bForceCompletionEvenIfNotOnGameThread = false;
 	bool bProcessedAnyAssetsAfterRetryDeferred = true;
 	float MaxSecondsPerFrame = 0.04f;
 

@@ -935,17 +935,23 @@ public:
 	/** Contains an AssetData referencing the asset to be processed and an array of tags and values to be updated on that asset */
 	struct FPostLoadAssetRegistryTagsContext
 	{
-		FPostLoadAssetRegistryTagsContext(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& InTagsAndValuesToUpdate)
-		: AssetData(InAssetData), TagsAndValuesToUpdate(InTagsAndValuesToUpdate) {}
+		FPostLoadAssetRegistryTagsContext(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& InTagsAndValuesToUpdate,
+			bool bInCanCreateObjects)
+		: AssetData(InAssetData), TagsAndValuesToUpdate(InTagsAndValuesToUpdate), bCanCreateObjects(bInCanCreateObjects) { }
 
 		const FAssetData& GetAssetData() const { return AssetData; }
 		void AddTagToUpdate(const FAssetRegistryTag& Tag) { TagsAndValuesToUpdate.Add(Tag); }
 
+		bool CanCreateObjects() const { return bCanCreateObjects; }
+		bool PostLoadCouldComplete() const { return bPostLoadCouldComplete; }
+		void SetPostLoadCouldComplete(bool bValue) { bPostLoadCouldComplete = bValue; }
 	private:
 		/** The AssetData being considered */
 		const FAssetData& AssetData;
 		/** The asset registry tags to be updated for this asset data */
 		TArray<FAssetRegistryTag>& TagsAndValuesToUpdate;
+		bool bCanCreateObjects = true;
+		bool bPostLoadCouldComplete = true;
 	};
 
 protected:

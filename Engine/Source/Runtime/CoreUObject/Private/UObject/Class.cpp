@@ -6369,10 +6369,10 @@ FArchive& operator<<(FArchive& Ar, FImplementedInterface& A)
 	return Ar;
 }
 
-const void* UClass::GetArchetypeForSparseClassData() const
+const void* UClass::GetArchetypeForSparseClassData(EGetSparseClassDataMethod GetMethod) const
 {
 	UClass* SuperClass = GetSuperClass();
-	return SuperClass ? SuperClass->GetSparseClassData(EGetSparseClassDataMethod::ArchetypeIfNull) : nullptr;
+	return SuperClass ? SuperClass->GetSparseClassData(GetMethod) : nullptr;
 }
 
 UScriptStruct* UClass::GetSparseClassDataArchetypeStruct() const
@@ -6734,14 +6734,22 @@ const void* UClass::GetSparseClassData(const EGetSparseClassDataMethod GetMethod
 	case EGetSparseClassDataMethod::ArchetypeIfNull:
 		// Use the archetype data only when it's the expected type, otherwise the result may be cast to an incorrect type by the caller
 		return SparseClassDataStruct == GetSparseClassDataArchetypeStruct()
-			? GetArchetypeForSparseClassData()
+			? GetArchetypeForSparseClassData(GetMethod)
 			: CreateSparseClassData();
 
-	default:
-		break;
-	}
+	case EGetSparseClassDataMethod::DeferIfNull:
+		// Use the archetype data only when it's the expected type, otherwise the result may be cast to an incorrect type by the caller
+		return SparseClassDataStruct == GetSparseClassDataArchetypeStruct()
+			? GetArchetypeForSparseClassData(GetMethod)
+			: nullptr;
 
-	return nullptr;
+	case EGetSparseClassDataMethod::ReturnIfNull:
+		return nullptr;
+
+	default:
+		checkNoEntry();
+		return nullptr;
+	}
 }
 
 UScriptStruct* UClass::GetSparseClassDataStruct() const

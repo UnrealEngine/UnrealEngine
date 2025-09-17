@@ -1221,7 +1221,7 @@ void UBlueprint::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistr
 
 void UBlueprint::PostLoadBlueprintAssetRegistryTags(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& OutTagsAndValuesToUpdate)
 {
-	FPostLoadAssetRegistryTagsContext Context(InAssetData, OutTagsAndValuesToUpdate);
+	FPostLoadAssetRegistryTagsContext Context(InAssetData, OutTagsAndValuesToUpdate, IsInGameThread());
 	PostLoadBlueprintAssetRegistryTags(Context);
 }
 
