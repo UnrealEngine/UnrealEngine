@@ -138,6 +138,16 @@ namespace UnrealBuildTool
 		AVX512,
 
 		/// <summary>
+		/// Enables the use of Intel Advanced Vector Extensions 10 version 1 instructions
+		/// </summary>
+		AVX10_1,
+
+		/// <summary>
+		/// Enables the use of Intel Advanced Vector Extensions 10 version 2 instructions
+		/// </summary>
+		AVX10_2,
+
+		/// <summary>
 		/// Use the default minimum architecture
 		/// </summary>
 		Default = None,
