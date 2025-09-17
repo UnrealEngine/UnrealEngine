@@ -3051,7 +3051,7 @@ void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHan
 	}
 	else
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot replicated object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot replicate object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
 	}
 
 	ensureMsgf(false, TEXT("Client disabled replication for %s. Client was unable to read the creation data and did not spawn the netobject."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));

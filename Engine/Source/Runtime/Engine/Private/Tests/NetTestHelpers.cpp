@@ -385,6 +385,13 @@ bool FTestWorlds::CreateAndConnectClient()
 	return bConnected;
 }
 
+int32 FTestWorlds::ConnectNewClient()
+{
+	Clients.Emplace(FTestWorldInstance::CreateClient(Server.GetPort()));
+	const bool bConnected = WaitForClientConnect(Clients.Last());
+	return bConnected ? (Clients.Num()-1) : INDEX_NONE;
+}
+
 bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
 {
 	bool bConnected = TickAllUntil([&Client]()

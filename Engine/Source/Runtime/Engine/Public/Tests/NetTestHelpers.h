@@ -200,8 +200,11 @@ struct FTestWorlds
 	ENGINE_API void SetTickInSeconds(float TickInSeconds);
 	float GetTickDeltaSeconds() const { return TickDeltaSeconds; }
 	
-	/** Create a client and fully connect it to the server before returning */
+	/** Create a client and fully connect it to the server. Returns true if the connection succeeded */
 	ENGINE_API bool CreateAndConnectClient();
+
+	/** Create a new client and connect it to the server. Returns the ClientID of the new client or INDEX_NONE if it failed to connect. */
+	ENGINE_API int32 ConnectNewClient();
 
 	/** Ticks all server & client worlds NumTick times synchronously. */
 	ENGINE_API void TickAll(int32 NumTicks=1);
