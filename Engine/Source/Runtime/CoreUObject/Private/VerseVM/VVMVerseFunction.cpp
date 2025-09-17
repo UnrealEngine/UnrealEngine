@@ -135,3 +135,23 @@ bool UVerseFunction::TryBindingCoroutine()
 }
 
 #endif
+
+#if WITH_VERSE_VM
+TOptional<FName> UVerseFunction::MaybeGetUFunctionFName(const Verse::VValue& Value)
+{
+	FUtf8StringView Name;
+	if (Verse::VFunction* Func = Value.DynamicCast<Verse::VFunction>())
+	{
+		Name = Func->Procedure->Name->AsStringView();
+	}
+	else if (Verse::VNativeFunction* NativeFunc = Value.DynamicCast<Verse::VNativeFunction>())
+	{
+		Name = NativeFunc->Name->AsStringView();
+	}
+	else
+	{
+		return NullOpt;
+	}
+	return {Verse::Names::VerseFuncToUEFName(StringCast<TCHAR>(Name.GetData(), Name.Len()))};
+}
+#endif

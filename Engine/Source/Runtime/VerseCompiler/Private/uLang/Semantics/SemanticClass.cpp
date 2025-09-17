@@ -412,18 +412,20 @@ TArray<TSRef<CExpressionBase>> CClassDefinition::FindMembersWithPredictsAttribut
     for (;;)
     {
         CExprClassDefinition* AstNode = Def->GetAstNode();
-        ULANG_ASSERT(AstNode);
-        for (const TSRef<CExpressionBase>& Member : AstNode->Members())
+        if (AstNode)
         {
-            if (const auto& SourceFieldAst = uLang::AsNullable<CExprDataDefinition>(Member);
-                SourceFieldAst && SourceFieldAst->_DataMember->HasPredictsAttribute())
+            for (const TSRef<CExpressionBase>& Member : AstNode->Members())
             {
-                Result.Add(Member);
-            }
-            else if (const auto& SourceFuncAst = uLang::AsNullable<CExprFunctionDefinition>(Member);
-                     SourceFuncAst && SourceFuncAst->HasUserAddedPredictsEffect(GetProgram()))
-            {
-                Result.Add(Member);
+                if (const auto& SourceFieldAst = uLang::AsNullable<CExprDataDefinition>(Member);
+                    SourceFieldAst && SourceFieldAst->_DataMember->HasPredictsAttribute())
+                {
+                    Result.Add(Member);
+                }
+                else if (const auto& SourceFuncAst = uLang::AsNullable<CExprFunctionDefinition>(Member);
+                         SourceFuncAst && SourceFuncAst->HasUserAddedPredictsEffect(GetProgram()))
+                {
+                    Result.Add(Member);
+                }
             }
         }
 

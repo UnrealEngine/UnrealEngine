@@ -209,6 +209,7 @@ public:
     mutable bool _bIsAccessorOfSomeClassVar = false; // HACK: using mutable here to set this after the fact
 
     UE_API bool CanBeCalledFromPredicts() const;
+	UE_API const CFunction* GetPredictsCoercedOriginalFunction() const;
 
 private:
     const int32_t _Index;

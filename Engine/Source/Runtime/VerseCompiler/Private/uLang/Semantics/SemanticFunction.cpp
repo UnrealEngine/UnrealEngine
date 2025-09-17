@@ -248,14 +248,21 @@ CExprFunctionDefinition* CFunction::GetIrNode(bool bForce) const
 
 bool CFunction::CanBeCalledFromPredicts() const
 {
+	return GetPredictsCoercedOriginalFunction() != nullptr;
+}
+
+const CFunction* CFunction::GetPredictsCoercedOriginalFunction() const
+{
     for (const CFunction* Func = this; Func; Func = Func->_CoercedOriginalFunction)
     {
         if (Func->_Signature.GetFunctionType()->CanBeCalledFromPredicts())
         {
-            return true;
+            return Func;
         }
     }
 
-    return false;
+    return nullptr;
 }
+
+
 }  // namespace uLang

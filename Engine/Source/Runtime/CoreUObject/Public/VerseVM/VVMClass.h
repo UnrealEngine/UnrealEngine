@@ -54,6 +54,8 @@ enum class EArchetypeEntryFlags : uint8
 	IsInstanced = 1 << 2,
 	/// If the field's FProperty for this used the entry's qualified name
 	UseCRCName = 1 << 3,
+	/// If the field has the <predicts> attribute (for data) or effect (for functions)
+	Predicts = 1 << 4,
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 
@@ -76,6 +78,7 @@ struct VArchetype : VCell
 		bool UseCRCName() const;
 		bool HasDefaultValueExpression() const;
 		bool IsInstanced() const;
+		bool IsPredicts() const;
 
 		/// Checks if the entry refers to a method that is unbound (i.e. has no `Self`).
 		COREUOBJECT_API bool IsMethod() const;
@@ -159,6 +162,7 @@ struct VClass : VNamedType
 		UniversallyAccessible = 1 << 6,
 		EpicInternal = 1 << 7,
 		VNIEpicInternal = 1 << 8,
+		Predicts = 1 << 9,
 	};
 
 	EKind GetKind() const { return Kind; }

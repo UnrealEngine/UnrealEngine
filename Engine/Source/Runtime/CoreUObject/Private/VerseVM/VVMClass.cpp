@@ -341,6 +341,13 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 
 	(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
 
+	if (EnumHasAllFlags(Flags, EFlags::Predicts) && !Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
+		check(Environment);
+		Environment->InitPredictsState(Object);
+	}
+
 	return VNativeConstructorWrapper::New(Context, *Object);
 }
 
@@ -880,7 +887,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	VShape* Shape = nullptr;
 	{
 		FField::FLinkedListBuilder PropertyListBuilder(&NativeStruct->ChildProperties);
-		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder](VArchetype::VEntry& Entry, int32 Index, bool bHasAttributes) {
+		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder, VerseClass](VArchetype::VEntry& Entry, int32 Index, bool bHasAttributes) {
 			FUtf8StringView PropName = Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView());
 			FUtf8StringView CrcPropName = Entry.UseCRCName() ? Entry.Name.Get()->AsStringView() : PropName;
 
@@ -931,6 +938,12 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 					V_DIE("The imported type: `%s` does not contain the required property `%s`", *GetBaseName().AsString(), *PropNameString);
 				}
 			}
+
+			if (Entry.IsPredicts())
+			{
+				VerseClass->PredictsVarNames.Add(FAnsiString{PropName}, FieldProperty->GetFName());
+			}
+
 			return FieldProperty;
 		};
 
@@ -945,6 +958,15 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 				FName DisplayName(Names::RemoveQualifier(Entry.Name->AsStringView()));
 				VerseClass->DisplayNameToUENameFunctionMap.Add(DisplayName, Function->GetFName());
 			}
+
+			if (Entry.IsPredicts())
+			{
+				if (const TOptional<FName> Name = UVerseFunction::MaybeGetUFunctionFName(Entry.Value.Get()))
+				{
+					VerseClass->PredictsFunctionNames.Add(*Name);
+				}
+			}
+
 			return Function;
 		};
 
