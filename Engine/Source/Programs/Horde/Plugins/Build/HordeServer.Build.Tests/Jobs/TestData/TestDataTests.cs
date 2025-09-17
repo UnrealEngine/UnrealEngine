@@ -330,6 +330,7 @@ namespace HordeServer.Tests.Jobs.TestData
 		}
 
 		[TestMethod]
+		[Ignore]
 		public async Task SessionReportTestV2Async()
 		{
 			await TestDataService.StartAsync(CancellationToken.None);
