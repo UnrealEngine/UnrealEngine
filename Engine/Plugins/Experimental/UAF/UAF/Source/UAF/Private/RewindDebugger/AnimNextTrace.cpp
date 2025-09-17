@@ -223,7 +223,9 @@ bool FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVari
 						FMemoryWriter WriterArchive(ArchiveData);
 						FObjectAsTraceIdProxyArchive Archive(WriterArchive);
 						Archive.UsingCustomVersion(CustomVersionGUID);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						Archive.UsingCustomVersion(FPropertyBagCustomVersion::GUID);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						Archive << PropertyDescriptions;
 
 						UE_TRACE_LOG(UAF, InstanceVariableDescriptions, UAFChannel)
