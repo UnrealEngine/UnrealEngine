@@ -23,6 +23,8 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<const FSubmixDashboardEntry&>(InData);
 		};
+
+		const FSlateColor SubmixMeterTextColor(FColor(30, 240, 90));
 	}
 
 	FSubmixDashboardViewFactory::FSubmixDashboardViewFactory()
@@ -41,20 +43,16 @@ namespace UE::Audio::Insights
 		SortByColumn = "Name";
 		SortMode     = EColumnSortMode::Ascending;
 
-#if WITH_EDITOR
-		SubmixProvider->OnSubmixAssetAdded.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
-		SubmixProvider->OnSubmixAssetRemoved.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
-		SubmixProvider->OnSubmixAssetListUpdated.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
-#endif // WITH_EDITOR
+		SubmixProvider->OnSubmixAdded.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnSubmixAdded);
+		SubmixProvider->OnSubmixRemoved.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnSubmixRemoved);
+		SubmixProvider->OnSubmixListUpdated.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
 	}
 
 	FSubmixDashboardViewFactory::~FSubmixDashboardViewFactory()
 	{
-#if WITH_EDITOR
-		SubmixProvider->OnSubmixAssetAdded.Unbind();
-		SubmixProvider->OnSubmixAssetRemoved.Unbind();
-		SubmixProvider->OnSubmixAssetListUpdated.Unbind();
-#endif // WITH_EDITOR
+		SubmixProvider->OnSubmixAdded.Unbind();
+		SubmixProvider->OnSubmixRemoved.Unbind();
+		SubmixProvider->OnSubmixListUpdated.Unbind();
 	}
 
 	FName FSubmixDashboardViewFactory::GetName() const
@@ -114,11 +112,8 @@ namespace UE::Audio::Insights
 			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*InRowData);
 			const uint32 SubmixId = SubmixDashboardEntry.SubmixId;
 
-			const bool bIsSubmixChecked = SubmixCheckboxCheckedStates.FindOrAdd(SubmixId);
-
-			if (bIsSubmixChecked)
+			if (CheckedSubmixes.Find(SubmixId) != nullptr)
 			{
-				SendSubmixEnvelopeFollowerCVar(bIsSubmixChecked, SubmixDashboardEntry);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
 			}
 
@@ -130,10 +125,7 @@ namespace UE::Audio::Insights
 					SNew(SCheckBox)
 					.IsChecked_Lambda([this, SubmixId]()
 					{
-						const bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SubmixId);
-						const bool bIsSubmixChecked = FoundSubmixCheckedState && *FoundSubmixCheckedState == true;
-
-						return bIsSubmixChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						return CheckedSubmixes.Find(SubmixId) != nullptr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
@@ -141,19 +133,16 @@ namespace UE::Audio::Insights
 
 						const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*InRowData);
 
-						if (bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SubmixDashboardEntry.SubmixId))
-						{
-							*FoundSubmixCheckedState = bIsChecked;
-						}
-
 						SendSubmixEnvelopeFollowerCVar(bIsChecked, SubmixDashboardEntry);
 
 						if (bIsChecked)
 						{
-							FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), FSlateColor(FColor(30, 240, 90)));
+							CheckedSubmixes.Emplace(SubmixDashboardEntry.SubmixId);
+							FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
 						}
 						else
 						{
+							CheckedSubmixes.Remove(SubmixDashboardEntry.SubmixId);
 							FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId);
 						}
 					})
@@ -209,8 +198,6 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSubmixDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
-		using namespace FSubmixDashboardViewFactoryPrivate;
-
 		if (!DashboardWidget.IsValid())
 		{
 			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
@@ -231,18 +218,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		// Update audio meters (if any has been checked previously)
-		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
-		{
-			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
-
-			if (const bool* bFoundSubmixCheckboxCheckedState = SubmixCheckboxCheckedStates.Find(SubmixDashboardEntry.SubmixId))
-			{
-				if (*bFoundSubmixCheckboxCheckedState)
-				{
-					FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
-				}
-			}
-		}
+		UpdateAudioMeters();
 
 		return DashboardWidget->AsShared();
 	}
@@ -361,6 +337,50 @@ namespace UE::Audio::Insights
 			}
 		}
 	}
+	
+	void FSubmixDashboardViewFactory::UpdateAudioMeters()
+	{
+		using namespace FSubmixDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
+		{
+			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
+
+			if (CheckedSubmixes.Find(SubmixDashboardEntry.SubmixId) != nullptr)
+			{
+				SendSubmixEnvelopeFollowerCVar(true, SubmixDashboardEntry);
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
+			}
+		}
+	}
+
+	void FSubmixDashboardViewFactory::HandleOnSubmixAdded(const uint32 InSubmixId)
+	{
+		RequestListRefresh();
+	}
+
+	void FSubmixDashboardViewFactory::HandleOnSubmixRemoved(const uint32 InSubmixId)
+	{
+		using namespace FSubmixDashboardViewFactoryPrivate;
+
+		const TSharedPtr<IDashboardDataViewEntry>* FoundEntry = DataViewEntries.FindByPredicate([&InSubmixId](const TSharedPtr<IDashboardDataViewEntry>& Entry)
+		{
+			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
+
+			return SubmixDashboardEntry.SubmixId == InSubmixId;
+		});
+
+		if (FoundEntry)
+		{
+			const TSharedPtr<IDashboardDataViewEntry> Entry   = *FoundEntry;
+			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
+
+			SendSubmixEnvelopeFollowerCVar(false, SubmixDashboardEntry);
+		}
+
+		FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InSubmixId);
+		RequestListRefresh();
+	}
 
 	void FSubmixDashboardViewFactory::RequestListRefresh()
 	{
@@ -368,6 +388,8 @@ namespace UE::Audio::Insights
 		{
 			FilteredEntriesListView->RequestListRefresh();
 		}
+
+		UpdateAudioMeters();
 	}
 } // namespace UE::Audio::Insights
 

@@ -8,7 +8,7 @@
 
 #if WITH_EDITOR
 #include "Delegates/Delegate.h"
-#include "Providers/AudioBusAssetProvider.h"
+#include "Providers/AssetProvider.h"
 #endif // WITH_EDITOR
 
 namespace UE::Audio::Insights
@@ -38,22 +38,23 @@ namespace UE::Audio::Insights
 	private:
 		virtual bool ProcessMessages() override;
 
-		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
-
 #if WITH_EDITOR
 		virtual void OnTimeControlMethodReset() override;
 
-		void HandleOnAudioBusAssetAdded(const TSharedPtr<FAudioBusDashboardEntry>& InAudioBusDashboardEntry);
-		void HandleOnAudioBusAssetRemoved(const uint32 InAudioBusId);
-		void HandleOnAudioBusAssetListUpdated(const TArray<TSharedPtr<FAudioBusDashboardEntry>>& InAudioBusAssetEntries);
+		void HandleOnAudioBusAssetAdded(const FString& InAssetPath);
+		void HandleOnAudioBusAssetRemoved(const FString& InAssetPath);
+		void HandleOnAudioBusAssetListUpdated(const TArray<FString>& InAssetPaths);
 #else
 		TUniquePtr<FAudioBusSessionCachedMessages> SessionCachedMessages;
 #endif // WITH_EDITOR
 
+		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
+
 		FAudioBusMessages TraceMessages;
 
 #if WITH_EDITOR
-		FAudioBusAssetProvider AudioBusAssetProvider;
+		TAssetProvider<UAudioBus> AudioBusAssetProvider;
+		bool bAssetsUpdated = false;
 #endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights

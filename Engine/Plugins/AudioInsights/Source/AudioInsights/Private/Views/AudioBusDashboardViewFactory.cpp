@@ -40,6 +40,8 @@ namespace UE::Audio::Insights
 			IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
 			AudioInsightsTraceModule.ExecuteConsoleCommand(AudioBusCommandStr);
 		}
+
+		const FSlateColor AudioBusMeterTextColor(FColor(80, 200, 255));
 	}
 
 	FAudioBusDashboardViewFactory::FAudioBusDashboardViewFactory()
@@ -127,11 +129,8 @@ namespace UE::Audio::Insights
 			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
 			const uint32 AudioBusId = AudioBusDashboardEntry.AudioBusId;
 
-			const bool bIsAudioBusChecked = AudioBusCheckboxCheckedStates.FindOrAdd(AudioBusId);
-
-			if (bIsAudioBusChecked)
+			if (CheckedAudioBuses.Find(AudioBusId) != nullptr)
 			{
-				SendAudioBusEnvelopeFollowerCVar(bIsAudioBusChecked, AudioBusDashboardEntry.AudioBusId);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
 			}
 
@@ -143,10 +142,7 @@ namespace UE::Audio::Insights
 					SNew(SCheckBox)
 					.IsChecked_Lambda([this, AudioBusId]()
 					{
-						const bool* FoundAudioBusCheckedState = AudioBusCheckboxCheckedStates.Find(AudioBusId);
-						const bool bIsAudioBusChecked = FoundAudioBusCheckedState && *FoundAudioBusCheckedState == true;
-
-						return bIsAudioBusChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						return CheckedAudioBuses.Find(AudioBusId) != nullptr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
@@ -154,19 +150,16 @@ namespace UE::Audio::Insights
 
 						const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
 
-						if (bool* FoundAudioBusCheckedState = AudioBusCheckboxCheckedStates.Find(AudioBusDashboardEntry.AudioBusId))
-						{
-							*FoundAudioBusCheckedState = bIsChecked;
-						}
-
 						SendAudioBusEnvelopeFollowerCVar(bIsChecked, AudioBusDashboardEntry.AudioBusId);
 
 						if (bIsChecked)
 						{
-							FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), FSlateColor(FColor(80, 200, 255)));
+							CheckedAudioBuses.Emplace(AudioBusDashboardEntry.AudioBusId);
+							FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
 						}
 						else
 						{
+							CheckedAudioBuses.Remove(AudioBusDashboardEntry.AudioBusId);
 							FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId);
 						}
 					})
@@ -182,7 +175,7 @@ namespace UE::Audio::Insights
 				[
 					SNew(STextBlock)
 					.Text(ValueText)
-					.ColorAndOpacity(AudioBusDashboardEntry.AudioBusType == EAudioBusType::CodeGenerated ? FSlateColor(FColor(80, 200, 255)) : FSlateColor::UseForeground())
+					.ColorAndOpacity(AudioBusDashboardEntry.AudioBusType == EAudioBusType::CodeGenerated ? AudioBusMeterTextColor : FSlateColor::UseForeground())
 					.OnDoubleClicked_Lambda([this, InRowData](const FGeometry& MyGeometry, const FPointerEvent& PointerEvent)
 					{
 #if WITH_EDITOR
@@ -281,8 +274,6 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FAudioBusDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
-		using namespace FAudioBusDashboardViewFactoryPrivate;
-
 		if (!DashboardWidget.IsValid())
 		{
 			SAssignNew(DashboardWidget, SVerticalBox)
@@ -315,18 +306,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		// Update audio meters (if any has been checked previously)
-		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
-		{
-			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
-
-			if (const bool* bFoundAudioBusCheckboxCheckedState = AudioBusCheckboxCheckedStates.Find(AudioBusDashboardEntry.AudioBusId))
-			{
-				if (*bFoundAudioBusCheckboxCheckedState)
-				{
-					FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
-				}
-			}
-		}
+		UpdateAudioMeters();
 
 		return DashboardWidget->AsShared();
 	}
@@ -465,6 +445,22 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FAudioBusDashboardViewFactory::UpdateAudioMeters()
+	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
+		{
+			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
+
+			if (CheckedAudioBuses.Find(AudioBusDashboardEntry.AudioBusId) != nullptr)
+			{
+				SendAudioBusEnvelopeFollowerCVar(true, AudioBusDashboardEntry.AudioBusId);
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
+			}
+		}
+	}
+
 	void FAudioBusDashboardViewFactory::HandleOnAudioBusAdded(const uint32 InAudioBusId)
 	{
 		RequestListRefresh();
@@ -472,6 +468,9 @@ namespace UE::Audio::Insights
 
 	void FAudioBusDashboardViewFactory::HandleOnAudioBusRemoved(const uint32 InAudioBusId)
 	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		SendAudioBusEnvelopeFollowerCVar(false, InAudioBusId);
 		FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InAudioBusId);
 		RequestListRefresh();
 	}
@@ -482,6 +481,8 @@ namespace UE::Audio::Insights
 		{
 			FilteredEntriesListView->RequestListRefresh();
 		}
+
+		UpdateAudioMeters();
 	}
 } // namespace UE::Audio::Insights
 

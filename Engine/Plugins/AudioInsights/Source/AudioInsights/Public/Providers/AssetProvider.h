@@ -14,7 +14,7 @@
 
 namespace UE::Audio::Insights
 {
-	template <typename TAsset, typename TDashboardEntry>
+	template <typename TAsset>
 	class TAssetProvider
 	{
 	public:
@@ -52,18 +52,14 @@ namespace UE::Audio::Insights
 			UpdateAssetNames();
 		}
 
-		DECLARE_DELEGATE_OneParam(FOnAssetAdded, const TSharedPtr<TDashboardEntry>& /*DashboardEntry*/);
+		DECLARE_DELEGATE_OneParam(FOnAssetAdded, const FString& /*AssetPath*/);
 		FOnAssetAdded OnAssetAdded;
 
-		DECLARE_DELEGATE_OneParam(FOnAssetRemoved, const uint32 /*AssetId*/);
+		DECLARE_DELEGATE_OneParam(FOnAssetRemoved, const FString& /*AssetPath*/);
 		FOnAssetRemoved OnAssetRemoved;
 
-		DECLARE_DELEGATE_OneParam(FOnAssetListUpdated, const TArray<TSharedPtr<TDashboardEntry>>& /*DashboardEntries*/);
+		DECLARE_DELEGATE_OneParam(FOnAssetListUpdated, const TArray<FString>& /*AssetPaths*/);
 		FOnAssetListUpdated OnAssetListUpdated;
-
-	protected:
-		UE_API virtual uint32 GetAssetId(const TSharedPtr<TDashboardEntry>& InEntry) const = 0;
-		UE_API virtual void InitAssetEntry(TSharedPtr<TDashboardEntry>& InEntry, const FAssetData& InAssetData) = 0;
 
 	private:
 		void UpdateAssetNames()
@@ -74,64 +70,48 @@ namespace UE::Audio::Insights
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 			AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath(TAsset::StaticClass()), AssetDataArray);
 
-			// Build AssetEntries
-			AssetEntries.Reset();
+			// Collect asset paths
+			AssetPaths.Reset();
 
 			constexpr bool bShouldNotify = false;
 			for (const FAssetData& AssetData : AssetDataArray)
 			{
-				AddAsset(AssetData, bShouldNotify);
+				AddAssetPath(AssetData.GetObjectPathString(), bShouldNotify);
 			}
 
-			AssetEntries.Sort([](const TSharedPtr<TDashboardEntry>& A, const TSharedPtr<TDashboardEntry>& B)
+			AssetPaths.Sort([](const FString& A, const FString& B)
 			{
-				return A->GetDisplayName().CompareToCaseIgnored(B->GetDisplayName()) < 0;
+				return A.Compare(B, ESearchCase::IgnoreCase) < 0;
 			});
 
-			OnAssetListUpdated.ExecuteIfBound(AssetEntries);
+			OnAssetListUpdated.ExecuteIfBound(AssetPaths);
 		}
 
-		void AddAsset(const FAssetData& InAssetData, const bool bInShouldNotify)
+		void AddAssetPath(const FString& InAssetPath, const bool bInShouldNotify)
 		{
-			const bool bIsAssetEntryAlreadAdded = AssetEntries.ContainsByPredicate(
-				[AssetName = InAssetData.GetObjectPathString()](const TSharedPtr<TDashboardEntry>& DashboardEntry)
+			const bool bIsAssetPathAlreadAdded = AssetPaths.ContainsByPredicate(
+				[&InAssetPath](const FString& AssetPath)
 				{
-					return DashboardEntry->Name == AssetName;
+					return AssetPath == InAssetPath;
 				});
 
-			if (!bIsAssetEntryAlreadAdded)
+			if (!bIsAssetPathAlreadAdded)
 			{
-				TSharedPtr<TDashboardEntry>& DashboardEntry = AssetEntries.Add_GetRef(MakeShared<TDashboardEntry>());
-
-				InitAssetEntry(DashboardEntry, InAssetData);
+				AssetPaths.Emplace(InAssetPath);
 
 				if (bInShouldNotify)
 				{
-					OnAssetAdded.ExecuteIfBound(DashboardEntry);
+					OnAssetAdded.ExecuteIfBound(InAssetPath);
 				}
 			}
 		}
 
-		void RemoveAsset(const FAssetData& InAssetData)
+		void RemoveAssetPath(const FString& InAssetPath)
 		{
-			const TSharedPtr<TDashboardEntry>* FoundDashboardEntry = AssetEntries.FindByPredicate(
-				[AssetName = InAssetData.GetObjectPathString()](const TSharedPtr<TDashboardEntry>& InDashboardEntry)
-				{
-					return InDashboardEntry->Name == AssetName;
-				});
-
-			if (FoundDashboardEntry)
+			const int32 NumRemovedItems = AssetPaths.Remove(InAssetPath);
+			if (NumRemovedItems > 0)
 			{
-				const TSharedPtr<TDashboardEntry> DashboardEntry = *FoundDashboardEntry;
-
-				if (DashboardEntry.IsValid())
-				{
-					const uint32 AssetId = GetAssetId(DashboardEntry);
-
-					AssetEntries.Remove(DashboardEntry);
-
-					OnAssetRemoved.ExecuteIfBound(AssetId);
-				}
+				OnAssetRemoved.ExecuteIfBound(InAssetPath);
 			}
 		}
 
@@ -140,7 +120,7 @@ namespace UE::Audio::Insights
 			if (bAreFilesLoaded && InAssetData.AssetClassPath == FTopLevelAssetPath(TAsset::StaticClass()))
 			{
 				constexpr bool bShouldNotify = true;
-				AddAsset(InAssetData, bShouldNotify);
+				AddAssetPath(InAssetData.GetObjectPathString(), bShouldNotify);
 			}
 		}
 
@@ -148,7 +128,7 @@ namespace UE::Audio::Insights
 		{
 			if (InAssetData.AssetClassPath == FTopLevelAssetPath(TAsset::StaticClass()))
 			{
-				RemoveAsset(InAssetData);
+				RemoveAssetPath(InAssetData.GetObjectPathString());
 			}
 		}
 
@@ -177,9 +157,8 @@ namespace UE::Audio::Insights
 		}
 
 		bool bAreFilesLoaded = false;
-		bool bAssetEntriesNeedRefreshing = false;
 
-		TArray<TSharedPtr<TDashboardEntry>> AssetEntries;
+		TArray<FString> AssetPaths;
 	};
 } // namespace UE::Audio::Insights
 
