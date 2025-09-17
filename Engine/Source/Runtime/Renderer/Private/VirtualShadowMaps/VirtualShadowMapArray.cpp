@@ -2613,7 +2613,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 	// Note: always run this pass such that the distant lights may be marked if need be
 	{
 		FMarkCoarsePagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FMarkCoarsePagesCS::FParameters >();
-		PassParameters->MarkingParameters = GetMarkingParameters(GraphBuilder);
+		PassParameters->MarkingParameters = GetMarkingParameters(GraphBuilder, 0);
 		PassParameters->bMarkCoarsePagesLocal = CVarMarkCoarsePagesLocal.GetValueOnRenderThread() != 0 ? 1 : 0;
 		PassParameters->bIncludeNonNaniteGeometry = CVarCoarsePagesIncludeNonNanite.GetValueOnRenderThread();
 
@@ -2641,7 +2641,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 			//auto PageReceiverMasksUAV = GraphBuilder.CreateUAV(PageReceiverMasksRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 			FBaseGeneratePageFlagsParameters BaseParameters;
-			BaseParameters.MarkingParameters = GetMarkingParameters(GraphBuilder);
+			BaseParameters.MarkingParameters = GetMarkingParameters(GraphBuilder, ViewIndex);
 			BaseParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
 			BaseParameters.View = View.ViewUniformBuffer;
 			BaseParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
