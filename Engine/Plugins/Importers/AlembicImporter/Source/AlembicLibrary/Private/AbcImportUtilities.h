@@ -70,6 +70,11 @@ namespace AbcImporterUtilities
 
 	template<typename T, typename U> bool RetrieveTypedAbcData(T InSampleDataPtr, TArray<U>& OutDataArray )
 	{
+		if (!InSampleDataPtr)
+		{
+			return false;
+		}
+
 		// Allocate required memory for the OutData
 		const int32 NumEntries = InSampleDataPtr->size();
 		bool bSuccess = false; 
