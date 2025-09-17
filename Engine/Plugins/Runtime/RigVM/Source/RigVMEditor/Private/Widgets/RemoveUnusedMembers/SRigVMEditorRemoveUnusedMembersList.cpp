@@ -28,7 +28,7 @@ namespace UE::RigVMEditor
 
 		ChildSlot
 		[
-			SNew(SListView<TSharedPtr<FRigVMEditorRemoveUnusedMembersListItem>>)
+			SAssignNew(ListView, SListView<TSharedPtr<FRigVMEditorRemoveUnusedMembersListItem>>)
 			.SelectionMode(ESelectionMode::None)
 			.ListItemsSource(&Items)
 			.HeaderRow(GenerateHeaderRow())
@@ -48,6 +48,7 @@ namespace UE::RigVMEditor
 				.ColumnId(FRigVMEditorRemoveUnusedMembersColumnID::LabelRow)
 				.MinSize(40.f)
 				.FillWidth(0.9f)
+				.InitialSortMode(EColumnSortMode::Ascending)
 				.SortMode(this, &SRigVMEditorRemoveUnusedMembersList::GetColumnSortMode, FRigVMEditorRemoveUnusedMembersColumnID::LabelRow)
 				.OnSort(this, &SRigVMEditorRemoveUnusedMembersList::SortByColumnID)
 				.HeaderContent()
@@ -55,6 +56,9 @@ namespace UE::RigVMEditor
 					GenerateHeaderRowLabel()
 				]
 			);
+
+			ColumnSortMode = EColumnSortMode::Ascending;
+			SortedByColumnID = FRigVMEditorRemoveUnusedMembersColumnID::LabelRow;
 		}
 
 		// Select column
@@ -227,7 +231,10 @@ namespace UE::RigVMEditor
 		const FName& ColumnID, 
 		const EColumnSortMode::Type InSortMode)
 	{
-		const bool bAscending = InSortMode == EColumnSortMode::Ascending ? true : false;
+		ColumnSortMode = InSortMode;
+		SortedByColumnID = ColumnID;
+
+		const bool bAscending = ColumnSortMode == EColumnSortMode::Ascending ? true : false;
 
 		if (ColumnID == FRigVMEditorRemoveUnusedMembersColumnID::LabelRow)
 		{
@@ -236,8 +243,20 @@ namespace UE::RigVMEditor
 					const TSharedPtr<FRigVMEditorRemoveUnusedMembersListItem>& ItemA,
 					const TSharedPtr<FRigVMEditorRemoveUnusedMembersListItem>& ItemB)
 				{
-					return ItemA->GetMemberName().ToString() > ItemB->GetMemberName().ToString();
+					if (bAscending)
+					{
+						return ItemA->GetMemberName().ToString() > ItemB->GetMemberName().ToString();
+					}
+					else
+					{
+						return ItemA->GetMemberName().ToString() < ItemB->GetMemberName().ToString();
+					}
 				});
+
+			if (ListView.IsValid())
+			{
+				ListView->RequestListRefresh();
+			}
 		}
 	}
 }

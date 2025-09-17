@@ -10,6 +10,7 @@
 class ITableRow;
 class SHeaderRow;
 class STableViewBase;
+template <typename ItemType> class SListView;
 
 namespace UE::RigVMEditor
 {
@@ -61,6 +62,9 @@ namespace UE::RigVMEditor
 
 		/** The category to display in the header */
 		FRigVMUnusedMemberCategory Category;
+
+		/** The actual list view */
+		TSharedPtr<SListView<TSharedPtr<FRigVMEditorRemoveUnusedMembersListItem>>> ListView;
 
 		/** The member names in this list */
 		TArray<TSharedPtr<FRigVMEditorRemoveUnusedMembersListItem>> Items;
