@@ -29,7 +29,6 @@ using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
-using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 using OpenTelemetry.Trace;
 
@@ -262,7 +261,7 @@ namespace HordeServer.Issues
 			}
 		}
 
-		internal class IssueFingerprintDocument : IIssueFingerprint
+		class IssueFingerprintDocument : IIssueFingerprint
 		{
 			public string Type { get; set; }
 
@@ -290,9 +289,6 @@ namespace HordeServer.Issues
 			[BsonElement("fl2")]
 			public string? ChangeFilter { get; set; }
 
-			[BsonElement("gr")]
-			public IIssueGroupingRules GroupingRules { get; set; } = DefaultIssueGroupingRules.Instance;
-
 			[Obsolete("Use ChangeFilter instead")]
 			[BsonElement("flt"), BsonIgnoreIfNull]
 			public List<string>? LegacyChangeFilter
@@ -307,7 +303,6 @@ namespace HordeServer.Issues
 			private IssueFingerprintDocument()
 			{
 				Type = String.Empty;
-				GroupingRules = DefaultIssueGroupingRules.Instance;
 			}
 
 			public IssueFingerprintDocument(IIssueFingerprint fingerprint)
@@ -326,8 +321,6 @@ namespace HordeServer.Issues
 				}
 
 				ChangeFilter = fingerprint.ChangeFilter;
-
-				GroupingRules = fingerprint.GroupingRules;
 			}
 
 			#region Legacy
@@ -693,28 +686,6 @@ namespace HordeServer.Issues
 				cm.MapConstructor(() => new IssueMetadata("", ""), nameof(IssueMetadata.Key), nameof(IssueMetadata.Value));
 				cm.MapProperty(x => x.Key).SetElementName("k");
 				cm.MapProperty(x => x.Value).SetElementName("v");
-			});
-
-			Func<Type, bool> issueGroupingRulesSerializer = delegate (Type type)
-			{
-				if (type == typeof(DefaultIssueGroupingRules) || type == typeof(CustomizableIssueGroupingRules))
-				{
-					return true;
-				}
-				return false;
-			};
-			BsonSerializer.RegisterSerializer(new ObjectSerializer(issueGroupingRulesSerializer));
-
-			BsonClassMap.RegisterClassMap<IssueFingerprintDocument>(cm =>
-			{
-				cm.AutoMap();
-				cm.GetMemberMap(c => c.GroupingRules).SetIgnoreIfDefault(true).SetDefaultValue(DefaultIssueGroupingRules.Instance);
-			});
-
-			BsonClassMap.RegisterClassMap<CustomizableIssueGroupingRules>(cm =>
-			{
-				cm.AutoMap();
-				cm.SetDiscriminator("c");
 			});
 		}
 

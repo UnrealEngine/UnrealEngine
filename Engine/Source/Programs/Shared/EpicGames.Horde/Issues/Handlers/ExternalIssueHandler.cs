@@ -17,6 +17,7 @@ namespace EpicGames.Horde.Issues.Handlers
 	public class ExternalIssueHandler : IssueHandler
 	{
 		static readonly JsonNodeOptions s_jsonNodeOptions = new JsonNodeOptions { PropertyNameCaseInsensitive = true };
+		static readonly JsonSerializerOptions? s_jsonSerializerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
 
 		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
 
@@ -65,7 +66,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					JsonObject? issue = properties["$issue"] as JsonObject;
 					if (issue != null)
 					{
-						IssueFingerprint? fingerprint = JsonSerializer.Deserialize<IssueFingerprint>(issue, IssueFingerprint.JsonSerializerOptions);
+						IssueFingerprint? fingerprint = JsonSerializer.Deserialize<IssueFingerprint>(issue, s_jsonSerializerOptions);
 						if (fingerprint != null)
 						{
 							return fingerprint;

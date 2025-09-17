@@ -823,7 +823,7 @@ namespace HordeServer.Issues
 			HashSet<IssueEventGroupInternal> eventGroups = new HashSet<IssueEventGroupInternal>();
 			foreach (IssueEventGroup issue in issues)
 			{
-				NewIssueFingerprint fingerprint = new NewIssueFingerprint(issue.Type, issue.SummaryTemplate, issue.ChangeFilter, issue.GroupingRules);
+				NewIssueFingerprint fingerprint = new NewIssueFingerprint(issue.Type, issue.SummaryTemplate, issue.ChangeFilter);
 				fingerprint.Keys.UnionWith(issue.Keys);
 				fingerprint.Metadata.UnionWith(issue.Metadata);
 

@@ -42,21 +42,6 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <inheritdoc/>
 		public override int Priority => 10;
 
-
-		private CustomizableIssueGroupingRules? _localizationIssueGroupingRules = null;
-		private IIssueGroupingRules LocalizationIssueGroupingRules
-		{
-			get
-			{
-				if(_localizationIssueGroupingRules == null)
-				{
-					_localizationIssueGroupingRules = new CustomizableIssueGroupingRules();
-					_localizationIssueGroupingRules.SpanRule = CustomizableIssueGroupingRules.FingerprintMatchingRule.FullFingerprint;
-				}
-				return _localizationIssueGroupingRules;
-			}
-		}
-
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -281,8 +266,6 @@ namespace EpicGames.Horde.Issues.Handlers
 						// Actually, there is only a risk of creating thousands of issue group if localization is in a weird/broken state.
 						issueGroup = _issuesWithoutClearSuspects;
 					}
-
-					issueGroup.GroupingRules = LocalizationIssueGroupingRules;
 
 					// Add current event to the chosen issueGroup
 					issueGroup.Events.Add(issueEvent);
