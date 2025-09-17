@@ -81,6 +81,9 @@ public:
 		const FString& VisiblePrompt, const FString& HiddenContext = FString());
 	
 private:
+	// Initialize this object to its initial state.
+	// This is used on construction and when reloading the page after the system has gone offline.
+	void Initialize();
 
 	// FExecuteWhenReady interface
 	UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState GetExecuteWhenReadyState() const;
@@ -133,6 +136,9 @@ private:
 	// Configuration.
 	FAIAssistantConfig Config;
 	TArray<FRegexPattern> AllowedUrlRegexPatterns;
+
+	// The following should be initialized in Initialize() to handle reinitialization if the
+	// widget needs to be reloaded.
 
 	// Previously opened URL.
 	FString LastOpenedUrl;

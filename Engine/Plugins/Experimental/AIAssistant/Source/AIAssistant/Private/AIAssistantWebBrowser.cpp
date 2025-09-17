@@ -51,6 +51,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				if (WebBrowserWidget.IsValid())
 				{
 					// Must reload to (1) clear any error page, (2) make sure the correct page is actually loaded
+					Initialize();
 					WebBrowserWidget->LoadURL(Config.MainUrl);
 				}
 			});
@@ -86,7 +87,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		.Visibility(EVisibility::Visible)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
-				bOpenedUrlChanged = (Url != LastOpenedUrl);
+			bOpenedUrlChanged = (Url != LastOpenedUrl);
 			LastOpenedUrl = Url;
 			
 			// 'Navigation' means an attempt to redirect the current browser window.
@@ -125,7 +126,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		})
 		.OnConsoleMessage_Lambda([](const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity WebBrowserConsoleLogSeverity) -> void
 		{
-				// Receives messages from JavaScript.
+			// Receives messages from JavaScript.
 								
 			if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Error || WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Fatal)
 			{
@@ -146,7 +147,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		})
 		.OnLoadError_Lambda([this]() -> void
 		{
-				WebConnectionWidget->ForceDisconnection();
+			WebConnectionWidget->ForceDisconnection();
 
 			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
 		})
@@ -202,14 +203,9 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 			WebBrowserOrWebConnectionWidgetSwitcherWidget.ToSharedRef()
 		];
 	
+	Initialize();
 	
-	check(!WebApi.IsSet());
-	WebApi.Emplace(*this, *this);
-	InitializeConversationReadyExecutor();
-
-	
-	FInternationalization::Get().OnCultureChanged().AddSP(SharedThis(this), &SAIAssistantWebBrowser::OnCultureChanged);
-	
+	FInternationalization::Get().OnCultureChanged().AddSP(SharedThis(this), &SAIAssistantWebBrowser::OnCultureChanged);	
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 
@@ -218,6 +214,23 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	(void) LoadUrl(Config.MainUrl);
 	
 #endif
+}
+
+
+void SAIAssistantWebBrowser::Initialize()
+{
+	LastOpenedUrl.Empty();
+	bOpenedUrlChanged = false;
+	LastOpenedNonRedirectUrl.Empty();
+	bAgentEnvironmentIsUefn.Reset();
+	UefnModeSubscription.Reset();
+	ConversationReadyExecutor.Reset();
+
+	if (!WebApi.IsSet())
+	{
+		WebApi.Emplace(*this, *this);
+	}
+	InitializeConversationReadyExecutor();
 }
 
 
@@ -231,7 +244,11 @@ void SAIAssistantWebBrowser::OnClosed()
 void SAIAssistantWebBrowser::UpdateWebBrowserLoadState(const EWebBrowserLoadState InWebBrowserLoadState)
 {
 	WebBrowserLoadState = InWebBrowserLoadState; // ..set this first
-
+	if (WebBrowserLoadState == EWebBrowserLoadState::LoadError)
+	{
+		Initialize();
+		return;
+	}
 	ConversationReadyExecutor->UpdateExecuteWhenReady();
 }
 
@@ -264,9 +281,6 @@ void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
 				if (Result.HasError())
 				{
 					UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Result.GetError());
-					bAgentEnvironmentIsUefn.Reset();
-					InitializeConversationReadyExecutor();
-
 					UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
 				}
 				else
