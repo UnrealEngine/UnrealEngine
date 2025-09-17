@@ -234,12 +234,6 @@ void FCurveEditorLatticeTool::OnFinishedPointerInput()
 
 void FCurveEditorLatticeTool::OnToolActivated()
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
-	{
-		UpdateDeformerBounds(CurveEditor.ToSharedRef());
-		CurveEditor->GetTransactionManager()->OnCommandAppended().AddRaw(this, &FCurveEditorLatticeTool::OnUndoCommandAppended);
-	}
-	
 	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
 	{
 		Transactor->OnTransactionStateChanged().AddRaw(this, &FCurveEditorLatticeTool::OnTransactionStateChanged);
@@ -352,15 +346,6 @@ void FCurveEditorLatticeTool::OnCurvesModified()
 		LatticeDeformerState->RefreshFlags = ELatticeUpdateFlags::NoTransaction;
 	}
 	LatticeDeformerState->bHasRequestedRefresh = true;
-}
-
-void FCurveEditorLatticeTool::OnUndoCommandAppended()
-{
-	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
-	{
-		// This will diff the selection serial number and modify the undo object.
-		UpdateDeformerBounds(CurveEditor.ToSharedRef(), ELatticeUpdateFlags::NoTransaction);
-	}
 }
 
 void FCurveEditorLatticeTool::OnTransactionStateChanged(
@@ -873,11 +858,6 @@ bool FCurveEditorLatticeTool::ComputeHoverStateForLeftClick(
 	
 void FCurveEditorLatticeTool::UnregisterDelegates() const
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
-	{
-		CurveEditor->GetTransactionManager()->OnCommandAppended().RemoveAll(this);
-	}
-	
 	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
 	{
 		Transactor->OnTransactionStateChanged().RemoveAll(this);

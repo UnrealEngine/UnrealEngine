@@ -6,6 +6,7 @@
 #include "Editor.h"
 #include "SCurveEditor.h"
 #include "SelectionUtils.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
 
 namespace UE::CurveEditor
 {
@@ -64,7 +65,8 @@ void FSelectionCleanser::OnCurvesChanged(const FGenericCurveChangeData& InChange
 	{
 		return;
 	}
-	
+
+	const FScopedSelectionChange SelectionChange(CurveEditorPin);
 	for (const TPair<FCurveModelID, FCurveKeyData>& Pair : InChange.RemoveKeysData.SavedCurveState)
 	{
 		CleanseSelection(CurveEditorPin.ToSharedRef(), CurveEditorPin->Selection, MakeConstArrayView({ Pair.Key }));
