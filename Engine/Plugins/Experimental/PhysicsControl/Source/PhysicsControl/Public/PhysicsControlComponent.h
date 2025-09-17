@@ -815,7 +815,7 @@ public:
 	 *        there is any) and the control target that has been set
 	 * @param AngularTargetVelocityMultiplier If skeletal animation is being used, then this determines the amount of
 	 *        angular velocity extracted from the animation that is used as targets for the controls
-	 * @param AngularTargetVelocityMultiplier If skeletal animation is being used, then this determines the amount of
+	 * @param LinearTargetVelocityMultiplier If skeletal animation is being used, then this determines the amount of
 	 *        linear velocity extracted from the animation that is used as targets for the controls
 	 * @return true if the control was found and modified, false if not
 	 */
@@ -854,7 +854,7 @@ public:
 	 *        there is any) and the control target that has been set
 	 * @param AngularTargetVelocityMultiplier If skeletal animation is being used, then this determines the amount of
 	 *        angular velocity extracted from the animation that is used as targets for the controls
-	 * @param AngularTargetVelocityMultiplier If skeletal animation is being used, then this determines the amount of
+	 * @param LinearTargetVelocityMultiplier If skeletal animation is being used, then this determines the amount of
 	 *        linear velocity extracted from the animation that is used as targets for the controls
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
