@@ -42,16 +42,6 @@ namespace PhysicsReplicationCVars
 		float DynamicInputScalingDecreaseTimeInterval = 10.0f;
 		static FAutoConsoleVariableRef CVarDynamicInputScalingDecreaseTimeInterval(TEXT("np2.Resim.DynamicInputScaling.DecreaseTimeInterval"), DynamicInputScalingDecreaseTimeInterval, TEXT("Default 10.0 (value in seconds). How often dynamic scaling can decrease the number of inputs to send."));
 
-		bool bForceTriggerResimOnInputRecieve = false;
-		static FAutoConsoleVariableRef CVarbForceTriggerResimOnInputRecieve(TEXT("np2.Resim.bForceTriggerResimOnInputRecieve"), bForceTriggerResimOnInputRecieve, TEXT(""));
-		bool bForceEnableApplyInputAtRuntime = false;
-		static FAutoConsoleVariableRef CVarbForceEnableApplyInputAtRuntime(TEXT("np2.Resim.bForceEnableApplyInputAtRuntime"), bForceEnableApplyInputAtRuntime, TEXT(""));
-		bool bInputDiffFromTickOffset = false;
-		static FAutoConsoleVariableRef CVarbInputDiffFromTickOffset(TEXT("np2.Resim.bInputDiffFromTickOffset"), bInputDiffFromTickOffset, TEXT(""));
-		bool bUseLinearDecayMecanicForAppliedInputsAtRuntime = true;
-		static FAutoConsoleVariableRef CVarbUseLinearDecayMecanicForAppliedInputsAtRuntime(TEXT("np2.Resim.bUseLinearDecayMecanicForAppliedInputsAtRuntime"), bUseLinearDecayMecanicForAppliedInputsAtRuntime, TEXT(""));
-		
-		
 		bool bAllowRewindToClosestState = true;
 		static FAutoConsoleVariableRef CVarResimAllowRewindToClosestState(TEXT("np2.Resim.AllowRewindToClosestState"), bAllowRewindToClosestState, TEXT("When rewinding to a specific frame, if the client doens't have state data for that frame, use closest data available. Only affects the first rewind frame, when FPBDRigidsEvolution is set to Reset."));
 		bool bCompareStateToTriggerRewind = false;
@@ -1946,17 +1936,6 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 				}
 
 				ReceiveHelper(InputHistory.Get(), AsyncInput->InputData.Get(), /*bImportant*/false, bCompareInput);
-			
-				if (PhysicsReplicationCVars::ResimulationCVars::bForceTriggerResimOnInputRecieve && !IsLocallyControlled())
-				{
-					const int32 LatestFrame = AsyncInput->InputData.Get()->GetLatestFrame();
-					int32 TargetFrame = LatestFrame;
-					if (PhysicsReplicationCVars::ResimulationCVars::bInputDiffFromTickOffset)
-					{
-						TargetFrame -= NetworkPhysicsTickOffset;
-					}
-					TriggerResimulation( TargetFrame );
-				}
 			}
 
 			// Receive States
@@ -2007,7 +1986,6 @@ FAsyncNetworkPhysicsComponentOutput& FAsyncNetworkPhysicsComponent::GetAsyncOutp
 
 	return AsyncOutput;
 }
-
 
 void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 PhysicsStep)
 {
@@ -2072,7 +2050,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		}
 
 		// Apply replicated inputs on server and simulated proxies if setting is enabled, and on local player if we are resimulating
-		const bool bApplySimProxyInput = PhysicsReplicationCVars::ResimulationCVars::bForceEnableApplyInputAtRuntime && !bIsServer && !IsLocallyControlled();
+		const bool bApplySimProxyInput = ComponentSettings.GetApplySimProxyInputAtRuntime() && !bIsServer && !IsLocallyControlled();
 		const bool bApplyServerInput = bIsServer && !IsLocallyControlled();
 		if ((bApplyServerInput || bApplySimProxyInput || bIsSolverResim) && InputHistory && InputData)
 		{
@@ -2528,11 +2506,6 @@ const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPh
 	const float NumPredictedInputs = RewindData->CurrentFrame() - PhysicsData->LocalFrame; // Number of frames we have used the same PhysicsData for during resim
 	float MaxPredictedInputs = 0;
 
-	if (PhysicsReplicationCVars::ResimulationCVars::bUseLinearDecayMecanicForAppliedInputsAtRuntime)
-	{
-		return 1.0 - FMath::Min(NumPredictedInputs / 12.0,1.0);
-	}
-
 	if (ComponentSettings.GetApplyInputDecayOverSetTime())
 	{
 		// If the decay curve should be applied over a set amount of time, calculate how many frames that time translates to
@@ -2543,7 +2516,7 @@ const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPh
 		// Number of frames the input will predict and decay over until resimulation has completed
 		MaxPredictedInputs = RewindData->GetLatestFrame() - 1 - PhysicsData->LocalFrame;
 	}
-		
+	
 	// Linear decay
 	const float PredictionAlpha = MaxPredictedInputs > 0 ? FMath::Clamp(NumPredictedInputs / MaxPredictedInputs, 0.0f, 1.0f) : 0.0f;
 

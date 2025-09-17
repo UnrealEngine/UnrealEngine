@@ -120,15 +120,6 @@ namespace PhysicsReplicationCVars
 	{
 		extern bool bApplyPredictiveInterpolationWhenBehindServer;
 
-		float ToleranceX = 0.f;
-		static FAutoConsoleVariableRef CVarResimToleranceX(TEXT("np2.Resim.Tolerance.X"), ToleranceX, TEXT(""));
-		float ToleranceR = 0.f;
-		static FAutoConsoleVariableRef CVarResimToleranceR(TEXT("np2.Resim.Tolerance.R"), ToleranceR, TEXT(""));
-		float ToleranceV = 0.f;
-		static FAutoConsoleVariableRef CVarResimToleranceV(TEXT("np2.Resim.Tolerance.V"), ToleranceR, TEXT(""));
-		float ToleranceW = 0.f;
-		static FAutoConsoleVariableRef CVarResimToleranceW(TEXT("np2.Resim.Tolerance.W"), ToleranceR, TEXT(""));
-		
 		bool bRuntimeCorrectionEnabled = false;
 		static FAutoConsoleVariableRef CVarResimRuntimeCorrectionEnabled(TEXT("np2.Resim.RuntimeCorrectionEnabled"), bRuntimeCorrectionEnabled, TEXT("Apply positional and rotational runtime corrections while within resim trigger distance."));
 
@@ -2228,18 +2219,10 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 	const Chaos::FGeometryParticleState PastState = RewindData->GetPastStateAtFrame(*Handle, LocalFrame, RewindPhase);
 
 	// Check which comparisons to perform to trigger resimulation from
-	const bool bCompareX = PhysicsReplicationCVars::ResimulationCVars::ToleranceX > 0.f
-							|| Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThresholdEnabled()
-							|| SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorPositionThreshold;
-	const bool bCompareR = PhysicsReplicationCVars::ResimulationCVars::ToleranceR > 0.f
-							|| Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThresholdEnabled()
-							|| SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorRotationThreshold;
-	const bool bCompareV = PhysicsReplicationCVars::ResimulationCVars::ToleranceV > 0.f
-							|| Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThresholdEnabled()
-							|| SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorLinearVelocityThreshold;
-	const bool bCompareW = PhysicsReplicationCVars::ResimulationCVars::ToleranceW > 0.f
-							|| Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThresholdEnabled() \
-							|| SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorAngularVelocityThreshold;
+	const bool bCompareX = Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorPositionThreshold;
+	const bool bCompareR = Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorRotationThreshold;
+	const bool bCompareV = Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorLinearVelocityThreshold;
+	const bool bCompareW = Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThresholdEnabled() || SettingsCurrent.ResimulationSettings.bOverrideResimulationErrorAngularVelocityThreshold;
 	bool bShouldTriggerResim = false;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -2252,11 +2235,7 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 	// Check for positional discrepancy in Distance between client and server
 	if (bCompareX)
 	{
-		float ResimPositionErrorThreshold = PhysicsReplicationCVars::ResimulationCVars::ToleranceX;
-		if (FMath::IsNearlyZero(ResimPositionErrorThreshold))
-		{
-			ResimPositionErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorPositionThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThreshold());
-		}
+		const float ResimPositionErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorPositionThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThreshold());
 		bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.Position, PastState.GetX(), ResimPositionErrorThreshold);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (bShouldTriggerResim)
@@ -2269,12 +2248,7 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 	// Check for linear velocity discrepancy in Distance / s between client and server
 	if (!bShouldTriggerResim && bCompareV)
 	{
-		float ResimLinVelocityErrorThreshold = PhysicsReplicationCVars::ResimulationCVars::ToleranceV;
-		if (FMath::IsNearlyZero(ResimLinVelocityErrorThreshold))
-		{
-			ResimLinVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorLinearVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThreshold());
-		}
-
+		const float ResimLinVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorLinearVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThreshold());
 		bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.LinVel, PastState.GetV(), ResimLinVelocityErrorThreshold);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (bShouldTriggerResim)
@@ -2287,11 +2261,7 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 	// Check for angular velocity discrepancy in Degrees / s between client and server
 	if (!bShouldTriggerResim && bCompareW)
 	{
-		float ResimAngVelocityErrorThreshold = PhysicsReplicationCVars::ResimulationCVars::ToleranceW;
-		if (FMath::IsNearlyZero(ResimAngVelocityErrorThreshold))
-		{
-			ResimAngVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorAngularVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThreshold());
-		}
+		const float ResimAngVelocityErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorAngularVelocityThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThreshold());
 		bShouldTriggerResim = Chaos::FRewindData::CheckVectorThreshold(Target.TargetState.AngVel, FMath::RadiansToDegrees(PastState.GetW()), ResimAngVelocityErrorThreshold);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		 if (bShouldTriggerResim)
@@ -2304,11 +2274,7 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 	// Check for rotational discrepancy in Degrees between client and server
 	if (!bShouldTriggerResim && bCompareR)
 	{
-		float ResimRotationErrorThreshold = PhysicsReplicationCVars::ResimulationCVars::ToleranceR;
-		if (FMath::IsNearlyZero(ResimRotationErrorThreshold))
-		{
-			ResimRotationErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorRotationThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThreshold());
-		}
+		const float ResimRotationErrorThreshold = SettingsCurrent.ResimulationSettings.GetResimulationErrorRotationThreshold(Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThreshold());
 		bShouldTriggerResim = Chaos::FRewindData::CheckQuaternionThreshold(Target.TargetState.Quaternion, PastState.GetR(), ResimRotationErrorThreshold);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (bShouldTriggerResim)
