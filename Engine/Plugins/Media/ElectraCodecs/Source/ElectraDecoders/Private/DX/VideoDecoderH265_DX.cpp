@@ -1003,6 +1003,7 @@ bool FElectraVideoDecoderH265_DX::ConvertDecoderOutput()
 	}
 
 	HRESULT Result;
+	FString ResultMsg;
 	LONGLONG llTimeStamp = 0;
 	VERIFY_HR(DecodedOutputSample->GetSampleTime(&llTimeStamp), TEXT("Failed to get video decoder output sample timestamp"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
 	FTimespan TimeStamp((int64) llTimeStamp);
@@ -1159,15 +1160,18 @@ bool FElectraVideoDecoderH265_DX::ConvertDecoderOutput()
 		DWORD BuffersNum = 0;
 		if ((Result = DecodedOutputSample->GetBufferCount(&BuffersNum)) != S_OK)
 		{
+			PostError(Result, TEXT("Failed to get buffer count"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
 			return false;
 		}
 		if (BuffersNum != 1)
 		{
+			PostError(0, TEXT("Invalid buffer count"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
 			return false;
 		}
 		TRefCountPtr<IMFMediaBuffer> Buffer;
 		if ((Result = DecodedOutputSample->GetBufferByIndex(0, Buffer.GetInitReference())) != S_OK)
 		{
+			PostError(Result, TEXT("Failed to get buffer by index"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
 			return false;
 		}
 
@@ -1193,13 +1197,15 @@ bool FElectraVideoDecoderH265_DX::ConvertDecoderOutput()
 		TRefCountPtr<IMF2DBuffer> Buffer2D;
 		if ((Result = Buffer->QueryInterface(__uuidof(IMF2DBuffer), (void**)Buffer2D.GetInitReference())) != S_OK)
 		{
+			PostError(Result, TEXT("Failed to get 2d buffer from buffer"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
 			return false;
 		}
 
 		// Request resource and fence...
 		uint32 BufferPitch;
-		if (!D3D12ResourcePool->AllocateOutputDataAsBuffer(NewOutput->Buffer, BufferPitch))
+		if (!D3D12ResourcePool->AllocateOutputDataAsBuffer(Result, ResultMsg, NewOutput->Buffer, BufferPitch))
 		{
+			PostError(Result, FString::Printf(TEXT("Failed to allocate D3D12 data buffer (%s)"), *ResultMsg), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
 			return false;
 		}
 

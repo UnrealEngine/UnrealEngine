@@ -641,28 +641,28 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 						NewOutput->Pitch *= 4;
 						break;
 					}
-					case	DNX_CCO_RGBA_Interleaved:
+					case DNX_CCO_RGBA_Interleaved:
 					{
 						NewOutput->BufferFormat = EPixelFormat::PF_R16G16B16A16_UNORM;
 						NewOutput->BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 						NewOutput->Pitch *= 8;
 						break;
 					}
-					case	DNX_CCO_ABGR_Interleaved:
+					case DNX_CCO_ABGR_Interleaved:
 					{
 						NewOutput->BufferFormat = EPixelFormat::PF_A16B16G16R16;
 						NewOutput->BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 						NewOutput->Pitch *= 8;
 						break;
 					}
-					case	DNX_CCO_CbYCrA_Interleaved:
+					case DNX_CCO_CbYCrA_Interleaved:
 					{
 						NewOutput->BufferFormat = EPixelFormat::PF_A16B16G16R16;
 						NewOutput->BufferEncoding = EElectraTextureSamplePixelEncoding::YCbCr_Alpha;
 						NewOutput->Pitch *= 8;
 						break;
 					}
-					case	DNX_CCO_YCbCr_Planar:
+					case DNX_CCO_YCbCr_Planar:
 					{
 						NewOutput->BufferFormat = EPixelFormat::PF_P010;
 						NewOutput->BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
@@ -701,8 +701,8 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 
 		uint32 BPP = NewOutput->Pitch / NewOutput->Width;
 
-		uint8* OutBufferData;
-		uint32 OutBufferSize;
+		uint8* OutBufferData = nullptr;
+		uint32 OutBufferSize = 0;
 		TArray<uint8> TempBuffer;
 
 #if ELECTRA_MEDIAGPUBUFFER_DX12
@@ -710,6 +710,8 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 		if (bUseGPUBuffers)
 		{
 			TRefCountPtr D3D12Device(static_cast<ID3D12Device*>(PlatformDevice));
+			HRESULT HResult;
+			FString HResultMsg;
 
 			uint32 AllocHeight = bIsPlanar ? (NewOutput->Height * 3 / 2) : NewOutput->Height;
 
@@ -727,29 +729,39 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 			}
 
 			// Request resource and fence...
-			D3D12ResourcePool->AllocateOutputDataAsBuffer(NewOutput->GPUBuffer, ResourcePitch);
-
-			NewOutput->Pitch = ResourcePitch;
-
-			uint32 OutputPitch = BPP * NewOutput->Width;
-
-			// Pitch compatible with DX12 resource?
-			if (OutputPitch != ResourcePitch)
+			if (D3D12ResourcePool->AllocateOutputDataAsBuffer(HResult, HResultMsg, NewOutput->GPUBuffer, ResourcePitch))
 			{
-				// No, decode to temp buffer...
-				TempBuffer.AddUninitialized(OutputPitch * AllocHeight);
+				NewOutput->Pitch = ResourcePitch;
 
-				OutBufferData = TempBuffer.GetData();
-				OutBufferSize = TempBuffer.Num();
+				uint32 OutputPitch = BPP * NewOutput->Width;
 
-				check(OutBufferSize <= AllocHeight * ResourcePitch);
+				// Pitch compatible with DX12 resource?
+				if (OutputPitch != ResourcePitch)
+				{
+					// No, decode to temp buffer...
+					TempBuffer.AddUninitialized(OutputPitch * AllocHeight);
+
+					OutBufferData = TempBuffer.GetData();
+					OutBufferSize = TempBuffer.Num();
+
+					check(OutBufferSize <= AllocHeight * ResourcePitch);
+				}
+				else
+				{
+					// Yes, decode directly into the DX12 resource...
+					HResult = NewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&OutBufferData);
+					if (FAILED(HResult))
+					{
+						PostError((int32)HResult, FString::Printf(TEXT("Failed to map D3D12 buffer")), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+						return IElectraDecoder::EDecoderError::Error;
+					}
+					OutBufferSize = ResourcePitch * AllocHeight;
+				}
 			}
 			else
 			{
-				// Yes, decode directly into the DX12 resource...
-				HRESULT Res = NewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&OutBufferData);
-				check(SUCCEEDED(Res));
-				OutBufferSize = ResourcePitch * AllocHeight;
+				PostError((int32)HResult, FString::Printf(TEXT("Failed to allocate D3D12 buffer (%s)"), *HResultMsg), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+				return IElectraDecoder::EDecoderError::Error;
 			}
 		}
 		else
@@ -962,18 +974,18 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 				CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
 				break;
 			}
-		case 12:
+			case 12:
+			{
+				CurrentUncompressedParams.compType = DNX_ComponentType_t::DNX_CT_USHORT_12_4;
+				// FIXME: What output format would the alpha channel require us to use?
+				if (DecodeOperationParams.decodeAlpha)
 				{
-					CurrentUncompressedParams.compType = DNX_ComponentType_t::DNX_CT_USHORT_12_4;
-					// FIXME: What output format would the alpha channel require us to use?
-					if (DecodeOperationParams.decodeAlpha)
-					{
-						UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed alpha with YCbYCr is not currently handled"));
-						return false;
-					}
-					CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
-					break;
+					UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed alpha with YCbYCr is not currently handled"));
+					return false;
 				}
+				CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
+				break;
+			}
 			default:
 			{
 				UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed %d bit depth is not currently handled"), CurrentCompressedParams.depth);

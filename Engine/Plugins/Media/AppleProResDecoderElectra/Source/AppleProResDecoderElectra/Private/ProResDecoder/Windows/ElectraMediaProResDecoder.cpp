@@ -604,23 +604,35 @@ bool FVideoDecoderProResElectra::ConfigureOutputForInputFormat()
 	switch(CurrentHeader.GetSourcePixFormat())
 	{
 		case FProResHeader::ESourcePixFormat::Twovuy:
+		{
 			OutputPixelFormat = kPRFormat_2vuy;
 			break;
+		}
 		case FProResHeader::ESourcePixFormat::v210:
+		{
 			OutputPixelFormat = kPRFormat_v210;
 			break;
+		}
 		case FProResHeader::ESourcePixFormat::v216:
+		{
 			OutputPixelFormat = kPRFormat_v216;
 			break;
+		}
 		case FProResHeader::ESourcePixFormat::r4fl:
+		{
 			OutputPixelFormat = kPRFormat_r4fl;
 			break;
+		}
 		case FProResHeader::ESourcePixFormat::b64a:
+		{
 			OutputPixelFormat = kPRFormat_b64a;
 			break;
+		}
 		case FProResHeader::ESourcePixFormat::R10k:
+		{
 			OutputPixelFormat = kPRFormat_R10k;
 			break;
+		}
 		case FProResHeader::ESourcePixFormat::r408:
 		case FProResHeader::ESourcePixFormat::v408:
 		case FProResHeader::ESourcePixFormat::RGB:
@@ -628,8 +640,10 @@ bool FVideoDecoderProResElectra::ConfigureOutputForInputFormat()
 		case FProResHeader::ESourcePixFormat::n302:
 		case FProResHeader::ESourcePixFormat::l302:
 		default:
+		{
 			OutputPixelFormat = kPRFormat_y416;
 			break;
+		}
 	}
 
 	//FProResHeader::EChromaType = CurrentHeader.GetChromaType();
@@ -811,6 +825,8 @@ IElectraDecoder::EDecoderError FVideoDecoderProResElectra::DecodeAccessUnit(cons
 			// (the memory is WC configured, so the decoder must not read from it -- this seems to be the case with ProRes)
 
 			TRefCountPtr D3D12Device(static_cast<ID3D12Device*>(PlatformDevice));
+			HRESULT Result;
+			FString ResultMsg;
 
 			// Create the resource pool as needed...
 			if (!D3D12ResourcePool)
@@ -821,15 +837,15 @@ IElectraDecoder::EDecoderError FVideoDecoderProResElectra::DecodeAccessUnit(cons
 
 			// Request resource and fence...
 			uint32 BufferPitch;
-			D3D12ResourcePool->AllocateOutputDataAsBuffer(NewOutput->GPUBuffer, BufferPitch);
+			D3D12ResourcePool->AllocateOutputDataAsBuffer(Result, ResultMsg, NewOutput->GPUBuffer, BufferPitch);
 			if (NewOutput->GPUBuffer.Resource)
 			{
 				// Correct output pitch to what the resource is setup for
 				NewOutput->Pitch = BufferPitch;
 
 				void* BufferAddr;
-				HRESULT Res = NewOutput->GPUBuffer.Resource->Map(0, nullptr, &BufferAddr);
-				if (SUCCEEDED(Res))
+				Result = NewOutput->GPUBuffer.Resource->Map(0, nullptr, &BufferAddr);
+				if (SUCCEEDED(Result))
 				{
 					check((uint32)OutputBufferBytesPerRow <= BufferPitch);
 					pb.baseAddr = (unsigned char*)BufferAddr;
@@ -837,13 +853,13 @@ IElectraDecoder::EDecoderError FVideoDecoderProResElectra::DecodeAccessUnit(cons
 				}
 				else
 				{
-					PostError(0, TEXT("Failed to map DX12 texture buffer"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+					PostError((int32)Result, TEXT("Failed to map DX12 texture buffer"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 					return IElectraDecoder::EDecoderError::Error;
 				}
 			}
 			else
 			{
-				PostError(0, TEXT("Failed to allocate DX12 texture buffer"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+				PostError((int32)Result, FString::Printf(TEXT("Failed to allocate DX12 texture buffer (%s)"), *ResultMsg), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 				return IElectraDecoder::EDecoderError::Error;
 			}
 		}
