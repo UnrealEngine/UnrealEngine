@@ -19,6 +19,7 @@
 class FText;
 class UClass;
 struct FModuleContextInfo;
+struct FProjectInformation;
 struct FSlateBrush;
 struct FTemplateCategory;
 
@@ -129,6 +130,12 @@ public:
 	virtual void ClearSupportedTargetPlatforms();
 
 public:
+
+	/** Creates the specified project file and all required folders. If TemplateFile is non-empty, it will be used as the template for creation. On failure, OutFailReason will be populated. */
+	virtual bool CreateProject(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog, TArray<FString>* OutCreatedFiles = nullptr);
+
+	/** Opens the specified project, if it exists. Returns true if the project file is valid. On failure, OutFailReason will be populated. */
+	virtual bool OpenProject(const FString& InProjectFile, FText& OutFailReason);
 
 	// Non DLL-exposed access to template categories
 	TSharedPtr<const FTemplateCategory> GetCategory(FName Type) const { return TemplateCategories.FindRef(Type); }

@@ -6,6 +6,7 @@
 #include "HomeScreenWeb.generated.h"
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNavigationChanged, const EMainSectionMenu);
+DECLARE_MULTICAST_DELEGATE(FOnGettingStartedProjectRequested);
 
 UCLASS()
 class UHomeScreenWeb : public UObject
@@ -18,9 +19,14 @@ public:
 	FOnNavigationChanged& OnNavigationChanged() { return OnNavigationChangedDelegate; }
 
 	UFUNCTION()
+	void OpenGettingStartedProject();
+	FOnGettingStartedProjectRequested& OnTutorialProjectRequested() { return OnTutorialProjectRequestedDelegate; }
+
+	UFUNCTION()
 	void OpenWebPage(const FString& InURL) const;
 
 private:
 	FOnNavigationChanged OnNavigationChangedDelegate;
+	FOnGettingStartedProjectRequested OnTutorialProjectRequestedDelegate;
 	EMainSectionMenu SectionToNavigate = EMainSectionMenu::None;
 };

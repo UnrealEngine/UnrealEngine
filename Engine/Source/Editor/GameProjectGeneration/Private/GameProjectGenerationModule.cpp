@@ -160,6 +160,16 @@ void FGameProjectGenerationModule::ClearSupportedTargetPlatforms()
 	GameProjectUtils::ClearSupportedTargetPlatforms();
 }
 
+bool FGameProjectGenerationModule::CreateProject(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog, TArray<FString>* OutCreatedFiles)
+{
+	return GameProjectUtils::CreateProject(InProjectInfo, OutFailReason, OutFailLog, OutCreatedFiles);
+}
+
+bool FGameProjectGenerationModule::OpenProject(const FString& InProjectFile, FText& OutFailReason)
+{
+	return GameProjectUtils::OpenProject(InProjectFile, OutFailReason);
+}
+
 void FGameProjectGenerationModule::LoadTemplateCategories()
 {
 	// Now discover and all data driven templates

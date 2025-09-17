@@ -983,6 +983,29 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 		WindowSettings.BrowserFrameRate = 60;
 
 		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+
+		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
+		WebBrowserWindow->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& NewBrowserWindow, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+		{
+			// Initialize a dialog
+			auto DialogMainWindow = SNew(SWindow)
+				.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
+				.ClientSize(FVector2D(700, 700))
+				.SupportsMaximize(true)
+				.SupportsMinimize(true)
+				[
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SWebBrowser, NewBrowserWindow.Pin())
+					]
+				];
+			FSlateApplication::Get().AddWindow(DialogMainWindow);
+			return true;
+		});
 	}
 
 	if (!WebBrowser.IsValid())
@@ -990,7 +1013,6 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 		SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
 		.ShowControls(false)
 		.SupportsTransparency(true)
-		.ShowControls(false)
 		.ShowAddressBar(false);
 
 		constexpr bool bIsPermanent = true;

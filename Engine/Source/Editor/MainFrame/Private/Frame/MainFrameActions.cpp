@@ -406,26 +406,7 @@ void FMainFrameActionCallbacks::NewProject( bool bAllowProjectOpening, bool bAll
 		return;
 	}
 
-	FText Title;
-	if (bAllowProjectOpening && bAllowProjectCreate)
-	{
-		Title = LOCTEXT( "SelectProjectWindowHeader", "Select Project");
-	}
-	else if (bAllowProjectOpening)
-	{
-		Title = LOCTEXT( "OpenProjectWindowHeader", "Open Project");
-	}
-	else
-	{
-		Title = LOCTEXT( "NewProjectWindowHeader", "New Project");
-	}
-
-	TSharedRef<SWindow> NewProjectWindow =
-		SNew(SWindow)
-		.Title(Title)
-		.ClientSize( FMainFrameModule::GetProjectBrowserWindowSize() )
-		.SizingRule( ESizingRule::UserSized )
-		.SupportsMinimize(false) .SupportsMaximize(false);
+	TSharedRef<SWindow> NewProjectWindow = CreateProjectBrowserWindow(bAllowProjectOpening, bAllowProjectCreate);
 
 	NewProjectWindow->SetContent( FGameProjectGenerationModule::Get().CreateGameProjectDialog(bAllowProjectOpening, bAllowProjectCreate) );
 
@@ -825,6 +806,30 @@ void FMainFrameActionCallbacks::CreditsUnrealEd_Execute()
 void FMainFrameActionCallbacks::OpenWidgetReflector_Execute()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(FTabId("WidgetReflector"));
+}
+
+TSharedRef<SWindow> FMainFrameActionCallbacks::CreateProjectBrowserWindow(bool bAllowProjectOpening, bool bAllowProjectCreate)
+{
+	FText Title;
+	if (bAllowProjectOpening && bAllowProjectCreate)
+	{
+		Title = LOCTEXT("SelectProjectWindowHeader", "Select Project");
+	}
+	else if (bAllowProjectOpening)
+	{
+		Title = LOCTEXT("OpenProjectWindowHeader", "Open Project");
+	}
+	else
+	{
+		Title = LOCTEXT("NewProjectWindowHeader", "New Project");
+	}
+
+	return SNew(SWindow)
+		.Title(Title)
+		.ClientSize(FMainFrameModule::GetProjectBrowserWindowSize())
+		.SizingRule(ESizingRule::UserSized)
+		.SupportsMinimize(false)
+		.SupportsMaximize(false);
 }
 
 

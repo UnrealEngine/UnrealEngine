@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HomeScreenWeb.h"
 #include "Internationalization/Regex.h"
@@ -11,6 +11,11 @@ void UHomeScreenWeb::NavigateTo(EMainSectionMenu InSectionToNavigate)
 	SectionToNavigate = InSectionToNavigate;
 
 	OnNavigationChangedDelegate.Broadcast(InSectionToNavigate);
+}
+
+void UHomeScreenWeb::OpenGettingStartedProject()
+{
+	OnTutorialProjectRequestedDelegate.Broadcast();
 }
 
 void UHomeScreenWeb::OpenWebPage(const FString& InURL) const
