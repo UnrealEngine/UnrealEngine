@@ -262,7 +262,7 @@ void UXRCreativeVREditorMode::DisableStereo()
 {
 	UOpenXRInputFunctionLibrary::EndXRSession();
 
-	if (TSharedPtr<SLevelViewport> Viewport = GetVrLevelViewport(); ensure(Viewport))
+	if (TSharedPtr<SLevelViewport> Viewport = GetVrLevelViewport())
 	{
 		StereoViewportShutdown(Viewport.ToSharedRef());
 	}

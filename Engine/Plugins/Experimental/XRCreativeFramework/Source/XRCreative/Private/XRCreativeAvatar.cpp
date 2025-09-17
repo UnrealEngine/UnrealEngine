@@ -138,6 +138,7 @@ void AXRCreativeAvatar::OnConstruction(const FTransform& InTransform)
 		ToolsComponent->SetPointerComponent(LeftControllerPointer);
 	}
 #endif
+
 	if (!IsTemplate())
 	{
 #if WITH_EDITOR
