@@ -131,7 +131,7 @@ namespace HordeServer.Authentication
 		{
 			options.ResponseType = OpenIdConnectResponseType.Code;
 			options.GetClaimsFromUserInfoEndpoint = true;
-			options.SaveTokens = true;
+			options.SaveTokens = false;
 			options.TokenValidationParameters.NameClaimType = "name";
 			options.ClaimActions.Add(new MapRolesClaimAction(settings));
 			options.RequireHttpsMetadata = !settings.OidcDebugMode;
