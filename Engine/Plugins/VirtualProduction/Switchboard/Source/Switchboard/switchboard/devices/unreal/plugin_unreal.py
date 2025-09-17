@@ -1718,6 +1718,20 @@ class DeviceUnreal(Device):
                 "There is nothing to sync!")
             return None
 
+        if isinstance(engine_cl, str):
+            try:
+                engine_cl = int(engine_cl)
+            except ValueError:
+                LOGGER.error(f'Invalid engine changelist specified for sync: {engine_cl}')
+                return None
+
+        if isinstance(project_cl, str):
+            try:
+                project_cl = int(project_cl)
+            except ValueError:
+                LOGGER.error(f'Invalid project changelist specified for sync: {project_cl}')
+                return None
+
         for device in self.devices_sharing_workspace():
             if device.status >= DeviceStatus.OPEN:
                 LOGGER.warning(f'{self.name}: Unable to sync, because another '
@@ -4019,6 +4033,11 @@ class DeviceWidgetUnreal(DeviceWidget):
         self.sync_button.show()
         self.build_button.show()
 
+        try:
+            required_cl_int = int(required_cl)
+        except ValueError:
+            self.sync_button.hide()
+
         is_synched = required_cl is None or required_cl == current_device_cl
         self._set_project_changelist_is_synched(is_synched)
 
@@ -4069,6 +4088,11 @@ class DeviceWidgetUnreal(DeviceWidget):
 
         self.sync_button.show()
         self.build_button.show()
+
+        try:
+            required_cl_int = int(required_cl)
+        except ValueError:
+            self.sync_button.hide()
 
         is_synched = required_cl is None or required_cl == synced_cl
         self._set_engine_changelist_is_synched(is_synched)
