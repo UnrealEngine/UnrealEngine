@@ -288,7 +288,7 @@ public:
 		const FText& CancelledText,
 		const FText& FailureText,
 		const FString& CommandLineArguments,
-		TFunctionRef<void(FScopedSlowTask&)> UpdateSlowTask = TFunction<void(FScopedSlowTask&)>()
+		TFunction<void(FScopedSlowTask&)> UpdateSlowTask = TFunction<void(FScopedSlowTask&)>()
 		);
 private:
 
