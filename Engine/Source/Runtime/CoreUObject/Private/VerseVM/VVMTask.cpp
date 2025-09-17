@@ -258,6 +258,7 @@ void VTask::Terminate(FAllocationContext Context)
 	if (TaskGroup)
 	{
 		TaskGroup->RemoveTask(Context, *this);
+		TaskGroup.Reset();
 	}
 
 	TerminateRecursively(Context);
@@ -265,6 +266,8 @@ void VTask::Terminate(FAllocationContext Context)
 
 void VTask::TerminateRecursively(FAllocationContext Context)
 {
+	V_DIE_IF(TaskGroup); // Only top-level tasks should be associated with a task group.
+
 	Phase = EPhase::Canceled;
 	for (VTask* Child = LastChild.Get(); Child; Child = Child->Prev.Get())
 	{
