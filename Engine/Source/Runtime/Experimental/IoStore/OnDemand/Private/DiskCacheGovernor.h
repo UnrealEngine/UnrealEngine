@@ -44,11 +44,11 @@ public:
 private:
 	struct FCacheState;
 
-	void	Configure(FCacheState& CacheState, const FConfig& Config);
-	int32	TryBeginWrite(FCacheState& CacheState, uint32 DemandPercent, int64 Cycles);
-	int32	TryBeginWrite(FCacheState& CacheState, uint32 DemandPercent);
-	int32	EndWrite(struct FCacheState& CacheState, uint32 UnusedAllowance);
-	int32	GetMaxWaitCycles(FCacheState& CacheState) const;
+	static void		Configure(FCacheState& CacheState, const FConfig& Config);
+	static int32	TryBeginWrite(FCacheState& CacheState, uint32 DemandPercent, int64 Cycles);
+	static int32	TryBeginWrite(FCacheState& CacheState, uint32 DemandPercent);
+	static int32	EndWrite(struct FCacheState& CacheState, uint32 UnusedAllowance);
+	static int32	GetMaxWaitCycles(FCacheState& CacheState);
 
 	struct FCacheState
 	{
