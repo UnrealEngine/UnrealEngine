@@ -1766,13 +1766,11 @@ void FConfigFile::ProcessCommand(FConfigSection* Section, FStringView SectionNam
 			break;
 		case FConfigValue::EValueType::Remove:
 			// Remove if present.
-			Section->RemoveSingle(Key, Value);
-			Section->CompactStable();
+			Section->RemoveSingleStable(Key, Value);
 			break;
 		case FConfigValue::EValueType::Clear:
 			// Remove if present.
-			Section->Remove(Key);
-			Section->CompactStable();
+			Section->RemoveStable(Key);
 			
 			// clear any empty initialization, which will reset it to using code defaults if nothing else adds anything else
 			Section->EmptyInitializedKeys.Remove(Key);
@@ -1782,8 +1780,7 @@ void FConfigFile::ProcessCommand(FConfigSection* Section, FStringView SectionNam
 			Section->EmptyInitializedKeys.Add(Key);
 			
 			// also clear any existing entries
-			Section->Remove(Key);
-			Section->CompactStable();
+			Section->RemoveStable(Key);
 			break;
 		case FConfigValue::EValueType::ArrayOfStructKey:
 			// track a key to show uniqueness for arrays of structs
