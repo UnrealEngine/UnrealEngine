@@ -67,6 +67,15 @@ struct FOutboundTransferStatistics
 
 	/** Total number of bytes acknowledge by the destination. */
 	uint64 BytesAcknowledged;
+
+	/** Indicate if the message is reliably sent. */
+	bool bIsReliable;
+
+	/** Indicates this was a traced packet. */
+	bool bTraced;
+	
+	/** Indicates if the message has been completely sent. In unreliable case, it means that all bytes have been sent. In the reliable case, it means it has been fully acknowledged. */
+	bool bComplete;
 };
 
 /** Per-node per-message transfer statistics. */
@@ -83,6 +92,15 @@ struct FInboundTransferStatistics
 
 	/** Total bytes sent thus far. */
 	int32 BytesReceived;
+
+	/** Was the message reliable. */
+	bool bWasReliablySent;
+
+	/** True, if this was a traced packet */
+	bool bTraced;
+	
+	/** True, if we have fully received the message */
+	bool bComplete;
 };
 
 
