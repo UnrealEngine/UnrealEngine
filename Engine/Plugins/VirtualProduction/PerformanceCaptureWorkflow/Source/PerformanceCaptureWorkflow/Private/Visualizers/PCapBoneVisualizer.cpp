@@ -25,18 +25,18 @@ void UPCapBoneVisualiser::OnRegister()
 {
 	Super::OnRegister();
 
-	ASkeletalMeshActor* OwnerActor = Cast<ASkeletalMeshActor>(GetOwner());
+	AActor* OwnerActor = GetOwner();
 	
 	if(OwnerActor)
 	{
-		SkelmeshComponent = OwnerActor->GetSkeletalMeshComponent();
+		SkinnedMeshComponent = OwnerActor->GetComponentByClass<USkinnedMeshComponent>();
 	}
 
 	ClearInstances();
 
-	if(SkelmeshComponent)
+	if(SkinnedMeshComponent)
 	{
-		TArray<FTransform> BoneTransforms = GetBoneTransforms(SkelmeshComponent);
+		TArray<FTransform> BoneTransforms = GetBoneTransforms(SkinnedMeshComponent);
 		AddInstances(BoneTransforms, false, true, false);
 
 		if(!DynamicMaterial)
@@ -64,18 +64,18 @@ void UPCapBoneVisualiser::TickComponent(float DeltaTime, ELevelTick TickType, FA
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	
-	if(SkelmeshComponent)
+	if(SkinnedMeshComponent)
 	{
 		switch (VisualizationType)
 		{
 		case EBoneVisualType::Bone:
 			{
-				BatchUpdateInstancesTransforms(0, GetBoneTransforms(SkelmeshComponent), true, true, false);
+				BatchUpdateInstancesTransforms(0, GetBoneTransforms(SkinnedMeshComponent), true, true, false);
 			}
 			break;
 		case EBoneVisualType::Joint:
 			{
-				BatchUpdateInstancesTransforms(0, GetJointTransforms(SkelmeshComponent), true, true, false);
+				BatchUpdateInstancesTransforms(0, GetJointTransforms(SkinnedMeshComponent), true, true, false);
 			}
 
 			break;
@@ -85,41 +85,43 @@ void UPCapBoneVisualiser::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 }
 
-TArray<FTransform> UPCapBoneVisualiser::GetJointTransforms(USkeletalMeshComponent* InSkelMeshComponent) const
+TArray<FTransform> UPCapBoneVisualiser::GetJointTransforms(USkinnedMeshComponent* InSkinnedMeshComponent) const
 {
 	TArray<FTransform> FoundTransforms;
-
-	int32 i = InSkelMeshComponent->GetNumBones();
-	FTransform BoneTransform;
-
-	for (i = 0; i < InSkelMeshComponent->GetNumBones(); i++ )
+	
+	if(InSkinnedMeshComponent)
 	{
-		BoneTransform = InSkelMeshComponent->GetBoneTransform(InSkelMeshComponent->GetBoneName(i));
-		FoundTransforms.Add(BoneTransform);
-	}
+		FTransform BoneTransform;
 
+		for (int32 i = 0; i < InSkinnedMeshComponent->GetNumBones(); i++ )
+		{
+			BoneTransform = InSkinnedMeshComponent->GetBoneTransform(InSkinnedMeshComponent->GetBoneName(i));
+			FoundTransforms.Add(BoneTransform);
+		}
+	}
 	return FoundTransforms;
 }
 
-TArray<FTransform> UPCapBoneVisualiser::GetBoneTransforms(USkeletalMeshComponent* InSkelMeshComponent) const
+TArray<FTransform> UPCapBoneVisualiser::GetBoneTransforms(USkinnedMeshComponent* InSkinnedMeshComponent) const
 {
 	TArray<FTransform> FoundTransforms;
-
-	int32 i = InSkelMeshComponent->GetNumBones();
-	FTransform BoneTransform;
-	FTransform ParentBoneTransform;
-	double BoneLength;
-	FVector Aim = FVector( 0, 0, 1);
-
-	for (i = 0; i < InSkelMeshComponent->GetNumBones(); i++ )
+	if(InSkinnedMeshComponent)
 	{
-		BoneTransform = InSkelMeshComponent->GetBoneTransform(InSkelMeshComponent->GetBoneName(i));
-		ParentBoneTransform = InSkelMeshComponent->GetBoneTransform(InSkelMeshComponent->GetParentBone(InSkelMeshComponent->GetBoneName(i)));
-		BoneLength = FVector::Distance(BoneTransform.GetLocation(), ParentBoneTransform.GetLocation());
-		BoneTransform.SetScale3D(FVector(1, 1, BoneLength));
-		FQuat DiffRotation = AnimationCore::SolveAim(BoneTransform, ParentBoneTransform.GetLocation(), Aim.GetSafeNormal(), false, FVector(1, 1, 1), float(0));
-		BoneTransform.SetRotation(DiffRotation);
-		FoundTransforms.Add(BoneTransform);
+		FTransform BoneTransform;
+		FTransform ParentBoneTransform;
+		double BoneLength;
+		FVector Aim = FVector( 0, 0, 1);
+
+		for (int32 i = 0; i < InSkinnedMeshComponent->GetNumBones(); i++ )
+		{
+			BoneTransform = InSkinnedMeshComponent->GetBoneTransform(InSkinnedMeshComponent->GetBoneName(i));
+			ParentBoneTransform = InSkinnedMeshComponent->GetBoneTransform(InSkinnedMeshComponent->GetParentBone(InSkinnedMeshComponent->GetBoneName(i)));
+			BoneLength = FVector::Distance(BoneTransform.GetLocation(), ParentBoneTransform.GetLocation());
+			BoneTransform.SetScale3D(FVector(1, 1, BoneLength));
+			FQuat DiffRotation = AnimationCore::SolveAim(BoneTransform, ParentBoneTransform.GetLocation(), Aim.GetSafeNormal(), false, FVector(1, 1, 1), float(0));
+			BoneTransform.SetRotation(DiffRotation);
+			FoundTransforms.Add(BoneTransform);
+		}
 	}
 	return FoundTransforms;
 }
@@ -145,4 +147,5 @@ void UPCapBoneVisualiser::PostEditChangeProperty(FPropertyChangedEvent& Property
 		}
 	}
 }
+
 
