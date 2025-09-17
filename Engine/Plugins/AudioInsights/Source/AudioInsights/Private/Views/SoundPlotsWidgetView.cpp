@@ -273,19 +273,20 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetView::OnSessionAnalysisCompleted()
 	{
-		if (GameState == EGameState::LoadingTraceFile && PlotWidgetMetadataPerCurve.IsValid())
+		if (GameState == EGameState::LoadingTraceFile)
 		{
-			for (auto& [SourceID, MetaData] : *PlotWidgetMetadataPerCurve)
+			if (PlotWidgetMetadataPerCurve.IsValid())
 			{
-				MetaData.CurveColor.A = 0.0f;
-			}
+				for (auto& [SourceID, MetaData] : *PlotWidgetMetadataPerCurve)
+				{
+					MetaData.CurveColor.A = 0.0f;
+				}
 
-			if (PlotWidget.IsValid())
-			{
-				PlotWidget->SetCurvesMetadata(PlotWidgetMetadataPerCurve);
+				if (PlotWidget.IsValid())
+				{
+					PlotWidget->SetCurvesMetadata(PlotWidgetMetadataPerCurve);
+				}
 			}
-
-			GameState = EGameState::ControlledByTimemarker;
 		}
 		else
 		{
