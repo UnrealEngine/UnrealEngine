@@ -37,7 +37,7 @@ namespace PCGTextureDataInterfaceConstants
 
 namespace PCGTextureDataInterfaceHelpers
 {
-	void GetSupportedShaderFunctions(TArray<FShaderFunctionDefinition>& OutFunctions)
+	void GetSharedFunctions(TArray<FShaderFunctionDefinition>& OutFunctions)
 	{
 		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetNumData"))
@@ -54,6 +54,22 @@ namespace PCGTextureDataInterfaceHelpers
 			.AddParam(EShaderFundamentalType::Uint) // InThreadIndex
 			.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out) // OutDataIndex
 			.AddParam(EShaderFundamentalType::Uint, 2, 0, EShaderParamModifier::Out); // OutElementIndex
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetTexCoords"))
+			.AddReturnType(EShaderFundamentalType::Float, 2)
+			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+			.AddParam(EShaderFundamentalType::Float, 3); // InWorldPos
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetTexelSize"))
+			.AddReturnType(EShaderFundamentalType::Float, 2)
+			.AddParam(EShaderFundamentalType::Uint); // InDataIndex
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetTexelSizeWorld"))
+			.AddReturnType(EShaderFundamentalType::Float, 2)
+			.AddParam(EShaderFundamentalType::Uint); // InDataIndex
 	}
 }
 
@@ -111,13 +127,7 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 {
 	// TODO: Support texture3d, etc. UNiagaraDataInterfaceRenderTarget2D and related are useful references.
 
-	PCGTextureDataInterfaceHelpers::GetSupportedShaderFunctions(OutFunctions);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetTexCoords"))
-		.AddReturnType(EShaderFundamentalType::Float, 2)
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-		.AddParam(EShaderFundamentalType::Float, 3); // InWorldPos
+	PCGTextureDataInterfaceHelpers::GetSharedFunctions(OutFunctions);
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Sample"))
@@ -167,7 +177,7 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 
 void UPCGTextureDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	PCGTextureDataInterfaceHelpers::GetSupportedShaderFunctions(OutFunctions);
+	PCGTextureDataInterfaceHelpers::GetSharedFunctions(OutFunctions);
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Store"))
@@ -665,8 +675,8 @@ void FPCGTextureDataProviderProxy::PackTextureInfos(FRDGBuilder& GraphBuilder)
 	//   - uint32 - SliceIndex (aka TextureIndex if bound to a TextureArray, 0 otherwise.)
 	//   - uint32 - Dimension
 	//   - uint32 - Sampler
-	//   - uint32 - SizeX
-	//   - uint32 - SizeY
+	//   - uint32 - ResolutionX
+	//   - uint32 - ResolutionY
 	// - TextureInfo1
 	// - TextureInfo2
 	// - ...
