@@ -205,8 +205,7 @@ namespace HordeAgent.Services
 					{
 						long totalCapacity = Int64.Parse(match.Groups[1].Value) * 1024;
 						int ramGb = (int)(totalCapacity / (1024 * 1024 * 1024));
-						capabilities.Resources.Add(KnownResourceNames.Ram, ramGb);
-						capabilities.Properties.Add($"{KnownResourceNames.Ram}={ramGb}");
+						AddMemInfo(_settings.CurrentValue, capabilities, ramGb);
 					}
 				}
 
@@ -313,8 +312,7 @@ namespace HordeAgent.Services
 						string[] parts = memoryNode.InnerText.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 						if (parts.Length == 2 && parts[1] == "GB" && Int32.TryParse(parts[0], out int ramGb))
 						{
-							capabilities.Resources.Add(KnownResourceNames.Ram, ramGb);
-							capabilities.Properties.Add($"{KnownResourceNames.Ram}={ramGb}");
+							AddMemInfo(_settings.CurrentValue, capabilities, ramGb);
 						}
 					}
 				}
@@ -541,6 +539,14 @@ namespace HordeAgent.Services
 			{
 				capabilities.Properties.Add($"{KnownResourceNames.PhysicalCores}={numPhysicalCores}");
 			}
+		}
+ 
+		public static void AddMemInfo(AgentSettings settings, RpcAgentCapabilities capabilities, int ramGb)
+		{
+			// Agent settings can artificially limit available RAM
+			int adjustedRamGb = settings.RamGb is > 0 ? settings.RamGb.Value : ramGb;
+			capabilities.Resources.Add(KnownResourceNames.Ram, adjustedRamGb);
+			capabilities.Properties.Add($"{KnownResourceNames.Ram}={adjustedRamGb}");
 		}
 
 		static async Task<List<Dictionary<string, string>>?> ReadLinuxHwPropsAsync(string fileName, ILogger logger)
