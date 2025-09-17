@@ -1,0 +1,71 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Dataflow/DataflowIntVolume.h"
+#include "Dataflow/DataflowIntVolumeImpl.h"
+//#include "Dataflow/OpenVDB.h"
+//#include "Dataflow/DataflowVolumeUtils.h"
+//#include <limits>
+
+/* --------------------------------------------------------------------------------------------------------------- */
+/* FDataflowIntVolume Implementation */
+/* --------------------------------------------------------------------------------------------------------------- */
+
+FDataflowIntVolume::FDataflowIntVolume(TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> InIntVolume)
+	: FDataflowVolume(InIntVolume, FDataflowIntVolume::TypeName)
+{
+	static_assert(sizeof(FDataflowVolume) == sizeof(*this));
+}
+
+TSharedPtr<const UE::DataflowVolume::Private::FDataflowIntVolumeImpl> FDataflowIntVolume::GetIntVolume() const
+{
+	return StaticCastSharedPtr<const UE::DataflowVolume::Private::FDataflowIntVolumeImpl>(Volume);
+}
+
+TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> FDataflowIntVolume::GetIntVolume()
+{
+	return StaticCastSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl>(Volume);
+}
+
+
+void FDataflowIntVolume::SetIntVolume(TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> InIntVolume)
+{
+	Volume = InIntVolume;
+}
+
+FVector FDataflowIntVolume::GetVoxelSize() const
+{
+	using namespace UE::DataflowVolume::Private;
+
+	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolume())
+	{
+		return IntVolume->GetVoxelSize();
+	}
+
+	return {};
+}
+
+FBox FDataflowIntVolume::GetVolumeBoundingBox() const
+{
+	using namespace UE::DataflowVolume::Private;
+
+	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolume())
+	{
+		return IntVolume->GetActiveVoxelBoundingBox();
+	}
+
+	return {};
+}
+
+void FDataflowIntVolume::VolumeSample(
+	const TArray<FVector>& InPoints,
+	TArray<int32>& OutValues) const
+{
+	using namespace UE::DataflowVolume::Private;
+
+	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolume())
+	{
+		IntVolume->VolumeSample(
+			InPoints,
+			OutValues);
+	}
+}

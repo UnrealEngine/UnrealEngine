@@ -1,0 +1,106 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Dataflow/DataflowIntVolumeImpl.h"
+//#include "Dataflow/OpenVDB.h"
+//#include "Dataflow/DataflowVolumeUtils.h"
+//#include <limits>
+
+namespace UE::DataflowVolume::Private
+{
+	/* --------------------------------------------------------------------------------------------------------------- */
+	/* FDataflowIntVolumeImpl */
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	void FDataflowIntVolumeImpl::SetGrid(const openvdb::Int32Grid::Ptr& InIntGrid, const FString& InGridName)
+	{
+		FDataflowVolumeImpl::SetGrid(InIntGrid, InGridName);
+
+		IntGrid = InIntGrid;
+	}
+
+	openvdb::Int32Grid::Ptr FDataflowIntVolumeImpl::GetGrid() const
+	{
+		return IntGrid;
+	}
+
+	FString FDataflowIntVolumeImpl::GetGridType() const
+	{
+		if (IntGrid)
+		{
+			std::string GridType = IntGrid->gridType();
+			return FString(GridType.c_str());
+		}
+
+		return {};
+	}
+
+	FString FDataflowIntVolumeImpl::VolumeInfo() const
+	{
+		FString BaseString = FDataflowVolumeImpl::VolumeInfo();
+
+		FString OutputStr;
+		OutputStr.Appendf(TEXT("\n----------------------------------------\n"));
+		OutputStr += BaseString;
+
+		FString GridType = this->GetGridType();
+
+		OutputStr.Appendf(TEXT("Type: %s\n"),
+			*GridType);
+
+		OutputStr.Appendf(TEXT("----------------------------------------\n"));
+
+		return OutputStr;
+	}
+
+	void FDataflowIntVolumeImpl::VolumeSample(const TArray<FVector>& InPoints, TArray<int32>& OutValues) const
+	{
+		using namespace openvdb;
+
+		if (this->IntGrid->empty())
+		{
+			return;
+		}
+
+		openvdb::Int32Grid::ConstAccessor Accessor = this->IntGrid->getConstAccessor();
+
+		openvdb::tools::GridSampler<openvdb::Int32Grid::ConstAccessor, openvdb::tools::BoxSampler>
+			fastSampler(Accessor, this->IntGrid->transform());
+
+		int32 Idx = 0;
+		for (const FVector& Point : InPoints)
+		{
+			OutValues[Idx++] = fastSampler.wsSample(openvdb::Vec3R(Point.X, Point.Y, Point.Z));
+		}
+
+		return;
+	}
+
+	void FDataflowIntVolumeImpl::GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const
+	{
+		const openvdb::Index64 ActiveVoxelCount = IntGrid->activeVoxelCount();
+		OutActiveVoxels.AddUninitialized(ActiveVoxelCount);
+
+		openvdb::math::Transform T = this->IntGrid->transform();
+
+		int32 Idx = 0;
+		for (openvdb::Int32Grid::ValueOnCIter iter = this->IntGrid->cbeginValueOn(); iter.test(); ++iter)
+		{
+			if (iter.isVoxelValue())
+			{
+				openvdb::CoordBBox BBox;
+				iter.getBoundingBox(BBox);
+
+				const openvdb::Vec3d BBoxMin(BBox.min().x() - 0.5, BBox.min().y() - 0.5, BBox.min().z() - 0.5);
+				const openvdb::Vec3d BBoxMax(BBox.max().x() + 0.5, BBox.max().y() + 0.5, BBox.max().z() + 0.5);
+
+				const openvdb::Vec3d BBoxMinWS = IntGrid->transform().indexToWorld(BBoxMin);
+				const openvdb::Vec3d BBoxMaxWS = IntGrid->transform().indexToWorld(BBoxMax);
+
+				FVector Min(BBoxMinWS.x(), BBoxMinWS.y(), BBoxMinWS.z());
+				FVector Max(BBoxMaxWS.x(), BBoxMaxWS.y(), BBoxMaxWS.z());
+
+				OutActiveVoxels[Idx++] = FBox(Min, Max);
+			}
+		}
+	}
+}

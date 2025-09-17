@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Dataflow/OpenVDB.h"
+#include "Math/UnrealMath.h"
+#include "Containers/UnrealString.h"
+
+namespace UE::DataflowVolume::Private
+{
+	/* --------------------------------------------------------------------------------------------------------------- */
+	/* FDataflowVolumeImpl */
+	/* --------------------------------------------------------------------------------------------------------------- */
+	
+	class FDataflowVolumeImpl
+	{
+	private:
+		openvdb::GridBase::Ptr BaseGrid;
+
+	public:
+		bool IsGridEmpty() const;
+
+		FVector GetVoxelSize() const;
+
+		FString GetGridName() const;
+
+		int32 GetActiveVoxelCount() const;
+
+		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const = 0;
+
+		FIntVector3 GetActiveVoxelDim() const;
+
+		FBox GetActiveVoxelBoundingBox() const;
+
+		FTransform GetGridTransform() const;
+
+		virtual FString VolumeInfo() const;
+
+		virtual ~FDataflowVolumeImpl() {}
+
+	protected:
+		void SetGrid(const openvdb::GridBase::Ptr& InGrid, const FString& InGridName);
+	};
+}

@@ -1,0 +1,404 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Dataflow/DataflowFloatVectorVolumeImpl.h"
+#include "Dataflow/DataflowBoolVolumeImpl.h"
+#include <Dataflow/DataflowBoolVolume.h>
+
+namespace UE::DataflowVolume::Private
+{
+	/* --------------------------------------------------------------------------------------------------------------- */
+	/* FDataflowFloatVectorVolumeImpl */
+	/* --------------------------------------------------------------------------------------------------------------- */
+	void FDataflowFloatVectorVolumeImpl::SetGrid(const openvdb::VectorGrid::Ptr& InFloatVectorGrid, const openvdb::VecType InVecType, const FString& InGridName)
+	{
+		FDataflowVolumeImpl::SetGrid(InFloatVectorGrid, InGridName);
+
+		FloatVectorGrid = InFloatVectorGrid;
+		FloatVectorGrid->setVectorType(InVecType);
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	openvdb::VectorGrid::Ptr FDataflowFloatVectorVolumeImpl::GetGrid() const
+	{
+		return FloatVectorGrid;
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	FString FDataflowFloatVectorVolumeImpl::GetGridType() const
+	{
+		if (FloatVectorGrid)
+		{
+			std::string GridType = FloatVectorGrid->gridType();
+			return FString(GridType.c_str());
+		}
+
+		return {};
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	/// The type of a vector determines how transforms are applied to it:
+	/// 
+	/// Invariant
+	/// Does not transform (e.g., tuple, uvw, color)
+	///
+	/// Covariant
+	/// Apply inverse-transpose transformation: @e w = 0, ignores translation
+	///     (e.g., gradient/normal)
+	///
+	/// Covariant Normalize
+	/// Apply inverse-transpose transformation: @e w = 0, ignores translation,
+	///     vectors are renormalized (e.g., unit normal)
+	///
+	/// Contravariant Relative
+	/// Apply "regular" transformation: @e w = 0, ignores translation
+	///     (e.g., displacement, velocity, acceleration)
+	///
+	/// Contravariant Absolute
+	/// Apply "regular" transformation: @e w = 1, vector translates (e.g., position)
+	/// 
+	FString FDataflowFloatVectorVolumeImpl::GetVectorType() const
+	{
+		if (FloatVectorGrid)
+		{
+			FString VectorType;
+			switch (FloatVectorGrid->getVectorType()) {
+			case openvdb::VEC_INVARIANT:
+				VectorType = TEXT("Invariant");
+				break;
+			case openvdb::VEC_COVARIANT:
+				VectorType = TEXT("Covariant");
+				break;
+			case openvdb::VEC_COVARIANT_NORMALIZE:
+				VectorType = TEXT("Covariant Normalize");
+				break;
+			case openvdb::VEC_CONTRAVARIANT_RELATIVE:
+				VectorType = TEXT("Contravariant Relative");
+				break;
+			case openvdb::VEC_CONTRAVARIANT_ABSOLUTE:
+				VectorType = TEXT("Contravariant Absolute");
+				break;
+
+			default:
+				break;
+			}
+
+			return VectorType;
+		}
+
+		return {};
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	FString FDataflowFloatVectorVolumeImpl::VolumeInfo() const
+	{
+		FString BaseString = FDataflowVolumeImpl::VolumeInfo();
+
+		FString OutputStr;
+		OutputStr.Appendf(TEXT("\n----------------------------------------\n"));
+		OutputStr += BaseString;
+
+		FString GridType = this->GetGridType();
+		FString VectorType = this->GetVectorType();
+
+		OutputStr.Appendf(TEXT("Type: %s\nVector Type: %s\n"),
+			*GridType,
+			*VectorType);
+
+		OutputStr.Appendf(TEXT("----------------------------------------\n"));
+
+		return OutputStr;
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	void FDataflowFloatVectorVolumeImpl::VolumeSample(
+		const TArray<FVector>& InPoints,
+		TArray<FVector>& OutValues) const
+	{
+		using namespace openvdb;
+
+		if (this->FloatVectorGrid->empty())
+		{
+			return;
+		}
+
+		openvdb::VectorGrid::ConstAccessor Accessor = this->FloatVectorGrid->getConstAccessor();
+
+		openvdb::tools::GridSampler<openvdb::VectorGrid::ConstAccessor, openvdb::tools::BoxSampler>
+			fastSampler(Accessor, this->FloatVectorGrid->transform());
+
+		int32 Idx = 0;
+		for (const FVector& Point : InPoints)
+		{
+			openvdb::Vec3f SampledValue = fastSampler.wsSample(openvdb::Vec3R(Point.X, Point.Y, Point.Z));
+			OutValues[Idx++] = FVector(SampledValue.x(), SampledValue.y(), SampledValue.z());
+		}
+
+		return;
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	void FDataflowFloatVectorVolumeImpl::GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const
+	{
+		const openvdb::Index64 ActiveVoxelCount = FloatVectorGrid->activeVoxelCount();
+		OutActiveVoxels.AddUninitialized(ActiveVoxelCount);
+
+		openvdb::math::Transform T = this->FloatVectorGrid->transform();
+
+		int32 Idx = 0;
+		for (openvdb::VectorGrid::ValueOnCIter iter = this->FloatVectorGrid->cbeginValueOn(); iter.test(); ++iter)
+		{
+			if (iter.isVoxelValue())
+			{
+				openvdb::CoordBBox BBox;
+				iter.getBoundingBox(BBox);
+
+				const openvdb::Vec3d BBoxMin(BBox.min().x() - 0.5, BBox.min().y() - 0.5, BBox.min().z() - 0.5);
+				const openvdb::Vec3d BBoxMax(BBox.max().x() + 0.5, BBox.max().y() + 0.5, BBox.max().z() + 0.5);
+
+				const openvdb::Vec3d BBoxMinWS = FloatVectorGrid->transform().indexToWorld(BBoxMin);
+				const openvdb::Vec3d BBoxMaxWS = FloatVectorGrid->transform().indexToWorld(BBoxMax);
+
+				FVector Min(BBoxMinWS.x(), BBoxMinWS.y(), BBoxMinWS.z());
+				FVector Max(BBoxMaxWS.x(), BBoxMaxWS.y(), BBoxMaxWS.z());
+
+				OutActiveVoxels[Idx++] = FBox(Min, Max);
+			}
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	TSharedPtr<FDataflowFloatVolumeImpl> FDataflowFloatVectorVolumeImpl::ComputeDivergence(const EDataflowVolumeAnalysisOutputName OutputName, const FString& CustomName, TSharedPtr<const FDataflowBoolVolumeImpl> InMaskVolumeImpl) const
+	{
+		using namespace openvdb;
+
+		constexpr openvdb::GridClass GridClass = openvdb::GRID_UNKNOWN;
+		const FString GridName = "Divergence";
+
+		TSharedPtr<FDataflowFloatVolumeImpl> FloatVolumeImpl = MakeShared<FDataflowFloatVolumeImpl>();
+
+		if (this->FloatVectorGrid->empty())
+		{
+			FloatVolumeImpl->SetGrid(openvdb::FloatGrid::Ptr(), GridClass, GridName);
+			return FloatVolumeImpl;
+		}
+
+		FString NewGridName;
+		if (OutputName == EDataflowVolumeAnalysisOutputName::AppendOperationName)
+		{
+			const FString CurrentGridName(this->FloatVectorGrid->getName().c_str());
+			NewGridName = CurrentGridName + "_" + GridName;
+		}
+		else if (OutputName == EDataflowVolumeAnalysisOutputName::CustomName)
+		{
+			NewGridName = CustomName;
+		}
+
+		// TODO: Implement this
+//			UE::DataflowVolumeUtils::FInterrupter NullInterrupter;
+
+		openvdb::FloatGrid::Ptr DivergenceGrid;
+
+		if (InMaskVolumeImpl->GetGrid())
+		{
+			openvdb::BoolGrid RegionMask;
+
+			RegionMask.setTransform(this->FloatVectorGrid->transform().copy());
+
+			openvdb::tools::resampleToMatch<openvdb::tools::PointSampler>(*InMaskVolumeImpl->GetGrid().get(), RegionMask);
+
+			openvdb::tools::Divergence<openvdb::VectorGrid, openvdb::BoolGrid> DivergenceTool(*this->FloatVectorGrid.get(), RegionMask);
+			DivergenceGrid = DivergenceTool.process(/*threaded*/true);
+		}
+		else
+		{
+			openvdb::tools::Divergence<openvdb::VectorGrid> DivergenceTool(*this->FloatVectorGrid.get());
+			DivergenceGrid = DivergenceTool.process(/*threaded*/true);
+		}
+
+		FloatVolumeImpl->SetGrid(DivergenceGrid, GridClass, NewGridName);
+
+		return FloatVolumeImpl;
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	TSharedPtr<FDataflowFloatVolumeImpl> FDataflowFloatVectorVolumeImpl::ComputeMagnitude(const EDataflowVolumeAnalysisOutputName OutputName, const FString& CustomName, TSharedPtr<const FDataflowBoolVolumeImpl> InMaskVolumeImpl) const
+	{
+		using namespace openvdb;
+
+		constexpr openvdb::GridClass GridClass = openvdb::GRID_UNKNOWN;
+		const FString GridName = "Magnitude";
+
+		TSharedPtr<FDataflowFloatVolumeImpl> FloatVolumeImpl = MakeShared<FDataflowFloatVolumeImpl>();
+
+		if (this->FloatVectorGrid->empty())
+		{
+			FloatVolumeImpl->SetGrid(openvdb::FloatGrid::Ptr(), GridClass, GridName);
+			return FloatVolumeImpl;
+		}
+
+		FString NewGridName;
+		if (OutputName == EDataflowVolumeAnalysisOutputName::AppendOperationName)
+		{
+			const FString CurrentGridName(this->FloatVectorGrid->getName().c_str());
+			NewGridName = CurrentGridName + "_" + GridName;
+		}
+		else if (OutputName == EDataflowVolumeAnalysisOutputName::CustomName)
+		{
+			NewGridName = CustomName;
+		}
+
+		// TODO: Implement this
+	//			UE::DataflowVolumeUtils::FInterrupter NullInterrupter;
+
+		openvdb::FloatGrid::Ptr MagnitudeGrid;
+		if (InMaskVolumeImpl->GetGrid())
+		{
+			openvdb::BoolGrid RegionMask;
+
+			RegionMask.setTransform(this->FloatVectorGrid->transform().copy());
+
+			openvdb::tools::resampleToMatch<openvdb::tools::PointSampler>(*InMaskVolumeImpl->GetGrid().get(), RegionMask);
+
+			openvdb::tools::Magnitude <openvdb::VectorGrid, openvdb::BoolGrid> MagnitudeTool(*this->FloatVectorGrid.get(), RegionMask);
+			MagnitudeGrid = MagnitudeTool.process(/*threaded*/true);
+		}
+		else
+		{
+			openvdb::tools::Magnitude <openvdb::VectorGrid> MagnitudeTool(*this->FloatVectorGrid.get());
+			MagnitudeGrid = MagnitudeTool.process(/*threaded*/true);
+		}
+
+		FloatVolumeImpl->SetGrid(MagnitudeGrid, GridClass, NewGridName);
+
+		return FloatVolumeImpl;
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	TSharedPtr<FDataflowFloatVectorVolumeImpl> FDataflowFloatVectorVolumeImpl::ComputeCurl(const EDataflowVolumeAnalysisOutputName OutputName, const FString& CustomName, TSharedPtr<const FDataflowBoolVolumeImpl> InMaskVolumeImpl) const
+	{
+		using namespace openvdb;
+
+		constexpr openvdb::VecType VectorGridType = openvdb::VEC_COVARIANT;
+		const FString GridName = "Curl";
+
+		TSharedPtr<FDataflowFloatVectorVolumeImpl> FloatVectorVolumeImpl = MakeShared<FDataflowFloatVectorVolumeImpl>();
+
+		if (this->FloatVectorGrid->empty())
+		{
+			FloatVectorVolumeImpl->SetGrid(openvdb::VectorGrid::Ptr(), VectorGridType, GridName);
+			return FloatVectorVolumeImpl;
+		}
+
+		FString NewGridName;
+		if (OutputName == EDataflowVolumeAnalysisOutputName::AppendOperationName)
+		{
+			const FString CurrentGridName(this->FloatVectorGrid->getName().c_str());
+			NewGridName = CurrentGridName + "_" + GridName;
+		}
+		else if (OutputName == EDataflowVolumeAnalysisOutputName::CustomName)
+		{
+			NewGridName = CustomName;
+		}
+
+		// TODO: Implement this
+		//			UE::DataflowVolumeUtils::FInterrupter NullInterrupter;
+
+		openvdb::VectorGrid::Ptr CurlVectorGrid;
+
+		if (InMaskVolumeImpl->GetGrid())
+		{
+			openvdb::BoolGrid RegionMask;
+
+			RegionMask.setTransform(this->FloatVectorGrid->transform().copy());
+
+			openvdb::tools::resampleToMatch<openvdb::tools::PointSampler>(*InMaskVolumeImpl->GetGrid().get(), RegionMask);
+
+			openvdb::tools::Curl<openvdb::VectorGrid, openvdb::BoolGrid> CurlTool(*this->FloatVectorGrid.get(), RegionMask);
+			CurlVectorGrid = CurlTool.process(/*threaded*/true);
+		}
+		else
+		{
+			openvdb::tools::Curl<openvdb::VectorGrid> CurlTool(*this->FloatVectorGrid.get());
+			CurlVectorGrid = CurlTool.process(/*threaded*/true);
+		}
+
+		FloatVectorVolumeImpl->SetGrid(CurlVectorGrid, VectorGridType, NewGridName);
+
+		return FloatVectorVolumeImpl;
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	TSharedPtr<FDataflowFloatVectorVolumeImpl> FDataflowFloatVectorVolumeImpl::ComputeNormalize(const EDataflowVolumeAnalysisOutputName OutputName, const FString& CustomName, TSharedPtr<const FDataflowBoolVolumeImpl> InMaskVolumeImpl) const
+	{
+		using namespace openvdb;
+
+		constexpr openvdb::VecType VectorGridType = openvdb::VEC_COVARIANT;
+		const FString GridName = "Normalize";
+
+		TSharedPtr<FDataflowFloatVectorVolumeImpl> FloatVectorVolumeImpl = MakeShared<FDataflowFloatVectorVolumeImpl>();
+
+		if (this->FloatVectorGrid->empty())
+		{
+			FloatVectorVolumeImpl->SetGrid(openvdb::VectorGrid::Ptr(), VectorGridType, GridName);
+			return FloatVectorVolumeImpl;
+		}
+
+		FString NewGridName;
+		if (OutputName == EDataflowVolumeAnalysisOutputName::AppendOperationName)
+		{
+			const FString CurrentGridName(this->FloatVectorGrid->getName().c_str());
+			NewGridName = CurrentGridName + "_" + "GridName";
+		}
+		else if (OutputName == EDataflowVolumeAnalysisOutputName::CustomName)
+		{
+			NewGridName = CustomName;
+		}
+
+		// TODO: Implement this
+		//			UE::DataflowVolumeUtils::FInterrupter NullInterrupter;
+
+		openvdb::VectorGrid::Ptr NormalVectorGrid;
+		if (InMaskVolumeImpl->GetGrid())
+		{
+			openvdb::BoolGrid RegionMask;
+
+			RegionMask.setTransform(this->FloatVectorGrid->transform().copy());
+
+			openvdb::tools::resampleToMatch<openvdb::tools::PointSampler>(*InMaskVolumeImpl->GetGrid().get(), RegionMask);
+
+			openvdb::tools::Normalize<openvdb::VectorGrid, openvdb::BoolGrid> NormalizeTool(*this->FloatVectorGrid.get(), RegionMask);
+			NormalVectorGrid = NormalizeTool.process(/*threaded*/true);
+		}
+		else
+		{
+			openvdb::tools::Normalize<openvdb::VectorGrid> NormalizeTool(*this->FloatVectorGrid.get());
+			NormalVectorGrid = NormalizeTool.process(/*threaded*/true);
+		}
+
+		FloatVectorVolumeImpl->SetGrid(NormalVectorGrid, VectorGridType, NewGridName);
+
+		return FloatVectorVolumeImpl;
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+
+
+
+
+
+	
+
+
+
+}
