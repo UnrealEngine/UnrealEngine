@@ -212,9 +212,7 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 	OutResult.PhysMaterial = nullptr;
 
 	// Grab actor/component
-	if (!OwningComponent.IsExplicitlyNull()
-		|| IPhysicsBodyInstanceOwner::GetPhysicsBodyInstandeOwnerFromHitResult(OutResult)
-		)
+	if (!OwningComponent.IsExplicitlyNull())
 	{
 		OutResult.Component = OwningComponent;
 
