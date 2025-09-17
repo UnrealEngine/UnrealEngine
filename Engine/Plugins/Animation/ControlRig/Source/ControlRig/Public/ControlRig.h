@@ -772,6 +772,7 @@ protected:
 	};
 	FRigPose PoseBeforeBackwardsSolve;
 	FRigPose ControlsAfterBackwardsSolve;
+	bool bOnlyRunConstruction = false;
 	TMap<FRigElementKey, FRigSetControlValueInfo> ControlValues; // Layered Rigs: Additive values in local space (to add after backwards solve)
 	TMap<FRigElementKey, FRigSwitchParentInfo> SwitchParentValues; // Layered Rigs: Parent switching values to perform after backwards solve
 

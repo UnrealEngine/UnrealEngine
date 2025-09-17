@@ -143,6 +143,7 @@ protected:
 	
 	// execute control rig on the input pose and outputs the result
 	UE_API void ExecuteControlRig(FPoseContext& InOutput);
+	UE_API void ExecuteConstructionIfNeeded();
 
 	UE_API void QueueControlRigDrawInstructions(UControlRig* ControlRig, FAnimInstanceProxy* Proxy) const;
 

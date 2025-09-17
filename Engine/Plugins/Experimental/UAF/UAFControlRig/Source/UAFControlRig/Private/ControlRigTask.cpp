@@ -90,6 +90,7 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 			{
 				//UpdateGetAssetUserDataDelegate(ControlRig);
 				ControlRig->Execute(FRigUnit_PrepareForExecution::EventName);
+				ControlRig->Execute(FRigUnit_PostPrepareForExecution::EventName);
 			}
 
 			// UpdateInputOutputMappingIfRequired was done in CacheBones, but there is no AnimNext equivalent
