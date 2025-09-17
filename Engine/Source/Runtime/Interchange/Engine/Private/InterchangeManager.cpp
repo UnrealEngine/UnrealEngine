@@ -2741,8 +2741,10 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 	using namespace UE::Interchange;
 
 	check(AsyncHelper.IsValid());
-	
-	constexpr bool bLogWarningsAndErrors = true;
+		
+	// TODO: @vjavdekar : Find a way to run automated tests so that having this enabled
+	// doesn't interrupt them and return early causing some to fail that expect the errors. 
+	const bool bLogWarningsAndErrors = !GIsAutomationTesting;
 	
 	double ImportTimeDelta;
 	bool bSucceeded = false;
