@@ -246,6 +246,8 @@ public:
 	TObjectPtr<UMaterialInstanceConstant> MICMaterial;
 #endif
 
+	int32 GetWidthSegmentationCount() const { return FMath::Clamp(WidthSegmentationCount, 1, 16); }
+
 	/** Use the UMaterialInterface bound to this user variable if it is set to a valid value. If this is bound to a valid value and Material is also set, UserParamBinding wins.*/
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
 	FNiagaraUserParameterBinding MaterialUserParamBinding;

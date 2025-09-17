@@ -419,17 +419,17 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 		if (StartFrame < 0)
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Start frame must be greater than 0"));
+			UE_LOG(LogNiagaraBaker, Error, TEXT("Start frame must be greater than or equal to 0"));
 			return;
 		}
 
-		if (BlendFrames < 0)
+		if (BlendFrames <= 0)
 		{
 			UE_LOG(LogNiagaraBaker, Error, TEXT("Blend amount must be greater than 0"));
 			return;
 		}
 
-		if (LoopedFrames < 0)
+		if (LoopedFrames <= 0)
 		{
 			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot loop SVT due to insufficient frames.  Please reduce blend amount and start time or bake more frames."));
 			return;

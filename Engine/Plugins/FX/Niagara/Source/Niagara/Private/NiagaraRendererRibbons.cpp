@@ -1430,11 +1430,11 @@ void FNiagaraRendererRibbons::InitializeShape(const UNiagaraRibbonRendererProper
 	}
 	else if (Properties->Shape == ENiagaraRibbonShapeMode::MultiPlane && Properties->MultiPlaneCount > 1 && Properties->MultiPlaneCount <= 16)
 	{
-		GenerateShapeStateMultiPlane(ShapeState, Properties->MultiPlaneCount, Properties->WidthSegmentationCount, Properties->bEnableAccurateGeometry, Properties->bUseMaterialBackfaceCulling);
+		GenerateShapeStateMultiPlane(ShapeState, Properties->MultiPlaneCount, Properties->GetWidthSegmentationCount(), Properties->bEnableAccurateGeometry, Properties->bUseMaterialBackfaceCulling);
 	}
 	else
 	{
-		GenerateShapeStatePlane(ShapeState, Properties->WidthSegmentationCount, Properties->bUseMaterialBackfaceCulling);
+		GenerateShapeStatePlane(ShapeState, Properties->GetWidthSegmentationCount(), Properties->bUseMaterialBackfaceCulling);
 	}	
 }
 
