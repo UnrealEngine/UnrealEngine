@@ -1420,6 +1420,11 @@ bool UEditorEngine::Map_Sendto(UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 
 bool UEditorEngine::Map_Rebuild(UWorld* InWorld, const TCHAR* Str, FOutputDevice& Ar)
 {
+	if (ShouldAbortBecauseOfPIEWorld())
+	{
+		return false;
+	}
+
 	TMap<AActor*, TArray<int32>> VisibleBSPSurfaceMap;
 	bool bAllVisible = false;
 
