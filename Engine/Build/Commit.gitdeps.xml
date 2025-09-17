@@ -113941,7 +113941,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/GroomAssets/Mustaches/Mustache_S_Uneven/Mustache_S_Uneven_RootUVSeedCoverage.uasset" Hash="b51976620c73049bbf81c1cbd235055638bee35e" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/GroomAssets/Mustaches/Mustache_S_Uneven/Mustache_S_Uneven_TangentCoordU.uasset" Hash="53b5804076386fda929e88c1387daf7150312bdc" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/GroomAssets/Peachfuzz/Peachfuzz_M_Thin/Peachfuzz_M_Thin.uasset" Hash="b8ee040585f5413b3d9bd9178c16548b92e54e90" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/GroomMesh/MH_Groom_Head.uasset" Hash="3ad178fdde5ac5c435960aab95bd616ac5beee13" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/GroomMesh/SKM_Groom_Head_Legacy01.uasset" Hash="f86823f148120a45a9287438e87f320eec33a299" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/GroomMesh/SKM_Groom_Head_Legacy01_Skeleton.uasset" Hash="155731d4e9469eff86e6a59dd1d0423be366ef8d" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/GroomMesh/SKM_Groom_Head_Legacy02.uasset" Hash="06dcfb932df8620f7a26b5a92cd0deff231aec20" />
@@ -166480,7 +166479,6 @@
     <Blob Hash="3acfa49bcd9cd87d1893748c0f96f2cc4427cd93" Size="3821" PackHash="8c69608de11c85516bf552ff4c807497118bb211" PackOffset="2078470" />
     <Blob Hash="3ad0b5bcd6eee54548eadc05d870e9ebc416a33b" Size="17168" PackHash="2b611b1a88d3eb633c28cf23574798833ede72ac" PackOffset="1221256" />
     <Blob Hash="3ad14df752de72a61dc570ba359b2b694d872cc7" Size="6818" PackHash="cc7bdf374f4886d7fdabb2279c2578566a5cc9ed" PackOffset="1941969" />
-    <Blob Hash="3ad178fdde5ac5c435960aab95bd616ac5beee13" Size="1602" PackHash="3a44a866459bf5b1acd9e40dc0a783ae7dea6d48" PackOffset="21959" />
     <Blob Hash="3ad2841866fd46f3ae2412e64738505d4fe1fda2" Size="741376" PackHash="1ccb54e7ad203b42eb0c2bc58d5e5c9e437e2450" PackOffset="8" />
     <Blob Hash="3ad3b1ee57bc2fe36014c5b9705073775d135abd" Size="4963" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="372456" />
     <Blob Hash="3ad480fc5af54f5776242007b20f34de0593a2c3" Size="16672" PackHash="940d914f0f0e504083d37040f3c90614a379f091" PackOffset="1635304" />
