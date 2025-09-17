@@ -192,6 +192,16 @@ public:
 	*/
 	int32		ThumbnailTableOffset;
 
+	/**
+	* Number of import type hierarchy entries
+	*/
+	int32		ImportTypeHierarchiesCount;
+
+	/**
+	* Location into the file on disk for the import type hierarchy map
+	*/
+	int32		ImportTypeHierarchiesOffset;
+
 private:
 	/**
 	 * Hash of the Package's bytes when it was saved to disk. Accessed through GetSavedHash/SetSavedHash.
