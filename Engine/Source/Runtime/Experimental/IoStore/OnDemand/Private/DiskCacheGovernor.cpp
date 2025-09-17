@@ -1,7 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DiskCacheGovernor.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "IO/IoStoreOnDemand.h" 
+#include "Misc/ScopeExit.h"
+#include "Statistics.h"
+
+float GIasCacheSuspendTimeoutFactor = 0.0f;
+static FAutoConsoleVariableRef CVar_IasCacheSuspendTimeoutFactor(
+	TEXT("ias.CacheSuspendTimeoutFactor"),
+	GIasCacheSuspendTimeoutFactor,
+	TEXT("Factor between 0 - 1 for adjusting the streaming cache suspend timeout"));
 
 namespace UE::IoStore
 {
@@ -37,6 +47,13 @@ void FDiskCacheGovernor::Configure(FDiskCacheGovernor::FCacheState& CacheState, 
 	const int64 CycleFreq		= int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 	const FAllowance& Allowance	= Config.Allowance;
 	CacheState.Demand			= Config.Demand;
+
+	ON_SCOPE_EXIT
+	{
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Streaming cache write limits, BytesPerPeriod=%u, OpsPerPeriod=%u, Period=%us, Factor=%.2f, BytesPerOp=%u, OpInterval=%ums, MaxOps=%u"),
+			Allowance.Bytes, Allowance.Ops, Allowance.Seconds, GIasCacheSuspendTimeoutFactor,
+			CacheState.OpAllowance, uint32(FPlatformTime::ToMilliseconds64(CacheState.OpInterval)), CacheState.MaxOpCount);
+	};
 
 	if (Config.CommitBufferSize == 0)
 	{
@@ -106,6 +123,26 @@ int32 FDiskCacheGovernor::TryBeginWrite(FDiskCacheGovernor::FCacheState& CacheSt
 		return TryBeginWrite(CacheState, DemandPercent, Cycles);
 	}
 
+	// Check if the cache has been suspended
+	if (int64 CyclesSuspended = StreamingCacheState.CyclesSuspended.load(std::memory_order_relaxed); CyclesSuspended > 0)
+	{
+		const int64 Cycles		= FPlatformTime::Cycles64();
+		const int64 Delta		= Cycles - CacheState.PrevCycles;
+		const int64 Remainder	= CyclesSuspended - Delta;
+		const int64 Consumed	= Remainder >= 0 ? Delta : CyclesSuspended;
+		CacheState.PrevCycles	= Cycles;
+
+		check(Consumed >= 0);
+		StreamingCacheState.CyclesSuspended.fetch_sub(Consumed);
+		FOnDemandIoBackendStats::Get()->OnCacheSuspended(
+			FPlatformTime::ToSeconds64(StreamingCacheState.CyclesSuspended.load(std::memory_order_relaxed)));
+
+		if (Remainder > 0)
+		{
+			return 0 - FMath::Min(int32(Remainder), GetMaxWaitCycles(CacheState));
+		}
+	}
+
 	// Wait until the demand gets above this threshold
 	if (DemandPercent < CacheState.Demand.Threshold)
 	{
@@ -125,7 +162,8 @@ int32 FDiskCacheGovernor::EndWrite(FDiskCacheGovernor::FCacheState& CacheState, 
 {
 	CacheState.RunOff = UnusedAllowance;
 
-	if (CacheState.OpCount >= CacheState.MaxOpCount)
+	// Suspend writing if we have exceeded the max op count or if the install cache has been flushed to disk
+	if (CacheState.OpCount >= CacheState.MaxOpCount || CacheState.CyclesSuspended.load(std::memory_order_relaxed) > 0)
 	{
 		CacheState.State = FCacheState::EState::Waiting;
 		return 0 - GetMaxWaitCycles(CacheState);
@@ -139,6 +177,25 @@ int32 FDiskCacheGovernor::GetMaxWaitCycles(FDiskCacheGovernor::FCacheState& Cach
 {
 	// ">> 2" so we check at four times the speed in case of a S.U.P.E.R BOOST
 	return int32(CacheState.OpInterval >> 2);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FDiskCacheGovernor::OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount_Unused)
+{
+	const double Factor = FMath::Max(0.0, FMath::Min(1.0, double(GIasCacheSuspendTimeoutFactor)));
+	if (ByteCount == 0 || Factor <= 0.0 || StreamingCacheState.OpAllowance == 0)
+	{
+		return;
+	}
+
+	// Suspend the streaming cache by computing the number of cycles to wait before the next write
+	const double Ops			= double(ByteCount) / double(StreamingCacheState.OpAllowance);
+	const double CyclesPerOp	= double(StreamingCacheState.OpInterval);
+
+	if (int64 Cycles = int64(Ops * CyclesPerOp * Factor); Cycles > 0)
+	{
+		StreamingCacheState.CyclesSuspended.fetch_add(Cycles);
+	}
 }
 
 } // namespace UE::IoStore

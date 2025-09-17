@@ -57,6 +57,7 @@ struct FOnDemandInstallCacheConfig
 
 TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 	FOnDemandIoStore& IoStore,
-	const FOnDemandInstallCacheConfig& Config);
+	const FOnDemandInstallCacheConfig& Config,
+	class FDiskCacheGovernor& Governor);
 
 } // namespace UE::IoStore

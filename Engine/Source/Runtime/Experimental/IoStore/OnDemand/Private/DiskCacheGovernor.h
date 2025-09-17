@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/CoreMiscDefines.h"
+#include <atomic>
 
 namespace UE::IoStore
 {
@@ -38,6 +39,7 @@ public:
 	void	ConfigureStreamingCache(const FConfig& Config);
 	int32	TryBeginWriteToStreamingCache(uint32 DemandPercent);
 	int32	EndWriteToStreamingCache(uint32 UnusedAllowance);
+	void	OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount);
 
 private:
 	struct FCacheState;
@@ -56,14 +58,15 @@ private:
 			Rolling,
 		};
 
-		int64	OpInterval = 0;
-		int64	PrevCycles = 0;
-		uint32	RunOff = 0;
-		uint32	OpCount = 0;
-		uint32	MaxOpCount = 0;
-		uint32	OpAllowance = 0;
-		FDemand	Demand;
-		EState	State = EState::Waiting;
+		int64				OpInterval = 0;
+		int64				PrevCycles = 0;
+		uint32				RunOff = 0;
+		uint32				OpCount = 0;
+		uint32				MaxOpCount = 0;
+		uint32				OpAllowance = 0;
+		std::atomic_int64_t	CyclesSuspended{0};
+		FDemand				Demand;
+		EState				State = EState::Waiting;
 	};
 
 	FCacheState StreamingCacheState;

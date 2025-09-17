@@ -1047,7 +1047,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 		}
 	}
 
-	InstallCache = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig);
+	InstallCache = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig, DiskCacheGovernor);
 	if (InstallCache.IsValid())
 	{
 		int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)

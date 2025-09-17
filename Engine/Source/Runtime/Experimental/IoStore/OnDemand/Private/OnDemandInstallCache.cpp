@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnDemandInstallCache.h"
+#include "DiskCacheGovernor.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandIoStore.h"
 #include "Statistics.h"
@@ -903,6 +904,7 @@ struct FCasJournal
 	static FTransaction		Begin(FString&& JournalFile);
 	static FTransaction		Begin(const FString& JournalFile) { return Begin(FString(JournalFile)); }
 	static FResult			Commit(FTransaction&& Transaction);
+	static FResult			Commit(FTransaction&& Transaction, uint64& OutByteCount, uint32& OutOpCount);
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1086,9 +1088,12 @@ FCasJournal::FTransaction FCasJournal::Begin(FString&& JournalFile)
 	};
 }
 
-FResult FCasJournal::Commit(FTransaction&& Transaction)
+FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, uint32& OutOpCount)
 {
 	using namespace UE::UnifiedError::IoStoreOnDemand;
+
+	OutByteCount	= 0;
+	OutOpCount		= 0;
 
 	if (Transaction.Entries.IsEmpty())
 	{
@@ -1169,6 +1174,8 @@ FResult FCasJournal::Commit(FTransaction&& Transaction)
 			return Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write journal entries to '%s'"), *Transaction.JournalFile));
 		}
+		OutOpCount++;
+		OutByteCount += TotalEntrySize;
 
 		FFooter Footer;
 		FMemory::Memcpy(&Footer.Magic, &FFooter::MagicSequence, sizeof(FFooter::MagicSequence));
@@ -1177,12 +1184,15 @@ FResult FCasJournal::Commit(FTransaction&& Transaction)
 			return Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write journal footer to '%s'"), *Transaction.JournalFile));
 		}
+		OutOpCount++;
+		OutByteCount += uint64(FFooter::Size());
 
 		if (FileHandle->Flush() == false)
 		{
 			return Result = MakeJournalError(
 				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush journal entries to '%s'"), *Transaction.JournalFile));
 		}
+		OutOpCount++;
 
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Committed %d CAS journal entries of total %.2lf KiB to '%s'"),
 			Transaction.Entries.Num(), ToKiB(TotalEntrySize), *Transaction.JournalFile);
@@ -1190,6 +1200,13 @@ FResult FCasJournal::Commit(FTransaction&& Transaction)
 		check(Result.HasValue());
 		return Result;
 	}
+}
+
+FResult FCasJournal::Commit(FTransaction&& Transaction)
+{
+	uint64 ByteCount	= 0;
+	uint32 OpCount		= 0;
+	return Commit(MoveTemp(Transaction), ByteCount, OpCount);
 }
 
 void FCasJournal::FTransaction::ChunkLocation(const FCasLocation& Location, const FCasAddr& Addr)
@@ -1699,7 +1716,7 @@ class FOnDemandInstallCache final
 	};
 
 public:
-	FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FOnDemandIoStore& IoStore);
+	FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FOnDemandIoStore& IoStore, FDiskCacheGovernor& Governor);
 	virtual ~FOnDemandInstallCache();
 
 	// IIoDispatcherBackend
@@ -1757,6 +1774,7 @@ private:
 	UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext MakeInstallCacheErrorContext(uint64 TotalCachedBytes = 0, uint32 LineNo = __builtin_LINE());
 
 	FOnDemandIoStore&			IoStore;
+	FDiskCacheGovernor&			Governor;
 	FString						CacheDirectory;
 	FCas						Cas;
 	std::atomic<FCasBlockId>	CurrentBlock{ FCasBlockId::Invalid };
@@ -1778,8 +1796,9 @@ private:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FOnDemandIoStore& InIoStore)
+FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FOnDemandIoStore& InIoStore, FDiskCacheGovernor& InGovernor)
 	: IoStore(InIoStore)
+	, Governor(InGovernor)
 	, CacheDirectory(Config.RootDirectory)
 	, Cas(Config)
 	, MaxCacheSize(Config.DiskQuota)
@@ -2628,7 +2647,7 @@ FResult FOnDemandInstallCache::Verify()
 
 		if (EntryIndex == INDEX_NONE)
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find chunk entry for CAS adress '%s'"), *LexToString(ChunkLocation.Addr));
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find chunk entry for CAS address '%s'"), *LexToString(ChunkLocation.Addr));
 
 			MissingChunkCount++;
 			ChunkIndex++;
@@ -3468,11 +3487,14 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 	using namespace UE::UnifiedError::IoStoreOnDemand;
 
 	FResult Result				= MakeValue();
-	uint64 TotalFlushedBytes	= 0;
+	uint64 TotalCasBytes		= 0;
+	uint64 TotalJournalBytes	= 0;
+	uint32 TotalOpCount			= 0;
 
 	ON_SCOPE_EXIT 
 	{ 
-		FOnDemandInstallCacheStats::OnFlush(Result, TotalFlushedBytes);
+		FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes);
+		Governor.OnInstallCacheFlushed(TotalCasBytes + TotalJournalBytes, TotalOpCount);
 	};
 
 	FLargeMemoryWriter Ar(FMath::Min(Chunks.TotalSize, static_cast<uint64>(Cas.GetMaxBlockSize())));
@@ -3526,33 +3548,35 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 		}
 
 		TConstArrayView<FIoHash> ChunkHashes = MakeArrayView(ChunkHashBegin, Offsets.Num());
+		const int64 BytesToWrite = uint64(Ar.Tell());
 
-		if (Ar.Tell() > 0)
+		if (BytesToWrite > 0)
 		{
 			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Writing %.2lf MiB to CAS block %u"),
 				ToMiB(Ar.Tell()), CurrentBlockId.Id);
 
-			check(CasBlockOffset + Ar.Tell() <= Cas.GetMaxBlockSize());
+			check(CasBlockOffset + BytesToWrite <= Cas.GetMaxBlockSize());
 
-			if (CasFileHandle->Write(Ar.GetData(), Ar.Tell()) == false)
+			if (CasFileHandle->Write(Ar.GetData(), BytesToWrite) == false)
 			{
 				Result = MakeCasError<void>(
-					ECasErrorCode::WriteBlockFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write %" INT64_FMT " bytes to CAS block %u"), Ar.Tell(), CurrentBlockId.Id));
+					ECasErrorCode::WriteBlockFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext();
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
 				return Result;
 			}
+			TotalOpCount++;
+			TotalCasBytes += uint64(BytesToWrite);
 
 			if (CasFileHandle->Flush() == false)
 			{
 				Result = MakeCasError<void>(
-					ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush %" INT64_FMT " bytes to CAS block %u"), Ar.Tell(), CurrentBlockId.Id));
+					ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext();
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
 				return Result;
 			}
-
-			TotalFlushedBytes += Ar.Tell();
+			TotalOpCount++;
 
 			constexpr const bool bDirty = false;
 			if (UtcAccessTicks)
@@ -3588,12 +3612,17 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 			Ar.Seek(0);
 		}
 
-		if (Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
+		uint64 JrnlBytesWritten	= 0;
+		uint32 JrnlOps			= 0;
+		if (Result = FCasJournal::Commit(MoveTemp(Transaction), JrnlBytesWritten, JrnlOps); Result.HasError())
 		{
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext();
 			Result.GetError().PushErrorContext(MoveTemp(Ctx));
 			return Result;
 		}
+
+		TotalJournalBytes	+= JrnlBytesWritten;
+		TotalOpCount		+= JrnlOps;
 
 		if (ChunkIdx < Chunks.Chunks.Num())
 		{
@@ -3671,7 +3700,8 @@ UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext FOnDemandInstallCac
 ///////////////////////////////////////////////////////////////////////////////
 TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 	FOnDemandIoStore& IoStore,
-	const FOnDemandInstallCacheConfig& Config)
+	const FOnDemandInstallCacheConfig& Config,
+	FDiskCacheGovernor& Governor)
 {
 	IFileManager& Ifm = IFileManager::Get();
 	if (Config.bDropCache)
@@ -3687,7 +3717,7 @@ TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 		return TSharedPtr<IOnDemandInstallCache>();
 	}
 
-	return MakeShared<FOnDemandInstallCache>(Config, IoStore);
+	return MakeShared<FOnDemandInstallCache>(Config, IoStore, Governor);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

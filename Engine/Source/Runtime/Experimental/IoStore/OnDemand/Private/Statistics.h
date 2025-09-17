@@ -83,6 +83,7 @@ public:
 	void OnCachePersistedBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
 	void OnCacheWriteBytes(uint64 WriteSize) IAS_STATISTICS_IMPL()
 	void OnCacheSetMaxBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
+	void OnCacheSuspended(double Seconds) IAS_STATISTICS_IMPL()
 
 	// Per session
 	void OnHttpDistributedEndpointResolved() IAS_STATISTICS_IMPL()
