@@ -109,15 +109,16 @@ CMAKE_ARGS=(
 )
 
 NUM_CPU=`sysctl -n hw.ncpu`
+BUILD_TYPE=Release
 
 echo Configuring build for $LIBRARY_NAME version $LIBRARY_VERSION...
 cmake -G "Xcode" $OPENUSD_SOURCE_LOCATION "${CMAKE_ARGS[@]}"
 
-echo Building $LIBRARY_NAME for Release...
-cmake --build . --config Release -j$NUM_CPU
+echo Building $LIBRARY_NAME for $BUILD_TYPE...
+cmake --build . --config $BUILD_TYPE -j$NUM_CPU
 
-echo Installing $LIBRARY_NAME for Release...
-cmake --install . --config Release
+echo Installing $LIBRARY_NAME for $BUILD_TYPE...
+cmake --install . --config $BUILD_TYPE
 
 popd > /dev/null
 

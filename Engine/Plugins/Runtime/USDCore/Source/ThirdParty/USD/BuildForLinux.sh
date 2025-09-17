@@ -138,14 +138,15 @@ CMAKE_ARGS=(
 )
 
 NUM_CPU=`grep -c ^processor /proc/cpuinfo`
+BUILD_TYPE=Release
 
-echo Configuring Release build for $LIBRARY_NAME version $LIBRARY_VERSION...
-cmake -G "Unix Makefiles" $OPENUSD_SOURCE_LOCATION -DCMAKE_BUILD_TYPE=Release "${CMAKE_ARGS[@]}"
+echo Configuring $BUILD_TYPE build for $LIBRARY_NAME version $LIBRARY_VERSION...
+cmake -G "Unix Makefiles" $OPENUSD_SOURCE_LOCATION -DCMAKE_BUILD_TYPE=$BUILD_TYPE "${CMAKE_ARGS[@]}"
 
-echo Building $LIBRARY_NAME for Release...
+echo Building $LIBRARY_NAME for $BUILD_TYPE...
 cmake --build . -j$NUM_CPU
 
-echo Installing $LIBRARY_NAME for Release...
+echo Installing $LIBRARY_NAME for $BUILD_TYPE...
 cmake --install .
 
 popd > /dev/null
