@@ -18,6 +18,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassLODSubsystem)
 
+namespace UE::Mass::ProcessorGroupNames
+{
+	const FName LODCollector = TEXT("LODCollector");
+	const FName LOD = TEXT("LOD");
+}
+
 namespace UE::MassLOD
 {
 	FColor LODColors[] =

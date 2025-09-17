@@ -17,13 +17,13 @@ class UMaterialInterface;
 
 namespace UE::Mass::ProcessorGroupNames
 {
-	const FName UpdateWorldFromMass = FName(TEXT("UpdateWorldFromMass"));
-	const FName SyncWorldToMass = FName(TEXT("SyncWorldToMass"));
-	const FName Behavior = FName(TEXT("Behavior"));
-	const FName Tasks = FName(TEXT("Tasks"));
-	const FName Avoidance = FName(TEXT("Avoidance"));
-	const FName ApplyForces = FName(TEXT("ApplyForces"));
-	const FName Movement = FName(TEXT("Movement"));
+	extern MASSCOMMON_API const FName UpdateWorldFromMass;
+	extern MASSCOMMON_API const FName SyncWorldToMass;
+	extern MASSCOMMON_API const FName Behavior;
+	extern MASSCOMMON_API const FName Tasks;
+	extern MASSCOMMON_API const FName Avoidance;
+	extern MASSCOMMON_API const FName ApplyForces;
+	extern MASSCOMMON_API const FName Movement;
 }
 
 USTRUCT()
