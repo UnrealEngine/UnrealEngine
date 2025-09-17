@@ -10,6 +10,7 @@
 
 class IRigVMAssetInterface;
 class UClass;
+class UObject;
 class URigVMEdGraphNode;
 class URigVMGraph;
 enum class ERigVMGraphNotifType : uint8;
@@ -30,18 +31,28 @@ namespace UE::RigVMEditor
 		 * Creates a registry instance. 
 		 * Note, The registry will be destroyed when the all references are released.
 		 *
-		 * @param InRigVMAssetInterface			The Rig VM Asset Interface for which this registry is constructed 
+		 * @param InRigVMAssetInterface			The Asset for which this registry is constructed 
 		 * @param InRigVMNodeClass				The Rig VM Node Class for which Ed Graph nodes are held
+		 * @param bForceUpdate					(Optional) If set to true, the registry instantly updates.
 		 * 
 		 * @return								The registry instance
 		 */
-		static TSharedRef<FRigVMEdGraphNodeRegistry> GetOrCreateRegistry(const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass);
+		static TSharedRef<FRigVMEdGraphNodeRegistry> GetOrCreateRegistry(
+			const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, 
+			UClass* InRigVMNodeClass,
+			const bool bForceUpdate = false);
 
-		/** Returns the currently registered ed graph nodes which correspond to the node type */
-		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetWeakEdGrapNodes() const { return WeakEdGraphNodes; }
+		/** Returns the currently registered ed graph nodes which correspond to the node type and have connected pins */
+		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetConnectedEdGrapNodes() const { return WeakConnectedEdGraphNodes; }
 
-		/** Delegate broadcasted when the registry was updated, raised one tick after changes occured */
+		/** Returns the currently registered ed graph nodes which correspond to the node type and do not have any connected pins */
+		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetDisconnectedEdGrapNodes() const { return WeakDisconnectedEdGraphNodes; }
+
+		/** Delegate broadcasted when the registry was updated */
 		FSimpleMulticastDelegate OnPostRegistryUpdated;
+
+		/** Returns the node type this registry is tracking */
+		const UClass* GetType() const { return RigVMNodeClass; }
 
 	private:
 		/** Private constructor, hidden on purpose. Use GetOrCreateRegistry to create instances. */
@@ -50,17 +61,26 @@ namespace UE::RigVMEditor
 		/** Initializes the registry */
 		void Initialize();
 
-		/** Updates the registry from existing nodes */
-		void Update();
+		/** Requests to Update the registry */
+		void RequestUpdate();
+
+		/**
+		 * Forces the registry to update. Mind the registry tracks changes and notifies via OnPostRegistryUpdated.
+		 * ForceUpdate only needs to be called where handling changes via OnPostRegistryUpdated is not adequate.
+		 */
+		void ForceUpdate();
 
 		/** Called after a graph was modified */
 		void PostGraphModified(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
-		/** Requests to Update the registry */
-		void RequestUpdate();
+		/** Returns true if the node is considered connected */
+		bool IsNodeConnected(const URigVMEdGraphNode& EdGraphNode, const bool bOnlyConsiderExecPin) const;
 
-		/** The currently registered nodes */
-		TArray<TWeakObjectPtr<URigVMEdGraphNode>> WeakEdGraphNodes;
+		/** The currently registered nodes that have any pin connected */
+		TArray<TWeakObjectPtr<URigVMEdGraphNode>> WeakConnectedEdGraphNodes;
+
+		/** The currently registered nodes that do not have any pin connected */
+		TArray<TWeakObjectPtr<URigVMEdGraphNode>> WeakDisconnectedEdGraphNodes;
 
 		/** The asset interface this registry refers to */
 		TWeakInterfacePtr<IRigVMAssetInterface> WeakAssetInterface;

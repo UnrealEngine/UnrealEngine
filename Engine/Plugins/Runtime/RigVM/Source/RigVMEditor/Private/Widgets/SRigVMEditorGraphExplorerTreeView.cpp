@@ -25,11 +25,19 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
                                               TSharedRef<FRigVMEditorGraphExplorerTreeElement> InElement,
                                               TSharedPtr<SRigVMEditorGraphExplorerTreeView> InTreeView)
 {
+	using namespace UE::RigVMEditor;
+
 	WeakExplorerElement = InElement;
+	WeakTreeView = InTreeView;
 	Delegates = InTreeView->GetRigTreeDelegates();
 	OnAddClickedOnSection = InArgs._OnAddClickedOnSection;
 
-	FSlateFontInfo NameFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
+	if (const TSharedPtr<UE::RigVMEditor::FRigVMEdGraphNodeRegistry> EdGraphNodeRegistry = GetEdGraphNodeRegistry())
+	{
+		UpdateIsUsedInGraph();
+
+		EdGraphNodeRegistry->OnPostRegistryUpdated.AddSP(this, &SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph);
+	}
 
 	if (InElement->Key.Type == ERigVMExplorerElementType::Section)
 	{
@@ -109,11 +117,6 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 	else if (InElement->Key.Type == ERigVMExplorerElementType::Variable || InElement->Key.Type == ERigVMExplorerElementType::LocalVariable)
 	{
 		TArray<TSharedPtr<IPinTypeSelectorFilter>> CustomPinTypeFilters = Delegates.GetCustomPinFilters();
-		
-		// Lower text color for variables that are not used in the graph
-		const FLinearColor TextColor = InTreeView->IsVariableElementUsedInGraph(InElement) ?
-			FLinearColor::White :
-			FLinearColor::White.CopyWithNewOpacity(0.7f);
 
 		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::Construct(
 		   STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
@@ -127,7 +130,7 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 				   .VAlign(VAlign_Center)
 				   .Padding(3.0f, 0.0f)
 				   [
-					   CreateTextSlotWidget(InElement->Key, InTreeView->FilterText, TextColor)
+					   CreateTextSlotWidget(InElement->Key, InTreeView->FilterText)
 				   ]
 
 				+SHorizontalBox::Slot()
@@ -260,18 +263,27 @@ TSharedRef<SWidget> SRigVMEditorGraphExplorerItem::CreateIconWidget(const FRigVM
 
 TSharedRef<SWidget> SRigVMEditorGraphExplorerItem::CreateTextSlotWidget(
 	const FRigVMExplorerElementKey& Key, 
-	const FText& InHighlightText, 
-	const FSlateColor& TextColor)
+	const FText& InHighlightText)
 {
-	TSharedPtr<SInlineEditableTextBlock> EditableTextElement = SNew(SInlineEditableTextBlock)
+	InlineRenameWidget = SNew(SInlineEditableTextBlock)
 		.Text(this, &SRigVMEditorGraphExplorerItem::GetDisplayText)
 		.HighlightText(InHighlightText)
 		.ToolTipText(this, &SRigVMEditorGraphExplorerItem::GetItemTooltip)
 		.OnVerifyTextChanged(this, &SRigVMEditorGraphExplorerItem::OnVerifyNameChanged)
 		.OnTextCommitted(this, &SRigVMEditorGraphExplorerItem::OnNameCommitted)
-		.ColorAndOpacity(TextColor);
-
-	InlineRenameWidget = EditableTextElement.ToSharedRef();
+		.ColorAndOpacity_Lambda([this]()
+			{
+				if (OptionalIsUsedInGraph.IsSet())
+				{
+					return OptionalIsUsedInGraph.GetValue() ?
+						FLinearColor::White :
+						FLinearColor::White.CopyWithNewOpacity(.35f);
+				}
+				else
+				{
+					return FLinearColor::White;
+				}
+			});
 
 	return InlineRenameWidget.ToSharedRef();
 }
@@ -461,6 +473,75 @@ FReply SRigVMEditorGraphExplorerItem::OnAddButtonClickedOnSection(TSharedRef<FRi
 	}
 	return FReply::Unhandled();
 }
+
+void SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph()
+{
+	using namespace UE::RigVMEditor;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRigVMEditorGraphExplorerTreeView::UpdateIsUsedInGraph);
+
+	if (!WeakExplorerElement.IsValid())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<UE::RigVMEditor::FRigVMEdGraphNodeRegistry> EdGraphNodeRegistry = GetEdGraphNodeRegistry())
+	{
+		OptionalIsUsedInGraph.Reset();
+
+		const FRigVMExplorerElementKey& Key = WeakExplorerElement.Pin()->Key;
+
+		OptionalIsUsedInGraph = EdGraphNodeRegistry->GetConnectedEdGrapNodes().ContainsByPredicate(
+				[&Key](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
+				{
+					const URigVMVariableNode* VariableNode = WeakEdGraphNode.IsValid() ? 
+						Cast<URigVMVariableNode>(WeakEdGraphNode->GetModelNode()) : 
+						nullptr;
+
+					const URigVMFunctionReferenceNode* ConnectedFunctionReferenceNode = 
+						WeakEdGraphNode.IsValid() ? Cast<URigVMFunctionReferenceNode>(WeakEdGraphNode->GetModelNode()) : 
+						nullptr;
+
+					if (VariableNode)
+					{
+						return VariableNode->GetVariableName() == Key.Name;
+					}
+					else if (ConnectedFunctionReferenceNode)
+					{
+						return ConnectedFunctionReferenceNode->GetFunctionIdentifier().GetFunctionName() == Key.Name;
+					}
+
+					return false;
+				});
+	}
+}
+
+TSharedPtr<UE::RigVMEditor::FRigVMEdGraphNodeRegistry> SRigVMEditorGraphExplorerItem::GetEdGraphNodeRegistry() const
+{
+	const TSharedPtr<SRigVMEditorGraphExplorer> GraphExplorer = WeakTreeView.IsValid() ? WeakTreeView.Pin()->GetGraphExplorer() : nullptr;
+	if (!WeakExplorerElement.IsValid() ||
+		!GraphExplorer.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FRigVMExplorerElementKey& Key = WeakExplorerElement.Pin()->Key;
+
+	if (Key.Type == ERigVMExplorerElementType::Variable ||
+		Key.Type == ERigVMExplorerElementType::LocalVariable)
+	{
+		return GraphExplorer->GetEdGraphNodeVariableRegistry();
+	}
+	else if (Key.Type == ERigVMExplorerElementType::Function)
+	{
+		return GraphExplorer->GetEdGraphNodeFunctionRegistry();
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
 
 TSharedRef<ITableRow> FRigVMEditorGraphExplorerTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable,
 	TSharedRef<FRigVMEditorGraphExplorerTreeElement> InElement, TSharedPtr<SRigVMEditorGraphExplorerTreeView> InTreeView)
@@ -977,32 +1058,34 @@ FReply SRigVMEditorGraphExplorerTreeView::OnAddButtonClickedOnSection(const FRig
 	return FReply::Unhandled();
 }
 
-bool SRigVMEditorGraphExplorerTreeView::IsVariableElementUsedInGraph(const TSharedRef<FRigVMEditorGraphExplorerTreeElement>& Element) const
+ERigVMGraphExplorerSectionType SRigVMEditorGraphExplorerTreeView::GetSectionType(const FRigVMExplorerElementKey& Key) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(SRigVMEditorGraphExplorerTreeView::IsVariableElementUsedInGraph);
-
-	const TSharedPtr<FRigVMEdGraphNodeRegistry> EdGraphNodeVariableRegistry = WeakGraphExplorer.IsValid() ? 
-		WeakGraphExplorer.Pin()->GetEdGraphNodeVariableRegistry() : 
-		nullptr;
-
-	if (!EdGraphNodeVariableRegistry.IsValid())
+	if (Key.Type == ERigVMExplorerElementType::Section)
 	{
-		return false;
+		if (Key.Name == GraphsSectionName.ToString())
+		{
+			return ERigVMGraphExplorerSectionType::Graphs;
+		}
+		else if (Key.Name == FunctionsSectionName.ToString())
+		{
+			return ERigVMGraphExplorerSectionType::Functions;
+		}
+		else if (Key.Name == VariablesSectionName.ToString())
+		{
+			return ERigVMGraphExplorerSectionType::Variables;
+		}
+		else if (Key.Name == LocalVariablesSectionName.ToString())
+		{
+			return ERigVMGraphExplorerSectionType::LocalVariables;
+		}
 	}
 
-	return
-		EdGraphNodeVariableRegistry->GetWeakEdGrapNodes()
-		.ContainsByPredicate(
-			[&Element](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
-			{
-				const URigVMVariableNode* VariableNode = WeakEdGraphNode.IsValid() ?
-					Cast<URigVMVariableNode>(WeakEdGraphNode->GetModelNode()) :
-					nullptr;
+	return ERigVMGraphExplorerSectionType::None;
+}
 
-				return VariableNode ?
-					VariableNode->GetVariableName() == Element->Key.Name :
-					false;
-			});
+TSharedPtr<SRigVMEditorGraphExplorer> SRigVMEditorGraphExplorerTreeView::GetGraphExplorer() const
+{
+	return WeakGraphExplorer.IsValid() ? WeakGraphExplorer.Pin() : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

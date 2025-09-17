@@ -80,6 +80,7 @@ public:
 	TSharedPtr<FUICommandInfo> PasteFunction;
 	TSharedPtr<FUICommandInfo> PasteVariable;
 	TSharedPtr<FUICommandInfo> PasteLocalVariable;
+	TSharedPtr<FUICommandInfo> RemoveUnusedFunctions;
 	TSharedPtr<FUICommandInfo> RemoveUnusedVariables;
 
 	void RegisterCommands() override;
@@ -110,9 +111,11 @@ public:
 
 	void ClearSelection();
 
+	/** Returns a registry for Ed Graph Nodes that hold RigVMFunctionReferenceNodes */
+	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeFunctionRegistry() const { return EdGraphNodeFunctionRegistry; }
+
 	/** Returns a registry for Ed Graph Nodes that hold RigVMVariableNodes */
 	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeVariableRegistry() const { return EdGraphNodeVariableRegistry; }
-
 
 private:
 	bool bNeedsRefresh;
@@ -213,6 +216,8 @@ private:
 
 	void OnFindReference(bool bSearchAllBlueprints);
 	bool CanFindReference() const;
+	void OnRemoveUnusedFunctions();
+	bool CanRemoveUnusedFunctions() const;
 	void OnRemoveUnusedVariables();
 	bool CanRemoveUnusedVariables() const;
 
@@ -223,6 +228,9 @@ private:
 	TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView;
 
 	TSharedPtr<SSearchBox> FilterBox;
+
+	/** A registry for Ed Graph Nodes that hold URigVMFunctionReferenceNode */
+	TSharedPtr<FRigVMEdGraphNodeRegistry> EdGraphNodeFunctionRegistry;
 
 	/** A registry for Ed Graph Nodes that hold RigVMVariableNodes */
 	TSharedPtr<FRigVMEdGraphNodeRegistry> EdGraphNodeVariableRegistry;

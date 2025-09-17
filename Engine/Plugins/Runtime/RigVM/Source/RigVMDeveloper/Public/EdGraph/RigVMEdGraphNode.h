@@ -239,7 +239,11 @@ public:
 	/** Sets the node's content from an external client, used for preview nodes without a graph */
 	UE_API void SetModelNode(URigVMNode* InModelNode);
 
+	/** Returns all input pins */
 	const TArray<URigVMPin*>& GetInputPins() const { return InputPins; }
+
+	/** Returns all execute pins */
+	const TArray<URigVMPin*>& GetExecutePins() const { return ExecutePins; };
 
 	// Returns true if this Node should be faded out
 	UE_API bool IsFadedOut() const;
