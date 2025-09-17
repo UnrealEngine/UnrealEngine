@@ -272,7 +272,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 
 			auto AddPartUids = [&PartUids, &LocalTransforms, &EndOfRange](
 					const TArray<FString>& InPartUids, 
-					const FTransform& LocalTransform = FTransform::Identity)
+					const FTransform& LocalTransform = FTransform())
 				{
 					PartUids.Add(InPartUids);
 					LocalTransforms.Add(LocalTransform);
