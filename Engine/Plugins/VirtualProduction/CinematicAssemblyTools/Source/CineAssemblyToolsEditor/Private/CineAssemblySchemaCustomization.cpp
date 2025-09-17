@@ -41,13 +41,13 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 	IDetailPropertyRow& DefaultAssemblyNamePropertyRow = DefaultCategory.AddProperty(DefaultAssemblyNamePropertyHandle);
 
 	// Customize the widget for the SchemaName property to add additional validation on the user input text
-	FString ExistingSchemaName;
-	SchemaNamePropertyHandle->GetValue(ExistingSchemaName);
+	SchemaNamePropertyHandle->GetValue(OriginalSchemaName);
 
 	// If the key name is not yet set, assign it a unique default key name
-	if (ExistingSchemaName.IsEmpty())
+	if (OriginalSchemaName.IsEmpty())
 	{
-		SchemaNamePropertyHandle->SetValue(MakeUniqueSchemaName());
+		OriginalSchemaName = MakeUniqueSchemaName();
+		SchemaNamePropertyHandle->SetValue(OriginalSchemaName);
 	}
 
 	SchemaNamePropertyRow.CustomWidget()
@@ -69,6 +69,11 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 					})
 				.OnVerifyTextChanged_Raw(this, &FCineAssemblySchemaCustomization::ValidateSchemaName)
 		];
+
+	SchemaNamePropertyRow.OverrideResetToDefault(
+		FResetToDefaultOverride::Create(
+			FIsResetToDefaultVisible::CreateSP(this, &FCineAssemblySchemaCustomization::IsSchemaNameResetToDefaultVisible),
+			FResetToDefaultHandler::CreateSP(this, &FCineAssemblySchemaCustomization::OnSchemaNameResetToDefault)));
 
 	// Customize the widget for the DefaultAssemblyName property to add additional validation on the user input text
 	DefaultAssemblyNamePropertyRow.CustomWidget()
@@ -177,6 +182,22 @@ bool FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName(const FText& 
 	}
 
 	return true;
+}
+
+bool FCineAssemblySchemaCustomization::IsSchemaNameResetToDefaultVisible(TSharedPtr<IPropertyHandle> SchemaNamePropertyHandle) const
+{
+	// The "default" name of the schema is defined as follows:
+	// For new schemas, this will be the default (unique) name that was assigned to the schema
+	// For existing schemas, this will be the name of the schema when its asset editor window was opened
+	FString CurrentSchemaName;
+	SchemaNamePropertyHandle->GetValue(CurrentSchemaName);
+
+	return !CurrentSchemaName.Equals(OriginalSchemaName);
+};
+
+void FCineAssemblySchemaCustomization::OnSchemaNameResetToDefault(TSharedPtr<IPropertyHandle> SchemaNamePropertyHandle)
+{
+	CustomizedSchema->RenameAsset(OriginalSchemaName);
 }
 
 #undef LOCTEXT_NAMESPACE
