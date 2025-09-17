@@ -3039,6 +3039,54 @@ bool SSourceControlChangelistsWidget::CanDiffAgainstWorkspace()
 	return FileListView->GetNumItemsSelected() == 1 && HasShelvedFilesSelected();
 }
 
+void SSourceControlChangelistsWidget::OnSaveAssetsInChangelist()
+{
+	TArray<TSharedPtr<IChangelistTreeItem>> Files = FileListNodes;
+
+	TArray<UPackage*> Packages;
+	Packages.Reserve(Files.Num()); 
+	{
+		for (const TSharedPtr<IChangelistTreeItem>& File : Files)
+		{
+			if (TSharedPtr<IFileViewTreeItem> FileItem = StaticCastSharedPtr<IFileViewTreeItem>(File); FileItem.IsValid())
+			{
+				FString Filename = FileItem->GetFullPathname();
+				FString PackageName = UPackageTools::FilenameToPackageName(Filename);
+
+				if (UPackage* Package = FindPackage(nullptr, *PackageName); Package && Package->IsDirty())
+				{
+					Packages.Add(Package);
+				}
+			}
+		}
+	}
+	const bool bOnlyDirty = false;
+	UEditorLoadingAndSavingUtils::SavePackages(Packages, bOnlyDirty);
+	bShouldRefresh = true;
+}
+
+bool SSourceControlChangelistsWidget::CanSaveAssetsInChangelist()
+{
+	TArray<TSharedPtr<IChangelistTreeItem>> Files = FileListNodes;
+
+	for (const TSharedPtr<IChangelistTreeItem>& File : Files)
+	{
+		if (TSharedPtr<IFileViewTreeItem> FileItem = StaticCastSharedPtr<IFileViewTreeItem>(File); FileItem.IsValid())
+		{
+			FString Filename = FileItem->GetFullPathname();
+			FString PackageName = UPackageTools::FilenameToPackageName(Filename);
+
+			if (UPackage* Package = FindPackage(nullptr, *PackageName); Package && Package->IsDirty())
+			{
+				return true;
+			}
+		}
+	}
+
+
+	return false;
+}
+
 TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
@@ -3352,6 +3400,19 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 			LOCTEXT("SourceControl_ReconcileAssets_Tooltip", "Look for uncontrolled modification in currently added assets."),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([]() { FUncontrolledChangelistsModule::Get().OnReconcileAssets(); })));
+	}
+
+	if (bHasSelectedChangelist || bHasSelectedUncontrolledChangelist)
+	{
+		Section.AddSeparator("SaveAssets");
+
+		Section.AddMenuEntry(
+			"Save assets",
+			LOCTEXT("SourceControl_SaveAssets", "Save All"),
+			LOCTEXT("SourceControl_SaveAssets_Tooltip", "Save all unsaved assets in the selected changelist."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnSaveAssetsInChangelist), 
+				FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanSaveAssetsInChangelist)));
 	}
 
 	return ToolMenus->GenerateWidget(Menu);

@@ -177,6 +177,10 @@ private:
 	void OnDiffAgainstWorkspace();
 	bool CanDiffAgainstWorkspace();
 
+	/** Save assets in changelist operations */
+	void OnSaveAssetsInChangelist();
+	bool CanSaveAssetsInChangelist();
+
 	/** Uncontrolled changelist module callback. */
 	void OnUncontrolledChangelistStateChanged();
 
