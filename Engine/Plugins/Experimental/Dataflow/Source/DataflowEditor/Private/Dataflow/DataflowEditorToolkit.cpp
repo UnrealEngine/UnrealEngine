@@ -48,10 +48,13 @@
 #include "Dataflow/DataflowPath.h"
 #include "Dataflow/DataflowSimulationManager.h"
 #include "Dataflow/DataflowSimulationNodes.h"
+#include "Chaos/CacheCollection.h"
 #include "EditorModeManager.h"
 #include "EditorViewportTabContent.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "FileHelpers.h"
 #include "GameFramework/Actor.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "ISkeletonTree.h"
 #include "ISceneOutliner.h"
 #include "IStructureDetailsView.h"
@@ -63,6 +66,7 @@
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
+#include "UObject/PackageReload.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -1103,19 +1107,89 @@ void FDataflowEditorToolkit::GetSaveableObjects(TArray<UObject*>& OutObjects) co
 		{
 			check(DataflowAsset->IsAsset());
 			OutObjects.AddUnique(DataflowAsset);
+			if (DataflowAsset->PreviewCacheAsset.IsValid())
+			{
+				OutObjects.AddUnique(DataflowAsset->PreviewCacheAsset.Get());
+			}
+			if (DataflowAsset->PreviewGeometryCacheAsset.IsValid())
+			{
+				OutObjects.AddUnique(DataflowAsset->PreviewGeometryCacheAsset.Get());
+			}
 		}
+	}
+}
 
-		if(SimulationScene && SimulationScene->GetPreviewSceneDescription())
+void FDataflowEditorToolkit::OnAssetsSavedAs(const TArray<UObject*>& SavedObjects)
+{
+	// Find new assets 
+	UDataflow* NewDataflowAsset = nullptr;
+	UObject* NewAssetWithInterface = nullptr;
+	IDataflowInstanceInterface* NewDataflowInterface = nullptr;
+	UChaosCacheCollection* NewChaosCache = nullptr;
+	UGeometryCache* NewGeomCache = nullptr;
+	for (UObject* const SavedObj : SavedObjects)
+	{
+		if (SavedObj->IsA<UDataflow>())
 		{
-			if(TObjectPtr<UChaosCacheCollection> CacheCollection = SimulationScene->GetPreviewSceneDescription()->CacheAsset)
+			NewDataflowAsset = Cast<UDataflow>(SavedObj);
+		}
+		else if (Cast<IDataflowInstanceInterface>(SavedObj))
+		{
+			NewAssetWithInterface = SavedObj;
+			NewDataflowInterface = Cast<IDataflowInstanceInterface>(SavedObj);
+		}
+		else if (SavedObj->IsA<UChaosCacheCollection>())
+		{
+			NewChaosCache = Cast<UChaosCacheCollection>(SavedObj);
+		}
+		else if (SavedObj->IsA<UGeometryCache>())
+		{
+			NewGeomCache = Cast<UGeometryCache>(SavedObj);
+		}
+		else if (IInterface_AssetUserData* AssetUserDataProvider = Cast<IInterface_AssetUserData>(SavedObj))
+		{
+			if (const TArray<UAssetUserData*>* AssetUserDataArray = AssetUserDataProvider->GetAssetUserDataArray())
 			{
-				OutObjects.AddUnique(CacheCollection);
-			}
-			if(TObjectPtr<UGeometryCache> GeometryCache = SimulationScene->GetPreviewSceneDescription()->GeometryCacheAsset)
-			{
-				OutObjects.AddUnique(GeometryCache);
+				for (UAssetUserData* UserData : *AssetUserDataArray)
+				{
+					if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(UserData))
+					{
+						NewDataflowInterface = DataflowInterface;
+						NewAssetWithInterface = SavedObj;
+						break;
+					}
+				}
 			}
 		}
+	}
+
+	TArray<UPackage*> PackagesToSave;
+	if (NewDataflowAsset && (NewChaosCache || NewGeomCache))
+	{
+		NewDataflowAsset->PreviewCacheAsset = NewChaosCache;
+		NewDataflowAsset->PreviewGeometryCacheAsset = NewGeomCache;
+
+		// Now save the new Dataflow asset again since we've updated its Property
+		NewDataflowAsset->MarkPackageDirty();
+		PackagesToSave.AddUnique(NewDataflowAsset->GetOutermost());
+	}
+	if (NewDataflowAsset && NewDataflowInterface && NewAssetWithInterface)
+	{
+		NewDataflowInterface->GetDataflowInstance().SetDataflowAsset(NewDataflowAsset);
+
+		// Now save the new IDataflowInstanceInterface asset again since we've updated its Property
+		NewAssetWithInterface->MarkPackageDirty();
+		PackagesToSave.Add(NewAssetWithInterface->GetOutermost());
+	}
+
+	if (!PackagesToSave.IsEmpty())
+	{
+		constexpr bool bPromptToSave = false;
+		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, bCheckDirtyOnAssetSave, bPromptToSave);
+
+		// Reload the package so the editor can update anything that references the Dataflow asset
+		// (Sadly this function is only called after the editor re-launches as part of the Save As process, so the editor is already open at this point.)
+		UPackageTools::ReloadPackages(PackagesToSave);
 	}
 }
 
