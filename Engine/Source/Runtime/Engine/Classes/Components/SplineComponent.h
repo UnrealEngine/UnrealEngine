@@ -7,6 +7,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Curves/Spline.h"
 #include "Math/InterpCurve.h"
+#include "BoxTypes.h"
 #include "SplineComponent.generated.h"
 
 class FPrimitiveSceneProxy;
@@ -699,6 +700,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API FVector GetDefaultUpVector(ESplineCoordinateSpace::Type CoordinateSpace) const;
 
+	/** Convert a time value (in the range [0, Duration]) to an input key. */
+	UFUNCTION(BlueprintCallable, Category = Spline)
+	ENGINE_API float GetInputKeyValueAtTime(float Time) const;
+
 	/** Given a distance along the length of this spline, return the corresponding input key at that point */
 	/** This method has been deprecated because it was incorrectly returning the input key at time. To maintain the same behavior,
 	 *  replace it with GetTimeAtDistanceAlongSpline. To actually get the input key, instead call GetInputKeyValueAtDistanceAlongSpline. */
@@ -1015,6 +1020,9 @@ protected:
 	FSimpleMulticastDelegate OnSplineDisplayChanged;
 	
 private:
+	
+	/** Returns an interval representing the full range of valid input keys, or an empty interval if the spline is empty. */
+	UE::Geometry::FInterval1f GetInputKeyRange() const;
 	
 	/**
 	 * This function takes on the roles of the previously existing functions GetPositionPointSafe, GetRotationPointSafe, and GetScalePointSafe.
