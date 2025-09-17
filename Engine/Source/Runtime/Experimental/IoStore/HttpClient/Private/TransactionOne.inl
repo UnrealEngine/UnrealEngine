@@ -153,7 +153,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 FBase::FBase(FBuffer&)
-: Buffer(Data, sizeof(Data))
+: Buffer(Data, sizeof(Data)) // -V670
 {
 }
 
