@@ -2,11 +2,13 @@
 
 #include "LoudnessMeterWidgetView.h"
 
+#include "AudioWidgetsStyle.h"
 #include "AudioMeterWidgetStyle.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "SAudioMeterWidget.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Views/STileView.h"
@@ -166,6 +168,11 @@ namespace AudioWidgets
 		MeterValues->Reset();
 	}
 
+	void FLoudnessMeterWidgetView::InitTimerPanel(const FTimerPanelParams& InTimerPanelParams)
+	{
+		TimerPanelParams = InTimerPanelParams;
+	}
+
 	TSharedRef<SWidget> FLoudnessMeterWidgetView::MakeWidget() const
 	{
 		using SLoudnessMetricTileView = STileView<FLoudnessMetricRef>;
@@ -197,6 +204,50 @@ namespace AudioWidgets
 			.BorderImage(&BackgroundBrush)
 			[
 				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.HAlign(EHorizontalAlignment::HAlign_Center)
+					.AutoHeight()
+					[
+						SNew(SBox)
+							.Padding(0.0f, 10.0f)
+							[
+								SNew(SHorizontalBox)
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									[
+										SNew(SBorder)
+											.Padding(8.0f, 4.0f)
+											[
+												SNew(STextBlock)
+													.Font(FStyleDefaults::GetFontInfo(10))
+													.Text_Lambda([AnalysisTime = TimerPanelParams.AnalysisTime]() { return FText::AsTimespan(AnalysisTime.Get()); })
+											]
+									]
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									[
+										SNew(SButton)
+											.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+											.OnClicked(TimerPanelParams.OnResetButtonClicked)
+											[
+												SNew(SImage)
+													.Image(FAudioWidgetsStyle::Get().GetBrush("AudioWidgetsStyle.Reset"))
+													.ColorAndOpacity(FSlateColor::UseForeground())
+													.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset Integrated loudness analysis"))
+											]
+									]
+							]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(8.0f, 2.0f)
+					[
+						SNew(SSeparator)
+							.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+							.Orientation(Orient_Horizontal)
+							.Thickness(1.0f)
+							.ColorAndOpacity(FLinearColor::White.CopyWithNewOpacity(0.25f))
+					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[

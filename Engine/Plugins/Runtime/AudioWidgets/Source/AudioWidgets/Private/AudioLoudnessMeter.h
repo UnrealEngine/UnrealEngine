@@ -45,6 +45,9 @@ namespace AudioWidgets
 
 		void OnLoudnessOutput(ULKFSAnalyzer* InLKFSAnalyzer, const FLKFSResults& InLoudnessResults);
 
+		FTimespan GetAnalysisTime() const;
+		FReply HandleResetButtonClicked();
+
 		/** Creates the meters widget */
 		FLoudnessMeterWidgetView LoudnessMeterWidgetView;
 		
@@ -59,6 +62,8 @@ namespace AudioWidgets
 
 		/** Most recent results from the analyzer. */
 		TOptional<FLKFSResults> LatestLoudnessResults;
+
+		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 
 		/** The audio bus used for analysis. */
 		TStrongObjectPtr<UAudioBus> AudioBus;

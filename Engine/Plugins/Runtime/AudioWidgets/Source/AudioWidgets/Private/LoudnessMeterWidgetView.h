@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ObservableArray.h"
+#include "Framework/SlateDelegates.h"
 #include "Widgets/SWidget.h"
 
 namespace AudioWidgets
@@ -21,8 +22,16 @@ namespace AudioWidgets
 			TAttribute<TOptional<float>> Value;
 		};
 
+		struct FTimerPanelParams
+		{
+			TAttribute<FTimespan> AnalysisTime = FTimespan::Zero();
+			FOnClicked OnResetButtonClicked;
+		};
+
 		FLoudnessMeterWidgetView();
 		~FLoudnessMeterWidgetView();
+
+		void InitTimerPanel(const FTimerPanelParams& InTimerPanelParams);
 
 		TSharedRef<SWidget> MakeWidget() const;
 
@@ -38,5 +47,6 @@ namespace AudioWidgets
 
 		TSharedRef<FLoudnessMetricRefArray> NumericValues;
 		TSharedRef<FLoudnessMetricRefArray> MeterValues;
+		FTimerPanelParams TimerPanelParams;
 	};
 } // namespace AudioWidgets

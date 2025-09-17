@@ -70,7 +70,16 @@ namespace AudioWidgets
 			.ExternalAudioBus = Params.AudioBusInfo.AudioBus,
 		};
 
-		return MakeShared<FAudioLoudnessMeter>(AnalyzerParams);
+		TSharedRef<FAudioLoudnessMeter> AudioLoudnessMeter = MakeShared<FAudioLoudnessMeter>(AnalyzerParams);
+
+		// Initializing these callbacks outside of the FAudioLoudnessMeter constructor allows us to use the CreateSP(...) smart pointer variants for attributes/delegates:
+		AudioLoudnessMeter->LoudnessMeterWidgetView.InitTimerPanel(
+			{
+				.AnalysisTime = TAttribute<FTimespan>::CreateSP(&AudioLoudnessMeter.Get(), &FAudioLoudnessMeter::GetAnalysisTime),
+				.OnResetButtonClicked = FOnClicked::CreateSP(AudioLoudnessMeter, &FAudioLoudnessMeter::HandleResetButtonClicked)
+			});
+
+		return AudioLoudnessMeter;
 	}
 
 	void FAudioLoudnessMeter::Init(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, const TObjectPtr<UAudioBus> InExternalAudioBus)
@@ -78,6 +87,8 @@ namespace AudioWidgets
 		Teardown();
 
 		LKFSSettings = TStrongObjectPtr(NewObject<ULKFSSettings>());
+
+		AudioDeviceId = InAudioDeviceId;
 
 		// Only create analyzers etc if we have an audio device:
 		if (InAudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
@@ -134,6 +145,33 @@ namespace AudioWidgets
 		{
 			LatestLoudnessResults = InLoudnessResults;
 		}
+	}
+
+	FTimespan FAudioLoudnessMeter::GetAnalysisTime() const
+	{
+		if (LatestLoudnessResults.IsSet())
+		{
+			return FTimespan::FromSeconds(LatestLoudnessResults->Timestamp);
+		}
+	
+		return FTimespan::Zero();
+	}
+
+	FReply FAudioLoudnessMeter::HandleResetButtonClicked()
+	{
+		if (LKFSAnalyzer.IsValid())
+		{
+			LKFSAnalyzer->StopAnalyzing();
+			ReleaseLKFSAnalyzer();
+		}
+
+		if (AudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
+		{
+			CreateLKFSAnalyzer();
+			LKFSAnalyzer->StartAnalyzing(AudioDeviceId, AudioBus.Get());
+		}
+
+		return FReply::Handled();
 	}
 } // namespace AudioWidgets
 
