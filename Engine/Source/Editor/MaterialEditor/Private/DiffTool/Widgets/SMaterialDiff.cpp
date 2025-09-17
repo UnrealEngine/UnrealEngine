@@ -642,6 +642,8 @@ void SMaterialDiff::GenerateDifferencesList()
 		PanelNew.MaterialNodeDetailsView = CreateDetailsView();
 	}
 	
+	ModePanels.Add(GraphMode, GenerateMaterialGraphPanel());
+
 	MaterialGraphToDiff = MakeShared<FMaterialToDiff>(this, 
 		                                             PanelOld.MaterialGraph, 
 		                                             PanelNew.MaterialGraph,
@@ -649,8 +651,6 @@ void SMaterialDiff::GenerateDifferencesList()
 													 PanelNew.RevisionInfo);
 	MaterialGraphToDiff->EnableComments(DifferencesTreeView.ToWeakPtr());
 	MaterialGraphToDiff->GenerateTreeEntries(PrimaryDifferencesList, RealDifferences);
-
-	ModePanels.Add(GraphMode, GenerateMaterialGraphPanel());
 
 	DifferencesTreeView->RebuildList();
 }
