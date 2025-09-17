@@ -152,7 +152,7 @@ private:
 	FMessageAddress ApplicationAddress;
 
 	/** Whether the current user is authorized to interact with this instance. */
-	bool Authorized;
+	bool Authorized = false;
 
 	/** Holds the instance's build date. */
 	FString BuildDate;
@@ -167,10 +167,10 @@ private:
 	FMessageAddress EngineAddress;
 
 	/** Holds the instance's engine version. */
-	int32 EngineVersion;
+	int32 EngineVersion = 0;
 
 	/** Holds a flag indicating whether the game has begun. */
-	bool HasBegunPlay;
+	bool HasBegunPlay = false;
 
 	/** Holds the instance identifier. */
 	FGuid InstanceId;
@@ -197,7 +197,7 @@ private:
 	FString PlatformName;
 
 	/** Holds the instance's current game world time. */
-	float WorldTimeSeconds;
+	float WorldTimeSeconds = 0.0f;
 
 private:
 
