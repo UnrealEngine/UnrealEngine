@@ -1932,7 +1932,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 			Parameters.InputWeightIndexSize = Entry->InputWeightIndexSize;
 			Parameters.InputWeightStart = DispatchData.InputWeightStart;
 			Parameters.InputWeightStride = Entry->InputWeightStride;
-			Parameters.InputWeightStream = Entry->InputWeightStreamSRV;
+			Parameters.InputWeightStream = Entry->InputWeightStreamSRV ? Entry->InputWeightStreamSRV : GNullVertexBuffer.VertexBufferSRV;
 			Parameters.InputWeightLookupStream = Entry->InputWeightLookupStreamSRV;
 			Parameters.PositionInputBuffer = DispatchData.PositionBufferSRV;
 			Parameters.TangentInputBuffer = DispatchData.TangentBufferSRV;

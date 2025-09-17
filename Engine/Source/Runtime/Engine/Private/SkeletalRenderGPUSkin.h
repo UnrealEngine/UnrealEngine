@@ -653,6 +653,7 @@ private:
 
 		/** The handle to a dynamic mesh bounds range for each section in the LOD when using skin cache. */
 		int32 DynamicBoundsStartOffset = INDEX_NONE;
+		int32 DynamicBoundsNumSections = 0;
 
 		/**
 		 * Update the contents of the morphtarget vertex buffer by accumulating all 
