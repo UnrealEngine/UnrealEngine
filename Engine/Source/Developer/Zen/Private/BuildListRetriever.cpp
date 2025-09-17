@@ -153,7 +153,7 @@ void FBuildListRetriever::IssueBuildQueries()
 
 		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespacePlatformBucketTuples)
 		{
-			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket,
+			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket, FCbObject(),
 				[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace, Platform = NamespacePlatformBucket.Platform,
 				PendingQueryState]
 				(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable

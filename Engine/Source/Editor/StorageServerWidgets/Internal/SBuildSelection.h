@@ -54,7 +54,7 @@ class SBuildSelection : public SCompoundWidget
 		FDateTime CreatedAt;
 		FString Category;
 		FString Job;
-		TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord> PerPlatformBuilds;
+		TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord> NamedArtifacts;
 		bool bIsPreflight;
 	};
 
@@ -145,8 +145,8 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> BuildTypeWidget;
 	TSharedPtr<SMultiSelectComboBox> PlatformFiltersWidget;
 
-	TSharedPtr<SGridPanel> SelectedGroupPlatformGrid;
-	TArray<FString> SelectedGroupSelectedPlatforms;
+	TSharedPtr<SGridPanel> SelectedGroupArtifactGrid;
+	TArray<FString> SelectedGroupSelectedArtifacts;
 
 	TMultiMap<FString, FString> BucketsToNamespaces;
 
@@ -154,6 +154,8 @@ private:
 	TArray<TSharedPtr<FString>> StreamList;
 	TArray<TSharedPtr<FString>> BuildTypeList;
 	TArray<TSharedPtr<FString>> PlatformList;
+
+	TSet<FString> ArtifactNameSet;
 
 	TArray<FString> ActivePlatformFilters;
 	FString UserSelectedDestinations[(int)EBuildType::Count];

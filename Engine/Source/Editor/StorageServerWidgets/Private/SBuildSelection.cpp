@@ -88,7 +88,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 				}
 			}
 		}
-		SetSelectedProject(MakeShared<FString>(FPaths::GetBaseFilename(ProjectFile)));
+		SetSelectedProject(MakeShared<FString>(FPaths::GetBaseFilename(ProjectFile).ToLower()));
 	}
 
 	FString UserSelectedEngineInstallation;
@@ -427,7 +427,7 @@ void SBuildSelection::RebuildLists()
 
 		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespacePlatformBucketTuples)
 		{
-			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket,
+			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket, FCbObject(),
 			[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace, Platform = NamespacePlatformBucket.Platform,
 				ExpectedBuildRefreshGeneration = BuildRefreshGeneration.load(), PendingQueryState]
 			(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
@@ -483,29 +483,13 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 	using namespace UE::BuildSelection::Internal;
 
 	BuildGroups.Empty();
+	ArtifactNameSet.Empty();
 
-	const bool bDoConfigurationSplitting = GetSelectedBuildType() == EBuildType::PackagedBuild;
-
-	auto MakeGroupKey = [bDoConfigurationSplitting](const FString& Namespace, const FString& CommitIdentifier, const FBuildServiceInstance::FBuildRecord& BuildRecord)
+	auto MakeGroupKey = [](const FString& Namespace, const FString& CommitIdentifier, const FBuildServiceInstance::FBuildRecord& BuildRecord)
 	{
-		// TODO: Append the configuration to the group key if present to workaround  issues with multiple uploads with the same build group but separate configuration
-		// Should be removed once we improve the platform handling to be more flexible and thus include configurations
-		FString Configuration;
-		if (FCbFieldView ConfigurationField = BuildRecord.Metadata["Configuration"]; ConfigurationField.HasValue() && !ConfigurationField.HasError())
-		{
-			Configuration = FUTF8ToTCHAR(ConfigurationField.AsString());
-		}
-
 		if (FCbFieldView BuildGroupField = BuildRecord.Metadata["buildgroup"]; BuildGroupField.HasValue() && !BuildGroupField.HasError())
 		{
-			if (Configuration.IsEmpty() || !bDoConfigurationSplitting) 
-			{
-				return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString()));
-			}
-			else
-			{
-				return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString(), ".", Configuration));
-			}
+			return FString(WriteToString<64>(Namespace, ".", BuildGroupField.AsString()));
 		}
 		if (FCbFieldView NameField = BuildRecord.Metadata["name"]; NameField.HasValue() && !NameField.HasError())
 		{
@@ -532,22 +516,22 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				BuildGroup = MakeShared<FBuildGroup>();
 			}
 
-			// TODO: Temporary detection of bulk builds to work around issue were a build can have multiple versions of the same platform
-			bool IsBulkBuild = false;
+			FString ArtifactName;
 			if (FCbFieldView NameView = BuildRecord.Metadata["name"]; NameView.HasValue() && !NameView.HasError())
 			{
-				FString Name;
-				Name = FUTF8ToTCHAR(NameView.AsString());
-				int32 BulkStartIndex = Name.Find(TEXT("-Bulk"));
-				if (BulkStartIndex != INDEX_NONE)
+				ArtifactName = FUTF8ToTCHAR(NameView.AsString());
+
+				//Temporary accommodation for oplog names that need to be changed to adhere to the new naming expectations
+				int32 DotIndex;
+				if (ArtifactName.FindLastChar(TCHAR('.'), DotIndex))
 				{
-					IsBulkBuild = true;
+					ArtifactName.RightChopInline(DotIndex + 1);
 				}
 			}
 
-			if (IsBulkBuild)
+			if (ArtifactName.IsEmpty())
 			{
-				 continue;
+				ArtifactName = BuildState.Platform;
 			}
 			
 			if (BuildGroup->DisplayName.IsEmpty())
@@ -627,12 +611,6 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 						ItemName.RightChopInline(Category.Len());
 					}
 
-					// TODO: Configuration appending is temporary until we have improved the platform grouping to include configuration
-					if (bDoConfigurationSplitting && !Configuration.IsEmpty() && !ItemName.EndsWith(Configuration))
-					{
-						// append the configuration to the item name if present
-						ItemName = *WriteToString<64>(ItemName, "-", Configuration);
-					}
 					bool bCharRemoved = false;
 					do
 					{
@@ -662,7 +640,8 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				BuildGroup->bIsPreflight = bIsPreflight;
 			}
 
-			BuildGroup->PerPlatformBuilds.FindOrAdd(BuildState.Platform, MoveTemp(BuildRecord));
+			ArtifactNameSet.Add(ArtifactName);
+			BuildGroup->NamedArtifacts.FindOrAdd(ArtifactName, MoveTemp(BuildRecord));
 		}
 	}
 
@@ -758,11 +737,6 @@ void SBuildSelection::RegenerateActivePlatformFilters()
 			if (PlatformFiltersWidget->IsChecked(*Platform))
 			{
 				ActivePlatformFilters.Add(*Platform);
-				SelectedGroupSelectedPlatforms.AddUnique(*Platform);
-			}
-			else
-			{
-				SelectedGroupSelectedPlatforms.Remove(*Platform);
 			}
 		}
 	}
@@ -806,7 +780,18 @@ bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) con
 
 	for (const FString& ActivePlatformFilter : ActivePlatformFilters)
 	{
-		if (!InItem->PerPlatformBuilds.Contains(ActivePlatformFilter))
+		bool bHasPlatform = false;
+		for (const TPair<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord>& NamedArtifact : InItem->NamedArtifacts)
+		{
+			if (NamedArtifact.Value.BucketId.EndsWith(ActivePlatformFilter) &&
+				NamedArtifact.Value.BucketId.Len() > ActivePlatformFilter.Len() &&
+				NamedArtifact.Value.BucketId[NamedArtifact.Value.BucketId.Len() - ActivePlatformFilter.Len() - 1] == TCHAR('.'))
+			{
+				bHasPlatform = true;
+				break;
+			}
+		}
+		if (!bHasPlatform)
 		{
 			return false;
 		}
@@ -908,12 +893,12 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 {
 	using namespace UE::Zen::Build;
 
-	if (!SelectedGroupPlatformGrid)
+	if (!SelectedGroupArtifactGrid)
 	{
 		return;
 	}
 
-	SelectedGroupPlatformGrid->ClearChildren();
+	SelectedGroupArtifactGrid->ClearChildren();
 
 	if (!Item)
 	{
@@ -922,40 +907,40 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 
 	int32 Row = 0;
 	int32 Column = 0;
-	const int32 TotalListCount = PlatformList.Num();
+	const int32 TotalListCount = ArtifactNameSet.Num();
 	// Heuristic for choosing grid rows when laying out rows and columns for the quantity of platforms
 	const int32 MaxRows = FMath::Max(4, FMath::FloorToInt32(FMath::Sqrt(float(TotalListCount))) + 2);
 
-	for (const TSharedPtr<FString>& Platform : PlatformList)
+	for (const FString& ArtifactName : ArtifactNameSet)
 	{
 		TSharedPtr<SCheckBox> CurrentCheckbox;
-		SelectedGroupPlatformGrid->AddSlot(Column, Row)
+		SelectedGroupArtifactGrid->AddSlot(Column, Row)
 			.Padding(0,0,0,2)
 			[
 				SNew(SHorizontalBox)
-				.IsEnabled_Lambda([this, Item, Platform]
+				.IsEnabled_Lambda([this, Item, ArtifactName]
 				{
-					return Item->PerPlatformBuilds.Contains(*Platform);
+					return Item->NamedArtifacts.Contains(*ArtifactName);
 				})
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
 					SAssignNew(CurrentCheckbox, SCheckBox)
-					.IsChecked_Lambda([this, Item, Platform]
+					.IsChecked_Lambda([this, Item, ArtifactName]
 					{
-						bool bIsChecked = Item->PerPlatformBuilds.Contains(*Platform) && SelectedGroupSelectedPlatforms.Contains(*Platform);
+						bool bIsChecked = Item->NamedArtifacts.Contains(ArtifactName) && SelectedGroupSelectedArtifacts.Contains(ArtifactName);
 						return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
-					.OnCheckStateChanged_Lambda([this, Platform](ECheckBoxState InNewState)
+					.OnCheckStateChanged_Lambda([this, ArtifactName](ECheckBoxState InNewState)
 					{
 						if (InNewState == ECheckBoxState::Checked)
 						{
-							SelectedGroupSelectedPlatforms.AddUnique(*Platform);
+							SelectedGroupSelectedArtifacts.AddUnique(ArtifactName);
 						}
 						else if (InNewState == ECheckBoxState::Unchecked)
 						{
-							SelectedGroupSelectedPlatforms.Remove(*Platform);
+							SelectedGroupSelectedArtifacts.Remove(ArtifactName);
 						}
 					})
 				]
@@ -967,7 +952,7 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
 					.IsFocusable(false)
 
-					.OnClicked_Lambda([this, CurrentCheckbox, Platform]()
+					.OnClicked_Lambda([this, CurrentCheckbox, ArtifactName]()
 						{
 							ECheckBoxState NewState = ECheckBoxState::Checked;
 							if (CurrentCheckbox->IsChecked())
@@ -977,18 +962,18 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 							CurrentCheckbox->SetIsChecked(NewState);
 							if (NewState == ECheckBoxState::Checked)
 							{
-								SelectedGroupSelectedPlatforms.AddUnique(*Platform);
+								SelectedGroupSelectedArtifacts.AddUnique(ArtifactName);
 							}
 							else if (NewState == ECheckBoxState::Unchecked)
 							{
-								SelectedGroupSelectedPlatforms.Remove(*Platform);
+								SelectedGroupSelectedArtifacts.Remove(ArtifactName);
 							}
 							return FReply::Handled();
 						})
 					[
 						SNew(STextBlock)
 						.Justification(ETextJustify::Left)
-						.Text(FText::FromString(*Platform))
+						.Text(FText::FromString(ArtifactName))
 					]
 				]
 				+SHorizontalBox::Slot()
@@ -998,9 +983,9 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 					SNew(SButton)
 					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 					.ToolTipText(LOCTEXT("BuildSelection_BrowseToBuildUrl", "Browse to build url"))
-					.IsEnabled_Lambda([this, Item, Platform]
+					.IsEnabled_Lambda([this, Item, ArtifactName]
 					{
-						if (FBuildServiceInstance::FBuildRecord* BuildRecord = Item->PerPlatformBuilds.Find(*Platform))
+						if (FBuildServiceInstance::FBuildRecord* BuildRecord = Item->NamedArtifacts.Find(ArtifactName))
 						{
 							if (FCbFieldView BuildUrlField = BuildRecord->Metadata["buildurl"]; BuildUrlField.HasValue() && !BuildUrlField.HasError())
 							{
@@ -1009,9 +994,9 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 						}
 						return false;
 					})
-					.OnClicked_Lambda([this, Item, Platform]
+					.OnClicked_Lambda([this, Item, ArtifactName]
 					{
-						if (FBuildServiceInstance::FBuildRecord* BuildRecord = Item->PerPlatformBuilds.Find(*Platform))
+						if (FBuildServiceInstance::FBuildRecord* BuildRecord = Item->NamedArtifacts.Find(ArtifactName))
 						{
 							if (FCbFieldView BuildUrlField = BuildRecord->Metadata["buildurl"]; BuildUrlField.HasValue() && !BuildUrlField.HasError())
 							{
@@ -1932,14 +1917,14 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				SNew(STextBlock)
 					.ColorAndOpacity(TitleColor)
 					.Font(TitleFont)
-					.Text(LOCTEXT("BuildSelection_AvailablePlatforms", "Available Platforms"))
+					.Text(LOCTEXT("BuildSelection_AvailableBuilds", "Available Builds"))
 			]
 			+SVerticalBox::Slot()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Top)
 			.AutoHeight()
 			[
-				SAssignNew(SelectedGroupPlatformGrid, SGridPanel)
+				SAssignNew(SelectedGroupArtifactGrid, SGridPanel)
 			]
 		]
 		+SHorizontalBox::Slot()
@@ -2010,9 +1995,9 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 						return false;
 					}
 
-					for (const FString& PlatformForSelectedGroup : SelectedGroupSelectedPlatforms)
+					for (const FString& ArtifactForSelectedGroup : SelectedGroupSelectedArtifacts)
 					{
-						if (SelectedItems[0]->PerPlatformBuilds.Contains(PlatformForSelectedGroup))
+						if (SelectedItems[0]->NamedArtifacts.Contains(ArtifactForSelectedGroup))
 						{
 							return true;
 						}
@@ -2031,13 +2016,11 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 							return FReply::Handled();
 						}
 
-						for (const FString& PlatformForSelectedGroup : SelectedGroupSelectedPlatforms)
+						for (const FString& ArtifactForSelectedGroup : SelectedGroupSelectedArtifacts)
 						{
-							if (FBuildServiceInstance::FBuildRecord* BuildRecord = SelectedItems[0]->PerPlatformBuilds.Find(PlatformForSelectedGroup))
+							if (FBuildServiceInstance::FBuildRecord* BuildRecord = SelectedItems[0]->NamedArtifacts.Find(ArtifactForSelectedGroup))
 							{
-								FString Bucket = FString::Printf(TEXT("%s.%s.%s.%s"), **SelectedProject, **SelectedBuildType, **SelectedStream, *PlatformForSelectedGroup);
-
-								FString DestinationPlatformName = PlatformForSelectedGroup;
+								FString DestinationPlatformName = ArtifactForSelectedGroup;
 								if (FCbFieldView CookPlatformField = BuildRecord->Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
 								{
 									DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
@@ -2065,8 +2048,8 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 										DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
 									}
 									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, Bucket, TargetPlatformName);
-									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, PlatformForSelectedGroup);
+										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, BuildRecord->BucketId, TargetPlatformName);
+									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
 								}
 								else
 								{
@@ -2080,8 +2063,8 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 										DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
 									}
 									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartBuildTransfer(BuildRecord->BuildId, TransferName, DestinationFolder, SelectedItems[0]->Namespace, Bucket);
-									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, PlatformForSelectedGroup);
+										ServiceInstance->StartBuildTransfer(BuildRecord->BuildId, TransferName, DestinationFolder, SelectedItems[0]->Namespace, BuildRecord->BucketId);
+									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
 								}
 							}
 						}

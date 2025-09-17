@@ -147,7 +147,7 @@ void FAccessToken::SetToken(const FStringView Scheme, const FStringView Token)
 }
 } // namespace Private
 
-bool LoadFromCompactBinary(FCbFieldView Field, FBuildServiceInstance::FBuildRecord& OutBuildRecord)
+bool LoadFromCompactBinary(FCbFieldView Field, FStringView BucketId, FBuildServiceInstance::FBuildRecord& OutBuildRecord)
 {
 	if (!Field.IsObject())
 	{
@@ -157,6 +157,14 @@ bool LoadFromCompactBinary(FCbFieldView Field, FBuildServiceInstance::FBuildReco
 	FString BuildIdString;
 	FCbObjectId::ByteArray BuildIdBytes;
 	bOk &= LoadFromCompactBinary(Field["buildId"], BuildIdString);
+	if (BucketId.IsEmpty())
+	{
+		bOk &= LoadFromCompactBinary(Field["bucketId"], OutBuildRecord.BucketId);
+	}
+	else
+	{
+		OutBuildRecord.BucketId = BucketId;
+	}
 	bOk &= UE::String::HexToBytes(BuildIdString, BuildIdBytes) == sizeof(BuildIdBytes);
 	OutBuildRecord.BuildId = FCbObjectId(BuildIdBytes);
 
@@ -332,7 +340,7 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 }
 
 void
-FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOnListBuildsComplete&& InOnListBuildsComplete)
+FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete)
 {
 	if (ConnectionState.load(std::memory_order_relaxed) != EConnectionState::ConnectionSucceeded)
 	{
@@ -349,22 +357,34 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOn
 	FString OutputFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("BuildList"), TEXT(".cbo"));
 	FPaths::MakePlatformFilename(OutputFilePath);
 
-	FString CommandLineArgs = FString::Printf(TEXT("builds list --namespace \"%s\" --bucket \"%s\" \"%s\" \"%s\""),
-		*WriteToString<64>(Namespace), *WriteToString<64>(Bucket), *QueryFilePath, *OutputFilePath);
+	FString BucketParam;
+	if (!Bucket.IsEmpty())
+	{
+		BucketParam = FString::Printf(TEXT(" --bucket \"%s\""), *WriteToString<64>(Bucket));
+	}
+
+	FString CommandLineArgs = FString::Printf(TEXT("builds list --namespace \"%s\"%s \"%s\" \"%s\""),
+		*WriteToString<64>(Namespace), *BucketParam, *QueryFilePath, *OutputFilePath);
 	CommandLineArgs = AddZenUtilityBuildServerArguments(*CommandLineArgs);
 
-	auto PreInvoke = [QueryFilePath](FString& CommandLineArgs)
+	auto PreInvoke = [QueryFilePath, Query = MoveTemp(Query)](FString& CommandLineArgs)
 	{
 		TUniquePtr<FArchive> QueryFileArchive(IFileManager::Get().CreateFileWriter(*QueryFilePath, FILEWRITE_NoFail));
 		FCbWriter Writer;
-		Writer.BeginObject("query");
-		Writer.EndObject();
+		Writer.AddObject("query", Query);
 		Writer.Save(*QueryFileArchive);
 	};
 
 	InvokeZenUtility(CommandLineArgs, MoveTemp(PreInvoke),
-	[OutputFilePath = MoveTemp(OutputFilePath), InOnListBuildsComplete = MoveTemp(InOnListBuildsComplete)](bool bSuccessful) mutable
+	[QueryFilePath = MoveTemp(QueryFilePath), OutputFilePath = MoveTemp(OutputFilePath), Bucket = FString(Bucket), InOnListBuildsComplete = MoveTemp(InOnListBuildsComplete)](bool bSuccessful) mutable
 	{
+		ON_SCOPE_EXIT
+		{
+			IFileManager & FileManager = IFileManager::Get();
+			FileManager.Delete(*QueryFilePath, false, false, true);
+			FileManager.Delete(*OutputFilePath, false, false, true);
+		};
+
 		if (!bSuccessful)
 		{
 			if (InOnListBuildsComplete)
@@ -392,14 +412,13 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOn
 			for (FCbFieldView ResultField : OutputObject["results"].AsArrayView())
 			{
 				FBuildRecord BuildRecord;
-				if (LoadFromCompactBinary(ResultField, BuildRecord))
+				if (LoadFromCompactBinary(ResultField, Bucket, BuildRecord))
 				{
 					BuildRecords.Emplace(MoveTemp(BuildRecord));
 				}
 			}
 			InOnListBuildsComplete(MoveTemp(BuildRecords));
 		}
-
 	});
 }
 
