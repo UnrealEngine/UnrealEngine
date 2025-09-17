@@ -2,33 +2,24 @@
 #pragma once
 
 #include "Containers/MpscQueue.h"
+#include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeLock.h"
 
 namespace UE::Audio::Insights
 {
 	template <typename T>
-	struct TMessageQueueBase
+	struct TAnalyzerMessageQueue
 	{
 		static constexpr double MaxHistoryLimitSec = 5.0;
 
-		explicit TMessageQueueBase(double InHistoryLimitSec)
+		explicit TAnalyzerMessageQueue(double InHistoryLimitSec)
 			: HistoryLimitSec(FMath::Clamp(InHistoryLimitSec, UE_DOUBLE_KINDA_SMALL_NUMBER, 5.0))
 		{
 		}
 
-		virtual ~TMessageQueueBase() = default;
+		virtual ~TAnalyzerMessageQueue() = default;
 
-	protected:
-		virtual double GetTimestampFromData() const = 0;
-		virtual double GetTimestampFromMessage(const T& Message) const = 0;
-
-		double HistoryLimitSec = 0.0;
-		TMpscQueue<T> Data;
-
-		mutable FCriticalSection AccessCritSec;
-
-	public:
 		bool IsEmpty() const
 		{
 			return Data.IsEmpty();
@@ -43,20 +34,10 @@ namespace UE::Audio::Insights
 
 				if (!Data.IsEmpty())
 				{
-					double FirstTimeStamp = GetTimestampFromData();
-
-					T Message;
-					while (Data.Dequeue(Message))
+					TimestampedMessage TimestampedMessage;
+					while (Data.Dequeue(TimestampedMessage))
 					{
-						if (HistoryLimitSec > GetTimestampFromMessage(Message) - FirstTimeStamp)
-						{
-							Output.Add(MoveTemp(Message));
-						}
-
-						if (!Data.IsEmpty())
-						{
-							FirstTimeStamp = GetTimestampFromData();
-						}
+						Output.Add(MoveTemp(TimestampedMessage.Message));
 					}
 				}
 			}
@@ -66,6 +47,8 @@ namespace UE::Audio::Insights
 
 		void Enqueue(T&& InMessage)
 		{
+			TimestampedMessage NewMessage(MoveTemp(InMessage));
+
 			{
 				// Clear queue if queue time limit hit.
 				// Have to lock as queues do not support
@@ -76,87 +59,39 @@ namespace UE::Audio::Insights
 
 				if (!Data.IsEmpty())
 				{
-					double FirstTimeStamp = GetTimestampFromData();
-					while (GetTimestampFromMessage(InMessage) - FirstTimeStamp > MaxHistoryLimitSec)
+					double FirstTimeStamp = Data.Peek()->TimestampWhenCreated;
+					while ((NewMessage.TimestampWhenCreated - FirstTimeStamp) > HistoryLimitSec)
 					{
 						if (!Data.Dequeue().IsSet() || Data.IsEmpty())
 						{
 							break;
 						}
-						FirstTimeStamp = GetTimestampFromData();
+						FirstTimeStamp = Data.Peek()->TimestampWhenCreated;
 					}
 				}
 			}
 
-			Data.Enqueue(MoveTemp(InMessage));
-		}
-
-		void Empty()
-		{
-			FScopeLock Lock(&AccessCritSec);
-			Data.Empty();
-		}
-	};
-
-	template<typename T>
-	concept TIsValidMessage = requires (T Message)
-	{
-		{ Message.Timestamp } -> std::same_as<double&>;
-	};
-
-	template <TIsValidMessage T>
-	struct TAnalyzerMessageQueue : public TMessageQueueBase<T>
-	{
-		explicit TAnalyzerMessageQueue(double InHistoryLimitSec = TMessageQueueBase<T>::MaxHistoryLimitSec)
-			: TMessageQueueBase<T>(InHistoryLimitSec)
-		{
+			Data.Enqueue(MoveTemp(NewMessage));
 		}
 
 	protected:
-		virtual double GetTimestampFromData() const override
+		struct TimestampedMessage
 		{
-			if (!TMessageQueueBase<T>::Data.IsEmpty())
+			TimestampedMessage() = default;
+
+			TimestampedMessage(T&& InMessage)
+				: Message(MoveTemp(InMessage))
+				, TimestampWhenCreated(FPlatformTime::Seconds())
 			{
-				return TMessageQueueBase<T>::Data.Peek()->Timestamp;
 			}
 
-			return 0.0;
-		}
+			T Message;
+			double TimestampWhenCreated = 0.0;
+		};
 
-		virtual double GetTimestampFromMessage(const T& Message) const
-		{
-			return Message.Timestamp;
-		}
-	};
 
-	template<typename T>
-	concept TIsValidMessagePointer = requires (T Message)
-	{
-		{ Message->Timestamp } -> std::same_as<double&>;
-	};
-
-	template <TIsValidMessagePointer T>
-	struct TCacheMessageQueue : public TMessageQueueBase<T>
-	{
-		explicit TCacheMessageQueue(double InHistoryLimitSec = TMessageQueueBase<T>::MaxHistoryLimitSec)
-			: TMessageQueueBase<T>(InHistoryLimitSec)
-		{
-		}
-
-	protected:
-		virtual double GetTimestampFromData() const override
-		{
-			if (!TMessageQueueBase<T>::Data.IsEmpty())
-			{
-				return (*TMessageQueueBase<T>::Data.Peek())->Timestamp;
-			}
-
-			return 0.0;
-		}
-
-		virtual double GetTimestampFromMessage(const T& Message) const
-		{
-			return Message->Timestamp;
-		}
+		double HistoryLimitSec = 0.0;
+		TMpscQueue<TimestampedMessage> Data;
+		mutable FCriticalSection AccessCritSec;
 	};
 } // namespace UE::Audio::Insights
