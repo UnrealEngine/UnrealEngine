@@ -5092,6 +5092,8 @@ public:
 		return WithScriptMap([this, InternalIndex, Count](auto* Map)
 		{
 			check(Map->IsValidIndex(InternalIndex));
+
+			// Checking against max as sparse sets may want to remove a range including invalid items, so num is not a correct validation here
 			check(InternalIndex + Count <= Map->Max());
 
 #if UE_USE_COMPACT_SET_AS_DEFAULT
@@ -5930,6 +5932,8 @@ public:
 	void RemoveAt(int32 InternalIndex, int32 Count = 1)
 	{
 		check(IsValidIndex(InternalIndex));
+
+		// Checking against max as sparse sets may want to remove a range including invalid items, so num is not a correct validation here
 		check(InternalIndex + Count <= Set->Max());
 
 #if UE_USE_COMPACT_SET_AS_DEFAULT

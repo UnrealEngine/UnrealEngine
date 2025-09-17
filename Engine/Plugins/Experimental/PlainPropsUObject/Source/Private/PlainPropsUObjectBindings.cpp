@@ -2109,8 +2109,8 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 			if (!HasItem(Dst, &Item))
 			{
 				 void* Elem = Dst.GetData(Dst.AddUninitialized(Layout), Layout);
-				 Dst.CommitLastUninitialized(Layout, HashFn);
 				 *static_cast<LeafType*>(Elem) = Item;
+				 Dst.CommitLastUninitialized(Layout, HashFn);
 			}
 		}
 

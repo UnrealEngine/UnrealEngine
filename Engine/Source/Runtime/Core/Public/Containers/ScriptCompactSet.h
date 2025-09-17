@@ -97,6 +97,8 @@ public:
 
 			this->GetHashTableView(Layout).Remove(Index, KeyHash, this->NumElements - 1, GetKeyHash(Src));
 			DestructItem(Dst);
+
+			// Memmove is fine here as our containers already only work if data is trivially relocatable
 			FMemory::Memmove(Dst, Src, Layout.Size);
 		}
 
