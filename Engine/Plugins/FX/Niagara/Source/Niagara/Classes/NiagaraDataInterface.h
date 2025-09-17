@@ -119,8 +119,7 @@ struct NDI_FUNC_BINDER(ClassName, FuncName)\
 	template<typename ... ParamTypes>\
 	static void Bind(UNiagaraDataInterface* Interface, const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc)\
 	{\
-		auto Lambda = [Interface](FVectorVMExternalFunctionContext& Context) { static_cast<ClassName*>(Interface)->FuncName<ParamTypes...>(Context); };\
-		OutFunc = FVMExternalFunction::CreateLambda(Lambda);\
+		OutFunc.BindUObject(static_cast<ClassName*>(Interface), &ClassName::FuncName<ParamTypes...>);\
 	}\
 };
 
@@ -129,8 +128,7 @@ struct NDI_FUNC_BINDER(ClassName, FuncName)\
 {\
 	static void Bind(UNiagaraDataInterface* Interface, FVMExternalFunction &OutFunc)\
 	{\
-		auto Lambda = [Interface](FVectorVMExternalFunctionContext& Context) { static_cast<ClassName*>(Interface)->FuncName(Context); };\
-		OutFunc = FVMExternalFunction::CreateLambda(Lambda);\
+		OutFunc.BindUObject(static_cast<ClassName*>(Interface), &ClassName::FuncName);\
 	}\
 };
 
@@ -141,7 +139,7 @@ struct NDI_FUNC_BINDER(ClassName, FuncName)\
 	static void Bind(UNiagaraDataInterface* Interface, FVMExternalFunction &OutFunc, VarTypes... Var)\
 	{\
 		auto Lambda = [Interface, Var...](FVectorVMExternalFunctionContext& Context) { static_cast<ClassName*>(Interface)->FuncName(Context, Var...); };\
-		OutFunc = FVMExternalFunction::CreateLambda(Lambda);\
+		OutFunc.BindLambda(Lambda);\
 	}\
 };
 
