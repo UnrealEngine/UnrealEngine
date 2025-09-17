@@ -1758,6 +1758,11 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 	#if WITH_EDITOR
 									if (GIsEditor)
 									{
+										if (EngineShowFlags.FrontBackFace)
+										{
+											MeshElement.bDisableBackfaceCulling = true;
+										}
+
 										const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 
 										bSectionIsSelected = Section.bSelected || (bIsWireframeView && bProxyIsSelected);

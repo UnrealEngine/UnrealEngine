@@ -17,6 +17,9 @@
 #include "UnrealClient.h"
 #include "PrimitiveDrawingUtils.h"
 
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
 void DrawPlane10x10(class FPrimitiveDrawInterface* PDI,const FMatrix& ObjectToWorld, float Radii, FVector2D UVMin, FVector2D UVMax, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriorityGroup)
 {
 	// -> TileCount * TileCount * 2 triangles
@@ -1731,6 +1734,74 @@ void ApplyViewModeOverrides(
 			Mesh.MaterialRenderProxy = LevelColorationMaterialInstance;
 			Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
 		}
+#if WITH_EDITOR
+		else if (EngineShowFlags.RandomColor)
+		{
+			FRandomStream RandomStream(GetTypeHash(PrimitiveSceneProxy->GetPrimitiveComponentId().PrimIDValue) + GetTypeHash(Mesh.MeshIdInPrimitive));
+
+			const uint8 R = static_cast<uint8>(RandomStream.FRandRange(64, 255));
+			const uint8 G = static_cast<uint8>(RandomStream.FRandRange(64, 255));
+			const uint8 B = static_cast<uint8>(RandomStream.FRandRange(64, 255));
+			FLinearColor RandomColor(FColor(R, G, B, 255));
+			FMaterialRenderProxy* LevelColorationMaterialInstance = nullptr;
+
+			if (TObjectPtr<UMaterialInterface> RandomMaterial = GEngine->RandomColorMaterial)
+			{
+				LevelColorationMaterialInstance = new FColoredMaterialRenderProxy(
+					RandomMaterial->GetRenderProxy(), 
+					GetSelectionColor(RandomColor, bSelected, PrimitiveSceneProxy->IsHovered(), /*bUseOverlayIntensity=*/true), 
+					TEXT("Diffuse"));
+			}
+			else
+			{
+				const UMaterial* LevelColorationMaterial = EngineShowFlags.Lighting ? GEngine->LevelColorationLitMaterial : GEngine->LevelColorationUnlitMaterial;
+				
+				// Draw the mesh with level coloration.
+				LevelColorationMaterialInstance = new FColoredMaterialRenderProxy(
+					LevelColorationMaterial->GetRenderProxy(), 
+					GetSelectionColor(RandomColor, bSelected, PrimitiveSceneProxy->IsHovered(), /*bUseOverlayIntensity=*/true));
+			}
+
+			Mesh.MaterialRenderProxy = LevelColorationMaterialInstance;
+			Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
+		}
+		else if (EngineShowFlags.Clay)
+		{
+			if (TObjectPtr<UMaterialInterface> ClayMaterial = GEngine->ClayMaterial)
+			{
+				FMaterialRenderProxy* LevelColorationMaterialInstance = new FColoredMaterialRenderProxy(
+					ClayMaterial->GetRenderProxy(), 
+					GetSelectionColor(FLinearColor(1, 1, 1, 1), bSelected, PrimitiveSceneProxy->IsHovered(), /*bUseOverlayIntensity=*/true));
+
+				Mesh.MaterialRenderProxy = LevelColorationMaterialInstance;
+				Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
+			}
+		}
+		else if (EngineShowFlags.Zebra)
+		{
+			if (TObjectPtr<UMaterialInstanceDynamic> ZebraMaterial = GEngine->ZebraMaterialInstance)
+			{
+				FMaterialRenderProxy* LevelColorationMaterialInstance = new FColoredMaterialRenderProxy(
+					ZebraMaterial->GetRenderProxy(), 
+					GetSelectionColor(FLinearColor(0, 0, 0, 0), bSelected, PrimitiveSceneProxy->IsHovered(), /*bUseOverlayIntensity=*/true));
+
+				Mesh.MaterialRenderProxy = LevelColorationMaterialInstance;
+				Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
+			}
+		}
+		else if (EngineShowFlags.FrontBackFace)
+		{
+			if (TObjectPtr<UMaterialInterface> FrontBackFaceMaterial = GEngine->FrontBackFaceMaterial)
+			{
+				FMaterialRenderProxy* LevelColorationMaterialInstance = new FColoredMaterialRenderProxy(
+					FrontBackFaceMaterial->GetRenderProxy(),
+					GetSelectionColor(FLinearColor(0, 0, 0, 0), bSelected, PrimitiveSceneProxy->IsHovered(), /*bUseOverlayIntensity=*/false));
+
+				Mesh.MaterialRenderProxy = LevelColorationMaterialInstance;
+				Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
+			}
+		}
+#endif // WITH_EDITOR
 		else if (EngineShowFlags.BSPSplit
 			&& PrimitiveSceneProxy->ShowInBSPSplitViewmode())
 		{
