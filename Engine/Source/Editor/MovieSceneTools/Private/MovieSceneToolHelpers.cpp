@@ -5564,16 +5564,19 @@ bool MovieSceneToolHelpers::CollapseSection(TSharedPtr<ISequencer>& SequencerPtr
 					{
 						const int StartIndex = 0;
 						const int EndIndex = BaseDoubleChannels.Num() - 1;
-						MovieSceneToolHelpers::MergeSections<FMovieSceneDoubleChannel>(BaseSection,
-							Section, StartIndex, EndIndex, Range, TrackSections);
+
+						MovieSceneToolHelpers::FBaseTopSections BT(BaseSection,
+							Section, StartIndex, EndIndex, StartIndex, EndIndex);
+						MovieSceneToolHelpers::MergeTwoSections<FMovieSceneDoubleChannel>(BT, Range, TrackSections);
 
 					}
 					else if (BaseFloatChannels.Num() > 0)
 					{
 						const int StartIndex = 0;
 						const int EndIndex = BaseFloatChannels.Num() - 1;
-						MovieSceneToolHelpers::MergeSections<FMovieSceneFloatChannel>(BaseSection,
-							Section,StartIndex, EndIndex, Range, TrackSections);
+						MovieSceneToolHelpers::FBaseTopSections BT(BaseSection,
+							Section, StartIndex, EndIndex, StartIndex, EndIndex);
+						MovieSceneToolHelpers::MergeTwoSections<FMovieSceneFloatChannel>(BT, Range, TrackSections);
 					}
 				}
 
@@ -5606,6 +5609,12 @@ bool MovieSceneToolHelpers::CollapseSection(TSharedPtr<ISequencer>& SequencerPtr
 			{
 				Channel->Optimize(Params); //should also auto tangent
 			}
+			TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = ChannelProxy.GetChannels<FMovieSceneDoubleChannel>();
+			for (FMovieSceneDoubleChannel* DChannel : DoubleChannels)
+			{
+				DChannel->Optimize(Params); //should also auto tangent
+			}
+
 		}
 		//reset everything back
 		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
