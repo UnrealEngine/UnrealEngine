@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace EpicGames.Horde.Issues
 {
@@ -97,11 +98,13 @@ namespace EpicGames.Horde.Issues
 		/// </summary>
 		public FingerprintMatchingRule SpanRule { get; set; } = FingerprintMatchingRule.TypeAndRejectKeys;
 
+
 		/// <inheritdoc/>
 		public bool IsMatch(IIssueFingerprint fingerprint, IIssueFingerprint otherFingerprint)
 		{
 			return IsRuleBasedMatch(DefaultRule, fingerprint, otherFingerprint);
 		}
+
 
 		/// <inheritdoc/>
 		public bool IsMatchForNewSpan(IIssueFingerprint fingerprint, IIssueFingerprint otherFingerprint)

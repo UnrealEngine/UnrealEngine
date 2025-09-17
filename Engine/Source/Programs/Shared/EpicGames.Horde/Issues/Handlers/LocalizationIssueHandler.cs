@@ -42,6 +42,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <inheritdoc/>
 		public override int Priority => 10;
 
+
 		private CustomizableIssueGroupingRules? _localizationIssueGroupingRules = null;
 		private IIssueGroupingRules LocalizationIssueGroupingRules
 		{
