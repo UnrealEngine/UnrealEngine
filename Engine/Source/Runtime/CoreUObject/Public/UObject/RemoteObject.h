@@ -120,6 +120,7 @@ namespace UE::RemoteObject::Handle
 		FRemoteObjectId OuterId;
 		FName Name;
 		FRemoteObjectClass Class;
+		bool bWasGarbage = false;
 
 		/** SerialNumber this object had on this server */
 		int32 SerialNumber = 0;
@@ -209,6 +210,14 @@ namespace UE::RemoteObject::Handle
 	* function requires the object be locally resident
 	*/
 	COREUOBJECT_API bool IsOwned(FRemoteObjectId ObjectId);
+
+	/**
+	* Checks if an object id represents a valid object in the same sense as the global IsValid(Object)
+	* This information may not be accurate if an object has been marked as garbage on a remote server and hasn't been migrated back yet
+	* @params ObjectId remote object id
+	* @return true if an object id represents an object that is in memory and is not marked as garbage or a remote object which was not marked as garbage when it was being migrated, otherwise false (or when the provided id is not internally known)
+	*/
+	COREUOBJECT_API bool IsValid(FRemoteObjectId ObjectId);
 
 	/**
 	* Get the owner server id for a locally resident object

@@ -184,6 +184,7 @@ public:
 		Stub->SerialNumber = ObjectItem->GetSerialNumber();
 		Stub->Name = Object->GetFName();
 		Stub->ResidentServerId = DestinationServerId;
+		Stub->bWasGarbage = !IsValid(Object);
 
 		return Stub;
 	}
@@ -524,7 +525,7 @@ FRemoteObjectStub::FRemoteObjectStub(UObject* Object)
 	{
 		Id = FObjectHandleUtils::GetRemoteId(Object);
 		Class = FRemoteObjectClass(Object->GetClass());
-
+		bWasGarbage = !IsValid(Object);
 		if (UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
 		{
 			OuterId = FObjectHandleUtils::GetRemoteId(Outer);
@@ -593,6 +594,26 @@ bool IsOwned(FRemoteObjectId ObjectId)
 	}
 #endif
 	return bResult;
+}
+
+bool IsValid(FRemoteObjectId ObjectId)
+{
+	using namespace UE::RemoteObject::Private;
+
+	// Note: this function needs to reflect the logic of ResolveObject(...) functions
+
+	if (UObject* Object = StaticFindObjectFastInternal(ObjectId))
+	{		
+		return IsValid(Object);
+	}
+
+	if (FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(ObjectId))
+	{
+		return !Stub->bWasGarbage;
+	}
+
+	// ObjectId represents an object that has never been migrated
+	return false;
 }
 
 FRemoteServerId GetOwnerServerId(const UObject* Object)
