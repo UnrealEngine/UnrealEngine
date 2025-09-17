@@ -165,6 +165,8 @@ namespace AudioWidgets
 			ReleaseLKFSAnalyzer();
 		}
 
+		LatestLoudnessResults.Reset();
+
 		if (AudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
 		{
 			CreateLKFSAnalyzer();
