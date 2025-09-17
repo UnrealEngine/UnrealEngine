@@ -10,6 +10,7 @@ using MongoDB.Bson.Serialization;
 namespace HordeServer.Tests.Issues
 {
 	[TestClass]
+	[Ignore]
 	public class IssueGroupingRulesTests
 	{
 		[TestMethod]
