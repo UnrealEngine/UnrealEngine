@@ -22,8 +22,8 @@ UENUM()
 enum class ELiveLinkHubAutoConnectMode : uint8
 {
 	Disabled   UMETA(ToolTip = "Don't add any clients automatically."),
-	All 	   UMETA(ToolTip = "Add any client that was found on the network."),
-	LocalOnly  UMETA(ToolTip = "Add any client running on this machine.")
+	All 	   UMETA(ToolTip = "Add any client that was found on the network, unless it doesn't match one of the filters."),
+	LocalOnly  UMETA(ToolTip = "Add any client running on this machine, overriding any current filter.")
 };
 
 /** 

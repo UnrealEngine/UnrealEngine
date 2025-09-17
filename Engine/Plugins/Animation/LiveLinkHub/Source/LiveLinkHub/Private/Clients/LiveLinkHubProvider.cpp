@@ -1174,12 +1174,27 @@ void FLiveLinkHubProvider::HandleBeaconMessage(const FLiveLinkHubBeaconMessage& 
 
 bool FLiveLinkHubProvider::ShouldAutoConnectTo(const FString& RemoteHostname, const FString& IP, const FString& ProjectName) const
 {
+	const ELiveLinkHubAutoConnectMode AutoConnectClients = GetDefault<ULiveLinkHubUserSettings>()->GetAutoConnectMode();
+	if (AutoConnectClients == ELiveLinkHubAutoConnectMode::Disabled)
+	{
+		return false;
+	}
+
+	if (AutoConnectClients == ELiveLinkHubAutoConnectMode::LocalOnly)
+	{
+		// LocalOnly does not apply filters because it's considered an override.
+		return RemoteHostname == GetMachineName();
+	}
+
 	FLiveLinkHubClientFilterPreset Preset = GetMutableDefault<ULiveLinkHubUserSettings>()->GetClientFiltersData_AnyThread();
 
 	bool bIncluded = false;
+	bool bHasAtLeastOneIncludeFilter = false;
 
 	for (const FLiveLinkHubClientTextFilter& Filter : Preset.Filters)
 	{
+		bHasAtLeastOneIncludeFilter |= Filter.Behavior == ELiveLinkHubClientFilterBehavior::Include && (!Filter.Text.IsEmpty() || !Filter.Project.IsEmpty());
+
 		const FString* StringToCompare = Filter.Type == ELiveLinkHubClientFilterType::IP ? &IP : &RemoteHostname;
 		// Allow filtering on project name if IP/Hostname is empty.
 		if (StringToCompare->MatchesWildcard(Filter.Text) || (Filter.Text.IsEmpty() && !Filter.Project.IsEmpty()))
@@ -1202,20 +1217,14 @@ bool FLiveLinkHubProvider::ShouldAutoConnectTo(const FString& RemoteHostname, co
 		}
 	}
 
+
 	if (bIncluded)
 	{
 		return true;
 	}
 
-	const bool bSameHost = RemoteHostname == GetMachineName();
-
-	const ELiveLinkHubAutoConnectMode AutoConnectClients = GetDefault<ULiveLinkHubUserSettings>()->GetAutoConnectMode();
-	if (AutoConnectClients != ELiveLinkHubAutoConnectMode::Disabled)
-	{
-		return AutoConnectClients == ELiveLinkHubAutoConnectMode::All || (AutoConnectClients == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost);
-	}
-
-	return false;
+	// If there's at least one filter and it wasn't matched, then we discard it.
+	return !bHasAtLeastOneIncludeFilter;
 }
 
 void FLiveLinkHubProvider::OnMessageBusNotification(const FMessageBusNotification& Notification)
@@ -1244,33 +1253,48 @@ void FLiveLinkHubProvider::OnMessageBusNotification(const FMessageBusNotificatio
 
 void FLiveLinkHubProvider::OnFiltersModified()
 {
-	// Remove all clients from session
-	TArray<FLiveLinkHubClientId> ClientIds;
+	TSet<FLiveLinkHubClientId> ClientsToConnect;
+	TSet<FLiveLinkHubClientId> ClientsToDisconnect;
+
 	{
-		UE::TReadScopeLock Lock(AddressBookLock);
-		ClientIds.Reserve(AddressBook.Num());
-		Algo::Transform(AddressBook, ClientIds, [](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.ClientId; });
+		UE::TWriteScopeLock Lock(AddressBookLock);
+		for (auto EntryIt = AddressBook.CreateIterator(); EntryIt; ++EntryIt)
+		{
+			const bool bShouldConnectResult = ShouldAutoConnectTo(EntryIt->Hostname, EntryIt->IP, EntryIt->ProjectName)
+				&& GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), EntryIt->TopologyMode);
+
+			if (EntryIt->bConnected)
+			{
+				if (!bShouldConnectResult)
+				{
+					ClientsToDisconnect.Add(EntryIt->ClientId);
+				}
+			}
+			else if (bShouldConnectResult)
+			{
+				ClientsToConnect.Add(EntryIt->ClientId);
+			}
+		}
+
+
+		for (auto EntryIt = AddressBook.CreateIterator(); EntryIt; ++EntryIt)
+		{
+			if (ClientsToConnect.Contains(EntryIt->ClientId))
+			{
+				EntryIt->bSentDiscoveryRequest = true;
+				EntryIt->bDisableAutoconnect = false;
+
+				UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *EntryIt->Hostname);
+				SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable);
+			}
+		}
 	}
 
 	if (TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
 	{
-		for (const FLiveLinkHubClientId& ClientId : ClientIds)
+		for (const FLiveLinkHubClientId& ClientId : ClientsToDisconnect)
 		{
 			Manager->GetCurrentSession()->RemoveClient(ClientId);
-		}
-	}
-
-	UE::TWriteScopeLock Lock(AddressBookLock);
-	for (auto EntryIt = AddressBook.CreateIterator(); EntryIt; ++EntryIt)
-	{
-		if (!EntryIt->bConnected && ShouldAutoConnectTo(EntryIt->Hostname, EntryIt->IP, EntryIt->ProjectName)
-			&& GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(FLiveLinkHub::Get()->GetTopologyMode(), EntryIt->TopologyMode))
-		{
-			EntryIt->bSentDiscoveryRequest = true;
-			EntryIt->bDisableAutoconnect = false;
-
-			UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *EntryIt->Hostname);
-			SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable);
 		}
 	}
 }

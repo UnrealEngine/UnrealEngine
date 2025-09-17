@@ -907,10 +907,8 @@ private:
 				SNew(SLiveLinkHubClientFilters)
 			];
 
-		if (GEditor)
-		{
-			GEditor->EditorAddModalWindow(FiltersMenuWindow.ToSharedRef());
-		}
+
+		FSlateApplication::Get().AddWindow(FiltersMenuWindow.ToSharedRef());
 	}
 
 	/** Saves the current preset to disk. */
