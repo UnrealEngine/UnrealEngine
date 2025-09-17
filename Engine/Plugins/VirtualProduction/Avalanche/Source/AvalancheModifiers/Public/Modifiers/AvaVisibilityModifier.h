@@ -76,7 +76,7 @@ protected:
 
 	/** Get first visibility modifier found above this actor */
 	UAvaVisibilityModifier* GetFirstModifierAbove(AActor* InActor);
-	UAvaVisibilityModifier* GetLastModifierAbove(AActor* InActor);
+	TArray<UAvaVisibilityModifier*> GetModifiersAbove(AActor* InActor);
 
 	/** Will find the direct children of InParentActor that contains this child actor */
 	AActor* GetDirectChildren(AActor* InParentActor, AActor* InChildActor);
