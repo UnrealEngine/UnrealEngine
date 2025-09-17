@@ -16,7 +16,7 @@ class UVerifyMetaHumanSkeletalClothing : public UMetaHumanVerificationRuleBase
 	GENERATED_BODY()
 
 public:
-	UE_API virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
+	UE_API virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const override;
 
 	static UE_API void VerifyClothingCompatibleAssets(const UObject* ToVerify, UMetaHumanAssetReport* Report);
 };

@@ -44,7 +44,7 @@ void VerifyWardrobeItem(const UObject* OutfitAsset, UMetaHumanAssetReport* Repor
 }
 }
 
-void UVerifyMetaHumanOutfitClothing::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+void UVerifyMetaHumanOutfitClothing::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const
 {
 	using namespace UE::MetaHuman::Private;
 	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))

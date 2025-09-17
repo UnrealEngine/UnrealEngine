@@ -12,8 +12,8 @@ class UMetaHumanAssetReport;
 /**
  * Options for the Verification process
  */
-USTRUCT(Blueprintable)
-struct FMetaHumansVerificationOptions
+USTRUCT(BlueprintType)
+struct FMetaHumanVerificationOptions
 {
 	GENERATED_BODY()
 
@@ -26,6 +26,8 @@ struct FMetaHumansVerificationOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = " MetaHuman SDK | Verification ")
 	bool bVerifyPackagingRules = true;
 };
+
+using FMetaHumansVerificationOptions UE_DEPRECATED(5.7, "Use FMetaHumanVerificationOptions instead.") = FMetaHumanVerificationOptions;
 
 /**
  * A Rule which can be part of a MetaHuman verification test suite
@@ -44,9 +46,9 @@ public:
 	 * @param Options Verification option flags to use when generating the report
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = " MetaHuman SDK | Verification ")
-	UE_API void Verify(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options);
+	UE_API void Verify(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options);
 
-	virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
+	virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
 };
 
 /**
@@ -71,7 +73,7 @@ public:
 	 * @param Options The options struct which may contain relevant options for the verification rule
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = " MetaHuman SDK | Verification ")
-	UE_API UMetaHumanAssetReport* ApplyAllRules(const UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const;
+	UE_API UMetaHumanAssetReport* ApplyAllRules(const UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const;
 
 private:
 	UPROPERTY()

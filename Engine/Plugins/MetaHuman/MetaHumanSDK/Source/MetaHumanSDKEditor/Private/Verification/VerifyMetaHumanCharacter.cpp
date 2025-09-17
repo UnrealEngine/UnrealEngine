@@ -289,7 +289,7 @@ const TSet<FName>& GetFdsCurves()
 }
 
 
-void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const
 {
 	using namespace UE::MetaHuman::Private;
 

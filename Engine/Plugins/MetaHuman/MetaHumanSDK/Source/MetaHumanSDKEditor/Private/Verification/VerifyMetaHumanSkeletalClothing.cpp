@@ -120,7 +120,7 @@ void VerifyStaticMeshClothing(TNotNull<const UStaticMesh*> InStaticMesh, TNotNul
 
 } // namespace UE::MetaHuman::Private
 
-void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const
 {
 	using namespace UE::MetaHuman::Private;
 
