@@ -103,8 +103,10 @@ private:
 	{
 		using namespace UE::MetaHuman;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		MHCAPTURESOURCE_CHECK_AND_RETURN(CompareProperties(UMetaHumanCaptureSourceSync::StaticClass(), UMetaHumanCaptureSource::StaticClass()));
 		MHCAPTURESOURCE_CHECK_AND_RETURN(CompareProperties(UMetaHumanCaptureSource::StaticClass(), UMetaHumanCaptureSourceSync::StaticClass()));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return true;
 	}

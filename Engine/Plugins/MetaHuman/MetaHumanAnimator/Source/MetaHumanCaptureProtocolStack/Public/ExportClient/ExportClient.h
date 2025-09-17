@@ -9,7 +9,7 @@
 
 #define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
 
-class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FExportTaskStopToken
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureProtocolStack is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FExportTaskStopToken
 {
 public:
 
@@ -24,7 +24,7 @@ private:
 };
 
 
-class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FExportClient final
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureProtocolStack is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FExportClient final
 	: public FExportTaskExecutor
 {
 public:

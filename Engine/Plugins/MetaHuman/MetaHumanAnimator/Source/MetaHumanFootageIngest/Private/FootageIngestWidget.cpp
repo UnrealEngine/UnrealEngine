@@ -73,8 +73,9 @@
 #include "ObjectTools.h"
 #endif
 
-
 #define LOCTEXT_NAMESPACE "FootageIngestWidget"
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 namespace FootageIngestDialogDefs
 {
@@ -2819,6 +2820,8 @@ void SFootageIngestWidget::CheckIfTakeIsAlreadyIngested(const TSharedPtr<FFootag
 		IngestedTakesCache[Name].AddUnique(InTake->TakeId);
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE
 

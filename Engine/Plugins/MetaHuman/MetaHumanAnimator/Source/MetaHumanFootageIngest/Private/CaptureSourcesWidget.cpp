@@ -35,6 +35,8 @@
 
 #define LOCTEXT_NAMESPACE "CaptureSourcesWidget"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FFootageCaptureSource::FFootageCaptureSource(UE::MetaHuman::FIngesterParams InIngesterParams) :
 	Ingester(MakeUnique<UE::MetaHuman::FIngester>(MoveTemp(InIngesterParams)))
 {
@@ -912,5 +914,7 @@ void SCaptureSourcesWidget::FilterCaptureSourceList()
 		SourceListView->RebuildList();
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

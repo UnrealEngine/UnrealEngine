@@ -11,12 +11,12 @@ FDiscoveryCommunication::FDiscoveryCommunication()
 {
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 TProtocolResult<void> FDiscoveryCommunication::Start()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
     CPS_CHECK_VOID_RESULT(Client.Init({ MulticastPort, MulticastAddress }, FOnSocketDataReceived::CreateRaw(this, &FDiscoveryCommunication::OnPacketArrived)));
     CPS_CHECK_VOID_RESULT(Client.Start());
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
     return ResultOk;
 }
@@ -32,9 +32,7 @@ void FDiscoveryCommunication::SendMessage(FDiscoveryPacket InMessage, const FStr
 
     if (SerializeResult.IsError())
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         UE_LOG(LogCPSDiscoveryCommunication, Error, TEXT("Invalid message: %s"), *(SerializeResult.ClaimError().GetMessage()));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
         return;
     }
 
@@ -58,9 +56,7 @@ void FDiscoveryCommunication::OnPacketArrived(const FArrayReaderPtr& InPayload, 
     TProtocolResult<FDiscoveryPacket> DeserializeResult = FDiscoveryPacket::Deserialize(Payload);
     if (DeserializeResult.IsError())
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         UE_LOG(LogCPSDiscoveryCommunication, Error, TEXT("Invalid message: %s"), *(DeserializeResult.ClaimError().GetMessage()));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
         return;
     }
 
@@ -72,3 +68,5 @@ void FDiscoveryCommunication::OnProcessReceivedPacket(FDiscoveryPacket InPacket)
 {
     OnPacketReceived.ExecuteIfBound(MoveTemp(InPacket));
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

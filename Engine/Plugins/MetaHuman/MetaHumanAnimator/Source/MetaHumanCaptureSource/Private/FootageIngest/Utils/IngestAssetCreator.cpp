@@ -22,6 +22,8 @@
 
 const FText FIngestAssetCreator::AudioImportFailedText = LOCTEXT("IngestError_AudioImport", "Error importing audio clip");
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 namespace UE::MetaHuman::Private
 {
 
@@ -876,5 +878,7 @@ UObject* FIngestAssetCreator::GetOrCreateAsset(const FString& InTargetPackagePat
 		return AssetTools.CreateAsset(InAssetName, InTargetPackagePath, InClass, nullptr);
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE
