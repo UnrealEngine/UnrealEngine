@@ -324,7 +324,7 @@ void FNiagaraScriptOutputCollectionViewModel::OnParameterValueChangedInternal(FN
 		GraphOutputNode->NotifyOutputVariablesChanged();
 	}
 
-	OnParameterValueChanged().Broadcast(ParameterVariable->GetName());
+	OnParameterValueChanged().Broadcast({ ParameterVariable->GetName() });
 }
 
 #undef LOCTEXT_NAMESPACE // "NiagaraScriptInputCollection"

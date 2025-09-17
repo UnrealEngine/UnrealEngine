@@ -102,11 +102,11 @@ private:
 
 	void SetScripts(UNiagaraScriptSource* InScriptSource, TArray<FVersionedNiagaraScript>& InScripts);
 
-	/** Handles when a value in the input parameter collection changes. */
-	void InputParameterValueChanged(FName ParameterName);
+	/** Handles when values in the input parameter collection changes. */
+	void InputParameterValueChanged(TConstArrayView<FName> ParameterName);
 
-	/** Handles when a value in the output parameter collection changes. */
-	void OutputParameterValueChanged(FName ParameterName);
+	/** Handles when values in the output parameter collection changes. */
+	void OutputParameterValueChanged(TConstArrayView<FName> ParameterName);
 
 protected:
 	/** The script which provides the data for this view model. */

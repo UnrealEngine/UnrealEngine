@@ -31,7 +31,8 @@ FNiagaraParameterCollectionAssetViewModel::FNiagaraParameterCollectionAssetViewM
 	RegisteredHandle = RegisterViewModelWithMap(Collection, this);
 	GEditor->RegisterForUndo(this);
 
-	ExternalChangeHandle = InCollection->OnChangedDelegate.AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnCollectionChangedExternally);
+	ExternalChangeHandle = Collection->OnCollectionChangedDelegate.AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnCollectionChangedExternally);
+	ParameterValuesChangedHandle = Instance->ParameterValuesChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::RefreshParameterViewModels);
 
 	RefreshParameterViewModels();
 }
@@ -44,8 +45,15 @@ FNiagaraParameterCollectionAssetViewModel::FNiagaraParameterCollectionAssetViewM
 {
 	check(Instance);
 
-	RegisteredHandle = RegisterViewModelWithMap(Collection, this);
-	GEditor->UnregisterForUndo(this);
+	GEditor->RegisterForUndo(this);
+
+	if (Collection)
+	{
+		RegisteredHandle = RegisterViewModelWithMap(Collection, this);
+		ExternalChangeHandle = Collection->OnCollectionChangedDelegate.AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnCollectionChangedExternally);
+	}
+
+	ParameterValuesChangedHandle = Instance->ParameterValuesChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::RefreshParameterViewModels);
 
 	RefreshParameterViewModels();
 }
@@ -69,8 +77,10 @@ FNiagaraParameterCollectionAssetViewModel::~FNiagaraParameterCollectionAssetView
 
 	if (Collection)
 	{
-		Collection->OnChangedDelegate.Remove(ExternalChangeHandle);
+		Collection->OnCollectionChangedDelegate.Remove(ExternalChangeHandle);
 	}
+
+	Instance->ParameterValuesChanged().Remove(ParameterValuesChangedHandle);
 }
 
 void FNiagaraParameterCollectionAssetViewModel::NotifyPreChange(FProperty* PropertyAboutToChange)
@@ -78,6 +88,14 @@ void FNiagaraParameterCollectionAssetViewModel::NotifyPreChange(FProperty* Prope
 	if (PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollectionInstance, Collection))
 	{
 		GEditor->BeginTransaction(LOCTEXT("ChangeNPCInstanceParent", "Change Parent"));
+
+		if (Collection)
+		{
+			Collection->OnCollectionChangedDelegate.Remove(ExternalChangeHandle);
+			UnregisterViewModelWithMap(RegisteredHandle);
+		}
+
+		Instance->ParameterValuesChanged().Remove(ParameterValuesChangedHandle);
 		Instance->Empty();
 	}
 }
@@ -89,6 +107,15 @@ void FNiagaraParameterCollectionAssetViewModel::NotifyPostChange(const FProperty
 		//Instance has changed parent;
 		check(!Instance->IsDefaultInstance());
 		Collection = Instance->GetParent();
+
+		if (Collection)
+		{
+			RegisteredHandle = RegisterViewModelWithMap(Collection, this);
+			ExternalChangeHandle = Collection->OnCollectionChangedDelegate.AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnCollectionChangedExternally);
+		}
+
+		ParameterValuesChangedHandle = Instance->ParameterValuesChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::RefreshParameterViewModels);
+
 		RefreshParameterViewModels();
 		GEditor->EndTransaction();
 	}
@@ -281,6 +308,18 @@ void FNiagaraParameterCollectionAssetViewModel::CollectionChanged(bool bRecompil
 	}
 }
 
+TSharedPtr<FNiagaraCollectionParameterViewModel> FNiagaraParameterCollectionAssetViewModel::CreateParameterViewModel(const FNiagaraVariable& Var)
+{
+	TSharedPtr<FNiagaraCollectionParameterViewModel> ParameterViewModel = MakeShareable(new FNiagaraCollectionParameterViewModel(Var, Instance, ParameterEditMode));
+
+	ParameterViewModel->OnNameChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterNameChanged, Var);
+	ParameterViewModel->OnTypeChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterTypeChanged, Var);
+	ParameterViewModel->OnDefaultValueChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterValueChangedInternal, ParameterViewModel.ToSharedRef());
+	ParameterViewModel->OnProvidedChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterProvidedChanged, Var);
+
+	return ParameterViewModel;
+}
+
 void FNiagaraParameterCollectionAssetViewModel::RefreshParameterViewModels()
 {
 	if (!Collection)
@@ -329,16 +368,36 @@ void FNiagaraParameterCollectionAssetViewModel::RefreshParameterViewModels()
 			}
 		}
 		
-		TSharedPtr<FNiagaraCollectionParameterViewModel> ParameterViewModel = MakeShareable(new FNiagaraCollectionParameterViewModel(Var, Instance, ParameterEditMode));
-
-		ParameterViewModel->OnNameChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterNameChanged, Var);
-		ParameterViewModel->OnTypeChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterTypeChanged, Var);
-		ParameterViewModel->OnDefaultValueChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterValueChangedInternal, ParameterViewModel.ToSharedRef());
-		ParameterViewModel->OnProvidedChanged().AddRaw(this, &FNiagaraParameterCollectionAssetViewModel::OnParameterProvidedChanged, Var);
-		ParameterViewModels.Add(ParameterViewModel.ToSharedRef());
+		ParameterViewModels.Add(CreateParameterViewModel(Var).ToSharedRef());
 	}
 
 	OnCollectionChangedDelegate.Broadcast();
+}
+
+void FNiagaraParameterCollectionAssetViewModel::RefreshParameterViewModels(TConstArrayView<FName> ChangedParameters)
+{
+	bool bChangeMade = false;
+
+	for (TSharedRef<INiagaraParameterViewModel>& ParameterViewModel : ParameterViewModels)
+	{
+		FNiagaraVariable Var = ParameterViewModel->GetVariable();
+		if (ChangedParameters.Contains(Var.GetName()))
+		{
+			if (FNiagaraCollectionParameterViewModel* CastParameterViewModel = (FNiagaraCollectionParameterViewModel*)(&ParameterViewModel.Get()))
+			{
+				CastParameterViewModel->Reset();
+			}
+
+			ParameterViewModel = CreateParameterViewModel(Var).ToSharedRef();
+
+			bChangeMade = true;
+		}
+	}
+
+	if (bChangeMade)
+	{
+		OnCollectionChangedDelegate.Broadcast();
+	}
 }
 
 bool FNiagaraParameterCollectionAssetViewModel::SupportsType(const FNiagaraTypeDefinition& Type) const
@@ -441,7 +500,12 @@ void FNiagaraParameterCollectionAssetViewModel::OnParameterValueChangedInternal(
 	//restart any systems using this collection.
 	FNiagaraSystemUpdateContext UpdateContext(Collection, true);
 
-	OnParameterValueChanged().Broadcast(ChangedParameter->GetName());
+	OnParameterValueChanged().Broadcast({ ChangedParameter->GetName() });
+
+	if (Collection->GetDefaultInstance() == Instance)
+	{
+		Collection->OnParameterValuesEdited.Broadcast({ ChangedParameter->GetVariable().GetName() });
+	}
 	
 	//Push the change to anyone already bound.
 	Instance->GetParameterStore().Tick();

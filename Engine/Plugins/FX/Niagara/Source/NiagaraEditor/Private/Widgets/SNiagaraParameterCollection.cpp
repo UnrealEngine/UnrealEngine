@@ -579,8 +579,8 @@ TSharedRef<ITableRow> SNiagaraParameterCollection::OnGenerateRowForParameter(TSh
 	}
 
 	TSharedRef<SWidget> ParameterDeleteButton = SNew(SButton)
-		.OnClicked_Raw(this, &SNiagaraParameterCollection::DeleteParameter, Item)
-		.Visibility_Raw(this, &SNiagaraParameterCollection::ShowParameterDeleteButton)
+		.OnClicked(this, &SNiagaraParameterCollection::DeleteParameter, Item)
+		.Visibility(this, &SNiagaraParameterCollection::ShowParameterDeleteButton, Item)
 		.Content()
 		[
 			SNew(SImage)
@@ -862,10 +862,15 @@ FReply SNiagaraParameterCollection::OnItemAcceptDrop(FDragDropEvent const& DragD
 	return bWasDropHandled ? FReply::Handled() : FReply::Unhandled();
 }
 
-EVisibility SNiagaraParameterCollection::ShowParameterDeleteButton() const
+EVisibility SNiagaraParameterCollection::ShowParameterDeleteButton(TSharedRef<INiagaraParameterViewModel> Item) const
 {
-	// if we can add, we can also remove
-	return Collection->GetAddButtonVisibility();
+	// if we can add, we can also remove, unless it's an externally provided parameter
+	if (Item->IsEditingEnabled())
+	{
+		return Collection->GetAddButtonVisibility();
+	}
+
+	return EVisibility::Hidden;
 }
 
 void SNiagaraParameterCollection::ParameterViewModelTypeChanged()

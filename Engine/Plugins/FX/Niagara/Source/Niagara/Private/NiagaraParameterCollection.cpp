@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraParameterCollection.h"
+
+#include "Algo/RemoveIf.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/World.h"
-#include "Modules/ModuleManager.h"
-#include "NiagaraDataInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/SecureHash.h"
+#include "Modules/ModuleManager.h"
 #include "NiagaraConstants.h"
-#include "AssetRegistry/AssetRegistryModule.h"
+#include "NiagaraDataInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraParameterCollection)
 
@@ -17,14 +19,15 @@
 
 UNiagaraParameterCollectionInstance::UNiagaraParameterCollectionInstance(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+#if WITH_EDITOR
+	, ParametersNeedReset(false)
+#endif
 {
 	ParameterStorage.SetOwner(this);
-	//Bind(ParameterStorage);
 }
 
 UNiagaraParameterCollectionInstance::~UNiagaraParameterCollectionInstance()
 {
-	//Unbind(ParameterStorage);
 }
 
 void UNiagaraParameterCollectionInstance::PostLoad()
@@ -39,6 +42,7 @@ void UNiagaraParameterCollectionInstance::PostLoad()
 	if (Collection && (Collection->GetDefaultInstance() != this))
 	{
 		Collection->ConditionalPostLoad();
+		InitDelegates(Collection);
 	}
 
 	//Ensure we're synced up with our collection. TODO: Do conditionally via a version number/guid?
@@ -47,7 +51,12 @@ void UNiagaraParameterCollectionInstance::PostLoad()
 
 void UNiagaraParameterCollectionInstance::SetParent(UNiagaraParameterCollection* InParent)
 {
+	ResetDelegates(Collection);
+
 	Collection = InParent;
+
+	InitDelegates(Collection);
+
 	SyncWithCollection();
 }
 
@@ -85,21 +94,49 @@ void UNiagaraParameterCollectionInstance::GetParameters(TArray<FNiagaraVariable>
 	ParameterStorage.GetParameters(OutParameters);
 }
 
+static void BuildCollectionValues(
+	const UMaterialParameterCollection& OwnerCollection,
+	const UMaterialParameterCollectionInstance& OwnerInstance,
+	TArray<TPair<FName, float>>& ScalarParameters,
+	TArray<TPair<FName, FLinearColor>>& VectorParameters)
+{
+	// initialize the source parameters from the material collection instance
+	const int32 ScalarParameterCount = OwnerCollection.ScalarParameters.Num();
+	ScalarParameters.AddUninitialized(ScalarParameterCount);
+	for (int32 ScalarIt = 0; ScalarIt < ScalarParameterCount; ++ScalarIt)
+	{
+		ScalarParameters[ScalarIt].Key = OwnerCollection.ScalarParameters[ScalarIt].ParameterName;
+		OwnerInstance.GetScalarParameterValue(OwnerCollection.ScalarParameters[ScalarIt], ScalarParameters[ScalarIt].Value);
+	}
+
+	const int32 VectorParameterCount = OwnerCollection.VectorParameters.Num();
+	VectorParameters.AddUninitialized(VectorParameterCount);
+	for (int32 VectorIt = 0; VectorIt < VectorParameterCount; ++VectorIt)
+	{
+		VectorParameters[VectorIt].Key = OwnerCollection.VectorParameters[VectorIt].ParameterName;
+		OwnerInstance.GetVectorParameterValue(OwnerCollection.VectorParameters[VectorIt], VectorParameters[VectorIt].Value);
+	}
+}
+
 void UNiagaraParameterCollectionInstance::Bind(UWorld* World)
 {
-	if (const UMaterialParameterCollection* SourceCollection = Collection ? Collection->GetSourceCollection() : nullptr)
+	if (const UMaterialParameterCollection* MaterialCollection = Collection ? Collection->GetSourceCollection() : nullptr)
 	{
-		SourceMaterialCollectionInstance = World->GetParameterCollectionInstance(SourceCollection);
+#if WITH_EDITOR
+		MaterialCollectionChangedDelegate = MaterialCollection->OnCollectionChanged().AddUObject(this, &UNiagaraParameterCollectionInstance::DirtyParameters);
+#endif
+
+		SourceMaterialCollectionInstance = World->GetParameterCollectionInstance(MaterialCollection);
 
 		if (SourceMaterialCollectionInstance)
 		{
-			SourceMaterialCollectionInstance->OnScalarParameterUpdated().AddLambda([this](UMaterialParameterCollectionInstance::ScalarParameterUpdate DirtyParameter)
+			ScalarParamUpdateDelegate = SourceMaterialCollectionInstance->OnScalarParameterUpdated().AddLambda([this](UMaterialParameterCollectionInstance::ScalarParameterUpdate DirtyParameter)
 			{
 				FRWScopeLock WriteLock(DirtyParameterLock, SLT_Write);
 				DirtyScalarParameters.Emplace(DirtyParameter);
 			});
 
-			SourceMaterialCollectionInstance->OnVectorParameterUpdated().AddLambda([this](UMaterialParameterCollectionInstance::VectorParameterUpdate DirtyParameter)
+			VectorParamUpdateDelegate = SourceMaterialCollectionInstance->OnVectorParameterUpdated().AddLambda([this](UMaterialParameterCollectionInstance::VectorParameterUpdate DirtyParameter)
 			{
 				FRWScopeLock WriteLock(DirtyParameterLock, SLT_Write);
 				DirtyVectorParameters.Emplace(DirtyParameter);
@@ -107,26 +144,50 @@ void UNiagaraParameterCollectionInstance::Bind(UWorld* World)
 
 			// initialize the source parameters from the material collection instance
 			TArray<TPair<FName, float>> ScalarParameters;
-			const int32 ScalarParameterCount = SourceCollection->ScalarParameters.Num();
-			ScalarParameters.AddUninitialized(ScalarParameterCount);
-			for (int32 ScalarIt = 0; ScalarIt < ScalarParameterCount; ++ScalarIt)
-			{
-				ScalarParameters[ScalarIt].Key = SourceCollection->ScalarParameters[ScalarIt].ParameterName;
-				SourceMaterialCollectionInstance->GetScalarParameterValue(SourceCollection->ScalarParameters[ScalarIt], ScalarParameters[ScalarIt].Value);
-			}
-
 			TArray<TPair<FName, FLinearColor>> VectorParameters;
-			const int32 VectorParameterCount = SourceCollection->VectorParameters.Num();
-			VectorParameters.AddUninitialized(VectorParameterCount);
-			for (int32 VectorIt = 0; VectorIt < VectorParameterCount; ++VectorIt)
-			{
-				VectorParameters[VectorIt].Key = SourceCollection->VectorParameters[VectorIt].ParameterName;
-				SourceMaterialCollectionInstance->GetVectorParameterValue(SourceCollection->VectorParameters[VectorIt], VectorParameters[VectorIt].Value);
-			}
 
+			BuildCollectionValues(*MaterialCollection, *SourceMaterialCollectionInstance, ScalarParameters, VectorParameters);
 			RefreshSourceParameters(World, ScalarParameters, VectorParameters);
 		}
 	}
+}
+
+bool UNiagaraParameterCollectionInstance::IsExternallyDriven(const FNiagaraVariable& Parameter) const
+{
+	if (Collection)
+	{
+		if (const UMaterialParameterCollection* MaterialCollection = Collection->GetSourceCollection())
+		{
+			FName FriendlyName = Collection->FriendlyNameFromParameterName(Parameter.GetName());
+
+			return MaterialCollection->ScalarParameters.ContainsByPredicate([&](const FCollectionParameterBase& InParam) { return InParam.ParameterName == FriendlyName; })
+				|| MaterialCollection->VectorParameters.ContainsByPredicate([&](const FCollectionParameterBase& InParam) { return InParam.ParameterName == FriendlyName; });
+		}
+	}
+
+	return false;
+}
+
+void UNiagaraParameterCollectionInstance::Unbind(UWorld* World)
+{
+	if (const UMaterialParameterCollection* SourceCollection = Collection ? Collection->GetSourceCollection() : nullptr)
+	{
+#if WITH_EDITOR
+		SourceCollection->OnCollectionChanged().Remove(MaterialCollectionChangedDelegate);
+#endif
+
+		if (UMaterialParameterCollectionInstance* SourceInstance = World->GetParameterCollectionInstance(SourceCollection))
+		{
+			SourceInstance->OnScalarParameterUpdated().Remove(ScalarParamUpdateDelegate);
+			SourceInstance->OnVectorParameterUpdated().Remove(VectorParamUpdateDelegate);
+		}
+	}
+
+#if WITH_EDITOR
+	MaterialCollectionChangedDelegate.Reset();
+#endif
+	ScalarParamUpdateDelegate.Reset();
+	VectorParamUpdateDelegate.Reset();
 }
 
 void UNiagaraParameterCollectionInstance::RefreshSourceParameters(
@@ -135,12 +196,12 @@ void UNiagaraParameterCollectionInstance::RefreshSourceParameters(
 	const TArray<TPair<FName, FLinearColor>>& VectorParameters)
 {
 	// if the NPC uses any MPC as sources, the make those bindings now
-	if (const UMaterialParameterCollection* SourceCollection = Collection ? Collection->GetSourceCollection() : nullptr)
+	if (const UMaterialParameterCollection* MaterialCollection = Collection ? Collection->GetSourceCollection() : nullptr)
 	{
 		// find the appropriate Instance
-		if (!SourceMaterialCollectionInstance || SourceMaterialCollectionInstance->GetCollection() != SourceCollection)
+		if (!SourceMaterialCollectionInstance || SourceMaterialCollectionInstance->GetCollection() != MaterialCollection)
 		{
-			SourceMaterialCollectionInstance = World->GetParameterCollectionInstance(SourceCollection);
+			SourceMaterialCollectionInstance = World->GetParameterCollectionInstance(MaterialCollection);
 		}
 
 		if (SourceMaterialCollectionInstance)
@@ -180,11 +241,70 @@ void UNiagaraParameterCollectionInstance::RefreshSourceParameters(
 	}
 }
 
+void UNiagaraParameterCollectionInstance::InitDelegates(UNiagaraParameterCollection* ParentCollection)
+{
+#if WITH_EDITOR
+	if (ParentCollection)
+	{
+		ParentCollectionChangedDelegate = ParentCollection->OnCollectionChangedDelegate.AddUObject(this, &UNiagaraParameterCollectionInstance::SyncWithCollection);
+		MaterialParametersChangedHandle = ParentCollection->OnMaterialParametersChanged.AddUObject(this, &UNiagaraParameterCollectionInstance::SyncWithCollectionParameters);
+		if (!IsDefaultInstance())
+		{
+			ParameterValuesEditedHandle = ParentCollection->OnParameterValuesEdited.AddUObject(this, &UNiagaraParameterCollectionInstance::SyncWithCollectionParameters);
+		}
+	}
+#endif
+
+}
+
+void UNiagaraParameterCollectionInstance::ResetDelegates(UNiagaraParameterCollection* ParentCollection)
+{
+#if WITH_EDITOR
+	if (ParentCollection)
+	{
+		if (ParentCollectionChangedDelegate.IsValid())
+		{
+			ParentCollection->OnCollectionChangedDelegate.Remove(ParentCollectionChangedDelegate);
+		}
+
+		if (MaterialParametersChangedHandle.IsValid())
+		{
+			ParentCollection->OnMaterialParametersChanged.Remove(MaterialParametersChangedHandle);
+		}
+
+		if (ParameterValuesEditedHandle.IsValid())
+		{
+			ParentCollection->OnParameterValuesEdited.Remove(ParameterValuesEditedHandle);
+		}
+	}
+#endif
+}
+
 void UNiagaraParameterCollectionInstance::Tick(UWorld* World)
 {
 	{
 		FRWScopeLock WriteLock(DirtyParameterLock, SLT_Write);
 
+#if WITH_EDITOR
+		if (ParametersNeedReset)
+		{
+			if (const UMaterialParameterCollection* SourceCollection = Collection ? Collection->GetSourceCollection() : nullptr)
+			{
+				if (UMaterialParameterCollectionInstance* SourceInstance = World->GetParameterCollectionInstance(SourceCollection))
+				{
+					// initialize the source parameters from the material collection instance
+					TArray<TPair<FName, float>> ScalarParameters;
+					TArray<TPair<FName, FLinearColor>> VectorParameters;
+
+					BuildCollectionValues(*SourceCollection, *SourceInstance, ScalarParameters, VectorParameters);
+					RefreshSourceParameters(World, ScalarParameters, VectorParameters);
+				}
+			}
+
+			ParametersNeedReset = false;
+		}
+		else
+#endif
 		if (DirtyScalarParameters.Num() || DirtyVectorParameters.Num())
 		{
 			RefreshSourceParameters(World, DirtyScalarParameters, DirtyVectorParameters);
@@ -208,7 +328,9 @@ void UNiagaraParameterCollectionInstance::SyncWithCollection()
 		return;
 	}
 
-	for (FNiagaraVariable& Param : Collection->GetParameters())
+	const TArray<FNiagaraVariable>& CollectionParameters = Collection->GetParameters();
+
+	for (const FNiagaraVariable& Param : CollectionParameters)
 	{
 		int32 Offset = OldStore.IndexOf(Param);
 		if (Offset != INDEX_NONE && OverridesParameter(Param))
@@ -234,26 +356,86 @@ void UNiagaraParameterCollectionInstance::SyncWithCollection()
 			//If the parameter did not exist in the old store or we don't override this parameter, sync it up to the parent collection.
 			FNiagaraParameterStore& DefaultStore = Collection->GetDefaultInstance()->GetParameterStore();
 			Offset = DefaultStore.IndexOf(Param);
-			check(Offset != INDEX_NONE);
 
-			int32 ParameterStorageOffset = INDEX_NONE;
-			ParameterStorage.AddParameter(Param, false, true, &ParameterStorageOffset);
-			if (Param.IsDataInterface())
+			// if the parameter was not in the parent collection than we can delete the orphaned parameter
+			if (Offset != INDEX_NONE)
 			{
-				ParameterStorage.SetDataInterface(CastChecked<UNiagaraDataInterface>(StaticDuplicateObject(DefaultStore.GetDataInterface(Offset), this)), Param);
-			}
-			else if (Param.IsUObject())
-			{
-				ParameterStorage.SetUObject(DefaultStore.GetUObject(Offset), Param);
-			}
-			else
-			{
-				ParameterStorage.SetParameterData(DefaultStore.GetParameterData(Offset, Param.GetType()), ParameterStorageOffset, Param.GetSizeInBytes());
+				int32 ParameterStorageOffset = INDEX_NONE;
+				ParameterStorage.AddParameter(Param, false, true, &ParameterStorageOffset);
+				if (Param.IsDataInterface())
+				{
+					ParameterStorage.SetDataInterface(CastChecked<UNiagaraDataInterface>(StaticDuplicateObject(DefaultStore.GetDataInterface(Offset), this)), Param);
+				}
+				else if (Param.IsUObject())
+				{
+					ParameterStorage.SetUObject(DefaultStore.GetUObject(Offset), Param);
+				}
+				else
+				{
+					ParameterStorage.SetParameterData(DefaultStore.GetParameterData(Offset, Param.GetType()), ParameterStorageOffset, Param.GetSizeInBytes());
+				}
 			}
 		}
 	}
 
+	// clean up OverridenParameters as well
+	OverridenParameters.SetNum(Algo::RemoveIf(OverridenParameters, [&CollectionParameters](const FNiagaraVariable& OverrideParameter) -> bool
+	{
+		return !CollectionParameters.Contains(OverrideParameter);
+	}));
+
 	ParameterStorage.Rebind();
+}
+
+void UNiagaraParameterCollectionInstance::SyncWithCollectionParameters(TConstArrayView<FName> ParametersToRefresh)
+{
+	if (ParametersToRefresh.IsEmpty())
+	{
+		return;
+	}
+
+	for (FNiagaraVariable& Param : Collection->GetParameters())
+	{
+		if (!ParametersToRefresh.Contains(Param.GetName()))
+		{
+			continue;
+		}
+
+		// only worry about parameters we're not overriding
+		if (OverridesParameter(Param))
+		{
+			continue;
+		}
+
+		const FNiagaraParameterStore& DefaultStore = Collection->GetDefaultInstance()->GetParameterStore();
+		const int32 CollectionIndex = DefaultStore.IndexOf(Param);
+		const int32 LocalIndex = ParameterStorage.IndexOf(Param);
+
+		// if the parameter was not in the parent collection than we can delete the orphaned parameter
+		if (CollectionIndex != INDEX_NONE && LocalIndex != INDEX_NONE)
+		{
+			if (Param.IsDataInterface())
+			{
+				ParameterStorage.SetDataInterface(CastChecked<UNiagaraDataInterface>(StaticDuplicateObject(DefaultStore.GetDataInterface(CollectionIndex), this)), Param);
+			}
+			else if (Param.IsUObject())
+			{
+				ParameterStorage.SetUObject(DefaultStore.GetUObject(CollectionIndex), Param);
+			}
+			else
+			{
+				const int32* LocalOffset = ParameterStorage.FindParameterOffset(Param);
+				if (LocalOffset)
+				{
+					ParameterStorage.SetParameterData(DefaultStore.GetParameterData(CollectionIndex, Param.GetType()), *LocalOffset, Param.GetSizeInBytes());
+				}
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	OnParameterValuesChanged.Broadcast(ParametersToRefresh);
+#endif
 }
 
 bool UNiagaraParameterCollectionInstance::OverridesParameter(const FNiagaraVariable& Parameter)const
@@ -274,6 +456,16 @@ void UNiagaraParameterCollectionInstance::SetOverridesParameter(const FNiagaraVa
 }
 
 #if WITH_EDITORONLY_DATA
+void UNiagaraParameterCollectionInstance::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollectionInstance, Collection))
+	{
+		SetParent(nullptr);
+	}
+}
+
 void UNiagaraParameterCollectionInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -437,7 +629,7 @@ void UNiagaraParameterCollectionInstance::SetQuatParameter(const FString& InVari
 UNiagaraParameterCollection::UNiagaraParameterCollection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	Namespace = *GetName();
+	Namespace = GetFName();
 	BuildFullNamespace();
 
 	DefaultInstance = ObjectInitializer.CreateDefaultSubobject<UNiagaraParameterCollectionInstance>(this, TEXT("Default Instance"));
@@ -445,17 +637,48 @@ UNiagaraParameterCollection::UNiagaraParameterCollection(const FObjectInitialize
 }
 
 #if WITH_EDITORONLY_DATA
+void UNiagaraParameterCollection::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+#if WITH_EDITOR
+	if (PropertyAboutToChange
+		&& PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollection, SourceMaterialCollection)
+		&& SourceMaterialCollection
+		&& OnMaterialCollectionChanged.IsValid())
+	{
+		SourceMaterialCollection->OnCollectionChanged().Remove(OnMaterialCollectionChanged);
+		OnMaterialCollectionChanged.Reset();
+	}
+#endif // WITH_EDITOR
+}
+
 void UNiagaraParameterCollection::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	MakeNamespaceNameUnique();
 
-	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollection, SourceMaterialCollection))
+	if (PropertyChangedEvent.Property)
 	{
-		AddDefaultSourceParameters();
-		OnChangedDelegate.Broadcast();
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollection, SourceMaterialCollection))
+		{
+#if WITH_EDITOR
+			if (SourceMaterialCollection)
+			{
+				OnMaterialCollectionChanged = SourceMaterialCollection->OnCollectionChanged().AddUObject(this, &UNiagaraParameterCollection::RefreshSourceMaterialCollection);
+			}
+#endif
+			RefreshSourceMaterialCollection();
+			OnCollectionChangedDelegate.Broadcast();
+		}
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraParameterCollection, Namespace))
+		{
+			NamespaceChanged();
+			OnCollectionChangedDelegate.Broadcast();
+		}
 	}
+
 }
 
 void UNiagaraParameterCollection::PostDuplicate(EDuplicateMode::Type DuplicateMode)
@@ -631,29 +854,83 @@ void UNiagaraParameterCollection::MakeNamespaceNameUnique()
 
 	if (ExistingNames.Contains(Namespace))
 	{
-		FString CandidateNameString = Namespace.ToString();
-		FString BaseNameString = CandidateNameString;
-		if (CandidateNameString.Len() >= 3 && CandidateNameString.Right(3).IsNumeric())
+		// first try to use the name of the newly created asset as the namespace
+		FName ObjectName = GetFName();
+		if (!ExistingNames.Contains(ObjectName))
 		{
-			BaseNameString = CandidateNameString.Left(CandidateNameString.Len() - 3);
+			Namespace = ObjectName;
 		}
-
-		FName UniqueName = FName(*BaseNameString);
-		int32 NameIndex = 1;
-		while (ExistingNames.Contains(UniqueName))
+		else
 		{
-			UniqueName = FName(*FString::Printf(TEXT("%s%03i"), *BaseNameString, NameIndex));
-			NameIndex++;
-		}
+			FString CandidateNameString = ObjectName.ToString();
+			FString BaseNameString = CandidateNameString;
+			if (CandidateNameString.Len() >= 3 && CandidateNameString.Right(3).IsNumeric())
+			{
+				BaseNameString = CandidateNameString.Left(CandidateNameString.Len() - 3);
+			}
 
-		UE_LOG(LogNiagara, Warning, TEXT("Parameter collection namespace conflict found. \"%s\" is already in use!"), *Namespace.ToString());
-		Namespace = UniqueName;
+			FName UniqueName = FName(*BaseNameString);
+			int32 NameIndex = 1;
+			while (ExistingNames.Contains(UniqueName))
+			{
+				UniqueName = FName(*FString::Printf(TEXT("%s%03i"), *BaseNameString, NameIndex));
+				NameIndex++;
+			}
+
+			UE_LOG(LogNiagara, Warning, TEXT("Parameter collection namespace conflict found. \"%s\" is already in use!"), *Namespace.ToString());
+			Namespace = UniqueName;
+		}
 		BuildFullNamespace();
+		NamespaceChanged();
 	}
 }
 
-void UNiagaraParameterCollection::AddDefaultSourceParameters()
+void UNiagaraParameterCollection::RefreshSourceMaterialCollection()
 {
+#if WITH_EDITOR
+	TSet<FName> PreviouslyOwnedParameters = MoveTemp(ParametersOwnedBySourceCollection);
+	ParametersOwnedBySourceCollection.Reset();
+
+	bool bParametersAddedOrRemoved = false;
+	TArray<FName> UpdatedParameters;
+	auto AddOrUpdateParameter = [this, &bParametersAddedOrRemoved, &UpdatedParameters](const FNiagaraVariable& Parameter)
+#else
+	auto AddOrUpdateParameter = [this](const FNiagaraVariable& Parameter)
+#endif
+	{
+		// go through the existing elements to see if we already have an entry for the supplied parameter
+		int32 Idx = IndexOfParameter(Parameter);
+		if (Idx == INDEX_NONE)
+		{
+			Modify();
+
+			Idx = Parameters.Add(Parameter);
+			DefaultInstance->AddParameter(Parameter);
+
+#if WITH_EDITOR
+			bParametersAddedOrRemoved = true;
+#endif
+			return;
+		}
+		else if (Parameter.IsDataAllocated())
+		{
+			if (!Parameters[Idx].HoldsSameData(Parameter))
+			{
+				if (const uint8* ParameterData = Parameter.GetData())
+				{
+					Modify();
+
+					Parameters[Idx].SetData(ParameterData);
+					DefaultInstance->GetParameterStore().SetParameterData(ParameterData, Parameter);
+
+#if WITH_EDITOR
+					UpdatedParameters.Add(Parameter.GetName());
+#endif
+				}
+			}
+		}
+	};
+
 	if (SourceMaterialCollection)
 	{
 		TArray<FName> ScalarParameterNames;
@@ -670,15 +947,97 @@ void UNiagaraParameterCollection::AddDefaultSourceParameters()
 			FNiagaraVariable ScalarParameter(ScalarDef, ConditionalAddFullNamespace(ScalarParameterName));
 			ScalarParameter.SetValue(SourceMaterialCollection->GetScalarParameterByName(ScalarParameterName)->DefaultValue);
 
-			AddParameter(ScalarParameter);
+			AddOrUpdateParameter(ScalarParameter);
 		}
 
 		for (const FName& VectorParameterName : VectorParameterNames)
 		{
 			FNiagaraVariable VectorParameter(ColorDef, ConditionalAddFullNamespace(VectorParameterName));
 			VectorParameter.SetValue(SourceMaterialCollection->GetVectorParameterByName(VectorParameterName)->DefaultValue);
-			AddParameter(VectorParameter);
+
+			AddOrUpdateParameter(VectorParameter);
 		}
+
+#if WITH_EDITOR
+		ParametersOwnedBySourceCollection.Append(ScalarParameterNames);
+		ParametersOwnedBySourceCollection.Append(VectorParameterNames);
+#endif
+	}
+
+#if WITH_EDITOR
+	for (FName PreviousParameter : PreviouslyOwnedParameters)
+	{
+		if (!ParametersOwnedBySourceCollection.Contains(PreviousParameter))
+		{
+			const FName FullParameterName = ConditionalAddFullNamespace(PreviousParameter);
+
+			auto FindVariableByName = [FullParameterName](const FNiagaraVariable& Var) -> bool
+			{
+				return Var.GetName() == FullParameterName;
+			};
+
+			if (const FNiagaraVariable* FoundParameter = Parameters.FindByPredicate(FindVariableByName))
+			{
+				FNiagaraVariable ParameterToRemove = *FoundParameter;
+				RemoveParameter(ParameterToRemove);
+				bParametersAddedOrRemoved = true;
+			}
+		}
+	}
+
+	if (bParametersAddedOrRemoved)
+	{
+		OnCollectionChangedDelegate.Broadcast();
+	}
+
+	if (!UpdatedParameters.IsEmpty())
+	{
+		OnMaterialParametersChanged.Broadcast(MakeConstArrayView(UpdatedParameters));
+	}
+#endif
+}
+
+void UNiagaraParameterCollection::NamespaceChanged()
+{
+	TArray<FNiagaraVariable> ParametersToRemove;
+	TSet<FName> ExistingVariableNames;
+
+	for (FNiagaraVariable Parameter : Parameters)
+	{
+		FNameBuilder ParameterName(Parameter.GetName());
+		FStringView ParameterNameView = ParameterName.ToView();
+
+		// look for the form NPC.<OldNamespace>.<Name> and replace it with NPC.<Namespace>.<Name>
+		if (ParameterNameView.StartsWith(TEXT("NPC.")))
+		{
+			int32 LastSeparatorIndex = INDEX_NONE;
+			if (ParameterNameView.FindLastChar('.', LastSeparatorIndex))
+			{
+				FStringView VariableNameView = ParameterNameView.Mid(LastSeparatorIndex + 1);
+				if (!VariableNameView.IsEmpty())
+				{
+					FName VariableName(VariableNameView);
+
+					bool DuplicateFound = false;
+					ExistingVariableNames.Add(VariableName, &DuplicateFound);
+					if (DuplicateFound)
+					{
+						// mark the parameter as requiring removal
+						ParametersToRemove.Add(Parameter);
+					}
+
+					FNameBuilder NewParameterName;
+					FullNamespace.AppendString(NewParameterName);
+					VariableName.AppendString(NewParameterName);
+					RenameParameter(Parameter, FName(NewParameterName));
+				}
+			}
+		}
+	}
+
+	for (const FNiagaraVariable& Parameter : ParametersToRemove)
+	{
+		RemoveParameter(Parameter);
 	}
 }
 
@@ -700,11 +1059,15 @@ void UNiagaraParameterCollection::PostLoad()
 
 	if (SourceMaterialCollection)
 	{
+#if WITH_EDITOR
+		OnMaterialCollectionChanged = SourceMaterialCollection->OnCollectionChanged().AddUObject(this, &UNiagaraParameterCollection::RefreshSourceMaterialCollection);
+#endif
+
 		SourceMaterialCollection->ConditionalPostLoad();
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 		// catch up with any changes that may have been made to the MPC
-		AddDefaultSourceParameters();
+		RefreshSourceMaterialCollection();
 #endif
 	}
 }

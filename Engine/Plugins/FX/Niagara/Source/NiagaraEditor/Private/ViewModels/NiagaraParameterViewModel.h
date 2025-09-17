@@ -42,10 +42,10 @@ public:
 	/** Gets whether or not this parameter can be renamed. */
 	virtual bool CanRenameParameter() const = 0;
 
-	/** Gets the text representation of the name of the paramter. */
+	/** Gets the text representation of the name of the parameter. */
 	virtual FText GetNameText() const = 0;
 
-	/** Handles a hame text change being comitter from the UI. */
+	/** Handles a name text change being committer from the UI. */
 	virtual void NameTextCommitted(const FText& Name, ETextCommit::Type CommitInfo) = 0;
 
 	/** Handles verification of an in-progress variable name change in the UI.*/
@@ -57,10 +57,10 @@ public:
 	/** Gets whether or not the type of this parameter can be changed. */
 	virtual bool CanChangeParameterType() const = 0;
 
-	/** Gets the type of the paramter. */
+	/** Gets the type of the parameter. */
 	virtual FNiagaraTypeDefinition GetType() const = 0;
 
-	/** Handles the paramter type being changed from the UI. */
+	/** Handles the parameter type being changed from the UI. */
 	virtual void SelectedTypeChanged(TSharedPtr<FNiagaraTypeDefinition> Item, ESelectInfo::Type SelectionType) = 0;
 
 	/** Gets the type of default value this view model provides. */
@@ -101,7 +101,7 @@ public:
 	/** Gets whether or not this parameter is editable in this context.*/
 	virtual bool IsEditingEnabled() const = 0;
 
-	/** Sets whether or not this parameter is editible in this context.*/
+	/** Sets whether or not this parameter is editable in this context.*/
 	virtual void SetEditingEnabled(bool bEnabled) = 0;
 
 	/** Gets the tooltip when hovering over this parameter.*/

@@ -18,7 +18,7 @@ int32 GDeferUpdateRenderStates = 1;
 FAutoConsoleVariableRef CVarDeferUpdateRenderStates(
 	TEXT("r.DeferUpdateRenderStates"),
 	GDeferUpdateRenderStates,
-	TEXT("Whether to defer updating the render states of material parameter collections when a paramter is changed until a rendering command needs them up to date.  Deferring updates is more efficient because multiple SetVectorParameterValue and SetScalarParameterValue calls in a frame will only result in one update."),
+	TEXT("Whether to defer updating the render states of material parameter collections when a parameter is changed until a rendering command needs them up to date.  Deferring updates is more efficient because multiple SetVectorParameterValue and SetScalarParameterValue calls in a frame will only result in one update."),
 	ECVF_RenderThreadSafe
 );
 
@@ -364,6 +364,10 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 
 		UpdateDefaultResource(false);
 	}
+
+#if WITH_EDITOR
+	CollectionChangedDelegate.Broadcast();
+#endif
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }

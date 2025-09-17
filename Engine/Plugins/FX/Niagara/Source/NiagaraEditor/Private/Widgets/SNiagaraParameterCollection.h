@@ -111,7 +111,7 @@ private:
 	TOptional<EItemDropZone> OnItemCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedRef<INiagaraParameterViewModel> DropItem);
 	FReply OnItemAcceptDrop(FDragDropEvent const& DragDropEvent, EItemDropZone DropZone, TSharedRef<INiagaraParameterViewModel> DropItem);
 
-	EVisibility ShowParameterDeleteButton() const;
+	EVisibility ShowParameterDeleteButton(TSharedRef<INiagaraParameterViewModel> Item) const;
 
 private:
 	/** The view model for the parameter collection. */

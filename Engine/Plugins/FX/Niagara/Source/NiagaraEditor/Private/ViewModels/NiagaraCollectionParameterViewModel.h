@@ -13,7 +13,7 @@ public:
 
 public:
 
-	FNiagaraCollectionParameterViewModel(FNiagaraVariable& Variable, UNiagaraParameterCollectionInstance* CollectionInstance, ENiagaraParameterEditMode ParameterEditMode);
+	FNiagaraCollectionParameterViewModel(const FNiagaraVariable& Variable, UNiagaraParameterCollectionInstance* CollectionInstance, ENiagaraParameterEditMode ParameterEditMode);
 
 	void Reset();
 
@@ -38,6 +38,8 @@ public:
 	virtual int32 GetSortOrder() const override;
 	virtual void SetSortOrder(int32 SortOrder) override;
 	virtual bool CanRenameParameter()const override;
+	virtual FText GetTooltip() const override;
+
 
 	virtual bool CanChangeParameterType()const override;
 	virtual bool IsEditingEnabled()const override;

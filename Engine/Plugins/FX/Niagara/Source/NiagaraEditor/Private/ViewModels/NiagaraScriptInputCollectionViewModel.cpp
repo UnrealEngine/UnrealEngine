@@ -563,7 +563,7 @@ void FNiagaraScriptInputCollectionViewModel::OnParameterValueChangedInternal(TSh
 		}
 	}
 
-	OnParameterValueChanged().Broadcast(ChangedParameter->GetName());
+	OnParameterValueChanged().Broadcast({ ChangedParameter->GetName() });
 }
 
 #undef LOCTEXT_NAMESPACE // "NiagaraScriptInputCollection"
