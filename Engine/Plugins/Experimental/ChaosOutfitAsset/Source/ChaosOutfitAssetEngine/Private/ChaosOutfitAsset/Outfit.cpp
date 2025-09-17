@@ -622,6 +622,9 @@ bool FChaosOutfitPiece::Serialize(FArchive& Ar)
 			UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(NewCollection);
 			ClothFacade.PostSerialize(Ar);
 
+			Chaos::Softs::FCollectionPropertyMutableFacade MutablePropertyFacade(NewCollection);
+			MutablePropertyFacade.PostSerialize(Ar);
+
 			Collections.Emplace(MoveTemp(NewCollection));
 		}
 	}
