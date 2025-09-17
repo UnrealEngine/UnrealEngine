@@ -997,6 +997,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void CreateDirectoriesForProducedItems(List<LinkedAction> OutdatedActions)
 		{
+			using ITimelineEvent __ = Timeline.ScopeEvent($"CreateDirectoriesForProducedItems");
+
 			HashSet<DirectoryReference> OutputDirectories = new HashSet<DirectoryReference>();
 			foreach (LinkedAction OutdatedAction in OutdatedActions)
 			{
