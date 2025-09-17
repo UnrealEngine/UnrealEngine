@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GlobalCookArtifact.h"
+#include "Cooker/GlobalCookArtifact.h"
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
