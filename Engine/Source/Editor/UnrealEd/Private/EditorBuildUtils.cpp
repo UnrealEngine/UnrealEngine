@@ -1035,7 +1035,8 @@ bool FEditorBuildUtils::RunWorldPartitionBuilder(
 	const FText& ProgressText,
 	const FText& CancelledText,
 	const FText& FailureText,
-	const FString& CommandLineArguments
+	const FString& CommandLineArguments,
+	TFunctionRef<void(FScopedSlowTask&)> UpdateSlowTask
 	)
 {
 	// Ask user to save dirty packages
@@ -1080,6 +1081,8 @@ bool FEditorBuildUtils::RunWorldPartitionBuilder(
 				FPlatformProcess::TerminateProc(ProcessHandle);
 				break;
 			}
+
+			UpdateSlowTask(SlowTask);
 
 			SlowTask.EnterProgressFrame(0);
 			FPlatformProcess::Sleep(0.1);

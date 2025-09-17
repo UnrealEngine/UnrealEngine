@@ -11,6 +11,8 @@
 #include "SceneTypes.h"
 #include "RHIDefinitions.h"
 
+struct FScopedSlowTask;
+
 /** Names of the built-in editor build types. */
 struct FBuildOptions
 {
@@ -276,6 +278,7 @@ public:
 	 * @param CancelledText Message shown to the user after cancelling the task 
 	 * @param FailureText Message shown to the user if the process returned an error code
 	 * @param CommandLineArguments Arguments passed to the other instance commandline
+	 * @param OnProcRunningTick Function that will be called periodically while the builder process is running (can be used to update progress).
 	 * 
 	 * @return True if process completed without returning any error code.  
 	 */
@@ -284,7 +287,8 @@ public:
 		const FText& ProgressText,
 		const FText& CancelledText,
 		const FText& FailureText,
-		const FString& CommandLineArguments
+		const FString& CommandLineArguments,
+		TFunctionRef<void(FScopedSlowTask&)> UpdateSlowTask = TFunction<void(FScopedSlowTask&)>()
 		);
 private:
 
