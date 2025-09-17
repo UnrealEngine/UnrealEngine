@@ -55,6 +55,8 @@ struct FConnectionStatusChanged
 class IConnectivity
 {
 public:
+	virtual ~IConnectivity() {}
+
 	/**
 		* Accessor for the connection status
 		*/

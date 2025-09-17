@@ -70,6 +70,8 @@ struct FTitleFileReadFile
 class ITitleFile
 {
 public:
+	virtual ~ITitleFile() {}
+
 	/**
 	 * Enumerate all available files
 	 */

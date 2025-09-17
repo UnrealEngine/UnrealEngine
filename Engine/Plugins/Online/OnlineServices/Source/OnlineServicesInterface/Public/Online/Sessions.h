@@ -162,6 +162,8 @@ struct FSessionInfo
 class ISession
 {
 public:
+	virtual ~ISession() {}
+
 	/** Retrieves the id handle for the user who created or currently owns the session */
 	virtual const FAccountId GetOwnerAccountId() const = 0;
 

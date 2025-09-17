@@ -14,6 +14,8 @@ class FOnlineError;
 class IOnlineErrorDetails
 {
 public:
+	virtual ~IOnlineErrorDetails() {}
+
 	virtual FString GetFriendlyErrorCode(const FOnlineError&) const = 0;
 	virtual FText GetText(const FOnlineError&) const = 0;
 	virtual FString GetLogString(const FOnlineError&) const = 0;

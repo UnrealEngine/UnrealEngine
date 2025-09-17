@@ -384,6 +384,8 @@ inline const TCHAR* LexToString(EAsyncOpState Value)
 class IOnlineAsyncOp
 {
 public:
+	virtual ~IOnlineAsyncOp() {}
+
 	virtual void Cancel() = 0;
 	virtual EAsyncOpState GetState() const = 0;
 	virtual void DetachHandle(class IAsyncHandle* Handle) = 0;
