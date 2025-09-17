@@ -10,6 +10,7 @@ fi
 NodeVersion=v16.17.0
 DownloadedNodeFolder=node-${NodeVersion}-${NodeOS}-x64
 NodeName=${DownloadedNodeFolder}.tar.gz
+NodeFolderBasePath=$(cd "$(dirname "$0")"; pwd -P)
 
 if [ ! -d "${DownloadedNodeFolder}" ]; then
   echo Downloading NodeJS ...
@@ -35,7 +36,7 @@ fi
 if [ -d "${DownloadedNodeFolder}" ]; then
   # Add downloaded nodejs version to be first in line
   echo Using downloaded NodeJS version
-  export PATH="${DownloadedNodeFolder}/bin:$PATH"
+  export PATH="${NodeFolderBasePath}/${DownloadedNodeFolder}/bin:$PATH"
 fi
 
 
