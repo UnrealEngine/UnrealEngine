@@ -119,6 +119,10 @@ bool FPCGGetExecutionContextElement::ExecuteInternal(FPCGContext* Context) const
 			Value = PCGHelpers::IsInWorldPartitionBuilderCommandletContext();
 #endif
 		}
+		else if (Mode == EPCGGetExecutionContextMode::IsGameWorld)
+		{
+			Value = SupportingWorld && SupportingWorld->IsGameWorld();
+		}
 
 		FPCGMetadataAttribute<bool>* Attribute = ParamData->Metadata->CreateAttribute<bool>(PCGGetExecutionContextConstants::AttributeName, Value, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
 	}
