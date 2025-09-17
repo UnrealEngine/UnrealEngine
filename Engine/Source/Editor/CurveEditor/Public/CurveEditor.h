@@ -57,6 +57,7 @@ struct FCurveDrawParams;
 struct FCurveEditorInitParams;
 struct FCurveEditorSnapMetrics;
 struct FGeometry;
+namespace UE::CurveEditor { class FSelectionCleanser; }
 
 DECLARE_DELEGATE_OneParam(FOnSetBoolean, bool)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveToolChanged, FCurveEditorToolID)
@@ -761,8 +762,13 @@ protected:
 
 	/** Orchestrates transaction that affect this curve editor. */
 	TUniquePtr<UE::CurveEditor::FTransactionManager> TransactionManager;
+	
+	/** Makes sure that selection does not reference stale FKeyHandles or FCurveModelIds, i.e. after undo or an operation has removed keys. */
+	TPimplPtr<UE::CurveEditor::FSelectionCleanser> SelectionCleanser;
 
 private:
+
+	
 	/** Cached physical size of the panel representing this editor */
 	FVector2D CachedPhysicalSize;
 

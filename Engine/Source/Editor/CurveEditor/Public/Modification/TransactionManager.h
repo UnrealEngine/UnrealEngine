@@ -15,14 +15,24 @@ class UCurveEditorTransactionObject;
 
 namespace UE::CurveEditor
 {
+struct FGenericCurveChangeData;
+	
 /** Interacts with the transaction system to enable command-based actions for curve editor. */
 class FTransactionManager : public FNoncopyable, public FGCObject
 {
 public:
 
 	UE_API explicit FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor);
-	
 
+	/** Appends a changes made to curves. It is associated with the current transaction.  */
+	void AppendCurveChange(UObject* InObject, FGenericCurveChangeData InChange, const FText& InDescription = FText::GetEmpty()) const;
+
+	/**
+	 * Appends a changes made to curves. It is associated with the current transaction. 
+	 * Use this version when there is no UObject the change can be associated with - otherwise use the UObject overload.
+	 */
+	void AppendCurveChange(FGenericCurveChangeData InChange, const FText& InDescription = FText::GetEmpty()) const;
+	
 	/**
 	 * Appends a change to the current transaction and associates it with an UObject.
 	 * 
@@ -51,6 +61,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnCommandAppended);
 	/** Invoked after a command has been appended to the undo stack. */
 	FOnCommandAppended& OnCommandAppended() { return OnCommandAppendedDelegate; }
+	
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCurvesChanged, const FGenericCurveChangeData&)
+	/** Invoked when transaction changes to curves are made. */
+	FOnCurvesChanged& OnCurvesChanged() { return OnCurvesChangedDelegate; }
 
 	//~ Begin FGCObject Interface
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -64,6 +78,9 @@ private:
 
 	/** Invoked after a command has been appended to the undo stack. */
 	FOnCommandAppended OnCommandAppendedDelegate;
+
+	/** Invoked when transaction changes to curves are made. */
+	FOnCurvesChanged OnCurvesChangedDelegate;
 };
 }
 
