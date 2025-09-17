@@ -498,10 +498,18 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 			int32 CLIndex = CandidateKeyName.Find(TEXT("-CL-"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
 			if (CLIndex != INDEX_NONE)
 			{
-				CLIndex = CandidateKeyName.Find(TEXT("-"), ESearchCase::IgnoreCase, ESearchDir::FromStart, CLIndex + 4);
-				if (CLIndex != INDEX_NONE)
+				int32 DashIndex = CandidateKeyName.Find(TEXT("-"), ESearchCase::IgnoreCase, ESearchDir::FromStart, CLIndex + 4);
+				if (DashIndex != INDEX_NONE)
 				{
-					CandidateKeyName.LeftInline(CLIndex);
+					CandidateKeyName.LeftInline(DashIndex);
+				}
+				else
+				{
+					int32 DotIndex = CandidateKeyName.Find(TEXT("."), ESearchCase::IgnoreCase, ESearchDir::FromStart, CLIndex + 4);
+					if (DotIndex != INDEX_NONE)
+					{
+						CandidateKeyName.LeftInline(DotIndex);
+					}
 				}
 			}
 			return CandidateKeyName;
@@ -546,6 +554,11 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				if (ArtifactName.FindLastChar(TCHAR('.'), TruncationIndex))
 				{
 					ArtifactName.RightChopInline(TruncationIndex + 1);
+				}
+
+				if (ArtifactName.Len() < 5)
+				{
+					ArtifactName.Empty();
 				}
 			}
 
