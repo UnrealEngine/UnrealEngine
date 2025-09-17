@@ -33,7 +33,7 @@ namespace GameFeatureVersePathMapper
 
 		const ITargetPlatform* TargetPlatform = nullptr;
 
-		bool bWithCloudCookedPlugins = true;
+		bool bWithDynamicCookPlugins = true;
 
 		static TOptional<FArgs> Parse(const TCHAR* CmdLineParams)
 		{
@@ -85,10 +85,10 @@ namespace GameFeatureVersePathMapper
 				return {};
 			}
 
-			bool bSkipCloudCooked = false;
-			if (FParse::Bool(CmdLineParams, TEXT("-SkipCloudCookPlugins="), bSkipCloudCooked))
+			bool bSkipDynamicCooked = false;
+			if (FParse::Bool(CmdLineParams, TEXT("-SkipDynamicCookPlugins="), bSkipDynamicCooked))
 			{
-				Args.bWithCloudCookedPlugins = !bSkipCloudCooked;
+				Args.bWithDynamicCookPlugins = !bSkipDynamicCooked;
 			}
 
 			return Args;
@@ -573,7 +573,7 @@ namespace GameFeatureVersePathMapper
 				continue;
 			}
 
-			auto PluginIsCloudCooked = [](const TSharedRef<IPlugin>& Plugin) -> bool
+			auto PluginIsDynamicCooked = [](const TSharedRef<IPlugin>& Plugin) -> bool
 				{
 					bool bDynamicModule = false;
 					FGameFeaturePluginDetails PluginDetails;
@@ -591,7 +591,7 @@ namespace GameFeatureVersePathMapper
 					return bDynamicModule;
 				};
 			
-			if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithCloudCookPlugins) && PluginIsCloudCooked(Plugin.ToSharedRef()))
+			if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithDynamicCookPlugins) && PluginIsDynamicCooked(Plugin.ToSharedRef()))
 			{
 				continue;
 			}
@@ -663,9 +663,17 @@ namespace GameFeatureVersePathMapper
 					continue;
 				}
 
-				if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithCloudCookPlugins) && PluginIsCloudCooked(DepPlugin.ToSharedRef()))
+				if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithDynamicCookPlugins) && PluginIsDynamicCooked(DepPlugin.ToSharedRef()))
 				{
-					continue;
+					if (!PluginIsDynamicCooked(Plugin.ToSharedRef()))
+					{
+						UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Static plugin '{PluginName}' depends on dynamic plugin '{DependentPluginName}'. Remove the dependency or mark {PluginName} as CookBehavior.ContentWorker",
+							("PluginName", Plugin->GetName()), ("DependentPluginName", Dependency.Name));
+					}
+					else
+					{
+						continue;
+					}
 				}
 
 				GfpInfo.Dependencies.Emplace(FStringView(Dependency.Name));
@@ -703,9 +711,9 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 	}
 
 	GameFeatureVersePathMapper::EBuildLookupOptions BuildOptions = GameFeatureVersePathMapper::EBuildLookupOptions::None;
-	if (Args.bWithCloudCookedPlugins)
+	if (Args.bWithDynamicCookPlugins)
 	{
-		BuildOptions |= GameFeatureVersePathMapper::EBuildLookupOptions::WithCloudCookPlugins;
+		BuildOptions |= GameFeatureVersePathMapper::EBuildLookupOptions::WithDynamicCookPlugins;
 	}
 	TOptional<GameFeatureVersePathMapper::FGameFeatureVersePathLookup> MaybeLookup = GameFeatureVersePathMapper::BuildLookup(Args.TargetPlatform, &DevAR, BuildOptions);
 	if (!MaybeLookup)

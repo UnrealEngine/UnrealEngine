@@ -106,7 +106,7 @@ namespace GameFeatureVersePathMapper
 	{
 		None = 0,
 		OnlyBaseBuildPlugins = 1 << 0, // Only include GFPs that are intrinsic to the current target
-		WithCloudCookPlugins = 1 << 1, // Include GFPs with CookBehavior.Type=ContentWorker
+		WithDynamicCookPlugins = 1 << 1, // Include GFPs with CookBehavior.Type=ContentWorker
 	};
 	ENUM_CLASS_FLAGS(EBuildLookupOptions)
 
