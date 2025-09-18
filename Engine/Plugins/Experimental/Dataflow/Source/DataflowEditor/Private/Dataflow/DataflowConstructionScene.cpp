@@ -626,7 +626,7 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 			}
 		}
 
-		// step 3 : convert render collection results in dynamic meshes or get the components from the new rendering system  
+		// step 4 : convert render collection results in dynamic meshes or get the components from the new rendering system  
 		ProgressNotification.AddProgress(1.f);
 
 		if (!bHasRenderCollectionPrimitives)
