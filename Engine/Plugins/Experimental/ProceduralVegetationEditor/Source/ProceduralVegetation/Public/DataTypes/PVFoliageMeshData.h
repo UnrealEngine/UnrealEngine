@@ -12,6 +12,11 @@ struct FPVDataTypeInfoFoliageMesh : public FPCGDataTypeInfo
 	GENERATED_BODY()
 
 	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+
+#if WITH_EDITOR
+	// If the type should be hidden to the user.
+	virtual bool Hidden() const override { return true; };
+#endif // WITH_EDITOR
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))

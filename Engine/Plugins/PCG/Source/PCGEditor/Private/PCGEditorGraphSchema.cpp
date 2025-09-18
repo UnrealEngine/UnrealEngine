@@ -362,10 +362,33 @@ void UPCGEditorGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphP
 
 void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
+	// TO BE REMOVED IN 5.8
+	// @todo_pcg: alogut
+	// We'll design a extensible way to specify which settings is compatible to which editor in 5.8.
+	// In the meantime, hide all Procedural Vegetation node in other editors than the PVEditor.
+	const UPackage* PVPackage = FindPackage(nullptr, TEXT("/Script/ProceduralVegetation"));
+	const UPackage* PVEPackage = FindPackage(nullptr, TEXT("/Script/ProceduralVegetationEditor"));
+	const bool bIsPVEditor = GetClass() && GetClass()->GetOuterUPackage() == PVEPackage;
+
+	// Returns true if it is a PV node in a non-PV editor.
+	auto ExtraPVEFilter = [PVPackage, bIsPVEditor](TSubclassOf<UPCGSettings> InSettingsClass)
+	{
+		return !bIsPVEditor && PVPackage && InSettingsClass && InSettingsClass->GetOuterUPackage() == PVPackage;
+	};
+	
 	TArray<UClass*> SettingsClasses;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
 		TSubclassOf<UPCGSettings> Class(*It);
+
+		// TO BE REMOVED IN 5.8
+		// @todo_pcg: alogut
+		// We'll design a extensible way to specify which settings is compatible to which editor in 5.8.
+		// In the meantime, hide all Procedural Vegetation node in other editors than the PVEditor.
+		if (ExtraPVEFilter(Class))
+		{
+			continue;
+		}
 
 		if (*Class &&
 			!Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_Hidden) &&
