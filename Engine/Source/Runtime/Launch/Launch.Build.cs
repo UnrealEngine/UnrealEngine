@@ -189,12 +189,6 @@ public class Launch : ModuleRules
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
 				"ProfileVisualizer",
 			});
-
-			if (Target.GlobalDefinitions.Contains("UE_DEPRECATED_PROFILER_ENABLED=1"))
-			{
-				PublicIncludePathModuleNames.Add("ProfilerService");
-				DynamicallyLoadedModuleNames.Add("ProfilerService");
-			}
 		}
 
 		// The engine can use AutomationController in any connfiguration besides shipping.  This module is loaded
@@ -206,12 +200,6 @@ public class Launch : ModuleRules
 
 		if (Target.bBuildEditor == true)
 		{
-			if (Target.GlobalDefinitions.Contains("UE_DEPRECATED_PROFILER_ENABLED=1"))
-			{
-				PublicIncludePathModuleNames.Add("ProfilerClient");
-				DynamicallyLoadedModuleNames.Add("ProfilerClient");
-			}
-
 			PrivateDependencyModuleNames.AddRange(new string[] {
 					"SourceControl",
 					"EditorFramework",

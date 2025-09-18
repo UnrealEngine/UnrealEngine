@@ -227,9 +227,6 @@
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	#include "ProfileVisualizerModule.h"
-#if defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
-	#include "IProfilerServiceModule.h"
-#endif // UE_DEPRECATED_PROFILER_ENABLED
 #endif
 
 #if WITH_AUTOMATION_WORKER
@@ -1836,19 +1833,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		return 1;
 	}
 #endif
-
-#if STATS && defined(UE_STATS_MEMORY_PROFILER_ENABLED) && UE_STATS_MEMORY_PROFILER_ENABLED
-	// Create the stats malloc profiler proxy.
-	if (FStatsMallocProfilerProxy::HasMemoryProfilerToken())
-	{
-		if (PLATFORM_USES_FIXED_GMalloc_CLASS)
-		{
-			UE_LOG(LogMemory, Fatal, TEXT("Cannot do malloc profiling with PLATFORM_USES_FIXED_GMalloc_CLASS."));
-		}
-		// Assumes no concurrency here.
-		UE::Private::GMalloc = FStatsMallocProfilerProxy::Get();
-	}
-#endif // STATS && UE_STATS_MEMORY_PROFILER_ENABLED
 
 #if WITH_APPLICATION_CORE
 	{
@@ -4281,13 +4265,6 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 	// Initialize profile visualizers.
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	FModuleManager::Get().LoadModule(TEXT("ProfileVisualizer"));
-#if defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
-	if (FPlatformProcess::SupportsMultithreading())
-	{
-		FModuleManager::Get().LoadModule(TEXT("ProfilerService"));
-		FModuleManager::Get().GetModuleChecked<IProfilerServiceModule>("ProfilerService").CreateProfilerServiceManager();
-	}
-#endif // UE_DEPRECATED_PROFILER_ENABLED
 #endif
 
 	// Init HighRes screenshot system, unless running on server
@@ -4866,11 +4843,6 @@ int32 FEngineLoop::Init()
 #endif
 
 #if WITH_EDITOR
-	if (GIsEditor)
-	{
-		FModuleManager::Get().LoadModule(TEXT("ProfilerClient"));
-	}
-
 	FModuleManager::Get().LoadModule(TEXT("SequenceRecorder"));
 	FModuleManager::Get().LoadModule(TEXT("SequenceRecorderSections"));
 #endif

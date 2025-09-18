@@ -35,14 +35,6 @@ public class SessionFrontend : ModuleRules
 			}
 		);
 
-		if (Target.GlobalDefinitions.Contains("UE_DEPRECATED_PROFILER_ENABLED=1"))
-		{
-			if (Target.Configuration != UnrealTargetConfiguration.Shipping)
-			{
-				PrivateDependencyModuleNames.Add("Profiler");
-			}
-		}
-
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"Messaging",
