@@ -101,6 +101,13 @@ namespace AutomatedPerfTest
 		public string GPUReshapeWorkspace;
 
 		/// <summary>
+		/// Whether to clear the shader cache for platforms which support it. Clearing the shader cache to test the worst case and improve
+		/// test consistency.
+		/// </summary>
+		[AutoParamWithNames(false,"AutomatedPerfTest.ClearShaderCache")]
+		public bool ClearShaderCache;
+
+		/// <summary>
 		/// Whether to lock dynamic resolution. This is applied automatically when GPUPerf test is run.
 		/// </summary>
 		[AutoParamWithNames(false,"AutomatedPerfTest.LockDynamicRes")]
