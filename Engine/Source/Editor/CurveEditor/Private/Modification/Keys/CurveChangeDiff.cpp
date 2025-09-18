@@ -47,7 +47,7 @@ static void HandleOp_AddedKeys(
 	ISingleCurveChangeVisitor& InCurveChangeVisitor
 )
 {
-	if (!EnumHasAnyFlags(Operations, ECurveChangeFlags::AddKeys) || !SavedState)
+	if (!EnumHasAnyFlags(Operations, ECurveChangeFlags::AddKeys))
 	{
 		return;
 	}
