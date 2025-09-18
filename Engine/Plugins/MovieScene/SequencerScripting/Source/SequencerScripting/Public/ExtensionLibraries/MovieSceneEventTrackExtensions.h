@@ -11,6 +11,8 @@ class UMovieSceneEventTrack;
 class UMovieSceneEventRepeaterSection;
 class UMovieSceneEventTriggerSection;
 
+#define UE_API SEQUENCERSCRIPTING_API
+
 /**
  * Function library containing methods that should be hoisted onto UMovieSceneEventTrack for scripting
  */
@@ -28,7 +30,7 @@ public:
 	 * @return The newly created event repeater section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
-	static UMovieSceneEventRepeaterSection* AddEventRepeaterSection(UMovieSceneEventTrack* InTrack);
+	static UE_API UMovieSceneEventRepeaterSection* AddEventRepeaterSection(UMovieSceneEventTrack* InTrack);
 	
 	/**
 	 * Create a new event trigger section for the given track
@@ -37,7 +39,7 @@ public:
 	 * @return The newly created event trigger section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
-	static UMovieSceneEventTriggerSection* AddEventTriggerSection(UMovieSceneEventTrack* InTrack);
+	static UE_API UMovieSceneEventTriggerSection* AddEventTriggerSection(UMovieSceneEventTrack* InTrack);
 	
 	/*
 	 * Return the class of the bound object property
@@ -48,3 +50,5 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Sequencer|Event", meta = (ScriptMethod))
 	static UClass* GetBoundObjectPropertyClass(const FMovieSceneEvent& EventKey) { return EventKey.GetBoundObjectPropertyClass(); }
 };
+
+#undef UE_API

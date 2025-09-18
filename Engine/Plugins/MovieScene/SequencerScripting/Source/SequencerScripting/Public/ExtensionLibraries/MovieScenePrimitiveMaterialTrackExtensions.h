@@ -8,6 +8,8 @@
 
 class UMovieScenePrimitiveMaterialTrack;
 
+#define UE_API SEQUENCERSCRIPTING_API
+
 /**
  * Function library containing methods that should be hoisted onto UMovieScenePrimitiveMaterialTrack for scripting
  */
@@ -42,7 +44,7 @@ public:
 	 * @param MaterialInfo The desired material info to animate.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
-	static void SetMaterialInfo(UMovieScenePrimitiveMaterialTrack* Track, const FComponentMaterialInfo& MaterialInfo);
+	static UE_API void SetMaterialInfo(UMovieScenePrimitiveMaterialTrack* Track, const FComponentMaterialInfo& MaterialInfo);
 
 	/**
 	 * Get material info of the component that is animated by the material track.
@@ -50,5 +52,7 @@ public:
 	 * @return The material info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DeprecatedFunction, DeprecationMessage = "Use SetMaterialInfo instead"))
-	static FComponentMaterialInfo GetMaterialInfo(UMovieScenePrimitiveMaterialTrack* Track);
+	static UE_API FComponentMaterialInfo GetMaterialInfo(UMovieScenePrimitiveMaterialTrack* Track);
 };
+
+#undef UE_API

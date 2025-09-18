@@ -12,6 +12,8 @@ struct FSequencerScriptingRange;
 struct FMovieSceneChannel;
 class UMovieSceneSection;
 
+#define UE_API SEQUENCERSCRIPTING_API
+
 /**
  * Function library containing methods that should be hoisted onto UMovieSceneSections for scripting
  */
@@ -28,7 +30,7 @@ public:
 	 * @return Whether this section has a valid start frame (else infinite)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static bool HasStartFrame(UMovieSceneSection* Section);
+	static UE_API bool HasStartFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get start frame. Will throw an exception if section has no start frame, use HasStartFrame to check first.
@@ -37,7 +39,7 @@ public:
 	 * @return Start frame of this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static int32 GetStartFrame(UMovieSceneSection* Section);
+	static UE_API int32 GetStartFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get start time in seconds. Will throw an exception if section has no start frame, use HasStartFrame to check first.
@@ -46,7 +48,7 @@ public:
 	 * @return Start time of this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static float GetStartFrameSeconds(UMovieSceneSection* Section);
+	static UE_API float GetStartFrameSeconds(UMovieSceneSection* Section);
 
 	/**
 	 * Has end frame
@@ -55,7 +57,7 @@ public:
 	 * @return Whether this section has a valid end frame (else infinite)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static bool HasEndFrame(UMovieSceneSection* Section);
+	static UE_API bool HasEndFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get end frame. Will throw an exception if section has no end frame, use HasEndFrame to check first.
@@ -64,7 +66,7 @@ public:
 	 * @return End frame of this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static int32 GetEndFrame(UMovieSceneSection* Section);
+	static UE_API int32 GetEndFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get end time in seconds. Will throw an exception if section has no end frame, use HasEndFrame to check first.
@@ -73,7 +75,7 @@ public:
 	 * @return End time of this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static float GetEndFrameSeconds(UMovieSceneSection* Section);
+	static UE_API float GetEndFrameSeconds(UMovieSceneSection* Section);
 
 	/**
 	 * Checks to see if this section has an AutoSize implementation, and if so, if that implementation has a start frame.
@@ -82,7 +84,7 @@ public:
 	 * @return Whether this section has a valid autosize range, and a valid start frame
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static bool GetAutoSizeHasStartFrame(UMovieSceneSection* Section);
+	static UE_API bool GetAutoSizeHasStartFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get start frame of the AutoSize. Will throw an exception if section has no start frame, use GetAutoSizeHasStartFrame to check first.
@@ -91,7 +93,7 @@ public:
 	 * @return The start frame of the AutoSize data.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static int32 GetAutoSizeStartFrame(UMovieSceneSection* Section);
+	static UE_API int32 GetAutoSizeStartFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get start time of the AutoSize in seconds. Will throw an exception if section has no start frame, use GetAutoSizeHasStartFrame to check first.
@@ -100,7 +102,7 @@ public:
 	 * @return The start frame of the AutoSize data in seconds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static float GetAutoSizeStartFrameSeconds(UMovieSceneSection* Section);
+	static UE_API float GetAutoSizeStartFrameSeconds(UMovieSceneSection* Section);
 
 	/**
 	 * Checks to see if this section has an AutoSize implementation, and if so, if that implementation has a end frame.
@@ -109,7 +111,7 @@ public:
 	 * @return Whether this section has a valid autosize range, and a valid end frame
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static bool GetAutoSizeHasEndFrame(UMovieSceneSection* Section);
+	static UE_API bool GetAutoSizeHasEndFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get end frame of the AutoSize. Will throw an exception if section has no end frame, use GetAutoSizeHasEndFrame to check first.
@@ -118,7 +120,7 @@ public:
 	 * @return The end frame of the AutoSize data.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static int32 GetAutoSizeEndFrame(UMovieSceneSection* Section);
+	static UE_API int32 GetAutoSizeEndFrame(UMovieSceneSection* Section);
 
 	/**
 	 * Get end time of the AutoSize seconds. Will throw an exception if section has no end frame, use GetAutoSizeHasEndFrame to check first.
@@ -127,7 +129,7 @@ public:
 	 * @return The end frame of the AutoSize data in seconds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static float GetAutoSizeEndFrameSeconds(UMovieSceneSection* Section);
+	static UE_API float GetAutoSizeEndFrameSeconds(UMovieSceneSection* Section);
 
 	/**
 	 * Set range
@@ -137,7 +139,7 @@ public:
 	 * @param EndFrame The desired end frame for this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetRange(UMovieSceneSection* Section, int32 StartFrame, int32 EndFrame);
+	static UE_API void SetRange(UMovieSceneSection* Section, int32 StartFrame, int32 EndFrame);
 
 	/**
 	 * Set range in seconds
@@ -147,7 +149,7 @@ public:
 	 * @param EndTime The desired end frame for this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetRangeSeconds(UMovieSceneSection* Section, float StartTime, float EndTime);
+	static UE_API void SetRangeSeconds(UMovieSceneSection* Section, float StartTime, float EndTime);
 
 	/**
 	 * Set start frame
@@ -156,7 +158,7 @@ public:
 	 * @param StartFrame The desired start frame for this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetStartFrame(UMovieSceneSection* Section, int32 StartFrame);
+	static UE_API void SetStartFrame(UMovieSceneSection* Section, int32 StartFrame);
 
 	/**
 	 * Set start time in seconds
@@ -165,7 +167,7 @@ public:
 	 * @param StartTime The desired start time for this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetStartFrameSeconds(UMovieSceneSection* Section, float StartTime);
+	static UE_API void SetStartFrameSeconds(UMovieSceneSection* Section, float StartTime);
 
 	/**
 	 * Set start frame bounded
@@ -174,7 +176,7 @@ public:
 	 * @param IsBounded The desired bounded state of the start frame
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetStartFrameBounded(UMovieSceneSection* Section, bool bIsBounded);
+	static UE_API void SetStartFrameBounded(UMovieSceneSection* Section, bool bIsBounded);
 
 	/**
 	 * Set end frame
@@ -183,7 +185,7 @@ public:
 	 * @param EndFrame The desired start frame for this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetEndFrame(UMovieSceneSection* Section, int32 EndFrame);
+	static UE_API void SetEndFrame(UMovieSceneSection* Section, int32 EndFrame);
 
 	/**
 	 * Set end time in seconds
@@ -192,7 +194,7 @@ public:
 	 * @param EndTime The desired end time for this section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetEndFrameSeconds(UMovieSceneSection* Section, float EndTime);
+	static UE_API void SetEndFrameSeconds(UMovieSceneSection* Section, float EndTime);
 
 	/**
      * Set end frame bounded
@@ -201,7 +203,7 @@ public:
 	 * @param IsBounded The desired bounded state of the end frame
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static void SetEndFrameBounded(UMovieSceneSection* Section, bool bIsBounded);
+	static UE_API void SetEndFrameBounded(UMovieSceneSection* Section, bool bIsBounded);
 
 	/**
 	* Find all channels that belong to the specified UMovieSceneSection. Some sections have many channels (such as
@@ -212,7 +214,7 @@ public:
 	* @return An array containing any key channels that match the type specified
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta=(ScriptMethod, DevelopmentOnly))
-	static TArray<UMovieSceneScriptingChannel*> GetAllChannels(UMovieSceneSection* Section);
+	static UE_API TArray<UMovieSceneScriptingChannel*> GetAllChannels(UMovieSceneSection* Section);
 
 	/**
 	* Find all channels that belong to the specified UMovieSceneSection that match the specific type. This will filter out any children who do not inherit
@@ -223,7 +225,7 @@ public:
 	* @return An array containing any key channels that match the type specified
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod, DeterminesOutputType="TrackType", DevelopmentOnly))
-	static TArray<UMovieSceneScriptingChannel*> GetChannelsByType(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType);
+	static UE_API TArray<UMovieSceneScriptingChannel*> GetChannelsByType(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType);
 
 
 
@@ -235,7 +237,7 @@ public:
 	* @return The channel if it exists 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod, DeterminesOutputType = "TrackType", DevelopmentOnly))
-	static UMovieSceneScriptingChannel* GetChannel(UMovieSceneSection* Section, const FName& ChannelName);
+	static UE_API UMovieSceneScriptingChannel* GetChannel(UMovieSceneSection* Section, const FName& ChannelName);
 
 
 	/**
@@ -247,13 +249,15 @@ public:
 	 * @return The frame at the parent sequence
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod))
-	static int32 GetParentSequenceFrame(UMovieSceneSubSection* Section, int32 InFrame, UMovieSceneSequence* ParentSequence);
+	static UE_API int32 GetParentSequenceFrame(UMovieSceneSubSection* Section, int32 InFrame, UMovieSceneSequence* ParentSequence);
 
 public:
 	/**
 	* Utility function to get channel from a section and a name
 	*/
-	static SEQUENCERSCRIPTING_API FMovieSceneChannel* GetMovieSceneChannel(UMovieSceneSection* InSection, const FName& InName);
+	static UE_API FMovieSceneChannel* GetMovieSceneChannel(UMovieSceneSection* InSection, const FName& InName);
 
 
 };
+
+#undef UE_API
