@@ -511,7 +511,7 @@ namespace HordeServer.Compute
 			}
 			catch (AgentRelayException are)
 			{
-				throw new ComputeServiceException("Unable to allocate compute resource: " + are.Message, are) { ShowToUser = true };
+				throw new ComputeServiceException(are.Message, are) { ShowToUser = true };
 			}
 		}
 		
