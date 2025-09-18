@@ -223,22 +223,59 @@ void DebugPrintRange(FHttpRequest* Requests, const UE::FIoHttpRange& TotalRange)
 class FHttpQueue
 {
 public:
+	FHttpQueue();
+	~FHttpQueue() = default;
+
 	void			Reprioritize(FHttpRequest* Request, int32 NewPriority);
 	bool			Cancel(FHttpRequest* Request);
 	void			Enqueue(FHttpRequest* Request);
+	/**
+	* Returns one or more requests. Multiple requests will returned as a linked list (FHttpRequest::Next)
+	* and will all be for the same chunk.
+	*/
 	FHttpRequest*	Dequeue();
 
+#if UE_ALLOW_HTTP_PAUSE
+	void			OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter);
+	bool			IsPaused(FHttpRequest* Request) const;
+#endif // UE_ALLOW_HTTP_PAUSE
+
 private:
+
+	void			EnqueueInternal(FHttpRequest* Request);
+
 	TArray<FHttpRequest*>			Heap;
 	TMap<FIoHash, FHttpRequestList>	ByChunkKey;
 	FMutex							Mutex;
+#if UE_ALLOW_HTTP_PAUSE
+	EHttpRequestTypeFilter			PauseFilter = EHttpRequestTypeFilter::None;
+	TArray<FHttpRequest*>			PausedRequests;
+#endif // UE_ALLOW_HTTP_PAUSE
 	bool							bReprioritize = false;
+
+	/** Slack to leave in containers when emptying them */
+	static constexpr int32			ContainerSlackSize = 16;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+
+FHttpQueue::FHttpQueue()
+{
+	Heap.Reserve(ContainerSlackSize);
+	ByChunkKey.Reserve(ContainerSlackSize);
+}
+
 void FHttpQueue::Reprioritize(FHttpRequest* Request, int32 NewPriority)
 {
 	TUniqueLock Lock(Mutex);
+
+#if UE_ALLOW_HTTP_PAUSE
+	if (IsPaused(Request))
+	{
+		Request->Options.SetPriority(NewPriority);
+		return;
+	}
+#endif //UE_ALLOW_HTTP_PAUSE
 
 	const bool bGenericHttpRequest = Request->ChunkHash.IsZero();
 	if (bGenericHttpRequest)
@@ -271,6 +308,21 @@ void FHttpQueue::Reprioritize(FHttpRequest* Request, int32 NewPriority)
 bool FHttpQueue::Cancel(FHttpRequest* Request)
 {
 	TUniqueLock Lock(Mutex);
+
+#if UE_ALLOW_HTTP_PAUSE
+	if (IsPaused(Request))
+	{
+		if(PausedRequests.Remove(Request) != 0)
+		{
+			// Cancel stats assume that the request was enqueued, so we have to add that back
+			FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Request->GetHttpRequestType());
+
+			FOnDemandIoBackendStats::Get()->OnHttpCancel(Request->GetHttpRequestType());
+			FOnDemandIoBackendStats::Get()->OnHttpUnpaused(Request->GetHttpRequestType());
+			return true;
+		}
+	}
+#endif //UE_ALLOW_HTTP_PAUSE
 
 	const bool bGenericHttpRequest = Request->ChunkHash.IsZero();
 	if (bGenericHttpRequest)
@@ -324,6 +376,23 @@ bool FHttpQueue::Cancel(FHttpRequest* Request)
 void FHttpQueue::Enqueue(FHttpRequest* Request)
 {
 	TUniqueLock Lock(Mutex);
+
+#if UE_ALLOW_HTTP_PAUSE
+	if (IsPaused(Request))
+	{
+		PausedRequests.Add(Request);
+		FOnDemandIoBackendStats::Get()->OnHttpPaused(Request->GetHttpRequestType());
+
+		return;
+	}
+#endif //UE_ALLOW_HTTP_PAUSE
+
+	EnqueueInternal(Request);
+}
+
+void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
+{
+	check(Request->Next == nullptr);
 
 	Request->Flags.Remove(EHttpRequestFlags::CacheInflight);
 
@@ -384,7 +453,7 @@ FHttpRequest* FHttpQueue::Dequeue()
 	Heap.HeapPop(Next, HttpRequestSortPredicate, EAllowShrinking::No);
 	if (Heap.IsEmpty())
 	{
-		Heap.Empty(16);
+		Heap.Empty(ContainerSlackSize);
 	}
 
 	if (Next == nullptr)
@@ -400,7 +469,7 @@ FHttpRequest* FHttpQueue::Dequeue()
 		Next = List->PeekHead();
 		if (ByChunkKey.IsEmpty())
 		{
-			ByChunkKey.Empty(16);
+			ByChunkKey.Empty(ContainerSlackSize);
 		}
 	}
 
@@ -417,6 +486,123 @@ FHttpRequest* FHttpQueue::Dequeue()
 
 	return Next;
 }
+
+#if UE_ALLOW_HTTP_PAUSE
+
+void FHttpQueue::OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter)
+{
+	UE::TUniqueLock _(Mutex);
+
+	if (bPause)
+	{
+		EnumAddFlags(PauseFilter, Filter);
+
+		// Remove any queued requests which now be paused
+		TArray<FHttpRequest*> NewHeap;
+		for (FHttpRequest* HeadRequest :Heap)
+		{
+			if (FHttpRequestList* List = ByChunkKey.Find(HeadRequest->ChunkHash))
+			{
+				bool bRemovedHeadRequest = false;
+
+				// Strip paused requests from the list
+				FHttpRequest* Iterator = List->PeekHead();
+				while (Iterator != nullptr)
+				{
+					FHttpRequest* ListRequest = Iterator;
+					Iterator = ListRequest->Next;
+
+					if (IsPaused(ListRequest))
+					{
+						if (ListRequest == HeadRequest)
+						{
+							bRemovedHeadRequest = true;
+						}
+
+						List->Remove(ListRequest);
+
+						check(ListRequest->Next == nullptr);
+						PausedRequests.Add(ListRequest);
+						FOnDemandIoBackendStats::Get()->OnHttpPaused(ListRequest->GetHttpRequestType());
+					}
+				}
+
+				// If the list is now empty we can remove the entire request from Heap
+				if (List->IsEmpty())
+				{
+					FOnDemandIoBackendStats::Get()->OnHttpOnRemovedPending(HeadRequest->GetHttpRequestType());
+					ByChunkKey.Remove(HeadRequest->ChunkHash);
+				}
+				// If we removed the head request we need to replace it in Heap with a non paused request
+				else if (bRemovedHeadRequest)
+				{
+					FOnDemandIoBackendStats::Get()->OnHttpOnRemovedPending(HeadRequest->GetHttpRequestType());
+
+					FHttpRequest* NewHeadRequest = List->PeekHead();
+					NewHeap.HeapPush(NewHeadRequest, HttpRequestSortPredicate);
+					FOnDemandIoBackendStats::Get()->OnHttpEnqueue(NewHeadRequest->GetHttpRequestType());
+				}
+			}
+			else if (IsPaused(HeadRequest))
+			{
+				check(HeadRequest->Next == nullptr);
+				PausedRequests.Add(HeadRequest);
+
+				FOnDemandIoBackendStats::Get()->OnHttpOnRemovedPending(HeadRequest->GetHttpRequestType());
+				FOnDemandIoBackendStats::Get()->OnHttpPaused(HeadRequest->GetHttpRequestType());
+			}
+			else
+			{
+				NewHeap.HeapPush(HeadRequest, HttpRequestSortPredicate);
+			}
+		}
+
+		Heap = MoveTemp(NewHeap);
+	}
+	else
+	{
+		EnumRemoveFlags(PauseFilter, Filter);
+
+		for (int32 Index = 0; Index < PausedRequests.Num(); ++Index)
+		{
+			FHttpRequest* Request = PausedRequests[Index];
+
+			if (IsPaused(Request) == false)
+			{
+				// Add the newly unpaused request back to the queue
+				EnqueueInternal(Request);
+				FOnDemandIoBackendStats::Get()->OnHttpUnpaused(Request->GetHttpRequestType());
+
+				PausedRequests.RemoveAt(Index);
+				--Index;
+			}
+		}
+	}
+}
+
+bool FHttpQueue::IsPaused(FHttpRequest* Request) const
+{
+	check(Request != nullptr);
+
+	switch (Request->GetHttpRequestType())
+	{
+		case EHttpRequestType::Installed:
+		{
+			return EnumHasAnyFlags(PauseFilter, EHttpRequestTypeFilter::Installed);
+		}
+		case EHttpRequestType::Streaming:
+		{
+			return EnumHasAnyFlags(PauseFilter, EHttpRequestTypeFilter::Streaming);
+		}
+		default:
+		{
+			checkNoEntry();
+			return false;
+		}
+	}
+}
+
+#endif // UE_ALLOW_HTTP_PAUSE
 
 ////////////////////////////////////////////////////////////////////////////////
 class FHttpDispatcher final
@@ -476,6 +662,10 @@ private:
 	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange);
 	void							CompleteRequest(FHttpRequest& Request, FIoBuffer& Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached);
 
+#if UE_ALLOW_HTTP_PAUSE
+	void OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar);
+#endif //UE_ALLOW_HTTP_PAUSE
+
 	TUniquePtr<IIasCache>					Cache;
 	TUniquePtr<FMultiEndpointHttpClient>	HttpClient;
 	TUniquePtr<FRunnableThread>				Thread;
@@ -484,6 +674,10 @@ private:
 	FHostGroupRegistered					HostGroupRegisterd;
 	FEventRef								WakeUp;
 	FMutex									Mutex;
+#if UE_ALLOW_HTTP_PAUSE
+	FConsoleCommandPtr						PauseCommand;
+	FConsoleCommandPtr						UnpauseCommand;
+#endif // UE_ALLOW_HTTP_PAUSE
 	FDelegateHandle							OnRecreateHttpClientHandle;
 	std::atomic_bool						bRecreateHttpClient = false;
 	std::atomic_bool						bStopRequested = false;
@@ -495,6 +689,26 @@ static TUniquePtr<FHttpDispatcher> HttpDispatcher;
 FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 	: Cache(MoveTemp(InCache))
 {
+#if UE_ALLOW_HTTP_PAUSE
+	PauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("iax.HttpPause"),
+		TEXT("Pause all http requests. Passing in 'IAD' or 'IAD' as an arg to only pause requests of that type"),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([this](const TArray<FString>& Args, FOutputDevice& Ar) -> void
+			{
+				OnPauseCommand(/*bShouldPause*/ true, Args, Ar);
+			}),
+		ECVF_Default));
+
+	UnpauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("iax.HttpUnpause"),
+		TEXT("Unause all http requests. Passing in 'IAD' or 'IAD' as an arg to only unpause requests of that type"),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([this](const TArray<FString>& Args, FOutputDevice& Ar) -> void
+			{
+				OnPauseCommand(/*bShouldPause*/ false, Args, Ar);
+			}),
+		ECVF_Default));
+#endif // UE_ALLOW_HTTP_PAUSE
+
 	const int32 ThreadPriorityIndex			= FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GThreadPriorities) - 1);
 	EThreadPriority DesiredThreadPriority	= (EThreadPriority)GThreadPriorities[ThreadPriorityIndex];
 	ThreadPriority							= DesiredThreadPriority;
@@ -1188,6 +1402,51 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, FIoBuffer& Body, co
 		ToComplete->Release();
 	}
 }
+
+#if UE_ALLOW_HTTP_PAUSE
+
+void FHttpDispatcher::OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar)
+{
+	if (Args.Num() > 1)
+	{
+#if !NO_LOGGING
+		Ar.Log(LogHttpIoDispatcher.GetCategoryName(), ELogVerbosity::Error, TEXT("Too many args for command, either 0 (all) or 1 (IAD/IAS) expected"));
+#endif // !NO_LOGGING
+		return;
+	}
+
+	EHttpRequestTypeFilter Filter = EHttpRequestTypeFilter::All;
+
+	if (!Args.IsEmpty())
+	{
+		if (Args[0] == TEXT("IAD"))
+		{
+			Filter = EHttpRequestTypeFilter::Installed;
+		}
+		else if (Args[0] == TEXT("IAS"))
+		{
+			Filter = EHttpRequestTypeFilter::Streaming;
+		}
+		else
+		{
+#if !NO_LOGGING
+			Ar.Log(LogHttpIoDispatcher.GetCategoryName(), ELogVerbosity::Error, TEXT("Invalid arg for command, expecting 'IAD' or 'IAS'"));
+#endif // !NO_LOGGING
+			return;
+		}
+	}
+
+	HttpQueue.OnTogglePause(bShouldPause, Filter);
+
+	if (!bShouldPause)
+	{
+		// Since we are unpausing we might have moved previously paused requests back to the active queue
+		// so we need the thread to start runnning again.
+		WakeUp->Trigger();
+	}
+}
+
+#endif // UE_ALLOW_HTTP_PAUSE
 
 } // namespace UE::IoStore::HttpIoDispatcher
 

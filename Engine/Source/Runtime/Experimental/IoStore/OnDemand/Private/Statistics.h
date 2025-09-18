@@ -101,8 +101,14 @@ public:
 	void OnHttpError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpDecodeError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpCdnCacheReply(EHttpRequestType Type,int32 Reply) IAS_STATISTICS_IMPL()
+
+	void OnHttpOnRemovedPending(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpPaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpUnpaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+
 	void OnHttpRequestStarted() IAS_STATISTICS_IMPL()
 	void OnHttpRequestCompleted() IAS_STATISTICS_IMPL()
+
 
 private:
 

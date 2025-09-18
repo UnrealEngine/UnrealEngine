@@ -385,7 +385,8 @@ UE_IAX_COUNTER(HttpBandwidthMbps, FCounterFloat);
 double GHttpDurationMsAvg[(uint8)EHttpRequestType::NUM_SOURCES] = { 0.0 };
 int32 GHttpDurationMsMax[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
 int64 GHttpDurationMsSum[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
-std::atomic<int32> GHttpNumConcurrentRequests = 0;
+std::atomic<uint32> GHttpNumPausedRequests[(uint8)EHttpRequestType::NUM_SOURCES] = {};
+std::atomic<uint32> GHttpNumConcurrentRequests = 0;
 
 struct FHttpRecentHistoryStatistics
 {
@@ -765,6 +766,12 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 					GHttpRetryCount[(uint8)Type].Get(),
 					GHttpPendingCount[(uint8)Type].Get()
 				);
+
+				uint32 NumPaused = GHttpNumPausedRequests[(uint8)Type];
+				if (NumPaused > 0)
+				{
+					Builder.Appendf(TEXT(" | Paused: %d"), NumPaused);
+				}
 
 				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
 			};
@@ -1288,6 +1295,21 @@ void FOnDemandIoBackendStats::OnHttpCdnCacheReply(EHttpRequestType Type, int32 R
 	case 0:		GHttpCdnCacheMiss += 1;		break;
 	default:	GHttpCdnCacheHit += 1;		break;
 	}
+}
+
+void FOnDemandIoBackendStats::OnHttpOnRemovedPending(EHttpRequestType Type)
+{
+	GHttpPendingCount[(uint8)Type].Decrement();
+}
+
+void FOnDemandIoBackendStats::OnHttpPaused(EHttpRequestType Type)
+{
+	++GHttpNumPausedRequests[(uint8)Type];
+}
+
+void FOnDemandIoBackendStats::OnHttpUnpaused(EHttpRequestType Type)
+{
+	--GHttpNumPausedRequests[(uint8)Type];
 }
 
 void FOnDemandIoBackendStats::OnHttpRequestStarted()
