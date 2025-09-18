@@ -550,13 +550,6 @@ public:
 	}
 
 	template <bool bPersistent>
-	FORCEINLINE_DEBUGGABLE void DirtyParticle_ThreadSafe(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle, const EPendingSpatialDataOperation Op = EPendingSpatialDataOperation::Update)
-	{
-		FScopeLock Lock(&MutexDirtyParticles);
-		DirtyParticle(Particle, Op);
-	}
-
-	template <bool bPersistent>
 	FORCEINLINE_DEBUGGABLE void DirtyParticle(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle, const EPendingSpatialDataOperation Op = EPendingSpatialDataOperation::Update)
 	{
 		ensure(Op != EPendingSpatialDataOperation::Delete); // Don't use the function to delete particles
