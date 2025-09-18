@@ -1362,14 +1362,21 @@ namespace AutomationTool.Tests
 				@"    Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)",
 				@"    Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)",
 				@"    Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)",
-				@"    Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)"
+				@"    Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)",
+				@"Error: Operation failed due to a http error: Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)"
 			};
 
 			List<LogEvent> logEvents = Parse(lines);
-			Assert.AreEqual(7, logEvents.Count);
+			// generic error level matching is currently disabled
+			//Assert.AreEqual(8, logEvents.Count);
+			Assert.AreEqual(1, logEvents.Count);
 
-			// the last event is an error on line 15
-			CheckEventGroup(logEvents.Slice(logEvents.Count - 1, 1), 14, 1, LogLevel.Error, KnownLogEvents.ZenCli_Event);
+			// the last error event is on line 15
+			// generic error level matching is currently disabled
+			// CheckEventGroup(logEvents.Slice(logEvents.Count - 2, 1), 14, 1, LogLevel.Error, KnownLogEvents.ZenCli_Event);
+			
+			// the last event is an information on line 19
+			CheckEventGroup(logEvents.Slice(logEvents.Count - 1, 1), 19, 1, LogLevel.Warning, KnownLogEvents.ZenCli_Event);
 		}
 
 		static List<LogEvent> Parse(IEnumerable<string> lines)
