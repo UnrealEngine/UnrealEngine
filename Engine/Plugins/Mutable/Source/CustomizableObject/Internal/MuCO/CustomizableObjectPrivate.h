@@ -1755,7 +1755,7 @@ class UCustomizableObjectPrivate : public UObject
 
 public:
 	/** Must be called after unlocking the CustomizableObject. */
-	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Identifier);
+	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Identifier, bool bIsCooking);
 	CUSTOMIZABLEOBJECT_API const TSharedPtr<UE::Mutable::Private::FModel>& GetModel();
 	CUSTOMIZABLEOBJECT_API const TSharedPtr<const UE::Mutable::Private::FModel> GetModel() const;
 
@@ -1833,7 +1833,7 @@ public:
 	/** Generic Load methods to read compiled data */
 	CUSTOMIZABLEOBJECT_API bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
 	CUSTOMIZABLEOBJECT_API void LoadModelStreamableBulk(FArchive& Ar, bool bIsCooking);
-	CUSTOMIZABLEOBJECT_API void LoadModel(FArchive& Ar);
+	CUSTOMIZABLEOBJECT_API void LoadModel(FArchive& Ar, bool bIsCooking);
 
 	/** Load compiled data for the running platform from disk, this is used to load Editor Compilations. */
 	CUSTOMIZABLEOBJECT_API void LoadCompiledDataFromDisk();
