@@ -241,9 +241,9 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 				*ObjectSaveContext.GetTargetPlatform()->PlatformName());
 			
 			// Clear model resources
-			GetPrivate()->SetModel(nullptr, FGuid());
 			GetPrivate()->SetModelResources(nullptr, true /* bIsCooking */);
 			GetPrivate()->GetModelStreamableBulkData(true).Reset();
+			GetPrivate()->SetModel(nullptr, FGuid());
 		}
 	}
 }
@@ -301,9 +301,9 @@ bool UCustomizableObjectPrivate::TryLoadCompiledCookDataForPlatform(const ITarge
 		return false;
 	}
 
-	SetModel(PlatformData->Model, GenerateIdentifier(*GetPublic()));
 	SetModelResources(PlatformData->ModelResources.Get(), true);
 	SetModelStreamableBulkData(PlatformData->ModelStreamableBulkData, true);
+	SetModel(PlatformData->Model, GenerateIdentifier(*GetPublic()));
 
 	return GetModel() != nullptr;
 }
