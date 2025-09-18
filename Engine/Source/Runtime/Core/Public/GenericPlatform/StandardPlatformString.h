@@ -182,70 +182,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-#if PLATFORM_USE_SYSTEM_VSWPRINTF
-	static int32 GetVarArgs( WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr )
-	{
-#if PLATFORM_USE_LS_SPEC_FOR_WIDECHAR
-		// fix up the Fmt string, as fast as possible, without using an FString
-		const WIDECHAR* OldFormat = Fmt;
-		WIDECHAR* NewFormat = (WIDECHAR*)alloca((Strlen(Fmt) * 2 + 1) * sizeof(WIDECHAR));
-
-		int32 NewIndex = 0;
-
-		for (; *OldFormat != 0; NewIndex++, OldFormat++)
-		{
-			// fix up %s -> %ls and %c -> %lc
-			if (OldFormat[0] == LITERAL(WIDECHAR, '%'))
-			{
-				NewFormat[NewIndex++] = *OldFormat++;
-
-				if (*OldFormat == LITERAL(WIDECHAR, '%'))
-				{
-					NewFormat[NewIndex] = *OldFormat;
-				}
-				else
-				{
-					const WIDECHAR* NextChar = OldFormat;
-
-					while(*NextChar != 0 && !FChar::IsAlpha(*NextChar))
-					{
-						NewFormat[NewIndex++] = *NextChar;
-						++NextChar;
-					};
-
-					if (*NextChar == LITERAL(WIDECHAR, 's') || *NextChar == LITERAL(WIDECHAR, 'c'))
-					{
-						NewFormat[NewIndex++] = LITERAL(WIDECHAR, 'l');
-						NewFormat[NewIndex] = *NextChar;
-					}
-					else if (*NextChar == LITERAL(WIDECHAR, 'S'))
-					{
-						NewFormat[NewIndex] = LITERAL(WIDECHAR, 's');
-					}
-					else
-					{
-						NewFormat[NewIndex] = *NextChar;
-					}
-
-					OldFormat = NextChar;
-				}
-			}
-			else
-			{
-				NewFormat[NewIndex] = *OldFormat;
-			}
-		}
-		NewFormat[NewIndex] = 0;
-		int32 Result = vswprintf( Dest, DestSize, NewFormat, ArgPtr);
-#else
-		int32 Result = vswprintf( Dest, DestSize, Fmt, ArgPtr);
-#endif
-		return Result;
-	}
-#else // PLATFORM_USE_SYSTEM_VSWPRINTF
-	static CORE_API int32 GetVarArgs( WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr );
-#endif // PLATFORM_USE_SYSTEM_VSWPRINTF
-
 	/**
 	 * Ansi implementation
 	 **/
@@ -379,12 +315,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static int32 GetVarArgs( ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr )
-	{
-		int32 Result = vsnprintf(Dest, DestSize, Fmt, ArgPtr);
-		return (Result != -1 && Result < (int32)DestSize) ? Result : -1;
-	}
-
 	/**
 	 * UTF8CHAR implementation.
 	 */
@@ -500,11 +430,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static UE_FORCEINLINE_HINT UTF8CHAR* Strtok(UTF8CHAR* StrToken, const UTF8CHAR* Delim, UTF8CHAR** Context)
 	{
 		return (UTF8CHAR*)Strtok((ANSICHAR*)StrToken, (const ANSICHAR*)Delim, (ANSICHAR**)Context);
-	}
-
-	static UE_FORCEINLINE_HINT int32 GetVarArgs(UTF8CHAR* Dest, SIZE_T DestSize, const UTF8CHAR*& Fmt, va_list ArgPtr)
-	{
-		return GetVarArgs((ANSICHAR*)Dest, DestSize, *(const ANSICHAR**)&Fmt, ArgPtr);
 	}
 
 	/**
