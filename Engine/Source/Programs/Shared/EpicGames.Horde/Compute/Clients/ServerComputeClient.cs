@@ -284,7 +284,7 @@ namespace EpicGames.Horde.Compute.Clients
 				{
 					content = "None";
 				}
-				throw new ComputeClientException($"InternalServerError requesting compute resources: \"{content}\"");
+				throw new ComputeClientException($"Error allocating UBA cache server: {content}");
 			}
 			
 			httpResponse.EnsureSuccessStatusCode();
@@ -360,7 +360,7 @@ namespace EpicGames.Horde.Compute.Clients
 					{
 						content = "None";
 					}
-					throw new ComputeClientException($"InternalServerError requesting compute resources: \"{content}\"");
+					throw new ComputeClientException($"Error requesting compute resources: {content}");
 				}
 
 				httpResponse.EnsureSuccessStatusCode();
