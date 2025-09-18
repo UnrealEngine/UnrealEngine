@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "DefaultMovementSet/Settings/StanceSettings.h"
+#include "Engine/World.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsMover/Modes/PhysicsDrivenWalkingMode.h"
