@@ -667,6 +667,16 @@ public class DeploymentContext //: ProjectParams
 			"sourcecontrolsettings.ini"
 		};
 
+		// Only stage the Insights base settings with the program.
+		if (InProgram)
+		{
+			IniSuffixAllowList.Add("unrealinsightssettings.ini");
+		}
+		else
+		{
+			IniSuffixDenyList.Add("unrealinsightssettings.ini");
+		}
+
 		// If we were configured to use manifests across the whole project, then this platform should use manifests.
 		// Otherwise, read whether we are generating chunks from the ProjectPackagingSettings ini.
 		if (InForceChunkManifests)
