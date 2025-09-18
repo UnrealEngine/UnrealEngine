@@ -103,7 +103,7 @@ struct VTask : VValueObject
 	COREUOBJECT_API void Terminate(FAllocationContext Context);
 
 	/** Returns the total number of child tasks beneath this task (including children-of-children). */
-	COREUOBJECT_API int64 NumChildTasks() const;
+	COREUOBJECT_API int64 NumChildrenRecursively() const;
 
 	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
 	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);

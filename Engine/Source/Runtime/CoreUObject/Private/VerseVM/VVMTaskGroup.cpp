@@ -51,7 +51,7 @@ int64 VTaskGroup::GetNumActive()
 	{
 		if (VTask* RootTask = Iter->Get())
 		{
-			Num += RootTask->NumChildTasks() + 1;
+			Num += RootTask->NumChildrenRecursively() + 1;
 		}
 	}
 	return Num;
