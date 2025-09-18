@@ -2249,14 +2249,12 @@ struct FEditorShaderCodeArchive
 	{
 		check(LibraryName.Len() > 0);
 		static const FRegexPattern ShaderCodePattern(ShaderCodePatternStr);
-		static const FRegexPattern ShaderArchivePattern(ShaderArchivePatternStr);
 
 		const FString FormatNameStr = FormatName.ToString();
 		const FString ShaderIntermediateLocation = GetShaderCodeLibraryDebugInfoPath() / FormatNameStr;
 
 		TArray<FString> ShaderFiles;
 		ShaderFindFiles(ShaderFiles, *ShaderIntermediateLocation, *ShaderExtension);
-		ShaderFindFiles(ShaderFiles, *OutputDir, *ShaderExtension);
 
 		for (const FString& ShaderFileName : ShaderFiles)
 		{
@@ -2269,18 +2267,6 @@ struct FEditorShaderCodeArchive
 				if (FoundLibraryName.StartsWith(LibraryName) && FoundFormatName.Equals(FormatNameStr, ESearchCase::IgnoreCase))
 				{
 					AddShaderCodeLibraryByName(OutputDir, FoundLibraryName, CodeStats);
-				}
-			}
-
-			FRegexMatcher FindArchiveFormat(ShaderArchivePattern, ShaderFileName);
-			if (FindArchiveFormat.FindNext())
-			{
-				const FString& FoundArchiveName = FindArchiveFormat.GetCaptureGroup(1);
-				const FString& FoundFormatName = FindArchiveFormat.GetCaptureGroup(2);
-
-				if (FoundArchiveName.StartsWith(LibraryName) && FoundFormatName.Equals(FormatNameStr, ESearchCase::IgnoreCase))
-				{
-					AddShaderCodeLibraryByName(OutputDir, FoundArchiveName, CodeStats);
 				}
 			}
 		}
