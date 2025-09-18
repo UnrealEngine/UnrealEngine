@@ -14,7 +14,7 @@ bool FCurveEditorCommandChange::HasExpired(UObject* InObject) const
 
 FString FCurveEditorCommandChange::ToString() const
 {
-	return TEXT("FSelectionChangeCommand");
+	return TEXT("FCurveEditorCommandChange");
 }
 
 TSharedPtr<FCurveEditor> FCurveEditorCommandChange::GetCurveEditor() const
