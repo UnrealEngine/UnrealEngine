@@ -37,6 +37,7 @@
 
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "TaskDispatcherSolver.h"
 #include "ChaosLog.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
@@ -658,6 +659,7 @@ namespace Chaos
 		, bIsFloorAnalytic(false)
 		, FloorHeight(0.f)
 		, bIsDeterministic(false)
+		, TaskDispatcher(MakeUnique<Private::FTaskDispatcherSolver>())
 		, QueryMaterials_External()
 		, QueryMaterialMasks_External()
 		, SimMaterials()
@@ -2257,47 +2259,141 @@ namespace Chaos
 		BufferPhysicsResults();
 	}
 
-	void FPBDRigidsSolver::BufferPhysicsResults()
+
+	template <typename LambdaType>
+	int32 FPBDRigidsSolver::DispatchTasksBufferPhysicsResults(int32 DispatchBatchIndex, int32 NumDirty, LambdaType ReturnHandle)
 	{
-		//ensure(IsInPhysicsThread());
-
-		TArray<FGeometryCollectionPhysicsProxy*> ActiveGC;
-		ActiveGC.Reserve(GeometryCollectionPhysicsProxies_Internal.Num());
-
-		FPullPhysicsData* PullData = MarshallingManager.GetCurrentPullData_Internal();
-
-		TParticleView<FPBDRigidParticles>& DirtyParticles = GetParticles().GetDirtyParticlesView();
-		const int32 NumDirty = DirtyParticles.Num();
-
-		// We can have at most NumDirty overall active particles across all dirty proxy lists
-		// and in each list at most NumProxies. So we take the min, otherwise for example in a world
-		// with a few million static particles and one dynamic we'll allocate enough storage for the
-		// millions of particles despite only ever syncing one
-		TArray<FSingleParticlePhysicsProxy*> ActiveRigid;
-		ActiveRigid.Reserve(FMath::Min(SingleParticlePhysicsProxies_PT.Num(), NumDirty));
-
-		TArray<FClusterUnionPhysicsProxy*> ActiveClusterUnions;
-		ActiveClusterUnions.Reserve(FMath::Min(ClusterUnionPhysicsProxies_Internal.Num(), NumDirty));
+		using TSOA = typename TParticleView<FPBDRigidParticles>::TSOA;
+		using THandle = typename TSOA::THandleType;
+		using THandleBase = typename THandle::THandleBase;
 
 		const bool bIsResim = GetEvolution()->IsResimming();
 
-		//todo: should be able to go wide just add defaulted etc...
+		// For performance reason collect on one threads the rigid proxies and on another one the geometry collection and the cluster union.
+		// That way buffering results from rigid proxy could start after the first batch of rigid proxy collected, while geometry collection, cluster union 
+		// and other batches of rigid cluster will be still collected.
+		auto CollectRigidResults = [bIsResim, ReturnHandle](int32 StartIndex, int32 EndIndex, TArray<FSingleParticlePhysicsProxy*>& ActiveRigid)
 		{
-			ensure(PullData->DirtyRigids.Num() == 0);	//we only fill this once per frame
-			int32 BufferIdx = 0;
-
-			for (TPBDRigidParticleHandleImp<FReal, 3, false>& DirtyParticle : DirtyParticles)
+			for (int32 Idx = StartIndex; Idx < EndIndex; ++Idx)
 			{
+				THandleBase Handle = ReturnHandle(Idx);
+				FTransientPBDRigidParticleHandle& DirtyParticle = static_cast<FTransientPBDRigidParticleHandle&>(Handle);
+
 				const EParticleType ParticleType = DirtyParticle.GetParticleType();
 				if ((ParticleType == EParticleType::Kinematic) || (ParticleType == EParticleType::Static))
 				{
 					ensure(false);
 				}
 
-				if(IPhysicsProxyBase* Proxy = DirtyParticle.Handle()->PhysicsProxy())
+				if (IPhysicsProxyBase* Proxy = DirtyParticle.Handle()->PhysicsProxy())
 				{
 					switch (Proxy->GetType())
 					{
+					case EPhysicsProxyType::GeometryCollectionType:
+					case EPhysicsProxyType::ClusterUnionProxy:
+					{
+						if (auto ClusterParticle = DirtyParticle.CastToClustered())
+						{
+							if (ClusterParticle->InternalCluster())
+							{
+
+								const bool bActivateChildren =
+									ClusterParticle->ObjectState() == EObjectStateType::Dynamic ||
+									Proxy->GetType() != EPhysicsProxyType::ClusterUnionProxy;
+
+								// If the cluster is dynamic, all children will likely need a transform update
+								// otherwise we should not need a full update (if the cluster is still we only
+								// need to consider de-clustered objects which should be in other parts of the 
+								// dirty view)
+								if (bActivateChildren)
+								{
+									const TSet<IPhysicsProxyBase*> Proxies = ClusterParticle->PhysicsProxies();
+									for (IPhysicsProxyBase* ClusterProxy : Proxies)
+									{
+										if (!ClusterProxy)
+										{
+											continue;
+										}
+										switch (ClusterProxy->GetType())
+										{
+										case EPhysicsProxyType::SingleParticleProxy:
+											ActiveRigid.Add((FSingleParticlePhysicsProxy*)ClusterProxy);
+											break;
+										case EPhysicsProxyType::GeometryCollectionType:
+											break;
+										default:
+											ensure(false);
+											break;
+										}
+									}
+								}
+							}
+							else
+							{
+								switch (Proxy->GetType())
+								{
+								case EPhysicsProxyType::SingleParticleProxy:
+									ActiveRigid.Add((FSingleParticlePhysicsProxy*)Proxy);
+									break;
+								case EPhysicsProxyType::GeometryCollectionType:
+									break;
+								default:
+									ensure(false);
+									break;
+								}
+							}
+						}
+						else
+						{
+							ensure(false);
+						}
+					}
+					break;
+					case EPhysicsProxyType::SingleParticleProxy:
+					{
+						if (!bIsResim || DirtyParticle.SyncState() == ESyncState::HardDesync)
+						{
+							// Although per-particle we can control the syncing of target positions (see ShouldUpdateFromSimulation)
+							// we cannot avoid marking kinematics as dirty (unless the global config Chaos::SyncKinematicOnGameThread
+							// forces it) because we always need the correct velocities/dynamics to be synced back from the kinematic
+							// target.
+							// FSingleParticlePhysicsProxy ::PullFromPhysicsState will use the proper checks to see whether it needs
+							// to sync the particle positions when the dirty particle is processed.
+							if (!(Chaos::SyncKinematicOnGameThread == 0 && DirtyParticle.ObjectState() == EObjectStateType::Kinematic))
+							{
+								ActiveRigid.Add((FSingleParticlePhysicsProxy*)Proxy);
+							}
+						}
+					}
+					break;
+
+					default:
+						check(false);
+						break;
+					}
+				}
+			}
+		};
+
+		auto CollectGCAndClustersResults = [bIsResim, ReturnHandle](int32 StartIndex, int32 EndIndex,
+			TArray<FGeometryCollectionPhysicsProxy*>& ActiveGC,
+			TArray<FClusterUnionPhysicsProxy*>& ActiveClusterUnions)
+			{
+				for (int32 Idx = StartIndex; Idx < EndIndex; ++Idx)
+				{
+					THandleBase Handle = ReturnHandle(Idx);
+					FTransientPBDRigidParticleHandle& DirtyParticle = static_cast<FTransientPBDRigidParticleHandle&>(Handle);
+
+					const EParticleType ParticleType = DirtyParticle.GetParticleType();
+					if ((ParticleType == EParticleType::Kinematic) || (ParticleType == EParticleType::Static))
+					{
+						ensure(false);
+					}
+
+					if (IPhysicsProxyBase* Proxy = DirtyParticle.Handle()->PhysicsProxy())
+					{
+						switch (Proxy->GetType())
+						{
 						case EPhysicsProxyType::GeometryCollectionType:
 						case EPhysicsProxyType::ClusterUnionProxy:
 						{
@@ -2331,7 +2427,6 @@ namespace Chaos
 											switch (ClusterProxy->GetType())
 											{
 											case EPhysicsProxyType::SingleParticleProxy:
-												ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)ClusterProxy);
 												break;
 											case EPhysicsProxyType::GeometryCollectionType:
 												ActiveGC.AddUnique((FGeometryCollectionPhysicsProxy*)(ClusterProxy));
@@ -2348,7 +2443,6 @@ namespace Chaos
 									switch (Proxy->GetType())
 									{
 									case EPhysicsProxyType::SingleParticleProxy:
-										ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)Proxy);
 										break;
 									case EPhysicsProxyType::GeometryCollectionType:
 										ActiveGC.AddUnique((FGeometryCollectionPhysicsProxy*)(Proxy));
@@ -2366,94 +2460,240 @@ namespace Chaos
 						}
 						break;
 						case EPhysicsProxyType::SingleParticleProxy:
-						{
-							if (!bIsResim || DirtyParticle.SyncState() == ESyncState::HardDesync)
-							{
-								// Although per-particle we can control the syncing of target positions (see ShouldUpdateFromSimulation)
-								// we cannot avoid marking kinematics as dirty (unless the global config Chaos::SyncKinematicOnGameThread
-								// forces it) because we always need the correct velocities/dynamics to be synced back from the kinematic
-								// target.
-								// FSingleParticlePhysicsProxy::PullFromPhysicsState will use the proper checks to see whether it needs
-								// to sync the particle positions when the dirty particle is processed.
-								if (!(Chaos::SyncKinematicOnGameThread == 0 && DirtyParticle.ObjectState() == EObjectStateType::Kinematic))
-								{
-									ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)Proxy);
-								}
-							}
-						}
-						break;
+							break;
 
 						default:
 							check(false);
 							break;
+						}
+					}
+				}
+			};
+
+		return TaskDispatcher->CollectPhysicsResults(CollectRigidResults, CollectGCAndClustersResults, NumDirty, DispatchBatchIndex);
+	}
+
+	void FPBDRigidsSolver::BufferPhysicsResultsSingleThreaded(TArray<FSingleParticlePhysicsProxy*>& ActiveRigid, TArray<FGeometryCollectionPhysicsProxy*>& ActiveGC, TArray<FClusterUnionPhysicsProxy*>& ActiveClusterUnions)
+	{
+		ActiveGC.Reserve(GeometryCollectionPhysicsProxies_Internal.Num());
+
+		FPullPhysicsData* PullData = MarshallingManager.GetCurrentPullData_Internal();
+
+		TParticleView<FPBDRigidParticles>& DirtyParticles = GetParticles().GetDirtyParticlesView();
+		const int32 NumDirty = DirtyParticles.Num();
+
+		// We can have at most NumDirty overall active particles across all dirty proxy lists
+		// and in each list at most NumProxies. So we take the min, otherwise for example in a world
+		// with a few million static particles and one dynamic we'll allocate enough storage for the
+		// millions of particles despite only ever syncing one
+		
+		ActiveRigid.Reserve(FMath::Min(SingleParticlePhysicsProxies_PT.Num(), NumDirty));
+
+		ActiveClusterUnions.Reserve(FMath::Min(ClusterUnionPhysicsProxies_Internal.Num(), NumDirty));
+
+		const bool bIsResim = GetEvolution()->IsResimming();
+
+		{
+			ensure(PullData->DirtyRigids.Num() == 0);	//we only fill this once per frame
+			int32 BufferIdx = 0;
+
+			for (TPBDRigidParticleHandleImp<FReal, 3, false>& DirtyParticle : DirtyParticles)
+			{
+				const EParticleType ParticleType = DirtyParticle.GetParticleType();
+				if ((ParticleType == EParticleType::Kinematic) || (ParticleType == EParticleType::Static))
+				{
+					ensure(false);
+				}
+
+				if (IPhysicsProxyBase* Proxy = DirtyParticle.Handle()->PhysicsProxy())
+				{
+					switch (Proxy->GetType())
+					{
+					case EPhysicsProxyType::GeometryCollectionType:
+					case EPhysicsProxyType::ClusterUnionProxy:
+					{
+						if (auto ClusterParticle = DirtyParticle.CastToClustered())
+						{
+							if (ClusterParticle->InternalCluster())
+							{
+								if (Proxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
+								{
+									ActiveClusterUnions.AddUnique((FClusterUnionPhysicsProxy*)(Proxy));
+								}
+
+								const bool bActivateChildren =
+									ClusterParticle->ObjectState() == EObjectStateType::Dynamic ||
+									Proxy->GetType() != EPhysicsProxyType::ClusterUnionProxy;
+
+								// If the cluster is dynamic, all children will likely need a transform update
+								// otherwise we should not need a full update (if the cluster is still we only
+								// need to consider de-clustered objects which should be in other parts of the 
+								// dirty view)
+								if (bActivateChildren)
+								{
+									const TSet<IPhysicsProxyBase*> Proxies = ClusterParticle->PhysicsProxies();
+									for (IPhysicsProxyBase* ClusterProxy : Proxies)
+									{
+										if (!ClusterProxy)
+										{
+											continue;
+										}
+
+										switch (ClusterProxy->GetType())
+										{
+										case EPhysicsProxyType::SingleParticleProxy:
+											ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)ClusterProxy);
+											break;
+										case EPhysicsProxyType::GeometryCollectionType:
+											ActiveGC.AddUnique((FGeometryCollectionPhysicsProxy*)(ClusterProxy));
+											break;
+										default:
+											ensure(false);
+											break;
+										}
+									}
+								}
+							}
+							else
+							{
+								switch (Proxy->GetType())
+								{
+								case EPhysicsProxyType::SingleParticleProxy:
+									ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)Proxy);
+									break;
+								case EPhysicsProxyType::GeometryCollectionType:
+									ActiveGC.AddUnique((FGeometryCollectionPhysicsProxy*)(Proxy));
+									break;
+								default:
+									ensure(false);
+									break;
+								}
+							}
+						}
+						else
+						{
+							ensure(false);
+						}
+					}
+					break;
+					case EPhysicsProxyType::SingleParticleProxy:
+					{
+						if (!bIsResim || DirtyParticle.SyncState() == ESyncState::HardDesync)
+						{
+							// Although per-particle we can control the syncing of target positions (see ShouldUpdateFromSimulation)
+							// we cannot avoid marking kinematics as dirty (unless the global config Chaos::SyncKinematicOnGameThread
+							// forces it) because we always need the correct velocities/dynamics to be synced back from the kinematic
+							// target.
+							// FSingleParticlePhysicsProxy::PullFromPhysicsState will use the proper checks to see whether it needs
+							// to sync the particle positions when the dirty particle is processed.
+							if (!(Chaos::SyncKinematicOnGameThread == 0 && DirtyParticle.ObjectState() == EObjectStateType::Kinematic))
+							{
+								ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)Proxy);
+							}
+						}
+					}
+					break;
+
+					default:
+						check(false);
+						break;
 					}
 
 				}
 			}
 		}
-		TArray<UE::Tasks::FTask> RigidsPendingTasks;
-		if (GSingleThreadedPhysics)
+	}
+
+	void FPBDRigidsSolver::BufferPhysicsResults()
+	{
+		FPullPhysicsData* PullData = MarshallingManager.GetCurrentPullData_Internal();
+
+		if (!GSingleThreadedPhysics)
 		{
+			using TSOA = typename TParticleView<FPBDRigidParticles>::TSOA;
+			using THandle = typename TSOA::THandleType;
+			using THandleBase = typename THandle::THandleBase;
+
+			TParticleView<FPBDRigidParticles>& DirtyParticles = GetParticles().GetDirtyParticlesView();
+			const int32 NumDirty = DirtyParticles.Num();
+			int32 DispatchBatchIndex = 0;
+			TaskDispatcher->Initialize(DirtyParticles);
+
+			for (int32 ViewIndex = 0; ViewIndex < DirtyParticles.SOAViews.Num(); ++ViewIndex)
+			{
+				const TSOAView<TSOA>& SOAView = DirtyParticles.SOAViews[ViewIndex];
+				const int32 NumParticles = SOAView.Size();
+				if (NumParticles == 0)
+				{
+					continue;
+				}
+				// Dispatch tasks according if it is an array of handles or a SOA
+				if (const TArray<THandle*>* CurHandlesArray = SOAView.HandlesArray)
+				{
+					auto ReturnHandle = [CurHandlesArray](int32 Index) -> TParticleView<FPBDRigidParticles>::THandle::THandleBase
+					{
+						THandle* HandlePtr = (*CurHandlesArray)[Index];
+						return THandleBase(HandlePtr->GeometryParticles, HandlePtr->ParticleIdx);
+					};
+					using LambdaType = decltype(ReturnHandle);
+					const int32 NumHandles = CurHandlesArray->Num();
+					check(NumHandles == NumParticles);
+					DispatchBatchIndex += DispatchTasksBufferPhysicsResults<LambdaType>(DispatchBatchIndex, NumHandles, ReturnHandle);
+				}
+				else if (TSOA* Soa = SOAView.SOA)
+				{
+					auto ReturnHandle = [Soa](int32 Index) { return THandleBase(Soa, Index); };
+					using LambdaType = decltype(ReturnHandle);
+					DispatchBatchIndex += DispatchTasksBufferPhysicsResults<LambdaType>(DispatchBatchIndex, NumParticles, ReturnHandle);
+				}
+			}
+
 			//we only fill this once per frame
 			ensure(PullData->DirtyRigids.Num() == 0);
-			PullData->DirtyRigids.Reserve(ActiveRigid.Num());
-
-			for (int32 Idx = 0; Idx < ActiveRigid.Num(); ++Idx)
-			{
-				PullData->DirtyRigids.AddDefaulted();
-				ActiveRigid[Idx]->BufferPhysicsResults(PullData->DirtyRigids.Last());
-			}
+			ensure(PullData->DirtyGeometryCollections.Num() == 0);
+			ensure(PullData->DirtyClusterUnions.IsEmpty());
+			check(TaskDispatcher->GetNumRigidBatches() == DispatchBatchIndex);
+			TaskDispatcher->BufferRigidResults(PullData);
+			TaskDispatcher->BufferGCResults(PullData, this);
+			TaskDispatcher->BufferClusterResults(PullData);
 		}
 		else
 		{
-			constexpr int32 MinRigidPerTask = 50;
-			const int32 NumRigids = ActiveRigid.Num();
-			const int32 NumTasks = FMath::Max(FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads()-1, Chaos::MaxNumWorkers), 1);
-			const int32 NumRigidTask = FMath::Max(FMath::Min(NumTasks, NumRigids), 1);
-			const int32 RigidsByTask = FMath::Max(FMath::DivideAndRoundUp(NumRigids, NumRigidTask), MinRigidPerTask);
-			const int32 NumBatches = FMath::DivideAndRoundUp(NumRigids, RigidsByTask);
-
-			//we only fill this once per frame
-			ensure(PullData->DirtyRigids.Num() == 0);
-			PullData->DirtyRigids.SetNum(ActiveRigid.Num());
-			RigidsPendingTasks.Reserve(NumBatches);
-			for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
+			// Those arrays are here only for the single threaded version
+			TArray<FSingleParticlePhysicsProxy*> ActiveRigid;
+			TArray<FGeometryCollectionPhysicsProxy*> ActiveGC;
+			TArray<FClusterUnionPhysicsProxy*> ActiveClusterUnions;
+			BufferPhysicsResultsSingleThreaded(ActiveRigid, ActiveGC, ActiveClusterUnions);
 			{
-				const int32 StartIndex = BatchIndex * RigidsByTask;
-				int32 EndIndex = (BatchIndex + 1) * RigidsByTask;
-				EndIndex = FMath::Min(NumRigids, EndIndex);
+				//we only fill this once per frame
+				ensure(PullData->DirtyRigids.Num() == 0);
+				PullData->DirtyRigids.Reserve(ActiveRigid.Num());
 
-				UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [StartIndex, EndIndex, &ActiveRigid , &PullData]()
+				for (int32 Idx = 0; Idx < ActiveRigid.Num(); ++Idx)
 				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_BufferPhysicsResultsTasks);
-					for (int32 Idx = StartIndex; Idx < EndIndex; ++Idx)
-					{
-						ActiveRigid[Idx]->BufferPhysicsResults(PullData->DirtyRigids[Idx]);
-					}
-				});
-				RigidsPendingTasks.Add(PendingTask);
+					PullData->DirtyRigids.AddDefaulted();
+					ActiveRigid[Idx]->BufferPhysicsResults(PullData->DirtyRigids.Last());
+				}
 			}
-		}
-
-		{
-			ensure(PullData->DirtyGeometryCollections.Num() == 0);	//we only fill this once per frame
-			PullData->DirtyGeometryCollections.Reserve(ActiveGC.Num());
-
-			for (int32 Idx = 0; Idx < ActiveGC.Num(); ++Idx)
 			{
-				PullData->DirtyGeometryCollections.AddDefaulted();
-				ActiveGC[Idx]->BufferPhysicsResults_Internal(this, PullData->DirtyGeometryCollections.Last());
+				ensure(PullData->DirtyGeometryCollections.Num() == 0);	//we only fill this once per frame
+				PullData->DirtyGeometryCollections.Reserve(ActiveGC.Num());
+
+				for (int32 Idx = 0; Idx < ActiveGC.Num(); ++Idx)
+				{
+					PullData->DirtyGeometryCollections.AddDefaulted();
+					ActiveGC[Idx]->BufferPhysicsResults_Internal(this, PullData->DirtyGeometryCollections.Last());
+				}
 			}
-		}
-
-		{
-			ensure(PullData->DirtyClusterUnions.IsEmpty());
-			PullData->DirtyClusterUnions.Reserve(ActiveClusterUnions.Num());
-
-			for (int32 Idx = 0; Idx < ActiveClusterUnions.Num(); ++Idx)
 			{
-				PullData->DirtyClusterUnions.AddDefaulted();
-				ActiveClusterUnions[Idx]->BufferPhysicsResults_Internal(PullData->DirtyClusterUnions.Last());
+				ensure(PullData->DirtyClusterUnions.IsEmpty());
+				PullData->DirtyClusterUnions.Reserve(ActiveClusterUnions.Num());
+
+				for (int32 Idx = 0; Idx < ActiveClusterUnions.Num(); ++Idx)
+				{
+					PullData->DirtyClusterUnions.AddDefaulted();
+					ActiveClusterUnions[Idx]->BufferPhysicsResults_Internal(PullData->DirtyClusterUnions.Last());
+				}
 			}
 		}
 
@@ -2487,7 +2727,7 @@ namespace Chaos
 
 		if (!GSingleThreadedPhysics)
 		{
-			UE::Tasks::Wait(RigidsPendingTasks);
+			TaskDispatcher->WaitTaskEndBufferResults();
 		}
 
 		// Now that results have been buffered we have completed a solve step so we can broadcast that event

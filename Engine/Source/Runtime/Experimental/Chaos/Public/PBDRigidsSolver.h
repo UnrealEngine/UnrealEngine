@@ -10,12 +10,15 @@
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/PBDRigidDynamicSpringConstraints.h"
 #include "Chaos/PBDPositionConstraints.h"
+#include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Chaos/PBDSuspensionConstraints.h"
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/PerParticleGravity.h"
 #include "Chaos/ParticleHandle.h"
+#include "Chaos/Serialization/SolverSerializer.h"
 #include "Chaos/Transform.h"
 #include "Chaos/Framework/PhysicsProxy.h"
+#include "ChaosSolversModule.h"
 #include "CoreMinimal.h"
 #include "Containers/Queue.h"
 #include "EventManager.h"
@@ -25,9 +28,6 @@
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "PhysicsProxy/SuspensionConstraintProxy.h"
 #include "SolverEventFilters.h"
-#include "Chaos/PBDRigidsEvolutionFwd.h"
-#include "ChaosSolversModule.h"
-#include "Chaos/Serialization/SolverSerializer.h"
 
 class FPhysInterface_Chaos;
 struct FChaosSolverConfiguration;
@@ -47,6 +47,10 @@ namespace ChaosTest
 	void AdvanceSolverNoPushHelper(TSolver* Solver, Chaos::FReal Dt);
 }
 
+namespace Chaos::Private
+{
+	class FTaskDispatcherSolver;
+}
 /**
 *
 */
@@ -366,7 +370,14 @@ namespace Chaos
 	private:
 
 		/**/
+		template <typename LambdaType>
+		int32 DispatchTasksBufferPhysicsResults(int32 DispatchBatchIndex, int32 NumDirty, LambdaType ReturnHandle);
+
 		CHAOS_API void BufferPhysicsResults();
+		CHAOS_API void BufferPhysicsResultsSingleThreaded(
+			TArray<FSingleParticlePhysicsProxy*>& ActiveRigid, 
+			TArray<FGeometryCollectionPhysicsProxy*>& ActiveGC, 
+			TArray<FClusterUnionPhysicsProxy*>& ActiveClusterUnions);
 	
 		/**/
 		CHAOS_API virtual void PrepareAdvanceBy(const FReal DeltaTime) override;
@@ -390,6 +401,9 @@ namespace Chaos
 		bool bIsFloorAnalytic;
 		FReal FloorHeight;
 		bool bIsDeterministic;
+
+		// Task dispatcher manage the task graph logic
+		TUniquePtr<Private::FTaskDispatcherSolver> TaskDispatcher;
 
 		// Physics material mirrors for the solver. These should generally stay in sync with the global material list from
 		// the game thread. This data is read only in the solver as we should never need to update it here. External threads can

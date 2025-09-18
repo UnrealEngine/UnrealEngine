@@ -550,6 +550,13 @@ public:
 	}
 
 	template <bool bPersistent>
+	FORCEINLINE_DEBUGGABLE void DirtyParticle_ThreadSafe(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle, const EPendingSpatialDataOperation Op = EPendingSpatialDataOperation::Update)
+	{
+		FScopeLock Lock(&MutexDirtyParticles);
+		DirtyParticle(Particle, Op);
+	}
+
+	template <bool bPersistent>
 	FORCEINLINE_DEBUGGABLE void DirtyParticle(TGeometryParticleHandleImp<FReal, 3, bPersistent>& Particle, const EPendingSpatialDataOperation Op = EPendingSpatialDataOperation::Update)
 	{
 		ensure(Op != EPendingSpatialDataOperation::Delete); // Don't use the function to delete particles
@@ -1001,6 +1008,10 @@ protected:
 	FPendingSpatialDataQueue AsyncAccelerationQueue;
 
 	Private::FTaskDispatcherEvolution TaskDispatcher;
+	
+	// Protect access to the FPendingSpatialData list when a particle is dirty 
+	// The above task dispatcher Buffer Geometry Collection result in parallel
+	FCriticalSection MutexDirtyParticles;
 
 	/*void SerializePendingMap(FChaosArchive& Ar, TMap<FGeometryParticleHandle*, FPendingSpatialData>& Map)
 	{
