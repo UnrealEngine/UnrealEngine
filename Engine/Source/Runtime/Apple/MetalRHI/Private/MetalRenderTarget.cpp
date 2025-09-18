@@ -120,7 +120,7 @@ static void ConvertSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32
 	else
 	{
 		// not supported yet
-		NOT_SUPPORTED("RHIReadSurfaceData Format");
+		UE_LOG(LogMetal, Fatal, TEXT("ConvertSurfaceDataToFColor doesn't support format %s"), GetPixelFormatString(Format));
 	}
 }
 
