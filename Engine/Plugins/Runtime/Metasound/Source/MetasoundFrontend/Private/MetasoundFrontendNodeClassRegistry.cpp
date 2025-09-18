@@ -1015,7 +1015,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (IsNodeRegistered(InNodeClassKey))
 		{
-			FScopeLock Lock(&RegistryMapsCriticalSection);
+			UE::TScopeLock Lock(RegistryMapsCriticalSection);
 			NodeUpdateTransforms.Add(InNodeClassKey, InNodeUpdateTransform);
 			return true;
 		}
@@ -1026,7 +1026,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool FNodeClassRegistry::RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeClassKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform)
 	{
 		bool bSuccess = true;
-		FScopeLock Lock(&RegistryMapsCriticalSection);
+		UE::TScopeLock Lock(RegistryMapsCriticalSection);
 		for (const FNodeClassRegistryKey& Key : InNodeClassKeys)
 		{
 			if (IsNodeRegistered(Key))
@@ -1044,14 +1044,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FNodeClassRegistry::UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey)
 	{
-		FScopeLock Lock(&RegistryMapsCriticalSection);
+		UE::TScopeLock Lock(RegistryMapsCriticalSection);
 		return NodeUpdateTransforms.Remove(InNodeUpdateTransformKey) > 0;
 	}
 
 	bool FNodeClassRegistry::UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys)
 	{
 		bool bSuccess = true;
-		FScopeLock Lock(&RegistryMapsCriticalSection);
+		UE::TScopeLock Lock(RegistryMapsCriticalSection);
 		for (const FNodeClassRegistryKey& Key : InNodeUpdateTransformKeys)
 		{
 			bSuccess &= NodeUpdateTransforms.Remove(Key) > 0;

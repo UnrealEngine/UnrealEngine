@@ -2008,10 +2008,10 @@ void FMetaSoundFrontendDocumentBuilder::ApplyDependencyUpdateTransform(const Met
 	// Apply node update transform to all nodes of this class
 	// Can't directly iterate because node updates may change the underlying node arrays
 	// Array of node id, page id pairs
-	TArray<TTuple<const FGuid, const FGuid*>> NodesToUpdate;
+	TArray<TTuple<const FGuid, const FGuid>> NodesToUpdate;
 	auto CollectNodesToUpdate = [&](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& Node, const FGuid& PageID)
 	{
-		NodesToUpdate.Emplace(Node.GetID(), &PageID);
+		NodesToUpdate.Emplace(Node.GetID(), PageID);
 	};
 
 	auto GetNodesOfClass = [&](const FMetasoundFrontendNode& Node)
@@ -2026,11 +2026,11 @@ void FMetaSoundFrontendDocumentBuilder::ApplyDependencyUpdateTransform(const Met
 	};
 	IterateNodesByPredicate(CollectNodesToUpdate, GetNodesOfClass, /*InPageID =*/nullptr, /*bIterateAllPages=*/true);
 
-	for (const TTuple<const FGuid, const FGuid*>& NodePair : NodesToUpdate)
+	for (const TTuple<const FGuid, const FGuid>& NodePair : NodesToUpdate)
 	{
-		if (const FMetasoundFrontendNode* Node = FindNode(NodePair.Key, NodePair.Value))
+		if (const FMetasoundFrontendNode* Node = FindNode(NodePair.Key, &NodePair.Value))
 		{
-			NodeUpdateTransform->Update(*this, NodePair.Key, NodePair.Value);
+			NodeUpdateTransform->Update(*this, NodePair.Key, &NodePair.Value);
 		}
 	}
 }
