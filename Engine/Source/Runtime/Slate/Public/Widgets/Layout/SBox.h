@@ -16,6 +16,12 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+template <>
+struct TWidgetTypeTraits<class SBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * SBox is the simplest layout element.
  */

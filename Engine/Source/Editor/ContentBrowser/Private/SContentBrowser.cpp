@@ -162,6 +162,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SContentBrowserSourceTree.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/STextBlock.h"
@@ -1014,13 +1015,17 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
 			.Padding(AssetViewPadding)
 			[
-				SNew(SVerticalBox)
-
-				+ SVerticalBox::Slot()
-				.FillHeight(1.0f)
-				.Padding(0, 0)
+				SNew(SInvalidationPanel)
+				.UseDynamicInvalidation(true)
 				[
-					LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef()
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.FillHeight(1.0f)
+					.Padding(0, 0)
+					[
+						LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef()
+					]
 				]
 			];
 

@@ -107,6 +107,12 @@ enum class EAssetViewCopyType
 	PackageName
 };
 
+template <>
+struct TWidgetTypeTraits<class SAssetView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget to display a list of filtered assets
  */

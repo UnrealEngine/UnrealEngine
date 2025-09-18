@@ -32,6 +32,11 @@ namespace ETextRole
 	};
 }
 
+template <>
+struct TWidgetTypeTraits<class STextBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * A simple static text widget

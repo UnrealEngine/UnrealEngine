@@ -90,6 +90,12 @@ DECLARE_DELEGATE_OneParam( FOnWidthChanged, float );
 /**	Callback to fetch the max row width for a specified column id */
 DECLARE_DELEGATE_RetVal_TwoParams(FVector2D, FOnGetMaxRowSizeForColumn, const FName&, EOrientation);
 
+template <>
+struct TWidgetTypeTraits<class SHeaderRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * The header that appears above lists and trees when they are showing multiple columns.
  */

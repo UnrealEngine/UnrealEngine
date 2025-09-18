@@ -76,6 +76,12 @@ namespace AssetThumbnailPool
 
 FName FAssetThumbnailPool::CustomThumbnailTagName = "CustomThumbnail";
 
+template <>
+struct TWidgetTypeTraits<class SAssetThumbnail>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SAssetThumbnail : public SCompoundWidget
 {
 public:

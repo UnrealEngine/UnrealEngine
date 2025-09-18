@@ -15,6 +15,12 @@ class FSlateWindowElementList;
 class SHorizontalBox;
 
 
+template <>
+struct TWidgetTypeTraits<class SThrobber>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A throbber widget that uses 5 zooming circles in a row.
  */
@@ -99,6 +105,12 @@ private:
 	EAnimation Animate;
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SCircularThrobber>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * A throbber widget that orients images in a spinning circle.

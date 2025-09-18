@@ -15,6 +15,12 @@ struct FSlateBrush;
 // This is the equivalent of the ContentBrowser one, with some Graphic changes.
 // The ContentBrowser one will be later removed when the new style will be enabled by default.
 
+template <>
+struct TWidgetTypeTraits<class SAssetThumbnailEditModeTools>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * AssetThumbnail EditMode widget, used for the Edit mode of the thumbnails (Ex: changing Shape/Angle)
  */
