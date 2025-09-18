@@ -1002,7 +1002,10 @@ public:
 	UFUNCTION(BlueprintInternalUseOnly)
 	ENGINE_API class UClass*  GetAnimClass();
 
-	/** Set the anim instance class. Clears and re-initializes the anim instance with the new class and sets animation mode to 'AnimationBlueprint' */
+	/**
+	 * Set the anim instance class. Clears and re-initializes the anim instance with the new class and sets animation mode to 'AnimationBlueprint'
+	 * This function will fail with a warning if it is called while the current anim instance is evaluating (e.g. from an anim notify).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh", meta = (Keywords = "AnimBlueprint", DisplayName = "Set Anim Instance Class"))
 	ENGINE_API virtual void SetAnimInstanceClass(class UClass* NewClass);
 
