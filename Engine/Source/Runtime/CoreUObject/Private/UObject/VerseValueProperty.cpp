@@ -218,19 +218,19 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		LegacyProperty->DestroyValue(DeserializedData);
 
 		// Store in this property's data value
-		// TODO: This should be controlled by FPropertyVar vs FProperty
 		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
-		if (Type.Follow().IsCellOfType<Verse::VPointerType>())
+		if (!bNative && Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
-			if (Verse::VRef* ExistingRef = RestValue.Get(Context).DynamicCast<Verse::VRef>())
-			{
-				ExistingRef->SetNonTransactionally(Context, Result.Value);
-			}
-			else
+			if (RestValue.CanDefQuickly())
 			{
 				Verse::VRef& NewRef = Verse::VRef::New(Context);
 				NewRef.SetNonTransactionally(Context, Result.Value);
 				RestValue.Set(Context, NewRef);
+			}
+			else
+			{
+				Verse::VRef& Ref = RestValue.Get(Context).StaticCast<Verse::VRef>();
+				Ref.SetNonTransactionally(Context, Result.Value);
 			}
 		}
 		else
