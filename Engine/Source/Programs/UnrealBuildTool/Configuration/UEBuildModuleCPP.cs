@@ -76,12 +76,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The directory for this module's generated UHT code
 		/// </summary>
-		public DirectoryReference? GeneratedCodeDirectoryUHT => GeneratedCodeDirectory != null ? DirectoryReference.Combine(GeneratedCodeDirectory!, "UHT") : null;
+		public readonly DirectoryReference? GeneratedCodeDirectoryUHT;
 
 		/// <summary>
 		/// The directory for this module's generated VNI code
 		/// </summary>
-		public DirectoryReference? GeneratedCodeDirectoryVNI => GeneratedCodeDirectory != null ? DirectoryReference.Combine(GeneratedCodeDirectory!, "VNI") : null;
+		public readonly DirectoryReference? GeneratedCodeDirectoryVNI;
 
 		/// <summary>
 		/// Global override to force all include paths to be always added
@@ -256,6 +256,12 @@ namespace UnrealBuildTool
 			: base(Rules, IntermediateDirectory, IntermediateDirectoryNoArch, Logger)
 		{
 			this.GeneratedCodeDirectory = GeneratedCodeDirectory;
+
+			if (GeneratedCodeDirectory != null)
+			{
+				GeneratedCodeDirectoryUHT = DirectoryReference.Combine(GeneratedCodeDirectory!, "UHT");
+				GeneratedCodeDirectoryVNI = DirectoryReference.Combine(GeneratedCodeDirectory!, "VNI");
+			}
 
 			// Check for a Verse directory next to the rules file
 			DirectoryItem RulesDirectory = DirectoryItem.GetItemByDirectoryReference(Rules.File.Directory);
@@ -437,6 +443,9 @@ namespace UnrealBuildTool
 			bool bLegacyParentIncludePaths
 			)
 		{
+			// TODO: CACHE THESE THINGS... THIS IS CALLED A MILLION TIMES BECAUSE OF SHARED PCH
+			// Change HashSets to DirectoryItem instead
+
 			if (GeneratedCodeDirectory != null)
 			{
 				// This directory may not exist for this module (or ever exist, if it doesn't contain any generated headers), but we want the project files
