@@ -250,6 +250,7 @@ namespace PCGObjectMetadata
 	extern PCG_API const FLazyName PropertyReadOnly;
 	extern PCG_API const FLazyName DataTypeIdentifierSupportsComposition;
 	extern PCG_API const FLazyName DataTypeIdentifierFilter;
+	extern PCG_API const FLazyName DataTypeDisplayName;
 
 	// Metadata usable in UPROPERTY for customizing the behavior when displaying the property in a property panel or graph node
 	enum
@@ -290,6 +291,13 @@ namespace PCGObjectMetadata
 
 		/// [PropertyMetadata] For FPCGDataTypeIdentifier, will enable selecting valid types to show in the dropdown.
 		PCG_TypeFilter,
+	};
+
+	// Metadata usable in USTRUCT
+	enum
+	{
+		/// [StructMetadata] For FPCGDataTypeInfo, can specify a display name.
+		PCG_DataTypeDisplayName
 	};
 
 	// Metadata usable in UENUM for customizing the entry in the attribute property selector

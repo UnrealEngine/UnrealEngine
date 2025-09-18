@@ -340,6 +340,7 @@ namespace PCGObjectMetadata
 	const FLazyName PropertyReadOnly = TEXT("PCG_PropertyReadOnly");
 	const FLazyName DataTypeIdentifierSupportsComposition = TEXT("PCG_SupportsComposition");
 	const FLazyName DataTypeIdentifierFilter = TEXT("PCG_TypeFilter");
+	const FLazyName DataTypeDisplayName = TEXT("PCG_DataTypeDisplayName");
 }
 
 namespace PCGQualityHelpers
