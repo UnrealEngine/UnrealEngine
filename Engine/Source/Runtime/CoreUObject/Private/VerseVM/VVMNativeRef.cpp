@@ -13,9 +13,9 @@
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
-#include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 #include "VerseVM/VVMNativeConverter.h"
+#include "VerseVM/VVMNativeRational.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -101,17 +101,30 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	{
 		// VerseVM does not use FClassProperty or FVerseClassProperty- fall through to legacy conversion.
 	}
-	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property); ObjectProperty && ObjectProperty->HasAllPropertyFlags(CPF_NonNullable))
+	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 	{
-		if (UObject* const* NativeValue = ObjectProperty->ContainerPtrToValuePtr<UObject*>(Container); *NativeValue)
+		if (ObjectProperty->PropertyClass == UStruct::StaticClass())
 		{
-			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+			// VerseVM does not use FObjectProperty for types- fall through to legacy conversion.
 		}
-		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
-		return {FOpResult::Error};
+		else
+		{
+			if (UObject* const* NativeValue = ObjectProperty->ContainerPtrToValuePtr<UObject*>(Container); *NativeValue)
+			{
+				V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+			}
+			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
+			return {FOpResult::Error};
+		}
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
+		if (StructProperty->Struct == FVerseRational::StaticStruct())
+		{
+			const FVerseRational* NativeValue = StructProperty->ContainerPtrToValuePtr<FVerseRational>(Container);
+			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		}
+
 		const void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
 		FOpResult Result = GetStruct(Context, NativeValue, StructProperty->Struct);
 		if (Result.IsReturn() || Result.IsError())
@@ -191,13 +204,6 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 			V_RETURN(GlobalFalse());
 		}
 	}
-#if WITH_EDITORONLY_DATA
-	else if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
-	{
-		const UE::FDynamicallyTypedValue* NativeValue = DynamicProperty->ContainerPtrToValuePtr<UE::FDynamicallyTypedValue>(Container);
-		V_RETURN(NativeValue->ToVValue(Context));
-	}
-#endif
 
 	// We couldn't handle this type
 #if WITH_EDITORONLY_DATA
@@ -389,10 +395,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function
 		VRestValue* NativeValue = ValueProperty->ContainerPtrToValuePtr<VRestValue>(const_cast<void*>(Container));
-		WriteImpl<bTransactional>(Context, Base, [Context, Value, NativeValue] {
+		return WriteImpl<bTransactional>(Context, Base, [Context, Value, NativeValue] {
 			NativeValue->Set(Context, Value);
 		});
-		return {FOpResult::Return};
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
@@ -442,20 +447,32 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
-		// Convert as TNonNullPtr<UObject> but write as TNonNullPtr<TObjectPtr<UObject>> for the write barrier.
+		if (ClassProperty->PropertyClass == UStruct::StaticClass())
+		{
+			// VerseVM does not use FObjectProperty for types- fall through to legacy conversion.
+		}
+		else
+		{
+			// Convert as TNonNullPtr<UObject> but write as TNonNullPtr<TObjectPtr<UObject>> for the write barrier.
 
-		TFromVValue<TNonNullPtr<UObject>> NativeValue;
-		FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
-		OP_RESULT_HELPER(Result);
+			TFromVValue<TNonNullPtr<UObject>> NativeValue;
+			FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
+			OP_RESULT_HELPER(Result);
 
-		return WriteImpl<bTransactional>(Context, Base, [ClassProperty, Container, &NativeValue] {
-			TNonNullPtr<TObjectPtr<UObject>>* ValuePtr = ClassProperty->template ContainerPtrToValuePtr<TNonNullPtr<TObjectPtr<UObject>>>(Container);
-			*ValuePtr = NativeValue.GetValue().Get();
-		});
+			return WriteImpl<bTransactional>(Context, Base, [ClassProperty, Container, &NativeValue] {
+				TNonNullPtr<TObjectPtr<UObject>>* ValuePtr = ClassProperty->template ContainerPtrToValuePtr<TNonNullPtr<TObjectPtr<UObject>>>(Container);
+				*ValuePtr = NativeValue.GetValue().Get();
+			});
+		}
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
 		V_REQUIRE_CONCRETE(Value);
+
+		if (StructProperty->Struct == FVerseRational::StaticStruct())
+		{
+			return SetImpl<bTransactional, BaseType, FVerseRational>(Context, Base, Container, StructProperty, Value);
+		}
 
 		void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
 
