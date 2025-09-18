@@ -165,8 +165,6 @@ namespace UnrealBuildTool
 				}
 			}
 
-			CppDependencyCache dependencyCache = new();
-
 			// Parse and build the targets
 			try
 			{
@@ -175,8 +173,6 @@ namespace UnrealBuildTool
 				// Parse all the target descriptors
 				using (GlobalTracer.Instance.BuildSpan("TargetDescriptor.ParseCommandLine()").StartActive())
 				{
-					using var _ = Timeline.ScopeEvent("ParseCommandLine");
-
 					TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
 
 					// Handle BuildConfiguration arguments nested inside -Target= args
@@ -254,7 +250,7 @@ namespace UnrealBuildTool
 					// Create the working set provider per group.
 					using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, ProjectDirs, Logger))
 					{
-						await BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, Options, WriteOutdatedActionsFile, dependencyCache, Logger, bSkipPreBuildTargets, ActionTypeFilter:ActionTypeFilter);
+						await BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, Options, WriteOutdatedActionsFile, Logger, bSkipPreBuildTargets, ActionTypeFilter:ActionTypeFilter);
 					}
 				}
 			}
@@ -267,7 +263,7 @@ namespace UnrealBuildTool
 				using (Timeline.ScopeEvent("Saving caches"))
 				{
 					SourceFileMetadataCache.SaveAll();
-					dependencyCache.SaveAll();
+					CppDependencyCache.SaveAll();
 				}
 			}
 			return 0;
@@ -385,16 +381,15 @@ namespace UnrealBuildTool
 		/// <param name="WorkingSet">The source file working set</param>
 		/// <param name="Options">Additional options for the build</param>
 		/// <param name="WriteOutdatedActionsFile">Files to write the list of outdated actions to (rather than building them)</param>
-		/// <param name="cppDependencyCache"></param>
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="bSkipPreBuildTargets">If true then only the current target descriptors will be built.</param>
 		/// <param name="ActionTypeFilter">If specified, only actions of this type will be run</param>
 		/// <returns>Result from the compilation</returns>
-		public static async Task BuildAsync(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, bool bSkipPreBuildTargets = false, string? ActionTypeFilter = null)
+		public static async Task BuildAsync(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, BuildOptions Options, FileReference? WriteOutdatedActionsFile, ILogger Logger, bool bSkipPreBuildTargets = false, string? ActionTypeFilter = null)
 		{
-			(List<(TargetDescriptor, TargetMakefile)> Targets, List<Task> Tasks) = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true, cppDependencyCache);
+			(List<(TargetDescriptor, TargetMakefile)> Targets, List<Task> Tasks) = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true);
 
-			await BuildAsync(Targets, BuildConfiguration, Options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter);
+			await BuildAsync(Targets, BuildConfiguration, Options, WriteOutdatedActionsFile, Logger, ActionTypeFilter);
 
 			Task.WaitAll(Tasks.ToArray());
 		}
@@ -410,9 +405,8 @@ namespace UnrealBuildTool
 		/// <param name="WriteOutdatedActionsFile">Files to write the list of outdated actions to (rather than building them)</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="ActionTypeFilter">If specified, only actions of this type will be run</param>
-		/// <param name="cppDependencyCache"></param>
 		/// <returns>Result from the compilation</returns>
-		internal static async Task BuildAsync(List<(TargetDescriptor Descriptor, TargetMakefile Makefile)> Targets, BuildConfiguration BuildConfiguration, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, string? ActionTypeFilter=null)
+		internal static async Task BuildAsync(List<(TargetDescriptor Descriptor, TargetMakefile Makefile)> Targets, BuildConfiguration BuildConfiguration, BuildOptions Options, FileReference? WriteOutdatedActionsFile, ILogger Logger, string? ActionTypeFilter=null)
 		{
 			List<TargetDescriptor> TargetDescriptors = Targets.Select(T => T.Descriptor).ToList();
 			TargetMakefile[] Makefiles = Targets.Select(T => T.Makefile).ToArray();
@@ -420,11 +414,20 @@ namespace UnrealBuildTool
 			// Execute the build
 			if ((Options & BuildOptions.SkipBuild) == 0)
 			{
-				// Create the C++ dependency cache
-				for (int TargetIdx = 0; TargetIdx < Targets.Count; TargetIdx++)
+				Task<CppDependencyCache> CppDependenciesTask = Task.Run(() =>
 				{
-					cppDependencyCache.Mount(Targets[TargetIdx].Descriptor, Makefiles[TargetIdx].TargetType, Logger);
-				}
+					// Create the C++ dependency cache
+					CppDependencyCache CppDependencies = new CppDependencyCache();
+					for (int TargetIdx = 0; TargetIdx < Targets.Count; TargetIdx++)
+					{
+						using (GlobalTracer.Instance.BuildSpan("Reading dependency cache").StartActive())
+						{
+							TargetDescriptor TargetDescriptor = Targets[TargetIdx].Descriptor;
+							CppDependencies.Mount(TargetDescriptor, Targets[TargetIdx].Makefile.TargetType, Logger);
+						}
+					}
+					return CppDependencies;
+				});
 
 #if false // Doesn't seem to make things faster. Revisit since it feels like this should be faster
 				// Prepopulate directories
@@ -555,7 +558,7 @@ namespace UnrealBuildTool
 				}
 
 				// Wait for cpp dependencies task to finish
-				cppDependencyCache.WaitAsync();
+				CppDependencyCache CppDependencies = CppDependenciesTask.Result;
 
 				// Now that we have the dependencies object, optionally create the artifact cache
 				IActionArtifactCache? actionArtifactCache = null;
@@ -573,7 +576,7 @@ namespace UnrealBuildTool
 
 					Logger.LogInformation("Experimental artifact system using '{Directory}' in {Mode} mode", artifactDirectory.FullName, mode);
 
-					actionArtifactCache = ActionArtifactCache.CreateHordeFileCache(artifactDirectory, cppDependencyCache, s_memoryMappedFileCache.Value, Logger);
+					actionArtifactCache = ActionArtifactCache.CreateHordeFileCache(artifactDirectory, CppDependencies, s_memoryMappedFileCache.Value, Logger);
 					actionArtifactCache.EnableReads = BuildConfiguration.bArtifactRead;
 					actionArtifactCache.EnableWrites = BuildConfiguration.bArtifactWrites;
 					actionArtifactCache.LogCacheMisses = BuildConfiguration.bLogArtifactCacheMisses;
@@ -585,7 +588,7 @@ namespace UnrealBuildTool
 				if (ModuleDependencyActions.Count > 0)
 				{
 					ConcurrentDictionary<LinkedAction, bool> PreprocessActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>();
-					ActionGraph.GatherAllOutdatedActions(ModuleDependencyActions, History, PreprocessActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+					ActionGraph.GatherAllOutdatedActions(ModuleDependencyActions, History, PreprocessActionToOutdatedFlag, CppDependencies, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
 
 					List<LinkedAction> PreprocessActions = PreprocessActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key).ToList();
 					if (PreprocessActions.Count > 0)
@@ -619,13 +622,13 @@ namespace UnrealBuildTool
 							if (CppModulesAction != null && CppModulesAction.CompiledModuleInterfaceFile != null)
 							{
 								string? ProducedModule;
-								if (cppDependencyCache.TryGetProducedModule(ModuleDependencyAction.DependencyListFile!, Logger, out ProducedModule))
+								if (CppDependencies.TryGetProducedModule(ModuleDependencyAction.DependencyListFile!, Logger, out ProducedModule))
 								{
 									ModuleOutputs[ProducedModule] = CppModulesAction.CompiledModuleInterfaceFile;
 								}
 
 								List<(string Name, string BMI)>? ImportedModules;
-								if (cppDependencyCache.TryGetImportedModules(ModuleDependencyAction.DependencyListFile!, Logger, out ImportedModules))
+								if (CppDependencies.TryGetImportedModules(ModuleDependencyAction.DependencyListFile!, Logger, out ImportedModules))
 								{
 									ModuleImports[CppModulesAction.CompiledModuleInterfaceFile] = ImportedModules.Select(x => x.Name).ToList();
 								}
@@ -687,7 +690,7 @@ namespace UnrealBuildTool
 					}
 
 					// Plan the actions to execute for the build. For single file compiles, always rebuild the source file regardless of whether it's out of date.
-					ActionGraph.GatherAllOutdatedActions(PrerequisiteActions, History, ActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+					ActionGraph.GatherAllOutdatedActions(PrerequisiteActions, History, ActionToOutdatedFlag, CppDependencies, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
 				}
 
 				// Link the action graph again to sort it
@@ -736,7 +739,7 @@ namespace UnrealBuildTool
 					Logger.LogDebug("Re-evaluating action graph");
 					// Re-check the graph to remove any LiveCoding actions added by PatchActionsForTarget() that are already up to date.
 					ConcurrentDictionary<LinkedAction, bool> LiveActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>(Environment.ProcessorCount, MergedActionsToExecute.Count);
-					ActionGraph.GatherAllOutdatedActions(MergedActionsToExecute, History, LiveActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
+					ActionGraph.GatherAllOutdatedActions(MergedActionsToExecute, History, LiveActionToOutdatedFlag, CppDependencies, BuildConfiguration.bIgnoreOutdatedImportLibraries, Logger);
 					List<LinkedAction> LiveCodingActionsToExecute = LiveActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key).ToList();
 					ActionGraph.Link(LiveCodingActionsToExecute, Logger);
 					MergedActionsToExecute = LiveCodingActionsToExecute;
@@ -773,10 +776,7 @@ namespace UnrealBuildTool
 
 				// Save all the action histories now that files have been removed. We have to do this after deleting produced items to ensure that any
 				// items created during the build don't have the wrong command line.
-				{
-					using ITimelineEvent __ = Timeline.ScopeEvent($"SaveActionHistory");
-					History.Save();
-				}
+				History.Save();
 
 				// Create directories for the outdated produced items.
 				ActionGraph.CreateDirectoriesForProducedItems(MergedActionsToExecute);
@@ -1104,390 +1104,253 @@ namespace UnrealBuildTool
 		{
 			await Task.CompletedTask;
 
-			(List<(TargetDescriptor, TargetMakefile Makefile)> Targets, List<Task> Tasks) = CreateMakefiles(BuildConfiguration, [TargetDescriptor], WorkingSet, Logger, false, false, null);
+			(List<(TargetDescriptor, TargetMakefile Makefile)> Targets, List<Task> Tasks) = CreateMakefiles(BuildConfiguration, [TargetDescriptor], WorkingSet, Logger, false, false);
 
 			Task.WaitAll(Tasks.ToArray());
 			return Targets[0].Makefile;
 		}
 
-		// Function that will load makefile and check if it is valid. (First round of targets will have their makefiles loaded in parallel with other work)
-		private static (TargetMakefile? makefile, bool ranPrebuildScripts) LoadMakefile(FileReference location, TargetDescriptor descriptor, ISourceFileWorkingSet workingSet, ILogger logger)
+		private static (List<(TargetDescriptor, TargetMakefile)>, List<Task>) CreateMakefiles(BuildConfiguration BuildConfiguration, List<TargetDescriptor> TargetDescriptors, ISourceFileWorkingSet WorkingSet, ILogger Logger, bool runInitScripts, bool bSkipPreBuildTargets)
 		{
-			string? ReasonNotLoaded;
-			TargetMakefile? makefile = TargetMakefile.Load(location, descriptor.ProjectFile, descriptor.Platform, descriptor.AdditionalArguments.GetRawArray(), logger, out ReasonNotLoaded);
-			if (makefile == null)
+			List<(TargetDescriptor descriptor, TargetMakefile makefile)> targets = new();
+			List<Task> tasks = [];
+
+			while (TargetDescriptors.Count != 0) // TargetDescriptors will be reallocated for PrebuildTargets
 			{
-				logger.LogInformation("Creating makefile for {DescriptorName} ({ReasonNotLoaded})", descriptor.Name, ReasonNotLoaded);
-				return (null, false);
-			}
+				bool skipRulesCompile = BuildConfiguration.bSkipRulesCompile;
+				bool forceRulesCompile = BuildConfiguration.bForceRulesCompile;
+				bool usePrecompiled = BuildConfiguration.bUsePrecompiled;
 
-			// Execute the scripts.
-			Utils.ExecuteCustomBuildSteps(makefile.PreBuildScripts, logger);
+				(TargetRules rules, RulesAssembly assembly)[] rules = new (TargetRules, RulesAssembly)[TargetDescriptors.Count];
+				Task<SourceFileMetadataCache>[] metadataCaches = new Task<SourceFileMetadataCache>[TargetDescriptors.Count];
 
-			// Check that the makefile is still valid
-			string? Reason;
-			if (!TargetMakefile.IsValidForSourceFiles(makefile, descriptor.ProjectFile, descriptor.Platform, workingSet, logger, out Reason))
-			{
-				logger.LogInformation("Invalidating makefile for {DescriptorName} ({Reason})", descriptor.Name, Reason);
-				return (null, true);
-			}
 
-			return (makefile, true);
-		}
-
-		private static (List<(TargetDescriptor, TargetMakefile)>, List<Task>) CreateMakefiles(BuildConfiguration buildConfiguration, List<TargetDescriptor> descriptors, ISourceFileWorkingSet workingSet, ILogger logger, bool runInitScripts, bool skipPreBuildTargets, CppDependencyCache? cppDependencyCache)
-		{
-			List<(TargetDescriptor descriptor, TargetMakefile makefile)> outTargets = new();
-			List<Task> outTasks = [];
-
-			int helperCount = buildConfiguration.bParallelMakefileGeneration ? -1 : 0;
-
-			Dictionary<FileReference, Task<SourceFileMetadataCache>> sourceFileMetadataCaches = [];
-
-			while (descriptors.Count != 0) // descriptors list will be reallocated for PrebuildTargets. hence the while-loop
-			{
-				int descriptorCount = descriptors.Count;
-				bool skipRulesCompile = buildConfiguration.bSkipRulesCompile;
-				bool forceRulesCompile = buildConfiguration.bForceRulesCompile;
-				bool usePrecompiled = buildConfiguration.bUsePrecompiled;
-
-				FileReference?[] makefileLocations = new FileReference[descriptorCount];
-				UEBuildTarget[] buildTargets = new UEBuildTarget[descriptorCount];
-
-				// Start loading unique makefiles
-				Dictionary<FileReference, Task<(TargetMakefile?, bool)>> preLoadedMakefiles = [];
-				if (buildConfiguration.bUseUBTMakefiles)
+				// Build all rules objects
+				Parallel2.For(0, TargetDescriptors.Count, (index) =>
 				{
-					for (int index = 0; index != descriptorCount; ++index)
+					TargetDescriptor TargetDescriptor = TargetDescriptors[index];
+					metadataCaches[index] = Task.Run(() => SourceFileMetadataCache.CreateHierarchy(TargetDescriptor.ProjectFile, Logger));
+					rules[index] = UEBuildTarget.CreateRulesObject(TargetDescriptor, skipRulesCompile, forceRulesCompile, usePrecompiled, TargetDescriptor.IntermediateEnvironment, Logger);
+				});
+
+				// Use rules objects to figure out how to group work. We can't run targets that write to same folders in parallel
+				Dictionary<string, List<int>> buildGroups = [];
+
+				for (int i = 0; i < TargetDescriptors.Count; ++i)
+				{
+					TargetDescriptor targetDescriptor = TargetDescriptors[i];
+					string platformIntermediateFolderNoArch = UEBuildTarget.GetPlatformIntermediateFolder(targetDescriptor.Platform, null, false);
+					string appName = UEBuildTarget.GetAppName(rules[i].rules);
+
+					if (!buildGroups.TryGetValue(appName, out var group))
 					{
-						TargetDescriptor descriptor = descriptors[index];
-						FileReference makefileLocation = TargetMakefile.GetLocation(descriptor.ProjectFile, descriptor.Name, descriptor.Platform, descriptor.Architectures, descriptor.Configuration, descriptor.IntermediateEnvironment);
-						makefileLocations[index] = makefileLocation;
-						if (!preLoadedMakefiles.ContainsKey(makefileLocation))
-						{
-							preLoadedMakefiles.Add(makefileLocation, Task.Run(() => { return LoadMakefile(makefileLocation, descriptor, workingSet, logger); }));
-						}
+						group = new();
+						buildGroups.Add(appName, group);
 					}
+
+					group.Add(i);
 				}
 
-				// All appnames have unique folders. So if appnames are different we can run them in parallel.
-				// The reason we can't run different targets with same appname in parallel is because of codegen (since codegen is not in target folder)
-				// LyraEditor, QAGameEditor etc has the same appname (UnrealEditor) but same codegen folder (for engine part at least)
-				Dictionary<string, List<int>> appNameTargetGroups = [];
+				List<TargetDescriptor> newTargetDescriptors = [];
 
-				// Build all rules objects and populate groups. Start loading makefiles
-				Parallel2.For(0, descriptorCount, (index) =>
+				// TODO: We also want to handle different configs.. they can't run UHT etc at the same time but can do the other things..
+				// ... so ne need to get that support in here too
+
+
+				//Parallel2.ForEach(buildGroups, kv =>
+				foreach (KeyValuePair<string, List<int>> kv in buildGroups)
 				{
-					TargetDescriptor descriptor = descriptors[index];
+					Task? LastSaveMakefileTask = null;
+					Task? LastUHTTimestampTask = null;
 
-					// Create task to load source file metadata cache already here, it will be used later on
-					if (descriptor.ProjectFile != null)
+					List<int> buildGroup = kv.Value;
+					for (int i = 0; i != buildGroup.Count; ++i)
 					{
-						lock (sourceFileMetadataCaches)
+						int index = buildGroup[i];
+						TargetDescriptor TargetDescriptor = TargetDescriptors[index];
+
+						using ITimelineEvent SetupScope = Timeline.ScopeEvent($"{TargetDescriptor.Name} {TargetDescriptor.Platform} {TargetDescriptor.Configuration}");
+
+						if (runInitScripts)
 						{
-							if (!sourceFileMetadataCaches.ContainsKey(descriptor.ProjectFile))
+							// Create and execute the init scripts
+							FileReference[] InitScripts = CreateInitScripts(TargetDescriptor);
+							if (InitScripts.Length > 0)
 							{
-								sourceFileMetadataCaches.Add(descriptor.ProjectFile, Task.Run(() => SourceFileMetadataCache.CreateHierarchy(descriptor.ProjectFile, logger)));
+								Utils.ExecuteCustomBuildSteps(InitScripts, Logger);
+							}
+						}
+
+						FileReference? SaveToLocation = null;
+
+						// Get the path to the makefile for this target
+						FileReference? MakefileLocation = null;
+						if (BuildConfiguration.bUseUBTMakefiles)
+						{
+							MakefileLocation = TargetMakefile.GetLocation(TargetDescriptor.ProjectFile, TargetDescriptor.Name, TargetDescriptor.Platform, TargetDescriptor.Architectures, TargetDescriptor.Configuration, TargetDescriptor.IntermediateEnvironment);
+						}
+
+						// Need to make sure to wait on previous run's makefile
+						LastSaveMakefileTask?.Wait();
+
+						// Try to load an existing makefile
+						TargetMakefile? Makefile = null;
+						if (MakefileLocation != null)
+						{
+							using (GlobalTracer.Instance.BuildSpan("TargetMakefile.Load()").StartActive())
+							{
+								string? ReasonNotLoaded;
+								Makefile = TargetMakefile.Load(MakefileLocation, TargetDescriptor.ProjectFile, TargetDescriptor.Platform, TargetDescriptor.AdditionalArguments.GetRawArray(), Logger, out ReasonNotLoaded);
+								if (Makefile == null)
+								{
+									Logger.LogInformation("Creating makefile for {TargetDescriptorName} ({ReasonNotLoaded})", TargetDescriptor.Name, ReasonNotLoaded);
+								}
+							}
+						}
+
+						// If we have a makefile, execute the pre-build steps and check it's still valid
+						bool bHasRunPreBuildScripts = false;
+						if (Makefile != null)
+						{
+							// Execute the scripts.
+							Utils.ExecuteCustomBuildSteps(Makefile.PreBuildScripts, Logger);
+
+							// Don't run the pre-build steps again, even if we invalidate the makefile.
+							bHasRunPreBuildScripts = true;
+
+							// Check that the makefile is still valid
+							string? Reason;
+							if (!TargetMakefile.IsValidForSourceFiles(Makefile, TargetDescriptor.ProjectFile, TargetDescriptor.Platform, WorkingSet, Logger, out Reason))
+							{
+								Logger.LogInformation("Invalidating makefile for {TargetDescriptorName} ({Reason})", TargetDescriptor.Name, Reason);
+								Makefile = null;
+							}
+						}
+
+						// Need to make sure to wait on previous run's timestamp since there are targets that write to same place..
+						LastUHTTimestampTask?.Wait();
+
+						Task? uhtTimeStampsTask = null;
+
+						// If we couldn't load a makefile, create a new one
+						if (Makefile == null)
+						{
+							// Create the target
+							UEBuildTarget Target = new UEBuildTarget(TargetDescriptor, new ReadOnlyTargetRules(rules[index].rules), rules[index].assembly, metadataCaches[index].Result, Logger);
+							Target.PreBuildSetup(Logger);
+
+							// Create the pre-build scripts
+							FileReference[] PreBuildScripts = Target.CreatePreBuildScripts();
+
+							// Execute the pre-build scripts
+							if (!bHasRunPreBuildScripts)
+							{
+								Utils.ExecuteCustomBuildSteps(PreBuildScripts, Logger);
+								bHasRunPreBuildScripts = true;
+							}
+
+							// Build the target
+							using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Build()").StartActive())
+							{
+								(Makefile, uhtTimeStampsTask) = Target.BuildMakefile(BuildConfiguration, WorkingSet, TargetDescriptor, Logger);
+							}
+
+							Makefile.MemoryPerActionGB = Target.Rules.MemoryPerActionGB;
+
+							// Save the pre-build scripts onto the makefile
+							Makefile.PreBuildScripts = PreBuildScripts;
+
+							// Save the additional command line arguments
+							Makefile.AdditionalArguments = TargetDescriptor.AdditionalArguments.GetRawArray();
+
+							// Save the environment variables
+							foreach (System.Collections.DictionaryEntry? EnvironmentVariable in Environment.GetEnvironmentVariables())
+							{
+								if (EnvironmentVariable != null)
+								{
+									Makefile.EnvironmentVariables.Add(Tuple.Create((string)EnvironmentVariable.Value.Key, (string)EnvironmentVariable.Value.Value!));
+								}
+							}
+
+							// Save the makefile for next time
+							if (MakefileLocation != null)
+							{
+								SaveToLocation = MakefileLocation;
+							}
+						}
+						else
+						{
+							// Restore the environment variables
+							foreach (Tuple<string, string> EnvironmentVariable in Makefile.EnvironmentVariables)
+							{
+								Environment.SetEnvironmentVariable(EnvironmentVariable.Item1, EnvironmentVariable.Item2);
+							}
+
+#if __VPROJECT_AVAILABLE__
+							Task VNITask = Task.CompletedTask;
+							// Same for VNI
+							if (Makefile.VNIModules.Count > 0)
+							{
+								VNITask = Task.Run(() => VNIExecution.ExecuteVNITool(Makefile, TargetDescriptor, Logger));
+							}
+#endif
+							// If the target needs UHT to be run, we'll go ahead and do that now
+							if (Makefile.UObjectModules.Count > 0)
+							{
+								(Task uhtRunTask, uhtTimeStampsTask) = UHTExecution.ExecuteHeaderToolIfNecessary(BuildConfiguration, TargetDescriptor.ProjectFile, Makefile, TargetDescriptor.Name, Logger, true);
+								uhtRunTask.Wait();
+							}
+
+#if __VPROJECT_AVAILABLE__
+							VNITask.Wait();
+#endif
+						}
+
+						targets.Add((TargetDescriptor, Makefile));
+
+						LastUHTTimestampTask = uhtTimeStampsTask;
+
+						if (SaveToLocation != null)
+						{
+							LastSaveMakefileTask = Task.Run(() =>
+							{
+								using ITimelineEvent _ = Timeline.ScopeEvent($"SavingMakefile");
+								Makefile.Save(SaveToLocation);
+							});
+						}
+
+						if (!bSkipPreBuildTargets)
+						{
+							foreach (TargetInfo PreBuildTarget in Makefile.PreBuildTargets)
+							{
+								lock (newTargetDescriptors)
+								{
+									newTargetDescriptors.Add(TargetDescriptor.FromTargetInfo(PreBuildTarget));
+								}
 							}
 						}
 					}
 
-					// Compile/load assembly and create target rules
-					(TargetRules rules, RulesAssembly assembly) = UEBuildTarget.CreateRulesObject(descriptor, skipRulesCompile, forceRulesCompile, usePrecompiled, descriptor.IntermediateEnvironment, logger);
-
-					// Create the target. Ctor does not do much so we can create it regardless if we are building it or not
-					UEBuildTarget buildTarget = new(descriptor, new ReadOnlyTargetRules(rules), assembly, logger);
-					buildTargets[index] = buildTarget;
-
-					// Queue up cppdependencies loading
-					if (cppDependencyCache != null)
+					if (LastSaveMakefileTask != null)
 					{
-						cppDependencyCache.MountAsync(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
-					}
-
-					// Add target to proper app name group
-					string appName = $"{buildTarget.AppName}_{buildTarget.Platform}";
-					lock (appNameTargetGroups)
-					{
-						if (!appNameTargetGroups.TryGetValue(appName, out List<int>? appNameTarget))
+						lock (tasks)
 						{
-							appNameTarget = new();
-							appNameTargetGroups.Add(appName, appNameTarget);
-						}
-
-						appNameTarget.Add(index);
-					}
-				}, helperCount);
-
-				UEBuildTarget.BuildContext?[] buildContexts = new UEBuildTarget.BuildContext?[descriptorCount];
-				TargetMakefile?[] makefiles = new TargetMakefile?[descriptorCount];
-				ITimelineEvent?[] targetTimelines = new ITimelineEvent?[descriptorCount];
-
-				// Will be populated with prebuild targets if there are any
-				List<TargetDescriptor> newDescriptors = [];
-
-				// Run all appname groups in parallel
-				Parallel2.ForEach(appNameTargetGroups, kv =>
-				{
-					List<int> appNameTargets = kv.Value;
-					appNameTargets.Sort(); // To build in same order as registered
-
-					// All targets with same code gen folder but different engine intermediate dir can run in parallel
-					// but they need to sync up for when code gen happens (UHT/VNI)
-
-					Dictionary<DirectoryReference, List<int>> intermediateFolderGroups = [];
-					int maxTargetsInIntermediateCount = 0;
-
-					for (int i = 0; i != appNameTargets.Count; ++i)
-					{
-						int index = appNameTargets[i];
-						UEBuildTarget buildTarget = buildTargets[index];
-						DirectoryReference dir = buildTarget.EngineIntermediateDirectory;
-						if (!intermediateFolderGroups.TryGetValue(dir, out List<int>? intermediateFolderGroup))
-						{
-							intermediateFolderGroup = new();
-							intermediateFolderGroups.Add(dir, intermediateFolderGroup);
-						}
-						intermediateFolderGroup.Add(index);
-						maxTargetsInIntermediateCount = Math.Max(maxTargetsInIntermediateCount, intermediateFolderGroup.Count);
-					}
-
-					// We need to track save makefile task so we can wait for it in case we need to load it again.
-					// TODO: Just reuse previous one. we don't need to save until we are on the last one.
-					Task?[] lastSaveMakefileTask = new Task?[descriptorCount]; // This must be allocated in here because it is iterated when all passes are done
-
-					List<UEBuildTarget.CodeGenContext>? lastContextsForCodeGen = null;
-
-					// Split up in passes. We run one target from each intermediate folder.
-					for (int passIt = 0; passIt != maxTargetsInIntermediateCount; ++passIt)
-					{
-						List<UEBuildTarget.CodeGenContext> contextsForCodeGen = [];
-
-						// Do everyting up to code gen in parallel
-						Parallel2.ForEach(intermediateFolderGroups.Values, intermediateFolderGroup =>
-						{
-							if (passIt >= intermediateFolderGroup.Count)
-							{
-								return; // This group is done
-							}
-
-							int index = intermediateFolderGroup[passIt];
-							TargetDescriptor descriptor = descriptors[index];
-
-							targetTimelines[index] = Timeline.ScopeEvent($"{descriptor.Name} {descriptor.Platform} {descriptor.Configuration}");
-
-							if (runInitScripts)
-							{
-								// Create and execute the init scripts
-								FileReference[] InitScripts = CreateInitScripts(descriptor);
-								if (InitScripts.Length > 0)
-								{
-									Utils.ExecuteCustomBuildSteps(InitScripts, logger);
-								}
-							}
-
-							TargetMakefile? makefile = null;
-							bool ranPrebuildScripts = false;
-
-							FileReference? makefileLocation = makefileLocations[index];
-							if (makefileLocation != null)
-							{
-								Task<(TargetMakefile?, bool)>? makefileTask = null;
-								lock (preLoadedMakefiles)
-								{
-									if (preLoadedMakefiles.TryGetValue(makefileLocation, out makefileTask))
-									{
-										preLoadedMakefiles.Remove(makefileLocation);
-									}
-								}
-								if (makefileTask != null)
-								{
-									(makefile, ranPrebuildScripts) = makefileTask.Result;
-								}
-								else
-								{
-									// Need to make sure to wait on previous run's makefile
-									lastSaveMakefileTask[index]?.Wait();
-									lastSaveMakefileTask[index] = null;
-									(makefile, ranPrebuildScripts) = LoadMakefile(makefileLocation, descriptor, workingSet, logger);
-								}
-							}
-
-							UEBuildTarget buildTarget = buildTargets[index];
-
-							List<UEBuildTarget.GenerateHeaderFunc> generatedHeaderFuncs = [];
-
-							// If we couldn't load a valid makefile, create a new one
-							if (makefile == null)
-							{
-								buildTarget.PreBuildSetup(logger);
-
-								// Create the pre-build scripts
-								FileReference[] PreBuildScripts = buildTarget.CreatePreBuildScripts();
-
-								// Execute the pre-build scripts
-								if (!ranPrebuildScripts)
-								{
-									Utils.ExecuteCustomBuildSteps(PreBuildScripts, logger);
-									ranPrebuildScripts = true;
-								}
-
-								SourceFileMetadataCache sourceFileMetaDataCache;
-								if (descriptor.ProjectFile != null)
-								{
-									sourceFileMetaDataCache = sourceFileMetadataCaches[descriptor.ProjectFile].Result;
-								}
-								else
-								{
-									sourceFileMetaDataCache = SourceFileMetadataCache.CreateHierarchy(null, logger);
-								}
-
-								// Build the target
-								UEBuildTarget.BuildContext context = buildTarget.BuildMakefile1(descriptor, logger, sourceFileMetaDataCache);
-								buildContexts[index] = context;
-
-								makefile = context.Makefile;
-
-								makefile.PreBuildScripts = PreBuildScripts;
-
-								makefile.MemoryPerActionGB = buildTarget.Rules.MemoryPerActionGB;
-
-								// Save the additional command line arguments
-								makefile.AdditionalArguments = descriptor.AdditionalArguments.GetRawArray();
-
-								generatedHeaderFuncs = context.GenerateHeaderFuncs;
-							}
-
-							lock (contextsForCodeGen)
-							{
-								contextsForCodeGen.Add(new UEBuildTarget.CodeGenContext()
-								{
-									Descriptor = descriptor,
-									Makefile = makefile!,
-									TargetName = buildTarget.TargetName,
-									GenerateHeaderFuncs = generatedHeaderFuncs,
-								});
-							}
-							makefiles[index] = makefile;
-						}, helperCount);
-
-
-						// Make sure to wait for previous pass codegen and timestamp writes
-						if (lastContextsForCodeGen != null)
-						{
-							UEBuildTarget.WaitCodeGen(lastContextsForCodeGen);
-							Task.WaitAll(UEBuildTarget.GetTimestampTasks(lastContextsForCodeGen).ToArray());
-						}
-
-						// Sort codegen based on config with Shipping last.
-						// Since shipping often has fewer modules, that means previous configs will include later ones
-						contextsForCodeGen.SortBy(context => context.Descriptor.Configuration);
-
-						// Run codegen for all targets
-						UEBuildTarget.RunCodeGen(buildConfiguration, contextsForCodeGen, logger);
-
-
-						// Go wide again and finish the work
-						Parallel2.ForEach(intermediateFolderGroups.Values, intermediateFolderGroup =>
-						{
-							if (passIt >= intermediateFolderGroup.Count)
-							{
-								return; // This group is done
-							}
-
-							int index = intermediateFolderGroup[passIt];
-							TargetDescriptor descriptor = descriptors[index];
-
-							TargetMakefile makefile = makefiles[index]!;
-							UEBuildTarget.BuildContext? buildContext = buildContexts[index];
-
-							if (buildContext != null)
-							{
-								UEBuildTarget buildTarget = buildTargets[index];
-
-								buildTarget.BuildMakefile2(workingSet, logger, buildContext);
-
-								// Save the makefile for next time
-								if (makefileLocations[index] != null)
-								{
-									// Save the environment variables. Toolchains etc might set environment variables
-									// and we want to be able to restore them on runs where makefile is not invalidated.
-									// We know they can contain other target's environment variables too which is bad but by-design atm.
-									foreach (System.Collections.DictionaryEntry? EnvironmentVariable in Environment.GetEnvironmentVariables())
-									{
-										if (EnvironmentVariable != null)
-										{
-											makefile.EnvironmentVariables.Add(Tuple.Create((string)EnvironmentVariable.Value.Key, (string)EnvironmentVariable.Value.Value!));
-										}
-									}
-
-									lastSaveMakefileTask[index] = Task.Run(() =>
-									{
-										using ITimelineEvent _ = Timeline.ScopeEvent($"SavingMakefile");
-										makefile.Save(makefileLocations[index]!);
-									});
-								}
-							}
-							else
-							{
-								// Restore the environment variables
-								foreach (Tuple<string, string> EnvironmentVariable in makefile.EnvironmentVariables)
-								{
-									Environment.SetEnvironmentVariable(EnvironmentVariable.Item1, EnvironmentVariable.Item2);
-								}
-							}
-
-							lock (outTargets)
-							{
-								outTargets.Add((descriptor, makefile));
-							}
-
-							if (!skipPreBuildTargets)
-							{
-								foreach (TargetInfo PreBuildTarget in makefile.PreBuildTargets)
-								{
-									lock (newDescriptors)
-									{
-										newDescriptors.Add(TargetDescriptor.FromTargetInfo(PreBuildTarget));
-									}
-								}
-							}
-
-							targetTimelines[index]?.Finish();
-						}, helperCount);
-
-						lastContextsForCodeGen = contextsForCodeGen;
-					}
-
-					// All passes are done.
-
-					if (lastContextsForCodeGen != null)
-					{
-						List<Task> timestampTasks = UEBuildTarget.GetTimestampTasks(lastContextsForCodeGen);
-						UEBuildTarget.WaitCodeGen(lastContextsForCodeGen);
-
-						lock (outTasks)
-						{
-							outTasks.AddRange(timestampTasks);
+							tasks.Add(LastSaveMakefileTask);
 						}
 					}
-
-					foreach (Task? task in lastSaveMakefileTask)
+					if (LastUHTTimestampTask != null)
 					{
-						if (task != null)
+						lock (tasks)
 						{
-							lock (outTasks)
-							{
-								outTasks.Add(task);
-							}
+							tasks.Add(LastUHTTimestampTask);
 						}
 					}
-				}, helperCount);
+				}//);
 
-				descriptors = newDescriptors;
+				TargetDescriptors = newTargetDescriptors;
 			}
 
-			return (outTargets, outTasks);
+			return (targets, tasks);
 		}
 
 		/// <summary>

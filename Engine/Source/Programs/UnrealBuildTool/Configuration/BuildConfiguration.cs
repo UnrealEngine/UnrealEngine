@@ -264,9 +264,6 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool? bForceUnityBuild { get; set; }
 
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bParallelMakefileGeneration { get; set; } = true;
-
 		/// <summary>
 		/// Intermediate environment. Determines if the intermediates end up in a different folder than normal.
 		/// </summary>

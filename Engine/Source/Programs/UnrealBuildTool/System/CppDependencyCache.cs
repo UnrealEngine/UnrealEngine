@@ -75,6 +75,11 @@ namespace UnrealBuildTool
 			public FileReference Location;
 
 			/// <summary>
+			/// Directory for files to cache dependencies for.
+			/// </summary>
+			public DirectoryReference BaseDir;
+
+			/// <summary>
 			/// Map from file item to dependency info
 			/// </summary>
 			public ConcurrentDictionary<FileItem, DependencyInfo> DependencyFileToInfo = new ConcurrentDictionary<FileItem, DependencyInfo>();
@@ -85,17 +90,20 @@ namespace UnrealBuildTool
 			public bool bModified;
 
 			/// <summary>
-			/// Whether the partition has been loaded or not
-			/// </summary>
-			public bool Loaded;
-
-			/// <summary>
 			/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.
 			/// </summary>
 			/// <param name="Location">File to store the cache</param>
-			public CachePartition(FileReference Location)
+			/// <param name="BaseDir">Base directory for files that this cache should store data for</param>
+			/// <param name="Logger">Logger for output</param>
+			public CachePartition(FileReference Location, DirectoryReference BaseDir, ILogger Logger)
 			{
 				this.Location = Location;
+				this.BaseDir = BaseDir;
+
+				if (FileReference.Exists(Location))
+				{
+					Read(Logger);
+				}
 			}
 
 			/// <summary>
@@ -156,9 +164,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of partitions
 		/// </summary>
-		List<(DirectoryReference Root, List<(string Filter, CachePartition Partition)>)> GlobalPartitions = [];
+		List<CachePartition> Partitions = new List<CachePartition>();
 
-		List<Task> GlobalTasks = [];
+		/// <summary>
+		/// Static cache of all constructed dependency caches
+		/// </summary>
+		static Dictionary<FileReference, CachePartition> GlobalPartitions = new Dictionary<FileReference, CachePartition>();
 
 		/// <summary>
 		/// Minimum version of a MSVC source dependency json
@@ -243,13 +254,11 @@ namespace UnrealBuildTool
 			}
 		}
 
-		readonly string SearchString = $"Intermediate{Path.DirectorySeparatorChar}Build";
-
 		/// <summary>
-		/// Attempts to read dependencies from the given file.
+		/// Attempts to read the dependencies from the given input file
 		/// </summary>
 		/// <param name="InputFile">File to be read</param>
-		/// <param name="Logger">Logger</param>
+		/// <param name="Logger">Logger for output</param>
 		/// <param name="OutInfo">The dependency info</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
 		private bool TryGetDependencyInfo(FileItem InputFile, ILogger Logger, [NotNullWhen(true)] out DependencyInfo? OutInfo)
@@ -260,65 +269,45 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			ReadOnlySpan<char> FullName = InputFile.FullName;
-			int index = FullName.IndexOf(SearchString, FileReference.Comparison);
-			if (index == -1)
+			try
 			{
-				Logger.LogWarning($"Path {InputFile} is not under intermediate folder");
+				return TryGetDependencyInfoInternal(InputFile, out OutInfo);
+			}
+			catch (Exception Ex)
+			{
+				Logger.LogDebug("Unable to read {File}:\n{Ex}", InputFile, ExceptionUtils.FormatExceptionDetails(Ex));
 				OutInfo = null;
 				return false;
 			}
+		}
 
-			int start = index + SearchString.Length + 1;
-			ReadOnlySpan<char> filterPath = FullName.Slice(index + SearchString.Length + 1);
-
-			CachePartition? partition = null;
-
-			foreach (var root in GlobalPartitions)
+		/// <summary>
+		/// Attempts to read dependencies from the given file.
+		/// </summary>
+		/// <param name="InputFile">File to be read</param>
+		/// <param name="OutInfo">The dependency info</param>
+		/// <returns>True if the input file exists and the dependencies were read</returns>
+		private bool TryGetDependencyInfoInternal(FileItem InputFile, [NotNullWhen(true)] out DependencyInfo? OutInfo)
+		{
+			foreach (CachePartition Partition in Partitions)
 			{
-				if (!InputFile.Location.IsUnderDirectory(root.Root))
+				if (InputFile.Location.IsUnderDirectory(Partition.BaseDir))
 				{
-					continue;
-				}
-
-				foreach (var entry in root.Item2)
-				{
-					if (filterPath.StartsWith(entry.Filter, FileReference.Comparison))
+					DependencyInfo? Info;
+					if (!Partition.DependencyFileToInfo.TryGetValue(InputFile, out Info) || InputFile.LastWriteTimeUtc.Ticks > Info.LastWriteTimeUtc)
 					{
-						partition = entry.Partition;
-						break;
+						Info = ReadDependencyInfo(InputFile);
+						Partition.DependencyFileToInfo.AddOrUpdate(InputFile, Info, (k, v) => Info);
+						Partition.bModified = true;
 					}
-				}
-				break;
 
-			}
-
-			if (partition == null)
-			{
-				Logger.LogWarning($"There is no partition covering path to {InputFile}!");
-				OutInfo = null;
-				return false;
-			}
-
-			DependencyInfo? Info;
-			if (!partition.DependencyFileToInfo.TryGetValue(InputFile, out Info) || InputFile.LastWriteTimeUtc.Ticks > Info.LastWriteTimeUtc)
-			{
-				try
-				{
-					Info = ReadDependencyInfo(InputFile);
-					partition.DependencyFileToInfo.AddOrUpdate(InputFile, Info, (k, v) => Info);
-					partition.bModified = true;
-				}
-				catch (Exception Ex)
-				{
-					Logger.LogDebug("Unable to read {File}:\n{Ex}", InputFile, ExceptionUtils.FormatExceptionDetails(Ex));
-					OutInfo = null;
-					return false;
+					OutInfo = Info;
+					return true;
 				}
 			}
 
-			OutInfo = Info;
-			return true;
+			OutInfo = null;
+			return false;
 		}
 
 		/// <summary>
@@ -327,7 +316,7 @@ namespace UnrealBuildTool
 		/// <param name="InputFile">File to be read</param>
 		/// <param name="OutDependencyItems">Receives a list of output items</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		public bool TryGetDependenciesUncached(FileItem InputFile, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
+		public static bool TryGetDependenciesUncached(FileItem InputFile, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
 		{
 			if (!InputFile.Exists)
 			{
@@ -348,128 +337,76 @@ namespace UnrealBuildTool
 		/// <returns>Dependency cache hierarchy for the given project</returns>
 		public void Mount(TargetDescriptor TargetDescriptor, TargetType TargetType, ILogger Logger)
 		{
-
-			string AppName = TargetDescriptor.Name;
-			if (TargetDescriptor.ProjectFile == null || !Unreal.IsEngineInstalled())
-			{
-				if (TargetType == TargetType.Program)
-				{
-					AppName = TargetDescriptor.Name;
-				}
-				else
-				{
-					AppName = UEBuildTarget.GetAppNameForTargetType(TargetType);
-				}
-			}
-			Mount(TargetDescriptor.ProjectFile, AppName, TargetDescriptor.Platform, TargetDescriptor.Configuration, TargetDescriptor.Architectures, TargetDescriptor.IntermediateEnvironment, Logger);
-		}
-
-		/// <summary>
-		/// Same as Mount but in a task
-		/// </summary>
-		public void MountAsync(TargetDescriptor descriptor, string AppName, UnrealIntermediateEnvironment intermediateEnvironment, ILogger logger)
-		{
-			lock (GlobalTasks)
-			{
-				GlobalTasks.Add(Task.Run(() =>
-				{
-					Mount(descriptor.ProjectFile, AppName, descriptor.Platform, descriptor.Configuration, descriptor.Architectures, intermediateEnvironment, logger);
-				}));
-			}
-		}
-
-		public void WaitAsync()
-		{
-			Task[] tasks;
-			lock (GlobalTasks)
-			{
-				tasks = GlobalTasks.ToArray();
-				GlobalTasks.Clear();
-			}
-
-			using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"CppDependencyCacheWait");
-			Task.WaitAll(tasks);
+			Mount(TargetDescriptor.ProjectFile, TargetDescriptor.Name, TargetDescriptor.Platform, TargetDescriptor.Configuration, TargetType, TargetDescriptor.Architectures, TargetDescriptor.IntermediateEnvironment, Logger);
 		}
 
 		/// <summary>
 		/// Creates a cache hierarchy for a particular target
 		/// </summary>
 		/// <param name="ProjectFile">Project file for the target being built</param>
-		/// <param name="AppName">Name of the app.</param>
+		/// <param name="TargetName">Name of the target</param>
 		/// <param name="Platform">Platform being built</param>
 		/// <param name="Configuration">Configuration being built</param>
+		/// <param name="TargetType">The target type</param>
 		/// <param name="Architectures">The target architectures</param>
 		/// <param name="IntermediateEnvironment">Intermediate environment to use</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Dependency cache hierarchy for the given project</returns>
-		public void Mount(FileReference? ProjectFile, string AppName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, UnrealIntermediateEnvironment IntermediateEnvironment, ILogger Logger)
+		public void Mount(FileReference? ProjectFile, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, UnrealArchitectures Architectures, UnrealIntermediateEnvironment IntermediateEnvironment, ILogger Logger)
 		{
-			using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"CppDependencyCache");
-
-			AppName = UEBuildTarget.GetTargetIntermediateFolderName(AppName, IntermediateEnvironment);
-
-			string GetFilterPath(UnrealTargetConfiguration Configuration)
+			string AppName = TargetName;
+			if (ProjectFile == null || !Unreal.IsEngineInstalled())
 			{
-				StringBuilder sb = new();
-				sb.Append(Platform).Append(Path.DirectorySeparatorChar).Append(UnrealArchitectureConfig.ForPlatform(Platform).GetFolderNameForArchitectures(Architectures)).Append(Path.DirectorySeparatorChar);
-				sb.Append(AppName).Append(Path.DirectorySeparatorChar).Append(Configuration);
-				return sb.ToString();
-			}
-
-			void AddPartition(DirectoryReference rootPath, string filterPath)
-			{
-				CachePartition? partition = null;
-				lock (GlobalPartitions)
+				if (TargetType == TargetType.Program)
 				{
-					var root = GlobalPartitions.FirstOrDefault(e => e.Root == rootPath);
-					if (root.Root == null)
-					{
-						root = new(rootPath, new());
-						GlobalPartitions.Add(root);
-					}
-					var filters = root.Item2;
-					var filter = filters.FirstOrDefault(f => f.Filter == filterPath);
-					partition = filter.Partition;
-					if (partition == null)
-					{
-						FileReference location = FileReference.Combine(rootPath, "Intermediate", "Build", filterPath, "DependencyCache.bin");
-						partition = new CachePartition(location);
-						filters.Add((filterPath, partition));
-					}
+					AppName = TargetName;
 				}
-
-				lock (partition)
+				else
 				{
-					if (!partition.Loaded)
-					{
-						partition.Loaded = true;
-						if (FileReference.Exists(partition.Location))
-						{
-							partition.Read(Logger);
-						}
-					}
+					AppName = UEBuildTarget.GetAppNameForTargetType(TargetType);
 				}
-
 			}
 
-			AddPartition(Unreal.WritableEngineDirectory, GetFilterPath(Configuration));
-			if (Configuration == UnrealTargetConfiguration.DebugGame)
-			{
-				AddPartition(Unreal.WritableEngineDirectory, GetFilterPath(UnrealTargetConfiguration.Development));
-			}
+			FileReference EngineCacheLocation = FileReference.Combine(Unreal.WritableEngineDirectory, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), UEBuildTarget.GetTargetIntermediateFolderName(AppName, IntermediateEnvironment), Configuration.ToString(), "DependencyCache.bin");
+			FindOrAddPartition(EngineCacheLocation, Unreal.EngineDirectory, Logger);
 
 			if (ProjectFile != null)
 			{
-				AddPartition(ProjectFile.Directory, GetFilterPath(Configuration));
+				FileReference ProjectCacheLocation = FileReference.Combine(ProjectFile.Directory, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), UEBuildTarget.GetTargetIntermediateFolderName(TargetName, IntermediateEnvironment), Configuration.ToString(), "DependencyCache.bin");
+				FindOrAddPartition(ProjectCacheLocation, ProjectFile.Directory, Logger);
+			}
+		}
+
+		/// <summary>
+		/// Reads a cache from the given location, or creates it with the given settings
+		/// </summary>
+		/// <param name="Location">File to store the cache</param>
+		/// <param name="BaseDir">Base directory for files that this cache should store data for</param>
+		/// <param name="Logger">Logger for output</param>
+		/// <returns>Reference to a dependency cache with the given settings</returns>
+		void FindOrAddPartition(FileReference Location, DirectoryReference BaseDir, ILogger Logger)
+		{
+			lock (GlobalPartitions)
+			{
+				if (!Partitions.Any(x => x.Location == Location))
+				{
+					CachePartition? Partition;
+					if (!GlobalPartitions.TryGetValue(Location, out Partition))
+					{
+						Partition = new CachePartition(Location, BaseDir, Logger);
+						GlobalPartitions.Add(Location, Partition);
+					}
+					Partitions.Add(Partition);
+				}
 			}
 		}
 
 		/// <summary>
 		/// Save all the caches that have been modified
 		/// </summary>
-		public void SaveAll()
+		public static void SaveAll()
 		{
-			Parallel2.ForEach(GlobalPartitions.SelectMany(p => p.Item2).Select(f => f.Partition), Cache =>
+			Parallel.ForEach(GlobalPartitions.Values, Cache =>
 			{
 				if (Cache.bModified)
 				{
