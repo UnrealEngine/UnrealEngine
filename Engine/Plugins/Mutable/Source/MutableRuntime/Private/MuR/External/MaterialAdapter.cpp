@@ -10,12 +10,9 @@
 
 namespace UE::Mutable
 {
-	using namespace Private;
-
-
 	FMaterialAdapter::FMaterialAdapter()
 	{
-		Material = MakeShared<FMaterial>();
+		Material = MakeShared<Private::FMaterial>();
 	}
 	
 
@@ -88,16 +85,16 @@ namespace UE::Mutable
 
 	TSharedPtr<const FTextureAdapter> FMaterialAdapter::GetTexture(const FName& ParameterName) const
 	{
-		TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Result = Material->ImageParameters.Find(ParameterName);
+		TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>>* Result = Material->ImageParameters.Find(ParameterName);
 		if (!Result)
 		{
 			return nullptr;
 		}
 
-		if (ensure(Result->IsType<TSharedPtr<const FImage>>()))
+		if (ensure(Result->IsType<TSharedPtr<const Private::FImage>>()))
 		{
 			TSharedPtr<FTextureAdapter> Adapter = MakeShared<FTextureAdapter>(); 
-			Adapter->Image = ConstCastSharedPtr<FImage>(Result->Get<TSharedPtr<const FImage>>()); // TODO GMT If the image is lazy what should we do? Force eval before calling an UN_EXTERNAL?
+			Adapter->Image = ConstCastSharedPtr<Private::FImage>(Result->Get<TSharedPtr<const Private::FImage>>()); // TODO GMT If the image is lazy what should we do? Force eval before calling an UN_EXTERNAL?
 
 			return Adapter;
 		}
@@ -112,8 +109,8 @@ namespace UE::Mutable
 	{
 		if (Adapter)
 		{
-			TVariant<OP::ADDRESS, TSharedPtr<const FImage>> Image;
-			Image.Set<TSharedPtr<const FImage>>(Adapter->Image);
+			TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>> Image;
+			Image.Set<TSharedPtr<const Private::FImage>>(Adapter->Image);
 			
 			Material->ImageParameters.Add(ParameterName, Image);
 		}

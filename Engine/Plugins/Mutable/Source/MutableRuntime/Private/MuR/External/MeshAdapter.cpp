@@ -8,12 +8,9 @@
 
 namespace UE::Mutable
 {
-	using namespace Private;
-
-
 	FMeshAdapter::FMeshAdapter()
 	{
-		Mesh = MakeShared<FMesh>();
+		Mesh = MakeShared<Private::FMesh>();
 	}
 	
 
@@ -37,7 +34,7 @@ namespace UE::Mutable
 
 	FVector3f FMeshAdapter::GetVertex(int32 Index) const
 	{
-		MeshBufferIterator<EMeshBufferFormat::Float32, float, 3> BasePositionIter(Mesh->VertexBuffers, EMeshBufferSemantic::Position, 0);
+		Private::MeshBufferIterator<Private::EMeshBufferFormat::Float32, float, 3> BasePositionIter(Mesh->VertexBuffers, Private::EMeshBufferSemantic::Position, 0);
 		BasePositionIter += Index;
 
 		return BasePositionIter.GetAsVec3f();
@@ -46,7 +43,7 @@ namespace UE::Mutable
 	
 	void FMeshAdapter::SetVertex(int32 Index, const FVector3f& Vertex)
 	{
-		MeshBufferIterator<EMeshBufferFormat::Float32, float, 3> BasePositionIter(Mesh->VertexBuffers, EMeshBufferSemantic::Position, 0);
+		Private::MeshBufferIterator<Private::EMeshBufferFormat::Float32, float, 3> BasePositionIter(Mesh->VertexBuffers, Private::EMeshBufferSemantic::Position, 0);
 		BasePositionIter += Index;
 
 		BasePositionIter.SetFromVec3f(Vertex);

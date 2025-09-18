@@ -5,9 +5,6 @@
 
 namespace UE::Mutable
 {
-	using namespace Private;
-	
-
 	FFloatAdapter::FFloatAdapter(const FFloatAdapter& Other)
 	{
 		Value = Other.Value;

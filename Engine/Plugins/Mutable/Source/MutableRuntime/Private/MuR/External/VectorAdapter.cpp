@@ -5,9 +5,6 @@
 
 namespace UE::Mutable
 {
-	using namespace Private;
-	
-
 	FVectorAdapter::FVectorAdapter(const FVectorAdapter& Other)
 	{
 		Value = Other.Value;

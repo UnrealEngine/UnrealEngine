@@ -7,12 +7,9 @@
 
 namespace UE::Mutable
 {
-	using namespace Private;
-	
-
 	FTextureAdapter::FTextureAdapter()
 	{
-		Image = MakeShared<FImage>();		
+		Image = MakeShared<Private::FImage>();		
 	}
 
 
