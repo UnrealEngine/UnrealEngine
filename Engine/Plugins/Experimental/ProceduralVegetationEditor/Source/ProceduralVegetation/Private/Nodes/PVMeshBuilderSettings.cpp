@@ -49,6 +49,18 @@ void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 
 		Modify();
 	}
+	if (PropertyChangedEvent.Property
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, MaterialSettings))
+	{
+		if (MesherSettings.bOverrideMaterial)
+		{
+			MesherSettings.MaterialSettings = CustomMaterialSettings;
+		}
+		else
+		{
+			MesherSettings.MaterialSettings = DefaultMaterialSettings;
+		}
+	}
 }
 
 void UPVMeshBuilderSettings::PostLoad()
@@ -104,7 +116,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
 			auto& MaterialSettings = MutableSettings->MesherSettings.MaterialSettings;
 					
-			if (!Settings->MesherSettings.bOverrideMaterial || MaterialSettings.MaterialSetups.Num() == 0)
+			if (!Settings->MesherSettings.bOverrideMaterial )
 			{
 				const PV::Facades::FBranchFacade BranchFacade(SkeletonCollection);
 				const FString TrunkMaterial = BranchFacade.GetTrunkMaterialPath();
@@ -113,16 +125,21 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 				int32 Generation = 0;
 				for (const FVector2f& URange : TrunkURanges)
 				{
-					if (!TrunkMaterial.IsEmpty())
-					{
-						MaterialSettings.SetMaterial(TrunkMaterial, URange, Generation);
-						Generation++;
-					}
-					else
-					{
-						MutableSettings->MesherSettings.bOverrideMaterial = true;
-					}
+					MaterialSettings.SetMaterial(TrunkMaterial, URange, Generation);
+					Generation++;
 				}
+
+				MutableSettings->DefaultMaterialSettings = MaterialSettings;
+
+				if (!MutableSettings->bCustomMaterialSet)
+				{
+					MutableSettings->CustomMaterialSettings = MaterialSettings;
+					MutableSettings->bCustomMaterialSet = true;
+				}
+			}
+			else
+			{
+				MutableSettings->CustomMaterialSettings = MaterialSettings;
 			}
 
 			if (const PV::Facades::FPlantProfileFacade PlantProfileFacade = PV::Facades::FPlantProfileFacade(SkeletonCollection);
