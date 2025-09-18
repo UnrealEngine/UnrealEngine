@@ -1251,8 +1251,6 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 					if (!DataLabels.IsEmpty())
 					{
 						FPCGPinDataLabels& PinDataLabels = InOutComputeGraph->StaticDataLabelsTable.FindOrAdd(Kernel->GetKernelIndex());
-						ensure(!PinDataLabels.PinToDataLabels.Contains(PinProps.Label));
-
 						FPCGDataLabels& Labels = PinDataLabels.PinToDataLabels.Add(PinProps.Label);
 						Labels.Labels = MoveTemp(DataLabels);
 					}
