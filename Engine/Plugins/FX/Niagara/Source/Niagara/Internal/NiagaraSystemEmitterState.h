@@ -82,6 +82,18 @@ struct FNiagaraSystemStateData
 
 	UPROPERTY(EditAnywhere, Category = "System State", meta = (ClampMin = "0.0", Units="s", EditCondition = "bLoopDelayEnabled"))
 	FNiagaraDistributionRangeFloat LoopDelay = FNiagaraDistributionRangeFloat(0.0f);
+
+#if WITH_EDITORONLY_DATA
+	// The script resolver is only needed in the editor to pull data from RI parameters
+	class IScriptResolver
+	{
+	public:
+		virtual ~IScriptResolver() = default;
+		virtual void ResolveData(FNiagaraSystemStateData&) const = 0;
+	};
+
+	TSharedPtr<IScriptResolver> ScriptResolver;
+#endif
 };
 
 USTRUCT()

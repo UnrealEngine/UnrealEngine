@@ -64,6 +64,7 @@ public:
 
 	void SetSwitchValue(int Value);
 	void SetSwitchValue(const FCompileConstantResolver& ConstantResolver);
+	TOptional<int> GetSwitchValue() const { return IsValueSet ? TOptional<int>(SwitchValue) : TOptional<int>();  }
 	void ClearSwitchValue();
 	/** If true then the value of this static switch is not set by the user but directly by the compiler via one of the engine constants (e.g. Emitter.Determinism). */
 	bool IsSetByCompiler() const;

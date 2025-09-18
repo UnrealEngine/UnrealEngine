@@ -2426,8 +2426,19 @@ void UNiagaraSystem::CacheFromCompiledData()
 	EmitterExecutionStateAccessors.Reset();
 	EmitterSpawnInfoAccessors.SetNum(GetNumEmitters());
 
-	// reset the MaxDeltaTime so we get the most up to date values from the emitters
+	// Reset the MaxDeltaTime so we get the most up to date values from the emitters
 	MaxDeltaTime.Reset();
+
+#if WITH_EDITORONLY_DATA
+	// Update our system state data (needed for rapid iteration parameter changes)
+	if (FNiagaraSystemStateData* SystemStateData = SystemStateDataStruct.GetMutablePtr<FNiagaraSystemStateData>())
+	{
+		if (SystemStateData->ScriptResolver)
+		{
+			SystemStateData->ScriptResolver->ResolveData(*SystemStateData);
+		}
+	}
+#endif
 
 	FGraphEventArray PSOPrecacheEvents;
 
