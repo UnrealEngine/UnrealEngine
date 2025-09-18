@@ -243,7 +243,7 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			// Clear model resources
 			GetPrivate()->SetModelResources(nullptr, true /* bIsCooking */);
 			GetPrivate()->GetModelStreamableBulkData(true).Reset();
-			GetPrivate()->SetModel(nullptr, FGuid());
+			GetPrivate()->SetModel(nullptr, FGuid(), true);
 		}
 	}
 }
@@ -303,7 +303,7 @@ bool UCustomizableObjectPrivate::TryLoadCompiledCookDataForPlatform(const ITarge
 
 	SetModelResources(PlatformData->ModelResources.Get(), true);
 	SetModelStreamableBulkData(PlatformData->ModelStreamableBulkData, true);
-	SetModel(PlatformData->Model, GenerateIdentifier(*GetPublic()));
+	SetModel(PlatformData->Model, GenerateIdentifier(*GetPublic()), true);
 
 	return GetModel() != nullptr;
 }
@@ -512,9 +512,9 @@ void UCustomizableObjectPrivate::LoadModelStreamableBulk(FArchive& MemoryReader,
 }
 
 
-void UCustomizableObjectPrivate::LoadModel(FArchive& MemoryReader)
+void UCustomizableObjectPrivate::LoadModel(FArchive& MemoryReader, bool bIsCooking)
 {
-	SetModel(LoadModel_Internal(MemoryReader), GenerateIdentifier(*GetPublic()));
+	SetModel(LoadModel_Internal(MemoryReader), GenerateIdentifier(*GetPublic()), bIsCooking);
 }
 
 
@@ -700,7 +700,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 			if (!bOutOfDate)
 			{
 				LoadModelStreamableBulk(MemoryReader, /* bIsCooking */false);
-				LoadModel(MemoryReader);
+				LoadModel(MemoryReader, false);
 			}
 			else
 			{
@@ -920,7 +920,7 @@ void UCustomizableObjectPrivate::LoadEmbeddedData(FArchive& Ar)
 		UE::Mutable::Private::FInputArchive Arch(&Stream);
 		TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UE::Mutable::Private::FModel::StaticUnserialise(Arch);
 
-		SetModel(Model, FGuid());
+		SetModel(Model, FGuid(), false);
 	}
 }
 
@@ -2154,7 +2154,7 @@ void UModelStreamableData::PostLoad()
 }
 
 
-void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Id)
+void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Id, bool bIsCooking)
 {
 	if (MutableModel == Model
 #if WITH_EDITOR
@@ -2178,8 +2178,9 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 
 	if (Model)
 	{
-		UModelResources& LocalModelResources = GetModelResourcesChecked();
-		MutableModel->GetPrivate()->Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(LocalModelResources);
+		UModelResources* LocalModelResources = GetModelResources(bIsCooking);
+		check(LocalModelResources);
+		MutableModel->GetPrivate()->Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
 	}
 	
 	// Create parameter properties
