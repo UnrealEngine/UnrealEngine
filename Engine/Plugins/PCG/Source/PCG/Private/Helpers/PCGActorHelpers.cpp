@@ -814,7 +814,7 @@ UPackage* UPCGActorHelpers::CreatePreviewPackage(ULevel* InLevel, const FString&
 }
 #endif // WITH_EDITOR
 
-FIntVector UPCGActorHelpers::GetCellCoord(FVector InPosition, int InGridSize, bool bUse2DGrid)
+FIntVector UPCGActorHelpers::GetCellCoord(FVector InPosition, uint32 InGridSize, bool bUse2DGrid)
 {
 	check(InGridSize > 0);
 

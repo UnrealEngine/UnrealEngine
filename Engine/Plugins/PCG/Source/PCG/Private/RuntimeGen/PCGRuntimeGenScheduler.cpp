@@ -468,6 +468,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(IsWorldStreamingComplete);
 
+		// @todo_pcg: We should be querying a box instead of a radius. As is, this will miss corners, but maybe this is preferable to
+		// dilating the streaming query radius to circumscribe the volume, which could induce significantly more generation latency.
 		StreamingQuerySources[0].Radius = InGridSize / 2.0f;
 		StreamingQuerySources[0].Location = InLocation;
 
@@ -502,9 +504,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 		// todo_pcg: For each execution domain (for now only GenAtRuntime/dynamic), assuming we run Preview through this scheduler, which it seems like we will.
 		// todo_pcg: All this stuff can be hoisted - whether valid, has graph, active, managed by runtime gen..
-		if (OriginalComponent->IsManagedByRuntimeGenSystem())
+		if (OriginalComponent->IsManagedByRuntimeGenSystem() && ensure(Policy))
 		{
-			ensure(Policy);
 			bool bHasUnbounded = false;
 			PCGHiGenGrid::FSizeArray GridSizes;
 			ensure(PCGHelpers::GetGenerationGridSizes(OriginalComponent->GetGraph(), Inputs.PCGWorldActor, GridSizes, bHasUnbounded));
@@ -623,7 +624,18 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 				if (bHasUnbounded)
 				{
-					// TODO check that unbounded is loaded, if dependent on world state. Or temporarily don't allow querying world state in unbounded, for runtime gen.
+					// Poll for streaming to complete on the unbounded grid.
+					if (bCheckStreaming && Policy->DoesGridDependOnWorldStreaming(PCGHiGenGrid::UnboundedGridSize()))
+					{
+						FVector StreamingLocation, StreamingExtents;
+						OriginalComponentBounds.GetCenterAndExtents(StreamingLocation, StreamingExtents);
+
+						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingExtents.X, StreamingExtents.Y)))
+						{
+							UE_LOG(LogPCG, VeryVerbose, TEXT("Partitioned original component '%s' rejected as world is not fully loaded."), *OriginalComponent->GetOwner()->GetActorNameOrLabel());
+							continue;
+						}
+					}
 					
 					// Ignore components that have already been generated or marked for generation. Unbounded grid size means not-partitioned.
 					FGridGenerationKey Key(PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent);
@@ -769,9 +781,23 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		const UPCGSchedulingPolicyBase* Policy = OriginalComponent->GetRuntimeGenSchedulingPolicy();
 
 		// TODO: For each execution domain (for now only GenAtRuntime/dynamic), assuming we run Preview through this scheduler, which it seems like we will.
-		if (OriginalComponent->IsManagedByRuntimeGenSystem())
+		if (OriginalComponent->IsManagedByRuntimeGenSystem() && ensure(Policy))
 		{
-			ensure(Policy);
+			const FBox OriginalComponentBounds = OriginalComponent->GetGridBounds();
+
+			// Poll for streaming to complete.
+			if (bCheckStreaming && Policy->DoesGridDependOnWorldStreaming(PCGHiGenGrid::UnboundedGridSize()))
+			{
+				FVector StreamingLocation, StreamingExtents;
+				OriginalComponentBounds.GetCenterAndExtents(StreamingLocation, StreamingExtents);
+
+				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingExtents.X, StreamingExtents.Y)))
+				{
+					UE_LOG(LogPCG, VeryVerbose, TEXT("Non-partitioned original component '%s' rejected as world is not fully loaded."), *OriginalComponent->GetOwner()->GetActorNameOrLabel());
+					continue;
+				}
+			}
+
 			// Unbounded will grab the base GenerationRadius used for non-partitioned and unbounded.
 			const double MaxGenerationRadius = OriginalComponent->GetGenerationRadiusFromGrid(EPCGHiGenGrid::Unbounded);
 
@@ -784,7 +810,6 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 				}
 
 				const FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
-				const FBox OriginalComponentBounds = OriginalComponent->GetGridBounds();
 
 				FVector ModifiedGenSourcePosition = GenSourcePosition;
 				if (OriginalComponent->Use2DGrid())

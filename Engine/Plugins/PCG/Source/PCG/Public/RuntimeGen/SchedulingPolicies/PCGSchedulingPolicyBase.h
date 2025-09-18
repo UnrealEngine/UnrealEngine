@@ -10,6 +10,16 @@
 
 class IPCGGenSourceBase;
 
+/** Determines grid dependencies for world streaming. */
+UENUM()
+enum class EPCGGridStreamingDependencyMode
+{
+	AllGridsExceptUnbounded = 0,
+	AllGrids,
+	SpecificGrids,
+	NoGrids,
+};
+
 /** 
  * Scheduling Policies provide custom logic to efficiently schedule work for the Runtime Generation Scheduling system.
  * A higher priority value means the work will be scheduled sooner, and larger grid sizes will always have a higher
@@ -46,16 +56,33 @@ public:
 
 	bool DoesGridDependOnWorldStreaming(uint32 InGridSize) const
 	{
+		if (GridStreamingDependencyMode == EPCGGridStreamingDependencyMode::NoGrids)
+		{
+			return false;
+		}
+
 		const EPCGHiGenGrid Grid = PCGHiGenGrid::GridSizeToGrid(InGridSize);
-		return Grid != EPCGHiGenGrid::Uninitialized && GridsDependentOnWorldStreaming.Contains(Grid);
+
+		if (Grid == EPCGHiGenGrid::Uninitialized)
+		{
+			return false;
+		}
+
+		return GridStreamingDependencyMode == EPCGGridStreamingDependencyMode::AllGrids
+			|| (GridStreamingDependencyMode == EPCGGridStreamingDependencyMode::AllGridsExceptUnbounded && Grid != EPCGHiGenGrid::Unbounded)
+			|| (GridStreamingDependencyMode == EPCGGridStreamingDependencyMode::SpecificGrids && GridsDependentOnWorldStreaming.Contains(Grid));
 	}
 
 public:
 	/**
-	* Grids that depend on world streaming. Cells on these grids will only generate if the world within the generation volume is fully streamed. Enable this
-	* if the graph depends on actors in the world such as a landscape or a set of streamable actors.
-	*/
+	 * Grids with a streaming dependency will only generate if the world within the generation volume is fully streamed. Enable this
+	 * if the graph depends on actors in the world such as a landscape or a set of streamable actors.
+	 */
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties", EditConditionHides, HideEditConditionToggle))
+	EPCGGridStreamingDependencyMode GridStreamingDependencyMode = EPCGGridStreamingDependencyMode::AllGridsExceptUnbounded;
+
+	/** Grids that depend on world streaming. */
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties && GridStreamingDependencyMode == EPCGGridStreamingDependencyMode::SpecificGrids", EditConditionHides, HideEditConditionToggle))
 	TArray<EPCGHiGenGrid> GridsDependentOnWorldStreaming;
 
 #if WITH_EDITORONLY_DATA
