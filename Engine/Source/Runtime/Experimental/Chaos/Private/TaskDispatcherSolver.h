@@ -80,10 +80,7 @@ public:
 			EndIndex = FMath::Min(NumDirty, EndIndex);
 
 			TArray<FSingleParticlePhysicsProxy*>& ActiveRigid = ActiveRigidArray[DispatchBatchIndex + BatchIndex];
-
 			ActiveRigid.Reset();
-			ActiveGC.Reset();
-			ActiveClusterUnions.Reset();
 
 			// Create Task here 
 			UE::Tasks::FTask DirtyPendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [StartIndex, EndIndex, &ActiveRigid, CollectRigidResults]()

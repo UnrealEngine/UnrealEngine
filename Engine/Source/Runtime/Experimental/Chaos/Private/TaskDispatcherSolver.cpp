@@ -39,6 +39,9 @@ void FTaskDispatcherSolver::Initialize(TParticleView<FPBDRigidParticles>& DirtyP
 
 	ActiveRigidArray.SetNum(NumRigidBatches);
 
+	ActiveGC.Reset();
+	ActiveClusterUnions.Reset();
+
 	PullDataDirtyRigidsArray.Reset();
 	PullDataDirtyGCArray.Reset();
 	PullDataDirtyClusterArray.Reset();
