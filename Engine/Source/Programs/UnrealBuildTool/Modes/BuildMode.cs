@@ -1274,8 +1274,6 @@ namespace UnrealBuildTool
 							int index = intermediateFolderGroup[passIt];
 							TargetDescriptor descriptor = descriptors[index];
 
-							targetTimelines[index] = Timeline.ScopeEvent($"{descriptor.Name} {descriptor.Platform} {descriptor.Configuration}");
-
 							if (runInitScripts)
 							{
 								// Create and execute the init scripts
@@ -1312,6 +1310,8 @@ namespace UnrealBuildTool
 									(makefile, ranPrebuildScripts) = LoadMakefile(makefileLocation, descriptor, workingSet, logger);
 								}
 							}
+
+							targetTimelines[index] = Timeline.ScopeEvent($"{descriptor.Name} {descriptor.Platform} {descriptor.Configuration}");
 
 							UEBuildTarget buildTarget = buildTargets[index];
 
