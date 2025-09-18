@@ -405,10 +405,10 @@ public:
 	*/
 	virtual void SetKeyGroupMode(EKeyGroupMode Mode) = 0;
 
-	/** @return Returns default key interpolation */
+	/** @return Returns initial key interpolation */
 	virtual EMovieSceneKeyInterpolation GetKeyInterpolation() const = 0;
 
-	/** Set default key interpolation */
+	/** Set initial key interpolation */
 	virtual void SetKeyInterpolation(EMovieSceneKeyInterpolation) = 0;
 
 	/** @return Returns whether key sections are infinite by default when created */

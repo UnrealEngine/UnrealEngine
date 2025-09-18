@@ -33,7 +33,7 @@ static TSharedRef<SWidget> MakeKeyGroupMenu(const TWeakPtr<FSequencer> InWeakSeq
 	}
 
 	// Interpolation
-	MenuBuilder.BeginSection("SequencerInterpolation", LOCTEXT("KeyInterpolationMenu", "Default Key Interpolation"));
+	MenuBuilder.BeginSection("SequencerInterpolation", LOCTEXT("KeyInterpolationMenu", "Initial Key Interpolation"));
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("SetKeyInterpolationSmartAuto", "Cubic (Smart Auto)"),
