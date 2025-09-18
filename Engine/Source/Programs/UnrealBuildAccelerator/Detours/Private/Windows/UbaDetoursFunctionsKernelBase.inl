@@ -1375,8 +1375,12 @@ DWORD Shared_GetModuleFileNameA(const tchar* func, HMODULE hModule, LPSTR lpFile
 	StringBuffer<> temp;
 	nSize = Min(nSize, (DWORD)temp.capacity);
 	DWORD res = Shared_GetModuleFileNameW(func, hModule, temp.data, nSize);
-	temp.Parse(lpFilename, res);
-	return res;
+	if (res == 0)
+		return 0;
+	u32 res2 = temp.Parse(lpFilename, res);
+	if (res2 == 0)
+		return 0;
+	return res2 - 1;
 }
 
 DWORD Detoured_GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize)
