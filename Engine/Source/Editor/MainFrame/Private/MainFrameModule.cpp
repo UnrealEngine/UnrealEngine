@@ -962,6 +962,15 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 		.IconColor(FStyleColors::White.GetSpecifiedColor())
 		.ContentPadding(FMargin(0));
 
+	if (!HomeScreenTabManager.IsValid())
+	{
+		HomeScreenTabManager = FGlobalTabmanager::Get()->NewTabManager(HomeScreenTab);
+		HomeScreenTabManager->SetAllowWindowMenuBar(true);
+		FToolMenuContext EmptyContext;
+		MakeMainMenu(HomeScreenTabManager, "MainFrame.NomadMainMenu", EmptyContext);
+		HomeScreenTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this] (TSharedRef<SDockTab>) { HomeScreenTabManager.Reset(); }));
+	}
+
 	if (!WebObject.IsValid())
 	{
 		WebObject = TStrongObjectPtr(NewObject<UHomeScreenWeb>());
