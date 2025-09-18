@@ -369,6 +369,11 @@ static bool GenerateHairCardGenGroomData(const int PointsPerStrand, const FHairD
 
 	Out.VertexPositions.Reserve(NumStrands * PointsPerStrand * 3);
 	Out.VertexWidths.Reserve(NumStrands * PointsPerStrand);
+	bool bHasAO = FirstStrand.HasVertexAO();
+	if (bHasAO)
+	{
+		Out.VertexOcclusions.Reserve(NumStrands * PointsPerStrand);
+	}
 
 	TArray<TArray<FVector>> StrandsPositions;
 	BuilderFunction(StrandsPositions);
@@ -385,24 +390,32 @@ static bool GenerateHairCardGenGroomData(const int PointsPerStrand, const FHairD
 		VertexPositions.SetNum(StrandAttribs.NumVerts());
 		TArray<float> VertexWidths;
 		VertexWidths.SetNum(StrandAttribs.NumVerts());
+		TArray<float> VertexAOs;
+		VertexAOs.Reserve(StrandAttribs.NumVerts());
 
 		const bool bIsVertexValid = StrandsPositions.IsValidIndex(StrandIndex) && (StrandAttribs.NumVerts() <= StrandsPositions[StrandIndex].Num());
 		for (int StrandVertIndex = 0; StrandVertIndex < StrandAttribs.NumVerts(); ++StrandVertIndex)
 		{
 			VertexPositions[StrandVertIndex] = bIsVertexValid ? StrandsPositions[StrandIndex][StrandVertIndex] : FVector(StrandAttribs.GetVertexPosition(StrandVertIndex));
 			VertexWidths[StrandVertIndex] = StrandAttribs.HasVertexWidths() ? StrandAttribs.GetVertexWidth(StrandVertIndex) : Strand_DefaultWidth;
+			if (bHasAO)
+			{
+				VertexAOs.Add(StrandAttribs.GetVertexAO(StrandVertIndex));
+			}
 		}
 
-		FHairCardGenStrandNSCInterpolator::StrandInterpolationResult InterpolatedStrand = FHairCardGenStrandNSCInterpolator(VertexPositions, VertexWidths).GetInterpolatedStrand(PointsPerStrand);
+		FHairCardGenStrandNSCInterpolator::StrandInterpolationResult InterpolatedStrand = FHairCardGenStrandNSCInterpolator(VertexPositions, VertexWidths, VertexAOs).GetInterpolatedStrand(PointsPerStrand);
 
 		Out.VertexPositions.Append(InterpolatedStrand.Positions);
 		Out.VertexWidths.Append(InterpolatedStrand.Widths);
+		Out.VertexOcclusions.Append(InterpolatedStrand.AOs);
 		++StrandIndex;
 	}
 
 	Out.Strands.Shrink();
 	Out.VertexPositions.Shrink();
 	Out.VertexWidths.Shrink();
+	Out.VertexOcclusions.Shrink();
 
 	Out.HairlineGroupID = INDEX_NONE;
 

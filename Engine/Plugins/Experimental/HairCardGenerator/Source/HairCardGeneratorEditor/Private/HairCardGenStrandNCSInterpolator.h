@@ -16,9 +16,10 @@ public:
     {
         TArray<float> Positions;
         TArray<float> Widths;
+		TArray<float> AOs;
     };
 
 public:
-	FHairCardGenStrandNSCInterpolator(const TArray<FVector>& Positions, const TArray<float>& Widths);
+	FHairCardGenStrandNSCInterpolator(const TArray<FVector>& Positions, const TArray<float>& Widths, const TArray<float>& AOs);
     StrandInterpolationResult GetInterpolatedStrand(const int NumInterpolatedPoints);
 }; 

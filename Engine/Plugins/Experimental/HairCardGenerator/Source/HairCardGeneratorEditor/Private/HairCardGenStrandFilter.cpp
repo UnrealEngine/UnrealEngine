@@ -120,6 +120,25 @@ TArrayView<const float> FHairStrandAttribsRefProxy::GetVertexWidths() const
     return TArrayView<const float>(VertexWidths.GetArrayView(StartVertIndex).GetData(), VertCount);
 }
 
+bool FHairStrandAttribsRefProxy::HasVertexAO() const
+{
+	return VertexAOs.IsValid();
+}
+
+const float& FHairStrandAttribsRefProxy::GetVertexAO(int Index) const
+{
+	const FVertexID VertID(StartVertIndex + Index);
+	return VertexAOs[VertID];
+}
+
+TArrayView<const float> FHairStrandAttribsRefProxy::GetVertexAOs() const
+{
+	const FStrandID StrandID(StrandIndex);
+	int VertCount = StrandVertCounts[StrandID];
+
+	return TArrayView<const float>(VertexAOs.GetArrayView(StartVertIndex).GetData(), VertCount);
+}
+
 
 FHairStrandAttribsRefProxy::FHairStrandAttribsRefProxy(const FHairDescription& InHairDescription)
     : StrandIndex(0)
@@ -134,6 +153,7 @@ FHairStrandAttribsRefProxy::FHairStrandAttribsRefProxy(const FHairDescription& I
     , StrandVertCounts(InHairDescription.StrandAttributes().GetAttributesRef<int>(HairAttribute::Strand::VertexCount))
     , VertexPositions(InHairDescription.VertexAttributes().GetAttributesRef<FVector3f>(HairAttribute::Vertex::Position))
     , VertexWidths(InHairDescription.VertexAttributes().GetAttributesRef<float>(HairAttribute::Vertex::Width))
+	, VertexAOs(InHairDescription.VertexAttributes().GetAttributesRef<float>(HairAttribute::Vertex::AO))
 {}
 
 

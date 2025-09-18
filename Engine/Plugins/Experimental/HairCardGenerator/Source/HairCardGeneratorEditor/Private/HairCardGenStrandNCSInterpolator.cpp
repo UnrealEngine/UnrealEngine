@@ -3,7 +3,7 @@
 #include "HairCardGenStrandNCSInterpolator.h"
 #include <iostream>
 
-FHairCardGenStrandNSCInterpolator::FHairCardGenStrandNSCInterpolator(const TArray<FVector>& Positions, const TArray<float>& Widths)
+FHairCardGenStrandNSCInterpolator::FHairCardGenStrandNSCInterpolator(const TArray<FVector>& Positions, const TArray<float>& Widths, const TArray<float>& AOs)
 {
     int NumPoints = Positions.Num();
 
@@ -30,14 +30,16 @@ FHairCardGenStrandNSCInterpolator::FHairCardGenStrandNSCInterpolator(const TArra
 		DistancesFromStart[i] = (DistancesFromStart[i] + float(i) * 0.1 * DistancesFromStart.Last()) / ((0.1 * float(NumPoints) + 0.9) * DistancesFromStart.Last());
 	}
 
-	Splines.Reserve(4);
+	Splines.Reserve(5);
 
 	Splines.Add(FHairCardGenNaturalCubicSplines(DistancesFromStart, X));
 	Splines.Add(FHairCardGenNaturalCubicSplines(DistancesFromStart, Y));
 	Splines.Add(FHairCardGenNaturalCubicSplines(DistancesFromStart, Z));
 	Splines.Add(FHairCardGenNaturalCubicSplines(DistancesFromStart, Widths));
-
-	Splines.Shrink();
+	if (AOs.Num() > 0)
+	{
+		Splines.Add(FHairCardGenNaturalCubicSplines(DistancesFromStart, AOs));
+	}
 }
 
 FHairCardGenStrandNSCInterpolator::StrandInterpolationResult FHairCardGenStrandNSCInterpolator::GetInterpolatedStrand(const int NumInterpolatedPoints)
@@ -46,6 +48,10 @@ FHairCardGenStrandNSCInterpolator::StrandInterpolationResult FHairCardGenStrandN
 
 	Result.Positions.SetNum(NumInterpolatedPoints * 3);
 	Result.Widths.SetNum(NumInterpolatedPoints);
+	if (Splines.Num() == 5)
+	{
+		Result.AOs.SetNum(NumInterpolatedPoints);
+	}
 
 	for (int i = 0; i < NumInterpolatedPoints; i++)
 	{
@@ -56,6 +62,11 @@ FHairCardGenStrandNSCInterpolator::StrandInterpolationResult FHairCardGenStrandN
 			Result.Positions[i * 3 + j] = Splines[j](T);
 		}
 		Result.Widths[i] = Splines[3](T);
+
+		if (Splines.Num() == 5)
+		{
+			Result.AOs[i] = Splines[4](T);
+		}
 	}
 
 	return Result;

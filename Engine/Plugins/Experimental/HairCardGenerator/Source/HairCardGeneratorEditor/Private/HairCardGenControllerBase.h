@@ -46,6 +46,9 @@ struct FHairCardGen_GroomData
 	TArray<float> VertexWidths;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Groom")
+	TArray<float> VertexOcclusions;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Groom")
 	int32 HairlineGroupID = INDEX_NONE;
 };
 
