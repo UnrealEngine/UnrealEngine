@@ -287,13 +287,21 @@ static int32 ParseExceptionCode(TCHAR const* CrashLog, uint32& OutExceptionCode)
 			{
 				OutExceptionCode = SIGTRAP;
 			}
+			else if(Buffer.Find(TEXT("SIGUSR1")) != INDEX_NONE)
+			{
+				OutExceptionCode = SIGUSR1;
+			}
+			else if(Buffer.Find(TEXT("SIGUSR2")) != INDEX_NONE)
+			{
+				OutExceptionCode = SIGUSR2;
+			}
 			else if(Buffer.IsNumeric())
 			{
 				Found = swscanf(TCHAR_TO_WCHAR(*Buffer), WTEXT("%u"), &OutExceptionCode);
 			}
 			else
 			{
-				ensure(false);
+				UE_LOG(LogCrashDebugHelper, Warning, TEXT("Unrecognized exception code: %s"), *Buffer);
 				OutExceptionCode = SIGUSR1;
 			}
 		}
@@ -587,6 +595,7 @@ bool FCrashDebugHelperMac::ParseCrashDump(const FString& InCrashDumpName, FCrash
 			// Replace the binary PLCrashReporter file with an easily readable text dump
 			FFileHelper::SaveStringToFile(CrashDump, *InCrashDumpName);
 		}
+		[CrashLog release];
 	}
 	
 	if ( !CrashDump.IsEmpty() || FFileHelper::LoadFileToString( CrashDump, *InCrashDumpName ) )
@@ -647,6 +656,7 @@ bool FCrashDebugHelperMac::CreateMinidumpDiagnosticReport( const FString& InCras
 				// Replace the binary PLCrashReporter file with an easily readable text dump
 				FFileHelper::SaveStringToFile(CrashDump, *InCrashDumpName);
             }
+			[CrashLog release];
         }
     }
 	
