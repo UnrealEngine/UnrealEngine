@@ -2,15 +2,75 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "Internationalization/GatherableTextData.h"
-#include "Commandlets/GatherTextCommandletBase.h"
 #include "AssetRegistry/AssetData.h"
+#include "Commandlets/GatherTextCommandletBase.h"
+#include "Containers/MpscQueue.h"
+#include "IMessageContext.h"
+#include "Internationalization/GatherableTextData.h"
+
 #include "GatherTextFromAssetsCommandlet.generated.h"
 
 struct FARFilter;
 struct FPackageFileSummary;
+
+class FMessageEndpoint;
+
+USTRUCT()
+struct FGatherTextFromAssetsWorkerMessage_Ping
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 ProtocolVersion = 0;
+};
+
+USTRUCT()
+struct FGatherTextFromAssetsWorkerMessage_Pong
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid WorkerId;
+
+	UPROPERTY()
+	TOptional<FDateTime> IdleStartTimeUtc;
+};
+
+USTRUCT()
+struct FGatherTextFromAssetsWorkerMessage_PackageRequest
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName PackageName;
+
+	UPROPERTY()
+	TSet<FName> Dependencies;
+
+	UPROPERTY()
+	TSet<FGuid> ExternalActors;
+};
+
+USTRUCT()
+struct FGatherTextFromAssetsWorkerMessage_PackageResult
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid WorkerId;
+
+	UPROPERTY()
+	FName PackageName;
+
+	UPROPERTY()
+	TArray<uint8> GatherableTextData;
+
+	UPROPERTY()
+	FString LoadLogCapture;
+
+	UPROPERTY()
+	bool bLoadError = false;
+};
 
 /**
  *	UGatherTextFromAssetsCommandlet: Localization commandlet that collects all text to be localized from the game assets.
@@ -20,11 +80,9 @@ class UGatherTextFromAssetsCommandlet : public UGatherTextCommandletBase
 {
 	GENERATED_UCLASS_BODY()
 
+	void StartWorkers(const int32 MinPackagesToUseWorkers);
 	void ProcessGatherableTextDataArray(const TArray<FGatherableTextData>& GatherableTextDataArray);
 	void CalculateDependenciesForPackagesPendingGather();
-	bool HasExceededMemoryLimit(const bool bLog);
-	void PurgeGarbage(const bool bPurgeReferencedPackages);
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 public:
 	//~ Begin UCommandlet Interface
@@ -122,6 +180,15 @@ private:
 
 	TSet<FName> PackagesWithDuplicateLocalizationIds;
 
+	/** Record of which packages were sent to workers, so that we can re-add them to the main PackagesPendingGather queue if the worker crashes */
+	TMap<FName, FPackagePendingGather> PackagesDistributedToWorkers;
+
+	/** Number of worker processes to use */
+	int32 NumWorkers = 0;
+
+	/** True if we should start the worker processes immediately, rather than wait until we know we have packages to load */
+	bool bStartWorkersImmediately = false;
+
 	/** Run a GC if the free system memory is less than this value (or zero to disable) */
 	uint64 MinFreeMemoryBytes;
 
@@ -130,8 +197,6 @@ private:
 
 	uint64 NumPackagesDupLocId;
 
-	/** Array of objects that should be kept alive during the next call to CollectGarbage (used by PurgeGarbage and AddReferencedObjects) */
-	TSet<TObjectPtr<UObject>> ObjectsToKeepAlive;
 	/** Path to the directory where output reports etc will be saved.*/
 	FString DestinationPath;
 	bool bSkipGatherCache;
@@ -143,4 +208,229 @@ private:
 	bool bShouldGatherFromEditorOnlyData;
 	bool bShouldExcludeDerivedClasses;
 	bool bFixPackageLocalizationIdConflict;
+};
+
+/**
+ *	UGatherTextFromAssetsWorkerCommandlet: Localization commandlet worker process that collects all text to be localized from the requested assets.
+ */
+UCLASS()
+class UGatherTextFromAssetsWorkerCommandlet : public UCommandlet
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin UCommandlet Interface
+	virtual int32 Main(const FString& Params) override;
+	//~ End UCommandlet Interface
+
+private:
+	void HandlePingMessage(const FGatherTextFromAssetsWorkerMessage_Ping& Message, const TSharedRef<IMessageContext>& Context);
+	void HandlePackageRequestMessage(const FGatherTextFromAssetsWorkerMessage_PackageRequest& Message, const TSharedRef<IMessageContext>& Context);
+
+	struct FPackagePendingGather
+	{
+		/** The name of the package */
+		FName PackageName;
+
+		/** The complete set of dependencies for the package */
+		TSet<FName> Dependencies;
+
+		/** The set of external actors to process for a world partition map package */
+		TSet<FGuid> ExternalActors;
+
+		/** Address of the endpoint that requested this package to be gathered */
+		FMessageAddress RequestorAddress;
+	};
+	TArray<FPackagePendingGather> PackagesPendingGather;
+	mutable UE::FMutex PackagesPendingGatherMutex;
+
+	/** Run a GC if the free system memory is less than this value (or zero to disable) */
+	uint64 MinFreeMemoryBytes = 0;
+
+	/** Run a GC if the used process memory is greater than this value (or zero to disable) */
+	uint64 MaxUsedMemoryBytes = 0;
+
+	/** ID of this worker process */
+	FGuid WorkerId;
+
+	/** Holds the messaging endpoint we are sending from */
+	TSharedPtr<FMessageEndpoint> MessageEndpoint;
+
+	/** If this worker is currently idle, when did it last enter an idle state? */
+	TOptional<FDateTime> IdleStartTimeUtc;
+	mutable UE::FMutex IdleStartTimeUtcMutex;
+};
+
+/**
+ * Director for managing worker processes from the main gather commandlet.
+ * @note This is separate from UGatherTextFromAssetsCommandlet as UGatherTextFromAssetsCommandlet may be invoked multiple times within a single gather.
+ * 
+ * Example usage:
+ *	StartWorkers(...);
+ *	WaitForWorkersToStart();
+ *	AssignPackageToWorker(...);
+ *	while (!IsIdle())
+ *	{
+ *		TickWorkers(); // Process GT messages and detect crashed/hung workers
+ *		
+ *		while (TOptional<...> Result = IngestPackageResult())
+ *		{
+ *			// Merge worker result into main result set
+ *		}
+ * 
+ *		... = IngestPackagesFromCrashedWorkers(); // Merge back into main job queue
+ *	}
+ *	StopWorkers();
+ * 
+ * Alternatively you may skip the blocking wait, and use GetAvailableWorkerIds to lazily assign jobs to the workers once available:
+ *	StartWorkers(...);
+ *	for (;;)
+ *	{
+ *		TickWorkers(); // Process GT messages and detect crashed/hung workers
+ *
+ *		if (... = GetAvailableWorkerIds(0))
+ *		{
+ *			AssignPackageToWorker(...);
+ *		}
+ * 
+ *		while (TOptional<...> Result = IngestPackageResult())
+ *		{
+ *			// Merge worker result into main result set
+ *		}
+ *
+ *		... = IngestPackagesFromCrashedWorkers(); // Merge back into main job queue
+ * 
+ *		if (IsIdle())
+ *		{
+ *			break;
+ *		}
+ *	}
+ *	StopWorkers();
+ */
+class FGatherTextFromAssetsWorkerDirector
+{
+private:
+	FGatherTextFromAssetsWorkerDirector() = default;
+
+public:
+	~FGatherTextFromAssetsWorkerDirector();
+
+	/**
+	 * Get the singleton director instance.
+	 */
+	static FGatherTextFromAssetsWorkerDirector& Get();
+
+	/**
+	 * Start the given number of worker processes.
+	 * @note This function will return immediately; call WaitForWorkersToStart if you need to wait for new workers to enter a state where they can accept work.
+	 * 
+	 * @param NumWorkers					The number of worker processes to use.
+	 * @param bStopAdditionalWorkers		True to stop any additional worker processes (>NumWorkers) that are already running.
+	 * @param NumRestartAttemptsIfCrashed	How many times should we attempt to restart the workers if they crash?
+	 * 
+	 * @return True if the workers could be started, false otherwise.
+	 */
+	bool StartWorkers(const int32 NumWorkers, const bool bStopAdditionalWorkers = true, const int32 NumRestartAttemptsIfCrashed = 0);
+
+	/**
+	 * Block while any workers created by StartWorkers are in state where they can accept work.
+	 * 
+	 * @param Timeout Optional timeout to wait for, or unset to wait for an unlimited amount of time.
+	 * 
+	 * @return True if all workers started in the given timeout, false otherwise.
+	 */
+	bool WaitForWorkersToStart(const TOptional<FTimespan> Timeout = {});
+
+	/**
+	 * Stop the current workers (if any), discarding any work that may currently be assigned to them.
+	 */
+	bool StopWorkers();
+
+	/**
+	 * Tick workers, to detect which have crashed or hung.
+	 */
+	void TickWorkers();
+
+	/**
+	 * Get the IDs of the available workers (that are ready to accept work), optionally only returning workers currently meet the given idle threshold (have <= IdleThreshold packages assigned).
+	 * 
+	 * @param IdleThreshold If set, only workers that have <= IdleThreshold packages assigned will be returned.
+	 * 
+	 * @return The available worker IDs, to be used with AssignPackageToWorker.
+	 */
+	TArray<FGuid> GetAvailableWorkerIds(const TOptional<int32> IdleThreshold = {}) const;
+
+	/**
+	 * Is this director idle?
+	 * @note Idle means that all workers have no pending work and there is there no work left to ingest into the main process
+	 * 
+	 * @return True if idle, false otherwise.
+	 */
+	bool IsIdle(int32* OutNumPendingWorkerPackages = nullptr) const;
+
+	/**
+	 * Assign the given package to the given worker.
+	 * 
+	 * @param WorkerId			ID of the worker to assign the package to (see GetAvailableWorkerIds).
+	 * @param PackageRequest	Information about the package to be assigned.
+	 * 
+	 * @return True if the assignment was possible (the worker exists), false otherwise.
+	 */
+	bool AssignPackageToWorker(const FGuid& WorkerId, const FGatherTextFromAssetsWorkerMessage_PackageRequest& PackageRequest);
+
+	/**
+	 * Ingest the next package result received from any worker, if any.
+	 * 
+	 * @return The package result, or an unset value.
+	 */
+	TOptional<FGatherTextFromAssetsWorkerMessage_PackageResult> IngestPackageResult();
+
+	/**
+	 * Ingest the current queue of packages that failed to be processed due to their worker crashing.
+	 * 
+	 * @return The array of packages to handle within the main process.
+	 */
+	TArray<FName> IngestPackagesFromCrashedWorkers();
+
+private:
+	/** Utilities for FWorkerInfo; these should be called while CurrentWorkersMutex is held */
+	struct FWorkerInfo;
+	FString GenerateWorkerCommandLine(const FGuid& WorkerId);
+	FProcHandle StartWorker(const FString& WorkerCommandLine);
+	bool HandleWorkerCrashed(const FGuid& WorkerId, FWorkerInfo& WorkerInfo);
+	void ResetWorkerDiscoveryAndTimeout(FWorkerInfo& WorkerInfo);
+	void ResendWorkerPendingPackageRequests(FWorkerInfo& WorkerInfo);
+
+	void BroadcastPingMessage(const bool bIgnoreDelay = false);
+
+	void HandlePongMessage(const FGatherTextFromAssetsWorkerMessage_Pong& Message, const TSharedRef<IMessageContext>& Context);
+	void HandlePackageResultMessage(const FGatherTextFromAssetsWorkerMessage_PackageResult& Message, const TSharedRef<IMessageContext>& Context);
+
+	/** Information about the current worker processes, including the work that has been assigned to them */
+	struct FWorkerInfo
+	{
+		FProcHandle WorkerProc;
+		FString WorkerCommandLine;
+		FMessageAddress EndpointAddress;
+		TOptional<FDateTime> LastMessageReceivedUtc;
+		TOptional<FDateTime> LastPackageRequestUtc;
+		TOptional<FDateTime> IdleStartTimeUtc;
+		TMap<FName, FGatherTextFromAssetsWorkerMessage_PackageRequest> PendingPackageRequests;
+		int32 NumRestartAttemptsIfCrashed = 0;
+		bool bResendPendingPackageRequests = false;
+	};
+	TMap<FGuid, TSharedPtr<FWorkerInfo>> CurrentWorkers;
+	mutable UE::FMutex CurrentWorkersMutex;
+
+	/** The last time that we broadcast a ping message */
+	FDateTime LastPingBroadcastUtc = FDateTime::MinValue();
+
+	/** The queue of results received from any worker */
+	TMpscQueue<FGatherTextFromAssetsWorkerMessage_PackageResult> PackageResults;
+
+	/** The queue of packages that failed to be processed due to their worker crashing */
+	TArray<FName> PackagesFromCrashedWorkers;
+
+	/** Holds the messaging endpoint we are sending from */
+	TSharedPtr<FMessageEndpoint> MessageEndpoint;
 };
