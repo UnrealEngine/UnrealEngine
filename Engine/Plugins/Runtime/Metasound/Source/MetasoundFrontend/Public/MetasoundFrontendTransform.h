@@ -219,6 +219,9 @@ namespace Metasound::Frontend
 		UE_API bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform);
 
 	private:
+		// Helper function to go through external nodes and update dependencies
+		bool UpdateExternalDependencies(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform);
+
 		// Keeps track of classes already updated so node check can be avoided.
 		// Hack to avoid issue where earlier auto-update passes on pages can
 		// clear out internal change state of a class in the registry causing

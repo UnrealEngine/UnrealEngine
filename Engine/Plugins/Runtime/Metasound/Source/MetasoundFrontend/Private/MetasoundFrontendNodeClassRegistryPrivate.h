@@ -84,6 +84,16 @@ namespace Metasound::Frontend
 #if WITH_EDITORONLY_DATA
 		virtual bool RegisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
 		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
+
+		virtual bool RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
+		virtual bool RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
+
+		// Unregister the association between a class name and version and a node update transform. 
+		// If other class name/versions are still associated with the transform, it will remain in the registry with that association 
+		virtual bool UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey) override;
+		virtual bool UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys) override;
+
+		virtual TSharedPtr<const INodeUpdateTransform> FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const override;
 #endif // if WITH_EDITORONLY_DATA
 
 		virtual bool IsNodeRegistered(const FNodeClassRegistryKey& InKey) const override;
@@ -186,6 +196,7 @@ namespace Metasound::Frontend
 
 #if WITH_EDITORONLY_DATA
 		TMultiMap<FNodeClassRegistryKey, FNodeMigrationInfo> NodeMigrations;
+		TMap<FNodeClassRegistryKey, TSharedRef<const INodeUpdateTransform>> NodeUpdateTransforms;
 #endif
 
 		// Registry in which we keep all information about dynamically-generated templated nodes via in C++.

@@ -521,13 +521,67 @@ namespace Metasound
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FAutoUpdateRootGraph::Transform);
 			bool bDidEdit = false;
 
-			// <Old dependency, new dependency>
-			using FDependencyPair = TPair<FNodeClassRegistryKey, FNodeClassRegistryKey>;
-			TSet<FDependencyPair> DependenciesToUpdate;
 			const bool bIsPreset = InOutBuilderToTransform.IsPreset();
 			const FMetasoundFrontendGraphClass& RootGraph = InOutBuilderToTransform.GetConstDocumentChecked().RootGraph;
 			
-			// Go through external nodes and find dependencies to update
+			// If preset, rebuild root graph 
+			if (bIsPreset)
+			{
+				FMetasoundAssetBase* PresetReferencedMetaSoundAsset = InOutBuilderToTransform.GetReferencedPresetAsset();
+				if (!PresetReferencedMetaSoundAsset)
+				{
+					METASOUND_VERSIONING_LOG(Error, TEXT("Auto-Updating preset '%s' failed: Referenced class missing."), *DebugAssetPath);
+					return false;
+				}
+				TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = PresetReferencedMetaSoundAsset->GetOwningAsset();
+				const FMetaSoundFrontendDocumentBuilder& ReferenceBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(RefDocInterface);
+
+				bDidEdit |= FRebuildPresetRootGraph(ReferenceBuilder).Transform(InOutBuilderToTransform);
+				if (bDidEdit)
+				{
+					FMetasoundFrontendClassMetadata PresetMetadata = InOutBuilderToTransform.GetConstDocumentChecked().RootGraph.Metadata;
+					PresetMetadata.SetType(EMetasoundFrontendClassType::External);
+					const FNodeRegistryKey RegistryKey(PresetMetadata);
+					FMetasoundAssetBase* PresetMetaSoundAsset = IMetaSoundAssetManager::GetChecked().TryLoadAssetFromKey(RegistryKey);
+					if (ensure(PresetMetaSoundAsset))
+					{
+						TScriptInterface<IMetaSoundDocumentInterface> PresetInterface = PresetMetaSoundAsset->GetOwningAsset();
+						check(PresetInterface);
+						PresetInterface->ConformObjectToDocument();
+					}
+
+					InOutBuilderToTransform.RemoveUnusedDependencies();
+					InOutBuilderToTransform.SynchronizeDependencyMetadata();
+				}
+			}
+			// Non preset
+			else
+			{
+				// Update external node dependencies until there are no more updates
+				// (A node could need a minor version update, then an update transform, 
+				// and then updated to another minor version which would require multiple passes)
+				bool bUpdated = true;
+				while (bUpdated)
+				{
+					bUpdated = false;
+					bUpdated |= UpdateExternalDependencies(InOutBuilderToTransform);
+					bDidEdit |= bUpdated;
+				}
+			}
+				
+			return bDidEdit;
+		}
+
+		bool FAutoUpdateRootGraph::UpdateExternalDependencies(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform)
+		{
+			bool bDidEdit = false;
+			// <Old dependency, new dependency>
+			using FDependencyPair = TPair<FNodeClassRegistryKey, FNodeClassRegistryKey>;
+			TSet<FDependencyPair> DependenciesToUpdate;
+			TSet<FNodeClassRegistryKey> DependenciesToTransform;
+			
+			// Collect updates 
+			const FMetasoundFrontendGraphClass& RootGraph = InOutBuilderToTransform.GetConstDocumentChecked().RootGraph;
 			RootGraph.IterateGraphPages([&](const FMetasoundFrontendGraph& Graph)
 			{
 				const FGuid PageID = Graph.PageID;
@@ -535,10 +589,9 @@ namespace Metasound
 				{
 					const FNodeClassRegistryKey& NodeClassKey = FNodeClassRegistryKey(Class.Metadata);
 
-					FClassInterfaceUpdates InterfaceUpdates;
 					const bool bHasUpdated = UpdatedClasses.Contains(Class.ID);
-					const bool bCanAutoUpdate = InOutBuilderToTransform.CanAutoUpdate(Node.GetID(), InterfaceUpdates, &PageID);
-					if (bHasUpdated || !bCanAutoUpdate)
+					const EAutoUpdateEligibility AutoUpdateReason = InOutBuilderToTransform.CanAutoUpdate(Node.GetID(), &PageID);
+					if (bHasUpdated || AutoUpdateReason == EAutoUpdateEligibility::Ineligible)
 					{
 						return;
 					}
@@ -554,13 +607,21 @@ namespace Metasound
 						const FMetasoundFrontendVersionNumber UpdateVersion = ClassInfoWithHighestMinorVersion.Version;
 
 						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': Newer version '%s' found."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *UpdateVersion.ToString());
-
 						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, ClassInfoWithHighestMinorVersion.ToRegistryKey()));
+						bDidEdit |= true;						
 					}
-					else if (InterfaceUpdates.ContainsChanges())
+					else if (AutoUpdateReason == EAutoUpdateEligibility::Eligible_InterfaceChange)
 					{
 						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Interface change detected."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *NodeClassKey.Version.ToString());
 						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, NodeClassKey));
+						bDidEdit |= true;
+					}
+					// Order is intentional; node must be updated to highest minor version before node update transform can be applied
+					else if (AutoUpdateReason == EAutoUpdateEligibility::Eligible_NodeUpdateTransform)
+					{
+						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Node update transform found."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *NodeClassKey.Version.ToString());
+						DependenciesToTransform.Add(NodeClassKey);
+						bDidEdit |= true;
 					}
 					else
 					{
@@ -569,40 +630,7 @@ namespace Metasound
 				}, EMetasoundFrontendClassType::External, &PageID);
 			});
 			
-			// If preset, rebuild root graph 
-			if (bIsPreset)
-			{
-				FMetasoundAssetBase* PresetReferencedMetaSoundAsset = InOutBuilderToTransform.GetReferencedPresetAsset();
-				if (!PresetReferencedMetaSoundAsset)
-				{
-					METASOUND_VERSIONING_LOG(Error, TEXT("Auto-Updating preset '%s' failed: Referenced class missing."), *DebugAssetPath);
-					return false;
-				}
-				TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = PresetReferencedMetaSoundAsset->GetOwningAsset();
-				FMetaSoundFrontendDocumentBuilder& ReferenceBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(RefDocInterface);
-
-				bDidEdit |= FRebuildPresetRootGraph(ReferenceBuilder).Transform(InOutBuilderToTransform);
-				if (bDidEdit)
-				{
-					FMetasoundFrontendClassMetadata PresetMetadata = InOutBuilderToTransform.GetConstDocumentChecked().RootGraph.Metadata;
-					PresetMetadata.SetType(EMetasoundFrontendClassType::External);
-					const FNodeRegistryKey RegistryKey(PresetMetadata);
-					FMetasoundAssetBase* PresetMetaSoundAsset = IMetaSoundAssetManager::GetChecked().TryLoadAssetFromKey(RegistryKey);
-					if (ensure(PresetMetaSoundAsset))
-					{
-						TScriptInterface<IMetaSoundDocumentInterface> PresetInterface = PresetMetaSoundAsset->GetOwningAsset();
-						check(PresetInterface);
-						PresetInterface->ConformObjectToDocument();
-					}
-						
-					InOutBuilderToTransform.RemoveUnusedDependencies();
-					InOutBuilderToTransform.SynchronizeDependencyMetadata();
-				}
-			}
-
-			bDidEdit |= !DependenciesToUpdate.IsEmpty();
-
-			// Update each dependency and log disconnections
+			// Apply dependency updates and log disconnections
 			for (const FDependencyPair& DependencyPair : DependenciesToUpdate)
 			{
 				using FVertexNameAndType = FMetaSoundFrontendDocumentBuilder::FVertexNameAndType;
@@ -629,6 +657,12 @@ namespace Metasound
 						}
 					}
 				}
+			}
+
+			// Apply dependency transforms 
+			for (const FNodeClassRegistryKey& NodeClassKey : DependenciesToTransform)
+			{
+				InOutBuilderToTransform.ApplyDependencyUpdateTransform(NodeClassKey);
 			}
 
 			InOutBuilderToTransform.RemoveUnusedDependencies();

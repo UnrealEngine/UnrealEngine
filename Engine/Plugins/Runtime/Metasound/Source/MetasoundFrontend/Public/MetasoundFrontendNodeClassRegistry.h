@@ -3,6 +3,7 @@
 
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeMigration.h"
+#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeConstructorParams.h"
@@ -405,6 +406,29 @@ namespace Metasound::Frontend
 		// Returns a list of possible nodes to use to convert from FromDataType to ToDataType.
 		// Returns an empty array if none are available.
 		virtual TArray<FConverterNodeClassInfo> GetPossibleConverterNodes(const FName& FromDataType, const FName& ToDataType) = 0;
+
+#if WITH_EDITORONLY_DATA
+		// Node Update Transforms
+		// Register a node update transform associated with a registered node class.
+		// Multiple class name/version combinations can be associated with the same node update transform
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+		virtual bool RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) = 0;
+		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+		virtual bool RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) = 0;
+		
+		// Unregister the association between a class name and version and a node update transform. 
+		// If other class name/versions are still associated with the transform, it will remain in the registry with that association 
+		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+		virtual bool UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey) = 0;
+		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+		virtual bool UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys) = 0;
+
+		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+		virtual TSharedPtr<const INodeUpdateTransform> FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const = 0;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+#endif // WITH_EDITORONLY_DATA
 	};
 } // namespace Metasound::Frontend
 

@@ -95,6 +95,19 @@ namespace Metasound::Frontend
 		bool bSetDefaultNodeLocations = true;
 #endif // WITH_EDITORONLY_DATA
 	};
+
+#if WITH_EDITORONLY_DATA
+	UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+	enum class UE_API EAutoUpdateEligibility : uint8
+	{
+		None = 0,
+		Ineligible,
+		Eligible_MinorVersionUpdate,
+		Eligible_InterfaceChange,
+		Eligible_NodeUpdateTransform,
+		COUNT
+	};
+#endif // WITH_EDITORONLY_DATA
 } // namespace Metasound::Frontend
 
 
@@ -214,6 +227,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	// Adds a graph page to the given builder's document
 	UE_API const FMetasoundFrontendGraph& AddGraphPage(const FGuid& InPageID, bool bDuplicateLastGraph, bool bSetAsBuildGraph = true);
+
+	// Apply the registered node update transform to all nodes of the given dependency
+	UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+	UE_API void ApplyDependencyUpdateTransform(const Metasound::Frontend::FNodeClassRegistryKey& InNodeClassKey);
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -227,14 +244,13 @@ public:
 	UE_API bool CanAddEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
 
 #if WITH_EDITORONLY_DATA
-	// Returns whether the node is eligible for auto-updating (i.e.
-	// has undergone minor revision or the interface has changed, but
-	// no higher major revision is available). Provides interface updates
-	// to populate with any information regarding interface updates.
-	// Can return true if the interface has changed but with only cosmetic
+	// Returns whether the node is eligible for auto-updating and reason for eligibility (i.e.
+	// has undergone minor version revision, node update transform found,
+	// or the interface has changed, but no higher major revision is available).
+	// Can return eligible if the interface has changed but with only cosmetic
 	// differences (ex. DisplayName only used in editor) but no runtime
 	// behavior has been modified.
-	UE_API bool CanAutoUpdate(const FGuid& InNodeID, Metasound::Frontend::FClassInterfaceUpdates& OutInterfaceUpdates, const FGuid* InPageID = nullptr);
+	UE_API UE_INTERNAL Metasound::Frontend::EAutoUpdateEligibility CanAutoUpdate(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 #endif // WITH_EDITORONLY_DATA
 
 	// Clears document completely of all graph page data (nodes, edges, & member metadata), dependencies,
@@ -736,6 +752,8 @@ private:
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration(EMetasoundFrontendClassType InClassType, const Metasound::Frontend::FNodeRegistryKey& InClassKey) const;
 	FMetasoundFrontendNode* AddNodeInternal(const FMetasoundFrontendClassMetadata& InClassMetadata, Metasound::Frontend::FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
 	FMetasoundFrontendNode* AddNodeInternal(const Metasound::Frontend::FNodeRegistryKey& InClassKey, FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
+
+	const FMetasoundFrontendNode* AddNodeByClassInternal(FMetasoundFrontendClass&& InClass, FGuid InNodeID, const FGuid* InPageID);
 
 	struct FInputConnectionInfo
 	{
