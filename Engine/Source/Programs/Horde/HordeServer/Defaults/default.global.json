@@ -129,6 +129,9 @@
 					}
 				]
 			}
+		},
+		"exampleplugin": {
+			"greetingMessage": "Hello from the Horde Example Plugin"
 		}
 	},
 
