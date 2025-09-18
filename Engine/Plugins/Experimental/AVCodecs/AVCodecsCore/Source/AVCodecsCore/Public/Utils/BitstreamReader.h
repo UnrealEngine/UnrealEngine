@@ -279,7 +279,7 @@ public:
 			b = ReadBits(1);
 		}
 
-		if (lz)
+		if (lz > 0)
 		{
 			Output = static_cast<ValueType>(((1 << lz) | ReadBits(lz)) - 1);
 		}
