@@ -6,39 +6,18 @@
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/PBDJointConstraintUtilities.h"
 
-namespace Chaos::CVars
-{
-	// NOTE: ChaosInertiaConditioningInvInertiaTolerance of 1e-4 effectively disables inertia conditioning for medium and larger object.
-	// If you want inertia conditioning on large objects, make ChaosInertiaConditioningInvInertiaTolerance very small (say, 1e-30).
-	float ChaosInertiaConditioningInvMassTolerance = 1.e-20f;
-	float ChaosInertiaConditioningInvInertiaTolerance = 1.e-4f;	
-	float ChaosInertiaConditioningExtentTolerance = 1.e-8f;
-	FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvMassTolerance(
-		TEXT("p.Chaos.InertiaConditioning.InvMassTolerance"), 
-		ChaosInertiaConditioningInvMassTolerance, 
-		TEXT("Inertia conditioning is disabled for objects with inverse mass less than this."));
-	FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvInertiaTolerance(
-		TEXT("p.Chaos.InertiaConditioning.InvInertiaTolerance"), 
-		ChaosInertiaConditioningInvInertiaTolerance, 
-		TEXT("Inertia conditioning is disabled for objects with inverse inertia less than this. The default value disables Inertia Conditioing for mediums to large objects."));
-	FAutoConsoleVariableRef  CVarChaosInertiaConditioningExtentTolerance(
-		TEXT("p.Chaos.InertiaConditioning.ExtentTolerance"), 
-		ChaosInertiaConditioningExtentTolerance, 
-		TEXT("Inertia conditioning is disabled for objects with dimensions smaller than this."));
-}
-
 namespace Chaos
 {
-	FVec3f CalculateInertiaConditioning(const FRealSingle InvM, const FVec3f& InvI, const FVec3f& ConstraintExtents, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio)
+	FVec3f CalculateInertiaConditioning(const FRealSingle InvM, const FVec3f& InvI, const FVec3f& ConstraintExtents, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio, const FInertiaConditioningTolerances& Tolerances)
 	{
 		FVec3f InvInertiaScale = FVec3f(1);
 
 		// Sanity check for zero mass or zero dimensions along at least one axis
 		// We should never get this unless there are asset errors
 		bool bIsValid = 
-			(InvM > CVars::ChaosInertiaConditioningInvMassTolerance) 
-			&& (InvI.GetMin() > CVars::ChaosInertiaConditioningInvInertiaTolerance)
-			&& (ConstraintExtents.GetMin() > CVars::ChaosInertiaConditioningExtentTolerance);
+			(InvM > Tolerances.InvMassTolerance)
+			&& (InvI.GetMin() > Tolerances.InvInertiaTolerance)
+			&& (ConstraintExtents.GetMin() > Tolerances.ExtentTolerance);
 
 		if (bIsValid)
 		{
@@ -134,12 +113,12 @@ namespace Chaos
 		return FVec3::Max(ColisionExtents, ConstraintExtents);
 	}
 
-	FVec3f CalculateParticleInertiaConditioning(const FPBDRigidParticleHandle* Rigid, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio)
+	FVec3f CalculateParticleInertiaConditioning(const FPBDRigidParticleHandle* Rigid, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio, const FInertiaConditioningTolerances& Tolerances)
 	{
 		if (Rigid->IsDynamic())
 		{
 			const FVec3 ConstraintExtents = CalculateCoMConstraintExtents(Rigid);
-			return CalculateInertiaConditioning(FRealSingle(Rigid->InvM()), Rigid->InvI(), ConstraintExtents, MaxDistance, MaxRotationRatio, MaxInvInertiaComponentRatio);
+			return CalculateInertiaConditioning(FRealSingle(Rigid->InvM()), Rigid->InvI(), ConstraintExtents, MaxDistance, MaxRotationRatio, MaxInvInertiaComponentRatio, Tolerances);
 		}
 		return FVec3f(1);
 	}
