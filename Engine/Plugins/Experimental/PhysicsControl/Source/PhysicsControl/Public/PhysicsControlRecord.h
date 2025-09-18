@@ -78,8 +78,6 @@ struct FPhysicsBodyModifierRecord
 		FPhysicsControlModifierData     InBodyModifierData)
 		: Component(InComponent)
 		, BodyModifier(InBoneName, InBodyModifierData)
-		, KinematicTargetPosition(FVector::ZeroVector)
-		, KinematicTargetOrientation(FQuat::Identity)
 		, bResetToCachedTarget(false)
 	{}
 
@@ -89,13 +87,8 @@ struct FPhysicsBodyModifierRecord
 	// The core data
 	FPhysicsBodyModifier BodyModifier;
 
-	// The target position when kinematic. Note that this is applied on top of any animation 
-	// target if bUseSkeletalAnimation is set. 
-	FVector KinematicTargetPosition = FVector::ZeroVector;
-
-	// The target orientation when kinematic. Note that this is applied on top of any animation
-	// target if bUseSkeletalAnimation is set.
-	FQuat KinematicTargetOrientation = FQuat::Identity;
+	// The target transform when kinematic. 
+	UE::PhysicsControl::FPosQuat KinematicTarget;
 
 	// If true then the body will be set to the transform/velocity stored in any cached target (if that
 	// exists), and then this flag will be cleared.

@@ -88,31 +88,6 @@ enum class ERigPhysicsWorldCollisionType : uint8
 	All,
 };
 
-/** 
- * Specifies what space a kinematic target is defined in 
- * Danny TODO this is much better than the similar mechanism in PCC and RBWC (which has a 
- * bUseSkeletalAnimation) - switch them to use this.
- */
-UENUM()
-enum class ERigPhysicsKinematicTargetSpace : uint8
-{
-	// Target is in world space
-	World,
-	// Target is in the space of the component
-	Component,
-	// Target is specified relative to the bone that controls the (kinematic) body, with the offset
-	// applied in the space of that body.
-	OffsetInBoneSpace,
-	// Target is specified relative to the bone that controls the (kinematic) body, with the offset
-	// applied in world space.
-	OffsetInWorldSpace,
-	// Target is specified relative to the bone that controls the (kinematic) body, with the offset
-	// applied in component space.
-	OffsetInComponentSpace,
-	// Ignore the specified target, and just track the bone
-	IgnoreTarget
-};
-
 /** Specifies what space the simulation should run in */
 UENUM()
 enum class ERigPhysicsSimulationSpace : uint8

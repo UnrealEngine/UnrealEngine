@@ -38,6 +38,7 @@ struct FPhysicsControlObjectVersion
 		ControlRigCentreOfMassNudge,
 		ControlRigJointEnabled,
 		RemoveSkeletalAnimationVelocityMultiplier,
+		RemoveUseSkeletalAnimation,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

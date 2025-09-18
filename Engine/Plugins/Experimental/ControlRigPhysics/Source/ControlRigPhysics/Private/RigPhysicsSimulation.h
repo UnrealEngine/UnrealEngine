@@ -74,8 +74,9 @@ struct FRigBodyRecord
 	// corrupting the output if anything is bad and we need to reset.
 	FTransform FinalComponentSpaceTM;
 
-	// These are updated for all records in UpdatePrePhysics. The times/validity are determined by
-	// the CurrentDeltaTime, PrevDeltaTime and update counters in the simulation itself.
+	// These source (i.e. bone/element) transforms are updated for all records in UpdatePrePhysics.
+	// The times/validity are determined by the CurrentDeltaTime, PrevDeltaTime and update counters
+	// in the simulation itself.
 	UE::PhysicsControl::FPosQuat SourceComponentSpaceTM;
 	FVector                      SourceComponentSpaceVelocity = FVector::ZeroVector;
 	FVector                      SourceComponentSpaceAngularVelocity = FVector::ZeroVector;

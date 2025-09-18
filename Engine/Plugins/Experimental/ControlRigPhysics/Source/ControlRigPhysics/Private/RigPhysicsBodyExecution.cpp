@@ -159,7 +159,21 @@ FRigUnit_HierarchySetPhysicsBodyKinematicTarget_Execute()
 		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 	{
 		Component->KinematicTarget = KinematicTarget;
-		Component->KinematicTargetSpace = KinematicTargetSpace;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetPhysicsBodyKinematicTargetSpace_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+	{
+		Component->BodyData.KinematicTargetSpace = KinematicTargetSpace;
 	}
 }
 
@@ -271,21 +285,6 @@ FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight_Execute()
 		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 	{
 		Component->BodyData.PhysicsBlendWeight = PhysicsBlendWeight;
-	}
-}
-
-//======================================================================================================================
-FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
-	{
-		Component->BodyData.bUseSkeletalAnimation = bUseSkeletalAnimation;
 	}
 }
 

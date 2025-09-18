@@ -259,10 +259,31 @@ struct FRigUnit_HierarchySetPhysicsBodyKinematicTarget : public FRigUnit_Physics
 	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
-	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
+	FTransform KinematicTarget;
+};
+
+/**
+ * Sets the kinematic target space for a body - note that this won't actually make the body kinematic
+ */
+USTRUCT(meta = (DisplayName = "Set Physics Body Kinematic Target Space", Varying))
+struct FRigUnit_HierarchySetPhysicsBodyKinematicTargetSpace : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyKinematicTargetSpace()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FTransform KinematicTarget;
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace;
 };
 
 /**
@@ -406,31 +427,6 @@ struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_Phys
 
 	UPROPERTY(meta = (Input))
 	float PhysicsBlendWeight = 1.0f;
-};
-
-/**
- * Danny TODO I think this is redundant given the ability to specify the space when kinematic 
- * targets are set. Investigate propagating that into the rest of Physics Control.
- */
-USTRUCT(meta = (DisplayName = "Set Physics Body Use Skeletal Animation", Varying))
-struct FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation : public FRigUnit_PhysicsBaseMutable
-{
-	GENERATED_BODY()
-
-	FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation()
-	{
-		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
-		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
-	}
-
-	RIGVM_METHOD()
-	UE_API virtual void Execute() override;
-
-	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBodyComponentKey;
-
-	UPROPERTY(meta = (Input))
-	bool bUseSkeletalAnimation = true;
 };
 
 /**

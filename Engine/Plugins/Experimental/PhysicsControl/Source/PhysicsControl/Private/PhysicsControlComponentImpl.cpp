@@ -209,36 +209,97 @@ void UPhysicsControlComponent::ApplyKinematicTarget(const FPhysicsBodyModifierRe
 			return;
 		}
 
-		const FTransform TM = BodyInstance->GetUnrealWorldTransform(); // Preserve scale
-		FTransform KinematicTarget = TM;
-		KinematicTarget.SetRotation(Record.KinematicTargetOrientation);
-		KinematicTarget.SetTranslation(Record.KinematicTargetPosition);
-		if (Record.BodyModifier.ModifierData.bUseSkeletalAnimation)
+		const FTransform CurrentBodyTM = BodyInstance->GetUnrealWorldTransform(); // Preserve scale
+		const FTransform MeshTM = SkeletalMeshComponent->GetComponentTransform();
+		FTransform KinematicTargetWS = CurrentBodyTM;
+		FTransform KinematicTargetOffset = Record.KinematicTarget.ToTransform();
+
+		switch (Record.BodyModifier.ModifierData.KinematicTargetSpace)
 		{
-			UE::PhysicsControl::FBoneData BoneData;
-			const UE::PhysicsControl::FPhysicsControlPoseData* PoseData;
-			if (GetBoneData(BoneData, PoseData, SkeletalMeshComponent, Record.BodyModifier.BoneName))
+			case EPhysicsControlKinematicTargetSpace::World:
+				KinematicTargetWS = KinematicTargetOffset;
+				break;
+			case EPhysicsControlKinematicTargetSpace::Component:
+				KinematicTargetWS = KinematicTargetOffset * MeshTM;
+				break;
+			case EPhysicsControlKinematicTargetSpace::IgnoreTarget:
+				break;
+			default:
 			{
-				FTransform BoneTM = BoneData.CurrentTM.ToTransform();
-				KinematicTarget = KinematicTarget * BoneTM;
+				// All the other options are relative to a bone, so the first task is to get that
+				UE::PhysicsControl::FBoneData BoneData;
+				const UE::PhysicsControl::FPhysicsControlPoseData* PoseData;
+				if (GetBoneData(BoneData, PoseData, SkeletalMeshComponent, Record.BodyModifier.BoneName))
+				{
+					FTransform BoneTM = BoneData.CurrentTM.ToTransform(); // Bone in WS
+					switch (Record.BodyModifier.ModifierData.KinematicTargetSpace)
+					{
+						case EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace:
+							KinematicTargetWS = KinematicTargetOffset * BoneTM;
+							break;
+						case EPhysicsControlKinematicTargetSpace::OffsetInWorldSpace:
+						{
+							KinematicTargetWS = BoneTM;
+							// Note that we don't want to rotate the translation by the target - we apply it
+							// individually to orientation and position.
+							KinematicTargetWS.AddToTranslation(KinematicTargetOffset.GetTranslation());
+							KinematicTargetWS.SetRotation(
+								KinematicTargetOffset.GetRotation() * KinematicTargetWS.GetRotation());
+							break;
+						}
+						case EPhysicsControlKinematicTargetSpace::OffsetInComponentSpace:
+						{
+							FTransform KinematicTargetCS = BoneTM.GetRelativeTransform(MeshTM);
+							KinematicTargetCS.AddToTranslation(KinematicTargetOffset.GetTranslation());
+							KinematicTargetCS.SetRotation(
+								KinematicTargetOffset.GetRotation() * KinematicTargetCS.GetRotation());
+							KinematicTargetWS = KinematicTargetCS * MeshTM;
+							break;
+						}
+						default:
+							break;
+					}
+				}
+				break;
 			}
 		}
+
 		ETeleportType TT = UE::PhysicsControl::DetectTeleport(
-			TM, KinematicTarget, TeleportRotationThreshold, TeleportRotationThreshold) ? 
+			CurrentBodyTM, KinematicTargetWS, TeleportDistanceThreshold, TeleportRotationThreshold) ? 
 			ETeleportType::ResetPhysics : ETeleportType::None;
-		BodyInstance->SetBodyTransform(KinematicTarget, TT);
+		BodyInstance->SetBodyTransform(KinematicTargetWS, TT);
 	}
 	else
 	{
-		const FTransform TM = Record.Component->GetComponentToWorld();
+		const FTransform CurrentBodyTM = Record.Component->GetComponentToWorld();
+		FTransform KinematicTargetWS = CurrentBodyTM;
+
+		FTransform KinematicTargetOffset = Record.KinematicTarget.ToTransform();
+
+		switch (Record.BodyModifier.ModifierData.KinematicTargetSpace)
+		{
+		case EPhysicsControlKinematicTargetSpace::World:
+		case EPhysicsControlKinematicTargetSpace::OffsetInWorldSpace:
+		case EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace:
+		default:
+			KinematicTargetWS = KinematicTargetOffset;
+			break;
+		case EPhysicsControlKinematicTargetSpace::Component:
+		case EPhysicsControlKinematicTargetSpace::OffsetInComponentSpace:
+			KinematicTargetWS = KinematicTargetOffset * this->GetComponentTransform();
+			break;
+		case EPhysicsControlKinematicTargetSpace::IgnoreTarget:
+			KinematicTargetWS = this->GetComponentTransform();
+			break;
+		}
+
 		const ETeleportType TT = UE::PhysicsControl::DetectTeleport(
-			TM.GetTranslation(), TM.GetRotation(), 
-			Record.KinematicTargetPosition, Record.KinematicTargetOrientation,
-			TeleportDistanceThreshold, TeleportRotationThreshold)
+			CurrentBodyTM, KinematicTargetWS, TeleportDistanceThreshold, TeleportRotationThreshold)
 			? ETeleportType::ResetPhysics : ETeleportType::None;
+
 		// Note that calling BodyInstance->SetBodyTransform moves the physics, but not the mesh
 		Record.Component->SetWorldLocationAndRotation(
-			Record.KinematicTargetPosition, Record.KinematicTargetOrientation, false, nullptr, TT);
+			KinematicTargetWS.GetTranslation(), KinematicTargetWS.GetRotation(), false, nullptr, TT);
 	}
 }
 

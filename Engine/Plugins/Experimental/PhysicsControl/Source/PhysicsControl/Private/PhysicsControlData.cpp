@@ -119,7 +119,7 @@ FPhysicsControlModifierData Interpolate(
 	SELECT_PARAM(CollisionType);
 	INTERPOLATE_PARAM(GravityMultiplier);
 	INTERPOLATE_PARAM(PhysicsBlendWeight);
-	SELECT_PARAM(bUseSkeletalAnimation);
+	SELECT_PARAM(KinematicTargetSpace);
 	SELECT_PARAM(bUpdateKinematicFromSimulation);
 	return Output;
 }
@@ -133,14 +133,14 @@ FPhysicsControlModifierSparseData Interpolate(
 	SELECT_PARAM(CollisionType);
 	INTERPOLATE_PARAM(GravityMultiplier);
 	INTERPOLATE_PARAM(PhysicsBlendWeight);
-	SELECT_PARAM(bUseSkeletalAnimation);
+	SELECT_PARAM(KinematicTargetSpace);
 	SELECT_PARAM(bUpdateKinematicFromSimulation);
 
 	SET_ENABLED_PARAM(MovementType);
 	SET_ENABLED_PARAM(CollisionType);
 	SET_ENABLED_PARAM(GravityMultiplier);
 	SET_ENABLED_PARAM(PhysicsBlendWeight);
-	SET_ENABLED_PARAM(bUseSkeletalAnimation);
+	SET_ENABLED_PARAM(KinematicTargetSpace);
 	SET_ENABLED_PARAM(bUpdateKinematicFromSimulation);
 	return Output;
 }
@@ -186,7 +186,7 @@ void FPhysicsControlModifierData::UpdateFromSparseData(const FPhysicsControlModi
 	SET_SPARSE_DATA(CollisionType);
 	SET_SPARSE_DATA(GravityMultiplier);
 	SET_SPARSE_DATA(PhysicsBlendWeight);
-	SET_SPARSE_DATA(bUseSkeletalAnimation);
+	SET_SPARSE_DATA(KinematicTargetSpace);
 	SET_SPARSE_DATA(bUpdateKinematicFromSimulation);
 }
 
@@ -216,6 +216,26 @@ FArchive& operator<<(FArchive& Ar, FPhysicsControlData& Data)
 	Ar << Data.bOnlyControlChildObject;
 	return Ar;
 }
+
+FArchive& operator <<(FArchive& Ar, FPhysicsControlModifierData& Data)
+{
+	Ar << Data.MovementType;
+	Ar << Data.CollisionType;
+	Ar << Data.GravityMultiplier;
+	Ar << Data.PhysicsBlendWeight;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) < FPhysicsControlObjectVersion::RemoveUseSkeletalAnimation)
+	{
+		bool bUseSkeletalAnimation = false;
+		Ar << bUseSkeletalAnimation;
+	}
+	else
+	{
+		Ar << Data.KinematicTargetSpace;
+	}
+	Ar << Data.bUpdateKinematicFromSimulation;
+	return Ar;
+}
+
 
 
 #undef SET_SPARSE_DATA

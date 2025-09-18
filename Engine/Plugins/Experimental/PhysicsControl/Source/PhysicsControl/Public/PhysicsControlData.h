@@ -12,8 +12,8 @@
 #define UE_API PHYSICSCONTROL_API
 
 /**
- * Note that this file defines structures that mostly are, or could be, shared between the PhysicsControlComponent
- * and the RigidBodyWithControl node.
+ * Note that this file defines structures that mostly are, or could be, shared between the PhysicsControlComponent,
+ * the RigidBodyWithControl node, and Control Rig physics.
  */
 
 /**
@@ -114,6 +114,32 @@ struct FPhysicsControlSetUpdates
 	TArray<FPhysicsControlSetUpdate> ModifierSetUpdates;
 };
 
+// Specifies what space a kinematic target is defined in.
+UENUM()
+enum class EPhysicsControlKinematicTargetSpace : uint8
+{
+	// Target is in world space. For a control rig, this is the space of the control rig, rather
+	// than the "real" world.
+	World,
+	// If a skeleton/bone is being used, the target is in the space of that component. If not then
+	// it is in the space of the owning component (e.g. PhysicsControl, or ControlRig etc).
+	Component,
+	// If a skeleton/bone is being used, the target is specified relative to the bone that controls
+	// the (kinematic) body, with the offset applied in the space of that body. If not, then this is
+	// the same as World.
+	OffsetInBoneSpace,
+	// If a skeleton/bone is being used, the target is specified relative to the bone that controls
+	// the (kinematic) body, with the offset applied in world space. If not, then this is
+	// the same as World.
+	OffsetInWorldSpace,
+	// If a skeleton/bone is being used, the target is specified relative to the bone that controls
+	// the (kinematic) body, with the offset applied in component space. If not, then this is
+	// the same as Component.
+	OffsetInComponentSpace,
+	// Ignore the specified target, and just track the bone/object
+	IgnoreTarget
+};
+
 /**
  * Analogous to the ControlData, this indicates how an individual controlled body should move, with flags indicating
  * whether each element should get used.
@@ -124,24 +150,24 @@ struct FPhysicsControlModifierSparseData
 	GENERATED_BODY();
 
 	FPhysicsControlModifierSparseData(
-		const EPhysicsMovementType    InMovementType = EPhysicsMovementType::Simulated,
-		const ECollisionEnabled::Type InCollisionType = ECollisionEnabled::QueryAndPhysics,
-		const float                   InGravityMultiplier = 1.0f,
-		const float                   InPhysicsBlendWeight = 1.0f,
-		const bool                    InUseSkeletalAnimation = true,
-		const bool                    InUpdateKinematicFromSimulation = true)
+		const EPhysicsMovementType                InMovementType = EPhysicsMovementType::Simulated,
+		const ECollisionEnabled::Type             InCollisionType = ECollisionEnabled::QueryAndPhysics,
+		const float                               InGravityMultiplier = 1.0f,
+		const float                               InPhysicsBlendWeight = 1.0f,
+		const EPhysicsControlKinematicTargetSpace InKinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace,
+		const bool                                InUpdateKinematicFromSimulation = true)
 		: MovementType(InMovementType)
 		, CollisionType(InCollisionType)
 		, GravityMultiplier(InGravityMultiplier)
 		, PhysicsBlendWeight(InPhysicsBlendWeight)
-		, bUseSkeletalAnimation(InUseSkeletalAnimation)
+		, KinematicTargetSpace(InKinematicTargetSpace)
 		, bUpdateKinematicFromSimulation(InUpdateKinematicFromSimulation)
 		// The flags
 		, bEnableMovementType(true)
 		, bEnableCollisionType(true)
 		, bEnableGravityMultiplier(true)
 		, bEnablePhysicsBlendWeight(true)
-		, bEnablebUseSkeletalAnimation(true)
+		, bEnableKinematicTargetSpace(true)
 		, bEnablebUpdateKinematicFromSimulation(true)
 	{
 	}
@@ -170,19 +196,19 @@ struct FPhysicsControlModifierSparseData
 	/**
 	 * When converting back from simulation to animation, how much to use the simulation output
 	 * versus the original animation input.
-	 * NOTE This is currently only used in the PhysicsControlComponent implementation
+	 * Note - this is not used in RBWC
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablePhysicsBlendWeight"))
 	float PhysicsBlendWeight;
 
-	/** If true then the target will be applied on top of the skeletal animation (if there is any) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablebUseSkeletalAnimation"))
-	uint8 bUseSkeletalAnimation : 1;
+	// The space in which kinematic targets should operate
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnableKinematicTargetSpace"))
+	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace;
 
 	/**
 	 * If true then the associated actor's transform will be updated from the simulation when it is
 	 * kinematic. This is most likely useful when using async physics in order to prevent different
-	 * parts of the skeleton from being torn apart.
+	 * parts of the skeleton from being torn apart. Note - this is not used in RBWC
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablebUpdateKinematicFromSimulation"))
 	uint8 bUpdateKinematicFromSimulation : 1;
@@ -200,7 +226,7 @@ struct FPhysicsControlModifierSparseData
 	uint8 bEnablePhysicsBlendWeight : 1;
 
 	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
-	uint8 bEnablebUseSkeletalAnimation : 1;
+	uint8 bEnableKinematicTargetSpace : 1;
 
 	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
 	uint8 bEnablebUpdateKinematicFromSimulation : 1;
@@ -215,39 +241,28 @@ struct FPhysicsControlModifierData
 	GENERATED_BODY();
 
 	FPhysicsControlModifierData(
-		const EPhysicsMovementType    InMovementType = EPhysicsMovementType::Simulated,
-		const ECollisionEnabled::Type InCollisionType = ECollisionEnabled::QueryAndPhysics,
-		const float                   InGravityMultiplier = 1.0f,
-		const float                   InPhysicsBlendWeight = 1.0f,
-		const bool                    InUseSkeletalAnimation = true,
-		const bool                    InUpdateKinematicFromSimulation = true)
+		const EPhysicsMovementType                InMovementType = EPhysicsMovementType::Simulated,
+		const ECollisionEnabled::Type             InCollisionType = ECollisionEnabled::QueryAndPhysics,
+		const float                               InGravityMultiplier = 1.0f,
+		const float                               InPhysicsBlendWeight = 1.0f,
+		const EPhysicsControlKinematicTargetSpace InKinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace,
+		const bool                                InUpdateKinematicFromSimulation = true)
 		: MovementType(InMovementType)
 		, CollisionType(InCollisionType)
+		, KinematicTargetSpace(InKinematicTargetSpace)
 		, GravityMultiplier(InGravityMultiplier)
 		, PhysicsBlendWeight(InPhysicsBlendWeight)
-		, bUseSkeletalAnimation(InUseSkeletalAnimation)
 		, bUpdateKinematicFromSimulation(InUpdateKinematicFromSimulation)
 	{
 	}
 
 	bool operator==(const FPhysicsControlModifierData& other) const = default;
 
-	friend FArchive& operator <<(FArchive& Ar, FPhysicsControlModifierData& Data)
-	{
-		Ar << Data.MovementType;
-		Ar << Data.CollisionType;
-		Ar << Data.GravityMultiplier;
-		Ar << Data.PhysicsBlendWeight;
-		Ar << Data.bUseSkeletalAnimation;
-		Ar << Data.bUpdateKinematicFromSimulation;
-		return Ar;
-	}
+	friend UE_API FArchive& operator <<(FArchive& Ar, FPhysicsControlModifierData& Data);
 
 	UE_API void UpdateFromSparseData(const FPhysicsControlModifierSparseData& SparseData);
 
-	/**
-	 * How the body should move.
-	 */
+	// How the body should move.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated;
 
@@ -258,6 +273,10 @@ struct FPhysicsControlModifierData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
 
+	// The space in which kinematic targets should operate
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
+	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace;
+
 	/**
 	 * How much gravity to use when simulating - typically between 0 and 1
 	 */
@@ -267,28 +286,20 @@ struct FPhysicsControlModifierData
 	/**
 	 * When converting back from simulation to animation, how much to use the simulation output
 	 * versus the original animation input.
-	 * NOTE This is currently only used in the PhysicsControlComponent implementation
+	 * Note - this is not used in RBWC
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	float PhysicsBlendWeight = 1.0f;
-
-	/** 
-	 * If true then the target will be applied on top of the skeletal animation (if there is any) 
-	 * NOTE This is currently only used in the PhysicsControlComponent implementation
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	bool bUseSkeletalAnimation;
 
 	/**
 	 * If true then the associated actor's transform will be updated from the simulation when it is
 	 * kinematic. This is most likely useful when using async physics in order to prevent different
 	 * parts of the skeleton from being torn apart.
-	 * NOTE This is currently only used in the PhysicsControlComponent implementation (is it needed in RBWC?)
+	 * Note - this is not used in RBWC
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bUpdateKinematicFromSimulation;
 };
-
 
 /**
  * Represents a single/individual body modifier, with the modifier data
@@ -398,7 +409,6 @@ struct FPhysicsControlSparseData
 
 	/** 
 	 * The maximum force used to drive the linear motion. Zero indicates no limit. 
-	 * Note - not yet implemented for RigidBodyWithControl 
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableMaxForce"))
 	float MaxForce;
@@ -424,7 +434,6 @@ struct FPhysicsControlSparseData
 
 	/** 
 	 * The maximum torque used to drive the angular motion. Zero indicates no limit. 
- 	 * Note - not yet implemented for RigidBodyWithControl 
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableMaxTorque"))
 	float MaxTorque;
@@ -433,7 +442,6 @@ struct FPhysicsControlSparseData
 	 * Multiplier on the linear velocity, which gets applied to the damping. A value of 1 means the animation target
 	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
 	 * - so damping acts like drag on the movement.
-	 * NOTE This is currently only used in the RigidBodyWithControl implementation
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableLinearTargetVelocityMultiplier"))
 	float LinearTargetVelocityMultiplier;
@@ -442,7 +450,6 @@ struct FPhysicsControlSparseData
 	 * Multiplier on the angular velocity, which gets applied to the damping. A value of 1 means the animation target
 	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
 	 * - so damping acts like drag on the movement.
-	 * NOTE This is currently only used in the RigidBodyWithControl implementation
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableAngularTargetVelocityMultiplier"))
 	float AngularTargetVelocityMultiplier;
