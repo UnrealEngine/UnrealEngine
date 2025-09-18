@@ -1256,15 +1256,13 @@ namespace UnrealBuildTool
 		/// <returns>The build target object for the specified build rules source file</returns>
 		public static UEBuildTarget Create(TargetDescriptor Descriptor, bool bSkipRulesCompile, bool bForceRulesCompile, bool bUsePrecompiled, UnrealIntermediateEnvironment IntermediateEnvironment, ILogger Logger)
 		{
-			Task<SourceFileMetadataCache> metaDataTask = Task.Run(() => SourceFileMetadataCache.CreateHierarchy(Descriptor.ProjectFile, Logger));
-
 			var (RulesObject, RulesAssembly) = CreateRulesObject(Descriptor, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, IntermediateEnvironment, Logger);
 
 			// Generate a build target from this rules module
 			UEBuildTarget Target;
 			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget constructor").StartActive())
 			{
-				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly, metaDataTask.Result, Logger);
+				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly, Logger);
 			}
 			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup()").StartActive())
 			{
@@ -1291,7 +1289,7 @@ namespace UnrealBuildTool
 			TargetRules RulesObject;
 			using (GlobalTracer.Instance.BuildSpan("RulesAssembly.CreateTargetRules()").StartActive())
 			{
-				using var _ = Timeline.ScopeEvent("CreateTarget");
+				using var _ = Timeline.ScopeEvent("CreateTargetRules");
 				RulesObject = RulesAssembly.CreateTargetRules(Descriptor.Name, Descriptor.Platform, Descriptor.Configuration, Descriptor.Architectures, Descriptor.ProjectFile, Descriptor.AdditionalArguments, Logger, Descriptor.IsTestsTarget, IntermediateEnvironment: IntermediateEnvironment);
 			}
 			if ((ProjectFileGenerator.bGenerateProjectFiles == false) && !RulesObject.GetSupportedPlatforms().Contains(Descriptor.Platform))
@@ -1617,11 +1615,6 @@ namespace UnrealBuildTool
 		public RulesAssembly RulesAssembly;
 
 		/// <summary>
-		/// Cache of source file metadata for this target
-		/// </summary>
-		public SourceFileMetadataCache MetadataCache;
-
-		/// <summary>
 		/// The project file for this target
 		/// </summary>
 		public FileReference? ProjectFile;
@@ -1754,7 +1747,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to keep track of all modules by name.
 		/// </summary>
-		private Dictionary<string, UEBuildModule> Modules = new (StringComparer.InvariantCultureIgnoreCase);
+		private Dictionary<string, UEBuildModule> Modules = new(StringComparer.InvariantCultureIgnoreCase);
 
 		private Dictionary<string, UEBuildModule> UsedShortNames = new(StringComparer.InvariantCultureIgnoreCase);
 
@@ -1796,28 +1789,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// OLD Constructor.
-		/// </summary>
-		/// <param name="InDescriptor">Target descriptor</param>
-		/// <param name="InRules">The target rules, as created by RulesCompiler.</param>
-		/// <param name="InRulesAssembly">The chain of rules assemblies that this target was created with</param>
-		/// <param name="Logger">Logger for output</param>
-		private UEBuildTarget(TargetDescriptor InDescriptor, ReadOnlyTargetRules InRules, RulesAssembly InRulesAssembly, ILogger Logger)
-			: this(InDescriptor, InRules, InRulesAssembly, SourceFileMetadataCache.CreateHierarchy(InDescriptor.ProjectFile, Logger), Logger)
-		{
-		}
-
-		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="InDescriptor">Target descriptor</param>
 		/// <param name="InRules">The target rules, as created by RulesCompiler.</param>
 		/// <param name="InRulesAssembly">The chain of rules assemblies that this target was created with</param>
-		/// <param name="InMetadataCache"></param>
 		/// <param name="Logger">Logger for output</param>
-		internal UEBuildTarget(TargetDescriptor InDescriptor, ReadOnlyTargetRules InRules, RulesAssembly InRulesAssembly, SourceFileMetadataCache InMetadataCache, ILogger Logger)
+		internal UEBuildTarget(TargetDescriptor InDescriptor, ReadOnlyTargetRules InRules, RulesAssembly InRulesAssembly, ILogger Logger)
 		{
-			MetadataCache = InMetadataCache;
 			ProjectFile = InDescriptor.ProjectFile;
 			TargetName = InRules.Name;
 			AppName = InRules.Name;
@@ -1881,7 +1860,14 @@ namespace UnrealBuildTool
 			// Build the engine intermediate directory. If we're building agnostic engine binaries, we can use the engine intermediates folder. Otherwise we need to use the project intermediates directory.
 			if (!bUseSharedBuildEnvironment)
 			{
-				EngineIntermediateDirectory = ProjectIntermediateDirectory;
+				if (Configuration == UnrealTargetConfiguration.DebugGame)
+				{
+					EngineIntermediateDirectory = DirectoryReference.Combine(OutputRootDirectory, PlatformIntermediateFolder, GetTargetIntermediateFolderName(TargetName, IntermediateEnvironment), UnrealTargetConfiguration.Development.ToString());
+				}
+				else
+				{
+					EngineIntermediateDirectory = ProjectIntermediateDirectory;
+				}
 			}
 			else if (Configuration == UnrealTargetConfiguration.DebugGame)
 			{
@@ -2534,7 +2520,7 @@ namespace UnrealBuildTool
 			{
 				Logger.LogWarning("Failed to write partial receipt for target {Descriptor}: {Message}", Descriptor.Name, innerEx.Message);
 				Logger.LogDebug("{InnerException}", innerEx);
-				
+
 				return null;
 			}
 		}
@@ -2603,12 +2589,57 @@ namespace UnrealBuildTool
 			return Makefile;
 
 		}
+
 		public (TargetMakefile, Task?) BuildMakefile(BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, TargetDescriptor TargetDescriptor, ILogger Logger, bool bInitOnly = false)
 		{
+			SourceFileMetadataCache cache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
+			BuildContext context = BuildMakefile1(TargetDescriptor, Logger, cache);
+
+			// UHT mode uses this to create the makefile at least to the point where UHT would have valid manifest information
+			if (bInitOnly)
+			{
+				return (context.Makefile, null);
+			}
+
+			CodeGenContext codeGenContext = new CodeGenContext()
+			{
+				Descriptor = TargetDescriptor,
+				Makefile = context.Makefile,
+				TargetName = TargetName,
+				GenerateHeaderFuncs = context.GenerateHeaderFuncs,
+			};
+
+			RunCodeGen(BuildConfiguration, [codeGenContext], Logger);
+
+			BuildMakefile2(WorkingSet, Logger, context);
+
+			codeGenContext.uhtRun?.Wait();
+
+			return (context.Makefile, codeGenContext.uhtTimestamp);
+		}
+
+		internal struct GenerateHeaderFunc
+		{
+			internal DirectoryReference Dir;
+			internal Action<ILogger, DirectoryReference> Func;
+		}
+
+		internal class BuildContext
+		{
+			required internal SourceFileMetadataCache MetadataCache;
+			required internal TargetDescriptor Descriptor;
+			required internal TargetMakefile Makefile;
+			required internal List<UEBuildBinary> OriginalBinaries;
+			required internal HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor;
+			required internal CppCompileEnvironment GlobalCompileEnvironment;
+			required internal UEToolChain TargetToolChain;
+			required internal LinkEnvironment GlobalLinkEnvironment;
+			required internal List<GenerateHeaderFunc> GenerateHeaderFuncs;
+		}
+
+		internal BuildContext BuildMakefile1(TargetDescriptor TargetDescriptor, ILogger Logger, SourceFileMetadataCache MetadataCache)
+		{
 			CppConfiguration CppConfiguration = GetCppConfiguration(Configuration);
-
-			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
-
 			CppCompileEnvironment GlobalCompileEnvironment = new CppCompileEnvironment(Platform, CppConfiguration, Architectures, MetadataCache);
 			LinkEnvironment GlobalLinkEnvironment = new LinkEnvironment(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
 
@@ -2647,7 +2678,6 @@ namespace UnrealBuildTool
 				Rules.ConfigValueTracker, bDeployAfterCompile, UbtPlugins?.ToArray(), EnabledUbtPlugins?.ToArray(),
 				EnabledUhtPlugins?.ToArray());
 			Makefile.IsTestTarget = Rules.IsTestTarget;
-			TargetMakefileBuilder MakefileBuilder = new TargetMakefileBuilder(Makefile, Logger);
 
 			// Get diagnostic info to be printed before each build
 			TargetToolChain.GetVersionInfo(Makefile.Diagnostics);
@@ -2693,13 +2723,13 @@ namespace UnrealBuildTool
 				using var _ = Timeline.ScopeEvent("UHTModules");
 
 				UHTExecution.SetupUObjectModules(
-					ModulesToGenerateHeadersFor, 
+					ModulesToGenerateHeadersFor,
 					Rules.Platform,
-					ProjectDescriptor, 
-					Makefile.UObjectModules, 
-					Makefile.UObjectModuleHeaders, 
-					Makefile.ExecutableFile.Directory, 
-					Rules.GeneratedCodeVersion, 
+					ProjectDescriptor,
+					Makefile.UObjectModules,
+					Makefile.UObjectModuleHeaders,
+					Makefile.ExecutableFile.Directory,
+					Rules.GeneratedCodeVersion,
 					MetadataCache);
 			}
 
@@ -2721,50 +2751,200 @@ namespace UnrealBuildTool
 			}
 			Logger.LogInformation($"UHT compiled-in object format {Makefile.UHTTargetSettings.CompiledInObjectFormat}");
 
-			// UHT mode uses this to create the makefile at least to the point where UHT would have valid manifest information
-			if (bInitOnly)
-			{
-				return (Makefile, null);
-			}
-
-			// We inject all files that we know UHT/VNI will create into the directory cache.. this way we can run UHT/VNI without waiting
-			// .. and when we are about to test if actions are out-of-date we just reset directory cache so times are re-fetched
-			UHTExecution.PrepopulateDirectoryCache(Makefile.UObjectModules);
-
-			// NOTE: Even in Gather mode, we need to run UHT to make sure the files exist for the static action graph to be setup correctly.  This is because UHT generates .cpp
-			// files that are injected as top level prerequisites.  If UHT only emitted included header files, we wouldn't need to run it during the Gather phase at all.
-			Task? uhtRunTask = null;
-			Task? uhtTimestampTask = null;
-			if (Makefile.UObjectModules.Count > 0)
-			{
-				(uhtRunTask, uhtTimestampTask) = UHTExecution.ExecuteHeaderToolIfNecessary(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger, false);
-			}
-
 #if __VPROJECT_AVAILABLE__
-			// Prepare cached data for VNI header generation
-			using (new ScopedTimer("UHTExecution.SetupVNIModules()", Logger, LogLevel.Debug, false))
 			{
 				using var _ = Timeline.ScopeEvent("VNIModules");
 				VNIExecution.SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
-			}
-			VNIExecution.PrepopulateDirectoryCache(Makefile);
 
-			// Copy Verse BPVM usage flag
-			Makefile.bUseVerseBPVM = Rules.bUseVerseBPVM;
-			Task? vniTask = null;
-			if (Makefile.VNIModules.Count > 0)
-			{
-				vniTask = new Task(() =>
-				{
-					using (new ScopedTimer("ExternalExecution.ExecuteVNITool()", Logger, LogLevel.Debug, false))
-					{
-						VNIExecution.ExecuteVNITool(Makefile, TargetDescriptor, Logger, false);
-					}
-				}, TaskCreationOptions.LongRunning);
-				vniTask.Start();
+				// Copy Verse BPVM usage flag
+				Makefile.bUseVerseBPVM = Rules.bUseVerseBPVM;
 			}
-
 #endif
+
+			// Collect generate header funcs
+			List<GenerateHeaderFunc> GenerateHeaderFuncs = [];
+			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
+			{
+				foreach ((string Subdirectory, Action<ILogger, DirectoryReference> Func) in Module.Rules.GenerateHeaderFuncs)
+				{
+					DirectoryReference GenDirectory = DirectoryReference.Combine(Module.GeneratedCodeDirectory!, Subdirectory);
+					GenerateHeaderFuncs.Add(new() { Dir = GenDirectory, Func = Func });
+				}
+			}
+
+
+			return new BuildContext()
+			{
+				MetadataCache = MetadataCache,
+				Descriptor = TargetDescriptor,
+				Makefile = Makefile,
+				OriginalBinaries = OriginalBinaries,
+				ModulesToGenerateHeadersFor = ModulesToGenerateHeadersFor,
+				GlobalCompileEnvironment = GlobalCompileEnvironment,
+				TargetToolChain = TargetToolChain,
+				GlobalLinkEnvironment = GlobalLinkEnvironment,
+				GenerateHeaderFuncs = GenerateHeaderFuncs,
+			};
+		}
+
+		internal class CodeGenContext
+		{
+			required internal TargetDescriptor Descriptor;
+			required internal TargetMakefile Makefile;
+			required internal string TargetName;
+			required internal List<GenerateHeaderFunc> GenerateHeaderFuncs;
+			internal Task? uhtRun;
+			internal Task? uhtTimestamp;
+			internal Task? vniRun;
+		}
+
+		internal static void RunCodeGen(BuildConfiguration BuildConfiguration, List<CodeGenContext> contexts, ILogger Logger)
+		{
+			if (contexts.Count == 0)
+			{
+				return;
+			}
+
+			CodeGenContext? lastRunContext = null;
+			Dictionary<string, UHTModuleInfo>? lastRunUObjectModules = null;
+
+#if __VPROJECT_AVAILABLE__
+			HashSet<string>? lastRunVNIModules = null;
+#endif
+
+			string GetTargetName(TargetDescriptor desc) => $"{desc.Name}-{desc.Platform}-{desc.Configuration}";
+
+			foreach (CodeGenContext context in contexts)
+			{
+				TargetMakefile makefile = context.Makefile;
+
+				foreach (var entry in context.GenerateHeaderFuncs)
+				{
+					DirectoryReference.CreateDirectory(entry.Dir);
+					entry.Func(Logger, entry.Dir);
+				}
+
+				if (lastRunContext != null)
+				{
+					if (context.TargetName != lastRunContext.TargetName)
+					{
+						throw new Exception("Different targetname!.. run after each other!");
+					}
+
+					if (lastRunUObjectModules == null)
+					{
+						lastRunUObjectModules = lastRunContext.Makefile.UObjectModules.ToDictionary(k => k.ModuleName, k => k);
+					}
+
+					foreach (var module in makefile.UObjectModules)
+					{
+						if (lastRunUObjectModules.TryGetValue(module.ModuleName, out UHTModuleInfo? lastModule))
+						{
+							int CountHeaders(UHTModuleInfo info) => info.PublicUObjectClassesHeaders.Count + info.PublicUObjectHeaders.Count + info.InternalUObjectHeaders.Count + info.PrivateUObjectHeaders.Count;
+							if (CountHeaders(module) != CountHeaders(lastModule))
+							{
+								throw new Exception($"Target {GetTargetName(context.Descriptor)} module {module.ModuleName} has different number of headers than previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
+							}
+						}
+						else
+						{
+							throw new Exception($"Target {GetTargetName(context.Descriptor)} has uht module {module.ModuleName} that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
+						}
+					}
+
+#if __VPROJECT_AVAILABLE__
+					if (lastRunVNIModules == null)
+					{
+						lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));
+					}
+
+					foreach (var module in makefile.VNIModules)
+					{
+						if (!lastRunVNIModules.Contains(module.ModuleName))
+						{
+							throw new Exception($"Target {GetTargetName(context.Descriptor)} has vni modules that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
+						}
+					}
+#endif
+
+					//if (context.Makefile.EnabledUhtPlugins!.Length != lastRunContext.Makefile.EnabledUhtPlugins!.Length)
+					//	throw new Exception("DIFFERENT THIS NEEDS TO BE HANDLED!.. run after each other!");
+
+					// No need to set these since they are set by a previous context
+					//context.uhtRun = lastRunContext.uhtRun;
+					//context.uhtTimestamp = lastRunContext.uhtTimestamp;
+					//context.vniRun = lastRunContext.vniRun;
+					continue;
+
+				}
+
+				TargetDescriptor descriptor = context.Descriptor;
+
+				if (makefile.UObjectModules.Count > 0)
+				{
+					UHTExecution.PrepopulateDirectoryCache(makefile.UObjectModules);
+					(Task? uhtRun, Task? uhtTimestamp) = UHTExecution.ExecuteHeaderToolIfNecessary(BuildConfiguration, descriptor.ProjectFile, makefile, context.TargetName!, Logger, false);
+					context.uhtRun = uhtRun;
+					context.uhtTimestamp = uhtTimestamp;
+				}
+
+#if __VPROJECT_AVAILABLE__
+				if (makefile.VNIModules.Count > 0)
+				{
+					VNIExecution.PrepopulateDirectoryCache(makefile);
+					context.vniRun = Task.Run(() => VNIExecution.ExecuteVNITool(makefile, descriptor, Logger));
+				}
+#endif
+
+				lastRunContext = context;
+			}
+		}
+
+		internal static void WaitCodeGen(List<CodeGenContext> contexts)
+		{
+			foreach (var context in contexts)
+			{
+				if (context.uhtRun != null)
+				{
+					UHTExecution.WaitForExecution(context.uhtRun, context.Makefile);
+
+					// TODO: Kick prefetch of folders
+					Task task = FileMetadataPrefetch.QueueDirectoryTrees(context.Makefile.UObjectModules.Select(m => m.GeneratedCodeDirectory));
+				}
+#if __VPROJECT_AVAILABLE__
+				if (context.vniRun != null)
+				{
+					VNIExecution.WaitForExecution(context.vniRun, context.Makefile);
+				}
+#endif
+			}
+		}
+
+		internal static List<Task> GetTimestampTasks(List<CodeGenContext> contexts)
+		{
+			List<Task> timestampTasks = [];
+			foreach (var codeGenContext in contexts)
+			{
+				if (codeGenContext.uhtTimestamp != null)
+				{
+					timestampTasks.Add(codeGenContext.uhtTimestamp);
+				}
+			}
+			return timestampTasks;
+		}
+
+		internal void BuildMakefile2(ISourceFileWorkingSet WorkingSet, ILogger Logger, BuildContext context)
+		{
+			SourceFileMetadataCache MetadataCache = context.MetadataCache;
+			TargetDescriptor TargetDescriptor = context.Descriptor;
+			TargetMakefile Makefile = context.Makefile;
+			List<UEBuildBinary> OriginalBinaries = context.OriginalBinaries;
+			HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor = context.ModulesToGenerateHeadersFor;
+			CppCompileEnvironment GlobalCompileEnvironment = context.GlobalCompileEnvironment;
+			UEToolChain TargetToolChain = context.TargetToolChain;
+			LinkEnvironment GlobalLinkEnvironment = context.GlobalLinkEnvironment;
+
+			TargetMakefileBuilder MakefileBuilder = new TargetMakefileBuilder(Makefile, Logger);
 
 			if (Rules.bUseSharedPCHs)
 			{
@@ -2773,16 +2953,6 @@ namespace UnrealBuildTool
 
 				// Create all the shared PCH instances before processing the modules
 				CreateSharedPCHInstances(Rules, TargetToolChain, OriginalBinaries, GlobalCompileEnvironment, MakefileBuilder, Logger);
-			}
-
-			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
-			{
-				foreach ((string Subdirectory, Action<ILogger, DirectoryReference> Func) in Module.Rules.GenerateHeaderFuncs)
-				{
-					DirectoryReference GenDirectory = DirectoryReference.Combine(Module.GeneratedCodeDirectory!, Subdirectory);
-					DirectoryReference.CreateDirectory(GenDirectory);
-					Func(Logger, GenDirectory);
-				}
 			}
 
 			// Compile the resource files common to all DLLs on Windows
@@ -3193,23 +3363,6 @@ namespace UnrealBuildTool
 
 			// Clean any stale modules which exist in multiple output directories. This can lead to the wrong DLL being loaded on Windows.
 			CleanStaleModules(Logger);
-
-#if __VPROJECT_AVAILABLE__
-			if (vniTask != null)
-			{
-				VNIExecution.WaitForExecution(vniTask, Makefile);
-			}
-#endif
-
-			if (uhtRunTask != null)
-			{
-				UHTExecution.WaitForExecution(uhtRunTask, Makefile);
-
-				// Prefetch directory items for UHT folders since they are going to be used later for check out-of-date actions
-				Task task = FileMetadataPrefetch.QueueDirectoryTrees(ModulesToGenerateHeadersFor.Select(m => m.GeneratedCodeDirectoryUHT));
-			}
-
-			return (Makefile, uhtTimestampTask);
 		}
 
 		void CreateStripExportsActions(UEToolChain TargetToolChain, TargetMakefileBuilder MakefileBuilder, TargetMakefile Makefile, CppCompileEnvironment CompileEnvironment)
@@ -5362,7 +5515,7 @@ namespace UnrealBuildTool
 				{
 					// Compile in the build plugins list for the runtime plugin manager to filter optional plugin references against. Only plugins that were actually built
 					// should be enabled when another plugin has an optional dependency on the plugin.
-					IEnumerable<string> BuildPluginStrings = BuildPlugins?.Select(x => $"TEXT(\"{x}\")") ?? Array.Empty<string>();
+					IEnumerable<string> BuildPluginStrings = BuildPlugins?.OrderBy(x => x.Name)?.Select(x => $"TEXT(\"{x}\")") ?? Array.Empty<string>();
 					moduleRules.PrivateDefinitions.Add($"UBT_TARGET_BUILD_PLUGINS={String.Join(", ", BuildPluginStrings)}");
 				}
 			}

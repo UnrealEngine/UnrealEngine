@@ -80,17 +80,17 @@ namespace UnrealBuildTool
 		/// Enqueue a directory tree for prefetching
 		/// </summary>
 		/// <param name="Directories">Directory to start searching from</param>
-		public static Task QueueDirectoryTrees(IEnumerable<DirectoryReference?> Directories)
+		public static Task QueueDirectoryTrees(IEnumerable<DirectoryItem?> Directories)
 		{
 #if UBT_PREFETCH_ENABLED
 			return Task.Run(() =>
 			{
 				//using var _ = Timeline.ScopeEvent("PrefetchDir");
 				ParallelQueue queue = new();
-				foreach (DirectoryReference? dir in Directories)
+				foreach (DirectoryItem? dir in Directories)
 				{
 					if (dir != null)
-						queue.Enqueue(() => ScanDirectoryTree(queue, DirectoryItem.GetItemByDirectoryReference(dir)));
+						queue.Enqueue(() => ScanDirectoryTree(queue, dir));
 				}
 				queue.Drain();
 			});
