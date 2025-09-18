@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Implementations/PVMeshBuilder.h"
+#include "Implementations/PVMaterialSettings.h"
 #include "Nodes/PVBaseSettings.h"
 #include "PVMeshBuilderSettings.generated.h"
 
@@ -36,11 +37,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (ShowOnlyInnerProperties))
 	FPVMeshBuilderParams MesherSettings;
 
+	UPROPERTY()
+	FPVMaterialSettings CustomMaterialSettings;
+
+	UPROPERTY()
+	FPVMaterialSettings DefaultMaterialSettings;
+
+	UPROPERTY()
+	bool bCustomMaterialSet = false;
+	
 	UFUNCTION()
 	TArray<FString> GetPlantProfileOptions() const
 	{
 		return MesherSettings.PlantProfileOptions;
 	}
+	
 };
 
 class FPVMeshBuilderElement : public FPVBaseElement
