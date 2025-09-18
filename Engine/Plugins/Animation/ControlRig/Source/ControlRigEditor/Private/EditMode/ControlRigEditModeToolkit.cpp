@@ -91,7 +91,6 @@ void FControlRigEditModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	FDetailsViewArgs DetailsViewArgs;
-
 	DetailsViewArgs.bUpdatesFromSelection = false;
 	DetailsViewArgs.bLockable = false;
 	DetailsViewArgs.bAllowSearch = false;
@@ -101,8 +100,10 @@ void FControlRigEditModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
 	DetailsViewArgs.bShowOptions = false;
 	DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
-
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	
+	BindCommands();
+	
 	FModeToolkit::Init(InitToolkitHost);
 }
 
@@ -464,7 +465,7 @@ void FControlRigEditModeToolkit::InvokeUI()
 
 	checkf(WorkspaceMenuCategory, TEXT("WorkspaceMenuCategory should have been set in RequestModeUITabs by now."))
 	ConstrainToolsManager = MakeUnique<UE::ControlRigEditor::FConstrainToolsManager>(
-		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), EditMode, SelectionViewModel
+		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), GetToolkitCommands(), EditMode, SelectionViewModel
 		);
 	
 	const FControlRigUIRestoreStates& RestoreStates = UControlRigEditModeSettings::Get()->LastUIStates;
@@ -771,6 +772,27 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 		EUserInterfaceActionType::ToggleButton
 		);
 		*/
+}
+
+void FControlRigEditModeToolkit::BindCommands()
+{
+	FControlRigEditModeCommands& Comands = FControlRigEditModeCommands::Get();
+#if SELECTION_SETS_AS_TAB
+	ToolkitCommands->MapAction(
+		Comands.ToggleSelectionSetsWidget,
+		FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, SelectionSetsTabName)
+		);
+#endif
+
+	ToolkitCommands->MapAction(
+		Comands.ToggleAnimLayersTab,
+		FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, AnimLayerTabName)
+		);
+
+	ToolkitCommands->MapAction(
+		Comands.TogglePoseLibraryTab,
+		FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, PoseTabName)
+		);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -117,11 +117,15 @@ private:
 	TUniquePtr<UE::ControlRigEditor::FTweenOverlayManager> TweenOverlayManager;
 	/** Manages the constraining UI tools, which is a window containing tabs for spaces, constraining, and snapping. */
 	TUniquePtr<UE::ControlRigEditor::FConstrainToolsManager> ConstrainToolsManager;
+#if SELECTION_SETS_AS_TAB == 0
 	TUniquePtr<UE::AIE::FSelectionSetsOverlayManager> SelectionSetsOverlayManager;
+#endif
 
 	/** The tools widget */
 	TSharedPtr<SControlRigEditModeTools> ModeTools;
 
 	/** Adds the toolbar items to the toolbar builder. */
 	void BuildToolBar(FToolBarBuilder& ToolBarBuilder);
+
+	void BindCommands();
 };

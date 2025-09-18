@@ -9,12 +9,15 @@ class FControlRigEditMode;
 class FSpawnTabArgs;
 class FTabManager;
 class FToolBarBuilder;
+class FUICommandList;
 class FWorkspaceItem;
 class SDockTab;
 
 namespace UE::ControlRigEditor
 {
 class FRigSelectionViewModel;
+class SConstrainToolsRoot;
+enum class EConstrainTab : uint8;
 	
 /**
  * Manages UI that is used for constraining, namely:
@@ -31,6 +34,7 @@ public:
 	explicit FConstrainToolsManager(
 		const TSharedRef<FTabManager>& InToolkitTabManager,
 		const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup,
+		const TSharedRef<FUICommandList>& InToolkitCommandList,
 		FControlRigEditMode& InOwningEditMode UE_LIFETIMEBOUND,
 		const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
 		);
@@ -45,7 +49,9 @@ private:
 
 	/** Used to show / hide the tab containing our widgets. */
 	const TSharedRef<FTabManager> TabManager;
-
+	/** The command list that we are bound to for switching between inline tabs. */
+	const TWeakPtr<FUICommandList> WeakCommandList;
+	
 	/** Needed to construct widget hierarchy.  */
 	FControlRigEditMode& OwningEditMode;
 	/** Handles selection changing. Needed to construct widget hierarchy. */
@@ -53,11 +59,18 @@ private:
 
 	/** The tab we spawned. Used to detect whether the tab is currently being shown. */
 	TWeakPtr<SDockTab> SpawnedTab;
+	/** The widget that contains the tabs. Only valid when SpawnedTab is valid. Weak as we don't keep a strong reference to the SDockTab either. */
+	TWeakPtr<SConstrainToolsRoot> ConstrainWindowContent;
 
 	// Tab spawning
 	void RegisterTabSpawner(const TSharedRef<FTabManager>& InTabManager, const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup);
 	void UnregisterTabSpawner(const TSharedRef<FTabManager>& InTabManager);
 	TSharedRef<SDockTab> SpawnSnapperTab(const FSpawnTabArgs& Args);
+
+	// Commands
+	void BindCommands();
+	void UnbindCommands();
+	void HandleOpenTabCommand(EConstrainTab InTab);
 };
 }
 

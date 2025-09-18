@@ -19,9 +19,14 @@ void SConstrainToolsRoot::Construct(
 	const FArguments& InArgs, FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
 	)
 {
+	static_assert(
+		static_cast<int32>(EConstrainTab::Spaces) == 0 && static_cast<int32>(EConstrainTab::Constraints) == 1 && static_cast<int32>(EConstrainTab::Snapper) == 2,
+		"Open tab relies on this order. Update the code accordingly."
+		);
+	
 	ChildSlot
 	[
-		SNew(SInlineTabPanel)
+		SAssignNew(InlineTabs, SInlineTabPanel)
 		.Tabs({
 			FInlineTabArgs()
 				.SetLabel(LOCTEXT("Spaces", "Spaces"))
@@ -40,6 +45,12 @@ void SConstrainToolsRoot::Construct(
 				.SetIcon(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.Constrain.Snapper")),
 		})
 	];
+}
+
+void SConstrainToolsRoot::OpenTab(EConstrainTab InTab) const
+{
+	// The enumeration is declared in display order.
+	InlineTabs->SwitchToTab(static_cast<int32>(InTab));
 }
 
 TSharedRef<SWidget> SConstrainToolsRoot::CreateSpacesContent(

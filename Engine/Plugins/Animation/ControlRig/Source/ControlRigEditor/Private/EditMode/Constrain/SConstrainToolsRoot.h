@@ -11,7 +11,15 @@ namespace UE::ControlRigEditor
 {
 class FRigSelectionViewModel;
 class SConstraintsEditionWidget_ConstrainPanel;
+class SInlineTabPanel;
 
+enum class EConstrainTab : uint8
+{
+	Spaces,
+	Constraints,
+	Snapper
+};
+	
 /**
  * Coordinator widget that contains
  * - SControlRigSnapper
@@ -28,8 +36,14 @@ public:
 
 	void Construct(const FArguments& InArgs, FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
 
+	/** Opens the specified tab. */
+	void OpenTab(EConstrainTab InTab) const;
+	
 private:
 
+	/** Manages the tabs. */
+	TSharedPtr<SInlineTabPanel> InlineTabs;
+	
 	/** The widget for editing constraints. */
 	TSharedPtr<SConstraintsEditionWidget_ConstrainPanel> ConstrainsEditionWidget;
 
