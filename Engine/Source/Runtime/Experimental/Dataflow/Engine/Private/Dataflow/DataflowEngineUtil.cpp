@@ -115,17 +115,17 @@ namespace UE::Dataflow
 				FString ObjectPtrInnerType;
 				if (FDataflowUObjectConvertibleTypePolicy::GetObjectPtrInnerType(TypeStr, ObjectPtrInnerType))
 				{
-					if (const UObject* Object = FindFirstObjectSafe<UObject>(*ObjectPtrInnerType))
+					if (const UClass* ObjectClass = FindFirstObjectSafe<UClass>(*ObjectPtrInnerType))
 					{
-						return FPropertyBagPropertyDesc(Name, EPropertyBagPropertyType::Object, Object);
+						return FPropertyBagPropertyDesc(Name, EPropertyBagPropertyType::Object, ObjectClass);
 					}
 				}
 				if (TypeStr.StartsWith("U"))
 				{
 					const FString ShortTypeName = TypeStr.RightChop(1);
-					if (const UObject* Object = FindFirstObjectSafe<UObject>(*ShortTypeName))
+					if (const UClass* ObjectClass = FindFirstObjectSafe<UClass>(*ShortTypeName))
 					{
-						return FPropertyBagPropertyDesc(Name, EPropertyBagPropertyType::Object, Object);
+						return FPropertyBagPropertyDesc(Name, EPropertyBagPropertyType::Object, ObjectClass);
 					}
 				}
 				else if (TypeStr.StartsWith("F"))
