@@ -327,7 +327,7 @@ void UChaosClothAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 {
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAsset, PhysicsAsset))
 	{
-		ReregisterComponents();
+		OnAssetChanged();
 	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -668,6 +668,9 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 {
 	using namespace UE::Chaos::ClothAsset;
 
+	// Unregister dependent components, the context will reregister them at the end of the scope
+	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
+
 #if WITH_EDITOR
 	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
 
@@ -710,8 +713,9 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	FinishBuildInternal(Context);
 #endif
 
-	// Re-register any components using this asset to restart the simulation with the updated asset
-	ReregisterComponents();
+	// Update any components using this asset
+	constexpr bool bReregisterComponents = false;  // Do not reregister twice, this is already done at the function scope
+	OnAssetChanged(bReregisterComponents);
 }
 
 #if WITH_EDITOR

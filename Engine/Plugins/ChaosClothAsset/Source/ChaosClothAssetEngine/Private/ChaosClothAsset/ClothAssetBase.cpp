@@ -647,30 +647,54 @@ void UChaosClothAssetBase::OnPropertyChanged() const
 	}
 }
 
-void UChaosClothAssetBase::ReregisterComponents() const
+void UChaosClothAssetBase::OnAssetChanged(const bool bReregisterComponents) const
 {
-	// Reregister cloth components
-	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
-	{
-		if (UChaosClothComponent* const Component = *ObjectIterator)
-		{
-			if (Component->GetAsset() == this)
-			{
-				const FComponentReregisterContext Context(Component);  // Context goes out of scope, causing the Component to be re-registered
-			}
-		}
-	}
-	// Reregister skeletal mesh components
+	// Context will go out of scope, causing the components to be re-registered, but only when bReregisterComponents is true
+	const FMultiComponentReregisterContext MultiComponentReregisterContext(bReregisterComponents ? GetDependentComponents() : TArray<UActorComponent*>());
+
+#if WITH_EDITOR
 	for (TObjectIterator<UChaosClothAssetSKMClothingAsset> ObjectIterator; ObjectIterator; ++ObjectIterator)
 	{
 		if (UChaosClothAssetSKMClothingAsset* const ClothingAsset = *ObjectIterator)
 		{
 			if (ClothingAsset->GetAsset() == this)
 			{
-#if WITH_EDITOR
-				ClothingAsset->OnAssetChanged();  // ReregisterComponents is called, therefore the asset must have changed, this will update the Clothing Data and redo the bindings
+				constexpr bool bReregisterComponentsFromclothingAsset = false;  // Reregistration is done at function scope instead
+				ClothingAsset->OnAssetChanged(bReregisterComponentsFromclothingAsset);
+			}
+		}
+	}
 #endif
+}
 
+void UChaosClothAssetBase::ReregisterComponents() const
+{
+	// Context goes out of scope, causing the components to be re-registered
+	FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
+}
+
+TArray<UActorComponent*> UChaosClothAssetBase::GetDependentComponents() const
+{
+	TArray<UActorComponent*> DependentComponents;
+
+	// Find cloth components
+	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (UChaosClothComponent* const Component = *ObjectIterator)
+		{
+			if (Component->GetAsset() == this)
+			{
+				DependentComponents.Emplace(Component);
+			}
+		}
+	}
+	// Find skeletal mesh components
+	for (TObjectIterator<UChaosClothAssetSKMClothingAsset> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (UChaosClothAssetSKMClothingAsset* const ClothingAsset = *ObjectIterator)
+		{
+			if (ClothingAsset->GetAsset() == this)
+			{
 				if (USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(ClothingAsset->GetOuter()))
 				{
 					for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
@@ -679,8 +703,7 @@ void UChaosClothAssetBase::ReregisterComponents() const
 						{
 							if (Component->GetSkeletalMeshAsset() == OwnerMesh)
 							{
-								FComponentReregisterContext Context(Component);
-								// Context goes out of scope, causing Component to be re-registered
+								DependentComponents.AddUnique(Component);  // Using AddUnique here since multiple SKMClothingAssets can have the same owner asset
 							}
 						}
 					}
@@ -688,4 +711,5 @@ void UChaosClothAssetBase::ReregisterComponents() const
 			}
 		}
 	}
+	return DependentComponents;
 }

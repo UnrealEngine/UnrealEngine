@@ -23,12 +23,16 @@ public:
 #if WITH_EDITOR
 	/**
 	 * Assign a Cloth or an Outfit Asset to this clothing data.
-	 * @Note this is only possible WITH_EDITOR since the Skeletal Mesh might need to be rebuild when the asset is changed.
+	 * @note This is only possible WITH_EDITOR since the Skeletal Mesh might need to be rebuild when the asset is changed.
+	 * @param InAsset The new asset to set.
 	 */
 	UE_API void SetAsset(const UChaosClothAssetBase* InAsset);
 
-	/** Call this function whenever the Cloth or Outfit Asset has changed (e.g. once rebuilt in Dataflow). */
-	UE_API void OnAssetChanged();
+	/**
+	 * Call this function whenever the Cloth or Outfit Asset has changed (e.g. once rebuilt in Dataflow).
+	 * @param bReregisterComponents Whether to reregister the dependent components. When set to false, the registration must be carried outside of this function call.
+	 */
+	UE_API void OnAssetChanged(const bool bReregisterComponents = true);
 #endif
 	
 	/** Return the underlaying Cloth or Outfit Asset used in this clothing data. */
