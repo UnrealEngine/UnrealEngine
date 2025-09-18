@@ -2178,7 +2178,7 @@ static void RunHairStrandsInterpolation_Cards(
 
 	// Cards only - Build/update RT geometry
 	#if RHI_RAYTRACING
-	if (IsRayTracingEnabled() && !bIsReflectionCapture)
+	if (IsHairRayTracingEnabled() && IsRayTracingEnabled() && !bIsReflectionCapture)
 	{
 		for (uint32 InstanceIndex : CardInstances)
 		{
@@ -2216,7 +2216,7 @@ static void RunHairStrandsInterpolation_Cards(
 
 	// Meshes only - Build/update RT geometry
 	#if RHI_RAYTRACING
-	if (IsRayTracingEnabled() && !bIsReflectionCapture)
+	if (IsHairRayTracingEnabled() && IsRayTracingEnabled() && !bIsReflectionCapture)
 	{
 		for (uint32 InstanceIndex : MeshInstances)
 		{
