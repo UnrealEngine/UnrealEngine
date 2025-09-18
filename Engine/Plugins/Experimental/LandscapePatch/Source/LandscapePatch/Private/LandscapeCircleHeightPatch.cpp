@@ -164,19 +164,19 @@ bool ULandscapeCircleHeightPatch::ApplyCirclePatch(UE::Landscape::EditLayers::FR
 
 	FTextureResource* OutputResource = InMergedLandscapeTextureResource;
 	FString OutputResourceName = OutputResource->GetResourceName().ToString();
-		check(RenderParams != nullptr);
-		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-	    // After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
-	    //  start rendering in the write one : 
-	    if (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0)
-	    {
-		    RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
-		    WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-		    WriteRT->Clear(RDGBuilderRecorder);
-			check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
-	    }
-		OutputResource = WriteRT->GetRenderTarget()->GetResource();
-		OutputResourceName = WriteRT->GetDebugName();
+	check(RenderParams != nullptr);
+	ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
+	// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
+	//  start rendering in the write one : 
+	if (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0)
+	{
+		RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
+		WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
+		WriteRT->Clear(RDGBuilderRecorder);
+		check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
+	}
+	OutputResource = WriteRT->GetRenderTarget()->GetResource();
+	OutputResourceName = WriteRT->GetDebugName();
 
 	auto RDGCommand =
 		[ OutputResource

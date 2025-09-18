@@ -880,7 +880,7 @@ FTransform ULandscapePatchComponent::GetLandscapeHeightmapCoordsToWorld() const
 {
 	if (Landscape.IsValid())
 	{
-		UE::Landscape::PatchUtil::GetHeightmapToWorld(Landscape->GetTransform());
+		return UE::Landscape::PatchUtil::GetHeightmapToWorld(Landscape->GetTransform());
 	}
 	return FTransform::Identity;
 }
