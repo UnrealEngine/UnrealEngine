@@ -1163,13 +1163,13 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 			{
 				CurrentObject->GetPrivate()->SetModelResources(PlatformData->ModelResources.Get(), CurrentOptions.bIsCooking);
 				CurrentObject->GetPrivate()->SetModelStreamableBulkData(PlatformData->ModelStreamableBulkData, CurrentOptions.bIsCooking);
-				CurrentObject->GetPrivate()->SetModel(PlatformData->Model, GenerateIdentifier(*CurrentObject), CurrentOptions.bIsCooking);
+				CurrentObject->GetPrivate()->SetModel(PlatformData->Model, GenerateIdentifier(*CurrentObject));
 			}
 			else
 			{
 				CurrentObject->GetPrivate()->SetModelResources(nullptr, CurrentOptions.bIsCooking);
 				CurrentObject->GetPrivate()->SetModelStreamableBulkData(nullptr, CurrentOptions.bIsCooking);
-				CurrentObject->GetPrivate()->SetModel(nullptr, {}, CurrentOptions.bIsCooking);
+				CurrentObject->GetPrivate()->SetModel(nullptr, {});
 			}
 
 			CurrentObject->GetPrivate()->PostCompile();
