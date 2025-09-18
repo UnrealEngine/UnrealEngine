@@ -475,42 +475,76 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		}
 
 		void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
+		auto WriteStruct = [Context, Base, StructProperty, ValuePtr](const auto& F) -> FOpResult {
+			UScriptStruct* ScriptStruct = StructProperty->Struct;
 
+			// Write the converted struct into temporary storage.
+			TArray<std::byte, TInlineAllocator<64>> TempStorage;
+			TempStorage.AddUninitialized(ScriptStruct->GetStructureSize() + ScriptStruct->GetMinAlignment() - 1);
+			std::byte* AlignedTempStorage = Align(TempStorage.GetData(), ScriptStruct->GetMinAlignment());
+			StructProperty->InitializeValue(AlignedTempStorage);
+			FOpResult InitResult = F(AlignedTempStorage);
+			OP_RESULT_HELPER(InitResult);
+
+			// Copy the converted struct to the final destination, transactionally if necessary.
+			FOpResult WriteResult = WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, AlignedTempStorage] {
+				StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
+			});
+			StructProperty->DestroyValue(AlignedTempStorage);
+			return WriteResult;
+		};
+
+		VClass* Class = nullptr;
+		VShape* Shape = nullptr;
 		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
 		{
 			if (VerseStruct->IsTuple())
 			{
 				VArrayBase& Array = Value.StaticCast<VArrayBase>();
-				// Unpack to temporary storage first
-				TArray<std::byte, TInlineAllocator<64>> TempStorage;
-				TempStorage.AddUninitialized(VerseStruct->GetStructureSize() + VerseStruct->GetMinAlignment() - 1); // Uses heap memory if inline storage is exceeded
-				std::byte* AlignedTempStorage = Align(TempStorage.GetData(), VerseStruct->GetMinAlignment());       // Make sure the buffer is properly aligned
-				FOpResult Result = WriteImpl<bTransactional>(Context, nullptr, [&] {
-					StructProperty->InitializeValue(AlignedTempStorage);
-				});
-				OP_RESULT_HELPER(Result);
-				TFieldIterator<FProperty> Iterator(VerseStruct);
-				for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
-				{
-					FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, AlignedTempStorage, *Iterator, Array.GetValue(Index));
-					OP_RESULT_HELPER(ElemResult);
-				}
-				// Upon success, copy temporary storage to final destination
-				return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, AlignedTempStorage] {
-					StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
-					StructProperty->DestroyValue(AlignedTempStorage);
+				return WriteStruct([Context, &Array, VerseStruct](void* Dest) -> FOpResult {
+					TFieldIterator<FProperty> Iterator(VerseStruct);
+					for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
+					{
+						FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, Dest, *Iterator, Array.GetValue(Index));
+						OP_RESULT_HELPER(ElemResult);
+					}
+					return {FOpResult::Return};
 				});
 			}
+
+			Class = VerseStruct->Class.Get();
+			Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
+		}
+		else
+		{
+			VNamedType* ImportedType = GlobalProgram->LookupImport(Context, StructProperty->Struct);
+			V_DIE_UNLESS(ImportedType);
+			Class = &ImportedType->StaticCast<VClass>();
 		}
 
-		if (VNativeStruct* Struct = Value.DynamicCast<VNativeStruct>())
+		if (Class->IsNativeRepresentation())
 		{
-			checkSlow(VNativeStruct::GetUScriptStruct(*Struct->GetEmergentType()) == StructProperty->Struct);
+			VNativeStruct& NativeStruct = Value.StaticCast<VNativeStruct>();
+			checkSlow(VNativeStruct::GetUScriptStruct(*NativeStruct.GetEmergentType()) == StructProperty->Struct);
 
-			return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, Struct] {
-				StructProperty->CopyCompleteValue(ValuePtr, Struct->GetStruct());
+			return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, &NativeStruct] {
+				StructProperty->CopyCompleteValue(ValuePtr, NativeStruct.GetStruct());
 			});
 		}
+
+		V_DIE_UNLESS(Shape);
+		VValueObject& ValueStruct = Value.StaticCast<VValueObject>();
+		return WriteStruct([Context, &ValueStruct, StructProperty, Shape](void* Dest) -> FOpResult {
+			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+			{
+				FOpResult LoadResult = ValueStruct.LoadField(Context, *ShapeEntry->Key);
+				OP_RESULT_HELPER(LoadResult);
+				V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty);
+				FOpResult WriteResult = VNativeRef::Set<false>(Context, nullptr, Dest, ShapeEntry->Value.UProperty, LoadResult.Value);
+				OP_RESULT_HELPER(WriteResult);
+			}
+			return {FOpResult::Return};
+		});
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
