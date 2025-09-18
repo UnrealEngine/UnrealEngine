@@ -692,7 +692,7 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 #if UE_ALLOW_HTTP_PAUSE
 	PauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("iax.HttpPause"),
-		TEXT("Pause all http requests. Passing in 'IAD' or 'IAD' as an arg to only pause requests of that type"),
+		TEXT("Pause all http requests. Passing in 'IAD' or 'IAS' as an arg to only pause requests of that type"),
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([this](const TArray<FString>& Args, FOutputDevice& Ar) -> void
 			{
 				OnPauseCommand(/*bShouldPause*/ true, Args, Ar);
@@ -701,7 +701,7 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 
 	UnpauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("iax.HttpUnpause"),
-		TEXT("Unause all http requests. Passing in 'IAD' or 'IAD' as an arg to only unpause requests of that type"),
+		TEXT("Unpause all http requests. Passing in 'IAD' or 'IAS' as an arg to only unpause requests of that type"),
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([this](const TArray<FString>& Args, FOutputDevice& Ar) -> void
 			{
 				OnPauseCommand(/*bShouldPause*/ false, Args, Ar);

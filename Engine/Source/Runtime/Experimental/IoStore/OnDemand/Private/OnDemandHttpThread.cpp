@@ -278,7 +278,7 @@ FOnDemandHttpThread::FOnDemandHttpThread()
 
 	UnpauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("iax.HttpUnpause"),
-		TEXT("Unause all http requests. Passing in 'IAD' or 'IAS' as an arg to only unpause requests of that type"),
+		TEXT("Unpause all http requests. Passing in 'IAD' or 'IAS' as an arg to only unpause requests of that type"),
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([this](const TArray<FString>& Args, FOutputDevice& Ar) -> void
 			{
 				OnPauseCommand(/*bShouldPause*/ false, Args, Ar);
