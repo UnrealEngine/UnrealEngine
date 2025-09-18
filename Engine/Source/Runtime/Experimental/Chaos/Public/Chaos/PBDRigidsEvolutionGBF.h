@@ -354,6 +354,9 @@ namespace Chaos
 
 		bool bIsDeterministic;
 
+		// Used to track whether we have applied the latest Inertia Conditioning Cvars
+		int32 InertiaConditioningEpoch;
+
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
 		void TestModeResetCollisions();
 #endif

@@ -103,9 +103,10 @@ namespace Chaos
 		bool DoFinalProbeNarrowPhase = true;
 		FAutoConsoleVariableRef CVarDoFinalProbeNarrowPhase(TEXT("p.Chaos.Solver.DoFinalProbeNarrowPhase"), DoFinalProbeNarrowPhase, TEXT(""));
 
-		// Gets set when one of the Inertia Conditioning CVars changes so we can refresh the system
-		bool bChaosSolverRefreshInertiaConditioning = false;
-		FConsoleVariableDelegate OnInertiaConditioningCVarChangedDelegate = FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { bChaosSolverRefreshInertiaConditioning = true; });
+		// Gets incremented when one of the Inertia Conditioning CVars changes so we can refresh the system.
+		// Uses a change counter rather than a boolean to handle multiple Evolutions (e.g., Client+Server PIE)
+		int32 ChaosSolverInertiaConditioningEpoch = 0;
+		FConsoleVariableDelegate OnInertiaConditioningCVarChangedDelegate = FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { ++ChaosSolverInertiaConditioningEpoch; });
 
 		// Enable inertia conditioning for joint and collisions stabilization for small and thin objects
 		bool bChaosSolverInertiaConditioningEnabled = true;
@@ -1345,6 +1346,7 @@ FPBDRigidsEvolutionGBF::FPBDRigidsEvolutionGBF(
 	, CollisionModifiers(InCollisionModifiers)
 	, CCDManager()
 	, bIsDeterministic(false)
+	, InertiaConditioningEpoch(-1)
 {
 	SetNumPositionIterations(DefaultNumPositionIterations);
 	SetNumVelocityIterations(DefaultNumVelocityIterations);
@@ -2084,13 +2086,15 @@ void FPBDRigidsEvolutionGBF::UpdateInertiaConditioning()
 	// Tolerances (currently controlled by cvar)
 	const FInertiaConditioningTolerances& Tolerances = ChaosInertiaConditioningTolerances;
 
+	// Did the settings change?
+	const bool bSettingsChanged = (InertiaConditioningEpoch != ChaosSolverInertiaConditioningEpoch);
+	InertiaConditioningEpoch = ChaosSolverInertiaConditioningEpoch;
+
 	// @todo(chaos): we should only visit particles that are dirty
 	for (auto& Rigid : Particles.GetNonDisabledDynamicView())
 	{
-		// If any cvars changed, update the inertia conditioning of all particles that use it
-		const bool bForceUpdate = (bChaosSolverRefreshInertiaConditioning && Rigid.InertiaConditioningEnabled());
-
-		if (Rigid.InertiaConditioningDirty() || bForceUpdate)
+		// Update the inertia conditioning if some property of the body, or the system settings have changed
+		if (Rigid.InertiaConditioningDirty() || (bSettingsChanged && Rigid.InertiaConditioningEnabled()))
 		{
 			const bool bWantInertiaConditioning = Rigid.IsDynamic() && Rigid.InertiaConditioningEnabled() && bChaosSolverInertiaConditioningEnabled;
 			if (bWantInertiaConditioning)
@@ -2105,8 +2109,6 @@ void FPBDRigidsEvolutionGBF::UpdateInertiaConditioning()
 			Rigid.ClearInertiaConditioningDirty();
 		}
 	}
-
-	bChaosSolverRefreshInertiaConditioning = false;
 }
 
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
