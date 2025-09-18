@@ -4575,6 +4575,11 @@ static TAutoConsoleVariable<int32> CVarLegacyLuminanceFactors(
 		"1: Legacy coefficients (inaccurate). Activate to retain the 5.4 and earlier versions behavior.\n"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarShowWireframe(
+		TEXT("r.GeometryInspection.DrawWireframe"),
+		true,
+		TEXT("Controls if wireframe is drawn in Geometry Inspection modes"),
+		ECVF_RenderThreadSafe);
 
 class FConsoleObjectShadowData
 {

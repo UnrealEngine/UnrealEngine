@@ -1159,6 +1159,38 @@ public:
 	/** A material used to render the debug texture painting mask on mesh. */
 	UPROPERTY(globalconfig)
 	FSoftObjectPath TexturePaintingMaskMaterialName;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInterface> ClayMaterial;
+
+	/** A material used to render the geometry inspection clay mode. */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath ClayMaterialName;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterial> ZebraMaterial;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceDynamic> ZebraMaterialInstance;
+
+	/** A material used to render the geometry inspection zebra mode. */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath ZebraMaterialName;
+	
+	UPROPERTY()
+	TObjectPtr<class UMaterialInterface> FrontBackFaceMaterial;
+
+	/** A material used to render the geometry inspection front/back face mode. */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath FrontBackFaceMaterialName;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInterface> RandomColorMaterial;
+
+	/** A material used to render the geometry inspection random color mode. */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath RandomColorMaterialName;
+
 #endif
 
 	/** A material used to render debug opaque material. Used in various animation editor viewport features. */

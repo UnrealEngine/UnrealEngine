@@ -989,6 +989,20 @@ public:
 	 * @param	InViewModeIndex				View mode to set for the current viewport type
 	 */
 	UNREALED_API virtual void SetViewMode(EViewModeIndex InViewModeIndex);
+	
+	/**
+	 * Sets the viewport type to Geometry Inspection Zebra mode, horizontal or vertical type
+	 * 
+	 * @param	bHorizontalZebraMode		Controls if this is horizontal or vertical stripe type
+	 */
+	UNREALED_API virtual void SetZebraViewMode(bool bHorizontalZebraMode);
+	
+	/**
+	 * Sets Geometry Inspection Zebra mode stripe count
+	 * 
+	 * @param	InStripeCount				Number of stripes Zebra mode should have
+	 */
+	UNREALED_API virtual void SetZebraViewModeStripeCount(uint8 InStripeCount);
 
 	/**
 	 * Sets how the viewport is displayed (lit, wireframe, etc)
@@ -1027,6 +1041,12 @@ public:
 	{
 		return GetViewMode() == InViewModeIndex;
 	}
+
+	/** @return True if ViewMode is Geometry Inspection Zebra in specified orientation */
+	UNREALED_API bool IsZebraViewModeEnabled(bool bHorizontal) const;
+
+	/** @return Configured number of stripes in Geometry Inspection Zebra view mode */
+	UNREALED_API static uint8 GetZebraViewModeStripeCount();
 
 	/** @return True if InViewModeIndex is the current view mode param */
 	UNREALED_API bool IsViewModeParam(int32 InViewModeParam) const;
