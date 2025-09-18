@@ -136,7 +136,7 @@ namespace DetailOne
 class FBase
 {
 public:
-					FBase(FBuffer&);
+					FBase();
 
 protected:
 	using FMutableSection = FBuffer::FMutableSection;
@@ -152,7 +152,7 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FBase::FBase(FBuffer&)
+FBase::FBase()
 : Buffer(Data, sizeof(Data)) // -V670
 {
 }
@@ -1021,15 +1021,15 @@ FTransactRef::~FTransactRef()
 
 
 ////////////////////////////////////////////////////////////////////////////////
-FTransactRef CreateTransactOne(FBuffer& Buffer, void*&)
+FTransactRef CreateTransactOne(void*&)
 {
 	void* Ptr = FMemory::Malloc(sizeof(FTransactionOne), alignof(FTransactionOne));
-	new (Ptr) FTransactionOne(Buffer);
+	new (Ptr) FTransactionOne();
 	return FTransactRef(UPTRINT(Ptr), 1);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FTransactRef CreateTransactTwo(FBuffer& Buffer, void* PeerData)
+FTransactRef CreateTransactTwo(void* PeerData)
 {
 #if IAS_HTTP_WITH_TWO
 	using namespace DetailTwo;
