@@ -362,6 +362,7 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, const FChunkPlugin
 		FMemoryView EncodedBlocks = ReadResult.IoBuffer.GetView();
 		uint64 RawChunkSize = 0;
 		uint64 EncodedChunkSize = 0;
+		FName CompressionFormat = NAME_None;
 		for (const FIoStoreCompressedBlockInfo& BlockInfo : ReadResult.Blocks)
 		{
 			check(Align(BlockInfo.CompressedSize, FAES::AESBlockSize) == BlockInfo.AlignedSize);
@@ -379,9 +380,13 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, const FChunkPlugin
 			EncodedChunkSize += EncodedBlockSize;
 			RawChunkSize += BlockInfo.UncompressedSize;
 
-			if (OutOnDemandToc.Header.CompressionFormat.IsEmpty() && BlockInfo.CompressionMethod != NAME_None)
+			if (BlockInfo.CompressionMethod != NAME_None)
 			{
-				OutOnDemandToc.Header.CompressionFormat = BlockInfo.CompressionMethod.ToString();
+				CompressionFormat = BlockInfo.CompressionMethod;
+				if (OutOnDemandToc.Header.CompressionFormat.IsEmpty())
+				{
+					OutOnDemandToc.Header.CompressionFormat = BlockInfo.CompressionMethod.ToString();
+				}
 			}
 		}
 
@@ -395,6 +400,7 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, const FChunkPlugin
 		// Additional validation to make sure that the chunks can be decrypted and decoded
 		{
 			FIoChunkDecodingParams DecodingParams;
+			DecodingParams.CompressionFormat = CompressionFormat;
 			DecodingParams.TotalRawSize = RawChunkSize;
 			DecodingParams.EncodedBlockSize = TConstArrayView<uint32>(ContainerEntry.BlockSizes.GetData() + BlockOffset, BlockCount);
 			DecodingParams.BlockHash = TConstArrayView<FIoBlockHash>(ContainerEntry.BlockHashes.GetData() + BlockOffset, BlockCount);
