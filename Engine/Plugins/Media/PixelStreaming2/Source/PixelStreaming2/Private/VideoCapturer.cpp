@@ -107,6 +107,19 @@ namespace UE::PixelStreaming2
 		FrameCapturer->Capture(InputFrame);
 	}
 
+	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::WaitForFormat(int32 Format, TOptional<FIntPoint> Resolution, uint32 MaxWaitTime)
+	{
+		if (FrameCapturer != nullptr)
+		{
+			if (!Resolution.IsSet())
+			{
+				Resolution = { LastFrameWidth, LastFrameHeight };
+			}
+			return FrameCapturer->WaitForFormat(Format, *Resolution, MaxWaitTime);
+		}
+		return nullptr;
+	}
+
 	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::RequestFormat(int32 Format, TOptional<FIntPoint> Resolution)
 	{
 		if (FrameCapturer != nullptr)
@@ -115,7 +128,7 @@ namespace UE::PixelStreaming2
 			{
 				Resolution = { LastFrameWidth, LastFrameHeight };
 			}
-			return FrameCapturer->WaitForFormat(Format, *Resolution);
+			return FrameCapturer->RequestFormat(Format, *Resolution);
 		}
 		return nullptr;
 	}

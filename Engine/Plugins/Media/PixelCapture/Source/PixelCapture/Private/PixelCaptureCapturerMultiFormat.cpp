@@ -62,7 +62,12 @@ void FPixelCaptureCapturerMultiFormat::AddOutputFormat(int32 Format)
 
 	if (!FormatCapturers.Contains(Format))
 	{
-		TSharedPtr<FPixelCaptureCapturerLayered> NewCapturer = FPixelCaptureCapturerLayered::Create(CapturerSource, Format, LayerSizes.Array());
+		TArray<FIntPoint> LayersArray;
+		{
+			FScopeLock LayerLock(&LayersGuard);
+			LayersArray = LayerSizes.Array();
+		}
+		TSharedPtr<FPixelCaptureCapturerLayered> NewCapturer = FPixelCaptureCapturerLayered::Create(CapturerSource, Format, LayersArray);
 		NewCapturer->OnComplete.AddSP(this, &FPixelCaptureCapturerMultiFormat::OnCaptureFormatComplete, Format);
 		FormatCapturers.Add(Format, NewCapturer);
 	}
@@ -79,10 +84,13 @@ TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerMultiFormat::RequestFo
 		}
 	}
 
-	LayerSizes.Add(LayerSize);
-	LayerSizes.Sort([](const FIntPoint& A, const FIntPoint& B) {
-		return A.X * A.Y < B.X * B.Y;
-	});
+	{
+		FScopeLock LayerLock(&LayersGuard);
+		LayerSizes.Add(LayerSize);
+		LayerSizes.Sort([](const FIntPoint& A, const FIntPoint& B) {
+			return A.X * A.Y < B.X * B.Y;
+		});
+	}
 
 	// if we reached here then we dont have a pipeline for the given format.
 	// add it and return null

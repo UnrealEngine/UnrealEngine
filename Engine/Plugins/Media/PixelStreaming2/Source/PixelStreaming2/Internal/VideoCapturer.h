@@ -28,6 +28,8 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FVideoProducer> GetVideoProducer() { return VideoProducer; }
 
+		TSharedPtr<IPixelCaptureOutputFrame> WaitForFormat(int32 Format, TOptional<FIntPoint> Resolution = TOptional<FIntPoint>(), uint32 MaxWaitTime = 5000);
+
 		TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, TOptional<FIntPoint> Resolution = TOptional<FIntPoint>());
 
 		void ResetFrameCapturer();
