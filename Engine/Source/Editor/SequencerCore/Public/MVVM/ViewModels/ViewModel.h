@@ -210,9 +210,9 @@ public:
 	template<typename T>
 	TViewModelPtr<T> FindAncestorOfType(bool bIncludeThis = false) const
 	{
-		for (TViewModelPtr<T> FirstAncestor : GetAncestorsOfType<T>(bIncludeThis))
+		if (auto AncestorsIt = GetAncestorsOfType<T>(bIncludeThis); AncestorsIt)
 		{
-			return FirstAncestor;
+			return *AncestorsIt;
 		}
 		return nullptr;
 	}

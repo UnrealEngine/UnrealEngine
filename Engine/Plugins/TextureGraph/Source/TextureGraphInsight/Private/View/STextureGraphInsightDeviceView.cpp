@@ -56,42 +56,39 @@ public:
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& columnName) override
 	{
-			Column column = NameToColumn(columnName);
+		Column column = NameToColumn(columnName);
 
-			if (column == Main) {
-				// Rows in a TreeView need an expander button and some indentation
-				return SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Fill)
-					[
-						SNew(SExpanderArrow, SharedThis(this))
-						.StyleSet(ExpanderStyleSet)
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1)
-					.Padding(FMargin(4.0f, 0.0f))
-					.VAlign(VAlign_Center)
-					[
-						SAssignNew(_textBoxes[column], STextBlock)
-						.Text(GetTextForColumn(column))
-					];
-			}
-			else
-			{
-				return SNew(SBox)
-					.Padding(FMargin(4.0f, 0.0f))
-					.VAlign(VAlign_Center)
-					[
-						SAssignNew(_textBoxes[column], STextBlock)
-						.Text(GetTextForColumn(column))
-						.OnDoubleClicked(this, &STextureGraphInsightDeviceListViewRow::OnDoubleClickedResultColumn)
-					];
-			}
-
-		// default to null widget if property cannot be found
-		return SNullWidget::NullWidget;
+		if (column == Main) {
+			// Rows in a TreeView need an expander button and some indentation
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SExpanderArrow, SharedThis(this))
+					.StyleSet(ExpanderStyleSet)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				.Padding(FMargin(4.0f, 0.0f))
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(_textBoxes[column], STextBlock)
+					.Text(GetTextForColumn(column))
+				];
+		}
+		else
+		{
+			return SNew(SBox)
+				.Padding(FMargin(4.0f, 0.0f))
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(_textBoxes[column], STextBlock)
+					.Text(GetTextForColumn(column))
+					.OnDoubleClicked(this, &STextureGraphInsightDeviceListViewRow::OnDoubleClickedResultColumn)
+				];
+		}
 	}
 
 	FText GetTextForColumn(Column column) const
