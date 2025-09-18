@@ -95,7 +95,7 @@ void FSubstrateVisualizationData::Initialize()
 			LOCTEXT("AdvancedMaterialPropertiesDesc", "Visualizes Substrate advanced material properties"),
 			FSubstrateViewMode::AdvancedMaterialProperties,
 			true,
-			Substrate::IsAdvancedVisualizationEnabled(),
+			Substrate::IsAdvancedVisualizationEnabled(GMaxRHIShaderPlatform),
 			LOCTEXT("IsSubstrateAdvancedDebugShaderEnabled", "Substrate advanced debugging r.Substrate.Debug.AdvancedVisualizationShaders is disabled"));
 
 		AddVisualizationMode(

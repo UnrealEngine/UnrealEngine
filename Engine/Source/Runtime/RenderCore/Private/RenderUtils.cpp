@@ -2304,7 +2304,12 @@ namespace Substrate
 
 	bool IsAdvancedVisualizationEnabled()
 	{
-		return CVarSubstrateDebugAdvancedVisualizationShaders.GetValueOnAnyThread() > 0;
+		return IsAdvancedVisualizationEnabled(GMaxRHIShaderPlatform);
+	}
+
+	bool IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform)
+	{
+		return CVarSubstrateDebugAdvancedVisualizationShaders.GetValueOnAnyThread() > 0 && !IsSubstrateBlendableGBufferEnabled(InPlatform);
 	}
 
 	bool IsMaterialLayeringSupportEnabled()

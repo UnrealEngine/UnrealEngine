@@ -197,7 +197,7 @@ class FMaterialDebugSubstrateTreeCS : public FGlobalShader
 	static bool IsSupported(EShaderPlatform InPlatform, EShaderPermutationFlags InFlags=EShaderPermutationFlags::None)
 	{
 		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags)
-			&& IsAdvancedVisualizationEnabled()
+			&& IsAdvancedVisualizationEnabled(InPlatform)
 			&& !IsSubstrateBlendableGBufferEnabled(InPlatform)
 			&& !IsVulkanPlatform(InPlatform)  // SUBSTRATE_TODO Move to CPU debug visualisation and it should then work on all platforms
 			&& !IsMetalPlatform(InPlatform);
@@ -249,7 +249,7 @@ class FMaterialDebugSubstrateTreePS : public FGlobalShader
 	static bool IsSupported(EShaderPlatform InPlatform, EShaderPermutationFlags InFlags=EShaderPermutationFlags::None)
 	{
 		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags)
-			&& IsAdvancedVisualizationEnabled()
+			&& IsAdvancedVisualizationEnabled(InPlatform)
 			&& !IsSubstrateBlendableGBufferEnabled(InPlatform)
 			&& !IsVulkanPlatform(InPlatform)  // SUBSTRATE_TODO Move to CPU debug visualisation and it should then work on all platforms
 			&& !IsMetalPlatform(InPlatform);
@@ -1105,7 +1105,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 	SystemInformation.bCMask = SupportsCMask(View.GetShaderPlatform()) ? 1 : 0;
 	SystemInformation.bAsync = IsClassificationAsync() ? 1 : 0;
 	SystemInformation.b8BitsCoord = Is8bitTileCoordEnabled() ? 1 : 0;
-	SystemInformation.bAdvancedDebugEnabled = IsAdvancedVisualizationEnabled() ? 1 : 0;
+	SystemInformation.bAdvancedDebugEnabled = IsAdvancedVisualizationEnabled(View.GetShaderPlatform()) ? 1 : 0;
 	SystemInformation.LayerPeelIndex = View.SubstrateViewData.SceneData->PeelLayersAboveDepth;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1364,7 +1364,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 // Draw each material layer independently
 static void AddVisualizeAdvancedMaterialPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, EShaderPlatform Platform)
 {
-	if (!IsAdvancedVisualizationEnabled() ||
+	if (!IsAdvancedVisualizationEnabled(Platform) ||
 		!FMaterialDebugSubstrateTreeCS::IsSupported(Platform) || 
 		!FMaterialDebugSubstrateTreePS::IsSupported(Platform))
 	{

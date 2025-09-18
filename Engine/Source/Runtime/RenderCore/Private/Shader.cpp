@@ -2504,7 +2504,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("STRTNRMQ"));
 		}
 
-		if (Substrate::IsAdvancedVisualizationEnabled())
+		if (Substrate::IsAdvancedVisualizationEnabled(Platform))
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("ADVDEBUG"));

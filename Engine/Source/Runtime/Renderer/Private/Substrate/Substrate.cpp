@@ -578,7 +578,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 
 	// Create the material data container
 	const uint32 SliceCountSSS = SUBSTRATE_SSS_DATA_UINT_COUNT;
-	const uint32 SliceCountAdvDebug = IsAdvancedVisualizationEnabled() ? 1 : 0;
+	const uint32 SliceCountAdvDebug = IsAdvancedVisualizationEnabled(SceneRenderer.ShaderPlatform) ? 1 : 0;
 	const uint32 SliceCount = bNeedsMaterialBuffer ? FMath::DivideAndRoundUp(Out.EffectiveMaxBytesPerPixel, 4u) + SliceCountSSS + SliceCountAdvDebug : 1u;
 	if (bNeedsMaterialBuffer && !bBlendableGBufferEnabled)
 	{
