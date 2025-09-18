@@ -6,6 +6,7 @@
 
 #define UE_API MESHPAINTINGTOOLSET_API
 
+class FMaterialUpdateContext;
 class FReferenceCollector;
 class UMeshComponent;
 class UTexture;
@@ -64,8 +65,11 @@ public:
 	virtual void QueryPaintableTextures(int32 MaterialIndex, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList) = 0;
 
 	/** Applies or removes an override texture to use while rendering the meshes materials */
-	virtual void ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture) const = 0;
-			
+	virtual void ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext) const = 0;
+	
+	UE_DEPRECATED(5.7, "Use the version that takes a FMaterialUpdateContext.")
+	void ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture) const;
+
 	/** Returns the vertices for the current LOD index in the Mesh */
 	virtual const TArray<FVector>& GetMeshVertices() const = 0;
 
@@ -92,10 +96,6 @@ public:
 
 	/** Post Edit to clear up or update necessary data */
 	virtual void PostEdit() = 0;
-
-	/** Default functionality for applying or remove a texture override */
-	UE_DEPRECATED(5.4, "This method will be removed because its implementation is not able to handle an material instance being edited. Please inherit from or use an UE::MeshPaintingToolset::FDefaultTextureOverride object and use it function ApplyOrRemoveTextureOverride.")
-	static UE_API void DefaultApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture);
 
 	/** Default functionality for querying textures from a mesh component which are suitable for texture painting */
 	static UE_API void DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList);
@@ -126,6 +126,8 @@ namespace UE::MeshPaintingToolset
 	class FDefaultTextureOverride final
 	{
 	public:
+		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext) const;
+		UE_DEPRECATED(5.7, "Use the version that takes a FMaterialUpdateContext.")
 		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture) const;
 
 		UE_API ~FDefaultTextureOverride();

@@ -348,11 +348,11 @@ void FMeshPaintSkeletalMeshComponentAdapter::QueryPaintableTextures(int32 Materi
 	}
 }
 
-void FMeshPaintSkeletalMeshComponentAdapter::ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture) const
+void FMeshPaintSkeletalMeshComponentAdapter::ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext) const
 {
 	if (SkeletalMeshComponent.IsValid())
 	{
-		TextureOverridesState.ApplyOrRemoveTextureOverride(SkeletalMeshComponent.Get(), SourceTexture, OverrideTexture);
+		TextureOverridesState.ApplyOrRemoveTextureOverride(SkeletalMeshComponent.Get(), SourceTexture, OverrideTexture, MaterialUpdateContext);
 	}
 }
 

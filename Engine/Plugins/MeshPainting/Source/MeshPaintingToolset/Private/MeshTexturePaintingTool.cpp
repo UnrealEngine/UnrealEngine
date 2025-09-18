@@ -16,6 +16,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "InteractiveToolManager.h"
 #include "Materials/MaterialInterface.h"
+#include "MaterialShared.h"
 #include "MeshPaintHelpers.h"
 #include "MeshVertexPaintingTool.h"
 #include "ObjectCacheContext.h"
@@ -573,7 +574,7 @@ static UTexture* GetTextureForMaterialOverride(FPaintTexture2DData const& Textur
 	return RenderTargetAdapter != nullptr ? RenderTargetAdapter : RenderTarget;
 }
 
-void UMeshTexturePaintingTool::AddTextureOverrideToComponent(FPaintTexture2DData& TextureData, UMeshComponent* MeshComponent, const IMeshPaintComponentAdapter* MeshPaintAdapter)
+void UMeshTexturePaintingTool::AddTextureOverrideToComponent(FPaintTexture2DData& TextureData, UMeshComponent* MeshComponent, const IMeshPaintComponentAdapter* MeshPaintAdapter, FMaterialUpdateContext& MaterialUpdateContext)
 {
 	if (MeshComponent && MeshPaintAdapter)
 	{
@@ -581,7 +582,7 @@ void UMeshTexturePaintingTool::AddTextureOverrideToComponent(FPaintTexture2DData
 		{
 			TextureData.TextureOverrideComponents.AddUnique(MeshComponent);
 
-			MeshPaintAdapter->ApplyOrRemoveTextureOverride(TextureData.PaintingTexture2D, GetTextureForMaterialOverride(TextureData));
+			MeshPaintAdapter->ApplyOrRemoveTextureOverride(TextureData.PaintingTexture2D, GetTextureForMaterialOverride(TextureData), MaterialUpdateContext);
 		}
 	}
 }
@@ -1295,6 +1296,8 @@ void UMeshTexturePaintingTool::ClearAllTextureOverrides()
 {
 	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
 	{
+		FMaterialUpdateContext MaterialUpdateContext;
+
 		/** Remove all texture overrides which are currently stored and active */
 		for (decltype(PaintTargetData)::TIterator It(PaintTargetData); It; ++It)
 		{
@@ -1304,7 +1307,7 @@ void UMeshTexturePaintingTool::ClearAllTextureOverrides()
 			{
 				if (TSharedPtr<IMeshPaintComponentAdapter> PaintAdapter = MeshPaintingSubsystem->GetAdapterForComponent(MeshComponent))
 				{
-					PaintAdapter->ApplyOrRemoveTextureOverride(TextureData->PaintingTexture2D, nullptr);
+					PaintAdapter->ApplyOrRemoveTextureOverride(TextureData->PaintingTexture2D, nullptr, MaterialUpdateContext);
 				}
 			}
 	
@@ -1393,10 +1396,11 @@ void UMeshTexturePaintingTool::SetAllTextureOverrides()
 		}
 
 		// Apply the overrides.
+		FMaterialUpdateContext MaterialUpdateContext;
 		for (UMeshComponent* MeshComponent : PaintableMeshComponents)
 		{
 			TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter = MeshPaintingSubsystem->GetAdapterForComponent(MeshComponent);
-			AddTextureOverrideToComponent(*TextureData, MeshComponent, MeshAdapter.Get());
+			AddTextureOverrideToComponent(*TextureData, MeshComponent, MeshAdapter.Get(), MaterialUpdateContext);
 		}
 	}
 }
@@ -1546,7 +1550,7 @@ void UMeshTextureAssetPaintingTool::OnPropertyModified(UObject* PropertySet, FPr
 				break;
 			}
 		}
-
+		
 		// Need to recreate the render target overrides with the newly selected texture.
 		ClearAllTextureOverrides();
 		SetAllTextureOverrides();

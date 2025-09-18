@@ -253,11 +253,11 @@ void FMeshPaintStaticMeshComponentAdapter::QueryPaintableTextures(int32 Material
 	}
 }
 
-void FMeshPaintStaticMeshComponentAdapter::ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture) const
+void FMeshPaintStaticMeshComponentAdapter::ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext) const
 {
 	if (StaticMeshComponent.IsValid())
 	{
-		TextureOverridesState.ApplyOrRemoveTextureOverride(StaticMeshComponent.Get(), SourceTexture, OverrideTexture);
+		TextureOverridesState.ApplyOrRemoveTextureOverride(StaticMeshComponent.Get(), SourceTexture, OverrideTexture, MaterialUpdateContext);
 	}
 }
 
