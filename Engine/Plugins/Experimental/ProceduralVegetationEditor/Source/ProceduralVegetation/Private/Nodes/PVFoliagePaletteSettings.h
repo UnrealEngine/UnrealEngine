@@ -32,7 +32,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Meshes", meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	bool bOverrideFoliage = false;
 
-	UPROPERTY(EditAnywhere, Category = "Meshes", Meta = (EditCondition="bOverrideFoliage", AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh"))
+	UPROPERTY(EditAnywhere, Category = "Meshes", Meta = (EditCondition="bOverrideFoliage", AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", Tooltip="List of Foliage meshes used for this plant\n\nList of all foliage meshes applied based on procedural vegetation preset."))
 	TArray<TSoftObjectPtr<UObject>> FoliageMeshes;
 
 };
