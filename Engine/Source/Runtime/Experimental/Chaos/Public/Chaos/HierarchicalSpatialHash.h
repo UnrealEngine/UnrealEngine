@@ -645,7 +645,7 @@ public:
 		return ConcurrentResults.Result;
 	}
 private:
-	alignas(32) const TVectorRegisterType<T> CellSize; // alignas is a workaround to a crash where clang isn't automatically doing the aligning.
+	const TVectorRegisterType<T> CellSize;
 
 	// Particle Index is dense array index passed in at build time. 
 	TArray<int32> ParticleIndexToElement;
