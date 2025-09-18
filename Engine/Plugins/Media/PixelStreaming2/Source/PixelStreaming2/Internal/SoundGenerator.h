@@ -6,22 +6,24 @@
 
 #include <atomic>
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
 	/**
 	 * An `ISoundGenerator` implementation to pump some audio from EpicRtc into this synth component
 	 */
-	class PIXELSTREAMING2_API FSoundGenerator : public ::ISoundGenerator
+	class FSoundGenerator : public ::ISoundGenerator
 	{
 	public:
-		FSoundGenerator();
+		UE_API FSoundGenerator();
 		virtual ~FSoundGenerator() = default;
 
 		// Called when a new buffer is required.
-		virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+		UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
 
 		// Returns the number of samples to render per callback
-		virtual int32 GetDesiredNumSamplesToRenderPerCallback() const;
+		UE_API virtual int32 GetDesiredNumSamplesToRenderPerCallback() const;
 
 		// Optional. Called on audio generator thread right when the generator begins generating.
 		virtual void OnBeginGenerate() { bGeneratingAudio = true; };
@@ -32,12 +34,12 @@ namespace UE::PixelStreaming2
 		// Optional. Can be overridden to end the sound when generating is finished.
 		virtual bool IsFinished() const { return false; };
 
-		void AddAudio(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames);
+		UE_API void AddAudio(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames);
 
 		int32 GetSampleRate() { return Params.SampleRate; }
 		int32 GetNumChannels() { return Params.NumChannels; }
-		void  EmptyBuffers();
-		void  SetParameters(const FSoundGeneratorInitParams& InitParams);
+		UE_API void  EmptyBuffers();
+		UE_API void  SetParameters(const FSoundGeneratorInitParams& InitParams);
 
 	private:
 		FSoundGeneratorInitParams Params;
@@ -50,3 +52,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

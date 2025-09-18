@@ -10,6 +10,8 @@
 #include "Video/Decoders/Configs/VideoDecoderConfigH265.h"
 #include "Video/Resources/VideoResourceRHI.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleVideoDecoder)
+
 uint32 USimpleVideoDecoder::Run()
 {
 	while (IsOpen() && IsAsync())

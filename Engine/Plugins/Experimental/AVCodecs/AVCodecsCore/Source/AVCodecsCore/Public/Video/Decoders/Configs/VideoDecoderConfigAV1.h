@@ -8,7 +8,7 @@
 /*
  * Configuration settings for AV1 decoders.
  */
-struct AVCODECSCORE_API FVideoDecoderConfigAV1 : public FVideoDecoderConfig
+struct FVideoDecoderConfigAV1 : public FVideoDecoderConfig
 {
     FVideoDecoderConfigAV1(EAVPreset Preset = EAVPreset::Default)
 		: FVideoDecoderConfig(Preset)

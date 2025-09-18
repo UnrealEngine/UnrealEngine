@@ -9,8 +9,10 @@
 
 #include "PixelStreaming2MediaIOCapture.generated.h"
 
-UCLASS(BlueprintType)
-class PIXELSTREAMING2_API UPixelStreaming2MediaIOCapture : public UMediaCapture
+#define UE_API PIXELSTREAMING2_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UPixelStreaming2MediaIOCapture : public UMediaCapture
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ public:
 	/**
 	 * GPU copy methods
 	 */
-	virtual void OnRHIResourceCaptured_RenderingThread(
+	UE_API virtual void OnRHIResourceCaptured_RenderingThread(
 		FRHICommandListImmediate&							   RHICmdList,
 		const FCaptureBaseData&								   InBaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,
@@ -28,7 +30,7 @@ public:
 	/**
 	 * Custom conversion operation for Mac
 	 */
-	virtual void OnCustomCapture_RenderingThread(
+	UE_API virtual void OnCustomCapture_RenderingThread(
 		FRDGBuilder&										   GraphBuilder,
 		const FCaptureBaseData&								   InBaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,
@@ -38,18 +40,18 @@ public:
 		FVector2D											   CropU,
 		FVector2D											   CropV) override;
 
-	virtual bool InitializeCapture() override;
-	virtual bool PostInitializeCaptureViewport(TSharedPtr<FSceneViewport>& InSceneViewport) override;
+	UE_API virtual bool InitializeCapture() override;
+	UE_API virtual bool PostInitializeCaptureViewport(TSharedPtr<FSceneViewport>& InSceneViewport) override;
 	virtual bool ShouldCaptureRHIResource() const { return bDoGPUCopy; }
-	virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) override;
+	UE_API virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) override;
 	// We override the texture flags because on Mac we want the texture to have the CPU_Readback flag
-	virtual ETextureCreateFlags GetOutputTextureFlags() const override;
-	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
-	virtual TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> GetCaptureFrameUserData_GameThread() override;
+	UE_API virtual ETextureCreateFlags GetOutputTextureFlags() const override;
+	UE_API virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+	UE_API virtual TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> GetCaptureFrameUserData_GameThread() override;
 	//~ End UMediaCapture interface
 
 	TSharedPtr<FSceneViewport>				GetViewport() const { return SceneViewport.Pin(); }
-	virtual void							ViewportResized(FViewport* Viewport, uint32 ResizeCode);
+	UE_API virtual void							ViewportResized(FViewport* Viewport, uint32 ResizeCode);
 	bool									WasViewportResized() const { return bViewportResized; }
 	void									SetVideoProducer(TSharedPtr<IPixelStreaming2VideoProducer> InVideoProducer) { VideoProducer = InVideoProducer; }
 	TWeakPtr<IPixelStreaming2VideoProducer> GetVideoProducer() { return VideoProducer; }
@@ -58,8 +60,8 @@ public:
 	FOnCaptureViewportInitialized OnCaptureViewportInitialized;
 
 private:
-	void HandleCapturedFrame(FTextureRHIRef InTexture, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData);
-	void UpdateCaptureResolution(int32 Width, int32 Height);
+	UE_API void HandleCapturedFrame(FTextureRHIRef InTexture, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData);
+	UE_API void UpdateCaptureResolution(int32 Width, int32 Height);
 
 private:
 	TWeakPtr<FSceneViewport>				SceneViewport;
@@ -76,3 +78,5 @@ private:
 
 	TDeque<FGPUFenceRHIRef> Fences;
 };
+
+#undef UE_API

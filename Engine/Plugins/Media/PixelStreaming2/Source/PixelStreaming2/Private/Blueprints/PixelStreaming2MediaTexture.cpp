@@ -8,6 +8,8 @@
 #include "RenderUtils.h"
 #include "TextureResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2MediaTexture)
+
 constexpr int32 DEFAULT_WIDTH = 1920;
 constexpr int32 DEFAULT_HEIGHT = 1080;
 

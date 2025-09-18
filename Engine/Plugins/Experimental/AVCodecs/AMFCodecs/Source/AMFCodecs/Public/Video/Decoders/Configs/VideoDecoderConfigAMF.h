@@ -7,7 +7,9 @@
 
 #include "AMF.h"
 
-struct AMFCODECS_API FVideoDecoderConfigAMF : public FAVConfig
+#define UE_API AMFCODECS_API
+
+struct FVideoDecoderConfigAMF : public FAVConfig
 {
 private:
 	TMap<wchar_t const*, amf::AMFVariantStruct, FDefaultSetAllocator, TStringPointerMapKeyFuncs_DEPRECATED<wchar_t const*, amf::AMFVariantStruct>> Variants;
@@ -19,8 +21,8 @@ public:
 		TArray<uint8> ExtraData;
 	};
 
-	static FName const CodecTypeH264;
-	static FName const CodecTypeH265;
+	static UE_API FName const CodecTypeH264;
+	static UE_API FName const CodecTypeH265;
 
 	FName CodecType;
 
@@ -108,7 +110,7 @@ public:
 		}
 	}
 
-	FAVResult Parse(TSharedRef<FAVInstance> const& Instance, FVideoPacket const& Packet, TArray<FParsedPicture>& OutPictures);
+	UE_API FAVResult Parse(TSharedRef<FAVInstance> const& Instance, FVideoPacket const& Packet, TArray<FParsedPicture>& OutPictures);
 };
 
 template <>
@@ -124,3 +126,5 @@ template <>
 FAVResult FAVExtension::TransformConfig(FVideoDecoderConfigAMF& OutConfig, struct FVideoDecoderConfigH265 const& InConfig);
 
 DECLARE_TYPEID(FVideoDecoderConfigAMF, AMFCODECS_API);
+
+#undef UE_API

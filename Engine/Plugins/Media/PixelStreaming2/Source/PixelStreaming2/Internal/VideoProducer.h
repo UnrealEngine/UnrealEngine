@@ -5,6 +5,8 @@
 #include "IPixelStreaming2VideoProducer.h"
 #include "MediaCapture.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
 	namespace VideoProducerIdentifiers
@@ -16,7 +18,7 @@ namespace UE::PixelStreaming2
 		PIXELSTREAMING2_API extern const FString FVideoProducerRenderTarget;
 	} // namespace VideoProducerIdentifiers
 
-	class PIXELSTREAMING2_API FVideoProducerUserData : public FMediaCaptureUserData, public FPixelCaptureUserData
+	class FVideoProducerUserData : public FMediaCaptureUserData, public FPixelCaptureUserData
 	{
 	public:
 		FVideoProducerUserData() = default;
@@ -26,25 +28,27 @@ namespace UE::PixelStreaming2
 		FString ProducerName = TEXT("");
 	};
 
-	class PIXELSTREAMING2_API FVideoProducer : public IPixelStreaming2VideoProducer
+	class FVideoProducer : public IPixelStreaming2VideoProducer
 	{
 	public:
-		static TSharedPtr<FVideoProducer> Create();
+		static UE_API TSharedPtr<FVideoProducer> Create();
 		virtual ~FVideoProducer() = default;
 
 		DECLARE_EVENT_OneParam(FVideoProducer, FOnFramePushed, const IPixelCaptureInputFrame&);
 		FOnFramePushed OnFramePushed;
 
-		virtual void PushFrame(const IPixelCaptureInputFrame& InputFrame) override;
+		UE_API virtual void PushFrame(const IPixelCaptureInputFrame& InputFrame) override;
 
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 
 		virtual bool IsFrameAlreadyCopied() { return false; }
 
 	protected:
 		FVideoProducer() = default;
 
-		virtual ETextureCreateFlags GetTexCreateFlags();
+		UE_API virtual ETextureCreateFlags GetTexCreateFlags();
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

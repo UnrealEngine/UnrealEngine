@@ -6,7 +6,7 @@
 #include "Video/VideoDecoder.h"
 #include "LibVpx.h"
 
-struct LIBVPXCODECS_API FVideoDecoderConfigLibVpx : public FAVConfig
+struct FVideoDecoderConfigLibVpx : public FAVConfig
 {
 public:
 	// Values are parsed from the bitstream during decoding

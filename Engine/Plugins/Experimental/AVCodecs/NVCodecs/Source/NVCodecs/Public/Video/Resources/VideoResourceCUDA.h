@@ -8,6 +8,8 @@
 
 #include "CudaModule.h"
 
+#define UE_API NVCODECS_API
+
 struct FCUDAContextScope
 {
 	FCUDAContextScope(CUcontext Context)
@@ -21,15 +23,15 @@ struct FCUDAContextScope
 	}
 };
 
-class NVCODECS_API FVideoContextCUDA : public FAVContext
+class FVideoContextCUDA : public FAVContext
 {
 public:
 	CUcontext Raw;
 
-	FVideoContextCUDA(CUcontext const& Raw);
+	UE_API FVideoContextCUDA(CUcontext const& Raw);
 };
 
-class NVCODECS_API FVideoResourceCUDA : public TVideoResource<FVideoContextCUDA>
+class FVideoResourceCUDA : public TVideoResource<FVideoContextCUDA>
 {
 private:
 	CUexternalSemaphore ExternalSemaphore = nullptr;
@@ -43,20 +45,20 @@ private:
 public:
 	inline CUarray GetRaw() const { return Raw; }
 
-	FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUarray Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
-	FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUDA_EXTERNAL_MEMORY_HANDLE_DESC const& ExternalResourceDesc, CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC const& ExternalFenceDesc, FAVLayout const& Layout, FVideoDescriptor const& Descriptor, uint64 FenceValue = 0);
-	FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUDA_EXTERNAL_MEMORY_HANDLE_DESC const& ExternalResourceDesc, CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC const& ExternalFenceDesc, TSharedRef<FVideoResource> const& ExternalResource, uint64 FenceValue = 0);
-	virtual ~FVideoResourceCUDA() override;
+	UE_API FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUarray Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
+	UE_API FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUDA_EXTERNAL_MEMORY_HANDLE_DESC const& ExternalResourceDesc, CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC const& ExternalFenceDesc, FAVLayout const& Layout, FVideoDescriptor const& Descriptor, uint64 FenceValue = 0);
+	UE_API FVideoResourceCUDA(TSharedRef<FAVDevice> const& Device, CUDA_EXTERNAL_MEMORY_HANDLE_DESC const& ExternalResourceDesc, CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC const& ExternalFenceDesc, TSharedRef<FVideoResource> const& ExternalResource, uint64 FenceValue = 0);
+	UE_API virtual ~FVideoResourceCUDA() override;
 
-	virtual FAVResult Validate() const override;
+	UE_API virtual FAVResult Validate() const override;
 
-	FAVResult ReadData(TArray64<uint8>& OutData) const;
+	UE_API FAVResult ReadData(TArray64<uint8>& OutData) const;
 
-	FAVResult CopyFrom(CUdeviceptr Target, uint32 MapPitch);
-	FAVResult CopyFromAsync(CUdeviceptr Target, uint32 MapPitch);
+	UE_API FAVResult CopyFrom(CUdeviceptr Target, uint32 MapPitch);
+	UE_API FAVResult CopyFromAsync(CUdeviceptr Target, uint32 MapPitch);
 
-	FAVResult CopyTo(CUdeviceptr Source, uint32 MapPitch);
-	FAVResult CopyToAsync(CUdeviceptr Source, uint32 MapPitch);
+	UE_API FAVResult CopyTo(CUdeviceptr Source, uint32 MapPitch);
+	UE_API FAVResult CopyToAsync(CUdeviceptr Source, uint32 MapPitch);
 
 private:
 	inline CUDA_MEMCPY2D CreateCopyFromParams(CUdeviceptr Source, uint32 SourcePitch)
@@ -103,3 +105,5 @@ FAVResult FAVExtension::TransformResource(TSharedPtr<FVideoResourceCUDA>& OutRes
 
 DECLARE_TYPEID(FVideoContextCUDA, NVCODECS_API);
 DECLARE_TYPEID(FVideoResourceCUDA, NVCODECS_API);
+
+#undef UE_API

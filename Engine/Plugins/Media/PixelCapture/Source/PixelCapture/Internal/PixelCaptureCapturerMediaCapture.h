@@ -10,8 +10,10 @@
 
 #include "PixelCaptureCapturerMediaCapture.generated.h"
 
-UCLASS(BlueprintType)
-class PIXELCAPTURE_API UPixelCaptureMediaOuput : public UMediaOutput
+#define UE_API PIXELCAPTURE_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UPixelCaptureMediaOuput : public UMediaOutput
 {
 	GENERATED_BODY()
 
@@ -25,8 +27,8 @@ private:
 	FIntPoint RequestedSize;
 };
 
-UCLASS(BlueprintType)
-class PIXELCAPTURE_API UPixelCaptureMediaCapture : public UMediaCapture
+UCLASS(MinimalAPI, BlueprintType)
+class UPixelCaptureMediaCapture : public UMediaCapture
 {
 	GENERATED_BODY()
 
@@ -61,23 +63,23 @@ protected:
 		return true;
 	}
 
-	virtual void OnRHIResourceCaptured_AnyThread(
+	UE_API virtual void OnRHIResourceCaptured_AnyThread(
 		const FCaptureBaseData&								   BaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
 		FTextureRHIRef										   Texture) override;
 
-	virtual void OnRHIResourceCaptured_RenderingThread(
+	UE_API virtual void OnRHIResourceCaptured_RenderingThread(
 		FRHICommandListImmediate& RHICmdList,
 		const FCaptureBaseData& BaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
 		FTextureRHIRef Texture) override;
 
-	virtual void OnFrameCaptured_AnyThread(
+	UE_API virtual void OnFrameCaptured_AnyThread(
 		const FCaptureBaseData&								   BaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
 		const FMediaCaptureResourceData&					   ResourceData) override;
 
-	virtual void OnCustomCapture_RenderingThread(
+	UE_API virtual void OnCustomCapture_RenderingThread(
 		FRDGBuilder&										   GraphBuilder,
 		const FCaptureBaseData&								   InBaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,
@@ -87,7 +89,7 @@ protected:
 		FVector2D											   CropU,
 		FVector2D											   CropV) override;
 
-	virtual void OnFrameCaptured_RenderingThread(
+	UE_API virtual void OnFrameCaptured_RenderingThread(
 		const FCaptureBaseData&								   InBaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,
 		void*												   InBuffer,
@@ -112,8 +114,8 @@ protected:
 #endif // PLATFORM_MAC
 	}
 
-	virtual ETextureCreateFlags GetOutputTextureFlags() const override;
-	virtual void				WaitForGPU(FRHITexture* InRHITexture) override;
+	UE_API virtual ETextureCreateFlags GetOutputTextureFlags() const override;
+	UE_API virtual void				WaitForGPU(FRHITexture* InRHITexture) override;
 
 private:
 	int32 Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
@@ -130,32 +132,34 @@ private:
  * Input: FPixelCaptureInputFrameRHI
  * Output: FPixelCaptureOutputFrameRHI/FPixelCaptureOutputFrameI420
  */
-class PIXELCAPTURE_API FPixelCaptureCapturerMediaCapture : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerMediaCapture>
+class FPixelCaptureCapturerMediaCapture : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerMediaCapture>
 {
 public:
 	/**
 	 * Creates a new Capturer capturing the input frame at the given resolution.
 	 * @param InOutputResolution The resolution of the resulting output capture.
 	 */
-	static TSharedPtr<FPixelCaptureCapturerMediaCapture> Create(FPixelCaptureCapturerConfig Config, int32 InFormat);
-	virtual ~FPixelCaptureCapturerMediaCapture() override;
+	static UE_API TSharedPtr<FPixelCaptureCapturerMediaCapture> Create(FPixelCaptureCapturerConfig Config, int32 InFormat);
+	UE_API virtual ~FPixelCaptureCapturerMediaCapture() override;
 
 protected:
 	virtual FString					  GetCapturerName() const override { return "MediaCapture Copy"; }
-	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
+	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
 	uint64 LastFrameCounterRenderThread = 0;
 	int32  Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
 	bool   bMediaCaptureInitialized = false;
 
-	FPixelCaptureCapturerMediaCapture(FPixelCaptureCapturerConfig& Config, int32 InFormat);
-	void InitializeMediaCapture();
+	UE_API FPixelCaptureCapturerMediaCapture(FPixelCaptureCapturerConfig& Config, int32 InFormat);
+	UE_API void InitializeMediaCapture();
 
-	void InvalidateOutputBuffer(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	UE_API void InvalidateOutputBuffer(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 
 	TObjectPtr<UPixelCaptureMediaCapture> MediaCapture = nullptr;
 
 	TObjectPtr<UPixelCaptureMediaOuput> MediaOutput = nullptr;
 };
+
+#undef UE_API

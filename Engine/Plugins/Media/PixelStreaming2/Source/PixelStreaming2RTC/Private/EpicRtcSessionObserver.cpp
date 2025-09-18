@@ -2,6 +2,8 @@
 
 #include "EpicRtcSessionObserver.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EpicRtcSessionObserver)
+
 namespace UE::PixelStreaming2
 {
 

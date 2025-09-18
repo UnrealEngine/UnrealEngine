@@ -7,6 +7,8 @@
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
 	/**
@@ -16,21 +18,21 @@ namespace UE::PixelStreaming2
 	 * Implementations MUST set the TargetViewport and TargetWidget and then call CalculateCaptureRegion at least once to configure the captured region.
 	 * Additionally, implementations MUST override ShouldCaptureViewport with an optional check to prevent OnBackBufferReadyToPresent from sending frames.
 	 */
-	class PIXELSTREAMING2_API FVideoProducerViewportBase : public FVideoProducer
+	class FVideoProducerViewportBase : public FVideoProducer
 	{
 	public:
 		virtual ~FVideoProducerViewportBase() = default;
 
-		virtual bool IsFrameAlreadyCopied() override;
+		UE_API virtual bool IsFrameAlreadyCopied() override;
 
     protected:
         FVideoProducerViewportBase() = default;
 
         // Viewport specific implementations should override this method with their own check
-        virtual bool ShouldCaptureViewport();
+        UE_API virtual bool ShouldCaptureViewport();
 
-        void CalculateCaptureRegion(TSharedRef<SViewport> Viewport, TSharedRef<SWindow> Window);
-		void OnBackBufferReadyToPresent(SWindow& Window, const FTextureRHIRef& BackBuffer);
+        UE_API void CalculateCaptureRegion(TSharedRef<SViewport> Viewport, TSharedRef<SWindow> Window);
+		UE_API void OnBackBufferReadyToPresent(SWindow& Window, const FTextureRHIRef& BackBuffer);
 
         FIntRect CaptureRect;
 		FCriticalSection CaptureRectCS;
@@ -39,3 +41,5 @@ namespace UE::PixelStreaming2
 		TWeakPtr<SWindow> TargetWindow;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

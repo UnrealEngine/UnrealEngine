@@ -8,6 +8,8 @@
 
 #include "epic_rtc/common/logging.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 PIXELSTREAMING2RTC_API DECLARE_LOG_CATEGORY_EXTERN(LogPixelStreaming2EpicRtc, Log, All);
 PIXELSTREAMING2RTC_API DECLARE_LOG_CATEGORY_EXTERN(LogPixelStreaming2WebRtc, Fatal, All);
 
@@ -41,7 +43,7 @@ namespace UE::PixelStreaming2
 	 * This includes completely removing log messages by checking IsFiltered()
 	 * or by redacting sensitive information using Censor()
 	 */
-	class PIXELSTREAMING2RTC_API ILogManipulator
+	class ILogManipulator
 	{
 	public:
 		virtual ~ILogManipulator() = default;
@@ -56,19 +58,19 @@ namespace UE::PixelStreaming2
 		virtual FString Censor(ELogVerbosity::Type LogVerbosity, const FString& LogString) = 0;
 	};
 
-	class PIXELSTREAMING2RTC_API FEpicRtcLogFilter : public ILogManipulator
+	class FEpicRtcLogFilter : public ILogManipulator
 	{
 	public:
-		FEpicRtcLogFilter();
-		~FEpicRtcLogFilter();
+		UE_API FEpicRtcLogFilter();
+		UE_API ~FEpicRtcLogFilter();
 
-		virtual bool IsFiltered(ELogVerbosity::Type LogVerbosity, const FString& LogString) override;
+		UE_API virtual bool IsFiltered(ELogVerbosity::Type LogVerbosity, const FString& LogString) override;
 
 		virtual FString Censor(ELogVerbosity::Type LogVerbosity, const FString& LogString) override { return LogString; }
 
 	private:
-		void OnEpicRtcLogFilterChanged(IConsoleVariable* Var);
-		void ParseFilterString(const FString& LogFilterString);
+		UE_API void OnEpicRtcLogFilterChanged(IConsoleVariable* Var);
+		UE_API void ParseFilterString(const FString& LogFilterString);
 
 	private:
 		TArray<FRegexPattern> RegexPatterns;
@@ -76,14 +78,16 @@ namespace UE::PixelStreaming2
 		FDelegateHandle EpicRtcLogFilterChangedHandle;
 	};
 
-	class PIXELSTREAMING2RTC_API FEpicRtcLogsRedirector : public EpicRtcLoggerInterface
+	class FEpicRtcLogsRedirector : public EpicRtcLoggerInterface
 	{
 	public:
-		FEpicRtcLogsRedirector(TSharedPtr<ILogManipulator> LogManipulator = nullptr);
+		UE_API FEpicRtcLogsRedirector(TSharedPtr<ILogManipulator> LogManipulator = nullptr);
 
-		virtual void Log(const EpicRtcLogMessage& Message) override;
+		UE_API virtual void Log(const EpicRtcLogMessage& Message) override;
 
 	private:
 		TSharedPtr<ILogManipulator> LogManipulator;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

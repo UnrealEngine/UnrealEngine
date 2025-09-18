@@ -4,23 +4,27 @@
 
 #include "PixelCaptureCapturer.h"
 
+#define UE_API PIXELCAPTURE_API
+
 /**
  * A basic capturer that will copy I420 frames.
  * Input: FPixelCaptureInputFrameI420
  * Output: FPixelCaptureOutputFrameI420
  */
-class PIXELCAPTURE_API FPixelCaptureCapturerI420 : public FPixelCaptureCapturer
+class FPixelCaptureCapturerI420 : public FPixelCaptureCapturer
 {
 public:
-	static TSharedPtr<FPixelCaptureCapturerI420> Create(FPixelCaptureCapturerConfig Config = {});
+	static UE_API TSharedPtr<FPixelCaptureCapturerI420> Create(FPixelCaptureCapturerConfig Config = {});
 	virtual ~FPixelCaptureCapturerI420() = default;
 
 protected:
 	virtual FString					  GetCapturerName() const override { return "I420 Copy"; }
-	virtual void					  Initialize(int32 InputWidth, int32 InputHeight) override;
-	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
+	UE_API virtual void					  Initialize(int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FPixelCaptureCapturerI420(FPixelCaptureCapturerConfig& Config);
+	UE_API FPixelCaptureCapturerI420(FPixelCaptureCapturerConfig& Config);
 };
+
+#undef UE_API

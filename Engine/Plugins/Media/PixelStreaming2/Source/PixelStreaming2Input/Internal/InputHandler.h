@@ -7,94 +7,96 @@
 #include "XRMotionControllerBase.h"
 #include "PixelStreaming2HMDEnums.h"
 
+#define UE_API PIXELSTREAMING2INPUT_API
+
 namespace UE::PixelStreaming2Input
 {
-	class PIXELSTREAMING2INPUT_API FPixelStreaming2InputHandler : public IPixelStreaming2InputHandler, public FXRMotionControllerBase
+	class FPixelStreaming2InputHandler : public IPixelStreaming2InputHandler, public FXRMotionControllerBase
 	{
 	public:
-		FPixelStreaming2InputHandler();
-		virtual ~FPixelStreaming2InputHandler();
+		UE_API FPixelStreaming2InputHandler();
+		UE_API virtual ~FPixelStreaming2InputHandler();
 
-		virtual void Tick(float DeltaTime) override;
+		UE_API virtual void Tick(float DeltaTime) override;
 
 		// Poll for controller state and send events if needed
 		virtual void SendControllerEvents() override {};
 
 		// Set which MessageHandler will route input
-		virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InTargetHandler) override;
+		UE_API virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InTargetHandler) override;
 
 		// Register a custom function to execute when command JSON is received.
-		virtual void SetCommandHandler(const FString& CommandName, const CommandHandlerFn& Handler) override;
+		UE_API virtual void SetCommandHandler(const FString& CommandName, const CommandHandlerFn& Handler) override;
 
-		virtual void SetElevatedCheck(const TFunction<bool(FString)>& CheckFn) override;
-		virtual bool IsElevated(const FString& Id) override;
+		UE_API virtual void SetElevatedCheck(const TFunction<bool(FString)>& CheckFn) override;
+		UE_API virtual bool IsElevated(const FString& Id) override;
 
-		virtual TSharedPtr<IPixelStreaming2DataProtocol> GetToStreamerProtocol() override;
-		virtual TSharedPtr<IPixelStreaming2DataProtocol> GetFromStreamerProtocol() override;
+		UE_API virtual TSharedPtr<IPixelStreaming2DataProtocol> GetToStreamerProtocol() override;
+		UE_API virtual TSharedPtr<IPixelStreaming2DataProtocol> GetFromStreamerProtocol() override;
 
 		// Exec handler to allow console commands to be passed through for debugging
-		virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+		UE_API virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 
 		/**
 		 * IInputInterface pass through functions
 		 */
-		virtual void				SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
-		virtual void				SetChannelValues(int32 ControllerId, const FForceFeedbackValues& values) override;
-		virtual void				OnMessage(FString SourceId, TArray<uint8> Buffer) override;
-		virtual void				SetTargetWindow(TWeakPtr<SWindow> InWindow) override;
-		virtual TWeakPtr<SWindow>	GetTargetWindow() override;
-		virtual void				SetTargetViewport(TWeakPtr<SViewport> InViewport) override;
-		virtual TWeakPtr<SViewport> GetTargetViewport() override;
-		virtual void				SetTargetScreenRect(TWeakPtr<FIntRect> InScreenRect) override;
-		virtual TWeakPtr<FIntRect>	GetTargetScreenRect() override;
+		UE_API virtual void				SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
+		UE_API virtual void				SetChannelValues(int32 ControllerId, const FForceFeedbackValues& values) override;
+		UE_API virtual void				OnMessage(FString SourceId, TArray<uint8> Buffer) override;
+		UE_API virtual void				SetTargetWindow(TWeakPtr<SWindow> InWindow) override;
+		UE_API virtual TWeakPtr<SWindow>	GetTargetWindow() override;
+		UE_API virtual void				SetTargetViewport(TWeakPtr<SViewport> InViewport) override;
+		UE_API virtual TWeakPtr<SViewport> GetTargetViewport() override;
+		UE_API virtual void				SetTargetScreenRect(TWeakPtr<FIntRect> InScreenRect) override;
+		UE_API virtual TWeakPtr<FIntRect>	GetTargetScreenRect() override;
 		virtual bool				IsFakingTouchEvents() const override { return bFakingTouchEvents; }
-		virtual void				RegisterMessageHandler(const FString& MessageType, const MessageHandlerFn& Handler) override;
-		virtual MessageHandlerFn	FindMessageHandler(const FString& MessageType) override;
+		UE_API virtual void				RegisterMessageHandler(const FString& MessageType, const MessageHandlerFn& Handler) override;
+		UE_API virtual MessageHandlerFn	FindMessageHandler(const FString& MessageType) override;
 		virtual void				SetInputType(EPixelStreaming2InputType InInputType) override { InputType = InInputType; };
 		// IMotionController Interface
-		virtual FName			GetMotionControllerDeviceTypeName() const override;
-		virtual bool			GetControllerOrientationAndPosition(const int32 ControllerIndex, const FName MotionSource, FRotator& OutOrientation, FVector& OutPosition, float WorldToMetersScale) const override;
-		virtual ETrackingStatus GetControllerTrackingStatus(const int32 ControllerIndex, const FName MotionSource) const override;
-		virtual void			EnumerateSources(TArray<FMotionControllerSource>& SourcesOut) const override;
+		UE_API virtual FName			GetMotionControllerDeviceTypeName() const override;
+		UE_API virtual bool			GetControllerOrientationAndPosition(const int32 ControllerIndex, const FName MotionSource, FRotator& OutOrientation, FVector& OutPosition, float WorldToMetersScale) const override;
+		UE_API virtual ETrackingStatus GetControllerTrackingStatus(const int32 ControllerIndex, const FName MotionSource) const override;
+		UE_API virtual void			EnumerateSources(TArray<FMotionControllerSource>& SourcesOut) const override;
 		// End IMotionController Interface
 
-		virtual bool OnKeyChar(TCHAR Character) override;
-		virtual bool OnKeyDown(FKey Key, bool bIsRepeat) override;
-		virtual bool OnKeyUp(FKey Key) override;
+		UE_API virtual bool OnKeyChar(TCHAR Character) override;
+		UE_API virtual bool OnKeyDown(FKey Key, bool bIsRepeat) override;
+		UE_API virtual bool OnKeyUp(FKey Key) override;
 
-		virtual bool OnMouseEnter() override;
-		virtual bool OnMouseLeave() override;
-		virtual bool OnMouseDown(EMouseButtons::Type Button, FIntPoint ScreenPosition) override;
-		virtual bool OnMouseUp(EMouseButtons::Type Button) override;
-		virtual bool OnMouseMove(FIntPoint ScreenLocation, FIntPoint Delta) override;
-		virtual bool OnMouseWheel(FIntPoint ScreenLocation, float MouseWheelDelta) override;
-		virtual bool OnMouseDoubleClick(EMouseButtons::Type Button, FIntPoint ScreenPosition) override;
+		UE_API virtual bool OnMouseEnter() override;
+		UE_API virtual bool OnMouseLeave() override;
+		UE_API virtual bool OnMouseDown(EMouseButtons::Type Button, FIntPoint ScreenPosition) override;
+		UE_API virtual bool OnMouseUp(EMouseButtons::Type Button) override;
+		UE_API virtual bool OnMouseMove(FIntPoint ScreenLocation, FIntPoint Delta) override;
+		UE_API virtual bool OnMouseWheel(FIntPoint ScreenLocation, float MouseWheelDelta) override;
+		UE_API virtual bool OnMouseDoubleClick(EMouseButtons::Type Button, FIntPoint ScreenPosition) override;
 
-		virtual bool OnTouchStarted(FIntPoint TouchLocation, int32 TouchIndex, float Force) override;
-		virtual bool OnTouchMoved(FIntPoint TouchLocation, int32 TouchIndex, float Force) override;
-		virtual bool OnTouchEnded(FIntPoint TouchLocation, int32 TouchIndex) override;
+		UE_API virtual bool OnTouchStarted(FIntPoint TouchLocation, int32 TouchIndex, float Force) override;
+		UE_API virtual bool OnTouchMoved(FIntPoint TouchLocation, int32 TouchIndex, float Force) override;
+		UE_API virtual bool OnTouchEnded(FIntPoint TouchLocation, int32 TouchIndex) override;
 
-		virtual uint8 OnControllerConnected() override;
-		virtual bool  OnControllerAnalog(uint8 ControllerIndex, FKey Key, double AxisValue) override;
-		virtual bool  OnControllerButtonPressed(uint8 ControllerIndex, FKey Key, bool bIsRepeat) override;
-		virtual bool  OnControllerButtonReleased(uint8 ControllerIndex, FKey Key) override;
-		virtual bool  OnControllerDisconnected(uint8 ControllerIndex) override;
+		UE_API virtual uint8 OnControllerConnected() override;
+		UE_API virtual bool  OnControllerAnalog(uint8 ControllerIndex, FKey Key, double AxisValue) override;
+		UE_API virtual bool  OnControllerButtonPressed(uint8 ControllerIndex, FKey Key, bool bIsRepeat) override;
+		UE_API virtual bool  OnControllerButtonReleased(uint8 ControllerIndex, FKey Key) override;
+		UE_API virtual bool  OnControllerDisconnected(uint8 ControllerIndex) override;
 
-		virtual bool OnXREyeViews(FTransform LeftEyeTransform, FMatrix LeftEyeProjectionMatrix, FTransform RightEyeTransform, FMatrix RightEyeProjectionMatrix, FTransform HMDTransform) override;
-		virtual bool OnXRHMDTransform(FTransform HMDTransform) override;
-		virtual bool OnXRControllerTransform(FTransform ControllerTransform, EControllerHand Handedness) override;
-		virtual bool OnXRButtonTouched(EControllerHand Handedness, FKey Key, bool bIsRepeat) override;
-		virtual bool OnXRButtonTouchReleased(EControllerHand Handedness, FKey Key) override;
-		virtual bool OnXRButtonPressed(EControllerHand Handedness, FKey Key, bool bIsRepeat) override;
-		virtual bool OnXRButtonReleased(EControllerHand Handedness, FKey Key) override;
-		virtual bool OnXRAnalog(EControllerHand Handedness, FKey Key, double AnalogValue) override;
-		virtual bool OnXRSystem(EPixelStreaming2XRSystem System) override;
+		UE_API virtual bool OnXREyeViews(FTransform LeftEyeTransform, FMatrix LeftEyeProjectionMatrix, FTransform RightEyeTransform, FMatrix RightEyeProjectionMatrix, FTransform HMDTransform) override;
+		UE_API virtual bool OnXRHMDTransform(FTransform HMDTransform) override;
+		UE_API virtual bool OnXRControllerTransform(FTransform ControllerTransform, EControllerHand Handedness) override;
+		UE_API virtual bool OnXRButtonTouched(EControllerHand Handedness, FKey Key, bool bIsRepeat) override;
+		UE_API virtual bool OnXRButtonTouchReleased(EControllerHand Handedness, FKey Key) override;
+		UE_API virtual bool OnXRButtonPressed(EControllerHand Handedness, FKey Key, bool bIsRepeat) override;
+		UE_API virtual bool OnXRButtonReleased(EControllerHand Handedness, FKey Key) override;
+		UE_API virtual bool OnXRAnalog(EControllerHand Handedness, FKey Key, double AnalogValue) override;
+		UE_API virtual bool OnXRSystem(EPixelStreaming2XRSystem System) override;
 
 	protected:
-		FVector2D	ConvertToNormalizedScreenLocation(FVector2D Point);
-		FIntPoint	ConvertFromNormalizedScreenLocation(const FVector2D& ScreenLocation, bool bIncludeOffset = true);
-		FWidgetPath FindRoutingMessageWidget(const FVector2D& Location) const;
-		FKey		TranslateMouseButtonToKey(const EMouseButtons::Type Button);
+		UE_API FVector2D	ConvertToNormalizedScreenLocation(FVector2D Point);
+		UE_API FIntPoint	ConvertFromNormalizedScreenLocation(const FVector2D& ScreenLocation, bool bIncludeOffset = true);
+		UE_API FWidgetPath FindRoutingMessageWidget(const FVector2D& Location) const;
+		UE_API FKey		TranslateMouseButtonToKey(const EMouseButtons::Type Button);
 
 		struct FCachedTouchEvent
 		{
@@ -134,25 +136,25 @@ namespace UE::PixelStreaming2Input
 		TMap<FInputDeviceId, TMap<FKey, FAnalogValue>> AnalogEventsReceivedThisTick;
 
 		/** Forwards the latest analog input received for each key this tick. */
-		void ProcessLatestAnalogInputFromThisTick();
+		UE_API void ProcessLatestAnalogInputFromThisTick();
 
 		// Track which touch events we processed this frame so we can avoid re-processing them
 		TSet<int32> TouchIndicesProcessedThisFrame;
 
 		// Sends Touch Moved events for any touch index which is currently down but wasn't already updated this frame
-		void BroadcastActiveTouchMoveEvents();
+		UE_API void BroadcastActiveTouchMoveEvents();
 
-		void FindFocusedWidget();
+		UE_API void FindFocusedWidget();
 
 		/**
 		 * Create an artificial mouse 'movement' to allow widgets to focus under a
 		 * static mouse cursor. This will not actually change the cursor position.
 		 */
-		void SynthesizeMouseMove() const;
+		UE_API void SynthesizeMouseMove() const;
 
 		TArray<FKey> FilteredKeys;
-		void		 OnFilteredKeysChanged(IConsoleVariable* Var);
-		bool		 FilterKey(const FKey& Key);
+		UE_API void		 OnFilteredKeysChanged(IConsoleVariable* Var);
+		UE_API bool		 FilterKey(const FKey& Key);
 
 		struct FMessage
 		{
@@ -242,3 +244,5 @@ namespace UE::PixelStreaming2Input
 		FDelegateHandle OnInputKeyFilterChangedHandle;
 	};
 } // namespace UE::PixelStreaming2Input
+
+#undef UE_API

@@ -23,16 +23,16 @@ THIRD_PARTY_INCLUDES_END
 	FMemory::Memzero(VarName);			\
 	VarName.version = OfType ## _VER
 
-class NVENC_API FNVENC : public FAPI, public NV_ENCODE_API_FUNCTION_LIST
+class FNVENC : public FAPI, public NV_ENCODE_API_FUNCTION_LIST
 {
 public:
 	bool bHasCompatibleGPU = true;
 
-	FNVENC();
+	NVENC_API FNVENC();
 
-	virtual bool IsValid() const override;
+	NVENC_API virtual bool IsValid() const override;
 
-	FString GetErrorString(void* Encoder, NVENCSTATUS ForStatus) const;
+	NVENC_API FString GetErrorString(void* Encoder, NVENCSTATUS ForStatus) const;
 
 private:
 	void* DllHandle = nullptr;

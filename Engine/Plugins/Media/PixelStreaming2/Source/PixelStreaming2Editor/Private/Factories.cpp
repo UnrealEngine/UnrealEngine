@@ -8,6 +8,8 @@
 #include "Blueprints/PixelStreaming2VideoProducer.h"
 #include "IAssetTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Factories)
+
 #define LOCTEXT_NAMESPACE "PixelStreaming2"
 
 /**

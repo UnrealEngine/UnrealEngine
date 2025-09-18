@@ -32,7 +32,7 @@
 /**
  * Static extension system for simple composition of different resource/config types, via exported specializations
  */
-struct AVCODECSCORE_API FAVExtension
+struct FAVExtension
 {
 public:
 	/**

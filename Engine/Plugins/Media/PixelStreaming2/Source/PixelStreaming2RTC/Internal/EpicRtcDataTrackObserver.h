@@ -9,13 +9,15 @@
 
 #include "EpicRtcDataTrackObserver.generated.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 UINTERFACE(MinimalAPI)
 class UPixelStreaming2DataTrackObserver : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class PIXELSTREAMING2RTC_API IPixelStreaming2DataTrackObserver
+class IPixelStreaming2DataTrackObserver
 {
 	GENERATED_BODY()
 
@@ -27,17 +29,17 @@ public:
 
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FEpicRtcDataTrackObserver : public EpicRtcDataTrackObserverInterface
+	class FEpicRtcDataTrackObserver : public EpicRtcDataTrackObserverInterface
 	{
 	public:
-		FEpicRtcDataTrackObserver(TObserverVariant<IPixelStreaming2DataTrackObserver> UserObserver);
+		UE_API FEpicRtcDataTrackObserver(TObserverVariant<IPixelStreaming2DataTrackObserver> UserObserver);
 		virtual ~FEpicRtcDataTrackObserver() = default;
 
 	private:
 		// Begin EpicRtcDataTrackObserverInterface
-		virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
-		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
-		virtual void OnDataTrackError(EpicRtcDataTrackInterface*, const EpicRtcErrorCode) override;
+		UE_API virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
+		UE_API virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
+		UE_API virtual void OnDataTrackError(EpicRtcDataTrackInterface*, const EpicRtcErrorCode) override;
 		// End EpicRtcDataTrackObserverInterface
 
 	public:
@@ -50,3 +52,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

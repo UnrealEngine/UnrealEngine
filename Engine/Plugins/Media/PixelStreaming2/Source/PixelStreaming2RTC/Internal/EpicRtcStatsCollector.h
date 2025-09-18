@@ -9,16 +9,18 @@
 #include "epic_rtc/core/stats.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FEpicRtcStatsCollector : public EpicRtcStatsCollectorCallbackInterface
+	class FEpicRtcStatsCollector : public EpicRtcStatsCollectorCallbackInterface
 	{
 	public:
 		FEpicRtcStatsCollector() = default;
 		~FEpicRtcStatsCollector() = default;
 
 		// Begin EpicRtcStatsCollectorCallbackInterface interface
-		void			 OnStatsDelivered(const EpicRtcStatsReport& InReport) override;
+		UE_API void			 OnStatsDelivered(const EpicRtcStatsReport& InReport) override;
 		// End EpicRtcStatsCollectorCallbackInterface interface
 
 		// Begin EpicRtcRefCountInterface
@@ -30,3 +32,5 @@ namespace UE::PixelStreaming2
 		FOnStatsReady OnStatsReady;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

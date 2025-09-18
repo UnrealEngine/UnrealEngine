@@ -8,7 +8,7 @@
 #include "Video/GenericFrameInfo.h"
 #include "Video/VideoConfig.h"
 
-struct AVCODECSCORE_API FCodecSpecificInfoVP8
+struct FCodecSpecificInfoVP8
 {
 	bool  bNonReference;
 	uint8 TemporalIdx;
@@ -31,7 +31,7 @@ struct AVCODECSCORE_API FCodecSpecificInfoVP8
 	size_t					UpdatedBuffersCount;
 };
 
-struct AVCODECSCORE_API FCodecSpecificInfoVP9
+struct FCodecSpecificInfoVP9
 {
 
 	bool bFirstFrameInPicture; // First frame, increment picture_id.
@@ -60,7 +60,7 @@ struct AVCODECSCORE_API FCodecSpecificInfoVP9
 	uint8 PDiff[UE::AVCodecCore::VP9::MaxRefPics];
 };
 
-struct AVCODECSCORE_API FCodecSpecificInfoH264
+struct FCodecSpecificInfoH264
 {
 	EH264PacketizationMode PacketizationMode;
 	uint8				   TemporalIdx;
@@ -75,7 +75,7 @@ union AVCODECSCORE_API FCodecSpecificInfoUnion
 	FCodecSpecificInfoH264 H264;
 };
 
-struct AVCODECSCORE_API FCodecSpecificInfo
+struct FCodecSpecificInfo
 {
 	FCodecSpecificInfo()
 		: Codec(EVideoCodec::Undefined)

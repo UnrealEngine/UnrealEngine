@@ -2,6 +2,8 @@
 
 #include "DelegateTest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DelegateTest)
+
 #if WITH_TESTS
 
 #include "CodecUtils.h"

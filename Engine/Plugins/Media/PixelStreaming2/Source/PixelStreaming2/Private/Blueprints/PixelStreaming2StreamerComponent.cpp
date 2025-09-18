@@ -8,6 +8,8 @@
 #include "Engine/GameEngine.h"
 #include "Slate/SceneViewport.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2StreamerComponent)
+
 UPixelStreaming2StreamerComponent::UPixelStreaming2StreamerComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

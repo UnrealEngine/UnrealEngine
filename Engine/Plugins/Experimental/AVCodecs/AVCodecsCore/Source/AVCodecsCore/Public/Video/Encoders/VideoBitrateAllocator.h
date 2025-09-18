@@ -5,7 +5,9 @@
 #include "Misc/FrameRate.h"
 #include "Video/Encoders/VideoBitrateAllocation.h"
 
-class AVCODECSCORE_API FVideoBitrateAllocationParameters
+#define UE_API AVCODECSCORE_API
+
+class FVideoBitrateAllocationParameters
 {
 public:
 	FVideoBitrateAllocationParameters(uint32 TotalBitrateBps, FFrameRate Framerate)
@@ -26,13 +28,15 @@ public:
 	FFrameRate Framerate;
 };
 
-class AVCODECSCORE_API FVideoBitrateAllocator
+class FVideoBitrateAllocator
 {
 public:
 	FVideoBitrateAllocator() = default;
 	~FVideoBitrateAllocator() = default;
 
-	virtual FVideoBitrateAllocation GetAllocation(uint32 TotalBitrateBps, FFrameRate Framerate);
+	UE_API virtual FVideoBitrateAllocation GetAllocation(uint32 TotalBitrateBps, FFrameRate Framerate);
 
-	virtual FVideoBitrateAllocation Allocate(FVideoBitrateAllocationParameters Parameters);
+	UE_API virtual FVideoBitrateAllocation Allocate(FVideoBitrateAllocationParameters Parameters);
 };
+
+#undef UE_API

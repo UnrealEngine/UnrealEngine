@@ -11,25 +11,27 @@
 
 #include "epic_rtc/core/video/video_frame.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 namespace UE::PixelStreaming2
 {
 	/**
 	 * Video sink class that receives a frame from EpicRtc and passes the frame to all added consumers
 	 */
-	class PIXELSTREAMING2RTC_API FEpicRtcVideoSink : public FVideoSink, public TEpicRtcTrack<EpicRtcVideoTrackInterface>, public TSharedFromThis<FEpicRtcVideoSink>
+	class FEpicRtcVideoSink : public FVideoSink, public TEpicRtcTrack<EpicRtcVideoTrackInterface>, public TSharedFromThis<FEpicRtcVideoSink>
 	{
 	public:
-		static TSharedPtr<FEpicRtcVideoSink> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
+		static UE_API TSharedPtr<FEpicRtcVideoSink> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
 		// Note: destructor will call destroy on any attached video consumers
 		virtual ~FEpicRtcVideoSink() = default;
 
-		void OnEpicRtcFrame(const EpicRtcVideoFrame& Frame);
+		UE_API void OnEpicRtcFrame(const EpicRtcVideoFrame& Frame);
 
 		inline bool TriggerDisconnectFlag() { return bDisconnectFlag.Trigger(); };
 	private:
-		FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
+		UE_API FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
 
-		void OnFrameCaptured();
+		UE_API void OnFrameCaptured();
 
 		FCriticalSection				  RenderSyncContext;
 		FPooledRenderTargetDesc			  RenderTargetDescriptor;
@@ -41,3 +43,5 @@ namespace UE::PixelStreaming2
 		FAtomicOnceFlag			   bDisconnectFlag;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

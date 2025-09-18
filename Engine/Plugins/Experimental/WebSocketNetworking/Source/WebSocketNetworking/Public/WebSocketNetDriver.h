@@ -9,11 +9,13 @@
 #include "Engine/NetDriver.h"
 #include "WebSocketNetDriver.generated.h"
 
+#define UE_API WEBSOCKETNETWORKING_API
+
 class INetworkingWebSocket;
 class IWebSocketServer;
 
-UCLASS(transient, config = Engine)
-class WEBSOCKETNETWORKING_API UWebSocketNetDriver : public UNetDriver
+UCLASS(MinimalAPI, transient, config = Engine)
+class UWebSocketNetDriver : public UNetDriver
 {
 	GENERATED_UCLASS_BODY()
 
@@ -22,34 +24,34 @@ class WEBSOCKETNETWORKING_API UWebSocketNetDriver : public UNetDriver
 	int32 WebSocketPort;
 
 	//~ Begin UNetDriver Interface.
-	virtual bool IsAvailable() const override;
-	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error) override;
-	virtual bool InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error) override;
-	virtual bool InitListen(FNetworkNotify* InNotify, FURL& LocalURL, bool bReuseAddressAndPort, FString& Error) override;
-	virtual void TickDispatch(float DeltaTime) override;
-	virtual void LowLevelSend(TSharedPtr<const FInternetAddr> Address, void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
-	virtual FString LowLevelGetNetworkNumber() override;
-	virtual void LowLevelDestroy() override;
-	virtual bool IsNetResourceValid(void) override;
+	UE_API virtual bool IsAvailable() const override;
+	UE_API virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error) override;
+	UE_API virtual bool InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error) override;
+	UE_API virtual bool InitListen(FNetworkNotify* InNotify, FURL& LocalURL, bool bReuseAddressAndPort, FString& Error) override;
+	UE_API virtual void TickDispatch(float DeltaTime) override;
+	UE_API virtual void LowLevelSend(TSharedPtr<const FInternetAddr> Address, void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
+	UE_API virtual FString LowLevelGetNetworkNumber() override;
+	UE_API virtual void LowLevelDestroy() override;
+	UE_API virtual bool IsNetResourceValid(void) override;
 
 	// stub implementation because for websockets we don't use any underlying socket sub system.
-	virtual class ISocketSubsystem* GetSocketSubsystem() override;
+	UE_API virtual class ISocketSubsystem* GetSocketSubsystem() override;
 
 	//~ End UNetDriver Interface.
 
 	//~ Begin FExec Interface
 #if UE_ALLOW_EXEC_COMMANDS
-	virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar = *GLog) override;
+	UE_API virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar = *GLog) override;
 #endif
 	//~ End FExec Interface
 
 	/**
 	* Exec command handlers
 	*/
-	bool HandleSocketsCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
+	UE_API bool HandleSocketsCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
 
 	/** @return connection to server */
-	class UWebSocketConnection* GetServerConnection();
+	UE_API class UWebSocketConnection* GetServerConnection();
 
 	/************************************************************************/
 	/* IWebSocketServer														*/
@@ -61,14 +63,16 @@ class WEBSOCKETNETWORKING_API UWebSocketNetDriver : public UNetDriver
 	/* Callback Function for New Connection from a client is accepted by this server   */
 	/******************************************************************************/
 
-	void OnWebSocketClientConnected(INetworkingWebSocket*); // to the server.
+	UE_API void OnWebSocketClientConnected(INetworkingWebSocket*); // to the server.
 
 
 	/************************************************************************/
 	/* Callback Function for when this client Connects to the server				*/
 	/************************************************************************/
 
-	void OnWebSocketServerConnected(); // to the client.
+	UE_API void OnWebSocketServerConnected(); // to the client.
 
 
 };
+
+#undef UE_API

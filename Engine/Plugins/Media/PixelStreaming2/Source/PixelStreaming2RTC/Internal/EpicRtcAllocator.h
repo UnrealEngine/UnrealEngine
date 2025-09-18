@@ -8,7 +8,7 @@
 
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FEpicRtcAllocator : public EpicRtcMemoryInterface
+	class FEpicRtcAllocator : public EpicRtcMemoryInterface
 	{
 	public:
 		FEpicRtcAllocator() = default;

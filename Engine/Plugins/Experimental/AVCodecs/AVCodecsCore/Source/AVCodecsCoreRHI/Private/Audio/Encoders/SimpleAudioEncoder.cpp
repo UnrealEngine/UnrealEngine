@@ -7,6 +7,8 @@
 
 #include "HAL/RunnableThread.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleAudioEncoder)
+
 uint32 USimpleAudioEncoder::Run()
 {
 	while (IsOpen() && IsAsync())

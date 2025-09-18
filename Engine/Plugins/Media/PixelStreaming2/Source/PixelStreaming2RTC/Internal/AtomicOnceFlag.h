@@ -8,7 +8,7 @@
 
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FAtomicOnceFlag
+	class FAtomicOnceFlag
 	{
 	public:
 		// Sets flag to true and returns if the flag had fired before

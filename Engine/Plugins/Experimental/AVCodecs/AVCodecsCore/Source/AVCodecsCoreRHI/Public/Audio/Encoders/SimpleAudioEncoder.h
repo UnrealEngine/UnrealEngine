@@ -13,6 +13,8 @@
 
 #include "SimpleAudioEncoder.generated.h"
 
+#define UE_API AVCODECSCORERHI_API
+
 USTRUCT(BlueprintType)
 struct FSimpleAudioEncoderConfig
 {
@@ -51,8 +53,8 @@ public:
     }
 };
 
-UCLASS(Blueprintable)
-class AVCODECSCORERHI_API USimpleAudioEncoder : public UObject, public FRunnable
+UCLASS(MinimalAPI, Blueprintable)
+class USimpleAudioEncoder : public UObject, public FRunnable
 {
 	GENERATED_BODY()
 
@@ -76,42 +78,44 @@ private:
 	TQueue<FAsyncFrame> AsyncQueue;
 	TQueue<TSharedPtr<FAudioResourceCPU>> AsyncPool;
 
-	virtual uint32 Run() override;
-	virtual void Exit() override;
+	UE_API virtual uint32 Run() override;
+	UE_API virtual void Exit() override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	bool IsAsync() const;
+	UE_API bool IsAsync() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	bool IsOpen() const;
+	UE_API bool IsOpen() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	UPARAM(DisplayName = "Was Success") bool Open(ESimpleAudioCodec Codec, FSimpleAudioEncoderConfig Config, bool bAsynchronous);
+	UE_API UPARAM(DisplayName = "Was Success") bool Open(ESimpleAudioCodec Codec, FSimpleAudioEncoderConfig Config, bool bAsynchronous);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	void Close();
+	UE_API void Close();
 	
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (DisplayName = "Send Frame (PCM16)"))
-	UPARAM(DisplayName = "Was Success") bool SendFrameFloat(TArray<float> const& Resource, double Timestamp, int32 NumSamples, float SampleDuration);
+	UE_API UPARAM(DisplayName = "Was Success") bool SendFrameFloat(TArray<float> const& Resource, double Timestamp, int32 NumSamples, float SampleDuration);
 
-	bool SendFrame(Audio::TSampleBuffer<float> const& Resource, double Timestamp);
-	bool SendFrame(float const* ResourceData, double Timestamp, int32 NumSamples, float SampleDuration);
-
-	UFUNCTION(BlueprintCallable, Category = "Audio")
-	UPARAM(DisplayName = "Was Success") bool ReceivePacket(FSimpleAudioPacket& OutPacket);
+	UE_API bool SendFrame(Audio::TSampleBuffer<float> const& Resource, double Timestamp);
+	UE_API bool SendFrame(float const* ResourceData, double Timestamp, int32 NumSamples, float SampleDuration);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	void ReceivePackets(TArray<FSimpleAudioPacket>& OutPackets);
+	UE_API UPARAM(DisplayName = "Was Success") bool ReceivePacket(FSimpleAudioPacket& OutPacket);
+
+	UFUNCTION(BlueprintCallable, Category = "Audio")
+	UE_API void ReceivePackets(TArray<FSimpleAudioPacket>& OutPackets);
 
 	// Configuration
 public:
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	ESimpleAudioCodec GetCodec() const;
+	UE_API ESimpleAudioCodec GetCodec() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	FSimpleAudioEncoderConfig GetConfig() const;
+	UE_API FSimpleAudioEncoderConfig GetConfig() const;
 	
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	void SetConfig(FSimpleAudioEncoderConfig NewConfig);
+	UE_API void SetConfig(FSimpleAudioEncoderConfig NewConfig);
 };
+
+#undef UE_API

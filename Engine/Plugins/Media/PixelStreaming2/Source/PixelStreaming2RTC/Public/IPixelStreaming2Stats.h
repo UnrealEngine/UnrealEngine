@@ -4,18 +4,20 @@
 
 #include "UObject/NameTypes.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 /**
  * Add stats that Pixel Streaming can display on screen or be used internally.
  */
 
-class PIXELSTREAMING2RTC_API IPixelStreaming2Stats
+class IPixelStreaming2Stats
 {
 public:
 	/**
 	 * Singleton-like access to the Pixel Streaming stats public API.
 	 * @return Returns singleton instance of Pixel Streaming stats.
 	 */
-	static IPixelStreaming2Stats& Get();
+	static UE_API IPixelStreaming2Stats& Get();
 
 	/**
 	 * Graphs a value in a real-time plot that is visible when `stat PixelStreaming2Graphs` is used.
@@ -28,3 +30,5 @@ public:
 	 */
 	virtual void GraphValue(FName InName, float Value, int InSamples, float InMinRange, float InMaxRange, float InRefValue = 0.0f) = 0;
 };
+
+#undef UE_API

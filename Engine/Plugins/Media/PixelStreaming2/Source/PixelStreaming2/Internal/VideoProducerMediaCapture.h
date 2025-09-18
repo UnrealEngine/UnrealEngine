@@ -8,6 +8,8 @@
 
 #include "VideoProducerMediaCapture.generated.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 UCLASS(BlueprintType)
 class UPixelStreaming2MediaIOOutput : public UMediaOutput
 {
@@ -29,14 +31,14 @@ namespace UE::PixelStreaming2
 	/**
 	 * Use this if you want to send media capture frames as video input.
 	 */
-	class PIXELSTREAMING2_API FVideoProducerMediaCapture : public FVideoProducer, public TSharedFromThis<FVideoProducerMediaCapture>
+	class FVideoProducerMediaCapture : public FVideoProducer, public TSharedFromThis<FVideoProducerMediaCapture>
 	{
 	public:
 		/**
 		 * @brief Creates a MediaIO capture of the active viewport and starts capturing as soon as possible.
 		 * @return A video input backed by the created MediaIO capture that sends frames from the active viewport.
 		 */
-		static TSharedPtr<FVideoProducerMediaCapture> CreateActiveViewportCapture();
+		static UE_API TSharedPtr<FVideoProducerMediaCapture> CreateActiveViewportCapture();
 
 		/**
 		 * @brief Creates a video input where the user can specify their own MediaIO output and capture.
@@ -45,23 +47,23 @@ namespace UE::PixelStreaming2
 		 * @param MediaCapture The custom MediaIOCapture that will pass its captured frames as video input.
 		 * @return A video input backed by the passed in MediaIO capture.
 		 */
-		static TSharedPtr<FVideoProducerMediaCapture> Create(TObjectPtr<UPixelStreaming2MediaIOCapture> MediaCapture);
+		static UE_API TSharedPtr<FVideoProducerMediaCapture> Create(TObjectPtr<UPixelStreaming2MediaIOCapture> MediaCapture);
 
-		virtual ~FVideoProducerMediaCapture();
+		UE_API virtual ~FVideoProducerMediaCapture();
 
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 
 		virtual bool IsFrameAlreadyCopied() override { return true; }
 
 	protected:
-		void StartActiveViewportCapture();
-		void LateStartActiveViewportCapture();
+		UE_API void StartActiveViewportCapture();
+		UE_API void LateStartActiveViewportCapture();
 
 	private:
 		FVideoProducerMediaCapture() = default;
-		FVideoProducerMediaCapture(TObjectPtr<UPixelStreaming2MediaIOCapture> MediaCapture);
+		UE_API FVideoProducerMediaCapture(TObjectPtr<UPixelStreaming2MediaIOCapture> MediaCapture);
 
-		void OnCaptureActiveViewportStateChanged();
+		UE_API void OnCaptureActiveViewportStateChanged();
 
 	private:
 		TObjectPtr<UPixelStreaming2MediaIOCapture> MediaCapture = nullptr;
@@ -70,3 +72,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

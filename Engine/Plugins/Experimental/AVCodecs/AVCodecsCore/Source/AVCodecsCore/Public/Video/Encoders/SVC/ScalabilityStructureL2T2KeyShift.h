@@ -5,6 +5,8 @@
 #include "Video/GenericFrameInfo.h"
 #include "Video/Encoders/SVC/ScalableVideoController.h"
 
+#define UE_API AVCODECSCORE_API
+
 // S1T1     0   0
 //         /   /   /
 // S1T0   0---0---0
@@ -13,18 +15,18 @@
 //        |  /   /
 // S0T0   0-0---0--
 // Time-> 0 1 2 3 4
-class AVCODECSCORE_API FScalabilityStructureL2T2KeyShift : public FScalableVideoController
+class FScalabilityStructureL2T2KeyShift : public FScalableVideoController
 {
 public:
-	FScalabilityStructureL2T2KeyShift();
+	UE_API FScalabilityStructureL2T2KeyShift();
 	~FScalabilityStructureL2T2KeyShift() override = default;
 
-	virtual FStreamLayersConfig		  StreamConfig() const override;
-	virtual FFrameDependencyStructure DependencyStructure() const override;
+	UE_API virtual FStreamLayersConfig		  StreamConfig() const override;
+	UE_API virtual FFrameDependencyStructure DependencyStructure() const override;
 
-	virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
-	virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
-	virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
+	UE_API virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
+	UE_API virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
+	UE_API virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
 
 private:
 	// NOTE: This enum name is duplicated throughout the ScalabilityStructure variants
@@ -47,8 +49,10 @@ private:
 	{
 		ActiveDecodeTargets[Sid * NumTemporalLayers + Tid] = value;
 	}
-	static EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& Config);
+	static UE_API EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& Config);
 
 	EFramePattern NextPattern = EFramePattern::Key;
 	TArray<bool>  ActiveDecodeTargets;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "PixelStreaming2AudioComponent.h"
 #include "PixelStreaming2Utils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2Blueprints)
+
 TSharedPtr<IPixelStreaming2Streamer> GetStreamer(FString StreamerId)
 {
 	TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer(StreamerId);

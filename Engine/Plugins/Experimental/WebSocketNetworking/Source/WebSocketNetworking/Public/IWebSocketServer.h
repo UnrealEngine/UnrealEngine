@@ -11,7 +11,7 @@
  *
  * For example we may wish to map `C:/www/Public` to `/` of our webserver.
  **/
-class WEBSOCKETNETWORKING_API FWebSocketHttpMount
+class FWebSocketHttpMount
 {
 public:
 	/**
@@ -50,7 +50,7 @@ private:
 	std::string DefaultFile = "index.html";
 };
 
-class WEBSOCKETNETWORKING_API FWebSocketServerCertificates
+class FWebSocketServerCertificates
 {
 public:
 	/**
@@ -78,7 +78,7 @@ private:
 	std::string PrivateKeyFilePath;
 };
 
-class WEBSOCKETNETWORKING_API IWebSocketServer
+class IWebSocketServer
 {
 public:
 	virtual ~IWebSocketServer() {}

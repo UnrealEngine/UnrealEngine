@@ -30,14 +30,14 @@ THIRD_PARTY_INCLUDES_START
 
 THIRD_PARTY_INCLUDES_END
 
-class AMFCODECS_API FAMF : public FAPI
+class FAMF : public FAPI
 {
 public:
 	bool bHasCompatibleGPU = true;
 
-	FAMF();
+	AMFCODECS_API FAMF();
 
-	virtual bool IsValid() const override;
+	AMFCODECS_API virtual bool IsValid() const override;
 
 	amf::AMFFactory* GetFactory() const { return Factory; }
 

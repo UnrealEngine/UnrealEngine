@@ -5,10 +5,12 @@
 #include "Video/GenericFrameInfo.h"
 #include "Video/Encoders/VideoBitrateAllocator.h"
 
+#define UE_API AVCODECSCORE_API
+
 // Controls how video should be encoded to be scalable. Outputs results as
 // buffer usage configuration for encoder and enough details to communicate the
 // scalability structure via dependency descriptor rtp header extension.
-class AVCODECSCORE_API FScalableVideoController
+class FScalableVideoController
 {
 public:
 	struct FIntFraction
@@ -28,24 +30,24 @@ public:
 		FIntFraction ScalingFactors[4] = { { 1, 1 }, { 1, 1 }, { 1, 1 }, { 1, 1 } };
 	};
 
-	class AVCODECSCORE_API FLayerFrameConfig
+	class FLayerFrameConfig
 	{
 	public:
 		// Builders/setters.
-		FLayerFrameConfig& Id(int Value);
-		FLayerFrameConfig& Keyframe();
-		FLayerFrameConfig& SpatialLayerId(int Value);
-		FLayerFrameConfig& TemporalLayerId(int Value);
-		FLayerFrameConfig& Reference(int BufferId);
-		FLayerFrameConfig& Update(int BufferId);
-		FLayerFrameConfig& ReferenceAndUpdate(int BufferId);
+		UE_API FLayerFrameConfig& Id(int Value);
+		UE_API FLayerFrameConfig& Keyframe();
+		UE_API FLayerFrameConfig& SpatialLayerId(int Value);
+		UE_API FLayerFrameConfig& TemporalLayerId(int Value);
+		UE_API FLayerFrameConfig& Reference(int BufferId);
+		UE_API FLayerFrameConfig& Update(int BufferId);
+		UE_API FLayerFrameConfig& ReferenceAndUpdate(int BufferId);
 
 		// Getters.
-		int								 GetId() const;
-		bool							 GetIsKeyframe() const;
-		int								 GetSpatialId() const;
-		int								 GetTemporalId() const;
-		const TArray<FCodecBufferUsage>& GetBuffers() const;
+		UE_API int								 GetId() const;
+		UE_API bool							 GetIsKeyframe() const;
+		UE_API int								 GetSpatialId() const;
+		UE_API int								 GetTemporalId() const;
+		UE_API const TArray<FCodecBufferUsage>& GetBuffers() const;
 
 	private:
 		// Id to match configuration returned by NextFrameConfig with
@@ -88,3 +90,5 @@ public:
 	// Returns configuration to pass to EncoderCallback.
 	virtual FGenericFrameInfo OnEncodeDone(const FLayerFrameConfig& Config) = 0;
 };
+
+#undef UE_API

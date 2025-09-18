@@ -21,7 +21,7 @@ THIRD_PARTY_INCLUDES_END
  * Vulkan platform video context and resource.
  */
 
-class AVCODECSCORE_API FVideoContextVulkan : public FAVContext
+class FVideoContextVulkan : public FAVContext
 {
 public:
 	VkInstance Instance;
@@ -29,7 +29,7 @@ public:
 	VkPhysicalDevice PhysicalDevice;
 	TFunction<PFN_vkVoidFunction(const char*)> vkGetDeviceProcAddr;
 
-	FVideoContextVulkan(VkInstance const& Instance, VkDevice const& Device, VkPhysicalDevice const& PhysicalDevice, TFunction<PFN_vkVoidFunction(const char*)> const& GetDeviceProcAddrFunc);
+	AVCODECSCORE_API FVideoContextVulkan(VkInstance const& Instance, VkDevice const& Device, VkPhysicalDevice const& PhysicalDevice, TFunction<PFN_vkVoidFunction(const char*)> const& GetDeviceProcAddrFunc);
 };
 
 #if PLATFORM_WINDOWS
@@ -38,7 +38,7 @@ typedef HANDLE FVulkanSharedHandle;
 typedef int FVulkanSharedHandle;
 #endif
 
-class AVCODECSCORE_API FVideoResourceVulkan : public TVideoResource<FVideoContextVulkan>
+class FVideoResourceVulkan : public TVideoResource<FVideoContextVulkan>
 {
 private:
 	VkDeviceMemory DeviceMemory;
@@ -51,10 +51,10 @@ public:
 	inline FVulkanSharedHandle const& GetSharedHandle() const { return DeviceMemorySharedHandle; }
 	inline FVulkanSharedHandle const& GetFenceSharedHandle() const { return FenceSharedHandle; }
 
-	FVideoResourceVulkan(TSharedRef<FAVDevice> const& Device, VkDeviceMemory Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
+	AVCODECSCORE_API FVideoResourceVulkan(TSharedRef<FAVDevice> const& Device, VkDeviceMemory Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
 	virtual ~FVideoResourceVulkan() override = default;
 
-	virtual FAVResult Validate() const override;
+	AVCODECSCORE_API virtual FAVResult Validate() const override;
 };
 
 DECLARE_TYPEID(FVideoContextVulkan, AVCODECSCORE_API);

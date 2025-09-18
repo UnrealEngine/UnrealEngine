@@ -7,6 +7,8 @@
 #include "RHICommandList.h"
 #include "RHIStaticStates.h"
 
+#define UE_API PIXELCAPTURESHADERS_API
+
 struct FRGBToYUVShaderParameters
 {
 	FTextureRHIRef SourceTexture;
@@ -19,8 +21,10 @@ struct FRGBToYUVShaderParameters
 	FUnorderedAccessViewRHIRef DestPlaneV;
 };
 
-class PIXELCAPTURESHADERS_API FRGBToYUVShader
+class FRGBToYUVShader
 {
 public:
-	static void Dispatch(FRHICommandListImmediate& RHICmdList, const FRGBToYUVShaderParameters& InParameters);
+	static UE_API void Dispatch(FRHICommandListImmediate& RHICmdList, const FRGBToYUVShaderParameters& InParameters);
 };
+
+#undef UE_API

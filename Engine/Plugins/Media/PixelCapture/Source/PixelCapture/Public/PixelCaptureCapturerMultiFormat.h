@@ -5,13 +5,15 @@
 #include "IPixelCaptureCapturerSource.h"
 #include "PixelCaptureCapturerLayered.h"
 
+#define UE_API PIXELCAPTURE_API
+
 /**
  * A capturer that contains multiple formats of multi layer capture processes.
  * Feed it a IPixelCaptureCapturerSource that will create the appropriate base capturers.
  * Input: User defined
  * Output: Capturer defined
  */
-class PIXELCAPTURE_API FPixelCaptureCapturerMultiFormat : public TSharedFromThis<FPixelCaptureCapturerMultiFormat>
+class FPixelCaptureCapturerMultiFormat : public TSharedFromThis<FPixelCaptureCapturerMultiFormat>
 {
 public:
 	/**
@@ -19,7 +21,7 @@ public:
 	 * @param InCapturerSource A source for capturers for each layer.
 	 * @param InOutputResolutions An optional parameter containing the output resolutions if known.
 	 */
-	static TSharedPtr<FPixelCaptureCapturerMultiFormat> Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions = {});
+	static UE_API TSharedPtr<FPixelCaptureCapturerMultiFormat> Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions = {});
 
 	/**
 	 * Create a new multi-format multi-Layered Capturer.
@@ -27,9 +29,9 @@ public:
 	 * @param LayerScales A list of scales for each layer.
 	 */
 	UE_DEPRECATED(5.7, "Create taking in an array of layer scales has been deprecated. You no longer need to pass in the scales during construction!")
-	static TSharedPtr<FPixelCaptureCapturerMultiFormat> Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<float> LayerScales);
+	static UE_API TSharedPtr<FPixelCaptureCapturerMultiFormat> Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<float> LayerScales);
 
-	virtual ~FPixelCaptureCapturerMultiFormat();
+	UE_API virtual ~FPixelCaptureCapturerMultiFormat();
 
 	/**
 	 * Gets the number of layers in the multi-layered capturers.
@@ -60,14 +62,14 @@ public:
 	/**
 	 * Begins the capture process of a given frame.
 	 */
-	void Capture(const IPixelCaptureInputFrame& SourceFrame);
+	UE_API void Capture(const IPixelCaptureInputFrame& SourceFrame);
 
 	/**
 	 * Sets up a capture pipeline for the given destination format. No effect if the
 	 * pipeline already exists.
 	 * @param Format The destination format for the requested pipeline.
 	 */
-	void AddOutputFormat(int32 Format);
+	UE_API void AddOutputFormat(int32 Format);
 
 	/**
 	 * Requests the output in a specific format. If this is the first request for
@@ -78,7 +80,7 @@ public:
 	 * @param LayerSize The resolution of the layer we want to get the output of.
 	 * @return The final buffer of a given format if it exists or null.
 	 */
-	TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, FIntPoint LayerSize);
+	UE_API TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, FIntPoint LayerSize);
 
 	/**
 	 * Requests the output in a specific format. If this is the first request for
@@ -102,7 +104,7 @@ public:
 	 * @param MaxWaitTime The max number of milliseconds to wait for a frame. Default is 5 seconds.
 	 * @return The final buffer of a given format or null in case of timeout or the capturer has been disconnected.
 	 */
-	TSharedPtr<IPixelCaptureOutputFrame> WaitForFormat(int32 Format, FIntPoint LayerSize, uint32 MaxWaitTime = 5000);
+	UE_API TSharedPtr<IPixelCaptureOutputFrame> WaitForFormat(int32 Format, FIntPoint LayerSize, uint32 MaxWaitTime = 5000);
 
 	/**
 	 * Like RequestFormat except if the format does not exist it will add it and then
@@ -121,7 +123,7 @@ public:
 	 * Call to notify this capturer that it has been disconnected and no more frames
 	 * will be captured and any waiting for format calls should stop waiting.
 	 */
-	void OnDisconnected();
+	UE_API void OnDisconnected();
 
 	/**
 	 * Listen on this to be notified when a frame completes all capture formats/layers.
@@ -130,13 +132,13 @@ public:
 	FOnComplete OnComplete;
 
 protected:
-	FPixelCaptureCapturerMultiFormat(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions);
-	void OnCaptureFormatComplete(int32 Format);
+	UE_API FPixelCaptureCapturerMultiFormat(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions);
+	UE_API void OnCaptureFormatComplete(int32 Format);
 
-	FEvent* GetEventForFormat(int32 Format);
-	void	CheckFormatEvent(int32 Format);
-	void	FreeEvent(int32 Format, FEvent* Event);
-	void	FlushWaitingEvents();
+	UE_API FEvent* GetEventForFormat(int32 Format);
+	UE_API void	CheckFormatEvent(int32 Format);
+	UE_API void	FreeEvent(int32 Format, FEvent* Event);
+	UE_API void	FlushWaitingEvents();
 
 	IPixelCaptureCapturerSource* CapturerSource;
 
@@ -152,3 +154,5 @@ protected:
 
 	bool bDisconnected = false;
 };
+
+#undef UE_API

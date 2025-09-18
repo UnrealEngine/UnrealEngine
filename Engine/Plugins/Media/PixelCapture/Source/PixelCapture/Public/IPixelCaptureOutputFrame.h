@@ -9,7 +9,7 @@
  * own result types. You must implement GetWidth and GetHeight to return the width
  * and height of the frame. Add your own method to extract the captured data.
  */
-class PIXELCAPTURE_API IPixelCaptureOutputFrame
+class IPixelCaptureOutputFrame
 {
 public:
 	virtual ~IPixelCaptureOutputFrame() = default;

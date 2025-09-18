@@ -10,7 +10,7 @@
 
 #include "NVDEC.h"
 
-struct NVDEC_API FVideoDecoderConfigNVDEC : public CUVIDDECODECREATEINFO, public FAVConfig
+struct FVideoDecoderConfigNVDEC : public CUVIDDECODECREATEINFO, public FAVConfig
 {
 public:
 	struct FParsedPicture : public CUVIDPICPARAMS

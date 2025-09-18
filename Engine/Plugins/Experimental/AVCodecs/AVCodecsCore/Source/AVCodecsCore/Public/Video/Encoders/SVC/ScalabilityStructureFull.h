@@ -5,17 +5,19 @@
 #include "Video/GenericFrameInfo.h"
 #include "Video/Encoders/SVC/ScalableVideoController.h"
 
-class AVCODECSCORE_API FScalabilityStructureFullSvc : public FScalableVideoController
+#define UE_API AVCODECSCORE_API
+
+class FScalabilityStructureFullSvc : public FScalableVideoController
 {
 public:
-	FScalabilityStructureFullSvc(int NumSpatialLayers, int NumTemporalLayers, FIntFraction ResolutionFactor);
+	UE_API FScalabilityStructureFullSvc(int NumSpatialLayers, int NumTemporalLayers, FIntFraction ResolutionFactor);
 	~FScalabilityStructureFullSvc() override = default;
 
-	virtual FStreamLayersConfig StreamConfig() const override;
+	UE_API virtual FStreamLayersConfig StreamConfig() const override;
 
-	virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
-	virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
-	virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
+	UE_API virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
+	UE_API virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
+	UE_API virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
 
 private:
 	// NOTE: This enum name is duplicated throughout the ScalabilityStructure variants
@@ -30,7 +32,7 @@ private:
 		DeltaT0,
 	};
 
-	static FString		 FramePatternNames[6];
+	static UE_API FString		 FramePatternNames[6];
 	static constexpr int MaxNumSpatialLayers = 3;
 	static constexpr int MaxNumTemporalLayers = 3;
 
@@ -50,9 +52,9 @@ private:
 		ActiveDecodeTargets[Sid * NumTemporalLayers + Tid] = Value;
 	}
 
-	EFramePattern				   NextPattern() const;
-	bool						   TemporalLayerIsActive(int Tid) const;
-	static EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& Frame);
+	UE_API EFramePattern				   NextPattern() const;
+	UE_API bool						   TemporalLayerIsActive(int Tid) const;
+	static UE_API EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& Frame);
 
 	const int			 NumSpatialLayers;
 	const int			 NumTemporalLayers;
@@ -68,7 +70,7 @@ private:
 //         /   /   / ...
 // T0     0---0---0--
 // Time-> 0 1 2 3 4
-class AVCODECSCORE_API FScalabilityStructureL1T2 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL1T2 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL1T2(FIntFraction ResolutionFactor = { 1, 2 })
@@ -77,7 +79,7 @@ public:
 	}
 	~FScalabilityStructureL1T2() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // T2       0   0   0   0
@@ -86,7 +88,7 @@ public:
 //         |_/     |_/
 // T0     0-------0------
 // Time-> 0 1 2 3 4 5 6 7
-class AVCODECSCORE_API FScalabilityStructureL1T3 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL1T3 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL1T3(FIntFraction ResolutionFactor = { 1, 2 })
@@ -95,13 +97,13 @@ public:
 	}
 	~FScalabilityStructureL1T3() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // S1  0--0--0-
 //     |  |  | ...
 // S0  0--0--0-
-class AVCODECSCORE_API FScalabilityStructureL2T1 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL2T1 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL2T1(FIntFraction ResolutionFactor = { 1, 2 })
@@ -110,7 +112,7 @@ public:
 	}
 	~FScalabilityStructureL2T1() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // S1T1     0   0
@@ -121,7 +123,7 @@ public:
 //        |/  |/  |/
 // S0T0   0---0---0--
 // Time-> 0 1 2 3 4
-class AVCODECSCORE_API FScalabilityStructureL2T2 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL2T2 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL2T2(FIntFraction ResolutionFactor = { 1, 2 })
@@ -130,7 +132,7 @@ public:
 	}
 	~FScalabilityStructureL2T2() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // S1T2      4    ,8
@@ -141,7 +143,7 @@ public:
 // S0T1   | /   5'
 // S0T0   1----'-----...
 // Time-> 0  1  2  3
-class AVCODECSCORE_API FScalabilityStructureL2T3 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL2T3 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL2T3(FIntFraction ResolutionFactor = { 1, 2 })
@@ -150,7 +152,7 @@ public:
 	}
 	~FScalabilityStructureL2T3() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // S2     0-0-0-
@@ -159,7 +161,7 @@ public:
 //        | | |
 // S0     0-0-0-
 // Time-> 0 1 2
-class AVCODECSCORE_API FScalabilityStructureL3T1 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL3T1 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL3T1(FIntFraction ResolutionFactor = { 1, 2 })
@@ -168,11 +170,11 @@ public:
 	}
 	~FScalabilityStructureL3T1() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // https://www.w3.org/TR/webrtc-svc/#L3T2*
-class AVCODECSCORE_API FScalabilityStructureL3T2 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL3T2 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL3T2(FIntFraction ResolutionFactor = { 1, 2 })
@@ -181,11 +183,11 @@ public:
 	}
 	~FScalabilityStructureL3T2() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // https://www.w3.org/TR/webrtc-svc/#L3T3*
-class AVCODECSCORE_API FScalabilityStructureL3T3 : public FScalabilityStructureFullSvc
+class FScalabilityStructureL3T3 : public FScalabilityStructureFullSvc
 {
 public:
 	explicit FScalabilityStructureL3T3(FIntFraction ResolutionFactor = { 1, 2 })
@@ -194,5 +196,7 @@ public:
 	}
 	~FScalabilityStructureL3T3() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
+
+#undef UE_API

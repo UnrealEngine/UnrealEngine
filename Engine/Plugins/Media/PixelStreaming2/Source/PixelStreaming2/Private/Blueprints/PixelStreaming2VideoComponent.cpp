@@ -7,6 +7,8 @@
 #include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2VideoComponent)
+
 /**
  * Component that recieves video from a remote webrtc connection and outputs it into UE using a "synth component".
  */

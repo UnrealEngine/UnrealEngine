@@ -13,7 +13,7 @@ class INetworkingWebSocket;
 /* 
  * Interface for the WebSocketNetworking module. 
  */
-class WEBSOCKETNETWORKING_API IWebSocketNetworkingModule
+class IWebSocketNetworkingModule
 	: public IModuleInterface
 {
 public:

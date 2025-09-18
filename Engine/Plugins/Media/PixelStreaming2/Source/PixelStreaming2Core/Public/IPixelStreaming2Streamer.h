@@ -8,6 +8,8 @@
 #include "IPixelStreaming2VideoSink.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API PIXELSTREAMING2CORE_API
+
 class UTexture2D;
 namespace UE::PixelStreaming2
 {
@@ -19,7 +21,7 @@ namespace UE::PixelStreaming2
  * This class manages the core operations of streaming, such as setting the framerate, handling video input,
  * and interacting with the signalling server. It also allows for control over connected players and sending data to them.
  */
-class PIXELSTREAMING2CORE_API IPixelStreaming2Streamer
+class IPixelStreaming2Streamer
 {
 public:
 	virtual ~IPixelStreaming2Streamer() = default;
@@ -269,24 +271,26 @@ public:
  * The IPixelStreaming2StreamerFactory interface provides functionality for creating custom streamers based on an identifier.
  *
  */
-class PIXELSTREAMING2CORE_API IPixelStreaming2StreamerFactory : public IModularFeature
+class IPixelStreaming2StreamerFactory : public IModularFeature
 {
 public:
-	IPixelStreaming2StreamerFactory();
-	virtual ~IPixelStreaming2StreamerFactory();
+	UE_API IPixelStreaming2StreamerFactory();
+	UE_API virtual ~IPixelStreaming2StreamerFactory();
 
 	virtual FString GetStreamType() = 0;
 
-	static void RegisterStreamerFactory(IPixelStreaming2StreamerFactory* InFactory);
+	static UE_API void RegisterStreamerFactory(IPixelStreaming2StreamerFactory* InFactory);
 
-	static void UnregisterStreamerFactory(IPixelStreaming2StreamerFactory* InFactory);
+	static UE_API void UnregisterStreamerFactory(IPixelStreaming2StreamerFactory* InFactory);
 
-	static IPixelStreaming2StreamerFactory* Get(const FString& InType);
+	static UE_API IPixelStreaming2StreamerFactory* Get(const FString& InType);
 
-	static TArray<FString> GetAvailableFactoryTypes();
+	static UE_API TArray<FString> GetAvailableFactoryTypes();
 
 private:
 	// Only the module should call CreateNewStreamer on the factories.
 	friend UE::PixelStreaming2::FPixelStreaming2Module;
 	virtual TSharedPtr<IPixelStreaming2Streamer> CreateNewStreamer(const FString& StreamerId) = 0;
 };
+
+#undef UE_API

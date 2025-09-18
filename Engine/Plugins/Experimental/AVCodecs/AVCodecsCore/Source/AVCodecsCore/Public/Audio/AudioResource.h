@@ -6,6 +6,8 @@
 #include "AVResource.h"
 #include "AVUtility.h"
 
+#define UE_API AVCODECSCORE_API
+
 // enum class EAudioFormat : uint8
 // {
 // 	// TODO (Andrew)
@@ -69,7 +71,7 @@ public:
 /**
  * Base wrapper for a audio device resource.
  */
-class AVCODECSCORE_API FAudioResource : public FAVResource
+class FAudioResource : public FAVResource
 {
 private:
 	/**
@@ -93,7 +95,7 @@ public:
 	 */
 	inline float GetSampleDuration() const { return Descriptor.SampleDuration; }
 
-	FAudioResource(TSharedRef<FAVDevice> const& Device, FAVLayout const& Layout, FAudioDescriptor const& Descriptor);
+	UE_API FAudioResource(TSharedRef<FAVDevice> const& Device, FAVLayout const& Layout, FAudioDescriptor const& Descriptor);
 	virtual ~FAudioResource() override = default;
 };
 
@@ -152,3 +154,5 @@ protected:
 		return nullptr;
 	}
 };
+
+#undef UE_API

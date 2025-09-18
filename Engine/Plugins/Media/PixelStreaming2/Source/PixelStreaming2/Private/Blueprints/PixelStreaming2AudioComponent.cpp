@@ -9,6 +9,8 @@
 #include "SampleBuffer.h"
 #include "SoundGenerator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2AudioComponent)
+
 /**
  * Component that recieves audio from a remote webrtc connection and outputs it into UE using a "synth component".
  */

@@ -5,21 +5,25 @@
 #include "IPixelCaptureInputFrame.h"
 #include "PixelCaptureBufferI420.h"
 
+#define UE_API PIXELCAPTURE_API
+
 /**
  * A basic input frame for the Capture system that wraps a I420 buffer.
  */
-class PIXELCAPTURE_API FPixelCaptureInputFrameI420 : public IPixelCaptureInputFrame
+class FPixelCaptureInputFrameI420 : public IPixelCaptureInputFrame
 {
 public:
-	FPixelCaptureInputFrameI420(TSharedPtr<FPixelCaptureBufferI420> Buffer, TSharedPtr<FPixelCaptureUserData> UserData = nullptr);
+	UE_API FPixelCaptureInputFrameI420(TSharedPtr<FPixelCaptureBufferI420> Buffer, TSharedPtr<FPixelCaptureUserData> UserData = nullptr);
 	virtual ~FPixelCaptureInputFrameI420() = default;
 
-	virtual int32 GetType() const override;
-	virtual int32 GetWidth() const override;
-	virtual int32 GetHeight() const override;
+	UE_API virtual int32 GetType() const override;
+	UE_API virtual int32 GetWidth() const override;
+	UE_API virtual int32 GetHeight() const override;
 
-	TSharedPtr<FPixelCaptureBufferI420> GetBuffer() const;
+	UE_API TSharedPtr<FPixelCaptureBufferI420> GetBuffer() const;
 
 private:
 	TSharedPtr<FPixelCaptureBufferI420> I420Buffer;
 };
+
+#undef UE_API

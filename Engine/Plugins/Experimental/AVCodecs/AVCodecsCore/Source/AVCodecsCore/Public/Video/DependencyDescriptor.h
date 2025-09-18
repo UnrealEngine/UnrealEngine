@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "Math/IntPoint.h"
 
+#define UE_API AVCODECSCORE_API
+
 // Relationship of a frame to a Decode target.
 enum class AVCODECSCORE_API EDecodeTargetIndication : uint8
 {
@@ -15,15 +17,15 @@ enum class AVCODECSCORE_API EDecodeTargetIndication : uint8
 	Required = 3	 // DecodeTargetInfo symbol 'R'
 };
 
-class AVCODECSCORE_API FFrameDependencyTemplate
+class FFrameDependencyTemplate
 {
 public:
 	// Setters are named briefly to chain them when building the template.
-	FFrameDependencyTemplate& SpatialLayerId(int SpatialLayer);
-	FFrameDependencyTemplate& TemporalLayerId(int TemporalLayer);
-	FFrameDependencyTemplate& Dtis(const FString& DTIS);
-	FFrameDependencyTemplate& FrameDiff(std::initializer_list<int32> Diffs);
-	FFrameDependencyTemplate& ChainDiff(std::initializer_list<int32> Diffs);
+	UE_API FFrameDependencyTemplate& SpatialLayerId(int SpatialLayer);
+	UE_API FFrameDependencyTemplate& TemporalLayerId(int TemporalLayer);
+	UE_API FFrameDependencyTemplate& Dtis(const FString& DTIS);
+	UE_API FFrameDependencyTemplate& FrameDiff(std::initializer_list<int32> Diffs);
+	UE_API FFrameDependencyTemplate& ChainDiff(std::initializer_list<int32> Diffs);
 
 	friend bool operator==(const FFrameDependencyTemplate& Lhs, const FFrameDependencyTemplate& Rhs)
 	{
@@ -41,7 +43,7 @@ public:
 	TArray<int32>					ChainDiffs;
 };
 
-class AVCODECSCORE_API FFrameDependencyStructure
+class FFrameDependencyStructure
 {
 public:
 	friend bool operator==(const FFrameDependencyStructure& Lhs, const FFrameDependencyStructure& Rhs)
@@ -62,3 +64,5 @@ public:
 	TArray<FIntPoint>				 Resolutions;
 	TArray<FFrameDependencyTemplate> Templates;
 };
+
+#undef UE_API

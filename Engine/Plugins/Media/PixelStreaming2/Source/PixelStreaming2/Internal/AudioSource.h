@@ -4,18 +4,22 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2_API FAudioSource
+	class FAudioSource
 	{
 	public:
 		virtual ~FAudioSource() = default;
 
-		virtual void OnAudioBuffer(const int16_t* AudioData, int32 NumSamples, int32 NumChannels, const int32 SampleRate);
+		UE_API virtual void OnAudioBuffer(const int16_t* AudioData, int32 NumSamples, int32 NumChannels, const int32 SampleRate);
 
-		void SetMuted(bool bIsMuted);
+		UE_API void SetMuted(bool bIsMuted);
 
 	protected:
 		bool bIsMuted = false;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

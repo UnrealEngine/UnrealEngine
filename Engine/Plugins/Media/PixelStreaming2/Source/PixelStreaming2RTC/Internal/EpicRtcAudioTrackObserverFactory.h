@@ -7,19 +7,21 @@
 #include "epic_rtc/core/audio/audio_track_observer.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 class IPixelStreaming2AudioTrackObserver;
 
 namespace UE::PixelStreaming2
 {		
-	class PIXELSTREAMING2RTC_API FEpicRtcAudioTrackObserverFactory : public EpicRtcAudioTrackObserverFactoryInterface
+	class FEpicRtcAudioTrackObserverFactory : public EpicRtcAudioTrackObserverFactoryInterface
 	{
 	public:
-		FEpicRtcAudioTrackObserverFactory(TObserverVariant<IPixelStreaming2AudioTrackObserver> UserObserver);
+		UE_API FEpicRtcAudioTrackObserverFactory(TObserverVariant<IPixelStreaming2AudioTrackObserver> UserObserver);
 		virtual ~FEpicRtcAudioTrackObserverFactory() = default;
 
 	public:
 		// Begin EpicRtcAudioTrackObserverFactoryInterface
-		virtual EpicRtcErrorCode CreateAudioTrackObserver(const EpicRtcStringView ParticipantId, const EpicRtcStringView AudioTrackId, EpicRtcAudioTrackObserverInterface** OutAudioTrackObserver) override;
+		UE_API virtual EpicRtcErrorCode CreateAudioTrackObserver(const EpicRtcStringView ParticipantId, const EpicRtcStringView AudioTrackId, EpicRtcAudioTrackObserverInterface** OutAudioTrackObserver) override;
 		// End EpicRtcAudioTrackObserverFactoryInterface
 
 	public:
@@ -32,3 +34,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

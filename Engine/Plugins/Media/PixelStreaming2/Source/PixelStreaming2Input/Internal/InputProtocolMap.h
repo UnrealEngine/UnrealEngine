@@ -6,6 +6,8 @@
 #include "IPixelStreaming2DataProtocol.h"
 #include "PixelStreaming2InputEnums.h"
 
+#define UE_API PIXELSTREAMING2INPUT_API
+
 namespace UE::PixelStreaming2Input
 {
 
@@ -13,32 +15,32 @@ namespace UE::PixelStreaming2Input
 	 * @brief An map type that broadcasts the OnProtocolUpdated whenever
 	 * it's inner map is updated
 	 */
-	class PIXELSTREAMING2INPUT_API FInputProtocolMap : public IPixelStreaming2DataProtocol
+	class FInputProtocolMap : public IPixelStreaming2DataProtocol
 	{
 	public:
 		FInputProtocolMap(EPixelStreaming2MessageDirection InDirection)
 			: Direction(InDirection) {}
 
 		// Begin IPixelStreaming2DataProtocol interface
-		TSharedPtr<IPixelStreaming2InputMessage> Add(FString Key) override;
-		TSharedPtr<IPixelStreaming2InputMessage> Add(FString Key, TArray<EPixelStreaming2MessageTypes> InStructure) override;
-		TSharedPtr<IPixelStreaming2InputMessage> Find(FString Key) override;
+		UE_API TSharedPtr<IPixelStreaming2InputMessage> Add(FString Key) override;
+		UE_API TSharedPtr<IPixelStreaming2InputMessage> Add(FString Key, TArray<EPixelStreaming2MessageTypes> InStructure) override;
+		UE_API TSharedPtr<IPixelStreaming2InputMessage> Find(FString Key) override;
 		FOnProtocolUpdated&						 OnProtocolUpdated() override { return OnProtocolUpdatedDelegate; };
-		TSharedPtr<FJsonObject>					 ToJson() override;
+		UE_API TSharedPtr<FJsonObject>					 ToJson() override;
 		// End IPixelStreaming2DataProtocol interface
 
-		bool										   AddInternal(FString Key, uint8 Id);
-		bool										   AddInternal(FString Key, uint8 Id, TArray<EPixelStreaming2MessageTypes> InStructure);
-		int											   Remove(FString Key);
-		const TSharedPtr<IPixelStreaming2InputMessage> Find(FString Key) const;
+		UE_API bool										   AddInternal(FString Key, uint8 Id);
+		UE_API bool										   AddInternal(FString Key, uint8 Id, TArray<EPixelStreaming2MessageTypes> InStructure);
+		UE_API int											   Remove(FString Key);
+		UE_API const TSharedPtr<IPixelStreaming2InputMessage> Find(FString Key) const;
 
-		void Clear();
-		bool IsEmpty() const;
+		UE_API void Clear();
+		UE_API bool IsEmpty() const;
 
-		void Apply(const TFunction<void(FString, TSharedPtr<IPixelStreaming2InputMessage>)>& Visitor);
+		UE_API void Apply(const TFunction<void(FString, TSharedPtr<IPixelStreaming2InputMessage>)>& Visitor);
 
 	private:
-		TSharedPtr<IPixelStreaming2InputMessage> AddMessageInternal(FString Key, uint8 Id, TArray<EPixelStreaming2MessageTypes> InStructure);
+		UE_API TSharedPtr<IPixelStreaming2InputMessage> AddMessageInternal(FString Key, uint8 Id, TArray<EPixelStreaming2MessageTypes> InStructure);
 
 	private:
 		TSet<uint8>												Ids;
@@ -49,3 +51,5 @@ namespace UE::PixelStreaming2Input
 	};
 
 } // namespace UE::PixelStreaming2Input
+
+#undef UE_API

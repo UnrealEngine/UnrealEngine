@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API AVCODECSCORE_API
+
 /**
  * All generic (non-AV) utility types.
  */
@@ -304,13 +306,13 @@ public:
 /**
  * API abstraction with static singletons.
  */
-class AVCODECSCORE_API FAPI
+class FAPI
 {
 private:
 	/**
 	 * Type-erased map of API singletons.
 	 */
-	static TTypeMap<FAPI> Singletons;
+	static UE_API TTypeMap<FAPI> Singletons;
 
 public:
 	/**
@@ -353,3 +355,5 @@ protected:
 	FAPI() = default;
 	virtual ~FAPI() = default;
 };
+
+#undef UE_API

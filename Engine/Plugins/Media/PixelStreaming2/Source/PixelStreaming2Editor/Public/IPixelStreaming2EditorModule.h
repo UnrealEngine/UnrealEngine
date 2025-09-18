@@ -12,7 +12,7 @@
  * Public interface that manages Pixel Streaming specific functionality within the Unreal Editor.
  * Provides various features for controlling Pixel Streaming, such as starting and stopping the streamer.
  */
-class PIXELSTREAMING2EDITOR_API IPixelStreaming2EditorModule : public IModuleInterface
+class IPixelStreaming2EditorModule : public IModuleInterface
 {
 public:
 	/**

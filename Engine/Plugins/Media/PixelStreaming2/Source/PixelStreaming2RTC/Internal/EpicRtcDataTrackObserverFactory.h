@@ -7,19 +7,21 @@
 #include "epic_rtc/core/data_track_observer.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 class IPixelStreaming2DataTrackObserver;
 
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FEpicRtcDataTrackObserverFactory : public EpicRtcDataTrackObserverFactoryInterface
+	class FEpicRtcDataTrackObserverFactory : public EpicRtcDataTrackObserverFactoryInterface
 	{
 	public:
-		FEpicRtcDataTrackObserverFactory(TObserverVariant<IPixelStreaming2DataTrackObserver> UserObserver);
+		UE_API FEpicRtcDataTrackObserverFactory(TObserverVariant<IPixelStreaming2DataTrackObserver> UserObserver);
 		virtual ~FEpicRtcDataTrackObserverFactory() = default;
 
 	public:
 		// Begin EpicRtcDataTrackObserverFactoryInterface
-		virtual EpicRtcErrorCode CreateDataTrackObserver(const EpicRtcStringView ParticipantId, const EpicRtcStringView DataTrackId, EpicRtcDataTrackObserverInterface** OutDataTrackObserver) override;
+		UE_API virtual EpicRtcErrorCode CreateDataTrackObserver(const EpicRtcStringView ParticipantId, const EpicRtcStringView DataTrackId, EpicRtcDataTrackObserverInterface** OutDataTrackObserver) override;
 		// End EpicRtcDataTrackObserverFactoryInterface
 
 	public:
@@ -32,3 +34,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

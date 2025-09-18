@@ -7,6 +7,8 @@
 
 #include "PixelStreaming2MediaTexture.generated.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
 	class FPixelStreaming2MediaTextureResource;
@@ -15,31 +17,33 @@ namespace UE::PixelStreaming2
 /**
  * A Texture Object that can be used in materials etc. that takes updates from webrtc frames.
  */
-UCLASS(NotBlueprintType, NotBlueprintable, HideDropdown, HideCategories = (ImportSettings, Compression, Texture, Adjustments, Compositing, LevelOfDetail, Object), META = (DisplayName = "PixelStreaming Media Texture"))
-class PIXELSTREAMING2_API UPixelStreaming2MediaTexture : public UTexture2DDynamic, public IPixelStreaming2VideoConsumer
+UCLASS(MinimalAPI, NotBlueprintType, NotBlueprintable, HideDropdown, HideCategories = (ImportSettings, Compression, Texture, Adjustments, Compositing, LevelOfDetail, Object), META = (DisplayName = "PixelStreaming Media Texture"))
+class UPixelStreaming2MediaTexture : public UTexture2DDynamic, public IPixelStreaming2VideoConsumer
 {
 	GENERATED_UCLASS_BODY()
 
 protected:
 	// UObject overrides.
-	virtual void BeginDestroy() override;
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	// UTexture implementation
-	virtual FTextureResource* CreateResource() override;
+	UE_API virtual FTextureResource* CreateResource() override;
 
 	// IPixelStreamingVideoConsumer implementation
-	virtual void ConsumeFrame(FTextureRHIRef Frame) override;
+	UE_API virtual void ConsumeFrame(FTextureRHIRef Frame) override;
 	virtual void OnConsumerAdded() override {}
 	virtual void OnConsumerRemoved() override {}
 
 private:
-	void InitializeResources();
+	UE_API void InitializeResources();
 
 	// updates the internal texture resource after each frame.
-	void UpdateTextureReference(FRHICommandList& RHICmdList, FTextureRHIRef Reference);
+	UE_API void UpdateTextureReference(FRHICommandList& RHICmdList, FTextureRHIRef Reference);
 
 	FCriticalSection RenderSyncContext;
 	// NOTE: This type has to be a raw ptr because UE will manage the lifetime of it
 	UE::PixelStreaming2::FPixelStreaming2MediaTextureResource* CurrentResource;
 };
+
+#undef UE_API

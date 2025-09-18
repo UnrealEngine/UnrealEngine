@@ -15,6 +15,8 @@ Unreal WebSocket network driver.
 #include "Misc/CommandLine.h"
 #include "PacketHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WebSocketNetDriver)
+
 /*-----------------------------------------------------------------------------
 Declarations.
 -----------------------------------------------------------------------------*/

@@ -16,7 +16,7 @@ class UPixelStreaming2AudioConsumer : public UInterface
  * An "Audio Consumer" is an object that is responsible for outputting the audio received from a peer. For example, by
  * passing the audio into a UE submix.
  */
-class PIXELSTREAMING2CORE_API IPixelStreaming2AudioConsumer
+class IPixelStreaming2AudioConsumer
 {
 	GENERATED_BODY()
 

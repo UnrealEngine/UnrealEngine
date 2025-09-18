@@ -6,6 +6,8 @@
 #include "IPixelStreaming2HMD.h"
 #include "SceneViewExtension.h"
 
+#define UE_API PIXELSTREAMING2HMD_API
+
 class APlayerController;
 class FSceneView;
 class FSceneViewFamily;
@@ -14,7 +16,7 @@ class UCanvas;
 /**
  * Pixel Streamed Head Mounted Display
  */
-class PIXELSTREAMING2HMD_API FPixelStreaming2HMD : public IPixelStreaming2HMD, public FHeadMountedDisplayBase, public FHMDSceneViewExtension
+class FPixelStreaming2HMD : public IPixelStreaming2HMD, public FHeadMountedDisplayBase, public FHMDSceneViewExtension
 {
 public:
 	// Begin IXRTrackingSystem
@@ -25,20 +27,20 @@ public:
 	}
 
 	int32			GetXRSystemFlags() const { return EXRSystemFlags::IsHeadMounted; }
-	virtual bool	GetRelativeEyePose(int32 DeviceId, int32 ViewIndex, FQuat& OutOrientation, FVector& OutPosition) override;
+	UE_API virtual bool	GetRelativeEyePose(int32 DeviceId, int32 ViewIndex, FQuat& OutOrientation, FVector& OutPosition) override;
 	virtual void	SetBasePosition(const FVector& InBasePosition) override { BasePosition = InBasePosition; };
 	virtual FVector GetBasePosition() const override { return BasePosition; }
 
-	virtual bool EnumerateTrackedDevices(TArray<int32>& OutDevices, EXRTrackedDeviceType Type = EXRTrackedDeviceType::Any) override;
+	UE_API virtual bool EnumerateTrackedDevices(TArray<int32>& OutDevices, EXRTrackedDeviceType Type = EXRTrackedDeviceType::Any) override;
 
-	virtual void  SetInterpupillaryDistance(float NewInterpupillaryDistance) override;
-	virtual float GetInterpupillaryDistance() const override;
+	UE_API virtual void  SetInterpupillaryDistance(float NewInterpupillaryDistance) override;
+	UE_API virtual float GetInterpupillaryDistance() const override;
 
-	virtual void ResetOrientationAndPosition(float yaw = 0.f) override;
+	UE_API virtual void ResetOrientationAndPosition(float yaw = 0.f) override;
 	virtual void ResetOrientation(float Yaw = 0.f) override {}
 	virtual void ResetPosition() override {}
 
-	virtual bool	 GetCurrentPose(int32 DeviceId, FQuat& CurrentOrientation, FVector& CurrentPosition) override;
+	UE_API virtual bool	 GetCurrentPose(int32 DeviceId, FQuat& CurrentOrientation, FVector& CurrentPosition) override;
 	virtual void	 SetBaseRotation(const FRotator& BaseRot) override {};
 	virtual FRotator GetBaseRotation() const override { return FRotator::ZeroRotator; }
 
@@ -55,37 +57,37 @@ public:
 
 protected:
 	// Begin FXRTrackingSystemBase
-	virtual float GetWorldToMetersScale() const override;
+	UE_API virtual float GetWorldToMetersScale() const override;
 	// End FXRTrackingSystemBase
 
 public:
 	// Begin IHeadMountedDisplay
 	virtual bool IsHMDConnected() override { return true; }
-	virtual bool IsHMDEnabled() const override;
-	virtual void EnableHMD(bool allow = true) override;
-	virtual bool GetHMDMonitorInfo(MonitorInfo&) override;
-	virtual void GetFieldOfView(float& OutHFOVInDegrees, float& OutVFOVInDegrees) const override;
-	virtual bool IsChromaAbCorrectionEnabled() const override;
+	UE_API virtual bool IsHMDEnabled() const override;
+	UE_API virtual void EnableHMD(bool allow = true) override;
+	UE_API virtual bool GetHMDMonitorInfo(MonitorInfo&) override;
+	UE_API virtual void GetFieldOfView(float& OutHFOVInDegrees, float& OutVFOVInDegrees) const override;
+	UE_API virtual bool IsChromaAbCorrectionEnabled() const override;
 	virtual bool GetHMDDistortionEnabled(EShadingPath ShadingPath) const override { return false; }
-	virtual void DrawDistortionMesh_RenderThread(struct FHeadMountedDisplayPassContext& Context, const FIntPoint& TextureSize) override;
+	UE_API virtual void DrawDistortionMesh_RenderThread(struct FHeadMountedDisplayPassContext& Context, const FIntPoint& TextureSize) override;
 	// End IHeadMountedDisplay
 
 	// Begin IStereoRendering
-	virtual bool	IsStereoEnabled() const override;
-	virtual bool	EnableStereo(bool stereo = true) override;
-	virtual void	AdjustViewRect(int32 ViewIndex, int32& X, int32& Y, uint32& SizeX, uint32& SizeY) const override;
-	virtual void	CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float InWorldToMeters, FVector& ViewLocation) override;
-	virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const override;
-	virtual void	GetEyeRenderParams_RenderThread(const struct FHeadMountedDisplayPassContext& Context, FVector2D& EyeToSrcUVScaleValue, FVector2D& EyeToSrcUVOffsetValue) const override;
+	UE_API virtual bool	IsStereoEnabled() const override;
+	UE_API virtual bool	EnableStereo(bool stereo = true) override;
+	UE_API virtual void	AdjustViewRect(int32 ViewIndex, int32& X, int32& Y, uint32& SizeX, uint32& SizeY) const override;
+	UE_API virtual void	CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float InWorldToMeters, FVector& ViewLocation) override;
+	UE_API virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const override;
+	UE_API virtual void	GetEyeRenderParams_RenderThread(const struct FHeadMountedDisplayPassContext& Context, FVector2D& EyeToSrcUVScaleValue, FVector2D& EyeToSrcUVOffsetValue) const override;
 	// End IStereoRendering
 
 	// Begin ISceneViewExtension
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
+	UE_API virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
 	// End ISceneViewExtension
 
-	FPixelStreaming2HMD(const FAutoRegister&);
+	UE_API FPixelStreaming2HMD(const FAutoRegister&);
 
-	virtual ~FPixelStreaming2HMD();
+	UE_API virtual ~FPixelStreaming2HMD();
 
 	/**
 	 * @return	True if the HMD was initialized OK
@@ -93,7 +95,7 @@ public:
 	bool IsInitialized() const { return true; }
 
 	virtual void SetTransform(FTransform Transform) override { CurHmdTransform = Transform; }
-	virtual void SetEyeViews(FTransform Left, FMatrix LeftProj, FTransform Right, FMatrix RightProj, FTransform HMD) override;
+	UE_API virtual void SetEyeViews(FTransform Left, FMatrix LeftProj, FTransform Right, FMatrix RightProj, FTransform HMD) override;
 
 private:
 	FVector	   BasePosition = FVector::ZeroVector;
@@ -117,3 +119,5 @@ private:
 	bool	   bReceivedTransforms = false;
 	double	   LastResChangeSeconds = 0.0f;
 };
+
+#undef UE_API

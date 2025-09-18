@@ -2,6 +2,8 @@
 
 #include "Video/VideoEncoder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VideoEncoder)
+
 REGISTER_TYPEID(FVideoEncoder);
 
 TMap<FString, EScalabilityMode> const ScalabilityModeMap = {

@@ -2,6 +2,8 @@
 
 #include "EpicRtcRoomObserver.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EpicRtcRoomObserver)
+
 namespace UE::PixelStreaming2
 {
 	FEpicRtcRoomObserver::FEpicRtcRoomObserver(TObserverVariant<IPixelStreaming2RoomObserver> UserObserver)

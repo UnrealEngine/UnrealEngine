@@ -4,22 +4,24 @@
 
 #include "IPixelStreaming2AudioSink.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2_API FAudioSink : public IPixelStreaming2AudioSink
+	class FAudioSink : public IPixelStreaming2AudioSink
 	{
 	public:
 		// Note: destructor will call destroy on any attached audio consumers
-		virtual ~FAudioSink();
+		UE_API virtual ~FAudioSink();
 
-		virtual void AddAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer) override;
-		virtual void RemoveAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer) override;
+		UE_API virtual void AddAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer) override;
+		UE_API virtual void RemoveAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer) override;
 
-		bool HasAudioConsumers();
+		UE_API bool HasAudioConsumers();
 
-		void SetMuted(bool bIsMuted);
+		UE_API void SetMuted(bool bIsMuted);
 
-		void OnAudioData(int16_t* AudioData, uint32 NumFrames, uint32 NumChannels, uint32 SampleRate);
+		UE_API void OnAudioData(int16_t* AudioData, uint32 NumFrames, uint32 NumChannels, uint32 SampleRate);
 
 	protected:
 		TArray<TWeakPtrVariant<IPixelStreaming2AudioConsumer>> AudioConsumers;
@@ -29,3 +31,5 @@ namespace UE::PixelStreaming2
 		bool			 bIsMuted = false;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API
