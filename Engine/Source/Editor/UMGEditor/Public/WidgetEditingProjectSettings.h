@@ -191,7 +191,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Designer|Window")
 	bool bEnablePaletteWindow;
 
-	/** Set true to enabled the LIbrary window in the UMG editor. */
+	/** Set true to enabled the Library window in the UMG editor. */
 	UPROPERTY(EditAnywhere, Category = "Designer|Window")
 	bool bEnableLibraryWindow;
 
@@ -213,6 +213,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Class Settings")
 	bool bEnableUIComponentsProperty;
+
+	/** Use the new version of the binding in the details view. */
+	bool bUseNewBindingFromDetailsView = false;
+
+	/** Use compact link button (just display the link) or complete one (with info about the current binding in the extension part of the detail view. */
+	bool bUseCompactLinkButtonInExtension = false;
 
 	/**
 	 * The list of parent classes to choose from for newly constructed widget blueprints.

@@ -6,6 +6,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Misc/Attribute.h"
 #include "Features/IModularFeature.h"
+#include "Framework/SlateDelegates.h"
 #include "Input/Reply.h"
 #include "Styling/SlateColor.h"
 #include "UObject/Field.h"
@@ -160,6 +161,9 @@ DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnDrop, const FGeometry&, const FDrag
 /** Delegate called to see if the property has any bindings */
 DECLARE_DELEGATE_RetVal(bool, FOnHasAnyBindings);
 
+/** Delegate called to see if the custom generate menu delegated can be used */
+DECLARE_DELEGATE_RetVal(bool, FOnCanUseCustomGenerateMenu);
+
 /** Setup arguments structure for a property binding widget */
 struct FPropertyBindingWidgetArgs
 {
@@ -235,6 +239,12 @@ struct FPropertyBindingWidgetArgs
 	/** Delegate called when a property is dropped on the property binding widget */
 	FOnDrop OnDrop;
 
+	/** Delegate called to see if the custom generate menu delegated can be used */
+	FOnCanUseCustomGenerateMenu OnCanUseCustomGenerateMenu;
+
+	/** Delegate called to generate an alternative/custom version of the menu */
+	FOnGetContent OnGenerateMenu;
+
 	/** The current binding's text label */
 	TAttribute<FText> CurrentBindingText;
 	
@@ -291,6 +301,12 @@ struct FPropertyBindingWidgetArgs
 
 	/** Whether to format the SPropertyBinding widget to use a link icon (versus the standard combo button) */
 	bool bUseLinkIconStyle = false;
+
+	/** When using the link icon style, use a compact mode, ie don't display target type/name */
+	bool bLinkIconStyleCompactMode = false;
+
+	/** Authorize or not the link icon display in the property binding widget. */
+	bool bCanDisplayLinkIcon = true;
 };
 
 /** Enum describing the result of ResolvePropertyAccess */

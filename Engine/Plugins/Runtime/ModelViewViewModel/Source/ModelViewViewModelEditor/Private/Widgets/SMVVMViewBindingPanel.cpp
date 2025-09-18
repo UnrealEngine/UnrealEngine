@@ -107,6 +107,13 @@ void SBindingsPanel::Construct(const FArguments& InArgs, TSharedPtr<FWidgetBluep
 	UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
 	check(WidgetBlueprint);
 
+	const UMVVMDeveloperProjectSettings* MVVMSettings = GetDefault<UMVVMDeveloperProjectSettings>();
+	const bool NeedToRequestView = MVVMSettings->bAllowBindingEditingWithoutViewModel;
+	if (NeedToRequestView)
+	{	//Make a view available from start without waiting for a view model to be added.
+		GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->RequestView(WidgetBlueprint);
+	}
+
 	UMVVMWidgetBlueprintExtension_View* MVVMExtensionPtr = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint);
 	MVVMExtension = MVVMExtensionPtr;
 	if (MVVMExtensionPtr)

@@ -61,7 +61,7 @@ void SPropertyBinding::Construct(const FArguments& InArgs, UBlueprint* InBluepri
 			BuildContextStructCategoryRecursive(Categories, Section->SubCategories, Index);
 		}
 	}
-	TSharedRef<SWidget> LinkIcon = Args.bUseLinkIconStyle ?
+	TSharedRef<SWidget> LinkIcon = Args.bUseLinkIconStyle && Args.bCanDisplayLinkIcon ?
 		SNew(SBox)
 		.HeightOverride(16.0f)
 		[
@@ -577,6 +577,12 @@ bool SPropertyBinding::HasBindablePropertiesRecursive(UStruct* InStruct, TSet<US
 
 TSharedRef<SWidget> SPropertyBinding::OnGenerateDelegateMenu()
 {
+	const bool bShouldExecuteCustomGenerateMenu = Args.OnGenerateMenu.IsBound() && (!Args.OnCanUseCustomGenerateMenu.IsBound() || Args.OnCanUseCustomGenerateMenu.Execute());
+	if (bShouldExecuteCustomGenerateMenu)
+	{
+		return Args.OnGenerateMenu.Execute();
+	}
+
 	// The menu itself is be searchable.
 	const bool bSearchableMenu = true;
 
@@ -1072,6 +1078,11 @@ const FSlateBrush* SPropertyBinding::GetLinkIcon() const
 
 const FSlateBrush* SPropertyBinding::GetCurrentBindingImage() const
 {
+	if (Args.bLinkIconStyleCompactMode)
+	{
+		return nullptr;
+	}
+
 	if(Args.CurrentBindingImage.IsSet())
 	{
 		return Args.CurrentBindingImage.Get();
@@ -1082,6 +1093,11 @@ const FSlateBrush* SPropertyBinding::GetCurrentBindingImage() const
 
 FText SPropertyBinding::GetCurrentBindingText() const
 {
+	if (Args.bLinkIconStyleCompactMode)
+	{
+		return FText::GetEmpty();
+	}
+
 	if(Args.CurrentBindingText.IsSet())
 	{
 		return Args.CurrentBindingText.Get();
