@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SubclassOf.h"
 #include "MovementMode.h"
 #include "InstantMovementEffect.h"
@@ -113,11 +114,11 @@ protected:
 
 private:
 	// Locks for thread safety on queueing mechanisms
-	mutable FRWLock LayeredMoveQueueLock;
-	mutable FRWLock InstantEffectsQueueLock;
-	mutable FRWLock ModifiersQueueLock;
-	mutable FRWLock ModifierCancelQueueLock;
-	mutable FRWLock TagCancellationRequestsLock;
+	mutable FTransactionallySafeRWLock LayeredMoveQueueLock;
+	mutable FTransactionallySafeRWLock InstantEffectsQueueLock;
+	mutable FTransactionallySafeRWLock ModifiersQueueLock;
+	mutable FTransactionallySafeRWLock ModifierCancelQueueLock;
+	mutable FTransactionallySafeRWLock TagCancellationRequestsLock;
 
 	UE_API void ConstructDefaultModes();
 	UE_API void AdvanceToNextMode();
