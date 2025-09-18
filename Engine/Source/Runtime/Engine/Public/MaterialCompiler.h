@@ -755,6 +755,7 @@ public:
 
 	virtual int32 SubstrateThicknessStackGetThicknessIndex() = 0;
 	virtual int32 SubstrateThicknessStackGetThicknessCode(int32 Index) = 0;
+	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FScalarMaterialInput* Input) = 0;
 	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FExpressionInput* Input) = 0;
 	virtual void SubstrateThicknessStackPop() = 0;
 
@@ -1605,6 +1606,10 @@ public:
 	virtual int32 SubstrateThicknessStackGetThicknessCode(int32 Index) override
 	{
 		return Compiler->SubstrateThicknessStackGetThicknessCode(Index);
+	}
+	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FScalarMaterialInput* Input) override
+	{
+		return Compiler->SubstrateThicknessStackPush(Expression, Input);
 	}
 	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FExpressionInput* Input) override
 	{

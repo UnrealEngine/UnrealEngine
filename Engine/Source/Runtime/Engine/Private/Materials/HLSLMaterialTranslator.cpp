@@ -1683,7 +1683,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 			FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[SubstrateCompilationContextIndex];
 			SubstrateCtx = FSubstrateCompilationContext(ESubstrateCompilationContext(SubstrateCompilationContextIndex));
 
-			FExpressionInput* SurfaceThickness = Material->IsThinSurface() && Material->GetMaterialInterface() ? &Material->GetMaterialInterface()->GetMaterial()->GetEditorOnlyData()->SurfaceThickness : nullptr;
+			FScalarMaterialInput* SurfaceThickness = Material->IsThinSurface() && Material->GetMaterialInterface() ? &Material->GetMaterialInterface()->GetMaterial()->GetEditorOnlyData()->SurfaceThickness : nullptr;
 			SubstrateThicknessStackPush(nullptr, SurfaceThickness);
 			FrontMaterialExpr->SubstrateGenerateMaterialTopologyTree(this, nullptr, FrontMaterialOutputIndex);
 			SubstrateThicknessStackPop();
@@ -15360,9 +15360,19 @@ int32 FHLSLMaterialTranslator::SubstrateThicknessStackGetThicknessCode(int32 Ind
 	{
 		UE_LOG(LogMaterial, Error, TEXT(" SubstrateThichkness: %i could not be found)"), Index);
 	}
-	else if (FExpressionInput* Input = SubstrateCtx.SubstrateThicknessIndexToExpressionInput[Index])
+	else if (FExpressionInput* Input = SubstrateCtx.SubstrateThicknessIndexToExpressionInput[Index].ExpressionInput)
 	{
 		OutCode = Input->GetTracedInput().Expression ? Input->Compile(this) : Constant(SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
+		EMaterialValueType Type = GetType(OutCode);
+		if (IsLWCType(Type))
+		{
+			Type = MakeNonLWCType(Type);
+			OutCode = ValidCast(OutCode, Type);
+		}
+	}
+	else if (FScalarMaterialInput* MaterialInput = SubstrateCtx.SubstrateThicknessIndexToExpressionInput[Index].MaterialInput)
+	{
+		OutCode = MaterialInput->UseConstant ? Constant(MaterialInput->Constant) : Constant(SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
 		EMaterialValueType Type = GetType(OutCode);
 		if (IsLWCType(Type))
 		{
@@ -15377,11 +15387,28 @@ int32 FHLSLMaterialTranslator::SubstrateThicknessStackGetThicknessCode(int32 Ind
 	return OutCode;
 }
 
+int32 FHLSLMaterialTranslator::SubstrateThicknessStackPush(UMaterialExpression* Expression, FScalarMaterialInput* Input)
+{
+	// If the input is actually not a constant, reroute it to the Expression overload to that the expression can be traced.
+	if (Input && !Input->UseConstant)
+	{
+		return SubstrateThicknessStackPush(Expression, (FExpressionInput*)Input);
+	}
+
+	FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[CurrentSubstrateCompilationContext];
+	int32 Index = SubstrateCtx.SubstrateThicknessIndexToExpressionInput.Num();
+	FSubstrateCompilationContext::FSubstrateThicknessExpression& Entry = SubstrateCtx.SubstrateThicknessIndexToExpressionInput.AddDefaulted_GetRef();
+	Entry.MaterialInput = Input;
+	SubstrateCtx.SubstrateThicknessStack.Push(Index);
+	return Index;
+}
+
 int32 FHLSLMaterialTranslator::SubstrateThicknessStackPush(UMaterialExpression* Expression, FExpressionInput* Input)
 {
 	FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[CurrentSubstrateCompilationContext];
 	int32 Index = SubstrateCtx.SubstrateThicknessIndexToExpressionInput.Num();
-	SubstrateCtx.SubstrateThicknessIndexToExpressionInput.Add(Input);
+	FSubstrateCompilationContext::FSubstrateThicknessExpression& Entry = SubstrateCtx.SubstrateThicknessIndexToExpressionInput.AddDefaulted_GetRef();
+	Entry.ExpressionInput = Input;
 	SubstrateCtx.SubstrateThicknessStack.Push(Index);
 	return Index;	
 }
