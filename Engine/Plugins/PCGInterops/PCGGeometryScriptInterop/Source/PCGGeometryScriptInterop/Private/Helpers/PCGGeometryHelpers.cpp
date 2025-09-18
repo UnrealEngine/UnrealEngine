@@ -80,11 +80,18 @@ namespace PCGGeometryHelpers
 
 	void RemapMaterials(UE::Geometry::FDynamicMesh3& InMesh, const TArray<UMaterialInterface*>& FromMaterials, TArray<TObjectPtr<UMaterialInterface>>& ToMaterials, const UE::Geometry::FMeshIndexMappings* OptionalMappings)
 	{
-		if (FromMaterials.IsEmpty() || ToMaterials.IsEmpty() || !InMesh.HasAttributes() || !InMesh.Attributes()->HasMaterialID())
+		if (FromMaterials.IsEmpty() || !InMesh.HasAttributes() || !InMesh.Attributes()->HasMaterialID())
 		{
 			return;
 		}
-		
+
+		// If we have no materials in output, we can just copy the in materials
+		if (ToMaterials.IsEmpty())
+		{
+			ToMaterials = FromMaterials;
+			return;
+		}
+
 		TMap<int32, int32> MaterialIDRemap;
 		MaterialIDRemap.Reserve(FromMaterials.Num());
 		
