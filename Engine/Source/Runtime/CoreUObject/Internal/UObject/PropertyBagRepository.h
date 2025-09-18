@@ -84,6 +84,9 @@ public:
 	 */
 	UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype = false);
 
+	/** Replace an existing Ido with a new one who's class is generated from the cached unknown property tree */
+	UObject* ReinstanceWithCachedUnknownPropertyTree(UObject* Owner);
+	
 	// called at the end of postload to copy data from Owner to its IDO
 	COREUOBJECT_API void PostLoadInstanceDataObject(const UObject* Owner);
 

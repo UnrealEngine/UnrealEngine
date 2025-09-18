@@ -13,6 +13,7 @@
 #include "Serialization/ArchiveCountMem.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/InstanceDataTransforms.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -28,6 +29,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #endif
+#include <UObject/InstanceDataTransforms.h>
 
 DEFINE_LOG_CATEGORY_STATIC(LogPropertyBagRepository, Log, All);
 
@@ -358,8 +360,8 @@ public:
 				SourceMemoryPtr = SourceMemoryPtr ? SourceField.Get<FProperty>()->ContainerPtrToValuePtr<void>(SourceMemoryPtr) : nullptr;
 				
 				ResolvedChainNode = ResolveCurChainNode(ResolvedStruct, SourceField.Get<FProperty>());
-				ResolvedField = ResolvedChainNode->GetValue();
-				ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedField.Get<FProperty>()->ContainerPtrToValuePtr<void>(ResolvedMemoryPtr) : nullptr;
+				ResolvedField = ResolvedChainNode ? ResolvedChainNode->GetValue() : nullptr;
+				ResolvedMemoryPtr = (ResolvedChainNode && ResolvedMemoryPtr) ? ResolvedField.Get<FProperty>()->ContainerPtrToValuePtr<void>(ResolvedMemoryPtr) : nullptr;
 			}
 			else if (UObject* ResolvedObject = ResolvedField.Get<UObject>())
 			{
@@ -532,11 +534,11 @@ public:
 			}
 			if (SourceEvent.PropertyChain.GetActiveNode() == SourceChainNode)
 			{
-				PropertyChain.SetActivePropertyNode(ResolvedChainNode->GetValue());
+				PropertyChain.SetActivePropertyNode(ResolvedChainNode ? ResolvedChainNode->GetValue() : nullptr);
 			}
 			if (SourceEvent.PropertyChain.GetActiveMemberNode() == SourceChainNode)
 			{
-				PropertyChain.SetActiveMemberPropertyNode(ResolvedChainNode->GetValue());
+				PropertyChain.SetActiveMemberPropertyNode(ResolvedChainNode ? ResolvedChainNode->GetValue() : nullptr);
 			}
 		}
 
@@ -549,6 +551,11 @@ public:
 
 	bool ConstructionComplete() const
 	{
+		if (!ResolvedField)
+		{
+			// a field in the chain wasn't in the destination class. This is an unrecoverable failure to resolve.
+			return true;
+		}
 		if (FProperty* SourceProperty = SourceField.Get<FProperty>())
 		{
 			if (SourceEvent.GetArrayIndex(SourceProperty->GetName()) != INDEX_NONE && SourceProperty->Owner.Get<FProperty>() == SourceEvent.Property)
@@ -558,17 +565,17 @@ public:
 			return SourceProperty == SourceEvent.Property;
 		}
 		check(SourceField.IsValid());
-		check(ResolvedField.IsValid());
 		return SourceEvent.PropertyChain.GetActiveMemberNode() == nullptr;
 	}
 
 	FEditPropertyChain::TDoubleLinkedListNode* ResolveCurChainNode(const UStruct* ResolvedStruct, const FProperty* SourceProperty)
 	{
-		FProperty* FoundProperty = FindPropertyByNameAndType(ResolvedStruct, SourceProperty);
-		check(FoundProperty);
-		
-		PropertyChain.AddTail(FoundProperty);
-		return PropertyChain.GetTail();
+		if (FProperty* FoundProperty = FindPropertyByNameAndType(ResolvedStruct, SourceProperty))
+		{
+			PropertyChain.AddTail(FoundProperty);
+			return PropertyChain.GetTail();
+		}
+		return nullptr;
 	}
 
 	static UObject* GetObjectRefFromProperty(const FObjectProperty* Property, const void* Memory, const UObject* OwningObject)
@@ -618,21 +625,19 @@ void FPropertyBagRepository::PostEditChangeChainProperty(UObject* Object, const 
 	{
 		FRemappedChainEvent RemappedChainEvent(PropertyChangedEvent, Source, Dest);
 		
-		Dest->PreEditChange(RemappedChainEvent.PropertyChain);
 		
 		FProperty* SourceProperty = RemappedChainEvent.SourceField.Get<FProperty>();
 		FProperty* DestProperty = RemappedChainEvent.ResolvedField.Get<FProperty>();
 		if (SourceProperty && DestProperty && RemappedChainEvent.SourceMemoryPtr && RemappedChainEvent.ResolvedMemoryPtr)
 		{
+			Dest->PreEditChange(RemappedChainEvent.PropertyChain);
 			CopyProperty(
 				SourceProperty,
 				RemappedChainEvent.SourceMemoryPtr,
 				DestProperty,
 				RemappedChainEvent.ResolvedMemoryPtr);
-		}
-
-            
-		Dest->PostEditChangeChainProperty(RemappedChainEvent);
+			Dest->PostEditChangeChainProperty(RemappedChainEvent);
+		} 
 	};
 	
 	if (UObject* Ido = Get().FindInstanceDataObject(Object))
@@ -653,8 +658,12 @@ void FPropertyBagRepository::PostEditChangeChainProperty(UObject* Object, const 
 void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 {
 	// fixups may have been applied to the instance during PostLoad and they need to be copied to its IDO
-	FPropertyBagRepositoryLock LockRepo(this);
-	if (FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner))
+	FPropertyBagAssociationData* BagData = nullptr;
+	{
+		FPropertyBagRepositoryLock LockRepo(this);
+		BagData = AssociatedData.Find(Owner);
+	}
+	if (BagData)
 	{
 		if (BagData->InstanceDataObject)
 		{
@@ -674,6 +683,12 @@ void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 					PostLoadInstanceDataObject(InstancedSubObject);
 				}
 			}
+
+#if !UE_BUILD_SHIPPING_WITH_EDITOR
+			// Run IDT operations on this instance to recover data
+			TObjectPtr<UObject> InOutInstance = const_cast<UObject*>(Owner);
+			UE::PatchInstanceDataObject(BagData->InstanceDataObject, InOutInstance);
+#endif
 		}
 	}
 }
@@ -797,6 +812,58 @@ const UObject* FPropertyBagRepository::FindInstanceForDataObject(const UObject* 
 	FPropertyBagRepositoryLock LockRepo(this);
 	const UObject* const* Owner = InstanceDataObjectToOwner.Find(InstanceDataObject);
 	return Owner ? *Owner : nullptr;
+}
+
+UObject* FPropertyBagRepository::ReinstanceWithCachedUnknownPropertyTree(UObject* Owner)
+{
+	if (FPropertyBagRepositoryLock LockRepo(this); FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner))
+	{
+		TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).FindOrCreate();
+		FUnknownEnumNames UnknownEnumNames = FUnknownEnumNames(Owner);
+
+		UObject* IDO = BagData->InstanceDataObject;
+		UClass* NewIdoClass = CreateInstanceDataObjectClass(UnknownPropertyTree.Get(), &UnknownEnumNames, Owner->GetClass(), IDO->GetClass()->GetOuter());
+
+		UObject* OwnerArchetype = nullptr;
+		if (FArchive* Archive = Owner->GetLinker())
+		{
+			OwnerArchetype = Archive->GetArchetypeFromLoader(Owner);
+		}
+		if (!OwnerArchetype)
+		{
+			OwnerArchetype = Owner->GetArchetype();
+		}
+		UObject* Template = GetTemplateForInstanceDataObject(Owner, OwnerArchetype, NewIdoClass);
+
+		// Construct the new IDO.
+		FStaticConstructObjectParameters ConstructParams(NewIdoClass);
+		ConstructParams.SetFlags |= EObjectFlags::RF_Transactional;
+		// Set the RF_ArchetypeObject flag on all IDO archetypes so that they can be identified as such.
+		if (IDO->HasAllFlags(EObjectFlags::RF_ArchetypeObject))
+		{
+			ConstructParams.SetFlags |= EObjectFlags::RF_ArchetypeObject;
+		}
+
+		ConstructParams.Name = MakeUniqueObjectName(IDO->GetOuter(), ConstructParams.Class, Owner->GetFName(), EUniqueObjectNameOptions::UniversallyUnique);
+		ConstructParams.Outer = IDO->GetOuter();
+		ConstructParams.Template = Template;
+
+		UObject* NewIDO = StaticConstructObject_Internal(ConstructParams);
+
+		CopyTaggedProperties(IDO, NewIDO);
+
+		// replace the old IDO with the new one in the repository
+		InstanceDataObjectToOwner.Remove(BagData->InstanceDataObject);
+		BagData->InstanceDataObject = NewIDO;
+		BagData->bNeedsFixup = UE::StructContainsLooseProperties(NewIdoClass);
+		InstanceDataObjectToOwner.Add(NewIDO, Owner);
+#if WITH_EDITOR
+		FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast({{IDO, NewIDO}});
+#endif
+
+		return NewIDO;
+	}
+	return nullptr;
 }
 
 UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype)
