@@ -3063,7 +3063,8 @@ void LoadSpecialMaterial(const FString& MaterialName, const FString& MaterialNam
 }
 
 /**
-* Loads a special material interface and verifies that it can be loaded
+* Loads a special material interface and, in editor builds - verifies that it can be loaded,
+* while reporting only a log message only in non-editor builds.
 *
 * @param MaterialName Variable name of the material in the engine to identify which material can't be loaded
 * @param MaterialNamePath Fully qualified name of a material to load/find
