@@ -287,6 +287,12 @@ public:
 	//~ End UObject Interface
 #endif // WITH_EDITOR
 
+	/** Use GetOuterSafe instead of GetOuterULandscapeSplinesComponent if there is any danger that this point has been deleted (via DeleteSplinePoints).
+	  * This will return nullptr in that case, because the outer is no longer a ULandscapeSplineComponent */
+	ULandscapeSplinesComponent* GetOuterSafe() const;
+	/** Use GetOuterChecked when the call is always expected to succeed.  Will assert if it fails. */
+	ULandscapeSplinesComponent* GetOuterChecked() const;
+
 	friend class FLandscapeToolSplines;
 	friend class ULandscapeInfo;
 };

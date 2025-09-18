@@ -16,6 +16,7 @@ class UStaticMesh;
 
 //Forward declarations
 class ULandscapeSplineControlPoint;
+class ULandscapeSplinesComponent;
 
 USTRUCT()
 struct FLandscapeSplineInterpPoint
@@ -383,6 +384,12 @@ private:
 	void UpdateMeshCollisionProfile(USplineMeshComponent* MeshComponent);
 public:
 	//~ End UObject Interface
+
+	/** Use GetOuterSafe instead of GetOuterULandscapeSplinesComponent if there is any danger that this segment has been deleted (via DeleteSplinePoints).
+	  * This will return nullptr in that case, because the outer is no longer a ULandscapeSplineComponent */
+	ULandscapeSplinesComponent* GetOuterSafe() const;
+	/** Use GetOuterChecked when the call is always expected to succeed.  Will assert if it fails. */
+	ULandscapeSplinesComponent* GetOuterChecked() const;
 
 	friend class FLandscapeToolSplines;
 	friend class ULandscapeInfo;
