@@ -144,7 +144,7 @@ public:
 	UE_API virtual void JoinParty(const FOnlinePartyTypeId& PartyTypeId, const FName& JoinMethod) const;
 	UE_API virtual void RejectPartyInvite(const FOnlinePartyTypeId& PartyTypeId);
 
-	UE_API bool HasBeenInvitedToParty(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API virtual bool HasBeenInvitedToParty(const FOnlinePartyTypeId& PartyTypeId) const;
 	UE_API bool CanInviteToParty(const FOnlinePartyTypeId& PartyTypeId) const;
 	UE_API bool InviteToParty(const FOnlinePartyTypeId& PartyTypeId, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString()) const;
 

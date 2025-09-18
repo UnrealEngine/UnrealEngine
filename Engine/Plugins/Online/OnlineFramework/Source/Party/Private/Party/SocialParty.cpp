@@ -172,13 +172,29 @@ FPartyJoinApproval USocialParty::EvaluateJoinRequest(const TArray<IOnlinePartyUs
 {
 	FPartyJoinApproval JoinApproval;
 
+	auto CheckForSentInvitation = [this, &Players]()
+	{
+		for (const IOnlinePartyUserPendingJoinRequestInfoConstRef& JoiningPlayer : Players)
+		{
+			for (USocialToolkit* Toolkit : UE::OnlineFramework::GetLocalPartyMemberToolkits(*this))
+			{
+				if (USocialUser* JoiningSocialUser = Toolkit->FindUser(JoiningPlayer->GetUserId());
+					JoiningSocialUser && JoiningSocialUser->HasBeenInvitedToParty(IOnlinePartySystem::GetPrimaryPartyTypeId()))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
 	if ((GetNumPartyMembers() + Players.Num()) > GetPartyMaxSize())
 	{
 		JoinApproval.SetDenialReason(EPartyJoinDenialReason::PartyFull);
 	}
 	else if (USocialUser* SocialUser = GetOwningLocalMember().GetSocialUser(GetOwningLocalUserId());
 		SocialUser &&
-		(USocialManager::ShouldReadPresenceFromOnlineServices() ? SocialUser->GetOnlineStatusV2() == UE::Online::EUserPresenceStatus::Away : SocialUser->GetOnlineStatus() == EOnlinePresenceState::Away))
+		(USocialManager::ShouldReadPresenceFromOnlineServices() ? SocialUser->GetOnlineStatusV2() == UE::Online::EUserPresenceStatus::Away : SocialUser->GetOnlineStatus() == EOnlinePresenceState::Away) &&
+		(!GetSocialManager().CanAcceptInvitationsFromAwayUsers() || !CheckForSentInvitation()))
 	{
 		JoinApproval.SetDenialReason(EPartyJoinDenialReason::TargetUserAway);
 	}
