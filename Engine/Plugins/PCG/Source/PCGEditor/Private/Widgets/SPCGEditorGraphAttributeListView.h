@@ -171,6 +171,7 @@ public:
 	/** Add UObject references for GC */
 	void AddReferencedObjects(FReferenceCollector& Collector);
 private:
+	void OnTick();
 	TSharedRef<SHeaderRow> CreateHeaderRowWidget() const;
 
 	void OnInspectedStackChanged(const FPCGStack& InPCGStack);
@@ -263,6 +264,7 @@ private:
 	bool CanFocusOnSelection() const;
 
 	bool IsViewportOpen() const;
+	bool IsOpen() const;
 
 	/** Returns the current PCG component */
 	TWeakInterfacePtr<IPCGGraphExecutionSource> GetExecutionSource() const;
