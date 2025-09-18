@@ -437,8 +437,10 @@ void APCGPartitionActor::CleanupDeadGraphInstances(bool bRemoveNonNullOnly)
 	CleanupDeadGraphInstancesInternal();
 }
 
-void APCGPartitionActor::CleanupDeadGraphInstancesInternal()
+bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TArray<UPCGComponent*>* OutRemovedLocalComponents)
 {
+	bool bModified = false;
+
 	// First find if we have any local dead instance (= nullptr) hooked to an original component.
 	TSet<TObjectKey<UPCGComponent>> DeadOriginalInstances;
 	for (const auto& OriginalToLocalItem : OriginalToLocal)
@@ -451,21 +453,26 @@ void APCGPartitionActor::CleanupDeadGraphInstancesInternal()
 
 	if (!DeadOriginalInstances.IsEmpty())
 	{
-		Modify();
-
-		for (const TObjectKey<UPCGComponent>& DeadInstance : DeadOriginalInstances)
+		bModified = true;
+		
+		if (!bCleanupTest)
 		{
-			OriginalToLocal.Remove(DeadInstance);
-		}
+			Modify();
 
-		LocalToOriginal.Remove(nullptr);
+			for (const TObjectKey<UPCGComponent>& DeadInstance : DeadOriginalInstances)
+			{
+				OriginalToLocal.Remove(DeadInstance);
+			}
+
+			LocalToOriginal.Remove(nullptr);
+		}
 	}
 
 	// And do the same with dead original ones.
 	TSet<TObjectPtr<UPCGComponent>> DeadLocalInstances;
 	for (const auto& LocalToOriginalItem : LocalToOriginal)
 	{
-		if(!LocalToOriginalItem.Value.IsValid())
+		if(IsValid(LocalToOriginalItem.Key) && !LocalToOriginalItem.Value.IsValid())
 		{
 			DeadLocalInstances.Add(LocalToOriginalItem.Key);
 		}
@@ -473,6 +480,18 @@ void APCGPartitionActor::CleanupDeadGraphInstancesInternal()
 
 	if (!DeadLocalInstances.IsEmpty())
 	{
+		bModified = true;
+
+		if (bCleanupTest)
+		{
+			if (OutRemovedLocalComponents)
+			{
+				OutRemovedLocalComponents->Append(DeadLocalInstances.Array());
+			}
+
+			return true;
+		}
+
 		Modify();
 
 		for (const TObjectPtr<UPCGComponent>& DeadInstance : DeadLocalInstances)
@@ -489,6 +508,8 @@ void APCGPartitionActor::CleanupDeadGraphInstancesInternal()
 		// Remove all dead entries
 		OriginalToLocal.Remove(nullptr);
 	}
+
+	return bModified;
 }
 
 void APCGPartitionActor::AddGraphInstance(UPCGComponent* OriginalComponent)

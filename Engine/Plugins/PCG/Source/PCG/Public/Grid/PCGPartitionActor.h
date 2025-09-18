@@ -133,7 +133,14 @@ public:
 	FGuid PCGGuid;
 
 private:
-	UE_API void CleanupDeadGraphInstancesInternal();
+	/** 
+	 * Cleanup graph instances if Original or Local components are invalid. *
+	 * 
+	 * @param bCleanupTest					If true, we only test that there are some components to cleanup.
+	 * @param OutRemovedLocalComponents		Returns the local components to cleanup if non-null and bCleanupTest is true.
+	 * @return True if there are some components to cleanup (when bCleanupTest is true) or if actual cleanup happened (when bCleanupTest is false)
+	 */
+	UE_API bool CleanupDeadGraphInstancesInternal(bool bCleanupTest = false, TArray<UPCGComponent*>* OutRemovedLocalComponents = nullptr);
 
 	UE_API UPCGSubsystem* GetSubsystem() const;
 
