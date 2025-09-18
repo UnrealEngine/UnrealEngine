@@ -530,7 +530,10 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 		}
 	}
 
-	Refresh();
+	PreviewVC->RefreshViewport();
+	RebuildInheritanceList();
+	MaterialInstanceDetails->SetObject(MaterialEditorInstance, true);
+	RefreshOnScreenTextureWarnings();
 
 	// Notify other editors if this material editor has a post process named output, which may affect their preview
 	NotifyUserSceneTextureLoadOrUnload();
@@ -1051,8 +1054,6 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Properties( const FSpawnT
 				MaterialInstanceDetails.ToSharedRef()
 			]
 		];
-
-	UpdatePropertyWindow();
 
 	AddToSpawnedToolPanels( Args.GetTabId().TabType, SpawnedTab );
 	return SpawnedTab;

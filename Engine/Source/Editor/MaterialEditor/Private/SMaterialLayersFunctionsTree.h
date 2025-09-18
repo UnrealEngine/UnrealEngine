@@ -124,7 +124,8 @@ public:
 	void Construct(const FArguments& InArgs);
 	virtual void SetEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) override;
 	virtual void Refresh() override;
-	
+	bool HasLayers() const;
+
 	TSharedPtr<class IPropertyRowGenerator> GetGenerator();
 	TAttribute<ECheckBoxState> IsParamChecked;
 	TWeakObjectPtr<class UDEditorParameterValue> LayerParameter;
