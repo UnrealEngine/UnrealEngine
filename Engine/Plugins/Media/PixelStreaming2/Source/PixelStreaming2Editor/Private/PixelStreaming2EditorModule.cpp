@@ -563,13 +563,27 @@ namespace UE::EditorPixelStreaming2
 			return;
 		}
 
-		UGameViewportClient* Viewport = GEditor->GetNextPIEViewport(nullptr);
+		UGameViewportClient* Viewport = nullptr;
+		// Iterate through world contexts to get the first PIE viewport that is for a client or a standalone game
+		for (const FWorldContext& Context : GEditor->GetWorldContexts())
+		{
+			if (Context.WorldType == EWorldType::PIE && Context.World())
+			{
+				ENetMode NetMode = Context.World()->GetNetMode();
+        		if (NetMode == NM_Client || NetMode == NM_Standalone)
+        		{
+            		Viewport = Context.GameViewport;
+            		break;
+        		}
+			}
+		}
+
 		if (!Viewport)
 		{
 			UE_LOGFMT(LogPixelStreaming2Editor, Warning, "Failed to get PIE viewport. PIE streamer will not stream!");
 			return;
 		}
-		
+
 		InputHandler->SetTargetViewport(Viewport->GetGameViewportWidget());
 		InputHandler->SetTargetWindow(Viewport->GetWindow());
 		InputHandler->SetInputType(EPixelStreaming2InputType::RouteToWindow);
