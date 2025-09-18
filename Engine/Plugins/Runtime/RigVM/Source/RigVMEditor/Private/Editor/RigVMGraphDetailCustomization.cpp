@@ -157,6 +157,7 @@ bool FRigVMFunctionArgumentReorderDragDropHandler::AcceptDrop(const FDragDropEve
 		}
 	}
 
+	TGuardValue<bool> GuardEditGraph(LibraryNode->GetContainedGraph()->bEditable, true);
 	Controller->SetExposedPinIndex(DraggedPin->GetFName(), NewPinIndex);
 	return true;
 }
@@ -486,6 +487,7 @@ void FRigVMFunctionArgumentLayout::OnRemoveClicked()
 		{
 			if (URigVMController* Controller = RigVMClientHost->GetController(LibraryNode->GetContainedGraph()))
 			{
+				TGuardValue<bool> GuardEditGraph(LibraryNode->GetContainedGraph()->bEditable, true);
 				Controller->RemoveExposedPin(Pin->GetFName(), true, true);
 			}
 		}
@@ -557,6 +559,7 @@ void FRigVMFunctionArgumentLayout::OnArgNameTextCommitted(const FText& NewText, 
 				if (URigVMController* Controller = RigVMClientHost->GetController(LibraryNode->GetContainedGraph()))
 				{
 					const FString& NewName = NewText.ToString();
+					TGuardValue<bool> GuardEditGraph(LibraryNode->GetContainedGraph()->bEditable, true);
 					Controller->RenameExposedPin(Pin->GetFName(), *NewName, true, true);
 				}
 			}
@@ -588,6 +591,7 @@ void FRigVMFunctionArgumentLayout::PinInfoChanged(const FEdGraphPinType& PinType
 				RigVMTypeUtils::CPPTypeFromPinType(PinType, CPPType, CPPTypeObjectName);
 				
 				bool bSetupUndoRedo = true;
+				TGuardValue<bool> GuardEditGraph(LibraryNode->GetContainedGraph()->bEditable, true);
 				Controller->ChangeExposedPinType(Pin->GetFName(), CPPType, CPPTypeObjectName, bSetupUndoRedo, false, true);
 
 				// If the controller has identified this as a bulk change, it has not added the actions to the action stack
@@ -1203,9 +1207,10 @@ FReply FRigVMGraphDetailCustomizationImpl::OnAddNewInputClicked()
 						DefaultValue = LastPin->GetDefaultValue();
 					}
 				}
-			}
 
-			Controller->AddExposedPin(ArgumentName, ERigVMPinDirection::Input, CPPType, CPPTypeObjectPath, DefaultValue, true, true);
+				TGuardValue<bool> GuardEditGraph(LibraryNode->GetContainedGraph()->bEditable, true);
+				Controller->AddExposedPin(ArgumentName, ERigVMPinDirection::Input, CPPType, CPPTypeObjectPath, DefaultValue, true, true);
+			}
 		}
 	}
 	return FReply::Unhandled();
@@ -1223,7 +1228,11 @@ FReply FRigVMGraphDetailCustomizationImpl::OnAddNewOutputClicked()
 			FString DefaultValue = TEXT("False");
 			// todo: base decisions on types on last argument
 
-			Controller->AddExposedPin(ArgumentName, ERigVMPinDirection::Output, CPPType, CPPTypeObjectPath, DefaultValue, true, true);
+			if (URigVMGraph* Model = WeakModel.Get())
+			{
+				TGuardValue<bool> GuardEditGraph(Model->bEditable, true);
+				Controller->AddExposedPin(ArgumentName, ERigVMPinDirection::Output, CPPType, CPPTypeObjectPath, DefaultValue, true, true);
+			}
 		}
 	}
 	return FReply::Unhandled();

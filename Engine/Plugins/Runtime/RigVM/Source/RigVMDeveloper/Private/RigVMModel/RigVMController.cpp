@@ -12202,7 +12202,13 @@ bool URigVMController::SetArrayPinSize(const FString& InArrayPinPath, int32 InSi
 		GetActionStack()->BeginAction(Action);
 	}
 
-	InSize = FMath::Max<int32>(InSize, 0);
+	int32 MinSize = 0;
+	if(Pin->IsExecuteContext() || Pin->IsFixedSizeArray())
+	{
+		MinSize = 1;
+	}
+
+	InSize = FMath::Max<int32>(InSize, MinSize);
 	int32 AddedPins = 0;
 	int32 RemovedPins = 0;
 
@@ -13734,6 +13740,34 @@ bool URigVMController::RemoveExposedPin(const FName& InPinName, bool bSetupUndoR
 	if (Pin == nullptr)
 	{
 		return false;
+	}
+
+	if (URigVMAggregateNode* AggregateNode = Cast<URigVMAggregateNode>(LibraryNode))
+	{
+		if (AggregateNode->IsInputAggregate())
+		{
+			if (Pin->GetDirection() != ERigVMPinDirection::Input)
+			{
+				return false;
+			}
+
+			if (AggregateNode->GetAggregateInputs().Num() <= 2)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			if (Pin->GetDirection() != ERigVMPinDirection::Output)
+			{
+				return false;
+			}
+
+			if (AggregateNode->GetAggregateOutputs().Num() <= 2)
+			{
+				return false;
+			}
+		}
 	}
 
 	if(bSetupUndoRedo)

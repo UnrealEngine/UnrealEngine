@@ -253,6 +253,9 @@ private:
 	friend class URigVMNode;
 	friend struct FRigVMClient;
 	friend struct FRigVMControllerObjectFactory;
+	friend class FRigVMFunctionArgumentLayout;
+	friend class FRigVMFunctionArgumentReorderDragDropHandler;
+	friend class FRigVMGraphDetailCustomizationImpl;
 };
 
 #undef UE_API
