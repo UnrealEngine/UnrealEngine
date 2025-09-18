@@ -251,6 +251,7 @@ enum class EInstallBundleRequestFlags : uint32
 	SkipMount = (1 << 5),
 	AsyncMount = (1 << 6),
 	UpdateBundleReports = (1 << 7), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
+	ExplicitUpdateList = (1 << 8),
 	Defaults = None,
 };
 ENUM_CLASS_FLAGS(EInstallBundleRequestFlags)

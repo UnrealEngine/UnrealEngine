@@ -123,11 +123,14 @@ bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginNa
 	bool bIsAvailable = false;
 	if (!Bundles.IsEmpty())
 	{
-		TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> MaybeInstallState = BundleManager->GetInstallStateSynchronous(Bundles, false);
+		TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> MaybeInstallState = BundleManager->GetInstallStateSynchronous(Bundles, true);
 		if (MaybeInstallState.HasValue())
 		{
 			const FInstallBundleCombinedInstallState& InstallState = MaybeInstallState.GetValue();
 			bIsAvailable = Algo::AllOf(Bundles, [&InstallState](FName BundleName) { return InstallState.IndividualBundleStates.Contains(BundleName); });
+			bIsAvailable &= ensureMsgf(InstallState.IndividualBundleStates.Num() <= Bundles.Num(),
+				TEXT("UGameFeatureOptionalContentInstaller does not support dependencies tracking. Check optional install bundle dependencies for plugin %s."),
+				*PluginName);
 		}
 	}
 
@@ -140,7 +143,7 @@ bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginNa
 	{
 		UE_LOG(LogGameFeatures, Log, TEXT("Requesting update for %s"), *Bundle.ToString());
 	}
-	EInstallBundleRequestFlags InstallFlags = EInstallBundleRequestFlags::AsyncMount;
+	EInstallBundleRequestFlags InstallFlags = EInstallBundleRequestFlags::AsyncMount | EInstallBundleRequestFlags::ExplicitUpdateList;
 	if (bIsPredownload)
 	{
 		InstallFlags |= EInstallBundleRequestFlags::SkipMount;
