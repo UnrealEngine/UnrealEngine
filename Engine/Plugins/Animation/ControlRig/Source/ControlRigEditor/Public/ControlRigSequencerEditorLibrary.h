@@ -30,6 +30,7 @@ struct FBakingAnimationKeySettings;
 struct FMergeAnimLayerSettings;
 class UControlRig;
 class UAnimLayer;
+class UAIESelectionSets;
 
 USTRUCT(BlueprintType)
 struct FControlRigSequencerBindingProxy
@@ -1212,7 +1213,7 @@ public:
 	static UE_API bool MergeAnimLayersWithSettings(const TArray<int32>& Indices, const FMergeAnimLayerSettings& MergeAnimLayerSettings);
 
 	/**
-	* Get the animation layer objects, will create it by default if it doesn't exist
+	* Get the animation layer objects, will create it bAddIfDoesNotExist is set to true
 	* @param bAddIfDoesNotExist If it doesn't exist create it
 	* @return Returns array of anim layer objects if they exist on active Sequencer
 	*/
@@ -1226,6 +1227,14 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
 	static UE_API int32 GetAnimLayerIndex(UAnimLayer* AnimLayer);
+
+	/**
+	* Get the selection set objects, will create it bAddIfDoesNotExist is set to true
+	* @param bAddIfDoesNotExist If it doesn't exist create it
+	* @return Returns main selection set object that contains operations you can perform to create and use selection sets
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Selection Sets")
+	static UE_API UAIESelectionSets* GetSelectionSets(bool bAddIfDoesNotExist = true);
 
 };
 

@@ -83,15 +83,15 @@ struct FAIESelectionSetItem
 	FGuid Guid;
 	
 	/* The Name of the Set*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Data")
 	FText ItemName;
 
 	/* The collection of set items that make up the set, basically an array of names with some metadata*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Data")
 	TArray<FAIESelectionSetItemName> Names;
 
 	/* Viewing Data for the set, like location and color*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Data")
 	FAIESelectionSetItemViewData ViewData;
 
 	//currently not used but maybe in future
@@ -189,7 +189,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetShowAndSetSelectedOnly(bool bInShowSelectedOnly);
 		
-	/* Get the current set of active seletion sets based upon active actors. This function will set it up also if needed*/
+	/* Get the current set of active selection sets based upon active actors. This function will set it up also if needed*/
 	UFUNCTION(BlueprintCallable, Category = "State")
 	TArray<FGuid> GetActiveSelectionSets();
 
@@ -210,7 +210,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sets")
 	FGuid CreateSetItemFromSelection();
 	FGuid CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSequencer);
-
 
 	/* Create a mirrored selection set from an existing set. Will return empty FGuid if no set created*/
 	UFUNCTION(BlueprintCallable, Category = "Sets")
@@ -251,6 +250,14 @@ public:
 	/* Set selection set color*/
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool SetItemColor(const FGuid& InGuid, const FLinearColor& InColor);
+
+	/* Get selection set row*/
+	UFUNCTION(BlueprintPure, Category = "Set")
+	bool GetItemRow(const FGuid& InGuid, int32& OutRow) const;
+
+	/* Set selection set row*/
+	UFUNCTION(BlueprintCallable, Category = "Set")
+	bool SetItemRow(const FGuid& InGuid, int32 InRow);
 
 	/* Select from selection set, will select on the active actors*/
 	UFUNCTION(BlueprintCallable, Category = "Set")
@@ -327,8 +334,8 @@ public:
 private:
 	TArray<FGuid> SortSelectionSetsByRow(TArray<FGuid>& InSelectionSets);
 
-	//starting from AtRow increase or decrease row values, used for when changing row value or deleting the item
-	void UpdateRowValues(int32 AtRow, bool bIncrease);
+	//starting from StartRow going to EndRow(inclusive) increase or decrease row values, used for when changing row value or deleting the item
+	void UpdateRowValues(int32 StartRow, int32 EndRow, bool bIncrease);
 private:
 	//to handle selecting last selected object when none are selected
 	mutable TSet<FGuid> LastActiveSelectionSetsSet;
