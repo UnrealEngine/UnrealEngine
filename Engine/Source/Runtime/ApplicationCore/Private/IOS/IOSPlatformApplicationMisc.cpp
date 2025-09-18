@@ -315,6 +315,43 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDensit
 	return EScreenPhysicalAccuracy::Approximation;
 }
 
+EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize)
+{
+	EScreenPhysicalAccuracy Accuracy = EScreenPhysicalAccuracy::Unknown;
+	int32 ScreenDensity = CVarPhysicalScreenDensity.GetValueOnAnyThread();
+	if (ScreenDensity > 0)
+	{
+		Accuracy = EScreenPhysicalAccuracy::Truth;
+	}
+	else
+	{
+		UE_LOG(LogIOS, Warning, TEXT("ComputePhysicalScreenDimensions : Approximating ScreenDensity due to CVarPhysicalScreenDensity not set or unknown (%d)."), ScreenDensity);
+
+		const double NativeScale = [[UIScreen mainScreen] scale];
+		ScreenDensity = FMath::TruncToInt(163 * NativeScale);
+		if (ScreenDensity <= 0)
+		{
+			UE_LOG(LogIOS, Warning, TEXT("ComputePhysicalScreenDimensions : Incorrect ScreenDensity resulting in Unknown ScreenPhysicalAccuracy. ScreenDensity: %d"), ScreenDensity);
+			return EScreenPhysicalAccuracy::Unknown;
+		}
+
+		Accuracy = EScreenPhysicalAccuracy::Approximation;
+	}
+
+	CGRect NativeBounds = [[UIScreen mainScreen] nativeBounds];
+	const FVector2f NativeResolution = FVector2f((float)NativeBounds.size.width, (float)NativeBounds.size.height);
+	OutScreenDimensions = NativeResolution / (float)ScreenDensity;
+	OutScreenSize = OutScreenDimensions.Size();
+
+	UE_LOG(LogIOS, Display, TEXT("ComputePhysicalScreenDimensions - NativeResolution: %s, ScreenDensity: %d, OutScreenDimensions (inches): %s, OutScreenSize (inches): %f"),
+		*NativeResolution.ToString(),
+		ScreenDensity,
+		*OutScreenDimensions.ToString(),
+		OutScreenSize);
+
+	return Accuracy;
+}
+
 bool FIOSPlatformApplicationMisc::RequiresVirtualKeyboard()
 {
 #if !PLATFORM_TVOS
