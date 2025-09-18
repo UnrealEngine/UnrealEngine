@@ -39,6 +39,7 @@
 #include "VerseVM/VVMCreateFieldInlineCache.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMEmergentType.h"
+#include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFastFailureContext.h"
@@ -1988,6 +1989,39 @@ class AUTORTFM_DISABLE FInterpreter
 			Array->SetValueTransactionally(Context, Index, ValueToSet);
 			return {FOpResult::Return};
 		}
+		// NOTE: `VPersistentMap` is a subtype of `VMutableMap`, so keep it above `VMutableMap`
+		if (VPersistentMap* PMap = Container.DynamicCast<VPersistentMap>())
+		{
+			REQUIRE_CONCRETE(IncomingEffectToken);
+			if (!VerseVM::GetEngineEnvironment()->IsValidWeakMapKey(Argument))
+			{
+				RAISE_VERSE_RUNTIME_ERROR_CODE(ERuntimeDiagnostic::ErrRuntime_WeakMapInvalidKey);
+				return {FOpResult::Error};
+			}
+
+			if (VRef* Ref = PMap->Find(Context, Argument).ExtractTransparentRef())
+			{
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, bIsLive);
+			}
+
+			bool bIsNewKey = !PMap->Find(Context, Argument);
+			PMap->AddTransactionally(Context, Argument, ValueToSet);
+
+			if (bIsNewKey)
+			{
+				VFunction* Function = &GlobalProgram->GetUpdatePersistentWeakMapPlayer();
+				VRestValue* Dest = nullptr;
+				TArray<TWriteBarrier<VValue>> ArgumentArray = {TWriteBarrier<VValue>(Context, *PMap), TWriteBarrier<VValue>(Context, Argument)};
+				TArrayView<TWriteBarrier<VValue>> Arguments = ArgumentArray;
+				TArrayView<TWriteBarrier<VUniqueString>> NamedArguments;
+				TArrayView<TWriteBarrier<VValue>> NamedArgumentValues;
+				CallFunction(
+					Function, Function->Self.Get(), Arguments, NamedArguments, NamedArgumentValues, Dest,
+					NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
+			}
+
+			return {FOpResult::Return};
+		}
 		if (VMutableMap* Map = Container.DynamicCast<VMutableMap>())
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
@@ -2148,6 +2182,13 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			// TODO SOL-5621: We need to ensure the entire Key structure is concrete, not just the top-level.
 			REQUIRE_CONCRETE(Argument);
+
+			if (Callee.IsCellOfType<VPersistentMap>() && !VerseVM::GetEngineEnvironment()->IsValidWeakMapKey(Argument))
+			{
+				RAISE_VERSE_RUNTIME_ERROR_CODE(ERuntimeDiagnostic::ErrRuntime_WeakMapInvalidKey);
+				return {FOpResult::Error};
+			}
+
 			VMutableMap::SequenceType Slot;
 			VValue WrappedValue = MutableMap->FindWithSlot(Context, Argument, &Slot);
 			if (!WrappedValue)

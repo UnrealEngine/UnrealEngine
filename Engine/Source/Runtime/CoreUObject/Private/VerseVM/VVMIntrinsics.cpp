@@ -8,6 +8,7 @@
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMInt.h"
@@ -61,6 +62,18 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 
 	ConcatenateMaps.Set(Context, VNativeFunction::New(Context, 2, &ConcatenateMapsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)ConcatenateMaps"), GlobalFalse()));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ConcatenateMaps:)Native"), *ConcatenateMaps);
+
+	WeakMapType.Set(Context, VNativeFunction::New(Context, 1, &WeakMapTypeImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)weak_map"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)weak_map:)Native"), *WeakMapType);
+
+	FitsInPlayerMap.Set(Context, VNativeFunction::New(Context, 1, &FitsInPlayerMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)FitsInPlayerMap"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)FitsInPlayerMap:)Native"), *FitsInPlayerMap);
+
+	MakePersistentMap.Set(Context, VNativeFunction::New(Context, 3, &MakePersistentMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)MakePersistentMap"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakePersistentMap:)Native"), *MakePersistentMap);
+
+	NotifyPersistentMapMutation.Set(Context, VNativeFunction::New(Context, 3, &NotifyPersistentMapMutationImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)NotifyPersistentMapMutation"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)NotifyPersistentMapMutation:)Native"), *NotifyPersistentMapMutation);
 }
 
 FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
@@ -105,6 +118,51 @@ FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VVal
 	}));
 }
 
+FNativeCallResult VIntrinsics::WeakMapTypeImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	VArray& MapType = Arguments[0].StaticCast<VArray>();
+	V_RETURN(VWeakMapType::New(Context, MapType.GetValue(0), MapType.GetValue(1)));
+}
+
+FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_FAIL_UNLESS(VerseVM::GetEngineEnvironment()->FitsInPlayerMap(Arguments[0]));
+	V_RETURN(VValue());
+}
+
+FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 3); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_REQUIRE_CONCRETE(Arguments[1]);
+	V_REQUIRE_CONCRETE(Arguments[2]);
+
+	VRef& Out = Arguments[0].StaticCast<VRef>();
+	VValue ValueType = Arguments[1];
+	FString Path = FString(Arguments[2].StaticCast<VUniqueString>().AsStringView());
+	Out.SetNonTransactionally(Context, VPersistentMap::New(Context, ::MoveTemp(Path), ValueType));
+
+	V_RETURN(VValue());
+}
+
+FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 3); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_REQUIRE_CONCRETE(Arguments[1]);
+	V_REQUIRE_CONCRETE(Arguments[2]);
+
+	if (VPersistentMap* Map = Arguments[0].DynamicCast<VPersistentMap>())
+	{
+		Map->NotifyKeyUpdate(Context, Arguments[1], Arguments[2]);
+	}
+	V_RETURN(VValue());
+}
+
 template <typename TVisitor>
 void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 {
@@ -112,6 +170,10 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Ceil, TEXT("Ceil"));
 	Visitor.Visit(Floor, TEXT("Floor"));
 	Visitor.Visit(ConcatenateMaps, TEXT("ConcatenateMaps"));
+	Visitor.Visit(WeakMapType, TEXT("WeakMapType"));
+	Visitor.Visit(FitsInPlayerMap, TEXT("FitsInPlayerMap"));
+	Visitor.Visit(MakePersistentMap, TEXT("MakePersistentMap"));
+	Visitor.Visit(NotifyPersistentMapMutation, TEXT("NotifyPersistentMapMutation"));
 }
 
 } // namespace Verse

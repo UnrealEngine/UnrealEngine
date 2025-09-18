@@ -11,6 +11,7 @@
 
 namespace Verse
 {
+struct VFunction;
 struct VIntrinsics;
 struct VMapBase;
 
@@ -38,6 +39,9 @@ struct VProgram : VCell
 	VIntrinsics& GetIntrinsics() const { return *Intrinsics.Get(); }
 	void AddIntrinsics(FAllocationContext Context, VIntrinsics& InIntrinsics) { Intrinsics.Set(Context, InIntrinsics); }
 
+	VFunction& GetUpdatePersistentWeakMapPlayer() const { return *UpdatePersistentWeakMapPlayer.Get(); }
+	void AddUpdatePersistentWeakMapPlayer(FAllocationContext Context, VFunction& InUpdatePersistentWeakMapPlayer) { UpdatePersistentWeakMapPlayer.Set(Context, InUpdatePersistentWeakMapPlayer); }
+
 	COREUOBJECT_API void Reset(FAllocationContext Context);
 
 	static VProgram& New(FAllocationContext Context, uint32 Capacity)
@@ -56,6 +60,7 @@ private:
 	TWriteBarrier<VWeakCellMap> TupleTypeMap;
 	TWriteBarrier<VMapBase> ImportMap; // For reverse lookup UField -> VNamedType
 	TWriteBarrier<VIntrinsics> Intrinsics;
+	TWriteBarrier<VFunction> UpdatePersistentWeakMapPlayer;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

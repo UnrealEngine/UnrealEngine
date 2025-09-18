@@ -10,8 +10,10 @@
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
+#include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -350,6 +352,84 @@ FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* 
 	V_RETURN(Result);
 }
 
+VPersistentMap& VPersistentMap::New(FAllocationContext Context)
+{
+	std::byte* Cell = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
+	return *(new (Cell) VPersistentMap(Context));
+}
+
+VPersistentMap& VPersistentMap::New(FAllocationContext Context, FString Path, VValue ValueType)
+{
+	VPersistentMap& Ret = New(Context);
+	Ret.Path = Path;
+	Ret.ValueType.Set(Context, ValueType);
+	Ret.RegisterWithSaveService();
+	return Ret;
+}
+
+void VPersistentMap::SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VPersistentMap::New(Context);
+	}
+}
+
+void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	VMapBase::SerializeImpl(Context, Visitor);
+	Visitor.Visit(ValueType, TEXT("ValueType"));
+
+	if (Visitor.IsLoading())
+	{
+		FUtf8String ScratchValue;
+		Visitor.Visit(ScratchValue, TEXT("Path"));
+		Path = FString(ScratchValue);
+
+		RegisterWithSaveService();
+	}
+	else
+	{
+		FUtf8String ScratchValue = FUtf8String(Path);
+		Visitor.Visit(ScratchValue, TEXT("Path"));
+	}
+}
+
+void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value)
+{
+	const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+		if (UpdatedPairs.IsEmpty())
+		{
+			AutoRTFM::OnCommit([this] {
+				TArray<FUpdatedPersistentPairVM> Pairs;
+				Pairs.Reserve(UpdatedPairs.Num());
+				for (auto It : UpdatedPairs)
+				{
+					Pairs.Add(FUpdatedPersistentPairVM(Path, It.Key, It.Value));
+				}
+				VerseVM::GetEngineEnvironment()->GetPersistence()->UpdatePersistentPairs(
+					Pairs.GetData(), Pairs.GetData() + Pairs.Num());
+				// This doesn't need to be in an abort handler because the adds will be automatically rolled back on abort.
+				UpdatedPairs.Empty();
+			});
+		}
+		UpdatedPairs.Add(Key, Value);
+	});
+	check(AutoRTFM::EContextStatus::OnTrack == Status);
+}
+
+template <typename TVisitor>
+void VPersistentMap::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(ValueType, TEXT("ValueType"));
+	V_DIE_UNLESS_MSG(UpdatedPairs.IsEmpty(), "GC run before updated pairs were cleared - was it not cleared in the transaction?");
+}
+
+void VPersistentMap::RegisterWithSaveService()
+{
+	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, *this);
+}
+
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VMap);
 TGlobalTrivialEmergentTypePtr<&VMap::StaticCppClassInfo> VMap::GlobalTrivialEmergentType;
@@ -357,6 +437,9 @@ TGlobalTrivialEmergentTypePtr<&VMap::StaticCppClassInfo> VMap::GlobalTrivialEmer
 DEFINE_DERIVED_VCPPCLASSINFO(VMutableMap);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VMutableMap);
 TGlobalTrivialEmergentTypePtr<&VMutableMap::StaticCppClassInfo> VMutableMap::GlobalTrivialEmergentType;
-} // namespace Verse
 
+DEFINE_DERIVED_VCPPCLASSINFO(VPersistentMap);
+TGlobalTrivialEmergentTypePtr<&VPersistentMap::StaticCppClassInfo> VPersistentMap::GlobalTrivialEmergentType;
+
+} // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

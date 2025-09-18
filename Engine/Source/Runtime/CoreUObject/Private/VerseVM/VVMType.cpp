@@ -107,6 +107,23 @@ VVoidType::VVoidType(FAllocationContext Context)
 {
 }
 
+DEFINE_DERIVED_VCPPCLASSINFO(VMapType)
+DEFINE_TRIVIAL_VISIT_REFERENCES(VMapType)
+TGlobalTrivialEmergentTypePtr<&VMapType::StaticCppClassInfo> VMapType::GlobalTrivialEmergentType;
+
+void VMapType::SerializeLayout(FAllocationContext Context, VMapType*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VMapType::New(Context, VValue(), VValue());
+	}
+}
+
+void VMapType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	VWeakMapType::SerializeImpl(Context, Visitor);
+}
+
 DEFINE_PRIMITIVE_TYPE(Any)
 DEFINE_PRIMITIVE_TYPE(Comparable)
 DEFINE_PRIMITIVE_TYPE(Logic)
@@ -152,7 +169,7 @@ DEFINE_STRUCTURAL_TYPE(Generator, TYPE_FIELDS)
 #undef TYPE_FIELDS
 
 #define TYPE_FIELDS(Field) Field(KeyType), Field(ValueType)
-DEFINE_STRUCTURAL_TYPE(Map, TYPE_FIELDS)
+DEFINE_STRUCTURAL_TYPE(WeakMap, TYPE_FIELDS)
 #undef TYPE_FIELDS
 
 DEFINE_PRIMITIVE_TYPE(Reference)

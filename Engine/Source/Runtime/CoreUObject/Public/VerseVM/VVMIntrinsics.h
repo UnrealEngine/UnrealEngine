@@ -24,6 +24,10 @@ struct VIntrinsics : VCell
 	TWriteBarrier<VNativeFunction> Ceil;
 	TWriteBarrier<VNativeFunction> Floor;
 	TWriteBarrier<VNativeFunction> ConcatenateMaps;
+	TWriteBarrier<VNativeFunction> WeakMapType;
+	TWriteBarrier<VNativeFunction> FitsInPlayerMap;
+	TWriteBarrier<VNativeFunction> MakePersistentMap;
+	TWriteBarrier<VNativeFunction> NotifyPersistentMapMutation;
 
 	static VIntrinsics& New(FAllocationContext Context, VPackage& BuiltInPackage)
 	{
@@ -37,6 +41,10 @@ private:
 	COREUOBJECT_API static FNativeCallResult CeilImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult FloorImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult WeakMapTypeImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult FitsInPlayerMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
 
 	VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage);
 };
