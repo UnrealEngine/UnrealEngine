@@ -9,9 +9,11 @@
 
 
 
+FText FMetaHumanVideoLiveLinkSource::SourceType = LOCTEXT("MetaHumanVideo", "MetaHuman (Video)");
+
 FText FMetaHumanVideoLiveLinkSource::GetSourceType() const
 {
-	return LOCTEXT("MetaHumanVideo", "MetaHuman (Video)");
+	return FMetaHumanVideoLiveLinkSource::SourceType;
 }
 
 TSubclassOf<ULiveLinkSourceSettings> FMetaHumanVideoLiveLinkSource::GetSettingsClass() const

@@ -10,7 +10,7 @@ void UMetaHumanLocalLiveLinkSourceSettings::SetSource(FMetaHumanLocalLiveLinkSou
 	Source = InSource;
 }
 
-void UMetaHumanLocalLiveLinkSourceSettings::RequestSubjectCreation(const FString& InSubjectName, UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings)
+FLiveLinkSubjectKey UMetaHumanLocalLiveLinkSourceSettings::RequestSubjectCreation(const FString& InSubjectName, UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings)
 {
-	Source->RequestSubjectCreation(InSubjectName, InMetaHumanLocalLiveLinkSubjectSettings);
+	return Source->RequestSubjectCreation(InSubjectName, InMetaHumanLocalLiveLinkSubjectSettings);
 }

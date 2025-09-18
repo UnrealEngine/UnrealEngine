@@ -8,7 +8,7 @@
 
 
 
-UCLASS()
+UCLASS(BlueprintType)
 class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanVideoLiveLinkSubjectSettings : public UMetaHumanVideoBaseLiveLinkSubjectSettings
 {
 public:

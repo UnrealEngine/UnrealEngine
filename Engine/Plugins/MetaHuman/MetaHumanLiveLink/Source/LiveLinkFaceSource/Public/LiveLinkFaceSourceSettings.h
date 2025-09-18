@@ -49,7 +49,7 @@ private:
 
 	FLiveLinkFaceSource* Source = nullptr;
 	FString Address;
-	uint16 Port = 14785;
+	uint16 Port = 14785; // If you change this be sure to update the default port number in LiveLinkFaceSourceBlueprint.h
 	FString SubjectName;
 
 	void UpdateConnectionString();

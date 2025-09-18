@@ -267,3 +267,84 @@ void UMetaHumanLiveLinkSubjectSettings::CaptureNeutralHeadPose()
 
 	CaptureNeutralHeadPoseCountdown = 10;
 }
+
+void UMetaHumanLiveLinkSubjectSettings::SetCalibrationProperties(const TArray<FName>& InProperties)
+{
+	Properties = InProperties;
+
+	if (Calibration)
+	{
+		Calibration->SetProperties(Properties);
+	}
+}
+
+void UMetaHumanLiveLinkSubjectSettings::GetCalibrationProperties(TArray<FName>& OutProperties) const
+{
+	OutProperties = Properties;
+}
+
+void UMetaHumanLiveLinkSubjectSettings::SetCalibrationAlpha(float InAlpha)
+{
+	Alpha = InAlpha;
+
+	if (Calibration)
+	{
+		Calibration->SetAlpha(Alpha);
+	}
+}
+
+void UMetaHumanLiveLinkSubjectSettings::GetCalibrationAlpha(float& OutAlpha) const
+{
+	OutAlpha = Alpha;
+}
+
+void UMetaHumanLiveLinkSubjectSettings::SetCalibrationNeutralFrame(const TArray<float>& InNeutralFrame)
+{
+	NeutralFrame = InNeutralFrame;
+
+	if (Calibration)
+	{
+		Calibration->SetNeutralFrame(NeutralFrame);
+	}
+}
+
+void UMetaHumanLiveLinkSubjectSettings::GetCalibrationNeutralFrame(TArray<float>& OutNeutralFrame) const
+{
+	OutNeutralFrame = NeutralFrame;
+}
+
+void UMetaHumanLiveLinkSubjectSettings::SetSmoothing(UMetaHumanRealtimeSmoothingParams* InSmoothing)
+{
+	Parameters = InSmoothing;
+
+	Smoothing.Reset();
+}
+
+void UMetaHumanLiveLinkSubjectSettings::GetSmoothing(UMetaHumanRealtimeSmoothingParams*& OutSmoothing) const
+{
+	OutSmoothing = Parameters;
+}
+
+void UMetaHumanLiveLinkSubjectSettings::SetNeutralHeadTranslation(const FVector& InNeutralHeadTranslation)
+{
+	NeutralHeadTranslation = InNeutralHeadTranslation;
+
+	NeutralHeadPoseInverse = FTransform(NeutralHeadOrientation, NeutralHeadTranslation).Inverse();
+}
+
+void UMetaHumanLiveLinkSubjectSettings::GetNeutralHeadTranslation(FVector& OutNeutralHeadTranslation) const
+{
+	OutNeutralHeadTranslation = NeutralHeadTranslation;
+}
+
+void UMetaHumanLiveLinkSubjectSettings::SetNeutralHeadOrientation(const FRotator& InNeutralHeadOrientation)
+{
+	NeutralHeadOrientation = InNeutralHeadOrientation;
+
+	NeutralHeadPoseInverse = FTransform(NeutralHeadOrientation, NeutralHeadTranslation).Inverse();
+}
+
+void UMetaHumanLiveLinkSubjectSettings::GetNeutralHeadOrientation(FRotator& OutNeutralHeadOrientation) const
+{
+	OutNeutralHeadOrientation = NeutralHeadOrientation;
+}

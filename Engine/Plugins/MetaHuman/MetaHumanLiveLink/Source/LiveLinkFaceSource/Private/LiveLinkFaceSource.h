@@ -21,6 +21,8 @@ class FLiveLinkFaceSource : public ILiveLinkSource, public TSharedFromThis<FLive
 {
 public:
 
+	static FText SourceType;
+
 	FLiveLinkFaceSource(const FString& InConnectionString);
 	virtual ~FLiveLinkFaceSource() override;
 
@@ -40,6 +42,8 @@ public:
 	void Connect(const ULiveLinkFaceSourceSettings* InSettings);
 	
 	void Stop();
+
+	const FGuid& GetSourceGuid() const;
 
 private:
 

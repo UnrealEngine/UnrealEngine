@@ -10,6 +10,8 @@ class FMetaHumanVideoLiveLinkSource : public FMetaHumanLocalLiveLinkSource
 {
 public:
 
+	static FText SourceType;
+
 	virtual FText GetSourceType() const override;
 	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override;
 

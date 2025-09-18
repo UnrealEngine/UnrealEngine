@@ -22,6 +22,8 @@ DEFINE_LOG_CATEGORY(LogLiveLinkFaceSource);
 
 #define LOCTEXT_NAMESPACE "FLiveLinkFaceSource"
 
+FText FLiveLinkFaceSource::SourceType = LOCTEXT("SourceType", "Live Link Face");
+
 FLiveLinkFaceSource::FLiveLinkFaceSource(const FString& InConnectionString)
 	: Status(Disconnected)
 	, ConnectionString(InConnectionString)
@@ -65,7 +67,7 @@ bool FLiveLinkFaceSource::RequestSourceShutdown()
 
 FText FLiveLinkFaceSource::GetSourceType() const
 {
-	return LOCTEXT("SourceType", "Live Link Face");
+	return FLiveLinkFaceSource::SourceType;
 }
 
 FText FLiveLinkFaceSource::GetSourceMachineName() const
@@ -168,6 +170,11 @@ void FLiveLinkFaceSource::Stop()
 	}
 
 	Status = Disconnected;
+}
+
+const FGuid& FLiveLinkFaceSource::GetSourceGuid() const 
+{ 
+	return SourceGuid; 
 }
 
 bool FLiveLinkFaceSource::InitUdpReceiver()

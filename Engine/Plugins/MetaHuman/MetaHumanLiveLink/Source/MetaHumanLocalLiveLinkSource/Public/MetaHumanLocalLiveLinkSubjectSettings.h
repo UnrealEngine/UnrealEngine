@@ -11,7 +11,7 @@
 
 
 
-UCLASS()
+UCLASS(BlueprintType)
 class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanLocalLiveLinkSubjectSettings : public UMetaHumanLiveLinkSubjectSettings
 {
 public:
@@ -46,4 +46,10 @@ public:
 
 	UPROPERTY(Transient, VisibleAnywhere, Category = "nocategory", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	FString Remove;
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void ReloadSubject();
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void RemoveSubject();
 };
