@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
 
 template <class ContainerType>
 class TLinkedListIteratorBase
