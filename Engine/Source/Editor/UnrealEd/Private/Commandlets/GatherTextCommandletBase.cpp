@@ -23,6 +23,42 @@ DEFINE_LOG_CATEGORY_STATIC(LogGatherTextCommandletBase, Log, All);
 FGatherTextDelegates::FGetAdditionalGatherPaths FGatherTextDelegates::GetAdditionalGatherPaths;
 FGatherTextDelegates::FGetAdditionalGatherPathsForContext FGatherTextDelegates::GetAdditionalGatherPathsForContext;
 
+const TCHAR* LexToString(EGatherTextCommandletPhase Phase)
+{
+#define GATHERTEXTPHASETOSTRING(PhaseName) case EGatherTextCommandletPhase::PhaseName: return TEXT(#PhaseName)
+	switch (Phase)
+	{
+		GATHERTEXTPHASETOSTRING(PreInitialize);
+		GATHERTEXTPHASETOSTRING(Initialize);
+		GATHERTEXTPHASETOSTRING(PostInitialize);
+		GATHERTEXTPHASETOSTRING(PreUpdateManifests);
+		GATHERTEXTPHASETOSTRING(UpdateManifests);
+		GATHERTEXTPHASETOSTRING(PostUpdateManifests);
+		GATHERTEXTPHASETOSTRING(PreUpdateArchives);
+		GATHERTEXTPHASETOSTRING(UpdateArchives);
+		GATHERTEXTPHASETOSTRING(PostUpdateArchives);
+		GATHERTEXTPHASETOSTRING(PreImport);
+		GATHERTEXTPHASETOSTRING(Import);
+		GATHERTEXTPHASETOSTRING(PostImport);
+		GATHERTEXTPHASETOSTRING(PreExport);
+		GATHERTEXTPHASETOSTRING(Export);
+		GATHERTEXTPHASETOSTRING(PostExport);
+		GATHERTEXTPHASETOSTRING(PreCompile);
+		GATHERTEXTPHASETOSTRING(Compile);
+		GATHERTEXTPHASETOSTRING(PostCompile);
+		GATHERTEXTPHASETOSTRING(PreFinalize);
+		GATHERTEXTPHASETOSTRING(Finalize);
+		GATHERTEXTPHASETOSTRING(PostFinalize);
+		GATHERTEXTPHASETOSTRING(Undefined);
+		default:
+			break;
+	}
+#undef GATHERTEXTPHASETOSTRING
+
+	checkf(false, TEXT("Unknown EGatherTextCommandletPhase!"));
+	return TEXT("Unknown");
+}
+
 //////////////////////////////////////////////////////////////////////////
 //UGatherTextCommandletBase
 

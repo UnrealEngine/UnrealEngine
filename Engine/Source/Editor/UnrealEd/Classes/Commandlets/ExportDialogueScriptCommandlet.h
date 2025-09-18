@@ -62,6 +62,8 @@ public:
 	virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
 
+	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::Export; }
+
 private:
 	static FString GenerateCSVHeader();
 	static FString GenerateCSVRow(const FDialogueScriptEntry& InDialogueScriptEntry);

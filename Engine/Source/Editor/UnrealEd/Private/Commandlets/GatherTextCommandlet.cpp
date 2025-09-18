@@ -2,6 +2,7 @@
 
 #include "Commandlets/GatherTextCommandlet.h"
 
+#include "Async/ParallelFor.h"
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
 #include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
@@ -22,6 +23,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogGatherTextCommandlet, Log, All);
 namespace GatherTextCommandlet
 {
 	static constexpr int32 LocalizationLogIdentifier = 304;
+
+	static bool bForceLegacyScheduler = false;
+	static FAutoConsoleVariableRef CVarForceLegacyScheduler(TEXT("Localization.ForceGatherTextLegacyScheduler"), bForceLegacyScheduler, TEXT("True to force the GatherText commandlet to use the legacy scheduler for its tasks, or false to use the new scheduler"));
+
+	static bool bAllowParallelTasks = true;
+	static FAutoConsoleVariableRef CVarAllowParallelTasks(TEXT("Localization.AllowParallelGatherTextTasks"), bAllowParallelTasks, TEXT("True to allow the GatherText commandlet to run tasks in parallel, or false to force everything to run in sequence"));
 }
 
 /**
@@ -85,7 +92,7 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 			else
 			{
 				UE_LOGFMT(LogGatherTextCommandlet, Warning, "There are no config file paths in specified config ,list '{configList}'. Please check to see the is correctly populated.",
-					("configList", **ConfigListFileParamPtr),
+					("configList", *ConfigListFileParamPtr),
 					("id", GatherTextCommandlet::LocalizationLogIdentifier)
 				);
 			}
@@ -93,7 +100,7 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		else
 		{
 			UE_LOGFMT(LogGatherTextCommandlet, Warning, "Specified config list file '{configList}' does not exist. No additional config files from -ConfigList can be added.",
-				("configList", **ConfigListFileParamPtr),
+				("configList", *ConfigListFileParamPtr),
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 		}
@@ -110,18 +117,22 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		{
 			GatherTextConfigPath = FPaths::Combine(*ProjectBasePath, *GatherTextConfigPath);
 		}
+		GatherTextConfigPath = FConfigCacheIni::NormalizeConfigIniPath(GatherTextConfigPath);
 	}
 
 	if (GatherTextConfigPaths.Num() == 0)
 	{
 		UE_LOGFMT(LogGatherTextCommandlet, Error, "-config or -ConfigList not specified. If -ConfigList was specified, please check that the file path is valid.\n{usageText}",
-			("usageText", *UsageText),
+			("usageText", UsageText),
 			("id", GatherTextCommandlet::LocalizationLogIdentifier)
 		);
 		return -1;
 	}
 
-	const bool bRunningInPreview = Switches.Contains(UGatherTextCommandletBase::PreviewSwitch);
+	bLegacyScheduler = GatherTextCommandlet::bForceLegacyScheduler || Switches.Contains(TEXT("LegacyScheduler"));
+	UE_LOG(LogGatherTextCommandlet, Display, TEXT("LegacyScheduler: %s"), bLegacyScheduler ? TEXT("Yes") : TEXT("No"));
+
+	bRunningInPreview = Switches.Contains(UGatherTextCommandletBase::PreviewSwitch);
 	if (bRunningInPreview)
 	{
 		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Running commandlet in preview mode. Some child commandlets and steps will be skipped."));
@@ -150,41 +161,65 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		if (!CommandletSourceControlInfo->IsReady(SCCErrorStr))
 		{
 			UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision Control error: {error}",
-				("error", *SCCErrorStr.ToString()),
+				("error", SCCErrorStr.ToString()),
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 			return -1;
 		}
 	}
-
-	FScopedSlowTask SlowTask(GatherTextConfigPaths.Num(), (EmbeddedContext && EmbeddedContext->SlowTaskMessageOverride) ? *EmbeddedContext->SlowTaskMessageOverride : NSLOCTEXT("GatherTextCommandlet", "GatherTextTask", "Running Localization Tasks for Targets..."));
 
 	double AllCommandletExecutionStartTime = FPlatformTime::Seconds();
-	for (const FString& GatherTextConfigPath : GatherTextConfigPaths)
-	{
-		SlowTask.EnterProgressFrame();
 
-		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+	ON_SCOPE_EXIT
+	{
+		for (const FString& GatherTextConfigPath : GatherTextConfigPaths)
 		{
-			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
-				("id", GatherTextCommandlet::LocalizationLogIdentifier)
-			);
+			if (GConfig->FindConfigFile(GatherTextConfigPath))
+			{
+				GConfig->UnloadFile(GatherTextConfigPath);
+			}
+		}
+	};
+
+	// Schedule the work
+	{
+		if (!ScheduleGatherConfigs(GatherTextConfigPaths, CommandletSourceControlInfo, Tokens, Switches, ParamVals))
+		{
 			return -1;
 		}
 
-		if (EmbeddedContext)
+		if (Switches.Contains(TEXT("ScheduleOnly")))
 		{
-			EmbeddedContext->RunTick();
-		}
-
-		const int32 Result = ProcessGatherConfig(GatherTextConfigPath, CommandletSourceControlInfo, Tokens, Switches, ParamVals);
-		if (Result != 0)
-		{
-			UGatherTextFromSourceCommandlet::LogStats();
-			return Result;
+			// Only wanted to see how the tasks would be scheduled, but not actually run the work
+			return 0;
 		}
 	}
-	UGatherTextFromSourceCommandlet::LogStats();
+
+	// Execute the work
+	{
+		ON_SCOPE_EXIT
+		{
+			UGatherTextFromSourceCommandlet::LogStats();
+		};
+
+		if (!ExecuteGatherTextPhases(CommandletSourceControlInfo))
+		{
+			if (CommandletSourceControlInfo.IsValid() && !bDisableSubmit)
+			{
+				FText SCCErrorStr;
+				if (!CommandletSourceControlInfo->CleanUp(SCCErrorStr))
+				{
+					UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision Control error: {error}",
+						("error", SCCErrorStr.ToString()),
+						("id", GatherTextCommandlet::LocalizationLogIdentifier)
+					);
+				}
+			}
+			return -1;
+		}
+	}
+
+	CleanupStalePlatformData();
 
 	if (CommandletSourceControlInfo.IsValid() && !bDisableSubmit)
 	{
@@ -196,13 +231,13 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		else
 		{
 			UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision control error: {error}",
-				("error", *SCCErrorStr.ToString()),
+				("error", SCCErrorStr.ToString()),
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 			if (!CommandletSourceControlInfo->CleanUp(SCCErrorStr))
 			{
 				UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision control error post-cleanup: {error}",
-					("error", *SCCErrorStr.ToString()),
+					("error", SCCErrorStr.ToString()),
 					("id", GatherTextCommandlet::LocalizationLogIdentifier)
 				);
 			}
@@ -216,20 +251,98 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	return 0;
 }
 
-int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfigPath, const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo, const TArray<FString>& Tokens, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals)
+bool UGatherTextCommandlet::ScheduleGatherConfigs(const TArray<FString>& GatherTextConfigPaths, const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo, const TArray<FString>& Tokens, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals)
 {
-	GConfig->LoadFile(*GatherTextConfigPath);
+	FScopedSlowTask SlowTask(GatherTextConfigPaths.Num(), (EmbeddedContext && EmbeddedContext->SlowTaskMessageOverride) ? *EmbeddedContext->SlowTaskMessageOverride : NSLOCTEXT("GatherTextCommandlet", "GatherTextTask.SchedulingTasks", "Scheduling Localization Tasks for Targets..."));
 
-	if (!GConfig->FindConfigFile(*GatherTextConfigPath))
+	// Schedule the set of localization tasks we will run, as that needs to happen on the game-thread
+	for (const FString& GatherTextConfigPath : GatherTextConfigPaths)
 	{
-		UE_LOGFMT(LogGatherTextCommandlet, Error, "Loading Config File '{configFile}' failed.",
-			("configFile", *GatherTextConfigPath),
-			("id", GatherTextCommandlet::LocalizationLogIdentifier)
-		);
-		return -1; 
+		SlowTask.EnterProgressFrame();
+
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return false;
+		}
+
+		if (!GConfig->Find(GatherTextConfigPath))
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "Loading Config File '{configFile}' failed.",
+				("configFile", GatherTextConfigPath),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return false;
+		}
+
+		if (!ScheduleGatherConfig(GatherTextConfigPath, CommandletSourceControlInfo, Tokens, Switches, ParamVals))
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "Scheduling tasks from '{configFile}' failed.",
+				("configFile", GatherTextConfigPath),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return false;
+		}
 	}
 
-	UE_LOG(LogGatherTextCommandlet, Display, TEXT("Beginning GatherText Commandlet for '%s'"), *GatherTextConfigPath);
+	// If any phases only have a single parallel task, then just add that to the end of the sequential tasks as the parallelization will just add overhead
+	for (int32 PhaseIndex = (int32)EGatherTextCommandletPhase::FirstPhase; PhaseIndex < (int32)EGatherTextCommandletPhase::NumPhases; ++PhaseIndex)
+	{
+		if (FGatherTextCommandletPhase& Phase = GatherTextPhases[PhaseIndex];
+			Phase.ParallelTasks.Num() == 1)
+		{
+			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Phase '%s' has a single parallel task. Adding it to the end of its sequential tasks."), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+			Phase.SequentialTasks.Add(MoveTemp(Phase.ParallelTasks[0]));
+			Phase.ParallelTasks.Reset();
+		}
+	}
+
+	// Log the full set of work that we scheduled for each phase
+	for (int32 PhaseIndex = (int32)EGatherTextCommandletPhase::FirstPhase; PhaseIndex < (int32)EGatherTextCommandletPhase::NumPhases; ++PhaseIndex)
+	{
+		auto BuildTaskStatsReport =
+			[](const TArray<FGatherTextCommandletTask>& TasksArray)
+			{
+				TMap<FName, int32> NumTasksByClass;
+				for (const FGatherTextCommandletTask& Task : TasksArray)
+				{
+					++NumTasksByClass.FindOrAdd(Task.Commandlet->GetClass()->GetFName());
+				}
+
+				FString TaskStatsReport;
+				{
+					bool bAddComma = false;
+					for (const TTuple<FName, int32>& NumTasksForClass : NumTasksByClass)
+					{
+						if (bAddComma)
+						{
+							TaskStatsReport += TEXT(", ");
+						}
+						TaskStatsReport.AppendInt(NumTasksForClass.Value);
+						TaskStatsReport += TEXT(' ');
+						NumTasksForClass.Key.AppendString(TaskStatsReport);
+						bAddComma = true;
+					}
+				}
+				return TaskStatsReport;
+			};
+
+		const FGatherTextCommandletPhase& Phase = GatherTextPhases[PhaseIndex];
+		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Phase '%s':\n\t%d sequential task(s): %s\n\t%d parallel tasks(s): %s"),
+			LexToString((EGatherTextCommandletPhase)PhaseIndex),
+			Phase.SequentialTasks.Num(), *BuildTaskStatsReport(Phase.SequentialTasks),
+			Phase.ParallelTasks.Num(), *BuildTaskStatsReport(Phase.ParallelTasks)
+			);
+	}
+
+	return true;
+}
+
+bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfigPath, const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo, const TArray<FString>& Tokens, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals)
+{
+	UE_LOG(LogGatherTextCommandlet, Display, TEXT("Scheduling GatherText tasks for '%s'"), *GatherTextConfigPath);
 
 	// Read in the platform split mode to use
 	ELocTextPlatformSplitMode PlatformSplitMode = ELocTextPlatformSplitMode::None;
@@ -305,35 +418,19 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 		GeneratedParamsAndSwitches += FString::Printf(TEXT(" -%s"), *Switch);
 	}
 
-	FScopedSlowTask SlowTask(StepNames.Num(), NSLOCTEXT("GatherTextCommandlet", "GatherTextSubTask", "Running Localization Tasks..."));
-
-	const bool bRunningInPreview = Switches.Contains(TEXT("Preview"));
-	// Execute each step defined in the config file.
+	// Schedule each step defined in the config file.
+	EGatherTextCommandletPhase PreviousTaskPhase = EGatherTextCommandletPhase::FirstPhase;
+	bool bPreviousTaskWasParallel = false;
 	for (const FString& StepName : StepNames)
 	{
-		SlowTask.EnterProgressFrame();
-
-		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
-		{
-			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
-				("id", GatherTextCommandlet::LocalizationLogIdentifier)
-			);
-			return -1;
-		}
-
-		if (EmbeddedContext)
-		{
-			EmbeddedContext->RunTick();
-		}
-
 		FString CommandletClassName = GConfig->GetStr( *StepName, TEXT("CommandletClass"), GatherTextConfigPath ) + TEXT("Commandlet");
 
 		UClass* CommandletClass = FindFirstObject<UClass>(*CommandletClassName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("UGatherTextCommandlet::ProcessGatherConfig"));
 		if (!CommandletClass)
 		{
 			UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} is invalid.",
-				("commandletName", *CommandletClassName),
-				("section", *StepName),
+				("commandletName", CommandletClassName),
+				("section", StepName),
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 			continue;
@@ -352,82 +449,82 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 			continue;
 		}
 
-		// Execute the commandlet.
-		double CommandletExecutionStartTime = FPlatformTime::Seconds();
-
-		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Executing %s: %s"), *StepName, *CommandletClassName);
-		
-		FString GeneratedCmdLine = FString::Printf(TEXT("-Config=\"%s\" -Section=%s"), *GatherTextConfigPath , *StepName);
+		FString GeneratedCmdLine = FString::Printf(TEXT("-Config=\"%s\" -Section=%s"), *GatherTextConfigPath, *StepName);
 		GeneratedCmdLine += GeneratedParamsAndSwitches;
 
-		if( 0 != Commandlet->Main( GeneratedCmdLine ) )
+		bool bParallelTask = false;
+		EGatherTextCommandletPhase TaskPhase = PreviousTaskPhase;
+		if (!bLegacyScheduler)
 		{
-			UE_LOGFMT(LogGatherTextCommandlet, Error, "{stepName}-{commandletName} reported an error.",
-				("stepName", *StepName),
-				("commandletName", *CommandletClassName),
-				("id", GatherTextCommandlet::LocalizationLogIdentifier)
-			);
-			if( CommandletSourceControlInfo.IsValid() )
-			{
-				FText SCCErrorStr;
-				if( !CommandletSourceControlInfo->CleanUp( SCCErrorStr ) )
-				{
-					UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision Control error: {error}",
-						("error", *SCCErrorStr.ToString()),
-						("id", GatherTextCommandlet::LocalizationLogIdentifier)
-					);
-				}
-			}
-			return -1;
-		}
+			bParallelTask = Commandlet->CanParallelize();
 
-		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Completed %s: %s in %.2f seconds"), *StepName, *CommandletClassName, FPlatformTime::Seconds() - CommandletExecutionStartTime);
+			// Which phase should this commandlet run it?
+			if (!Commandlet->ConfigurePhase(GeneratedCmdLine))
+			{
+				UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} failed to configure a valid phase.",
+					("commandletName", CommandletClassName),
+					("section", StepName),
+					("id", GatherTextCommandlet::LocalizationLogIdentifier)
+				);
+				return false;
+			}
+
+			TaskPhase = Commandlet->GetPhase();
+			if (TaskPhase == EGatherTextCommandletPhase::NumPhases)
+			{
+				TaskPhase = EGatherTextCommandletPhase::Undefined;
+				UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} returned an invalid phase. It will be set to Undefined.",
+					("commandletName", CommandletClassName),
+					("section", StepName),
+					("id", GatherTextCommandlet::LocalizationLogIdentifier)
+				);
+			}
+			if (TaskPhase == EGatherTextCommandletPhase::Undefined)
+			{
+				TaskPhase = PreviousTaskPhase;
+				if (bPreviousTaskWasParallel && !bParallelTask)
+				{
+					// If the previous task was parallel and this is sequential, then we actually want to place this in the next phase to 
+					// ensure it runs after the previous task (as sequential tasks run before parallel tasks within the same phase)
+					if (int32 PhaseIndex = (int32)TaskPhase;
+						PhaseIndex < (int32)EGatherTextCommandletPhase::NumPhases - 1)
+					{
+						TaskPhase = (EGatherTextCommandletPhase)(PhaseIndex + 1);
+					}
+				}
+				UE_LOGFMT(LogGatherTextCommandlet, Warning, "The commandlet name {commandletName} in section {section} is using an Undefined phase and has been placed in the {phase} phase. You should upgrade your commandlet to use a specific phase to ensure it gets sequenced correctly!",
+					("commandletName", CommandletClassName),
+					("section", StepName),
+					("phase", LexToString(TaskPhase)),
+					("id", GatherTextCommandlet::LocalizationLogIdentifier)
+				);
+			}
+
+			bPreviousTaskWasParallel = bParallelTask;
+			PreviousTaskPhase = TaskPhase;
+		}
+		check(TaskPhase < EGatherTextCommandletPhase::NumPhases);
+
+		FGatherTextCommandletPhase& Phase = GatherTextPhases[(int32)TaskPhase];
+		TArray<FGatherTextCommandletTask>& TasksArray = bParallelTask ? Phase.ParallelTasks : Phase.SequentialTasks;
+
+		FGatherTextCommandletTask& Task = TasksArray.AddDefaulted_GetRef();
+		Task.CommandletParams = MoveTemp(GeneratedCmdLine);
+		Task.Commandlet = Commandlet.Get();
 	}
 
-	// Clean-up any stale per-platform data
+	// Schedule the clean-up of any stale per-platform data
 	{
 		FString DestinationPath;
 		if (GetPathFromConfig(TEXT("CommonSettings"), TEXT("DestinationPath"), DestinationPath, GatherTextConfigPath))
 		{
-			IFileManager& FileManager = IFileManager::Get();
+			FString PlatformLocalizationPath = DestinationPath / FPaths::GetPlatformLocalizationFolderName();
+			FSplitPlatformConfig& SplitPlatformConfig = SplitPlatformConfigs.FindOrAdd(MoveTemp(PlatformLocalizationPath));
 
-			auto RemoveDirectory = [&FileManager](const TCHAR* InDirectory)
-			{
-				FileManager.IterateDirectoryRecursively(InDirectory, [&FileManager](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
-				{
-					if (!bIsDirectory)
-					{
-						if (!USourceControlHelpers::IsAvailable() || !USourceControlHelpers::MarkFileForDelete(FilenameOrDirectory))
-						{
-							FileManager.Delete(FilenameOrDirectory, false, true);
-						}
-					}
-					return true;
-				});
-				FileManager.DeleteDirectory(InDirectory, false, true);
-			};
-
-			const FString PlatformLocalizationPath = DestinationPath / FPaths::GetPlatformLocalizationFolderName();
 			if (CommandletGatherManifestHelper->ShouldSplitPlatformData())
 			{
-				// Remove any stale platform sub-folders
-				FileManager.IterateDirectory(*PlatformLocalizationPath, [&](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
-				{
-					if (bIsDirectory)
-					{
-						const FString SplitPlatformName = FPaths::GetCleanFilename(FilenameOrDirectory);
-						if (!CommandletGatherManifestHelper->GetPlatformsToSplit().Contains(SplitPlatformName))
-						{
-							RemoveDirectory(FilenameOrDirectory);
-						}
-					}
-					return true;
-				});
-			}
-			else
-			{
-				// Remove the entire Platforms folder
-				RemoveDirectory(*PlatformLocalizationPath);
+				SplitPlatformConfig.bShouldSplitPlatformData = true;
+				SplitPlatformConfig.PlatformsToSplit.Append(CommandletGatherManifestHelper->GetPlatformsToSplit());
 			}
 		}
 		else
@@ -438,7 +535,210 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 		}
 	}
 
-	return 0;
+	return true;
+}
+
+bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo)
+{
+	FScopedSlowTask SlowTask((int32)EGatherTextCommandletPhase::NumPhases, (EmbeddedContext && EmbeddedContext->SlowTaskMessageOverride) ? *EmbeddedContext->SlowTaskMessageOverride : NSLOCTEXT("GatherTextCommandlet", "GatherTextTask.RunningTasks", "Running Localization Tasks for Targets..."));
+
+	auto RunTaskCommandlet =
+		[](const FGatherTextCommandletTask& Task)
+		{
+			const double CommandletExecutionStartTime = FPlatformTime::Seconds();
+
+			const FString CommandletClassName = Task.Commandlet->GetClass()->GetName();
+			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Executing %s (params: %s)"), *CommandletClassName, *Task.CommandletParams);
+
+			if (Task.Commandlet->Main(Task.CommandletParams) != 0)
+			{
+				UE_LOGFMT(LogGatherTextCommandlet, Error, "{commandletName} reported an error (params: {params}).",
+					("commandletName", CommandletClassName),
+					("params", Task.CommandletParams),
+					("id", GatherTextCommandlet::LocalizationLogIdentifier)
+				);
+				return false;
+			}
+
+			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Executing %s took %.2f seconds (params: %s)"), *CommandletClassName, FPlatformTime::Seconds() - CommandletExecutionStartTime, *Task.CommandletParams);
+			return true;
+		};
+
+	const bool bCanRunParallelTasks = GatherTextCommandlet::bAllowParallelTasks && (!EmbeddedContext || EmbeddedContext->IsThreadSafe());
+	UE_LOG(LogGatherTextCommandlet, Display, TEXT("CanRunParallelTasks: %s"), bCanRunParallelTasks ? TEXT("Yes") : TEXT("No"));
+
+	for (int32 PhaseIndex = (int32)EGatherTextCommandletPhase::FirstPhase; PhaseIndex < (int32)EGatherTextCommandletPhase::NumPhases; ++PhaseIndex)
+	{
+		SlowTask.EnterProgressFrame();
+
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return false;
+		}
+
+		const FGatherTextCommandletPhase& Phase = GatherTextPhases[PhaseIndex];
+		if (Phase.SequentialTasks.IsEmpty() && Phase.ParallelTasks.IsEmpty())
+		{
+			continue;
+		}
+
+		const double PhaseExecutionStartTime = FPlatformTime::Seconds();
+		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Running phase '%s' (%d sequential tasks and %d parallel tasks)."), LexToString((EGatherTextCommandletPhase)PhaseIndex), Phase.SequentialTasks.Num(), Phase.ParallelTasks.Num());
+
+		// Run sequential tasks
+		if (Phase.SequentialTasks.Num() > 0)
+		{
+			const double SequentialTasksExecutionStartTime = FPlatformTime::Seconds();
+			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Running %d sequentials task(s) in phase '%s'..."), Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+
+			int32 TaskProgress = 0;
+			for (const FGatherTextCommandletTask& Task : Phase.SequentialTasks)
+			{
+				UE_LOG(LogGatherTextCommandlet, Display, TEXT("Starting sequential task %d of %d in phase '%s'..."), ++TaskProgress, Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+
+				if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+				{
+					UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
+						("id", GatherTextCommandlet::LocalizationLogIdentifier)
+					);
+					return false;
+				}
+
+				if (EmbeddedContext)
+				{
+					EmbeddedContext->RunTick();
+				}
+
+				if (!RunTaskCommandlet(Task))
+				{
+					return false;
+				}
+			}
+
+			UE_LOG(LogGatherTextCommandlet, Display, TEXT("%d sequentials task(s) in phase '%s' took %.2f seconds."), Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - SequentialTasksExecutionStartTime);
+		}
+			
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return false;
+		}
+
+		// Run parallel tasks
+		if (Phase.ParallelTasks.Num() > 0)
+		{
+			const double ParallelTasksExecutionStartTime = FPlatformTime::Seconds();
+			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Starting %d parallel task(s) in phase '%s'..."), Phase.ParallelTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+
+			if (CommandletSourceControlInfo)
+			{
+				CommandletSourceControlInfo->BeginParallelTasks();
+			}
+
+			std::atomic<bool> bFailedParallelTasks = false;
+			ParallelFor(TEXT("GatherTextCommandlet"), Phase.ParallelTasks.Num(), 1, [this, &Phase, &RunTaskCommandlet, &bFailedParallelTasks](int32 TaskIndex)
+			{
+				if (EmbeddedContext)
+				{
+					EmbeddedContext->RunTick();
+				}
+
+				const FGatherTextCommandletTask& Task = Phase.ParallelTasks[TaskIndex];
+				if (!RunTaskCommandlet(Task))
+				{
+					bFailedParallelTasks = true;
+				}
+			},
+			bCanRunParallelTasks ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+
+			if (CommandletSourceControlInfo)
+			{
+				FText SCCErrorStr;
+				if (!CommandletSourceControlInfo->EndParallelTasks(SCCErrorStr))
+				{
+					UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision Control error: {error}",
+						("error", SCCErrorStr.ToString()),
+						("id", GatherTextCommandlet::LocalizationLogIdentifier)
+					);
+				}
+			}
+
+			if (bFailedParallelTasks)
+			{
+				return false;
+			}
+
+			UE_LOG(LogGatherTextCommandlet, Display, TEXT("%d parallel task(s) in phase '%s' took %.2f seconds."), Phase.ParallelTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - ParallelTasksExecutionStartTime);
+		}
+
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return false;
+		}
+
+		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Phase '%s' %.2f seconds (%d sequential tasks and %d parallel tasks)."), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - PhaseExecutionStartTime, Phase.SequentialTasks.Num(), Phase.ParallelTasks.Num());
+	}
+
+	return true;
+}
+
+void UGatherTextCommandlet::CleanupStalePlatformData()
+{
+	IFileManager& FileManager = IFileManager::Get();
+
+	auto RemoveDirectory = [&FileManager](const TCHAR* InDirectory)
+	{
+		FileManager.IterateDirectoryRecursively(InDirectory, [&FileManager](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
+		{
+			if (!bIsDirectory)
+			{
+				if (!USourceControlHelpers::IsAvailable() || !USourceControlHelpers::MarkFileForDelete(FilenameOrDirectory))
+				{
+					FileManager.Delete(FilenameOrDirectory, false, true);
+				}
+			}
+			return true;
+		});
+		FileManager.DeleteDirectory(InDirectory, false, true);
+	};
+
+	for (const TTuple<FString, FSplitPlatformConfig>& SplitPlatformConfig : SplitPlatformConfigs)
+	{
+		if (!FileManager.DirectoryExists(*SplitPlatformConfig.Key))
+		{
+			continue;
+		}
+
+		if (SplitPlatformConfig.Value.bShouldSplitPlatformData)
+		{
+			// Remove any stale platform sub-folders
+			FileManager.IterateDirectory(*SplitPlatformConfig.Key, [&SplitPlatformConfig, &RemoveDirectory](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
+			{
+				if (bIsDirectory)
+				{
+					const FString SplitPlatformName = FPaths::GetCleanFilename(FilenameOrDirectory);
+					if (!SplitPlatformConfig.Value.PlatformsToSplit.Contains(SplitPlatformName))
+					{
+						RemoveDirectory(FilenameOrDirectory);
+					}
+				}
+				return true;
+			});
+		}
+		else
+		{
+			// Remove the entire Platforms folder
+			RemoveDirectory(*SplitPlatformConfig.Key);
+		}
+	}
 }
 
 FText UGatherTextCommandlet::GetChangelistDescription(const TArray<FString>& GatherTextConfigPaths) const

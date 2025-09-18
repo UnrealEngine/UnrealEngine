@@ -99,6 +99,14 @@ struct FGatherTextCommandletEmbeddedContext
 	/** Callback used to allow user termination of the gather process */
 	TFunction<bool()> WasAbortRequestedCallback;
 
+	/** If true, the provided TickCallback and WasAbortRequestedCallback are both thread-safe and we are allowed to run tasks in parallel */
+	bool bIsThreadSafe = false;
+
+	bool IsThreadSafe() const
+	{
+		return bIsThreadSafe || (!TickCallback && !WasAbortRequestedCallback);
+	}
+
 	void RunTick() const
 	{
 		if (TickCallback)
@@ -114,6 +122,77 @@ struct FGatherTextCommandletEmbeddedContext
 };
 
 /**
+ * The GatherText commandlet runs its steps over multiple sequential phases that may contain separate sets of sequential or parallel steps.
+ * This enum defines which phases are available, and allows the sub-commandlets to define which phase they need to run in.
+ * The phases run in the below order, up-to NumPhases. Sequential steps run before parallel steps within the same phase.
+ */
+enum class EGatherTextCommandletPhase : uint8
+{
+	/** Runs before the Initialize phase starts */
+	PreInitialize = 0,
+	/** The main Initialize phase (eg, to perform initialization needed by the other phases) */
+	Initialize,
+	/** Runs after the Initialize phase ends */
+	PostInitialize,
+
+	/** Runs before the UpdateManifests phase starts */
+	PreUpdateManifests,
+	/** The main UpdateManifests phase, where text is harvested and added to GatherManifestHelper, and the manifest files are updated on-disk */
+	UpdateManifests,
+	/** Runs after the UpdateManifests phase ends */
+	PostUpdateManifests,
+
+	/** Runs before the UpdateArchives phase starts */
+	PreUpdateArchives,
+	/** The main UpdateArchives phase, where the archive files are updated on-disk from the current manifest state */
+	UpdateArchives,
+	/** Runs after the UpdateArchives phase ends */
+	PostUpdateArchives,
+
+	/** Runs before the Import phase starts */
+	PreImport,
+	/** The main Import phase, where the archive files are updated on-disk from external file data (eg, PO files) */
+	Import,
+	/** Runs after the Import phase ends */
+	PostImport,
+
+	/** Runs before the Export phase starts */
+	PreExport,
+	/** The main Export phase, where external file data (eg, PO files), are updated from the archives */
+	Export,
+	/** Runs after the Export phase ends */
+	PostExport,
+
+	/** Runs before the Compile phase starts */
+	PreCompile,
+	/** The main Compile phase, where runtime files (eg, LocRes files), are updated from the archives */
+	Compile,
+	/** Runs after the Compile phase ends */
+	PostCompile,
+
+	/** Runs before the Finalize phase starts */
+	PreFinalize,
+	/** The main Finalize phase (eg, to perform clean-up or reporting of work done by the other phases) */
+	Finalize,
+	/** Runs after the Finalize phase ends */
+	PostFinalize,
+
+	/** Internal; do not use */
+	NumPhases,
+
+	/**
+	 * No specific phase has been specified, and this will be scheduled in whichever phase we are currently building.
+	 * You should upgrade your commandlet to use a specific phase to ensure it gets sequenced correctly!
+	 */
+	Undefined,
+
+	/** Internal; do not use */
+	FirstPhase = PreInitialize,
+};
+
+UNREALED_API const TCHAR* LexToString(EGatherTextCommandletPhase Phase);
+
+/**
  *	UGatherTextCommandletBase: Base class for localization commandlets. Just to force certain behaviors and provide helper functionality. 
  */
 UCLASS(MinimalAPI)
@@ -122,6 +201,13 @@ class UGatherTextCommandletBase : public UCommandlet
 	GENERATED_UCLASS_BODY()
 
 public:
+	/** Called once before GetPhase to allow the commandlet to compute which phase it needs to run it. Params are the same as are passed to Main. */
+	virtual bool ConfigurePhase(const FString& Params) { return true; }
+	/** Which phase does this task need to run in? */
+	virtual EGatherTextCommandletPhase GetPhase() const { return EGatherTextCommandletPhase::Undefined; }
+	/** Can this task run in parallel with other tasks in its phase? If true, a random thread may invoke Main so any external/shared resources used must be thread-safe. */
+	virtual bool CanParallelize() const { return false; }
+
 	UNREALED_API void SetEmbeddedContext(const TSharedPtr<const FGatherTextCommandletEmbeddedContext>& InEmbeddedContext);
 	UNREALED_API virtual void Initialize( const TSharedRef< FLocTextHelper >& InGatherManifestHelper, const TSharedPtr< FLocalizationSCC >& InSourceControlInfo );
 	UNREALED_API virtual void BeginDestroy() override;

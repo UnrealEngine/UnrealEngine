@@ -30,6 +30,8 @@ public:
 	//~ Begin UCommandlet Interface
 	virtual int32 Main(const FString& Params) override;
 
+	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::UpdateManifests; }
+
 	bool GetConfigurationScript(const TMap<FString, FString>& InCommandLineParameters, FString& OutFilePath, FString& OutStepSectionName);
 	bool ConfigureFromScript(const FString& GatherTextConfigPath, const FString& SectionName);
 

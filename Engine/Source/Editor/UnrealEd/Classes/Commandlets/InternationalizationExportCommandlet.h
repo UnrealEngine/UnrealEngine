@@ -23,4 +23,12 @@ public:
 	//~ Begin UCommandlet Interface
 	virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
+
+	virtual bool ConfigurePhase(const FString& Params) override;
+	virtual EGatherTextCommandletPhase GetPhase() const override;
+	virtual bool CanParallelize() const { return true; }
+
+private:
+	bool bDoImport = false;
+	bool bDoExport = false;
 };

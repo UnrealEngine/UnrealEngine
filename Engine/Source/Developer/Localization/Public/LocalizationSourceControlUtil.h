@@ -2,6 +2,7 @@
 
 #pragma once 
 
+#include "Async/Mutex.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
@@ -18,14 +19,31 @@ public:
 	UE_API FLocalizationSCC();
 	UE_API ~FLocalizationSCC();
 
+	/** Start a block of parallel tasks; this will defer check-out requests until EndParallelTasks is called */
+	UE_API void BeginParallelTasks();
+	/** Stop a block of parallel tasks; this will attempt to perform any check-outs deferred during the block */
+	UE_API bool EndParallelTasks(FText& OutError);
+
+	/** Attempt to check-out the given file; if called during a parallel tasks block, the file will be made writable and the check-out request deferred */
 	UE_API bool CheckOutFile(const FString& InFile, FText& OutError);
+	/** Attempt to check-in every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
 	UE_API bool CheckinFiles(const FText& InChangeDescription, FText& OutError);
+	/** Attempt to revert every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
 	UE_API bool CleanUp(FText& OutError);
+	/** Attempt to revert the given file; this cannot be called during a parallel tasks block */
 	UE_API bool RevertFile(const FString& InFile, FText& OutError);
-	UE_API bool IsReady(FText& OutError);
+	/** Check whether SCC is ready to be used; this cannot be called during a parallel tasks block */
+	UE_API bool IsReady(FText& OutError) const;
 
 private:
-	TArray<FString> CheckedOutFiles;
+	/** Set of files that were checked-out from SCC via CheckOutFile */
+	TSet<FString> CheckedOutFiles;
+	/** Set of files that will be checked-out from SCC via CheckOutFile, but had to be deferred due to running in parallel mode */
+	TSet<FString> DeferredCheckedOutFiles;
+	/** Mutex protecting CheckedOutFiles and DeferredCheckedOutFiles when bRunningParallelTasks is true */
+	mutable UE::FMutex FilesMutex;
+	/** True if this we're being used from a parallel tasks block, and need to defer check-out requests */
+	std::atomic<bool> bRunningParallelTasks = false;
 };
 
 class FLocFileSCCNotifies : public ILocFileNotifies
