@@ -10,12 +10,10 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-using namespace UE::Mutable;
-
 
 FText UCONodeExternal::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
+	const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
 	const FName Name = Operation ? Operation->GetName() : CachedOperationName;
 	
 	if (TitleType == ENodeTitleType::ListView)
@@ -46,7 +44,7 @@ void UCONodeExternal::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* Rema
 {
 	Super::AllocateDefaultPins(RemapPins);
 
-	const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
+	const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
 	if (!Operation)
 	{
 		return;

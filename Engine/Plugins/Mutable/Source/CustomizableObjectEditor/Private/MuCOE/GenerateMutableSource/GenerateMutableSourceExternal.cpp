@@ -19,11 +19,8 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-using namespace UE::Mutable;
-using namespace UE::Mutable::Private;
 
-
-UE::Mutable::Private::Ptr<NodeExternal> GenerateMutableSourceExtension(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceExtensionOptions& Options)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSourceExtension(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceExtensionOptions& Options)
 {
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
@@ -48,7 +45,7 @@ UE::Mutable::Private::Ptr<NodeExternal> GenerateMutableSourceExtension(const UEd
 	
 	UCustomizableObjectNode* EditorNode = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 
-	UE::Mutable::Private::Ptr<NodeExternal> Result;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> Result;
 	bool bCacheNode = true;
 	
 	if (const UCONodeExternal* TypedNodeExtension = Cast<UCONodeExternal>(EditorNode))
@@ -63,7 +60,7 @@ UE::Mutable::Private::Ptr<NodeExternal> GenerateMutableSourceExtension(const UEd
 				return;
 			}
 			
-			UE::Mutable::Private::Ptr<NodeExternal> ExtensionNode = new NodeExternal();
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> ExtensionNode = new UE::Mutable::Private::NodeExternal();
             				
             ExtensionNode->OperationInstancedStruct = TypedNodeExtension->OperationInstancedStruct;
 
@@ -94,34 +91,34 @@ UE::Mutable::Private::Ptr<NodeExternal> GenerateMutableSourceExtension(const UEd
 
             	const UScriptStruct* InputType = Pair.Value;
             
-            	if (InputType == FMeshAdapter::StaticStruct())
+            	if (InputType == UE::Mutable::FMeshAdapter::StaticStruct())
             	{
-            		UE::Mutable::Private::Ptr<NodeMesh> SourceNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, Options.MeshOptions, Options.bLinkedToExtendMaterial, Options.bOnlyConnectedLOD);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> SourceNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, Options.MeshOptions, Options.bLinkedToExtendMaterial, Options.bOnlyConnectedLOD);
             		ExtensionNode->Inputs.Add(SourceNode);
             	}
-            	else if (InputType == FTextureAdapter::StaticStruct())
+            	else if (InputType == UE::Mutable::FTextureAdapter::StaticStruct())
             	{
-            		UE::Mutable::Private::Ptr<NodeImage> SourceNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, Options.ReferenceTextureSize);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> SourceNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, Options.ReferenceTextureSize);
             		ExtensionNode->Inputs.Add(SourceNode);
             	}
-            	else if (InputType == FFloatAdapter::StaticStruct())
+            	else if (InputType == UE::Mutable::FFloatAdapter::StaticStruct())
             	{
-            		UE::Mutable::Private::Ptr<NodeScalar> SourceNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SourceNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
             		ExtensionNode->Inputs.Add(SourceNode);
             	}
-            	else if (InputType == FVectorAdapter::StaticStruct())
+            	else if (InputType == UE::Mutable::FVectorAdapter::StaticStruct())
             	{
-            		UE::Mutable::Private::Ptr<NodeColour> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
             		ExtensionNode->Inputs.Add(SourceNode);
             	}
-            	else if (InputType == FMaterialAdapter::StaticStruct())
+            	else if (InputType == UE::Mutable::FMaterialAdapter::StaticStruct())
             	{
-            		UE::Mutable::Private::Ptr<NodeColour> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
             		ExtensionNode->Inputs.Add(SourceNode);
             	}
             	else
             	{
-            		UE::Mutable::Private::Ptr<Node> SourceNode = GenerateMutableSourceExtension(ConnectedPin, GenerationContext, Options);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> SourceNode = GenerateMutableSourceExtension(ConnectedPin, GenerationContext, Options);
             		ExtensionNode->Inputs.Add(SourceNode);
             	}	
             }
@@ -134,14 +131,14 @@ UE::Mutable::Private::Ptr<NodeExternal> GenerateMutableSourceExtension(const UEd
 	{
 		bCacheNode = false;
 
-		Result = GenerateMutableSourceMacro<NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExtension, Options);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExtension, Options);
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(InNode))
 	{
 		bCacheNode = false;
 
-		Result = GenerateMutableSourceMacro<NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExtension, Options);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExtension, Options);
 	}
 	
 	if (Result)

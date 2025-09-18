@@ -126,7 +126,6 @@ class IToolkit;
 
 #define SNAP_GRID (16) // @todo ensure this is the same as SNodePanel::GetSnapGridSize()
 
-using namespace UE::Mutable;
 
 namespace UE::Mutable::Private
 {
@@ -660,7 +659,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			FInstancedStruct OperationInstancedStruct;
 			OperationInstancedStruct.InitializeAs(OperationType.Get());
 
-			if (const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>())
+			if (const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>())
 			{
 				UCONodeExternal* Node = ContextMenuBuilder.CreateTemplateNode<UCONodeExternal>();
 				Node->OperationInstancedStruct = OperationInstancedStruct;
@@ -1532,23 +1531,23 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 
 FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const UScriptStruct* Type)
 {
-	if (Type == FMeshAdapter::StaticStruct())
+	if (Type == UE::Mutable::FMeshAdapter::StaticStruct())
 	{
 		return PC_Mesh;
 	}
-	else if (Type == FTextureAdapter::StaticStruct())
+	else if (Type == UE::Mutable::FTextureAdapter::StaticStruct())
 	{
 		return PC_Texture;
 	}
-	else if (Type == FFloatAdapter::StaticStruct())
+	else if (Type == UE::Mutable::FFloatAdapter::StaticStruct())
 	{
 		return PC_Float;
 	}
-	else if (Type == FVectorAdapter::StaticStruct())
+	else if (Type == UE::Mutable::FVectorAdapter::StaticStruct())
 	{
 		return PC_Color;
 	}
-	else if (Type == FMaterialAdapter::StaticStruct())
+	else if (Type == UE::Mutable::FMaterialAdapter::StaticStruct())
 	{
 		return PC_Material;
 	}
