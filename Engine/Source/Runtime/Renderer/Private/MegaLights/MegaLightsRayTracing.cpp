@@ -159,6 +159,20 @@ static TAutoConsoleVariable<float> CVarMegaLightsHardwareRayTracingFarFieldBias(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsHairScreenTraces(
+	TEXT("r.MegaLights.Hair.ScreenTraces"),
+	true,
+	TEXT("Whether to use screen space tracing for hair. By default screen traces are disabled as they add noise, but they are useful if hair RT proxy has poor quality."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsHairScreenTracesBias(
+	TEXT("r.MegaLights.Hair.ScreenTraces.Bias"),
+	1.0f,
+	TEXT("Extra ray bias for rays starting from hair pixels. Increasing this value can reduce noise on hair, but also removes some contact shadows."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsHairVoxelTraces(
 	TEXT("r.MegaLights.HairVoxelTraces"),
 	1,
@@ -171,9 +185,9 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeWorldSpaceTraces(
 	TEXT("Whether to trace world space shadow rays for volume samples. Useful for debugging."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMegaLightsScreenTracesHairStrands(
+static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesHairStrands(
 	TEXT("r.MegaLights.HairStrands.ScreenTraces"),
-	0,
+	false,
 	TEXT("Whether to use screen space tracing for shadow rays with hair strands."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -246,6 +260,16 @@ namespace MegaLights
 		}
 	}
 
+	bool UseHairScreenTraces(EMegaLightsInput InputType)
+	{
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return CVarMegaLightsHairScreenTraces.GetValueOnRenderThread();
+			case EMegaLightsInput::HairStrands: return true;
+			default: checkf(false, TEXT("MegaLight::UseHairScreenTraces not implemented")); return false;
+		}
+	}
+
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily)
 	{
 		return IsEnabled(ViewFamily)
@@ -297,6 +321,7 @@ namespace MegaLights
 		const FIntPoint SampleBufferSize,
 		FRDGTextureRef LightSamples,
 		const FMegaLightsParameters& MegaLightsParameters,
+		EMegaLightsInput InputType,
 		bool bCompactForScreenSpaceTraces);
 
 	FCompactedTraceParameters CompactMegaLightsVolumeTraces(
@@ -359,6 +384,7 @@ class FCompactLightSampleTracesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCompactedTraceTexelAllocator)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
 		SHADER_PARAMETER(uint32, CompactForScreenSpaceTraces)
+		SHADER_PARAMETER(uint32, UseHairScreenTraces)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -783,6 +809,7 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleRays)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NaniteShadingMask)
+		SHADER_PARAMETER(float, HairScreenTraceBias)
 		SHADER_PARAMETER(float, MaxHierarchicalScreenTraceIterations)
 		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, RelativeDepthThickness)
@@ -1110,6 +1137,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 	const FIntPoint SampleBufferSize,
 	FRDGTextureRef LightSampleRays,
 	const FMegaLightsParameters& MegaLightsParameters,
+	EMegaLightsInput InputType,
 	bool bCompactForScreenSpaceTraces)
 {
 	FRDGBufferRef CompactedTraceTexelData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), SampleBufferSize.X * SampleBufferSize.Y),
@@ -1132,6 +1160,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->LightSampleRays = LightSampleRays;
 		PassParameters->CompactForScreenSpaceTraces = bCompactForScreenSpaceTraces ? 1 : 0;
+		PassParameters->UseHairScreenTraces = UseHairScreenTraces(InputType) ? 1 : 0;
 
 		const bool bWaveOps = MegaLights::UseWaveOps(View.GetShaderPlatform())
 			&& GRHIMinimumWaveSize <= 32
@@ -1247,13 +1276,15 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 }
 
 void MegaLights::MarkVSMPages(
-	const FViewInfo& View, int32 ViewIndex,
+	const FViewInfo& View,
+	int32 ViewIndex,
 	FRDGBuilder& GraphBuilder,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	const FIntPoint SampleBufferSize,
 	FRDGTextureRef LightSamples,
 	FRDGTextureRef LightSampleRays,
-	const FMegaLightsParameters& MegaLightsParameters)
+	const FMegaLightsParameters& MegaLightsParameters,
+	EMegaLightsInput InputType)
 {
 	// TODO: This pass doesn't remove any traces so we should perhaps convert the compaction to a lazy dirty bit
 	FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
@@ -1262,6 +1293,7 @@ void MegaLights::MarkVSMPages(
 		SampleBufferSize,
 		LightSampleRays,
 		MegaLightsParameters,
+		InputType,
 		/*bCompactForScreenSpaceTraces*/ false);
 
 	FVirtualShadowMapMarkLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVirtualShadowMapMarkLightSamplesCS::FParameters>();
@@ -1326,6 +1358,7 @@ void MegaLights::RayTraceLightSamples(
 			SampleBufferSize,
 			LightSampleRays,
 			MegaLightsParameters,
+			InputType,
 			/*bCompactForScreenSpaceTraces*/ false);
 
 		TraceStats.VSM = CompactedTraceParameters.IndirectArgs;
@@ -1358,6 +1391,7 @@ void MegaLights::RayTraceLightSamples(
 			SampleBufferSize,
 			LightSampleRays,
 			MegaLightsParameters,
+			InputType,
 			/*bCompactForScreenSpaceTraces*/ true);
 
 		TraceStats.Screen = CompactedTraceParameters.IndirectArgs;
@@ -1372,6 +1406,7 @@ void MegaLights::RayTraceLightSamples(
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
 		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
+		PassParameters->HairScreenTraceBias = CVarMegaLightsHairScreenTracesBias.GetValueOnRenderThread();
 		PassParameters->MaxHierarchicalScreenTraceIterations = CVarMegaLightsScreenTracesMaxIterations.GetValueOnRenderThread();
 		PassParameters->MaxTraceDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread();
 		PassParameters->RelativeDepthThickness = RelativeDepthThickness;
@@ -1417,6 +1452,7 @@ void MegaLights::RayTraceLightSamples(
 			SampleBufferSize,
 			LightSampleRays,
 			MegaLightsParameters,
+			InputType,
 			/*bCompactForScreenSpaceTraces*/ false);
 
 		TraceStats.World = CompactedTraceParameters.IndirectArgs;
@@ -1625,6 +1661,7 @@ void MegaLights::RayTraceLightSamples(
 					SampleBufferSize,
 					LightSampleRays,
 					MegaLightsParameters,
+					InputType,
 					/*bCompactForScreenSpaceTraces*/ false);
 
 				TraceStats.WorldMaterialRetrace = RetraceCompactedTraceParameters.IndirectArgs;

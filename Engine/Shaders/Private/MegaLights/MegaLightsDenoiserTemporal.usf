@@ -304,7 +304,7 @@ void DenoiserTemporalCS(
 
 					// #ml_todo: plane weighting
 					float ReprojectedSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
-					float DisocclusionDistanceThreshold = 0.03f;
+					float DisocclusionDistanceThreshold = 0.1f;
 					const float4 DistanceToHistoryValue = abs(HistorySampleSceneDepth4 - ReprojectedSceneDepth);
 					float4 DepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * DisocclusionDistanceThreshold, 0.0f, 1.0f);
 

@@ -64,6 +64,7 @@ RWBuffer<uint> RWCompactedTraceTexelAllocator;
 #ifdef CompactLightSampleTracesCS
 
 uint CompactForScreenSpaceTraces;
+uint UseHairScreenTraces;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
 
@@ -108,8 +109,16 @@ void CompactLightSampleTracesCS(
 		// #ml_todo: try to preserve z-order here for improved tracing coherency
 		FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
 
-		if (!LightSampleRay.bCompleted 
-			&& (CompactForScreenSpaceTraces == 0 || LightSampleRay.bSupportScreenTrace))
+		bool bAcceptTrace = !LightSampleRay.bCompleted;
+		if (CompactForScreenSpaceTraces != 0)
+		{
+			if (UseHairScreenTraces == 0 && LightSampleRay.bHair)
+			{
+				bAcceptTrace = false;
+			}
+		}
+
+		if (bAcceptTrace)
 		{
 			#if WAVE_OPS
 			{
@@ -185,6 +194,8 @@ Texture2D<UNORM float3> DownsampledSceneWorldNormal;
 
 #ifdef ScreenSpaceRayTraceLightSamplesCS
 
+float HairScreenTraceBias;
+
 #ifndef STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID
 #error "STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID must be defined"
 #endif
@@ -237,6 +248,11 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 		// Don't trace screen space ray if we want to find how much light enters from the other side of the surface
 		const bool bValidRay = !(LightSampleRay.bBackfaceDiffuse && dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f);
+
+		if (LightSampleRay.bHair)
+		{
+			TranslatedWorldPosition += HairScreenTraceBias * LightSampleTrace.Direction;
+		}
 
 		if (bValidRay)
 		{

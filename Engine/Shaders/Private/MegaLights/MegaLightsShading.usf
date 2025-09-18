@@ -245,7 +245,7 @@ void ShadeLightSamplesCS(
 
 						float4 RelativeDepthDifference = PlaneDistances / Material.Depth;
 
-						DepthWeights = select(CornerDepths > 0.0f, exp2(-10000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
+						DepthWeights = select(CornerDepths > 0.0f, exp2(-5000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
 					}
 					DownsampledScreenWeights *= DepthWeights;
 
@@ -306,7 +306,7 @@ void ShadeLightSamplesCS(
 
 						float4 RelativeDepthDifference = PlaneDistances / Material.Depth;
 
-						DepthWeights = select(CornerDepths > 0.0f, exp2(-10000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
+						DepthWeights = select(CornerDepths > 0.0f, exp2(-5000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
 					}
 					InterpolationWeights *= DepthWeights;
 

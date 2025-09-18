@@ -540,14 +540,8 @@ void GenerateLightSamplesCS(
 						#endif
 					}
 
-					// Disable screen tracing on hair material as it is very noisy and can cause light leak when light and view are opposed.
-					LightSampleRay.bSupportScreenTrace = !Material.bIsHair;
-
-					// Subsurface and two-sided need special treatment as they need lighting from behind the object too
-					if (Material.bHasBackfaceDiffuse)
-					{
-						LightSampleRay.bBackfaceDiffuse = true;
-					}
+					LightSampleRay.bHair = Material.bIsHair;
+					LightSampleRay.bBackfaceDiffuse = Material.bHasBackfaceDiffuse;
 
 					#if GUIDE_BY_HISTORY
 					if (bHasValidHistory && ForwardLightData.PrevLocalLightIndex >= 0)
