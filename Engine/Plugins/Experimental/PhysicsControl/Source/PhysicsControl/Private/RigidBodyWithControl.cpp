@@ -936,9 +936,24 @@ void FAnimNode_RigidBodyWithControl::ApplyKinematicTargets()
 				if (ActorHandle->GetIsKinematic() && BodyIndex != INDEX_NONE)
 				{
 					UE::PhysicsControl::FPosQuat TM(Target.TargetOrientation, Target.TargetPosition);
-					if (Target.bUseSkeletalAnimation && ensure(PoseData.IsValidIndex(BodyIndex)))
+					if (ensure(PoseData.IsValidIndex(BodyIndex)))
 					{
-						TM = PoseData.GetTM(BodyIndex) * TM;
+						switch (ModifierRecord->ModifierData.KinematicTargetSpace)
+						{
+						case EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace:
+						{
+							TM = PoseData.GetTM(BodyIndex) * TM;
+							break;
+						}
+						default:
+							// Danny TODO Note that this implementation only supports the target
+							// being an offset in bone space. We need to add support for the other
+							// spaces too. If we reach here, the offset will be applied in
+							// simulation space, which is not even one of the options.
+							UE_LOG(LogPhysicsControl, Warning,
+								TEXT("RigidBodyWithControl only supports kinematic target offsets in bone space"));
+							break;
+						}
 					}
 					ActorHandle->SetKinematicTarget(TM.ToTransform());
 				}
