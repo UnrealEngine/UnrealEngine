@@ -490,7 +490,7 @@ void UActorDescContainer::OnDeletedObjectPlaceholderCreated(const UDeletedObject
 
 void UActorDescContainer::OnObjectPreSave(UObject* Object, FObjectPreSaveContext SaveContext)
 {
-	if (!SaveContext.IsProceduralSave() && !(SaveContext.GetSaveFlags() & SAVE_FromAutosave))
+	if (!SaveContext.IsProceduralSave() && !SaveContext.IsFromAutoSave())
 	{
 		if (const AActor* Actor = Cast<AActor>(Object))
 		{

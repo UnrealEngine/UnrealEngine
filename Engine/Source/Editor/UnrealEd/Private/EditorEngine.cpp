@@ -4596,7 +4596,7 @@ void UEditorEngine::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSa
 	// Update cull distance volumes (and associated primitives).
 	World->UpdateCullDistanceVolumes();
 
-	const bool bAutosave = (ObjectSaveContext.GetSaveFlags() & SAVE_FromAutosave) != 0;
+	const bool bAutosave = ObjectSaveContext.IsFromAutoSave();
 	if (bAutosave)
 	{
 		// Temporarily flag packages saved under a PIE filename as PKG_PlayInEditor for serialization so loading
@@ -4674,7 +4674,7 @@ void UEditorEngine::OnPostSaveWorld(UWorld* World, FObjectPostSaveContext Object
 	if ( !IsRunningCommandlet() )
 	{
 		UPackage* WorldPackage = World->GetOutermost();
-		const bool bAutosave = (ObjectSaveContext.GetSaveFlags() & SAVE_FromAutosave) != 0;
+		const bool bAutosave = ObjectSaveContext.IsFromAutoSave();
 		if ( bAutosave )
 		{
 			// Restore original value of PKG_PlayInEditor if we changed it during PIE saving

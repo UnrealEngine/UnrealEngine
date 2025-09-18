@@ -600,7 +600,7 @@ void FUncontrolledChangelistsModule::OnObjectPreSaved(UObject* InObject, FObject
 	}
 
 	// Ignore procedural save and autosaves
-	if (InPreSaveContext.IsProceduralSave() || ((InPreSaveContext.GetSaveFlags() & SAVE_FromAutosave) != 0))
+	if (InPreSaveContext.IsProceduralSave() || InPreSaveContext.IsFromAutoSave())
 	{
 		return;
 	}

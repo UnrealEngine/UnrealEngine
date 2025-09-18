@@ -3942,7 +3942,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 
 	// Update nanite (and block to wait for it).  Don't update nanite on auto-save, since its so slow.
-	if ((ObjectSaveContext.GetSaveFlags() & SAVE_FromAutosave) == 0)
+	if (!ObjectSaveContext.IsFromAutoSave())
 	{
 		if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
 		{

@@ -517,7 +517,7 @@ public:
 			[](UWorld* World, FObjectPreSaveContext InContext)
 			{
 				// Detect if we should actually do anything (check for autosaves, cooking, etc.)
-				if (InContext.GetSaveFlags() & ESaveFlags::SAVE_FromAutosave || InContext.IsProceduralSave())
+				if (InContext.IsFromAutoSave() || InContext.IsProceduralSave())
 				{
 					return;
 				}

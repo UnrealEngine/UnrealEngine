@@ -91,7 +91,7 @@ void ULevelInstanceEditorObject::OnPackageChanged(UPackage* Package)
 
 void ULevelInstanceEditorObject::OnObjectPreSave(UObject* Object, FObjectPreSaveContext SaveContext)
 {
-	if (!SaveContext.IsProceduralSave() && !(SaveContext.GetSaveFlags() & SAVE_FromAutosave))
+	if (!SaveContext.IsProceduralSave() && !SaveContext.IsFromAutoSave())
 	{
 		OnPackageChanged(Object->GetPackage());
 	}

@@ -1233,7 +1233,7 @@ void FUnrealEdMisc::CB_RefreshEditor()
 void FUnrealEdMisc::PreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSaveContext)
 {
 	LogAssetUpdate(World, ObjectSaveContext);
-	const bool bAutosaveOrPIE = (ObjectSaveContext.GetSaveFlags() & SAVE_FromAutosave) != 0;
+	const bool bAutosaveOrPIE = ObjectSaveContext.IsFromAutoSave();
 	if (bAutosaveOrPIE || !World || World != GEditor->GetEditorWorldContext().World() || !FEngineAnalytics::IsAvailable())
 	{
 		return;

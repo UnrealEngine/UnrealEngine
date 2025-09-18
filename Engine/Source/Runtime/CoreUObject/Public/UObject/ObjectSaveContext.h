@@ -305,6 +305,11 @@ public:
 	bool IsProceduralSave() const { return Data.bProceduralSave; }
 
 	/**
+	 * Return whether the package is being saved due to the editor auto save feature.
+	 */
+	bool IsFromAutoSave() const { return (Data.SaveFlags & SAVE_FromAutosave) != 0; }
+
+	/**
 	 * Return whether LoadedPath of the package being saved is being updated.
 	 * This allows us to update the in-memory package when it is saved in editor to match its new save file.
 	 */
@@ -426,6 +431,11 @@ public:
 	bool IsProceduralSave() const { return Data.bProceduralSave; }
 
 	/**
+	 * Return whether the package is being saved due to the editor auto save feature.
+	 */
+	bool IsFromAutoSave() const { return (Data.SaveFlags & SAVE_FromAutosave) != 0; }
+
+	/**
 	 * Return whether LoadedPath of the package being saved is being updated.
 	 * This allows us to update the in-memory package when it is saved in editor to match its new save file.
 	 */
@@ -485,6 +495,11 @@ public:
 	 * This allows us to execute transforms that only need to be executed in response to new user data.
 	 */
 	bool IsProceduralSave() const { return Data.bProceduralSave; }
+
+	/**
+	 * Return whether the package is being saved due to the editor auto save feature.
+	 */
+	bool IsFromAutoSave() const { return (Data.SaveFlags & SAVE_FromAutosave) != 0;	}
 
 	/**
 	 * Return whether LoadedPath of the package being saved is being updated.
