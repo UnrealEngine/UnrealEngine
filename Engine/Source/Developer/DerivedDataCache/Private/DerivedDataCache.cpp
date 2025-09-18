@@ -1146,6 +1146,11 @@ public:
 #endif
 	}
 
+	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const override
+	{
+		Backend->GatherVerificationStats(OutStats);
+	}
+
 	/** Get event delegate for data cache notifications */
 	virtual FOnDDCNotification& GetDDCNotificationEvent()
 	{

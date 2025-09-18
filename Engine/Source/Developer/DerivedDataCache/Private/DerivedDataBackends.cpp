@@ -844,6 +844,14 @@ public:
 		}
 	}
 
+	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const override
+	{
+		if (RootCache)
+		{
+			RootCache->GatherVerificationStats(OutStats);
+		}
+	}
+
 private:
 	void Add(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
 	{

@@ -14,6 +14,7 @@ class FDerivedDataCacheStatsNode;
 class IDDCCleanup;
 struct FDerivedDataCacheResourceStat;
 struct FDerivedDataCacheSummaryStats;
+struct FDerivedDataCacheVerificationStats;
 struct FAnalyticsEventAttribute;
 
 /** 
@@ -277,6 +278,11 @@ public:
 	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const = 0;
 
 	virtual void GatherSummaryStats(FDerivedDataCacheSummaryStats& DDCSummaryStats) const = 0;
+
+	/**
+	 * Retrieve stats about the integrity of DDC data vs generated data
+	 */
+	UE_INTERNAL virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const = 0;
 
 	UE_DEPRECATED(5.4, "This is no longer used. Use GatherUsageStats/GatherResourceStats/GatherSummaryStats instead")
 	virtual void GatherAnalytics(TArray<FAnalyticsEventAttribute>& Attributes) const = 0;

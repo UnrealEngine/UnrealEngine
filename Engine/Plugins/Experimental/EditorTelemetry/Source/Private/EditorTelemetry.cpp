@@ -275,6 +275,39 @@ void FEditorTelemetry::RecordEvent_DDCSummary(const FString& Context, TArray<FAn
 #endif			
 }
 
+void FEditorTelemetry::RecordEvent_DDCVerification(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+{
+	const int SchemaVersion = 1;
+	Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+	Attributes.Emplace(TEXT("Context"), Context);
+
+	FDerivedDataCacheVerificationStats DDCVerifyStats;
+	GetDerivedDataCacheRef().GatherVerificationStats(DDCVerifyStats);
+
+	for (const FDerivedDataCacheVerificationStat& Stat : DDCVerifyStats.Entries)
+	{
+		if (Stat.RecordsTested > 0)
+		{
+			TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
+			EventAttributes.Emplace(TEXT("Bucket"), Stat.BucketName);
+			EventAttributes.Emplace(TEXT("RecordsTested"), Stat.RecordsTested);
+			EventAttributes.Emplace(TEXT("RecordsMatchedCache"), Stat.RecordsMatchedCache);
+			EventAttributes.Emplace(TEXT("RecordsNotInCache"), Stat.RecordsNotInCache);
+			EventAttributes.Emplace(TEXT("ValuesTested"), Stat.ValuesTested);
+			EventAttributes.Emplace(TEXT("ValuesTestedBytes"), Stat.ValuesTestedBytes);
+			EventAttributes.Emplace(TEXT("ValuesMatchedCache"), Stat.ValuesMatchedCache);
+			EventAttributes.Emplace(TEXT("ValuesMatchedCacheBytes"), Stat.ValuesMatchedCacheBytes);
+			EventAttributes.Emplace(TEXT("ValuesNotInCache"), Stat.ValuesNotInCache);
+			EventAttributes.Emplace(TEXT("ValuesNotInCacheBytes"), Stat.ValuesNotInCacheBytes);
+			EventAttributes.Emplace(TEXT("ValuesChanged"), Stat.ValuesChanged);
+			EventAttributes.Emplace(TEXT("ValuesChangedBytes"), Stat.ValuesChangedBytes);
+			EventAttributes.Emplace(TEXT("ValuesNotInRequest"), Stat.ValuesNotInRequest);
+			EventAttributes.Emplace(TEXT("ValuesNotInRequestBytes"), Stat.ValuesNotInRequestBytes);
+			FStudioTelemetry::Get().RecordEvent(TEXT("Core.DDC.Verify"), EventAttributes);
+		}
+	}
+}
+
 void FEditorTelemetry::RecordEvent_Zen(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
 {
 #if UE_WITH_ZEN
@@ -839,6 +872,7 @@ void FEditorTelemetry::StartSession()
 
 				FEditorTelemetry::RecordEvent_Cooking(Attributes);
 				FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cooking"), Attributes);
+				FEditorTelemetry::RecordEvent_DDCVerification(TEXT("Cooking"), Attributes);
 			});
 	}
 
@@ -875,6 +909,7 @@ void FEditorTelemetry::StartSession()
 
 		FEditorTelemetry::RecordEvent_Cooking(CookingSpan->GetAttributes());
 		FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cooking"), CookingSpan->GetAttributes());
+		FEditorTelemetry::RecordEvent_DDCVerification(TEXT("Cooking"), CookingSpan->GetAttributes());
 
 		FStudioTelemetry::Get().EndSpan(CookingSpan);
 	});

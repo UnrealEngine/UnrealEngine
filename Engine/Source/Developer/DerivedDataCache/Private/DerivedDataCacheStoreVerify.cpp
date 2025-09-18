@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Algo/Compare.h"
+#include "Algo/Find.h"
+#include "Async/UniqueLock.h"
 #include "Containers/Set.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheKeyFilter.h"
+#include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataLegacyCacheStore.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/CommandLine.h"
@@ -108,6 +111,8 @@ public:
 		return InnerCache->LegacyDebugOptions(Options);
 	}
 
+	void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const final;
+
 private:
 	struct FVerifyPutState
 	{
@@ -135,7 +140,7 @@ private:
 	void GetDataComplete(IRequestOwner& Owner, FVerifyPutValueState* State, FCacheGetValueResponse&& Response);
 	void GetComplete(IRequestOwner& Owner, FVerifyPutValueState* State);
 
-	static bool CompareRecords(const FCacheRecord& PutRecord, const FCacheRecord& GetRecord, const FSharedString& Name);
+	bool CompareRecords(const FCacheRecord& PutRecord, const FCacheRecord& GetRecord, const FSharedString& Name);
 
 	static void LogChangedValue(
 		const FSharedString& Name,
@@ -146,13 +151,45 @@ private:
 		const FCompositeBuffer& NewRawData,
 		const FCompositeBuffer& OldRawData);
 
+	// Track per-bucket verification results
+	struct FTrackedEntryStats
+	{
+		/*
+			ModifyT = void(FDerivedDataCacheVerificationStat&), used to write to a bucket and maintain the write lock
+		*/
+		template <typename ModifyT>
+		void Modify(FCacheBucket Bucket, ModifyT DoModification)
+		{
+			TUniqueLock DoLock(Lock);
+
+			// Bucket names are resolved in GatherVerificationStats
+			FDerivedDataCacheVerificationStat& StatsRef = PerBucketStats.FindOrAdd(Bucket);		
+			DoModification(StatsRef);
+		}
+
+		TMap<FCacheBucket, FDerivedDataCacheVerificationStat> PerBucketStats;
+		mutable FMutex Lock;
+	};
+
 private:
+	FTrackedEntryStats BucketStats;
 	ILegacyCacheStore* InnerCache;
 	FCriticalSection AlreadyTestedLock;
 	TSet<FCacheKey> AlreadyTested;
 	FCacheKeyFilter Filter;
 	bool bPutOnError;
 };
+
+// A helper to get the total size of an array of values in a record
+uint64 GetValuesTotalSize(const TConstArrayView<FValueWithId>& Values)
+{
+	uint64 TotalSize = 0;
+	for (const FValueWithId& Value : Values)
+	{
+		TotalSize += Value.GetRawSize();
+	}
+	return TotalSize;
+}
 
 void FCacheStoreVerify::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
@@ -172,6 +209,15 @@ void FCacheStoreVerify::Put(
 				AlreadyTested.Add(Key, &bForward);
 			}
 			(bForward ? State->ForwardRequests : State->VerifyRequests).Add(Request);
+			if (!bForward)
+			{
+				BucketStats.Modify(Request.Record.GetKey().Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+				{
+					BucketStat.RecordsTested++;
+					BucketStat.ValuesTested += Request.Record.GetValues().Num();
+					BucketStat.ValuesTestedBytes += GetValuesTotalSize(Request.Record.GetValues());
+				});
+			}
 		}
 	}
 
@@ -216,6 +262,12 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutState* S
 				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
 				*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
 			State->OnComplete(Request.MakeResponse(EStatus::Ok));
+			BucketStats.Modify(Response.Record.GetKey().Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+			{
+				BucketStat.RecordsMatchedCache++;
+				BucketStat.ValuesMatchedCache += Request.Record.GetValues().Num();
+				BucketStat.ValuesMatchedCacheBytes += GetValuesTotalSize(Request.Record.GetValues());
+			});
 		}
 		else
 		{
@@ -232,6 +284,12 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutState* S
 		UE_LOG(LogDerivedDataCache, Warning,
 			TEXT("Verify: Cache did not contain a record for %s from '%s'."),
 			*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
+		BucketStats.Modify(Response.Record.GetKey().Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+		{
+			BucketStat.RecordsNotInCache++;
+			BucketStat.ValuesNotInCache += Request.Record.GetValues().Num();
+			BucketStat.ValuesNotInCacheBytes += GetValuesTotalSize(Request.Record.GetValues());
+		});
 		FWriteScopeLock Lock(State->Lock);
 		State->ForwardRequests.Add(MoveTemp(Request));
 	}
@@ -273,6 +331,12 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutState* S
 		UE_LOG(LogDerivedDataCache, Warning,
 			TEXT("Verify: Cache did not contain a record for %s from '%s'."),
 			*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
+		BucketStats.Modify(Request.Record.GetKey().Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+		{
+			BucketStat.RecordsNotInCache++;
+			BucketStat.ValuesNotInCache += Request.Record.GetValues().Num();
+			BucketStat.ValuesNotInCacheBytes += GetValuesTotalSize(Request.Record.GetValues());
+		});
 		FWriteScopeLock Lock(State->Lock);
 		State->ForwardRequests.Add(MoveTemp(Request));
 	}
@@ -336,6 +400,14 @@ void FCacheStoreVerify::PutValue(
 				AlreadyTested.Add(Request.Key, &bForward);
 			}
 			(bForward ? State->ForwardRequests : State->VerifyRequests).Add(Request);
+			if (!bForward)
+			{
+				BucketStats.Modify(Request.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+				{
+					BucketStat.ValuesTested++;
+					BucketStat.ValuesTestedBytes += Request.Value.GetRawSize();
+				});
+			}
 		}
 	}
 
@@ -375,6 +447,11 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutValueSta
 				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
 				*WriteToString<96>(Request.Key), *Request.Name);
 			State->OnComplete(Request.MakeResponse(EStatus::Ok));
+			BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+			{
+				BucketStat.ValuesMatchedCache++;
+				BucketStat.ValuesMatchedCacheBytes += Request.Value.GetRawSize();
+			});
 		}
 		else
 		{
@@ -390,6 +467,11 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutValueSta
 		UE_LOG(LogDerivedDataCache, Display,
 			TEXT("Verify: Cache did not contain a value for %s from '%s'."),
 			*WriteToString<96>(Request.Key), *Request.Name);
+		BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+		{
+			BucketStat.ValuesNotInCache++;
+			BucketStat.ValuesNotInCacheBytes += Request.Value.GetRawSize();
+		});
 		FWriteScopeLock Lock(State->Lock);
 		State->ForwardRequests.Add(MoveTemp(Request));
 	}
@@ -409,12 +491,22 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutValueSta
 				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
 				*WriteToString<96>(Request.Key), *Request.Name);
 			State->OnComplete(Request.MakeResponse(EStatus::Ok));
+			BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+			{
+				BucketStat.ValuesMatchedCache++;
+				BucketStat.ValuesMatchedCacheBytes += Request.Value.GetRawSize();
+			});
 		}
 		else
 		{
 			LogChangedValue(Request.Name, Request.Key, FValueId::Null,
 				Request.Value.GetRawHash(), Response.Value.GetRawHash(),
 				Request.Value.GetData().DecompressToComposite(), Response.Value.GetData().DecompressToComposite());
+			BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+			{
+				BucketStat.ValuesChanged++;
+				BucketStat.ValuesChangedBytes += Request.Value.GetRawSize();
+			});
 			if (bPutOnError)
 			{
 				// Ask to overwrite existing values to potentially eliminate the mismatch.
@@ -436,6 +528,11 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutValueSta
 		UE_LOG(LogDerivedDataCache, Display,
 			TEXT("Verify: Cache did not contain a value for %s from '%s'."),
 			*WriteToString<96>(Request.Key), *Request.Name);
+		BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
+		{
+			BucketStat.ValuesNotInCache++;
+			BucketStat.ValuesNotInCacheBytes += Request.Value.GetRawSize();
+		});
 		FWriteScopeLock Lock(State->Lock);
 		State->ForwardRequests.Add(MoveTemp(Request));
 	}
@@ -519,19 +616,25 @@ bool FCacheStoreVerify::CompareRecords(const FCacheRecord& PutRecord, const FCac
 	const FValueWithId* GetIt = GetValues.GetData();
 	const FValueWithId* const PutEnd = PutIt + PutValues.Num();
 	const FValueWithId* const GetEnd = GetIt + GetValues.Num();
+	uint32 ValuesDifferent = 0, ValuesMatch = 0, NewValues = 0, MissingValues = 0;
+	uint64 ValuesDifferentBytes = 0, ValuesMatchBytes = 0, NewValuesBytes = 0, MissingValuesBytes = 0;
 
-	const auto LogNewValue = [&Name, &Key](const FValueWithId& Value)
+	const auto LogNewValue = [&Name, &Key, &NewValues, &NewValuesBytes](const FValueWithId& Value)
 	{
 		UE_LOG(LogDerivedDataCache, Error,
 			TEXT("Verify: Value %s with hash %s is in the new record but does not exist in the cache for %s from '%s'."),
 			*WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()), *WriteToString<96>(Key), *Name);
+		NewValues++;
+		NewValuesBytes += Value.GetRawSize();
 	};
 
-	const auto LogOldValue = [&Name, &Key](const FValueWithId& Value)
+	const auto LogOldValue = [&Name, &Key, &MissingValues, &MissingValuesBytes](const FValueWithId& Value)
 	{
 		UE_LOG(LogDerivedDataCache, Error,
 			TEXT("Verify: Value %s with hash %s is in the cache but does not exist in the new record for %s from '%s'."),
 			*WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()), *WriteToString<96>(Key), *Name);
+		MissingValues++;
+		MissingValuesBytes += Value.GetRawSize();
 	};
 
 	while (PutIt != PutEnd && GetIt != GetEnd)
@@ -544,6 +647,13 @@ bool FCacheStoreVerify::CompareRecords(const FCacheRecord& PutRecord, const FCac
 					PutIt->GetRawHash(), GetIt->GetRawHash(),
 					PutIt->GetData().DecompressToComposite(), GetIt->GetData().DecompressToComposite());
 				bEqual = false;
+				ValuesDifferent++;
+				ValuesDifferentBytes += PutIt->GetRawSize();
+			}
+			else
+			{
+				ValuesMatch++;
+				ValuesMatchBytes += PutIt->GetRawSize();
 			}
 			++PutIt;
 			++GetIt;
@@ -571,6 +681,19 @@ bool FCacheStoreVerify::CompareRecords(const FCacheRecord& PutRecord, const FCac
 		LogOldValue(*GetIt++);
 		bEqual = false;
 	}
+
+	BucketStats.Modify(PutRecord.GetKey().Bucket, [&](FDerivedDataCacheVerificationStat& BucketStat) 
+	{
+		BucketStat.RecordsMatchedCache += bEqual ? 1 : 0;
+		BucketStat.ValuesMatchedCache += ValuesMatch;
+		BucketStat.ValuesMatchedCacheBytes += ValuesMatchBytes;
+		BucketStat.ValuesNotInCache += NewValues;
+		BucketStat.ValuesNotInCacheBytes += NewValuesBytes;
+		BucketStat.ValuesChanged += ValuesDifferent;
+		BucketStat.ValuesChangedBytes += ValuesDifferentBytes;
+		BucketStat.ValuesNotInRequest += MissingValues;
+		BucketStat.ValuesNotInRequestBytes += MissingValuesBytes;
+	});
 
 	return bEqual;
 }
@@ -623,6 +746,27 @@ void FCacheStoreVerify::LogChangedValue(
 		*IdString, *WriteToString<48>(NewRawHash), *WriteToString<48>(OldRawHash), *WriteToString<96>(Key), *Name);
 	LogDataToFile(NewRawHash, NewRawData, TEXTVIEW(".verify"));
 	LogDataToFile(OldRawHash, OldRawData, TEXTVIEW(".fromcache"));
+}
+
+void FCacheStoreVerify::GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const
+{
+	// Buckets may share the same display name, combine their stats here
+	TUniqueLock DoLock(BucketStats.Lock);
+	for (const TPair<FCacheBucket, FDerivedDataCacheVerificationStat>& Entry : BucketStats.PerBucketStats)
+	{
+		TStringBuilder<64> BucketName;
+		Entry.Key.ToDisplayName(BucketName);
+		FDerivedDataCacheVerificationStat* StatToRecord = Algo::FindBy(OutStats.Entries, BucketName.ToView(), &FDerivedDataCacheVerificationStat::BucketName);
+		if (StatToRecord != nullptr)
+		{
+			*StatToRecord += Entry.Value;
+		}
+		else
+		{
+			FDerivedDataCacheVerificationStat& NewEntry = OutStats.Entries.Emplace_GetRef(Entry.Value);
+			NewEntry.BucketName = BucketName;
+		}
+	}
 }
 
 ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError)

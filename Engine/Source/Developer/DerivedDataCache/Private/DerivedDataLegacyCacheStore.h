@@ -9,6 +9,7 @@
 #include <atomic>
 
 class FDerivedDataCacheStatsNode;
+struct FDerivedDataCacheVerificationStats;
 
 namespace UE::DerivedData { class FLegacyCacheKey; }
 namespace UE::DerivedData { struct FBackendDebugOptions; }
@@ -51,6 +52,8 @@ public:
 	virtual void LegacyStats(FDerivedDataCacheStatsNode& OutNode) = 0;
 
 	virtual bool LegacyDebugOptions(FBackendDebugOptions& Options) = 0;
+
+	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const { }
 };
 
 class Private::FLegacyCacheKeyShared final

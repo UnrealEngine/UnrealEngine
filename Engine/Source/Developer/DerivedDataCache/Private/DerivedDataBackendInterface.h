@@ -135,6 +135,8 @@ public:
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const = 0;
 
 	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const = 0;
+
+	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const = 0;
 };
 
 /** Lexical conversions from and to enums */
