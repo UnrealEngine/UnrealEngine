@@ -5,6 +5,10 @@
 #include "Misc/App.h"
 #include "ViewportWorldInteraction.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 FViewportInteractionInputProcessor::FViewportInteractionInputProcessor(UViewportWorldInteraction* InWorldInteraction)
 	: WorldInteraction(InWorldInteraction)
 {
@@ -39,3 +43,5 @@ bool FViewportInteractionInputProcessor::HandleMouseMoveEvent( FSlateApplication
 	return false;
 }
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

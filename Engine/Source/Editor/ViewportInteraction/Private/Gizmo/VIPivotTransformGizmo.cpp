@@ -23,6 +23,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VIPivotTransformGizmo)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 namespace VREd //@todo VREditor: Duplicates of TransformGizmo
 {
 	// @todo vreditor tweak: Tweak out console variables
@@ -533,3 +536,6 @@ void UPivotRotationGizmoHandleGroup::SetIndicatorColor(UStaticMeshComponent* InM
 	MID0->SetVectorParameterValue(StaticHandleColorParameter, InHandleColor);
 	MID1->SetVectorParameterValue(StaticHandleColorParameter, InHandleColor);
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

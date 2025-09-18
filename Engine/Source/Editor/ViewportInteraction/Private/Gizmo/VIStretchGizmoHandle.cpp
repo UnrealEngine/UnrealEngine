@@ -9,6 +9,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VIStretchGizmoHandle)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 UStretchGizmoHandleGroup::UStretchGizmoHandleGroup()
 	: Super()
 {
@@ -317,3 +320,6 @@ void UStretchGizmoHandleDragOperation::ExecuteDrag(FDraggingTransformableData& D
 		DraggingData.bAllowSnap = false;
 	}
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

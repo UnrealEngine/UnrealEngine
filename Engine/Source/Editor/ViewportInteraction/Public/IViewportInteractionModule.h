@@ -9,7 +9,7 @@
 /**
  * The public interface to this module
  */
-class IViewportInteractionModule : public IModuleInterface
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") IViewportInteractionModule : public IModuleInterface
 {
 
 public:

@@ -32,6 +32,7 @@ namespace VPBlueprintLibrary
 			nullptr;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UViewportWorldInteraction* GetViewportWorldInteraction(FString& FailMessage)
 	{
 		if (FLevelEditorViewportClient* Client = GetViewPortClient())
@@ -56,6 +57,7 @@ namespace VPBlueprintLibrary
 		UE_LOG(LogVPUtilities, Warning, TEXT("UVPBlueprintLibrary::GetViewportWorldInteraction - Failed to get VPI. %s"), *FailMessage);
 		return nullptr;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 
@@ -144,6 +146,7 @@ FTransform UVPBlueprintLibrary::GetEditorViewportTransform()
 
 FTransform UVPBlueprintLibrary::GetEditorVRHeadTransform()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	FString ErrorText(TEXT("Head Transform will be invalid."));
 	if (const UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
@@ -151,6 +154,7 @@ FTransform UVPBlueprintLibrary::GetEditorVRHeadTransform()
 		return VPI->GetHeadTransform();
 	}
 #endif
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return FTransform::Identity;
 }
@@ -158,6 +162,7 @@ FTransform UVPBlueprintLibrary::GetEditorVRHeadTransform()
 
 FTransform UVPBlueprintLibrary::GetEditorVRRoomTransform()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	FString ErrorText(TEXT("Room Transform will be invalid."));
 	if (const UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
@@ -165,6 +170,7 @@ FTransform UVPBlueprintLibrary::GetEditorVRRoomTransform()
 		return VPI->GetRoomTransform();
 	}
 #endif
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return FTransform::Identity;
 }
@@ -195,6 +201,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FVector UVPBlueprintLibrary::GetVREditorLaserHoverLocation()
 {
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FString ErrorText(TEXT("VR laser hit location will be invalid."));
 	if (const UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
 	{
@@ -202,7 +209,6 @@ FVector UVPBlueprintLibrary::GetVREditorLaserHoverLocation()
 
 		for (UViewportInteractor* Interactor : Interactors)
 		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (UVREditorInteractor* EdInteractor = Cast<UVREditorInteractor>(Interactor))
 			{
 				if (EdInteractor->GetControllerType() == EControllerType::Laser)
@@ -213,9 +219,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					return EdInteractor->GetInteractorData().LastHoverLocationOverUI;
 				}
 			}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	return FVector(0);
@@ -224,6 +230,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FVector UVPBlueprintLibrary::GetLeftInteractorLocation()
 {
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FString ErrorText(TEXT("VR interactor location will be invalid."));
 	if (const UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
 	{
@@ -231,7 +238,6 @@ FVector UVPBlueprintLibrary::GetLeftInteractorLocation()
 
 		for (UViewportInteractor* Interactor : Interactors)
 		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (UVREditorInteractor* EdInteractor = Cast<UVREditorInteractor>(Interactor))
 			{
 				if (EdInteractor->GetControllerType() == EControllerType::Laser)
@@ -242,9 +248,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					return InteractorLocation;
 				}
 			}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	return FVector(0);
@@ -253,12 +259,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 bool UVPBlueprintLibrary::EditorUndo()
 {
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FString ErrorText(TEXT("Undo did not execute."));
 	if (UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
 	{
 		VPI->Undo();
 		return true;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	return false;
@@ -268,12 +276,14 @@ bool UVPBlueprintLibrary::EditorUndo()
 bool UVPBlueprintLibrary::EditorRedo()
 {
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FString ErrorText(TEXT("Redo did not execute."));
 	if (UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
 	{
 		VPI->Redo();
 		return true;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	return false;
@@ -283,12 +293,14 @@ bool UVPBlueprintLibrary::EditorRedo()
 bool UVPBlueprintLibrary::EditorDeleteSelectedObjects()
 {
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FString ErrorText(TEXT("Delete did not execute."));
 	if (UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
 	{
 		VPI->DeleteSelectedObjects();
 		return true;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	return false;
@@ -297,12 +309,14 @@ bool UVPBlueprintLibrary::EditorDeleteSelectedObjects()
 bool UVPBlueprintLibrary::EditorDuplicate()
 {
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FString ErrorText(TEXT("Duplicate did not execute."));
 	if (UViewportWorldInteraction* VPI = VPBlueprintLibrary::GetViewportWorldInteraction(ErrorText))
 	{
 		VPI->Duplicate();
 		return true;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	return false;

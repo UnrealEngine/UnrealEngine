@@ -10,14 +10,18 @@
 #define LOCTEXT_NAMESPACE "VREditor"
 
 UVRModeSettings::UVRModeSettings()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	: Super()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 }
 
 #if WITH_EDITOR
 void UVRModeSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (PropertyChangedEvent.Property
 		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UVRModeSettings, bEnableAutoVREditMode)

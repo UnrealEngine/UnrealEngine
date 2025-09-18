@@ -29,9 +29,12 @@ enum class UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative
 /**
 * Implements the settings for VR Mode.
 */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCLASS(MinimalAPI, config = EditorSettings)
 class UVRModeSettings : public UVISettings
 {
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	GENERATED_BODY()
 
 public:

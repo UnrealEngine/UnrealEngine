@@ -14,7 +14,7 @@ class UStaticMesh;
  * Asset container for viewport interaction.
  */
 UCLASS(MinimalAPI)
-class UViewportInteractionAssetContainer : public UDataAsset
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UViewportInteractionAssetContainer : public UDataAsset
 {
 	GENERATED_BODY()
 

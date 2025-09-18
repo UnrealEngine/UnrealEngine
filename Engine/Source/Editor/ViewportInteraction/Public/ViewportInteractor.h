@@ -14,11 +14,14 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class AActor;
 
 /** Filter mode for GetHitResultFromLaserPointer*/
 UENUM(BlueprintType)
-enum class EHitResultGizmoFilterMode : uint8
+enum class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") EHitResultGizmoFilterMode : uint8
 {
 	All,
 	NoGizmos,
@@ -28,8 +31,8 @@ enum class EHitResultGizmoFilterMode : uint8
 /**
  * Represents the interactor in the world
  */
-UCLASS(MinimalAPI,  Abstract, Blueprintable, BlueprintType)
-class UViewportInteractor : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType)
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UViewportInteractor : public UObject
 {
 	GENERATED_BODY()
 
@@ -327,5 +330,8 @@ private:
 	/** Smoothing filter for laser */
 	ViewportInteractionUtils::FOneEuroFilter SmoothingOneEuroFilter;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

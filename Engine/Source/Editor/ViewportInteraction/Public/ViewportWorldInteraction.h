@@ -21,7 +21,10 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
-namespace ViewportWorldActionTypes
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
+namespace UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") ViewportWorldActionTypes
 {
 	static const FName NoAction( "NoAction" );
 	static const FName WorldMovement( "WorldMovement" );
@@ -39,14 +42,14 @@ class UViewportInteractionAssetContainer;
 class UViewportInteractor;
 
 UENUM()
-enum class EViewportWorldInteractionType : uint8
+enum class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") EViewportWorldInteractionType : uint8
 {
 	VR = 0,
 	Legacy = 1
 };
 
 UCLASS(MinimalAPI, BlueprintType, Transient)
-class UViewportWorldInteraction : public UEditorWorldExtension
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UViewportWorldInteraction : public UEditorWorldExtension
 {
 	GENERATED_BODY()
 
@@ -763,5 +766,8 @@ private:
 	/** Slate Input Processor */
 	TSharedPtr<class FViewportInteractionInputProcessor> InputProcessor;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

@@ -10,6 +10,10 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/SlateStyleRegistry.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class ISlateStyle;
 
 TSharedPtr< FSlateStyleSet > FViewportInteractionStyle::ViewportInteractionStyleInstance = NULL;
@@ -71,3 +75,6 @@ const ISlateStyle& FViewportInteractionStyle::Get()
 #undef IMAGE_BRUSH
 #undef BOX_BRUSH
 #undef BORDER_BRUSH
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -13,6 +13,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Manipulator)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UActorComponent;
 class UViewportInteractor;
 struct FHitResult;
@@ -104,3 +107,6 @@ void AManipulator::SetAssociatedComponent(USceneComponent* SceneComponent)
 		SetActorTransform(AssociatedComponent->GetComponentToWorld());	
 	}
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

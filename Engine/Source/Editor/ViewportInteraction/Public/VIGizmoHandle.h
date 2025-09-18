@@ -11,13 +11,16 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UMaterialInterface;
 class UStaticMesh;
 enum class EGizmoHandleTypes : uint8;
 class UActorComponent;
 
 USTRUCT()
-struct FGizmoHandle
+struct UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FGizmoHandle
 {
 	GENERATED_BODY()
 
@@ -33,7 +36,7 @@ struct FGizmoHandle
  * Base class for gizmo handles
  */
 UCLASS(MinimalAPI,  ABSTRACT )
-class UGizmoHandleGroup : public USceneComponent
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UGizmoHandleGroup : public USceneComponent
 {
 	GENERATED_BODY()
 
@@ -137,11 +140,12 @@ private:
 	bool bShowOnUniversalGizmo;
 };
 
+
 /**
  * Base class for gizmo handles on axis
  */
 UCLASS(MinimalAPI, ABSTRACT)
-class UAxisGizmoHandleGroup : public UGizmoHandleGroup
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UAxisGizmoHandleGroup : public UGizmoHandleGroup
 {
 	GENERATED_BODY()
 
@@ -157,5 +161,8 @@ protected:
 	UE_API void UpdateHandlesRelativeTransformOnAxis( const FTransform& HandleToCenter, const float AnimationAlpha, const float GizmoScale, const float GizmoHoverScale, 
 		const FVector& ViewLocation, class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles );
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

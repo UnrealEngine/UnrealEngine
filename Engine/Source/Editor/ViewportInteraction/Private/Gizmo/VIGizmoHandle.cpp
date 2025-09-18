@@ -12,6 +12,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VIGizmoHandle)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 UGizmoHandleGroup::UGizmoHandleGroup()
 	: Super(),
 	GizmoMaterial(nullptr),
@@ -431,3 +434,6 @@ void UAxisGizmoHandleGroup::UpdateHandlesRelativeTransformOnAxis( const FTransfo
 		}
 	}
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

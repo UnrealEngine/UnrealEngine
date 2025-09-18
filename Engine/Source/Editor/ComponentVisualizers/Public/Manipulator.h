@@ -11,7 +11,11 @@
 
 #include "Manipulator.generated.h"
 
+
 #define UE_API COMPONENTVISUALIZERS_API
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 
 class UActorComponent;
 class UObject;
@@ -20,7 +24,7 @@ class UViewportInteractor;
 struct FHitResult;
 
 UCLASS(MinimalAPI)
-class AManipulator : public AActor, public IViewportInteractableInterface
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") AManipulator : public AActor, public IViewportInteractableInterface
 {
 	GENERATED_BODY()
 
@@ -57,5 +61,7 @@ private:
 	TObjectPtr<class UStaticMeshComponent> StaticMeshComponent;
 
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

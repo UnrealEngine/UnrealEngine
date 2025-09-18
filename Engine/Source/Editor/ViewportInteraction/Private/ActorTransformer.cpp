@@ -13,6 +13,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorTransformer)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 
 void UActorTransformer::Init( UViewportWorldInteraction* InitViewportWorldInteraction )
 {
@@ -169,3 +171,5 @@ void UActorTransformer::OnActorSelectionChanged( UObject* ChangedObject )
 	ViewportWorldInteraction->SetTransformables( MoveTemp( NewTransformables ), bNewObjectsSelected );
 }
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

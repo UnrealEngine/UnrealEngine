@@ -49,6 +49,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportWorldInteraction)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 
 #define LOCTEXT_NAMESPACE "ViewportWorldInteraction"
 
@@ -876,9 +878,13 @@ void UViewportWorldInteraction::HoverTick( const float DeltaTime )
 					}
 					else
 					{
-						IViewportInteractableInterface* Interactable = Cast<IViewportInteractableInterface>( Actor );
-						if ( Interactable )
+						// This is a "manual" interface Cast<> to avoid emitting a spurious deprecation warning.
+						// This code will all be deleted in UE 5.9.
+						if (Actor->GetClass()->ImplementsInterface(UViewportInteractableInterface::StaticClass()))
 						{
+							IViewportInteractableInterface* Interactable =
+								(IViewportInteractableInterface*)Actor->GetInterfaceAddress(UViewportInteractableInterface::StaticClass());
+
 							NewHoveredActorComponent = HoveredActorComponent;
 
 							// Check if the current hovered component of the interactor is different from the hitresult component
@@ -901,9 +907,13 @@ void UViewportWorldInteraction::HoverTick( const float DeltaTime )
 				AActor* HoveredActor = InteractorData.LastHoveredActorComponent->GetOwner();
 				if ( HoveredActor )
 				{
-					IViewportInteractableInterface* Interactable = Cast<IViewportInteractableInterface>( HoveredActor );
-					if ( Interactable )
+					// This is a "manual" interface Cast<> to avoid emitting a spurious deprecation warning.
+					// This code will all be deleted in UE 5.9.
+					if (HoveredActor->GetClass()->ImplementsInterface(UViewportInteractableInterface::StaticClass()))
 					{
+						IViewportInteractableInterface* Interactable =
+							(IViewportInteractableInterface*)HoveredActor->GetInterfaceAddress(UViewportInteractableInterface::StaticClass());
+
 						Interactable->OnHoverLeave( Interactor, NewHoveredActorComponent );
 					}
 				}
@@ -3830,3 +3840,5 @@ void UViewportWorldInteraction::UseVWInteractions()
 
 #undef LOCTEXT_NAMESPACE
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

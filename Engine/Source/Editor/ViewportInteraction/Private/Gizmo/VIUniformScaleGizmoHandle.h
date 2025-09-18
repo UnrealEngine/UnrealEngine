@@ -9,13 +9,16 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 enum class EGizmoHandleTypes : uint8;
 
 /**
  * Gizmo handle for uniform scaling
  */
 UCLASS(MinimalAPI)
-class UUniformScaleGizmoHandleGroup : public UGizmoHandleGroup
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UUniformScaleGizmoHandleGroup : public UGizmoHandleGroup
 {
 	GENERATED_BODY()
 
@@ -39,5 +42,8 @@ private:
 	/** If the pivot point is used for the uniform scaling handle */
 	bool bUsePivotAsLocation;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

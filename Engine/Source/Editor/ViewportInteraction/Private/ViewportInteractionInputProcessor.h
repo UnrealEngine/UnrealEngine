@@ -6,11 +6,16 @@
 #include "GenericPlatform/ICursor.h"
 #include "Framework/Application/IInputProcessor.h"
 
+
 class FSlateApplication;
 class FViewportWorldInteractionManager;
 struct FAnalogInputEvent;
 struct FKeyEvent;
 struct FPointerEvent;
+
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 
 class FViewportInteractionInputProcessor : public IInputProcessor
 {
@@ -31,3 +36,6 @@ private:
 	/** The WorldInteraction that will receive the input */
 	class UViewportWorldInteraction* WorldInteraction;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

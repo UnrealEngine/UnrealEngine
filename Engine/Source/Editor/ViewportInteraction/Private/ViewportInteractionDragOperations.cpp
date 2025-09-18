@@ -11,6 +11,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportInteractionDragOperations)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 namespace VI
 {
 	static FAutoConsoleVariable ScaleSensitivity(TEXT("VI.ScaleSensitivity"), 0.005f, TEXT("Sensitivity for scaling"));
@@ -166,3 +169,6 @@ void UUniformScaleDragOperation::ExecuteDrag(struct FDraggingTransformableData& 
 	DraggingData.bOutShouldApplyVelocitiesFromDrag = true;
 	DraggingData.bOutScaled = true;
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

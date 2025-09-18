@@ -20,6 +20,7 @@
 
 namespace VPBookmark
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static UViewportWorldInteraction* GetViewportWorldInteraction()
 	{
 		if (UEditorWorldExtensionManager* ExtensionManager = GEditor->GetEditorWorldExtensionsManager())
@@ -32,6 +33,7 @@ namespace VPBookmark
 		}
 		return nullptr;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 	static FTransform GetEditorViewportTransform(FEditorViewportClient& InViewportClient)

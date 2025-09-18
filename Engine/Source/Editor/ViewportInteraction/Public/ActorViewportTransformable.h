@@ -8,10 +8,13 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 /**
  * A transformable actor
  */
-class FActorViewportTransformable : public FViewportTransformable
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FActorViewportTransformable : public FViewportTransformable
 {
 
 public:
@@ -39,5 +42,7 @@ public:
 	bool bShouldBeCarried;
 };
 
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

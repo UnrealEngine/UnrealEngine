@@ -12,7 +12,7 @@
 /**
  * Represents an object that we're actively interacting with, such as a selected actor
  */
-class FViewportTransformable
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FViewportTransformable
 {
 
 public:
