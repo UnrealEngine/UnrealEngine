@@ -100,7 +100,10 @@ struct VTask : VValueObject
 	 * This is only safe if we are in the process of unwinding the stack, or the stack is already empty.
 	 * This is not done transactionally and cannot be rolled back.
 	 */
-	void Terminate(FAllocationContext Context);
+	COREUOBJECT_API void Terminate(FAllocationContext Context);
+
+	/** Returns the total number of child tasks beneath this task (including children-of-children). */
+	COREUOBJECT_API int64 NumChildTasks() const;
 
 	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
 	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
