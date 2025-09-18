@@ -870,8 +870,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TMap<UTexture2D*, FLandscapeEditLayerReadback*> HeightmapsCPUReadback;
 	TMap<UTexture2D*, FLandscapeEditLayerReadback*> WeightmapsCPUReadback;
 
-	FRenderCommandFence ReleaseResourceFence;
-
 	/** Map of weightmap usage */
 	UPROPERTY(Transient, NonTransactional)
 	TMap<TObjectPtr<UTexture2D>, TObjectPtr<ULandscapeWeightmapUsage>> WeightmapUsageMap;
@@ -1049,8 +1047,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	virtual bool IsLevelBoundsRelevant() const override { return true; }
 
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
 	virtual void FinishDestroy() override;
 
 #if WITH_EDITOR

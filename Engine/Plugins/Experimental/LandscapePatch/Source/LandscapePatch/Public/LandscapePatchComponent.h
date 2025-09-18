@@ -16,7 +16,7 @@ enum class ECacheApplyPhase;
 enum class ETeleportType : uint8;
 
 class ALandscape;
-class ALandscapePatchManager;
+class ADEPRECATED_LandscapePatchManager;
 class UTextureRenderTarget2D;
 
 UENUM()
@@ -51,10 +51,6 @@ class ULandscapePatchComponent : public USceneComponent
 
 public:
 	LANDSCAPEPATCH_API ULandscapePatchComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-
-	// Called from global merge path
-	virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters,
-		const FTransform& HeightmapToWorld) { return InParameters.CombinedResult; }
 
 #if WITH_EDITOR
 	// ILandscapeEditLayerRenderer
@@ -123,12 +119,12 @@ public:
 	LANDSCAPEPATCH_API virtual void SetLandscape(ALandscape* NewLandscape);
 
 	UE_DEPRECATED(all, "Patch manager use is deprecated. Patches should point to an edit layer using a Guid, and order themselves using priority.")
-	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API virtual void SetPatchManager(ALandscapePatchManager* NewPatchManager);
+	UFUNCTION(BlueprintCallable, Category = "LandscapePatch", meta = (DeprecatedFunction, DeprecationMessage = "Patch manager use is deprecated. Patches should point to an edit layer using a Guid, and order themselves using priority."))
+	LANDSCAPEPATCH_API virtual void SetPatchManager(ADEPRECATED_LandscapePatchManager* NewPatchManager);
 
 	UE_DEPRECATED(all, "Patch manager use is deprecated. Patches should point to an edit layer using a Guid, and order themselves using priority.")
-	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API virtual ALandscapePatchManager* GetPatchManager() const;
+	UFUNCTION(BlueprintCallable, Category = "LandscapePatch", meta = (DeprecatedFunction, DeprecationMessage = "Patch manager use is deprecated. Patches should point to an edit layer using a Guid, and order themselves using priority."))
+	LANDSCAPEPATCH_API virtual ADEPRECATED_LandscapePatchManager* GetPatchManager() const;
 
 	// Verifies that we're not an archetype or trash or in an invalid world
 	bool IsPatchInWorld() const;
@@ -139,7 +135,7 @@ public:
 #if WITH_EDITOR
 
 	// Cleanup method that can be used to fix the patch's binding to a landscape. An arbitrary landscape
-	// will be bound to if no guid, patch manager, or landscape is set on the patch.
+	// will be bound to if no guid, or landscape is set on the patch.
 	void FixBindings();
 
 	// Allows the patch to update its UI and cached pointer
@@ -171,7 +167,7 @@ protected:
 	ULandscapePatchEditLayer* GetBoundEditLayer() { return EditLayer.Get(); }
 #endif
 
-	// Guid of the edit layer to which the patch is bound, if not using legacy patch manager list.
+	// Guid of the edit layer to which the patch is bound
 	UPROPERTY()
 	FGuid EditLayerGuid;
 
@@ -179,23 +175,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Settings, AdvancedDisplay)
 	ELandscapePatchPriorityInitialization PriorityInitialization = ELandscapePatchPriorityInitialization::AcquireHighest;
 
-	// Value that determines the patch ordering relative to other patches. Note that this is
-	// disregarded when using the legacy patch manager list (i.e. Patch Manager should be null).
+	// Value that determines the patch ordering relative to other patches. 
 	UPROPERTY(EditAnywhere, Category = Settings)
 	double Priority = ULandscapePatchEditLayer::PATCH_PRIORITY_BASE;
 
 	UPROPERTY(EditAnywhere, Category = Settings)
 	TSoftObjectPtr<ALandscape> Landscape = nullptr;
-
-	/**
-	 * Deprecated: Patch manager that can hold the patch as part of its legacy patch list.
-	 * 
-	 * Instead, patches should now point to an edit layer via a guid and order themselves using their
-	 * priority value.
-	 */
-	//~ TODO: Deprecate this property, maybe if we have automatic conversion someday?
-	UPROPERTY(EditAnywhere, Category = Settings, AdvancedDisplay)
-	TSoftObjectPtr<ALandscapePatchManager> PatchManager = nullptr;
 
 	/**
 	 * When false, patch does not affect the landscape. Useful for temporarily disabling the patch.
@@ -213,9 +198,14 @@ private:
 	UPROPERTY()
 	bool bPropertiesCopiedIndicator = false;
 
-	// Used to properly transition to a different manager when editing it via the detail panel.
+	/**
+	 * Deprecated: Patch manager that can hold the patch as part of its legacy patch list.
+	 * 
+	 * Instead, patches should now point to an edit layer via a guid and order themselves using their
+	 * priority value.
+	 */
 	UPROPERTY()
-	TSoftObjectPtr<ALandscapePatchManager> PreviousPatchManager = nullptr;
+	TSoftObjectPtr<ADEPRECATED_LandscapePatchManager> PatchManager_DEPRECATED = nullptr;
 
 	//~ Name of edit layer displayed to user
 	/**
@@ -243,8 +233,6 @@ private:
 	bool BindToAnyLandscape();
 	void UpdateEditLayerFromDetailPanelLayerName();
 
-	void ResetPatchManager();
-
 	// Tells us whether the patch is attached to an actor that is being dragged around as an editor preview
 	bool IsPatchPreview();
 
@@ -252,8 +240,6 @@ private:
 	bool bGaveCouldNotBindToEditLayerWarning = false;
 	bool bGaveMissingEditLayerGuidWarning = false;
 	bool bGaveMismatchedLandscapeWarning = false;
-	bool bGaveNotInPatchManagerWarning = false;
-	bool bGaveMissingLandscapeWarning = false;
 	void ResetWarnings();
 	bool bInstanceDataApplied = false;
 	bool bDeferUpdateRequestUntilInstanceData = false;
@@ -272,6 +258,14 @@ struct FLandscapePatchComponentInstanceData : public FSceneComponentInstanceData
 
 	FLandscapePatchComponentInstanceData() = default;
 	FLandscapePatchComponentInstanceData(const ULandscapePatchComponent* SourceComponent);
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// These are necessary to prevent deprecation warnings from UE_DEPRECATED(5.7, ...) on some compilers because of auto-generated code. Can be removed after the deprecated members are removed :
+	FLandscapePatchComponentInstanceData(const FLandscapePatchComponentInstanceData&) = default;
+	FLandscapePatchComponentInstanceData(FLandscapePatchComponentInstanceData&&) = default;
+	FLandscapePatchComponentInstanceData& operator=(const FLandscapePatchComponentInstanceData&) = default;
+	FLandscapePatchComponentInstanceData& operator=(FLandscapePatchComponentInstanceData&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual ~FLandscapePatchComponentInstanceData() = default;
 
@@ -293,7 +287,7 @@ struct FLandscapePatchComponentInstanceData : public FSceneComponentInstanceData
 	// potentially be used in some multiuser code paths.
 
 	UPROPERTY()
-	TSoftObjectPtr<ALandscapePatchManager> PatchManager = nullptr;
+	TSoftObjectPtr<ADEPRECATED_LandscapePatchManager> PatchManager_DEPRECATED = nullptr;
 	UPROPERTY()
 	FGuid EditLayerGuid;
 	// Priority needs to be carried over becuse our tweaks to it in OnComponentCreated cause it to not be
@@ -309,8 +303,11 @@ struct FLandscapePatchComponentInstanceData : public FSceneComponentInstanceData
 	bool bGaveMismatchedLandscapeWarning = false;
 	UPROPERTY()
 	bool bGaveMissingEditLayerGuidWarning = false;
+
+	UE_DEPRECATED(5.7, "Not needed since the deprecation of PatchManager")
 	UPROPERTY()
 	bool bGaveNotInPatchManagerWarning = false;
+	UE_DEPRECATED(5.7, "Not needed since the deprecation of PatchManager")
 	UPROPERTY()
 	bool bGaveMissingLandscapeWarning = false;
 #endif

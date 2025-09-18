@@ -40,30 +40,14 @@
  * DetailPanelLayerGuid: the guid representation that the user sees. Should be kept in sync with EditLayerGuid.
  * Priority: double that determines the sorting of the patches.
  * 
- * PatchManager: legacy object that used to hold a list of patches and apply them, where the patch order
- *  was determined by the index in its legacy patch list. If PatchManager is not null, it takes precedence,
- *  so the patch shouldn't be registered to an edit layer or use Priority for sorting. PatchManager should
- *  be mutually exclusive with EditLayerGuid. So if PatchManager is set, it will clear the guid, and vice versa.
+ * PatchManager: deprecated object that used to hold a list of patches and apply them. This is now automatically converted
+ *  to a patch edit layer which handles its patches via a transient list
  * 
- * Landscape: pointer to the landscape in which the guid is found, or in which the PatchManager resides.
+ * Landscape: pointer to the landscape in which the guid is found
  * 
  * Resolving erroneous states:
- * If landscape disagrees with guid or patch manager, guid/patch manager are authoritative, and landscape
- *  should be fixed.
- * If both PatchManager and guid are present, PatchManager wins.
- * If PatchManager is not null but patch is not in the patch manager's list, this is an error, and patch
- *  should be added to manager. However if patch is in a patch manager's list but does not have its PatchManager
- *  pointer set, then the patch should be removed from the PatchManager. Basically, the patch, not the manager,
- *  is authoritative.
  * If the guid does not point to a valid edit layer, it does not get cleared (to be cleaner in cases where an
  *  edit layer might be deleted and then the deletion undone), but the patch will not work until the guid is fixed.
- * 
- * Patch application:
- * In non-batched-merge path, patches receive the legacy Initialize_Native and RenderLayer_Native calls. Legacy
- *  list patches get this from the patch manager, and edit-layer-bound patches get it trhough the edit layer's
- *  legacy adapter interface.
- * In batched-merge path, patches (both in legacy list and in edit layer) provide their desired area of affect
- *  and then get RenderLayer calls
  */
 
 
@@ -77,8 +61,7 @@ namespace LandscapePatchComponentLocals
 #if WITH_EDITOR
 	FAutoConsoleCommand CCmdFixPatchBindings(
 		TEXT("LandscapePatch.FixPatchBindings"),
-		TEXT("For all patches, make sure that patch is either properly bound to a landscape layer or uses a legacy "
-			"patch manager."),
+		TEXT("For all patches, make sure that patch is properly bound to a landscape layer."),
 		FConsoleCommandDelegate::CreateLambda([]() 
 	{
 		const FScopedTransaction Transaction(FixPatchBindingsTransactionName);
@@ -147,68 +130,6 @@ void ULandscapePatchComponent::CheckForErrors()
 		return Arguments;
 	};
 
-	if (PatchManager.IsValid())
-	{
-		ensure(!PatchManager->IsDead());
-		if (EditLayerGuid.IsValid())
-		{
-			FMessageLog("MapCheck").Warning()
-			->AddToken(FUObjectToken::Create(this))
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("HaveBothPatchManagerAndGuid", "Patch has both a patch "
-				"manager and a landscape edit layer guid. Patches should use one or the other. Guid is preferred because the "
-				"patch manager will be deprecated. (Package: {Package}, Actor: {Actor}). "
-				"Fix individually or run LandscapePatch.FixPatchBindings."), GetPackageAndActorArgs())))
-			->AddToken(FActionToken::Create(LOCTEXT("SwitchToUsingGuidButton", "Switch to using Guid"), FText(),
-				FOnActionTokenExecuted::CreateWeakLambda(this, [this]()
-			{
-				if (PatchManager.IsValid() && EditLayerGuid.IsValid())
-				{
-					const FScopedTransaction Transaction(RebindPatchTransactionName);
-					ResetPatchManager();
-				}
-			})));
-		}
-
-		if (PatchManager->GetOwningLandscape() != Landscape.Get())
-		{
-			FMessageLog("MapCheck").Warning()
-			->AddToken(FUObjectToken::Create(this))
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("PatchManagerAndLandscapeDisagree", "Patch has inconsistent "
-				"manager and landscape pointers. (Package: {Package}, Actor: {Actor}). "
-				"Fix individually or run LandscapePatch.FixPatchBindings."), GetPackageAndActorArgs())))
-			->AddToken(FActionToken::Create(LOCTEXT("FixManagerLandscapeDisagreementButton", "Fix inconsistent pointers"), FText(),
-				FOnActionTokenExecuted::CreateWeakLambda(this, [this]()
-			{
-				if (PatchManager.IsValid() && PatchManager->GetOwningLandscape() != Landscape.Get())
-				{
-					const FScopedTransaction Transaction(RebindPatchTransactionName);
-
-					// It is tempting to just do SetPatchManager(PatchManager.Get()) here, but that will clear
-					// EditLayerGuid as well, which seems like it goes beyond what we promised to fix.
-					Modify();
-					Landscape = PatchManager->GetOwningLandscape();
-				}
-			})));
-		}
-
-		if (!PatchManager->ContainsPatch(this))
-		{
-			FMessageLog("MapCheck").Warning()
-			->AddToken(FUObjectToken::Create(this))
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("PatchNotInManager", "Patch has patch manager, but "
-				"was not found in its legacy patch list. (Package: {Package}, Actor: {Actor}). "), GetPackageAndActorArgs())))
-			->AddToken(FActionToken::Create(LOCTEXT("AddToManagerButton", "Add to manager"), FText(),
-				FOnActionTokenExecuted::CreateWeakLambda(this, [this]() 
-			{
-				if (PatchManager.IsValid())
-				{
-					const FScopedTransaction Transaction(RebindPatchTransactionName);
-					PatchManager->AddPatch(this);
-				}
-			})));
-		}
-	}
-
 	if (EditLayerGuid.IsValid())
 	{
 		const ULandscapeEditLayerBase* LocalEditLayer = nullptr;
@@ -242,7 +163,7 @@ void ULandscapePatchComponent::CheckForErrors()
 		}
 	}
 
-	if (!PatchManager.IsValid() && !EditLayerGuid.IsValid())
+	if (!EditLayerGuid.IsValid())
 	{
 		if (Landscape.IsValid())
 		{
@@ -287,27 +208,6 @@ void ULandscapePatchComponent::OnComponentCreated()
 	// Doing stuff during construction script reruns is a huge pain. Avoid it.
 	if (GIsReconstructingBlueprintInstances)
 	{
-		return;
-	}
-
-	// Legacy: if we're registered through a patch manager (i.e. we're copying a component that is),
-	// make sure our other pointers are consistent.
-	if (PatchManager.IsValid())
-	{
-		check(!PatchManager->IsDead());
-		if (Landscape != PatchManager->GetOwningLandscape())
-		{
-			Modify();
-			Landscape = PatchManager->GetOwningLandscape();
-		}
-
-		// The patch manager might legitimately not contain the set patch manager if we're copying a patch. 
-		if (!PatchManager->ContainsPatch(this) && IsPatchInWorld())
-		{
-			PatchManager->AddPatch(this);
-		}
-
-		ResetEditLayer();
 		return;
 	}
 
@@ -384,7 +284,7 @@ void ULandscapePatchComponent::PostEditUndo()
 	// Keeps all of our guid-related variables consistent
 	BindToEditLayer(EditLayerGuid);
 
-	// Makes sure we update regardless of whether we're using patch manager or guid
+	// Makes sure we update 
 	RequestLandscapeUpdate();
 }
 
@@ -392,11 +292,7 @@ void ULandscapePatchComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	if (!GIsReconstructingBlueprintInstances)
 	{
-		if (PatchManager.IsValid())
-		{
-			PatchManager->RemovePatch(this);
-		}
-		else if (EditLayer.IsValid())
+		if (EditLayer.IsValid())
 		{
 			// Notify the layer that the patch is being destroyed. Note that we are not yet marked
 			//  garbage, so clear our edit layer guid so that the edit layer correctly sees us as
@@ -467,13 +363,6 @@ void ULandscapePatchComponent::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		SetLandscape(Landscape.Get());
 	}
 	else if (PropertyChangedEvent.Property
-		&& (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapePatchComponent, PatchManager)))
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetPatchManager(PatchManager.Get());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	else if (PropertyChangedEvent.Property
 		&& (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapePatchComponent, DetailPanelLayerName)))
 	{
 		UpdateEditLayerFromDetailPanelLayerName();
@@ -498,7 +387,7 @@ void ULandscapePatchComponent::PostEditChangeProperty(FPropertyChangedEvent& Pro
 
 	// It is important that this super call happen after the above, because inside a blueprint actor, the call triggers a
 	// rerun of the construction scripts, which will destroy the component and mess with our ability to do the above adjustments
-	// properly (IsValid(this) returns false, the patch manager has the patch removed so it complains when we try to trigger
+	// properly (IsValid(this) returns false, the patch edit layer has the patch removed so it complains when we try to trigger
 	// the update, etc).
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -518,12 +407,6 @@ FLandscapePatchComponentInstanceData::FLandscapePatchComponentInstanceData(const
 	bGaveCouldNotBindToEditLayerWarning = Patch->bGaveCouldNotBindToEditLayerWarning;
 	bGaveMismatchedLandscapeWarning = Patch->bGaveMismatchedLandscapeWarning;
 	bGaveMissingEditLayerGuidWarning = Patch->bGaveMissingEditLayerGuidWarning;
-	bGaveNotInPatchManagerWarning = Patch->bGaveNotInPatchManagerWarning;
-	bGaveMissingLandscapeWarning = Patch->bGaveMissingLandscapeWarning;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	PatchManager = Patch->GetPatchManager();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	EditLayerGuid = Patch->EditLayerGuid;
 	Priority = Patch->Priority;
@@ -551,27 +434,11 @@ void ULandscapePatchComponent::ApplyComponentInstanceData(FLandscapePatchCompone
 	bGaveCouldNotBindToEditLayerWarning = ComponentInstanceData->bGaveCouldNotBindToEditLayerWarning;
 	bGaveMismatchedLandscapeWarning = ComponentInstanceData->bGaveMismatchedLandscapeWarning;
 	bGaveMissingEditLayerGuidWarning = ComponentInstanceData->bGaveMissingEditLayerGuidWarning;
-	bGaveNotInPatchManagerWarning = ComponentInstanceData->bGaveNotInPatchManagerWarning;
-	bGaveMissingLandscapeWarning = ComponentInstanceData->bGaveMissingLandscapeWarning;
 
 	EditLayerGuid = ComponentInstanceData->EditLayerGuid;
 	Priority = ComponentInstanceData->Priority;
 
-	PatchManager = ComponentInstanceData->PatchManager;
-	PreviousPatchManager = PatchManager;
-	if (PatchManager.IsValid())
-	{
-		Landscape = PatchManager->GetOwningLandscape();
-
-		if (IsPatchInWorld() && !PatchManager->ContainsPatch(this))
-		{
-			PatchManager->AddPatch(this);
-		}
-	}
-	else
-	{
-		BindToEditLayer(EditLayerGuid);
-	}
+	BindToEditLayer(EditLayerGuid);
 
 	bInstanceDataApplied = true;
 	if (bDeferUpdateRequestUntilInstanceData)
@@ -594,19 +461,7 @@ void ULandscapePatchComponent::SetLandscape(ALandscape* NewLandscape)
 	if (!NewLandscape)
 	{
 		ResetEditLayer();
-		ResetPatchManager();
 		return;
-	}
-
-	if (PatchManager.IsValid())
-	{
-		if (PatchManager->GetOwningLandscape() == Landscape)
-		{
-			// We're already bound to this landscape through the patch manager
-			return;
-		}
-		// Otherwise, disconnect from the patch manager
-		ResetPatchManager();
 	}
 
 	if (!BindToLandscape(NewLandscape))
@@ -616,60 +471,21 @@ void ULandscapePatchComponent::SetLandscape(ALandscape* NewLandscape)
 #endif // WITH_EDITOR
 }
 
-// Changes landscape pointer and layer guid only if given manager is not null
-void ULandscapePatchComponent::SetPatchManager(ALandscapePatchManager* NewPatchManager)
-{
-#if WITH_EDITOR
-	if (!NewPatchManager)
-	{
-		ResetPatchManager();
-		return;
-	}
-
-	Modify(false);
-	
-	// If we're setting a patch manager, we shouldn't be using the normal guid/priority approach.
-	ResetEditLayer();
-
-	if (PreviousPatchManager.IsValid() && PreviousPatchManager != NewPatchManager)
-	{
-		PreviousPatchManager->RemovePatch(this);
-	}
-
-	PatchManager = NewPatchManager;
-	if (IsPatchInWorld())
-	{
-		PatchManager->AddPatch(this);
-	}
-	Landscape = PatchManager->GetOwningLandscape();
-	PreviousPatchManager = NewPatchManager;
-	ResetWarnings();
-#endif // WITH_EDITOR
-}
+// Deprecated
+void ULandscapePatchComponent::SetPatchManager(ADEPRECATED_LandscapePatchManager* NewPatchManager)
+{}
 
 #if WITH_EDITOR
-// Does not touch landscape pointer or layer guid
-void ULandscapePatchComponent::ResetPatchManager()
-{
-	Modify(false);
-
-	if (PreviousPatchManager.IsValid())
-	{
-		PreviousPatchManager->RemovePatch(this);
-	}
-	PatchManager = nullptr;
-	PreviousPatchManager = nullptr;
-}
-
 bool ULandscapePatchComponent::IsPatchPreview()
 {
 	return GetOwner() && GetOwner()->bIsEditorPreviewActor;
 }
 #endif
 
-ALandscapePatchManager* ULandscapePatchComponent::GetPatchManager() const
+// Deprecated
+ADEPRECATED_LandscapePatchManager* ULandscapePatchComponent::GetPatchManager() const
 {
-	return PatchManager.Get();
+	return nullptr;
 }
 
 void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdate /* = false */)
@@ -697,43 +513,6 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 		return;
 	}
 
-	if (PatchManager.IsValid())
-	{
-		// Legacy path of requesting an update through a patch manager
-
-		bool bRequestUpdate = true;
-		if (!PatchManager->ContainsPatch(this))
-		{
-			if (!bGaveNotInPatchManagerWarning)
-			{
-				UE_LOG(LogLandscapePatch, Warning, TEXT("Patch's patch manager does not contain this patch. "
-					"Run LandscapePatch.FixPatchBindings or reset the patch manager on the patch. (Package: %s, Actor: %s)"),
-					*GetNameSafe(GetPackage()), *GetNameSafe(GetAttachmentRootActor()));
-				bGaveNotInPatchManagerWarning = true;
-			}
-			bRequestUpdate = false;
-		}
-		if (!IsValid(PatchManager->GetOwningLandscape()))
-		{
-			if (!bGaveMissingLandscapeWarning)
-			{
-				UE_LOG(LogLandscapePatch, Warning, TEXT("Patch's patch manager does not have a valid owning "
-					"landscape. Run LandscapePatch.FixPatchBindings or reset the landscape on the manager. (Package: %s, Manager: %s)"),
-					*GetNameSafe(GetPackage()), *GetNameSafe(PatchManager.Get()));
-				bGaveMissingLandscapeWarning = true;
-			}
-			bRequestUpdate = false;
-		}
-
-		if (bRequestUpdate)
-		{
-			ResetWarnings();
-			PatchManager->RequestLandscapeUpdate(bInUserTriggeredUpdate || !UE::GetIsEditorLoadingPackage());
-		}
-
-		return;
-	}
-
 	// Otherwise, we work via Guid registration.
 	if (!EditLayer.IsValid() && EditLayerGuid.IsValid())
 	{
@@ -751,8 +530,8 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 		if (!bGaveCouldNotBindToEditLayerWarning)
 		{
 			UE_LOG(LogLandscapePatch, Warning, TEXT("Could not find an edit layer with the given guid for the patch. "
-				"(Package: %s, Manager: %s)"),
-				*GetNameSafe(GetPackage()), *GetNameSafe(PatchManager.Get()));
+				"(Package: %s"),
+				*GetNameSafe(GetPackage()));
 			bGaveCouldNotBindToEditLayerWarning = true;
 		}
 	}
@@ -782,12 +561,10 @@ void ULandscapePatchComponent::ResetWarnings()
 	bGaveCouldNotBindToEditLayerWarning = false;
 	bGaveMismatchedLandscapeWarning = false;
 	bGaveMissingEditLayerGuidWarning = false;
-	bGaveNotInPatchManagerWarning = false;
-	bGaveMissingLandscapeWarning = false;
 }
 
-// Safe to do if already bound to the given layer, and safe to do for templates. Does not
-//  touch patch manager. Changes the landscape pointer only if the guid points to a layer, even
+// Safe to do if already bound to the given layer, and safe to do for templates
+//  Changes the landscape pointer only if the guid points to a layer, even
 //  if the layer is of the wrong type. Changes all guid-related variables regardless of whether 
 //  the guid points to a valid layer or not. EditLayerGuid will be valid only if the guid points
 //  to a layer of an appropriate type (in which case binding is considered successful). Binding
@@ -847,7 +624,7 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 	EditLayer = Cast<ULandscapePatchEditLayer>(NewEditLayer);
 	EditLayerGuid = Guid;
 	DetailPanelLayerGuid = Guid.ToString();
-	DetailPanelLayerName =
+	DetailPanelLayerName = 
 		EditLayer.IsValid()
 		? EditLayer->GetName().ToString()
 		: TEXT("-Layer Not Found-");
@@ -899,25 +676,15 @@ bool ULandscapePatchComponent::BindToLandscape(ALandscape* LandscapeIn)
 
 	if (!LandscapeIn)
 	{
-		ResetPatchManager();
 		ResetEditLayer();
 		return true;
 	}
 
 	if (LandscapeIn->IsTemplate())
 	{
-		ResetPatchManager();
 		ResetEditLayer();
 		return false;
 	}
-
-	// See if we're already bound via a patch manager. If not, make sure patch manager is reset.
-	if (PatchManager.IsValid() && PatchManager->GetOwningLandscape() == LandscapeIn)
-	{
-		ResetEditLayer();
-		return true;
-	}
-	ResetPatchManager();
 
 	const ULandscapeEditLayerBase* LocalEditLayer = nullptr;
 	const ULandscapePatchEditLayer* PatchEditLayer = nullptr;
@@ -1007,24 +774,6 @@ void ULandscapePatchComponent::FixBindings()
 {
 	Modify(false);
 
-	if (PatchManager.IsValid())
-	{
-		if (!PatchManager->IsDead() && PatchManager->GetOwningLandscape())
-		{
-			ResetEditLayer();
-			Landscape = PatchManager->GetOwningLandscape();
-
-			if (!PatchManager->ContainsPatch(this) && IsPatchInWorld())
-			{
-				PatchManager->AddPatch(this);
-			}
-			return;
-		}
-
-		// Otherwise clear out the invalid manager
-		ResetPatchManager();
-	}
-
 	if (EditLayerGuid.IsValid())
 	{
 		if (BindToEditLayer(EditLayerGuid))
@@ -1037,7 +786,7 @@ void ULandscapePatchComponent::FixBindings()
 		ResetEditLayer();
 	}
 
-	// If we got here, we don't have an edit layer or patch manager
+	// If we got here, we don't have an edit layer 
 	if (Landscape.IsValid())
 	{
 		if (BindToLandscape(Landscape.Get()))
@@ -1064,9 +813,6 @@ void ULandscapePatchComponent::FixBindings()
 
 void ULandscapePatchComponent::NotifyOfBoundLayerDeletion(ULandscapePatchEditLayer* LayerIn)
 {
-	// If we're getting this call, we are presumably bound through an edit layer, not patch manager
-	ensure(!PatchManager.IsValid());
-
 	ResetEditLayer();
 }
 #endif
@@ -1094,11 +840,6 @@ void ULandscapePatchComponent::SetEditLayerGuid(const FGuid& GuidIn)
 #if WITH_EDITOR
 	Modify(false);
 	BindToEditLayer(GuidIn);
-	if (EditLayer.IsValid()) 
-	{
-		// We're not using a legacy manager
-		ResetPatchManager();
-	}
 	ResetWarnings();
 #endif
 }
@@ -1119,22 +860,6 @@ const TArray<FString> ULandscapePatchComponent::GetLayerOptions()
 	TArray<FString> Options{ NullDetailPanelLayerName };
 
 #if WITH_EDITOR
-	// This is a bit of a separate concern, but update the displayed name if necessary. Usually this is not
-	//  needed because it is automatically updated, but it is possible for it to be stuck on a deleted layer 
-	//  in the blueprint editor, where our archetype is not registered to the layer and therefore doesn't get
-	//  the removal notification. 
-	if (!PatchManager.IsValid())
-	{
-		BindToEditLayer(EditLayerGuid);
-	}
-	else
-	{
-		// Uncertain whether we should try to fix a potential conflicting registration issue here (if
-		//  we both have an edit layer and a patch manager), but probably a good idea to, hence the clear
-		//  here. 
-		ResetEditLayer();
-	}
-
 	// Get the layer names from our landscape
 	if (Landscape.IsValid())
 	{
@@ -1153,11 +878,7 @@ const TArray<FString> ULandscapePatchComponent::GetLayerOptions()
 
 FTransform ULandscapePatchComponent::GetLandscapeHeightmapCoordsToWorld() const
 {
-	if (PatchManager.IsValid())
-	{
-		return PatchManager->GetHeightmapCoordsToWorld();
-	}
-	else if (Landscape.IsValid())
+	if (Landscape.IsValid())
 	{
 		UE::Landscape::PatchUtil::GetHeightmapToWorld(Landscape->GetTransform());
 	}
