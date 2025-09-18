@@ -432,7 +432,8 @@ static void SetGroupQualityLevel(const TCHAR* InGroupName, int32 InQualityLevel,
 						if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName))
 						{
 							EConsoleVariableFlags MaxPriority = ECVF_SetByPreview;
-							CVar->ReplaceCurrentPriorityAndTag(*CVarValue, MaxPriority);
+							EConsoleVariableFlags MinPriority = ECVF_SetByScalability;
+							CVar->ReplaceCurrentPriorityAndTag(*CVarValue, MaxPriority, MinPriority);
 						}
 					}
 				}
@@ -893,7 +894,8 @@ template<typename T> void SetQualityLevelCVar(TAutoConsoleVariable<T>& CVarToEdi
 	else if (GEditor && GEditor->IsFeatureLevelPreviewActive())
 	{
 		EConsoleVariableFlags MaxPriority = ECVF_SetByPreview;
-		CVarToEdit.AsVariable()->ReplaceCurrentPriorityAndTag(DesiredValue, MaxPriority);
+		EConsoleVariableFlags MinPriority = ECVF_SetByScalability;
+		CVarToEdit.AsVariable()->ReplaceCurrentPriorityAndTag(DesiredValue, MaxPriority, MinPriority);
 	}
 #endif
 	else

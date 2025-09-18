@@ -759,18 +759,20 @@ public:
 	bool bHasTaggedArrayData = false;
 
 	void FindHighestPriorityAndTag(
+		EConsoleVariableFlags MinPriority,
 		EConsoleVariableFlags MaxPriority,
 		EConsoleVariableFlags& OutFlags, 
 		FName& OutTag)
 	{
 		OutTag = NAME_None;
-		OutFlags = SETBY_ERROR;
+		OutFlags = MinPriority;
 
 		for (typename TSortedMap<int, TArray<FTaggedHistoryData>>::TReverseIterator It(History); It; ++It)
 		{
 			if (It.Value().Num() > 0)
 			{
-				if ((EConsoleVariableFlags)It.Key() <= MaxPriority)
+				if (((EConsoleVariableFlags)It.Key() <= MaxPriority) &&
+					((EConsoleVariableFlags)It.Key() >= MinPriority))
 				{
 					OutTag = It.Value().Last().Key;
 					OutFlags = (EConsoleVariableFlags)(It.Key());
@@ -978,6 +980,7 @@ public:
 			}
 
 			PriorityHistory->FindHighestPriorityAndTag(
+				Context.MinPriority,
 				Context.MaxPriority,
 				HighestSetBy,
 				HighestTag);
@@ -989,7 +992,12 @@ public:
 			Resolved.Flags = (EConsoleVariableFlags)(HighestSetBy | ExtraFlags);
 			if (HighestSetBy == SETBY_ERROR)
 			{
-				UE_LOG(LogConsoleManager, Display, TEXT("Trying to Replace Cvar=%s Set By Constructor Value. This is not allowed."), *IConsoleManager::Get().FindConsoleObjectName(this));
+				UE_LOG(LogConsoleManager, Display, 
+					TEXT("Trying to Replace Cvar=%s Set By Constructor Value implicitly by calling SetWithCurrentPriority or ReplaceCurrentPriorityAndTag.\n")
+					TEXT("This is not allowed, possible solutions:\n")
+					TEXT("1. Use SetWithCurrentPriority or ReplaceCurrentPriorityAndTag with explicit MinPriority and MaxPriority values, with MinPriority >= ECVF_SetByScalability.\n")
+					TEXT("2. Use explicit Set, Cvar->Set(<Value>, <SetByPriority>)"),
+					*IConsoleManager::Get().FindConsoleObjectName(this));
 			}
 		}
 
