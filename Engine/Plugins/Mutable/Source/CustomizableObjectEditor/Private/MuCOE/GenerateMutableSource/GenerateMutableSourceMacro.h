@@ -9,8 +9,9 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-template<class T>
-UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, FMutableGraphGenerationContext& GenerationContext, const TFunction<UE::Mutable::Private::Ptr<T>(const UEdGraphPin*, FMutableGraphGenerationContext&)>& GenerationFunction)
+
+template<typename T, typename... ArgTypes>
+UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, FMutableGraphGenerationContext& GenerationContext, UE::Mutable::Private::Ptr<T> (*GenerationFunction)(const UEdGraphPin*, FMutableGraphGenerationContext&, ArgTypes...), ArgTypes&&... Args)
 {
 	UE::Mutable::Private::Ptr<T> Result;
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin.GetOwningNode());
@@ -22,7 +23,7 @@ UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, 
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
 			{
 				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
-				Result = GenerationFunction(FollowPin, GenerationContext);
+				Result = GenerationFunction(FollowPin, GenerationContext, Forward<ArgTypes>(Args)...);
 				GenerationContext.MacroNodesStack.Pop();
 			}
 			else
@@ -50,7 +51,7 @@ UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, 
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
-				Result = GenerationFunction(FollowPin, GenerationContext);
+				Result = GenerationFunction(FollowPin, GenerationContext, Forward<ArgTypes>(Args)...);
 			}
 		}
 		else

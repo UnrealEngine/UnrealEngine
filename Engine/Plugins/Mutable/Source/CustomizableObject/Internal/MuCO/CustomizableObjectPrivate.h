@@ -1352,6 +1352,14 @@ public:
 	// UE::Mutable::Private::FExtensionData::Index is an index into this array when UE::Mutable::Private::ExtensionData::Origin is ConstantStreamed
 	UPROPERTY()
 	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
+
+	// Key is UE::Mutable::Private::OP::ADDRESS. UPROPERTY does not support typedefs. 
+	UPROPERTY()
+	TMap<uint32, FInstancedStruct> ExternalOperations;
+	
+	// Value is the compiled version of the operation.
+	UPROPERTY()
+	TMap<TObjectPtr<const UScriptStruct>, uint32> ExternalOperationVersions;
 	
 	/** Max number of LODs in the compiled Model. */
 	UPROPERTY()
@@ -1747,12 +1755,13 @@ class UCustomizableObjectPrivate : public UObject
 
 public:
 	/** Must be called after unlocking the CustomizableObject. */
-	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& GetModel();
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> GetModel() const;
+	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Identifier);
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<UE::Mutable::Private::FModel>& GetModel();
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<const UE::Mutable::Private::FModel> GetModel() const;
 
 	CUSTOMIZABLEOBJECT_API UModelResources* GetModelResources();
 	CUSTOMIZABLEOBJECT_API const UModelResources* GetModelResources() const;
+	CUSTOMIZABLEOBJECT_API UModelResources& GetModelResourcesChecked();
 	CUSTOMIZABLEOBJECT_API const UModelResources& GetModelResourcesChecked() const;
 
 

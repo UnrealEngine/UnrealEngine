@@ -6,6 +6,12 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
 #include "MuR/SystemPrivate.h"
+#include "MuR/External/FloatAdapter.h"
+#include "MuR/External/MaterialAdapter.h"
+#include "MuR/External/MeshAdapter.h"
+#include "MuR/External/Operation.h"
+#include "MuR/External/TextureAdapter.h"
+#include "MuR/External/VectorAdapter.h"
 
 
 namespace UE::Mutable::Private
@@ -362,6 +368,7 @@ namespace UE::Mutable::Private
 				case EDataType::Image:		
 				case EDataType::Layout:		
 				case EDataType::Material:		
+				case EDataType::Unknown:		
 					break;
 
 				default:
@@ -2358,7 +2365,93 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-				
+
+			case EOpType::UN_EXTERNAL:
+				{
+					const uint8* Data = Program.GetOpArgsPointer(Item.At);
+
+					OP::ExternalArgs Args = Program.GetOpArgs<OP::ExternalArgs>(Item.At);
+					Data += sizeof(OP::ExternalArgs);
+
+					const FInstancedStruct& OperationInstancedStruct = Program.ExternalOperationProvider->Get(Item.At);
+					if (!OperationInstancedStruct.IsValid()) // Plugin not loaded
+					{
+						StoreNone(Item);
+						break;
+					}
+
+					switch(Item.Stage)
+					{
+					case 0:
+						{
+							PushOp(FScheduledOpInline(Item.At, 1));
+
+							for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+							{
+								OP::ADDRESS OperantAt;
+								FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
+								Data += sizeof(OP::ADDRESS);
+
+								PushOp(FScheduledOpInline(OperantAt, Item));
+							}
+							
+							break;
+						}
+
+					case 1:
+						{
+							const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
+
+							const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
+							check(Inputs.Num() == Args.NumOperants);
+							
+							for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+							{
+								OP::ADDRESS OperantAt;
+								FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
+								Data += sizeof(OP::ADDRESS);
+
+								const TPair<FName, const UScriptStruct*>& Input = Inputs[Index];
+
+								const UScriptStruct* InputType = Input.Value;
+								
+								if (InputType == FMeshAdapter::StaticStruct())
+								{
+									// Nothing.
+								}
+								else if (InputType == FTextureAdapter::StaticStruct())
+								{
+									// Nothing.
+								}
+								else if (InputType == FFloatAdapter::StaticStruct())
+								{
+									LoadFloat(OperantAt);
+								}
+								else if (InputType == FVectorAdapter::StaticStruct())
+								{
+									// Nothing.
+								}
+								else if (InputType == FMaterialAdapter::StaticStruct())
+								{
+									// Nothing.
+								}
+								else
+								{
+									// Nothing.
+								}
+							}
+
+							StoreNone(Item);
+							break;
+						}
+						
+					default:
+						unimplemented()
+					}
+					
+					break;
+				}
+			
 			default:
 				unimplemented();
 			}

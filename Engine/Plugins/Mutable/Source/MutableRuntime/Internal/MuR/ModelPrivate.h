@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ExternalOperationProvider.h"
 #include "MuR/Model.h"
 #include "MuR/System.h"
 
@@ -12,6 +13,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/ParametersPrivate.h"
 #include "MuR/MutableRuntimeModule.h"
+#include "StructUtils/InstancedStruct.h"
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -376,6 +378,8 @@ namespace UE::Mutable::Private
 		/** Constant Material Data */
 		TArray<TSharedPtr<const FMaterial>> ConstantMaterials;
 
+    	TSharedPtr<const IExternalOperationProvider> ExternalOperationProvider;
+    	
 #if WITH_EDITOR
 		/** 
 		 * State of the program. True unless the streamed resources were destroyed,

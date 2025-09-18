@@ -30,6 +30,7 @@
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarCurve.h"
 #include "MuT/NodeScalarEnumParameter.h"
+#include "MuT/NodeScalarExternal.h"
 #include "MuT/NodeScalarMaterialBreak.h"
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeScalarSwitch.h"
@@ -109,6 +110,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeScalarMaterialBreak* Table = static_cast<const NodeScalarMaterialBreak*>(Untyped.get());
 			GenerateScalar_MaterialBreak(result, Options, Table);
+		}
+		else if (Untyped->GetType() == NodeScalarExternal::GetStaticType())
+		{
+			const NodeScalarExternal* Node = static_cast<const NodeScalarExternal*>(Untyped.get());
+			GenerateScalar_External(result, Options, Node);
 		}
 		else
 		{
@@ -445,6 +451,18 @@ namespace UE::Mutable::Private
 		MaterialOp->Type = EOpType::SC_MATERIAL_BREAK;
 
 		Result.op = MaterialOp;
+	}
+
+
+	void CodeGenerator::GenerateScalar_External(FScalarGenerationResult& Result, const FGenericGenerationOptions& InOptions, const Ptr<const NodeScalarExternal>& InNode)
+	{
+		FExternalGenerationOptions Options;
+		Options.ScalarOptions = InOptions;
+					
+		FExternalGenerationResult ExtensionResult;
+		GenerateExternal(ExtensionResult, Options, InNode->Node);
+
+		Result.op = ExtensionResult.Op;
 	}
 
 

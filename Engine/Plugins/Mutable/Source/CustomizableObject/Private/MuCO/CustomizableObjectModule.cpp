@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "MuCO/ICustomizableObjectModulePrivate.h"
+
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "Algo/Find.h"
 #include "Engine/Engine.h"
@@ -18,12 +20,13 @@
 #include "UObject/UObjectIterator.h"
 #include "GPUSkinPublicDefs.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "MuR/External/Operation.h"
 
 /**
  * Customizable Object module implementation (private)
  */
 
-class FCustomizableObjectModule : public ICustomizableObjectModule
+class FCustomizableObjectModule : public ICustomizableObjectModulePrivate
 {
 public:
 
@@ -39,6 +42,11 @@ public:
 	TArrayView<const UCustomizableObjectExtension* const> GetRegisteredExtensions() const override;
 	TArrayView<const FRegisteredCustomizableObjectPinType> GetExtendedPinTypes() const override;
 	TArrayView<const FRegisteredObjectNodeInputPin> GetAdditionalObjectNodePins() const override;
+	virtual void RegisterExternalOperation(const UScriptStruct* Operation) override;
+	virtual void UnregisterExternalOperation(const UScriptStruct* Operation) override;
+
+	// ICustomizableObjectModulePrivate interface
+	virtual TArray<TStrongObjectPtr<const UScriptStruct>> GetRegisteredExternalOperations() const override;
 
 private:
 	void RefreshExtensionData();
@@ -46,7 +54,7 @@ private:
 	static void InitializeSystem();
 
 	// Command to look for Customizable Object Instance in the player pawn of the current world and open a DGGUI to edit its parameters
-	IConsoleCommand* LaunchDGGUICommand;
+	IConsoleCommand* LaunchDGGUICommand = nullptr;
 	static void ToggleDGGUI(const TArray<FString>& Arguments);
 
 	// Ensure extensions aren't garbage collected
@@ -56,6 +64,8 @@ private:
 
 	TArray<FRegisteredCustomizableObjectPinType> ExtendedPinTypes;
 	TArray<FRegisteredObjectNodeInputPin> AdditionalObjectNodePins;
+
+	TArray<TStrongObjectPtr<const UScriptStruct>> RegisteredOperations;
 };
 
 
@@ -175,6 +185,41 @@ TArrayView<const FRegisteredObjectNodeInputPin> FCustomizableObjectModule::GetAd
 	check(IsInGameThread());
 	return MakeArrayView(AdditionalObjectNodePins);
 }
+
+
+void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (!Operation)
+	{
+		return;
+	}
+
+	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
+	{
+		UE_LOG(LogMutable, Error, TEXT("Unable to register operation. Operation that does not inherit from FMutableOperation: %s"), *Operation->GetName());
+		return;
+	}
+	
+	RegisteredOperations.AddUnique(TStrongObjectPtr(Operation));
+}
+
+
+void FCustomizableObjectModule::UnregisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (!Operation)
+	{
+		return;
+	}
+	
+	RegisteredOperations.Remove(TStrongObjectPtr(Operation));
+}
+
+
+TArray<TStrongObjectPtr<const UScriptStruct>> FCustomizableObjectModule::GetRegisteredExternalOperations() const
+{
+	return RegisteredOperations;
+}
+
 
 void FCustomizableObjectModule::RefreshExtensionData()
 {

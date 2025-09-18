@@ -2,6 +2,7 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 
+#include "GenerateMutableSourceExternal.h"
 #include "Engine/TextureLODSettings.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
@@ -33,6 +34,8 @@
 
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
+#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuT/NodeMaterialExternal.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -465,6 +468,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		{
 			GenerationContext.Log(LOCTEXT("MaterialTableError", "Couldn't find the data table of the node."), Node);
 		}
+	}
+
+	else if (Cast<UCONodeExternal>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialExternal> MeshExtension = new UE::Mutable::Private::NodeMaterialExternal();
+
+		FSourceExtensionOptions Options;
+		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		
+		Result = MeshExtension;
+
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))

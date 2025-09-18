@@ -119,7 +119,7 @@ namespace  UE::Mutable::Private
     	
         TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, int32 ParameterIndex);
 
-        void RunCode( const FScheduledOp&, const FParameters*, const TSharedPtr<const FModel>&, uint32 LodMask);
+        void RunCode( const FScheduledOp&, const FParameters*, const TSharedPtr<const FModel>&, uint32 LodMask, bool& bOutFailed);
 
         void RunCode_Conditional(const FScheduledOp&, const FModel* );
         void RunCode_Switch(const FScheduledOp&, const FModel* );
@@ -507,6 +507,11 @@ namespace  UE::Mutable::Private
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetExtensionData(From);
 		}
+    	
+    	inline TSharedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From)
+		{
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetInstancedStruct(From);
+		}
 
 		inline void StoreValidDesc(const FCacheAddress& To)
 		{
@@ -578,6 +583,11 @@ namespace  UE::Mutable::Private
 			System->WorkingMemoryManager.CurrentInstanceCache->SetExtensionData(To, Resource);
 		}
 
+		inline void StoreInstancedStruct(const FCacheAddress& To, TSharedPtr<const FInstancedStruct> Resource)
+		{
+			System->WorkingMemoryManager.CurrentInstanceCache->SetInstancedStruct(To, Resource);
+		}
+    	
 		inline TSharedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
 		{
 			TSharedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(SizeX, SizeY, Lods, Format, Init);

@@ -503,6 +503,7 @@ namespace UE::Mutable::Private
 		TMemoryTrackedArray<FProjector> ProjectorResults;
 		TMemoryTrackedArray<TSharedPtr<const String>> StringResults;
 		TMemoryTrackedArray<TSharedPtr<const FExtensionData>> ExtensionDataResults;
+		TMemoryTrackedArray<TSharedPtr<const FInstancedStruct>> InstancedStructResults;
 		TMemoryTrackedArray<FMatrix44f> MatrixResults;
 		TMemoryTrackedArray<TSharedPtr<const FMaterial>> MaterialResults;
 
@@ -885,6 +886,17 @@ namespace UE::Mutable::Private
 			return ExtensionDataResults[Data->DataTypeIndex];
 		}
 		
+		TSharedPtr<const FInstancedStruct> GetInstancedStruct(FCacheAddress At)
+		{
+			if (!At.At) return nullptr;
+			FOpExecutionData* Data = OpExecutionData.get_ptr(At);
+			if (!Data) return nullptr;
+
+			check(Data->DataType == EDataType::InstancedStruct);
+			return InstancedStructResults[Data->DataTypeIndex];
+		}
+		
+		
 		void SetValidDesc(FCacheAddress at)
 		{
 			check(at.Type == FScheduledOp::EType::ImageDesc);
@@ -1043,6 +1055,26 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 
+		void SetInstancedStruct(FCacheAddress At, TSharedPtr<const FInstancedStruct> Value)
+		{
+			check(At.At < OpExecutionData.size_code());
+			FOpExecutionData* Data = OpExecutionData.get_ptr(At);
+			check(Data->DataType == EDataType::InstancedStruct || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::InstancedStruct;
+			Data->IsValueValid = true;
+
+			if (!Data->DataTypeIndex)
+			{
+				Data->DataTypeIndex = InstancedStructResults.Num();
+				InstancedStructResults.Add(Value);
+			}
+			else
+			{
+				InstancedStructResults[Data->DataTypeIndex] = Value;
+			}
+			check(Data->DataTypeIndex != 0);
+		}
+		
 		void SetImage(FCacheAddress At, TSharedPtr<const FImage> Value)
 		{
 			check(At.At < OpExecutionData.size_code());

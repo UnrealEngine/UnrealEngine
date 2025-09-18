@@ -309,6 +309,8 @@ namespace UE::Mutable::Private
 		};
 
 		FAdditionalData AdditionalData;
+
+		TMap<OP::ADDRESS, FInstancedStruct>* ExternalOperations = nullptr;
 	};
 
 

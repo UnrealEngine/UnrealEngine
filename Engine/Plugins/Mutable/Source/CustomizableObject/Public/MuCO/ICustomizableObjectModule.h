@@ -64,7 +64,6 @@ public:
 	 *
 	 * These may only be called from the game thread
 	 */
-
 	virtual void RegisterExtension(const UCustomizableObjectExtension* Extension) = 0;
 	virtual void UnregisterExtension(const UCustomizableObjectExtension* Extension) = 0;
 	virtual TArrayView<const UCustomizableObjectExtension* const> GetRegisteredExtensions() const = 0;
@@ -78,6 +77,19 @@ public:
 	 */
 	virtual TArrayView<const FRegisteredCustomizableObjectPinType> GetExtendedPinTypes() const = 0;
 	virtual TArrayView<const FRegisteredObjectNodeInputPin> GetAdditionalObjectNodePins() const = 0;
+	
+	/** EXPERIMENTAL. USE WITH CAUTION!
+	 *
+	 * Register a new External Operation.
+	 *
+	 * All External Operations must inherit from UE::Mutable::FMutableOperation.
+	 * It is only necessary to register operations in editor (to be able to create nodes). No need to register them at runtime. */
+	virtual void RegisterExternalOperation(const UScriptStruct* Operation) = 0;
+
+	/** EXPERIMENTAL. USE WITH CAUTION!
+	 * 
+	 * Unregister an External Operation. */
+	virtual void UnregisterExternalOperation(const UScriptStruct* Operation) = 0;
 };
 
 

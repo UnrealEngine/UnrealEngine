@@ -58,6 +58,13 @@
 #include "MuR/PhysicsBody.h"
 #include "MuR/Skeleton.h"
 #include "MuR/SystemPrivate.h"
+#include "MuR/External/FloatAdapter.h"
+#include "MuR/External/MaterialAdapter.h"
+#include "MuR/External/TextureAdapter.h"
+#include "MuR/External/MeshAdapter.h"
+#include "MuR/External/Operation.h"
+#include "MuR/External/VectorAdapter.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/Tuple.h"
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
@@ -6671,7 +6678,7 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode( const FScheduledOp& Item, const FParameters* pParams, const TSharedPtr<const FModel>& InModel, uint32 LodMask)
+    void CodeRunner::RunCode( const FScheduledOp& Item, const FParameters* pParams, const TSharedPtr<const FModel>& InModel, uint32 LodMask, bool& bOutFailed)
     {
 		//UE_LOG( LogMutableCore, Log, TEXT("Running :%5d , %d "), Item.At, Item.Stage );
 		check( Item.Type == FScheduledOp::EType::Full );
@@ -6730,6 +6737,153 @@ namespace UE::Mutable::Private
             RunCode_InstanceAddResource(Item, InModel, pParams);
             break;
 
+		case EOpType::UN_EXTERNAL:
+			{
+				const uint8* Data = Program.GetOpArgsPointer(Item.At);
+
+				OP::ExternalArgs Args = Program.GetOpArgs<OP::ExternalArgs>(Item.At);
+				Data += sizeof(OP::ExternalArgs);
+				
+				const FInstancedStruct& OperationInstancedStruct = Program.ExternalOperationProvider->Get(Item.At);
+				if (!OperationInstancedStruct.IsValid()) // Plugin not loaded
+				{
+                    UE_LOG(LogMutableCore, Error, TEXT("Trying to evaluate an External Operation which has not been loaded."));
+					bOutFailed = true;
+					break;
+				}
+					
+				const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
+				
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						TArray<FScheduledOp, TInlineAllocator<8>> Dependencies;
+
+						for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+						{
+							OP::ADDRESS OperantAt;
+							FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							Dependencies.Add(FScheduledOp(OperantAt, Item));
+						}
+
+						AddOp(FScheduledOp(Item.At, Item, 1), Dependencies);
+						
+						break;
+					}
+
+				case 1:
+					{
+						FContext Context;
+
+						const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
+						check(Inputs.Num() == Args.NumOperants);
+
+						// Inputs
+						for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+						{
+							OP::ADDRESS OperantAt;
+							FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							const TPair<FName, const UScriptStruct*>& Input = Inputs[Index];
+
+							const UScriptStruct* Type = Input.Value;
+							if (Type == FMeshAdapter::StaticStruct())
+							{
+								TSharedPtr<const FMesh> Value = LoadMesh(FCacheAddress(OperantAt, Item));
+	
+								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
+								InstancedStruct->InitializeAs<FMeshAdapter>().Mesh = ConstCastSharedPtr<FMesh>(Value);
+
+								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
+							}
+							else if (Type == FTextureAdapter::StaticStruct())
+							{
+								TSharedPtr<const FImage> Value = LoadImage(FCacheAddress(OperantAt, Item));
+
+								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
+								InstancedStruct->InitializeAs<FTextureAdapter>().Image = ConstCastSharedPtr<FImage>(Value);
+
+								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
+							}
+							else if (Type == FFloatAdapter::StaticStruct())
+							{
+								float Value = LoadScalar(FCacheAddress(OperantAt, Item));
+
+								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
+								InstancedStruct->InitializeAs<FFloatAdapter>().Value = Value;
+
+								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
+							}
+							else if (Type == FVectorAdapter::StaticStruct())
+							{
+								FVector4f Value = LoadColor(FCacheAddress(OperantAt, Item));
+
+								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
+								InstancedStruct->InitializeAs<FVectorAdapter>().Value = Value;
+
+								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
+							}
+							else if (Type == FMaterialAdapter::StaticStruct())
+							{
+								TSharedPtr<const FMaterial> Value = LoadMaterial(FCacheAddress(OperantAt, Item));
+
+								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
+								InstancedStruct->InitializeAs<FMaterialAdapter>().Material = ConstCastSharedPtr<FMaterial>(Value);
+
+								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
+							}
+							else
+							{
+								TSharedPtr<const FInstancedStruct> Value = LoadInstancedStruct(FCacheAddress(OperantAt, Item));
+
+								Context.Inputs.Add(Input.Key, Value);
+							}
+						}
+
+						// Evaluate
+						Operation->Evaluate(Context);
+
+						// Store output
+						const UStruct* Type = Context.Output->GetScriptStruct();
+						if (Type == FMeshAdapter::StaticStruct())
+						{
+							StoreMesh(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FMeshAdapter>().Mesh);
+						}
+						else if (Type == FTextureAdapter::StaticStruct())
+						{
+							StoreImage(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FTextureAdapter>().Image);
+						}
+						else if (Type == FFloatAdapter::StaticStruct())
+						{
+							StoreScalar(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FFloatAdapter>().Value);
+						}
+						else if (Type == FVectorAdapter::StaticStruct())
+						{
+							StoreColor(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FVectorAdapter>().Value);
+						}
+						else if (Type == FMaterialAdapter::StaticStruct())
+						{
+							StoreMaterial(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FMaterialAdapter>().Material);
+						}
+						else
+						{
+							StoreInstancedStruct(FCacheAddress(Item.At, Item), Context.Output);
+						}
+
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
+				break;	
+			}
+			
 		default:
 		{
 			EDataType DataType = GetOpDataType(type);

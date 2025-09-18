@@ -334,7 +334,9 @@ namespace UE::Mutable::Private
 		TEXT("LA_PACK          "),
 		TEXT("LA_MERGE         "),
 		TEXT("LA_REMOVEBLOCKS  "),
-		TEXT("LA_FROMMESH	   "),
+		TEXT("LA_FROMMESH      "),
+
+    	TEXT("UN_EXTERNAL      "),
 	};
 
 	static_assert(UE_ARRAY_COUNT(s_opNames) == int32(EOpType::COUNT));

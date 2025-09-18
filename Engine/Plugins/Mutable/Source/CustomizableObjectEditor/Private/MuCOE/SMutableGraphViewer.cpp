@@ -79,6 +79,7 @@ namespace MutableGraphTreeViewColumns
 	static const FName Name("Name");
 };
 
+
 static const char* MutableNodeNames[] =
 {
 	"None",
@@ -102,6 +103,7 @@ static const char* MutableNodeNames[] =
 	"MeshReshape",
 	"MeshClipDeform",
 	"MeshParameter",
+	"MeshExternal",
 
 	"Image",
 	"ImageConstant",
@@ -129,6 +131,7 @@ static const char* MutableNodeNames[] =
 	"ImageNormalComposite",
 	"ImageTransform",
 	"ImageFromMaterialParameter",
+	"ImageExternal",
 
 	"Bool",
 	"BoolConstant",
@@ -147,6 +150,7 @@ static const char* MutableNodeNames[] =
 	"ColorSwitch",
 	"ColorVariation",
 	"ColorToSRGB",
+	"ColorExternal",
 
 	"Scalar",
 	"ScalarConstant",
@@ -157,6 +161,7 @@ static const char* MutableNodeNames[] =
 	"ScalarArithmeticOperation",
 	"ScalarVariation",
 	"ScalarTable",
+	"ScalarExternal",
 
 	"String",
 	"StringConstant",
@@ -200,6 +205,8 @@ static const char* MutableNodeNames[] =
 	"ModifierTransformInMesh",
 	"ModifierTransformWithBone",
 
+	"Extension",
+	
 	"ExtensionData",
 	"ExtensionDataConstant",
 	"ExtensionDataSwitch",
@@ -215,6 +222,7 @@ static const char* MutableNodeNames[] =
 	"MaterialSwitch",
 	"MaterialVariation",
 	"MaterialParameter",
+	"MaterialExternal",
 
 	"ImageMaterialBreak",
 	"ScalarMaterialBreak",

@@ -351,6 +351,13 @@ namespace UE::Mutable::Private
 		//! Extract a layout from a mesh
 		LA_FROMMESH,
 
+    	//-----------------------------------------------------------------------------------------
+		// External operations
+		//-----------------------------------------------------------------------------------------
+
+    	//! External operation. Returns unknown type.
+		UN_EXTERNAL, // TODO GMT Instruction for each type
+    	
         //-----------------------------------------------------------------------------------------
         // Utility values
         //-----------------------------------------------------------------------------------------
@@ -1129,6 +1136,11 @@ namespace UE::Mutable::Private
 			ADDRESS MaterialParameter;
 			STRING_ADDRESS ParameterName;
 		};
+
+    	struct ExternalArgs
+    	{
+    		int32 NumOperants;
+    	};
     };
 
 
@@ -1156,13 +1168,15 @@ namespace UE::Mutable::Private
 		ExtensionData,
 		Matrix,
 		Material,
+		InstancedStruct,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,
 		Curve,
 		Skeleton,
 		PhysicsAsset,
-		
+
+		Unknown, // Not a type by itself. Unknown at compile time but at runtime it has a valid type. 
 		Count
 	};
 

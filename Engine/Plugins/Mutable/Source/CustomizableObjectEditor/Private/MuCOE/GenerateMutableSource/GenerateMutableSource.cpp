@@ -418,6 +418,18 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 	return Hash;
 }
 
+uint32 GetTypeHash(const FGeneratedSourceExtensionKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.Pin);
+
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.MeshOptions));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.bLinkedToExtendMaterial));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.bOnlyConnectedLOD));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.ReferenceTextureSize));
+	
+	return Hash;
+}
+
 
 FGraphCycleKey::FGraphCycleKey(const UEdGraphPin& Pin, const FString& Id, const UCustomizableObjectNodeMacroInstance* MacroContext) :
 	Pin(Pin),
@@ -814,7 +826,7 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetad
 		SurfaceMetadata.bCastShadow = MeshSection->bCastShadow;
 	}
 
-	uint32 SurfaceMetadataUniqueHash = Private::GenerateUniquePersistentHash(
+	uint32 SurfaceMetadataUniqueHash = GenerateMutableSourcePrivate::GenerateUniquePersistentHash(
 			SurfaceMetadata, CompilationContext.SurfaceMetadata, HashSurfaceMetadataFunc, CompareSurfaceMetadataFunc);
 
 	if (SurfaceMetadataUniqueHash != 0)

@@ -9,6 +9,7 @@
 #include "MuR/System.h"
 #include "Templates/SharedPointer.h"
 #include "HAL/PlatformMath.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Tasks/Task.h"
 
 #define UE_API MUTABLETOOLS_API
@@ -161,7 +162,7 @@ namespace UE::Mutable::Private
         UE_API Compiler( Ptr<CompilerOptions> Options, TFunction<void()>& InWaitCallback );
 
         //! Compile the expression into a run-time model.
-		UE_API TSharedPtr<FModel> Compile( const Ptr<Node>& pNode );
+		UE_API TSharedPtr<FModel> Compile( const Ptr<Node>& pNode, TMap<OP::ADDRESS, FInstancedStruct>& ExternalOperations);
 
         //! Return the log of messages of all the compile operations executed so far.
         UE_API TSharedPtr<FErrorLog> GetLog() const;

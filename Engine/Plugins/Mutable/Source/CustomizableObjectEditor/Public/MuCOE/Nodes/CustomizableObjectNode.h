@@ -218,13 +218,12 @@ public:
 	UE_API UEdGraphPin* CustomCreatePinSimple( EEdGraphPinDirection Direction, const FName& Category, bool bIsArray=false );
 	
 	// Wrapper of the pin creation method, to cope with multiple Unreal Engine versions
-	UE_API UEdGraphPin* CustomCreatePin( EEdGraphPinDirection Direction, const FName& Type, const FName& Name, bool bIsArray=false );
+	UE_API UEdGraphPin* CustomCreatePin( EEdGraphPinDirection Direction, const FName& Category, const FName& Name, bool bIsArray=false );
 
 	/** Create pin with attached data.
 	 *
      * @param PinData Pin data to be saved. */
-	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Type, const FName& Name, UCustomizableObjectNodePinData* PinData);
-
+	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, UCustomizableObjectNodePinData* PinData);
 	
 	virtual void AddAttachedErrorData(const FAttachedErrorDataView& ) {};
 	virtual void ResetAttachedErrorData() {};
@@ -337,7 +336,7 @@ protected:
 	 *
 	 * @param RemapPins remap pins action. Use this object to save any information required to later perfrom the remap pins action. Can be null.
 	 */
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) {};
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) {}
 
 	/**
 	 * Creates and returns the node default node remap pins action.

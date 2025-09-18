@@ -49,6 +49,7 @@ namespace UE::Mutable::Private
 			MeshReshape,
 			MeshClipDeform,
 			MeshParameter,
+			MeshExternal,
 
 			Image,
 			ImageConstant,
@@ -76,6 +77,7 @@ namespace UE::Mutable::Private
 			ImageNormalComposite,
 			ImageTransform,
 			ImageFromMaterialParameter,
+			ImageExternal,
 
 			Bool,
 			BoolConstant,
@@ -94,6 +96,7 @@ namespace UE::Mutable::Private
 			ColorSwitch,
 			ColorVariation,
 			ColorLinearToSRGB,
+			ColorExternal,
 
 			Scalar,
 			ScalarConstant,
@@ -104,6 +107,7 @@ namespace UE::Mutable::Private
 			ScalarArithmeticOperation,
 			ScalarVariation,
 			ScalarTable,
+			ScalarExternal,
 
 			String,
 			StringConstant,
@@ -147,6 +151,8 @@ namespace UE::Mutable::Private
 			ModifierTransformInMesh,
 			ModifierTransformWithBone,
 
+			External,
+			
 			ExtensionData,
 			ExtensionDataConstant,
 			ExtensionDataSwitch,
@@ -162,6 +168,7 @@ namespace UE::Mutable::Private
 			MaterialSwitch,
 			MaterialVariation,
 			MaterialParameter,
+			MaterialExternal,
 			
 			ImageMaterialBreak,
 			ScalarMaterialBreak,

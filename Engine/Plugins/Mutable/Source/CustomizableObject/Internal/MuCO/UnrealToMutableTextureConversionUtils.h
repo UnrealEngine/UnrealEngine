@@ -140,6 +140,21 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 	return GuidHash;
 }
 
+
+struct FSourceExtensionOptions
+{
+	// GenerateMutableSourceMesh
+	FMutableSourceMeshData MeshOptions;
+	bool bLinkedToExtendMaterial = false;
+	bool bOnlyConnectedLOD = false;
+	
+	// GenerateMutableSourceImage
+	int32 ReferenceTextureSize = 0;
+
+	bool operator==(const FSourceExtensionOptions& Other) const = default;
+};
+
+
 enum class EUnrealToMutableConversionError 
 {
     Success,

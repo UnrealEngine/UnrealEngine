@@ -2,11 +2,13 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 
+#include "GenerateMutableSourceExternal.h"
 #include "Engine/TextureLODSettings.h"
 
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
@@ -40,6 +42,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
+#include "MuCOE/Nodes/CONodeExternal.h"
 #include "MuT/NodeImageBinarise.h"
 #include "MuT/NodeImageColourMap.h"
 #include "MuT/NodeImageFormat.h"
@@ -59,6 +62,7 @@
 #include "MuT/NodeImageTransform.h"
 #include "MuT/NodeImageVariation.h"
 #include "MuT/NodeImageConstant.h"
+#include "MuT/NodeImageExternal.h"
 #include "MuT/NodeScalarConstant.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -118,7 +122,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		if (BaseTexture)
 		{
 			// Check the specific image cache
-			FGeneratedImageKey ImageKey = FGeneratedImageKey(Pin);
+			FImageKey ImageKey = FImageKey(Pin);
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode;
 			
 			const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *BaseTexture, nullptr, ReferenceTextureSize);
@@ -1147,6 +1151,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		}
 	}
 
+	else if (Cast<UCONodeExternal>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageExternal> MeshExtension = new UE::Mutable::Private::NodeImageExternal();
+
+		FSourceExtensionOptions Options;
+		Options.ReferenceTextureSize = ReferenceTextureSize;
+		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		
+		Result = MeshExtension;
+	}
+	
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
 		// Can't use the GenerateMutableSourceMacro function here because GenerateMutableSourceImage needs the extra parameter ReferenceTextureSize 

@@ -110,6 +110,9 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "Nodes/CustomizableObjectNodeComponentMeshDetails.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
+#include "MuR/External/Operation.h"
+#include "Nodes/CONodeExternal.h"
+#include "Nodes/CONodeExternalDetails.h"
 #include "Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
@@ -277,6 +280,7 @@ void FCustomizableObjectEditorModule::StartupModule()
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeMacroInstance::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeMacroInstanceDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeMaterialBreak::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeExternal::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeExternalDetails::MakeInstance));
 
 	// Other Objects
 	RegisterCustomDetails(PropertyModule, UCustomizableObject::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectDetails::MakeInstance));
@@ -615,6 +619,7 @@ struct FCompilationOutOfDateContext
 	TArray<FName> AddedPackages;
 	TArray<FName> RemovedPackages;
 
+	bool bExternalOperationVersionDiff = false;
 	bool bVersionDiff = false;
 	
 	ICustomizableObjectEditorModule::IsCompilationOutOfDateCallback Callback;
@@ -707,6 +712,25 @@ void FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizable
 	if (ICustomizableObjectVersionBridgeInterface* VersionBridge = Cast<ICustomizableObjectVersionBridgeInterface>(Object.VersionBridge))
 	{
 		Context->bVersionDiff = ModelResources->ReleaseVersion != VersionBridge->GetCurrentVersionAsString();
+	}
+
+	for (TPair<TObjectPtr<const UScriptStruct>, unsigned> Pair : Object.GetPrivate()->GetModelResources()->ExternalOperationVersions)
+	{
+		FInstancedStruct OperationInstancedStruct;
+		OperationInstancedStruct.InitializeAs(Pair.Key);
+
+		const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
+		if (!Operation)
+		{
+			Context->bExternalOperationVersionDiff = true;
+			break;
+		}
+		
+		if (Operation->GetVersion() != Pair.Value)
+		{
+			Context->bExternalOperationVersionDiff = true;
+			break;
+		}
 	}
 
 	check(MaxTime == TNumericLimits<float>::Max()  || bSkipIndirectReferences); // If async, bSkipIndirectReferences must be false since it is very expensive and can not be split in subtasks.

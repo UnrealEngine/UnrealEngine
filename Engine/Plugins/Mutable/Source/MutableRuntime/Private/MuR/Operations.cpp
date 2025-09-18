@@ -5,6 +5,7 @@
 
 #include "MuR/Image.h"
 #include "MuR/ModelPrivate.h"
+#include "MuR/External/Operation.h"
 
 
 namespace UE::Mutable::Private
@@ -152,6 +153,8 @@ namespace UE::Mutable::Private
 		{ EDataType::Layout,		},	// LA_MERGE
 		{ EDataType::Layout,		},	// LA_REMOVEBLOCKS
 		{ EDataType::Layout,		},	// LA_FROMMESH
+
+		{ EDataType::Unknown,	},	// UN_EXTERNAL
 	};
 
     // clang-format on
@@ -905,7 +908,26 @@ namespace UE::Mutable::Private
 			f(args.Mesh);
 			break;
 		}
+        
+        case EOpType::UN_EXTERNAL:
+        {
+        	const uint8* Data = program.GetOpArgsPointer(at);
 
+        	OP::ExternalArgs Args = program.GetOpArgs<OP::ExternalArgs>(at);
+        	Data += sizeof(OP::ExternalArgs);
+        		
+        	for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+        	{
+        		OP::ADDRESS OperantAt;
+        		FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
+        		Data += sizeof(OP::ADDRESS);
+
+        		f(OperantAt);
+        	}
+
+       		break;
+        }
+        	
         default:
 			check( false );
             break;

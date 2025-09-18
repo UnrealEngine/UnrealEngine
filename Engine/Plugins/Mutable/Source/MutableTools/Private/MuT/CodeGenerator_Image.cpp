@@ -60,6 +60,7 @@
 #include "MuT/NodeImageColourMap.h"
 #include "MuT/NodeImageConditional.h"
 #include "MuT/NodeImageConstant.h"
+#include "MuT/NodeImageExternal.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageFromMaterialParameter.h"
 #include "MuT/NodeImageInterpolate.h"
@@ -140,6 +141,7 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageTransform: GenerateImage_Transform(Options, Result, static_cast<const NodeImageTransform*>(Node)); break;
 		case Node::EType::ImageMaterialBreak: GenerateImage_MaterialBreak(Options, Result, static_cast<const NodeImageMaterialBreak*>(Node)); break;
 		case Node::EType::ImageFromMaterialParameter: GenerateImage_FromMaterialParameter(Options, Result, static_cast<const NodeImageFromMaterialParameter*>(Node)); break;
+		case Node::EType::ImageExternal: GenerateImage_External(Options, Result, static_cast<const NodeImageExternal*>(Node)); break;
 		default: check(false);
 		}
 
@@ -1918,6 +1920,18 @@ namespace UE::Mutable::Private
 		ImageOp->ParameterName = InNode->ImageParameterName;
 
 		Result.op = ImageOp;
+	}
+
+
+	void CodeGenerator::GenerateImage_External(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageExternal* InNode)
+	{
+		FExternalGenerationOptions Options;
+		Options.ImageOptions = InOptions;
+					
+		FExternalGenerationResult ExtensionResult;
+		GenerateExternal(ExtensionResult, Options, InNode->Node);
+
+		Result.op = ExtensionResult.Op;
 	}
 
 

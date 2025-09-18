@@ -36,6 +36,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
+#include "MuR/External/Operation.h"
 
 class UTexture2D;
 
@@ -1708,6 +1709,14 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	{
 		TObjectPtr<UModelResources> ModelResources = PlatformData->ModelResources.Get();
 
+		ModelResources->ExternalOperations = MoveTemp(CompileTask->ExternalOperations);
+
+		for (TPair<UE::Mutable::Private::OP::ADDRESS, FInstancedStruct> ExternalOperation : ModelResources->ExternalOperations)
+		{
+			const uint32 Version = ExternalOperation.Value.GetPtr<UE::Mutable::FExternalOperation>()->GetVersion();
+			ModelResources->ExternalOperationVersions.Add(ExternalOperation.Value.GetScriptStruct(), Version);
+		}
+		
 		ModelResources->Skeletons = MoveTemp(CompilationContext->ReferencedSkeletons);
 
 		ModelResources->PhysicsAssets = MoveTemp(CompilationContext->PhysicsAssets);

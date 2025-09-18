@@ -14,13 +14,10 @@ struct FMutableGraphGenerationContext;
 
 namespace UE::Mutable::Private
 {
-	class FImage;
 	class NodeImage;
 	class NodeImageParameter;
 }
 
-
-//TSharedPtr<UE::Mutable::Private::FImage> ConvertTextureUnrealToMutable(UTexture2D* Texture, const UCustomizableObjectNode* Node, FCustomizableObjectCompiler* Compiler, bool bIsNormalComposite);
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ResizeTextureByNumMips(const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>& Image, int32 MipsToSkip);
 

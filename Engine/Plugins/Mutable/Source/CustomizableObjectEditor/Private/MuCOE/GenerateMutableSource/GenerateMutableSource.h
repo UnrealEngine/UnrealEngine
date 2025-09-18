@@ -29,6 +29,7 @@
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeExternal.h"
 #include "MuT/Table.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
@@ -179,14 +180,26 @@ public:
 uint32 GetTypeHash(const FGeneratedKey& Key);
 
 
-struct FGeneratedImageKey
+struct FGeneratedSourceExtensionKey
 {
-	FGeneratedImageKey(const UEdGraphPin* InPin)
+	const UEdGraphPin* Pin = nullptr;
+	FSourceExtensionOptions Options;
+
+	bool operator==(const FGeneratedSourceExtensionKey& Other) const = default;
+};
+
+
+uint32 GetTypeHash(const FGeneratedSourceExtensionKey& Key);
+
+
+struct FImageKey
+{
+	FImageKey(const UEdGraphPin* InPin)
 	{
 		Pin = InPin;
 	}
 
-	bool operator==(const FGeneratedImageKey& Other) const
+	bool operator==(const FImageKey& Other) const
 	{
 		return Pin == Other.Pin;
 	}
@@ -251,7 +264,13 @@ struct FGeneratedData
 };
 
 
-inline uint32 GetTypeHash(const FGeneratedImageKey& Key)
+struct FGeneratedSourceExtensionData
+{
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> Node;
+};
+
+
+inline uint32 GetTypeHash(const FImageKey& Key)
 {
 	uint32 GuidHash = GetTypeHash(Key.Pin->PinId);
 
@@ -598,6 +617,7 @@ struct FMutableGraphGenerationContext
 	
 	// Cache of generated pins per LOD
 	TMap<FGeneratedKey, FGeneratedData> Generated;
+	TMap<FGeneratedSourceExtensionKey, FGeneratedSourceExtensionData> GeneratedSourceExtensions;
 
 	/** Set of all generated nodes. */
 	TSet<UCustomizableObjectNode*> GeneratedNodes;
@@ -649,7 +669,7 @@ struct FMutableGraphGenerationContext
 
 	// Cache of generated images, because sometimes they are reused by LOD, we use this as a second
 	// level cache
-	TMap<FGeneratedImageKey, UE::Mutable::Private::NodeImagePtr> GeneratedImages;
+	TMap<FImageKey, UE::Mutable::Private::NodeImagePtr> GeneratedImages;
 
 	/** Data stored per-generated passthrough texture. */
 	struct FGeneratedReferencedTexture
@@ -916,7 +936,7 @@ struct FMutableGraphGenerationContext
 };
 
 
-namespace Private
+namespace GenerateMutableSourcePrivate
 {
 	template<class HashableType, class HashDataSetType, class HashFuncType, class CompareFuncType>
 	uint32 GenerateUniquePersistentHash(const HashableType& HashableData, const HashDataSetType& HashDataSet, HashFuncType&& HashFunc, CompareFuncType&& CompareFunc)
@@ -969,7 +989,7 @@ namespace Private
 
 		return UniqueHash;
 	}
-} //Private
+}
 
 //
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSource(const class UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);

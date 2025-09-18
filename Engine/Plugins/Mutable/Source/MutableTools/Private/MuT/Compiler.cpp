@@ -190,6 +190,8 @@ namespace UE::Mutable::Private
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LA_MERGE
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LA_REMOVEBLOCKS
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LA_FROMMESH
+
+		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// UN_EXTERNAL
 	};
 
 	// clang-format on
@@ -438,7 +440,7 @@ namespace UE::Mutable::Private
     }
 
     //---------------------------------------------------------------------------------------------
-	TSharedPtr<FModel> Compiler::Compile( const Ptr<Node>& pNode )
+	TSharedPtr<FModel> Compiler::Compile( const Ptr<Node>& pNode, TMap<OP::ADDRESS, FInstancedStruct>& ExternalOperations)
     {
         MUTABLE_CPUPROFILER_SCOPE(Compile);
 
@@ -597,6 +599,8 @@ namespace UE::Mutable::Private
 		FImageOperator ImOp = FImageOperator::GetDefault(m_pD->Options->GetPrivate()->ImageFormatFunc);
 		FLinkerOptions LinkerOptions(ImOp);
 
+		LinkerOptions.ExternalOperations = &ExternalOperations;
+			
 		for(FStateCompilationData& State : States )
         {
 			LinkerOptions.MinTextureResidentMipCount = m_pD->Options->GetPrivate()->MinTextureResidentMipCount;

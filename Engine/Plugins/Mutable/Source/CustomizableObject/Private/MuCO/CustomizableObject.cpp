@@ -49,6 +49,7 @@
 #endif
 
 
+#include "ExternalOperationProvider.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
@@ -2153,7 +2154,7 @@ void UModelStreamableData::PostLoad()
 }
 
 
-void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& Model, const FGuid Id)
+void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Id)
 {
 	if (MutableModel == Model
 #if WITH_EDITOR
@@ -2175,6 +2176,12 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 	
 	MutableModel = Model;
 
+	if (Model)
+	{
+		UModelResources& LocalModelResources = GetModelResourcesChecked();
+		MutableModel->GetPrivate()->Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(LocalModelResources);
+	}
+	
 	// Create parameter properties
 	UpdateParameterPropertiesFromModel(Model);
 
@@ -2243,6 +2250,14 @@ const UModelResources* UCustomizableObjectPrivate::GetModelResources() const
 	return ModelResources;
 #endif
 }
+
+
+UModelResources& UCustomizableObjectPrivate::GetModelResourcesChecked()
+{
+	const UCustomizableObjectPrivate* ConstThis = this;
+	return *const_cast<UModelResources*>(&ConstThis->GetModelResourcesChecked());
+}
+
 
 const UModelResources& UCustomizableObjectPrivate::GetModelResourcesChecked() const
 {

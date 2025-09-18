@@ -21,6 +21,7 @@
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeMaterial.h"
 #include "MuT/NodeMaterialConstant.h"
+#include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialSwitch.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialTable.h"
@@ -43,7 +44,7 @@ namespace UE::Mutable::Private
 		}
 
 		// See if it was already generated
-		FGeneratedCacheKey Key;
+		FGeneratedMaterialCacheKey Key;
 		Key.Node = InUntypedNode;
 		Key.Options = InOptions;
 		{
@@ -78,6 +79,10 @@ namespace UE::Mutable::Private
 
 		case Node::EType::MaterialParameter:
 			GenerateMaterial_Parameter(InOptions, Result, static_cast<const NodeMaterialParameter*>(Node));
+			break;
+
+		case Node::EType::MaterialExternal:
+			GenerateMaterial_External(InOptions, Result, static_cast<const NodeMaterialExternal*>(Node));
 			break;
 
 		default: 
@@ -316,6 +321,18 @@ namespace UE::Mutable::Private
 		Result.op = MaterialOp;
 
 		FirstPass.ParameterNodes.GenericParametersCache.Add(InNode, MaterialOp);
+	}
+
+
+	void CodeGenerator::GenerateMaterial_External(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result, const NodeMaterialExternal* InNode)
+	{
+		FExternalGenerationOptions Options;
+		Options.MaterialOptions = InOptions;
+					
+		FExternalGenerationResult ExtensionResult;
+		GenerateExternal(ExtensionResult, Options, InNode->Node);
+
+		Result.op = ExtensionResult.Op;
 	}
 
 

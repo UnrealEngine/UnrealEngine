@@ -73,6 +73,7 @@ public:
 	// Own interface
 	static UE_API FLinearColor GetPinTypeColor(const FName& PinType);
 	static UE_API FName GetPinCategoryName(const FName& PinCategory);
+	static UE_API FName GetPinCategoryName(const UScriptStruct* Type);
 	static UE_API FText GetPinCategoryFriendlyName(const FName& PinCategory);
 	static UE_API bool IsPassthrough(const FName& PinCategory);
 };

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ASTOpExternal.h"
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
@@ -20,10 +21,12 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/Node.h"
 #include "MuT/NodeBool.h"
+#include "MuT/NodeColourExternal.h"
 #include "MuT/NodeColourSampleImage.h"
 #include "MuT/NodeComponentEdit.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
+#include "MuT/NodeExternal.h"
 #include "MuT/NodeExtensionData.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeLOD.h"
@@ -43,6 +46,14 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeMaterialExternal;
+	class NodeScalarExternal;
+}
+
+namespace UE::Mutable::Private
+{
+	class NodeImageExternal;
+	class NodeMeshExternal;
 	class ASTOpParameter;
 	class FLayout;
 	class NodeColourArithmeticOperation;
@@ -540,6 +551,7 @@ namespace UE::Mutable::Private
 		void GenerateImage_Transform(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageTransform*);
 		void GenerateImage_MaterialBreak(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageMaterialBreak*);
 		void GenerateImage_FromMaterialParameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFromMaterialParameter*);
+		void GenerateImage_External(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageExternal*);
 
     	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 
@@ -598,8 +610,26 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOp> op;
 		};
+    	
+		struct FGeneratedMaterialCacheKey
+		{
+			Ptr<const Node> Node;
+			FMaterialGenerationOptions Options;
 
-		typedef TMap<FGeneratedCacheKey, FMaterialGenerationResult> FGeneratedMaterialsMap;
+			friend FORCEINLINE uint32 GetTypeHash(const FGeneratedMaterialCacheKey& InKey)
+			{
+				uint32 KeyHash = 0;
+
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.Node.get()));
+				KeyHash = HashCombineFast(KeyHash, GetTypeHash(InKey.Options));
+
+				return KeyHash;
+			}
+
+			FORCEINLINE bool operator==(const FGeneratedMaterialCacheKey& Other) const = default;
+		};
+    	
+		typedef TMap<FGeneratedMaterialCacheKey, FMaterialGenerationResult> FGeneratedMaterialsMap;
 		struct FGeneratedMaterials
 		{
 			UE::FMutex Mutex;
@@ -613,6 +643,7 @@ namespace UE::Mutable::Private
 		void GenerateMaterial_Table(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialTable* node);
 		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
 		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
+		void GenerateMaterial_External(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialExternal* node);
 
 		/** */
 		Ptr<ASTOp> GenerateMissingMaterialCode(const TCHAR* strWhere, const void* ErrorContext);
@@ -783,29 +814,103 @@ namespace UE::Mutable::Private
 		FGenerateLayoutConstantState GenerateLayoutConstantState;
 
 		FMeshTask GenerateMesh(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const Ptr<const NodeMesh>&);
-		FMeshTask GenerateMesh_Constant(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshConstant* );
-		FMeshTask GenerateMesh_Format(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshFormat* );
-		FMeshTask GenerateMesh_Morph(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshMorph* );
-		FMeshTask GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshMakeMorph* );
-        FMeshTask GenerateMesh_Fragment(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshFragment* );
-        FMeshTask GenerateMesh_Switch(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshSwitch* );
-        FMeshTask GenerateMesh_Transform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTransform* );
-        FMeshTask GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipMorphPlane* );
-        FMeshTask GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipWithMesh* );
-        FMeshTask GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshApplyPose* );
-        FMeshTask GenerateMesh_Variation(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshVariation* );
+		FMeshTask GenerateMesh_Constant(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshConstant*);
+		FMeshTask GenerateMesh_Format(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshFormat*);
+		FMeshTask GenerateMesh_Morph(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshMorph*);
+		FMeshTask GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshMakeMorph*);
+        FMeshTask GenerateMesh_Fragment(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshFragment*);
+        FMeshTask GenerateMesh_Switch(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshSwitch*);
+        FMeshTask GenerateMesh_Transform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTransform*);
+        FMeshTask GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipMorphPlane*);
+        FMeshTask GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipWithMesh*);
+        FMeshTask GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshApplyPose*);
+        FMeshTask GenerateMesh_Variation(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshVariation*);
 		FMeshTask GenerateMesh_Table(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTable*);
 		FMeshTask GenerateMesh_Reshape(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshReshape*);
 		FMeshTask GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipDeform*);
 		FMeshTask GenerateMesh_Parameter(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshParameter*);
+    	FMeshTask GenerateMesh_External(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshExternal*);
 
 		Ptr<ASTOp> GenerateLayoutOpsAndResult(const FMeshGenerationDynamicOptions&, Ptr<ASTOp> LastMeshOp, const TArray<Ptr<NodeLayout>>& OriginalLayouts, uint32 MeshId, FMeshGenerationResult& OutResult);
 
+    	//!
+    	TSharedPtr<const FLayout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);
+
+    	//-----------------------------------------------------------------------------------------
+
+    	struct FExternalGenerationOptions
+    	{
+    		// GenerateMesh
+    		TOptional<FMeshGenerationStaticOptions> MeshStaticOptions;
+    		TOptional<FMeshOptionsTask> MeshDynamicOptions;
+
+    		// GenerateImage
+    		TOptional<FImageGenerationOptions> ImageOptions;
+
+    		// GenerateScalar
+    		TOptional<FGenericGenerationOptions> ScalarOptions;
+    		
+    		// GenerateColor
+    		TOptional<FGenericGenerationOptions> ColourOptions;
+
+    		// GenerateMaterial
+    		TOptional<FMaterialGenerationOptions> MaterialOptions;
+
+    		bool operator==(const FExternalGenerationOptions& Other) const
+    		{
+    			return
+    				//MeshStaticOptions == Other.MeshStaticOptions && // Meshes are not cached
+    				//MeshDynamicOptions == Other.MeshDynamicOptions &&
+   					ImageOptions == Other.ImageOptions &&
+ 					ScalarOptions == Other.ScalarOptions &&
+ 					ColourOptions == Other.ColourOptions &&
+ 					MaterialOptions == Other.MaterialOptions;
+    		}
+
+    		friend uint32 GetTypeHash(const FExternalGenerationOptions& InKey)
+    		{
+    			uint32 Hash = 0;
+
+				// Hash = HashCombineFast(Hash, GetTypeHash(InKey.MeshStaticOptions)); // Meshes are not cached
+				// Hash = HashCombineFast(Hash, GetTypeHash(InKey.MeshDynamicOptions));
+				Hash = HashCombineFast(Hash, GetTypeHash(InKey.ImageOptions));
+				Hash = HashCombineFast(Hash, GetTypeHash(InKey.ScalarOptions));
+				Hash = HashCombineFast(Hash, GetTypeHash(InKey.MaterialOptions));
+    			
+    			return Hash;
+    		}
+    	};
+    	
+    	struct FGeneratedExternalCacheKey
+    	{
+    		Ptr<const NodeExternal> Node;
+    		FExternalGenerationOptions Options;
+    		
+    		friend uint32 GetTypeHash(const FGeneratedExternalCacheKey& InKey)
+    		{
+    			uint32 Hash = 0;
+
+    			Hash = HashCombineFast(Hash, ::GetTypeHash(InKey.Node.get()));
+    			Hash = HashCombineFast(Hash, GetTypeHash(InKey.Options));
+    			
+    			return Hash;
+    		}
+
+    		bool operator==(const FGeneratedExternalCacheKey& Other) const = default;
+    	};
+    	
+    	struct FExternalGenerationResult
+    	{
+    		Ptr<ASTOp> Op;
+    	};
+    	
+    	typedef TMap<FGeneratedExternalCacheKey, FExternalGenerationResult> FGeneratedExternalMap;
+    	FGeneratedExternalMap GeneratedExtension;
+
+    	void GenerateExternal(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExtensionNode);
+
 		//-----------------------------------------------------------------------------------------
-
-		//!
-		TSharedPtr<const FLayout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);
-
+    	
 		struct FExtensionDataGenerationResult
 		{
 			Ptr<ASTOp> Op;
@@ -889,6 +994,7 @@ namespace UE::Mutable::Private
 		void GenerateScalar_Variation(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarVariation>&);
 		void GenerateScalar_Table(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarTable>&);
 		void GenerateScalar_MaterialBreak(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarMaterialBreak>&);
+		void GenerateScalar_External(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarExternal>&);
 		Ptr<ASTOp> GenerateMissingScalarCode(const TCHAR* strWhere, float value, const void* errorContext);
 
 		//-----------------------------------------------------------------------------------------
@@ -917,6 +1023,7 @@ namespace UE::Mutable::Private
 		void GenerateColor_ToSRGB(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorToSRGB>&);
 		void GenerateColor_Table(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourTable>&);
 		void GenerateColor_MaterialBreak(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourMaterialBreak>&);
+		void GenerateColor_External(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourExternal>&);
 		Ptr<ASTOp> GenerateMissingColourCode(const TCHAR* strWhere, const void* errorContext);
 
 		//-----------------------------------------------------------------------------------------

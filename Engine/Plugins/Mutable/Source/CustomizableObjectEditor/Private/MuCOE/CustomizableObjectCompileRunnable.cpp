@@ -354,7 +354,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Compiler> Compiler = new UE::Mutable::Private::Compiler(CompilerOptions, WaitCallback);
 
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable Compile start."), FPlatformTime::Seconds());
-	Model = Compiler->Compile(MutableRoot);
+	Model = Compiler->Compile(MutableRoot, ExternalOperations);
 
 	// Dump all the log messages from the compiler
 	TSharedPtr<const UE::Mutable::Private::FErrorLog> pLog = Compiler->GetLog();

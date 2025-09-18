@@ -60,9 +60,9 @@ UEdGraphPin* UCustomizableObjectNode::CustomCreatePinSimple(EEdGraphPinDirection
 }
 
 
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Type, const FName& Name, bool bIsArray)
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, bool bIsArray)
 {
-	UEdGraphPin* Pin = CreatePin(Direction, Type, Name);
+	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
 
 	Pin->PinFriendlyName = FText::FromName(Name);
 	if (bIsArray)
@@ -74,9 +74,9 @@ UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direc
 }
 
 
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Type, const FName& Name, UCustomizableObjectNodePinData* PinData)
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, UCustomizableObjectNodePinData* PinData)
 {
-	UEdGraphPin* Pin = CreatePin(Direction, Type, Name);
+	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
 	if (Pin && PinData)
 	{
 		AddPinData(*Pin, *PinData);		

@@ -2,6 +2,7 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 
+#include "GenerateMutableSourceExternal.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -12,6 +13,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeExternal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorArithmeticOp.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorFromFloats.h"
@@ -33,6 +35,7 @@
 #include "MuT/NodeColourTable.h"
 #include "MuT/NodeColourVariation.h"
 #include "MuT/NodeColorToSRGB.h"
+#include "MuT/NodeColourExternal.h"
 #include "MuT/NodeColourMaterialBreak.h"
 #include "MuT/NodeImageBinarise.h"
 
@@ -358,6 +361,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 		{
 			GenerationContext.Log(LOCTEXT("ColorTableError", "Couldn't find the data table of the node."), Node);
 		}
+	}
+	
+	else if (Cast<UCONodeExternal>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourExternal> MeshExtension = new UE::Mutable::Private::NodeColourExternal();
+
+		FSourceExtensionOptions Options;
+		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		
+		Result = MeshExtension;
+
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))

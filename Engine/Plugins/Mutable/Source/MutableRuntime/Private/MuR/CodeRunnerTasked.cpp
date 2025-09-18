@@ -303,7 +303,12 @@ namespace UE::Mutable::Private
 				else
 				{
 					// Run immediately
-					RunCode(item, Params, Model, LODMask);
+					bool bFailed = false;
+					RunCode(item, Params, Model, LODMask, bFailed);
+					if (bFailed)
+					{
+						return AbortRun();
+					}
 
 					if (ScheduledStagePerOp[item] == item.Stage + 1)
 					{

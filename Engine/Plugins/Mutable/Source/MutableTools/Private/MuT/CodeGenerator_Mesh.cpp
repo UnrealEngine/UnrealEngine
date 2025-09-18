@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpExternal.h"
 #include "Containers/Array.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathSSE.h"
@@ -39,6 +40,7 @@
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
+#include "MuT/NodeExternal.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeLayout.h"
 #include "MuT/NodeMesh.h"
@@ -47,6 +49,7 @@
 #include "MuT/NodeMeshClipMorphPlane.h"
 #include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshConstant.h"
+#include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFragment.h"
 #include "MuT/NodeMeshMakeMorph.h"
@@ -95,6 +98,7 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshReshape: Result = GenerateMesh_Reshape(StaticOptions, InOptions, static_cast<const NodeMeshReshape*>(Node)); break;
 		case Node::EType::MeshClipDeform: Result = GenerateMesh_ClipDeform(StaticOptions, InOptions, static_cast<const NodeMeshClipDeform*>(Node)); break;
 		case Node::EType::MeshParameter: Result = GenerateMesh_Parameter(StaticOptions, InOptions, static_cast<const NodeMeshParameter*>(Node)); break;
+		case Node::EType::MeshExternal: Result = GenerateMesh_External(StaticOptions, InOptions, static_cast<const NodeMeshExternal*>(Node)); break;
 		default: check(false);
 		}
 
@@ -1478,4 +1482,24 @@ namespace UE::Mutable::Private
 		return ApplyModifiersTask;
 	}
 
+
+	FMeshTask CodeGenerator::GenerateMesh_External(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshExternal* Node)
+	{
+		return UE::Tasks::Launch(TEXT("MutableExtension"),
+			[Node, StaticOptions, InOptions, this]() mutable
+			{
+				FExternalGenerationOptions Options;
+				Options.MeshStaticOptions = StaticOptions;
+				Options.MeshDynamicOptions = InOptions;
+					
+				FExternalGenerationResult ExtensionResult;
+				GenerateExternal(ExtensionResult, Options, Node->Node);
+
+				FMeshGenerationResult MeshResult;
+				MeshResult.MeshOp = ExtensionResult.Op;
+					
+				return MeshResult;
+			}
+		);
+	}
 }

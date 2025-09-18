@@ -9,6 +9,8 @@
 #include "AnimGraphNode_RigidBody.h"
 #include "ClothConfigBase.h"
 #include "ClothingAsset.h"
+#include "GenerateMutableSourceExternal.h"
+#include "GenerateMutableSourceImage.h"
 #include "MeshUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "MuCO/CustomizableObjectPrivate.h"
@@ -61,6 +63,13 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Hash/CityHash.h"
 #include "PackedNormal.h"
+#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuR/External/MeshAdapter.h"
+#include "MuR/External/Operation.h"
+#include "MuR/External/TextureAdapter.h"
+#include "MuT/NodeExternal.h"
+#include "MuT/NodeExtensionData.h"
+#include "MuT/NodeMeshExternal.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -2583,7 +2592,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 				return FMemory::Memcmp(&A, &B, sizeof(FMutableMeshMetadata)) == 0;
 			};
 
-		const uint32 MeshMetadataUniqueHash = Private::GenerateUniquePersistentHash(
+		const uint32 MeshMetadataUniqueHash = GenerateMutableSourcePrivate::GenerateUniquePersistentHash(
 			MeshMetadata, Context.MeshMetadata, HashMeshMetadataFunc, CompareMeshMetadataFunc);
 
 		if (MeshMetadataUniqueHash != 0)
@@ -4666,6 +4675,19 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 	}
 
+	else if (Cast<UCONodeExternal>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshExternal> MeshExtension = new UE::Mutable::Private::NodeMeshExternal();
+
+		FSourceExtensionOptions Options;
+		Options.MeshOptions = BaseMeshData;
+		Options.bLinkedToExtendMaterial = bLinkedToExtendMaterial;
+		Options.bOnlyConnectedLOD = bOnlyConnectedLOD;
+		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		
+		Result = MeshExtension;
+	}
+	
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
 		// Can't use the GenerateMutableSourceMacro function here because GenerateMutableSourceMesh needs some extra parameters

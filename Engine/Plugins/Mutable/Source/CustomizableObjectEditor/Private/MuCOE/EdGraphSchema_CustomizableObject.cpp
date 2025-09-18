@@ -102,10 +102,18 @@
 #include "Toolkits/ToolkitManager.h"
 #include "PropertyEditorModule.h"
 #include "Animation/PoseAsset.h"
+#include "MuCO/ICustomizableObjectModulePrivate.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformParameter.h"
+#include "MuR/External/FloatAdapter.h"
+#include "MuR/External/MaterialAdapter.h"
+#include "MuR/External/MeshAdapter.h"
+#include "MuR/External/Operation.h"
+#include "MuR/External/TextureAdapter.h"
+#include "MuR/External/VectorAdapter.h"
+#include "Nodes/CONodeExternal.h"
 #include "Nodes/CONodeSchema.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_CustomizableObject)
@@ -116,8 +124,9 @@ class IToolkit;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectSchema"
 
-
 #define SNAP_GRID (16) // @todo ensure this is the same as SNodePanel::GetSnapGridSize()
+
+using namespace UE::Mutable;
 
 namespace UE::Mutable::Private
 {
@@ -643,15 +652,55 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 		AddNewNodeCategoryActionsFiltered(MaterialTemplateNodes, ContextMenuBuilder, NC_Material.ToString(), 2, Filter);
 	}
-
+	
+	// Extensions
 	{
-		// External Pin Nodes
+		for (const TStrongObjectPtr<const UScriptStruct>& OperationType : ICustomizableObjectModulePrivate::Get().GetRegisteredExternalOperations())
+		{
+			FInstancedStruct OperationInstancedStruct;
+			OperationInstancedStruct.InitializeAs(OperationType.Get());
+
+			if (const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>())
+			{
+				UCONodeExternal* Node = ContextMenuBuilder.CreateTemplateNode<UCONodeExternal>();
+				Node->OperationInstancedStruct = OperationInstancedStruct;
+
+				AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryName(Operation->GetOutput().Value).ToString(), GeneralGrouping, Filter);
+			}
+		}
+	}
+	
+	// External Pin Nodes
+	{
 		TArray<FName> PinTypes({ PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Bool, PC_Enum, PC_Transform, PC_Stack, PC_PassthroughTexture, PC_Material, PC_PoseAsset, PC_Component });
 
 		// Add pin types from extensions
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
 		{
 			PinTypes.AddUnique(PinType.PinType.Name);
+		}
+
+		for (const TStrongObjectPtr<const UScriptStruct>& OperationType : ICustomizableObjectModulePrivate::Get().GetRegisteredExternalOperations())
+		{
+			FInstancedStruct OperationInstancedStruct;
+			OperationInstancedStruct.InitializeAs(OperationType.Get());
+			
+			if (const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>())
+			{
+				// Inputs
+				for (TPair<FName, const UScriptStruct*> Pair : Operation->GetInputs())
+				{
+					const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
+					PinTypes.AddUnique(Category);
+				}
+
+				// Output
+				{
+					TPair<FName, const UScriptStruct*> Pair = Operation->GetOutput();
+					const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
+					PinTypes.AddUnique(Category);
+				}
+			}
 		}
 
 		for (const FName& PinCategory : PinTypes)
@@ -858,7 +907,8 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		}
 	}
 
-	return FLinearColor(0.750000f, 0.600000f, 0.400000f, 1.000000f);
+	const uint32 Hash = GetTypeHash(TypeString);
+	return FLinearColor::MakeRandomSeededColor(Hash);
 }
 
 
@@ -1476,6 +1526,35 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 		// Need to fail gracefully here in case a plugin that was active when this graph was
 		// created is no longer loaded.
 		return TEXT("Unknown");
+	}
+}
+
+
+FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const UScriptStruct* Type)
+{
+	if (Type == FMeshAdapter::StaticStruct())
+	{
+		return PC_Mesh;
+	}
+	else if (Type == FTextureAdapter::StaticStruct())
+	{
+		return PC_Texture;
+	}
+	else if (Type == FFloatAdapter::StaticStruct())
+	{
+		return PC_Float;
+	}
+	else if (Type == FVectorAdapter::StaticStruct())
+	{
+		return PC_Color;
+	}
+	else if (Type == FMaterialAdapter::StaticStruct())
+	{
+		return PC_Material;
+	}
+	else
+	{
+		return Type->GetFName();
 	}
 }
 

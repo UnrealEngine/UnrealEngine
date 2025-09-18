@@ -37,6 +37,7 @@
 #include "MuT/NodeColourTable.h"
 #include "MuT/NodeColourVariation.h"
 #include "MuT/NodeColorToSRGB.h"
+#include "MuT/NodeColourExternal.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeMeshTable.h"
@@ -124,6 +125,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeColourMaterialBreak* Table = static_cast<const NodeColourMaterialBreak*>(Untyped.get());
 			GenerateColor_MaterialBreak(Result, Options, Table);
+		}
+		else if (Untyped->GetType() == NodeColourExternal::GetStaticType())
+		{
+			const NodeColourExternal* Node = static_cast<const NodeColourExternal*>(Untyped.get());
+			GenerateColor_External(Result, Options, Node);
 		}
 		else
 		{
@@ -564,6 +570,18 @@ namespace UE::Mutable::Private
 		MaterialOp->Type = EOpType::CO_MATERIAL_BREAK;
 
 		Result.op = MaterialOp;
+	}
+
+
+	void CodeGenerator::GenerateColor_External(FColorGenerationResult& Result, const FGenericGenerationOptions& InOptions, const Ptr<const NodeColourExternal>& InNode)
+	{
+		FExternalGenerationOptions Options;
+		Options.ColourOptions = InOptions;
+					
+		FExternalGenerationResult ExtensionResult;
+		GenerateExternal(ExtensionResult, Options, InNode->Node);
+
+		Result.op = ExtensionResult.Op;
 	}
 
 
