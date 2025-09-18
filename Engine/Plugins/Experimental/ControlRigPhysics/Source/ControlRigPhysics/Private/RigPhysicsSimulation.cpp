@@ -1045,6 +1045,7 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 				}
 				default:
 				{
+					KinematicTargetCS = Record.SourceComponentSpaceTM.ToTransform();
 					UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Kinematic target space is not valid"));
 				}
 				}

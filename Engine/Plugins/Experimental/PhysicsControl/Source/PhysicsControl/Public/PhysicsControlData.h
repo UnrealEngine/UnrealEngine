@@ -115,7 +115,7 @@ struct FPhysicsControlSetUpdates
 };
 
 // Specifies what space a kinematic target is defined in.
-UENUM()
+UENUM(BlueprintType)
 enum class EPhysicsControlKinematicTargetSpace : uint8
 {
 	// Target is in world space. For a control rig, this is the space of the control rig, rather
