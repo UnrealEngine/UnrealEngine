@@ -90,8 +90,9 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	UPROPERTY(EditAnywhere, Category=Events)
 	FAnimNotifyEvent TransitionInterrupt;
 
-	/** Whether to fall back to inertialization/dead blending when reentering an already-active state. This can avoid pops. */
-	UPROPERTY(EditAnywhere, Category=Transition)
+	/** Whether to fall back to inertialization/dead blending when reentering an already-active state. This can avoid pops. 
+		The target state must enable bAlwaysResetOnEntry for the inertial blend to trigger. */
+	UPROPERTY(EditAnywhere, Category="Transition|Experimental")
 	bool bAllowInertializationForSelfTransitions;
 
 	/** This transition can go both directions */
