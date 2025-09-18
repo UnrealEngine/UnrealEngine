@@ -271,7 +271,6 @@ bool FLocalizationSCC::CleanUp(FText& OutError)
 		{
 			check(CheckedOutFilesArray.Num() == SourceControlStates.Num());
 
-			TArray<FString> FilesFailedToRevert;
 			for (int32 Index = 0; Index < CheckedOutFilesArray.Num(); ++Index)
 			{
 				FString& CheckedOutFile = CheckedOutFilesArray[Index];
@@ -281,13 +280,9 @@ bool FLocalizationSCC::CleanUp(FText& OutError)
 				{
 					CheckedOutFiles.Add(MoveTemp(CheckedOutFile));
 				}
-				else
-				{
-					FilesFailedToRevert.Add(MoveTemp(CheckedOutFile));
-				}
 			}
 
-			OutError = FText::Format(LOCTEXT("CleanUpFailed.WithFiles", "FLocalizationSCC::CleanUp failed to revert: {0}"), FText::FromString(FString::Join(FilesFailedToRevert, TEXT(", "))));
+			OutError = FText::Format(LOCTEXT("CleanUpFailed.WithFiles", "FLocalizationSCC::CleanUp failed to revert: {0}"), FText::FromString(FString::Join(CheckedOutFiles, TEXT(", "))));
 		}
 		else
 		{
