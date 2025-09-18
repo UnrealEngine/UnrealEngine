@@ -12,7 +12,7 @@ namespace EpicGames.Core
 	///   using StackStringBuilder sb = new(initial);
 	///   sb.Append("Foo");
 	/// </summary>
-	ref struct StackStringBuilder
+	public ref struct StackStringBuilder
 	{
 		private Span<char> _chars;
 		private int _pos;
@@ -74,6 +74,20 @@ namespace EpicGames.Core
 			_pos = newPos;
 		}
 
+		/// <summary>
+		/// Replaces all character of from to to
+		/// </summary>
+		/// <param name="from"></param>
+		/// <param name="to"></param>
+		public void Replace(char from, char to)
+		{
+			_chars.Slice(0, _pos).Replace(from, to);
+		}
+
+		/// <summary>
+		/// To string
+		/// </summary>
+		/// <returns></returns>
 		public override string ToString()
 		{
 			return new string(_chars.Slice(0, _pos));
