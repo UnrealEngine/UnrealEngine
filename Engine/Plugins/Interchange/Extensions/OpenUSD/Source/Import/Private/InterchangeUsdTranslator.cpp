@@ -6659,6 +6659,10 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 				OptionsCopy.AdditionalTransform = RootJointGlobalTransform;
 			}
 
+			// The skeletal mesh factory will already remap our bones by name from RetrieveAllSkeletalMeshPayloads() anyway,
+			// so we shouldn't offset anything ourselves
+			OptionsCopy.bOffsetJointIndicesForMultipleRootBones = false;
+
 			bSuccess = UE::InterchangeUsdTranslator::Private::GetSkeletalMeshPayloadData(
 				PayloadKey.UniqueId,
 				*ImplPtr,

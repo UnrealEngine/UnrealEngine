@@ -112,7 +112,10 @@ namespace UsdToUnreal
 		int32 SubdivisionLevel;
 
 		// How to store the primvars in the MeshDescription
-		EImportPrimvar ImportPrimvars = EImportPrimvar::Standard;
+		EImportPrimvar ImportPrimvars;
+
+		// Whether to add an additional offset to vertex join indices if the skinned mesh's skeleton has multiple root bones
+		bool bOffsetJointIndicesForMultipleRootBones;
 	};
 
 	/**
