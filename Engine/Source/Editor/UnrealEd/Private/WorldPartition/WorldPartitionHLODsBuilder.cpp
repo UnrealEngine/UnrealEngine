@@ -48,6 +48,8 @@
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 
+#include "NavSystemConfigOverride.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionHLODsBuilder)
 
 #define LOCTEXT_NAMESPACE "WorldPartitionHLODsBuilder"
@@ -590,12 +592,24 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 		WPHLODUtilities->SetHLODBuildEvaluator(IWorldPartitionHLODUtilities::FHLODBuildEvaluator::CreateUObject(this, &UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions));
 	}
 
+	// Disable nav system config overrides which can possible reenable navigation on our world. This leads to log spamming and extra overhead during our actors loading.
+	for (TActorIterator<ANavSystemConfigOverride> NavSystemConfigOverrideActor(World); NavSystemConfigOverrideActor; ++NavSystemConfigOverrideActor)
+	{
+		NavSystemConfigOverrideActor->UnregisterAllComponents();
+	}
+
 	ON_SCOPE_EXIT
 	{
 		if (bReuseParentBranchHLODs)
 		{
 			WPHLODUtilities->SetHLODBuildEvaluator(nullptr);
 			BuildEvaluationStats::PrintStats();
+		}
+
+		// Reenable nav system config overrides
+		for (TActorIterator<ANavSystemConfigOverride> NavSystemConfigOverrideActor(World); NavSystemConfigOverrideActor; ++NavSystemConfigOverrideActor)
+		{
+			NavSystemConfigOverrideActor->RegisterAllComponents();
 		}
 	};
 
