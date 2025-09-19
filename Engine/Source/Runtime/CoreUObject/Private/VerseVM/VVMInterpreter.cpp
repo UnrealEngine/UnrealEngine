@@ -4637,6 +4637,10 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue ParentValue = GetOperand(Op.Parent);
 		VTask* Parent = ParentValue ? &ParentValue.StaticCast<VTask>() : nullptr;
 		Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent);
+		if (Op.bAddToTaskGroup)
+		{
+			Task->AddToTaskGroup(Context);
+		}
 
 		DEF(Op.Dest, *Task);
 	}
@@ -4724,6 +4728,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		Task->ExecNativeAwaits(Context);
 		Task->Suspend(Context);
+		Task->RemoveFromTaskGroup(Context);
 		Task->DetachTransactionally(Context);
 
 		// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
@@ -5407,6 +5412,7 @@ public:
 		V_DIE_UNLESS(NativeFrame);
 
 		VTask* Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+		Task->AddToTaskGroup(Context);
 
 		VTask::FCallerSpec CallerSpec = VTask::MakeFrameForSpawn(Context);
 
@@ -5431,6 +5437,7 @@ public:
 		V_DIE_UNLESS(NativeFrame);
 
 		VTask* Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+		Task->AddToTaskGroup(Context);
 
 		VTask::FCallerSpec CallerSpec = VTask::MakeFrameForSpawn(Context);
 
