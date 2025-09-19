@@ -160,6 +160,9 @@ struct FSequencerHostCapabilities
 	/** Do we support selectability options in the viewport */
 	bool bSupportsViewportSelectability;
 
+	/** Do we support drag and drop operation */
+	bool bSupportsDragAndDrop;
+
 	FSequencerHostCapabilities()
 		: bSupportsSaveMovieSceneAsset(false)
 		, bSupportsCurveEditor(false)
@@ -168,6 +171,7 @@ struct FSequencerHostCapabilities
 		, bSupportsAddFromContentBrowser(false)
 		, bSupportsSidebar(false)
 		, bSupportsViewportSelectability(false)
+		, bSupportsDragAndDrop(true)
 	{}
 };
 

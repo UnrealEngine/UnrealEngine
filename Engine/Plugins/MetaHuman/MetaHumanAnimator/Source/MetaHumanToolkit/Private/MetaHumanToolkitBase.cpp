@@ -36,6 +36,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "Framework/Commands/Genericcommands.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanToolkitBase"
 
@@ -700,6 +701,7 @@ void FMetaHumanToolkitBase::CreateSequencerTimeline()
 	FSequencerInitParams SequencerInitParams;
 	SequencerInitParams.ViewParams.ScrubberStyle = ESequencerScrubberStyle::FrameBlock;
 	SequencerInitParams.ViewParams.bShowPlaybackRangeInTimeSlider = true;
+	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = false;
 
 	SequencerInitParams.RootSequence = Sequence;
 	SequencerInitParams.bEditWithinLevelEditor = false;
@@ -723,6 +725,17 @@ void FMetaHumanToolkitBase::CreateSequencerTimeline()
 
 	TimelineSequencer->OnMovieSceneDataChanged().AddRaw(this, &FMetaHumanToolkitBase::HandleSequencerMovieSceneDataChanged);
 	TimelineSequencer->OnGlobalTimeChanged().AddRaw(this, &FMetaHumanToolkitBase::HandleSequencerGlobalTimeChanged);
+	
+	// Explicitly disable commands for undesired actions on tracks in MetaHuman sequencer
+	const FGenericCommands& Gen = FGenericCommands::Get();
+	FUIAction DisableAction = FUIAction(FExecuteAction(),FCanExecuteAction::CreateLambda([] { return false; }));
+	
+	TSharedPtr<FUICommandList> GenericSequencerCommands = TimelineSequencer->GetCommandBindings();
+	GenericSequencerCommands->MapAction(Gen.Copy, DisableAction);
+	GenericSequencerCommands->MapAction(Gen.Cut, DisableAction);
+	GenericSequencerCommands->MapAction(Gen.Paste, DisableAction);
+	GenericSequencerCommands->MapAction(Gen.Duplicate, DisableAction);
+	GenericSequencerCommands->MapAction(Gen.Delete, DisableAction);
 }
 
 TSharedRef<FMetaHumanEditorViewportClient> FMetaHumanToolkitBase::GetMetaHumanEditorViewportClient() const
