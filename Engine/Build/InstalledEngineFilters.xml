@@ -370,6 +370,9 @@
 		Engine/Binaries/DotNET/SwarmCommonUtils.dll
 		Engine/Binaries/DotNET/UnrealControls.dll
 		Engine/Binaries/DotNET/UnrealWindowsForms.deps.json
+
+		<!-- DiaSdk -->
+		Engine/Source/ThirdParty/DiaSdk/...
 	</Property>
 
 	<Property Name="CopyEditorExceptionsWin64" Value="$(CopyEditorExceptions)">
