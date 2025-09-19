@@ -181,6 +181,11 @@ void FDisplayClusterMessageInterceptor::HandleClusterNodeFailure(const FString& 
 {
 	TArray<TSharedPtr<IMessageContext, ESPMode::ThreadSafe>> ContextToForward;
 
+	if (!ClusterManager)
+	{
+		return;
+	}
+
 	{
 		FScopeLock Lock(&ContextQueueCS);
 
