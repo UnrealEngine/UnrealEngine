@@ -2128,10 +2128,11 @@ void FAvaRundownServer::HandleRenameChannel(const FAvaRundownRenameChannel& InMe
 		return;
 	}
 
-	if (!Broadcast.RenameChannel(OldChannelName, NewChannelName))
+	FText ErrorMessage;
+	if (!Broadcast.RenameChannel(OldChannelName, NewChannelName, ErrorMessage))
 	{
 		LogAndSendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error,
-			TEXT("\"RenameChannel\" Failed to rename channel \"%s\" to \"%s\" (Unknown reason)."), *OldChannelName.ToString(), *NewChannelName.ToString());
+			TEXT("\"RenameChannel\" Failed to rename channel \"%s\" to \"%s\". Reason: %s"), *OldChannelName.ToString(), *NewChannelName.ToString(), *ErrorMessage.ToString());
 		return;
 	}
 
