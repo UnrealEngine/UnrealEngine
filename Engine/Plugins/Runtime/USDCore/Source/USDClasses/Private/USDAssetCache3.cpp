@@ -317,9 +317,14 @@ namespace UE::USDAssetCache3::Private
 
 			GEditor->ClearPreviewComponents();
 
-			FResultMessage Result;
-			Result.bSuccess = true;
-			FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(DeletableAssetsArray, EDestructiveAssetActions::AssetDelete, Result);
+			FOnPreDestructiveAssetActionArgs PreDestructiveArgs(DeletableAssetsArray, EDestructiveAssetActions::AssetDelete);
+			FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+			if (!PreDestructiveArgs.Result.bSuccess)
+			{
+				UE_LOG(LogUsd, Warning, TEXT("Cancelling the deletion of '%d' assets as the deletion operation was blocked by an editor event"), DeletableAssetsArray.Num());
+				UE_LOG(LogUsd, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+				return;
+			}
 
 			FEditorDelegates::OnAssetsPreDelete.Broadcast(DeletableAssetsArray);
 		}

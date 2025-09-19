@@ -135,6 +135,7 @@ FEditorDelegates::FOnFinishPickingBlueprintClass		FEditorDelegates::OnFinishPick
 FEditorDelegates::FOnNewAssetCreation					FEditorDelegates::OnConfigureNewAssetProperties;
 FEditorDelegates::FOnNewAssetCreation					FEditorDelegates::OnNewAssetCreated;
 FEditorDelegates::FOnPreDestructiveAssetAction          FEditorDelegates::OnPreDestructiveAssetAction;
+FEditorDelegates::FOnPreDestructiveAssetActionWithArgs  FEditorDelegates::OnPreDestructiveAssetActionWithArgs;
 FEditorDelegates::FOnAssetPreImport						FEditorDelegates::OnAssetPreImport;
 FEditorDelegates::FOnAssetPostImport					FEditorDelegates::OnAssetPostImport;
 FEditorDelegates::FOnAssetReimport						FEditorDelegates::OnAssetReimport;

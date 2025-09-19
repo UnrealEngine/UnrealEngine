@@ -1134,12 +1134,12 @@ bool RenameAssetFileItem(IAssetTools* InAssetTools, const FContentBrowserAssetFi
 	// We need to potentially load the asset in order to rename it
 	if (UObject* Asset = InAssetPayload.LoadAsset({ ULevel::LoadAllExternalObjectsTag }))
 	{
-		FResultMessage Result;
-		Result.bSuccess = true;
-		FEditorDelegates::OnPreDestructiveAssetAction.Broadcast({Asset}, EDestructiveAssetActions::AssetRename, Result);
-		if (!Result.bSuccess)
+		TArray<UObject*> AssetsToRename = {Asset};
+		FOnPreDestructiveAssetActionArgs PreDestructiveArgs(AssetsToRename, EDestructiveAssetActions::AssetRename);
+		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+		if (!PreDestructiveArgs.Result.bSuccess)
 		{
-			UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *Result.ErrorMessage);
+			UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
 			return false;
 		}
 
@@ -1297,28 +1297,40 @@ bool MoveAssetFolderItems(TArrayView<const TSharedRef<const FContentBrowserAsset
 bool MoveAssetFileItems(TArrayView<const TSharedRef<const FContentBrowserAssetFileItemDataPayload>> InAssetPayloads, const FName InDestPath)
 {
 	TArray<UObject*> AssetsToMove;
+	AssetsToMove.Reserve(InAssetPayloads.Num());
 
+	TArray<FTopLevelAssetPath> Destinations;
+	Destinations.Reserve(InAssetPayloads.Num());
+
+	const FString DestPath = InDestPath.ToString();
 	for (const TSharedRef<const FContentBrowserAssetFileItemDataPayload>& AssetPayload : InAssetPayloads)
 	{
 		// We need to potentially load the asset in order to duplicate it
 		if (UObject* Asset = AssetPayload->LoadAsset({ ULevel::LoadAllExternalObjectsTag }))
 		{
 			AssetsToMove.Add(Asset);
+
+			FSoftObjectPath SourceAssetPath(Asset);
+			FNameBuilder SourcePackagePath(SourceAssetPath.GetLongPackageFName());
+			FNameBuilder DestPackagePath;
+			DestPackagePath.Append(DestPath);
+			FPathViews::AppendPath(DestPackagePath, FPathViews::GetBaseFilename(SourcePackagePath.ToView()));
+			FTopLevelAssetPath DestTopLevelAssetPath(FName(DestPackagePath.ToView()), SourceAssetPath.GetAssetFName());
+			Destinations.Add(DestTopLevelAssetPath);
 		}
 	}
 
-	FResultMessage Result;
-	Result.bSuccess = true;
-	FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(AssetsToMove, EDestructiveAssetActions::AssetMove, Result);
-	if (!Result.bSuccess)
+	FOnPreDestructiveAssetActionArgs PreDestructiveArgs(AssetsToMove, EDestructiveAssetActions::AssetMove, Destinations);
+	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *Result.ErrorMessage);
+		UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 
 	if (AssetsToMove.Num() > 0)
 	{
-		AssetViewUtils::MoveAssets(AssetsToMove, InDestPath.ToString());
+		AssetViewUtils::MoveAssets(AssetsToMove, DestPath);
 		return true;
 	}
 

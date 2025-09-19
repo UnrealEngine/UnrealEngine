@@ -411,7 +411,7 @@ void ULevelSnapshot::EnsureWorldInitialised()
 		//	2. user code in actors may call CollectGarbage while applying a snapshot. Calling DestroyWorld in that context can be disastrous.
 		// Decision: Now (= 5.4.2), the below events are the only known cases where our snapshot is deleted... hence we do not use PreGarbageCollectConditionalBeginDestroy due to lack of querying API.
 		// For future reference: If the PreGarbageCollectConditionalBeginDestroy API ever returns the list of objects to be destroyed, then you should
-		// replace OnAssetsPreDelete and OnPreDestructiveAssetAction with PreGarbageCollectConditionalBeginDestroy.
+		// replace OnAssetsPreDelete and OnPreDestructiveAssetActionWithArgs with PreGarbageCollectConditionalBeginDestroy.
 		FEditorDelegates::OnAssetsPreDelete.AddWeakLambda(this, [this](const TArray<UObject*>& ObjectsAboutToDelete)
 		{
 			const bool bHasInitializedWorld = RootSnapshotWorld != nullptr;
@@ -420,10 +420,10 @@ void ULevelSnapshot::EnsureWorldInitialised()
 				DestroyWorld();
 			}
 		});
-		FEditorDelegates::OnPreDestructiveAssetAction.AddWeakLambda(this, [this](const TArray<UObject*>& ObjectsAboutToDelete, EDestructiveAssetActions, FResultMessage&)
+		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.AddWeakLambda(this, [this](FOnPreDestructiveAssetActionArgs& Args)
 		{
 			const bool bHasInitializedWorld = RootSnapshotWorld != nullptr;
-			if (bHasInitializedWorld && ObjectsAboutToDelete.Contains(this))
+			if (bHasInitializedWorld && Args.Objects.Contains(this))
 			{
 				DestroyWorld();
 			}
@@ -487,7 +487,7 @@ void ULevelSnapshot::DestroyWorld()
 		}
 #if WITH_EDITOR
 		FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
-		FEditorDelegates::OnPreDestructiveAssetAction.RemoveAll(this);
+		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.RemoveAll(this);
 #endif
 		
 		CleanUpWorld();

@@ -644,12 +644,11 @@ bool AssetViewUtils::RenameFolder(const FString& DestPath, const FString& Source
 	const bool bLoadAllExternalObjects = true;
 	GetObjectsInAssetData(AssetsInFolder, ObjectsInFolder, bLoadAllExternalObjects);
 
-	FResultMessage Result;
-	Result.bSuccess = true;
-	FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(ObjectsInFolder, EDestructiveAssetActions::AssetRename, Result);
-	if (!Result.bSuccess)
+	FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsInFolder, EDestructiveAssetActions::AssetRename);
+	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *Result.ErrorMessage);
+		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 
@@ -754,17 +753,34 @@ bool AssetViewUtils::MoveFolders(const TArray<FString>& InSourcePathNames, const
 	}
 
 	TArray<UObject*> AssetsToMove;
+	TArray<FTopLevelAssetPath> Destinations;
 	for (auto PathIt = SourcePathToLoadedAssets.CreateConstIterator(); PathIt; ++PathIt)
 	{
 		AssetsToMove.Append(PathIt.Value());
+
+		const FString& SourcePath = PathIt.Key();
+		const FStringView SourcePathPrefix = FPathViews::GetPath(SourcePath);
+
+		for (UObject* Obj : PathIt.Value())
+		{
+			FSoftObjectPath SourceObjectPath(Obj);
+			FNameBuilder SourcePackagePath(SourceObjectPath.GetLongPackageFName());
+			FStringView RelativePath = SourcePackagePath.ToView().RightChop(SourcePathPrefix.Len() + 1);
+
+			FNameBuilder DestPackagePath;
+			DestPackagePath.Append(DestPath);
+			FPathViews::AppendPath(DestPackagePath, RelativePath);
+
+			FTopLevelAssetPath Dest(FName(DestPackagePath.ToView()), SourceObjectPath.GetAssetFName());
+			Destinations.Add(Dest);
+		}
 	}
 
-	FResultMessage Result;
-	Result.bSuccess = true;
-	FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(AssetsToMove, EDestructiveAssetActions::AssetMove, Result);
-	if (!Result.bSuccess)
+	FOnPreDestructiveAssetActionArgs PreDestructiveArgs(AssetsToMove, EDestructiveAssetActions::AssetMove, Destinations);
+	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *Result.ErrorMessage);
+		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 	
