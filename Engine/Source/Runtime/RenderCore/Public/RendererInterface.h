@@ -44,6 +44,7 @@ class FBatchedPrimitiveParameters;
 class ISceneRenderer;
 class IStateStreamManager;
 class ISceneRenderBuilder;
+class FPrimitiveSceneProxy;
 
 namespace Nanite
 {
@@ -728,6 +729,8 @@ public:
 	virtual void InitializeSystemTextures(FRHICommandListImmediate& RHICmdList) = 0;
 
 	/** Create a Scene Uniform Buffer containing only the scene representation for a single primitive */
+	UE_EXPERIMENTAL(5.8, "Potentially replaced with scene descriptors using IPrimitiveComponent")
+	virtual FSceneUniformBuffer* CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& Mesh) = 0;
 	virtual FSceneUniformBuffer* CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& Mesh) = 0;
 	virtual FSceneUniformBuffer* CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& SceneView, FMeshBatch& Mesh) = 0;
 	/** Create a Uniform Buffer containing representation for a single primitive. (For platforms that use "UniformView" path) */

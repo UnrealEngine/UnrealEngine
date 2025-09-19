@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RenderResource.h"
+#include "RenderTransform.h"
 #include "RendererInterface.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "PrimitiveSceneInfo.h"
@@ -555,4 +556,49 @@ struct FBatchedPrimitiveShaderData
 
 private:
 	void Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters);
+};
+
+
+/**
+ * Info required by the uploader to update the instances that belong to a primitive.
+ */
+struct FInstanceUploadInfo
+{
+	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = nullptr;
+	TConstArrayView<FInstanceSceneData> PrimitiveInstances;
+	int32 InstanceSceneDataOffset = INDEX_NONE;
+	int32 InstancePayloadDataOffset = INDEX_NONE;
+	int32 InstancePayloadDataStride = 0;
+	int32 InstancePayloadExtensionCount = 0;
+	int32 InstanceCustomDataCount = 0;
+
+	// Optional per-instance data views
+	TConstArrayView<FInstanceDynamicData> InstanceDynamicData;
+	TConstArrayView<uint32> InstanceSkinningData;
+	TConstArrayView<FVector4f> InstanceLightShadowUVBias;
+	TConstArrayView<float> InstanceCustomData;
+	TConstArrayView<float> InstanceRandomID;
+	TConstArrayView<uint32> InstanceHierarchyOffset;
+	TConstArrayView<FRenderBounds> InstanceLocalBounds;
+	TConstArrayView<FVector4f> InstancePayloadExtension;
+#if WITH_EDITOR
+	TConstArrayView<uint32> InstanceEditorData;
+#endif
+
+	uint32 InstanceFlags = 0x0;
+
+	FRenderTransform PrimitiveToWorld;
+	FRenderTransform PrevPrimitiveToWorld;
+	int32 PrimitiveID = INDEX_NONE;
+	uint32 LastUpdateSceneFrameNumber = ~uint32(0);
+	int32 NumInstances = 0;
+	bool bIsPrimitiveForceHidden = false;
+#if DO_CHECK
+	const FPrimitiveSceneInfo* PrimitiveSceneInfo = nullptr;
+#endif
+
+	void SetPrimitiveData(FPrimitiveSceneProxy* InPrimitiveSceneProxy, const FPersistentPrimitiveIndex& PrimitiveIndex, uint32 SceneFrameNumber);
+	void SetInstancePayloadData(const FInstanceSceneDataBuffers* InInstanceSceneDataBuffers);
+	void WritePayloadData(TArrayView<FVector4f> InstancePayloadData, int32 InstanceIndex);
+	uint32 CalculatePayloadStrideFloat4() const;
 };

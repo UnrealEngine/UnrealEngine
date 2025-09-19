@@ -54,6 +54,7 @@
 #include "MeshEdgesRendering.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Skinning/SkinnedMeshDebugView.h"
+#include "InstanceDataSceneProxy.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
 
@@ -199,6 +200,11 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 
 FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& Mesh)
 {
+	return CreateSinglePrimitiveSceneUniformBuffer(GraphBuilder, nullptr, FeatureLevel, Mesh);
+}
+
+FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& Mesh)
+{
 	FSceneUniformBuffer& SceneUniforms = *GraphBuilder.AllocObject<FSceneUniformBuffer>();
 
 	if (Mesh.VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::PositionOnly) >= 0)
@@ -224,6 +230,39 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 			PrimitiveParams.NumInstanceSceneDataEntries = 1;
 			PrimitiveParams.InstancePayloadDataOffset = INDEX_NONE;
 			PrimitiveParams.InstancePayloadDataStride = 0;
+
+			FRDGBufferRef InstancePayloadDataBuffer = nullptr;
+
+			uint32 InstancePayloadFlags = 0;
+			uint32 CustomDataCount = 0;
+			float InstanceRandomID = 0.0f;
+
+			// If a primitive scene proxy is provided, add any extra instance data that this proxy needs.
+			if(PrimitiveSceneProxy)
+			{
+				if (const FInstanceSceneDataBuffers* InstanceSceneDataBuffersPtr = PrimitiveSceneProxy->GetInstanceSceneDataBuffers())
+				{
+					checkf(InstanceSceneDataBuffersPtr->GetNumInstances() == 1, TEXT("CreateSinglePrimitiveSceneUniformBuffer does not currently support instancing"));
+
+					FInstanceUploadInfo InstanceUploadInfo;
+					InstanceUploadInfo.SetInstancePayloadData(InstanceSceneDataBuffersPtr);
+					
+					uint32 PayloadFloat4Size = InstanceUploadInfo.CalculatePayloadStrideFloat4();
+					if (PayloadFloat4Size > 0)
+					{
+						TArray<FVector4f, SceneRenderingAllocator> InstanceUploadInfoBufferData = GraphBuilder.AllocArray<FVector4f>();
+						InstanceUploadInfoBufferData.SetNum(PayloadFloat4Size);
+						InstanceUploadInfo.WritePayloadData(InstanceUploadInfoBufferData, 0);
+						InstancePayloadDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstancePayloadDataBuffer"), TConstArrayView<FVector4f>(InstanceUploadInfoBufferData));
+
+						PrimitiveParams.InstancePayloadDataOffset = 0;
+						PrimitiveParams.InstancePayloadDataStride = PayloadFloat4Size;
+
+						InstancePayloadFlags = InstanceUploadInfo.InstanceFlags;
+						CustomDataCount = InstanceUploadInfo.InstanceCustomDataCount;
+					}
+				}
+			}
 			
 			// Now we just need to fill out the first entry of primitive data in a buffer and bind it
 			FPrimitiveSceneShaderData PrimitiveSceneData(PrimitiveParams);
@@ -234,9 +273,9 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 			(
 				0 /* Primitive Id */,
 				0 /* Relative Instance Id */,
-				0 /* Payload Data Flags */,
+				InstancePayloadFlags /* Payload Data Flags */,
 				INVALID_LAST_UPDATE_FRAME,
-				0 /* Custom Data Count */,
+				CustomDataCount /* Custom Data Count */,
 				0.0f /* Random ID */,
 				PrimitiveParams.LocalToRelativeWorld,
 				true,
@@ -251,7 +290,7 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 			FRDGBufferRef PrimitiveSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("PrimitiveSceneDataBuffer"), TConstArrayView<FVector4f>(PrimitiveSceneData.Data));
 			FRDGBufferRef LightmapSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LightmapSceneDataBuffer"), TConstArrayView<FVector4f>(LightmapSceneData.Data));
 			FRDGBufferRef InstanceSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceSceneDataBuffer"), TConstArrayView<FVector4f>(InstanceSceneData.Data));
-			FRDGBufferRef InstancePayloadDataBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f));
+			InstancePayloadDataBuffer = InstancePayloadDataBuffer ? InstancePayloadDataBuffer : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f));
 			FRDGBufferRef DummyBufferLight = GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FLightSceneData));
 
 			FGPUSceneResourceParameters ShaderParameters;
