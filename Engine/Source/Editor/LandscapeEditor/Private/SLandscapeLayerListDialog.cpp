@@ -198,20 +198,18 @@ void SLandscapeLayerListDialog::Construct(const FArguments& InArgs, const TWeakO
 	.OnGenerateRow(this, &SLandscapeLayerListDialog::OnGenerateRow)
 	.ListItemsSource(&WidgetLayerList);
 	
-	FButton CompleteButton(LOCTEXT("CompleteButtonText", "Complete"));
-	CompleteButton.OnClicked.BindSP(this, &SLandscapeLayerListDialog::OnComplete);
-	
 	// Construct custom dialog with list view supporting drag + drop
 	SCustomDialog::Construct(SCustomDialog::FArguments()
 		.Title(FText(LOCTEXT("LandscapeLayerListDialogTitleText", "Insert New Landscape Edit Layer")))
 		.UseScrollBox(false)
+		.HAlignButtonBox(HAlign_Center)
+		.VAlignButtonBox(VAlign_Center)
 		.WindowArguments(SWindow::FArguments()
-			.HasCloseButton(false))
+		.HasCloseButton(false))
+		.ContentAreaPadding(10.0f)
 		.Content()
 		[
 			SNew(SBox)
-			// Right padding of 20 is to offset SCustomDialog NullWidget to the left of content
-			.Padding(FMargin(0, 0, 20, 0))
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
@@ -237,7 +235,8 @@ void SLandscapeLayerListDialog::Construct(const FArguments& InArgs, const TWeakO
 			]
 		]
 		.Buttons({
-			CompleteButton
+			FButton(LOCTEXT("CompleteButtonText", "Complete"), FSimpleDelegate::CreateSP(this, &SLandscapeLayerListDialog::OnComplete), SCustomDialog::EButtonRole::Confirm)
+				.SetPrimary(true)
 		})
 	);
 }

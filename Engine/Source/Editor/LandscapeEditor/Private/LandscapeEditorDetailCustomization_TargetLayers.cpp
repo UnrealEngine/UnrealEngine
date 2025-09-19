@@ -635,10 +635,24 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::ShowAutoFillTargetLayerDi
 
 	const TSharedPtr<SCustomDialog> DialogWindow = SNew(SCustomDialog)
 		.Title(LOCTEXT("TargetLayerAutoFillLayers", "Auto-Fill Target Layer Assets"))
+		.HAlignButtonBox(HAlign_Center)
+		.VAlignButtonBox(VAlign_Center)
 		.Buttons({
-			SCustomDialog::FButton(LOCTEXT("Unassigned Layers Only", "Unassigned Layers Only")).SetPrimary(true),
-			SCustomDialog::FButton(LOCTEXT("All Layers", "All Layers")),
-			SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+			SCustomDialog::FButton(
+				LOCTEXT("Unassigned Layers Only", "Unassigned Layers Only"), 
+				/*InOnClicked = */FSimpleDelegate::CreateLambda([this, &bIsCreateNewTargetLayersChecked]()
+						{
+							HandleAutoFillTargetLayers(/*bUpdateAllLayers = */false, bIsCreateNewTargetLayersChecked);
+						}),
+					SCustomDialog::EButtonRole::Confirm)
+					.SetPrimary(true),
+			SCustomDialog::FButton(
+				LOCTEXT("All Layers", "All Layers"),
+				/*InOnClicked = */FSimpleDelegate::CreateLambda([this, &bIsCreateNewTargetLayersChecked]()
+						{
+							HandleAutoFillTargetLayers(/*bUpdateAllLayers = */true, bIsCreateNewTargetLayersChecked);
+						})),
+			SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"), /*InOnClicked = */FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
 			})
 		.ContentAreaPadding(10.0f)
 		.Content()
@@ -680,14 +694,7 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::ShowAutoFillTargetLayerDi
 				]
 		];
 
-	const int32 ButtonPressedIndex = DialogWindow->ShowModal();
-	
-	// -1 is cancel, 0 empty layers, 1 all layers
-	if (ButtonPressedIndex == 0 || ButtonPressedIndex == 1)
-	{
-		const bool bUpdateAllLayers = (ButtonPressedIndex == 1);
-		HandleAutoFillTargetLayers(bUpdateAllLayers, bIsCreateNewTargetLayersChecked);
-	}
+	DialogWindow->ShowModal();
 
 	return FReply::Handled();
 }
