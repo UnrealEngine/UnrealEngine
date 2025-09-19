@@ -699,7 +699,7 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 			FIsActionChecked::CreateRaw(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsTabName)
 		),
 		NAME_None,
-		LOCTEXT("SelectionSets", "Selection Sets"),
+		LOCTEXT("Sets", "Sets"),
 		LOCTEXT("SelectionSetsTooltip", "Open Selection Sets"),
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SelectionSet")),
 		EUserInterfaceActionType::ToggleButton
@@ -712,7 +712,7 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 			FIsActionChecked::CreateRaw(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsOverlayName)
 		),
 		NAME_None,
-		LOCTEXT("SelectionSets", "Selection Sets"),
+		LOCTEXT("Sets", "Sets"),
 		LOCTEXT("SelectionSetsTooltip", "Open Selection Sets"),
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SelectionSet")),
 		EUserInterfaceActionType::ToggleButton
