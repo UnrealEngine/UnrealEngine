@@ -229,8 +229,12 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetView::OnAnalysisStarting(const double Timestamp)
 	{
+		ResetPlots();
+
 #if WITH_EDITOR
 		BeginTimestamp = Timestamp - GStartTime;
+		GameState = EGameState::Running;
+		bIsTraceActive = true;
 #else
 		BeginTimestamp = 0.0;
 #endif // WITH_EDITOR
@@ -240,26 +244,31 @@ namespace UE::Audio::Insights
 	void FSoundPlotsWidgetView::OnPIEStarted(bool bSimulating)
 	{
 		GameState = EGameState::Running;
+		bIsPIEPaused = false;
 	}
 
 	void FSoundPlotsWidgetView::OnPIEStopped(bool bSimulating)
 	{
 		GameState = EGameState::Stopped;
+		bIsPIEPaused = false;
 	}
 
 	void FSoundPlotsWidgetView::OnPIEPaused(bool bSimulating)
 	{
 		GameState = EGameState::Paused;
+		bIsPIEPaused = true;
 	}
 
 	void FSoundPlotsWidgetView::OnPIEResumed(bool bSimulating)
 	{
 		GameState = EGameState::Running;
+		bIsPIEPaused = false;
 	}
 
 	void FSoundPlotsWidgetView::OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
 	{
-		ResetPlots();
+		GameState = EGameState::Paused;
+		bIsTraceActive = false;
 	}
 #else
 	void FSoundPlotsWidgetView::OnAudioInsightsComponentTabSpawn()
@@ -307,7 +316,7 @@ namespace UE::Audio::Insights
 		bTimeMarkerMoved = false;
 
 #if WITH_EDITOR
-		GameState = EGameState::Running;
+		GameState = bIsTraceActive && !bIsPIEPaused ? EGameState::Running : EGameState::Paused;
 #else
 		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
 		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
