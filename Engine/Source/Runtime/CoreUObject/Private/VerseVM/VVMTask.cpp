@@ -350,8 +350,8 @@ void VTask::InitializeGlobals(FAllocationContext Context)
 	EndTaskHelper.ResultRegister = Emitter.AllocateRegister(EmptyLocation());
 	FOpEmitter::FLabel EndTasklabel = Emitter.AllocateLabel();
 	Emitter.EnterUnwindRegion(EndTasklabel);
-	Emitter.Err(EmptyLocation());                                                            // There must be at least one bytecode op inside the unwind region
-	Emitter.BeginTask(EmptyLocation(), Emitter.NoRegister(), FValueOperand{}, EndTasklabel); // This will never run, but it appeases the static analysis in BytecodeAnalysis.
+	Emitter.Err(EmptyLocation());                                                                                       // There must be at least one bytecode op inside the unwind region
+	Emitter.BeginTask(EmptyLocation(), Emitter.NoRegister(), FValueOperand{}, /*bAddToTaskGroup*/ false, EndTasklabel); // This will never run, but it appeases the static analysis in BytecodeAnalysis.
 	Emitter.Err(EmptyLocation());
 	Emitter.NoteUnwind();
 	Emitter.LeaveUnwindRegion(); // This is inclusive of the EndTask instruction below.
