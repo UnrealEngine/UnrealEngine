@@ -1051,10 +1051,10 @@ namespace Chaos
 
 					if (bAddToCurrent)
 					{
-						Final += Rigid->LinearImpulseVelocity();
+						Final += Rigid->GetV();
 					}
 
-					Rigid->SetLinearImpulseVelocity(Final, false);
+					Rigid->SetV(Final, false);
 				}
 			}
 		}

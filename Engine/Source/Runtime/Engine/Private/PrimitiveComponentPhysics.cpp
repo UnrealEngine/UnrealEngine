@@ -397,12 +397,12 @@ void UPrimitiveComponent::SetPhysicsLinearVelocity(FVector NewVel, bool bAddToCu
 				return !Interface->AreAllDisabled({ &Object, 1 });
 			}
 		);
-		Interface->SetLinearImpulseVelocity(PhysicsObjects, NewVel, bAddToCurrent);
+		Interface->SetLinearVelocity(PhysicsObjects, NewVel, bAddToCurrent);
 	}
 	else if (Chaos::FPhysicsObject* Object = GetPhysicsObjectByName(BoneName))
 	{
 		FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite({ &Object, 1 });
-		Interface->SetLinearImpulseVelocity({ &Object, 1 }, NewVel, bAddToCurrent);
+		Interface->SetLinearVelocity({ &Object, 1 }, NewVel, bAddToCurrent);
 	}
 }
 
