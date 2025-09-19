@@ -331,8 +331,8 @@ public:
     // Leaderboard class
     UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
 
-    // Purchasable class
-    UE_API const CClassDefinition* GetPurchasableClassDefinition() const;
+    // Product class
+    UE_API const CClassDefinition* GetProductClassDefinition() const;
 
     // Attribute classes
     CClass* _attributeClass{nullptr};
@@ -439,7 +439,7 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _purchasableClassDefinition{ *this, "/Verse.org/PurchaseAPI/purchasable" };
+    TCachedIntrinsicDefinition<CClassDefinition> _productClassDefinition{ *this, "/Verse.org/EarlyVersionOfCommerce/PurchaseAPI/product" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 

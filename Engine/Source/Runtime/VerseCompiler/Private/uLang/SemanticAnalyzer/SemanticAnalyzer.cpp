@@ -2190,22 +2190,22 @@ public:
 
     void AnalyzeNonPersistableCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
-        if (SemanticTypeUtils::IsPurchasableType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
+        if (SemanticTypeUtils::IsProductType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
         {
             EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
-            if (!SemanticTypeUtils::IsPurchasableType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
+            if (!SemanticTypeUtils::IsProductType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
                     GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                    "The published definition is a concrete purchasable subclass, but this definition is not a purchasable subclass. Removal of a concrete purchasable subclass is not backwards compatible.");
+                    "The published definition is a concrete product subclass, but this definition is not a product subclass. Removal of a concrete product subclass is not backwards compatible.");
             }
             if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
                     GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                    "The published definition is a concrete purchasable subclass, but this definition is not concrete. Removing `concrete` from a purchasable subclass is not backwards compatible.");
+                    "The published definition is a concrete product subclass, but this definition is not concrete. Removing `concrete` from a product subclass is not backwards compatible.");
             }
         }
     }
@@ -5358,7 +5358,7 @@ private:
 
                 bool bClassIsConcrete = Class->IsExplicitlyConcrete();
 
-                if (bClassIsConcrete && SemanticTypeUtils::IsPurchasableType(Class, _Context._Package->_UploadedAtFNVersion))
+                if (bClassIsConcrete && SemanticTypeUtils::IsProductType(Class, _Context._Package->_UploadedAtFNVersion))
                 {
                     Class->_Definition->MarkPersistenceCompatConstraint();
                 }

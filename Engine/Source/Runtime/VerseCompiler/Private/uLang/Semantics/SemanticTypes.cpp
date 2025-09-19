@@ -5061,11 +5061,11 @@ bool SemanticTypeUtils::IsLeaderboardType(const CTypeBase* Type, uint32_t Upload
     return false;
 }
 
-bool SemanticTypeUtils::IsPurchasableType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
+bool SemanticTypeUtils::IsProductType(const CTypeBase* Type, uint32_t UploadedAtFnVersion)
 {
-    if (const CClassDefinition* PurchasableClass = Type->GetProgram().GetPurchasableClassDefinition())
+    if (const CClassDefinition* ProductClass = Type->GetProgram().GetProductClassDefinition())
     {
-        return IsSubtype(Type, PurchasableClass, UploadedAtFnVersion);
+        return IsSubtype(Type, ProductClass, UploadedAtFnVersion);
     }
     return false;
 }

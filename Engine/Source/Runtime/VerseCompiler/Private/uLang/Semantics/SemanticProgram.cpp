@@ -291,9 +291,9 @@ const CClassDefinition* CSemanticProgram::GetLeaderboardClassDefinition() const
     return _leaderboardClassDefinition.Get();
 }
 
-const CClassDefinition* CSemanticProgram::GetPurchasableClassDefinition() const
+const CClassDefinition* CSemanticProgram::GetProductClassDefinition() const
 {
-    return _purchasableClassDefinition.Get();
+    return _productClassDefinition.Get();
 }
 
 CSnippet& CSemanticProgram::GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope)
