@@ -140,6 +140,9 @@ namespace UE::Interchange::Private
 		FString GetNodeUid(const ufbx_node& Node) const;
 		FString GetMeshUid(const ufbx_element& Node) const;
 		FName GetMaterialName(const ufbx_material& Material) const;
+		FString GetMaterialUid(const FString& Name) const;
+
+		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode);
 
 		ufbx_scene* Scene = nullptr;
 
