@@ -327,7 +327,8 @@ UTickableTransformConstraint* CreateAndAddFromObjects(
 	UObject* InChild, const FName& InChildSocketName,
 	const ETransformConstraintType InType,
 	const bool bMaintainOffset,
-	const bool bUseDefault)
+	const bool bUseDefault,
+	const TFunction<void()>& InValidDependencyFunction)
 {
 	static const TCHAR* ErrorPrefix = TEXT("TransformConstraintUtil::CreateAndAddFromActors");
 	
@@ -356,6 +357,11 @@ UTickableTransformConstraint* CreateAndAddFromObjects(
 		ChildHandle->MarkAsGarbage();
 		ParentHandle->MarkAsGarbage();
 		return nullptr;
+	}
+
+	if (InValidDependencyFunction)
+	{
+		InValidDependencyFunction();
 	}
 	
 	UTickableTransformConstraint* Constraint = CreateFromType(InWorld, InType, bUseDefault);

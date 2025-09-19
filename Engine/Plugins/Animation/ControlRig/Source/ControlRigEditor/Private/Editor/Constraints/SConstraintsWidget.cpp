@@ -274,20 +274,24 @@ namespace UE::Private
 		{
 			if (Child != InParent.Object)
 			{
-				// enable the dependency dialog when creating a constraint
-				// for children that are control rig controls.
-				TSharedPtr<FControlRigDismissDependencyDialogGuard> DependencyDialogGuard;
-				if (AControlRigShapeActor* ChildActor = Cast<AControlRigShapeActor>(Child))
+
+				FScopedTransaction Transaction(LOCTEXT("CreateConstraintKey", "Create Constraint Key"));
+
+				TUniquePtr<FControlRigDismissDependencyDialogGuard> DependencyDialogGuard;
+				TFunction<void()> ValidDependency;
+				const AControlRigShapeActor* ChildActor = Cast<AControlRigShapeActor>(Child);
+				if (const UControlRig* ControlRig = ChildActor ? ChildActor->ControlRig.Get() : nullptr)
 				{
-					if (UControlRig* ControlRig = ChildActor->ControlRig.Get())
+					// enable the dependency dialog when creating a constraint for children that are control rig controls
+					DependencyDialogGuard = MakeUnique<FControlRigDismissDependencyDialogGuard>(ControlRig->GetHierarchy());
+					ValidDependency = [&DependencyDialogGuard]()
 					{
-						DependencyDialogGuard = MakeShared<FControlRigDismissDependencyDialogGuard>(ControlRig->GetHierarchy());
-					}
+						DependencyDialogGuard.Reset();
+					};
 				}
 				
-				FScopedTransaction Transaction(LOCTEXT("CreateConstraintKey", "Create Constraint Key"));
-				UTickableTransformConstraint* Constraint =
-					UE::TransformConstraintUtil::CreateAndAddFromObjects(World, Parent, InParent.Socket, Child, NAME_None, InConstraintType, true, bUseDefault);
+				UTickableTransformConstraint* Constraint = TransformConstraintUtil::CreateAndAddFromObjects(
+					World, Parent, InParent.Socket, Child, NAME_None, InConstraintType, true, bUseDefault, ValidDependency);
 
 				if (Constraint)
 				{
@@ -1237,11 +1241,14 @@ int32 FBaseConstraintListWidget::RefreshConstraintList()
 	const UEnum* ETransformConstraintTypeEnum = StaticEnum<ETransformConstraintType>();
 	for (const TWeakObjectPtr<UTickableConstraint>& Constraint : Constraints)
 	{
-		const int8 Type = FConstraintInfo::GetType(Constraint->GetClass());
-		if (ETransformConstraintTypeEnum->IsValidEnumValue(Type))
+		if (Constraint.IsValid())
 		{
-			const ETransformConstraintType ConstraintType = static_cast<ETransformConstraintType>(Type);
-			ListItems.Emplace(FEditableConstraintItem::Make(Constraint.Get(), ConstraintType));
+			const int8 Type = FConstraintInfo::GetType(Constraint->GetClass());
+			if (ETransformConstraintTypeEnum->IsValidEnumValue(Type))
+			{
+				const ETransformConstraintType ConstraintType = static_cast<ETransformConstraintType>(Type);
+				ListItems.Emplace(FEditableConstraintItem::Make(Constraint.Get(), ConstraintType));
+			}
 		}
 	}
 

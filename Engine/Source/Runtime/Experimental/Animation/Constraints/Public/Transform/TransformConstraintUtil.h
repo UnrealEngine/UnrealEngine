@@ -80,7 +80,8 @@ namespace UE::TransformConstraintUtil
 		UObject* InChild, const FName& InChildSocketName,
 		const ETransformConstraintType InType,
 		const bool bMaintainOffset = true,
-		const bool bUseDefault = false);
+		const bool bUseDefault = false,
+		const TFunction<void()>& InValidDependencyFunction = nullptr);
 
 	/** Registers a new transform constraint within the constraints manager. */	
 	CONSTRAINTS_API bool AddConstraint(
