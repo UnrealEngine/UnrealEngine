@@ -25,6 +25,12 @@ TSharedPtr<FBaseAssetToolkit> UDataflowEditor::CreateToolkit()
 	return DataflowToolkit;
 }
 
+
+void UDataflowEditor::AddEditorSettings(const UDataflowEditorSettings* Settings)
+{
+	EditorSettings.Add(Settings);
+}
+
 void UDataflowEditor::Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass)
 {
 	if(!InObjects.IsEmpty())

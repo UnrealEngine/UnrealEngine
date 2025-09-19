@@ -40,7 +40,16 @@ public :
 	UPROPERTY(EditAnywhere, Category = "Caching", meta = (EditCondition = "bRestartSimulation"))
 	FVector2f RestartTimeRange = FVector2f(0.0f, 0.0f);
 
-	/** Boolean to check if the caching will be done on an async thread (if yes no GT dependency) */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Caching")
+	/** Control whether the async caching feature is available or not */
+	UPROPERTY()
+	bool bEnableAsyncCaching = false;
+
+	/** 
+	* When enabled runs the caching proces on an async thread (allowing the UI to remain responsive)
+	* This option will be disabled if the asset associated with the graph does not support asynchronous caching 
+	*/
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Caching", meta = (EditCondition = "bEnableAsyncCaching", HideEditConditionToggle))
 	bool bAsyncCaching = false;
+
+	
 };

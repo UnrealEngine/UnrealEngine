@@ -4,6 +4,7 @@
 
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowSimulationGenerator.h"
+#include "Dataflow/DataflowEditor.h"
 #include "Chaos/CacheCollection.h"
 
 #include "DataflowSimulationScene.generated.h"
@@ -18,6 +19,22 @@ class UFleshDynamicAsset;
 class FFleshCollection;
 
 DECLARE_EVENT(UDataflowSimulationSceneDescription, FDataflowSimulationSceneDescriptionChanged)
+
+UCLASS(MinimalAPI)
+class UDataflowSimulationSettings : public UDataflowEditorSettings
+{
+public:
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bIsSimulationPlayingByDefault = false;
+
+	UPROPERTY()
+	bool bIsAsyncCachingSupported = false;
+
+	UPROPERTY()
+	bool bIsAsyncCachingEnabledByDefault = false;
+};
 
 UCLASS(MinimalAPI)
 class UDataflowSimulationSceneDescription : public UObject
