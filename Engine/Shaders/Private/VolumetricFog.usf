@@ -976,8 +976,11 @@ void LightScatteringCS(
 			if (VolumetricScatteringIntensity > 0)
 			{
 				const bool bSoftFadeEnabled = VolumetricFog.LightSoftFading > 0;
-
+#if SHADING_PATH_MOBILE
+				const FDeferredLightData LightData = ConvertToDeferredLight_Mobile(LocalLight);
+#else
 				const FDeferredLightData LightData = ConvertToDeferredLight(LocalLight);
+#endif
 
 				float3 L = 0;
 				float3 ToLight = 0;
@@ -1011,7 +1014,11 @@ void LightScatteringCS(
 					}
 #endif // USE_LIGHT_SOFT_FADING
 
-					Lighting = SofFade * IntegrateLight(Capsule, LightData.bInverseSquared);
+					Lighting = SofFade;
+#if !SHADING_PATH_MOBILE
+					// Mobile is already getting the Falloff from GetLocalLightAttenuation
+					Lighting *= IntegrateLight(Capsule, LightData.bInverseSquared);
+#endif	
 				}
 
 				float CombinedAttenuation = Lighting * LightMask;
