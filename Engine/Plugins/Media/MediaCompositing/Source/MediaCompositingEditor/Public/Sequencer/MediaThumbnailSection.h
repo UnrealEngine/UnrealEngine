@@ -150,6 +150,12 @@ private:
 	/** Show the seek performance warning. */
 	bool bDrawSeekPerformanceWarning = false;
 
+	/** Show the "missing media texture" warning. */
+	bool bDrawMissingMediaTextureWarning = false;
+
+	/** Cached Warning string to be displayed in the next paint. */
+	FString CachedWarningString;
+
 	/** True if the sequencer is currently scrubbing. */
 	bool bIsSequencerScrubbing = false;
 };
