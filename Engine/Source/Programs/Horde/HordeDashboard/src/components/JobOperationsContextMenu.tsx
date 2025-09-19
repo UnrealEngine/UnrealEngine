@@ -97,7 +97,7 @@ export const JobOperationsContextMenu: React.FC<{ job: GetJobResponse, children?
    if (!abortDisabled) {
       menuItems.push({
          key: 'abort_job',
-         text: 'Cancel Job',
+         text: 'Cancel Job...',
          onClick: () => setAbortShown(true),
       });
    }
