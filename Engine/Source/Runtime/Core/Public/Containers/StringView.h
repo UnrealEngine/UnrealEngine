@@ -468,13 +468,13 @@ public:
 	}
 
 	template <UE::CConvertibleTo<TStringView> CharRangeType>
-	[[nodiscard]] UE_REWRITE auto UEOpLessThan(CharRangeType&& Rhs)
+	[[nodiscard]] UE_REWRITE auto UEOpLessThan(CharRangeType&& Rhs) const
 	{
 		return TStringView::PrivateLess(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
 
 	template <UE::CConvertibleTo<TStringView> CharRangeType>
-	[[nodiscard]] UE_REWRITE auto UEOpGreaterThan(CharRangeType&& Rhs)
+	[[nodiscard]] UE_REWRITE auto UEOpGreaterThan(CharRangeType&& Rhs) const
 	{
 		return TStringView::PrivateGreater(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
