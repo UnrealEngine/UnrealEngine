@@ -247,7 +247,23 @@ export class DeviceRef {
         this.metadata = metadata ?? {};
     }
 
-    name: MetaId;
+    isSame(other: DeviceRef): boolean {
+
+        if (this.name === other.name)
+        {
+            const metaKeys = new Set(Object.keys(this.metadata));
+            const otherMetaKeys = new Set(Object.keys(other.metadata));
+            if (metaKeys.size === otherMetaKeys.size && metaKeys.difference(otherMetaKeys).size === 0) {
+                const metaValues = new Set(Object.values(this.metadata));
+                const otherMetaValues = new Set(Object.values(other.metadata));
+                return metaValues.difference(otherMetaValues).size === 0;
+            }
+        }
+
+        return false;
+    }
+
+    name: string;
     version: number;
     logPath?: string;
     metadata: Metadata;
