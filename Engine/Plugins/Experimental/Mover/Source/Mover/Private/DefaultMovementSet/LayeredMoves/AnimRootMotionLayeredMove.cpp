@@ -20,14 +20,13 @@ FAutoConsoleVariable CVarLogAnimRootMotionSteps(
 	ECVF_Cheat);
 #endif	// !UE_BUILD_SHIPPING
 
+
+
 FLayeredMove_AnimRootMotion::FLayeredMove_AnimRootMotion()
 {
 	DurationMs = 0.f;
 	MixMode = EMoveMixMode::OverrideAll;
 
-	Montage = nullptr;
-	StartingMontagePosition = 0.f;
-	PlayRate = 1.f;
 }
 
 bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
@@ -41,7 +40,7 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 		{
 			if (const UAnimInstance* MeshAnimInstance = MeshComp->GetAnimInstance())
 			{
-				bIsMontageStillPlaying = MeshAnimInstance->Montage_IsPlaying(Montage);
+				bIsMontageStillPlaying = MontageState.Montage && MeshAnimInstance->Montage_IsPlaying(MontageState.Montage);
 			}
 		}
 
@@ -56,6 +55,11 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 
 	const FMoverDefaultSyncState* SyncState = SimState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 
+	if (SyncState == nullptr)
+	{
+		return false;
+	}
+
 	// First pass simply samples based on the duration. For long animations, this has the potential to diverge.
 	// Future improvements could include:
 	//     - speeding up or slowing down slightly to match the associated montage instance
@@ -63,19 +67,19 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 	
 	// Note that Montage 'position' equates to seconds when PlayRate is 1
 	const double SecondsSinceMontageStarted = (TimeStep.BaseSimTimeMs - StartSimTimeMs) / 1000.0;
-	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * PlayRate;
+	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * MontageState.PlayRate;
 
-	const float ExtractionStartPosition = StartingMontagePosition + ScaledSecondsSinceMontageStarted;
-	const float ExtractionEndPosition   = ExtractionStartPosition + (DeltaSeconds * PlayRate);
+	const float ExtractionStartPosition = MontageState.StartingMontagePosition + ScaledSecondsSinceMontageStarted;
+	const float ExtractionEndPosition   = ExtractionStartPosition + (DeltaSeconds * MontageState.PlayRate);
 
 	// Read the local transform directly from the montage
-	const FTransform LocalRootMotion = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(Montage, ExtractionStartPosition, ExtractionEndPosition);
+	const FTransform LocalRootMotion = MontageState.Montage ? UMotionWarpingUtilities::ExtractRootMotionFromAnimation(MontageState.Montage, ExtractionStartPosition, ExtractionEndPosition) : FTransform::Identity;
 
 	FMotionWarpingUpdateContext WarpingContext;
-	WarpingContext.Animation = Montage;
+	WarpingContext.Animation = MontageState.Montage;
 	WarpingContext.CurrentPosition = ExtractionEndPosition;
 	WarpingContext.PreviousPosition = ExtractionStartPosition;
-	WarpingContext.PlayRate = PlayRate;
+	WarpingContext.PlayRate = MontageState.PlayRate;
 	WarpingContext.Weight = 1.f;
 
 	// Note that we're forcing the use of the sync state's actor transform data. This is necessary when the movement simulation 
@@ -87,8 +91,11 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 	OutProposedMove.MixMode = MixMode;
 
 	// Convert the transform into linear and angular velocities
-	OutProposedMove.LinearVelocity    = WorldSpaceRootMotion.GetTranslation() / DeltaSeconds;
-	OutProposedMove.AngularVelocity   = WorldSpaceRootMotion.GetRotation().Rotator() * (1.f / DeltaSeconds);
+	if (DeltaSeconds > UE_KINDA_SMALL_NUMBER)
+	{
+		OutProposedMove.LinearVelocity    = WorldSpaceRootMotion.GetTranslation() / DeltaSeconds;
+		OutProposedMove.AngularVelocity   = WorldSpaceRootMotion.GetRotation().Rotator() * (1.f / DeltaSeconds);
+	}
 
 #if !UE_BUILD_SHIPPING
 	UE_CLOG(CVarLogAnimRootMotionSteps->GetBool(), LogMover, Log, TEXT("AnimRootMotion. SimF %i (dt %.3f) Range [%.3f, %.3f] => LocalT: %s (WST: %s)  Vel: %.3f"),
@@ -109,9 +116,7 @@ void FLayeredMove_AnimRootMotion::NetSerialize(FArchive& Ar)
 {
 	Super::NetSerialize(Ar);
 
-	Ar << Montage;
-	Ar << StartingMontagePosition;
-	Ar << PlayRate;
+	MontageState.NetSerialize(Ar);
 }
 
 UScriptStruct* FLayeredMove_AnimRootMotion::GetScriptStruct() const
@@ -127,4 +132,9 @@ FString FLayeredMove_AnimRootMotion::ToSimpleString() const
 void FLayeredMove_AnimRootMotion::AddReferencedObjects(class FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(Collector);
+}
+
+FMoverAnimMontageState FLayeredMove_AnimRootMotion::GetMontageState() const
+{
+	return MontageState;
 }

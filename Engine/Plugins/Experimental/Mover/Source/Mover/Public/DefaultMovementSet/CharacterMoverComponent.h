@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MoverComponent.h"
+#include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
 #include "MovementModifiers/StanceModifier.h"
 #include "CharacterMoverComponent.generated.h"
 
@@ -16,6 +17,12 @@
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnStanceChanged, EStanceMode, OldStance, EStanceMode, NewStance);
 
 
+
+/** 
+* Character Mover Component: this is a specialization of the core Mover Component that is set up with a 
+* classic character in mind. Defaults and extended functionality, such as jumping and simple montage replication, 
+* are intended to support features similar to UE's ACharacter actor type.
+*/
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class UCharacterMoverComponent : public UMoverComponent
 {
@@ -98,8 +105,13 @@ public:
 protected:
 	UFUNCTION()
 	UE_API virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd);
-	
+
+	UFUNCTION()
+	UE_API virtual void OnMoverPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+
 	UE_API virtual void OnHandlerSettingChanged();
+
+	UE_API virtual void UpdateSyncedMontageState(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	// ID used to keep track of the modifier responsible for crouching
 	FMovementModifierHandle StanceModifierHandle;
@@ -115,6 +127,10 @@ protected:
 	// Whether this component should directly handle stance changes, including crouching input
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetHandleStanceChanges, BlueprintSetter = SetHandleStanceChanges, Category = "Mover|Character")
 	uint8 bHandleStanceChanges : 1 = 1;
+
+	/** Current state of replicated montage playback from an active movement mechanism (layered move, etc.) */
+	UPROPERTY(Transient)
+	FMoverAnimMontageState SyncedMontageState;
 };
 
 #undef UE_API

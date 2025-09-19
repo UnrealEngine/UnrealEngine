@@ -4,6 +4,7 @@
 
 
 #include "LayeredMove.h"
+#include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
 #include "AnimRootMotionLayeredMove.generated.h"
 
 #define UE_API MOVER_API
@@ -16,23 +17,15 @@ class UAnimMontage;
  * is interrupted on the mesh.
  */
 USTRUCT(BlueprintType)
-struct FLayeredMove_AnimRootMotion : public FLayeredMoveBase
+struct FLayeredMove_AnimRootMotion : public FLayeredMove_MontageStateProvider
 {
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_AnimRootMotion();
 	virtual ~FLayeredMove_AnimRootMotion() {}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	TObjectPtr<UAnimMontage> Montage;
-
-	// Montage position when started (in unscaled seconds). 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	float StartingMontagePosition;
-
-	// Rate at which this montage is intended to play
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	float PlayRate;
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	FMoverAnimMontageState MontageState;
 
 	// Generate a movement 
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
@@ -46,6 +39,9 @@ struct FLayeredMove_AnimRootMotion : public FLayeredMoveBase
 	UE_API virtual FString ToSimpleString() const override;
 
 	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+
+	// FLayeredMove_MontageStateProvider
+	UE_API virtual FMoverAnimMontageState GetMontageState() const override;
 };
 
 template<>
