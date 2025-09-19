@@ -891,7 +891,8 @@ int32 FElectraVPxVideoDecoderAndroidJava::GetOutputBuffer(void*& OutBufferDataPt
 /**
  * Releases the decoder output buffer back to the decoder.
  *
- * @param InOutBufferInfo
+ * @param BufferIndex
+ * @param ValidCount
  * @param bRender
  * @param releaseAt
  *
@@ -906,7 +907,7 @@ int32 FElectraVPxVideoDecoderAndroidJava::ReleaseOutputBuffer(int32 BufferIndex,
 		if (ValidCount == CurrentValidCount)
 		{
 			// Yes...
-			int32 result = CallMethodNoVerify<int>(ReleaseOutputBufferFN, BufferIndex, bRender, (long)releaseAt);
+			int32 result = CallMethodNoVerify<int>(ReleaseOutputBufferFN, BufferIndex, bRender, releaseAt);
 			GClearException();
 			return result ? 1 : 0;
 		}

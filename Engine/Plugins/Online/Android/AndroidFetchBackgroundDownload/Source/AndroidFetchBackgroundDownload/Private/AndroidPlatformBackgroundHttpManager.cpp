@@ -907,6 +907,7 @@ void FAndroidPlatformBackgroundHttpManager::Java_OnTick(JNIEnv* Env, jobject Und
 				if (bIsThreadsafeToHandle)
 				{
 					jmethodID CancelMethod = Env->GetMethodID(UnderlyingWorkerClass, "CancelRequest", "(Ljava/lang/String;)V");
+					CHECK_JNI_RESULT(CancelMethod);
 
 					for (const FString& RequestID : RequestsToCancelByID_Java)
 					{

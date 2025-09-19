@@ -274,7 +274,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	FImageResources_VScale = FindField(JEnv, FImageResourcesClass, "VScale", "F", false);
 	FImageResources_VOffset = FindField(JEnv, FImageResourcesClass, "VOffset", "F", false);
 
-	FImageResources_ReleaseFN = JEnv->GetMethodID(FImageResourcesClass, "Release", "()V");
+	FImageResources_ReleaseFN = FindMethod(JEnv, FImageResourcesClass, "Release", "()V", false);
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -287,7 +287,15 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 		{
 			SDKint = JEnv->GetStaticIntField(localVersionClass, SdkIntFieldID);
 		}
+		else
+		{
+			JEnv->ExceptionClear();
+		}
 		JEnv->DeleteLocalRef(localVersionClass);
+	}
+	else
+	{
+		JEnv->ExceptionClear();
 	}
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -326,7 +334,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	FlushRenderingCommands();
 #else
 	// Setup Java side of things
-	JEnv->CallVoidMethod(Object, InitializeFN.Method, FAndroidMisc::ShouldUseVulkan());
+	JEnv->CallVoidMethod(Object, InitializeFN.Method, UseGpuOutputPath(), FAndroidMisc::ShouldUseVulkan(), (jlong)this);
 
 	// Query surface to be used for decoder
 	jobject Surface = JEnv->CallObjectMethod(Object, GetCodecSurfaceFN.Method);
@@ -375,9 +383,11 @@ FElectraTextureSampleSupport::~FElectraTextureSampleSupport()
 				{
 					JEnv->DeleteGlobalRef(CodecSurfaceToDelete);
 				}
+				JEnv->DeleteGlobalRef(FImageResourcesClass);
 				JEnv->DeleteGlobalRef(FFrameUpdateInfoClass);
 				CodecSurfaceToDelete = nullptr;
-				FFrameUpdateInfoClass = 0;
+				FImageResourcesClass = nullptr;
+				FFrameUpdateInfoClass = nullptr;
 			});
 		});
 		FlushRenderingCommands();
@@ -390,9 +400,11 @@ FElectraTextureSampleSupport::~FElectraTextureSampleSupport()
 		{
 			JEnv->DeleteGlobalRef(CodecSurfaceToDelete);
 		}
+		JEnv->DeleteGlobalRef(FImageResourcesClass);
 		JEnv->DeleteGlobalRef(FFrameUpdateInfoClass);
 		CodecSurfaceToDelete = nullptr;
-		FFrameUpdateInfoClass = 0;
+		FImageResourcesClass = nullptr;
+		FFrameUpdateInfoClass = nullptr;
 	}
 }
 
