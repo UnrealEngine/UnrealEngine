@@ -157,6 +157,14 @@ struct FAssetRegistryDependencyOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AssetRegistry")
 	bool bIncludeHardPackageReferences = true;
 
+	/** Dependencies which are needed in the game as well as the editor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AssetRegistry")
+	bool bIncludeGamePackageReferences = true;
+
+	/** Dependencies which are only needed in the editor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AssetRegistry")
+	bool bIncludeEditorOnlyPackageReferences = true;
+
 	/** References to specific SearchableNames inside a package */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AssetRegistry")
 	bool bIncludeSearchableNames = false;

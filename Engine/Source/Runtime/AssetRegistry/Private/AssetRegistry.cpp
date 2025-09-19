@@ -10376,13 +10376,21 @@ bool FAssetRegistryImpl::SetPrimaryAssetIdForObjectPath(Impl::FEventContext& Eve
 bool FAssetRegistryDependencyOptions::GetPackageQuery(UE::AssetRegistry::FDependencyQuery& Flags) const
 {
 	Flags = UE::AssetRegistry::FDependencyQuery();
+
+	bool bHasFilter = false;
 	if (bIncludeSoftPackageReferences || bIncludeHardPackageReferences)
 	{
 		if (!bIncludeSoftPackageReferences) Flags.Required |= UE::AssetRegistry::EDependencyProperty::Hard;
 		if (!bIncludeHardPackageReferences) Flags.Excluded |= UE::AssetRegistry::EDependencyProperty::Hard;
-		return true;
+		bHasFilter = true;
 	}
-	return false;
+	if (bIncludeGamePackageReferences || bIncludeEditorOnlyPackageReferences)
+	{
+		if (!bIncludeGamePackageReferences) Flags.Excluded |= UE::AssetRegistry::EDependencyProperty::Game;
+		if (!bIncludeEditorOnlyPackageReferences) Flags.Required |= UE::AssetRegistry::EDependencyProperty::Game;
+		bHasFilter = true;
+	}
+	return bHasFilter;
 }
 
 bool FAssetRegistryDependencyOptions::GetSearchableNameQuery(UE::AssetRegistry::FDependencyQuery& Flags) const
