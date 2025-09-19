@@ -2178,7 +2178,8 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 
 	if (Model)
 	{
-		
+		// TODO GMT Extensions disabled due to a crash in packaged build
+		/*
 		UModelResources* LocalModelResources = nullptr;
 #if WITH_EDITORONLY_DATA
 		LocalModelResources = GetModelResources(bIsCooking);
@@ -2188,6 +2189,7 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 
 		check(LocalModelResources);
 		MutableModel->GetPrivate()->Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
+		*/
 	}
 	
 	// Create parameter properties
