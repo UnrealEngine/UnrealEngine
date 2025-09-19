@@ -724,11 +724,6 @@ bool UMoverComponent::IsModifierActiveOrQueued(const FMovementModifierHandle& Mo
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMovementModifierHandle& ModifierHandle) const
 {
-	if (!ModeFSM)
-	{
-		return nullptr;
-	}
-
 	const FMoverSyncState& CachedSyncState = MoverSyncStateDoubleBuffer.GetReadable();
 	
 	// Check active modifiers for modifier handle
@@ -758,11 +753,6 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMoveme
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const UScriptStruct* DataStructType) const
 {
-	if (!ModeFSM)
-	{
-		return nullptr;
-	}
-
 	const FMoverSyncState& CachedSyncState = MoverSyncStateDoubleBuffer.GetReadable();
 	
 	// Check active modifiers for modifier handle
@@ -1619,10 +1609,7 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueLayeredMove)
 
 void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
 {	
-	if (ModeFSM)
-	{
-		ModeFSM->QueueLayeredMove(LayeredMove);
-	}
+	ModeFSM->QueueLayeredMove(LayeredMove);
 }
 
 FMovementModifierHandle UMoverComponent::K2_QueueMovementModifier(const int32& MoveAsRawData)
@@ -1660,34 +1647,20 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueMovementModifier)
 
 FMovementModifierHandle UMoverComponent::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
 {
-	return ModeFSM ? ModeFSM->QueueMovementModifier(Modifier) : FMovementModifierHandle(MODIFIER_INVALID_HANDLE);
+	return ModeFSM->QueueMovementModifier(Modifier);
 }
 
 void UMoverComponent::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
 {
-	if (ModeFSM)
-	{
-		ModeFSM->CancelModifierFromHandle(ModifierHandle);
-	}
+	ModeFSM->CancelModifierFromHandle(ModifierHandle);
 }
+
 
 void UMoverComponent::CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
 {
-	if (ModeFSM)
-	{
-		ModeFSM->CancelFeaturesWithTag(TagToCancel, bRequireExactMatch);
-	}
+	ModeFSM->CancelFeaturesWithTag(TagToCancel, bRequireExactMatch);
 }
 
-bool UMoverComponent::HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch) const
-{
-	if (!ModeFSM)
-	{
-		return false;
-	}
-
-	return ModeFSM->HasFeaturesWithTag(TagToMatch, bRequireExactMatch);
-}
 
 void UMoverComponent::K2_QueueInstantMovementEffect(const int32& EffectAsRawData)
 {
@@ -1784,11 +1757,6 @@ void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffe
 
 void UMoverComponent::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
 {
-	if (!ModeFSM)
-	{
-		return;
-	}
-
 	// TODO Move QueueInstantMovementEffect to UMoverSimulation and implement differently in sync or async mode
 	if (IsInGameThread())
 	{
@@ -1900,10 +1868,7 @@ void UMoverComponent::QueueNextMode(FName DesiredModeName, bool bShouldReenter)
 
 void UMoverComponent::DoQueueNextMode(FName DesiredModeName, bool bShouldReenter)
 {
-	if (ModeFSM)
-	{
-		ModeFSM->QueueNextMode(DesiredModeName, bShouldReenter);
-	}
+	ModeFSM->QueueNextMode(DesiredModeName, bShouldReenter);
 }
 
 UBaseMovementMode* UMoverComponent::AddMovementModeFromClass(FName ModeName, TSubclassOf<UBaseMovementMode> MovementMode)
@@ -1925,12 +1890,6 @@ UBaseMovementMode* UMoverComponent::AddMovementModeFromClass(FName ModeName, TSu
 
 bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMode* MovementMode)
 {
-	if (!ModeFSM)
-	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to add %s movement mode before Movement Mode State Machine created %s. AddMovementModeFromObject did nothing. Check if mover component is initialized? (%s)"), *GetNameSafe(MovementMode), *GetNameSafe(this), *GetNameSafe(GetOwner()));
-		return false;
-	}
-
 	if (MovementMode)
 	{
 		if (MovementMode->GetClass()->HasAnyClassFlags(CLASS_Abstract))
@@ -1969,12 +1928,6 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 
 bool UMoverComponent::RemoveMovementMode(FName ModeName)
 {
-	if (!ModeFSM)
-	{
-		UE_LOG(LogMover, Warning, TEXT("Attempted to remove %s movement mode before Movement Mode State Machine created %s. RemoveMovementMode did nothing. Check if mover component is initialized? (%s)"), *ModeName.ToString(), *GetNameSafe(this), *GetNameSafe(GetOwner()));
-		return false;
-	}
-
 	if (ModeFSM->GetCurrentModeName() == ModeName)
 	{
 		UE_LOG(LogMover, Warning, TEXT("The mode being removed (%s Movement Mode) is the mode this actor (%s) is currently in. It was removed but may cause issues. Consider waiting to remove the mode or queueing a different valid mode to avoid issues."), *ModeName.ToString(), *GetNameSafe(GetOwner()));
