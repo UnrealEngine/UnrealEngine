@@ -299,7 +299,7 @@ private:
 
 	void UpdateViewsFromNode(UDataflowEdNode* Node = nullptr);
 	static TSet<TObjectPtr<UDataflowEdNode>> FilterDataflowEdNodesFromSet(const TSet<UObject*>& Set);
-	static const TObjectPtr<UDataflowEdNode> GetFirstFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set);
+	static const TObjectPtr<UDataflowEdNode> GetOnlyFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set);
 
 	// List of editor commands used  for the dataflow asset
 	TSharedPtr<FUICommandList> GraphEditorCommands;

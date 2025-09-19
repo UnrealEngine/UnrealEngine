@@ -1526,9 +1526,9 @@ TSet<TObjectPtr<UDataflowEdNode>> FDataflowEditorToolkit::FilterDataflowEdNodesF
 	return DataflowEdNodes;
 }
 
-const TObjectPtr<UDataflowEdNode> FDataflowEditorToolkit::GetFirstFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set)
+const TObjectPtr<UDataflowEdNode> FDataflowEditorToolkit::GetOnlyFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set)
 {
-	if (Set.Num() > 0)
+	if (Set.Num() == 1)
 	{
 		return *Set.CreateConstIterator();
 	}
@@ -1551,15 +1551,18 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 		{
 			for (UDataflowEdNode* const Node : Nodes)
 			{
-				Node->SetShouldRenderNode(bValue);
+				if (Node)
+				{
+					Node->SetShouldRenderNode(bValue);
+				}
 			}
 		};
 
-	SetShouldRenderNodeFlag(DeselectedNodes, false);
-	SetShouldRenderNodeFlag(NewlySelectedNodes, true);
+	const TObjectPtr<UDataflowEdNode> PrevSelectedNode = GetOnlyFromSet(PreviouslySelectedNodes);
+	const TObjectPtr<UDataflowEdNode> NewSelectedNode = GetOnlyFromSet(SelectedDataflowNodes);
 
-	const TObjectPtr<UDataflowEdNode> PrevSelectedNode = GetFirstFromSet(PreviouslySelectedNodes);
-	const TObjectPtr<UDataflowEdNode> NewSelectedNode = GetFirstFromSet(SelectedDataflowNodes);
+	SetShouldRenderNodeFlag(DeselectedNodes, false);
+	SetShouldRenderNodeFlag({ NewSelectedNode }, true);
 
 	// todo : move the tool logic somewhere else: we should not be activelly looking for a collection here, we should have some sort of interface to talk to the tools
 	UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId));
