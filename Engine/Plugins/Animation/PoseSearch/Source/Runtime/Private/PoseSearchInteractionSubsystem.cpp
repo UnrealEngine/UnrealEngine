@@ -557,8 +557,10 @@ UPoseSearchInteractionSubsystem* UPoseSearchInteractionSubsystem::GetSubsystem_A
 // run PIE, pause (FInteractionIsland are still caching the SearchContexts calculated with the previous pose history nodes), compile BPs, unpause, crash!
 void UPoseSearchInteractionSubsystem::OnBlueprintPreCompile(UBlueprint* BlueprintToCompile)
 {
-	check(IsInGameThread());
-	DestroyAllIslands();
+	// @todo: reenable after fixing OnBlueprintPreCompile being called from worker thread
+
+	//check(IsInGameThread());
+	//DestroyAllIslands();
 }
 #endif // WITH_EDITOR
 
