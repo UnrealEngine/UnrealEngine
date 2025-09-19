@@ -15,6 +15,7 @@ enum class EToolShutdownType : uint8;
 class FMaterialUpdateContext;
 class FScopedTransaction;
 class IMeshPaintComponentAdapter;
+class UMeshPaintChannelSet;
 class UMeshToolManager;
 class UTexture2D;
 struct FPaintRayResults;
@@ -94,6 +95,15 @@ public:
 	/** Whether or not to apply Texture Color Painting to the Alpha Channel */
 	UPROPERTY(EditAnywhere, Category = ColorPainting, meta = (DisplayName = "Alpha"))
 	bool bWriteAlpha = false;
+
+	/** Get all of the write mask properties. */
+	virtual void GetWriteMask(bool& bOutWriteRed, bool& bOutWriteGreen, bool& bOutWriteBlue, bool& bOutWriteAlpha) const
+	{
+		bOutWriteRed = bWriteRed;
+		bOutWriteGreen = bWriteGreen;
+		bOutWriteBlue = bWriteBlue;
+		bOutWriteAlpha = bWriteAlpha;
+	}
 };
 
 /**
@@ -119,13 +129,36 @@ class UMeshTextureAssetPaintingToolProperties : public UMeshTexturePaintingToolP
 	GENERATED_BODY()
 
 public:
+	/** The MeshPaintChannelSet asset that defines how a group of chanels map onto texture assets. */
+	UPROPERTY(EditAnywhere, Category = WorldChannels, meta = (DisplayThumbnail = "false"))
+	TObjectPtr<UMeshPaintChannelSet> ChannelSet;
+
+	/** The currently selected Channel from the ChannelSet. */
+	UPROPERTY(EditAnywhere, Category = WorldChannels, meta = (GetOptions = "GetChannelNames", editcondition = "ChannelSet != nullptr"))
+	FName ChannelName;
+
 	/** UV channel which should be used for painting textures. */
-	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (TransientToolProperty))
+	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (TransientToolProperty, editcondition = "ChannelSet == nullptr"))
 	int32 UVChannel = 0;
 
 	/** Texture to which painting should be applied. */
-	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (DisplayThumbnail = "true", TransientToolProperty))
+	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (TransientToolProperty, DisplayThumbnail = "true", editcondition = "ChannelSet == nullptr"))
 	TObjectPtr<UTexture2D> PaintTexture;
+
+protected:
+	/** Helper function to get the ChannelNames from the currently selected ChannelSet. */
+	UFUNCTION()
+    TArray<FName> GetChannelNames() const;
+
+#if WITH_EDITOR
+	// Begin UObject Interface.
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	// End UObject Interface.
+#endif
+
+	// Begin UMeshTexturePaintingToolProperties Interface.
+	virtual void GetWriteMask(bool& bOutWriteRed, bool& bOutWriteGreen, bool& bOutWriteBlue, bool& bOutWriteAlpha) const override;
+	// End UMeshTexturePaintingToolProperties Interface.
 };
 
 
@@ -170,12 +203,13 @@ protected:
 	UE_API FPaintTexture2DData* GetPaintTargetData(const UTexture2D* InTexture);
 	UE_API FPaintTexture2DData* AddPaintTargetData(UTexture2D* InTexture);
 	
-	UE_API void SetAllTextureOverrides();
-	UE_API void ClearAllTextureOverrides();
+	UE_API void SetAllTextureOverrides(FMaterialUpdateContext& MaterialUpdateContext);
+	UE_API void ClearAllTextureOverrides(FMaterialUpdateContext& MaterialUpdateContext);
 
 	virtual UTexture2D* GetSelectedPaintTexture(UMeshComponent const* InMeshComponent) const { return nullptr; }
 	virtual void CacheTexturePaintData() {}
 	virtual bool CanPaintTextureToComponent(UTexture* InTexture, UMeshComponent const* InMeshComponent) const { return false; }
+	virtual void ApplyWorldChannelUVs(TArrayView<FTexturePaintTriangleInfo> TriangleInfo) const {}
 
 private:
 	void CacheSelectionData();
@@ -306,6 +340,7 @@ protected:
 	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
 	UE_API virtual void CacheTexturePaintData() override;
 	UE_API virtual bool CanPaintTextureToComponent(UTexture* InTexture, UMeshComponent const* InMeshComponent) const override;
+	UE_API virtual void ApplyWorldChannelUVs(TArrayView<FTexturePaintTriangleInfo> TriangleInfo) const override;
 	// End UMeshTexturePaintingTool Interface.
 
 private:

@@ -27,6 +27,8 @@
 #include "LevelEditor.h"
 #include "TexturePaintToolset.h"
 #include "ToolContextInterfaces.h"
+#include "LandscapeNaniteComponent.h"
+#include "LandscapeProxy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintMode)
 
@@ -913,6 +915,24 @@ TArray<ComponentClass*> UMeshPaintMode::GetSelectedComponents() const
 			AActor* SelectedActor = Cast<AActor>(SelectionState.SelectedActors[SelectionIndex]);
 			if (SelectedActor)
 			{
+				// Code inside branch is only useful and compiles when ULandscapeNaniteComponent is derived from ComponentClass.
+				if constexpr (TIsDerivedFrom<ULandscapeNaniteComponent, ComponentClass>::Value)
+				{
+					// Selected landscape actors may contain many mesh components that we are not interested in (landscape grass, spline etc).
+					// To avoid performance/selection issues we assume that we only want to paint on the Nanite Landscape Components.
+					if (SelectedActor->IsA<ALandscapeProxy>())
+					{
+						TInlineComponentArray<ULandscapeNaniteComponent*> ActorComponents;
+						SelectedActor->GetComponents(ActorComponents);
+						for (ULandscapeNaniteComponent* Component : ActorComponents)
+						{
+							Components.AddUnique(Component);
+						}
+						
+						continue;
+					}
+				}
+
 				TInlineComponentArray<ComponentClass*> ActorComponents;
 				SelectedActor->GetComponents(ActorComponents);
 				for (ComponentClass* Component : ActorComponents)
