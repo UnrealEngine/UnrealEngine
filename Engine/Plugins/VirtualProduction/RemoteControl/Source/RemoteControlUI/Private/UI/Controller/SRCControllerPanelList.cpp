@@ -158,10 +158,14 @@ void SRCControllerPanelList::Reset()
 	check(ControllerPanelWeakPtr.IsValid());
 
 	TSharedPtr<SRCControllerPanel> ControllerPanel = ControllerPanelWeakPtr.Pin();
-	URemoteControlPreset* Preset = ControllerPanel->GetPreset();
 	TSharedPtr<SRemoteControlPanel> RemoteControlPanel = ControllerPanel->GetRemoteControlPanel();
-	
-	check(Preset);
+
+	URemoteControlPreset* const Preset = ControllerPanel->GetPreset();
+	if (!Preset)
+	{
+		PropertyRowGenerator->SetStructure(TSharedPtr<FStructOnScope>());
+		return;
+	}
 
 	PropertyRowGenerator->SetStructure(Preset->GetControllerContainerStructOnScope());
 	if (!PropertyRowGenerator->OnFinishedChangingProperties().IsBoundToObject(this))

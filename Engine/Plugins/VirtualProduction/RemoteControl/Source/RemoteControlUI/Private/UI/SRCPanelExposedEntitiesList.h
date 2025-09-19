@@ -89,6 +89,11 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	//~ End SWidget Interface
 
+	URemoteControlPreset* GetPreset() const
+	{
+		return PresetWeak.Get();
+	}
+
 	/** Get the currently selected group. */
 	TSharedPtr<SRCPanelTreeNode> GetSelectedGroup() const;
 	
@@ -310,8 +315,8 @@ private:
 	TAttribute<bool> bIsInLiveMode;
 	/** Whether the panel is in protocols mode. */
 	TAttribute<bool> bIsInProtocolsMode;
-	/** Holds the preset asset. */
-	TStrongObjectPtr<URemoteControlPreset> Preset;
+	/** Holds a weak reference to the preset asset. */
+	TWeakObjectPtr<URemoteControlPreset> PresetWeak;
 	/** Handle to the delegate called when an object property change is detected. */
 	FDelegateHandle OnPropertyChangedHandle;
 	/** Handle to the delegate called when a binding is added or removed. */
