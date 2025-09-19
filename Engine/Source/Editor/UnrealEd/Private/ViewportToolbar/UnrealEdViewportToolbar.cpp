@@ -2274,7 +2274,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 					MenuAction,
 					EUserInterfaceActionType::RadioButton,
 					/* bInOpenSubMenuOnClick = */ false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.CollisionVisibility")
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.GeometryInspection")
 				);
 			}
 		}
