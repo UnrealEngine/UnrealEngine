@@ -2025,7 +2025,18 @@ void UNiagaraEmitter::UpdateEmitterAfterLoad()
 	}
 
 	// Synchronize with definitions before merging.
-	PostLoadDefinitionsSubscriptions();
+	PostLoadDefinitionsSubscriptions(
+		MakeWeakObjectPtr(this),
+		[](UObject* ObjectOwner) -> TArray<INiagaraParameterDefinitionsSubscriber*>
+		{
+			TArray<INiagaraParameterDefinitionsSubscriber*> OutArray;
+			if (UNiagaraEmitter* Owner = Cast<UNiagaraEmitter>(ObjectOwner))
+			{
+				OutArray.Add(Owner);
+			}
+			return OutArray;
+		}
+	);
 
 	// If we're owned by another emitter then we're a VersionedParentAtLastMerge
 	if (GetOuter()->IsA<UNiagaraEmitter>())
@@ -3280,7 +3291,6 @@ void UNiagaraEmitter::BeginDestroy()
 			Data.GPUComputeScript->OnGPUScriptCompiled().RemoveAll(this);
 		}
 	}
-	CleanupDefinitionsSubscriptions();
 #endif
 	Super::BeginDestroy();
 }

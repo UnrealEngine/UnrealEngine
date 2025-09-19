@@ -348,10 +348,6 @@ void UNiagaraSystem::BeginDestroy()
 	KillAllActiveCompilations();
 #endif
 
-#if WITH_EDITOR
-	CleanupDefinitionsSubscriptions();
-#endif
-
 	FNiagaraWorldManager::DestroyAllSystemSimulations(this);
 
 	// Ensure we wait for any potential render commands to finish executing before we GC the NiagaraSystem
@@ -729,7 +725,18 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 		AllSystemScripts.Add(SystemUpdateScript);
 
 		// Synchronize with parameter definitions
-		PostLoadDefinitionsSubscriptions();
+		PostLoadDefinitionsSubscriptions(
+			MakeWeakObjectPtr(this),
+			[](UObject* ObjectOwner) -> TArray<INiagaraParameterDefinitionsSubscriber*>
+			{
+				TArray<INiagaraParameterDefinitionsSubscriber*> OutArray;
+				if (UNiagaraSystem* Owner = Cast<UNiagaraSystem>(ObjectOwner))
+				{
+					OutArray.Add(Owner);
+				}
+				return OutArray;
+			}
+		);
 
 		if (UNiagaraEmitter::GetForceCompileOnLoad())
 		{

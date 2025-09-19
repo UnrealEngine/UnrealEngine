@@ -15,12 +15,56 @@
 
 #if WITH_EDITORONLY_DATA
 
-INiagaraParameterDefinitionsSubscriber::~INiagaraParameterDefinitionsSubscriber()
+namespace NiagaraParameterDefinitionsSubscriberPrivate
 {
-	check(OnDeferredSyncAllNameMatchParametersHandle.IsValid() == false);
+	FDelegateHandle OnAssetRegistryFilesLoaded;
+	TArray<TPair<TWeakObjectPtr<UObject>, INiagaraParameterDefinitionsSubscriber::FDeferredSyncFunction>> DeferredSyncFunctions;
+
+	void OnFilesLoaded()
+	{
+		FSynchronizeWithParameterDefinitionsArgs Args;
+		Args.bForceGatherDefinitions = true;
+		Args.bSubscribeAllNameMatchParameters = true;
+
+		for (const auto& DeferredSync : DeferredSyncFunctions)
+		{
+			if (UObject* Owner = DeferredSync.Key.Get())
+			{
+				for (INiagaraParameterDefinitionsSubscriber* Subscriber : DeferredSync.Value(Owner))
+				{
+					Subscriber->SynchronizeWithParameterDefinitions(Args);
+				}
+			}
+		}
+		DeferredSyncFunctions.Empty();
+
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		AssetRegistryModule.Get().OnFilesLoaded().Remove(OnAssetRegistryFilesLoaded);
+		OnAssetRegistryFilesLoaded.Reset();
+	}
+
+	void AddDeferredSync(TWeakObjectPtr<UObject> WeakOwner, INiagaraParameterDefinitionsSubscriber::FDeferredSyncFunction Function)
+	{
+		check(IsInGameThread());
+		if (OnAssetRegistryFilesLoaded.IsValid() == false)
+		{
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+			OnAssetRegistryFilesLoaded = AssetRegistryModule.Get().OnFilesLoaded().AddStatic(&OnFilesLoaded);
+		}
+
+		for (const auto& DeferredSync : DeferredSyncFunctions)
+		{
+			if (DeferredSync.Key == WeakOwner)
+			{
+				return;
+			}
+		}
+
+		DeferredSyncFunctions.Emplace(WeakOwner, Function);
+	}
 }
 
-void INiagaraParameterDefinitionsSubscriber::PostLoadDefinitionsSubscriptions()
+void INiagaraParameterDefinitionsSubscriber::PostLoadDefinitionsSubscriptions(TWeakObjectPtr<UObject> WeakOwner, TFunction<TArray<INiagaraParameterDefinitionsSubscriber*>(UObject*)> DeferredSync)
 {
 	// First remove any subscriptions that are pointing to null parameter definitions assets. 
 	// The null entries are either definitions assets that have been deleted, or definitions assets in a content plugin that is not mounted.
@@ -54,30 +98,14 @@ void INiagaraParameterDefinitionsSubscriber::PostLoadDefinitionsSubscriptions()
 	if (bAllParameterDefinitionsDiscovered == false)
 	{
 		SynchronizeWithParameterDefinitions();
-		check(OnDeferredSyncAllNameMatchParametersHandle.IsValid() == false);
-		OnDeferredSyncAllNameMatchParametersHandle = AssetRegistryModule.Get().OnFilesLoaded().AddLambda(SyncAllNameMatchParameters);
+
+		NiagaraParameterDefinitionsSubscriberPrivate::AddDeferredSync(WeakOwner, DeferredSync);
 	}
 	// Else the asset registry has discovered all parameter definitions assets;
 	// Process linking name matched parameters and synchronizing existing definitions now.
 	else
 	{
 		SyncAllNameMatchParameters();
-	}
-}
-
-void INiagaraParameterDefinitionsSubscriber::CleanupDefinitionsSubscriptions()
-{
-	if(OnDeferredSyncAllNameMatchParametersHandle.IsValid())
-	{
-		if(FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
-		{
-			IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet();
-			if (AssetRegistry)
-			{
-				AssetRegistry->OnFilesLoaded().Remove(OnDeferredSyncAllNameMatchParametersHandle);
-				OnDeferredSyncAllNameMatchParametersHandle.Reset();
-			}
-		}
 	}
 }
 
