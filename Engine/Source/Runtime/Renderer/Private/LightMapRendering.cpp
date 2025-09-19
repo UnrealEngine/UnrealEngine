@@ -158,8 +158,8 @@ void FMobileDirectionalLightAndCSMPolicy::ModifyCompilationEnvironment(const FMa
 
 bool FMobileDirectionalLightAndCSMPolicy::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	if (IsMobileDeferredShadingEnabled(Parameters.Platform)
-		&& !Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
+	if (IsMobileDeferredShadingEnabled(Parameters.Platform) && 
+		!(Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater) || Parameters.MaterialParameters.bIsTranslucentSurfaceLighting))
 	{
 		return false;
 	}
@@ -209,7 +209,8 @@ void FMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy::ModifyCompilationE
 
 bool FMobileDirectionalLightCSMAndLightMapPolicy::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	if (IsMobileDeferredShadingEnabled(Parameters.Platform))
+	if (IsMobileDeferredShadingEnabled(Parameters.Platform) && 
+		!Parameters.MaterialParameters.bIsTranslucentSurfaceLighting)
 	{
 		return false;
 	}
