@@ -2679,9 +2679,8 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		REQUIRE_CONCRETE(FieldValue);
 		V_DIE_IF(FieldValue.IsCellOfType<VRef>());
-		if (VObject* Struct = FieldValue.DynamicCast<VObject>())
+		if (VObject* Struct = FieldValue.DynamicCast<VObject>(); Struct && Struct->IsStruct())
 		{
-			V_DIE_UNLESS(Struct->IsStruct());
 			VEmergentType* EmergentType = Struct->GetEmergentType();
 			if (EmergentType->Shape)
 			{
