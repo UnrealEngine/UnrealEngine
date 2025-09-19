@@ -96,10 +96,11 @@ namespace UE::Audio::Insights
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 
-				Builder.RouteEvent(RouteId_Start,          "Audio", "AudioBusStart");
-				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "AudioBusHasActivity");
-				Builder.RouteEvent(RouteId_EnvelopeValues, "Audio", "AudioBusEnvelopeValues");
-				Builder.RouteEvent(RouteId_Stop,           "Audio", "AudioBusStop");
+				Builder.RouteEvent(RouteId_Start,                   "Audio", "AudioBusStart");
+				Builder.RouteEvent(RouteId_HasActivity,             "Audio", "AudioBusHasActivity");
+				Builder.RouteEvent(RouteId_EnvelopeFollowerEnabled, "Audio", "AudioBusEnvelopeFollowerEnabled");
+				Builder.RouteEvent(RouteId_EnvelopeValues,          "Audio", "AudioBusEnvelopeValues");
+				Builder.RouteEvent(RouteId_Stop,                    "Audio", "AudioBusStop");
 			}
 
 			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -126,6 +127,16 @@ namespace UE::Audio::Insights
 						CacheMessage<FAudioBusHasActivityMessage>(Context, Messages.HasActivityMessages);
 #else
 						Messages.HasActivityMessages.Enqueue(FAudioBusHasActivityMessage{ Context });
+#endif // WITH_EDITOR
+						break;
+					}
+
+					case RouteId_EnvelopeFollowerEnabled:
+					{
+#if WITH_EDITOR
+						CacheMessage<FAudioBusEnvelopeFollowerEnabledMessage>(Context, Messages.EnvelopeFollowerEnabledMessages);
+#else
+						Messages.EnvelopeFollowerEnabledMessages.Enqueue(FAudioBusEnvelopeFollowerEnabledMessage{ Context });
 #endif // WITH_EDITOR
 						break;
 					}
@@ -171,6 +182,7 @@ namespace UE::Audio::Insights
 			{
 				RouteId_Start,
 				RouteId_HasActivity,
+				RouteId_EnvelopeFollowerEnabled,
 				RouteId_EnvelopeValues,
 				RouteId_Stop
 			};
@@ -255,6 +267,24 @@ namespace UE::Audio::Insights
 			{
 				FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.bHasActivity = Msg.bHasActivity;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
+		ProcessMessageQueue<FAudioBusEnvelopeFollowerEnabledMessage>(TraceMessages.EnvelopeFollowerEnabledMessages, GetEntry,
+		[this](const FAudioBusEnvelopeFollowerEnabledMessage& Msg, TSharedPtr<FAudioBusDashboardEntry>* OutEntry)
+		{
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->EnvelopeFollowerEnabledCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			if (OutEntry)
+			{
+				FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.bEnvelopeFollowerEnabled = Msg.bEnvelopeFollowerEnabled;
 				EntryRef.Timestamp = Msg.Timestamp;
 			}
 		});
@@ -514,6 +544,7 @@ namespace UE::Audio::Insights
 			struct CachedEntryInfo
 			{
 				TOptional<FAudioBusHasActivityMessage> HasActivityMessage;
+				TOptional<FAudioBusEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessage;
 				TOptional<FAudioBusEnvelopeValuesMessage> EnvelopeValuesMessage;
 			};
 
@@ -541,6 +572,17 @@ namespace UE::Audio::Insights
 				if (FoundHasActivityCachedMessage)
 				{
 					CachedEntryInfos[Index].HasActivityMessage = *FoundHasActivityCachedMessage;
+				}
+
+				// EnvelopeFollowerEnabled
+#if WITH_EDITOR
+				const FAudioBusEnvelopeFollowerEnabledMessage* FoundEnvelopeFollowerEnabledCachedMessage = CacheManager.FindClosestMessage<FAudioBusEnvelopeFollowerEnabledMessage>(AudioBusMessageNames::EnvelopeFollowerEnabled, TimeMarker, AudioBusId);
+#else
+				const FAudioBusEnvelopeFollowerEnabledMessage* FoundEnvelopeFollowerEnabledCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->EnvelopeFollowerEnabledCachedMessages, TimeMarker, AudioBusId);
+#endif // WITH_EDITOR
+				if (FoundEnvelopeFollowerEnabledCachedMessage)
+				{
+					CachedEntryInfos[Index].EnvelopeFollowerEnabledMessage = *FoundEnvelopeFollowerEnabledCachedMessage;
 				}
 
 				// Envelope Values
@@ -576,6 +618,24 @@ namespace UE::Audio::Insights
 					});
 				}
 
+				if (CachedEntryInfo.EnvelopeFollowerEnabledMessage.IsSet())
+				{
+					const FAudioBusEnvelopeFollowerEnabledMessage& EnvelopeFollowerEnabledMessage = CachedEntryInfo.EnvelopeFollowerEnabledMessage.GetValue();
+
+					UpdateDeviceEntry(EnvelopeFollowerEnabledMessage.DeviceId, EnvelopeFollowerEnabledMessage.AudioBusId, [&EnvelopeFollowerEnabledMessage](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FAudioBusDashboardEntry>();
+							Entry->AudioBusId = EnvelopeFollowerEnabledMessage.AudioBusId;
+						}
+
+						Entry->Timestamp = EnvelopeFollowerEnabledMessage.Timestamp;
+
+						Entry->bEnvelopeFollowerEnabled = EnvelopeFollowerEnabledMessage.bEnvelopeFollowerEnabled;
+					});
+				}
+
 				if (CachedEntryInfo.EnvelopeValuesMessage.IsSet())
 				{
 					const FAudioBusEnvelopeValuesMessage& EnvelopeValuesMessage = CachedEntryInfo.EnvelopeValuesMessage.GetValue();
@@ -599,6 +659,8 @@ namespace UE::Audio::Insights
 
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
+
+		OnTimeMarkerUpdated.ExecuteIfBound();
 	}
 
 #if WITH_EDITOR
@@ -607,5 +669,5 @@ namespace UE::Audio::Insights
 		AudioBusAssetProvider.RequestEntriesUpdate();
 		OnAudioBusListUpdated.ExecuteIfBound();
 	}
-#endif
+#endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
