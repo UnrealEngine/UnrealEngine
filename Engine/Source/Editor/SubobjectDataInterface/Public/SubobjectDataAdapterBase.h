@@ -77,12 +77,48 @@ namespace UE::SubobjectData
 	UE_API void QueryContextDataForObjects(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<const UObject*>& OutObjects, bool bEvenIfPendingKill = false);
 } // namespace UE::SubobjectData
 
+/**
+ * The base of an adapter/plugin that extends the SubobjectDataSubsystem by intercepting
+ * calls to the public API.
+ * To handle other types of subobjects (even non-UObject based), implement this base class and register it with
+ * the SubobjectDataSubsystem instance.
+ * Interception is expected to inspect the input data passed to the CanIntercept_* functions and, if they return true, calls the
+ * appropriate override.  Multiple adapters follow FIFO priority - first registered is first given a chance to intercept.
+ */
 class FSubobjectDataSubsystemAdapterBase
 {
 public:
 	UE_API virtual ~FSubobjectDataSubsystemAdapterBase();
+	UE_API virtual bool CanIntercept_GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData) const;
 	UE_API virtual void GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const;
+
+	// Call this implementation of FindSceneRootForSubobject if returning true
+	UE_API virtual bool CanIntercept_FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const;
+	
+	// Returns the subobject handle of the "scene root" object - the definition dependent on the implementation.
+	// In legacy implementation - returns the actor that owns the provided component ~or~ returns the root SceneComponent of the provided Actor
+	UE_API virtual FSubobjectDataHandle FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const;
+	
+	UE_API virtual bool CanIntercept_DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete, UBlueprint* BPContext = nullptr, bool bForce = false) const;
 	UE_API virtual int32 DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete) const;
+
+	UE_API virtual bool CanIntercept_CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const;
+	UE_API virtual bool CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const;
+
+	UE_API virtual bool CanIntercept_CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext) const;
+	UE_API virtual void CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext) const;
+
+	UE_API virtual bool CanIntercept_CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* BPContext) const;
+	UE_API virtual bool CanPasteSubobjects(const FSubobjectDataHandle& RootHandle,UBlueprint* Blueprint) const;
+
+	UE_API virtual bool CanIntercept_PasteSubobjects(const FSubobjectDataHandle& RootHandle, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BPContext) const;
+	UE_API virtual void PasteSubobjects(const FSubobjectDataHandle& RootHandle, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* Blueprint, TArray<FSubobjectDataHandle>& OutPastedHandles) const;
+	
+	UE_API virtual bool CanIntercept_CanDuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup) const;
+	UE_API virtual bool CanDuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup) const;
+
+	UE_API virtual bool CanIntercept_DuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup, UBlueprint* BpContext) const;
+	UE_API virtual void DuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutNewSubobjects) const;
 };
 
 

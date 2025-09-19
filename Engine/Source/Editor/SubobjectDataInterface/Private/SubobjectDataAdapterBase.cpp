@@ -60,8 +60,29 @@ FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_T
 
 FSubobjectDataSubsystemAdapterBase::~FSubobjectDataSubsystemAdapterBase() = default;
 
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData) const
+{
+	return false;
+}
+
 void FSubobjectDataSubsystemAdapterBase::GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const
 {
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const
+{
+	return false;
+}
+
+FSubobjectDataHandle FSubobjectDataSubsystemAdapterBase::FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const
+{
+	return FSubobjectDataHandle();
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_DeleteSubobjects(const FSubobjectDataHandle& ContextHandle,
+                                                                       const TArray<FSubobjectDataHandle>& SubobjectsToDelete, UBlueprint* BPContext, bool bForce) const
+{
+	return false;
 }
 
 int32 FSubobjectDataSubsystemAdapterBase::DeleteSubobjects(
@@ -69,6 +90,80 @@ int32 FSubobjectDataSubsystemAdapterBase::DeleteSubobjects(
 	const TArray<FSubobjectDataHandle>& SubobjectsToDelete) const
 {
 	return 0;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CopySubobjects(
+	const TArray<FSubobjectDataHandle>& Handles,
+	UBlueprint* BpContext) const
+{
+	return false;
+}
+
+void FSubobjectDataSubsystemAdapterBase::CopySubobjects(
+	const TArray<FSubobjectDataHandle>& Handles,
+	UBlueprint* BpContext) const
+{
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* BPContext) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* Blueprint) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_PasteSubobjects(const FSubobjectDataHandle& RootHandle,
+	const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BPContext) const
+{
+	return false;
+}
+
+void FSubobjectDataSubsystemAdapterBase::PasteSubobjects(const FSubobjectDataHandle& RootHandle, const TArray<FSubobjectDataHandle>& NewParentHandles,
+	UBlueprint* Blueprint, TArray<FSubobjectDataHandle>& OutPastedHandles) const
+{
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CanDuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanDuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_DuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup,
+	UBlueprint* BpContext) const
+{
+	return false;
+}
+
+void FSubobjectDataSubsystemAdapterBase::DuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup,
+	UBlueprint* BpContext,
+	TArray<FSubobjectDataHandle>& OutNewSubobjects) const
+{
 }
 
 FSubobjectDataAdapterBase::~FSubobjectDataAdapterBase() = default;

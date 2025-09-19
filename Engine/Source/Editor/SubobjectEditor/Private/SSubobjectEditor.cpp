@@ -2938,6 +2938,15 @@ bool SSubobjectEditor::CanDuplicateComponent() const
 		return false;
 	}
 	
+	TArray<FSubobjectDataHandle> SelectedHandles = GetSelectedHandles();
+	if(USubobjectDataSubsystem* System = USubobjectDataSubsystem::Get())
+	{
+		if (!RootNodes.IsEmpty())
+		{
+			return System->CanDuplicateSubobjects(RootNodes[0]->GetDataHandle(), SelectedHandles);
+		}
+	}
+
 	return CanCopyNodes();
 }
 

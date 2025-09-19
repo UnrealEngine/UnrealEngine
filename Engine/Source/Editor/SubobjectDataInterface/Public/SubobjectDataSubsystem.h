@@ -137,12 +137,9 @@ public:
 	using FSubobjectSubsystemAdapterFilter = TFunction<bool(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData)>;
 	/** */
 	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectDataSubsystem")
-	UE_API FSubobjectDataSubsystemAdapterHandle RegisterSubsystemAdapter(FSubobjectSubsystemAdapterFilter InFilter, TUniquePtr<FSubobjectDataSubsystemAdapterBase> InAdapter);
+	UE_API FSubobjectDataSubsystemAdapterHandle RegisterSubsystemAdapter(TUniquePtr<FSubobjectDataSubsystemAdapterBase> InAdapter);
 	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectDataSubsystem")
 	UE_API void UnregisterSubsystemAdapter(FSubobjectDataSubsystemAdapterHandle Handle);
-private:
-	const FSubobjectDataSubsystemAdapterBase* FindSubsystemAdapter(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextObject) const;
-public:
 
 	////////////////////////////////////////////
 
@@ -378,6 +375,8 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
 	UE_API void PasteSubobjects(const FSubobjectDataHandle& PasteToContext, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutPastedHandles);
+
+	UE_API bool CanDuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup);
 	
 	/**
 	 * Duplicate the given array of subobjects on the context. 
@@ -471,7 +470,6 @@ private:
 	{
 		TUniquePtr<FSubobjectDataSubsystemAdapterBase> Adapter;
 		FSubobjectDataSubsystemAdapterHandle Handle;
-		FSubobjectSubsystemAdapterFilter Filter;
 	};
 	uint64 SubsystemAdapterHandleIndex = 0;
 	TArray<FSubsystemAdapterEntry> SubsystemAdapters;
