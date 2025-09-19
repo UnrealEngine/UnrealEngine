@@ -126,7 +126,7 @@ namespace UE::CoreUObject::Private
 	};
 
 	// Allow generated operators to be accessible from comparisons in other namespaces.
-	UE_OPS_NAMESPACE_VISIBLE
+	UE_OPS_NAMESPACE_VISIBLE(FObjectHandlePrivate)
 
 	/* Returns the packed object ref for this object IF one exists otherwise returns a null PackedObjectRef */
 	COREUOBJECT_API FPackedObjectRef FindExistingPackedObjectRef(const UObject* Object);
@@ -171,7 +171,7 @@ namespace UE::CoreUObject::Private
 	};
 
 	// Allow generated operators to be accessible from comparisons in other namespaces.
-	UE_OPS_NAMESPACE_VISIBLE
+	UE_OPS_NAMESPACE_VISIBLE(FRemoteObjectHandlePrivate)
 
 #endif
 
