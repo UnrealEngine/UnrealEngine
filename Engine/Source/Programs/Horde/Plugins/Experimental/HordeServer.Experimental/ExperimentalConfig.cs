@@ -27,7 +27,7 @@ namespace HordeServer
 			foreach (NotificationConfig config in Notifications)
 			{
 				config.PostLoad();
-				_notificationConfigLookup.Add(config.Id, config);
+				_notificationConfigLookup.TryAdd(config.Id, config);
 			}
 		}
 
@@ -47,8 +47,15 @@ namespace HordeServer
 			foreach (NotificationConfig config in Notifications)
 			{
 				HashSet<JobNotificationConfig>? localJobNotificationConfigs;
-				if (config.TryGetJobNofications(streamId, templateId, out localJobNotificationConfigs, includeDisabledConfigs) ||
-					(streamTags is not null && config.TryGetJobNofications(streamTags, templateId, out localJobNotificationConfigs, includeDisabledConfigs)))
+
+				// A notification configuration can be setup with a stream, stream tag, or have configurations that use both.
+				// We need to search through all of our lookups to make sure that nothing has been missed
+				if (config.TryGetJobNofications(streamId, templateId, out localJobNotificationConfigs, includeDisabledConfigs))
+				{
+					jobNotificationConfigs.UnionWith(localJobNotificationConfigs);
+				}
+				
+				if (streamTags is not null && config.TryGetJobNofications(streamTags, templateId, out localJobNotificationConfigs, includeDisabledConfigs))
 				{
 					jobNotificationConfigs.UnionWith(localJobNotificationConfigs);
 				}

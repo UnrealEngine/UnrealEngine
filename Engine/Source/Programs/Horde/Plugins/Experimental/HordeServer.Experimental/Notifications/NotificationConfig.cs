@@ -180,6 +180,7 @@ namespace HordeServer
 		public void PostLoad()
 		{
 			_streamLookup.Clear();
+			_streamTagLookup.Clear();
 			foreach (NotificationStreamConfig notificationStream in NotificationStreams)
 			{
 				notificationStream.PostLoad();
@@ -255,6 +256,11 @@ namespace HordeServer
 		public bool TryGetJobNofications(List<StreamTag> streamTags, TemplateId templateId, [NotNullWhen(true)] out HashSet<JobNotificationConfig>? jobNotificationConfigs, bool includeDisabledConfigs = false)
 		{
 			jobNotificationConfigs = new HashSet<JobNotificationConfig>();
+
+			if (_streamTagLookup.Count == 0)
+			{
+				return false;
+			}
 
 			HashSet<NotificationStreamConfig>? streamConfigList;
 			foreach (StreamTag streamTag in streamTags)

@@ -359,7 +359,7 @@ namespace HordeServer.Experimental.Notifications
 			string streamInformation = $"'{parentJob.StreamId}'";
 			if (streamConfig is not null && streamConfig.StreamTags.Count > 0)
 			{
-				streamInformation += $" or with stream tags {String.Join(',', streamConfig.StreamTags)}";
+				streamInformation += $" or with stream tags {String.Join(',', streamConfig.StreamTags.Where(x => x.Enabled).Select(x => x.Name))}";
 			}
 
 			HashSet<JobNotificationConfig>? jobNotificationConfigs;
@@ -404,7 +404,7 @@ namespace HordeServer.Experimental.Notifications
 			string streamInformation = $"'{job.StreamId}'";
 			if (streamConfig is not null && streamConfig.StreamTags.Count > 0)
 			{
-				streamInformation += $" or with stream tags {String.Join(',', streamConfig.StreamTags)}";
+				streamInformation += $" or with stream tags {String.Join(',', streamConfig.StreamTags.Where(x => x.Enabled).Select(x => x.Name))}";
 			}
 
 			HashSet<JobNotificationConfig>? jobNotificationConfigs;
