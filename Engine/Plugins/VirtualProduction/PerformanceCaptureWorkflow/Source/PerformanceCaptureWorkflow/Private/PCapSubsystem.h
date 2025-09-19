@@ -128,6 +128,14 @@ public:
 	FOnPCapLiveLinkSubjectUpdate OnPCapLiveLinkSubjectUpdate;
 
 	/**
+	* Multicast delegate that will execute when a Live Link subject is added.
+	*/
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCapLiveLinkSubjectAdded, FLiveLinkSubjectKey, Subject);
+	/** Editor Only*/
+	UPROPERTY(BlueprintAssignable, Category="Performance Capture|LiveLink")
+	FOnPCapLiveLinkSubjectAdded OnPCapLiveLinkSubjectAdded;
+
+	/**
 	* Multicast delegate that will execute when a Live Link subject is removed.
 	*/
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCapLiveLinkSubjectRemoved, FLiveLinkSubjectKey, Subject);
@@ -184,6 +192,8 @@ private:
 	void OnAssetClosed(UObject* Object, IAssetEditorInstance* Instance) const;
 
 	void OnLiveLinkSubjectUpdated(FLiveLinkSubjectKey Subject, ELiveLinkSubjectState State) const;
+
+	void OnLiveLinkSubjectAdded(FLiveLinkSubjectKey Subject) const;
 
 	void OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey Subject) const;
 
