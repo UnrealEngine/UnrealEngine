@@ -1197,7 +1197,6 @@ void UMovieScene3DTransformSection::AddConstraintChannel(UTickableConstraint* In
 		const int32 NewIndex = Constraints->ConstraintsChannels.Add(FConstraintAndActiveChannel(InConstraint));
 
 		FMovieSceneConstraintChannel* ExistingChannel = &Constraints->ConstraintsChannels[NewIndex].ActiveChannel;
-		ExistingChannel->SetDefault(false);
 
 		//make copy that we can spawn if it doesn't exist
 		//the rename changes the outer to this section (from any actor manager)
