@@ -784,6 +784,17 @@ namespace MegaLights
 			|| TileType == MegaLights::ETileType::ComplexSpecialShading_Rect_Textured;
 	}
 
+	bool IsComplexTileType(ETileType TileType)
+	{
+		return TileType == MegaLights::ETileType::ComplexShading
+			|| TileType == MegaLights::ETileType::ComplexSpecialShading
+			|| TileType == MegaLights::ETileType::ComplexShading_Rect
+			|| TileType == MegaLights::ETileType::ComplexSpecialShading_Rect
+			|| TileType == MegaLights::ETileType::ComplexShading_Rect
+			|| TileType == MegaLights::ETileType::ComplexShading_Rect_Textured
+			|| TileType == MegaLights::ETileType::ComplexSpecialShading_Rect_Textured;
+	}
+
 	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType)
 	{
 		// Build available tile types

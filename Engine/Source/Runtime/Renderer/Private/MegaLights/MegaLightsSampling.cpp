@@ -3,6 +3,7 @@
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
 #include "RendererPrivate.h"
+#include "HairStrandsInterface.h"
 
 static TAutoConsoleVariable<float> CVarMegaLightsMinSampleClampingWeight(
 	TEXT("r.MegaLights.MinSampleClampingWeight"),
@@ -93,7 +94,8 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	class FReferenceMode : SHADER_PERMUTATION_BOOL("REFERENCE_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FInputType, FDebugMode, FReferenceMode>;
+	class FHairComplexTransmittance: SHADER_PERMUTATION_BOOL("USE_HAIR_COMPLEX_TRANSMITTANCE");
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FInputType, FDebugMode, FReferenceMode, FHairComplexTransmittance>;
 
 	static int32 GetGroupSize()
 	{
@@ -103,8 +105,24 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
+		const EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
 		if (MegaLights::GetShadingTileTypes(InputType).Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
+		{
+			return false;
+		}
+
+		// Hair complex transmittance is always enabled for hair input
+		if (InputType == EMegaLightsInput::HairStrands && !PermutationVector.Get<FHairComplexTransmittance>())
+		{
+			return false;
+		}
+
+		// Hair complex transmittance is only enabled if:
+		// * If Hair plugin is enabled
+		// * For Complex tiles, as hair are only part of these type of tiles
+		const MegaLights::ETileType TilType = (MegaLights::ETileType)PermutationVector.Get<FTileType>();
+		if (PermutationVector.Get<FHairComplexTransmittance>() && 
+			(!IsHairStrandsSupported(EHairStrandsShaderType::All, Parameters.Platform) || !IsComplexTileType(TilType)))
 		{
 			return false;
 		}
@@ -328,19 +346,22 @@ void FMegaLightsViewContext::GenerateSamples(
 		}
 
 		const bool bVisualizeLightLoopIterations = VisualizeLightLoopIterationsMode == 2;
+		const bool bHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands || (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
 
-		for (const int32 TileType : ShadingTileTypes)
+		for (const int32 ShadingTileType : ShadingTileTypes)
 		{
-
-			if (!View.bLightGridHasRectLights && IsRectLightTileType((MegaLights::ETileType)TileType))
+			const MegaLights::ETileType TileType = (MegaLights::ETileType)ShadingTileType;
+			if (!View.bLightGridHasRectLights && IsRectLightTileType(TileType))
 			{
 				continue;
 			}
 
-			if (!View.bLightGridHasTexturedLights && IsTexturedLightTileType((MegaLights::ETileType)TileType))
+			if (!View.bLightGridHasTexturedLights && IsTexturedLightTileType(TileType))
 			{
 				continue;
 			}
+
+			const bool bIsComplexTile = MegaLights::IsComplexTileType(TileType);
 
 			FGenerateLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateLightSamplesCS::FParameters>();
 			PassParameters->IndirectArgs = DownsampledTileIndirectArgs;
@@ -368,22 +389,23 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->HistoryVisibleLightHashViewSizeInTiles = HistoryVisibleLightHashViewSizeInTiles;
 
 			FGenerateLightSamplesCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FGenerateLightSamplesCS::FTileType>(TileType);
+			PermutationVector.Set<FGenerateLightSamplesCS::FTileType>(ShadingTileType);
 			PermutationVector.Set<FGenerateLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 			PermutationVector.Set<FGenerateLightSamplesCS::FGuideByHistory>(VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr);
 			PermutationVector.Set<FGenerateLightSamplesCS::FInputType>(uint32(InputType));
 			PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebugPass || bVisualizeLightLoopIterations);
 			PermutationVector.Set<FGenerateLightSamplesCS::FReferenceMode>(bReferenceMode);
+			PermutationVector.Set<FGenerateLightSamplesCS::FHairComplexTransmittance>(bHairComplexTransmittance && bIsComplexTile);
 			auto ComputeShader = View.ShaderMap->GetShader<FGenerateLightSamplesCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("GenerateSamples DownsampleFactor:%dx%d SamplesPerPixel:%dx%d TileType:%s",
-					DownsampleFactor.X, DownsampleFactor.Y, NumSamplesPerPixel2d.X, NumSamplesPerPixel2d.Y, MegaLights::GetTileTypeString((MegaLights::ETileType)TileType)),
+					DownsampleFactor.X, DownsampleFactor.Y, NumSamplesPerPixel2d.X, NumSamplesPerPixel2d.Y, MegaLights::GetTileTypeString(TileType)),
 				ComputeShader,
 				PassParameters,
 				DownsampledTileIndirectArgs,
-				TileType * sizeof(FRHIDispatchIndirectParameters));
+				ShadingTileType * sizeof(FRHIDispatchIndirectParameters));
 		}
 	}
 

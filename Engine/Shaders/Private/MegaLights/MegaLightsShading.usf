@@ -443,6 +443,11 @@ void ShadeLightSamplesCS(
 										break;
 									}
 								}
+								#elif USE_HAIR_COMPLEX_TRANSMITTANCE
+								if (Material.bNeedsComplexTransmittance)
+								{
+									LightData.HairTransmittance = EvaluateDualScattering(Material.DiffuseColor, Material.WorldNormal, Material.Roughness, CameraVector, -LightData.Direction);
+								}
 								#endif
 
 								FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(

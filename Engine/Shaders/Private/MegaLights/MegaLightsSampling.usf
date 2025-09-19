@@ -84,10 +84,10 @@ FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float3 Tran
 
 	LightData.ShadowedBits = 0;
 
-	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
-	if (Material.bIsHair)
+	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS || USE_HAIR_COMPLEX_TRANSMITTANCE
+	if (Material.bNeedsComplexTransmittance)
 	{
-		LightData.HairTransmittance = EvaluateDualScattering(Material.GBuffer, CameraVector, -LightData.Direction);
+		LightData.HairTransmittance = EvaluateDualScattering(Material.DiffuseColor, Material.WorldNormal, Material.Roughness, CameraVector, -LightData.Direction);
 	}
 	#endif
 
