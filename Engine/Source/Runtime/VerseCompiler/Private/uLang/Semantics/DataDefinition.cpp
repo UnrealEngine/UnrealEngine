@@ -27,6 +27,33 @@ CExprDefinition* CDataDefinition::GetIrNode(bool bForce) const
     return static_cast<CExprDefinition*>(CDefinition::GetIrNode(bForce));
 }
 
+// Only callable Phase > Deferred_Attributes
+bool CDataDefinition::IsNativeRepresentation() const
+{
+    if (IsNative())
+    {
+        return true;
+    }
+
+    if (HasPredictsAttribute())
+    {
+        // A data member with <predicts> and non-class type uses a native representation.
+        const CClassDefinition* MaybeClass = SemanticTypeUtils::RemovePointer(GetType(), ETypePolarity::Positive)->GetNormalType().AsNullable<CClassDefinition>();
+        if (!MaybeClass)
+        {
+            return true;
+        }
+    }
+
+    CSemanticProgram& Program = _EnclosingScope.GetProgram();
+    if (GetAttributesWithAttribute(Program._customAttributeHandler, Program).IsFilled())
+    {
+        return true;
+    }
+
+    return false;
+}
+
 CUTF8String CDataDefinition::GetScopePath(uLang::UTF8Char SeparatorChar, CScope::EPathMode Mode) const
 {
     CUTF8String EnclosingScopePath = _EnclosingScope.GetScopePath(SeparatorChar, Mode);

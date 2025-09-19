@@ -2422,24 +2422,38 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		UStruct* ImportStruct = Cast<UStruct>(Op.ImportStruct.Get().ExtractUObject());
 
+		bool bNativeRepresentation = Op.bNativeBound;
+		bool bPredicts = false;
+
 		auto Inherited = GetOperands(Op.Inherited);
-		TArray<VClass*> InheritedClasses = {};
+		TArray<VClass*> InheritedClasses;
 		int32 NumInherited = Inherited.Num();
 		InheritedClasses.Reserve(NumInherited);
-		bool bInheritsNativeRepresentation = false;
 		for (int32 Index = 0; Index < NumInherited; ++Index)
 		{
 			const VValue CurrentArg = GetOperand(Inherited[Index]);
 			REQUIRE_CONCRETE(CurrentArg);
-			VClass* Class = &CurrentArg.StaticCast<VClass>();
-			InheritedClasses.Add(Class);
-			bInheritsNativeRepresentation |= Class->IsNativeRepresentation();
+			VClass& Class = CurrentArg.StaticCast<VClass>();
+			bNativeRepresentation |= Class.IsNativeRepresentation();
+			bPredicts |= Class.IsPredicts();
+			InheritedClasses.Add(&Class);
+		}
+
+		for (int32 Index = 0; Index < Op.Archetype->NumEntries; ++Index)
+		{
+			VArchetype::VEntry& Entry = Op.Archetype->Entries[Index];
+			bNativeRepresentation |= EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::NativeRepresentation);
+			bPredicts |= EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::Predicts);
 		}
 
 		VClass::EFlags Flags = Op.Flags;
-		if (Op.bNativeBound || Attrs.Num() > 0 || bInheritsNativeRepresentation)
+		if (bNativeRepresentation || bPredicts)
 		{
 			EnumAddFlags(Flags, VClass::EFlags::NativeRepresentation);
+		}
+		if (bPredicts)
+		{
+			EnumAddFlags(Flags, VClass::EFlags::Predicts);
 		}
 
 		// We're doing this because the placeholder during codegen time isn't yet concrete.

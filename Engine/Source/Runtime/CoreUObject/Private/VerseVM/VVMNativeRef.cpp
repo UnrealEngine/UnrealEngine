@@ -281,7 +281,7 @@ FOpResult VNativeRef::GetStruct(FAllocationContext Context, const void* Data, US
 	ArchetypeEntries.Reserve(Shape->GetNumFields());
 	for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
 	{
-		ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
+		ArchetypeEntries.Add(VArchetype::VEntry::ObjectField(Context, *ShapeEntry->Key));
 	}
 	VArchetype& Archetype = VArchetype::New(Context, VValue(), ArchetypeEntries);
 	VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);

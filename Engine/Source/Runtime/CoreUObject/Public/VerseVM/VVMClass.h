@@ -46,8 +46,8 @@ public:
 enum class EArchetypeEntryFlags : uint8
 {
 	None = 0,
-	/// If the entry in the archetype represents a native field.
-	Native = 1 << 0,
+	/// If the entry in the archetype requires a native property type.
+	NativeRepresentation = 1 << 0,
 	/// If the entry in the archetype will be default-initialized by an expression.
 	HasDefaultValueExpression = 1 << 1,
 	/// If the field's FProperty should have the CPF_InstancedReference flag.
@@ -67,14 +67,14 @@ struct VArchetype : VCell
 
 	struct VEntry
 	{
-		static VEntry Constant(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType, VValue InValue);
-		static VEntry Field(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType);
-		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType);
+		static VEntry Constant(FAllocationContext Context, VUniqueString& InQualifiedField, VValue InType, VValue InValue);
+		static VEntry Field(FAllocationContext Context, VUniqueString& InQualifiedField, VValue InType);
+		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InQualifiedField, VValue InType);
 
 		static VEntry ObjectField(FAllocationContext Context, VUniqueString& InQualifiedField);
 
 		bool IsConstant() const;
-		bool IsNative() const;
+		bool IsNativeRepresentation() const;
 		bool UseCRCName() const;
 		bool HasDefaultValueExpression() const;
 		bool IsInstanced() const;
@@ -172,6 +172,7 @@ struct VClass : VNamedType
 	bool IsNativeRepresentation() const { return EnumHasAllFlags(Flags, EFlags::NativeRepresentation); }
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
+	bool IsPredicts() const { return EnumHasAllFlags(Flags, EFlags::Predicts); }
 
 	TArrayView<TWriteBarrier<VClass>> GetInherited() { return {Inherited, NumInherited}; }
 	VArchetype& GetArchetype() const { return *Archetype.Get(); }
@@ -269,7 +270,7 @@ private:
 
 	VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
-		TFunction<FProperty*(VArchetype::VEntry&, int32, bool)>&& CreateProperty,
+		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);

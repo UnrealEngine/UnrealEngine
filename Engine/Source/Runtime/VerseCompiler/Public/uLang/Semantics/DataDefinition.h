@@ -73,6 +73,8 @@ public:
     UE_API void SetIrNode(CExprDefinition* AstNode);
     UE_API CExprDefinition* GetIrNode(bool bForce = false) const;
 
+    UE_API bool IsNativeRepresentation() const;
+
     void             SetType(const CTypeBase* Type) { _Type = Type; }
     const CTypeBase* GetType() const { return _Type; }
 

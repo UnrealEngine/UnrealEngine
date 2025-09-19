@@ -215,7 +215,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		LegacyProperty->DestroyValue(DeserializedData);
 
 		// Store in this property's data value
-		if (!bNative && Type.Follow().IsCellOfType<Verse::VPointerType>())
+		if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
 			if (RestValue.CanDefQuickly())
 			{

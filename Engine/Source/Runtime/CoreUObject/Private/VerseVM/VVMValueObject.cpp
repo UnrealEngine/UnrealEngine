@@ -234,7 +234,7 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 		Entries.Reserve(Fields.Num());
 		for (TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>& Field : Fields)
 		{
-			Entries.Add(VArchetype::VEntry::Field(Context, *Field.Key, false, false, false, VValue()));
+			Entries.Add(VArchetype::VEntry::ObjectField(Context, *Field.Key));
 		}
 		VArchetype& Archetype = VArchetype::New(Context, VValue(), Entries);
 
