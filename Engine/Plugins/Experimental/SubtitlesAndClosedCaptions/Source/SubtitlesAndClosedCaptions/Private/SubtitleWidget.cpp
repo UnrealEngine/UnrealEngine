@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SubtitleTextBlock.h"
+#include "SubtitleWidget.h"
 #include "Components/Border.h"
 #include "Components/TextBlock.h"
 #include "SubtitlesAndClosedCaptionsModule.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitleTextBlock)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitleWidget)
 
-void USubtitleTextBlock::NativeConstruct()
+void USubtitleWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
@@ -42,7 +42,7 @@ void USubtitleTextBlock::NativeConstruct()
 	}
 }
 
-void USubtitleTextBlock::StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle)
+void USubtitleWidget::StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle)
 {
 	// Pick which UextBlock is relevant by category....
 	UTextBlock* TextToModify = nullptr;
@@ -93,7 +93,7 @@ void USubtitleTextBlock::StartDisplayingSubtitle(const FSubtitleAssetData& Subti
 	}
 }
 
-void USubtitleTextBlock::StopDisplayingSubtitle(const ESubtitleType SubtitleType)
+void USubtitleWidget::StopDisplayingSubtitle(const ESubtitleType SubtitleType)
 {
 	UTextBlock* TextToModify = nullptr;
 	UBorder* BorderToModify = nullptr;

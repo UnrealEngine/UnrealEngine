@@ -270,18 +270,18 @@ bool USubtitlesSubsystem::TryCreateUMGWidget()
 	// Set up the UMG widget
 	const USubtitlesSettings* Settings = GetDefault<USubtitlesSettings>();
 	check(Settings != nullptr);
-	const TSubclassOf<USubtitleTextBlock>& WidgetToUse = Settings->GetWidget();
+	const TSubclassOf<USubtitleWidget>& WidgetToUse = Settings->GetWidget();
 	if (IsValid(WidgetToUse))
 	{
-		SubtitleWidget = CreateWidget<USubtitleTextBlock>(GetWorld(), WidgetToUse);
+		SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUse);
 	}
 	else
 	{
 		// Fallback to default widget (not set by user):
-		const TSubclassOf<USubtitleTextBlock>& WidgetToUseDefault = Settings->GetWidgetDefault();
+		const TSubclassOf<USubtitleWidget>& WidgetToUseDefault = Settings->GetWidgetDefault();
 		if (IsValid(WidgetToUseDefault))
 		{
-			SubtitleWidget = CreateWidget<USubtitleTextBlock>(GetWorld(), WidgetToUseDefault);
+			SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUseDefault);
 		}
 	}
 	bInitializedWidget = false;

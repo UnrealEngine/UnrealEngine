@@ -4,7 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "Math/Color.h"
-#include "SubtitleTextBlock.h"
+#include "SubtitleWidget.h"
 #include "SubtitlesSettings.generated.h"
 
 
@@ -16,14 +16,14 @@ class USubtitlesSettings : public UDeveloperSettings
 public:
 	USubtitlesSettings();
 
-	const TSubclassOf<USubtitleTextBlock>& GetWidget() const { return SubtitleWidgetToUse; }
-	const TSubclassOf<USubtitleTextBlock>& GetWidgetDefault() const { return SubtitleWidgetToUseDefault; }
+	const TSubclassOf<USubtitleWidget>& GetWidget() const { return SubtitleWidgetToUse; }
+	const TSubclassOf<USubtitleWidget>& GetWidgetDefault() const { return SubtitleWidgetToUseDefault; }
 
 protected:
 
 	UPROPERTY(config, EditDefaultsOnly, Category = Subtitles, AdvancedDisplay)
-	TSubclassOf<USubtitleTextBlock> SubtitleWidgetToUse;
+	TSubclassOf<USubtitleWidget> SubtitleWidgetToUse;
 
 	UPROPERTY(config)
-	TSubclassOf<USubtitleTextBlock> SubtitleWidgetToUseDefault; // fallback for SubtitleWidgetToUse (not set by user)
+	TSubclassOf<USubtitleWidget> SubtitleWidgetToUseDefault; // fallback for SubtitleWidgetToUse (not set by user)
 };
