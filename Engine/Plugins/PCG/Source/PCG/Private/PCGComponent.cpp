@@ -4134,6 +4134,13 @@ void UPCGComponent::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 		{
 			if (GeneratedResource)
 			{
+				// Avoid changing transient state when switching to preview mode on marked as transient resources.
+				// When serializing a component we need its marked as transient resources to remain unchanged so they get serialized properly.
+				if (NewEditingMode == EPCGEditorDirtyMode::Preview && GeneratedResource->IsMarkedTransientOnLoad())
+				{
+					continue;
+				}
+
 				GeneratedResource->ChangeTransientState(NewEditingMode);
 				bShouldMarkDirty = true;
 			}
