@@ -13,18 +13,8 @@ namespace Verse
 {
 
 DEFINE_DERIVED_VCPPCLASSINFO(VTaskGroup);
+DEFINE_TRIVIAL_VISIT_REFERENCES(VTaskGroup);
 TGlobalTrivialEmergentTypePtr<&VTaskGroup::StaticCppClassInfo> VTaskGroup::GlobalTrivialEmergentType;
-
-template <typename TVisitor>
-void VTaskGroup::VisitReferencesImpl(TVisitor& Visitor)
-{
-	FCellUniqueLock Lock(Mutex);
-
-	for (TSet<TWeakBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
-	{
-		Visitor.Visit(Iter->Get(), TEXT("ActiveTasks"));
-	}
-}
 
 void VTaskGroup::ConductCensusImpl()
 {
