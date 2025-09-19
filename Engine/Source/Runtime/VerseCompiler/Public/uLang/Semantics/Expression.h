@@ -2017,8 +2017,14 @@ class CExprSet : public CExprUnaryOp
 {
 public:
     CExprSet(bool bIsLive, TSPtr<CExpressionBase> Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
+        : CExprSet{bIsLive, nullptr, Move(Operand), VstMappingType}
+    {
+    }
+
+    CExprSet(bool bIsLive, const CCaptureControlScope* LiveScope, TSPtr<CExpressionBase> Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
         : CExprUnaryOp{Move(Operand), VstMappingType}
         , _bIsLive{bIsLive}
+        , _LiveScope{LiveScope}
     {
     }
 
@@ -2028,6 +2034,7 @@ public:
     UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
     bool _bIsLive;
+    const CCaptureControlScope* _LiveScope = nullptr;
 };
 
 /**
@@ -2036,12 +2043,12 @@ public:
 class CExprNewPointer : public CExpressionBase
 {
 public:
-    bool _bIsLive;
+    const CCaptureControlScope* _LiveScope;
     const TSRef<CExpressionBase> _Value;
     
-    CExprNewPointer(const CPointerType* PointerType, bool bIsLive, TSRef<CExpressionBase> Value)
+    CExprNewPointer(const CPointerType* PointerType, const CCaptureControlScope* LiveScope, TSRef<CExpressionBase> Value)
         : CExpressionBase(PointerType)
-        , _bIsLive(bIsLive)
+        , _LiveScope(LiveScope)
         , _Value(Move(Value))
     {
     }

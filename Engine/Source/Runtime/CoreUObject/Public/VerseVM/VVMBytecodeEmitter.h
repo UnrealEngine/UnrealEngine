@@ -42,6 +42,11 @@ struct FOpEmitter
 		UnwindStack.Push(FUnwindRegion{FLabel(0), 0, false});
 	}
 
+	VUniqueString& GetFilePath()
+	{
+		return *FilePath;
+	}
+
 	bool IsEmpty() const { return OpBytes.IsEmpty(); }
 
 	FConstantIndex AllocateConstant(VValue Constant)

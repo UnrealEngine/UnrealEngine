@@ -28,13 +28,32 @@ inline bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
-	for (auto I = AwaitTasks.CreateConstIterator(); I; ++I)
+	TMap<VTask*, int32> Visited;
+	for (auto Last = AwaitTasks.GetData(), I = Last + AwaitTasks.Num(); I != Last; --I)
 	{
-		if (!ContainsAwaitTask(*I->Key, *I->Value))
+		auto& [Task, AwaitPC] = *(I - 1);
+		if (!ContainsAwaitTask(*Task, *AwaitPC))
 		{
 			continue;
 		}
-		if (F(*I->Key))
+		if (Visited.Contains(Task.Get()))
+		{
+			continue;
+		}
+		Visited.Emplace(Task.Get(), I - Last - 1);
+	}
+	for (auto Last = AwaitTasks.Num(), I = 0; I != Last; ++I)
+	{
+		auto& [Task, AwaitPC] = AwaitTasks[I];
+		if (!ContainsAwaitTask(*Task, *AwaitPC))
+		{
+			continue;
+		}
+		if (Visited[Task.Get()] != I)
+		{
+			continue;
+		}
+		if (F(*Task))
 		{
 			return true;
 		}

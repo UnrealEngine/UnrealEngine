@@ -36,17 +36,24 @@ void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 		}
 	}
 	FCellUniqueLock Lock(Mutex);
-	for (auto I = AwaitTasks.CreateIterator(); I; ++I)
+	TSet<VTask*> Visited;
+	for (auto Last = AwaitTasks.GetData(), I = Last + AwaitTasks.Num(); I != Last; --I)
 	{
-		if (ContainsAwaitTask(*I->Key, *I->Value))
+		auto& [Task, AwaitPC] = *(I - 1);
+		bool ContainedTask;
+		if (ContainsAwaitTask(*Task, *AwaitPC) && (Visited.Add(Task.Get(), &ContainedTask), !ContainedTask))
 		{
-			Visitor.Visit(I->Key, TEXT("Tasks"));
+			Visitor.Visit(Task, TEXT("Tasks"));
 		}
 		else
 		{
-			I.RemoveCurrent();
+			AwaitPC = nullptr;
 		}
 	}
+	AwaitTasks.RemoveAll([](const auto& Arg) {
+		const auto& [Task, AwaitPC] = Arg;
+		return !AwaitPC;
+	});
 	Visitor.ReportNativeBytes(GetAllocatedSize());
 }
 
@@ -64,16 +71,10 @@ void VRefRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& 
 {
 	FCellUniqueLock Lock(Mutex);
 	TNativeAllocationGuard NativeAllocationGuard{this};
-	// `Emplace` invalidates iterators, even when the added element is
-	// already in the set.
-	TWriteBarrier Key{Context, Task};
-	if (!AwaitTasks.Contains(Key))
-	{
-		AwaitTasks.Emplace(::MoveTemp(Key), &AwaitPC);
-	}
+	AwaitTasks.Emplace(TWriteBarrier{Context, Task}, &AwaitPC);
 }
 
-bool VRefRareData::ContainsAwaitTask(VTask& Task, const FOp& AwaitPC)
+bool VRefRareData::ContainsAwaitTask(const VTask& Task, const FOp& AwaitPC)
 {
 	if (Task.bRunning)
 	{

@@ -1891,14 +1891,14 @@ private:
 
     TSRef<CExprSet> GenSet(CExprSet& AstNode)
     {
-        return NewIrNode<CExprSet>(AstNode._bIsLive, GenNode(*AstNode.Operand()));
+        return NewIrNode<CExprSet>(AstNode._bIsLive, AstNode._LiveScope, GenNode(*AstNode.Operand()));
     }
 
     TSRef<CExprNewPointer> GenNewPointer(CExprNewPointer& AstNode)
     {
         return NewIrNode<CExprNewPointer>(
             static_cast<const CPointerType*>(AstNode.GetResultType(_Program)),
-            AstNode._bIsLive,
+            AstNode._LiveScope,
             GenNode(*AstNode._Value));
     }
 

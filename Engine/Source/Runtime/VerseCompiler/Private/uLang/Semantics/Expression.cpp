@@ -931,7 +931,7 @@ bool CExprNewPointer::operator==(const CExpressionBase& Other) const
         return false;
     }
 
-    if (_bIsLive != OtherNewPointer._bIsLive)
+    if (_LiveScope != OtherNewPointer._LiveScope)
     {
         return false;
     }
