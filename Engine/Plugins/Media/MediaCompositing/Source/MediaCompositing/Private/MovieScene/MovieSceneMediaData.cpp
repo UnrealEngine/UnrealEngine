@@ -85,6 +85,12 @@ void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& 
 		}
 	}
 
+	if (InMediaPlayerStore)
+	{
+		// The proxy layer index is the "row index" of the media section, which can be used to determine priority.
+		InMediaPlayerStore->SetMediaPlayerPriority(MediaPlayer, InProxyLayerIndex);
+	}
+	
 	MediaPlayer->PlayOnOpen = false;
 	MediaPlayer->OnMediaEvent().AddRaw(this, &FMovieSceneMediaData::HandleMediaPlayerEvent);
 	MediaPlayer->AddToRoot();

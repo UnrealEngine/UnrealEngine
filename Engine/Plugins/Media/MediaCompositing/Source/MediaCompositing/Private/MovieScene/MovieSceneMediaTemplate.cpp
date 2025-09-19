@@ -857,16 +857,45 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 			Params.MediaSoundComponent->SetMediaPlayer(nullptr);
 		}
 	}
+	
+	TSharedPtr<FMediaTextureSampleQueue> PreRollSampleQueue;
+
+	if (IsEvaluating)
+	{
+		// Make sure to transfer the sample queue used for pre-roll (on the first evaluation), even if it
+		// isn't used by a media texture, otherwise it will block the player by not consuming the samples.
+		PreRollSampleQueue = SectionData->TransferSampleQueue();
+	}
 
 	if (Params.MediaTexture != nullptr)
 	{
 		if (IsEvaluating)
 		{
-			#if MOVIESCENEMEDIATEMPLATE_TRACE_EVALUATION
-				GLog->Logf(ELogVerbosity::Log, TEXT("Setting media player %p on media texture %p"), MediaPlayer, Params.MediaTexture.Get());
-			#endif
+			// Don't steal the media texture from higher priority players.
+			bool bCanUsePlayer = true;
 
-			Params.MediaTexture->SetMediaPlayer(MediaPlayer, SectionData->TransferSampleQueue());
+			if (const TSharedPtr<FMovieSceneMediaPlayerStore> MediaPlayerStore = FMovieSceneMediaPlayerStoreContainer::GetOrAdd(PersistentData).GetMediaPlayerStore())
+			{
+				// All players managed by a media data section will have an associated priority (derived from the media section's row index)
+				// that we can use to resolve which player should be used for that media texture. We compare the current player, i.e.
+				// the one currently assigned to the texture, with the new one from this section.
+				// Currently, since the priority is the row index, we want the lowest row index (i.e. top most in the sequencer)
+				// to be used. This corresponds to the "lower" priority value winning.
+				TOptional<int32> CurrentPriority = MediaPlayerStore->GetMediaPlayerPriority(Params.MediaTexture->GetMediaPlayer());
+				TOptional<int32> NewPriority = MediaPlayerStore->GetMediaPlayerPriority(MediaPlayer);
+				if (CurrentPriority.IsSet() && NewPriority.IsSet() && NewPriority.GetValue() > CurrentPriority.GetValue())
+				{
+					bCanUsePlayer = false;
+				}
+			}
+
+			if (bCanUsePlayer)
+			{
+#if MOVIESCENEMEDIATEMPLATE_TRACE_EVALUATION
+				GLog->Logf(ELogVerbosity::Log, TEXT("Setting media player %p on media texture %p"), MediaPlayer, Params.MediaTexture.Get());
+#endif
+				Params.MediaTexture->SetMediaPlayer(MediaPlayer, PreRollSampleQueue);
+			}
 		}
 		else if (Params.MediaTexture->GetMediaPlayer() == MediaPlayer)
 		{
@@ -875,15 +904,6 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 			#endif
 
 			Params.MediaTexture->SetMediaPlayer(nullptr);
-		}
-	}
-	else
-	{
-		// Make sure to discard the sample queue used for pre-roll if it isn't transferred to a media texture
-		// otherwise it will block the player by not consuming the samples.
-		if (IsEvaluating)
-		{
-			SectionData->TransferSampleQueue();
 		}
 	}
 
