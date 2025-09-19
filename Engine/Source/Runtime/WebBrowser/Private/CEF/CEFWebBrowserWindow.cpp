@@ -2928,7 +2928,7 @@ bool FCEFWebBrowserWindow::HasCorrectNativeCefBuffer() const
 
 void FCEFWebBrowserWindow::SetUseCapturedCefBuffer(const bool bValue)
 {
-#if UE_CEF_HAS_RESIZE_BUG
+#if UE_CEF_HAS_RESIZE_BUG && UE_WITH_CAPTURED_CEF_BUFFER
 	if (bValue)
 	{
 		if (!CapturedCefBuffer.IsValid())

@@ -3,10 +3,14 @@
 
 #pragma once
 
+
+#define UE_WITH_CAPTURED_CEF_BUFFER (WITH_ENGINE && WITH_CEF3)
+
+
 #include "Layout/Geometry.h"
 #include "Rendering/DrawElements.h"
 
-#if WITH_CEF3
+#if UE_WITH_CAPTURED_CEF_BUFFER
 #include "Engine/Texture2D.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "Styling/SlateBrush.h"
@@ -37,12 +41,13 @@ public:
 private:
 
 
+#if UE_WITH_CAPTURED_CEF_BUFFER
+
+	
 	bool IsBufferValid() const; 
 	uint32 CalculateBufferNumBytes() const;
 	
 
-#if WITH_CEF3
-	
 	TArray<uint8> BufferData;
 	FIntPoint BufferDimensions = FIntPoint::ZeroValue;
 
@@ -52,6 +57,7 @@ private:
 	bool bHasPaintObjects = false;
 	TStrongObjectPtr<UTexture2D> PaintTexture;
 	FSlateBrush PaintSlateBrush;
+
 	
 #endif
 };
