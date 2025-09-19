@@ -563,6 +563,7 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 		{
 			// Duplicate texture and change access flags (editor only). This duplicate texture will be used by the normal logic below.
 			FObjectDuplicationParameters DuplicationParams(Texture2D, /*Outer=*/this);
+			DuplicationParams.FlagMask = GetFlags() & ~(RF_Standalone | RF_Public);
 			DuplicateTexture = CastChecked<UTexture2D>(StaticDuplicateObjectEx(DuplicationParams));
 		}
 
