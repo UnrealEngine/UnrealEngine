@@ -981,8 +981,15 @@ namespace Jupiter.Controllers
 
 			BlockContext blockContext = BlockContext.FromObject(buildRecord.BuildObject);
 
-			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
-			await _buildStore.PutBuildPartAsync(ns, bucket, buildId, partId, partName, ttl);
+			try
+			{
+				uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
+				await _buildStore.PutBuildPartAsync(ns, bucket, buildId, partId, partName, ttl);
+			}
+			catch (ResourceHasToManyRequestsException)
+			{
+				return StatusCode(StatusCodes.Status429TooManyRequests);
+			}
 
 			try
 			{
