@@ -2496,10 +2496,13 @@ namespace UE::Mutable::Private
 	}
 	
 	void GenerateBulkDataFilesListWithFileLimit(
+		FGuid ObjectId,
 		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		uint32 NumFilesPerBucket,
+		bool bAllowFileCategoryOverride,
 		bool bAllowSplit,
+		const ITargetPlatform& TargetPlatform,
 		TArray<FFile>& OutBulkDataFiles)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateBulkDataFilesListWithFileLimit);
@@ -2578,10 +2581,59 @@ namespace UE::Mutable::Private
 		
 		// Limited number of files in each bucket. Find the ideal file distribution between categories based on the accumulated size of their resources.
 		TArray<FFileCategory> Categories;
+		TArray<FFileCategoryOverride> FileCategoryOverrides;
+
+		using namespace UE::DerivedData;
+		FCacheKey DDCKey;
+
+		if (bAllowFileCategoryOverride)
+		{
+			// Generate DDC Key;
+			TArray<uint8> Bytes;
+			FMemoryWriter Ar(Bytes, /*bIsPersistent=*/ true);
+
+			Ar << ObjectId;
+
+			int32 CategoryOverrideDerivedDataVersion = 0x3c507a2f;
+			Ar << CategoryOverrideDerivedDataVersion;
+
+			FString PlatformName = TargetPlatform.PlatformName();
+			Ar << PlatformName;
+
+			DDCKey.Bucket = FCacheBucket(TEXT("CustomizableObject"));
+			DDCKey.Hash = FIoHashBuilder::HashBuffer(MakeMemoryView(Bytes));
+
+
+			// Request FileCategory Overrides for TargetPlatform
+			FCacheGetValueRequest DDCRequest;
+			DDCRequest.Key = DDCKey;
+
+			FRequestOwner RequestOwner(UE::DerivedData::EPriority::Blocking);
+			GetCache().GetValue({ DDCRequest }, RequestOwner, [&FileCategoryOverrides](FCacheGetValueResponse&& Response) mutable
+				{
+					if (Response.Status == EStatus::Ok)
+					{
+						const FCompressedBuffer& CompressedBuffer = Response.Value.GetData();
+						if (ensure(!CompressedBuffer.IsNull()))
+						{
+							check(Response.Value.GetRawSize() % sizeof(FFileCategoryOverride) == 0);
+							
+							const int32 NumCategories = Response.Value.GetRawSize() / sizeof(FFileCategoryOverride);
+							FileCategoryOverrides.SetNum(NumCategories);
+							
+							bool bSuccess = CompressedBuffer.TryDecompressTo(MakeMemoryView(FileCategoryOverrides));
+						}
+					}
+				});
+			RequestOwner.Wait();
+		}
+
 
 		for (FFileBucket& Bucket : FileBuckets)
 		{
 			uint32 NumFiles = 0;
+
+			bool bCanOverride = bAllowFileCategoryOverride;
 
 			for (FFileCategory& Category : Bucket.Categories)
 			{
@@ -2593,9 +2645,56 @@ namespace UE::Mutable::Private
 
 					NumFiles += Category.NumFiles;
 				}
+
+				if (bAllowFileCategoryOverride)
+				{
+					FFileCategoryOverride* CategoryOverride = FileCategoryOverrides.FindByPredicate(
+						[Category](const FFileCategoryOverride& C) { return C.Id == Category.Id; });
+
+					// Can't override if there's no override data or if the override doesn't have the minimum required number of files.
+					const bool bIsValidOverride = CategoryOverride && (Category.DataSize == 0 || CategoryOverride->NumFiles >= 0);
+					bCanOverride = bCanOverride && bIsValidOverride;
+
+					if (!CategoryOverride)
+					{
+						FileCategoryOverrides.Add(FFileCategoryOverride({ .Id = Category.Id, .NumFiles = Category.NumFiles }));
+					}
+				}
+			}
+
+			if (bCanOverride)
+			{
+				for (FFileCategory& Category : Bucket.Categories)
+				{
+					FFileCategoryOverride* CategoryOverride = FileCategoryOverrides.FindByPredicate(
+						[Category](const FFileCategoryOverride& C) { return C.Id == Category.Id; });
+					if (ensure(CategoryOverride))
+					{
+						UE_LOG(LogMutable, Display, TEXT("Id [%s] - NumFiles [%d] -> [%d]."), *ObjectId.ToString(), Category.NumFiles, CategoryOverride->NumFiles);
+						Category.NumFiles = CategoryOverride->NumFiles;
+					}
+				}
 			}
 
 			Categories.Append(Bucket.Categories);
+		}
+
+		if (bAllowFileCategoryOverride && !FileCategoryOverrides.IsEmpty())
+		{
+			for (auto& CategoryOverride : FileCategoryOverrides)
+			{
+				UE_LOG(LogMutable, Display, TEXT("Id [%s] - Storing Override NumFiles [%d]."), *ObjectId.ToString(), CategoryOverride.NumFiles);
+			}
+
+			// Upload FileCategory Overrides to DDC.
+			FCachePutValueRequest DDCRequest;
+			DDCRequest.Key = DDCKey;
+			DDCRequest.Value = FValue::Compress(FSharedBuffer::MakeView(FileCategoryOverrides.GetData(), FileCategoryOverrides.Num() * sizeof(FFileCategoryOverride)));
+
+			FRequestOwner RequestOwner(UE::DerivedData::EPriority::Blocking);
+			RequestOwner.KeepAlive();
+
+			GetCache().PutValue({ DDCRequest }, RequestOwner);
 		}
 		
 		// Function to create the list of bulk data files. Blocks will be grouped by source Id.

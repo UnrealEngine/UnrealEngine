@@ -110,9 +110,10 @@ private:
 
 	FCompilationOptions Options;
 
-	MutableCompiledDataStreamHeader CustomizableObjectHeader;
-
 	FString CustomizableObjectName;
+	FGuid CustomizableObjectId;
+
+	MutableCompiledDataStreamHeader CustomizableObjectHeader;
 
 	// Used to save files to disk
 	FString FullFileName;
