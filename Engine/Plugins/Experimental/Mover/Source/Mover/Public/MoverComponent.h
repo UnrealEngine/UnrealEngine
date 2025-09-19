@@ -312,6 +312,12 @@ public:
 	MOVER_API void CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch=false);
 
 	/**
+	 * Check any active or queued movement features (layered moves, modifiers, etc.) for a matching gameplay tag.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	MOVER_API bool HasFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch = false) const;
+
+	/**
 	 * Queue an Instant Movement Effect to start at the end of this frame or start of the next subtick - whichever happens first. This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
 	 * @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub-type. 
 	 */
