@@ -54,10 +54,10 @@ private:
 	void ChangeOutputType(FDataflowOutput* Output, FName NewType);
 
 private:
-	UPROPERTY(EditAnywhere, Category = Variables, meta = (FixedLayout, ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Default Value", meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag VariablePropertyBag;
 
-	UPROPERTY(VisibleAnywhere, Category = Variables)
+	UPROPERTY(VisibleAnywhere, Category = Variable )
 	FName VariableName;
 
 	void RegisterHandlers();
