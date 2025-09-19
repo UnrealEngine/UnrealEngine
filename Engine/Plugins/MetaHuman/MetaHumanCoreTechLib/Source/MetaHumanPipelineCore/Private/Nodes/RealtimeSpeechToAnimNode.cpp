@@ -169,7 +169,7 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 		if (AudioBuffer.Num() == 16000) // Do we have the required 16000 sample audio buffer to run the next interaction of the speech solver. Currently always true to avoid initial deadtime but that may change.
 		{
-			// Yes, shift AudioBuffer down and add FrameBuffer to end of AudioBuffer to maintain 9600 samples
+			// Yes, shift AudioBuffer down and add FrameBuffer to end of AudioBuffer to maintain 16000 samples
 			FMemory::Memcpy(AudioBuffer.GetData(), &AudioBuffer.GetData()[320], (16000 - 320) * sizeof(float));
 			FMemory::Memcpy(&AudioBuffer.GetData()[16000 - 320], FrameBuffer.GetData(), 320 * sizeof(float));
 
@@ -252,7 +252,14 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 		return false;
 	}
 
-	Model = Runtime->CreateModelGPU(ModelData)->CreateModelInstanceGPU();
+	TSharedPtr<IModelGPU> GPUModel = Runtime->CreateModelGPU(ModelData);
+	if (!GPUModel)
+	{
+		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU model"));
+		return false;
+	}
+
+	Model = GPUModel->CreateModelInstanceGPU();
 	if (!Model)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create streaming speech to animation model"));

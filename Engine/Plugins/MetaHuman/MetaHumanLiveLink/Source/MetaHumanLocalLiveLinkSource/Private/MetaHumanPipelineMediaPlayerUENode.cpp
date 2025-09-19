@@ -130,7 +130,8 @@ bool FMediaPlayerUENode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 				return false;
 			}
 
-			bIsFirstFrame = true;
+			bIsFirstVideoFrame = true;
+			bIsFirstAudioFrame = true;
 
 			return true;
 		}
@@ -172,7 +173,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 				return false;
 			}
 
-			if (bIsFirstFrame && FPlatformTime::Seconds() > Start + SampleTimeout) // Only timeout on first frame - sample are not delivered if game thread is blocked
+			if (bIsFirstVideoFrame && bIsFirstAudioFrame && FPlatformTime::Seconds() > Start + SampleTimeout) // Only timeout on first frame - sample are not delivered if game thread is blocked
 			{
 				if (VideoPlayer && !VideoSample)
 				{
@@ -190,7 +191,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 			if (VideoPlayer && VideoFrames->Dequeue(VideoSample) && VideoSample.IsValid())
 			{
-				if (bIsFirstFrame)
+				if (bIsFirstVideoFrame)
 				{
 					const float Rate = VideoPlayer->GetVideoTrackFrameRate(VideoTrack, VideoTrackFormat);
 
@@ -210,7 +211,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 					FrameRate = FFrameRate(Numerator, Denominator);
 
-					bIsFirstFrame = false;
+					bIsFirstVideoFrame = false;
 				}
 
 				if (bAllowFrameDropping)
@@ -238,14 +239,14 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 				// Maybe this should be a configurable parameter? but ideally I'd like to get away from using
 				// it altogether and instead get the "low latency" issues fixed and run at 100Hz.
 
-				if (bIsFirstFrame)
+				if (bIsFirstAudioFrame)
 				{
 					FrameRate = FFrameRate(50, 1);
 
 					AudioFrameNumber = 0;
 					AudioFrameStartTime = FPlatformTime::Seconds();
 
-					bIsFirstFrame = false;
+					bIsFirstAudioFrame = false;
 				}
 
 				if (bAllowFrameDropping)

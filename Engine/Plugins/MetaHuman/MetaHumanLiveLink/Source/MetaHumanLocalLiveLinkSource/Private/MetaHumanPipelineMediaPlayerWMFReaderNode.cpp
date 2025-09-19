@@ -77,7 +77,7 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 			goto done;
 		}
 
-		if (bIsFirstFrame && FPlatformTime::Seconds() > Start + SampleTimeout) // Only timeout on first frame - sample may not be delivered if game thread is blocked
+		if (bIsFirstVideoFrame && FPlatformTime::Seconds() > Start + SampleTimeout) // Only timeout on first frame - sample may not be delivered if game thread is blocked
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::VideoTimeout);
 			InPipelineData->SetErrorNodeMessage(TEXT("Timeout sampling video"));
@@ -105,7 +105,7 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 		FPlatformProcess::Sleep(SampleWaitTime);
 	}
 
-	bIsFirstFrame = false;
+	bIsFirstVideoFrame = false;
 
 	Result = VideoSample->ConvertToContiguousBuffer(&Buffer);
 	if (FAILED(Result))
