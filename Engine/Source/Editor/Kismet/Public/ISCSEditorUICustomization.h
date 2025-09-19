@@ -70,6 +70,11 @@ public:
 	/** @return A component type that limits visible nodes when filtering the tree view */
 	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter(TArrayView<UObject*> Context) const { return nullptr; }
 
+	/** Optionally filter the given SubobjectDataHandles for the tree view as appropriate for this editor.
+	 * @return Whether any edits were made */
+	UE_EXPERIMENTAL(5.7, "The interface for filtering the sub object editor may change.")
+	virtual bool FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const { return false; }
+
 	/** Optionally sorts the given SubobjectDataHandles for the tree view as appropriate for this editor.
 	 * @return Whether any sorting was attempted */
 	virtual bool SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) { return false; }

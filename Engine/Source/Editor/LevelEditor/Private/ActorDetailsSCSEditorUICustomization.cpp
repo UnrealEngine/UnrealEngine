@@ -115,6 +115,16 @@ TSubclassOf<UActorComponent> FActorDetailsSCSEditorUICustomization::GetComponent
 	return nullptr;
 }
 
+bool FActorDetailsSCSEditorUICustomization::FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const
+{
+	bool bChanged = false;
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		bChanged = bChanged || Customization->FilterSubobjectData(SubobjectData);
+	}
+	return bChanged;
+}
+
 void FActorDetailsSCSEditorUICustomization::AddCustomization(TSharedPtr<ISCSEditorUICustomization> Customization)
 {
 	Customizations.AddUnique(Customization);

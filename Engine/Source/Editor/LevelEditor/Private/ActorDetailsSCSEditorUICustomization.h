@@ -27,6 +27,8 @@ public:
 	virtual EChildActorComponentTreeViewVisualizationMode GetChildActorVisualizationMode() const override;
 
 	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter(TArrayView<UObject*> Context) const override;
+	
+	virtual bool FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const override;
 
 	void AddCustomization(TSharedPtr<ISCSEditorUICustomization> Customization);
 	void RemoveCustomization(TSharedPtr<ISCSEditorUICustomization> Customization);

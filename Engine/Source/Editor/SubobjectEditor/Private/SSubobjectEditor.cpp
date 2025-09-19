@@ -2537,6 +2537,7 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 
 			if (UICustomization)
 			{
+				UICustomization->FilterSubobjectData(SubobjectData);
 				UICustomization->SortSubobjectData(SubobjectData);
 			}
 
