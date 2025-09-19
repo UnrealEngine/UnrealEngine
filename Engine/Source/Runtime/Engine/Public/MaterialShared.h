@@ -3330,6 +3330,8 @@ class FMaterialUpdateContext
 	EShaderPlatform ShaderPlatform;
 	/** True if the SyncWithRenderingThread option was specified. */
 	bool bSyncWithRenderingThread;
+	/** True if the SkipRecacheStaticPermutations option was specified. */
+	bool bSkipRecacheStaticPermutations;
 
 public:
 
@@ -3348,6 +3350,8 @@ public:
 			SyncWithRenderingThread = 0x2,
 			/* Recreates only the render state for all components (mutually exclusive with ReregisterComponents) */
 			RecreateRenderStates = 0x4,
+			/** Skip recache of material instance permutations. Only safe to use if you know that no shader code or static switches are changing. */
+			SkipRecacheStaticPermutations = 0x08,
 			/** Default options: Recreate render state, sync with rendering thread. */
 			Default = RecreateRenderStates | SyncWithRenderingThread,
 		};

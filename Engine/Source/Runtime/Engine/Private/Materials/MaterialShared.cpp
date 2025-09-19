@@ -4812,6 +4812,8 @@ FMaterialUpdateContext::FMaterialUpdateContext(uint32 Options, EShaderPlatform I
 	bool bRecreateRenderStates = ((Options & EOptions::RecreateRenderStates) != 0) && FApp::CanEverRender();
 
 	bSyncWithRenderingThread = (Options & EOptions::SyncWithRenderingThread) != 0;
+	bSkipRecacheStaticPermutations = (Options & EOptions::SkipRecacheStaticPermutations) != 0;
+
 	if (bReregisterComponents)
 	{
 		ComponentReregisterContext = MakeUnique<FGlobalComponentReregisterContext>();
@@ -4933,7 +4935,10 @@ FMaterialUpdateContext::~FMaterialUpdateContext()
 		MI->UpdateCachedData();
 #endif
 		MI->RecacheUniformExpressions(true);
-		MI->InitStaticPermutation(EMaterialShaderPrecompileMode::None);//bHasStaticPermutation can change.
+		if (!bSkipRecacheStaticPermutations)
+		{
+			MI->InitStaticPermutation(EMaterialShaderPrecompileMode::None);//bHasStaticPermutation can change.
+		}
 		if (MI->bHasStaticPermutationResource)
 		{
 			NumInstancesWithStaticPermutations++;
