@@ -520,7 +520,7 @@ namespace Jupiter.Implementation
 
 	public class ReferenceResolverSettings
 	{
-		public bool UseV2ReferenceResolving { get; set; } = false;
+		public bool UseV2ReferenceResolving { get; set; } = true;
 		public int ChunkSize { get; set; } = 64;
 	}
 
