@@ -561,6 +561,12 @@ private:
 		check(LiveLinkHubClient);
 		
 		const float TimeToWaitForRemoval = bWaitForSourceRemoval ? GetDefault<ULiveLinkHubSettings>()->SourceMaxCleanupTime : 0.f;
+		for (const FLiveLinkSubjectKey& Subject : LiveLinkHubClient->GetSubjects(true, true))
+		{
+			// Make sure we clear all subjects (including virtual subjects).
+			LiveLinkHubClient->RemoveVirtualSubject(Subject);
+		}
+
 		const bool bRemovedAllSources = LiveLinkHubClient->RemoveAllSourcesWithTimeout(TimeToWaitForRemoval);
 		
 		if (!bRemovedAllSources && bWaitForSourceRemoval)
