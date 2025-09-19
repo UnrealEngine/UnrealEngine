@@ -30,7 +30,7 @@ public:
 	UE_API UInterchangeMeshFactoryNode();
 
 	/**
-	 * Override Serialize() to restore SlotMaterialDependencies on load.
+	 * Override Serialize() to restore SlotMaterialDependencies and AssemblyPartDependencies on load.
 	 */
 	virtual void Serialize(FArchive& Ar) override
 	{
