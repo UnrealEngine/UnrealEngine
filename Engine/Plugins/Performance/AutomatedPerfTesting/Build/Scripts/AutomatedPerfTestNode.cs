@@ -903,13 +903,6 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.Add("waitforattach");
 			}
 
-			if (Config.ClearShaderCache)
-			{
-				// Not all platforms support -clearPSODriverCache. Future RHIs which support this concept should use a single flag. This may remain
-				// clearPSODriverCache or may be replaced by a new flag with a less implementation specific name.
-				ClientRole.CommandLineParams.Add("clearPSODriverCache");
-			}
-
 			if (!String.IsNullOrEmpty(Config.NullOSSPlatforms) && Config.NullOSSPlatforms.Split("+").Contains(Context.GetRoleContext(UnrealTargetRole.Client).Platform.ToString()))
 			{
 				ClientRole.CommandLineParams.Add("ini:Engine:[OnlineSubsystem]:DefaultPlatformService=Null");
