@@ -4,10 +4,7 @@
 
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #include "../Nanite/NaniteHZBCull.ush"
-
-#if TRANSLUCENCY_LIGHTING_VOLUME
 #include "../TranslucencyVolumeInjectionCommon.ush"
-#endif
 
 uint VolumeDownsampleFactorMultShift;
 

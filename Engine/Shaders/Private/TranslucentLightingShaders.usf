@@ -6,10 +6,10 @@
  */
 
 #include "Common.ush"
-#include "SHCommon.ush"
 #include "SceneTexturesCommon.ush"
 #include "BlueNoise.ush"
 #include "ComputeShaderUtils.ush"
+#include "TranslucencyVolumeInjectionCommon.ush"
 
 struct FWriteToSliceVertexOutput
 {
@@ -169,21 +169,6 @@ float3 HistoryTextureBilinearUVMax;
 
 float HistoryWeight;
 
-float GetBorderLerpFactor(float3 UVW)
-{
-	// Larger values result in a shorter transition distance
-	float TransitionScale = 10;
-
-	// Rescale the UVs to make the fade go to 0 before the edge of the volume
-	float3 FadeUVs = UVW * (1 + 4 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w) - 2 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w;
-	// Setup a 3d lerp factor going to 0 near the edge of the outer volume
-	float3 LerpFactors = saturate((.5f - abs(FadeUVs - .5f)) * TransitionScale);
-	float FinalLerpFactor = LerpFactors.x * LerpFactors.y * LerpFactors.z;
-	
-	//FinalLerpFactor = 1.0f;
-	return FinalLerpFactor;
-}
-
 /** Filters the volume lighting to reduce aliasing. */
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
 void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -233,7 +218,7 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	if (VolumeCascadeIndex == 1)
 	{
 		// fade out at border to prevent issues with usage of clamped sampler during shading passes
-		HistoryAlpha *= GetBorderLerpFactor(VolumeUV);
+		HistoryAlpha *= GetBorderLerpFactorFromVolumeUVs(VolumeUV, VolumeCascadeIndex);
 	}
 
 
