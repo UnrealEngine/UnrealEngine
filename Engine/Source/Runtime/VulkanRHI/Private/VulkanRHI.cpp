@@ -1272,15 +1272,10 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	check(IsImmediate());
 	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
 
-	//#todo-rco: Unbind all pending state
-/*
-	check(bPresent);
-	RHI->Present();
-*/
 	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 	check(!CommandBuffer.HasEnded() && !CommandBuffer.IsInsideRenderPass());
 
-	bool bNativePresent = Viewport->Present(*this, Device.GetPresentQueue(), bLockToVsync);
+	const bool bNativePresent = Viewport->Present(*this, bLockToVsync);
 	if (bNativePresent)
 	{
 		//#todo-rco: Check for r.FinishCurrentFrame

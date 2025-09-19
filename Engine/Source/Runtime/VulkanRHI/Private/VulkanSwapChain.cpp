@@ -90,7 +90,8 @@ static FAutoConsoleVariableRef CVarVulkanDebugVsync(
 
 #if !UE_BUILD_SHIPPING
 
-bool GSimulateLostSurfaceInNextTick = false;
+bool GSimulateLostSurfaceInNextPresent = false;
+bool GSimulateLostSurfaceInNextSwapChain = false;
 bool GSimulateSuboptimalSurfaceInNextTick = false;
 
 // A self registering exec helper to check for the VULKAN_* commands.
@@ -100,14 +101,20 @@ class FVulkanCommandsHelper : public FSelfRegisteringExec
 	{
 		if (FParse::Command(&Cmd, TEXT("VULKAN_SIMULATE_LOST_SURFACE")))
 		{
-			GSimulateLostSurfaceInNextTick = true;
-			Ar.Log(FString::Printf(TEXT("Vulkan: simulating lost surface next frame")));
+			GSimulateLostSurfaceInNextPresent = true;
+			Ar.Log(FString::Printf(TEXT("Vulkan: simulating lost surface next frame's present")));
 			return true;
 		}
 		else if (FParse::Command(&Cmd, TEXT("VULKAN_SIMULATE_SUBOPTIMAL_SURFACE")))
 		{
 			GSimulateSuboptimalSurfaceInNextTick = true;
 			Ar.Log(FString::Printf(TEXT("Vulkan: simulating suboptimal surface next frame")));
+			return true;
+		}
+		else if (FParse::Command(&Cmd, TEXT("VULKAN_SIMULATE_SWAPCHAIN_LOST_SURFACE")))
+		{
+			GSimulateLostSurfaceInNextSwapChain = true;
+			Ar.Log(FString::Printf(TEXT("Vulkan: simulating lost surface on next swapchain creation")));
 			return true;
 		}
 		else
@@ -120,9 +127,9 @@ static FVulkanCommandsHelper GVulkanCommandsHelper;
 
 VkResult SimulateErrors(VkResult Result)
 {
-	if (GSimulateLostSurfaceInNextTick)
+	if (GSimulateLostSurfaceInNextPresent)
 	{
-		GSimulateLostSurfaceInNextTick = false;
+		GSimulateLostSurfaceInNextPresent = false;
 		return VK_ERROR_SURFACE_LOST_KHR;
 	}
 
@@ -148,20 +155,20 @@ bool IsVulkanPreTransformEnabled(const FStaticShaderPlatform Platform)
 			&& CVarVulkanPreTransform.GetValueOnAnyThread() > 0;
 }
 
-FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevice, EPixelFormat& InOutPixelFormat, uint32 Width, uint32 Height, bool bIsFullScreen,
-	uint32* InOutDesiredNumBackBuffers, TArray<VkImage>& OutImages, int8 InLockToVsync, FVulkanPlatformWindowContext& WindowContext, FVulkanSwapChainRecreateInfo* RecreateInfo)
-	: SwapChain(VK_NULL_HANDLE)
-	, Device(InDevice)
-	, Surface(VK_NULL_HANDLE)
-	, WindowHandle(WindowContext.GetWindowHandle())
-	, CurrentImageIndex(-1)
-	, SemaphoreIndex(0)
-	, NumPresentCalls(0)
-	, NumAcquireCalls(0)
-	, Instance(InInstance)
-	, LockToVsync(InLockToVsync)
+FVulkanSwapChain* FVulkanSwapChain::Create(
+	VkInstance InInstance, FVulkanDevice& Device, EPixelFormat& InOutPixelFormat, 
+	uint32 Width, uint32 Height, bool bIsFullScreen,
+	uint32* InOutDesiredNumBackBuffers, TArray<VkImage>& OutImages, int8 LockToVsync, 
+	FVulkanPlatformWindowContext& WindowContext, FVulkanSwapChainRecreateInfo* RecreateInfo)
 {
-	NextPresentTargetTime = (FPlatformTime::Seconds() - GStartTime);
+#define VERIFYVULKANSURFACERESULT(VkFunction) \
+	{\
+		const VkResult ScopedResult = VkFunction; \
+		if (ScopedResult == VK_ERROR_SURFACE_LOST_KHR) { return nullptr; } \
+		if (ScopedResult < VK_SUCCESS) { VulkanRHI::VerifyVulkanResult(ScopedResult, #VkFunction, __FILE__, __LINE__); } \
+	}
+
+	VkSurfaceKHR Surface = VK_NULL_HANDLE;
 
 	if (RecreateInfo != nullptr && RecreateInfo->SwapChain != VK_NULL_HANDLE)
 	{
@@ -172,16 +179,41 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 	else
 	{
 		// let the platform create the surface
-		FVulkanPlatform::CreateSurface(WindowContext, Instance, &Surface);
+		FVulkanPlatform::CreateSurface(WindowContext, InInstance, &Surface);
 	}
 
+	ON_SCOPE_EXIT
+	{
+		if (RecreateInfo != nullptr)
+		{
+			if (RecreateInfo->SwapChain != VK_NULL_HANDLE)
+			{
+				FVulkanPlatform::DestroySwapchainKHR(Device.GetHandle(), RecreateInfo->SwapChain, VULKAN_CPU_ALLOCATOR);
+				RecreateInfo->SwapChain = VK_NULL_HANDLE;
+			}
+			if (RecreateInfo->Surface != VK_NULL_HANDLE)
+			{
+				VulkanRHI::vkDestroySurfaceKHR(InInstance, RecreateInfo->Surface, VULKAN_CPU_ALLOCATOR);
+				RecreateInfo->Surface = VK_NULL_HANDLE;
+			}
+		}
+	};
+
+#if !UE_BUILD_SHIPPING
+	if (GSimulateLostSurfaceInNextSwapChain)
+	{
+		GSimulateLostSurfaceInNextSwapChain = false;
+		VERIFYVULKANSURFACERESULT(VK_ERROR_SURFACE_LOST_KHR);
+	}
+#endif
+
 	uint32 NumFormats;
-	VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkGetPhysicalDeviceSurfaceFormatsKHR(Device.GetPhysicalHandle(), Surface, &NumFormats, nullptr));
+	VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceFormatsKHR(Device.GetPhysicalHandle(), Surface, &NumFormats, nullptr));
 	check(NumFormats > 0);
 
 	TArray<VkSurfaceFormatKHR> Formats;
 	Formats.AddZeroed(NumFormats);
-	VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkGetPhysicalDeviceSurfaceFormatsKHR(Device.GetPhysicalHandle(), Surface, &NumFormats, Formats.GetData()));
+	VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceFormatsKHR(Device.GetPhysicalHandle(), Surface, &NumFormats, Formats.GetData()));
 
 	VkColorSpaceKHR RequestedColorSpace = Formats[0].colorSpace;
 
@@ -345,12 +377,12 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 		static bool bFirstTimeLog = !!VULKAN_HAS_DEBUGGING_ENABLED;
 
 		uint32 NumFoundPresentModes = 0;
-		VERIFYVULKANRESULT(VulkanRHI::vkGetPhysicalDeviceSurfacePresentModesKHR(Device.GetPhysicalHandle(), Surface, &NumFoundPresentModes, nullptr));
+		VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfacePresentModesKHR(Device.GetPhysicalHandle(), Surface, &NumFoundPresentModes, nullptr));
 		check(NumFoundPresentModes > 0);
 
 		TArray<VkPresentModeKHR> FoundPresentModes;
 		FoundPresentModes.AddZeroed(NumFoundPresentModes);
-		VERIFYVULKANRESULT(VulkanRHI::vkGetPhysicalDeviceSurfacePresentModesKHR(Device.GetPhysicalHandle(), Surface, &NumFoundPresentModes, FoundPresentModes.GetData()));
+		VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfacePresentModesKHR(Device.GetPhysicalHandle(), Surface, &NumFoundPresentModes, FoundPresentModes.GetData()));
 
 		UE_CLOG(bFirstTimeLog, LogVulkanRHI, Display, TEXT("Found %d Surface present modes:"), NumFoundPresentModes);
 
@@ -452,18 +484,13 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 	// Check the surface properties and formats
 
 	VkSurfaceCapabilitiesKHR SurfProperties;
-	VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkGetPhysicalDeviceSurfaceCapabilitiesKHR(Device.GetPhysicalHandle(),
-		Surface,
-		&SurfProperties));
+	VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceCapabilitiesKHR(Device.GetPhysicalHandle(), Surface, &SurfProperties));
 
-	if (!IsVulkanPreTransformEnabled(GMaxRHIShaderPlatform))
-	{
-		PreTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-	}
-	else
-	{
-		PreTransform = SurfProperties.currentTransform;
-	}
+	VkBool32 bSupportsPresent;
+	VERIFYVULKANSURFACERESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceSupportKHR(Device.GetPhysicalHandle(), Device.GetPresentQueue()->GetFamilyIndex(), Surface, &bSupportsPresent));
+	ensure(bSupportsPresent);
+
+	const VkSurfaceTransformFlagBitsKHR PreTransform = IsVulkanPreTransformEnabled(GMaxRHIShaderPlatform) ? SurfProperties.currentTransform : VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 
 	VkCompositeAlphaFlagBitsKHR CompositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
 	if (SurfProperties.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
@@ -472,10 +499,10 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 	}
 
 	// 0 means no limit, so use the requested number
-	uint32 DesiredNumBuffers = SurfProperties.maxImageCount > 0 ? FMath::Clamp(*InOutDesiredNumBackBuffers, SurfProperties.minImageCount, SurfProperties.maxImageCount) : *InOutDesiredNumBackBuffers;
+	const uint32 DesiredNumBuffers = SurfProperties.maxImageCount > 0 ? FMath::Clamp(*InOutDesiredNumBackBuffers, SurfProperties.minImageCount, SurfProperties.maxImageCount) : *InOutDesiredNumBackBuffers;
 
-	uint32 SizeX = FVulkanPlatform::SupportsQuerySurfaceProperties() ? (SurfProperties.currentExtent.width == 0xFFFFFFFF ? Width : SurfProperties.currentExtent.width) : Width;
-	uint32 SizeY = FVulkanPlatform::SupportsQuerySurfaceProperties() ? (SurfProperties.currentExtent.height == 0xFFFFFFFF ? Height : SurfProperties.currentExtent.height) : Height;
+	const uint32 SizeX = FVulkanPlatform::SupportsQuerySurfaceProperties() ? (SurfProperties.currentExtent.width == 0xFFFFFFFF ? Width : SurfProperties.currentExtent.width) : Width;
+	const uint32 SizeY = FVulkanPlatform::SupportsQuerySurfaceProperties() ? (SurfProperties.currentExtent.height == 0xFFFFFFFF ? Height : SurfProperties.currentExtent.height) : Height;
 
 	VkSwapchainCreateInfoKHR SwapChainInfo;
 	ZeroVulkanStruct(SwapChainInfo, VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
@@ -491,14 +518,14 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 	SwapChainInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	SwapChainInfo.presentMode = PresentMode;
 	SwapChainInfo.oldSwapchain = VK_NULL_HANDLE;
-	if(RecreateInfo != nullptr)
+	if (RecreateInfo != nullptr)
 	{
 		SwapChainInfo.oldSwapchain = RecreateInfo->SwapChain;
 	}
-	
+
 	SwapChainInfo.clipped = VK_TRUE;
 	SwapChainInfo.compositeAlpha = CompositeAlpha;
-	
+
 	{
 		//#todo-rco: Crappy workaround
 		if (SwapChainInfo.imageExtent.width == 0)
@@ -511,17 +538,14 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 		}
 	}
 
-	VkBool32 bSupportsPresent;
-	VERIFYVULKANRESULT(VulkanRHI::vkGetPhysicalDeviceSurfaceSupportKHR(Device.GetPhysicalHandle(), Device.GetPresentQueue()->GetFamilyIndex(), Surface, &bSupportsPresent));
-	ensure(bSupportsPresent);
 
 	//ensure(SwapChainInfo.imageExtent.width >= SurfProperties.minImageExtent.width && SwapChainInfo.imageExtent.width <= SurfProperties.maxImageExtent.width);
 	//ensure(SwapChainInfo.imageExtent.height >= SurfProperties.minImageExtent.height && SwapChainInfo.imageExtent.height <= SurfProperties.maxImageExtent.height);
 	static bool bPrintSwapchainCreationInfo = true;
 	if (bPrintSwapchainCreationInfo)
 	{
-		UE_LOG(LogVulkanRHI, Log, TEXT("Creating new VK swapchain with %s, %s, %s, num images %d"), 
-			VK_TYPE_TO_STRING(VkPresentModeKHR, SwapChainInfo.presentMode), VK_TYPE_TO_STRING(VkFormat, SwapChainInfo.imageFormat), 
+		UE_LOG(LogVulkanRHI, Log, TEXT("Creating new VK swapchain with %s, %s, %s, num images %d"),
+			VK_TYPE_TO_STRING(VkPresentModeKHR, SwapChainInfo.presentMode), VK_TYPE_TO_STRING(VkFormat, SwapChainInfo.imageFormat),
 			VK_TYPE_TO_STRING(VkColorSpaceKHR, SwapChainInfo.imageColorSpace), static_cast<uint32>(SwapChainInfo.minImageCount));
 #if WITH_EDITOR
 		bPrintSwapchainCreationInfo = false;
@@ -545,6 +569,7 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 		Swap(SwapChainInfo.imageExtent.width, SwapChainInfo.imageExtent.height);
 	}
 
+	VkSwapchainKHR SwapChain = VK_NULL_HANDLE;
 	VkResult Result = FVulkanPlatform::CreateSwapchainKHR(WindowContext, Device.GetPhysicalHandle(), Device.GetHandle(), &SwapChainInfo, VULKAN_CPU_ALLOCATOR, &SwapChain);
 
 	// Swap the aspect ratio back to make it transparent to high level
@@ -562,25 +587,10 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 		Result = FVulkanPlatform::CreateSwapchainKHR(WindowContext, Device.GetPhysicalHandle(), Device.GetHandle(), &SwapChainInfo, VULKAN_CPU_ALLOCATOR, &SwapChain);
 	}
 #endif
-	VERIFYVULKANRESULT_EXPANDED(Result);
+	VERIFYVULKANSURFACERESULT(Result);
 
-	if (RecreateInfo != nullptr)
-	{
-		if (RecreateInfo->SwapChain != VK_NULL_HANDLE)
-		{
-			FVulkanPlatform::DestroySwapchainKHR(Device.GetHandle(), RecreateInfo->SwapChain, VULKAN_CPU_ALLOCATOR);
-			RecreateInfo->SwapChain = VK_NULL_HANDLE;
-		}
-		if (RecreateInfo->Surface != VK_NULL_HANDLE)
-		{
-			VulkanRHI::vkDestroySurfaceKHR(Instance, RecreateInfo->Surface, VULKAN_CPU_ALLOCATOR);
-			RecreateInfo->Surface = VK_NULL_HANDLE;
-		}
-	}
-
-	InternalWidth = FMath::Min(Width, SwapChainInfo.imageExtent.width);
-	InternalHeight = FMath::Min(Height, SwapChainInfo.imageExtent.height);
-	bInternalFullScreen = bIsFullScreen;
+	Width = FMath::Min(Width, SwapChainInfo.imageExtent.width);
+	Height = FMath::Min(Height, SwapChainInfo.imageExtent.height);
 
 	uint32 NumSwapChainImages;
 	VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkGetSwapchainImagesKHR(Device.GetHandle(), SwapChain, &NumSwapChainImages, nullptr));
@@ -592,6 +602,29 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 
 	OutImages.AddUninitialized(NumSwapChainImages);
 	VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkGetSwapchainImagesKHR(Device.GetHandle(), SwapChain, &NumSwapChainImages, OutImages.GetData()));
+
+	*InOutDesiredNumBackBuffers = NumSwapChainImages;
+
+	return new FVulkanSwapChain(InInstance, Device, Surface, SwapChain, PreTransform, Width, Height, bIsFullScreen, NumSwapChainImages, LockToVsync, WindowContext);
+#undef VERIFYVULKANSURFACERESULT
+}
+
+FVulkanSwapChain::FVulkanSwapChain(
+	VkInstance InInstance, FVulkanDevice& InDevice, VkSurfaceKHR InSurface,	VkSwapchainKHR InSwapChain, 
+	VkSurfaceTransformFlagBitsKHR InPreTransform, uint32 InWidth, uint32 InHeight, bool InIsFullscreen,
+	uint32 NumSwapChainImages, int8 InLockToVsync, FVulkanPlatformWindowContext& WindowContext)
+	: Instance(InInstance)
+	, Device(InDevice)
+	, Surface(InSurface)
+	, SwapChain(InSwapChain)
+	, PreTransform(InPreTransform)
+	, InternalWidth(InWidth)
+	, InternalHeight(InHeight)
+	, bInternalFullScreen(InIsFullscreen)
+	, WindowHandle(WindowContext.GetWindowHandle())
+	, LockToVsync(InLockToVsync)
+{
+	NextPresentTargetTime = (FPlatformTime::Seconds() - GStartTime);
 
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
 	ImageAcquiredFences.AddUninitialized(NumSwapChainImages);
@@ -607,10 +640,6 @@ FVulkanSwapChain::FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevic
 		ImageAcquiredSemaphore[BufferIndex] = new FVulkanSemaphore(Device, EVulkanSemaphoreFlags::ExternallySignaled);
 		ImageAcquiredSemaphore[BufferIndex]->AddRef();
 	}
-
-	*InOutDesiredNumBackBuffers = NumSwapChainImages;
-
-	PresentID = 0;
 }
 
 void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
@@ -645,7 +674,7 @@ void FVulkanSwapChain::Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo)
 		ImageAcquiredSemaphore[BufferIndex]->Release();
 	}
 
-	if(!bRecreate)
+	if (!bRecreate)
 	{
 		VulkanRHI::vkDestroySurfaceKHR(Instance, Surface, VULKAN_CPU_ALLOCATOR);
 	}

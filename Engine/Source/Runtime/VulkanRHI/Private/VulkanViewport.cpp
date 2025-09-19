@@ -176,10 +176,26 @@ FVulkanViewport::~FVulkanViewport()
 	FVulkanDynamicRHI::Get().Viewports.Remove(this);
 }
 
-bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context, TFunction<int32(FVulkanViewport*)> SwapChainJob)
+bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 {
+	FVulkanQueue* PresentQueue = Device.GetPresentQueue();
+
+	// Present the back buffer to the viewport window.
+	auto SwapChainJob = [PresentQueue, Viewport=this]()
+	{
+		// May happend if swapchain was recreated in DoCheckedSwapChainJob()
+		if (Viewport->AcquiredImageIndex == -1)
+		{
+			// Skip present silently if image has not been acquired
+			return (int32)FVulkanSwapChain::EStatus::Healthy;
+		}
+
+		return (int32)Viewport->SwapChain->Present(PresentQueue, Viewport->RenderingDoneSemaphores[Viewport->AcquiredImageIndex]);
+	};
+
+
 	int32 AttemptsPending = FVulkanPlatform::RecreateSwapchainOnFail() ? 4 : 0;
-	int32 Status = SwapChainJob(this);
+	int32 Status = SwapChainJob();
 
 	while (FVulkanPlatformWindowContext::CanCreateSwapchainOnDemand() && Status < 0 && AttemptsPending > 0)
 	{
@@ -202,7 +218,7 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context, 
 		// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
 		Context.FlushCommands(EVulkanFlushFlags::WaitForCompletion);
 
-		Status = SwapChainJob(this);
+		Status = SwapChainJob();
 
 		--AttemptsPending;
 	}
@@ -417,7 +433,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 		{
 			uint32 DesiredNumBackBuffers = NUM_BUFFERS;
 			TArray<VkImage> Images;
-			SwapChain = new FVulkanSwapChain(
+			SwapChain = FVulkanSwapChain::Create(
 				FVulkanDynamicRHI::Get().Instance, Device,
 				PixelFormat, SizeX, SizeY, bIsFullscreen,
 				&DesiredNumBackBuffers,
@@ -427,23 +443,26 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 				RecreateInfo
 			);
 
-			checkf(Images.Num() >= NUM_BUFFERS, TEXT("We wanted at least %i images, actual Num: %i"), NUM_BUFFERS, Images.Num());
-
-			const bool bCreateSemaphores = RenderingDoneSemaphores.IsEmpty();
-			checkf(bCreateSemaphores || RenderingDoneSemaphores.Num() == Images.Num(), 
-				TEXT("CreateSwapchain, image count is not expected to change:  Requested=%d  Actual=%d  Previous=%d"),
-				NUM_BUFFERS, Images.Num(), RenderingDoneSemaphores.Num());
-
-			BackBufferImages.SetNum(Images.Num());
-			RenderingDoneSemaphores.SetNum(Images.Num());
-			InitImages(Context, Images);
-
-			if (bCreateSemaphores)
+			if (SwapChain)
 			{
-				for (int32 Index = 0, NumBuffers = RenderingDoneSemaphores.Num(); Index < NumBuffers; ++Index)
+				checkf(Images.Num() >= NUM_BUFFERS, TEXT("We wanted at least %i images, actual Num: %i"), NUM_BUFFERS, Images.Num());
+
+				const bool bCreateSemaphores = RenderingDoneSemaphores.IsEmpty();
+				checkf(bCreateSemaphores || RenderingDoneSemaphores.Num() == Images.Num(),
+					TEXT("CreateSwapchain, image count is not expected to change:  Requested=%d  Actual=%d  Previous=%d"),
+					NUM_BUFFERS, Images.Num(), RenderingDoneSemaphores.Num());
+
+				BackBufferImages.SetNum(Images.Num());
+				RenderingDoneSemaphores.SetNum(Images.Num());
+				InitImages(Context, Images);
+
+				if (bCreateSemaphores)
 				{
-					RenderingDoneSemaphores[Index] = new FVulkanSemaphore(Device);
-					RenderingDoneSemaphores[Index]->AddRef();
+					for (int32 Index = 0, NumBuffers = RenderingDoneSemaphores.Num(); Index < NumBuffers; ++Index)
+					{
+						RenderingDoneSemaphores[Index] = new FVulkanSemaphore(Device);
+						RenderingDoneSemaphores[Index]->AddRef();
+					}
 				}
 			}
 		}
@@ -470,8 +489,8 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 
 	// We always create a 'dummy' backbuffer to gracefully handle SurfaceLost cases
 	{
-		uint32 BackBufferSizeX = RequiresRenderingBackBuffer() ? SizeX : 1;
-		uint32 BackBufferSizeY = RequiresRenderingBackBuffer() ? SizeY : 1;
+		const uint32 BackBufferSizeX = RequiresRenderingBackBuffer() ? SizeX : 1;
+		const uint32 BackBufferSizeY = RequiresRenderingBackBuffer() ? SizeY : 1;
 
 		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(GMaxRHIShaderPlatform);
 
@@ -487,9 +506,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 		RenderingBackBuffer = FVulkanDynamicRHI::Get().CreateTextureInternal(CreateDesc, {});
 
 		FVulkanPipelineBarrier Barrier;
-
 		Barrier.AddImageLayoutTransition(RenderingBackBuffer->Image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT, 0, 1));
-
 		Barrier.Execute(&Context.GetCommandBuffer());
 
 #if VULKAN_ENABLE_DRAW_MARKERS
@@ -652,7 +669,7 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext& Context, FVu
 	}
 }
 
-bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* PresentQueue, bool bLockToVsync)
+bool FVulkanViewport::Present(FVulkanCommandListContext& Context, bool bLockToVsync)
 {
 	check(Context.IsImmediate());
 
@@ -707,7 +724,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 		}
 		else
 		{
-			if(FVulkanPlatformWindowContext::CanCreateSwapchainOnDemand()) // on android we dont want to attempt to recreate the window when we dont have the window lock...
+			if (FVulkanPlatformWindowContext::CanCreateSwapchainOnDemand()) // on android we dont want to attempt to recreate the window when we dont have the window lock...
 			{
 				// failing to do the delayacquire can only happen if we were in this mode to begin with
 				check(GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire);
@@ -743,19 +760,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 	bool bResult = false;
 	if (bNeedNativePresent && (!SupportsStandardSwapchain() || GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire || RHIBackBuffer != nullptr))
 	{
-		// Present the back buffer to the viewport window.
-		auto SwapChainJob = [PresentQueue](FVulkanViewport* Viewport)
-		{
-			// May happend if swapchain was recreated in DoCheckedSwapChainJob()
-			if (Viewport->AcquiredImageIndex == -1)
-			{
-				// Skip present silently if image has not been acquired
-				return (int32)FVulkanSwapChain::EStatus::Healthy;
-			}
-		
-			return (int32)Viewport->SwapChain->Present(PresentQueue, Viewport->RenderingDoneSemaphores[Viewport->AcquiredImageIndex]);
-		};
-		if (SupportsStandardSwapchain() && !DoCheckedSwapChainJob(Context, SwapChainJob))
+		if (SupportsStandardSwapchain() && !DoCheckedSwapChainJob(Context))
 		{
 			UE_LOG(LogVulkanRHI, Error, TEXT("Swapchain present failed!"));
 			bResult = false;
@@ -794,11 +799,6 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 	++GVulkanRHI->TotalPresentCount;
 
 	return bResult;
-}
-
-VkFormat FVulkanViewport::GetSwapchainImageFormat() const
-{
-	return SwapChain->ImageFormat;
 }
 
 bool FVulkanViewport::SupportsStandardSwapchain()
