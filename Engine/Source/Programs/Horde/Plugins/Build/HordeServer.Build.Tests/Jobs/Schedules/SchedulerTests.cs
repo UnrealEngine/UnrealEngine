@@ -596,6 +596,31 @@ namespace HordeServer.Tests.Jobs.Schedules
 		}
 
 		[TestMethod]
+		public async Task ClaimsAsync()
+		{
+			DateTime startTime = new (2021, 1, 1, 12, 0, 0, DateTimeKind.Local); // Friday Jan 1, 2021 
+			Clock.UtcNow = startTime;
+			Clock.TimeZone = TimeZoneInfo.Local;
+
+			ScheduleConfig schedule = new() {
+				Enabled = true,
+				Claims = [new ScheduleClaimConfig { Type = "MyType", Value = "MyValue"}]
+			};
+			schedule.Patterns.Add(new SchedulePatternConfig { MinTime = ScheduleTimeOfDay.Parse("13:00"), MaxTime = ScheduleTimeOfDay.Parse("14:00"), Interval = ScheduleInterval.Parse("15m") });
+			_ = await SetScheduleAsync(schedule);
+			
+			// Trigger a job
+			await Clock.AdvanceAsync(TimeSpan.FromHours(1.25));
+			await ScheduleService.TickForTestingAsync();
+			
+			List<IJob> jobs = await GetNewJobsAsync();
+			Assert.AreEqual(1, jobs.Count);
+			Assert.AreEqual(1, jobs[0].Claims.Count);
+			Assert.AreEqual("MyType", jobs[0].Claims[0].Type);
+			Assert.AreEqual("MyValue", jobs[0].Claims[0].Value);
+		}
+
+		[TestMethod]
 		public async Task UpdateConfigAsync()
 		{
 			DateTime startTime = new DateTime(2021, 1, 1, 12, 0, 0, DateTimeKind.Local); // Friday Jan 1, 2021 

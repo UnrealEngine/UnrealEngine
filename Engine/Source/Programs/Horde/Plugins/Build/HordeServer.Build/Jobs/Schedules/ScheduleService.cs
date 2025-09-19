@@ -12,6 +12,7 @@ using EpicGames.Horde.Streams;
 using EpicGames.Redis;
 using EpicGames.Redis.Utility;
 using EpicGames.Serialization;
+using HordeServer.Acls;
 using HordeServer.Auditing;
 using HordeServer.Commits;
 using HordeServer.Jobs.Graphs;
@@ -530,8 +531,9 @@ namespace HordeServer.Jobs.Schedules
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				CreateJobOptions options = new CreateJobOptions(templateRefConfig);
+				CreateJobOptions options = new (templateRefConfig);
 				options.Priority = template.Priority;
+				options.Claims = schedule.Claims?.Select(x => new AclClaimConfig(x.Type, x.Value)).ToList() ?? [];
 				template.GetDefaultParameters(options.Parameters, true);
 				template.GetArgumentsForParameters(options.Parameters, options.Arguments);
 
