@@ -288,7 +288,7 @@ void UMeshPaintingSubsystem::ApplyVertexColorPaint(const FMeshPaintParameters &I
 void UMeshPaintingSubsystem::ApplyVertexWeightPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount)
 {
 	// Total number of texture blend weights we're using
-	check(InParams.TotalWeightCount > 0);
+	check(InParams.TotalWeightCount > 1);
 	check(InParams.TotalWeightCount <= MeshPaintDefs::MaxSupportedWeights);
 
 	// True if we should assume the last weight index is composed of one minus the sum of all
