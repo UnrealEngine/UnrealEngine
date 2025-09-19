@@ -222,29 +222,31 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 								LogFailure(FString::Printf(TEXT("[%s] Preflight %s is %d hours old, submitting changes with preflights older than %d hours is not recommended."), *GetValidatorName(), *PreflightId, FMath::FloorToInt(PreflightAge.GetTotalHours()), GetTypedDefinition<FPreflightValidatorDefinition>()->MaxPreflightAgeInHours));
 								WarningPreflights.Add(FoundData);
 							}
-							else
+
+							switch(FoundData->CachedResults.Outcome)
 							{
-								switch(FoundData->CachedResults.Outcome)
-								{
-									case EPreflightOutcome::Success:
-										FoundData->CachedResults.WasSuccessful() ? ValidPreflights.Add(FoundData) : FailedPreflights.Add(FoundData);
-										break;
-									case EPreflightOutcome::Unspecified:
-									case EPreflightOutcome::Failure:
+								case EPreflightOutcome::Success:
+									FoundData->CachedResults.WasSuccessful() ? ValidPreflights.Add(FoundData) : FailedPreflights.Add(FoundData);
+									break;
+								case EPreflightOutcome::Unspecified:
+								case EPreflightOutcome::Failure:
+									FailedPreflights.Add(FoundData);
+									break;
+								case EPreflightOutcome::Warnings:
+									if(Definition->bTreatWarningsAsErrors)
+									{
+										LogFailure(FString::Printf(TEXT("[%s] %s preflight has completed with warnings and they are treated as errors."), *GetValidatorName(), *PreflightId));
 										FailedPreflights.Add(FoundData);
-										break;
-									case EPreflightOutcome::Warnings:
-										if(Definition->bTreatWarningsAsErrors)
+									}
+									else
+									{
+										if (!WarningPreflights.Contains(FoundData))
 										{
-											LogFailure(FString::Printf(TEXT("[%s] %s preflight has completed with warnings and they are treated as errors."), *GetValidatorName(), *PreflightId));
-											FailedPreflights.Add(FoundData);
+											WarningPreflights.Add(FoundData);
 										}
-										else
-										{
-											ValidPreflights.Add(FoundData);
-										}
-										break;
-								}
+										ValidPreflights.Add(FoundData);
+									}
+									break;
 							}
 							break;
 
@@ -299,6 +301,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 		for (const FPreflightData* PreflightPtr : WarningPreflights)
 		{
 			UE_LOG(LogValidators, Warning, TEXT("[%s] %s preflight has warnings."), *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] %s preflight has warnings."), *GetValidatorName(), *PreflightPtr->ID);
 		}
 
 		for(const FString& PreflightId : UnverifiedPreflights)
