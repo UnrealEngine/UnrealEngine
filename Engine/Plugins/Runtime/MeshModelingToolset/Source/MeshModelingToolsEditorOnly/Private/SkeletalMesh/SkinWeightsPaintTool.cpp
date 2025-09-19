@@ -2246,6 +2246,7 @@ void USkinWeightsPaintToolProperties::SetBrushMode(EWeightEditOperation InBrushM
 	BrushStrength = GetBrushConfig().Strength;
 	BrushFalloffAmount = GetBrushConfig().Falloff;
 
+	WeightTool->UpdateBrushIndicators();
 	WeightTool->SetFocusInViewport();
 }
 
