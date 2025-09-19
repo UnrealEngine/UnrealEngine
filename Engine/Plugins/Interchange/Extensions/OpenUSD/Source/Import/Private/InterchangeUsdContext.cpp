@@ -14,16 +14,22 @@ UInterchangeUsdContext::UInterchangeUsdContext()
 {
 }
 
-void UInterchangeUsdContext::BeginDestroy()
+void UInterchangeUsdContext::Reset()
 {
 #if USE_USD_SDK
 	if (bShouldCleanUpFromStageCache && StageIdInUsdUtilsStageCache != INDEX_NONE)
 	{
 		UsdUtils::RemoveStageFromUsdUtilsStageCache(StageIdInUsdUtilsStageCache);
+		StageIdInUsdUtilsStageCache = INDEX_NONE;
 	}
 
 	ReleaseInfoCache();
 #endif	  // USE_USD_SDK
+}
+
+void UInterchangeUsdContext::BeginDestroy()
+{
+	Reset();
 
 	Super::BeginDestroy();
 }
