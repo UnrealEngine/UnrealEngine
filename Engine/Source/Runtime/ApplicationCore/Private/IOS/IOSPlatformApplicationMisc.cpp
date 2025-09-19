@@ -317,6 +317,11 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDensit
 
 EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize)
 {
+#if PLATFORM_VISIONOS
+	OutScreenDimensions = FVector2f::ZeroVector;
+	OutScreenSize = 0.f;
+	return EScreenPhysicalAccuracy::Unknown;
+#else
 	EScreenPhysicalAccuracy Accuracy = EScreenPhysicalAccuracy::Unknown;
 	int32 ScreenDensity = CVarPhysicalScreenDensity.GetValueOnAnyThread();
 	if (ScreenDensity > 0)
@@ -350,6 +355,7 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 		OutScreenSize);
 
 	return Accuracy;
+#endif
 }
 
 bool FIOSPlatformApplicationMisc::RequiresVirtualKeyboard()
