@@ -4562,6 +4562,24 @@ void UGameFeaturesSubsystem::SetPluginDebugStateEnabled(const FString& PluginUrl
 #endif
 }
 
+FString UGameFeaturesSubsystem::GetInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist /*= false*/)
+{
+	if (GameSpecificPolicies)
+	{
+		return GameSpecificPolicies->GetInstallBundleName(PluginName, bEvenIfDoesntExist);
+	}
+	return UGameFeatureData::GetInstallBundleName(PluginName, bEvenIfDoesntExist);
+}
+
+FString UGameFeaturesSubsystem::GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist /*= false*/)
+{
+	if (GameSpecificPolicies)
+	{
+		return GameSpecificPolicies->GetOptionalInstallBundleName(PluginName, bEvenIfDoesntExist);
+	}
+	return UGameFeatureData::GetOptionalInstallBundleName(PluginName, bEvenIfDoesntExist);
+}
+
 void UGameFeaturesSubsystem::SetExplanationForNotMountingPlugin(const FString& PluginURL, const FString& Explanation)
 {
 #if WITH_EDITOR

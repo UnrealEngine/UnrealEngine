@@ -100,6 +100,20 @@ public:
 
 	// Called to determine if async loading is allowed
 	UE_API virtual bool AllowAsyncLoad(FStringView PluginURL) const;
+
+	/**
+	 * Returns the install bundle name if one exists for this plugin.
+	 * @param - PluginName - the name of the GameFeaturePlugin we want to get a bundle for. Should be the same name as the .uplugin file
+	 * @param - bEvenIfDoesntExist - when true will return the name of bundle we are looking for without checking if it exists or not.
+	 */
+	UE_API virtual FString GetInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
+
+	/**
+	 * Returns the optional install bundle name if one exists for this plugin.
+	 * @param - PluginName - the name of the GameFeaturePlugin we want to get a bundle for. Should be the same name as the .uplugin file
+	 * @param - bEvenIfDoesntExist - when true will return the name of bundle we are looking for without checking if it exists or not.
+	 */
+	UE_API virtual FString GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
 };
 
 // This is a default implementation that immediately processes all game feature plugins the based on

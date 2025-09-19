@@ -136,7 +136,7 @@ namespace GameFeatureVersePathMapper
 
 		FString Resolve(const FStringView& PluginName, const FString& ChunkPattern)
 		{
-			FString InstallBundleName = UGameFeatureData::GetInstallBundleName(PluginName);
+			FString InstallBundleName = UGameFeaturesSubsystem::Get().GetInstallBundleName(PluginName);
 			if (InstallBundleName.IsEmpty() && !ChunkPattern.IsEmpty())
 			{
 				if (FString* CachedInstallBundleName = RegexMatchCache.Find(ChunkPattern))
@@ -558,7 +558,6 @@ namespace GameFeatureVersePathMapper
 
 			FStringView PluginNameView(Plugin->GetName());
 			FName PluginName(PluginNameView);
-
 			if (EnumHasAnyFlags(Options, EBuildLookupOptions::OnlyBaseBuildPlugins))
 			{
 				if (!IsGFPUpluginInBaseBuild(PluginNameView))
