@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Mime;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
@@ -33,9 +34,9 @@ namespace Jupiter.Implementation
 			_logger = logger;
 		}
 
-		private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod method, Uri uri)
+		private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod method, Uri uri, CancellationToken cancellationToken = default)
 		{
-			string? token = await _serviceCredentials.GetTokenAsync();
+			string? token = await _serviceCredentials.GetTokenAsync(cancellationToken);
 			HttpRequestMessage request = new HttpRequestMessage(method, uri);
 			if (!string.IsNullOrEmpty(token))
 			{
@@ -45,14 +46,14 @@ namespace Jupiter.Implementation
 			return request;
 		}
 
-		private async Task<BlobContents?> DoGetObjectAsync(string instance, NamespaceId ns, BlobId blob)
+		private async Task<BlobContents?> DoGetObjectAsync(string instance, NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default)
 		{
 			try
 			{
 				string filesystemLayerName = nameof(FileSystemStore);
-				using HttpRequestMessage getObjectRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/blobs/{ns}/{blob}?storageLayers={filesystemLayerName}", UriKind.Relative));
+				using HttpRequestMessage getObjectRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/blobs/{ns}/{blob}?storageLayers={filesystemLayerName}", UriKind.Relative), cancellationToken);
 				getObjectRequest.Headers.Add("Accept", MediaTypeNames.Application.Octet);
-				HttpResponseMessage response = await GetHttpClient(instance).SendAsync(getObjectRequest);
+				HttpResponseMessage response = await GetHttpClient(instance).SendAsync(getObjectRequest, cancellationToken);
 				if (response.StatusCode == HttpStatusCode.NotFound)
 				{
 					return null;
@@ -67,7 +68,7 @@ namespace Jupiter.Implementation
 					return null;
 				}
 
-				return new BlobContents(await response.Content.ReadAsStreamAsync(), contentLength.Value);
+				return new BlobContents(await response.Content.ReadAsStreamAsync(cancellationToken), contentLength.Value);
 			}
 			catch (Exception e)
 			{
@@ -79,13 +80,13 @@ namespace Jupiter.Implementation
 			return null;
 		}
 
-		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags = LastAccessTrackingFlags.DoTracking, bool supportsRedirectUri = false)
+		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags = LastAccessTrackingFlags.DoTracking, bool supportsRedirectUri = false, CancellationToken cancellationToken = default)
 		{
 			List<Task<BlobContents?>> tasks = new();
 
-			await foreach (string instance in _serviceDiscovery.FindOtherInstances())
+			await foreach (string instance in _serviceDiscovery.FindOtherInstances(cancellationToken))
 			{
-				Task<BlobContents?> task = DoGetObjectAsync(instance, ns, blob);
+				Task<BlobContents?> task = DoGetObjectAsync(instance, ns, blob, cancellationToken);
 				tasks.Add(task);
 			}
 
@@ -104,13 +105,13 @@ namespace Jupiter.Implementation
 			throw new BlobNotFoundException(ns, blob);
 		}
 
-		private async Task<bool?> DoExistsAsync(string instance, NamespaceId ns, BlobId blob)
+		private async Task<bool?> DoExistsAsync(string instance, NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default)
 		{
 			try
 			{
 				string filesystemLayerName = nameof(FileSystemStore);
-				using HttpRequestMessage headObjectRequest = await BuildHttpRequestAsync(HttpMethod.Head, new Uri($"api/v1/blobs/{ns}/{blob}?storageLayers={filesystemLayerName}", UriKind.Relative));
-				HttpResponseMessage response = await GetHttpClient(instance).SendAsync(headObjectRequest, CancellationToken.None);
+				using HttpRequestMessage headObjectRequest = await BuildHttpRequestAsync(HttpMethod.Head, new Uri($"api/v1/blobs/{ns}/{blob}?storageLayers={filesystemLayerName}", UriKind.Relative), cancellationToken);
+				HttpResponseMessage response = await GetHttpClient(instance).SendAsync(headObjectRequest, cancellationToken);
 				if (response.StatusCode == HttpStatusCode.NotFound)
 				{
 					return false;
@@ -130,13 +131,13 @@ namespace Jupiter.Implementation
 			return null;
 		}
 
-		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck = false)
+		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck = false, CancellationToken cancellationToken = default)
 		{
 			List<Task<bool?>> tasks = new();
 
-			await foreach (string instance in _serviceDiscovery.FindOtherInstances())
+			await foreach (string instance in _serviceDiscovery.FindOtherInstances(cancellationToken))
 			{
-				Task<bool?> task = DoExistsAsync(instance, ns, blob);
+				Task<bool?> task = DoExistsAsync(instance, ns, blob, cancellationToken);
 				tasks.Add(task);
 			}
 
@@ -165,66 +166,66 @@ namespace Jupiter.Implementation
 			return httpClient;
 		}
 
-		public Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier)
+		public Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
 		{
 			// not supported
 			return Task.FromResult<Uri?>(null);
 		}
 
-		public Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId)
+		public Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			// Do not call into other instances to determine metadata as we lack a endpoint for it
 			throw new BlobNotFoundException(ns, blobId);
 		}
 
-		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId)
+		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			throw new NotImplementedException();
 		}
 
-		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
+		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
 		{
 			// not supported
 			return Task.FromResult<Uri?>(null);
 		}
 
-		public Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] blob, BlobId identifier)
+		public Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] blob, BlobId identifier, CancellationToken cancellationToken = default)
 		{
 			// not applicable
 			return Task.FromResult(identifier);
 		}
 
-		public Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> blob, BlobId identifier)
+		public Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> blob, BlobId identifier, CancellationToken cancellationToken = default)
 		{
 			// not applicable
 			return Task.FromResult(identifier);
 		}
 
-		public Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier)
+		public Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier, CancellationToken cancellationToken = default)
 		{
 			// not applicable
 			return Task.FromResult(identifier);
 		}
 
-		public Task DeleteObjectAsync(NamespaceId ns, BlobId blob)
+		public Task DeleteObjectAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default)
 		{
 			// not applicable
 			return Task.CompletedTask;
 		}
 
-		public Task DeleteObjectAsync(IEnumerable<NamespaceId> namespaces, BlobId blob)
+		public Task DeleteObjectAsync(IEnumerable<NamespaceId> namespaces, BlobId blob, CancellationToken cancellationToken = default)
 		{
 			// not applicable
 			return Task.CompletedTask;
 		}
 
-		public Task DeleteNamespaceAsync(NamespaceId ns)
+		public Task DeleteNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 		{
 			// not applicable
 			return Task.CompletedTask;
 		}
 
-		public IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns)
+		public IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 		{
 			// not applicable
 			return AsyncEnumerable.Empty<(BlobId, DateTime)>();
@@ -233,7 +234,7 @@ namespace Jupiter.Implementation
 
 	public interface IPeerServiceDiscovery
 	{
-		public IAsyncEnumerable<string> FindOtherInstances();
+		public IAsyncEnumerable<string> FindOtherInstances(CancellationToken cancellationToken = default);
 	}
 
 	public class StaticPeerServiceDiscoverySettings
@@ -251,7 +252,7 @@ namespace Jupiter.Implementation
 			_settings = settings;
 		}
 
-		public async IAsyncEnumerable<string> FindOtherInstances()
+		public async IAsyncEnumerable<string> FindOtherInstances([EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			await Task.CompletedTask;
 			foreach (string peer in _settings.CurrentValue.Peers)
@@ -275,7 +276,7 @@ namespace Jupiter.Implementation
 			_client = new Kubernetes(config);
 		}
 
-		public async IAsyncEnumerable<string> FindOtherInstances()
+		public async IAsyncEnumerable<string> FindOtherInstances([EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			if (_lastPodEnumeration != null && _podEnumerationValidUntil > DateTime.Now)
 			{
@@ -286,7 +287,7 @@ namespace Jupiter.Implementation
 				yield break;
 			}
 
-			_lastPodEnumeration = await EnumeratePodsAsync().ToListAsync();
+			_lastPodEnumeration = await EnumeratePodsAsync(cancellationToken).ToListAsync(cancellationToken);
 			_podEnumerationValidUntil = DateTime.Now.AddMinutes(5);
 
 			foreach (string pod in _lastPodEnumeration)
@@ -295,10 +296,10 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		private async IAsyncEnumerable<string> EnumeratePodsAsync()
+		private async IAsyncEnumerable<string> EnumeratePodsAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			string currentPodName = _leaderSettings.CurrentValue.PodName;
-			V1PodList podList = await _client.ListNamespacedPodAsync(_leaderSettings.CurrentValue.Namespace, labelSelector: _leaderSettings.CurrentValue.PeerPodLabelSelector);
+			V1PodList podList = await _client.ListNamespacedPodAsync(_leaderSettings.CurrentValue.Namespace, labelSelector: _leaderSettings.CurrentValue.PeerPodLabelSelector, cancellationToken: cancellationToken);
 
 			foreach (V1Pod pod in podList.Items)
 			{

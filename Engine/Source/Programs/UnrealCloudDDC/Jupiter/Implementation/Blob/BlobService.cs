@@ -176,7 +176,7 @@ public class BlobService : IBlobService
 
 			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.put-redirect.{storeName}", $"PUT(redirect) to store: '{storeName}'");
 
-			Uri? redirectUri = await store.PutObjectWithRedirectAsync(ns, identifier);
+			Uri? redirectUri = await store.PutObjectWithRedirectAsync(ns, identifier, cancellationToken);
 			if (redirectUri != null)
 			{
 				// assumes that the blob is inserted successfully so we add this event now
@@ -226,7 +226,7 @@ public class BlobService : IBlobService
 			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.put.{storeName}", $"PUT to store: '{storeName}'");
 
 			await using Stream s = bufferedPayload.GetStream();
-			await store.PutObjectAsync(ns, s, identifier);
+			await store.PutObjectAsync(ns, s, identifier, cancellationToken);
 		}
 		Task insertToReplicationLogTask = _replicationLog.InsertAddBlobEventAsync(ns, identifier, DateTime.UtcNow.ToReplicationBucket(), bucketHint: bucketHint);
 
@@ -385,7 +385,7 @@ public class BlobService : IBlobService
 			_storeGetAttemptsCounter?.Add(1, new KeyValuePair<string, object?>("store", storeName));
 			try
 			{
-				blobContents = await store.GetObjectAsync(ns, blob, supportsRedirectUri: supportsRedirectUri);
+				blobContents = await store.GetObjectAsync(ns, blob, supportsRedirectUri: supportsRedirectUri, cancellationToken: cancellationToken);
 				scope.SetAttribute("ObjectFound", true.ToString());
 				_storeGetHitsCounter?.Add(1, new KeyValuePair<string, object?>("store", storeName));
 				break;
@@ -452,7 +452,7 @@ public class BlobService : IBlobService
 					s = streamCanSeek ? blobContents.Stream : bufferedPayload!.GetStream();
 
 					// Populate each store traversed that did not have the content found lower in the hierarchy
-					await blobStore.PutObjectAsync(ns, s, blob);
+					await blobStore.PutObjectAsync(ns, s, blob, cancellationToken);
 				}
 				finally
 				{
@@ -529,7 +529,7 @@ public class BlobService : IBlobService
 
 			try
 			{
-				redirectUri = await store.GetObjectByRedirectAsync(ns, blob);
+				redirectUri = await store.GetObjectByRedirectAsync(ns, blob, cancellationToken);
 				scope.SetAttribute("ObjectFound", true.ToString());
 				break;
 			}
@@ -584,7 +584,7 @@ public class BlobService : IBlobService
 
 			try
 			{
-				BlobMetadata metadata = await store.GetObjectMetadataAsync(ns, blobId);
+				BlobMetadata metadata = await store.GetObjectMetadataAsync(ns, blobId, cancellationToken);
 				scope.SetAttribute("ObjectFound", true.ToString());
 				return metadata;
 			}
@@ -663,7 +663,7 @@ public class BlobService : IBlobService
 			}
 			using TelemetrySpan replicateScope = _tracer.StartActiveSpan("HierarchicalStore.Replicate.From").SetAttribute("operation.name", "HierarchicalStore.Replicate.From").SetAttribute("resource.name", $"{region}-{blob}");
 
-			using HttpRequestMessage blobRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"{url}api/v1/blobs/{ns}/{blob}?allowOndemandReplication=false"));
+			using HttpRequestMessage blobRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"{url}api/v1/blobs/{ns}/{blob}?allowOndemandReplication=false"), cancellationToken);
 			HttpResponseMessage blobResponse = await httpClient.SendAsync(blobRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
 			if (blobResponse.StatusCode == HttpStatusCode.NotFound)
@@ -719,7 +719,7 @@ public class BlobService : IBlobService
 		return false;
 	}
 
-	public async Task<(string?, string?)> StartMultipartUploadAsync(NamespaceId ns)
+	public async Task<(string?, string?)> StartMultipartUploadAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 	{
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -735,14 +735,14 @@ public class BlobService : IBlobService
 				string blobName = CbObjectId.NewObjectId().ToString();
 				scope.SetAttribute("resource.name", blobName);
 
-				return (await multipartBlobStore.StartMultipartUploadAsync(ns, blobName), blobName);
+				return (await multipartBlobStore.StartMultipartUploadAsync(ns, blobName, cancellationToken), blobName);
 			}
 		}
 
 		return (null, null);
 	}
 
-	public async Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds)
+	public async Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds, CancellationToken cancellationToken = default)
 	{
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -756,7 +756,7 @@ public class BlobService : IBlobService
 						.SetAttribute("BlobStore", blobStoreName)
 					;
 
-				await multipartBlobStore.CompleteMultipartUploadAsync(ns, blobName, uploadId, partIds);
+				await multipartBlobStore.CompleteMultipartUploadAsync(ns, blobName, uploadId, partIds, cancellationToken);
 				return;
 			}
 		}
@@ -764,7 +764,7 @@ public class BlobService : IBlobService
 		throw new NotImplementedException("Multipart uploads not supported by any backend");
 	}
 
-	public async Task PutMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blobData)
+	public async Task PutMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blobData, CancellationToken cancellationToken = default)
 	{
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -778,7 +778,7 @@ public class BlobService : IBlobService
 						.SetAttribute("BlobStore", blobStoreName)
 					;
 
-				await multipartBlobStore.PutMultipartPartAsync(ns, blobName, uploadId, partIdentifier, blobData);
+				await multipartBlobStore.PutMultipartPartAsync(ns, blobName, uploadId, partIdentifier, blobData, cancellationToken);
 				return;
 			}
 		}
@@ -786,7 +786,7 @@ public class BlobService : IBlobService
 		throw new NotImplementedException("Multipart uploads not supported by any backend");
 	}
 
-	public async Task<Uri?> MaybePutMultipartUploadWithRedirectAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier)
+	public async Task<Uri?> MaybePutMultipartUploadWithRedirectAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, CancellationToken cancellationToken = default)
 	{
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -799,7 +799,7 @@ public class BlobService : IBlobService
 					.SetAttribute("resource.name", blobName)
 					.SetAttribute("BlobStore", blobStoreName);
 
-				return await multipartBlobStore.GetWriteRedirectForPartAsync(ns, blobName, uploadId, partIdentifier);
+				return await multipartBlobStore.GetWriteRedirectForPartAsync(ns, blobName, uploadId, partIdentifier, cancellationToken);
 			}
 		}
 
@@ -829,7 +829,7 @@ public class BlobService : IBlobService
 			.SetAttribute("resource.name", id.ToString())
 			.SetAttribute("BlobStore", blobStoreName);
 
-		BlobContents? blobContents = await blobStore.GetMultipartObjectByNameAsync(ns, blobName);
+		BlobContents? blobContents = await blobStore.GetMultipartObjectByNameAsync(ns, blobName, cancellationToken);
 
 		if (blobContents == null)
 		{
@@ -853,13 +853,13 @@ public class BlobService : IBlobService
 			await _blobIndex.AddBlobToIndexAsync(ns, blobId, cancellationToken: cancellationToken);
 		}
 
-		await blobStore.RenameMultipartBlobAsync(ns, blobName, blobId);
+		await blobStore.RenameMultipartBlobAsync(ns, blobName, blobId, cancellationToken);
 		
 		return (cid, blobId);
 
 	}
 
-	public List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string uploadId, string blobName, ulong blobLength)
+	public List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string uploadId, string blobName, ulong blobLength, CancellationToken cancellationToken = default)
 	{
 		IMultipartBlobStore? blobStore = null;
 		foreach (IBlobStore store in _blobStores)
@@ -882,7 +882,7 @@ public class BlobService : IBlobService
 			.SetAttribute("resource.name", blobName)
 			.SetAttribute("BlobStore", blobStoreName);
 
-		return blobStore.GetMultipartRanges(ns, uploadId, blobLength);
+		return blobStore.GetMultipartRanges(ns, uploadId, blobLength, cancellationToken);
 	}
 
 	public MultipartLimits? GetMultipartLimits(NamespaceId ns)
@@ -904,13 +904,13 @@ public class BlobService : IBlobService
 		return blobStore.GetMultipartLimits(ns);
 	}
 
-	public async Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null)
+	public async Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
 	{
 		// we only copy the data in the root store as the cache layers do not really need this copied
 		IBlobStore rootStore = _blobStores.Last();
-		await rootStore.CopyBlobAsync(ns, targetNamespace, blobId);
+		await rootStore.CopyBlobAsync(ns, targetNamespace, blobId, cancellationToken);
 
-		await _blobIndex.AddBlobToIndexAsync(targetNamespace, blobId);
+		await _blobIndex.AddBlobToIndexAsync(targetNamespace, blobId, cancellationToken: cancellationToken);
 		await _replicationLog.InsertAddBlobEventAsync(ns, blobId, DateTime.UtcNow.ToReplicationBucket(), bucketHint: bucketHint);
 	}
 
@@ -927,7 +927,7 @@ public class BlobService : IBlobService
 		return false;
 	}
 
-	public async Task ImportRegionalBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, BucketId? bucketHint = null)
+	public async Task ImportRegionalBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
 	{
 		IRegionalBlobStore? blobStore = null;
 		foreach (IBlobStore store in _blobStores)
@@ -943,14 +943,14 @@ public class BlobService : IBlobService
 			throw new NotImplementedException("Regional import not supported by any backend");
 		}
 		
-		await blobStore.ImportBlobAsync(ns, sourceRegion, blobId);
+		await blobStore.ImportBlobAsync(ns, sourceRegion, blobId, cancellationToken);
 
-		await _blobIndex.AddBlobToIndexAsync(ns, blobId);
+		await _blobIndex.AddBlobToIndexAsync(ns, blobId, cancellationToken: cancellationToken);
 	}
 
-	private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri)
+	private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri, CancellationToken cancellationToken)
 	{
-		string? token = await _serviceCredentials.GetTokenAsync();
+		string? token = await _serviceCredentials.GetTokenAsync(cancellationToken);
 		HttpRequestMessage request = new HttpRequestMessage(httpMethod, uri);
 		if (!string.IsNullOrEmpty(token))
 		{
@@ -1031,7 +1031,7 @@ public class BlobService : IBlobService
 					.SetAttribute("resource.name", blob.ToString())
 					.SetAttribute("BlobStore", blobStoreName)
 					;
-				if (await store.ExistsAsync(ns, blob))
+				if (await store.ExistsAsync(ns, blob, cancellationToken: cancellationToken))
 				{
 					scope.SetAttribute("ObjectFound", true.ToString());
 					return true;
@@ -1091,7 +1091,7 @@ public class BlobService : IBlobService
 			.SetAttribute("resource.name", blob.ToString())
 			.SetAttribute("BlobStore", store.GetType().Name)
 			;
-		if (await store.ExistsAsync(ns, blob))
+		if (await store.ExistsAsync(ns, blob, cancellationToken: cancellationToken))
 		{
 			scope.SetAttribute("ObjectFound", true.ToString());
 			return true;
@@ -1121,7 +1121,7 @@ public class BlobService : IBlobService
 					.SetAttribute("BlobStore", store.GetType().Name)
 					;
 
-				await store.DeleteObjectAsync(ns, blob);
+				await store.DeleteObjectAsync(ns, blob, cancellationToken);
 				deletedAtLeastOnce = true;
 			}
 			catch (NamespaceNotFoundException)
@@ -1155,8 +1155,8 @@ public class BlobService : IBlobService
 
 		await Parallel.ForEachAsync(namespaces, cancellationToken, async (ns, token) =>
 		{
-			await _blobIndex.RemoveBlobFromAllRegionsAsync(ns, blob, cancellationToken: cancellationToken);
-			await _blobIndex.RemoveReferencesAsync(ns, blob, null, cancellationToken);
+			await _blobIndex.RemoveBlobFromAllRegionsAsync(ns, blob, cancellationToken: token);
+			await _blobIndex.RemoveReferencesAsync(ns, blob, null, token);
 		});
 
 		// let each blob store figure out how it could effectively clear a storage pool
@@ -1168,7 +1168,7 @@ public class BlobService : IBlobService
 					.SetAttribute("BlobStore", store.GetType().Name)
 				;
 
-			await store.DeleteObjectAsync(namespaces, blob);
+			await store.DeleteObjectAsync(namespaces, blob, cancellationToken);
 		}
 	}
 
@@ -1184,7 +1184,7 @@ public class BlobService : IBlobService
 				;
 			try
 			{
-				await store.DeleteNamespaceAsync(ns);
+				await store.DeleteNamespaceAsync(ns, cancellationToken);
 				deletedAtLeastOnce = true;
 			}
 			catch (NamespaceNotFoundException)
@@ -1204,7 +1204,7 @@ public class BlobService : IBlobService
 	public IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns, CancellationToken cancellationToken)
 	{
 		// as this is a hierarchy of blob stores the last blob store should contain the superset of all stores
-		return _blobStores.Last().ListObjectsAsync(ns);
+		return _blobStores.Last().ListObjectsAsync(ns, cancellationToken);
 	}
 
 	public async Task<BlobId[]> FilterOutKnownBlobsAsync(NamespaceId ns, IEnumerable<BlobId> blobs, CancellationToken cancellationToken)

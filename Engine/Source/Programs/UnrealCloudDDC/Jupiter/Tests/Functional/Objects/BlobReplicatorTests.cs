@@ -321,7 +321,7 @@ namespace Jupiter.FunctionalTests.Replication
 				// Seed regional bucket if necessary
 				if (BlobService.IsRegional())
 				{
-					await GetRegionalBlobStore()!.PutObjectAsync(TestNamespace, it.Value, it.Key, replicatorSettings.SourceSite);
+					await GetRegionalBlobStore()!.PutObjectAsync(TestNamespace, it.Value, it.Key, replicatorSettings.SourceSite, token);
 				}
 			});
 			

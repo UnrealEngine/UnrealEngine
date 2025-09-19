@@ -47,7 +47,7 @@ public class CachedBlobIndex : IBlobIndex
 
 	public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId blobIdentifier, string? region = null, CancellationToken cancellationToken = default)
 	{
-		return await _fileSystemStore.ExistsAsync(ns, blobIdentifier, forceCheck: false);
+		return await _fileSystemStore.ExistsAsync(ns, blobIdentifier, forceCheck: false, cancellationToken: cancellationToken);
 	}
 
 	public async Task AddRefToBlobsAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId[] blobs, CancellationToken cancellationToken)

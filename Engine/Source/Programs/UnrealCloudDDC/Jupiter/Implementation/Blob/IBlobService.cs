@@ -64,17 +64,17 @@ public interface IBlobService
 	bool ShouldFetchBlobOnDemand(NamespaceId ns);
 
 	bool IsMultipartUploadSupported(NamespaceId ns);
-	Task<(string?, string?)> StartMultipartUploadAsync(NamespaceId ns);
-	Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds);
-	Task PutMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blobData);
-	Task<Uri?> MaybePutMultipartUploadWithRedirectAsync(NamespaceId ns, string blobName, string uploadId, string partId);
+	Task<(string?, string?)> StartMultipartUploadAsync(NamespaceId ns, CancellationToken cancellationToken = default);
+	Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds, CancellationToken cancellationToken = default);
+	Task PutMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blobData, CancellationToken cancellationToken = default);
+	Task<Uri?> MaybePutMultipartUploadWithRedirectAsync(NamespaceId ns, string blobName, string uploadId, string partId, CancellationToken cancellationToken = default);
 	Task<(ContentId, BlobId)> VerifyMultipartUpload(NamespaceId ns, BlobId blobId, string blobName, bool isCompressed, CancellationToken cancellationToken = default);
-	List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string blobName, string uploadId, ulong blobLength);
+	List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string blobName, string uploadId, ulong blobLength, CancellationToken cancellationToken = default);
 	MultipartLimits? GetMultipartLimits(NamespaceId ns);
-	Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null);
+	Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null, CancellationToken cancellationToken = default);
 
 	bool IsRegional();
-	Task ImportRegionalBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, BucketId? bucketHint = null);
+	Task ImportRegionalBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, BucketId? bucketHint = null, CancellationToken cancellationToken = default);
 }
 
 public class BlobMetadata

@@ -4,13 +4,14 @@ using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Jupiter.Implementation
 {
 	public interface IAuthenticator
 	{
-		public Task<string?> AuthenticateAsync();
+		public Task<string?> AuthenticateAsync(CancellationToken cancellationToken);
 	}
 
 	public class ClientCredentialOAuthAuthenticator : IAuthenticator
@@ -33,19 +34,19 @@ namespace Jupiter.Implementation
 		private readonly string _scope;
 		private DateTime _expiresAt;
 
-		public async Task<string?> AuthenticateAsync()
+		public async Task<string?> AuthenticateAsync(CancellationToken cancellationToken = default)
 		{
 			if (string.IsNullOrEmpty(_accessToken) || DateTime.Now > _expiresAt)
 			{
-				await PreAuthenticateAsync();
+				await PreAuthenticateAsync(cancellationToken);
 			}
 
 			return _accessToken;
 		}
 
-		private async Task PreAuthenticateAsync()
+		private async Task PreAuthenticateAsync(CancellationToken cancellationToken = default)
 		{
-			(ClientCredentialsResponse result, string body) = await DoAuthenticationRequestAsync();
+			(ClientCredentialsResponse result, string body) = await DoAuthenticationRequestAsync(cancellationToken);
 			string? accessToken = result.access_token;
 			if (string.IsNullOrEmpty(accessToken))
 			{
@@ -57,7 +58,7 @@ namespace Jupiter.Implementation
 
 		}
 
-		private async Task<(ClientCredentialsResponse, string)> DoAuthenticationRequestAsync()
+		private async Task<(ClientCredentialsResponse, string)> DoAuthenticationRequestAsync(CancellationToken cancellationToken = default)
 		{
 			using HttpClient client = _httpClientFactory.CreateClient();
 			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, _authUrl);
@@ -69,15 +70,15 @@ namespace Jupiter.Implementation
 					new KeyValuePair<string, string>("client_secret", _clientSecret),
 					new KeyValuePair<string, string>("scope", _scope)
 				});
-			HttpResponseMessage response = await client.SendAsync(request);
+			HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
 
-			string s = await response.Content.ReadAsStringAsync();
+			string s = await response.Content.ReadAsStringAsync(cancellationToken);
 			if (!response.IsSuccessStatusCode)
 			{
 				throw new AuthenticationFailedException(s);
 			}
 
-			ClientCredentialsResponse? responseBody = await response.Content.ReadFromJsonAsync<ClientCredentialsResponse>();
+			ClientCredentialsResponse? responseBody = await response.Content.ReadFromJsonAsync<ClientCredentialsResponse>(cancellationToken);
 			if (responseBody == null)
 			{
 				throw new Exception("Unable to deserialize client credential response");

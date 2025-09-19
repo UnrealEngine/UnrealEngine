@@ -17,51 +17,51 @@ namespace Jupiter.Implementation
 
 	public interface IBlobStore
 	{
-		Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] blob, BlobId identifier);
-		Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> blob, BlobId identifier);
-		Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier);
+		Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] blob, BlobId identifier, CancellationToken cancellationToken = default);
+		Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> blob, BlobId identifier, CancellationToken cancellationToken = default);
+		Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier, CancellationToken cancellationToken = default);
 
-		Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags = LastAccessTrackingFlags.DoTracking, bool supportsRedirectUri = false);
-		Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck = false);
+		Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags = LastAccessTrackingFlags.DoTracking, bool supportsRedirectUri = false, CancellationToken cancellationToken = default);
+		Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck = false, CancellationToken cancellationToken = default);
 
 		// Delete a object
-		Task DeleteObjectAsync(NamespaceId ns, BlobId blob);
+		Task DeleteObjectAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default);
 
 		// Delete a object from multiple namespaces at once
-		Task DeleteObjectAsync(IEnumerable<NamespaceId> ns, BlobId blob);
+		Task DeleteObjectAsync(IEnumerable<NamespaceId> ns, BlobId blob, CancellationToken cancellationToken = default);
 
 		// delete the whole namespace
-		Task DeleteNamespaceAsync(NamespaceId ns);
+		Task DeleteNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default);
 
-		IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns);
-		Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier);
-		Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId blob);
-		Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId);
+		IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns, CancellationToken cancellationToken = default);
+		Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default);
+		Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default);
+		Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId, CancellationToken cancellationToken = default);
 
-		Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId);
+		Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default);
 	}
 
 	public interface IMultipartBlobStore
 	{
-		Task<string> StartMultipartUploadAsync(NamespaceId ns, string blobName);
-		Task CompleteMultipartUploadAsync(NamespaceId ns, string path, string uploadId, List<string> partIds);
-		Task PutMultipartPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blob);
-		Task<Uri?> GetWriteRedirectForPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier);
-		Task<BlobContents?> GetMultipartObjectByNameAsync(NamespaceId ns, string blobName);
-		Task RenameMultipartBlobAsync(NamespaceId ns, string blobName, BlobId blobId);
-		List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string uploadId, ulong blobLength);
-		MultipartLimits GetMultipartLimits(NamespaceId ns);
+		Task<string> StartMultipartUploadAsync(NamespaceId ns, string blobName, CancellationToken cancellationToken = default);
+		Task CompleteMultipartUploadAsync(NamespaceId ns, string path, string uploadId, List<string> partIds, CancellationToken cancellationToken = default);
+		Task PutMultipartPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blob, CancellationToken cancellationToken = default);
+		Task<Uri?> GetWriteRedirectForPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, CancellationToken cancellationToken = default);
+		Task<BlobContents?> GetMultipartObjectByNameAsync(NamespaceId ns, string blobName, CancellationToken cancellationToken = default);
+		Task RenameMultipartBlobAsync(NamespaceId ns, string blobName, BlobId blobId, CancellationToken cancellationToken = default);
+		List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string uploadId, ulong blobLength, CancellationToken cancellationToken = default);
+		MultipartLimits GetMultipartLimits(NamespaceId ns, CancellationToken cancellationToken = default);
 	}
 
 	public interface IRegionalBlobStore
 	{
-		Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] blob, BlobId identifier, string region);
-		Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> blob, BlobId identifier, string region);
-		Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier, string region);
+		Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] blob, BlobId identifier, string region, CancellationToken cancellationToken = default);
+		Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> blob, BlobId identifier, string region, CancellationToken cancellationToken = default);
+		Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier, string region, CancellationToken cancellationToken = default);
 		
-		Task DeleteObjectAsync(NamespaceId ns, BlobId blobId, string region);
+		Task DeleteObjectAsync(NamespaceId ns, BlobId blobId, string region, CancellationToken cancellationToken = default);
 		
-		Task ImportBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId);
+		Task ImportBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, CancellationToken cancellationToken = default);
 	}
 
 	public class MissingMultipartPartsException : Exception

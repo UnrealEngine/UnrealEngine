@@ -97,7 +97,7 @@ namespace Jupiter.Implementation
 						continue;
 					}
 
-					await foreach ((BlobId blob, DateTime lastModified) in blobStore.ListObjectsAsync(ns))
+					await foreach ((BlobId blob, DateTime lastModified) in blobStore.ListObjectsAsync(ns, cancellationToken))
 					{
 						using TelemetrySpan scope = _tracer.StartActiveSpan("consistency_check.blob_store")
 							.SetAttribute("operation.name", "consistency_check.blob_store")
@@ -111,7 +111,7 @@ namespace Jupiter.Implementation
 
 						Interlocked.Increment(ref countOfBlobsChecked);
 
-						BlobContents contents = await blobStore.GetObjectAsync(ns, blob, LastAccessTrackingFlags.SkipTracking);
+						BlobContents contents = await blobStore.GetObjectAsync(ns, blob, LastAccessTrackingFlags.SkipTracking, cancellationToken: cancellationToken);
 						await using Stream s = contents.Stream;
 
 						bool inconsistencyFound = false;
@@ -121,7 +121,7 @@ namespace Jupiter.Implementation
 							_logger.LogError("Mismatching hash for {Blob} in {Namespace} stored in {BlobStore}, new hash has {NewHash}. Deleting incorrect blob.", blob, ns, blobStoreName, newHash);
 
 							Interlocked.Increment(ref countOfIncorrectBlobsFound);
-							await blobStore.DeleteObjectAsync(ns, blob);
+							await blobStore.DeleteObjectAsync(ns, blob, cancellationToken);
 
 							if (isRootStore)
 							{

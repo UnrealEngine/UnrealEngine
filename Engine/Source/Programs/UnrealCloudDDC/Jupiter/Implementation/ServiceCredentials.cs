@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common.Implementation;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +11,7 @@ namespace Jupiter.Implementation
 {
 	public interface IServiceCredentials
 	{
-		Task<string?> GetTokenAsync();
+		Task<string?> GetTokenAsync(CancellationToken cancellationToken = default);
 
 		string GetAuthenticationScheme();
 	}
@@ -52,7 +53,7 @@ namespace Jupiter.Implementation
 			return _authenticator?.AuthenticateAsync().Result;
 		}
 
-		public async Task<string?> GetTokenAsync()
+		public async Task<string?> GetTokenAsync(CancellationToken cancellationToken)
 		{
 			if (_authenticator == null)
 			{
@@ -63,7 +64,7 @@ namespace Jupiter.Implementation
 
 				return null;
 			}
-			return await _authenticator.AuthenticateAsync();
+			return await _authenticator.AuthenticateAsync(cancellationToken);
 		}
 
 		public string GetAuthenticationScheme()

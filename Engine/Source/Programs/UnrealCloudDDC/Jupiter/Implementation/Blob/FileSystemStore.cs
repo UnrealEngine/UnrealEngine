@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -66,13 +67,13 @@ namespace Jupiter.Implementation
 			return DirectoryReference.Combine(new DirectoryReference(GetRootDir()), ns.ToString());
 		}
 
-		public Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier)
+		public Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
 		{
 			// not supported
 			return Task.FromResult<Uri?>(null);
 		}
 
-		public Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId)
+		public Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			try
 			{
@@ -85,40 +86,40 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId)
+		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			throw new NotImplementedException();
 		}
 
-		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
+		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
 		{
 			// not supported
 			return Task.FromResult<Uri?>(null);
 		}
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> content, BlobId blobIdentifier)
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> content, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
 			using EpicGames.Core.ReadOnlyMemoryStream stream = new EpicGames.Core.ReadOnlyMemoryStream(content);
-			return await PutObjectAsync(ns, stream, blobIdentifier);
+			return await PutObjectAsync(ns, stream, blobIdentifier, cancellationToken);
 		}
 
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId blobIdentifier)
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
 			string path = GetFilesystemPath(blobIdentifier);
-			await GetBackend(ns).WriteAsync(path, content, CancellationToken.None);
+			await GetBackend(ns).WriteAsync(path, content, cancellationToken);
 			return blobIdentifier;
 		}
 
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] content, BlobId blobIdentifier)
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] content, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
 			using MemoryStream stream = new MemoryStream(content);
-			return await PutObjectAsync(ns, stream, blobIdentifier);
+			return await PutObjectAsync(ns, stream, blobIdentifier, cancellationToken);
 		}
 
-		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags, bool supportsRedirectUri = false)
+		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags, bool supportsRedirectUri = false, CancellationToken cancellationToken = default)
 		{
 			string path = GetFilesystemPath(blob);
 
-			BlobContents? contents = await GetBackend(ns).TryReadAsync(path, flags, CancellationToken.None);
+			BlobContents? contents = await GetBackend(ns).TryReadAsync(path, flags, cancellationToken);
 			if (contents == null)
 			{
 				throw new BlobNotFoundException(ns, blob);
@@ -127,28 +128,28 @@ namespace Jupiter.Implementation
 			return contents;
 		}
 
-		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck)
+		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck, CancellationToken cancellationToken = default)
 		{
 			string path = GetFilesystemPath(blob);
-			return await GetBackend(ns).ExistsAsync(path, CancellationToken.None);
+			return await GetBackend(ns).ExistsAsync(path, cancellationToken);
 		}
 
-		public async Task DeleteObjectAsync(NamespaceId ns, BlobId objectName)
+		public async Task DeleteObjectAsync(NamespaceId ns, BlobId objectName, CancellationToken cancellationToken = default)
 		{
 			string path = GetFilesystemPath(objectName);
-			await GetBackend(ns).DeleteAsync(path, CancellationToken.None);
+			await GetBackend(ns).DeleteAsync(path, cancellationToken);
 		}
 
-		public async Task DeleteObjectAsync(IEnumerable<NamespaceId> namespaces, BlobId objectName)
+		public async Task DeleteObjectAsync(IEnumerable<NamespaceId> namespaces, BlobId objectName, CancellationToken cancellationToken = default)
 		{
 			string path = GetFilesystemPath(objectName);
 			foreach (NamespaceId ns in namespaces)
 			{
-				await GetBackend(ns).DeleteAsync(path, CancellationToken.None);
+				await GetBackend(ns).DeleteAsync(path, cancellationToken);
 			}
 		}
 		
-		public Task DeleteNamespaceAsync(NamespaceId ns)
+		public Task DeleteNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 		{
 			DirectoryInfo namespaceDirectory = GetFilesystemPath(ns).ToDirectoryInfo();
 			if (namespaceDirectory.Exists)
@@ -159,10 +160,10 @@ namespace Jupiter.Implementation
 			return Task.CompletedTask;
 		}
 
-		public async IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns)
+		public async IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			IStorageBackend backend = GetBackend(ns);
-			await foreach ((string path, DateTime time) in backend.ListAsync())
+			await foreach ((string path, DateTime time) in backend.ListAsync(cancellationToken))
 			{
 				string name = path.Substring(path.LastIndexOf('/') + 1);
 				yield return (new BlobId(name), time);
@@ -174,7 +175,7 @@ namespace Jupiter.Implementation
 			return true;
 		}
 
-		public async Task<ulong> CleanupAsync(CancellationToken cancellationToken)
+		public async Task<ulong> CleanupAsync(CancellationToken cancellationToken = default)
 		{
 			return await CleanupInternalAsync(cancellationToken);
 		}
@@ -186,7 +187,7 @@ namespace Jupiter.Implementation
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token</param>
 		/// <returns></returns>
-		public async Task<ulong> CleanupInternalAsync(CancellationToken cancellationToken)
+		public async Task<ulong> CleanupInternalAsync(CancellationToken cancellationToken = default)
 		{
 			using TelemetrySpan scope = _tracer.StartActiveSpan("gc.filesystem")
 				.SetAttribute("operation.name", "gc.filesystem");
@@ -210,7 +211,7 @@ namespace Jupiter.Implementation
 			return countOfBlobsRemoved;
 		}
 
-		private async Task<ulong> RunGCAsync(NamespaceId? ns, CancellationToken cancellationToken)
+		private async Task<ulong> RunGCAsync(NamespaceId? ns, CancellationToken cancellationToken = default)
 		{
 			ulong countOfBlobsRemoved = 0;
 			(long triggerSize, long targetSize) = GetTriggerAndTargetSize(ns);
@@ -434,7 +435,7 @@ namespace Jupiter.Implementation
 		static readonly string s_processSuffix = Guid.NewGuid().ToString();
 		static int s_uniqueId = 0;
 
-		public async Task WriteAsync(string path, Stream content, CancellationToken cancellationToken)
+		public async Task WriteAsync(string path, Stream content, CancellationToken cancellationToken = default)
 		{
 			FileInfo filePath = GetFilesystemPath(path);
 			filePath.Directory?.Create();
@@ -491,7 +492,7 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public Task<BlobContents?> TryReadAsync(string path, LastAccessTrackingFlags flags, CancellationToken cancellationToken)
+		public Task<BlobContents?> TryReadAsync(string path, LastAccessTrackingFlags flags, CancellationToken cancellationToken = default)
 		{
 			FileInfo filePath = GetFilesystemPath(path);
 
@@ -509,14 +510,14 @@ namespace Jupiter.Implementation
 			return Task.FromResult<BlobContents?>(new BlobContents(fs, fs.Length, $"{_namespaceId}/{path}"));
 		}
 
-		public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken)
+		public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
 		{
 			FileInfo filePath = GetFilesystemPath(path);
 
 			return Task.FromResult(filePath.Exists);
 		}
 
-		public Task DeleteAsync(string path, CancellationToken cancellationToken)
+		public Task DeleteAsync(string path, CancellationToken cancellationToken = default)
 		{
 			FileInfo filePath = GetFilesystemPath(path);
 			if (filePath.Exists)
@@ -526,7 +527,7 @@ namespace Jupiter.Implementation
 			return Task.CompletedTask;
 		}
 
-		public IAsyncEnumerable<(string, DateTime)> ListAsync(CancellationToken cancellationToken)
+		public IAsyncEnumerable<(string, DateTime)> ListAsync(CancellationToken cancellationToken = default)
 		{
 			return DoListOldObjects().ToAsyncEnumerable();
 		}

@@ -478,7 +478,7 @@ namespace Jupiter.Implementation
 
 			if (_blobService.IsRegional() && _replicatorSettings.SourceSite != null)
 			{
-				await _blobService.ImportRegionalBlobAsync(ns, _replicatorSettings.SourceSite, blob, bucketHint);
+				await _blobService.ImportRegionalBlobAsync(ns, _replicatorSettings.SourceSite, blob, bucketHint, cancellationToken);
 				return true;
 			}
 			
