@@ -78,7 +78,8 @@ FMovieSceneSequenceTransform FMovieSceneSkeletalAnimationParams::MakeTransform(c
 		FirstLoopStartFrameOffset / OuterFrameRate,
 		bLooping,
 		!bLooping,
-		bReverse
+		bReverse,
+		true  // bClampToOuterRange
 	};
 
 	return TimingParams.MakeTransform(OuterFrameRate, OuterRange, SequenceLength, OverrideSequence->RateScale);
