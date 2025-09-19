@@ -196,14 +196,7 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 		StatusBarCreationOptions = HostedAssetEditorToolkit->GetStatusBarCreationOptions();
 	}
 
-	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
-	{
-		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab, StatusBarCreationOptions);
-	}
-
-	this->ChildSlot
-	[
-		SNew(SVerticalBox)
+	TSharedRef<SWidget> AssetEditorContent = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.Padding(FMargin(0.0f, 0.0f, 0.0f, 2.0f))
 		.AutoHeight()
@@ -213,8 +206,27 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 		.FillHeight(1.0f)
 		[
 			RestoredUI.ToSharedRef()
+		];
+
+	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
+	{
+		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab, StatusBarCreationOptions);
+	}
+
+	if (TSharedPtr<SWidget> PanelDrawer = MyTabManager->RestorePanelDrawerFrom(NewLayout, AssetEditorContent, ParentWindow))
+	{
+		AssetEditorContent = PanelDrawer.ToSharedRef();
+	}
+
+	this->ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.FillHeight(1.f)
+		[
+			AssetEditorContent
 		]
-	+ SVerticalBox::Slot()
+		+ SVerticalBox::Slot()
 		.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 		.AutoHeight()
 		[

@@ -17,10 +17,13 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Docking/SDockingTabStack.h"
 #include "Framework/Docking/SDockingTabWell.h"
+#include "Framework/Docking/SPanelDrawerArea.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Misc/NamePermissionList.h"
 #include "Trace/SlateMemoryTags.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+
 #if PLATFORM_MAC
 #include "Framework/MultiBox/Mac/MacMenu.h"
 #endif
@@ -30,6 +33,12 @@ const FVector2D FTabManager::FallbackWindowSize( 1000, 600 );
 TMap<FTabId, FVector2D> FTabManager::DefaultTabWindowSizeMap;
 
 DEFINE_LOG_CATEGORY_STATIC(LogTabManager, Display, All);
+
+TAutoConsoleVariable<bool> CVarPanelDrawerToggle(
+	TEXT("EnablePanelDrawer"),
+	true,
+	TEXT("Enables or disables the panel drawer. When the drawer is off invocations will just create a normal tab.")
+);
 
 #define LOCTEXT_NAMESPACE "TabManager"
 
@@ -698,6 +707,8 @@ void FTabManager::FPrivateApi::OnDockAreaClosing( const TSharedRef<SDockingArea>
 	{
 		TabManager.CollapsedDockAreas.Add( PersistentDockAreaLayout.ToSharedRef() );
 	}
+
+	TabManager.QueuedPanelDrawerTransfers.Remove(DockAreaThatIsClosing->GetParentWindow());
 }
 
 void FTabManager::FPrivateApi::OnTabManagerClosing()
@@ -911,6 +922,8 @@ void FTabManager::CloseAllAreas()
 
 	CollapsedDockAreas.Empty();
 	InvalidDockAreas.Empty();
+
+	QueuedPanelDrawerTransfers.Empty();
 }
 
 
@@ -1082,6 +1095,21 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 	FinishRestore();
 
 	return PrimaryDockArea;
+}
+
+TSharedPtr<SWidget> FTabManager::RestorePanelDrawerFrom(const TSharedRef<FLayout>& Layout, const TSharedRef<SWidget>& InContent, const TSharedPtr<SWindow>& ParentWindow)
+{
+	TSharedRef<UE::Slate::Private::SPanelDrawerArea> NewPanelDrawerArea = SNew(UE::Slate::Private::SPanelDrawerArea, InContent);
+	PanelDrawerArea = NewPanelDrawerArea;
+
+	// Use a queued transfer if we have one
+	TUniquePtr<UE::Slate::Private::FPanelDrawerData> PtrToPreviousPanelData = GetQueuedNomadDrawerPanelForWindow(ParentWindow);
+	if (PtrToPreviousPanelData)
+	{
+		TransferNomadPanelDrawer(MoveTemp(*PtrToPreviousPanelData.Get()));
+	}
+
+	return MoveTemp(NewPanelDrawerArea);
 }
 
 struct FPopulateTabSpawnerMenu_Args
@@ -1308,6 +1336,13 @@ void FTabManager::DrawAttention( const TSharedRef<SDockTab>& TabToHighlight )
 
 		FGlobalTabmanager::Get()->UpdateMainMenu(TabToHighlight, true);
 	}
+	else if (const TSharedPtr<FTabManager> ManagerOfTabToHighlight = TabToHighlight->GetTabManagerPtr())
+	{
+
+
+		FGlobalTabmanager::Get()->DrawAttentionToTabManager(ManagerOfTabToHighlight.ToSharedRef());
+		TabToHighlight->FlashTab();
+	}
 }
 
 void FTabManager::InsertNewDocumentTab(FName PlaceholderId, FName NewTabId, const FSearchPreference& SearchPreference, const TSharedRef<SDockTab>& UnmanagedTab)
@@ -1387,6 +1422,64 @@ TSharedPtr<SDockTab> FTabManager::TryInvokeTab(const FTabId& TabId, bool bInvoke
 	return NewTab;
 }
 
+bool FTabManager::InvokeTab_SharedInternal(const FTabId& TabId, bool bInvokeAsInactive, TSharedPtr<SDockTab>& OutExistingTab)
+{
+	if (!IsAllowedTab(TabId))
+	{
+		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab for '%s'"), *(TabId.ToString()));
+		return false;
+	}
+
+	TSharedPtr<FTabSpawnerEntry> Spawner = FindTabSpawnerFor(TabId.TabType);
+
+	if (!Spawner.IsValid())
+	{
+		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab because no spawner is registered for '%s'"), *(TabId.ToString()));
+	}
+	else
+	{
+		TSharedPtr<SDockTab> ExistingTab = Spawner->OnFindTabToReuse.IsBound()
+			? Spawner->OnFindTabToReuse.Execute(TabId)
+			: Spawner->SpawnedTabPtr.Pin();
+
+		if (ExistingTab.IsValid())
+		{
+			TSharedPtr<SDockTab> MajorTab;
+			if (TSharedPtr<FTabManager> ExistingTabManager = ExistingTab->GetTabManagerPtr())
+			{
+				MajorTab = FGlobalTabmanager::Get()->GetMajorTabForTabManager(ExistingTabManager.ToSharedRef());
+			}
+
+			// Rules for drawing attention to a tab:
+			// 1. Tab is not active
+			// 2. Tab's owning major tab is not in the foreground (making the tab we want to draw attention to is not visible)
+			// 3. Tab is nomad and is not in the foreground
+			// 4. Tab is not in closed DrawerPanel
+			// If the tab is not active or the tabs major tab is not in the foreground, activate it
+			if (!bInvokeAsInactive && (!ExistingTab->IsActive() || (MajorTab && !MajorTab->IsForeground()) || !ExistingTab->IsForeground()))
+			{
+				if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerArea.Pin())
+				{
+					if (!PanelDrawer->IsHostingTab(ExistingTab) || PanelDrawer->IsOpen())
+					{
+						// Draw attention to this tab if it didn't already have focus
+						DrawAttention(ExistingTab.ToSharedRef());
+					}
+				}
+				else
+				{
+					// Draw attention to this tab if it didn't already have focus
+					DrawAttention(ExistingTab.ToSharedRef());
+				}
+			}
+			OutExistingTab = ExistingTab;
+		}
+	}
+
+	return true;
+
+}
+
 TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool bInvokeAsInactive, bool bForceOpenWindowIfNeeded)
 {
 	// Tab Spawning Rules:
@@ -1406,43 +1499,31 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 	//         v
 	//     * Spawn in a new window.
 
-	if (!IsAllowedTab(TabId))
 	{
-		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab for '%s'"), *(TabId.ToString()));
-		return nullptr;
-	}
-
-	TSharedPtr<FTabSpawnerEntry> Spawner = FindTabSpawnerFor(TabId.TabType);
-
-	if ( !Spawner.IsValid() )
-	{
-		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab because no spawner is registered for '%s'"), *(TabId.ToString()));
-	}
-	else
-	{	
-		TSharedPtr<SDockTab> ExistingTab = Spawner->OnFindTabToReuse.IsBound()
-			? Spawner->OnFindTabToReuse.Execute( TabId )
-			: Spawner->SpawnedTabPtr.Pin();
+		TSharedPtr<SDockTab> ExistingTab;
+		if (!InvokeTab_SharedInternal(TabId, bInvokeAsInactive, ExistingTab))
+		{
+			return {};
+		}
 
 		if (ExistingTab.IsValid())
 		{
-			TSharedPtr<SDockTab> MajorTab;
+			bool bShouldReturnExistingTab = true;
+
 			if (TSharedPtr<FTabManager> ExistingTabManager = ExistingTab->GetTabManagerPtr())
 			{
-				MajorTab = FGlobalTabmanager::Get()->GetMajorTabForTabManager(ExistingTabManager.ToSharedRef());
+				// Will destroy the hidden drawer tab 
+				if (ExistingTabManager->TakeOwnerShipOfHiddenTabInDrawerPanel(ExistingTab))
+				{
+					// Let the tab die on purpose it will be recreated in a normal tab
+					bShouldReturnExistingTab = false;
+				}
 			}
 
-			// Rules for drawing attention to a tab:
-			// 1. Tab is not active
-			// 2. Tab's owning major tab is not in the foreground (making the tab we want to draw attention to is not visible)
-			// 3. Tab is nomad and is not in the foreground
-			// If the tab is not active or the tabs major tab is not in the foreground, activate it
-			if (!bInvokeAsInactive && (!ExistingTab->IsActive() || (MajorTab && !MajorTab->IsForeground()) || !ExistingTab->IsForeground()))
+			if (bShouldReturnExistingTab)
 			{
-				// Draw attention to this tab if it didn't already have focus
-				DrawAttention(ExistingTab.ToSharedRef());
+				return ExistingTab;
 			}
-			return ExistingTab.ToSharedRef();
 		}
 	}
 
@@ -2183,7 +2264,95 @@ TSharedPtr<SDockTab> FTabManager::FindExistingLiveTab( const FTabId& TabId ) con
 		}
 	}
 
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerArea.Pin())
+	{
+		if (PanelDrawer->IsOpen())
+		{
+			if (TSharedPtr<SDockTab> HostedTab = PanelDrawer->GetHostedTab())
+			{
+				if (TabId == HostedTab->GetLayoutIdentifier())
+				{
+					return HostedTab;
+				}
+			}
+		}
+	}
+
 	return TSharedPtr<SDockTab>();
+}
+
+TSharedPtr<SDockTab> FTabManager::TryToggleTabInPanelDrawer(const FTabId& TabId)
+{
+	TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawerAreaPtr = PanelDrawerArea.Pin();
+	if (CVarPanelDrawerToggle.GetValueOnGameThread() && PanelDrawerAreaPtr)
+	{
+		TSharedPtr<SDockTab> ExistingTab;
+		// Grab the existing without drawing attention
+		if (!InvokeTab_SharedInternal(TabId, true, ExistingTab))
+		{
+			return {};
+		}
+
+		if (ExistingTab.IsValid())
+		{
+			if (PanelDrawerAreaPtr->IsOpen() && PanelDrawerAreaPtr->IsHostingTab(ExistingTab))
+			{
+				// Close the open panel
+				PanelDrawerAreaPtr->ClosePanel(true);
+				return ExistingTab;
+			}
+
+			if (TSharedPtr<FTabManager> OtherTabManager = ExistingTab->GetTabManagerPtr())
+			{
+				bool bShouldOpenDrawer = false;
+				if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> OtherPanelDrawerAreaPtr = OtherTabManager->PanelDrawerArea.Pin())
+				{
+					if (OtherPanelDrawerAreaPtr->IsHostingTab(ExistingTab))
+					{
+						if (OtherPanelDrawerAreaPtr->IsOpen())
+						{
+							OtherPanelDrawerAreaPtr->SetHostedTab(TSharedPtr<SDockTab>());
+							OtherPanelDrawerAreaPtr->ClosePanel(true);
+							bShouldOpenDrawer = true;
+						}
+					}
+				}
+				if (OtherTabManager->TakeOwnerShipOfHiddenTabInDrawerPanel(ExistingTab))
+				{
+					bShouldOpenDrawer = true;
+				}
+
+				if (bShouldOpenDrawer)
+				{
+					// Open our panel
+					PanelDrawerAreaPtr->TogglePanel(ExistingTab, true);
+
+					ExistingTab->SetTabManager(AsShared());
+					return ExistingTab;
+				}
+			}
+
+			// Draw attention to the tab
+			InvokeTab_SharedInternal(TabId, false, ExistingTab);
+			return ExistingTab;
+		}
+
+		
+		const TSharedPtr<SDockTab> NewTab = SpawnTab(TabId, GetPrivateApi().GetParentWindow());
+
+		if (NewTab.IsValid())
+		{
+			PanelDrawerAreaPtr->TogglePanel(NewTab, true);
+		}
+
+		return NewTab;
+		
+	}
+
+	// If no drawer is available fall be back to a normal tab
+	TryInvokeTab(TabId);
+
+	return {};
 }
 
 FTabManager::~FTabManager()
@@ -2594,6 +2763,86 @@ void FTabManager::UpdateStats()
 	StaticCastSharedRef<FTabManager>(FGlobalTabmanager::Get())->UpdateStats();
 }
 
+void FTabManager::TransferNomadPanelDrawerOnRestore(UE::Slate::Private::FPanelDrawerData&& HostedTabData, const TSharedPtr<SWindow>& OwningWindow)
+{
+	if (OwningWindow && HostedTabData.HostedTab && HostedTabData.HostedTab->GetTabRole() == ETabRole::NomadTab)
+	{
+		HostedTabData.HostedTab->SetTabManager(AsShared());
+		QueuedPanelDrawerTransfers.Add(OwningWindow, MakeUnique<UE::Slate::Private::FPanelDrawerData>(MoveTemp(HostedTabData)));
+	}
+}
+
+void FTabManager::TransferNomadPanelDrawer(UE::Slate::Private::FPanelDrawerData&& HostedTabData)
+{
+	if (!HostedTabData.HostedTab || HostedTabData.HostedTab->GetTabRole() != ETabRole::NomadTab)
+	{
+		return;
+	}
+
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerArea.Pin())
+	{
+		HostedTabData.HostedTab->SetTabManager(AsShared());
+		constexpr bool bWithAnimation = false;
+		PanelDrawer->TransferOwnershipOfHostedTab(MoveTemp(HostedTabData), bWithAnimation);
+	}
+}
+
+TUniquePtr<UE::Slate::Private::FPanelDrawerData> FTabManager::GetQueuedNomadDrawerPanelForWindow(const TSharedPtr<SWindow>& InWindow)
+{
+	TUniquePtr<UE::Slate::Private::FPanelDrawerData> QueuedPanelDrawerData;
+	QueuedPanelDrawerTransfers.RemoveAndCopyValue(InWindow, QueuedPanelDrawerData);
+	if (!QueuedPanelDrawerData)
+	{
+		FTabManager& GlobalTabManager = FGlobalTabmanager::Get().Get();
+		if (this != &GlobalTabManager)
+		{
+			return GlobalTabManager.GetQueuedNomadDrawerPanelForWindow(InWindow);
+		}
+	}
+
+	return QueuedPanelDrawerData;
+}
+
+TUniquePtr<UE::Slate::Private::FPanelDrawerData> FTabManager::TakeOwnerShipOfHiddenTabInDrawerPanel(const TSharedPtr<SDockTab>& InTab)
+{
+	
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerArea.Pin())
+	{
+		if (!PanelDrawer->IsOpen() && PanelDrawer->IsHostingTab(InTab))
+		{
+			constexpr bool bWithAnimation = false;
+			return MakeUnique<UE::Slate::Private::FPanelDrawerData>(PanelDrawer->TakeOwnershipOfHostedTab(bWithAnimation));
+		}
+	}
+
+	TWeakPtr<SWindow> FoundInWindow;
+	for (const TPair<TWeakPtr<SWindow>, TUniquePtr<UE::Slate::Private::FPanelDrawerData>>& Pair : QueuedPanelDrawerTransfers)
+	{
+		if (Pair.Value->HostedTab == InTab)
+		{
+			FoundInWindow = Pair.Key;
+		}
+	}
+
+	TUniquePtr<UE::Slate::Private::FPanelDrawerData> QueuedPanelDrawerData;
+	if (FoundInWindow.IsValid())
+	{
+		QueuedPanelDrawerTransfers.RemoveAndCopyValue(FoundInWindow, QueuedPanelDrawerData);
+
+	}
+
+	if (!QueuedPanelDrawerData)
+	{
+		FTabManager& GlobalTabManager = FGlobalTabmanager::Get().Get();
+		if (this != &GlobalTabManager)
+		{
+			return GlobalTabManager.TakeOwnerShipOfHiddenTabInDrawerPanel(InTab);
+		}
+	}
+
+	return QueuedPanelDrawerData;
+}
+
 void FTabManager::GetRecordableStats( int32& OutTabCount, TArray<TSharedPtr<SWindow>>& OutUniqueParentWindows ) const
 {
 	OutTabCount = 0;
@@ -2867,6 +3116,8 @@ FName FGlobalTabmanager::GetTabTypeForPotentiallyLegacyTab(FName InTabType) cons
 
 void FGlobalTabmanager::OnTabForegrounded( const TSharedPtr<SDockTab>& NewForegroundTab, const TSharedPtr<SDockTab>& BackgroundedTab )
 {
+	FTabAndManagerForDrawer ForegroundTabAndManager;
+	ForegroundTabAndManager.Key = NewForegroundTab;
 	if (NewForegroundTab.IsValid())
 	{
 		// Show any child windows associated with the Major Tab that got foregrounded.
@@ -2875,11 +3126,14 @@ void FGlobalTabmanager::OnTabForegrounded( const TSharedPtr<SDockTab>& NewForegr
 		{
 			TSharedPtr<FTabManager> ForegroundTabManager = SubTabManagers[ForegroundedTabIndex].TabManager.Pin();
 			ForegroundTabManager->GetPrivateApi().ShowWindows();
+			ForegroundTabAndManager.Value = ForegroundTabManager;
 		}
 
 		NewForegroundTab->UpdateActivationTime();
 	}
 	
+	FTabAndManagerForDrawer BackgroundedTabAndSubManager;
+	BackgroundedTabAndSubManager.Key = BackgroundedTab;
 	if (BackgroundedTab.IsValid())
 	{
 		// Hide any child windows associated with the Major Tab that got backgrounded.
@@ -2888,14 +3142,99 @@ void FGlobalTabmanager::OnTabForegrounded( const TSharedPtr<SDockTab>& NewForegr
 		{
 			TSharedPtr<FTabManager> BackgroundedTabManager = SubTabManagers[BackgroundedTabIndex].TabManager.Pin();
 			BackgroundedTabManager->GetPrivateApi().HideWindows();
+			BackgroundedTabAndSubManager.Value = BackgroundedTabManager;
 		}
 	}
+
+	RelocatePanelDrawerNomadTab(MoveTemp(ForegroundTabAndManager), MoveTemp(BackgroundedTabAndSubManager));
 
 	TabForegrounded.Broadcast(NewForegroundTab, BackgroundedTab);
 }
 
+void FGlobalTabmanager::RelocatePanelDrawerNomadTab(FTabAndManagerForDrawer ForegroundTabAndSubManager, FTabAndManagerForDrawer BackgroundedTabAndSubManager)
+{
+	/** 
+	 * 1. Check if the background tab has a drawer with nomad tab.
+	 * 2. If not used the queued operation.
+	 * 3. Check if the new tab can receive the drawer nomad tab.
+	 * 4. If not queue the transfer.
+	 * 5. If yes then do the transfer 
+	 */
+
+	FTabManager* BackgroundedTabDrawerManager = BackgroundedTabAndSubManager.Value.Get();
+	if (!BackgroundedTabDrawerManager)
+	{
+		BackgroundedTabDrawerManager = this;
+	}
+
+	constexpr bool bWithAnimation = false;
+	UE::Slate::Private::FPanelDrawerData PreviousPanelData;
+	if (BackgroundedTabDrawerManager)
+	{
+		if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PreviousPanelDrawer = BackgroundedTabDrawerManager->PanelDrawerArea.Pin())
+		{
+			if (PreviousPanelDrawer->IsHostingNomadTab())
+			{
+				PreviousPanelData = PreviousPanelDrawer->TakeOwnershipOfHostedTab(bWithAnimation);
+			}
+		}
+	}
+
+	TSharedPtr<SWindow> CurrentWindow;
+	if (ForegroundTabAndSubManager.Key)
+	{
+		CurrentWindow = ForegroundTabAndSubManager.Key->GetParentWindow();
+	}
+	else if (BackgroundedTabAndSubManager.Key)
+	{
+		CurrentWindow = BackgroundedTabAndSubManager.Key->GetParentWindow();
+	}
+	else
+	{
+		return;
+	}
+
+	if (!PreviousPanelData.HostedTab)
+	{
+		// Use a queued transfer if we have one
+		TUniquePtr<UE::Slate::Private::FPanelDrawerData> PtrToPreviousPanelData = GetQueuedNomadDrawerPanelForWindow(CurrentWindow);
+		if (PtrToPreviousPanelData)
+		{
+			PreviousPanelData = MoveTemp(*PtrToPreviousPanelData.Get());
+		}
+	}
+
+	if (!PreviousPanelData.HostedTab)
+	{
+		return;
+	}
+
+	// Check if the tab is nomad (we only transfer nomad tabs)
+	if (!ensure(PreviousPanelData.HostedTab->GetTabRole() == ETabRole::NomadTab))
+	{
+		return;
+	}
+
+	FTabManager* ForegroundTabDrawerManager = ForegroundTabAndSubManager.Value.Get();
+	if (!ForegroundTabDrawerManager)
+	{
+		ForegroundTabDrawerManager = this;
+	}
+
+	TSharedPtr<UE::Slate::Private::SPanelDrawerArea> NewPanelDrawer = ForegroundTabDrawerManager->PanelDrawerArea.Pin();
+	if (!NewPanelDrawer)
+	{
+		ForegroundTabDrawerManager->TransferNomadPanelDrawerOnRestore(MoveTemp(PreviousPanelData), CurrentWindow);
+	}
+	else
+	{
+		ForegroundTabDrawerManager->TransferNomadPanelDrawer(MoveTemp(PreviousPanelData));
+	}
+}
+
 void FGlobalTabmanager::OnTabRelocated( const TSharedRef<SDockTab>& RelocatedTab, const TSharedPtr<SWindow>& NewOwnerWindow )
 {
+	// Handle transferring the drawer
 	if ( RelocatedTab->GetTabRole() == ETabRole::MajorTab || RelocatedTab->GetTabRole() == ETabRole::NomadTab )
 	{
 		LastMajorDockWindow = NewOwnerWindow;

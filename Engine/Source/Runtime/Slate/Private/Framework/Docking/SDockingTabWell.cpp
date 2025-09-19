@@ -63,6 +63,13 @@ void SDockingTabWell::AddTab( const TSharedRef<SDockTab>& InTab, int32 AtIndex, 
 	else
 	{
 		AtIndex = FMath::Clamp( AtIndex, 0, Tabs.Num() );
+
+		if (AtIndex <= ForegroundTabIndex)
+		{
+			// Update the currently active index (Otherwise we don't broadcast the right info)
+			++ForegroundTabIndex;
+		}
+
 		this->Tabs.Insert( InTab, AtIndex );
 
 		if (!bKeepInactive)
@@ -690,22 +697,37 @@ void SDockingTabWell::RemoveAndDestroyTab(const TSharedRef<SDockTab>& TabToRemov
 
 		// Remove the old tab from the list of tabs and activate the new tab.
 		{
-			int32 OldTabIndex = ForegroundTabIndex;
-
+			int32 OldTabIndex = FMath::Max(ForegroundTabIndex, 0);
+	
+			// Not sure why but we always bring the tab that is about be remove to the foreground before removing it
 			BringTabToFront(TabIndex);
-			Tabs.RemoveAt(TabIndex);
-			// We no longer have a tab in the foreground.
-			// This is important because BringTabToFront triggers notifications based on the difference in active tab indexes.
-			ForegroundTabIndex = INDEX_NONE;
+			
+			// The tab that will be removed is the same that was selected before
+			if (TabIndex == OldTabIndex)
+			{
+				if (OldTabIndex == Tabs.Num() - 1)
+				{
+					// Select the previous tab
+					OldTabIndex = FMath::Max(OldTabIndex - 1, 0);
 
-			// Now bring the last tab that we were on to the foreground
-			if (OldTabIndex == INDEX_NONE || TabIndex <= OldTabIndex)
-			{
-				BringTabToFront(FMath::Max(OldTabIndex - 1, 0));
+				}
+				else
+				{
+					// Select the next tab
+					++OldTabIndex;
+				}
 			}
-			else
+
+			// Allow the transfer from old to new foreground tab
+			BringTabToFront(OldTabIndex);
+			
+			// Actually remove the tab
+			Tabs.RemoveAt(TabIndex);
+
+			// Update the selected tab index if needed
+			if (TabIndex <= ForegroundTabIndex)
 			{
-				BringTabToFront(OldTabIndex);
+				--ForegroundTabIndex;
 			}
 
 			if (RemovalMethod == SDockingNode::ELayoutModification::TabRemoval_Sidebar && ForegroundTabIndex == INDEX_NONE)
