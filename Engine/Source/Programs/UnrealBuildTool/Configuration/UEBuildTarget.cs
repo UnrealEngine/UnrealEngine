@@ -2749,7 +2749,6 @@ namespace UnrealBuildTool
 				// Generate max name/value pairs for UENUMs in the compiled-in data
 				Makefile.UHTTargetSettings.GenerateEnumMaxValues = true;
 			}
-			Logger.LogInformation($"UHT compiled-in object format {Makefile.UHTTargetSettings.CompiledInObjectFormat}");
 
 #if __VPROJECT_AVAILABLE__
 			{

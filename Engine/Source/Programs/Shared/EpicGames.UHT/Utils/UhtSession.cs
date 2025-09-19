@@ -782,6 +782,11 @@ namespace EpicGames.UHT.Utils
 		public bool CacheMessages { get; set; } = false;
 
 		/// <summary>
+		/// If true, force the target settings to generate all forms of code gen
+		/// </summary>
+		public bool EnableAllCodeGen { get; set; } = false;
+
+		/// <summary>
 		/// Collection of UHT tables
 		/// </summary>
 		public UhtTables? Tables { get; set; }
@@ -2296,9 +2301,19 @@ namespace EpicGames.UHT.Utils
 
 				ManifestFile.Read();
 
-				if (Manifest != null && Tables != null)
+				if (Manifest != null)
 				{
-					Tables.AddPlugins(Manifest.UhtPlugins);
+					if (EnableAllCodeGen)
+					{
+						UHTTargetSettings targetSettings = Manifest.TargetSettings;
+						targetSettings.CompiledInObjectFormat = UhtCompiledInObjectFormat.All;
+						Manifest.TargetSettings = targetSettings;
+					}
+					if (Tables != null)
+					{
+						Tables.AddPlugins(Manifest.UhtPlugins);
+					}
+					Logger.LogInformation("UHT compiled-in object format {CompiledInObjectFormat}", Manifest.TargetSettings.CompiledInObjectFormat);
 				}
 			});
 		}

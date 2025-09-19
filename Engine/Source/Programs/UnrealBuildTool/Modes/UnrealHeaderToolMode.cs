@@ -549,6 +549,9 @@ namespace UnrealBuildTool.Modes
 		[CommandLine("-NoDefaultExporters", Description = "Disable all default exporters.  Useful for when a specific exporter is to be run")]
 		public bool bNoDefaultExporters = false;
 
+		[CommandLine("-EnableAllCodeGen", Description = "Include both the params and constinit code generation")]
+		public bool bEnableAllCodeGen = false;
+
 		/// <summary>
 		/// Initialize the options with the given command line arguments
 		/// </summary>
@@ -773,6 +776,7 @@ namespace UnrealBuildTool.Modes
 					NoOutput = Options.bNoOutput,
 					IncludeDebugOutput = Options.bIncludeDebugOutput,
 					NoDefaultExporters = Options.bNoDefaultExporters,
+					EnableAllCodeGen = Options.bEnableAllCodeGen,
 				};
 
 				if (Options.bWriteRef)
