@@ -5,10 +5,11 @@ import * as d3 from "d3";
 import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { useEffect, useRef } from "react";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
-import { ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, TableEntry } from "./StepOutcomeDataTypes";
+import { AbortedStr, ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, TableEntry } from "./StepOutcomeDataTypes";
 import { getCellAccents, getCellClasses, getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, resetCellClasses, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
 import { getHordeTheme } from "horde/styles/theme";
 import { observer } from "mobx-react-lite";
+import { isTerminalState, toLocalISOString } from "./StepOutcomeUtilities";
 
 // #region -- Styles --
 
@@ -326,7 +327,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                     tooltipContent.appendChild(dateUTCDiv);
 
                     const dateLocalDiv = document.createElement("div");
-                    dateLocalDiv.innerHTML = `<strong>Date (Local):</strong><p class="${tooltipClasses.tooltipLine}">${corrected.toString()}</p>`;
+                    dateLocalDiv.innerHTML = `<strong>Date (Local):</strong><p class="${tooltipClasses.tooltipLine}">${toLocalISOString(corrected)}</p>`;
                     tooltipContent.appendChild(dateLocalDiv);
 
                     attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
@@ -503,26 +504,47 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                         return;
                     }
                     if (isStepOutcome(entry)) { // StepOutcomeTableEntry
+                        // UE-324856 - This is a temporary fix until the horde server is fixed.
+                        const original = new Date(entry.changeDate!);
+                        const corrected = new Date(original.getTime() - 4 * 60 * 60 * 1000);
                         div.text(""),
                             div.style("cursor", "pointer")
                                 .style("background-color", getCellStyle(entry, stepOutcomeTable.viewModelOptions).bgColor)
-                                .style("box-shadow", getCellAccents(entry).boxShadow)
+                                .style("box-shadow", getCellAccents(entry, handler.getJobResponseData(entry.jobId)).boxShadow)
                                 .on("click", () => onCellClick?.(entry))
                                 .on("mouseover", function () {
                                     const tooltipContent = document.createElement("div");
                                     tooltipContent.style.paddingLeft = "4px";
 
                                     const changeDiv = document.createElement("div");
-                                    changeDiv.innerHTML = `<strong>Change:</strong><p class="${tooltipClasses.tooltipLineWithBorder}">${entry.change ?? "-"}</p>`;
+                                    changeDiv.innerHTML = `<strong>Change:</strong><p class="${tooltipClasses.tooltipLine}">${entry.change ?? "-"}</p>`;
                                     tooltipContent.appendChild(changeDiv);
+
+                                    const dateDiv = document.createElement("div");
+                                    dateDiv.innerHTML = `<strong>Date:</strong><p class="${tooltipClasses.tooltipLine}">(UTC) ${corrected.toISOString() ?? "-"}</p>`;
+                                    dateDiv.innerHTML += `<p class="${tooltipClasses.tooltipLineWithBorder}">(Local) ${toLocalISOString(corrected) ?? "-"}</p>`
+                                    tooltipContent.appendChild(dateDiv);
 
                                     const durationDiv = document.createElement("div");
                                     durationDiv.innerHTML = `<strong>Duration:</strong><p class="${tooltipClasses.tooltipLine}">${entry.getDurationString?.() ?? "-"}</p>`;
                                     tooltipContent.appendChild(durationDiv);
 
+
                                     const stateDiv = document.createElement("div");
-                                    stateDiv.innerHTML = `<strong>State:</strong><p class="${tooltipClasses.tooltipLineWithBorder}">${entry.stepResponse?.state ?? "-"}</p>`;
+                                    stateDiv.innerHTML = `<strong>State:</strong><p class="${tooltipClasses.tooltipLine}">${entry.stepResponse?.state ?? "-"}</p>`;
                                     tooltipContent.appendChild(stateDiv);
+
+                                    if (isTerminalState(entry)) {
+                                        const outcomeDiv = document.createElement("div");
+                                        outcomeDiv.innerHTML = `<strong>Outcome:</strong><p class="${tooltipClasses.tooltipLine}">${entry.stepResponse?.outcome ?? "-"}</p>`;
+
+                                        // For simplicity, we will compeltely override the outcome of this step with the job's outcome, as the step was aborted.
+                                        if (entry.stepResponse.state === AbortedStr) {
+                                            outcomeDiv.innerHTML = `<strong>Job Outcome:</strong><p class="${tooltipClasses.tooltipLine}">${handler.getJobResponseData(entry.jobId)?.summarizedOutcome ?? "-"}</p>`;
+                                        }
+
+                                        tooltipContent.appendChild(outcomeDiv);
+                                    }
 
                                     const streamDiv = document.createElement("div");
                                     streamDiv.innerHTML = `<strong>Stream:</strong><p class="${tooltipClasses.tooltipLine}">${entry.streamId}</p>`;
@@ -541,14 +563,14 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                 .on("mouseout", () => {
                                     scaffold.current!.tooltip.style("opacity", 0);
                                 })
-                        getCellClasses(entry).forEach(cls => div.classed(cls, true));
+                        getCellClasses(entry, handler.getJobResponseData(entry.jobId)).forEach(cls => div.classed(cls, true));
                     } else if (isSummary(entry)) { // SummaryTableEntry
                         let ratio: number = 0;
 
                         if (entry.steps > 0) {
                             let numerator: number = entry.stepsPass
 
-                            if (stepOutcomeTable.viewModelOptions.warningsAsSummarySuccess) {
+                            if (!stepOutcomeTable.viewModelOptions.warningsAsSummaryFailure) {
                                 numerator += entry.stepsWarning;
                             }
 
@@ -685,7 +707,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 container.scrollLeft = container.scrollWidth;
             });
         }
-    }, [handler.StepOutcomeTableData, stepOutcomeTable.viewModelOptions]);
+    }, [handler.StepOutcomeTableData, stepOutcomeTable.viewModelOptions?.includeDateAnchors]);
 
     const updateMaxHeight = () => {
         if (containerRef.current) {

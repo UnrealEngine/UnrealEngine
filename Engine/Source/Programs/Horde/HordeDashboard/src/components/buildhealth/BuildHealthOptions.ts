@@ -193,9 +193,8 @@ export async function loadBuildHealthOptionsFromParams(
  * Build Health View Options.
  */
 export class BuildHealthUIOptionsState {
-    @observable includeDateAnchors: boolean = true;
-    @observable skippedIsFailure: boolean = false;
-    @observable warningsAsSummarySuccess: boolean = false;
+    @observable includeDateAnchors: boolean = false;
+    @observable warningsAsSummaryFailure: boolean = false;
 
     constructor() {
         makeObservable(this);
@@ -286,7 +285,7 @@ export class BuildHealthOptionsController {
     @action
     toggleSingleProject(id: string, name: string) {
         this.state.enabledProjects = { [id]: name };
-         this.clearStreams(true);
+        this.clearStreams(true);
         this.setOptionsChanged();
     }
 
@@ -401,21 +400,12 @@ export class BuildHealthOptionsController {
     }
 
     /**
-     * Sets whether entries in the table that are skipped state should be rendered as failures.
-     * @param skippedIsFailure True to render as failures, false otherwise.
-     */
-    @action
-    setSkippedIsFailure(skippedIsFailure: boolean) {
-        this.uiState.skippedIsFailure = skippedIsFailure;
-    }
-
-    /**
  * Sets whether summary rows should consider warnings as a success, or failure.
- * @param warningsAsSummarySuccess True to include warnings in the numerator of success ratio, false otherwise.
+ * @param warningsAsSummaryFailure False to include warnings in the numerator of success ratio, true otherwise.
  */
     @action
-    setWarningsAsSummarySuccess(warningsAsSummarySuccess: boolean) {
-        this.uiState.warningsAsSummarySuccess = warningsAsSummarySuccess;
+    setWarningsAsSummaryFailure(warningsAsSummaryFailure: boolean) {
+        this.uiState.warningsAsSummaryFailure = warningsAsSummaryFailure;
     }
 
     /**

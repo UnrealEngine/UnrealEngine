@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { RunningStr, StepOutcomeTableEntry, WaitingStr } from "./StepOutcomeDataTypes";
+import { GetJobResponse, JobStepOutcome, JobStepState } from "horde/backend/Api";
+import { ReadyStr, RunningStr, StepOutcomeTableEntry, WaitingStr } from "./StepOutcomeDataTypes";
 
 export const DURATION_NOT_SET: number = -1;
 
@@ -10,12 +11,58 @@ export const DURATION_NOT_SET: number = -1;
  * @returns True if the step has run to completion, false otherwise.
  */
 export function isTerminalState(stepOutcomeEntry: StepOutcomeTableEntry): boolean {
-    if(stepOutcomeEntry.stepResponse.state === RunningStr || stepOutcomeEntry.stepResponse.state === WaitingStr)
-    {
+    if (stepOutcomeEntry.stepResponse.state === ReadyStr || stepOutcomeEntry.stepResponse.state === RunningStr || stepOutcomeEntry.stepResponse.state === WaitingStr) {
         return false;
     }
 
     return true;
+}
+
+/**
+  * This utility method will summarize the provided job, with respect to the most severe step outcome encountered thus far.
+  * @param job The job to summarize.
+  * @returns The most severe job step outcome. This is ordered as follows: @see JobStepOutcome.Unspecified , @see JobStepOutcome.Success , @see JobStepOutcome.Warnings , @see JobStepOutcome.Failre .
+  */
+export function summarizeJob(job: GetJobResponse): JobStepOutcome {
+    let accumulatorOutcome: JobStepOutcome = JobStepOutcome.Unspecified;
+
+    if (job.batches === undefined) {
+        return accumulatorOutcome;
+    }
+    accumulatorOutcome = JobStepOutcome.Success;
+    for (let response of job.batches) {
+        for (let step of response.steps) {
+            if (step.state !== JobStepState.Aborted && step.outcome === JobStepOutcome.Failure) {
+                accumulatorOutcome = JobStepOutcome.Failure;
+
+                // We cannot become less severe than Failure; exit.
+                return accumulatorOutcome;
+            } else if (step.outcome === JobStepOutcome.Warnings) {
+                accumulatorOutcome = JobStepOutcome.Warnings;
+            }
+        }
+    }
+
+    return accumulatorOutcome;
+}
+
+/**
+ * Produces a ISO compliant string, in the provided locale.
+ * @param date The date to convert.
+ * @returns The string representation of the date, in ISO standard.
+ */
+export function toLocalISOString(date: Date): string {
+    const pad = (n: number) => n.toString().padStart(2, "0");
+
+    return (
+        date.getFullYear() +
+        "-" + pad(date.getMonth() + 1) +
+        "-" + pad(date.getDate()) +
+        "T" + pad(date.getHours()) +
+        ":" + pad(date.getMinutes()) +
+        ":" + pad(date.getSeconds()) +
+        "." + date.getMilliseconds().toString().padStart(3, "0")
+    );
 }
 
 /**

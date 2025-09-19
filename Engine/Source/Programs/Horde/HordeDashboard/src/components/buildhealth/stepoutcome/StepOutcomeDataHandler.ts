@@ -2,10 +2,11 @@
 
 import { GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
-import { StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
+import { JobResponseData, StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
 import { decodeStepKey, decodeTemplateKey, encodeStepNameFromStrings } from "../BuildHealthUtilities";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
+import { summarizeJob } from "./StepOutcomeUtilities";
 
 // #region -- API Data Types & Utilities --
 
@@ -82,8 +83,7 @@ export function prettyPrintStepOutcomeFiltersSummary(filters: StepOutcomeFilters
  */
 export interface StepOutcomeViewOptions {
     includeDateAnchors: boolean;
-    skippedAsRed: boolean;
-    warningsAsSummarySuccess: boolean;
+    warningsAsSummaryFailure: boolean;
 }
 
 /**
@@ -121,7 +121,7 @@ export class StepOutcomeDataHandler extends PollBase {
     private activeRefresh: boolean = false;
 
     private activeFilter: StepOutcomeFilters;
-    private jobData: GetJobResponse[] = [];
+    private jobData: Map<string, JobResponseData> = new Map<string, JobResponseData>();
     private changeData: Map<number, UpdatedChangeSummaryData> = new Map<number, UpdatedChangeSummaryData>();
     private stepOutcomeTableData: StepOutcomeTable = new StepOutcomeTable();
 
@@ -235,8 +235,16 @@ export class StepOutcomeDataHandler extends PollBase {
             }
         });
 
-        // Flatten all jobData
-        this.jobData = results.flat();
+        // Flatten all jobData & memoize the summarized outcome
+        this.jobData = new Map<string, JobResponseData>(results.flat().map((job: GetJobResponse): [string, JobResponseData] => (
+            [
+                job.id,
+                {
+                    ...job,
+                    summarizedOutcome: summarizeJob(job)
+                }
+            ]
+        )));
 
         if (jobHistoryCount.size > 0) {
             // Parallelize backend calls for change summaries
@@ -273,10 +281,7 @@ export class StepOutcomeDataHandler extends PollBase {
                             templateStepSet.size === 0 ||
                             templateStepSet.has(fullyQualifiedStepName)
                         ) {
-
-                            this.stepOutcomeTableData.addEntry(
-                                new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change), this.changeData.get(jobResponse.change!)
-                            );
+                            this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc));
                         }
                     }
                 }
@@ -287,7 +292,7 @@ export class StepOutcomeDataHandler extends PollBase {
 
         this.StepOutcomeTableData.summarize();
 
-        console.info(`Retrieved: ${this.jobData.length} job instance results for StepOutcome query.`);
+        console.info(`Retrieved: ${this.jobData.size} job instance results for StepOutcome query.`);
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
 
@@ -392,6 +397,15 @@ export class StepOutcomeDataHandler extends PollBase {
      */
     setRefreshTime(newRefreshTime: number) {
         this.pollTime = newRefreshTime;
+    }
+
+    /**
+     * Obtains the corresponding JobResponseData given the job id.
+     * @param jobId The job id for the corresponding JobResponseData to retrieve.
+     * @returns The JobResponseData if it is present in the handler, undefined otherwise.
+     */
+    getJobResponseData(jobId: string): JobResponseData | undefined {
+        return this.jobData.get(jobId);
     }
 
     // #endregion -- Public API  --

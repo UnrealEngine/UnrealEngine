@@ -97,7 +97,7 @@ const SearchableDropdown: React.FC<ISearchableDropdownProps> = (props) => {
  * React Component that is a single select drop down.
  * @returns React Component.
  */
-const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, param: BuildHealthOptionList, disabled?: boolean, selectedKey?: string, request: DataHandlerRefreshRequest, onChange: (option: IDropdownOption<BuildHealthOptionData>) => void }> = function ConstructBasicListParamater({ param, buildHealthOptions, selectedKey, request, onChange }) {
+const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, param: BuildHealthOptionList, disabled?: boolean, selectedKey?: string, request: DataHandlerRefreshRequest, onChange: (option: IDropdownOption<BuildHealthOptionData>) => void }> = function ConstructBasicListParamater({ param, handler, buildHealthOptions, selectedKey, request, onChange }) {
     const key = `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${param.label}`;
     const changeVersion = buildHealthOptions.optionsChangeVersion;
     const doptions: IDropdownOption<BuildHealthOptionData>[] = [];
@@ -138,7 +138,7 @@ const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
  * React Component that is a multi select drop down.
  * @returns React Component.
  */
-const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, param: BuildHealthOptionList, disabled?: boolean, selectedKeys: string[], request: DataHandlerRefreshRequest, onChange: (option: IDropdownOption<BuildHealthOptionData>) => void }> = function ConstructMultilistParamter({ param, buildHealthOptions, disabled, selectedKeys, request, onChange }) {
+const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, param: BuildHealthOptionList, disabled?: boolean, selectedKeys: string[], request: DataHandlerRefreshRequest, onChange: (option: IDropdownOption<BuildHealthOptionData>) => void }> = function ConstructMultilistParamter({ param, handler, buildHealthOptions, disabled, selectedKeys, request, onChange }) {
     const [filterText, setFilterText] = useState("");
     const changeVersion = buildHealthOptions.optionsChangeVersion;
     const key = `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${param.label}`;
@@ -408,24 +408,21 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
  * React Component used to manage the URL query params, and refresh it based on build health options. This is separate from the main component to scope rerenders to solely this component.
  * @returns React Component.
  */
-const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ buildHealthController }) {
+const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsController, handler: BuildHealthDataHandler }> = function ConstrucBuildHealthSidebar({ buildHealthController, handler }) {
     const location = useLocation();
     const navigate = useNavigate();
-    const controllerRef = useRef(buildHealthController);
 
     useEffect(() => {
         const initializeFromUrl = async () => {
             const params = parseBuildHealthQueryParams(location);
-            await loadBuildHealthOptionsFromParams(params, controllerRef.current, handler);
+            await loadBuildHealthOptionsFromParams(params, buildHealthController, handler);
         };
 
         initializeFromUrl();
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- location is a special global in this case.
-    []);
+    }, []);
 
     useEffect(() => {
-        const desiredSearch = controllerRef.current.toNavigationQuery().toString();
+        const desiredSearch = buildHealthController.toNavigationQuery().toString();
         if (desiredSearch && location.search !== `?${desiredSearch}`) {
             navigate(`${location.pathname}?${desiredSearch}`, { replace: true });
         }
@@ -446,8 +443,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     // #region -- Visual Options -- 
 
     const [hideDateAnchors, setHideDateAnchors] = useState(() => buildHealthOptions.uiState.includeDateAnchors)
-    const [skippedAsRed, setSkippedAsRed] = useState(() => buildHealthOptions.uiState.skippedIsFailure)
-    const [warningsAsSummarySuccess, setWarningsAsSummarySuccess] = useState(() => buildHealthOptions.uiState.warningsAsSummarySuccess)
+    const [warningsAsSummaryFailure, setWarningsAsSummaryFailure] = useState(() => buildHealthOptions.uiState.warningsAsSummaryFailure)
 
     // #ednregion -- Visual Options --
 
@@ -469,14 +465,9 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         buildHealthOptions.setHideDateAnchors(isChecked);
     }
 
-    const updateSkippedIsFailure = (isChecked) => {
-        setSkippedAsRed(isChecked);
-        buildHealthOptions.setSkippedIsFailure(isChecked);
-    }
-
-    const updateWarningsAsSummarySuccess = (isChecked) => {
-        setWarningsAsSummarySuccess(isChecked);
-        buildHealthOptions.setWarningsAsSummarySuccess(isChecked);
+    const updateWarningsAsSummaryFailure = (isChecked) => {
+        setWarningsAsSummaryFailure(isChecked);
+        buildHealthOptions.setWarningsAsSummaryFailure(isChecked);
     }
 
     // #endregion -- Property Callbacks --
@@ -496,12 +487,8 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     }, [buildHealthOptions.uiState.includeDateAnchors]);
 
     useEffect(() => {
-        setSkippedAsRed(buildHealthOptions.uiState.skippedIsFailure);
-    }, [buildHealthOptions.uiState.skippedIsFailure]);
-
-    useEffect(() => {
-        setWarningsAsSummarySuccess(buildHealthOptions.uiState.warningsAsSummarySuccess);
-    }, [buildHealthOptions.uiState.warningsAsSummarySuccess]);
+        setWarningsAsSummaryFailure(buildHealthOptions.uiState.warningsAsSummaryFailure);
+    }, [buildHealthOptions.uiState.warningsAsSummaryFailure]);
 
     // #endregion -- Property Use Effects --
 
@@ -585,26 +572,9 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         }}
                     >
                         <Checkbox
-                            label="Use date anchors"
+                            label="Show Date Anchors"
                             checked={hideDateAnchors}
                             onChange={(_, isChecked) => updateIncludeDateAnchors(!!isChecked)}
-                        />
-                    </TooltipHost>
-                    <TooltipHost content={
-                        <div style={{ maxWidth: 300 }}>
-                            <div>
-                                Skipped steps (due to dependency failures) render the same as failures.
-                            </div>
-                        </div>
-                    }
-                        calloutProps={{
-                            directionalHint: DirectionalHint.rightCenter
-                        }}
-                    >
-                        <Checkbox
-                            label="Skipped is failure"
-                            checked={skippedAsRed}
-                            onChange={(_, isChecked) => updateSkippedIsFailure(!!isChecked)}
                         />
                     </TooltipHost>
                     <TooltipHost content={
@@ -619,9 +589,9 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         }}
                     >
                         <Checkbox
-                            label="Warnings as summary success"
-                            checked={warningsAsSummarySuccess}
-                            onChange={(_, isChecked) => updateWarningsAsSummarySuccess(!!isChecked)}
+                            label="Warnings as Errors"
+                            checked={warningsAsSummaryFailure}
+                            onChange={(_, isChecked) => updateWarningsAsSummaryFailure(!!isChecked)}
                         />
                     </TooltipHost>
                 </Stack>
@@ -641,9 +611,9 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
     const jobHistorySpan = useMemo(() => ({
         start: buildHealthState.startDate,
         end: buildHealthState.endDate
-    }), 
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
-    [buildHealthState.startDate, buildHealthState.endDate]);
+    }),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
+        [buildHealthState.startDate, buildHealthState.endDate]);
 
     const filter = useMemo(() => ({
         streams: buildHealthState.stepOutcomeEnabledStreamKeys,
@@ -651,31 +621,29 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         steps: buildHealthState.stepOutcomeEnabledStepKeys,
         jobHistorySpan,
         includePreflights: buildHealthState.includePreflight,
-    }), 
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
-    [
-        buildHealthState.stepOutcomeEnabledStreamKeys,
-        buildHealthState.stepOutcomeEnabledJobKeys,
-        buildHealthState.stepOutcomeEnabledStepKeys,
-        jobHistorySpan,
-        buildHealthState.includePreflight
-    ]);
+    }),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
+        [
+            buildHealthState.stepOutcomeEnabledStreamKeys,
+            buildHealthState.stepOutcomeEnabledJobKeys,
+            buildHealthState.stepOutcomeEnabledStepKeys,
+            jobHistorySpan,
+            buildHealthState.includePreflight
+        ]);
 
     const uiOptions = useMemo(() => ({
         includeDateAnchors: buildHealthUIState.includeDateAnchors,
-        skippedAsRed: buildHealthUIState.skippedIsFailure,
-        warningsAsSummarySuccess: buildHealthUIState.warningsAsSummarySuccess
-    }), 
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
-    [
-        buildHealthUIState.includeDateAnchors,
-        buildHealthUIState.skippedIsFailure,
-        buildHealthUIState.warningsAsSummarySuccess
-    ]);
+        warningsAsSummaryFailure: buildHealthUIState.warningsAsSummaryFailure
+    }),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
+        [
+            buildHealthUIState.includeDateAnchors,
+            buildHealthUIState.warningsAsSummaryFailure
+        ]);
 
     return (
         <Stack className={hordeClasses.horde}>
-            <BuildHealthUrlSync buildHealthController={buildHealthController} />
+            <BuildHealthUrlSync buildHealthController={buildHealthController} handler={handler} />
             <TopNav />
             <Breadcrumbs items={[{ text: 'Build Health' }]} />
             <Stack horizontal>

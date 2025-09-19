@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangeSummaryData, GetStepResponse, IssueData } from "horde/backend/Api";
+import { ChangeSummaryData, GetJobResponse, GetStepResponse, IssueData, JobStepOutcome } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 import { StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
 import { action, makeObservable, observable } from "mobx";
@@ -11,6 +11,7 @@ export const SkippedStr: string = "Skipped";
 export const FailureStr: string = "Failure";
 export const WaitingStr: string = "Waiting";
 export const RunningStr: string = "Running";
+export const ReadyStr:   string = "Ready";
 export const AbortedStr: string = "Aborted";
 
 /**
@@ -63,6 +64,13 @@ export type StepReponseData = GetStepResponse & {
     stepDurationMs: number;
 }
 
+/*
+* Convenience type to fold in extra metadata relevant for the JobResponse.
+*/
+export type JobResponseData = GetJobResponse & {
+    summarizedOutcome : JobStepOutcome;
+}
+
 // #region -- Table Entry Types --
 
 /**
@@ -107,6 +115,7 @@ export class StepOutcomeTableEntry {
     // #region -- Public Members --
 
     change?: number;
+    changeDate: Date | string;
     stepResponse: StepReponseData;
     jobId: string;
     jobName: string;
@@ -126,10 +135,20 @@ export class StepOutcomeTableEntry {
      * @param streamId The owning streams's Id.
      * @param jobCreateTime The owning job's create time.
      * @param change The change associated with the stepResponse.
+     * @param changeDate The change submit date associated with the stepResponse.
      */
-    constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number) {
+    constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate? : Date | string) {
         if (change !== undefined) {
             this.change = change;
+        }
+
+        if(changeDate !== undefined)
+        {
+            this.changeDate = changeDate;
+        }
+        else
+        {
+            this.changeDate = jobCreateTime;
         }
 
         this.stepResponse = { ...stepResponse, stepDurationMs: computeDuration(stepResponse.startTime, stepResponse.finishTime) };
@@ -370,10 +389,9 @@ export class StepOutcomeTable {
     /**
      * Adds a new entry to the table data.
      * @param tableEntry The table entry to add to the data table.
-     * @param changeSummaryData The change summary data corresponding to the @see tableEntry.
      * @returns If tableEntry parameter is invalid, returns.
      */
-    addEntry(tableEntry: StepOutcomeTableEntry, changeSummaryData: UpdatedChangeSummaryData | undefined): void {
+    addEntry(tableEntry: StepOutcomeTableEntry): void {
         if (tableEntry.change === undefined) {
             return;
         }
@@ -394,7 +412,7 @@ export class StepOutcomeTable {
         if (insertionCol === undefined) {
             insertionCol = this.changeColHeaders.length;
             this.changeColLookup.set(tableEntry.change, insertionCol);
-            let changeDate = changeSummaryData?.dateUtc ? changeSummaryData?.dateUtc : tableEntry.jobCreateTime;
+            let changeDate = tableEntry.changeDate;
             this.changeColHeaders.push({ type: "change", change: tableEntry.change, date: toDate(changeDate)?.toISOString() });
 
             for (const row of this.tableEntries) {

@@ -6,7 +6,7 @@ import { observer } from "mobx-react-lite";
 import React, { useEffect, useState } from 'react';
 import { StepOutcomeD3Table } from "./StepOutcomeD3Component";
 import { prettyPrintStepOutcomeFilters, prettyPrintStepOutcomeFiltersSummary, StepOutcomeDataHandler, StepOutcomeFilters, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
-import { StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
+import { AbortedStr, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import { sharedBorderStyle, stepOutcomeTableClasses } from "./StepOutcomeSharedUIComponents";
 import { isTerminalState, toDate } from "./StepOutcomeUtilities";
 
@@ -61,7 +61,8 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
         ['Step', item.stepResponse.name],
         ['Duration', item.getDurationString()],
         ['State', item.stepResponse.state],
-        isTerminalState(item) ? ['Outcome', item.stepResponse.outcome] : null,
+        // For simplicity, we will compeltely override the outcome of this step with the job's outcome, as the step was aborted.
+        item.stepResponse.state === AbortedStr ? ['Job Outcome', handler.getJobResponseData(item.jobId)?.summarizedOutcome ?? "-"] : isTerminalState(item) ? ['Outcome', item.stepResponse.outcome] : null,
         ['Job Link', <a href={`/job/${item.jobId}`} target="_blank" rel="noopener noreferrer">View Job</a>],
         ['Step Link', <a href={`/job/${item.jobId}?step=${item.stepResponse.id}`} target="_blank" rel="noopener noreferrer">View Step</a>],
     ].filter((d): d is (string | JSX.Element)[] => Boolean(d));
