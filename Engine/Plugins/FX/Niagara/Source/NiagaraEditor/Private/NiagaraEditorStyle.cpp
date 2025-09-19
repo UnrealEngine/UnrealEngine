@@ -449,6 +449,7 @@ void FNiagaraEditorStyle::InitOverview()
 	// Overview debug icons
 	Set("NiagaraEditor.Overview.DebugActive", new IMAGE_BRUSH("Icons/OverviewDebugActive", Icon16x16));
 	Set("NiagaraEditor.Overview.DebugInactive", new IMAGE_BRUSH("Icons/OverviewDebugInactive", Icon16x16));
+	Set("NiagaraEditor.Overview.HasMaterialParameterBindings", new IMAGE_BRUSH("Icons/HasMaterialParameterBindings", Icon16x16));
 }
 
 void FNiagaraEditorStyle::InitViewportStyle()

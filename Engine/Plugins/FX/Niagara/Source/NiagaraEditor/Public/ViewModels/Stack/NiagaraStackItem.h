@@ -36,6 +36,13 @@ public:
 	virtual void NotifyEnumValueChanged(int32 bInValue) = 0;
 };
 
+struct FNiagaraStackItemCustomIcon
+{
+	const FSlateBrush*		IconBrush = nullptr;
+	TAttribute<FText>		ToolTipText;
+	TAttribute<EVisibility>	VisibleFunction;
+};
+
 UCLASS(MinimalAPI)
 class UNiagaraStackItem : public UNiagaraStackEntry
 {
@@ -80,6 +87,8 @@ public:
 	virtual TOptional<FText> GetDebugDrawTooltip() const { return {}; }
 	virtual bool IsDebugDrawEnabled() const { return false; }
 	virtual void SetDebugDrawEnabled(bool bInEnabled) {}
+
+	virtual TArray<FNiagaraStackItemCustomIcon> GetCustomIcons() const { return {}; }
 
 protected:
 	NIAGARAEDITOR_API virtual void RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues) override;

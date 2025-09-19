@@ -27,6 +27,7 @@
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
+#include "NiagaraEditorStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackRendererItem)
 
@@ -715,6 +716,56 @@ void UNiagaraStackRendererItem::SetDebugDrawEnabled(bool bInEnabled)
 		OnDataObjectModified().Broadcast(ChangedObjects, ENiagaraDataObjectChange::Changed);
 		RefreshChildren();
 	}
+}
+
+TArray<FNiagaraStackItemCustomIcon> UNiagaraStackRendererItem::GetCustomIcons() const
+{
+	TArray<FNiagaraStackItemCustomIcon> CustomIcons;
+
+	UNiagaraRendererProperties* Renderer = RendererProperties.Get();
+	if (Renderer == nullptr)
+	{
+		return CustomIcons;
+	}
+
+	// Gather all our material parameter bindings
+	TArray<FNiagaraRendererMaterialParameters*> MaterialParameters;
+	for (TFieldIterator<FStructProperty> PropIt(Renderer->GetClass()); PropIt; ++PropIt)
+	{
+		FStructProperty* StructProp = *PropIt;
+		if (!StructProp || !StructProp->Struct || !StructProp->Struct->IsChildOf(FNiagaraRendererMaterialParameters::StaticStruct()))
+		{
+			continue;
+		}
+
+		MaterialParameters.Add(StructProp->ContainerPtrToValuePtr<FNiagaraRendererMaterialParameters>(Renderer));
+	}
+
+	if (MaterialParameters.Num() > 0)
+	{
+		FNiagaraStackItemCustomIcon& Icon = CustomIcons.AddDefaulted_GetRef();
+
+		Icon.IconBrush			= FNiagaraEditorStyle::Get().GetBrush(TEXT("NiagaraEditor.Overview.HasMaterialParameterBindings"));
+		Icon.ToolTipText		= LOCTEXT("BoundMaterialParametersTooltip", "Renderer has bound material parameters.  See the bindings section on the renderer for more details.");
+		Icon.VisibleFunction	= TAttribute<EVisibility>::CreateLambda(
+			[MaterialParameters, WeakRenderer=RendererProperties]()
+			{
+				if (WeakRenderer.Get())
+				{
+					for (FNiagaraRendererMaterialParameters* Parameters : MaterialParameters)
+					{
+						if (Parameters->HasAnyBindings())
+						{
+							return EVisibility::Visible;
+						}
+					}
+				}
+				return EVisibility::Hidden;
+			}
+		);
+	}
+
+	return CustomIcons;
 }
 
 #undef LOCTEXT_NAMESPACE

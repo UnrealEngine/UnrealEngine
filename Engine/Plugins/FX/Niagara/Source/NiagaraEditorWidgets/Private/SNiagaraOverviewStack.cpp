@@ -881,11 +881,11 @@ void SNiagaraOverviewStack::RefreshEntryList()
 
 		UNiagaraStackEntry* RootEntry = StackViewModel->GetRootEntry();
 		checkf(RootEntry != nullptr, TEXT("Root entry was null."));
+
 		TArray<UNiagaraStackEntry*> RootChildren;		
 		RootEntry->GetFilteredChildren(RootChildren);
 		for (UNiagaraStackEntry* RootChild : RootChildren)
 		{
-			checkf(RootEntry != nullptr, TEXT("Root entry child was null."));
 			TArray<UNiagaraStackEntry*> ParentChain;
 			AddEntriesRecursive(*RootChild, FlattenedEntryList, AllowedClasses, ParentChain);
 		}
@@ -967,6 +967,7 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 				]
 			];
 		}
+
 		// Icon Text
 		if (StackItem->GetSupportedIconMode() == UNiagaraStackEntry::EIconMode::Text)
 		{
@@ -989,6 +990,7 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 				]
 			];
 		}
+
 		// Name
 		ContentBox->AddSlot()
 		.VAlign(VAlign_Center)
@@ -997,6 +999,7 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 		[
 			SNew(SNiagaraSystemOverviewItemName, StackItem)
 		];
+
 		// Issue Icon
 		ContentBox->AddSlot()
 		.VAlign(VAlign_Center)
@@ -1007,7 +1010,6 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 			.IconMode(SNiagaraStackIssueIcon::EIconMode::Compact)
 			.Visibility_Static(&SNiagaraOverviewStack::GetIssueIconVisibility, Item)
 		];
-
 
 		TSharedRef<SHorizontalBox> OptionsBox = SNew(SHorizontalBox);
 		
@@ -1035,8 +1037,8 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 		}
 		
 
-		UNiagaraStackModuleItem* StackModuleItem = Cast<UNiagaraStackModuleItem>(StackItem);
 		// Scratch icon
+		UNiagaraStackModuleItem* StackModuleItem = Cast<UNiagaraStackModuleItem>(StackItem);
 		if (StackModuleItem && StackModuleItem->IsScratchModule())
 		{			
 			OptionsBox->AddSlot()
@@ -1050,6 +1052,28 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
 				];
+		}
+
+		TArray<FNiagaraStackItemCustomIcon> CustomIcons = StackItem->GetCustomIcons();
+		for (const FNiagaraStackItemCustomIcon& CustomIcon : CustomIcons)
+		{
+			if (CustomIcon.IconBrush == nullptr)
+			{
+				continue;
+			}
+
+			OptionsBox->AddSlot()
+			.VAlign(VAlign_Center)
+			.Padding(3, 0)
+			[
+				SNew(SBorder)
+				.Visibility(CustomIcon.VisibleFunction)
+				.ToolTipText(CustomIcon.ToolTipText)
+				[
+					SNew(SImage)
+					.Image(CustomIcon.IconBrush)
+				]
+			];
 		}
 
 		// Debug draw 

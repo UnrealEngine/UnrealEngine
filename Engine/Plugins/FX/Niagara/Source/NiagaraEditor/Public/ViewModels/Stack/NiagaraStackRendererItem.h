@@ -102,6 +102,8 @@ private:
 	virtual bool IsDebugDrawEnabled() const override;
 	virtual void SetDebugDrawEnabled(bool bInEnabled) override;
 
+	virtual TArray<FNiagaraStackItemCustomIcon> GetCustomIcons() const override;
+
 private:
 	TSharedPtr<INiagaraStackRenderersOwner> RenderersOwner;
 
