@@ -2218,7 +2218,10 @@ void UPCGComponent::PostLoad()
 	}
 	else
 	{
-		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional;
+		// Note: Should not be transactional *unless* we are - this flag is already included in RF_PropagateToSubobjects.
+		// Clearing it here in case it was incorrectly set on a previous save. This is needed to resolve some undo issues.
+		SchedulingPolicy->ClearFlags(RF_Transactional);
+		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects);
 		SchedulingPolicy->SetFlags(Flags);
 #if WITH_EDITOR
 		SchedulingPolicy->SetShouldDisplayProperties(IsManagedByRuntimeGenSystem());
