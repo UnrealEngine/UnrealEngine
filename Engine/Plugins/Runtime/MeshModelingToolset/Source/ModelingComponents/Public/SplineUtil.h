@@ -47,7 +47,7 @@ namespace SplineUtil {
 		const UE::Geometry::FDynamicMeshAABBTree3& SurfaceAABBTree, 
 		const FTransform& SplineTransform, 
 		const FTransform& MeshTransform, 
-		double RelativeErrorThreshold = 0.1,
+		double DistanceThreshold = 10.0,
 		int32 MaxNewPoints = 100);
 
 }
