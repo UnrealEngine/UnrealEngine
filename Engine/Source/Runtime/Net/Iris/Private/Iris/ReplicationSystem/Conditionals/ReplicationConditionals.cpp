@@ -1052,7 +1052,7 @@ void FReplicationConditionals::InvalidateBaselinesForObjectHierarchy(uint32 Obje
 	for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(ObjectIndex))
 	{
 		const FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectIndex);
-		if (SubObjectData.IsSubObject())
+		if (SubObjectData.IsOwnedSubObject())
 		{
 			if (EnumHasAnyFlags(SubObjectData.Protocol->ProtocolTraits, EReplicationProtocolTraits::HasLifetimeConditionals))
 			{
