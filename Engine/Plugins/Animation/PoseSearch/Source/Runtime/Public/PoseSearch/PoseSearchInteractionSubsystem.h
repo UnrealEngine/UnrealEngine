@@ -101,7 +101,7 @@ private:
 	void DestroyIsland(int32 Index);
 	void DestroyAllIslands();
 	void RegenerateAllIslands(float DeltaSeconds);
-	bool ConsolidateAnimContextsAvailabilities();
+	bool ShouldRegenerateAllIslands();
 
 #if DO_CHECK
 	bool ValidateAllIslands() const;

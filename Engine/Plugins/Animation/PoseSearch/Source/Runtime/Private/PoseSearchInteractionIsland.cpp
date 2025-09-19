@@ -397,7 +397,11 @@ void FValidInteractionSearch::VLogContext(const FColor& Color) const
 		{
 			if (const UObject* AnimContext = AnimContexts[Index].Get())
 			{
-				Locations[Index] = GetContextLocation(AnimContext);
+				const AActor* ContextOwningActor = GetContextOwningActor(AnimContext);
+				check(ContextOwningActor);
+				// using ContextOwningActor location instead of skeletal mesh location since it's faster for UAF
+				//Locations[Index] = GetContextLocation(AnimContext);
+				Locations[Index] = ContextOwningActor->GetTransform().GetLocation();
 			}
 		}
 
