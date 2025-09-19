@@ -595,6 +595,9 @@ public:
 	/** Set status of GroupFilter for specific connection. */
 	IRISCORE_API void SetGroupFilterStatus(FNetObjectGroupHandle GroupHandle, uint32 ConnectionId, UE::Net::ENetFilterStatus ReplicationStatus);
 
+	/** Set to true if a connection's remote endpoint is a proxy. */
+	IRISCORE_API void SetProxyConnection(uint32 ConnectionId, bool bEnabled);
+
 	/**
 	 * Set status of GroupFilter for connection marked in the Connections BitArray to the passed ReplicationStatus,
 	 * Connections not marked in the BitArray will be set to the opposite status.

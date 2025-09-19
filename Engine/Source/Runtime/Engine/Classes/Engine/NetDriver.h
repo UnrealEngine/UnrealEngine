@@ -1492,10 +1492,6 @@ public:
 	ENGINE_API void EnableReplicationOfActorsWithAnyRole(bool bEnable);
 	ENGINE_API bool IsReplicationOfActorsWithAnyRoleEnabled() const;
 
-	/** (Generic Replicaton Only) Treat actors with ROLE_AutonomousProxy as ROLE_SimulatedProxy when replicating state (applies to all client connections). */
-	ENGINE_API void ReplicateAutonomousAsSimulated(bool bEnabled);
-	ENGINE_API bool IsReplicatingAutonomousAsSimulated() const;
-
 	/** (Generic Replicaton Only) Return true if an actor's role can be downgraded during replication to a given connection.  */
 	virtual bool CanDowngradeActorRole(UNetConnection* Connection, AActor* Actor) const { return true; };
 
@@ -1505,7 +1501,6 @@ private:
 	bool bCallPreReplication = true;
 	bool bSwapRolesOfAllActors = false;
 	bool bReplicationOfActorsWithAnyRole = false;
-	bool bReplicatingAutonomousAsSimulated = false;
 
 	/** A set of replicators that have queued RPCs for transactions (server only) */
 	TSet< FObjectReplicator* > ReplicatorsWithPendingTransactions;

@@ -2320,16 +2320,6 @@ bool UNetDriver::IsReplicationOfActorsWithAnyRoleEnabled() const
 	return bReplicationOfActorsWithAnyRole;
 }
 
-void UNetDriver::ReplicateAutonomousAsSimulated(bool bEnabled)
-{
-	bReplicatingAutonomousAsSimulated = bEnabled;
-}
-
-bool UNetDriver::IsReplicatingAutonomousAsSimulated() const
-{
-	return bReplicatingAutonomousAsSimulated;
-}
-
 ENetMode UNetDriver::GetNetMode() const
 {
 	// Special case for PIE and game worlds - forcing dedicated server behavior if requested

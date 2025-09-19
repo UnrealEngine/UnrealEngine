@@ -7369,9 +7369,11 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 						break;
 					}
 
-					if (InURL.HasOption(TEXT("AutonomousAsSimulated")))
+					if (InURL.HasOption(TEXT("Proxy")))
 					{
-						NetDriver->ReplicateAutonomousAsSimulated(true);
+						// Only the parent connection needs to be set to be a proxy connection. Child connections will
+						// use the state of the parent connection when determining if it's a proxy connection.
+						Connection->SetProxyConnection(true);
 					}
 
 					int32 SplitscreenCount = FMath::Min(Connection->Children.Num() + 1, 255);

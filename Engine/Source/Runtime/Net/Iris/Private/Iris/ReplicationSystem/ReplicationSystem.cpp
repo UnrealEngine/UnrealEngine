@@ -1841,6 +1841,11 @@ void UReplicationSystem::SetGroupFilterStatus(FNetObjectGroupHandle GroupHandle,
 	Filtering.SetGroupFilterStatus(GroupHandle, ConnectionId, ReplicationStatus);
 }
 
+void UReplicationSystem::SetProxyConnection(uint32 ConnectionId, bool bEnabled)
+{
+	Impl->ReplicationSystemInternal.GetConditionals().SetAutonomousAsSimulated(ConnectionId, bEnabled);
+}
+
 void UReplicationSystem::SetGroupFilterStatus(FNetObjectGroupHandle GroupHandle, const UE::Net::FNetBitArray& Connections, UE::Net::ENetFilterStatus ReplicationStatus)
 {
 	// Early out if this is invalid group

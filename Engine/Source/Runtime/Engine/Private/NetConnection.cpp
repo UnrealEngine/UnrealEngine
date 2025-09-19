@@ -1580,6 +1580,16 @@ void UChildConnection::InitChildConnection(UNetDriver* InDriver, UNetConnection*
 	AssignConnectionHandle();
 }
 
+void UChildConnection::SetProxyConnection(bool bEnabled)
+{
+	UE_LOG(LogNet, Error, TEXT("Cannot set the child connection %s to be a proxy connection."), *GetName());
+}
+
+bool UChildConnection::IsProxyConnection() const
+{
+	return Parent->IsProxyConnection();
+}
+
 void UChildConnection::AssignConnectionHandle()
 {
 	if (const UNetConnection* ParentConn = Parent.Get())
@@ -4210,6 +4220,22 @@ void UNetConnection::SetAllowExistingChannelIndex(bool bAllow)
 	}
 
 	ChannelIndexMap.Reset();
+}
+
+void UNetConnection::SetProxyConnection(bool bEnabled)
+{
+	bIsProxyConnection = bEnabled;
+
+	if (UReplicationSystem* DriverReplicationSystem = Driver->GetReplicationSystem())
+	{
+		const uint32 ConnectionId = GetConnectionHandle().GetParentConnectionId();
+		DriverReplicationSystem->SetProxyConnection(ConnectionId, bEnabled);
+	}
+}
+
+bool UNetConnection::IsProxyConnection() const
+{
+	return bIsProxyConnection;
 }
 
 void UNetConnection::SetIgnoreActorBunches(bool bInIgnoreActorBunches, TSet<FNetworkGUID>&& InIgnoredBunchGuids)

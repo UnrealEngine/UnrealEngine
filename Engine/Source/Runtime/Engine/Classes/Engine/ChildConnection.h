@@ -105,6 +105,9 @@ public:
 
 	ENGINE_API virtual void InitChildConnection(UNetDriver* InDriver, UNetConnection* InParent);
 
+	ENGINE_API virtual void SetProxyConnection(bool bEnabled) override;
+	ENGINE_API virtual bool IsProxyConnection() const override;
+
 private:
 	void AssignConnectionHandle();
 };

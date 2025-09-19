@@ -1457,8 +1457,14 @@ public:
 	/** Sets whether we handle opening channels with an index that already exists, used by replays to fast forward the packet stream */
 	void SetAllowExistingChannelIndex(bool bAllow);
 
+	/** Set to true if this connection's remote endpoint is a proxy. */
+	ENGINE_API virtual void SetProxyConnection(bool bEnabled);
+	ENGINE_API virtual bool IsProxyConnection() const;
+
 private:
 	void RestoreRemappedChannel(const int32 ChIndex);
+
+	bool bIsProxyConnection = false;
 
 public:
 

@@ -339,7 +339,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		URL.AddOption(*FString::Printf(TEXT("HandshakeId=%u"), ParentClientHandshakeId));
 
 		// Maybe this should be a control message since it changes the server setting (it's global driver setting).
-		URL.AddOption(TEXT("AutonomousAsSimulated"));
+		URL.AddOption(TEXT("Proxy"));
 
 		// Start the connection flow to the game server.
 		GameServerConnectionState->GameServerNotify = NewObject<UGameServerNotify>();

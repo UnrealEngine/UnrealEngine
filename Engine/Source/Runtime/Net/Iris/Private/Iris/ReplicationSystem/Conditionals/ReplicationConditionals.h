@@ -63,6 +63,17 @@ public:
 	void AddConnection(uint32 ConnectionId);
 	void RemoveConnection(uint32 ConnectionId);
 
+	/** 
+	 * When considering replication conditions that require an owning object's role to be ROLE_SimulatedProxy, and the
+	 * owning object's role is ROLE_AutonomousProxy, treat its role as ROLE_SimulatedProxy if this option is set to true.
+	 * 
+	 * Example:
+	 *	If an object has the role ROLE_AutonomousProxy but it has a property with the condition COND_SimulatedOnly, the
+	 *	property would still be replicated to clients. Other properties that would have COND_AutonomousOnly will still
+	 *	be replicated.
+	 */
+	void SetAutonomousAsSimulated(uint32 ConnectionId, bool bEnabled);
+
 	bool SetConditionConnectionFilter(FInternalNetRefIndex ObjectIndex, EReplicationCondition Condition, uint32 ConnectionId, bool bEnable);
 	bool SetCondition(FInternalNetRefIndex ObjectIndex, EReplicationCondition Condition, bool bEnable);
 	void SetOwningConnection(FInternalNetRefIndex ObjectIndex, uint32 ConnectionId);
@@ -105,6 +116,7 @@ private:
 	struct FPerConnectionInfo
 	{
 		TArray<FConditionalsMask> ObjectConditionals;
+		bool bAutonomousAsSimulated = false;
 	};
 
 	struct FSubObjectConditionInfo

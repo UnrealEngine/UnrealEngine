@@ -189,6 +189,19 @@ void FReplicationConditionals::RemoveConnection(uint32 ConnectionId)
 	ConnectionInfo.ObjectConditionals.Empty();
 }
 
+void FReplicationConditionals::SetAutonomousAsSimulated(uint32 ConnectionId, bool bEnabled)
+{
+	if (ConnectionInfos.IsValidIndex(ConnectionId))
+	{
+		FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
+		ConnectionInfo.bAutonomousAsSimulated = bEnabled;
+	}
+	else
+	{
+		UE_LOG(LogIris, Warning, TEXT("Attempting to set AutonomousAsSimulated on an invalid connection id %d"), ConnectionId);
+	}
+}
+
 bool FReplicationConditionals::SetCondition(FInternalNetRefIndex ObjectIndex, EReplicationCondition Condition, bool bEnable)
 {
 	if (!ensure(Condition != EReplicationCondition::RoleAutonomous))
@@ -837,9 +850,18 @@ FReplicationConditionals::FConditionalsMask FReplicationConditionals::GetLifetim
 	const bool bIsReplicatingToOwner = (ReplicatingConnectionId == ObjectOwnerConnectionId);
 
 	const FReplicationConditionals::FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ParentObjectIndex);
-	const bool bRoleSimulated = ReplicatingConnectionId != ObjectInfo->AutonomousConnectionId;
+	bool bRoleSimulated = ReplicatingConnectionId != ObjectInfo->AutonomousConnectionId;
 	const bool bRoleAutonomous = ReplicatingConnectionId == ObjectInfo->AutonomousConnectionId;
 	const bool bRepPhysics = ObjectInfo->bRepPhysics;
+
+	if (ConnectionInfos.IsValidIndex(ObjectOwnerConnectionId))
+	{
+		const FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ObjectOwnerConnectionId];
+		if (bRoleAutonomous && ConnectionInfo.bAutonomousAsSimulated)
+		{
+			bRoleSimulated = true;
+		}
+	}
 
 	ConditionalsMask.SetConditionEnabled(COND_None, true);
 	ConditionalsMask.SetConditionEnabled(COND_Custom, true);
