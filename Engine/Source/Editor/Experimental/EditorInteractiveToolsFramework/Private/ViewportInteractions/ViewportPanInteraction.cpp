@@ -83,7 +83,7 @@ void UViewportPanInteraction::PanCamera(FEditorViewportClient& Client, float Mou
 	}
 	else
 	{
-		LocationDelta = FQuat(ViewRotation) * FVector( 0.0f, MouseDeltaX, -MouseDeltaY) * (bInvert ? 1.0f : -1.0f);
+		LocationDelta = FQuat(ViewRotation) * FVector( 0.0f, MouseDeltaX, -MouseDeltaY) * (bInvert ? -1.0f : 1.0f);
 	}
 
 	FVector& ViewportLocationDelta = Client.GetViewportNavigationHelper()->LocationDelta;
