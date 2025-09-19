@@ -83,6 +83,10 @@ T FUnitConversion::Convert(T InValue, EUnit From, EUnit To)
 	{
 		return InValue;
 	}
+	else if (From == To)
+	{
+		return InValue;
+	}
 
 	switch(FUnitConversion::GetUnitType(From))
 	{
