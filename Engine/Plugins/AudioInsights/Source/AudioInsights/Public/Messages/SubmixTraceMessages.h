@@ -4,9 +4,6 @@
 #include "Cache/IAudioCachedMessage.h"
 #include "Providers/AudioMeterProvider.h"
 #include "Messages/AnalyzerMessageQueue.h"
-#if WITH_EDITOR
-#include "Sound/AudioSettings.h"
-#endif // WITH_EDITOR
 #include "Trace/Analyzer.h"
 #include "Views/TableDashboardViewFactory.h"
 
@@ -19,17 +16,18 @@ namespace UE::Audio::Insights
 {
 	namespace SubmixMessageNames
 	{
-		extern const FName SubmixLoaded;
-		extern const FName SubmixIsAlivePing;
-		extern const FName SubmixHasActivity;
-		extern const FName SubmixEnvelopeValues;
-		extern const FName SubmixUnloaded;
+		extern const FName Loaded;
+		extern const FName IsAlivePing;
+		extern const FName HasActivity;
+		extern const FName EnvelopeFollowerEnabled;
+		extern const FName EnvelopeValues;
+		extern const FName Unloaded;
 	};
 
 	struct FSubmixMessageBase : public IAudioCachedMessage
 	{
 		FSubmixMessageBase() = default;
-		FSubmixMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+		FSubmixMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		virtual uint32 GetID() const override { return SubmixId; };
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixMessageBase); };
@@ -41,10 +39,10 @@ namespace UE::Audio::Insights
 	struct FSubmixLoadedMessage : public FSubmixMessageBase
 	{
 		FSubmixLoadedMessage() = default;
-		FSubmixLoadedMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+		FSubmixLoadedMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		virtual uint32 GetSizeOf() const override;
-		virtual const FName GetMessageName() const override { return SubmixMessageNames::SubmixLoaded; }
+		virtual const FName GetMessageName() const override { return SubmixMessageNames::Loaded; }
 
 		FString Name;
 		int32 NumChannels = 0;
@@ -54,21 +52,32 @@ namespace UE::Audio::Insights
 	struct FSubmixHasActivityMessage : public FSubmixMessageBase
 	{
 		FSubmixHasActivityMessage() = default;
-		FSubmixHasActivityMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+		FSubmixHasActivityMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixHasActivityMessage); };
-		virtual const FName GetMessageName() const override { return SubmixMessageNames::SubmixHasActivity; }
+		virtual const FName GetMessageName() const override { return SubmixMessageNames::HasActivity; }
 
 		bool bHasActivity = false;
+	};
+
+	struct FSubmixEnvelopeFollowerEnabledMessage : public FSubmixMessageBase
+	{
+		FSubmixEnvelopeFollowerEnabledMessage() = default;
+		FSubmixEnvelopeFollowerEnabledMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixEnvelopeFollowerEnabledMessage); };
+		virtual const FName GetMessageName() const override { return SubmixMessageNames::EnvelopeFollowerEnabled; }
+
+		bool bEnvelopeFollowerEnabled = false;
 	};
 
 	struct FSubmixEnvelopeValuesMessage : public FSubmixMessageBase
 	{
 		FSubmixEnvelopeValuesMessage() = default;
-		FSubmixEnvelopeValuesMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+		FSubmixEnvelopeValuesMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		virtual uint32 GetSizeOf() const override;
-		virtual const FName GetMessageName() const override { return SubmixMessageNames::SubmixEnvelopeValues; }
+		virtual const FName GetMessageName() const override { return SubmixMessageNames::EnvelopeValues; }
 
 		TArray<float> EnvelopeValues;
 	};
@@ -76,20 +85,20 @@ namespace UE::Audio::Insights
 	struct FSubmixUnloadedMessage : public FSubmixMessageBase
 	{
 		FSubmixUnloadedMessage() = default;
-		FSubmixUnloadedMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+		FSubmixUnloadedMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixUnloadedMessage); };
-		virtual const FName GetMessageName() const override { return SubmixMessageNames::SubmixUnloaded; }
+		virtual const FName GetMessageName() const override { return SubmixMessageNames::Unloaded; }
 
 	};
 
-
 	class FSubmixMessages
 	{
-		UE::Audio::Insights::TAnalyzerMessageQueue<FSubmixLoadedMessage> LoadedMessages{ 0.1 };
-		UE::Audio::Insights::TAnalyzerMessageQueue<FSubmixHasActivityMessage> HasActivityMessages{ 0.1 };
-		UE::Audio::Insights::TAnalyzerMessageQueue<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessages{ 0.1 };
-		UE::Audio::Insights::TAnalyzerMessageQueue<FSubmixUnloadedMessage> UnloadedMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSubmixLoadedMessage> LoadedMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSubmixHasActivityMessage> HasActivityMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSubmixUnloadedMessage> UnloadedMessages{ 0.1 };
 
 		friend class FSubmixTraceProvider;
 	};
@@ -100,6 +109,7 @@ namespace UE::Audio::Insights
 		FSubmixSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 			: LoadedCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
+			, EnvelopeFollowerEnabledCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, UnloadedCachedMessages(InSession.GetLinearAllocator(), 4096)
 		{
@@ -108,6 +118,7 @@ namespace UE::Audio::Insights
 
 		TraceServices::TPagedArray<FSubmixLoadedMessage> LoadedCachedMessages;
 		TraceServices::TPagedArray<FSubmixHasActivityMessage> HasActivityCachedMessages;
+		TraceServices::TPagedArray<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledCachedMessages;
 		TraceServices::TPagedArray<FSubmixEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
 		TraceServices::TPagedArray<FSubmixUnloadedMessage> UnloadedCachedMessages;
 	};
@@ -115,51 +126,19 @@ namespace UE::Audio::Insights
 
 	struct FSubmixDashboardEntry : public IObjectDashboardEntry
 	{
-		FSubmixDashboardEntry()
-			: AudioMeterInfo(MakeShared<FAudioMeterInfo>())
-		{
-
-		}
-
-		// Copy constructor - make sure we take a deep copy of FAudioMeterInfo
-		FSubmixDashboardEntry(FSubmixDashboardEntry& Other)
-			: SubmixId(Other.SubmixId)
-			, Timestamp(Other.Timestamp)
-			, AudioMeterInfo(MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo))
-			, Name(Other.Name)
-			, bHasActivity(Other.bHasActivity)
-			, bIsMainSubmix(Other.bIsMainSubmix)
-		{
-		}
+		FSubmixDashboardEntry();
+		FSubmixDashboardEntry(FSubmixDashboardEntry& Other); // Copy constructor - make sure we take a deep copy of FAudioMeterInfo
 
 		virtual ~FSubmixDashboardEntry() = default;
 
-		FSubmixDashboardEntry& operator=(const FSubmixDashboardEntry& Other)
-		{
-			if (this == &Other)
-			{
-				return *this;
-			}
-
-			SubmixId = Other.SubmixId;
-			Timestamp = Other.Timestamp;
-			AudioMeterInfo = MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo);
-			Name = Other.Name;
-			bHasActivity = Other.bHasActivity;
-			bIsMainSubmix = Other.bIsMainSubmix;
-
-			return *this;
-		}
+		FSubmixDashboardEntry& operator=(const FSubmixDashboardEntry& Other);
 
 		virtual FText GetDisplayName() const override { return FText::FromString(FSoftObjectPath(Name).GetAssetName()); }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return SubmixId != static_cast<uint32>(INDEX_NONE); }
 
-		bool IsMainSubmix() const
-		{
-			return bIsMainSubmix;
-		}
+		bool IsMainSubmix() const { return bIsMainSubmix; }
 
 		uint32 SubmixId = INDEX_NONE;
 		double Timestamp = 0.0;
@@ -168,6 +147,7 @@ namespace UE::Audio::Insights
 
 		FString Name;
 		bool bHasActivity = false;
+		bool bEnvelopeFollowerEnabled = false;
 		bool bIsMainSubmix = false;
 	};
 } // namespace UE::Audio::Insights

@@ -5,26 +5,29 @@ namespace UE::Audio::Insights
 {
 	namespace SubmixMessageNames
 	{
-		const FName SubmixLoaded = "SubmixLoaded";
-		const FName SubmixIsAlivePing = "SubmixAlivePing";
-		const FName SubmixHasActivity = "SubmixHasActivity";
-		const FName SubmixEnvelopeValues = "SubmixEnvelopeValues";
-		const FName SubmixUnloaded = "SubmixUnloaded";
+		const FName Loaded = "SubmixLoaded";
+		const FName IsAlivePing = "SubmixAlivePing";
+		const FName HasActivity = "SubmixHasActivity";
+		const FName EnvelopeFollowerEnabled = "SubmixEnvelopeFollowerEnabled";
+		const FName EnvelopeValues = "SubmixEnvelopeValues";
+		const FName Unloaded = "SubmixUnloaded";
 	}
 
-	FSubmixMessageBase::FSubmixMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
+	// FSubmixMessageBase
+	FSubmixMessageBase::FSubmixMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
 	{
-		const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
 		DeviceId = static_cast<::Audio::FDeviceId>(EventData.GetValue<uint32>("DeviceId"));
 		SubmixId = EventData.GetValue<uint32>("SubmixId");
 		Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
 	}
 
-	FSubmixLoadedMessage::FSubmixLoadedMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
+	// FSubmixLoadedMessage
+	FSubmixLoadedMessage::FSubmixLoadedMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)
 	{
-		const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
 		EventData.GetString("Name", Name);
 		NumChannels = EventData.GetValue<int32>("NumChannels");
@@ -38,21 +41,33 @@ namespace UE::Audio::Insights
 
 		// Add any dynamically sized members
 		MemorySize += Name.GetAllocatedSize();
+
 		return MemorySize;
 	};
 
-	FSubmixHasActivityMessage::FSubmixHasActivityMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
+	// FSubmixHasActivityMessage
+	FSubmixHasActivityMessage::FSubmixHasActivityMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)
 	{
-		const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
 		bHasActivity = EventData.GetValue<bool>("HasActivity");
 	}
 
-	FSubmixEnvelopeValuesMessage::FSubmixEnvelopeValuesMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
+	// FSubmixEnvelopeFollowerEnabledMessage
+	FSubmixEnvelopeFollowerEnabledMessage::FSubmixEnvelopeFollowerEnabledMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)
 	{
-		const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+
+		bEnvelopeFollowerEnabled = EventData.GetValue<bool>("EnvelopeFollowerEnabled");
+	}
+
+	// FSubmixEnvelopeValuesMessage
+	FSubmixEnvelopeValuesMessage::FSubmixEnvelopeValuesMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+		: FSubmixMessageBase(InContext)
+	{
+		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
 		const TArrayView<const float> EnvelopeValuesView = EventData.GetArrayView<float>("EnvelopeValues");
 
@@ -72,13 +87,49 @@ namespace UE::Audio::Insights
 		{
 			MemorySize += EnvelopeValues.Num() * sizeof(EnvelopeValues[0]);
 		}
+
 		return MemorySize;
 	};
 
-	FSubmixUnloadedMessage::FSubmixUnloadedMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
+	// FSubmixUnloadedMessage
+	FSubmixUnloadedMessage::FSubmixUnloadedMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)
 	{
 
 	};
 
+	// FSubmixDashboardEntry
+	FSubmixDashboardEntry::FSubmixDashboardEntry()
+		: AudioMeterInfo(MakeShared<FAudioMeterInfo>())
+	{
+	}
+
+	FSubmixDashboardEntry::FSubmixDashboardEntry(FSubmixDashboardEntry& Other)
+		: SubmixId(Other.SubmixId)
+		, Timestamp(Other.Timestamp)
+		, AudioMeterInfo(MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo))
+		, Name(Other.Name)
+		, bHasActivity(Other.bHasActivity)
+		, bEnvelopeFollowerEnabled(Other.bEnvelopeFollowerEnabled)
+		, bIsMainSubmix(Other.bIsMainSubmix)
+	{
+	}
+
+	FSubmixDashboardEntry& FSubmixDashboardEntry::operator=(const FSubmixDashboardEntry& Other)
+	{
+		if (this == &Other)
+		{
+			return *this;
+		}
+
+		SubmixId = Other.SubmixId;
+		Timestamp = Other.Timestamp;
+		AudioMeterInfo = MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo);
+		Name = Other.Name;
+		bHasActivity = Other.bHasActivity;
+		bEnvelopeFollowerEnabled = Other.bEnvelopeFollowerEnabled;
+		bIsMainSubmix = Other.bIsMainSubmix;
+
+		return *this;
+	}
 } // namespace UE::Audio::Insights
