@@ -1410,7 +1410,7 @@ namespace UE::Audio::Insights
 
 			if (ActiveSoundEntry.IsValid())
 			{
-				constexpr uint32 DataPointsCapacity = 512u;
+				constexpr uint32 DataPointsCapacity = 2048u;
 				ActiveSoundEntry->ResetDataBuffers(DataPointsCapacity);
 
 				FoundEntries.Add(InActiveSoundPlayOrderID, ActiveSoundEntry);
