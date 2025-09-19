@@ -36,6 +36,6 @@ void USimpleSpringWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartDa
 
 	// Angular //
 	OutFacing = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
-	SpringMath::SimpleSpringDamperQuat(OutFacing, SpringState.CurrentAngularVelocity, DesiredFacing, FacingSmoothingTime, DeltaSeconds);
+	SpringMath::CriticalSpringDamperQuat(OutFacing, SpringState.CurrentAngularVelocity, DesiredFacing, FacingSmoothingTime, DeltaSeconds);
 }
 

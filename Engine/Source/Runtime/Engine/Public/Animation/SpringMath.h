@@ -9,62 +9,35 @@
 // Collection of useful spring methods which can be used for damping, simulating characters etc.
 // Reference https://theorangeduck.com/page/spring-roll-call
 
-namespace SpringMath
+struct SpringMath
 {
-
-	/** Convert a halflife to a damping ratio
-	 * 
-	 * @param HalfLife The half life of the spring. How long it takes the value to get halfway towards the target.
-	 * @return The damping ratio
-	 */
-	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	constexpr float HalfLifeToDampingRatio(float HalfLife)
+private:
+	static constexpr float SmoothingTimeToDamping(float SmoothingTime)
 	{
-		return (4.0f * UE_LN2) / FMath::Max(HalfLife, UE_KINDA_SMALL_NUMBER);
+		return 4.0f / FMath::Max(SmoothingTime, UE_KINDA_SMALL_NUMBER);
 	}
-
-	/** Convert a damping ratio to a halflife
-	 * 
-	 * @param DampingRatio
-	 * @return The half life of the spring. How long it takes the value to get halfway towards the target.
-	 */
-	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	constexpr float DampingRatioToHalfLife(float DampingRatio)
-	{
-		return DampingRatio / (4.0f * UE_LN2);
-	}
-
+	
+public:
 	/** Convert a smoothing time to a half life
 	 * 
 	 * @param SmoothingTime The smoothing time of the spring in seconds. It is the time by which the output lags the input when critically damped, when the input is changing at a constant rate. 
 	 * @return The half life of the spring. How long it takes the value to get halfway towards the target. 
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	constexpr float SmoothingTimeToHalfLife(float SmoothingTime)
+	static constexpr float SmoothingTimeToHalfLife(float SmoothingTime)
 	{
 		return SmoothingTime * UE_LN2;
 	}
 
 	/** Convert a halflife to a smoothing time
 	 * 
-	 * @param HalfLife 
-	 * @return 
+	 * @param HalfLife The half life of the spring. How long it takes the value to get halfway towards the target.
+	 * @return The smoothing time of the spring in seconds. It is the time by which the output lags the input when critically damped, when the input is changing at a constant rate.
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	constexpr float HalfLifeToSmoothingTime(float HalfLife)
+	static constexpr float HalfLifeToSmoothingTime(float HalfLife)
 	{
 		return HalfLife / UE_LN2;
-	}
-
-	/** Convert from smoothing time to a damping ratio.
-	 * 
-	 * @param SmoothingTime 
-	 * @return Damping Ratio
-	 */
-	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	constexpr float SmoothingTimeToDampingRatio(float SmoothingTime)
-	{
-		return 4.0f / FMath::Max(SmoothingTime, UE_KINDA_SMALL_NUMBER);
 	}
 
 	/** Convert from smoothing time to spring strength.
@@ -73,7 +46,7 @@ namespace SpringMath
 	 * @return The spring strength. This corresponds to the undamped frequency of the spring in hz.
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	constexpr float SmoothingTimeToStrength(float SmoothingTime)
+	static constexpr float SmoothingTimeToStrength(float SmoothingTime)
 	{
 		return 2.0f / FMath::Max(SmoothingTime, UE_KINDA_SMALL_NUMBER);
 	}
@@ -84,12 +57,14 @@ namespace SpringMath
 	 * @return The smoothing time of the spring in seconds. It is the time by which the output lags the input when critically damped, when the input is changing at a constant rate.
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	constexpr float StrengthToSmoothingTime(float Strength)
+
+	static constexpr float StrengthToSmoothingTime(float Strength)
 	{
 		return 2.0f / FMath::Max(Strength, UE_KINDA_SMALL_NUMBER);
 	}
 
-	/** Simplified version of FMath::CriticallyDampedSmoothing where v_goal is assumed to be 0
+	/** Simplified version of FMath::CriticallyDampedSmoothing where v_goal is assumed to be 0. This interpolates the value InOutX towards TargetX
+	 * with the motion of a critically damped spring. The velocity of X is stored in InOutV.
 	 * 
 	 * @tparam T The type to be damped 
 	 * @param InOutX The value to be damped
@@ -100,14 +75,14 @@ namespace SpringMath
 	 */
 	template <typename T>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	void SimpleSpringDamper(
+	static void CriticalSpringDamper(
 		T& InOutX,
 		T& InOutV,
 		T TargetX,
 		float SmoothingTime,
 		float DeltaTime)
 	{
-		float Y = SmoothingTimeToDampingRatio(SmoothingTime) / 2.0f;
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
 		T J0 = InOutX - TargetX;
 		T J1 = InOutV + J0 * Y;
 		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
@@ -116,7 +91,7 @@ namespace SpringMath
 		InOutV = EyDt * (InOutV - J1 * Y * DeltaTime);
 	}
 
-	/** Specialized quaternion version, uses FVector for angular velocity
+	/** Specialized quaternion version of CriticalSpringDamper, uses FVector for angular velocity
 	 * 
 	 * @param InOutRotation The value to be damped
 	 * @param InOutAngularVelocityRadians The angular velocity of the rotation in radians
@@ -125,7 +100,7 @@ namespace SpringMath
 	 * @param DeltaTime 
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	inline void SimpleSpringDamperQuat(
+	static void CriticalSpringDamperQuat(
 		FQuat& InOutRotation,
 		FVector& InOutAngularVelocityRadians,
 		const FQuat& TargetRotation,
@@ -133,7 +108,7 @@ namespace SpringMath
 		float DeltaTime)
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		float Y = SmoothingTimeToDampingRatio(SmoothingTime) / 2.0f;
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		FQuat Diff = InOutRotation * TargetRotation.Inverse();
@@ -149,9 +124,8 @@ namespace SpringMath
 	}
 
 	/** A velocity spring will damp towards a target that follows a fixed linear target velocity, allowing control of the interpolation speed
-	 * while still giving a smoothed beheaviour. A SmoothingTime of 0 will give a linear interpolation between X and TargetX
+	 * while still giving a smoothed behavior. A SmoothingTime of 0 will give a linear interpolation between X and TargetX
 	 * 
-	 * @tparam TFloat The type of floating point to damp (e.g. float or double)
 	 * @param InOutX The value to be damped
 	 * @param InOutV The velocity of the value to be damped
 	 * @param InOutXi The intermediate target of the value to be damped
@@ -162,7 +136,7 @@ namespace SpringMath
 	 */
 	template <typename TFloat>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	void VelocitySpringDamperF(
+	static void VelocitySpringDamperF(
 		TFloat& InOutX,
 		TFloat& InOutV,
 		TFloat& InOutXi,
@@ -184,7 +158,7 @@ namespace SpringMath
 			? InOutXi + XDiff * TGoalFuture
 			: TargetX;
 
-		SimpleSpringDamper(InOutX, InOutV, XGoalFuture, SmoothingTime, DeltaTime);
+		CriticalSpringDamper(InOutX, InOutV, XGoalFuture, SmoothingTime, DeltaTime);
 
 		InOutXi = FMath::Abs(TargetX - InOutXi) > DeltaTime * MaxSpeed
 			? InOutXi + XDiff * DeltaTime
@@ -205,7 +179,7 @@ namespace SpringMath
 	 */
 	template <typename TVector>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	void VelocitySpringDamper(
+	static void VelocitySpringDamper(
 		TVector& InOutX,
 		TVector& InOutV,
 		TVector& InOutXi,
@@ -225,7 +199,7 @@ namespace SpringMath
 			? InOutXi + (XDiffDir * MaxSpeed) * TGoalFuture
 			: TargetX;
 
-		SimpleSpringDamper(InOutX, InOutV, XGoalFuture, SmoothingTime, DeltaTime);
+		CriticalSpringDamper(InOutX, InOutV, XGoalFuture, SmoothingTime, DeltaTime);
 
 		InOutXi = XDiffLength > DeltaTime * MaxSpeed
 			? InOutXi + XDiffDir * MaxSpeed * DeltaTime
@@ -246,7 +220,7 @@ namespace SpringMath
 	 */
 	template <typename TVector>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	void SpringCharacterUpdate(
+	static void SpringCharacterUpdate(
 		TVector& InOutPosition,
 		TVector& InOutVelocity,
 		TVector& InOutAcceleration,
@@ -256,7 +230,7 @@ namespace SpringMath
 		float VDeadzone = 1e-2,
 		float ADeadzone = 1e-4)
 	{
-		float Y = SmoothingTimeToDampingRatio(SmoothingTime) / 2.0f;
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
 		TVector J0 = InOutVelocity - TargetVelocity;
 		TVector J1 = InOutAcceleration + J0 * Y;
 		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
@@ -296,7 +270,7 @@ namespace SpringMath
 	 */
 	template <typename TVector>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	void SpringCharacterPredict(
+	static void SpringCharacterPredict(
 		TArrayView<TVector> OutPredictedPositions,
 		TArrayView<TVector> OutPredictedVelocities,
 		TArrayView<TVector> OutPredictedAccelerations,
@@ -349,7 +323,7 @@ namespace SpringMath
 	 */
 	template <typename TVector>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	void VelocitySpringCharacterUpdate(
+	static void VelocitySpringCharacterUpdate(
 		TVector& InOutPosition,
 		TVector& InOutVelocity,
 		TVector& InOutVelocityIntermediate,
@@ -372,7 +346,7 @@ namespace SpringMath
 			? InOutVelocityIntermediate + (VDiffDir * MaxAcceleration) * TGoalFuture
 			: TargetVelocity;
 
-		float Y = SmoothingTimeToDampingRatio(SmoothingTime) / 2.0f;
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
 		TVector J0 = InOutVelocity - MaxVFuture;
 		TVector J1 = InOutAcceleration + J0 * Y;
 		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
@@ -418,7 +392,7 @@ namespace SpringMath
 	 */
 	template <typename TVector>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	void VelocitySpringCharacterPredict(
+	static void VelocitySpringCharacterPredict(
 		TArrayView<TVector> OutPredictedPositions,
 		TArrayView<TVector> OutPredictedVelocities,
 		TArrayView<TVector> OutPredictedIntermediateVelocities,
@@ -464,7 +438,7 @@ namespace SpringMath
 		}
 	}
 
-	/** Prediction of SimpleSpringDamperQuat
+	/** Prediction of CriticalSpringDamperQuat
 	 * 
 	 * @param OutPredictedRotations ArrayView of output buffer to put the predicted rotations. ArrayView should be the same size as PredictCount
 	 * @param OutPredictedAngularVelocities ArrayView of output buffer to put the predicted angular velocities. ArrayView should be the same size as PredictCount
@@ -476,7 +450,7 @@ namespace SpringMath
 	 * @param SecondsPerPredictionStep How many seconds per prediction step
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	inline void SimpleSpringDamperQuatPredict(TArrayView<FQuat> OutPredictedRotations, TArrayView<FVector> OutPredictedAngularVelocities,
+	static void CriticalSpringDamperQuatPredict(TArrayView<FQuat> OutPredictedRotations, TArrayView<FVector> OutPredictedAngularVelocities,
 	                                          int32 PredictCount, const FQuat& CurrentRotation, const FVector& CurrentAngularVelocity,
 	                                          const FQuat& TargetRotation, float SmoothingTime, float SecondsPerPredictionStep)
 	{
@@ -493,7 +467,7 @@ namespace SpringMath
 		{
 			const float PredictTime = (i + 1) * SecondsPerPredictionStep; // Note i+1 since we want index 0 to be the first prediction step
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			SimpleSpringDamperQuat(OutPredictedRotations[i], OutPredictedAngularVelocities[i], TargetRotation, SmoothingTime, PredictTime);
+			CriticalSpringDamperQuat(OutPredictedRotations[i], OutPredictedAngularVelocities[i], TargetRotation, SmoothingTime, PredictTime);
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 	}
@@ -518,4 +492,4 @@ namespace SpringMath
 			InOutRotation = InTargetRotation;
 		}
 	}
-}
+};

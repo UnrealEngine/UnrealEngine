@@ -6,32 +6,32 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintSpingMathLibrary, Log, All);
 
-void UBlueprintSpringMathLibrary::SpringDampVector(FVector& InOutX, FVector& InOutV, const FVector& TargetX, float DeltaTime, float SmoothingTime)
+void UBlueprintSpringMathLibrary::CriticalSpringDampVector(FVector& InOutX, FVector& InOutV, const FVector& TargetX, float DeltaTime, float SmoothingTime)
 {
-	SpringMath::SimpleSpringDamper(InOutX, InOutV, TargetX, SmoothingTime, DeltaTime);
+	SpringMath::CriticalSpringDamper(InOutX, InOutV, TargetX, SmoothingTime, DeltaTime);
 }
 
-void UBlueprintSpringMathLibrary::SpringDampVector2D(FVector2D& InOutX, FVector2D& InOutV, const FVector2D& TargetX, float DeltaTime, float SmoothingTime)
+void UBlueprintSpringMathLibrary::CriticalSpringDampVector2D(FVector2D& InOutX, FVector2D& InOutV, const FVector2D& TargetX, float DeltaTime, float SmoothingTime)
 {
-	SpringMath::SimpleSpringDamper(InOutX, InOutV, TargetX, SmoothingTime, DeltaTime);
+	SpringMath::CriticalSpringDamper(InOutX, InOutV, TargetX, SmoothingTime, DeltaTime);
 }
 
-void UBlueprintSpringMathLibrary::SpringDampFloat(float& InOutX, float& InOutV, const float& TargetX, float DeltaTime, float SmoothingTime)
+void UBlueprintSpringMathLibrary::CriticalSpringDampFloat(float& InOutX, float& InOutV, const float& TargetX, float DeltaTime, float SmoothingTime)
 {
-	SpringMath::SimpleSpringDamper(InOutX, InOutV, TargetX, SmoothingTime, DeltaTime);
+	SpringMath::CriticalSpringDamper(InOutX, InOutV, TargetX, SmoothingTime, DeltaTime);
 }
 
-void UBlueprintSpringMathLibrary::SpringDampQuat(FQuat& InOutRotation, FVector& InOutAngularVelocity, const FQuat& TargetRotation,
+void UBlueprintSpringMathLibrary::CriticalSpringDampQuat(FQuat& InOutRotation, FVector& InOutAngularVelocity, const FQuat& TargetRotation,
 	float DeltaTime, float SmoothingTime)
 {
-	SpringMath::SimpleSpringDamperQuat(InOutRotation, InOutAngularVelocity, TargetRotation, SmoothingTime, DeltaTime);
+	SpringMath::CriticalSpringDamperQuat(InOutRotation, InOutAngularVelocity, TargetRotation, SmoothingTime, DeltaTime);
 }
 
-void UBlueprintSpringMathLibrary::SpringDampRotator(FRotator& InOutRotation, FVector& InOutAngularVelocity, const FRotator& TargetRotation,
+void UBlueprintSpringMathLibrary::CriticalSpringDampRotator(FRotator& InOutRotation, FVector& InOutAngularVelocity, const FRotator& TargetRotation,
 	float DeltaTime, float SmoothingTime)
 {
 	FQuat InOutRotationQuat = InOutRotation.Quaternion();
-	SpringMath::SimpleSpringDamperQuat(InOutRotationQuat, InOutAngularVelocity, TargetRotation.Quaternion(), SmoothingTime, DeltaTime);
+	SpringMath::CriticalSpringDamperQuat(InOutRotationQuat, InOutAngularVelocity, TargetRotation.Quaternion(), SmoothingTime, DeltaTime);
 	InOutRotation = InOutRotationQuat.Rotator();
 }
 
