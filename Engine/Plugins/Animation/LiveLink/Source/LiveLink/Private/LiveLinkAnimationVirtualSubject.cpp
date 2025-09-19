@@ -49,7 +49,14 @@ namespace LiveLinkAnimationVirtualSubjectUtils
 			// 2) Bones with a parent need and offset based on the current size of the buffer
 			if (BoneParent == INDEX_NONE)
 			{
-				BoneParents.Add(0);
+				if (BoneParents.Num())
+				{
+					BoneParents.Add(0);
+				}
+				else
+				{
+					BoneParents.Add(INDEX_NONE);
+				}
 			}
 			else
 			{
