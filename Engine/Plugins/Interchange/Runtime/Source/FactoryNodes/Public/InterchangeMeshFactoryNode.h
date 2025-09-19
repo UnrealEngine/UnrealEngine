@@ -39,6 +39,7 @@ public:
 		if (Ar.IsLoading() && bIsInitialized)
 		{
 			SlotMaterialDependencies.RebuildCache();
+			AssemblyPartDependencies.RebuildCache();
 #if WITH_ENGINE
 			// Make sure the class is properly set when we compile with engine, this will set the bIsNodeClassInitialized to true.
 			SetNodeClassFromClassAttribute();
