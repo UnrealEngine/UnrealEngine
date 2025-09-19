@@ -476,20 +476,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 {
 	uint ThreadIndex = DispatchThreadIndex.x;
 	uint GroupIndex = DispatchThreadIndex.y;
+	uint RayIndex = GroupIndex * THREADGROUP_SIZE_1D + ThreadIndex;
 
-	uint DispatchedThreads = ThreadCount * GroupCount;
-	uint IterationCount = (RayAllocator[0] + DispatchedThreads - 1) / DispatchedThreads;
-
-	NO_LICM
-	for (uint Iteration = 0; Iteration < IterationCount; ++Iteration)
+	if (RayIndex < RayAllocator[0])
 	{
-		uint IterationIndex = Iteration * DispatchedThreads + GroupIndex * ThreadCount + ThreadIndex;
-		if (IterationIndex >= RayAllocator[0])
-		{
-			return;
-		}
-
-		uint RayIndex = IterationIndex;
 		FRayData RayData = UnpackRayData(RayDataPacked[RayIndex]);
 		uint2 TraceCoord = RayData.TraceCoord;
 		uint2 OutputScreenCoord = TraceCoord + OutputViewOffset;

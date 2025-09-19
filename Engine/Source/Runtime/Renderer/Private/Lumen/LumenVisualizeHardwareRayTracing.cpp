@@ -44,20 +44,6 @@ static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingDeferredM
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingThreadCount(
-	TEXT("r.Lumen.Visualize.HardwareRayTracing.ThreadCount"),
-	64,
-	TEXT("Determines the active group count when dispatching raygen shader (default = 64"),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingGroupCount(
-	TEXT("r.Lumen.Visualize.HardwareRayTracing.GroupCount"),
-	4096,
-	TEXT("Determines the active group count when dispatching raygen shader (default = 4096"),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingHitLighting(
 	TEXT("r.Lumen.Visualize.HardwareRayTracing.HitLighting"),
 	0,
@@ -396,8 +382,6 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<LumenVisualize::FRayDataPacked>, RayDataPacked)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<LumenVisualize::FTraceDataPacked>, TraceDataPacked)
 
-		SHADER_PARAMETER(int, ThreadCount)
-		SHADER_PARAMETER(int, GroupCount)
 		SHADER_PARAMETER(uint32, HitLightingForceOpaque)
 		SHADER_PARAMETER(uint32, HitLightingShadowMode)
 		SHADER_PARAMETER(uint32, HitLightingShadowTranslucencyMode)
@@ -467,6 +451,11 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		{
 			return ERayTracingPayloadType::LumenMinimal;
 		}
+	}
+
+	static uint32 GetGroupSize()
+	{
+		return 64;
 	}
 };
 
@@ -601,10 +590,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 	}
 
 	// Generate rays
-	// NOTE: GroupCount for emulated indirect-dispatch of raygen shaders dictates the maximum allocation size if GroupCount > MaxTileCount
-	uint32 RayGenThreadCount = CVarLumenVisualizeHardwareRayTracingThreadCount.GetValueOnRenderThread();
-	uint32 RayGenGroupCount = CVarLumenVisualizeHardwareRayTracingGroupCount.GetValueOnRenderThread();
-	uint32 RayCount = FMath::Max(MaxTileCount, RayGenGroupCount) * FLumenVisualizeCreateRaysCS::GetThreadGroupSize1D();
+	const uint32 RayCount = MaxTileCount * FLumenVisualizeCreateRaysCS::GetThreadGroupSize1D();
 
 	// Create rays within tiles
 	FRDGBufferRef RayAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.Visualize.RayAllocator"));
@@ -655,8 +641,6 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->RayAllocator = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RayAllocatorBuffer, PF_R32_UINT));
 			PassParameters->RayDataPacked = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RayDataPackedBuffer));
 
-			PassParameters->ThreadCount = RayGenThreadCount;
-			PassParameters->GroupCount = RayGenGroupCount;
 			PassParameters->MaxRayAllocationCount = RayCount;
 			PassParameters->MaxTraceDistance = MaxTraceDistance;
 			PassParameters->FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
@@ -682,10 +666,11 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 		PermutationVector = FLumenVisualizeHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
-		FIntPoint DispatchResolution = FIntPoint(RayGenThreadCount, RayGenGroupCount);
+		FIntPoint DispatchResolution = FIntPoint(FLumenVisualizeHardwareRayTracing::GetGroupSize(), FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()));
 		if (bInlineRayTracing)
 		{
 			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchResolution, FLumenVisualizeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()));
+
 			FLumenVisualizeHardwareRayTracingCS::AddLumenRayTracingDispatch(
 				GraphBuilder,
 				RDG_EVENT_NAME("VisualizeHardwareRayTracing (inline) %ux%u", DispatchResolution.X, DispatchResolution.Y),
@@ -699,7 +684,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 		{
 			FLumenVisualizeHardwareRayTracingRGS::AddLumenRayTracingDispatch(
 				GraphBuilder,
-				RDG_EVENT_NAME("VisualizeHardwareRayTracing (raygen) %ux%u", DispatchResolution.X, DispatchResolution.Y), 
+				RDG_EVENT_NAME("VisualizeHardwareRayTracing (raygen) %ux%u", DispatchResolution.X, DispatchResolution.Y),
 				View,
 				PermutationVector,
 				PassParameters,
@@ -839,8 +824,6 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->RayDataPacked = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RayDataPackedBuffer));
 			PassParameters->TraceDataPacked = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(TraceDataPackedBuffer));
 
-			PassParameters->ThreadCount = RayGenThreadCount;
-			PassParameters->GroupCount = RayGenGroupCount;
 			PassParameters->HitLightingForceOpaque = LumenHardwareRayTracing::UseHitLightingForceOpaque();
 			PassParameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
 			PassParameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
@@ -874,7 +857,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 
 		TShaderRef<FLumenVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenVisualizeHardwareRayTracingRGS>(PermutationVector);
 		
-		FIntPoint DispatchResolution = FIntPoint(RayGenThreadCount, RayGenGroupCount);
+		FIntPoint DispatchResolution = FIntPoint(FLumenVisualizeHardwareRayTracing::GetGroupSize(), FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()));
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("VisualizeHardwareRayTracing[retrace for hit-lighting] %ux%u", DispatchResolution.X, DispatchResolution.Y),
 			PassParameters,
