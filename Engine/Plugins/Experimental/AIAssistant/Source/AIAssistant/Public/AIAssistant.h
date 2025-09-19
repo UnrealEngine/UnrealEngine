@@ -70,6 +70,9 @@ private:
 	
 	TSharedRef<SDockTab> OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs);
 
+
+	bool bIsAIAssistantEnabled = true;
+	
 	TSharedPtr<FUICommandList> PluginCommands;
 	TSharedPtr<FAIAssistantInputProcessor> InputProcessor;
 	TSharedPtr<SAIAssistantWebBrowser> AIAssistantWebBrowserWidget;
