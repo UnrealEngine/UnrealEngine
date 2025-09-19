@@ -305,7 +305,7 @@ FText SSourceControlControls::GetSourceControlSyncStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with the latest snapshot of the project. Click here to review these conflicts.");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later snapshots on the project. Sync Latest or Check-in Changes to review and address these issues.");
 	}
 	if (HasSourceControlChangesToSync())
 	{
@@ -317,7 +317,8 @@ FText SSourceControlControls::GetSourceControlSyncStatusToolTipText()
 
 const FSlateBrush* SSourceControlControls::GetSourceControlSyncStatusIcon()
 {
-	static const FSlateBrush* ConflictBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Conflicted");
+	static const FSlateBrush* ConflictBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Conflict");
+	static const FSlateBrush* ConflictUpcomingBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.ConflictUpcoming");
 	static const FSlateBrush* AtHeadBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.AtLatestRevision");
 	static const FSlateBrush* NotAtHeadBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.NotAtLatestRevision");
 
@@ -327,7 +328,7 @@ const FSlateBrush* SSourceControlControls::GetSourceControlSyncStatusIcon()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return ConflictBrush;
+		return ConflictUpcomingBrush;
 	}
 	if (HasSourceControlChangesToSync())
 	{
@@ -444,7 +445,7 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with the latest snapshot of the project. Click here to review these conflicts.");
+		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later snapshots on the project. Sync Latest or Check-in Changes to review and address these issues.");
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
@@ -456,7 +457,8 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 
 const FSlateBrush* SSourceControlControls::GetSourceControlCheckInStatusIcon()
 {
-	static const FSlateBrush* ConflictBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Conflicted");
+	static const FSlateBrush* ConflictBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Conflict");
+	static const FSlateBrush* ConflictUpcomingBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.ConflictUpcoming");
 	static const FSlateBrush* NoLocalChangesBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.NoLocalChanges");
 	static const FSlateBrush* HasLocalChangesBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.HasLocalChanges");
 
@@ -466,7 +468,7 @@ const FSlateBrush* SSourceControlControls::GetSourceControlCheckInStatusIcon()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return ConflictBrush;
+		return ConflictUpcomingBrush;
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
