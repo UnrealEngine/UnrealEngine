@@ -166,9 +166,12 @@ FVulkanViewport::~FVulkanViewport()
 			BackBufferImages[Index] = nullptr;
 		}
 
-		SwapChain->Destroy(nullptr);
-		delete SwapChain;
-		SwapChain = nullptr;
+		if (SwapChain)
+		{
+			SwapChain->Destroy(nullptr);
+			delete SwapChain;
+			SwapChain = nullptr;
+		}
 
 		FCoreDelegates::OnSystemResolutionChanged.RemoveAll(this);
 	}
