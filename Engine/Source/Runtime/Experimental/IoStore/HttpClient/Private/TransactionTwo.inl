@@ -187,7 +187,6 @@ private:
 	FOutcome			TickInner(FTlsPeer& Peer);
 	FOutcome			PumpSend(FTlsPeer& Peer);
 	FOutcome			PumpRecv(FTlsPeer& Peer, FMemoryView Data);
-	nghttp2_ssize 		OnSend(const uint8_t* Data, size_t Size);
 	int32 				OnHeader(nghttp2_rcbuf* Name, nghttp2_rcbuf* Value);
 	nghttp2_session*	Session;
 	TArray<FHeaderNg>*	ResponseHeaders = nullptr;
@@ -222,17 +221,6 @@ FDriverNg::FDriverNg(FTlsPeer& Peer)
 	{
 		nghttp2_session_callbacks* Callbacks;
 		nghttp2_session_callbacks_new(&Callbacks);
-
-		/*
-		nghttp2_session_callbacks_set_send_callback2(
-			Callbacks,
-			[] (nghttp2_session*, const uint8_t* Data, size_t Size, int32, void* UserData) -> nghttp2_ssize
-			{
-				auto* This = (FDriverNg*)UserData;
-				return This->OnSend(Data, Size);
-			}
-		);
-		*/
 
 		nghttp2_session_callbacks_set_on_header_callback2(
 			Callbacks,
@@ -569,21 +557,6 @@ FOutcome FDriverNg::RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest)
 		if (Outcome.IsError())				return Outcome;
 		if (ThisId != Outcome.GetResult())	return FOutcome::WaitBuffer(RecvSize);
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////
-nghttp2_ssize FDriverNg::OnSend(const uint8_t* Data, size_t Size)
-{
-	/*
-	FOutcome Outcome = Peer.Send((char*)Data, int32(Size));
-	if (!Outcome.IsOk())
-	{
-		return Outcome.IsWaiting() ? NGHTTP2_ERR_WOULDBLOCK : NGHTTP2_ERR_CALLBACK_FAILURE;
-	}
-
-	return Outcome.GetResult();
-	*/
-	return -1;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
