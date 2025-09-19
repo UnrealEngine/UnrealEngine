@@ -15,7 +15,7 @@ public class LocalizationService : ModuleRules
 			}
 		);
 
-        if (!Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
+        if (!(Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && Target.Type == TargetType.Program))
         {
             PrivateDependencyModuleNames.AddRange(
                 new string[] {
