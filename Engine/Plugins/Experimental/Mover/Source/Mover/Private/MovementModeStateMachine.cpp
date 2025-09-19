@@ -664,6 +664,43 @@ void UMovementModeStateMachine::CancelFeaturesWithTag(FGameplayTag TagToCancel, 
 
 }
 
+bool UMovementModeStateMachine::HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch) const
+{
+	bool bResult = false;
+
+	// Compare all matching queued movement features
+	{
+		FRWScopeLock QueueLock(ModifiersQueueLock, SLT_ReadOnly);
+		const TSharedPtr<FMovementModifierBase>* FindResult = QueuedMovementModifiers.FindByPredicate([TagToMatch, bRequireExactMatch] (const TSharedPtr<FMovementModifierBase>& Modifier)
+			{
+				return (Modifier.IsValid() && Modifier->HasGameplayTag(TagToMatch, bRequireExactMatch));
+			});
+		bResult = FindResult != nullptr;
+	}
+
+	if (!bResult)
+	{
+		FRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_ReadOnly);
+		const TSharedPtr<FLayeredMoveBase>* FindResult = QueuedLayeredMoves.FindByPredicate([TagToMatch, bRequireExactMatch](const TSharedPtr<FLayeredMoveBase>& LayeredMove)
+			{
+				return (LayeredMove.IsValid() && LayeredMove->HasGameplayTag(TagToMatch, bRequireExactMatch));
+			});
+		bResult = FindResult != nullptr;
+	}
+
+	if (!bResult)
+	{
+		FRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_ReadOnly);
+		const TSharedPtr<FLayeredMoveInstance>* FindResult = QueuedLayeredMoveInstances.FindByPredicate([TagToMatch, bRequireExactMatch](const TSharedPtr<FLayeredMoveInstance>& LayeredMoveInstance)
+			{
+				return (LayeredMoveInstance.IsValid() && LayeredMoveInstance->HasGameplayTag(TagToMatch, bRequireExactMatch));
+			});
+		bResult = FindResult != nullptr;
+	}
+
+	return bResult;
+}
+
 
 void UMovementModeStateMachine::ConstructDefaultModes()
 {
