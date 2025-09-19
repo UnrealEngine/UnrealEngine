@@ -293,9 +293,6 @@ public:
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     virtual FRHIDescriptorHandle GetDefaultBindlessHandle() const override final
     {
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-		check(!IsMetalBindlessEnabled() || BindlessHandle.IsValid());
-#endif
         return BindlessHandle;
     }
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
