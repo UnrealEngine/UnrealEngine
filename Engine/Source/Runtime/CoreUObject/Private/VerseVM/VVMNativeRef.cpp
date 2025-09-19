@@ -13,9 +13,9 @@
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 #include "VerseVM/VVMNativeConverter.h"
-#include "VerseVM/VVMNativeRational.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -101,30 +101,17 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	{
 		// VerseVM does not use FClassProperty or FVerseClassProperty- fall through to legacy conversion.
 	}
-	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property); ObjectProperty && ObjectProperty->HasAllPropertyFlags(CPF_NonNullable))
 	{
-		if (ObjectProperty->PropertyClass == UStruct::StaticClass())
+		if (UObject* const* NativeValue = ObjectProperty->ContainerPtrToValuePtr<UObject*>(Container); *NativeValue)
 		{
-			// VerseVM does not use FObjectProperty for types- fall through to legacy conversion.
+			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 		}
-		else
-		{
-			if (UObject* const* NativeValue = ObjectProperty->ContainerPtrToValuePtr<UObject*>(Container); *NativeValue)
-			{
-				V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
-			}
-			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
-			return {FOpResult::Error};
-		}
+		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
+		return {FOpResult::Error};
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
-		if (StructProperty->Struct == FVerseRational::StaticStruct())
-		{
-			const FVerseRational* NativeValue = StructProperty->ContainerPtrToValuePtr<FVerseRational>(Container);
-			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
-		}
-
 		const void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
 		FOpResult Result = GetStruct(Context, NativeValue, StructProperty->Struct);
 		if (Result.IsReturn() || Result.IsError())
@@ -204,6 +191,13 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 			V_RETURN(GlobalFalse());
 		}
 	}
+#if WITH_EDITORONLY_DATA
+	else if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
+	{
+		const UE::FDynamicallyTypedValue* NativeValue = DynamicProperty->ContainerPtrToValuePtr<UE::FDynamicallyTypedValue>(Container);
+		V_RETURN(NativeValue->ToVValue(Context));
+	}
+#endif
 
 	// We couldn't handle this type
 #if WITH_EDITORONLY_DATA
@@ -395,9 +389,15 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function
 		VRestValue* NativeValue = ValueProperty->ContainerPtrToValuePtr<VRestValue>(const_cast<void*>(Container));
-		return WriteImpl<bTransactional>(Context, Base, [Context, Value, NativeValue] {
+		if constexpr (bTransactional)
+		{
+			NativeValue->SetTransactionally(Context, Value);
+		}
+		else
+		{
 			NativeValue->Set(Context, Value);
-		});
+		}
+		return {FOpResult::Return};
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
@@ -447,104 +447,58 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
-		if (ClassProperty->PropertyClass == UStruct::StaticClass())
-		{
-			// VerseVM does not use FObjectProperty for types- fall through to legacy conversion.
-		}
-		else
-		{
-			// Convert as TNonNullPtr<UObject> but write as TNonNullPtr<TObjectPtr<UObject>> for the write barrier.
+		// Convert as TNonNullPtr<UObject> but write as TNonNullPtr<TObjectPtr<UObject>> for the write barrier.
 
-			TFromVValue<TNonNullPtr<UObject>> NativeValue;
-			FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
-			OP_RESULT_HELPER(Result);
+		TFromVValue<TNonNullPtr<UObject>> NativeValue;
+		FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
+		OP_RESULT_HELPER(Result);
 
-			return WriteImpl<bTransactional>(Context, Base, [ClassProperty, Container, &NativeValue] {
-				TNonNullPtr<TObjectPtr<UObject>>* ValuePtr = ClassProperty->template ContainerPtrToValuePtr<TNonNullPtr<TObjectPtr<UObject>>>(Container);
-				*ValuePtr = NativeValue.GetValue().Get();
-			});
-		}
+		return WriteImpl<bTransactional>(Context, Base, [ClassProperty, Container, &NativeValue] {
+			TNonNullPtr<TObjectPtr<UObject>>* ValuePtr = ClassProperty->template ContainerPtrToValuePtr<TNonNullPtr<TObjectPtr<UObject>>>(Container);
+			*ValuePtr = NativeValue.GetValue().Get();
+		});
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
 		V_REQUIRE_CONCRETE(Value);
 
-		if (StructProperty->Struct == FVerseRational::StaticStruct())
-		{
-			return SetImpl<bTransactional, BaseType, FVerseRational>(Context, Base, Container, StructProperty, Value);
-		}
-
 		void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
-		auto WriteStruct = [Context, Base, StructProperty, ValuePtr](const auto& F) -> FOpResult {
-			UScriptStruct* ScriptStruct = StructProperty->Struct;
 
-			// Write the converted struct into temporary storage.
-			TArray<std::byte, TInlineAllocator<64>> TempStorage;
-			TempStorage.AddUninitialized(ScriptStruct->GetStructureSize() + ScriptStruct->GetMinAlignment() - 1);
-			std::byte* AlignedTempStorage = Align(TempStorage.GetData(), ScriptStruct->GetMinAlignment());
-			StructProperty->InitializeValue(AlignedTempStorage);
-			FOpResult InitResult = F(AlignedTempStorage);
-			OP_RESULT_HELPER(InitResult);
-
-			// Copy the converted struct to the final destination, transactionally if necessary.
-			FOpResult WriteResult = WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, AlignedTempStorage] {
-				StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
-			});
-			StructProperty->DestroyValue(AlignedTempStorage);
-			return WriteResult;
-		};
-
-		VClass* Class = nullptr;
-		VShape* Shape = nullptr;
 		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
 		{
 			if (VerseStruct->IsTuple())
 			{
 				VArrayBase& Array = Value.StaticCast<VArrayBase>();
-				return WriteStruct([Context, &Array, VerseStruct](void* Dest) -> FOpResult {
-					TFieldIterator<FProperty> Iterator(VerseStruct);
-					for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
-					{
-						FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, Dest, *Iterator, Array.GetValue(Index));
-						OP_RESULT_HELPER(ElemResult);
-					}
-					return {FOpResult::Return};
+				// Unpack to temporary storage first
+				TArray<std::byte, TInlineAllocator<64>> TempStorage;
+				TempStorage.AddUninitialized(VerseStruct->GetStructureSize() + VerseStruct->GetMinAlignment() - 1); // Uses heap memory if inline storage is exceeded
+				std::byte* AlignedTempStorage = Align(TempStorage.GetData(), VerseStruct->GetMinAlignment());       // Make sure the buffer is properly aligned
+				FOpResult Result = WriteImpl<bTransactional>(Context, nullptr, [&] {
+					StructProperty->InitializeValue(AlignedTempStorage);
+				});
+				OP_RESULT_HELPER(Result);
+				TFieldIterator<FProperty> Iterator(VerseStruct);
+				for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
+				{
+					FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, AlignedTempStorage, *Iterator, Array.GetValue(Index));
+					OP_RESULT_HELPER(ElemResult);
+				}
+				// Upon success, copy temporary storage to final destination
+				return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, AlignedTempStorage] {
+					StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
+					StructProperty->DestroyValue(AlignedTempStorage);
 				});
 			}
-
-			Class = VerseStruct->Class.Get();
-			Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
-		}
-		else
-		{
-			VNamedType* ImportedType = GlobalProgram->LookupImport(Context, StructProperty->Struct);
-			V_DIE_UNLESS(ImportedType);
-			Class = &ImportedType->StaticCast<VClass>();
 		}
 
-		if (Class->IsNativeRepresentation())
+		if (VNativeStruct* Struct = Value.DynamicCast<VNativeStruct>())
 		{
-			VNativeStruct& NativeStruct = Value.StaticCast<VNativeStruct>();
-			checkSlow(VNativeStruct::GetUScriptStruct(*NativeStruct.GetEmergentType()) == StructProperty->Struct);
+			checkSlow(VNativeStruct::GetUScriptStruct(*Struct->GetEmergentType()) == StructProperty->Struct);
 
-			return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, &NativeStruct] {
-				StructProperty->CopyCompleteValue(ValuePtr, NativeStruct.GetStruct());
+			return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, Struct] {
+				StructProperty->CopyCompleteValue(ValuePtr, Struct->GetStruct());
 			});
 		}
-
-		V_DIE_UNLESS(Shape);
-		VValueObject& ValueStruct = Value.StaticCast<VValueObject>();
-		return WriteStruct([Context, &ValueStruct, StructProperty, Shape](void* Dest) -> FOpResult {
-			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-			{
-				FOpResult LoadResult = ValueStruct.LoadField(Context, *ShapeEntry->Key);
-				OP_RESULT_HELPER(LoadResult);
-				V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty);
-				FOpResult WriteResult = VNativeRef::Set<false>(Context, nullptr, Dest, ShapeEntry->Value.UProperty, LoadResult.Value);
-				OP_RESULT_HELPER(WriteResult);
-			}
-			return {FOpResult::Return};
-		});
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
