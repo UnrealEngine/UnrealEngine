@@ -21,7 +21,7 @@ class ICustomAttributeHandler;
 struct FAttributeElement
 {
 	void* UeDefinition;
-	bool (*InvokeHandler)(ICustomAttributeHandler* Handler, const CAttributeValue& Payload, void* UeDefinition, TArray<FString>& OutErrors);
+	bool (*InvokeHandler)(FAllocationContext Context, ICustomAttributeHandler* Handler, const CAttributeValue& Payload, void* UeDefinition, TArray<FString>& OutErrors);
 
 	template <typename DefinitionType>
 	FAttributeElement(DefinitionType* InUeDefinition);
