@@ -172,7 +172,7 @@ namespace HordeServer.Jobs
 					AgentId = agentId,
 					BatchInitTime = initTime,
 					BatchWaitTime = waitTime,
-					Change = commitId,
+					Change = commitId?.Name,
 					FinishTime = finishTimeUtc,
 					JobName = jobName,
 					JobStartTime = jobStartTimeUtc,
