@@ -1093,7 +1093,7 @@ struct FRawCurveTracks
 	 *
 	 * return true if curve exists, false otherwise
 	 */
-	void EvaluateCurveData( FBlendedCurve& Curves, float CurrentTime ) const;
+	ENGINE_API void EvaluateCurveData( FBlendedCurve& Curves, float CurrentTime ) const;
 
 #if WITH_EDITOR
 	/**
