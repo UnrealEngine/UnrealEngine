@@ -414,9 +414,9 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 			#if WITH_EDITOR
 				FRigDependenciesProviderForControlRig DependencyProvider(InControlRig);
 				DependencyProvider.SetInteractiveDialogEnabled(true);
-				return InRigHierarchy->CanCauseCycle(ControlElement, PossibleParent, DependencyProvider);
+				return InRigHierarchy->CanCauseCycle(PossibleParent, ControlElement, DependencyProvider);
             #else
-				return InRigHierarchy->CanCauseCycle(ControlElement, PossibleParent);
+				return InRigHierarchy->CanCauseCycle(PossibleParent, ControlElement);
             #endif	
 			}
 			return false;
