@@ -1042,7 +1042,13 @@ public:
 	 */
 	COREUOBJECT_API virtual void TagSubobjects(EObjectFlags NewFlags);
 
-	/** Returns properties that are replicated for the lifetime of the actor channel */
+	/** 
+	 * Returns the list of replicated properties for the class and their replication configuration.
+	 * This function used to require every replicated property of the class to be registered in the array. 
+	 * But now you can leave it empty (or call the Super) and the class's replicated properties will still be replicated.
+	 * The NetDriver will automatically add all properties that are CPF_Net and not found in the array.
+	 * Note that these auto-added properties will use default configs: No conditions, PushModel = off, etc.
+	 */
 	COREUOBJECT_API virtual void GetLifetimeReplicatedProps( TArray< class FLifetimeProperty > & OutLifetimeProps ) const;
 
 	/** Called when this object begins replicating to initialize the state of custom property conditions */

@@ -300,25 +300,25 @@ class FLifetimeProperty
 {
 public:
 
-	uint16 RepIndex;
-	ELifetimeCondition Condition;
-	ELifetimeRepNotifyCondition RepNotifyCondition;
-	bool bIsPushBased;
+	/** The FProperty's RepIndex this struct is representing */
+	uint16 RepIndex = 0;
+
+	/** The replication condition assigned to this property. Default is 'None' which means no conditions are needed. */
+	ELifetimeCondition Condition = COND_None;
+
+	/** The RepNotify behavior of the property. Only useful if CPF_RepNotify is set on the property.  */
+	ELifetimeRepNotifyCondition RepNotifyCondition = REPNOTIFY_OnChanged;
+
+	/** Is this property using push model suggestions to help the RepSystem tell when it's really dirty. */
+	bool bIsPushBased = false;
+
+	/** Iris only: optional functor that will be used  to create and register a ReplicationFragment for the property */
 	UE::Net::CreateAndRegisterReplicationFragmentFunc CreateAndRegisterReplicationFragmentFunction = nullptr;
 
-	FLifetimeProperty()
-		: RepIndex(0)
-		, Condition(COND_None)
-		, RepNotifyCondition(REPNOTIFY_OnChanged)
-		, bIsPushBased(false)
-	{
-	}
+	FLifetimeProperty() = default;
 
 	FLifetimeProperty(int32 InRepIndex)
 		: RepIndex((uint16)InRepIndex)
-		, Condition(COND_None)
-		, RepNotifyCondition(REPNOTIFY_OnChanged)
-		, bIsPushBased(false)
 	{
 		check(InRepIndex <= 65535);
 	}
