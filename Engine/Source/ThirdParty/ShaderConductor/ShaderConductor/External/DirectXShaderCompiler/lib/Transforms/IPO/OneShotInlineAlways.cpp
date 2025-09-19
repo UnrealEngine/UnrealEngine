@@ -91,7 +91,7 @@ public:
 
     // Work loop, inline until we're out of call sites
     while (!WorkList.empty()) {
-      CallSite& CS = WorkList.front();
+      CallSite CS = WorkList.front();
       WorkList.pop();
 
       // Actually inline the site
