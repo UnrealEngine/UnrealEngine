@@ -42,22 +42,22 @@ void VTaskGroup::ConductCensusImpl()
 	}
 }
 
-int64 VTaskGroup::GetNumActive()
+int64 VTaskGroup::GetNumActive() const
 {
 	FCellUniqueLock Lock(Mutex);
 
 	int64 Num = 0;
-	for (TSet<TWeakBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
+	for (TSet<TWeakBarrier<VTask>>::TConstIterator Iter = ActiveTasks.CreateConstIterator(); Iter; ++Iter)
 	{
 		if (VTask* RootTask = Iter->Get())
 		{
-			Num += RootTask->NumChildrenRecursively() + 1;
+			Num += RootTask->GetNumChildrenRecursively() + 1;
 		}
 	}
 	return Num;
 }
 
-bool VTaskGroup::HasActiveTasks()
+bool VTaskGroup::HasActiveTasks() const
 {
 	FCellUniqueLock Lock(Mutex);
 
