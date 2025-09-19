@@ -31,11 +31,14 @@
 #include "LightFunctionAtlas.h"
 #include "AnisotropyRendering.h"
 
+static FAutoConsoleVariableDeprecated CVarUseClusteredDeferredShadingDep(TEXT("r.UseClusteredDeferredShading"), TEXT("r.UseClusteredDeferredShading_ToBeRemoved"), TEXT("5.7"));
+
 // This is used to switch on and off the clustered deferred shading implementation, that uses the light grid to perform shading.
 int32 GUseClusteredDeferredShading = 0;
 static FAutoConsoleVariableRef CVarUseClusteredDeferredShading(
-	TEXT("r.UseClusteredDeferredShading"),
+	TEXT("r.UseClusteredDeferredShading_ToBeRemoved"),
 	GUseClusteredDeferredShading,
+	TEXT("NOTE: The clustered deferred shading implementation will be removed in a future release due to low utility and thus use.\n")
 	TEXT("Toggle use of clustered deferred shading for lights that support it. 0 is off (default), 1 is on (also required is SM5 to actually turn on)."),
 	ECVF_RenderThreadSafe
 );
