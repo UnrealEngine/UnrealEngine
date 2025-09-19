@@ -931,6 +931,7 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.AmbientOcclusion.Compute 1"); // 1 here means compute on the graphics pipe
 				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.LocalFogVolume.TileCullingUseAsync 0");
 				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.SkyAtmosphereASyncCompute 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.Substrate.AsyncClassification 0");
 			}
 
 			if (Config.DoGPUPerf || Config.LockDynamicRes)
