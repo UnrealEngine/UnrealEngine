@@ -16,6 +16,9 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMWriteBarrier.h"
+#if WITH_EDITORONLY_DATA
+#include "VerseVM/VBPVMDynamicProperty.h"
+#endif
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
@@ -76,6 +79,12 @@ FVRestValueProperty::~FVRestValueProperty()
 
 Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
 {
+	if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
+	{
+		const UE::FDynamicallyTypedValue* LegacyValue = DynamicProperty->ContainerPtrToValuePtr<UE::FDynamicallyTypedValue>(Container);
+		return LegacyValue->ToVValue(Context);
+	}
+
 	// Convert type values.  `subtype` with class or interface upper bound and
 	// `subtype` variants use `FVerseClassProperty`, while all other type values
 	// use nullable `FObjectProperty`.  Note `FVerseClassProperty` inherits
@@ -87,55 +96,25 @@ Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationConte
 		return *NativeType.Type;
 	}
 
-	// Special processing of VerseRational legacy BPVM representation for rationals
-	static const FName NAME_VerseRational{ "VerseRational" };
-	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-	{
-		UScriptStruct* Struct = StructProperty->Struct;
-		if (Struct->GetFName() == NAME_VerseRational)
-		{
-			check(Struct->GetPropertiesSize() == 2 * sizeof(int64)
-				&& Struct->ChildProperties
-				&& Struct->ChildProperties->IsA<FInt64Property>()
-				&& Struct->ChildProperties->Next
-				&& Struct->ChildProperties->Next->IsA<FInt64Property>()
-				&& !Struct->ChildProperties->Next->Next);
-			const TPair<int64, int64>& VerseRational = *Property->ContainerPtrToValuePtr<TPair<int64, int64>>(Container);
-			return Verse::VValue(Verse::VRational::New(Context, Verse::VInt(Context, VerseRational.Get<0>()), Verse::VInt(Context, VerseRational.Get<1>())));
-		}
-	}
-
 	return Verse::VValue();
 }
 
 bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Context, void* Container, FProperty* Property, Verse::VValue Value)
 {
-	// Special processing of VerseRational legacy BPVM representation for rationals
-	static const FName NAME_VerseRational{ "VerseRational" };
-	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
 	{
-		UScriptStruct* Struct = StructProperty->Struct;
-		if (Struct->GetFName() == NAME_VerseRational)
-		{
-			check(Struct->GetPropertiesSize() == 2 * sizeof(int64)
-				&& Struct->ChildProperties
-				&& Struct->ChildProperties->IsA<FInt64Property>()
-				&& Struct->ChildProperties->Next
-				&& Struct->ChildProperties->Next->IsA<FInt64Property>()
-				&& !Struct->ChildProperties->Next->Next);
-			TPair<int64, int64>& VerseRational = *Property->ContainerPtrToValuePtr<TPair<int64, int64>>(Container);
-			if (Value.IsInt())
-			{
-				VerseRational = TPair<int64, int64>(Value.AsInt().AsInt64(), 1);
-			}
-			else
-			{
-				Verse::VRational& Rational = Value.StaticCast<Verse::VRational>();
-				VerseRational = TPair<int64, int64>(Rational.Numerator.Get().AsInt64(), Rational.Denominator.Get().AsInt64());
-			}
+		// Leave dynamic values default-initialized. Their deserialization code ignores the old value.
+		return true;
+	}
 
-			return true;
+	if (FObjectProperty* TypeProperty = CastField<FObjectProperty>(Property))
+	{
+		// Leave non-class/struct types default-initialized. BPVM data cannot represent them anyway.
+		if (Verse::VClass* Class = Value.DynamicCast<Verse::VClass>())
+		{
+			TypeProperty->SetObjectPropertyValue_InContainer(Container, Class->GetUETypeChecked<UObject>());
 		}
+		return true;
 	}
 
 	return false;
@@ -173,32 +152,26 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 	// Note that this type comparison is shallow and does not verify inner types for compatibility
 	if (LegacyProperty && LegacyProperty->CanSerializeFromTypeName(Tag.GetType()))
 	{
-		// Deserialize native value
 		V_DIE_UNLESS(LegacyProperty->GetElementSize() > 0 && LegacyProperty->GetElementSize() <= 1024);
-		void* DeserializedData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
 
-		if (Defaults
-			&& LegacyProperty->IsA<FStructProperty>()
-			&& !static_cast<FStructProperty*>(LegacyProperty)->Struct->UseNativeSerialization())
+		void* DeserializedData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
+		LegacyProperty->InitializeValue(DeserializedData);
+
+		// Convert the default value back to a legacy value in the destination buffer.
+		// This is required for things like structs that delta serialize against the default.
+		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
+		if (!RestValue.IsUninitialized())
 		{
-			// We treat structs differently as not all member fields might be present in the serialized data
-			// So we need to initialize them with defaults before we deserialize
-			Verse::VValue DefaultValue = GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex)->Get(Context);
-			if (Verse::VRef* DefaultRef = DefaultValue.DynamicCast<Verse::VRef>())
+			Verse::VValue Value = RestValue.Get(Context);
+			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
-				DefaultValue = DefaultRef->Get(Context);
+				Value = Ref->Get(Context);
 			}
 
-			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, DefaultValue);
+			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, Value);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
-		else
-		{
-			// Non-struct properties are guaranteed to be completely contained in the serialized data, so default initialization suffices
-			LegacyProperty->InitializeValue(DeserializedData);
-		}
 
-		// Now, deserialize
 		if (Tag.Type == NAME_BoolProperty)
 		{
 			// Bool properties are stored directly in the tag and serialize no extra data
@@ -207,10 +180,34 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		}
 		else
 		{
-			LegacyProperty->SerializeItem(Slot, DeserializedData);
+			if (Defaults)
+			{
+				void* DefaultsData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
+				LegacyProperty->InitializeValue(DefaultsData);
+
+				Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
+				V_DIE_IF(DefaultRestValue.CanDefQuickly());
+
+				Verse::VValue Value = DefaultRestValue.Get(Context);
+				if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
+				{
+					Value = Ref->Get(Context);
+				}
+
+				Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DefaultsData, LegacyProperty, Value);
+				V_DIE_UNLESS(Result.IsReturn());
+
+				LegacyProperty->SerializeItem(Slot, DeserializedData, DefaultsData);
+
+				LegacyProperty->DestroyValue(DefaultsData);
+			}
+			else
+			{
+				LegacyProperty->SerializeItem(Slot, DeserializedData, nullptr);
+			}
 		}
 
-		// Convert native to VValue
+		// Convert legacy to VValue
 		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
 		V_DIE_UNLESS(Result.IsReturn());
 
@@ -218,19 +215,18 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		LegacyProperty->DestroyValue(DeserializedData);
 
 		// Store in this property's data value
-		// TODO: This should be controlled by FPropertyVar vs FProperty
-		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
-		if (Type.Follow().IsCellOfType<Verse::VPointerType>())
+		if (!bNative && Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
-			if (Verse::VRef* ExistingRef = RestValue.Get(Context).DynamicCast<Verse::VRef>())
-			{
-				ExistingRef->SetNonTransactionally(Context, Result.Value);
-			}
-			else
+			if (RestValue.CanDefQuickly())
 			{
 				Verse::VRef& NewRef = Verse::VRef::New(Context);
 				NewRef.SetNonTransactionally(Context, Result.Value);
 				RestValue.Set(Context, NewRef);
+			}
+			else
+			{
+				Verse::VRef& Ref = RestValue.Get(Context).StaticCast<Verse::VRef>();
+				Ref.SetNonTransactionally(Context, Result.Value);
 			}
 		}
 		else
@@ -238,7 +234,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 			RestValue.Set(Context, Result.Value);
 		}
 
-		return EConvertFromTypeResult::Converted;
+		return EConvertFromTypeResult::Serialized;
 	}
 
 	// Else, return default which will either deserialize a FVRestValueProperty, or trigger an error
