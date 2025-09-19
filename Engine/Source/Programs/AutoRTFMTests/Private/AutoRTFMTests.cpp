@@ -49,6 +49,8 @@ bool CheckNoMemoryLeaks();
 
 int RunTests(int ArgC, const char* ArgV[])
 {
+	FTaskTagScope Scope(ETaskTag::EGameThread);
+
 	{
 		// measure_environment lazily allocates an Environment pointer on first
 		// call, and holds this in a static variable. Pre-allocate this with the

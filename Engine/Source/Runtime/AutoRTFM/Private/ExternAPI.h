@@ -9,7 +9,7 @@
 namespace AutoRTFM
 {
 
-extern autortfm_extern_api GExternAPI;
+UE_AUTORTFM_API extern autortfm_extern_api GExternAPI;
 
 inline void* Allocate(size_t Size, size_t Alignment)
 {

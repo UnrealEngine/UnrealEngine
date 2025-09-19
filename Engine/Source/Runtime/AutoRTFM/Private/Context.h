@@ -132,7 +132,7 @@ public:
 	inline FTransactionPool& GetTransactionPool() { return TransactionPool; }
 
 private:
-	static FContext* Instance;
+	UE_AUTORTFM_API static FContext* Instance;
 
 	FContext() { Reset(); }
     FContext(const FContext&) = delete;
