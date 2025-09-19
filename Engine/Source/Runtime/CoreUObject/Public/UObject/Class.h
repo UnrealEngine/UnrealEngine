@@ -5288,6 +5288,11 @@ struct TBaseStructure : TBaseStructureBase<T>
 {
 };
 
+template <typename T>
+struct TBaseStructure<const T> : TBaseStructureBase<T>
+{
+};
+
 template<> struct TBaseStructure<FIntPoint> 
 {
 	static COREUOBJECT_API UScriptStruct* Get(); 
