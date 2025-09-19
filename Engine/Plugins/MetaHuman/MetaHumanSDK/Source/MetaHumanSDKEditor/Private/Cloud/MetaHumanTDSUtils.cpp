@@ -4,6 +4,7 @@
 
 #include "HttpModule.h"
 #include "HttpManager.h"
+#include "PlatformHttp.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonReader.h"
@@ -41,7 +42,10 @@ TFuture<FTdsAcquireAccountResult> AcquireAccount(const FString& InTemplateHost, 
 
 	const TSharedRef<IHttpRequest> HttpRequest = Private::CreateGetRequest
 	(
-		FString::Format(TEXT("{0}/v1/pool/setAccountInUse?templateName={1}"), { InTemplateHost, InTemplateName })
+		InTemplateHost / FString::Format(TEXT("/v1/pool/setAccountInUse?templateName={0}"),
+		{
+			FPlatformHttp::UrlEncode(InTemplateName)
+		})
 	);
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([Promise](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSuccess)
@@ -139,7 +143,11 @@ TFuture<FTdsGetExchangeCodeResult> GetExchangeCode(const FString& InTemplateHost
 
 	const TSharedRef<IHttpRequest> HttpRequest = Private::CreateGetRequest
 	(
-		FString::Format(TEXT("{0}/v1/account/{1}/exchange_code?consumingClientId={2}"), { InTemplateHost, InAccountId, InClientId })
+		InTemplateHost / FString::Format(TEXT("/v1/account/{0}/exchange_code?consumingClientId={1}"),
+		{
+			FPlatformHttp::UrlEncode(InAccountId),
+			FPlatformHttp::UrlEncode(InClientId)
+		})
 	);
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([Promise](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSuccess)
@@ -191,7 +199,10 @@ TFuture<FTdsReleaseAccountResult> ReleaseAccount(const FString& InTemplateHost, 
 
 	const TSharedRef<IHttpRequest> HttpRequest = Private::CreateGetRequest
 	(
-		FString::Format(TEXT("{0}/v1/pool/setPoolInformation?epicAccountId={1}"), { InTemplateHost, InAccountId })
+		InTemplateHost / FString::Format(TEXT("/v1/pool/setPoolInformation?epicAccountId={0}"),
+		{
+			FPlatformHttp::UrlEncode(InAccountId)
+		})
 	);
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([Promise](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSuccess)
