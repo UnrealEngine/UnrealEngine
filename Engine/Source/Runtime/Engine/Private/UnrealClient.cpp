@@ -1229,7 +1229,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				GraphVerticalPixelPerValue = GraphVerticalPixelsPerMS;
 				StatColor = FLinearColor(1.0f, 0.1f, 1.0f);		// Green
 			}
-			else if (StatIndex == EGS_DynRes)
+			else if (StatIndex == EGS_DynRes) //-V547
 			{
 				const DynamicRenderScaling::FBudget& Budget = GDynamicPrimaryResolutionFraction;
 

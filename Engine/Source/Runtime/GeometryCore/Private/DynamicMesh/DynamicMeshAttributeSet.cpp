@@ -487,7 +487,7 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 	for (int32 k = bClearExisting ? 0 : ExistingPolygroupLayers; k < NumPolygroupLayers(); k++)
 	{
 		PolygroupLayers[k].Initialize((int32)0);
-		if (PolygroupLayers[k].GetName() == NAME_None && k < ToMatch.NumPolygroupLayers())
+		if (k < ToMatch.NumPolygroupLayers() && PolygroupLayers[k].GetName() == NAME_None)
 		{
 			PolygroupLayers[k].SetName( ToMatch.GetPolygroupLayer(k)->GetName() );
 		}
@@ -500,7 +500,7 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 	for (int32 k = bClearExisting ? 0 : ExistingWeightLayers; k < NumWeightLayers(); k++)
 	{
 		WeightLayers[k].Initialize(0.0f);
-		if (WeightLayers[k].GetName() == NAME_None && k < ToMatch.NumWeightLayers())
+		if (k < ToMatch.NumWeightLayers() && WeightLayers[k].GetName() == NAME_None)
 		{
 			WeightLayers[k].SetName( ToMatch.GetWeightLayer(k)->GetName() );
 		}

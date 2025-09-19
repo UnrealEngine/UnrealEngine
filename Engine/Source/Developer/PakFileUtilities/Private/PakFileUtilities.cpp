@@ -1059,6 +1059,7 @@ bool PrepareCopyFileToPak(const FString& InMountPoint, const FPakInputPair& InFi
 		uint8* UncompressedBuffer = UncompressedFile.CompressedBuffer.Get();
 		if (InFile.bNeedEncryption)
 		{
+			checkSlow(FileSize > 0 || PaddedEncryptedFileSize == 0);
 			for(int64 FillIndex = FileSize; FillIndex < PaddedEncryptedFileSize; ++FillIndex)
 			{
 				// Fill the trailing buffer with bytes from file. Note that this is now from a fixed location

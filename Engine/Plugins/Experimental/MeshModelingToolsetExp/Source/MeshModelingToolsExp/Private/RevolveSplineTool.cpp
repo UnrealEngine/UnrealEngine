@@ -152,7 +152,7 @@ void URevolveSplineTool::OnSplineUpdate()
 		double SegmentLengthToUse = Length / NumSegments;
 		for (int32 i = 0; i <= NumSegments; ++i)
 		{
-			double DistanceToSampleAt = Length * ((double)i / NumSegments);
+			double DistanceToSampleAt = Length * ((double)i / NumSegments); //-V609
 			ProfileCurve.Add(Spline->GetLocationAtDistanceAlongSpline(DistanceToSampleAt, 
 				ESplineCoordinateSpace::World));
 		}

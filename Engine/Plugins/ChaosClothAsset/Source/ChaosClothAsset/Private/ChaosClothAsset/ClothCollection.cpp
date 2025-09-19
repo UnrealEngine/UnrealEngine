@@ -899,7 +899,7 @@ namespace UE::Chaos::ClothAsset
 
 	/*static*/ int32 FConstClothCollection::GetElementsOffset(const TManagedArray<int32>* StartArray, int32 BaseElementIndex, int32 ElementIndex)
 	{
-		while ((*StartArray)[BaseElementIndex] == INDEX_NONE && BaseElementIndex < ElementIndex)
+		while (BaseElementIndex < ElementIndex && (*StartArray)[BaseElementIndex] == INDEX_NONE)
 		{
 			++BaseElementIndex;
 		}

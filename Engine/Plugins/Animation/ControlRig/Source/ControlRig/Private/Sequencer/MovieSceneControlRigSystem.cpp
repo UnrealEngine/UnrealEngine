@@ -1927,13 +1927,10 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		TArray<FName> NewSelectedControls = ControlRig->CurrentControlSelection();
 		if (SelectedControls != NewSelectedControls)
 		{
-			if (ControlRig)
+			ControlRig->ClearControlSelection();
+			for (const FName& Name : SelectedControls)
 			{
-				ControlRig->ClearControlSelection();
-				for (const FName& Name : SelectedControls)
-				{
-					ControlRig->SelectControl(Name, true);
-				}
+				ControlRig->SelectControl(Name, true);
 			}
 		}
 	}

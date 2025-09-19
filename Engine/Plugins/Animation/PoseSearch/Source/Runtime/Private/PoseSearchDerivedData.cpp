@@ -2505,7 +2505,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 												const UAnimationAsset* AnimationAsset = DatabaseAsset->GetAnimationAssetForRole(Role);
 												const FTransform RootTransformOrigin = DatabaseAsset->GetRootTransformOriginForRole(Role);
 
-												static int32 NUM_TESTING_SAMPLES_PER_DATABASE_ASSET = 100; // make sure it's greater than 1
+												constexpr int32 NUM_TESTING_SAMPLES_PER_DATABASE_ASSET = 100; // make sure it's greater than 1
 
 												for (int32 SampleIndex = 0; SampleIndex < NUM_TESTING_SAMPLES_PER_DATABASE_ASSET; SampleIndex++)
 												{

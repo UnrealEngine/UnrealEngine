@@ -1596,7 +1596,7 @@ bool FDynamicMeshUVEditor::AutoOrientUVArea(const TArray<int32>& Triangles)
 	bool bFoundSmallerBox = false;
 	for (int32 j = 0; j <= NV; ++j)
 	{
-		FVector2f A = HullPoints[j%NV], B = HullPoints[(j+1)%NV], C = HullPoints[(j+NV/2)%NV];
+		FVector2f A = HullPoints[j%NV], B = HullPoints[(j+1)%NV], C = HullPoints[(j+NV/2)%NV]; //-V609
 		FVector2f Axis0 = B - A; 
 		float Dimension0 = Normalize(Axis0);
 		FVector2f Axis1 = PerpCW(Axis0);

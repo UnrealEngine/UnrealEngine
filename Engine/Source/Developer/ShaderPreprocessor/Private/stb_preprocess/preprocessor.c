@@ -4732,7 +4732,7 @@ static void transition(int a, int b, int c)
 	else
 	{
 		if (b == DEFAULT)
-			memset(pp_transition_table[a], c, PP_CHAR_CLASS_count); //-V557
+			memset(pp_transition_table[a], c, PP_CHAR_CLASS_count);
 		else if (b == ANY_LETTER)
 		{
 			transition(a, PP_CHAR_CLASS_idtype, c);
@@ -4761,7 +4761,7 @@ static void initscan_transition(int a, int b, int c)
 	else
 	{
 		if (b == DEFAULT)
-			memset(pp_transition_initscan[a], c, PP_CHAR_CLASS_count); //-V557
+			memset(pp_transition_initscan[a], c, PP_CHAR_CLASS_count);
 		else if (b == ANY_LETTER)
 		{
 			initscan_transition(a, PP_CHAR_CLASS_idtype, c);
@@ -4833,6 +4833,9 @@ void init_preprocessor_scanner(void)
 	// by default, all states point to eof so we catch missing transitions
 	for (i = 0; i < PP_STATE_active_count; ++i)
 		transition(i, DEFAULT, PP_STATE_eof);
+
+	// Disable V557 due to false positive and the use of STATE_DEFAULT
+	//-V:transition:557
 
 	// every character class has a default behavior:
 	transition(STATE_DEFAULT, PP_CHAR_CLASS_default, PP_STATE_ready);

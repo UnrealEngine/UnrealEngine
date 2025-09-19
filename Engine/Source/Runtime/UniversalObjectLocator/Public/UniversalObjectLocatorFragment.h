@@ -39,10 +39,10 @@ struct alignas(8) FUniversalObjectLocatorFragment
 	using FParseStringResult = UE::UniversalObjectLocator::FParseStringResult;
 	using FParseStringParams = UE::UniversalObjectLocator::FParseStringParams;
 
-	static constexpr FAsciiSet ValidFragmentTypeCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+	static inline constexpr FAsciiSet ValidFragmentTypeCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
 	// Valid fragment delimiters are those that are allowable by RFC3986 for the query part (unreserved / pct-encoded / sub-delims / ":" / "@" / "/" / "?") excluding '&' which we use to separate fragments within a path
-	static constexpr FAsciiSet ValidFragmentDelimiters = "%!$'()*+,;=/?:@.~";
-	static constexpr FAsciiSet ValidFragmentPayloadCharacters = ValidFragmentTypeCharacters | ValidFragmentDelimiters;
+	static inline constexpr FAsciiSet ValidFragmentDelimiters = "%!$'()*+,;=/?:@.~";
+	static inline constexpr FAsciiSet ValidFragmentPayloadCharacters = ValidFragmentTypeCharacters | ValidFragmentDelimiters;
 
 	/** Make our inline data buffer larger in-editor to support editor-only data without allocation */
 #if WITH_EDITORONLY_DATA
