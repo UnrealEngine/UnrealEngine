@@ -215,8 +215,6 @@ FSpaceChannelAndSection FControlRigSpaceChannelHelpers::FindSpaceChannelAndSecti
 				UMovieSceneControlRigParameterSection* ActiveSection = Cast<UMovieSceneControlRigParameterSection>(ControlRigParameterTrack->GetSectionToKey(ControlName));
 				if (ActiveSection)
 				{
-					ActiveSection->Modify();
-					ControlRig->Modify();
 					SpaceChannelAndSection.SectionToKey = ActiveSection;
 					FSpaceControlNameAndChannel* NameAndChannel = ActiveSection->GetSpaceChannel(ControlName);
 					if (NameAndChannel)
@@ -225,6 +223,7 @@ FSpaceChannelAndSection FControlRigSpaceChannelHelpers::FindSpaceChannelAndSecti
 					}
 					else if (bCreateIfNeeded)
 					{
+						ControlRig->Modify();
 						if (ControlRig->IsControlSelected(ControlName))
 						{
 							TPair<UControlRig*, FName> Pair;
@@ -233,6 +232,8 @@ FSpaceChannelAndSection FControlRigSpaceChannelHelpers::FindSpaceChannelAndSecti
 							ControlRigPairsToReselect.Add(Pair);
 						}
 						ActiveSection->AddSpaceChannel(ControlName, true /*ReconstructChannelProxy*/);
+						//important we don't want the adding of the space channel to be in the undo since we want the channel to stick around if we get undone
+						ActiveSection->Modify();
 						NameAndChannel = ActiveSection->GetSpaceChannel(ControlName);
 						if (NameAndChannel)
 						{
