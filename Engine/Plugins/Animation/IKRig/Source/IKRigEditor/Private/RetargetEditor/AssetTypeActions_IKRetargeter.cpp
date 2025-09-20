@@ -132,9 +132,6 @@ void FAssetTypeActions_IKRetargeter::CreateNewIKRetargeterFromIKRig(UObject* InS
 	const UIKRetargeterController* Controller = UIKRetargeterController::GetController(RetargetAsset);
 	Controller->SetIKRig(ERetargetSourceOrTarget::Source, IKRigAsset);
 	Controller->SetIKRig(ERetargetSourceOrTarget::Target, IKRigAsset);
-
-	// add default ops
-	Controller->AddDefaultOps();
 }
 
 void FAssetTypeActions_IKRetargeter::ExtendAnimAssetMenusForBatchRetargeting()
