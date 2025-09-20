@@ -25,8 +25,8 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-static int32 bEnableClothDataflowEditor = false;
-static FAutoConsoleVariableRef CVarEnableClothDataflowEditor(TEXT("p.ChaosCloth.EnableDataflowEditor"), bEnableClothDataflowEditor, TEXT("Enable the use of the core dataflow editor for cloth asset (WIP)"));
+static int32 bEnableLegacyClothPanelEditor = false;
+static FAutoConsoleVariableRef CVarEnableLegacyClothPanelEditor(TEXT("p.ChaosCloth.EnableLegacyClothPanelEditor"), bEnableLegacyClothPanelEditor, TEXT("Enable the use of the legacy Cloth Panel Editor instead of the unified Dataflow one for editing cloth assets"));
 }
 
 namespace ClothAssetDefinitionHelpers
@@ -183,7 +183,7 @@ EAssetCommandResult UAssetDefinition_ClothAsset::OpenAssets(const FAssetOpenArgs
 	if (ClothObjects.Num() > 0)
 	{
 		UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		if(!UE::Chaos::ClothAsset::Private::bEnableClothDataflowEditor)
+		if(UE::Chaos::ClothAsset::Private::bEnableLegacyClothPanelEditor)
 		{
 			UChaosClothAssetEditor* const AssetEditor = NewObject<UChaosClothAssetEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
 			AssetEditor->Initialize({ClothObjects[0] });
