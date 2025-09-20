@@ -632,7 +632,7 @@ FTimespan FTedsAssetData::ProcessAddedPaths(const FTimespan& AllowedTime)
 		for (int32 Index = 0; Index < NewRowsCount; ++Index)
 		{
 			const FPopulatePathRowArgs* RowArgs = &PopulateRowArgs[RowCount];
-			while (!RowArgs)
+			while (!(*RowArgs))
 			{
 				++RowCount;
 				RowArgs = &PopulateRowArgs[RowCount];
@@ -746,6 +746,11 @@ void FTedsAssetData::ProcessTaskQueues(const FTimespan AllowedTime)
 	int32 TaskTypeCount = AddedPaths.IsEmpty() ? 0 : 1;
 	TaskTypeCount += AddedAssets.IsEmpty() ? 0 : 1;
 	TaskTypeCount += UpdatedAssets.IsEmpty() ? 0 : 1;
+
+	if (TaskTypeCount == 0)
+	{
+		return;
+	}
 
 	// By dividing allowed time by number of filled task queues we allocate time to each task type instead of all to the first type
 	FTimespan AllowedTimePerTaskType = AllowedTime / TaskTypeCount;
