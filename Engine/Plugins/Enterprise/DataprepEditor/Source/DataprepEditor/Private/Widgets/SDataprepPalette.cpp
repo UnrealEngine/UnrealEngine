@@ -59,8 +59,8 @@ public:
 		{
 			OwnerRowPtr = ActionMenuData.TableRow;
 			StyleSet = InArgs._StyleSet;
-			IndentAmount = InArgs._IndentAmount;
-			BaseIndentLevel = InArgs._BaseIndentLevel;
+			SetIndentAmount(InArgs._IndentAmount);
+			SetBaseIndentLevel(InArgs._BaseIndentLevel);
 			ShouldDrawWires.Assign(*this, InArgs._ShouldDrawWires);
 
 			ChildSlot

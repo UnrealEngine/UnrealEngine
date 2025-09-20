@@ -36,7 +36,7 @@ namespace Metasound
 		void SMetasoundActionMenuExpanderArrow::Construct(const FArguments& InArgs, const FCustomExpanderData& ActionMenuData)
 		{
 			OwnerRowPtr = ActionMenuData.TableRow;
-			IndentAmount = InArgs._IndentAmount;
+			SetIndentAmount(InArgs._IndentAmount);
 			ActionPtr = ActionMenuData.RowAction;
 
 			if (ActionPtr.IsValid())

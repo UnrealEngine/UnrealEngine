@@ -35,7 +35,7 @@ int32 SAvaOutlinerExpanderArrow::OnPaint(const FPaintArgs& Args
 	//
 	static const FName NAME_VerticalBarBrush = TEXT("WhiteBrush");
 	
-	const float Indent = IndentAmount.Get(10.f);
+	const float Indent = GetIndentAmount();
 	
 	const FSlateBrush* const VerticalBarBrush = StyleSet == nullptr
 		? nullptr
