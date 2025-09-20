@@ -249,6 +249,8 @@ TSharedPtr<SDockTab> FMediaViewerModule::OpenStandaloneTab()
 			ViewerTab
 		];
 
+	StandaloneTab->SetTabIcon(FAppStyle::Get().GetBrush("Sequencer.Tracks.Media"));
+
 	TabManager->InsertNewDocumentTab(
 		TabId,
 		StandaloneTabId,
