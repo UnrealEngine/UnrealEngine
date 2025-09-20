@@ -2,9 +2,6 @@
 
 #pragma once
 
-#include "Misc/CoreMiscDefines.h" // Must be here so WITH_EDITORONLY_DATA gets properly set
-
-#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 #include "Misc/NotNull.h"
 #include "UObject/DynamicallyTypedValue.h"
 #include "UObject/UnrealType.h"
@@ -52,4 +49,3 @@ public:
 	}
 	// End of FProperty interface
 };
-#endif // WITH_VERSE_BPVM || WITH_EDITORONLY_DATA

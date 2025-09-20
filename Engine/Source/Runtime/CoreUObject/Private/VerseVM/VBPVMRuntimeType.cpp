@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VBPVMRuntimeType.h"
-
-#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMVerse.h"
 
@@ -214,4 +212,3 @@ bool FRuntimeTypeDynamic::IsValid(const void* Data) const
 }
 
 } // namespace UE::Verse
-#endif // WITH_VERSE_BPVM || WITH_EDITORONLY_DATA

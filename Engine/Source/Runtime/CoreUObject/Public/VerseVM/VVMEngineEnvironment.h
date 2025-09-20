@@ -6,10 +6,7 @@
 #include "Misc/CoreMiscDefines.h" // Must be here so WITH_EDITORONLY_DATA gets properly set
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMVerseClass.h"
-
-#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 #include "Serialization/StructuredArchive.h"
-#endif
 
 class FString;
 class UPackage;
@@ -17,13 +14,11 @@ class UStruct;
 class UEnum;
 struct FTopLevelAssetPath;
 
-#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 class FOutputDevice;
 namespace UE::Verse
 {
 struct FRuntimeType;
 }
-#endif
 
 namespace uLang
 {
@@ -66,11 +61,9 @@ public:
 	// Initialize Predicts state
 	virtual void InitPredictsState(UObject* Object) = 0;
 
-#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 	virtual void ArchiveType(FStructuredArchive::FSlot Slot, UE::Verse::FRuntimeType*& Type) = 0;
 	virtual UE::Verse::FRuntimeType* ImportRuntimeTypeFromText(const TCHAR*& InputCursor, FOutputDevice* ErrorText) = 0;
 	virtual void ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRuntimeType& Type) = 0;
-#endif
 
 #if WITH_VERSE_BPVM
 	virtual void TryBindVniType(UField* Type) = 0;
@@ -78,9 +71,7 @@ public:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Create a property
 	virtual FProperty* CreateProperty(FAllocationContext Context, UPackage* Package, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, VValue Type, bool bIsNative, bool bIsInstanced) = 0;
-#if WITH_EDITORONLY_DATA
 	virtual FProperty* CreateLegacyProperty(FAllocationContext Context, FVRestValueProperty* Property) = 0;
-#endif
 
 	// Validate property information during code generation
 	virtual bool ValidateProperty(FAllocationContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;
