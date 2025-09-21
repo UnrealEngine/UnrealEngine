@@ -94,12 +94,26 @@ FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 	TEXT("Note that this is switchable at runtime"),
 	ECVF_Default);
 
+int32 GIaxHttpVersion = 1;
+static FAutoConsoleVariableRef CVar_IaxHttpVersion(
+	TEXT("iax.HttpVersion"),
+	GIaxHttpVersion,
+	TEXT("Protocol version to use, either '1' or '2'")
+);
+
 int32 GIasHttpConnectionCount = 4;
 static FAutoConsoleVariableRef CVar_IasHttpConnectionCount(
 	TEXT("ias.HttpConnectionCount"),
 	GIasHttpConnectionCount,
 	TEXT("Number of open HTTP connections to the on demand endpoint(s)."),
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+int32 GIaxHttpMaxInflight = 1;
+static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
+	TEXT("iax.HttpMaxInflight"),
+	GIaxHttpMaxInflight,
+	TEXT("Number of requests to issue at once per connection")
 );
 
 int32 GIasHttpRecvBufKiB = -1;

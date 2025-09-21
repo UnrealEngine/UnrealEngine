@@ -16,19 +16,15 @@
 namespace UE::IoStore
 {
 
+extern int32 GIaxHttpMaxInflight;
+extern int32 GIaxHttpVersion;
+
 /** Not intended as a long term cvar, only including so that we can revert the new behavior easily if needed */
 bool GIaxWarnOnFailure = true;
 static FAutoConsoleVariableRef CVar_IaxWarnOnFailure(
 	TEXT("iax.HttpWarnOnFailure"),
 	GIaxWarnOnFailure,
 	TEXT("When enabled FMultiEndpointHttpClient will log failed requests as warnings instead of the config verbosity")
-);
-
-int32 GIaxHttpVersion = 1;
-static FAutoConsoleVariableRef CVar_IaxHttpVersion(
-	TEXT("iax.HttpVersion"),
-	GIaxHttpVersion,
-	TEXT("Protocol version to use, either '1' or '2'")
 );
 
 /**
@@ -632,6 +628,7 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 
 	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
 	Params.HttpVersion = (GIaxHttpVersion == 2) ? EHttpVersion::Two : EHttpVersion::One;
+	Params.MaxInflight = uint8(FMath::Clamp(1, 64, GIaxHttpMaxInflight));
 	if (Params.HttpVersion == EHttpVersion::Two)
 	{
 		Params.ConnectionCount = 1; // rfc9113 conformance
