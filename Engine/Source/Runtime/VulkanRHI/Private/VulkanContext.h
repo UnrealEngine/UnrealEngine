@@ -166,7 +166,7 @@ public:
 	}
 
 	// Add an event to be signaled with the current payload is submitted (does not alter phase)
-	void AddSubmissionEvent(FGraphEventRef& InEvent)
+	void AddSubmissionEvent(const FGraphEventRef& InEvent)
 	{
 		FVulkanPayload& Payload = GetPayload(CurrentPhase);
 		Payload.SubmissionEvents.Add(InEvent);
