@@ -213,7 +213,7 @@ void UCineAssemblyNamingTokens::AddMetadataToken(const FString& InTokenKey)
 			if (InAssembly.IsValid())
 			{
 				FString ValueString;
-				if (InAssembly->GetMetadataAsString(InTokenKey, ValueString))
+				if (InAssembly->GetMetadataAsString(InTokenKey, ValueString, false))
 				{
 					// Test if the value string could be an object path, and if it is, return just the filename instead of the full path
 					FSoftObjectPath ObjectPath = FSoftObjectPath(ValueString);
