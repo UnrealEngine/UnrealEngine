@@ -94,10 +94,38 @@ const UPCGSettings* UPCGBlueprintHelpers::GetSettings(FPCGContext& Context)
 	return Context.GetInputSettings<UPCGSettings>();
 }
 
+const UPCGSettings* UPCGBlueprintHelpers::GetSettingsWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return GetSettings(*Context);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetSettingsWithContext : Invalid context handle"));
+	return nullptr;
+}
+
 UPCGData* UPCGBlueprintHelpers::GetActorData(FPCGContext& Context)
 {
 	UPCGComponent* PCGComponent = GetComponent(Context);
 	return PCGComponent ? PCGComponent->GetActorPCGData() : nullptr;
+}
+
+UPCGData* UPCGBlueprintHelpers::GetActorDataWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return GetActorData(*Context);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetActorDataWithContext : Invalid context handle"));
+	return nullptr;
 }
 
 UPCGData* UPCGBlueprintHelpers::GetInputData(FPCGContext& Context)
@@ -106,9 +134,37 @@ UPCGData* UPCGBlueprintHelpers::GetInputData(FPCGContext& Context)
 	return PCGComponent ? PCGComponent->GetInputPCGData() : nullptr;
 }
 
+UPCGData* UPCGBlueprintHelpers::GetInputDataWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return GetInputData(*Context);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetInputDataWithContext : Invalid context handle"));
+	return nullptr;
+}
+
 UPCGComponent* UPCGBlueprintHelpers::GetComponent(FPCGContext& Context)
 {
 	return Cast<UPCGComponent>(Context.ExecutionSource.Get());
+}
+
+UPCGComponent* UPCGBlueprintHelpers::GetComponentWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return GetComponent(*Context);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetComponentWithContext : Invalid context handle"));
+	return nullptr;
 }
 
 UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponent(FPCGContext& Context)
@@ -127,9 +183,37 @@ UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponent(FPCGContext& Context)
 	}
 }
 
+UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponentWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return GetOriginalComponent(*Context);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetOriginalComponentWithContext : Invalid context handle"));
+	return nullptr;
+}
+
 AActor* UPCGBlueprintHelpers::GetTargetActor(FPCGContext& Context, UPCGSpatialData* SpatialData)
 {
 	return Context.GetTargetActor(SpatialData);
+}
+
+AActor* UPCGBlueprintHelpers::GetTargetActorWithContext(const FPCGBlueprintContextHandle& ContextHandle, UPCGSpatialData* SpatialData)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return GetTargetActor(*Context, SpatialData);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetTargetActorWithContext : Invalid context handle"));
+	return nullptr;
 }
 
 void UPCGBlueprintHelpers::SetExtents(FPCGPoint& InPoint, const FVector& InExtents)
@@ -253,6 +337,20 @@ int64 UPCGBlueprintHelpers::GetTaskId(FPCGContext& Context)
 	return static_cast<int64>(Context.TaskId);
 }
 
+int64 UPCGBlueprintHelpers::GetTaskIdWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return GetTaskId(*Context);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetTaskIdWithContext : Invalid context handle"));
+	return InvalidPCGTaskId;
+}
+
 bool UPCGBlueprintHelpers::FlushPCGCache()
 {
 	if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
@@ -282,4 +380,18 @@ void UPCGBlueprintHelpers::RefreshPCGRuntimeComponent(UPCGComponent* InComponent
 UPCGData* UPCGBlueprintHelpers::DuplicateData(const UPCGData* InData, FPCGContext& Context, bool bInitializeMetadata)
 {
 	return InData ? InData->DuplicateData(&Context, bInitializeMetadata) : nullptr;
+}
+
+UPCGData* UPCGBlueprintHelpers::DuplicateDataWithContext(const UPCGData* InData, const FPCGBlueprintContextHandle& ContextHandle, bool bInitializeMetadata)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return DuplicateData(InData, *Context, bInitializeMetadata);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::DuplicateDataWithContext : Invalid context handle"));
+	return nullptr;
 }

@@ -97,6 +97,20 @@ const UPCGBasePointData* UPCGSpatialData::ToBasePointData(FPCGContext* Context, 
 	}
 }
 
+const UPCGBasePointData* UPCGSpatialData::ToBasePointDataWithContext(const FPCGBlueprintContextHandle& ContextHandle) const
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			return ToBasePointData(Context);
+		}
+	}
+
+	UE_LOG(LogPCG, Error, TEXT("UPCGSpatialData::ToBasePointDataWithContext:: Invalid context handle"));
+	return nullptr;
+}
+
 const UPCGPointArrayData* UPCGSpatialData::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {
 	// @todo_pcg: this is sub-optimal but until we implement this in other spatial types (including the cached types) it works.

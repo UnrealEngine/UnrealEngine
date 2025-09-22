@@ -1590,13 +1590,13 @@ void UPCGBasePointData::SetPointOnRange(UPARAM(ref) FPCGPointOutputRange& Output
 {
 	if (!OutputRange.PointData)
 	{
-		UE_LOG(LogPCG, Error, TEXT("SetPointFromRange called with invalid point data."));
+		UE_LOG(LogPCG, Error, TEXT("SetPointOnRange called with invalid point data."));
 		return;
 	}
 
 	if (Index < 0 || Index >= OutputRange.PointData->GetNumPoints())
 	{
-		UE_LOG(LogPCG, Error, TEXT("SetPointFromRange called with invalid index '%d' when valid range is [0, %d]."), Index, OutputRange.PointData->GetNumPoints()-1);
+		UE_LOG(LogPCG, Error, TEXT("SetPointOnRange called with invalid index '%d' when valid range is [0, %d]."), Index, OutputRange.PointData->GetNumPoints()-1);
 		return;
 	}
 

@@ -14,6 +14,7 @@
 #define UE_API PCG_API
 
 class AActor;
+struct FPCGBlueprintContextHandle;
 struct FPCGContext;
 class UPCGSpatialData;
 class UPCGBasePointData;
@@ -162,8 +163,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DeprecatedFunction, DeprecationMessage = "The To Point Data function is deprecated - use To Point Data With Context instead."))
 	const UPCGPointData* ToPointData() const { return ToPointData(nullptr); }
 
+	/** Prefer using ToBasePointDataWithContext */
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	const UPCGPointData* ToPointDataWithContext(UPARAM(ref) FPCGContext& Context) const { return ToPointData(&Context); }
+
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	const UPCGBasePointData* ToBasePointDataWithContext(const FPCGBlueprintContextHandle& ContextHandle) const;
 
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const PURE_VIRTUAL(UPCGSpatialData::ToPointData, return nullptr;);
 
