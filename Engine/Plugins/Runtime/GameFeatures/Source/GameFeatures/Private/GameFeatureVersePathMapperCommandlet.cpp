@@ -301,14 +301,7 @@ namespace GameFeatureVersePathMapper
 		});
 	}
 
-	struct FDLCInfo
-	{
-		FString DLCName;
-		FString InstallBundleName;
-		TArray<FString> Plugins;
-	};
-
-	static TArray<FDLCInfo> FindGFPToDLC(const ITargetPlatform* TargetPlatform)
+	TArray<FDLCInfo> FindGFPToDLC(const ITargetPlatform* TargetPlatform)
 	{
 		FConfigFile* InstallBundleConfig = nullptr;
 		if (TargetPlatform)
@@ -321,7 +314,7 @@ namespace GameFeatureVersePathMapper
 		{
 			InstallBundleConfig = GConfig->FindConfigFile(GInstallBundleIni);
 		}
-		
+
 		TArray<FDLCInfo> FoundDLCInfo;
 		const FString DLCInfoSectionPrefix(TEXT("DLCInfo "));
 		for (const TPair<FString, FConfigSection>& Pair : *InstallBundleConfig)
