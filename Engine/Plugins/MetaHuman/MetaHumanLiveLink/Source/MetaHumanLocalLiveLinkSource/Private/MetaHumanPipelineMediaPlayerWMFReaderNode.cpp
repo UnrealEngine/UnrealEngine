@@ -151,6 +151,14 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 	ConvertSample(FIntPoint(Width, Height), Stride, Format, Data, Image);
 
+	Result = Buffer->Unlock();
+	if (FAILED(Result))
+	{
+		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToReleaseVideoSampleData);
+		InPipelineData->SetErrorNodeMessage(TEXT("Failed to release video sample buffer data"));
+		goto done;
+	}
+
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
 	InPipelineData->SetData<FQualifiedFrameTime>(Pins[2], ImageSampleTime);
@@ -226,7 +234,10 @@ bool FMediaPlayerWMFReaderNode::Play(const FString& InVideoURL, int32 InVideoTra
 			goto done;
 		}
 
-		if (InVideoURL == FString("vidcap://") + DeviceLink)
+		const FString DeviceUrl = FString("vidcap://") + DeviceLink;
+		CoTaskMemFree(DeviceLink);
+
+		if (InVideoURL == DeviceUrl)
 		{
 			Result = Devices[Index]->ActivateObject(IID_PPV_ARGS(&Source));
 			if (FAILED(Result))
@@ -320,6 +331,8 @@ bool FMediaPlayerWMFReaderNode::Play(const FString& InVideoURL, int32 InVideoTra
 				goto done;
 			}
 
+			bIsFirstVideoFrame = true;
+
 			break;
 		}
 	}
@@ -347,6 +360,8 @@ done:
 bool FMediaPlayerWMFReaderNode::Close()
 {
 	SafeRelease(&Impl->Reader);
+
+	MFShutdown();
 
 	return true;
 }

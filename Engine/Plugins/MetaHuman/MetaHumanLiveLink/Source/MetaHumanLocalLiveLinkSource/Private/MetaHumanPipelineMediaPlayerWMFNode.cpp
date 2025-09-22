@@ -298,7 +298,10 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 			goto done;
 		}
 
-		if (InVideoURL == FString("vidcap://") + DeviceLink)
+		const FString DeviceUrl = FString("vidcap://") + DeviceLink;
+		CoTaskMemFree(DeviceLink);
+
+		if (InVideoURL == DeviceUrl)
 		{
 			Result = Devices[Index]->ActivateObject(IID_PPV_ARGS(&Source));
 			if (FAILED(Result))
@@ -491,6 +494,8 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 				goto done;
 			}
 
+			bIsFirstVideoFrame = true;
+
 			break;
 		}
 	}
@@ -575,6 +580,8 @@ bool FMediaPlayerWMFNode::Close()
 
 	SafeRelease(&SampleGrabber);
 	SafeRelease(&Impl->Session);
+
+	MFShutdown();
 
 	return true;
 }
