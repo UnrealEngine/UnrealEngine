@@ -532,6 +532,10 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 		if (bNeedsMaterialBuffer && !bBlendableGBufferEnabled)
 		{
 			Out.TopLayerTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextureExtent, GetTopLayerTextureFormat(bUseDBufferPass), FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_FastVRAM | (bNeedsUAV ? TexCreate_UAV : TexCreate_None)), TEXT("Substrate.TopLayerTexture"));
+			if (bNeedsUAV)
+			{
+				Out.TopLayerTextureUAV = GraphBuilder.CreateUAV(Out.TopLayerTexture);
+			}
 		}
 
 		// Separated subsurface and rough refraction textures
@@ -648,7 +652,7 @@ static FSubstrateCommonParameters GetSubstrateCommonParameter()
 	return Out;
 }
 
-static FSubstrateCommonParameters GetSubstrateCommonParameter(const FSubstrateSceneData& In)
+FSubstrateCommonParameters GetSubstrateCommonParameter(const FSubstrateSceneData& In)
 {
 	FSubstrateCommonParameters Out;
 	Out.bRoughDiffuse 		= In.bRoughDiffuse ? 1u : 0u;

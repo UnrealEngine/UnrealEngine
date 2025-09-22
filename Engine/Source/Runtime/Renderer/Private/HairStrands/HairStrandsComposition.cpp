@@ -505,6 +505,10 @@ class FHairVisibilityGBufferWritePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsTilePassVS::FParameters, TileData)
 		SHADER_PARAMETER(uint32, bWriteDummyData)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
+		// Substrate
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubstrateCommonParameters, Substrate)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DARRAY, RWMaterialTextureArray)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWTopLayerTexture)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -529,6 +533,57 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FHairVisibilityGBufferWritePS, "/Engine/Private/HairStrands/HairStrandsComposition.usf", "MainPS", SF_Pixel);
+
+namespace Substrate
+{
+	FSubstrateCommonParameters GetSubstrateCommonParameter(const FSubstrateSceneData& In);
+}
+
+static void AddHairVisibilityGBufferWritePass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const bool bWriteDummyData,
+	const FHairStrandsTiles& TileData,
+	FSubstrateSceneData* SubstrateSceneData,
+	FRDGTextureRef OutDepthTexture)
+{
+	check(SubstrateSceneData);
+	check(SubstrateSceneData->MaterialTextureArray);
+	check(Substrate::IsSubstrateEnabled());
+
+	const bool bWriteDepth = OutDepthTexture != nullptr;
+	const FIntPoint Resolution = OutDepthTexture ? OutDepthTexture->Desc.Extent : SubstrateSceneData->MaterialTextureArray->Desc.Extent;
+	FHairVisibilityGBufferWritePS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairVisibilityGBufferWritePS::FParameters>();
+	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
+	Parameters->bWriteDummyData = bWriteDummyData ? 1 : 0;
+	Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+	Parameters->Substrate = Substrate::GetSubstrateCommonParameter(*SubstrateSceneData);
+	Parameters->RWMaterialTextureArray = SubstrateSceneData->MaterialTextureArrayUAV;
+	Parameters->RWTopLayerTexture = SubstrateSceneData->TopLayerTextureUAV;
+	if (bWriteDepth)
+	{
+		Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+			OutDepthTexture,
+			ERenderTargetLoadAction::ELoad,
+			ERenderTargetLoadAction::ELoad,
+			FExclusiveDepthStencil::DepthWrite_StencilNop);
+	}
+
+	FHairVisibilityGBufferWritePS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FHairVisibilityGBufferWritePS::FOutputType>(bWriteDepth ? 1 : 0);
+	TShaderMapRef<FHairVisibilityGBufferWritePS> PixelShader(View.ShaderMap, PermutationVector);
+	InternalCommonDrawPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("HairStrands::GBufferOverride"),
+		View,
+		Resolution,
+		EHairStrandsCommonPassType::GBuffer,
+		bWriteDepth,
+		false /*bHasHoldout*/,
+		TileData,
+		PixelShader,
+		Parameters);
+}
 
 static void AddHairVisibilityGBufferWritePass(
 	FRDGBuilder& GraphBuilder,
@@ -676,44 +731,57 @@ static void InternalRenderHairComposition(
 				SceneDepthTexture);
 		}
 
-		const bool bWriteDummyData		= View.Family->ViewMode != VMI_VisualizeBuffer && GHairWriteGBufferData == 1;
-		const bool bWritePartialGBuffer = View.Family->ViewMode != VMI_VisualizeBuffer && (GHairWriteGBufferData == 1 || GHairWriteGBufferData == 2);
-		const bool bWriteFullGBuffer	= View.Family->ViewMode == VMI_VisualizeBuffer || (GHairWriteGBufferData == 3);
+		const bool bWriteDummyData		= !(View.Family->ViewMode == VMI_VisualizeBuffer || View.Family->ViewMode == VMI_VisualizeSubstrate) && GHairWriteGBufferData == 1;
+		const bool bWritePartialGBuffer =  (View.Family->ViewMode == VMI_VisualizeBuffer || View.Family->ViewMode == VMI_VisualizeSubstrate) && (GHairWriteGBufferData == 1 || GHairWriteGBufferData == 2);
+		const bool bWriteFullGBuffer	=  (View.Family->ViewMode == VMI_VisualizeBuffer || View.Family->ViewMode == VMI_VisualizeSubstrate) || (GHairWriteGBufferData == 3);
 		if (bWriteFullGBuffer || bWritePartialGBuffer)
 		{
-			const FSceneTextures& SceneTextures = View.GetSceneTextures();
-			const FRDGTextureRef GBufferATexture = SceneTextures.GBufferA;
-			const FRDGTextureRef GBufferBTexture = SceneTextures.GBufferB;
-			const FRDGTextureRef GBufferCTexture = SceneTextures.GBufferC;
-			const FRDGTextureRef GBufferDTexture = SceneTextures.GBufferD;
-			const FRDGTextureRef GBufferETexture = SceneTextures.GBufferE;
-			if (bWritePartialGBuffer && GBufferATexture && GBufferBTexture)
+			if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()))
 			{
 				AddHairVisibilityGBufferWritePass(
 					GraphBuilder,
 					View,
 					bWriteDummyData,
 					VisibilityData.TileData,
-					GBufferATexture,
-					GBufferBTexture,
-					nullptr,
-					nullptr,
-					nullptr,
-					nullptr);
-			}
-			else if (bWriteFullGBuffer && GBufferATexture && GBufferBTexture && GBufferCTexture && SceneDepthTexture)
-			{
-				AddHairVisibilityGBufferWritePass(
-					GraphBuilder,
-					View,
-					bWriteDummyData,
-					VisibilityData.TileData,
-					GBufferATexture,
-					GBufferBTexture,
-					GBufferCTexture,
-					GBufferDTexture,
-					GBufferETexture,
+					View.SubstrateViewData.SceneData, 
 					SceneDepthTexture);
+			}
+			else
+			{
+				const FSceneTextures& SceneTextures = View.GetSceneTextures();
+				const FRDGTextureRef GBufferATexture = SceneTextures.GBufferA;
+				const FRDGTextureRef GBufferBTexture = SceneTextures.GBufferB;
+				const FRDGTextureRef GBufferCTexture = SceneTextures.GBufferC;
+				const FRDGTextureRef GBufferDTexture = SceneTextures.GBufferD;
+				const FRDGTextureRef GBufferETexture = SceneTextures.GBufferE;
+				if (bWritePartialGBuffer && GBufferATexture && GBufferBTexture)
+				{
+					AddHairVisibilityGBufferWritePass(
+						GraphBuilder,
+						View,
+						bWriteDummyData,
+						VisibilityData.TileData,
+						GBufferATexture,
+						GBufferBTexture,
+						nullptr,
+						nullptr,
+						nullptr,
+						nullptr);
+				}
+				else if (bWriteFullGBuffer && GBufferATexture && GBufferBTexture && GBufferCTexture && SceneDepthTexture)
+				{
+					AddHairVisibilityGBufferWritePass(
+						GraphBuilder,
+						View,
+						bWriteDummyData,
+						VisibilityData.TileData,
+						GBufferATexture,
+						GBufferBTexture,
+						GBufferCTexture,
+						GBufferDTexture,
+						GBufferETexture,
+						SceneDepthTexture);
+				}
 			}
 		}
 	}

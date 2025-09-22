@@ -303,34 +303,56 @@ void DOFDepthPS(
 
 #include "HairStrandsGBufferCommon.ush"
 
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+#define SUBSTRATE_INLINE_SHADING 1
+#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
+#include "../Substrate/Substrate.ush"
+#include "../Substrate/SubstrateExport.ush"
+uint MaxBytesPerPixel;
+RWTexture2D<SUBSTRATE_TOP_LAYER_TYPE> RWTopLayerTexture;
+RWTexture2DArray<uint> RWMaterialTextureArray;
+#endif
+
 uint bWriteDummyData;
 
 void MainPS(
 	in float2 UV : TEXCOORD
 	, in float4 SvPosition: SV_Position
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+  #if PERMUTATION_OUTPUT_TYPE == 1
+	, out float  OutDepth    : SV_DEPTH
+  #endif
+#else
 	, out float4 OutGBufferA : SV_Target0
 	, out float4 OutGBufferB : SV_Target1
-#if PERMUTATION_OUTPUT_TYPE == 1
+  #if PERMUTATION_OUTPUT_TYPE == 1
 	, out float4 OutGBufferC : SV_Target2
 	, out float4 OutGBufferD : SV_Target3
 	, out float4 OutGBufferE : SV_Target4
 	, out float  OutDepth    : SV_DEPTH
+  #endif
 #endif
 )
 {
 	ResolvedView = ResolveView();
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+  #if PERMUTATION_OUTPUT_TYPE == 1
+	OutDepth = 0;
+  #endif
+#else
 	OutGBufferA = 0;
 	OutGBufferB = 0;
-#if PERMUTATION_OUTPUT_TYPE == 0
+  #if PERMUTATION_OUTPUT_TYPE == 0
 	float4 OutGBufferC = 0;
 	float4 OutGBufferD = 0;
 	float4 OutGBufferE = 0;
 	float  OutDepth = 0;
-#elif PERMUTATION_OUTPUT_TYPE == 1
+  #elif PERMUTATION_OUTPUT_TYPE == 1
 	OutGBufferC = 0;
 	OutGBufferD = 0;
 	OutGBufferE = 0;
 	OutDepth = 0;
+  #endif
 #endif
 
 	const uint3 PixelCoord = uint3(floor(SvPosition.xy), 0);
@@ -347,6 +369,7 @@ void MainPS(
 		discard;
 	}
 
+	#if SUBSTRATE_ENABLED == 0 || SUBSTRATE_GBUFFER_FORMAT==0
 	if (bWriteDummyData > 0)
 	{
 		const float3 Tangent = float3(0, 0, 1);
@@ -354,11 +377,12 @@ void MainPS(
 		OutGBufferB = float4(0, 0, 0, EncodeShadingModelIdAndSelectiveOutputMask(SHADINGMODELID_HAIR, 0));
 	}
 	else
+	#endif
 	{
 		float3 Samples_Tangent = 0;
 		float  Samples_Specular = 0;
 		float3 Samples_BaseColor = 0;
-		float  Samples_Roughnesss = 0;
+		float  Samples_Roughness = 0;
 		uint   Samples_LightChannelMask = 0;
 		float  Samples_Backlit = 0;
 		float  Samples_Depth = 0;
@@ -372,7 +396,7 @@ void MainPS(
 			Samples_Tangent		+= Sample.Tangent;
 			Samples_Specular	+= Sample.Specular;
 			Samples_BaseColor	+= Sample.BaseColor;
-			Samples_Roughnesss	+= Sample.Roughness;
+			Samples_Roughness	+= Sample.Roughness;
 			Samples_Backlit		+= Sample.Backlit;
 			if (NodeIt == 0)
 			{
@@ -385,14 +409,47 @@ void MainPS(
 		Samples_Tangent		 = normalize(Samples_Tangent);
 		Samples_Specular	*= InvSampleCount;
 		Samples_BaseColor	*= InvSampleCount;
-		Samples_Roughnesss	*= InvSampleCount;
+		Samples_Roughness	*= InvSampleCount;
 		Samples_Backlit		*= InvSampleCount;
 
+	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+		const bool bWriteHairData = bWriteDummyData == 0;
+		FSubstrateBSDF HairBSDF = GetSubstrateHairBSDF(Samples_BaseColor, 0.f /*Scatter*/, Samples_Specular, Samples_Roughness, Samples_Backlit, 0 /*Emissive*/, 0/*SharedLocalBasisIndex*/).InlinedBSDF;
+
+		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord.xy, uint2(ResolvedView.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
+		FSubstratePixelHeader SubstratePixelHeader = InitialiseSubstratePixelHeader();
+		SubstratePixelHeader.ClosureCount = 1;
+		SubstratePixelHeader.SharedLocalBases.Normals[0] = normalize(Samples_Tangent);
+
+		FSubstrateTopLayerData TopLayerData = (FSubstrateTopLayerData)0;
+		FRWSubstrateMaterialContainer RWSubstrateMaterialContainer = InitialiseRWSubstrateMaterialContainer(RWMaterialTextureArray /*Should normally be WithoutRTs, but here writes are explicit*/, 1/*QuadPixelWriteMask*/, PixelCoord.xy);
+		WriteHair(
+			SubstratePixelHeader,
+			SubstrateAddressing,
+			HairBSDF,
+			bWriteHairData,
+			TopLayerData,
+			RWSubstrateMaterialContainer,
+			RWMaterialTextureArray);
+
+		RWTopLayerTexture[SubstrateAddressing.PixelCoords] = SubstratePackTopLayerData(TopLayerData);
+		RWMaterialTextureArray[uint3(SubstrateAddressing.PixelCoords,0)] = RWSubstrateMaterialContainer.MaterialRenderTargets[0]; // Header
+		if (bWriteHairData)
+		{
+			RWMaterialTextureArray[uint3(SubstrateAddressing.PixelCoords,1)] = RWSubstrateMaterialContainer.MaterialRenderTargets[1];
+			RWMaterialTextureArray[uint3(SubstrateAddressing.PixelCoords,2)] = RWSubstrateMaterialContainer.MaterialRenderTargets[2];
+		}
+
+		#if PERMUTATION_OUTPUT_TYPE == 1
+		OutDepth = Samples_Depth;
+		#endif
+
+	#else
 		WriteGBuffer(
 			Samples_Tangent,
 			Samples_Specular,
 			Samples_BaseColor,
-			Samples_Roughnesss,
+			Samples_Roughness,
 			Samples_LightChannelMask,
 			Samples_Backlit,
 			Samples_Depth,
@@ -402,6 +459,7 @@ void MainPS(
 			OutGBufferD,
 			OutGBufferE,
 			OutDepth);
+	#endif
 	}
 }
 
