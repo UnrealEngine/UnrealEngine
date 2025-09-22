@@ -1,4 +1,5 @@
-# /bin/bash
+#! /bin/bash
+
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 get_src()
@@ -63,7 +64,7 @@ clean()
     rm -rf _build
 }
 
-chdir $(dirname $BASH_SOURCE)
+cd $(dirname $BASH_SOURCE)
 
 ng_ver=1.64.0
 
