@@ -1355,6 +1355,14 @@ bool IsRHIDeviceNVIDIA()
 	return GRHIVendorId == 0x10DE;
 }
 
+bool IsRHIDeviceQualcomm()
+{
+	check(GRHIVendorId != 0);
+	// On Windows, the DXGI vendor ID is reported as 0x4D4F4351.
+	// On other platforms, it's 0x5143.
+	return GRHIVendorId == 0x5143 || GRHIVendorId == 0x4D4F4351;
+}
+
 bool IsRHIDeviceApple()
 {
     check(GRHIVendorId != 0);

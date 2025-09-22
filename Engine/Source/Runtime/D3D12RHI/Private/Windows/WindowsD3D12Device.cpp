@@ -1323,6 +1323,11 @@ static void ClearPSODriverCache()
 	FString LocalAppDataFolder = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
 	if (!LocalAppDataFolder.IsEmpty())
 	{
+		auto DeleteFolder = [](const FString& PSOFolderPath) {
+			IFileManager& FileManager = IFileManager::Get();
+			FileManager.DeleteDirectory(*PSOFolderPath, /*RequireExists*/ false, /*Tree*/ true);
+		};
+
 		auto ClearFolder = [](const FString& PSOPath, const TCHAR* Extension)
 		{
 			TArray<FString> Files;
@@ -1363,6 +1368,12 @@ static void ClearPSODriverCache()
 			// Intel stores the cache in LocalLow.
 			FString PSOPath = FPaths::Combine(*LocalAppDataFolder, TEXT(".."), TEXT("LocalLow"), TEXT("Intel"), TEXT("ShaderCache"));
 			ClearFolder(PSOPath, nullptr);
+		}
+		else if (IsRHIDeviceQualcomm())
+		{
+			// Qualcomm uses D3DSCache. The folder contains sub-folders for each application's cache entry so it needs recursive deletion.
+			FString PSOPath = FPaths::Combine(*LocalAppDataFolder, TEXT("D3DSCache"));
+			DeleteFolder(PSOPath);
 		}
 	}
 	else
