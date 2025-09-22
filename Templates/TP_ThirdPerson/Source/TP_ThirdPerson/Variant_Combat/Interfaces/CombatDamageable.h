@@ -9,6 +9,7 @@
 /**
  *  CombatDamageable interface
  *  Provides functionality to handle damage, healing, knockback and death
+ *  Also provides functionality to warn characters of incoming sources of damage
  */
 UINTERFACE(MinimalAPI, NotBlueprintable)
 class UCombatDamageable : public UInterface

@@ -14,7 +14,7 @@ class UTP_VehicleAdvUI;
  *  Vehicle Player Controller class
  *  Handles input mapping and user interface
  */
-UCLASS(abstract)
+UCLASS(abstract, Config="Game")
 class ATP_VehicleAdvPlayerController : public APlayerController
 {
 	GENERATED_BODY()
@@ -34,6 +34,7 @@ protected:
 	TSubclassOf<UUserWidget> MobileControlsWidgetClass;
 
 	/** Pointer to the mobile controls widget */
+	UPROPERTY()
 	TObjectPtr<UUserWidget> MobileControlsWidget;
 
 	/** If true, the player will use UMG touch controls even if not playing on mobile platforms */

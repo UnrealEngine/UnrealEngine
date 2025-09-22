@@ -273,7 +273,7 @@ public:
 	// ~begin CombatDamageable interface
 
 	/** Notifies nearby enemies that an attack is coming so they can react */
-	void NotifyEnemiesOfAttack();
+	void NotifyEnemiesOfIncomingAttack();
 
 	/** Handles damage and knockback events */
 	virtual void ApplyDamage(float Damage, AActor* DamageCauser, const FVector& DamageLocation, const FVector& DamageImpulse) override;

@@ -33,8 +33,8 @@ void AShooterNPCSpawner::BeginPlay()
 {
 	Super::BeginPlay();
 	
-	// should we spawn an NPC right away?
-	if (bShouldSpawnNPCsImmediately)
+	// ensure we don't spawn NPCs if our initial spawn count is zero
+	if (SpawnCount > 0)
 	{
 		// schedule the first NPC spawn
 		GetWorld()->GetTimerManager().SetTimer(SpawnTimer, this, &AShooterNPCSpawner::SpawnNPC, InitialSpawnDelay);

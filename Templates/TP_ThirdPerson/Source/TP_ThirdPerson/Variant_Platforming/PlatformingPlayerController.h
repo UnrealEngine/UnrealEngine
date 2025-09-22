@@ -14,7 +14,7 @@ class APlatformingCharacter;
  *  Manages input mappings
  *  Respawns the player character at the Player Start when it's destroyed
  */
-UCLASS(abstract)
+UCLASS(abstract, Config="Game")
 class APlatformingPlayerController : public APlayerController
 {
 	GENERATED_BODY()
@@ -34,6 +34,7 @@ protected:
 	TSubclassOf<UUserWidget> MobileControlsWidgetClass;
 
 	/** Pointer to the mobile controls widget */
+	UPROPERTY()
 	TObjectPtr<UUserWidget> MobileControlsWidget;
 
 	/** If true, the player will use UMG touch controls even if not playing on mobile platforms */
