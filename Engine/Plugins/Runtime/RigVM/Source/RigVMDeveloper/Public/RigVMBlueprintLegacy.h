@@ -67,7 +67,7 @@ struct RIGVMDEVELOPER_API FRigVMOldPublicFunctionData
 		:Name(NAME_None)
 	{}
 
-	virtual ~FRigVMOldPublicFunctionData() {}
+	virtual ~FRigVMOldPublicFunctionData();
 
 	UPROPERTY()
 	FName Name;

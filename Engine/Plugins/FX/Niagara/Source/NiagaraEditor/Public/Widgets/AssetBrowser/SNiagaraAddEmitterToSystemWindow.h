@@ -52,7 +52,7 @@ public:
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, TSharedRef<FNiagaraSystemViewModel> SystemViewModel);
-	UE_API virtual ~SNiagaraAddEmitterToSystemWindow() override {}
+	UE_API virtual ~SNiagaraAddEmitterToSystemWindow() override;
 private:
 	/** The function that will be called by our buttons or by the asset picker itself if double-clicking, hitting enter etc. */
 	void OnAssetsActivatedInternal(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type) const;

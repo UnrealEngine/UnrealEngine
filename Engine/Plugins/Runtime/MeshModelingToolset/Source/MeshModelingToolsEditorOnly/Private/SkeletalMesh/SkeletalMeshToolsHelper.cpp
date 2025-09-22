@@ -219,3 +219,5 @@ void SkeletalMeshToolsHelper::FPoseChangeDetector::CheckPose(const TArray<FTrans
 		PreviousMorphTargetWeights = MorphTargetWeights;	
 	}
 }
+
+SkeletalMeshToolsHelper::FPoseChangeDetector::FNotifier& SkeletalMeshToolsHelper::FPoseChangeDetector::GetNotifier() { return Notifier; }

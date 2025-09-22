@@ -92,6 +92,8 @@ FRigVMEdGraphDisplaySettings::FRigVMEdGraphDisplaySettings(): bShowNodeInstructi
 {
 }
 
+FRigVMEdGraphDisplaySettings::~FRigVMEdGraphDisplaySettings() = default;
+
 void FRigVMEdGraphDisplaySettings::SetTotalMicroSeconds(double InTotalMicroSeconds)
 {
 	TotalMicroSeconds = AggregateAverage(TotalMicroSecondsFrames, TotalMicroSeconds, InTotalMicroSeconds);
