@@ -66,7 +66,7 @@ namespace Metasound
 
 		for (const FDataEdge& Edge : InGraph.GetDataEdges())
 		{
-			if (Edge.From.Vertex.DataTypeName != Edge.To.Vertex.DataTypeName)
+			if (!IsCastable(Edge.From.Vertex.DataTypeName, Edge.To.Vertex.DataTypeName))
 			{
 				AddBuildError<FInvalidConnectionDataTypeError>(OutErrors, Edge);
 

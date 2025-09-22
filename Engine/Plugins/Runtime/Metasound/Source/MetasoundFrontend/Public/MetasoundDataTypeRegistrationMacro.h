@@ -245,6 +245,10 @@ namespace Metasound::Frontend
 				RegistryInfo.ProxyGeneratorClass = nullptr;
 			}
 
+			using Base = typename TPolymorphicTraits<TDataType>::BaseType;
+			RegistryInfo.bIsPolymorphic = TPolymorphicTraits<TDataType>::bIsPolymorphic;
+			RegistryInfo.bIsAbstract = TPolymorphicTraits<TDataType>::bIsAbstract;
+			RegistryInfo.ParentDataTypeName = GetMetasoundDataTypeName<Base>();
 			return RegistryInfo;
 		}
 
@@ -316,11 +320,12 @@ namespace Metasound::Frontend
 		class FDataTypeRegistryEntryBase : public IDataTypeRegistryEntry
 		{
 		public:
-			UE_API FDataTypeRegistryEntryBase(const Frontend::FDataTypeRegistryInfo& Info, const TSharedPtr<Frontend::IEnumDataTypeInterface>& EnumInterface);
-			UE_API virtual ~FDataTypeRegistryEntryBase();
-
+		 	UE_API FDataTypeRegistryEntryBase(const Frontend::FDataTypeRegistryInfo& Info, const TSharedPtr<Frontend::IEnumDataTypeInterface>& EnumInterface);
+			UE_API virtual ~FDataTypeRegistryEntryBase() override;
+			
 			UE_API virtual const Frontend::FDataTypeRegistryInfo& GetDataTypeInfo() const override;
 			UE_API virtual TSharedPtr<const Frontend::IEnumDataTypeInterface> GetEnumInterface() const override;
+			UE_API virtual TSharedPtr<IPolymorphicDataTypeInterface> GetPolymorphicInterface() const override;			
 			UE_API virtual const FMetasoundFrontendClass& GetFrontendInputClass() const override;
 			UE_API virtual TSharedPtr<const FNodeClassMetadata> GetInputClassMetadata() const override;
 			UE_API virtual const FMetasoundFrontendClass& GetFrontendConstructorInputClass() const override;
@@ -365,6 +370,7 @@ namespace Metasound::Frontend
 			FMetasoundFrontendClass VariableDeferredAccessorClass;
 			TSharedPtr<const FNodeClassMetadata> VariableDeferredAccessorClassMetadata;
 			TSharedPtr<Frontend::IEnumDataTypeInterface> EnumInterface;
+			TSharedPtr<IPolymorphicDataTypeInterface> PolymorphicInterface;
 			Frontend::IParameterAssignmentFunction RawAssignmentFunction;
 			Frontend::FLiteralAssignmentFunction LiteralAssignmentFunction = nullptr;
 
@@ -503,7 +509,25 @@ namespace Metasound::Frontend
 						}
 					}
 				}
+				UE_EXPERIMENTAL(5.7, "Polymorphic API is experimental")
+				void InitPolymorphicInterface()
+				{
+					using FPolyTraits = TPolymorphicTraits<TDataType>;
 
+					if constexpr (FPolyTraits::bIsPolymorphic)
+					{
+						using BaseType = FPolyTraits::BaseType;
+						const FName ParentTypeName = GetMetasoundDataTypeName<BaseType>();
+						const FName TypeName = GetMetasoundDataTypeName<TDataType>();
+						this->PolymorphicInterface = MakeShared<FPolymorphicDataTypeBase>(TypeName, ParentTypeName);
+						UE_LOG(LogMetaSound, Verbose, TEXT("PolymorphicInterface Type=%s, Base=%s, bIsAbstract=%d"),
+							*TypeName.ToString(), *ParentTypeName.ToString(), (int32)FPolyTraits::bIsAbstract);
+					}
+					else
+					{
+						UE_CLOG(EnumInterface.IsValid(), LogMetaSound, Display, TEXT("PolymorphicInterface null for enum %s"), *GetMetasoundDataTypeName<TDataType>().ToString());
+					}
+				}
 
 			public:
 
@@ -513,6 +537,9 @@ namespace Metasound::Frontend
 					InitRawAssignmentFunction();
 					InitLiteralAssignmentFunction();
 					InitNodeClasses();
+					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+					InitPolymorphicInterface();
+					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				}
 
 				UE_DEPRECATED(5.6, "Create input nodes using FNodeData")

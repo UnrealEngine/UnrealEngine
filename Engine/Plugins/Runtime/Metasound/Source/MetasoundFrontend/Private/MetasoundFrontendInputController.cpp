@@ -251,7 +251,7 @@ namespace Metasound
 				OutConnectability.Connectable = FConnectability::EConnectable::No;
 				OutConnectability.Reason = FConnectability::EReason::IncompatibleAccessTypes;
 			}
-			else if (OtherDataType == DataType)
+			else if (IsCastable(OtherDataType, DataType))
 			{
 				// If data types are equal, connection can happen.
 				OutConnectability.Connectable = FConnectability::EConnectable::Yes;
@@ -295,7 +295,7 @@ namespace Metasound
 
 			if (FMetasoundFrontendGraph* Graph = GraphPtr.Get())
 			{
-				if (OtherDataType == DataType)
+				if (IsCastable(OtherDataType, DataType))
 				{
 					if (FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(InController.GetVertexAccessType(), GetVertexAccessType()))
 					{

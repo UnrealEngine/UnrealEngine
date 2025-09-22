@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "MetasoundOperatorBuilder.h"
+#include "MetasoundPolymorphic.h"
 #include "Templates/SharedPointer.h"
 
 namespace Metasound
@@ -179,7 +180,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FInputDataVertex& ToVertex = ToVertexInterface.GetInputVertex(ToKey);
 
 
-		if (FromVertex.DataTypeName != ToVertex.DataTypeName)
+		if (!IsCastable(FromVertex.DataTypeName, ToVertex.DataTypeName))
 		{
 			return false;
 		}

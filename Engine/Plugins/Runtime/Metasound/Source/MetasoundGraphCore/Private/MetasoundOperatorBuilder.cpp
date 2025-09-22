@@ -471,7 +471,7 @@ namespace Metasound
 
 			if (const FAnyDataReference* DataReference = InExternalInputData.FindDataReference(Destination.Vertex.VertexName))
 			{
-				if (DataReference->GetDataTypeName() == Destination.Vertex.DataTypeName)
+				if (IsCastable(DataReference->GetDataTypeName(), Destination.Vertex.DataTypeName))
 				{
 					OperatorInfo.VertexData.GetInputs().SetVertex(Destination.Vertex.VertexName, *DataReference);
 				}

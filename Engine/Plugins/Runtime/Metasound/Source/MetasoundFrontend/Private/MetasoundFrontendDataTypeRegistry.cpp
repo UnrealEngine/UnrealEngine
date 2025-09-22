@@ -1501,6 +1501,57 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
+		void FPolymorphicDataTypeBase::ResolveParent(const IDataTypeRegistry& InRegistry) const
+		{
+			static const FName VoidString = TEXT("void");
+			if (!ParentDataType.IsValid() && !ParentTypeName.IsNone() && ParentTypeName != VoidString)
+			{
+				if (const IDataTypeRegistryEntry* Entry = InRegistry.FindDataTypeRegistryEntry(ParentTypeName))
+				{
+					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS					
+					ParentDataType = Entry->GetPolymorphicInterface();
+					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS					
+				}
+				UE_CLOG(!ParentDataType.IsValid(), LogMetaSound, Warning, TEXT("Failed to resolve Polymorphic Type '%s' Parent Type '%s'"),
+					*DataTypeName.ToString(), *ParentTypeName.ToString());
+			}
+		}
+
+		FPolymorphicDataTypeBase::FPolymorphicDataTypeBase(const FName InDataTypeName, const FName InParentName)
+			: DataTypeName(InDataTypeName), ParentTypeName(InParentName)
+		{
+			// Register with Core Registry.
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			FPolyRegistry::Get().Register(
+				{
+					.TypeName = InDataTypeName,
+					.BaseTypeName = InParentName,
+					.bIsPolymorphic = true
+					}
+				);
+			PRAGMA_ENABLE_INTERNAL_WARNINGS			
+		}
+
+		bool FPolymorphicDataTypeBase::IsA(const FName InDataTypeName, const IDataTypeRegistry& InRegistry) const
+		{
+			if (DataTypeName == InDataTypeName)
+			{
+				return true;
+			}
+
+			// Resolve.
+			ResolveParent(InRegistry);
+		
+			if (const TSharedPtr<const IPolymorphicDataTypeInterface> Parent = ParentDataType.Pin())
+			{
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				return Parent->IsA(InDataTypeName);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS				
+			}
+			
+			return false;
+		}
+
 		IDataTypeRegistry& IDataTypeRegistry::Get()
 		{
 			static MetasoundFrontendDataTypeRegistryPrivate::FDataTypeRegistry Registry;

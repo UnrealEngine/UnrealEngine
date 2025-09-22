@@ -4460,7 +4460,7 @@ Metasound::Frontend::EInvalidEdgeReason FMetaSoundFrontendDocumentBuilder::IsVal
 		return EInvalidEdgeReason::MissingInput;
 	}
 
-	if (OutputVertex->TypeName != InputVertex->TypeName)
+	if (!Metasound::IsCastable(OutputVertex->TypeName, InputVertex->TypeName))
 	{
 		return EInvalidEdgeReason::MismatchedDataType;
 	}

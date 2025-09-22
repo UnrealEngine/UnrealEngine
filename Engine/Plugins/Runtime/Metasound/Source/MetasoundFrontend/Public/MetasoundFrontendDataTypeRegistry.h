@@ -85,6 +85,13 @@ namespace Metasound
 			{
 				return bIsProxyParsable || bIsProxyArrayParsable;
 			}
+
+			// If this type is polymorphic.
+			bool bIsPolymorphic = false;
+			bool bIsAbstract = false;
+
+			// If this type is polymorphic, what is its parent.
+			FName ParentDataTypeName = {};
 		};
 
 		/** Interface for metadata of a registered MetaSound enum type. */
@@ -134,6 +141,8 @@ namespace Metasound
 			}
 		};
 
+		struct IPolymorphicDataTypeInterface;
+	
 		/** Registry entry interface for a MetaSound data type. */
 		class IDataTypeRegistryEntry
 		{
@@ -147,6 +156,9 @@ namespace Metasound
 			 * not support an enum interface, the returned pointer should be invalid.
 			 */
 			virtual TSharedPtr<const IEnumDataTypeInterface> GetEnumInterface() const = 0;
+
+			UE_EXPERIMENTAL(5.7, "Metasound Polymorphic Datatypes are still in devleopement")
+			virtual TSharedPtr<IPolymorphicDataTypeInterface> GetPolymorphicInterface() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an input node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendInputClass() const = 0;
@@ -434,6 +446,36 @@ namespace Metasound
 			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
 		};
 
+		/**
+		 * IPolymorphicDataTypeInterface.
+		 * Experimental API. 
+		 */	
+		struct IPolymorphicDataTypeInterface
+		{
+			virtual ~IPolymorphicDataTypeInterface() = default;
+			UE_EXPERIMENTAL(5.7, "Metasound Polymorphic Datatypes are still in devleopement")
+			UE_API virtual bool IsA(const FName InDataTypeName, const IDataTypeRegistry& InRegistry = IDataTypeRegistry::Get() ) const = 0;
+		};
+
+		/**
+		 * FPolymorphicDataTypeBase 
+		 * Experimental API. 
+		 */
+		class FPolymorphicDataTypeBase : public IPolymorphicDataTypeInterface
+		{
+		public:
+			UE_API explicit FPolymorphicDataTypeBase(const FName InDataTypeName, const FName InParentName = NAME_None);
+			virtual ~FPolymorphicDataTypeBase() override = default;
+
+			UE_EXPERIMENTAL(5.7, "Metasound Polymorphic Datatypes are still in developement")			
+			UE_API virtual bool IsA(const FName InDataTypeName, const IDataTypeRegistry& InRegistry) const override;
+		private:
+			void ResolveParent(const IDataTypeRegistry& InRegistry) const;
+			FName DataTypeName = NAME_None;
+			FName ParentTypeName = NAME_None;
+			mutable TWeakPtr<const IPolymorphicDataTypeInterface> ParentDataType;
+		};
+		
 		/** Create data references for all inputs on the FInputVertexInterfaceData 
 		 * using the default literals which live on the FInputDataVertexes.
 		 *
