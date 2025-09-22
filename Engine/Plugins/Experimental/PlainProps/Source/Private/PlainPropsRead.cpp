@@ -183,14 +183,14 @@ void FNestedRangeIterator::operator++()
 
 const FMemberType*	FMemberReader::GetMemberTypes() const	{ return FStructSchema::GetMemberTypes(Footer); }
 const FMemberType*	FMemberReader::GetRangeTypes() const	{ return FStructSchema::GetRangeTypes(Footer, NumMembers); }
-const FSchemaId*	FMemberReader::GetInnerSchemas() const	{ return FStructSchema::GetInnerSchemas(Footer, NumMembers, NumRangeTypes, NumMembers - HasSuper); }
+const FSchemaId*	FMemberReader::GetInnerSchemas() const	{ return FStructSchema::GetInnerSchemas(Footer, NumMembers, NumRangeTypes, NumMembers - UsesSuper); }
 const FMemberId*	FMemberReader::GetMemberNames() const	{ return FStructSchema::GetMemberNames(Footer, NumMembers, NumRangeTypes); }
 
 FMemberReader::FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch)
 : Footer(Schema.Footer)
 , Batch(InBatch)
 , IsSparse(!Schema.IsDense)
-, HasSuper(UsesSuper(Schema.Inheritance))
+, UsesSuper(PlainProps::UsesSuper(Schema.Inheritance))
 , NumMembers(Schema.NumMembers)
 , NumRangeTypes(Schema.NumRangeTypes)
 , InnerSchemaIdx(SkipDeclaredSuperSchema(Schema.Inheritance))
@@ -212,13 +212,13 @@ FMemberReader::FMemberReader(const FStructSchema& Schema, FByteReader Values, FS
 
 FOptionalMemberId FMemberReader::PeekName() const
 {
-	int32 MemberNameIdx = MemberIdx - HasSuper;
+	int32 MemberNameIdx = MemberIdx - UsesSuper;
 	return MemberNameIdx >= 0 ? ToOptional(GetMemberNames()[MemberNameIdx]) : NoId;
 }
 
 FOptionalMemberId FMemberReader::PeekNameUnchecked() const
 {
-	int32 MemberNameIdx = MemberIdx - HasSuper;
+	int32 MemberNameIdx = MemberIdx - UsesSuper;
 	return GetMemberNames()[MemberNameIdx];
 }
 

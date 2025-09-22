@@ -620,9 +620,10 @@ public:
 	FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch);
 
 	bool								HasMore() const			{ return MemberIdx < NumMembers; }
+	bool								HasSuper() const		{ return UsesSuper && MemberIdx == 0; }		
 	
 	PLAINPROPS_API FOptionalMemberId	PeekName() const;			// @pre HasMore()
-	PLAINPROPS_API FOptionalMemberId	PeekNameUnchecked() const; // @pre HasMore()
+	PLAINPROPS_API FOptionalMemberId	PeekNameUnchecked() const;  // @pre HasMore()
 	PLAINPROPS_API EMemberKind			PeekKind() const;			// @pre HasMore()
 	PLAINPROPS_API FMemberType			PeekType() const;			// @pre HasMore()
 
@@ -630,6 +631,7 @@ public:
 	PLAINPROPS_API FRangeView			GrabRange();				// @pre PeekKind() == EMemberKind::Range
 	PLAINPROPS_API FStructView			GrabStruct();				// @pre PeekKind() == EMemberKind::Struct
 	//FAnyMemberView					GrabAny();					// @pre HasMore()
+
 
 	// Experimental 
 	// @pre Has N more contiguous members of the expected leaf type
@@ -645,7 +647,7 @@ protected: // for unit tests
 	const FMemberType*		Footer;
 	const FSchemaBatchId	Batch;					// Needed to resolve schemas
 	const bool				IsSparse : 1;
-	const bool				HasSuper : 1;
+	const bool				UsesSuper : 1;
 	const uint32			NumMembers;
 	const uint32			NumRangeTypes;			// Number of ranges and nested ranges
 
