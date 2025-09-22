@@ -12,6 +12,58 @@ namespace Verse
 {
 enum class EValueStringFormat;
 struct VTask;
+struct FRefAwaiter;
+
+struct FRefAwaiterHeader
+{
+	FRefAwaiterHeader() = default;
+
+	FSetElementId Prev;
+	FSetElementId Next;
+
+	template <typename FunctionType>
+	bool AnyOf(const TSet<FRefAwaiter>&, FunctionType) const;
+};
+
+struct FRefAwaiter : FRefAwaiterHeader
+{
+	FRefAwaiter(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
+		: Task{Context, Task}
+		, AwaitPC{&AwaitPC}
+	{
+	}
+
+	TWriteBarrier<VTask> Task;
+	const FOp* AwaitPC;
+
+	friend bool operator==(const FRefAwaiter&, const FRefAwaiter&);
+
+	friend uint32 GetTypeHash(const FRefAwaiter&);
+
+	void Attach(TSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header, FSetElementId ThisElementId)
+	{
+		Prev = Header.Prev;
+		Get(Set, Header, Prev).Next = ThisElementId;
+		Next = {};
+		Get(Set, Header, Next).Prev = ThisElementId;
+	}
+
+	void Detach(TSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header)
+	{
+		Get(Set, Header, Prev).Next = Next;
+		Get(Set, Header, Next).Prev = Prev;
+	}
+
+private:
+	static FRefAwaiterHeader& Get(TSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header, FSetElementId ElementId)
+	{
+		if (ElementId.IsValidId())
+		{
+			return Set[ElementId];
+		}
+		return Header;
+	}
+};
 
 struct VRefRareData : VCell
 {
@@ -34,7 +86,7 @@ struct VRefRareData : VCell
 
 	size_t GetAllocatedSize() const
 	{
-		return AwaitTasks.GetAllocatedSize();
+		return AwaiterBuffer.GetAllocatedSize();
 	}
 
 private:
@@ -60,7 +112,8 @@ private:
 	static bool ContainsAwaitTask(const VTask&, const FOp&);
 
 	TWriteBarrier<VTask> LiveTask;
-	TArray<TTuple<TWriteBarrier<VTask>, const FOp*>> AwaitTasks;
+	TSet<FRefAwaiter> AwaiterBuffer;
+	FRefAwaiterHeader AwaiterHeader;
 };
 
 struct VRef : VHeapValue

@@ -72,13 +72,13 @@ struct TIntrusiveTree
 			return;
 		}
 
-		TArray<TIntrusiveTree*> ToVisit;
-		ToVisit.Push(this);
+		TArray<DerivedType*> ToVisit;
+		ToVisit.Push(This());
 		while (ToVisit.Num())
 		{
-			TIntrusiveTree* Task = ToVisit.Pop();
-			Function(static_cast<DerivedType&>(*Task));
-			for (TIntrusiveTree* Child = Task->LastChild.Get(); Child; Child = Child->Prev.Get())
+			DerivedType* Derived = ToVisit.Pop();
+			Function(*Derived);
+			for (DerivedType* Child = Derived->LastChild.Get(); Child; Child = Child->Prev.Get())
 			{
 				ToVisit.Push(Child);
 			}
