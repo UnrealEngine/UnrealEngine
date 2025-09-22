@@ -601,6 +601,7 @@ FPoseSearchContinuingProperties FInteractionSearchContext::GetContinuingProperti
 	return ContinuingProperties;
 }
 
+#if ENABLE_ANIM_DEBUG
 float FInteractionSearchContext::GetDebugBroadPhaseRadius(int32 Index) const
 {
 	if (bIsContinuingInteraction)
@@ -610,6 +611,7 @@ float FInteractionSearchContext::GetDebugBroadPhaseRadius(int32 Index) const
 	
 	return DebugBroadPhaseRadius[Index];
 }
+#endif // ENABLE_ANIM_DEBUG
 
 void FInteractionSearchContext::SetContinuingProperties(float InPlayingAssetAccumulatedTime, const UObject* InPlayingAsset,
 	bool bInIsPlayingAssetMirrored, const FVector& InPlayingAssetBlendParameters, EPoseSearchInterruptMode InInterruptMode)

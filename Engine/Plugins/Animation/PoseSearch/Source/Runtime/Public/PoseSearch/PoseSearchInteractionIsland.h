@@ -93,8 +93,9 @@ struct FInteractionSearchContext : public FInteractionSearchContextBase
 	FPoseSearchContinuingProperties GetContinuingProperties() const;
 
 	bool IsContinuingInteraction() const { return bIsContinuingInteraction; }
+#if ENABLE_ANIM_DEBUG
 	float GetDebugBroadPhaseRadius(int32 Index) const;
-
+#endif // ENABLE_ANIM_DEBUG
 	void SetContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	void SetContinuingProperties(float InPlayingAssetAccumulatedTime, const UObject* InPlayingAsset,
