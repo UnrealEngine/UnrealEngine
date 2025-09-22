@@ -23,7 +23,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageBlend)
  
 #define LOCTEXT_NAMESPACE "DMMaterialProperty"
- 
+
 TArray<TStrongObjectPtr<UClass>> UDMMaterialStageBlend::Blends = {};
  
 UDMMaterialStageBlend::UDMMaterialStageBlend()
@@ -95,6 +95,31 @@ void UDMMaterialStageBlend::BlendOpacityLayer(const TSharedRef<FDMMaterialBuildS
 {
 	CreateBlendOpacityLayer<UMaterialExpressionMax>(InBuildState, InBaseLayerOpacityExpression, InBaseOutputIndex, InBaseOutputChannel,
 		InMyLayerOpacityExpression, InMyOutputIndex, InMyOutputChannel, OutAddedExpressions, OutOutputIndex, OutOutputChannel);
+}
+
+UDMMaterialStageInputValue* UDMMaterialStageBlend::GetOpacityValue(UDMMaterialStage* InStage) const
+{
+	if (!InStage)
+	{
+		return nullptr;
+	}
+
+	const TArray<UDMMaterialStageInput*>& StageInputs = InStage->GetInputs();
+	const TArray<FDMMaterialStageConnection>& InputConnectionMap = InStage->GetInputConnectionMap();
+
+	constexpr int32 OpacityIndex = 0;
+
+	if (InputConnectionMap.IsValidIndex(OpacityIndex) && !InputConnectionMap[OpacityIndex].Channels.IsEmpty())
+	{
+		if (InputConnectionMap[OpacityIndex].Channels[0].SourceIndex >= FDMMaterialStageConnectorChannel::FIRST_STAGE_INPUT)
+		{
+			const int32 StageInputIndex = InputConnectionMap[OpacityIndex].Channels[0].SourceIndex - FDMMaterialStageConnectorChannel::FIRST_STAGE_INPUT;
+
+			return Cast<UDMMaterialStageInputValue>(StageInputs[StageInputIndex]);
+		}
+	}
+
+	return nullptr;
 }
 
 int32 UDMMaterialStageBlend::GetDefaultBaseChannelOverrideOutputIndex() const
