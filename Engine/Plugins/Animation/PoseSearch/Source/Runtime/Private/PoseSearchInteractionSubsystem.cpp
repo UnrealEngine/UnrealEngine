@@ -12,10 +12,6 @@
 #include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "VisualLogger/VisualLogger.h"
 
-#if WITH_EDITOR
-#include "Editor.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchInteractionSubsystem)
 
 namespace UE::PoseSearch
@@ -37,7 +33,7 @@ static FAutoConsoleVariableRef CVarPoseSearchInteractionLoglandsTickDependencies
 
 struct FAnimContextInfo
 {
-	void Init(const FPoseSearchInteractionAnimContextAvailabilities& InAnimContextAvailabilities)
+	void Init(const FInteractionAnimContextAvailabilities& InAnimContextAvailabilities)
 	{
 		check(InAnimContextAvailabilities.AnimContext && !InAnimContextAvailabilities.Availabilities.IsEmpty());
 		AnimContextAvailabilities = &InAnimContextAvailabilities;
@@ -49,7 +45,7 @@ struct FAnimContextInfo
 		Location = ContextOwningActor->GetTransform().GetLocation();
 
 		AvailabilitiesMaxBroadPhaseRadius = 0.f;
-		for (const FPoseSearchInteractionAvailabilityEx& Availability : AnimContextAvailabilities->Availabilities)
+		for (const FInteractionAvailability& Availability : AnimContextAvailabilities->Availabilities)
 		{
 			// @todo: optimize the AvailabilitiesMaxBroadPhaseRadius, since adding Availability.BroadPhaseRadiusIncrementOnInteraction is required ONLY if AnimContext is already part of an interaction
 			AvailabilitiesMaxBroadPhaseRadius = FMath::Max(AvailabilitiesMaxBroadPhaseRadius, Availability.BroadPhaseRadius + Availability.BroadPhaseRadiusIncrementOnInteraction);
@@ -61,7 +57,7 @@ struct FAnimContextInfo
 	const FRole* GetUniqueCommonRoleFilter() const
 	{
 		const FRole* UniqueCommonRoleFilter = nullptr;
-		for (const FPoseSearchInteractionAvailabilityEx& Availability : AnimContextAvailabilities->Availabilities)
+		for (const FInteractionAvailability& Availability : AnimContextAvailabilities->Availabilities)
 		{
 			if (Availability.RolesFilter.Num() == 1)
 			{
@@ -105,7 +101,7 @@ struct FAnimContextInfo
 		return AnimContextAvailabilities->AnimContext;
 	}
 
-	const TArray<FPoseSearchInteractionAvailabilityEx>& GetAvailabilities() const
+	const TArray<FInteractionAvailability>& GetAvailabilities() const
 	{
 		return AnimContextAvailabilities->Availabilities;
 	}
@@ -117,7 +113,7 @@ struct FAnimContextInfo
 	}
 
 private:
-	const FPoseSearchInteractionAnimContextAvailabilities* AnimContextAvailabilities = nullptr;
+	const FInteractionAnimContextAvailabilities* AnimContextAvailabilities = nullptr;
 
 	// cached AnimContext location
 	FVector Location = FVector::ZeroVector;
@@ -129,11 +125,9 @@ struct FAnimContextInfos : TArray<FAnimContextInfo, TMemStackAllocator<>> {};
 typedef TArray<const UPoseSearchDatabase*, TInlineAllocator<32, TMemStackAllocator<>>> FDatabasesPerTag;
 struct FTagToDatabases : TMap<FName, FDatabasesPerTag, TInlineSetAllocator<8, TMemStackSetAllocator<>>> {};
 
-} // namespace UE::PoseSearch
-
-// FPoseSearchInteractionAvailabilityEx
+// FInteractionAvailability
 ///////////////////////////////////////////////
-FString FPoseSearchInteractionAvailabilityEx::GetPoseHistoryName() const
+FString FInteractionAvailability::GetPoseHistoryName() const
 {
 	if (PoseHistory)
 	{
@@ -142,7 +136,7 @@ FString FPoseSearchInteractionAvailabilityEx::GetPoseHistoryName() const
 	return PoseHistoryName.ToString();
 }
 
-const UE::PoseSearch::IPoseHistory* FPoseSearchInteractionAvailabilityEx::GetPoseHistory(const UObject* AnimContext) const
+const UE::PoseSearch::IPoseHistory* FInteractionAvailability::GetPoseHistory(const UObject* AnimContext) const
 {
 	if (PoseHistory)
 	{
@@ -160,6 +154,8 @@ const UE::PoseSearch::IPoseHistory* FPoseSearchInteractionAvailabilityEx::GetPos
 	unimplemented();
 	return nullptr;
 }
+
+} // namespace UE::PoseSearch
 
 // UPoseSearchInteractionSubsystem
 ///////////////////////////////////////////////
@@ -289,11 +285,11 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(float DeltaSeconds)
 				{
 					if (int32* TickPriority = AnimContextToTickPriorityMap.Find(AnimContext))
 					{
-						*TickPriority = FMath::Max(*TickPriority, SearchContext.TickPriorities[AnimContextIndex]);
+						*TickPriority = FMath::Max(*TickPriority, SearchContext.GetTickPriority(AnimContextIndex));
 					}
 					else
 					{
-						AnimContextToTickPriorityMap.Add(AnimContext) = SearchContext.TickPriorities[AnimContextIndex];
+						AnimContextToTickPriorityMap.Add(AnimContext) = SearchContext.GetTickPriority(AnimContextIndex);
 					}
 				}
 			}
@@ -326,7 +322,7 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(float DeltaSeconds)
 		{
 			SearchContextsIndices.Sort([&SearchContexts](int32 A, int32 B)
 				{
-					return SearchContexts[A].AnimContexts[0] < SearchContexts[B].AnimContexts[0];
+					return SearchContexts[A].GetAnimContext(0) < SearchContexts[B].GetAnimContext(0);
 				});
 
 			AnimContextToTickPriority.Reset();
@@ -470,7 +466,7 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 {
 	using namespace UE::PoseSearch;
 
-	TSet<TWeakObjectPtr<UActorComponent>> TickActorComponents;
+	TSet<const UActorComponent*> TickActorComponents;
 
 	typedef TSet<const UObject*> FIslandAnimContexts;
 	TArray<FIslandAnimContexts> IslandsAnimContexts;
@@ -481,7 +477,7 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 	bool bAlreadyInSet = false;
 	for (const FInteractionIsland* Island : Islands)
 	{
-		for (const TWeakObjectPtr<UActorComponent>& TickActorComponent : Island->GetTickActorComponents())
+		for (const UActorComponent* TickActorComponent : Island->GetTickActorComponents())
 		{
 			TickActorComponents.Add(TickActorComponent, &bAlreadyInSet);
 			if (bAlreadyInSet)
@@ -550,12 +546,14 @@ void UPoseSearchInteractionSubsystem::PopulateContinuingProperties(float DeltaSe
 							check(SearchIndexAsset->GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
 							// in case DatabaseAsset->GetAnimationAsset() is a blendspace, SearchResult->AssetTime is a normalized time in the interval [0,1] 
 							// so we need to convert the delta time in seconds to the asset normalized time before integrating SearchResult->AssetTime
+
 							const float NormalizedDeltaTime = DeltaSeconds / SearchIndexAsset->GetToRealTimeFactor();
-							SearchContext.PlayingAssetAccumulatedTime = SearchResult->GetAssetTime() + NormalizedDeltaTime;
-							SearchContext.PlayingAsset = DatabaseAsset->GetAnimationAsset();
-							SearchContext.bIsPlayingAssetMirrored = SearchIndexAsset->IsMirrored();
-							SearchContext.PlayingAssetBlendParameters = SearchIndexAsset->GetBlendParameters();
+							const float PlayingAssetAccumulatedTime = SearchResult->GetAssetTime() + NormalizedDeltaTime;
+
 							// @todo: populate SearchContext.InterruptMode
+							EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+							SearchContext.SetContinuingProperties(PlayingAssetAccumulatedTime, DatabaseAsset->GetAnimationAsset(),
+								SearchIndexAsset->IsMirrored(), SearchIndexAsset->GetBlendParameters(), InterruptMode);
 						}
 					}
 				}
@@ -577,9 +575,9 @@ UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(
 
 			for (FInteractionIsland* Island : Islands)
 			{
-				for (const TWeakObjectPtr<const UObject>& IslandAnimContext : Island->GetIslandAnimContexts())
+				for (const UObject* IslandAnimContext : Island->GetIslandAnimContexts())
 				{ 
-					if (GetContextOwningActor(IslandAnimContext.Get(), false) == Actor)
+					if (GetContextOwningActor(IslandAnimContext, false) == Actor)
 					{
 						return Island;
 					}
@@ -617,45 +615,16 @@ UPoseSearchInteractionSubsystem* UPoseSearchInteractionSubsystem::GetSubsystem_A
 	return nullptr;
 }
 
-#if WITH_EDITOR
-// to address check(PoseHistory && PoseHistory->AsWeak().IsValid()) in FInteractionIsland::FPreTickFunction::ExecuteTick caused by
-// run PIE, pause (FInteractionIsland are still caching the SearchContexts calculated with the previous pose history nodes), compile BPs, unpause, crash!
-void UPoseSearchInteractionSubsystem::OnBlueprintPreCompile(UBlueprint* BlueprintToCompile)
-{
-	// @todo: reenable after fixing OnBlueprintPreCompile being called from worker thread
-
-	//check(IsInGameThread());
-	//DestroyAllIslands();
-}
-#endif // WITH_EDITOR
-
 void UPoseSearchInteractionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	check(IsInGameThread());
-	
-#if WITH_EDITOR
-	if (GEditor != nullptr)
-	{
-		GEditor->OnBlueprintPreCompile().AddUObject(this, &UPoseSearchInteractionSubsystem::OnBlueprintPreCompile);
-	}
-#endif // WITH_EDITOR
-
 	Super::Initialize(Collection);
 }
 
 void UPoseSearchInteractionSubsystem::Deinitialize()
 {
 	UpdateValidInteractionSearches();
-
 	DestroyAllIslands();
-
-#if WITH_EDITOR
-	if (GEditor != nullptr)
-	{
-		GEditor->OnBlueprintPreCompile().RemoveAll(this);
-	}
-#endif // WITH_EDITOR
-
 	Super::Deinitialize();
 }
 
@@ -669,7 +638,7 @@ void UPoseSearchInteractionSubsystem::AddAvailabilities(const TArrayView<const F
 
 	if (ReservedAnimContextsAvailabilitiesIndex < AnimContextsAvailabilitiesBuffer.Num())
 	{
-		FPoseSearchInteractionAnimContextAvailabilities& AnimContextAvailabilities = AnimContextsAvailabilitiesBuffer[ReservedAnimContextsAvailabilitiesIndex];
+		FInteractionAnimContextAvailabilities& AnimContextAvailabilities = AnimContextsAvailabilitiesBuffer[ReservedAnimContextsAvailabilitiesIndex];
 		AnimContextAvailabilities.AnimContext = AnimContext;
 		AnimContextAvailabilities.Availabilities.Reset();
 		for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
@@ -686,14 +655,14 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(
 	using namespace UE::PoseSearch;
 
 	const UWorld* SubsystemWorld = GetWorld();
-	TConstArrayView<FPoseSearchInteractionAnimContextAvailabilities> AnimContextsAvailabilities = MakeArrayView(AnimContextsAvailabilitiesBuffer.GetData(), AnimContextsAvailabilitiesNum);
+	TConstArrayView<FInteractionAnimContextAvailabilities> AnimContextsAvailabilities = MakeArrayView(AnimContextsAvailabilitiesBuffer.GetData(), AnimContextsAvailabilitiesNum);
 	
 #if DO_CHECK
 	check(SubsystemWorld);
 	check(AnimContextInfos.IsEmpty() && TagToDatabases.IsEmpty());
 #endif // DO_CHECK
 
-	for (const FPoseSearchInteractionAnimContextAvailabilities& AnimContextAvailabilities : AnimContextsAvailabilities)
+	for (const FInteractionAnimContextAvailabilities& AnimContextAvailabilities : AnimContextsAvailabilities)
 	{
 #if DO_CHECK
 		check(AnimContextAvailabilities.AnimContext);
@@ -703,7 +672,7 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(
 #endif // DO_CHECK
 		
 		// adding AnimContext to AnimContextsWithAvailabilities only if at least one availability has a valid database or has a valid tag
-		for (const FPoseSearchInteractionAvailabilityEx& InteractionAvailabilityEx : AnimContextAvailabilities.Availabilities)
+		for (const FInteractionAvailability& InteractionAvailabilityEx : AnimContextAvailabilities.Availabilities)
 		{
 			bool bAnyValidAvailability = false;
 			if (const UPoseSearchDatabase* Database = InteractionAvailabilityEx.Database.Get())
@@ -727,7 +696,7 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(
 			if (DistanceSquared <= MaxDistanceSquared)
 			{
 				// the AnimContext of AnimContextInfos[AnimContextInfoIndexA] can potentially interact with the one from AnimContextInfos[AnimContextInfoIndexB]:
-				// linking AnimContextInfos[AnimContextInfoIndexA] to AnimContextInfos[AnimContextInfoIndexA] and vice versa to keep track of this when evaluating the broad phase.
+				// linking AnimContextInfos[AnimContextInfoIndexA] to AnimContextInfos[AnimContextInfoIndexB] and vice versa to keep track of this when evaluating the broad phase.
 				// Since AnimContextInfos does't reallocate anymore, it's safe to store pointers to internal elements of the array!
 				AnimContextInfos[AnimContextInfoIndexA].AddNearbyAnimContextInfo(AnimContextInfos[AnimContextInfoIndexB]);
 				AnimContextInfos[AnimContextInfoIndexB].AddNearbyAnimContextInfo(AnimContextInfos[AnimContextInfoIndexA]);
@@ -841,7 +810,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 
 	struct FRoledAnimContextInfo
 	{
-		FRoledAnimContextInfo(const FPoseSearchInteractionAvailabilityEx& InAvailability, const FAnimContextInfo& InAnimContextInfo, const FRole InRole, const IPoseHistory* InPoseHistory, const UPoseSearchDatabase& InDatabase)
+		FRoledAnimContextInfo(const FInteractionAvailability& InAvailability, const FAnimContextInfo& InAnimContextInfo, const FRole InRole, const IPoseHistory* InPoseHistory, const UPoseSearchDatabase& InDatabase)
 			: Availability(&InAvailability)
 			, AnimContextInfo(&InAnimContextInfo)
 			, Role(InRole)
@@ -898,7 +867,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 		}
 
 		// Availability that spawned this FRoledAnimContextInfo
-		const FPoseSearchInteractionAvailabilityEx* Availability = nullptr;
+		const FInteractionAvailability* Availability = nullptr;
 		// AnimContextInfo containing all the information regarding the AnimContext that spawned this FRoledAnimContextInfo,
 		// including all the availabilities associated to the AnimContext as well as all the other AnimContext(s) it can potentially interact with
 		const FAnimContextInfo* AnimContextInfo = nullptr;
@@ -969,7 +938,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 			InternalData.RemoveAt(PrevIndex, Num() - PrevIndex, EAllowShrinking::No);
 		}
 
-		void AddRoledAnimContextInfos(const FPoseSearchInteractionAvailabilityEx& Availability, const FAnimContextInfo& AnimContextInfo, const IPoseHistory* PoseHistory, const UPoseSearchDatabase& Database)
+		void AddRoledAnimContextInfos(const FInteractionAvailability& Availability, const FAnimContextInfo& AnimContextInfo, const IPoseHistory* PoseHistory, const UPoseSearchDatabase& Database)
 		{
 			const UPoseSearchSchema* Schema = Database.Schema;
 			check(Schema);
@@ -1096,7 +1065,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 	public:
 		typedef FInternalMap::TIterator TIterator;
 
-		void AddRoledAnimContextInfos(const FPoseSearchInteractionAvailabilityEx& Availability, const FAnimContextInfo& AnimContextInfo, const IPoseHistory* PoseHistory, const UPoseSearchDatabase* Database)
+		void AddRoledAnimContextInfos(const FInteractionAvailability& Availability, const FAnimContextInfo& AnimContextInfo, const IPoseHistory* PoseHistory, const UPoseSearchDatabase* Database)
 		{
 			check(Database && Database->Schema);
 			FRoledAnimContextInfos& RoledAnimContextInfos = InternalMap.FindOrAdd(Database);
@@ -1126,7 +1095,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 		{
 			// analyzing all the Availability(s) associated with this AnimContext and eventually generate the associated FRoledAnimContextInfos,
 			// inserted in a per database sorted data structure (DatabaseToRoledAnimContextInfos)
-			for (const FPoseSearchInteractionAvailabilityEx& Availability : AnimContextInfo.GetAvailabilities())
+			for (const FInteractionAvailability& Availability : AnimContextInfo.GetAvailabilities())
 			{
 				const IPoseHistory* PoseHistory = Availability.GetPoseHistory(AnimContextInfo.GetAnimContext());
 				check(PoseHistory);
@@ -1223,7 +1192,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 							}
 
 							FInteractionSearchContext SearchContext;
-							SearchContext.Database = Database;
+							SearchContext.SetDatabase(Database);
 
 							// setting up a FRoledAnimContextInfo in RoledAnimContextInfos describing 
 							// this potential interaction properties about how to perform the search
@@ -1233,14 +1202,12 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 								const FRoledAnimContextInfo& RoledAnimContextInfo = RoledAnimContextInfos[RoledAnimContextIndex];
 
 								check(RoledAnimContextInfo.PoseHistory && RoledAnimContextInfo.Availability);
-								SearchContext.Add(RoledAnimContextInfo.AnimContextInfo->GetAnimContext(), RoledAnimContextInfo.PoseHistory, RoledAnimContextInfo.Role);
-								SearchContext.bDisableCollisions |= RoledAnimContextInfo.Availability->bDisableCollisions;
-								SearchContext.TickPriorities.Add(RoledAnimContextInfo.Availability->TickPriority);
-
+								SearchContext.Add(RoledAnimContextInfo.AnimContextInfo->GetAnimContext(), RoledAnimContextInfo.PoseHistory, RoledAnimContextInfo.Role
+									, RoledAnimContextInfo.Availability->bDisableCollisions, RoledAnimContextInfo.Availability->TickPriority
 #if ENABLE_ANIM_DEBUG
-								SearchContext.DebugBroadPhaseRadius.Add(RoledAnimContextInfo.Availability->BroadPhaseRadius);
-								SearchContext.BroadPhaseRadiusIncrementOnInteraction.Add(RoledAnimContextInfo.Availability->BroadPhaseRadiusIncrementOnInteraction);
+									, RoledAnimContextInfo.Availability->BroadPhaseRadius, RoledAnimContextInfo.Availability->BroadPhaseRadiusIncrementOnInteraction
 #endif // ENABLE_ANIM_DEBUG
+								);
 							}
 
 							// does SearchContext cover all the roles required by this interaction?
@@ -1255,7 +1222,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 
 							// looking for a preexisting valid interaction resembling SearchContext
 							const uint32 SearchContextHash = SearchContext.GetHashForEquivalence();
-							SearchContext.bIsContinuingInteraction = ValidInteractionSearches.Contains(SearchContextHash);
+							SearchContext.SetContinuingInteraction(ValidInteractionSearches.Contains(SearchContextHash));
 
 							// checking if this combination is valid for the Database:
 							for (int32 CombinationIndex = 0; CombinationIndex < CombinationCardinality; ++CombinationIndex)
@@ -1273,7 +1240,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 									const float DistanceSquared = DeltaLocation.SquaredLength();
 
 									float MaxDistanceSquared;
-									if (SearchContext.bIsContinuingInteraction)
+									if (SearchContext.IsContinuingInteraction())
 									{
 										MaxDistanceSquared = FMath::Min(RoledAnimContextInfo.IncrementedBroadPhaseRadiusSquared, OtherRoledAnimContextInfo.IncrementedBroadPhaseRadiusSquared);
 									}
@@ -1511,6 +1478,34 @@ void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimCon
 	}
 }
 
+void UPoseSearchInteractionSubsystem::AddReferencedObjects(UObject* This, FReferenceCollector& Collector)
+{
+	using namespace UE::PoseSearch;
+
+	Super::AddReferencedObjects(This, Collector);
+
+	UPoseSearchInteractionSubsystem* Subsystem = CastChecked<UPoseSearchInteractionSubsystem>(This);
+
+	for (FInteractionAnimContextAvailabilities& AnimContextAvailabilities : Subsystem->AnimContextsAvailabilitiesBuffer)
+	{
+		Collector.AddReferencedObject(AnimContextAvailabilities.AnimContext);
+		for (FInteractionAvailability& Availability : AnimContextAvailabilities.Availabilities)
+		{
+			Collector.AddReferencedObject(Availability.Database);
+		}
+	}
+
+	for (FInteractionIsland* Island : Subsystem->Islands)
+	{
+		Island->AddReferencedObjects(Collector);
+	}
+
+	for (TPair<uint32, FValidInteractionSearch>& ValidInteractionSearchPair : Subsystem->ValidInteractionSearches)
+	{
+		ValidInteractionSearchPair.Value.AddReferencedObjects(Collector);
+	}
+}
+
 #if ENABLE_ANIM_DEBUG
 void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 {
@@ -1548,9 +1543,9 @@ void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 	TArray<const UObject*, TInlineAllocator<256>> AllAnimContexts;
 	for (const FInteractionIsland* Island : Islands)
 	{
-		for (const TWeakObjectPtr<const UObject>& IslandAnimContextPtr : Island->GetIslandAnimContexts())
+		for (const UObject* IslandAnimContext : Island->GetIslandAnimContexts())
 		{
-			if (const UObject* IslandAnimContext = IslandAnimContextPtr.Get())
+			if (IslandAnimContext)
 			{
 				AllAnimContexts.Add(IslandAnimContext);
 			}
@@ -1569,16 +1564,7 @@ void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 				{
 					if (const UObject* AnimContext = SearchContext.GetAnimContext(Index))
 					{
-						float MaxBroadPhaseRadius;
-						if (SearchContext.bIsContinuingInteraction)
-						{
-							MaxBroadPhaseRadius = SearchContext.DebugBroadPhaseRadius[Index] + SearchContext.BroadPhaseRadiusIncrementOnInteraction[Index];
-						}
-						else
-						{
-							MaxBroadPhaseRadius = SearchContext.DebugBroadPhaseRadius[Index];
-						}
-
+						const float MaxBroadPhaseRadius = SearchContext.GetDebugBroadPhaseRadius(Index);
 						if (MaxBroadPhaseRadius > UE_SMALL_NUMBER)
 						{
 							const FTransform& Transform = GetContextTransform(AnimContext);

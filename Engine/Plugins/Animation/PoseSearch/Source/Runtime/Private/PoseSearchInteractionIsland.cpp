@@ -130,14 +130,22 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 
 	for (int32 AnimContextIndex = 0; AnimContextIndex < AnimContextsNum; ++AnimContextIndex)
 	{
-		const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex);
-		check(AnimContext);
-		const USkeleton* Skeleton = GetContextSkeleton(AnimContext, false);
-		const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(AnimContextIndex);
-		check(PoseHistory && Skeleton);
-		
-		PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
-		PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
+		if (const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(AnimContextIndex))
+		{
+			const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex);
+			check(AnimContext);
+			const USkeleton* Skeleton = GetContextSkeleton(AnimContext, false);
+			check(Skeleton);
+
+			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
+			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
+		}
+		else
+		{
+			// a pose history got disposed, this result is invalid
+			InteractionSearchResult = FInteractionSearchResult();
+			break;
+		}
 	}
 
 	return InteractionSearchResult;
@@ -293,158 +301,26 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 	}
 }
 
-// FValidInteractionSearch
+// FInteractionSearchContextBase
 ///////////////////////////////////////////////////////////
-void FValidInteractionSearch::Init(const FInteractionSearchContext& Other)
-{
-	Database = Other.Database;
-	bDisableCollisions = Other.bDisableCollisions;
-		
-	AnimContexts.SetNum(Other.AnimContexts.Num());
-	PoseHistories.SetNum(Other.PoseHistories.Num());
-	Roles = Other.Roles;
-
-	for (int32 Index = 0; Index < Other.AnimContexts.Num(); ++Index)
-	{
-		AnimContexts[Index] = Other.AnimContexts[Index];
-	}
-
-	for (int32 Index = 0; Index < Other.PoseHistories.Num(); ++Index)
-	{
-		PoseHistories[Index] = Other.PoseHistories[Index]->AsWeak();
-	}
-}
-
-void FValidInteractionSearch::DoDisableCollisions()
-{
-	check(DisabledCollisions.IsEmpty());
-	if (bDisableCollisions)
-	{
-		FMemMark Mark(FMemStack::Get());
-		TArray<AActor*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Actors;
-		TArray<UPrimitiveComponent*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PrimitiveComponents;
-
-		for (int32 AnimContextIndex = 0; AnimContextIndex < AnimContexts.Num(); ++AnimContextIndex)
-		{
-			if (const UObject* AnimContext = AnimContexts[AnimContextIndex].Get())
-			{
-				AActor* Actor = const_cast<AActor*>(GetContextOwningActor(AnimContext, false));
-				check(Actor);
-				Actors.Add(Actor);
-				PrimitiveComponents.Add(Cast<UPrimitiveComponent>(Actor->GetRootComponent()));
-			}
-		}
-
-		for (int32 IndexA = 0; IndexA < Actors.Num(); ++IndexA)
-		{
-			UPrimitiveComponent* PrimitiveComponentA = PrimitiveComponents[IndexA];
-			AActor* ActorA = Actors[IndexA];
-			check(ActorA);
-
-			for (int32 IndexB = IndexA + 1; IndexB < Actors.Num(); ++IndexB)
-			{
-				AActor* ActorB = Actors[IndexB];
-				check(ActorB);
-
-				UPrimitiveComponent* PrimitiveComponentB = PrimitiveComponents[IndexB];
-
-				if (PrimitiveComponentA && !PrimitiveComponentA->GetMoveIgnoreActors().Contains(ActorB))
-				{
-					DisabledCollisions.Add({ ActorA, ActorB });
-					PrimitiveComponentA->IgnoreActorWhenMoving(ActorB, true);
-				}
-
-				if (PrimitiveComponentB && !PrimitiveComponentB->GetMoveIgnoreActors().Contains(ActorA))
-				{
-					DisabledCollisions.Add({ ActorB, ActorA });
-					PrimitiveComponentB->IgnoreActorWhenMoving(ActorA, true);
-				}
-			}
-		}
-	}
-}
-
-void FValidInteractionSearch::UndoDisableCollisions()
-{
-	for (const FDisabledCollisions::ElementType& DisabledCollision : DisabledCollisions)
-	{
-		if (AActor* ActorA = DisabledCollision.Key.Get())
-		{
-			if (AActor* ActorB = DisabledCollision.Value.Get())
-			{
-				if (UPrimitiveComponent* PrimitiveComponentA = Cast<UPrimitiveComponent>(ActorA->GetRootComponent()))
-				{
-					PrimitiveComponentA->IgnoreActorWhenMoving(ActorB, false);
-				}
-			}
-		}
-	}
-}
-
-#if ENABLE_VISUAL_LOG
-void FValidInteractionSearch::VLogContext(const FColor& Color) const
-{
-	using namespace UE::PoseSearch;
-
-	if (FVisualLogger::IsRecording())
-	{
-		static const TCHAR* LogName = TEXT("PoseSearchInteraction");
-
-		const int32 AnimContextsNum = AnimContexts.Num();
-		TArray<FVector, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Locations;
-		Locations.SetNum(AnimContextsNum);
-		for (int32 Index = 0; Index < AnimContextsNum; ++Index)
-		{
-			if (const UObject* AnimContext = AnimContexts[Index].Get())
-			{
-				const AActor* ContextOwningActor = GetContextOwningActor(AnimContext);
-				check(ContextOwningActor);
-				// using ContextOwningActor location instead of skeletal mesh location since it's faster for UAF
-				//Locations[Index] = GetContextLocation(AnimContext);
-				Locations[Index] = ContextOwningActor->GetTransform().GetLocation();
-			}
-		}
-
-		for (int32 IndexA = 0; IndexA < AnimContextsNum; ++IndexA)
-		{
-			for (int32 IndexB = IndexA + 1; IndexB < AnimContextsNum; ++IndexB)
-			{
-				for (int32 IndexAll = 0; IndexAll < AnimContextsNum; ++IndexAll)
-				{
-					if (const UObject* AnimContext = AnimContexts[IndexAll].Get())
-					{
-						UE_VLOG_SEGMENT(AnimContext, LogName, Display, Locations[IndexA], Locations[IndexB], Color, TEXT(""));
-					}
-				}
-			}
-		}
-	}
-}
-#endif // ENABLE_VISUAL_LOG
-
-// FInteractionSearchContext
-///////////////////////////////////////////////////////////
-const UE::PoseSearch::IPoseHistory* FInteractionSearchContext::GetPoseHistory(int32 Index) const
+const UE::PoseSearch::IPoseHistory* FInteractionSearchContextBase::GetPoseHistory(int32 Index) const
 {
 	check(PoseHistories.IsValidIndex(Index));
-	check(PoseHistories[Index]);
-	return PoseHistories[Index];
+	if (TSharedPtr<const IPoseHistory, ESPMode::ThreadSafe> Pin = PoseHistories[Index].Pin())
+	{
+		return Pin.Get();
+	}
+	return nullptr;
 }
 
-uint32 FInteractionSearchContext::GetHashForEquivalence() const
+uint32 FInteractionSearchContextBase::GetHashForEquivalence() const
 {
 	uint32 Hash = GetTypeHash(Database);
 
-	// skipping bDisableCollisions for hashing
-
+	// skipping bDisableCollisions and PoseHistories for hashing
 	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
 	{
 		Hash = HashCombineFast(Hash, GetTypeHash(AnimContexts[Index]));
-	}
-
-	for (int32 Index = 0; Index < PoseHistories.Num(); ++Index)
-	{
-		Hash = HashCombineFast(Hash, GetTypeHash(PoseHistories[Index]));
 	}
 
 	for (int32 Index = 0; Index < Roles.Num(); ++Index)
@@ -455,42 +331,41 @@ uint32 FInteractionSearchContext::GetHashForEquivalence() const
 	return Hash;
 }
 
-void FInteractionSearchContext::Add(const UObject* AnimContext, const UE::PoseSearch::IPoseHistory* PoseHistory, const UE::PoseSearch::FRole Role)
+bool FInteractionSearchContextBase::IsEquivalent(const FInteractionSearchContextBase& Other) const
+{
+	// skipping bDisableCollisions and PoseHistories for equality
+	return Database == Other.Database &&
+		AnimContexts == Other.AnimContexts &&
+		Roles == Other.Roles;
+}
+
+void FInteractionSearchContextBase::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(Database);
+
+	for (TObjectPtr<const UObject>& AnimContext : AnimContexts)
+	{
+		Collector.AddReferencedObject(AnimContext);
+	}
+}
+
+void FInteractionSearchContextBase::Add(const UObject* AnimContext, const UE::PoseSearch::IPoseHistory* PoseHistory, const UE::PoseSearch::FRole Role, bool bWantsDisableCollisions)
 {
 	check(AnimContext && PoseHistory);
-		
+
 	// AnimContexts must be sorted to have deterministic searches across multiple frames
 	// as well as for faster IsEquivalent implementation
 	check(AnimContexts.IsEmpty() || GetAnimContext(AnimContexts.Num() - 1) < AnimContext);
 
 	AnimContexts.Add(AnimContext);
-	PoseHistories.Add(PoseHistory);
+	PoseHistories.Add(PoseHistory->AsWeak());
 	Roles.Add(Role);
-}
 
-FPoseSearchContinuingProperties FInteractionSearchContext::GetContinuingProperties() const
-{
-	FPoseSearchContinuingProperties ContinuingProperties;
-	ContinuingProperties.PlayingAsset = PlayingAsset;
-	ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAssetAccumulatedTime;
-	ContinuingProperties.bIsPlayingAssetMirrored = bIsPlayingAssetMirrored;
-	ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
-	ContinuingProperties.InterruptMode = InterruptMode;
-	ContinuingProperties.bIsContinuingInteraction = bIsContinuingInteraction;
-	return ContinuingProperties;
-}
-
-bool FInteractionSearchContext::IsEquivalent(const FInteractionSearchContext& Other) const
-{
-	// skipping bDisableCollisions for equality
-	return Database == Other.Database &&
-		AnimContexts == Other.AnimContexts &&
-		PoseHistories == Other.PoseHistories &&
-		Roles == Other.Roles;
+	bDisableCollisions |= bWantsDisableCollisions;
 }
 
 #if DO_CHECK
-bool FInteractionSearchContext::CheckForConsistency() const
+bool FInteractionSearchContextBase::CheckForConsistency() const
 {
 	if (Database == nullptr)
 	{
@@ -551,7 +426,7 @@ bool FInteractionSearchContext::CheckForConsistency() const
 
 	for (int32 IndexA = 0; IndexA < Num; ++IndexA)
 	{
-		if (PoseHistories[IndexA] == nullptr)
+		if (!PoseHistories[IndexA].IsValid())
 		{
 			return false;
 		}
@@ -570,6 +445,187 @@ bool FInteractionSearchContext::CheckForConsistency() const
 
 #endif // DO_CHECK
 
+// FValidInteractionSearch
+///////////////////////////////////////////////////////////
+void FValidInteractionSearch::Init(const FInteractionSearchContext& Other)
+{
+	static_cast<FInteractionSearchContextBase&>(*this) = static_cast<const FInteractionSearchContextBase&>(Other);
+}
+
+void FValidInteractionSearch::DoDisableCollisions()
+{
+	check(DisabledCollisions.IsEmpty());
+	if (IsDisableCollisions())
+	{
+		FMemMark Mark(FMemStack::Get());
+		TArray<AActor*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Actors;
+		TArray<UPrimitiveComponent*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PrimitiveComponents;
+
+		for (int32 AnimContextIndex = 0; AnimContextIndex < Num(); ++AnimContextIndex)
+		{
+			if (const UObject* AnimContext = GetAnimContext(AnimContextIndex))
+			{
+				AActor* Actor = const_cast<AActor*>(GetContextOwningActor(AnimContext, false));
+				check(Actor);
+				Actors.Add(Actor);
+				PrimitiveComponents.Add(Cast<UPrimitiveComponent>(Actor->GetRootComponent()));
+			}
+		}
+
+		for (int32 IndexA = 0; IndexA < Actors.Num(); ++IndexA)
+		{
+			UPrimitiveComponent* PrimitiveComponentA = PrimitiveComponents[IndexA];
+			AActor* ActorA = Actors[IndexA];
+			check(ActorA);
+
+			for (int32 IndexB = IndexA + 1; IndexB < Actors.Num(); ++IndexB)
+			{
+				AActor* ActorB = Actors[IndexB];
+				check(ActorB);
+
+				UPrimitiveComponent* PrimitiveComponentB = PrimitiveComponents[IndexB];
+
+				if (PrimitiveComponentA && !PrimitiveComponentA->GetMoveIgnoreActors().Contains(ActorB))
+				{
+					DisabledCollisions.Add({ ActorA, ActorB });
+					PrimitiveComponentA->IgnoreActorWhenMoving(ActorB, true);
+				}
+
+				if (PrimitiveComponentB && !PrimitiveComponentB->GetMoveIgnoreActors().Contains(ActorA))
+				{
+					DisabledCollisions.Add({ ActorB, ActorA });
+					PrimitiveComponentB->IgnoreActorWhenMoving(ActorA, true);
+				}
+			}
+		}
+	}
+}
+
+void FValidInteractionSearch::UndoDisableCollisions()
+{
+	for (const FDisabledCollisions::ElementType& DisabledCollision : DisabledCollisions)
+	{
+		if (AActor* ActorA = DisabledCollision.Key)
+		{
+			if (AActor* ActorB = DisabledCollision.Value)
+			{
+				if (UPrimitiveComponent* PrimitiveComponentA = Cast<UPrimitiveComponent>(ActorA->GetRootComponent()))
+				{
+					PrimitiveComponentA->IgnoreActorWhenMoving(ActorB, false);
+				}
+			}
+		}
+	}
+}
+
+#if ENABLE_VISUAL_LOG
+void FValidInteractionSearch::VLogContext(const FColor& Color) const
+{
+	using namespace UE::PoseSearch;
+
+	if (FVisualLogger::IsRecording())
+	{
+		static const TCHAR* LogName = TEXT("PoseSearchInteraction");
+
+		const int32 AnimContextsNum = Num();
+		TArray<FVector, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Locations;
+		Locations.SetNum(AnimContextsNum);
+		for (int32 Index = 0; Index < AnimContextsNum; ++Index)
+		{
+			if (const UObject* AnimContext = GetAnimContext(Index))
+			{
+				const AActor* ContextOwningActor = GetContextOwningActor(AnimContext);
+				check(ContextOwningActor);
+				// using ContextOwningActor location instead of skeletal mesh location since it's faster for UAF
+				//Locations[Index] = GetContextLocation(AnimContext);
+				Locations[Index] = ContextOwningActor->GetTransform().GetLocation();
+			}
+		}
+
+		for (int32 IndexA = 0; IndexA < AnimContextsNum; ++IndexA)
+		{
+			for (int32 IndexB = IndexA + 1; IndexB < AnimContextsNum; ++IndexB)
+			{
+				for (int32 IndexAll = 0; IndexAll < AnimContextsNum; ++IndexAll)
+				{
+					if (const UObject* AnimContext = GetAnimContext(IndexAll))
+					{
+						UE_VLOG_SEGMENT(AnimContext, LogName, Display, Locations[IndexA], Locations[IndexB], Color, TEXT(""));
+					}
+				}
+			}
+		}
+	}
+}
+#endif // ENABLE_VISUAL_LOG
+
+void FValidInteractionSearch::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	FInteractionSearchContextBase::AddReferencedObjects(Collector);
+
+	for (FDisabledCollision& DisabledCollision : DisabledCollisions)
+	{
+		Collector.AddReferencedObject(DisabledCollision.Key);
+		Collector.AddReferencedObject(DisabledCollision.Value);
+	}
+}
+
+// FInteractionSearchContext
+///////////////////////////////////////////////////////////
+void FInteractionSearchContext::Add(const UObject* AnimContext, const UE::PoseSearch::IPoseHistory* PoseHistory
+	, const UE::PoseSearch::FRole Role, bool bWantsDisableCollisions, int32 TickPriority
+#if ENABLE_ANIM_DEBUG
+	, float InBroadPhaseRadius, float InBroadPhaseRadiusIncrementOnInteraction
+#endif // ENABLE_ANIM_DEBUG
+	)
+{
+	FInteractionSearchContextBase::Add(AnimContext, PoseHistory, Role, bWantsDisableCollisions);
+	
+	TickPriorities.Add(TickPriority);
+
+#if ENABLE_ANIM_DEBUG
+	DebugBroadPhaseRadius.Add(InBroadPhaseRadius);
+	BroadPhaseRadiusIncrementOnInteraction.Add(InBroadPhaseRadiusIncrementOnInteraction);
+#endif // ENABLE_ANIM_DEBUG
+}
+
+FPoseSearchContinuingProperties FInteractionSearchContext::GetContinuingProperties() const
+{
+	FPoseSearchContinuingProperties ContinuingProperties;
+	ContinuingProperties.PlayingAsset = PlayingAsset;
+	ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAssetAccumulatedTime;
+	ContinuingProperties.bIsPlayingAssetMirrored = bIsPlayingAssetMirrored;
+	ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
+	ContinuingProperties.InterruptMode = InterruptMode;
+	ContinuingProperties.bIsContinuingInteraction = bIsContinuingInteraction;
+	return ContinuingProperties;
+}
+
+float FInteractionSearchContext::GetDebugBroadPhaseRadius(int32 Index) const
+{
+	if (bIsContinuingInteraction)
+	{
+		return DebugBroadPhaseRadius[Index] + BroadPhaseRadiusIncrementOnInteraction[Index];
+	}
+	
+	return DebugBroadPhaseRadius[Index];
+}
+
+void FInteractionSearchContext::SetContinuingProperties(float InPlayingAssetAccumulatedTime, const UObject* InPlayingAsset,
+	bool bInIsPlayingAssetMirrored, const FVector& InPlayingAssetBlendParameters, EPoseSearchInterruptMode InInterruptMode)
+{
+	PlayingAssetAccumulatedTime = InPlayingAssetAccumulatedTime;
+	PlayingAsset = InPlayingAsset;
+	bIsPlayingAssetMirrored = bInIsPlayingAssetMirrored;
+	PlayingAssetBlendParameters = InPlayingAssetBlendParameters;
+	InterruptMode = InInterruptMode;
+}
+
+void FInteractionSearchContext::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	FInteractionSearchContextBase::AddReferencedObjects(Collector);
+	Collector.AddReferencedObject(PlayingAsset);
+}
 
 // FInteractionSearchResult
 ///////////////////////////////////////////////////////////
@@ -597,11 +653,11 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 			{
 				if (const UObject* AnimContext = SearchContext.GetAnimContext(Index))
 				{
-					const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(Index);
-					check(PoseHistory && PoseHistory->AsWeak().IsValid());
-					
-					// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the IPoseHistory
-					const_cast<IPoseHistory*>(PoseHistory)->GenerateTrajectory(AnimContext, DeltaTime);
+					if (const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(Index))
+					{
+						// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the IPoseHistory
+						const_cast<IPoseHistory*>(PoseHistory)->GenerateTrajectory(AnimContext, DeltaTime);
+					}
 				}
 			}
 		}
@@ -869,7 +925,7 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 		}
 
 		bool bMainActor = true;
-		for (TWeakObjectPtr<UActorComponent>& TickActorComponentPtr : TickActorComponents)
+		for (TObjectPtr<UActorComponent>& TickActorComponentPtr : TickActorComponents)
 		{
 			if (UActorComponent* TickActorComponent = TickActorComponentPtr.Get())
 			{
@@ -1035,13 +1091,13 @@ const AActor* FInteractionIsland::GetMainActor() const
 }
 
 #if ENABLE_ANIM_DEBUG
-void FInteractionIsland::LogTickDependencies(const TConstArrayView<TWeakObjectPtr<UActorComponent>> TickActorComponents, int32 InteractionIslandIndex)
+void FInteractionIsland::LogTickDependencies(const TConstArrayView<UActorComponent*> TickActorComponents, int32 InteractionIslandIndex)
 {
 	check(IsInGameThread());
 
-	for (const TWeakObjectPtr<UActorComponent>& TickActorComponentPtr : TickActorComponents)
+	for (UActorComponent* TickActorComponent : TickActorComponents)
 	{
-		if (UActorComponent* TickActorComponent = TickActorComponentPtr.Get())
+		if (TickActorComponent)
 		{
 			UE_LOG(LogPoseSearch, Log, TEXT("============== %s (Island %d) =============="), *TickActorComponent->GetOwner()->GetName(), InteractionIslandIndex);
 			if (IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
@@ -1079,7 +1135,7 @@ void FInteractionIsland::LogTickDependencies() const
 	}
 	else
 	{
-		TArray<TWeakObjectPtr<UActorComponent>> TickActorComponentsCopy = TickActorComponents;
+		TArray<UActorComponent*> TickActorComponentsCopy = TickActorComponents;
 		FFunctionGraphTask::CreateAndDispatchWhenReady([TickActorComponentsCopy, InteractionIslandIndex]()
 		{
 			LogTickDependencies(TickActorComponentsCopy, InteractionIslandIndex);
@@ -1088,83 +1144,84 @@ void FInteractionIsland::LogTickDependencies() const
 }
 #endif // ENABLE_ANIM_DEBUG
 
+void FInteractionIsland::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (TObjectPtr<UActorComponent>& TickActorComponent : TickActorComponents)
+	{
+		Collector.AddReferencedObject(TickActorComponent);
+	}
+
+	for (TObjectPtr<const UObject>& IslandAnimContext : IslandAnimContexts)
+	{
+		Collector.AddReferencedObject(IslandAnimContext);
+	}
+
+	for (FInteractionSearchContext& SearchContext : SearchContexts)
+	{
+		SearchContext.AddReferencedObjects(Collector);
+	}
+}
+
 bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result)
 {
 	check(AnimContext);
 
-	if (bSearchPerfomed)
-	{
-		// we now support multiple searches from the same AnimContext, and we return the already performed
-		// and cached result, so check(AnimContext != GetMainAnimContext()) is no longer valid!
-		return GetResult_AnyThread(AnimContext, Result);
-	}
-
 	// searches are performed only on the MainAnimContext / MainActor
-	if (AnimContext != GetMainAnimContext())
+	if (!bSearchPerfomed && AnimContext == GetMainAnimContext())
 	{
-		// search failed, because AnimContext is not the context from the main actor. continuing the search would lead to threading issues,
-		// since the threading model expect the main actor to perform the search! (this happens when recompiling animation blue prints..)
-		Result = FPoseSearchBlueprintResult();
-		return false;
-	}
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionInteractionIsland_Search);
 
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionInteractionIsland_Search);
+		FMemMark Mark(FMemStack::Get());
 
-	FMemMark Mark(FMemStack::Get());
+		TArray<FSearchResult, TMemStackAllocator<>> PoseSearchResults;
+		TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
 
-	TArray<FSearchResult, TMemStackAllocator<>> PoseSearchResults;
-	TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
-
-	// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded environment without locks
-	PoseSearchResults.SetNum(SearchContexts.Num());
-
-	for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
-	{
-		FInteractionSearchContext& InteractionSearchContext = SearchContexts[SearchIndex];
-		const UPoseSearchDatabase* Database = InteractionSearchContext.Database;
-		if (!Database)
+		// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded environment without locks
+		PoseSearchResults.SetNum(SearchContexts.Num());
+		for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid context database"));
-			return false;
-		}
+			FInteractionSearchContext& InteractionSearchContext = SearchContexts[SearchIndex];
+			const UPoseSearchDatabase* Database = InteractionSearchContext.GetDatabase();
+			check(Database && Database->Schema);
+			
+			const int32 NumRoles = InteractionSearchContext.Num();
+			Contexts.Reset();
+			Contexts.SetNum(NumRoles);
 
-		if (!Database->Schema)
-		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid schema for context database %s"), *Database->GetName());
-			return false;
-		}
-
-		const int32 NumRoles = InteractionSearchContext.Num();
-		Contexts.Reset();
-		Contexts.SetNum(NumRoles);
-
-		FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
-		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
-		{
-			const UObject* SearchContextAnimContext = InteractionSearchContext.GetAnimContext(RoleIndex);
-			if (!SearchContextAnimContext)
+			bool bIsSearchContextValid = true;
+			FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
+			for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread null anim context"));
-				return false;
+				const UObject* SearchContextAnimContext = InteractionSearchContext.GetAnimContext(RoleIndex);
+				check(SearchContextAnimContext);
+
+				Contexts[RoleIndex].AddObjectParam(const_cast<UObject*>(SearchContextAnimContext));
+
+				if (const UE::PoseSearch::IPoseHistory* PoseHistory = InteractionSearchContext.GetPoseHistory(RoleIndex))
+				{
+					SearchContext.AddRole(InteractionSearchContext.GetRole(RoleIndex), &Contexts[RoleIndex], PoseHistory);
+				}
+				else
+				{
+					bIsSearchContextValid = false;
+					break;
+				}
 			}
 
-			Contexts[RoleIndex].AddObjectParam(const_cast<UObject*>(SearchContextAnimContext));
-
-			const UE::PoseSearch::IPoseHistory* PoseHistory = InteractionSearchContext.GetPoseHistory(RoleIndex);
-			check(PoseHistory);
-			SearchContext.AddRole(InteractionSearchContext.GetRoles()[RoleIndex], &Contexts[RoleIndex], PoseHistory);
+			if (bIsSearchContextValid)
+			{
+				const UObject* AssetsToSearch[] = { Database };
+				// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
+				FSearchResults_Single MotionMatchSearchResults;
+				UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, InteractionSearchContext.GetContinuingProperties(), MotionMatchSearchResults);
+				PoseSearchResults[SearchIndex] = MotionMatchSearchResults.GetBestResult();
+			}
 		}
 
-		const UObject* AssetsToSearch[] = { Database };
-		// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
-		FSearchResults_Single MotionMatchSearchResults;
-		UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, InteractionSearchContext.GetContinuingProperties(), MotionMatchSearchResults);
-		PoseSearchResults[SearchIndex] = MotionMatchSearchResults.GetBestResult();
+		InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);
+		bSearchPerfomed = true;
 	}
-		
-	InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);
-	bSearchPerfomed = true;
-	
+
 	return GetResult_AnyThread(AnimContext, Result);
 }
 

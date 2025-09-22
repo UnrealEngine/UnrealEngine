@@ -59,13 +59,12 @@ struct FPoseSearchInteractionAvailability
 	bool operator==(const FPoseSearchInteractionAvailability& Other) const = default;
 };
 
-// Experimental, this feature might be removed without warning, not for production use
-USTRUCT(Experimental)
-struct FPoseSearchInteractionAvailabilityEx : public FPoseSearchInteractionAvailability
+namespace UE::PoseSearch
 {
-	GENERATED_BODY()
-
-	void Init(const FPoseSearchInteractionAvailability& InAvailability, FName InPoseHistoryName, const UE::PoseSearch::IPoseHistory* InPoseHistory)
+// Experimental, this feature might be removed without warning, not for production use
+struct FInteractionAvailability : public FPoseSearchInteractionAvailability
+{
+	void Init(const FPoseSearchInteractionAvailability& InAvailability, FName InPoseHistoryName, const IPoseHistory* InPoseHistory)
 	{
 		check(!InPoseHistory || InPoseHistory->AsWeak().IsValid());
 
@@ -75,22 +74,18 @@ struct FPoseSearchInteractionAvailabilityEx : public FPoseSearchInteractionAvail
 	}
 
 	FString GetPoseHistoryName() const;
-	const UE::PoseSearch::IPoseHistory* GetPoseHistory(const UObject* AnimContext) const;
+	const IPoseHistory* GetPoseHistory(const UObject* AnimContext) const;
 
 private:
 	FName PoseHistoryName;
-	const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
+	const IPoseHistory* PoseHistory = nullptr;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-USTRUCT(Experimental)
-struct FPoseSearchInteractionAnimContextAvailabilities
+struct FInteractionAnimContextAvailabilities
 {
-	GENERATED_BODY()
-
-	UPROPERTY(Transient)
 	TObjectPtr<const UObject> AnimContext;
-
-	UPROPERTY(Transient)
-	TArray<FPoseSearchInteractionAvailabilityEx> Availabilities;
+	TArray<FInteractionAvailability> Availabilities;
 };
+
+} // namespace UE::PoseSearch

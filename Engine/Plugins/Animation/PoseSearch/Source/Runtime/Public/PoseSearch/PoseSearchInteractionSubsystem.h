@@ -90,6 +90,9 @@ public:
 
 	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetInteractionIslands() const { return Islands; }
 
+	// garbage collection handling
+	static UE_API void AddReferencedObjects(UObject* This, FReferenceCollector& Collector);
+
 private:
 #if ENABLE_ANIM_DEBUG
 	friend struct UE::PoseSearch::FInteractionValidator;
@@ -124,13 +127,8 @@ private:
 	static void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 	static void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 
-#if WITH_EDITOR
-	void OnBlueprintPreCompile(UBlueprint* BlueprintToCompile);
-#endif // WITH_EDITOR
-
 	// it could contain duplicated availabilities
-	UPROPERTY(Transient)
-	TArray<FPoseSearchInteractionAnimContextAvailabilities> AnimContextsAvailabilitiesBuffer;
+	TArray<UE::PoseSearch::FInteractionAnimContextAvailabilities> AnimContextsAvailabilitiesBuffer;
 	FThreadSafeCounter AnimContextsAvailabilitiesIndex = 0;
 	int32 AnimContextsAvailabilitiesNum = 0;
 
