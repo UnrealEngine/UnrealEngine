@@ -4512,7 +4512,7 @@ private:
 	CONTROLRIG_API bool IsDependentOn(FRigBaseElement* InDependent,
 		FRigBaseElement* InDependency,
 		const IRigDependenciesProvider& InDependencyProvider,
-		bool bIsOnActualTopology,
+		THierarchyCache<TMap<TTuple<int32, int32>, bool>>* InElementDependencyCache,
 		FRigHierarchyDependencyChain& OutDependencyChain) const;
 
 public:
