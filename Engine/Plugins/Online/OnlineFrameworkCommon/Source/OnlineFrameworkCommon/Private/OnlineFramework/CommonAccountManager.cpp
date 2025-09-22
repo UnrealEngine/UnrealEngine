@@ -65,7 +65,9 @@ FCommonAccountPtr FCommonAccountManager::GetAccount(UE::Online::FAccountId Accou
 FCommonAccountRef FCommonAccountManager::CreateNewAccount(UE::Online::FAccountId AccountId, FName FrameworkInstance)
 {
 	const FCommonAccountRef NewAccount = MakeShared<FCommonAccount>(FCommonAccount::FPrivateToken{}, AsShared(), CommonConfig);
-	NewAccount->AddAccountId(AccountId, GetCommonAccountIdType(CommonConfig, FrameworkInstance));
+	const FCommonAccountIdType AccountIdType = GetCommonAccountIdType(CommonConfig, FrameworkInstance);
+	check(AccountIdType.Key == AccountId.GetOnlineServicesType());
+	NewAccount->AddAccountId(AccountId, AccountIdType);
 	Accounts.Emplace(AccountId, NewAccount);
 	OnCommonAccountCreated().Broadcast(NewAccount);
 	OnCommonAccountIdAdded().Broadcast(NewAccount, AccountId);
@@ -197,6 +199,7 @@ FCommonAccountRef FCommonAccountManager::AddAccountId(const FCommonAccountRef& I
 	}
 	else
 	{
+		check(ConfigInstance.OnlineServices == AccountId.GetOnlineServicesType());
 		Account->AddAccountId(AccountId, GetCommonAccountIdType(ConfigInstance));
 	}
 
