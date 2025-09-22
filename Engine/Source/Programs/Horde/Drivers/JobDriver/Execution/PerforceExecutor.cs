@@ -150,7 +150,7 @@ namespace JobDriver.Execution
 
 			// Get all the environment variables for jobs
 			_envVars["IsBuildMachine"] = "1";
-			_envVars["uebp_LOCAL_ROOT"] = _workspace.WorkspaceDir.FullName;
+			_envVars["uebp_LOCAL_ROOT"] = GetUnrealRootDirectoryFromWorkspace(_workspace.WorkspaceDir).FullName;
 			_envVars["uebp_PORT"] = _workspace.ServerAndPort;
 			_envVars["uebp_USER"] = _workspace.UserName;
 			_envVars["uebp_CLIENT"] = _workspace.ClientName;
