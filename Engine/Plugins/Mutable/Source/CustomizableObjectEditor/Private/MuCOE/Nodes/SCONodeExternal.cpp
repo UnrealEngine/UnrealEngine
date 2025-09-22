@@ -20,7 +20,7 @@ void SCONodeExternal::CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox)
 {
 	SCustomizableObjectNode::CreateBelowPinControls(MainBox);
 
-	if (UCONodeExternal* Node = Cast<UCONodeExternal>(GraphNode))
+	if (const UCONodeExternal* Node = Cast<UCONodeExternal>(GraphNode))
 	{
 		if (!Node->OperationInstancedStruct.IsValid())
 		{
@@ -30,7 +30,7 @@ void SCONodeExternal::CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox)
 			[
 				SNew(SErrorText)
 				.BackgroundColor(FAppStyle::GetColor("ErrorReporting.BackgroundColor"))
-				.ErrorText(LOCTEXT("Experimental", "NOT LOADED"))
+				.ErrorText(LOCTEXT("SCONodeExternal_NotLoaded", "NOT LOADED"))
 			];
 		}
 	}

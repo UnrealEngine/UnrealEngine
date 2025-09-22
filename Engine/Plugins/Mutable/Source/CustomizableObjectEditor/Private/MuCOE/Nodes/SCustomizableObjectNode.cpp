@@ -30,7 +30,7 @@ void SCustomizableObjectNode::CreateBelowPinControls(TSharedPtr<SVerticalBox> Ma
 {
 	SGraphNode::CreateBelowPinControls(MainBox);
 
-	if (UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GraphNode))
+	if (const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GraphNode))
 	{
 		if (Node->IsExperimental())
 		{
@@ -40,7 +40,7 @@ void SCustomizableObjectNode::CreateBelowPinControls(TSharedPtr<SVerticalBox> Ma
 			[
 				SNew(SErrorText)
 				.BackgroundColor(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
-				.ErrorText(LOCTEXT("Experimental", "EXPERIMENTAL"))
+				.ErrorText(LOCTEXT("SCONode_Experimental", "EXPERIMENTAL"))
 			];
 		}
 	}
