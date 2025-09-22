@@ -204,6 +204,8 @@ public:
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 
+	COREUOBJECT_API virtual void PostDuplicate(const FField& InField) override;
+
 #if WITH_EDITORONLY_DATA
 	// For conversion from uncooked BPVM data during deserialization.
 	COREUOBJECT_API static Verse::VValue ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property);

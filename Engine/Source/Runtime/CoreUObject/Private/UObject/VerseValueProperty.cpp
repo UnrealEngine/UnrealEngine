@@ -87,6 +87,21 @@ FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationCont
 	return LegacyProperty;
 }
 
+void FVRestValueProperty::PostDuplicate(const FField& InField)
+{
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	const FVRestValueProperty& Source = static_cast<const FVRestValueProperty&>(InField);
+	Type.Set(Context, Source.Type.Get());
+	if (Source.LegacyProperty)
+	{
+		LegacyProperty = CastFieldChecked<FProperty>(FField::Duplicate(Source.LegacyProperty, this));
+	}
+#if WITH_EDITORONLY_DATA
+	bNativeRepresentation = Source.bNativeRepresentation;
+#endif
+	Super::PostDuplicate(InField);
+}
+
 #if WITH_EDITORONLY_DATA
 
 Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
@@ -155,6 +170,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 
 		// Convert the default value back to a legacy value in the destination buffer.
 		// This is required for things like structs that delta serialize against the default.
+		// When there is no default, leave the buffer default-initialized.
 		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
 		if (!RestValue.IsUninitialized())
 		{
@@ -176,22 +192,24 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		}
 		else
 		{
+			// Serialize the legacy data. If Defaults is provided, convert it in the same way as Data above.
 			if (Defaults)
 			{
 				void* DefaultsData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
 				LegacyProperty->InitializeValue(DefaultsData);
 
 				Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
-				V_DIE_IF(DefaultRestValue.CanDefQuickly());
-
-				Verse::VValue Value = DefaultRestValue.Get(Context);
-				if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
+				if (!DefaultRestValue.IsUninitialized())
 				{
-					Value = Ref->Get(Context);
-				}
+					Verse::VValue Value = DefaultRestValue.Get(Context);
+					if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
+					{
+						Value = Ref->Get(Context);
+					}
 
-				Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DefaultsData, LegacyProperty, Value);
-				V_DIE_UNLESS(Result.IsReturn());
+					Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DefaultsData, LegacyProperty, Value);
+					V_DIE_UNLESS(Result.IsReturn());
+				}
 
 				LegacyProperty->SerializeItem(Slot, DeserializedData, DefaultsData);
 
@@ -213,7 +231,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		// Store in this property's data value
 		if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
-			if (RestValue.CanDefQuickly())
+			if (RestValue.IsUninitialized())
 			{
 				Verse::VRef& NewRef = Verse::VRef::New(Context);
 				NewRef.SetNonTransactionally(Context, Result.Value);
@@ -549,7 +567,6 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 			{
 				continue;
 			}
-			V_DIE_IF(DefaultSlot && DefaultSlot->IsUninitialized());
 
 			Verse::VValue Value = Slot.Get(Context);
 			Verse::VValue DefaultValue = DefaultSlot ? DefaultSlot->Get(Context) : Verse::VValue();

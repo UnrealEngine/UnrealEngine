@@ -484,14 +484,16 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			std::byte* AlignedTempStorage = Align(TempStorage.GetData(), ScriptStruct->GetMinAlignment());
 			StructProperty->InitializeValue(AlignedTempStorage);
 			FOpResult InitResult = F(AlignedTempStorage);
+			ON_SCOPE_EXIT
+			{
+				StructProperty->DestroyValue(AlignedTempStorage);
+			};
 			OP_RESULT_HELPER(InitResult);
 
 			// Copy the converted struct to the final destination, transactionally if necessary.
-			FOpResult WriteResult = WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, AlignedTempStorage] {
+			return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, AlignedTempStorage] {
 				StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
 			});
-			StructProperty->DestroyValue(AlignedTempStorage);
-			return WriteResult;
 		};
 
 		VClass* Class = nullptr;
