@@ -22,13 +22,45 @@ FUAFAssetInstance* GetFirstDataInterfaceInstance(FChooserEvaluationContext& Cont
 	return nullptr;
 }
 
+template <typename ValueType>
+EPropertyBagResult GetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, ValueType& OutValue)
+{
+	while(Instance)
+	{
+		if (Instance->GetVariable(Variable, OutValue) == EPropertyBagResult::Success)
+		{
+			return EPropertyBagResult::Success;
+		}
+		
+		Instance = Instance->GetHost();
+	}
+	
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+template <typename ValueType>
+EPropertyBagResult SetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, ValueType Value)
+{
+	while(Instance)
+	{
+		if (Instance->SetVariable(Variable, Value) == EPropertyBagResult::Success)
+		{
+			return EPropertyBagResult::Success;
+		}
+		
+		Instance = Instance->GetHost();
+	}
+	
+	return EPropertyBagResult::PropertyNotFound;
+}
+
 }
 
 bool FBoolAnimProperty::GetValue(FChooserEvaluationContext& Context, bool& OutResult) const
 {
 	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->GetVariable(Variable, OutResult) == EPropertyBagResult::Success;
+		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
 	}
 	return false;
 }
@@ -37,7 +69,7 @@ bool FBoolAnimProperty::SetValue(FChooserEvaluationContext& Context, bool InValu
 {
 	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->SetVariable(Variable, InValue) == EPropertyBagResult::Success;
+		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
 	}
 	return false;
 }
@@ -77,7 +109,7 @@ bool FFloatAnimProperty::GetValue(FChooserEvaluationContext& Context, double& Ou
 {
 	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->GetVariable(Variable, OutResult) == EPropertyBagResult::Success;
+		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
 	}
 	return false;
 }
@@ -86,7 +118,7 @@ bool FFloatAnimProperty::SetValue(FChooserEvaluationContext& Context, double InV
 {
 	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
  	{
- 		return Instance->SetVariable(Variable, InValue) == EPropertyBagResult::Success;
+		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
  	}
  	return false;
 }
@@ -126,7 +158,7 @@ bool FEnumAnimProperty::GetValue(FChooserEvaluationContext& Context, uint8& OutR
 {
 	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->GetVariable(Variable, OutResult) == EPropertyBagResult::Success;
+		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
 	}
 	return false;
 }
@@ -135,7 +167,7 @@ bool FEnumAnimProperty::SetValue(FChooserEvaluationContext& Context, uint8 InVal
 {
 	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
 	{
-		return Instance->SetVariable(Variable, InValue) == EPropertyBagResult::Success;
+		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
 	}
 	return false;
 }
