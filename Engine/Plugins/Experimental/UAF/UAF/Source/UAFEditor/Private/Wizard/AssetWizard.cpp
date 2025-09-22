@@ -211,7 +211,7 @@ namespace UE::UAF::Editor
 					SkelMeshComp->SetRelativeTransform(RelativeTransform);
 				}
 
-				if (UAFComp && ModuleAssetPair)
+				if (UAFComp && ModuleAssetPair && SkelMeshComp && SkelMeshComp->GetSkeletalMeshAsset())
 				{
 					UAFComp->SetModule(CastChecked<UAnimNextModule>(ModuleAssetPair->UserAsset.Get()));
 				}
