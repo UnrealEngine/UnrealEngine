@@ -31,6 +31,8 @@ struct FTextLocation;
 enum class ETextFlowDirection : uint8;
 enum class ETextShapingMethod : uint8;
 
+DECLARE_DELEGATE_TwoParams(FOnCursorMovedWithSelection, const FTextLocation&, const FTextSelection&);
+
 /**
  * Editable text widget
  */
@@ -142,6 +144,9 @@ public:
 
 		/** Called whenever the text is committed.  This happens when the user presses enter or the text box loses focus. */
 		SLATE_EVENT( FOnTextCommitted, OnTextCommitted )
+	
+		/** Called whenever the user's selection or cursor position of the text in the text field has changed. */
+		SLATE_EVENT( FOnCursorMovedWithSelection, OnCursorMovedWithSelection )
 
 		/** Minimum width that a text block should be */
 		SLATE_ATTRIBUTE( float, MinDesiredWidth )
@@ -519,6 +524,9 @@ protected:
 
 	/** Called whenever the text is committed.  This happens when the user presses enter or the text box loses focus. */
 	FOnTextCommitted OnTextCommittedCallback;
+	
+	/** Called whenever the user's selection and/or cursor position of the text has changed. */
+	FOnCursorMovedWithSelection OnCursorMovedWithSelectionCallback;
 
 	/** Prevents the editable text from being smaller than desired in certain cases (e.g. when it is empty) */
 	TAttribute<float> MinDesiredWidth;

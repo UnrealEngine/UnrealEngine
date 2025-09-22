@@ -123,6 +123,9 @@ public:
 
 		/** Called whenever the text is committed.  This happens when the user presses enter or the text box loses focus. */
 		SLATE_EVENT( FOnTextCommitted, OnTextCommitted )
+	
+		/** Called whenever the user's selection or cursor position of the text in the text field has changed. */
+		SLATE_EVENT( FOnCursorMovedWithSelection, OnCursorMovedWithSelection )
 
 		/** Called whenever the text is changed programmatically or interactively by the user */
 		SLATE_EVENT( FOnVerifyTextChanged, OnVerifyTextChanged )
@@ -426,6 +429,9 @@ protected:
 
 	/** Callback when the editable text is committed. */
 	SLATE_API void OnEditableTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
+	
+	/** Callback when the user's cursor position and/or selection has changed. */
+	SLATE_API void OnEditableTextCursorMovedWithSelection(const FTextLocation& InLocation, const FTextSelection& TextSelection);
 
 	const FEditableTextBoxStyle* Style;
 
@@ -470,6 +476,9 @@ protected:
 
 	/** Callback to verify text when changed. Will return an error message to denote problems. */
 	FOnVerifyTextChanged OnVerifyTextChanged;
+	
+	/** Callback when the user's selection and/or cursor position of the text has changed. */
+	FOnCursorMovedWithSelection OnCursorMovedWithSelection;
 
 private:
 

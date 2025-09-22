@@ -11,6 +11,7 @@
 #include "Components/Widget.h"
 #include "Components/TextWidgetTypes.h"
 #include "Widgets/Text/ISlateEditableTextWidget.h"
+#include "Framework/Text/TextLayout.h"
 #include "EditableTextBox.generated.h"
 
 class SEditableTextBox;
@@ -31,6 +32,8 @@ public:
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEditableTextBoxChangedEvent, const FText&, Text);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEditableTextBoxCommittedEvent, const FText&, Text, ETextCommit::Type, CommitMethod);
+	
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEditableTextBoxCursorMovedWithSelectionEvent, const FTextLocation&, const FTextSelection&);
 
 public:
 	UE_DEPRECATED(5.1, "Direct access to Text is deprecated. Please use the getter or setter.")
@@ -142,6 +145,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="TextBox|Event")
 	FOnEditableTextBoxCommittedEvent OnTextCommitted;
 
+	/** Called whenever the user's selection and/or cursor position of the text has changed. */
+	FOnEditableTextBoxCursorMovedWithSelectionEvent OnCursorMovedWithSelectionEvent;
+	
 	/** Provide a alternative mechanism for error reporting. */
 	//SLATE_ARGUMENT(TSharedPtr<class IErrorReportingWidget>, ErrorReporting)
 
@@ -276,6 +282,7 @@ protected:
 
 	UMG_API virtual void HandleOnTextChanged(const FText& Text);
 	UMG_API virtual void HandleOnTextCommitted(const FText& Text, ETextCommit::Type CommitMethod);
+	UMG_API virtual void HandleOnCursorMovedWithSelection(const FTextLocation& InLocation, const FTextSelection& Selection);
 
 #if WITH_ACCESSIBILITY
 	UMG_API virtual TSharedPtr<SWidget> GetAccessibleWidget() const override;

@@ -104,6 +104,7 @@ TSharedRef<SWidget> UEditableTextBox::RebuildWidget()
 		.AllowContextMenu(AllowContextMenu)
 		.OnTextChanged(BIND_UOBJECT_DELEGATE(FOnTextChanged, HandleOnTextChanged))
 		.OnTextCommitted(BIND_UOBJECT_DELEGATE(FOnTextCommitted, HandleOnTextCommitted))
+		.OnCursorMovedWithSelection(BIND_UOBJECT_DELEGATE(FOnCursorMovedWithSelection, HandleOnCursorMovedWithSelection))
 		.VirtualKeyboardType(EVirtualKeyboardType::AsKeyboardType(KeyboardType.GetValue()))
 		.VirtualKeyboardOptions(VirtualKeyboardOptions)
 		.VirtualKeyboardTrigger(VirtualKeyboardTrigger)
@@ -395,6 +396,11 @@ void UEditableTextBox::HandleOnTextChanged(const FText& InText)
 		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::Text);
 		OnTextChanged.Broadcast(InText);
 	}
+}
+
+void UEditableTextBox::HandleOnCursorMovedWithSelection(const FTextLocation& InLocation, const FTextSelection& Selection)
+{
+	OnCursorMovedWithSelectionEvent.Broadcast(InLocation, Selection);
 }
 
 void UEditableTextBox::HandleOnTextCommitted(const FText& InText, ETextCommit::Type CommitMethod)

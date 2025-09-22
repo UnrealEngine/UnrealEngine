@@ -40,6 +40,7 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 	OnTextChanged = InArgs._OnTextChanged;
 	OnVerifyTextChanged = InArgs._OnVerifyTextChanged;
 	OnTextCommitted = InArgs._OnTextCommitted;
+	OnCursorMovedWithSelection = InArgs._OnCursorMovedWithSelection;
 
 	SBorder::Construct( SBorder::FArguments()
 		.BorderImage( this, &SEditableTextBox::GetBorderImage )
@@ -75,6 +76,7 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 					.ContextMenuExtender( InArgs._ContextMenuExtender )
 					.OnTextChanged(this, &SEditableTextBox::OnEditableTextChanged)
 					.OnTextCommitted(this, &SEditableTextBox::OnEditableTextCommitted)
+					.OnCursorMovedWithSelection(this, &SEditableTextBox::OnEditableTextCursorMovedWithSelection)
 					.MinDesiredWidth( InArgs._MinDesiredWidth )
 					.SelectAllTextOnCommit( InArgs._SelectAllTextOnCommit )
 					.SelectWordOnMouseDoubleClick(InArgs._SelectWordOnMouseDoubleClick)
@@ -542,4 +544,9 @@ void SEditableTextBox::OnEditableTextCommitted(const FText& InText, ETextCommit:
 	SetError(FText::GetEmpty());
 
 	OnTextCommitted.ExecuteIfBound(InText, InCommitType);
+}
+
+void SEditableTextBox::OnEditableTextCursorMovedWithSelection(const FTextLocation& InLocation, const FTextSelection& TextSelection)
+{
+	OnCursorMovedWithSelection.ExecuteIfBound(InLocation, TextSelection);
 }
