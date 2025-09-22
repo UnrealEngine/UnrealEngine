@@ -2682,7 +2682,17 @@ public:
 
     virtual bool CanFail(const CAstPackage* Package) const override { return false; }
 
-    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return nullptr; }
+    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override
+    {
+        for (const auto& RangeExpr : _RangeExprs)
+        {
+            if (const CExpressionBase* FirstAyncSubExpr = RangeExpr->FindFirstAsyncSubExpr(Program))
+            {
+                return FirstAyncSubExpr;
+            }
+        }
+        return nullptr;
+    }
 
     virtual bool operator==(const CExpressionBase& Other) const override
     {
@@ -2735,6 +2745,8 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_When; }
 
     virtual CUTF8String  GetErrorDesc() const override { return "when"; }
+
+    const CCaptureControlScope* _DomainScope{nullptr};
 };
 
 /**

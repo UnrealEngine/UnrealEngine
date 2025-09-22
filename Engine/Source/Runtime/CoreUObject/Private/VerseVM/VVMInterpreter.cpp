@@ -4325,16 +4325,6 @@ class AUTORTFM_DISABLE FInterpreter
 	NextPC = PC;                          \
 	State = FExecutionState(NextPC, Frame);
 
-#define RETURN_TO(PC, Frame)              \
-	if (Frame)                            \
-	{                                     \
-		UPDATE_EXECUTION_STATE(PC, Frame) \
-	}                                     \
-	else                                  \
-	{                                     \
-		NextPC = &StopInterpreterSentry;  \
-	}
-
 #define GET_FAILURE_CONTEXT [this] { \
 	return FailureContext();         \
 }
@@ -4943,7 +4933,17 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue Value = GetOperand(Op.Value);
 		VFrame* Frame = State.Frame;
 
-		RETURN_TO(Frame->CallerPC, Frame->CallerFrame.Get());
+		if (VFrame* CallerFrame = Frame->CallerFrame.Get())
+		{
+			UPDATE_EXECUTION_STATE(Frame->CallerPC, CallerFrame)
+			AutoRTFM::RecordOpenWrite(&Frame->CallerPC);
+			Frame->CallerPC = nullptr;
+			Frame->CallerFrame.SetTransactionally(Context, nullptr);
+		}
+		else
+		{
+			NextPC = &StopInterpreterSentry;
+		}
 
 		// TODO: Add a test where this unification fails at the top level with no return continuation.
 		DEF(Frame->ReturnSlot, Value);
