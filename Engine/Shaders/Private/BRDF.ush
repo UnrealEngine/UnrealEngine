@@ -229,19 +229,47 @@ float3 Diffuse_Gotanda( float3 DiffuseColor, float Roughness, float NoV, float N
 #endif
 }
 
-// [ Chan 2018, "Material Advances in Call of Duty: WWII" ]
-// It has been extended here to fade out retro reflectivity contribution from area light in order to avoid visual artefacts.
-#define DIFFUSE_CHAN_VERSION 2
-float3 Diffuse_Chan( float3 DiffuseColor, float a2, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight)
+// [Portsmouth et al. 2025, "EON: A Practical Energy-Preserving Rough Diffuse BRDF"]
+float3 Diffuse_EON( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoL )
+{
+	// Albedo inversion for EON model to maintain a consistent color with lambert
+	float3 Rho = DiffuseColor * (1.0 + (0.189468 - 0.189468 * DiffuseColor) * Roughness);
+
+	// This is the main shaping term from the Oren-Nayar model (with tweaks by Fujii)
+	float S = VoL - NoV * NoL;
+	float SOverT = max(S * rcp(max(1e-6, max(NoV, NoL))), S);
+	const float constant1_FON = 0.5f - 2.0f / (3.0f * PI);
+	// AF = rcp(1 + Roughness * constant1_FON) is nearly a straight line, so approximate it as such
+	float AF = 1 - Roughness * (1 - 1 / (1 + constant1_FON));
+	float f_ss = AF * (1 + Roughness * SOverT);
+
+	// 4th Order approximation from the paper is a bit too heavy, first order seems to work just as well
+	const float g1 = 0.262048f;
+	float GoverPi_V = g1 - g1 * NoV;
+	// Use (1 - Eo) only as a non-reciprocal approach to energy conservation
+	float f_ms = 1.0f - AF * (1 + Roughness * GoverPi_V);
+	// The Rho_ms term from the paper can be approximated as just Rho^2
+	return Rho * (f_ss + Rho * f_ms) * (1.0 / PI);
+}
+
+#define ROUGH_DIFFUSE_BRDF_VERSION 2
+// This models a rough surface that has a GGX NDF where each microfacet has a lambertian response. Various models have been proposed
+// to try and approximate this behavior.
+float3 Diffuse_GGX_Rough( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight )
 {
 	// We saturate each input to avoid out of range negative values which would result in weird darkening at the edge of meshes (resulting from tangent space interpolation).
 	NoV = saturate(NoV);
 	NoL = saturate(NoL);
 	VoH = saturate(VoH);
 	NoH = saturate(NoH);
-#if DIFFUSE_CHAN_VERSION == 2
-	// Updated model [Multiscattering Diffuse and Specular BRDFs, Danny Chan, 2024 - Unpublished]
-	const float Roughness = a2;
+#if ROUGH_DIFFUSE_BRDF_VERSION == 3
+	// It turns out the EON model in the range [0, 0.4] is nearly a perfect match to a ground truth
+	// simulation of diffuse microfacets oriented with a GGX NDF.
+	float VoL = 2 * VoH * VoH - 1;		// double angle identity to keep signature above consistent with other models
+	return Diffuse_EON(DiffuseColor, RetroReflectivityWeight * Roughness * 0.4, NoV, NoL, VoL);
+#elif ROUGH_DIFFUSE_BRDF_VERSION == 2
+	// [ Chan 2024, "Multiscattering Diffuse and Specular BRDFs", Unpublished manuscript ]
+	Roughness *= RetroReflectivityWeight;
 	const float Alpha = Roughness * Roughness;
 	// The original writeup uses an FSmooth term inspired by Burley diffuse to balance energy between spec/diffuse.
 	// However in our implementation the energy balance between diffuse and spec is handled externally, so we stick
@@ -250,10 +278,13 @@ float3 Diffuse_Chan( float3 DiffuseColor, float a2, float NoV, float NoL, float 
 	const float Scale = max(0.55 - 0.2 * Roughness, 1.25 - 1.6 * Roughness);
 	const float Bias = saturate(4 * Alpha);
 	const float FRough = Scale * (NoH + Bias) * rcp(NoH + 0.025) * VoH * VoH;
-	const float DiffuseSS = lerp(FSmooth, lerp(FSmooth, FRough, RetroReflectivityWeight), Roughness);
+	const float DiffuseSS = lerp(FSmooth, FRough, Roughness);
 	const float DiffuseMS = Alpha * 0.38;
 	return (1 / PI) * DiffuseColor * (DiffuseSS + DiffuseMS);
 #else
+	// [ Chan 2018, "Material Advances in Call of Duty: WWII" ]
+	// It has been extended here to fade out retro reflectivity contribution from area light in order to avoid visual artefacts.
+	float a2 = Pow4(Roughness);
 	// a2 = 2 / ( 1 + exp2( 18 * g )
 	float g = saturate( (1.0 / 18.0) * log2( 2 * rcpFast(a2) - 1 ) );
 
