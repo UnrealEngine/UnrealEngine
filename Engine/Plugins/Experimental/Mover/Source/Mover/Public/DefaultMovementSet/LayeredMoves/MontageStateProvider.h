@@ -17,15 +17,15 @@ struct FMoverAnimMontageState
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
 	TObjectPtr<UAnimMontage> Montage;
 
 	// Montage position when started (in unscaled seconds). 
-	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
 	float StartingMontagePosition = 0.0f;
 
 	// Rate at which this montage is intended to play
-	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
 	float PlayRate = 1.0f;
 
 
