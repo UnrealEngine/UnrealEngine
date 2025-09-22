@@ -47,6 +47,36 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
 		Assert.AreEqual(7, state!.Changelist);
 	}
+	
+	[TestMethod]
+	public async Task SyncWithViewAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain, view: ["-/Data/...", "/Data/moredata.txt"]);
+		
+		await pm.SyncAsync(7, -1, new SyncOptions(), CancellationToken.None);
+		ChangelistFixture cl = Fixture.StreamFooMain.GetChangelist(7);
+		ChangelistFixture clWithView = new (cl.Number, cl.Description, cl.StreamFiles.Where(x => x.ClientFile != "Data/data.txt").ToList());
+		clWithView.AssertDepotFiles(pm.DirectoryPath.FullName);
+		await pm.FinalizeAsync(CancellationToken.None);
+		
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(7, state!.Changelist);
+	}
+	
+	private const string Stream = "//Foo/Main";
+	private const string ClientName = "MyComputer";
+	
+	[TestMethod]
+	[DataRow("Platforms/...", "//Foo/Main/Platforms/... //MyComputer/Platforms/...")]
+	[DataRow(" Platforms/...", "//Foo/Main/Platforms/... //MyComputer/Platforms/...")]
+	[DataRow("/Engine/Build/...", "//Foo/Main/Engine/Build/... //MyComputer/Engine/Build/...")]
+	[DataRow("-/Engine/Docs/...", "-//Foo/Main/Engine/Docs/... //MyComputer/Engine/Docs/...")]
+	[DataRow("   -/Engine/Docs/...", "-//Foo/Main/Engine/Docs/... //MyComputer/Engine/Docs/...")]
+	public void ConvertHordeViews(string hordeView, string expected)
+	{
+		string actual = PerforceMaterializer.ConvertHordeViewToClientView(hordeView, Stream, ClientName);
+		Assert.AreEqual(expected, actual);
+	}
 
 	[TestMethod]
 	public async Task TestAllStatesAsync()
@@ -146,7 +176,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, pmState.Status);
 	}
 
-	private PerforceMaterializer CreatePm(StreamFixture stream, string? dataDir = null, string? identifier = "pmTest")
+	private PerforceMaterializer CreatePm(StreamFixture stream, string? dataDir = null, string? identifier = "pmTest", string[]? view = null)
 	{
 		ILogger logger = LoggerFactory.CreateLogger("PM");
 		RpcAgentWorkspace raw = new ()
@@ -157,6 +187,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 			Identifier = $"{TestGuid}-{identifier}",
 			Stream = stream.Root,
 		};
+		raw.View.AddRange(view ?? []);
 		PerforceMaterializerOptions options = new(dataDir ?? TempDir.FullName, raw);
 		return new PerforceMaterializer(options, NoOpTracer, logger);
 	}

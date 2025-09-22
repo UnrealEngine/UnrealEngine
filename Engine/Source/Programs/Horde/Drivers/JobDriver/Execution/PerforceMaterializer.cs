@@ -274,13 +274,25 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		string clientName = _perforceSettings.ClientName!;
 		string streamName = _options.AgentWorkspace.Stream;
 		
+		// Use a placeholder name to avoid conflicting with any existing client name
+		const string PlaceholderName = "horde-placeholder-name-pm";
+		
+		// Assume latest stream version is wanted. Should possibly be tied to current CL being synced
+		ClientRecord streamView = await _perforceWithoutClient.GetStreamViewAsync(PlaceholderName, streamName, -1, cancellationToken);
+		
+		List<string> hordeView = _options.AgentWorkspace.View.Select(x => ConvertHordeViewToClientView(x, streamName, clientName)).ToList();
+		List<string> view = [..streamView.View.Select(x => x.Replace(PlaceholderName, clientName, StringComparison.Ordinal)), ..hordeView];
+		
+		// Create a classic client while still applying the view from stream together with extra Horde-defined view entries.
+		// A stream-based client won't allow changing the view
 		ClientRecord newClient = new (clientName, _perforceSettings.UserName, _workspaceDir.FullName)
 		{
 			Host = _options.HostName ?? Environment.MachineName,
-			Stream = streamName,
 			Type = "partitioned",
 			Root = _workspaceDir.FullName,
+			Options = ClientOptions.Clobber,
 		};
+		newClient.View.AddRange(view);
 		Directory.CreateDirectory(newClient.Root);
 		
 		using ILoggerProgress status = _logger.BeginProgressScope(forceCreate ? "Force creating client ..." : "Updating client ...");
@@ -305,6 +317,21 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
 		return newClient;
+	}
+	
+	internal static string ConvertHordeViewToClientView(string hordeView, string stream, string clientName)
+	{
+		string exclude = "";
+		string path = hordeView.TrimStart();
+		bool isExclude = path[0] == '-';
+		if (isExclude)
+		{
+			exclude = "-";
+			path = path[1..]; // Strip minus
+		}
+
+		path = path[0] == '/' ? path : '/' + path;
+		return $"{exclude}{stream}{path} //{clientName}{path}";
 	}
 
 	private Task SaveStateAsync(TransactionStatus status, string client ,int changelist, int shelvedChangelist, CancellationToken cancellationToken)
