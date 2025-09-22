@@ -63,13 +63,22 @@ bool FEaseCurveLibraryMenu::AddMenuEntryForSerializer(FMenuBuilder& InMenuBuilde
 	if (InSerializer.HasAnyFlags(RF_ClassDefaultObject)
 		&& !InSerializer.GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
 	{
-		const FName IconBrushName = bInImport ? TEXT("Icons.Toolbar.Import") : TEXT("Icons.Toolbar.Export");
-
-		InMenuBuilder.AddMenuEntry(InSerializer.GetDisplayName(),
-			InSerializer.GetDisplayTooltip(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), IconBrushName),
-			FExecuteAction::CreateStatic(&FEaseCurveLibraryMenu::PromptForExport, &InSerializer, InWeakLibraryAssets)
-		);
+		if (bInImport)
+		{
+			InMenuBuilder.AddMenuEntry(InSerializer.GetDisplayName(),
+				InSerializer.GetDisplayTooltip(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Toolbar.Import")),
+				FExecuteAction::CreateStatic(&FEaseCurveLibraryMenu::PromptForImport, &InSerializer, InWeakLibraryAssets)
+			);
+		}
+		else
+		{
+			InMenuBuilder.AddMenuEntry(InSerializer.GetDisplayName(),
+				InSerializer.GetDisplayTooltip(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Toolbar.Export")),
+				FExecuteAction::CreateStatic(&FEaseCurveLibraryMenu::PromptForExport, &InSerializer, InWeakLibraryAssets)
+			);
+		}
 
 		return true;
 	}
@@ -119,7 +128,8 @@ void FEaseCurveLibraryMenu::PopulateImportMenu(FMenuBuilder& InMenuBuilder
 	{
 		if (UEaseCurveSerializer* const Serializer = *SerializerIt)
 		{
-			if (AddMenuEntryForSerializer(InMenuBuilder, *Serializer, /*bInImport=*/true, InWeakLibraryAssets))
+			if (Serializer->SupportsImport()
+				&& AddMenuEntryForSerializer(InMenuBuilder, *Serializer, /*bInImport=*/true, InWeakLibraryAssets))
 			{
 				bIsEmpty = false;
 			}
@@ -146,7 +156,8 @@ void FEaseCurveLibraryMenu::PopulateExportMenu(FMenuBuilder& InMenuBuilder
 	{
 		if (UEaseCurveSerializer* const Serializer = *SerializerIt)
 		{
-			if (AddMenuEntryForSerializer(InMenuBuilder, *Serializer, /*bInImport=*/false, InWeakLibraryAssets))
+			if (Serializer->SupportsExport()
+				&& AddMenuEntryForSerializer(InMenuBuilder, *Serializer, /*bInImport=*/false, InWeakLibraryAssets))
 			{
 				bIsEmpty = false;
 			}
@@ -165,45 +176,41 @@ void FEaseCurveLibraryMenu::PopulateExportMenu(FMenuBuilder& InMenuBuilder
 void FEaseCurveLibraryMenu::PromptForImport(UEaseCurveSerializer* const InSerializer
 	, const TSet<TWeakObjectPtr<UEaseCurveLibrary>> InWeakLibraryAssets)
 {
-	FString FilePath;
-	if (!InSerializer || !InSerializer->PromptUserForFilePath(FilePath, /*bInImport=*/true))
+	if (!InSerializer || !InSerializer->SupportsImport())
 	{
 		return;
 	}
 
-	TSet<UEaseCurveLibrary*> LibraryAssets;
+	FString FilePath;
 
-	for (const TWeakObjectPtr<UEaseCurveLibrary>& WeakLibraryAsset : InWeakLibraryAssets)
+	// Check for cancel if using file prompt
+	if (InSerializer->IsFileImport()
+		&& !InSerializer->PromptUserForFilePath(FilePath, /*bInImport=*/true))
 	{
-		if (WeakLibraryAsset.IsValid())
-		{
-			LibraryAssets.Add(WeakLibraryAsset.Get());
-		}
+		return;
 	}
 
-	InSerializer->Import(FilePath, LibraryAssets);
+	InSerializer->Import(FilePath, InWeakLibraryAssets);
 }
 
 void FEaseCurveLibraryMenu::PromptForExport(UEaseCurveSerializer* const InSerializer
 	, const TSet<TWeakObjectPtr<UEaseCurveLibrary>> InWeakLibraryAssets)
 {
-	FString FilePath;
-	if (!InSerializer || !InSerializer->PromptUserForFilePath(FilePath, /*bInImport=*/false))
+	if (!InSerializer || !InSerializer->SupportsExport())
 	{
 		return;
 	}
 
-	TSet<UEaseCurveLibrary*> LibraryAssets;
+	FString FilePath;
 
-	for (const TWeakObjectPtr<UEaseCurveLibrary>& WeakLibraryAsset : InWeakLibraryAssets)
+	// Check for cancel if using file prompt
+	if (InSerializer->IsFileExport()
+		&& !InSerializer->PromptUserForFilePath(FilePath, /*bInImport=*/false))
 	{
-		if (WeakLibraryAsset.IsValid())
-		{
-			LibraryAssets.Add(WeakLibraryAsset.Get());
-		}
+		return;
 	}
 
-	InSerializer->Export(FilePath, LibraryAssets);
+	InSerializer->Export(FilePath, InWeakLibraryAssets);
 }
 
 void FEaseCurveLibraryMenu::SetToDefaultPresets(const TSet<TWeakObjectPtr<UEaseCurveLibrary>> InWeakLibraryAssets)
