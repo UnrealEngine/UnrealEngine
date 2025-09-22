@@ -131,6 +131,8 @@ void FRigVMEditorBase::UnbindEditor()
 		}
 	}
 
+	FRigVMEditorModule::GetOnRequestFindNodeReferences().RemoveAll(this);
+
 	if (bRequestedReopen)
 	{
 		// Sometimes FPersonaToolkit::SetPreviewMesh will request an asset editor close and reopen. If
@@ -490,6 +492,8 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 	}
 
 	PropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::OnPropertyChanged);
+
+	FRigVMEditorModule::GetOnRequestFindNodeReferences().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::OnRequestFindNodeReferences);
 }
 
 void FRigVMEditorBase::HandleAssetRequestedOpen(UObject* InObject)
@@ -4454,6 +4458,36 @@ void FRigVMEditorBase::OnGraphEditorTick(const FGeometry& AllottedGeometry, cons
 bool FRigVMEditorBase::IsEditingSingleBlueprint() const
 {
 	return GetRigVMAssetInterface() != nullptr;
+}
+
+void FRigVMEditorBase::OnRequestFindNodeReferences(const UE::RigVMEditor::FRigVMEditorFindNodeReferencesParams Params)
+{
+	if (!Params.WeakRigVMAsset.IsValid() ||
+		Params.WeakRigVMAsset.Get() != GetRigVMAssetInterface().GetInterface())
+	{
+		return;
+	}
+
+	UClass* GeneratedClass = Params.WeakRigVMAsset.Get()->GetRigVMGeneratedClass();
+	const URigVMNode* Node = Params.WeakEdGraphNode.IsValid() ? Params.WeakEdGraphNode->GetModelNode() : nullptr;
+	if (!GeneratedClass ||
+		!Node)
+	{
+		return;
+	}
+
+	const FString SearchTerm = [Node, &Params]()
+		{
+			if (const URigVMVariableNode* VariableNode = Cast<const URigVMVariableNode>(Node))
+			{
+				return VariableNode->GetVariableName().ToString();
+			}
+			
+			return Node->GetNodeTitle();
+		}();
+
+	const bool bFindWithinBlueprint = !Params.bSearchInAllBlueprints;
+	SummonSearchUI(bFindWithinBlueprint, SearchTerm);
 }
 
 #undef LOCTEXT_NAMESPACE

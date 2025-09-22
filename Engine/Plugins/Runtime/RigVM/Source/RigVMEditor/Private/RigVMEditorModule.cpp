@@ -57,6 +57,8 @@ IMPLEMENT_MODULE(FRigVMEditorModule, RigVMEditor)
 TAutoConsoleVariable<bool> CVarRigVMUseNewEditor(TEXT("RigVM.UseNewEditor"), 0, TEXT("Use editor which does not inherit from BlueprintEditor."));
 TAutoConsoleVariable<bool> CVarRigVMUseDualEditor(TEXT("RigVM.UseDualEditor"), 0, TEXT("Use both legacy and new editor for A/B comparison."));
 
+UE::RigVMEditor::FRigVMEditorOnRequestFindNodeReferencesDelegate FRigVMEditorModule::OnRequestFindNodeReferences;
+
 FRigVMEditorModule& FRigVMEditorModule::Get()
 {
 	return FModuleManager::LoadModuleChecked< FRigVMEditorModule >(TEXT("RigVMEditor"));
@@ -666,18 +668,125 @@ void FRigVMEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMClient
 
 void FRigVMEditorModule::GetNodeActionsContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
-	if (!EdGraphNode || !ModelNode || !Menu)
+	const TScriptInterface<IRigVMAssetInterface> RigVMAsset = RigVMClientHost.GetObject();
+	if (!EdGraphNode || 
+		!ModelNode || 
+		!Menu || 
+		!RigVMAsset)
 	{
 		return;
 	}
 
-	// This section displays actions that are to be found under 'Node Actions' in other blueprint editors as well
-	FToolMenuSection& NodeActionsSection = Menu->AddSection("RigVMEditorContextMenuNodeActions", LOCTEXT("NodeActionsHeader", "Node Actions"));
+	const TWeakInterfacePtr<IRigVMAssetInterface> WeakRigVMAsset = RigVMAsset;
+	const TWeakObjectPtr<URigVMNode> WeakModelNode = ModelNode;
+	const TWeakObjectPtr<const URigVMEdGraphNode> WeakEdGraphNode = EdGraphNode;
 
-	NodeActionsSection.AddMenuEntry(
-		FGraphEditorCommands::Get().FindReferencesByNameLocal, 
-		LOCTEXT("FindReferencesByNameLabel", "Find References By Name")
+	const TSharedRef<FUICommandList> FindNodeFreferencesCommandList = MakeShared<FUICommandList>();
+
+	FindNodeFreferencesCommandList->MapAction(
+		FRigVMEditorCommands::Get().FindReferences,
+		FExecuteAction::CreateLambda(
+			[WeakRigVMAsset, WeakEdGraphNode]()
+			{
+				constexpr bool bSearchInAllBlueprints = false;
+
+				const UE::RigVMEditor::FRigVMEditorFindNodeReferencesParams FindNodeReferencesParams(
+					WeakRigVMAsset,
+					WeakEdGraphNode,
+					bSearchInAllBlueprints
+				);
+
+				OnRequestFindNodeReferences.Broadcast(FindNodeReferencesParams);
+			})
 	);
+
+	FindNodeFreferencesCommandList->MapAction(
+		FRigVMEditorCommands::Get().FindReferencesByNameLocal,
+		FExecuteAction::CreateLambda(
+			[WeakRigVMAsset, WeakEdGraphNode]()
+			{
+				constexpr bool bSearchInAllBlueprints = false;
+
+				const UE::RigVMEditor::FRigVMEditorFindNodeReferencesParams FindNodeReferencesParams(
+					WeakRigVMAsset,
+					WeakEdGraphNode,
+					bSearchInAllBlueprints
+				);
+
+				OnRequestFindNodeReferences.Broadcast(FindNodeReferencesParams);
+			})
+	);
+
+
+	FindNodeFreferencesCommandList->MapAction(
+		FRigVMEditorCommands::Get().FindReferencesByNameGlobal,
+		FExecuteAction::CreateLambda(
+			[WeakRigVMAsset, WeakEdGraphNode]()
+			{
+				constexpr bool bSearchInAllBlueprints = true;
+
+				const UE::RigVMEditor::FRigVMEditorFindNodeReferencesParams FindNodeReferencesParams(
+					WeakRigVMAsset,
+					WeakEdGraphNode,
+					bSearchInAllBlueprints
+				);
+
+				OnRequestFindNodeReferences.Broadcast(FindNodeReferencesParams);
+			})
+	);
+
+	// This section displays actions that are to be found under 'Node Actions' in other blueprint editors as well
+	FToolMenuSection& NodeActionsSection = Menu->AddSection(
+		"RigVMEditorContextMenuNodeActions",
+		LOCTEXT("NodeActionsHeader", "Node Actions"));
+
+	const bool bShowSubMenu = [EdGraphNode]()
+		{
+			if (const URigVMNode* Node = EdGraphNode->GetModelNode())
+			{
+				return
+					Node->IsA(URigVMVariableNode::StaticClass()) ||
+					Node->IsA(URigVMUnitNode::StaticClass()) ||
+					Node->IsA(URigVMFunctionReferenceNode::StaticClass());
+			}
+
+			return false;
+		}();
+
+	const FText FindReferencesLabel = LOCTEXT("FindReferencesLabel", "Find References");
+	const FText FindReferencesTooltip = LOCTEXT("FindReferencesTooltip", "Options for finding references to class members");
+
+	if (bShowSubMenu)
+	{
+		NodeActionsSection.AddSubMenu(
+			"FindReferenceSubMenu",
+			FindReferencesLabel,
+			FindReferencesTooltip,
+			FNewToolMenuDelegate::CreateLambda([FindNodeFreferencesCommandList](UToolMenu* InMenu)
+				{
+					if (InMenu)
+					{
+						FToolMenuSection& FindReferencesSection = InMenu->AddSection(
+							"FindReferencesSection",
+							FText::GetEmpty());
+
+						FindReferencesSection.AddMenuEntry(FRigVMEditorCommands::Get().FindReferencesByNameLocal)
+							.SetCommandList(FindNodeFreferencesCommandList);
+
+						FindReferencesSection.AddMenuEntry(FRigVMEditorCommands::Get().FindReferencesByNameGlobal)
+							.SetCommandList(FindNodeFreferencesCommandList);
+					}
+				})
+		);		
+	}
+	else
+	{
+		NodeActionsSection.AddMenuEntry(
+			FRigVMEditorCommands::Get().FindReferences,
+			FindReferencesLabel,
+			FindReferencesTooltip)
+			.SetCommandList(FindNodeFreferencesCommandList);
+	}
 }
 
 void FRigVMEditorModule::GetNodeWorkflowContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const

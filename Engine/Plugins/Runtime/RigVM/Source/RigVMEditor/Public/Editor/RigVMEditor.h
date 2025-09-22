@@ -614,6 +614,10 @@ protected:
 
 	friend class SRigVMExecutionStackView;
 	friend class SRigVMEditorGraphExplorer;
+
+private:
+	/** Called when the editor module requests finding nodes */
+	void OnRequestFindNodeReferences(const UE::RigVMEditor::FRigVMEditorFindNodeReferencesParams Params);
 };
 
 struct FRigVMEditorZoomLevelsContainer : public FZoomLevelsContainer

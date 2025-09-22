@@ -214,8 +214,9 @@ private:
 	bool OnRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName);
 	bool OnCanRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName, FText& OutErrorMessage) const;
 
-	void OnFindReference(bool bSearchAllBlueprints);
-	bool CanFindReference() const;
+	void OnFindReferences(const bool bSearchAllBlueprints);
+	bool CanFindReferences() const;
+
 	void OnRemoveUnusedFunctions();
 	bool CanRemoveUnusedFunctions() const;
 	void OnRemoveUnusedVariables();

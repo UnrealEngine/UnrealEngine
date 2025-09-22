@@ -21,6 +21,7 @@
 
 class URigVMAssetInterface;
 class IRigVMAssetInterface;
+class IRigVMEditorModule;
 class URigVMUserWorkflowOptions;
 class URigVMPin;
 class URigVMNode;
@@ -44,6 +45,33 @@ namespace ERefreshRigVMEditorReason
 		PostUndo,
 		UnknownReason
 	};
+}
+
+namespace UE::RigVMEditor
+{
+	/** Params when finding references for a node */
+	struct FRigVMEditorFindNodeReferencesParams
+	{
+		FRigVMEditorFindNodeReferencesParams(
+			const TWeakInterfacePtr<IRigVMAssetInterface> InRigVMAsset,
+			const TWeakObjectPtr<const URigVMEdGraphNode> InEdGraphNode,
+			const bool bInSearchInAllBlueprints)
+			: WeakRigVMAsset(InRigVMAsset)
+			, WeakEdGraphNode(InEdGraphNode)
+			, bSearchInAllBlueprints(bInSearchInAllBlueprints)
+		{}
+
+		/** The asset that contains the node */
+		const TWeakInterfacePtr<IRigVMAssetInterface> WeakRigVMAsset;
+
+		/** The ed graph node */
+		const TWeakObjectPtr<const URigVMEdGraphNode> WeakEdGraphNode;
+
+		/** If true, searches in all blueprints */
+		const bool bSearchInAllBlueprints;
+	};
+
+	DECLARE_EVENT_OneParam(IRigVMEditorModule, FRigVMEditorOnRequestFindNodeReferencesDelegate, FRigVMEditorFindNodeReferencesParams /** FindNodeReferencesParams */);
 }
 
 // shallow interface declaration for use within RigVMDeveloper 
@@ -110,6 +138,9 @@ public:
 
 	UE_API virtual FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj) const override;
 
+	/** Returns an event broadcast when finding references for a node is requested */
+	static UE::RigVMEditor::FRigVMEditorOnRequestFindNodeReferencesDelegate& GetOnRequestFindNodeReferences() { return OnRequestFindNodeReferences; }
+
 protected:
 
 	UE_API bool IsRigVMEditorModuleBase() const;
@@ -165,6 +196,9 @@ private:
 	UE_API void HandleNewBlueprintCreated(UBlueprint* InBlueprint);
 
 	UE_API bool ShowWorkflowOptionsDialog(URigVMUserWorkflowOptions* InOptions) const;
+
+	/** Event broadcast when finding references for a node is requested */
+	static UE::RigVMEditor::FRigVMEditorOnRequestFindNodeReferencesDelegate OnRequestFindNodeReferences;
 
 	friend class URigVMEdGraphNode;
 };
