@@ -14,6 +14,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/StructuredArchiveSlots.h"
+#include "Serialization/ImportTypeHierarchy.h"
 #include "Templates/RefCounting.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/NameTypes.h"
@@ -418,7 +419,10 @@ public:
 	
 	/** Raw/bulk data references */
 	TArray<FObjectDataResource> DataResourceMap;
-	
+
+	/** Map of hierarchical type information for FObjectImport Struct entries in the package */
+	TMap<FPackageIndex, UE::Serialization::Private::FImportTypeHierarchy> ImportTypeHierarchies;
+
 	/** If true, filter out exports that are for clients but not servers */
 	bool					FilterClientButNotServer;
 

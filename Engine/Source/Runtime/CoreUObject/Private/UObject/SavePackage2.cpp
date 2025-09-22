@@ -35,6 +35,7 @@
 #include "Serialization/PackageWriter.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "Serialization/UnversionedPropertySerialization.h"
+#include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/DebugSerializationFlags.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -1657,6 +1658,63 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 			}
 		}
 
+#if WITH_EDITORONLY_DATA
+		// Build ImportTypeHierarchies
+		if (!SaveContext.IsCooking())
+		{
+			SCOPED_SAVETIMER(UPackage_Save_BuildImportTypeHierarchies);
+
+			for (FObjectExport& Export : Linker->ExportMap)
+			{
+				if (!Export.ClassIndex.IsNull() && Export.ClassIndex.IsImport())
+				{
+					FObjectImport& ClassImport = Linker->ImportMap[Export.ClassIndex.ToImport()];
+
+					if (ClassImport.XObject)
+					{
+						UStruct* Struct = Cast<UStruct>(ClassImport.XObject);
+						if (Struct)
+						{
+							const FPackageIndex PackageIndex = Linker->MapObject(ClassImport.XObject);
+							// This should always be in the import table already.
+							if (ensureMsgf(!PackageIndex.IsNull(), TEXT("%s: Struct object: '%s' is not mapped"), *Linker->LinkerRoot->GetFullName(), *Struct->GetFullName()))
+							{
+								// Skip already processed class imports.
+								if (!Linker->ImportTypeHierarchies.Contains(PackageIndex))
+								{
+									// To avoid bloating the ImportTypeHierarchy table only create entries for types 
+									// that support PropertyBag placeholders.
+									if (UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct))
+									{
+										UE::Serialization::Private::FImportTypeHierarchy& ImportTypeHierarchy = Linker->ImportTypeHierarchies.Add(PackageIndex);
+
+										UStruct* SuperStruct = Struct->GetSuperStruct();
+
+										while (SuperStruct && (SuperStruct != UObject::StaticClass()))
+										{
+											UClass* SuperStructClass = SuperStruct->GetClass();
+											UPackage* SuperStructPackage = SuperStruct->GetPackage();
+
+											UE::Serialization::Private::FTypeResource SuperType;
+											SuperType.TypeName = SuperStruct->GetFName();
+											SuperType.PackageName = SuperStructPackage ? SuperStructPackage->GetFName() : NAME_None;
+											SuperType.ClassName = SuperStructClass ? SuperStructClass->GetFName() : NAME_None;
+											SuperType.ClassPackageName = (SuperStructClass && SuperStructClass->GetPackage()) ? SuperStructClass->GetPackage()->GetFName() : NAME_None;
+
+											ImportTypeHierarchy.AddSuperType(MoveTemp(SuperType));
+
+											SuperStruct = SuperStruct->GetSuperStruct();
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+#endif
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		for (FCellImport& CellImport : Linker->CellImportMap)
 		{
@@ -2432,6 +2490,27 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 		Linker->Summary.SoftPackageReferencesOffset = 0;
 		Linker->Summary.SearchableNamesOffset = 0;
 	}
+
+	// Write ImportTypeHierarchies
+#if WITH_EDITORONLY_DATA
+	Linker->Summary.ImportTypeHierarchiesCount = 0;
+	Linker->Summary.ImportTypeHierarchiesOffset = 0;
+
+	if (!SaveContext.IsCooking())
+	{
+		SCOPED_SAVETIMER(UPackage_Save_SaveImportTypeHierarchies);
+		
+		Linker->Summary.ImportTypeHierarchiesOffset = (int32)Linker->Tell();
+		Linker->Summary.ImportTypeHierarchiesCount = Linker->ImportTypeHierarchies.Num();
+
+		// Sort before saving to keep the entry order consistent.
+		Linker->ImportTypeHierarchies.KeySort(TLess<FPackageIndex>());
+
+		FStructuredArchive::FStream ImportTypeHierarchyStream = StructuredArchiveRoot.EnterStream(TEXT("ImportTypeHierarchies"));
+
+		ImportTypeHierarchyStream << Linker->ImportTypeHierarchies;
+	}
+#endif
 
 	// Save thumbnails
 	{

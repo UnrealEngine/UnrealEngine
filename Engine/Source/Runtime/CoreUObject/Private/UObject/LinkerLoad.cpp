@@ -60,6 +60,7 @@
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "Serialization/LoadTimeTracePrivate.h"
 #include "Serialization/EditorBulkData.h"
+#include "Serialization/ImportTypeHierarchy.h"
 #include "HAL/FileManager.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ICookInfo.h"
@@ -1033,6 +1034,14 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, 
 		Status = SerializeDataResourceMap();
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (Status == LINKER_Loaded)
+	{
+		SCOPED_LOADTIMER(LinkerLoad_SerializeImportTypeHierarchies);
+		Status = SerializeImportTypeHierarchies();
+	}
+#endif
+
 	TRACE_LOADTIME_END_PROCESS_SUMMARY;
 
 	// Finalize creation process.
@@ -1168,6 +1177,7 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , bUseTimeLimit(false)
 , bUseFullTimeLimit(false)
 , bLoaderNeedsEngineVersionChecks(true)
+, bHasSerializedImportTypeHierarchies(false)
 #if WITH_EDITOR
 , bExportsDuplicatesFixed(false)
 , bIsPackageRelocated(false)
@@ -1725,6 +1735,8 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageFileSummary()
 		GatherableTextDataMap.Empty(Summary.GatherableTextDataCount);
 		NameMap.Empty(Summary.NameCount);
 		// Depends map gets pre-sized in SerializeDependsMap if used.
+
+		ImportTypeHierarchies.Empty(Summary.ImportTypeHierarchiesCount);
 
 		// Avoid serializing it again.
 		bHasSerializedPackageFileSummary = true;
@@ -2704,6 +2716,34 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeDataResourceMap()
 
 	return LINKER_Loaded;
 }
+
+#if WITH_EDITORONLY_DATA
+
+FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FLinkerLoad::SerializeImportTypeHierarchies"), STAT_LinkerLoad_SerializeImportTypeHierarchies, STATGROUP_LinkerLoad);
+
+	// Skip serializing import types if the package does not include any
+	if (bHasSerializedImportTypeHierarchies || (Summary.ImportTypeHierarchiesCount == 0) || (Summary.ImportTypeHierarchiesOffset == 0))
+	{
+		return LINKER_Loaded;
+	}
+
+	if (!IsTextFormat())
+	{
+		Seek(Summary.ImportTypeHierarchiesOffset);
+	}
+
+	FStructuredArchive::FStream Stream = StructuredArchiveRootRecord->EnterStream(TEXT("ImportTypeHierarchies"));
+	Stream << ImportTypeHierarchies;
+
+	bHasSerializedImportTypeHierarchies = true;
+
+	// Return whether we finished this step and it's safe to start with the next.
+	return !IsTimeLimitExceeded(TEXT("serializing import type hierarchies")) ? LINKER_Loaded : LINKER_TimedOut;
+}
+
+#endif // WITH_EDITORONLY_DATA
 
 /**
  * Serializes thumbnails
@@ -4326,7 +4366,10 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 	{
 		if (UClass* ImportClass = FindObjectFast<UClass>(ImportClassPackage, Import.ClassName, EFindObjectFlags::None))
 		{
-			if (UE::CanCreatePropertyBagPlaceholderTypeForImportClass(ImportClass))
+			FPackageIndex ImportPackageIndex = FPackageIndex::FromImport(ImportIndex);
+			const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy = ImportTypeHierarchies.Find(ImportPackageIndex);
+
+			if (UE::CanCreatePropertyBagPlaceholderTypeForImportClass(ImportClass, ImportTypeHierarchy))
 			{
 				// If the outer package import is also missing, create it now so that the full path remains the same. 
 				UPackage* ClassObjectPackage = Cast<UPackage>(IndexToObject(Import.OuterIndex));
@@ -5196,6 +5239,22 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 		if( !Export.SuperIndex.IsNull() )
 		{
 			UStruct* SuperStruct = (UStruct*)IndexToObject( Export.SuperIndex );
+
+#if WITH_EDITOR
+			if (!SuperStruct)
+			{
+				// Try creating a placeholder type for the super struct. 
+				if (Export.SuperIndex.IsImport())
+				{
+					SuperStruct = TryCreatePlaceholderClassImport(Export.SuperIndex.ToImport());
+				}
+				else
+				{
+					SuperStruct = TryCreatePlaceholderClassForExport(Export.SuperIndex.ToExport());
+				}
+			}
+#endif
+
 			if( !SuperStruct )
 			{
 				if( LoadClass->IsChildOf(UFunction::StaticClass()) )

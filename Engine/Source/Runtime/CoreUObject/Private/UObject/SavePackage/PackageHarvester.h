@@ -164,6 +164,10 @@ private:
 	void HarvestCellImport(Verse::VCell* InCell);
 #endif
 
+#if WITH_EDITORONLY_DATA
+	void HarvestImportTypeHierarchyNames(const UObject* Import);
+#endif
+
 	void AppendCurrentExportDependencies();
 	FString GetUnsaveableReason(UObject* Required, ESaveRealm RealmInWhichItIsUnsaveable);
 	ESaveableStatus GetSaveableStatusForRealm(UObject* Obj, ESaveRealm RealmInWhichItIsUnsaveable,

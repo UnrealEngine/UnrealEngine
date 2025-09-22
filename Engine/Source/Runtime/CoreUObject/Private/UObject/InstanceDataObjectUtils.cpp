@@ -15,6 +15,7 @@
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/ArchiveCountMem.h"
+#include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
@@ -269,7 +270,9 @@ namespace UE
 	static const FName NAME_IsInstanceDataObjectStruct(ANSITEXTVIEW("IsInstanceDataObjectClass"));
 	static const FName NAME_ContainsLoosePropertiesMetadata(ANSITEXTVIEW("ContainsLooseProperties"));
 	static const FName NAME_VerseClass(ANSITEXTVIEW("VerseClass"));
+	static const FName NAME_BlueprintGeneratedClass(ANSITEXTVIEW("BlueprintGeneratedClass"));
 	static const FName NAME_VerseDevice(ANSITEXTVIEW("VerseDevice_C"));
+	static const FName NAME_Entity(ANSITEXTVIEW("entity"));
 	static const FName NAME_IDOMapKey(ANSITEXTVIEW("Key"));
 	static const FName NAME_IDOMapValue(ANSITEXTVIEW("Value"));
 
@@ -672,7 +675,6 @@ namespace UE
 
 	static const UObject* GetBlueprintGeneratedObject(const UObject* InObject)
 	{
-		static const FName NAME_BlueprintGeneratedClass("BlueprintGeneratedClass");
 		const UObject* Current = InObject;
 		while (Current && !Current->IsA<UPackage>())
 		{
@@ -772,10 +774,62 @@ namespace UE
 		}
 	}
 
-	bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ImportClass)
+	bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ClassKind, const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy)
 	{
-		// @todo - Expand to other import types (e.g. prefab BPs) later; for now restricted to Verse class objects only.
-		return ImportClass && ImportClass->GetFName() == NAME_VerseClass;
+		bool bResult = false;
+
+		if (ClassKind)
+		{
+			// @todo - Expand to other import types (e.g. non-prefab BPs) later; for now restricted to Verse class objects and entity prefabs.
+
+			if (ClassKind->GetFName() == NAME_VerseClass)
+			{
+				bResult = true;
+			}
+			else if (ImportTypeHierarchy && (ClassKind->GetFName() == NAME_BlueprintGeneratedClass))
+			{
+				const TArray<UE::Serialization::Private::FTypeResource>& SuperTypes = ImportTypeHierarchy->GetSuperTypes();
+
+				for (const UE::Serialization::Private::FTypeResource& SuperType : SuperTypes)
+				{
+					if (SuperType.TypeName == NAME_Entity)
+					{
+						bResult = true;
+						break;
+					}
+				}
+			}
+		}
+
+		return bResult;
+	}
+
+	bool CanCreatePropertyBagPlaceholderForType(const UClass* ClassKind, const UStruct* Type)
+	{
+		bool bResult = false;
+
+		if (CanCreatePropertyBagPlaceholderTypeForImportClass(ClassKind, /*ImportTypeHierarchy*/nullptr))
+		{
+			bResult = true;
+		}
+		else
+		{
+			// See comment in CanCreatePropertyBagPlaceholderTypeForImportClass: for now we only
+			// support BlueprintGeneratedClasses that are entity prefabs.
+			if (Type && ClassKind && (ClassKind->GetFName() == NAME_BlueprintGeneratedClass))
+			{
+				for (const UStruct* Struct : Type->GetSuperStructIterator())
+				{
+					if (Struct->GetFName() == NAME_Entity)
+					{
+						bResult = true;
+						break;
+					}
+				}
+			}
+		}
+
+		return bResult;
 	}
 
 	bool IsClassOfInstanceDataObjectClass(const UStruct* Class)

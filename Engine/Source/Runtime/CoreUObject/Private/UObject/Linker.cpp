@@ -200,6 +200,7 @@ void FLinker::Serialize( FArchive& Ar )
 		Ar << SoftPackageReferenceList;
 		Ar << GatherableTextDataMap;
 		Ar << SearchableNamesMap;
+		Ar << ImportTypeHierarchies;
 	}
 }
 
