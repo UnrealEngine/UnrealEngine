@@ -163,7 +163,7 @@ void FRCAssetPathElementCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 			.IsFocusable(false)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("RCInputButtonAssetPath", "RCInput"))
+				.Text(LOCTEXT("RCInputButtonAssetPath", "Controller"))
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 			]
 		]

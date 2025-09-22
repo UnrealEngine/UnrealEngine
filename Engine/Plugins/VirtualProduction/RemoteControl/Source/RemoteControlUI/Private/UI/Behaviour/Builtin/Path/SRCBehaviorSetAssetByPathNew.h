@@ -31,7 +31,7 @@ private:
 
 private:
 	/** The Behaviour (UI model) associated with us */
-	TWeakPtr<const FRCSetAssetByPathBehaviorModelNew> SetAssetByPathWeakPtr;
+	TWeakPtr<FRCSetAssetByPathBehaviorModelNew> SetAssetByPathWeakPtr;
 
 	/** The PathBehaviour associated with us */
 	TWeakObjectPtr<URCSetAssetByPathBehaviorNew> PathBehaviour;

@@ -6,14 +6,17 @@
 #include "RemoteControlEntity.h"
 #include "UI/Behaviour/RCBehaviourModel.h"
 
+class FString;
 class IDetailTreeNode;
 class ITableRow;
 class SBox;
+class SHorizontalBox;
 class SImage;
 class STableViewBase;
 class URCSetAssetByPathBehaviorNew;
 enum class EItemDropZone;
 struct FRCPathBehaviorElementRow;
+struct FRCSetAssetByPathBehaviorNewPathElement;
 template<typename T> class SListView;
 
 /*
@@ -52,6 +55,9 @@ public:
 	/** Refresh the PreviewPath */
 	void RefreshPreview() const;
 
+	/** Refresh the validity state of the path elements. */
+	void RefreshValidity();
+
 	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, class FEditPropertyChain* InPropertyThatChanged) override;
 
 	void ReorderElementItems(int32 InDroppedOnIndex, EItemDropZone InDropZone, int32 InDroppedIndex);
@@ -69,6 +75,10 @@ private:
 	/** Creates a row for the elements view. */
 	TSharedRef<ITableRow> OnGenerateWidgetForList(TSharedPtr<FRCPathBehaviorElementRow> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 
+	void RefreshValidity_Internal(TConstArrayView<FRCSetAssetByPathBehaviorNewPathElement> InPathStack);
+	
+	void RefreshValidity_External(TConstArrayView<FRCSetAssetByPathBehaviorNewPathElement> InPathStack);
+
 private:
 	/** The SetAssetByPath Behaviour associated with this Model */
 	TWeakObjectPtr<URCSetAssetByPathBehaviorNew> SetAssetByPathBehaviorWeakPtr;
@@ -83,7 +93,7 @@ private:
 	TArray<TSharedPtr<FRCPathBehaviorElementRow>> ElementItems;
 
 	/** Pointer to the Preview Text Widget for the Path */
-	TSharedPtr<STextBlock> PreviewPathWidget;
+	TSharedPtr<SHorizontalBox> PreviewPathWidget;
 
 	/** Image showing whether the path is valid or not. */
 	TSharedPtr<SImage> ValidationImage;

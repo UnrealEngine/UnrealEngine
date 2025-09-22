@@ -30,8 +30,11 @@
 
 namespace UE::RemoteControl::UI::Private
 {
-	constexpr const TCHAR* ErrorImage = TEXT("SourceControl.StatusIcon.Error");
-	constexpr const TCHAR* ValidImage = TEXT("SourceControl.StatusIcon.On");
+	namespace SetAssetByPathBehaviorModelNew
+	{
+		constexpr const TCHAR* ErrorImage = TEXT("SourceControl.StatusIcon.Error");
+		constexpr const TCHAR* ValidImage = TEXT("SourceControl.StatusIcon.On");
+	}
 }
 
 FRCSetAssetByPathBehaviorModelNew::FRCSetAssetByPathBehaviorModelNew(URCSetAssetByPathBehaviorNew* InSetAssetByPathBehavior, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel)
@@ -42,10 +45,7 @@ FRCSetAssetByPathBehaviorModelNew::FRCSetAssetByPathBehaviorModelNew(URCSetAsset
 
 void FRCSetAssetByPathBehaviorModelNew::Initialize()
 {
-	PreviewPathWidget = SNew(STextBlock)
-		.AutoWrapText(true)
-		.Font(DEFAULT_FONT("Regular", 10));
-
+	PreviewPathWidget = SNew(SHorizontalBox);
 	PathArrayWidget = SNew(SBox);
 
 	ElementsView = SNew(SListView<TSharedPtr<FRCPathBehaviorElementRow>>)
@@ -154,7 +154,6 @@ TSharedRef<SWidget> FRCSetAssetByPathBehaviorModelNew::GetPropertyWidget()
 				PreviewPathWidget->AsShared()
 			]
 		];
-
 	
 	return 	SNew(SHorizontalBox)
 		.Clipping(EWidgetClipping::OnDemand)
@@ -171,6 +170,7 @@ void FRCSetAssetByPathBehaviorModelNew::NotifyControllerValueChanged(TSharedPtr<
 {
 	// Update the preview when a controller change to always get the correct path
 	RefreshPreview();
+	RefreshValidity();
 }
 
 TSharedPtr<SRCLogicPanelListBase> FRCSetAssetByPathBehaviorModelNew::GetActionsListWidget(TSharedRef<SRCActionPanel> InActionPanel)
@@ -180,33 +180,118 @@ TSharedPtr<SRCLogicPanelListBase> FRCSetAssetByPathBehaviorModelNew::GetActionsL
 
 void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 {
-	FString PreviewText = LOCTEXT("InvalidPath", "Invalid Path!").ToString();
-	bool bInternal = true;
+	PreviewPathWidget->ClearChildren();
 
-	if (URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = SetAssetByPathBehaviorWeakPtr.Get())
+	URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = SetAssetByPathBehaviorWeakPtr.Get();
+
+	if (!SetAssetByPathBehavior)
 	{
-		PreviewText = SetAssetByPathBehavior->GetCurrentPath();
-		bInternal = SetAssetByPathBehavior->bInternal;
-	}
+		PreviewPathWidget->AddSlot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.Font(DEFAULT_FONT("Regular", 10))
+				.Text(LOCTEXT("InvalidPath", "Invalid Path!"))
+			];
 
-	PreviewPathWidget->SetText(FText::FromString(PreviewText));
+		ValidationImage->SetImage(FAppStyle::Get().GetBrush(UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::ErrorImage));
+		ValidationImage->SetToolTipText(LOCTEXT("InvalidImageTooltip", "Path does not point to a valid asset!"));
+
+		return;
+	}
 
 	bool bIsValidPath = false;
 
+	const TArray<FRCSetAssetByPathBehaviorNewPathElement> PathElements = SetAssetByPathBehavior->GetPathElements();
+	const bool bInternal = SetAssetByPathBehavior->bInternal;
+
+	FString Path;
+	
+	if (bInternal)
+	{
+		PreviewPathWidget->AddSlot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.Font(DEFAULT_FONT("Regular", 10))
+				.Text(FText::FromString(UE::RemoteControl::Logic::SetAssetByPathNew::ContentFolder))
+			];
+	}
+
+	TArray<TTuple<FName, FString>> ControllerValues;
+
+	for (const FRCSetAssetByPathBehaviorNewPathElement& PathElement : PathElements)
+	{
+		if (PathElement.bIsController)
+		{
+			if (PathElement.Controller)
+			{
+				ControllerValues.Add({PathElement.Controller->DisplayName, PathElement.Path});
+			}
+			else
+			{
+				ControllerValues.Add({TEXT("{InvalidController}"), PathElement.Path});
+			}			
+		}
+
+		if (PathElement.bIsError)
+		{
+			if (PathElement.Path.IsEmpty())
+			{
+				PreviewPathWidget->AddSlot()
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.AutoWrapText(true)
+						.Font(DEFAULT_FONT("Regular", 10))
+						.Text(LOCTEXT("NoControllerValue", "{Missing_Value}"))
+						.ColorAndOpacity(FStyleColors::AccentGray.GetSpecifiedColor())
+					];
+			}
+			else
+			{
+				PreviewPathWidget->AddSlot()
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.AutoWrapText(true)
+						.Font(DEFAULT_FONT("Regular", 10))
+						.Text(FText::FromString(FString(TEXT("{")) + PathElement.Path + FString(TEXT("}"))))
+						.ColorAndOpacity(FStyleColors::AccentGray.GetSpecifiedColor())
+					];
+			}
+		}
+		else
+		{
+			Path += PathElement.Path;
+
+			PreviewPathWidget->AddSlot()
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.AutoWrapText(true)
+					.Font(DEFAULT_FONT("Regular", 10))
+					.Text(FText::FromString(PathElement.Path))
+				];
+		}
+	}
+
 	if (!bInternal)
 	{
-		bIsValidPath = FPaths::FileExists(PreviewText);
+		bIsValidPath = FPaths::FileExists(Path);
 	}
 	else
 	{
 		// Specifying a path without the internal package name works, but cannot be found by the asset registry.
 		// Double up the last path element if it does not contain a dot to complete the path.
 		FAssetData AssetData;
-		FString CorrectedPath = PreviewText;
+		FString CorrectedPath = UE::RemoteControl::Logic::SetAssetByPathNew::ContentFolder + Path;
 
 		if (!CorrectedPath.EndsWith(TEXT("/")))
 		{
-			const FString Filename = FPaths::GetCleanFilename(PreviewText);
+			const FString Filename = FPaths::GetCleanFilename(CorrectedPath);
 			int32 DotIndex;
 
 			if (!Filename.FindChar(TEXT('.'), DotIndex))
@@ -217,18 +302,68 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 
 		bIsValidPath = IAssetRegistry::Get()->TryGetAssetByObjectPath(CorrectedPath, AssetData) == UE::AssetRegistry::EExists::Exists;
 	}
-	
+
 	ValidationImage->SetImage(FAppStyle::Get().GetBrush(
 		bIsValidPath
-			? UE::RemoteControl::UI::Private::ValidImage
-			: UE::RemoteControl::UI::Private::ErrorImage
+			? UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::ValidImage
+			: UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::ErrorImage
 	));
 
-	ValidationImage->SetToolTipText(
-		bIsValidPath
-			? LOCTEXT("ValidImageTooltip", "Path points to a valid asset.")
-			: LOCTEXT("InvalidImageTooltip", "Path does not point to a valid asset!")
-	);
+	FText Tooltip = bIsValidPath
+		? LOCTEXT("ValidImageTooltip", "Path points to a valid asset.")
+		: LOCTEXT("InvalidImageTooltip", "Path does not point to a valid asset!");
+
+	if (!ControllerValues.IsEmpty())
+	{
+		const FText ControllerValueFormat = LOCTEXT("ControllerValueFormat", "- {0}: {1}");
+		TArray<FText> ControllerValueTexts;
+
+		for (const TTuple<FName, FString>& ControllerValue : ControllerValues)
+		{
+			ControllerValueTexts.Add(
+				FText::Format(ControllerValueFormat, FText::FromName(ControllerValue.Key), FText::FromString(ControllerValue.Value))
+			);
+		}
+
+		Tooltip = FText::Format(
+			LOCTEXT("ControllerValuesTooltipFormat", "{0}\n\nController Values:\n{1}"),
+			Tooltip, 
+			FText::Join(INVTEXT("\n"), ControllerValueTexts)
+		);
+	}
+
+	ValidationImage->SetToolTipText(Tooltip);
+}
+
+void FRCSetAssetByPathBehaviorModelNew::RefreshValidity()
+{
+	bool bInternal = true;
+	TArray<FRCSetAssetByPathBehaviorNewPathElement> PathStack;
+
+	if (URCSetAssetByPathBehaviorNew* SetAssetByPathBehavior = SetAssetByPathBehaviorWeakPtr.Get())
+	{
+		bInternal = SetAssetByPathBehavior->bInternal;
+		PathStack = SetAssetByPathBehavior->GetPathElements();
+	}
+
+	for (const TSharedPtr<FRCPathBehaviorElementRow>& ElementItem : ElementItems)
+	{
+		ElementItem->Validity = ERCPathBehaviorElementValidty::Unchecked;
+	}
+
+	if (PathStack.Num() != ElementItems.Num())
+	{
+		return;
+	}
+
+	if (bInternal)
+	{
+		RefreshValidity_Internal(PathStack);
+	}
+	else
+	{
+		RefreshValidity_External(PathStack);
+	}
 }
 
 void FRCSetAssetByPathBehaviorModelNew::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FEditPropertyChain* InPropertyThatChanged)
@@ -353,9 +488,11 @@ void FRCSetAssetByPathBehaviorModelNew::OnAssetPathFinishedChangingProperties(co
 					}
 				}
 			}
+		
 		}
 		// Just refresh the preview without reconstructing the widget if we just set values
 		RefreshPreview();
+		RefreshValidity();
 	}
 	else
 	{
@@ -462,11 +599,142 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPathAndPreview()
 
 	RefreshPreview();
 	PathArrayWidget->SetContent(Content);
+
+	RefreshValidity();
 }
 
 TSharedRef<ITableRow> FRCSetAssetByPathBehaviorModelNew::OnGenerateWidgetForList(TSharedPtr<FRCPathBehaviorElementRow> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
 {
 	return SNew(SRCBehaviorSetAssetByPathNewElementRow, InOwnerTable, SharedThis(this), InItem);
+}
+
+void FRCSetAssetByPathBehaviorModelNew::RefreshValidity_Internal(TConstArrayView<FRCSetAssetByPathBehaviorNewPathElement> InPathStack)
+{
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	FAssetData AssetData;
+	FString Path;
+
+	TArray<FString> FullPaths;
+
+	for (const FRCSetAssetByPathBehaviorNewPathElement& PathElement : InPathStack)
+	{
+		if (FullPaths.IsEmpty())
+		{
+			FullPaths.Add(UE::RemoteControl::Logic::SetAssetByPathNew::ContentFolder + PathElement.Path);
+		}
+		else
+		{
+			FullPaths.Add(FullPaths.Last() + PathElement.Path);
+		}
+	}
+
+	const int32 LastElement = InPathStack.Num() - 1;
+
+	for (int32 Index = LastElement; Index >= 0; --Index)
+	{
+		Path = FullPaths[Index];
+
+		bool bValid = false;
+
+		// Only the last index can point to an asset.
+		if (Index == LastElement && !Path.EndsWith(TEXT("/")))
+		{
+			// Specifying a path without the internal package name works, but cannot be found by the asset registry.
+			// Double up the last path element if it does not contain a dot to complete the path.
+			const FString Filename = FPaths::GetCleanFilename(Path);
+			int32 DotIndex;
+
+			if (!Filename.FindChar(TEXT('.'), DotIndex))
+			{
+				Path += TEXT(".") + Filename;
+			}
+
+			bValid = AssetRegistry->TryGetAssetByObjectPath(Path, AssetData) == UE::AssetRegistry::EExists::Exists;
+		}
+
+		if (!bValid)
+		{
+			bValid = AssetRegistry->PathExists(Path);
+		}
+
+		// Invalid path, mark as invalid and check the previous one.
+		if (!bValid)
+		{
+			ElementItems[Index]->Validity = ERCPathBehaviorElementValidty::Invalid;
+			continue;
+		}
+
+		// Found a valid path, so all paths here and previous must be valid.
+		for (int32 UpdateIndex = 0; UpdateIndex <= Index; ++UpdateIndex)
+		{
+			if (!InPathStack[UpdateIndex].Path.IsEmpty())
+			{
+				ElementItems[UpdateIndex]->Validity = ERCPathBehaviorElementValidty::Valid;
+			}
+			else
+			{
+				ElementItems[UpdateIndex]->Validity = ERCPathBehaviorElementValidty::Invalid;
+			}
+		}
+
+		break;
+	}
+}
+
+void FRCSetAssetByPathBehaviorModelNew::RefreshValidity_External(TConstArrayView<FRCSetAssetByPathBehaviorNewPathElement> InPathStack)
+{
+	FString Path;
+
+	TArray<FString> FullPaths;
+
+	for (const FRCSetAssetByPathBehaviorNewPathElement& PathElement : InPathStack)
+	{
+		if (FullPaths.IsEmpty())
+		{
+			FullPaths.Add(PathElement.Path);
+		}
+		else
+		{
+			FullPaths.Add(FullPaths.Last() + PathElement.Path);
+		}
+	}
+
+	const int32 LastElement = InPathStack.Num() - 1;
+
+	for (int32 Index = LastElement; Index >= 0; --Index)
+	{
+		Path = FullPaths[Index];
+
+		// Only the last index can point to a file.
+		bool bValid = (Index == LastElement) && FPaths::FileExists(Path);
+
+		if (!bValid)
+		{
+			bValid = FPaths::DirectoryExists(Path);
+		}
+
+		// Invalid path, mark as invalid and check the previous one.
+		if (!bValid)
+		{
+			ElementItems[Index]->Validity = ERCPathBehaviorElementValidty::Invalid;
+			continue;
+		}
+
+		// Found a valid path, so all paths here and previous must be valid.
+		for (int32 UpdateIndex = 0; UpdateIndex <= Index; ++UpdateIndex)
+		{
+			if (!InPathStack[UpdateIndex].Path.IsEmpty())
+			{
+				ElementItems[UpdateIndex]->Validity = ERCPathBehaviorElementValidty::Valid;
+			}
+			else
+			{
+				ElementItems[UpdateIndex]->Validity = ERCPathBehaviorElementValidty::Invalid;
+			}
+		}
+
+		break;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

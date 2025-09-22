@@ -4,6 +4,7 @@
 
 #include "Action/Path/RCSetAssetByPathActionNew.h"
 #include "Controller/RCController.h"
+#include "IRemoteControlModule.h"
 #include "RemoteControlField.h"
 #include "RemoteControlPreset.h"
 #include "RCVirtualProperty.h"
@@ -186,6 +187,102 @@ FString URCSetAssetByPathBehaviorNew::GetCurrentPath() const
 	}
 
 	return CurrentPath.Replace(TEXT("//"), TEXT("/"));
+}
+
+TArray<FRCSetAssetByPathBehaviorNewPathElement> URCSetAssetByPathBehaviorNew::GetPathElements() const
+{
+	TArray<FRCSetAssetByPathBehaviorNewPathElement> PathElements;
+
+	FString CurrentPath;
+	URCController* OwningController = ControllerWeakPtr.Get();
+	if (!OwningController)
+	{
+		UE_LOG(LogRemoteControl, Error, TEXT("Owning controller is invalid."));
+		return PathElements;
+	}
+
+	FString ControllerString;
+	OwningController->GetValueString(ControllerString);
+
+	using namespace UE::RemoteControl::Logic;
+
+	// Add Path String Concat
+	CurrentPath = bInternal ? SetAssetByPathNew::ContentFolder : FString("");
+
+	for (const FRCAssetPathElementNew& PathPart : PathStruct.AssetPath)
+	{
+		FRCSetAssetByPathBehaviorNewPathElement PathElement;
+
+		if (PathPart.bIsInput)
+		{
+			PathElement.bIsController = true;
+			PathElement.Controller = nullptr;
+
+			if (PathPart.Path.IsEmpty())
+			{
+				PathElement.Controller = OwningController;
+			}
+			else if (const URemoteControlPreset* RemoteControlPreset = OwningController->PresetWeakPtr.Get())
+			{
+				PathElement.Controller = RemoteControlPreset->GetControllerByDisplayName(*PathPart.Path);
+
+				if (!PathElement.Controller)
+				{
+					UE_LOG(LogRemoteControl, Error, TEXT("Unable to find controller. [{0}]"), *PathPart.Path);
+					PathElement.Path = TEXT("InvalidControllerName");
+					PathElement.bIsError = true;
+				}
+			}
+			else
+			{
+				UE_LOG(LogRemoteControl, Error, TEXT("Unable to find remote control preset."));
+				PathElement.Path = TEXT("InvalidPreset");
+				PathElement.bIsError = true;
+			}
+
+			// All control paths without a controller already have a path and error set.
+			if (!PathElement.Controller)
+			{
+				continue;
+			}
+
+			FString ControllerValue;
+
+			if (PathElement.Controller->GetValueString(ControllerValue))
+			{
+				PathElement.Path = ControllerValue;
+			}
+			else
+			{
+				if (PathPart.Path.IsEmpty())
+				{
+					UE_LOG(LogRemoteControl, Error, TEXT("Failed to get owning controller value as string."));
+				}
+				else
+				{
+					UE_LOG(LogRemoteControl, Error, TEXT("Failed to get controller value as string. [{0}]"), *PathPart.Path);
+				}
+
+				PathElement.Path = TEXT("UnableToGetControllerValue");
+				PathElement.bIsError = true;
+			}
+		}
+		else
+		{
+			PathElement.Path = PathPart.Path;
+			PathElement.Controller = nullptr;
+			PathElement.bIsController = false;
+		}
+
+		PathElement.Path.ReplaceCharInline(TCHAR('\\'), TCHAR('/'), ESearchCase::IgnoreCase);
+		PathElement.Path.ReplaceInline(TEXT("//"), TEXT("/"), ESearchCase::IgnoreCase);
+		
+		CurrentPath += PathElement.Path;
+
+		PathElements.Add(PathElement);
+	}
+
+	return PathElements;
 }
 
 void URCSetAssetByPathBehaviorNew::RefreshPathArray()

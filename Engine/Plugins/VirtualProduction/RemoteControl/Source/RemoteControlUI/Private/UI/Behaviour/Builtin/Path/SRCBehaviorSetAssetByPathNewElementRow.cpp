@@ -10,6 +10,15 @@
 
 #define LOCTEXT_NAMESPACE "SRCBehaviorPanelRow"
 
+namespace UE::RemoteControl::UI::Private
+{
+	namespace BehaviorSetAssetByPathNewElementRow
+	{
+		constexpr const TCHAR* ErrorImage = TEXT("SourceControl.StatusIcon.Error");
+		constexpr const TCHAR* ValidImage = TEXT("SourceControl.StatusIcon.On");
+	}
+}
+
 /*
 * ~ FRCBehaviorSetAssetByPathNewElementDragDrop ~
 * Facilitates drag-drop operation
@@ -65,6 +74,20 @@ void SRCBehaviorSetAssetByPathNewElementRow::Construct(const FArguments& InArgs,
 			+ SHorizontalBox::Slot()
 			[
 				InElementItem->Widget
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()	
+			.Padding(0.f, 0.f, 4.f, 0.f)		
+			[
+				SNew(SBox)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(this, &SRCBehaviorSetAssetByPathNewElementRow::GetValidityImage)
+					.ToolTipText(this, &SRCBehaviorSetAssetByPathNewElementRow::GetValidityToolTip)
+					.DesiredSizeOverride(FVector2D(12))
+				]
 			]
 		],
 		InOwnerTableView
@@ -145,6 +168,38 @@ FReply SRCBehaviorSetAssetByPathNewElementRow::OnRowDragDetected(const FGeometry
 
 	TSharedRef<FRCBehaviorSetAssetByPathNewElementDragDrop> PathBehaviorElementDragDrop = MakeShared<FRCBehaviorSetAssetByPathNewElementDragDrop>(ElementItem->Index);
 	return FReply::Handled().BeginDragDrop(PathBehaviorElementDragDrop);
+}
+
+const FSlateBrush* SRCBehaviorSetAssetByPathNewElementRow::GetValidityImage() const
+{
+	using namespace UE::RemoteControl::UI::Private::BehaviorSetAssetByPathNewElementRow;
+
+	if (ElementItem.IsValid() && ElementItem->Validity == ERCPathBehaviorElementValidty::Valid)
+	{
+		return FAppStyle::Get().GetBrush(ValidImage);
+	}
+
+	return FAppStyle::Get().GetBrush(ErrorImage);
+}
+
+FText SRCBehaviorSetAssetByPathNewElementRow::GetValidityToolTip() const
+{
+	if (!ElementItem.IsValid())
+	{
+		return LOCTEXT("Error", "Error");
+	}
+
+	switch (ElementItem->Validity)
+	{
+		case ERCPathBehaviorElementValidty::Valid:
+			return LOCTEXT("ValidPathElement", "Valid path element.");
+
+		case ERCPathBehaviorElementValidty::Invalid:
+			return LOCTEXT("InvalidPathElement", "Invalid path element!");
+
+		default:
+			return LOCTEXT("UnknownPathElement", "Unable to determine status.");
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

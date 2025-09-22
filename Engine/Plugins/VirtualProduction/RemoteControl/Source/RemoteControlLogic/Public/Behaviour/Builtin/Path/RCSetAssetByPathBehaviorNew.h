@@ -12,6 +12,7 @@
 
 class URCSetAssetByPathActionNew;
 class URCUserDefinedStruct;
+class URCVirtualPropertyBase;
 class URCVirtualPropertyContainerBase;
 class UTexture;
 struct FRemoteControlProperty;
@@ -69,6 +70,14 @@ struct FRCSetAssetPathNew
 	TArray<FRCAssetPathElementNew> AssetPath;
 };
 
+struct FRCSetAssetByPathBehaviorNewPathElement
+{
+	FString Path;
+	bool bIsController = false;
+	URCVirtualPropertyBase* Controller = nullptr;
+	bool bIsError = false;
+};
+
 /**
  * Custom behaviour for Set Asset By Path
  */
@@ -92,6 +101,12 @@ public:
 
 	/** Returns the Path as the completed version, including Token Inputs. */
 	REMOTECONTROLLOGIC_API FString GetCurrentPath() const;
+
+	/** 
+	 * Returns an array of path elements, indicating whether the element was sourced from a controller and 
+	 * the controller itself, if it is still valid.
+	 */
+	REMOTECONTROLLOGIC_API TArray<FRCSetAssetByPathBehaviorNewPathElement> GetPathElements() const;
 
 	/** Called whenever a change has occured in the Slate */
 	REMOTECONTROLLOGIC_API void RefreshPathArray();
