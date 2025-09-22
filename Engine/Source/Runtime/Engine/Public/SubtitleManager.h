@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/StringFwd.h"
 #include "Engine/EngineTypes.h"
 #include "UObject/ObjectKey.h"
 
@@ -164,9 +164,9 @@ public:
 	 * work with the old Canvas drawing system.
 	 *
 	 * @param SubtitleOwner		The owner of the movie subtitle. If this is null, the subtitle will not be set
-	 * @param MovieSubtitles	The subtitle text to display to all currently active displays
+	 * @param Subtitles	The subtitle text to display to all currently active displays
 	 */
-	void ENGINE_API SetMovieSubtitle(UObject* SubtitleOwner, const TArray<FString>& Subtitles);
+	void ENGINE_API SetMovieSubtitle(UObject* SubtitleOwner, const TArray<FStringView>& Subtitles);
 
 private:
 
