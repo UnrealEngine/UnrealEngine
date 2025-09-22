@@ -255,6 +255,18 @@ private:
 	{
 		DelayedShowMainFrameDelegate.Unbind();
 	}
+
+	// Register HomeScreen file window menu
+	static void RegisterHomeScreenFileMenu();
+
+	// Register HomeScreen edit window menu
+	static void RegisterHomeScreenEditMenu();
+
+	// Register HomeScreen help window menu
+	static void RegisterHomeScreenHelpMenu();
+
+	// Register the Window Menu for the HomeScreen tab
+    static FDelayedAutoRegisterHelper HomeScreenWindowMenuRegistration;
 private:
 
 	// Weak pointer to the level editor's compile notification item.
