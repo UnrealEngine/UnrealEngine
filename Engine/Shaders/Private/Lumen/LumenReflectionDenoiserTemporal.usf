@@ -303,8 +303,8 @@ void LumenReflectionDenoiserTemporalCS(
 		float2 ScreenUV = (Coord.SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
 		const FLumenMaterialData Material = ReadMaterialData(Coord.SvPosition, false/*bAllowStochaticMaterial*/);
 
-		const float DeviceZ = SceneDepthTexture[Coord.SvPosition].x;
-		const float SceneDepth = ConvertFromDeviceZ(DeviceZ);
+		const float SceneDepth = Material.SceneDepth;
+		const float DeviceZ = ConvertToDeviceZ(SceneDepth);
 
 		float3 SpecularLighting = SharedResolvedSpecularYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
 		float SpecularSecondMoment = 0.0f;
@@ -322,7 +322,12 @@ void LumenReflectionDenoiserTemporalCS(
 		{
 			float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
 
+		#if FRONT_LAYER_TRANSLUCENCY
+			// We don't have velocity for front layer translucency currently
+			float4 EncodedVelocity = 0;
+		#else
 			float4 EncodedVelocity = VelocityTexture[Coord.SvPosition];
+		#endif
 			float ReflectionHitDistance = ResolvedReflectionsDepth[Coord.SvPositionFlatten].x;
 		#if RAY_TRACED_TRANSLUCENCY_LIGHTING
 			// Primary ray HitT is already included

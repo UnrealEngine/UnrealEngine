@@ -411,14 +411,6 @@ void RenderFrontLayerTranslucencyGBuffer(
 		FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
 		Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 	});
-
-	// Extract front layer depth depth (only needed when VSM high quality shadow on translucency is enabled)
-	if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly && IsVSMTranslucentHighQualityEnabled())
-	{
-		// Queue updating the view state's render target reference with the new values
-		GraphBuilder.QueueTextureExtraction(FrontLayerTranslucencyData.SceneDepth, &View.ViewState->Lumen.TranslucentReflectionState.LayerSceneDepthHistory);
-		GraphBuilder.QueueTextureExtraction(FrontLayerTranslucencyData.Normal, &View.ViewState->Lumen.TranslucentReflectionState.LayerSceneNormalHistory);
-	}
 }
 
 bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const
