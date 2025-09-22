@@ -2647,18 +2647,19 @@ namespace UnrealBuildTool
 				}
 				Result.Definitions.Add($"UE_VFS_PATHS=\"{sb}\"");
 
-				sb.Clear();
-				foreach ((string key, string value) in Target.BuildSettingsVariables)
+				if (Target.BuildSettingsVariables.Count > 0)
 				{
-					if (key.Contains(';') || value.Contains(';'))
+					sb.Clear();
+					foreach ((string key, string value) in Target.BuildSettingsVariables.OrderBy(kv => kv.Key))
 					{
-						throw new Exception("BuildSettingsDefinitions can't contain keys or values with character ';'");
+						if (key.Contains(';') || value.Contains(';'))
+						{
+							throw new Exception("BuildSettingsDefinitions can't contain keys or values with character ';'");
+						}
+
+						sb.Append(key).Append(';').Append(value).Append(';'); ;
 					}
 
-					sb.Append(key).Append(';').Append(value).Append(';'); ;
-				}
-				if (sb.Length != 0)
-				{
 					Result.Definitions.Add($"UE_BUILDSETTINGS_VARIABLES=\"{sb}\"");
 				}
 			}

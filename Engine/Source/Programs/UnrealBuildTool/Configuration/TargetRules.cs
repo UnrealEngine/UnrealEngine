@@ -2648,7 +2648,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Variables that will be stored in BuildSettings module. Can be fetched with BuildSettings::GetVariable
 		/// </summary>
-		public List<(string key, string value)> BuildSettingsVariables { get; } = [];
+		[RequiresUniqueBuildEnvironment]
+		public Dictionary<string, string> BuildSettingsVariables { get; } = [];
 
 		/// <summary>
 		/// Environment variables. Should be used instead of Environment.Set/GetEnvironmentVariable in .build.cs
@@ -3095,6 +3096,10 @@ namespace UnrealBuildTool
 			{
 				bFieldsMatch = Enumerable.SequenceEqual((IEnumerable<string>)thisValue, (IEnumerable<string>)baseValue);
 			}
+			else if (typeof(IDictionary<string, string>).IsAssignableFrom(valueType))
+			{
+				bFieldsMatch = Enumerable.SequenceEqual((IDictionary<string, string>)thisValue, (IDictionary<string, string>)baseValue);
+			}
 			else
 			{
 				bFieldsMatch = thisValue.Equals(baseValue);
@@ -3113,6 +3118,11 @@ namespace UnrealBuildTool
 			{
 				IEnumerable<string> enumerable = (IEnumerable<string>)value;
 				return String.Join(',', (IEnumerable<string>)value);
+			}
+			else if (typeof(IDictionary<string, string>).IsAssignableFrom(valueType))
+			{
+				IDictionary<string, string> dictionary = (IDictionary<string, string>)value;
+				return String.Join(',', dictionary.Select(x => $"{x.Key}:{x.Value}"));
 			}
 			return value?.ToString() ?? String.Empty;
 		}
