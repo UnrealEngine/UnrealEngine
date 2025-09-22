@@ -882,6 +882,7 @@ bool FSlateEditableTextLayout::HandleFocusReceived(const FFocusEvent& InFocusEve
 	// Force update of last cursor interaction time to ensure the caret blinks at the correct frequency regardless of how focus is set.
 	CursorInfo.UpdateLastCursorInteractionTime();
 
+	OwnerWidget->OnBeginTextEdit(BoundText.Get(FText::GetEmpty()));
 	return true;
 }
 

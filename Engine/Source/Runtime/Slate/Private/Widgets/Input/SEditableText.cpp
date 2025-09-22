@@ -36,6 +36,7 @@ void SEditableText::Construct( const FArguments& InArgs )
 	bAllowContextMenu = InArgs._AllowContextMenu;
 	OnContextMenuOpening = InArgs._OnContextMenuOpening;
 	OnIsTypedCharValid = InArgs._OnIsTypedCharValid;
+	OnBeginTextEditCallback = InArgs._OnBeginTextEdit;
 	OnTextChangedCallback = InArgs._OnTextChanged;
 	OnTextCommittedCallback = InArgs._OnTextCommitted;
 	OnCursorMovedWithSelectionCallback = InArgs._OnCursorMovedWithSelection;
@@ -663,6 +664,11 @@ TSharedPtr<SWidget> SEditableText::BuildContextMenuContent() const
 	}
 	
 	return EditableTextLayout->BuildDefaultContextMenu(MenuExtender);
+}
+
+void SEditableText::OnBeginTextEdit(const FText& InText)
+{
+	OnBeginTextEditCallback.ExecuteIfBound(InText);
 }
 
 void SEditableText::OnTextChanged(const FText& InText)

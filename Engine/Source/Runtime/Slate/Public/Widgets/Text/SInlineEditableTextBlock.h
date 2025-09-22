@@ -23,8 +23,6 @@ class SHorizontalBox;
 class SMultiLineEditableTextBox;
 class STextBlock;
 
-DECLARE_DELEGATE_OneParam(FOnBeginTextEdit, const FText&)
-
 /**
  * Slate's InlineEditableTextBlock's are double selectable to go from a STextBlock to become SEditableTextBox.
  */
@@ -192,8 +190,6 @@ class SInlineEditableTextBlock: public SCompoundWidget
 	/** Sets the overflow policy for this text block */
 	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
 
-	SLATE_API void SetOnBeginTextEdit(FOnBeginTextEdit InOnBeginTextEdit);
-
 	SLATE_API void SetOnTextCommitted(FOnTextCommitted InOnTextCommitted);
 
 	SLATE_API void SetOnEnterEditingMode(FSimpleDelegate InOnEnterEditingMode);
@@ -228,9 +224,6 @@ protected:
 
 	FSimpleDelegate OnEnterEditingMode;
 	FSimpleDelegate OnExitEditingMode;
-
-	/** Delegate to execute when the text starts to be edited */
-	FOnBeginTextEdit OnBeginTextEditDelegate;
 
 	/** Delegate to execute when editing mode text is committed. */
 	FOnTextCommitted OnTextCommittedDelegate;

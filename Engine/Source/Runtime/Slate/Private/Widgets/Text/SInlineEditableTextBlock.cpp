@@ -13,7 +13,6 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 {
 	check(InArgs._Style);
 
-	OnBeginTextEditDelegate = InArgs._OnBeginTextEdit;
 	OnTextCommittedDelegate = InArgs._OnTextCommitted;
 	IsSelected = InArgs._IsSelected;
 	OnVerifyTextChanged = InArgs._OnVerifyTextChanged;
@@ -62,6 +61,7 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 			.Style(&InArgs._Style->EditableTextBoxStyle)
 			.Font(InArgs._Font)
 			.ToolTipText(InArgs._ToolTipText)
+			.OnBeginTextEdit(InArgs._OnBeginTextEdit)
 			.OnTextChanged(this, &SInlineEditableTextBlock::OnTextChanged)
 			.OnTextCommitted(this, &SInlineEditableTextBlock::OnTextBoxCommitted)
 			.WrapTextAt(InArgs._WrapTextAt)
@@ -82,6 +82,7 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 			.Style(&InArgs._Style->EditableTextBoxStyle)
 			.Font(InArgs._Font)
 			.ToolTipText(InArgs._ToolTipText)
+			.OnBeginTextEdit(InArgs._OnBeginTextEdit)
 			.OnTextChanged(this, &SInlineEditableTextBlock::OnTextChanged)
 			.OnTextCommitted(this, &SInlineEditableTextBlock::OnTextBoxCommitted)
 			.SelectAllTextWhenFocused(true)
@@ -134,8 +135,6 @@ void SInlineEditableTextBlock::EnterEditingMode()
 			FSlateApplication::Get().SetKeyboardFocus(ActiveTextBox, EFocusCause::SetDirectly);
 
 			TextBlock->SetVisibility(EVisibility::Collapsed);
-
-			OnBeginTextEditDelegate.ExecuteIfBound( CurrentText );
 		}
 	}
 }
@@ -221,11 +220,6 @@ void SInlineEditableTextBlock::SetWrapTextAt( const TAttribute<float>& InWrapTex
 void SInlineEditableTextBlock::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
 {
 	TextBlock->SetOverflowPolicy(InOverflowPolicy);
-}
-
-void SInlineEditableTextBlock::SetOnBeginTextEdit(FOnBeginTextEdit InOnBeginTextEdit)
-{
-	OnBeginTextEditDelegate = MoveTemp(InOnBeginTextEdit);
 }
 
 void SInlineEditableTextBlock::SetOnTextCommitted(FOnTextCommitted InOnTextCommitted)
