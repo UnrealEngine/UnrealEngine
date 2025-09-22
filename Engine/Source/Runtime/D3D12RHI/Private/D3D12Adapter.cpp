@@ -1295,6 +1295,12 @@ void FD3D12Adapter::InitializeDevices()
 					GRHISupportsMeshShadersTier0 = GRHISupportsMeshShadersTier1 = (D3D12Caps7.MeshShaderTier >= D3D12_MESH_SHADER_TIER_1);
 				}
 
+				// If SM 6.0 is supported, DXIL is the preferred shader code format for preview platforms. Multi-patform cooks can still share their shader code betweeen D3D11 and D3D12 from the DDC.
+				if (Desc.MaxSupportedShaderModel >= D3D_SHADER_MODEL_6_0)
+				{
+					GRHIGlobals.PreferredPreviewShaderCodeFormat = TEXT("DXIL");
+				}
+
 				if (D3D12Caps7.MeshShaderTier >= D3D12_MESH_SHADER_TIER_1)
 				{
 					UE_LOG(LogD3D12RHI, Log, TEXT("Mesh shader tier 1.0 is supported"));

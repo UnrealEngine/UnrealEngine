@@ -31,7 +31,7 @@ using FShaderSharedStringPtr = TSharedPtr<FString, ESPMode::ThreadSafe>;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
-inline const int32 ShaderCompileWorkerInputVersion = 31;
+inline const int32 ShaderCompileWorkerInputVersion = 32;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
 inline const int32 ShaderCompileWorkerOutputVersion = 28;
 // this is for the protocol, not the data.
@@ -213,6 +213,9 @@ struct FShaderCompilerInput
 	FName ShaderFormat;
 	FName CompressionFormat;
 	FName ShaderPlatformName;
+
+	// Preferred output format for FShaderCode, e.g. when DXIL is preferred over DXBC while both would be supported.
+	FName PreferredShaderCodeFormat;
 	
 	FString VirtualSourceFilePath;
 	FString EntryPointName;
