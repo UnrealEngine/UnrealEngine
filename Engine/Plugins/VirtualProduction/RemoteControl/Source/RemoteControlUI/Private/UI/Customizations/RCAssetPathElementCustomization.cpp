@@ -264,7 +264,26 @@ bool FRCAssetPathElementCustomization::IsCreateControllerButtonEnabled() const
 	FString Value;
 	PathHandle->GetValue(Value);
 
-	return Value.IsEmpty();
+	if (Value.IsEmpty())
+	{
+		return true;
+	}
+
+	TSharedPtr<FRCSetAssetByPathBehaviorModelNew> PathBehaviorModelNew = PathBehaviorModelNewWeak.Pin();
+
+	if (!PathBehaviorModelNew.IsValid())
+	{
+		return false;
+	}
+
+	URemoteControlPreset* Preset = PathBehaviorModelNew->GetPreset();
+
+	if (!Preset)
+	{
+		return false;
+	}
+
+	return !Preset->GetControllerByDisplayName(*Value);
 }
 
 FReply FRCAssetPathElementCustomization::OnCreateControllerButtonClicked()
