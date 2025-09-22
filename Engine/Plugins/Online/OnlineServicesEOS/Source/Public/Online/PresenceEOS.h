@@ -25,6 +25,7 @@ public:
 	ONLINESERVICESEOS_API virtual void Initialize() override;
 	ONLINESERVICESEOS_API virtual void PreShutdown() override;
 	ONLINESERVICESEOS_API virtual void UpdateConfig() override;
+	ONLINESERVICESEOS_API virtual void RegisterCommands() override;
 
 	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FQueryPresence> QueryPresence(FQueryPresence::Params&& Params) override;
 	ONLINESERVICESEOS_API virtual TOnlineResult<FGetCachedPresence> GetCachedPresence(FGetCachedPresence::Params&& Params) override;

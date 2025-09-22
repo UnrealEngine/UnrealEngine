@@ -117,6 +117,11 @@ void FPresenceEOS::UpdateConfig()
 	AsyncOpEnqueueDelay = Config.AsyncOpEnqueueDelay;
 }
 
+void FPresenceEOS::RegisterCommands()
+{
+	Super::RegisterCommands();
+}
+
 void FPresenceEOS::HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& EventParameters)
 {
 	if (EventParameters.LoginStatus == ELoginStatus::LoggedIn)
