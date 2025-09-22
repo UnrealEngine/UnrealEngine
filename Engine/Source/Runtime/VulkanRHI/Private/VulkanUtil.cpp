@@ -795,7 +795,8 @@ namespace VulkanRHI
 			break;
 		}
 
-#define VULKAN_PRINT_ERROR_MSG(Verbosity) UE_LOG(LogVulkanRHI, Error, TEXT("%s failed, VkResult=%d\n at %s:%u \n with error %s"), ANSI_TO_TCHAR(VkFunction), (int32)Result, ANSI_TO_TCHAR(Filename), Line, *ErrorString)
+		FString Message = FString::Printf(TEXT("%s failed, VkResult=%d\n at %s:%u \n with error %s"), ANSI_TO_TCHAR(VkFunction), (int32)Result, ANSI_TO_TCHAR(Filename), Line, *ErrorString);
+#define VULKAN_PRINT_ERROR_MSG(Verbosity) UE_LOG(LogVulkanRHI, Verbosity, TEXT("%s"), *Message)
 
 		if (GIsGPUCrashed)
 		{
@@ -814,7 +815,7 @@ namespace VulkanRHI
 				}
 
 				// This function does not return.
-				GVulkanRHI->TerminateOnGPUCrash();
+				GVulkanRHI->TerminateOnGPUCrash(*Message);
 			}
 			else
 			{
@@ -1047,7 +1048,7 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 
 
 
-void FVulkanDynamicRHI::TerminateOnGPUCrash()
+void FVulkanDynamicRHI::TerminateOnGPUCrash(const TCHAR* Message)
 {
 	DumpCrashMarkers();
 
@@ -1069,7 +1070,9 @@ void FVulkanDynamicRHI::TerminateOnGPUCrash()
 		UE_DEBUG_BREAK();
 	}
 
-		// Force shutdown, we can't do anything useful anymore.
+	FVulkanPlatform::OnGPUCrash(Message);
+
+	// Force shutdown, we can't do anything useful anymore.
 	FPlatformMisc::RequestExit(true, TEXT("FVulkanDynamicRHI.TerminateOnGPUCrash"));
 }
 

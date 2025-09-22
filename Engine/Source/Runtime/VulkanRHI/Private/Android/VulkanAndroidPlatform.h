@@ -258,6 +258,8 @@ public:
 		return VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	}
 
+	static void OnGPUCrash(const TCHAR* Message);
+
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
 
 #if USE_ANDROID_VULKAN_SWAPPY

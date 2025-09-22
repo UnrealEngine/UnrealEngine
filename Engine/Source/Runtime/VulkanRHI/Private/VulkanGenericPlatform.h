@@ -59,6 +59,9 @@ public:
 	static void GetDeviceExtensions(FVulkanDevice* Device, FVulkanDeviceExtensionArray& OutExtensions);
 	static void GetDeviceLayers(TArray<const ANSICHAR*>& OutLayers) {}
 
+	// Allows platform specific GPU crash handling
+	static void OnGPUCrash(const TCHAR* Message) {}
+
 	// create the platform-specific surface object - required
 	static void CreateSurface(VkSurfaceKHR* OutSurface);
 

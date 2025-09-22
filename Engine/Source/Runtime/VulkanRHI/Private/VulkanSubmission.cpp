@@ -494,7 +494,7 @@ bool FVulkanDynamicRHI::ProcessInterruptQueue()
 
 	if (GIsGPUCrashed)
 	{
-		TerminateOnGPUCrash();
+		TerminateOnGPUCrash(TEXT("ProcessInterruptQueue"));
 	}
 
 	return bProgress;
@@ -707,7 +707,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 				{
 					// The GPU is crashed and we are the current interrupt thread, 
 					// terminate right away if we crashed since no more progress is possible
-					TerminateOnGPUCrash();
+					TerminateOnGPUCrash(TEXT("CompletePayload"));
 				}
 				else
 				{
