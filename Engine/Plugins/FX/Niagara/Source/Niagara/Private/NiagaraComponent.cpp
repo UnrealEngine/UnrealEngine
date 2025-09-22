@@ -2499,7 +2499,7 @@ void UNiagaraComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContex
 			{
 				check(MaterialAndScale.Material != nullptr);
 				MaterialData.Material = MaterialAndScale.Material;
-				LevelContext.ProcessMaterial(StreamingBounds, MaterialData, StreamingBounds.SphereRadius * MaterialAndScale.Scale, OutStreamingRenderAssets, bIsValidTextureStreamingBuiltData, this);
+				LevelContext.ProcessMaterial(StreamingBounds, MaterialData, StreamingBounds.SphereRadius * MaterialAndScale.Scale, OutStreamingRenderAssets, bIsValidTextureStreamingBuiltData);
 			}
 		}
 

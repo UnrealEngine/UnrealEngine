@@ -275,7 +275,13 @@ public:
 	void SetForceNoUseBuiltData(bool bValue) { bForceNoUseBuiltData = bValue; }
 	ENGINE_API void UpdateContext(EMaterialQualityLevel::Type InQualityLevel, const ULevel* InLevel, const TMap<FGuid, int32>* InTextureGuidToLevelIndex);
 	ENGINE_API void BindBuildData(const TArray<FStreamingTextureBuildInfo>* PreBuiltData);
-	ENGINE_API void ProcessMaterial(const FBoxSphereBounds& ComponentBounds, const FPrimitiveMaterialInfo& MaterialData, float ComponentScaling, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures, bool bIsComponentBuildDataValid = false, const UPrimitiveComponent* DebugComponent = nullptr);
+	ENGINE_API void ProcessMaterial(const FBoxSphereBounds& ComponentBounds, const FPrimitiveMaterialInfo& MaterialData, float ComponentScaling, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures, bool bIsComponentBuildDataValid = false);
+	UE_DEPRECATED(5.8, "The UPrimitiveComponent argument is no longer required")
+	void ProcessMaterial(const FBoxSphereBounds& ComponentBounds, const FPrimitiveMaterialInfo& MaterialData, float ComponentScaling, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures, bool bIsComponentBuildDataValid, const UPrimitiveComponent* DebugComponent)
+	{
+		ProcessMaterial(ComponentBounds, MaterialData, ComponentScaling, OutStreamingTextures, bIsComponentBuildDataValid);
+	}
+
 	ENGINE_API bool CanUseTextureStreamingBuiltData() const;
 
 	EMaterialQualityLevel::Type GetQualityLevel() { return QualityLevel; }

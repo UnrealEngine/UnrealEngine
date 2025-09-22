@@ -3608,8 +3608,6 @@ void Nanite::FSceneProxyBase::GetStreamableRenderAssetInfo(const FBoxSphereBound
 	{
 		if (const UMaterialInterface* ShadingMaterial = Section.ShadingMaterialProxy->GetMaterialInterface())
 		{
-			constexpr bool bIsValidTextureStreamingBuiltData = false;
-
 			FMeshUVChannelInfo UVChannelData;
 			UVChannelData.bInitialized = true;
 			UVChannelData.LocalUVDensities[0] = Section.LocalUVDensities[0];
@@ -3622,7 +3620,7 @@ void Nanite::FSceneProxyBase::GetStreamableRenderAssetInfo(const FBoxSphereBound
 			MaterialData.UVChannelData = &UVChannelData;
 			MaterialData.Material = ShadingMaterial;
 			
-			LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets, bIsValidTextureStreamingBuiltData, nullptr);
+			LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets);
 		}
 	}
 }

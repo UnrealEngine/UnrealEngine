@@ -547,7 +547,6 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 		{
 			if (const UMaterialInterface* ShadingMaterial = Section.Material)
 			{
-				constexpr bool bIsValidTextureStreamingBuiltData = false;
 				const static FMeshUVChannelInfo Fallback(1.0f);
 				// If no material assigned to mesh it will return null - lets use fallback in those cases 
 				const FMeshUVChannelInfo* UVChannelData = StaticMesh->GetUVChannelData(Section.MaterialIndex);
@@ -557,7 +556,7 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 				MaterialData.UVChannelData = UVChannelData ? UVChannelData : &Fallback;
 				MaterialData.Material = ShadingMaterial;
 		
-				LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets, bIsValidTextureStreamingBuiltData, nullptr);
+				LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets);
 			}
 		}
 
