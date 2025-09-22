@@ -2159,11 +2159,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			}
 		}
 
-		if (View.ViewState && View.ViewState->StochasticLighting.SceneDepthHistory)
-		{
-			SceneDepthHistory = GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory);
-		}
-
 		FRDGTextureRef NumFramesAccumulated = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2DArray(View.GetSceneTexturesConfig().Extent, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 			TEXT("Lumen.RTTranslucency.NumFramesAccumulated"));
