@@ -147,4 +147,9 @@ namespace BuildSettings
 	 * Semicolon separated string containing virtual;local;virtual;local; paths. Ends with semicolon
 	 */
 	BUILDSETTINGS_API const TCHAR* GetVfsPathsWide();
+
+	/**
+	 * Returns true if variable exists. Writes value into OutValue if not null
+	 */
+	BUILDSETTINGS_API bool GetVariable(const TCHAR* InName, TCHAR* OutValue, int OutValueCapacity);
 }

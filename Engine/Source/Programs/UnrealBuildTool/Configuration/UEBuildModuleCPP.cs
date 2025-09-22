@@ -2646,6 +2646,21 @@ namespace UnrealBuildTool
 					sb.Append(local.FullName.Replace("\\", "\\\\")).Append(';');
 				}
 				Result.Definitions.Add($"UE_VFS_PATHS=\"{sb}\"");
+
+				sb.Clear();
+				foreach ((string key, string value) in Target.BuildSettingsVariables)
+				{
+					if (key.Contains(';') || value.Contains(';'))
+					{
+						throw new Exception("BuildSettingsDefinitions can't contain keys or values with character ';'");
+					}
+
+					sb.Append(key).Append(';').Append(value).Append(';'); ;
+				}
+				if (sb.Length != 0)
+				{
+					Result.Definitions.Add($"UE_BUILDSETTINGS_VARIABLES=\"{sb}\"");
+				}
 			}
 
 			// Add the project definitions

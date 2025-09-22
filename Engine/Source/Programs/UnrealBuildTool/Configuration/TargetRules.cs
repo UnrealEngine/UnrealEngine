@@ -2646,6 +2646,11 @@ namespace UnrealBuildTool
 		public List<string> ProjectDefinitions { get; } = [];
 
 		/// <summary>
+		/// Variables that will be stored in BuildSettings module. Can be fetched with BuildSettings::GetVariable
+		/// </summary>
+		public List<(string key, string value)> BuildSettingsVariables { get; } = [];
+
+		/// <summary>
 		/// Environment variables. Should be used instead of Environment.Set/GetEnvironmentVariable in .build.cs
 		/// </summary>
 		public AdditionalProperties AdditionalProperties { get; } = new();

@@ -539,6 +539,8 @@ namespace UnrealBuildTool
 
 		public IReadOnlyList<string> ProjectDefinitions => Inner.ProjectDefinitions.AsReadOnly();
 
+		public IReadOnlyList<(string, string)> BuildSettingsVariables => Inner.BuildSettingsVariables.AsReadOnly();
+
 		public ReadOnlyAdditionalProperties AdditionalProperties => Inner.AdditionalProperties;
 
 		public string? LaunchModuleName => Inner.LaunchModuleName;
