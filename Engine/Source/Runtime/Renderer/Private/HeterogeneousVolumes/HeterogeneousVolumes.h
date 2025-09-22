@@ -6,6 +6,7 @@
 #include "ConvexVolume.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
+#include "SceneTexturesConfig.h"
 #include "HeterogeneousVolumeInterface.h"
 
 class FLightSceneInfo;
@@ -703,16 +704,13 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 void RenderVolumetricShadowMaskForLight(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
-	const FSceneTextures& SceneTextures,
-	FScene* Scene,
-	const FViewInfo& View,
+	const FSceneTexturesConfig& Config,
+	const TConstArrayView<FViewInfo>& Views,
 	// Light data
 	uint32 LightType,
 	const FLightSceneInfo* LightSceneInfo,
-	// Current shadow mask
-	FRDGTextureRef ShadowMaskTexture,
-	// Output
-	FRDGTextureRef& VolumetricShadowMaskTexture
+	// Resultant shadow mask
+	FRDGTextureRef& ScreenShadowMaskTexture
 );
 
 void RenderAdaptiveVolumetricCameraMapWithVoxelGrid(
