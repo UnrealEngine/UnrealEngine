@@ -78,6 +78,7 @@
 #include "DNAReaderAdapter.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "AnimationRuntime.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -347,6 +348,20 @@ FAutoRigCommandChange::FAutoRigCommandChange(
 	TNotNull<UMetaHumanCharacter*> InCharacter)
 	: FRemoveFaceRigCommandChange(InOldDNABuffer, InOldState, InCharacter)
 {
+}
+
+bool FAutoRigCommandChange::HasExpired(UObject* InObject) const
+{
+	bool bEditorExpired = true;
+	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+	
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(Character, false /*bFocusIfOpen=*/);
+		bEditorExpired = AssetEditor == nullptr;
+	}
+	
+	return bEditorExpired;
 }
 
 void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -2461,14 +2476,13 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 
 
 	CharacterData->FaceMesh->PostEditChange();
-	CharacterData->FaceMesh->MarkPackageDirty();	
-	
+	CharacterData->FaceMesh->MarkPackageDirty();
+
 	// set LOD to LOD0
 	UpdateCharacterLOD(InCharacter, EMetaHumanCharacterLOD::LOD0);
 
 	UE::MetaHuman::Analytics::RecordRemoveFaceRigEvent(InCharacter);
 }
-
 
 void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharacter*> InCharacter)
 {
