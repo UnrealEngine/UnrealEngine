@@ -69,8 +69,15 @@ namespace UnrealBuildTool.Rules
 					"TypedElementFramework",
 					"TypedElementRuntime",
 					"UnrealEd",
-					"WidgetRegistration",
+					"WidgetRegistration", 
+					"ModelingComponents",
+					"ModelingComponentsEditorOnly"
 				});
+			
+			// @todo_pcg
+			// Set to 1 for development where each tool graph creates a button
+			// Remove again when we settle on a definitive UI
+			PrivateDefinitions.Add("USE_PCG_MODE_GRAPHS_AS_BUTTONS=0");
 		}
 	}
 }

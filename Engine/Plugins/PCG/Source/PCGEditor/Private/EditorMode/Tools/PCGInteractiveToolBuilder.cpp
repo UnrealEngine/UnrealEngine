@@ -3,8 +3,58 @@
 #include "EditorMode/Tools/PCGInteractiveToolBuilder.h"
 
 #include "InteractiveToolManager.h"
+#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInteractiveToolBuilder)
+
+#define LOCTEXT_NAMESPACE "PCGInteractiveToolBuilder"
+
+bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
+{
+	// This function uses reflection to instantiate and initialize the tool settings object.
+	// This allows BP to only create a settings property for it to work, in theory
+	
+	using namespace PCG::EditorMode;
+	
+	const FObjectProperty* SettingsProperty = nullptr;
+	const void* PropertyAddress = nullptr;
+	UClass* SettingsClass = nullptr;
+	for(TPropertyValueIterator<FObjectProperty> PropertyIt(InTool->GetClass(), InTool); PropertyIt; ++PropertyIt)
+	{
+		if(PropertyIt.Key()->IsA(FObjectProperty::StaticClass()))
+		{
+			const FObjectProperty* ObjectProperty = CastFieldChecked<FObjectProperty>(PropertyIt.Key());
+			if(ObjectProperty->PropertyClass->IsChildOf(UPCGInteractiveToolSettings::StaticClass()) && ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Abstract) == false)
+			{
+				SettingsProperty = ObjectProperty;
+				PropertyAddress = PropertyIt.Value();
+				SettingsClass = ObjectProperty->PropertyClass;
+				break;
+			}
+		}
+	}
+	
+	if(SettingsProperty == nullptr || PropertyAddress == nullptr || SettingsClass == nullptr)
+	{
+		FText Message = FText::FormatOrdered(LOCTEXT("PCGSettingsPropertyMissingMessage", "Settings {0} of tool {1} does not have a valid PCGInteractiveToolSettings property. Did you forget to mark it as UPROPERTY?"), SettingsClass ? SettingsClass->GetClass()->GetDisplayNameText() : FText::GetEmpty(), InTool->GetClass()->GetDisplayNameText());
+		InTool->GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserError);
+		return false;
+	}
+	
+	UPCGInteractiveToolSettings* Settings = NewObject<UPCGInteractiveToolSettings>(InTool, SettingsClass);
+	if(Settings->Initialize(InTool) == false)
+	{
+		Settings->Cancel(InTool);
+		Settings->Shutdown();
+		
+		FText Message = FText::FormatOrdered(LOCTEXT("PCGSettingsInitializationFailedMessage", "Tool {0} failed initialization on settings {1}"), InTool->GetClass()->GetDisplayNameText(), Settings->GetClass()->GetDisplayNameText());
+		InTool->GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserError);
+		return false;
+	}
+	
+	SettingsProperty->SetObjectPropertyValue(const_cast<void*>(PropertyAddress), Settings);
+	return true;
+}
 
 bool UPCGInteractiveToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
@@ -16,8 +66,42 @@ UInteractiveTool* UPCGInteractiveToolBuilder::BuildTool(const FToolBuilderState&
 	return Super::BuildTool(SceneState);
 }
 
-void UPCGInteractiveToolBuilder::PostBuildTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const
+void UPCGInteractiveToolBuilder::PostSetupTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const
 {
 	Super::PostBuildTool(Tool, SceneState);
 	SceneState.ToolManager->DisplayMessage(Tool->GetToolInfo().ToolDisplayMessage, EToolMessageLevel::UserNotification);
+
+	TArray<UObject*> ToolProperties = Tool->GetToolProperties();
+
+	if(ToolGraph)
+	{
+		for(UObject* ToolPropertySet : ToolProperties)
+		{
+			if(UPCGInteractiveToolSettings* Settings = Cast<UPCGInteractiveToolSettings>(ToolPropertySet))
+			{
+				Settings->SetToolGraph(ToolGraph);
+			}
+		}
+	}
 }
+
+void UPCGInteractiveToolWithToolTargetsBuilder::PostSetupTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const
+{
+	Super::PostBuildTool(Tool, SceneState);
+	SceneState.ToolManager->DisplayMessage(Tool->GetToolInfo().ToolDisplayMessage, EToolMessageLevel::UserNotification);
+
+	TArray<UObject*> ToolProperties = Tool->GetToolProperties();
+
+	if(ToolGraph)
+	{
+		for(UObject* ToolPropertySet : ToolProperties)
+		{
+			if(UPCGInteractiveToolSettings* Settings = Cast<UPCGInteractiveToolSettings>(ToolPropertySet))
+			{
+				Settings->SetToolGraph(ToolGraph);
+			}
+		}
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -8,59 +8,226 @@
 
 #include "InteractiveTool.h"
 #include "NativeGameplayTags.h"
-
+#include "PCGComponent.h"
+#include "TickableEditorObject.h"
+#include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "PCGInteractiveToolSettings.generated.h"
 
-UCLASS(Abstract)
-class PCGEDITOR_API UPCGInteractiveToolSettings : public UInteractiveToolPropertySet
+struct FPCGInteractiveToolWorkingData;
+
+namespace UE::PCG::EditorMode::Tool
+{
+	PCGEDITOR_API void Shutdown(UInteractiveTool* InTool, EToolShutdownType ShutdownType);
+	
+	PCGEDITOR_API extern TAutoConsoleVariable<bool> CVarCommitPropertyChangedEventOnTimer;
+}
+
+UCLASS(Abstract, Blueprintable)
+class PCGEDITOR_API UPCGInteractiveToolSettings : public UInteractiveToolPropertySet, public FTickableEditorObject, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 	UPCGInteractiveToolSettings();
+	virtual ~UPCGInteractiveToolSettings() override {}
 
-	void Initialize(UPCGGraphInstance* InGraphInstance)
-	{
-		GraphInstance = InGraphInstance;
-	}
+	virtual bool Initialize(UInteractiveTool* InTool);
+	virtual void Apply(UInteractiveTool* OwningTool);
+	virtual void Cancel(UInteractiveTool* OwningTool);
+	virtual void Shutdown();
+
+	/** Initializes or finds the working data associated with the data instance identifier.
+	 * If NAME_None, the ToolTag is used as identifier. */
+	void InitializeWorkingData(FName DataInstanceIdentifier = NAME_None);
 	
-	/** Tool tag for use with filtering compatible graphs. */
-	virtual FText GetToolTag() const PURE_VIRTUAL(UPCGInteractiveToolSettings::GetToolTag, return FText::GetEmpty(););
+	UPCGGraphInterface* GetToolGraph() const { return ToolGraph; }
+	void SetToolGraph(UPCGGraphInterface* InGraph);
+
+	void SetDataInstance(FName DataInstanceIdentifier);
+
+	void SetActorClassToSpawn(TSubclassOf<AActor> Class);
+	
 	/** A soft object path to the graph asset to load by default for this tool. */
 	virtual FSoftObjectPath GetDefaultGraph() const;
+	
+	/** Tool tag for use with filtering compatible graphs. */
+	virtual FName GetToolTag() const PURE_VIRTUAL(UPCGInteractiveToolSettings::GetToolTag, return NAME_None;);
+
+	/** The working data type for this settings class. */
+	virtual const UScriptStruct* GetWorkingDataType() const PURE_VIRTUAL(UPCGInteractiveToolSettings::GetWorkingDataType, return FPCGInteractiveToolWorkingData::StaticStruct(););
+	
+	/** The actor to instantiate for edit-purposes when we aren't editing an existing actor. 
+	 * If your target actor has any special requirements, create an actor for that purpose and return it in your settings. */
+	virtual TSubclassOf<AActor> GetWorkingActorClass() const;
 
 	/** Filter details view graph selection. */
 	UFUNCTION()
 	virtual bool GraphAssetFilter(const FAssetData& AssetData) const;
-protected:
 	
-	/** Try to load the default graph into TargetGraph. */
-	virtual void TryLoadDefaultGraph();
-public:
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "PCG", meta = (NoResetToDefault, GetAssetFilter = "GraphAssetFilter"))
-	TObjectPtr<UPCGGraphInterface> TargetGraph = nullptr;
+	UPCGComponent* GetWorkingPCGComponent() const;
+	UPCGGraphInstance* GetGraphInstance() const;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UPCGGraphInstance> GraphInstance;
+	UFUNCTION()
+	TArray<FName> GetValidDataInstanceNamesForGraph() const;
+	FName GetDefaultDataInstanceName() const;
+	
+	template<typename T = AActor>
+	T* GetTypedWorkingActor() const
+	{
+		static_assert(TIsDerivedFrom<T, AActor>::IsDerived, "T needs to be derived from AActor.");
+		
+		return Cast<T>(EditActor.Get());
+	}
+
+	FName GetWorkingDataIdentifier(FName DataInstanceIdentifier = NAME_None) const;
+	
+	template<typename T = FPCGInteractiveToolWorkingData>
+	T* GetMutableTypedWorkingData(FName DataInstanceIdentifier = NAME_None)
+	{
+		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
+
+		FName DataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
+		
+		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
+		if (PCGComponent->ToolDataContainer.ToolData.Contains(DataIdentifier))
+		{
+			return PCGComponent->ToolDataContainer.ToolData[DataIdentifier].GetMutablePtr<T>(); 
+		}
+
+		checkNoEntry();
+		return nullptr;
+	}
+	
+	template<typename T = FPCGInteractiveToolWorkingData>
+	const T* GetTypedWorkingData(FName DataInstanceIdentifier = NAME_None) const
+	{
+		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
+
+		FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
+
+		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
+		if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+		{
+			return PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetPtr<T>(); 
+		}
+		
+		return nullptr;
+	}
+
+	template<typename T = FPCGInteractiveToolWorkingData>
+	TMap<FName, T*> GetMutableTypedWorkingDataMap() const
+	{
+		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
+
+		TMap<FName, T*> Result;
+
+		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
+		
+		for(const FName& DataInstanceName : GetValidDataInstanceNamesForGraph())
+		{
+			FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
+			
+			if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+			{
+				Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetMutablePtr<T>()); 
+			}
+		}
+
+		return Result;
+	}
+
+	template<typename T = FPCGInteractiveToolWorkingData>
+	TMap<FName, const T*> GetTypedWorkingDataMap() const
+	{
+		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
+
+		TMap<FName, const T*> Result;
+
+		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
+		
+		for(const FName& DataInstanceName : GetValidDataInstanceNamesForGraph())
+		{
+			FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
+			
+			if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+			{
+				Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetPtr<T>()); 
+			}
+		}
+
+		return Result;
+	}
+protected:
+	/** Try to load the default graph into ToolGraph. */
+	virtual void TryLoadDefaultGraph();
+	
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsTickable() const override;
+	virtual TStatId GetStatId() const override;
+
+	void CommitPropertyChangedEvents();
+
+	/** IKeyInputBehaviorTarget */
+	virtual void OnKeyPressed(const FKey& KeyID) override;
+
+	/** Allows to modify the just initialized working data from the editor. This can be used if the initialization of working data requires editor data access. */
+	virtual void OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const;
+	virtual void OnPropertyModified(UObject* Object, FProperty* Property);
+	virtual void OnRefreshInternal();
+private:
+	UPCGComponent* FindOrGeneratePCGComponent(AActor& OwningActor) const;
+	
+	void DeleteGeneratedResources() const;
+	
+	void OnRefresh();
+
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (NoResetToDefault, GetAssetFilter = "GraphAssetFilter"))
+	TObjectPtr<UPCGGraphInterface> ToolGraph = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (NoResetToDefault, EditCondition="ToolGraph != nullptr", EditConditionHides, GetOptions="GetValidDataInstanceNamesForGraph"))
+	FName DataInstance = NAME_None;
 	
 	/** Automatically generate the PCG component while using the tool. */
 	UPROPERTY(EditAnywhere, Category = "PCG")
 	bool bAutoGenerate = true;
 
-	/** The tool can create a new actor or modify an existing one. */
-	UPROPERTY(EditAnywhere, Category = "PCG")
-	EPCGToolInteractionMode Interaction = EPCGToolInteractionMode::CreateNewActor;
-
 	// @todo_pcg: Convert to a target object, rather than actor, to ease transition into SceneGraph
 	/** The selected actor to modify with the tool. */
-	UPROPERTY(EditAnywhere, Category = "PCG", meta = (EditCondition = "Interaction == EPCGToolInteractionMode::AddToSelectedActor", EditConditionHides, TransientToolProperty))
-	TWeakObjectPtr<AActor> TargetActor = nullptr;
+	UPROPERTY(EditAnywhere, Category = "PCG", meta = (TransientToolProperty))
+	TWeakObjectPtr<AActor> EditActor = nullptr;
 
 	/** The name to be issued to a newly created actor when the tool is applied. */
-	UPROPERTY(EditAnywhere, DisplayName="Actor Label", Category = "PCG", meta = (EditCondition = "Interaction == EPCGToolInteractionMode::CreateNewActor", EditConditionHides, TransientToolProperty))
+	UPROPERTY(EditAnywhere, DisplayName="Actor Label", Category = "PCG", meta = (TransientToolProperty, EditConditionHides))
 	FName NewActorName;
 
 	/** The name to be issued to a newly created PCG component when the tool is applied. */
 	UPROPERTY(EditAnywhere, DisplayName="Component Name", Category = "PCG", meta = (TransientToolProperty))
 	FName NewPCGComponentName;
+
+	UPROPERTY(EditAnywhere, Category = "PCG", meta=(TransientToolProperty, EditConditionHides))
+	TSubclassOf<AActor> ActorClassToSpawn;
+
+	/** The current time left before a graph refresh (in seconds). */
+	UPROPERTY(meta = (TransientToolProperty))
+	float GraphRefreshTimer = 0.f;
+	
+	UPROPERTY(meta = (TransientToolProperty))
+	mutable TWeakObjectPtr<UPCGComponent> WorkingComponentCache;
+	
+	UPROPERTY(meta = (TransientToolProperty))
+	mutable bool bLockActorToSpawn = false;
+	
+	TMap<TWeakObjectPtr<UObject>, FPropertyChangedEvent> PropertyChangedEventQueue;
+
+	struct FGeneratedResources
+	{
+		TWeakObjectPtr<AActor> SpawnedActor;
+		TWeakObjectPtr<UPCGComponent> GeneratedPCGComponent;
+		/** A list of working data identifiers added this tool instantiation. Used to delete data on Cancel. */
+		TArray<FName> AddedWorkingDataIdentifiers;
+	};
+	
+	mutable FGeneratedResources GeneratedResources;
 };

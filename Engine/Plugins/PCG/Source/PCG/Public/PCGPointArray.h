@@ -132,6 +132,23 @@ public:
 		return Values[Index];
 	}
 
+	inline void RemoveAt(int32 Index)
+	{
+		ensure(Index >= 0 && Index < NumValues);
+		const int32 OldNum = Values.Num();
+		
+		if (IsAllocated())
+		{
+			Values.RemoveAt(Index);
+			NumValues -= 1; 
+		}
+
+		if (OldNum > 0 && Values.Num() == 1)
+		{
+			Free();
+		}
+	}
+	
 	/** Move ranges of values(moves them back into the array).Used by the PCGAsync api */
 	inline void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
 	{
@@ -249,6 +266,7 @@ public:
 
 	UE_API void SetNumPoints(int32 InNumPoints, bool bInitializeValues);
 	int32 GetNumPoints() const { return NumPoints; }
+	UE_API void RemoveAt(int32 Index);
 		
 	UE_API EPCGPointNativeProperties GetAllocatedProperties() const;
 	UE_API void Allocate(EPCGPointNativeProperties InProperties);

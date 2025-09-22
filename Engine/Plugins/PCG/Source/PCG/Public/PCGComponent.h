@@ -14,6 +14,7 @@
 #include "ComponentInstanceDataCache.h"
 #include "Components/ActorComponent.h"
 #include "Containers/Map.h"
+#include "Editor/PCGGraphToolData.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/ObjectKey.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -363,6 +364,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
 	TObjectPtr<UPCGSchedulingPolicyBase> SchedulingPolicy;
 
+	/** This stores working data of a tool; runtime property as the PCG Component will rely on the tool's working data to generate properly. */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Tool Data")
+	FPCGInteractiveToolWorkingDataContainer ToolDataContainer;
+	
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayName = "Regenerate PCG Volume In Editor", DisplayPriority = 400))
 	bool bRegenerateInEditor = true;
