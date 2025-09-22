@@ -292,6 +292,14 @@ void UChooserTable::CookData()
 #endif
 
 #if WITH_EDITOR
+
+EDataValidationResult UChooserTable::IsDataValid(FDataValidationContext& Context) const
+{
+	// todo: implement a const Compile which knows if it passed or failed
+	const_cast<UChooserTable*>(this)->Compile(true);
+	return Super::IsDataValid(Context);
+}
+
 void UChooserTable::PostEditUndo()
 {
 	UObject::PostEditUndo();
