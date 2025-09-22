@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "PCGEditorMode"
 
-namespace UE::PCG::EditorMode
+namespace PCG::EditorMode
 {
 	namespace Actor
 	{
@@ -31,14 +31,14 @@ namespace UE::PCG::EditorMode
 			return UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 		}
 
-		AActor* SpawnWorking(UWorld* World, const FTransform& Transform, TSubclassOf<AActor> ActorClass)
+		AActor* SpawnWorking(UWorld* World, const FTransform& Transform)
 		{
 			FActorSpawnParameters SpawnParams;
 			SpawnParams.Name = DefaultWorkingActorName;
 			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
 			SpawnParams.ObjectFlags = RF_Transient;
 
-			UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(World, ActorClass, Transform, SpawnParams);
+			UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(World, AActor::StaticClass(), Transform, SpawnParams);
 
 			return UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 		}
@@ -53,8 +53,8 @@ namespace UE::PCG::EditorMode
 				return nullptr;
 			}
 
-			UPCGComponent* PCGComponent = Owner->GetComponentByClass<UPCGComponent>();
-			return PCGComponent;
+			TArray<UActorComponent*> ToolComponents = Owner->GetComponentsByTag(UPCGComponent::StaticClass(), Tags::ToolGeneratedTag);
+			return ToolComponents.IsEmpty() ? nullptr : Cast<UPCGComponent>(ToolComponents[0]);
 		}
 
 		UPCGComponent* Create(AActor* Owner, const FName ComponentName)
@@ -75,7 +75,7 @@ namespace UE::PCG::EditorMode
 		{
 			return Create(Owner, Actor::DefaultWorkingActorName);
 		}
-	}
-}
+	} // namespace PCG::EditorMode::PCGComponent
+} // namespace PCG::EditorMode
 
 #undef LOCTEXT_NAMESPACE

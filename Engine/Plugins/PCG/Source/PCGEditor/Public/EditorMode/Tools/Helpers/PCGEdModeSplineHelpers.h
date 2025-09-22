@@ -7,8 +7,8 @@
 class USplineComponent;
 class AActor;
 
-namespace UE::PCG::EditorMode::Spline
-{	
+namespace PCG::EditorMode::Spline
+{
 	USplineComponent* CreateComponent(
 		AActor* Actor,
 		FName ComponentName,
@@ -17,7 +17,7 @@ namespace UE::PCG::EditorMode::Spline
 
 	USplineComponent* CreateWorkingComponent(AActor* Actor);
 
-	USplineComponent* Find(const AActor* Actor, const int32 TargetIndex = INDEX_NONE);
+	USplineComponent* FindComponent(const AActor* Actor, const int32 TargetIndex = INDEX_NONE);
 
 	void CopySplinePoints(const USplineComponent& Source, USplineComponent& Destination, const bool bTransactional = false);
 }

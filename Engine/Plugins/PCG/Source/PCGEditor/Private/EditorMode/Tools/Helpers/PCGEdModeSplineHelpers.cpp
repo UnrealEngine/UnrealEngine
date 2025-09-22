@@ -3,12 +3,11 @@
 #include "EditorMode/Tools/Helpers/PCGEdModeSplineHelpers.h"
 
 #include "Components/SplineComponent.h"
-#include "EditorMode/Tools/Helpers/PCGEdModeActorHelpers.h"
 #include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorMode"
 
-namespace UE::PCG::EditorMode::Spline
+namespace PCG::EditorMode::Spline
 {
 	static const FLazyName DefaultWorkingSplineName = "PCG Tool Working Spline";
 
@@ -42,8 +41,6 @@ namespace UE::PCG::EditorMode::Spline
 			Spline = NewObject<USplineComponent>(Actor, USplineComponent::StaticClass(), Name, Flags);
 		}
 
-		Spline->SetFlags(RF_Transient);
-		Spline->ComponentTags.Add(Tags::ToolGeneratedTag);
 		Actor->AddInstanceComponent(Spline);
 		Spline->RegisterComponent();
 		Spline->ResetRelativeTransform();
@@ -57,7 +54,7 @@ namespace UE::PCG::EditorMode::Spline
 		return CreateComponent(Actor, DefaultWorkingSplineName, /*TemplateComponent=*/nullptr, /*bTransactional=*/false);
 	}
 
-	USplineComponent* Find(const AActor* Actor, const int32 TargetIndex)
+	USplineComponent* FindComponent(const AActor* Actor, const int32 TargetIndex)
 	{
 		if (!ensure(Actor))
 		{

@@ -62,15 +62,15 @@ public:
 	/*** PCG EDITOR MODE TOOLS - Line Context **/
 	TSharedPtr<FUICommandInfo> EnableDrawSplineTool;
 	TSharedPtr<FUICommandInfo> EnableDrawSurfaceTool;
-	TArray<TSharedPtr<FUICommandInfo>> GetLineContextToolCommands();
+	TArray<TSharedPtr<FUICommandInfo>> GetLineContextToolCommands() const;
 
 	/*** PCG EDITOR MODE TOOLS - Paint Context **/
 	TSharedPtr<FUICommandInfo> EnablePaintTool;
-	TArray<TSharedPtr<FUICommandInfo>> GetPaintContextToolCommands();
+	TArray<TSharedPtr<FUICommandInfo>> GetPaintContextToolCommands() const;
 
 	/*** PCG EDITOR MODE TOOLS - Volume Context **/
 	TSharedPtr<FUICommandInfo> EnableCreateVolumeTool;
-	TArray<TSharedPtr<FUICommandInfo>> GetVolumeContextToolCommands();
+	TArray<TSharedPtr<FUICommandInfo>> GetVolumeContextToolCommands() const;
 };
 
 /**

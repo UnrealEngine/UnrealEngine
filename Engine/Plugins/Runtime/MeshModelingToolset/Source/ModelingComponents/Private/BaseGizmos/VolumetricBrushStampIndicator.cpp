@@ -51,16 +51,6 @@ void UVolumetricBrushStampIndicator::MakeBrushIndicatorMesh(UInteractiveTool* Pa
 	}
 }
 
-UPreviewMesh* UVolumetricBrushStampIndicator::GetPreviewMesh() const
-{
-	if (SphereMesh)
-	{
-		return SphereMesh;
-	}
-
-	return nullptr;
-}
-
 void UVolumetricBrushStampIndicator::Shutdown()
 {
 	if (SphereMesh)

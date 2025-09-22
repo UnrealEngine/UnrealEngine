@@ -2,16 +2,11 @@
 
 #include "EditorMode/PCGEdModeCommands.h"
 
-#include "PCGEditorModule.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "EditorMode/PCGEdModeSettings.h"
 #include "EditorMode/PCGEdModeStyle.h"
-#include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
 #include "EditorMode/Tools/Volume/PCGCreateVolumeTool.h"
-#include "Logging/StructuredLog.h"
-#include "Misc/OutputDeviceNull.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorMode"
 
@@ -90,6 +85,8 @@ void FPCGEditorModeToolCommands::RegisterCommands()
 	PCG_TOOL_COMMAND_INFO(EnableCreateVolumeTool, "CreateVolume", "Create Volume", "Create a PCG volume in the scene.", "PCGEditorMode.Tools.CreateVolume");
 }
 
+#undef PCG_TOOL_COMMAND_INFO
+
 void FPCGEditorModeToolCommands::RegisterAllToolCommands()
 {
 	FPCGDrawSplineCommands::Register();
@@ -109,31 +106,19 @@ void FPCGEditorModeToolCommands::GetToolDefaultObjectList(TArray<UInteractiveToo
 	// @todo_pcg: To be populated with tool commands for bindings.
 }
 
-TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetLineContextToolCommands()
+TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetLineContextToolCommands() const
 {
-#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
-	return PCG::EditorMode::Utility::GetOrCreateUICommandsWithToolTag(AsShared(), "SplineTool");
-#else
 	return {EnableDrawSplineTool, EnableDrawSurfaceTool};
-#endif
 }
 
-TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetPaintContextToolCommands()
+TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetPaintContextToolCommands() const
 {
-#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
-	return PCG::EditorMode::Utility::GetOrCreateUICommandsWithToolTag(AsShared(), "PaintTool");
-#else
 	return {EnablePaintTool};
-#endif
 }
 
-TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetVolumeContextToolCommands()
+TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetVolumeContextToolCommands() const
 {
-#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
-	return PCG::EditorMode::Utility::GetOrCreateUICommandsWithToolTag(AsShared(), "VolumeTool");
-#else
 	return {EnableCreateVolumeTool};
-#endif
 }
 
 /**
@@ -153,13 +138,11 @@ void ToolCommandClassName::GetToolDefaultObjectList(TArray<UInteractiveTool*>& T
 {\
 ToolCDOs.Add(GetMutableDefault<ToolClassName>());\
 }
-PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSplineCommands, "DrawSpline", "Draw Spline", UPCGDrawSplineToolBase);
-PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSurfaceCommands, "DrawSurface", "Draw Surface", UPCGDrawSplineToolBase);
-PCG_DEFINE_TOOL_COMMANDS(FPCGPaintCommands, "Paint", "Paint", UPCGPaintTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSplineCommands, "DrawSpline", "Draw Spline", UPCGDrawSplineTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSurfaceCommands, "DrawSurface", "Draw Surface", UPCGDrawSplineTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGPaintCommands, "DrawSurface", "Draw Surface", UPCGPaintTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGCreateVolumeCommands, "CreateVolume", "Create Volume", UPCGCreateVolumeTool);
 
 #undef PCG_DEFINE_TOOL_COMMANDS
-
-#undef PCG_TOOL_COMMAND_INFO
 
 #undef LOCTEXT_NAMESPACE

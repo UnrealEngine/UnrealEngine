@@ -2,11 +2,11 @@
 
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 
-#include "InteractiveToolManager.h"
 #include "PCGComponent.h"
 #include "EditorMode/PCGEdModeSettings.h"
 #include "EditorMode/PCGEdModeStyle.h"
 #include "EditorMode/Tools/Helpers/PCGEdModeSceneVisualizeHelpers.h"
+#include "EditorMode/Tools/Helpers/PCGEdModeSplineHelpers.h"
 
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "Components/SplineComponent.h"
@@ -32,7 +32,7 @@ namespace PCGDrawSplineTool
 			// These pass the working spline to the overloads below
 			virtual void Apply(UObject* Object) override
 			{
-				if (!ensure(Object && Object->IsA<UPCGDrawSplineToolBase>() && WorkingSpline))
+				if (!ensure(Object && Object->IsA<UPCGDrawSplineTool>() && WorkingSpline))
 				{
 					return;
 				}
@@ -42,7 +42,7 @@ namespace PCGDrawSplineTool
 
 			virtual void Revert(UObject* Object) override
 			{
-				if (!ensure(Object && Object->IsA<UPCGDrawSplineToolBase>() && WorkingSpline))
+				if (!ensure(Object && Object->IsA<UPCGDrawSplineTool>() && WorkingSpline))
 				{
 					return;
 				}
@@ -193,97 +193,40 @@ namespace PCGDrawSplineTool
 	{
 		const FText ToolName = LOCTEXT("ToolName", "DrawSpline");
 		const FText ToolDescription = LOCTEXT("DrawSplineDisplayMessage", "Draw a spline and distribute spline data directly to a PCG Graph Instance.");
-		const FName SplineToolTag = "SplineTool";
-		const FName SplineSurfaceToolTag = "SplineSurfaceTool";		
 		static const FText AddPointTransactionName = LOCTEXT("AddPointTransactionName", "Add Point");
 	}
 } // namespace PCGDrawSplineTool
 
-UPCGInteractiveToolSettings_SplineBase::UPCGInteractiveToolSettings_SplineBase()
+UPCGDrawSplineToolSettings::UPCGDrawSplineToolSettings()
 	: SplineName(GetDefault<UPCGEditorModeSettings>()->DefaultNewSplineComponentName)
 {
-	
-}
-
-USplineComponent* UPCGInteractiveToolSettings_SplineBase::GetWorkingSplineComponent(FName DataInstanceIdentifier) const
-{
-	if(const FPCGInteractiveToolWorkingData_Spline* ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Spline>(DataInstanceIdentifier))
+	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		return ToolData->GetSplineComponent();
-	}
-	
-	return nullptr;
-}
-
-TArray<USplineComponent*> UPCGInteractiveToolSettings_SplineBase::GetWorkingSplineComponents() const
-{
-	TArray<USplineComponent*> Result;
-
-	TArray<FName> AllWorkingDataInstanceNames = GetValidDataInstanceNamesForGraph();
-	for(const FName& DataInstanceIdentifier : AllWorkingDataInstanceNames)
-	{
-		if(USplineComponent* WorkingSplineComponent = GetWorkingSplineComponent(DataInstanceIdentifier))
-		{
-			Result.Add(WorkingSplineComponent);
-		}
-	}
-
-	return Result;
-}
-
-const UScriptStruct* UPCGInteractiveToolSettings_Spline::GetWorkingDataType() const
-{
-	return FPCGInteractiveToolWorkingData_Spline::StaticStruct();
-}
-
-FName UPCGInteractiveToolSettings_Spline::GetToolTag() const
-{
-	return PCGDrawSplineTool::Constants::SplineToolTag;
-}
-
-void UPCGInteractiveToolSettings_Spline::OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const
-{
-	if(USplineComponent* SplineComponent = GetWorkingSplineComponent(DataInstance))
-	{
-		SplineComponent->SetClosedLoop(bClosedSpline);
+		UPCGDrawSplineToolSettings::TryLoadDefaultGraph();
 	}
 }
 
-const UScriptStruct* UPCGInteractiveToolSettings_SplineSurface::GetWorkingDataType() const
+FText UPCGDrawSplineToolSettings::GetToolTag() const
 {
-	return FPCGInteractiveToolWorkingData_SplineSurface::StaticStruct();
+	return PCGDrawSplineTool::Constants::ToolName;
 }
 
-FName UPCGInteractiveToolSettings_SplineSurface::GetToolTag() const
-{
-	return PCGDrawSplineTool::Constants::SplineSurfaceToolTag;
-}
-
-void UPCGInteractiveToolSettings_Spline::OnPropertyModified(UObject* Object, FProperty* Property)
-{
-	Super::OnPropertyModified(Object, Property);
-	
-	if(Object == this && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings_Spline, bClosedSpline))
-	{
-		if(USplineComponent* SplineComponent = GetWorkingSplineComponent(DataInstance))
-		{
-			SplineComponent->SetClosedLoop(bClosedSpline, true);
-
-			FPropertyChangedEvent Event(nullptr);
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent, Event);
-		}
-	}
-}
-
-void UPCGDrawSplineToolBase::Setup()
+void UPCGDrawSplineTool::Setup()
 {
 	using namespace PCGDrawSplineTool;
 
 	Super::Setup();
 
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-	CachedMinPointSpacingSquared = ToolSettings->MinPointSpacing * ToolSettings->MinPointSpacing;
-	
+	UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
+	CachedMinPointSpacingSquared = Settings->MinPointSpacing * Settings->MinPointSpacing;
+
+	WorkingSpline = Spline::CreateWorkingComponent(WorkingActor.Get());
+	check(WorkingSpline);
+
+	WorkingSpline->ClearSplinePoints();
+	WorkingSpline->SetClosedLoop(bIsSplineSurface);
+	WorkingSpline->bSplineHasBeenEdited = true;
+
 	ClickOrDragBehavior = NewObject<USingleClickOrDragInputBehavior>();
 	ClickOrDragBehavior->Initialize(this, this);
 	AddInputBehavior(ClickOrDragBehavior);
@@ -293,23 +236,52 @@ void UPCGDrawSplineToolBase::Setup()
 	{
 		.World = GetWorld()
 	};
+
+	Settings->WatchProperty(Settings->TargetActor, [this](TWeakObjectPtr<AActor> TargetActor)
+	{
+		if (!TargetActor.IsValid())
+		{
+			SetWarning(LOCTEXT("TargetActorSetToInvalid", "Target actor is invalid!"));
+		}
+	});
+
+	Settings->SilentUpdateWatched();
 }
 
-void UPCGDrawSplineToolBase::Shutdown(const EToolShutdownType ShutdownType)
-{
-	// We have to call this before the super function as it would remove the property sets before we can route the shutdown function to the pcg settings
-	UE::PCG::EditorMode::Tool::Shutdown(this, ShutdownType);
-	
-	Super::Shutdown(ShutdownType);
-}
-
-void UPCGDrawSplineToolBase::AddSplinePoint(const FVector& HitLocation, const FVector& HitNormal) const
+void UPCGDrawSplineTool::Shutdown(const EToolShutdownType ShutdownType)
 {
 	using namespace PCGDrawSplineTool;
 
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-	
-	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
+	if (ShutdownType == EToolShutdownType::Accept && WorkingSpline && WorkingSpline->GetNumberOfSplinePoints() > 0)
+	{
+		ApplyTool();
+	}
+
+	if (WorkingComponent.IsValid())
+	{
+		WorkingComponent->CleanupLocalImmediate(/*bRemoveAllComponents=*/true, /*bCleanUpLocalComponents=*/true);
+		WorkingComponent->bActivated = false;
+		WorkingComponent->DestroyComponent();
+	}
+
+	if (WorkingSpline)
+	{
+		WorkingSpline->DestroyComponent();
+		WorkingSpline = nullptr;
+	}
+
+	if (WorkingActor.IsValid())
+	{
+		WorkingActor->MarkAsGarbage();
+		WorkingActor = nullptr;
+	}
+
+	Super::Shutdown(ShutdownType);
+}
+
+void UPCGDrawSplineTool::AddSplinePoint(const FVector& HitLocation, const FVector& HitNormal) const
+{
+	using namespace PCGDrawSplineTool;
 	if (!WorkingSpline)
 	{
 		return;
@@ -319,14 +291,15 @@ void UPCGDrawSplineToolBase::AddSplinePoint(const FVector& HitLocation, const FV
 	const FVector NewNormal = GetNewPointNormal(HitNormal);
 
 	FVector FinalLocation = HitLocation;
-	switch (ToolSettings->Target.OffsetMode)
+	const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
+	switch (Settings->Target.OffsetMode)
 	{
 		case EPCGToolDrawTargetOffset::DistanceOffset:
 			check(HitNormal.IsNormalized());
-			FinalLocation += ToolSettings->Target.OffsetDistance * NewNormal;
+			FinalLocation += Settings->Target.OffsetDistance * NewNormal;
 			break;
 		case EPCGToolDrawTargetOffset::ExplicitOffset:
-			FinalLocation += ToolSettings->Target.OffsetVector;
+			FinalLocation += Settings->Target.OffsetVector;
 			break;
 		default: // fall-through
 		case EPCGToolDrawTargetOffset::HitLocation:
@@ -335,25 +308,13 @@ void UPCGDrawSplineToolBase::AddSplinePoint(const FVector& HitLocation, const FV
 
 	WorkingSpline->AddSplinePoint(FinalLocation, ESplineCoordinateSpace::World, /*bUpdate=*/false);
 	WorkingSpline->SetUpVectorAtSplinePoint(NumSplinePoints, NewNormal, ESplineCoordinateSpace::World, /*bUpdate=*/true);
-
-	FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
-	if(UE::PCG::EditorMode::Tool::CVarCommitPropertyChangedEventOnTimer.GetValueOnAnyThread())
-	{
-		ToolSettings->PropertyChangedEventQueue.Add(WorkingSpline, EmptyPropertyChangedEvent);
-	}
-	else
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(WorkingSpline, EmptyPropertyChangedEvent);
-	}
 }
 
-FVector UPCGDrawSplineToolBase::GetNewPointNormal(const FVector& HitNormal) const
+FVector UPCGDrawSplineTool::GetNewPointNormal(const FVector& HitNormal) const
 {
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-	
-	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
+	const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
 	const int32 NumSplinePoints = WorkingSpline->GetNumberOfSplinePoints();
-	switch (ToolSettings->Target.NormalMode)
+	switch (Settings->Target.NormalMode)
 	{
 		case EPCGToolDrawTargetNormal::AlignToPrevious:
 		{
@@ -380,14 +341,105 @@ FVector UPCGDrawSplineToolBase::GetNewPointNormal(const FVector& HitNormal) cons
 		case EPCGToolDrawTargetNormal::WorldUp:
 			return FVector::UnitZ();
 		case EPCGToolDrawTargetNormal::Explicit:
-			return ToolSettings->Target.Normal;
+			return Settings->Target.Normal;
 		default: // fall-through
 		case EPCGToolDrawTargetNormal::HitNormal:
 			return HitNormal;
 	}
 }
 
-FInputRayHit UPCGDrawSplineToolBase::IsHitByClick(const FInputDeviceRay& ClickPosition)
+void UPCGDrawSplineTool::ApplyToolInternal() const
+{
+	GetToolManager()->BeginUndoTransaction(LOCTEXT("DrawSplineTransactionName", "[PCG Tool] Draw Spline"));
+	const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
+
+	TOptional<FText> OutWarning;
+
+	UWorld* World = GetContextualWorldChecked();
+	USplineComponent* ToolSplineComponent = WorkingSpline.Get();
+
+	{
+		using namespace PCG::EditorMode;
+
+		check(World);
+		check(ToolSplineComponent);
+		
+		if (!Settings->TargetGraph)
+		{
+			OutWarning = LOCTEXT("InvalidGraphInstance", "[Spline Tool] Failed: Invalid Graph Instance");
+		}
+
+		AActor* Actor = nullptr;
+		UPCGComponent* PCGComponent = nullptr;
+
+		switch (Settings->Interaction)
+		{
+		case EPCGToolInteractionMode::CreateNewActor:
+			{
+				Actor = Actor::Spawn(World, Settings->NewActorName, FTransform::Identity);
+			}
+			break;
+		case EPCGToolInteractionMode::AddToSelectedActor:
+			{
+				if (!Settings->TargetActor.IsValid())
+				{
+					OutWarning = LOCTEXT("InvalidActorWarning", "Invalid Actor!");
+				}
+
+				Actor = Settings->TargetActor.Get();
+				PCGComponent = Actor ? PCGComponent::Find(Actor) : nullptr;
+			}
+			break;
+		default:
+			checkNoEntry();
+		}
+
+		// @todo_pcg: Will overwrite the current spline. Could be an option.
+		if (Actor)
+		{
+			USplineComponent* Spline = Spline::FindComponent(Actor);
+			if (!Spline)
+			{
+				Spline = Spline::CreateComponent(Actor, Settings->SplineName, ToolSplineComponent, /*bTransactional=*/true);
+				check(Spline);
+			}
+			else
+			{
+				Spline::CopySplinePoints(*ToolSplineComponent, *Spline, /*bTransactional=*/true);
+
+				// The copy points doesn't trigger a object changed event; we need to trigger one here manually so it gets picked up
+				FPropertyChangedEvent EmptyEvent{ nullptr };
+				FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Spline, EmptyEvent);
+			}
+
+			if(Settings->TargetGraph)
+			{
+				if (!PCGComponent)
+				{
+					PCGComponent = PCGComponent::Create(Actor, Settings->NewPCGComponentName);
+					check(PCGComponent);
+				}
+
+				PCGComponent->SetGraph(Settings->TargetGraph);
+				PCGComponent->GetGraphInstance()->CopyParameterOverrides(WorkingComponent->GetGraphInstance());
+
+				if(Settings->bAutoGenerate)
+				{
+					PCGComponent->Generate();
+				}
+			}
+		}
+
+		if(OutWarning.IsSet())
+		{
+			NotifyError(OutWarning.GetValue());
+		}
+	}
+
+	GetToolManager()->EndUndoTransaction();
+}
+
+FInputRayHit UPCGDrawSplineTool::IsHitByClick(const FInputDeviceRay& ClickPosition)
 {
 	using namespace PCG::EditorMode;
 	if (TOptional<Scene::FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
@@ -398,16 +450,14 @@ FInputRayHit UPCGDrawSplineToolBase::IsHitByClick(const FInputDeviceRay& ClickPo
 	return {};
 }
 
-void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
+void UPCGDrawSplineTool::OnClicked(const FInputDeviceRay& ClickPosition)
 {
 	using namespace PCGDrawSplineTool;
 
 	if (TOptional<Scene::FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
 	{
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-		
-		USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
-		switch (ToolSettings->DrawMode)
+		const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
+		switch (Settings->DrawMode)
 		{
 			case EPCGDrawSplineDrawMode::ClickAutoTangent:
 			case EPCGDrawSplineDrawMode::FreeDraw:
@@ -417,7 +467,7 @@ void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
 				const int32 PointIndex = WorkingSpline->GetNumberOfSplinePoints() - 1;
 				GetToolManager()->EmitObjectChange(this,
 												   MakeUnique<CommandChange::FSimplePointInsertionChange>(
-													   WorkingSpline,
+													   WorkingSpline.Get(),
 													   Result->ImpactPosition,
 													   WorkingSpline->GetUpVectorAtSplinePoint(PointIndex, ESplineCoordinateSpace::World)),
 												   Constants::AddPointTransactionName);
@@ -435,7 +485,7 @@ void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
 				GetToolManager()->EmitObjectChange(
 					this,
 					MakeUnique<CommandChange::FTangentPointInsertionChange>(
-						WorkingSpline,
+						WorkingSpline.Get(),
 						Result->ImpactPosition,
 						WorkingSpline->GetUpVectorAtSplinePoint(PointIndex, ESplineCoordinateSpace::World),
 						FVector::Zero()),
@@ -446,7 +496,7 @@ void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
 	}
 }
 
-FInputRayHit UPCGDrawSplineToolBase::CanBeginClickDragSequence(const FInputDeviceRay& DragPosition)
+FInputRayHit UPCGDrawSplineTool::CanBeginClickDragSequence(const FInputDeviceRay& DragPosition)
 {
 	using namespace PCG::EditorMode::Scene;
 	if (TOptional<FViewHitResult> Result = ViewportRay(DragPosition, CachedRayParams))
@@ -457,30 +507,26 @@ FInputRayHit UPCGDrawSplineToolBase::CanBeginClickDragSequence(const FInputDevic
 	return {};
 }
 
-void UPCGDrawSplineToolBase::OnClickPress(const FInputDeviceRay& ClickPosition)
+void UPCGDrawSplineTool::OnClickPress(const FInputDeviceRay& ClickPosition)
 {
 	using namespace PCG::EditorMode::Scene;
 	if (TOptional<FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
 	{
-		UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-		
 		AddSplinePoint(Result->ImpactPosition, Result->ImpactNormal);
-		
-		if (ToolSettings->DrawMode == EPCGDrawSplineDrawMode::FreeDraw)
+
+		const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
+		if (Settings->DrawMode == EPCGDrawSplineDrawMode::FreeDraw)
 		{
 			// Cache the index for where this stroke began
-			FreeDrawStrokeStartIndex = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance)->GetNumberOfSplinePoints() - 1;
+			FreeDrawStrokeStartIndex = WorkingSpline->GetNumberOfSplinePoints() - 1;
 		}
 	}
 }
 
-void UPCGDrawSplineToolBase::OnClickDrag(const FInputDeviceRay& DragPosition)
+void UPCGDrawSplineTool::OnClickDrag(const FInputDeviceRay& DragPosition)
 {
 	using namespace PCG::EditorMode::Scene;
 
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-	
-	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
 	const int32 NumSplinePoints = WorkingSpline->GetNumberOfSplinePoints();
 	if (!ensure(NumSplinePoints > 0))
 	{
@@ -490,7 +536,8 @@ void UPCGDrawSplineToolBase::OnClickDrag(const FInputDeviceRay& DragPosition)
 	if (TOptional<FViewHitResult> Result = ViewportRay(DragPosition, CachedRayParams))
 	{
 		const int32 FinalSplinePoint = NumSplinePoints - 1;
-		switch (ToolSettings->DrawMode)
+		const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
+		switch (Settings->DrawMode)
 		{
 			case EPCGDrawSplineDrawMode::ClickAutoTangent:
 			{
@@ -527,14 +574,14 @@ void UPCGDrawSplineToolBase::OnClickDrag(const FInputDeviceRay& DragPosition)
 					FVector FinalLocation = Result->ImpactPosition;
 					const FVector Normal = GetNewPointNormal(Result->ImpactNormal);
 
-					switch (ToolSettings->Target.OffsetMode)
+					switch (Settings->Target.OffsetMode)
 					{
 						case EPCGToolDrawTargetOffset::DistanceOffset:
 							check(Result->ImpactNormal.IsNormalized());
-							FinalLocation += ToolSettings->Target.OffsetDistance * Normal;
+							FinalLocation += Settings->Target.OffsetDistance * Normal;
 							break;
 						case EPCGToolDrawTargetOffset::ExplicitOffset:
-							FinalLocation += ToolSettings->Target.OffsetVector;
+							FinalLocation += Settings->Target.OffsetVector;
 							break;
 						default: // fall-through
 						case EPCGToolDrawTargetOffset::HitLocation:
@@ -555,20 +602,16 @@ void UPCGDrawSplineToolBase::OnClickDrag(const FInputDeviceRay& DragPosition)
 	}
 }
 
-void UPCGDrawSplineToolBase::OnClickRelease(const FInputDeviceRay& ReleasePosition)
+void UPCGDrawSplineTool::OnClickRelease(const FInputDeviceRay& ReleasePosition)
 {
 	// Activate the final position
 	OnClickDrag(ReleasePosition);
 	OnTerminateDragSequence();
 }
 
-void UPCGDrawSplineToolBase::OnTerminateDragSequence()
+void UPCGDrawSplineTool::OnTerminateDragSequence()
 {
 	using namespace PCGDrawSplineTool;
-
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
-
 	check(WorkingSpline);
 
 	bDrawTangentForPreviousPoint = false;
@@ -578,16 +621,17 @@ void UPCGDrawSplineToolBase::OnTerminateDragSequence()
 	const int32 PreviousSplinePoint = NumSplinePoints - 1;
 
 	check(PreviousSplinePoint >= 0);
-	
+
+	const UPCGDrawSplineToolSettings* Settings = CastChecked<UPCGDrawSplineToolSettings>(ToolSettings);
 	// Emit the appropriate undo transaction
-	switch (ToolSettings->DrawMode)
+	switch (Settings->DrawMode)
 	{
 		case EPCGDrawSplineDrawMode::ClickAutoTangent:
 		{
 			GetToolManager()->EmitObjectChange(
 				this,
 				MakeUnique<CommandChange::FSimplePointInsertionChange>(
-					WorkingSpline,
+					WorkingSpline.Get(),
 					WorkingSpline->GetLocationAtSplinePoint(PreviousSplinePoint, ESplineCoordinateSpace::World),
 					WorkingSpline->GetUpVectorAtSplinePoint(PreviousSplinePoint, ESplineCoordinateSpace::World)),
 				Constants::AddPointTransactionName);
@@ -598,7 +642,7 @@ void UPCGDrawSplineToolBase::OnTerminateDragSequence()
 			GetToolManager()->EmitObjectChange(
 				this,
 				MakeUnique<CommandChange::FTangentPointInsertionChange>(
-					WorkingSpline,
+					WorkingSpline.Get(),
 					WorkingSpline->GetLocationAtSplinePoint(PreviousSplinePoint, ESplineCoordinateSpace::World),
 					WorkingSpline->GetUpVectorAtSplinePoint(PreviousSplinePoint, ESplineCoordinateSpace::World),
 					WorkingSpline->GetTangentAtSplinePoint(PreviousSplinePoint, ESplineCoordinateSpace::World)),
@@ -618,35 +662,15 @@ void UPCGDrawSplineToolBase::OnTerminateDragSequence()
 
 			GetToolManager()->EmitObjectChange(
 				this,
-				MakeUnique<CommandChange::FStrokeInsertionChange>(WorkingSpline, HitLocations, UpVectors),
+				MakeUnique<CommandChange::FStrokeInsertionChange>(WorkingSpline.Get(), HitLocations, UpVectors),
 				Constants::AddPointTransactionName);
 			break;
 		}
 	}
 }
 
-UPCGInteractiveToolSettings_SplineBase* UPCGDrawSplineToolBase::GetSplineSettings() const
+void UPCGDrawSplineTool::OnTick(const float DeltaTime)
 {
-	TArray<UObject*> AllToolProperties = GetToolProperties(false);
-
-	UObject** FoundProperties = AllToolProperties.FindByPredicate([](const UObject* Candidate)
-	{
-		return Candidate->IsA<UPCGInteractiveToolSettings_SplineBase>();
-	});
-
-	if(FoundProperties)
-	{
-		return Cast<UPCGInteractiveToolSettings_SplineBase>(*FoundProperties);
-	}
-
-	return nullptr;
-}
-
-void UPCGDrawSplineToolBase::OnTick(const float DeltaTime)
-{
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-	
-	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
 	if (!WorkingSpline)
 	{
 		GetToolManager()->PostActiveToolShutdownRequest(
@@ -659,13 +683,10 @@ void UPCGDrawSplineToolBase::OnTick(const float DeltaTime)
 	Super::OnTick(DeltaTime);
 }
 
-void UPCGDrawSplineToolBase::Render(IToolsContextRenderAPI* RenderAPI)
+void UPCGDrawSplineTool::Render(IToolsContextRenderAPI* RenderAPI)
 {
 	using namespace PCG::EditorMode::Scene;
 
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-	
-	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
 	if (WorkingSpline)
 	{
 		const int32 LastPointIndex = WorkingSpline->GetNumberOfSplinePoints() - 1;
@@ -679,36 +700,31 @@ void UPCGDrawSplineToolBase::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
-bool UPCGDrawSplineToolBase::CanAccept() const
+void UPCGDrawSplineTool::OnRefresh()
 {
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
+	if (WorkingSpline)
+	{
+		WorkingSpline->PostEditChange();
+	}
 
-	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
+	Super::OnRefresh();
+}
+
+bool UPCGDrawSplineTool::CanAccept() const
+{
 	return WorkingSpline && WorkingSpline->GetNumberOfSplinePoints() > 0;
-}
-
-void UPCGDrawSplineTool::Setup()
-{
-	AddToolPropertySource(ToolSettings);
-	
-	Super::Setup();
-}
-
-void UPCGDrawSplineSurfaceTool::Setup()
-{
-	AddToolPropertySource(ToolSettings);
-	
-	Super::Setup();
 }
 
 bool UPCGDrawSplineToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	return SplineToolClass != nullptr;
+	return true;
 }
 
 UInteractiveTool* UPCGDrawSplineToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
 {
-	UPCGDrawSplineToolBase* NewTool = NewObject<UPCGDrawSplineToolBase>(SceneState.ToolManager, SplineToolClass);
+	UPCGDrawSplineTool* NewTool = NewObject<UPCGDrawSplineTool>(SceneState.ToolManager);
+
+	NewTool->SetIsSplineSurface(bIsSplineSurface);
 
 	NewTool->SetToolInfo(
 	{
@@ -716,18 +732,8 @@ UInteractiveTool* UPCGDrawSplineToolBuilder::BuildTool(const FToolBuilderState& 
 		.ToolDisplayMessage = PCGDrawSplineTool::Constants::ToolDescription,
 		.ToolIcon = FPCGEditorModeStyle::Get().GetBrush("PCGEditorMode.Tools.DrawSpline")
 	});
-	
-	if(UE::PCG::EditorMode::Tool::BuildTool(NewTool) == false)
-	{
-		return nullptr;
-	}
 
 	return NewTool;
-}
-
-void UPCGDrawSplineToolBuilder::SetSplineToolClass(TSubclassOf<UPCGDrawSplineToolBase> InClass)
-{
-	SplineToolClass = InClass;
 }
 
 #undef LOCTEXT_NAMESPACE

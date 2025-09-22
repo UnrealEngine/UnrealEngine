@@ -2,7 +2,6 @@
 
 #include "EditorMode/Tools/Volume/PCGCreateVolumeTool.h"
 
-#include "InteractiveToolManager.h"
 #include "EditorMode/PCGEdModeStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateVolumeTool)
@@ -11,27 +10,20 @@
 
 namespace PCGCreateVolumeTool::Constants
 {
-	const FText ToolDisplayName = LOCTEXT("ToolDisplayName", "Create Volume");
-	const FName ToolName = "CreateVolumeTool";
+	const FText ToolName = LOCTEXT("ToolName", "CreateVolume");
 }
 
-FName UPCGInteractiveToolSettings_CreateVolume::GetToolTag() const
+FText UPCGCreateVolumeToolSettings::GetToolTag() const
 {
 	return PCGCreateVolumeTool::Constants::ToolName;
 }
 
-const UScriptStruct* UPCGInteractiveToolSettings_CreateVolume::GetWorkingDataType() const
-{
-	// @todo_pcg Add createvolume tool data struct here 
-	return nullptr;
-}
-
-FSoftObjectPath UPCGInteractiveToolSettings_CreateVolume::GetDefaultGraph() const
+FSoftObjectPath UPCGCreateVolumeToolSettings::GetDefaultGraph() const
 {
 	return FSoftObjectPath{};
 }
 
-bool UPCGInteractiveToolSettings_CreateVolume::ApplyTool(UWorld* World, FText& OutWarning) const
+bool UPCGCreateVolumeToolSettings::ApplyTool(UWorld* World, FText& OutWarning) const
 {
 	// @todo_pcg: Apply the output of the tool here.
 	return false;
@@ -41,15 +33,15 @@ void UPCGCreateVolumeTool::Setup()
 {
 	// @todo_pcg: Set up the tool here.
 	Super::Setup();
-	
-	AddToolPropertySource(ToolSettings);
+
+	UPCGCreateVolumeToolSettings* Settings = CastChecked<UPCGCreateVolumeToolSettings>(ToolSettings);
+
+	NotifyError(LOCTEXT("ToolNotYetImplemented", "The tool is not yet implemented."));
 }
 
 void UPCGCreateVolumeTool::Shutdown(EToolShutdownType ShutdownType)
 {
-	UE::PCG::EditorMode::Tool::Shutdown(this, ShutdownType);
-
-	Super::Shutdown(ShutdownType);
+	// @todo_pcg: Clean up the tool here.
 }
 
 void UPCGCreateVolumeTool::OnTick(const float DeltaTime)
@@ -68,13 +60,18 @@ void UPCGCreateVolumeTool::Render(IToolsContextRenderAPI* RenderAPI)
 	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 	check(PDI);
 
-	const UPCGInteractiveToolSettings_CreateVolume* Settings = CastChecked<UPCGInteractiveToolSettings_CreateVolume>(ToolSettings);
+	const UPCGCreateVolumeToolSettings* Settings = CastChecked<UPCGCreateVolumeToolSettings>(ToolSettings);
 
 	/** @todo_pcg: Three click process -
 	 *	First click - Point (Location)
 	 *	Second click - 2D Plane (X, Y)
 	 *	Third click - 3D Box (Z)
 	 */
+}
+
+TSubclassOf<UPCGInteractiveToolSettings> UPCGCreateVolumeTool::GetSettingsClass() const
+{
+	return UPCGCreateVolumeToolSettings::StaticClass();
 }
 
 FInputRayHit UPCGCreateVolumeTool::IsHitByClick(const FInputDeviceRay& ClickPosition)
@@ -90,7 +87,7 @@ FInputRayHit UPCGCreateVolumeTool::IsHitByClick(const FInputDeviceRay& ClickPosi
 
 void UPCGCreateVolumeTool::OnClicked(const FInputDeviceRay& ClickPosition)
 {
-	UPCGInteractiveToolSettings_CreateVolume* Settings = CastChecked<UPCGInteractiveToolSettings_CreateVolume>(ToolSettings);
+	UPCGCreateVolumeToolSettings* Settings = CastChecked<UPCGCreateVolumeToolSettings>(ToolSettings);
 
 	/** @todo_pcg: Three click process -
 	 *	First click - Point (Location)
@@ -99,10 +96,6 @@ void UPCGCreateVolumeTool::OnClicked(const FInputDeviceRay& ClickPosition)
 	 */
 
 	// @todo_pcg: Different chords to translate, rotate, scale at any step of the process?
-}
-
-void UPCGCreateVolumeTool::ApplyTool() const
-{
 }
 
 bool UPCGCreateVolumeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
@@ -116,15 +109,10 @@ UInteractiveTool* UPCGCreateVolumeToolBuilder::BuildTool(const FToolBuilderState
 
 	NewTool->SetToolInfo(
 	{
-		.ToolDisplayName = PCGCreateVolumeTool::Constants::ToolDisplayName,
+		.ToolDisplayName = PCGCreateVolumeTool::Constants::ToolName,
 		.ToolDisplayMessage = LOCTEXT("CreateVolumeToolDisplayMessage", "Tool not yet implemented."),
 		.ToolIcon = FPCGEditorModeStyle::Get().GetBrush("PCGEditorMode.Tools.CreateVolume")
 	});
-	
-	if(UE::PCG::EditorMode::Tool::BuildTool(NewTool) == false)
-	{
-		return nullptr;
-	}	
 
 	return NewTool;
 }

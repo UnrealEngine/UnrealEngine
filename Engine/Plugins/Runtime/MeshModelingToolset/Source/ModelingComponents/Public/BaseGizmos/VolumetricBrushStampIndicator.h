@@ -39,7 +39,6 @@ public:
 
 	MODELINGCOMPONENTS_API void MakeBrushIndicatorMesh(UInteractiveTool* ParentTool, UWorld* World);
 
-	MODELINGCOMPONENTS_API UPreviewMesh* GetPreviewMesh() const;
 private:
 	UPROPERTY()
 	TObjectPtr<UPreviewMesh> SphereMesh;

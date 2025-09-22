@@ -24,7 +24,6 @@ public:
 	virtual FText GetToolPaletteDisplayName(FName PaletteName) const override;
 	virtual void OnToolPaletteChanged(FName PaletteName) override;
 	virtual bool HasIntegratedToolPalettes() const override { return false; }
-	virtual void BuildToolPalette(FName Palette, class FToolBarBuilder& ToolbarBuilder) override;
 
 	virtual FText GetActiveToolDisplayName() const override;
 	virtual FText GetActiveToolMessage() const override;
@@ -60,8 +59,8 @@ private:
 	void RegisterToolkitCallbacks();
 	void UnregisterToolkitCallbacks();
 
-	void RegisterToolCallbacks(UInteractiveTool* CurrentTool);
-	void UnregisterToolCallbacks(UInteractiveTool* CurrentTool) const;
+	void RegisterToolCallbacks(UPCGInteractiveTool* CurrentTool);
+	void UnregisterToolCallbacks(UPCGInteractiveTool* CurrentTool) const;
 
 	void OnEditorModeSettingsChanged(UObject* InObject, FPropertyChangedEvent& InChangedEvent);
 
