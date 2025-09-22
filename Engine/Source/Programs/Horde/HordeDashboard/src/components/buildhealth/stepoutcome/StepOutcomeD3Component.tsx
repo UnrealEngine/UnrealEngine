@@ -43,7 +43,7 @@ function saveFile(content: string, filename: string) {
     URL.revokeObjectURL(url);
 }
 
-function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable) {
+function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable, handler : StepOutcomeDataHandler) {
     const defaultName = new Date()
         .toLocaleDateString("en-US", {
             year: "numeric",
@@ -56,8 +56,8 @@ function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable) {
     const filename = window.prompt("Enter name of export:", "ProjectExport");
     if (!filename) return;
 
-    const stepOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV();
-    const changeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV();
+    const stepOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV(handler);
+    const changeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV(handler);
 
     saveFile(stepOrderedCsvContent, `${filename}-StepOrderedData-${defaultName}.csv`);
     saveFile(changeOrderedCsvContent, `${filename}-ChangeOrderedData-${defaultName}.csv`);
@@ -772,7 +772,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                 lineHeight: "15px",
                             },
                         }}
-                        onClick={() => exportStepOutcomeDataToCSV(stepOutcomeTable)}
+                        onClick={() => exportStepOutcomeDataToCSV(stepOutcomeTable, handler)}
                     />
                 </TooltipHost>
             </Stack>
