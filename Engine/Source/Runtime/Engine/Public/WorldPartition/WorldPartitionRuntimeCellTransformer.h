@@ -27,6 +27,8 @@ class UWorldPartitionRuntimeCellTransformer : public UObject
 
 #if WITH_EDITOR
 public:
+	/** Whether the level can be processed by the transformer. */
+	virtual bool IsLevelTransformable(ULevel* InLevel) const { return true; }
 	virtual void PreTransform(ULevel* InLevel) {}
 	virtual void Transform(ULevel* InLevel) {}
 	virtual void PostTransform(ULevel* InLevel) {}
