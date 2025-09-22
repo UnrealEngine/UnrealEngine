@@ -465,7 +465,7 @@ struct FMutableSharedFragmentAccess
 
 	inline void SetupForChunk(FMassExecutionContext& Context)
 	{
-		Fragment = &(Context.GetSharedFragment<TFragment>());
+		Fragment = &(Context.GetMutableSharedFragment<TFragment>());
 	}
 
 	TFragment* Fragment = nullptr;
