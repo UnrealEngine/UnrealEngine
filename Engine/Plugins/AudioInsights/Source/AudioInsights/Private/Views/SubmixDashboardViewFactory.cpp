@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/SubmixDashboardViewFactory.h"
 
+#include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "AudioInsightsTimingViewExtender.h"
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Providers/AudioMeterProvider.h"
@@ -11,6 +13,8 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#else
+#include "AudioInsightsComponent.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -46,6 +50,7 @@ namespace UE::Audio::Insights
 		SubmixProvider->OnSubmixAdded.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnSubmixAdded);
 		SubmixProvider->OnSubmixRemoved.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnSubmixRemoved);
 		SubmixProvider->OnSubmixListUpdated.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
+		SubmixProvider->OnTimeMarkerUpdated.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnTimeMarkerUpdated);
 	}
 
 	FSubmixDashboardViewFactory::~FSubmixDashboardViewFactory()
@@ -53,6 +58,7 @@ namespace UE::Audio::Insights
 		SubmixProvider->OnSubmixAdded.Unbind();
 		SubmixProvider->OnSubmixRemoved.Unbind();
 		SubmixProvider->OnSubmixListUpdated.Unbind();
+		SubmixProvider->OnTimeMarkerUpdated.Unbind();
 	}
 
 	FName FSubmixDashboardViewFactory::GetName() const
@@ -110,11 +116,10 @@ namespace UE::Audio::Insights
 			}
 
 			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*InRowData);
-			const uint32 SubmixId = SubmixDashboardEntry.SubmixId;
 
-			if (CheckedSubmixes.Find(SubmixId) != nullptr)
+			if (ShouldUpdateAudioMeter(SubmixDashboardEntry))
 			{
-				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
 			}
 
 			return SNew(SHorizontalBox)
@@ -123,9 +128,39 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SCheckBox)
-					.IsChecked_Lambda([this, SubmixId]()
+					.IsEnabled_Lambda([this, InRowData]()
 					{
-						return CheckedSubmixes.Find(SubmixId) != nullptr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+#if WITH_EDITOR
+						return SubmixProvider && SubmixProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+#else
+						const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+						return AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession();
+#endif // WITH_EDITOR
+					})
+					.IsChecked_Lambda([this, InRowData]()
+					{
+#if WITH_EDITOR
+						if (!SubmixProvider.IsValid())
+#else
+						const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+						if (!AudioInsightsComponent.IsValid())
+#endif // WITH_EDITOR
+						{
+							return ECheckBoxState::Unchecked;
+						}
+
+						const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*InRowData);
+
+#if WITH_EDITOR
+						if (SubmixProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest)
+#else
+						if (AudioInsightsComponent->GetIsLiveSession())
+#endif // WITH_EDITOR
+						{
+							return CheckedSubmixes.Contains(SubmixDashboardEntry.SubmixId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return SubmixDashboardEntry.bEnvelopeFollowerEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
@@ -194,12 +229,26 @@ namespace UE::Audio::Insights
 			
 			return SubmixEntry.GetDisplayName().ToString().Contains(FilterString);
 		});
+
+		if (bShouldRebuildAudioMeters)
+		{
+			RebuildAudioMeters();
+			bShouldRebuildAudioMeters = false;
+		}
+		else if (bListRefreshed)
+		{
+			UpdateAudioMeters();
+			bListRefreshed = false;
+		}
 	}
 
 	TSharedRef<SWidget> FSubmixDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		if (!DashboardWidget.IsValid())
 		{
+			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+			AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FSubmixDashboardViewFactory::HandleOnTimeControlMethodReset);
+
 			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
 
 			if (FilteredEntriesListView.IsValid())
@@ -337,8 +386,50 @@ namespace UE::Audio::Insights
 			}
 		}
 	}
-	
-	void FSubmixDashboardViewFactory::UpdateAudioMeters()
+
+	void FSubmixDashboardViewFactory::RebuildAudioMeters() const
+	{
+		using namespace FSubmixDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
+		{
+			const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
+
+			if (ShouldUpdateAudioMeter(SubmixDashboardEntry))
+			{
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
+			}
+			else
+			{
+				FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId);
+			}
+		}
+	}
+
+	bool FSubmixDashboardViewFactory::ShouldUpdateAudioMeter(const FSubmixDashboardEntry& InSubmixDashboardEntry) const
+	{
+#if WITH_EDITOR
+		if (!SubmixProvider.IsValid())
+		{
+			return false;
+		}
+
+		const bool bProcessingTraceMessages = SubmixProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+#else
+		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+		if (!AudioInsightsComponent.IsValid())
+		{
+			return false;
+		}
+
+		const bool bProcessingTraceMessages = AudioInsightsComponent->GetIsLiveSession();
+#endif // WITH_EDITOR
+
+		return bProcessingTraceMessages ? CheckedSubmixes.Contains(InSubmixDashboardEntry.SubmixId) : InSubmixDashboardEntry.bEnvelopeFollowerEnabled;
+	}
+
+	void FSubmixDashboardViewFactory::UpdateAudioMeters() const
 	{
 		using namespace FSubmixDashboardViewFactoryPrivate;
 
@@ -382,6 +473,16 @@ namespace UE::Audio::Insights
 		RequestListRefresh();
 	}
 
+	void FSubmixDashboardViewFactory::HandleOnTimeMarkerUpdated()
+	{
+		bShouldRebuildAudioMeters = true;
+	}
+
+	void FSubmixDashboardViewFactory::HandleOnTimeControlMethodReset()
+	{
+		bShouldRebuildAudioMeters = true;
+	}
+
 	void FSubmixDashboardViewFactory::RequestListRefresh()
 	{
 		if (FilteredEntriesListView.IsValid())
@@ -389,7 +490,7 @@ namespace UE::Audio::Insights
 			FilteredEntriesListView->RequestListRefresh();
 		}
 
-		UpdateAudioMeters();
+		bListRefreshed = true;
 	}
 } // namespace UE::Audio::Insights
 

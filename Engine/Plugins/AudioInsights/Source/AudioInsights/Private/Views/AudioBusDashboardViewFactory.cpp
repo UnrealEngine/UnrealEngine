@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/AudioBusDashboardViewFactory.h"
 
+#include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "AudioInsightsTimingViewExtender.h"
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Providers/AudioMeterProvider.h"
@@ -12,6 +14,8 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#else
+#include "AudioInsightsComponent.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -63,6 +67,7 @@ namespace UE::Audio::Insights
 		AudioBusProvider->OnAudioBusAdded.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusAdded);
 		AudioBusProvider->OnAudioBusRemoved.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusRemoved);
 		AudioBusProvider->OnAudioBusListUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::RequestListRefresh);
+		AudioBusProvider->OnTimeMarkerUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnTimeMarkerUpdated);
 	}
 
 	FAudioBusDashboardViewFactory::~FAudioBusDashboardViewFactory()
@@ -70,6 +75,7 @@ namespace UE::Audio::Insights
 		AudioBusProvider->OnAudioBusAdded.Unbind();
 		AudioBusProvider->OnAudioBusRemoved.Unbind();
 		AudioBusProvider->OnAudioBusListUpdated.Unbind();
+		AudioBusProvider->OnTimeMarkerUpdated.Unbind();
 	}
 
 	FName FAudioBusDashboardViewFactory::GetName() const
@@ -127,11 +133,10 @@ namespace UE::Audio::Insights
 			}
 
 			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
-			const uint32 AudioBusId = AudioBusDashboardEntry.AudioBusId;
 
-			if (CheckedAudioBuses.Find(AudioBusId) != nullptr)
+			if (ShouldUpdateAudioMeter(AudioBusDashboardEntry))
 			{
-				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
 			}
 
 			return SNew(SHorizontalBox)
@@ -140,9 +145,39 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SCheckBox)
-					.IsChecked_Lambda([this, AudioBusId]()
+					.IsEnabled_Lambda([this, InRowData]()
 					{
-						return CheckedAudioBuses.Find(AudioBusId) != nullptr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+#if WITH_EDITOR
+						return AudioBusProvider && AudioBusProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+#else
+						const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+						return AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession();
+#endif // WITH_EDITOR
+					})
+					.IsChecked_Lambda([this, InRowData]()
+					{
+#if WITH_EDITOR
+						if (!AudioBusProvider.IsValid())
+#else
+						const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+						if (!AudioInsightsComponent.IsValid())
+#endif // WITH_EDITOR
+						{
+							return ECheckBoxState::Unchecked;
+						}
+
+						const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
+
+#if WITH_EDITOR
+						if (AudioBusProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest)
+#else
+						if (AudioInsightsComponent->GetIsLiveSession())
+#endif // WITH_EDITOR
+						{
+							return CheckedAudioBuses.Contains(AudioBusDashboardEntry.AudioBusId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return AudioBusDashboardEntry.bEnvelopeFollowerEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
@@ -206,6 +241,17 @@ namespace UE::Audio::Insights
 	{
 		FilterByAudioBusName();
 		FilterByAudioBusType();
+
+		if (bShouldRebuildAudioMeters)
+		{
+			RebuildAudioMeters();
+			bShouldRebuildAudioMeters = false;
+		}
+		else if (bListRefreshed)
+		{
+			UpdateAudioMeters();
+			bListRefreshed = false;
+		}
 	}
 
 	TSharedRef<SWidget> FAudioBusDashboardViewFactory::MakeAudioBusTypeFilterWidget()
@@ -276,6 +322,9 @@ namespace UE::Audio::Insights
 	{
 		if (!DashboardWidget.IsValid())
 		{
+			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+			AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FAudioBusDashboardViewFactory::HandleOnTimeControlMethodReset);
+
 			SAssignNew(DashboardWidget, SVerticalBox)
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -445,7 +494,49 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioBusDashboardViewFactory::UpdateAudioMeters()
+	void FAudioBusDashboardViewFactory::RebuildAudioMeters() const
+	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
+		{
+			const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
+
+			if (ShouldUpdateAudioMeter(AudioBusDashboardEntry))
+			{
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
+			}
+			else
+			{
+				FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId);
+			}
+		}
+	}
+
+	bool FAudioBusDashboardViewFactory::ShouldUpdateAudioMeter(const FAudioBusDashboardEntry& InAudioBusDashboardEntry) const
+	{
+#if WITH_EDITOR
+		if (!AudioBusProvider.IsValid())
+		{
+			return false;
+		}
+
+		const bool bProcessingTraceMessages = AudioBusProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+#else
+		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+		if (!AudioInsightsComponent.IsValid())
+		{
+			return false;
+		}
+
+		const bool bProcessingTraceMessages = AudioInsightsComponent->GetIsLiveSession();
+#endif // WITH_EDITOR
+
+		return bProcessingTraceMessages ? CheckedAudioBuses.Contains(InAudioBusDashboardEntry.AudioBusId) : InAudioBusDashboardEntry.bEnvelopeFollowerEnabled;
+	}
+
+	void FAudioBusDashboardViewFactory::UpdateAudioMeters() const
 	{
 		using namespace FAudioBusDashboardViewFactoryPrivate;
 
@@ -475,6 +566,16 @@ namespace UE::Audio::Insights
 		RequestListRefresh();
 	}
 
+	void FAudioBusDashboardViewFactory::HandleOnTimeMarkerUpdated()
+	{
+		bShouldRebuildAudioMeters = true;
+	}
+
+	void FAudioBusDashboardViewFactory::HandleOnTimeControlMethodReset()
+	{
+		bShouldRebuildAudioMeters = true;
+	}
+
 	void FAudioBusDashboardViewFactory::RequestListRefresh()
 	{
 		if (FilteredEntriesListView.IsValid())
@@ -482,7 +583,7 @@ namespace UE::Audio::Insights
 			FilteredEntriesListView->RequestListRefresh();
 		}
 
-		UpdateAudioMeters();
+		bListRefreshed = true;
 	}
 } // namespace UE::Audio::Insights
 
