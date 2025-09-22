@@ -644,6 +644,8 @@ struct FMaterialPixelParameters
 	FMaterialAttributes MaterialAttributes;
 
 	FMaterialLWCData LWCData;
+
+%{material_pixel_parameters_extras}
 };
 
 %{material_cache_types}

@@ -223,7 +223,7 @@ struct FMaterialAttributePropertyIndexMap
 
 const TConstArrayView<EMaterialProperty> UMaterialAggregate::GetMaterialAttributesProperties()
 {
-	return { FMaterialAttributePropertyIndexMap::Get().IndexToProperty, FMaterialAttributePropertyIndexMap::Get().NumAttributes};
+	return { FMaterialAttributePropertyIndexMap::Get().IndexToProperty, FMaterialAttributePropertyIndexMap::Get().NumAttributes };
 }
 
 const UMaterialAggregate* UMaterialAggregate::GetMaterialAttributes()

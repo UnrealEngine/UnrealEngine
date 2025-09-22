@@ -62,7 +62,22 @@ public:
 		MIR::FBlock RootBlock;
 
 		// An array of terminal values this entry point evaluates.
-		TArrayView<MIR::FValue*> Outputs;
+		TArray<MIR::FValue*> Outputs;
+	};
+
+	// Models a group of custom outputs contained in the module.
+	// Custom outputs are user-created and supplement the base outputs in the material (Normal, BaseColor, etc)
+	struct FCustomOutputGroup
+	{
+		// Name of the custom output group, e.g. "TangentOutput".
+		FStringView Name;
+		
+		// The number of outputs in this group.
+		int32 NumOutputs;
+
+		// The index in FMaterialIRModule::GetCustomOutputs() of the first output instruction in this group.
+		// E.g. the index of "TangentOutput0"
+		int32 CustomOutputInstructionsBegin;
 	};
 
 public:
@@ -91,7 +106,7 @@ public:
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 
 	// Adds a new entry point with specified name, stage and expected number of evaluated output values.
-	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputs);
+	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint = 0);
 
 	// Returns the number of procedures inthe module.
 	int32 GetNumEntryPoints() const { return EntryPoints.Num(); }
@@ -103,6 +118,18 @@ public:
 	// Sets the value of a material property for future reference.
 	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { PropertyValues[Property] = Value; }
 	
+	// Records a custom output instruction.
+	void AddCustomOutput(const MIR::FSetMaterialOutput* Instr) { CustomOutputs.Push(Instr); }
+
+	// Returns the array custom output instructions.
+	TConstArrayView<const MIR::FSetMaterialOutput*> GetCustomOutputs() const { return CustomOutputs; }
+
+	//
+	void AddCustomOutputGroup(FStringView Name, int32 NumOutputs);
+
+	// Returns the array custom output groups.
+	TConstArrayView<FCustomOutputGroup> GetCustomOutputGroups() const { return CustomOutputGroups; }
+
 	// Retrieves the value a meterial property is assigned to.
 	const MIR::FValue* GetPropertyValue(EMaterialProperty Property) const { return PropertyValues[Property]; }
 
@@ -188,14 +215,20 @@ private:
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;
 
-	// List of all the IR values contained in this module.
+	// Array of all the IR values contained in this module.
 	TArray<MIR::FValue*> Values;
 
 	// Array of entry points in this module.
 	TArray<FEntryPoint> EntryPoints;
 
-	// The final value assigned to each material property.
-	MIR::FValue* PropertyValues[MP_MAX];
+	// The final value assigned to each concrete material property.
+	MIR::FValue* PropertyValues[MP_MaterialAttributes];
+
+	// Array of user-generated custom outputs in this module. 
+	TArray<const MIR::FSetMaterialOutput*> CustomOutputs;
+
+	// Array of custom output groups in this module.
+	TArray<FCustomOutputGroup> CustomOutputGroups;
 
 	// Compilation statistics.
 	FStatistics Statistics;
@@ -206,19 +239,19 @@ private:
 	// Parameter metadata.
 	TArray<TPair<FMaterialParameterInfo, FMaterialParameterMetadata>> ParameterIdToData;
 
-	// Stores user-defined strings.	
+	// Stores user-defined strings in this module.
 	TArray<FString> UserStrings;
 
-	// Environment define names for shader compilation.
+	// Environment define names for shader compilation in this module.
 	TSet<FName> EnvironmentDefines;
 
-	// Parameter collections used by this material.
+	// Parameter collections referenced by this module.
 	TArray<UMaterialParameterCollection*> ParameterCollections;
 
 	// Array of HLSL-defined user-functions in the module.
 	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;
 
-	/** Shading models used by this material. */
+	// Shading models used by this material.
 	FMaterialShadingModelField ShadingModelsFromCompilation;
 
 	// List of compilation errors.

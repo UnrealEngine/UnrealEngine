@@ -28,6 +28,7 @@ struct FSimpleStringView
 	FString ToString() const { return FString{ ToView() }; }
 	operator FStringView() const { return ToView(); }
 	FSimpleStringView& operator=(FStringView View) { Ptr = View.GetData(); Len = View.Len(); return *this; }
+	const TCHAR* operator*() const { return Ptr; }
 };
 
 // Identifies the block of execution in which an instruction runs.
@@ -694,11 +695,18 @@ struct TComposite : FComposite
 // Instruction that sets material attribute (i.e., "BaseColor") to its value.
 struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput, 1>
 {
+	// The material attribute to set.
+	EMaterialProperty Property;
+
+	// The name of this material output (e.g. "BaseColor")
+	FSimpleStringView Name;
+
 	// The value this material attribute should be set to.
 	FValue* Arg;
 
-	// The material attribute to set.
-	EMaterialProperty Property;
+	// Values in a module EntryPoint are sorted by this priority index (lowest to highest).
+	// This value is used to give an order of evaluation of SetMaterialOutput instructions in an entry point.
+	int Priority;
 };
 
 // Inline HLSL instruction.
@@ -1134,6 +1142,8 @@ struct FFunctionHLSLDefine
 	
 	// The define value.
 	FStringView Value;
+
+	bool operator==(const FFunctionHLSLDefine& Other) const = default;
 };
 
 // A user-function defined with user-provided HLSL code.

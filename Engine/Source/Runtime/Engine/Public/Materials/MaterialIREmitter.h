@@ -123,8 +123,8 @@ struct FAttributeAssignment
 	FValueRef Value;
 };
 
-// Describes a user-specified HLSL function.
-struct FFunctionHLSLDesc
+// Describes a user-specified function.
+struct FFunctionDesc
 {
 	// The function name, used for debugging purposes and referenced in the generated HLSL. 
 	FStringView Name{};
@@ -143,9 +143,6 @@ struct FFunctionHLSLDesc
 
 	// Array of descriptions of the function parameters.
 	FFunctionParameter Parameters[MIR::MaxNumFunctionParameters];
-
-	// The user-specified HLSL code inside the function body.
-	FStringView Code{};
 
 	// Array of user-specified defines to declare before this function.
 	TConstArrayView<FFunctionHLSLDefine> Defines;
@@ -166,6 +163,13 @@ struct FFunctionHLSLDesc
 	uint32 GetNumParameters() const { return NumInputOnlyParams + NumInputOutputParams + NumOutputOnlyParams; }
 };
 
+//
+struct FFunctionHLSLDesc : FFunctionDesc
+{
+	// The user-specified HLSL code inside the function body.
+	FStringView Code{};
+};
+
 // Helper structure to simplify passing attributes to texture sampling emitter functions that share the same attributes.
 struct FTextureSampleBaseAttributes
 {
@@ -181,6 +185,13 @@ struct FTextureSampleBaseAttributes
 
 	// True if adaptive VT sampling is used. Only used for virtual textures.
 	bool bIsAdaptive : 1 { false };
+};
+
+// Used to distinguish whether a value has a per-vertex or per-pixel frequency.
+enum EFrequency
+{
+	Frequency_PerVertex,
+	Frequency_PerPixel,
 };
 
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
@@ -446,11 +457,19 @@ public:
 	FValueRef ScreenTexture(EScreenTexture TextureKind);
 
 	/*----------------------------- Instructions emission -----------------------------*/
-
+	
 	// Emits an instruction that sets the material attribute with given property to given argument.
-	// Note: this API is used by the builder and you should not use it manually.
-	FSetMaterialOutput* SetMaterialOutput(EMaterialProperty InProperty, FValue* Arg);
-
+	// Note: This API is used by the builder and you should not use it manually.
+	void Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg);
+	
+	// Emits a group of custom outputs.
+	// This function emits a new custom output group made of a number of custom outputs. The function emits a number
+	// of SetMaterialOutput instruction for each argument in Args, giving each the specified group name appended by
+	// the output index (e.g. "TangentOutput0" for a group named "TangentOutput").
+	// The type of each custom output is inferred by the type of the argument value it is set to, therefore make sure
+	// you ::Cast() each output argument to the desired type before calling this function.
+	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args);
+	
 	// Emits a 2D column vector from X and Y values.
 	FValueRef Vector2(FValueRef InX, FValueRef InY);
 
@@ -648,7 +667,7 @@ public:
 
 	// Emits an instruction that retrieves the output parameter value from a function call.
 	FValueRef CallParameterOutput(FValueRef Call, uint32 ParameterIndex);
-
+	
 	/*--------------------------- Unary operators shortcuts ----------------------------*/
 
 	FValueRef BitwiseNot(FValueRef A) { return Operator(UO_BitwiseNot, A); }

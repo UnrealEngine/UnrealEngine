@@ -144,6 +144,12 @@ struct FHLSLPrinter
         return *this;
     }
 
+	FHLSLPrinter& operator<<(TCHAR Ch)
+    {
+        Buffer.AppendChar(Ch);
+        return *this;
+    }
+
 	void BeginList()
 	{
 		bFirstListItem = true;
@@ -298,8 +304,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	// Generates the full HLSL of the specified entry point.
 	const FMaterialIRModule::FEntryPoint& GenerateEntryPoint(int32 EntryPointIndex)
 	{
-		Printer = {};
-		Printer.Tabs = 1;
+		Printer = { .Tabs = 1 };
 		Printer << Indentation;
 
 		const FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
@@ -1291,14 +1296,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 		else
 		{
-			if (const FMaterialAggregateAttribute* PropertyAggregate = UMaterialAggregate::GetMaterialAttribute(SetMaterialOutput->Property))
-			{
-				Printer << TEXTVIEW("PixelMaterialInputs.") << PropertyAggregate->Name.ToString() << TEXTVIEW(" = ");
-			}
-			else
-			{
-				UE_MIR_UNREACHABLE();
-			}			
+			Printer << (SetMaterialOutput->Property != MP_CustomOutput ? TEXTVIEW("PixelMaterialInputs.") : TEXTVIEW("Parameters."));
+			Printer << SetMaterialOutput->Name.ToView() << TEXTVIEW(" = ");
 		}
 			
 		LowerValue(SetMaterialOutput->Arg);
@@ -1360,7 +1359,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				default: UE_MIR_UNREACHABLE();
 			}
 
-			Printer << TEXTVIEW("(") << LowerValue(Operator->AArg) << TEXTVIEW(" ") << OpString << TEXTVIEW(" ") << LowerValue(Operator->BArg) << TEXTVIEW(")");
+			Printer << TEXTVIEW("(") << LowerValue(Operator->AArg) << L' ' << OpString << L' ' << LowerValue(Operator->BArg) << TEXTVIEW(")");
 		}
 		else
 		{
@@ -1742,7 +1741,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 		Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
 			<< ListSeparator << VTPageTableResult->VTPageTableIndex
-			<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << TEXT("Material.VTPackedUniform[") << VirtualTextureIndex << TEXTVIEW("]") << TEXTVIEW(")")
+			<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << TEXTVIEW("Material.VTPackedUniform[") << VirtualTextureIndex << TEXTVIEW("]") << TEXTVIEW(")")
 			<< EndArgs;
 	}
 
@@ -1985,30 +1984,30 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		// Generate locals to store the output and input-output parameters
 		for (int32 i = Call->Function->NumInputOnlyParams; i < Call->Function->NumParameters; ++i)
 		{
-			Printer << LowerType(Call->Function->Parameters[i].Type) << TEXT(" _") << (NumLocals++);
+			Printer << LowerType(Call->Function->Parameters[i].Type) << TEXTVIEW(" _") << (NumLocals++);
 			
 			if (i < Call->NumArguments)
 			{
-				Printer << TEXT(" = ") << LowerValue(Call->Arguments[i]);
+				Printer << TEXTVIEW(" = ") << LowerValue(Call->Arguments[i]);
 			}
 
 			Printer << EndOfStatement;
 		}
 
 		// Print the local that will store the result and assign it to the call to the custom function.
-		Printer << LowerType(Call->Function->ReturnType) << TEXT(" _") << NumLocals << TEXT(" = ") << TEXT("C") << Call->Function->UniqueId << TEXT("_") << Call->Function->Name;
+		Printer << LowerType(Call->Function->ReturnType) << TEXTVIEW(" _") << NumLocals << TEXTVIEW(" = ") << L'C' << Call->Function->UniqueId << L'_' << Call->Function->Name;
 		
-		Printer << BeginArgs << TEXT("Parameters");
+		Printer << BeginArgs << TEXTVIEW("Parameters");
 
 		// Print function call arguments
 		for (int32 i = 0; i < Call->Function->NumParameters; ++i)
 		{
-			Printer << TEXT(", ");
+			Printer << TEXTVIEW(", ");
 
 			// Outputs and input-output parameters are stored in special locals. Refer to them
 			if (i >= Call->Function->NumInputOnlyParams)
 			{
-				Printer << TEXT("_") << ParamLocal++;
+				Printer << L'_' << ParamLocal++;
 			}
 			else
 			{
@@ -2036,7 +2035,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		// Compute the index of the local that stores the additional output parameter 
 		ParamIndex = ParamIndex - Call->Function->NumInputAndOutputParams + Call->Function->NumInputOnlyParams + CallOutput->Index;
 
-		Printer << TEXT("_") << ParamIndex;
+		Printer << L'_' << ParamIndex;
 	}
 
 	ENoOp LowerType(const MIR::FType& Type)
@@ -2080,28 +2079,69 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 					Printer << PrimitiveType->NumRows << TEXTVIEW("x") << PrimitiveType->NumColumns;
 				}
 			}
+
+			return NoOp;
 		}
-		else if (Type.IsVoid())
+
+		switch (Type.GetKind())
 		{
-			Printer << TEXTVIEW("void");
-		}
-		else if (Type.IsSubstrateData())
-		{
-			Printer << TEXTVIEW("FSubstrateData");
-		}
-		else if (Type.IsVTPageTableResult())
-		{
-			Printer << TEXTVIEW("VTPageTableResult");
-		}
-		else
-		{
-			UE_MIR_UNREACHABLE();
+			case MIR::ETypeKind::Void: Printer << TEXTVIEW("void"); break;
+			case MIR::ETypeKind::ShadingModel: Printer << TEXTVIEW("uint"); break;
+			case MIR::ETypeKind::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
+			case MIR::ETypeKind::VTPageTableResult: Printer << TEXTVIEW("VTPageTableResult"); break;
+			default: UE_MIR_UNREACHABLE();
 		}
 
 		return NoOp;
 	}
 	
 	/* Finalization */
+
+	void GenerateCustomOutputs(TMap<FString, FString>& Params)
+	{
+		// Generate the custom output fields of the struct FMaterialPixelParameters. These fields will be computed and 
+		// set by the function that calculates all material outputs (e.g. BaseColor).
+		Printer = { .Tabs = 1 };
+		for (const MIR::FSetMaterialOutput* CustomOutput : Module->GetCustomOutputs())
+		{
+			Printer << Indentation << LowerType(CustomOutput->Arg->Type) << L' ' << *CustomOutput->Name << EndOfStatement;
+		}
+		Params.Add(TEXT("material_pixel_parameters_extras"), MoveTemp(Printer.Buffer));
+
+		// The material shader expects a getter function for each custom output. Generate these getter functions
+		// for each FMaterialPixelParameters field, generated above, matching each custom output in each group.
+		Printer = {};
+		for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
+		{
+			Printer << TEXTVIEW("#define NUM_MATERIAL_OUTPUTS_GET") << *FString(Group.Name).ToUpper() << L' ' << Group.NumOutputs << NewLine;
+
+			for (int i = 0; i < Group.NumOutputs; ++i)
+			{
+				const MIR::FSetMaterialOutput* Instr = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
+				Printer << TEXTVIEW("#define HAVE_Get") << *Instr->Name << TEXTVIEW(" 1") << NewLine << NewLine;
+
+				// Print the non-LWC get function.
+				Printer << LowerType(Instr->Arg->Type) << TEXTVIEW(" Get") << Instr->Name << TEXTVIEW("(inout FMaterialPixelParameters Parameters)")
+						<< NewLine << OpenBrace << TEXTVIEW("return ");
+
+				Instr->Arg->Type.IsDouble()
+					? Printer << TEXTVIEW("WSDemote(Parameters.") << Instr->Name << L')'
+					: Printer << TEXTVIEW("Parameters.") << Instr->Name;
+
+				Printer << EndOfStatement << CloseBrace << NewLine;
+				
+				// Print the LWC get function.
+				Printer << LowerType(Instr->Arg->Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double)) << TEXTVIEW(" Get") << Instr->Name << TEXTVIEW("_LWC(inout FMaterialPixelParameters Parameters)")
+					<< NewLine << OpenBrace << TEXTVIEW("return ");
+				
+				Instr->Arg->Type.IsDouble()
+					? Printer << TEXTVIEW("Parameters.") << Instr->Name
+					: Printer << TEXTVIEW("WSPromote(Parameters.") << Instr->Name << L')';
+				
+				Printer << EndOfStatement << CloseBrace << NewLine;
+			}
+		}
+	}
 
 	void GenerateTemplateStringParameters(TMap<FString, FString>& Params)
 	{
@@ -2209,20 +2249,20 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			for (const MIR::FFunctionHLSLDefine& Define : Function->Defines)
 			{
 				Printer << TEXTVIEW("#ifndef ") << Define.Name << NewLine;
-				Printer << TEXTVIEW("\t#define ") << Define.Name << TEXTVIEW(" ") << Define.Value << NewLine;
+				Printer << TEXTVIEW("\t#define ") << Define.Name << L' ' << Define.Value << NewLine;
 				Printer << TEXTVIEW("#endif") << NewLine;
 			}
 
 			// Print the user-specified include directives
 			for (FStringView Include : Function->Includes)
 			{
-				Printer << TEXTVIEW("#include \"") << Include << TEXTVIEW("\"") << NewLine;
+				Printer << TEXTVIEW("#include \"") << Include << L'\"' << NewLine;
 			}
 
 			// Write the custom function signature, for example "C5_MyCustomNode".
 			// - 'C' is only a "namespace" for custom functions
 			// - '5' is a unique id used to disambiguate distinct custom functions with the same name.
-			Printer << LowerType(Function->ReturnType) << TEXTVIEW(" C") << Function->UniqueId << TEXT("_") << Function->Name << BeginArgs << TEXT("FMaterialPixelParameters Parameters");
+			Printer << LowerType(Function->ReturnType) << TEXTVIEW(" C") << Function->UniqueId << L'_' << Function->Name << BeginArgs << TEXT("FMaterialPixelParameters Parameters");
 			
 			// Write the parameter declarations
 			for (uint16 i = 0; i < Function->NumParameters; ++i)
@@ -2235,7 +2275,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 						: TEXTVIEW("out "));
 
 				// Type and name
-				Printer << LowerType(Function->Parameters[i].Type) << TEXTVIEW(" ") << *Function->Parameters[i].Name.ToString();
+				Printer << LowerType(Function->Parameters[i].Type) << L' ' << *Function->Parameters[i].Name.ToString();
 			}
 
 			Printer << EndArgs << NewLine << OpenBrace;
@@ -2244,7 +2284,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			bool bContainsReturn = Function->Code.Contains(TEXT("return"));
 			if (!bContainsReturn)
 			{
-				Printer << TEXT("return") << NewLine;
+				Printer << TEXTVIEW("return") << NewLine;
 			}
 			
 			// Write the function code
@@ -2252,7 +2292,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 			if (!bContainsReturn)
 			{
-				Printer << TEXT(";");
+				Printer << L';';
 			}
 
 			Printer << NewLine << CloseBrace << TEXTVIEW("\n\n");
@@ -2490,6 +2530,7 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutParameters, FS
 	Private.GenerateVertexStageHLSL();
 	Private.GenerateNonVertexStageHLSL(MIR::Stage_Pixel);
 	Private.GenerateNonVertexStageHLSL(MIR::Stage_Compute);
+	Private.GenerateCustomOutputs(OutParameters);
 	Private.GenerateTemplateStringParameters(OutParameters);
 	Private.GenerateCustomFunctionsHLSL(OutParameters);
 	Private.GetShaderCompilerEnvironment(OutEnvironment);

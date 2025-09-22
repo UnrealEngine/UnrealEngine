@@ -250,6 +250,9 @@ struct FType
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
+	// Returns whether this type is ShadingModel.
+	bool IsShadingModel() const { return Kind == ETypeKind::ShadingModel; }
+
 	// Returns whether this type is a Texture object.
 	bool IsTexture() const { return Kind == ETypeKind::Texture; }
 

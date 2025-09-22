@@ -145,6 +145,14 @@ struct FMaterialIRModuleBuilderImpl
 				PushDependency(Input.Input->Expression);
 			}
 		}
+
+		// Push the custom output expressions to the dependency queue too.
+		TArray<UMaterialExpressionCustomOutput*> CustomOutputs;
+		Builder->Material->GetAllCustomOutputExpressions(CustomOutputs);
+		for (UMaterialExpressionCustomOutput* Expression : CustomOutputs)
+		{
+			PushDependency(Expression);
+		}
 	}
 
 	bool Step_BuildMaterialExpressionsToIRGraph()
@@ -470,8 +478,8 @@ struct FMaterialIRModuleBuilderImpl
 			Module->SetPropertyValue(Property, PropertyValue);
 
 			// Emit the SetMaterialProperty instruction
-			Emitter.SetMaterialOutput(Property, PropertyValue);
-			
+			Emitter.Private_SetMaterialOutput(Property, PropertyValue);
+
 			// Finally, push this connection insight
 			PushConnectionInsight(Builder->Material, (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
 		}
@@ -521,6 +529,20 @@ struct FMaterialIRModuleBuilderImpl
 			VisitedValues.Empty(Module->Values.Num());
 
 			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+
+			// Stable sort the outputs in this entry point by their indicated priority.
+			// Note: this is needed to support situations where a final entry-point instruction needs to execute
+			//    before another, for instance we want to set the Normal attribute before all others, because the
+			//    others may read back the data. This shouldn't really be done this way, but it is currently a
+			//    restriction of how the HLSL backend works.
+			Algo::StableSort(EntryPoint.Outputs, [](const MIR::FValue* A, const MIR::FValue* B)
+				{
+					const MIR::FSetMaterialOutput* SMOA = MIR::As<MIR::FSetMaterialOutput>(A);
+					const MIR::FSetMaterialOutput* SMOB = MIR::As<MIR::FSetMaterialOutput>(B);
+					int PriorityA = SMOA ? SMOA->Priority : 0;
+					int PriorityB = SMOB ? SMOB->Priority : 0;
+					return PriorityA < PriorityB;
+				});
 
 			// Push this SetOutput instruction the value stack for processing.
 			for (MIR::FValue* Output : EntryPoint.Outputs)

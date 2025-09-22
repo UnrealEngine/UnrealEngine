@@ -4213,4 +4213,10 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 	Em.Output(0, PreviousBranch);
 }
 
+void UMaterialExpressionTangentOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 1);
+	Em.SetCustomOutputs(TEXTVIEW("TangentOutput"), { &InputValue, 1 });
+}
+
 #endif // WITH_EDITOR

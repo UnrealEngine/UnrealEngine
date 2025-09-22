@@ -30,10 +30,12 @@ void FMaterialIRModule::Empty()
 	ParameterIdToData.Empty();
 	ParameterInfoToId.Empty();
 	Statistics = {};
-	MIR::ZeroArray(TArrayView<MIR::FValue*>{ PropertyValues, MP_MAX });
+	MIR::ZeroArray(TArrayView<MIR::FValue*>{ PropertyValues, UE_ARRAY_COUNT(PropertyValues) });
 	EntryPoints.Empty();
 	Values.Empty();
 	CompilationOutput = {};
+	CustomOutputs.Empty();
+	CustomOutputGroups.Empty();
 	Allocator.Flush();
 
 	// Initialize statistics used external input usage mask.
@@ -43,7 +45,7 @@ void FMaterialIRModule::Empty()
 	}
 }
 
-int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputs)
+int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint)
 {
 	uint32 Index = EntryPoints.Num();
 
@@ -51,12 +53,16 @@ int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int3
 		.Name = InternString(Name),
 		.Stage = Stage,
 		.RootBlock = {},
-		.Outputs = AllocateArray<MIR::FValue*>(NumOutputs),
 	});
 
-	MIR::ZeroArray(EntryPoints.Last().Outputs);
+	EntryPoints.Last().Outputs.Reserve(NumOutputsHint);
 
 	return Index;
+}
+
+void FMaterialIRModule::AddCustomOutputGroup(FStringView Name, int32 NumOutputs)
+{
+	CustomOutputGroups.Push(FCustomOutputGroup{ Name, NumOutputs, CustomOutputs.Num() });
 }
 
 FStringView FMaterialIRModule::InternString(FStringView InString)

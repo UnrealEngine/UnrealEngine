@@ -173,6 +173,25 @@ static FComposite* MakeCompositePrototype(FEmitter& Emitter, FType Type, int Num
 	return Value;
 }
 
+// Emits a new value into the module, performing no de-duplication with existing values in the module.
+// NOTE: This function should **only** be used when emitting a "terminal" instruction that is known
+// to not have duplicates, condition checked externally by the caller.
+template <typename T>
+static T* EmitNew(FEmitter& Emitter, FType Type)
+{
+	// Otherwise, create a new value allocating the necessary memory in the module's arena.
+	T* Value = (T*)FEmitter::FPrivate::Allocate(Emitter, sizeof(T), alignof(T));
+	FMemory::Memzero(Value, sizeof(T));
+
+	// Set up the basics
+	Value->Kind = T::TypeKind;
+	Value->Type = Type;
+
+	FEmitter::FPrivate::PushValueToModule(Emitter, Value);
+
+	return Value;
+}
+
 // Emits a prototype value into the module, deduplicating if an identical value was already emitted.
 static FValueRef EmitPrototype(FEmitter& Emitter, const FValue& Prototype)
 {
@@ -266,9 +285,9 @@ FValueRef FValueRef::ToPoison() const
 	return To(FPoison::Get());
 }
 
-/*--------------------------------- FFunctionHLSLDesc ---------------------------------*/
+/*----------------------------------- FFunctionDesc -----------------------------------*/
 
-bool FFunctionHLSLDesc::PushInputOnlyParameter(FName InName, FType InType)
+bool FFunctionDesc::PushInputOnlyParameter(FName InName, FType InType)
 {
 	// You must input-only parameters first, before the others.
 	check(!NumInputOutputParams && !NumOutputOnlyParams);
@@ -282,7 +301,7 @@ bool FFunctionHLSLDesc::PushInputOnlyParameter(FName InName, FType InType)
 	return true;
 }
 	
-bool FFunctionHLSLDesc::PushInputOutputParameter(FName InName, FType InType)
+bool FFunctionDesc::PushInputOutputParameter(FName InName, FType InType)
 {
 	checkf(!NumOutputOnlyParams, TEXT("You must input-output parameters before you push any output-only parameters."));
 
@@ -296,7 +315,7 @@ bool FFunctionHLSLDesc::PushInputOutputParameter(FName InName, FType InType)
 	return true;
 }
 	
-bool FFunctionHLSLDesc::PushOutputOnlyParameter(FName InName, FType InType)
+bool FFunctionDesc::PushOutputOnlyParameter(FName InName, FType InType)
 {
 	if (GetNumParameters() == MIR::MaxNumFunctionParameters)
 	{
@@ -1300,28 +1319,79 @@ FValueRef FEmitter::ScreenTexture(EScreenTexture TextureKind)
 
 /*------------------------------ Instruction emission ------------------------------*/
 
-FSetMaterialOutput* FEmitter::SetMaterialOutput(EMaterialProperty InProperty, FValue* Arg)
+static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EFrequency Frequency, FValueRef Arg)
 {
-	FSetMaterialOutput Proto = MakePrototype<FSetMaterialOutput>(FType::MakeVoid());
-	Proto.Property           = InProperty;
-	Proto.Arg                = Arg;
-	
-	FSetMaterialOutput* Instr = static_cast<FSetMaterialOutput*>(EmitPrototype(*this, Proto).Value);
+	// Material attributes is not a real material attribute, the translator should never create a SetMaterialOutput on this property.
+	check(Property != MP_MaterialAttributes); 
+
+	// Create the set material output instruction.
+	FSetMaterialOutput* Instr = EmitNew<FSetMaterialOutput>(Em, FType::MakeVoid());
+	Instr->Property           = Property;
+	Instr->Name               = Module->InternString(Name);
+	Instr->Arg                = Arg;
+
+	// Set the instruction priority according to this output property.
+	Instr->Priority = Property == MP_Normal ? 0 		// Normal goes first
+                    : Property == MP_CustomOutput ? 2 	// Custom outputs go last
+                    : 1; 								// All other attributes (BaseColor, Emissive, etc)
 
 	// Add the instruction to list of outputs of the stages it is evaluated in.
-	if (InProperty == MP_WorldPositionOffset)
+	if (Frequency == Frequency_PerVertex)
 	{
-		Module->GetEntryPoint(MIR::Stage_Vertex).Outputs[0] = Instr;
+		Module->GetEntryPoint(MIR::Stage_Vertex).Outputs.Push(Instr);
 	}
 	else
 	{
-		int32 StageOutputIndex = UMaterialAggregate::MaterialPropertyToAttributeIndex(InProperty);
-		check(StageOutputIndex != -1);
-		Module->GetEntryPoint(MIR::Stage_Pixel).Outputs[StageOutputIndex] = Instr;
-		Module->GetEntryPoint(MIR::Stage_Compute).Outputs[StageOutputIndex] = Instr;
+		Module->GetEntryPoint(MIR::Stage_Pixel).Outputs.Push(Instr);
+		Module->GetEntryPoint(MIR::Stage_Compute).Outputs.Push(Instr);
 	}
 
 	return Instr;
+}
+
+void FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg)
+{
+	checkf(Property != MP_CustomOutput, TEXT("This API does not support CustomOutputs, use SetCustomOutput() instead."));
+
+	FString Name         = UMaterialAggregate::GetMaterialAttribute(Property)->Name.ToString();
+	EFrequency Frequency = (Property == MP_WorldPositionOffset) ? MIR::Frequency_PerVertex : MIR::Frequency_PerPixel;
+
+	CreateSetMaterialOutput(*this, Module, Name, Property, Frequency, Arg);
+}
+
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args)
+{
+	// If this is a custom output, check that its name is unique.
+	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
+	{
+		if (Group.Name == Name)
+		{
+			Errorf(TEXT("A custom output with name '%s' already exists."), Name.GetData());
+			return;
+		}
+	}
+
+	// Declare a new custom output group to include all generated individual outputs
+	Module->AddCustomOutputGroup(Module->InternString(Name), Args.Num());
+
+	// Allocate a small buffer to make room for the custom output name plus index
+	MIR::TTemporaryArray<TCHAR> TempNameBuffer{ Name.Len() + 8 };
+
+	// Copy the custom output base name to the temp buffer. 
+	FCString::Snprintf(TempNameBuffer.GetData(), TempNameBuffer.Num(), TEXT("%.*s"), Name.Len(), Name.GetData());
+
+	// Iterate over all the arguments and create a custom output SetMaterialOutput for each
+	for (int32 i = 0; i < Args.Num(); ++i)
+	{
+		// Append the index to the base name to make this custom output name, e.g. "TangentOutput0"
+		int32 NameLen = Name.Len() + FCString::Snprintf(TempNameBuffer.GetData() + Name.Len(), TempNameBuffer.Num() - Name.Len(), TEXT("%d"), i);
+
+		// Create the SetMaterialOutput instruction
+		FSetMaterialOutput* Instr = CreateSetMaterialOutput(*this, Module, { TempNameBuffer.GetData(), NameLen }, MP_CustomOutput, MIR::Frequency_PerPixel, Args[i]);
+	
+		// Push the instruction to the custom outputs in the module
+		Module->AddCustomOutput(Instr);
+	}
 }
 
 FValueRef FEmitter::Vector2(FValueRef InX, FValueRef InY)
@@ -4026,36 +4096,32 @@ FValueRef FEmitter::PromoteSubstrateParameter()
 	return EmitPrototype(*this, Prototype);
 }
 
+static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)
+{
+	Function.Kind = Kind;
+	Function.Name = Desc.Name;
+	Function.NumInputOnlyParams = Desc.NumInputOnlyParams;
+	Function.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
+	Function.NumParameters = Function.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
+	Function.ReturnType = Desc.ReturnType;
+
+	// Copy over the parameter declarations from the description to the function prototype
+	for (uint32 i = 0; i < Function.NumParameters; ++i)
+	{
+		Function.Parameters[i] = Desc.Parameters[i];
+	} 
+}
+
 const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 {
 	check(Desc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
 
 	FFunctionHLSL Prototype = {};
-	Prototype.Name = Desc.Name;
-	Prototype.ReturnType = Desc.ReturnType;
+	SetFunctionFromDesc(Prototype, FFunctionKind::HLSL, Desc);
 	Prototype.Code = Desc.Code;
-	Prototype.NumInputOnlyParams = Desc.NumInputOnlyParams;
-	Prototype.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
-	Prototype.NumParameters = Prototype.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
-	Prototype.UniqueId = Module->FunctionHLSLs.Num();
 	Prototype.Defines = Desc.Defines;
 	Prototype.Includes = Desc.Includes;
-
-	// Copy over the parameter declarations from the description to the function prototype
-	for (uint32 i = 0; i < Prototype.NumParameters; ++i)
-	{
-		Prototype.Parameters[i] = Desc.Parameters[i];
-	}
-
-	// TODO: Optimize the lookup to be constant
-	for (const FFunctionHLSL* Function : Module->FunctionHLSLs)
-	{
-		if (Function->Equals(&Prototype))
-		{
-			return Function;
-		}
-	}
-
+	
 	// Create the new MIR HLSL function instance and set it up
 	FFunctionHLSL* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionHLSL), alignof(FFunctionHLSL))) FFunctionHLSL { Prototype };
 	Function->Name = Module->InternString(Function->Name);

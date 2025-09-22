@@ -935,11 +935,6 @@ bool FFunction::Equals(const FFunction* Other) const
 		&& FMemory::Memcmp(Parameters, Other->Parameters, NumParameters * sizeof(FFunctionParameter)) == 0;
 }
 
-bool FFunctionHLSL::Equals(const FFunctionHLSL* Other) const
-{
-	return FFunction::Equals(Other) && Code == Other->Code;
-}
-
 } // namespace MIR
 
 #endif // #if WITH_EDITOR

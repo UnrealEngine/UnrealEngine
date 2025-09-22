@@ -313,7 +313,7 @@ struct FDebugDumpIRState
 	{
 		if (const FSetMaterialOutput* SetMaterialOutput = Instr->As<FSetMaterialOutput>())
 		{
-			Out.Appendf(TEXT(" \"%s\""), *FMaterialAttributeDefinitionMap::GetAttributeName(SetMaterialOutput->Property));
+			Out.Appendf(TEXT(" \"%s\""), *SetMaterialOutput->Name);
 		}
 		else if (const FOperator* Operator = Instr->As<FOperator>())
 		{
@@ -505,7 +505,7 @@ struct FDebugDumpIRState
 
 		for (const MIR::FFunctionHLSL* Function : ReferencedFunctionHLSLs)
 		{
-			Out.Appendf(TEXT("FunctionHLSL Name=\"C%d_%s\" ReturnType=\"%s\"\n"), Function->UniqueId, Function->Name.GetData(), *Function->ReturnType.GetSpelling());
+			Out.Appendf(TEXT("FunctionHLSL Name=\"%s\" ReturnType=\"%s\"\n"), Function->Name.GetData(), *Function->ReturnType.GetSpelling());
 			for (int i = 0; i < Function->NumParameters; ++i)
 			{
 				const TCHAR* Keyword = (i < Function->NumInputOnlyParams) ? TEXT("In")
