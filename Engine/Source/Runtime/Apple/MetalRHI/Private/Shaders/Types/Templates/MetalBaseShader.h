@@ -353,6 +353,9 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 				case 0:
                     MetalVersion = MTL::LanguageVersion2_4;
                     break;
+				case 9:
+					MetalVersion = MTL::LanguageVersion3_1;
+					break;
 				default:
 					UE_LOG(LogRHI, Fatal, TEXT("Failed to create shader with unknown version %d: %s"), Header.Version, *NSStringToFString(NewShaderString));
 					MetalVersion = MTL::LanguageVersion2_4;
