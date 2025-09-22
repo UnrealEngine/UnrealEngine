@@ -330,7 +330,7 @@ bool FMetasoundMusicClockDriver::ConnectToAudioComponentsMetasound(
 	UMetasoundGeneratorHandle::FOnAttached::FDelegate OnGeneratorAttachedCallback,
 	UMetasoundGeneratorHandle::FOnDetached::FDelegate OnGeneratorDetachedCallback)
 {
-	OnAttachedDelegate = OnGeneratorDetachedCallback;
+	OnAttachedDelegate = OnGeneratorAttachedCallback;
 	OnDetachedDelegate = OnGeneratorDetachedCallback;
 	
 	AudioComponentToWatch = InAudioComponent;
