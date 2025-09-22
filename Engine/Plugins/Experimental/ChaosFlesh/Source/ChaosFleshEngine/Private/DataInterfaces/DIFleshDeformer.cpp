@@ -298,7 +298,7 @@ FDIFleshDeformerProviderProxy::IsValid(FValidationData const& InValidationData) 
 		return false;
 	}
 
-	const FFleshCollection* FleshCollection = RestCollectionAsset->GetCollection();
+	TSharedPtr<const FFleshCollection> FleshCollection = RestCollectionAsset->GetFleshCollection();
 	if (!FleshCollection)
 	{
 		return false;

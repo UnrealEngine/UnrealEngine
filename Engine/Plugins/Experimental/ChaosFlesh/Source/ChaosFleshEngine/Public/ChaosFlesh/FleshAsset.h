@@ -85,13 +85,22 @@ public:
 #if WITH_EDITOR
 	/** Post edit change property */
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
+	/** Propogate the fact that transform have been updated to all components */
+	void PropagateTransformUpdateToComponents() const;
 #endif //if WITH_EDITOR
 
 
 	/**Editing the collection should only be through the edit object.*/
+	UE_DEPRECATED(5.7, "Use SetFleshCollection instead")
 	void SetCollection(FFleshCollection* InCollection);
+	UE_DEPRECATED(5.7, "Use GetFleshCollection instead")
 	const FFleshCollection* GetCollection() const { return FleshCollection.Get(); }
+	UE_DEPRECATED(5.7, "Access to non-const FleshCollection is now deprecated, use SetFleshCollection to modify FleshCollection.")
 	FFleshCollection* GetCollection() { return FleshCollection.Get(); }
+
+	void SetFleshCollection(TUniquePtr<FFleshCollection>&& InCollection);
+	TSharedPtr<const FFleshCollection> GetFleshCollection() const { return FleshCollection; }
 
 	TManagedArray<FVector3f>& GetPositions();
 	const TManagedArray<FVector3f>* FindPositions() const;
