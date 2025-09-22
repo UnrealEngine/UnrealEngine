@@ -362,34 +362,34 @@ public:
 	static TArray<int64> GetMetadataEntryValuesFromRange(const FPCGPointInputRange& InputRange);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetTransformValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FTransform>& Values);
+	static void SetTransformValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FTransform>& Values);
 		
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetDensityValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values);
+	static void SetDensityValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetBoundsMinValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values);
+	static void SetBoundsMinValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetBoundsMaxValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values);
+	static void SetBoundsMaxValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetColorValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector4>& Values);
+	static void SetColorValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector4>& Values);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetSteepnessValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values);
+	static void SetSteepnessValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetSeedValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int32>& Values);
+	static void SetSeedValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int32>& Values);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetMetadataEntryValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values);
+	static void SetMetadataEntryValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	static FPCGPoint GetPointFromRange(const FPCGPointInputRange& InputRange, int32 Index);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	static void SetPointFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, int32 Index, const FPCGPoint& Point);
+	static void SetPointOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, int32 Index, const FPCGPoint& Point);
 
 protected:
 

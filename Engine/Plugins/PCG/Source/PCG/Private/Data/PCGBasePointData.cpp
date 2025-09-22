@@ -1528,42 +1528,42 @@ TArray<int64> UPCGBasePointData::GetMetadataEntryValuesFromRange(const FPCGPoint
 	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::MetadataEntry>(InputRange);
 }
 
-void UPCGBasePointData::SetTransformValuesFromRange(FPCGPointOutputRange& OutputRange, const TArray<FTransform>& Values)
+void UPCGBasePointData::SetTransformValuesOnRange(FPCGPointOutputRange& OutputRange, const TArray<FTransform>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Transform>(OutputRange, Values);
 }
 
-void UPCGBasePointData::SetDensityValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values)
+void UPCGBasePointData::SetDensityValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Density>(OutputRange, Values);
 }
 
-void UPCGBasePointData::SetBoundsMinValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values)
+void UPCGBasePointData::SetBoundsMinValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::BoundsMin>(OutputRange, Values);
 }
 
-void UPCGBasePointData::SetBoundsMaxValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values)
+void UPCGBasePointData::SetBoundsMaxValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::BoundsMax>(OutputRange, Values);
 }
 
-void UPCGBasePointData::SetColorValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector4>& Values)
+void UPCGBasePointData::SetColorValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<FVector4>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Color>(OutputRange, Values);
 }
 
-void UPCGBasePointData::SetSteepnessValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values)
+void UPCGBasePointData::SetSteepnessValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<float>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Steepness>(OutputRange, Values);
 }
 
-void UPCGBasePointData::SetSeedValuesFromRange(FPCGPointOutputRange& OutputRange, const TArray<int32>& Values)
+void UPCGBasePointData::SetSeedValuesOnRange(FPCGPointOutputRange& OutputRange, const TArray<int32>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::Seed>(OutputRange, Values);
 }
 
-void UPCGBasePointData::SetMetadataEntryValuesFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values)
+void UPCGBasePointData::SetMetadataEntryValuesOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, const TArray<int64>& Values)
 {
 	PCGBasePointData::SetOutputRangeValues<EPCGPointNativeProperties::MetadataEntry>(OutputRange, Values);
 }
@@ -1586,7 +1586,7 @@ FPCGPoint UPCGBasePointData::GetPointFromRange(const FPCGPointInputRange& InputR
 	return PointRanges.GetPoint(Index);
 }
 
-void UPCGBasePointData::SetPointFromRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, int32 Index, const FPCGPoint& Point)
+void UPCGBasePointData::SetPointOnRange(UPARAM(ref) FPCGPointOutputRange& OutputRange, int32 Index, const FPCGPoint& Point)
 {
 	if (!OutputRange.PointData)
 	{
