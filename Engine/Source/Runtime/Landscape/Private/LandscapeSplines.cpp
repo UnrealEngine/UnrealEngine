@@ -3844,6 +3844,7 @@ void ULandscapeInfo::MoveControlPoint(ULandscapeSplineControlPoint* InControlPoi
 	check(InControlPoint->GetOuterULandscapeSplinesComponent() == FromSplineComponent);
 
 	ToSplineComponent->Modify();
+	InControlPoint->Modify();
 
 	const FTransform FromComponentTransform = FromSplineComponent->GetComponentTransform();	// (From-->World)
 	const FTransform ToComponentTransform = ToSplineComponent->GetComponentTransform();		// (To-->World)
@@ -3915,6 +3916,7 @@ void ULandscapeInfo::MoveSegment(ULandscapeSplineSegment* InSegment, TScriptInte
 	check(InSegment->GetOuterULandscapeSplinesComponent() == FromSplineComponent);
 
 	ToSplineComponent->Modify();
+	InSegment->Modify();
 		
 	// Delete all Mesh Components associated with the Segment. (Will get recreated in UpdateSplinePoints)
 	for (auto& MeshComponent : InSegment->LocalMeshComponents)
