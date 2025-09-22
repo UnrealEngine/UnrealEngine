@@ -280,12 +280,6 @@ bool UPCGTextureDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBi
 		return false;
 	}
 
-	// @todo_pcg: Check if the texture size is too large
-	//if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc->ComputePackedSizeBytes()))
-	//{
-	//	PinDesc = nullptr;
-	//}
-
 	if (bInitializeFromDataCollection)
 	{
 		BuildInfosFromDataCollection(InBinding);

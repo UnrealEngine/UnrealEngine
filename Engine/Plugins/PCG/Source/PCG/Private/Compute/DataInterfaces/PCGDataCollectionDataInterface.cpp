@@ -575,9 +575,11 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 
 	if (!bBufferSizeValidated)
 	{
-		if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc->ComputePackedSizeBytes()))
+		SizeBytes = PinDesc->ComputePackedSizeBytes();
+		bIsBufferSizeValid = !PCGComputeHelpers::IsBufferSizeTooLarge(SizeBytes);
+
+		if (!bIsBufferSizeValid)
 		{
-			PinDesc = nullptr;
 			return true;
 		}
 
@@ -630,6 +632,8 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 	{
 		.DataProvider = this,
 		.PinDesc = PinDesc,
+		.SizeBytes = SizeBytes,
+		.bIsBufferSizeValid = bIsBufferSizeValid,
 		.ExportMode = ExportMode,
 		.bZeroInitialize = bRequiresZeroInitialization,
 		.ElementCountMultiplier = ElementCountMultiplier,
@@ -646,6 +650,8 @@ void UPCGDataCollectionDataProvider::Reset()
 {
 	Super::Reset();
 
+	SizeBytes = 0;
+	bIsBufferSizeValid = false;
 	ElementCountMultiplier = 0;
 	bRequiresZeroInitialization = false;
 	DataAdaptor.Reset();
@@ -653,7 +659,9 @@ void UPCGDataCollectionDataProvider::Reset()
 }
 
 FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const FSetupParams& InParams)
-	: ExportMode(InParams.ExportMode)
+	: SizeBytes(InParams.SizeBytes)
+	, bIsBufferSizeValid(InParams.bIsBufferSizeValid)
+	, ExportMode(InParams.ExportMode)
 	, bZeroInitialize(InParams.bZeroInitialize)
 	, ElementCountMultiplier(InParams.ElementCountMultiplier)
 	, DataProviderWeakPtr(InParams.DataProvider)
@@ -664,7 +672,7 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 {
 	OriginatingGenerationCount = DataProviderWeakPtr->GenerationCounter;
 
-	if (ensure(InParams.PinDesc))
+	if (InParams.PinDesc)
 	{
 		PinDesc = InParams.PinDesc;
 
@@ -675,8 +683,6 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 				LargestAttributeIndex = FMath::Max(LargestAttributeIndex, PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.AttributeId));
 			}
 		}
-
-		SizeBytes = PinDesc->ComputePackedSizeBytes();
 	}
 }
 
@@ -687,9 +693,15 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 		return false;
 	}
 
-	if (SizeBytes <= 0)
+	if (!bIsBufferSizeValid)
 	{
 		UE_LOG(LogPCG, Error, TEXT("FPCGDataCollectionDataProviderProxy invalid due to invalid buffer size."));
+		return false;
+	}
+
+	if (!PinDesc)
+	{
+		UE_LOG(LogPCG, Error, TEXT("FPCGDataCollectionDataProviderProxy invalid due to missing pin data description."));
 		return false;
 	}
 
