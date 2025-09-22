@@ -41,7 +41,22 @@ namespace UE::IoStore
 			bContentInstallerFlushOnIdle,
 			TEXT("When the content installer runs out of tasks, it will flush any pending iochunks to disk.")
 			);
+
+		// Can't safely change this on the fly. Don't call directly
+		static TAutoConsoleVariable<bool> CVar_EnableConcurrentRequests(
+			TEXT("iostore.ContentInstallerEnableConcurrentInstallRequests"),
+			false,
+			TEXT("Enable the content installer to install chunks for multiple requests concurrently."),
+			ECVF_SaveForNextBoot
+			);
+
+		static bool EnableConcurentInstallRequests()
+		{
+			static bool bEnableConcurentInstallRequests = CVar_EnableConcurrentRequests.GetValueOnAnyThread();
+			return bEnableConcurentInstallRequests;
+		}
 	}
+
 namespace Private
 {
 
@@ -234,6 +249,14 @@ void ResolveChunksToInstall(
 } // namespace Private
 
 ////////////////////////////////////////////////////////////////////////////////
+// Lambda visitor for FChunkDownloadRequest::HttpHandle
+template<class... TFunc>
+struct THttpHandleVisitor : TFunc...
+{
+	using TFunc::operator()...;
+};
+
+////////////////////////////////////////////////////////////////////////////////
 uint32 FOnDemandContentInstaller::FRequest::NextSeqNo = 0;
 
 TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::ConsumeError()
@@ -329,6 +352,8 @@ void FOnDemandContentInstaller::EnqueueFlushLastAccessRequest(FOnDemandFlushLast
 
 void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
 {
+	// TODO: this is bit rotted a bit.  It needs to acutally cancel HTTP requests now but it doesn't
+
 	InstallerPipe.Launch(
 		TEXT("CancelIoStoreOnDemandInstallRequest"),
 		[this, InstallRequest]
@@ -366,7 +391,7 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 		});
 }
 
-void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority)
+void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, const int32 NewPriority)
 {
 	InstallerPipe.Launch(
 		TEXT("UpdateIoStoreOnDemandInstallRequestPriority"),
@@ -391,19 +416,48 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 			{
 				for (FChunkHttpRequestHandle& PendingHttpRequest : Install.HttpRequestHandles)
 				{
-					if (PendingHttpRequest.IoHandle.IsValid())
-					{
-						PendingHttpRequest.IoHandle.UpdatePriorty(Request.Priority);
-					}
-					else 
-					{
-						check(HttpClient != nullptr);
+					const FSharedOnDemandContainer& Container = Install.ResolvedChunks[PendingHttpRequest.ContainerIndex].Container;
+					const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[PendingHttpRequest.EntryIndex];
+					const FIoHash& ChunkHash = ChunkEntry.Hash;
 
-						TUniqueLock HttpLock(HttpMutex);
-						if (PendingHttpRequest.Handle != nullptr)
+					if (FChunkDownloadRequest* ChunkDownload = PendingChunkDownloads.Find(ChunkHash))
+					{
+						// Use the maximum priority of all requests waiting on this chunk
+						int32 MaxPriority = std::numeric_limits<int32>::min();
+						if (ChunkDownload->ChunkRequestHttpHandles.IsEmpty() == false &&
+							ChunkDownload->ChunkRequestHttpHandles.GetHead() == ChunkDownload->ChunkRequestHttpHandles.GetTail())
 						{
-							HttpClient->ReprioritizeRequest(PendingHttpRequest.Handle, Request.Priority);
+							// Common case that this is the only request waiting on the chunk
+							MaxPriority = NewPriority;
 						}
+						else
+						{
+							// Multiple requests are waiting on the chunk
+							for (FChunkHttpRequestHandle& Handle : ChunkDownload->ChunkRequestHttpHandles)
+							{
+								const int32 RequestPriority = Handle.OwnerRequest->Priority;
+								if (RequestPriority > MaxPriority)
+								{
+									MaxPriority = RequestPriority;
+								}
+							}
+						}
+
+						Visit(THttpHandleVisitor
+						{
+							[MaxPriority](FIoHttpRequest& Handle)
+							{
+								Handle.UpdatePriorty(MaxPriority);
+							},
+							[this, MaxPriority](void* Handle)
+							{
+								check(HttpClient != nullptr);
+								if (Handle != nullptr)
+								{
+									HttpClient->ReprioritizeRequest(Handle, MaxPriority);
+								}
+							}
+						}, ChunkDownload->HttpHandle);
 					}
 				}
 			}
@@ -419,6 +473,27 @@ void FOnDemandContentInstaller::ReportAnalytics(TArray<FAnalyticsEventAttribute>
 	FOnDemandContentInstallerStats::ReportAnalytics(OutAnalyticsArray);
 }
 
+bool FOnDemandContentInstaller::CanExecuteRequest(FRequest& Request) const
+{
+	bool bExecute = false;
+
+	if (CVars::EnableConcurentInstallRequests())
+	{
+		// Allow multiple install requests XOR any other request
+		bExecute = RunningRequests.IsEmpty() ||
+			(
+				Request.IsInstall() &&
+					(RunningRequests.Num() > 1 || RunningRequests[0]->IsInstall())
+			);
+	}
+	else
+	{
+		bExecute = RunningRequests.IsEmpty();
+	}
+
+	return bExecute;
+}
+
 void FOnDemandContentInstaller::TryExecuteNextRequest()
 {
 	if (bShuttingDown.load(std::memory_order_relaxed))
@@ -426,48 +501,74 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 		return;
 	}
 
-	FRequest* NextRequest = nullptr;
 	bool bRequestQueueIsEmpty = false;
+	while (bRequestQueueIsEmpty == false)
 	{
-		TUniqueLock Lock(Mutex);
-		bRequestQueueIsEmpty = RequestQueue.IsEmpty();
-		if (CurrentRequest == nullptr && bRequestQueueIsEmpty == false)
+		FRequest* NextRequest = nullptr;
 		{
-			RequestQueue.HeapPop(NextRequest, RequestSortPredicate, EAllowShrinking::No);
-			CurrentRequest = NextRequest;
+			TUniqueLock Lock(Mutex);
+			bRequestQueueIsEmpty = RequestQueue.IsEmpty();
+			if (bRequestQueueIsEmpty == false)
+			{
+				if (CanExecuteRequest(*RequestQueue.HeapTop()))
+				{
+					RequestQueue.HeapPop(NextRequest, RequestSortPredicate, EAllowShrinking::No);
+					RunningRequests.Add(NextRequest);
+				}
+			}
 		}
-	}
 
-	if (NextRequest != nullptr)
-	{
+		if (NextRequest == nullptr)
+		{
+			break;
+		}
+
 		InstallerPipe.Launch(
 			TEXT("OnDemandContentInstaller::ExecuteRequest"),
 			[this, NextRequest] { ExecuteRequest(*NextRequest); },
 			UE::Tasks::ETaskPriority::BackgroundLow);
-	}
-	else if (bRequestQueueIsEmpty && UE::IoStore::CVars::bContentInstallerFlushOnIdle)
-	{
-		// Flush any pending chunks, but only if the installer is otherwise idle
-		InstallerPipe.Launch(
-			TEXT("OnDemandContentInstaller::Flush"),
-			[this] 
-			{
-				bool bExecuteFlush = false;
-				{
-					TUniqueLock Lock(Mutex);
-					bExecuteFlush = RequestQueue.IsEmpty() && CurrentRequest == nullptr;
-				}
 
-				if (bExecuteFlush)
+		// If we aren't doing an install request, we only allow one running request so 
+		// stop trying to dequeue requests.
+		if (NextRequest->IsInstall() == false)
+		{
+			break;
+		}
+	}
+
+
+	if (bRequestQueueIsEmpty && UE::IoStore::CVars::bContentInstallerFlushOnIdle)
+	{		
+		bool bRunningRequestsIsEmpty = false;
+		{
+			TUniqueLock Lock(Mutex);
+			bRunningRequestsIsEmpty = RunningRequests.IsEmpty();
+		}
+
+		if (bRunningRequestsIsEmpty)
+		{
+			// Flush any pending chunks, but only if the installer is otherwise idle
+			InstallerPipe.Launch(
+				TEXT("OnDemandContentInstaller::Flush"),
+				[this]
 				{
-					FResult Result = IoStore.InstallCache->Flush();
-					if (Result.HasError())
+					bool bExecuteFlush = false;
 					{
-						UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to flush pending chunks, Reason %s"), *LexToString(Result.GetError()));
+						TUniqueLock Lock(Mutex);
+						bExecuteFlush = RequestQueue.IsEmpty() && RunningRequests.IsEmpty();
 					}
-				}
-			},
-			UE::Tasks::ETaskPriority::BackgroundLow);
+
+					if (bExecuteFlush)
+					{
+						FResult Result = IoStore.InstallCache->Flush();
+						if (Result.HasError())
+						{
+							UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to flush pending chunks, Reason %s"), *LexToString(Result.GetError()));
+						}
+					}
+				},
+				UE::Tasks::ETaskPriority::BackgroundLow);
+		}
 	}
 }
 
@@ -656,9 +757,9 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	bool bExecuteRequest = false;
 	{
 		TUniqueLock Lock(Mutex);
-		if (CurrentRequest == nullptr)
+		if (CanExecuteRequest(Request))
 		{
-			CurrentRequest = &Request;
+			RunningRequests.Add(&Request);
 			bExecuteRequest = true;
 		}
 	}
@@ -666,8 +767,6 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	if (bExecuteRequest)
 	{
 		// Execute immediately, let ExecuteInstallRequest handle chunk pinning
-
-		check(CurrentRequest == &Request);
 		ExecuteInstallRequest(Request);
 		return;
 	}
@@ -712,7 +811,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 {
 	check(Request.IsInstall());
-	check(&Request == CurrentRequest);
+	check(RunningRequests.Contains(&Request));
 
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
 	check(InstallRequest.HttpRequestHandles.IsEmpty());
@@ -728,8 +827,9 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	uint64 TotalContentSize = 0;
 	uint64 TotalInstallSize	= 0;
 
-	PinCachedChunks(InstallRequest, [&InstallRequest, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
+	PinCachedChunks(InstallRequest, [&Request, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 	{
+		FRequest::FInstall& InstallRequest = Request.AsInstall();
 		const FOnDemandChunkEntry& Entry = InstallRequest.ResolvedChunks[ContainerIndex].Container->ChunkEntries[EntryIndex];
 		TotalContentSize += Entry.GetDiskSize();
 
@@ -740,7 +840,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 		InstallRequest.HttpRequestHandles.Add(FChunkHttpRequestHandle
 		{
-			.Handle			= nullptr,
+			.OwnerRequest	= &Request,
 			.ContainerIndex = ContainerIndex,
 			.EntryIndex		= EntryIndex
 		});
@@ -763,8 +863,11 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
-	// Make sure we have enough space in the cache
+	
+	if (CVars::EnableConcurentInstallRequests() == false)
 	{
+		// Make sure we have enough space in the cache
+
 		TSet<FIoHash> ChunksToInstall;
 		for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
 		{
@@ -787,81 +890,87 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	NotifyInstallProgress(Request);
 
-	if (FHttpIoDispatcher::IsInitialized())
+	const bool bUseHttpIoDispatcher = FHttpIoDispatcher::IsInitialized();
+	check(bUseHttpIoDispatcher || HttpClient != nullptr);
+
+	TOptional<FIoHttpBatch> Batch;
+	if (bUseHttpIoDispatcher)
 	{
-		const int32 HttpRetryCount = 2;
-		FIoHttpBatch Batch = FHttpIoDispatcher::NewBatch();
-		for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+		Batch.Emplace(FHttpIoDispatcher::NewBatch());
+	}
+
+	constexpr const int32 HttpRetryCount = 2;
+	for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
+		FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
+		FOnDemandChunkInfo ChunkInfo			= FOnDemandChunkInfo(Container, Container->ChunkEntries[HttpRequest.EntryIndex]);
+		const uint8 HttpCategory				= 1; // see FOnDemandHttpThread
+
+		if (FChunkDownloadRequest* ChunkRequest = PendingChunkDownloads.Find(ChunkInfo.ChunkEntry().Hash))
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
-			FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
-			FOnDemandChunkInfo ChunkInfo			= FOnDemandChunkInfo(Container, Container->ChunkEntries[HttpRequest.EntryIndex]);
-			const uint8 HttpCategory				= 1; // see FOnDemandHttpThread
+			ChunkRequest->ChunkRequestHttpHandles.AddHead(&HttpRequest);
+		}
+		else
+		{
+			ChunkRequest = &PendingChunkDownloads.Add(ChunkInfo.ChunkEntry().Hash);
+			ChunkRequest->ChunkRequestHttpHandles.AddHead(&HttpRequest);
 
 			// Setting HTTP flags to None to not use the HTTP cache
 			FIoHttpOptions HttpOptions = FIoHttpOptions(Request.Priority, HttpRetryCount, EIoHttpFlags::None);
 			HttpOptions.SetCategory(HttpCategory);
 
-			HttpRequest.IoHandle = Batch.Get(
-				ChunkInfo.HostGroupName(),
-				ChunkInfo.RelativeUrl(),
-				FIoHttpHeaders(),
-				HttpOptions,
-				ChunkInfo.ChunkEntry().Hash,
-			[this, &Request, &HttpRequest](FIoHttpResponse&& HttpResponse)
-			{ 
-				InstallerPipe.Launch(
-					TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
-					[this, &Request, &HttpRequest, HttpResponse = MoveTemp(HttpResponse)]() mutable
+			const FIoHash& ChunkHash = ChunkInfo.ChunkEntry().Hash;
+
+			if (bUseHttpIoDispatcher)
+			{
+				ChunkRequest->HttpHandle.Emplace<FIoHttpRequest>(Batch->Get(
+					ChunkInfo.HostGroupName(),
+					ChunkInfo.RelativeUrl(),
+					FIoHttpHeaders(),
+					HttpOptions,
+					ChunkHash,
+					[this, ChunkHash](FIoHttpResponse&& HttpResponse)
 					{
-						FIoBuffer Chunk = HttpResponse.GetBody();
-						ProcessDownloadedChunk(
-							Request,
-							HttpRequest,
-							HttpResponse.GetStatusCode(),
-							FString(),
-							MoveTemp(Chunk));
+						InstallerPipe.Launch(
+							TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
+							[this, ChunkHash, HttpResponse = MoveTemp(HttpResponse)]() mutable
+							{
+								FIoBuffer Chunk = HttpResponse.GetBody();
+								ProcessDownloadedChunk(ChunkHash, HttpResponse.GetStatusCode(), MoveTemp(Chunk));
+							},
+							UE::Tasks::ETaskPriority::BackgroundLow);
+					})
+				);
+			}
+			else
+			{
+				ChunkRequest->HttpHandle.Emplace<void*>(HttpClient->IssueRequest(
+					MoveTemp(ChunkInfo),
+					FIoOffsetAndLength(),
+					Request.Priority,
+					[this, ChunkHash](uint32 HttpStatusCode, FStringView ErrorReason, FIoBuffer&& Chunk)
+					{
+						UE_CLOG(ErrorReason.IsEmpty() == false, LogIoStoreOnDemand, Error, TEXT("Failed to download chunk: %.*s"), ErrorReason.Len(), ErrorReason.GetData());
+
+						InstallerPipe.Launch(
+							TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
+							[this, ChunkHash, HttpStatusCode, Chunk = MoveTemp(Chunk)]() mutable
+							{
+								ProcessDownloadedChunk(ChunkHash, HttpStatusCode, MoveTemp(Chunk));
+							},
+							UE::Tasks::ETaskPriority::BackgroundLow);
 					},
-					UE::Tasks::ETaskPriority::BackgroundLow);
-			});
+					EHttpRequestType::Installed)
+				);
+			}
 		}
-		Batch.Issue();
+
 	}
-	else
+
+	if (Batch)
 	{
-		check(HttpClient != nullptr);
-
-		for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
-			FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
-			const FOnDemandChunkEntry& ChunkEntry	= Container->ChunkEntries[HttpRequest.EntryIndex];
-
-			HttpRequest.Handle = HttpClient->IssueRequest(
-				FOnDemandChunkInfo(Container, ChunkEntry),
-				FIoOffsetAndLength(),
-				Request.Priority,
-				[this, &Request, &HttpRequest](uint32 HttpStatusCode, FStringView ErrorReason, FIoBuffer&& Chunk)
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::Callback);
-					{
-						TUniqueLock Lock(HttpMutex);
-						HttpRequest.Handle = nullptr;
-					}
-					InstallerPipe.Launch(
-						TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
-						[this, &Request, &HttpRequest, HttpStatusCode, ErrorReason = FString(ErrorReason), Chunk = MoveTemp(Chunk)]() mutable
-						{
-							ProcessDownloadedChunk(
-								Request,
-								HttpRequest,
-								HttpStatusCode,
-								MoveTemp(ErrorReason),
-								MoveTemp(Chunk));
-						},
-						UE::Tasks::ETaskPriority::BackgroundLow);
-				}, EHttpRequestType::Installed);
-		}
+		Batch->Issue();
 	}
 	
 	InstallRequest.bHttpRequestsIssued = true;
@@ -870,7 +979,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 {
 	check(Request.IsPurge());
-	check(&Request == CurrentRequest);
+	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
 	FRequest::FPurge& PurgeRequest	= Request.AsPurge();
 	const bool bDefrag				= EnumHasAnyFlags(PurgeRequest.Args.Options, EOnDemandPurgeOptions::Defrag);
@@ -890,7 +999,7 @@ void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 {
 	check(Request.IsDefrag());
-	check(&Request == CurrentRequest);
+	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
 	FRequest::FDefrag& DefragRequest	= Request.AsDefrag();
 	const uint64* BytesToFree			= DefragRequest.Args.BytesToFree.GetPtrOrNull();
@@ -909,7 +1018,7 @@ void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 {
 	check(Request.IsVerify());
-	check(&Request == CurrentRequest);
+	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing verify cache request"));
 
@@ -924,7 +1033,7 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request)
 {
 	check(Request.IsFlushLastAccess());
-	check(&Request == CurrentRequest);
+	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing flush last access request"));
 
@@ -936,90 +1045,139 @@ void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request
 	CompleteFlushLastAccessRequest(Request);
 }
 
-void FOnDemandContentInstaller::ProcessDownloadedChunk(
-	FRequest& Request,
-	FChunkHttpRequestHandle& HttpRequest,
-	uint32 HttpStatusCode,
-	FString&& ErrorReason,
-	FIoBuffer&& Chunk)
+void FOnDemandContentInstaller::ProcessDownloadedChunk(const FIoHash& ChunkHash, uint32 HttpStatusCode, FIoBuffer&& Chunk)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ProcessDownloadedChunk);
 
-	FRequest::FInstall& InstallRequest			= Request.AsInstall();
-	FSharedOnDemandContainer& Container			= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
-	const FOnDemandChunkEntry& ChunkEntry		= Container->ChunkEntries[HttpRequest.EntryIndex];
-	const FIoChunkId& ChunkId					= Container->ChunkIds[HttpRequest.EntryIndex];
+	FResult Result = MakeValue();
 
-	InstallRequest.Progress.CurrentInstallSize	+= ChunkEntry.GetDiskSize();
-
-	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Install progress %.2lf/%.2lf MiB, SeqNo=%u, Priority=%d, ContentHandle=(%s), ChunkId='%s', ChunkSize=%.2lf KiB, HttpStatus=%u"),
-		double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
-		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0, HttpStatusCode);
-
-	if (Request.IsOk())
+	const bool bHttpOk = HttpStatusCode > 199 && HttpStatusCode < 300 && Chunk.GetSize() > 0;
+	if (bHttpOk)
 	{
-		const bool bHttpOk = HttpStatusCode > 199 && HttpStatusCode < 300 && Chunk.GetSize() > 0;
-		if (bHttpOk)
+		const FIoHash VerifyChunkHash = FIoHash::HashBuffer(Chunk.GetView());
+		if (ChunkHash == VerifyChunkHash)
 		{
-			const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView());
-
-			if (ChunkEntry.Hash == ChunkHash)
+			Result = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+			if (CVars::EnableConcurentInstallRequests())
 			{
-				check(ChunkEntry.GetDiskSize() == Chunk.GetSize());
-				Request.Result = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
-			}
-			else
-			{
-				Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::ChunkHashError::MakeError(
-					UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext
-					{
-						.ChunkId		= ChunkId,
-						.ExpectedHash	= ChunkEntry.Hash,
-						.ActualHash		= ChunkHash
-					}));
+				// TODO: Cache needs to track size of blocks in memory so we can quickly compute cache usage
+				// TODO: if cache is full, Defrag here based on size of the pending http chunks
 			}
 		}
 		else
 		{
-			Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::HttpError::MakeError(HttpStatusCode));
+			Result = MakeError(UnifiedError::IoStoreOnDemand::ChunkHashError::MakeError(
+				UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext
+				{
+					.ChunkId = FIoChunkId::InvalidChunkId, // Filled in later by OnProcessDownloadedChunkNotifyRequest
+					.ExpectedHash = ChunkHash,
+					.ActualHash = VerifyChunkHash
+				}));
 		}
 	}
+	else
+	{
+		Result = MakeError(UnifiedError::IoStoreOnDemand::HttpError::MakeError(HttpStatusCode));
+	}
+
+	FChunkDownloadRequest ChunkRequest = PendingChunkDownloads.FindAndRemoveChecked(ChunkHash);
+	for (FChunkHttpRequestHandle& ChunkHttpRequestHandle : ChunkRequest.ChunkRequestHttpHandles)
+	{
+		OnProcessDownloadedChunkNotifyRequest(ChunkHttpRequestHandle, Result);
+	}
+}
+
+void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(FChunkHttpRequestHandle& HttpRequest, const FResult& ChunkDownloadResult)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest);
+
+	FRequest& Request = *HttpRequest.OwnerRequest;
+	FRequest::FInstall& InstallRequest = Request.AsInstall();
+	FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
+	const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[HttpRequest.EntryIndex];
+	const FIoChunkId& ChunkId = Container->ChunkIds[HttpRequest.EntryIndex];
+
+	InstallRequest.Progress.CurrentInstallSize += ChunkEntry.GetDiskSize();
+
+	if (Request.IsOk())
+	{
+		if (const UnifiedError::FError* Error = ChunkDownloadResult.TryGetError())
+		{
+			// Set the chunk Id from this container if needed
+			const UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext* ErrorContext =
+				Error->GetErrorContext<UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext>();
+			if (ErrorContext)
+			{
+				// FError does not deep copy by design.
+				// We need a different error per-request so we need to re-instance it.
+				Request.Result = MakeError(UnifiedError::IoStoreOnDemand::ChunkHashError::MakeError(
+					UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext
+					{
+						.ChunkId = ChunkId,
+						.ExpectedHash = ErrorContext->ExpectedHash,
+						.ActualHash = ErrorContext->ActualHash
+					}));
+			}
+		}
+
+		if (Request.IsOk())
+		{
+			Request.Result = ChunkDownloadResult;
+		}
+	}
+
+	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Install progress %.2lf/%.2lf MiB, SeqNo=%u, Priority=%d, ContentHandle=(%s), ChunkId='%s', ChunkSize=%.2lf KiB, DownloadResult=%s"),
+		double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
+		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0, 
+		Request.Result.HasError() ? *Request.Result.GetError().GetErrorMessage(true).ToString() : TEXT("OK"));
 
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{
 		CompleteInstallRequest(Request);
 	}
-	else 
+	else
 	{
 		NotifyInstallProgress(Request);
 
 		if (Request.IsOk() == false)
 		{
 			int32 NumCancelled = 0;
-			if (FHttpIoDispatcher::IsInitialized())
+			for (FChunkHttpRequestHandle& PendingHttpRequest : InstallRequest.HttpRequestHandles)
 			{
-				for (FChunkHttpRequestHandle& PendingHttpRequest : InstallRequest.HttpRequestHandles)
-				{
-					if (PendingHttpRequest.IoHandle.IsValid())
-					{
-						PendingHttpRequest.IoHandle.Cancel();
-						++NumCancelled;
-					}
-				}
-			}
-			else
-			{
-				check(HttpClient != nullptr);
+				const FSharedOnDemandContainer& PendingContainer = InstallRequest.ResolvedChunks[PendingHttpRequest.ContainerIndex].Container;
+				const FOnDemandChunkEntry& PendingChunkEntry = Container->ChunkEntries[PendingHttpRequest.EntryIndex];
+				const FIoHash& PendingChunkHash = ChunkEntry.Hash;
 
-				TUniqueLock Lock(HttpMutex);
-				for (FChunkHttpRequestHandle& PendingHttpRequest : InstallRequest.HttpRequestHandles)
+				if (FChunkDownloadRequest* ChunkDownload = PendingChunkDownloads.Find(PendingChunkHash))
 				{
-					if (PendingHttpRequest.Handle != nullptr)
+					// Remove PendingHttpRequest request from PendingChunkDownloads
+					ChunkDownload->ChunkRequestHttpHandles.Remove(&PendingHttpRequest);
+					if (ChunkDownload->ChunkRequestHttpHandles.IsEmpty())
 					{
-						HttpClient->CancelRequest(PendingHttpRequest.Handle);
-						PendingHttpRequest.Handle = nullptr;
-						++NumCancelled;
+						// No requests are waiting on this chunk, cancel it
+						Visit(THttpHandleVisitor
+						{
+							[&NumCancelled](FIoHttpRequest& Handle)
+							{
+								if (Handle.IsValid())
+								{
+									Handle.Cancel();
+									++NumCancelled;
+								}
+							},
+							[this, &NumCancelled](void* Handle)
+							{
+								check(HttpClient != nullptr);
+								if (Handle != nullptr)
+								{
+									HttpClient->CancelRequest(Handle);
+									++NumCancelled;
+								}
+							}
+						}, ChunkDownload->HttpHandle);
+
+						// ProcessDownloadedChunk will remove the chunk request
 					}
 				}
 			}
@@ -1155,10 +1313,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		UE::TUniqueLock Lock(Mutex);
 
 		InstallRequest.Request->InstallerRequest = 0;
-		if (&Request == CurrentRequest)
-		{
-			CurrentRequest = nullptr;
-		}
+		RunningRequests.RemoveSingleSwap(&Request);
 	}
 
 	TryExecuteNextRequest();
@@ -1206,7 +1361,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 
 void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 {
-	check(&Request == CurrentRequest);
+	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 	
@@ -1221,10 +1376,7 @@ void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 	FOnDemandPurgeCompleted OnCompleted = MoveTemp(Request.AsPurge().OnCompleted);
 	{
 		UE::TUniqueLock Lock(Mutex);
-		if (&Request == CurrentRequest)
-		{
-			CurrentRequest = nullptr;
-		}
+		RunningRequests.RemoveSingleSwap(&Request);
 	}
 	DestroyRequest(Request);
 
@@ -1252,7 +1404,7 @@ void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 
 void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 {
-	check(&Request == CurrentRequest);
+	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
@@ -1267,10 +1419,7 @@ void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 	FOnDemandDefragCompleted OnCompleted	= MoveTemp(Request.AsDefrag().OnCompleted);
 	{
 		UE::TUniqueLock Lock(Mutex);
-		if (&Request == CurrentRequest)
-		{
-			CurrentRequest = nullptr;
-		}
+		RunningRequests.RemoveSingleSwap(&Request);
 	}
 	DestroyRequest(Request);
 
@@ -1310,10 +1459,7 @@ void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
 	FOnDemandVerifyCacheCompleted OnCompleted = MoveTemp(Request.AsVerify().OnCompleted);
 	{
 		UE::TUniqueLock Lock(Mutex);
-		if (&Request == CurrentRequest)
-		{
-			CurrentRequest = nullptr;
-		}
+		RunningRequests.RemoveSingleSwap(&Request);
 	}
 	DestroyRequest(Request);
 
@@ -1341,10 +1487,7 @@ void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request
 	FOnDemandFlushLastAccessCompleted OnCompleted = MoveTemp(Request.AsFlushLastAccess().OnCompleted);
 	{
 		UE::TUniqueLock Lock(Mutex);
-		if (&Request == CurrentRequest)
-		{
-			CurrentRequest = nullptr;
-		}
+		RunningRequests.RemoveSingleSwap(&Request);
 	}
 	DestroyRequest(Request);
 
@@ -1364,7 +1507,16 @@ void FOnDemandContentInstaller::Shutdown()
 	const double WaitTimeoutSeconds	= 5.0;
 	const uint64 StartTimeCycles	= FPlatformTime::Cycles64();
 
-	// Wait for the current request to finish
+	// Cancel current requests
+	{
+		TUniqueLock Lock(Mutex);
+		for (FRequest* Request : RunningRequests)
+		{
+			Request->TryCancel();
+		}
+	}
+
+	// Wait for the current request(s) to finish
 	for (;;)
 	{
 		double WaitTimeSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTimeCycles);
@@ -1377,7 +1529,7 @@ void FOnDemandContentInstaller::Shutdown()
 		InstallerPipe.WaitUntilEmpty(FTimespan::FromSeconds(1.0));
 		{
 			TUniqueLock Lock(Mutex);
-			if (CurrentRequest == nullptr)
+			if (RunningRequests.IsEmpty())
 			{
 				break;
 			}
@@ -1386,7 +1538,8 @@ void FOnDemandContentInstaller::Shutdown()
 
 	{
 		TUniqueLock Lock(Mutex);
-		UE_CLOG(CurrentRequest != nullptr, LogIoStoreOnDemand, Error, TEXT("Content installer has still inflight request(s) while shutting down"));
+		UE_CLOG(RunningRequests.IsEmpty() == false, LogIoStoreOnDemand, Error, TEXT("Content installer has still inflight request(s) while shutting down"));
+		RunningRequests.Reset();
 	}
 
 	// Cancel all remaining request(s)
@@ -1398,7 +1551,7 @@ void FOnDemandContentInstaller::Shutdown()
 			if (RequestQueue.IsEmpty() == false)
 			{
 				RequestQueue.HeapPop(NextRequest, RequestSortPredicate, EAllowShrinking::No);
-				CurrentRequest = NextRequest;
+				RunningRequests.Add(NextRequest);
 			}
 		}
 
@@ -1409,6 +1562,7 @@ void FOnDemandContentInstaller::Shutdown()
 
 		NextRequest->TryCancel();
 		ExecuteRequest(*NextRequest);
+		check(RunningRequests.IsEmpty());
 	}
 }
 

@@ -281,7 +281,13 @@ class FIoHttpBatch
 {
 public:
 							FIoHttpBatch(const FIoHttpRequest&) = delete;
-							FIoHttpBatch(FIoHttpBatch&& Other) = delete;
+							FIoHttpBatch(FIoHttpBatch&& Other)
+								: First(Other.First), Last(Other.Last)
+							{
+								Other.First = 0;
+								Other.Last = 0;
+							}
+
 	UE_API					~FIoHttpBatch();
 
 	UE_API FIoHttpRequest	Get(const FName& HostGroup,
