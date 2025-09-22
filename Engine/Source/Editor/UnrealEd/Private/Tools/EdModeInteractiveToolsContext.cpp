@@ -1547,6 +1547,7 @@ void UModeManagerInteractiveToolsContext::RegisterDragTools()
 
 void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 {
+	UE_LOG(LogTemp,Log,TEXT("RegisterViewportInteractions"));
 	FEditorModeTools* EditorModeTools = GetParentEditorModeManager();
 	if (!EditorModeTools)
 	{
@@ -1567,6 +1568,8 @@ void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 		ViewportInteractionsBehaviorSource = NewObject<UViewportInteractionsBehaviorSource>();
 		ViewportInteractionsBehaviorSource->Initialize(this);
 		ViewportInteractionsBehaviorSource->RegisterBehaviorSources();
+
+		OnRegisterViewportInteractions().Broadcast();
 	}
 }
 

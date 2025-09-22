@@ -108,18 +108,11 @@ SLevelEditor::SLevelEditor()
 		ModeManagerInteractiveToolsContext->SetDragToolsEnabled(true);
 		ModeManagerInteractiveToolsContext->SetInputToolsEnabled(true);
 
-		RegisterViewportInteractions();
-	}
-
-	// This is used while working with both legacy and ITF interactions. Once ITF is shipped as default, it shouldn't be needed anymore
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddRaw(
-		this, &SLevelEditor::RegisterViewportInteractions
+		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().AddRaw(this, &SLevelEditor::RegisterViewportInteractions
 	);
 
-	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().AddLambda([this](bool bInUsesExperimentalGizmos)
-	{
 		RegisterViewportInteractions();
-	});
+	}
 }
 
 void SLevelEditor::BindCommands()
@@ -474,9 +467,11 @@ SLevelEditor::~SLevelEditor()
 		GUnrealEd->GetSelectedComponents()->SetElementSelectionSet(nullptr);
 	}
 
-	// This will be likely removed once ITF interactions become the default, and legacy ones are removed/deactivated
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().RemoveAll(this);
-	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().RemoveAll(this);
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
+			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().RemoveAll(this);
+	}
 }
 
 FText SLevelEditor::GetTabTitle() const

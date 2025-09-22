@@ -408,6 +408,13 @@ public:
 	 */
 	UE_API UViewportInteractionsBehaviorSource* GetViewportInteractionsBehaviorSource();
 
+	DECLARE_MULTICAST_DELEGATE(FViewportInteractionsRegisterStateChanged)
+	FViewportInteractionsRegisterStateChanged& OnRegisterViewportInteractions()
+	{
+		return OnRegisterViewportInteractionsDelegate;
+	}
+	FViewportInteractionsRegisterStateChanged OnRegisterViewportInteractionsDelegate;
+
 protected:
 	/**
 	 * Activating Drag Tools if current Mode Manager requires them

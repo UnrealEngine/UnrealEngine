@@ -69,8 +69,11 @@ SEditorViewport::~SEditorViewport()
 
 	check( SceneViewport.IsUnique() );
 
-	// This might be removed once ITF viewport interactions become the default, and legacy ones are removed/deactivated - responds to dedicated CVar
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().RemoveAll(this);
+	if (const TStrongObjectPtr<UModeManagerInteractiveToolsContext> ModeManagerInteractiveToolsContext =
+			ModeManagerInteractiveToolsContextWeak.Pin())
+	{
+		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().RemoveAll(this);
+	}
 }
 
 void SEditorViewport::Construct( const FArguments& InArgs )
@@ -319,13 +322,19 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	// This ensures CachedDPIScale value can be properly retrieved at the right time, once the Widget is fully setup and its parent window can be accessed.
 	GetViewportClient()->RequestUpdateDPIScale();
 
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
+			GetModeManagerInteractiveToolsContext())
+	{
+		// GetModeManagerInteractiveToolsContext is virtual, so we store the context as a weak ptr.
+		// This allows us to access it in class destructor
+		ModeManagerInteractiveToolsContextWeak = ModeManagerInteractiveToolsContext;
+		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().AddSP(
+			this, &SEditorViewport::RegisterViewportInteractions
+		);
+	}
+
 	// Register the Editor-specific viewport interactions
 	RegisterViewportInteractions();
-
-	// This is used while working with both legacy and ITF interactions. Once ITF is shipped as default AND CVar removed, it might not be needed anymore
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddRaw(
-		this, &SEditorViewport::RegisterViewportInteractions
-	);
 }
 
 FReply SEditorViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )

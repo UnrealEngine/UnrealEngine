@@ -435,4 +435,10 @@ private:
 	TWeakPtr<SWidget> AutoUpgradeWidgetChild = nullptr;
 	/** A flag indicating that the automatic toolbar upgrade has been approved */
 	bool bLegacyToolbarIsAutomaticallyUpgradable = false;
+
+	/**
+	 * Storing Interactive Tools Context so that we can unbind delegates in the class constructor. Once the new ITF
+	 * based gizmos, drag tools and viewport interactions will be the default, this can be removed.
+	 */
+	TWeakObjectPtr<UModeManagerInteractiveToolsContext> ModeManagerInteractiveToolsContextWeak;
 };
