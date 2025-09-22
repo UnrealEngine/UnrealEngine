@@ -174,6 +174,7 @@ bool FMoverDefaultSyncState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 	SerializePackedVector<100, 30>(Location, Ar);
 	SerializeFixedVector<2, 8>(MoveDirectionIntent, Ar);
 	SerializePackedVector<10, 16>(Velocity, Ar);
+	SerializePackedVector<10, 16>(AngularVelocityDegrees, Ar);
 	Orientation.SerializeCompressedShort(Ar);
 
 	// Optional movement base
@@ -204,6 +205,7 @@ void FMoverDefaultSyncState::ToString(FAnsiStringBuilderBase& Out) const
 	Out.Appendf("Loc: X=%.2f Y=%.2f Z=%.2f\n", Location.X, Location.Y, Location.Z);
 	Out.Appendf("Intent: X=%.2f Y=%.2f Z=%.2f\n", MoveDirectionIntent.X, MoveDirectionIntent.Y, MoveDirectionIntent.Z);
 	Out.Appendf("Vel: X=%.2f Y=%.2f Z=%.2f\n", Velocity.X, Velocity.Y, Velocity.Z);
+	Out.Appendf("Ang Vel: X=%.2f Y=%.2f Z=%.2f\n", AngularVelocityDegrees.X, AngularVelocityDegrees.Y, AngularVelocityDegrees.Z);
 	Out.Appendf("Orient: P=%.2f Y=%.2f R=%.2f\n", Orientation.Pitch, Orientation.Yaw, Orientation.Roll);
 
 	if (const UPrimitiveComponent* MovementBasePtr = MovementBase.Get())
@@ -264,7 +266,7 @@ void FMoverDefaultSyncState::Interpolate(const FMoverDataStructBase& From, const
 		MovementBasePos      = ToState->MovementBasePos;
 		MovementBaseQuat     = ToState->MovementBaseQuat;
 
-		FVector FromLocation_ToSpace, FromIntent_ToSpace, FromVelocity_ToSpace;
+		FVector FromLocation_ToSpace, FromIntent_ToSpace, FromVelocity_ToSpace, FromAngularVelocity_ToSpace;
 		FRotator FromOrientation_ToSpace;
 
 	
@@ -280,6 +282,7 @@ void FMoverDefaultSyncState::Interpolate(const FMoverDataStructBase& From, const
 			FromLocation_ToSpace    = FromState->Location;
 			FromIntent_ToSpace      = FromState->MoveDirectionIntent;
 			FromVelocity_ToSpace    = FromState->Velocity;
+			FromAngularVelocity_ToSpace    = FromState->AngularVelocityDegrees;
 			FromOrientation_ToSpace = FromState->Orientation;
 		}
 		else if (ToState->MovementBase.IsValid())	// if moving onto a different base, regardless of coming from a prior base or not
@@ -287,6 +290,7 @@ void FMoverDefaultSyncState::Interpolate(const FMoverDataStructBase& From, const
 			UBasedMovementUtils::TransformLocationToLocal(ToState->MovementBasePos, ToState->MovementBaseQuat, FromState->GetLocation_WorldSpace(), OUT FromLocation_ToSpace);
 			UBasedMovementUtils::TransformDirectionToLocal(ToState->MovementBaseQuat, FromState->GetIntent_WorldSpace(), OUT FromIntent_ToSpace);
 			UBasedMovementUtils::TransformDirectionToLocal(ToState->MovementBaseQuat, FromState->GetVelocity_WorldSpace(), OUT FromVelocity_ToSpace);
+			UBasedMovementUtils::TransformDirectionToLocal(ToState->MovementBaseQuat, FromState->GetAngularVelocityDegrees_WorldSpace(), OUT FromAngularVelocity_ToSpace);
 			UBasedMovementUtils::TransformRotatorToLocal(ToState->MovementBaseQuat, FromState->GetOrientation_WorldSpace(), OUT FromOrientation_ToSpace);
 		}
 		else if (FromState->MovementBase.IsValid())	// if leaving a base
@@ -294,24 +298,33 @@ void FMoverDefaultSyncState::Interpolate(const FMoverDataStructBase& From, const
 			FromLocation_ToSpace	= FromState->GetLocation_WorldSpace();
 			FromIntent_ToSpace		= FromState->GetIntent_WorldSpace();
 			FromVelocity_ToSpace	= FromState->GetVelocity_WorldSpace();
+			FromAngularVelocity_ToSpace	= FromState->GetAngularVelocityDegrees_WorldSpace();
 			FromOrientation_ToSpace = FromState->GetOrientation_WorldSpace();
 		}
 
 		Location			= FMath::Lerp(FromLocation_ToSpace,		ToState->Location, Pct);
 		MoveDirectionIntent = FMath::Lerp(FromIntent_ToSpace,		ToState->MoveDirectionIntent, Pct);
 		Velocity			= FMath::Lerp(FromVelocity_ToSpace,		ToState->Velocity, Pct);
+		AngularVelocityDegrees = FMath::Lerp(FromAngularVelocity_ToSpace,ToState->AngularVelocityDegrees, Pct);
 		Orientation			= FMath::Lerp(FromOrientation_ToSpace,	ToState->Orientation, Pct);
 
 	}
 }
 
-void FMoverDefaultSyncState::SetTransforms_WorldSpace(FVector WorldLocation, FRotator WorldOrient, FVector WorldVelocity, UPrimitiveComponent* Base, FName BaseBone)
+void FMoverDefaultSyncState::SetTransforms_WorldSpace(FVector WorldLocation, FRotator WorldOrient, FVector WorldVelocity, UPrimitiveComponent* Base,
+	FName BaseBone)
+{
+	SetTransforms_WorldSpace(WorldLocation, WorldOrient, WorldVelocity, FVector::ZeroVector, Base, BaseBone);
+}
+
+void FMoverDefaultSyncState::SetTransforms_WorldSpace(FVector WorldLocation, FRotator WorldOrient, FVector WorldVelocity, FVector WorldAngularVelocityDegrees, UPrimitiveComponent* Base, FName BaseBone)
 {
 	if (SetMovementBase(Base, BaseBone))
 	{
 		UBasedMovementUtils::TransformLocationToLocal(  MovementBasePos,  MovementBaseQuat, WorldLocation, OUT Location);
 		UBasedMovementUtils::TransformRotatorToLocal(   MovementBaseQuat, WorldOrient, OUT Orientation);
 		UBasedMovementUtils::TransformDirectionToLocal( MovementBaseQuat, WorldVelocity, OUT Velocity);
+		UBasedMovementUtils::TransformDirectionToLocal( MovementBaseQuat, WorldAngularVelocityDegrees, OUT AngularVelocityDegrees);
 	}
 	else
 	{
@@ -323,6 +336,7 @@ void FMoverDefaultSyncState::SetTransforms_WorldSpace(FVector WorldLocation, FRo
 		Location = WorldLocation;
 		Orientation = WorldOrient;
 		Velocity = WorldVelocity;
+		AngularVelocityDegrees = WorldAngularVelocityDegrees;
 	}
 }
 
@@ -366,10 +380,10 @@ bool FMoverDefaultSyncState::IsNearlyEqual(const FMoverDefaultSyncState& Other) 
 											 MovementBaseQuat.Equals(Other.MovementBaseQuat));
 
 	return (Location-Other.Location).IsNearlyZero() &&
-		   (Orientation-Other.Orientation).IsNearlyZero() &&
-		   (Velocity-Other.Velocity).IsNearlyZero() &&
-		   (MoveDirectionIntent-Other.MoveDirectionIntent).IsNearlyZero() &&
-		    bHasSameBaseBaseInfo;
+		(Orientation-Other.Orientation).IsNearlyZero() &&
+		(Velocity-Other.Velocity).IsNearlyZero() &&(AngularVelocityDegrees-Other.AngularVelocityDegrees).IsNearlyZero() &&
+		(MoveDirectionIntent-Other.MoveDirectionIntent).IsNearlyZero() &&
+			bHasSameBaseBaseInfo;
 }
 
 FVector FMoverDefaultSyncState::GetLocation_WorldSpace() const
@@ -450,6 +464,21 @@ FTransform FMoverDefaultSyncState::GetTransform_BaseSpace() const
 	return FTransform(Orientation, Location);
 }
 
+FVector FMoverDefaultSyncState::GetAngularVelocityDegrees_WorldSpace() const
+{
+	if (MovementBase.IsValid())
+	{
+		return MovementBaseQuat.RotateVector(AngularVelocityDegrees);
+	}
+
+	return AngularVelocityDegrees; // if no base, assumed to be in world space
+}
+
+FVector FMoverDefaultSyncState::GetAngularVelocityDegrees_BaseSpace() const
+{
+	return AngularVelocityDegrees;
+}
+
 
 // UMoverDataModelBlueprintLibrary ///////////////////////////////////////////////////
 
@@ -476,6 +505,11 @@ FVector UMoverDataModelBlueprintLibrary::GetMoveDirectionIntentFromSyncState(con
 FVector UMoverDataModelBlueprintLibrary::GetVelocityFromSyncState(const FMoverDefaultSyncState& SyncState)
 {
 	return SyncState.GetVelocity_WorldSpace();
+}
+
+FVector UMoverDataModelBlueprintLibrary::GetAngularVelocityDegreesFromSyncState(const FMoverDefaultSyncState& SyncState)
+{
+	return SyncState.GetAngularVelocityDegrees_WorldSpace();
 }
 
 FRotator UMoverDataModelBlueprintLibrary::GetOrientationFromSyncState(const FMoverDefaultSyncState& SyncState)

@@ -7,6 +7,7 @@
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "Animation/SpringMath.h"
 
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleSpringWalkingMode)
 
 void USimpleSpringWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
@@ -22,20 +23,19 @@ void USimpleSpringWalkingMode::SimulationTick_Implementation(const FSimulationTi
 }
 
 void USimpleSpringWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-	const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing)
+	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity)
 {
-	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	FVector CurrentPosition = StartingSyncState->GetLocation_WorldSpace();
-	FVector PrevPosition = CurrentPosition;
-
 	FSimpleSpringState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSimpleSpringState>();
 
 	// Linear //
-	SpringMath::SpringCharacterUpdate(CurrentPosition, SpringState.CurrentVelocity, SpringState.CurrentAccel, DesiredVelocity, VelocitySmoothingTime, DeltaSeconds, VelocityDeadzoneThreshold);
-	OutVelocity = (CurrentPosition - PrevPosition) / DeltaSeconds;
-
+	
+	SpringMath::CriticalSpringDamper(InOutVelocity, SpringState.CurrentAccel, DesiredVelocity, VelocitySmoothingTime, DeltaSeconds);
+	
 	// Angular //
-	OutFacing = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
-	SpringMath::CriticalSpringDamperQuat(OutFacing, SpringState.CurrentAngularVelocity, DesiredFacing, FacingSmoothingTime, DeltaSeconds);
+	
+	FVector CurrentAngularVelocityRad = FMath::DegreesToRadians(InOutAngularVelocityDegrees);
+	FQuat UpdatedFacing = CurrentFacing;
+	SpringMath::CriticalSpringDamperQuat(UpdatedFacing, CurrentAngularVelocityRad, DesiredFacing, FacingSmoothingTime, DeltaSeconds);
+	InOutAngularVelocityDegrees = FMath::RadiansToDegrees(CurrentAngularVelocityRad);
 }
 

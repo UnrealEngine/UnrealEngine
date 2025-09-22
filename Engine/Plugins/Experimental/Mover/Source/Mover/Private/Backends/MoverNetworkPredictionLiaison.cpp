@@ -262,6 +262,7 @@ void UMoverNetworkPredictionLiaisonComponent::BeginPlay()
 			{
 				StartingSyncState->SetTransforms_WorldSpace(UpdatedComponentTransform.GetLocation(),
 													 UpdatedComponentTransform.GetRotation().Rotator(),
+													 FVector::ZeroVector,
 													 FVector::ZeroVector);	// no initial velocity
 			}
 		}

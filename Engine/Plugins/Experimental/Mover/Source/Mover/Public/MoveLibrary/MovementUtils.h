@@ -280,19 +280,34 @@ public:
 	static UE_API FVector ComputeVelocityFromPositions(const FVector& FromPos, const FVector& ToPos, float DeltaSeconds);
 
 	/** Computes the angular velocity needed to change from one orientation to another within a time frame. Use the optional TurningRateLimit to clamp to a maximum step (negative=unlimited). */
+	UE_DEPRECATED(5.7, "Rotator is no longer used for angular velocity")
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static UE_API FRotator ComputeAngularVelocity(const FRotator& From, const FRotator& To, const FQuat& WorldToGravity, float DeltaSeconds, float TurningRateLimit=-1.f);
+	
+	/** Computes the angular velocity needed to change from one orientation to another within a time frame. Use the optional TurningRateLimit to clamp to a maximum step in degrees per second (negative=unlimited). */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static UE_API FVector ComputeAngularVelocityDegrees(const FRotator& From, const FRotator& To, float DeltaSeconds, float TurningRateLimit = -1.0f);
 
 	/** Computes the directional movement intent based on input vector and associated type */
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static UE_API FVector ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType, float MaxSpeed);
-
+	
 	/** Returns whether this rotator representing angular velocity has any non-zero values. This function exists due to FRotator::IsZero queries performing undesired wrapping and clamping. */
+	UE_DEPRECATED(5.7, "Rotator is no longer used for angular velocity")
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static UE_API bool IsAngularVelocityZero(const FRotator& AngularVelocity);
 
 	/** Applies a desired angular velocity to a starting rotator over time. Returns the new orientation rotator. */
+	UFUNCTION(BlueprintPure, Category = Mover)
+	static UE_API FRotator ApplyAngularVelocityToRotator(const FRotator& StartingOrient, const FVector& AngularVelocityDegrees, float DeltaSeconds);
+
+	/** Applies a desired angular velocity to a starting quaternion over time. Returns the new orientation quaternion. */
+	UFUNCTION(BlueprintPure, Category = Mover)
+	static UE_API FQuat ApplyAngularVelocityToQuat(const FQuat& StartingOrient, const FVector& AngularVelocityDegrees, float DeltaSeconds);
+
+	/** Applies a desired angular velocity to a starting rotator over time. Returns the new orientation rotator. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
+	UE_DEPRECATED(5.7, "Rotator is no longer used for angular velocity")
 	static UE_API FRotator ApplyAngularVelocity(const FRotator& StartingOrient, const FRotator& AngularVelocity, float DeltaSeconds);
 
 	/**

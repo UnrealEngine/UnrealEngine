@@ -360,7 +360,7 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 	}
 
 	FMoverDefaultSyncState& InputSyncState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
-	InputSyncState.SetTransforms_WorldSpace(CharacterParticle->GetX(), FRotator(CharacterParticle->GetR()), CharacterParticle->GetV() - LocalGroundVelocity + AIMoveVelocity);
+	InputSyncState.SetTransforms_WorldSpace(CharacterParticle->GetX(), FRotator(CharacterParticle->GetR()), CharacterParticle->GetV() - LocalGroundVelocity + AIMoveVelocity, FMath::RadiansToDegrees(CharacterParticle->GetW()));
 
 	FCharacterDefaultInputs& CharacterDefaultInputs = Input.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
 	if (!CharacterDefaultInputs.SuggestedMovementMode.IsNone())

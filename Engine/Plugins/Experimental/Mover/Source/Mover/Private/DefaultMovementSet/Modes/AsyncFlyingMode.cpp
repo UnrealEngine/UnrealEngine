@@ -98,7 +98,7 @@ void UAsyncFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 
 	// Use the orientation intent directly. If no intent is provided, use last frame's orientation. Note that we are assuming rotation changes can't fail. 
 	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
-	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingOrient, ProposedMove.AngularVelocity, DeltaSeconds);
+	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocityToRotator(StartingOrient, ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 	
 	const FVector StartLocation = StartingSyncState->GetLocation_WorldSpace();
 	const FVector TargetLocation = StartLocation + (ProposedMove.LinearVelocity * DeltaSeconds);
@@ -148,6 +148,7 @@ void UAsyncFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 		LocationInProgress,
 		RotationInProgress.Rotator(),
 		SweepRecord.GetRelevantVelocity(),
+		ProposedMove.AngularVelocityDegrees,
 		nullptr); // no movement base
 }
 

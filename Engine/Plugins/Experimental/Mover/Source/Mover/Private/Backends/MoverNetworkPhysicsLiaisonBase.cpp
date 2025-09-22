@@ -634,7 +634,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PostPhysicsUpdate_External()
 	FMoverDefaultSyncState& TransformSyncState = InterpolatedSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	if (Chaos::FPBDRigidParticle* Particle = GetControlledParticle_External())
 	{
-		TransformSyncState.SetTransforms_WorldSpace(Particle->GetX(), FRotator(Particle->GetR()), Particle->GetV(), TransformSyncState.GetMovementBase(), TransformSyncState.GetMovementBaseBoneName());
+		TransformSyncState.SetTransforms_WorldSpace(Particle->GetX(), FRotator(Particle->GetR()), Particle->GetV(), FMath::RadiansToDegrees(Particle->GetW()), TransformSyncState.GetMovementBase(), TransformSyncState.GetMovementBaseBoneName());
 		
 		// Make sure the move direction intent is in base space (the base quat is identity if there's no base, effectively making this a no-op)
 		TransformSyncState.MoveDirectionIntent = TransformSyncState.GetCapturedMovementBaseQuat().UnrotateVector(TransformSyncState.MoveDirectionIntent);
@@ -716,7 +716,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 					if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal())
 					{
 						FMoverDefaultSyncState& NetSyncState = LatestSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
-						NetSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+						NetSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV(), FMath::RadiansToDegrees(ParticleHandle->GetW()));
 					}
 
 					MoverComp.OnSimulationPreRollback(&Input.SyncState, &LatestSyncState, &UnusedInvalidAuxState, &UnusedAuxState, CurrentBaseTimeStep);
@@ -750,7 +750,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformProcessInputs_Internal(int
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal())
 	{
 		FMoverDefaultSyncState& InputSyncState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
-		InputSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+		InputSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV(), FMath::RadiansToDegrees(ParticleHandle->GetW()));
 	}
 
 	if (GetMoverComponent().OnPreMovement.IsBound())

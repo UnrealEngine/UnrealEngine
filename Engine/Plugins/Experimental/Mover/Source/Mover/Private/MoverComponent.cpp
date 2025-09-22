@@ -979,7 +979,8 @@ void UMoverComponent::CreateDefaultInputAndState(FMoverInputCmdContext& OutInput
 		MoverState->SetTransforms_WorldSpace(
 			UpdatedComponent->GetComponentLocation(),
 			UpdatedComponent->GetComponentRotation(),
-			FVector::ZeroVector);	// no initial velocity
+			FVector::ZeroVector, // no initial velocity
+			FVector::ZeroVector);
 	}
 
 	OutSyncState.MovementMode = StartingMovementMode;
@@ -2356,8 +2357,9 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 					// Advance state based on move
 					StepSyncState->SetTransforms_WorldSpace(StepSyncState->GetLocation_WorldSpace() + (StepMove.LinearVelocity * PredictionParams.SecondsPerSample),
-						StepSyncState->GetOrientation_WorldSpace() + (StepMove.AngularVelocity * PredictionParams.SecondsPerSample),
+						UMovementUtils::ApplyAngularVelocityToRotator(StepSyncState->GetOrientation_WorldSpace(),StepMove.AngularVelocityDegrees, PredictionParams.SecondsPerSample),
 						StepMove.LinearVelocity,
+						StepMove.AngularVelocityDegrees,
 						StepSyncState->GetMovementBase(),
 						StepSyncState->GetMovementBaseBoneName());
 
@@ -2740,7 +2742,8 @@ void UMoverComponent::CheckForExternalMovement(const FMoverTickStartData& SimSta
 
 				MutableSyncState->SetTransforms_WorldSpace(ComponentTransform.GetLocation(), 
 				                                           ComponentTransform.GetRotation().Rotator(),
-				                                           MutableSyncState->GetVelocity_WorldSpace());
+				                                           MutableSyncState->GetVelocity_WorldSpace(),
+				                                           MutableSyncState->GetAngularVelocityDegrees_WorldSpace());
 			}
 		}
 	}

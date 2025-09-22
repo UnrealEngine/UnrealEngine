@@ -24,15 +24,18 @@ bool FApplyVelocityPhysicsEffect::ApplyMovementEffect(FApplyMovementEffectParams
 	// If not there, get from the particle corresponding to the updated component
 	FVector Position;
 	FRotator Orientation;
+	FVector AngularVelocityDegrees = FVector::ZeroVector;
 	if (const FMoverDefaultSyncState* CurrentSyncState = OutputState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
 	{
 		Position = CurrentSyncState->GetLocation_WorldSpace();
 		Orientation = CurrentSyncState->GetOrientation_WorldSpace();
+		AngularVelocityDegrees = CurrentSyncState->GetAngularVelocityDegrees_WorldSpace();
 	}
 	else if (Chaos::FPBDRigidParticleHandle* ParticleHandle = UPhysicsMovementUtils::GetRigidParticleHandleFromComponent(ApplyEffectParams.UpdatedPrimitive))
 	{
 		Position = ParticleHandle->GetX();
 		Orientation = FRotator(ParticleHandle->GetR());
+		AngularVelocityDegrees = FMath::RadiansToDegrees(ParticleHandle->GetW());
 	}
 	else
 	{
@@ -62,6 +65,7 @@ bool FApplyVelocityPhysicsEffect::ApplyMovementEffect(FApplyMovementEffectParams
 		Position,
 		Orientation,
 		Velocity,
+		AngularVelocityDegrees,
 		MovementBaseInfo.MovementBase.Get(),
 		MovementBaseInfo.BoneName);
 

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovementBases/FollowSplineMode.h"
+
+#include "MoverComponent.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "Components/SplineComponent.h"
 #include "Curves/CurveFloat.h"
@@ -24,7 +26,7 @@ namespace FollowSplineMode::Utils::Private
 		case ESplineOffsetUnit::DistanceAbsolute:
 		{
 			const float SplineTime = ControlSpline->GetTimeAtDistanceAlongSpline(RangeOffsetInput.Value);
-			return FMath::Clamp(RangeOffsetInput.Value, 0.0f, ControlSpline->Duration);
+			return FMath::Clamp(SplineTime, 0.0f, ControlSpline->Duration);
 		}
 		default:
 		{
@@ -63,6 +65,7 @@ void UFollowSplineMode::SimulationTick_Implementation(const FSimulationTickParam
 	FFollowSplineState& OutputPathState		= OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FFollowSplineState>();
 
 	FVector StartingLocation = StartingMoveState->GetLocation_WorldSpace();
+	FRotator StartingOrientation = StartingMoveState->GetOrientation_WorldSpace();
 
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 
@@ -123,7 +126,7 @@ void UFollowSplineMode::SimulationTick_Implementation(const FSimulationTickParam
 		// Move the object
 		const FTransform SplineTransform = GetTransformAtTime(MappedSplineTime, MovingComps.UpdatedComponent->GetComponentRotation());
 		const FVector MoveDelta = SplineTransform.GetLocation() - StartingLocation;
-		const FVector Velocity = MoveDelta / DeltaSeconds;
+		const FVector Velocity = DeltaSeconds > UE_SMALL_NUMBER ? MoveDelta / DeltaSeconds : FVector::ZeroVector;
 
 		FMovementRecord& MoveRecord = OutputState.MoveRecord;
 		MoveRecord.SetDeltaSeconds(DeltaSeconds);
@@ -133,11 +136,14 @@ void UFollowSplineMode::SimulationTick_Implementation(const FSimulationTickParam
 		UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps, MoveDelta, SplineTransform.GetRotation(), true, MoveHitResult, ETeleportType::None, MoveRecord);
 
 		UpdatePathState(OutputPathState);
-
+		FRotator NewRotation = MovingComps.UpdatedComponent->GetComponentRotation();
+		FVector AngularVelocityDegrees = UMovementUtils::ComputeAngularVelocityDegrees(StartingOrientation, NewRotation, DeltaSeconds);
+		
 		// Update Move State
 		OutputMoveState.SetTransforms_WorldSpace(MovingComps.UpdatedComponent->GetComponentLocation(),
-			MovingComps.UpdatedComponent->GetComponentRotation(),
+			NewRotation,
 			Velocity,
+			AngularVelocityDegrees,
 			nullptr); // no movement base
 	}
 }

@@ -135,7 +135,7 @@ void UPhysicsDrivenFallingMode::SimulationTick_Implementation(const FSimulationT
 	}
 
 	// In air steering
-	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocity, DeltaSeconds);
+	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocityToRotator(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 
 	FVector TargetVel = ProposedMove.LinearVelocity;
 	if (const APhysicsVolume* CurPhysVolume = UpdatedComponent->GetPhysicsVolume())
@@ -168,7 +168,8 @@ void UPhysicsDrivenFallingMode::SimulationTick_Implementation(const FSimulationT
 	OutputSyncState.SetTransforms_WorldSpace(
 		TargetPos,
 		TargetOrient,
-		TargetVel);
+		TargetVel,
+		ProposedMove.AngularVelocityDegrees);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -286,6 +286,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 
 	OutputDefaultSyncState.SetTransforms_WorldSpace(WorldTranslation, WorldRotation,
 											  FVector::ZeroVector, // Fix this eventually to return the velocity tangential to the path, including due to a change in path basis since last update
+											  FVector::ZeroVector,
 											  nullptr ); // no movement base
 
 #if WITH_CHAOS_VISUAL_DEBUGGER

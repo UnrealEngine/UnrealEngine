@@ -445,6 +445,7 @@ void UBasedMovementUtils::UpdateSimpleBasedMovement(UMoverComponent* TargetMover
 							NewSyncTransformWs.GetLocation(),
 							NewSyncTransformWs.GetRotation().Rotator(),
 							PendingMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
+							PendingMoverState->GetAngularVelocityDegrees_WorldSpace(),
 							PendingMoverState->GetMovementBase(), PendingMoverState->GetMovementBaseBoneName());
 
 						TargetMoverComp->BackendLiaisonComp->WritePendingSyncState(PendingSimSyncState);	// writes pending Simulation state
@@ -467,6 +468,7 @@ void UBasedMovementUtils::UpdateSimpleBasedMovement(UMoverComponent* TargetMover
 										NewSyncTransformWs.GetLocation(),
 										NewSyncTransformWs.GetRotation().Rotator(),
 										PresentationMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
+										PresentationMoverState->GetAngularVelocityDegrees_WorldSpace(),
 										PresentationMoverState->GetMovementBase(), PresentationMoverState->GetMovementBaseBoneName());
 
 									TargetMoverComp->BackendLiaisonComp->WritePresentationSyncState(PresentationSyncState);
@@ -486,6 +488,7 @@ void UBasedMovementUtils::UpdateSimpleBasedMovement(UMoverComponent* TargetMover
 										NewSyncTransformWs.GetLocation(),
 										NewSyncTransformWs.GetRotation().Rotator(),
 										PrevPresentationMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
+										PrevPresentationMoverState->GetAngularVelocityDegrees_WorldSpace(),
 										PrevPresentationMoverState->GetMovementBase(), PrevPresentationMoverState->GetMovementBaseBoneName());
 
 									TargetMoverComp->BackendLiaisonComp->WritePrevPresentationSyncState(PrevPresentationSyncState);	

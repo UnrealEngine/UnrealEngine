@@ -48,7 +48,7 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FP
 				
 			OutCumulativeMove.MixMode = EMoveMixMode::OverrideVelocity;
 			OutCumulativeMove.LinearVelocity  = MoveStep.LinearVelocity;
-			OutCumulativeMove.AngularVelocity = MoveStep.AngularVelocity;
+			OutCumulativeMove.AngularVelocityDegrees = MoveStep.AngularVelocityDegrees;
 		}
 	}
 	else if (MoveStep.MixMode == EMoveMixMode::AdditiveVelocity)
@@ -61,7 +61,7 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FP
 			}
 
 			OutCumulativeMove.LinearVelocity += MoveStep.LinearVelocity;
-			OutCumulativeMove.AngularVelocity += MoveStep.AngularVelocity;
+			OutCumulativeMove.AngularVelocityDegrees += MoveStep.AngularVelocityDegrees;
 		}
 	}
 	else if (MoveStep.MixMode == EMoveMixMode::OverrideAll)
@@ -131,7 +131,7 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveInstance& ActiveMove, cons
 				
 			OutCumulativeMove.MixMode = EMoveMixMode::OverrideVelocity;
 			OutCumulativeMove.LinearVelocity  = MoveStep.LinearVelocity;
-			OutCumulativeMove.AngularVelocity = MoveStep.AngularVelocity;
+			OutCumulativeMove.AngularVelocityDegrees = MoveStep.AngularVelocityDegrees;
 		}
 	}
 	else if (MoveStep.MixMode == EMoveMixMode::AdditiveVelocity)
@@ -144,7 +144,7 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveInstance& ActiveMove, cons
 			}
 
 			OutCumulativeMove.LinearVelocity += MoveStep.LinearVelocity;
-			OutCumulativeMove.AngularVelocity += MoveStep.AngularVelocity;
+			OutCumulativeMove.AngularVelocityDegrees += MoveStep.AngularVelocityDegrees;
 		}
 	}
 	else if (MoveStep.MixMode == EMoveMixMode::OverrideAll)
@@ -195,12 +195,12 @@ void UMovementMixer::MixProposedMoves(const FProposedMove& MoveToMix, FVector Up
 	else if (MoveToMix.MixMode == EMoveMixMode::AdditiveVelocity)
 	{
 		OutCumulativeMove.LinearVelocity += MoveToMix.LinearVelocity;
-		OutCumulativeMove.AngularVelocity += MoveToMix.AngularVelocity;
+		OutCumulativeMove.AngularVelocityDegrees += MoveToMix.AngularVelocityDegrees;
 	}
 	else if (MoveToMix.MixMode == EMoveMixMode::OverrideVelocity)
 	{
 		OutCumulativeMove.LinearVelocity = MoveToMix.LinearVelocity;
-		OutCumulativeMove.AngularVelocity = MoveToMix.AngularVelocity;
+		OutCumulativeMove.AngularVelocityDegrees = MoveToMix.AngularVelocityDegrees;
 	}
 	else if (MoveToMix.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
 	{

@@ -114,7 +114,7 @@ void UNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& Sta
 
 	if (TurnGenerator)
 	{
-		OutProposedMove.AngularVelocity = ITurnGeneratorInterface::Execute_GetTurn(TurnGenerator, IntendedOrientation_WorldSpace, StartState, *StartingSyncState, TimeStep, OutProposedMove, SimBlackboard);
+		OutProposedMove.AngularVelocityDegrees = ITurnGeneratorInterface::Execute_GetTurn(TurnGenerator, IntendedOrientation_WorldSpace, StartState, *StartingSyncState, TimeStep, OutProposedMove, SimBlackboard);
 	}
 }
 
@@ -155,7 +155,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
 
 	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
-	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingOrient, ProposedMove.AngularVelocity, DeltaSeconds);
+	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocityToRotator(StartingOrient, ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 	const bool bIsOrientationChanging = !StartingOrient.Equals(TargetOrient);
 	
 	FQuat TargetOrientQuat = TargetOrient.Quaternion();
@@ -296,7 +296,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 					break;
 			}
 
-			CaptureFinalState(UpdatedComponent, MoveRecord, OutputSyncState);
+			CaptureFinalState(UpdatedComponent, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
 			return;
 		}
 
@@ -338,7 +338,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		MoveRecord.SetDeltaSeconds(0.0f);
 	}
 
-	CaptureFinalState(UpdatedComponent, MoveRecord, OutputSyncState);
+	CaptureFinalState(UpdatedComponent, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
 }
 
 bool UNavWalkingMode::FindNavFloor(const FVector& TestLocation, FNavLocation& OutNavFloorLocation, const INavigationDataInterface* NavData) const
@@ -641,7 +641,7 @@ void UNavWalkingMode::OnUnregistered()
 	Super::OnUnregistered();
 }
 
-void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const
+void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const
 {
 	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
 
@@ -650,6 +650,7 @@ void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const
 	OutputSyncState.SetTransforms_WorldSpace(UpdatedComponent->GetComponentLocation(),
 		UpdatedComponent->GetComponentRotation(),
 		Record.GetRelevantVelocity(),
+		AngularVelocityDegrees,
 		nullptr);	// no movement base
 
 	UpdatedComponent->ComponentVelocity = OutputSyncState.GetVelocity_WorldSpace();

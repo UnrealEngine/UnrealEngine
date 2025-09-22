@@ -3,13 +3,14 @@
 #include "MoveLibrary/ModularMovement.h"
 #include "MoverTypes.h"
 #include "MoverSimulationTypes.h"
+#include "MoveLibrary/MovementUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularMovement)
 
 
-FRotator ULinearTurnGenerator::GetTurn_Implementation(FRotator TargetOrientation, const FMoverTickStartData& FullStartState, const FMoverDefaultSyncState& MoverState, const FMoverTimeStep& TimeStep, const FProposedMove& ProposedMove, UMoverBlackboard* SimBlackboard)
+FVector ULinearTurnGenerator::GetTurn_Implementation(FRotator TargetOrientation, const FMoverTickStartData& FullStartState, const FMoverDefaultSyncState& MoverState, const FMoverTimeStep& TimeStep, const FProposedMove& ProposedMove, UMoverBlackboard* SimBlackboard)
 {
-	FRotator AngularVelocityDpS(FRotator::ZeroRotator);
+	FVector AngularVelocityDpS(FVector::ZeroVector);
 
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
 
@@ -20,24 +21,25 @@ FRotator ULinearTurnGenerator::GetTurn_Implementation(FRotator TargetOrientation
 
 		AngularDelta.GetWindingAndRemainder(Winding, Remainder);	// to find the fastest turn, just get the (-180,180] remainder
 
-		AngularVelocityDpS = Remainder * (1.f / DeltaSeconds);
-
-		FRotator TurnRates(PitchRate, HeadingRate, RollRate);
+		FRotator AngularVelocityRotator = Remainder * (1.f / DeltaSeconds);
 
 		if (HeadingRate >= 0.f)
 		{
-			AngularVelocityDpS.Yaw = FMath::Clamp(AngularVelocityDpS.Yaw, -HeadingRate, HeadingRate);
+			AngularVelocityRotator.Yaw = FMath::Clamp(AngularVelocityRotator.Yaw, -HeadingRate, HeadingRate);
 		}
 
 		if (PitchRate >= 0.f)
 		{
-			AngularVelocityDpS.Pitch = FMath::Clamp(AngularVelocityDpS.Pitch, -PitchRate, PitchRate);
+			AngularVelocityRotator.Pitch = FMath::Clamp(AngularVelocityRotator.Pitch, -PitchRate, PitchRate);
 		}
 
 		if (RollRate >= 0.f)
 		{
-			AngularVelocityDpS.Roll = FMath::Clamp(AngularVelocityDpS.Roll, -RollRate, RollRate);
+			AngularVelocityRotator.Roll = FMath::Clamp(AngularVelocityRotator.Roll, -RollRate, RollRate);
 		}
+		
+		AngularDelta = AngularVelocityRotator * DeltaSeconds;
+		AngularVelocityDpS = FMath::RadiansToDegrees(AngularDelta.Quaternion().ToRotationVector()) / DeltaSeconds;
 	}
 
 	return AngularVelocityDpS;
@@ -50,9 +52,9 @@ static float CalcExactDampedInterpolation(float CurrentVal, float TargetVal, flo
 	return FMath::Lerp(CurrentVal, TargetVal, 1.f - FMath::Pow(2.f, (-DeltaTime / HalflifeTime)));
 }
 
-FRotator UExactDampedTurnGenerator::GetTurn_Implementation(FRotator TargetOrientation, const FMoverTickStartData& FullStartState, const FMoverDefaultSyncState& MoverState, const FMoverTimeStep& TimeStep, const FProposedMove& ProposedMove, UMoverBlackboard* SimBlackboard)
+FVector UExactDampedTurnGenerator::GetTurn_Implementation(FRotator TargetOrientation, const FMoverTickStartData& FullStartState, const FMoverDefaultSyncState& MoverState, const FMoverTimeStep& TimeStep, const FProposedMove& ProposedMove, UMoverBlackboard* SimBlackboard)
 {
-	FRotator AngularVelocityDpS(FRotator::ZeroRotator);
+	FVector AngularVelocityDpS(FVector::ZeroVector);
 
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
 
@@ -64,10 +66,14 @@ FRotator UExactDampedTurnGenerator::GetTurn_Implementation(FRotator TargetOrient
 		AngularDelta.GetWindingAndRemainder(Winding, Remainder);	// to find the fastest turn, just get the (-180,180] remainder
 
 		const float OneOverDeltaSecs = 1.f / DeltaSeconds;
+		FRotator AngularVelocityRotator;
 
-		AngularVelocityDpS.Yaw   = CalcExactDampedInterpolation(0.f, Remainder.Yaw,   HalfLifeSeconds, DeltaSeconds) * OneOverDeltaSecs;
-		AngularVelocityDpS.Pitch = CalcExactDampedInterpolation(0.f, Remainder.Pitch, HalfLifeSeconds, DeltaSeconds) * OneOverDeltaSecs;
-		AngularVelocityDpS.Roll  = CalcExactDampedInterpolation(0.f, Remainder.Roll,  HalfLifeSeconds, DeltaSeconds) * OneOverDeltaSecs;
+		AngularVelocityRotator.Yaw   = CalcExactDampedInterpolation(0.f, Remainder.Yaw,   HalfLifeSeconds, DeltaSeconds) * OneOverDeltaSecs;
+		AngularVelocityRotator.Pitch = CalcExactDampedInterpolation(0.f, Remainder.Pitch, HalfLifeSeconds, DeltaSeconds) * OneOverDeltaSecs;
+		AngularVelocityRotator.Roll  = CalcExactDampedInterpolation(0.f, Remainder.Roll,  HalfLifeSeconds, DeltaSeconds) * OneOverDeltaSecs;
+
+		AngularDelta = AngularVelocityRotator * DeltaSeconds;
+		AngularVelocityDpS = FMath::RadiansToDegrees(AngularDelta.Quaternion().ToRotationVector()) / DeltaSeconds;
 	}
 
 	return AngularVelocityDpS;
