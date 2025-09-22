@@ -14,10 +14,12 @@ static FGeometry GetRetimeBarGeometry(const FGeometry& InWidgetGeometry, const F
 	const double AnchorPosition = HorizontalTransform.SecondsToScreen(ValueInSeconds);
 	const double BarHeight = InWidgetGeometry.GetLocalSize().Y - (CloseButtonWidth + CloseButtonPadding);
 
-	FVector2D BarRetimeSize = FVector2D(AnchorRetimeBarWidth + ExtraHorizontalPadding, BarHeight-(2*AnchorRetimeBarVerticalOffset));
+	// Set the size of the retime bar as half the height of the move-only bar
+	FVector2D BarRetimeSize = FVector2D(AnchorRetimeBarWidth + ExtraHorizontalPadding, BarHeight/2);
 	// Horizontally center the retime bar on top of the move-only bar
 	const double HorizontalOffset = (AnchorMoveOnlyBarWidth - ExtraHorizontalPadding - AnchorRetimeBarWidth)/2;
-	const FVector2D BarRetimeOffset = FVector2D(AnchorPosition + HorizontalOffset, AnchorRetimeBarVerticalOffset);
+	// Vertically center the retime bar - offset is quarter of the height of the move-only bar (H/2)/2 = H/4
+	const FVector2D BarRetimeOffset = FVector2D(AnchorPosition + HorizontalOffset, BarHeight/4);
 
 	return InWidgetGeometry.MakeChild(BarRetimeSize, FSlateLayoutTransform(BarRetimeOffset));
 }
