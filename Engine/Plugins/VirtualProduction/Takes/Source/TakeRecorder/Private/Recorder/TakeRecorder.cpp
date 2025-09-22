@@ -1217,6 +1217,9 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			{
 				if (Sequencer)
 				{
+					// Ensure we don't have any external references prior to saving.
+					TakesUtils::CleanupExternalReferences(SequenceAsset);
+					
 					// Sequencer has a feature for scrubbing to a particular frame and capturing it as thumbnail.
 					// In 5.5, this was added but hidden behind a CVar for stability reason.
 					// In BaseTakes.ini, by default, we configure our Sequencer instance to capture the MiddleFrame.
