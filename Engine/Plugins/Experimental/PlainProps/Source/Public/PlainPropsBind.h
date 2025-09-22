@@ -18,6 +18,7 @@
 namespace PlainProps 
 {
 
+class FBaseline;
 struct FBindContext;
 struct FBuiltRange;
 struct FBuiltStruct;
@@ -264,7 +265,7 @@ enum ECustomLoadMethod { Construct, Assign };
 struct ICustomBinding
 {
 	virtual ~ICustomBinding() {}
-	virtual void	SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) = 0;
+	virtual void	SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) = 0;
 	virtual void	LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const = 0;
 	virtual bool	DiffCustom(const void* StructA, const void* StructB, const FBindContext& Ctx) const = 0;
 
@@ -914,9 +915,13 @@ struct TCustomSpecifier : TCustomInit<Ids>
 	}
 };
 
-// Workaround for clang requiring FStructLoadView definition, make it dependent on any other type
+// Workaround for clang requiring the definition, make it dependent on any other type
 template<typename>
-struct TDependent { using StructLoadView = FStructLoadView; };
+struct TDependent
+{
+	using Baseline = FBaseline;
+	using StructLoadView = FStructLoadView;
+};
 
 // Scoped custom binding for native type
 template<class T, class Runtime, typename CustomBinding = CustomBind<T>>
@@ -952,8 +957,9 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 		Runtime::GetCustoms().DropStruct(BindId);
 	}
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, TDependent<Ids>::Baseline Base, const FSaveContext& Ctx) override
 	{
+		const void* Default = Base.Get();
 		CustomBinding::Save(Dst, *static_cast<const T*>(Src), static_cast<const T*>(Default), Ctx);
 	}
 

@@ -154,8 +154,9 @@ struct TCustomPropertyBinding final : ICustomBinding
 
 	BatchType& Batch;
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
+		const void* Default = Base.Get();
 		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
@@ -247,22 +248,37 @@ public:
 		ObjectMap.Reserve(NumReserve);
 	}
 
-	// If Arch, delta serialize the matching part of the object inheritance chain
+	// If Arch, delta-serialize the matching part of the object inheritance chain
 	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch)
 	{
 		if (ArchClass == nullptr)
 		{
 			return SaveStruct(Object, Id, FlatCtx);
 		}
-		if (Class == ArchClass)
+		else if (Class == ArchClass)
 		{
-			return SaveStructDelta(Object, Arch, Id, DeltaCtx);
+			return SaveStructDelta(Object, FBaseline(Arch), Id, DeltaCtx);
 		}
 
-		Class = SkipEmptyBases(Class->GetInheritanceSuper());
-		FBindId SuperId = GUE.Names.IndexBindId(IndexType(Class));
-		FBuiltStruct* Super = SaveImpl(SuperId, Class, Object, ArchClass, Arch);
-		return SaveStructWithSuper(Object, Super, Id, FlatCtx);
+		// Archetype is some super class, save derived part(s) with null archetype
+		check(Class->IsChildOf(ArchClass));
+		TArray<FDefaultLink, TInlineAllocator<4>> Chain;
+		const UStruct* SuperIt = Class;
+		while ((SuperIt = SkipEmptyBases(SuperIt->GetInheritanceSuper())))
+		{
+			Chain.Emplace(nullptr);
+			if (SuperIt == ArchClass)
+			{
+				Chain.Emplace(Arch);
+				return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
+			}
+		}
+
+		checkf(!SkipEmptyBases(ArchClass), TEXT("Code missing for skipped ArchClass without skipping all ArchClass's supers"));
+
+		// ArchClass was skipped so skip delta serialization, but use
+		// DeltaCtx for IDefaultStructs lookup of range-of-structs
+		return SaveStruct(Object, Id, DeltaCtx);
 	}
 
 	void Save(FBindId Id, const UObject* Object, const UObject* Arch)
@@ -675,6 +691,12 @@ struct FInstance
 		Class->GetDefaultObject(/* create lazily */ true);
 		Arch = Orig->GetArchetype();
 		check(Arch != Orig);
+
+		if (Arch->GetClass() != Class)
+		{
+			Arch->GetClass()->GetDefaultObject(/* create lazily */ true);
+		}
+
 		Id = GUE.Names.IndexBindId(IndexType(Class));
 	}
 };
@@ -687,7 +709,7 @@ static UObject* MakeEmptyInstance(UObject* Obj, FName Name)
 	Params.SetFlags = Obj->GetFlags();
 	Params.Template = Obj->GetArchetype();
 	Params.bAssumeTemplateIsArchetype = true;
-	Params.bCopyTransientsFromClassDefaults = true;
+	Params.bCopyTransientsFromClassDefaults = !(Params.SetFlags & RF_ClassDefaultObject);
 	return StaticConstructObject_Internal(Params);
 }
 
@@ -730,8 +752,8 @@ static bool IncludeClass(UClass* Class)
 FORCENOINLINE static void SavePlainProps(FBatchSaver& Batch, TConstArrayView<FInstance> Instances)
 {
 	for (const FInstance& Instance : Instances)
-	{	
-		Batch.Save(Instance.Id, Instance.Orig, Instance.Base);
+	{
+		Batch.Save(Instance.Id, Instance.Orig, Instance.Arch);
 	}
 }
 
@@ -1330,6 +1352,11 @@ TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FLinkerBatch>> FPlainPropsLinke
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static bool IsNativeCDO(UObject* Object)
+{
+	return Object->HasAllFlags(RF_ClassDefaultObject) && Object->GetClass()->HasAllClassFlags(CLASS_Native);
+}
+
 int32 RoundtripViaBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
 {
 	TArray<FInstance> Instances;
@@ -1352,12 +1379,12 @@ int32 RoundtripViaBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
 	else
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering all non-empty UObjects...");
-		static constexpr EObjectFlags SkipFlags = RF_ClassDefaultObject | RF_MirroredGarbage | RF_InheritableComponentTemplate;
+		static constexpr EObjectFlags SkipFlags =  RF_MirroredGarbage | RF_InheritableComponentTemplate;
 		for (TObjectIterator<UObject> It(SkipFlags); It; ++It)
 		{
 			UObject* Object = *It;
 			UClass* Class = Object->GetClass();
-			if (ShouldBind(Class) && IncludeClass(Class))
+			if (ShouldBind(Class) && IncludeClass(Class) && !IsNativeCDO(Object))
 			{
 				Instances.Emplace(Object->GetPathName(), Object);
 			}

@@ -629,8 +629,9 @@ struct FMulticastSparseDelegateBinding final : ICustomBinding
 	const FName OwningClassName;
 	const FName DelegateName;
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
+		const void* Default = Base.Get();
 		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Save(Dst, *static_cast<const FSparseDelegate*>(Src), Ctx);
@@ -799,8 +800,9 @@ struct FInterfaceBinding final : ICustomBinding
 
 	const TObjectPtr<UClass> InterfaceClass;
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
+		const void* Default = Base.Get();
 		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Save(Dst, *static_cast<const FScriptInterface*>(Src), Ctx);
@@ -2047,9 +2049,9 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 		}
 	}
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		SaveSetDelta(*this, Dst, *static_cast<const FScriptSet*>(Src), static_cast<const FScriptSet*>(Default), Ctx);
+		SaveSetDelta(*this, Dst, *static_cast<const FScriptSet*>(Src), static_cast<const FScriptSet*>(Base.Get()), Ctx);
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
@@ -2465,9 +2467,9 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		}
 	}
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		SaveSetDelta(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Default), Ctx);
+		SaveSetDelta(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Base.Get()), Ctx);
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override

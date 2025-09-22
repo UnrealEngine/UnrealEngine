@@ -6,6 +6,7 @@
 #include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"
+#include "PlainPropsSave.h" // FBaseline use in dummy FLoadBindingBase::SaveCustom
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/Set.h"
@@ -492,7 +493,7 @@ template<class LoadIdBinder>
 
 struct FLoadBindingBase : ICustomBinding
 {
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override final { unimplemented(); }
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override final { unimplemented(); }
 	virtual bool DiffCustom(const void*, const void*, const FBindContext&) const override final { unimplemented(); return false; }
 };
 struct FTypeErasedLoadBinding final : FLoadBindingBase
