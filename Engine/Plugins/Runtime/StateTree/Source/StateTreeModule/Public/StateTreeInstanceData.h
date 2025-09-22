@@ -253,7 +253,7 @@ struct FStateTreeInstanceStorage
 	}
 
 	/** @return the storage's execution runtime data for the state tree. */
-	[[nodiscard]] UE_API UE::StateTree::InstanceData::FInstanceContainer& GetExecutionRuntimeData()
+	[[nodiscard]] UE::StateTree::InstanceData::FInstanceContainer& GetExecutionRuntimeData()
 	{
 		return ExecutionRuntimeData;
 	}

@@ -804,7 +804,7 @@ public:
 	SLATECORE_API bool AcceptsInput() const;
 
 	/** If true the window will accept input if window type supports it*/
-	SLATECORE_API void SetAcceptsInput(bool bEnabled) { bAcceptsInput = bEnabled; }
+	void SetAcceptsInput(bool bEnabled) { bAcceptsInput = bEnabled; }
 
 	/** @return true if the user decides the size of the window */
 	SLATECORE_API bool IsUserSized() const;
