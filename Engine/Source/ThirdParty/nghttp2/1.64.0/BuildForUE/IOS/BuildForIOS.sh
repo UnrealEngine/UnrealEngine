@@ -64,7 +64,7 @@ clean()
     rm -rf _build
 }
 
-cd $(dirname $BASH_SOURCE)
+cd $(dirname ${BASH_SOURCE[0]})
 
 ng_ver=1.64.0
 
