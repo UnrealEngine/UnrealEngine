@@ -5,6 +5,7 @@
 #include "MetaHumanPerformanceLog.h"
 #include "SMetaHumanCameraCombo.h"
 #include "FrameRangeArrayBuilder.h"
+#include "AudioDrivenAnimationMood.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DetailLayoutBuilder.h"
@@ -255,6 +256,22 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		AudioChannelRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
 		AudioChannelRow->EditConditionHides(true);
 	}
+
+	TSharedRef<IPropertyHandle> RealtimeAudioMoodProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, RealtimeAudioMood));
+	IDetailPropertyRow* RealtimeAudioMoodRow = InDetailBuilder.EditDefaultProperty(RealtimeAudioMoodProperty);
+	check(RealtimeAudioMoodRow);
+
+	RealtimeAudioMoodRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	RealtimeAudioMoodRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(SAudioDrivenAnimationMood, false, RealtimeAudioMoodProperty)
+		];
 
 	IDetailCategoryBuilder& DataCategory = InDetailBuilder.EditCategory(TEXT("Data"));
 	IDetailCategoryBuilder& VisualizationCategory = InDetailBuilder.EditCategory(TEXT("Visualization"));

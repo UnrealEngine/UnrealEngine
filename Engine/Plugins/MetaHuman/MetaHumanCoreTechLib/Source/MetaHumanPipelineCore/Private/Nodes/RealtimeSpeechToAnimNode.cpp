@@ -106,7 +106,7 @@ static TArray<FString> CurveNames = {
 FRealtimeSpeechToAnimNode::FRealtimeSpeechToAnimNode(const FString& InName) : FNode("RealtimeSpeechToAnimNode", InName)
 {
 	check(CurveNames.Num() == 81);
-	check(StaticEnum<ERealtimeAudioDrivenAnimationMood>()->GetMaxEnumValue() == 21);
+	check(StaticEnum<EAudioDrivenAnimationMood>()->NumEnums() == 14); // 12 regular, auto-detect plus UHT added MAX item. 14 in total.
 
 	Pins.Add(FPin("Audio In", EPinDirection::Input, EPinType::Audio));
 	Pins.Add(FPin("Animation Out", EPinDirection::Output, EPinType::Animation));
@@ -282,14 +282,14 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 	return true;
 }
 
-void FRealtimeSpeechToAnimNode::SetMood(ERealtimeAudioDrivenAnimationMood InMood)
+void FRealtimeSpeechToAnimNode::SetMood(EAudioDrivenAnimationMood InMood)
 {
 	FScopeLock Lock(&MoodMutex);
 
 	Mood = InMood;
 }
 
-ERealtimeAudioDrivenAnimationMood FRealtimeSpeechToAnimNode::GetMood(void)
+EAudioDrivenAnimationMood FRealtimeSpeechToAnimNode::GetMood(void)
 {
 	FScopeLock Lock(&MoodMutex);
 
