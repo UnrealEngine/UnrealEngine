@@ -301,6 +301,7 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 		case FunctionInput_Bool:
 		case FunctionInput_StaticBool:
 			OutputValue = Em.ConstantBool(PreviewValue.X != 0.0f);
+			break;
 
 		case FunctionInput_Texture2D:
 		case FunctionInput_TextureCube:
@@ -419,12 +420,7 @@ void UMaterialExpressionChannelMaskParameter::Build(MIR::FEmitter& Em)
 	FValueRef DotResult = Em.Dot(
 		Em.CastToFloat(Em.Input(&Input), 4),
 		BuildMaterialExpressionParameter(Em, this));
-
 	Em.Output(0, DotResult);
-	Em.Output(1, Em.Subscript(DotResult, 1));
-	Em.Output(2, Em.Subscript(DotResult, 2));
-	Em.Output(3, Em.Subscript(DotResult, 3));
-	Em.Output(4, Em.Subscript(DotResult, 4));
 }
 
 void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Em)

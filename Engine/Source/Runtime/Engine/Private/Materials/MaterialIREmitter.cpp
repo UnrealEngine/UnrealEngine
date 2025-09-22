@@ -1366,7 +1366,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	{
 		if (Group.Name == Name)
 		{
-			Errorf(TEXT("A custom output with name '%s' already exists."), Name.GetData());
+			Errorf(TEXT("A custom output with name '%.*s' already exists."), Name.Len(), Name.GetData());
 			return;
 		}
 	}

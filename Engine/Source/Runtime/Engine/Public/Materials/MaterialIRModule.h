@@ -105,7 +105,7 @@ public:
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 
-	// Adds a new entry point with specified name, stage and expected number of evaluated output values.
+	// Adds a new entry point with specified name, stage and optionally the expected number of evaluated output values hint.
 	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint = 0);
 
 	// Returns the number of procedures inthe module.

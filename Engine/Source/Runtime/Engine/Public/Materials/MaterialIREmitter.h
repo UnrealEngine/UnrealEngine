@@ -467,7 +467,7 @@ public:
 	// of SetMaterialOutput instruction for each argument in Args, giving each the specified group name appended by
 	// the output index (e.g. "TangentOutput0" for a group named "TangentOutput").
 	// The type of each custom output is inferred by the type of the argument value it is set to, therefore make sure
-	// you ::Cast() each output argument to the desired type before calling this function.
+	// you cast each output argument to the desired type before calling this function.
 	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args);
 	
 	// Emits a 2D column vector from X and Y values.
