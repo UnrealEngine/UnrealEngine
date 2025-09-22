@@ -619,6 +619,9 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		FString CrashInfoAbsolute = FPaths::ConvertRelativePathToFull(CrashInfoFolder);
 		if (IFileManager::Get().MakeDirectory(*CrashInfoAbsolute, true))
 		{
+			// generate additional files from providers.
+			DumpAdditionalContext(*CrashInfoFolder);
+
 			// generate "minidump"
 			GenerateReport(FPaths::Combine(*CrashInfoAbsolute, TEXT("Diagnostics.txt")));
 

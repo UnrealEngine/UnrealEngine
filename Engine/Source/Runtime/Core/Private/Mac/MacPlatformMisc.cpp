@@ -2263,6 +2263,9 @@ void FMacCrashContext::GenerateInfoInFolder(char const* const InfoFolder) const
 	{
 		char FilePath[PATH_MAX] = {};
 		
+		// generate additional files from providers.
+		DumpAdditionalContext(*FString(CrashInfoFolder));
+		
 		// generate "minidump" (Apple crash log format)
 		FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
 		FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/minidump.dmp");

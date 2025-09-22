@@ -1888,7 +1888,10 @@ void FGenericCrashContext::DumpAdditionalContext(const TCHAR* CrashFolderAbsolut
 {
 #if WITH_ADDITIONAL_CRASH_CONTEXTS 
 	FCrashContextExtendedWriterImpl Writer(CrashFolderAbsolute);
-	AdditionalCrashContextDelegate.Broadcast(Writer);
+	if (!UE::IsGCLocked())
+	{
+		AdditionalCrashContextDelegate.Broadcast(Writer);
+	}
 	FAdditionalCrashContextStack::ExecuteProviders(Writer);
 #endif
 }
