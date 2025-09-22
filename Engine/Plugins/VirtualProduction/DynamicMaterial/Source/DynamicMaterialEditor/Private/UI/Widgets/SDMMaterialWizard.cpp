@@ -989,7 +989,14 @@ void SDMMaterialWizard::SetChannelListInModel(FName InChannelList, UDynamicMater
 	EditorOnlyData->SetChannelListPreset(InChannelList);
 	EditorOnlyData->OnWizardComplete();
 
-	DesignerWidget->OpenMaterialModelBase(MaterialModel);
+	if (MaterialObjectProperty.IsSet())
+	{
+		DesignerWidget->OpenObjectMaterialProperty(*MaterialObjectProperty);
+	}
+	else
+	{
+		DesignerWidget->OpenMaterialModelBase(MaterialModel);
+	}
 }
 
 void SDMMaterialWizard::CreateTemplateMaterialInActor(FName InChannelList, FDMObjectMaterialProperty& InMaterialObjectProperty)
