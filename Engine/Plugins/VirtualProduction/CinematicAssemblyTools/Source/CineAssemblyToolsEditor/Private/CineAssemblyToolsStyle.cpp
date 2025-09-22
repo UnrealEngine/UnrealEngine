@@ -2,6 +2,7 @@
 
 #include "CineAssemblyToolsStyle.h"
 
+#include "Engine/Texture2D.h"
 #include "Interfaces/IPluginManager.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SegmentedControlStyle.h"
@@ -117,4 +118,42 @@ FCineAssemblyToolsStyle::FCineAssemblyToolsStyle()
 FCineAssemblyToolsStyle::~FCineAssemblyToolsStyle()
 {
 	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
+}
+
+FName FCineAssemblyToolsStyle::GetThumbnailBrushNameForSchema(const FString& SchemaName) const
+{
+	const FName BrushName = *FString::Printf(TEXT("SchemaThumbnail.%s"), *SchemaName);
+	return BrushName;
+}
+
+void FCineAssemblyToolsStyle::SetThumbnailBrushTextureForSchema(const FString& SchemaName, UTexture2D* BrushTexture)
+{
+	if (FSlateBrush* Result = BrushResources.FindRef(GetThumbnailBrushNameForSchema(SchemaName)))
+	{
+		// Update the resource object and image type of the existing brush
+		if (BrushTexture)
+		{
+			Result->SetResourceObject(BrushTexture);
+			Result->ImageType = ESlateBrushImageType::FullColor;
+		}
+		else
+		{
+			Result->SetResourceObject(nullptr);
+			Result->ImageType = ESlateBrushImageType::Vector;
+		}
+	}
+	else
+	{
+		// The new brush is initially created to use the schema icon so that it has a valid ResourceName, because the ResourceName property cannot be changed after the brush is created.
+		// If the brush's ResourceObject is ever null, a valid ResourceName allows it to immediately fallback to using the schema icon instead.
+		FSlateBrush* NewBrush = new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssemblySchema_64.svg")), FVector2D(64.0f, 64.0f));
+
+		if (BrushTexture)
+		{
+			NewBrush->SetResourceObject(BrushTexture);
+			NewBrush->ImageType = ESlateBrushImageType::FullColor;
+		}
+
+		Set(GetThumbnailBrushNameForSchema(SchemaName), NewBrush);
+	}
 }

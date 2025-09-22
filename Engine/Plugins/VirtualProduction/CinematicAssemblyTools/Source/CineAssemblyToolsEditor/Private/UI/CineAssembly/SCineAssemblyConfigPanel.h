@@ -91,6 +91,9 @@ private:
 	/** Filter used by the Details View to determine which custom rows to show */
 	bool IsCustomRowVisible(FName RowName, FName ParentName);
 
+	/** Get the thumbnail brush for the selected schema */
+	const FSlateBrush* GetSchemaThumbnail() const;
+
 private:
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
 	UCineAssembly* CineAssemblyToConfigure = nullptr;
