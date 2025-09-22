@@ -325,7 +325,7 @@ bool FVisualLogger::IsClassAllowed(const UClass& InClass) const
 
 void FVisualLogger::AddObjectToAllowList(const UObject& InObject)
 {
-	FWriteScopeLock Lock(EntryRWLock);
+	UE::TWriteScopeLock Lock(EntryRWLock);
 	bool bIsAlreadyInSet = false;
 	ObjectAllowList.Add(&InObject, &bIsAlreadyInSet);
 
@@ -355,7 +355,7 @@ void FVisualLogger::AddObjectToAllowList(const UObject& InObject)
 
 void FVisualLogger::ClearObjectAllowList()
 {
-	FWriteScopeLock Lock(EntryRWLock);
+	UE::TWriteScopeLock Lock(EntryRWLock);
 	for (FObjectKey It : ObjectAllowList)
 	{
 		{
@@ -443,7 +443,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 		{
 			if (ThreadCurrentEntry->ShouldFlush(TimeStamp))
 			{
-				FWriteScopeLock Lock(EntryRWLock);
+				UE::TWriteScopeLock Lock(EntryRWLock);
 				UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
 				if (FVisualLogEntry* GlobalCurrentEntry = GetEntryToWriteInternal(LogOwner, ThreadCurrentEntry->TimeStamp, ShouldCreate))
 				{
@@ -460,7 +460,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 		// if so then force creation for the current thread
 		if (ShouldCreate != ECreateIfNeeded::Create)
 		{
-			FReadScopeLock Lock(EntryRWLock);
+			UE::TReadScopeLock Lock(EntryRWLock);
 			UE_MT_SCOPED_READ_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
 			if (CurrentEntryPerObject.Find(LogOwner))
 			{
@@ -510,8 +510,8 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 	// Entry can be created or reused (after being flushed) and will need to be initialized
 	bool bInitializeEntry = false;
 
-	// Using the Write access since it might flush and reset an entry and/or initialize one.
-	UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
+	// We were previously using UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector) here
+	// but Transactionally safe detectors are not reentrant so it is now the responsibility of the caller.
 	FVisualLogEntry* CurrentEntry = CurrentEntryPerObject.Find(LogOwner);
 	if (CurrentEntry)
 	{
@@ -673,7 +673,7 @@ void FVisualLogger::FlushThreadsEntries()
 
 void FVisualLogger::Flush()
 {
-	FWriteScopeLock Lock(EntryRWLock);
+	UE::TWriteScopeLock Lock(EntryRWLock);
 
 	FlushThreadsEntries();
 
@@ -706,7 +706,7 @@ FVisualLogger::FVisualLoggerObjectEntryMap& FVisualLogger::GetThreadCurrentEntry
 	if (GThreadCurrentEntryPerObject == nullptr)
 	{
 		GThreadCurrentEntryPerObject = new FVisualLoggerObjectEntryMap();
-		FWriteScopeLock Lock(EntryRWLock);
+		UE::TWriteScopeLock Lock(EntryRWLock);
 		UE_MT_SCOPED_WRITE_ACCESS(ThreadLocalMapListAccessDetector);
 		ThreadCurrentEntryMaps.Add(GThreadCurrentEntryPerObject);
 	}

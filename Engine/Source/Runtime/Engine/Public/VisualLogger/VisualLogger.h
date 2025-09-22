@@ -1,19 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
-#include "Stats/Stats.h"
-#include "UObject/Object.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7 (switch to 5.8 in main)
+#include "Containers/Ticker.h"
 #include "Engine/EngineTypes.h"
 #include "EngineDefines.h"
-#include "VisualLogger/VisualLoggerTypes.h"
-#include "Templates/IsValidVariadicFunctionArg.h"
-#include "Templates/IsArrayOrRefOfTypeByPredicate.h"
-#include "Traits/IsCharEncodingCompatibleWith.h"
-#include "UObject/ObjectKey.h"
-#include "Containers/Ticker.h"
+#include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Stats/Stats.h"
+#include "Templates/IsArrayOrRefOfTypeByPredicate.h"
+#include "Templates/IsValidVariadicFunctionArg.h"
+#include "Traits/IsCharEncodingCompatibleWith.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectKey.h"
+#include "VisualLogger/VisualLoggerTypes.h"
 
 #if ENABLE_VISUAL_LOG
 
@@ -893,7 +896,7 @@ public:
 	struct FVisualLoggerObjectEntryMap : TMap<FObjectKey, FVisualLogEntry>
 	{
 		// Multithread access detector for map entries (adding/removing to/from the map or modifying an entry)
-		UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(EntriesAccessDetector);
+		UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(EntriesAccessDetector);
 	};
 
 private:
@@ -960,7 +963,7 @@ protected:
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(ThreadLocalMapListAccessDetector);
 
 	// Read Write lock protecting object entries
-	mutable FRWLock EntryRWLock;
+	mutable FTransactionallySafeRWLock EntryRWLock;
 	struct FObjectNames
 	{
 		FName Name;
