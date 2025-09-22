@@ -516,6 +516,10 @@ FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, const void* Default, FBi
 	}
 
 	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
+	if (Declaration->Occupancy == EMemberPresence::RequireAll && !DiffStructs(Struct, Default, Id, Ctx))
+	{
+		return nullptr;
+	}
 	SaveSchemaBoundStructDelta(Out, Struct, Default, Schema, *Declaration, Ctx);
 
 	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Schemas.GetDebug());
