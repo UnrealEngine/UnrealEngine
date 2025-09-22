@@ -62,7 +62,7 @@ struct FMovieSceneSectionTimingParametersSeconds
 	 * When true, apply clamping to the inner range. Mutually exclusive with bLoop.
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Timing")
-	uint8 bClampToInnerRange : 1 = 0;
+	uint8 bClamp : 1 = 0;
 
 	/**
 	 * When true, reverses the play direction. Applied after all other transformations
@@ -71,17 +71,11 @@ struct FMovieSceneSectionTimingParametersSeconds
 	uint8 bReverse : 1 = 0;
 
 	/**
-	 * When true, apply clamping to the outer range before anything else.
-	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Timing")
-	uint8 bClampToOuterRange : 1 = 0;
-
-	/**
 	 * Make a transform out of these parameters
 	 */
 	MOVIESCENE_API FMovieSceneSequenceTransform MakeTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, double SourceDuration, double InnerPlayRate) const;
 
-	MOVIESCENE_API void AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const TRange<FFrameNumber>& OuterRange, const FFrameTime& Offset) const;
+	MOVIESCENE_API void AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const;
 
 	MOVIESCENE_API void AddPlayRate(FMovieSceneSequenceTransform& Transform) const;
 
