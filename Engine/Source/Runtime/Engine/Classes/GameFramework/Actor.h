@@ -1539,11 +1539,8 @@ private:
 	}
 
 	/** Whether actor supports incremental pre-unregister of components. */
-	virtual bool SupportsIncrementalPreUnregisterComponents() const
-	{
-		return true;
-	}
-
+	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const;
+	
 	/** Incrementally pre-registers components associated with this actor (used during level streaming). */
 	ENGINE_API void IncrementalPreRegisterComponents();
 
