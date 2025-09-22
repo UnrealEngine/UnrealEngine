@@ -469,7 +469,7 @@ public:
 	void ReleaseTexture(FMetalSurface* Surface, MTLTexturePtr Texture);
 	
 #if METAL_RHI_RAYTRACING
-	FMetalAccelerationStructure* CreateAccelerationStructure(uint32 Size, bool bIsTLAS);
+	FMetalAccelerationStructure* CreateAccelerationStructure(uint32 Size);
 	void ReleaseAccelerationStructure(FMetalAccelerationStructure* AccelerationStructure);
 #endif
 	

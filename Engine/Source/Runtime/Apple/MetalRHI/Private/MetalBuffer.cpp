@@ -958,13 +958,23 @@ FMetalSubBufferRing::FMetalSubBufferRing(FMetalDevice& MetalDevice, NS::UInteger
 , Options(InOptions)
 , Storage((MTL::StorageMode)((Options & MTL::ResourceStorageModeMask) >> MTL::ResourceStorageModeShift))
 {
-	Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
+	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
+	
+	// If we are using heaps use shared storage
+	if(bSupportsHeaps)
+	{
+		Storage = MTL::StorageModeShared;
+		Options = (Options & ~MTL::ResourceStorageModeMask) | (MTL::ResourceStorageModeShared << MTL::ResourceStorageModeShift);
+	}
+	else
+	{
+		Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
+	}
 #if !defined(WITH_IOS_SIMULATOR) || !WITH_IOS_SIMULATOR
 	check(Storage != MTL::StorageModePrivate /* Private memory requires command-buffers and encoders to properly marshal! */);
 #endif
 	FMemory::Memzero(FrameSize);
 }
-
 FMetalSubBufferRing::~FMetalSubBufferRing()
 {
 }
@@ -2084,7 +2094,7 @@ void FMetalResourceHeap::ReleaseTexture(FMetalSurface* Surface, MTLTexturePtr Te
 }
 
 #if METAL_RHI_RAYTRACING
-FMetalAccelerationStructure* FMetalResourceHeap::CreateAccelerationStructure(uint32 Size, bool bIsTLAS)
+FMetalAccelerationStructure* FMetalResourceHeap::CreateAccelerationStructure(uint32 Size)
 {
 	LLM_SCOPE_METAL(ELLMTagMetal::AccelerationStructures);
 	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::AccelerationStructures);
@@ -2130,17 +2140,7 @@ FMetalAccelerationStructure* FMetalResourceHeap::CreateAccelerationStructure(uin
 		Block.Options = ResourceOptions;
 	}
 	
-	FMetalBufferPtr IndirectArgumentBuffer;
-	if(bIsTLAS)
-	{
-		IndirectArgumentBuffer = Device.GetResourceHeap().CreateBuffer(sizeof(IRRaytracingAccelerationStructureGPUHeader),
-																	   sizeof(IRRaytracingAccelerationStructureGPUHeader),
-																	   BUF_Dynamic,
-																	   MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared,
-																	   true);
-	}
-	
-	FMetalAccelerationStructure* AS = new FMetalAccelerationStructure(IndirectArgumentBuffer, AccelerationStructure, Size);
+	FMetalAccelerationStructure* AS = new FMetalAccelerationStructure(AccelerationStructure, Size);
 	
 	return AS;
 }
@@ -2160,11 +2160,6 @@ void FMetalResourceHeap::ReleaseAccelerationStructure(FMetalAccelerationStructur
 				FreeBlock(*It);
 				AllocationHandlesLUT.Remove(AS.get());
 			}
-		}
-		
-		if(AccelerationStructure->GetIndirectArgumentBuffer())
-		{
-			AccelerationStructure->GetIndirectArgumentBuffer()->MarkDeleted();
 		}
 		
 		delete AccelerationStructure;

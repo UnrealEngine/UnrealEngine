@@ -120,11 +120,10 @@ typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
 class FMetalAccelerationStructure
 {
 public:
-	FMetalAccelerationStructure(FMetalBufferPtr InIndirectArgumentBuffer, MTLAccelerationStructurePtr InAccelerationStructure, uint32_t InSize) :
-		IndirectArgumentBuffer(InIndirectArgumentBuffer),
+	FMetalAccelerationStructure(MTLAccelerationStructurePtr InAccelerationStructure, uint32_t InSize) :
 		AccelerationStructure(InAccelerationStructure),
 		Size(InSize)
-	{	
+	{
 	}
 	
 	~FMetalAccelerationStructure();
@@ -140,6 +139,8 @@ public:
 		AccelerationStructure->setLabel(FStringToNSString(Label));
 	}
 	
+	void SetIndirectArgumentBuffer(FMetalBufferPtr IndirectArgs);
+	
 	FMetalBufferPtr GetIndirectArgumentBuffer()
 	{
 		return IndirectArgumentBuffer;
@@ -151,10 +152,10 @@ public:
 	}
 	
 private:
-	FMetalBufferPtr IndirectArgumentBuffer;
 	MTLAccelerationStructurePtr AccelerationStructure; 
-	
 	uint32_t Size;
+	
+	FMetalBufferPtr IndirectArgumentBuffer;
 };
 #endif
 

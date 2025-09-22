@@ -85,7 +85,12 @@ static IRDescriptorTableEntry CreateDescriptor(const FMetalResourceViewBase::FTe
 static IRDescriptorTableEntry CreateDescriptor(FMetalAccelerationStructure* AccelerationStructure)
 {
 	IRDescriptorTableEntry DescriptorData{};
-	IRDescriptorTableSetAccelerationStructure(&DescriptorData, AccelerationStructure->GetIndirectArgumentBuffer()->GetGPUAddress());
+	
+	// We may not have an indirect argument buffer so just generate an empty descriptor
+	if(AccelerationStructure->GetIndirectArgumentBuffer())
+	{
+		IRDescriptorTableSetAccelerationStructure(&DescriptorData, AccelerationStructure->GetIndirectArgumentBuffer()->GetGPUAddress());
+	}
 	return DescriptorData;
 }
 #endif
