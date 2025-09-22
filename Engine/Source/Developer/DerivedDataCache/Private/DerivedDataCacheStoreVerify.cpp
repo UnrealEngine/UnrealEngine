@@ -140,7 +140,11 @@ private:
 	void GetDataComplete(IRequestOwner& Owner, FVerifyPutValueState* State, FCacheGetValueResponse&& Response);
 	void GetComplete(IRequestOwner& Owner, FVerifyPutValueState* State);
 
-	bool CompareRecords(const FCacheRecord& PutRecord, const FCacheRecord& GetRecord, const FSharedString& Name);
+	bool CompareRecords(
+		const FCacheRecord& PutRecord,
+		const FCacheRecord& GetRecord,
+		const FCacheRecordPolicy& Policy,
+		const FSharedString& Name);
 
 	static void LogChangedValue(
 		const FSharedString& Name,
@@ -203,7 +207,7 @@ void FCacheStoreVerify::Put(
 		for (const FCachePutRequest& Request : Requests)
 		{
 			const FCacheKey& Key = Request.Record.GetKey();
-			bool bForward = !Filter.IsMatch(Key);
+			bool bForward = EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::NonDeterministic) || !Filter.IsMatch(Key);
 			if (!bForward)
 			{
 				AlreadyTested.Add(Key, &bForward);
@@ -304,7 +308,7 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutState* S
 	if ((Response.Status == EStatus::Ok) ||
 		(Response.Status == EStatus::Error && !Response.Record.GetValues().IsEmpty()))
 	{
-		if (CompareRecords(Request.Record, Response.Record, Request.Name))
+		if (CompareRecords(Request.Record, Response.Record, Request.Policy, Request.Name))
 		{
 			UE_LOG(LogDerivedDataCache, Verbose,
 				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
@@ -370,7 +374,8 @@ void FCacheStoreVerify::Get(
 		FScopeLock Lock(&AlreadyTestedLock);
 		for (const FCacheGetRequest& Request : Requests)
 		{
-			const bool bForward = !Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
+			const bool bForward = EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::NonDeterministic) ||
+				!Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
 			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
 		}
 	}
@@ -394,7 +399,7 @@ void FCacheStoreVerify::PutValue(
 		FScopeLock Lock(&AlreadyTestedLock);
 		for (const FCachePutValueRequest& Request : Requests)
 		{
-			bool bForward = !Filter.IsMatch(Request.Key);
+			bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) || !Filter.IsMatch(Request.Key);
 			if (!bForward)
 			{
 				AlreadyTested.Add(Request.Key, &bForward);
@@ -566,7 +571,8 @@ void FCacheStoreVerify::GetValue(
 		FScopeLock Lock(&AlreadyTestedLock);
 		for (const FCacheGetValueRequest& Request : Requests)
 		{
-			const bool bForward = !Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
+			const bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) ||
+				!Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
 			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
 		}
 	}
@@ -592,7 +598,8 @@ void FCacheStoreVerify::GetChunks(
 		FScopeLock Lock(&AlreadyTestedLock);
 		for (const FCacheGetChunkRequest& Request : Requests)
 		{
-			const bool bForward = !Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
+			const bool bForward = EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic) ||
+				!Filter.IsMatch(Request.Key) || AlreadyTested.Contains(Request.Key);
 			(bForward ? ForwardRequests : VerifyRequests).Add(Request);
 		}
 	}
@@ -605,7 +612,11 @@ void FCacheStoreVerify::GetChunks(
 	}
 }
 
-bool FCacheStoreVerify::CompareRecords(const FCacheRecord& PutRecord, const FCacheRecord& GetRecord, const FSharedString& Name)
+bool FCacheStoreVerify::CompareRecords(
+	const FCacheRecord& PutRecord,
+	const FCacheRecord& GetRecord,
+	const FCacheRecordPolicy& Policy,
+	const FSharedString& Name)
 {
 	bool bEqual = true;
 
@@ -643,12 +654,25 @@ bool FCacheStoreVerify::CompareRecords(const FCacheRecord& PutRecord, const FCac
 		{
 			if (PutIt->GetRawHash() != GetIt->GetRawHash())
 			{
-				LogChangedValue(Name, Key, PutIt->GetId(),
-					PutIt->GetRawHash(), GetIt->GetRawHash(),
-					PutIt->GetData().DecompressToComposite(), GetIt->GetData().DecompressToComposite());
-				bEqual = false;
-				ValuesDifferent++;
-				ValuesDifferentBytes += PutIt->GetRawSize();
+				if (!EnumHasAnyFlags(Policy.GetValuePolicy(PutIt->GetId()), ECachePolicy::NonDeterministic))
+				{
+					LogChangedValue(Name, Key, PutIt->GetId(),
+						PutIt->GetRawHash(), GetIt->GetRawHash(),
+						PutIt->GetData().DecompressToComposite(), GetIt->GetData().DecompressToComposite());
+					bEqual = false;
+					ValuesDifferent++;
+					ValuesDifferentBytes += PutIt->GetRawSize();
+				}
+				else
+				{
+					UE_LOG(LogDerivedDataCache, Verbose,
+						TEXT("Verify: Value %s has hash %s in the newly generated data and hash %s in the cache for %s from '%s'. "
+							 "The value is expected to be non-deterministic."),
+						*WriteToString<32>(PutIt->GetId()), *WriteToString<48>(PutIt->GetRawHash()),
+						*WriteToString<48>(GetIt->GetRawHash()), *WriteToString<96>(Key), *Name);
+					ValuesMatch++;
+					ValuesMatchBytes += PutIt->GetRawSize();
+				}
 			}
 			else
 			{

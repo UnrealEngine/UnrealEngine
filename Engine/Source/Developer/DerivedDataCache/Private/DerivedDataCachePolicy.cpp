@@ -42,6 +42,7 @@ static const FCachePolicyToText CachePolicyToText[]
 	{ ECachePolicy::SkipData,      ANSITEXTVIEW("SkipData") },
 	{ ECachePolicy::PartialRecord, ANSITEXTVIEW("PartialRecord") },
 	{ ECachePolicy::KeepAlive,     ANSITEXTVIEW("KeepAlive") },
+	{ ECachePolicy::NonDeterministic, ANSITEXTVIEW("NonDeterministic") },
 	// None must be last because it matches every policy.
 	{ ECachePolicy::None,          ANSITEXTVIEW("None") },
 };
@@ -51,7 +52,8 @@ static constexpr ECachePolicy CachePolicyKnownFlags
 	| ECachePolicy::SkipMeta
 	| ECachePolicy::SkipData
 	| ECachePolicy::PartialRecord
-	| ECachePolicy::KeepAlive;
+	| ECachePolicy::KeepAlive
+	| ECachePolicy::NonDeterministic;
 
 template <typename CharType>
 static TStringBuilderBase<CharType>& CachePolicyToString(TStringBuilderBase<CharType>& Builder, ECachePolicy Policy)
@@ -124,7 +126,7 @@ namespace UE::DerivedData
 
 ECachePolicy CombineCachePolicy(const ECachePolicy A, const ECachePolicy B)
 {
-	constexpr ECachePolicy NegativeFlags = ECachePolicy::SkipData | ECachePolicy::SkipMeta;
+	constexpr ECachePolicy NegativeFlags = ECachePolicy::SkipData | ECachePolicy::SkipMeta | ECachePolicy::NonDeterministic;
 	return ((A | B) & ~NegativeFlags) | ((A & B) & NegativeFlags);
 }
 

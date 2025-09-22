@@ -97,6 +97,17 @@ enum class ECachePolicy : uint32
 	 * This flag is meant to be used when subsequent accesses will not tolerate a cache miss.
 	 */
 	KeepAlive       = 1 << 7,
+
+	/**
+	 * Values associated with this policy are known to be non-deterministic.
+	 *
+	 * This is meant to be applied to values that are expected to differ between builds.
+	 * Disables reporting of non-determinism in put requests and disables verification of
+	 * determinism for associated values when running in verify mode.
+	 *
+	 * DO NOT APPLY THIS FLAG TO VALUES THAT ARE WRITTEN TO COOKED PACKAGES.
+	 */
+	NonDeterministic = 1 << 8,
 };
 
 ENUM_CLASS_FLAGS(ECachePolicy);
@@ -130,7 +141,7 @@ struct FCacheValuePolicy
 	ECachePolicy Policy = ECachePolicy::Default;
 
 	/** Flags that are valid on a value policy. */
-	static constexpr ECachePolicy PolicyMask = ECachePolicy::Default | ECachePolicy::SkipData;
+	static constexpr ECachePolicy PolicyMask = ECachePolicy::Default | ECachePolicy::SkipData | ECachePolicy::NonDeterministic;
 };
 
 UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheValuePolicy& Policy);
