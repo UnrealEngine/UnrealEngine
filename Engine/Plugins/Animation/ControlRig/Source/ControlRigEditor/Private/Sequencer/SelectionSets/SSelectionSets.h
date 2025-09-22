@@ -106,7 +106,7 @@ private:
 
 private:
 	
-	TSharedRef<SWidget> CreateActorMenu(FActorWithSelectionSet& ActorWithSelectionSet);
+	TSharedRef<SWidget> CreateActorMenu(const FActorWithSelectionSet& ActorWithSelectionSet);
 	TSharedRef<SWidget> MakeImportExportMenu();
 
 //widgets

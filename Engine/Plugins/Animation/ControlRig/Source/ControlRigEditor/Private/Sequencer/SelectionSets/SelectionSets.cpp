@@ -462,7 +462,7 @@ TSharedPtr<ISequencer> UAIESelectionSets::GetSequencerFromAsset()
 	return SequencerPtr;
 }
 
-UAIESelectionSets* UAIESelectionSets::GetSelectionSets(TSharedPtr<ISequencer>& SequencerPtr, bool bAddIfDoesNotExist)
+UAIESelectionSets* UAIESelectionSets::GetSelectionSets(const TSharedPtr<ISequencer>& SequencerPtr, bool bAddIfDoesNotExist)
 {
 	if (SequencerPtr.IsValid() == false)
 	{
