@@ -2,10 +2,12 @@
 
 #include "Editor/ControlRigNewEditor.h"
 
+#include "ControlRigContextMenuContext.h"
 #include "ControlRigEditorMode.h"
 #include "ControlRigEditorStyle.h"
 #include "IPersonaPreviewScene.h"
 #include "IPersonaToolkit.h"
+#include "ToolMenuContext.h"
 
 
 FControlRigEditor::FControlRigEditor()
@@ -136,4 +138,17 @@ void FControlRigEditor::Tick(float DeltaTime)
 {
 	PreviewScene.UpdateCaptureContents();
 	FControlRigBaseEditor::TickImpl(DeltaTime);
+}
+
+void FControlRigEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
+{
+	FRigVMNewEditor::InitToolMenuContext(MenuContext);
+
+	if (FRigVMAssetInterfacePtr RigVMAsset = GetRigVMAssetInterface())
+	{
+		UControlRigContextMenuContext* ContextObject = NewObject<UControlRigContextMenuContext>();
+		ContextObject->Init(SharedThis(this));
+
+		MenuContext.AddObject(ContextObject);
+	}
 }

@@ -3,8 +3,11 @@
 #pragma once
 
 #include "ControlRigEditor.h"
+#include "Editor/RigVMEditor.h"
 #include "Editor/SRigVMDetailsInspector.h"
 #include "PreviewScene.h"
+
+struct FToolMenuContext;
 
 class FControlRigEditor : public IControlRigNewEditor, public FControlRigBaseEditor
 {
@@ -50,7 +53,6 @@ public:
 	virtual URigVMController* GetFocusedController() const { return IControlRigNewEditor::GetFocusedController(); }
 	virtual URigVMGraph* GetFocusedModel() const { return IControlRigNewEditor::GetFocusedModel(); }
 	virtual TArray<FName> GetLastEventQueue() const override { return LastEventQueue; }
-
 
 	// FRigVMEditorBase interface
 	virtual UObject* GetOuterForHost() const override { return GetOuterForHostImpl();}
@@ -131,6 +133,10 @@ protected:
 
 	// FBaseToolKit overrides
 	virtual void CreateEditorModeManager() override { return FControlRigBaseEditor::CreateEditorModeManagerImpl(); }
+
+	//~ Begin IRigVMEditor interface
+	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	//~ End IRigVMEditor interface
 
 private:
 	/** Fill the toolbar with content */

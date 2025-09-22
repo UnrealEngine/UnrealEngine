@@ -4,7 +4,10 @@
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "ControlRigEditor.h"
+#include "Editor/RigVMEditor.h"
 #include "Types/SlateVector2.h"
+
+struct FToolMenuContext;
 
 class FControlRigLegacyEditor : public IControlRigLegacyEditor, public FControlRigBaseEditor
 {
@@ -50,7 +53,6 @@ public:
 	virtual URigVMController* GetFocusedController() const { return IControlRigLegacyEditor::GetFocusedController(); }
 	virtual URigVMGraph* GetFocusedModel() const { return IControlRigLegacyEditor::GetFocusedModel(); }
 	virtual TArray<FName> GetLastEventQueue() const override { return LastEventQueue; }
-
 
 	// FRigVMEditorBase interface
 	virtual UObject* GetOuterForHost() const override { return GetOuterForHostImpl();}
@@ -115,6 +117,9 @@ public:
 
 	
 protected:
+	//~ Begin IRigVMEditor interface
+	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	//~ End IRigVMEditor interface
 
 	virtual void BindCommands() override { return FControlRigBaseEditor::BindCommandsImpl(); }
 	virtual void BindCommandsSuper() override { return IControlRigLegacyEditor::BindCommands(); }

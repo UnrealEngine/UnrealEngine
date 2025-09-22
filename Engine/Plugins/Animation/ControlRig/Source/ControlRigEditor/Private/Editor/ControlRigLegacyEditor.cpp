@@ -3,10 +3,12 @@
 #include "Editor/ControlRigLegacyEditor.h"
 
 #if WITH_RIGVMLEGACYEDITOR
+#include "ControlRigContextMenuContext.h"
 #include "ControlRigEditorMode.h"
 #include "ControlRigEditorStyle.h"
 #include "IPersonaPreviewScene.h"
 #include "IPersonaToolkit.h"
+#include "ToolMenuContext.h"
 
 
 FControlRigLegacyEditor::FControlRigLegacyEditor()
@@ -122,6 +124,19 @@ bool FControlRigLegacyEditor::NewDocument_IsVisibleForType(FBlueprintEditor::ECr
 	}
 
 	return true;
+}
+
+void FControlRigLegacyEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
+{
+	FRigVMLegacyEditor::InitToolMenuContext(MenuContext);
+
+	if (FRigVMAssetInterfacePtr RigVMAsset = GetRigVMAssetInterface())
+	{
+		UControlRigContextMenuContext* ContextObject = NewObject<UControlRigContextMenuContext>();
+		ContextObject->Init(SharedThis(this));
+
+		MenuContext.AddObject(ContextObject);
+	}
 }
 
 #endif
