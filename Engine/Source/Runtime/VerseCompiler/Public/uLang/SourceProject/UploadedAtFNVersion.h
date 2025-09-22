@@ -57,5 +57,6 @@ namespace VerseFN
         inline bool EnforceConvergesInDefaultInitializers(const uint32_t CurrentVersion)   { return CurrentVersion >= 3730; }
         inline bool ScopeDefinitionsToDefaultInitializers(const uint32_t CurrentVersion)   { return CurrentVersion >= 3730; }
         inline bool AgentInheritsFromEntity(const uint32_t CurrentVersion)                 { return CurrentVersion >= 3800; }
+        inline bool EnforceAllInitializersBeforeDelegatingConstructor(const uint32_t CurrentVersion) { return CurrentVersion >= 3750; }
     }
 }
