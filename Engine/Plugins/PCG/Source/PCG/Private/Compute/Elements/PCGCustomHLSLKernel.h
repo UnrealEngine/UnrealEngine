@@ -115,7 +115,7 @@ class UPCGCustomHLSLKernel : public UPCGComputeKernel
 	// ~Begin UPCGComputeKernel interface
 public:
 	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
-	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding) const override;
+	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const override;
 #if WITH_EDITOR
 	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
 	virtual FString GetEntryPoint() const override { return EntryPoint; }

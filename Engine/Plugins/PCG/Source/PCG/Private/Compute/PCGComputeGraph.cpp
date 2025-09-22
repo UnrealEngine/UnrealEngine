@@ -132,7 +132,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGComputeGraph::ComputeKernelBindingD
 		const UPCGComputeKernel* Kernel = CastChecked<UPCGComputeKernel>(KernelInvocations[GraphEdge.KernelIndex]);
 		const FName* OutputPinLabel = KernelBindingToPinLabel.Find(InBindingIndex);
 
-		return ensure(OutputPinLabel) ? Kernel->ComputeOutputBindingDataDesc(this, *OutputPinLabel, InBinding) : nullptr;
+		return ensure(OutputPinLabel) ? Kernel->ComputeOutputBindingDataDesc(*OutputPinLabel, InBinding) : nullptr;
 	}
 }
 

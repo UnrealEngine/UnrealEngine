@@ -10,7 +10,6 @@
 
 #include "PCGComputeKernel.generated.h"
 
-class UPCGComputeGraph;
 class UPCGDataBinding;
 class UPCGSettings;
 struct FPCGContext;
@@ -155,7 +154,7 @@ public:
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */
-	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeOutputBindingDataDesc, return nullptr;);
+	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeOutputBindingDataDesc, return nullptr;);
 
 	/** Compute how many threads should be dispatched to execute this node on the GPU. */
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeThreadCount, return 0;);
