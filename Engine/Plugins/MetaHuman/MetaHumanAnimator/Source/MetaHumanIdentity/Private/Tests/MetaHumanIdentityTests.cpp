@@ -48,7 +48,7 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 	bool bIsOK = true;
 	if (InTestCommand == "Pose")
 	{
-		UMetaHumanIdentityPose* Pose = NewObject<UMetaHumanIdentityPose>();
+		TStrongObjectPtr<UMetaHumanIdentityPose> Pose(NewObject<UMetaHumanIdentityPose>());
 		UTEST_NULL("Newly created pose doesn't have capture data set", Pose->GetCaptureData());
 		UTEST_FALSE("Newly created pose doesn't have capture data set", Pose->IsCaptureDataValid());
 		UTEST_TRUE("Newly created pose doesn't have valid frames", Pose->PromotedFrames.IsEmpty());
@@ -70,22 +70,23 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 	}
 	else if (InTestCommand == "Face")
 	{
-		UMetaHumanIdentityFace* Face = NewObject<UMetaHumanIdentityFace>();
+		TStrongObjectPtr<UMetaHumanIdentityFace> Face(NewObject<UMetaHumanIdentityFace>());
 		UTEST_FALSE("Cannot conform newly created faces", Face->CanConform());
 		UTEST_TRUE("Face should not have poses when newly created", Face->GetPoses().IsEmpty());
 		UTEST_EQUAL("Face should be named 'Face'", Face->GetPartName().ToString(), NSLOCTEXT("FaceTest", "FacePartName", "Face").ToString());
 		UTEST_FALSE("Newly created face can't conform", Face->CanConform());
 
-		UMetaHumanIdentityPose* NeutralPose = NewObject<UMetaHumanIdentityPose>(Face);
-		UTEST_NOT_NULL("Neutral pose should be valid", NeutralPose);
+		TStrongObjectPtr<UMetaHumanIdentityPose> NeutralPose(NewObject<UMetaHumanIdentityPose>(Face.Get()));
+		UTEST_NOT_NULL("Neutral pose should be valid", NeutralPose.Get());
 
-		Face->AddPoseOfType(EIdentityPoseType::Neutral, NeutralPose);
-		UTEST_TRUE("Face has neutral pose", Face->FindPoseByType(EIdentityPoseType::Neutral) == NeutralPose);
+		Face->AddPoseOfType(EIdentityPoseType::Neutral, NeutralPose.Get());
+		UTEST_TRUE("Face has neutral pose", Face->FindPoseByType(EIdentityPoseType::Neutral) == NeutralPose.Get());
 
 		UTEST_FALSE("Face cannot conform without an initialized captured data", Face->CanConform());
 
-		UMeshCaptureData* CaptureData = NewObject<UMeshCaptureData>();
-		UTEST_NOT_NULL("CaptureData should be valid", CaptureData);
+		// Keep the capture data alive until we can add a GC visible reference to the neutral pose
+		TStrongObjectPtr<UMeshCaptureData> CaptureData(NewObject<UMeshCaptureData>());
+		UTEST_NOT_NULL("CaptureData should be valid", CaptureData.Get());
 		UTEST_FALSE("CaptureData is not initialized by default", CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
 
 		// Load some static mesh to validate the capture data
@@ -93,7 +94,7 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 
 		UTEST_TRUE("CaptureData should be valid with a TargetMesh set", CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
 
-		NeutralPose->SetCaptureData(CaptureData);
+		NeutralPose->SetCaptureData(CaptureData.Get());
 
 		int32 FrameIndex = 0;
 		UMetaHumanIdentityPromotedFrame* PromotedFrame = NeutralPose->AddNewPromotedFrame(FrameIndex);

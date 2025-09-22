@@ -28,7 +28,7 @@
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetaHumanIdentityEditorTest, "MetaHuman.Identity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 DEFINE_LATENT_AUTOMATION_COMMAND_FOUR_PARAMETER(FRunIdentityCreationCheck, FAutomationTestBase*, Test, FMetaHumanIdentityAssetEditorToolkit*, Toolkit,
-	UMetaHumanIdentity*, Identity, UE::Geometry::FDynamicMesh3, GoldDataMesh);
+	TStrongObjectPtr<UMetaHumanIdentity>, Identity, UE::Geometry::FDynamicMesh3, GoldDataMesh);
 
 
 /**
@@ -179,21 +179,24 @@ bool FMetaHumanIdentityEditorTest::RunTest(const FString& InTestCommand)
 		// This affects the tracking and subsequently conformed mesh vertex positions.
 		bool bLatentTestRunning = false;
 
-		if (UMetaHumanIdentity* MockIdentity = NewObject<UMetaHumanIdentity>(GetTransientPackage()))
+		TStrongObjectPtr<UMetaHumanIdentity> MockIdentity(NewObject<UMetaHumanIdentity>(GetTransientPackage()));
+
+		if (MockIdentity.Get())
 		{
 			UMetaHumanIdentityFace* Face = Cast<UMetaHumanIdentityFace>(MockIdentity->GetOrCreatePartOfClass(UMetaHumanIdentityFace::StaticClass()));
 			UMetaHumanIdentityPose* NeutralPose = NewObject<UMetaHumanIdentityPose>(Face, UMetaHumanIdentityPose::StaticClass(), NAME_None, RF_Transactional);
 			Face->AddPoseOfType(EIdentityPoseType::Neutral, NeutralPose);
 
-			UMeshCaptureData* CaptureData = NewObject<UMeshCaptureData>();
-			bool EditorOpened = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(MockIdentity);
+			// Keep the capture data alive until we can add a GC visible reference to the neutral pose
+			TStrongObjectPtr<UMeshCaptureData> CaptureData(NewObject<UMeshCaptureData>());
+			bool EditorOpened = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(MockIdentity.Get());
 
 			UTEST_TRUE("Asset editor should be successfully opened", EditorOpened);
 
 			// Load a conformed skelmesh used for testing
 			UStaticMesh* TheMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/MetaHuman/TestData/Meshes/Ada_StaticMesh.Ada_StaticMesh"));
 			CaptureData->TargetMesh = TheMesh;
-			NeutralPose->SetCaptureData(CaptureData);
+			NeutralPose->SetCaptureData(CaptureData.Get());
 
 			int32 PromotedFrameIndex = 0;
 			UMetaHumanIdentityPromotedFrame* PromotedFrame = NeutralPose->AddNewPromotedFrame(PromotedFrameIndex);
@@ -208,7 +211,7 @@ bool FMetaHumanIdentityEditorTest::RunTest(const FString& InTestCommand)
 				CameraFrame->LookAtLocation = FVector(0.0, 0.0, 0.0);
 				CameraFrame->bIsNavigationLocked = true;
 
-				IAssetEditorInstance* MockIDEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(MockIdentity, false /*bFocusIfOpen*/);
+				IAssetEditorInstance* MockIDEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(MockIdentity.Get(), false /*bFocusIfOpen*/);
 
 				MockIdentity->SetBlockingProcessing(true);
 				if (FMetaHumanIdentityAssetEditorToolkit* IdEditor = static_cast<FMetaHumanIdentityAssetEditorToolkit*>(MockIDEditor))
@@ -234,6 +237,7 @@ bool FMetaHumanIdentityEditorTest::RunTest(const FString& InTestCommand)
 						// Latent loading of the textures has to happen before tracking
 						ADD_LATENT_AUTOMATION_COMMAND(FWaitForTexturesToStream(CompInstance));
 						// This runs a latent test to check if the template mesh of created identity matches the stored one
+						// Note: We pass the strong object ptr to keep the mock identity alive during the latent command - i.e. after the strong reference above goes out of scope.
 						ADD_LATENT_AUTOMATION_COMMAND(FRunIdentityCreationCheck(this, IdEditor, MockIdentity, GoldDataMesh));
 
 						bLatentTestRunning = true;

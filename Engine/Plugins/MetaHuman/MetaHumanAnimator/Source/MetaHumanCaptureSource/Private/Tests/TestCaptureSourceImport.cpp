@@ -59,7 +59,7 @@ bool FCaptureSourceImportTest::RunTest(const FString& InTestCommand)
 
 	if (InTestCommand == TEXT("CheckHMCImport"))
 	{
-		UMetaHumanCaptureSourceSync* SyncSource = NewObject<UMetaHumanCaptureSourceSync>(GetTransientPackage());
+		TStrongObjectPtr<UMetaHumanCaptureSourceSync> SyncSource(NewObject<UMetaHumanCaptureSourceSync>(GetTransientPackage()));
 
 		SyncSource->CaptureSourceType = EMetaHumanCaptureSourceType::HMCArchives;		
 		FPropertyChangedEvent CaptureSourceChanged(UMetaHumanCaptureSourceSync::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCaptureSourceSync, CaptureSourceType)));
@@ -115,7 +115,7 @@ bool FCaptureSourceImportTest::RunTest(const FString& InTestCommand)
 	}
 	else if (InTestCommand == TEXT("CheckLLFArchiveImport"))
 	{
-		UMetaHumanCaptureSourceSync* SyncSource = NewObject<UMetaHumanCaptureSourceSync>(GetTransientPackage());
+		TStrongObjectPtr<UMetaHumanCaptureSourceSync> SyncSource(NewObject<UMetaHumanCaptureSourceSync>(GetTransientPackage()));
 
 		SyncSource->CaptureSourceType = EMetaHumanCaptureSourceType::LiveLinkFaceArchives;
 		FPropertyChangedEvent CaptureSourceChanged(UMetaHumanCaptureSourceSync::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCaptureSourceSync, CaptureSourceType)));

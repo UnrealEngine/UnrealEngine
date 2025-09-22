@@ -290,9 +290,10 @@ void FMetaHumanIdentityAssetEditorToolkit::InitToolMenuContext(struct FToolMenuC
 {
 	FAssetEditorToolkit::InitToolMenuContext(InMenuContext);
 
-	UMetaHumanIdentityAssetEditorContext* Context = NewObject<UMetaHumanIdentityAssetEditorContext>();
+	// Keep the object alive until we can add a GC visible reference to the menu context
+	TStrongObjectPtr<UMetaHumanIdentityAssetEditorContext> Context(NewObject<UMetaHumanIdentityAssetEditorContext>());
 	Context->MetaHumanIdentityAssetEditor = SharedThis(this);
-	InMenuContext.AddObject(Context);
+	InMenuContext.AddObject(Context.Get());
 }
 
 void FMetaHumanIdentityAssetEditorToolkit::SetEditingObject(UObject* InObject)

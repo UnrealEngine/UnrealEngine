@@ -861,9 +861,10 @@ void SCaptureManagerWidget::GenerateToolbar()
 
 void SCaptureManagerWidget::InitToolMenuContext(struct FToolMenuContext& InMenuContext)
 {
-	UCaptureManagerEditorContext* Context = NewObject<UCaptureManagerEditorContext>();
+	// Keep the object alive until we call AddObject, which will then add it to a UPROPERTY, keeping it alive.
+	TStrongObjectPtr<UCaptureManagerEditorContext> Context(NewObject<UCaptureManagerEditorContext>());
 	Context->CaptureManagerWidget = SharedThis(this);
-	InMenuContext.AddObject(Context);
+	InMenuContext.AddObject(Context.Get());
 }
 
 FName SCaptureManagerWidget::GetToolkitFName() const

@@ -353,7 +353,8 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 	FScopedSlowTask CreateAssetsProgress(InOutCreateAssetsData.Num(), LOCTEXT("CreateAssetsTask", "Creating assets for ingested takes"));
 	CreateAssetsProgress.MakeDialog();
 
-	TMap<TObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo> ImportTasksMap;
+	// Strong ptrs to prevent the import tasks being garbage collected until the end of this function
+	TMap<TStrongObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo> ImportTasksMap;
 
 	TArray<FMetaHumanCaptureError> AudioCreationErrors;
 
@@ -391,7 +392,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 				if (FApp::CanEverRenderAudio())
 				{
 					// Need to import it from the WAVFilePath
-					TObjectPtr<UAssetImportTask> ImportTask = NewObject<UAssetImportTask>();
+					TStrongObjectPtr<UAssetImportTask> ImportTask(NewObject<UAssetImportTask>());
 					ImportTask->bAutomated = true;
 					ImportTask->bReplaceExisting = true;
 					ImportTask->bSave = false;
@@ -444,7 +445,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 		else
 		{
 			// Need to import from the calibration file so create a import task
-			TObjectPtr<UAssetImportTask> ImportTask = NewObject<UAssetImportTask>();
+			TStrongObjectPtr<UAssetImportTask> ImportTask(NewObject<UAssetImportTask>());
 			ImportTask->bAutomated = true;
 			ImportTask->bReplaceExisting = true;
 			ImportTask->bSave = false;
@@ -464,18 +465,32 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 
 	// Run all the import asset tasks in a bundle
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-	TArray<TObjectPtr<UAssetImportTask>> ImportTasks;
-	ImportTasksMap.GetKeys(ImportTasks);
-	AssetTools.ImportAssetTasks(ImportTasks);
+
+	{
+		// Convert the strong object ptrs into an array of non-owning ptrs for the import call
+		TArray<UAssetImportTask*> ImportTasks;
+		ImportTasks.Reserve(ImportTasksMap.Num());
+
+		for (const TPair<TStrongObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo>& ImportTasksEntry : ImportTasksMap)
+		{
+			ImportTasks.Add(ImportTasksEntry.Key.Get());
+		}
+
+		AssetTools.ImportAssetTasks(ImportTasks);
+	}
 
 	// Map import results back to the takes
 	for (int32 Index = 0; Index < OutTakes.Num(); ++Index)
 	{
-		TMap<TObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo> TakeTasks = 
-			ImportTasksMap.FilterByPredicate([Index](const TPair<TObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo>& InImportTaskPair)
+		TMap<UAssetImportTask*, FTakeAssetImportTaskInfo> TakeTasks;
+
+		for (const TPair<TStrongObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo>& ImportTasksEntry : ImportTasksMap)
 		{
-			return InImportTaskPair.Value.TakeEntryIndex == Index;
-		});
+			if (ImportTasksEntry.Value.TakeEntryIndex == Index)
+			{
+				TakeTasks.Emplace(ImportTasksEntry.Key.Get(), ImportTasksEntry.Value);
+			}
+		}
 
 		FMetaHumanTake& Take = OutTakes[Index];
 
@@ -500,10 +515,10 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 			TakeResults.Add(Error);
 		}
 
-		for (const TPair<TObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo>& TakeImportTask : TakeTasks)
+		for (const TPair<UAssetImportTask*, FTakeAssetImportTaskInfo>& TakeImportTask : TakeTasks)
 		{
 			const FTakeAssetImportTaskInfo& ImportTaskInfo = TakeImportTask.Value;
-			const TObjectPtr<UAssetImportTask>& ImportTask = TakeImportTask.Key;
+			const TObjectPtr<UAssetImportTask> ImportTask(TakeImportTask.Key);
 			const FCreateAssetsData& CreateAssetData = InOutCreateAssetsData[ImportTaskInfo.TakeEntryIndex];
 
 			if (ImportTaskInfo.AudioClipIndex != INDEX_NONE)
