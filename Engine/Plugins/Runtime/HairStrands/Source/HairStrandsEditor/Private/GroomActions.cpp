@@ -40,6 +40,7 @@
 #include "HairStrandsFactory.h"
 #include "ToolMenus.h"
 #include "Dataflow/DataflowEditor.h"
+#include "Dataflow/DataflowEditorToolkit.h"
 #include "Dialog/SMessageDialog.h"
 
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
@@ -70,14 +71,39 @@ EAssetCommandResult UAssetDefinition_GroomAsset::OpenAssets(const FAssetOpenArgs
 				GroomAsset->GetOnCreateGroomDataflow().AddLambda(
 					[](UGroomAsset* GroomAsset)
 					{
-						UE::Groom::BuildGroomDataflowAsset(GroomAsset);
-						if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+						if (UE::Groom::BuildGroomDataflowAsset(GroomAsset))
 						{
-							// Close all the opened editors
-							AssetEditorSubsystem->CloseAllEditorsForAsset(GroomAsset);
-							
-							// Open a new editor to be able to edit the groom asset with dataflow
-							AssetEditorSubsystem->OpenEditorForAsset(GroomAsset);
+							if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+							{
+								// note : we cannot use CloseAllEditorsForAsset for the Dataflow Editor , the persona based editor seem to have an issue with calling this
+								// and will crash if because of an order of destruction issue with the toolkit. the path to solve it is unclear and may be risky
+								// As an alternative let's not reload the dataflow editor and leverage the in place dataflow asset change feature that already exists
+								bool bDataflowEditorAlreadyOpened = false;
+
+								TArray<IAssetEditorInstance*> EditorInstances = AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(GroomAsset);
+								for (IAssetEditorInstance* EditorInstance : EditorInstances)
+								{
+									if (EditorInstance->GetEditorName() != "DataflowEditor")
+									{
+										EditorInstance->CloseWindow(EAssetEditorCloseReason::CloseAllEditorsForAsset);
+									}
+									else if (!bDataflowEditorAlreadyOpened && EditorInstance->GetEditorName() == "DataflowEditor")
+									{
+										if (FDataflowEditorToolkit* DataflowEditorToolkit = static_cast<FDataflowEditorToolkit*>(EditorInstance))
+										{
+											DataflowEditorToolkit->OnDataflowAssetChanged();
+										}
+										bDataflowEditorAlreadyOpened = true;
+									}
+									AssetEditorSubsystem->OnAssetEditorRequestClose().Broadcast(GroomAsset, EAssetEditorCloseReason::CloseAllEditorsForAsset);
+								}
+
+								if (!bDataflowEditorAlreadyOpened)
+								{
+									// Open a new editor to be able to edit the groom asset with dataflow
+									AssetEditorSubsystem->OpenEditorForAsset(GroomAsset);
+								}
+							}
 						}
 					} );
 			}

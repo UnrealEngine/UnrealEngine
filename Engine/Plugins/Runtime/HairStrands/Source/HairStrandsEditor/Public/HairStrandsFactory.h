@@ -47,7 +47,7 @@ namespace UE::Groom
 	HAIRSTRANDSEDITOR_API void UnregisterGroomDataflowTemplatePath(const FString& DataflowTemplatePath);
 
 	/** Build groom dataflow asset from templates */
-	HAIRSTRANDSEDITOR_API void BuildGroomDataflowAsset(UGroomAsset* GroomAsset);
+	HAIRSTRANDSEDITOR_API bool BuildGroomDataflowAsset(UGroomAsset* GroomAsset);
 }
 
 /**

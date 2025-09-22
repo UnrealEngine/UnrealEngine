@@ -167,7 +167,7 @@ namespace UE::Groom
 		FGroomDataflowTemplateManager::GetInstance().RemoveDataflowTemplatePath(DataflowTemplatePath);
 	}
 
-	void BuildGroomDataflowAsset(UGroomAsset* GroomAsset)
+	bool BuildGroomDataflowAsset(UGroomAsset* GroomAsset)
 	{
 		// Create a new Dataflow asset
 		const FString DataflowPath = FPackageName::GetLongPackagePath(GroomAsset->GetOutermost()->GetName());
@@ -210,7 +210,10 @@ namespace UE::Groom
 
 			// Set the Dataflow to the groom asset
 			GroomAsset->GetDataflowSettings().SetDataflowAsset(Dataflow);
+
+			return true;
 		}
+		return false;
 	}
 }
 
