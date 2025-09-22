@@ -7,7 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "MovieSceneSequence.h"
 
-/** Sequencer base filter for all Sequencer filters (Sequencer, Navigation Tool, etc.) */
+/** Sequencer base filter for all Sequencer filters (Sequencer and Sequence Navigator) */
 template<typename InFilterType>
 class FSequencerFilterBase
 	: public FFilterBase<InFilterType>

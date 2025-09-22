@@ -16,13 +16,13 @@ namespace UE::SequenceNavigator
 
 class INavigationTool;
 
-/** Manages a Navigation Tool tab, including its visible state settings in USequencerSettings */
+/** Manages a tool instance tab, including its visible state settings in USequencerSettings */
 class FNavigationToolTab : public TSharedFromThis<FNavigationToolTab>
 {
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisibilityChanged, const bool /*bInVisible*/);
 
-	/** @return Returns the auto generated tool tab id using the passed in ISequencer.
+	/** @return Returns the auto generated tool instance tab id using the passed in ISequencer.
 	 * Tool tab ids are based on the sequencer instance settings name. */
 	static FName StaticToolTabId(const ISequencer& InSequencer);
 
@@ -31,13 +31,13 @@ public:
 	void Init();
 	void Shutdown();
 
-	/** @return True if the USequencerSettings setting for the Navigation Tool is set to visible */
+	/** @return True if the USequencerSettings setting for the tool instance is set to visible */
 	bool ShouldShowToolTab() const;
 
-	/** @return True if the Navigation Tool tab is visible */
+	/** @return True if the tool instance tab is visible */
 	bool IsToolTabVisible() const;
 
-	/** Shows or hides the Navigation Tool tab and toggles the state in the saved settings */
+	/** Shows or hides the tool instance tab and toggles the state in the saved settings */
 	void ShowHideToolTab(const bool bInVisible);
 
 	void ToggleToolTabVisible();

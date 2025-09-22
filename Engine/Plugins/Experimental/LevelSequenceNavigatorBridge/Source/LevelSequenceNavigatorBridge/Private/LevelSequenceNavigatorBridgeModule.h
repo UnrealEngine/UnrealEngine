@@ -24,6 +24,6 @@ private:
 	FDelegateHandle SequencerCreatedHandle;
 	FDelegateHandle SequencerClosedHandle;
 
-	/** The provider that supplies data and extends the Navigation Tool */
+	/** The provider that supplies data and extends the Sequence Navigator */
 	TSharedPtr<FLevelSequenceNavigationToolProvider> NavigationToolProvider;
 };

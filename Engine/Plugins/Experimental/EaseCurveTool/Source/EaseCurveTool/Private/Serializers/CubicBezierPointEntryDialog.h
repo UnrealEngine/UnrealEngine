@@ -62,4 +62,4 @@ protected:
 	bool bLastAddedSuccessfully = false;
 };
 
-} // namespace UE::SequenceNavigator
+} // namespace UE::EaseCurveTool

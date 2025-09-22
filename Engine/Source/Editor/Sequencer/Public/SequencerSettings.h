@@ -572,9 +572,9 @@ public:
 	/** Sets how the asset thumbnail is captured when the sequence is saved.  */
 	UE_API void SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue);
 
-	/** @return True if the Navigation Tool is visible */
+	/** @return True if the Sequence Navigator is visible */
 	bool IsNavigationToolVisible() const { return bNavigationToolVisible; }
-	/** Sets the visibility of the Navigation Tool */
+	/** Sets the visibility of the Sequence Navigator */
 	UE_API void SetNavigationToolVisible(const bool bInVisible);
 
 protected:
@@ -920,8 +920,8 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = General, meta = (EditCondition="ShouldShowThumbnailCaptureSettings()", EditConditionHides))
 	FSequencerThumbnailCaptureSettings ThumbnailCaptureSettings;
 
-	/** Last saved visibility of the Navigation Tool to restore after closed */
-	UPROPERTY(config, EditAnywhere, Category = General)
+	/** Last saved visibility of the Sequence Navigator to restore after closed */
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (DisplayName = "Sequence Navigator Visible"))
 	bool bNavigationToolVisible;
 
 	UFUNCTION()

@@ -387,6 +387,6 @@ void FCubicBezierPointEntryDialog::ResetDialog()
 	Point2 = FVector2d::ZeroVector;
 }
 
-} // namespace UE::SequenceNavigator
+} // namespace UE::EaseCurveTool
 
 #undef LOCTEXT_NAMESPACE

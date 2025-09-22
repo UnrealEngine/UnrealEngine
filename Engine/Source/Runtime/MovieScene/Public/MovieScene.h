@@ -131,7 +131,7 @@ struct FMovieSceneEditorData
 	UPROPERTY()
 	FFloatRange ViewRange_DEPRECATED;
 
-	/** Saved Navigation Tool state to restore */
+	/** Saved Sequence Navigator state to restore */
 	UPROPERTY()
 	FNavigationToolSaveState NavigationToolState;
 

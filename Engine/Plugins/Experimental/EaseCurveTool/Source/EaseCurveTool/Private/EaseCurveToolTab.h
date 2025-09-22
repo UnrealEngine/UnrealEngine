@@ -30,13 +30,13 @@ public:
 	void Init();
 	void Shutdown();
 
-	/** @return True if the USequencerSettings setting for the Navigation Tool is set to visible */
+	/** @return True if the USequencerSettings setting for the tool is set to visible */
 	bool ShouldShowToolTab() const;
 
-	/** @return True if the Navigation Tool tab is visible */
+	/** @return True if the tool tab is visible */
 	bool IsToolTabVisible() const;
 
-	/** Shows or hides the Navigation Tool tab and toggles the state in the saved settings */
+	/** Shows or hides the tool tab and toggles the state in the saved settings */
 	void ShowHideToolTab(const bool bInVisible);
 
 	void ToggleToolTabVisible();
