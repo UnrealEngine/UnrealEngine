@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if WITH_EDITOR
-
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -112,5 +110,3 @@ private:
 	EnumGroupList EnumGroups;
 	FOnSelectionChanged OnSelectionChanged;
 };
-
-#endif
