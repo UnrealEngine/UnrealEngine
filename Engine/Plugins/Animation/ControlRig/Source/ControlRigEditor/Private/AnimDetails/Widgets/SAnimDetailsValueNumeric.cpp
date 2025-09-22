@@ -29,7 +29,7 @@ namespace UE::ControlRigEditor
 			TOptional<NumericType> SliderMinValue;
 			TOptional<NumericType> SliderMaxValue;
 			double SliderExponent = 1.0;
-			double Delta = 1.0;
+			double Delta = 0.0;
 			float ShiftMultiplier = 10.f;
 			float CtrlMultiplier = 0.1f;
 			bool SupportDynamicSliderMaxValue = false;
@@ -257,8 +257,8 @@ namespace UE::ControlRigEditor
 			.SupportDynamicSliderMaxValue(PropertyMetaData.SupportDynamicSliderMaxValue)
 			.MinValue(PropertyMetaData.MinValue)
 			.MaxValue(PropertyMetaData.MaxValue)
-			.MinSliderValue(PropertyMetaData.SliderMinValue)
-			.MaxSliderValue(PropertyMetaData.SliderMaxValue)
+			.MaxSliderValue(PropertyMetaData.SliderMinValue)
+			.MinSliderValue(PropertyMetaData.SliderMaxValue)
 			.ShiftMultiplier(PropertyMetaData.ShiftMultiplier)
 			.CtrlMultiplier(PropertyMetaData.CtrlMultiplier)
 			.SliderExponent(PropertyMetaData.SliderExponent)
