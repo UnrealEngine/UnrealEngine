@@ -2,6 +2,7 @@
 
 #include "Backends/MoverNetworkPhysicsLiaisonBase.h"
 
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "MovementModeStateMachine.h"
 #include "PBDRigidsSolver.h"
 #include "Chaos/PhysicsObjectInterface.h"
@@ -823,11 +824,15 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 		MoverComp.ProcessFirstSimTickAfterRollback(TimeStep);
 	}
 
+
 	//@todo DanH: Invoking the FSM OnSimulationTick can sometimes trigger AdvanceToNextMode to happen on the PT
 	// Tick the actual simulation. This is where the proposed moves are queried and executed, affecting change to the moving actor's gameplay state and captured in the output sim state
 	FMoverTickStartData TickStartData(Input.InputCmd, Input.SyncState, FMoverAuxStateContext());
 	FMoverTickEndData TickEndData;
 	TickEndData.SyncState = TickStartData.SyncState;
+
+	MoverComp.RollbackBlackboard_InternalWrapper->BeginSimulationFrame(TimeStep);
+
 
 	MoverComp.ModeFSM->OnSimulationTick(MoverComp.UpdatedComponent, MoverComp.UpdatedCompAsPrimitive, MoverComp.GetSimBlackboard_Mutable(), TickStartData, TimeStep, TickEndData);
 
@@ -853,6 +858,9 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 
 		//@todo DanH: Does the base need to concern itself with setting W on the particle?
 	}
+
+	MoverComp.RollbackBlackboard_InternalWrapper->EndSimulationFrame();
+
 }
 
 Chaos::FPhysicsObject* UMoverNetworkPhysicsLiaisonComponentBase::GetControlledPhysicsObject() const
