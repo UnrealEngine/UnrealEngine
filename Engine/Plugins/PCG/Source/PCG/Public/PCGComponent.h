@@ -688,7 +688,7 @@ private:
 	UE_API void PostCleanupGraph(bool bRemoveComponents);
 	UE_API void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
 	UE_API void CleanupUnusedManagedResources();
-	UE_API void ClearGraphGeneratedOutput();
+	UE_API void ClearGraphGeneratedOutput(bool bClearLoadedPreviewData = false);
 	UE_API bool MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChild);
 
 	/** Called as part of the RerunConstructionScript, just takes resources as-is, assumes current state is empty + the resources have been retargeted if needed */
@@ -762,6 +762,9 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPCGManagedResource>> LoadedPreviewResources;
+
+	UPROPERTY(Transient)
+	FPCGDataCollection LoadedPreviewGeneratedGraphOutput;
 
 	UPROPERTY(Transient, VisibleInstanceOnly, Category = Debug)
 	bool bGenerationInProgress = false;
