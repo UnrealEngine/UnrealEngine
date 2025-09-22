@@ -156,6 +156,12 @@ namespace Electra
 			Live,							//!< A live presentation
 		};
 
+		enum class EReplayEventType
+		{
+			NoReplay,
+			IsReplay
+		};
+
 		enum class ESearchType
 		{
 			Closest,				//!< Find closest match
@@ -223,19 +229,33 @@ namespace Electra
 				switch(s)
 				{
 					case EType::Found:
+					{
 						return TEXT("Found");
+					}
 					case EType::NotFound:
+					{
 						return TEXT("Not found");
+					}
 					case EType::PastEOS:
+					{
 						return TEXT("Behind EOF");
+					}
 					case EType::BeforeStart:
+					{
 						return TEXT("Before start");
+					}
 					case EType::TryAgainLater:
+					{
 						return TEXT("Try again later");
+					}
 					case EType::NotLoaded:
+					{
 						return TEXT("Not loaded");
+					}
 					default:
+					{
 						return TEXT("undefined");
+					}
 				}
 			}
 		protected:
@@ -253,6 +273,9 @@ namespace Electra
 		//
 		//! Returns the type of this presentation, either on-demand or live.
 		virtual EType GetPresentationType() const = 0;
+
+		//! Returns the type of replay event.
+		virtual EReplayEventType GetReplayType() const = 0;
 
 		//! Returns the low-latency descriptor, if any. May return nullptr if there is none.
 		virtual TSharedPtrTS<const FLowLatencyDescriptor> GetLowLatencyDescriptor() const = 0;
@@ -384,6 +407,13 @@ namespace Electra
 		//! For presentations with dynamic content changes (eg. DASH xlink:onRequest Periods) the content may need to be updated
 		//! again. This is different to internal seeking for retry purposes where content will not be re-resolved.
 		virtual void UpdateDynamicRefetchCounter() = 0;
+
+		/**
+		 * Prepares the manifest for looping. This does not normally do anything except for when this is a replay,
+		 * in which case the internal timestamps may be modified such that the entire presentation is shifted into
+		 * the future by one presentation duration.
+		 */
+		virtual void PrepareForLooping(int32 InNumLoopsToAdd) = 0;
 
 		enum class EClockSyncType
 		{

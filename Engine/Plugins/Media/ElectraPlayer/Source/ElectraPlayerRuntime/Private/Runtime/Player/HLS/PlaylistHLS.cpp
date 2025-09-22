@@ -2238,6 +2238,11 @@ IManifest::EType FActiveHLSPlaylist::GetPresentationType() const
 	return (TimelineMediaAsset->PlaylistType == FPlaylistParserHLS::EPlaylistType::VOD || TimelineMediaAsset->bHasEndList) ? IManifest::EType::OnDemand : IManifest::EType::Live;
 }
 
+IManifest::EReplayEventType FActiveHLSPlaylist::GetReplayType() const
+{
+	return IManifest::EReplayEventType::NoReplay;
+}
+
 TSharedPtrTS<const FLowLatencyDescriptor> FActiveHLSPlaylist::GetLowLatencyDescriptor() const
 {
 	return nullptr;
@@ -2376,6 +2381,10 @@ void FActiveHLSPlaylist::UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataP
 void FActiveHLSPlaylist::UpdateDynamicRefetchCounter()
 {
 	// Not used with HLS
+}
+
+void FActiveHLSPlaylist::PrepareForLooping(int32 InNumLoopsToAdd)
+{
 }
 
 void FActiveHLSPlaylist::TriggerClockSync(EClockSyncType InClockSyncType)

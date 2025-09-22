@@ -338,14 +338,25 @@ namespace Electra
 			ValuePairs[i].FindChar(TCHAR('='), EqPos);
 			FQueryParam qp;
 			bool bOk = true;
-			if (bPerformUrlDecoding)
+			FString k, v;
+			if (EqPos != INDEX_NONE)
 			{
-				bOk = UrlDecode(qp.Name, ValuePairs[i].Mid(0, EqPos)) && UrlDecode(qp.Value, ValuePairs[i].Mid(EqPos+1));
+				k = ValuePairs[i].Mid(0, EqPos);
+				v = ValuePairs[i].Mid(EqPos+1);
 			}
 			else
 			{
-				qp.Name = ValuePairs[i].Mid(0, EqPos);
-				qp.Value = ValuePairs[i].Mid(EqPos+1);
+				k = ValuePairs[i];
+			}
+
+			if (bPerformUrlDecoding)
+			{
+				bOk = UrlDecode(qp.Name, k) && UrlDecode(qp.Value, v);
+			}
+			else
+			{
+				qp.Name = MoveTemp(k);
+				qp.Value = MoveTemp(v);
 			}
 			if (bOk)
 			{

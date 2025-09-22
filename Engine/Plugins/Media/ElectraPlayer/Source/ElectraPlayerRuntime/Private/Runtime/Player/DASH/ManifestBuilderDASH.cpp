@@ -1193,6 +1193,7 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 		}
 		if (Params.Num())
 		{
+			OriginalPresentationDuration = GetDuration();
 			EpicEventType = bStaticStart ? EEpicEventType::Static : EEpicEventType::Dynamic;
 			// Get the event start time. This is either a Posix time in seconds since the Epoch (1/1/1970) or the special
 			// word 'now' optionally followed by a value to be added or subtracted from now.
@@ -1248,6 +1249,26 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 	}
 }
 
+void FManifestDASHInternal::PrepareEpicEventForLooping(int32 InNumLoopsToAdd)
+{
+	check(OriginalPresentationDuration.IsValid());
+	if (OriginalPresentationDuration.IsValid())
+	{
+		FTimeValue ast = GetAnchorTime();
+		FTimeValue AddDur = OriginalPresentationDuration * InNumLoopsToAdd;
+		FTimeValue Start = ast + AddDur;
+		MPDRoot->SetAvailabilityStartTime(Start);
+		if (EpicEventType == EEpicEventType::Dynamic)
+		{
+			MPDRoot->SetPublishTime(Start);
+		}
+		for(auto &Period : GetPeriods())
+		{
+			Period->StartAST += AddDur;
+			Period->EndAST += AddDur;
+		}
+	}
+}
 
 
 FErrorDetail FManifestDASHInternal::Build(IPlayerSessionServices* InPlayerSessionServices, TSharedPtr<FDashMPD_MPDType, ESPMode::ThreadSafe> InMPDRoot, TArray<TWeakPtrTS<IDashMPDElement>> InXLinkElements)

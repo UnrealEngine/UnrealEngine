@@ -30,6 +30,8 @@ public:
 	FErrorDetail Build(TSharedPtrTS<IParserMKV> MP4Parser, const FString& URL, const HTTP::FConnectionInfo& InConnectionInfo);
 
 	EType GetPresentationType() const override;
+	EReplayEventType GetReplayType() const override
+	{ return IManifest::EReplayEventType::NoReplay; }
 	TSharedPtrTS<const FLowLatencyDescriptor> GetLowLatencyDescriptor() const override
 	{ return nullptr; }
 	FTimeValue CalculateCurrentLiveLatency(const FTimeValue& InCurrentPlaybackPosition, const FTimeValue& InEncoderLatency, bool bViaLatencyElement) const override
@@ -64,6 +66,8 @@ public:
 	TRangeSet<double> GetPossiblePlaybackRates(EPlayRateType InForType) const override;
 	TSharedPtrTS<IProducerReferenceTimeInfo> GetProducerReferenceTimeInfo(int64 ID) const override;
 	void UpdateDynamicRefetchCounter() override;
+	void PrepareForLooping(int32 InNumLoopsToAdd) override
+	{ }
 	void TriggerClockSync(EClockSyncType InClockSyncType) override;
 	void TriggerPlaylistRefresh() override;
 	void ReachedStableBuffer() override
