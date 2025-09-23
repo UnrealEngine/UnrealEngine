@@ -154,12 +154,12 @@ namespace UE::Chaos::FleshGenerator
 		const USkeletalMesh* SkeletalMesh = SimResource.SkeletalComponent->GetSkeletalMeshAsset();
 		if (RestCollection && DynamicCollection && SkeletalMesh)
 		{
-			const FFleshCollection* FleshCollection = RestCollection->GetCollection();
+			TSharedPtr<const FFleshCollection> FleshCollection = RestCollection->GetFleshCollection();
 			const TManagedArray<FVector3f>* RestVertices = RestCollection->FindPositions();
 			const TManagedArray<FVector3f>* SimulatedVertices = DynamicCollection->FindPositions();
 			if (FleshCollection && RestVertices && SimulatedVertices)
 			{
-				ChaosFlesh::BoundSurfacePositions(SkeletalMesh, FleshCollection, RestVertices, SimulatedVertices, Positions);
+				ChaosFlesh::BoundSurfacePositions(SkeletalMesh, FleshCollection.Get(), RestVertices, SimulatedVertices, Positions);
 			}
 		}
 		return Positions;

@@ -715,8 +715,7 @@ const FFleshCollection* FChaosFleshDeformableGPUManager::GetRestCollection() con
 		return nullptr;
 	}
 
-	const FFleshCollection* RestCollection = RestCollectionAsset->GetCollection();
-	return RestCollection; // can be null
+	return RestCollectionAsset->GetFleshCollection().Get(); // can be null
 }
 
 const TManagedArray<FVector3f>* FChaosFleshDeformableGPUManager::GetRestVertexArray() const

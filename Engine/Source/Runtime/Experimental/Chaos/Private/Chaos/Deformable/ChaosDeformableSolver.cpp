@@ -933,15 +933,17 @@ namespace Chaos::Softs
 
 		const Chaos::FRange& Range = Proxy.GetSolverParticleRange();
 		const FManagedArrayCollection& Rest = Proxy.GetRestCollection();
-		const TManagedArray<FIntVector4>& Tetrahedron = Rest.GetAttribute<FIntVector4>("Tetrahedron", "Tetrahedral");
-		if (uint32 NumElements = Tetrahedron.Num())
+		if (const TManagedArray<FIntVector4>* Tetrahedron = Rest.FindAttributeTyped<FIntVector4>("Tetrahedron", "Tetrahedral"))
 		{
-			const Chaos::Softs::FSolverParticles& P = Evolution->Particles();
-			for (uint32 edx = 0; edx < NumElements; ++edx)
+			if (uint32 NumElements = Tetrahedron->Num())
 			{
-				auto T = ChaosTet(Tetrahedron[edx], Range.Start);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(
-					DoubleVert(P.GetX(T[0])), FColor::Blue, false, -1.0f, 0, GDeformableDebugParams.ParticleRadius);
+				const Chaos::Softs::FSolverParticles& P = Evolution->Particles();
+				for (uint32 edx = 0; edx < NumElements; ++edx)
+				{
+					auto T = ChaosTet((*Tetrahedron)[edx], Range.Start);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(
+						DoubleVert(P.GetX(T[0])), FColor::Blue, false, -1.0f, 0, GDeformableDebugParams.ParticleRadius);
+				}
 			}
 		}
 #endif
@@ -988,163 +990,165 @@ namespace Chaos::Softs
 			}
 		}
 
-		const TManagedArray<FIntVector4>& Tetrahedron = Rest.GetAttribute<FIntVector4>("Tetrahedron", "Tetrahedral");
-		if (uint32 NumElements = Tetrahedron.Num())
+		if (const TManagedArray<FIntVector4>* Tetrahedron = Rest.FindAttributeTyped<FIntVector4>("Tetrahedron", "Tetrahedral"))
 		{
-			// Add Tetrahedral Elements Node
-			TArray<Chaos::TVec4<int32>> Elements;
-			Elements.SetNum(NumElements);
-			for (uint32 edx = 0; edx < NumElements; ++edx)
+			if (uint32 NumElements = Tetrahedron->Num())
 			{
-				Elements[edx] = ChaosTet(Tetrahedron[edx], Range.Start);
-			}
-
-			if (Property.bUseGridBasedConstraints)
-			{
-				int32 ElementsOffset = AllElements->Num();
-				AllElements->SetNum(ElementsOffset + NumElements);
+				// Add Tetrahedral Elements Node
+				TArray<Chaos::TVec4<int32>> Elements;
+				Elements.SetNum(NumElements);
 				for (uint32 edx = 0; edx < NumElements; ++edx)
 				{
-					(*AllElements)[edx + ElementsOffset] = ChaosTet(Tetrahedron[edx], Range.Start);
+					Elements[edx] = ChaosTet((*Tetrahedron)[edx], Range.Start);
 				}
 
-			}
-
-			if (Rest.HasAttributes({ FManagedArrayCollection::TManagedType<FSolverReal>("Stiffness", FGeometryCollection::VerticesGroup) }))
-			{
-				uint32 NumParticles = Rest.NumElements(FGeometryCollection::VerticesGroup);
-
-				//StiffnessWithMultiplier.Init(0.f, NumParticles);
-				FSolverReal StiffnessMultiplier = 1.f;
-				FSolverReal IncompressibilityMultiplier = 1.f;
-				FSolverReal InflationMultiplier = 1.f;
-
-				if (const UObject* Owner = this->MObjects[Range.Start]) {
-					FFleshThreadingProxy::FFleshInputBuffer* FleshInputBuffer = nullptr;
-					if (this->CurrentInputPackage->ObjectMap.Contains(Owner))
-					{
-						FleshInputBuffer = this->CurrentInputPackage->ObjectMap[Owner]->As<FFleshThreadingProxy::FFleshInputBuffer>();
-						if (FleshInputBuffer)
-						{
-							IncompressibilityMultiplier = FleshInputBuffer->IncompressibilityMultiplier;
-							InflationMultiplier = FleshInputBuffer->InflationMultiplier;
-						}
-					}
-				}
-				const TManagedArray<FSolverReal>* StiffnessArray = Rest.FindAttribute<FSolverReal>("Stiffness", FGeometryCollection::VerticesGroup);
-				TArray<FSolverReal> TetStiffness;
-				TetStiffness.Init(0.f, Elements.Num());
-				if (StiffnessArray)
+				if (Property.bUseGridBasedConstraints)
 				{
-					for (int32 edx = 0; edx < Elements.Num(); edx++)
-					{
-						TetStiffness[edx] = (StiffnessWithMultiplier[Tetrahedron[edx].X] + StiffnessWithMultiplier[Tetrahedron[edx].Y]
-							+ StiffnessWithMultiplier[Tetrahedron[edx].Z] + StiffnessWithMultiplier[Tetrahedron[edx].W]) / 4.f;
-					}
-				}
-
-				const TManagedArray<FSolverReal>* IncompressibilityArray = Rest.FindAttribute<FSolverReal>("Incompressibility", FGeometryCollection::VerticesGroup);
-				TArray<FSolverReal> TetNu, AlphaJMesh, IncompressibilityWithMultiplier, InflationWithMultiplier;
-				TetNu.Init(.3f, Elements.Num());
-
-				IncompressibilityWithMultiplier.Init(0.f, NumParticles);
-				InflationWithMultiplier.Init(0.f, NumParticles);
-				if (IncompressibilityArray)
-				{
-					for (uint32 vdx = 0; vdx < NumParticles; ++vdx)
-					{
-						IncompressibilityWithMultiplier[vdx] = (*IncompressibilityArray)[vdx] * IncompressibilityMultiplier;
-					}
-					for (int32 edx = 0; edx < Elements.Num(); edx++)
-					{
-						TetNu[edx] = (IncompressibilityWithMultiplier[Tetrahedron[edx].X] + IncompressibilityWithMultiplier[Tetrahedron[edx].Y]
-							+ IncompressibilityWithMultiplier[Tetrahedron[edx].Z] + IncompressibilityWithMultiplier[Tetrahedron[edx].W]) / 4.f;
-					}
-				}
-
-				const TManagedArray<FSolverReal>* InflationArray = Rest.FindAttribute<FSolverReal>("Inflation", FGeometryCollection::VerticesGroup);
-				AlphaJMesh.Init(1.f, Elements.Num());
-				if (InflationArray)
-				{
-					for (uint32 vdx = 0; vdx < NumParticles; ++vdx)
-					{
-						InflationWithMultiplier[vdx] = (*InflationArray)[vdx] * InflationMultiplier;
-					}
-					for (int32 edx = 0; edx < Elements.Num(); edx++)
-					{
-						AlphaJMesh[edx] = (InflationWithMultiplier[Tetrahedron[edx].X] + InflationWithMultiplier[Tetrahedron[edx].Y]
-							+ InflationWithMultiplier[Tetrahedron[edx].Z] + InflationWithMultiplier[Tetrahedron[edx].W]) / 4.f;
-					}
-				}
-
-				if (Property.bUseGaussSeidelConstraints)
-				{
-					int32 ElementsOffset = AllTetEMeshArray->Num();
-					AllTetEMeshArray->SetNum(ElementsOffset + NumElements);
-					AllTetNuMeshArray->SetNum(ElementsOffset + NumElements);
-					AllTetAlphaJArray->SetNum(ElementsOffset + NumElements);
-						
+					int32 ElementsOffset = AllElements->Num();
+					AllElements->SetNum(ElementsOffset + NumElements);
 					for (uint32 edx = 0; edx < NumElements; ++edx)
 					{
-						(*AllTetEMeshArray)[edx + ElementsOffset] = TetStiffness[edx];
-						(*AllTetNuMeshArray)[edx + ElementsOffset] = TetNu[edx];
-						(*AllTetAlphaJArray)[edx + ElementsOffset] = AlphaJMesh[edx];
+						(*AllElements)[edx + ElementsOffset] = ChaosTet((*Tetrahedron)[edx], Range.Start);
 					}
+
 				}
 
-
-				if (Property.bEnableCorotatedConstraints)
+				if (Rest.HasAttributes({ FManagedArrayCollection::TManagedType<FSolverReal>("Stiffness", FGeometryCollection::VerticesGroup) }))
 				{
+					uint32 NumParticles = Rest.NumElements(FGeometryCollection::VerticesGroup);
 
-					int32 InitIndex = Evolution->AddConstraintInitRange(1, true);
-					int32 ConstraintIndex = Evolution->AddConstraintRuleRange(1, true);
+					//StiffnessWithMultiplier.Init(0.f, NumParticles);
+					FSolverReal StiffnessMultiplier = 1.f;
+					FSolverReal IncompressibilityMultiplier = 1.f;
+					FSolverReal InflationMultiplier = 1.f;
 
-					if (Property.bDoBlended)
-					{
-						FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>* BlendedCorotatedConstraint =
-							new FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>(
-								Evolution->Particles(), Elements, TetStiffness, (FSolverReal).3,/*bRecordMetric = */false, Property.BlendedZeta);
-
-						Evolution->ConstraintInits()[InitIndex] =
-							[BlendedCorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
+					if (const UObject* Owner = this->MObjects[Range.Start]) {
+						FFleshThreadingProxy::FFleshInputBuffer* FleshInputBuffer = nullptr;
+						if (this->CurrentInputPackage->ObjectMap.Contains(Owner))
 						{
-							BlendedCorotatedConstraint->Init();
-						};
-
-						Evolution->ConstraintRules()[ConstraintIndex] =
-							[BlendedCorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
-						{
-							BlendedCorotatedConstraint->ApplyInParallel(InParticles, Dt);
-						};
-
-						BlendedCorotatedConstraints.Add(TUniquePtr<FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>>(BlendedCorotatedConstraint));
-
+							FleshInputBuffer = this->CurrentInputPackage->ObjectMap[Owner]->As<FFleshThreadingProxy::FFleshInputBuffer>();
+							if (FleshInputBuffer)
+							{
+								IncompressibilityMultiplier = FleshInputBuffer->IncompressibilityMultiplier;
+								InflationMultiplier = FleshInputBuffer->InflationMultiplier;
+							}
+						}
 					}
-					else
+					const TManagedArray<FSolverReal>* StiffnessArray = Rest.FindAttribute<FSolverReal>("Stiffness", FGeometryCollection::VerticesGroup);
+					TArray<FSolverReal> TetStiffness;
+					TetStiffness.Init(0.f, Elements.Num());
+					if (StiffnessArray)
 					{
-						FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>* CorotatedConstraint =
-							new FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>(
-								Evolution->Particles(), Elements, TetStiffness, TetNu, MoveTemp(AlphaJMesh), GDeformableXPBDCorotatedParams);
-
-						Evolution->ConstraintInits()[InitIndex] =
-							[CorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
+						for (int32 edx = 0; edx < Elements.Num(); edx++)
 						{
-							CorotatedConstraint->Init();
-						};
-
-						Evolution->ConstraintRules()[ConstraintIndex] =
-							[CorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
-						{
-							CorotatedConstraint->ApplyInParallel(InParticles, Dt);
-						};
-
-						CorotatedConstraints.Add(TUniquePtr<FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>>(CorotatedConstraint));
+							TetStiffness[edx] = (StiffnessWithMultiplier[(*Tetrahedron)[edx].X] + StiffnessWithMultiplier[(*Tetrahedron)[edx].Y]
+								+ StiffnessWithMultiplier[(*Tetrahedron)[edx].Z] + StiffnessWithMultiplier[(*Tetrahedron)[edx].W]) / 4.f;
+						}
 					}
+
+					const TManagedArray<FSolverReal>* IncompressibilityArray = Rest.FindAttribute<FSolverReal>("Incompressibility", FGeometryCollection::VerticesGroup);
+					TArray<FSolverReal> TetNu, AlphaJMesh, IncompressibilityWithMultiplier, InflationWithMultiplier;
+					TetNu.Init(.3f, Elements.Num());
+
+					IncompressibilityWithMultiplier.Init(0.f, NumParticles);
+					InflationWithMultiplier.Init(0.f, NumParticles);
+					if (IncompressibilityArray)
+					{
+						for (uint32 vdx = 0; vdx < NumParticles; ++vdx)
+						{
+							IncompressibilityWithMultiplier[vdx] = (*IncompressibilityArray)[vdx] * IncompressibilityMultiplier;
+						}
+						for (int32 edx = 0; edx < Elements.Num(); edx++)
+						{
+							TetNu[edx] = (IncompressibilityWithMultiplier[(*Tetrahedron)[edx].X] + IncompressibilityWithMultiplier[(*Tetrahedron)[edx].Y]
+								+ IncompressibilityWithMultiplier[(*Tetrahedron)[edx].Z] + IncompressibilityWithMultiplier[(*Tetrahedron)[edx].W]) / 4.f;
+						}
+					}
+
+					const TManagedArray<FSolverReal>* InflationArray = Rest.FindAttribute<FSolverReal>("Inflation", FGeometryCollection::VerticesGroup);
+					AlphaJMesh.Init(1.f, Elements.Num());
+					if (InflationArray)
+					{
+						for (uint32 vdx = 0; vdx < NumParticles; ++vdx)
+						{
+							InflationWithMultiplier[vdx] = (*InflationArray)[vdx] * InflationMultiplier;
+						}
+						for (int32 edx = 0; edx < Elements.Num(); edx++)
+						{
+							AlphaJMesh[edx] = (InflationWithMultiplier[(*Tetrahedron)[edx].X] + InflationWithMultiplier[(*Tetrahedron)[edx].Y]
+								+ InflationWithMultiplier[(*Tetrahedron)[edx].Z] + InflationWithMultiplier[(*Tetrahedron)[edx].W]) / 4.f;
+						}
+					}
+
+					if (Property.bUseGaussSeidelConstraints)
+					{
+						int32 ElementsOffset = AllTetEMeshArray->Num();
+						AllTetEMeshArray->SetNum(ElementsOffset + NumElements);
+						AllTetNuMeshArray->SetNum(ElementsOffset + NumElements);
+						AllTetAlphaJArray->SetNum(ElementsOffset + NumElements);
+
+						for (uint32 edx = 0; edx < NumElements; ++edx)
+						{
+							(*AllTetEMeshArray)[edx + ElementsOffset] = TetStiffness[edx];
+							(*AllTetNuMeshArray)[edx + ElementsOffset] = TetNu[edx];
+							(*AllTetAlphaJArray)[edx + ElementsOffset] = AlphaJMesh[edx];
+						}
+					}
+
+
+					if (Property.bEnableCorotatedConstraints)
+					{
+
+						int32 InitIndex = Evolution->AddConstraintInitRange(1, true);
+						int32 ConstraintIndex = Evolution->AddConstraintRuleRange(1, true);
+
+						if (Property.bDoBlended)
+						{
+							FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>* BlendedCorotatedConstraint =
+								new FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>(
+									Evolution->Particles(), Elements, TetStiffness, (FSolverReal).3,/*bRecordMetric = */false, Property.BlendedZeta);
+
+							Evolution->ConstraintInits()[InitIndex] =
+								[BlendedCorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
+								{
+									BlendedCorotatedConstraint->Init();
+								};
+
+							Evolution->ConstraintRules()[ConstraintIndex] =
+								[BlendedCorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
+								{
+									BlendedCorotatedConstraint->ApplyInParallel(InParticles, Dt);
+								};
+
+							BlendedCorotatedConstraints.Add(TUniquePtr<FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>>(BlendedCorotatedConstraint));
+
+						}
+						else
+						{
+							FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>* CorotatedConstraint =
+								new FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>(
+									Evolution->Particles(), Elements, TetStiffness, TetNu, MoveTemp(AlphaJMesh), GDeformableXPBDCorotatedParams);
+
+							Evolution->ConstraintInits()[InitIndex] =
+								[CorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
+								{
+									CorotatedConstraint->Init();
+								};
+
+							Evolution->ConstraintRules()[ConstraintIndex] =
+								[CorotatedConstraint](FSolverParticles& InParticles, const FSolverReal Dt)
+								{
+									CorotatedConstraint->ApplyInParallel(InParticles, Dt);
+								};
+
+							CorotatedConstraints.Add(TUniquePtr<FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>>(CorotatedConstraint));
+						}
+					}
+
+
 				}
-			
-				
-			}
 
+			}
 		}
 
 		Chaos::FRange AllUnconstrainedSurfaceElementsSkinRange(INDEX_NONE, INDEX_NONE), AllUnconstrainedSurfaceElementsCorotatedCodRange(INDEX_NONE, INDEX_NONE);
@@ -1276,19 +1280,19 @@ namespace Chaos::Softs
 		if (Property.bUseGridBasedConstraints)
 		{
 			auto ChaosTet = [](FIntVector4 V, int32 dp) { return Chaos::TVec4<int32>(dp + V.X, dp + V.Y, dp + V.Z, dp + V.W); };
-
 			const FManagedArrayCollection& Rest = Proxy.GetRestCollection();
-			const TManagedArray<FIntVector4>& Tetrahedron = Rest.GetAttribute<FIntVector4>("Tetrahedron", "Tetrahedral");
-
-			if (uint32 NumElements = Tetrahedron.Num())
+			if (const TManagedArray<FIntVector4>* Tetrahedron = Rest.FindAttributeTyped<FIntVector4>("Tetrahedron", "Tetrahedral"))
 			{
-				const Chaos::FRange& Range = Proxy.GetSolverParticleRange();
-
-				int32 ElementsOffset = AllElements->Num();
-				AllElements->SetNum(ElementsOffset + NumElements);
-				for (uint32 edx = 0; edx < NumElements; ++edx)
+				if (uint32 NumElements = Tetrahedron->Num())
 				{
-					(*AllElements)[edx + ElementsOffset] = ChaosTet(Tetrahedron[edx], Range.Start);
+					const Chaos::FRange& Range = Proxy.GetSolverParticleRange();
+
+					int32 ElementsOffset = AllElements->Num();
+					AllElements->SetNum(ElementsOffset + NumElements);
+					for (uint32 edx = 0; edx < NumElements; ++edx)
+					{
+						(*AllElements)[edx + ElementsOffset] = ChaosTet((*Tetrahedron)[edx], Range.Start);
+					}
 				}
 			}
 		}
@@ -1301,37 +1305,36 @@ namespace Chaos::Softs
 		if (Property.bUseGaussSeidelConstraints)
 		{
 			auto ChaosTet = [](FIntVector4 V, int32 dp) { return Chaos::TVec4<int32>(dp + V.X, dp + V.Y, dp + V.Z, dp + V.W); };
-
 			const FManagedArrayCollection& Rest = Proxy.GetRestCollection();
-			const TManagedArray<FIntVector4>& Tetrahedron = Rest.GetAttribute<FIntVector4>("Tetrahedron", "Tetrahedral");
-			const TManagedArray<TArray<int32>>& Tetrahedron1 = Rest.GetAttribute<TArray<int32>>("IncidentElements", "Vertices");
-			const TManagedArray<TArray<int32>>& Tetrahedron2 = Rest.GetAttribute<TArray<int32>>("IncidentElementsLocalIndex", "Vertices");
+			const TManagedArray<FIntVector4>* Tetrahedron = Rest.FindAttributeTyped<FIntVector4>("Tetrahedron", "Tetrahedral");
 			const TManagedArray<TArray<int32>>* IncidentElementsPointer = Rest.FindAttribute<TArray<int32>>("IncidentElements", "Vertices");
 			const TManagedArray<TArray<int32>>* IncidentElementsLocalPointer = Rest.FindAttribute<TArray<int32>>("IncidentElementsLocalIndex", "Vertices");
-
-			if (uint32 NumElements = Tetrahedron.Num())
+			if (Tetrahedron && IncidentElementsPointer && IncidentElementsLocalPointer)
 			{
-				const Chaos::FRange& Range = Proxy.GetSolverParticleRange();
+				if (uint32 NumElements = Tetrahedron->Num())
+				{
+					const Chaos::FRange& Range = Proxy.GetSolverParticleRange();
 
-				int32 ElementsOffset = AllElements->Num();
-				AllElements->SetNum(ElementsOffset + NumElements);
-				for (uint32 edx = 0; edx < NumElements; ++edx)
-				{
-					(*AllElements)[edx + ElementsOffset] = ChaosTet(Tetrahedron[edx], Range.Start);
-				}
-				if (uint32 NumIncident = IncidentElementsPointer->Num())
-				{
-					int32 IncidentOffSet = Range.Start;
-					AllIncidentElements->SetNum(IncidentOffSet + NumIncident); 
-					AllIncidentElementsLocal->SetNum(IncidentOffSet + NumIncident);
-					for (uint32 i = 0; i < NumIncident; ++i)
+					int32 ElementsOffset = AllElements->Num();
+					AllElements->SetNum(ElementsOffset + NumElements);
+					for (uint32 edx = 0; edx < NumElements; ++edx)
 					{
-						(*AllIncidentElements)[i + IncidentOffSet] = (*IncidentElementsPointer)[i];
-						for (int32 j = 0; j < (*AllIncidentElements)[i + IncidentOffSet].Num(); j++)
+						(*AllElements)[edx + ElementsOffset] = ChaosTet((*Tetrahedron)[edx], Range.Start);
+					}
+					if (uint32 NumIncident = IncidentElementsPointer->Num())
+					{
+						int32 IncidentOffSet = Range.Start;
+						AllIncidentElements->SetNum(IncidentOffSet + NumIncident);
+						AllIncidentElementsLocal->SetNum(IncidentOffSet + NumIncident);
+						for (uint32 i = 0; i < NumIncident; ++i)
 						{
-							(*AllIncidentElements)[i + IncidentOffSet][j] += ElementsOffset;
+							(*AllIncidentElements)[i + IncidentOffSet] = (*IncidentElementsPointer)[i];
+							for (int32 j = 0; j < (*AllIncidentElements)[i + IncidentOffSet].Num(); j++)
+							{
+								(*AllIncidentElements)[i + IncidentOffSet][j] += ElementsOffset;
+							}
+							(*AllIncidentElementsLocal)[i + IncidentOffSet] = (*IncidentElementsLocalPointer)[i];
 						}
-						(*AllIncidentElementsLocal)[i + IncidentOffSet] = (*IncidentElementsLocalPointer)[i];
 					}
 				}
 			}
@@ -1468,72 +1471,71 @@ namespace Chaos::Softs
 		SurfaceElements->SetNum(0);
 		TetmeshSurfaceElements->SetNum(0);
 		ParticleComponentIndex->SetNum(0);
+		SurfaceCollisionVertices->SetNum(0);
 		int ComponentOffset = 0;
 
 		for (FThreadingProxy* InProxy : UninitializedProxys_Internal)
 		{
 			if (FFleshThreadingProxy* Proxy = InProxy->As<FFleshThreadingProxy>())
 			{
-				if (const FManagedArrayCollection* Rest = &Proxy->GetRestCollection())
+				const FManagedArrayCollection& Rest = Proxy->GetRestCollection();
+				if (const TManagedArray<FVector3f>* Vertex = Rest.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
 				{
-					if (const TManagedArray<FVector3f>* Vertex = Rest->FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
+					if (const TManagedArray<FIntVector>* Indices = Rest.FindAttribute<FIntVector>("Indices", FGeometryCollection::FacesGroup))
 					{
-						if (const TManagedArray<FIntVector>* Indices = Rest->FindAttribute<FIntVector>("Indices", FGeometryCollection::FacesGroup))
+						int32 SurfaceOffset = SurfaceElements->Num();
+						SurfaceElements->SetNum(SurfaceOffset + Indices->Num());
+						TArray<int32> SurfaceVertices;
+						for (int32 i = 0; i < Indices->Num(); i++)
 						{
-							int32 SurfaceOffset = SurfaceElements->Num();
-							SurfaceElements->SetNum(SurfaceOffset + Indices->Num());
-							TArray<int32> SurfaceVertices;
-							for (int32 i = 0; i < Indices->Num(); i++)
+							for (int32 j = 0; j < 3; j++)
 							{
-								for (int32 j = 0; j < 3; j++)
+								(*SurfaceElements)[i + SurfaceOffset][j] = VertexOffset + (*Indices)[i][j];
+								SurfaceVertices.Add(VertexOffset + (*Indices)[i][j]);
+							}
+						}
+						TSet<int32> UniqueSurfaceVertices(SurfaceVertices);
+						GeometryCollection::Facades::FCollisionFacade CollisionFacade(Rest);
+						if (CollisionFacade.IsValid()) //Collision vertices are specified
+						{
+							for (int32 SurfaceVertexIdx : UniqueSurfaceVertices)
+							{
+								if (CollisionFacade.IsCollisionEnabled(SurfaceVertexIdx - VertexOffset))
 								{
-									(*SurfaceElements)[i + SurfaceOffset][j] = VertexOffset + (*Indices)[i][j];
-									SurfaceVertices.Add(VertexOffset + (*Indices)[i][j]);
+									SurfaceCollisionVertices->Add(SurfaceVertexIdx);
 								}
 							}
-							TSet<int32> UniqueSurfaceVertices(SurfaceVertices);
-							GeometryCollection::Facades::FCollisionFacade CollisionFacade(*Rest);
-							if (CollisionFacade.IsValid()) //Collision vertices are specified
+						}
+						else
+						{
+							SurfaceCollisionVertices->Append(UniqueSurfaceVertices.Array());
+						}
+					}
+
+					VertexOffset += Vertex->Num();
+
+					if (!Property.bDoInComponentSpringCollision || Property.bDoSphereRepulsion) //Component-Component collisions or sphere repulsion
+					{
+						int32 Offset = ParticleComponentIndex->Num();
+						ParticleComponentIndex->SetNum(ParticleComponentIndex->Num() + Vertex->Num());
+						for (int32 i = 0; i < Vertex->Num(); i++) {
+							(*ParticleComponentIndex)[i + Offset] = ComponentOffset;
+						}
+						int NewComponentOffset = ComponentOffset;
+						GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(Rest);
+						TArray<int32> ComponentIndex = MeshFacade.GetGeometryGroupIndexArray();
+						for (int32 i = 0; i < ComponentIndex.Num(); i++) {
+							if (ComponentIndex[i] < 0)
 							{
-								for (int32 SurfaceVertexIdx: UniqueSurfaceVertices)
-								{
-									if (CollisionFacade.IsCollisionEnabled(SurfaceVertexIdx - VertexOffset))
-									{
-										SurfaceCollisionVertices->Add(SurfaceVertexIdx);
-									}
-								}
+								(*ParticleComponentIndex)[i + Offset] = ComponentIndex[i]; //Isolated Nodes
 							}
 							else
 							{
-								SurfaceCollisionVertices->Append(UniqueSurfaceVertices.Array());
+								(*ParticleComponentIndex)[i + Offset] = ComponentOffset + ComponentIndex[i];
+								NewComponentOffset = NewComponentOffset < (*ParticleComponentIndex)[i + Offset] ? (*ParticleComponentIndex)[i + Offset] : NewComponentOffset;
 							}
 						}
-
-						VertexOffset += Vertex->Num();
-						
-						if (!Property.bDoInComponentSpringCollision || Property.bDoSphereRepulsion) //Component-Component collisions or sphere repulsion
-						{
-							int32 Offset = ParticleComponentIndex->Num();
-							ParticleComponentIndex->SetNum(ParticleComponentIndex->Num() + Vertex->Num());
-							for (int32 i = 0; i < Vertex->Num(); i++) {
-								(*ParticleComponentIndex)[i + Offset] = ComponentOffset;
-							}
-							int NewComponentOffset = ComponentOffset;
-							GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(*Rest);
-							TArray<int32> ComponentIndex = MeshFacade.GetGeometryGroupIndexArray();
-							for (int32 i = 0; i < ComponentIndex.Num(); i++) {
-								if (ComponentIndex[i] < 0)
-								{
-									(*ParticleComponentIndex)[i + Offset] = ComponentIndex[i]; //Isolated Nodes
-								}
-								else
-								{
-									(*ParticleComponentIndex)[i + Offset] = ComponentOffset + ComponentIndex[i];
-									NewComponentOffset = NewComponentOffset < (*ParticleComponentIndex)[i + Offset] ? (*ParticleComponentIndex)[i + Offset] : NewComponentOffset;
-								}
-							}
-							ComponentOffset = NewComponentOffset + 1;
-						}
+						ComponentOffset = NewComponentOffset + 1;
 					}
 				}
 			}
@@ -1547,60 +1549,58 @@ namespace Chaos::Softs
 		{
 			if (FFleshThreadingProxy* Proxy = InProxy->As<FFleshThreadingProxy>())
 			{
-				if (const FManagedArrayCollection* Rest = &Proxy->GetRestCollection())
+				const FManagedArrayCollection& Rest = Proxy->GetRestCollection();
+				if (const TManagedArray<FVector3f>* Vertex = Rest.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
 				{
-					if (const TManagedArray<FVector3f>* Vertex = Rest->FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
+					if (const TManagedArray<FIntVector>* Indices = Rest.FindAttribute<FIntVector>("Indices", FGeometryCollection::FacesGroup))
 					{
-						if (const TManagedArray<FIntVector>* Indices = Rest->FindAttribute<FIntVector>("Indices", FGeometryCollection::FacesGroup))
+						if (const TManagedArray<int32>* TriangleMeshIndices = Rest.FindAttribute<int32>("ObjectIndices", "TriangleMesh"))
 						{
-							if (const TManagedArray<int32>* TriangleMeshIndices = Rest->FindAttribute<int32>("ObjectIndices", "TriangleMesh"))
+							if (const TManagedArray<int32>* FaceStarts = Rest.FindAttribute<int32>("FaceStart", FGeometryCollection::GeometryGroup))
 							{
-								if (const TManagedArray<int32>* FaceStarts = Rest->FindAttribute<int32>("FaceStart", FGeometryCollection::GeometryGroup))
+								if (const TManagedArray<int32>* FaceCounts = Rest.FindAttribute<int32>("FaceCount", FGeometryCollection::GeometryGroup))
 								{
-									if (const TManagedArray<int32>* FaceCounts = Rest->FindAttribute<int32>("FaceCount", FGeometryCollection::GeometryGroup))
+									TSet<int32> TriMeshObjects;
+									for (const int32 ObjectIndex : (*TriangleMeshIndices))
 									{
-										TSet<int32> TriMeshObjects;
-										for (const int32 ObjectIndex: (*TriangleMeshIndices))
+										TriMeshObjects.Add(ObjectIndex);
+									}
+									for (int32 i = 0; i < FaceStarts->Num(); i++)
+									{
+										if (!TriMeshObjects.Contains(i))
 										{
-											TriMeshObjects.Add(ObjectIndex);
-										}
-										for (int32 i = 0; i < FaceStarts->Num(); i++) 
-										{
-											if (!TriMeshObjects.Contains(i))
-											{
-												const int32 FaceStartIndex = (*FaceStarts)[i];
-												const int32 FaceNum = (*FaceCounts)[i];
+											const int32 FaceStartIndex = (*FaceStarts)[i];
+											const int32 FaceNum = (*FaceCounts)[i];
 
-												int32 SurfaceOffset = TetmeshSurfaceElements->Num();
-												TetmeshSurfaceElements->SetNum(SurfaceOffset + FaceNum);
-												for (int32 e = FaceStartIndex; e < FaceStartIndex + FaceNum; e++)
+											int32 SurfaceOffset = TetmeshSurfaceElements->Num();
+											TetmeshSurfaceElements->SetNum(SurfaceOffset + FaceNum);
+											for (int32 e = FaceStartIndex; e < FaceStartIndex + FaceNum; e++)
+											{
+												for (int32 j = 0; j < 3; j++)
 												{
-													for (int32 j = 0; j < 3; j++)
-													{
-														(*TetmeshSurfaceElements)[e - FaceStartIndex + SurfaceOffset][j] = (*Indices)[e][j];
-													}
+													(*TetmeshSurfaceElements)[e - FaceStartIndex + SurfaceOffset][j] = (*Indices)[e][j];
 												}
 											}
 										}
 									}
 								}
-								
 							}
-							else
+
+						}
+						else
+						{
+							int32 SurfaceOffset = TetmeshSurfaceElements->Num();
+							TetmeshSurfaceElements->SetNum(SurfaceOffset + Indices->Num());
+							for (int32 i = 0; i < Indices->Num(); i++)
 							{
-								int32 SurfaceOffset = TetmeshSurfaceElements->Num();
-								TetmeshSurfaceElements->SetNum(SurfaceOffset + Indices->Num());
-								for (int32 i = 0; i < Indices->Num(); i++)
+								for (int32 j = 0; j < 3; j++)
 								{
-									for (int32 j = 0; j < 3; j++)
-									{
-										(*TetmeshSurfaceElements)[i + SurfaceOffset][j] = VertexOffset + (*Indices)[i][j];
-									}
+									(*TetmeshSurfaceElements)[i + SurfaceOffset][j] = VertexOffset + (*Indices)[i][j];
 								}
 							}
 						}
-						VertexOffset += Vertex->Num();
 					}
+					VertexOffset += Vertex->Num();
 				}
 			}
 		}
@@ -2028,6 +2028,26 @@ namespace Chaos::Softs
 		}
 	}
 
+	void FDeformableSolver::ResetGaussSeidelVariables()
+	{
+		AllElements.Reset(new TArray<Chaos::TVec4<int32>>());
+		AllIncidentElements.Reset(new TArray<TArray<int32>>());
+		AllIncidentElementsLocal.Reset(new TArray<TArray<int32>>());
+		AllTetEMeshArray.Reset(new TArray<FSolverReal>());
+		AllTetNuMeshArray.Reset(new TArray<FSolverReal>());
+		AllTetAlphaJArray.Reset(new TArray<FSolverReal>());
+		AllCorotatedCodEMeshArray.Reset(new TArray<FSolverReal>());
+		AllSkinEMeshArray.Reset(new TArray<FSolverReal>());	
+		MuscleIndexOffset.Empty();
+		AllUnconstrainedSurfaceElementsCorotatedCod.Reset(new TArray<Chaos::TVec3<int32>>());
+		AllUnconstrainedSurfaceElementsSkin.Reset(new TArray<Chaos::TVec3<int32>>());
+		GSWeakConstraints.Reset(new FGaussSeidelWeakConstraints<FSolverReal, FSolverParticles>({}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
+		GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicWeakConstraints<FSolverReal, FSolverParticles>(GDeformableXPBDWeakConstraintParams));
+		GSSphereRepulsionConstraints.Reset(new FGaussSeidelSphereRepulsionConstraints<FSolverReal, FSolverParticles>(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
+		GSVolumeConstraints.Reset(new FGaussSeidelUnilateralTetConstraints<Softs::FSolverReal, Softs::FSolverParticles>(Evolution->Particles(), {}, {}));
+		MuscleActivationConstraints.Reset(new FMuscleActivationConstraints<FSolverReal, FSolverParticles>());
+	}
+
 	void FDeformableSolver::RemoveSimulationObjects()
 	{
 		PERF_SCOPE(STAT_ChaosDeformableSolver_RemoveSimulationObjects);
@@ -2097,11 +2117,14 @@ namespace Chaos::Softs
 				}
 			}
 
+			ResetGaussSeidelVariables();
+
 			// regenerate all constraints
 			for (TPair< FThreadingProxy::FKey, TUniquePtr<FThreadingProxy> >& BaseProxyPair : Proxies)
 			{
 				if (FFleshThreadingProxy* Proxy = BaseProxyPair.Value->As<FFleshThreadingProxy>())
 				{
+					InitializeWeakConstraint(*Proxy);
 					InitializeMuscleActivation(*Proxy);
 					InitializeTetrahedralOrTriangleConstraint(*Proxy);
 					InitializeGridBasedConstraints(*Proxy);
@@ -2529,10 +2552,9 @@ namespace Chaos::Softs
 		TRACE_CPUPROFILER_EVENT_SCOPE(ChaosDeformableSolver_WriteFrame);
 		if (FFleshThreadingProxy* Proxy = InProxy.As<FFleshThreadingProxy>())
 		{
-			if (const FManagedArrayCollection* Rest = &Proxy->GetRestCollection())
+			const FManagedArrayCollection& Rest = Proxy->GetRestCollection();
+			if (SurfaceElements)
 			{
-				const TManagedArray<FIntVector>& Indices = Rest->GetAttribute<FIntVector>("Indices", FGeometryCollection::FacesGroup);
-
 				WriteTrisGEO(Evolution->Particles(), *SurfaceElements);
 				FString file = FPaths::ProjectDir();
 				file.Append(TEXT("/DebugOutput/DtLog.txt"));
