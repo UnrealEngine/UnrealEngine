@@ -60,7 +60,7 @@ extern ENGINE_API bool IsMaterialMapDDCEnabled();
  */
 extern ENGINE_API bool ShouldCompileODSCOnlyShaders();
 
-struct FJobObjectLimitationInfo;
+struct FShaderCompilerJobMemoryLimitInfo;
 
 struct FShaderJobCacheStoredOutput;
 class FShaderJobCache;
@@ -232,8 +232,6 @@ class FShaderCompileThreadRunnable : public FShaderCompileThreadRunnableBase
 	friend class FShaderCompilingManager;
 private:
 
-	const bool bEstimateCommittedMemory = false; // Must be true on POSIX/Wine where only a small subset of the Job Object functionality is implemented
-
 	/** Information about the active workers that this thread is tracking. */
 	TArray<TUniquePtr<struct FShaderCompileWorkerInfo>> WorkerInfos;
 	mutable FCriticalSection WorkerInfosLock;
@@ -334,11 +332,11 @@ private:
 	/** Checks it the memory limit for shader compile workers has been exceeded and suspend workers as needed. */
 	void CheckMemoryLimitViolation();
 
-	/** Queries the memory status of all worker processes. Either uses FResourceRestrictedJobObject or QueryEstimatedCommittedMemory() when running on POSIX/Wine. */
-	bool QueryMemoryStatus(FJobObjectLimitationInfo& OutInfo);
+	/** Queries the memory status of all worker processes. Uses FResourceProcessTreeMemory. */
+	bool QueryMemoryStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo);
 
-	/** Queries the status if the job object for all worker processes has violated the memory limitation. Either uses FResourceRestrictedJobObject or QueryEstimatedCommittedMemory() when running on POSIX/Wine. */
-	bool QueryMemoryLimitViolationStatus(FJobObjectLimitationInfo& OutInfo);
+	/** Queries the status if the worker processes have violated the memory limitation. Either uses FResourceProcessTreeMemory. */
+	bool QueryMemoryLimitViolationStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo);
 };
 
 class FShaderCompileUtilities

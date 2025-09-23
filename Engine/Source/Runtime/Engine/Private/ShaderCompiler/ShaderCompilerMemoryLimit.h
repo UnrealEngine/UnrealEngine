@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	ShaderCompilerMemoryLimit.h: Wrapper for Windows specific Job Object functionality.
+	ShaderCompilerMemoryLimit.h: Wrapper for Windows specific Process Tree functionality.
 =============================================================================*/
 
 #pragma once
@@ -9,78 +9,68 @@
 #include "CoreMinimal.h"
 #include "HAL/PlatformProcess.h"
 
-
-/** Output structure for polling job object limitation violation status. See FWindowsResourceRestrictedJobObject::QueryLimitViolationStatus(). */
-struct FJobObjectLimitationInfo
-{
-	/** Size (in bytes) of the job memory limitation. */
-	int64 MemoryLimit = 0;
-
-	/** Size (in bytes) of the job memory usage. When QueryLimitViolationStatus() returns true, this will be greater than JobMemoryLimit, since the job object violated the limitation requirements. */
-	int64 MemoryUsed = 0;
-};
-
-
 #if PLATFORM_WINDOWS
 
-#include "Windows/MinimalWindowsApi.h"
-#include "Windows/WindowsHWrapper.h"
-
-/** Wrapper lass for a resource restricted job object. This is only available on Windows and acts as a placeholder on other platforms. */
-class FWindowsResourceRestrictedJobObject
+/** Wrapper for measuring memory of a process tree. This is only available on Windows and acts as a placeholder on other platforms. */
+class FWindowsResourceProcessTreeMemory
 {
 public:
-	FWindowsResourceRestrictedJobObject(const FWindowsResourceRestrictedJobObject&) = delete;
-	FWindowsResourceRestrictedJobObject& operator = (const FWindowsResourceRestrictedJobObject&) = delete;
+	FWindowsResourceProcessTreeMemory(const FWindowsResourceProcessTreeMemory&) = delete;
+	FWindowsResourceProcessTreeMemory& operator = (const FWindowsResourceProcessTreeMemory&) = delete;
 
-	FWindowsResourceRestrictedJobObject(const FString& InJobName, int32 InitialJobMemoryLimitMiB = 0);
-	~FWindowsResourceRestrictedJobObject();
+	FWindowsResourceProcessTreeMemory() = default;
+	~FWindowsResourceProcessTreeMemory() = default;
 
-	/** Assigns the specified process to this job object. */
-	void AssignProcess(const FProcHandle& Process);
+	/** Add a ProcessId as the root of a set of processess to measure. */
+	void AddRootProcessId(uint32 ProcessId);
 
-	/** Sets the memory limitation for this job object in MiB. This must be greater than or equal to 1024 MiB. */
-	void SetMemoryLimit(int32 InJobMemoryLimitMiB);
+	/** Empty the list of ProcessIds to measure */
+	void Reset();
 
-	/** Queryies the status of the current memory usage. */
-	bool QueryStatus(FJobObjectLimitationInfo& OutInfo);
-
-	/** Queries the status of limitation violation notifications. */
-	bool QueryLimitViolationStatus(FJobObjectLimitationInfo& OutInfo);
+	/** Try and get the total memory used by all process and their children from AddRootProcessId. */
+	bool TryGetMemoryUsage(FPlatformProcessMemoryStats& OutStats);
 
 private:
-	static FString GetErrorMessage();
+	struct FProcessInfo {
+		uint32 ProcessId = 0;
+		uint32 ParentProcessId = 0;
+	};
 
-	bool IsValid() const;
+	/* The Process IDs we will measure */
+	TArray<uint32> RootProcessIds;
 
-	void CreateAndLinkCompletionPort();
+	/* All Processes in the system */
+	TArray<FProcessInfo> AllProcesses;
 
-private:
-	FString JobName;
-	HANDLE JobObject = nullptr;
-	HANDLE CompletionPort = nullptr;
-	int32 MemoryLimit = 0;
+	/* The root Process IDs and all child Process IDs */
+	TArray<uint32> TreeProcessIds;
+
+	/* Populate the TreeProcessIds with RootProcessIds and their children. */
+	void CollectTreeProcessIds();
+
+	/* Recursively add the RootProcessId and children to the TreeProcessIds */
+	void CollectTreeProcessIdsRecurse(uint32 RootProcessId);
 };
 
-using FResourceRestrictedJobObject = FWindowsResourceRestrictedJobObject;
+using FResourceProcessTreeMemory = FWindowsResourceProcessTreeMemory;
 
 #else
 
-/** Wrapper lass for a resource restricted job object. This is only available on Windows and acts as a placeholder on other platforms. */
-class FGenericResourceRestrictedJobObject
+/** Wrapper for measuring memory of a process tree. This is only available on Windows and acts as a placeholder on other platforms. */
+class FGenericResourceProcessTreeMemory
 {
 public:
-	FGenericResourceRestrictedJobObject(const FGenericResourceRestrictedJobObject&) = delete;
-	FGenericResourceRestrictedJobObject& operator = (const FGenericResourceRestrictedJobObject&) = delete;
+	FGenericResourceProcessTreeMemory(const FGenericResourceProcessTreeMemory&) = delete;
+	FGenericResourceProcessTreeMemory& operator = (const FGenericResourceProcessTreeMemory&) = delete;
 
-	FGenericResourceRestrictedJobObject(const FString& JobName, int32 InitialJobMemoryLimitMiB = 0);
+	FGenericResourceProcessTreeMemory() = default;
+	~FGenericResourceProcessTreeMemory() = default;
 
-	void AssignProcess(const FProcHandle& Process);
-	void SetMemoryLimit(int32 InJobMemoryLimitMiB);
-	bool QueryStatus(FJobObjectLimitationInfo& OutInfo);
-	bool QueryLimitViolationStatus(FJobObjectLimitationInfo& OutInfo);
+	void AddRootProcessId(uint32 ProcessId);
+	void Reset();
+	bool TryGetMemoryUsage(FPlatformProcessMemoryStats& OutStats);
 };
 
-using FResourceRestrictedJobObject = FGenericResourceRestrictedJobObject;
+using FResourceProcessTreeMemory = FGenericResourceProcessTreeMemory;
 
 #endif // PLATFORM_WINDOWS
