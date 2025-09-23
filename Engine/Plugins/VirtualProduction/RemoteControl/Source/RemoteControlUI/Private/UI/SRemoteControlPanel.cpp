@@ -109,12 +109,12 @@ void SRemoteControlPanel::AddReferencedObjects(FReferenceCollector& Collector)
 
 void SRemoteControlPanel::ApplyProtocolBindings()
 {
-	IRemoteControlProtocolModule::Get().ApplyProtocolBindings(Preset.Get());
+	IRemoteControlProtocolModule::Get().ApplyProtocolBindings(GetPreset());
 }
 
 void SRemoteControlPanel::UnapplyProtocolBindings()
 {
-	IRemoteControlProtocolModule::Get().UnapplyProtocolBindings(Preset.Get());
+	IRemoteControlProtocolModule::Get().UnapplyProtocolBindings(GetPreset());
 }
 
 namespace RemoteControlPanelUtils
@@ -144,7 +144,7 @@ namespace RemoteControlPanelUtils
 void SRemoteControlPanel::Construct(const FArguments& InArgs, URemoteControlPreset* InPreset, TSharedPtr<IToolkitHost> InToolkitHost)
 {
 	OnLiveModeChange = InArgs._OnLiveModeChange;
-	Preset = TStrongObjectPtr<URemoteControlPreset>(InPreset);
+	PresetWeak = InPreset;
 	WidgetRegistry = MakeShared<FRCPanelWidgetRegistry>();
 	ToolkitHost = InToolkitHost;
 
@@ -202,7 +202,7 @@ void SRemoteControlPanel::Construct(const FArguments& InArgs, URemoteControlPres
 
 	EntityProtocolDetails = SNew(SBox);
 
-	EntityList = SNew(SRCPanelExposedEntitiesList, Preset.Get(), WidgetRegistry)
+	EntityList = SNew(SRCPanelExposedEntitiesList, InPreset, WidgetRegistry)
 		.ExposeActorsComboButton(CreateExposeActorsButton())
 		.ExposeFunctionsComboButton(CreateExposeFunctionsButton())
 		.LiveMode(this, &SRemoteControlPanel::IsModeActive, ERCPanelMode::Live)
@@ -503,16 +503,21 @@ bool SRemoteControlPanel::IsExposed(const FRCExposesPropertyArgs& InPropertyArgs
 
 bool SRemoteControlPanel::IsAllObjectsExposed(TArray<UObject*> InOuterObjects, const FString& InPath, bool bUsingDuplicatesInPath)
 {
-	TArray<TSharedPtr<FRemoteControlProperty>, TInlineAllocator<1>> PotentialMatches;
-	for (const TWeakPtr<FRemoteControlProperty>& WeakProperty : Preset->GetExposedEntities<FRemoteControlProperty>())
+	const URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
 	{
-		if (TSharedPtr<FRemoteControlProperty> Property = WeakProperty.Pin())
+		return false;
+	}
+
+	TArray<TSharedPtr<const FRemoteControlProperty>, TInlineAllocator<1>> PotentialMatches;
+	for (const TWeakPtr<const FRemoteControlProperty>& WeakProperty : Preset->GetExposedEntities<FRemoteControlProperty>())
+	{
+		if (TSharedPtr<const FRemoteControlProperty> Property = WeakProperty.Pin())
 		{
 			// If that was exposed by property path it should be checked by the full path with duplicated like propertypath.propertypath[0]
 			// If that was exposed by the owner object it should be without duplicated in the path, just propertypath[0]
-			const bool Isbound = bUsingDuplicatesInPath ? Property->CheckIsBoundToPropertyPath(InPath) : Property->CheckIsBoundToString(InPath);
-
-			if (Isbound)
+			const bool bIsBound = bUsingDuplicatesInPath ? Property->CheckIsBoundToPropertyPath(InPath) : Property->CheckIsBoundToString(InPath);
+			if (bIsBound)
 			{
 				PotentialMatches.Add(Property);
 			}
@@ -525,7 +530,7 @@ bool SRemoteControlPanel::IsAllObjectsExposed(TArray<UObject*> InOuterObjects, c
 	{
 		bool bFoundPropForObject = false;
 
-		for (const TSharedPtr<FRemoteControlProperty>& Property : PotentialMatches)
+		for (const TSharedPtr<const FRemoteControlProperty>& Property : PotentialMatches)
 		{
 			if (Property->ContainsBoundObjects({ InOuterObjects } ))
 			{
@@ -550,6 +555,12 @@ void SRemoteControlPanel::ExecutePropertyAction(const FRCExposesPropertyArgs& In
 	if (IsModeActive(ERCPanelMode::Signature))
 	{
 		SignaturePanel->AddToSignature(InPropertyArgs);
+		return;
+	}
+
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
+	{
 		return;
 	}
 
@@ -850,8 +861,10 @@ TSharedRef<SWidget> SRemoteControlPanel::CreateExposeActorsButton()
 			);
 		};
 
+		URemoteControlPreset* const Preset = GetPreset();
+
 		// SObjectPropertyEntryBox does not support non-level editor worlds.
-		if (!Preset.IsValid() || !Preset->IsEmbeddedPreset())
+		if (!Preset || !Preset->IsEmbeddedPreset())
 		{
 			MenuBuilder.AddWidget(
 				SNew(SObjectPropertyEntryBox)
@@ -868,18 +881,18 @@ TSharedRef<SWidget> SRemoteControlPanel::CreateExposeActorsButton()
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("SelectActor", "Select Actor"),
 				LOCTEXT("SelectActorTooltip", "Select an actor to Remote Control."),
-				FNewMenuDelegate::CreateLambda(
-					[this](FMenuBuilder& SubMenuBuilder)
+				FNewMenuDelegate::CreateSPLambda(this,
+					[This=this](FMenuBuilder& SubMenuBuilder)
 					{
 						FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
 						FSceneOutlinerInitializationOptions InitOptions;
 						constexpr bool bAllowPIE = false;
-						UWorld* PresetWorld = URemoteControlPreset::GetWorld(Preset.Get(), bAllowPIE);
+						UWorld* PresetWorld = URemoteControlPreset::GetWorld(This->GetPreset(), bAllowPIE);
 
 						SubMenuBuilder.AddWidget(
 							SceneOutlinerModule.CreateActorPicker(
 								InitOptions,
-								FOnActorPicked::CreateSP(this, &SRemoteControlPanel::ExposeActor),
+								FOnActorPicked::CreateSP(This, &SRemoteControlPanel::ExposeActor),
 								PresetWorld
 							),
 							FText::GetEmpty(), true, false
@@ -962,25 +975,25 @@ TSharedRef<SWidget> SRemoteControlPanel::CreateExposeByClassWidget()
 		Options.bShowUnloadedBlueprints = false;
 	}
 
-	TSharedRef<SWidget> Widget = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").CreateClassViewer(Options, FOnClassPicked::CreateLambda(
-		[this](UClass* ChosenClass)
+	TSharedRef<SWidget> Widget = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").CreateClassViewer(Options, FOnClassPicked::CreateSPLambda(this,
+		[This=this](UClass* ChosenClass)
 		{
 			constexpr bool bAllowPIE = false;
 
-			if (UWorld* World = URemoteControlPreset::GetWorld(Preset.Get(), bAllowPIE))
+			if (UWorld* World = URemoteControlPreset::GetWorld(This->GetPreset(), bAllowPIE))
 			{
 				for (TActorIterator<AActor> It(World, ChosenClass, EActorIteratorFlags::SkipPendingKill); It; ++It)
 				{
 					if (RemoteControlPanelUtils::IsExposableActor(*It))
 					{
-						ExposeActor(*It);
+						This->ExposeActor(*It);
 					}
 				}
 			}
 
-			if (ExposeActorsComboButton)
+			if (This->ExposeActorsComboButton)
 			{
-				ExposeActorsComboButton->SetIsOpen(false);
+				This->ExposeActorsComboButton->SetIsOpen(false);
 			}
 		}));
 
@@ -998,7 +1011,7 @@ void SRemoteControlPanel::CacheLevelClasses()
 	CachedClassesInLevel.Empty();
 	constexpr bool bAllowPIE = false;
 
-	if (UWorld* World = URemoteControlPreset::GetWorld(Preset.Get(), bAllowPIE))
+	if (UWorld* World = URemoteControlPreset::GetWorld(GetPreset(), bAllowPIE))
 	{
 		for (TActorIterator<AActor> It(World, AActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It; ++It)
 		{
@@ -1072,10 +1085,12 @@ void SRemoteControlPanel::OnMapChange(uint32)
 	// Clear the widget cache on map change to make sure we don't keep widgets around pointing to potentially stale objects.
 	WidgetRegistry->Clear();
 
+	const URemoteControlPreset* const Preset = GetPreset();
+
 	// Update the world to the newer level editor map change
 	// Only do this if the current selected world is now invalid (stale due to map change).
 	// GWorld is used here instead of GEditor->EditorWorld as it's the one set to the newer world prior to the delegate being called (GEditor->EditorWorld set at a later time)
-	if (GWorld && !Preset->SelectedWorld.IsValid())
+	if (GWorld && (!Preset || !Preset->SelectedWorld.IsValid()))
 	{
 		UpdatePanelForWorld(GWorld);
 	}
@@ -1261,7 +1276,8 @@ void SRemoteControlPanel::BindRemoteControlCommands()
 
 void SRemoteControlPanel::OnObjectReplaced(const TMap<UObject*, UObject*>& InObjectReplaced)
 {
-	if (!WidgetRegistry.IsValid() || !Preset.IsValid() || !Preset->SelectedWorld.IsValid())
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!WidgetRegistry.IsValid() || !Preset || !Preset->SelectedWorld.IsValid())
 	{
 		return;
 	}
@@ -1284,8 +1300,10 @@ void SRemoteControlPanel::OnObjectReplaced(const TMap<UObject*, UObject*>& InObj
 
 void SRemoteControlPanel::PostPIEStarted(const bool bInIsSimulating)
 {
+	URemoteControlPreset* const Preset = GetPreset();
+
 	// Don't do anything when it's Simulate In Editor. This panel will only react when it's a proper Play In Editor
-	if (!Preset.IsValid() || bInIsSimulating)
+	if (!Preset || bInIsSimulating)
 	{
 		return;
 	}
@@ -1304,26 +1322,41 @@ void SRemoteControlPanel::PostPIEStarted(const bool bInIsSimulating)
 	}
 }
 
+void SRemoteControlPanel::PostLoadMapWithWorld(UWorld* InWorld)
+{
+	if (!InWorld || InWorld->WorldType != EWorldType::PIE)
+	{
+		return;
+	}
+
+	URemoteControlPreset* const Preset = GetPreset();
+
+	const UWorld* const SelectedWorld = Preset ? Preset->SelectedWorld.Get() : nullptr;
+	if (SelectedWorld && SelectedWorld->WorldType == EWorldType::PIE)
+	{
+		UpdatePanelForWorld(InWorld);
+	}
+}
+
 void SRemoteControlPanel::OnEndPIE(const bool bInIsSimulating)
 {
 	// Don't do anything when it's Simulate In Editor. This panel will only react when it's a proper Play In Editor
-	if (!Preset.IsValid() || bInIsSimulating)
+	if (bInIsSimulating)
 	{
 		return;
 	}
 
-	// If the currently selected preset is not a PIE world when ending, no need to override what's there. Return early
-	const UWorld* PresetWorld = Preset->SelectedWorld.Get();
-	if (PresetWorld && PresetWorld->WorldType != EWorldType::PIE)
+	if (URemoteControlPreset* const Preset = GetPreset())
 	{
-		return;
+		// If the currently selected preset is not a PIE world when ending, no need to override what's there. Return early
+		const UWorld* PresetWorld = Preset->SelectedWorld.Get();
+		if (PresetWorld && PresetWorld->WorldType != EWorldType::PIE)
+		{
+			return;
+		}
 	}
 
-	if (Preset->IsEmbeddedPreset())
-	{
-		OpenEditorEmbeddedPreset();
-	}
-	else if (GEditor)
+	if (GEditor)
 	{
 		UpdatePanelForWorld(GEditor->EditorWorld);
 	}
@@ -1345,20 +1378,27 @@ void SRemoteControlPanel::RegisterEvents()
 		GEngine->OnLevelActorDeleted().AddSP(this, &SRemoteControlPanel::OnLevelActorsRemoved);
 	}
 
-	Preset->OnEntityExposed().AddSP(this, &SRemoteControlPanel::OnEntityExposed);
-	Preset->OnEntityUnexposed().AddSP(this, &SRemoteControlPanel::OnEntityUnexposed);
+	if (URemoteControlPreset* Preset = GetPreset())
+	{	
+		Preset->OnEntityExposed().AddSP(this, &SRemoteControlPanel::OnEntityExposed);
+		Preset->OnEntityUnexposed().AddSP(this, &SRemoteControlPanel::OnEntityUnexposed);
+	}
 
 	UMaterial::OnMaterialCompilationFinished().AddSP(this, &SRemoteControlPanel::OnMaterialCompiled);
 	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &SRemoteControlPanel::OnObjectReplaced);
 
+	FCoreUObjectDelegates::PostLoadMapWithWorld.AddSP(this, &SRemoteControlPanel::PostLoadMapWithWorld);
 	FEditorDelegates::PostPIEStarted.AddSP(this, &SRemoteControlPanel::PostPIEStarted);
 	FEditorDelegates::EndPIE.AddSP(this, &SRemoteControlPanel::OnEndPIE);
 }
 
 void SRemoteControlPanel::UnregisterEvents()
 {
-	Preset->OnEntityExposed().RemoveAll(this);
-	Preset->OnEntityUnexposed().RemoveAll(this);
+	if (URemoteControlPreset* Preset = GetPreset())
+	{
+		Preset->OnEntityExposed().RemoveAll(this);
+		Preset->OnEntityUnexposed().RemoveAll(this);
+	}
 
 	if (GEngine)
 	{
@@ -1376,6 +1416,7 @@ void SRemoteControlPanel::UnregisterEvents()
 	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 
+	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 	FEditorDelegates::PostPIEStarted.RemoveAll(this);
 	FEditorDelegates::EndPIE.RemoveAll(this);
 }
@@ -1422,7 +1463,13 @@ void SRemoteControlPanel::Unexpose(const FRCExposesPropertyArgs& InPropertyArgs)
 		return;
 	}
 
-	auto CheckAndUnexpose = [Preset=Preset](TArray<UObject*> InOuterObjects, const FString& InPath, bool bInUsingDuplicatesInPath)
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
+	{
+		return;
+	}
+
+	auto CheckAndUnexpose = [Preset](TArray<UObject*> InOuterObjects, const FString& InPath, bool bInUsingDuplicatesInPath)
 	{
 		// Find an exposed property with the same path.
 		TArray<TSharedPtr<FRemoteControlProperty>, TInlineAllocator<1>> PotentialMatches;
@@ -1480,7 +1527,8 @@ void SRemoteControlPanel::OnBlueprintReinstanced()
 
 void SRemoteControlPanel::ExposeProperty(UObject* Object, FRCFieldPathInfo Path, FString InDesiredName)
 {
-	if (Path.Resolve(Object))
+	URemoteControlPreset* const Preset = GetPreset();
+	if (Preset && Path.Resolve(Object))
 	{
 		FRemoteControlPresetExposeArgs Args;
 		Args.Label = InDesiredName;
@@ -1491,6 +1539,12 @@ void SRemoteControlPanel::ExposeProperty(UObject* Object, FRCFieldPathInfo Path,
 
 void SRemoteControlPanel::ExposeFunction(UObject* Object, UFunction* Function)
 {
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
+	{
+		return;
+	}
+
 	if (ExposeFunctionsComboButton)
 	{
 		ExposeFunctionsComboButton->SetIsOpen(false);
@@ -1511,16 +1565,24 @@ void SRemoteControlPanel::OnExposeActor(const FAssetData& AssetData)
 
 void SRemoteControlPanel::ExposeActor(AActor* Actor)
 {
-	if (Actor)
+	if (!Actor)
 	{
-		FScopedTransaction Transaction(LOCTEXT("ExposeActor", "Expose Actor"));
-		Preset->Modify();
-
-		FRemoteControlPresetExposeArgs Args;
-		Args.GroupId = GetSelectedGroup();
-
-		Preset->ExposeActor(Actor, Args);
+		return;
 	}
+
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ExposeActor", "Expose Actor"));
+	Preset->Modify();
+
+	FRemoteControlPresetExposeArgs Args;
+	Args.GroupId = GetSelectedGroup();
+
+	Preset->ExposeActor(Actor, Args);
 }
 
 TSharedRef<SWidget> SRemoteControlPanel::CreateEntityDetailsView()
@@ -1572,6 +1634,12 @@ TSharedRef<SWidget> SRemoteControlPanel::CreateEntityDetailsView()
 
 void SRemoteControlPanel::UpdateEntityDetailsView(const TSharedPtr<SRCPanelTreeNode>& SelectedNode)
 {
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
+	{
+		return;
+	}
+
 	TSharedPtr<FStructOnScope> SelectedEntityPtr;
 
 	LastSelectedEntity = SelectedNode;
@@ -1609,14 +1677,14 @@ void SRemoteControlPanel::UpdateEntityDetailsView(const TSharedPtr<SRCPanelTreeN
 	}
 
 	static const FName ProtocolWidgetsModuleName = "RemoteControlProtocolWidgets";
-	if(LastSelectedEntity.IsValid() && FModuleManager::Get().IsModuleLoaded(ProtocolWidgetsModuleName) && ensure(Preset.IsValid()))
+	if(LastSelectedEntity.IsValid() && FModuleManager::Get().IsModuleLoaded(ProtocolWidgetsModuleName))
 	{
 		if (const TSharedPtr<FRemoteControlEntity> RCEntity = Preset->GetExposedEntity(LastSelectedEntity->GetRCId()).Pin())
 		{
 			if(RCEntity->IsBound())
 			{
 				IRemoteControlProtocolWidgetsModule& ProtocolWidgetsModule = FModuleManager::LoadModuleChecked<IRemoteControlProtocolWidgetsModule>(ProtocolWidgetsModuleName);
-				EntityProtocolDetails->SetContent(ProtocolWidgetsModule.GenerateDetailsForEntity(Preset.Get(), RCEntity->GetId()));
+				EntityProtocolDetails->SetContent(ProtocolWidgetsModule.GenerateDetailsForEntity(Preset, RCEntity->GetId()));
 			}
 			else
 			{
@@ -1638,9 +1706,9 @@ void SRemoteControlPanel::UpdateEntityDetailsView(const TSharedPtr<SRCPanelTreeN
 
 void SRemoteControlPanel::UpdateRebindButtonVisibility()
 {
-	if (URemoteControlPreset* PresetPtr = Preset.Get())
+	if (URemoteControlPreset* Preset = GetPreset())
 	{
-		for (TWeakPtr<FRemoteControlEntity> WeakEntity : PresetPtr->GetExposedEntities<FRemoteControlEntity>())
+		for (TWeakPtr<FRemoteControlEntity> WeakEntity : Preset->GetExposedEntities<FRemoteControlEntity>())
 		{
 			if (TSharedPtr<FRemoteControlEntity> Entity = WeakEntity.Pin())
 			{
@@ -1658,9 +1726,9 @@ void SRemoteControlPanel::UpdateRebindButtonVisibility()
 
 FReply SRemoteControlPanel::OnClickRebindAllButton()
 {
-	if (URemoteControlPreset* PresetPtr = Preset.Get())
+	if (URemoteControlPreset* Preset = GetPreset())
 	{
-		PresetPtr->RebindUnboundEntities();
+		Preset->RebindUnboundEntities();
 
 		UpdateRebindButtonVisibility();
 	}
@@ -1806,12 +1874,13 @@ void SRemoteControlPanel::GenerateToolbar()
 		MiscWidgets = MiscWidgetsHBox;
 	}
 
-	if (!Preset->SelectedWorld.IsValid())
+	URemoteControlPreset* const Preset = GetPreset();
+	if (Preset && !Preset->SelectedWorld.IsValid())
 	{
 		Preset->SelectedWorld = Preset->GetWorld(true);
 	}
 
-	if (Preset->SelectedWorld.IsValid())
+	if (Preset && Preset->SelectedWorld.IsValid())
 	{
 		SelectedWorldName = Preset->SelectedWorld->StreamingLevelsPrefix + Preset->SelectedWorld->GetName();
 	}
@@ -1993,7 +2062,7 @@ void SRemoteControlPanel::GenerateAuxiliaryToolbar()
 
 FText SRemoteControlPanel::HandlePresetName() const
 {
-	if (Preset)
+	if (const URemoteControlPreset* const Preset = GetPreset())
 	{
 		return FText::FromString(Preset->GetName());
 	}
@@ -2003,19 +2072,20 @@ FText SRemoteControlPanel::HandlePresetName() const
 
 bool SRemoteControlPanel::CanSaveAsset() const
 {
-	return Preset.IsValid() && Preset->IsAsset();
+	const URemoteControlPreset* const Preset = GetPreset();
+	return Preset && Preset->IsAsset();
 }
 
 void SRemoteControlPanel::SaveAsset() const
 {
-	if (Preset.IsValid())
+	if (const URemoteControlPreset* const Preset = GetPreset())
 	{
 		TArray<UPackage*> PackagesToSave;
 
 		if (!Preset->IsAsset())
 		{
 			// Log an invalid object but don't try to save it
-			UE_LOG(LogRemoteControl, Log, TEXT("Invalid object to save: %s"), (Preset.IsValid()) ? *Preset->GetFullName() : TEXT("Null Object"));
+			UE_LOG(LogRemoteControl, Log, TEXT("Invalid object to save: %s. Preset is not an asset"), *Preset->GetFullName());
 		}
 		else
 		{
@@ -2031,14 +2101,14 @@ void SRemoteControlPanel::SaveAsset() const
 
 bool SRemoteControlPanel::CanFindInContentBrowser() const
 {
-	return Preset.IsValid();
+	return !!GetPreset();
 }
 
 void SRemoteControlPanel::FindInContentBrowser() const
 {
-	if (URemoteControlPreset* ResolvedPreset = Preset.Get())
+	if (const URemoteControlPreset* Preset = GetPreset())
 	{
-		GEditor->SyncBrowserToObject(ResolvedPreset);
+		GEditor->SyncBrowserToObject(Preset);
 	}
 }
 
@@ -2106,6 +2176,12 @@ void SRemoteControlPanel::DeleteEntity_Execute()
 		return;
 	}
 
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
+	{
+		return;
+	}
+
 	if (LastSelectedEntity->GetRCType() == SRCPanelTreeNode::Group)
 	{
 		FScopedTransaction Transaction(LOCTEXT("DeleteGroup", "Delete Group"));
@@ -2160,7 +2236,8 @@ bool SRemoteControlPanel::CanDeleteEntity() const
 		return !ActiveLogicPanel->GetSelectedLogicItems().IsEmpty(); // User has focus on a logic panel
 	}
 
-	if (LastSelectedEntity.IsValid() && Preset.IsValid())
+	const URemoteControlPreset* const Preset = GetPreset();
+	if (LastSelectedEntity.IsValid() && Preset)
 	{
 		// Do not allow default group to be deleted.
 		return !Preset->Layout.IsDefaultGroup(LastSelectedEntity->GetRCId());
@@ -2209,7 +2286,8 @@ bool SRemoteControlPanel::CanRenameEntity() const
 		return true;
 	}
 
-	if (LastSelectedEntity.IsValid() && Preset.IsValid())
+	const URemoteControlPreset* const Preset = GetPreset();
+	if (LastSelectedEntity.IsValid() && Preset)
 	{
 		// Do not allow default group to be renamed.
 		return !Preset->Layout.IsDefaultGroup(LastSelectedEntity->GetRCId());
@@ -2381,8 +2459,10 @@ void SRemoteControlPanel::LoadSettings(const FGuid& InInstanceId) const
 
 void SRemoteControlPanel::SaveSettings()
 {
+	URemoteControlPreset* const Preset = GetPreset();
+
 	const TSharedPtr<SRCPanelFilter> FilterPtr = EntityList->GetFilterPtr();
-	if (Preset.IsValid() && FilterPtr.IsValid())
+	if (Preset && FilterPtr.IsValid())
 	{
 		const FString SettingsString = Preset->GetPresetId().ToString();
 
@@ -2421,12 +2501,13 @@ TSharedRef<SWidget> SRemoteControlPanel::OnGetSelectedWorldButtonContent()
 
 void SRemoteControlPanel::UpdatePanelForWorld(const UWorld* InWorld)
 {
-	if (!IsValid(InWorld) || !Preset.IsValid() || InWorld == Preset->SelectedWorld.Get())
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!IsValid(InWorld) || (Preset && InWorld == Preset->SelectedWorld.Get()))
 	{
 		return;
 	}
 
-	if (Preset->IsEmbeddedPreset())
+	if (!Preset || Preset->IsEmbeddedPreset())
 	{
 		OpenPanelForEmbeddedPreset(InWorld);
 	}
@@ -2464,59 +2545,32 @@ void SRemoteControlPanel::UpdatePanelForWorld(const UWorld* InWorld)
 	}
 }
 
-void SRemoteControlPanel::OpenEmbeddedPreset(const FSoftObjectPath& InPresetToOpenPath)
-{
-	URemoteControlPreset* EditorRCPreset = nullptr;
-	if (UObject* EditorPreset = InPresetToOpenPath.ResolveObject())
-	{
-		EditorRCPreset = Cast<URemoteControlPreset>(EditorPreset);
-	}
-	else
-	{
-		EditorRCPreset = Cast<URemoteControlPreset>(InPresetToOpenPath.TryLoad());
-	}
-
-	if (IsValid(EditorRCPreset))
-	{
-		UAssetEditorSubsystem* AssetSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		if (AssetSubsystem)
-		{
-			AssetSubsystem->OpenEditorForAsset(EditorRCPreset);
-		}
-	}
-}
-
-void SRemoteControlPanel::OpenEditorEmbeddedPreset()
-{
-	if (GEditor && GEditor->EditorWorld)
-	{
-		if (const UPackage* EditorWorldPackage = GEditor->EditorWorld.GetPackage())
-		{
-			const FSoftObjectPath RemotePreset = Preset.Get();
-			// Fix path for the editor world
-			const FSoftObjectPath EditorPresetPath = FSoftObjectPath(FTopLevelAssetPath(EditorWorldPackage->GetFName(), RemotePreset.GetAssetFName()), RemotePreset.GetSubPathString());
-			OpenEmbeddedPreset(EditorPresetPath);
-		}
-	}
-}
-
 void SRemoteControlPanel::OpenPanelForEmbeddedPreset(const UWorld* InWorld)
 {
-	if (const UPackage* Package = InWorld->GetPackage())
+	UAssetEditorSubsystem* const AssetSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetSubsystem)
 	{
-		const int32 PIEInstanceId = Package->GetPIEInstanceID();
-		if (PIEInstanceId != INDEX_NONE)
+		return;
+	}
+
+	IRemoteControlModule& RCModule = IRemoteControlModule::Get();
+
+	TArray<TWeakObjectPtr<URemoteControlPreset>> EmbeddedPresets;
+	RCModule.GetEmbeddedPresets(EmbeddedPresets);
+
+	URemoteControlPreset* SelectedEmbeddedPreset = nullptr;
+
+	for (TWeakObjectPtr<URemoteControlPreset> EmbeddedPresetWeak : EmbeddedPresets)
+	{
+		URemoteControlPreset* const EmbeddedPreset = EmbeddedPresetWeak.Get();
+		if (EmbeddedPreset && EmbeddedPreset->GetEmbeddedWorld() == InWorld)
 		{
-			FSoftObjectPath CurrentPresetSoftPath = Preset.Get();
-			// Fix path for the current selected world
-			CurrentPresetSoftPath = FSoftObjectPath(FTopLevelAssetPath(Package->GetFName(), CurrentPresetSoftPath.GetAssetFName()), CurrentPresetSoftPath.GetSubPathString());
-			OpenEmbeddedPreset(CurrentPresetSoftPath);
-		}
-		else if (InWorld->WorldType == EWorldType::Editor)
-		{
-			OpenEditorEmbeddedPreset();
+			SelectedEmbeddedPreset = EmbeddedPreset;
+			break;
 		}
 	}
+
+	AssetSubsystem->OpenEditorForAsset(SelectedEmbeddedPreset);
 }
 
 void SRemoteControlPanel::CreateTargetWorldButtonDynamicEntries(UToolMenu* InMenu)
