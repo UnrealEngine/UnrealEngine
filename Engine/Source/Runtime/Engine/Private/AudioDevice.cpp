@@ -62,14 +62,6 @@ FAutoConsoleVariableRef CVarDisableStoppingVoices(
 	TEXT("0: Not Disabled, 1: Disabled"),
 	ECVF_Default);
 
-static int32 ForceRealtimeDecompressionCvar = 0;
-FAutoConsoleVariableRef CVarForceRealtimeDecompression(
-	TEXT("au.ForceRealtimeDecompression"),
-	ForceRealtimeDecompressionCvar,
-	TEXT("When set to 1, this deliberately ensures that all audio assets are decompressed as they play, rather than fully on load.\n")
-	TEXT("0: Allow full decompression on load, 1: force realtime decompression."),
-	ECVF_Default);
-
 static int32 DisableAppVolumeCvar = 0;
 FAutoConsoleVariableRef CVarDisableAppVolume(
 	TEXT("au.DisableAppVolume"),
@@ -84,22 +76,6 @@ FAutoConsoleVariableRef CVarDisableAutomaticPrecache(
 	DisableAutomaticPrecacheCvar,
 	TEXT("When set to 1, this disables precaching on load or startup, it will only precache synchronously when playing.\n")
 	TEXT("0: Use normal precaching logic, 1: disables all precaching except for synchronous calls."),
-	ECVF_Default);
-
-static float DecompressionThresholdCvar = 0.0f;
-FAutoConsoleVariableRef CVarDecompressionThreshold(
-	TEXT("au.DecompressionThreshold"),
-	DecompressionThresholdCvar,
-	TEXT("If non-zero, overrides the decompression threshold set in either the sound group or the platform's runtime settings.\n")
-	TEXT("Value: Maximum duration we should fully decompress, in seconds."),
-	ECVF_Default);
-
-static int32 RealtimeDecompressZeroDurationSoundsCvar = 0;
-FAutoConsoleVariableRef CVarForceRealtimeDecompressOnZeroDuration(
-	TEXT("au.RealtimeDecompressZeroDurationSounds"),
-	RealtimeDecompressZeroDurationSoundsCvar,
-	TEXT("When set to 1, we will fallback to realtime decoding any sound waves with an invalid duration..\n")
-	TEXT("0: Fully decompress sounds with a duration of 0, 1: realtime decompress sounds with a duration of 0."),
 	ECVF_Default);
 
 static int32 WaitForSoundWaveToLoadCvar = 1;
@@ -374,7 +350,6 @@ FAudioDevice::FAudioDevice()
 	, bHRTFEnabledForAll_OnGameThread(false)
 	, bHRTFDisabled_OnGameThread(false)
 	, bGameWasTicking(true)
-	, bDisableAudioCaching(false)
 	, bIsAudioDeviceHardwareInitialized(false)
 	, bIsStoppingVoicesEnabled(false)
 	, bIsBakedAnalysisEnabled(false)
@@ -1904,20 +1879,9 @@ bool FAudioDevice::HandleAudioMemoryInfo(const TCHAR* Cmd, FOutputDevice& Ar)
 
 			const FSoundGroup& SoundGroup = GetDefault<USoundGroups>()->GetSoundGroup(SoundWave->SoundGroup);
 
-			float CompressionDurationThreshold = GetCompressionDurationThreshold(SoundGroup);
-
 			// Determine whether this asset is streaming compressed data from disk, decompressed in realtime, or fully decompressed on load.
-			ELoadingType LoadType;
-
-			if (SoundWave->IsStreaming())
-			{
-				LoadType = ELoadingType::Streaming;
-			}
-			else
-			{
-				LoadType = ShouldUseRealtimeDecompression(false, SoundGroup, SoundWave, CompressionDurationThreshold) ? ELoadingType::CompressedInMemory : ELoadingType::DecompressedInMemory;
-			}
-
+			ELoadingType LoadType = SoundWave->IsStreaming()? ELoadingType::Streaming : ELoadingType::CompressedInMemory;
+			
 			FString SoundGroupName;
 			switch (SoundWave->SoundGroup)
 			{
@@ -6981,9 +6945,6 @@ void FAudioDevice::Precache(USoundWave* SoundWave, bool bSynchronous, bool bTrac
 
 			return;
 		}
-
-
-		
 	}
 
 	// calculate the decompression type
@@ -7012,10 +6973,7 @@ void FAudioDevice::Precache(USoundWave* SoundWave, bool bSynchronous, bool bTrac
 		{
 			UE_LOG(LogAudio, Warning, TEXT("Sound Wave reported a duration of zero. This will likely result in incorrect decoding."));
 		}
-
-
-		float CompressedDurationThreshold = GetCompressionDurationThreshold(SoundGroup);
-
+		
 		static FName NAME_OGG(TEXT("OGG"));
 		SoundWave->bDecompressedFromOgg = SoundWave->GetRuntimeFormat() == NAME_OGG;
 		bool bDecompressToPCM = false;
@@ -7026,7 +6984,7 @@ void FAudioDevice::Precache(USoundWave* SoundWave, bool bSynchronous, bool bTrac
 			SoundWave->DecompressionType = DTYPE_Streaming;
 			SoundWave->bCanProcessAsync = false;
 		}
-		else if (ShouldUseRealtimeDecompression(bForceFullDecompression, SoundGroup, SoundWave, CompressedDurationThreshold)) 
+		else if (!bForceFullDecompression) 
 		{
 			// Store as compressed data and decompress in realtime
 			SoundWave->DecompressionType = DTYPE_RealTime;
@@ -7087,7 +7045,8 @@ void FAudioDevice::Precache(USoundWave* SoundWave, bool bSynchronous, bool bTrac
 float FAudioDevice::GetCompressionDurationThreshold(const FSoundGroup &SoundGroup)
 {
 	// Check to see if the compression duration threshold is overridden via CVar:
-	float CompressedDurationThreshold = DecompressionThresholdCvar;
+	float CompressedDurationThreshold = 0.f; // related cvar has been removed
+	
 	// If not, check to see if there is an override for the compression duration on this platform in the project settings:
 	if (CompressedDurationThreshold <= 0.0f)
 	{
@@ -7103,13 +7062,10 @@ float FAudioDevice::GetCompressionDurationThreshold(const FSoundGroup &SoundGrou
 	return CompressedDurationThreshold;
 }
 
+// (deprecated)
 bool FAudioDevice::ShouldUseRealtimeDecompression(bool bForceFullDecompression, const FSoundGroup &SoundGroup, USoundWave* SoundWave, float CompressedDurationThreshold) const
 {
-	return !bForceFullDecompression &&
-		SupportsRealtimeDecompression() &&
-		((bDisableAudioCaching || DisablePCMAudioCaching()) ||
-		(!SoundGroup.bAlwaysDecompressOnLoad &&
-			(ForceRealtimeDecompressionCvar || SoundWave->Duration > CompressedDurationThreshold || (RealtimeDecompressZeroDurationSoundsCvar && SoundWave->Duration <= 0.0f))));
+	return !bForceFullDecompression;
 }
 
 // deprecated

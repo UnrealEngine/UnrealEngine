@@ -1094,17 +1094,6 @@ namespace Audio
 		// Every platform has compressed audio. 
 		return true;
 	}
-
-	bool FMixerDevice::SupportsRealtimeDecompression() const
-	{
-		// Every platform supports realtime decompression.
-		return true;
-	}
-
-	bool FMixerDevice::DisablePCMAudioCaching() const
-	{
-		return AudioMixerPlatform->DisablePCMAudioCaching();
-	}
 	
 	bool FMixerDevice::ValidateAPICall(const TCHAR* Function, uint32 ErrorCode)
 	{

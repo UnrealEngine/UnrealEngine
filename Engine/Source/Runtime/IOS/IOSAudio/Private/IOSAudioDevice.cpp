@@ -104,7 +104,6 @@ FIOSAudioDevice::FIOSAudioDevice() :
 	MixerUnit(NULL),
 	NextBusNumber(0)
 {
-	bDisableAudioCaching = true;	// Only use DTYPE_RealTime or DTYPE_Streaming since on the fly decompression is so cheap, it saves memory, and requires fewer code paths
 }
 
 bool FIOSAudioDevice::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
