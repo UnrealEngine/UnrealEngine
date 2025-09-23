@@ -322,4 +322,8 @@ private:
 
 	// Web browser widget instance
 	static TSharedPtr<SWebBrowser> WebBrowser;
+
+	/** Holds the tab manager that manages the HomeScreen tab. */
+    TSharedPtr<FTabManager> HomeScreenTabManager;
+
 };
