@@ -615,28 +615,14 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	/** Forcibly sets the number of instances of a given tag */
 	inline void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None)
 	{
-		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
-		if (OwnerActor && OwnerActor->HasAuthority())
-		{
-			if (TagRepState > EGameplayTagReplicationState::TagOnly)
-			{
-				GetReplicatedLooseTags_Mutable().SetTagCount(Tag, NewCount);
-			}
-		}
-		
-		if (GameplayTagCountContainer.SetTagCount(Tag, NewCount, TagRepState))
-		{
-			OnTagUpdated(Tag, NewCount > 0);
-		}
+		const int32 CurrentCount = GameplayTagCountContainer.GetTagCount(Tag);
+		UpdateTagMapSingle_Internal(Tag, NewCount - CurrentCount, TagRepState);
 	}
 
 	/** Update the number of instances of a given tag and calls callback */
 	inline void UpdateTagMap(const FGameplayTag& BaseTag, int32 CountDelta, EGameplayTagReplicationState TagRepState)
 	{
-		if (GameplayTagCountContainer.UpdateTagCount(BaseTag, CountDelta, TagRepState))
-		{
-			OnTagUpdated(BaseTag, CountDelta > 0);
-		}
+		UpdateTagMapSingle_Internal(BaseTag, CountDelta, TagRepState);
 	}
 
 	/** Update the number of instances of a given tag and calls callback */
@@ -1905,6 +1891,7 @@ protected:
 	UE_API const UAttributeSet*	GetAttributeSubobjectChecked(const TSubclassOf<UAttributeSet> AttributeClass) const;
 	UE_API const UAttributeSet*	GetOrCreateAttributeSubobject(TSubclassOf<UAttributeSet> AttributeClass);
 
+	UE_API void UpdateTagMapSingle_Internal(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 	UE_API void UpdateTagMap_Internal(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 
 	friend struct FActiveGameplayEffect;
