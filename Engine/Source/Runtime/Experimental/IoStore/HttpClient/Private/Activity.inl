@@ -400,7 +400,7 @@ const FStopwatch& FActivity::GetStopwatch() const
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FActivity::Transact(FHttpPeer& Peer)
 {
-	Transaction = Peer.Transact(Buffer);
+	Transaction = Peer.Transact();
 	if (!Transaction.IsValid())
 	{
 		return FOutcome::Error("Unable to create a suitable transaction");

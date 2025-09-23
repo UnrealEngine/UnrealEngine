@@ -544,7 +544,7 @@ public:
 	FHttpPeer&		operator = (const FHttpPeer& Rhs) = delete;
 					FHttpPeer(FParams&& Params);
 	FOutcome		Handshake();
-	FTransactRef	Transact(FBuffer& Buffer);
+	FTransactRef	Transact();
 	FOutcome		GetPendingTransactId();
 
 private:
@@ -613,12 +613,12 @@ FOutcome FHttpPeer::Handshake()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FTransactRef FHttpPeer::Transact(FBuffer& Buffer)
+FTransactRef FHttpPeer::Transact()
 {
 	switch (Proto)
 	{
-	case 1:		return CreateTransactOne(Buffer, PeerData);
-	case 2:		return CreateTransactTwo(Buffer, PeerData);
+	case 1:		return CreateTransactOne(PeerData);
+	case 2:		return CreateTransactTwo(PeerData);
 	default:	return FTransactRef();
 	}
 }
