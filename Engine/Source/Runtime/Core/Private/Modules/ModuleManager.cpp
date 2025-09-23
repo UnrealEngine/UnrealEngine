@@ -3,6 +3,7 @@
 #include "Modules/ModuleManager.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Internationalization/StringTableCore.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"

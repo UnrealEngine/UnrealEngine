@@ -16,7 +16,7 @@ namespace AutoRTFM
 struct FThreadID 
 {
 	// An invalid thread identifier.
-	static const FThreadID Invalid;
+	UE_AUTORTFM_API static const FThreadID Invalid;
 
 	// Returns the currently executing thread's unique identifier.
 	UE_AUTORTFM_API
