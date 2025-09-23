@@ -552,11 +552,6 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 			ApplyKinematicTargets(Dt, SubStepInfo.PseudoFraction);
 		}
 
-		{
-			CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_PostIntegrate, TEXT("Post Integrate"));
-			CVD_TRACE_PARTICLES_SOA(Particles, &Clustering);
-		}
-
 		if (PostIntegrateCallback != nullptr)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Evolution_PostIntegrateCallback);
@@ -575,6 +570,15 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		}
 		TaskDispatcher.WaitTaskEndSpatial(); 
 	}
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (FChaosVisualDebuggerTrace::IsTracing())
+		{
+			WaitIntegrationComplete();
+			CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_PostIntegrate, TEXT("Post Integrate"));
+			CVD_TRACE_PARTICLES_SOA(Particles, &Clustering);
+		}
+#endif
 
 	// Collision detection is sensitive to duplication bugs in the particle views
 	// so this is here to help us track them down when they happen
