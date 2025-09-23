@@ -20,18 +20,18 @@ class ITraceDataRelayTransport
 public:
 	virtual ~ITraceDataRelayTransport() = default;
 
-	CHAOSSOLVERENGINE_API virtual void Initialize() = 0;
-	CHAOSSOLVERENGINE_API virtual void Shutdown() = 0;
+	virtual void Initialize() = 0;
+	virtual void Shutdown() = 0;
 
 	DECLARE_DELEGATE_OneParam(FProcessReceivedRelayDataDelegate, const FChaosVDRelayTraceDataMessage& DataPacket);
-	CHAOSSOLVERENGINE_API virtual void RegisterRelayDataReceiverForSessionID(FGuid RemoteSessionID, const FProcessReceivedRelayDataDelegate& InProcessDataDelegate) = 0;
-	CHAOSSOLVERENGINE_API virtual void UnregisterRelayDataReceiverForSessionID(FGuid RemoteSessionID) = 0;
+	virtual void RegisterRelayDataReceiverForSessionID(FGuid RemoteSessionID, const FProcessReceivedRelayDataDelegate& InProcessDataDelegate) = 0;
+	virtual void UnregisterRelayDataReceiverForSessionID(FGuid RemoteSessionID) = 0;
 
-	CHAOSSOLVERENGINE_API virtual void RelayTraceDataFromWriter(FRelayTraceWriter& InRelayTraceWriter) = 0;
+	virtual void RelayTraceDataFromWriter(FRelayTraceWriter& InRelayTraceWriter) = 0;
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanSendDataDelegate, int32 BytesSent);
-	CHAOSSOLVERENGINE_API virtual void RegisterExternalDataThrottleHandler(const FCanSendDataDelegate& InExternalThrottleHandler) = 0;
-	CHAOSSOLVERENGINE_API virtual void UnregisterExternalDataThrottleHandler() = 0;
+	virtual void RegisterExternalDataThrottleHandler(const FCanSendDataDelegate& InExternalThrottleHandler) = 0;
+	virtual void UnregisterExternalDataThrottleHandler() = 0;
 
 protected:
 	virtual void SendRelayedTraceData(const FChaosVDRelayTraceDataMessage& InRelayData) = 0;

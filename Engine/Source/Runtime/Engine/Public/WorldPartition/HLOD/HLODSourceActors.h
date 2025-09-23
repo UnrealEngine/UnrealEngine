@@ -24,7 +24,7 @@ public:
 	ENGINE_API const UHLODLayer* GetHLODLayer() const;
 
 	UE_DEPRECATED(5.7, "GetHLODHash() has been replaced by ComputeHLODHash()")
-	ENGINE_API virtual uint32 GetHLODHash() const final { return 0; }
+	virtual uint32 GetHLODHash() const final { return 0; }
 #endif
 
 private:
