@@ -57,6 +57,43 @@ struct FIKRetargetOpSettingsBase
 
 	/** (required) override to specify how settings should be applied in a way that will not require reinitialization (ie runtime compatible)*/
 	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) { checkNoEntry(); };
+
+	// NOTE ON RETARGET OP POSTLOAD() / SERIALIZE() BEHAVIOR:
+	// If custom op settings require load-patching for backwards compatibility, it is NOT enough to rely on the archive
+	// being tagged with custom versioning from the UIKRetargeter itself. This is because these settings structs can be stored
+	// OUTSIDE of the retargeter (ie, in BP classes), which means they must take full control of their own back compatibility.
+	//
+	// BUT, because the settings are also stored as FInstancedStruct inside the retarget asset, and because these instanced structs
+	// do not run custom serialization, the patch must ALSO be applied explicitly from within FIKRetargetOpBase::PostLoad().
+	//
+	// This leads us to this recommended pattern for op settings that need serialization patches:
+	// 1. Override virtual FIKRetargetOpSettingsBase::PostLoad() in your custom settings struct.
+	//		This will be called by the retargeter to apply patching for any op settings stored in the asset.
+	// 2. Add the type trait WithSerializer and implement bool MyOp::Serialize().
+	// 3. Call SerializeOpWithVersion() within the custom MyOp::Serialize()
+	//		This will ensure the settings are saved with a custom version and it will call OpSettings::PostLoad() after loading
+	//
+	// Following this pattern ensures that op settings are properly patched both when they are stored in a retarget asset
+	// as an instanced struct AND if they are stored alone as a BP variable.
+	//
+	template <typename T>
+	static bool SerializeOpWithVersion(FArchive& Ar, T& Self)
+	{
+		Ar.UsingCustomVersion(FIKRigObjectVersion::GUID);
+		T::StaticStruct()->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(&Self), T::StaticStruct(), nullptr, nullptr);
+
+		if (Ar.IsLoading())
+		{
+			const FIKRigObjectVersion::Type CustomVersion = static_cast<FIKRigObjectVersion::Type>(Ar.CustomVer(FIKRigObjectVersion::GUID));
+			Self.PostLoad(CustomVersion);
+		}
+		
+		return true;
+	}
+
+	/** (optional) called during the PostLoad of the owning asset. Can be used to apply patches to the data for backwards compatibility.
+	 * NOTE: see description above on correct setup for retarget op settings serialization patches */
+	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) {};
 	
 	/** (optional, but recommended) provide a custom controller type (deriving from UIKRetargetOpControllerBase) as an API for editing the op
 	 * NOTE: this type will automatically be lazy instantiated when/if the user calls GetController() on the op. */
@@ -129,7 +166,7 @@ public:
 		FIKRigLogger& InLog) {};
 
 	/** (optional) called during the PostLoad of the owning asset. Can be used to apply patches to the data for backwards compatibility. */
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) {};
+	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion);
 
 	using FFrameValues = TArray<TArray<TOptional<float>>>;
 
