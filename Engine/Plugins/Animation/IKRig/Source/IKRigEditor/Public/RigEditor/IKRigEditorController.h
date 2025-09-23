@@ -174,20 +174,20 @@ public:
 	
 	// show single transform of bone in details view 
 	void ShowDetailsForBone(const FName BoneName) const;
-	// show single BONE settings in details view 
+	// show BONE settings in details view 
 	void ShowDetailsForBoneSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
-	// show single GOAL settings in details view 
+	// show GOAL settings in details view 
 	void ShowDetailsForGoals(const TArray<FName>& GoalName) const;
-	// show single EFFECTOR settings in details view 
+	// show EFFECTOR settings in details view 
 	void ShowDetailsForGoalSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
-	// show single SOLVER settings in details view 
+	// show SOLVER settings in details view 
 	void ShowDetailsForSolvers(const TArray<int32>& InSolverIndices) const;
 	// show nothing in details view 
 	void ShowAssetDetails() const;
-	// show selected items in details view 
+	// show details for items 
 	void ShowDetailsForElements(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
-	// show the currently configured StructViewer object in the details tab
-	void ShowStructWrappersInDetailsView(TArray<UIKRigStructWrapperBase*> InStructViewers) const;
+	// show the currently configured IKRigStructWrapper objects in the details tab
+	void ShowStructWrappersInDetailsView(TArray<UIKRigStructWrapperBase*> InStructWrappers) const;
 	// callback when detail is edited 
 	void OnFinishedChangingDetails(const FPropertyChangedEvent& PropertyChangedEvent) const;
 	// returns true if the supplied UObject is being shown in the details panel

@@ -6,6 +6,7 @@
 #include "Rig/Solvers/IKRigSolverBase.h"
 #include "Engine/SkeletalMesh.h"
 #include "IPersonaToolkit.h"
+#include "RenderGraphResources.h"
 #include "SKismetInspector.h"
 #include "Dialogs/Dialogs.h"
 #include "SPositiveActionButton.h"
@@ -366,6 +367,11 @@ FReply SIKRigSkeletonRow::HandleAcceptDrop(
 	
 	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
 	if (!Controller.IsValid())
+	{
+		return FReply::Handled();
+	}
+
+	if (DragDropOp->Element.IsValid())
 	{
 		return FReply::Handled();
 	}

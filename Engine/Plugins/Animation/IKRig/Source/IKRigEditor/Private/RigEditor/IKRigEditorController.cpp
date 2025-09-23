@@ -1076,7 +1076,7 @@ void FIKRigEditorController::ShowDetailsForGoalSettings(const TArray<TSharedPtr<
 	TArray<UIKRigStructWrapperBase*> StructWrappers = AssetController->GetStructWrappers(ItemsToDisplay.Num(), TypeToDisplay);
 	for (int32 Index = 0; Index < ItemsToDisplay.Num(); ++Index)
 	{
-		TSharedPtr<FIKRigTreeElement> Item = InItems[Index];
+		TSharedPtr<FIKRigTreeElement> Item = ItemsToDisplay[Index];
 		const int32 SolverIndex = Item->EffectorIndex;
 		const FName GoalName = Item->EffectorGoalName;
 		
