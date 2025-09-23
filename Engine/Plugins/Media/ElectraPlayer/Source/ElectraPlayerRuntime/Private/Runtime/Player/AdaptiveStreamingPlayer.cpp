@@ -2487,8 +2487,9 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 				return;
 			}
 
-			// For sanities sake disable any loop flag that might have been set before loading the playlist if the presentation isn't VoD.
-			if (Manifest->GetPresentationType() != IManifest::EType::OnDemand)
+			// For sanities sake disable any loop flag that might have been set before loading the playlist if the presentation isn't VoD
+			// and is also not a replay event.
+			if (Manifest->GetPresentationType() != IManifest::EType::OnDemand && Manifest->GetReplayType() == IManifest::EReplayEventType::NoReplay)
 			{
 				CurrentLoopParam.bEnableLooping = false;
 			}
@@ -2517,9 +2518,22 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 						{
 							return;
 						}
-
 						check(Seekable.End.IsValid());
-						StartAt.Time = Seekable.End;
+
+						// If this is a looping replay event and our start time is not set then we are to join 'now'.
+						if (CurrentLoopParam.bEnableLooping && Manifest->GetReplayType() != IManifest::EReplayEventType::NoReplay)
+						{
+							StartAt.Time = GetSynchronizedUTCTime()->GetTime();
+							FTimeValue LiveLatency = Manifest->GetDesiredLiveLatency();
+							if (LiveLatency.IsValid())
+							{
+								StartAt.Time -= LiveLatency;
+							}
+						}
+						else
+						{
+							StartAt.Time = Seekable.End;
+						}
 						switch(Manifest->GetLiveEdgePlayMode())
 						{
 							case IManifest::ELiveEdgePlayMode::Default:
@@ -2560,16 +2574,48 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 					case IManifest::FResult::EType::PastEOS:
 					{
 						// If the initial start time is beyond the end of the presentation
-						// but looping is enabled we set this request up to start at the beginning.
+						// but looping is enabled we need to handle this accordingly.
+						bool bEnded = !CurrentLoopParam.bEnableLooping;
 						if (CurrentLoopParam.bEnableLooping)
 						{
-							FTimeRange Seekable = Manifest->GetSeekableTimeRange();
-							PendingStartRequest->SearchType = IManifest::ESearchType::Closest;
-							StartAt.Time = Seekable.Start;
-							ClampStartRequestTime(StartAt.Time);
-							PendingStartRequest->StartAt.Time = StartAt.Time;
+							if (Manifest->GetReplayType() == IManifest::EReplayEventType::NoReplay)
+							{
+								// Not a replay, start at the beginning.
+								FTimeRange Seekable = Manifest->GetSeekableTimeRange();
+								PendingStartRequest->SearchType = IManifest::ESearchType::Closest;
+								StartAt.Time = Seekable.Start;
+								ClampStartRequestTime(StartAt.Time);
+								PendingStartRequest->StartAt.Time = StartAt.Time;
+							}
+							else
+							{
+								// For a looping replay we need to check if the start is beyond the event range and
+								// then adjust the timeline accordingly.
+								FTimeRange TotalRange = Manifest->GetTotalTimeRange();
+								if (TotalRange.IsValid())
+								{
+									const FTimeValue RangeDuration = TotalRange.End - TotalRange.Start;
+									const FTimeValue OverTime = StartAt.Time - TotalRange.Start;
+									int32 NumWraps = OverTime.GetAsHNS() / RangeDuration.GetAsHNS();
+									// Apply a batch of wraps only when there is more than one to avoid inaccuracies
+									// that may result in slightly overshooting the range.
+									if (NumWraps > 1)
+									{
+										Manifest->PrepareForLooping(NumWraps - 1);
+									}
+									// Advance single iterations (zero or one)
+									while(StartAt.Time >= Manifest->GetTotalTimeRange().End)
+									{
+										Manifest->PrepareForLooping(1);
+									}
+								}
+								else
+								{
+									bEnded = true;
+								}
+							}
 						}
-						else
+						if (bEnded)
 						{
 							PendingStartRequest.Reset();
 							InternalSetPlaybackEnded();
@@ -3066,6 +3112,9 @@ void FAdaptiveStreamingPlayer::InternalHandleCompletedSegmentRequests(const FTim
 			{
 				if (Manifest.IsValid())
 				{
+					// We will be looping now. If the manifest needs internal updating, let it know to do so now.
+					Manifest->PrepareForLooping(1);
+
 					FTimeRange Seekable = Manifest->GetSeekableTimeRange();
 
 					PendingStartRequest = MakeSharedTS<FPendingStartRequest>();
@@ -4666,11 +4715,11 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingLoopRequest()
 		// In case this is called that early on that we can't determine the presentation type yet we allow
 		// looping to be set. It won't get evaluated anyway since the Live presentation doesn't end.
 		// The only issue with this is that until a manifest is loaded querying loop enable will return true.
-		if (!Manifest || Manifest->GetPresentationType() == IManifest::EType::OnDemand)
+		if (!Manifest || Manifest->GetPresentationType() == IManifest::EType::OnDemand || Manifest->GetReplayType() == IManifest::EReplayEventType::IsReplay)
 		{
 			bool bStartOver = false;
 			// When looping is to be enabled we need to check if we can do this without having to start over.
-			if (!CurrentLoopParam.bEnableLooping && NewLoopParam->bEnableLooping)
+			if (Manifest && !CurrentLoopParam.bEnableLooping && NewLoopParam->bEnableLooping)
 			{
 				// If there are any completed segment requests the loop state will be checked when all reach
 				// the end. Otherwise, if any of the receive buffers has the end-of-data flag set that

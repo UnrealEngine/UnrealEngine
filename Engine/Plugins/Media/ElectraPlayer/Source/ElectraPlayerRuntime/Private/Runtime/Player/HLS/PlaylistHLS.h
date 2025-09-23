@@ -529,6 +529,7 @@ public:
 	void CheckForPathwaySwitch();
 
 	EType GetPresentationType() const override;
+	EReplayEventType GetReplayType() const override;
 	TSharedPtrTS<const FLowLatencyDescriptor> GetLowLatencyDescriptor() const override;
 	FTimeValue CalculateCurrentLiveLatency(const FTimeValue& InCurrentPlaybackPosition, const FTimeValue& InEncoderLatency, bool bViaLatencyElement) const override;
 	FTimeValue GetAnchorTime() const override;
@@ -548,6 +549,7 @@ public:
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType InStreamType) const override;
 	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
 	void UpdateDynamicRefetchCounter() override;
+	void PrepareForLooping(int32 InNumLoopsToAdd) override;
 	void TriggerClockSync(EClockSyncType InClockSyncType) override;
 	void TriggerPlaylistRefresh() override;
 	void ReachedStableBuffer() override;

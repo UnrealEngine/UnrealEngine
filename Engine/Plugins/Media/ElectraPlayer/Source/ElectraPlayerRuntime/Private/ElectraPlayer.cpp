@@ -496,6 +496,11 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	FName Environment;
 	if (InPlayerOptions)
 	{
+		if (InPlayerOptions->Loop != EMediaPlayerOptionBooleanOverride::UseMediaPlayerSetting)
+		{
+			bEnableLooping = InPlayerOptions->Loop == EMediaPlayerOptionBooleanOverride::Enabled;
+			UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open: Setting initial loop state to %s"), PlayerUniqueID, bEnableLooping ? TEXT("enabled") : TEXT("disabled"));
+		}
 		if (InPlayerOptions->SeekTimeType != EMediaPlayerOptionSeekTimeType::Ignored)
 		{
 			PlaystartOptions.TimeOffset = InPlayerOptions->SeekTime;
@@ -3405,7 +3410,7 @@ bool FElectraPlayer::SetLooping(bool bInLooping)
 	IAdaptiveStreamingPlayer::FLoopParam loop;
 	loop.bEnableLooping = bEnableLooping.GetValue();
 	Player->AdaptivePlayer->SetLooping(loop);
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::SetLooping(%s)"), PlayerUniqueID, bEnableLooping.GetValue()?TEXT("true"):TEXT("false"));
+	UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::SetLooping(%s)"), PlayerUniqueID, bEnableLooping.GetValue()?TEXT("true"):TEXT("false"));
 	return true;
 }
 

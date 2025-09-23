@@ -728,6 +728,11 @@ public:
 		return PresentationType;
 	}
 
+	bool IsEpicEvent() const
+	{
+		return EpicEventType != EEpicEventType::None;
+	}
+
 	bool IsDynamicEpicEvent() const
 	{
 		return EpicEventType == EEpicEventType::Dynamic;
@@ -798,6 +803,7 @@ public:
 
 	void InjectEpicTimingSources();
 	void TransformIntoEpicEvent();
+	void PrepareEpicEventForLooping(int32 InNumLoopsToAdd);
 
 	ELECTRA_IMPL_DEFAULT_ERROR_METHODS(DASHManifest);
 
@@ -874,6 +880,7 @@ private:
 	// Type of the presentation.
 	EPresentationType PresentationType;
 	EEpicEventType EpicEventType = EEpicEventType::None;
+	FTimeValue OriginalPresentationDuration;
 
 	TArray<TSharedPtrTS<FPeriod>> Periods;
 

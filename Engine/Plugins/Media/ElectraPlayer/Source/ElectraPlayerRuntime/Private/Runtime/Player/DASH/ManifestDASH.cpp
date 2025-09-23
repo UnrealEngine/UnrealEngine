@@ -348,6 +348,17 @@ IManifest::EType FManifestDASH::GetPresentationType() const
 	return IManifest::EType::OnDemand;
 }
 
+IManifest::EReplayEventType FManifestDASH::GetReplayType() const
+{
+	TSharedPtrTS<FManifestDASHInternal> Manifest(CurrentManifest);
+	if (Manifest.IsValid())
+	{
+		return Manifest->IsEpicEvent() ? IManifest::EReplayEventType::IsReplay : IManifest::EReplayEventType::NoReplay;
+	}
+	return IManifest::EReplayEventType::NoReplay;
+}
+
+
 TSharedPtrTS<const FLowLatencyDescriptor> FManifestDASH::GetLowLatencyDescriptor() const
 {
 	TSharedPtrTS<FManifestDASHInternal> Manifest(CurrentManifest);
@@ -518,6 +529,16 @@ void FManifestDASH::UpdateDynamicRefetchCounter()
 		Reader->SetStreamInbandEventUsage(EStreamType::Subtitle, false);
 	}
 }
+
+void FManifestDASH::PrepareForLooping(int32 InNumLoopsToAdd)
+{
+	TSharedPtrTS<FManifestDASHInternal> Manifest = CurrentManifest;
+	if (Manifest.IsValid() && Manifest->IsEpicEvent())
+	{
+		Manifest->PrepareEpicEventForLooping(InNumLoopsToAdd);
+	}
+}
+
 
 void FManifestDASH::TriggerClockSync(IManifest::EClockSyncType InClockSyncType)
 {
