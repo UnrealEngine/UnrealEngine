@@ -15,6 +15,7 @@ using HordeCommon;
 using HordeServer.Analytics.Tests;
 using HordeServer.Issues;
 using HordeServer.Jobs;
+using HordeServer.Jobs.Graphs;
 using HordeServer.Logs;
 using HordeServer.Projects;
 using HordeServer.Server;
@@ -24,6 +25,7 @@ using HordeServer.Telemetry.Metrics;
 using HordeServer.Tests;
 using HordeServer.Tests.Issues;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace HordeServer.Analytics.Integration.Tests.Telemetry
 {
@@ -151,7 +153,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 			// Validate our preconditions
 			Assert.IsNotNull(concreteTelemetryWriter);
-			Assert.IsTrue(!concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+			Assert.IsFalse(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
 
 			// Generate issue telemetry data
 			{
@@ -229,22 +231,25 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 	[TestClass]
 	public class JobTelemetryIntegrationTests : BuildTestSetup
 	{
-		#region -- Test Constants --
+		#region -- Test Helpers --
 
-		const string EventNameKeyStr = "EventName";
+		#region -- Test Graph Strings --
 
-		#endregion -- Test Constants -- 
+		private const string Win64ToolNodeName = "Compile UnrealHeaderTool Win64";
+		private const string Win64GameNodeName = "Compile ShooterGameEditor Win64";
 
-		protected override void ConfigureServices(IServiceCollection services)
-		{
-			base.ConfigureServices(services);
+		private const string MacToolNodeName = "Compile UnrealHeaderTool Mac";
+		private const string MacGameNodeName = "Compile ShooterGameEditor Mac";
 
-			services.AddSingleton<TestTelemetryWriter>();
-			services.AddSingleton<ITelemetryWriter>(sp => sp.GetRequiredService<TestTelemetryWriter>());
-		}
+		private const string AllWin64Label = "Label_AllWin64Nodes";
+		private const string ToolWin64Label = "Label_Win64UHTOnly";
+		private const string ToolAllLabel = "Label_AllTools";
 
-		[TestMethod]
-		public async Task TestJobSummaryEmissionAsync()
+		private const string Aggregate = "AllNodes";
+
+		#endregion -- Test Graph Strings --
+
+		private async Task<(TemplateId templateRefId1, StreamConfig streamConfig, TestTelemetryWriter concreteTelemetryWriter)> SetupTelemetryTestPreconditionsAsync()
 		{
 			// Configure the metric
 			TelemetryStoreConfig telemetryStoreConfig = new TelemetryStoreConfig();
@@ -279,10 +284,75 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 			// Initialize the test telemetry writer
 			TestTelemetryWriter concreteTelemetryWriter = ServiceProvider.GetRequiredService<TestTelemetryWriter>();
+			return (templateRefId1, streamConfig, concreteTelemetryWriter);
+		}
+
+		private static NewLabel CreateLabel(string labelName, List<string> nodes)
+		{
+			NewLabel label = new NewLabel();
+			label.DashboardName = labelName;
+			label.IncludedNodes = nodes;
+			label.RequiredNodes = nodes;
+			return label;
+		}
+
+		private static Task<IGraph> UpdateGraph(IGraphCollection graphCollection, IGraph rootGraph, ITemplate template)
+		{
+			// Nodes
+
+			List<NewNode> nodes1 = new List<NewNode>
+			{
+				new NewNode(Win64ToolNodeName),
+				new NewNode(Win64GameNodeName),
+			};
+
+			List<NewNode> nodes2 = new List<NewNode>
+			{
+				new NewNode(MacToolNodeName),
+				new NewNode(MacGameNodeName),
+			};
+
+			// Labels
+			List<NewLabel> labels = new List<NewLabel>
+			{
+				CreateLabel(AllWin64Label, [Win64ToolNodeName, Win64GameNodeName]),
+				CreateLabel(ToolWin64Label, [Win64ToolNodeName]),
+				CreateLabel(ToolAllLabel,  [Win64ToolNodeName, MacToolNodeName])
+			};
+
+			// Groups
+			NewGroup group1 = new NewGroup("DefaultAgent1", nodes1);
+			NewGroup group2 = new NewGroup("DefaultAgent2", nodes2);
+
+			NewAggregate aggregate = new NewAggregate(Aggregate, nodes1.Union(nodes2).Select(x => x.Name).ToList());
+
+			return graphCollection.AppendAsync(rootGraph, [group1, group2], [aggregate], labels);
+		}
+
+		#endregion -- Test Helpers --
+
+		#region -- Test Constants --
+
+		const string EventNameKeyStr = "EventName";
+
+		#endregion -- Test Constants -- 
+
+		protected override void ConfigureServices(IServiceCollection services)
+		{
+			base.ConfigureServices(services);
+
+			services.AddSingleton<TestTelemetryWriter>();
+			services.AddSingleton<ITelemetryWriter>(sp => sp.GetRequiredService<TestTelemetryWriter>());
+		}
+
+		[TestMethod]
+		public async Task TestJobSummaryEmissionAsync()
+		{
+			(TemplateId templateRefId1, StreamConfig streamConfig, TestTelemetryWriter concreteTelemetryWriter) = await SetupTelemetryTestPreconditionsAsync();
 
 			// Validate our preconditions
 			Assert.IsNotNull(concreteTelemetryWriter);
-			Assert.IsTrue(!concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+			Assert.IsFalse(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
 
 			{
 				CreateJobOptions options = new CreateJobOptions();
@@ -315,6 +385,207 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 			Hashtable actualStateJobSummaryPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobSummaryTelemetry.DefaultEventName).First().Item2;
 			JobSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobSummaryTelemetry>();
 			Assert.IsNotNull(actualJobSummaryTelemetry);
+		}
+
+
+		[TestMethod]
+		public async Task TestJobLabelSummaryEmissionAsync()
+		{
+			(TemplateId templateRefId1, StreamConfig streamConfig, TestTelemetryWriter concreteTelemetryWriter) = await SetupTelemetryTestPreconditionsAsync();
+
+			// Validate our preconditions
+			Assert.IsNotNull(concreteTelemetryWriter);
+			Assert.IsFalse(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+
+			// Nominal case; all success
+			{
+				// Reset the writer
+				concreteTelemetryWriter.ClearStoredTelemetry();
+
+				CreateJobOptions options = new CreateJobOptions();
+				options.PreflightCommitId = CommitId.FromPerforceChange(999);
+
+				ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+				IGraph graph = await GraphCollection.AddAsync(template);
+				graph = await UpdateGraph(GraphCollection, graph, template);
+
+				options.Arguments.Add(IJob.TargetArgumentPrefix + Aggregate);
+
+				IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId1, template.Hash, graph, "TestJobLabelTelemetrySuccess", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[1].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[2].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+
+				// Batch 0
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+
+				// Batch 1
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[0].Id, streamConfig, JobStepState.Running)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[1].Id, streamConfig, JobStepState.Running)); // Game
+
+				// Batch 2
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[0].Id, streamConfig, JobStepState.Running)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[1].Id, streamConfig, JobStepState.Running)); // Game
+
+				FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+
+				await clock.AdvanceAsync(TimeSpan.FromSeconds(60.0));
+
+				// Batch 0 - Setup Build
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+
+				// Batch 1 - Win64
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[1].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Game
+
+				// Batch 2 - Mac
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[1].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Game
+
+				// Validate we have received a telemetry event.
+				Assert.IsTrue(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+
+				// Verify presence of job summary telemetry
+				IList<Tuple<TelemetryRecordMeta?, Hashtable>> actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
+				Assert.IsTrue(actualTelemetryPayloads.Any(x => (x.Item2[EventNameKeyStr] as string) == JobLabelSummaryTelemetry.DefaultEventName));
+
+				// Assert we actually have the expected telemetry type.
+				Hashtable actualStateJobSummaryPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobLabelSummaryTelemetry.DefaultEventName).First().Item2;
+				JobLabelSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobLabelSummaryTelemetry>();
+
+				Assert.IsNotNull(actualJobSummaryTelemetry);
+
+				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(ToolWin64Label));
+				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(AllWin64Label));
+				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(ToolAllLabel));
+				Assert.IsFalse(actualJobSummaryTelemetry.FailedLabels.Any());
+			}
+
+			// Label failures - cross batch
+			{
+				// Reset the writer
+				concreteTelemetryWriter.ClearStoredTelemetry();
+
+				CreateJobOptions options = new CreateJobOptions();
+				options.PreflightCommitId = CommitId.FromPerforceChange(999);
+
+				ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+				IGraph graph = await GraphCollection.AddAsync(template);
+				graph = await UpdateGraph(GraphCollection, graph, template);
+
+				options.Arguments.Add(IJob.TargetArgumentPrefix + Aggregate);
+
+				IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId1, template.Hash, graph, "TestJobLabelTelemetryFailure", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[1].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[2].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+
+				// Batch 0
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+
+				// Batch 1
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[0].Id, streamConfig, JobStepState.Running)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[1].Id, streamConfig, JobStepState.Running)); // Game
+
+				// Batch 2
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[0].Id, streamConfig, JobStepState.Running)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[1].Id, streamConfig, JobStepState.Running)); // Game
+
+				FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+
+				await clock.AdvanceAsync(TimeSpan.FromSeconds(60.0));
+
+				// Batch 0 - Setup Build
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+
+				// Batch 1 - Win64
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[1].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Game
+
+				// Batch 2 - Mac
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Failure)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[1].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Game
+
+				// Validate we have received a telemetry event.
+				Assert.IsTrue(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+
+				// Verify presence of job summary telemetry
+				IList<Tuple<TelemetryRecordMeta?, Hashtable>> actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
+				Assert.IsTrue(actualTelemetryPayloads.Any(x => (x.Item2[EventNameKeyStr] as string) == JobLabelSummaryTelemetry.DefaultEventName));
+
+				// Assert we actually have the expected telemetry type.
+				Hashtable actualStateJobSummaryPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobLabelSummaryTelemetry.DefaultEventName).First().Item2;
+				JobLabelSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobLabelSummaryTelemetry>();
+
+				Assert.IsNotNull(actualJobSummaryTelemetry);
+
+				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(ToolWin64Label));
+				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(AllWin64Label));
+				Assert.IsTrue(actualJobSummaryTelemetry.FailedLabels.Contains(ToolAllLabel));
+			}
+
+			// Label failures - within batch
+			{
+				// Reset the writer
+				concreteTelemetryWriter.ClearStoredTelemetry();
+
+				CreateJobOptions options = new CreateJobOptions();
+				options.PreflightCommitId = CommitId.FromPerforceChange(999);
+
+				ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+				IGraph graph = await GraphCollection.AddAsync(template);
+				graph = await UpdateGraph(GraphCollection, graph, template);
+
+				options.Arguments.Add(IJob.TargetArgumentPrefix + Aggregate);
+
+				IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId1, template.Hash, graph, "TestJobLabelTelemetryFailure", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[1].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[2].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+
+				// Batch 0
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+
+				// Batch 1
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[0].Id, streamConfig, JobStepState.Running)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[1].Id, streamConfig, JobStepState.Running)); // Game
+
+				// Batch 2
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[0].Id, streamConfig, JobStepState.Running)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[1].Id, streamConfig, JobStepState.Running)); // Game
+
+				FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+
+				await clock.AdvanceAsync(TimeSpan.FromSeconds(60.0));
+
+				// Batch 0 - Setup Build
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+
+				// Batch 1 - Win64
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Failure)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[1].Id, job.Batches[1].Steps[1].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Game
+
+				// Batch 2 - Mac
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Tool
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[2].Id, job.Batches[2].Steps[1].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success)); // Game
+
+				// Validate we have received a telemetry event.
+				Assert.IsTrue(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
+
+				// Verify presence of job summary telemetry
+				IList<Tuple<TelemetryRecordMeta?, Hashtable>> actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
+				Assert.IsTrue(actualTelemetryPayloads.Any(x => (x.Item2[EventNameKeyStr] as string) == JobLabelSummaryTelemetry.DefaultEventName));
+
+				// Assert we actually have the expected telemetry type.
+				Hashtable actualStateJobSummaryPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobLabelSummaryTelemetry.DefaultEventName).First().Item2;
+				JobLabelSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobLabelSummaryTelemetry>();
+
+				Assert.IsNotNull(actualJobSummaryTelemetry);
+
+				Assert.IsTrue(actualJobSummaryTelemetry.FailedLabels.Contains(ToolWin64Label));
+				Assert.IsTrue(actualJobSummaryTelemetry.FailedLabels.Contains(AllWin64Label));
+				Assert.IsTrue(actualJobSummaryTelemetry.FailedLabels.Contains(ToolAllLabel));
+			}
 		}
 	}
 }

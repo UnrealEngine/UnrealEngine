@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 
@@ -52,7 +53,7 @@ namespace HordeServer.Jobs
 		public DateTime FinishTimeUtc { get; init; }
 
 		/// <summary>
-		/// 
+		/// The summed duration of all steps.
 		/// </summary>
 		public float JobStepsTotalTime { get; init; }
 
@@ -139,6 +140,81 @@ namespace HordeServer.Jobs
 			PassWithWarningRatio = jobStepsCompletionInfo.PassWithWarningRatio;
 			WarningRatio = jobStepsCompletionInfo.WarningRatio;
 			FailureRatio = jobStepsCompletionInfo.FailureRatio;
+		}
+	}
+
+	/// <summary>
+	/// Record used for Job Label Summary telemetry. Models a <see cref="IJob"/> and <see cref="IGraph"/>.
+	/// </summary>
+	public record JobLabelSummaryTelemetry
+	{
+		/// <summary>
+		/// The telemetry event name.
+		/// </summary>
+		public string EventName { get; init; }
+
+		/// <summary>
+		/// The job Id.
+		/// </summary>
+		public JobId JobId { get; init; }
+
+		/// <summary>
+		/// The graph content hash.
+		/// </summary>
+		public string GraphContentHash { get; init; }
+
+		/// <summary>
+		/// The template of the job.
+		/// </summary>
+		public TemplateId TemplateId { get; init; }
+
+		/// <summary>
+		/// The stream of the job.
+		/// </summary>
+		public StreamId StreamId { get; init; }
+
+		/// <summary>
+		/// The commit of the job. <see cref="IJob.CommitId"/>.
+		/// </summary>
+		public string CommitId { get; init; }
+
+		/// <summary>
+		/// Array representing all labels that were successful in the job.
+		/// </summary>
+		public string?[] SuccessfulLabels { get; init; }
+
+		/// <summary>
+		/// Array representing all labels that were failures in the job.
+		/// </summary>
+		public string?[] FailedLabels { get; init; }
+
+		/// <summary>
+		/// Default event name for the JobLabelSummaryTelemetry.
+		/// </summary>
+		public const string DefaultEventName = "State.JobLabelSummary";
+
+		/// <summary>
+		/// Constructor.
+		/// </summary>
+		/// <param name="job">The job to base the telemetry on.</param>
+		/// <param name="graph">The graph to base the telemetry on.</param>
+		public JobLabelSummaryTelemetry(IJob job, IGraph graph)
+		{
+			EventName = DefaultEventName;
+			SuccessfulLabels = [];
+			FailedLabels = [];
+			EventName = DefaultEventName;
+			JobId = job.Id;
+			GraphContentHash = graph.Id.ToString();
+			TemplateId = job.TemplateId;
+			StreamId = job.StreamId;
+			CommitId = job.CommitId?.Name ?? "0";
+
+			List<GetLabelStateResponse> responses = [];
+			job.GetLabelStateResponses(graph, responses);
+
+			SuccessfulLabels = responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Success).Select(r => r.DashboardName).ToArray();
+			FailedLabels = responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Failure).Select(r => r.DashboardName).ToArray();
 		}
 	}
 }

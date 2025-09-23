@@ -1052,7 +1052,6 @@ namespace HordeServer.Jobs
 						if (job.GetState() == JobState.Complete)
 						{
 							IJobStep? completingJobStep;
-
 							if (job.TryGetStep(batchId, stepId, out completingJobStep) && completingJobStep.FinishTimeUtc != null)
 							{
 								if (!streamConfig.TelemetryStoreId.IsEmpty)
@@ -1060,8 +1059,9 @@ namespace HordeServer.Jobs
 									try
 									{
 										_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobSummaryTelemetry(job, completingJobStep.FinishTimeUtc.Value));
+										_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobLabelSummaryTelemetry(job, graph));
 									}
-									catch(Exception ex)
+									catch (Exception ex)
 									{
 										_logger.LogError(ex, "Failed to publish JobSummary telemetry.");
 									}
