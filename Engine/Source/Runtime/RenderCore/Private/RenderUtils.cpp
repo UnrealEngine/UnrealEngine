@@ -1676,6 +1676,18 @@ bool VelocityEncodeHasPixelAnimation(const FStaticShaderPlatform Platform)
 	return !IsMobilePlatform(Platform);
 }
 
+bool VelocitySupportsTemporalResponsiveness(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.TemporalResponsiveness.Supported"));
+	return (PerPlatformCVar.Get(Platform) != 0);
+}
+
+bool VelocitySupportsPixelShaderMotionVectorWorldOffset(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.PixelShaderMotionVectorWorldOffset.Supported"));
+	return (PerPlatformCVar.Get(Platform) != 0);
+}
+
 bool PlatformSupportsOpenXRMotionVectors(const FStaticShaderPlatform Platform)
 {
 	if (IsVulkanMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform))

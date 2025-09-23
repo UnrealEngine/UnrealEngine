@@ -3827,12 +3827,9 @@ void GlobalBeginCompileShader(
 	{
 		if (VelocityEncodeDepth((EShaderPlatform)Target.Platform))
 		{
-			static FShaderPlatformCachedIniValue<int32> CVarTemporalResponsivenessSupported(TEXT("r.Velocity.TemporalResponsiveness.Supported"));
-			static FShaderPlatformCachedIniValue<int32> CVarPixelShaderMotionVectorWorldOffsetSupported(TEXT("r.Velocity.PixelShaderMotionVectorWorldOffset.Supported"));
-
 			SET_SHADER_DEFINE(Input.Environment, VELOCITY_ENCODE_DEPTH, 1);
-			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_TEMPORAL_RESPONSIVENESS, CVarTemporalResponsivenessSupported.Get((EShaderPlatform)Target.Platform) !=0 ? 1 : 0);
-			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_PS_MOTION_VECTOR_WORLD_OFFSET, CVarPixelShaderMotionVectorWorldOffsetSupported.Get((EShaderPlatform)Target.Platform) != 0 ? 1 : 0);
+			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_TEMPORAL_RESPONSIVENESS, VelocitySupportsTemporalResponsiveness((EShaderPlatform)Target.Platform) ? 1 : 0);
+			SET_SHADER_DEFINE(Input.Environment, VELOCITY_SUPPORT_PS_MOTION_VECTOR_WORLD_OFFSET, VelocitySupportsPixelShaderMotionVectorWorldOffset((EShaderPlatform)Target.Platform) ? 1 : 0);
 		}	
 		else
 		{

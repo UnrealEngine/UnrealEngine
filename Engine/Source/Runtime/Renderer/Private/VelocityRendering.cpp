@@ -126,14 +126,12 @@ bool NeedVelocityDepth(EShaderPlatform ShaderPlatform)
 
 bool SupportsTemporalResponsiveness(EShaderPlatform ShaderPlatform)
 {
-	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.TemporalResponsiveness.Supported"));
-	return NeedVelocityDepth(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
+	return NeedVelocityDepth(ShaderPlatform) && VelocitySupportsTemporalResponsiveness(ShaderPlatform);
 }
 
 bool SupportsPixelShaderMotionVectorWorldOffset(EShaderPlatform ShaderPlatform)
 {
-	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.PixelShaderMotionVectorWorldOffset.Supported"));
-	return NeedVelocityDepth(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
+	return NeedVelocityDepth(ShaderPlatform) && VelocitySupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform);
 }
 
 class FVelocityVS : public FMeshMaterialShader

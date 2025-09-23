@@ -2839,6 +2839,18 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(TEXT("VED"));
 	}
 
+	if (VelocitySupportsTemporalResponsiveness(Platform))
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("VTR"));
+	}
+	
+	if (VelocitySupportsPixelShaderMotionVectorWorldOffset(Platform))
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("VPSMVWO"));
+	}
+
 	{
 		const bool bSupportsAnisotropicMaterials = FDataDrivenShaderPlatformInfo::GetSupportsAnisotropicMaterials(Platform);
 		KeyGen.AppendSeparator();
