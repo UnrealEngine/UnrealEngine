@@ -52,20 +52,28 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 	if (Arg.IsInput())
 	{
 		bool bNeedsConversion = InPin->ConnectionNeedsConversion();
-		FName ArrayConverterKey = InPin->GetInputVarConverterKey();
+		FName VarConverterKey = InPin->GetInputVarConverterKey();
 		FTG_Var* OutVar = InPin->EditConvertedVar(); // Generate the converted version of the connected input into the CoonvertedVar of the Pin
 		bool bIsEnum = InPin->GetArgument().ArgumentType.IsEnum();
 
-		if (!bNeedsConversion && (Var->IsArray() && !InPin->EditSelfVar()->IsArray()))
+		// Filter the case if a var is an array
+		if (Var->IsArray() && !InPin->EditSelfVar()->IsArray())
 		{
-			ArrayConverterKey = MakeConvertKey("FTG_VariantArray", Arg.CPPTypeName);
-			OutVar = InPin->EditSelfVar();
-			bNeedsConversion = true;
+			// Introduce a conversion specifically from VarianArray to the target type
+			// if there was ALREADY a conversion it is likely compatible anyway
+			VarConverterKey = MakeConvertKey("FTG_VariantArray", Arg.CPPTypeName);
+			// If no conversion was installed
+			if (!bNeedsConversion)
+			{
+				// TODO: SG : I need to double check that this is needed, it doesn't seem necessary
+				OutVar = InPin->EditSelfVar();
+				bNeedsConversion = true;
+			}
 		}
 
 		if (bNeedsConversion)
 		{
-			FTG_Evaluation::VarConverter* Converter = FTG_Evaluation::DefaultConverters.Find(ArrayConverterKey);
+			FTG_Evaluation::VarConverter* Converter = FTG_Evaluation::DefaultConverters.Find(VarConverterKey);
 			// If converter is null then the var is compatible, no need to convert.
 			// Else COnverter is valid and we need to run it 
 			if ((*Converter))
