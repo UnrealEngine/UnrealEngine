@@ -25,6 +25,14 @@ namespace UE::Audio::Insights
 		SoundCueTemplate
 	};
 
+#if WITH_EDITOR
+	enum class EAudioEventCacheState : uint8
+	{
+		Cached,
+		NextToBeDeleted
+	};
+#endif // WITH_EDITOR
+
 	struct FAudioEventLogMessage : public IAudioCachedMessage
 	{
 		FAudioEventLogMessage() = default;
@@ -66,6 +74,11 @@ namespace UE::Audio::Insights
 		FString CategoryName;
 
 		EAudioEventLogSoundCategory Category = EAudioEventLogSoundCategory::None;
+
+#if WITH_EDITOR
+		EAudioEventCacheState CachedState = EAudioEventCacheState::Cached;
+		bool bCacheStatusIsDirty = false;
+#endif // WITH_EDITOR
 	};
 
 	class FAudioEventLogMessages

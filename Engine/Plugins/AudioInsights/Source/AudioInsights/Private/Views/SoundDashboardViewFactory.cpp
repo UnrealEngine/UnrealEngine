@@ -1945,7 +1945,7 @@ namespace UE::Audio::Insights
 			{
 				MuteColumnName,
 				{
-					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
+					.GetIconName = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						return "AudioInsights.Icon.SoundDashboard.Mute";
 					}
@@ -1954,7 +1954,7 @@ namespace UE::Audio::Insights
 			{
 				SoloColumnName,
 				{
-					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
+					.GetIconName = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						return "AudioInsights.Icon.SoundDashboard.Solo";
 					}
@@ -1979,7 +1979,7 @@ namespace UE::Audio::Insights
 
 						return SoundDashboardEntry.GetDisplayName();
 					},
-					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData) -> FName
+					.GetIconName = [](const IDashboardDataTreeViewEntry& InData) -> FName
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
 

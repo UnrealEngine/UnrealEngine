@@ -26,6 +26,11 @@ namespace UE::Audio::Insights
 			return static_cast<const FAudioEventLogDashboardEntry&>(InData);
 		};
 
+		FAudioEventLogDashboardEntry& CastEntry(IDashboardDataViewEntry& InData)
+		{
+			return static_cast<FAudioEventLogDashboardEntry&>(InData);
+		};
+
 		bool CanClearLog()
 		{
 #if WITH_EDITOR
@@ -61,7 +66,7 @@ namespace UE::Audio::Insights
 		const FString CategoryMessages = LOCTEXT("EventLogCategory_Messages", "Messages").ToString();
 		const FString CategoryCustom = LOCTEXT("EventLogCategory_Custom", "Custom").ToString();
 
-
+		const FName CacheStatusColumnID = "CacheStatus";
 		const FName MessageIDColumnID = "MessageID";
 		const FName TimestampColumnID = "Timestamp";
 		const FName PlayOrderColumnID = "PlayOrder";
@@ -345,6 +350,8 @@ namespace UE::Audio::Insights
 
 	void FAudioEventLogDashboardViewFactory::ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason)
 	{
+		using namespace AudioEventLogPrivate;
+
 		const FString FilterString = GetSearchFilterText().ToString();
 		FTraceTableDashboardViewFactory::FilterEntries<FAudioEventLogTraceProvider>([this, &FilterString](const IDashboardDataViewEntry& Entry)
 		{
@@ -372,9 +379,27 @@ namespace UE::Audio::Insights
 		});
 
 #if WITH_EDITOR
-		if (Reason == FTraceTableDashboardViewFactory::EProcessReason::FilterUpdated)
+		if (Reason == EProcessReason::EntriesUpdated && FilteredEntriesListView.IsValid())
 		{
-			FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
+			// Reset bCacheStatusIsDirty flag to push icon update to the UI
+			for (const TSharedPtr<IDashboardDataViewEntry>& Entry : FilteredEntriesListView->GetItems())
+			{
+				if (!Entry.IsValid())
+				{
+					continue;
+				}
+
+				FAudioEventLogDashboardEntry& EventLogEntry = CastEntry(*Entry);
+				if (EventLogEntry.CachedState == EAudioEventCacheState::NextToBeDeleted)
+				{
+					EventLogEntry.bCacheStatusIsDirty = false;
+				}
+				else
+				{
+					// Only the earliest items in the list will be marked as NextToBeDeleted - no need to process anymore items
+					break;
+				}
+			}
 		}
 #endif // WITH_EDITOR
 	}
@@ -393,6 +418,50 @@ namespace UE::Audio::Insights
 
 			return TMap<FName, FTraceTableDashboardViewFactory::FColumnData>
 			{
+#if WITH_EDITOR
+				{
+					CacheStatusColumnID,
+					{
+						FText::GetEmpty(),
+						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); }, /* GetDisplayValue */
+						[](const IDashboardDataViewEntry& InData) -> FName
+						{
+							return FName("AudioInsights.Icon.EventLog.MarkedForDelete");
+						},
+						!VisibleColumns.GetIsVisible(CacheStatusColumnID) /* bDefaultHidden */,
+						0.075f /* FillWidth */,
+						HAlign_Center /* Alignment */,
+						[this](const IDashboardDataViewEntry& InData) -> FLinearColor /* GetIconColor */
+						{
+							const FAudioEventLogDashboardEntry& Entry = CastEntry(InData);
+
+							switch (Entry.CachedState)
+							{
+								case EAudioEventCacheState::NextToBeDeleted:
+									return Entry.bCacheStatusIsDirty ? FLinearColor::Transparent : FLinearColor::White;
+								default:
+									break;
+							}
+
+							return FLinearColor::Transparent;
+						},
+						[](const IDashboardDataViewEntry& InData) -> FText /* GetIconTooltip */
+						{
+							const FAudioEventLogDashboardEntry& Entry = CastEntry(InData);
+
+							switch (Entry.CachedState)
+							{
+								case EAudioEventCacheState::NextToBeDeleted:
+									return LOCTEXT("AudioEventLog_NextToBeDeleted", "This event has been marked for deletion the next time the cache is full.");
+								default:
+									break;
+							}
+
+							return FText::GetEmpty();
+						}
+					}
+				},
+#endif // WITH_EDITOR
 				{
 					MessageIDColumnID,
 					{
@@ -447,7 +516,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("AudioEventLog_AssetColumnDisplayName", "Asset"),
 						[](const IDashboardDataViewEntry& InData) { return CastEntry(InData).GetDisplayName(); },
-						[this](const IDashboardDataViewEntry& InData) -> FName
+						[](const IDashboardDataViewEntry& InData) -> FName
 						{
 							const FAudioEventLogDashboardEntry& Entry = CastEntry(InData);
 
@@ -479,7 +548,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("AudioEventLog_ActorColumnDisplayName", "Actor"),
 						[](const IDashboardDataViewEntry& InData) { return FText::FromString(CastEntry(InData).ActorLabel); },
-						[this](const IDashboardDataViewEntry& InData) -> FName
+						[](const IDashboardDataViewEntry& InData) -> FName
 						{
 							return CastEntry(InData).ActorIconName;
 						},
@@ -904,7 +973,7 @@ namespace UE::Audio::Insights
 					AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
 					bAutoScroll = false;
 				}
-				else
+				else if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::None)
 				{
 					AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
 				}

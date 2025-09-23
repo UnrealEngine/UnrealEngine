@@ -158,6 +158,8 @@ namespace UE::Audio::Insights
 			bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;
 			const EHorizontalAlignment Alignment = HAlign_Left;
+			const TFunction<FLinearColor(const IDashboardDataViewEntry&)> GetIconColor = nullptr;
+			const TFunction<FText(const IDashboardDataViewEntry&)> GetIconTooltip = nullptr;
 		};
 
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
