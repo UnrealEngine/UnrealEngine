@@ -976,30 +976,60 @@ public:
 		return true;
 	}
 
+	struct FBaseTopSections
+	{
+		FBaseTopSections(UMovieSceneSection* InBaseSection,
+						 UMovieSceneSection* InTopSection,
+						 int32 InBaseStartIndex,
+						 int32 InBaseEndIndex,
+						 int32 InTopStartIndex,
+						 int32 InTopEndIndex) :
+			BaseSection(InBaseSection),
+			TopSection(InTopSection),
+			BaseStartIndex(InBaseStartIndex),
+			BaseEndIndex(InBaseEndIndex),
+			TopStartIndex(InTopStartIndex),
+			TopEndIndex(InTopEndIndex)
+		{}
+		UMovieSceneSection* BaseSection;
+		UMovieSceneSection* TopSection;
+		int32 BaseStartIndex;
+		int32 BaseEndIndex;
+		int32 TopStartIndex; 
+		int32 TopEndIndex;
+	};
 	/*
 	* Merge the TopSection onto the BaseSection. This function should be used when merging
 	* a mix of Override/Additive and Absolute section Blend Types.
-	* @param BaseSection  The section to merge onto
-	* @param TopSection  The section we will merge from
-	* @param StartIndex Start Index of the channels we are merging
-	* @param EndIndex End Index of the channels we are merging, should be no greater than the number of channels -1
+	* @param BaseAndTopSections The sections we are merging with index information
 	* @param Range Range of time over which we will merge  Control Rig sections and don't want to merge the last weight float channel
 	* @param TrackSections Sections in this track
 	* @param Increment Optional increment index, if specfied we bake over the range using the increment value, otherwise by default we just merge onto the existing keys
 	* @return Returns true if successful
 	*/	
 	template<typename ChannelType>
-	static bool MergeSections(UMovieSceneSection* BaseSection, UMovieSceneSection* TopSection,
-		int32 StartIndex, int32 EndIndex, const TRange<FFrameNumber>& Range, const TArray<UMovieSceneSection*>& TrackSections, const int32* Increment = nullptr)
+	static bool MergeTwoSections(const FBaseTopSections& BT, const TRange<FFrameNumber>& Range, const TArray<UMovieSceneSection*>& TrackSections, const int32* Increment = nullptr)
 	{
-		TArrayView<ChannelType*> BaseChannels = BaseSection->GetChannelProxy().GetChannels<ChannelType>();
-		TArrayView<ChannelType*> TopChannels = TopSection->GetChannelProxy().GetChannels<ChannelType>();
+		TArrayView<ChannelType*> BaseChannels = BT.BaseSection->GetChannelProxy().GetChannels<ChannelType>();
+		TArrayView<ChannelType*> TopChannels = BT.TopSection->GetChannelProxy().GetChannels<ChannelType>();
 		if (TopChannels.Num() != BaseChannels.Num())
 		{
 			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
 			return false;
 		}
-		if (StartIndex < 0 || EndIndex >= BaseChannels.Num() || EndIndex < StartIndex)
+		if (BT.BaseStartIndex < 0 || BT.BaseEndIndex >= BaseChannels.Num() || BT.BaseEndIndex < BT.BaseStartIndex)
+		{
+			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			return false;
+		}
+
+		if (BT.TopStartIndex < 0 || BT.TopEndIndex >= BaseChannels.Num() || BT.TopEndIndex < BT.TopStartIndex)
+		{
+			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			return false;
+		}
+
+		if ((BT.BaseEndIndex - BT.BaseStartIndex) != (BT.TopEndIndex - BT.TopStartIndex))
 		{
 			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
 			return false;
@@ -1008,27 +1038,28 @@ public:
 		TArray<ChannelType*> Channels;
 		int32 ChannelIndex = 0;
 		TArray<UMovieSceneSection*> Sections;
-		Sections.Add(BaseSection);
-		Sections.Add(TopSection);
+		Sections.Add(BT.BaseSection);
+		Sections.Add(BT.TopSection);
 		FChannelMergeAlgorithm MergeAlgorithm = FChannelMergeAlgorithm::Add;
 		//if either setion is override we do an override blend since the result will be override
-		if ((TopSection->GetBlendType().IsValid() && TopSection->GetBlendType().Get() == EMovieSceneBlendType::Override) ||
-			(BaseSection->GetBlendType().IsValid() && BaseSection->GetBlendType().Get() == EMovieSceneBlendType::Override))
+		if ((BT.TopSection->GetBlendType().IsValid() && BT.TopSection->GetBlendType().Get() == EMovieSceneBlendType::Override) ||
+			(BT.BaseSection->GetBlendType().IsValid() && BT.BaseSection->GetBlendType().Get() == EMovieSceneBlendType::Override))
 		{
 			MergeAlgorithm = FChannelMergeAlgorithm::Override;
 		}
-		else if (TopSection->GetBlendType().IsValid() && TopSection->GetBlendType().Get() == EMovieSceneBlendType::Absolute)
+		else if (BT.TopSection->GetBlendType().IsValid() && BT.TopSection->GetBlendType().Get() == EMovieSceneBlendType::Absolute)
 
 		{
 			MergeAlgorithm = FChannelMergeAlgorithm::Average;
 		}
 
-		for (ChannelIndex = StartIndex; ChannelIndex <= EndIndex; ++ChannelIndex)
+		int32 TopChannelIndex = BT.TopStartIndex;
+		for (ChannelIndex = BT.BaseStartIndex; ChannelIndex <= BT.BaseEndIndex; ++ChannelIndex)
 		{
 			Channels.Reset();
 			Channels.Add(BaseChannels[ChannelIndex]);
-			Channels.Add(TopChannels[ChannelIndex]);
-
+			Channels.Add(TopChannels[TopChannelIndex]);
+			++TopChannelIndex;
 			if (MergeChannels(ChannelIndex, Channels, Sections, Range,
 				MergeAlgorithm, TrackSections, Increment) == false)
 			{
@@ -1045,6 +1076,15 @@ public:
 		return true;
 	}
 
+	template<typename ChannelType>
+	static bool MergeSections(UMovieSceneSection* BaseSection, UMovieSceneSection* TopSection,
+		int32 StartIndex, int32 EndIndex, const TRange<FFrameNumber>& Range, const TArray<UMovieSceneSection*>& TrackSections, const int32* Increment = nullptr)
+	{
+		FBaseTopSections BT(BaseSection, TopSection, StartIndex, EndIndex, StartIndex, EndIndex);
+		return MergeTwoSections<ChannelType>(BT, Range, TrackSections, Increment);
+	}
+
+	
 	/*
 	* Merge the following set of sections. Should be used when blending just Absolute with additive sections. If Merging with
 	* overrides, use the above MergeSections function
@@ -1226,3 +1266,4 @@ private:
 
 
 #undef UE_API
+
