@@ -2,6 +2,7 @@
 
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
 
+#include "Dataflow/DataflowCoreNodes.h"
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableType.h"
 #include "DataflowRendering/DataflowRenderableTypeRegistry.h"
@@ -33,6 +34,12 @@ namespace UE::Dataflow
 	/* static */ void FRenderableTypeInstance::GetRenderableInstancesForNode(FContext& Context, const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, TArray<FRenderableTypeInstance>& OutRenderableTypeInstances)
 	{
 		OutRenderableTypeInstances.Reset();
+
+		// we do not want reroute node to be able to render 
+		if (Node.AsType<FDataflowReRouteNode>())
+		{
+			return;
+		}
 
 		TArray<FDataflowOutput*> Outputs = Node.GetOutputs();
 		for (const FDataflowOutput* Output : Outputs)
