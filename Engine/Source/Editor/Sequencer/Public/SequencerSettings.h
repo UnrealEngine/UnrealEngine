@@ -161,9 +161,9 @@ public:
 	/** Sets which channels are keyed when a channel is keyed */
 	UE_API void SetKeyGroupMode(EKeyGroupMode);
 
-	/** Get the default Interpolation type for newly created keyframes if the channel does not already have keyframes */
+	/** Get the initial Interpolation type for newly created keyframes if the channel does not already have keyframes */
 	UE_API EMovieSceneKeyInterpolation GetKeyInterpolation() const;
-	/** Sets default key interpolation for creating new keys on empty channels */
+	/** Sets initial key interpolation for creating new keys on empty channels */
 	UE_API void SetKeyInterpolation(EMovieSceneKeyInterpolation InKeyInterpolation);
 
 	/** Get initial spawn position. */
@@ -591,7 +591,7 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = Keyframing)
 	EKeyGroupMode KeyGroupMode;
 
-	/** The interpolation type for newly created keyframes */
+	/** The interpolation type for the initial keyframe */
 	UPROPERTY( config, EditAnywhere, Category=Keyframing )
 	EMovieSceneKeyInterpolation KeyInterpolation;
 
