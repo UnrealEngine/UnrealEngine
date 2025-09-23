@@ -1844,7 +1844,9 @@ void FRigBaseElementDetails::CustomizeMetadata(IDetailLayoutBuilder& DetailBuild
 	for(FName MetadataName: MetadataNames)
 	{
 		FRigBaseMetadata* Metadata = Element->GetMetadata(MetadataName);
-		TSharedPtr<FStructOnScope> StructOnScope = MakeShareable(new FStructOnScope(Metadata->GetMetadataStruct(), reinterpret_cast<uint8*>(Metadata)));
+		
+		TSharedPtr<FStructOnScope> StructOnScope = MakeShareable(new FStructOnScope(Metadata->GetMetadataStruct()));
+		Metadata->GetMetadataStruct()->CopyScriptStruct(StructOnScope->GetStructMemory(), Metadata, 1);
 
 		FAddPropertyParams Params;
 		Params.CreateCategoryNodes(false);
