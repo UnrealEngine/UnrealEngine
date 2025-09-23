@@ -12,6 +12,7 @@
 #include "SEditorPerformanceDialogs.generated.h"
 
 class SWidget;
+class UToolMenu;
 
 UENUM()
 enum class EEditorPerformanceNotificationOptions : uint8
@@ -30,8 +31,12 @@ enum class EEditorPerformanceFilterOptions : uint8
 
 class SEditorPerformanceReportDialog : public SCompoundWidget
 {
+	static const TCHAR* SettingsMenuName;
+
 	SLATE_BEGIN_ARGS(SEditorPerformanceReportDialog) {}
 	SLATE_END_ARGS()
+
+	virtual ~SEditorPerformanceReportDialog();
 
 	void Construct(const FArguments& InArgs);
 
@@ -40,10 +45,11 @@ private:
 	EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
 	
 	TSharedRef<SWidget> GetKPIGridPanel();
-	TSharedRef<SWidget> GetSettingsGridPanel();
 	TSharedRef<SWidget> GetHintGridPanel();
 
-	SVerticalBox::FSlot* SettingsGridSlot = nullptr;
+	UToolMenu* RegisterSettingsMenu();
+	TSharedRef<SWidget> CreateSettingsMenuWidget();
+
 	SVerticalBox::FSlot* KPIGridSlot = nullptr;
 	SVerticalBox::FSlot* HintGridSlot = nullptr;
 	uint32 CurrentHintIndex = 0;
