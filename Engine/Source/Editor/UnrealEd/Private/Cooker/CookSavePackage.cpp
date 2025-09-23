@@ -265,7 +265,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 
 	ArchiveCookContext.Emplace(Package,
 		COTFS.IsDirectorCookByTheBook() ? UE::Cook::ECookType::ByTheBook : UE::Cook::ECookType::OnTheFly,
-		COTFS.IsCookingDLC() ? UE::Cook::ECookingDLC::Yes : UE::Cook::ECookingDLC::No,
+		COTFS.GetCookingDLC(),
 		TargetPlatform, &COTFS);
 
 	if (CommitType == EReachability::Runtime)
