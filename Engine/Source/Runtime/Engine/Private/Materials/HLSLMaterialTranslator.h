@@ -598,8 +598,13 @@ protected:
 		/** Stack of thickness input used for propagating thickness information from root node and vertical operation
 		* This is transient and updated when calling SubstrateGenerateMaterialTopologyTree. The information is then stored into the FStratOperator
 		*/
+		struct FSubstrateThicknessExpression
+		{
+			FExpressionInput* ExpressionInput = nullptr;
+			FScalarMaterialInput* MaterialInput = nullptr;
+		};
 		TArray<int32> SubstrateThicknessStack;
-		TArray<FExpressionInput*> SubstrateThicknessIndexToExpressionInput;
+		TArray<FSubstrateThicknessExpression> SubstrateThicknessIndexToExpressionInput;
 
 		FSubstrateSimplificationStatus SubstrateSimplificationStatus;
 
@@ -1429,6 +1434,7 @@ protected:
 	
 	virtual int32 SubstrateThicknessStackGetThicknessIndex() override;
 	virtual int32 SubstrateThicknessStackGetThicknessCode(int32 Index) override;
+	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FScalarMaterialInput* Input) override;
 	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FExpressionInput* Input) override;
 	virtual void SubstrateThicknessStackPop() override;
 
