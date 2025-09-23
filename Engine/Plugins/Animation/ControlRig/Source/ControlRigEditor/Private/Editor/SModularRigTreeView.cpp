@@ -486,15 +486,7 @@ TArray<FRigElementKey> SModularRigModelItem::GetTargetKeys() const
 	TArray<FRigElementKey> Result;
 	if (const UModularRig* ModularRig = Delegates.GetModularRig())
 	{
-		const FRigElementKeyRedirector ElementKeyRedirector = ModularRig->GetElementKeyRedirector();
-		if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = ElementKeyRedirector.Find(ConnectorKey))
-		{
-			Result.Reserve(Cache->Num());
-			for(int32 Index = 0; Index < Cache->Num(); Index++)
-			{
-				Result.Add(Cache->operator[](Index).GetKey());
-			}
-		}
+		Result = ModularRig->GetModularRigModel().Connections.FindTargetsFromConnector(ConnectorKey);
 	}
 	return Result;
 }
