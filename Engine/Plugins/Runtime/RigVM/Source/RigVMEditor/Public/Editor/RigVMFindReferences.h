@@ -80,8 +80,8 @@ public:
 	FText DisplayText;
 };
 
-typedef TSharedPtr<FRigVMFindResult> FRigVMSearchResult;
-typedef STreeView<FRigVMSearchResult>  SRigVMTreeViewType;
+typedef TSharedPtr<FRigVMFindResult> FRigVMFindResultPtr;
+typedef STreeView<FRigVMFindResultPtr>  SRigVMFindResultTreeViewType;
 
 /** Some utility functions to help with Find-in-Blueprint functionality */
 namespace RigVMFindReferencesHelpers
@@ -108,7 +108,7 @@ namespace RigVMFindReferencesHelpers
 	/**
 	* Iterates through all the given tree node's children and tells the tree view to expand them
 	*/
-	void ExpandAllChildren(FRigVMSearchResult InTreeNode, TSharedPtr<STreeView<FRigVMSearchResult>> InTreeView);
+	void ExpandAllChildren(FRigVMFindResultPtr InTreeNode, TSharedPtr<STreeView<FRigVMFindResultPtr>> InTreeView);
 }
 
 /** Graph nodes use this class to store their data */
@@ -249,19 +249,19 @@ private:
 	UE_API void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
 	/* Get the children of a row */
-	UE_API void OnGetChildren( FRigVMSearchResult InItem, TArray< FRigVMSearchResult >& OutChildren );
+	UE_API void OnGetChildren( FRigVMFindResultPtr InItem, TArray< FRigVMFindResultPtr >& OutChildren );
 
 	/* Called when user double clicks on a new result */
-	UE_API void OnTreeSelectionDoubleClicked( FRigVMSearchResult Item );
+	UE_API void OnTreeSelectionDoubleClicked( FRigVMFindResultPtr Item );
 
 	/* Called when a new row is being generated */
-	UE_API TSharedRef<ITableRow> OnGenerateRow(FRigVMSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(FRigVMFindResultPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Callback to build the context menu when right clicking in the tree */
 	UE_API TSharedPtr<SWidget> OnContextMenuOpening();
 
 	/** Helper function to select all items */
-	UE_API void SelectAllItemsHelper(FRigVMSearchResult InItemToSelect);
+	UE_API void SelectAllItemsHelper(FRigVMFindResultPtr InItemToSelect);
 
 	/** Callback when user attempts to select all items in the search results */
 	UE_API void OnSelectAllAction();
@@ -274,16 +274,16 @@ private:
 	TWeakPtr<class FRigVMEditorBase> EditorPtr;
 	
 	/* The tree view displays the results */
-	TSharedPtr<SRigVMTreeViewType> TreeView;
+	TSharedPtr<SRigVMFindResultTreeViewType> TreeView;
 
 	/** The search text box */
 	TSharedPtr<class SSearchBox> SearchTextField;
 	
 	/* This buffer stores the currently displayed results */
-	TArray<FRigVMSearchResult> ItemsFound;
+	TArray<FRigVMFindResultPtr> ItemsFound;
 
 	/* Map relationship between element hash and its result  */ 
-	TMap<uint32, FRigVMSearchResult> ElementHashToResult;
+	TMap<uint32, FRigVMFindResultPtr> ElementHashToResult;
 
 	/* The string to highlight in the results */
 	FText HighlightText;

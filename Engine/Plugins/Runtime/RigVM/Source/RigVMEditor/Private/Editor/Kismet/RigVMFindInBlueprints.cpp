@@ -1236,12 +1236,19 @@ void SRigVMFindInBlueprints::MakeSearchQuery(FString InSearchString, bool bInIsF
 				StreamSearch.Reset();
 			}
 
-			UBlueprint* Blueprint =
+			UBlueprint* Blueprint = nullptr;
 #if WITH_EDITOR
-				EditorPtr.Pin()->GetRigVMBlueprint();
-#else
-				nullptr;
+			if (TSharedPtr<FRigVMEditorBase> StrongEditor = EditorPtr.Pin())
+			{
+				Blueprint = Cast<UBlueprint>(EditorPtr.Pin()->GetRigVMAssetInterface().GetObject());
+			}
 #endif
+			
+			if (!Blueprint)
+			{
+				return;
+			}
+			
 			FString ParentClass;
 			if (FProperty* ParentClassProp = Blueprint->GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBlueprint, ParentClass)))
 			{
