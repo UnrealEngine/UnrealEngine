@@ -6,7 +6,7 @@
 
 namespace AudioMixerCVars
 {
-	int32 UseRenderScheduler = 1;
+	int32 UseRenderScheduler = 0;
 	FAutoConsoleVariableRef CVarUseAudioRenderScheduler(
 		TEXT("au.UseRenderScheduler"),
 		UseRenderScheduler,
