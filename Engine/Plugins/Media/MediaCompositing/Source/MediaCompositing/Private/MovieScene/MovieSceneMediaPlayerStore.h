@@ -41,6 +41,25 @@ public:
 	UMediaPlayer* TryAcquireMediaPlayer(const FObjectKey& InPersistentObjectKey);
 
 	/**
+	 * Associate a priority to media players used to play a media section.
+	 * This priority is used to resolve which player has access to a media texture in
+	 * case of overlap of multiple media sections with the same media texture.
+	 * 
+	 * @param InMediaPlayer Media player
+	 * @param InPriority Priority
+	 */
+	void SetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer, int32 InPriority);
+
+	/**
+	 * Retrieve the associated priority for the media player (if it has one).
+	 * Only players managed by media section data will have a priority associated to them.
+	 * 
+	 * @param InMediaPlayer Media Player 
+	 * @return Associated priority, if found, for this player.
+	 */
+	TOptional<int32> GetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer) const;
+	
+	/**
 	 * @brief Close the given media player and remove from root.
 	 * @param InMediaPlayer Input media player, validity is checked.
 	 * @param bInCleanUpBeforeDestroy Optionally calls CleanUpBeforeDestroy() to ensure player resources a freed immediately.
@@ -48,7 +67,7 @@ public:
 	static void CloseMediaPlayer(UMediaPlayer* InMediaPlayer, bool bInCleanUpBeforeDestroy = true);
 
 private:
-	/** Delegate handler for OneEndFrame. This is used to hook up CloseRemainingPlayers() somewhere after the end of the sequence evaluation. */
+	/** Delegate handler for OnEndFrame. This is used to hook up CloseRemainingPlayers() somewhere after the end of the sequence evaluation. */
 	void OnEndFrame();
 
 	/** Called after the evaluation is completed to close all non-acquired players. */
@@ -56,6 +75,9 @@ private:
 
 	/** Map of media players. */
 	TMap<FObjectKey, UMediaPlayer*> MediaPlayers;
+
+	/** Map of media player priorities used to resolve media texture access. */
+	TMap<FObjectKey, int32> MediaPlayerPriorities;
 
 	FDelegateHandle OnEndFrameDelegateHandle;
 };
