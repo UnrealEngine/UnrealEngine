@@ -102,11 +102,12 @@ namespace UE::Audio::Insights
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 
-				Builder.RouteEvent(RouteId_Loaded,         "Audio", "SubmixAlivePing");
-				Builder.RouteEvent(RouteId_Loaded,         "Audio", "SubmixLoaded");
-				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "SubmixHasActivity");
-				Builder.RouteEvent(RouteId_EnvelopeValues, "Audio", "SubmixEnvelopeValues");
-				Builder.RouteEvent(RouteId_Unloaded,       "Audio", "SubmixUnloaded");
+				Builder.RouteEvent(RouteId_Loaded,                  "Audio", "SubmixAlivePing");
+				Builder.RouteEvent(RouteId_Loaded,                  "Audio", "SubmixLoaded");
+				Builder.RouteEvent(RouteId_HasActivity,             "Audio", "SubmixHasActivity");
+				Builder.RouteEvent(RouteId_EnvelopeFollowerEnabled, "Audio", "SubmixEnvelopeFollowerEnabled");
+				Builder.RouteEvent(RouteId_EnvelopeValues,          "Audio", "SubmixEnvelopeValues");
+				Builder.RouteEvent(RouteId_Unloaded,                "Audio", "SubmixUnloaded");
 			}
 
 			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -133,6 +134,16 @@ namespace UE::Audio::Insights
 						CacheMessage<FSubmixHasActivityMessage>(Context, Messages.HasActivityMessages);
 #else
 						Messages.HasActivityMessages.Enqueue(FSubmixHasActivityMessage{ Context });
+#endif // WITH_EDITOR
+						break;
+					}
+
+					case RouteId_EnvelopeFollowerEnabled:
+					{
+#if WITH_EDITOR
+						CacheMessage<FSubmixEnvelopeFollowerEnabledMessage>(Context, Messages.EnvelopeFollowerEnabledMessages);
+#else
+						Messages.EnvelopeFollowerEnabledMessages.Enqueue(FSubmixEnvelopeFollowerEnabledMessage{ Context });
 #endif // WITH_EDITOR
 						break;
 					}
@@ -178,6 +189,7 @@ namespace UE::Audio::Insights
 			{
 				RouteId_Loaded,
 				RouteId_HasActivity,
+				RouteId_EnvelopeFollowerEnabled,
 				RouteId_EnvelopeValues,
 				RouteId_Unloaded
 			};
@@ -250,6 +262,24 @@ namespace UE::Audio::Insights
 			{
 				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.bHasActivity = Msg.bHasActivity;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
+		ProcessMessageQueue<FSubmixEnvelopeFollowerEnabledMessage>(TraceMessages.EnvelopeFollowerEnabledMessages, GetEntry,
+		[this](const FSubmixEnvelopeFollowerEnabledMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->EnvelopeFollowerEnabledCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			if (OutEntry)
+			{
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.bEnvelopeFollowerEnabled = Msg.bEnvelopeFollowerEnabled;
 				EntryRef.Timestamp = Msg.Timestamp;
 			}
 		});
@@ -500,6 +530,7 @@ namespace UE::Audio::Insights
 			struct CachedEntryInfo
 			{
 				TOptional<FSubmixHasActivityMessage> HasActivityMessage;
+				TOptional<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessage;
 				TOptional<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessage;
 			};
 
@@ -527,6 +558,17 @@ namespace UE::Audio::Insights
 				if (FoundHasActivityCachedMessage)
 				{
 					CachedEntryInfos[Index].HasActivityMessage = *FoundHasActivityCachedMessage;
+				}
+
+				// EnvelopeFollowerEnabled
+#if WITH_EDITOR
+				const FSubmixEnvelopeFollowerEnabledMessage* FoundEnvelopeFollowerEnabledCachedMessage = CacheManager.FindClosestMessage<FSubmixEnvelopeFollowerEnabledMessage>(SubmixMessageNames::EnvelopeFollowerEnabled, TimeMarker, SubmixId);
+#else
+				const FSubmixEnvelopeFollowerEnabledMessage* FoundEnvelopeFollowerEnabledCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->EnvelopeFollowerEnabledCachedMessages, TimeMarker, SubmixId);
+#endif // WITH_EDITOR
+				if (FoundEnvelopeFollowerEnabledCachedMessage)
+				{
+					CachedEntryInfos[Index].EnvelopeFollowerEnabledMessage = *FoundEnvelopeFollowerEnabledCachedMessage;
 				}
 
 				// EnvelopeValues
@@ -562,6 +604,24 @@ namespace UE::Audio::Insights
 					});
 				}
 
+				if (CachedEntryInfo.EnvelopeFollowerEnabledMessage.IsSet())
+				{
+					const FSubmixEnvelopeFollowerEnabledMessage& EnvelopeFollowerEnabledMessage = CachedEntryInfo.EnvelopeFollowerEnabledMessage.GetValue();
+
+					UpdateDeviceEntry(EnvelopeFollowerEnabledMessage.DeviceId, EnvelopeFollowerEnabledMessage.SubmixId, [&EnvelopeFollowerEnabledMessage](TSharedPtr<FSubmixDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FSubmixDashboardEntry>();
+							Entry->SubmixId = EnvelopeFollowerEnabledMessage.SubmixId;
+						}
+
+						Entry->Timestamp = EnvelopeFollowerEnabledMessage.Timestamp;
+
+						Entry->bEnvelopeFollowerEnabled = EnvelopeFollowerEnabledMessage.bEnvelopeFollowerEnabled;
+					});
+				}
+
 				if (CachedEntryInfo.EnvelopeValuesMessage.IsSet())
 				{
 					const FSubmixEnvelopeValuesMessage& EnvelopeValuesMessage = CachedEntryInfo.EnvelopeValuesMessage.GetValue();
@@ -585,6 +645,8 @@ namespace UE::Audio::Insights
 
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
+
+		OnTimeMarkerUpdated.ExecuteIfBound();
 	}
 
 #if WITH_EDITOR

@@ -35,6 +35,9 @@ namespace UE::Audio::Insights
 		DECLARE_DELEGATE(FOnSubmixListUpdated);
 		FOnSubmixListUpdated OnSubmixListUpdated;
 
+		DECLARE_DELEGATE(FOnTimeMarkerUpdated);
+		FOnTimeMarkerUpdated OnTimeMarkerUpdated;
+
 	private:
 		virtual bool ProcessMessages() override;
 
