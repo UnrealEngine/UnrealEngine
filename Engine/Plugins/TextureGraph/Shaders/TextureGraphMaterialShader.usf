@@ -104,7 +104,7 @@ void TextureGraphMaterialShaderPS(
 	MatRoughness = Export.Roughness;
 	MatEmissive = Export.EmissiveLuminance;
 	MatNormal = Export.WorldNormal * 0.5 + 0.5;
-	MatOpacity = Export.Coverage;
+	MatOpacity = Export.Opacity;
 
 #if MATERIAL_USES_ANISOTROPY
 	MatTangent = Export.WorldTangent * 0.5 + 0.5;
