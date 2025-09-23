@@ -113,7 +113,16 @@ public:
 	~FGeometryCollectionRenderData();
 
 #if WITH_EDITOR
-	static TUniquePtr<FGeometryCollectionRenderData> Create(FGeometryCollection& InCollection, bool bInEnableNanite, bool bInEnableNaniteFallback, bool bInUseFullPrecisionUVs, bool bConvertVertexColorsToSRGB);
+	struct FCreateDesc
+	{
+		bool bEnableNanite = false;
+		bool bEnableNaniteFallback = false;
+		bool bUseFullPrecisionUVs = false;
+		bool bConvertVertexColorsToSRGB = false;
+		uint32 NaniteMinimumResidencyInKB = 0;
+	};
+
+	static TUniquePtr<FGeometryCollectionRenderData> Create(FGeometryCollection& InCollection, FCreateDesc const& InDesc);
 #endif
 
 	bool IsInitialized()
