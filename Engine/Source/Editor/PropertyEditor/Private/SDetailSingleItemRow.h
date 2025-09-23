@@ -102,17 +102,17 @@ private:
 	/**
 	 * @return True if the (optionally tagged) input contents can be pasted
 	 */
-	bool CanPasteFromText(const FString& InTag, const FString& InText) const;
+	bool CanPasteFromText(const FString& InTag, const FString& InText, const bool bIncludeEditCondition = true) const;
 
 	/**
 	 * Delegate handling pasting an optionally tagged text snippet
 	 */
-	void OnPasteFromText(const FString& InTag, const FString& InText, const TOptional<FGuid>& InOperationId);
+	void OnPasteFromText(const FString& InTag, const FString& InText, const TOptional<FGuid>& InOperationId, const bool bIncludeEditCondition);
 
 	/**
 	 * Handle pasting an optionally tagged text snippet
 	 */
-	bool PasteFromText(const FString& InTag, const FString& InText);
+	bool PasteFromText(const FString& InTag, const FString& InText, const bool bIncludeEditCondition = true);
 	
 	FSlateColor GetOuterBackgroundColor() const;
 	FSlateColor GetInnerBackgroundColor() const;
