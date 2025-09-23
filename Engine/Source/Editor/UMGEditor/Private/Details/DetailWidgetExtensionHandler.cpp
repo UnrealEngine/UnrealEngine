@@ -3,9 +3,11 @@
 #include "Details/DetailWidgetExtensionHandler.h"
 #include "Binding/WidgetBinding.h"
 #include "Customizations/UMGDetailCustomizations.h"
+#include "DetailLayoutBuilder.h"
 #include "Details/WidgetPropertyDragDropHandler.h"
 #include "Engine/Blueprint.h"
 #include "UMGEditorModule.h"
+#include "UMGEditorProjectSettings.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
 
@@ -127,27 +129,18 @@ void FDetailWidgetExtensionHandler::ExtendWidgetRow(
 	const UClass* InObjectClass,
 	TSharedPtr<IPropertyHandle> InPropertyHandle)
 {
-	// Always make the value widget disabled when the property is bindable.
+	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
 	const TWeakPtr<FWidgetBlueprintEditor> BlueprintEditorPtr = BlueprintEditor;
 	const TSharedRef<IPropertyHandle> PropertyHandleRef = InPropertyHandle.ToSharedRef();
-	InWidgetRow.IsValueEnabled(TAttribute<bool>::Create(
-		[BlueprintEditorPtr, PropertyHandleRef]() {
-			// NOTE: HasPropertyBindings is potentially expensive (see its implementation) and this will
-			// get called for every bindable property's row, on every frame.
-			// However, this is not currently a big concern because we only extend the widget row
-			// in cases where there is one OuterObject (see IsPropertyExtendable above).
-			// But the performance might degrade if we extend the widget row with the property binding
-			// widget for a multiple-selection.
-			return !FBlueprintWidgetCustomization::HasPropertyBindings(BlueprintEditorPtr, PropertyHandleRef);
-		}));
 
-	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
+	const bool bShouldShowOldBindingWidget = Private::ShouldShowOldBindingWidget(WidgetBlueprint, PropertyHandleRef.Get());
 
-	bool bShouldShowOldBindingWidget = Private::ShouldShowOldBindingWidget(WidgetBlueprint, PropertyHandleRef.Get());
+	UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
+	const bool bShouldReplaceValue = UMGEditorProjectSettings->bUseNewBindingFromDetailsView;
 
 	bool bShouldShowWidget = false;
 	bShouldShowWidget |= bShouldShowOldBindingWidget;
-	
+
 	TArray<UObject*> Objects;
 	InPropertyHandle->GetOuterObjects(Objects);
 
@@ -164,6 +157,25 @@ void FDetailWidgetExtensionHandler::ExtendWidgetRow(
 		{
 			bShouldShowWidget |= Extension->CanExtend(WidgetBlueprint, Widget, InPropertyHandle);
 		}
+	}
+
+	if (bShouldReplaceValue)
+	{	//With the new binding picker mode, the current value is replaced by a binding picker, so we want to keep it enabled.
+		InWidgetRow.IsValueEnabled(true);
+	}
+	else
+	{
+		InWidgetRow.IsValueEnabled(TAttribute<bool>::Create(
+			[BlueprintEditorPtr, PropertyHandleRef]() {
+				// NOTE: HasPropertyBindings is potentially expensive (see its implementation) and this will
+				// get called for every bindable property's row, on every frame.
+				// However, this is not currently a big concern because we only extend the widget row
+				// in cases where there is one OuterObject (see IsPropertyExtendable above).
+				// But the performance might degrade if we extend the widget row with the property binding
+				// widget for a multiple-selection.
+				constexpr bool bOnlyEditableValue = true;
+				return !FBlueprintWidgetCustomization::HasPropertyBindings(BlueprintEditorPtr, PropertyHandleRef, bOnlyEditableValue);
+			}));
 	}
 
 	if (!bShouldShowWidget)
@@ -185,10 +197,20 @@ void FDetailWidgetExtensionHandler::ExtendWidgetRow(
 					SignatureFunction = DelegateProperty->SignatureFunction;
 				}
 
+				TWeakPtr<const IDetailsView> DetailsView = InDetailBuilder.GetDetailsViewSharedPtr().ToWeakPtr();
 				InWidgetRow.ExtensionContent()
 					[
-						FBlueprintWidgetCustomization::MakePropertyBindingWidget(BlueprintEditor, SignatureFunction, InPropertyHandle.ToSharedRef(), true, bShouldShowOldBindingWidget)
+						FBlueprintWidgetCustomization::MakePropertyBindingWidget(BlueprintEditor, SignatureFunction, InPropertyHandle.ToSharedRef(), ConstCastWeakPtr<IDetailsView>(DetailsView), true, bShouldShowOldBindingWidget, FBlueprintWidgetCustomization::EPropertyBindingMode::Extension)
 					];
+
+				//Override the value content if a property is bound.
+				if (bShouldReplaceValue && FBlueprintWidgetCustomization::HasPropertyBindings(BlueprintEditorPtr, PropertyHandleRef))
+				{
+					InWidgetRow.ValueContent()
+						[
+							FBlueprintWidgetCustomization::MakePropertyBindingWidget(BlueprintEditor, SignatureFunction, InPropertyHandle.ToSharedRef(), ConstCastWeakPtr<IDetailsView>(DetailsView), true, bShouldShowOldBindingWidget, FBlueprintWidgetCustomization::EPropertyBindingMode::Value)
+						];
+				}
 			}
 		}
 	}

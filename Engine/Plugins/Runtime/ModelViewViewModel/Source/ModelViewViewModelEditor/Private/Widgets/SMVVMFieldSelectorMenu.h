@@ -109,6 +109,8 @@ public:
 		SLATE_ARGUMENT(FFieldSelectionContext, SelectionContext)
 		SLATE_ARGUMENT_DEFAULT(bool, IsBindingToEvent) { false };
 		SLATE_ARGUMENT_DEFAULT(bool, CanCreateEvent) { false };
+		SLATE_ARGUMENT_DEFAULT(bool, IsEnableContextToggleAvailable) { true };
+		SLATE_ARGUMENT_DEFAULT(bool, IsClearEnableable) { true };
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const UWidgetBlueprint* InWidgetBlueprint);

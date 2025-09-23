@@ -70,7 +70,7 @@ void SFieldSelectorMenu::Construct(const FArguments& InArgs, const UWidgetBluepr
 	bCanCreateEvent = InArgs._CanCreateEvent;
 
 	bIsMenuInitialized = false;
-	const bool bIsClearEnabled = InArgs._CurrentSelected.IsSet() && InArgs._CurrentSelected.GetValue().IsValid();
+	const bool bIsClearEnabled = InArgs._CurrentSelected.IsSet() && InArgs._CurrentSelected.GetValue().IsValid() && InArgs._IsClearEnableable;
 
 	const FProperty* AssignableToProperty = nullptr;
 	const bool bShowConversionFunctions = SelectionContext.bAllowConversionFunctions;
@@ -105,6 +105,7 @@ void SFieldSelectorMenu::Construct(const FArguments& InArgs, const UWidgetBluepr
 			SNew(SCheckBox)
 			.OnCheckStateChanged(this, &SFieldSelectorMenu::HandleEnabledContextToggleChanged)
 			.IsChecked(this, &SFieldSelectorMenu::ToggleEnabledContext)
+			.Visibility(InArgs._IsEnableContextToggleAvailable ? EVisibility::Visible : EVisibility::Collapsed)
 			.ToolTipText(LOCTEXT("ContextFlagToolTip", "Should the list be filtered to only properties and functions that make sense in the current context?"))
 			[
 				SNew(STextBlock)

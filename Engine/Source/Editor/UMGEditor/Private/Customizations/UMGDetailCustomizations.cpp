@@ -21,6 +21,7 @@
 #include "Customizations/IBlueprintWidgetCustomizationExtender.h"
 #include "DetailWidgetRow.h"
 #include "PropertyHandle.h"
+#include "UMGEditorProjectSettings.h"
 #include "IDetailPropertyRow.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
@@ -102,7 +103,7 @@ private:
 	TSharedPtr<FEdGraphSchemaAction> Action;
 };
 
-TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWeakPtr<FWidgetBlueprintEditor> InEditor, UFunction* SignatureFunction, TSharedRef<IPropertyHandle> InPropertyHandle, bool bInGeneratePureBindings, bool bAllowDetailsPanelLegacyBinding)
+TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWeakPtr<FWidgetBlueprintEditor> InEditor, UFunction* SignatureFunction, TSharedRef<IPropertyHandle> InPropertyHandle, TWeakPtr<IDetailsView> InDetailsView, bool bInGeneratePureBindings, bool bAllowDetailsPanelLegacyBinding, EPropertyBindingMode Mode)
 {
 	if (!IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
 	{
@@ -321,6 +322,13 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 	Args.OnHasAnyBindings = FOnHasAnyBindings::CreateLambda([InEditor, InPropertyHandle]()
 		{
 			return HasPropertyBindings(InEditor, InPropertyHandle);
+		});
+
+	Args.OnCanUseCustomGenerateMenu = FOnHasAnyBindings::CreateLambda([InEditor, InPropertyHandle, Mode]()
+		{
+			UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
+			return UMGEditorProjectSettings->bUseNewBindingFromDetailsView &&
+					((Mode == EPropertyBindingMode::Value) || !HasPropertyBindings(InEditor, InPropertyHandle));
 		});
 
 	Args.CurrentBindingColor = MakeAttributeLambda([InEditor, Objects, InPropertyHandle, ActiveExtensions]()
@@ -645,11 +653,47 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 	Args.bAllowNewBindings = bAllowDetailsPanelLegacyBinding;
 	Args.bUseLinkIconStyle = true;
 
+	UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
+	Args.bAllowFunctionBindings = !UMGEditorProjectSettings->bUseNewBindingFromDetailsView;
+	Args.bAllowPropertyBindings = !UMGEditorProjectSettings->bUseNewBindingFromDetailsView;
+
+	if (Mode == EPropertyBindingMode::Extension)
+	{
+		Args.bLinkIconStyleCompactMode = UMGEditorProjectSettings->bUseCompactLinkButtonInExtension;
+		Args.bCanDisplayLinkIcon = true;
+	}
+	else
+	{
+		Args.bLinkIconStyleCompactMode = false;
+		Args.bCanDisplayLinkIcon = false;
+	}
+
+	Args.OnGenerateMenu = FOnGetContent::CreateLambda([InEditor, Objects, InPropertyHandle, ActiveExtensions, InDetailsView]() -> TSharedRef<SWidget>
+	{
+		UWidgetBlueprint* WidgetBlueprint = InEditor.Pin()->GetWidgetBlueprintObj();
+		UWidget* Widget = Objects.Num() ? Cast<UWidget>(Objects[0]) : nullptr;
+
+		if (Widget && WidgetBlueprint)
+		{
+			for (const TSharedPtr<IPropertyBindingExtension>& Extension : ActiveExtensions)
+			{
+				TSharedRef<SWidget> GeneratedWidget = Extension->OnGenerateMenu(WidgetBlueprint, Widget, InPropertyHandle, InDetailsView);
+				if (GeneratedWidget != SNullWidget::NullWidget)
+				{
+					return GeneratedWidget;
+				}
+			}
+		}
+
+		return SNullWidget::NullWidget;
+	}
+	);
+
 	IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 	return PropertyAccessEditor.MakePropertyBindingWidget(InEditor.Pin()->GetBlueprintObj(), Args);
 }
 
-bool FBlueprintWidgetCustomization::HasPropertyBindings(TWeakPtr<FWidgetBlueprintEditor> InEditor, const TSharedRef<IPropertyHandle>& InPropertyHandle)
+bool FBlueprintWidgetCustomization::HasPropertyBindings(TWeakPtr<FWidgetBlueprintEditor> InEditor, const TSharedRef<IPropertyHandle>& InPropertyHandle, bool bOnlyEditableValue)
 {
 	TArray<UObject*> Objects;
 	InPropertyHandle->GetOuterObjects(Objects);
@@ -703,7 +747,14 @@ bool FBlueprintWidgetCustomization::HasPropertyBindings(TWeakPtr<FWidgetBlueprin
 				TOptional<FName> CurrentValue = BindingExtension->GetCurrentValue(ThisBlueprint, Widget, InPropertyHandle);
 				if (CurrentValue.IsSet())
 				{
-					return true;
+					if (bOnlyEditableValue)
+					{
+						return BindingExtension->ShouldAllowEditingValue(ThisBlueprint, Widget, InPropertyHandle);
+					}
+					else
+					{
+						return true;
+					}
 				}
 			}
 		}
@@ -763,7 +814,7 @@ void FBlueprintWidgetCustomization::CreateEventCustomization( IDetailLayoutBuild
 		.MinDesiredWidth(200)
 		.MaxDesiredWidth(250)
 		[
-			MakePropertyBindingWidget(Editor.Pin(), Property->SignatureFunction, DelegatePropertyHandle, false, true)
+			MakePropertyBindingWidget(Editor.Pin(), Property->SignatureFunction, DelegatePropertyHandle, DetailLayout.GetDetailsViewSharedPtr(), false, true)
 		];
 }
 
@@ -1051,7 +1102,7 @@ void FBlueprintWidgetCustomization::CustomizeAccessibilityProperty(IDetailLayout
 			return !HasPropertyBindings(ThisEditor, AccessibleTextPropertyHandle);
 		}));
 
-	TSharedRef<SWidget> BindingWidget = MakePropertyBindingWidget(Editor, AccessibleTextDelegateProperty->SignatureFunction, AccessibleTextPropertyHandle, false, BlueprintObj->ArePropertyBindingsAllowed());
+	TSharedRef<SWidget> BindingWidget = MakePropertyBindingWidget(Editor, AccessibleTextDelegateProperty->SignatureFunction, AccessibleTextPropertyHandle, DetailLayout.GetDetailsViewSharedPtr(), false, BlueprintObj->ArePropertyBindingsAllowed());
 	TSharedRef<SHorizontalBox> CustomTextLayout = SNew(SHorizontalBox)
 	.Visibility(TAttribute<EVisibility>::Create([AccessibleBehaviorPropertyHandle]() -> EVisibility
 	{
