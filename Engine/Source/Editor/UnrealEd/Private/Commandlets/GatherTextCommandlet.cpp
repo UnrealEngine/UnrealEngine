@@ -3,6 +3,7 @@
 #include "Commandlets/GatherTextCommandlet.h"
 
 #include "Async/ParallelFor.h"
+#include "Commandlets/GatherTextFromAssetsCommandlet.h"
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
 #include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
@@ -199,6 +200,8 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	{
 		ON_SCOPE_EXIT
 		{
+			FGatherTextFromAssetsWorkerDirector::Get().StopWorkers();
+
 			UGatherTextFromSourceCommandlet::LogStats();
 		};
 
@@ -685,6 +688,12 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 		}
 
 		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Phase '%s' %.2f seconds (%d sequential tasks and %d parallel tasks)."), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - PhaseExecutionStartTime, Phase.SequentialTasks.Num(), Phase.ParallelTasks.Num());
+
+		if ((EGatherTextCommandletPhase)PhaseIndex == EGatherTextCommandletPhase::PostUpdateManifests)
+		{
+			// No longer need the asset gather workers after the manifests have been updated
+			FGatherTextFromAssetsWorkerDirector::Get().StopWorkers();
+		}
 	}
 
 	return true;
