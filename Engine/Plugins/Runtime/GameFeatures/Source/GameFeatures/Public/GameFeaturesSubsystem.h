@@ -729,6 +729,20 @@ public:
 	UE_API bool GetPluginDebugStateEnabled(const FString& PluginUrl);
 	UE_API void SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled);
 
+	/**
+	 * Returns the install bundle name if one exists for this plugin. Can be overridden by the policy provider.
+	 * @param - PluginName - the name of the GameFeaturePlugin we want to get a bundle for. Should be the same name as the .uplugin file
+	 * @param - bEvenIfDoesntExist - when true will return the name of bundle we are looking for without checking if it exists or not.
+	 */
+	UE_API FString GetInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
+
+	/**
+	 * Returns the optional install bundle name if one exists for this plugin. Can be overridden by the policy provider
+	 * @param - PluginName - the name of the GameFeaturePlugin we want to get a bundle for. Should be the same name as the .uplugin file
+	 * @param - bEvenIfDoesntExist - when true will return the name of bundle we are looking for without checking if it exists or not.
+	 */
+	UE_API FString GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
+
 private:
 	UE_API TSet<FString> GetActivePluginNames() const;
 

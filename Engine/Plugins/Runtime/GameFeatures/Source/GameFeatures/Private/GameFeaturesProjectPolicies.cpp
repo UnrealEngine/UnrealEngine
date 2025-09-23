@@ -2,6 +2,7 @@
 
 #include "GameFeaturesProjectPolicies.h"
 #include "GameFeaturesSubsystemSettings.h"
+#include "GameFeatureData.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Engine/Engine.h"
@@ -162,4 +163,14 @@ void UGameFeaturesProjectPolicies::ExplicitLoadGameFeaturePlugin(const FString& 
 bool UGameFeaturesProjectPolicies::AllowAsyncLoad(FStringView /*PluginURL*/) const
 {
 	return !IsRunningCommandlet() || UE::GameFeatures::CVarForceAsyncLoad.GetValueOnGameThread();
+}
+
+FString UGameFeaturesProjectPolicies::GetInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist /*= false*/)
+{
+	return UGameFeatureData::GetInstallBundleName(PluginName, bEvenIfDoesntExist);
+}
+
+FString UGameFeaturesProjectPolicies::GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist /*= false*/)
+{
+	return UGameFeatureData::GetOptionalInstallBundleName(PluginName, bEvenIfDoesntExist);
 }
