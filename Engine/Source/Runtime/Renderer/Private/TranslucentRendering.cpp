@@ -1704,7 +1704,6 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			 */
 			FRDGTextureMSAA SeparateTranslucencyColorTexture = SharedColorTexture;
 
-			if (NumProcessedViews == 0 || View.Family->bMultiGPUForkAndJoin)
 			{
 				FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
 				FIntRect CopyRect = TranslucencyPassResources.ViewRect == FIntRect(0,0,0,0) ?  View.ViewRect : TranslucencyPassResources.ViewRect;
