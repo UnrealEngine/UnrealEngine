@@ -8,6 +8,12 @@
 
 namespace Chaos
 {
+	struct FInertiaConditioningTolerances
+	{
+		float InvMassTolerance = 1.e-20f;
+		float InvInertiaTolerance = 1.e-4f;
+		float ExtentTolerance = 1.e-8f;
+	};
 
 
 	/**
@@ -18,7 +24,7 @@ namespace Chaos
 	 * @param MaxDistance the constraint error that we want to be stable. Corrections above this may still contain large rotation components.
 	 * @param MaxRotationRatio the contribution to the constraint correction from rotation of the object will be less that this fraction of the total error.
 	*/
-	FVec3f CHAOS_API CalculateInertiaConditioning(const FRealSingle InvM, const FVec3f& InvI, const FVec3f& ConstraintExtents, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio);
+	FVec3f CHAOS_API CalculateInertiaConditioning(const FRealSingle InvM, const FVec3f& InvI, const FVec3f& ConstraintExtents, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio, const FInertiaConditioningTolerances& Tolerances = FInertiaConditioningTolerances());
 
 	/**
 	 * Generate a CoM-relative extent that encompasses all constraints (collision and joints for now) on the particle. For collisions, we approximate the max extend
@@ -30,6 +36,6 @@ namespace Chaos
 	 * Calculate an inertia scale for a particle based on object size and all joint connector offsets that should stabilize the constraints.
 	 * @see CalculateInertiaConditioning()
 	*/
-	FVec3f CHAOS_API CalculateParticleInertiaConditioning(const FPBDRigidParticleHandle* Rigid, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio);
+	FVec3f CHAOS_API CalculateParticleInertiaConditioning(const FPBDRigidParticleHandle* Rigid, const FRealSingle MaxDistance, const FRealSingle MaxRotationRatio, const FRealSingle MaxInvInertiaComponentRatio, const FInertiaConditioningTolerances& Tolerances = FInertiaConditioningTolerances());
 
 }

@@ -103,22 +103,61 @@ namespace Chaos
 		bool DoFinalProbeNarrowPhase = true;
 		FAutoConsoleVariableRef CVarDoFinalProbeNarrowPhase(TEXT("p.Chaos.Solver.DoFinalProbeNarrowPhase"), DoFinalProbeNarrowPhase, TEXT(""));
 
+		// Gets set when one of the Inertia Conditioning CVars changes so we can refresh the system
+		bool bChaosSolverRefreshInertiaConditioning = false;
+		FConsoleVariableDelegate OnInertiaConditioningCVarChangedDelegate = FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { bChaosSolverRefreshInertiaConditioning = true; });
+
 		// Enable inertia conditioning for joint and collisions stabilization for small and thin objects
 		bool bChaosSolverInertiaConditioningEnabled = true;
-		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningEnabled(TEXT("p.Chaos.Solver.InertiaConditioning.Enabled"), bChaosSolverInertiaConditioningEnabled, TEXT("Enable/Disable constraint stabilization through inertia conditioning"));
+		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningEnabled(
+			TEXT("p.Chaos.Solver.InertiaConditioning.Enabled"), 
+			bChaosSolverInertiaConditioningEnabled, 
+			TEXT("Enable/Disable constraint stabilization through inertia conditioning"), 
+			OnInertiaConditioningCVarChangedDelegate);
 
 		// The largest joint error we expect to resolve in a moderately stable way
 		FRealSingle ChaosSolverInertiaConditioningDistance = 20;
-		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningDistance(TEXT("p.Chaos.Solver.InertiaConditioning.Distance"), ChaosSolverInertiaConditioningDistance, TEXT("An input to inertia conditioning system. The joint distance error which needs to be stable (generate a low rotation)."));
+		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningDistance(
+			TEXT("p.Chaos.Solver.InertiaConditioning.Distance"), 
+			ChaosSolverInertiaConditioningDistance, 
+			TEXT("An input to inertia conditioning system. The joint distance error which needs to be stable (generate a low rotation)."), 
+			OnInertiaConditioningCVarChangedDelegate);
 
 		// The ratio of joint error correction that comes from particle rotation versus translation.
 		// NOTE: A value of 2.5 means that spheres (and cubes) are not effected by inertia conditioning (unless they have constraints outside their bounds).
 		FRealSingle ChaosSolverInertiaConditioningRotationRatio = 2.5f;
-		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningRotationRatio(TEXT("p.Chaos.Solver.InertiaConditioning.RotationRatio"), ChaosSolverInertiaConditioningRotationRatio, TEXT("An input to inertia conditioning system. The maximum ratio of joint correction from rotation versus translation"));
+		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningRotationRatio(
+			TEXT("p.Chaos.Solver.InertiaConditioning.RotationRatio"), 
+			ChaosSolverInertiaConditioningRotationRatio, 
+			TEXT("An input to inertia conditioning system. The maximum ratio of joint correction from rotation versus translation"), 
+			OnInertiaConditioningCVarChangedDelegate);
 
 		// If > 1, limits the inverse inertia components to be mo more than this multiple of the smallest component. Makes the objects more round. Set to 0 to disable.
 		FRealSingle ChaosSolverMaxInvInertiaComponentRatio = 0;
-		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningMaxInvInertiaComponentRatio(TEXT("p.Chaos.Solver.InertiaConditioning.MaxInvInertiaComponentRatio"), ChaosSolverMaxInvInertiaComponentRatio, TEXT("An input to inertia conditioning system. The largest inertia component must be at least least multiple of the smallest component"));
+		FAutoConsoleVariableRef  CVarChaosSolverInertiaConditioningMaxInvInertiaComponentRatio(
+			TEXT("p.Chaos.Solver.InertiaConditioning.MaxInvInertiaComponentRatio"),
+			ChaosSolverMaxInvInertiaComponentRatio,
+			TEXT("An input to inertia conditioning system. The largest inertia component must be at least least multiple of the smallest component"), 
+			OnInertiaConditioningCVarChangedDelegate);
+
+		// NOTE: ChaosInertiaConditioningInvInertiaTolerance of 1e-4 effectively disables inertia conditioning for medium and larger object.
+		// If you want inertia conditioning on large objects, make ChaosInertiaConditioningInvInertiaTolerance very small (say, 1e-30).
+		FInertiaConditioningTolerances ChaosInertiaConditioningTolerances = FInertiaConditioningTolerances();
+		FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvMassTolerance(
+			TEXT("p.Chaos.InertiaConditioning.InvMassTolerance"),
+			ChaosInertiaConditioningTolerances.InvMassTolerance,
+			TEXT("Inertia conditioning is disabled for objects with inverse mass less than this."),
+			OnInertiaConditioningCVarChangedDelegate);
+		FAutoConsoleVariableRef  CVarChaosInertiaConditioningInvInertiaTolerance(
+			TEXT("p.Chaos.InertiaConditioning.InvInertiaTolerance"),
+			ChaosInertiaConditioningTolerances.InvInertiaTolerance,
+			TEXT("Inertia conditioning is disabled for objects with inverse inertia less than this. The default value disables Inertia Conditioing for mediums to large objects."),
+			OnInertiaConditioningCVarChangedDelegate);
+		FAutoConsoleVariableRef  CVarChaosInertiaConditioningExtentTolerance(
+			TEXT("p.Chaos.InertiaConditioning.ExtentTolerance"),
+			ChaosInertiaConditioningTolerances.ExtentTolerance,
+			TEXT("Inertia conditioning is disabled for objects with dimensions smaller than this."),
+			OnInertiaConditioningCVarChangedDelegate);
 
 		// Collision modifiers are run after the CCD rewind and manifold regeneration because the CCD "contact" data is only used to rewind the particle 
 		// and we regenerate the manifold at that new position. Running the modifier callback before CCD rewind would mean that the user does not have 
@@ -2042,15 +2081,21 @@ void FPBDRigidsEvolutionGBF::UpdateInertiaConditioning()
 	// A limit on the relative sizes of the inertia components (inverse)
 	const FRealSingle MaxInvInertiaComponentRatio = ChaosSolverMaxInvInertiaComponentRatio;
 
+	// Tolerances (currently controlled by cvar)
+	const FInertiaConditioningTolerances& Tolerances = ChaosInertiaConditioningTolerances;
+
 	// @todo(chaos): we should only visit particles that are dirty
 	for (auto& Rigid : Particles.GetNonDisabledDynamicView())
 	{
-		if (Rigid.InertiaConditioningDirty())
+		// If any cvars changed, update the inertia conditioning of all particles that use it
+		const bool bForceUpdate = (bChaosSolverRefreshInertiaConditioning && Rigid.InertiaConditioningEnabled());
+
+		if (Rigid.InertiaConditioningDirty() || bForceUpdate)
 		{
 			const bool bWantInertiaConditioning = Rigid.IsDynamic() && Rigid.InertiaConditioningEnabled() && bChaosSolverInertiaConditioningEnabled;
 			if (bWantInertiaConditioning)
 			{
-				const FVec3f InvInertiaScale = CalculateParticleInertiaConditioning(Rigid.Handle(), MaxDistance, MaxRotationRatio, MaxInvInertiaComponentRatio);
+				const FVec3f InvInertiaScale = CalculateParticleInertiaConditioning(Rigid.Handle(), MaxDistance, MaxRotationRatio, MaxInvInertiaComponentRatio, Tolerances);
 				Rigid.SetInvIConditioning(InvInertiaScale);
 			}
 			else
@@ -2060,6 +2105,8 @@ void FPBDRigidsEvolutionGBF::UpdateInertiaConditioning()
 			Rigid.ClearInertiaConditioningDirty();
 		}
 	}
+
+	bChaosSolverRefreshInertiaConditioning = false;
 }
 
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
