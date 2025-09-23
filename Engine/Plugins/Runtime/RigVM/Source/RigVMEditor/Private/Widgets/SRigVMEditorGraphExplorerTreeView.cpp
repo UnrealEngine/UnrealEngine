@@ -498,7 +498,7 @@ void SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph()
 						Cast<URigVMVariableNode>(WeakEdGraphNode->GetModelNode()) : 
 						nullptr;
 
-					const URigVMFunctionReferenceNode* ConnectedFunctionReferenceNode = 
+					const URigVMFunctionReferenceNode* FunctionReferenceNode = 
 						WeakEdGraphNode.IsValid() ? Cast<URigVMFunctionReferenceNode>(WeakEdGraphNode->GetModelNode()) : 
 						nullptr;
 
@@ -506,9 +506,9 @@ void SRigVMEditorGraphExplorerItem::UpdateIsUsedInGraph()
 					{
 						return VariableNode->GetVariableName() == Key.Name;
 					}
-					else if (ConnectedFunctionReferenceNode)
+					else if (FunctionReferenceNode)
 					{
-						return ConnectedFunctionReferenceNode->GetFunctionIdentifier().GetFunctionName() == Key.Name;
+						return FunctionReferenceNode->GetFunctionIdentifier().GetFunctionName() == Key.Name;
 					}
 
 					return false;

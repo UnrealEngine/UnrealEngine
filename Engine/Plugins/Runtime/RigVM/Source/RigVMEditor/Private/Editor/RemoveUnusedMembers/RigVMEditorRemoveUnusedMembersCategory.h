@@ -29,7 +29,7 @@ namespace UE::RigVMEditor
 		FText CategoryNameText;
 
 		/** If true, the members in this category can be safely removed from the Rig */
-		bool bSafeToRemove;
+		bool bSafeToRemove = false;
 
 		bool operator==(const FRigVMUnusedMemberCategory& Other) const
 		{

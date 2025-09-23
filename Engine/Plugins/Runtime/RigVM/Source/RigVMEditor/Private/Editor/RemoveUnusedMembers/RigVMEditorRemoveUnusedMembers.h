@@ -110,7 +110,7 @@ namespace UE::RigVMEditor
 		}
 		else
 		{
-			const bool bTransact = !TransactionText.IsEmpty();
+			const bool bTransact = !GIsTransacting && !TransactionText.IsEmpty();
 			if (bTransact)
 			{
 				Asset->GetObject()->Modify();
