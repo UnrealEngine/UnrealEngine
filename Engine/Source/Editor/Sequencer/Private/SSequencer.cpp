@@ -2952,6 +2952,14 @@ FReply SSequencer::OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent
 
 FReply SSequencer::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
+	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+
+	// Drop operation may not be supported
+	if (!Sequencer->GetHostCapabilities().bSupportsDragAndDrop)
+	{
+		return FReply::Unhandled();
+	}
+	
 	for (FOptionalOnDragDrop Delegate : OnReceivedDrop)
 	{
 		if (Delegate.IsBound())
