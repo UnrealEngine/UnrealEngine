@@ -60,7 +60,6 @@ protected:
 	static EVisibility GetPopulateTargetLayersInfoTipVisibility();
 	static EVisibility GetTargetLayersInvalidInfoAssetTipVisibility();
 	static EVisibility GetFilteredTargetLayersListInfoTipVisibility();
-	static EVisibility GetAdvancedWeightBlendingTipVisibility();
 };
 
 class FLandscapeEditorCustomNodeBuilder_TargetLayers : public IDetailCustomNodeBuilder, public TSharedFromThis<FLandscapeEditorCustomNodeBuilder_TargetLayers>

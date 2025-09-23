@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "GlobalMergeLegacySupportUtil.h" // ILandscapeBrushRenderCallAdapter_GlobalMergeLegacySupport
 #include "LandscapeEditLayer.h"
 #include "Misc/Guid.h"
 
@@ -16,7 +15,6 @@ class ULandscapePatchComponent;
  */
 UCLASS(MinimalAPI, meta = (ShortToolTip = "Special edit layer for landscape patches"))
 class ULandscapePatchEditLayer : public ULandscapeEditLayerProcedural
-	, public ILandscapeBrushRenderCallAdapter_GlobalMergeLegacySupport
 {
 	GENERATED_BODY()
 
@@ -66,17 +64,6 @@ public:
 
 	// UObject
 	virtual void PostEditUndo() override;
-
-	// ILandscapeBrushRenderCallAdapter_GlobalMergeLegacySupport
-	virtual bool AffectsHeightmapAsBlueprintBrush() const override;
-	virtual bool AffectsWeightmapLayerAsBlueprintBrush(const FName& InLayerName) const override;
-	virtual bool AffectsVisibilityLayerAsBlueprintBrush() const override;
-protected:
-	// ILandscapeBrushRenderCallAdapter_GlobalMergeLegacySupport
-	virtual void InitializeAsBlueprintBrush(const FTransform& InLandscapeTransform,
-		const FIntPoint& InLandscapeSize,
-		const FIntPoint& InLandscapeRenderTargetSize) override;
-	virtual UTextureRenderTarget2D* RenderLayerAsBlueprintBrush(const FLandscapeBrushParameters& InParameters) override;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -109,8 +96,5 @@ private:
 	// A tracker of the highest priority we've seen. When the patch list is not dirty, it will be the priority
 	//  of the last element, but this variable allows us to maintain the value past dirtying.
 	double HighestKnownPriority = PATCH_PRIORITY_BASE;
-
-	// Used in legacy global merge path to pass transform information from Initialize to RenderLayer
-	FTransform HeightmapCoordsToWorld;
 #endif // WITH_EDITOR
 };

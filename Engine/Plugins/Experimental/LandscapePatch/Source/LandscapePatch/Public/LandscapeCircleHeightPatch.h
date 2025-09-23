@@ -27,10 +27,7 @@ class ULandscapeCircleHeightPatch : public ULandscapePatchComponent
 
 public:
 
-
 #if WITH_EDITOR
-	virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters, const FTransform& HeightmapToWorld) override;
-
 	// ILandscapeEditLayerRenderer, via ULandscapePatchComponent
 	virtual void GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
 		UE::Landscape::EditLayers::FEditLayerTargetTypeState& OutSupportedTargetTypeState, 
@@ -70,7 +67,7 @@ protected:
 
 private:
 #if WITH_EDITOR
-	bool ApplyCirclePatch(bool bInPerformBlending, UE::Landscape::EditLayers::FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, bool bIsVisibilityLayer,
+	bool ApplyCirclePatch(UE::Landscape::EditLayers::FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, bool bIsVisibilityLayer,
 		FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
 		const FIntPoint& DestinationResolution, const FTransform& HeightmapCoordsToWorld, ERHIAccess OutputAccess = ERHIAccess::None);
 #endif // WITH_EDITOR

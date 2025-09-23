@@ -28,7 +28,7 @@
 #include "VisualLogger/VisualLogger.h"
 
 extern TAutoConsoleVariable<float> CVarLandscapeBatchedMergeVisualLogOffsetIncrement;
-extern TAutoConsoleVariable<int32> CVarLandscapeEditLayersClearBeforeEachWriteToScratch;
+extern TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeClearBeforeEachWriteToScratch;
 extern TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeVisualLogShowMergeType;
 extern TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeVisualLogShowMergeProcess;
 extern TAutoConsoleVariable<float> CVarLandscapeBatchedMergeVisualLogAlpha;
@@ -509,7 +509,7 @@ void FMergeRenderContext::CycleBlendRenderTargets(UE::Landscape::FRDGBuilderReco
 	if (!bFirstWrite)
 	{
 		// Optionally clear the write render target for debug purposes : 
-		if (CVarLandscapeEditLayersClearBeforeEachWriteToScratch.GetValueOnGameThread())
+		if (CVarLandscapeBatchedMergeClearBeforeEachWriteToScratch.GetValueOnGameThread())
 		{
 			GetBlendRenderTargetWrite()->Clear(RDGBuilderRecorder);
 		}

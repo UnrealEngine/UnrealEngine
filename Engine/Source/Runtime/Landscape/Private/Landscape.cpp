@@ -76,7 +76,6 @@ Landscape.cpp: Terrain rendering
 #include "GlobalShader.h"
 #include "ShaderParameterStruct.h"
 #include "PixelShaderUtils.h"
-#include "LandscapeEditResources.h"
 #include "Rendering/Texture2DResource.h"
 #include "RenderCaptureInterface.h"
 #include "VisualLogger/VisualLogger.h"
@@ -1705,10 +1704,6 @@ ALandscape::ALandscape(const FObjectInitializer& ObjectInitializer)
 	WasCompilingShaders = false;
 	LayerContentUpdateModes = 0;
 	bSplineLayerUpdateRequested = false;
-	CombinedLayersWeightmapAllMaterialLayersResource = nullptr;
-	CurrentLayersWeightmapAllMaterialLayersResource = nullptr;
-	WeightmapScratchExtractLayerTextureResource = nullptr;
-	WeightmapScratchPackLayerTextureResource = nullptr;
 	bLandscapeLayersAreInitialized = false;
 	bLandscapeLayersForceResourceReset = true;
 	LandscapeEdMode = nullptr;
@@ -3304,6 +3299,23 @@ IMPLEMENT_GLOBAL_SHADER(FLandscapePackRGBAChannelsPS, "/Engine/Private/Landscape
 // Render-thread version of the data / functions we need for the local merge of edit layers : 
 namespace UE::Landscape::Private::RenderMergedTexture_RenderThread
 {
+	// Describes a texture and an associated subregion (for heightmap texture sharing), and, optionally, a single channel (for weightmap texture sharing) :
+	struct FTexture2DResourceSubregion
+	{
+		FTexture2DResourceSubregion() = default;
+
+		FTexture2DResourceSubregion(FTexture2DResource* InTexture, const FIntRect& InSubregion, int32 InChannelIndex = INDEX_NONE)
+			: Texture(InTexture)
+			, Subregion(InSubregion)
+			, ChannelIndex(InChannelIndex)
+		{
+		}
+
+		FTexture2DResource* Texture = nullptr;
+		FIntRect Subregion;
+		int32 ChannelIndex = INDEX_NONE;
+	};
+
 	struct FRenderInfo
 	{
 		// Transform to go from the output render area space ((0,0) in the lower left corner, (1,1) in the upper-right) to the temporary render target space
@@ -3649,7 +3661,7 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 
 				// Effective area of the texture affecting this component (because of texture sharing) :
 				FIntRect SourceTextureSubregion(SourceTextureOffset, SourceTextureOffset + ComponentSize);
-				MergeTextureRenderInfo.ComponentTexturesToRender.Add(ComponentKey, FTexture2DResourceSubregion(SourceTextureResource->GetTexture2DResource(), SourceTextureSubregion, SourceTextureChannel));
+				MergeTextureRenderInfo.ComponentTexturesToRender.Add(ComponentKey, RenderMergedTexture_RenderThread::FTexture2DResourceSubregion(SourceTextureResource->GetTexture2DResource(), SourceTextureSubregion, SourceTextureChannel));
 
 				// Since this component will be rendered in the render target, we can now expand the render target's bounds :
 				RenderTargetComponentIndicesBoundingRect.Union(FIntRect(ComponentKey, ComponentKey + FIntPoint(1)));

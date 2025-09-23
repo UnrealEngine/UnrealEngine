@@ -260,19 +260,6 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 				.Text(LOCTEXT("FilteredTargetLayers_Tip", "All target layers assigned to this landscape are currently filtered. Use the buttons and/or the filter above to un-hide them."))
 				.AutoWrapText(true)
 		];
-
-	TargetsCategory.AddCustomRow(FText())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetAdvancedWeightBlendingTipVisibility)))
-		[
-			SNew(SMultiLineEditableTextBox)
-				.IsReadOnly(true)
-				.Font(DetailBuilder.GetDetailFontBold())
-				.BackgroundColor(FAppStyle::GetColor("ErrorReporting.BackgroundColor"))
-				.Text(LOCTEXT("AdvancedWeightBlending_Tip", "Some target layers assigned to this landscape are currently using the Advanced Weight Blending the blend method, while edit layers are "
-					"not active or the landscape edit layers merge technique is not set to \"batched merge\". This blend technique is only available when edit layers are active and when batched "
-					"merge is in use (console variable : landscape.EditLayersLocalMerge.Enable 2). Please enable this, otherwise those layers will be treated as Legacy Weight Blending."))
-				.AutoWrapText(true)
-		];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -396,28 +383,6 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetFilteredTargetL
 			const bool bHasTargetLayers = TargetList.Num() > LandscapeEdMode->GetTargetLayerStartingIndex();
 			const TArray<TSharedRef<FLandscapeTargetListInfo>> TargetDisplayList = FLandscapeEditorCustomNodeBuilder_TargetLayers::PrepareTargetLayerList(/*bInSort =*/ false, /*bInFilter = */true);
 			return (bHasTargetLayers && TargetDisplayList.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
-		}
-	}
-
-	return EVisibility::Collapsed;
-}
-
-// TODO [jonathan.bard] : remove entirely once batched merge is phased out
-EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetAdvancedWeightBlendingTipVisibility()
-{
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
-	{
-		if (ALandscape* LandscapeActor = LandscapeEdMode->CurrentToolTarget.LandscapeInfo->LandscapeActor.Get(); (LandscapeActor != nullptr) && (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap))
-		{
-			const TArray<TSharedRef<FLandscapeTargetListInfo>> TargetDisplayList = FLandscapeEditorCustomNodeBuilder_TargetLayers::PrepareTargetLayerList(/*bInSort =*/ false, /*bInFilter = */false);
-			const bool bAtLeastOneLayerUsesPremultipliedAlphaBlending = Algo::AnyOf(TargetDisplayList, [](const TSharedRef<FLandscapeTargetListInfo>& InTargetListInfo)
-				{
-					return (InTargetListInfo->LayerInfoObj != nullptr) && (InTargetListInfo->LayerInfoObj->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending);
-				});
-			if (bAtLeastOneLayerUsesPremultipliedAlphaBlending && (LandscapeActor->GetEditLayersMergeMode() != ELandscapeEditLayersMergeMode::BatchedMerge))
-			{
-				return EVisibility::Visible;
-			}
 		}
 	}
 
@@ -1234,18 +1199,18 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 					.Padding(FMargin(2))
 					[
 						SNew(SLandscapeAssetThumbnail, Target->bIsLayerReferencedByMaterial ? Target->ThumbnailMIC.Get() : nullptr, ThumbnailPool, Target->bIsLayerReferencedByMaterial ? FName("LandscapeEditor.Target_Weightmap") : FName("LandscapeEditor.Target_Unknown"))
-								.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
-								.ThumbnailSize(FIntPoint(48, 48))
-								// Open landscape layer info asset on double-click on the thumbnail : 
-								.OnAccessAsset_Lambda([Target](UObject* InObject)
-								{ 
-									// Note : the object being returned here is the landscape MIC so it's not what we use for opening the landscape layer info asset : 
-									if ((Target->TargetType == ELandscapeToolTargetType::Weightmap) && (Target->LayerInfoObj != nullptr))
-									{
-										UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-										return AssetEditorSubsystem->OpenEditorForAsset(Target->LayerInfoObj.Get());
-									}
-									return false;
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
+						.ThumbnailSize(FIntPoint(48, 48))
+						// Open landscape layer info asset on double-click on the thumbnail : 
+						.OnAccessAsset_Lambda([Target](UObject* InObject)
+						{ 
+							// Note : the object being returned here is the landscape MIC so it's not what we use for opening the landscape layer info asset : 
+							if ((Target->TargetType == ELandscapeToolTargetType::Weightmap) && (Target->LayerInfoObj != nullptr))
+							{
+								UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+								return AssetEditorSubsystem->OpenEditorForAsset(Target->LayerInfoObj.Get());
+							}
+							return false;
 						})
 					]
 					+ SHorizontalBox::Slot()
@@ -1895,8 +1860,8 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject(cons
 			LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, nullptr);
 			LandscapeInfo->UpdateLayerInfoMap();
 			LandscapeEdMode->UpdateTargetList();
-		return;
-	}
+			return;
+		}
 	}
 
 	ULandscapeLayerInfoObject* SelectedLayerInfo = const_cast<ULandscapeLayerInfoObject*>(CastChecked<ULandscapeLayerInfoObject>(Object));
@@ -2086,9 +2051,9 @@ EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersSubstractiv
 	if (LandscapeEdMode != nullptr && Target->TargetType == ELandscapeToolTargetType::Weightmap && Target->LayerInfoObj.IsValid())
 	{
 		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->GetSelectedEditLayerIndex()))
-	{
-		return EVisibility::Visible;
-	}
+		{
+			return EVisibility::Visible;
+		}
 	}
 
 	return EVisibility::Collapsed;
@@ -2104,7 +2069,7 @@ ECheckBoxState FLandscapeEditorCustomNodeBuilder_TargetLayers::IsLayersSubstract
 			const bool* AllocationBlend = EditLayer->GetWeightmapLayerAllocationBlend().Find(Target.Get().LayerInfoObj.Get());
 
 			if (AllocationBlend != nullptr)
-	{
+			{
 				return (*AllocationBlend) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
 		}
