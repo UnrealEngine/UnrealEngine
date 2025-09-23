@@ -352,6 +352,10 @@ public:
 	void DeleteFilterPreset(const FString& PresetName)
 	{
 		FilterPresets.RemoveAll([&PresetName](const FLiveLinkHubClientFilterPreset& InPreset) { return PresetName == InPreset.PresetName; });
+		if (PresetName == CurrentPreset.PresetName)
+		{
+			CurrentPreset = FLiveLinkHubClientFilterPreset{};
+		}
 		SaveConfig();
 	}
 
