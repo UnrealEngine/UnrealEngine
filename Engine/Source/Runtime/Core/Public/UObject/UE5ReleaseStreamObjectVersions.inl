@@ -180,5 +180,8 @@ UE5_RELEASE_VERSION(RecalculateClothAssetSerializedBounds, 56)
 // Composite plugin now uses its own derived scene capture components
 UE5_RELEASE_VERSION(CompositePluginDerivedSceneCaptures, 57)
 
+// Add option to output attributes on the PCG Duplicate Cross Section node on the Data domain
+UE5_RELEASE_VERSION(ExtraOutputAttributesOnDataDomainPCG, 58)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

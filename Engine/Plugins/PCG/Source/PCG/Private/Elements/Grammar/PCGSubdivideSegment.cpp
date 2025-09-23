@@ -256,7 +256,9 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 		TUniquePtr<const IPCGAttributeAccessor> GrammarAccessor;
 		TUniquePtr<const IPCGAttributeAccessor> FlipAxisAccessor;
 		TUniquePtr<const IPCGAttributeAccessor> SeedAccessor;
-		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPointData, FPCGAttributePropertyOutputSelector());
+		TUniquePtr<const IPCGAttributeAccessorKeys> GrammarKeys;
+		TUniquePtr<const IPCGAttributeAccessorKeys> FlipAxisKeys;
+		TUniquePtr<const IPCGAttributeAccessorKeys> SeedKeys;
 
 
 		const bool bShouldUseAccessors = Settings->GrammarSelection.bGrammarAsAttribute || Settings->bFlipAxisAsAttribute || Settings->bUseSeedAttribute;
@@ -265,14 +267,15 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 		if (bShouldUseAccessors)
 		{
 			// Create accessors for grammar, flip axis and seed as soon as either is needed. For the ones that aren't needed, we will create a constant accessor to uniformize the code below, even though there is a small performance cost.
-			auto CreateAccessor = [InputPointData, InContext]<typename T>(TUniquePtr<const IPCGAttributeAccessor>&OutAccessor, bool bValueAsAttribute, const FPCGAttributePropertyInputSelector & InputSelector, const T& ConstantValue) -> bool
+			auto CreateAccessorAndKeys = [InputPointData, InContext]<typename T>(TUniquePtr<const IPCGAttributeAccessor>&OutAccessor, TUniquePtr<const IPCGAttributeAccessorKeys>& OutKeys, bool bValueAsAttribute, const FPCGAttributePropertyInputSelector & InputSelector, const T& ConstantValue) -> bool
 			{
 				if (bValueAsAttribute)
 				{
 					const FPCGAttributePropertyInputSelector Selector = InputSelector.CopyAndFixLast(InputPointData);
 					OutAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPointData, Selector);
+					OutKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPointData, Selector);
 
-					if (!OutAccessor)
+					if (!OutAccessor || !OutKeys)
 					{
 						PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 						return false;
@@ -281,14 +284,16 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 				else
 				{
 					OutAccessor = MakeUnique<FPCGConstantValueAccessor<T>>(ConstantValue);
+					// Dummy single key
+					OutKeys = MakeUnique<FPCGAttributeAccessorKeysSingleObjectPtr<void>>();
 				}
 
 				return true;
 			};
 
-			if (!CreateAccessor(GrammarAccessor, Settings->GrammarSelection.bGrammarAsAttribute, Settings->GrammarSelection.GrammarAttribute, Settings->GrammarSelection.GrammarString)
-				|| !CreateAccessor(FlipAxisAccessor, Settings->bFlipAxisAsAttribute, Settings->FlipAxisAttribute, Settings->bShouldFlipAxis)
-				|| !CreateAccessor(SeedAccessor, Settings->bUseSeedAttribute, Settings->SeedAttribute, DefaultAdditionalSeed))
+			if (!CreateAccessorAndKeys(GrammarAccessor, GrammarKeys, Settings->GrammarSelection.bGrammarAsAttribute, Settings->GrammarSelection.GrammarAttribute, Settings->GrammarSelection.GrammarString)
+				|| !CreateAccessorAndKeys(FlipAxisAccessor, FlipAxisKeys, Settings->bFlipAxisAsAttribute, Settings->FlipAxisAttribute, Settings->bShouldFlipAxis)
+				|| !CreateAccessorAndKeys(SeedAccessor, SeedKeys, Settings->bUseSeedAttribute, Settings->SeedAttribute, DefaultAdditionalSeed))
 			{
 				continue;
 			}
@@ -338,7 +343,7 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 				PCGSubdivideSegmentHelpers::Process(Parameters, InGrammar, bFlipAxis, AdditionalSeed, Index);
 			};
 
-			PCGMetadataElementCommon::ApplyOnMultiAccessors<FString, bool, int32>(*Keys, { GrammarAccessor.Get(), FlipAxisAccessor.Get(), SeedAccessor.Get()}, Process);
+			PCGMetadataElementCommon::ApplyOnMultiAccessors<FString, bool, int32>({GrammarKeys.Get(), FlipAxisKeys.Get(), SeedKeys.Get()}, { GrammarAccessor.Get(), FlipAxisAccessor.Get(), SeedAccessor.Get()}, Process);
 		}
 		else
 		{

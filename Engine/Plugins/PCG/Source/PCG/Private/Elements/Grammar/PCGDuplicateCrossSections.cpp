@@ -10,9 +10,24 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDuplicateCrossSections)
 
 #define LOCTEXT_NAMESPACE "PCGDuplicateCrossSectionsElement"
+
+void UPCGDuplicateCrossSectionsSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::ExtraOutputAttributesOnDataDomainPCG)
+	{
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bExtraOutputAttributesOnDataDomain = false;
+	}
+#endif // WITH_EDITOR
+}
 
 #if WITH_EDITOR
 FName UPCGDuplicateCrossSectionsSettings::GetDefaultNodeName() const
@@ -174,26 +189,34 @@ bool FPCGDuplicateCrossSectionsElement::ExecuteInternal(FPCGContext* InContext) 
 			NewSplineData->Initialize(NewSpline);
 			NewSplineData->InitializeFromData(InputSplineData);
 
-			NewSplineData->Metadata->FindOrCreateAttribute<FName>(Settings->SymbolAttributeName, Symbol, false, false);
+			check(NewSplineData->MutableMetadata());
+
+			FPCGMetadataDomain* MetadataDomain = Settings->bExtraOutputAttributesOnDataDomain
+				? NewSplineData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)
+				: NewSplineData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Elements);
+
+			check(MetadataDomain);
+
+			MetadataDomain->FindOrCreateAttribute<FName>(Settings->SymbolAttributeName, Symbol, false, false);
 
 			if (!bMatchAndSetAttributes && Settings->bOutputDebugColorAttribute)
 			{
-				NewSplineData->Metadata->FindOrCreateAttribute<FVector4>(Settings->DebugColorAttributeName, FVector4(CurrentBlock.DebugColor, 1.0), false, false);
+				MetadataDomain->FindOrCreateAttribute<FVector4>(Settings->DebugColorAttributeName, FVector4(CurrentBlock.DebugColor, 1.0), false, false);
 			}
 
 			if (Settings->bOutputSizeAttribute)
 			{
-				NewSplineData->Metadata->FindOrCreateAttribute<FVector>(Settings->SizeAttributeName, Size, false, false);
+				MetadataDomain->FindOrCreateAttribute<FVector>(Settings->SizeAttributeName, Size, false, false);
 			}
 
 			if (!bMatchAndSetAttributes && Settings->bOutputScalableAttribute)
 			{
-				NewSplineData->Metadata->FindOrCreateAttribute<bool>(Settings->ScalableAttributeName, CurrentBlock.bScalable, false, false);
+				MetadataDomain->FindOrCreateAttribute<bool>(Settings->ScalableAttributeName, CurrentBlock.bScalable, false, false);
 			}
 
 			if (Settings->bOutputSplineIndexAttribute)
 			{
-				NewSplineData->Metadata->FindOrCreateAttribute<int32>(Settings->SplineIndexAttributeName, SplineIndex++, false, false);
+				MetadataDomain->FindOrCreateAttribute<int32>(Settings->SplineIndexAttributeName, SplineIndex++, false, false);
 			}
 
 			Outputs.Add_GetRef(Input).Data = NewSplineData;
@@ -203,7 +226,7 @@ bool FPCGDuplicateCrossSectionsElement::ExecuteInternal(FPCGContext* InContext) 
 
 	if (bMatchAndSetAttributes)
 	{
-		MatchAndSetAttributes(Inputs, Outputs, ModuleInfoParamData, Settings);
+		MatchAndSetAttributes(Inputs, Outputs, ModuleInfoParamData, Settings, Settings->bExtraOutputAttributesOnDataDomain ? PCGMetadataDomainID::Data : PCGMetadataDomainID::Elements);
 	}
 
 	return true;

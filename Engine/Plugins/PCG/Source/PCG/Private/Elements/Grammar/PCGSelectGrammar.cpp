@@ -374,8 +374,9 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			FPCGAttributePropertyInputSelector ComparedValueSelector = Settings->ComparedValueAttribute.CopyAndFixLast(InputPointData);
 			TUniquePtr<const IPCGAttributeAccessor> ComparedValuesAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPointData, ComparedValueSelector);
+			TUniquePtr<const IPCGAttributeAccessorKeys> ComparedValuesKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPointData, ComparedValueSelector);
 
-			if (!ComparedValuesAccessor)
+			if (!ComparedValuesAccessor || !ComparedValuesKeys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(ComparedValueSelector, InContext);
 				continue;
@@ -383,7 +384,8 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 
 			// TODO: For now, cast everything to double for numerical comparison, but this could easily expand in the future
 			TArray<const IPCGAttributeAccessor*> Accessors = {InputKeyAccessor.Get(), ComparedValuesAccessor.Get()};
-			PCGMetadataElementCommon::ApplyOnMultiAccessorsRange<FName, double>(*InputKeys, Accessors, ProcessWithCriteria);
+			TArray<const IPCGAttributeAccessorKeys*> Keys = {InputKeys.Get(), ComparedValuesKeys.Get()};
+			PCGMetadataElementCommon::ApplyOnMultiAccessorsRange<FName, double>(Keys, Accessors, ProcessWithCriteria);
 		}
 	}
 
