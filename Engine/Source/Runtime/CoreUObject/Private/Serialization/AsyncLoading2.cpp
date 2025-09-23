@@ -16,6 +16,7 @@
 #include "HAL/ThreadManager.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformStackWalk.h"
 #include "Misc/ScopeLock.h"
 #include "Stats/StatsMisc.h"
 #include "Containers/StripedMap.h"
