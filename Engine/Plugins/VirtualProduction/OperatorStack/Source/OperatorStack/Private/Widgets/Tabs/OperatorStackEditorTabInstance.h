@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
 
 class FSpawnTabArgs;
 class ILevelEditor;
@@ -38,6 +40,9 @@ private:
 	void OnSelectionSetChanged(const UTypedElementSelectionSet* InSelection, bool bInForce);
 	void OnSelectionChanged(UObject* InSelectionObject);
 
+	bool CheckActiveSelection(float, TWeakObjectPtr<const UTypedElementSelectionSet> InSelectionWeak, bool bInForce);
+
 	TWeakPtr<ILevelEditor> LevelEditorWeak;
 	int32 WidgetIdentifier = INDEX_NONE;
+	FTSTicker::FDelegateHandle SelectionDelegateHandle;
 };
