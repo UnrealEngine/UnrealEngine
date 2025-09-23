@@ -109,6 +109,6 @@ namespace UE::PCG::EditorMode::Spline
 		Destination.SetClosedLoop(Source.IsClosedLoop());
 		Destination.UpdateSpline();
 	}
-} // namespace PCG::EditorMode::Spline
+}
 
 #undef LOCTEXT_NAMESPACE
