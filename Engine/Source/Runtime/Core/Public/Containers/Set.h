@@ -46,6 +46,11 @@ public:
 
 	[[nodiscard]] UE_FORCEINLINE_HINT TSet() = default;
 
+	[[nodiscard]] UE_FORCEINLINE_HINT consteval TSet(EConstEval)
+		: SetBase(ConstEval)
+	{
+	}
+
 	[[nodiscard]] UE_FORCEINLINE_HINT TSet(const SetBase& Copy)
 	{
 		*this = Copy;
