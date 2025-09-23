@@ -28,6 +28,9 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern ulong ProcessHandle_GetTotalWallTime(nint process);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern ulong ProcessHandle_GetPeakMemory(nint process);
 		#endregion
 
 		internal ProcessFinishedInfoImpl(object userData, nint processHandle)
@@ -57,6 +60,7 @@ namespace EpicGames.UBA.Impl
 		public string? ExecutingHost => Marshal.PtrToStringAuto(ProcessHandle_GetExecutingHost(_processHandle));
 		public TimeSpan TotalProcessorTime => new((long)ProcessHandle_GetTotalProcessorTime(_processHandle));
 		public TimeSpan TotalWallTime => new((long)ProcessHandle_GetTotalWallTime(_processHandle));
+		public long PeakMemoryUsed => (long)ProcessHandle_GetPeakMemory(_processHandle);
 		public object UserData => _userData;
 		public nint ProcessHandle => _processHandle;
 	}

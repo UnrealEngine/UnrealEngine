@@ -650,6 +650,8 @@ namespace UnrealBuildTool
 			int remoteProcessedActions = 0;
 			int localRetryActions = 0;
 			int forcedRetryActions = 0;
+			long peakProcessMemory = 0;
+			long peakTotalMemory = 0;
 			bool shouldCancel = false;
 
 			scheduler.SetProcessFinishedCallback((info) =>
@@ -777,7 +779,10 @@ namespace UnrealBuildTool
 				{
 					processorTime = info.TotalProcessorTime;
 					executionTime = info.TotalWallTime;
+					peakMemory = info.PeakMemoryUsed;
 				}
+
+				peakProcessMemory = Math.Max(peakProcessMemory, peakMemory);
 
 				logLines.RemoveAll(line =>
 					line.StartsWith("   Creating library ", StringComparison.Ordinal) ||
@@ -903,7 +908,7 @@ namespace UnrealBuildTool
 						!UBAConfig.bDisableRemote ? _ubaDurationWaitingForRemote : TimeSpan.Zero,
 						!UBAConfig.bDisableRemote || _agentCoordinators.Count == 0 ? "Local" : _remoteConnectionMode,
 						DateTime.UtcNow,
-						0, 0);
+						peakProcessMemory, peakTotalMemory);
 				}
 				return res;
 			}
