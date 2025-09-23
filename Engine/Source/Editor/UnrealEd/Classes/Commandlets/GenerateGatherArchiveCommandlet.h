@@ -19,5 +19,7 @@ public:
 	//~ Begin UCommandlet Interface
 	virtual int32 Main( const FString& Params ) override;
 	//~ End UCommandlet Interface
+	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::UpdateArchives; }
+	virtual bool CanParallelize() const { return true; }
 #endif
 };

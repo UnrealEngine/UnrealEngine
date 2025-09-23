@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LocalizationSourceControlUtil.h"
+
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
-#include "SourceControlOperations.h"
-#include "SourceControlHelpers.h"
 #include "Misc/Paths.h"
+#include "SourceControlHelpers.h"
+#include "SourceControlOperations.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLocalizationSourceControl, Log, All);
 
@@ -13,17 +16,98 @@ DEFINE_LOG_CATEGORY_STATIC(LogLocalizationSourceControl, Log, All);
 
 FLocalizationSCC::FLocalizationSCC()
 {
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC must be created on the game-thread"));
+
 	ISourceControlModule::Get().GetProvider().Init();
 }
 
 FLocalizationSCC::~FLocalizationSCC()
 {
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC must be destroyed on the game-thread"));
+
 	if (CheckedOutFiles.Num() > 0)
 	{
 		UE_LOG(LogLocalizationSourceControl, Log, TEXT("Revision Control wrapper shutting down with checked out files."));
 	}
 
 	ISourceControlModule::Get().GetProvider().Close();
+}
+
+void FLocalizationSCC::BeginParallelTasks()
+{
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::BeginParallelTasks must be called on the game-thread"));
+	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::BeginParallelTasks was called while parallel tasks are already running"));
+
+	bRunningParallelTasks = true;
+}
+
+bool FLocalizationSCC::EndParallelTasks(FText& OutError)
+{
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::EndParallelTasks must be called on the game-thread"));
+	checkf(bRunningParallelTasks, TEXT("FLocalizationSCC::EndParallelTasks was called while no parallel tasks are running"));
+
+	bRunningParallelTasks = false;
+
+	if (DeferredCheckedOutFiles.IsEmpty())
+	{
+		return true;
+	}
+
+	TArray<FString> DeferredCheckedOutFilesArray = DeferredCheckedOutFiles.Array();
+	DeferredCheckedOutFiles.Reset();
+
+	if (!IsReady(OutError))
+	{
+		return false;
+	}
+
+	// Try and apply the deferred check-out requests
+	if (!USourceControlHelpers::CheckOutOrAddFiles(DeferredCheckedOutFilesArray))
+	{
+		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+		// Figure out which files failed to check-out or add
+		if (TArray<FSourceControlStateRef> SourceControlStates;
+			SourceControlProvider.GetState(DeferredCheckedOutFilesArray, SourceControlStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
+		{
+			check(DeferredCheckedOutFilesArray.Num() == SourceControlStates.Num());
+
+			TArray<FString> FilesToForceSync;
+			for (int32 Index = 0; Index < DeferredCheckedOutFilesArray.Num(); ++Index)
+			{
+				FString& DeferredCheckedOutFile = DeferredCheckedOutFilesArray[Index];
+				const FSourceControlStateRef& SourceControlState = SourceControlStates[Index];
+
+				if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
+				{
+					CheckedOutFiles.Add(MoveTemp(DeferredCheckedOutFile));
+				}
+				else
+				{
+					FilesToForceSync.Add(MoveTemp(DeferredCheckedOutFile));
+				}
+			}
+
+			if (FilesToForceSync.Num() > 0)
+			{
+				// Failed the deferred check-out, so try and restore the on-disk file to the source controlled state
+				TSharedRef<FSync> ForceSyncOperation = ISourceControlOperation::Create<FSync>();
+				ForceSyncOperation->SetForce(true);
+				ForceSyncOperation->SetLastSyncedFlag(true);
+
+				SourceControlProvider.Execute(ForceSyncOperation, FilesToForceSync);
+			}
+
+			OutError = FText::Format(LOCTEXT("EndParallelTasksFailed.WithFiles", "FLocalizationSCC::EndParallelTasks failed to check-out or add: {0}"), FText::FromString(FString::Join(FilesToForceSync, TEXT(", "))));
+		}
+		else
+		{
+			OutError = LOCTEXT("EndParallelTasksFailed.Generic", "FLocalizationSCC::EndParallelTasksFailed failed to check-out or add some files, but querying the file states also failed");
+		}
+		return false;
+	}
+
+	return true;
 }
 
 bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
@@ -40,115 +124,106 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 		return true;
 	}
 
-	FText SCCError;
-	if (!IsReady(SCCError))
+	FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFile);
+
+	if (bRunningParallelTasks)
 	{
-		OutError = SCCError;
-		return false;
+		UE::TScopeLock _(FilesMutex);
+
+		if (CheckedOutFiles.Contains(AbsoluteFilename) || DeferredCheckedOutFiles.Contains(AbsoluteFilename))
+		{
+			return true;
+		}
+
+		// Make the file writable on-disk and add it to the deferred set
+		if (IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			PlatformFile.IsReadOnly(*AbsoluteFilename))
+		{
+			if (PlatformFile.SetReadOnly(*AbsoluteFilename, false))
+			{
+				DeferredCheckedOutFiles.Add(MoveTemp(AbsoluteFilename));
+			}
+			else
+			{
+				OutError = FText::Format(LOCTEXT("FailedToCheckOutFile", "Failed to make file writable '{0}'."), FText::FromString(AbsoluteFilename));
+				return false;
+			}
+		}
+		else
+		{
+			DeferredCheckedOutFiles.Add(MoveTemp(AbsoluteFilename));
+		}
+
+		return true;
 	}
 
-	FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFile);
+	if (!IsReady(OutError))
+	{
+		return false;
+	}
 
 	if (CheckedOutFiles.Contains(AbsoluteFilename))
 	{
 		return true;
 	}
 
-	bool bSuccessfullyCheckedOut = false;
-	TArray<FString> FilesToBeCheckedOut;
-	FilesToBeCheckedOut.Add(AbsoluteFilename);
-
-	FFormatNamedArguments Args;
-	Args.Add(TEXT("Filepath"), FText::FromString(InFile));
-
-	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-	FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::ForceUpdate);
-
-	if (SourceControlState.IsValid() && SourceControlState->IsDeleted())
+	if (!USourceControlHelpers::CheckOutOrAddFile(AbsoluteFilename))
 	{
-		// If it's deleted, we need to revert that first
-		SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), FilesToBeCheckedOut);
-		SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::Use);
+		OutError = USourceControlHelpers::LastErrorMsg();
+		return false;
 	}
 
-	if (SourceControlState.IsValid())
+	// Make sure the file is actually writable, as adding a read-only file to source control may leave it read-only
+	if (IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+		PlatformFile.IsReadOnly(*AbsoluteFilename))
 	{
-		FString Other;
-		if (SourceControlState->IsAdded() ||
-			SourceControlState->IsCheckedOut())
-		{
-			// Already checked out or opened for add
-			bSuccessfullyCheckedOut = true;
-		}
-		else if (SourceControlState->CanCheckout())
-		{
-			bSuccessfullyCheckedOut = (SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), FilesToBeCheckedOut) == ECommandResult::Succeeded);
-			if (!bSuccessfullyCheckedOut)
-			{
-				OutError = FText::Format(LOCTEXT("FailedToCheckOutFile", "Failed to check out file '{Filepath}'."), Args);
-			}
-		}
-		else if (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd())
-		{
-			bSuccessfullyCheckedOut = (SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), FilesToBeCheckedOut) == ECommandResult::Succeeded);
-			if (!bSuccessfullyCheckedOut)
-			{
-				OutError = FText::Format(LOCTEXT("FailedToAddFileToSourceControl", "Failed to add file '{Filepath}' to revision control."), Args);
-			}
-		}
-		else if (!SourceControlState->IsCurrent())
-		{
-			OutError = FText::Format(LOCTEXT("FileIsNotAtHeadRevision", "File '{Filepath}' is not at head revision."), Args);
-		}
-		else if (SourceControlState->IsCheckedOutOther(&(Other)))
-		{
-			Args.Add(TEXT("Username"), FText::FromString(Other));
-			OutError = FText::Format(LOCTEXT("FileIsAlreadyCheckedOutByAnotherUser", "File '{Filepath}' is checked out by another ('{Username}')."), Args);
-		}
-		else
-		{
-			// Improper or invalid SCC state
-			OutError = FText::Format(LOCTEXT("CouldNotGetStateOfFile", "Could not determine revision control state of file '{Filepath}'."), Args);
-		}
-	}
-	else
-	{
-		// Improper or invalid SCC state
-		OutError = FText::Format(LOCTEXT("CouldNotGetStateOfFile", "Could not determine revision control state of file '{Filepath}'."), Args);
+		PlatformFile.SetReadOnly(*AbsoluteFilename, false);
 	}
 
-	if (bSuccessfullyCheckedOut)
-	{
-		CheckedOutFiles.AddUnique(AbsoluteFilename);
-	}
+	CheckedOutFiles.Add(MoveTemp(AbsoluteFilename));
 
-	return bSuccessfullyCheckedOut;
+	return true;
 }
 
 bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& OutError)
 {
-	if (CheckedOutFiles.Num() == 0)
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CheckinFiles must be called on the game-thread"));
+	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::CheckinFiles was called while parallel tasks are running"));
+
+	if (CheckedOutFiles.IsEmpty())
 	{
 		return true;
 	}
 
-	FText SCCError;
-	if (!IsReady(SCCError))
+	if (!IsReady(OutError))
 	{
-		OutError = SCCError;
 		return false;
 	}
 
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-	SourceControlHelpers::RevertUnchangedFiles(SourceControlProvider, CheckedOutFiles);
 
-	// remove unchanged files
-	for (int32 VerifyIndex = CheckedOutFiles.Num() - 1; VerifyIndex >= 0; --VerifyIndex)
+	// Revert any unchanged files
 	{
-		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(CheckedOutFiles[VerifyIndex], EStateCacheUsage::ForceUpdate);
-		if (SourceControlState.IsValid() && !SourceControlState->IsCheckedOut() && !SourceControlState->IsAdded())
+		TArray<FString> CheckedOutFilesArray = CheckedOutFiles.Array();
+		USourceControlHelpers::RevertUnchangedFiles(SourceControlProvider, CheckedOutFilesArray);
+
+		// Update CheckedOutFiles with the files that are still actually checked-out or added
+		if (TArray<FSourceControlStateRef> SourceControlStates;
+			SourceControlProvider.GetState(CheckedOutFilesArray, SourceControlStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
 		{
-			CheckedOutFiles.RemoveAt(VerifyIndex);
+			check(CheckedOutFilesArray.Num() == SourceControlStates.Num());
+			
+			CheckedOutFiles.Reset();
+			for (int32 Index = 0; Index < CheckedOutFilesArray.Num(); ++Index)
+			{
+				FString& CheckedOutFile = CheckedOutFilesArray[Index];
+				const FSourceControlStateRef& SourceControlState = SourceControlStates[Index];
+
+				if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
+				{
+					CheckedOutFiles.Add(MoveTemp(CheckedOutFile));
+				}
+			}
 		}
 	}
 
@@ -156,54 +231,79 @@ bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& Out
 	{
 		TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
 		CheckInOperation->SetDescription(InChangeDescription);
-		if (!SourceControlProvider.Execute(CheckInOperation, CheckedOutFiles))
+		if (!SourceControlProvider.Execute(CheckInOperation, CheckedOutFiles.Array()))
 		{
 			OutError = LOCTEXT("FailedToCheckInFiles", "The checked out localization files could not be checked in.");
 			return false;
 		}
-		CheckedOutFiles.Empty();
+		CheckedOutFiles.Reset();
 	}
+
 	return true;
 }
 
 bool FLocalizationSCC::CleanUp(FText& OutError)
 {
-	if (CheckedOutFiles.Num() == 0)
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CleanUp must be called on the game-thread"));
+	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::CleanUp was called while parallel tasks are running"));
+
+	if (CheckedOutFiles.IsEmpty())
 	{
 		return true;
 	}
 
-	bool bCleanupSuccess = true;
-	FString AccumulatedErrorsStr;
-	const int32 FileCount = CheckedOutFiles.Num();
-	int32 FileIdx = 0;
-	for (int32 i = 0; i < FileCount; ++i)
+	if (!IsReady(OutError))
 	{
-		FText ErrorText;
-		bool bReverted = RevertFile(CheckedOutFiles[FileIdx], ErrorText);
-		bCleanupSuccess &= bReverted;
+		return false;
+	}
 
-		if (!bReverted)
+	TArray<FString> CheckedOutFilesArray = CheckedOutFiles.Array();
+	CheckedOutFiles.Reset();
+
+	// Try and revert everything
+	if (!USourceControlHelpers::RevertFiles(CheckedOutFilesArray))
+	{
+		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+		// Update CheckedOutFiles with the files that are still actually checked-out or added
+		if (TArray<FSourceControlStateRef> SourceControlStates;
+			SourceControlProvider.GetState(CheckedOutFilesArray, SourceControlStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
 		{
-			if (!AccumulatedErrorsStr.IsEmpty())
+			check(CheckedOutFilesArray.Num() == SourceControlStates.Num());
+
+			TArray<FString> FilesFailedToRevert;
+			for (int32 Index = 0; Index < CheckedOutFilesArray.Num(); ++Index)
 			{
-				AccumulatedErrorsStr += TEXT(", ");
+				FString& CheckedOutFile = CheckedOutFilesArray[Index];
+				const FSourceControlStateRef& SourceControlState = SourceControlStates[Index];
+
+				if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
+				{
+					CheckedOutFiles.Add(MoveTemp(CheckedOutFile));
+				}
+				else
+				{
+					FilesFailedToRevert.Add(MoveTemp(CheckedOutFile));
+				}
 			}
-			AccumulatedErrorsStr += FString::Printf(TEXT("%s : %s"), *CheckedOutFiles[FileIdx], *ErrorText.ToString());
-			++FileIdx;
+
+			OutError = FText::Format(LOCTEXT("CleanUpFailed.WithFiles", "FLocalizationSCC::CleanUp failed to revert: {0}"), FText::FromString(FString::Join(FilesFailedToRevert, TEXT(", "))));
 		}
+		else
+		{
+			OutError = LOCTEXT("CleanUpFailed.Generic", "FLocalizationSCC::CleanUp failed to revert some files, but querying the file states also failed");
+		}
+		return false;
 	}
 
-	if (!bCleanupSuccess)
-	{
-		OutError = FText::Format(LOCTEXT("CouldNotCompleteSourceControlCleanup", "Could not complete Revision Control cleanup.  {FailureReason}"), FText::FromString(AccumulatedErrorsStr));
-	}
-
-	return bCleanupSuccess;
+	return true;
 }
 
-bool FLocalizationSCC::IsReady(FText& OutError)
+bool FLocalizationSCC::IsReady(FText& OutError) const
 {
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::IsReady must be called on the game-thread"));
+	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::IsReady was called while parallel tasks are running"));
+
 	if (!ISourceControlModule::Get().IsEnabled())
 	{
 		OutError = LOCTEXT("SourceControlNotEnabled", "Revision control is not enabled.");
@@ -215,51 +315,37 @@ bool FLocalizationSCC::IsReady(FText& OutError)
 		OutError = LOCTEXT("SourceControlNotAvailable", "Revision control server is currently not available.");
 		return false;
 	}
+
 	return true;
 }
 
 bool FLocalizationSCC::RevertFile(const FString& InFile, FText& OutError)
 {
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::RevertFile must be called on the game-thread"));
+	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::RevertFile was called while parallel tasks are running"));
+
 	if (InFile.IsEmpty() || InFile.StartsWith(TEXT("\\\\")))
 	{
 		OutError = LOCTEXT("CouldNotRevertFile", "Could not revert file.");
 		return false;
 	}
 
-	FText SCCError;
-	if (!IsReady(SCCError))
+	if (!IsReady(OutError))
 	{
-		OutError = SCCError;
 		return false;
 	}
 
 	FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFile);
-	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-	FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::ForceUpdate);
 
-	bool bSuccessfullyReverted = false;
-
-	TArray<FString> FilesToRevert;
-	FilesToRevert.Add(AbsoluteFilename);
-
-	if (SourceControlState.IsValid() && !SourceControlState->IsCheckedOut() && !SourceControlState->IsAdded())
+	if (!USourceControlHelpers::RevertFile(AbsoluteFilename))
 	{
-		bSuccessfullyReverted = true;
-	}
-	else
-	{
-		bSuccessfullyReverted = (SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), FilesToRevert) == ECommandResult::Succeeded);
+		OutError = USourceControlHelpers::LastErrorMsg();
+		return false;
 	}
 
-	if (!bSuccessfullyReverted)
-	{
-		OutError = LOCTEXT("CouldNotRevertFile", "Could not revert file.");
-	}
-	else
-	{
-		CheckedOutFiles.Remove(AbsoluteFilename);
-	}
-	return bSuccessfullyReverted;
+	CheckedOutFiles.Remove(AbsoluteFilename);
+
+	return true;
 }
 
 void FLocFileSCCNotifies::PreFileWrite(const FString& InFilename)
