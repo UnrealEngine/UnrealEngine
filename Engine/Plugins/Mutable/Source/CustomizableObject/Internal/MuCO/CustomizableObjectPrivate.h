@@ -1008,6 +1008,13 @@ namespace UE::Mutable::Private
 
 		friend uint32 GetTypeHash(const FFileCategoryID& Key);
 		bool operator==(const FFileCategoryID& Other) const = default;
+		friend FArchive& operator<<(FArchive& Ar, FFileCategoryID& Data)
+		{
+			Ar << Data.DataType;
+			Ar << Data.ResourceType;
+			Ar << Data.Flags;
+			return Ar;
+		};
 	};
 
 
@@ -1021,6 +1028,13 @@ namespace UE::Mutable::Private
 		// Categories within a bucket with a limited number of files will use sequential ID starting at FirstFile
 		// and up to FirstFile + NumFiles.
 		uint32 FirstFile = 0;
+		uint32 NumFiles = 0;
+	};
+
+
+	struct FFileCategoryOverride
+	{
+		FFileCategoryID Id;
 		uint32 NumFiles = 0;
 	};
 
@@ -1094,10 +1108,13 @@ namespace UE::Mutable::Private
 	 *  Resources will be split into two buckets for non-optional and optional BulkData.
 	 */
 	void CUSTOMIZABLEOBJECT_API GenerateBulkDataFilesListWithFileLimit(
+		FGuid ObjectId,
 		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		uint32 NumFilesPerBucket,
+		bool bAllowFileCategoryOverride,
 		bool bAllowSplit,
+		const ITargetPlatform& TargetPlatform,
 		TArray<FFile>& OutBulkDataFiles);
 
 	/** Generate the list of BulkData files with a soft restriction to the size of the files.
