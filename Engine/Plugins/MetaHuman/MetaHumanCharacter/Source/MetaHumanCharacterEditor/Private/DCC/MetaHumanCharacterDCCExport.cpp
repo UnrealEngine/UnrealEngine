@@ -254,9 +254,11 @@ namespace UE::MetaHuman
 			return false;
 		}
 
-		TFuture<FSharedBuffer> SynthesizedImageBuffer = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(InTextureType);
+		TFuture<FSharedBuffer> SynthesizedImageBufferFuture = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(InTextureType);
 
-		if (SynthesizedImageBuffer.Get().IsNull() || SynthesizedImageBuffer.Get().GetData() == nullptr)
+		FSharedBuffer SynthesizedImageBuffer = SynthesizedImageBufferFuture.Get();
+
+		if (SynthesizedImageBuffer.IsNull() || SynthesizedImageBuffer.GetData() == nullptr)
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName)
 				.Error(FailMessage)
@@ -267,13 +269,17 @@ namespace UE::MetaHuman
 		}
 
 		FImageInfo ImageInfo = TextureInfo->ToImageInfo();
-		const int32 TotalSize = ImageInfo.GetBytesPerPixel() * ImageInfo.GetNumPixels();
+		const int32 TotalSize = ImageInfo.GetImageSizeBytes();
 
-		if (TotalSize <= 0)
+		if (TotalSize <= 0 || TotalSize > SynthesizedImageBuffer.GetSize())
 		{
+			const FText Message = FText::Format(LOCTEXT("DCCExportFailure_InvalidSize", "Mismatch between image info size and texture data size. Expected {0} but got {1}"),
+												FText::AsMemory(TotalSize),
+												FText::AsMemory(SynthesizedImageBuffer.GetSize()));
+
 			FMessageLog(UE::MetaHuman::MessageLogName)
 				.Error(FailMessage)
-				->AddText(FailMessage)
+				->AddText(Message)
 				->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
 
 			return false;
@@ -281,7 +287,7 @@ namespace UE::MetaHuman
 
 		OutDataCopy.SetNumUninitialized(TotalSize);
 
-		FMemory::Memcpy(OutDataCopy.GetData(), SynthesizedImageBuffer.Get().GetData(), TotalSize);
+		FMemory::Memcpy(OutDataCopy.GetData(), SynthesizedImageBuffer.GetData(), TotalSize);
 
 		OutFaceImage = FImageView(ImageInfo, reinterpret_cast<void*>(OutDataCopy.GetData()));
 
