@@ -469,6 +469,8 @@ private:
 	bool					bUseFullTimeLimit:1;
 	/** Whether the loader needs version and correctness checks (see OpenReadPackage)										*/
 	bool					bLoaderNeedsEngineVersionChecks : 1;
+	/** Whether we already serialized import type hierarchies.																*/
+	bool					bHasSerializedImportTypeHierarchies : 1;
 
 #if WITH_EDITOR
 	/** Check to avoid multiple export duplicate fixups in case we don't save asset. */
@@ -1324,6 +1326,13 @@ private:
 	 * Serializes the data resource map.
 	 */
 	ELinkerStatus SerializeDataResourceMap();
+
+	/**
+	 * Serializes the import type hierarchy map.
+	 */
+#if WITH_EDITORONLY_DATA
+	FLinkerLoad::ELinkerStatus SerializeImportTypeHierarchies();
+#endif
 
 	/** Sets the basic linker archive info */
 	void ResetStatusInfo();

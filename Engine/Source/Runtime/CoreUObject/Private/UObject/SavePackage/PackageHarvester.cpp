@@ -18,6 +18,11 @@
 #include "VerseVM/VVMPackage.h"
 #endif
 
+#if WITH_EDITORONLY_DATA
+#include "UObject/Class.h"
+#include "UObject/InstanceDataObjectUtils.h"
+#endif
+
 EObjectMark GenerateMarksForObject(const UObject* InObject, FSaveContext& SaveContext)
 {
 	using namespace UE::SavePackageUtilities;
@@ -946,6 +951,13 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 		HarvestPackageHeaderName(ObjClass->GetFName());
 		HarvestPackageHeaderName(ObjClass->GetOuter()->GetFName());
 	}
+
+#if WITH_EDITORONLY_DATA
+	if (!SaveContext.IsCooking())
+	{
+		HarvestImportTypeHierarchyNames(InObject);
+	}
+#endif
 }
 
 FString FPackageHarvester::GetArchiveName() const
@@ -1384,6 +1396,45 @@ void FPackageHarvester::HarvestCellImport(Verse::VCell* InCell)
 		{
 			SaveContext.GetHarvestedRealm(HarvestingRealm).AddCellImport(InCell);
 		});
+}
+#endif
+
+#if WITH_EDITORONLY_DATA
+// Harvests the names of an import Struct object's super type hierarchy (used in: FImportTypeHierarchy).
+void FPackageHarvester::HarvestImportTypeHierarchyNames(const UObject* Import)
+{
+	const UStruct* Struct = Cast<UStruct>(Import);
+	if (Struct)
+	{
+		// Only harvest names for types that can be used to create placeholders with.
+		// See comment in SavePackage2.cpp.
+		if (UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct))
+		{
+			const UStruct* SuperStruct = Struct->GetSuperStruct();
+
+			while (SuperStruct && (SuperStruct != UObject::StaticClass()))
+			{
+				const UClass* SuperStructClass = SuperStruct->GetClass();
+				const UPackage* SuperStructPackage = SuperStruct->GetPackage();
+
+				FName TypeName = SuperStruct->GetFName();
+				FName PackageName = SuperStructPackage ? SuperStructPackage->GetFName() : NAME_None;
+
+				// This is the Class of the Struct, possible values are "Class", "VerseClass", "BlueprintGeneratedClass", "UserDefinedStruct", etc.
+				// We need to know the class of the Struct so we can create a placeholder type for it, when it is not available anymore (e.g., the type
+				// was removed).
+				FName ClassName = SuperStructClass ? SuperStructClass->GetFName() : NAME_None;
+				FName ClassPackageName = (SuperStructClass && SuperStructClass->GetPackage()) ? SuperStructClass->GetPackage()->GetFName() : NAME_None;
+
+				HarvestPackageHeaderName(TypeName);
+				HarvestPackageHeaderName(PackageName);
+				HarvestPackageHeaderName(ClassName);
+				HarvestPackageHeaderName(ClassPackageName);
+
+				SuperStruct = SuperStruct->GetSuperStruct();
+			}
+		}
+	}
 }
 #endif
 

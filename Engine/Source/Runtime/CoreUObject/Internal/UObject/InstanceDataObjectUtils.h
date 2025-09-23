@@ -18,6 +18,7 @@ class UStruct;
 
 namespace UE { class FPropertyPathNameTree; }
 namespace UE { class FUnknownEnumNames; }
+namespace UE::Serialization::Private { class FImportTypeHierarchy; }
 
 namespace UE
 {
@@ -45,7 +46,9 @@ UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);
 UE_API bool IsPropertyLoose(const FProperty* Property);
 
 /** Query if placeholder support is enabled for a specific import class type. */
-bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ImportType);
+bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ClassKind, const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy);
+/** Query if placeholder support is enabled for a specific type. */
+bool CanCreatePropertyBagPlaceholderForType(const UClass* ClassKind, const UStruct* Type);
 
 /** Helper to check if a class is an IDO class. */
 UE_API bool IsClassOfInstanceDataObjectClass(const UStruct* Class);
