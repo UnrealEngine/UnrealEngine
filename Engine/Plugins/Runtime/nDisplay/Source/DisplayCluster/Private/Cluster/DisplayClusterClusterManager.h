@@ -33,7 +33,6 @@ public:
 	virtual void Release() override;
 	virtual bool StartSession(UDisplayClusterConfigurationData* InConfigData, const FString& NodeID) override;
 	virtual void EndSession() override;
-	virtual bool StartScene(UWorld* World) override;
 	virtual void EndScene() override;
 	virtual void StartFrame(uint64 FrameNum) override;
 	virtual void EndFrame(uint64 FrameNum) override;
@@ -202,9 +201,6 @@ private:
 	/** A critical section to guard access to the set of active nodes */
 	mutable FCriticalSection ActiveClusterNodeIdsCS;
 
-
-	// Current world
-	UWorld* CurrentWorld = nullptr;
 
 	FEventRef TimeDataCacheReadySignal{ EEventMode::ManualReset };
 	double DeltaTimeCache = 0.f;

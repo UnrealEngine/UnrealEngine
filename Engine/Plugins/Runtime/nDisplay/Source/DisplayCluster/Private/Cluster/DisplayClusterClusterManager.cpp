@@ -179,14 +179,6 @@ void FDisplayClusterClusterManager::EndSession()
 	ClusterNodeId.Empty();
 }
 
-bool FDisplayClusterClusterManager::StartScene(UWorld* InWorld)
-{
-	check(InWorld);
-	CurrentWorld = InWorld;
-
-	return true;
-}
-
 void FDisplayClusterClusterManager::EndScene()
 {
 	{
@@ -203,7 +195,6 @@ void FDisplayClusterClusterManager::EndScene()
 	}
 
 	NativeInputCache.Reset();
-	CurrentWorld = nullptr;
 }
 
 void FDisplayClusterClusterManager::StartFrame(uint64 FrameNum)
