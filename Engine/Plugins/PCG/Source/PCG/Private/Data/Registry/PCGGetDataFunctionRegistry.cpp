@@ -167,6 +167,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		FPCGLandscapeDataProps LandscapeDataProps;
 		LandscapeDataProps.bGetHeightOnly = false;
 		LandscapeDataProps.bGetLayerWeights = (!PCGGraph || PCGGraph->bLandscapeUsesMetadata);
+		LandscapeDataProps.bSampleVirtualTextures = false;
 
 		Data->Initialize({ LandscapeActor }, PCGHelpers::GetGridBounds(Actor, Component), LandscapeDataProps);
 

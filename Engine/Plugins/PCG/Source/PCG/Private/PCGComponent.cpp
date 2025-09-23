@@ -3462,6 +3462,7 @@ UPCGData* UPCGComponent::CreateLandscapePCGData(bool bHeightOnly) const
 	FPCGLandscapeDataProps LandscapeDataProps;
 	LandscapeDataProps.bGetHeightOnly = bHeightOnly;
 	LandscapeDataProps.bGetLayerWeights = (PCGGraph && PCGGraph->bLandscapeUsesMetadata);
+	LandscapeDataProps.bSampleVirtualTextures = false;
 
 	LandscapeData->Initialize(Landscapes, LandscapeBounds, LandscapeDataProps);
 
