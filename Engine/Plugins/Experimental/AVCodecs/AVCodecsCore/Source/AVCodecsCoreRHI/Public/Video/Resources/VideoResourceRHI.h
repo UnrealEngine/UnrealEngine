@@ -14,11 +14,11 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #endif
 
-class AVCODECSCORERHI_API FVideoContextRHI : public FAVContext
+class FVideoContextRHI : public FAVContext
 {
 };
 
-class AVCODECSCORERHI_API FVideoResourceRHI : public TVideoResource<FVideoContextRHI>
+class FVideoResourceRHI : public TVideoResource<FVideoContextRHI>
 {
 public:
 	struct FRawData
@@ -36,40 +36,40 @@ private:
 	FRawData Raw;
 
 public:
-	static FAVLayout GetLayoutFrom(TSharedRef<FAVDevice> const& Device, FTextureRHIRef const& Raw);
-	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, FTextureRHIRef const& Raw);
+	static AVCODECSCORERHI_API FAVLayout GetLayoutFrom(TSharedRef<FAVDevice> const& Device, FTextureRHIRef const& Raw);
+	static AVCODECSCORERHI_API FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, FTextureRHIRef const& Raw);
 
-	static TSharedPtr<FVideoResourceRHI> Create(TSharedPtr<FAVDevice> const& Device, FVideoDescriptor const& Descriptor, ETextureCreateFlags AdditionalFlags = ETextureCreateFlags::None, bool bIsSRGB = true);
+	static AVCODECSCORERHI_API TSharedPtr<FVideoResourceRHI> Create(TSharedPtr<FAVDevice> const& Device, FVideoDescriptor const& Descriptor, ETextureCreateFlags AdditionalFlags = ETextureCreateFlags::None, bool bIsSRGB = true);
 
 
 	inline FRawData const& GetRaw() const { return Raw; }
 
-	FVideoResourceRHI(TSharedRef<FAVDevice> const& Device, FRawData const& Raw, FVideoDescriptor const& OverrideDescriptor);
-	FVideoResourceRHI(TSharedRef<FAVDevice> const& Device, FRawData const& Raw);
+	AVCODECSCORERHI_API FVideoResourceRHI(TSharedRef<FAVDevice> const& Device, FRawData const& Raw, FVideoDescriptor const& OverrideDescriptor);
+	AVCODECSCORERHI_API FVideoResourceRHI(TSharedRef<FAVDevice> const& Device, FRawData const& Raw);
 	virtual ~FVideoResourceRHI() override = default;
 
-	virtual FAVResult Validate() const override;
+	AVCODECSCORERHI_API virtual FAVResult Validate() const override;
 
-	virtual void Lock() override;
-	virtual FScopeLock LockScope() override;
+	AVCODECSCORERHI_API virtual void Lock() override;
+	AVCODECSCORERHI_API virtual FScopeLock LockScope() override;
 
-	void CopyFrom(TArrayView64<uint8> const& From);
-	void CopyFrom(TArrayView<uint8> const& From);
-	void CopyFrom(TArray64<uint8> const& From);
-	void CopyFrom(TArray<uint8> const& From);
-	void CopyFrom(FTextureRHIRef const& From);
+	AVCODECSCORERHI_API void CopyFrom(TArrayView64<uint8> const& From);
+	AVCODECSCORERHI_API void CopyFrom(TArrayView<uint8> const& From);
+	AVCODECSCORERHI_API void CopyFrom(TArray64<uint8> const& From);
+	AVCODECSCORERHI_API void CopyFrom(TArray<uint8> const& From);
+	AVCODECSCORERHI_API void CopyFrom(FTextureRHIRef const& From);
 
-	TSharedPtr<FVideoResourceRHI> TransformResource(FVideoDescriptor const& OutDescriptor);
-	void TransformResourceTo(FRHICommandListImmediate& RHICmdList, FTextureRHIRef Target, FVideoDescriptor const& OutDescriptor);
+	AVCODECSCORERHI_API TSharedPtr<FVideoResourceRHI> TransformResource(FVideoDescriptor const& OutDescriptor);
+	AVCODECSCORERHI_API void TransformResourceTo(FRHICommandListImmediate& RHICmdList, FTextureRHIRef Target, FVideoDescriptor const& OutDescriptor);
 };
 
-class AVCODECSCORERHI_API FResolvableVideoResourceRHI : public TResolvableVideoResource<FVideoResourceRHI>
+class FResolvableVideoResourceRHI : public TResolvableVideoResource<FVideoResourceRHI>
 {
 public:
 	ETextureCreateFlags AdditionalFlags = ETextureCreateFlags::None;
 	
 protected:
-	virtual TSharedPtr<FVideoResourceRHI> TryResolve(TSharedPtr<FAVDevice> const& Device, FVideoDescriptor const& Descriptor) override;
+	AVCODECSCORERHI_API virtual TSharedPtr<FVideoResourceRHI> TryResolve(TSharedPtr<FAVDevice> const& Device, FVideoDescriptor const& Descriptor) override;
 };
 
 /*

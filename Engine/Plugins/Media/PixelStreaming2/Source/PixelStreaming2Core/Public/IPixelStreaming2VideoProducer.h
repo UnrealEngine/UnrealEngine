@@ -23,7 +23,7 @@ class UPixelStreaming2VideoProducer : public UInterface
  * Note: Your frame is likely a `FPixelCaptureInputFrameRHI` if the frame is a GPU texture or
  * a `FPixelCaptureInputFrameI420` or `FPixelCaptureInputFrameNV12` if your frame is from the CPU.
  */
-class PIXELSTREAMING2CORE_API IPixelStreaming2VideoProducer
+class IPixelStreaming2VideoProducer
 {
 	GENERATED_BODY()
 

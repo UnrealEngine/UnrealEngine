@@ -4,42 +4,44 @@
 
 #include "VideoCapturer.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
 	class FVideoSource;
 	class FFrameRunnable;
 
-	class PIXELSTREAMING2_API FVideoSourceGroup : public TSharedFromThis<FVideoSourceGroup>
+	class FVideoSourceGroup : public TSharedFromThis<FVideoSourceGroup>
 	{
 	public:
-		static TSharedPtr<FVideoSourceGroup> Create(TSharedPtr<FVideoCapturer> InVideoCapturer);
-		~FVideoSourceGroup();
+		static UE_API TSharedPtr<FVideoSourceGroup> Create(TSharedPtr<FVideoCapturer> InVideoCapturer);
+		UE_API ~FVideoSourceGroup();
 
-		void  SetFPS(int32 InFramesPerSecond);
-		int32 GetFPS();
+		UE_API void  SetFPS(int32 InFramesPerSecond);
+		UE_API int32 GetFPS();
 
-		void SetDecoupleFramerate(bool bDecouple);
+		UE_API void SetDecoupleFramerate(bool bDecouple);
 
-		void AddVideoSource(TSharedPtr<FVideoSource> VideoSource);
-		void RemoveVideoSource(const FVideoSource* ToRemove);
-		void RemoveAllVideoSources();
+		UE_API void AddVideoSource(TSharedPtr<FVideoSource> VideoSource);
+		UE_API void RemoveVideoSource(const FVideoSource* ToRemove);
+		UE_API void RemoveAllVideoSources();
 
-		void Start();
-		void Stop();
-		void PushFrame();
+		UE_API void Start();
+		UE_API void Stop();
+		UE_API void PushFrame();
 
-		void ForceKeyFrame();
+		UE_API void ForceKeyFrame();
 
 	private:
-		FVideoSourceGroup();
+		UE_API FVideoSourceGroup();
 
-		void StartThread();
-		void StopThread();
+		UE_API void StartThread();
+		UE_API void StopThread();
 
-		void OnFrameCaptured();
+		UE_API void OnFrameCaptured();
 
-		void OnWebRtcFpsChanged(IConsoleVariable* Var);
-		void OnDecoupleFramerateChanged(IConsoleVariable* Var);
+		UE_API void OnWebRtcFpsChanged(IConsoleVariable* Var);
+		UE_API void OnDecoupleFramerateChanged(IConsoleVariable* Var);
 
 		bool bFPSOverride = false;
 		bool bDecoupleOverride = false;
@@ -61,3 +63,5 @@ namespace UE::PixelStreaming2
 		mutable FCriticalSection RunnableCriticalSection;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

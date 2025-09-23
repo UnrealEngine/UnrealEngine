@@ -5,17 +5,19 @@
 #include "AVContext.h"
 #include "Audio/AudioResource.h"
 
+#define UE_API AVCODECSCORE_API
+
 /**
  * CPU audio context and resource.
  */
 
-class AVCODECSCORE_API FAudioContextCPU : public FAVContext
+class FAudioContextCPU : public FAVContext
 {
 public:
-	FAudioContextCPU();
+	UE_API FAudioContextCPU();
 };
 
-class AVCODECSCORE_API FAudioResourceCPU : public TAudioResource<FAudioContextCPU>
+class FAudioResourceCPU : public TAudioResource<FAudioContextCPU>
 {
 private:
 	TSharedPtr<float> Raw;
@@ -23,11 +25,13 @@ private:
 public:
 	inline TSharedPtr<float> const& GetRaw() const { return Raw; }
 
-	FAudioResourceCPU(TSharedRef<FAVDevice> const& Device, TSharedPtr<float> const& Raw, FAVLayout const& Layout, FAudioDescriptor const& Descriptor);
+	UE_API FAudioResourceCPU(TSharedRef<FAVDevice> const& Device, TSharedPtr<float> const& Raw, FAVLayout const& Layout, FAudioDescriptor const& Descriptor);
 	virtual ~FAudioResourceCPU() override = default;
 
-	virtual FAVResult Validate() const override;
+	UE_API virtual FAVResult Validate() const override;
 };
 
 DECLARE_TYPEID(FAudioContextCPU, AVCODECSCORE_API);
 DECLARE_TYPEID(FAudioResourceCPU, AVCODECSCORE_API);
+
+#undef UE_API

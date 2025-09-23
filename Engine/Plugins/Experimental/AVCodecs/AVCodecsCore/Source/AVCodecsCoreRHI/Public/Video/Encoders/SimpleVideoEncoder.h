@@ -13,6 +13,8 @@
 
 #include "SimpleVideoEncoder.generated.h"
 
+#define UE_API AVCODECSCORERHI_API
+
 USTRUCT(BlueprintType)
 struct FSimpleVideoEncoderConfig
 {
@@ -61,8 +63,8 @@ public:
     }
 };
 
-UCLASS(Blueprintable)
-class AVCODECSCORERHI_API USimpleVideoEncoder : public UObject, public FRunnable
+UCLASS(MinimalAPI, Blueprintable)
+class USimpleVideoEncoder : public UObject, public FRunnable
 {
 	GENERATED_BODY()
 
@@ -88,44 +90,46 @@ private:
 	TQueue<FAsyncFrame> AsyncQueue;
 	TQueue<TSharedPtr<FVideoResourceRHI>> AsyncPool;
 
-	virtual uint32 Run() override;
-	virtual void Exit() override;
+	UE_API virtual uint32 Run() override;
+	UE_API virtual void Exit() override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	bool IsAsync() const;
+	UE_API bool IsAsync() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	bool IsOpen() const;
+	UE_API bool IsOpen() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	UPARAM(DisplayName = "Was Success") bool Open(ESimpleVideoCodec Codec, FSimpleVideoEncoderConfig Config, bool bAsynchronous);
+	UE_API UPARAM(DisplayName = "Was Success") bool Open(ESimpleVideoCodec Codec, FSimpleVideoEncoderConfig Config, bool bAsynchronous);
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	void Close();
+	UE_API void Close();
 
 	UFUNCTION(BlueprintCallable, Category = "Video", meta = (DisplayName = "Send Frame (Render Target)"))
-	UPARAM(DisplayName = "Was Success") bool SendFrameRenderTarget(UTextureRenderTarget2D* Resource, double Timestamp, bool bForceKeyframe = false);
+	UE_API UPARAM(DisplayName = "Was Success") bool SendFrameRenderTarget(UTextureRenderTarget2D* Resource, double Timestamp, bool bForceKeyframe = false);
 	
 	UFUNCTION(BlueprintCallable, Category = "Video", meta = (DisplayName = "Send Frame (Texture)"))
-	UPARAM(DisplayName = "Was Success") bool SendFrameTexture(UTexture2D* Resource, double Timestamp, bool bForceKeyframe = false);
+	UE_API UPARAM(DisplayName = "Was Success") bool SendFrameTexture(UTexture2D* Resource, double Timestamp, bool bForceKeyframe = false);
 
-	bool SendFrame(FTextureRHIRef const& Resource, double Timestamp, bool bForceKeyframe = false);
-
-	UFUNCTION(BlueprintCallable, Category = "Video")
-	UPARAM(DisplayName = "Was Success") bool ReceivePacket(FSimpleVideoPacket& OutPacket);
+	UE_API bool SendFrame(FTextureRHIRef const& Resource, double Timestamp, bool bForceKeyframe = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	void ReceivePackets(TArray<FSimpleVideoPacket>& OutPackets);
+	UE_API UPARAM(DisplayName = "Was Success") bool ReceivePacket(FSimpleVideoPacket& OutPacket);
+
+	UFUNCTION(BlueprintCallable, Category = "Video")
+	UE_API void ReceivePackets(TArray<FSimpleVideoPacket>& OutPackets);
 
 	// Configuration
 public:
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	ESimpleVideoCodec GetCodec() const;
+	UE_API ESimpleVideoCodec GetCodec() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	FSimpleVideoEncoderConfig GetConfig() const;
+	UE_API FSimpleVideoEncoderConfig GetConfig() const;
 	
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	void SetConfig(FSimpleVideoEncoderConfig NewConfig);
+	UE_API void SetConfig(FSimpleVideoEncoderConfig NewConfig);
 };
+
+#undef UE_API

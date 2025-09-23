@@ -11,6 +11,8 @@
 
 #include "epic_rtc/core/stats.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 namespace UE::PixelStreaming2
 {
 	class FStats;
@@ -36,7 +38,7 @@ namespace UE::PixelStreaming2
 		GRAPH = 1 << 1,
 	};
 
-	struct PIXELSTREAMING2RTC_API FStatConfig
+	struct FStatConfig
 	{
 		FName			 Name;
 		TOptional<FName> Alias;
@@ -45,25 +47,25 @@ namespace UE::PixelStreaming2
 
 	using FStatVariant = TVariant<TYPE_OF_NULLPTR, double, FString, bool>;
 
-	class PIXELSTREAMING2RTC_API FStat
+	class FStat
 	{
 	public:
 		FStat() = default;
 
-		FStat(FStatConfig Config, double InitialValue, int NDecimalPlacesToPrint = 0, bool bSmooth = false);
-		FStat(FStatConfig Config, FString InitialValue);
-		FStat(FStatConfig Config, bool bInitialValue);
-		FStat(const FStat& Other);
+		UE_API FStat(FStatConfig Config, double InitialValue, int NDecimalPlacesToPrint = 0, bool bSmooth = false);
+		UE_API FStat(FStatConfig Config, FString InitialValue);
+		UE_API FStat(FStatConfig Config, bool bInitialValue);
+		UE_API FStat(const FStat& Other);
 
-		bool IsNumeric() const;
+		UE_API bool IsNumeric() const;
 
-		bool IsTextual() const;
+		UE_API bool IsTextual() const;
 
-		bool IsBoolean() const;
+		UE_API bool IsBoolean() const;
 
-		FString ToString();
+		UE_API FString ToString();
 
-		bool SetValue(FStatVariant ValueVariant);
+		UE_API bool SetValue(FStatVariant ValueVariant);
 
 		template <typename T>
 		T GetValue()
@@ -95,21 +97,21 @@ namespace UE::PixelStreaming2
 		template <>
 		bool GetPrevValue();
 
-		bool operator==(const FStat& Other) const;
+		UE_API bool operator==(const FStat& Other) const;
 
-		bool IsHidden();
+		UE_API bool IsHidden();
 
-		bool ShouldGraph();
+		UE_API bool ShouldGraph();
 
-		bool ShouldDisplayText();
+		UE_API bool ShouldDisplayText();
 
-		FName GetName() const;
+		UE_API FName GetName() const;
 
-		FName GetDisplayName() const;
+		UE_API FName GetDisplayName() const;
 
 	private:
-		double CalcMA(double InPrevAvg, int InNumSamples, double InValue);
-		double CalcEMA(double InPrevAvg, int InNumSamples, double InValue);
+		UE_API double CalcMA(double InPrevAvg, int InNumSamples, double InValue);
+		UE_API double CalcEMA(double InPrevAvg, int InNumSamples, double InValue);
 
 	protected:
 		FName			 Name;
@@ -131,19 +133,19 @@ namespace UE::PixelStreaming2
 		return GetTypeHash(Obj.GetName());
 	}
 
-	class PIXELSTREAMING2RTC_API FRTCStatsCollector
+	class FRTCStatsCollector
 	{
 	public:
-		static TSharedPtr<FRTCStatsCollector> Create(const FString& PlayerId);
+		static UE_API TSharedPtr<FRTCStatsCollector> Create(const FString& PlayerId);
 
 	private:
-		FRTCStatsCollector();
-		explicit FRTCStatsCollector(const FString& PlayerId);
+		UE_API FRTCStatsCollector();
+		UE_API explicit FRTCStatsCollector(const FString& PlayerId);
 
-		void OnWebRTCDisableStatsChanged(IConsoleVariable* Var);
+		UE_API void OnWebRTCDisableStatsChanged(IConsoleVariable* Var);
 
 	public:
-		void Process(const EpicRtcConnectionStats& InStats);
+		UE_API void Process(const EpicRtcConnectionStats& InStats);
 
 	private:
 		class FStatsSink
@@ -268,3 +270,5 @@ namespace UE::PixelStreaming2
 		TUniquePtr<FCandidatePairStatsSink> CandidatePairStatsSink;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

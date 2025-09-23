@@ -10,7 +10,7 @@
  * Interface for a datachannel protocol.
  * The user is not meant to extend this through polymorphism, but rather request the appropriate protocol from the InputHandler and extend it using Add().
  */
-class PIXELSTREAMING2INPUT_API IPixelStreaming2DataProtocol
+class IPixelStreaming2DataProtocol
 {
 public:
 	IPixelStreaming2DataProtocol() = default;

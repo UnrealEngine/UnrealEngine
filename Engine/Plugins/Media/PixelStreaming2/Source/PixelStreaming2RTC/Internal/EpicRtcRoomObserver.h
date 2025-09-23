@@ -9,13 +9,15 @@
 
 #include "EpicRtcRoomObserver.generated.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 UINTERFACE(MinimalAPI)
 class UPixelStreaming2RoomObserver : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class PIXELSTREAMING2RTC_API IPixelStreaming2RoomObserver
+class IPixelStreaming2RoomObserver
 {
 	GENERATED_BODY()
 
@@ -33,23 +35,23 @@ public:
 
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FEpicRtcRoomObserver : public EpicRtcRoomObserverInterface
+	class FEpicRtcRoomObserver : public EpicRtcRoomObserverInterface
 	{
 	public:
-		FEpicRtcRoomObserver(TObserverVariant<IPixelStreaming2RoomObserver> UserObserver);
+		UE_API FEpicRtcRoomObserver(TObserverVariant<IPixelStreaming2RoomObserver> UserObserver);
 		virtual ~FEpicRtcRoomObserver() = default;
 
 	private:
 		// Begin EpicRtcRoomObserver
-		virtual void							   OnRoomStateUpdate(const EpicRtcRoomState State) override;
-		virtual void							   OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant) override;
-		virtual void							   OnRoomLeftUpdate(const EpicRtcStringView ParticipantId) override;
-		virtual void							   OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack) override;
-		virtual void							   OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack) override;
-		virtual void							   OnDataTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcDataTrackInterface* DataTrack) override;
-		[[nodiscard]] virtual EpicRtcSdpInterface* OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override;
-		[[nodiscard]] virtual EpicRtcSdpInterface* OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override;
-		virtual void							   OnRoomErrorUpdate(const EpicRtcErrorCode Error) override;
+		UE_API virtual void							   OnRoomStateUpdate(const EpicRtcRoomState State) override;
+		UE_API virtual void							   OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant) override;
+		UE_API virtual void							   OnRoomLeftUpdate(const EpicRtcStringView ParticipantId) override;
+		UE_API virtual void							   OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack) override;
+		UE_API virtual void							   OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack) override;
+		UE_API virtual void							   OnDataTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcDataTrackInterface* DataTrack) override;
+		[[nodiscard]] UE_API virtual EpicRtcSdpInterface* OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override;
+		[[nodiscard]] UE_API virtual EpicRtcSdpInterface* OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override;
+		UE_API virtual void							   OnRoomErrorUpdate(const EpicRtcErrorCode Error) override;
 		// Begin EpicRtcRoomObserver
 
 	public:
@@ -62,3 +64,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

@@ -11,6 +11,8 @@
 
 #include "RenderingThread.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleVideo)
+
 ESimpleVideoCodec USimpleVideoHelper::GuessCodec(TSharedRef<FAVInstance> const& Instance)
 {
 	if (Instance->Has<FVideoEncoderConfigH264>() || Instance->Has<FVideoDecoderConfigH264>())

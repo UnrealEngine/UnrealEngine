@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 
-class PIXELCAPTURE_API FPixelCaptureUserData{};
+class FPixelCaptureUserData{};
 
-struct PIXELCAPTURE_API FPixelCaptureFrameMetadata
+struct FPixelCaptureFrameMetadata
 {
 	// Identifier for the capture pipeline/process this frame took
 	FString ProcessName = "Unknown";

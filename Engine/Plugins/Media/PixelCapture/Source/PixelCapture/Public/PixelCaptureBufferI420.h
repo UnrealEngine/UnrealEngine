@@ -4,16 +4,18 @@
 
 #include "IPixelCaptureBuffer.h"
 
+#define UE_API PIXELCAPTURE_API
+
 /**
  * Buffer class for holding I420 frame data.
  */
-class PIXELCAPTURE_API FPixelCaptureBufferI420 : public IPixelCaptureBuffer
+class FPixelCaptureBufferI420 : public IPixelCaptureBuffer
 {
 public:
 	/**
 	 * Create an empty buffer of the specified size.
 	 */
-	FPixelCaptureBufferI420(int InWidth, int InHeight);
+	UE_API FPixelCaptureBufferI420(int InWidth, int InHeight);
 
 	FPixelCaptureBufferI420(const FPixelCaptureBufferI420& Other) = default;
 	virtual	~FPixelCaptureBufferI420() = default;
@@ -46,52 +48,52 @@ public:
 	/**
 	 * Gets a const pointer to the beginning of entire buffer for reading.
 	 */
-	virtual const uint8_t* GetData() const override;
+	UE_API virtual const uint8_t* GetData() const override;
 
 	/**
 	 * Gets a const pointer to the beginning of the Y plane for reading.
 	 */
-	const uint8_t* GetDataY() const;
+	UE_API const uint8_t* GetDataY() const;
 
 	/**
 	 * Gets a const pointer to the beginning of the U plane for reading.
 	 */
-	const uint8_t* GetDataU() const;
+	UE_API const uint8_t* GetDataU() const;
 
 	/**
 	 * Gets a const pointer to the beginning of the V plane for reading.
 	 */
-	const uint8_t* GetDataV() const;
+	UE_API const uint8_t* GetDataV() const;
 
 	/**
 	 * Gets a pointer to the beginning of the entire buffer for editing.
 	 */
-	virtual uint8_t*  GetMutableData() override;
+	UE_API virtual uint8_t*  GetMutableData() override;
 
 	/**
 	 * Gets a pointer to the beginning of the Y plane for editing.
 	 */
-	uint8_t* GetMutableDataY();
+	UE_API uint8_t* GetMutableDataY();
 
 	/**
 	 * Gets a pointer to the beginning of the U plane for editing.
 	 */
-	uint8_t* GetMutableDataU();
+	UE_API uint8_t* GetMutableDataU();
 
 	/**
 	 * Gets a pointer to the beginning of the V plane for editing.
 	 */
-	uint8_t* GetMutableDataV();
+	UE_API uint8_t* GetMutableDataV();
 
 	/**
 	 * Gets the size of the Y plane in bytes.
 	 */
-	int32 GetDataSizeY() const;
+	UE_API int32 GetDataSizeY() const;
 
 	/**
 	 * Gets the size of both the U and V planes in bytes.
 	 */
-	int32 GetDataSizeUV() const;
+	UE_API int32 GetDataSizeUV() const;
 
 	/**
 	 * Gets the total size of this buffer.
@@ -113,3 +115,5 @@ private:
 
 	TArray<uint8_t> Data;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "SimpleAudio.generated.h"
 
+#define UE_API AVCODECSCORERHI_API
+
 UENUM(BlueprintType)
 enum class ESimpleAudioCodec : uint8
 {
@@ -24,11 +26,13 @@ public:
 	FAudioPacket RawPacket;
 };
 
-UCLASS(Abstract)
-class AVCODECSCORERHI_API USimpleAudioHelper : public USimpleAVHelper
+UCLASS(MinimalAPI, Abstract)
+class USimpleAudioHelper : public USimpleAVHelper
 {
 	GENERATED_BODY()
 
 public:
-	static ESimpleAudioCodec GuessCodec(TSharedRef<FAVInstance> const& Instance);
+	static UE_API ESimpleAudioCodec GuessCodec(TSharedRef<FAVInstance> const& Instance);
 };
+
+#undef UE_API

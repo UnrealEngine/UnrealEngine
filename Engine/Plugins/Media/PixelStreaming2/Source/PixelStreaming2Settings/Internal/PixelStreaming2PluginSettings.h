@@ -16,6 +16,8 @@
 
 #include "PixelStreaming2PluginSettings.generated.h"
 
+#define UE_API PIXELSTREAMING2SETTINGS_API
+
 namespace UE::PixelStreaming2
 {
 	// This variable exists to back CVarEncoderCodec and should only be used by the FEpicRtcVideo(Encoder/Decoder)Initializer. When doing software fallback,
@@ -77,93 +79,93 @@ enum class EInputControllerMode : uint8
 
 // Config loaded/saved to an .ini file.
 // It is also exposed through the plugin settings page in editor.
-UCLASS(config = Game, defaultconfig, meta = (DisplayName = "PixelStreaming2"))
-class PIXELSTREAMING2SETTINGS_API UPixelStreaming2PluginSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Game, defaultconfig, meta = (DisplayName = "PixelStreaming2"))
+class UPixelStreaming2PluginSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
-	virtual ~UPixelStreaming2PluginSettings();
+	UE_API virtual ~UPixelStreaming2PluginSettings();
 
 public:
 	// clang-format off
-	static TAutoConsoleVariable<bool> CVarLogStats;
+	static UE_API TAutoConsoleVariable<bool> CVarLogStats;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Log Pixel Streaming Stats",
 		ToolTip = "Whether to show PixelStreaming stats in the log (default: false)."
 		))
 	bool LogStats = false;
 
-	static TAutoConsoleVariable<FString> CVarEpicRtcLogFilter;
+	static UE_API TAutoConsoleVariable<FString> CVarEpicRtcLogFilter;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Log messages from EpicRtc to filter",
 		ToolTip = "Double forward slash (\"//\") separated list of regex patterns to filter from the EpicRtc logs (default: \"\")."
 		))
 	FString EpicRtcLogFilter = "";
 
-	static TAutoConsoleVariable<bool> CVarDisableLatencyTester;
+	static UE_API TAutoConsoleVariable<bool> CVarDisableLatencyTester;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Disable Latency Tester",
 		ToolTip = "If true disables latency tester being triggerable."
 		))
 	bool DisableLatencyTester = false;
 
-	static TAutoConsoleVariable<FString> CVarInputController;
+	static UE_API TAutoConsoleVariable<FString> CVarInputController;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Input Controller Mode",
 		ToolTip = "If true disables latency tester being triggerable."
 		))
 	EInputControllerMode InputController = EInputControllerMode::Any;
 
-	static TAutoConsoleVariable<bool> CVarDecoupleFramerate;
+	static UE_API TAutoConsoleVariable<bool> CVarDecoupleFramerate;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Decouple Frame Rate",
 		ToolTip = "Whether we should only stream as fast as we render or at some fixed interval. Coupled means only stream what we render."
 		))
 	bool DecoupleFramerate = false;
 
-	static TAutoConsoleVariable<float> CVarDecoupleWaitFactor;
+	static UE_API TAutoConsoleVariable<float> CVarDecoupleWaitFactor;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Decouple Wait Factor",
 		ToolTip = "Frame rate factor to wait for a captured frame when streaming in decoupled mode. Higher factor waits longer but may also result in higher latency."
 		))
 	float DecoupleWaitFactor = 1.0f;
 
-	static TAutoConsoleVariable<float> CVarSignalingReconnectInterval;
+	static UE_API TAutoConsoleVariable<float> CVarSignalingReconnectInterval;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Signaling Reconnect Interval",
 		ToolTip = "Changes the number of seconds between attempted reconnects to the signaling server. This is useful for reducing the log spam produced from attempted reconnects. A value <= 0 results in no reconnect. Default: 2.0s"
 		))
 	float SignalingReconnectInterval = 2.0f;
 
-	static TAutoConsoleVariable<float> CVarSignalingMaxReconnectAttempts;
+	static UE_API TAutoConsoleVariable<float> CVarSignalingMaxReconnectAttempts;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Signaling Max Reconnect Attempts",
 		ToolTip = "Changes the number of attempts that will be made to reconnect to the signalling server. This is useful for triggering application shutdowns if this value is exceeded. A value of < 0 results in unlimited attempts. Default: -1"
 		))
 	int32 SignalingMaxReconnectAttempts = -1;
 
-	static TAutoConsoleVariable<float> CVarSignalingKeepAliveInterval;
+	static UE_API TAutoConsoleVariable<float> CVarSignalingKeepAliveInterval;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Signaling Reconnect Interval",
 		ToolTip = "Frame rate factor to wait for a captured frame when streaming in decoupled mode. Higher factor waits longer but may also result in higher latency."
 		))
 	float SignalingKeepAliveInterval = 30.0f;
 
-	static TAutoConsoleVariable<bool> CVarUseMediaCapture;
+	static UE_API TAutoConsoleVariable<bool> CVarUseMediaCapture;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Use Media Capture",
 		ToolTip = "Use Media Capture from MediaIOFramework to capture frames rather than Pixel Streamings internal backbuffer sources."
 		))
 	bool UseMediaCapture = true;
 
-	static TAutoConsoleVariable<FString> CVarDefaultStreamerID;
+	static UE_API TAutoConsoleVariable<FString> CVarDefaultStreamerID;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Streamer ID",
 		ToolTip = "Default Streamer ID to be used when not specified elsewhere."
 		))
 	FString DefaultStreamerID = TEXT("DefaultStreamer");
 
-	static TAutoConsoleVariable<FString> CVarDefaultStreamerType;
+	static UE_API TAutoConsoleVariable<FString> CVarDefaultStreamerType;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Streamer Type",
 		ToolTip = "Default Streamer Type to be used when not specified elsewhere. This value should match a type registered by an IPixelStreaming2StreamerFactory",
@@ -171,30 +173,30 @@ public:
 		))
 	FString DefaultStreamerType = TEXT("DefaultRtc");
 
-	static TAutoConsoleVariable<bool> CVarAutoStartStream;
+	static UE_API TAutoConsoleVariable<bool> CVarAutoStartStream;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Automatically Start Streaming",
 		ToolTip = "Configure the PixelStreaming2 plugin to automatically start streaming once loaded (if not in editor). You may wish to set this value to false and manually call StartStreaming at a later point from your c++ code. Default: true"
 		))
 	bool AutoStartStream = true;
 
-	static TAutoConsoleVariable<FString> CVarConnectionURL;
+	static UE_API TAutoConsoleVariable<FString> CVarConnectionURL;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Connection URL",
 		ToolTip = "Default URL to connect to. This can be a URL to a signalling server or some other endpoint with the format (protocol)://(host):(port)"
 		))
 	FString ConnectionURL;
 
-	static FAutoConsoleVariableDeprecated CVarSignallingURL;
+	static UE_API FAutoConsoleVariableDeprecated CVarSignallingURL;
 
-	static TAutoConsoleVariable<bool> CVarCaptureUseFence;
+	static UE_API TAutoConsoleVariable<bool> CVarCaptureUseFence;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Capture Using Fence",
 		ToolTip = "Whether the texture copy we do during image capture should use a fence or not (non-fenced is faster but less safe)."
 		))
 	bool CaptureUseFence = true;
 
-	static TAutoConsoleVariable<bool> CVarDebugDumpAudio;
+	static UE_API TAutoConsoleVariable<bool> CVarDebugDumpAudio;
 
 	// Begin Cursor Settings
 	/**
@@ -217,21 +219,21 @@ public:
 	FSoftClassPath HiddenCursorClassName;
 
 	// Begin Encoder Settings
-	static TAutoConsoleVariable<int32> CVarEncoderTargetBitrate;
+	static UE_API TAutoConsoleVariable<int32> CVarEncoderTargetBitrate;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Target Bitrate",
 		ToolTip = "Target bitrate (bps). Ignore the bitrate WebRTC wants (not recommended). Set to -1 to disable. Default -1.",
 		ClampMin = -1))
 	int32 EncoderTargetBitrate = -1;
 
-	static TAutoConsoleVariable<int32>	 CVarEncoderMinQuality;
+	static UE_API TAutoConsoleVariable<int32>	 CVarEncoderMinQuality;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Encoder Minimum Quality",
 		ToolTip = "0-100, Higher values result in a better minimum quality but higher average bitrates. Default 0 - i.e. no limit on a minimum Quality.",
 		ClampMin = 0, ClampMax = 100))
 	int32 EncoderMinQuality = 0;
 
-	static TAutoConsoleVariable<int32>	CVarEncoderMaxQuality;
+	static UE_API TAutoConsoleVariable<int32>	CVarEncoderMaxQuality;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Encoder Maximum Quality",
 		ToolTip = "0-100, Lower values result in lower average bitrates but reduces maximum quality. Default 100 - i.e. no limit on a maximum QP.",
@@ -239,7 +241,7 @@ public:
 	int32 EncoderMaxQuality = 100;
 
 	// not directly connected to cvar due to string to enum conversion
-	static TAutoConsoleVariable<FString> CVarEncoderQualityPreset;
+	static UE_API TAutoConsoleVariable<FString> CVarEncoderQualityPreset;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Default Encoding Quality Profile",
 		ToolTip = "PixelStreaming Encoder presets that affecting Quality vs Bitrate. Supported modes are `ULTRA_LOW_QUALITY`, `LOW_QUALITY`, `DEFAULT`, `HIGH_QUALITY`, `LOSSLESS`"
@@ -247,28 +249,28 @@ public:
 	EAVPreset QualityPreset = EAVPreset::Default;
 
 	// not directly connected to cvar due to string to enum conversion
-	static TAutoConsoleVariable<FString> CVarEncoderLatencyMode;
+	static UE_API TAutoConsoleVariable<FString> CVarEncoderLatencyMode;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Default Encoding Quality Profile",
 		ToolTip = "PixelStreaming Encoder presets that affecting Quality vs Latency. Supported modes are `ULTRA_LOW_LATENCY`, `LOW_LATENCY`, `DEFAULT`"
 		))
 	EAVLatencyMode LatencyMode = EAVLatencyMode::UltraLowLatency;
 
-	static TAutoConsoleVariable<int32> CVarEncoderKeyframeInterval;
+	static UE_API TAutoConsoleVariable<int32> CVarEncoderKeyframeInterval;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Default Keyframe Interval",
 		ToolTip = "How many frames before a key frame is sent. Default: -1 which disables the sending of periodic key frames. Note: NVENC reqires a reinitialization when this changes."
 		))
 	int32 KeyframeInterval = -1;
 
-	static TAutoConsoleVariable<int32> CVarEncoderMaxSessions;
+	static UE_API TAutoConsoleVariable<int32> CVarEncoderMaxSessions;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Default Max Number of Encoding Session",
 		ToolTip = "-1 implies no limit. Maximum number of concurrent hardware encoder sessions for Pixel Streaming. Note: Geforce gpus only support 8 concurrent sessions and will rollover to software encoding when that number is exceeded."
 		))
 	int32 MaxSessions = -1;
 
-	static TAutoConsoleVariable<bool> CVarEncoderEnableSimulcast;
+	static UE_API TAutoConsoleVariable<bool> CVarEncoderEnableSimulcast;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Enable Simulcast",
 		ToolTip = "Enables simulcast. When enabled, the encoder will encode at full resolution, 1/2 resolution and 1/4 resolution simultaneously. Note: Simulcast is only supported with `H264` and `VP8` and you must use the SFU from the infrastructure to fully utilise this functionality.",
@@ -277,7 +279,7 @@ public:
 		))
 	bool EnableSimulcast = false;
 
-	static TAutoConsoleVariable<FString> CVarEncoderCodec;
+	static UE_API TAutoConsoleVariable<FString> CVarEncoderCodec;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Preferred Encoder Codec",
 		ToolTip = "Preferred encoder codec signalled during connection establishment.",
@@ -287,7 +289,7 @@ public:
 		))
 	FString Codec = UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::H264);
 
-	static TAutoConsoleVariable<FString> CVarEncoderScalabilityMode;
+	static UE_API TAutoConsoleVariable<FString> CVarEncoderScalabilityMode;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings", meta = (
 		DisplayName = "Default Scalability Mode",
 		ToolTip = "Indicates number of spatial and temporal layers used, default: L1T1. For a full list of values refer to https://www.w3.org/TR/webrtc-svc/#scalabilitymodes*",
@@ -297,7 +299,7 @@ public:
 		))
 	FString ScalabilityMode = UE::PixelStreaming2::GetCVarStringFromEnum(EScalabilityMode::L1T1);
 
-	static TAutoConsoleVariable<FString> CVarEncoderH264Profile;
+	static UE_API TAutoConsoleVariable<FString> CVarEncoderH264Profile;
 	UPROPERTY(config, EditAnywhere, Category = "EncoderSettings|H264", meta = (
 		DisplayName = "Default H264 profile",
 		ToolTip = "PixelStreaming Encoder profile. Supported modes are `AUTO`, `BASELINE`, `MAIN`, `HIGH`, `HIGH444`, `PROGRESSIVE_HIGH` or `CONSTRAINED_HIGH`",
@@ -305,102 +307,102 @@ public:
 		))
 	EH264Profile H264Profile = EH264Profile::Baseline;
 
-	static TAutoConsoleVariable<bool> CVarEncoderDebugDumpFrame;
+	static UE_API TAutoConsoleVariable<bool> CVarEncoderDebugDumpFrame;
 	// End Encoder Settings
 
 	// Begin WebRTC CVars
-	static TAutoConsoleVariable<int32> CVarWebRTCFps;
+	static UE_API TAutoConsoleVariable<int32> CVarWebRTCFps;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Default WebRtc FPS",
 		ToolTip = "Framerate for WebRTC encoding. Default: 60"
 		))
 	int32 WebRTCFps = 60;
 
-	static TAutoConsoleVariable<int32> CVarWebRTCStartBitrate;
+	static UE_API TAutoConsoleVariable<int32> CVarWebRTCStartBitrate;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Default WebRtc Start Bitrate",
 		ToolTip = "FStart bitrate (bps) that WebRTC will try begin the stream with. Must be between Min/Max bitrates. Default: 1000000"
 		))
 	int32 WebRTCStartBitrate = 1000000;
 
-	static TAutoConsoleVariable<int32> CVarWebRTCMinBitrate;
+	static UE_API TAutoConsoleVariable<int32> CVarWebRTCMinBitrate;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Default WebRtc Minimum Bitrate",
 		ToolTip = "Min bitrate (bps) that WebRTC will not request below. Careful not to set too high otherwise WebRTC will just drop frames. Default: 100000"
 		))
 	int32 WebRTCMinBitrate = 100000;
 
-	static TAutoConsoleVariable<int32> CVarWebRTCMaxBitrate;
+	static UE_API TAutoConsoleVariable<int32> CVarWebRTCMaxBitrate;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Default WebRtc Maximum Bitrate",
 		ToolTip = "Max bitrate (bps) that WebRTC will not request above. Default: 40000000 aka 40 megabits/per second."
 		))
 	int32 WebRTCMaxBitrate = 40000000;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCDisableReceiveAudio;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCDisableReceiveAudio;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Disable receiving audio by default",
 		ToolTip = "Disables receiving audio from the browser into UE."
 		))
 	bool WebRTCDisableReceiveAudio = false;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCDisableReceiveVideo;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCDisableReceiveVideo;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Disable receiving video by default",
 		ToolTip = "Disables receiving video from the browser into UE."
 		))
 	bool WebRTCDisableReceiveVideo = false;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCDisableTransmitAudio;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCDisableTransmitAudio;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Disable transmiting audio by default",
 		ToolTip = "Disables transmiting audio to the browser."
 		))
 	bool WebRTCDisableTransmitAudio = false;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCDisableTransmitVideo;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCDisableTransmitVideo;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Disable transmiting video by default",
 		ToolTip = "Disables transmiting video to the browser."
 		))
 	bool WebRTCDisableTransmitVideo = false;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCDisableAudioSync;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCDisableAudioSync;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Disable Audio/Video track sychronisation",
 		ToolTip = "Disables the synchronization of audio and video tracks in WebRTC. This can be useful in low latency usecases where synchronization is not required."
 		))
 	bool WebRTCDisableAudioSync = true;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCEnableFlexFec;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCEnableFlexFec;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Enable Flexible Forward Error Correction",
 		ToolTip = "Signals support for Flexible Forward Error Correction to WebRTC. This can cause a reduction in quality if total bitrate is low."
 		))
 	bool WebRTCEnableFlexFec = false;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCDisableStats;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCDisableStats;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Disable WebRtc Stats",
 		ToolTip = "Disables the collection of WebRTC stats."
 		))
 	bool WebRTCDisableStats = false;
 
-	static TAutoConsoleVariable<float> CVarWebRTCStatsInterval;
+	static UE_API TAutoConsoleVariable<float> CVarWebRTCStatsInterval;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Stats Interval",
 		ToolTip = "Configures how often WebRTC stats are collected."
 		))
 	float WebRTCStatsInterval = 1.f;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCNegotiateCodecs;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCNegotiateCodecs;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "WebRtc Negotiate Codecs",
 		ToolTip = "Whether PixelStreaming should send all its codecs during sdp handshake so peers can negotiate or just send a single selected codec."
 		))
 	bool WebRTCNegotiateCodecs = false;
 
-	static TAutoConsoleVariable<FString> CVarWebRTCCodecPreferences;
+	static UE_API TAutoConsoleVariable<FString> CVarWebRTCCodecPreferences;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "WebRtc Codec Preferences",
 		ToolTip = "The preference order PixelStreaming will specify during sdp handshake",
@@ -416,16 +418,16 @@ public:
 		UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)
 	 };
 
-	static TArray<EVideoCodec> GetCodecPreferences();
+	static UE_API TArray<EVideoCodec> GetCodecPreferences();
 
-	static TAutoConsoleVariable<float> CVarWebRTCAudioGain;
+	static UE_API TAutoConsoleVariable<float> CVarWebRTCAudioGain;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Default Audio Gain",
 		ToolTip = "Sets the amount of gain to apply to audio. Default: 1.0"
 		))
 	float WebRTCAudioGain = 1.0f;
 
-	static TAutoConsoleVariable<FString> CVarWebRTCPortAllocatorFlags;
+	static UE_API TAutoConsoleVariable<FString> CVarWebRTCPortAllocatorFlags;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		Bitmask,
 		BitmaskEnum = "/Script/PixelStreaming2Settings.EPortAllocatorFlags",
@@ -434,44 +436,44 @@ public:
 		))
 	int32 WebRTCPortAllocatorFlags = 0;
 
-	static EPortAllocatorFlags GetPortAllocationFlags();
+	static UE_API EPortAllocatorFlags GetPortAllocationFlags();
 
-	static TAutoConsoleVariable<int> CVarWebRTCMinPort;
+	static UE_API TAutoConsoleVariable<int> CVarWebRTCMinPort;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Default WebRtc Min Port",
 		ToolTip = "Sets the minimum usable port for the WebRTC port allocator. Default: 49152"
 		))
 	int WebRTCMinPort = 49152;
 
-	static TAutoConsoleVariable<int> CVarWebRTCMaxPort;
+	static UE_API TAutoConsoleVariable<int> CVarWebRTCMaxPort;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
 		DisplayName = "Default WebRtc Max Port",
 		ToolTip = "Sets the maximum usable port for the WebRTC port allocator. Default: 65535"
 		))
 	int WebRTCMaxPort = 65535;
 
-	static TAutoConsoleVariable<FString> CVarWebRTCFieldTrials;
+	static UE_API TAutoConsoleVariable<FString> CVarWebRTCFieldTrials;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings|Field Trials", meta = (
 		DisplayName = "Manually defined WebRtc Field Trials",
 		ToolTip = "Sets the WebRTC field trials string. Format:\"TRIAL1/VALUE1/TRIAL2/VALUE2/\" see https://webrtc.googlesource.com/src/+/HEAD/g3doc/field-trials.md"
 		))
 	FString WebRTCFieldTrials;
 
-	static TAutoConsoleVariable<bool> CVarWebRTCDisableFrameDropper;
+	static UE_API TAutoConsoleVariable<bool> CVarWebRTCDisableFrameDropper;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings|Field Trials", meta = (
 		DisplayName = "Disable Frame Dropper",
 		ToolTip = "Disables the WebRTC internal frame dropper using the field trial WebRTC-FrameDropper/Disabled/"
 		))
 	bool WebRTCDisableFrameDropper = false;
 
-	static TAutoConsoleVariable<float> CVarWebRTCVideoPacingMaxDelay;
+	static UE_API TAutoConsoleVariable<float> CVarWebRTCVideoPacingMaxDelay;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings|Field Trials", meta = (
 		DisplayName = "Video Pacing Max Delay",
 		ToolTip = "Enables the WebRTC-Video-Pacing field trial and sets the max delay (ms) parameter. Default: -1.0f (values below zero are discarded.)"
 		))
 	float WebRTCVideoPacingMaxDelay = -1.0f;
 
-	static TAutoConsoleVariable<float> CVarWebRTCVideoPacingFactor;
+	static UE_API TAutoConsoleVariable<float> CVarWebRTCVideoPacingFactor;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings|Field Trials", meta = (
 		DisplayName = "Video Pacing Factor",
 		ToolTip = "Enables the WebRTC-Video-Pacing field trial and sets the video pacing factor parameter. Larger values are more lenient on larger bitrates. Default: -1.0f (values below zero are discarded.)"
@@ -481,21 +483,21 @@ public:
 	// End WebRTC CVars
 
 	// Begin EditorStreaming CVars
-	static TAutoConsoleVariable<bool> CVarEditorStartOnLaunch;
+	static UE_API TAutoConsoleVariable<bool> CVarEditorStartOnLaunch;
 	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
 		DisplayName = "Start On Launch",
 		ToolTip = "Start Editor Streaming as soon as the Unreal Editor is launched. Default: false"
 		))
 	bool EditorStartOnLaunch = false;
 
-	static TAutoConsoleVariable<bool> CVarEditorUseRemoteSignallingServer;
+	static UE_API TAutoConsoleVariable<bool> CVarEditorUseRemoteSignallingServer;
 	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
 		DisplayName = "Use Remote Signalling Server",
 		ToolTip = "Enables the use of a remote signalling server. Default: false"
 		))
 	bool EditorUseRemoteSignallingServer = false;
 
-	static TAutoConsoleVariable<FString> CVarEditorSource;
+	static UE_API TAutoConsoleVariable<FString> CVarEditorSource;
 	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
 		DisplayName = "Source",
 		ToolTip = "Editor PixelStreaming source. Supported values are `Editor`, `LevelEditorViewport`. Default: Editor"
@@ -504,63 +506,63 @@ public:
 	// End EditorStreaming CVars
 
 	// Begin HMD CVars
-	static TAutoConsoleVariable<bool> CVarHMDEnable;
+	static UE_API TAutoConsoleVariable<bool> CVarHMDEnable;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Enable HMD",
 		ToolTip = "Enables HMD specific functionality for Pixel Streaming. Namely input handling and stereoscopic rendering. Default: false"
 		))
 	bool HMDEnable = false;
 
-	static TAutoConsoleVariable<bool> CVarHMDMatchAspectRatio;
+	static UE_API TAutoConsoleVariable<bool> CVarHMDMatchAspectRatio;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Match Aspect Ratio",
 		ToolTip = "If true automatically resize the rendering resolution to match the aspect ratio determined by the HFoV and VFoV. Default: true"
 		))
 	bool HMDMatchAspectRatio = true;
 
-	static TAutoConsoleVariable<bool> CVarHMDApplyEyePosition;
+	static UE_API TAutoConsoleVariable<bool> CVarHMDApplyEyePosition;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Apply Eye Position",
 		ToolTip = "If true automatically position each eye's rendering by whatever amount WebXR reports for each left-right XRView. If false do no eye positioning. Default: true"
 		))
 	bool HMDAppleEyePosition = true;
 
-	static TAutoConsoleVariable<bool> CVarHMDApplyEyeRotation;
+	static UE_API TAutoConsoleVariable<bool> CVarHMDApplyEyeRotation;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Apply Eye Position",
 		ToolTip = "If true automatically rotate each eye's rendering by whatever amount WebXR reports for each left-right XRView. If false do no eye rotation. Default: true"
 		))
 	bool HMDApplyEyeRotation = true;
 
-	static TAutoConsoleVariable<float> CVarHMDHFOV;
+	static UE_API TAutoConsoleVariable<float> CVarHMDHFOV;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Horizontal FOV Override",
 		ToolTip = "Overrides the horizontal field of view for HMD rendering, values are in degrees and values less than 0.0f disable the override. Default: -1.0f"
 		))
 	float HMDHFOV = -1.0f;
 
-	static TAutoConsoleVariable<float> CVarHMDVFOV;
+	static UE_API TAutoConsoleVariable<float> CVarHMDVFOV;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Vertical FOV Override",
 		ToolTip = "Overrides the vertical field of view for HMD rendering, values are in degrees and values less than 0.0f disable the override. Default: -1.0f"
 		))
 	float HMDVFOV = -1.0f;
 
-	static TAutoConsoleVariable<float> CVarHMDIPD;
+	static UE_API TAutoConsoleVariable<float> CVarHMDIPD;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Interpupillary Distance Override",
 		ToolTip = "Overrides the HMD IPD (interpupillary distance), values are in centimeters and values less than 0.0f disable the override. Default: -1.0f"
 		))
 	float HMDIPD = -1.0f;
 
-	static TAutoConsoleVariable<float> CVarHMDProjectionOffsetX;
+	static UE_API TAutoConsoleVariable<float> CVarHMDProjectionOffsetX;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Horizontal Projection Offset Override",
 		ToolTip = "Overrides the left/right eye projection matrix x-offset, values are in clip space and values less than 0.0f disable the override. Default: -1.0f"
 		))
 	float HMDProjectionOffsetX = -1.0f;
 
-	static TAutoConsoleVariable<float> CVarHMDProjectionOffsetY;
+	static UE_API TAutoConsoleVariable<float> CVarHMDProjectionOffsetY;
 	UPROPERTY(config, EditAnywhere, Category = "XR Streaming", meta = (
 		DisplayName = "Vertical Projection Offset Override",
 		ToolTip = "Overrides the left-right eye projection matrix y-offset, values are in clip space and values less than 0.0f disable the override. Default: -1.0f"
@@ -569,14 +571,14 @@ public:
 	// End HMD CVars
 
 	// Begin Input CVars
-	static TAutoConsoleVariable<bool> CVarInputAllowConsoleCommands;
+	static UE_API TAutoConsoleVariable<bool> CVarInputAllowConsoleCommands;
 	UPROPERTY(config, EditAnywhere, Category = "Input", meta = (
 		DisplayName = "Allow Commands",
 		ToolTip = "If true browser can send consoleCommand payloads that execute in UE's console. Default: false"
 		))
 	bool InputAllowConsoleCommands = false;
 
-	static TAutoConsoleVariable<FString> CVarInputKeyFilter;
+	static UE_API TAutoConsoleVariable<FString> CVarInputKeyFilter;
 	UPROPERTY(config, EditAnywhere, Category = "Input", meta = (
 		DisplayName = "Key Filter",
 		ToolTip = "Comma separated list of keys to ignore from streaming clients. Default: \"\""
@@ -588,19 +590,19 @@ public:
 	// clang-format on
 
 	// Begin UDeveloperSettings Interface
-	virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetCategoryName() const override;
 
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionText() const override;
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	void VerifyVideoSettings();
+	UE_API void VerifyVideoSettings();
 #endif
 	// End UDeveloperSettings Interface
 
 	// Begin UObject Interface
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 	// End UObject Interface
 
 	struct FDelegates
@@ -645,28 +647,30 @@ public:
 		FOnEpicRtcLogFilterChanged OnEpicRtcLogFilterChanged;
 	};
 
-	static FDelegates* Delegates();
+	static UE_API FDelegates* Delegates();
 
 private:
-	void SetCVarAndPropertyFromValue(const FString& CVarName, FProperty* Property, const FString& Value);
-	void SetCVarFromProperty(const FString& CVarName, FProperty* Property);
+	UE_API void SetCVarAndPropertyFromValue(const FString& CVarName, FProperty* Property, const FString& Value);
+	UE_API void SetCVarFromProperty(const FString& CVarName, FProperty* Property);
 
-	void InitializeCVarsFromProperties();
-	void ValidateCommandLineArgs();
-	void ParseCommandlineArgs();
-	void ParseLegacyCommandlineArgs();
+	UE_API void InitializeCVarsFromProperties();
+	UE_API void ValidateCommandLineArgs();
+	UE_API void ParseCommandlineArgs();
+	UE_API void ParseLegacyCommandlineArgs();
 
-	static FDelegates* DelegateSingleton;
-
-	UFUNCTION()
-	TArray<FString> GetVideoCodecOptions() const;
+	static UE_API FDelegates* DelegateSingleton;
 
 	UFUNCTION()
-	TArray<FString> GetScalabilityModeOptions() const;
+	UE_API TArray<FString> GetVideoCodecOptions() const;
 
 	UFUNCTION()
-	TArray<FString> GetWebRTCCodecPreferencesOptions() const;
+	UE_API TArray<FString> GetScalabilityModeOptions() const;
 
 	UFUNCTION()
-	TArray<FString> GetDefaultStreamerTypeOptions() const;
+	UE_API TArray<FString> GetWebRTCCodecPreferencesOptions() const;
+
+	UFUNCTION()
+	UE_API TArray<FString> GetDefaultStreamerTypeOptions() const;
 };
+
+#undef UE_API

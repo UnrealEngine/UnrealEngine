@@ -8,7 +8,7 @@
 /**
  * Provides mechanism for managing input handlers and devices in Pixel Streaming.
  */
-class PIXELSTREAMING2INPUT_API IPixelStreaming2InputModule : public IInputDeviceModule
+class IPixelStreaming2InputModule : public IInputDeviceModule
 {
 public:
 	/**

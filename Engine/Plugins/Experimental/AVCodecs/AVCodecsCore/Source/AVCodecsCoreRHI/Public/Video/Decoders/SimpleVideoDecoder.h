@@ -11,8 +11,10 @@
 
 #include "SimpleVideoDecoder.generated.h"
 
-UCLASS(Blueprintable)
-class AVCODECSCORERHI_API USimpleVideoDecoder : public UObject, public FRunnable
+#define UE_API AVCODECSCORERHI_API
+
+UCLASS(MinimalAPI, Blueprintable)
+class USimpleVideoDecoder : public UObject, public FRunnable
 {
 	GENERATED_BODY()
 
@@ -22,30 +24,32 @@ private:
 	FRunnableThread* AsyncThread = nullptr;
 	TQueue<FSimpleVideoPacket> AsyncQueue;
 
-	virtual uint32 Run() override;
-	virtual void Exit() override;
+	UE_API virtual uint32 Run() override;
+	UE_API virtual void Exit() override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	bool IsAsync() const;
+	UE_API bool IsAsync() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	bool IsOpen() const;
+	UE_API bool IsOpen() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	UPARAM(DisplayName = "Was Success") bool Open(ESimpleVideoCodec Codec, bool bAsynchronous);
+	UE_API UPARAM(DisplayName = "Was Success") bool Open(ESimpleVideoCodec Codec, bool bAsynchronous);
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	void Close();
+	UE_API void Close();
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	UPARAM(DisplayName = "Was Success") bool SendPacket(FSimpleVideoPacket const& Packet);
+	UE_API UPARAM(DisplayName = "Was Success") bool SendPacket(FSimpleVideoPacket const& Packet);
 
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	UPARAM(DisplayName = "Was Success") bool ReceiveFrame(UTextureRenderTarget2D* Resource);
+	UE_API UPARAM(DisplayName = "Was Success") bool ReceiveFrame(UTextureRenderTarget2D* Resource);
 
 	// Configuration
 public:
 	UFUNCTION(BlueprintCallable, Category = "Video")
-	ESimpleVideoCodec GetCodec() const;
+	UE_API ESimpleVideoCodec GetCodec() const;
 };
+
+#undef UE_API

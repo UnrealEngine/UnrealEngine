@@ -6,6 +6,8 @@
 #include "VideoProducerViewportBase.h"
 #include "Widgets/SWindow.h"
 
+#define UE_API PIXELSTREAMING2EDITOR_API
+
 class FViewport;
 
 namespace UE::EditorPixelStreaming2
@@ -15,21 +17,23 @@ namespace UE::EditorPixelStreaming2
 	/**
 	 * Use this if you want to send the UE primary scene viewport as video input - will only work in editor.
 	 */
-	class PIXELSTREAMING2EDITOR_API FVideoProducerLevelEditor : public FVideoProducerViewportBase
+	class FVideoProducerLevelEditor : public FVideoProducerViewportBase
 	{
 	public:
-		static TSharedPtr<FVideoProducerLevelEditor> Create();
+		static UE_API TSharedPtr<FVideoProducerLevelEditor> Create();
 		virtual ~FVideoProducerLevelEditor() = default;
 
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 
 	protected:
-		virtual bool ShouldCaptureViewport() override;
+		UE_API virtual bool ShouldCaptureViewport() override;
 
 	private:
 		FVideoProducerLevelEditor() = default;
 
-		void OnPreTick(float DeltaTime);
+		UE_API void OnPreTick(float DeltaTime);
 	};
 
 } // namespace UE::EditorPixelStreaming2
+
+#undef UE_API

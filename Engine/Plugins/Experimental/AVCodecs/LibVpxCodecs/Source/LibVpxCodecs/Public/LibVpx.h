@@ -17,14 +17,18 @@ THIRD_PARTY_INCLUDES_START
 #include "vpx_frame_buffer.h"
 #include "vpx_image.h"
 #include "vpx_integer.h"
+
+#define UE_API LIBVPXCODECS_API
 THIRD_PARTY_INCLUDES_END
 
-class LIBVPXCODECS_API FLibVpx : public FAPI
+class FLibVpx : public FAPI
 {
 public:
 	FLibVpx() = default;
 
-	virtual bool IsValid() const override;
+	UE_API virtual bool IsValid() const override;
 };
 
 DECLARE_TYPEID(FLibVpx, LIBVPXCODECS_API);
+
+#undef UE_API

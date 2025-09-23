@@ -7,7 +7,7 @@
 /*
  * Configuration settings for VP8 decoders.
  */
-struct AVCODECSCORE_API FVideoDecoderConfigVP8 : public FVideoDecoderConfig
+struct FVideoDecoderConfigVP8 : public FVideoDecoderConfig
 {
 	int32 NumberOfCores = 0;
 

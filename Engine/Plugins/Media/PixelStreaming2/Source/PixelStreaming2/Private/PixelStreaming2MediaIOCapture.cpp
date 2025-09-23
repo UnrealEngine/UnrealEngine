@@ -7,6 +7,8 @@
 #include "PixelCaptureInputFrameRHI.h"
 #include "ScreenPass.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2MediaIOCapture)
+
 void UPixelStreaming2MediaIOCapture::OnRHIResourceCaptured_RenderingThread(
 	FRHICommandListImmediate& /* RHICmdList */,
 	const FCaptureBaseData&								   InBaseData,

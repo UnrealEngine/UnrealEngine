@@ -5,10 +5,12 @@
 #include "AVContext.h"
 #include "AVUtility.h"
 
+#define UE_API AVCODECSCORE_API
+
 /**
  * A representation of a physical computer device, be it a GPU or a CPU or an external device, that can hold device resource contexts (Vulkan, D3D, CUDA, etc).
  */
-class AVCODECSCORE_API FAVDevice
+class FAVDevice
 {
 private:
 	/*
@@ -23,14 +25,14 @@ public:
 	 * @param Index Index of the device if there are multiple hardware devices present (multiple GPUs or external cards).
 	 * @return The global hardware device at Index.
 	 */
-	static TSharedRef<FAVDevice>& GetHardwareDevice(int32 Index = 0);
+	static UE_API TSharedRef<FAVDevice>& GetHardwareDevice(int32 Index = 0);
 
 	/**
 	 * Get the global software device.
 	 *
 	 * @return The global software device.
 	 */
-	static TSharedRef<FAVDevice>& GetSoftwareDevice();
+	static UE_API TSharedRef<FAVDevice>& GetSoftwareDevice();
 
 	/**
 	 * Check if this device has a specific context.
@@ -71,3 +73,5 @@ public:
 	FAVDevice() = default;
 	virtual ~FAVDevice() = default;
 };
+
+#undef UE_API

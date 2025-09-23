@@ -5,17 +5,19 @@
 #include "Video/GenericFrameInfo.h"
 #include "Video/Encoders/SVC/ScalableVideoController.h"
 
-class AVCODECSCORE_API FScalabilityStructureKeySvc : public FScalableVideoController
+#define UE_API AVCODECSCORE_API
+
+class FScalabilityStructureKeySvc : public FScalableVideoController
 {
 public:
-	FScalabilityStructureKeySvc(int NumSpatialLayers, int NumTemporalLayers);
+	UE_API FScalabilityStructureKeySvc(int NumSpatialLayers, int NumTemporalLayers);
 	~FScalabilityStructureKeySvc() override = default;
 
-	virtual FStreamLayersConfig StreamConfig() const override;
+	UE_API virtual FStreamLayersConfig StreamConfig() const override;
 
-	virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
-	virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
-	virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
+	UE_API virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
+	UE_API virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
+	UE_API virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
 
 private:
 	// NOTE: This enum name is duplicated throughout the ScalabilityStructure variants
@@ -49,15 +51,15 @@ private:
 		ActiveDecodeTargets[Sid * NumTemporalLayers + Tid] = value;
 	}
 
-	bool						   TemporalLayerIsActive(int Tid) const;
-	static EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& config);
+	UE_API bool						   TemporalLayerIsActive(int Tid) const;
+	static UE_API EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& config);
 
-	TArray<FScalableVideoController::FLayerFrameConfig> KeyframeConfig();
-	TArray<FScalableVideoController::FLayerFrameConfig> T0Config();
-	TArray<FScalableVideoController::FLayerFrameConfig> T1Config();
-	TArray<FScalableVideoController::FLayerFrameConfig> T2Config(EFramePattern Pattern);
+	UE_API TArray<FScalableVideoController::FLayerFrameConfig> KeyframeConfig();
+	UE_API TArray<FScalableVideoController::FLayerFrameConfig> T0Config();
+	UE_API TArray<FScalableVideoController::FLayerFrameConfig> T1Config();
+	UE_API TArray<FScalableVideoController::FLayerFrameConfig> T2Config(EFramePattern Pattern);
 
-	EFramePattern NextPattern(EFramePattern InLastPattern) const;
+	UE_API EFramePattern NextPattern(EFramePattern InLastPattern) const;
 
 	const int NumSpatialLayers;
 	const int NumTemporalLayers;
@@ -71,7 +73,7 @@ private:
 // S1  0--0--0-
 //     |       ...
 // S0  0--0--0-
-class AVCODECSCORE_API FScalabilityStructureL2T1Key : public FScalabilityStructureKeySvc
+class FScalabilityStructureL2T1Key : public FScalabilityStructureKeySvc
 {
 public:
 	FScalabilityStructureL2T1Key()
@@ -80,7 +82,7 @@ public:
 	}
 	~FScalabilityStructureL2T1Key() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // S1T1     0   0
@@ -91,7 +93,7 @@ public:
 //        |/   /   /
 // S0T0   0---0---0
 // Time-> 0 1 2 3 4
-class AVCODECSCORE_API FScalabilityStructureL2T2Key : public FScalabilityStructureKeySvc
+class FScalabilityStructureL2T2Key : public FScalabilityStructureKeySvc
 {
 public:
 	FScalabilityStructureL2T2Key()
@@ -100,10 +102,10 @@ public:
 	}
 	~FScalabilityStructureL2T2Key() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureL2T3Key : public FScalabilityStructureKeySvc
+class FScalabilityStructureL2T3Key : public FScalabilityStructureKeySvc
 {
 public:
 	FScalabilityStructureL2T3Key()
@@ -112,10 +114,10 @@ public:
 	}
 	~FScalabilityStructureL2T3Key() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureL3T1Key : public FScalabilityStructureKeySvc
+class FScalabilityStructureL3T1Key : public FScalabilityStructureKeySvc
 {
 public:
 	FScalabilityStructureL3T1Key()
@@ -124,10 +126,10 @@ public:
 	}
 	~FScalabilityStructureL3T1Key() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureL3T2Key : public FScalabilityStructureKeySvc
+class FScalabilityStructureL3T2Key : public FScalabilityStructureKeySvc
 {
 public:
 	FScalabilityStructureL3T2Key()
@@ -136,10 +138,10 @@ public:
 	}
 	~FScalabilityStructureL3T2Key() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureL3T3Key : public FScalabilityStructureKeySvc
+class FScalabilityStructureL3T3Key : public FScalabilityStructureKeySvc
 {
 public:
 	FScalabilityStructureL3T3Key()
@@ -148,5 +150,7 @@ public:
 	}
 	~FScalabilityStructureL3T3Key() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
+
+#undef UE_API

@@ -5,25 +5,29 @@
 #include "VideoProducer.h"
 #include "Widgets/SWindow.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
 	/**
 	 * Use this if you want to send the contents of the UE backbuffer.
 	 */
-	class PIXELSTREAMING2_API FVideoProducerBackBuffer : public FVideoProducer
+	class FVideoProducerBackBuffer : public FVideoProducer
 	{
 	public:
-		static TSharedPtr<FVideoProducerBackBuffer> Create();
-		virtual ~FVideoProducerBackBuffer();
+		static UE_API TSharedPtr<FVideoProducerBackBuffer> Create();
+		UE_API virtual ~FVideoProducerBackBuffer();
 
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 
 	private:
 		FVideoProducerBackBuffer() = default;
 
-		void OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
+		UE_API void OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
 
 		FDelegateHandle DelegateHandle;
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

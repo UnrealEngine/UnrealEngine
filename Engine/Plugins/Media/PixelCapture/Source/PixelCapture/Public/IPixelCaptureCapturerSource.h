@@ -8,7 +8,7 @@
  * The interface that is queried when the Layered or Multi capturers wish to create specific
  * Capturers for a given format.
  */
-class PIXELCAPTURE_API IPixelCaptureCapturerSource
+class IPixelCaptureCapturerSource
 {
 public:
 	/**

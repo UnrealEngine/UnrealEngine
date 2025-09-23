@@ -8,9 +8,11 @@
 #include "epic_rtc/plugins/signalling/websocket_factory.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FEpicRtcWebsocketFactory : public EpicRtcWebsocketFactoryInterface
+	class FEpicRtcWebsocketFactory : public EpicRtcWebsocketFactoryInterface
 	{
 	public:
 		FEpicRtcWebsocketFactory(bool bInSendKeepAlive = true)
@@ -20,7 +22,7 @@ namespace UE::PixelStreaming2
 
 		virtual ~FEpicRtcWebsocketFactory() = default;
 
-		virtual EpicRtcErrorCode CreateWebsocket(EpicRtcWebsocketInterface** OutWebsocket) override;
+		UE_API virtual EpicRtcErrorCode CreateWebsocket(EpicRtcWebsocketInterface** OutWebsocket) override;
 
 	public:
 		// Begin EpicRtcRefCountInterface
@@ -32,3 +34,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

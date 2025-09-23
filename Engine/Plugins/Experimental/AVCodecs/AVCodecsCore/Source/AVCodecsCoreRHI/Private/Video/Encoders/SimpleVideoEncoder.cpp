@@ -12,6 +12,8 @@
 #include "Video/Encoders/Configs/VideoEncoderConfigH265.h"
 #include "Video/Resources/VideoResourceRHI.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleVideoEncoder)
+
 
 uint32 USimpleVideoEncoder::Run()
 {

@@ -7,6 +7,8 @@
 #include "Misc/CommandLine.h"
 #include "UObject/ReflectedTypeAccessors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2PluginSettings)
+
 namespace
 {
 	template <typename TEnumType>

@@ -55,16 +55,16 @@ struct NV_DECODE_API_FUNCTION_LIST
 	cuvidUnmapVideoFramePtr cuvidUnmapVideoFrame = nullptr;
 };
 
-class NVDEC_API FNVDEC : public FAPI, public NV_DECODE_API_FUNCTION_LIST
+class FNVDEC : public FAPI, public NV_DECODE_API_FUNCTION_LIST
 {
 public:
 	bool bHasCompatibleGPU = true;
 
-	FNVDEC();
+	NVDEC_API FNVDEC();
 
-	virtual bool IsValid() const override;
+	NVDEC_API virtual bool IsValid() const override;
 
-	FString GetErrorString(CUresult ErrorCode) const;
+	NVDEC_API FString GetErrorString(CUresult ErrorCode) const;
 
 private:
 	void* DllHandle = nullptr;

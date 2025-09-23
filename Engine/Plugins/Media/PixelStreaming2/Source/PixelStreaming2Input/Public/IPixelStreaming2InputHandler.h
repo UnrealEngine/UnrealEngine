@@ -13,7 +13,7 @@
  * scaling of input from browser to application, and setting the target window ensure that if windows are tiled (eg editor)
  * that the streamed input only affect the target window.
  */
-class PIXELSTREAMING2INPUT_API IPixelStreaming2InputHandler : public IInputDevice
+class IPixelStreaming2InputHandler : public IInputDevice
 {
 public:
 	/**

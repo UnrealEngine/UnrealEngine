@@ -8,7 +8,7 @@
 /**
  * A basic output frame from the Capture system that wraps a I420 buffer.
  */
-class PIXELCAPTURE_API FPixelCaptureOutputFrameI420 : public IPixelCaptureOutputFrame
+class FPixelCaptureOutputFrameI420 : public IPixelCaptureOutputFrame
 {
 public:
 	FPixelCaptureOutputFrameI420(TSharedPtr<FPixelCaptureBufferI420> InI420Buffer)

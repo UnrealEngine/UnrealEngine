@@ -9,7 +9,7 @@
 /**
  * A message that is sent over the Pixel Streaming data channel.
  */
-class PIXELSTREAMING2INPUT_API IPixelStreaming2InputMessage
+class IPixelStreaming2InputMessage
 {
 public:
 	/**

@@ -12,6 +12,8 @@
 
 #include "libyuv/convert.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelCaptureCapturerMediaCapture)
+
 void UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread(
 	const FCaptureBaseData&								   BaseData,
 	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,

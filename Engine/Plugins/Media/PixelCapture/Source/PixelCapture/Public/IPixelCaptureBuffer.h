@@ -8,7 +8,7 @@
 /**
  * Buffer Template for defining frame data.
  */
-class PIXELCAPTURE_API IPixelCaptureBuffer
+class IPixelCaptureBuffer
 {
 public:
 	/**

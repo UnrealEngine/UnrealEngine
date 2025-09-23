@@ -8,23 +8,25 @@
 #include "epic_rtc/core/video/video_encoder.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 namespace UE::PixelStreaming2
 {
 
-	class PIXELSTREAMING2RTC_API FEpicRtcVideoEncoderInitializer : public EpicRtcVideoEncoderInitializerInterface
+	class FEpicRtcVideoEncoderInitializer : public EpicRtcVideoEncoderInitializerInterface
 	{
 	public:
 		FEpicRtcVideoEncoderInitializer() = default;
 		virtual ~FEpicRtcVideoEncoderInitializer() = default;
 
 		// Begin EpicRtcVideoEncoderInitializerInterface
-		virtual void								 CreateEncoder(EpicRtcVideoCodecInfoInterface* CodecInfo, EpicRtcVideoEncoderInterface** OutEncoder) override;
-		virtual EpicRtcStringView					 GetName() override;
-		virtual EpicRtcVideoCodecInfoArrayInterface* GetSupportedCodecs() override;
+		UE_API virtual void								 CreateEncoder(EpicRtcVideoCodecInfoInterface* CodecInfo, EpicRtcVideoEncoderInterface** OutEncoder) override;
+		UE_API virtual EpicRtcStringView					 GetName() override;
+		UE_API virtual EpicRtcVideoCodecInfoArrayInterface* GetSupportedCodecs() override;
 		// End EpicRtcVideoEncoderInitializerInterface
 
 	private:
-		TMap<EVideoCodec, TArray<TRefCountPtr<EpicRtcVideoCodecInfoInterface>>> CreateSupportedEncoderMap();
+		UE_API TMap<EVideoCodec, TArray<TRefCountPtr<EpicRtcVideoCodecInfoInterface>>> CreateSupportedEncoderMap();
 
 	public:
 		// Begin EpicRtcRefCountInterface
@@ -33,3 +35,5 @@ namespace UE::PixelStreaming2
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

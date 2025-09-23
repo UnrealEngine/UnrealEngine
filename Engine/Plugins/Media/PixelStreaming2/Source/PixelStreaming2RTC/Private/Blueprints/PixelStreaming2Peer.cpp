@@ -10,6 +10,8 @@
 #include "SoundGenerator.h"
 #include "UtilsString.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2Peer)
+
 uint32_t UPixelStreaming2Peer::PlayerId = 0;
 
 UPixelStreaming2Peer::UPixelStreaming2Peer(const FObjectInitializer& ObjectInitializer)

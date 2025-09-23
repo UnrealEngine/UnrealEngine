@@ -2,6 +2,8 @@
 
 #include "SimpleAV.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleAV)
+
 EAVPreset USimpleAVHelper::ConvertPreset(ESimpleAVPreset From)
 {
 	switch (From)

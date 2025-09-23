@@ -16,7 +16,7 @@
  * This class provides access to streamers, video and audio producers, and handles starting and stopping the streaming process.
  * It also allows interaction with the signalling server and manages the lifecycle of streamers within the Pixel Streaming system.
  */
-class PIXELSTREAMING2_API IPixelStreaming2Module : public IModuleInterface
+class IPixelStreaming2Module : public IModuleInterface
 {
 public:
 	/**

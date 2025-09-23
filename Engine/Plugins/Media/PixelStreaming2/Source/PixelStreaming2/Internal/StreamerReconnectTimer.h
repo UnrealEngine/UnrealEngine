@@ -6,6 +6,8 @@
 #include "Tickable.h"
 #include "IPixelStreaming2Streamer.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
 	/**
@@ -14,17 +16,17 @@ namespace UE::PixelStreaming2
 	 * Note: this timer runs on the game thread and its reconnect interval is controlled by the CVar
 	 * UPixelStreaming2PluginSettings::CVarSignalingReconnectInterval
 	 */
-	class PIXELSTREAMING2_API FStreamerReconnectTimer : public FTickableGameObject
+	class FStreamerReconnectTimer : public FTickableGameObject
 	{
 	public:
 		FStreamerReconnectTimer() = default;
 		virtual ~FStreamerReconnectTimer() = default;
-		void Start(TWeakPtr<IPixelStreaming2Streamer> InWeakStreamer);
-		void Stop();
-		void Reset();
+		UE_API void Start(TWeakPtr<IPixelStreaming2Streamer> InWeakStreamer);
+		UE_API void Stop();
+		UE_API void Reset();
 
 		// Begin FTickableGameObject
-		virtual void		Tick(float DeltaTime) override;
+		UE_API virtual void		Tick(float DeltaTime) override;
 		virtual bool		IsTickableInEditor() const override { return true; }
 		virtual bool		IsTickableWhenPaused() const override { return true; }
 		FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreaming2StreamerReconnectTimer, STATGROUP_Tickables); }
@@ -41,3 +43,5 @@ namespace UE::PixelStreaming2
 		uint64							   LastReconnectCycles = 0;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

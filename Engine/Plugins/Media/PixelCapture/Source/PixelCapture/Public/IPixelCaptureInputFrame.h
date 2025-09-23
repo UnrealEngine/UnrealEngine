@@ -11,7 +11,7 @@
  * FPixelCaptureCapturer objects for each format/resolution. The capturer should then cast
  * to the known type fed into the system to unwrap the data.
  */
-class PIXELCAPTURE_API IPixelCaptureInputFrame
+class IPixelCaptureInputFrame
 {
 public:
 	IPixelCaptureInputFrame() { Metadata.SourceTime = rtc::TimeMillis(); }

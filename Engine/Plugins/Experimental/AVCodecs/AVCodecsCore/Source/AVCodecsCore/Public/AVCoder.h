@@ -8,6 +8,8 @@
 #include "AVResource.h"
 #include "AVResult.h"
 
+#define UE_API AVCODECSCORE_API
+
 /**
  * HOW TO USE
  *
@@ -43,7 +45,7 @@ class TAVCoder;
 /**
  * Simple base coder interface
  */
-class AVCODECSCORE_API IAVCoder
+class IAVCoder
 {
 protected:
 	/**
@@ -54,7 +56,7 @@ protected:
 	 * @see FTypeID
 	 * @see TAVCoder::GetFactories
 	 */
-	static TMap<FTypeID, TMap<FTypeID, TMap<FTypeID, TSharedPtr<void>>>> Factories;
+	static UE_API TMap<FTypeID, TMap<FTypeID, TMap<FTypeID, TSharedPtr<void>>>> Factories;
 
 public:
 	virtual ~IAVCoder() = default;
@@ -608,3 +610,5 @@ public:
 		return EAVResult::Success;
 	}
 };
+
+#undef UE_API

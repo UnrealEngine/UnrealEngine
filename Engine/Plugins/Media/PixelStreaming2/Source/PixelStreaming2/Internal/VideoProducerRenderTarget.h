@@ -4,6 +4,8 @@
 
 #include "VideoProducer.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 class UTextureRenderTarget2D;
 
 namespace UE::PixelStreaming2
@@ -11,20 +13,22 @@ namespace UE::PixelStreaming2
 	/**
 	 * Use this if you want to send the contents of a render target.
 	 */
-	class PIXELSTREAMING2_API FVideoProducerRenderTarget : public FVideoProducer
+	class FVideoProducerRenderTarget : public FVideoProducer
 	{
 	public:
-		static TSharedPtr<FVideoProducerRenderTarget> Create(UTextureRenderTarget2D* Target);
-		virtual ~FVideoProducerRenderTarget();
+		static UE_API TSharedPtr<FVideoProducerRenderTarget> Create(UTextureRenderTarget2D* Target);
+		UE_API virtual ~FVideoProducerRenderTarget();
 
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 
 	private:
-		FVideoProducerRenderTarget(UTextureRenderTarget2D* InTarget);
-		void OnEndFrameRenderThread();
+		UE_API FVideoProducerRenderTarget(UTextureRenderTarget2D* InTarget);
+		UE_API void OnEndFrameRenderThread();
 
 		UTextureRenderTarget2D* Target = nullptr;
 		FDelegateHandle			DelegateHandle;
 	};
 
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

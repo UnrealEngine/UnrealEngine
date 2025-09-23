@@ -2,6 +2,8 @@
 
 #include "EpicRtcDataTrackObserver.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EpicRtcDataTrackObserver)
+
 namespace UE::PixelStreaming2
 {
 	FEpicRtcDataTrackObserver::FEpicRtcDataTrackObserver(TObserverVariant<IPixelStreaming2DataTrackObserver> UserObserver)

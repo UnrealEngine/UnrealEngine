@@ -5,10 +5,12 @@
 #include "Video/VideoDecoder.h"
 #include "Video/CodecUtils/CodecUtilsH265.h"
 
+#define UE_API AVCODECSCORE_API
+
 /*
  * Configuration settings for H265 decoders.
  */
-struct AVCODECSCORE_API FVideoDecoderConfigH265 : public FVideoDecoderConfig
+struct FVideoDecoderConfigH265 : public FVideoDecoderConfig
 {
     TMap<uint32, UE::AVCodecCore::H265::VPS_t> VPS;
 	TMap<uint32, UE::AVCodecCore::H265::SPS_t> SPS;
@@ -20,9 +22,11 @@ struct AVCODECSCORE_API FVideoDecoderConfigH265 : public FVideoDecoderConfig
 	{
 	}
 
-	FAVResult Parse(FVideoPacket const& Packet, TArray<UE::AVCodecCore::H265::Slice_t>& OutSlices);
+	UE_API FAVResult Parse(FVideoPacket const& Packet, TArray<UE::AVCodecCore::H265::Slice_t>& OutSlices);
 
-    TOptional<int> GetLastSliceQP(TArray<UE::AVCodecCore::H265::Slice_t>& Slices);
+    UE_API TOptional<int> GetLastSliceQP(TArray<UE::AVCodecCore::H265::Slice_t>& Slices);
 };
 
 DECLARE_TYPEID(FVideoDecoderConfigH265, AVCODECSCORE_API);
+
+#undef UE_API

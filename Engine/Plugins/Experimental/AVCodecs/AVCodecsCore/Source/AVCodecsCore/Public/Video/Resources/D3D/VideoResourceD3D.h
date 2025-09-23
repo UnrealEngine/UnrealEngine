@@ -35,40 +35,40 @@ THIRD_PARTY_INCLUDES_END
  * D3D11 and D3D12 platform video context and resource.
  */
 
-class AVCODECSCORE_API FVideoContextD3D11 : public FAVContext
+class FVideoContextD3D11 : public FAVContext
 {
 public:
 	TRefCountPtr<ID3D11Device> Device;
 
-	FVideoContextD3D11(TRefCountPtr<ID3D11Device> const& Device);
+	AVCODECSCORE_API FVideoContextD3D11(TRefCountPtr<ID3D11Device> const& Device);
 };
 
-class AVCODECSCORE_API FVideoContextD3D12 : public FAVContext
+class FVideoContextD3D12 : public FAVContext
 {
 public:
 	TRefCountPtr<ID3D12Device> Device;
 
-	FVideoContextD3D12(TRefCountPtr<ID3D12Device> const& Device);
+	AVCODECSCORE_API FVideoContextD3D12(TRefCountPtr<ID3D12Device> const& Device);
 };
 
-class AVCODECSCORE_API FVideoResourceD3D11 : public TVideoResource<FVideoContextD3D11>
+class FVideoResourceD3D11 : public TVideoResource<FVideoContextD3D11>
 {
 private:
 	TRefCountPtr<ID3D11Texture2D> Raw;
 	HANDLE SharedHandle = nullptr;
 
 public:
-	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, TRefCountPtr<ID3D11Texture2D> const& Raw);
+	static AVCODECSCORE_API FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, TRefCountPtr<ID3D11Texture2D> const& Raw);
 
 	inline TRefCountPtr<ID3D11Texture2D> const& GetRaw() const { return Raw; }
 	inline HANDLE const& GetSharedHandle() const { return SharedHandle; }
 
-	FVideoResourceD3D11(TSharedRef<FAVDevice> const& Device, TRefCountPtr<ID3D11Texture2D> const& Raw, FAVLayout const& Layout);
+	AVCODECSCORE_API FVideoResourceD3D11(TSharedRef<FAVDevice> const& Device, TRefCountPtr<ID3D11Texture2D> const& Raw, FAVLayout const& Layout);
 
-	virtual FAVResult Validate() const override;
+	AVCODECSCORE_API virtual FAVResult Validate() const override;
 };
 
-class AVCODECSCORE_API FVideoResourceD3D12 : public TVideoResource<FVideoContextD3D12>
+class FVideoResourceD3D12 : public TVideoResource<FVideoContextD3D12>
 {
 public:
 	struct FRawD3D12
@@ -86,7 +86,7 @@ private:
 	FRawD3D12 Raw;
 
 public:
-	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, FRawD3D12 const& Raw);
+	static AVCODECSCORE_API FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, FRawD3D12 const& Raw);
 
 	inline TRefCountPtr<ID3D12Resource> const& GetResource() const { return Raw.D3DResource; }
 	inline HANDLE const& GetResourceSharedHandle() const { return Raw.D3DResourceShared; }
@@ -98,13 +98,13 @@ public:
 	inline HANDLE const& GetFenceSharedHandle() const { return Raw.D3DFenceShared; }
 	inline uint64 const& GetFenceValue() const { return Raw.FenceValue; }
 
-	uint64 GetSizeInBytes();
+	AVCODECSCORE_API uint64 GetSizeInBytes();
 
-	FVideoResourceD3D12(TSharedRef<FAVDevice> const& Device, FRawD3D12 const& Raw, FAVLayout const& Layout);
-	FVideoResourceD3D12(TSharedRef<FAVDevice> const& Device, FRawD3D12 const& Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
-	virtual ~FVideoResourceD3D12() override;
+	AVCODECSCORE_API FVideoResourceD3D12(TSharedRef<FAVDevice> const& Device, FRawD3D12 const& Raw, FAVLayout const& Layout);
+	AVCODECSCORE_API FVideoResourceD3D12(TSharedRef<FAVDevice> const& Device, FRawD3D12 const& Raw, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
+	AVCODECSCORE_API virtual ~FVideoResourceD3D12() override;
 
-	virtual FAVResult Validate() const override;
+	AVCODECSCORE_API virtual FAVResult Validate() const override;
 };
 
 DECLARE_TYPEID(FVideoContextD3D11, AVCODECSCORE_API);

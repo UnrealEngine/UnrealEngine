@@ -19,7 +19,7 @@ namespace UE::PixelStreaming2Servers
 	/**
 	 * Configuration to control behaviour when launching any of the Pixel Streaming servers.
 	 **/
-	struct PIXELSTREAMING2SERVERS_API FLaunchArgs
+	struct FLaunchArgs
 	{
 		// Arguments passed to the actual server when its process is started.
 		FString ProcessArgs = TEXT("");
@@ -60,7 +60,7 @@ namespace UE::PixelStreaming2Servers
 	/**
 	 * Interface for all Pixel Streaming servers.
 	 **/
-	class PIXELSTREAMING2SERVERS_API IServer
+	class IServer
 	{
 	public:
 		virtual ~IServer() = default;

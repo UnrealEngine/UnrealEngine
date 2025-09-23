@@ -6,6 +6,8 @@
 #include "IPixelStreaming2DataProtocol.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API PIXELSTREAMING2RTC_API
+
 namespace UE::PixelStreaming2
 {
 	template <typename T>
@@ -60,7 +62,7 @@ namespace UE::PixelStreaming2
 		return Value.GetData();
 	}
 
-	struct PIXELSTREAMING2RTC_API FBufferBuilder
+	struct FBufferBuilder
 	{
 		TArray<uint8> Buffer;
 		size_t		  Pos;
@@ -93,10 +95,10 @@ namespace UE::PixelStreaming2
 		}
 	};
 
-	class PIXELSTREAMING2RTC_API FEpicRtcDataTrack : public TEpicRtcTrack<EpicRtcDataTrackInterface>, public TSharedFromThis<FEpicRtcDataTrack>
+	class FEpicRtcDataTrack : public TEpicRtcTrack<EpicRtcDataTrackInterface>, public TSharedFromThis<FEpicRtcDataTrack>
 	{
 	public:
-		static TSharedPtr<FEpicRtcDataTrack> Create(TRefCountPtr<EpicRtcDataTrackInterface> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
+		static UE_API TSharedPtr<FEpicRtcDataTrack> Create(TRefCountPtr<EpicRtcDataTrackInterface> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
 
 		virtual ~FEpicRtcDataTrack() = default;
 
@@ -130,7 +132,7 @@ namespace UE::PixelStreaming2
 		 * @param DataBytes The raw byte buffer to send.
 		 * @returns True of the message was successfully sent.
 		 */
-		bool SendArbitraryData(const FString& MessageType, const TArray64<uint8>& DataBytes) const;
+		UE_API bool SendArbitraryData(const FString& MessageType, const TArray64<uint8>& DataBytes) const;
 
 		/**
 		 * @return The state of the underlying EpicRtc data track.
@@ -140,14 +142,14 @@ namespace UE::PixelStreaming2
 		void SetSendTrack(TRefCountPtr<EpicRtcDataTrackInterface> InSendTrack) { SendTrack = InSendTrack; }
 
 	protected:
-		FEpicRtcDataTrack(TRefCountPtr<EpicRtcDataTrackInterface> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
-		FEpicRtcDataTrack(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
+		UE_API FEpicRtcDataTrack(TRefCountPtr<EpicRtcDataTrackInterface> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
+		UE_API FEpicRtcDataTrack(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
 
 		virtual void PrependData(FBufferBuilder& Builder) const {};
 
-		bool IsActive() const;
+		UE_API bool IsActive() const;
 
-		bool GetMessageId(const FString& MessageType, uint8& OutMessageId) const;
+		UE_API bool GetMessageId(const FString& MessageType, uint8& OutMessageId) const;
 
 	private:
 		/**
@@ -157,7 +159,7 @@ namespace UE::PixelStreaming2
 
 		TWeakPtr<IPixelStreaming2DataProtocol> WeakDataProtocol;
 
-		bool Send(TArray<uint8>& Buffer) const;
+		UE_API bool Send(TArray<uint8>& Buffer) const;
 
 		template <typename... Args>
 		FBufferBuilder EncodeMessage(uint8 Type, Args... VarArgs) const
@@ -172,17 +174,19 @@ namespace UE::PixelStreaming2
 		}
 	};
 
-	class PIXELSTREAMING2RTC_API FEpicRtcMutliplexDataTrack : public FEpicRtcDataTrack
+	class FEpicRtcMutliplexDataTrack : public FEpicRtcDataTrack
 	{
 	public:
-		static TSharedPtr<FEpicRtcMutliplexDataTrack> Create(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol, const FString& InPlayerId);
+		static UE_API TSharedPtr<FEpicRtcMutliplexDataTrack> Create(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol, const FString& InPlayerId);
 
 	protected:
-		FEpicRtcMutliplexDataTrack(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol, const FString& InPlayerId);
+		UE_API FEpicRtcMutliplexDataTrack(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol, const FString& InPlayerId);
 
-		virtual void PrependData(FBufferBuilder& Builder) const override;
+		UE_API virtual void PrependData(FBufferBuilder& Builder) const override;
 
 	private:
 		const FString PlayerId;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

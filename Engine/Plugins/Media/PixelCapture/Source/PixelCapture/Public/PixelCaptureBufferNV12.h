@@ -4,16 +4,18 @@
 
 #include "IPixelCaptureBuffer.h"
 
+#define UE_API PIXELCAPTURE_API
+
 /**
  * Buffer class for holding I420 frame data.
  */
-class PIXELCAPTURE_API FPixelCaptureBufferNV12  : public IPixelCaptureBuffer
+class FPixelCaptureBufferNV12  : public IPixelCaptureBuffer
 {
 public:
 	/**
 	 * Create an empty buffer of the specified size.
 	 */
-	FPixelCaptureBufferNV12(int InWidth, int InHeight);
+	UE_API FPixelCaptureBufferNV12(int InWidth, int InHeight);
 
 	FPixelCaptureBufferNV12(const FPixelCaptureBufferNV12& Other) = default;
 	virtual	~FPixelCaptureBufferNV12() = default;
@@ -46,42 +48,42 @@ public:
 	/**
 	 * Gets a const pointer to the beginning of entire buffer for reading.
 	 */
-	virtual const uint8_t* GetData() const override;
+	UE_API virtual const uint8_t* GetData() const override;
 
 	/**
 	 * Gets a const pointer to the beginning of the Y plane for reading.
 	 */
-	const uint8_t* GetDataY() const;
+	UE_API const uint8_t* GetDataY() const;
 
 	/**
 	 * Gets a const pointer to the beginning of the U plane for reading.
 	 */
-	const uint8_t* GetDataUV() const;
+	UE_API const uint8_t* GetDataUV() const;
 
 	/**
 	 * Gets a pointer to the beginning of the entire buffer for editing.
 	 */
-	virtual uint8_t* GetMutableData() override;
+	UE_API virtual uint8_t* GetMutableData() override;
 
 	/**
 	 * Gets a pointer to the beginning of the Y plane for editing.
 	 */
-	uint8_t* GetMutableDataY();
+	UE_API uint8_t* GetMutableDataY();
 
 	/**
 	 * Gets a pointer to the beginning of the U plane for editing.
 	 */
-	uint8_t* GetMutableDataUV();
+	UE_API uint8_t* GetMutableDataUV();
 
 	/**
 	 * Gets the size of the Y plane in bytes.
 	 */
-	int GetDataSizeY() const;
+	UE_API int GetDataSizeY() const;
 
 	/**
 	 * Gets the size of both the UV plane in bytes.
 	 */
-	int GetDataSizeUV() const;
+	UE_API int GetDataSizeUV() const;
 
 	/**
 	 * Gets the total size of this buffer.
@@ -103,3 +105,5 @@ private:
 
 	TArray<uint8_t> Data;
 };
+
+#undef UE_API

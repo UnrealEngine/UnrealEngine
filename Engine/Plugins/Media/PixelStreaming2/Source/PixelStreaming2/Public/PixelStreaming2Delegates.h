@@ -8,12 +8,14 @@
 
 #include "PixelStreaming2Delegates.generated.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 /**
  * Pixel Streaming Delegates that can be invoked when pixel streaming events take place.
  * Includes blueprint and native c++ delegates.
  */
-UCLASS()
-class PIXELSTREAMING2_API UPixelStreaming2Delegates : public UObject
+UCLASS(MinimalAPI)
+class UPixelStreaming2Delegates : public UObject
 {
 	GENERATED_BODY()
 
@@ -163,11 +165,13 @@ public:
 	 * @param Get the UPixelStreaming2Delegates singleton.
 	 * @return UPixelStreaming2Delegates pointer.
 	 */
-	static UPixelStreaming2Delegates* Get();
+	static UE_API UPixelStreaming2Delegates* Get();
 
-	virtual ~UPixelStreaming2Delegates();
+	UE_API virtual ~UPixelStreaming2Delegates();
 
 private:
 	// The singleton object.
-	static UPixelStreaming2Delegates* Singleton;
+	static UE_API UPixelStreaming2Delegates* Singleton;
 };
+
+#undef UE_API

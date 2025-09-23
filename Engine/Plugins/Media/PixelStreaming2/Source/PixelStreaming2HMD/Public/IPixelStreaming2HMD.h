@@ -8,7 +8,7 @@
  * Interface class that allows for setting the transform data for a Head Mounted Display (HMD).
  * The transform and projection matrix for each eye can be individually set.
  */
-class PIXELSTREAMING2HMD_API IPixelStreaming2HMD
+class IPixelStreaming2HMD
 {
 public:
 	/**

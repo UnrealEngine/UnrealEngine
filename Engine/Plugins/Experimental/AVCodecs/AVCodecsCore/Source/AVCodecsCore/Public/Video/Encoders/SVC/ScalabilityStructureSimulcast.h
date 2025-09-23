@@ -5,18 +5,20 @@
 #include "Video/GenericFrameInfo.h"
 #include "Video/Encoders/SVC/ScalableVideoController.h"
 
+#define UE_API AVCODECSCORE_API
+
 // Scalability structure with multiple independent spatial layers each with the
 // same temporal layering.
-class AVCODECSCORE_API FScalabilityStructureSimulcast : public FScalableVideoController
+class FScalabilityStructureSimulcast : public FScalableVideoController
 {
 public:
-	FScalabilityStructureSimulcast(int NumSpatialLayers, int NumTemporalLayers, FIntFraction ResolutionFactor);
+	UE_API FScalabilityStructureSimulcast(int NumSpatialLayers, int NumTemporalLayers, FIntFraction ResolutionFactor);
 	virtual ~FScalabilityStructureSimulcast() override = default;
 
-	virtual FStreamLayersConfig									StreamConfig() const override;
-	virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
-	virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
-	virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
+	UE_API virtual FStreamLayersConfig									StreamConfig() const override;
+	UE_API virtual TArray<FScalableVideoController::FLayerFrameConfig> NextFrameConfig(bool bRestart) override;
+	UE_API virtual FGenericFrameInfo									OnEncodeDone(const FScalableVideoController::FLayerFrameConfig& Config) override;
+	UE_API virtual void												OnRatesUpdated(const FVideoBitrateAllocation& Bitrates) override;
 
 private:
 	// NOTE: This enum name is duplicated throughout the ScalabilityStructure variants
@@ -48,9 +50,9 @@ private:
 		ActiveDecodeTargets[Sid * NumTemporalLayers + Tid] = Value;
 	}
 
-	EFramePattern				   NextPattern() const;
-	bool						   TemporalLayerIsActive(int Tid) const;
-	static EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& Config);
+	UE_API EFramePattern				   NextPattern() const;
+	UE_API bool						   TemporalLayerIsActive(int Tid) const;
+	static UE_API EDecodeTargetIndication Dti(int Sid, int Tid, const FScalableVideoController::FLayerFrameConfig& Config);
 
 	const int	   NumSpatialLayers;
 	const int	   NumTemporalLayers;
@@ -65,7 +67,7 @@ private:
 // S1  0--0--0-
 //             ...
 // S0  0--0--0-
-class AVCODECSCORE_API FScalabilityStructureS2T1 : public FScalabilityStructureSimulcast
+class FScalabilityStructureS2T1 : public FScalabilityStructureSimulcast
 {
 public:
 	FScalabilityStructureS2T1(FIntFraction ResolutionFactor = { 1, 2 })
@@ -74,17 +76,17 @@ public:
 	}
 	~FScalabilityStructureS2T1() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureS2T2 : public FScalabilityStructureSimulcast
+class FScalabilityStructureS2T2 : public FScalabilityStructureSimulcast
 {
 public:
 	explicit FScalabilityStructureS2T2(FIntFraction ResolutionFactor = { 1, 2 })
 		: FScalabilityStructureSimulcast(2, 2, ResolutionFactor) {}
 	~FScalabilityStructureS2T2() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
 // S1T2       3   7
@@ -99,7 +101,7 @@ public:
 //           |_/
 // S0T0     0-------8...
 // Time->   0 1 2 3 4
-class AVCODECSCORE_API FScalabilityStructureS2T3 : public FScalabilityStructureSimulcast
+class FScalabilityStructureS2T3 : public FScalabilityStructureSimulcast
 {
 public:
 	explicit FScalabilityStructureS2T3(FIntFraction ResolutionFactor = { 1, 2 })
@@ -108,20 +110,20 @@ public:
 	}
 	~FScalabilityStructureS2T3() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureS3T1 : public FScalabilityStructureSimulcast
+class FScalabilityStructureS3T1 : public FScalabilityStructureSimulcast
 {
 public:
 	explicit FScalabilityStructureS3T1(FIntFraction ResolutionFactor = { 1, 2 })
 		: FScalabilityStructureSimulcast(3, 1, ResolutionFactor) {}
 	~FScalabilityStructureS3T1() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureS3T2 : public FScalabilityStructureSimulcast
+class FScalabilityStructureS3T2 : public FScalabilityStructureSimulcast
 {
 public:
 	explicit FScalabilityStructureS3T2(FIntFraction ResolutionFactor = { 1, 2 })
@@ -130,10 +132,10 @@ public:
 	}
 	~FScalabilityStructureS3T2() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
 
-class AVCODECSCORE_API FScalabilityStructureS3T3 : public FScalabilityStructureSimulcast
+class FScalabilityStructureS3T3 : public FScalabilityStructureSimulcast
 {
 public:
 	FScalabilityStructureS3T3(FIntFraction ResolutionFactor = { 1, 2 })
@@ -142,5 +144,7 @@ public:
 	}
 	~FScalabilityStructureS3T3() override = default;
 
-	FFrameDependencyStructure DependencyStructure() const override;
+	UE_API FFrameDependencyStructure DependencyStructure() const override;
 };
+
+#undef UE_API

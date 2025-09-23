@@ -5,18 +5,22 @@
 
 #include "VideoCapturer.h"
 
+#define UE_API PIXELSTREAMING2_API
+
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2_API FVideoSource
+	class FVideoSource
 	{
 	public:
 		virtual ~FVideoSource() = default;
 
-		virtual void PushFrame();
-		virtual void ForceKeyFrame();
-		virtual void SetMuted(bool bIsMuted);
+		UE_API virtual void PushFrame();
+		UE_API virtual void ForceKeyFrame();
+		UE_API virtual void SetMuted(bool bIsMuted);
 
 	protected:
 		bool bIsMuted = false;
 	};
 } // namespace UE::PixelStreaming2
+
+#undef UE_API

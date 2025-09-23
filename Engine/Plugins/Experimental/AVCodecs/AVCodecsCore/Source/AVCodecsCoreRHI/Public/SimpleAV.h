@@ -6,6 +6,8 @@
 
 #include "SimpleAV.generated.h"
 
+#define UE_API AVCODECSCORERHI_API
+
 UENUM(BlueprintType)
 enum class ESimpleAVPreset : uint8
 {
@@ -17,11 +19,13 @@ enum class ESimpleAVPreset : uint8
 	Lossless,
 };
 
-UCLASS(Abstract)
-class AVCODECSCORERHI_API USimpleAVHelper : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USimpleAVHelper : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	static EAVPreset ConvertPreset(ESimpleAVPreset From);
+	static UE_API EAVPreset ConvertPreset(ESimpleAVPreset From);
 };
+
+#undef UE_API

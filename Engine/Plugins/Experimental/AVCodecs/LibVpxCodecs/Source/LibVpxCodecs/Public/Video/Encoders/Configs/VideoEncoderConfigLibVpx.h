@@ -10,7 +10,7 @@
 
 using namespace UE::AVCodecCore::VP9;
 
-struct LIBVPXCODECS_API FVideoEncoderConfigLibVpx : public FAVConfig
+struct FVideoEncoderConfigLibVpx : public FAVConfig
 {
 public:
 	uint32			 Width = 1920;

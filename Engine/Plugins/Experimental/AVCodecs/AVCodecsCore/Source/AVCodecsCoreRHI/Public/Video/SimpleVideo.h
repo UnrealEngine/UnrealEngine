@@ -9,6 +9,8 @@
 
 #include "SimpleVideo.generated.h"
 
+#define UE_API AVCODECSCORERHI_API
+
 UENUM(BlueprintType)
 enum class ESimpleVideoCodec : uint8
 {
@@ -25,14 +27,16 @@ public:
 	FVideoPacket RawPacket;
 };
 
-UCLASS(Abstract)
-class AVCODECSCORERHI_API USimpleVideoHelper : public USimpleAVHelper
+UCLASS(MinimalAPI, Abstract)
+class USimpleVideoHelper : public USimpleAVHelper
 {
 	GENERATED_BODY()
 
 public:
-	static ESimpleVideoCodec GuessCodec(TSharedRef<FAVInstance> const& Instance);
+	static UE_API ESimpleVideoCodec GuessCodec(TSharedRef<FAVInstance> const& Instance);
 
 	UFUNCTION(BlueprintCallable, Category = "Video", meta = (WorldContext = "WorldContext"))
-	static void ShareRenderTarget2D(class UTextureRenderTarget2D* RenderTarget);
+	static UE_API void ShareRenderTarget2D(class UTextureRenderTarget2D* RenderTarget);
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 
 #include <atomic>
 
+#define UE_API AVCODECSCORE_API
+
 enum class EVideoFormat : uint8
 {
 	BGRA = EPixelFormat::PF_B8G8R8A8,
@@ -161,7 +163,7 @@ public:
 /**
  * Base wrapper for a video device resource.
  */
-class AVCODECSCORE_API FVideoResource : public FAVResource
+class FVideoResource : public FAVResource
 {
 private:
 	/**
@@ -215,7 +217,7 @@ public:
 	 */
 	inline bool IsInUse() { return bIsInUse; }
 
-	FVideoResource(TSharedRef<FAVDevice> const& Device, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
+	UE_API FVideoResource(TSharedRef<FAVDevice> const& Device, FAVLayout const& Layout, FVideoDescriptor const& Descriptor);
 	virtual ~FVideoResource() override = default;
 };
 
@@ -274,3 +276,5 @@ protected:
 		return nullptr;
 	}
 };
+
+#undef UE_API

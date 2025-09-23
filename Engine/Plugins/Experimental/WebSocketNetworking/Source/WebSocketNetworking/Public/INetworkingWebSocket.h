@@ -5,7 +5,7 @@
 #include "CoreFwd.h"
 #include "WebSocketNetworkingDelegates.h"
 
-class WEBSOCKETNETWORKING_API INetworkingWebSocket
+class INetworkingWebSocket
 {
 public:
 	virtual ~INetworkingWebSocket() {}

@@ -7,6 +7,8 @@
 #include "VideoProducerPIEViewport.h"
 #include "VideoProducerRenderTarget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2VideoProducer)
+
 /**
  * ---------- UPixelStreaming2VideoProducerBase -------------------
  */

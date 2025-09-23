@@ -5,27 +5,29 @@
 #include "PixelCaptureCapturer.h"
 #include "RHI.h"
 
+#define UE_API PIXELCAPTURE_API
+
 /**
  * A basic capturer that will capture RHI texture frames to I420 buffers utilizing a compute shader.
  * Involves compute shader reading and processing of GPU textures so should be faster than CPU variant.
  * Input: FPixelCaptureInputFrameRHI
  * Output: FPixelCaptureOutputFrameI420
  */
-class PIXELCAPTURE_API FPixelCaptureCapturerRHIToI420Compute : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerRHIToI420Compute>
+class FPixelCaptureCapturerRHIToI420Compute : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerRHIToI420Compute>
 {
 public:
-	static TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> Create(FPixelCaptureCapturerConfig Config = {});
+	static UE_API TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> Create(FPixelCaptureCapturerConfig Config = {});
 
 	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FPixelCaptureCapturerConfig instead")
 	static TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> Create(float InScale) { return nullptr; }
 
-	virtual ~FPixelCaptureCapturerRHIToI420Compute();
+	UE_API virtual ~FPixelCaptureCapturerRHIToI420Compute();
 
 protected:
 	virtual FString					  GetCapturerName() const override { return "RHIToI420Compute"; }
-	virtual void					  Initialize(int32 InputWidth, int32 InputHeight) override;
-	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
+	UE_API virtual void					  Initialize(int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
 	// dimensions of the texures
@@ -56,7 +58,9 @@ private:
 	int32 UStride = 0;
 	int32 VStride = 0;
 
-	FPixelCaptureCapturerRHIToI420Compute(FPixelCaptureCapturerConfig& Config);
-	void OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
-	void CleanUp();
+	UE_API FPixelCaptureCapturerRHIToI420Compute(FPixelCaptureCapturerConfig& Config);
+	UE_API void OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	UE_API void CleanUp();
 };
+
+#undef UE_API

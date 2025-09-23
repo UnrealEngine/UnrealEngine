@@ -8,7 +8,7 @@
 /**
  * A basic output frame from the Capture system that wraps a RHI texture buffer.
  */
-class PIXELCAPTURE_API FPixelCaptureOutputFrameRHI : public IPixelCaptureOutputFrame
+class FPixelCaptureOutputFrameRHI : public IPixelCaptureOutputFrame
 {
 public:
 	/**

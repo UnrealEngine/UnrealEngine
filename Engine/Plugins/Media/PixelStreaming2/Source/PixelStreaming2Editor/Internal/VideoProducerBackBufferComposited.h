@@ -8,6 +8,8 @@
 #include "RendererInterface.h"
 #include "Delegates/IDelegateInstance.h"
 
+#define UE_API PIXELSTREAMING2EDITOR_API
+
 namespace UE::EditorPixelStreaming2
 {
 	using namespace UE::PixelStreaming2;
@@ -15,13 +17,13 @@ namespace UE::EditorPixelStreaming2
 	/**
 	 * Use this if you want to send the full UE editor as video input.
 	 */
-	class PIXELSTREAMING2EDITOR_API FVideoProducerBackBufferComposited : public FVideoProducer
+	class FVideoProducerBackBufferComposited : public FVideoProducer
 	{
 	public:
-		static TSharedPtr<FVideoProducerBackBufferComposited> Create();
-		virtual ~FVideoProducerBackBufferComposited();
+		static UE_API TSharedPtr<FVideoProducerBackBufferComposited> Create();
+		UE_API virtual ~FVideoProducerBackBufferComposited();
 
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 
 		virtual bool IsFrameAlreadyCopied() override { return true; }
 
@@ -57,11 +59,11 @@ namespace UE::EditorPixelStreaming2
 		};
 
 	private:
-		FVideoProducerBackBufferComposited();
-		void CompositeWindows(TSharedPtr<FVideoProducerUserData> UserData);
+		UE_API FVideoProducerBackBufferComposited();
+		UE_API void CompositeWindows(TSharedPtr<FVideoProducerUserData> UserData);
 
-		void OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
-		void OnPreTick(float DeltaTime);
+		UE_API void OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
+		UE_API void OnPreTick(float DeltaTime);
 
 		FDelegateHandle OnBackBufferReadyToPresentHandle;
 		FDelegateHandle OnPreTickHandle;
@@ -90,3 +92,5 @@ namespace UE::EditorPixelStreaming2
 	};
 
 } // namespace UE::EditorPixelStreaming2
+
+#undef UE_API

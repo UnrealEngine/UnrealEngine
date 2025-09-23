@@ -11,7 +11,9 @@
 #include "NVDEC.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigNVDEC.h"
 
-class NVDEC_API FVideoDecoderNVDEC : public TVideoDecoder<FVideoResourceCUDA, FVideoDecoderConfigNVDEC>
+#define UE_API NVDEC_API
+
+class FVideoDecoderNVDEC : public TVideoDecoder<FVideoResourceCUDA, FVideoDecoderConfigNVDEC>
 {
 private:
 	uint8 bIsOpen : 1;
@@ -34,26 +36,26 @@ private:
 	
 public:
 	FVideoDecoderNVDEC() = default;
-	virtual ~FVideoDecoderNVDEC() override;
+	UE_API virtual ~FVideoDecoderNVDEC() override;
 
-	virtual bool IsOpen() const override;
-	virtual FAVResult Open(TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance) override;
-	virtual void Close() override;
+	UE_API virtual bool IsOpen() const override;
+	UE_API virtual FAVResult Open(TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance) override;
+	UE_API virtual void Close() override;
 
-	bool IsInitialized() const;
+	UE_API bool IsInitialized() const;
 
-	virtual FAVResult ApplyConfig() override;
+	UE_API virtual FAVResult ApplyConfig() override;
 
-	bool GetCapability(CUVIDDECODECAPS& CapsToQuery) const;
+	UE_API bool GetCapability(CUVIDDECODECAPS& CapsToQuery) const;
 
-	virtual FAVResult SendPacket(FVideoPacket const& Packet) override;
+	UE_API virtual FAVResult SendPacket(FVideoPacket const& Packet) override;
 	
-	virtual FAVResult ReceiveFrame(TResolvableVideoResource<FVideoResourceCUDA>& InOutResource) override;
+	UE_API virtual FAVResult ReceiveFrame(TResolvableVideoResource<FVideoResourceCUDA>& InOutResource) override;
 
 public:
-	int HandleVideoSequence(CUVIDEOFORMAT *VideoFormat);
-    int HandlePictureDecode(CUVIDPICPARAMS *PicParams);
-    int HandlePictureDisplay(CUVIDPARSERDISPINFO *DispInfo);
+	UE_API int HandleVideoSequence(CUVIDEOFORMAT *VideoFormat);
+    UE_API int HandlePictureDecode(CUVIDPICPARAMS *PicParams);
+    UE_API int HandlePictureDisplay(CUVIDPARSERDISPINFO *DispInfo);
 };
 
 namespace Internal 
@@ -62,3 +64,5 @@ namespace Internal
 	int HandlePictureDecodeCallback(void *UserData, CUVIDPICPARAMS *PicParams);
 	int HandlePictureDisplayCallback(void *UserData, CUVIDPARSERDISPINFO *DispInfo);
 }
+
+#undef UE_API

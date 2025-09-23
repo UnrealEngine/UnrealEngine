@@ -5,21 +5,25 @@
 #include "IPixelCaptureInputFrame.h"
 #include "PixelCaptureBufferNV12.h"
 
+#define UE_API PIXELCAPTURE_API
+
 /**
  * A basic input frame for the Capture system that wraps a I420 buffer.
  */
-class PIXELCAPTURE_API FPixelCaptureInputFrameNV12 : public IPixelCaptureInputFrame
+class FPixelCaptureInputFrameNV12 : public IPixelCaptureInputFrame
 {
 public:
-	FPixelCaptureInputFrameNV12(TSharedPtr<FPixelCaptureBufferNV12> Buffer, TSharedPtr<FPixelCaptureUserData> UserData = nullptr);
+	UE_API FPixelCaptureInputFrameNV12(TSharedPtr<FPixelCaptureBufferNV12> Buffer, TSharedPtr<FPixelCaptureUserData> UserData = nullptr);
 	virtual ~FPixelCaptureInputFrameNV12() = default;
 
-	virtual int32 GetType() const override;
-	virtual int32 GetWidth() const override;
-	virtual int32 GetHeight() const override;
+	UE_API virtual int32 GetType() const override;
+	UE_API virtual int32 GetWidth() const override;
+	UE_API virtual int32 GetHeight() const override;
 
-	TSharedPtr<FPixelCaptureBufferNV12> GetBuffer() const;
+	UE_API TSharedPtr<FPixelCaptureBufferNV12> GetBuffer() const;
 
 private:
 	TSharedPtr<FPixelCaptureBufferNV12> NV12Buffer;
 };
+
+#undef UE_API

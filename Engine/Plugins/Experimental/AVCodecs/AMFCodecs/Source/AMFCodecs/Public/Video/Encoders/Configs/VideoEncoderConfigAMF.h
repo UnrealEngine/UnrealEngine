@@ -7,17 +7,19 @@
 
 #include "AMF.h"
 
-struct AMFCODECS_API FVideoEncoderConfigAMF : public FAVConfig
+#define UE_API AMFCODECS_API
+
+struct FVideoEncoderConfigAMF : public FAVConfig
 {
 private:
 	TMap<wchar_t const*, amf::AMFVariantStruct, FDefaultSetAllocator, TStringPointerMapKeyFuncs_DEPRECATED<wchar_t const*, amf::AMFVariantStruct>> Variants;
 
 public:
-	static TAVResult<AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD_ENUM> ConvertRateControlMode(ERateControlMode Mode);
-	static TAVResult<ERateControlMode> ConvertRateControlMode(AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD_ENUM Mode);
+	static UE_API TAVResult<AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD_ENUM> ConvertRateControlMode(ERateControlMode Mode);
+	static UE_API TAVResult<ERateControlMode> ConvertRateControlMode(AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD_ENUM Mode);
 
-	static FName const CodecTypeH264;
-	static FName const CodecTypeH265;
+	static UE_API FName const CodecTypeH264;
+	static UE_API FName const CodecTypeH265;
 
 	FName CodecType;
 
@@ -169,3 +171,5 @@ FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutConfig, struc
 // FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutConfig, struct FVideoEncoderConfigH265 const& InConfig);
 
 DECLARE_TYPEID(FVideoEncoderConfigAMF, AMFCODECS_API);
+
+#undef UE_API
