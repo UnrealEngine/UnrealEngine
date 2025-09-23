@@ -162,14 +162,14 @@ static TAutoConsoleVariable<float> CVarMegaLightsHardwareRayTracingFarFieldBias(
 static TAutoConsoleVariable<bool> CVarMegaLightsHairScreenTraces(
 	TEXT("r.MegaLights.Hair.ScreenTraces"),
 	true,
-	TEXT("Whether to use screen space tracing for hair. By default screen traces are disabled as they add noise, but they are useful if hair RT proxy has poor quality."),
+	TEXT("Whether to use screen space tracing for hair."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<float> CVarMegaLightsHairScreenTracesBias(
 	TEXT("r.MegaLights.Hair.ScreenTraces.Bias"),
 	1.0f,
-	TEXT("Extra ray bias for rays starting from hair pixels. Increasing this value can reduce noise on hair, but also removes some contact shadows."),
+	TEXT("Extra ray bias for rays starting from hair pixels. Increasing this value can reduce screen space trace noise on hair, but also removes some contact shadows."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
