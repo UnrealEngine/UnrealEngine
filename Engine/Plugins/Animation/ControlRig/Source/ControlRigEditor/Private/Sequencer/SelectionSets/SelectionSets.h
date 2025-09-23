@@ -49,7 +49,7 @@ struct FAIESelectionSetItemName
 	int32 Duplicates = 0;
 
 	/* The Name of the Owner Actor for Multi-Sets containing multiple rigs, may not be set*/
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Data")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	FString OwnerActorName;
 };
 
@@ -100,11 +100,12 @@ struct FAIESelectionSetItem
 	//currently not used but maybe in future
 	TArray<FGuid> Children;
 
-	
 	bool ContainsItem(const FString& Name) const;
 	FAIESelectionSetItemName* GetItem(const FString& Name);
 	bool RemoveItem(const FString& Name);
 
+	bool IsMultiAsset() const;
+	bool ContainsOwnerActor(const FString& ActorLabel) const;
 	void GetAllChildren(const UAIESelectionSets* SelectionSets, TArray<FGuid>& AllChildren) const;
 	static FString GetMirror(const FString& InString);
 };
@@ -160,7 +161,7 @@ public:
 struct FActorsWithSelectionSets
 {
 	TMap<TWeakObjectPtr<AActor>, FActorWithSelectionSet> ActorsWithSet;
-	
+	bool ContainsActor(const FString& ActorLabel, bool bShowSelectedOnly) const;
 	void SetUpFromSequencer(TSharedPtr<ISequencer>& InSequencer,  UAIESelectionSets* SelectionSets, const TSet<TWeakObjectPtr<UObject>>& MakeSelectedIfPresent);
 };
 
@@ -233,6 +234,10 @@ public:
 	/* Get selection set name*/
 	UFUNCTION(BlueprintPure, Category = "Set")
 	bool GetItemName(const FGuid& InGuid, FText& OutName) const;
+
+	/* Rename selection set*/
+	UFUNCTION(BlueprintPure, Category = "Set")
+	bool IsMultiAsset(const FGuid& InGuid) const;
 
 	/* Get the guids of set items associated with this name*/
 	UFUNCTION(BlueprintPure, Category = "State")
