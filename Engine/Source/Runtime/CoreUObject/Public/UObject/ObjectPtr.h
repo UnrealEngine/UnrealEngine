@@ -54,21 +54,21 @@ struct TObjectPtr;
 struct FObjectPtr
 {
 public:
-	[[nodiscard]] FObjectPtr()
+	[[nodiscard]] constexpr FObjectPtr()
 		: Handle(UE::CoreUObject::Private::MakeObjectHandle(nullptr))
 	{
 	}
 
-	[[nodiscard]] explicit FObjectPtr(ENoInit)
+	[[nodiscard]] explicit constexpr FObjectPtr(ENoInit)
 	{
 	}
 
-	[[nodiscard]] FORCEINLINE FObjectPtr(TYPE_OF_NULLPTR)
+	[[nodiscard]] FORCEINLINE constexpr FObjectPtr(TYPE_OF_NULLPTR)
 		: Handle(UE::CoreUObject::Private::MakeObjectHandle(nullptr))
 	{
 	}
 
-	[[nodiscard]] explicit FORCEINLINE FObjectPtr(UObject* Object)
+	[[nodiscard]] explicit FORCEINLINE constexpr FObjectPtr(UObject* Object)
 		: Handle(UE::CoreUObject::Private::MakeObjectHandle(Object))
 	{
 #if UE_OBJECT_PTR_GC_BARRIER
@@ -113,13 +113,13 @@ public:
 
 
 #if UE_OBJECT_PTR_GC_BARRIER
-	[[nodiscard]] FObjectPtr(FObjectPtr&& InOther)
+	[[nodiscard]] constexpr FObjectPtr(FObjectPtr&& InOther)
 		: Handle(MoveTemp(InOther.Handle))
 	{
 		ConditionallyMarkAsReachable(*this);
 	}
 
-	[[nodiscard]] FObjectPtr(const FObjectPtr& InOther)
+	[[nodiscard]] constexpr FObjectPtr(const FObjectPtr& InOther)
 		: Handle(InOther.Handle)
 	{
 		ConditionallyMarkAsReachable(*this);
@@ -139,8 +139,8 @@ public:
 		return *this;
 	}
 #else
-	[[nodiscard]] FObjectPtr(FObjectPtr&&) = default;
-	[[nodiscard]] FObjectPtr(const FObjectPtr&) = default;
+	[[nodiscard]] constexpr FObjectPtr(FObjectPtr&&) = default;
+	[[nodiscard]] constexpr FObjectPtr(const FObjectPtr&) = default;
 	FObjectPtr& operator=(FObjectPtr&&) = default;
 	FObjectPtr& operator=(const FObjectPtr&) = default;
 #endif // UE_OBJECT_PTR_GC_BARRIER
@@ -303,21 +303,27 @@ private:
 	};
 
 #if UE_OBJECT_PTR_GC_BARRIER
-	FORCEINLINE void ConditionallyMarkAsReachable(const FObjectPtr& InPtr) const
+	FORCEINLINE constexpr void ConditionallyMarkAsReachable(const FObjectPtr& InPtr) const
 	{
-		if (UE::GC::GIsIncrementalReachabilityPending && InPtr.IsResolved())
+		UE_IF_NOT_CONSTEVAL
 		{
-			if (UObject* Obj = UE::CoreUObject::Private::ReadObjectHandlePointerNoCheck(InPtr.GetHandleRef()))
+			if (UE::GC::GIsIncrementalReachabilityPending && InPtr.IsResolved())
 			{
-				UE::GC::MarkAsReachable(Obj);
+				if (UObject* Obj = UE::CoreUObject::Private::ReadObjectHandlePointerNoCheck(InPtr.GetHandleRef()))
+				{
+					UE::GC::MarkAsReachable(Obj);
+				}
 			}
 		}
 	}
-	FORCEINLINE void ConditionallyMarkAsReachable(const UObject* InObj) const
+	FORCEINLINE constexpr void ConditionallyMarkAsReachable(const UObject* InObj) const
 	{
-		if (UE::GC::GIsIncrementalReachabilityPending && InObj)
-		{
-			UE::GC::MarkAsReachable(InObj);
+		UE_IF_NOT_CONSTEVAL
+		{ 
+			if (UE::GC::GIsIncrementalReachabilityPending && InObj)
+			{
+				UE::GC::MarkAsReachable(InObj);
+			}
 		}
 	}
 #endif // UE_OBJECT_PTR_GC_BARRIER
@@ -493,7 +499,7 @@ struct TObjectPtr
 public:
 	using ElementType = T;
 
-	[[nodiscard]] TObjectPtr()
+	[[nodiscard]] constexpr TObjectPtr()
 		: ObjectPtr()
 	{
 	}
@@ -512,18 +518,23 @@ public:
 	TObjectPtr(const TObjectPtr<T>& Other) = default;
 #endif // UE_OBJECT_PTR_GC_BARRIER
 
-	[[nodiscard]] explicit FORCEINLINE TObjectPtr(ENoInit)
+	[[nodiscard]] explicit constexpr FORCEINLINE TObjectPtr(ENoInit)
 		: ObjectPtr(NoInit)
 	{
 	}
 
-	[[nodiscard]] FORCEINLINE TObjectPtr(TYPE_OF_NULLPTR)
+	[[nodiscard]] FORCEINLINE constexpr TObjectPtr(TYPE_OF_NULLPTR)
 		: ObjectPtr(nullptr)
 	{
 	}
 
-	[[nodiscard]] explicit FORCEINLINE TObjectPtr(FObjectPtr ObjPtr)
+	[[nodiscard]] explicit FORCEINLINE constexpr TObjectPtr(FObjectPtr ObjPtr)
 		: ObjectPtr(ObjPtr)
+	{
+	}
+
+	[[nodiscard]] explicit FORCEINLINE consteval TObjectPtr(EConstEval, T* Object)
+		: ObjectPtr(static_cast<UObject*>(Object))
 	{
 	}
 
@@ -531,7 +542,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	[[nodiscard]] FORCEINLINE TObjectPtr(const TObjectPtr<U>& Other)
+	[[nodiscard]] FORCEINLINE constexpr TObjectPtr(const TObjectPtr<U>& Other)
 		: ObjectPtr(Other.ObjectPtr)
 	{
 		IWYU_MARKUP_IMPLICIT_CAST(U, T);
@@ -541,7 +552,7 @@ public:
 		typename U
 		UE_REQUIRES(!TIsTObjectPtr_V<std::decay_t<U>> && std::is_convertible_v<U, T*>)
 	>
-	[[nodiscard]] FORCEINLINE TObjectPtr(const U& Object)
+	[[nodiscard]] constexpr FORCEINLINE TObjectPtr(const U& Object)
 		: ObjectPtr(const_cast<std::remove_const_t<T>*>(ImplicitConv<T*>(Object)))
 	{
 	}
@@ -869,15 +880,21 @@ namespace ObjectPtr_Private
 	class TNonAccessTrackedObjectPtr
 	{
 	public:
-		TNonAccessTrackedObjectPtr() = default;
+		constexpr TNonAccessTrackedObjectPtr() = default;
 
 		explicit TNonAccessTrackedObjectPtr(ENoInit)
 			: ObjectPtr{NoInit}
 		{
 		}
 
-		explicit TNonAccessTrackedObjectPtr(T* Ptr)
+		explicit constexpr TNonAccessTrackedObjectPtr(T* Ptr)
 			: ObjectPtr{Ptr}
+		{
+		}
+
+		// Unsafe constructor that doesn't check that the argument really is a T 
+		explicit consteval TNonAccessTrackedObjectPtr(EConstEval, UObject* Ptr)
+			: ObjectPtr{FObjectPtr(Ptr)}
 		{
 		}
 

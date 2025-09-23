@@ -10,6 +10,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/FeedbackContext.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectAllocator.h"
@@ -19,6 +20,7 @@
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectStats.h"
+#include "UObject/UObjectPrivate.h"
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "Templates/Casts.h"
@@ -34,7 +36,7 @@ DEFINE_STAT(STAT_UObjectsStatGroupTester);
 
 DECLARE_CYCLE_STAT(TEXT("CreateStatID"), STAT_CreateStatID, STATGROUP_StatSystem);
 
-DEFINE_LOG_CATEGORY_STATIC(LogUObjectBootstrap, Display, Display);
+DEFINE_LOG_CATEGORY(LogUObjectBootstrap);
 
 LLM_DEFINE_TAG(UObject_UObjectBase);
 
@@ -89,6 +91,7 @@ struct FPendingRegistrantInfo
 };
 
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 /** Objects to automatically register once the object system is ready.					*/
 struct FPendingRegistrant
 {
@@ -101,6 +104,7 @@ struct FPendingRegistrant
 };
 static FPendingRegistrant* GFirstPendingRegistrant = NULL;
 static FPendingRegistrant* GLastPendingRegistrant = NULL;
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 #if USE_PER_MODULE_UOBJECT_BOOTSTRAP
 static TMap<FName, TArray<FPendingRegistrant*>>& GetPerModuleBootstrapMap()
@@ -239,7 +243,7 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber, FRemoteObjectId InRemoteId)
 {
-	NamePrivate = InName;
+	new (&NamePrivate) FNameAndObjectHashIndex(InName); // Overwrite potentially compiled-in string
 	EInternalObjectFlags InternalFlagsToSet = InSetInternalFlags;
 	if (!IsInGameThread())
 	{
@@ -269,16 +273,18 @@ void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlag
  */
 void UObjectBase::LowLevelRename(FName NewName,UObject *NewOuter)
 {
+	checkfSlow(!EnumHasAllFlags((EObjectFlags)GetFlagsInternal(), RF_NeedInitialization|RF_MarkAsNative),
+		TEXT("UObjectBase::LowLevelRename called on a native object which is not yet initialized."));
 	if (AutoRTFM::IsClosed())
 	{
-		FName OldName = NamePrivate;
+		FName OldName = GetFName();
 		UObject * OldOuter = OuterPrivate;
 		UE_AUTORTFM_ONABORT(this, NewName, NewOuter, OldName, OldOuter)
 		{
 			// Only rename if the new name / owner matches the current name / 
 			// owner, as the name may have been changed due to a whole-object
 			// revert.
-			if (NewName == NamePrivate && NewOuter == OuterPrivate)
+			if (NewName == GetFName() && NewOuter == OuterPrivate)
 			{
 				LowLevelRename(OldName, OldOuter);
 			}
@@ -295,7 +301,7 @@ void UObjectBase::LowLevelRename(FName NewName,UObject *NewOuter)
 #endif
 	UnhashObject(this);
 	check(InternalIndex >= 0);
-	NamePrivate = NewName;
+	NamePrivate.Name = NewName;
 	if (NewOuter)
 	{
 		OuterPrivate = NewOuter;
@@ -443,7 +449,7 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 		return false;
 	}
 	// Lightweight versions of index checks.
-	if (!GUObjectArray.IsValidIndex(this) || !NamePrivate.IsValidIndexFast())
+	if (!GUObjectArray.IsValidIndex(this) || !GetFName().IsValidIndexFast())
 	{
 		UE_LOG(LogUObjectBase, Error, TEXT("Object array index or name index is invalid."));
 		return false;
@@ -528,6 +534,7 @@ static FAutoConsoleCommand DumpPendingUObjectModulesCmd(
 
 #endif
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 /** Enqueue the registration for this object. */
 void UObjectBase::Register(const TCHAR* PackageName, const TCHAR* InName)
 {
@@ -569,6 +576,7 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 		GLastPendingRegistrant = PendingRegistration;
 	}
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 FRemoteObjectId UObjectBase::GetPendingRegistrantRemoteId() const
@@ -579,6 +587,7 @@ FRemoteObjectId UObjectBase::GetPendingRegistrantRemoteId() const
 }
 #endif
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Dequeues registrants from the list of pending registrations into an array.
  * The contents of the array is preserved, and the new elements are appended.
@@ -602,7 +611,7 @@ static void DequeuePendingAutoRegistrants(TArray<FPendingRegistrant>& OutPending
 /**
  * Process the auto register objects adding them to the UObject array
  */
-static void UObjectProcessRegistrants()
+void UObjectProcessRegistrants()
 {
 	SCOPED_BOOT_TIMING("UObjectProcessRegistrants");
 
@@ -685,6 +694,7 @@ class UEnum *GetStaticEnum(class UEnum *(*InRegister)(), UObject* EnumOuter, con
 	NotifyRegistrationEvent(*EnumOuter->GetOutermost()->GetName(), EnumName, ENotifyRegistrationType::NRT_Enum, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Result);
 	return Result;
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 FName UObjectBase::GetFNameForStatID() const
 {
@@ -704,6 +714,7 @@ FString UObjectBase::RemoveClassPrefix(const TCHAR* ClassName)
 	return NameWithoutPrefix;
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 void RegisterCompiledInInfo(class UClass* (*InOuterRegister)(), class UClass* (*InInnerRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FClassRegistrationInfo& InInfo, const FClassReloadVersionInfo& InVersionInfo)
 {
 	check(InOuterRegister);
@@ -792,6 +803,7 @@ void UClassRegisterAllCompiledInClasses()
 	}
 #endif
 }
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 #if WITH_RELOAD
 /** Re-instance all existing classes that have changed during reload */
@@ -821,6 +833,7 @@ void UClassReplaceReloadClasses()
 }
 #endif
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Load any outstanding compiled in default properties
  */
@@ -993,6 +1006,7 @@ static void UObjectLoadAllCompiledInStructs()
 	EnumRegistry.DoPendingOuterRegistrations(true);
 	StructRegistry.DoPendingOuterRegistrations(true);
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 void RegisterModularObjectsProcessing()
 {
@@ -1009,6 +1023,7 @@ void RegisterModularObjectsProcessing()
 	});
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedObjects)
 {
 	SCOPED_BOOT_TIMING("ProcessNewlyLoadedUObjects");
@@ -1103,6 +1118,7 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		}
 	}
 }
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName> InModuleNames)
 {

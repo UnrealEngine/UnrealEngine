@@ -218,7 +218,7 @@ bool TryLazyImport(const IAssetRegistryInterface& AssetRegistry, const FObjectIm
 		FObjectPathId ObjectPath;
 		FObjectRef ImportRef(Import.ObjectName, Import.ClassPackage, Import.ClassName, ObjectPath);
 		FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
-		ObjectPtr = FObjectPtr({ PackedObjectRef.EncodedRef });
+		ObjectPtr = FObjectPtr(FObjectHandle{ PackedObjectRef.EncodedRef });
 		return true;
 	}
 
@@ -240,7 +240,7 @@ bool TryLazyImport(const IAssetRegistryInterface& AssetRegistry, const FObjectIm
 	AssetData.AssetName.AppendString(NameBuilder);
 	FObjectRef Ref = { AssetData.PackageName, AssetData.AssetClassPath.GetPackageName(), AssetData.AssetClassPath.GetAssetName(), FObjectPathId(NameBuilder) };
 	FPackedObjectRef PackedObjectRef = MakePackedObjectRef(Ref);
-	FObjectPtr Ptr({ PackedObjectRef.EncodedRef });
+	FObjectPtr Ptr(FObjectHandle{ PackedObjectRef.EncodedRef });
 	ObjectPtr = Ptr;
 	return true;
 }
@@ -275,7 +275,7 @@ bool TryLazyLoad(const UClass& Class, const FSoftObjectPath& ObjectPath, TObject
 	AssetData.AssetName.AppendString(NameBuilder);
 	FObjectRef ImportRef = { AssetData.PackageName, AssetData.AssetClassPath.GetPackageName(), AssetData.AssetClassPath.GetAssetName(), FObjectPathId(NameBuilder) };
 	FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
-	FObjectPtr Ptr({ PackedObjectRef.EncodedRef });
+	FObjectPtr Ptr(FObjectHandle{ PackedObjectRef.EncodedRef });
 	ObjectPtr = Ptr;
 	return true;
 }

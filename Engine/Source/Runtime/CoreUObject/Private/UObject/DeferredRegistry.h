@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "UObject/ObjectMacros.h"
+
+#if !UE_WITH_CONSTINIT_UOBJECT
+
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
 #include "UObject/Reload.h"
@@ -63,6 +67,7 @@ public:
 		TType* (*OuterRegisterFn)();
 		TType* (*InnerRegisterFn)();
 		const TCHAR* PackageName;
+		const TCHAR* Name;
 		TInfo* Info;
 #if WITH_RELOAD
 		TType* OldSingleton;
@@ -118,11 +123,11 @@ public:
 		}
 		if (bAdd)
 		{
-			Registrations.Add(FRegistrant{ InOuterRegister, InInnerRegister, InPackageName, &InInfo, OldSingleton, bHasChanged });
+			Registrations.Add(FRegistrant{ InOuterRegister, InInnerRegister, InPackageName, InName, &InInfo, OldSingleton, bHasChanged });
 		}
 		return ExistingInfo == nullptr ? AddResult::New : (bHasChanged ? AddResult::ExistingChanged : AddResult::ExistingNoChange);
 #else
-		Registrations.Add(FRegistrant{ InOuterRegister, InInnerRegister, InPackageName, &InInfo });
+		Registrations.Add(FRegistrant{ InOuterRegister, InInnerRegister, InPackageName, InName, &InInfo });
 		return AddResult::New;
 #endif
 	}
@@ -361,3 +366,5 @@ using FClassDeferredRegistry = TDeferredRegistry<FClassRegistrationInfo>;
 using FEnumDeferredRegistry = TDeferredRegistry<FEnumRegistrationInfo>;
 using FStructDeferredRegistry = TDeferredRegistry<FStructRegistrationInfo>;
 using FPackageDeferredRegistry = TDeferredRegistry<FPackageRegistrationInfo>;
+
+#endif // !UE_WITH_CONSTINIT_UOBJECT

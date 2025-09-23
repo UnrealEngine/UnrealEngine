@@ -39,6 +39,21 @@ public:
 	 **/
 	COREUOBJECT_API FEnumProperty(FFieldVariant InOwner, const UECodeGen_Private::FEnumPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	consteval FEnumProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		FNumericProperty* InUnderlyingProperty,
+		int32 InUnderlyingSize,
+		UEnum* InEnum
+	)
+		: Super(InBaseParams.SetElementSize(InUnderlyingSize))
+		, UnderlyingProp(InUnderlyingProperty)
+		, Enum(InEnum)
+	{
+	}
+#endif
+
+
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API explicit FEnumProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA

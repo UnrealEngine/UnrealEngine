@@ -8,6 +8,8 @@
 #include "VerseVM/VVMVerseClass.h"
 #endif
 
+#if !UE_WITH_CONSTINIT_UOBJECT
+
 class UEnum;
 class UScriptStruct;
 
@@ -62,3 +64,5 @@ COREUOBJECT_API void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Pri
 COREUOBJECT_API void RegisterVerseCallableThunks(UClass* Class, const FVerseCallableThunk* InThunks, uint32 InNumThunks);
 #endif
 } // namespace Verse::CodeGen::Private
+
+#endif // !UE_WITH_CONSTINIT_UOBJECT

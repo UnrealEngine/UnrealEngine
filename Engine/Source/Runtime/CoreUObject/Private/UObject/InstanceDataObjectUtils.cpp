@@ -18,6 +18,7 @@
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
+#include "UObject/IntrinsicClassFwd.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyBagRepository.h"
@@ -144,18 +145,25 @@ public:
 	FByteProperty* SerializedValuesProperty = nullptr;
 };
 
+UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UInstanceDataObjectClass, NO_API)
+
 /** Type used for InstanceDataObject classes. */
 class UInstanceDataObjectClass final : public TInstanceDataObjectPropertyValueFlags<UClass>
 {
 	using SuperType = TInstanceDataObjectPropertyValueFlags<UClass>;
 
 public:
-	DECLARE_CASTED_CLASS_INTRINSIC(UInstanceDataObjectClass, SuperType, CLASS_Transient, TEXT("/Script/CoreUObject"), CASTCLASS_UClass)
+	// Note that UClass is passed to the macro rather than SuperType, but SuperType is used directly for constructors. 
+	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR_NO_VTABLE_CTOR(UInstanceDataObjectClass, UClass, CLASS_Transient, TEXT("/Script/CoreUObject"), CASTCLASS_UClass, NO_API)
+	RELAY_CONSTRUCTOR(UInstanceDataObjectClass, SuperType)
+	UInstanceDataObjectClass(FVTableHelper& Helper) : SuperType(Helper) {};
 };
 
 IMPLEMENT_CORE_INTRINSIC_CLASS(UInstanceDataObjectClass, UClass,
 {
 });
+
+UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UInstanceDataObjectStruct, NO_API)
 
 /** Type used for InstanceDataObject structs to provide support for hashing and custom guids. */
 class UInstanceDataObjectStruct final : public TInstanceDataObjectPropertyValueFlags<UScriptStruct>
@@ -163,7 +171,10 @@ class UInstanceDataObjectStruct final : public TInstanceDataObjectPropertyValueF
 	using SuperType = TInstanceDataObjectPropertyValueFlags<UScriptStruct>;
 
 public:
-	DECLARE_CASTED_CLASS_INTRINSIC(UInstanceDataObjectStruct, SuperType, CLASS_Transient, TEXT("/Script/CoreUObject"), CASTCLASS_UScriptStruct)
+	// Note that UScriptStruct is passed to the macro rather than SuperType, but SuperType is used directly for constructors. 
+	DECLARE_CASTED_CLASS_INTRINSIC_NO_CTOR_NO_VTABLE_CTOR(UInstanceDataObjectStruct, UScriptStruct, CLASS_Transient, TEXT("/Script/CoreUObject"), CASTCLASS_UScriptStruct, NO_API)
+	RELAY_CONSTRUCTOR(UInstanceDataObjectStruct, SuperType)
+	UInstanceDataObjectStruct(FVTableHelper& Helper) : SuperType(Helper) {};
 
 	uint32 GetStructTypeHash(const void* Src) const final;
 	FGuid GetCustomGuid() const final { return Guid; }
@@ -344,7 +355,7 @@ namespace UE
 	FAutoConsoleVariableRef EnableUninitializedUICVar(
 		TEXT("IDO.EnableUninitializedAlertUI"),
 		bEnableUninitializedUI,
-		TEXT("Enables alert information for uninitalized properties. Requires IDO.Enable=true")
+		TEXT("Enables alert information for uninitialized properties. Requires IDO.Enable=true")
 	);
 
 	bool bEnableIDOImpersonationOnSave = true;

@@ -1337,7 +1337,7 @@ FORCEINLINE void AddToClassMap(FUObjectHashTables& ThreadHash, UObjectBase* Obje
 	{
 		check(Object->GetClass());
 #if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
-		Object->ObjectListInternalIndex =
+		Object->GetObjectHashInternalIndex() = 
 #endif
 		ThreadHash.ClassToObjectListMap.FindOrAdd(Object->GetClass()).Add(Object);
 	}
@@ -1417,10 +1417,10 @@ FORCEINLINE void RemoveFromClassMap(FUObjectHashTables& ThreadHash, UObjectBase*
 	{
 		auto& ObjectList = ThreadHash.ClassToObjectListMap.FindOrAdd(Object->GetClass());
 #if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
-		ensureMsgf(ObjectList[Object->ObjectListInternalIndex] == Object,
+		ensureMsgf(ObjectList[Object->GetObjectHashInternalIndex()] == Object,
 			TEXT("Object doesn't match the one stored in the ObjectList"));
-		ObjectList.Last()->ObjectListInternalIndex = Object->ObjectListInternalIndex;
-		ObjectList[Object->ObjectListInternalIndex] = ObjectList.Last();
+		ObjectList.Last()->GetObjectHashInternalIndex() = Object->GetObjectHashInternalIndex();
+		ObjectList[Object->GetObjectHashInternalIndex()] = ObjectList.Last();
 		ObjectList.Pop();
 #else
 		int32 NumRemoved = ObjectList.Remove(Object);

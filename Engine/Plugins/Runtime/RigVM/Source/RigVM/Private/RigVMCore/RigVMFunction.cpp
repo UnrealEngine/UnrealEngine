@@ -274,7 +274,8 @@ const FName& FRigVMFunction::GetArgumentNameForOperandIndex(int32 InOperandIndex
 		return (*FactoryArgumentNames)[InOperandIndex];
 	}
 
-	check(ArgumentNames.IsValidIndex(InOperandIndex));
+	checkf(ArgumentNames.IsValidIndex(InOperandIndex), TEXT("RigVMFunction %s: Invalid operand index %d/%d"), 
+		*Name, InOperandIndex, InTotalOperands);
 	return ArgumentNames[InOperandIndex];
 }
 

@@ -6,6 +6,7 @@
 #include "TestHarness.h"
 #include "TestObject.h"
 #include "UObject/Class.h"
+#include "UObject/GCObject.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectAnnotation.h"
 #include "Tasks/Task.h"

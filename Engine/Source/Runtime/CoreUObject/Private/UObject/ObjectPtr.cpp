@@ -63,7 +63,7 @@ FObjectPtr FObjectPtr::GetOuter() const
 		return FObjectPtr(ResolveObjectHandleNoRead(LocalHandle)->GetOuter());
 	}
 	UE::CoreUObject::Private::FPackedObjectRef PackedRef = UE::CoreUObject::Private::GetOuter(ReadObjectHandlePackedObjectRefNoCheck(LocalHandle));
-	FObjectPtr Ptr({ PackedRef.EncodedRef });
+	FObjectPtr Ptr(FObjectHandle{ PackedRef.EncodedRef });
 	return Ptr;
 }
 
@@ -75,7 +75,7 @@ FObjectPtr FObjectPtr::GetPackage() const
 		return FObjectPtr(ResolveObjectHandleNoRead(LocalHandle)->GetPackage());
 	}
 	UE::CoreUObject::Private::FPackedObjectRef PackedRef = UE::CoreUObject::Private::GetPackage(ReadObjectHandlePackedObjectRefNoCheck(LocalHandle));
-	FObjectPtr Ptr({ PackedRef.EncodedRef });
+	FObjectPtr Ptr(FObjectHandle{ PackedRef.EncodedRef });
 	return Ptr;
 }
 

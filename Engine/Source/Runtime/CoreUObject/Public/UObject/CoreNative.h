@@ -23,6 +23,11 @@ struct FNameNativePtrPair
 	FNativeFuncPtr Pointer;
 };
 
+namespace UE::CodeGen
+{
+	struct FClassNativeFunction;
+}
+
 /** A struct that maps a string name to a native function */
 struct FNativeFunctionRegistrar
 {
@@ -34,5 +39,8 @@ struct FNativeFunctionRegistrar
 	// overload for types generated from blueprints, which can have unicode names:
 	static COREUOBJECT_API void RegisterFunction(class UClass* Class, const WIDECHAR* InName, FNativeFuncPtr InPointer);
 
+#if !UE_WITH_CONSTINIT_UOBJECT
+	static COREUOBJECT_API void RegisterFunctions(class UClass* Class, TConstArrayView<UE::CodeGen::FClassNativeFunction> InFunctions);
 	static COREUOBJECT_API void RegisterFunctions(class UClass* Class, const FNameNativePtrPair* InArray, int32 NumFunctions);
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 };

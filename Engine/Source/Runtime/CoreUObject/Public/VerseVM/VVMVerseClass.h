@@ -153,6 +153,40 @@ public:
 		FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions);
 	explicit UVerseClass(const FObjectInitializer& ObjectInitializer);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	consteval UVerseClass(
+		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
+		UE::CodeGen::ConstInit::FUFieldParams UFieldParams,
+		UE::CodeGen::ConstInit::FStructParams StructParams,
+		UE::CodeGen::ConstInit::FClassParams ClassParams,
+		UE::CodeGen::ConstInit::FVerseClassParams InVerseParams)
+		: Super(ObjectParams, UFieldParams, StructParams, ClassParams)
+		, CompiledInMangledPackageVersePath(InVerseParams.MangledPackageVersePath)
+		, SolClassFlags(VCLASS_UHTNative)
+		, TaskClasses(ConstEval)
+		, PersistentVars(ConstEval)
+		, SessionVars(ConstEval)
+		, VarAccessors(ConstEval)
+		, CompiledInPackageRelativeVersePath(InVerseParams.PackageRelativeVersePath)
+		, PackageRelativeVersePath(ConstEval)
+		, DisplayNameToUENameFunctionMap(ConstEval)
+		, DirectInterfaces(ConstEval)
+		, PropertiesWrittenByInitCDO(ConstEval)
+		, FunctionMangledNames(ConstEval)
+		, PredictsFunctionNames(ConstEval)
+		, PredictsVarNames(ConstEval)
+		, IntPropertyConstraints(ConstEval)
+		, DoublePropertyConstraints(ConstEval)
+#if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
+		, PreviousPathName(ConstEval)
+#endif // WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
+#if WITH_VERSE_VM
+		, VerseCallableThunks(InVerseParams.VerseCallableThunks)
+#endif
+	{
+	}
+#endif
+
 public:
 	//~ Begin UObjectBaseUtility interface
 	COREUOBJECT_API virtual UE::Core::FVersePath GetVersePath() const override;
@@ -197,6 +231,11 @@ private:
 	// End of UField interface.
 
 public:
+#if UE_WITH_CONSTINIT_UOBJECT
+	// CONSTINIT_UOBJECT_TODO: Size increase
+	const UTF8CHAR* CompiledInMangledPackageVersePath = nullptr;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 	UPROPERTY()
 	uint32 SolClassFlags = VCLASS_None;
 
@@ -222,6 +261,11 @@ public:
 
 	UPROPERTY()
 	FName MangledPackageVersePath; // Storing as FName since it's shared between classes
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	// CONSTINIT_UOBJECT_TODO: Size increase
+	const UTF8CHAR* CompiledInPackageRelativeVersePath = nullptr;
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 	UPROPERTY()
 	FString PackageRelativeVersePath;
@@ -490,6 +534,7 @@ public:
 #endif
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Set a table of thunks for native functions callable from Verse. Parameter should be a static array as it will not be copied.
 	COREUOBJECT_API void SetVerseCallableThunks(const FVerseCallableThunk* InThunks, uint32 NumThunks);
 	COREUOBJECT_API void BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath);
 #endif
@@ -518,7 +563,7 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	TArray<FVerseCallableThunk> VerseCallableThunks;
+	TConstArrayView<FVerseCallableThunk> VerseCallableThunks;
 #endif
 
 	const FVniTypeDesc* NativeTypeDesc{nullptr};

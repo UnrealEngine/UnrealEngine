@@ -31,10 +31,7 @@ void UUserDefinedEnum::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 	if (Ar.IsLoading() && Ar.IsPersistent())
 	{
-		for (int32 i = 0; i < Names.Num(); ++i)
-		{
-			Names[i].Value = i;
-		}
+		Names.MakeValuesSequentialFromZero();
 
 		if (Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::StableUserDefinedEnumDisplayNames)
 		{
@@ -230,7 +227,12 @@ bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm I
 	{
 		RemoveNamesFromPrimaryList();
 	}
-	Names = InNames;
+
+	const int64 MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
+
+	// Add a placeholder to the end of Names for the max element we're going to generate so that we don't need to reallocate
+	Names.Empty();
+	Names.InitializeWithPlaceholder(InNames, MaxEnumValue);
 	CppForm = InCppForm;
 	EnumFlags = InFlags;
 
@@ -245,13 +247,15 @@ bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm I
 		const int64 MaxEnumItemIndex = GetValueByName(MaxEnumItem);
 		if ((MaxEnumItemIndex == INDEX_NONE) && (LookupEnumName(GetPackage()->GetFName(), MaxEnumItem) == INDEX_NONE))
 		{
-			int64 MaxEnumValue = (InNames.Num() == 0)? 0 : GetMaxEnumValue() + 1;
-			Names.Emplace(MaxEnumItem, MaxEnumValue);
+			Names.UsePlaceholder(MaxEnumItem, MaxEnumValue);
+			check(Names.Num() == (InNames.Num() + 1));
 			AddNamesToPrimaryList();
 			return true;
 		}
 	}
 
+	Names.DiscardPlaceholder();
+	check(Names.Num() == InNames.Num());
 	UE_LOG(LogClass, Error, TEXT("Unable to generate enum MAX entry due to name collision. Enum: %s"), *GetPathName());
 
 	return false;

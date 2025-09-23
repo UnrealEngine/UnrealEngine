@@ -4453,7 +4453,7 @@ public:
 
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) override;
 
-	virtual void NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) override;
+	virtual void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) override;
 
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) override;
 
@@ -10939,8 +10939,8 @@ void FAsyncLoadingThread2::NotifyConstructedDuringAsyncLoading(UObject* Object, 
 }
 
 void FAsyncLoadingThread2::NotifyRegistrationEvent(
-	const TCHAR* PackageName,
-	const TCHAR* Name,
+	FName PackageName,
+	FName Name,
 	ENotifyRegistrationType NotifyRegistrationType,
 	ENotifyRegistrationPhase NotifyRegistrationPhase,
 	UObject* (*InRegister)(),
@@ -10950,7 +10950,9 @@ void FAsyncLoadingThread2::NotifyRegistrationEvent(
 	if (NotifyRegistrationPhase == ENotifyRegistrationPhase::NRP_Finished)
 	{
 		ensureMsgf(FinishedObject, TEXT("FinishedObject was not provided by NotifyRegistrationEvent when called with ENotifyRegistrationPhase::NRP_Finished, see call stack for offending code."));
-		GlobalImportStore.AddScriptObject(PackageName, Name, FinishedObject);
+		FNameBuilder PackageNameBuilder(PackageName);
+		FNameBuilder NameBuilder(Name);
+		GlobalImportStore.AddScriptObject(PackageNameBuilder.ToView(), NameBuilder.ToView(), FinishedObject);
 	}
 }
 

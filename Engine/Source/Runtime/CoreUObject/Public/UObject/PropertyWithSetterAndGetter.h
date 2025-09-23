@@ -19,6 +19,16 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	template<typename... ArgTypes>
+	consteval TPropertyWithSetterAndGetter(SetterFuncPtr InSetterFunc, GetterFuncPtr InGetterFunc, UE::CodeGen::ConstInit::FPropertyParams PropertyParams, ArgTypes&&... InArgs)
+		: PropertyBaseClass(PropertyParams, Forward<ArgTypes>(InArgs)...)
+		, SetterFunc(InSetterFunc)
+		, GetterFunc(InGetterFunc)
+	{
+	}
+#endif
+
 	virtual bool HasSetter() const override
 	{
 		return !!SetterFunc;

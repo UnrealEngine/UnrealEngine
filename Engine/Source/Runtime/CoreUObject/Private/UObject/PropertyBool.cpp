@@ -29,32 +29,11 @@ FBoolProperty::FBoolProperty(FFieldVariant InOwner, const UECodeGen_Private::FBo
 	, ByteMask(1)
 	, FieldMask(1)
 {
-	auto DoDetermineBitfieldOffsetAndMask = [](uint32& Offset, uint32& BitMask, void (*SetBit)(void* Obj), const SIZE_T SizeOf)
-	{
-		TUniquePtr<uint8[]> Buffer = MakeUnique<uint8[]>(SizeOf);
-
-		SetBit(Buffer.Get());
-
-		// Here we are making the assumption that bitfields are aligned in the struct. Probably true.
-		// If not, it may be ok unless we are on a page boundary or something, but the check will fire in that case.
-		// Have faith.
-		for (uint32 TestOffset = 0; TestOffset < SizeOf; TestOffset++)
-		{
-			if (uint8 Mask = Buffer[TestOffset])
-			{
-				Offset = TestOffset;
-				BitMask = (uint32)Mask;
-				check(FMath::RoundUpToPowerOfTwo(BitMask) == BitMask); // better be only one bit on
-				break;
-			}
-		}
-	};
-
 	uint32 Offset = 0;
 	uint32 BitMask = 0;
 	if (Prop.SetBitFunc)
 	{
-		DoDetermineBitfieldOffsetAndMask(Offset, BitMask, Prop.SetBitFunc, Prop.SizeOfOuter);
+		DetermineBitfieldOffsetAndMask(Offset, BitMask, Prop.SetBitFunc, Prop.SizeOfOuter);
 		check(BitMask);
 	}
 
@@ -116,6 +95,27 @@ void FBoolProperty::SetBoolSize( const uint32 InSize, const bool bIsNativeBool, 
 	check(ByteMask != 0);
 }
 
+void FBoolProperty::DetermineBitfieldOffsetAndMask(uint32& Offset, uint32& BitMask, void (*SetBit)(void* Obj), SIZE_T SizeOf)
+{
+	TUniquePtr<uint8[]> Buffer = MakeUnique<uint8[]>(SizeOf);
+
+	SetBit(Buffer.Get());
+
+	// Here we are making the assumption that bitfields are aligned in the struct. Probably true.
+	// If not, it may be ok unless we are on a page boundary or something, but the check will fire in that case.
+	// Have faith.
+	for (uint32 TestOffset = 0; TestOffset < SizeOf; TestOffset++)
+	{
+		if (uint8 Mask = Buffer[TestOffset])
+		{
+			Offset = TestOffset;
+			BitMask = (uint32)Mask;
+			check(FMath::RoundUpToPowerOfTwo(BitMask) == BitMask); // better be only one bit on
+			break;
+		}
+	}
+}
+
 int32 FBoolProperty::GetMinAlignment() const
 {
 	int32 Alignment = 0;
@@ -136,6 +136,25 @@ int32 FBoolProperty::GetMinAlignment() const
 }
 void FBoolProperty::LinkInternal(FArchive& Ar)
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (IsNative())
+	{
+		// Calculate bit mask settings since we couldn't do it at compile time
+		bool bIsNativeBool = IsNativeBool();
+		uint32 Offset = 0;
+		uint32 BitMask = 0;
+		if (SetBitFunc)
+		{
+			// Outer's PropertiesSize was set to sizeof() in constinit constructor
+			DetermineBitfieldOffsetAndMask(Offset, BitMask, SetBitFunc, GetOwnerChecked<UStruct>()->PropertiesSize);
+			check(BitMask);
+		}
+
+		SetOffset_Internal(Offset);
+		SetBoolSize(GetElementSize(), bIsNativeBool, BitMask);
+	}
+#endif
+
 	check(FieldSize != 0);
 	SetElementSize(FieldSize);
 	if (IsNativeBool())

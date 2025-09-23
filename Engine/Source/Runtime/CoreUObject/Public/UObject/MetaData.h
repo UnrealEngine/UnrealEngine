@@ -9,6 +9,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/ObjectMacros.h"
@@ -79,6 +80,13 @@ public:
 	void RemapObjectKeys(FName OldPackageName, FName NewPackageName);
 
 public:
+	[[nodiscard]] FMetaData() = default;
+	[[nodiscard]] explicit consteval FMetaData(EConstEval)
+	: ObjectMetaDataMap(ConstEval)
+	, RootMetaDataMap(ConstEval)
+	{
+	}
+
 	// MetaData utility functions
 
 	/**

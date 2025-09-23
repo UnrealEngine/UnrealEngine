@@ -12,7 +12,6 @@ IMPLEMENT_FIELD(FUInt32Property)
 IMPLEMENT_FIELD(FUInt64Property)
 IMPLEMENT_FIELD(FFloatProperty)
 IMPLEMENT_FIELD(FDoubleProperty)
-IMPLEMENT_FIELD(FLargeWorldCoordinatesRealProperty)
 
 FNumericProperty::FNumericProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: FProperty(InOwner, InName, InObjectFlags)

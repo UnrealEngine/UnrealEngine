@@ -60,7 +60,12 @@ namespace UE::CoreUObject::Private
 	struct FObjectHandlePrivate
 	{
 		//Stores either FPackedObjectRef or a UObject*
-		TSAN_ATOMIC(UPTRINT) PointerOrRef;
+		// Pointer union member is for constinit initialization where we want the linker to be able to do relocations for us within a binary.
+		union 
+		{
+			TSAN_ATOMIC(UPTRINT) PointerOrRef;
+			const void* Pointer;
+		};
 
 		UE_FORCEINLINE_HINT UPTRINT GetPointerOrRef() const
 		{
@@ -71,6 +76,51 @@ namespace UE::CoreUObject::Private
 		{
 			return PointerOrRef != 0;
 		}
+
+		// When using TSAN, PointerOrRef has non-trivial copy construction so we need to explicitly implement constructors to handle the union.
+		// This means this type can't use aggregate initialization even when TSAN is disabled
+		FObjectHandlePrivate()
+		: PointerOrRef(0)
+		{
+		}
+		~FObjectHandlePrivate() = default;
+		[[nodiscard]] constexpr explicit FObjectHandlePrivate(const void* InPointer)
+			: Pointer(InPointer)
+		{
+		}
+		[[nodiscard]] explicit FObjectHandlePrivate(UPTRINT Packed)
+			: PointerOrRef(Packed)
+		{
+		}
+#if USING_THREAD_SANITISER || USING_INSTRUMENTATION
+		[[nodiscard]] constexpr FObjectHandlePrivate(const FObjectHandlePrivate& Other)
+		{
+			UE_IF_CONSTEVAL
+			{
+				Pointer = Other.Pointer;
+			}
+			else
+			{
+				PointerOrRef = Other.PointerOrRef;
+			}
+		}
+		constexpr FObjectHandlePrivate& operator=(const FObjectHandlePrivate& Other)
+		{
+			UE_IF_CONSTEVAL
+			{
+				Pointer = Other.Pointer;
+			}
+			else
+			{
+				PointerOrRef = Other.PointerOrRef;
+			}
+			return *this;
+		}
+#else // USING_THREAD_SANITISER || USING_INSTRUMENTATION
+		constexpr FObjectHandlePrivate(const FObjectHandlePrivate&) = default;
+		constexpr FObjectHandlePrivate& operator=(const FObjectHandlePrivate&) = default;
+#endif // USING_THREAD_SANITISER || USING_INSTRUMENTATION
+
 	};
 
 	/* Returns the packed object ref for this object IF one exists otherwise returns a null PackedObjectRef */
@@ -79,16 +129,23 @@ namespace UE::CoreUObject::Private
 	/* Creates and ObjectRef from a packed object ref*/
 	COREUOBJECT_API FObjectRef MakeObjectRef(FPackedObjectRef Handle);
 
+
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 
 	struct FRemoteObjectHandlePrivate
 	{
-		UPTRINT PointerOrHandle;
+		// Stores either FRemoteObjectStub* or a UObject*
+		// Pointer union member is for constinit initialization where we want the linker to be able to do relocations for us within a binary.
+		union
+		{
+			TSAN_ATOMIC(UPTRINT) PointerOrHandle;
+			const void* Pointer;
+		};
 
 		FRemoteObjectHandlePrivate() = default;
-		explicit FRemoteObjectHandlePrivate(UObject* Object)
+		explicit constexpr FRemoteObjectHandlePrivate(UObject* Object)
+			: Pointer(Object)
 		{
-			PointerOrHandle = UPTRINT(Object);
 		}
 		explicit FRemoteObjectHandlePrivate(UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
 		{
@@ -111,7 +168,7 @@ namespace UE::CoreUObject::Private
 	///these functions are always defined regardless of UE_WITH_OBJECT_HANDLE_LATE_RESOLVE value
 
 	/* Makes a resolved FObjectHandle from an UObject. */
-	inline FObjectHandle MakeObjectHandle(UObject* Object);
+	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object);
 
 	/* Returns the UObject from Handle and the handle is updated cache the resolved UObject */
 	inline UObject* ResolveObjectHandle(FObjectHandle& Handle);
@@ -357,16 +414,29 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FRemoteObjectHandlePrivate H
 
 namespace UE::CoreUObject::Private
 {
-	inline FObjectHandle MakeObjectHandle(UObject* Object)
-	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-		return { UPTRINT(Object) };
-#elif UE_WITH_REMOTE_OBJECT_HANDLE
-		return FObjectHandle(Object);
-#else
-		return Object;
-#endif
+	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object)
+	{
+		UE_IF_CONSTEVAL
+		{
+			return FObjectHandle(Object);
+		}
+		else
+		{ 
+			return FObjectHandle(UPTRINT(Object));
+		}
 	}
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object)
+	{
+		return FObjectHandle(Object);
+	}
+#else
+	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object)
+	{
+		return Object;
+	}
+#endif
 
 	inline UObject* ResolveObjectHandle(FObjectHandle& Handle)
 	{
@@ -385,7 +455,7 @@ namespace UE::CoreUObject::Private
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	inline FPackedObjectRef ReadObjectHandlePackedObjectRefNoCheck(FObjectHandle Handle)
 	{
-		return { Handle.PointerOrRef };
+		return FPackedObjectRef{ Handle.PointerOrRef };
 	}
 #endif
 

@@ -26,6 +26,13 @@ public:
 	 **/
 	COREUOBJECT_API FVerseDynamicProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FVerseDynamicProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 	// UHT interface
 	COREUOBJECT_API virtual FString GetCPPMacroType(FString& ExtendedTypeText) const override;
 	// End of UHT interface

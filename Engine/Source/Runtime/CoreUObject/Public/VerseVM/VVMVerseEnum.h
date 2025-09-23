@@ -38,6 +38,25 @@ class UVerseEnum : public UEnum
 public:
 	COREUOBJECT_API UVerseEnum(const FObjectInitializer& ObjectInitialzer);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	consteval UVerseEnum(
+		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
+		UE::CodeGen::ConstInit::FUFieldParams UFieldParams,
+		UE::CodeGen::ConstInit::FEnumParams EnumParams,
+		UE::CodeGen::ConstInit::FVerseEnumParams InEnumParams)
+		: Super(ObjectParams, UFieldParams, EnumParams)
+		, CompiledInQualifiedName(InEnumParams.QualifiedName)
+		, VerseEnumFlags(EVerseEnumFlags::UHTNative)
+		, QualifiedName(ConstEval)
+	{
+	}
+#endif
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	// CONSTINIT_UOBJECT_TODO: Size increase
+	const UTF8CHAR* CompiledInQualifiedName = nullptr;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 	UPROPERTY()
 	EVerseEnumFlags VerseEnumFlags = EVerseEnumFlags::None;
 

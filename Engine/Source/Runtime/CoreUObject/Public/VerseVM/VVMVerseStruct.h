@@ -52,6 +52,28 @@ public:
 		SIZE_T ExplicitAlignment = 0);
 	COREUOBJECT_API explicit UVerseStruct(const FObjectInitializer& ObjectInitializer);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	consteval UVerseStruct(
+		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
+		UE::CodeGen::ConstInit::FUFieldParams UFieldParams,
+		UE::CodeGen::ConstInit::FStructParams StructParams,
+		UE::CodeGen::ConstInit::FScriptStructParams ScriptStructParams,
+		UE::CodeGen::ConstInit::FVerseStructParams InVerseParams)
+		: Super(ObjectParams, UFieldParams, StructParams, ScriptStructParams)
+		, CompiledInQualifiedName(InVerseParams.QualifiedName)
+		, VerseClassFlags(VCLASS_UHTNative)
+		, QualifiedName(ConstEval)
+		, Guid(InVerseParams.GuidA, InVerseParams.GuidB, InVerseParams.GuidC, InVerseParams.GuidD)
+		, IntPropertyConstraints(ConstEval)
+		, DoublePropertyConstraints(ConstEval)
+	{
+	}
+#endif
+#if UE_WITH_CONSTINIT_UOBJECT
+	// CONSTINIT_UOBJECT_TODO: This increases size
+	const UTF8CHAR* CompiledInQualifiedName = nullptr;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 	/** EVerseClassFlags */
 	UPROPERTY()
 	uint32 VerseClassFlags = 0;

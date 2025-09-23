@@ -44,10 +44,19 @@ Field.cpp: Defines FField property system fundamentals
 #include "UObject/TextProperty.h"
 #include "UObject/EnumProperty.h"
 
-FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, uint64 InCastFlags, FFieldClass* InSuperClass, FField* (*ConstructFnPtr)(const FFieldVariant&, const FName&, EObjectFlags))
-	: Id(InId)
+#if UE_WITH_CONSTINIT_UOBJECT
+FRegisterFieldClass::FRegisterFieldClass(FFieldClass* InFieldClass, const TCHAR* InCppName)
+{
+	InFieldClass->Name = &InCppName[1];
+	FFieldClass::GetAllFieldClasses().Add(InFieldClass);
+	FFieldClass::GetNameToFieldClassMap().Add(InFieldClass->Name, InFieldClass);
+}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
+FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FField* (*ConstructFnPtr)(const FFieldVariant&, const FName&, EObjectFlags))
+	: ClassFlags(CLASS_None)
+	, Id(InId)
 	, CastFlags(InCastFlags)
-	, ClassFlags(CLASS_None)
 	, SuperClass(InSuperClass)
 	, DefaultObject(nullptr)
 	, ConstructFn(ConstructFnPtr)
@@ -120,7 +129,7 @@ FFieldVariant FFieldVariant::GetOwnerVariant() const
 	}
 	else
 	{
-		return Container.Field->GetOwnerVariant();
+		return ToFieldUnsafe()->GetOwnerVariant();
 	}
 }
 
@@ -130,7 +139,7 @@ bool FFieldVariant::IsA(const UClass* InClass) const
 }
 bool FFieldVariant::IsA(const FFieldClass* InClass) const
 {
-	return !IsUObject() && Container.Field && Container.Field->IsA(InClass);
+	return !IsUObject() && ToFieldUnsafe() && ToFieldUnsafe()->IsA(InClass);
 }
 
 UClass* FFieldVariant::GetOwnerClass() const
@@ -142,7 +151,7 @@ UClass* FFieldVariant::GetOwnerClass() const
 	}
 	else
 	{
-		return Container.Field->GetOwnerClass();
+		return ToFieldUnsafe()->GetOwnerClass();
 	}
 }
 
@@ -154,7 +163,7 @@ FString FFieldVariant::GetFullName() const
 	}
 	else
 	{
-		return Container.Field->GetFullName();
+		return ToFieldUnsafe()->GetFullName();
 	}
 }
 
@@ -166,7 +175,7 @@ FString FFieldVariant::GetPathName() const
 	}
 	else
 	{
-		return Container.Field->GetPathName();
+		return ToFieldUnsafe()->GetPathName();
 	}
 }
 
@@ -178,7 +187,7 @@ FString FFieldVariant::GetName() const
 	}
 	else
 	{
-		return Container.Field->GetName();
+		return ToFieldUnsafe()->GetName();
 	}
 }
 
@@ -190,7 +199,7 @@ FName FFieldVariant::GetFName() const
 	}
 	else
 	{
-		return Container.Field->GetFName();
+		return ToFieldUnsafe()->GetFName();
 	}
 }
 
@@ -203,7 +212,7 @@ FString FFieldVariant::GetClassName() const
 	}
 	else
 	{
-		return Container.Field->GetClass()->GetName();
+		return ToFieldUnsafe()->GetClass()->GetName();
 	}
 }
 
@@ -216,7 +225,7 @@ bool FFieldVariant::IsNative() const
 	}
 	else
 	{
-		return Container.Field->IsNative();
+		return ToFieldUnsafe()->IsNative();
 	}
 }
 
@@ -229,7 +238,7 @@ UPackage* FFieldVariant::GetOutermost() const
 	}
 	else
 	{
-		return Container.Field->GetOutermost();
+		return ToFieldUnsafe()->GetOutermost();
 	}
 }
 
@@ -242,7 +251,7 @@ bool FFieldVariant::IsValidLowLevel() const
 	}
 	else
 	{
-		return !!Container.Field;
+		return !!ToFieldUnsafe();
 	}
 }
 
@@ -256,7 +265,7 @@ bool FFieldVariant::HasMetaData(const FName& Key) const
 	}
 	else
 	{
-		return Container.Field->HasMetaData(Key);
+		return ToFieldUnsafe()->HasMetaData(Key);
 	}
 }
 #endif // WITH_METADATA
@@ -270,6 +279,17 @@ FField* FField::Construct(const FFieldVariant& InOwner, const FName& InName, EOb
 	// Can't construct an abstract type
 	return nullptr;
 }
+#if UE_WITH_CONSTINIT_UOBJECT
+constinit TNoDestroy<FFieldClass> FField::ConstInitClass(
+    NoDestroyConstEval,
+    ConstEval,
+    TEXT("FField"),
+    FField::StaticClassCastFlagsPrivate(),
+    FField::StaticClassCastFlags(),
+    nullptr,
+    (FFieldClass::FConstructFunction*)&FField::Construct // Explicit cast required to select overload for template argument
+);
+#endif // UE_WITH_CONSTINIT_UOBJECT
 FFieldClass* FField::StaticClass()
 {
 	static FFieldClass StaticFieldClass(TEXT("FField"), FField::StaticClassCastFlagsPrivate(), FField::StaticClassCastFlags(), nullptr, &FField::Construct);
@@ -278,13 +298,14 @@ FFieldClass* FField::StaticClass()
 
 FField::FField(EInternal InInernal, FFieldClass* InClass)
 	: ClassPrivate(InClass)
-	, Owner((FField*)nullptr)
+	, Owner(nullptr)
 	, Next(nullptr)
 	, FlagsPrivate(RF_NoFlags)
 #if WITH_METADATA
 	, MetaDataMap(nullptr)
 #endif // WITH_METADATA
 {
+	checkSlow(ClassPrivate);
 }
 
 FField::FField(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
@@ -1174,6 +1195,25 @@ FField* FindFPropertyByPath(const TCHAR* InFieldPath)
 	}
 	return FoundField;
 }
+
+#if WITH_TESTS
+
+#include "Tests/TestHarnessAdapter.h"
+#if WITH_LOW_LEVEL_TESTS
+#include "TestCommon/Expectations.h"
+#endif
+
+TEST_CASE_NAMED(FFieldVariantTest, "System::CoreUObject::FFieldVariant", "[CoreUObject]")
+{
+	FFieldVariant NullObjectVariant((UObject*)nullptr);
+	CHECK_MESSAGE("Null object coerces to false", !NullObjectVariant);
+	FFieldVariant NullFieldVariant((FField*)nullptr);
+	CHECK_MESSAGE("Null field coerces to false", !NullFieldVariant);
+
+	// Fails, impact of changing behavior is unknown at this time
+	// CHECK_EQUALS("Nulls equal to each other", NullObjectVariant, NullFieldVariant);
+}
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 

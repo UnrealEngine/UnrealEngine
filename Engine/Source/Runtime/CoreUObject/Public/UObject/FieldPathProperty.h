@@ -39,6 +39,17 @@ public:
 	 **/
 	COREUOBJECT_API FFieldPathProperty(FFieldVariant InOwner, const UECodeGen_Private::FFieldPathPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	consteval FFieldPathProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		FFieldClass* InPropertyClass
+	)
+		: Super(InBaseParams)
+		, PropertyClass(InPropertyClass)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API explicit FFieldPathProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA

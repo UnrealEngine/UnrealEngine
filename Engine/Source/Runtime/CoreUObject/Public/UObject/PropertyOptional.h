@@ -13,7 +13,7 @@
 //
 struct FOptionalPropertyLayout
 {
-	explicit FOptionalPropertyLayout(FProperty* InValueProperty)
+	explicit constexpr FOptionalPropertyLayout(FProperty* InValueProperty)
 		: ValueProperty(InValueProperty)
 	{
 		check(ValueProperty);
@@ -150,7 +150,7 @@ struct FOptionalPropertyLayout
 	
 protected:
 
-	FOptionalPropertyLayout() : ValueProperty(nullptr) {}
+	constexpr FOptionalPropertyLayout() : ValueProperty(nullptr) {}
 
 	// Variables
 	FProperty* ValueProperty; // The type of the inner value
@@ -189,6 +189,19 @@ public:
 
 	UE_API FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
 	UE_API FOptionalProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop);
+
+#if UE_WITH_CONSTINIT_UOBJECT
+	consteval FOptionalProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		FProperty* InValueProperty
+	)
+		: Super(InBaseParams)
+		, FOptionalPropertyLayout(InValueProperty)
+	{
+		// CONSTINIT_UOBJECT_TODO: Inner property element size at compile time (currently populated during LinkInternal)
+	}
+#endif
+
 	UE_API virtual ~FOptionalProperty();
 
 	// Sets the optional property's value property.

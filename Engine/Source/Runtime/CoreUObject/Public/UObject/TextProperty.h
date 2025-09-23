@@ -35,6 +35,13 @@ public:
 	 **/
 	COREUOBJECT_API FTextProperty(FFieldVariant InOwner, const UECodeGen_Private::FTextPropertyParams& Prop);
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit consteval FTextProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: Super(InBaseParams)
+	{
+	}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	explicit FTextProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA

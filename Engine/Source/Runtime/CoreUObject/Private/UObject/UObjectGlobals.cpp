@@ -93,9 +93,8 @@
 #include "VerseVM/VVMVerseClass.h"
 #if WITH_VERSE_BPVM
 #include "VerseVM/VBPVMDynamicProperty.h"
-#else
-#include "UObject/VerseValueProperty.h"
 #endif
+#include "UObject/VerseValueProperty.h"
 
 DEFINE_LOG_CATEGORY(LogUObjectGlobals);
 
@@ -3799,8 +3798,8 @@ UObject* StaticAllocateObject
 					// This index must be preserved, even if a reconstructed object is reverted as the
 					// table is not instrumented by AutoRTFM.
 					char* ObjectStart = reinterpret_cast<char*>(Obj);
-					char* InternalIndexStart = reinterpret_cast<char*>(&Obj->ObjectListInternalIndex);
-					char* InternalIndexEnd = InternalIndexStart + sizeof(Obj->ObjectListInternalIndex);
+					char* InternalIndexStart = reinterpret_cast<char*>(&Obj->GetObjectHashInternalIndex());
+					char* InternalIndexEnd = InternalIndexStart + sizeof(Obj->GetObjectHashInternalIndex());
 					char* ObjectEnd = ObjectStart + TotalSize;
 					AutoRTFM::RecordOpenWriteNoMemoryValidation(ObjectStart, InternalIndexStart - ObjectStart);
 					AutoRTFM::RecordOpenWriteNoMemoryValidation(InternalIndexEnd, ObjectEnd - InternalIndexEnd);
@@ -6273,6 +6272,7 @@ FString FAssetMsg::GetAssetLogString(const UObject* Object, const FString& Messa
 	return ensure(Object) ? GetAssetLogString(*Object->GetOutermost()->GetName(), Message) : FString();
 }
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 namespace UECodeGen_Private
 {
 	template <typename PropertyType, typename PropertyParamsType>
@@ -6538,10 +6538,12 @@ namespace UECodeGen_Private
 			case EPropertyGenFlags::VerseValue:
 			{
 #if WITH_VERSE_BPVM
+				static_assert(std::is_same_v<FVerseDynamicProperty, FVerseValueProperty>);
 				// NOTE: When this code is removed, make sure to remove the NewVerseDynamicProperty method chain and
 				// merge NewFProperty back into this source file from the UObjectGlobalsInternal.h.
 				NewProp = NewFProperty<FVerseDynamicProperty, FVerseValuePropertyParams>(Outer, *PropBase);
 #else
+				static_assert(std::is_same_v<FVRestValueProperty, FVerseValueProperty>);
 				NewProp = NewFProperty<FVRestValueProperty, FVerseValuePropertyParams>(Outer, *PropBase);
 #endif
 			}
@@ -6725,8 +6727,6 @@ namespace UECodeGen_Private
 		TArray<UFunction*> Delegates;
 		Delegates.Reserve(Params.NumSingletons);
 #endif
-		TCHAR PackageName[FName::StringBufferSize];
-		NewPackage->GetFName().ToString(PackageName);
 		for (UObject* (*const *SingletonFunc)() = Params.SingletonFuncArray, *(*const *SingletonFuncEnd)() = SingletonFunc + Params.NumSingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
 		{
 			UObject* Object = (*SingletonFunc)();
@@ -6739,9 +6739,7 @@ namespace UECodeGen_Private
 			if (Object->GetOuter() == NewPackage)
 			{
 				// Notify loader of new top level noexport objects like UScriptStruct, UDelegateFunction and USparseDelegateFunction
-				TCHAR ObjectName[FName::StringBufferSize];
-				Object->GetFName().ToString(ObjectName);
-				NotifyRegistrationEvent(PackageName, ObjectName, ENotifyRegistrationType::NRT_NoExportObject, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Object);
+				NotifyRegistrationEvent(NewPackage->GetFName(), Object->GetFName(), ENotifyRegistrationType::NRT_NoExportObject, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Object);
 			}
 		}
 #if WITH_RELOAD
@@ -6749,6 +6747,7 @@ namespace UECodeGen_Private
 #endif
 	}
 } // namespace UECodeGen_Private
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 void FReferenceCollector::AddStableReferenceSetFwd(TSet<FObjectPtr>* Objects)
 {

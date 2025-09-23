@@ -14,7 +14,7 @@
 inline FObjectHandle MakeUnresolvedHandle(const UObject* Obj)
 {
 	UE::CoreUObject::Private::FPackedObjectRef PackedObjectRef = UE::CoreUObject::Private::MakePackedObjectRef(Obj);
-	return { PackedObjectRef.EncodedRef };
+	return FObjectHandle{ PackedObjectRef.EncodedRef };
 }
 
 #endif

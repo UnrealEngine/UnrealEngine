@@ -603,6 +603,11 @@ void UMaterialInterface::InitDefaultMaterials()
 		static int32 RecursionLevel = 0;
 		RecursionLevel++;
 
+		// Explicitly initialize UMaterialInterface and UMaterial CDOs in this order to avoid issues with recursion and
+		// async loading depending on initialization order of compiled-in UObjects.
+		// i.e. when UE_WITH_CONSTINIT_UOBJECT is set.
+		UMaterialInterface::StaticClass()->GetDefaultObject();
+		UMaterial::StaticClass()->GetDefaultObject();
 		
 #if WITH_EDITOR
 		GPowerToRoughnessMaterialFunction = LoadObject< UMaterialFunction >(nullptr, TEXT("/Engine/Functions/Engine_MaterialFunctions01/Shading/PowerToRoughness.PowerToRoughness"), nullptr, LOAD_None, nullptr);
