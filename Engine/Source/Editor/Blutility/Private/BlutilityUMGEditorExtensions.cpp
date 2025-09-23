@@ -60,7 +60,7 @@ public:
 										{
 											if (UEditorUtilityWidgetBlueprint* EditorWidget = Cast<UEditorUtilityWidgetBlueprint>(WidgetBlueprintEditor->GetBlueprintObj()))
 											{
-												GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>()->SpawnAndRegisterTabWithId(EditorWidget, EditorWidget->GetFName());
+												GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>()->SpawnAndRegisterTabWithId(EditorWidget, FName("_ActiveTab"));
 											}
 										}
 									}),
@@ -73,7 +73,7 @@ public:
 											if (UEditorUtilityWidgetBlueprint* EditorWidget = Cast<UEditorUtilityWidgetBlueprint>(WidgetBlueprintEditor->GetBlueprintObj()))
 											{
 												// Editor Utility Prepends path on Tab Name
-												FName UtilityTabName = FName(*(EditorWidget->GetPathName() + EditorWidget->GetFName().ToString()));
+												FName UtilityTabName = FName(*(EditorWidget->GetPathName() + FString("_ActiveTab")));
 												return !GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>()->DoesTabExist(UtilityTabName);
 											}
 										}
@@ -96,7 +96,7 @@ public:
 											if (UEditorUtilityWidgetBlueprint* EditorWidget = Cast<UEditorUtilityWidgetBlueprint>(WidgetBlueprintEditor->GetBlueprintObj()))
 											{
 												// Editor Utility Prepends path on Tab Name
-												FName UtilityTabName = FName(*(EditorWidget->GetPathName() + EditorWidget->GetFName().ToString()));
+												FName UtilityTabName = FName(*(EditorWidget->GetPathName() + FString("_ActiveTab")));
 												GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>()->CloseTabByID(UtilityTabName);
 											}
 										}
@@ -110,7 +110,7 @@ public:
 											if (UEditorUtilityWidgetBlueprint* EditorWidget = Cast<UEditorUtilityWidgetBlueprint>(WidgetBlueprintEditor->GetBlueprintObj()))
 											{
 												// Editor Utility Prepends path on Tab Name
-												FName UtilityTabName = FName(*(EditorWidget->GetPathName() + EditorWidget->GetFName().ToString()));
+												FName UtilityTabName = FName(*(EditorWidget->GetPathName() + FString("_ActiveTab")));
 												return GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>()->DoesTabExist(UtilityTabName);
 											}
 										}
