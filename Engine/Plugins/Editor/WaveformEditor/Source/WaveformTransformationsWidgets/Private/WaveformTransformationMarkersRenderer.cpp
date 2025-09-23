@@ -456,7 +456,7 @@ FCursorReply FWaveformTransformationMarkerRenderer::OnCursorQuery(const FGeometr
 		return FCursorReply::Unhandled();
 	}
 
-	// Set resize on loop handle hover, loops are seperated as we want highlight interactions to superscede region highlights
+	// Set resize on loop handle hover, loops are separated as we want highlight interactions to superscede region highlights
 	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->CuesAndLoops)
 	{
 		const bool bIsLeftHandleHighlighted = IsPositionInLoopHandleArea(MousePosition, MyGeometry, CuePoint, true) || 
@@ -712,10 +712,7 @@ void FWaveformTransformationMarkerRenderer::SetIsPreviewingLoopRegion(double InS
 	check(StrongMarkersTransformation);
 	// Stop any current loop previewing so StartLoopTime is never greater than EndLoopTime (Other than when EndLoopTime is invalid)
 	StrongMarkersTransformation->ResetLoopPreviewing();
-
-	StrongMarkersTransformation->bIsPreviewingLoopRegion = bIsPreviewing;
-	StrongMarkersTransformation->StartLoopTime = InStartTime;
-	StrongMarkersTransformation->EndLoopTime = InEndTime;
+	StrongMarkersTransformation->SetLoopPreviewing();
 }
 
 FVector2D FWaveformTransformationMarkerRenderer::GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry)
@@ -868,10 +865,17 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
 	}
 
+	const float ContextMenuMaxSize = 750.0f;
+	const FVector2D ContexMenuMaxPosition(LocalWindowMaxPosition.X > ContextMenuMaxSize ? LocalWindowMaxPosition.X - ContextMenuMaxSize : 0.0f
+	                                     ,LocalWindowMaxPosition.Y > ContextMenuMaxSize ? LocalWindowMaxPosition.Y - ContextMenuMaxSize : 0.0f);
+	const FVector2D ContexMenuPosition( FMath::Min(LocalCursorPosition.X, ContexMenuMaxPosition.X),
+										FMath::Min(LocalCursorPosition.Y, ContexMenuMaxPosition.Y) );
+
 	TSharedRef<SWindow> MenuWindow = SNew(SWindow)
 		.AutoCenter(EAutoCenter::None)
-		.ScreenPosition(LocalCursorPosition)
-		.SizingRule(ESizingRule::FixedSize)
+		.Type(EWindowType::Menu)
+		.ScreenPosition(ContexMenuPosition)
+		.SizingRule(ESizingRule::Autosized)
 		.SupportsTransparency(EWindowTransparency::None)
 		.IsPopupWindow(true)
 		.CreateTitleBar(false)
@@ -886,7 +890,7 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 		.AutoHeight()
 		[
 			SNew(SButton)
-				.Text(LOCTEXT("WaveformTransformationMarkerRendererToggleLoop", "Toggle Loop Region"))
+				.Text(LOCTEXT("WaveformTransformationMarkerRendererToggleLoop", "Toggle between Marker - Loop Region"))
 				.OnClicked_Lambda([this, InCreateLoopMenuWindow = CreateLoopMenuWindow, WeakMarkersTransformation, CueToModify, MinLoopSize = MarkerInInteractionRange.GetMinLoopSize()]() -> FReply
 					{
 						if (TStrongObjectPtr<UWaveformTransformationMarkers> LockedMarkers = WeakMarkersTransformation.Pin())
@@ -905,8 +909,13 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 
 							LockedMarkers->Markers->EnableLoopRegion(CueToModify, !CueToModify->IsLoopRegion());
 
-							SetActiveLoopRegion(LockedMarkers->Markers->SelectedCue);
-							StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
+							LockedMarkers->Markers->SelectedCue = CueToModify->CuePointID;
+
+							if (StrongMarkersTransformation != nullptr)
+							{
+								SetActiveLoopRegion(LockedMarkers->Markers->SelectedCue);
+								StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
+							}
 						}
 
 						if (GEditor && GEditor->Trans)
@@ -920,7 +929,6 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 						}
 						return FReply::Handled();
 					})
-
 		];
 
 	MenuContent->AddSlot()

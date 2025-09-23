@@ -34,8 +34,12 @@ class UWaveCueArray : public UObject
 {
 	GENERATED_BODY()
 public:
-	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
-	
+#if WITH_EDITOR
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	UE_API void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
+
 	//If uninitialized, init Marker array
 	UE_API void InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers);
 	//Uninitialize and empty Marker array
@@ -107,9 +111,10 @@ public:
 	// When EndLoopTime is < 0 it skips processing the audio in FWaveTransformationMarkers::ProcessAudio 
 	UPROPERTY(EditAnywhere, Category = "Loop Preview")
 	double EndLoopTime = -1.0;
+protected:
 	UPROPERTY(EditAnywhere, Category = "Loop Preview")
 	bool bIsPreviewingLoopRegion = false;
-
+public:
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 
 	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
@@ -144,7 +149,7 @@ public:
 	UE_API FSoundWaveCuePoint* GetSelectedMarker() const;
 
 private:
-
+	
 	UE_API void PreviewSelectedLoop();
 	UE_API void SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing);
 	UE_API void SelectLoopRegionByKeyboard(const FKey& PressedKey);
