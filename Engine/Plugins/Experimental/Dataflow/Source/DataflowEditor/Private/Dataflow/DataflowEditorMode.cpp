@@ -242,8 +242,10 @@ void UDataflowEditorMode::RegisterDataflowTool(TSharedPtr<FUICommandInfo> UIComm
 
 void UDataflowEditorMode::AddNode(FName NewNodeType)
 {
-	const FName ConnectionType = FManagedArrayCollection::StaticType();
-	const FName ConnectionName("Collection");
+	const UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
+
+	const FName ConnectionType = ToolRegistry.HasToolInfoForNodeType(NewNodeType) ? ToolRegistry.GetAddNodeConnectionType(NewNodeType) : FManagedArrayCollection::StaticType();
+	const FName ConnectionName = ToolRegistry.HasToolInfoForNodeType(NewNodeType) ? ToolRegistry.GetAddNodeConnectionName(NewNodeType) : FName("Collection");
 
 	UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(ConnectionType);
 	checkf(CurrentlySelectedNode, TEXT("No node with FManagedArrayCollection output is currently selected in the Dataflow graph"));
@@ -260,7 +262,10 @@ void UDataflowEditorMode::AddNode(FName NewNodeType)
 
 bool UDataflowEditorMode::CanAddNode(FName NewNodeType) const
 {
-	const UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(FManagedArrayCollection::StaticType());
+	const UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
+	const FName ConnectionType = ToolRegistry.HasToolInfoForNodeType(NewNodeType) ? ToolRegistry.GetAddNodeConnectionType(NewNodeType) : FManagedArrayCollection::StaticType();
+	
+	const UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(ConnectionType);
 	if (CurrentlySelectedNode && GetToolManager())
 	{
 		const bool bToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);

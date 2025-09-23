@@ -24,7 +24,9 @@ namespace UE::MeshResizing
 				MeshResizingToolActions,                                                     // Tool action bindings
 				FSlateIcon(),                                                                // Button icon 
 				LOCTEXT("AddMeshWrapLandmarksNodeButtonText", "Mesh Resizing Landmarks"),    // Button text
-				FName("General"));                                                           // Tool category
+				FName("General"),                                                            // Tool category
+				FName("TObjectPtr<UDataflowMesh>"),                                          // AddNodeConnectionType
+				FName("Mesh"));                                                              // AddNodeConnectionName
 		}
 
 		virtual void ShutdownModule() override
