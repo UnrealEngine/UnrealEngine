@@ -818,12 +818,12 @@ public:
 
 		if (TargetSplitParam == SegmentRange.Min)
 		{
-			TargetSplitParam = Param::NextDistinct(TargetSplitParam);
+			TargetSplitParam = std::nextafter(TargetSplitParam, std::numeric_limits<float>::infinity());
 		}
 
 		if (TargetSplitParam == SegmentRange.Max)
 		{
-			TargetSplitParam = Param::PrevDistinct(TargetSplitParam);
+			TargetSplitParam = std::nextafter(TargetSplitParam, -std::numeric_limits<float>::infinity());
 		}
 		
 		for (int32 i = 0; i < 4; ++i)
@@ -1547,12 +1547,12 @@ private:
 			if (Offset == 0.f) return Val;
 				
 			const float Result = Val + Offset;
-			if (Result != Val) return Result;
-
-			// Guaranteed one-step progress even under FTZ/DAZ:
-			return UE::Geometry::Spline::Param::Step(
-				Val, Offset > 0.f ? UE::Geometry::Spline::Param::EDir::Right
-								  : UE::Geometry::Spline::Param::EDir::Left);
+				
+			return Result == Val
+				? std::nextafter(Val, Offset > 0.f
+					? std::numeric_limits<float>::infinity()
+					: -std::numeric_limits<float>::infinity())
+				: Result;
 		};
 		
 		// Reset pair knots
@@ -1905,17 +1905,13 @@ private:
 		else if (bAppendToEnd)
 		{
 			const float LastParameter = Base::PairKnots.Last().Value;
-			const float CandidateByLength = LastParameter + SegmentLength;
-			const float CandidateByStep   = UE::Geometry::Spline::Param::NextDistinct(LastParameter);
-			const float NextParameter = FMath::Max(CandidateByLength, CandidateByStep);
-			this->InsertKnot(FKnot(NextParameter, this->bClampEnds ? this->GetDegree() : 1));
+			const float NextParameter = FMath::Max(LastParameter + SegmentLength, std::nextafter(LastParameter, std::numeric_limits<float>::infinity()));
+			this->InsertKnot( FKnot(NextParameter, this->bClampEnds ? this->GetDegree() : 1));
 		}
 		else if (bPrependToStart)
 		{
 			const float FirstParameter = Base::PairKnots[0].Value;
-			const float CandidateByLength = FirstParameter - SegmentLength;
-			const float CandidateByStep   = UE::Geometry::Spline::Param::PrevDistinct(FirstParameter);
-			const float NextParameter = FMath::Min(CandidateByLength, CandidateByStep);
+			const float NextParameter = FMath::Min(FirstParameter - SegmentLength, std::nextafter(FirstParameter, -std::numeric_limits<float>::infinity()));
 			this->InsertKnot( FKnot(NextParameter, this->bClampEnds ? this->GetDegree() : 1));
 		}
 	
