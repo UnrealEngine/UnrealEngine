@@ -42,7 +42,7 @@ void USubtitlesSubsystem::BindDelegates()
 }
 
 
-void USubtitlesSubsystem::QueueSubtitle(const FQueueSubtitleParameters& Params, const ESubtitleTiming Timing)
+void USubtitlesSubsystem::QueueSubtitle(FQueueSubtitleParameters Params, const ESubtitleTiming Timing)
 {
 	// Don't queue subtitles when the engine doesn't have them enabled or forced off. 
 	if (GEngine == nullptr)
@@ -177,7 +177,7 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitle& NewActiveSubtit
 	}
 }
 
-bool USubtitlesSubsystem::IsSubtitleActive(const FSubtitleAssetData& Data) const
+bool USubtitlesSubsystem::IsSubtitleActive(FSubtitleAssetData Data) const
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("IsSubtitleActive must currently be run on the GameThread - ActiveSubtitles vector is not locked")))
 	{
@@ -190,7 +190,7 @@ bool USubtitlesSubsystem::IsSubtitleActive(const FSubtitleAssetData& Data) const
 	return FoundActiveSubtitle != nullptr;
 }
 
-void USubtitlesSubsystem::StopSubtitle(const FSubtitleAssetData& Data)
+void USubtitlesSubsystem::StopSubtitle(FSubtitleAssetData Data)
 {
 	RemoveActiveSubtitle(Data);
 }

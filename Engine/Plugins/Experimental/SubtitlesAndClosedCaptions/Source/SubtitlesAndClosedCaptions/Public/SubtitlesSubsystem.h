@@ -46,13 +46,13 @@ public:
 	// Adds a subtitle to the queue: Params contains the subtitle asset and an optional duration. The highest-priority subtitle in the queue will be displayed.
 	// If Timing is ExternallyTimed, the queued subtitle will remain in the queue until manually removed.
 	// If the subtitle asset has a non-zero StartOffset, it will sit in a delayed-start queue instead of being queued for display.
-	UE_API virtual void QueueSubtitle(const FQueueSubtitleParameters& Params, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
+	UE_API virtual void QueueSubtitle(FQueueSubtitleParameters Params, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
 
 	// Returns true if the given subtitle asset is being displayed.
-	UE_API virtual bool IsSubtitleActive(const FSubtitleAssetData& Data) const;
+	UE_API virtual bool IsSubtitleActive(FSubtitleAssetData Data) const;
 
 	// Stops the given subtitle asset being displayed.  This includes subtitles not yet being displayed due to their StartOffset
-	UE_API virtual void StopSubtitle(const FSubtitleAssetData& Data);
+	UE_API virtual void StopSubtitle(FSubtitleAssetData Data);
 
 	// Stops all queued subtitles from being displayed.  This includes subtitles not yet being displayed due to their StartOffset.
 	UE_API virtual void StopAllSubtitles();

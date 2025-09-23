@@ -127,7 +127,7 @@ public:
 
 struct FQueueSubtitleParameters
 {
-	const FSubtitleAssetData& Subtitle;
+	const FSubtitleAssetData Subtitle;
 	TOptional<float> Duration;
 	TOptional<float> StartOffset;	// Scrubbing subtitles in the sequencer needs an override for StartOffset.
 };
@@ -137,11 +137,11 @@ class FSubtitlesAndClosedCaptionsDelegates
 public:
 
 	// Have the subtitle subsystem to queue a subtitle to be displayed
-	static UE_API TDelegate<void(const FQueueSubtitleParameters&, const ESubtitleTiming)> QueueSubtitle;
+	static UE_API TDelegate<void(FQueueSubtitleParameters, const ESubtitleTiming)> QueueSubtitle;
 
-	static UE_API TDelegate<bool(const FSubtitleAssetData&)> IsSubtitleActive;
+	static UE_API TDelegate<bool(FSubtitleAssetData)> IsSubtitleActive;
 
-	static UE_API TDelegate<void(const FSubtitleAssetData&)> StopSubtitle;
+	static UE_API TDelegate<void(FSubtitleAssetData)> StopSubtitle;
 
 	static UE_API TDelegate<void()> StopAllSubtitles;
 };
