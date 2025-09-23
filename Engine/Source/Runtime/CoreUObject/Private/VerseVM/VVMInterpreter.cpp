@@ -4106,7 +4106,7 @@ class AUTORTFM_DISABLE FInterpreter
 #undef YIELD
 #undef RUNTIME_ERROR
 
-	using FDispatchFn = FOpResult::EKind (FInterpreter::*)(const bool);
+	using FDispatchFn = __attribute__((preserve_none)) FOpResult::EKind (FInterpreter::*)(const bool);
 	using FDispatchArray = TStaticArray<FDispatchFn, static_cast<FOpcodeInt>(EOpcode::OpcodeCount)>;
 	inline static FDispatchArray TraceDispatchArray = {};
 	inline static FDispatchArray NoTraceDispatchArray = {};
@@ -4122,7 +4122,7 @@ class AUTORTFM_DISABLE FInterpreter
 	// NOTE: (yiliang.siew) We don't templat-ize `bHasOutermostPCBounds` since it would mean duplicating all the opcode handlers,
 	// which bloats compile times.
 	template <bool bPrintTrace>
-	V_FORCEINLINE FOpResult::EKind Dispatch(bool bHasOutermostPCBounds)
+	__attribute__((preserve_none)) V_FORCEINLINE FOpResult::EKind Dispatch(bool bHasOutermostPCBounds)
 	{
 		if (bHasOutermostPCBounds)
 		{
@@ -4212,16 +4212,15 @@ class AUTORTFM_DISABLE FInterpreter
 	State.PC = NextPC;                 \
 	[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
 
-// TODO: This should be __attribute__((preserve_none)) when we upgrade to clang 19.1.0+
-#define BEGIN_OP_CASE(Name)                                                     \
-	template <bool bPrintTrace>                                                 \
-	FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
-	{                                                                           \
-		if constexpr (bPrintTrace)                                              \
-		{                                                                       \
-			BeginTrace();                                                       \
-		}                                                                       \
-		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                     \
+#define BEGIN_OP_CASE(Name)                                                                                    \
+	template <bool bPrintTrace>                                                                                \
+	__attribute__((preserve_none)) FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
+	{                                                                                                          \
+		if constexpr (bPrintTrace)                                                                             \
+		{                                                                                                      \
+			BeginTrace();                                                                                      \
+		}                                                                                                      \
+		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                                                    \
 		FOp* NextPC = BitCast<FOp*>(&Op + 1);
 
 #define END_OP_CASE(Name)                                                                                     \
@@ -4978,7 +4977,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
 	template <bool bPrintTrace>
-	FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
+	__attribute__((preserve_none)) FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
 	{
 		EscapeFailureContext();
 		do
