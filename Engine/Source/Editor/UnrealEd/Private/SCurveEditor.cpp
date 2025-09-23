@@ -613,6 +613,7 @@ TSharedRef<SWidget> SCurveEditor::CreateCurveSelectionWidget() const
 					.UncheckedImage(FAppStyle::Get().GetBrush("Icons.Hidden"))
 					.UncheckedHoveredImage(FAppStyle::Get().GetBrush("Icons.Hidden"))
 					.UncheckedPressedImage(FAppStyle::Get().GetBrush("Icons.Hidden"))
+					.Padding(8.0f)
 				]
 
 				+ SHorizontalBox::Slot()
@@ -631,6 +632,7 @@ TSharedRef<SWidget> SCurveEditor::CreateCurveSelectionWidget() const
 					.UncheckedImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
 					.UncheckedHoveredImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
 					.UncheckedPressedImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
+					.Padding(8.0f)
 					.Visibility(bCanEditTrack ? EVisibility::Visible : EVisibility::Collapsed)
 				]
 			];
