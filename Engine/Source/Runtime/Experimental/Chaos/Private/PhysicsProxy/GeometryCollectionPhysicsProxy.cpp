@@ -3839,7 +3839,8 @@ static void UpdateParticleHandleTransform(Chaos::FPBDRigidsSolver& CurrentSolver
 	Handle.SetX(NewTransform.GetTranslation());
 	Handle.SetR(NewTransform.GetRotation());
 	Handle.UpdateWorldSpaceState(NewTransform, Chaos::FVec3{0});
-	CurrentSolver.GetEvolution()->DirtyParticle(Handle);
+	// This current function is called by BufferPhysicsResults_Internal which is called by PullData in multi thread
+	CurrentSolver.GetEvolution()->DirtyParticle_ThreadSafe(Handle);
 }
 
 static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
