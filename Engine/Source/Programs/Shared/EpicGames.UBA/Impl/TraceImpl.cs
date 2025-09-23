@@ -49,7 +49,7 @@ namespace EpicGames.UBA
 				try
 				{
 					Trace_SetGlobal(_handle);
-					GlobalTrace = this;
+					GlobalTraceImpl = this;
 				} catch (EntryPointNotFoundException)
 				{
 				}
@@ -57,7 +57,7 @@ namespace EpicGames.UBA
 
 		}
 
-		internal static TraceImpl? GlobalTrace { set; get; }
+		internal static TraceImpl? GlobalTraceImpl { set; get; }
 
 		#region IDisposable
 		~TraceImpl() => Dispose(false);
@@ -76,9 +76,9 @@ namespace EpicGames.UBA
 
 			if (_handle != IntPtr.Zero)
 			{
-				if (GlobalTrace == this)
+				if (GlobalTraceImpl == this)
 				{
-					GlobalTrace = null;
+					GlobalTraceImpl = null;
 				}
 
 				if (_ownsHandle)

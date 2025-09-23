@@ -58,6 +58,11 @@ namespace EpicGames.UBA
 				return new TraceNull();
 			}
 		}
+
+		/// <summary>
+		/// Get the global trace if there is one
+		/// </summary>
+		public static ITrace? GlobalTrace => TraceImpl.GlobalTraceImpl;
 	}
 
 	/// <summary>

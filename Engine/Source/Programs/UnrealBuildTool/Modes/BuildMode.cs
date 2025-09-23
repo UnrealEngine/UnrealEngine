@@ -11,7 +11,6 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
@@ -197,6 +196,8 @@ namespace UnrealBuildTool
 					CleanMode.Clean(TargetDescriptors.Where(D => D.bRebuild).ToList(), BuildConfiguration, Logger);
 				}
 
+				using ActionExecutor? executor = ActionGraph.PrecreateExecutor(BuildConfiguration, Logger, TargetDescriptors);
+
 				// Handle remote builds
 				for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
 				{
@@ -254,7 +255,7 @@ namespace UnrealBuildTool
 					// Create the working set provider per group.
 					using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, ProjectDirs, Logger))
 					{
-						await BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, Options, WriteOutdatedActionsFile, dependencyCache, Logger, bSkipPreBuildTargets, ActionTypeFilter:ActionTypeFilter);
+						await BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, Options, WriteOutdatedActionsFile, dependencyCache, Logger, bSkipPreBuildTargets, ActionTypeFilter:ActionTypeFilter, executor);
 					}
 				}
 			}
@@ -389,12 +390,13 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="bSkipPreBuildTargets">If true then only the current target descriptors will be built.</param>
 		/// <param name="ActionTypeFilter">If specified, only actions of this type will be run</param>
+		/// <param name="executor"></param>
 		/// <returns>Result from the compilation</returns>
-		public static async Task BuildAsync(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, bool bSkipPreBuildTargets = false, string? ActionTypeFilter = null)
+		public static async Task BuildAsync(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, bool bSkipPreBuildTargets = false, string? ActionTypeFilter = null, ActionExecutor? executor = null)
 		{
 			(List<(TargetDescriptor, TargetMakefile)> Targets, List<Task> Tasks) = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true, cppDependencyCache);
 
-			await BuildAsync(Targets, BuildConfiguration, Options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter);
+			await BuildAsync(Targets, BuildConfiguration, Options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter, executor);
 
 			Task.WaitAll(Tasks.ToArray());
 		}
@@ -411,8 +413,9 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="ActionTypeFilter">If specified, only actions of this type will be run</param>
 		/// <param name="cppDependencyCache"></param>
+		/// <param name="executor"></param>
 		/// <returns>Result from the compilation</returns>
-		internal static async Task BuildAsync(List<(TargetDescriptor Descriptor, TargetMakefile Makefile)> Targets, BuildConfiguration BuildConfiguration, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, string? ActionTypeFilter=null)
+		internal static async Task BuildAsync(List<(TargetDescriptor Descriptor, TargetMakefile Makefile)> Targets, BuildConfiguration BuildConfiguration, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, string? ActionTypeFilter = null, ActionExecutor? executor = null)
 		{
 			List<TargetDescriptor> TargetDescriptors = Targets.Select(T => T.Descriptor).ToList();
 			TargetMakefile[] Makefiles = Targets.Select(T => T.Makefile).ToArray();
@@ -557,29 +560,6 @@ namespace UnrealBuildTool
 				// Wait for cpp dependencies task to finish
 				cppDependencyCache.WaitAsync();
 
-				// Now that we have the dependencies object, optionally create the artifact cache
-				IActionArtifactCache? actionArtifactCache = null;
-				if (!String.IsNullOrEmpty(BuildConfiguration.ArtifactDirectory) && (BuildConfiguration.bArtifactRead || BuildConfiguration.bArtifactWrites))
-				{
-					DirectoryReference artifactDirectory = new(BuildConfiguration.ArtifactDirectory);
-					DirectoryReference.CreateDirectory(artifactDirectory);
-
-					string mode = (BuildConfiguration.bArtifactRead, BuildConfiguration.bArtifactWrites) switch
-					{
-						(false, true) => "write only",
-						(true, false) => "read only",
-						_ => "read/write",
-					};
-
-					Logger.LogInformation("Experimental artifact system using '{Directory}' in {Mode} mode", artifactDirectory.FullName, mode);
-
-					actionArtifactCache = ActionArtifactCache.CreateHordeFileCache(artifactDirectory, cppDependencyCache, s_memoryMappedFileCache.Value, Logger);
-					actionArtifactCache.EnableReads = BuildConfiguration.bArtifactRead;
-					actionArtifactCache.EnableWrites = BuildConfiguration.bArtifactWrites;
-					actionArtifactCache.LogCacheMisses = BuildConfiguration.bLogArtifactCacheMisses;
-					actionArtifactCache.EngineRoot = Unreal.EngineDirectory;
-				}
-
 				// Pre-process module interfaces to generate dependency files
 				List<LinkedAction> ModuleDependencyActions = PrerequisiteActions.Where(x => x.ActionType == ActionType.GatherModuleDependencies).ToList();
 				if (ModuleDependencyActions.Count > 0)
@@ -591,7 +571,7 @@ namespace UnrealBuildTool
 					if (PreprocessActions.Count > 0)
 					{
 						Logger.LogInformation("Updating module dependencies...");
-						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PreprocessActions, TargetDescriptors, Logger);
+						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PreprocessActions, TargetDescriptors, Logger, null, executor);
 
 						foreach (FileItem ProducedItem in PreprocessActions.SelectMany(x => x.ProducedItems))
 						{
@@ -810,21 +790,7 @@ namespace UnrealBuildTool
 				else
 				{
 					// Execute the actions
-					if (MergedActionsToExecute.Count == 0)
-					{
-						if (TargetDescriptors.Any(x => !x.bQuiet))
-						{
-							if (TargetDescriptors.Count == 1)
-							{
-								Logger.LogInformation("Target is up to date");
-							}
-							else
-							{
-								Logger.LogInformation("Targets are up to date");
-							}
-						}
-					}
-					else
+					if (MergedActionsToExecute.Count != 0)
 					{
 						if (TargetDescriptors.Any(x => !x.bQuiet))
 						{
@@ -834,39 +800,27 @@ namespace UnrealBuildTool
 						OutputToolchainInfo(TargetDescriptors, Makefiles, Logger);
 
 						ActionExecutor.SetMemoryPerActionOverride(Makefiles.Select(x => x.MemoryPerActionGB).Max());
+					}
 
-						//using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
-						using (GlobalTracer.Instance.BuildSpan("ActionGraph.ExecuteActions()").StartActive())
+					//using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
+					using (GlobalTracer.Instance.BuildSpan("ActionGraph.ExecuteActions()").StartActive())
+					{
+						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, null, executor);
+					}
+
+					// these are parsed by external tools wishing to open this file directly
+					foreach (LinkedAction BuildAction in MergedActionsToExecute.Where(BuildAction => BuildAction.ActionType == ActionType.Compile && (BuildAction.Inner as VCCompileAction)?.bIsAnalyzing != true))
+					{
+						FileItem? PreprocessedFile = BuildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".i"));
+						if (PreprocessedFile != null)
 						{
-
-							// We need to wait for the cache to be ready.  If we fail to fetch from the cache for PCH files, they are
-							// non-deterministic and will cause rippled cache misses.  Changing the system to assume a PCH file is the same
-							// if the inputs are the same might be a good way to avoid this issue.
-							if (actionArtifactCache != null && actionArtifactCache.ArtifactCache != null)
-							{
-								await actionArtifactCache.ArtifactCache.WaitForReadyAsync();
-							}
-							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
-							if (actionArtifactCache != null)
-							{
-								await actionArtifactCache.FlushChangesAsync(default); //ETSTODO
-							}
+							Logger.LogInformation("PreProcessPath: {File}", PreprocessedFile);
 						}
 
-						// these are parsed by external tools wishing to open this file directly
-						foreach (LinkedAction BuildAction in MergedActionsToExecute.Where(BuildAction => BuildAction.ActionType == ActionType.Compile && (BuildAction.Inner as VCCompileAction)?.bIsAnalyzing != true))
+						FileItem? AssemblyPath = BuildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".asm"));
+						if (AssemblyPath != null)
 						{
-							FileItem? PreprocessedFile = BuildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".i"));
-							if (PreprocessedFile != null)
-							{
-								Logger.LogInformation("PreProcessPath: {File}", PreprocessedFile);
-							}
-
-							FileItem? AssemblyPath = BuildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".asm"));
-							if (AssemblyPath != null)
-							{
-								Logger.LogInformation("AssemblyPath: {File}", AssemblyPath);
-							}
+							Logger.LogInformation("AssemblyPath: {File}", AssemblyPath);
 						}
 					}
 

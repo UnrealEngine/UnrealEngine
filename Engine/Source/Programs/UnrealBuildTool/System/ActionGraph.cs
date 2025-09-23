@@ -378,6 +378,28 @@ namespace UnrealBuildTool
 			}
 		}
 
+		public static ActionExecutor? PrecreateExecutor(BuildConfiguration BuildConfiguration, ILogger Logger, List<TargetDescriptor> TargetDescriptors)
+		{
+			if (BuildConfiguration.bAllowXGE && XGE.IsAvailable(Logger))
+			{
+				return null;
+			}
+			if (BuildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(Logger))
+			{
+				return null;
+			}
+			if (BuildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(Logger))
+			{
+				return null;
+			}
+			if (BuildConfiguration.bAllowUBAExecutor && UBAExecutor.IsAvailable())
+			{
+				return new UBAExecutor(BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, BuildConfiguration.bCompactOutput, Logger, TargetDescriptors);
+			}
+
+			return null;
+		}
+
 		private static ActionExecutor? GetRemoteExecutorByName(string Name, BuildConfiguration BuildConfiguration, int ActionCount, int MinActionsForRemote, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
 		{
 			switch (Name)
@@ -444,59 +466,77 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executes a list of actions.
 		/// </summary>
-		public static async Task ExecuteActionsAsync(BuildConfiguration BuildConfiguration, List<LinkedAction> ActionsToExecute, List<TargetDescriptor> TargetDescriptors, ILogger Logger, IActionArtifactCache? actionArtifactCache = null)
+		public static async Task ExecuteActionsAsync(BuildConfiguration BuildConfiguration, List<LinkedAction> ActionsToExecute, List<TargetDescriptor> TargetDescriptors, ILogger Logger, IActionArtifactCache? actionArtifactCache = null, ActionExecutor? executor = null)
 		{
 			if (ActionsToExecute.Count == 0)
 			{
 				Logger.LogInformation("Target is up to date");
+
+				if (executor != null)
+				{
+					// We still want to run the executor to give it a chance to clean up in case it has tasks running that can be cancelled
+					await InternalExecuteActions(executor, BuildConfiguration, ActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
+				}
 			}
 			else
 			{
 				// Figure out which executor to use
-				using ActionExecutor Executor = SelectExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
-				Logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", Executor.Name, ActionsToExecute.Count);
-
-				// Execute the build
-				Stopwatch Timer = Stopwatch.StartNew();
-				bool Result = await Executor.ExecuteActionsAsync(ActionsToExecute, Logger, actionArtifactCache);
-				Executor.PostTelemetryEvent();
-
-				Logger.LogInformation("Total time in {ExecutorName} executor: {TotalSeconds:0.00} seconds", Executor.Name, Timer.Elapsed.TotalSeconds);
-
-				if (!Result)
+				if (executor == null)
 				{
-					throw new CompilationResultException(CompilationResult.OtherCompilationError);
+					using ActionExecutor SelectedExecutor = SelectExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
+					await InternalExecuteActions(SelectedExecutor, BuildConfiguration, ActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
+				}
+				else
+				{
+					await InternalExecuteActions(executor, BuildConfiguration, ActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
 				}
 
-				// Reset the file info for all the produced items
+			}
+		}
+
+		static async Task InternalExecuteActions(ActionExecutor Executor, BuildConfiguration BuildConfiguration, List<LinkedAction> ActionsToExecute, List<TargetDescriptor> TargetDescriptors, ILogger Logger, IActionArtifactCache? actionArtifactCache = null)
+		{
+			Logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", Executor.Name, ActionsToExecute.Count);
+
+			// Execute the build
+			Stopwatch Timer = Stopwatch.StartNew();
+			bool Result = await Executor.ExecuteActionsAsync(ActionsToExecute, Logger, actionArtifactCache);
+			Executor.PostTelemetryEvent();
+
+			Logger.LogInformation("Total time in {ExecutorName} executor: {TotalSeconds:0.00} seconds", Executor.Name, Timer.Elapsed.TotalSeconds);
+
+			if (!Result)
+			{
+				throw new CompilationResultException(CompilationResult.OtherCompilationError);
+			}
+
+			// Reset the file info for all the produced items
+			foreach (LinkedAction BuildAction in ActionsToExecute)
+			{
+				foreach (FileItem ProducedItem in BuildAction.ProducedItems)
+				{
+					ProducedItem.ResetCachedInfo();
+				}
+			}
+
+			// Verify the link outputs were created (seems to happen with Win64 compiles)
+			if (Executor.VerifyOutputs)
+			{
 				foreach (LinkedAction BuildAction in ActionsToExecute)
 				{
-					foreach (FileItem ProducedItem in BuildAction.ProducedItems)
+					if (BuildAction.ActionType == ActionType.Link)
 					{
-						ProducedItem.ResetCachedInfo();
-					}
-				}
-
-				// Verify the link outputs were created (seems to happen with Win64 compiles)
-				if (Executor.VerifyOutputs)
-				{
-					foreach (LinkedAction BuildAction in ActionsToExecute)
-					{
-						if (BuildAction.ActionType == ActionType.Link)
+						foreach (FileItem Item in BuildAction.ProducedItems)
 						{
-							foreach (FileItem Item in BuildAction.ProducedItems)
+							if (!Item.Exists)
 							{
-								if (!Item.Exists)
-								{
-									throw new BuildException($"Failed to produce item: {Item.AbsolutePath}");
-								}
+								throw new BuildException($"Failed to produce item: {Item.AbsolutePath}");
 							}
 						}
 					}
 				}
 			}
 		}
-
 		/// <summary>
 		/// Sorts the action list for improved parallelism with local execution.
 		/// </summary>

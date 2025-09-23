@@ -163,9 +163,9 @@ namespace EpicGames.UBA.Impl
 			SessionServer_SetRemoteProcessAvailable(_handle, _remoteProcessSlotAvailableCallbackDelegate, 0);
 			SessionServer_SetRemoteProcessReturned(_handle, _remoteProcessReturnedCallbackDelegate);
 
-			if (TraceImpl.GlobalTrace != null)
+			if (ITrace.GlobalTrace != null)
 			{
-				_trace = TraceImpl.GlobalTrace;
+				_trace = ITrace.GlobalTrace;
 			}
 			else
 			{
@@ -193,7 +193,7 @@ namespace EpicGames.UBA.Impl
 			{
 			}
 
-			if (TraceImpl.GlobalTrace == null)
+			if (ITrace.GlobalTrace == null)
 			{
 				_trace.Dispose();
 			}

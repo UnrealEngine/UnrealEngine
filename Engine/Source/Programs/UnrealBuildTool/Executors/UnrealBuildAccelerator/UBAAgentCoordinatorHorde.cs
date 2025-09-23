@@ -139,9 +139,12 @@ namespace UnrealBuildTool
 
 			_client = _serviceProvider.GetRequiredService<IHordeClient>().Compute;
 			_hordeHttpClient = _serviceProvider.GetRequiredService<IHordeClient>().CreateHttpClient();
-			GetServerInfoResponse serverInfo = await _hordeHttpClient.GetServerInfoAsync(cancellationToken);
-			_logger.LogInformation("Horde server: {ServerVersion}, agent: {AgentVersion}", serverInfo.ServerVersion, serverInfo.AgentVersion);
 
+			{
+				using ITimelineEvent _ = Timeline.ScopeEvent($"HordeConnect");
+				GetServerInfoResponse serverInfo = await _hordeHttpClient.GetServerInfoAsync(cancellationToken);
+				_logger.LogInformation("Horde server: {ServerVersion}, agent: {AgentVersion}", serverInfo.ServerVersion, serverInfo.AgentVersion);
+			}
 			DirectoryReference ubaDir = UBAExecutor.UbaBinariesDir;
 			List<string> agentFiles = new();
 			if (OperatingSystem.IsWindows())
@@ -174,6 +177,7 @@ namespace UnrealBuildTool
 			{
 				throw new PlatformNotSupportedException();
 			}
+
 			_ubaAgentLocator = await CreateToolAsync(ubaDir, agentFiles.Select(x => FileReference.Combine(ubaDir, x)), cancellationToken);
 			_logger.LogInformation("Created tool bundle with locator {UbaAgentLocator}", _ubaAgentLocator.ToString());
 		}
@@ -191,7 +195,9 @@ namespace UnrealBuildTool
 			}
 
 			var clusterId = new ClusterId(UnrealBuildAcceleratorHordeConfig.ClusterDefault);
+			using ITimelineEvent timelineEvent = Timeline.ScopeEvent($"HordeGetCache");
 			UbaConfig ubaConfig = _client.AllocateUbaCacheServerAsync(clusterId, cancellationToken).Result;
+			timelineEvent.Finish();
 			if (String.IsNullOrEmpty(ubaConfig.CacheEndpoint))
 			{
 				return null;
@@ -201,6 +207,8 @@ namespace UnrealBuildTool
 
 		async Task<BlobLocator> CreateToolAsync(DirectoryReference baseDir, IEnumerable<FileReference> files, CancellationToken cancellationToken)
 		{
+			using ITimelineEvent __ = Timeline.ScopeEvent($"HordeCreateTool");
+
 			// TODO: should drive this off API version reported by server
 			BlobSerializerOptions serializerOptions = BlobSerializerOptions.Create(HordeApiVersion.Initial);
 
@@ -482,7 +490,7 @@ namespace UnrealBuildTool
 
 				UBAHordeSession session = new(ubaConfig, crypto, server, token, hordeConfig.HordePool, allowWine, hordeConfig.HordeMaxCores, bStrictErrors, connectionMode, encryption, logger);
 				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), cancellationToken);
-				return (session, "");
+				return (session, "Ready");
 			}
 			catch (TaskCanceledException)
 			{
@@ -809,15 +817,29 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		public async Task InitAsync(UBAExecutor executor)
+		public async Task InitAsync(UBAExecutor executor, StatusUpdateAction updateStatus, CancellationToken cancellationToken)
 		{
+			_updateStatus = updateStatus;
+			_cancellationToken = cancellationToken;
+
 			if (_ubaConfig.bDisableRemote)
 			{
 				return;
 			}
 
-			_cancellationSource = new CancellationTokenSource();
-			_hordeSessionTask = UBAHordeSession.TryCreateHordeSessionAsync(_hordeConfig, _ubaConfig, executor.Crypto, _ubaConfig.bStrict, _logger, _cancellationSource.Token);
+			string? link = null;
+			if (_hordeConfig.HordeServer != null)
+			{
+				link = $"{_hordeConfig.HordeServer!.TrimEnd('/')}/agents";
+				if (_hordeConfig.HordePool != string.Empty)
+				{
+					link += $"?agent={_hordeConfig.HordePool}";
+				}
+			}
+			_updateStatus(0, 1, _title, EpicGames.UBA.LogEntryType.Info, link);
+			_updateStatus!(0, 6, "Connecting", EpicGames.UBA.LogEntryType.Info, null);
+
+			_hordeSessionTask = UBAHordeSession.TryCreateHordeSessionAsync(_hordeConfig, _ubaConfig, executor.Crypto, _ubaConfig.bStrict, _logger, cancellationToken);
 			await _hordeSessionTask;
 			executor.AgentCoordinatorInitialized(this, _hordeSessionTask.IsCompletedSuccessfully && _hordeSessionTask.Result.Item1 != null);
 		}
@@ -834,6 +856,7 @@ namespace UnrealBuildTool
 			if (_hordeSessionTask != null)
 			{
 				(hordeSession, reason) = _hordeSessionTask.Result;
+				_updateStatus!(0, 6, reason, EpicGames.UBA.LogEntryType.Info, null);
 			}
 			if (hordeSession == null)
 			{
@@ -843,13 +866,12 @@ namespace UnrealBuildTool
 			return hordeSession.RequestCacheServer(cancellationToken, _hordeConfig.CacheDesiredConnectionCount);
 		}
 
-		public void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus)
+		public void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely)
 		{
 			if (!_hordeConfig.bAgentsEnabled)
 			{
 				return;
 			}
-			_updateStatus = updateStatus;
 
 			int timerPeriod = 5000;
 			bool shownNoAgentsFoundMessage = false;
@@ -861,20 +883,9 @@ namespace UnrealBuildTool
 				(hordeSession, reason) = _hordeSessionTask.Result;
 			}
 
-			string? link = null;
-			if (_hordeConfig.HordeServer != null)
-			{
-				link = $"{_hordeConfig.HordeServer!.TrimEnd('/')}/agents";
-				if (_hordeConfig.HordePool != string.Empty)
-				{
-					link += $"?agent={_hordeConfig.HordePool}";
-				}
-			}
-			updateStatus(0, 1, _title, EpicGames.UBA.LogEntryType.Info, link);
-
 			if (hordeSession == null)
 			{
-				updateStatus(0, 6, reason, EpicGames.UBA.LogEntryType.Info, null);
+				_updateStatus!(0, 6, reason, EpicGames.UBA.LogEntryType.Info, null);
 				return;
 			}
 
@@ -900,7 +911,7 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				if (scheduler.IsEmpty || _cancellationSource!.IsCancellationRequested)
+				if (scheduler.IsEmpty || _cancellationToken.IsCancellationRequested)
 				{
 					hordeSession.UpdateHordeStatus(" - Requests stopped");
 					return;
@@ -914,7 +925,7 @@ namespace UnrealBuildTool
 				{
 					while (true)
 					{
-						if (_cancellationSource!.IsCancellationRequested)
+						if (_cancellationToken.IsCancellationRequested)
 						{
 							hordeSession.UpdateHordeStatus(" - Requests stopped");
 							return;
@@ -932,7 +943,7 @@ namespace UnrealBuildTool
 
 						queueWeight -= queuedCores;
 
-						bool isSatisfied = queueWeight <= queueThreshold || (activeCores + queuedCores) >= _hordeConfig.HordeMaxCores || _cancellationSource!.IsCancellationRequested;
+						bool isSatisfied = queueWeight <= queueThreshold || (activeCores + queuedCores) >= _hordeConfig.HordeMaxCores || _cancellationToken.IsCancellationRequested;
 
 						hordeSession.UpdateHordeStatus(isSatisfied ? " - Requests paused" : $" - Requesting agent{("...."[..(requestCounter++ % 4)])}");
 
@@ -942,7 +953,7 @@ namespace UnrealBuildTool
 						}
 
 						Requirements requirements = GetRequirements(_hordeConfig);
-						if (!await hordeSession.AddWorkerAsync(requirements, _hordeConfig, _cancellationSource.Token, activeCores))
+						if (!await hordeSession.AddWorkerAsync(requirements, _hordeConfig, _cancellationToken, activeCores))
 						{
 							await Task.Delay(500); // Sleep a little bit to make sure previous horde status is visible
 							string status = (queuedAgents + activeAgents) == 0 ? " - No agents available" : " - No additional agents available";
@@ -966,7 +977,7 @@ namespace UnrealBuildTool
 				}
 				catch (Exception ex)
 				{
-					if (!_cancellationSource!.IsCancellationRequested)
+					if (!_cancellationToken.IsCancellationRequested)
 					{
 						hordeSession.UpdateHordeStatus(" - " + ex.Message);
 						_logger.Log(logLevel, KnownLogEvents.Systemic_Horde_Compute, ex, "Unable to get worker: {Ex}", ex.ToString());
@@ -979,12 +990,18 @@ namespace UnrealBuildTool
 
 		public void Stop()
 		{
-			_cancellationSource?.Cancel();
+			if (!_cancellationToken.IsCancellationRequested)
+			{
+				_logger.LogWarning("Cancellation should have been set");
+			}
 		}
 
 		public async Task CloseAsync()
 		{
-			_cancellationSource?.Cancel();
+			if (!_cancellationToken.IsCancellationRequested)
+			{
+				_logger.LogWarning("Cancellation should have been set");
+			}
 
 			if (_hordeSessionTask == null)
 			{
@@ -1019,8 +1036,6 @@ namespace UnrealBuildTool
 		{
 			if (disposing)
 			{
-				_cancellationSource?.Dispose();
-				_cancellationSource = null;
 				_timer?.Dispose();
 				_timer = null;
 			}
@@ -1074,7 +1089,7 @@ namespace UnrealBuildTool
 		readonly UnrealBuildAcceleratorConfig _ubaConfig;
 		readonly UnrealBuildAcceleratorHordeConfig _hordeConfig;
 
-		CancellationTokenSource? _cancellationSource;
+		CancellationToken _cancellationToken;
 		Task<(UBAHordeSession?, string)>? _hordeSessionTask;
 		StatusUpdateAction? _updateStatus;
 		Timer? _timer;

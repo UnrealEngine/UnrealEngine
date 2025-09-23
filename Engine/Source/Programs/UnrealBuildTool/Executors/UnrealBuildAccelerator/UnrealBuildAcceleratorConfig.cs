@@ -307,6 +307,13 @@ namespace UnrealBuildTool
 		public bool bCacheShuffle { get; set; } = false;
 
 		/// <summary>
+		/// Shuffle the list of cache servers before each read attempt
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "ForceNoCache")]
+		[CommandLine("-nocache")]
+		public bool bForceNoCache { get; set; } = false;
+
+		/// <summary>
 		/// Report reason a cache miss happened. Useful when searching for determinism/portability issues
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "ReportCacheMissReason")]
