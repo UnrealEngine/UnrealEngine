@@ -218,4 +218,4 @@ class DeviceNameValidator(QtGui.QValidator):
     def validate(self, input, pos):
         if self.device_manager.is_name_unique(input):
             return QtGui.QValidator.Acceptable
-        return QtGui.QValidator.Invalid
+        return QtGui.QValidator.Intermediate
