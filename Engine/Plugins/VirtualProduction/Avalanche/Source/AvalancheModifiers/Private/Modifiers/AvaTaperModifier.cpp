@@ -78,14 +78,12 @@ void UAvaTaperModifier::Apply()
 	// retrieve the dynamic mesh to be modified
 	if (FDynamicMesh3* const SharedMesh = DynMeshComp->GetMesh())
 	{
-		const int32 TaperControlResolution = FMath::Max(GetResolution(), GetSubdividersCuts());
-		
 		FAvaTaperSettings TaperSettings;
 		TaperSettings.Amount = Amount;
 		TaperSettings.Extent = GetRequiredExtent();
 		TaperSettings.Offset = GetRequiredOffset();
 		TaperSettings.InterpolationType = InterpolationType;
-		TaperSettings.ZAxisResolution = TaperControlResolution;
+		TaperSettings.ZAxisResolution = GetSubdividersCuts();
 
 		// setup the taper with by passing the mesh and the current settings
 		if (TaperTool->Setup(SharedMesh, TaperSettings))
@@ -124,7 +122,6 @@ void UAvaTaperModifier::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	const FName MemberName = PropertyChangedEvent.GetMemberPropertyName();
 	
 	static const FName AmountName = GET_MEMBER_NAME_CHECKED(UAvaTaperModifier, Amount);
-	static const FName TessellationName = GET_MEMBER_NAME_CHECKED(UAvaTaperModifier, Resolution);
 	static const FName InterpolationTypeName = GET_MEMBER_NAME_CHECKED(UAvaTaperModifier, InterpolationType);
 	static const FName OffsetName = GET_MEMBER_NAME_CHECKED(UAvaTaperModifier, Offset);
 	static const FName ReferenceFrameName = GET_MEMBER_NAME_CHECKED(UAvaTaperModifier, ReferenceFrame);
@@ -133,7 +130,6 @@ void UAvaTaperModifier::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	static const FName ExtentName = GET_MEMBER_NAME_CHECKED(UAvaTaperModifier, Extent);
 
 	if (MemberName == AmountName ||
-		MemberName == TessellationName ||
 		MemberName == InterpolationTypeName ||
 		MemberName == OffsetName ||
 		MemberName == ReferenceFrameName ||
@@ -214,6 +210,8 @@ void UAvaTaperModifier::SetReferenceFrame(EAvaTaperReferenceFrame InReferenceFra
 
 void UAvaTaperModifier::SetResolution(int32 InResolution)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	if (Resolution == InResolution)
 	{
 		return;
@@ -221,6 +219,8 @@ void UAvaTaperModifier::SetResolution(int32 InResolution)
 
 	Resolution = FMath::Clamp(InResolution, UAvaTaperModifier::MinTaperLatticeResolution, UAvaTaperModifier::MaxTaperLatticeResolution);
 	OnParameterChanged();
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaTaperModifier::SetOffset(FVector2D InOffset)
@@ -271,14 +271,20 @@ int32 UAvaTaperModifier::GetSubdividersCuts() const
 {
 	int32 TotalSubdivisions = 0;
 	
-	if (GetModifierStack() && GetModifierStack()->ContainsModifier(UAvaSubdivideModifier::StaticClass()))
+	if (const UActorModifierCoreStack* Stack = GetModifierStack())
 	{
-		TArray<UAvaSubdivideModifier*> SubdivideModifiers;
-		GetModifierStack()->GetClassModifiers<UAvaSubdivideModifier>(SubdivideModifiers);
+		FActorModifierCoreStackSearchOp SearchOp;
+		SearchOp.bSkipStack = true;
+		SearchOp.Position = EActorModifierCoreStackPosition::Before;
+		SearchOp.PositionContext = const_cast<UAvaTaperModifier*>(this);
+		const TArray<UActorModifierCoreBase*> Modifiers = Stack->FindModifiers(UAvaSubdivideModifier::StaticClass(), SearchOp);
 
-		for (const UAvaSubdivideModifier* const SubdivideModifier : SubdivideModifiers)
+		for (const UActorModifierCoreBase* const Modifier : Modifiers)
 		{
-			TotalSubdivisions += SubdivideModifier->GetCuts();
+			if (const UAvaSubdivideModifier* SubdivideModifier = Cast<UAvaSubdivideModifier>(Modifier))
+			{
+				TotalSubdivisions += SubdivideModifier->GetCuts();
+			}
 		}
 	}
 

@@ -28,8 +28,9 @@ FActorModifierCoreMetadata::FActorModifierCoreMetadata(const UActorModifierCoreB
 
 	Class = InModifier->GetClass();
 	bIsStack = InModifier->IsA<UActorModifierCoreStack>();
-	Category = DefaultCategory;
 
+	SetCategory(DefaultCategory);
+	SetName(Class->GetFName());
 	SetProfilerClass<FActorModifierCoreProfiler>();
 	SetCompatibilityRule([](const AActor* InActor)->bool
 	{

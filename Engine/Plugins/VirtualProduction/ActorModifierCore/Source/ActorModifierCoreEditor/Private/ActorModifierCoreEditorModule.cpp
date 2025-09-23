@@ -21,24 +21,26 @@ void FActorModifierCoreEditorModule::ShutdownModule()
 	UnregisterDetailCustomizations();
 }
 
-void FActorModifierCoreEditorModule::RegisterDetailCustomizations() const
+void FActorModifierCoreEditorModule::RegisterDetailCustomizations()
 {
 	// Register custom layouts
-	static FName PropertyEditor("PropertyEditor");
-	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditor);
+	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-	PropertyModule.RegisterCustomClassLayout(UActorModifierCoreStack::StaticClass()->GetFName()
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UActorModifierCoreStack::StaticClass()->GetFName())
 		, FOnGetDetailCustomizationInstance::CreateStatic(&FActorModifierCoreEditorDetailCustomization::MakeInstance));
 }
 
-void FActorModifierCoreEditorModule::UnregisterDetailCustomizations() const
+void FActorModifierCoreEditorModule::UnregisterDetailCustomizations()
 {
 	// Unregister custom layouts
-	static FName PropertyEditor("PropertyEditor");
-	if (FModuleManager::Get().IsModuleLoaded(PropertyEditor))
+	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditor);
-		PropertyModule.UnregisterCustomClassLayout(UActorModifierCoreStack::StaticClass()->GetFName());
+		for (const FName CustomizationName : CustomizationNames)
+		{
+			PropertyModule->UnregisterCustomClassLayout(CustomizationName);
+		}
+
+		CustomizationNames.Empty();
 	}
 }
 
