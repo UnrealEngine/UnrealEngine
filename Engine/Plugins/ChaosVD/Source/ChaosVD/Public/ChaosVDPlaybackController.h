@@ -451,6 +451,18 @@ public:
 	CHAOSVD_API FChaosVDPlaybackEngineSnapshot GeneratePlaybackEngineSnapshot();
 
 protected:
+	/**
+	 * Broadcast from the game thread data in this controller was updated
+	 * @param InControllerWeakPtr A pre created weak ptr instance to this controller
+	 */
+	void BroadcastGTDataUpdate(const TWeakPtr<FChaosVDPlaybackController>& InControllerWeakPtr);
+
+	/**
+	 * Process and broadcast from the game thread track info updates
+	 * @param InControllerWeakPtr A pre created weak ptr instance to this controller
+	 */
+	void ProcessQueuedTrackInfoUpdates(const TWeakPtr<FChaosVDPlaybackController>& InControllerWeakPtr);
+	
 	/** Updates (or adds) solvers data from the loaded recording to the solver tracks */
 	void UpdateSolverTracksData();
 

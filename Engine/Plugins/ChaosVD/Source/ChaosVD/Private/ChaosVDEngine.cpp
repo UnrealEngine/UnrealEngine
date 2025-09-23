@@ -224,6 +224,11 @@ void FChaosVDEngine::LoadRecording_Internal(const TFunction<FString(const TShare
 
 void FChaosVDEngine::LoadRecording(const FString& FilePath, EChaosVDLoadRecordedDataMode LoadingMode)
 {
+	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
+	{
+		CloseActiveTraceSessions();
+	}
+
 	if (FilePath.EndsWith(TEXT("cvdmulti")))
 	{
 		LoadCombinedMultiRecording(FilePath);
@@ -241,6 +246,8 @@ void FChaosVDEngine::LoadRecording(const FString& FilePath, EChaosVDLoadRecorded
 
 void FChaosVDEngine::LoadCombinedMultiRecording(const FString& FilePath)
 {
+	CloseActiveTraceSessions();
+
 	if (!ensure(FilePath.EndsWith(TEXT("cvdmulti"))))
 	{
 		return;
@@ -274,6 +281,11 @@ void FChaosVDEngine::LoadCombinedMultiRecording(const FString& FilePath)
 
 bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode)
 {
+	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
+	{
+		CloseActiveTraceSessions();
+	}
+	
 	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
 
 	NewSessionFromFileDescriptor.bIsLiveSession = true;
@@ -299,6 +311,11 @@ bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSes
 
 bool FChaosVDEngine::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode)
 {
+	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
+	{
+		CloseActiveTraceSessions();
+	}
+
 	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
 
 	NewSessionFromFileDescriptor.bIsLiveSession = true;
@@ -324,6 +341,11 @@ bool FChaosVDEngine::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode Lo
 
 bool FChaosVDEngine::ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode)
 {
+	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
+	{
+		CloseActiveTraceSessions();
+	}
+
 	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
 
 	NewSessionFromFileDescriptor.bIsLiveSession = true;
@@ -350,11 +372,6 @@ bool FChaosVDEngine::ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDL
 
 void FChaosVDEngine::OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode)
 {
-	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
-	{
-		CloseActiveTraceSessions();
-	}
-
 	CurrentSessionDescriptors.Emplace(SessionDescriptor);
 
 	if (CurrentSessionDescriptors.Num() <= 1)

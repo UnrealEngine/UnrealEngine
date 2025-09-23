@@ -91,6 +91,8 @@ bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const FCha
 
 void FChaosVDPlaybackController::UnloadCurrentRecording(EChaosVDUnloadRecordingFlags UnloadOptions)
 {
+	ensure(IsInGameThread());
+
 	RecordingLastSeenTimeUpdatedAsCycle = 0;
 
 	TrackInfoUpdateGTQueue.Empty();
@@ -110,12 +112,24 @@ void FChaosVDPlaybackController::UnloadCurrentRecording(EChaosVDUnloadRecordingF
 
 	// This will make sure the cached data used by the UI is up to date.
 	// It already handles internally an unloaded recording, in which case the cached data will be properly reset
-
+	TrackInfoPerType.Reset();
 	HandleCurrentRecordingUpdated();
 
+	// Once the cached track data is cleared out, we need to mimic what the normal update loop does so the updates are sent to the UI
+	// Before we attempt to load a new recording
+	const TWeakPtr<FChaosVDPlaybackController> ThisWeakPtr = DoesSharedInstanceExist() ? AsWeak() : nullptr;
+	if (TSharedPtr<const FChaosVDTrackInfo> GameTrackInfo = GetTrackInfo(EChaosVDTrackType::Game, GameTrackID))
+	{
+		TSharedRef<const FChaosVDTrackInfo> GTTrackInfoAsSharedRef = GameTrackInfo.ToSharedRef();
+		TrySetActiveTrack(GTTrackInfoAsSharedRef);
+		EnqueueTrackInfoUpdate(GTTrackInfoAsSharedRef, PlaybackSelfInstigatorID);
+		ProcessQueuedTrackInfoUpdates(ThisWeakPtr);
+	}
+	
 	if (EnumHasAnyFlags(UnloadOptions, EChaosVDUnloadRecordingFlags::BroadcastChanges))
 	{
-		bHasPendingGTUpdateBroadcast = true;
+		BroadcastGTDataUpdate(ThisWeakPtr);
+		bHasPendingGTUpdateBroadcast = false;
 	}
 
 	bPlayedFirstFrame = false;
@@ -759,6 +773,36 @@ void FChaosVDPlaybackController::GetAvailableTrackInfosAtTrackFrame_AssumesLocke
 	}
 }
 
+void FChaosVDPlaybackController::BroadcastGTDataUpdate(const TWeakPtr<FChaosVDPlaybackController>& InControllerWeakPtr)
+{
+	ensure(IsInGameThread());
+
+	FChaosVDExtensionsManager::Get().EnumerateExtensions([InControllerWeakPtr](const TSharedRef<FChaosVDExtension>& Extension)
+		{
+			Extension->HandlePlaybackControllerDataUpdated(InControllerWeakPtr);
+			return true;
+		});
+
+	ControllerUpdatedDelegate.Broadcast(InControllerWeakPtr);
+}
+
+void FChaosVDPlaybackController::ProcessQueuedTrackInfoUpdates(const TWeakPtr<FChaosVDPlaybackController>& InControllerWeakPtr)
+{
+	ensure(IsInGameThread());
+
+	FChaosVDQueuedTrackInfoUpdate TrackInfoUpdate;
+	while (TrackInfoUpdateGTQueue.Dequeue(TrackInfoUpdate))
+	{
+		OnTrackFrameUpdated().Broadcast(InControllerWeakPtr, TrackInfoUpdate.TrackInfo, TrackInfoUpdate.InstigatorID);
+
+		FChaosVDExtensionsManager::Get().EnumerateExtensions([InControllerWeakPtr, &TrackInfoUpdate](const TSharedRef<FChaosVDExtension>& Extension)
+			{
+				Extension->HandleControllerTrackFrameUpdated(InControllerWeakPtr, TrackInfoUpdate.TrackInfo, TrackInfoUpdate.InstigatorID);
+				return true;
+			});
+	}
+}
+
 bool FChaosVDPlaybackController::Tick(float DeltaTime)
 {
 	TickPlayback(DeltaTime);
@@ -784,29 +828,13 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 
 	if (bHasPendingGTUpdateBroadcast)
 	{
-		FChaosVDExtensionsManager::Get().EnumerateExtensions([ThisWeakPtr](const TSharedRef<FChaosVDExtension>& Extension)
-		{
-			Extension->HandlePlaybackControllerDataUpdated(ThisWeakPtr);
-			return true;
-		});
-
-		ControllerUpdatedDelegate.Broadcast(ThisWeakPtr);
+		BroadcastGTDataUpdate(ThisWeakPtr);
 		bHasPendingGTUpdateBroadcast = false;
 	}
 
 	if (!TrackInfoUpdateGTQueue.IsEmpty())
 	{
-		FChaosVDQueuedTrackInfoUpdate TrackInfoUpdate;
-		while (TrackInfoUpdateGTQueue.Dequeue(TrackInfoUpdate))
-		{
-			OnTrackFrameUpdated().Broadcast(ThisWeakPtr, TrackInfoUpdate.TrackInfo, TrackInfoUpdate.InstigatorID);
-
-			FChaosVDExtensionsManager::Get().EnumerateExtensions([ThisWeakPtr, &TrackInfoUpdate](const TSharedRef<FChaosVDExtension>& Extension)
-			{
-				Extension->HandleControllerTrackFrameUpdated(ThisWeakPtr, TrackInfoUpdate.TrackInfo, TrackInfoUpdate.InstigatorID);
-				return true;
-			});
-		}
+		ProcessQueuedTrackInfoUpdates(ThisWeakPtr);
 	}
 
 	if (bIsRecordingLoaded)
@@ -814,21 +842,26 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 		// Load at least the first frame
 		if (!bPlayedFirstFrame)
 		{
-			if (IsPlayingLiveSession())
+			// Make sure we have valid data for the first frame before trying to play it
+			const TSharedPtr<const FChaosVDTrackInfo> GameTrackInfo = GetTrackInfo(EChaosVDTrackType::Game, GameTrackID);
+			const bool bHasValidGameThreadTrackData = GameTrackInfo && GameTrackInfo->MaxFrames > 0;
+			const TrackInfoByIDMap* TracksByType = bHasValidGameThreadTrackData ? TrackInfoPerType.Find(EChaosVDTrackType::Solver) : nullptr;
+
+			if (const bool bHasSolverTrackData = TracksByType && !TracksByType->IsEmpty())
 			{
-				if (const TSharedPtr<const FChaosVDTrackInfo> GameTrackInfo = GetTrackInfo(EChaosVDTrackType::Game, GameTrackID))
+				if (IsPlayingLiveSession())
 				{
 					HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID::Play, GameTrackInfo.ToSharedRef(), PlaybackSelfInstigatorID);
 					bPlayedFirstFrame = true;
 				}
-			}
-			else if (!LoadedRecording->IsEmpty())
-			{
-				constexpr int32 GameFrameToLoad = 0;
-				// Game frames do not have stages
-				constexpr int32 SolverStageToLoad = 0;
-				GoToTrackFrameAndSync(PlaybackSelfInstigatorID, EChaosVDTrackType::Game, GameTrackID, GameFrameToLoad, SolverStageToLoad);
-				bPlayedFirstFrame = true;
+				else if (!LoadedRecording->IsEmpty())
+				{
+					constexpr int32 GameFrameToLoad = 0;
+					// Game frames do not have stages
+					constexpr int32 SolverStageToLoad = 0;
+					GoToTrackFrameAndSync(PlaybackSelfInstigatorID, EChaosVDTrackType::Game, GameTrackID, GameFrameToLoad, SolverStageToLoad);
+					bPlayedFirstFrame = true;
+				}
 			}
 		}
 
