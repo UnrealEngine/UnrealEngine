@@ -74,7 +74,7 @@ float2 CalculateUV(float2 vAxis, float2 position, float Time, float Speed)
 	return uv;
 }
 
-float2 ComputeMipLevel(float2 uv, int2 sz)
+float ComputeMipLevel(float2 uv, int2 sz)
 {	
 	const float2 dxval = ddx(uv) * sz;
 	const float2 dyval = ddy(uv) * sz;
