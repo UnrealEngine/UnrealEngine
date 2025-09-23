@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UObject/TopLevelAssetPath.h"
 #include "StateTreeNodeClassCache.generated.h"
 
 #define UE_API STATETREEEDITORMODULE_API
@@ -20,11 +21,23 @@ struct FStateTreeNodeClassData
 {
 	GENERATED_BODY()
 
-	FStateTreeNodeClassData() {}
-	UE_API FStateTreeNodeClassData(UStruct* InStruct);
+	FStateTreeNodeClassData() = default;
+	UE_API FStateTreeNodeClassData(TNotNull<UStruct*> InStruct);
+	UE_API FStateTreeNodeClassData(const FTopLevelAssetPath& AssetPath);
+
+	UE_DEPRECATED(5.7, "Use the constructor with FAssetData")
 	UE_API FStateTreeNodeClassData(const FString& InClassAssetName, const FString& InClassPackage, const FName InStructName, UStruct* InStruct);
 
-	FName GetStructName() const { return StructName; }
+	UE_DEPRECATED(5.7, "Use GetStructPath")
+	FName GetStructNameA() const
+	{
+		return StructAssetPath.GetAssetName();
+	}
+
+	const FTopLevelAssetPath& GetStructPath() const
+	{
+		return StructAssetPath;
+	}
 
 	UE_API UStruct* GetStruct(bool bSilent = false);
 
@@ -40,21 +53,14 @@ struct FStateTreeNodeClassData
 	UE_API const UStruct* GetInstanceDataStruct(bool bSilent = false);
 
 private:
+	/**  struct or class asset path. */
+	FTopLevelAssetPath StructAssetPath;
 
 	/** Pointer to described struct or class. */
-	TWeakObjectPtr<UStruct> Struct;
-
-	/** Resolved name of struct or class. */
-	FName StructName;
-
-	/** Path to class if it's not loaded yet. */
-	FString ClassAssetName;
-
-	/** Package of the asset if it's not loaded yet. */
-	FString ClassPackageName;
+	TWeakObjectPtr<UStruct> CachedStruct;
 
 	/** Pointer to described node's instance data struct or class. */
-	TWeakObjectPtr<const UStruct> InstanceDataStruct;
+	TWeakObjectPtr<const UStruct> CachedInstanceDataStruct;
 };
 
 /**
@@ -67,31 +73,31 @@ struct FStateTreeNodeClassCache
 	UE_API ~FStateTreeNodeClassCache();
 
 	/** Adds a Struct to keep track of */
-	UE_API void AddRootStruct(UStruct* RootStruct);
+	UE_API void AddRootStruct(TNotNull<UStruct*> RootStruct);
 	
 	/** Adds a Class to keep track of */
-	void AddRootClass(UClass* RootClass)
+	void AddRootClass(TNotNull<UClass*> RootClass)
 	{
 		AddRootStruct(RootClass);
 	}
 	
 	/** Adds a ScriptStruct to keep track of */
-	void AddRootScriptStruct(UScriptStruct* RootStruct)
+	void AddRootScriptStruct(TNotNull<UScriptStruct*> RootStruct)
 	{
 		AddRootStruct(RootStruct);
 	}
 
 	/** Returns know derived Structs based on provided base. If the base Struct is not added as root Struct, nothing is returned. */
-	UE_API void GetStructs(const UStruct* BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses);
+	UE_API void GetStructs(TNotNull<const UStruct*> BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses);
 	
 	/** Returns know derived Classes based on provided base. If the base Class is not added as root Class, nothing is returned. */
-	void GetClasses(const UStruct* BaseClass, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses)
+	void GetClasses(TNotNull<const UStruct*> BaseClass, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses)
 	{
 		GetStructs(BaseClass, AvailableClasses);
 	}
 	
 	/** Returns know derived ScriptStructs based on provided base. If the base struct is not added as root ScriptStruct, nothing is returned. */
-	void GetScripStructs(const UScriptStruct* BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses)
+	void GetScripStructs(TNotNull<const UScriptStruct*> BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses)
 	{
 		GetStructs(BaseStruct, AvailableClasses);
 	}
@@ -111,11 +117,11 @@ private:
 	struct FRootClassContainer
 	{
 		FRootClassContainer() = default;
-		FRootClassContainer(UStruct* InBaseStruct)
+		FRootClassContainer(TNotNull<UStruct*> InBaseStruct)
+		 : BaseStruct(InBaseStruct)
 		{
-			BaseStruct = InBaseStruct;
 		} 
-		TWeakObjectPtr<UStruct> BaseStruct;
+		TWeakObjectPtr<const UStruct> BaseStruct;
 		TArray<TSharedPtr<FStateTreeNodeClassData>> ClassData;
 		bool bUpdated = false;
 	};
