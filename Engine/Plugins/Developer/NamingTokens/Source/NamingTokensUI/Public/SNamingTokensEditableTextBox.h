@@ -138,7 +138,7 @@ private:
 
 	const FSlateBrush* GetBorderImage() const;
 	/** The background color for the border. */
-	virtual FSlateColor GetBorderBackgroundColor() const;
+	NAMINGTOKENSUI_API virtual FSlateColor GetBorderBackgroundColor() const;
 	NAMINGTOKENSUI_API virtual FSlateColor GetForegroundColor() const override;
 
 	void SetError(const FText& InError) const;
