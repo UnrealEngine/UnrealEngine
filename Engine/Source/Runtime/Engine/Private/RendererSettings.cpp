@@ -121,7 +121,6 @@ void URendererSettings::PostInitProperties()
 
 	UpdateWorkingColorSpaceAndChromaticities();
 
-	SanitizeSubstrateSettings(true /*bSyncConsoleVariables*/);
 
 #if WITH_EDITOR
 	CheckForMissingShaderModels();
@@ -131,6 +130,9 @@ void URendererSettings::PostInitProperties()
 		ImportConsoleVariableValues();
 	}
 #endif // #if WITH_EDITOR
+
+	// Only sanitize Substrate value "after" the CVar import, to be sure default value are correct.
+	SanitizeSubstrateSettings(true /*bSyncConsoleVariables*/);
 }
 
 #if WITH_EDITOR
