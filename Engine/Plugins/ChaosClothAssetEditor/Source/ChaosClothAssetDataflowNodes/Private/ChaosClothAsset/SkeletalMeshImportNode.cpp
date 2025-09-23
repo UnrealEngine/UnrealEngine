@@ -98,8 +98,18 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 				if (bImportRenderMesh)
 				{
 					const TArray<FSkeletalMaterial>& Materials = InSkeletalMesh->GetMaterials();
-					check(Section < Materials.Num());
-					const FString RenderMaterialPathName = Materials[Section].MaterialInterface ? Materials[Section].MaterialInterface->GetPathName() : "";
+
+					const FSkeletalMeshLODInfo* const SkeletalMeshLODInfo = InSkeletalMesh->GetLODInfo(LODIndex);
+					const int32 MaterialIndex =
+						SkeletalMeshLODInfo &&
+						SkeletalMeshLODInfo->LODMaterialMap.IsValidIndex(Section) &&
+						SkeletalMeshLODInfo->LODMaterialMap[Section] != INDEX_NONE ?
+							SkeletalMeshLODInfo->LODMaterialMap[Section] :
+							LODModel.Sections[Section].MaterialIndex;
+
+					const FString RenderMaterialPathName = Materials.IsValidIndex(MaterialIndex) && Materials[MaterialIndex].MaterialInterface ?
+						 Materials[MaterialIndex].MaterialInterface->GetPathName() : "";
+
 					FClothDataflowTools::AddRenderPatternFromSkeletalMeshSection(ClothCollection, LODModel, Section, RenderMaterialPathName);
 				}
 			}
