@@ -3156,10 +3156,9 @@ bool UAnimSequence::CreateAnimation(UAnimSequence* Sequence)
 
 		CopyDataModel(Sequence->GetDataModelInterface());
 		Controller->SetModel(DataModelInterface);
-		Notifies = Sequence->Notifies;
-		AnimNotifyTracks = Sequence->AnimNotifyTracks;
-
 		Controller->NotifyPopulated();
+
+		UE::Anim::CopyNotifies(Sequence, this, false);
 
 		return true;
 	}
