@@ -471,10 +471,13 @@ void FCurveEditorMultiScaleTool::OnDrag(const FPointerEvent& InMouseEvent, const
 
 void FCurveEditorMultiScaleTool::OnDragEnd()
 {
-	// This finalizes the transaction
+	// Call SetKeyPositions again with EPropertyChangeType::ValueSet to trigger any follow up operations, like getting rid of stacked keys...
+	ApplyLastKeyPositions();
+	// ... then finalize the transaction
 	ActiveTransaction.Reset();
+	
+	KeysByCurve.Reset(); // User might not use our tool anymore - clean-up any cached memory.
 	DragDelta = TOptional<FVector2D>();
-
 	ToolOptions.XScale = 1.0f;
 	ToolOptions.YScale = 1.0f;
 }
@@ -603,11 +606,9 @@ void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, co
 	// this generically by scaling coordinates relative to an arbitrary center
 	const FVector2D PercentChanged = FVector2D(1.0f, 1.0f) + InChangeAmount; // ie: 5 pixel change on a 100 wide gives you 1.05
 	
-	TArray<FKeyPosition> NewKeyPositionScratch;
-	
 	// We now know if we need to affect both X and Y, and we know where we're scaling from. Now we can loop through the keys and actually modify their positions.
 	// We perform the scale on both axis (for simplicity) and then read which axis it should effect before assigning it back to the key position.
-	for (const FKeyData& KeyData : KeysByCurve)
+	for (FKeyData& KeyData : KeysByCurve)
 	{
 		const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(KeyData.CurveID);
 		if (!View)
@@ -621,8 +622,8 @@ void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, co
 		const double CurveSpaceCenterInput = KeyData.Pivot.X;
 		const double CurveSpaceCenterOutput = KeyData.Pivot.Y;
 
-		NewKeyPositionScratch.Reset();
-		NewKeyPositionScratch.Reserve(KeyData.StartKeyPositions.Num());
+		TArray<FKeyPosition>& LastDraggedKeyPositions = KeyData.LastDraggedKeyPositions;
+		LastDraggedKeyPositions.Empty(KeyData.StartKeyPositions.Num());
 
 		FCurveSnapMetrics SnapMetrics = CurveEditor->GetCurveSnapMetrics(KeyData.CurveID);
 
@@ -647,10 +648,10 @@ void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, co
 				StartPosition.OutputValue = View->IsValueSnapEnabled() ? SnapMetrics.SnapOutput(NewOutput) : NewOutput;
 			}
 
-			NewKeyPositionScratch.Add(StartPosition);
+			LastDraggedKeyPositions.Add(StartPosition);
 		}
 
-		CurveModel->SetKeyPositions(KeyData.Handles, NewKeyPositionScratch);
+		CurveModel->SetKeyPositions(KeyData.Handles, LastDraggedKeyPositions, EPropertyChangeType::Interactive);
 	}
 	
 	// This recalculates the user specified tangents based on the distance moved. We'll flatten the curves depending on the resulting selection's height.
@@ -658,6 +659,23 @@ void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, co
 	{
 		const bool bIsMirroring = PercentChanged.Y < 0.0;
 		TangentFlattener->ComputeMirroringParallel(*CurveEditor, bIsMirroring);
+	}
+}
+
+void FCurveEditorMultiScaleTool::ApplyLastKeyPositions()
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (!CurveEditor.IsValid())
+	{
+		return;
+	}
+	
+	for (const FKeyData& KeyData : KeysByCurve)
+	{
+		if (FCurveModel* Curve = CurveEditor->FindCurve(KeyData.CurveID))
+		{
+			Curve->SetKeyPositions(KeyData.Handles, KeyData.LastDraggedKeyPositions, EPropertyChangeType::ValueSet);
+		}
 	}
 }
 
