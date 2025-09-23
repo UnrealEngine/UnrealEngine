@@ -115,7 +115,8 @@ namespace MegaLights
 		const FIntPoint SampleBufferSize,
 		FRDGTextureRef LightSamples,
 		FRDGTextureRef LightSampleRays,
-		const FMegaLightsParameters& MegaLightsParameters);
+		const FMegaLightsParameters& MegaLightsParameters,
+		EMegaLightsInput InputType);
 
 	bool UseWaveOps(EShaderPlatform ShaderPlatform);
 	EPixelFormat GetLightingDataFormat();

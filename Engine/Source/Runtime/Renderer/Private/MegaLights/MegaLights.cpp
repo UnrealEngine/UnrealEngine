@@ -626,7 +626,7 @@ namespace MegaLights
 		}
 		else
 		{
-			checkf(false, TEXT("MegaLight::GetDownsampleFactor not implemented"));
+			checkf(false, TEXT("MegaLight::GetDownsampleFactorXY not implemented"));
 		}
 
 		FIntPoint DownsampleFactorXY = FIntPoint(1, 1);
@@ -1626,7 +1626,8 @@ void FMegaLightsViewContext::MarkVSMPages(
 				SampleBufferSize,
 				LightSamples,
 				LightSampleRays,
-				MegaLightsParameters);
+				MegaLightsParameters,
+				InputType);
 		}
 	}
 }

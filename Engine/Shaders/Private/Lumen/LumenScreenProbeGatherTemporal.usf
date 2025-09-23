@@ -473,7 +473,7 @@ void ScreenProbeTemporalReprojectionCS(
 
 				float4 RelativeDepthDifference = PlaneDistances / Material.SceneDepth;
 
-				DepthWeights = select(CornerDepths > 0.0f, exp2(-10000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
+				DepthWeights = select(CornerDepths > 0.0f, exp2(-5000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
 			}
 			UpsampleWeights *= DepthWeights;
 

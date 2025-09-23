@@ -201,7 +201,7 @@ struct FLightSampleRay
 	float RayDistance;			// Distance traversed by ray
 	float2 UV;
 	bool bCompleted;			// Whether tracing was completed
-	bool bSupportScreenTrace;
+	bool bHair;
 	bool bBackfaceDiffuse;
 };
 
@@ -211,7 +211,7 @@ FLightSampleRay InitLightSampleRay()
 	LightSampleRay.UV = 0.5f;
 	LightSampleRay.RayDistance = 0.0f;
 	LightSampleRay.bCompleted = true;
-	LightSampleRay.bSupportScreenTrace = true;
+	LightSampleRay.bHair = false;
 	LightSampleRay.bBackfaceDiffuse = false;
 	return LightSampleRay;
 }
@@ -225,8 +225,8 @@ uint PackLightSampleRay(FLightSampleRay LightSampleRay)
 
 	Packed |= uint(LightSampleRay.UV.x * 0x7F + 0.5f) << 16;
 	Packed |= uint(LightSampleRay.UV.y * 0x7F + 0.5f) << 23;
-	Packed |= LightSampleRay.bCompleted          ? 0x40000000 : 0;
-	Packed |= LightSampleRay.bSupportScreenTrace ? 0x80000000 : 0;
+	Packed |= LightSampleRay.bCompleted	? 0x40000000 : 0;
+	Packed |= LightSampleRay.bHair		? 0x80000000 : 0;
 
 	return Packed;
 }
@@ -240,8 +240,8 @@ FLightSampleRay UnpackLightSampleRay(uint Packed)
 
 	LightSampleRay.UV.x = ((Packed >> 16) & 0x7F) / float(0x7F);
 	LightSampleRay.UV.y = ((Packed >> 23) & 0x7F) / float(0x7F);
-	LightSampleRay.bCompleted          = Packed & 0x40000000 ? true : false;
-	LightSampleRay.bSupportScreenTrace = Packed & 0x80000000 ? true : false;
+	LightSampleRay.bCompleted   = Packed & 0x40000000 ? true : false;
+	LightSampleRay.bHair		= Packed & 0x80000000 ? true : false;
 
 	return LightSampleRay;
 }
