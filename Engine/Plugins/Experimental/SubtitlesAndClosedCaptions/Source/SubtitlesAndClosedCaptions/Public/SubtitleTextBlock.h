@@ -6,6 +6,7 @@
 
 #include "SubtitleTextBlock.generated.h"
 
+class UBorder;
 class UTextBlock;
 
 UCLASS(Abstract, BlueprintType, Blueprintable, meta=( DontUseGenericSpawnObject="True", DisableNativeTick), MinimalAPI)
@@ -17,6 +18,7 @@ protected:
 	virtual void NativeConstruct() override;
 
 private:
+	// Subtitle Text Blocks
 	UPROPERTY(EditDefaultsOnly, Category = "Subtitles", meta = (BindWidget))
 	TObjectPtr<UTextBlock> DialogSubtitleBlock;
 
@@ -26,6 +28,15 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Subtitles", meta = (BindWidget))
 	TObjectPtr<UTextBlock> DescriptionSubtitleBlock;
 
+	// Borders to the text blocks
+	UPROPERTY(EditDefaultsOnly, Category = "SubtitleBorders", meta = (BindWidget))
+	TObjectPtr<UBorder> DialogBorder;
+
+	UPROPERTY(EditDefaultsOnly, Category = "SubtitleBorders", meta = (BindWidget))
+	TObjectPtr<UBorder> CaptionBorder;
+
+	UPROPERTY(EditDefaultsOnly, Category = "SubtitleBorders", meta = (BindWidget))
+	TObjectPtr<UBorder> DescriptionBorder;
 public:
 	void StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle);
 	void StopDisplayingSubtitle(const ESubtitleType SubtitleType);
