@@ -3820,7 +3820,7 @@ FMaterialShaderMap::~FMaterialShaderMap()
 
 	// This is an unsavory hack to repair STAT_Shaders_NumShadersLoaded not being calculated right in the superclass because the Content class isn't allowed to have virtual functions atm.
 	// A better way is tracked in UE-127112
-#if STATS
+#if STATS || CSV_PROFILER_STATS
 	if (GetContent())
 	{
 		// Account for the extra shaders we missed because Content's GetNumShaders() isn't virtual and add them here. Note: Niagara needs the same
@@ -3829,12 +3829,12 @@ FMaterialShaderMap::~FMaterialShaderMap()
 		uint32 OwnShaders = TotalShadersIncludingBaseClass - BaseClassShaders;
 		DEC_DWORD_STAT_BY(STAT_Shaders_NumShadersLoaded, OwnShaders);
 
-#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
-		TCsvPersistentCustomStat<int>* CsvStatNumShadersLoaded = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("NumShadersLoaded"), CSV_CATEGORY_INDEX(Shaders));
+#if CSV_PROFILER_STATS 
+		static TCsvPersistentCustomStat<int>* CsvStatNumShadersLoaded = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("NumShadersLoaded"), CSV_CATEGORY_INDEX(Shaders));
 		CsvStatNumShadersLoaded->Sub(OwnShaders);
-#endif
+#endif // CSV_PROFILER_STATS
 	}
-#endif
+#endif // STATS || CSV_PROFILER_STATS
 }
 
 #if WITH_EDITOR
@@ -3889,7 +3889,7 @@ bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 	FArchive& Ar = Ctx.GetMainArchive();
 	ShaderMapId.Serialize(Ar, Ctx.bLoadingCooked);
 	bool bSerialized = Super::Serialize(Ctx);
-#if STATS
+#if STATS || CSV_PROFILER_STATS
 	// This is an unsavory hack to repair STAT_Shaders_NumShadersLoaded not being calculated right in the superclass because the Content class isn't allowed to have virtual functions atm.
 	// A better way is tracked in UE-127112
 	if (bSerialized && Ar.IsLoading())
@@ -3900,12 +3900,12 @@ bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 		uint32 OwnShaders = TotalShadersIncludingBaseClass - BaseClassShaders;
 		INC_DWORD_STAT_BY(STAT_Shaders_NumShadersLoaded, OwnShaders);
 
-#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
-		TCsvPersistentCustomStat<int>* CsvStatNumShadersLoaded = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("NumShadersLoaded"), CSV_CATEGORY_INDEX(Shaders));
+#if CSV_PROFILER_STATS
+		static TCsvPersistentCustomStat<int>* CsvStatNumShadersLoaded = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("NumShadersLoaded"), CSV_CATEGORY_INDEX(Shaders));
 		CsvStatNumShadersLoaded->Add(OwnShaders);
-#endif
+#endif // CSV_PROFILER_STATS
 	}
-#endif // STATS
+#endif // STATS || CSV_PROFILER_STATS
 	return bSerialized;
 }
 
