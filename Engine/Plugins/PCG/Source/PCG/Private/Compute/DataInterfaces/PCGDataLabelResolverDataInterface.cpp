@@ -62,7 +62,7 @@ void UPCGDataLabelResolverDataInterface::GetHLSL(FString& OutHLSL, FString const
 		"	}\n"
 		"\n"
 		"	// Data index could be -1 if the label was not resolved, so fall-back to data index 0 if necessary.\n"
-		"	return max((uint){DataInterfaceName}_InDataIdToDataIndexMap[InDataId], 0);\n"
+		"	return (uint)max({DataInterfaceName}_InDataIdToDataIndexMap[InDataId], 0);\n"
 		"}\n"
 		"\n"),
 		TemplateArgs);

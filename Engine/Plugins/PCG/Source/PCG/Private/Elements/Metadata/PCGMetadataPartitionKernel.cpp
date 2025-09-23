@@ -154,7 +154,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("No analysis data received by static mesh spawner kernel, worst case instance allocations will be made."));
+			UE_LOG(LogPCG, Warning, TEXT("UPCGMetadataPartitionKernel: No analysis data received."));
 
 			if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 			{
