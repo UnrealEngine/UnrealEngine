@@ -27,4 +27,9 @@ SIZE_T FGenericCurveChangeCommand::GetSize() const
 {
 	return DeltaChange.GetAllocatedSize() + sizeof(FGenericCurveChangeCommand);
 }
+
+FString FGenericCurveChangeCommand::ToString() const
+{
+	return TEXT("FGenericCurveChangeCommand");
+}
 }

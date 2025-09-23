@@ -30,4 +30,9 @@ SIZE_T FSelectionChangeCommand::GetSize() const
 {
 	return sizeof(FSelectionChangeCommand) + DeltaChange.GetAllocatedSize();
 }
+
+FString FSelectionChangeCommand::ToString() const
+{
+	return TEXT("FSelectionChangeCommand");
+}
 }
