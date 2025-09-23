@@ -4,7 +4,7 @@
 
 #include "Helpers/PCGActorHelpers.h"
 
-namespace PCG::EditorMode
+namespace UE::PCG::EditorMode
 {
 	namespace Tags
 	{
@@ -18,7 +18,7 @@ namespace PCG::EditorMode
 		/** Spawn an actor for the toolkit with explicit parameters. */
 		AActor* Spawn(UWorld* World, FName ActorName, const FTransform& Transform = FTransform::Identity);
 		/** Helper to spawn a temporary working actor for a tool. */
-		AActor* SpawnWorking(UWorld* World, const FTransform& Transform = FTransform::Identity);
+		AActor* SpawnWorking(UWorld* World, const FTransform& Transform = FTransform::Identity, TSubclassOf<AActor> ActorClass = AActor::StaticClass());
 	}
 
 	namespace PCGComponent

@@ -27,12 +27,11 @@
 #include "Application/ThrottleManager.h"
 
 #include "ToolContextInterfaces.h"
-#include "ToolMenus.h"
+#include "ToolTargetManager.h"
 #include "EditorMode/PCGEdModeSettings.h"
 #include "EditorMode/PCGEdModeStyle.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
-#include "Engine/World.h" // FWorldDelegates
-#include "Framework/Application/SlateApplication.h"
+#include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEdMode)
@@ -46,7 +45,7 @@ namespace PCGEditorMode
 	namespace Constants
 	{
 		const FName PCGEditorModeOwnerName = "PCGEditorModeViewportToolBar";
-		const FText PCGEditorModeDisplayName = LOCTEXT("PCGEditorModeDisplayName", "PCG (Experimental)");
+		const FText PCGEditorModeDisplayName = LOCTEXT("PCGEditorModeDisplayName", "PCG");
 	}
 
 	namespace Helpers
@@ -157,6 +156,9 @@ void UPCGEditorMode::Enter()
 		return;
 	}
 
+	UEditorInteractiveToolsContext* InteractiveToolsContext = GetInteractiveToolsContext();
+	InteractiveToolsContext->TargetManager->AddTargetFactory(NewObject<UPrimitiveComponentToolTargetFactory>(InteractiveToolsContext->TargetManager));
+	
 	ToolManager->OnToolPostBuild.AddUObject(this, &UPCGEditorMode::OnToolPostBuild);
 	ToolManager->OnToolShutdownRequest.BindLambda([this](UInteractiveToolManager*, UInteractiveTool*, const EToolShutdownType ShutdownType)
 	{
@@ -171,20 +173,54 @@ void UPCGEditorMode::Enter()
 		}
 	});
 
+#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
+	for(TSharedPtr<FUICommandInfo> ToolCommandInfo : FPCGEditorModeToolCommands::Get().GetLineContextToolCommands())
+	{
+		UPCGDrawSplineToolBuilder* SplineToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
+		SplineToolBuilder->SetToolGraph(CastChecked<UPCGGraph>(FSoftObjectPath(ToolCommandInfo->GetCommandName().ToString()).TryLoad()));
+		SplineToolBuilder->SetIsSplineSurface(false);
+		RegisterTool(ToolCommandInfo, ToolCommandInfo->GetCommandName().ToString(), SplineToolBuilder);
+	}
+
+	UPCGDrawSplineToolBuilder* SplineSurfaceToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
+	SplineSurfaceToolBuilder->SetIsSplineSurface(false);
+
+	// Add spline surface tools here
+	
+	for(TSharedPtr<FUICommandInfo> ToolCommandInfo : FPCGEditorModeToolCommands::Get().GetPaintContextToolCommands())
+	{
+		UPCGPaintToolBuilder* PaintToolBuilder = NewObject<UPCGPaintToolBuilder>();
+		PaintToolBuilder->SetToolGraph(CastChecked<UPCGGraph>(FSoftObjectPath(ToolCommandInfo->GetCommandName().ToString()).TryLoad()));
+		
+		RegisterTool(ToolCommandInfo, ToolCommandInfo->GetCommandName().ToString(), PaintToolBuilder);
+	}
+
+	for(TSharedPtr<FUICommandInfo> ToolCommandInfo : FPCGEditorModeToolCommands::Get().GetVolumeContextToolCommands())
+	{
+		UPCGCreateVolumeToolBuilder* VolumeToolBuilder = NewObject<UPCGCreateVolumeToolBuilder>();
+		VolumeToolBuilder->SetToolGraph(CastChecked<UPCGGraph>(FSoftObjectPath(ToolCommandInfo->GetCommandName().ToString()).TryLoad()));
+		RegisterTool(ToolCommandInfo, ToolCommandInfo->GetCommandName().ToString(), VolumeToolBuilder);
+	}
+#else
 	const FPCGEditorModeToolCommands& ToolManagerCommands = FPCGEditorModeToolCommands::Get();
 
-	// @todo_pcg: Could be abstracted out and have the tool identifier come from the label
-	UPCGDrawSplineToolBuilder* DrawSplineBuilder = NewObject<UPCGDrawSplineToolBuilder>();
-	DrawSplineBuilder->SetIsSplineSurface(false);
-	RegisterTool(ToolManagerCommands.EnableDrawSplineTool, TEXT("DrawSpline"), DrawSplineBuilder);
-	UPCGDrawSplineToolBuilder* DrawSurfaceBuilder = NewObject<UPCGDrawSplineToolBuilder>();
-	DrawSurfaceBuilder->SetIsSplineSurface(true);
-	RegisterTool(ToolManagerCommands.EnableDrawSurfaceTool, TEXT("DrawSurface"), DrawSurfaceBuilder);
+	UPCGDrawSplineToolBuilder* DrawSplineToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
+	DrawSplineToolBuilder->SetSplineToolClass(UPCGDrawSplineTool::StaticClass());
+	RegisterTool(ToolManagerCommands.EnableDrawSplineTool, TEXT("DrawSpline"), DrawSplineToolBuilder);
 
-	RegisterTool(ToolManagerCommands.EnablePaintTool, TEXT("Paint"), NewObject<UPCGPaintToolBuilder>());
-	RegisterTool(ToolManagerCommands.EnableCreateVolumeTool, TEXT("CreateVolume"), NewObject<UPCGCreateVolumeToolBuilder>());
+	UPCGDrawSplineToolBuilder* DrawSurfaceToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
+	DrawSurfaceToolBuilder->SetSplineToolClass(UPCGDrawSplineSurfaceTool::StaticClass());
+	RegisterTool(ToolManagerCommands.EnableDrawSurfaceTool, TEXT("DrawSurface"), DrawSurfaceToolBuilder);
 
-	ToolManager->SelectActiveToolType(EToolSide::Left, TEXT("Line"));
+	UPCGPaintToolBuilder* PaintToolBuilder = NewObject<UPCGPaintToolBuilder>();
+	RegisterTool(ToolManagerCommands.EnablePaintTool, TEXT("Paint"), PaintToolBuilder);
+
+	// @TODO_PCG Reenable Volume Tool when it makes sense
+	// UPCGCreateVolumeToolBuilder* CreateVolumeToolBuilder = NewObject<UPCGCreateVolumeToolBuilder>();
+	// RegisterTool(ToolManagerCommands.EnableCreateVolumeTool, TEXT("CreateVolume"), CreateVolumeToolBuilder);
+
+	ToolManager->SelectActiveToolType(EToolSide::Left, "DrawSpline");
+#endif
 }
 
 void UPCGEditorMode::Exit()

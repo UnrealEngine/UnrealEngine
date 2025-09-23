@@ -4,7 +4,6 @@
 
 #include "EditorMode/PCGEdModeCommands.h"
 #include "EditorMode/PCGEdModeSettings.h"
-#include "EditorMode/Tools/PCGInteractiveTool.h"
 
 #include "EditorModeManager.h"
 #include "LevelEditorViewport.h"
@@ -72,6 +71,16 @@ void FPCGEditorModeToolkit::OnToolPaletteChanged(const FName PaletteName)
 	ensure(false);
 }
 
+void FPCGEditorModeToolkit::BuildToolPalette(FName Palette, class FToolBarBuilder& ToolbarBuilder)
+{
+	if (!OwningEditorMode.IsValid())
+	{
+		return;
+	}
+
+	FModeToolkit::BuildToolPalette(Palette, ToolbarBuilder);	
+}
+
 FText FPCGEditorModeToolkit::GetActiveToolDisplayName() const
 {
 	return CachedActiveToolInfo.ToolDisplayName;
@@ -109,10 +118,7 @@ void FPCGEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, UInter
 	ClearToolNotification();
 	ClearToolWarning();
 
-	if (UPCGInteractiveTool* CurrentTool = CastChecked<UPCGInteractiveTool>(Tool, ECastCheckedType::NullAllowed))
-	{
-		UnregisterToolCallbacks(CurrentTool);
-	}
+	UnregisterToolCallbacks(Tool);
 }
 
 void FPCGEditorModeToolkit::PostToolNotification(const FText& Message)
@@ -204,7 +210,7 @@ EVisibility FPCGEditorModeToolkit::GetAcceptButtonVisibility() const
 
 EVisibility FPCGEditorModeToolkit::GetCancelButtonVisibility() const
 {
-	return GetScriptableEditorMode()->GetInteractiveToolsContext()->ActiveToolHasAccept() ? EVisibility::Visible : EVisibility::Collapsed;
+	return GetScriptableEditorMode()->GetInteractiveToolsContext()->CanCancelActiveTool() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FReply FPCGEditorModeToolkit::OnAcceptButtonClicked() const
@@ -244,23 +250,21 @@ void FPCGEditorModeToolkit::UnregisterToolkitCallbacks()
 	PCGEditorModeSettings->OnSettingChanged().RemoveAll(this);
 }
 
-void FPCGEditorModeToolkit::RegisterToolCallbacks(UPCGInteractiveTool* CurrentTool)
+void FPCGEditorModeToolkit::RegisterToolCallbacks(UInteractiveTool* CurrentTool)
 {
 	if (CurrentTool)
 	{
 		CurrentTool->OnPropertySetsModified.AddSP(this, &FPCGEditorModeToolkit::UpdateActiveTool);
 		CurrentTool->OnPropertyModifiedDirectlyByTool.AddSP(this, &FPCGEditorModeToolkit::InvalidateCachedDetailPanelState);
-		CurrentTool->OnToolWarningChanged.AddSP(this, &FPCGEditorModeToolkit::PostToolWarning);
 	}
 }
 
-void FPCGEditorModeToolkit::UnregisterToolCallbacks(UPCGInteractiveTool* CurrentTool) const
+void FPCGEditorModeToolkit::UnregisterToolCallbacks(UInteractiveTool* CurrentTool) const
 {
 	if (CurrentTool)
 	{
 		CurrentTool->OnPropertySetsModified.RemoveAll(this);
 		CurrentTool->OnPropertyModifiedDirectlyByTool.RemoveAll(this);
-		CurrentTool->OnToolWarningChanged.RemoveAll(this);
 	}
 }
 
@@ -276,45 +280,43 @@ void FPCGEditorModeToolkit::OnEditorModeSettingsChanged(UObject* InObject, FProp
 void FPCGEditorModeToolkit::UpdateActiveTool()
 {
 	UInteractiveTool* CurrentTool = GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode)->GetActiveTool(EToolSide::Left);
-	if (UPCGInteractiveTool* CurrentPCGTool = CastChecked<UPCGInteractiveTool>(CurrentTool, ECastCheckedType::NullAllowed))
+	
+	CachedActiveToolInfo = CurrentTool->GetToolInfo();
+
+	ToolkitBuilder->SetActiveToolDisplayName(CachedActiveToolInfo.ToolDisplayName);
+
+	if (const UPCGEditorModeSettings* Settings = GetDefault<UPCGEditorModeSettings>())
 	{
-		CachedActiveToolInfo = CurrentPCGTool->GetToolInfo();
-
-		ToolkitBuilder->SetActiveToolDisplayName(CachedActiveToolInfo.ToolDisplayName);
-
-		if (const UPCGEditorModeSettings* Settings = GetDefault<UPCGEditorModeSettings>())
+		if (Settings->bHideToolButtonsDuringActiveTool)
 		{
-			if (Settings->bHideToolButtonsDuringActiveTool)
-			{
-				ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Collapsed);
-			}
+			ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Collapsed);
 		}
-
-		// Before actually changing the detail panel, we need to see where the current keyboard focus is, because
-		// if it's inside the detail panel, we'll need to reset it to the detail panel as a whole, else we might
-		// lose it entirely when that detail panel element gets destroyed (which would make us unable to receive any
-		// hotkey presses until the user clicks somewhere).
-		const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetKeyboardFocusedWidget();
-		if (FocusedWidget != ModeDetailsView)
-		{
-			// Search upward from the currently focused widget
-			TSharedPtr<SWidget> CurrentWidget = FocusedWidget;
-			while (CurrentWidget.IsValid())
-			{
-				if (CurrentWidget == ModeDetailsView)
-				{
-					// Reset focus to the detail panel as a whole to avoid losing it when the inner elements change.
-					FSlateApplication::Get().SetKeyboardFocus(ModeDetailsView);
-					break;
-				}
-
-				CurrentWidget = CurrentWidget->GetParentWidget();
-			}
-		}
-
-		ModeDetailsView->SetObjects({CurrentPCGTool->GetToolProperties(true)});
-		RegisterToolCallbacks(CurrentPCGTool);
 	}
+
+	// Before actually changing the detail panel, we need to see where the current keyboard focus is, because
+	// if it's inside the detail panel, we'll need to reset it to the detail panel as a whole, else we might
+	// lose it entirely when that detail panel element gets destroyed (which would make us unable to receive any
+	// hotkey presses until the user clicks somewhere).
+	const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetKeyboardFocusedWidget();
+	if (FocusedWidget != ModeDetailsView)
+	{
+		// Search upward from the currently focused widget
+		TSharedPtr<SWidget> CurrentWidget = FocusedWidget;
+		while (CurrentWidget.IsValid())
+		{
+			if (CurrentWidget == ModeDetailsView)
+			{
+				// Reset focus to the detail panel as a whole to avoid losing it when the inner elements change.
+				FSlateApplication::Get().SetKeyboardFocus(ModeDetailsView);
+				break;
+			}
+
+			CurrentWidget = CurrentWidget->GetParentWidget();
+		}
+	}
+	
+	ModeDetailsView->SetObjects(CurrentTool->GetToolProperties(true));
+	RegisterToolCallbacks(CurrentTool);
 
 	// @todo_pcg: If a tool property needs to invalidate the cached details panel, do it here. 
 	// InvalidateCachedDetailPanelState(nullptr);
@@ -328,7 +330,7 @@ void FPCGEditorModeToolkit::InvalidateCachedDetailPanelState(UObject* ChangedObj
 void FPCGEditorModeToolkit::RegisterPalettes()
 {
 	const FPCGEditorModePaletteCommands& PaletteCommands = FPCGEditorModePaletteCommands::Get();
-	const FPCGEditorModeToolCommands& ToolCommands = FPCGEditorModeToolCommands::Get();
+	FPCGEditorModeToolCommands& ToolCommands = FPCGEditorModeToolCommands::Get();
 
 	ToolkitSections = MakeShared<FToolkitSections>();
 	ToolkitSections->DetailsView = ModeDetailsView;
