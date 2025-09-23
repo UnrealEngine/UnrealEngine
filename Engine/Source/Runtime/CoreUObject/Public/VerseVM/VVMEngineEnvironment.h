@@ -3,10 +3,9 @@
 #pragma once
 
 #include "Containers/StringFwd.h"
-#include "Misc/CoreMiscDefines.h" // Must be here so WITH_EDITORONLY_DATA gets properly set
+#include "Serialization/StructuredArchive.h"
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "Serialization/StructuredArchive.h"
 
 class FString;
 class UPackage;
