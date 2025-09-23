@@ -141,18 +141,16 @@ bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Cont
 	return false;
 }
 
-FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FRunningContext Context)
+FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationContext Context)
 {
 	if (LegacyProperty == nullptr)
 	{
 		AutoRTFM::Open([&] {
-			Context.EnterVM([&] {
-				Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-				LegacyProperty = Environment->CreateLegacyProperty(Context, this);
+			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+			LegacyProperty = Environment->CreateLegacyProperty(Context, this);
 
-				FArchive Ar;
-				LegacyProperty->Link(Ar);
-			});
+			FArchive Ar;
+			LegacyProperty->Link(Ar);
 		});
 	}
 

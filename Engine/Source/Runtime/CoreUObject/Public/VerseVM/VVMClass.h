@@ -189,7 +189,7 @@ struct VClass : VNamedType
 
 	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
-	COREUOBJECT_API UStruct* GetOrCreateNativeType(FRunningContext Context, bool bRequireConcreteEffectToken = true);
+	COREUOBJECT_API UStruct* GetOrCreateNativeType(FAllocationContext Context);
 
 	/**
 	   Creates a new class.
@@ -257,11 +257,11 @@ private:
 		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
-	VShape* BindNativeClass(FRunningContext Context, bool bImported);
+	VShape* BindNativeClass(FAllocationContext Context, bool bImported);
 
 	void CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
-	void Prepare(FRunningContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
+	void Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
 
 	VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
