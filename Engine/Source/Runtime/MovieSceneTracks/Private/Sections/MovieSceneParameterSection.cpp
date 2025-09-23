@@ -335,7 +335,7 @@ void UMovieSceneParameterSection::AddVectorParameterKey( FName InParameterName, 
 	EMovieSceneKeyInterpolation YInterpolation = GetInterpolationMode(&ExistingCurves->YCurve, InTime, DefaultInterpolation);
 	AddKeyToChannel(&ExistingCurves->YCurve, InTime, InValue.Y, YInterpolation);
 	EMovieSceneKeyInterpolation ZInterpolation = GetInterpolationMode(&ExistingCurves->ZCurve, InTime, DefaultInterpolation);
-	AddKeyToChannel(&ExistingCurves->ZCurve, InTime, InValue.Y, ZInterpolation);
+	AddKeyToChannel(&ExistingCurves->ZCurve, InTime, InValue.Z, ZInterpolation);
 
 	if (TryModify())
 	{
@@ -365,11 +365,11 @@ void UMovieSceneParameterSection::AddColorParameterKey( FName InParameterName, F
 	EMovieSceneKeyInterpolation RedInterpolation = GetInterpolationMode(&ExistingCurves->RedCurve, InTime, DefaultInterpolation);
 	AddKeyToChannel(&ExistingCurves->RedCurve, InTime, InValue.R, RedInterpolation);
 	EMovieSceneKeyInterpolation GreenInterpolation = GetInterpolationMode(&ExistingCurves->GreenCurve, InTime, DefaultInterpolation);
-	AddKeyToChannel(&ExistingCurves->GreenCurve, InTime, InValue.G, RedInterpolation);
+	AddKeyToChannel(&ExistingCurves->GreenCurve, InTime, InValue.G, GreenInterpolation);
 	EMovieSceneKeyInterpolation BlueInterpolation = GetInterpolationMode(&ExistingCurves->BlueCurve, InTime, DefaultInterpolation);
-	AddKeyToChannel(&ExistingCurves->BlueCurve, InTime, InValue.B, RedInterpolation);
+	AddKeyToChannel(&ExistingCurves->BlueCurve, InTime, InValue.B, BlueInterpolation);
 	EMovieSceneKeyInterpolation AlphaInterpolation = GetInterpolationMode(&ExistingCurves->AlphaCurve, InTime, DefaultInterpolation);
-	AddKeyToChannel(&ExistingCurves->AlphaCurve, InTime, InValue.A, RedInterpolation);
+	AddKeyToChannel(&ExistingCurves->AlphaCurve, InTime, InValue.A, AlphaInterpolation);
 
 	if (TryModify())
 	{
