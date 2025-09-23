@@ -56,13 +56,6 @@ static FAutoConsoleVariableRef CVarAllowDestroyToCancelFlushAndTearOff(
 	TEXT("When true issuing a EndReplication on an object that is already Tear-off or pending endreplication will cancel destroy/flush and destroy the replicated objects.")
 );
 
-static bool bAlwaysDestroyDynamicSubObjectInstancesOnDetachFromStaticRoot = true;
-static FAutoConsoleVariableRef CVarAlwaysDestroyDynamicSubObjectInstancesOnDetachFromStaticRoot(
-	TEXT("net.Iris.AlwaysDestroyDynamicSubObjectInstancesOnDetachFromStaticRoot"),
-	bAlwaysDestroyDynamicSubObjectInstancesOnDetachFromStaticRoot,
-	TEXT("When true, We will always destroy instance for dynamic subobjects during EndReplication of a static rootobject.")
-);
-
 /**
  * ReplicationBridge Implementation
  */
@@ -100,10 +93,6 @@ bool UReplicationBridge::CacheNetRefHandleCreationInfo(FNetRefHandle Handle)
 	return false;
 }
 
-void UReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags,  UE::Net::FNetObjectFactoryId NetFactoryId)
-{
-}
-
 void UReplicationBridge::DetachInstance(FNetRefHandle Handle)
 {
 }
@@ -116,65 +105,6 @@ void UReplicationBridge::GetInitialDependencies(FNetRefHandle Handle, FNetDepend
 {
 	return;
 }
-
-void UReplicationBridge::CallGetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const
-{
-	using namespace UE::Net::Private;
-
-	// if the Handle is static, the initial dependency is the handle itself
-	if (Handle.IsStatic())
-	{
-		OutDependencies.Emplace(FObjectReferenceCache::MakeNetObjectReference(Handle));
-		return;
-	}
-	else
-	{
-		GetInitialDependencies(Handle, OutDependencies);
-	}
-}
-
-void UReplicationBridge::DetachSubObjectInstancesFromRemote(FNetRefHandle OwnerHandle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
-{
-	using namespace UE::Net::Private;
-
-	FInternalNetRefIndex OwnerInternalIndex = NetRefHandleManager->GetInternalIndex(OwnerHandle);
-	if (OwnerInternalIndex)
-	{
-		for (const FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetChildSubObjects(OwnerInternalIndex))
-		{
-			FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
-			const FNetRefHandle SubObjectHandle = SubObjectData.RefHandle;
-			SubObjectData.bTearOff = (DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff);
-			SubObjectData.bPendingEndReplication = 1U;
-
-			EReplicationBridgeDestroyInstanceFlags SubObjectDestroyFlags = DestroyFlags;
-			// The subobject is allowed to be destroyed if both the owner and the subobject allows it.
-			if (!SubObjectData.bAllowDestroyInstanceFromRemote)
-			{
-				EnumRemoveFlags(SubObjectDestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
-			}
-
-			if (DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy && SubObjectData.bAllowDestroyInstanceFromRemote)
-			{
-				// When ending replication of static objects without destroying them, we should always destroy instances spawned from replication
-				// as they will be recreated when the static object is scoped again.
-				if (bAlwaysDestroyDynamicSubObjectInstancesOnDetachFromStaticRoot)
-				{
-					EnumAddFlags(SubObjectDestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
-					CallDetachInstanceFromRemote(SubObjectHandle, EReplicationBridgeDestroyInstanceReason::Destroy, SubObjectDestroyFlags, SubObjectData.NetFactoryId);
-					continue;
-				}
-				else
-				{
-					UE_LOG(LogIris, Warning, TEXT("Detaching Subobject %s with reason DoNotDestroy even though it is dynamic"), *SubObjectHandle.ToString());
-				}
-			}
-
-			CallDetachInstanceFromRemote(SubObjectHandle, DestroyReason, SubObjectDestroyFlags, SubObjectData.NetFactoryId);
-		}
-	}
-}
-
 
 void UReplicationBridge::CallPreSendUpdate(float DeltaSeconds)
 {
@@ -197,11 +127,6 @@ void UReplicationBridge::CallUpdateInstancesWorldLocation()
 void UReplicationBridge::CallDetachInstance(FNetRefHandle Handle)
 {
 	DetachInstance(Handle);
-}
-
-void UReplicationBridge::CallDetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags, UE::Net::FNetObjectFactoryId NetFactoryId)
-{
-	DetachInstanceFromRemote(Handle, DestroyReason, DestroyFlags, NetFactoryId);
 }
 
 void UReplicationBridge::CallPruneStaleObjects()
@@ -254,8 +179,6 @@ void UReplicationBridge::Deinitialize()
 		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
 		if (ObjectData.InstanceProtocol)
 		{
-			const FNetRefHandle RefHandle = ObjectData.RefHandle;
-
 			// Clear out, tracking data or not?, currently we only have a single replication-system so it should not be a big issue if we do.
 			// Note: Currently we opted to leave it as is.
 			// -- This only applies to server. If it is a restart of ReplicationSystem, the same actors will be re-registered and global handle will be destroyed later, otherwise it does not matter what we do.
@@ -264,7 +187,7 @@ void UReplicationBridge::Deinitialize()
 
 			// Detach and destroy instance protocol
 			ObjectData.bPendingEndReplication = 1U;
-			InternalDetachInstanceFromNetRefHandle(ObjectData.RefHandle);
+			InternalDetachInstanceFromNetRefHandle(InternalObjectIndex);
 		}
 	});
 
@@ -321,20 +244,18 @@ void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefH
 	}
 }
 
-void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(FNetRefHandle RefHandle)
+void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
-
-	if (FReplicationInstanceProtocol* InstanceProtocol = const_cast<FReplicationInstanceProtocol*>(NetRefHandleManager->DetachInstanceProtocol(InternalReplicationIndex)))
+	if (FReplicationInstanceProtocol* InstanceProtocol = const_cast<FReplicationInstanceProtocol*>(NetRefHandleManager->DetachInstanceProtocol(InternalObjectIndex)))
 	{
-		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalDetachInstanceToNetHandle Detached: %s from (InternalIndex: %u)"), *RefHandle.ToString(), InternalReplicationIndex);
+		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalDetachInstanceToNetHandle Detached: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
 
 		if (EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
 		{
-			FReplicationInstanceOperationsInternal::UnbindInstanceProtocol(InstanceProtocol, NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).Protocol);
+			FReplicationInstanceOperationsInternal::UnbindInstanceProtocol(InstanceProtocol, NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex).Protocol);
 		}
 		ReplicationProtocolManager->DestroyInstanceProtocol(InstanceProtocol);
 	}
@@ -385,10 +306,10 @@ void UReplicationBridge::DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplica
 {
 	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("DestroyLocalNetHandle for %s | EndReplicationFlags: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
 
+	const UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(Handle);
+
 	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId))
 	{
-		const UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(Handle);
-
 		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::DestroyNetHandle))
 		{
 			DestroyGlobalNetHandle(InternalReplicationIndex);
@@ -401,7 +322,7 @@ void UReplicationBridge::DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplica
 	}
 
 	// Detach instance protocol
-	InternalDetachInstanceFromNetRefHandle(Handle);
+	InternalDetachInstanceFromNetRefHandle(InternalReplicationIndex);
 
 	// Allow derived bridges to cleanup any instance info they have stored
 	CallDetachInstance(Handle);
@@ -505,7 +426,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 
 			// Detach instance as we must assume that we should not access the object after this call.
 			ObjectData.bPendingEndReplication = 1U;
-			InternalDetachInstanceFromNetRefHandle(Handle);
+			InternalDetachInstanceFromNetRefHandle(InternalReplicationIndex);
 		}
 		else 
 		{
@@ -527,7 +448,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 
 				// Detach instance as we must assume that we should not access the object after this call.
 				ObjectData.bPendingEndReplication = 1U;
-				InternalDetachInstanceFromNetRefHandle(Handle);
+				InternalDetachInstanceFromNetRefHandle(InternalReplicationIndex);
 			}
 			else
 			{
@@ -564,7 +485,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
 		}
 		// If we get a call to end replication on the client, we need to detach the instance as it might be garbage collected
-		InternalDetachInstanceFromNetRefHandle(Handle);
+		InternalDetachInstanceFromNetRefHandle(InternalReplicationIndex);
 	}
 }
 
