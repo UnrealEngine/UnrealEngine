@@ -7,8 +7,8 @@
 #include "Dataflow/DataflowSettings.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "Dataflow/DataflowCollectionSpreadSheetHelpers.h"
+#include "Dataflow/DataflowEditorUtil.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Misc/ScopedSlowTask.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SComboBox.h"
@@ -134,12 +134,14 @@ void SCollectionSpreadSheet::RegenerateHeader()
 	{
 		Header->ColumnNames.Add(FCollectionSpreadSheetHeader::IndexColumnName);
 
-		for (FName Attr : CollectionInfoMap[SelectedOutput.ToString()].Collection.AttributeNames(SelectedGroup))
+		if (TSharedPtr<const FManagedArrayCollection> CollectionPtr = CollectionInfoMap[SelectedOutput.ToString()].Collection)
 		{
-			Header->ColumnNames.Add(Attr);
-			AttrTypes.Add(UE::Dataflow::CollectionSpreadSheetHelpers::GetArrayTypeString(CollectionInfoMap[SelectedOutput.ToString()].Collection.GetAttributeType(Attr, SelectedGroup)).ToString());
+			for (FName Attr : CollectionPtr->AttributeNames(SelectedGroup))
+			{
+				Header->ColumnNames.Add(Attr);
+				AttrTypes.Add(UE::Dataflow::CollectionSpreadSheetHelpers::GetArrayTypeString(CollectionPtr->GetAttributeType(Attr, SelectedGroup)).ToString());
+			}
 		}
-
 	}
 
 	for (int32 IdxAttr = 0; IdxAttr < Header->ColumnNames.Num(); ++IdxAttr)
@@ -198,27 +200,33 @@ void SCollectionSpreadSheet::RepopulateListView()
 		!SelectedOutput.IsNone() && SelectedOutput.ToString() != "" &&
 		!SelectedGroup.IsNone() && SelectedGroup.ToString() != "")
 	{
-		int32 NumElems = CollectionInfoMap[SelectedOutput.ToString()].Collection.NumElements(SelectedGroup);
-
-		for (int32 IdxElem = 0; IdxElem < NumElems; ++IdxElem)
+		TSharedPtr<const FManagedArrayCollection> CollectionPtr = CollectionInfoMap[SelectedOutput.ToString()].Collection;
+		if (CollectionPtr)
 		{
-			const TSharedPtr<FCollectionSpreadSheetItem> NewItem = MakeShared<FCollectionSpreadSheetItem>();
-			NewItem->Values.SetNum(Header->ColumnNames.Num());
+			const int32 NumElems = CollectionPtr->NumElements(SelectedGroup);
+			ListItems.SetNum(NumElems);
 
-			for (int32 IdxColumn = 0; IdxColumn < Header->ColumnNames.Num(); ++IdxColumn)
-			{
-				const FName& ColumnName = Header->ColumnNames[IdxColumn];
-				if (ColumnName == FCollectionSpreadSheetHeader::IndexColumnName)
+			constexpr int32 BatchSize = 50;
+			ParallelFor(TEXT("ScollectionSpreadSheet_GenerateItems"), NumElems, BatchSize,
+				[this, &CollectionPtr](int32 IdxElem)
 				{
-					NewItem->Values[IdxColumn] = FString::FromInt(IdxElem);
-				}
-				else
-				{
-					NewItem->Values[IdxColumn] = UE::Dataflow::CollectionSpreadSheetHelpers::AttributeValueToString(CollectionInfoMap[SelectedOutput.ToString()].Collection, ColumnName, SelectedGroup, IdxElem);
-				}
-			}
+					const TSharedPtr<FCollectionSpreadSheetItem> NewItem = MakeShared<FCollectionSpreadSheetItem>();
+					NewItem->Values.SetNum(Header->ColumnNames.Num());
 
-			ListItems.Add(NewItem);
+					for (int32 IdxColumn = 0; IdxColumn < Header->ColumnNames.Num(); ++IdxColumn)
+					{
+						const FName& ColumnName = Header->ColumnNames[IdxColumn];
+						if (ColumnName == FCollectionSpreadSheetHeader::IndexColumnName)
+						{
+							NewItem->Values[IdxColumn] = FString::FromInt(IdxElem);
+						}
+						else
+						{
+							NewItem->Values[IdxColumn] = UE::Dataflow::CollectionSpreadSheetHelpers::AttributeValueToString(*CollectionPtr, ColumnName, SelectedGroup, IdxElem);
+						}
+					}
+					ListItems[IdxElem] = NewItem;
+				});
 		}
 	}
 
@@ -237,12 +245,66 @@ TSharedRef<ITableRow> SCollectionSpreadSheet::GenerateRow(TSharedPtr<const FColl
 // ----------------------------------------------------------------------------
 //
 
+void SCollectionSpreadSheetWidget::UpdateTransformOutliner()
+{
+	if (CollectionTable)
+	{
+		const bool bIsTransformGroupSelected = CollectionTable->GetSelectedGroup() == TEXT("Transform");
+		if (TransformOutliner && bIsTransformGroupSelected)
+		{
+			const FString OutputStr = CollectionTable->GetSelectedOutputStr();
+			if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
+			{
+				TSharedPtr<const FManagedArrayCollection> CollectionPtr = CollectionTable->GetCollectionInfoMap()[OutputStr].Collection;
+				TransformOutliner->SetCollection(CollectionPtr, CollectionTable->GetSelectedOutput());
+				TransformOutliner->RegenerateHeader();
+			}
+		}
+	}
+}
+
+void SCollectionSpreadSheetWidget::UpdateVertexOutliner()
+{
+	if (CollectionTable)
+	{
+		const bool bIsVerticesGroupSelected = CollectionTable->GetSelectedGroup() == TEXT("Vertices");
+		if (VerticesOutliner && bIsVerticesGroupSelected)
+		{
+			const FString OutputStr = CollectionTable->GetSelectedOutputStr();
+			if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
+			{
+				TSharedPtr<const FManagedArrayCollection> CollectionPtr = CollectionTable->GetCollectionInfoMap()[OutputStr].Collection;
+				VerticesOutliner->SetCollection(CollectionPtr);
+				VerticesOutliner->RegenerateHeader();
+			}
+		}
+	}
+}
+
+void SCollectionSpreadSheetWidget::UpdateFaceOutliner()
+{
+	if (CollectionTable)
+	{
+		const bool bIsFacesGroupSelected = CollectionTable->GetSelectedGroup() == TEXT("Faces");
+		if (FacesOutliner && bIsFacesGroupSelected)
+		{
+			const FString OutputStr = CollectionTable->GetSelectedOutputStr();
+			if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
+			{
+				TSharedPtr<const FManagedArrayCollection> CollectionPtr = CollectionTable->GetCollectionInfoMap()[OutputStr].Collection;
+				FacesOutliner->SetCollection(CollectionPtr);
+				FacesOutliner->RegenerateHeader();
+			}
+		}
+	}
+}
+
 void SCollectionSpreadSheetWidget::NodeOutputsComboBoxSelectionChanged(FName InSelectedOutput, ESelectInfo::Type InSelectInfo)
 {
-	const float AmountOfWork = 3;
-	FScopedSlowTask SlowTask(AmountOfWork, LOCTEXT("SCollectionSpreadSheetWidget_SelectionChangedProgress", "Updating Collection Spreadsheet"));
+	const int32 TotalWork = 400;
+	UE::Dataflow::FScopedProgressNotification ProgressNotification(LOCTEXT("SCollectionSpreadSheetWidget_SelectionChangedProgress", "Updating Collection Spreadsheet"), TotalWork);
 
-	SlowTask.MakeDialog(/*bShowCancelButton*/false);
+	ProgressNotification.SetProgress(0);
 	if (CollectionTable)
 	{
 		if (CollectionTable->GetSelectedOutput() != InSelectedOutput)
@@ -262,53 +324,24 @@ void SCollectionSpreadSheetWidget::NodeOutputsComboBoxSelectionChanged(FName InS
 			}
 		}
 	}
+	ProgressNotification.SetProgress(100);
+	UpdateTransformOutliner();
 
-	SlowTask.EnterProgressFrame();
-	if (TransformOutliner)
-	{
-		const FString OutputStr = InSelectedOutput.ToString();
+	ProgressNotification.SetProgress(200);
+	UpdateVertexOutliner();
 
-		if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
-		{
-			TSharedPtr<FManagedArrayCollection> CollectionPtr = MakeShared<FManagedArrayCollection>(CollectionTable->GetCollectionInfoMap()[OutputStr].Collection);
-			TransformOutliner->SetCollection(CollectionPtr, InSelectedOutput);
+	ProgressNotification.SetProgress(300);
+	UpdateFaceOutliner();
 
-			TransformOutliner->RegenerateHeader();
-		}
-	}
-
-	SlowTask.EnterProgressFrame();
-	if (VerticesOutliner)
-	{
-		const FString OutputStr = InSelectedOutput.ToString();
-
-		if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
-		{
-			TSharedPtr<FManagedArrayCollection> CollectionPtr = MakeShared<FManagedArrayCollection>(CollectionTable->GetCollectionInfoMap()[OutputStr].Collection);
-			VerticesOutliner->SetCollection(CollectionPtr);
-
-			VerticesOutliner->RegenerateHeader();
-		}
-	}
-
-	SlowTask.EnterProgressFrame();
-	if (FacesOutliner)
-	{
-		const FString OutputStr = InSelectedOutput.ToString();
-
-		if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
-		{
-			TSharedPtr<FManagedArrayCollection> CollectionPtr = MakeShared<FManagedArrayCollection>(CollectionTable->GetCollectionInfoMap()[OutputStr].Collection);
-			FacesOutliner->SetCollection(CollectionPtr);
-
-			FacesOutliner->RegenerateHeader();
-		}
-	}
+	SetStatusText();
 }
 
 
 void SCollectionSpreadSheetWidget::CollectionGroupsComboBoxSelectionChanged(FName InSelectedGroup, ESelectInfo::Type InSelectInfo)
 {
+	const int32 TotalWork = 400;
+	UE::Dataflow::FScopedProgressNotification ProgressNotification(LOCTEXT("SCollectionSpreadSheetWidget_SelectionChangedProgress", "Updating Collection Spreadsheet"), TotalWork);
+
 	if (CollectionTable)
 	{
 		if (CollectionTable->GetSelectedGroup() != InSelectedGroup)
@@ -319,38 +352,20 @@ void SCollectionSpreadSheetWidget::CollectionGroupsComboBoxSelectionChanged(FNam
 
 			if (!InSelectedGroup.IsNone())
 			{
-				int32 NumElems = CollectionTable->GetCollectionInfoMap()[CollectionTable->GetSelectedOutput().ToString()].Collection.NumElements(InSelectedGroup);
+				int32 NumElems = CollectionTable->GetCollectionInfoMap()[CollectionTable->GetSelectedOutput().ToString()].Collection->NumElements(InSelectedGroup);
 				CollectionTable->SetNumItems(NumElems);
 			}
 		}
 	}
 
-	if (TransformOutliner)
-	{
-		const FString GroupStr = InSelectedGroup.ToString();
-		if (GroupStr == "Transform")
-		{
-			TransformOutliner->RegenerateHeader();
-		}
-	}
+	ProgressNotification.SetProgress(100);
+	UpdateTransformOutliner();
 
-	if (VerticesOutliner)
-	{
-		const FString GroupStr = InSelectedGroup.ToString();
-		if (GroupStr == "Vertices")
-		{
-			VerticesOutliner->RegenerateHeader();
-		}
-	}
+	ProgressNotification.SetProgress(200);
+	UpdateVertexOutliner();
 
-	if (FacesOutliner)
-	{
-		const FString GroupStr = InSelectedGroup.ToString();
-		if (GroupStr == "Faces")
-		{
-			FacesOutliner->RegenerateHeader();
-		}
-	}
+	ProgressNotification.SetProgress(300);
+	UpdateFaceOutliner();
 
 	SetStatusText();
 }
@@ -705,7 +720,7 @@ void SCollectionSpreadSheetWidget::SetData(const FString& InNodeName)
 
 	if (!NodeName.IsEmpty())
 	{
-		if (CollectionTable->GetCollectionInfoMap().Num() > 0)
+		if (CollectionTable && CollectionTable->GetCollectionInfoMap().Num() > 0)
 		{
 			for (auto& Info : CollectionTable->GetCollectionInfoMap())
 			{
@@ -757,7 +772,7 @@ void SCollectionSpreadSheetWidget::SetStatusText()
 {
 	if (!NodeName.IsEmpty())
 	{
-		FString NumberStr = FString::FormatAsNumber(CollectionTable->GetNumItems());
+		FString NumberStr = FString::FormatAsNumber(CollectionTable? CollectionTable->GetNumItems(): 0);
 		FString Str = "Group has " + NumberStr + " elements";
 		StatusTextBlock->SetText(FText::FromString(Str));
 	}
@@ -774,9 +789,15 @@ void SCollectionSpreadSheetWidget::UpdateCollectionGroups(const FName& InOutputN
 	{
 		CollectionGroups.Empty();
 
-		for (FName Group : GetCollectionTable()->GetCollectionInfoMap()[InOutputName.ToString()].Collection.GroupNames())
+		if (CollectionTable)
 		{
-			CollectionGroups.Add(Group);
+			if (TSharedPtr<const FManagedArrayCollection> CollectionPtr = CollectionTable->GetCollectionInfoMap()[InOutputName.ToString()].Collection)
+			{
+				for (FName Group : CollectionPtr->GroupNames())
+				{
+					CollectionGroups.Add(Group);
+				}
+			}
 		}
 	}
 }

@@ -7,6 +7,7 @@
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowSNode.h"
+#include "Dataflow/DataflowEditorUtil.h"
 #include "Engine/World.h"
 #include "InteractiveToolManager.h"
 #include "ModelingToolTargetUtil.h"
@@ -176,8 +177,8 @@ bool UDataflowEditorSkinWeightsPaintTool::ExtractSkinWeights(TArray<TArray<int32
 
 void UDataflowEditorSkinWeightsPaintTool::Setup()
 {
-	FScopedSlowTask SlowTask(2, LOCTEXT("UDataflowEditorSkinWeightsPaintTool", "Starting Dataflow Skin Weight Paint Tool..."));
-	SlowTask.MakeDialog(/*bShowCancelButton*/false);
+	UE::Dataflow::FScopedProgressNotification ProgressNotification(LOCTEXT("SetupProgressMsg", "Starting Dataflow Skin Weight Paint Tool..."), 100, /* delay */ 0);
+	ProgressNotification.SetProgress(0);
 
 	const int32 VertexOffset = GetVertexOffset();
 	if(VertexOffset != INDEX_NONE)
@@ -189,6 +190,8 @@ void UDataflowEditorSkinWeightsPaintTool::Setup()
 			TArray<TArray<float>> CurrentWeights;
 			TArray<TArray<int32>> CurrentIndices;
 	
+			ProgressNotification.AddProgress(0.25f);
+
 			if(ExtractSkinWeights(CurrentIndices, CurrentWeights))
 			{
 				FSkeletalMeshAttributes MeshAttribs(*MeshDescription);
@@ -198,16 +201,19 @@ void UDataflowEditorSkinWeightsPaintTool::Setup()
 				UE::AnimationCore::FBoneWeightsSettings WeightsSettings;
 				WeightsSettings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
 
-				for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				ProgressNotification.AddProgress(0.25f);
+				
+				// process vertices weights 
+				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 				{
 					TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
-					const int32 CurrentIndex = VertexOffset+VertexIndex;
-				
-					if(CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
+					const int32 CurrentIndex = VertexOffset + VertexIndex;
+
+					if (CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
 						CurrentWeights[CurrentIndex].Num() == CurrentIndices[CurrentIndex].Num())
 					{
 						BoneWeights.Reserve(CurrentWeights[CurrentIndex].Num());
-						for(int32 WeightIndex = 0, NumWeights = CurrentWeights[CurrentIndex].Num(); WeightIndex < NumWeights; ++WeightIndex)
+						for (int32 WeightIndex = 0, NumWeights = CurrentWeights[CurrentIndex].Num(); WeightIndex < NumWeights; ++WeightIndex)
 						{
 							BoneWeights.Add(UE::AnimationCore::FBoneWeight(CurrentIndices[CurrentIndex][WeightIndex],
 								CurrentWeights[CurrentIndex][WeightIndex]));
@@ -219,7 +225,7 @@ void UDataflowEditorSkinWeightsPaintTool::Setup()
 		}
 	}
 
-	SlowTask.EnterProgressFrame();
+	ProgressNotification.AddProgress(0.25f);
 	USkinWeightsPaintTool::Setup();
 
 	// enable back face option 

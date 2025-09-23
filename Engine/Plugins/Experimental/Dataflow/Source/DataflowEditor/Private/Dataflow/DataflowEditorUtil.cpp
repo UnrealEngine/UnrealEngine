@@ -14,9 +14,9 @@
 #include "DynamicMesh/MeshNormals.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
+#include "Misc/SlowTask.h"
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Materials/Material.h"
-
 
 using namespace UE::Geometry;
 
@@ -187,4 +187,47 @@ namespace UE::Dataflow
 		}
 	}
 
+	FScopedProgressNotification::FScopedProgressNotification(const FText& Title, int32 InMaxProgress, float DelayInSeconds)
+		: MaxProgress(InMaxProgress)
+	{
+		SlowTask = MakeUnique<FSlowTask>(static_cast<float>(MaxProgress), Title);
+		SlowTask->Initialize();
+		if (DelayInSeconds != 0)
+		{
+			SlowTask->MakeDialogDelayed(DelayInSeconds);
+		}
+		else
+		{
+			SlowTask->MakeDialog(false);
+		}
+	}
+
+	FScopedProgressNotification::~FScopedProgressNotification()
+	{
+		SlowTask->Destroy();
+	}
+
+	void FScopedProgressNotification::SetProgress(float InProgress, const FText& Message)
+	{
+		const float ClampedProgress = FMath::Clamp(InProgress, 0.f, MaxProgress);
+
+		const float DeltaProgressSinceLastUpdate = FMath::Max(0, (ClampedProgress - LastUpdateProgress));
+		if (UpdateSteps <= 0 || DeltaProgressSinceLastUpdate > UpdateSteps)
+		{
+			const float DeltaProgress = FMath::Max(0, InProgress - CurrentProgress);
+			SlowTask->EnterProgressFrame(DeltaProgress, Message);
+			LastUpdateProgress = ClampedProgress;
+		}
+		CurrentProgress = ClampedProgress;
+	}
+
+	void FScopedProgressNotification::AddProgress(float InDeltaProgress, const FText& Message)
+	{
+		SetProgress((CurrentProgress + InDeltaProgress), Message);
+	}
+
+	void FScopedProgressNotification::SetUpdateSteps(float InUpdateSteps)
+	{
+		UpdateSteps = InUpdateSteps;
+	}
 }

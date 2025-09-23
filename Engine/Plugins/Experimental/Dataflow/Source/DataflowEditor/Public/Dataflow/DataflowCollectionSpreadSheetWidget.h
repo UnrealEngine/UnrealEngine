@@ -21,7 +21,7 @@ struct FManagedArrayCollection;
 struct SCollectionInfo
 {
 //	FString OutputType;
-	const FManagedArrayCollection Collection;
+	TSharedPtr<const FManagedArrayCollection> Collection;
 };
 
 
@@ -180,6 +180,10 @@ public:
 	FText GetNoGroupText();
 
 private:
+	void UpdateTransformOutliner();
+	void UpdateVertexOutliner();
+	void UpdateFaceOutliner();
+
 	TSharedPtr<STextBlock> NodeNameTextBlock;
 	TSharedPtr<SComboBox<FName>> NodeOutputsComboBox;
 	TSharedPtr<STextBlock> NodeOutputsComboBoxLabel;

@@ -7,7 +7,9 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Framework/Notifications/NotificationManager.h"
 
+struct FSlowTask;
 class UDataflow;
 class UObject;
 class UDataflowBaseContent;
@@ -16,6 +18,7 @@ class USkeleton;
 class UAnimationAsset;
 class UMaterial;
 class UDataflowEdNode;
+
 namespace UE::Dataflow { class IDataflowConstructionViewMode; }
 namespace GeometryCollection::Facades
 {
@@ -57,4 +60,24 @@ namespace UE::Dataflow
 	 * Returns true if the resulting collection should be directly rendered of false if the collection will be used to generate a primitive component */
 	bool RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UDataflowEdNode& Node, const UDataflowBaseContent& EditorContent, const bool bEvaluateOutputs);
 	void GetViewModesForNode(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, TArray<FName>& OutValidViewModeNames);
+
+
+	struct FScopedProgressNotification
+	{
+	public:
+		FScopedProgressNotification(const FText& Title, int32 InMaxProgress = 1.0f, float DelayInSeconds = 0.1f);
+		~FScopedProgressNotification();
+
+		void SetUpdateSteps(float InUpdateSteps);
+
+		void SetProgress(float InProgress, const FText& Message = FText::GetEmpty());
+		void AddProgress(float InDeltaProgress, const FText& Message = FText::GetEmpty());
+
+	private:
+		TUniquePtr<FSlowTask> SlowTask;
+		float CurrentProgress = 0.0f;
+		float LastUpdateProgress = 0.0f;
+		float UpdateSteps = 0.0f;
+		float MaxProgress = 1.0f;
+	};
 }
