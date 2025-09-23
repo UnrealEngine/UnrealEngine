@@ -4,6 +4,7 @@
 #include "RigVMStringUtils.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMCore/RigVMStruct.h"
+#include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Switch)
 
@@ -146,7 +147,9 @@ void FRigVMDispatch_SwitchInt32::Execute(FRigVMExtendedExecuteContext& InContext
 
 FName FRigVMDispatch_SwitchInt32::GetCaseName(int32 InIndex)
 {
-	thread_local TMap<int32, FName> NamesFromInt;
+	using MapType = TMap<int32, FName>;
+	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(MapType, NamesFromInt);
+
 	if (FName* Found = NamesFromInt.Find(InIndex))
 	{
 		return *Found;
@@ -159,7 +162,9 @@ FName FRigVMDispatch_SwitchInt32::GetCaseName(int32 InIndex)
 
 FName FRigVMDispatch_SwitchInt32::GetCaseDisplayName(int32 InIndex)
 {
-	thread_local TMap<int32, FName> NamesFromInt;
+	using MapType = TMap<int32, FName>;
+	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(MapType, NamesFromInt);
+
     if (FName* Found = NamesFromInt.Find(InIndex))
     {
     	return *Found;
@@ -170,4 +175,3 @@ FName FRigVMDispatch_SwitchInt32::GetCaseDisplayName(int32 InIndex)
     NamesFromInt.Add(InIndex, Result);
     return Result;
 }
-
