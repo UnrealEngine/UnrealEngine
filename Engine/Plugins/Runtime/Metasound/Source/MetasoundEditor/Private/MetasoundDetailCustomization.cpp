@@ -228,8 +228,9 @@ namespace Metasound::Editor
 					.ValueContent()
 					[
 						OutputFormatValueWidget
-					];
-
+					]
+					.RowTag("OutputFormat");
+					
 					OutputFormat->MarkHiddenByCustomization();
 				}
 
