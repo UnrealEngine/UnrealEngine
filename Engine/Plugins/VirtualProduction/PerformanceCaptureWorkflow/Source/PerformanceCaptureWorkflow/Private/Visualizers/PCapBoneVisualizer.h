@@ -6,7 +6,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "PCapBoneVisualizer.generated.h"
 
-class USkeletalMeshComponent;
+class USkinnedMeshComponent;
 class UMaterialInstanceDynamic;
 
 UENUM(BlueprintType)
@@ -16,8 +16,8 @@ enum class EBoneVisualType : uint8
 	Bone	UMETA(DisplayName = "Bone"),
 };
 
-/** Instanced Static Mesh Component for drawing bones and joints on Skeletal Mesh. Only usable with SkeletalMesh Actors*/
-UCLASS(ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent),Transient, DisplayName = "PerformanceCaptureVisualizer")
+/** Instanced Static Mesh Component for drawing bones and joints on a Skinned Mesh component. Only usable with Actors that contain at least one Skinned Mesh component*/
+UCLASS(ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent), Transient, DisplayName = "PerformanceCaptureVisualizer")
 class PERFORMANCECAPTUREWORKFLOW_API UPCapBoneVisualiser : public UInstancedStaticMeshComponent
 {
 	GENERATED_BODY()
@@ -29,11 +29,11 @@ public:
 	// Called every frame
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	/** Get all the transforms from the skelmesh. */
-	TArray<FTransform> GetJointTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
+	/** Get all the transforms from the Skinned Mesh component. */
+	TArray<FTransform> GetJointTransforms(USkinnedMeshComponent* InSkinnedMeshComponent) const;
 
 	/** Get all the bones' transforms for drawing a joint (point to point mesh). */
-	TArray<FTransform> GetBoneTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
+	TArray<FTransform> GetBoneTransforms(USkinnedMeshComponent* InSkinnedMeshComponent) const;
 	
 	/** Whether to draw joints along the length of the bone, or just at the pivot or scaled by the distance to the parent bone. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PerformanceCapture|Visualization")
@@ -66,5 +66,5 @@ protected:
 
 private:
 	UPROPERTY()
-	TObjectPtr<USkeletalMeshComponent> SkelmeshComponent;
+	TObjectPtr<USkinnedMeshComponent> SkinnedMeshComponent;
 };
