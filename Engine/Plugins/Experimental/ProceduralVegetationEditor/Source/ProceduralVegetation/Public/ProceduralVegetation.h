@@ -28,6 +28,8 @@ public:
 #endif
 	}
 
+	virtual void PostLoad() override;
+
 #if WITH_EDITOR
 	virtual bool ShouldDisplayDebuggingProperties() const override { return false; }
 	virtual bool CanToggleStandaloneGraph() const override { return false; };

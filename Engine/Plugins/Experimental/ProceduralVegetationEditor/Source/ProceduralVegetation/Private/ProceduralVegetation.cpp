@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ProceduralVegetationLink.h"
+#include "ProceduralVegetation.h"
 #include "Nodes/PVFoliagePaletteSettings.h"
 #include "Nodes/PVGravitySettings.h"
 #include "Nodes/PVMeshBuilderSettings.h"
@@ -8,17 +8,34 @@
 #include "Nodes/PVOutputSettings.h"
 #include "ProceduralVegetationPreset.h"
 
-void SanitizeFolderName(FString& FolderName)
+namespace PV
 {
-	const TCHAR* InvalidChar = INVALID_OBJECTPATH_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS;
-
-	while (*InvalidChar)
+	void SanitizeFolderName(FString& FolderName)
 	{
-		FolderName.ReplaceCharInline(*InvalidChar, TCHAR('_'), ESearchCase::CaseSensitive);
-		++InvalidChar;
+		const TCHAR* InvalidChar = INVALID_OBJECTPATH_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS;
+
+		while (*InvalidChar)
+		{
+			FolderName.ReplaceCharInline(*InvalidChar, TCHAR('_'), ESearchCase::CaseSensitive);
+			++InvalidChar;
+		}
+
+		FolderName.ReplaceCharInline('/', TCHAR('_'), ESearchCase::CaseSensitive);
 	}
 
-	FolderName.ReplaceCharInline('/', TCHAR('_'), ESearchCase::CaseSensitive);
+	const static FName DefaultGraphName = TEXT("ProceduralVegetationGraph");
+};
+
+void UProceduralVegetationGraph::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (HasAllFlags(RF_Transactional) == false)
+	{
+		SetFlags(RF_Transactional);
+	}
+#endif
 }
 
 void UProceduralVegetation::CreateGraph(const UProceduralVegetationGraph* InGraph /*= nullptr*/)
@@ -26,17 +43,18 @@ void UProceduralVegetation::CreateGraph(const UProceduralVegetationGraph* InGrap
 	if (InGraph)
 	{
 		Graph = DuplicateObject(InGraph, this);
+		Graph->SetFlags(RF_Transactional);
 	}
 	else
 	{
-		Graph = NewObject<UProceduralVegetationGraph>(this, UProceduralVegetationGraph::StaticClass());
+		Graph = NewObject<UProceduralVegetationGraph>(this, PV::DefaultGraphName, RF_Transactional);
 	}
 }
 
 #if WITH_EDITOR
 void UProceduralVegetation::CreateGraphFromPreset(const TObjectPtr<UProceduralVegetationPreset> InPreset)
 {
-	Graph = NewObject<UProceduralVegetationGraph>(this, UProceduralVegetationGraph::StaticClass());
+	Graph = NewObject<UProceduralVegetationGraph>(this, PV::DefaultGraphName, RF_Transactional);
 
 	UPCGSettings* DefaultNodeSettings = nullptr;
 
@@ -56,7 +74,7 @@ void UProceduralVegetation::CreateGraphFromPreset(const TObjectPtr<UProceduralVe
 		const UPVFoliagePaletteSettings* FoliagePaletteSettings = NewObject<UPVFoliagePaletteSettings>(Graph);
 		UPVOutputSettings* OutputSettings = NewObject<UPVOutputSettings>(Graph);
 		FString MeshName = *VariantName;
-		SanitizeFolderName(MeshName);
+		PV::SanitizeFolderName(MeshName);
 		OutputSettings->ExportSettings.MeshName = *MeshName;
 
 		UPCGNode* GravityNode = Graph->AddNodeCopy(GravitySettings, DefaultNodeSettings);
