@@ -1503,11 +1503,8 @@ private:
 		}
 		else
 		{
-			/** Reset the whole hash to invalid */
-			for (int32 I = 0; I < HashSize; ++I)
-			{
-				HashPtr[I] = FSetElementId();
-			}
+			static_assert(FSetElementId().AsInteger() == -1);
+			FMemory::Memset(HashPtr, 0xFF, HashSize * sizeof(FSetElementId));
 		}
 	}
 

@@ -90,7 +90,7 @@ class FSetElementId
 {
 public:
 	/** Default constructor. */
-	UE_FORCEINLINE_HINT FSetElementId() = default;
+	constexpr UE_FORCEINLINE_HINT FSetElementId() = default;
 
 	/** @return a boolean value representing whether the id is NULL. */
 	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidId() const
@@ -108,7 +108,7 @@ public:
 		return A.Index != B.Index;
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT int32 AsInteger() const
+	[[nodiscard]] constexpr UE_FORCEINLINE_HINT int32 AsInteger() const
 	{
 		return Index;
 	}
