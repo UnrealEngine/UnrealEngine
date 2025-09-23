@@ -29,11 +29,13 @@
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMNativeRational.h"
 #include "VerseVM/VVMNativeString.h"
 #include "VerseVM/VVMNativeTuple.h"
 #include "VerseVM/VVMNativeType.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMOption.h"
+#include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
@@ -41,7 +43,6 @@
 
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
-struct FVerseRational;
 struct FVerseValue;
 struct FVerseFunction;
 template <typename FunctionType>
@@ -173,7 +174,12 @@ struct AUTORTFM_DISABLE FNativeConverter
 		return VValue(VInt(Context, Number));
 	}
 
-	static VValue ToVValue(FAllocationContext Context, const FVerseRational& Rational);
+	static VValue ToVValue(FAllocationContext Context, const FVerseRational& Rational)
+	{
+		VValue Numerator = ToVValue(Context, Rational.Numerator);
+		VValue Denominator = ToVValue(Context, Rational.Denominator);
+		return VRational::New(Context, VInt(Numerator), VInt(Denominator));
+	}
 
 	static VValue ToVValue(FAllocationContext Context, double Number)
 	{
@@ -322,7 +328,41 @@ struct AUTORTFM_DISABLE FNativeConverter
 		return {FOpResult::Return};
 	}
 
-	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<FVerseRational>& OutNative);
+	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<FVerseRational>& OutNative)
+	{
+		V_REQUIRE_CONCRETE(Value);
+		TFromVValue<int64> Numerator;
+		TFromVValue<int64> Denominator;
+		if (Value.IsInt())
+		{
+			FOpResult NumeratorResult = FromVValue(Context, Value, Numerator);
+			if (!NumeratorResult.IsReturn())
+			{
+				return NumeratorResult;
+			}
+			Denominator.Value = 1;
+		}
+		else if (VRational* Rational = Value.DynamicCast<VRational>())
+		{
+			FOpResult NumeratorResult = FromVValue(Context, Rational->Numerator.Get(), Numerator);
+			if (!NumeratorResult.IsReturn())
+			{
+				return NumeratorResult;
+			}
+			FOpResult DenominatorResult = FromVValue(Context, Rational->Denominator.Get(), Denominator);
+			if (!DenominatorResult.IsReturn())
+			{
+				return DenominatorResult;
+			}
+		}
+		else
+		{
+			V_DIE("Unexpected rational value");
+		}
+		OutNative.Value.Numerator = Numerator.GetValue();
+		OutNative.Value.Denominator = Denominator.GetValue();
+		return {FOpResult::Return};
+	}
 
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<double>& OutNative)
 	{
