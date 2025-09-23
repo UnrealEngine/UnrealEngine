@@ -53,7 +53,7 @@ public:
 	void MarkPendingDeletion() { bIsPendingDeletion = true; }
 
 	UFUNCTION()
-	bool IsPendingDeletion() { return bIsPendingDeletion; }
+	bool IsPendingDeletion() const { return bIsPendingDeletion; }
 
 	/* reinitialize the internal transient state of the replicated proxy */
 	ENGINE_API void ResetTransientState();
