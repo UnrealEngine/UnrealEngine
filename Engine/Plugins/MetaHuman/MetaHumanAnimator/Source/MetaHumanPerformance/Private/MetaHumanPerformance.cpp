@@ -688,9 +688,9 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 			RealtimeSpeechToAnimSolver = MakeShared<UE::MetaHuman::Pipeline::FRealtimeSpeechToAnimNode>("RealtimeSpeechToAnimSolver");
 			RealtimeSpeechToAnimSolver->LoadModels();
 
-			RealtimeSpeechToAnimSolver->SetMood(RealtimeAudioDrivenAnimationSolveOverrides.Mood);
-			RealtimeSpeechToAnimSolver->SetMoodIntensity(RealtimeAudioDrivenAnimationSolveOverrides.MoodIntensity);
-			RealtimeSpeechToAnimSolver->SetLookahead(RealtimeAudioDrivenAnimationSolveOverrides.Lookahead);
+			RealtimeSpeechToAnimSolver->SetMood(RealtimeAudioMood);
+			RealtimeSpeechToAnimSolver->SetMoodIntensity(RealtimeAudioMoodIntensity);
+			RealtimeSpeechToAnimSolver->SetLookahead(RealtimeAudioLookahead);
 		}
 		else
 		{
@@ -1354,9 +1354,9 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 
 		if (bRealtimeAudio)
 		{
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Mood"), UEnum::GetDisplayValueAsText(RealtimeAudioDrivenAnimationSolveOverrides.Mood).ToString()));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MoodIntensity"), RealtimeAudioDrivenAnimationSolveOverrides.MoodIntensity));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Lookahead"), RealtimeAudioDrivenAnimationSolveOverrides.Lookahead));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Mood"), UEnum::GetDisplayValueAsText(RealtimeAudioMood).ToString()));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MoodIntensity"), RealtimeAudioMoodIntensity));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Lookahead"), RealtimeAudioLookahead));
 		}
 		else
 		{
