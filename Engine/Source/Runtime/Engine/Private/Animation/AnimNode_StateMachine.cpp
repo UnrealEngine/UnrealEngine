@@ -1348,7 +1348,7 @@ void FAnimNode_StateMachine::TransitionToState(const FAnimationUpdateContext& Co
 			NewTransition.StateBlendData[1].PerBoneBlendData.AddZeroed(NewTransition.BlendProfile->GetNumBlendEntries());
 		}
 
-		auto ShouldInertialize = [&TransitionInfo, &ExistingWeightOfNextState]()
+		auto ShouldInertialize = [MachineDescription = PRIVATE_MachineDescription, NextState, &TransitionInfo, &ExistingWeightOfNextState]()
 		{
 			// We are set to inertialize
 			if (TransitionInfo.LogicType == ETransitionLogicType::TLT_Inertialization)
@@ -1358,7 +1358,12 @@ void FAnimNode_StateMachine::TransitionToState(const FAnimationUpdateContext& Co
 			// Fall back if we are allowed to and the next state has weight, to hide a pop if the state resets
 			else if (TransitionInfo.bAllowInertializationForSelfTransitions && ExistingWeightOfNextState > 0.0f)
 			{
-				return true;
+				const FBakedAnimationState& BakedCurrentState = MachineDescription->States[NextState];
+				// If the target state will not reset, then there's no need to inertialize.
+				if (BakedCurrentState.bAlwaysResetOnEntry)
+				{
+					return true;
+				}
 			}
 			return false;
 		};
