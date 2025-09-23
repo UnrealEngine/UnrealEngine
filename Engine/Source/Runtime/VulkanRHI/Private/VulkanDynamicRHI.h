@@ -341,7 +341,7 @@ public:
 
 	// Called when the GPU has crashed. This function will not return.
 	void ProcessInterruptQueueOnGPUCrash();
-	void TerminateOnGPUCrash();
+	void TerminateOnGPUCrash(const TCHAR* Message);
 
 	bool HasInterruptThread() const
 	{

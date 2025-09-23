@@ -2157,3 +2157,10 @@ FString FVulkanAndroidPlatform::GetVulkanProfileNameForFeatureLevel(ERHIFeatureL
 	}
 	return ProfileName;
 } 
+
+void FVulkanAndroidPlatform::OnGPUCrash(const TCHAR* Message)
+{
+	// trigger a fatal message which will make it visible to crash reporter.
+	GLog->Panic();
+	UE_LOG(LogVulkanRHI, Fatal, TEXT("%s"), Message);
+}
