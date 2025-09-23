@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -320,7 +321,9 @@ namespace EpicGames.UHT.Types
 		public UhtClass ClassWithin { get; set; }
 
 		/// <summary>
-		/// Class flags
+		/// Class flags used to populate UMyClass::StaticClassFlags. 
+		/// Note that these may be different to those in the instance field UClass::ClassFlags which
+		/// does not respect removing class flags in a derived class.
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		public EClassFlags ClassFlags { get; set; } = EClassFlags.None;
@@ -449,6 +452,11 @@ namespace EpicGames.UHT.Types
 		public List<string> ClassGroupNames { get; } = new List<string>();
 
 		/// <summary>
+		/// After functions are fully resolved, points to the first non-delegate function in this class
+		/// </summary>
+		public UhtDefineScopeLink<UhtFunction>? FirstFunction { get; set; }
+
+		/// <summary>
 		/// Add the given class flags
 		/// </summary>
 		/// <param name="flags">Flags to add</param>
@@ -485,13 +493,31 @@ namespace EpicGames.UHT.Types
 					case UhtClassType.NativeInterface:
 						return UhtEngineType.NativeInterface;
 					default:
-						throw new UhtIceException("Unknown class type");
+						throw new UhtIceException($"UhtEngineType: Unknown class type {ClassType}");
 				}
 			}
 		}
 
 		/// <inheritdoc/>
-		public override string EngineClassName => "Class";
+		public override string EngineClassName => IsVerseField ? "VerseClass" : "Class";
+
+		/// <inheritdoc/>
+		public override string EngineLinkClassName => "Class";
+
+		/// <inheritdoc/>
+		public override UhtClass? EngineClass => IsVerseField ? Session.UVerseClass : Session.UClass;
+
+		private string? _nativeFunctionCallName;
+
+		/// <summary>
+		/// The name used to scope native function calls into this type e.g. UClassName or IInterfaceName
+		/// </summary>
+		public string NativeFunctionCallName => _nativeFunctionCallName ??= ClassType switch
+		{
+			UhtClassType.Class or UhtClassType.NativeInterface or UhtClassType.VModule => SourceName,
+			UhtClassType.Interface => $"I{SourceName[1..]}",
+			var unknown => throw new UhtIceException($"NativeFunctionCallName: Unknown class type {unknown}"),
+		};
 
 		///<inheritdoc/>
 		[JsonIgnore]
@@ -514,7 +540,7 @@ namespace EpicGames.UHT.Types
 					case UhtClassType.VModule:
 						return Session.GetSpecifierValidatorTable(UhtTableNames.VModule);
 					default:
-						throw new UhtIceException("Unknown class type");
+						throw new UhtIceException($"SpecifierValidatorTable: Unknown class type {ClassType}");
 				}
 			}
 		}
@@ -1158,12 +1184,41 @@ namespace EpicGames.UHT.Types
 			switch (phase)
 			{
 				case UhtResolvePhase.Final:
+					LinkFunctions();
 					if (ScanForInstancedReferenced(false))
 					{
 						ClassFlags |= EClassFlags.HasInstancedReference;
 					}
 					break;
 			}
+		}
+
+		/// <summary>
+		/// Create a linked list of functions across preprocessor definition changes
+		/// </summary>
+		protected void LinkFunctions()
+		{
+			List<UhtFunction> functions = new();
+			foreach (UhtType type in Children)
+			{
+				// Delegates are not linked into class's field list
+				if (type is UhtFunction function && !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
+				{
+					functions.Add(function);
+				}
+			}
+			functions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
+
+			using UhtDefineScopeListBuilder<UhtFunction> functionList = new(DefineScope);
+			foreach (UhtFunction function in functions)
+			{
+				if (function.NextFunction is not null) 
+				{ 
+					throw new Exception("Unexpectedly initialized next link on property");
+				}
+				function.NextFunction = functionList.Add(function);
+			}
+			FirstFunction = functionList.Head;
 		}
 
 		/// <inheritdoc/>
@@ -2141,17 +2196,19 @@ namespace EpicGames.UHT.Types
 				return;
 			}
 
+			base.CollectReferences(collector);
+
 			// Add myself as declarations and cross module references
-			collector.AddDeclaration(this, false);
-			collector.AddDeclaration(this, true);
-			collector.AddCrossModuleReference(this, false);
-			collector.AddCrossModuleReference(this, true);
+			collector.AddDeclaration(this, UhtSingletonType.Unregistered);
+			collector.AddDeclaration(this, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(this, UhtSingletonType.Unregistered);
+			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
 
 			// Add the super class
 			if (SuperClass != null)
 			{
-				collector.AddDeclaration(SuperClass, true);
-				collector.AddCrossModuleReference(SuperClass, true);
+				collector.AddDeclaration(SuperClass, UhtSingletonType.Registered);
+				collector.AddCrossModuleReference(SuperClass, UhtSingletonType.Registered);
 			}
 
 			// Add any other base classes
@@ -2159,19 +2216,28 @@ namespace EpicGames.UHT.Types
 			{
 				if (baseObj is UhtClass baseClass)
 				{
-					collector.AddCrossModuleReference(baseClass, false);
+					collector.AddCrossModuleReference(baseClass, UhtSingletonType.Unregistered);
 				}
 			}
 
 			// Add any verse interfaces
 			foreach (UhtStruct interfaceObj in FlattenedVerseInterfaces)
 			{
-				collector.AddCrossModuleReference(interfaceObj, false);
+				collector.AddCrossModuleReference(interfaceObj, UhtSingletonType.Unregistered);
 			}
 
 			// Add the package
-			collector.AddDeclaration(Package, true);
-			collector.AddCrossModuleReference(Package, true);
+			collector.AddDeclaration(Package, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+
+			// Pointers that are needed for constinit only
+			collector.AddCrossModuleReference(Session.UClass, UhtSingletonType.ConstInit);
+			collector.AddCrossModuleReference(ClassWithin, UhtSingletonType.ConstInit);
+			// Add all parents for constinit initializion of bases array 
+			for (UhtClass? super = SuperClass; super is not null; super = super.SuperClass)
+			{
+				collector.AddCrossModuleReference(super, UhtSingletonType.ConstInit);
+			}
 
 			// Collect children references
 			foreach (UhtType child in Children)

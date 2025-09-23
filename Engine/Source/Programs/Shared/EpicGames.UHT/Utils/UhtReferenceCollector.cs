@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
@@ -19,16 +20,16 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Add a cross module reference to a given object type.
 		/// </summary>
-		/// <param name="obj">Object type being referenced</param>
-		/// <param name="registered">If true, the method being invoked must return the registered object.  This only applies to classes.</param>
-		void AddCrossModuleReference(UhtObject? obj, bool registered);
+		/// <param name="obj">Object/type being referenced</param>
+		/// <param name="type">Type of reference required</param>
+		void AddCrossModuleReference(UhtObject? obj, UhtSingletonType type);
 
 		/// <summary>
 		/// Add an object declaration
 		/// </summary>
 		/// <param name="obj">Object in question</param>
-		/// <param name="registered">If true, the method being invoked must return the registered object.  This only applies to classes.</param>
-		void AddDeclaration(UhtObject obj, bool registered);
+		/// <param name="type">Type of reference required</param>
+		void AddDeclaration(UhtObject obj, UhtSingletonType type);
 
 		/// <summary>
 		/// Add a field as a singleton for exporting
@@ -58,95 +59,85 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// Delegate used to fetch the string associated with a reference
-	/// </summary>
-	/// <param name="objectIndex">Index of the referenced object</param>
-	/// <param name="registered">If true return the registered string, otherwise the unregistered string.  Classes have an unregistered version.</param>
-	/// <returns>The requested string</returns>
-	public delegate string GetReferenceStringDelegate(int objectIndex, bool registered);
-
-	/// <summary>
 	/// Maintains a list of referenced object indices.
 	/// </summary>
 	public class UhtUniqueReferenceCollection
 	{
+		private const int Shift = 2;
+		private const int Mask = 0x3;
+
 		/// <summary>
-		/// Collection use to quickly detect if a reference is already in the collection
+		/// Returns whether there is anything in this collection
 		/// </summary>
-		private HashSet<int> Uniques { get; } = new HashSet<int>();
+		public bool IsEmpty => Uniques.Count == 0;
 
 		/// <summary>
 		/// List of all unique reference keys.  Use UngetKey to get the object index and the flag.
 		/// </summary>
-		public List<int> References { get; } = new List<int>();
+		private HashSet<int> Uniques { get; } = new HashSet<int>();
 
 		/// <summary>
-		/// Return an encoded key that represents the object and registered flag. 
+		/// Return an encoded key that represents the object and type of reference.
 		/// If the object has the alternate object set (i.e. native interfaces), then
 		/// that object's index is used to generate the key.
 		/// </summary>
 		/// <param name="obj">Object being referenced</param>
-		/// <param name="registered">If true, then the API that ensures the object is registered is returned.</param>
+		/// <param name="type">The type of reference required for linking.</param>
 		/// <returns>Integer key value.</returns>
-		public static int GetKey(UhtObject obj, bool registered)
+		public static int GetKey(UhtObject obj, UhtSingletonType type)
 		{
-			return obj.AlternateObject != null ? GetKey(obj.AlternateObject, registered) : (obj.ObjectTypeIndex << 1) + (registered ? 1 : 0);
+			return obj.AlternateObject != null ? GetKey(obj.AlternateObject, type) : (obj.ObjectTypeIndex << Shift) | ((int)type);
 		}
 
 		/// <summary>
 		/// Given a key, return the object index and registered flag
 		/// </summary>
 		/// <param name="key">The key in question</param>
-		/// <param name="objectIndex">Index of the referenced object</param>
-		/// <param name="registered">True if referencing the registered API.</param>
-		public static void UngetKey(int key, out int objectIndex, out bool registered)
+		public static (int objectIndex, UhtSingletonType type) UngetKey(int key)
 		{
-			objectIndex = key >> 1;
-			registered = (key & 1) != 0;
+			return (key >> Shift, (UhtSingletonType)(key & Mask));
 		}
 
 		/// <summary>
 		/// Add the given object to the references
 		/// </summary>
 		/// <param name="obj">Object to be added</param>
-		/// <param name="registered">True if the registered API is being returned.</param>
-		public void Add(UhtObject? obj, bool registered)
+		/// <param name="type">Type of reference required</param>
+		public void Add(UhtObject? obj, UhtSingletonType type)
 		{
 			if (obj != null)
 			{
-				int key = GetKey(obj, registered);
-				if (Uniques.Add(key))
-				{
-					References.Add(key);
-				}
+				Uniques.Add(GetKey(obj, type));
 			}
 		}
 
 		/// <summary>
 		/// Return the collection of references sorted by the API string returned by the delegate.
 		/// </summary>
-		/// <param name="referenceStringDelegate">Delegate to invoke to return the requested object API string</param>
+		/// <param name="referenceToString">Function to invoke to return the requested object API string, taking the object index and the UhtSingletonType.</param>
 		/// <returns>Read only memory region of all the string.</returns>
-		public ReadOnlyMemory<string> GetSortedReferences(GetReferenceStringDelegate referenceStringDelegate)
+		public IReadOnlyList<string> GetSortedReferences(Func<int, UhtSingletonType, string?> referenceToString)
 		{
 			// Collect the unsorted array
-			string[] sorted = new string[References.Count];
-			for (int index = 0; index < References.Count; ++index)
+			List<string> sorted = new(Uniques.Count);
+			foreach(int key in Uniques)
 			{
-				int key = References[index];
-				UngetKey(key, out int objectIndex, out bool registered);
-				sorted[index] = referenceStringDelegate(objectIndex, registered);
+				(int objectIndex, UhtSingletonType type) = UngetKey(key);
+				if (referenceToString(objectIndex, type) is string decl)
+				{
+					sorted.Add(decl);
+				}
 			}
 
 			// Sort the array
-			Array.Sort(sorted, StringComparerUE.OrdinalIgnoreCase);
+			sorted.Sort(StringComparerUE.OrdinalIgnoreCase);
 
 			// Remove duplicates.  In some instances the different keys might return the same string.
 			// This removes those duplicates
-			if (References.Count > 1)
+			if (sorted.Count > 1)
 			{
 				int priorOut = 0;
-				for (int index = 1; index < sorted.Length; ++index)
+				for (int index = 1; index < sorted.Count; ++index)
 				{
 					if (sorted[index] != sorted[priorOut])
 					{
@@ -154,12 +145,13 @@ namespace EpicGames.UHT.Utils
 						sorted[priorOut] = sorted[index];
 					}
 				}
-				return sorted.AsMemory(0, priorOut + 1);
+
+				if (priorOut < sorted.Count - 1)
+				{
+					sorted.RemoveRange(priorOut + 1, sorted.Count - priorOut - 1);
+				}
 			}
-			else
-			{
-				return sorted.AsMemory();
-			}
+			return sorted;
 		}
 	}
 
@@ -205,19 +197,19 @@ namespace EpicGames.UHT.Utils
 		public HashSet<UhtHeaderFile> ReferencedHeaders { get; } = [];
 
 		/// <inheritdoc/>
-		public void AddCrossModuleReference(UhtObject? obj, bool registered)
+		public void AddCrossModuleReference(UhtObject? obj, UhtSingletonType type)
 		{
-			CrossModule.Add(obj, registered);
-			if (obj != null && obj is not UhtPackage && registered)
+			CrossModule.Add(obj, type);
+			if (obj != null && obj is not UhtPackage && type == UhtSingletonType.Registered)
 			{
 				ReferencedHeaders.Add(obj.HeaderFile);
 			}
 		}
 
 		/// <inheritdoc/>
-		public void AddDeclaration(UhtObject obj, bool registered)
+		public void AddDeclaration(UhtObject obj, UhtSingletonType type)
 		{
-			Declaration.Add(obj, registered);
+			Declaration.Add(obj, type);
 		}
 
 		/// <inheritdoc/>

@@ -409,8 +409,20 @@ namespace EpicGames.UHT.Parsers
 			throw new NotImplementedException();
 		}
 
+		///<inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		{
+			throw new NotImplementedException();
+		}
+
 		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		{
+			throw new NotImplementedException();
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			throw new NotImplementedException();
 		}

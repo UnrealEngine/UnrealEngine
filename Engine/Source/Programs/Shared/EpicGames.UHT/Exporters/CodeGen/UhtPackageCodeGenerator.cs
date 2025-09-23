@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Linq;
 using System.Text;
 using EpicGames.UHT.Types;
@@ -7,7 +8,7 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	class UhtPackageCodeGenerator
+	class UhtPackageCodeGenerator : IUhtSingletonNameProvider
 	{
 		public static string HeaderCopyright =
 			"// Copyright Epic Games, Inc. All Rights Reserved.\r\n" +
@@ -43,33 +44,33 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// Return the singleton name for an object
 		/// </summary>
 		/// <param name="obj">The object in question.</param>
-		/// <param name="registered">If true, return the registered singleton name.  Otherwise return the unregistered.</param>
+		/// <param name="type">Type of declaration to get</param>
 		/// <returns>Singleton name of "nullptr" if Object is null</returns>
-		public string GetSingletonName(UhtObject? obj, bool registered)
+		public string GetSingletonName(UhtObject? obj, UhtSingletonType type)
 		{
-			return CodeGenerator.GetSingletonName(obj, registered);
+			return CodeGenerator.GetSingletonName(obj, type);
 		}
 
 		/// <summary>
 		/// Return the external declaration for an object
 		/// </summary>
 		/// <param name="obj">The object in question.</param>
-		/// <param name="registered">If true, return the registered external declaration.  Otherwise return the unregistered.</param>
+		/// <param name="type">Type of declaration to get</param>
 		/// <returns>External declaration</returns>
-		public string GetExternalDecl(UhtObject obj, bool registered)
+		public string GetExternalDecl(UhtObject obj, UhtSingletonType type)
 		{
-			return CodeGenerator.GetExternalDecl(obj, registered);
+			return CodeGenerator.GetExternalDecl(obj, type);
 		}
 
 		/// <summary>
 		/// Return the external declaration for an object
 		/// </summary>
 		/// <param name="objectIndex">The object in question.</param>
-		/// <param name="registered">If true, return the registered external declaration.  Otherwise return the unregistered.</param>
+		/// <param name="type">Type of declaration to get</param>
 		/// <returns>External declaration</returns>
-		public string GetExternalDecl(int objectIndex, bool registered)
+		public string GetExternalDecl(int objectIndex, UhtSingletonType type)
 		{
-			return CodeGenerator.GetExternalDecl(objectIndex, registered);
+			return CodeGenerator.GetExternalDecl(objectIndex, type);
 		}
 
 		/// <summary>
@@ -126,7 +127,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	public static class UhtPackageCodeGeneratorExtensions
 	{
 		/// <summary>
-		/// Append the meta data declaration
+		/// Append a metadata definition for a type without properties (e.g. an enum)
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="type">Source type containing the meta data</param>
+		/// <param name="settings">Access to code generation settings</param>
+		/// <param name="name">Name</param>
+		/// <param name="tabs">Number of tabs to indent</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, IUhtSessionSettingsProvider settings, string name, int tabs)
+		{
+			if (!type.MetaData.IsEmpty())
+			{
+				builder.Append("#if WITH_METADATA\r\n");
+				builder.AppendMetaDataDefinition(type, settings, /*namePrefix*/null, name, /*nameSuffix*/ null, /*metaNameSuffix*/ null, tabs); // Appends an entire array definition
+				builder.Append("#endif // WITH_METADATA\r\n");
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append a metadata ddefinition for a type with properties (e.g. a class or struct)
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="type">Source type containing the meta data</param>
@@ -135,24 +156,92 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="name">Name</param>
 		/// <param name="tabs">Number of tabs to indent</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, IUhtPropertyMemberContext? propertyContext, UhtUsedDefineScopes<UhtProperty>? properties, string name, int tabs)
+		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, IUhtPropertyMemberContext propertyContext, UhtUsedDefineScopes<UhtProperty>? properties, string name, int tabs)
 		{
-			UhtStruct? structObj = type as UhtStruct;
 			if (!type.MetaData.IsEmpty() || (properties != null && properties.Instances.Any(x => !x.MetaData.IsEmpty())))
 			{
 				builder.Append("#if WITH_METADATA\r\n");
-				builder.AppendMetaDataDecl(type, null, name, null, null, tabs);
+				builder.AppendMetaDataDefinition(type, propertyContext, /*namePrefix*/null, name, /*nameSuffix*/ null, /*metaNameSuffix*/ null, tabs); // Appends an entire array definition
 				if (propertyContext != null && properties != null)
 				{
 					builder.AppendInstances(properties, UhtDefineScopeNames.Standard,
 						(builder, property) =>
 						{
-							builder.AppendMetaDataDecl(property, propertyContext, property.EngineName, "", tabs);
+							property.AppendMetaDataDecl(builder, propertyContext, property.EngineName, "", tabs);
 						});
 				}
 				builder.Append("#endif // WITH_METADATA\r\n");
 			}
 			return builder;
+		}
+
+
+
+		/// <summary>
+		/// Append an expression to reference a singleton. i.e. the name of a factory function, or an address-of expression for a constinit variable ref. 
+		/// </summary>
+		/// <param name="builder">String builder</param>
+		/// <param name="provider">Interface through which to access singleton names</param>
+		/// <param name="obj">Singleton to insert a reference to, or null</param>
+		/// <param name="singletonType">Type of singleton</param>
+		/// <returns></returns>
+		internal static StringBuilder AppendSingletonRef(this StringBuilder builder, IUhtSingletonNameProvider provider, UhtObject? obj, UhtSingletonType singletonType)
+		{
+			if (obj == null)
+			{
+				return builder.Append("nullptr");
+			}
+			return builder.Append(singletonType == UhtSingletonType.ConstInit ? '&' : null)
+				.Append(provider.GetSingletonName(obj, singletonType));
+		}
+
+		/// <summary>
+		/// Append nullptr or an address-of expression for the constinit singleton for the given object
+		/// </summary>
+		/// <param name="builder">Stringbuillder to append to</param>
+		/// <param name="provider">Interface to access singleton names</param>
+		/// <param name="obj">Object to append the singleton for, e.g. a package or class</param>
+		/// <returns></returns>
+		internal static StringBuilder AppendConstInitSingletonRef(this StringBuilder builder, IUhtSingletonNameProvider provider, UhtObject? obj)
+		{
+			return builder.AppendSingletonRef(provider, obj, UhtSingletonType.ConstInit);
+		}
+
+		/// <summary>
+		/// Append nullptr or an address-of expression for the constinit singleton of a built in type
+		/// </summary>
+		/// <param name="builder">Stringbuillder to append to</param>
+		/// <param name="session">Session object to retrieve built-in types from</param>
+		/// <param name="provider">Interface to access singleton names</param>
+		/// <param name="type">Object to append the singleton for</param>
+		/// <returns></returns>
+		internal static StringBuilder AppendConstInitSingletonRef(this StringBuilder builder, UhtSession session, IUhtSingletonNameProvider provider, UhtEngineType type)
+		{
+			switch (type)
+			{
+			case UhtEngineType.Package:
+				return builder.AppendSingletonRef(provider, session.UPackage, UhtSingletonType.ConstInit);
+			case UhtEngineType.Class:
+				return builder.AppendSingletonRef(provider, session.UClass, UhtSingletonType.ConstInit);
+			case UhtEngineType.Delegate:
+				return builder.AppendSingletonRef(provider, session.UDelegateFunction, UhtSingletonType.ConstInit); 
+			case UhtEngineType.SparseDelegate:
+				return builder.AppendSingletonRef(provider, session.USparseDelegateFunction, UhtSingletonType.ConstInit); 
+			case UhtEngineType.Enum:
+				return builder.AppendSingletonRef(provider, session.UEnum, UhtSingletonType.ConstInit);
+			case UhtEngineType.Function:
+				return builder.AppendSingletonRef(provider, session.UFunction, UhtSingletonType.ConstInit);
+			case UhtEngineType.Interface:
+				return builder.AppendSingletonRef(provider, session.UInterface, UhtSingletonType.ConstInit);
+			case UhtEngineType.ScriptStruct:
+				return builder.AppendSingletonRef(provider, session.UScriptStruct, UhtSingletonType.ConstInit);
+			case UhtEngineType.NativeInterface:
+				throw new NotImplementedException("ConstInit singleton for NativeInterface not implemented");
+			case UhtEngineType.Property:
+				throw new ArgumentException("Cannot insert singleton ref for property type because properties are not UObjects");
+			default:
+				throw new ArgumentException($"Invalid value ${type} for UhtEngineType");
+			}
 		}
 	}
 }

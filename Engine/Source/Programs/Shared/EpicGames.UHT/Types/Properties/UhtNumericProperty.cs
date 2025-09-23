@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Text;
 
 namespace EpicGames.UHT.Types
@@ -29,6 +30,14 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			builder.Append('0');
+			return builder;
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 	}

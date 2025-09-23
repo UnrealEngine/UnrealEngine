@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
@@ -58,6 +59,14 @@ namespace EpicGames.UHT.Types
 		{
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FAnsiStrPropertyParams", "UECodeGen_Private::EPropertyGenFlags::AnsiStr");
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			return builder;
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 

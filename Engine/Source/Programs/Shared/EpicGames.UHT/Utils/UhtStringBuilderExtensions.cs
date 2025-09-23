@@ -3,8 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
@@ -67,6 +69,48 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// Append a list of items, transforming each into a StringBuilder append operation
+		/// </summary>
+		/// <typeparam name="T">Type of element</typeparam>
+		/// <param name="builder">StringBuilder to append to </param>
+		/// <param name="items">List of items</param>
+		/// <param name="transform">Action to transform each item into some kind of Append call on the stringbuilder</param>
+		/// <returns></returns>
+		public static StringBuilder AppendEach<T>(this StringBuilder builder, IReadOnlyCollection<T> items, Action<StringBuilder, T> transform)
+		{
+			foreach (T item in items)
+			{
+				transform(builder, item);
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Optionally append a list of items with a prefix and suffix. If the list is empty, the prefix and suffix are also omitted
+		/// </summary>
+		/// <typeparam name="T"></typeparam>
+		/// <param name="builder"></param>
+		/// <param name="items"></param>
+		/// <param name="prefix"></param>
+		/// <param name="transform"></param>
+		/// <param name="suffix"></param>
+		/// <returns></returns>
+		public static StringBuilder AppendEach<T>(this StringBuilder builder, IReadOnlyCollection<T> items, Action<StringBuilder> prefix, Action<StringBuilder, T> transform, Action<StringBuilder> suffix)
+		{
+			if (items.Count == 0)
+			{
+				return builder;
+			}
+			prefix(builder);
+			foreach (T item in items)
+			{
+				transform(builder, item);
+			}
+			suffix(builder);
+			return builder;
+		}
+
+		/// <summary>
 		/// Append a name declaration to the builder
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -121,6 +165,51 @@ namespace EpicGames.UHT.Utils
 		public static StringBuilder AppendNameDef(this StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix)
 		{
 			return builder.AppendNameDef(context.StaticsName, context.NamePrefix, name, nameSuffix);
+		}
+
+		/// <summary>
+		/// Append an array view construction expression for the given variable
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="staticsName">Name of the statics section</param>
+		/// <param name="arrayName">The name of the arrray, pass null to insert an expression for an empty array view</param>
+		/// <param name="tabs">Number of tabs to start the line</param>
+		/// <param name="endl">Text to end the line</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendArrayView(this StringBuilder builder, string? staticsName, string? arrayName, int tabs, string? endl) 
+		{
+			if (arrayName is null)
+			{
+				return builder.AppendTabs(tabs).Append("{}").Append(endl);
+			}
+			if (staticsName is not null) 
+			{
+				return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(staticsName).Append("::").Append(arrayName).Append(')').Append(endl);
+			}
+			return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(arrayName).Append(')').Append(endl);
+		}
+
+		/// <summary>
+		/// Append an array view construction expression for metadata if the metadata collection is not empty.
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="metaData">MetaData object to check for emptiness</param>
+		/// <param name="staticsName">Name of the statics section</param>
+		/// <param name="arrayName">The name of the arrray</param>
+		/// <param name="tabs">Number of tabs to start the line</param>
+		/// <param name="endl">Text to end the line</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendMetaDataArrayView(this StringBuilder builder, UhtMetaData metaData, string? staticsName, string arrayName, int tabs, string endl) 
+		{
+			if (metaData.IsEmpty())
+			{
+				return builder.AppendTabs(tabs).Append("{}").Append(endl);
+			}
+			if (!String.IsNullOrEmpty(staticsName))
+			{
+				return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(staticsName).Append("::").Append(arrayName).Append(')').Append(endl);
+			}
+			return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(arrayName).Append(')').Append(endl);
 		}
 
 		/// <summary>
@@ -180,55 +269,65 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Append the meta data declaration.
+		/// Append the metadata definition, i.e. a definition for a array of structures containing name/value string pairs.
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="type">Source type containing the meta data</param>
+		/// <param name="settings">Access to necessary info for code generation such as code format</param>
 		/// <param name="namePrefix">Name prefix</param>
 		/// <param name="name">Name</param>
 		/// <param name="nameSuffix">Optional name suffix</param>
 		/// <param name="metaNameSuffix">Optional meta data name suffix</param>
 		/// <param name="tabs">Number of tabs to indent</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, string? namePrefix, string name, string? nameSuffix, string? metaNameSuffix, int tabs)
+		public static StringBuilder AppendMetaDataDefinition(this StringBuilder builder, UhtType type, IUhtSessionSettingsProvider settings, string? namePrefix, string name, string? nameSuffix, string? metaNameSuffix, int tabs)
 		{
 			if (!type.MetaData.IsEmpty())
 			{
 				bool isPartOfEngine = type.Module.IsPartOfEngine;
 				List<KeyValuePair<string, string>> sortedMetaData = type.MetaData.GetSorted();
-				builder.AppendTabs(tabs).Append("static constexpr UECodeGen_Private::FMetaDataPairParam ").AppendNameDecl(namePrefix, name, nameSuffix).Append(metaNameSuffix).Append("[] = {\r\n");
-				foreach (KeyValuePair<string, string> kvp in sortedMetaData)
+				if (settings.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					bool restricted = !isPartOfEngine && s_hiddenMetaDataNames.Contains(kvp.Key);
-					if (restricted)
+					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", settings.IsUsingMultipleCompiledInObjectFormats);
+					builder.AppendTabs(tabs).Append("static constexpr UE::CodeGen::ConstInit::FMetaData ").AppendNameDecl(namePrefix, name, nameSuffix).Append(metaNameSuffix).Append("[] = {\r\n");
+					foreach (KeyValuePair<string, string> kvp in sortedMetaData)
 					{
-						builder.Append("#if !UE_BUILD_SHIPPING\r\n");
+						bool restricted = !isPartOfEngine && s_hiddenMetaDataNames.Contains(kvp.Key);
+						if (restricted)
+						{
+							builder.Append("#if !UE_BUILD_SHIPPING\r\n");
+						}
+						builder.AppendTabs(tabs + 1).Append("{ UTF8TEXT(").AppendUTF8LiteralString(kvp.Key).Append("), UTF8TEXT(").AppendUTF8LiteralString(kvp.Value).Append(") },\r\n");
+						if (restricted)
+						{
+							builder.Append("#endif\r\n");
+						}
 					}
-					builder.AppendTabs(tabs + 1).Append("{ ").AppendUTF8LiteralString(kvp.Key).Append(", ").AppendUTF8LiteralString(kvp.Value).Append(" },\r\n");
-					if (restricted)
-					{
-						builder.Append("#endif\r\n");
-					}
-				}
 
-				builder.AppendTabs(tabs).Append("};\r\n");
+					builder.AppendTabs(tabs).Append("};\r\n");
+				}
+				if (settings.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+				{
+					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", settings.IsUsingMultipleCompiledInObjectFormats);
+					builder.AppendTabs(tabs).Append("static constexpr UECodeGen_Private::FMetaDataPairParam ").AppendNameDecl(namePrefix, name, nameSuffix).Append(metaNameSuffix).Append("[] = {\r\n");
+					foreach (KeyValuePair<string, string> kvp in sortedMetaData)
+					{
+						bool restricted = !isPartOfEngine && s_hiddenMetaDataNames.Contains(kvp.Key);
+						if (restricted)
+						{
+							builder.Append("#if !UE_BUILD_SHIPPING\r\n");
+						}
+						builder.AppendTabs(tabs + 1).Append("{ ").AppendUTF8LiteralString(kvp.Key).Append(", ").AppendUTF8LiteralString(kvp.Value).Append(" },\r\n");
+						if (restricted)
+						{
+							builder.Append("#endif\r\n");
+						}
+					}
+
+					builder.AppendTabs(tabs).Append("};\r\n");
+				}
 			}
 			return builder;
-		}
-
-		/// <summary>
-		/// Append the meta data declaration
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Source type containing the meta data</param>
-		/// <param name="context">Property context used to get the statics name and name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <param name="tabs">Number of tabs to indent</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return property.AppendMetaDataDecl(builder, context, name, nameSuffix, tabs);
 		}
 
 		/// <summary>
@@ -265,7 +364,7 @@ namespace EpicGames.UHT.Utils
 		{
 			if (text == null)
 			{
-				builder.Append("");
+				builder.Append("\"\"");
 			}
 			else
 			{
@@ -436,17 +535,7 @@ namespace EpicGames.UHT.Utils
 		/// <exception cref="NotImplementedException">Class has an unexpected class type</exception>
 		public static StringBuilder AppendClassSourceNameOrInterfaceName(this StringBuilder builder, UhtClass classObj)
 		{
-			switch (classObj.ClassType)
-			{
-				case UhtClassType.Class:
-				case UhtClassType.NativeInterface:
-				case UhtClassType.VModule:
-					return builder.Append(classObj.SourceName);
-				case UhtClassType.Interface:
-					return builder.Append('I').Append(classObj.SourceName[1..]);
-				default:
-					throw new NotImplementedException();
-			}
+			return builder.Append(classObj.Namespace.FullSourceName).Append(classObj.NativeFunctionCallName);
 		}
 
 		/// <summary>

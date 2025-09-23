@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 #pragma warning disable CS1591 // Missing documentation
@@ -99,6 +100,73 @@ namespace EpicGames.Core
 		InternalUser
 	}
 
+	/// <summary>
+	/// Types of code to generate to initialize compiled-in UObject instances. 
+	/// Flags to allow multiple formats to be generated at once for development/debugging.
+	/// </summary>
+	[Flags]
+	public enum UhtCompiledInObjectFormat
+	{
+		/// <summary>
+		/// No flags, should not be configured as a desired output type.
+		/// </summary>
+		None = 0x0,
+
+		/// <summary>
+		/// Generate params structs which will be used to initialize UObjects on the heap at runtime.
+		/// </summary>
+		Params = 0x1,
+
+		/// <summary>
+		/// Generate declarations of constinit variables of UObject-derived types allowing these
+		/// objects to be stored in the binary's data segment.
+		/// </summary>
+		ConstInit = 0x2,
+
+		/// <summary>
+		/// Default setting to use
+		/// </summary>
+		Default = Params,
+	
+	 	/// <summary>
+		/// Generate all possible types at once for comparison
+		/// </summary>
+		All = Params | ConstInit,
+	}
+
+	/// <summary>
+	/// Per-target settings for UHT to control features that need to be the same across all modules. 
+	/// </summary>
+	public record struct UHTTargetSettings
+	{
+		public UHTTargetSettings()
+		{
+		}
+
+		[SetsRequiredMembers]
+		public UHTTargetSettings(BinaryArchiveReader reader) : this()
+		{
+			CompiledInObjectFormat = Enum.Parse<UhtCompiledInObjectFormat>(reader.ReadString()!);
+		}
+
+		public void Write(BinaryArchiveWriter writer)
+		{
+			writer.WriteString(CompiledInObjectFormat.ToString());
+		}
+
+		/// <summary>
+		/// What type of code to generate for compiled-on UObject instances such as UClass instances.
+		/// </summary>
+		[JsonConverter(typeof(JsonStringEnumConverter))]
+		public UhtCompiledInObjectFormat CompiledInObjectFormat { get; set; } = UhtCompiledInObjectFormat.Default;
+
+		/// <summary>
+		/// Whether to generate a name for the maximum value of UENUMs where one was not found in the authored code.
+		/// If this is false, the UEnum code will generate it at runtime if it can do so without creating a collision. 
+		/// </summary>
+		public bool GenerateEnumMaxValues { get; set; } = false;
+	}
+
 	public class UHTManifest
 	{
 		public class Module
@@ -193,6 +261,11 @@ namespace EpicGames.Core
 		/// File to contain additional dependencies that the generated code depends on
 		/// </summary>
 		public string ExternalDependenciesFile { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Target-wide settings for UHT/code generation. 
+		/// </summary>
+		public UHTTargetSettings TargetSettings { set; get; } = new();
 
 		/// <summary>
 		/// List of modules

@@ -57,6 +57,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Module.Module.MinimizeGeneratedIncludes)
 				{
 					builder.Append("#include \"UObject/ObjectMacros.h\"\r\n");
+					builder.Append("#include \"Templates/NoDestroy.h\"\r\n");
 					if (HeaderFile.References.ExportTypes.Any(x => x is UhtEnum or UhtClass or UhtScriptStruct))
 					{
 						// We need to specialize StaticClass/StaticStruct/StaticEnum template 
@@ -75,6 +76,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.Append("#include \"Templates/IsUEnumClass.h\"\r\n");
 						builder.Append("#include \"UObject/ObjectMacros.h\"\r\n");
 						builder.Append("#include \"UObject/ReflectedTypeAccessors.h\"\r\n");
+						builder.Append("#include \"Templates/NoDestroy.h\"\r\n");
 					}
 					else
 					{
@@ -842,6 +844,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				throw new UhtIceException("Interfaces must have an associated native interface");
 			}
 
+			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			{
+				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				// Predeclare class object outside class body macro
+				builder.Append(GetExternalDecl(classObj.ObjectTypeIndex, UhtSingletonType.ConstInit));
+			}
+
 			// With interfaces, there are cases where we use the native interface class export flags to check for legacy macro
 			bool alternateUsesLegacy = (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface) ? nativeInterface! : classObj).ClassExportFlags.HasAnyFlags(UhtClassExportFlags.UsesGeneratedBodyLegacy);
 
@@ -887,11 +896,20 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendSerializer(builder, classObj, api, UhtSerializerArchiveType.StructuredArchiveRecord, "DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
 			}
 
-			// Declaration of global function fetching UClass of type
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport))
 			{
-				builder.Append("struct ").Append(ObjectInfos[classObj.ObjectTypeIndex].RegisteredSingletonName).Append("_Statics;\r\n");
+				builder.Append($"struct {GetSingletonName(classObj, UhtSingletonType.Statics)};\r\n");
 			}
+			// For functions with custom thunks, make the functions _Statics struct will need to be a friend of the class
+			// We need to forward declare it outside of the class body to properly handle classes in namespaces
+			foreach (UhtType child in classObj.Children)
+			{
+				if (child is UhtFunction function && function.FunctionExportFlags.HasAllFlags(UhtFunctionExportFlags.CustomThunk))
+				{
+					builder.Append($"\tstruct {GetSingletonName(function, UhtSingletonType.Statics)}; \\\r\n");
+				}
+			}
+			// Declaration of global function fetching UClass of type
 			builder.Append(classObj.Module.Api).Append("UClass* ").Append(ObjectInfos[classObj.ObjectTypeIndex].UnregisteredSingletonName).Append("();\r\n\r\n");
 
 			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
@@ -1573,7 +1591,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			UhtClass? superClass = classObj.SuperClass;
 			if (classObj.Config.Length > 0 && (superClass == null || classObj.Config != superClass.Config))
 			{
-				builder.Append("\tstatic const TCHAR* StaticConfigName() {return TEXT(\"").Append(classObj.Config).Append("\");} \\\r\n \\\r\n");
+				builder.Append("\tstatic constexpr const TCHAR* StaticConfigName() {return TEXT(\"").Append(classObj.Config).Append("\");} \\\r\n \\\r\n");
 			}
 
 			// export implementation of _getUObject for classes that implement interfaces
@@ -1613,7 +1631,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("\tstatic void StaticRegisterNatives").Append(classObj.SourceName).Append("(); \\\r\n");
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport))
 			{
-				builder.Append("\tfriend struct ::").Append(info.RegisteredSingletonName).Append("_Statics; \\\r\n");
+				builder.Append($"\tfriend struct ::{info.RegisteredSingletonName}_Statics; \\\r\n");
+			}
+			
+			// For functions with custom thunks, make the functions _Statics struct a friend so it can take the address
+			// of the thunk even if it's private
+			foreach (UhtType child in classObj.Children)
+			{
+				if (child is UhtFunction function && function.FunctionExportFlags.HasAllFlags(UhtFunctionExportFlags.CustomThunk))
+				{
+					builder.Append($"\tfriend struct ::{GetSingletonName(function, UhtSingletonType.Statics)}; \\\r\n");
+				}
 			}
 			
 			builder.Append('\t').Append("static UClass* GetPrivateStaticClass(); \\\r\n");

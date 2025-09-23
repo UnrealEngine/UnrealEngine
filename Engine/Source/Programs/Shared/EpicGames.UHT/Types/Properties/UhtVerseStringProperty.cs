@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -109,7 +110,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendMetaDataDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
 		{
-			builder.AppendMetaDataDecl(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
+			CharTypeProperty.AppendMetaDataDecl(builder, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
 			return base.AppendMetaDataDecl(builder, context, name, nameSuffix, tabs);
 		}
 
@@ -121,11 +122,29 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		{
+			builder.AppendConstInitMemberDecl(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
+			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+		}
+
+		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
 			builder.AppendMemberDef(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), "0", tabs);
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FVerseStringPropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseString");
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			return builder;
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			builder.AppendConstInitMemberDef(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"),
+				(builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, ""), "0", tabs);
+			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+			AppendConstInitMemberPtr(builder, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
+			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 

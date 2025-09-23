@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -179,6 +180,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		{
+			if (Outer is not UhtProperty)
+			{
+				builder.AppendTabs(tabs).Append("static void ").AppendNameDecl(context, name, nameSuffix).Append("_SetBit(void* Obj);\r\n");
+			}
+			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+		}
+
+		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
 			if (Outer == context.OuterStruct)
@@ -209,6 +220,35 @@ namespace EpicGames.UHT.Types
 			}
 
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			return builder;
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			if (!String.IsNullOrEmpty(offset) && IsBitfield) 
+			{
+				throw new ArgumentException("Cannot create bool property initialization for a bitfield at a specified offset");
+			}
+			if (Outer == context.OuterStruct)
+			{
+				builder.AppendTabs(tabs).Append("void ").AppendNameDef(context, name, nameSuffix).Append("_SetBit(void* Obj)\r\n");
+				builder.AppendTabs(tabs).Append("{\r\n");
+				builder.AppendTabs(tabs + 1).Append("((").Append(context.OuterStructSourceName).Append("*)Obj)->").Append(SourceName).Append(" = 1;\r\n");
+				builder.AppendTabs(tabs).Append("}\r\n");
+			}
+			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, IsBitfield ? "0" : offset, tabs);
+			builder.Append("sizeof(").Append(CppTypeText).Append("), ");
+			builder.Append(IsNativeBool ? "true, " : "false, ");
+			if (Outer == context.OuterStruct)
+			{
+				builder.Append('&').AppendNameDef(context, name, nameSuffix).Append("_SetBit, ");
+			}
+			else
+			{
+				builder.Append("nullptr, ");
+			}
+			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 
