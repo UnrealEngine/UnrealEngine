@@ -15,6 +15,7 @@ FControlCommunication::FControlCommunication()
 {
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<void> FControlCommunication::Init()
 {
     return Client.Init();
@@ -73,9 +74,7 @@ void FControlCommunication::OnProcessSentPacket(FControlPacket InMessage)
     TProtocolResult<void> SerializeResult = FControlPacket::Serialize(InMessage, Writer);
     if (SerializeResult.IsError())
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         UE_LOG(LogCPSControlCommunication, Error, TEXT("Invalid message: %s"), *(SerializeResult.ClaimError().GetMessage()));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
         return;
     }
 }
@@ -99,9 +98,7 @@ TProtocolResult<void> FControlCommunication::ReceiveControlPacket(const FControl
     TProtocolResult<FControlPacket> PacketDeserialize = FControlPacket::Deserialize(InHeader, Reader);
     if (PacketDeserialize.IsError())
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return PacketDeserialize.ClaimError();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     SynchronizedReceiver.Add(PacketDeserialize.ClaimResult());
@@ -129,10 +126,8 @@ uint32 FControlCommunication::FCommunicationRunnable::Run()
 		TProtocolResult<FControlPacketHeader> ReceiveHeaderResult = Communication.ReceiveControlHeader();
 		if (ReceiveHeaderResult.IsError())
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FCaptureProtocolError Error = ReceiveHeaderResult.ClaimError();
 			if (Error.GetCode() == FTcpClient::DisconnectedError)
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				Stop();
 			}
@@ -143,10 +138,8 @@ uint32 FControlCommunication::FCommunicationRunnable::Run()
 		TProtocolResult<void> ReceivePacketResult = Communication.ReceiveControlPacket(ReceiveHeaderResult.ClaimResult());
 		if (ReceivePacketResult.IsError())
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FCaptureProtocolError Error = ReceivePacketResult.ClaimError();
 			if (Error.GetCode() == FTcpClient::DisconnectedError)
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				Stop();
 			}
@@ -167,3 +160,4 @@ void FControlCommunication::FCommunicationRunnable::Join()
 {
 	DoneEvent->Wait();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

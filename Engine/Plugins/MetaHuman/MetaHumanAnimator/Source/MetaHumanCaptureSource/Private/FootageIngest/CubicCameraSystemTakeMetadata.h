@@ -64,6 +64,7 @@ public:
 	FString GetName() const;
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FCubicCameraSystemTakeParser
 {
 public:
@@ -88,3 +89,4 @@ private:
 	static TArray<TSharedPtr<class FJsonValue>> ParseJsonArrayFromFile(const FString& InFilePath);
 	static TSharedPtr<class FJsonObject> ParseJsonObjectFromFile(const FString& InFilePath);
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

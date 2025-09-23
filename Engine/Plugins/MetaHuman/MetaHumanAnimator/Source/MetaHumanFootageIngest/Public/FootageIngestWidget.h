@@ -44,7 +44,8 @@ class UMetaHumanCaptureSource;
 DECLARE_DELEGATE_OneParam(FOnTargetFolderAssetPathChanged, FText TargetFolderAssetPath)
 DECLARE_DELEGATE_OneParam(FOnAutosaveAfterImportChanged, bool bAutosaveAfterImport)
 
-class SFootageIngestWidget : public SCompoundWidget
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanFootageIngest is deprecated. This functionality is now available in the CaptureManager module")
+	SFootageIngestWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SFootageIngestWidget) :
@@ -58,8 +59,10 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool UnqueueTake(TSharedPtr<FFootageTakeItem> Take, bool bCancelingSingleItem);
 	void UnqueueTakes(TArray<TSharedPtr<FFootageTakeItem>> Takes);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//called by CaptureManagerWidget after CaptureSourcesWidget has processed the event
 	void OnCurrentCaptureSourceChanged(TSharedPtr<FFootageCaptureSource> InCaptureSource, ESelectInfo::Type InSelectInfo);
@@ -71,7 +74,9 @@ public:
 	void OnCaptureSourceUpdated(TSharedPtr<FFootageCaptureSource> InCaptureSource);
 
 	//called by CaptureManagerWidget after the CaptureSourcesWidget has processed the event
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void OnCaptureSourceFinishedImportingTakes(const TArray<FMetaHumanTake>& InTakes, TSharedPtr<FFootageCaptureSource> InCaptureSource);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//called by CaptureManagerWidget when capture manager is closed
 	bool CanClose();
@@ -85,9 +90,10 @@ public:
 	void SetDefaultAssetCreationPath(const FString& InDefaultAssetCreationPath);
 
 private:
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void OnTakeViewSelectionChanged(TSharedPtr<FFootageTakeItem> InTakeItem, ESelectInfo::Type InSelectInfo);
 	void OnQueueListSelectionChanged(TSharedPtr<FFootageTakeItem> InTakeItem, ESelectInfo::Type InSelectInfo);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void OnTakeFilterTextCommitted(const FText& InSearchText, ETextCommit::Type InCommitType);
 	void OnTakeFilterTextChanged(const FText& InSearchText);
@@ -110,12 +116,14 @@ private:
 
 	void SubscribeToCaptureSourceEvents(TSharedPtr<FFootageCaptureSource>& CaptureSource);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void OnGetTakeImported(struct FMetaHumanCapturePerTakeVoidResult InResult);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FOnTargetFolderAssetPathChanged OnTargetFolderAssetPathChangedDelegate;
 
 private:
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static const FName CaptureSourcesTabId;
 	static const FName FootageIngestTabId;
 
@@ -201,4 +209,6 @@ private:
 #ifdef TARGET_PATH_PICKER
 	TSharedPtr<SSimpleComboButton> PathPickerButton;
 #endif// TARGET_PATH_PICKER
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

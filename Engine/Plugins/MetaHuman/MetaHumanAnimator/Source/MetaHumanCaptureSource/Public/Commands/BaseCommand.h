@@ -6,7 +6,8 @@
 
 #define UE_API METAHUMANCAPTURESOURCE_API
 
-class FBaseCommandArgs
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
+	FBaseCommandArgs
 {
 public:
 	UE_API FBaseCommandArgs(const FString& InName);

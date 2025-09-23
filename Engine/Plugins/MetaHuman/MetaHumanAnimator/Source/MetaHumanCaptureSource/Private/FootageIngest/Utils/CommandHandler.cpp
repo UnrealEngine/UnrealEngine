@@ -3,6 +3,7 @@
 #include "CommandHandler.h"
 #include "Commands/BaseCommand.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FCommandHandler::Execute(TSharedPtr<FBaseCommandArgs> InCommandArgs)
 {
 	if (FExecutor* Executor = Executors.Find(InCommandArgs->GetCommandName()); Executor)
@@ -15,6 +16,7 @@ bool FCommandHandler::Execute(TSharedPtr<FBaseCommandArgs> InCommandArgs)
 
 	return false;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TArray<FString> FCommandHandler::GetCommands() const
 {
