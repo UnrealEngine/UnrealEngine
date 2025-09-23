@@ -2314,7 +2314,7 @@ public:
 	 * @param Paks Pak files to find the file in.
 	 * @param Filename File to find in pak files.
 	 * @param OutPakFile Optional pointer to a pak file where the filename was found.
-	 * @return Pointer to pak entry if the file was found, NULL otherwise.
+	 * @return true if the file was found, false otherwise.
 	 */
 	PAKFILE_API static bool FindFileInPakFiles(TArray<FPakListEntry>& Paks, const TCHAR* Filename,
 		TRefCountPtr<FPakFile>* OutPakFile, FPakEntry* OutEntry = nullptr);
@@ -2324,9 +2324,9 @@ public:
 	 *
 	 * @param Filename File to find in pak files.
 	 * @param OutPakFile Optional pointer to a pak file where the filename was found.
-	 * @return Pointer to pak entry if the file was found, NULL otherwise.
+	 * @return true if the file was found, false otherwise.
 	 */
-	bool FindFileInPakFiles(const TCHAR* Filename, TRefCountPtr<FPakFile>* OutPakFile = nullptr,
+	PAKFILE_API bool FindFileInPakFiles(const TCHAR* Filename, TRefCountPtr<FPakFile>* OutPakFile = nullptr,
 		FPakEntry* OutEntry = nullptr);
 
 	//~ Begin IPlatformFile Interface

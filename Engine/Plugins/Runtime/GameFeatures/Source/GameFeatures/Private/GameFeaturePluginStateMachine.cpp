@@ -7,6 +7,7 @@
 #include "GameFeatureData.h"
 #include "GameplayTagsManager.h"
 #include "Engine/AssetManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "IPlatformFilePak.h"
 #include "InstallBundleUtils.h"
 #include "BundlePrereqCombinedStatusHelper.h"
@@ -2623,13 +2624,16 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		{
 			const FString PluginFolder = FPaths::GetPath(StateProperties.PluginInstalledFilename);
 			TArray<FString> PluginAssetRegistrySearchPaths;
+			FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
 			// For GFPs cooked as DLC
 			PluginAssetRegistrySearchPaths.Add(PluginFolder / TEXT("AssetRegistry.bin"));
 			// For GFPs with a unique chunk
 			PluginAssetRegistrySearchPaths.Add(FPaths::ProjectDir() / FString::Printf(TEXT("AssetRegistry_GFP_%s.bin"), *StateProperties.PluginName));
 			for (FString& Path : PluginAssetRegistrySearchPaths)
 			{
-				if (IFileManager::Get().FileExists(*Path))
+				// Optimization: if we're using pak files then only search paks (avoid unnecessary fallback to loose)
+				bool bFileExists = PakPlatformFile != nullptr ? PakPlatformFile->FindFileInPakFiles(*Path) : IFileManager::Get().FileExists(*Path);
+				if (bFileExists)
 				{
 					PluginAssetRegistry = MoveTemp(Path);
 					break;
