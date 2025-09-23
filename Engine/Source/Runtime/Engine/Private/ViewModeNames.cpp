@@ -274,7 +274,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	static FName RayTracingDebugIcon("EditorViewport.RayTracingDebugMode");
 	static FName VisualizeVirtualTextureIcon("EditorViewport.VisualizeVirtualTextureMode");
 	static FName VisualizeActorColorationIcon("EditorViewport.VisualizeActorColorationMode");
-	static FName GeometryInspectionIcon("EditorViewport.CollisionVisibility");
+	static FName GeometryInspectionIcon("EditorViewport.GeometryInspection");
 
 	FName Icon = NAME_None;
 
