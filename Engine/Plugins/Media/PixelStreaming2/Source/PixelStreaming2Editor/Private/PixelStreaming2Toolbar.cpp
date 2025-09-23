@@ -338,7 +338,7 @@ namespace UE::EditorPixelStreaming2
 
 								return MenuBuilder.MakeWidget();
 							}),
-						LOCTEXT("PixelStreaming2Menu", "Pixel Streaming"),
+						LOCTEXT("PixelStreaming2Menu", "Pixel Streaming 2"),
 						LOCTEXT("PixelStreaming2MenuTooltip", "Configure Pixel Streaming"),
 						FSlateIcon(FPixelStreaming2Style::GetStyleSetName(), "PixelStreaming2.Icon"),
 						false,
