@@ -199,7 +199,7 @@ namespace UE::Audio::Insights
 		TraceServices::FSlabAllocator Allocator;
 		TCircularBuffer<TUniquePtr<FAudioCachedMessageChunk>> Cache;
 
-		TCacheMessageQueue<TSharedPtr<IAudioCachedMessage>> NewMessageQueue { 5.0 };
+		TAnalyzerMessageQueue<TSharedPtr<IAudioCachedMessage>> NewMessageQueue { 5.0 };
 
 		uint32 WriteIndex = 0u;
 		uint32 StartIndex = 0u;
