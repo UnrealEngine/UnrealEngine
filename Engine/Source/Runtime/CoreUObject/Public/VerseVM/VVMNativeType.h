@@ -87,30 +87,33 @@ public:
 
 	FNativeType(UStruct* InType)
 	{
-		AutoRTFM::Open([&] {
-			FAllocationContext Context = FAllocationContextPromise{};
+		FAllocationContext Context = FAllocationContextPromise{};
+		VType* VerseType = nullptr;
+		if (!InType)
+		{
+			VerseType = &Verse::GlobalFalse();
+		}
+		else if (UVerseClass* VerseClass = Cast<UVerseClass>(InType))
+		{
+			VerseType = VerseClass->Class.Get();
+		}
+		else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(InType))
+		{
+			VerseType = VerseStruct->Class.Get();
+		}
+		else
+		{
+			VerseType = Verse::GlobalProgram->LookupImport(Context, InType);
+			V_DIE_UNLESS(VerseType);
+		}
 
-			VType* VerseType = nullptr;
-			if (!InType)
-			{
-				VerseType = &Verse::GlobalFalse();
-			}
-			else if (UVerseClass* VerseClass = Cast<UVerseClass>(InType))
-			{
-				VerseType = VerseClass->Class.Get();
-			}
-			else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(InType))
-			{
-				VerseType = VerseStruct->Class.Get();
-			}
-			else
-			{
-				VerseType = Verse::GlobalProgram->LookupImport(Context, InType);
-				V_DIE_UNLESS(VerseType);
-			}
+		Type.Set(Context, VerseType);
+	}
 
-			Type.Set(Context, VerseType);
-		});
+	FNativeType(VType* InType)
+	{
+		FAllocationContext Context = FAllocationContextPromise{};
+		Type.Set(Context, InType);
 	}
 
 	bool IsNullUnsafeDoNotUse() const { return !Type; }

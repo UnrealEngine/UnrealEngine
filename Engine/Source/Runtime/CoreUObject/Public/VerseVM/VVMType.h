@@ -73,10 +73,16 @@ private:
 		static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);            \
 		void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                           \
                                                                                                                                       \
+	protected:                                                                                                                        \
+		V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM), VEmergentType* EmergentType)                \
+			: VType(Context, EmergentType)                                                                                            \
+			, Fields(INIT_STRUCTURAL_TYPE_FIELD)                                                                                      \
+		{                                                                                                                             \
+		}                                                                                                                             \
+                                                                                                                                      \
 	private:                                                                                                                          \
 		V##Name##Type(FAllocationContext& Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                             \
-			: VType(Context, &GlobalTrivialEmergentType.Get(Context))                                                                 \
-			, Fields(INIT_STRUCTURAL_TYPE_FIELD)                                                                                      \
+			: V##Name##Type(Context, Fields(NAME_STRUCTURAL_TYPE_PARAM), &GlobalTrivialEmergentType.Get(Context))                     \
 		{                                                                                                                             \
 		}                                                                                                                             \
 	};
@@ -127,7 +133,7 @@ DECLARE_STRUCTURAL_TYPE(Generator, TYPE_FIELDS)
 #undef TYPE_FIELDS
 
 #define TYPE_FIELDS(Field) Field(KeyType), Field(ValueType)
-DECLARE_STRUCTURAL_TYPE(Map, TYPE_FIELDS)
+DECLARE_STRUCTURAL_TYPE(WeakMap, TYPE_FIELDS)
 #undef TYPE_FIELDS
 
 #define TYPE_FIELDS(Field) Field(ValueType)
@@ -157,6 +163,27 @@ DECLARE_PRIMITIVE_TYPE(Persistable);
 #undef DECLARE_STRUCTURAL_TYPE_PARAM
 #undef NAME_STRUCTURAL_TYPE_PARAM
 #undef INIT_STRUCTURAL_TYPE_FIELD
+
+struct VMapType : VWeakMapType
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VWeakMapType);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	static VMapType& New(FAllocationContext Context, VValue KeyType, VValue ValueType)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VMapType))) VMapType(Context, KeyType, ValueType);
+	}
+
+	static constexpr bool SerializeIdentity = false;
+	static void SerializeLayout(FAllocationContext Context, VMapType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+private:
+	VMapType(FAllocationContext& Context, VValue KeyType, VValue ValueType)
+		: VWeakMapType(Context, KeyType, ValueType, &GlobalTrivialEmergentType.Get(Context))
+	{
+	}
+};
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

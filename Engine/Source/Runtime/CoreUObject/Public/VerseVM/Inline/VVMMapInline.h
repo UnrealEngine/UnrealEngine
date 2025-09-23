@@ -5,6 +5,8 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/Inline/VVMEqualInline.h"
+#include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMNativeAllocationGuard.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"

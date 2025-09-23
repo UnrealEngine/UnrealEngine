@@ -11,6 +11,7 @@
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMTaskGroup.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -386,6 +387,15 @@ void VTask::VisitReferencesImpl(TVisitor& Visitor)
 
 	Visitor.Visit(PrevTask, TEXT("PrevTask"));
 	Visitor.Visit(NextTask, TEXT("NextTask"));
+}
+
+void VTask::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	// If we're printing it from the VM, don't print the fields to reduce log spam.
+	if (!IsCellFormat(Format))
+	{
+		VValueObject::AppendToString(Builder, Context, Format, RecursionDepth);
+	}
 }
 
 void VTask::SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor)

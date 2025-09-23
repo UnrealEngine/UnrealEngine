@@ -396,7 +396,9 @@ void UVerseClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* Insta
 		AddSessionVars(InObj);
 	}
 
+#if WITH_VERSE_BPVM
 	AddPersistentVars(InObj);
+#endif
 }
 
 void UVerseClass::PostLoadInstance(UObject* InObj)
@@ -554,6 +556,7 @@ const TCHAR* UVerseClass::GetPrefixCPP() const
 	return TEXT("");
 }
 
+#if WITH_VERSE_BPVM
 void UVerseClass::AddPersistentVars(UObject* InObj)
 {
 	// UHT generated types will need to be constructed prior to the engine environment.  So only call if we have these vars
@@ -564,6 +567,7 @@ void UVerseClass::AddPersistentVars(UObject* InObj)
 		Environment->AddPersistentVars(InObj, PersistentVars);
 	}
 }
+#endif
 
 void UVerseClass::AddSessionVars(UObject* InObj)
 {

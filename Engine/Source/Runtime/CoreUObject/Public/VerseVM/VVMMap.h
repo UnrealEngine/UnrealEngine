@@ -11,6 +11,7 @@
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMHeap.h"
+#include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
@@ -233,6 +234,36 @@ struct VMutableMap : VMapBase
 	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 
 	static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
+};
+
+struct VPersistentMap : VMutableMap
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMutableMap);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	static VPersistentMap& New(FAllocationContext Context, FString Path, VValue ValueType);
+
+	static void SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor);
+
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	VType& GetValueType() const { return ValueType.Get().StaticCast<VType>(); }
+
+	void NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value);
+
+	FString Path;
+	TWriteBarrier<VValue> ValueType;
+	TMap<VValue, VValue> UpdatedPairs;
+
+private:
+	static VPersistentMap& New(FAllocationContext Context);
+
+	VPersistentMap(FAllocationContext Context)
+		: VMutableMap(Context, 0, &GlobalTrivialEmergentType.Get(Context))
+	{
+	}
+
+	void RegisterWithSaveService();
 };
 
 } // namespace Verse

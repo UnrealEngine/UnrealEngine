@@ -4,6 +4,7 @@
 
 #include "Containers/StringFwd.h"
 #include "Misc/CoreMiscDefines.h" // Must be here so WITH_EDITORONLY_DATA gets properly set
+#include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMVerseClass.h"
 
 #if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
@@ -44,8 +45,18 @@ class CSymbolToResult;
 class IEngineEnvironment
 {
 public:
+#if WITH_VERSE_BPVM
 	// Add persistent vars
 	virtual void AddPersistentVars(UObject* Object, const TArray<FVersePersistentVar>& Vars) = 0;
+#endif
+
+	virtual TSharedRef<IVersePersistence> GetPersistence() = 0;
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual bool FitsInPlayerMap(VValue Value) = 0;
+
+	virtual bool IsValidWeakMapKey(VValue Value) = 0;
+#endif
 
 	// Add session vars
 	virtual void AddSessionVars(UObject* Object, const TArray<FVerseSessionVar>& Vars) = 0;

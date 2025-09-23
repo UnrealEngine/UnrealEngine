@@ -553,7 +553,9 @@ private:
 	COREUOBJECT_API void CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
 	COREUOBJECT_API void InstanceNewSubobjects(TNotNull<UObject*> InObj);
 
+#if WITH_VERSE_BPVM
 	COREUOBJECT_API void AddPersistentVars(UObject*);
+#endif
 
 	COREUOBJECT_API void AddSessionVars(UObject*);
 
