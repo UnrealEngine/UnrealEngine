@@ -96,7 +96,7 @@ struct VTask : VValueObject
 	COREUOBJECT_API bool RemoveFromTaskGroup(FAllocationContext Context);
 
 	/**
-	 * Terminates this task and all of its child sub-tasks. This immediately sets their phase to cancelled.
+	 * Terminates this task and all of its child sub-tasks. This immediately sets their phase to canceled.
 	 * This is only safe if we are in the process of unwinding the stack, or the stack is already empty.
 	 * This is not done transactionally and cannot be rolled back.
 	 */
