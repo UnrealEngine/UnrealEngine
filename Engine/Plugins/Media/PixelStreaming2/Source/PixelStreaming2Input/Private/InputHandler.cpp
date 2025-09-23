@@ -301,8 +301,16 @@ namespace UE::PixelStreaming2Input
 				FSlateApplication::Get().OnCursorSet();
 				// Make sure the application is active.
 				FSlateApplication::Get().ProcessApplicationActivationEvent(true);
-
-				FVector2D OldCursorLocation = PixelStreamerApplicationWrapper->WrappedApplication->Cursor->GetPosition();
+				// Default to the current touch location so that if the wrapped application is invalid, we just don't move the cursor
+				FVector2D OldCursorLocation = FVector2D(TouchLocation.X, TouchLocation.Y);
+				if (PixelStreamerApplicationWrapper->WrappedApplication.IsValid())
+				{
+					OldCursorLocation = PixelStreamerApplicationWrapper->WrappedApplication->Cursor->GetPosition();	
+				} 
+				else
+				{
+					UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+				}
 				PixelStreamerApplicationWrapper->Cursor->SetPosition(OldCursorLocation.X, OldCursorLocation.Y);
 				FSlateApplication::Get().OverridePlatformApplication(PixelStreamerApplicationWrapper);
 			}
@@ -313,7 +321,14 @@ namespace UE::PixelStreaming2Input
 			TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetCursorUser();
 			User->SetCursorPosition(TouchLocation);
 			PixelStreamerApplicationWrapper->Cursor->SetPosition(TouchLocation.X, TouchLocation.Y);
-			PixelStreamerApplicationWrapper->WrappedApplication->Cursor->SetPosition(TouchLocation.X, TouchLocation.Y);
+			if (PixelStreamerApplicationWrapper->WrappedApplication.IsValid())
+			{
+				PixelStreamerApplicationWrapper->WrappedApplication->Cursor->SetPosition(TouchLocation.X, TouchLocation.Y);
+			} 
+			else
+			{
+				UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+			}
 
 			bHandled = MessageHandler->OnTouchStarted(PixelStreamerApplicationWrapper->GetWindowUnderCursor(), TouchLocation, TouchForce, TouchIndex, 0); // TODO: ControllerId?
 		}
@@ -395,8 +410,15 @@ namespace UE::PixelStreaming2Input
 		if (NumActiveTouches == 0 && !bIsMouseActive && InputType == EPixelStreaming2InputType::RouteToWindow)
 		{
 			FVector2D OldCursorLocation = PixelStreamerApplicationWrapper->Cursor->GetPosition();
-			PixelStreamerApplicationWrapper->WrappedApplication->Cursor->SetPosition(OldCursorLocation.X, OldCursorLocation.Y);
-			FSlateApplication::Get().OverridePlatformApplication(PixelStreamerApplicationWrapper->WrappedApplication);
+			if (PixelStreamerApplicationWrapper->WrappedApplication.IsValid())
+			{
+				PixelStreamerApplicationWrapper->WrappedApplication->Cursor->SetPosition(OldCursorLocation.X, OldCursorLocation.Y);
+				FSlateApplication::Get().OverridePlatformApplication(PixelStreamerApplicationWrapper->WrappedApplication);
+			} 
+			else
+			{
+				UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+			}
 		}
 
 		return bHandled;
@@ -503,8 +525,15 @@ namespace UE::PixelStreaming2Input
 	{
 		if (NumActiveTouches == 0)
 		{
-			// Restore normal application layer if there is no active touches and MouseEnter hasn't been triggered
-			FSlateApplication::Get().OverridePlatformApplication(PixelStreamerApplicationWrapper->WrappedApplication);
+			if (PixelStreamerApplicationWrapper->WrappedApplication.IsValid())
+			{
+				// Restore normal application layer if there is no active touches and MouseEnter hasn't been triggered
+				FSlateApplication::Get().OverridePlatformApplication(PixelStreamerApplicationWrapper->WrappedApplication);
+			} 
+			else
+			{
+				UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+			}
 		}
 		bIsMouseActive = false;
 		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_LEAVE"));
