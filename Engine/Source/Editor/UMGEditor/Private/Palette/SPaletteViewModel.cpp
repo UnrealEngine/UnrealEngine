@@ -336,8 +336,8 @@ void FWidgetCatalogViewModel::BuildClassWidgetList()
 			continue;
 		}
 
-		// Was already processed above:
-		if (ProcessedPackages.Contains(BPAssetData.PackageName))
+		// Was already parsed by the TObjectIterator<UClass>
+		if (BPAssetData.IsAssetLoaded())
 		{
 			continue;
 		}
