@@ -178,8 +178,6 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	// For conversion from uncooked BPVM data during deserialization
-	// This property may represent a <native> or non-<native> field.
-	bool bNative = true;
 	Verse::TWriteBarrier<Verse::VValue> Type;
 	FProperty* LegacyProperty;
 #endif
