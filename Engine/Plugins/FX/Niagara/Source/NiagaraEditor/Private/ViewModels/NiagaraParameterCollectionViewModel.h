@@ -20,7 +20,7 @@ class INiagaraParameterCollectionViewModel
 public:
 	DECLARE_MULTICAST_DELEGATE(FOnCollectionChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnExpandedChanged);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParameterValueChanged, FName);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParameterValueChanged, TConstArrayView<FName>);
 
 public:
 	virtual ~INiagaraParameterCollectionViewModel() { }

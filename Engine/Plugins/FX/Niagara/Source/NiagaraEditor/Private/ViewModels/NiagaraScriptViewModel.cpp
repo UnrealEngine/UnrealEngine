@@ -547,12 +547,12 @@ void FNiagaraScriptViewModel::InputViewModelSelectionChanged()
 	}
 }
 
-void FNiagaraScriptViewModel::InputParameterValueChanged(FName ParameterName)
+void FNiagaraScriptViewModel::InputParameterValueChanged(TConstArrayView<FName> ParameterName)
 {
 	MarkAllDirty(TEXT("Input parameter value changed"));
 }
 
-void FNiagaraScriptViewModel::OutputParameterValueChanged(FName ParameterName)
+void FNiagaraScriptViewModel::OutputParameterValueChanged(TConstArrayView<FName> ParameterName)
 {
 	MarkAllDirty(TEXT("Output parameter value changed"));
 }

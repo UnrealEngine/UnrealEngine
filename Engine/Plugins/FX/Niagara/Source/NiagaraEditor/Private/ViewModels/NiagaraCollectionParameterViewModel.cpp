@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "CollectionParameterViewModel"
 
-FNiagaraCollectionParameterViewModel::FNiagaraCollectionParameterViewModel(FNiagaraVariable& Variable, UNiagaraParameterCollectionInstance* CollectionInstance, ENiagaraParameterEditMode ParameterEditMode)
+FNiagaraCollectionParameterViewModel::FNiagaraCollectionParameterViewModel(const FNiagaraVariable& Variable, UNiagaraParameterCollectionInstance* CollectionInstance, ENiagaraParameterEditMode ParameterEditMode)
 	: FNiagaraParameterViewModel(ParameterEditMode)
 	, CollectionInst(CollectionInstance)
 	, Parameter(Variable)
@@ -108,7 +108,7 @@ bool FNiagaraCollectionParameterViewModel::CanChangeParameterType()const
 
 bool FNiagaraCollectionParameterViewModel::IsEditingEnabled()const
 {
-	return IsProvided() == ECheckBoxState::Checked;
+	return IsProvided() == ECheckBoxState::Checked && !CollectionInst->IsExternallyDriven(Parameter);
 }
 
 bool FNiagaraCollectionParameterViewModel::CanChangeSortOrder() const
@@ -128,12 +128,22 @@ void FNiagaraCollectionParameterViewModel::SetSortOrder(int32 SortOrder)
 
 bool FNiagaraCollectionParameterViewModel::CanRenameParameter()const
 {
-	return CollectionInst->IsDefaultInstance();
+	return !CollectionInst->IsExternallyDriven(Parameter) && CollectionInst->IsDefaultInstance();
+}
+
+FText FNiagaraCollectionParameterViewModel::GetTooltip() const
+{
+	if (CollectionInst->IsExternallyDriven(Parameter))
+	{
+		return FText::Format(LOCTEXT("NPCExternallyDrivenTip", "\"{0}\" can not be edited as it is being driven from the parent MaterialParameterCollection"), GetNameText());
+	}
+
+	return FNiagaraParameterViewModel::GetTooltip();
 }
 
 bool FNiagaraCollectionParameterViewModel::IsOptional()const
 {
-	return !CollectionInst->IsDefaultInstance(); 
+	return !CollectionInst->IsExternallyDriven(Parameter) && !CollectionInst->IsDefaultInstance();
 }
 
 ECheckBoxState FNiagaraCollectionParameterViewModel::IsProvided()const
@@ -157,6 +167,7 @@ void FNiagaraCollectionParameterViewModel::SetProvided(ECheckBoxState CheckboxSt
 		else
 		{
 			CollectionInst->SetOverridesParameter(Parameter, false);
+			CollectionInst->SyncWithCollectionParameters({ Parameter.GetName() });
 		}
 	}
 

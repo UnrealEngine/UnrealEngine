@@ -627,7 +627,7 @@ UNiagaraParameterCollectionInstance* FNiagaraWorldManager::GetParameterCollectio
 		UNiagaraParameterCollectionInstance* DefaultInstance = Collection->GetDefaultInstance();
 		OverrideInst = &ParameterCollections.Add(Collection);
 		*OverrideInst = CastChecked<UNiagaraParameterCollectionInstance>(StaticDuplicateObject(DefaultInstance, World));
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 		//Bind to the default instance so that changes to the collection propagate through.
 		DefaultInstance->GetParameterStore().Bind(&(*OverrideInst)->GetParameterStore());
 #endif
@@ -641,16 +641,19 @@ UNiagaraParameterCollectionInstance* FNiagaraWorldManager::GetParameterCollectio
 
 void FNiagaraWorldManager::CleanupParameterCollections()
 {
-#if WITH_EDITOR
 	for (TPair<UNiagaraParameterCollection*, UNiagaraParameterCollectionInstance*> CollectionInstPair : ParameterCollections)
 	{
 		UNiagaraParameterCollection* Collection = CollectionInstPair.Key;
 		UNiagaraParameterCollectionInstance* CollectionInst = CollectionInstPair.Value;
+
+		CollectionInst->Unbind(World);
+
+#if WITH_EDITOR
 		//Ensure that the default instance is not bound to the override.
 		UNiagaraParameterCollectionInstance* DefaultInst = Collection->GetDefaultInstance();
 		DefaultInst->GetParameterStore().Unbind(&CollectionInst->GetParameterStore());
-	}
 #endif
+	}
 	ParameterCollections.Empty();
 }
 

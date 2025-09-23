@@ -40,6 +40,7 @@ public:
 	NIAGARA_API void RenameParameter(const FNiagaraVariable& Parameter, FName NewName);
 	NIAGARA_API void Empty();
 	NIAGARA_API void GetParameters(TArray<FNiagaraVariable>& OutParameters);
+	NIAGARA_API bool IsExternallyDriven(const FNiagaraVariable& Parameter) const;
 
 	NIAGARA_API void Tick(UWorld* World);
 
@@ -57,12 +58,22 @@ public:
 
 	/** Synchronizes this instance with any changes with it's parent collection. */
 	NIAGARA_API void SyncWithCollection();
+	NIAGARA_API void SyncWithCollectionParameters(TConstArrayView<FName> ParametersToRefresh);
 
 	NIAGARA_API void Bind(UWorld* World);
+	NIAGARA_API void Unbind(UWorld* World);
+
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParameterValuesChanged, TConstArrayView<FName>)
+	FOnParameterValuesChanged& ParameterValuesChanged() { return OnParameterValuesChanged; }
+#endif
 
 private:
 	NIAGARA_API void RefreshSourceParameters(UWorld* World, const TArray<TPair<FName, float>>& ScalarParameters, const TArray<TPair<FName, FLinearColor>>& VectorParameters);
 	NIAGARA_API bool EnsureNotBoundToMaterialParameterCollection(FName InVariableName, FString CallingFunction) const;
+	
+	void InitDelegates(UNiagaraParameterCollection* ParentCollection);
+	void ResetDelegates(UNiagaraParameterCollection* ParentCollection);
 
 	UPROPERTY()
 	FNiagaraParameterStore ParameterStorage;
@@ -74,13 +85,28 @@ private:
 	TArray<TPair<FName, float>> DirtyScalarParameters;
 	TArray<TPair<FName, FLinearColor>> DirtyVectorParameters;
 
+	FDelegateHandle ScalarParamUpdateDelegate;
+	FDelegateHandle VectorParamUpdateDelegate;
+#if WITH_EDITOR
+	FDelegateHandle ParentCollectionChangedDelegate;
+	FDelegateHandle MaterialCollectionChangedDelegate;
+	FDelegateHandle MaterialParametersChangedHandle;
+	FDelegateHandle ParameterValuesEditedHandle;
+	std::atomic<bool> ParametersNeedReset;
+
+	void DirtyParameters() { ParametersNeedReset = true; }
+
+	FOnParameterValuesChanged OnParameterValuesChanged;
+#endif
+
 	//TODO: These overrides should be settable per platform.
 	//UPROPERTY()
 	//TMap<FString, FNiagaraParameterStore>
 
 	//~UObject interface
 #if WITH_EDITORONLY_DATA
-	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)override;
+	NIAGARA_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~UObject interface
 public:
@@ -149,6 +175,7 @@ public:
 
 	//~UObject interface
 #if WITH_EDITORONLY_DATA
+	NIAGARA_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)override;
 	NIAGARA_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 #endif
@@ -212,16 +239,24 @@ public:
 	FName GetNamespace()const { return Namespace; }
 
 #if WITH_EDITOR
-	DECLARE_MULTICAST_DELEGATE(FOnChanged);
+	DECLARE_MULTICAST_DELEGATE(FOnCollectionChanged);
+	FOnCollectionChanged OnCollectionChangedDelegate;
 
-	FOnChanged OnChangedDelegate;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParameterValuesChanged, TConstArrayView<FName>)
+
+	// invoked when the collection's material source is updated with new parameter values
+	FOnParameterValuesChanged OnMaterialParametersChanged;
+
+	// invoked when the collection's default values are updated from the NPC editor
+	FOnParameterValuesChanged OnParameterValuesEdited;
 #endif
 
 protected:
 	
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API void MakeNamespaceNameUnique();
-	NIAGARA_API void AddDefaultSourceParameters();
+	NIAGARA_API void NamespaceChanged();
+	NIAGARA_API void RefreshSourceMaterialCollection();
 #endif
 
 	/** Namespace for this parameter collection. Is enforced to be unique across all parameter collections. */
@@ -246,4 +281,13 @@ protected:
 
 	// transient variable holding the full namespace (NPC.<namespace>.)
 	FName FullNamespace;
+
+#if WITH_EDITOR
+	FDelegateHandle OnMaterialCollectionChanged;
+
+	// in order to manage updating the NPC if a source MPC deletes a parameter while in the editor we need to keep track of which
+	// parameters are actually 'owned' by the MPC.  This is only relevant for the UI.
+	TSet<FName> ParametersOwnedBySourceCollection;
+#endif
+
 };

@@ -65,6 +65,8 @@ protected:
 	//~ FNiagaraParameterCollectionViewModel interface.
 	virtual bool SupportsType(const FNiagaraTypeDefinition& Type) const override;
 
+	void RefreshParameterViewModels(TConstArrayView<FName> ChangedParameters);
+
 private:	
 	/** Handles when the name on a parameter changes. */
 	void OnParameterNameChanged(FName OldName, FName NewName, FNiagaraVariable ParameterVariable);
@@ -83,6 +85,8 @@ private:
 	FName GenerateNewName(FNiagaraTypeDefinition Type)const;
 
 private:
+	TSharedPtr<FNiagaraCollectionParameterViewModel> CreateParameterViewModel(const FNiagaraVariable& Var);
+
 	/** The parameter view models. */
 	TArray<TSharedRef<INiagaraParameterViewModel>> ParameterViewModels;
 
@@ -97,5 +101,6 @@ private:
 	TNiagaraViewModelManager<UNiagaraParameterCollection, FNiagaraParameterCollectionAssetViewModel>::Handle RegisteredHandle;
 
 	FDelegateHandle ExternalChangeHandle;
+	FDelegateHandle ParameterValuesChangedHandle;
 };
 

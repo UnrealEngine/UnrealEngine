@@ -196,6 +196,12 @@ public:
 
 #if WITH_EDITOR
 	static ENGINE_API FName GetBaseParameterCollectionMemberName();
+
+	DECLARE_MULTICAST_DELEGATE(FOnCollectionChanged);
+	FOnCollectionChanged& OnCollectionChanged() const
+	{
+		return CollectionChangedDelegate;
+	}
 #endif
 
 private:
@@ -228,6 +234,11 @@ private:
 	class FMaterialParameterCollectionInstanceResource* DefaultResource;
 
 	TUniquePtr<FShaderParametersMetadata> UniformBufferStruct;
+
+#if WITH_EDITOR
+	/** Delegate for when the collection changes and consummers may need to be updated */
+	mutable FOnCollectionChanged CollectionChangedDelegate;
+#endif
 
 	void CreateBufferStruct();
 
