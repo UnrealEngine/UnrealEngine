@@ -112,7 +112,7 @@ bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) con
 		&& Size == Other.Size
 		&& Dimension == Other.Dimension
 		&& bPointSample == Other.bPointSample
-		&& Transform.Equals(Transform)
+		&& Transform.Equals(Other.Transform)
 		&& TextureBounds == Other.TextureBounds;
 }
 
