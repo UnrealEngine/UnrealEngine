@@ -53,9 +53,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 		CollectionSpreadSheetWidget = CreateCollectionSpreadSheetWidget();
 	}
 	
-	FPCGEditor::Initialize(InMode, InToolkitHost, ProceduralVegetationGraph);
-
-	AddEditingObject(InProceduralVegetation);
+	FPCGEditor::Initialize(InMode, InToolkitHost, ProceduralVegetationGraph, InProceduralVegetation);
 
 	check(GEngine);
 	
