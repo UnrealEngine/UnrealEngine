@@ -6,11 +6,11 @@
 #include "Utils/PCGLogErrors.h"
 
 #include "Algo/Transform.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "ICollectionContainer.h"
@@ -53,16 +53,7 @@ bool FPCGGetAssetListElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	FCollectionManagerModule* CollectionManagerPtr = FModuleManager::GetModulePtr<FCollectionManagerModule>("CollectionManager");
-	if (!CollectionManagerPtr)
-	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("CollectionManagerModuleNotLoaded", "The collection manager module isn't loaded."), Context);
-		return true;
-	}
-
-	bool bSuccessfullyRetrievedAssets = false;
-
-	if (Settings->bGetAssetsFromFolderPath)
+	if (Settings->AssetListSource == EPCGAssetListSource::Folder)
 	{
 		if (!AssetRegistryModule->Get().GetAssetsByPath(FName(*Settings->Directory.Path), Assets, /*bRecursive=*/true))
 		{
@@ -72,8 +63,15 @@ bool FPCGGetAssetListElement::ExecuteInternal(FPCGContext* Context) const
 			}
 		}
 	}
-	else
+	else if(Settings->AssetListSource == EPCGAssetListSource::Collection)
 	{
+		FCollectionManagerModule* CollectionManagerPtr = FModuleManager::GetModulePtr<FCollectionManagerModule>("CollectionManager");
+		if (!CollectionManagerPtr)
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("CollectionManagerModuleNotLoaded", "The collection manager module isn't loaded."), Context);
+			return true;
+		}
+
 		TSharedPtr<ICollectionContainer> CollectionContainer = CollectionManagerPtr->Get().GetProjectCollectionContainer();
 		if (CollectionContainer)
 		{
@@ -98,6 +96,11 @@ bool FPCGGetAssetListElement::ExecuteInternal(FPCGContext* Context) const
 			PCGLog::LogErrorOnGraph(LOCTEXT("UnableToGetCollectionContainer", "Unable to retrieve project collection container."), Context);
 			return true;
 		}
+	}
+	else
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("InvalidAssetListSource", "Invalid asset list source."), Context);
+		return true;
 	}
 
 	UPCGParamData* ParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
