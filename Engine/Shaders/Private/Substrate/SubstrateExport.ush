@@ -906,6 +906,53 @@ void PackSubstrateOut(
 
 }
 
+// Trimmed version of PackSubstrateOut() specialized for hair data writting. This is used by hair strands composition. 
+// todo: This should be refactored to avoid duplicate code.
+void WriteHair(
+	FSubstratePixelHeader SubstratePixelHeader,
+	FSubstrateAddressing SubstrateAddressing,
+	FSubstrateBSDF BSDF,
+	bool bWriteHairData,
+	inout FSubstrateTopLayerData TopLayerData,
+	inout FRWSubstrateMaterialContainer SubstrateBuffer,
+	inout RWTexture2DArray<uint> ExtraMaterialDataUAV)
+{
+	// Top layer data
+	{
+		const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, BSDF);
+		const float3 N = TangentBasis[2];
+
+		TopLayerData = (FSubstrateTopLayerData)0;
+		TopLayerData.Material = TOP_LAYER_MATERIAL_VALID;
+		TopLayerData.WorldNormal = N;
+		TopLayerData.Roughness = HAIR_ROUGHNESS(BSDF);
+	}
+	// Header
+	{
+		SubstratePixelHeader.SetHasSubsurface(false);
+		SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_HAIR);
+		SubstratePixelHeader.ClosureCount = 1;
+	}
+	{
+		// Data0 (Header_State|Header_AO|Data)
+		uint Out = 0;
+		HEADER_SETCOMMONSTATES(Out, SubstratePixelHeader.State);
+		Out = Out & HEADER_HAIRENCODING_MASK;
+		SUBSTRATE_STORE_UINT1(Out);
+
+		#if (HEADER_HAIRENCODING_BIT_COUNT) > 32
+		#error Substrate hair path header is > 32bits
+		#endif
+	}
+	// Data
+	if (bWriteHairData)
+	{
+		SUBSTRATE_STORE_UINT1(PackColorLinearToGamma2AlphaLinear(float4(HAIR_BASECOLOR(BSDF), HAIR_ROUGHNESS(BSDF))));
+		SUBSTRATE_STORE_UINT1(PackRGBA8(float4(HAIR_SCATTER(BSDF), HAIR_SPECULAR(BSDF), HAIR_BACKLIT(BSDF), HAIR_COMPLEXTRANSMITTANCE(BSDF))));
+		// 8 bytes
+	}
+}
+
 #endif // SUBSTRATE_ENABLED && !defined(FMobileBasePassInterpolantsVSToPS)
 
 #ifndef SUBSTRATE_GPU_LIGHTMASS
