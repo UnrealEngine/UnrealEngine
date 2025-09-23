@@ -95,6 +95,7 @@ public:
 		uint32				Port = 0;
 		uint16				ConnectionCount = 1;
 		EHttpVersion		HttpVersion = EHttpVersion::One;
+		uint8				MaxInflight = 1;
 		/*
 		enum class ProxyType { Http, Socks4 };
 		Proxy = { ip, port, type }
