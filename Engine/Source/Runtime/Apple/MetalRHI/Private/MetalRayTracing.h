@@ -93,6 +93,12 @@ public:
 	// Any referenced geometry is kept alive while the scene is alive.
 	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
 	
+	FMetalAccelerationStructure* GetAccelerationStructure()
+	{
+		check(AccelerationStructureBuffer && AccelerationStructureBuffer->AccelerationStructure);
+		return AccelerationStructureBuffer->AccelerationStructure;
+	}
+	
 private:
 	friend class FMetalRHICommandContext;
 
@@ -103,6 +109,6 @@ private:
 	const FRayTracingSceneInitializer Initializer;
 
 	/** Acceleration Structure for the whole scene. */
-	FMetalAccelerationStructure* AccelerationStructure; 
+	FMetalRHIBuffer* AccelerationStructureBuffer; 
 };
 #endif // METAL_RHI_RAYTRACING

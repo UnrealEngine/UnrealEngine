@@ -91,7 +91,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 #if METAL_RHI_RAYTRACING
 	if (EnumHasAnyFlags(CreateDesc.Usage, BUF_AccelerationStructure))
 	{
-		AccelerationStructure = Device.GetResourceHeap().CreateAccelerationStructure(Size, true);
+		AccelerationStructure = Device.GetResourceHeap().CreateAccelerationStructure(Size);
 		return;
 	}
 #endif

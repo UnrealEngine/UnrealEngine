@@ -45,7 +45,20 @@ static FAutoConsoleVariableRef CVarMetalRayTracingMaxBatchedCompaction(
 
 FMetalAccelerationStructure::~FMetalAccelerationStructure()
 {
+	if(IndirectArgumentBuffer)
+	{
+		FMetalDynamicRHI::Get().DeferredDelete(IndirectArgumentBuffer);
+	}
 	AccelerationStructure.reset();
+}
+
+void FMetalAccelerationStructure::SetIndirectArgumentBuffer(FMetalBufferPtr IndirectArgs)
+{
+	if(IndirectArgumentBuffer)
+	{
+		FMetalDynamicRHI::Get().DeferredDelete(IndirectArgumentBuffer);
+	}
+	IndirectArgumentBuffer = IndirectArgs;
 }
 
 static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureBuildFlags(const FRayTracingGeometryInitializer& Initializer)
@@ -262,7 +275,7 @@ void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& C
 			MTLAccelerationStructurePtr SrcBLAS = SrcBuffer->GetAccelerationStructure();
 			
 			// Allocate new acceleration structure with compacted size
-			FMetalAccelerationStructure* DestAccelerationStructure = Context.GetDevice().GetResourceHeap().CreateAccelerationStructure(CompactedSize, false);
+			FMetalAccelerationStructure* DestAccelerationStructure = Context.GetDevice().GetResourceHeap().CreateAccelerationStructure(CompactedSize);
 			
 			if(GetEmitDrawEvents())
 			{
@@ -560,7 +573,7 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHIC
 
 	FString DebugNameString = Initializer.DebugName.ToString();
 	
-	AccelerationStructure = Device.GetResourceHeap().CreateAccelerationStructure(SizeInfo.ResultSize, false);
+	AccelerationStructure = Device.GetResourceHeap().CreateAccelerationStructure(SizeInfo.ResultSize);
 	if(GetEmitDrawEvents())
 	{
 		AccelerationStructure->GetAccelerationStructure()->setLabel(FStringToNSString(DebugNameString));
@@ -840,16 +853,15 @@ void FMetalRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 	check(IsInRHIThread() || !IsRunningRHIInSeparateThread());
 	check(SizeInfo.ResultSize + InBufferOffset <= InBuffer->GetSize());
 
-	FMetalRHIBuffer* Buffer = ResourceCast(InBuffer);
+	AccelerationStructureBuffer = ResourceCast(InBuffer);
 	
-	check(Buffer->IsAccelerationStructure());
-	AccelerationStructure = Buffer->AccelerationStructure;
+	check(AccelerationStructureBuffer->IsAccelerationStructure());
 	
 	check(InBufferOffset % GRHIRayTracingAccelerationStructureAlignment == 0);
 	
 	if(GetEmitDrawEvents())
 	{
-		AccelerationStructure->GetAccelerationStructure()->setLabel(FStringToNSString(Initializer.DebugName.ToString()));
+		GetAccelerationStructure()->GetAccelerationStructure()->setLabel(FStringToNSString(Initializer.DebugName.ToString()));
 	}
 }
 
@@ -894,9 +906,12 @@ void FMetalRHICommandContext::BuildAccelerationStructure(FMetalBufferPtr CurInst
 	MTLAccelerationStructurePtr NativeAS = AS->GetAccelerationStructure();
 
 	IRRaytracingAccelerationStructureGPUHeader* Header = (IRRaytracingAccelerationStructureGPUHeader*)IndirectArgs->Contents();
+	memset(Header, 0, sizeof(IRRaytracingAccelerationStructureGPUHeader));
+	
 	Header->accelerationStructureID = NativeAS->gpuResourceID()._impl;
 	Header->addressOfInstanceContributions = (uint64_t)HitGroupContributionsBuffer->GetGPUAddress() + HitGroupContributionsBufferOffset;
 
+	check(Header->addressOfInstanceContributions);
 	CommandEncoder->buildAccelerationStructure(NativeAS.get(), InstanceDescriptor, ScratchBuffer->GetMTLBuffer(), ScratchBufferOffset);
 }
 
@@ -964,7 +979,6 @@ void FMetalRayTracingScene::BuildAccelerationStructure(FMetalRHICommandContext& 
 	check(CurInstanceBuffer);
 
 	uint32 InstanceBufferOffset = InstanceOffset + static_cast<uint32>(CurInstanceBuffer->GetOffset());
-	uint32 HitGroupContributionsBufferOffset = HitGroupContributionOffset + static_cast<uint32>(CurHitGroupContributionsBuffer->GetOffset());
 
 	TRefCountPtr<FMetalRHIBuffer> ScratchBuffer;
 	if (InScratchBuffer == nullptr)
@@ -981,12 +995,23 @@ void FMetalRayTracingScene::BuildAccelerationStructure(FMetalRHICommandContext& 
 			ScratchOffset = 0;
 		}
 	}
-
+	
+	// Create new Indirect Args buffer
+	FMetalBufferPtr IndirectArgumentBuffer = Device.GetResourceHeap().CreateBuffer(sizeof(IRRaytracingAccelerationStructureGPUHeader),
+																   sizeof(IRRaytracingAccelerationStructureGPUHeader),
+																   BUF_Dynamic,
+																   MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared,
+																   true);
+	
+	
+	GetAccelerationStructure()->SetIndirectArgumentBuffer(IndirectArgumentBuffer);
+	AccelerationStructureBuffer->UpdateLinkedViews(&CommandContext);
+	
 	FMetalBufferPtr CurScratchBuffer = InScratchBuffer->GetCurrentBuffer();
 	check(CurScratchBuffer);
 
 	CommandContext.BuildAccelerationStructure(CurInstanceBuffer, InstanceBufferOffset, CurScratchBuffer, CurScratchBuffer->GetOffset() + ScratchOffset,
-											  CurHitGroupContributionsBuffer, HitGroupContributionsBufferOffset, NumInstances, AccelerationStructure);
+											  CurHitGroupContributionsBuffer, HitGroupContributionOffset, NumInstances, GetAccelerationStructure());
 }
 
 void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
