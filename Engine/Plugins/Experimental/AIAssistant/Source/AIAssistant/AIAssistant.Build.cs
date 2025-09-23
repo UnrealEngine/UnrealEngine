@@ -68,8 +68,7 @@ public class AIAssistant : ModuleRules
 				// For clipboard actions -
 				"ApplicationCore",
 				// For web browser -
-				"WebBrowser",
-				"WorkspaceMenuStructure"
+				"WebBrowser"
 			}
 			);
 		
