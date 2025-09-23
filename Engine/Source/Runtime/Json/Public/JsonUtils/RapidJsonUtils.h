@@ -5,20 +5,89 @@
 #include "RapidJsonIncludes.h"
 #include "Misc/Optional.h"
 #include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
 #include "Templates/ValueOrError.h"
 
 /**
- * Helper functions for reading from RapidJSON into unreal types
+ * Helper functions for reading/writing RapidJSON with unreal types
  */
-namespace UE {
-namespace Json {
+namespace UE::Json
+{
+namespace Private
+{
+	// TODO: Can remove this and just use rapidjson::CrtAllocator once RapidJsonIncludes.h starts overriding RAPIDJSON_MALLOC, etc
+	class FAllocatorImpl
+	{
+	public:
+		static const bool kNeedFree = true;
 
-	// types that use TCHAR
-	using FDocument = rapidjson::GenericDocument<rapidjson::UTF16<TCHAR>, rapidjson::CrtAllocator>;
+		void* Malloc(size_t Count)
+		{
+			return FMemory::Malloc(Count);
+		}
+
+		void* Realloc(void* Original, size_t, size_t Count)
+		{
+			if (Count == 0)
+			{
+				FMemory::Free(Original);
+				return nullptr;
+			}
+			return FMemory::Realloc(Original, Count);
+		}
+
+		static void Free(void* Ptr)
+		{
+			FMemory::Free(Ptr);
+		}
+
+		bool operator==(const FAllocatorImpl&) const
+		{
+			return true;
+		}
+
+		bool operator!=(const FAllocatorImpl&) const
+		{
+			return false;
+		}
+	};
+} // namespace UE::Json::Private
+
+	// types that use TCHAR (common)
+	using FEncoding = rapidjson::UTF16<TCHAR>;
+	using FAllocator = Private::FAllocatorImpl;
+	using FDocument = rapidjson::GenericDocument<FEncoding, FAllocator>;
+	using FStringRef = FDocument::StringRefType;
 	using FValue = FDocument::ValueType;
+	using FMember = FValue::Member;
+	
+	// types that use TCHAR (for reading)
 	using FConstObject = FValue::ConstObject;
 	using FConstArray = FValue::ConstArray;
-	using FMember = FValue::Member;
+
+	// types that use TCHAR (for writing)
+	using FObject = FValue::Object;
+	using FArray = FValue::Array;
+	using FStringBuffer = rapidjson::GenericStringBuffer<FEncoding, FAllocator>;
+	using FStringWriter = rapidjson::Writer<FStringBuffer, FEncoding, FEncoding, FAllocator>;
+	using FPrettyStringWriter = rapidjson::PrettyWriter<FStringBuffer, FEncoding, FEncoding, FAllocator>;
+
+	/**
+	 * Make a RapidJSON reference to the given string.
+	 * @note The given string must outlive the returned reference.
+	 */
+	inline FStringRef MakeStringRef(FStringView Str)
+	{
+		return FStringRef(Str.GetData(), Str.Len());
+	}
+
+	/**
+	 * Make a RapidJSON value that has a copy of the given string.
+	 */
+	inline FValue MakeStringValue(FStringView Str, FAllocator& Allocator)
+	{
+		return FValue(Str.GetData(), Str.Len(), Allocator);
+	}
 
 	/**
 	 * Attempts to read a boolean with a specified name.
@@ -89,7 +158,7 @@ namespace Json {
 	}
 
 	/**
-	 * Attempts to find an object with the specified namennn
+	 * Attempts to find an object with the specified name
 	 * 
 	 * Returns a valid object ref if the field was found and it matches an object.
 	 */
@@ -118,7 +187,7 @@ namespace Json {
 		size_t Offset = 0;
 
 		/**
-		 * Create a user-readable error message. Takes the source text paramter to find the line number from the offset
+		 * Create a user-readable error message. Takes the source text parameter to find the line number from the offset
 		 */
 		JSON_API FString CreateMessage(const FStringView JsonText) const;
 	};
@@ -136,8 +205,18 @@ namespace Json {
 	JSON_API TValueOrError<FDocument, FParseError> ParseInPlace(TArrayView<TCHAR> JsonText);
 
 	/**
+	 * Write a RapidJSON document as a compact string with default flags.
+	 */
+	JSON_API FString WriteCompact(const FDocument& Document);
+
+	/**
+	 * Write a RapidJSON document as a pretty string with default flags and tab indentation.
+	 */
+	JSON_API FString WritePretty(const FDocument& Document);
+
+	/**
 	 * Return a string representation of type name, for debug logging purposes
 	 */
 	JSON_API const TCHAR* GetValueTypeName(const FValue& Value);
-}
-}
+
+} // namespace UE::Json

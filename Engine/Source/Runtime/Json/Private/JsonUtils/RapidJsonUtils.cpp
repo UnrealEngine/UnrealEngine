@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JsonUtils/RapidJsonUtils.h"
-#include "Dom/JsonValue.h"
 
-namespace UE {
-namespace Json {
+namespace UE::Json
+{
 
 const constexpr uint32 DefaultParseFlags = rapidjson::ParseFlag::kParseTrailingCommasFlag;
 
@@ -272,6 +271,27 @@ TValueOrError<FDocument, FParseError> ParseInPlace(TArrayView<TCHAR> JsonText)
 	return MakeValue(MoveTemp(Result));
 }
 
+FString WriteCompact(const FDocument& Document)
+{
+	FStringBuffer StringBuffer;
+	FStringWriter StringWriter(StringBuffer);
+
+	Document.Accept(StringWriter);
+
+	return StringBuffer.GetString();
+}
+
+FString WritePretty(const FDocument& Document)
+{
+	FStringBuffer StringBuffer;
+	FPrettyStringWriter StringWriter(StringBuffer);
+	StringWriter.SetIndent('\t', 1);
+
+	Document.Accept(StringWriter);
+
+	return StringBuffer.GetString();
+}
+
 const TCHAR* GetValueTypeName(const FValue& Value)
 {
 	switch (Value.GetType())
@@ -300,5 +320,4 @@ const TCHAR* GetValueTypeName(const FValue& Value)
 	}
 }
 
-} // namespace Json
-} // namespace UE
+} // namespace UE::Json
