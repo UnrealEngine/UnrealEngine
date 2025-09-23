@@ -102725,6 +102725,15 @@
     <File Name="Engine/Plugins/Chooser/Content/ProxyAnimSequence_64.svg" Hash="4da1762483bb185ac9a5e4ee42dfd7b2da069ca6" />
     <File Name="Engine/Plugins/Chooser/Content/ProxyAsset_64.svg" Hash="c712c05797ae0703371e1510809ce6d60f0a3cbf" />
     <File Name="Engine/Plugins/Chooser/Content/ProxyTable_64.svg" Hash="ac26a253c83d8f0bc4014beaa52a6f0e98cf2ccb" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Editor/Icons/MediaProfile.svg" Hash="15dae71c6040d82d93a7e6aacf070455b00523b4" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/MaterialFunctions/MF_Composite_ProjectedUVs.uasset" Hash="b7eb4b3485277d36b44d3a5798d8495695f4f7b2" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Materials/MPC_Composite.uasset" Hash="83222198aae5298910c715bcf0fcbd34f5b483f7" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Materials/M_CompositeMesh_Lit_Masked.uasset" Hash="83e764e4563b3ae4c04205f54be67e11565ff780" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Materials/M_CompositeMesh_Unlit_AlphaComposite.uasset" Hash="9d4aa9d564c71bc72b46fe5db1edd677a2111aad" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Materials/M_Composite_KeyedProjection.uasset" Hash="955c25b0ce819cea2e31b5d39b9704b4b02e8008" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Materials/M_Composite_KeyedProjection_MaskedLit.uasset" Hash="0827f438288a8682c7fc53792d33404d42719bca" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Meshes/SM_DefaultCompositeMesh.uasset" Hash="6fafd2b12d13b32cdd6847da4e30031b6a3bbf5f" />
+    <File Name="Engine/Plugins/Compositing/Composite/Content/Textures/T_Composite_SMPTE_Color_Bars_16x9.uasset" Hash="1bc4d0360c989ea87015bbf2441e7bf9d25445ae" />
     <File Name="Engine/Plugins/Compositing/Composure/Content/Blueprints/BP_BlueprintHelpersLibrary.uasset" Hash="bf3def6560ef360b9263642d501539246dd7f6e9" />
     <File Name="Engine/Plugins/Compositing/Composure/Content/Blueprints/CompositingElements/BP_CgCaptureCompElement.uasset" Hash="5470fed0cbad8f3690cab58f2fa5825d510f4bcf" />
     <File Name="Engine/Plugins/Compositing/Composure/Content/Blueprints/CompositingElements/BP_CgMatteCompElement.uasset" Hash="8b0a529d4627c153f4361cc4f0be9a2439074bb7" />
@@ -104983,15 +104992,6 @@
     <File Name="Engine/Plugins/Experimental/ColorCorrectRegions/Resources/Template_CCR_64.svg" Hash="bae510b6c83254453174ca86c969b7d8b130d0cb" />
     <File Name="Engine/Plugins/Experimental/ColorCorrectRegions/Resources/Template_CCW_64.svg" Hash="408842a61cd442e091f5864cd54bd3da5a8138e0" />
     <File Name="Engine/Plugins/Experimental/CommonConversation/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Editor/Icons/MediaProfile.svg" Hash="15dae71c6040d82d93a7e6aacf070455b00523b4" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/MaterialFunctions/MF_Composite_ProjectedUVs.uasset" Hash="b7eb4b3485277d36b44d3a5798d8495695f4f7b2" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Materials/MPC_Composite.uasset" Hash="83222198aae5298910c715bcf0fcbd34f5b483f7" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Materials/M_CompositeMesh_Lit_Masked.uasset" Hash="83e764e4563b3ae4c04205f54be67e11565ff780" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Materials/M_CompositeMesh_Unlit_AlphaComposite.uasset" Hash="9d4aa9d564c71bc72b46fe5db1edd677a2111aad" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Materials/M_Composite_KeyedProjection.uasset" Hash="955c25b0ce819cea2e31b5d39b9704b4b02e8008" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Materials/M_Composite_KeyedProjection_MaskedLit.uasset" Hash="0827f438288a8682c7fc53792d33404d42719bca" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Meshes/SM_DefaultCompositeMesh.uasset" Hash="6fafd2b12d13b32cdd6847da4e30031b6a3bbf5f" />
-    <File Name="Engine/Plugins/Experimental/Compositing/Composite/Content/Textures/T_Composite_SMPTE_Color_Bars_16x9.uasset" Hash="1bc4d0360c989ea87015bbf2441e7bf9d25445ae" />
     <File Name="Engine/Plugins/Experimental/ControlFlows/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/ControlRigPhysics/Content/Slate/BodyMultipleDefault_16.svg" Hash="d73aff14487d3a7892dfe77bbe7712a0ae4bfb49" />
     <File Name="Engine/Plugins/Experimental/ControlRigPhysics/Content/Slate/BodyMultipleKinematic_16.svg" Hash="159eec523e38c3fc44e76c070f0913717f00c822" />
