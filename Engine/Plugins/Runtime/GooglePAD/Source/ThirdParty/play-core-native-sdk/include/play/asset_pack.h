@@ -120,7 +120,7 @@ enum AssetPackDownloadStatus {
 
   /// The asset pack download is waiting for Wi-Fi to proceed.
   ///
-  /// Optionally, call AssetPackManager_showCellularDataConfirmation() to ask
+  /// Optionally, call AssetPackManager_showConfirmationDialog() to ask
   /// the user to confirm downloading over cellular data.
   ASSET_PACK_WAITING_FOR_WIFI = 7,
 
@@ -129,7 +129,7 @@ enum AssetPackDownloadStatus {
 
   /// The asset pack download is waiting for user confirmation to proceed.
   ///
-  /// Call AssetPackManaegr_showConfirmationDialog() to ask the user for
+  /// Call AssetPackManager_showConfirmationDialog() to ask the user for
   /// consent.
   ASSET_PACK_REQUIRES_USER_CONFIRMATION = 9,
 
@@ -161,7 +161,7 @@ enum AssetPackStorageMethod {
 
   /// The asset pack is installed as an APK containing packed asset files.
   ///
-  /// Assets can be accessed via AAssetManager.
+  /// Assets can be accessed via AssetManager.
   ASSET_PACK_STORAGE_APK = 1,
 
   /// Nothing is known, perhaps due to an error.
@@ -337,6 +337,7 @@ uint64_t AssetPackDownloadState_getTotalBytesToDownload(
 /// @return ASSET_PACK_NO_ERROR if the dialog is shown. Call
 /// AssetPackManager_getShowCellularDataConfirmationStatus() to get the dialog
 /// result.
+/// @deprecated Please use AssetPackManager_showConfirmationDialog instead.
 [[deprecated(
     "Please use AssetPackManager_showConfirmationDialog "
     "instead.")]] AssetPackErrorCode
@@ -348,6 +349,8 @@ AssetPackManager_showCellularDataConfirmation(jobject android_activity);
 /// @param out_status An out parameter for receiving the result.
 /// @return An AssetPackErrorCode, which if not ASSET_PACK_NO_ERROR indicates
 /// that the out parameter should not be used.
+/// @deprecated Please use AssetPackManager_getShowConfirmationDialogStatus
+/// instead.
 [[deprecated(
     "Please use AssetPackManager_getShowConfirmationDialogStatus "
     "instead.")]] AssetPackErrorCode

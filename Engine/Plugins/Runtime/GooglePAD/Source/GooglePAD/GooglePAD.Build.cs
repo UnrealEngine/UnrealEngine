@@ -44,7 +44,7 @@ public class GooglePAD : ModuleRules
 			string PlayCoreIncludePath = Path.Combine(PlayCoreSDKPath, "include");
 			string PlayCoreLibPath = Path.Combine(PlayCoreSDKPath, "libs");
 
-			string NDKVersion = "ndk21.4.7075529";
+			string NDKVersion = "ndk23.0.7599858";
 			PublicAdditionalLibraries.Add(Path.Combine(PlayCoreLibPath, "arm64-v8a", NDKVersion, "c++_static", "libplaycore_static.a"));
 			PublicAdditionalLibraries.Add(Path.Combine(PlayCoreLibPath, "x86_64", NDKVersion, "c++_static", "libplaycore_static.a"));
 

@@ -12,6 +12,8 @@
 #include <jni.h>
 #include <stdint.h>
 
+#include <set>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -279,6 +281,26 @@ enum IntegrityResponseStatus {
   INTEGRITY_RESPONSE_COMPLETED = 2,
 };
 
+/// Status returned when showing the integrity dialog.
+enum IntegrityDialogResponseCode {
+  // The response code is unknown, for example because the dialog is still being
+  // shown.
+  INTEGRITY_DIALOG_RESPONSE_UNKNOWN = -100,
+
+  // The Integrity Dialog is unavailable.
+  INTEGRITY_DIALOG_UNAVAILABLE = 0,
+
+  // An error occurred when trying to show the Integrity Dialog.
+  INTEGRITY_DIALOG_FAILED = 1,
+
+  // The user was shown the Integrity Dialog, but did not interact with it.
+  INTEGRITY_DIALOG_CANCELLED = 2,
+
+  // The user was shown the Integrity Dialog, and successfully interacted with
+  // it.
+  INTEGRITY_DIALOG_SUCCESSFUL = 3,
+};
+
 /// An opaque struct used to provide information about an integrity token
 /// request.
 typedef struct IntegrityTokenRequest_ IntegrityTokenRequest;
@@ -428,6 +450,33 @@ IntegrityErrorCode IntegrityTokenRequest_setNonce(
 IntegrityErrorCode IntegrityTokenRequest_setCloudProjectNumber(
     IntegrityTokenRequest* request, int64_t cloudProjectNumber);
 
+/// Displays a dialog to the user. This method can only be called once per
+/// Integrity API response.
+/// @param token_response The IntegrityTokenResponse for which to show the
+/// dialog.
+/// @param android_activity The Android Activity to show the dialog on.
+/// @param type_code determines which Integrity Dialog type should be shown. See
+/// https://developer.android.com/google/play/integrity/reference/com/google/android/play/core/integrity/model/IntegrityDialogTypeCode
+/// for the supported types.
+/// @return A IntegrityErrorCode representing the result of the operation.
+/// @see IntegrityTokenResponse_getDialogResponseCode
+IntegrityErrorCode IntegrityTokenResponse_showDialog(
+    IntegrityTokenResponse* token_response, jobject android_activity,
+    int type_code);
+
+/// Gets the response code for the dialog shown by
+/// IntegrityTokenResponse_showDialog.
+/// @param token_response The IntegrityTokenResponse for which to get status.
+/// @param out_response_code An out parameter for receiving the
+/// IntegrityDialogResponseCode. This is set if the call to
+/// IntegrityTokenResponse_showDialog was successful.
+/// @return INTEGRITY_NO_ERROR if IntegrityTokenResponse_showDialog was
+/// successful; any other value indicates an error that has occurred while
+/// requesting the dialog response code.
+IntegrityErrorCode IntegrityTokenResponse_getDialogResponseCode(
+    IntegrityTokenResponse* token_response,
+    IntegrityDialogResponseCode* out_response_code);
+
 /// Releases the specified IntegrityTokenRequest and any references it holds.
 /// @param request The request to free.
 void IntegrityTokenRequest_destroy(IntegrityTokenRequest* request);
@@ -521,6 +570,20 @@ StandardIntegrityErrorCode StandardIntegrityTokenRequest_create(
 StandardIntegrityErrorCode StandardIntegrityTokenRequest_setRequestHash(
     StandardIntegrityTokenRequest* request, const char* request_hash);
 
+/// Sets a set of verdicts that should be opted out when requesting the token.
+/// Any verdicts specified here will be unevaluated.
+/// @param request The StandardIntegrityTokenRequest for which to set the
+/// verdict opt out.
+/// @param verdict_opt_out A set of integrity token verdicts that should be
+/// opted-out. See
+/// https://developer.android.com/google/play/integrity/reference/com/google/android/play/core/integrity/model/StandardIntegrityVerdictOptOut.html
+/// for more information about the supported codes for opting out from verdicts.
+/// set<int>.
+/// @return STANDARD_INTEGRITY_NO_ERROR on success; any other
+/// value indicates that an error has occurred due to invalid arguments.
+StandardIntegrityErrorCode StandardIntegrityTokenRequest_setVerdictOptOut(
+    StandardIntegrityTokenRequest* request, std::set<int> verdict_opt_out);
+
 /// Releases the specified StandardIntegrityTokenRequest and any references it
 /// holds.
 /// @param request A StandardIntegrityTokenRequest to free.
@@ -583,6 +646,32 @@ StandardIntegrityErrorCode StandardIntegrityToken_getStatus(
 /// @return A token which contains the response for the integrity related
 /// enquiries.
 const char* StandardIntegrityToken_getToken(StandardIntegrityToken* token);
+
+/// Displays a dialog to the user. This method can only be called once per
+/// Integrity API response.
+/// @param token The StandardIntegrityToken for which to show the dialog.
+/// @param android_activity The Android Activity to show the dialog on.
+/// @param typeCode determines which Integrity Dialog type should be shown. See
+/// https://developer.android.com/google/play/integrity/reference/com/google/android/play/core/integrity/model/IntegrityDialogTypeCode
+/// for the supported types.
+/// @return A StandardIntegrityErrorCode representing the result of the
+/// operation.
+/// @see StandardIntegrityToken_getDialogResponseCode
+StandardIntegrityErrorCode StandardIntegrityToken_showDialog(
+    StandardIntegrityToken* token, jobject android_activity, int typeCode);
+
+/// Gets the response code for the dialog shown by
+/// StandardIntegrityToken_showDialog.
+/// @param token The StandardIntegrityToken for which to get status.
+/// @param out_response_code An out parameter for receiving the
+/// IntegrityDialogResponseCode. This is set if the call to
+/// StandardIntegrityToken_showDialog was successful.
+/// @return STANDARD_INTEGRITY_NO_ERROR if StandardIntegrityToken_showDialog was
+/// successful; any other value indicates an error that has occurred while
+/// requesting the dialog response code.
+StandardIntegrityErrorCode StandardIntegrityToken_getDialogResponseCode(
+    StandardIntegrityToken* token,
+    IntegrityDialogResponseCode* out_response_code);
 
 /// Releases the specified StandardIntegrityToken and any references it holds.
 /// @param token A StandardIntegrityToken response to free.
