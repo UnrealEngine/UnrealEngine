@@ -127,7 +127,7 @@ namespace UE::EditorPixelStreaming2
 			FPixelStreaming2Commands::Get().ExternalSignalling,
 			FExecuteAction::CreateLambda([]() {
 				SetUseRemoteSignallingServer(!GetUseRemoteSignallingServer());
-				IPixelStreaming2EditorModule::Get().StopSignalling();
+				IPixelStreaming2EditorModule::Get().StopSignalling(true);
 			}),
 			FCanExecuteAction::CreateLambda([] {
 				TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = IPixelStreaming2EditorModule::Get().GetSignallingServer();
@@ -203,7 +203,7 @@ namespace UE::EditorPixelStreaming2
 		PluginCommands->MapAction(
 			FPixelStreaming2Commands::Get().StopSignalling,
 			FExecuteAction::CreateLambda([]() {
-				IPixelStreaming2EditorModule::Get().StopSignalling();
+				IPixelStreaming2EditorModule::Get().StopSignalling(true);
 			}),
 			FCanExecuteAction::CreateLambda([] {
 				TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = IPixelStreaming2EditorModule::Get().GetSignallingServer();

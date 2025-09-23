@@ -22,7 +22,7 @@ namespace UE::EditorPixelStreaming2
 		virtual void StopStreaming() override;
 
 		virtual void											StartSignalling() override;
-		virtual void											StopSignalling() override;
+		virtual void											StopSignalling(bool bForce) override;
 		virtual TSharedPtr<UE::PixelStreaming2Servers::IServer> GetSignallingServer() override;
 
 		virtual void	SetSignallingDomain(const FString& InSignallingDomain) override;
@@ -47,6 +47,7 @@ namespace UE::EditorPixelStreaming2
 		void MaybeResizeEditor(TSharedPtr<SWindow> RootWindow);
 		void DisableCPUThrottlingSetting();
 		void RestoreCPUThrottlingSetting(bool bForce = false);
+		void StopSignallingAfterFrames(uint8 FrameDelay);
 
 #if WITH_EDITOR
 		void OnBeginPIE(bool bIsSimulating);

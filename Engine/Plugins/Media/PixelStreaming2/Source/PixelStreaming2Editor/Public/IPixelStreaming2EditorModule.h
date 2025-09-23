@@ -55,8 +55,9 @@ public:
 	/**
 	 * Stop the inbuilt C++ signalling server
 	 *
+	 * @param bForce If true, will stop the server even if there are active streamers connected. Default is true.
 	 */
-	virtual void StopSignalling() = 0;
+	virtual void StopSignalling(bool bForce = true) = 0;
 
 	/**
 	 * Get the inbuilt C++ signalling server
