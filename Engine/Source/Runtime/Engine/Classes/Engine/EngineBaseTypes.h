@@ -1047,6 +1047,18 @@ enum EViewModeIndex : int
 	/** Visualize Shadow Casters */
 	VMI_ShadowCasters = 39 UMETA(DisplayName = "Shadow Casters Visualization"),
 
+	/** Displays using clay material to evaluate surface curvature and smoothness. */
+	VMI_Clay = 40 UMETA(DisplayName = "Clay"),
+
+	/** Displays simulated light reflections using stripes to evaluate surface curvature and smoothness. */
+	VMI_Zebra = 41 UMETA(DisplayName = "Zebra"),
+
+	/** Highlights front-facing and back-facing polygons differently to evaluate face normals. */
+	VMI_FrontBackFace = 42 UMETA(DisplayName = "Front/Back Face"),
+
+	/** Assigns random colors to individual elements or components to improve visual distinction between overlapping or adjacent parts. */
+	VMI_RandomColor = 43 UMETA(DisplayName = "Random"),
+
 	VMI_Max UMETA(Hidden),
 
 	// VMI_Unknown - The value assigned to VMI_Unknown must be the highest possible of any member of EViewModeIndex, or GetViewModeName might seg-fault

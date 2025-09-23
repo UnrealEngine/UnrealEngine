@@ -133,6 +133,13 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( CollisionPawn, "Player Collision", "Renders player collision visualization", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( CollisionVisibility, "Visibility Collision", "Renders visibility collision visualization", EUserInterfaceActionType::RadioButton, FInputChord() );
 
+	UI_COMMAND( GeometryInspectionClayMode, "Geometry Inspection Clay Mode", "Displays using clay material to evaluate surface curvature and smoothness.", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( GeometryInspectionZebraHorizontalMode, "Horizontal", "Displays simulated light reflections using stripes to evaluate surface curvature and smoothness.", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( GeometryInspectionZebraVerticalMode, "Vertical", "Displays simulated light reflections using stripes to evaluate surface curvature and smoothness.", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( GeometryInspectionFrontBackFaceMode, "Geometry Inspection Front/Back Face Mode", "Highlights front-facing and back-facing polygons differently to evaluate face normals.", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( GeometryInspectionRandomColorMode, "Geometry Inspection Random Color Mode", "Assigns random colors to individual elements or components to improve visual distinction between overlapping or adjacent parts.", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( GeometryInspectionShowWireframe, "Use Wireframe", "Use Wireframe in Geometry Inspection Modes.", EUserInterfaceActionType::Check, FInputChord());
+
 	UI_COMMAND( ToggleRealTime, "Realtime", "Toggles real time rendering in this viewport", EUserInterfaceActionType::ToggleButton, FInputChord( EModifierKey::Control, EKeys::R ) );
 	UI_COMMAND( ToggleStats, "Show Stats", "Toggles the ability to show stats in this viewport (enables realtime)", EUserInterfaceActionType::ToggleButton, FInputChord( EModifierKey::Shift, EKeys::L ) );
 	UI_COMMAND( ToggleFPS, "Show FPS", "Toggles showing frames per second in this viewport (enables realtime)", EUserInterfaceActionType::ToggleButton, FInputChord( EModifierKey::Control|EModifierKey::Shift, EKeys::H ) );

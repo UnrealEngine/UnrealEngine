@@ -155,7 +155,7 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TSharedPtr<SWidget> NewViewportToolbar = BuildViewportToolbar();
 		
-		// Allow programatically-migrated viewports (e.g. SCommonEditorViewportToolbarBase) to register themselves on construction as supporting either position
+		// Allow programmatically-migrated viewports (e.g. SCommonEditorViewportToolbarBase) to register themselves on construction as supporting either position
 		// This indirection is done to minimize API changes (e.g. using a specific toolbar interface). The goal is that clients do nothing and get upgrades.
 		// Overrides of SCommonEditorViewportToolbarBase can construct the full base toolbar and then overwrite the child slot with their own content.
 		// This check ensures that the automatic upgrade is only allowed if we end up with a widget containing the child that we expected to have
@@ -719,6 +719,30 @@ void SEditorViewport::BindCommands()
 		MAP_VIEWMODEPARAM_ACTION( Commands.TexStreamAccMaterialTextureScaleSingle[TextureIndex], TextureIndex );
 		MAP_VIEWMODEPARAM_ACTION( Commands.RequiredTextureResolutionSingle[TextureIndex], TextureIndex );
 	}
+
+	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionClayMode, VMI_Clay );
+	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionFrontBackFaceMode, VMI_FrontBackFace );
+	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionRandomColorMode, VMI_RandomColor );
+	CommandListRef.MapAction( Commands.GeometryInspectionZebraHorizontalMode,
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetZebraViewMode, true ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsZebraViewModeEnabled, true ) );
+	CommandListRef.MapAction( Commands.GeometryInspectionZebraVerticalMode,
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetZebraViewMode, false ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsZebraViewModeEnabled, false ) );
+	
+	IConsoleVariable* ShowWireframeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GeometryInspection.DrawWireframe"));
+	check(ShowWireframeCVar);
+	CommandListRef.MapAction(
+		Commands.GeometryInspectionShowWireframe,
+		FExecuteAction::CreateLambda([=]()
+		{
+			ShowWireframeCVar->Set(!ShowWireframeCVar->GetBool());
+		}),
+		FCanExecuteAction::CreateLambda([]() { return true; }),
+		FIsActionChecked::CreateLambda([=]() { return ShowWireframeCVar->GetBool(); })
+	);
 
 	BindShowCommands( CommandListRef );
 }

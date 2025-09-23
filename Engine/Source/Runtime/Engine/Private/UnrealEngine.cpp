@@ -3061,6 +3061,30 @@ void LoadSpecialMaterial(const FString& MaterialName, const FString& MaterialNam
 	}
 }
 
+/**
+* Loads a special material interface and verifies that it can be loaded
+*
+* @param MaterialName Variable name of the material in the engine to identify which material can't be loaded
+* @param MaterialNamePath Fully qualified name of a material to load/find
+*/
+UMaterialInterface* LoadSpecialMaterialInterface(const FString& MaterialName, const FString& MaterialNamePath)
+{
+	UMaterialInterface* Material = nullptr;
+
+	// find or load the object
+	Material = LoadObject<UMaterialInterface>(NULL, *MaterialNamePath, NULL, LOAD_None, NULL);
+
+	if (!Material)
+	{
+#if !WITH_EDITORONLY_DATA
+		UE_LOG(LogEngine, Log, TEXT("ERROR: Failed to load special material '%s' from path '%s'. This will probably have bad consequences (depending on its use)."), *MaterialName, *MaterialNamePath);
+#else
+		UE_LOG(LogEngine, Fatal, TEXT("Failed to load special material '%s' from path '%s'."), *MaterialName, *MaterialNamePath);
+#endif
+	}
+
+	return Material;
+}
 
 template<typename ClassType>
 void LoadEngineClass(FSoftClassPath& ClassName, TSubclassOf<ClassType>& EngineClassRef)
@@ -3286,6 +3310,12 @@ void UEngine::InitializeObjectReferences()
 		LoadSpecialMaterial(TEXT("DebugEditorMaterialName"), DebugEditorMaterialName.ToString(), DebugEditorMaterial, false);
 		LoadSpecialMaterial(TEXT("PhysicalMaterialMaskMaterialName"), PhysicalMaterialMaskMaterialName.ToString(), PhysicalMaterialMaskMaterial, false);
 		LoadSpecialMaterial(TEXT("TexturePaintingMaskMaterialName"), TexturePaintingMaskMaterialName.ToString(), TexturePaintingMaskMaterial, false);
+
+		ClayMaterial = LoadSpecialMaterialInterface(TEXT("ClayMaterialName"), ClayMaterialName.ToString());
+		LoadSpecialMaterial(TEXT("ZebraMaterialName"), ZebraMaterialName.ToString(), ZebraMaterial, false);
+		ZebraMaterialInstance = UMaterialInstanceDynamic::Create(ZebraMaterial, nullptr);
+		FrontBackFaceMaterial = LoadSpecialMaterialInterface(TEXT("FrontBackFaceMaterialName"), FrontBackFaceMaterialName.ToString());
+		RandomColorMaterial = LoadSpecialMaterialInterface(TEXT("RandomColorMaterialName"), RandomColorMaterialName.ToString());
 
 		ClothPaintMaterialInstance = UMaterialInstanceDynamic::Create(ClothPaintMaterial, nullptr);
 		ClothPaintMaterialWireframeInstance = UMaterialInstanceDynamic::Create(ClothPaintMaterialWireframe, nullptr);
@@ -15402,7 +15432,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 
 		if( !WorldContext.PendingNetGame )
 		{
-			// If the inital packet sent in InitNetDriver results in a socket error, HandleDisconnect() and CancelPending() may be called, which will null the PendingNetGame.
+			// If the initial packet sent in InitNetDriver results in a socket error, HandleDisconnect() and CancelPending() may be called, which will null the PendingNetGame.
 			Error = NSLOCTEXT("Engine", "PendingNetGameInitFailure", "Error initializing the network driver.").ToString();
 			BroadcastTravelFailure(WorldContext.World(), ETravelFailure::PendingNetGameCreateFailure, Error);
 			return EBrowseReturnVal::Failure;
@@ -16957,8 +16987,8 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 	for( TObjectIterator<UWorld> It; It; ++It )
 	{
 		UWorld* World = *It;
-		const bool bIsPersistantWorldType = (World->WorldType == EWorldType::Inactive) || (World->WorldType == EWorldType::EditorPreview);
-		if (!bIsPersistantWorldType && !WorldHasValidContext(World))
+		const bool bPersistentWorldType = (World->WorldType == EWorldType::Inactive) || (World->WorldType == EWorldType::EditorPreview);
+		if (!bPersistentWorldType && !WorldHasValidContext(World))
 		{
 			if ((World->PersistentLevel == nullptr || !WorldHasValidContext(World->PersistentLevel->OwningWorld)) && !IsWorldDuplicate(World))
 			{
