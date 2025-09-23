@@ -1051,6 +1051,11 @@ void CSemanticProgram::PopulateCoreAPI()
         _rtfmAlwaysOpen->_Definition->AddAttributeClass(_attributeScopeFunction);
     }
 
+    _vmNoEffectToken = CreateAttributeClass(VerseModuleBuiltInPart, "vm_no_effect_token", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _vmNoEffectToken->_Definition->AddAttributeClass(_attributeScopeFunction);
+    }
+
     _getterClass = CreateAttributeClass(VerseModuleBuiltInPart, "getter_attribute", _attributeClass, SAccessLevel::EKind::EpicInternal);
 
     {
