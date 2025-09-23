@@ -11,8 +11,6 @@
 	"MarketplaceURL": "",
 	"SupportURL": "",
 	"CanContainContent": false,
-	"IsBetaVersion": true,
-	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
 		{
