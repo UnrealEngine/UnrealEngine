@@ -104,6 +104,11 @@ FScopedCurveChange::~FScopedCurveChange()
 	
 	if (!bHasBeenCancelled)
 	{
+		// The ProcessDiffs will call FTransactionManager::AppendChange repeatedly - once for each curve changed.
+		// As each call starts a FScopedTransaction, we should group them all under one transaction in case whatever code uses FScopedCurveChange
+		// has not started an outer FScopedTransaction of their own.
+		const FScopedTransaction GroupTransactions(Description);
+		
 		FMultiGenericCommandAppender CommandAppender(CurveEditorPin);
 		ChangeDiff.ProcessDiffs(CommandAppender);
 		LogPerfData(CommandAppender.GetAllocationSize()); 
