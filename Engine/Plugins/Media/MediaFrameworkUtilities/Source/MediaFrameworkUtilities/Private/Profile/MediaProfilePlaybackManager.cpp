@@ -114,6 +114,11 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSo
 	}
 	
 	UMediaSource* MediaSource = MediaProfile->GetMediaSource(InMediaSourceIndex);
+	if (!MediaSource)
+	{
+		return nullptr;
+	}
+
 	UMediaPlayer* MediaSourcePlayer = FindOrCreateMediaPlayerForIndex(InMediaSourceIndex);
 
 	MediaTexture->SetMediaPlayer(MediaSourcePlayer);
