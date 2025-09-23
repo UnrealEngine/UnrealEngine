@@ -427,6 +427,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 							if (UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = CreateStaticMeshFactoryNode(MeshUidsPerLodIndex, MeshUid))
 							{
 								StaticMeshFactoryNodes.Add(StaticMeshFactoryNode);
+								UpdateAssemblyPartDependencyTable(StaticMeshFactoryNode, MeshUidsPerLodIndex);
 								bFoundMeshes = true;
 							}
 						}
@@ -444,6 +445,8 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 			}
 		}
 	}
+
+	CreateAssemblyPartDependencies();
 }
 
 namespace UE::InterchangeStaticMeshFactory::Private

@@ -163,6 +163,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 					SetSkeletalMeshDependencies(SkeletonRootUid, SkeletalMeshFactoryNode);
 					SkeletonFactoryNodes.Add(SkeletonFactoryNode);
 					SkeletalMeshFactoryNodes.Add(SkeletalMeshFactoryNode);
+					UpdateAssemblyPartDependencyTable(SkeletalMeshFactoryNode, MeshUidsPerLodIndex);
 					bFoundInstances = true;
 				}
 			}
@@ -312,6 +313,8 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 		bool bUseMeshInstance = true;
 		CreatePerSkeletonRootUidSkinnedMesh(bUseMeshInstance);
 	}
+
+	CreateAssemblyPartDependencies();
 }
 
 UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex)

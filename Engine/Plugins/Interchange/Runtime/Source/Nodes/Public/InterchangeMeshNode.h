@@ -27,6 +27,7 @@ namespace UE
 			static UE_API const FAttributeKey& GetMorphTargetDependenciesKey();
 			static UE_API const FAttributeKey& GetSceneInstancesUidsKey();
 			static UE_API const FAttributeKey& GetSlotMaterialDependenciesKey();
+			static UE_API const FAttributeKey& GetAssemblyPartDependenciesKey();
 		};
 
 	}//ns Interchange
@@ -361,6 +362,36 @@ public:
 	UE_API bool RemoveSlotMaterialDependencyUid(const FString& SlotName);
 
 	/**
+    * Retrieve the number of Nanite assembly part dependencies for this object.
+    */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API int32 GetAssemblyPartDependenciesCount() const;
+
+	/**
+	 * Retrieve the Nanite assembly part dependencies for this object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API void GetAssemblyPartDependencies(TArray<FString>& OutDependencies) const;
+
+	/**
+	 * Retrieve the specified Nanite assembly part dependency for this object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API void GetAssemblyPartDependency(const int32 Index, FString& OutDependency) const;
+
+	/**
+	 * Add the specified Nanite assembly part dependency to this object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool AddAssemblyPartDependencyUid(const FString& DependencyUid);
+
+	/**
+	 * Remove the specified Nanite assembly part dependency from this object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool RemoveAssemblyPartDependencyUid(const FString& DependencyUid);
+
+	/**
 	 * Get the type of collision shapes we should generate from this mesh.
 	 * Note: This is a separate mechanism from the FBX-style collision shape name prefixes. For now, these
 	 * collision shapes will only be used for the static mesh generated from this very same Mesh node
@@ -387,6 +418,7 @@ private:
 	UE::Interchange::TArrayAttributeHelper<FString> SkeletonDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> MaterialDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> MorphTargetDependencies;
+	UE::Interchange::TArrayAttributeHelper<FString> AssemblyPartDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> SceneInstancesUids;
 
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
