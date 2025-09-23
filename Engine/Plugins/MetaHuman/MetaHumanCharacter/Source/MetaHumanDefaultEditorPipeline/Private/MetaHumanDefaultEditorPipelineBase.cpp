@@ -9,10 +9,10 @@
 #include "Item/MetaHumanOutfitPipeline.h"
 #include "Item/MetaHumanSkeletalMeshEditorPipeline.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterGeometryRemoval.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
-#include "MetaHumanCharacterTextureUtils.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanDefaultEditorPipelineLog.h"
@@ -44,6 +44,7 @@
 #include "Editor/EditorEngine.h"
 #include "EditorAssetLibrary.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "ImageCoreUtils.h"
 #include "LODUtilities.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -189,6 +190,7 @@ struct FCharacterPipelineData
 	TMap<FName, UMaterialInterface*> FaceRemovedMaterialSlots;
 	TArray<UTexture2D*> FaceBakedNormalsTextures;
 	UTexture2D* FollicleMap = nullptr;
+	TArray<TNotNull<UTexture2D*>> HeadHiddenFaceMaps;
 	TArray<TNotNull<UTexture2D*>> BodyHiddenFaceMaps;
 	
 	// Each time a material parameter (or set of material parameters) is changed on a face mesh LOD,
@@ -492,9 +494,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		OuterForGeneratedAssets,
 		CharacterPipelineData);
 
-	// A temporary texture that is used to store the result of combining multiple hidden face maps
-	TStrongObjectPtr<UTexture2D> CombinedHiddenFaceMap;
-
 	// Process Character slots
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
 	{
@@ -587,35 +586,35 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					}
 				}
 
-				if (GeneratedAssets.BodyMesh
-					&& PipelineData.BodyHiddenFaceMaps.Num() > 0)
+				auto TryRemoveHiddenGeometry = [&OnComplete](
+					USkeletalMesh* Mesh,
+					const TArray<TNotNull<UTexture2D*>>& HiddenFaceMaps,
+					TConstArrayView<FName> MaterialSlotsToProcess)
 				{
-
-					UTexture2D* HiddenFaceMapToUse = nullptr;
-					if (PipelineData.BodyHiddenFaceMaps.Num() == 1)
+					if (!Mesh || HiddenFaceMaps.Num() == 0)
 					{
-						HiddenFaceMapToUse = PipelineData.BodyHiddenFaceMaps[0];
+						return true;
+					}
+
+					FImage ImageToUse;
+					if (HiddenFaceMaps.Num() == 1)
+					{
+						if (!HiddenFaceMaps[0]->Source.GetMipImage(ImageToUse, 0)
+							|| ImageToUse.GetNumPixels() == 0)
+						{
+							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to get mip data from hidden face map {Texture}", 
+								HiddenFaceMaps[0]->GetPathName());
+
+							return false;
+						}
 					}
 					else
 					{
-						// FLODUtilities::StripLODGeometry takes a long time, so if there are 
-						// multiple maps we combine them so that StripLODGeometry only has to be 
-						// called once.
-
-						if (!CombinedHiddenFaceMap)
-						{
-							CombinedHiddenFaceMap = TStrongObjectPtr<UTexture2D>(NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient));
-						}
-
 						FText FailureReason;
-						if (UE::MetaHuman::CharacterTextureUtils::TryCombineHiddenFaceMaps(CombinedHiddenFaceMap.Get(), PipelineData.BodyHiddenFaceMaps, FailureReason))
-						{
-							HiddenFaceMapToUse = CombinedHiddenFaceMap.Get();
-						}
-						else
+						if (!UE::MetaHuman::GeometryRemoval::TryCombineHiddenFaceMapsToImage(HiddenFaceMaps, ImageToUse, FailureReason))
 						{
 							TArray<FString> HiddenFaceMapNames;
-							Algo::Transform(PipelineData.BodyHiddenFaceMaps, HiddenFaceMapNames, 
+							Algo::Transform(HiddenFaceMaps, HiddenFaceMapNames, 
 								[](TNotNull<UTexture2D*> Map)
 								{
 									return Map->GetPathName();
@@ -624,27 +623,45 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to combine hidden face maps: {HiddenFaceMapNames}: {Reason}",
 								FString::Join(HiddenFaceMapNames, TEXT(", ")), FailureReason.ToString());
 							
-							OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-							return;
+							return false;
 						}
 					}
 
-					if (HiddenFaceMapToUse)
+					// The image should be valid if this code is reached
+					check(ImageToUse.GetNumPixels() > 0);
+
+					FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
+					const int32 NumLODs = Mesh->GetLODNum();
+
+					for (int32 LODIndex = 0; LODIndex < NumLODs; LODIndex++)
 					{
-						FScopedSkeletalMeshPostEditChange ScopedPostEditChange(GeneratedAssets.BodyMesh);
-						const int32 NumLODs = GeneratedAssets.BodyMesh->GetLODNum();
-
-						for (int32 LODIndex = 0; LODIndex < NumLODs; LODIndex++)
+						if (!UE::MetaHuman::GeometryRemoval::RemoveAndShrinkGeometry(
+							Mesh,
+							LODIndex,
+							ImageToUse,
+							MaterialSlotsToProcess))
 						{
-							if (!FLODUtilities::StripLODGeometry(GeneratedAssets.BodyMesh, LODIndex, HiddenFaceMapToUse, UE::MetaHuman::CharacterTextureUtils::HiddenFaceMapPixelValueThreshold))
-							{
-								UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to remove hidden geometry from {Mesh}", GeneratedAssets.BodyMesh->GetPathName());
+							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to remove hidden geometry from {Mesh}", Mesh->GetPathName());
 							
-								OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-								return;
-							}
+							return false;
 						}
 					}
+
+					return true;
+				};
+
+				TArray<FName> SkinMaterialSlots;
+				SkinMaterialSlots.Reserve(static_cast<int32>(EMetaHumanCharacterSkinMaterialSlot::Count));
+				for (EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
+				{
+					SkinMaterialSlots.Add(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(SkinMaterialSlot));
+				}
+
+				if (!TryRemoveHiddenGeometry(GeneratedAssets.FaceMesh, PipelineData.HeadHiddenFaceMaps, SkinMaterialSlots)
+					|| !TryRemoveHiddenGeometry(GeneratedAssets.BodyMesh, PipelineData.BodyHiddenFaceMaps, TConstArrayView<FName>()))
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+					return;
 				}
 
 				if (bBakeMaterials)
@@ -1354,25 +1371,45 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 					if (const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline))
 					{
-						// When we move this code to the outfit editor pipeline, BodyHiddenFaceMap should come from the build output,
+						// When we move this code to the outfit editor pipeline, Head/BodyHiddenFaceMap should come from the build output,
 						// and could be different per character, as it will eventually depend on the body measurements.
-						
-						if (OutfitEditorPipeline->BodyHiddenFaceMap
-							&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
+
+						if (FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
 						{
-							if (OutfitEditorPipeline->BodyHiddenFaceMap->Source.IsValid())
+							if (OutfitEditorPipeline->HeadHiddenFaceMap)
 							{
-								Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
-								if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+								if (OutfitEditorPipeline->HeadHiddenFaceMap->Source.IsValid())
 								{
-									// Set the hidden face mask for the preview only
-									OutfitGeneratedAssets->BodyHiddenFaceMap = OutfitEditorPipeline->BodyHiddenFaceMap;
+									Pair.Value.HeadHiddenFaceMaps.Add(OutfitEditorPipeline->HeadHiddenFaceMap);
+									if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+									{
+										// Set the hidden face mask for the preview only
+										OutfitGeneratedAssets->HeadHiddenFaceMap = OutfitEditorPipeline->HeadHiddenFaceMap;
+									}
+								}
+								else
+								{
+									UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
+										OutfitEditorPipeline->HeadHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
 								}
 							}
-							else
+						
+							if (OutfitEditorPipeline->BodyHiddenFaceMap)
 							{
-								UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
-									OutfitEditorPipeline->BodyHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
+								if (OutfitEditorPipeline->BodyHiddenFaceMap->Source.IsValid())
+								{
+									Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
+									if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+									{
+										// Set the hidden face mask for the preview only
+										OutfitGeneratedAssets->BodyHiddenFaceMap = OutfitEditorPipeline->BodyHiddenFaceMap;
+									}
+								}
+								else
+								{
+									UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
+										OutfitEditorPipeline->BodyHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
+								}
 							}
 						}
 					}
@@ -1408,26 +1445,50 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 			if (const UMetaHumanSkeletalMeshEditorPipeline* SkelMeshEditorPipeline = Cast<UMetaHumanSkeletalMeshEditorPipeline>(ItemEditorPipeline))
 			{
-				if (SkelMeshEditorPipeline->BodyHiddenFaceMap
-					&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
+				if (FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
 				{
-					if (SkelMeshEditorPipeline->BodyHiddenFaceMap->Source.IsValid())
+					if (SkelMeshEditorPipeline->HeadHiddenFaceMap)
 					{
-						for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+						if (SkelMeshEditorPipeline->HeadHiddenFaceMap->Source.IsValid())
 						{
-							Pair.Value.BodyHiddenFaceMaps.Add(SkelMeshEditorPipeline->BodyHiddenFaceMap);
-						}
+							for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+							{
+								Pair.Value.HeadHiddenFaceMaps.Add(SkelMeshEditorPipeline->HeadHiddenFaceMap);
+							}
 
-						if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+							if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+							{
+								// Set the hidden face mask for the preview only
+								SkelMeshOutputStruct.HeadHiddenFaceMap = SkelMeshEditorPipeline->HeadHiddenFaceMap;
+							}
+						}
+						else
 						{
-							// Set the hidden face mask for the preview only
-							SkelMeshOutputStruct.BodyHiddenFaceMap = SkelMeshEditorPipeline->BodyHiddenFaceMap;
+							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
+								SkelMeshEditorPipeline->HeadHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
 						}
 					}
-					else
+
+					if (SkelMeshEditorPipeline->BodyHiddenFaceMap)
 					{
-						UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
-							SkelMeshEditorPipeline->BodyHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
+						if (SkelMeshEditorPipeline->BodyHiddenFaceMap->Source.IsValid())
+						{
+							for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+							{
+								Pair.Value.BodyHiddenFaceMaps.Add(SkelMeshEditorPipeline->BodyHiddenFaceMap);
+							}
+
+							if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+							{
+								// Set the hidden face mask for the preview only
+								SkelMeshOutputStruct.BodyHiddenFaceMap = SkelMeshEditorPipeline->BodyHiddenFaceMap;
+							}
+						}
+						else
+						{
+							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
+								SkelMeshEditorPipeline->BodyHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
+						}
 					}
 				}
 			}

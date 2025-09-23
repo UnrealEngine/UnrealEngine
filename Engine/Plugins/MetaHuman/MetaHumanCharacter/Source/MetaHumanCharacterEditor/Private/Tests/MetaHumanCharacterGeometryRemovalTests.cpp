@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "MetaHumanCharacterTextureUtils.h"
+#include "MetaHumanCharacterGeometryRemoval.h"
 
 #include "Engine/Texture2D.h"
 #include "Misc/AutomationTest.h"
@@ -60,7 +60,7 @@ bool FMetaHumanHiddenFaceMapTest::RunTest(const FString& InParams)
 	}
 
 	FText FailureReason;
-	const bool bResult1 = UE::MetaHuman::CharacterTextureUtils::TryCombineHiddenFaceMaps(DestinationMap, SourceMaps, FailureReason);
+	const bool bResult1 = UE::MetaHuman::GeometryRemoval::TryCombineHiddenFaceMapsToTexture(SourceMaps, DestinationMap, FailureReason);
 	UTEST_TRUE("Two 1x1 maps can be combined", bResult1);
 	UTEST_TRUE("Two 1x1 maps produce a 1x1 map", DestinationMap->Source.GetSizeX() == 1 && DestinationMap->Source.GetSizeY() == 1);
 
@@ -79,7 +79,7 @@ bool FMetaHumanHiddenFaceMapTest::RunTest(const FString& InParams)
 		Pixels[0] = StripValue;
 	}
 
-	const bool bResult2 = UE::MetaHuman::CharacterTextureUtils::TryCombineHiddenFaceMaps(DestinationMap, SourceMaps, FailureReason);
+	const bool bResult2 = UE::MetaHuman::GeometryRemoval::TryCombineHiddenFaceMapsToTexture(SourceMaps, DestinationMap, FailureReason);
 	UTEST_TRUE("Two 1x1 maps can be combined a second time", bResult2);
 
 	{
@@ -106,7 +106,7 @@ bool FMetaHumanHiddenFaceMapTest::RunTest(const FString& InParams)
 		Pixels[1] = StripValue;
 	}
 
-	const bool bResult3 = UE::MetaHuman::CharacterTextureUtils::TryCombineHiddenFaceMaps(DestinationMap, SourceMaps, FailureReason);
+	const bool bResult3 = UE::MetaHuman::GeometryRemoval::TryCombineHiddenFaceMapsToTexture(SourceMaps, DestinationMap, FailureReason);
 	UTEST_TRUE("A 1x1 and a 1x2 map can be combined", bResult3);
 	UTEST_TRUE("A 1x1 and a 1x2 map produce a 1x2 map", DestinationMap->Source.GetSizeX() == 1 && DestinationMap->Source.GetSizeY() == 2);
 

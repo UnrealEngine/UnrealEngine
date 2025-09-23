@@ -24,6 +24,9 @@ public:
 	TObjectPtr<USkeletalMesh> Mesh;
 
 	UPROPERTY()
+	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
+
+	UPROPERTY()
 	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 };
 
@@ -45,6 +48,9 @@ public:
 
 	UPROPERTY()
 	TSoftObjectPtr<UAnimBlueprint> AnimBlueprintToUse;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
