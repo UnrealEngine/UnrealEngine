@@ -12,7 +12,7 @@ struct FAnimDetailsInteger
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Integer")
+	UPROPERTY(EditAnywhere, Interp, meta = (Delta = 1.0), Category = "Integer")
 	int64 Integer = 0;
 };
 
