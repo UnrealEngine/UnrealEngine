@@ -359,6 +359,7 @@ namespace Chaos::Private
 				uint32 bItemsRemoved : 1;
 				uint32 bIsSleepAllowed : 1;
 				uint32 bIsPartialSleepAllowed : 1;
+				uint32 bHasSleepingNode : 1;
 				uint32 bIsSleeping : 1;
 				uint32 bWasSleeping : 1;
 				uint32 bCheckSleep : 1;
@@ -582,6 +583,7 @@ namespace Chaos::Private
 		CHAOS_API void EnqueueIslandCheckSleep(FPBDIsland* Island, const bool bIsSleepAllowed);
 		CHAOS_API void UpdateIslandPartialSleepAllowed(FPBDIsland* Island, const FGeometryParticleHandle* Particle);
 		CHAOS_API void ResetIslandPartialSleepAllowed();
+		CHAOS_API void UpdateIslandHasSleepingNode(FPBDIsland* Island, const FGeometryParticleHandle* Particle);
 
 		// Island merge set management
 		CHAOS_API FPBDIsland* MergeNodeIslands(FPBDIslandParticle* Node0, FPBDIslandParticle* Node1);
