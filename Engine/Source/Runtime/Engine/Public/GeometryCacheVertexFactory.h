@@ -97,6 +97,8 @@ public:
 
 		/** The stream to read the motion blur data from. */
 		FVertexStreamComponent MotionBlurDataComponent;
+		
+		bool bIsDummyData = false;
 	};
 
 	static ENGINE_API void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
