@@ -82,7 +82,6 @@ void UMaterialInstanceConstant::SetParentEditorOnly(UMaterialInterface* NewParen
 
 	if (SetParentInternal(NewParent, RecacheShader))
 	{
-		FMaterialUpdateContext UpdateContext;
 		ValidateStaticPermutationAllowed();
 		UpdateCachedData();
 	}

@@ -1138,6 +1138,7 @@ void UMaterialEditingLibrary::SetMaterialInstanceParent(UMaterialInstanceConstan
 {
 	if (Instance)
 	{
+		FMaterialUpdateContext UpdateContext;
 		Instance->SetParentEditorOnly(NewParent);
 	}
 }
