@@ -156,7 +156,7 @@ void FParticleParameterTrackEditor::AddScalarParameter( FGuid ObjectBinding, UMo
 		ParticleSystemComponent->GetFloatParameter(ParameterName, Value);
 
 		ParticleParameterTrack->Modify();
-		ParticleParameterTrack->AddScalarParameterKey(ParameterName, KeyTime, Value);
+		ParticleParameterTrack->AddScalarParameterKey(ParameterName, KeyTime, Value, GetSequencer()->GetKeyInterpolation());
 
 		GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	}
@@ -175,7 +175,7 @@ void FParticleParameterTrackEditor::AddVectorParameter( FGuid ObjectBinding, UMo
 		ParticleSystemComponent->GetVectorParameter(ParameterName, Value);
 
 		ParticleParameterTrack->Modify();
-		ParticleParameterTrack->AddVectorParameterKey(ParameterName, KeyTime, Value);
+		ParticleParameterTrack->AddVectorParameterKey(ParameterName, KeyTime, Value, GetSequencer()->GetKeyInterpolation());
 
 		GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	}
@@ -194,7 +194,7 @@ void FParticleParameterTrackEditor::AddColorParameter( FGuid ObjectBinding, UMov
 		ParticleSystemComponent->GetColorParameter(ParameterName, Value);
 
 		ParticleParameterTrack->Modify();
-		ParticleParameterTrack->AddColorParameterKey(ParameterName, KeyTime, Value);
+		ParticleParameterTrack->AddColorParameterKey(ParameterName, KeyTime, Value, GetSequencer()->GetKeyInterpolation());
 
 		GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	}

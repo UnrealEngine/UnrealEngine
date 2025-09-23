@@ -334,7 +334,7 @@ void FCustomPrimitiveDataTrackEditor::AddScalarParameter(UPrimitiveComponent* Co
 		ParameterValue = CustomPrimitiveData[PrimitiveDataIndex];
 	}
 	CPDTrack->Modify();
-	CPDTrack->AddScalarParameterKey(PrimitiveDataIndex, KeyTime, ParameterValue);
+	CPDTrack->AddScalarParameterKey(PrimitiveDataIndex, KeyTime, ParameterValue, GetSequencer()->GetKeyInterpolation());
 
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 }
@@ -353,7 +353,7 @@ void FCustomPrimitiveDataTrackEditor::AddVector2DParameter(UPrimitiveComponent* 
 		ParameterValue.Y = CustomPrimitiveData[PrimitiveDataStartIndex + 1];
 	}
 	CPDTrack->Modify();
-	CPDTrack->AddVector2DParameterKey(PrimitiveDataStartIndex, KeyTime, ParameterValue);
+	CPDTrack->AddVector2DParameterKey(PrimitiveDataStartIndex, KeyTime, ParameterValue, GetSequencer()->GetKeyInterpolation());
 
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 }
@@ -373,7 +373,7 @@ void FCustomPrimitiveDataTrackEditor::AddVectorParameter(UPrimitiveComponent* Co
 		ParameterValue.Z = CustomPrimitiveData[PrimitiveDataStartIndex + 2];
 	}
 	CPDTrack->Modify();
-	CPDTrack->AddVectorParameterKey(PrimitiveDataStartIndex, KeyTime, ParameterValue);
+	CPDTrack->AddVectorParameterKey(PrimitiveDataStartIndex, KeyTime, ParameterValue, GetSequencer()->GetKeyInterpolation());
 
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 }
@@ -394,7 +394,7 @@ void FCustomPrimitiveDataTrackEditor::AddColorParameter(UPrimitiveComponent* Com
 		ParameterValue.A = CustomPrimitiveData[PrimitiveDataStartIndex + 3];
 	}
 	CPDTrack->Modify();
-	CPDTrack->AddColorParameterKey(PrimitiveDataStartIndex, KeyTime, ParameterValue);
+	CPDTrack->AddColorParameterKey(PrimitiveDataStartIndex, KeyTime, ParameterValue, GetSequencer()->GetKeyInterpolation());
 
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 }
