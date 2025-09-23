@@ -150,7 +150,7 @@ void UMovieGraphDefaultAudioRenderer::SetupAudioRendering()
 		AudioState.PrevRenderEveryTickValue = AudioRenderEveryTickCvar->GetInt();
 		
 		// Override it to prevent it from automatically ticking, we'll control this below
-		AudioRenderEveryTickCvar->SetWithCurrentPriority(0);
+		AudioRenderEveryTickCvar->SetWithCurrentPriority(0, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
 	}
 
 	// Ensure that the NRT audio doesn't get muted
@@ -158,7 +158,7 @@ void UMovieGraphDefaultAudioRenderer::SetupAudioRendering()
 	{
 		AudioState.PrevNeverMuteNRTAudioValue = NeverMuteNRTAudioCvar->GetInt();
 		
-		NeverMuteNRTAudioCvar->SetWithCurrentPriority(1);
+		NeverMuteNRTAudioCvar->SetWithCurrentPriority(1, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
 	}
 }
 

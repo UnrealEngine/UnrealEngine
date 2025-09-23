@@ -60,11 +60,11 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 		if(bUseOverride) \
 		{ \
 			InOutVariable = CVar->GetBool(); \
-			CVar->SetWithCurrentPriority(OverrideValue); \
+			CVar->SetWithCurrentPriority(OverrideValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 		else \
 		{ \
-			CVar->SetWithCurrentPriority(InOutVariable); \
+			CVar->SetWithCurrentPriority(InOutVariable, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 	} \
 }
@@ -78,11 +78,11 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 		if(bUseOverride) \
 		{ \
 			InOutVariable = CVar->GetInt(); \
-			CVar->SetWithCurrentPriority(OverrideValue); \
+			CVar->SetWithCurrentPriority(OverrideValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 		else \
 		{ \
-			CVar->SetWithCurrentPriority(InOutVariable); \
+			CVar->SetWithCurrentPriority(InOutVariable, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 	} \
 }
@@ -96,11 +96,11 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 		if(bUseOverride) \
 		{ \
 			InOutVariable = CVar->GetFloat(); \
-			CVar->SetWithCurrentPriority(OverrideValue); \
+			CVar->SetWithCurrentPriority(OverrideValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 		else \
 		{ \
-			CVar->SetWithCurrentPriority(InOutVariable); \
+			CVar->SetWithCurrentPriority(InOutVariable, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 	} \
 }
@@ -114,11 +114,11 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 		if(bUseOverride) \
 		{ \
 			InOutVariable = CVar->GetBool(); \
-			CVar->SetWithCurrentPriority(OverrideValue); \
+			CVar->SetWithCurrentPriority(OverrideValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 		else \
 		{ \
-			CVar->SetWithCurrentPriority(InOutVariable); \
+			CVar->SetWithCurrentPriority(InOutVariable, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 	} \
 }
@@ -132,11 +132,11 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 		if(bUseOverride) \
 		{ \
 			InOutVariable = CVar->GetInt(); \
-			CVar->SetWithCurrentPriority(OverrideValue); \
+			CVar->SetWithCurrentPriority(OverrideValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 		else \
 		{ \
-			CVar->SetWithCurrentPriority(InOutVariable); \
+			CVar->SetWithCurrentPriority(InOutVariable, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 	} \
 }
@@ -150,11 +150,11 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 		if(bUseOverride) \
 		{ \
 			InOutVariable = CVar->GetFloat(); \
-			CVar->SetWithCurrentPriority(OverrideValue); \
+			CVar->SetWithCurrentPriority(OverrideValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 		else \
 		{ \
-			CVar->SetWithCurrentPriority(InOutVariablee); \
+			CVar->SetWithCurrentPriority(InOutVariablee, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability); \
 		} \
 	} \
 }

@@ -602,6 +602,7 @@ public:
 		ETagMode TagMode = ETagMode::Set;
 
 		EConsoleVariableFlags MaxPriority = ECVF_SetByConsole;
+		EConsoleVariableFlags MinPriority = SETBY_ERROR;
 	};
 
 	virtual FResolvedContext ResolveContext(const FSetContext& Context) = 0;
@@ -755,11 +756,14 @@ public:
 	void SetWithCurrentPriority(
 		T Value, 
 		FName Tag = NAME_None, 
-		EConsoleVariableFlags MaxPriority = ECVF_SetByConsole)
+		EConsoleVariableFlags MaxPriority = ECVF_SetByConsole,
+		EConsoleVariableFlags MinPriority = SETBY_ERROR)
 	{
+		checkf(MinPriority <= MaxPriority, TEXT("MinPriority must be <= MaxPriority"))
 		FSetContext Context;
 		Context.Tag = Tag;
 		Context.PriorityMode = FSetContext::EPriorityMode::ReplaceCurrent;
+		Context.MinPriority = MinPriority;
 		Context.MaxPriority = MaxPriority;
 		EConsoleVariableFlags CurFlags = (EConsoleVariableFlags)(GetFlags() & ECVF_SetByMask);
 		Context.Flags = CurFlags;
@@ -769,12 +773,14 @@ public:
 	template<typename T>
 	void ReplaceCurrentPriorityAndTag(
 		T InValue, 
-		EConsoleVariableFlags MaxPriority = ECVF_SetByConsole
-		)
+		EConsoleVariableFlags MaxPriority = ECVF_SetByConsole,
+		EConsoleVariableFlags MinPriority = SETBY_ERROR)
 	{
+		checkf(MinPriority <= MaxPriority, TEXT("MinPriority must be <= MaxPriority"))
 		FSetContext Context;
 		Context.TagMode = FSetContext::ETagMode::ReplaceCurrent;
 		Context.PriorityMode = FSetContext::EPriorityMode::ReplaceCurrent;
+		Context.MinPriority = MinPriority;
 		Context.MaxPriority = MaxPriority;
 		EConsoleVariableFlags CurFlags = (EConsoleVariableFlags)(GetFlags() & ECVF_SetByMask);
 		Context.Flags = CurFlags;
