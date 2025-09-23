@@ -33,10 +33,8 @@ class SEditorPerformanceStatusBarWidget : public SCompoundWidget
 private:
 	static FReply ViewPerformanceReport_Clicked();
 
-	FText							GetTitleToolTipText() const;
-	FText							GetTitleText() const;
 	const FSlateBrush*				GetStatusIcon() const;
-	const FSlateColor				GetStatusIconColor() const;
+	const FSlateBrush*				GetStatusBadgeIcon() const;
 	FText							GetStatusToolTipText() const;
 	EActiveTimerReturnType			UpdateState(double InCurrentTime, float InDeltaTime);
 	
