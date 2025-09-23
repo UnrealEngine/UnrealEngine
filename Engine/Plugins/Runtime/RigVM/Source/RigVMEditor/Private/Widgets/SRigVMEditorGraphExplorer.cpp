@@ -4,6 +4,7 @@
 
 #include "Editor/RemoveUnusedMembers/RigVMEditorRemoveUnusedMembers.h"
 #include "Editor/RigVMEdGraphNodeRegistry.h"
+#include "Editor/RigVMEditorCommands.h"
 #include "Editor/RigVMNewEditor.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -366,23 +367,48 @@ void SRigVMEditorGraphExplorer::RegisterCommands()
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnDeleteEntry),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanDeleteEntry));
 
-		ToolKitCommandList->MapAction( FGraphEditorCommands::Get().FindReferences,
-			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReference, /*bSearchAllBlueprints=*/false),
-			FCanExecuteAction(),
-			FIsActionChecked(),
-			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanFindReference) );
+		// Find references local
+		{
+			constexpr bool bSearchAllBlueprints = false;
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedFunctions,
-			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedFunctions),
-			FCanExecuteAction(),
-			FIsActionChecked(),
-			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanRemoveUnusedFunctions));
+			ToolKitCommandList->MapAction(FRigVMEditorCommands::Get().FindReferences,
+				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReferences, bSearchAllBlueprints),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanFindReferences));
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedVariables,
-			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedVariables),
-			FCanExecuteAction(),
-			FIsActionChecked(),
-			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanRemoveUnusedVariables));
+			ToolKitCommandList->MapAction(FRigVMEditorCommands::Get().FindReferencesByNameLocal,
+				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReferences, bSearchAllBlueprints),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanFindReferences));
+		}
+
+		// Find references global
+		{
+			constexpr bool bSearchAllBlueprints = true;
+
+			ToolKitCommandList->MapAction(FRigVMEditorCommands::Get().FindReferencesByNameGlobal,
+				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReferences, bSearchAllBlueprints),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanFindReferences));
+		}
+
+		// Remove unused members
+		{
+			ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedFunctions,
+				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedFunctions),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanRemoveUnusedFunctions));
+
+			ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedVariables,
+				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedVariables),
+				FCanExecuteAction(),
+				FIsActionChecked(),
+				FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanRemoveUnusedVariables));
+		}
 	}
 }
 
@@ -1231,6 +1257,9 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 
 	if (Selection.Num() == 1)
 	{
+		const FText FindReferencesLabel = LOCTEXT("FindReferencesLabel", "Find References");
+		const FText FindReferencesTooltip = LOCTEXT("FindReferencesTooltip", "Options for finding references to class members");
+
 		switch (Selection[0].Type)
 		{
 			case ERigVMExplorerElementType::Section:
@@ -1258,7 +1287,7 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraph);
 				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraphInNewTab);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
-				MenuBuilder.AddMenuEntry(FGraphEditorCommands::Get().FindReferences);
+				MenuBuilder.AddMenuEntry(FRigVMEditorCommands::Get().FindReferences);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
@@ -1275,7 +1304,10 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraph);
 				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraphInNewTab);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
-				MenuBuilder.AddMenuEntry(FGraphEditorCommands::Get().FindReferences);
+				MenuBuilder.AddSubMenu(
+					FindReferencesLabel,
+					FindReferencesTooltip,
+					FNewMenuDelegate::CreateStatic(&FRigVMEditorCommands::BuildFindReferencesMenu));
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
@@ -1289,7 +1321,10 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 			{
 				MenuBuilder.BeginSection("BasicOperations");
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
-				MenuBuilder.AddMenuEntry(FGraphEditorCommands::Get().FindReferences);
+				MenuBuilder.AddSubMenu(
+					FindReferencesLabel,
+					FindReferencesTooltip,
+					FNewMenuDelegate::CreateStatic(&FRigVMEditorCommands::BuildFindReferencesMenu));
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
@@ -2056,56 +2091,69 @@ bool SRigVMEditorGraphExplorer::OnCanRenameVariable(const FRigVMExplorerElementK
 	return true;
 }
 
-void SRigVMEditorGraphExplorer::OnFindReference(bool bSearchAllBlueprints)
+void SRigVMEditorGraphExplorer::OnFindReferences(bool bSearchInAllBlueprints)
 {
+	if (!RigVMEditor.IsValid() ||
+		!TreeView.IsValid())
+	{
+		return;
+	}
+	const TSharedRef<IRigVMEditor> PinnedEditor = RigVMEditor.Pin().ToSharedRef();
+
+	const TArray<FRigVMExplorerElementKey> SelectedKeys = TreeView->GetSelectedKeys();
+
+	// Only searching for a single keys is supported for the time being
+	if (!CanFindReferences() ||
+		SelectedKeys.Num() != 1)
+	{
+		return;
+	}
+
 	FString SearchTerm;
 
-	if (!RigVMEditor.IsValid())
-	{
-		return;
-	}
-
-	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
-	FRigVMAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+	const TScriptInterface<IRigVMAssetInterface> Asset = PinnedEditor->GetRigVMAssetInterface();
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
-
-	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
-	if (Selection.Num() != 1)
+	if (!Asset || !Schema)
 	{
 		return;
 	}
 
-	switch (Selection[0].Type)
+	switch (SelectedKeys[0].Type)
 	{
-		case ERigVMExplorerElementType::Graph:
+	case ERigVMExplorerElementType::Graph:
+	{
+		if (UEdGraph* EdGraph = Asset->GetEdGraph(SelectedKeys[0].Name))
 		{
-			if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(Selection[0].Name))
-			{
-				FGraphDisplayInfo DisplayInfo;
-				Schema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
-				SearchTerm = DisplayInfo.DisplayName.ToString();
-			}
-			break;
+			FGraphDisplayInfo DisplayInfo;
+			Schema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
+			SearchTerm = DisplayInfo.DisplayName.ToString();
 		}
-		case ERigVMExplorerElementType::Function:
-		case ERigVMExplorerElementType::Variable:
-		case ERigVMExplorerElementType::LocalVariable:
-		{
-			SearchTerm = Selection[0].Name;
-			break;
-		}
+		break;
 	}
-	
+	case ERigVMExplorerElementType::Function:
+	case ERigVMExplorerElementType::Variable:
+	case ERigVMExplorerElementType::LocalVariable:
+	{
+		SearchTerm = SelectedKeys[0].Name;
+		break;
+	}
+	default:
+		ensureMsgf(0, TEXT("Unsupported element type"));
+		break;
+	}
+
 	if (!SearchTerm.IsEmpty())
 	{
-		const bool bSetFindWithinBlueprint = !bSearchAllBlueprints;
-		Editor->SummonSearchUI(bSetFindWithinBlueprint, SearchTerm);
+		const bool bSetFindWithinBlueprint = !bSearchInAllBlueprints;
+		PinnedEditor->SummonSearchUI(bSetFindWithinBlueprint, SearchTerm);
 	}
 }
 
-bool SRigVMEditorGraphExplorer::CanFindReference() const
-{
-	return true;
+bool SRigVMEditorGraphExplorer::CanFindReferences() const
+{	
+	// Only searching for a single keys is supported for the time being
+	const TArray<FRigVMExplorerElementKey> SelectedKeys = TreeView.IsValid() ? TreeView->GetSelectedKeys() : TArray<FRigVMExplorerElementKey>();
+	return SelectedKeys.Num() == 1;
 }
 
 void SRigVMEditorGraphExplorer::OnRemoveUnusedFunctions()

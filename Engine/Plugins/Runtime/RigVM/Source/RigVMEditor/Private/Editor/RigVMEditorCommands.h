@@ -6,6 +6,8 @@
 #include "Framework/Commands/Commands.h"
 #include "Editor/RigVMEditorStyle.h"
 
+class FMenuBuilder;
+
 class FRigVMEditorCommands : public TCommands<FRigVMEditorCommands>
 {
 public:
@@ -65,8 +67,20 @@ public:
 	/** Step to next node during preview */
 	TSharedPtr< FUICommandInfo > PreviewHereStepForward;
 
+	/** Find references for non-functions and variables */
+	TSharedPtr< FUICommandInfo > FindReferences;
+
+	/** Find local references for functions and variables by name */
+	TSharedPtr< FUICommandInfo > FindReferencesByNameLocal;
+
+	/** Find member references for functions and variables by name */
+	TSharedPtr< FUICommandInfo > FindReferencesByNameGlobal;
+
 	/**
 	 * Initialize commands
 	 */
 	virtual void RegisterCommands() override;
+
+	/** Build "Find References" submenu when a context allows for it */
+	static void BuildFindReferencesMenu(FMenuBuilder& MenuBuilder);
 };
