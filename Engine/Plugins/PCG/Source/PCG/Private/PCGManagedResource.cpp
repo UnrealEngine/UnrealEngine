@@ -64,6 +64,9 @@ bool UPCGManagedResource::DebugForcePurgeAllResourcesOnGenerate()
 #if WITH_EDITOR
 void UPCGManagedResource::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 {
+	// We expect that our resource isn't bMarkedTransientOnLoad when setting the editor mode to preview because this would mean potential data loss
+	ensure(!bMarkedTransientOnLoad || NewEditingMode != EPCGEditorDirtyMode::Preview);
+
 	// Any change in the transient state resets the transient state that was set on load, regardless of the bNowTransient flag
 	bMarkedTransientOnLoad = false;
 
