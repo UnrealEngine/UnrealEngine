@@ -72,7 +72,7 @@ void FRemoteControlCommands::RegisterCommands()
 
 	// Modify Entity Prop Id
 	UI_COMMAND(ChangePropId,
-		"ChangePropid", "Change the selected property Ids",
+		"Change Property ID", "Change the selected property Ids",
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::F3, EModifierKey::Control));
 
