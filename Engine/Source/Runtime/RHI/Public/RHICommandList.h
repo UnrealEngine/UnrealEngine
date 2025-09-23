@@ -2617,7 +2617,7 @@ FRHICOMMAND_UNNAMED(FRHICommandExecuteMultiIndirectClusterOperation)
 		: Params(InParams)
 	{}
 
-	RHI_API void Execute(FRHICommandListBase & CmdList);
+	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
 };
 
 FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)

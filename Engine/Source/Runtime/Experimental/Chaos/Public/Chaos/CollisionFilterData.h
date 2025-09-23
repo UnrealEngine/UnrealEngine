@@ -141,7 +141,7 @@ namespace Chaos::Filter
 
 	struct FQueryFilterData
 	{
-		enum CHAOS_API EQueryType
+		enum EQueryType
 		{
 			Channel = 0,
 			ObjectType,
