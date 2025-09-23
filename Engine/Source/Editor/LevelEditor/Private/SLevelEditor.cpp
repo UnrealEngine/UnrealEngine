@@ -365,31 +365,12 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 
 	FLevelEditorMenu::MakeLevelEditorMenu(LevelEditorCommands, SharedThis(this));
 
-	SecondaryModeToolbarWidget =
-		SNew(SBorder)
-		.Padding(0.f)
-		.BorderImage(FAppStyle::Get().GetBrush( "NoBorder" ));
-	
-	SecondaryModeToolbarWidget->SetContent(FLevelEditorToolBar::MakeLevelEditorSecondaryModeToolbar(LevelEditorCommands.ToSharedRef(), ModeUILayers));
-		
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
-		.Padding(FMargin(0.0f,0.0f,0.0f,2.0f))
-		.AutoHeight()
-		[
-			FLevelEditorToolBar::MakeLevelEditorToolBar(LevelEditorCommands.ToSharedRef(), SharedThis(this))
-		]
-		+SVerticalBox::Slot()
-		.Padding(FMargin(0.0f,0.0f,0.0f,2.0f))
-		.AutoHeight()
-		[
-			SecondaryModeToolbarWidget.ToSharedRef()
-		]
-		+SVerticalBox::Slot()
-		.Padding(4.0f, 2.f, 4.f, 2.f)
-		.FillHeight( 1.0f )
+		.FillHeight(1.0f)
 		[
 			ContentArea
 		]
@@ -1766,7 +1747,40 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 		ensureMsgf(false, TEXT("Some additional testing of that layout file should be done."));
 	}
 	check(ContentAreaWidget.IsValid());
-	return ContentAreaWidget.ToSharedRef();
+
+	SecondaryModeToolbarWidget =
+		SNew(SBorder)
+		.Padding(0.f)
+		.BorderImage(FAppStyle::Get().GetBrush("NoBorder"));
+
+	SecondaryModeToolbarWidget->SetContent(FLevelEditorToolBar::MakeLevelEditorSecondaryModeToolbar(LevelEditorCommands.ToSharedRef(), ModeUILayers));
+
+	TSharedRef<SWidget> LevelEditorContent = SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 2.0f))
+		.AutoHeight()
+		[
+			FLevelEditorToolBar::MakeLevelEditorToolBar(LevelEditorCommands.ToSharedRef(), SharedThis(this))
+		]
+		+ SVerticalBox::Slot()
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 2.0f))
+		.AutoHeight()
+		[
+			SecondaryModeToolbarWidget.ToSharedRef()
+		]
+		+ SVerticalBox::Slot()
+		.Padding(4.0f, 2.f, 4.f, 2.f)
+		.FillHeight(1.0f)
+		[
+			ContentAreaWidget.ToSharedRef()
+		];
+
+	if (TSharedPtr<SWidget> PanelDrawer = LevelEditorTabManager->RestorePanelDrawerFrom(DefaultLayout, LevelEditorContent, OwnerWindow))
+	{
+		LevelEditorContent = PanelDrawer.ToSharedRef();
+	}
+
+	return LevelEditorContent;
 }
 
 void SLevelEditor::HandleExperimentalSettingChanged(FName PropertyName)

@@ -24,6 +24,12 @@ class FLayoutExtender;
 struct FTabMatcher;
 struct FSidebarTabLists;
 
+namespace UE::Slate::Private
+{
+	class SPanelDrawerArea;
+	struct FPanelDrawerData;
+}
+
 DECLARE_MULTICAST_DELEGATE_TwoParams(
 	FOnActiveTabChanged,
 	/** Newly active tab */
@@ -932,6 +938,9 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		SLATE_API TSharedPtr<SWidget> RestoreFrom(const TSharedRef<FLayout>& Layout, const TSharedPtr<SWindow>& ParentWindow, const bool bEmbedTitleAreaContent = false,
 			const EOutputCanBeNullptr RestoreAreaOutputCanBeNullptr = EOutputCanBeNullptr::Never);
 
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API TSharedPtr<SWidget> RestorePanelDrawerFrom(const TSharedRef<FLayout>& Layout, const TSharedRef<SWidget>& InContent, const TSharedPtr<SWindow>& ParentWindow);
+
 		SLATE_API void PopulateLocalTabSpawnerMenu( FMenuBuilder& PopulateMe );
 
 		SLATE_API void PopulateTabSpawnerMenu(FMenuBuilder& PopulateMe, TSharedRef<FWorkspaceItem> MenuStructure);
@@ -982,6 +991,16 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		 * @return The existing tab instance if found, otherwise null.
 		 */
 		SLATE_API TSharedPtr<SDockTab> FindExistingLiveTab(const FTabId& TabId) const;
+
+		/**
+		 * Try to open tab in the drawer. If it already exists elsewhere, it will draw attention to the tab.
+		 * If the drawer is already open with the tab it will close the drawer
+		 * If no drawer is available in the manager we will just open a new standard tab
+		 * 
+		 * @param TabId The tab identifier.
+		 */
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API TSharedPtr<SDockTab> TryToggleTabInPanelDrawer(const FTabId& TabId);
 
 		SLATE_API virtual ~FTabManager();
 
@@ -1188,6 +1207,18 @@ protected:
 		/** Called at the end of RestoreFrom for tab managers to complete any work after all tabs have been restored */
 		virtual void FinishRestore() {};
 
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		void TransferNomadPanelDrawerOnRestore(UE::Slate::Private::FPanelDrawerData&& HostedTabData, const TSharedPtr<SWindow>& OwningWindow);
+		
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		void TransferNomadPanelDrawer(UE::Slate::Private::FPanelDrawerData&& HostedTabData);
+
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		TUniquePtr<UE::Slate::Private::FPanelDrawerData> GetQueuedNomadDrawerPanelForWindow(const TSharedPtr<SWindow>& InWindow);
+		
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		TUniquePtr<UE::Slate::Private::FPanelDrawerData> TakeOwnerShipOfHiddenTabInDrawerPanel(const TSharedPtr<SDockTab>& InTab);
+
 	private:
 		/** Checks all dock areas and adds up the number of open tabs and unique parent windows in the manager */
 		SLATE_API void GetRecordableStats( int32& OutTabCount, TArray<TSharedPtr<SWindow>>& OutUniqueParentWindows ) const;
@@ -1212,6 +1243,11 @@ protected:
 	/** Based on if the tab can have a hidden display name it will return the correct Label to use for the tab */
 	FText GetTabLabelBasedOnSpawner(const TSharedPtr<FTabSpawnerEntry>& InSpawnerEntry) const;
 
+	/*
+	 * Does the shared logic between InvokeTab_Internal and TryInvokeTabInDrawer
+	 */
+	bool InvokeTab_SharedInternal(const FTabId& TabID, bool bInvokeAsInactive, TSharedPtr<SDockTab>& OutExistingTab);
+
 	protected:
 		FTabSpawner TabSpawner;
 		TSharedRef<FTabSpawner> NomadTabSpawner;
@@ -1235,6 +1271,12 @@ protected:
 
 		/** A Major tab that contains this TabManager's widgets. */
 		TWeakPtr<SDockTab> OwnerTabPtr;
+
+		/** A optional Panel Drawer Area for that tab manager */
+		TWeakPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawerArea;
+
+		/** A queued transfer for a nomad tab in the panel drawer when restored */
+		TMap<TWeakPtr<SWindow>, TUniquePtr<UE::Slate::Private::FPanelDrawerData>> QueuedPanelDrawerTransfers;
 
 		/** The current menu multi-box for the tab, used to construct platform native main menus */
 		TSharedPtr<FMultiBox> MenuMultiBox;
@@ -1448,6 +1490,10 @@ public:
 	SLATE_API TSharedPtr<FTabManager::FLayout> GetInitialLayoutSP();
 	
 private:
+
+	using FTabAndManagerForDrawer = TPair<TSharedPtr<SDockTab>, TSharedPtr<FTabManager>>;
+	void RelocatePanelDrawerNomadTab(FTabAndManagerForDrawer ForegroundTabAndSubManager, FTabAndManagerForDrawer BackgroundedTabAndSubManager);
+
 	/** Whether tabs label should use MiddleEllipsis OverflowPolicy*/
 	bool bShouldUseMiddleEllipsisForDockTabLabel = false;
 
