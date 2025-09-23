@@ -2397,9 +2397,14 @@ void UMetaHumanPerformance::LoadDefaultControlRig()
 			{
 				ControlRigClass = CRBlueprint->GetControlRigClass();
 			}
+			// UEFN is going through this route
+			else if (UBlueprintGeneratedClass* CRBlueprintClass = Cast<UBlueprintGeneratedClass>(LoadedObject))
+			{
+				ControlRigClass = CRBlueprintClass;
+			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Loaded object is not a UControlRigBlueprint: %s"), *FaceboardControlRigAsset.ToString());
+				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Loaded object is not a UControlRigBlueprint: %s"), *GetNameSafe(ControlRigClass));
 			}
 		}
 	}
