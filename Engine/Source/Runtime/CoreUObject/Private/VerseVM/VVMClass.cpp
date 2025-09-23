@@ -26,9 +26,12 @@
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMInstantiationContext.h"
+#include "VerseVM/VVMJson.h"
+#include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMNativeStruct.h"
+#include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMTypeInitOrValidate.h"
@@ -95,7 +98,7 @@ void VArchetype::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	Visitor.Visit(Entries, NumEntries, TEXT("Entries"));
 }
 
-void VArchetype::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VArchetype::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	if (IsCellFormat(Format))
 	{
@@ -106,7 +109,7 @@ void VArchetype::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 			Builder << UTF8TEXT("\t");
 			Builder.Appendf(UTF8TEXT("UniqueString(\"%s\")"), Verse::Names::RemoveQualifier(Entry.Name->AsStringView()).GetData());
 			Builder << UTF8TEXT(" : Entry(Value: ");
-			Entry.Value.Get().AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			Entry.Value.Get().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 			Builder << UTF8TEXT(", IsConstant: ");
 			Builder << (Entry.IsConstant() ? UTF8TEXT("true") : UTF8TEXT("false"));
 			Builder << UTF8TEXT(", HasDefaultValueExpression: ");
@@ -376,11 +379,11 @@ void VClass::WalkArchetypeFields(
 	VArchetype* InNextArchetype,
 	int32& BaseIndex,
 	TFunction<void(int32&)> WalkSuper,
-	TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc)
+	TFunction<void(VArchetype::VEntry&, int32, VClass&)> FieldCallbackProc)
 {
 	for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 	{
-		FieldCallbackProc(InArchetype.Entries[Index], BaseIndex + Index);
+		FieldCallbackProc(InArchetype.Entries[Index], BaseIndex + Index, InClass);
 	}
 	BaseIndex += InArchetype.NumEntries;
 
@@ -455,7 +458,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	ShapeFields.Reserve(InArchetype.NumEntries);
 	int32 BaseIndex = 0;
 	WalkArchetypeFields(Context, InArchetype, *this, NextArchetype, BaseIndex, {},
-		[&ShapeFields, &Context](VArchetype::VEntry& Entry, int32) {
+		[&ShapeFields, &Context](VArchetype::VEntry& Entry, int32, VClass&) {
 			// e.g. for `c := class { var X:int = 0 }`, `X`'s data is stored in the object, not the shape.
 			if (!Entry.IsConstant())
 			{
@@ -471,6 +474,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 			{
 				ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
+			return true;
 		});
 
 	TSet<VUniqueString*> ObjectFields;
@@ -553,10 +557,10 @@ VShape* VClass::CreateShapeForUStruct(
 	ShapeFields.Reserve(Archetype->NumEntries);
 	int32 BaseIndex = 0;
 	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
-		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index) {
+		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index, VClass&) {
 			if (ShapeFields.Contains({Context, *Entry.Name}))
 			{
-				return;
+				return true;
 			}
 
 			// UObjects store data fields as properties in the object, and methods in the function map.
@@ -601,6 +605,7 @@ VShape* VClass::CreateShapeForUStruct(
 					}
 				}
 			}
+			return true;
 		});
 
 	return VShape::New(Context, MoveTemp(ShapeFields));
@@ -1136,6 +1141,372 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 	}
 
 	return false;
+}
+
+TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+{
+	if (IsInterface())
+	{
+		// Persona does not support interfaces
+		return nullptr;
+	}
+
+	VisitedObjects.Add(this, Verse::EVisitState::Visiting);
+
+	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+	TArray<TSharedPtr<FJsonValue>> RequiredProperties;
+
+	TSet<VUniqueString*> Processed;
+	TSet<FString> Defaults; // this doesn't handle block initialization...
+	int32 BaseIndex = 0;
+	bool bFail = false;
+	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
+		[&](VArchetype::VEntry& Entry, int32, VClass& Class) {
+			VUniqueString* Name = Entry.Name.Get();
+			if (bFail || Entry.IsMethod() || Processed.Contains(Name))
+			{
+				return;
+			}
+
+			Processed.Add(Name);
+			TSharedPtr<FJsonValue> EntryValue = Entry.Type.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+			if (!EntryValue.IsValid())
+			{
+				bFail = true;
+				return;
+			}
+
+			FString PropName = Format == EValueJSONFormat::Persona ? Entry.Name->AsString() : FString(Verse::Names::RemoveQualifier(Entry.Name->AsString()));
+			Properties->SetField(PropName, ::MoveTemp(EntryValue));
+			if (Entry.HasDefaultValueExpression())
+			{
+				Defaults.Add(Entry.Name->AsString());
+			}
+		});
+
+	for (auto& [Key, Value] : Properties->Values)
+	{
+		if (IsStruct() || !Defaults.Find(Key))
+		{
+			// we've no default or this is a struct... thus its 'required' to make a valid object
+			RequiredProperties.Add(MakeShared<FJsonValueString>(Key));
+		}
+	}
+
+	if (bFail)
+	{
+		return nullptr;
+	}
+
+	Object->SetStringField(PERSONA_FIELD(Type), Persona::ObjectString);
+	Object->SetObjectField(PERSONA_FIELD(Properties), ::MoveTemp(Properties));
+	Object->SetArrayField(PERSONA_FIELD(Required), ::MoveTemp(RequiredProperties));
+
+	VisitedObjects.Add(this, EVisitState::Visited);
+	return MakeShared<FJsonValueObject>(Object);
+}
+
+static bool Construct(
+	FRunningContext Context,
+	VClass& Class,
+	VValue Object,
+	VShape* Shape,
+	EValueJSONFormat Format)
+{
+	FOpResult Result = Class.GetConstructor().InvokeWithSelf(Context, Object, {/*CreateFieldToken = */ VValue::CreateFieldMarker(),
+																				  /*OutConstructedToken = */ VValue::ConstructedMarker(),
+																				  /*InConstructedToken = */ VValue::ConstructedMarker(),
+																				  /*SkipBlocks = */ Format == EValueJSONFormat::Persistence ? VValue(GlobalTrue()) : VValue(GlobalFalse()),
+																				  /*InitSuper = */ {}});
+
+	VEmergentType* EmergentType = Object.IsCellOfType<VValueObject>() ? Object.StaticCast<VValueObject>().GetEmergentType() : Object.StaticCast<VNativeConstructorWrapper>().GetEmergentType();
+	for (auto& Field : Shape->Fields)
+	{
+		if (Field.Value.Type == EFieldType::Constant)
+		{
+			if (Field.Value.Value.Get().IsUninitialized())
+			{
+				// a constant has no value... invalid
+				return false;
+			}
+		}
+		else if (!EmergentType->IsFieldCreated(Shape->GetFieldIndex(Field.Key)))
+		{
+			// a field was not created... invalid
+			return false;
+		}
+	}
+
+	if (!Result.IsReturn())
+	{
+		return false;
+	}
+	return true;
+}
+
+namespace
+{
+struct VField
+{
+	TWriteBarrier<VUniqueString> Name;
+	TWriteBarrier<VValue> Value;
+	bool bIsVar = false;
+};
+using VFields = TArray<VField>;
+} // namespace
+
+static bool SetFieldsAndConstruct(
+	FRunningContext Context,
+	VClass& Class,
+	VValueObject& Object,
+	const VFields& Fields,
+	EValueJSONFormat Format)
+{
+	VEmergentType* EmergentType = Object.GetEmergentType();
+	VShape* Shape = EmergentType->Shape.Get();
+	V_DIE_UNLESS(Shape != nullptr);
+	for (auto&& [FieldName, FieldValue, bIsVar] : Fields)
+	{
+		bool bFieldCreated = Object.CreateField(Context, *FieldName);
+		V_DIE_UNLESS(bFieldCreated);
+		const VShape::VEntry* Field = Shape->GetField(*FieldName);
+		V_DIE_UNLESS(Field != nullptr);
+		FOpResult Result;
+		if (bIsVar)
+		{
+			V_DIE_UNLESS(Field->Type == EFieldType::Offset);
+			VRef& Var = VRef::New(Context);
+			Var.SetNonTransactionally(Context, FieldValue.Get());
+			Result = Object.SetField(Context, *FieldName, Var);
+		}
+		else
+		{
+			Result = Object.SetField(Context, *FieldName, FieldValue.Get());
+		}
+		if (!Result.IsReturn())
+		{
+			return false;
+		}
+	}
+	if (!Construct(Context, Class, Object, Shape, Format))
+	{
+		return false;
+	}
+	return true;
+}
+
+static bool SetFieldsAndConstruct(
+	FRunningContext Context,
+	VClass& Class,
+	VNativeConstructorWrapper& Wrapper,
+	VNativeStruct& Object,
+	const VFields& Fields,
+	EValueJSONFormat Format)
+{
+	VEmergentType* EmergentType = Object.GetEmergentType();
+	VShape* Shape = EmergentType->Shape.Get();
+	V_DIE_UNLESS(Shape != nullptr);
+	for (auto&& [FieldName, FieldValue, bIsVar] : Fields)
+	{
+		bool bFieldCreated = Wrapper.CreateField(Context, *FieldName);
+		V_DIE_UNLESS(bFieldCreated);
+		const VShape::VEntry* Field = Shape->GetField(*FieldName);
+		V_DIE_UNLESS(Field != nullptr);
+		FOpResult Result;
+		if (bIsVar && Field->Type == EFieldType::FVerseProperty)
+		{
+			// TODO: share this var creation code with the interpreter using uverseclass
+			VRef& Var = VRef::New(Context);
+			Var.SetNonTransactionally(Context, FieldValue.Get());
+			Result = Object.SetField(Context, *FieldName, Var);
+		}
+		else
+		{
+			Result = Object.SetField(Context, *FieldName, FieldValue.Get());
+		}
+		if (!Result.IsReturn())
+		{
+			return false;
+		}
+	}
+	if (!Construct(Context, Class, Wrapper, Shape, Format))
+	{
+		return false;
+	}
+	return true;
+}
+
+static bool SetFieldsAndConstruct(
+	FRunningContext Context,
+	VClass& Class,
+	VNativeConstructorWrapper& Wrapper,
+	UObject* Object,
+	const VFields& Fields,
+	EValueJSONFormat Format)
+{
+	UVerseClass* VerseClass = CastChecked<UVerseClass>(Object->GetClass());
+	VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+	for (auto&& [FieldName, FieldValue, bIsVar] : Fields)
+	{
+		bool bFieldCreated = Wrapper.CreateField(Context, *FieldName);
+		V_DIE_UNLESS(bFieldCreated);
+		const VShape::VEntry* Field = Shape.GetField(*FieldName);
+		V_DIE_UNLESS(Field);
+		// TODO: share this var creation code with the interpreter using uverseclass
+		switch (Field->Type)
+		{
+			case EFieldType::FProperty:
+			case EFieldType::FPropertyVar:
+			{
+				FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object, Field->UProperty, FieldValue.Get());
+				if (!Result.IsReturn())
+				{
+					return false;
+				}
+				break;
+			}
+			case EFieldType::FVerseProperty:
+				if (bIsVar)
+				{
+					VRef& Var = VRef::New(Context);
+					Var.SetNonTransactionally(Context, FieldValue.Get());
+					Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object)->Set(Context, Var);
+				}
+				else
+				{
+					Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object)->Set(Context, FieldValue.Get());
+				}
+				break;
+			case EFieldType::Offset:
+			case EFieldType::Constant:
+			default:
+				V_DIE("Cannot convert %s from JSON", *FieldName->AsString());
+				return false;
+		}
+	}
+	if (!Construct(Context, Class, Wrapper, &Shape, Format))
+	{
+		return false;
+	}
+	return true;
+}
+
+VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+{
+	if (IsInterface() || EnumHasAllFlags(Flags, EFlags::Parametric))
+	{
+		return VValue();
+	}
+
+	bool bPersistence = Format == EValueJSONFormat::Persistence;
+
+	VArchetype& ClassArchetype = GetArchetype();
+	if (bPersistence && !ClassArchetype.NextArchetype.IsUninitialized())
+	{
+		// Persistent classes may not inherit from any other class.
+		return VValue();
+	}
+
+	const TSharedPtr<FJsonObject>* JsonObject;
+	if (!JsonValue.TryGetObject(JsonObject))
+	{
+		return VValue();
+	}
+	auto JsonValues = bPersistence ? MapFromPersistentJson(**JsonObject) : (*JsonObject)->Values;
+	if (!JsonValues)
+	{
+		return VValue();
+	}
+	VFields Fields;
+	Fields.Reserve(ClassArchetype.NumEntries);
+
+	int32 BaseIndex = 0;
+	bool bFail = false;
+	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
+		[&](VArchetype::VEntry& Entry, int32, VClass& Class) {
+			if (bFail || Fields.FindByPredicate([&Entry](const VField& Field) { return Field.Name == Entry.Name; }))
+			{
+				return;
+			}
+
+			FString PropName = bPersistence ? FString(Verse::Names::RemoveQualifier(Entry.Name->AsString())) : Entry.Name->AsString();
+			const TSharedPtr<FJsonValue>* FieldJsonValue = JsonValues->Find(PropName);
+			if (!FieldJsonValue)
+			{
+				if (Format == EValueJSONFormat::Persona && IsStruct())
+				{
+					// does the VerseVM need this to fail? Or is that BPVM specific?
+					bFail = true;
+				}
+				return;
+			}
+			if (Entry.Value.Get().IsCellOfType<VAccessor>())
+			{
+				UE_LOG(LogVerseVM, Warning, TEXT("`FromJSON` does not support constructing via accessors yet! Instead, set the member the accessor accesses."));
+				bFail = true;
+				return;
+			}
+			VType* FieldType = Entry.Type.Get().Follow().DynamicCast<VType>();
+			if (!FieldType)
+			{
+				bFail = true;
+				return;
+			}
+			VValue FieldValue = FieldType->FromJSON(Context, **FieldJsonValue, Format);
+			if (!FieldValue)
+			{
+				bFail = true;
+				return;
+			}
+			Fields.Emplace(Entry.Name, TWriteBarrier<VValue>{Context, FieldValue}, Entry.IsVar());
+		});
+
+	if (bFail)
+	{
+		return VValue();
+	}
+
+	auto MakeObjectArchetype = [Context, &Fields]() -> VArchetype& {
+		TArray<VArchetype::VEntry> Entries;
+		Entries.Reserve(Fields.Num());
+		for (VField& Field : Fields)
+		{
+			Entries.Emplace(VArchetype::VEntry::ObjectField(Context, *Field.Name));
+		}
+		return VArchetype::New(Context, VValue(), Entries);
+	};
+
+	if (IsNativeRepresentation())
+	{
+		if (IsStruct())
+		{
+			VNativeConstructorWrapper& Wrapper = NewNativeStruct(Context);
+			VNativeStruct& Object = Wrapper.WrappedObject().StaticCast<VNativeStruct>();
+			if (!SetFieldsAndConstruct(Context, *this, Wrapper, Object, Fields, Format))
+			{
+				return VValue();
+			}
+			return Object;
+		}
+		else
+		{
+			VNativeConstructorWrapper& Wrapper = NewUObject(Context, MakeObjectArchetype());
+			UObject* Object = Wrapper.WrappedObject().AsUObject();
+			if (!SetFieldsAndConstruct(Context, *this, Wrapper, Object, Fields, Format))
+			{
+				return VValue();
+			}
+			return Object;
+		}
+	}
+
+	VValueObject& Object = NewVObject(Context, MakeObjectArchetype());
+	if (!SetFieldsAndConstruct(Context, *this, Object, Fields, Format))
+	{
+		return VValue();
+	}
+	return Object;
 }
 
 } // namespace Verse
