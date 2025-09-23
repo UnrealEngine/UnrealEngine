@@ -6,6 +6,7 @@
 #include "PCGTextureReadback.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
+#include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -663,6 +664,20 @@ bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHand
 	}
 
 	return bSuccessfullyInitialized;
+}
+
+void UPCGTextureData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+#if WITH_EDITORONLY_DATA
+	if (FPCGGraphCache::IsGatheringCacheSize() && ::IsValid(DuplicateTexture) && DuplicateTexture->GetNumMips() > 0)
+	{
+		DuplicateTexture->Source.LockMipReadOnly(0);
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(DuplicateTexture->Source.CalcMipSize(0));
+		DuplicateTexture->Source.UnlockMip(0);
+	}
+#endif
 }
 
 void UPCGTextureData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const

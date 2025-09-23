@@ -68,6 +68,8 @@ public:
 	FPCGGraphCache();
 	~FPCGGraphCache();
 
+	static bool IsGatheringCacheSize();
+
 	/** Returns true if data was found from the cache, in which case the outputs are written in OutOutput. InNode is optional and for logging only. */
 	virtual bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutCollection) const override;
 

@@ -39,8 +39,23 @@ static TAutoConsoleVariable<bool> CVarValidateElementToCacheEntryKeys(
 	false,
 	TEXT("Validate ElementToCacheEntryKeys acceleration table (debug)."));
 
+static TAutoConsoleVariable<bool> CVarEnableTLSGatherCacheSize(
+	TEXT("pcg.Cache.EnableTLSGatherCacheSize"),
+	false,
+	TEXT("Whether we give a hint to UPCGData subclass that we are calling GetResourceSizeEx for cache purposes."));
+
 // Initial max number of entries graph cache
 static const int32 GPCGGraphCacheInitialCapacity = 65536;
+
+namespace PCGGraphCacheHelpers
+{
+	thread_local bool bIsGatheringCacheSize = false;
+}
+
+bool FPCGGraphCache::IsGatheringCacheSize()
+{
+	return PCGGraphCacheHelpers::bIsGatheringCacheSize;
+}
 
 FPCGGraphCache::FPCGGraphCache()
 	: CacheData(CVarCacheEnabled.GetValueOnGameThread() ? GPCGGraphCacheInitialCapacity : 0)
@@ -339,6 +354,13 @@ void FPCGGraphCache::AddDataToAccountedMemory(const FPCGDataCollection& InCollec
 					}
 					else
 					{
+						PCGGraphCacheHelpers::bIsGatheringCacheSize = CVarEnableTLSGatherCacheSize.GetValueOnAnyThread();
+						ON_SCOPE_EXIT
+						{
+							PCGGraphCacheHelpers::bIsGatheringCacheSize = false;
+						};
+
+						// @todo_pcg: revisit usage of EResourceSizeMode::Exclusive instead of EResourceSizeMode::EstimatedTotals
 						FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::Exclusive);
 						// Calculate data size. Function is non-const but is const-like, especially when
 						// resource mode is Exclusive. The other mode calls a function to find all outer'd
