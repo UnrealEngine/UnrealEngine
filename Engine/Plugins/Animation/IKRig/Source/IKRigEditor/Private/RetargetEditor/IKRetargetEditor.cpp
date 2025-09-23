@@ -270,14 +270,6 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 			TAttribute<FText>(), 
 			TAttribute<FSlateIcon>::Create(TAttribute<FSlateIcon>::FGetter::CreateSP(EditorController, &FIKRetargetEditorController::GetCurrentRetargetModeIcon))
 		);
-		
-	ToolbarBuilder.AddComboButton(
-		FUIAction(),
-		FOnGetContent::CreateSP(this, &FIKRetargetEditor::GenerateRetargetModesMenu),
-		LOCTEXT("RetargetMode_Label", "UI Modes"),
-		LOCTEXT("RetargetMode_ToolTip", "Choose which mode to display in the viewport."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
-		true);
 
 	ToolbarBuilder.EndSection();
 	
@@ -293,18 +285,6 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
 	}
 	ToolbarBuilder.EndSection();
-}
-
-TSharedRef<SWidget> FIKRetargetEditor::GenerateRetargetModesMenu()
-{
-	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
-	
-	MenuBuilder.BeginSection(TEXT("Retarget Modes"));
-	MenuBuilder.AddMenuEntry(FIKRetargetCommands::Get().RunRetargeter, TEXT("Run Retargeter"), TAttribute<FText>(), TAttribute<FText>(),  EditorController->GetRetargeterModeIcon(ERetargeterOutputMode::RunRetarget));
-	MenuBuilder.AddMenuEntry(FIKRetargetCommands::Get().EditRetargetPose, TEXT("Edit Retarget Pose"), TAttribute<FText>(), TAttribute<FText>(), EditorController->GetRetargeterModeIcon(ERetargeterOutputMode::EditRetargetPose));
-	MenuBuilder.EndSection();
-	
-	return MenuBuilder.MakeWidget();
 }
 
 FName FIKRetargetEditor::GetToolkitFName() const
