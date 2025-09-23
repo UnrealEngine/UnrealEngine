@@ -21,6 +21,18 @@
 class FDataflowEditorToolkit;
 class UDataflowBaseContent;
 
+/**
+* Base class defining settings for Dataflow
+* Each part of the dataflow editor can define settings and assets can define instance of those settings
+* The interface does not define any method as it is only used as based class for those settings to be discovered and also recognized by the editor
+*/
+
+UCLASS(MinimalAPI)
+class UDataflowEditorSettings : public UObject
+{
+	GENERATED_BODY()
+};
+
 /** 
  * The actual asset editor class doesn't have that much in it, intentionally. 
  * 
@@ -62,11 +74,28 @@ public:
 	TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() { return TerminalContents; }
 	const TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() const { return TerminalContents; }
 
-	/** Get the registered tool catagories */
+	/** Get the registered tool categories */
 	const TArray<FName>& GetToolCategories() const { return ToolCategories; }
+
+	/** Get the editor settings */
+	template<typename T>
+	inline const T* FindEditorSettings() const 
+	{ 
+		for (const UDataflowEditorSettings* Settings : EditorSettings)
+		{
+			if (const T* TypedSettings = Cast<T>(Settings))
+			{
+				return TypedSettings;
+			}
+		}
+		return nullptr;
+	}
 
 	/** Registere tool categories available for that construction scene */
 	void RegisterToolCategories(const TArray<FName>& InToolCategrories) { ToolCategories = InToolCategrories; }
+
+	/** set the settings for this editor - this needs to be called before initialize for it to be applied */
+	UE_API void AddEditorSettings(const UDataflowEditorSettings* Settings);
 
 private :
 
@@ -90,6 +119,10 @@ private :
 	/** List of dataflow contents available in the graph and coming from all the terminal nodes */
 	UPROPERTY()
 	TArray<TObjectPtr<UDataflowBaseContent>> TerminalContents;
+
+	/** array of settings for this instance */
+	UPROPERTY()
+	TArray<TObjectPtr<const UDataflowEditorSettings>> EditorSettings;
 
 	/** List of tool categories registered for that editor */
 	TArray<FName> ToolCategories;

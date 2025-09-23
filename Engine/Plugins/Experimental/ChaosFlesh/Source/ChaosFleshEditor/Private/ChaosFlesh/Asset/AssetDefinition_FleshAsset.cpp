@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowEditorModule.h"
 #include "Dataflow/DataflowEditorToolkit.h"
+#include "Dataflow/DataflowSimulationScene.h"
 #include "Math/Color.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "Toolkits/SimpleAssetEditor.h"
@@ -73,6 +74,15 @@ EAssetCommandResult UAssetDefinition_FleshAsset::OpenAssets(const FAssetOpenArgs
 			{
 				UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 				UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
+				
+				if (UDataflowSimulationSettings* SimulationSettings = NewObject<UDataflowSimulationSettings>())
+				{
+					SimulationSettings->bIsSimulationPlayingByDefault = false;
+					SimulationSettings->bIsAsyncCachingSupported = true;
+					SimulationSettings->bIsAsyncCachingEnabledByDefault = true;
+					AssetEditor->AddEditorSettings(SimulationSettings);
+				}
+				
 				AssetEditor->RegisterToolCategories({"General"});
 
 				const TSubclassOf<AActor> ActorClass = StaticLoadClass(AActor::StaticClass(), nullptr,

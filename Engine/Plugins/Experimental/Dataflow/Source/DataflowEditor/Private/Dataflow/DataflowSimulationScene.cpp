@@ -77,6 +77,22 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 #endif
 
 	CreateSimulationScene();
+
+	// apply settings
+	if (const UDataflowSimulationSettings* Settings = InEditor->FindEditorSettings<UDataflowSimulationSettings>())
+	{
+		SetSimulationEnabled(Settings->bIsSimulationPlayingByDefault);
+
+		SceneDescription->CacheParams.bEnableAsyncCaching = Settings->bIsAsyncCachingSupported;
+		if (Settings->bIsAsyncCachingSupported)
+		{
+			SceneDescription->CacheParams.bAsyncCaching = Settings->bIsAsyncCachingEnabledByDefault;
+		}
+		else
+		{
+			SceneDescription->CacheParams.bAsyncCaching = false;
+		}
+	}
 }
 
 void FDataflowSimulationScene::OnObjectsReinstanced(const TMap<UObject*, UObject*>& ObjectsMap)
