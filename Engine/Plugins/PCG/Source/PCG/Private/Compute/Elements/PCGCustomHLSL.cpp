@@ -540,7 +540,9 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"float4 {0}_Sample(uint DataIndex, float2 TexCoords);\n"
 			"// Computes sample coordinates of the WorldPos relative to the texture data's bounds.\n"
 			"float4 {0}_SampleWorldPos(uint DataIndex, float3 WorldPos);\n"
-			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex);\n"),
+			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex);\n"
+			"float2 {0}_GetTexelSize(uint DataIndex);\n"
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
@@ -729,6 +731,9 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		OutputDeclarations += FString::Format(TEXT(
 			"uint {0}_GetNumData();\n"
 			"uint2 {0}_GetNumElements(uint DataIndex);\n"
+			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
+			"float2 {0}_GetTexelSize(uint DataIndex);\n"
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
 			"void {0}_Store(uint DataIndex, uint2 ElementIndex, float4 Value);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
 

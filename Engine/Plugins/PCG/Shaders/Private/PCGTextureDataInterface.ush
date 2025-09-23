@@ -44,8 +44,8 @@ float4 {DataInterfaceName}_TextureBounds[PCG_MAX_NUM_SRV_BINDINGS];
  *   - uint32 - SliceIndex (aka TextureIndex if bound to a TextureArray, 0 otherwise.)
  *   - uint32 - Dimension
  *   - uint32 - Sampler
- *   - uint32 - SizeX
- *   - uint32 - SizeY
+ *   - uint32 - ResolutionX
+ *   - uint32 - ResolutionY
  * - TextureInfo1
  * - TextureInfo2
  * - ...
@@ -71,6 +71,18 @@ void GetTextureInfoInternal_{DataInterfaceName}(uint InDataIndex, out uint OutBi
 		OutSliceIndex = 0u;
 		OutTextureDimension = 0u;
 		OutPointSample = 0u;
+	}
+}
+
+void GetTextureResolutionInternal_{DataInterfaceName}(uint InDataIndex, out uint2 OutResolution)
+{
+	if (InDataIndex >= 0u && InDataIndex < {DataInterfaceName}_NumTextureInfos)
+	{
+		OutResolution = {DataInterfaceName}_TextureInfos[InDataIndex * 2 + 1].xy;
+	}
+	else
+	{
+		OutResolution = (uint2)0;
 	}
 }
 
@@ -134,6 +146,24 @@ float2 GetTexCoords_{DataInterfaceName}(uint InDataIndex, float3 InWorldPos)
 
 	// Inverse lerp
 	return (InWorldPos.xy - Min) / Extents;
+}
+
+float2 GetTexelSize_{DataInterfaceName}(uint InDataIndex)
+{
+	uint2 Resolution;
+	GetTextureResolutionInternal_{DataInterfaceName}(InDataIndex, Resolution);
+
+	return 1.0f / float2(Resolution);
+}
+
+float2 GetTexelSizeWorld_{DataInterfaceName}(uint InDataIndex)
+{
+	const float2 Min = {DataInterfaceName}_TextureBounds[InDataIndex].xy;
+	const float2 Max = {DataInterfaceName}_TextureBounds[InDataIndex].zw;
+
+	uint2 Resolution;
+	GetTextureResolutionInternal_{DataInterfaceName}(InDataIndex, Resolution);
+	return (Max - Min) / float2(Resolution);
 }
 
 #define PCG_CONDITIONAL_TEXTURE_SAMPLE(Index) \
