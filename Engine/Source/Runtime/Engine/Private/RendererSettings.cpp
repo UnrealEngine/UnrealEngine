@@ -354,10 +354,6 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 		if ((PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, MobileShadingPath)))
 		{
-			if (MobileShadingPath.GetValue() == 0)
-			{
-				bMobileSupportDeferredOnOpenGL = 0;
-			}
 			if(MobileShadingPath.GetValue() == 1)
 			{
 				bMobilePostProcessing = 1;
@@ -490,11 +486,6 @@ bool URendererSettings::CanEditChange(const FProperty* InProperty) const
 		|| InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, ShadowMapMethod))
 	{
 		return !bForwardShading;
-	}
-
-	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bMobileSupportDeferredOnOpenGL)))
-	{
-		return MobileShadingPath.GetValue() > 0;
 	}
 
 	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bMobilePostProcessing)))

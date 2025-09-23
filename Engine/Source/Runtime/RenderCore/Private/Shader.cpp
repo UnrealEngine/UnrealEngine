@@ -2030,6 +2030,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 					KeyGen.AppendSeparator();
 					KeyGen.Append(TEXT("MobFCR"));
 				}
+
+				if (AreMobileScreenSpaceReflectionsEnabled(Platform))
+				{
+					KeyGen.AppendSeparator();
+					KeyGen.Append(TEXT("MobSSR"));
+				}
 			}
 		}
 
@@ -2068,12 +2074,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("MobFDP"));
-		}
-
-		if (AreMobileScreenSpaceReflectionsEnabled(Platform))
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("MobSSR"));
 		}
 
 		if (MobileAllowFramebufferFetch(Platform) == false)

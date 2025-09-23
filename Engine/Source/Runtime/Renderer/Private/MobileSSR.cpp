@@ -13,6 +13,7 @@ int32 GMobileScreenSpaceReflectionsSupported = 0;
 static FAutoConsoleVariableRef CVarMobileScreenSpaceReflections(
 	TEXT("r.Mobile.ScreenSpaceReflections"),
 	GMobileScreenSpaceReflectionsSupported,
+	TEXT("Caution: Affects only mobile Forward shading. Screen Space Reflections on mobile require TAA.\n")
 	TEXT("0: Mobile Renderer Screen Space Reflections disabled (default)\n"
 		 "1: Mobile Renderer Screen Space Reflections enabled\n"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
@@ -26,7 +27,14 @@ static FAutoConsoleVariableRef CVarMobileMobileSSRIntensity(
 
 bool IsMobileSSREnabled(const FViewInfo& View)
 {
-	return GMobileScreenSpaceReflectionsSupported && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflections(View) && (GMobileMobileSSRIntensity < 0.0f || GMobileMobileSSRIntensity > 0.0f);
+	const EShaderPlatform Platform = View.GetShaderPlatform();
+	
+	bool bDeferredWithFullDepth = false;
+	if (IsMobileDeferredShadingEnabled(Platform))
+	{
+		bDeferredWithFullDepth = (MobileUsesFullDepthPrepass(Platform) || !MobileAllowFramebufferFetch(Platform));
+	}
+	return (GMobileScreenSpaceReflectionsSupported || bDeferredWithFullDepth) && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflections(View) && (GMobileMobileSSRIntensity < 0.0f || GMobileMobileSSRIntensity > 0.0f);
 }
 
 EMobileSSRQuality ActiveMobileSSRQuality(const FViewInfo& View, bool bHasVelocityTexture)
