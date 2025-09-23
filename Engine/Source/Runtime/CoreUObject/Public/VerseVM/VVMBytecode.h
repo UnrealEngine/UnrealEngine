@@ -12,6 +12,12 @@
 #include "VVMMarkStackVisitor.h"
 #include "VVMVerse.h"
 
+// NOTE: (yiliang.siew) Silence these warnings for now in the cases below.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wswitch-enum"
+#endif
+
 namespace Verse
 {
 struct VProcedure;
@@ -384,3 +390,7 @@ struct FFailureContextId
 } // namespace Verse
 
 #endif // WITH_VERSE_VM
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
