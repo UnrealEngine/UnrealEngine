@@ -13,6 +13,8 @@
 #include "UsdWrappers/UsdRelationship.h"
 #include "UsdWrappers/UsdStage.h"
 
+#include "Math/Transform.h"
+
 #if USE_USD_SDK
 
 #include "USDIncludesStart.h"
