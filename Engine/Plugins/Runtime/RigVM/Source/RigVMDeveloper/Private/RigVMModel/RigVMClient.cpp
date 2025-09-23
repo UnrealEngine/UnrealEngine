@@ -435,8 +435,11 @@ URigVMController* FRigVMClient::GetController(const URigVMGraph* InModel) const
 		const FSoftObjectPath Key(InModel);
 		if(const TObjectPtr<URigVMController>* Controller = Controllers.Find(Key))
 		{
-			checkf(Controller->Get()->GetGraph() == InModel, TEXT("Controller %s contains unexpected graph."), *Controller->GetPathName());
-			return Controller->Get();
+			if  (!URigVMHost::IsGarbageOrDestroyed(Controller->Get()))
+			{
+				checkf(Controller->Get()->GetGraph() == InModel, TEXT("Controller %s contains unexpected graph."), *Controller->GetPathName());
+				return Controller->Get();
+			}
 		}
 	}
 	return nullptr;
@@ -476,13 +479,16 @@ URigVMController* FRigVMClient::GetOrCreateController(const URigVMGraph* InModel
 	{
 		if(URigVMController* Controller = GetController(InModel))
 		{
-			// We associate controllers to graphs via soft path, so they can match newly created graphs
-			// If this happens make sure the graph is correctly bound to the controller
-			if (!InModel->ModifiedEvent.IsBound())
+			if (IsValid(Controller))
 			{
-				const_cast<URigVMGraph*>(InModel)->OnModified().AddUObject(Controller, &URigVMController::HandleModifiedEvent);
+				// We associate controllers to graphs via soft path, so they can match newly created graphs
+				// If this happens make sure the graph is correctly bound to the controller
+				if (!InModel->ModifiedEvent.IsBound())
+				{
+					const_cast<URigVMGraph*>(InModel)->OnModified().AddUObject(Controller, &URigVMController::HandleModifiedEvent);
+				}
+				return Controller;
 			}
-			return Controller;
 		}
 		return CreateController(InModel);
 	}
@@ -1112,7 +1118,7 @@ URigVMController* FRigVMClient::CreateController(const URigVMGraph* InModel)
 	const FString ModelName = InModel ? InModel->GetName() : TEXT("__NullGraph");
 	const FName SafeControllerName = GetUniqueName(*FString::Printf(TEXT("%s_Controller"), *ModelName));
 	URigVMController* Controller = NewObject<URigVMController>(GetOuter(), ControllerClass, SafeControllerName);
-	Controllers.Add(InModel, Controller);
+	Controllers.FindOrAdd(InModel, nullptr) = Controller;
 	if(InModel && InModel->GetSchemaClass() != nullptr)
 	{
 		Controller->SetSchemaClass(InModel->GetSchemaClass());
