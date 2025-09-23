@@ -80,15 +80,17 @@ namespace Chaos::Filter
 	struct FInstanceData
 	{
 		FInstanceData() = default;
-		CHAOS_API FInstanceData(const uint32 ActorId, const uint32 ComponentId);
+		CHAOS_API FInstanceData(const uint32 InOwnerId, const uint32 ComponentId);
 
 		bool operator==(const FInstanceData&) const = default;
 		bool operator!=(const FInstanceData&) const = default;
 
 		CHAOS_API bool IsValid() const;
 
-		CHAOS_API uint32 GetActorId() const;
-		CHAOS_API void SetActorId(const uint32 InActorId);
+		UE_DEPRECATED(5.8, "Use GetOwnerId instead") CHAOS_API uint32 GetActorId() const;
+		UE_DEPRECATED(5.8, "Use SetOwnerId instead") CHAOS_API void SetActorId(const uint32 InActorId);
+		CHAOS_API uint32 GetOwnerId() const;
+		CHAOS_API void SetOwnerId(const uint32 InOwnerId);
 
 		UE_INTERNAL CHAOS_API uint32 GetComponentId() const;
 		UE_INTERNAL CHAOS_API void SetComponentId(const uint32 InComponentId);
@@ -97,7 +99,7 @@ namespace Chaos::Filter
 		friend class FShapeFilterBuilder;
 		friend FCombinedShapeFilterData;
 
-		uint32 ActorId = 0;
+		uint32 OwnerId = 0;
 		uint32 ComponentId = 0;
 		// TODO @ JoshD: Remove if possible
 		uint32 BodyIndex = 0;

@@ -279,7 +279,7 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 							continue;
 						}
 
-						uint32 ActorID = InstanceData.GetActorId();
+						uint32 ActorID = InstanceData.GetOwnerId();
 						if (SimInputs->CollisionQueryParams.GetIgnoredSourceObjects().Contains(ActorID))
 						{
 							PairModifier.Disable();

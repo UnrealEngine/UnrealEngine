@@ -78,25 +78,35 @@ namespace Chaos::Filter
 		Word3 |= MaskFilter << MaskFilterBitsOffset;
 	}
 
-	FInstanceData::FInstanceData(const uint32 ActorId, const uint32 ComponentId)
-		: ActorId(ActorId)
+	FInstanceData::FInstanceData(const uint32 OwnerId, const uint32 ComponentId)
+		: OwnerId(OwnerId)
 		, ComponentId(ComponentId)
 	{
 	}
 
 	bool FInstanceData::IsValid() const
 	{
-		return ActorId != 0 || ComponentId != 0 || BodyIndex != 0;
+		return OwnerId != 0 || ComponentId != 0 || BodyIndex != 0;
 	}
 
 	uint32 FInstanceData::GetActorId() const
 	{
-		return ActorId;
+		return GetOwnerId();
 	}
 
 	void FInstanceData::SetActorId(const uint32 InActorId)
 	{
-		ActorId = InActorId;
+		SetOwnerId(InActorId);
+	}
+	
+	uint32 FInstanceData::GetOwnerId() const
+	{
+		return OwnerId;
+	}
+
+	void FInstanceData::SetOwnerId(const uint32 InOwnerId)
+	{
+		OwnerId = InOwnerId;
 	}
 
 	uint32 FInstanceData::GetComponentId() const
@@ -393,7 +403,7 @@ namespace Chaos::Filter
 
 
 		FCombinedShapeFilterData CombinedShapeFilterData;
-		CombinedShapeFilterData.InstanceData.ActorId = QueryFilterData.Word0;
+		CombinedShapeFilterData.InstanceData.OwnerId = QueryFilterData.Word0;
 		CombinedShapeFilterData.InstanceData.ComponentId = SimFilterData.Word2;
 		CombinedShapeFilterData.InstanceData.BodyIndex = SimFilterData.Word0;
 
@@ -428,7 +438,7 @@ namespace Chaos::Filter
 		// We expect the word3's to always be equal in the transition period before removal of SimWord3.
 		ensure(ShapeFilterData.Word3 == ShapeFilterData.SimWord3);
 
-		OutQueryFilterData.Word0 = CombinedShapeFilterData.InstanceData.ActorId;
+		OutQueryFilterData.Word0 = CombinedShapeFilterData.InstanceData.OwnerId;
 		OutSimFilterData.Word2 = CombinedShapeFilterData.InstanceData.ComponentId;
 		OutSimFilterData.Word0 = CombinedShapeFilterData.InstanceData.BodyIndex;
 
@@ -481,7 +491,7 @@ namespace Chaos::Filter
 
 	void FShapeFilterBuilder::BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData, const uint32 Word3, FCombinedShapeFilterData& OutCombinedShapeFilterData)
 	{
-		OutCombinedShapeFilterData.InstanceData.ActorId = QueryFilterData.Word0;
+		OutCombinedShapeFilterData.InstanceData.OwnerId = QueryFilterData.Word0;
 		OutCombinedShapeFilterData.InstanceData.ComponentId = SimFilterData.Word2;
 		OutCombinedShapeFilterData.InstanceData.BodyIndex = SimFilterData.Word0;
 

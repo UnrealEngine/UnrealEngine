@@ -521,7 +521,7 @@ bool UWorld::ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, cl
 		for (Chaos::FShapeInstanceProxy* Shape : Shapes)
 		{
 			const Chaos::Filter::FInstanceData InstanceData = ChaosInterface::GetFilterInstanceData(*Shape);
-			uint32 ShapeActorID = InstanceData.GetActorId();
+			uint32 ShapeActorID = InstanceData.GetOwnerId();
 			ActorsToExclude.Add(ShapeActorID);
 		}
 

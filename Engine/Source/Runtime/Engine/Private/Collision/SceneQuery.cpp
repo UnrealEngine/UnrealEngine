@@ -706,7 +706,7 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 								OutRetryParams = Params;
 								// Ignore the actor that was hit (Check the shape data to be sure)
 								const Chaos::Filter::FInstanceData& FilterInstanceData = Traits::GetHits(HitBufferSync)->Shape->GetFilterInstanceData();
-								uint32 ActorIDFromShape = FilterInstanceData.GetActorId();
+								uint32 ActorIDFromShape = FilterInstanceData.GetOwnerId();
 								OutRetryParams.AddIgnoredActor(ActorIDFromShape);
 								if (ActorIDFromShape != ClusterUnionActor->GetUniqueID())
 								{
