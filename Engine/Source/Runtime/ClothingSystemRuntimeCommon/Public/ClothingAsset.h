@@ -47,6 +47,21 @@ namespace ClothingAssetUtils
 	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex);
 
 	/**
+	 * Return whether there are any cloth bindings whithin the skeletal mesh model.
+	 * Uses the cloth mapping data as the source predicate to match the behavior of GetAllMeshClothingAssetBindings().
+	 * @param SkeletalMesh The skeletal mesh to check the cloth binding from.
+	 */
+	UE_API bool HasAnyMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh);
+
+	/**
+	 * Return whether there are any cloth bindings whithin the skeletal mesh model LOD.
+	 * Uses the cloth mapping data as the source predicate to match the behavior of GetAllLodMeshClothingAssetBindings().
+	 * @param SkeletalMesh The skeletal mesh to check the cloth binding from.
+	 * @param LodIndex The specified LOD.
+	 */
+	UE_API bool HasAnyLodMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh, const int32 LodIndex);
+
+	/**
 	 * Given a skeletal mesh model, find all of the currently bound clothing assets and their binding information.
 	 * @param SkeletalMesh The skeletal mesh to extract binding from.
 	 * @param OutBindings The list of bindings to write to.
