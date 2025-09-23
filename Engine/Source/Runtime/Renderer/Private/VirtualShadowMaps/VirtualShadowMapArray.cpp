@@ -3763,6 +3763,19 @@ class FCompactViewsVSM_CS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FCompactViewsVSM_CS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapCompactViews.usf", "CompactViewsVSM_CS", SF_Compute);
 
+class FComputeExplicitChunkDrawsViewMask_CS : public FVirtualShadowMapGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FComputeExplicitChunkDrawsViewMask_CS);
+	SHADER_USE_PARAMETER_STRUCT(FComputeExplicitChunkDrawsViewMask_CS, FVirtualShadowMapGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumWorkGroups)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FViewDrawGroup >, InViewDrawRanges)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FInstanceCullingGroupWork >, InOutInstanceCullingWorkGroups)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FComputeExplicitChunkDrawsViewMask_CS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapComputeExplicitChunkDrawsViewMask.usf", "ComputeExplicitChunkDrawsViewMask", SF_Compute);
+
 void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 	FRDGBuilder& GraphBuilder,
 	FSceneRenderer& SceneRenderer,
@@ -3821,6 +3834,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 		FRDGBufferRef CompactedViews = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(Nanite::FPackedView), NaniteRenderPass.MaxCullingViews), TEXT("Shadow.Virtual.CompactedViews"));
 
 		const int32 NumViewDrawRanges = SceneInstanceCullingQuery->GetViewDrawGroups().Num();
+		// Future TODO: move the ViewDrawRanges out of the culling query.
 		FRDGBufferRef ViewDrawRanges = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.ViewDrawRanges"), SceneInstanceCullingQuery->GetViewDrawGroups());
 		
 		{
@@ -3856,6 +3870,24 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 				PassParameters,
 				// One group per primary view range now
 				FIntVector(NumViewDrawRanges, 1, 1)
+			);
+		}
+
+		// Patch up the ActiveViewMask of the explicit chunk draws. This needs to happen after view compaction so it can reference the views in the compacted buffer.
+		if (NaniteRenderPass.ExplicitChunkDrawInfo)
+		{
+			auto ComputeShader = SharedContext.ShaderMap->GetShader<FComputeExplicitChunkDrawsViewMask_CS>();
+			FComputeExplicitChunkDrawsViewMask_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FComputeExplicitChunkDrawsViewMask_CS::FParameters >();
+			PassParameters->NumWorkGroups = NaniteRenderPass.ExplicitChunkDrawInfo->NumChunks;
+			PassParameters->InViewDrawRanges = GraphBuilder.CreateSRV(ViewDrawRanges);
+			PassParameters->InOutInstanceCullingWorkGroups = GraphBuilder.CreateUAV(NaniteRenderPass.ExplicitChunkDrawInfo->ExplicitChunkDraws);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("ComputeExplicitChunkDrawsViewMask"),
+				ComputeShader,
+				PassParameters,
+				FComputeShaderUtils::GetGroupCountWrapped(PassParameters->NumWorkGroups, 64u)
 			);
 		}
 
@@ -3895,7 +3927,8 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 			ViewDrawRanges,
 			0,			// GPU provided view counts (multiview)
 			SceneInstanceCullingQuery,
-			nullptr		// OptionalInstanceDraws
+			nullptr,		// OptionalInstanceDraws
+			NaniteRenderPass.ExplicitChunkDrawInfo
 		);
 
 		if (bCsvLogEnabled)

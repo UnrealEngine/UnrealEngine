@@ -293,4 +293,6 @@ private:
 	// Tracking for a given frame/render of which passes we need - clear in BeginRender
 	bool bNeedVSMOnePassProjection = false;
 	bool bNeedMegaLightsProjection = false;
+
+	TArray<uint32, SceneRenderingAllocator> ExplicitChunkDrawInstanceIds;
 };

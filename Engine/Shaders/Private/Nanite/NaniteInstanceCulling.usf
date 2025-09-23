@@ -195,6 +195,7 @@ bool IsPrimitiveShown(FPrimitiveSceneData PrimitiveData, uint RenderFlags, bool 
 uint NumInstances;
 uint NumViews;
 int ImposterMaxPixels;
+uint IsExplicitDraw;
 
 StructuredBuffer<FInstanceDraw>			InInstanceDraws;
 Buffer<uint>							InOccludedInstancesArgs;
@@ -243,6 +244,7 @@ void InstanceCull(
 	ViewDrawGroup.NumViews = 1U;
 
 	const bool bIsPostPass = (CULLING_PASS == CULLING_PASS_OCCLUSION_POST);
+	const bool bIsExplicitDraw = IsExplicitDraw != 0;
 
 #if INSTANCE_CULL_USE_WORK_GROUP_BUFFER
 
@@ -347,7 +349,7 @@ void InstanceCull(
 
 	#if PRIMITIVE_FILTER
 		BRANCH
-		if ((InPrimitiveFilterBuffer[InstanceData.PrimitiveId >> 5u] & BitFieldMaskU32(1u, InstanceData.PrimitiveId & 31u)) != 0u)
+		if (!bIsExplicitDraw && (InPrimitiveFilterBuffer[InstanceData.PrimitiveId >> 5u] & BitFieldMaskU32(1u, InstanceData.PrimitiveId & 31u)) != 0u)
 		{
 			// Primitive has been filtered out
 			return;
@@ -357,7 +359,7 @@ void InstanceCull(
 		const bool bIsShadowPass = (DEPTH_ONLY != 0);
 		
 		BRANCH
-		if (!IsPrimitiveShown(PrimitiveData, RenderFlags, bIsShadowPass))
+		if (!bIsExplicitDraw && !IsPrimitiveShown(PrimitiveData, RenderFlags, bIsShadowPass))
 		{
 			// Primitive is not visible - cull it
 			return;
@@ -385,9 +387,9 @@ void InstanceCull(
 			// Check if the primitive is hidden in this view due to bOwnerNoSee or bOnlyOwnerSee
 			const uint NumOwnerShipPrimsPerView = Scene.NaniteOwnershipVisibility.PrimitivesPerView;
 			BRANCH
-			if (NumOwnerShipPrimsPerView > 0 && NaniteView.SceneRendererPrimaryViewId >= 0)
+			if (!bIsExplicitDraw && NumOwnerShipPrimsPerView > 0 && NaniteView.SceneRendererPrimaryViewId >= 0)
 			{
-				const uint HiddenPrimitivesIdx = Scene.NaniteOwnershipVisibility.PrimitivesPerView * NaniteView.SceneRendererPrimaryViewId + InstanceData.PrimitiveId;
+				const uint HiddenPrimitivesIdx = NumOwnerShipPrimsPerView * NaniteView.SceneRendererPrimaryViewId + InstanceData.PrimitiveId;
 				BRANCH
 				if ((Scene.NaniteOwnershipVisibility.HiddenPrimitives[HiddenPrimitivesIdx >> 5u] & BitFieldMaskU32(1u, HiddenPrimitivesIdx & 31u)) != 0u)
 				{
