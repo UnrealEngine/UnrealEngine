@@ -11,6 +11,7 @@
 #include "Misc/ConfigContext.h"
 #include "Misc/CommandLine.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Misc/EnumClassFlags.h"
 #include "PatchCheck.h"
 #include "Templates/Greater.h"
 #include "ShaderPipelineCache.h"
@@ -3430,7 +3431,15 @@ TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> FDefaultInstallBu
 		return MakeError(EInstallBundleResult::InitializationPending);
 	}
 
-	TSet<FName> BundlesToLoad = GatherBundlesForRequest(InBundleNames, RetInfo.InfoFlags);
+	TSet<FName> BundlesToLoad;
+	if (EnumHasAnyFlags(Flags, EInstallBundleRequestFlags::ExplicitUpdateList))
+	{
+		BundlesToLoad.Append(InBundleNames);
+	}
+	else
+	{
+		BundlesToLoad = GatherBundlesForRequest(InBundleNames, RetInfo.InfoFlags);
+	}
 	for (const FName& BundleName : BundlesToLoad)
 	{
 		const FBundleInfo* BundleInfo = BundleInfoMap.Find(BundleName);
