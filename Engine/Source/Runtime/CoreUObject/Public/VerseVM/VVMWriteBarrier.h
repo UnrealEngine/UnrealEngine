@@ -169,7 +169,7 @@ struct TWriteBarrier
 
 	TValue Get() const { return Value; }
 	template <typename TResult = TValue>
-	std::enable_if_t<bIsVValue, TResult> Follow() { return Get().Follow(); }
+	std::enable_if_t<bIsVValue, TResult> Follow() const { return Get().Follow(); }
 
 	// nb: operators "*" and "->" disabled for TWriteBarrier<VValue>;
 	//     use Get() + VValue member functions to check/access boxed values

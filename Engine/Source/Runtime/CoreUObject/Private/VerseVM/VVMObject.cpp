@@ -38,7 +38,7 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 			V_RETURN(Field->UProperty->ContainerPtrToValuePtr<VRestValue>(GetData(CppClassInfo))->Get(Context));
 		case EFieldType::Constant:
 		{
-			VValue FieldValue = Field->Value.Get();
+			VValue FieldValue = Field->Value.Follow();
 			V_DIE_IF(FieldValue.IsCellOfType<VProcedure>());
 			if (VFunction* Function = FieldValue.DynamicCast<VFunction>(); Function && !Function->HasSelf())
 			{
