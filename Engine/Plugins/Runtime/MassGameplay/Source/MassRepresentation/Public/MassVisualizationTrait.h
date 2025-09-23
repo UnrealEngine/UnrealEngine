@@ -55,6 +55,17 @@ public:
 	/** the property is marked like this to ensure it won't show up in UI */
 	UPROPERTY(EditDefaultsOnly, Category = "Mass|Visual")
 	bool bCanModifyRepresentationSubsystemClass = true;
+
+	/**
+	 * When True, ValidateParams() will require a valid StaticMeshInstanceDesc.
+	 *
+	 * When False, ValidateParams() skips checking the StaticMeshInstanceDesc.
+	 *
+	 * Use False when you expect a given Trait to have invalid StaticMeshInstanceDesc
+	 * settings, and you don't want errors logged when it occurs.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Mass|Visual", AdvancedDisplay)
+	bool bRequireValidStaticMeshInstanceDesc = true;
 #endif // WITH_EDITORONLY_DATA
 
 protected:

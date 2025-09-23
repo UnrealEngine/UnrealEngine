@@ -184,7 +184,8 @@ bool UMassVisualizationTrait::ValidateParams() const
 	{
 		// the SM config provided is not valid. We need to check if EMassRepresentationType::StaticMeshInstance
 		// is being used as any of the LODRepresentations. If so then we need to clear those out and report an error
-		if (StaticMeshInstanceDesc.IsValid() == false)
+		if (bRequireValidStaticMeshInstanceDesc == true
+			&& StaticMeshInstanceDesc.IsValid() == false)
 		{
 			for (int32 LODIndex = 0; LODIndex < EMassLOD::Max; ++LODIndex)
 			{
