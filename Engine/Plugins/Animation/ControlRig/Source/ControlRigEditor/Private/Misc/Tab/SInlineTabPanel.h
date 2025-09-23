@@ -69,6 +69,8 @@ public:
 
 private:
 
+	/** Displays the tab buttons. */
+	TSharedPtr<STabArea> TabArea;
 	/** Switches the content for the tabs */
 	TSharedPtr<SWidgetSwitcher> TabContentSwitcher;
 };

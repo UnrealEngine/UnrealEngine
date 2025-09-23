@@ -80,7 +80,7 @@ void SInlineTabPanel::Construct(const FArguments& InArgs)
 			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
 			.Padding(0.0f)
 			[
-				SNew(STabArea)
+				SAssignNew(TabArea, STabArea)
 					.Tabs(InlineTabPanel::Transform(InArgs._Tabs, SharedThis(this)))
 					.ActiveTabIndex(InArgs._ActiveTabIndex)
 					.Padding(InArgs._Padding)
@@ -119,6 +119,7 @@ void SInlineTabPanel::SwitchToTab(int32 InIndex) const
 {
 	if (ensure(InIndex >= 0 && InIndex < TabContentSwitcher->GetNumWidgets()))
 	{
+		TabArea->SetButtonActivated(InIndex);
 		TabContentSwitcher->SetActiveWidgetIndex(InIndex);
 	}
 }

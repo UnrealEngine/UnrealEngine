@@ -122,6 +122,25 @@ public:
 	/** Toggles the visibility of the selection sets widget. */
 	TSharedPtr< FUICommandInfo > ToggleSelectionSetsWidget;
 
+	/** Toggles the visibility of the anim layers window. */
+	TSharedPtr< FUICommandInfo > ToggleAnimLayersTab;
+	
+	/** Toggles the visibility of the anim pose library window. */
+	TSharedPtr< FUICommandInfo > TogglePoseLibraryTab;
+	
+	/** Toggles the visibility of the constrain window. */
+	TSharedPtr< FUICommandInfo > ToggleConstrainTab;
+
+	/** Opens the spaces tab in the constrain window. */
+	TSharedPtr< FUICommandInfo > OpenSpacesTab;
+	
+	/** Opens the constraints tab in the constrain window. */
+	TSharedPtr< FUICommandInfo > OpenConstraintsTab;
+	
+	/** Opens the snapper tab in the constrain window. */
+	TSharedPtr< FUICommandInfo > OpenSnapperTab;
+
+	
 	/**
 	 * Initialize commands
 	 */
