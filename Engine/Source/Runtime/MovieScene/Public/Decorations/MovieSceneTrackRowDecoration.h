@@ -18,6 +18,8 @@ public:
 
 	GENERATED_BODY()
 
+	UMovieSceneTrackRowDecoration();
+
 	UE_API void SetMuted(int32 InRowIndex, bool bMuted);
 	UE_API bool IsMuted(int32 InRowIndex) const;
 
