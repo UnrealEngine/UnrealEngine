@@ -35,8 +35,7 @@ bool FFolder::IsRootObjectPersistentLevel(const FRootObject& Key)
 TOptional<FFolder::FRootObject> FFolder::GetOptionalFolderRootObject(const ULevel* InLevel)
 {
 	TOptional<FFolder::FRootObject> Result;
-	check(InLevel);
-	if (InLevel)
+	if (ensure(InLevel))
 	{
 		if (InLevel->IsPersistentLevel())
 		{
