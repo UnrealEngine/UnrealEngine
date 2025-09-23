@@ -457,11 +457,6 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 			CurrentAsset = GroomCaches[0];
 		}
 	} 
-	
-	if(UGroomAsset* GroomAsset = Cast<UGroomAsset>(CurrentAsset))
-	{
-		UE::Groom::BuildGroomDataflowAsset(GroomAsset);
-	}
 
 	return CurrentAsset;
 }
