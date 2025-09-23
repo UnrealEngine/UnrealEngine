@@ -3333,6 +3333,10 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 			case ERigVMGraphNotifType::NodeRemoved:
 			{
 				const bool bAdded = InNotifType == ERigVMGraphNotifType::NodeAdded;
+				if (URigVMHost::IsGarbageOrDestroyed(InSubject))
+				{
+					break;
+				}
 
 				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 				{
@@ -3475,6 +3479,11 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 			case ERigVMGraphNotifType::PinRemoved:
 			case ERigVMGraphNotifType::PinRenamed:
 			{
+				if (URigVMHost::IsGarbageOrDestroyed(InSubject))
+				{
+					break;
+				}
+
 				// exposed pin changes like this (as well as type change etc)
 				// require to mark the blueprint as structurally modified,
 				// so that the instance actions work out.
