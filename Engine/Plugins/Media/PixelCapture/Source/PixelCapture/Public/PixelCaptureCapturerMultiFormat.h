@@ -140,6 +140,7 @@ protected:
 
 	IPixelCaptureCapturerSource* CapturerSource;
 
+	mutable FCriticalSection LayersGuard;
 	TSet<FIntPoint> LayerSizes;
 
 	TMap<int32, TSharedPtr<FPixelCaptureCapturerLayered>> FormatCapturers;

@@ -58,8 +58,12 @@ namespace UE::PixelStreaming2
 		{
 			return nullptr;
 		}
-		constexpr uint32					 WaitTimeMS = 500;
-		TSharedPtr<IPixelCaptureOutputFrame> Frame = FrameCapturer->WaitForFormat(Format, Resolution, WaitTimeMS);
+		TSharedPtr<IPixelCaptureOutputFrame> Frame = FrameCapturer->RequestFormat(Format, Resolution);
+		if (!Frame) 
+		{
+			return nullptr;
+		}
+		
 		CachedFormat.Add(Format, Frame);
 		return Frame.Get();
 	}

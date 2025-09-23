@@ -276,7 +276,7 @@ namespace UE::PixelStreaming2
 		if (CurrentCodec == EVideoCodec::VP8 || CurrentCodec == EVideoCodec::VP9)
 		{
 			// Request output format is I420 for VPX
-			TSharedPtr<IPixelCaptureOutputFrame> OutputFrame = Input->RequestFormat(PixelCaptureBufferFormat::FORMAT_I420);
+			TSharedPtr<IPixelCaptureOutputFrame> OutputFrame = Input->WaitForFormat(PixelCaptureBufferFormat::FORMAT_I420);
 			if (OutputFrame)
 			{
 				// Can remove binding now we have got the output in the format we need to send a FF
@@ -303,7 +303,7 @@ namespace UE::PixelStreaming2
 		}
 		else
 		{
-			TSharedPtr<IPixelCaptureOutputFrame> OutputFrame = Input->RequestFormat(PixelCaptureBufferFormat::FORMAT_RHI);
+			TSharedPtr<IPixelCaptureOutputFrame> OutputFrame = Input->WaitForFormat(PixelCaptureBufferFormat::FORMAT_RHI);
 			if (OutputFrame)
 			{
 				// Can remove binding now we have got the output in the format we need to send a FF
