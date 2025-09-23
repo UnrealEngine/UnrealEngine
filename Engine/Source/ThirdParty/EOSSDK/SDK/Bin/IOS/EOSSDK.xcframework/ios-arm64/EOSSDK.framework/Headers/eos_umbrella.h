@@ -41,7 +41,6 @@
 #include <EOSSDK/eos_playerdatastorage.h>
 #include <EOSSDK/eos_playerdatastorage_types.h>
 #include <EOSSDK/eos_presence.h>
-#include <EOSSDK/eos_presence_localized_types.h>
 #include <EOSSDK/eos_presence_types.h>
 #include <EOSSDK/eos_progressionsnapshot.h>
 #include <EOSSDK/eos_progressionsnapshot_types.h>
