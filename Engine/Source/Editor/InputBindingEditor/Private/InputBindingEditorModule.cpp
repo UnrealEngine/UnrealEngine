@@ -465,12 +465,33 @@ private:
 	{
 		FInputBindingManager::Get().SaveInputBindings();
 		GConfig->Flush(false, GEditorKeyBindingsIni);
+
+		// If the user has no user-defined chords, the file won't be saved
+		if (!IFileManager::Get().FileExists(*GEditorKeyBindingsIni))
+		{
+			return false;
+		}
+
 		return BackupFile(GEditorKeyBindingsIni, Filename);
 	}
 
 	// Handles importing input bindings from a file
 	bool HandleInputBindingsImport(const FString& Filename)
 	{
+		if (!IFileManager::Get().FileExists(*Filename))
+		{
+			return false;
+		}
+
+		FConfigFile TempConfig;
+		TempConfig.Read(Filename);
+
+		// Don't bother prompting for a restart if the file doesn't actually contain any user-defined chords
+		if (!TempConfig.Contains(TEXT("UserDefinedChords")))
+		{
+			return false;
+		}
+
 		if(EAppReturnType::Ok == ShowRestartWarning(LOCTEXT("ImportKeyBindings_Title", "Import Key Bindings")))
 		{
 			FUnrealEdMisc::Get().SetConfigRestoreFilename(Filename, GEditorKeyBindingsIni);
