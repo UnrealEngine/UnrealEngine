@@ -243,6 +243,14 @@ protected:
 	/** Create a new viewport widget. Can be subclassed to have customization around the viewport. */
 	PCGEDITOR_API virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget();
 
+	// TO BE REMOVED IN 5.8
+	// @todo_pcg
+	// Temporary boolean to force the Attribute List view to Update even if it is closed. To be set in the Editor Ctor.
+	UE_DEPRECATED(all, "Do not use.")
+	bool bForceRefreshAttributeEvenIfClosed = false;
+
+	friend SPCGEditorGraphAttributeListView;
+
 private:
 	/** Register PCG specific toolbar for the editor */
 	void RegisterToolbar() const;

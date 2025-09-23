@@ -636,6 +636,11 @@ void SPCGEditorGraphAttributeListView::Tick(const FGeometry& AllottedGeometry, c
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
+	OnTick();
+}
+
+void SPCGEditorGraphAttributeListView::OnTick()
+{
 	if (bNeedsRefresh)
 	{
 		bNeedsRefresh = false;
@@ -707,6 +712,14 @@ void SPCGEditorGraphAttributeListView::RequestRefresh()
 	bNeedsRefresh = true;
 	// When we ask for refresh, we should also release the hold on the visualized data
 	DataPtr = nullptr;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsOpen() && PCGEditorPtr.IsValid() && PCGEditorPtr.Pin()->bForceRefreshAttributeEvenIfClosed)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		RequestViewportRefresh();
+		OnTick();
+	}
 }
 
 void SPCGEditorGraphAttributeListView::RequestViewportRefresh()
@@ -810,6 +823,12 @@ const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData() 
 
 void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 {
+	// Don't refresh the list if we are not opened
+	if (!IsOpen())
+	{
+		return;
+	}
+
 	CacheColumnWidthVisibility();
 
 	HiddenAttributes = ListViewHeader->GetHiddenColumnIds();
@@ -1967,6 +1986,12 @@ bool SPCGEditorGraphAttributeListView::CanFocusOnSelection() const
 bool SPCGEditorGraphAttributeListView::IsViewportOpen() const
 {
 	return PCGEditorPtr.IsValid() && PCGEditorPtr.Pin()->IsPanelCurrentlyOpen(ViewportEditorPanel);
+}
+
+bool SPCGEditorGraphAttributeListView::IsOpen() const
+{
+	const int AttributeEditorPanel = static_cast<int>(EPCGEditorPanel::Attributes1) + WidgetEntryNumber;
+	return PCGEditorPtr.IsValid() && PCGEditorPtr.Pin()->IsPanelCurrentlyOpen(static_cast<EPCGEditorPanel>(AttributeEditorPanel));
 }
 
 
