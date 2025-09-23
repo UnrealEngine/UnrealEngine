@@ -190,6 +190,12 @@ void FShaderDiagnosticRemapper::AddStrippedLine(int32 StrippedLineNum, int32 Off
 	StrippedLineOffsets.Add(Offset);
 }
 
+void FShaderDiagnosticRemapper::Shrink()
+{
+	Blocks.Shrink();
+	StrippedLineOffsets.Shrink();
+}
+
 FShaderDiagnosticRemapper::FRemapData FShaderDiagnosticRemapper::GetRemapData(int32 StrippedLineNum) const
 {
 	if (StrippedLineNum >= 1 && StrippedLineNum <= StrippedLineOffsets.Num())
@@ -368,6 +374,7 @@ void FShaderPreprocessOutput::StripCode(bool bCopyOriginalPreprocessdSource)
 	check(OutStripped <= OutStrippedData + PreprocessedSourceStripped.Len());
 	// ShrinkToLen null terminates for us by virtue of adding zero'd SIMD padding
 	PreprocessedSourceStripped.ShrinkToLen((int32)(OutStripped - OutStrippedData));
+	Remapper.Shrink();
 
 	if (bCopyOriginalPreprocessdSource)
 	{

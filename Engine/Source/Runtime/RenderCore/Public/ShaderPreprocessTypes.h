@@ -32,6 +32,7 @@ private:
 	}
 	void AddSourceBlock(int32 OriginalLineNum, int32 StrippedLineNum, FString&& OriginalPath);
 	void AddStrippedLine(int32 StrippedLineNum, int32 Offset);
+	void Shrink();
 
 	struct FRemapData
 	{
