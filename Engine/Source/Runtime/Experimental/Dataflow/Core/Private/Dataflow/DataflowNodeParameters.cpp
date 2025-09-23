@@ -27,9 +27,24 @@ namespace UE::Dataflow
 			FData& Data = DataPerOutput.FindOrAdd(Connection->GetGuid());
 			Data.ExclusiveTimeMs = FMath::Max(Data.ExclusiveTimeMs, (float)FPlatformTime::ToMilliseconds64(TotalTime - ExternalTime));
 			Data.InclusiveTimeMs = FMath::Max(Data.InclusiveTimeMs, (float)FPlatformTime::ToMilliseconds64(TotalTime));
+			Data.NumCalls++;
 			Data.LastTimestamp = Connection->GetOwningNodeTimestamp();
 		}
 	}
+
+	void FContextPerfData::Append(const FContextPerfData& InPerfData)
+	{
+		for (const TPair<FGuid, FData>& InEntry: InPerfData.DataPerOutput)
+		{
+			const FData& InData = InEntry.Value;
+			FData& Data = DataPerOutput.FindOrAdd(InEntry.Key);
+			Data.ExclusiveTimeMs = FMath::Max(Data.ExclusiveTimeMs, InData.ExclusiveTimeMs);
+			Data.InclusiveTimeMs = FMath::Max(Data.InclusiveTimeMs, InData.InclusiveTimeMs);
+			Data.NumCalls = FMath::Max(Data.NumCalls, InData.NumCalls);
+			Data.LastTimestamp = FMath::Max(Data.LastTimestamp, InData.LastTimestamp);
+		}
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void FContextCallstack::Push(const FDataflowConnection* Connection)
@@ -240,6 +255,16 @@ namespace UE::Dataflow
 		return FTimestamp::Invalid;
 	}
 
+	const FContextPerfData& FContext::GetPerfData() const 
+	{ 
+#if DATAFLOW_EDITOR_EVALUATION
+		return PerfData; 
+#else
+		static const FContextPerfData Default;
+		return Default;
+#endif
+	}
+
 	FContextPerfData::FData FContext::GetPerfDataForNode(const FDataflowNode& Node) const
 	{
 		FContextPerfData::FData NodeData;
@@ -252,6 +277,7 @@ namespace UE::Dataflow
 				{
 					NodeData.ExclusiveTimeMs += OutputData->ExclusiveTimeMs;
 					NodeData.InclusiveTimeMs += OutputData->InclusiveTimeMs;
+					NodeData.NumCalls = FMath::Max(NodeData.NumCalls, OutputData->NumCalls);
 				}
 			}
 		}
@@ -276,6 +302,20 @@ namespace UE::Dataflow
 				}
 			}
 		}
+#endif
+	}
+
+	void FContext::AddExternalPerfData(const FContextPerfData& InPerfData)
+	{
+#if DATAFLOW_EDITOR_EVALUATION
+		PerfData.Append(InPerfData);
+#endif
+	}
+
+	void FContext::ClearAllPerfData()
+	{
+#if DATAFLOW_EDITOR_EVALUATION
+		PerfData.Reset();
 #endif
 	}
 

@@ -130,6 +130,13 @@ namespace UE::Dataflow::SubGraphNodes::Private
 		void SetCurrentArrayIndex(int32 Index) { CurrentArrayIndex = Index; }
 		int32 GetCurrentArrayIndex() const { return CurrentArrayIndex; }
 
+		void TransferPerfData()
+		{
+#if DATAFLOW_EDITOR_EVALUATION
+			ParentContext.AddExternalPerfData(GetPerfData());
+#endif
+		}
+
 		virtual UObject* AddAsset(const FString& AssetPath, const UClass* AssetClass) override
 		{
 			return ParentContext.AddAsset(AssetPath, AssetClass);
@@ -642,6 +649,7 @@ void FDataflowCallSubGraphNode::Evaluate(UE::Dataflow::FContext& Context, const 
 							}
 							SubGraphContext.ClearAllData();
 						}
+						SubGraphContext.TransferPerfData();
 					}
 					else
 					{
