@@ -57,6 +57,7 @@ class UPCGSettings;
 /**
  * Store the information about a type.
  * Used by FPCGDataTypeBaseId as the UScriptStruct (the meta-struct) and will have a "default object" initialized in the registry for the virtual calls.
+ * You can also add a "PCG_DataTypeDisplayName" meta tag to the UStruct to have a custom display name. Otherwise by default, it will keep what is at the right of `DataTypeInfo`.
  */
 USTRUCT()
 struct FPCGDataTypeInfo

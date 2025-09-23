@@ -51,13 +51,28 @@ FString FPCGDataTypeBaseId::ToString() const
 	{
 		return TEXT("Any");
 	}
+#if WITH_EDITOR
+	else if (Struct->HasMetaData(PCGObjectMetadata::DataTypeDisplayName))
+	{
+		return Struct->GetMetaData(PCGObjectMetadata::DataTypeDisplayName);
+	}
+#endif // WITH_EDITOR
 	else
 	{
 		// Strip `PCGDataTypeInfo` of the name
-		static const FString Prefix = FPCGDataTypeInfo::StaticStruct()->GetName();
+		static const FString Prefix = TEXT("DataTypeInfo");
+		static const int32 PrefixSize = Prefix.Len();
+
 		FString Result = Struct->GetName();
-		Result.RemoveFromStart(Prefix);
-		return Result;
+		const int32 PrefixIndex = Result.Find(Prefix);
+		if (PrefixIndex != INDEX_NONE)
+		{
+			return FString(FStringView(Result).RightChop(PrefixIndex + PrefixSize));
+		}
+		else
+		{
+			return Result;
+		}
 	}
 }
 
