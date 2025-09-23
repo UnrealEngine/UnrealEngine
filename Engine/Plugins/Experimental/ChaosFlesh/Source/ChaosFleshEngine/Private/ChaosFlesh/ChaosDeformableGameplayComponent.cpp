@@ -75,7 +75,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 
 	// Init inputs, and return if we have no candidates.
 	GeometryCollection::Facades::FConstraintOverrideCandidateFacade CnstrCandidates(
-		*GetRestCollection()->GetFleshCollection());
+		*GetRestCollection()->GetCollection());
 	if (!CnstrCandidates.IsValid())
 	{
 		return;
@@ -95,7 +95,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 
 	// Get bone weights for skinning vertices of the tetrahedron mesh.
 	GeometryCollection::Facades::FVertexBoneWeightsFacade BoneWeightsFacade(
-		*GetRestCollection()->GetFleshCollection());
+		*GetRestCollection()->GetCollection());
 	if (!BoneWeightsFacade.IsValid())
 	{
 		return;
@@ -106,7 +106,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 	const TManagedArray<FTransform3f>* RestTransforms = nullptr;
 	if (const UFleshAsset* FleshAsset = GetRestCollection())
 	{
-		if (TSharedPtr<const FFleshCollection> Rest = FleshAsset->GetFleshCollection())
+		if (const FFleshCollection* Rest = FleshAsset->GetCollection())
 		{
 			GeometryCollection::Facades::FTransformSource TransformSource(*Rest);
 			if (TransformSource.IsValid())
@@ -199,7 +199,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 					//FTransform RestInComponent = ComponentSpaceMatrix(SkeletalMeshComponent->GetSkeletalMeshAsset()->GetSkeleton()->GetReferenceSkeleton(), RefMat, Bones[j]);
 					//FVector LocalPoint = RestInComponent.TransformPosition(ToDouble(RestPos));
 					
-					TSharedPtr<const FFleshCollection> Collection = GetRestCollection()->GetFleshCollection();
+					const FFleshCollection* Collection = GetRestCollection()->GetCollection();
 					FVector3f LocalPoint = (*RestTransforms)[Bones[j]].InverseTransformPosition(RestPos);
 					if (const TManagedArray<FTransform3f>* ConstTransformsPtr = Collection->FindAttributeTyped<FTransform3f>(FName("ComponentTransform"), FName("ComponentTransformGroup")))
 					{

@@ -172,7 +172,6 @@ namespace Chaos::Softs
 		CHAOS_API void PushRestartPackage(int32 InFrame, FDeformableDataMap&& InPackage);
 
 		const FDeformableSolverProperties& GetProperties() const { return Property; }
-		void ResetGaussSeidelVariables();
 
 	private:
 
