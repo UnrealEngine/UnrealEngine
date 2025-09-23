@@ -21,6 +21,11 @@ void UCommonLazyWidget::SetLazyContent(const TSoftClassPtr<UUserWidget> SoftWidg
 	SetLazyContentInternal(SoftWidget, {});
 }
 
+void UCommonLazyWidget::SetLazyContentWithCallback(const TSoftClassPtr<UUserWidget> SoftWidget, const FOnWidgetCreated& OnCreatedCallback)
+{
+	SetLazyContentInternal<UUserWidget>(SoftWidget, [OnCreatedCallback](UUserWidget& Widget) { OnCreatedCallback.ExecuteIfBound(&Widget); });
+}
+
 void UCommonLazyWidget::LoadLazyContent()
 {
 	LoadLazyContent({});
