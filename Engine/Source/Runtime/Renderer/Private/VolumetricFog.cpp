@@ -381,6 +381,11 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 	}
 	
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return !IsMobilePlatform(Parameters.Platform);
+	}
+
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
@@ -1386,7 +1391,14 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	{
 		return;
 	}
-
+	const bool bIsMobilePlatform = IsMobileVolumetricFog(Scene->GetShaderPlatform());
+	// FVolumetricFogLightScatteringCS::FTemporalReprojection permutation is disabled on mobile
+	if (bIsMobilePlatform)
+	{
+		GVolumetricFogJitter = 0;
+		GVolumetricFogTemporalReprojection = 0;
+		GVolumetricFogInjectShadowedLightsSeparately = 0;
+	}
 	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::ComputeVolumetricFog);
@@ -1498,15 +1510,13 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(View.Family->FrameNumber - FrameOffsetIndex);
 		}
 
-		const bool bIsMobilePlatform = IsMobileVolumetricFog(View.GetShaderPlatform());
 
 		// Mobile has limited capacities with SRV binding so do not enable atlas sampling on there.
 		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::VolumetricFog) && !bIsMobilePlatform;
 
 		const bool bUseTemporalReprojection =
 			GVolumetricFogTemporalReprojection
-			&& View.ViewState
-			&& !bIsMobilePlatform;
+			&& View.ViewState;
 
 		IntegrationData.bTemporalHistoryIsValid =
 			bUseTemporalReprojection
