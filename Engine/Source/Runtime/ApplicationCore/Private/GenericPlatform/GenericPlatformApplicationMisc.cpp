@@ -18,6 +18,10 @@ bool FGenericPlatformApplicationMisc::CachedPhysicalScreenData = false;
 EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::CachedPhysicalScreenAccuracy = EScreenPhysicalAccuracy::Unknown;
 int32 FGenericPlatformApplicationMisc::CachedPhysicalScreenDensity = 0;
 
+EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::CachedPhysicalScreenDimensionsAccuracy = EScreenPhysicalAccuracy::Unknown;
+FVector2f FGenericPlatformApplicationMisc::CachedPhysicalScreenDimensions = FVector2f::ZeroVector;
+float FGenericPlatformApplicationMisc::CachedPhysicalScreenSize = 0.f;
+
 static int32 bEnableHighDPIAwareness = 1;
 
 FAutoConsoleVariableRef FGenericPlatformApplicationMisc::CVarEnableHighDPIAwareness(
@@ -115,22 +119,19 @@ void FGenericPlatformApplicationMisc:: ClipboardPaste(class FString& Dest)
 	Dest = FString();
 }
 
-EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::GetPhysicalScreenDensity(int32& ScreenDensity)
+void FGenericPlatformApplicationMisc::ComputePhysicalScreenData()
 {
-	if (!CachedPhysicalScreenData)
+	CachedPhysicalScreenAccuracy = FPlatformApplicationMisc::ComputePhysicalScreenDensity(CachedPhysicalScreenDensity);
+	if (CachedPhysicalScreenAccuracy == EScreenPhysicalAccuracy::Unknown)
 	{
-		CachedPhysicalScreenData = true;
-		CachedPhysicalScreenAccuracy = FPlatformApplicationMisc::ComputePhysicalScreenDensity(CachedPhysicalScreenDensity);
-		if (CachedPhysicalScreenAccuracy == EScreenPhysicalAccuracy::Unknown)
-		{
-			// If the screen density is unknown we use 96, which is the default on Windows,
-			// but it's also the assumed DPI scale of Slate internally for fonts.
-			CachedPhysicalScreenDensity = 96;
-		}
+		// If the screen density is unknown we use 96, which is the default on Windows,
+		// but it's also the assumed DPI scale of Slate internally for fonts.
+		CachedPhysicalScreenDensity = 96;
 	}
 
-	ScreenDensity = CachedPhysicalScreenDensity;
-	return CachedPhysicalScreenAccuracy;
+	CachedPhysicalScreenDimensionsAccuracy = FPlatformApplicationMisc::ComputePhysicalScreenDimensions(CachedPhysicalScreenDimensions, CachedPhysicalScreenSize);
+
+	CachedPhysicalScreenData = true;
 }
 
 EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::ComputePhysicalScreenDensity(int32& ScreenDensity)
@@ -139,3 +140,42 @@ EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::ComputePhysicalScreenDe
 	return EScreenPhysicalAccuracy::Unknown;
 }
 
+EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize)
+{
+	OutScreenDimensions = FVector2f::ZeroVector;
+	OutScreenSize = 0.f;
+	return EScreenPhysicalAccuracy::Unknown;
+}
+
+EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::GetPhysicalScreenDensity(int32& ScreenDensity)
+{
+	if (!CachedPhysicalScreenData)
+	{
+		ComputePhysicalScreenData();
+	}
+
+	ScreenDensity = CachedPhysicalScreenDensity;
+	return CachedPhysicalScreenAccuracy;
+}
+
+EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::GetPhysicalScreenDimensions(FVector2f& OutScreenDimensions)
+{
+	if (!CachedPhysicalScreenData)
+	{
+		ComputePhysicalScreenData();
+	}
+
+	OutScreenDimensions = CachedPhysicalScreenDimensions;
+	return CachedPhysicalScreenDimensionsAccuracy;
+}
+
+EScreenPhysicalAccuracy FGenericPlatformApplicationMisc::GetPhysicalScreenSize(float& OutScreenSize)
+{
+	if (!CachedPhysicalScreenData)
+	{
+		ComputePhysicalScreenData();
+	}
+
+	OutScreenSize = CachedPhysicalScreenSize;
+	return CachedPhysicalScreenDimensionsAccuracy;
+}

@@ -31,6 +31,7 @@ struct APPLICATIONCORE_API FIOSPlatformApplicationMisc : public FGenericPlatform
 	static void ClipboardPaste(class FString& Dest);
 
 	static EScreenPhysicalAccuracy ComputePhysicalScreenDensity(int32& ScreenDensity);
+	static EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
 
     static bool RequiresVirtualKeyboard();
     

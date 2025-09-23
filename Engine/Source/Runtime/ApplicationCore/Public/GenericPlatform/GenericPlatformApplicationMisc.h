@@ -302,10 +302,18 @@ struct FGenericPlatformApplicationMisc
 	 */
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy GetPhysicalScreenDensity(int32& OutScreenDensity);
 
+	static APPLICATIONCORE_API EScreenPhysicalAccuracy GetPhysicalScreenDimensions(FVector2f& OutScreenDimensions);
+
+	static APPLICATIONCORE_API EScreenPhysicalAccuracy GetPhysicalScreenSize(float& OutScreenSize);
+
 	/**
 	 * Gets the physical size of the screen if possible.  Some platforms lie, some platforms don't know.
 	 */
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy ComputePhysicalScreenDensity(int32& OutScreenDensity);
+
+	static APPLICATIONCORE_API EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
+
+	static void ComputePhysicalScreenData();
 
 	/**
 	 * If we know or can approximate the pixel density of the screen we will convert the incoming inches
@@ -387,5 +395,9 @@ protected:
 	static APPLICATIONCORE_API int32 CachedPhysicalScreenDensity;
 	static APPLICATIONCORE_API FAutoConsoleVariableRef CVarEnableHighDPIAwareness;
 	static APPLICATIONCORE_API FAutoConsoleVariableRef CVarAllowVirtualKeyboard;
+
+	static APPLICATIONCORE_API EScreenPhysicalAccuracy CachedPhysicalScreenDimensionsAccuracy;
+	static APPLICATIONCORE_API FVector2f CachedPhysicalScreenDimensions;
+	static APPLICATIONCORE_API float CachedPhysicalScreenSize;
 
 };

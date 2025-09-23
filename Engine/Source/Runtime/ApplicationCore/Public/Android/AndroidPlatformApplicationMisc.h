@@ -22,7 +22,11 @@ struct FAndroidApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void ClipboardCopy(const TCHAR* Str);
 	static APPLICATIONCORE_API void ClipboardPaste(class FString& Dest);
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy ComputePhysicalScreenDensity(int32& OutScreenDensity);
+	static APPLICATIONCORE_API EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
 	static APPLICATIONCORE_API void EnableMotionData(bool bEnable);
+
+	static EScreenPhysicalAccuracy GetNativePhysicalScreenDensity(int32& OutScreenDensity);
+	static void GetNativePhysicalScreenResolution(FIntVector2& OutScreenResolution);
 };
 
 typedef FAndroidApplicationMisc FPlatformApplicationMisc;
