@@ -8,7 +8,7 @@
 
 #if WITH_EDITOR
 #include "Delegates/Delegate.h"
-#include "Providers/SubmixAssetProvider.h"
+#include "Providers/AssetProvider.h"
 #endif // WITH_EDITOR
 
 namespace UE::Audio::Insights
@@ -25,14 +25,15 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#else
+#endif // !WITH_EDITOR
 		void RequestEntriesUpdate();
 
-		DECLARE_DELEGATE(FOnSubmixAssetsUpdated);
-		FOnSubmixAssetsUpdated OnSubmixAssetAdded;
-		FOnSubmixAssetsUpdated OnSubmixAssetRemoved;
-		FOnSubmixAssetsUpdated OnSubmixAssetListUpdated;
-#endif // !WITH_EDITOR
+		DECLARE_DELEGATE_OneParam(FOnSubmixChanged, const uint32 /*SubmixId*/);
+		FOnSubmixChanged OnSubmixAdded;
+		FOnSubmixChanged OnSubmixRemoved;
+
+		DECLARE_DELEGATE(FOnSubmixListUpdated);
+		FOnSubmixListUpdated OnSubmixListUpdated;
 
 	private:
 		virtual bool ProcessMessages() override;
@@ -40,9 +41,9 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		virtual void OnTimeControlMethodReset() override;
 
-		void HandleOnSubmixAssetAdded(const TSharedPtr<FSubmixDashboardEntry>& InSubmixDashboardEntry);
-		void HandleOnSubmixAssetRemoved(const uint32 InSubmixId);
-		void HandleOnSubmixAssetListUpdated(const TArray<TSharedPtr<FSubmixDashboardEntry>>& InSubmixAssetEntries);
+		void HandleOnSubmixAssetAdded(const FString& InAssetPath);
+		void HandleOnSubmixAssetRemoved(const FString& InAssetPath);
+		void HandleOnSubmixAssetListUpdated(const TArray<FString>& InAssetPaths);
 #else
 		TUniquePtr<FSubmixSessionCachedMessages> SessionCachedMessages;
 #endif // WITH_EDITOR
@@ -52,8 +53,8 @@ namespace UE::Audio::Insights
 		FSubmixMessages TraceMessages;
 
 #if WITH_EDITOR
-		FSubmixAssetProvider SubmixAssetProvider;
+		TAssetProvider<USoundSubmix> SubmixAssetProvider;
+		bool bAssetsUpdated = false;
 #endif // WITH_EDITOR
-
 	};
 } // namespace UE::Audio::Insights

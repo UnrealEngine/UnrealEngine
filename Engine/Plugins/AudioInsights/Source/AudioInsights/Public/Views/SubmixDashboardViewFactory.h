@@ -30,13 +30,17 @@ namespace UE::Audio::Insights
 		UE_API virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
 		UE_API virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
 
+		UE_API void UpdateAudioMeters();
+
 		UE_API virtual void SortTable() override;
 
+		void HandleOnSubmixAdded(const uint32 InSubmixId);
+		void HandleOnSubmixRemoved(const uint32 InSubmixId);
 		UE_API void RequestListRefresh();
 
 		TSharedPtr<FSubmixTraceProvider> SubmixProvider;
 
-		TMap<uint32, bool> SubmixCheckboxCheckedStates;
+		TSet<uint32> CheckedSubmixes;
 	};
 } // namespace UE::Audio::Insights
 

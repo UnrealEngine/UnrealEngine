@@ -34,6 +34,23 @@ namespace UE::Audio::Insights
 
 			return nullptr;
 		}
+#else
+		TSharedPtr<FAudioBusDashboardEntry> CreateEntryFromAsset(const FString& InAssetPath)
+		{
+			TSharedPtr<FAudioBusDashboardEntry> Entry = MakeShared<FAudioBusDashboardEntry>();
+			
+			const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(InAssetPath).ResolveObject());
+	
+			Entry->Timestamp = FPlatformTime::Seconds() - GStartTime;
+			Entry->AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
+
+			Entry->Name = InAssetPath;
+
+			Entry->AudioMeterInfo->NumChannels = AudioBus ? AudioBus->GetNumChannels() : 0;
+			Entry->AudioBusType = EAudioBusType::AssetBased;
+
+			return Entry;
+		}
 #endif // !WITH_EDITOR
 	}
 
@@ -284,6 +301,14 @@ namespace UE::Audio::Insights
 			}
 		});
 
+#if WITH_EDITOR
+		if (bAssetsUpdated)
+		{
+			OnAudioBusListUpdated.ExecuteIfBound();
+			bAssetsUpdated = false;
+		}
+#endif // WITH_EDITOR
+
 		return true;
 	}
 
@@ -293,37 +318,45 @@ namespace UE::Audio::Insights
 		AudioBusAssetProvider.RequestEntriesUpdate();
 	}
 
-	void FAudioBusTraceProvider::HandleOnAudioBusAssetAdded(const TSharedPtr<FAudioBusDashboardEntry>& InAudioBusDashboardEntry)
+	void FAudioBusTraceProvider::HandleOnAudioBusAssetAdded(const FString& InAssetPath)
 	{
+		using namespace FAudioBusTraceProviderPrivate;
+
 		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 		{
 			const TArray<FAudioDevice*> AudioDevices = DeviceManager->GetAudioDevices();
 
 			for (const FAudioDevice* AudioDevice : AudioDevices)
 			{
-				if (AudioDevice)
+				if (AudioDevice == nullptr)
 				{
-					const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, InAudioBusDashboardEntry->AudioBusId);
+					continue;
+				}
 
-					if (FoundAudioBusDashboardEntry == nullptr)
+				const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(InAssetPath).ResolveObject());
+				const uint32 AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
+
+				const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, AudioBusId);
+
+				if (FoundAudioBusDashboardEntry == nullptr)
+				{
+					UpdateDeviceEntry(AudioDevice->DeviceID, AudioBusId, [&InAssetPath](TSharedPtr<FAudioBusDashboardEntry>& Entry)
 					{
-						UpdateDeviceEntry(AudioDevice->DeviceID, InAudioBusDashboardEntry->AudioBusId, [&InAudioBusDashboardEntry](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+						if (!Entry.IsValid())
 						{
-							if (!Entry.IsValid())
-							{
-								// We need to take a deep copy to avoid sharing the same entry instance across different audio devices
-								Entry = MakeShared<FAudioBusDashboardEntry>(*InAudioBusDashboardEntry);
-							}
-						});
-					}
-
-					OnAudioBusAdded.ExecuteIfBound(InAudioBusDashboardEntry->AudioBusId);
+							Entry = CreateEntryFromAsset(InAssetPath);
+						}
+					});
 				}
+
+				++LastUpdateId;
+				OnAudioBusAdded.ExecuteIfBound(AudioBusId);
+				bAssetsUpdated = true;
 			}
 		}
 	}
 
-	void FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved(const uint32 InAudioBusId)
+	void FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved(const FString& InAssetPath)
 	{
 		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 		{
@@ -333,24 +366,29 @@ namespace UE::Audio::Insights
 			{
 				if (AudioDevice)
 				{
-					RemoveDeviceEntry(AudioDevice->DeviceID, InAudioBusId);
+					const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(InAssetPath).ResolveObject());
+					const uint32 AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
 
-					OnAudioBusRemoved.ExecuteIfBound(InAudioBusId);
+					RemoveDeviceEntry(AudioDevice->DeviceID, AudioBusId);
+
+					++LastUpdateId;
+					OnAudioBusRemoved.ExecuteIfBound(AudioBusId);
+					bAssetsUpdated = true;
 				}
 			}
 		}
 	}
 
-	void FAudioBusTraceProvider::HandleOnAudioBusAssetListUpdated(const TArray<TSharedPtr<FAudioBusDashboardEntry>>& InAudioBusAssetEntries)
+	void FAudioBusTraceProvider::HandleOnAudioBusAssetListUpdated(const TArray<FString>& InAssetPaths)
 	{
+		using namespace FAudioBusTraceProviderPrivate;
+
 		const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
 
 		if (DeviceManager == nullptr)
 		{
 			return;
 		}
-
-		DeviceDataMap.Reset();
 
 		for (const FAudioDevice* AudioDevice : DeviceManager->GetAudioDevices())
 		{
@@ -359,24 +397,29 @@ namespace UE::Audio::Insights
 				continue;
 			}
 
-			for (const auto& AudioBusDashboardEntry : InAudioBusAssetEntries)
+			for (const FString& AssetPath : InAssetPaths)
 			{
-				const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, AudioBusDashboardEntry->AudioBusId);
+				const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(AssetPath).ResolveObject());
+				const uint32 AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
+
+				const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, AudioBusId);
 
 				if (FoundAudioBusDashboardEntry == nullptr)
 				{
-					UpdateDeviceEntry(AudioDevice->DeviceID, AudioBusDashboardEntry->AudioBusId, [&AudioBusDashboardEntry](TSharedPtr<FAudioBusDashboardEntry>& Entry)
+					UpdateDeviceEntry(AudioDevice->DeviceID, AudioBusId, [&AssetPath](TSharedPtr<FAudioBusDashboardEntry>& Entry)
 					{
 						if (!Entry.IsValid())
 						{
-							Entry = MakeShared<FAudioBusDashboardEntry>(*AudioBusDashboardEntry);;
+							Entry = CreateEntryFromAsset(AssetPath);
 						}
 					});
 				}
 			}
 		}
 
+		++LastUpdateId;
 		OnAudioBusListUpdated.ExecuteIfBound();
+		bAssetsUpdated = true;
 	}
 #else
 	void FAudioBusTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
@@ -562,6 +605,7 @@ namespace UE::Audio::Insights
 	void FAudioBusTraceProvider::OnTimeControlMethodReset()
 	{
 		AudioBusAssetProvider.RequestEntriesUpdate();
+		OnAudioBusListUpdated.ExecuteIfBound();
 	}
 #endif
 } // namespace UE::Audio::Insights
