@@ -70,6 +70,12 @@ int FBackChannelOSCMessage::Read(const TCHAR* InName, FString& Value)
 	}
 	else*/
 	{
+		if (TagIndex == TagString.Len())
+		{
+			UE_LOG(LogBackChannel, Error, TEXT("OSCMessage: no more tags!"));
+			return 1;
+		}
+
 		TCHAR CurrentTag = TagString[TagIndex];
 
 		if (CurrentTag != 's')
