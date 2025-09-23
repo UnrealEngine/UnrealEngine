@@ -274,7 +274,7 @@ namespace UE::StateTree::Compiler
 	}
 
 	template<typename... T>
-	bool IsPropertyChildOfAnyStruct(const FStateTreeBindableStructDesc& Struct, FPropertyBindingPath Path)
+	bool IsPropertyChildOfAnyStruct(const FStateTreeBindableStructDesc& Struct, const FPropertyBindingPath& Path)
 	{
 		TArray<FPropertyBindingPathIndirection> Indirection;
 		const bool bResolved = Path.ResolveIndirections(Struct.Struct, Indirection);
@@ -494,7 +494,7 @@ bool FStateTreeCompiler::Compile(TNotNull<UStateTree*> InStateTree)
 		return FailCompilation();
 	}
 	StateTree->NumContextData = static_cast<uint16>(ContextDataIndex);
-	
+
 	if (!CreateStates())
 	{
 		return FailCompilation();
@@ -2605,7 +2605,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 
 		// Update the source structs only if we have value for it. For some sources (e.g. context structs) we know only type, and in that case there are no instance structs.
 		const FStateTreeDataView SourceValue = IDToStructValue[SourceStructID];
-		if (SourceValue.IsValid())
+		if (SourceValue.GetStruct() != nullptr)
 		{
 			if (!Binding.GetMutableSourcePath().UpdateSegmentsFromValue(SourceValue))
 			{
