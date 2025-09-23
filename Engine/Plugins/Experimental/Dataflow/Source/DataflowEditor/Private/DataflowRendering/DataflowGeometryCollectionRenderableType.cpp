@@ -90,8 +90,9 @@ namespace UE::Dataflow::Private
 				{
 					if (DynamicMeshes[TransformIndex].VertexCount() > 0)
 					{
-						const FName ComponentName = BoneNameAttribute ? FName((*BoneNameAttribute)[TransformIndex]) :
-								FName(TEXT("Bone_Dynamic_Mesh_") + FString::FromInt(TransformIndex));
+						static const FString DefaultBoneString = TEXT("Geometry_Collection_Bone");
+						const FString ComponentNamePostFix = BoneNameAttribute ? (*BoneNameAttribute)[TransformIndex] : DefaultBoneString;
+						const FName ComponentName = FName(FString::Printf(TEXT("[%03d]_%s"), TransformIndex, *ComponentNamePostFix));
 						if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(ComponentName))
 						{
 							Component->SetCastShadow(false);

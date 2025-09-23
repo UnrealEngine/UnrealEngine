@@ -56,8 +56,10 @@ namespace UE::Dataflow::Private
 			if (Collection.HasAttribute(ProximityAttributeName, FGeometryCollection::GeometryGroup) &&
 				Collection.HasAttribute(BoundingBoxAttributeName, FGeometryCollection::GeometryGroup))
 			{
-				UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>();
-				ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>();
+				static const FName PointComponentName = TEXT("Connectivity_Points");
+				UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>(PointComponentName);
+				static const FName LineComponentName = TEXT("Connectivity_Lines");
+				ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName);
 
 				if (PointComponent && LineComponent)
 				{

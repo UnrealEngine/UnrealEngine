@@ -30,11 +30,12 @@ namespace UE::Dataflow
 		template<typename T UE_REQUIRES(TIsDerivedFrom<T, UPrimitiveComponent>::Value)>
 		T* AddNewComponent(FName ComponentName = NAME_None, UObject* ComponentParent = nullptr)
 		{
-			// Todo: Will need to fix the name clashing
-			//const FName ObjectName = MakeUniqueObjectName(ObjectOwner, T::StaticClass(), FName(ComponentName));
+			UObject* ParentObject = ComponentParent ? ComponentParent : RootActor;
+
+			const FName ObjectName = MakeUniqueObjectName(ParentObject, T::StaticClass(), FName(ComponentName));
 			
 			// for now always allocate a new one - in the future we could use a pool 
-			T* NewComponent = ComponentParent ? NewObject<T>(ComponentParent) : NewObject<T>(RootActor);
+			T* NewComponent = NewObject<T>(ParentObject, ObjectName);
 			if (NewComponent)
 			{
 				Components.Add(NewComponent);

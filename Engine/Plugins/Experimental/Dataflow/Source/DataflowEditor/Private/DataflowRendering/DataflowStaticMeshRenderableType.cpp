@@ -30,7 +30,7 @@ namespace UE::Dataflow::Private
 		{
 			if (const TObjectPtr<UStaticMesh> StaticMesh = GetStaticMesh(Instance, nullptr))
 			{
-				if (UStaticMeshComponent* Component = OutComponents.AddNewComponent<UStaticMeshComponent>())
+				if (UStaticMeshComponent* Component = OutComponents.AddNewComponent<UStaticMeshComponent>(StaticMesh->GetFName()))
 				{
 					Component->SetStaticMesh(StaticMesh);
 				}
