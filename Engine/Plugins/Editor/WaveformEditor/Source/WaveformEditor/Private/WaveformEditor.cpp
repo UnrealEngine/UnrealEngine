@@ -239,6 +239,13 @@ void FWaveformEditor::AddDefaultTransformations()
 			
 			if (TransformationClass)
 			{
+				if (TransformationClass == UWaveformTransformationTrimFade::StaticClass())
+				{
+					UE_LOG(LogWaveformEditor, Warning, TEXT("UWaveformTransformationTrimFade is already added automatically and removed if unused. Remove it from LaunchTransformations TSet."));
+
+					continue;
+				}
+
 				EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
 
 				if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
