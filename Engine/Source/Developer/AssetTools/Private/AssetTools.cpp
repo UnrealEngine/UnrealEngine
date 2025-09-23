@@ -6440,7 +6440,8 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsWithDialogImplementation(const FSt
 		if (OpenFilenames.Num() > 0)
 		{
 			UFactory* ChosenFactory = nullptr;
-			if (FilterIndex > 0)
+			// A filter may have been chosen but most likely for convenience, let ImportAssets decipher that.
+			if (!UInterchangeManager::IsInterchangeImportEnabled() && FilterIndex > 0)
 			{
 				ChosenFactory = *FilterIndexToFactory.Find(FilterIndex);
 			}
