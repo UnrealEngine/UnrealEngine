@@ -18,7 +18,7 @@ int32 SMutableExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	static constexpr float HalfWireThickness = WireThickness / 2.0f;
 	
 	static const FName NAME_VerticalBarBrush = TEXT("WhiteBrush");
-	const float Indent = IndentAmount.Get(10.f);
+	const float Indent = GetIndentAmount();
 	const FSlateBrush* VerticalBarBrush = (StyleSet == nullptr) ? nullptr : StyleSet->GetBrush(NAME_VerticalBarBrush);
 
 	if (ShouldDrawWires.Get() == true && VerticalBarBrush != nullptr)

@@ -16,7 +16,7 @@ public:
 	void Construct(const FArguments& InArgs, const FCustomExpanderData& ActionMenuData)
 	{
 		OwnerRowPtr = ActionMenuData.TableRow;
-		IndentAmount = InArgs._IndentAmount;
+		SetIndentAmount(InArgs._IndentAmount);
 		if (!ActionMenuData.RowAction.IsValid())
 		{
 			SExpanderArrow::FArguments SuperArgs;

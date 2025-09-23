@@ -42,7 +42,7 @@ int32 SNavigationToolExpanderArrow::OnPaint(const FPaintArgs& InArgs
 	if (VerticalBarBrush && ShouldDrawWires.Get())
 	{
 		const FLinearColor WireColor = WireTint.Get(FLinearColor(0.1f, 0.1f, 0.1f, 0.25f));
-		const float Indent = IndentAmount.Get(10.f);
+		const float Indent = GetIndentAmount();
 
 		const TSharedPtr<ITableRow> OwnerRow = OwnerRowPtr.Pin();
 		check(OwnerRow.IsValid());

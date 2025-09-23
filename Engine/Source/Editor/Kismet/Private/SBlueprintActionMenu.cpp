@@ -750,7 +750,7 @@ void SBlueprintActionMenu::Tick(const FGeometry& AllottedGeometry, const double 
 void SBlueprintActionMenuExpander::Construct(const FArguments& InArgs, const FCustomExpanderData& ActionMenuData)
 {
 	OwnerRowPtr  = ActionMenuData.TableRow;
-	IndentAmount = InArgs._IndentAmount;
+	SetIndentAmount(InArgs._IndentAmount);
 	ActionPtr    = ActionMenuData.RowAction;
 
 	if (!ActionPtr.IsValid())

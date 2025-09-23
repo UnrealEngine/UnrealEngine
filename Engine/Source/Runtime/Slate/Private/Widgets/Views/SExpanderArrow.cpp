@@ -10,10 +10,15 @@ SLATE_IMPLEMENT_WIDGET(SExpanderArrow)
 void SExpanderArrow::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ShouldDrawWires, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BaseIndentLevelAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, IndentAmountAttribute, EInvalidateWidgetReason::Layout);
 }
 
 SExpanderArrow::SExpanderArrow()
-	: ShouldDrawWires(*this, false)
+	: StyleSet(nullptr)
+	, ShouldDrawWires(*this, false)
+	, IndentAmountAttribute(*this, 10.0f)
+	, BaseIndentLevelAttribute(*this, 0)
 {
 
 }
@@ -24,8 +29,8 @@ void SExpanderArrow::Construct( const FArguments& InArgs, const TSharedPtr<class
 {
 	OwnerRowPtr = TableRow;
 	StyleSet = InArgs._StyleSet;
-	IndentAmount = InArgs._IndentAmount;
-	BaseIndentLevel = InArgs._BaseIndentLevel;
+	SetIndentAmount(InArgs._IndentAmount);
+	SetBaseIndentLevel(InArgs._BaseIndentLevel);
 	ShouldDrawWires.Assign(*this, InArgs._ShouldDrawWires);
 
 	this->ChildSlot
@@ -70,7 +75,7 @@ int32 SExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	//
 
 	static const FName NAME_VerticalBarBrush = TEXT("WhiteBrush");
-	const float Indent = IndentAmount.Get(10.f);
+	const float Indent = IndentAmountAttribute.Get();
 	const FSlateBrush* VerticalBarBrush = (StyleSet == nullptr) ? nullptr : StyleSet->GetBrush(NAME_VerticalBarBrush);
 
 	if (ShouldDrawWires.Get() == true && VerticalBarBrush != nullptr)
@@ -169,6 +174,16 @@ FReply SExpanderArrow::OnArrowClicked()
 	return FReply::Handled();
 }
 
+void SExpanderArrow::SetIndentAmount(TAttribute<float> InIndentAmount)
+{
+	IndentAmountAttribute.Assign(*this, MoveTemp(InIndentAmount));
+}
+
+void SExpanderArrow::SetBaseIndentLevel(TAttribute<int32> InBaseIndentLevel)
+{
+	BaseIndentLevelAttribute.Assign(*this,  MoveTemp(InBaseIndentLevel));
+}
+
 /** @return Visible when has children; invisible otherwise */
 EVisibility SExpanderArrow::GetExpanderVisibility() const
 {
@@ -178,8 +193,8 @@ EVisibility SExpanderArrow::GetExpanderVisibility() const
 /** @return the margin corresponding to how far this item is indented */
 FMargin SExpanderArrow::GetExpanderPadding() const
 {
-	const int32 NestingDepth = FMath::Max(0, OwnerRowPtr.Pin()->GetIndentLevel() - BaseIndentLevel.Get());
-	const float Indent = IndentAmount.Get(10.f);
+	const int32 NestingDepth = FMath::Max(0, OwnerRowPtr.Pin()->GetIndentLevel() - BaseIndentLevelAttribute.Get());
+	const float Indent = IndentAmountAttribute.Get();
 	return FMargin( NestingDepth * Indent, 0,0,0 );
 }
 

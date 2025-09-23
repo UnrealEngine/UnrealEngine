@@ -81,8 +81,8 @@ class SOptimusEditorExpanderArrow : public SExpanderArrow
 
 	FMargin GetExpanderPadding_Extended() const
 	{
-		const int32 NestingDepth = FMath::Max(0, OwnerRowPtr.Pin()->GetIndentLevel() - BaseIndentLevel.Get());
-		const float Indent = IndentAmount.Get(8.0f);
+		const int32 NestingDepth = FMath::Max(0, OwnerRowPtr.Pin()->GetIndentLevel() - GetBaseIndentLevel());
+		const float Indent = GetIndentAmount();
 		return bLeftAligned ? FMargin(NestingDepth * Indent, 0, 0, 0) : FMargin(0, 0, NestingDepth * Indent, 0);
 	}
 	

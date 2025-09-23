@@ -14,6 +14,12 @@
 class ITableRow;
 class SButton;
 
+template<>
+struct TWidgetTypeTraits<class SExpanderArrow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Expander arrow and indentation component that can be placed in a TableRow
  * of a TreeView. Intended for use by TMultiColumnRow in TreeViews.
@@ -49,6 +55,21 @@ protected:
 	/** Invoked when the expanded button is clicked (toggle item expansion) */
 	SLATE_API FReply OnArrowClicked();
 
+	SLATE_API void SetIndentAmount(TAttribute<float> InIndentAmount);
+	SLATE_API void SetBaseIndentLevel(TAttribute<int32> InBaseIndentLevel);
+	float GetIndentAmount() const { return IndentAmountAttribute.Get(); }
+	int32 GetBaseIndentLevel() const { return BaseIndentLevelAttribute.Get(); }
+
+	TSlateAttributeRef<float> GetIndentAmountAttribute() const
+	{
+		return TSlateAttributeRef<float>{SharedThis(this), IndentAmountAttribute};
+	}
+
+	TSlateAttributeRef<int32> GetBaseIndentLevelAttribute() const
+	{
+		return TSlateAttributeRef<int32>{SharedThis(this), BaseIndentLevelAttribute};
+	}
+
 	/** @return Visible when has children; invisible otherwise */
 	SLATE_API EVisibility GetExpanderVisibility() const;
 
@@ -66,12 +87,22 @@ protected:
 	/** The slate style to use */
 	const ISlateStyle* StyleSet;
 
+#if WITH_EDITORONLY_DATA
 	/** The amount of space to indent at each level */
-	TAttribute<float> IndentAmount;
+	UE_DEPRECATED(5.7, "Use SetIndentAmount / GetIndentAmount / GetIndentAmountAttribute")
+	TSlateDeprecatedTAttribute<float> IndentAmount;
 
 	/** The level in the tree that begins the indention amount */
-	TAttribute<int32> BaseIndentLevel;
+	UE_DEPRECATED(5.7, "Use SetBaseIndentLevel / GetBaseIndentLevel / GetBaseIndentLevelAttribute")
+	TSlateDeprecatedTAttribute<int32> BaseIndentLevel;
+#endif
 
 	/** Whether to draw the wires that visually reinforce the tree hierarchy. */
 	TSlateAttribute<bool> ShouldDrawWires;
+
+private:
+	/** The amount of space to indent at each level */
+	TSlateAttribute<float> IndentAmountAttribute;
+	/** The level in the tree that begins the indention amount */
+	TSlateAttribute<int32> BaseIndentLevelAttribute;
 };
