@@ -106,7 +106,9 @@ struct FLiveLinkFaceTakeInfo
 	FString GetOutputDirectory(const FString& InTakesOriginDirectory) const;
 	float GetTakeDurationInSeconds() const;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMetaHumanTakeInfo ConvertToMetaHumanTakeInfo(const FString& InTakesOriginDirectory) const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 class FLiveLinkFaceMetadataParser
@@ -120,11 +122,13 @@ public:
 	static bool ParseThumbnail(const FString& InTakeDirectory, FLiveLinkFaceTakeInfo& OutTakeInfo);
 
 private:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static TValueOrError<FLiveLinkFaceTakeMetadata, FMetaHumanCaptureError> ParseTakeMetadata(const TSharedPtr<FJsonObject> JsonObject);
 	static TOptional<FMetaHumanCaptureError> ParseString(const TSharedPtr<FJsonObject> JsonObject, const FString& Key, FString &OutString);
 	static TOptional<FMetaHumanCaptureError> ParseNumber(const TSharedPtr<FJsonObject> JsonObject, const FString& Key, int32 &OutNumber);
 	static TOptional<FMetaHumanCaptureError> ParseBool(const TSharedPtr<FJsonObject> JsonObject, const FString& Key, bool &OutBool);
 	static FMetaHumanCaptureError CreateErrorForMissingJsonKey(const FString& Key);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static TArray<TSharedPtr<class FJsonValue>> ParseJsonArrayFromFile(const FString& InFilePath);
 	static TSharedPtr<class FJsonObject> ParseJsonObjectFromFile(const FString& InFilePath);
 };

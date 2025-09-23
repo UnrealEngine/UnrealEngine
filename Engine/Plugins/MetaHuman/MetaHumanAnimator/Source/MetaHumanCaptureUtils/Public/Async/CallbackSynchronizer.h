@@ -44,7 +44,8 @@ struct FFunctionTraits<Return(*)(Args ...)>
 	using FnType = Return(Args ...);
 };
 
-class FCallbackSynchronizer : public TSharedFromThis<FCallbackSynchronizer>
+class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureUtils is deprecated. This functionality is now available in the CaptureManagerCore/CaptureUtils module") 
+	FCallbackSynchronizer : public TSharedFromThis<FCallbackSynchronizer>
 {
 public:
 	DECLARE_DELEGATE(FAfterAllDelegate);
