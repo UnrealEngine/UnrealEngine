@@ -322,7 +322,7 @@ void AWorldPartitionHLOD::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
-	if (ObjectSaveContext.IsProceduralSave())
+	if (ObjectSaveContext.IsFromAutoSave())
 	{
 		return;
 	}
