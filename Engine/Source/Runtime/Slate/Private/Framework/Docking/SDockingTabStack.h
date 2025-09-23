@@ -258,7 +258,7 @@ private:
 	/** Moves the foreground tab to a sidebar */
 	SLATE_API void MoveForegroundTabToSidebar();
 
-	/** Show/Hide the tab well; do it smoothly with an animation */
+	/** Toggle the locked state of tabs */
 	SLATE_API void ToggleForegroundTabLocked();
 
 	/** Unhides the tab well, revealing all tab headers */
@@ -281,7 +281,7 @@ private:
 	/** @return true if the specified tab can be moved to a sidebar */
 	SLATE_API bool IsTabAllowedInSidebar(TSharedPtr<SDockTab> Tab) const;
 
-	/** @return true if the specified tab can ever be locked/unlocked, currently only the HomeScreen and the LevelEditor can't be locked/unlocked from users */
+	/** @return true if the current foreground tab can ever be locked/unlocked, currently only the HomeScreen and the LevelEditor can't be locked/unlocked from users */
 	SLATE_API bool CanChangeTabLock() const;
 
 	/** The tab well widget shows all tabs, keeps track of the selected tab, allows tab rearranging, etc. */
