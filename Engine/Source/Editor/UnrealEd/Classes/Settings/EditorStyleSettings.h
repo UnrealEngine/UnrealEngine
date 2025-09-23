@@ -152,7 +152,7 @@ public:
 	uint32 bShowNativeComponentNames:1;
 
 	/** When enabled, the Editor Preferences and Project Settings menu items in the main menu will be expanded with sub-menus for each settings section. */
-	UPROPERTY(EditAnywhere, config, Category=UserInterface, AdvancedDisplay)
+	UPROPERTY(EditAnywhere, config, Category=UserInterface, AdvancedDisplay, meta = (ConfigRestartRequired = true))
 	uint32 bExpandConfigurationMenus:1;
 
 	/** When enabled, the project subsection of the File menu will be shown. */
