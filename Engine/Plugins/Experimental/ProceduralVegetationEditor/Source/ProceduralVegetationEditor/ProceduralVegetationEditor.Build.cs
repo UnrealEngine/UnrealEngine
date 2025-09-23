@@ -8,13 +8,6 @@ public class ProceduralVegetationEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(
-			new string[]
-			{
-				// ... add other public dependencies that you statically link with here ...
-			}
-		);
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -32,22 +25,31 @@ public class ProceduralVegetationEditor : ModuleRules
 				"GeometryCollectionEngine",
 				"GeometryCore",
 				"GeometryFramework",
+				"GeometryScriptingCore",
 				"InputCore",
 				"Json",
 				"JsonUtilities",
 				"LevelEditor",
 				"MeshConversionEngineTypes",
+				"MeshDescription",
+				"MeshConversion",
+				"ModelingComponents",
 				"PCG",
 				"PCGEditor",
 				"ProceduralVegetation",
 				"Projects",
 				"PropertyEditor",
+				"PlanarCut",
 				"RenderCore",
 				"Slate",
 				"SlateCore",
+				"SkeletalMeshDescription",
+				"StaticMeshDescription",
 				"ToolMenus",
 				"ToolWidgets",
-				"UnrealEd"
+				"UnrealEd",
+				"DynamicWind",
+				"DynamicWindEditor"
 			}
 		);
 	}

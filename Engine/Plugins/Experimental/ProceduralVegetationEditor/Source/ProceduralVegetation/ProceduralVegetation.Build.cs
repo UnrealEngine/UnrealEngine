@@ -7,7 +7,7 @@ namespace UnrealBuildTool.Rules
 		public ProceduralVegetation(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-
+			
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -24,27 +24,11 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"GeometryCore",
 					"GeometryFramework",
-					"GeometryScriptingCore",
 					"Json",
 					"JsonUtilities",
-					"MeshDescription",
-					"MeshConversion",
-					"PlanarCut",
-					"SkeletalMeshDescription",
-					"StaticMeshDescription",
-					"ModelingComponents",
-					"PCG", // ... add private dependencies that you statically link with here ...	
+					"PCG",
 				}
 			);
-			
-			if (Target.Type == TargetRules.TargetType.Editor)
-			{
-				PrivateDependencyModuleNames.AddRange(
-					new string[]
-					{
-						"DynamicWindEditor"
-					});
-			}
 		}
 	}
 }
