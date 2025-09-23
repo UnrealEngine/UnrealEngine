@@ -71637,7 +71637,6 @@
     <File Name="Engine/Content/Editor/Slate/Starship/GraphEditors/VarSet.svg" Hash="22f0b2f1c344570e8ac6953197b3d5e49122a219" />
     <File Name="Engine/Content/Editor/Slate/Starship/GraphEditors/WatchVariable.svg" Hash="184b60aaeba9bcca0f90592dfaa1d7449c036b07" />
     <File Name="Engine/Content/Editor/Slate/Starship/HomeScreen/Archive.svg" Hash="b3d454f58d62af8cfd6090a5336bcea001435249" />
-    <File Name="Engine/Content/Editor/Slate/Starship/HomeScreen/Background.png" Hash="7c052ba531b3c2cc19e7ee6ac8a481d4186865cd" />
     <File Name="Engine/Content/Editor/Slate/Starship/HomeScreen/Documentation.svg" Hash="0c5c55e0bd47b7de075915ddd6f8a2603a024b0e" />
     <File Name="Engine/Content/Editor/Slate/Starship/HomeScreen/Facebook.svg" Hash="024aa275cf3a98512f82ca20b3c17c6fc024d810" />
     <File Name="Engine/Content/Editor/Slate/Starship/HomeScreen/FolderOpen.svg" Hash="fed5a345e18b6ac185c1b5ba78cb41a18321e28f" />
@@ -186960,7 +186959,6 @@
     <Blob Hash="7c00ecaaa258842f2e35dc1cd5777527dab3d541" Size="7089" PackHash="242d288ffca7ff8b7dc9fced709a65c132904c1a" PackOffset="1064108" />
     <Blob Hash="7c01df8596bc0bf4f292bb6115c92f22d3c20972" Size="1302" PackHash="f9ef753e823feb16b2050195f44765bd8f7aeb07" PackOffset="526106" />
     <Blob Hash="7c02bec6d0dbfec4bdc3b1d798746abde164683e" Size="18444832" PackHash="6507335db634ca227107cb7de6dcc2322924b86c" PackOffset="8" />
-    <Blob Hash="7c052ba531b3c2cc19e7ee6ac8a481d4186865cd" Size="1772783" PackHash="7aca32b23ab401eea816ab1346dd0f04e3acce1c" PackOffset="1121" />
     <Blob Hash="7c06f357c84dbb41d6c728c85062e35acaa031f1" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="728388" />
     <Blob Hash="7c0753e4e949b1df57626fb8761bb9cdf3b3e3c2" Size="11702" PackHash="a8a7f0d7f5f5d5a0f9b23d61852d140873d28354" PackOffset="363386" />
     <Blob Hash="7c08284d9c9d01ffdcefab7a547eeac9b69f52a7" Size="3894" PackHash="91e409bea3745b92d9a976310e2e74578820e0b7" PackOffset="798420" />

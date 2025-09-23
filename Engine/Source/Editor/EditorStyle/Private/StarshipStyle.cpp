@@ -8534,8 +8534,8 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	Set("HomeScreen.Tutorial", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Tutorial", Icon20x20));
 	Set("HomeScreen.Roadmap", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Roadmap", Icon20x20));
 	Set("HomeScreen.ReleaseNotes", new IMAGE_BRUSH_SVG("Starship/HomeScreen/ReleaseNotes", Icon20x20));
-	Set("HomeScreen.PlusCircle", new IMAGE_BRUSH_SVG("Starship/HomeScreen/PlusCircleEmpty", Icon20x20));
-	Set("HomeScreen.FolderOpen", new IMAGE_BRUSH_SVG("Starship/HomeScreen/FolderOpen", Icon20x20));
+	Set("HomeScreen.PlusCircle", new IMAGE_BRUSH_SVG("Starship/HomeScreen/PlusCircleEmpty", Icon16x16));
+	Set("HomeScreen.FolderOpen", new IMAGE_BRUSH_SVG("Starship/HomeScreen/FolderOpen", Icon16x16));
 
 	Set("SocialMedia.Facebook", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Facebook", Icon20x20));
 	Set("SocialMedia.Twitter", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Twitter", Icon20x20));
@@ -8543,12 +8543,22 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	Set("SocialMedia.Twitch", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Twitch", Icon20x20));
 	Set("SocialMedia.Instagram", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Instagram", Icon20x20));
 
-	Set("HomeScreen.Background", new IMAGE_BRUSH("Starship/HomeScreen/Background", FVector2D(4096.f, 2304.f)));
-	Set("HomeScreen.FakeWeb", new IMAGE_BRUSH("Starship/HomeScreen/FakeWeb", FVector2D(2560.f, 1440.f)));
 	Set("HomeScreen.RecentProjects.Background", new FSlateRoundedBoxBrush(COLOR("#FFFFFF0D"), 16.f, FStyleColors::White25, 1.f));
 
 	Set("HomeScreen.NoInternet.Border", new FSlateRoundedBoxBrush(COLOR("#FFFFFF0D"), 8.f, COLOR("#FFFFFF59"), 1.f));
 	Set("HomeScreen.NoInternet.Icon", new IMAGE_BRUSH_SVG("Starship/HomeScreen/NoInternet", FVector2D(24.f, 24.f)));
+
+	FSlateFontInfo NewAndCreateProjectButtonFont = DEFAULT_FONT("Regular", 11);
+    Set("HomeScreen.Font.NewAndCreateButton", NewAndCreateProjectButtonFont);
+
+	FSlateFontInfo DefaultFontSize = DEFAULT_FONT("Regular", 12);
+	Set("HomeScreen.Font.DefaultSize", DefaultFontSize);
+
+	FSlateFontInfo DefaultBoldFontSize = DEFAULT_FONT("Bold", 12);
+	Set("HomeScreen.Font.DefaultBoldSize", DefaultBoldFontSize);
+
+	FSlateFontInfo RecentProjectFont = DEFAULT_FONT("Bold", 20);
+	Set("HomeScreen.Font.RecentProject", RecentProjectFont);
 
 	FComboButtonStyle LoadOnStartupStyle = FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
 	LoadOnStartupStyle.ButtonStyle = FButtonStyle()
@@ -8559,15 +8569,15 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 		.SetNormalPadding(FMargin(12.0f, 4.0f))
 		.SetPressedPadding(FMargin(12.0f, 4.0f));
 
-
-	LoadOnStartupStyle.SetMenuBorderBrush(FSlateRoundedBoxBrush(FStyleColors::Panel, 6.f, FStyleColors::White25, 2.f));
+	LoadOnStartupStyle.SetMenuBorderBrush(FSlateRoundedBoxBrush(FStyleColors::Panel, 0.f, FStyleColors::White25, 1.f));
 	LoadOnStartupStyle.SetMenuBorderPadding(0.f);
+
+	Set("HomeScreen.ComboButton.HoveredEntry", new FSlateRoundedBoxBrush(FStyleColors::Input, 0.f));
+	Set("HomeScreen.ComboButton", LoadOnStartupStyle);
 
 	FButtonStyle LoadOnStartupMenuButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder");
 	LoadOnStartupMenuButtonStyle.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f));
-	Set("HomeScreen.ComboButton", LoadOnStartupStyle);
 	Set("HomeScreen.ComboButton.MenuButton", LoadOnStartupMenuButtonStyle);
-	Set("HomeScreen.ComboButton.MenuBorder", new FSlateRoundedBoxBrush(FStyleColors::Panel, 8.f, FStyleColors::White25, 2.f));
 
 	FButtonStyle CreateNewProjectButton = FButtonStyle()
 		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::AccentBlue, 4.f))
@@ -8590,9 +8600,6 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 		.SetNormalPadding(FMargin(0.f, 4.0f))
 		.SetPressedPadding(FMargin(0.f, 4.0f));
 	Set("HomeScreen.MyFolderButton", MyFolderButton);
-
-	FSlateFontInfo RecentProjectFont = DEFAULT_FONT("Bold", 18);
-	Set("HomeScreen.RecentProjectFont", RecentProjectFont);
 
 	FButtonStyle SeeAllProjectsButton = FButtonStyle()
 		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f, COLOR("FFFFFF59"), 1.f))
@@ -8618,7 +8625,7 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 
 	FCheckBoxStyle MainMenuSectionCheckBox = FAppStyle::GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
 	MainMenuSectionCheckBox
-		.SetUncheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::DropdownOutline, 4.0f))
+		.SetUncheckedHoveredImage(FSlateNoResource())
 		.SetUncheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::DropdownOutline, 4.0f))
 		.SetCheckedImage(FSlateRoundedBoxBrush(FStyleColors::DropdownOutline, 4.0f))
 		.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f));

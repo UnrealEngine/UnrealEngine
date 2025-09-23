@@ -57,10 +57,10 @@ private:
 	void SaveSettings();
 
 	/** Handles changes to autoload last project selection */
-	FReply OnAutoloadLastProjectChanged(EAutoLoadProject InAutoLoadOption);
+	FReply OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption);
 
-	/** Handles clicks for showing the home page when new announcements are available */
-	FReply OnShowHomePageWhenNewAnnouncementOptionClicked();
+	/** True if the current AutoLoad option match the given InAutoLoadOption */
+	EVisibility IsAutoLoadOptionCheckVisible(EAutoLoadProject InAutoLoadOption) const;
 
 	/** Checks if a checkbox is checked or hovered */
 	bool IsCheckBoxCheckedOrHovered(const TSharedPtr<SCheckBox> InCheckBox) const;
@@ -98,14 +98,21 @@ private:
 	/** Handles navigation to a section from a web request */
 	void OnNavigateToSection(EMainSectionMenu InSectionToNavigate);
 
+	/** Handles the getting started template project creation */
+	void OnOpenGettingStartedProject();
+
 	/** Gets the label text for the autoload project combo box */
 	FText GetAutoLoadProjectComboBoxLabelText() const;
 
-	/** Get the visibility for the check icon beside the ComboBox options */
-	EVisibility GetAutoLoadProjectComboBoxContentIconVisibility(EAutoLoadProject InAutoLoadOption) const;
-
 	/** Executed when clicking on the Reconnect button when no internet connection is detected */
 	FReply OnInternetConnectionRetried();
+
+	/** Whether the current user already created project with this Engine version */
+	bool HasAlreadyLatestEngineProject() const;
+
+private:
+	/** Registers the LoadStartup ComboButton Menu */
+	static FDelayedAutoRegisterHelper LoadStartupComboButtonRegistration;
 
 private:
 	/** Currently selected main home section */
@@ -134,20 +141,23 @@ private:
 	/** Widget for project browser */
 	TSharedPtr<SWidget> ProjectBrowser;
 
+	/** Current combo button menu */
+	TWeakPtr<SWidget> ComboButtonMenuWeak;
+
 	/** Timer handle for checking internet connection */
 	FTimerHandle CheckInternetConnectionTimerHandle;
 
 	/** Path of the currently selected project */
 	FString CurrentSelectedProjectPath;
 
-	/** Whether to show the home page option */
-	bool bShowHomePageOption = false;
-
 	/** Whether the system is connected to the internet */
 	bool bIsConnected = true;
 
 	/** Whether the last request has finished */
 	bool bIsRequestFinished = true;
+
+	/** Whether the current user already created project with this Engine version */
+	bool bHasLatestEngineProjects = false;
 
 	/** How many times we executed the function without being connected */
 	int32 TimerManagerCountOnceDisconnected = 0;

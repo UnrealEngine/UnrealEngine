@@ -10,6 +10,7 @@
 
 class FUICommandList;
 struct FRecentProjectFile;
+class SWindow;
 
 /**
  * Unreal editor main frame actions
@@ -207,6 +208,9 @@ public:
 	static void CreditsUnrealEd_Execute();
 
 	static void OpenWidgetReflector_Execute();
+
+	/** Return the window used for the Open and New project Browser */
+	static TSharedRef<SWindow> CreateProjectBrowserWindow(bool bAllowProjectOpening, bool bAllowProjectCreate);
 
 	/** Opens the new project dialog */
 	static void NewProject( bool bAllowProjectOpening, bool bAllowProjectCreate );
