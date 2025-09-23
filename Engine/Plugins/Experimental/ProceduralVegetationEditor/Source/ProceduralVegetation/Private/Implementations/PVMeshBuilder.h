@@ -137,7 +137,7 @@ struct FPVMeshBuilderParams
 	FIntVector2 DisplacementUVScale = FIntVector2(1.0f, 1.0f);
 
 	UPROPERTY(EditAnywhere, Category="Displacement Settings", DisplayName="Apply Displacement up to generation",
-		meta=(ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip="Controls which generations the displacement is applied on \n\nControls which generations the displacement is applied on "))
+		meta=(ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip="Controls which generations the displacement is applied on \n\nControls which generations the displacement is applied on."))
 	int32 DisplacementGenerationUpperLimit = 1;
 
 	FPVMeshBuilderParams()
