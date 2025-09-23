@@ -36,6 +36,7 @@ FMetaHumanAudioBaseLiveLinkSubject::FMetaHumanAudioBaseLiveLinkSubject(ILiveLink
 	Pipeline.MakeConnection(Convert, RealtimeAudioSolver);
 
 	SetMood(InSettings->Mood, InSettings->MoodIntensity);
+	SetLookahead(InSettings->Lookahead);
 }
 
 void FMetaHumanAudioBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
@@ -78,4 +79,11 @@ void FMetaHumanAudioBaseLiveLinkSubject::SetMood(const ERealtimeAudioDrivenAnima
 
 	AnalyticsItems.Add(TEXT("Mood"), UEnum::GetDisplayValueAsText(InMood).ToString());
 	AnalyticsItems.Add(TEXT("MoodIntensity"), LexToString(InMoodIntensity));
+}
+
+void FMetaHumanAudioBaseLiveLinkSubject::SetLookahead(int32 InLookahead)
+{
+	RealtimeAudioSolver->SetLookahead(InLookahead);
+
+	AnalyticsItems.Add(TEXT("Lookahead"), LexToString(InLookahead));
 }

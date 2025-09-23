@@ -56,6 +56,10 @@ struct FRealtimeAudioDrivenAnimationSolveOverrides
 
 	UPROPERTY(EditAnywhere, Category = Properties, Meta = (UIMin = 0.0, ClampMin = 0.0, UIMax = 1.0, ClampMax = 1.0, Delta = 0.01))
 	float MoodIntensity = 1.0;
+
+	/* The amount of time, in milliseconds, that the audio solver looks ahead into the audio stream to produce the current frame of animation. A larger value will produce higher quality animation but will come at the cost of increased latency. */
+	UPROPERTY(EditAnywhere, Category = Properties, Meta = (UIMin = 80.0, ClampMin = 80.0, UIMax = 240.0, ClampMax = 240.0, Delta = 20.0))
+	int32 Lookahead = 80.0;
 };
 
 namespace UE::MetaHuman::Pipeline
@@ -79,6 +83,9 @@ public:
 	UE_API void SetMoodIntensity(float InMoodIntensity);
 	UE_API float GetMoodIntensity(void);
 
+	UE_API void SetLookahead(int32 InLookahead);
+	UE_API int32 GetLookahead(void);
+
 	enum ErrorCode
 	{
 		FailedToInitialize = 0,
@@ -98,6 +105,9 @@ private:
 	ERealtimeAudioDrivenAnimationMood Mood = ERealtimeAudioDrivenAnimationMood::Neutral;
 	float MoodIntensity = 1.0;
 	FCriticalSection MoodMutex;
+
+	int32 Lookahead = 80;
+	FCriticalSection LookaheadMutex;
 
 	TArray<float> InputBuffer;
 	TArray<float> FrameBuffer;
