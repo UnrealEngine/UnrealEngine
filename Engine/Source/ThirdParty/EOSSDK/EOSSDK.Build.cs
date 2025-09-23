@@ -236,10 +236,9 @@ public class EOSSDK : ModuleRules
 
 		bool bIsMonolithic = Target.LinkType == TargetLinkType.Monolithic;
 		bool bIsUniqueBuildEnv = Target.BuildEnvironment == TargetBuildEnvironment.Unique;
-		bool bMergeModules = Target.bMergeModules;
 
-		// Don't link against the SDK if this is a monolithic or merged build and a project binary is being provided.
-		bool bEnableLink = !((bIsMonolithic || bMergeModules) && HasProjectBinary);
+		// Don't link against the SDK if this is a monolithic build and a project binary is being provided.
+		bool bEnableLink = !(bIsMonolithic && HasProjectBinary);
 
 		// Don't stage SDK binaries if we're not linking against the SDK, or if this is a unique build environment and a project binary is being provided
 		bool bEnableStage = bEnableLink && !(bIsUniqueBuildEnv && HasProjectBinary);
