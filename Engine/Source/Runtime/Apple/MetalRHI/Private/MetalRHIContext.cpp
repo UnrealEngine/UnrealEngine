@@ -636,6 +636,8 @@ void FMetalRHICommandContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
 		BatchedSyncPoints.ToSignal.Reset();
 	}
 	
+	ContextSyncPoint = nullptr;
+	
 	OutPayloads.Append(MoveTemp(Payloads));
 }
 
