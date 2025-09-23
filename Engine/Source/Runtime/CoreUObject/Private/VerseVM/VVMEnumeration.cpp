@@ -7,8 +7,10 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMEnumerator.h"
+#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMTypeInitOrValidate.h"
+#include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseEnum.h"
 
@@ -48,6 +50,45 @@ void VEnumeration::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 {
 	VNamedType::SerializeImpl(Context, Visitor);
 	Visitor.Visit(Enumerators, NumEnumerators, TEXT("Enumerators"));
+}
+
+TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+{
+	TArray<TSharedPtr<FJsonValue>> Values;
+	Values.Reserve(NumEnumerators);
+	for (int32 Index = 0; Index < NumEnumerators; ++Index)
+	{
+		Values.Emplace(MakeShared<FJsonValueString>(Enumerators[Index]->GetName()->AsString()));
+	}
+
+	TSharedPtr<FJsonObject> Object = MakeShared<FJsonObject>();
+	Object->SetArrayField(PERSONA_FIELD(Enum), ::MoveTemp(Values));
+	return MakeShared<FJsonValueObject>(Object);
+}
+
+VValue VEnumeration::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+{
+	FUtf8String Name;
+	if (!JsonValue.TryGetUtf8String(Name))
+	{
+		return VValue();
+	}
+
+	if (Format == EValueJSONFormat::Persistence)
+	{
+		int32 Index = Name.Find("::");
+		if (Index != INDEX_NONE)
+		{
+			Name.RightChopInline(Index + 2);
+		}
+		VUniqueString& EnumeratorName = VUniqueString::New(Context, Name);
+		VEnumerator* Enumerator = GetEnumerator(EnumeratorName);
+		return Enumerator ? *Enumerator : VValue();
+	}
+
+	// EValueJSONFormat::Persona
+	VEnumerator* Enumerator = GetEnumerator(VUniqueString::New(Context, Name));
+	return Enumerator ? *Enumerator : VValue();
 }
 
 template <typename TVisitor>

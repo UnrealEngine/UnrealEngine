@@ -11,6 +11,7 @@
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeString.h"
 #include "VerseVM/VVMObject.h"
@@ -50,7 +51,7 @@ void UnregisterHandler(FHandler* Handler)
 }
 } // namespace ObjectPrinting
 
-void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStringFormat Format, uint32 RecursionDepth)
+void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	if (IsCellFormat(Format))
 	{
@@ -60,6 +61,12 @@ void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStri
 			Builder.Appendf(UTF8TEXT("@0x%p"), Object);
 		}
 		Builder << UTF8TEXT('(');
+
+		if (Format == EValueStringFormat::CellsWithAddresses && VisitedObjects.Contains(Object))
+		{
+			Builder << UTF8TEXT(')');
+			return;
+		}
 	}
 
 	bool bHandled = false;
@@ -70,7 +77,7 @@ void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStri
 		UE::TReadScopeLock Lock(Registry.RWLock);
 		for (ObjectPrinting::FHandler* Handler : Registry.Handlers)
 		{
-			if (Handler->TryHandle(Object, Builder, Format, RecursionDepth))
+			if (Handler->TryStringHandle(Object, Builder, Format, VisitedObjects, RecursionDepth))
 			{
 				bHandled = true;
 				break;
@@ -81,6 +88,7 @@ void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStri
 	if (!bHandled)
 	{
 		// Otherwise, just print its name.
+		VisitedObjects.Add(Object);
 		Builder << GetFullNameSafe(Object);
 	}
 
@@ -91,17 +99,20 @@ void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStri
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VObject::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
+	if (Format == EValueStringFormat::CellsWithAddresses && VisitedObjects.Contains(this))
+	{
+		// we already printed the address in `VCell::AppendToString`
+		return;
+	}
+	VisitedObjects.Add(this);
+
 	VEmergentType* EmergentType = GetEmergentType();
-	const bool bJSON = Format == EValueStringFormat::JSON;
 
 	if (!IsCellFormat(Format))
 	{
-		if (!bJSON)
-		{
-			EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
-		}
+		EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
 		Builder << UTF8TEXT("{");
 	}
 
@@ -116,20 +127,13 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 			Separator = UTF8TEXT(", ");
 
 			VUniqueString* FieldName = It->Key.Get();
-			if (bJSON)
-			{
-				Builder.Appendf(UTF8TEXT("\"%s\": "), Verse::Names::RemoveQualifier(FieldName->AsStringView()).GetData());
-			}
-			else
-			{
-				Builder << Verse::Names::RemoveQualifier(FieldName->AsStringView());
-				Builder << UTF8TEXT(" := ");
-			}
+			Builder << Verse::Names::RemoveQualifier(FieldName->AsStringView());
+			Builder << UTF8TEXT(" := ");
 
 			FOpResult FieldResult = LoadField(Context, *FieldName);
 			if (FieldResult.IsReturn())
 			{
-				FieldResult.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+				FieldResult.Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 			}
 			else
 			{
@@ -142,6 +146,47 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 	{
 		Builder << UTF8TEXT('}');
 	}
+}
+
+TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+{
+	VisitedObjects.Add(this, Verse::EVisitState::Visiting);
+
+	TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+	if (Format == EValueJSONFormat::Persistence && !IsStruct())
+	{
+		VEmergentType* EmergentType = GetEmergentType();
+		VNamedType& NamedType = EmergentType->Type->StaticCast<VNamedType>();
+		VPackage& Package = NamedType.GetPackage();
+		FUtf8String PackageName{Verse::Names::GetUPackagePath<UTF8CHAR>(Package.GetName().AsStringView())};
+		FUtf8String ClassName{NamedType.GetFullName()};
+		// This information is only needed by the BPVM, as the Verse VM has enough
+		// context from the VClass.
+		JsonObject->SetField(Persistence::PackageNameKey, MakeShared<TJsonValueString<UTF8CHAR>>(::MoveTemp(PackageName)));
+		JsonObject->SetField(Persistence::ClassNameKey, MakeShared<TJsonValueString<UTF8CHAR>>(::MoveTemp(ClassName)));
+	}
+
+	VEmergentType* EmergentType = GetEmergentType();
+	for (auto I = EmergentType->Shape->CreateFieldsIterator(); I; ++I)
+	{
+		FOpResult FieldValue = {FOpResult::Error};
+		AutoRTFM::Open([&] { FieldValue = LoadField(Context, *EmergentType, &I->Value); });
+
+		if (!FieldValue.IsReturn())
+		{
+			return nullptr;
+		}
+		TSharedPtr<FJsonValue> FieldJsonValue = FieldValue.Value.ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+		if (!FieldJsonValue)
+		{
+			return nullptr;
+		}
+		FUtf8StringView UnqualifiedName = Verse::Names::RemoveQualifier(I->Key->AsStringView());
+		JsonObject->SetField(Format == EValueJSONFormat::Persistence ? ShortNameToFieldName(UnqualifiedName) : FString(UnqualifiedName), ::MoveTemp(FieldJsonValue));
+	}
+
+	VisitedObjects.Add(this, EVisitState::Visited);
+	return MakeShared<FJsonValueObject>(::MoveTemp(JsonObject));
 }
 #endif
 

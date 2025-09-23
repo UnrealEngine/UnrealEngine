@@ -7,9 +7,36 @@
 #include "VerseVM/VVMValue.h"
 
 class FJsonValue;
+class FJsonObject;
 
 namespace Verse
 {
+COREUOBJECT_API TOptional<TMap<FString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
+
+template <typename TShortName>
+FString ShortNameToFieldName(TShortName&& ShortName)
+{
+	return "x_" + FString{::Forward<TShortName>(ShortName)};
+}
+
+template <typename TArg>
+TOptional<TArg> NameToShortName(TArg PropertyName)
+{
+	int32 Index;
+	// Remove everything up to and including the 'x' of "__verse_0x".
+	if (!PropertyName.FindChar('x', Index))
+	{
+		return {};
+	}
+	PropertyName.RightChopInline(Index + 1);
+	// Remove the hash followed by '_' that follows "__verse_0x".
+	if (!PropertyName.FindChar('_', Index))
+	{
+		return {};
+	}
+	return PropertyName.RightChop(Index + 1);
+}
+
 struct VPersistentMap;
 
 struct FUpdatedPersistentPairSave
