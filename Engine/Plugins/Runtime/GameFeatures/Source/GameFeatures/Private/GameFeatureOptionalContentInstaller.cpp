@@ -295,6 +295,8 @@ void UGameFeatureOptionalContentInstaller::ReleaseContent(const FString& PluginN
 		return;
 	}
 
+	Flags |= EInstallBundleReleaseRequestFlags::ExplicitRemoveList;
+
 	BundleManager->RequestReleaseContent(
 		Bundles, 
 		Flags,
