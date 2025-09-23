@@ -53,8 +53,20 @@ public:
 	/** Returns a Transform if the ExecutionState is a spatial one. */
 	virtual FTransform GetTransform() const = 0;
 
+	/** Returns a the original source Transform if the ExecutionState is a local source. */
+	virtual FTransform GetOriginalTransform() const { return GetTransform(); }
+
 	/** Returns the ExecutionState bounds if the ExecutionState is a spatial one. */
 	virtual FBox GetBounds() const = 0;
+
+	/** Returns the ExecutionState's original source bounds if this ExecutionState is a local source. */
+	virtual FBox GetOriginalBounds() const { return GetBounds(); }
+
+	/** Returns the ExecutionState's local bounds if this ExecutionState is a spatial one. */
+	virtual FBox GetLocalSpaceBounds() const { return GetBounds(); }
+
+	/** Returns the ExecutionState's original source local space bounds if this ExecutionState is a local source. */
+	virtual FBox GetOriginalLocalSpaceBounds() const { return GetBounds(); }
 
 	/** Returns the UPCGGraph this ExecutionState is executing. */
 	virtual UPCGGraph* GetGraph() const = 0;
@@ -87,6 +99,9 @@ public:
 
 	/** Returns the subsystem associated with this source. By default, it will return the UPCGSubsystem if the source has a world, otherwise, the EditorSubsystem (in editor only, obviously). */
 	PCG_API virtual IPCGBaseSubsystem* GetSubsystem() const;
+
+	/** Cache any data that is not thread safe or that needs to be computed only once for the whole execution */
+	virtual void ExecutePreGraph(FPCGContext* InContext) {}
 
 #if WITH_EDITOR
 
