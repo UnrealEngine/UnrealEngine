@@ -17,6 +17,9 @@ enum class EFractureSelectionDisplayMode : uint8
 
 	/** Use bounding boxes to show selection - Nanite Geometry Collection will default to that */
 	BoundingBox,
+
+	/** do not display bone selection at all  */
+	None,
 };
 
 
