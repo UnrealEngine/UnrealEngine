@@ -30,9 +30,8 @@ public:
 		FOnComplete&& InOnComplete,
 		int InMaxAttempts = 1);
 
-	ZEN_API const IHttpResponse& GetHttpResponse() { return *Response; }
-	ZEN_API const FCbPackage& GetResponsePackage() { return Package; }
-
+	ZEN_API const IHttpResponse& GetHttpResponse();
+	ZEN_API const FCbPackage& GetResponsePackage();
 
 	ZEN_API void SendAsync();
 

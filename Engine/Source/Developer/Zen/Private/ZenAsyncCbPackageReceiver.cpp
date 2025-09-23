@@ -26,6 +26,9 @@ FAsyncCbPackageReceiver::FAsyncCbPackageReceiver(
 {
 }
 
+const IHttpResponse& FAsyncCbPackageReceiver::GetHttpResponse() { return *Response; }
+const FCbPackage& FAsyncCbPackageReceiver::GetResponsePackage() { return Package; }
+
 void FAsyncCbPackageReceiver::SendAsync()
 {
 	Request->SendAsync(this, Response);

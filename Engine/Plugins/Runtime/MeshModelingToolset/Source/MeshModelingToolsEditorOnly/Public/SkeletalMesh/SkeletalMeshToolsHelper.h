@@ -66,7 +66,7 @@ namespace SkeletalMeshToolsHelper
 		DECLARE_MULTICAST_DELEGATE_OneParam(FNotifier, FPayload);	
 		
 		UE_API void CheckPose(const TArray<FTransform>& ComponentSpaceTransforms, const TMap<FName,float>& MorphTargetWeights);
-		UE_API FNotifier& GetNotifier() {return Notifier;}
+		UE_API FNotifier& GetNotifier();
 	
 	protected:
 		FNotifier Notifier;

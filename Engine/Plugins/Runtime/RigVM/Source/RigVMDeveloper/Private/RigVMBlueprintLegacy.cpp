@@ -62,6 +62,8 @@ FEdGraphPinType FRigVMOldPublicFunctionArg::GetPinType() const
 	return RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 }
 
+FRigVMOldPublicFunctionData::~FRigVMOldPublicFunctionData() = default;
+
 bool FRigVMOldPublicFunctionData::IsMutable() const
 {
 	for(const FRigVMOldPublicFunctionArg& Arg : Arguments)

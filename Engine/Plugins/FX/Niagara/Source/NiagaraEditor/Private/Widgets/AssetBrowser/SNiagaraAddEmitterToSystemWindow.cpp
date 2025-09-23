@@ -98,6 +98,8 @@ bool FFrontendFilter_NiagaraSystemEffectType::PassesFilter(const FContentBrowser
 	return false;
 }
 
+SNiagaraAddEmitterToSystemWindow::~SNiagaraAddEmitterToSystemWindow() = default;
+
 void SNiagaraAddEmitterToSystemWindow::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, TSharedRef<FNiagaraSystemViewModel> SystemViewModel)
 {
 	WeakSystemViewModel = SystemViewModel;

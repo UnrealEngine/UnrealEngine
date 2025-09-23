@@ -78,6 +78,7 @@ struct UE_API FRigVMEdGraphDisplaySettings
 	GENERATED_BODY();
 
 	FRigVMEdGraphDisplaySettings();
+	~FRigVMEdGraphDisplaySettings();
 
 	// When enabled shows the first node instruction index
 	// matching the execution stack window.
