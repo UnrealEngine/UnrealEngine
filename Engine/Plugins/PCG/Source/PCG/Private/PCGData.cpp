@@ -8,6 +8,7 @@
 #include "PCGParamData.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGUnionData.h"
@@ -413,23 +414,26 @@ TArray<FPCGTaggedData> FPCGDataCollection::GetAllSettings() const
 
 TArray<FPCGTaggedData> FPCGDataCollection::GetAllParams() const
 {
-	return TaggedData.FilterByPredicate([](const FPCGTaggedData& Data) {
-		return Cast<UPCGParamData>(Data.Data) != nullptr;
+	return TaggedData.FilterByPredicate([](const FPCGTaggedData& Data)
+	{
+		return Cast<UPCGParamData>(Data.Data) || (Data.Data && Data.Data->GetUnderlyingDataType() == EPCGDataType::Param);
 	});
 }
 
 TArray<FPCGTaggedData> FPCGDataCollection::GetParamsByPin(const FName& InPinLabel) const
 {
-	return TaggedData.FilterByPredicate([&InPinLabel](const FPCGTaggedData& Data) {
-		return Data.Pin == InPinLabel && Cast<UPCGParamData>(Data.Data);
-		});
+	return TaggedData.FilterByPredicate([&InPinLabel](const FPCGTaggedData& Data)
+	{
+		return Data.Pin == InPinLabel && (Cast<UPCGParamData>(Data.Data) || (Data.Data && Data.Data->GetUnderlyingDataType() == EPCGDataType::Param));
+	});
 }
 
 TArray<FPCGTaggedData> FPCGDataCollection::GetTaggedParams(const FString& InTag) const
 {
-	return TaggedData.FilterByPredicate([&InTag](const FPCGTaggedData& Data) {
-		return Data.Tags.Contains(InTag) && Cast<UPCGParamData>(Data.Data) != nullptr;
-		});
+	return TaggedData.FilterByPredicate([&InTag](const FPCGTaggedData& Data)
+	{
+		return Data.Tags.Contains(InTag) && (Cast<UPCGParamData>(Data.Data) || (Data.Data && Data.Data->GetUnderlyingDataType() == EPCGDataType::Param));
+	});
 }
 
 UPCGParamData* FPCGDataCollection::GetParamsWithDeprecation(const UPCGNode* Node) const
