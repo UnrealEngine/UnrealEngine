@@ -136,7 +136,7 @@ void UAsyncFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 	{
 		// If we are very close to a walkable surface, make sure we maintain a small gap over it
 		FFloorCheckResult FloorUnderActor;
-		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, LocationInProgress, FloorUnderActor);
+		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, LocationInProgress, FloorUnderActor);
 
 		if (FloorUnderActor.IsWalkableFloor())
 		{

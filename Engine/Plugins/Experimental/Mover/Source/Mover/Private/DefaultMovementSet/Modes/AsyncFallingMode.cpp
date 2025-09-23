@@ -223,7 +223,7 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 		// Check for hitting a landing surface
 		if (UAirMovementUtils::IsValidLandingSpot(Params.MovingComps, LocationInProgress,
-				SweepHit, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, OUT LandingFloor))
+				SweepHit, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, LandingFloor))
 		{
 			// Adjust height to float slightly above walkable floor
 			LocationInProgress = UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
@@ -241,7 +241,7 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 		// We didn't land on a walkable surface, so let's try to slide along it
 		const float PctOfTimeUsedForSliding = UAirMovementUtils::TestFallingMoveAlongHitSurface(
 			Params.MovingComps, TargetLocation-StartLocation, LocationInProgress, TargetRotation, 
-			/*bHandleImpact=*/true, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine,
+			/*bHandleImpact=*/true, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks,
 			IN OUT SweepHit, OUT LandingFloor, IN OUT MoveRecord);
 
 		if (PctOfTimeUsedForSliding > 0.f)
