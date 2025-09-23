@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -45,9 +46,38 @@ namespace AutomationUtils
 
 		public string HostName { get; private set; } = string.Empty;
 		public int HostPort { get; private set; } = 0;
+		/// <summary>
+		/// Return the "HostName:HostPort" string that should be used as the "servername" when creating http URLs, e.g.
+		/// $"http:///{HostName}/prj/{Project}/oplog/{Oplog}"
+		/// When using unixsockets we use a valid debugname string rather than than the "servername" used to open the
+		/// socket for the HttpClient, which is instead a path to the .sock file on disk.
+		/// @see GetRobustHostNameAndPortStrings.
+		/// </summary>
+		public string GetHttpHostNameAndPortString()
+		{
+			return UsingUnixSocket ? "unixsocket" : $"{HostName}:{HostPort}";
+		}
 		public bool IsValid { get; private set; } = false;
+		public bool UsingUnixSocket { get; private set; } = false;
 
 		public static ILogger Logger => Log.Logger;
+		public static int DefaultPort { get { return 8558; } }
+
+		public void InitializeFromHostNameAndPort(string SocketHostNameAndPort)
+		{
+			SplitHostNameAndPort(SocketHostNameAndPort, out string LocalSocketHostName, out int LocalHostPort);
+			InitializeHostNameInternal(LocalSocketHostName, LocalHostPort);
+		}
+
+		public void InitializeFromHostNameAndPort(string InSocketHostName, int InHostPort)
+		{
+			InitializeHostNameInternal(InSocketHostName, InHostPort);
+		}
+
+		public void InitializeFromHostName(string InSocketHostName)
+		{
+			InitializeHostNameInternal(InSocketHostName, DefaultPort);
+		}
 
 		public static ZenRunContext ReadFromContextFile(FileReference ContextFile)
 		{
@@ -109,13 +139,158 @@ namespace AutomationUtils
 			int PID = LockObject["pid"].AsInt32();
 			int ServerPort = LockObject["port"].AsInt32();
 
-			IsValid = PID > 0 && (ServerPort > 0 && ServerPort <= 0xffff);
-
-			if (IsValid)
+			bool ServerIsValid = PID > 0 && (ServerPort > 0 && ServerPort <= 0xffff);
+			if (ServerIsValid)
 			{
-				HostPort = ServerPort;
-				HostName = "localhost"; // for now only support localhost
+				string ServerHostName = "localhost"; // for now only support localhost
+				InitializeHostNameInternal(ServerHostName, ServerPort);
 			}
+			else
+			{
+				HostName = string.Empty;
+				HostPort = 0;
+				IsValid = false;
+			}
+		}
+
+		private void InitializeHostNameInternal(string InHostName, int InHostPort)
+		{
+			HostName = InHostName;
+			HostPort = InHostPort;
+			IsValid = true;
+			UsingUnixSocket = IsUnixSocketPath(HostName);
+			if (UsingUnixSocket)
+			{
+				if (HostPort > 0 && HostPort != DefaultPort)
+				{
+					Logger.LogWarning($"HostPort={HostPort} was unexpectedly provided when using a UnixSocket. UnixSockets communicate with a file and do not need a port. Ignoring the port.");
+				}
+				HostPort = 0;
+			}
+		}
+
+		/// <summary>
+		/// Return an HttpClient that can be used to communicate with the ZenServer. If a UnixSocket is being used,
+		/// the SocketsHttpHandler of the HttpClient if set to read from the socket file.
+		/// </summary>
+		/// <returns>A new HttpClient, with SocketsHttpHandler set if necessary.</returns>
+		private HttpClient CreateHttpClientInternal()
+		{
+			if (!UsingUnixSocket)
+			{
+				return new HttpClient();
+			}
+			return CreateUnixSocketHttpClient(HostName);
+		}
+
+		/// <summary>
+		/// Return an HttpClient that communicates with a ZenServer at the given HostName. If the hostname specifies
+		/// a UnixSocket, the SocketsHttpHandler of the HttpClient if set to read from the socket file.
+		/// </summary>
+		/// <returns>A new HttpClient, with SocketsHttpHandler set.</returns>
+		public static HttpClient CreateHttpClient(string InSocketHostName)
+		{
+			if (!IsUnixSocketPath(InSocketHostName))
+			{
+				return new HttpClient();
+			}
+			return CreateUnixSocketHttpClient(InSocketHostName);
+		}
+
+		/// <summary>
+		/// Return an HttpClient that communicates with a ZenServer through a UnixSocketPath. Sets the SocketsHttpHandler
+		/// of the HttpClient to read from the socket file.
+		/// </summary>
+		/// <returns>A new HttpClient, with SocketsHttpHandler set.</returns>
+		public static HttpClient CreateUnixSocketHttpClient(string UnixSocketPath)
+		{
+			var SocketsHandler = new SocketsHttpHandler
+			{
+				ConnectCallback = async (Context, Token) => {
+					var Socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.IP);
+					var EndPoint = new UnixDomainSocketEndPoint(UnixSocketPath);
+					await Socket.ConnectAsync(EndPoint);
+					return new NetworkStream(Socket, ownsSocket: true);
+				}
+			};
+			return new HttpClient(SocketsHandler);
+		}
+
+		/// <summary>
+		/// Split a string "Hostname:HostPort" into the two parts. Silently handle edge cases such as a missing
+		/// HostPort and colons in the Hostname. Leading and trailing spaces are trimmed, but spaces before or
+		/// after the colon are not trimmed and are treated as part of the hostname.
+		/// Valid strings:
+		/// "hostname", "1.2.3.4", "[::1]"
+		/// "hostname:1234", "1.2.3.4:1234", "[::1]:1234"
+		/// </summary>
+		public static void SplitHostNameAndPort(string HostNameAndPort, out string OutHostName, out int OutHostPort)
+		{
+			HostNameAndPort = HostNameAndPort.Trim();
+			string[] Parts = HostNameAndPort.Split(':');
+
+			if (Parts.Length >= 2)
+			{
+				int PortIndex = Parts.Length - 1;
+				if (!int.TryParse(Parts[PortIndex], out OutHostPort))
+				{
+					OutHostName = HostNameAndPort;
+					OutHostPort = DefaultPort;
+				}
+				else
+				{
+					OutHostName = string.Join(':', Parts.Take(PortIndex));
+				}
+			}
+			else
+			{
+				OutHostName = HostNameAndPort;
+				OutHostPort = DefaultPort;
+			}
+		}
+
+		/// <summary>
+		/// Returns the hostname and port connection information as a single string, e.g. "localhost:8558".
+		/// When not using unixsockets, OutSocketHostName and OutHttpHostName are identical, but when using unixsockets
+		/// they can be different.
+		/// 
+		/// When using unix sockets, OutSocketHostNameAndPort is the unix filepath of the .sock file and is used in
+		/// an HttpClient's HttpMessageHandler. OutHttpHostNameAndPort is used in the URI passed to HttpRequestMessage.
+		/// It is used only for display to the user because the HttpMessageHandler bypasses it, but it needs to be a
+		/// valid hostname string and can have no path separators. When the hostname specifies a unix socket we
+		/// therefore return e.g. ("/usr/path/zenserver.sock", "unixsocket").
+		/// </summary>
+		public static void GetRobustHostNameAndPortStrings(string InHostName, int InHostPort,
+			out string SocketHostNameAndPort, out string HttpHostNameAndPort)
+		{
+			if (IsUnixSocketPath(InHostName))
+			{
+				if (InHostPort > 0 && InHostPort != DefaultPort)
+				{
+					Logger.LogWarning($"HostPort={InHostPort} was unexpectedly provided when using a UnixSocket HostName=\"{InHostName}\". " +
+						"UnixSockets communicate with a file and do not need a port. Ignoring the port.");
+				}
+				SocketHostNameAndPort = InHostName;
+				HttpHostNameAndPort = "unixsocket";
+			}
+			else
+			{
+				SocketHostNameAndPort = InHostName;
+				if (InHostPort > 0)
+				{
+					SocketHostNameAndPort += ":" + InHostPort;
+				}
+				HttpHostNameAndPort = SocketHostNameAndPort;
+			}
+		}
+
+		/// <summary>
+		/// Returns whether a given HostName (string must not include a :HostPort suffix) is a unix socket path,
+		/// which requires communicating through the socket file rather than an http uri.
+		/// </summary>
+		public static bool IsUnixSocketPath(string InHostName)
+		{
+			return InHostName.EndsWith(".sock");
 		}
 
 		/// <summary>
@@ -129,11 +304,11 @@ namespace AutomationUtils
 				return false;
 			}
 
-			string Uri = string.Format("http://{0}:{1}/health/ready", HostName, HostPort);
+			string Uri = string.Format("http://{0}/health/ready", GetHttpHostNameAndPortString());
 			using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
 
 			HttpResponseMessage HttpGetResult = null;
-			HttpClient Client = new HttpClient();
+			HttpClient Client = CreateHttpClientInternal();
 
 			try
 			{
@@ -268,8 +443,8 @@ namespace AutomationUtils
 			}
 
 			HttpResponseMessage HttpGetResult = null;
-			HttpClient Client = new HttpClient();
-			string Uri = string.Format("http://{0}:{1}/ws", HostName, HostPort);
+			HttpClient Client = CreateHttpClientInternal();
+			string Uri = string.Format("http://{0}/ws", GetHttpHostNameAndPortString());
 			using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
 			Request.Headers.Add("Accept", "application/json");
 
@@ -458,6 +633,26 @@ namespace AutomationUtils
 			}
 
 			return Context.IsServiceRunning();
+		}
+
+		public static bool IsZenServerRunning(string SocketHostNameAndPort)
+		{
+			ZenRunContext ZenServerContext = new ZenRunContext();
+			ZenServerContext.InitializeFromHostNameAndPort(SocketHostNameAndPort);
+			return ZenServerContext.IsServiceRunning();
+		}
+
+		public static bool IsZenServerRunning(string SocketHostName, int HostPort)
+		{
+			ZenRunContext ZenServerContext = new ZenRunContext();
+			ZenServerContext.InitializeFromHostNameAndPort(SocketHostName, HostPort);
+			return ZenServerContext.IsServiceRunning();
+		}
+
+		public static HttpClient CreateHttpClient(string SocketHostNameAndPort)
+		{
+			ZenRunContext.SplitHostNameAndPort(SocketHostNameAndPort, out string HostName, out int HostPort);
+			return ZenRunContext.CreateHttpClient(HostName);
 		}
 
 		public static JsonSerializerOptions GetDefaultJsonSerializerOptions()

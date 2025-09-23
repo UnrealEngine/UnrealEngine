@@ -916,63 +916,76 @@ namespace AutomationScripts
 			return Field.AsHash();
 		}
 
-		private static HttpClient CreateZenHttpClient(DeploymentContext SC)
-		{
-			if (SC.PackageStoreData == null || SC.PackageStoreData.ZenServerStore == null || !SC.PackageStoreData.ZenServerStore.HostName.EndsWith(".sock"))
-			{
-				return new HttpClient();
-			}
-
-			string UnixSocketPath = SC.PackageStoreData.ZenServerStore.HostName;
-			var SocketsHandler = new SocketsHttpHandler {
-				ConnectCallback = async (Context, Token) => {
-					var Socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.IP);
-					var EndPoint = new UnixDomainSocketEndPoint(UnixSocketPath);
-					await Socket.ConnectAsync(EndPoint);
-					return new NetworkStream(Socket, ownsSocket:true);
-				}
-			};
-			return new HttpClient(SocketsHandler);
-		}
-
-		private static string GetZenHostName(DeploymentContext SC)
+		/// <summary>
+		/// Returns the zen hostname and port connection information as a single string, e.g. "localhost:8558".
+		/// When not using unixsockets, SocketHostName and HttpHostName are identical, but when using unixsockets
+		/// they can be different. @see ZenRunContext.GetRobustHostNameAndPortStrings.
+		/// </summary>
+		private static void GetZenHostNameAndPort(DeploymentContext SC, out string SocketHostNameAndPort,
+			out string HttpHostNameAndPort)
 		{
 			if (SC.PackageStoreData == null || SC.PackageStoreData.ZenServerStore == null)
 			{
-				return "localhost:8558";
+				SocketHostNameAndPort = $"localhost:{ZenRunContext.DefaultPort}";
+				HttpHostNameAndPort = SocketHostNameAndPort;
 			}
-
-			var ZenServer = SC.PackageStoreData.ZenServerStore;
-
-			string HostName = ZenServer.HostName;
-			if (HostName.EndsWith(".sock"))
+			else
 			{
-				HostName = "unixsocket";
+				GetZenHostNameAndPort(SC.PackageStoreData.ZenServerStore, out SocketHostNameAndPort,
+					out HttpHostNameAndPort);
 			}
-			
-			if (ZenServer.HostPort > 0)
-			{
-				HostName += ":" + ZenServer.HostPort;
-			}
-
-			return HostName;
+		}
+		/// <summary>
+		/// @see GetZenHostNameAndPort(DeploymentContext SC,...)
+		/// </summary>
+		private static void GetZenHostNameAndPort(ZenServerStoreData ZenServer, out string SocketHostNameAndPort,
+			out string HttpHostNameAndPort)
+		{
+			ZenRunContext.GetRobustHostNameAndPortStrings(ZenServer.HostName, ZenServer.HostPort,
+				out SocketHostNameAndPort, out HttpHostNameAndPort);
 		}
 
-		private static List<ZenCookedFile> ReadZenCookedFilesFromZenServer(ProjectParams Params, DeploymentContext SC, bool bAutoLaunch, string PackageStoreFileArgName, string PackageStoreFileArgValue)
+		private static List<ZenCookedFile> ReadZenCookedFilesFromZenServer(ProjectParams Params, DeploymentContext SC,
+			bool bAutoLaunch, string PackageStoreFileArgName, string PackageStoreFileArgValue)
 		{
 			List<ZenCookedFile> ZenCookedFiles = new List<ZenCookedFile>();
 
+			GetZenHostNameAndPort(SC, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
 			string ProjectId = SC.PackageStoreData.ZenServerStore.ProjectId;
 			string OplogId = SC.PackageStoreData.ZenServerStore.OplogId;
 
-			bool bAttemptAutoLaunchOnFailure = bAutoLaunch;
-			HttpResponseMessage HttpGetResult = null;
-			string HostName;
-			for (; ; )
+			if (!ZenUtils.IsZenServerRunning(SocketHostNameAndPort))
 			{
-				HostName = GetZenHostName(SC);
-				HttpClient HttpClient = CreateZenHttpClient(SC);
-				string Uri = string.Format("http://{0}/prj/{1}/oplog/{2}/entries", HostName, ProjectId, OplogId);
+				if (!bAutoLaunch)
+				{
+					string ExceptionMessage = string.Format(
+						"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), and bAutoLaunch == false.",
+						SocketHostNameAndPort);
+					throw new AutomationException(ExceptionMessage);
+				}
+
+				string Arguments = String.Format("IoStore -StartZenServerForStage -SponsorProcessID={0} -{1}={2}",
+					Environment.ProcessId, PackageStoreFileArgName, MakePathSafeToUseWithCommandLine(PackageStoreFileArgValue));
+				if (Params.Unattended)
+				{
+					Arguments += " -unattended";
+				}
+				RunUnrealPak(Params.RawProjectPath, Arguments, "ZenAutoLaunch");
+				if (!ZenUtils.IsZenServerRunning(SocketHostNameAndPort))
+				{
+					string ExceptionMessage = string.Format(
+						"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), even after attempting to AutoLaunch.",
+						SocketHostNameAndPort);
+					throw new AutomationException(ExceptionMessage);
+				}
+			}
+
+			HttpResponseMessage HttpGetResult = null;
+			{
+				HttpClient HttpClient = ZenUtils.CreateHttpClient(SocketHostNameAndPort);
+				HttpClient.Timeout = TimeSpan.FromMinutes(20);
+
+				string Uri = string.Format("http://{0}/prj/{1}/oplog/{2}/entries", HttpHostNameAndPort, ProjectId, OplogId);
 				Uri += "?trim_by_referencedset=true";
 
 				using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
@@ -980,37 +993,19 @@ namespace AutomationScripts
 				try
 				{
 					HttpGetResult = HttpClient.Send(Request);
-					break;
 				}
 				catch (Exception Ex)
 				{
-					if (bAttemptAutoLaunchOnFailure)
-					{
-						string Arguments = String.Format("IoStore -StartZenServerForStage -SponsorProcessID={0} -{1}={2}", Environment.ProcessId, PackageStoreFileArgName, MakePathSafeToUseWithCommandLine(PackageStoreFileArgValue));
-						if (Params.Unattended)
-						{
-							Arguments += " -unattended";
-						}
-
-						RunUnrealPak(Params.RawProjectPath, Arguments, "ZenAutoLaunch");
-						bAttemptAutoLaunchOnFailure = false;
-					}
-					else
-					{
-						string RetryMessage = bAutoLaunch
-							? "Failed even after attempting restart."
-							: "bAutoLaunch is false so did not attempt restart. Ensure that the server is running.";
-						string ExceptionMessage = String.Format("Failed sending oplog request to Zen at {0} for oplog {1}.{2}: {3}. {4}",
-								HostName, ProjectId, OplogId, Ex.Message, RetryMessage);
-						throw new AutomationException(ExceptionMessage);
-					}
+					string ExceptionMessage = String.Format("Failed sending oplog request to Zen at {0} for oplog {1}.{2}: {3}.",
+							SocketHostNameAndPort, ProjectId, OplogId, Ex.Message);
+					throw new AutomationException(ExceptionMessage);
 				}
 			}
 			if (!HttpGetResult.IsSuccessStatusCode)
 			{
 				string ExceptionMessage = String.Format("Failed reading oplog from Zen at {0} for oplog {1}.{2}, "
 					+ "HttpClient.Send returned StatusCode {3}. Ensure that cooking was successful.",
-					HostName, ProjectId, OplogId, HttpGetResult.StatusCode);
+					SocketHostNameAndPort, ProjectId, OplogId, HttpGetResult.StatusCode);
 				throw new AutomationException(ExceptionMessage);
 			}
 			Task<byte[]> ReadOplogTask = HttpGetResult.Content.ReadAsByteArrayAsync();
@@ -1316,7 +1311,9 @@ namespace AutomationScripts
 
 		private static async Task<byte[]> ReadChunkId(HttpClient Client, ZenServerStoreData StoreData, IoHash ChunkId)
 		{
-			using var Request = new HttpRequestMessage(HttpMethod.Get, string.Format("http://{0}:{1}/prj/{2}/oplog/{3}/{4}", StoreData.HostName, StoreData.HostPort, StoreData.ProjectId, StoreData.OplogId, ChunkId));
+			GetZenHostNameAndPort(StoreData, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+			using var Request = new HttpRequestMessage(HttpMethod.Get, string.Format("http://{0}/prj/{2}/oplog/{3}/{4}",
+				HttpHostNameAndPort, StoreData.ProjectId, StoreData.OplogId, ChunkId));
 			Request.Headers.Add("Accept", "application/octet-stream");
 			return await Client.Send(Request).Content.ReadAsByteArrayAsync();
 		}
@@ -1386,7 +1383,8 @@ namespace AutomationScripts
 				{
 					CookedFiles.AddRange(DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*.projectstore", SearchOption.TopDirectoryOnly).ToList());
 				}
-				HttpClient Client = CreateZenHttpClient(SC);
+				GetZenHostNameAndPort(SC, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+				HttpClient Client = ZenUtils.CreateHttpClient(SocketHostNameAndPort);
 				List<Task> TaskList = new List<Task>();
 				foreach (ZenCookedFile CookedFile in SC.PackageStoreData.ZenCookedFiles)
 				{
@@ -4584,7 +4582,7 @@ namespace AutomationScripts
 				StringBuilder UploadArgs = new StringBuilder();
 				if (Params.Upload.ToLower() == "localzen")
 				{
-					int Port = 8558;
+					int Port = ZenRunContext.DefaultPort;
 					string ServiceUrl = string.Format("http://127.0.0.1:{0}", Port);
 					List<string> Addresses = GetHostAddresses(SC);
 					if (Addresses.Count > 0)
@@ -5113,8 +5111,10 @@ namespace AutomationScripts
 				{
 					HttpResponseMessage HttpGetResult = null;
 
-					HttpClient HttpClient = CreateZenHttpClient(SC);
-					using var Request = new HttpRequestMessage(HttpMethod.Get, string.Format("http://{0}:{1}/prj/{2}/oplog/{3}/{4}", SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort, SC.PackageStoreData.ZenServerStore.ProjectId, SC.PackageStoreData.ZenServerStore.OplogId, ZenFile.ChunkId.ToString()));
+					GetZenHostNameAndPort(SC, out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+					HttpClient HttpClient = ZenUtils.CreateHttpClient(SocketHostNameAndPort);
+					using var Request = new HttpRequestMessage(HttpMethod.Get, string.Format("http://{0}/prj/{2}/oplog/{3}/{4}",
+						HttpHostNameAndPort, SC.PackageStoreData.ZenServerStore.ProjectId, SC.PackageStoreData.ZenServerStore.OplogId, ZenFile.ChunkId.ToString()));
 					Request.Headers.Add("Accept", "application/octet-stream");
 					try
 					{
@@ -5122,12 +5122,14 @@ namespace AutomationScripts
 					}
 					catch
 					{
-						throw new AutomationException(String.Format("Failed sending chunk request to Zen at {0}:{1}. Ensure that the server is running.", SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort));
+						throw new AutomationException(String.Format("Failed sending chunk request to Zen at {0}. Ensure that the server is running.",
+							SocketHostNameAndPort));
 					}
 
 					if (!HttpGetResult.IsSuccessStatusCode)
 					{
-						throw new AutomationException(String.Format("Failed reading chunk {0}.{1} from Zen. Ensure that cooking was successful.", SC.PackageStoreData.ZenServerStore.ProjectId, SC.PackageStoreData.ZenServerStore.OplogId));
+						throw new AutomationException(String.Format("Failed reading chunk {0}.{1} from Zen. Ensure that cooking was successful.",
+							SC.PackageStoreData.ZenServerStore.ProjectId, SC.PackageStoreData.ZenServerStore.OplogId));
 					}
 					Task<byte[]> ReadChunkTask = HttpGetResult.Content.ReadAsByteArrayAsync();
 					ReadChunkTask.Wait();
