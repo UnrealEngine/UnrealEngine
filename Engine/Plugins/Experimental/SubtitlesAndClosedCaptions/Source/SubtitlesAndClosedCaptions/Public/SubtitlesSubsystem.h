@@ -7,7 +7,7 @@
 #include "Math/Color.h"
 #include "Subsystems/WorldSubsystem.h"
 
-#include "SubtitleTextBlock.h"
+#include "SubtitleWidget.h"
 
 #include "SubtitlesSubsystem.generated.h"
 
@@ -114,7 +114,7 @@ public:
 
 private:
 	UPROPERTY()
-	TObjectPtr<USubtitleTextBlock> SubtitleWidget = nullptr;
+	TObjectPtr<USubtitleWidget> SubtitleWidget = nullptr;
 
 	bool bInitializedWidget = false;
 	UE_API bool TryCreateUMGWidget();

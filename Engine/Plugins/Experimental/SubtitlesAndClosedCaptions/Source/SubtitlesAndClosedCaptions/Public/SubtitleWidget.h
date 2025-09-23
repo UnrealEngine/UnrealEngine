@@ -4,13 +4,13 @@
 #include "Blueprint/UserWidget.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
-#include "SubtitleTextBlock.generated.h"
+#include "SubtitleWidget.generated.h"
 
 class UBorder;
 class UTextBlock;
 
 UCLASS(Abstract, BlueprintType, Blueprintable, meta=( DontUseGenericSpawnObject="True", DisableNativeTick), MinimalAPI)
-class USubtitleTextBlock : public UUserWidget
+class USubtitleWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
