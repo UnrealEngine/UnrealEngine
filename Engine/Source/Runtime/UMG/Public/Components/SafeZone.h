@@ -19,11 +19,10 @@
  *   r.DebugSafeZone.TitleRatio 0.96
  *   r.DebugActionZone.ActionRatio 0.96
  * 
- * To enable a red band to visualize the safe zone, use this console command,
- * r.DebugSafeZone.Mode controls the debug visualization overlay (0..2, default 0).
+ * To enable a border to visualize the safe zone, use this console command,
+ * r.DebugSafeZone.Mode controls the debug visualization overlay (0..1, default 0).
  *   0: Do not display the safe zone overlay.
  *   1: Display the overlay for the title safe zone.
- *   2: Display the overlay for the action safe zone.
  */
 UCLASS(MinimalAPI)
 class USafeZone : public UContentWidget

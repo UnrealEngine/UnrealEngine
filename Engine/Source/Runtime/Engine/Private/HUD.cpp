@@ -35,14 +35,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogHUD, Log, All);
 FOnShowDebugInfo AHUD::OnShowDebugInfo;
 FOnHUDPostRender AHUD::OnHUDPostRender;
 
-// Should we visualize the safe zone? (and if so, title or action?)
+// Should we visualize the safe zone?
 TAutoConsoleVariable<int32> GSafeZoneVisualizationModeCVar(
 	TEXT("r.DebugSafeZone.Mode"),
 	0,
-	TEXT("The safe zone visualization mode (0..2)\n")
+	TEXT("The safe zone visualization mode (0..1)\n")
 	TEXT(" 0: Disabled (default)\n")
-	TEXT(" 1: Show Title Safe Zone\n")
-	TEXT(" 2: Show Action Safe Zone"));
+	TEXT(" 1: Show Title Safe Zone"));
 
 // How opaque should the safe zone visualization be?
 TAutoConsoleVariable<float> GSafeZoneVisualizationAlphaCVar(
