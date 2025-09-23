@@ -59,8 +59,6 @@ public:
 	UE_API FEditorPerformanceModule::EEditorState GetEditorState() const;
 
 private:
-
-	UE_API TSharedPtr<SWidget> CreatePerformanceReportDialog();
 	UE_API TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	
 	TWeakPtr<SDockTab> PerformanceReportTab;
 
