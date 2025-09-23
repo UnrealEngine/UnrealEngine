@@ -53,6 +53,9 @@ RHI_API bool IsRHIDeviceIntel();
 RHI_API bool IsRHIDeviceNVIDIA();
 
 // to trigger GPU specific optimizations and fallbacks
+RHI_API bool IsRHIDeviceQualcomm();
+
+// to trigger GPU specific optimizations and fallbacks
 RHI_API bool IsRHIDeviceApple();
 
 namespace UE::RHI
