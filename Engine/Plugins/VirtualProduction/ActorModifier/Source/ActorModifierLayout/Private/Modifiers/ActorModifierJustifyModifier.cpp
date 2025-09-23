@@ -31,13 +31,15 @@ bool UActorModifierJustifyModifier::IsModifierDirtyable() const
 		return Super::IsModifierDirtyable();
 	}
 
-	const FBox TrackedActorLocalBounds = UE::ActorModifier::ActorUtils::GetActorsBounds(ChildrenActorsWeak, FTransform::Identity, true);
+	constexpr bool bSkipHidden = true;
+	constexpr bool bTransformBox = false;
+	const FBox TrackedActorLocalBounds = UE::ActorModifier::ActorUtils::GetActorsBounds(ChildrenActorsWeak, FTransform::Identity, bSkipHidden, bTransformBox);
 
 	if (TrackedActorLocalBounds.Equals(CachedTrackedBounds, 0.01))
 	{
 		return Super::IsModifierDirtyable();
 	}
-	
+
 	return true;
 }
 
@@ -55,18 +57,20 @@ void UActorModifierJustifyModifier::Apply()
 	GetChildrenActors(NewChildrenActorsWeak);
 
 	// the children bounds need to be aligned to the modified actor
-	CachedTrackedBounds = UE::ActorModifier::ActorUtils::GetActorsBounds(NewChildrenActorsWeak, FTransform::Identity, true);
-	
+	constexpr bool bSkipHidden = true;
+	constexpr bool bTransformBox = false;
+	CachedTrackedBounds = UE::ActorModifier::ActorUtils::GetActorsBounds(NewChildrenActorsWeak, ActorModified->GetActorTransform(), bSkipHidden, bTransformBox);
+
 	FVector BoundsCenter;
 	FVector BoundsExtent;
 	CachedTrackedBounds.GetCenterAndExtents(BoundsCenter, BoundsExtent);
 
 	const FVector AlignmentOffset = GetAlignmentOffset(BoundsExtent);
 	const FVector AnchorOffsetVector = GetAnchorOffset();
-	
+
 	// used to store the offset needed to constrain or un-constrain the justification axis, the modified actor and its children movements
 	// constraints start set to the bounds center vector, and are changed below based on different combinations
-	const FVector ConstraintVector = GetConstraintVector(BoundsCenter, ActorModified->GetActorLocation());
+	const FVector ConstraintVector = GetConstraintVector(BoundsCenter, FVector::ZeroVector);
 	const FVector ChildLocationOffset = ConstraintVector + AlignmentOffset - AnchorOffsetVector;
 
 	constexpr bool bCreate = true;
@@ -101,9 +105,11 @@ void UActorModifierJustifyModifier::Apply()
 			}
 
 			LayoutShared->SaveActorState(this, Child);
-			const FVector ChildRelativeLocation = Child->GetRootComponent()->GetRelativeLocation();
-			const FVector DesiredChildLocation = ChildRelativeLocation - ChildLocationOffset;
-			Child->SetActorRelativeLocation(DesiredChildLocation);
+
+			const FVector RelativeLocation = Child->GetRootComponent()->GetRelativeLocation();
+			const FVector DesiredLocation = RelativeLocation - ChildLocationOffset;
+
+			Child->SetActorRelativeLocation(DesiredLocation);
 		}
 	}
 		
@@ -124,19 +130,20 @@ void UActorModifierJustifyModifier::Apply()
 void UActorModifierJustifyModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
-	
+
 	const FName PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
-	
-	static const FName HorizontalAlignmentPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, HorizontalAlignment);
-	static const FName VerticalAlignmentPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, VerticalAlignment);
-	static const FName DepthAlignmentPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, DepthAlignment);
-	static const FName HorizontalAnchorPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, HorizontalAnchor);
-	static const FName VerticalAnchorPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, VerticalAnchor);
-	static const FName DepthAnchorPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, DepthAnchor);
-	
-	if (PropertyName == HorizontalAlignmentPropertyName ||
-		PropertyName == VerticalAlignmentPropertyName ||
-		PropertyName == DepthAlignmentPropertyName)
+
+	static const TSet<FName> PropertyNames =
+	{
+		GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, HorizontalAlignment),
+		GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, VerticalAlignment),
+		GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, DepthAlignment),
+		GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, HorizontalAnchor),
+		GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, VerticalAnchor),
+		GET_MEMBER_NAME_CHECKED(UActorModifierJustifyModifier, DepthAnchor)
+	};
+
+	if (PropertyNames.Contains(PropertyName))
 	{
 		MarkModifierDirty();
 	}
