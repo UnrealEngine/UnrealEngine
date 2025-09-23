@@ -22,17 +22,17 @@ const FTimespan FUdpMessageBeacon::MinimumInterval = FTimespan::FromMilliseconds
 /* FUdpMessageHelloSender structors
  *****************************************************************************/
 
-FUdpMessageBeacon::FUdpMessageBeacon(FUdpSocketSender* InSocketSender, const FGuid& InSocketId, const FIPv4Endpoint& InMulticastEndpoint)
+FUdpMessageBeacon::FUdpMessageBeacon(FSocket* InSocket, const FGuid& InSocketId, const FIPv4Endpoint& InMulticastEndpoint)
 	: BeaconInterval(MinimumInterval)
-	, LastEndpointCount(0)
+	, LastEndpointCount(1)
 	, LastHelloSent(FDateTime::MinValue())
 	, NextHelloTime(FDateTime::UtcNow())
 	, NodeId(InSocketId)
-	, SocketSender(InSocketSender)
+	, Socket(InSocket)
 	, Stopping(false)
 	, bSocketError(false)
 {
-	check(SocketSender);
+	check(Socket);
 	EndpointLeftEvent = FPlatformProcess::GetSynchEventFromPool(false);
 	MulticastAddress = InMulticastEndpoint.ToInternetAddr();
 	AddLocalEndpoints();
@@ -145,15 +145,23 @@ bool FUdpMessageBeacon::SendSegment(EUdpMessageSegments SegmentType, const FTime
 		Header.SegmentType = SegmentType;
 	}
 
-	TSharedRef<FArrayWriter, ESPMode::ThreadSafe> Writer = MakeShared<FArrayWriter, ESPMode::ThreadSafe>();
+	FArrayWriter Writer;
+	{
+		Writer << Header;
+		Writer << NodeId;
+	}
 
-	*Writer << Header;
-	*Writer << NodeId;
+	int32 Sent;
 
-	if (!SocketSender->Send(Writer, MulticastAddress))
+	if (!Socket->Wait(ESocketWaitConditions::WaitForWrite, SocketWaitTime))
+	{
+		return false; // socket not ready for sending
+	}
+
+	if (!Socket->SendTo(Writer.GetData(), Writer.Num(), Sent, *MulticastAddress))
 	{
 		bSocketError = true;
-		return false;
+		return false; // send failed
 	}
 
 	return true;
@@ -171,22 +179,30 @@ bool FUdpMessageBeacon::SendPing(const FTimespan& SocketWaitTime)
 	}
 	uint8 ActualProtocolVersion = UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION;
 
-	TSharedRef<FArrayWriter, ESPMode::ThreadSafe> Writer = MakeShared<FArrayWriter, ESPMode::ThreadSafe>();
+	
+	FArrayWriter Writer;
 	{
-		*Writer << Header;
-		*Writer << NodeId;
-		*Writer << ActualProtocolVersion; // Send our actual Protocol version as part of the ping message
+		Writer << Header;
+		Writer << NodeId;
+		Writer << ActualProtocolVersion; // Send our actual Protocol version as part of the ping message
 	}
 
+	if (!Socket->Wait(ESocketWaitConditions::WaitForWrite, SocketWaitTime))
+	{
+		return false; // socket not ready for sending
+	}
 
+	int32 Sent;
 	bool Result = true;
 	for (const auto& StaticAddress : StaticAddresses)
 	{
-		if (!SocketSender->Send(Writer, StaticAddress))
+		if (!Socket->SendTo(Writer.GetData(), Writer.Num(), Sent, *StaticAddress))
 		{	
 			Result = false; // send failed
 		}
+
 	}
+
 	return Result;
 }
 
