@@ -729,27 +729,32 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 		// InitOrValidate.ForceValue(VerseClass->ConstructorEffects, MakeEffectSet(SemanticType->_ConstructorEffects));
 
 #if WITH_EDITOR
-		// const FString UnmangledClassName = FULangConversionUtils::ULangStrToFString(SemanticType->GetParametricTypeScope().GetScopeName().AsString());
-		// InitOrValidate.SetMetaData(true, TEXT("DisplayName"), *UnmangledClassName);
-
 		//// Splitting the development status from the engine as it is not as clean as expected. We seem to be using Experimental classes in UEFN.
 		// const UValkyrieMetaData* ValkrieMetaData = GetDefault<UValkyrieMetaData>();
 		// InitOrValidate.SetMetaData(Definition->IsExperimental(), ValkrieMetaData->DevelopmentStatusKey, *ValkrieMetaData->DevelopmentStatusValue_Experimental);
 		// InitOrValidate.SetMetaData(Definition->IsDeprecated(), ValkrieMetaData->DeprecationStatusKey, *ValkrieMetaData->DeprecationStatusValue_Deprecated);
 #endif
-
-		// if constexpr (FQuery::bIsClass || FQuery::bIsModule)
-		//{
-		//	FName PackageVersePath = NAME_None;
-		//	if (const uLang::CAstPackage* Package = SemanticType->GetPackage())
-		//	{
-		//		// We mangle the FName so that it remains case sensitive
-		//		FString FPath = FULangConversionUtils::ULangStrToFString(Package->_VersePath);
-		//		PackageVersePath = FName(Verse::Names::Private::MangleCasedName(FPath, FPath));
-		//	}
-		//	InitOrValidate.SetValue(VerseClass->MangledPackageVersePath, PackageVersePath, TEXT("MangledPackageVersePath"));
-		// }
 	}
+
+#if WITH_EDITOR
+	// if constexpr (FQuery::bIsClass || FQuery::bIsInterface)
+	//{
+	//	const FString UnmangledClassName = FULangConversionUtils::ULangStrToFString(SemanticType->GetParametricTypeScope().GetScopeName().AsString());
+	//	InitOrValidate.SetMetaData(true, TEXT("DisplayName"), *UnmangledClassName);
+	// }
+#endif // WITH_EDITOR
+
+	// if constexpr (FQuery::bIsClass || FQuery::bIsModule || FQuery::bIsInterface)
+	//{
+	//	FName PackageVersePath = NAME_None;
+	//	if (const uLang::CAstPackage* Package = SemanticType->GetPackage())
+	//	{
+	//		// We mangle the FName so that it remains case sensitive
+	//		FString FPath = FULangConversionUtils::ULangStrToFString(Package->_VersePath);
+	//		PackageVersePath = FName(Verse::Names::Private::MangleCasedName(FPath, FPath));
+	//	}
+	//	InitOrValidate.SetValue(VerseClass->MangledPackageVersePath, PackageVersePath, TEXT("MangledPackageVersePath"));
+	// }
 
 	// Also create UE classes for the superclass and for interfaces
 	UClass* SuperUClass;
