@@ -485,11 +485,11 @@ static FAutoConsoleVariableRef CVarGOnlyProcessRequiredPackagesWhenSyncLoading(
 	ECVF_Default
 );
 
-static bool GFailLoadOnNotInstalledImport = true;
-static FAutoConsoleVariableRef CVarGFailLoadOnNotInstalledImport(
-	TEXT("s.FailLoadOnNotInstalledImport"),
-	GFailLoadOnNotInstalledImport,
-	TEXT("Fail package load if an imported package is not installed"),
+static bool GFailLoadOnFailedImport = true;
+static FAutoConsoleVariableRef CVarGFailLoadOnFailedImport(
+	TEXT("s.FailLoadOnFailedImport"),
+	GFailLoadOnFailedImport,
+	TEXT("Fail package load if an imported package cannot be loaded for any reason"),
 	ECVF_Default
 );
 
@@ -1302,6 +1302,7 @@ private:
 	EPackageExtension PackageHeaderExtension = EPackageExtension::Unspecified;
 	EPackageLoader PackageLoader = EPackageLoader::Unknown;
 	bool bAreAllPublicExportsLoaded = false;
+	bool bIsNotInstalled = false;
 	bool bIsMissing = false;
 	bool bHasFailed = false;
 	bool bHasBeenLoadedDebug = false;
@@ -1334,7 +1335,22 @@ public:
 
 	inline bool HasErrors() const
 	{
-		return bHasFailed || bIsMissing;
+		return bHasFailed || bIsMissing || bIsNotInstalled;
+	}
+
+	inline bool IsFailed() const
+	{
+		return bHasFailed;
+	}
+
+	inline bool IsMissing() const
+	{
+		return bIsMissing;
+	}
+
+	inline bool IsNotInstalled() const
+	{
+		return bIsNotInstalled;
 	}
 
 	inline EPackageLoader GetPackageLoader() const
@@ -1360,6 +1376,7 @@ public:
 	{
 		check(!bAreAllPublicExportsLoaded);
 		check(!bIsMissing);
+		check(!bIsNotInstalled);
 		check(!bHasFailed);
 		check(!HasPackage());
 		if (InPackage)
@@ -1400,6 +1417,7 @@ public:
 	inline void SetAllPublicExportsLoaded(bool bSnapshotExportCount)
 	{
 		check(!bIsMissing);
+		check(!bIsNotInstalled);
 		check(!bHasFailed);
 		check(HasPackage());
 		bIsMissing = false;
@@ -1418,6 +1436,14 @@ public:
 		check(!bAreAllPublicExportsLoaded);
 		check(!HasPackage());
 		bIsMissing = true;
+		bAreAllPublicExportsLoaded = false;
+	}
+
+	inline void SetIsNotInstalledPackage()
+	{
+		check(!bAreAllPublicExportsLoaded);
+		check(!HasPackage());
+		bIsNotInstalled = true;
 		bAreAllPublicExportsLoaded = false;
 	}
 
@@ -1451,6 +1477,7 @@ public:
 	void RemovePublicExport(uint64 ExportHash, FName ObjectName = NAME_None)
 	{
 		check(!bIsMissing);
+		check(!bIsNotInstalled);
 		check(HasPackage());
 		if (PublicExportMap.Remove(ExportHash))
 		{
@@ -1748,9 +1775,22 @@ public:
 
 					if (PackageRef.bIsMissing)
 					{
+						check(!PackageRef.bIsNotInstalled);
 						PackageRef.bIsMissing = false;
 						UE_LOG(LogStreaming, Warning,
 							TEXT("FGlobalImportStore:AddPackageRef: Found reference to previously missing package %s (0x%s)"),
+							*FoundPackage->GetName(),
+							*LexToString(PackageId)
+						);
+					}
+					else if (PackageRef.bIsNotInstalled)
+					{
+						check(!PackageRef.bIsMissing);
+						PackageRef.bIsNotInstalled = false;
+						// Note, unlike missing packages, it is expected that we may later find a reference to a 
+						// previously not installed package so we do not emit a warning
+						UE_LOG(LogStreaming, Log,
+							TEXT("FGlobalImportStore:AddPackageRef: Found reference to previously not installed package %s (0x%s)"),
 							*FoundPackage->GetName(),
 							*LexToString(PackageId)
 						);
@@ -1831,23 +1871,24 @@ public:
 		--PackageRef.RefCount;
 
 #if DO_CHECK
-		ensureMsgf(!PackageRef.bHasBeenLoadedDebug || PackageRef.bAreAllPublicExportsLoaded || PackageRef.bIsMissing || PackageRef.bHasFailed,
+		ensureMsgf(!PackageRef.bHasBeenLoadedDebug || PackageRef.bAreAllPublicExportsLoaded || PackageRef.bIsMissing || PackageRef.bIsNotInstalled || PackageRef.bHasFailed,
 			TEXT("LoadedPackageRef from None (0x%s) to %s (0x%s) should not have been released when the package is not complete.")
-			TEXT("RefCount=%d, AreAllExportsLoaded=%d, IsMissing=%d, HasFailed=%d, HasBeenLoaded=%d"),
+			TEXT("RefCount=%d, AreAllExportsLoaded=%d, IsMissing=%d, IsNotInstalled=%d, HasFailed=%d, HasBeenLoaded=%d"),
 			*LexToString(FromPackageId),
 			*PackageRef.GetOriginalPackageName().ToString(),
 			*LexToString(PackageId),
 			PackageRef.RefCount,
 			PackageRef.bAreAllPublicExportsLoaded,
 			PackageRef.bIsMissing,
+			PackageRef.bIsNotInstalled,
 			PackageRef.bHasFailed,
 			PackageRef.bHasBeenLoadedDebug);
 
 		if (PackageRef.bAreAllPublicExportsLoaded)
 		{
-			check(!PackageRef.bIsMissing);
+			check(!PackageRef.bIsMissing && !PackageRef.bIsNotInstalled);
 		}
-		if (PackageRef.bIsMissing)
+		if (PackageRef.bIsMissing || PackageRef.bIsNotInstalled)
 		{
 			check(!PackageRef.bAreAllPublicExportsLoaded);
 		}
@@ -4657,6 +4698,77 @@ private:
 
 		if (PackageStatus != EPackageStoreEntryStatus::Missing)
 		{
+			if (PackageStatus == EPackageStoreEntryStatus::Ok && GFailLoadOnFailedImport)
+			{
+				// We need to confirm that this package can be fully imported so walk its transitive dependencies
+				// If we have a loaded package already that isn't failed we don't need to check it's dependencies
+				bool bFoundMissing = false;
+				bool bFoundNotInstalled = false;
+				FPackageId UnloadableImportPackageId;
+				TArray<FPackageId> ImportsToCheck(OutPackageStoreEntry.ImportedPackageIds);
+				TSet<FPackageId> ImportsSeen(OutPackageStoreEntry.ImportedPackageIds); // Out of paranoia, don't loop forever if there is somehow a circular import chain
+				while (!ImportsToCheck.IsEmpty() && !UnloadableImportPackageId.IsValid())
+				{
+					FPackageId ImportId = ImportsToCheck.Pop();
+					if (FLoadedPackageRef* PackageRef = GlobalImportStore.FindPackageRef(ImportId))
+					{
+						if (!PackageRef->HasErrors())
+						{
+							continue;
+						}
+						else if(PackageRef->IsNotInstalled())
+						{
+							bFoundMissing = PackageRef->IsMissing();
+							bFoundNotInstalled = PackageRef->IsNotInstalled();
+							UnloadableImportPackageId = ImportId;
+							break;
+						}
+					}
+
+					FPackageStoreEntry ImportEntry;
+					FName ImportName;
+					EPackageStoreEntryStatus ImportStatus = PackageStore.GetPackageStoreEntry(ImportId, ImportName, ImportEntry);
+					bFoundMissing |= ImportStatus == EPackageStoreEntryStatus::Missing;
+					bFoundNotInstalled |= ImportStatus == EPackageStoreEntryStatus::NotInstalled;
+					if (bFoundMissing || bFoundNotInstalled)
+					{
+						UnloadableImportPackageId = ImportId;
+						break;
+					}
+
+					// Append all the imports we haven't checked yet
+					for (FPackageId ImportToAdd : ImportEntry.ImportedPackageIds)
+					{
+						bool bIsAlreadyInSet = false;
+						ImportsSeen.Add(ImportToAdd, &bIsAlreadyInSet);
+						if (!bIsAlreadyInSet)
+						{
+							ImportsToCheck.Add(ImportToAdd);
+						}
+					}
+				}
+
+				if (UnloadableImportPackageId.IsValid())
+				{
+					check(bFoundMissing || bFoundNotInstalled);
+					//
+					// Note: Update the FAsyncLoadingTestFailedImportPropagation test if you edit these messages
+					//
+					if (bFoundMissing)
+					{
+						UE_LOG(LogStreaming, Display, TEXT("Package %s (0x%s) will not be loaded due to Missing imported package (0x%s)"),
+							*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId));
+						return EPackageStoreEntryStatus::Missing;
+					}
+					else
+					{
+						UE_LOG(LogStreaming, Display, TEXT("Package %s (0x%s) will not be loaded due to the NotInstalled imported package (0x%s), however it may become available later."),
+							*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId));
+						return EPackageStoreEntryStatus::NotInstalled;
+					}
+				}
+			}
+
 #if WITH_EDITORONLY_DATA
 			if (OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
 			{
@@ -5523,6 +5635,18 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 			// Simulate StartLoading() getting back a failed IoRequest and let it go through all package states
 			PendingPackage->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForIo;
 			PendingPackage->LoadStatus = EAsyncLoadingResult::FailedMissing;
+			PendingPackage->GetPackageNode(EEventLoadNode2::Package_ProcessSummary).ReleaseBarrier(&ThreadState);
+			// Remove from PendingPackages
+			It.RemoveCurrent();
+		}
+		else if (PendingPackageStatus == EPackageStoreEntryStatus::NotInstalled)
+		{
+			// Initialize package with a fake package store entry
+			FPackageStoreEntry FakePackageEntry;
+			InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, PendingPackage, FakePackageEntry);
+			// Simulate StartLoading() getting back a failed IoRequest and let it go through all package states
+			PendingPackage->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForIo;
+			PendingPackage->LoadStatus = EAsyncLoadingResult::FailedNotInstalled;
 			PendingPackage->GetPackageNode(EEventLoadNode2::Package_ProcessSummary).ReleaseBarrier(&ThreadState);
 			// Remove from PendingPackages
 			It.RemoveCurrent();
@@ -6530,9 +6654,17 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		}
 		ImportedPackagePath.SetHeaderExtension(ImportedPackageExtension);
 
+		// Add the imported package reference and confirm that its loader and extension match what was found from the package store or import store directly, 
+		// and if not, ensure the package was marked as missing or not installed
 		FLoadedPackageRef& ImportedPackageRef = ImportStore.AddImportedPackageReference(ImportedPackageId, ImportedPackageUPackageName, ImportedPackageLoader, ImportedPackagePath.GetHeaderExtension());
-		checkf(ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageRef.GetPackageLoader() == ImportedPackageLoader, TEXT("ImportPackageStatus(%d) != EPackageStoreEntryStatus::Missing(%d) || ImportedPackageRef.GetPackageLoader()(%s) != ImportedPackageLoader(%s)"), ImportedPackageStatus, EPackageStoreEntryStatus::Missing, LexToString(ImportedPackageRef.GetPackageLoader()), LexToString(ImportedPackageLoader));
-		checkf(ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageRef.GetPackageHeaderExtension() == ImportedPackagePath.GetHeaderExtension(), TEXT("ImportPackageStatus(%d) != EPackageStoreEntryStatus::Missing(%d) || ImportedPackageRef.GetPackageHeaderExtension()(%d) != ImportedPackagePath.GetHeaderExtension()(%d)"), ImportedPackageStatus, EPackageStoreEntryStatus::Missing, ImportedPackageRef.GetPackageHeaderExtension(), ImportedPackagePath.GetHeaderExtension());
+		checkf((ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled) 
+			|| ImportedPackageRef.GetPackageLoader() == ImportedPackageLoader, 
+			TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageLoader()=%s, ImportedPackageLoader=%s"), 
+			LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef.GetPackageLoader()), LexToString(ImportedPackageLoader));
+		checkf((ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled) 
+			|| ImportedPackageRef.GetPackageHeaderExtension() == ImportedPackagePath.GetHeaderExtension(), 
+			TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageHeaderExtension()=%s, ImportedPackagePath.GetHeaderExtension()=%s"), 
+			LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef.GetPackageHeaderExtension()), LexToString(ImportedPackagePath.GetHeaderExtension()));
 
 		FAsyncPackage2* ImportedPackage = nullptr;
 		bool bInserted = false;
@@ -6545,8 +6677,8 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 			bIsFullyLoaded = false;
 		}
 
-		const bool bIsNotInstalled = GFailLoadOnNotInstalledImport && ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled;
-		const bool bIsMissing = (ImportedPackageStatus == EPackageStoreEntryStatus::Missing) || (!GFailLoadOnNotInstalledImport && ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled);
+		const bool bIsNotInstalled = ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled;
+		const bool bIsMissing = ImportedPackageStatus == EPackageStoreEntryStatus::Missing;
 		if (bIsFullyLoaded)
 		{
 			ImportedPackage = AsyncLoadingThread.FindAsyncPackage(ImportedPackageId);
@@ -6558,37 +6690,21 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		}
 		else if (bIsNotInstalled)
 		{
-			LoadStatus = EAsyncLoadingResult::FailedNotInstalled;
-			ImportedPackageRef.SetHasFailed();
-
-			UE_ASYNC_PACKAGE_CLOG(!ImportedPackageUPackageName.IsNone(), Log, Desc, TEXT("ImportPackages: SkipPackage"),
-				TEXT("Skipping not installed imported package %s (0x%s)"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
-			if (!ImportedPackageUPackageName.IsNone())
-			{
-				FName PackagePathToLoadName = Desc.PackagePathToLoad.GetPackageFName();
-				ExecuteOnGameThread(TEXT("ExplanationForNotInstalledPackage"), [ImportedPackageNameToLoad, PackagePathToLoadName]()
-				{
-					FString ImportedPackageNameToLoadString = ImportedPackageNameToLoad.ToString();
-					FString PackagePathToLoadString = PackagePathToLoadName.ToString();
-					FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_NotInstalled", "While trying to load package {Package}, a dependent package {DependentPackage} was unavailable because it was not installed."),
-						TEXT("Package"), FText::FromString(PackagePathToLoadString),
-						TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString)));
-					return false;
-				});
-			}
-
+			UE_ASYNC_PACKAGE_LOG(Log, Desc, TEXT("ImportPackages: SkipPackage"),
+				TEXT("Skipping imported package %s (0x%s) because it or one of its dependencies is not installed"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
+			ImportedPackageRef.SetIsNotInstalledPackage();
 			continue;
 		}
 		else if (bIsMissing)
 		{
 			if (!ImportedPackageRef.HasPackage()) // If we found a package it's not actually missing but we can't load it anyway
 			{
-				UE_ASYNC_PACKAGE_CLOG(!ImportedPackageUPackageName.IsNone(), Log, Desc, TEXT("ImportPackages: SkipPackage"),
+				UE_ASYNC_PACKAGE_LOG(Log, Desc, TEXT("ImportPackages: SkipPackage"),
 					TEXT("Skipping non mounted imported package %s (0x%s)"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
-				if (!ImportedPackageUPackageName.IsNone() && !FLinkerLoad::IsKnownMissingPackage(ImportedPackageNameToLoad))
+				if (!FLinkerLoad::IsKnownMissingPackage(ImportedPackageNameToLoad))
 				{
 					FName PackagePathToLoadName = Desc.PackagePathToLoad.GetPackageFName();
-					ExecuteOnGameThread(TEXT("GetExplanationForUnavailablePackage"), [ImportedPackageNameToLoad, PackagePathToLoadName]()
+					ExecuteOnGameThread(TEXT("GetExplanationForUnavailablePackage"), [ImportedPackageNameToLoad, ImportedPackageId, PackagePathToLoadName]()
 					{
 						FString ImportedPackageNameToLoadString = ImportedPackageNameToLoad.ToString();
 						FString PackagePathToLoadString = PackagePathToLoadName.ToString();
@@ -6596,16 +6712,18 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 						FPackageName::GetExplanationForUnavailablePackage(ImportedPackageNameToLoad, Explanation);
 						if (Explanation.Len())
 						{
-							FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_Explanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} was not available. Additional explanatory information follows:\n{Explanation}"),
+							FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_Explanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} ({DependentPackageId}) was not available. Additional explanatory information follows:\n{Explanation}"),
 								TEXT("MissingPackage"), FText::FromString(PackagePathToLoadString),
 								TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString),
+								TEXT("DependentPackageId"), FText::FromString(LexToString(ImportedPackageId)),
 								TEXT("Explanation"), FText::FromString(Explanation.ToString())));
 						}
 						else
 						{
-							FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_NoExplanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} was not available. No additional explanation was available."),
+							FMessageLog("LoadErrors").Warning(FText::FormatNamed(NSLOCTEXT("Core", "AsyncLoading_SkippedPackage_NoExplanation", "While trying to load package {MissingPackage}, a dependent package {DependentPackage} ({DependentPackageId}) was not available. No additional explanation was available."),
 								TEXT("MissingPackage"), FText::FromString(PackagePathToLoadString),
-								TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString)));
+								TEXT("DependentPackage"), FText::FromString(ImportedPackageNameToLoadString),
+								TEXT("DependentPackageId"), FText::FromString(LexToString(ImportedPackageId))));
 						}
 
 						return false;
@@ -11416,7 +11534,7 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 	if (PackageStatus == EPackageStoreEntryStatus::NotInstalled)
 	{
 		UE_CLOG(bIssueWarning, LogStreaming, Warning,
-			TEXT("LoadPackage: SkipPackage: %s (0x%s) - The package to load does not exist on disk or in the loader but may be installed on demand"),
+			TEXT("LoadPackage: SkipPackage: %s (0x%s) - The package to load, or one of its dependencies (see logs above), does not exist on disk or in the loader but may be installed on demand later."),
 			*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
 	}
 	else

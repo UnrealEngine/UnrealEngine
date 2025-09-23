@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/PackagePath.h"
@@ -42,6 +43,7 @@ enum class EPackageStoreEntryStatus
 	Pending,
 	Ok,
 };
+const TCHAR* LexToString(EPackageStoreEntryStatus PackageLoader);
 
 /**
  * Package store entry.

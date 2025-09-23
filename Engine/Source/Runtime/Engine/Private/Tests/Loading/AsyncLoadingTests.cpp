@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
 #include "AsyncLoadingTests_Shared.h"
+#include "Serialization/PackageStore.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/UObjectHash.h"
@@ -73,7 +74,7 @@ bool FAsyncLoadingTestInvalidateExportDuringPreload::RunTest(const FString& Para
 	auto VerifyLoad = [this](FLoadingTestsScope& LoadingTestScope, bool bExpectToFindObject)
 		{
 			UPackage* Package = LoadPackage(nullptr, LoadingTestScope.PackagePath1, LOAD_None);
-			TestTrue(TEXT("The pacakge should load successfully"), Package != nullptr);
+			TestTrue(TEXT("The package should load successfully"), Package != nullptr);
 			
 			// Exclude garbage objects as the GC won't have run yet but invalidated objects shdould be marked as garbage by this point
 			UAsyncLoadingTests_Shared* Object1 = FindObjectFast<UAsyncLoadingTests_Shared>(Package, LoadingTestScope.ObjectName, EFindObjectFlags::ExactClass, EObjectFlags::RF_MirroredGarbage);
@@ -113,6 +114,131 @@ bool FAsyncLoadingTestInvalidateExportDuringPreload::RunTest(const FString& Para
 
 		VerifyLoad(LoadingTestScope, false /*bExpectToFindObject*/);
 	}
+	return true;
+}
+
+/**
+ * Validates imported package failures are propagated such that failing imports prevent loading of the importing package
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncLoadingTestFailedImportPropagation, TEXT(TEST_NAME_ROOT ".FailedImportPropagation"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAsyncLoadingTestFailedImportPropagation::RunTest(const FString& Parameters)
+{
+	class FMockPackageStoreBackend final : public IPackageStoreBackend
+	{
+	public:
+		virtual EPackageLoader GetSupportedLoaders() override { return EPackageLoader::Zen | EPackageLoader::LinkerLoad; }
+		virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext> Context) override {}
+		virtual void BeginRead() override {}
+		virtual void EndRead() override {}
+		virtual bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override { return false; }
+
+		FMockPackageStoreBackend(const FLoadingTestsScope& LoadingTestScope)
+		{
+			const FPackageId PackageId1 = FPackageId::FromName(FName(LoadingTestScope.PackagePath1));
+			const FPackageId PackageId2 = FPackageId::FromName(FName(LoadingTestScope.PackagePath2));
+			const FPackageId PackageId3 = FPackageId::FromName(FName(LoadingTestScope.PackagePath3));
+
+			PackageImportPackageIds.Add(PackageId1, { PackageId2, PackageId3 });
+			PackageImportPackageIds.Add(PackageId2, { PackageId3 });
+			PackageImportPackageIds.Add(PackageId3, { });
+
+			Entries.Add(PackageId1,
+				{
+#if WITH_EDITORONLY_DATA
+					.LinkerLoadCaseCorrectedPackageName = LoadingTestScope.PackagePath1,
+#endif
+					.PackageExtension = EPackageExtension::Asset,
+					.LoaderType = EPackageLoader::LinkerLoad,
+					.ImportedPackageIds = *PackageImportPackageIds.Find(PackageId1)
+				});
+			Entries.Add(PackageId2,
+				{
+#if WITH_EDITORONLY_DATA
+					.LinkerLoadCaseCorrectedPackageName = LoadingTestScope.PackagePath2,
+#endif
+					.PackageExtension = EPackageExtension::Asset,
+					.LoaderType = EPackageLoader::LinkerLoad,
+					.ImportedPackageIds = *PackageImportPackageIds.Find(PackageId2)
+				});
+			Entries.Add(PackageId3,
+				{
+#if WITH_EDITORONLY_DATA
+					.LinkerLoadCaseCorrectedPackageName = LoadingTestScope.PackagePath3,
+#endif
+					.PackageExtension = EPackageExtension::Asset,
+					.LoaderType = EPackageLoader::LinkerLoad,
+					.ImportedPackageIds = *PackageImportPackageIds.Find(PackageId3)
+				});
+		}
+
+		virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry) override
+		{
+			if (FPackageStoreEntry* Entry = Entries.Find(PackageId))
+			{
+				OutPackageStoreEntry = *Entry;
+
+				if (NotInstalledPackages.Contains(PackageId))
+				{
+					return EPackageStoreEntryStatus::NotInstalled;
+				}
+
+				return EPackageStoreEntryStatus::Ok;
+			}
+			return EPackageStoreEntryStatus::Missing;
+		}
+
+		void MarkPackageAsNotInstalled(const FPackageId PackageId)
+		{
+			NotInstalledPackages.Add(PackageId);
+		}
+
+		void MarkPackageAsAvailable(const FPackageId PackageId)
+		{
+			NotInstalledPackages.Remove(PackageId);
+		}
+	private:
+		TSet<FPackageId> NotInstalledPackages;
+		TMap<FPackageId, TArray<FPackageId>> PackageImportPackageIds;
+		TMap<FPackageId, FPackageStoreEntry> Entries;
+	};
+
+	// Package 1 has a hard ref to package 2 which has a hard ref to package 3.
+	auto MutateObjects =
+		[](FLoadingTestsScope& Scope)
+		{
+			Scope.Object1->HardReference = Scope.Object2;
+			Scope.Object2->HardReference = Scope.Object3;
+		};
+
+	FLoadingTestsScope LoadingTestScope(this, MutateObjects);
+	const FPackageId PackageId3 = FPackageId::FromName(FName(LoadingTestScope.PackagePath3));
+
+	TSharedPtr<FMockPackageStoreBackend> MockBackend = MakeShared<FMockPackageStoreBackend>(LoadingTestScope);
+	FPackageStore::Get().Mount(MockBackend.ToSharedRef(), INT_MAX /*Priority*/);
+
+	TArray<const TCHAR*> PathsToLoad = { LoadingTestScope.PackagePath3, LoadingTestScope.PackagePath2, LoadingTestScope.PackagePath1 };
+
+	MockBackend->MarkPackageAsNotInstalled(PackageId3);
+
+	// We should the following log message twice; once for Package1 and again for Package2 due to failed Imports. Package3 fails because it does not exist, not due to failed imports
+	AddExpectedMessage(TEXT("will not be loaded due to the NotInstalled imported package"), EAutomationExpectedErrorFlags::Contains, 2 /*Occurrences*/);
+
+	// Verify that no matter which package we load, since a leaf imported package is NotInstalled, none of the packages are loaded
+	for (const TCHAR* PackagePath : PathsToLoad)
+	{
+		TestTrue(TEXT("Package with a failed transitive import should not have loaded"), LoadPackage(nullptr, PackagePath, LOAD_None) == nullptr);
+		TestTrue(TEXT("Package1 should not have been loaded"), FindPackage(nullptr, LoadingTestScope.PackagePath1) == nullptr);
+		TestTrue(TEXT("Package2 should not have been loaded"), FindPackage(nullptr, LoadingTestScope.PackagePath2) == nullptr);
+		TestTrue(TEXT("Package3 should not have been loaded"), FindPackage(nullptr, LoadingTestScope.PackagePath3) == nullptr);
+	}
+	
+	MockBackend->MarkPackageAsAvailable(PackageId3);
+
+	// Now that Package3 is available, verify all packages are now loadable
+	TestTrue(TEXT("Package1 is expected to be loaded"), LoadPackage(nullptr, LoadingTestScope.PackagePath1, LOAD_None) != nullptr);
+	TestTrue(TEXT("Package2 is expected to be implicitly loaded by Package1"), FindPackage(nullptr, LoadingTestScope.PackagePath2) != nullptr);
+	TestTrue(TEXT("Package3 is expected to be implicitly loaded by Package2"), FindPackage(nullptr, LoadingTestScope.PackagePath3) != nullptr);
+
 	return true;
 }
 

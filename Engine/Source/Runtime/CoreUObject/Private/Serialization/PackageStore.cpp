@@ -27,6 +27,20 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogPackageStore, Log, All);
 
+const TCHAR* LexToString(EPackageStoreEntryStatus PackageLoader)
+{
+	switch (PackageLoader)
+	{
+	case EPackageStoreEntryStatus::None: return TEXT("None");
+	case EPackageStoreEntryStatus::Missing: return TEXT("Missing");
+	case EPackageStoreEntryStatus::NotInstalled: return TEXT("NotInstalled");
+	case EPackageStoreEntryStatus::Pending: return TEXT("Pending");
+	case EPackageStoreEntryStatus::Ok: return TEXT("Ok");
+	default:
+		checkNoEntry();
+		return TEXT("Not Implemented");
+	}
+};
 
 ///////////////////////////////////////
 // FLinkerLoadPackageStoreBackend
