@@ -253,18 +253,8 @@ void VolumeShadeLightSamplesCS(
 						float3 Lighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, bUnifiedVolumeSampling, L) * SampleWeight;
 						LightScattering += Lighting;
 
-						{
-							FTwoBandSHVectorRGB SHLighting = MulSH(SHBasisFunction(L), Lighting);
-
-							// Directional light contribution in w
-							LightAmbient += float4(SHLighting.R.V.x, SHLighting.G.V.x, SHLighting.B.V.x, 0.0f);
-
-							float3 LuminanceWeights = LuminanceFactors();
-							float3 Coefficient0 = float3(SHLighting.R.V.y, SHLighting.G.V.y, SHLighting.B.V.y);
-							float3 Coefficient1 = float3(SHLighting.R.V.z, SHLighting.G.V.z, SHLighting.B.V.z);
-							float3 Coefficient2 = float3(SHLighting.R.V.w, SHLighting.G.V.w, SHLighting.B.V.w);
-							LightDirectional += float4(dot(Coefficient0, LuminanceWeights), dot(Coefficient1, LuminanceWeights), dot(Coefficient2, LuminanceWeights), 0);
-						}
+						const float DirectionalLightContribution = 0.0f;
+						AccumulateSHLighting(L, Lighting, DirectionalLightContribution, LightAmbient, LightDirectional);
 
 						if (DebugContext.bIsActive)
 						{
@@ -302,10 +292,45 @@ void VolumeShadeLightSamplesCS(
 		#endif
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
+		if (TranslucencyVolumeCascadeIndex == 1)
+		{
+			float FinalLerpFactor = GetBorderLerpFactor(OutputVolumeCoord, TranslucencyVolumeCascadeIndex);
+
+			if (FinalLerpFactor < 1)
+			{
+				float4 FallbackAmbient = 0;
+				float4 FallbackDirectional = 0;
+
+				for (uint DirectionalLightIndex = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
+				{
+					uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
+					FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, 0);
+					checkSlow(UnpackIsHandledByMegaLights(ForwardLightData));
+	
+					if (!UnpackAffectsTranslucentLighting(ForwardLightData))
+					{
+						continue;
+					}
+
+					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+					LightData.bRadialLight = false;
+					LightData.bInverseSquared = false;
+
+					float3 Lighting = LightData.Color / PI;
+
+					const float DirectionalLightContribution = 1.0f;
+					AccumulateSHLighting(LightData.Direction, Lighting, DirectionalLightContribution, FallbackAmbient, FallbackDirectional);
+				}			
+
+				LightAmbient = lerp(FallbackAmbient, LightAmbient, FinalLerpFactor);
+				LightDirectional = lerp(FallbackDirectional, LightDirectional, FinalLerpFactor);
+			}
+		}
+
 		RWTranslucencyVolumeResolvedLightingAmbient[OutputVolumeCoord] = LightAmbient;
 		RWTranslucencyVolumeResolvedLightingDirectional[OutputVolumeCoord] = LightDirectional;
-#else
+#else // !TRANSLUCENCY_LIGHTING_VOLUME
 		RWVolumeResolvedLighting[OutputVolumeCoord] = LightScattering * View.PreExposure;
-#endif
+#endif // !TRANSLUCENCY_LIGHTING_VOLUME
 	}
 }

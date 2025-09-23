@@ -5,7 +5,6 @@
  */
 
 #include "Common.ush"
-#include "SHCommon.ush"
 #include "ComputeShaderUtils.ush"
 
 #define TREAT_MAXDEPTH_UNSHADOWED 1
@@ -64,25 +63,6 @@ float3 GetTranslatedWorldPosition(uint3 VolumeCoord)
 	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
 }
 
-void AccumulateSHLighting(
-	float3 NormalizedLightVector,
-	float3 Lighting,
-	float DirectionalLightContribution,
-	inout float4 OutColor0,
-	inout float4 OutColor1)
-{
-	FTwoBandSHVectorRGB SHLighting = MulSH(SHBasisFunction(NormalizedLightVector), Lighting);
-
-	// Directional light contribution in w
-	OutColor0 += float4(SHLighting.R.V.x, SHLighting.G.V.x, SHLighting.B.V.x, DirectionalLightContribution);
-
-	float3 LuminanceWeights = LuminanceFactors();
-	float3 Coefficient0 = float3(SHLighting.R.V.y, SHLighting.G.V.y, SHLighting.B.V.y);
-	float3 Coefficient1 = float3(SHLighting.R.V.z, SHLighting.G.V.z, SHLighting.B.V.z);
-	float3 Coefficient2 = float3(SHLighting.R.V.w, SHLighting.G.V.w, SHLighting.B.V.w);
-	OutColor1 += float4(dot(Coefficient0, LuminanceWeights), dot(Coefficient1, LuminanceWeights), dot(Coefficient2, LuminanceWeights), 0);
-}
-
 float CalcSimpleLightAttenuation(float3 TranslatedWorldPosition)
 {
 	float3 WorldLightVector = SimpleLightPositionAndRadius.xyz - TranslatedWorldPosition;
@@ -127,32 +107,6 @@ void SimpleLightInjectMainPS(
 	float DirectionalLightContribution = 0.0f;
 	AccumulateSHLighting(NormalizedLightVector, Lighting, DirectionalLightContribution,
 		OutColor0, OutColor1);
-}
-
-float GetBorderLerpFactorFromVolumeUVs(float3 VolumeUVs)
-{
-	// Larger values result in a shorter transition distance
-	float TransitionScale = 10;
-
-	// Rescale the UVs to make the fade go to 0 before the edge of the volume
-	float3 FadeUVs = VolumeUVs * (1 + 4 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w) - 2 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w;
-	// Setup a 3d lerp factor going to 0 near the edge of the outer volume
-	float3 LerpFactors = saturate((.5f - abs(FadeUVs - .5f)) * TransitionScale);
-	float FinalLerpFactor = LerpFactors.x * LerpFactors.y * LerpFactors.z;
-
-	return FinalLerpFactor;
-}
-
-float GetBorderLerpFactor(float2 UV, uint LayerIndex)
-{
-	const float3 VolumeUVs = float3(UV, (LayerIndex + .5f) * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w);
-	return GetBorderLerpFactorFromVolumeUVs(VolumeUVs);
-}
-
-float GetBorderLerpFactor(uint3 VolumeCoord)
-{
-	const float3 VolumeUVs = (VolumeCoord + 0.5f) * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w;
-	return GetBorderLerpFactorFromVolumeUVs(VolumeUVs);
 }
 
 float GetTranslucencyVolumeLocalLightAttenuation(float3 TranslatedWorldPosition, FDeferredLightData LightData)
@@ -257,7 +211,7 @@ void InjectMainPS(
 		clip(DistToNear);
 		clip(DistToFar);
 
-		// fade cascade transition regions (additivebly blended so it does a cross fade)
+		// fade cascade transition regions (additively blended so it does a cross fade)
 		Masking *= saturate(DistToNear * ShadowInjectParams.x);
 		Masking *= saturate(DistToFar * ShadowInjectParams.y);
 	}
@@ -311,7 +265,7 @@ void InjectMainPS(
 		
 		if (VolumeCascadeIndex == 1)
 		{
-			float FinalLerpFactor = GetBorderLerpFactor(Input.Vertex.UV, Input.LayerIndex);
+			float FinalLerpFactor = GetBorderLerpFactor(Input.Vertex.UV, Input.LayerIndex, VolumeCascadeIndex);
 
 			#if RADIAL_ATTENUATION 
 			// For local lights, fade attenuation to 0 for the border voxels
@@ -444,7 +398,7 @@ void InjectBatchMainCS(
 
 						if (VolumeCascadeIndex == 1)
 						{
-							float FinalLerpFactor = GetBorderLerpFactor(VolumeCoord);
+							float FinalLerpFactor = GetBorderLerpFactor(VolumeCoord, VolumeCascadeIndex);
 							// For local lights, fade attenuation to 0 for the border voxels
 							Attenuation = lerp(0, Attenuation, FinalLerpFactor);
 							ShadowFactor = lerp(0.0f, ShadowFactor, FinalLerpFactor);
@@ -524,14 +478,6 @@ void InjectMegaLightsCS(
 
 	float4 Ambient = MegaLightsAmbient[VolumeCoord];
 	float4 Directional = MegaLightsDirectional[VolumeCoord];
-
-	if (VolumeCascadeIndex == 1)
-	{
-		float FinalLerpFactor = GetBorderLerpFactor(VolumeCoord);
-		// For local lights, fade attenuation to 0 for the border voxels
-		Ambient = lerp(0, Ambient, FinalLerpFactor);
-		Directional = lerp(0.0f, Directional, FinalLerpFactor);
-	}
 
 #if USE_UAV_TYPED_LOAD
 	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = RWTranslucencyLightingVolumeAmbient[VolumeCoord] + Ambient;
