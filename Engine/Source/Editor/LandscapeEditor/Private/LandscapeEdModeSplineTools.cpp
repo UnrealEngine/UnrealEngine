@@ -388,7 +388,12 @@ public:
 	{
 		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_DeleteSegment", "Delete Landscape Spline Segment"));
 
-		ULandscapeSplinesComponent* SplinesComponent = ToDelete->GetOuterULandscapeSplinesComponent();
+		ULandscapeSplinesComponent* SplinesComponent = ToDelete->GetOuterSafe();
+		if (!SplinesComponent)
+		{
+			// Segment is already deleted
+			return;
+		}
 		SplinesComponent->Modify();
 
 		ToDelete->Modify();
@@ -426,7 +431,12 @@ public:
 	{
 		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_DeleteControlPoint", "Delete Landscape Spline Control Point"));
 
-		ULandscapeSplinesComponent* SplinesComponent = ToDelete->GetOuterULandscapeSplinesComponent();
+		ULandscapeSplinesComponent* SplinesComponent = ToDelete->GetOuterSafe();
+		if (!SplinesComponent)
+		{
+			// Point is already deleted
+			return;
+		}
 		SplinesComponent->Modify();
 
 		ToDelete->Modify();
@@ -1957,6 +1967,7 @@ public:
 	{
 		TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
 		TArray<ULandscapeSplineSegment*> SelectedSplineSegments = SplineSelection->GetSelectedSplineSegments();
+		TSet<ULandscapeSplinesComponent*> AffectedSplineComponents;
 
 		if (SelectedSplineControlPoints.Num() > 0 || SelectedSplineSegments.Num() > 0)
 		{
@@ -1964,13 +1975,24 @@ public:
 
 			for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
 			{
+				AffectedSplineComponents.Add(ControlPoint->GetOuterSafe());
 				DeleteControlPoint(ControlPoint, bDeleteLooseEnds);
 			}
 			for (ULandscapeSplineSegment* Segment : SelectedSplineSegments)
 			{
+				AffectedSplineComponents.Add(Segment->GetOuterSafe());
 				DeleteSegment(Segment, bDeleteLooseEnds);
 			}
 			SplineSelection->ClearSelection();
+		}
+
+		for (ULandscapeSplinesComponent* Component : AffectedSplineComponents)
+		{
+			// Could have nulls here because deleting control points might have already deleted some segments.
+			if (Component)
+			{
+				Component->CheckSplinesValid();
+			}
 		}
 	}
 
