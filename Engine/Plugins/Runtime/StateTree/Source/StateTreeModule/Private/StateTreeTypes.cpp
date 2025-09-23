@@ -120,24 +120,31 @@ FString FStateTreeStateHandle::Describe() const
 
 bool FStateTreeStateLink::Serialize(FStructuredArchive::FSlot Slot)
 {
-	Slot.GetUnderlyingArchive().UsingCustomVersion(FStateTreeCustomVersion::GUID);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FGuid StateTreeCustomVersionID = FStateTreeCustomVersion::GUID;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	Slot.GetUnderlyingArchive().UsingCustomVersion(StateTreeCustomVersionID);
 	return false; // Let the default serializer handle serializing.
 }
 
 void FStateTreeStateLink::PostSerialize(const FArchive& Ar)
 {
 #if WITH_EDITORONLY_DATA
-	const int32 CurrentVersion = Ar.CustomVer(FStateTreeCustomVersion::GUID);
-	if (CurrentVersion < FStateTreeCustomVersion::AddedExternalTransitions)
-	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const int32 CurrentStateTreeCustomVersion = Ar.CustomVer(FStateTreeCustomVersion::GUID);
+	constexpr int32 AddedExternalTransitionsVersion = FStateTreeCustomVersion::AddedExternalTransitions;
+
+	if (CurrentStateTreeCustomVersion < AddedExternalTransitionsVersion)
+	{
 		LinkType = Type_DEPRECATED;
 		if (LinkType == EStateTreeTransitionType::NotSet)
 		{
 			LinkType = EStateTreeTransitionType::None;
 		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 }
 

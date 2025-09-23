@@ -272,8 +272,14 @@ void UStateTreeState::PostLoad()
 	}
 
 #if WITH_EDITORONLY_DATA
-	const int32 CurrentVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
-	if (CurrentVersion < FStateTreeCustomVersion::AddedTransitionIds)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const int32 CurrentStateTreeCustomVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
+	constexpr int32 AddedTransitionIdsVersion = FStateTreeCustomVersion::AddedTransitionIds;
+	constexpr int32 OverridableStateParametersVersion = FStateTreeCustomVersion::OverridableStateParameters;
+	constexpr int32 AddedCheckingParentsPrerequisitesVersion = FStateTreeCustomVersion::AddedCheckingParentsPrerequisites;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (CurrentStateTreeCustomVersion < AddedTransitionIdsVersion)
 	{
 		// Make guids for transitions. These need to be deterministic when upgrading because of cooking.
 		for (int32 Index = 0; Index < Transitions.Num(); Index++)
@@ -283,7 +289,7 @@ void UStateTreeState::PostLoad()
 		}
 	}
 
-	if (CurrentVersion < FStateTreeCustomVersion::OverridableStateParameters)
+	if (CurrentStateTreeCustomVersion < OverridableStateParametersVersion)
 	{
 		// In earlier versions, all parameters were overwritten.
 		if (const UPropertyBag* Bag = Parameters.Parameters.GetPropertyBagStruct())
@@ -295,7 +301,7 @@ void UStateTreeState::PostLoad()
 		}
 	}
 
-	if (CurrentVersion < FStateTreeCustomVersion::AddedCheckingParentsPrerequisites)
+	if (CurrentStateTreeCustomVersion < AddedCheckingParentsPrerequisitesVersion)
 	{
 		bCheckPrerequisitesWhenActivatingChildDirectly = false;
 	}
