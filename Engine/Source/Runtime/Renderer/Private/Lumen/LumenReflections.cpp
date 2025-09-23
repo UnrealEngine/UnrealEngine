@@ -225,7 +225,7 @@ static TAutoConsoleVariable<float> CVarLumenReflectionsDenoiserTonemapRange(
 	TEXT("r.Lumen.Reflections.DenoiserTonemapRange"),
 	10.0f,
 	TEXT("Max lighting intensity (with PreExposure) for tonemapping during denoising.\n")
-	TEXT("Lower values supress more fireflies and noise, but also remove more bright interesting features in reflections.\n")
+	TEXT("Lower values suppress more fireflies and noise, but also remove more bright interesting features in reflections.\n")
 	TEXT("Compared to r.Lumen.Reflections.MaxRayIntensity it preserves energy in areas without noise.\n")
 	TEXT("0 will disable any tonemapping."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
@@ -402,7 +402,7 @@ bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffu
 		}
 	}
 
-	return Lumen::UseAsyncCompute(ViewFamily) 
+	return Lumen::UseAsyncCompute(ViewFamily)
 		&& CVarLumenReflectionsAsyncCompute.GetValueOnRenderThread() != 0
 		&& ReflectionsMethod == EReflectionsMethod::Lumen;
 }
@@ -752,16 +752,16 @@ bool ShouldRenderLumenReflections(const FSceneView& View, bool bSkipTracingDataC
 	const FScene* Scene = (const FScene*)View.Family->Scene;
 	if (Scene)
 	{
-		return Lumen::IsLumenFeatureAllowedForView(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck) 
+		return Lumen::IsLumenFeatureAllowedForView(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck)
 			&& View.FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen
-			&& View.Family->EngineShowFlags.LumenReflections 
+			&& View.Family->EngineShowFlags.LumenReflections
 			&& CVarLumenAllowReflections.GetValueOnAnyThread()
 			&& (ShouldRenderLumenDiffuseGI(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck)
 				// GRHISupportsRayTracingShaders is required for standalone Lumen Reflections because Lumen::LumenHardwareRayTracing::GetHitLightingMode forces hit lighting
 				|| (bIncludeStandalone && Lumen::UseHardwareRayTracedReflections(*View.Family) && GRHISupportsRayTracingShaders))
 			&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracedReflections(*View.Family) || Lumen::IsSoftwareRayTracingSupported());
 	}
-	
+
 	return false;
 }
 
@@ -931,7 +931,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 		PermutationVector.Set<FReflectionTileClassificationBuildListsCS::FSupportDownsample>(true);
 		auto ComputeShader = View.ShaderMap->GetShader<FReflectionTileClassificationBuildListsCS>(PermutationVector);
 
-		// When using downsampled tracing, dispatch for all layers rather using linear sparse set of tiles (i.e., ClosureTilePerThreadDispatchIndirectBuffer) 
+		// When using downsampled tracing, dispatch for all layers rather using linear sparse set of tiles (i.e., ClosureTilePerThreadDispatchIndirectBuffer)
 		// for easing logic within the TileClassificationBuildList shader
 		FIntVector DispatchCount = FComputeShaderUtils::GetGroupCount(TracingTileViewportDimensions, FReflectionTileClassificationBuildListsCS::GetGroupSize());
 		DispatchCount.Z = TracedClosureCount;
@@ -1109,7 +1109,7 @@ class FLumenReflectionDenoiserSpatialCS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<FFrontLayerTranslucency, FRayTracedTranslucency, FSpatialFilter, FDebugMode>;
 
 	static int32 GetGroupSize()
-	{	
+	{
 		return 8;
 	}
 
@@ -1158,7 +1158,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenReflectionDenoiserSpatialCS, "/Engine/Private/Lume
 DECLARE_GPU_STAT(LumenReflections);
 
 FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
-	FRDGBuilder& GraphBuilder, 
+	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -1203,13 +1203,13 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	}
 
 	FRDGBufferRef VisualizeTracesData = nullptr;
-	
+
 	if (ReflectionPass == ELumenReflectionPass::Opaque)
 	{
 		VisualizeTracesData = SetupVisualizeReflectionTraces(GraphBuilder, ReflectionTracingParameters.VisualizeTracesParameters);
 	}
 
-	// Compute effective reflection downsampling factor. 
+	// Compute effective reflection downsampling factor.
 	const bool bCheckerboardDownsample = CVarLumenReflectionsDownsampleCheckerboard.GetValueOnRenderThread() != 0;
 	const int32 UserDownsampleFactor = View.FinalPostProcessSettings.LumenReflectionQuality <= .25f ? 2 : 1;
 	FIntPoint LumenReflectionDownsampleFactorXY = FMath::Clamp(GVarLumenReflectionsDownsampleFactor.GetValueOnRenderThread() * UserDownsampleFactor, 1, 2);
@@ -1390,7 +1390,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		ReflectionTracingParameters.RWTraceBookmark = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.TraceBookmark));
 	}
 
-	const bool bTraceMeshObjects = GLumenReflectionTraceMeshSDFs != 0 
+	const bool bTraceMeshObjects = GLumenReflectionTraceMeshSDFs != 0
 		&& Lumen::UseMeshSDFTracing(ViewFamily.EngineShowFlags)
 		// HZB is only built to include opaque but is used to cull Mesh SDFs
 		&& ReflectionPass == ELumenReflectionPass::Opaque;
@@ -1404,9 +1404,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	}
 
 	TraceReflections(
-		GraphBuilder, 
+		GraphBuilder,
 		Scene,
-		View, 
+		View,
 		FrameTemporaries,
 		bTraceMeshObjects,
 		SceneTextures,
@@ -1418,7 +1418,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		RadianceCacheParameters,
 		FirstPersonWorldSpaceRepresentationBounds,
 		ComputePassFlags);
-	
+
 	if (VisualizeTracesData)
 	{
 		GVisualizeReflectionTracesData = GraphBuilder.ConvertToExternalBuffer(VisualizeTracesData);
@@ -1627,7 +1627,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			SceneDepthHistory = View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : nullptr;
 		}
 
-		if (ReflectionState 
+		if (ReflectionState
 			&& !View.bCameraCut
 			&& !View.bPrevTransformsReset
 			&& bTemporal)
@@ -1845,7 +1845,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	//VisualizeTracesData = SetupVisualizeReflectionTraces(GraphBuilder, ReflectionTracingParameters.VisualizeTracesParameters);
 
 	// TODO: Look into possibility of downsampling
-	// Compute effective downsampling factor. 
+	// Compute effective downsampling factor.
 	const int32 UserDownsampleFactor = View.FinalPostProcessSettings.LumenReflectionQuality <= .25f ? 2 : 1;
 	const uint32 DownsampleFactor = bDenoise ? RayTracedTranslucency::GetDownsampleFactor(Views) : 1u;
 	ReflectionTracingParameters.ReflectionDownsampleFactorXY = DownsampleFactor;
@@ -1878,7 +1878,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 	FRDGTextureDesc DownsampledDepthDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
 	ReflectionTracingParameters.DownsampledDepth = GraphBuilder.CreateTexture(DownsampledDepthDesc, TEXT("Lumen.RTTranslucency.DownsampledDepth"));
-	
+
 	FRDGTextureDesc RayTraceDistanceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
 	ReflectionTracingParameters.RayTraceDistance = GraphBuilder.CreateTexture(RayTraceDistanceDesc, TEXT("Lumen.RTTranslucency.RayTraceDistance"));
 

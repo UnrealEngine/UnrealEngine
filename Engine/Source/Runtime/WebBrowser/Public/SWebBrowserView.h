@@ -140,7 +140,7 @@ public:
 		/** Called to dismiss any dialogs shown via OnShowDialog. */
 		SLATE_EVENT(FSimpleDelegate, OnDismissAllDialogs)
 
-		/** Called to allow supression of the browser context menu. */
+		/** Called to allow suppression of the browser context menu. */
 		SLATE_EVENT(FOnSuppressContextMenu, OnSuppressContextMenu);
 
 		/** Called to allow overriding of ToolTip widget construction. */
@@ -148,7 +148,7 @@ public:
 
 		/** Called when drag is detected in a web page area tagged as a drag region. */
 		SLATE_EVENT(FOnDragWindow, OnDragWindow)
-		
+
 		/** Called to allow the handling of any key down events not handled by the browser. */
 		SLATE_EVENT(FOnUnhandledKeyDown, OnUnhandledKeyDown)
 
@@ -157,7 +157,7 @@ public:
 
 		/** Called to allow the handling of any key char events not handled by the browser. */
 		SLATE_EVENT(FOnUnhandledKeyChar, OnUnhandledKeyChar)
-		
+
 		/** Called for each console message */
 		SLATE_EVENT(FOnConsoleMessageDelegate, OnConsoleMessage)
 
@@ -288,7 +288,7 @@ public:
 		This is used to work around a CEF bug that loses focus state on navigations*/
 	WEBBROWSER_API void SetBrowserKeyboardFocus();
 
-	/** Close the underlying browser object before we destruct this view. 
+	/** Close the underlying browser object before we destruct this view.
 	    This will block until that object is fully destroyed.
 		Calling this is optional, CEF has object lifetime requirements that mean on shutdown you must destroy browsers before exit.*/
 	WEBBROWSER_API void CloseBrowser();
@@ -298,7 +298,7 @@ public:
 
 	/** Gets the internal web browser window */
 	WEBBROWSER_API TSharedPtr<IWebBrowserWindow> GetBrowserWindow() const;
-	
+
 private:
 
 	WEBBROWSER_API void SetupParentWindowHandlers();
@@ -452,7 +452,7 @@ private:
 
 	/** A delegate that is invoked when the browser detects drag event in within drag region */
 	FOnDragWindow OnDragWindow;
-	
+
 	/** A delegate for handling key down events not handled by browser. */
 	FOnUnhandledKeyDown OnUnhandledKeyDown;
 
@@ -461,7 +461,7 @@ private:
 
 	/** A delegate for handling key char events not handled by browser. */
 	FOnUnhandledKeyChar OnUnhandledKeyChar;
-	
+
 	/** A delegate that is invoked for each console message */
 	FOnConsoleMessageDelegate OnConsoleMessage;
 
