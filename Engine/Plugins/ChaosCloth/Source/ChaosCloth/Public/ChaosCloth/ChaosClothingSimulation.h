@@ -41,11 +41,18 @@ namespace Chaos
 		virtual void DestroyContext(IClothingSimulationContext* InContext) override { delete InContext; }
 
 		virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex) override;
+		virtual void EndCreateActor() override;
 		virtual void DestroyActors() override;
 
-		virtual bool ShouldSimulate() const override;
+		virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
+		virtual bool ShouldSimulateLOD(int32 OwnerLODIndex) const override;
 		virtual void Simulate(const IClothingSimulationContext* InContext) override;
-		virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* InOwnerComponent, const USkinnedMeshComponent* InOverrideComponent) const override;
+		virtual void ForceClothNextUpdateTeleportAndReset() override;
+		virtual void HardResetSimulation(const IClothingSimulationContext* InContext) override
+		{
+			RefreshClothConfig(InContext);
+		}
+		virtual void AppendSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* InOwnerComponent, const USkinnedMeshComponent* InOverrideComponent) const override;
 
 		// Return bounds in local space (or in world space if InOwnerComponent is null).
 		virtual FBoxSphereBounds GetBounds(const USkeletalMeshComponent* InOwnerComponent) const override;
@@ -148,6 +155,8 @@ namespace Chaos
 
 		// Shared cloth config
 		const UChaosClothSharedSimConfig* ClothSharedSimConfig;
+
+		TBitArray<> LODHasAnyRenderClothMappingData; // Used by ShouldSimulateLOD
 
 		// Properties that must be readable from all threads
 		TAtomic<int32> NumCloths;

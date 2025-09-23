@@ -110,7 +110,13 @@ public:
 	UE_API void RemoveAllClothingActors();
 
 	/** Synchronize the simulation with the changes requested by the interactor. */
-	UE_API void SyncClothingInteractor(bool bNeedsHardReset);
+	UE_API void SyncClothingInteractor();
+
+	/** Hard reset the cloth simulation */
+	void HardResetSimulation()
+	{
+		ClothingSimulation->HardResetSimulation(static_cast<const IClothingSimulationContext*>(ClothingSimulationContext));
+	}
 
 	/** Return the collision data from this simulation instance. */
 	void GetCollisions(FClothCollisionData& Collisions, bool bIncludeExternal) const
@@ -139,34 +145,40 @@ public:
 		ClothingSimulation->UpdateWorldForces(OwnerComponent);
 	}
 
-	/** Fill the simulation context. */
-	void FillContext(const USkeletalMeshComponent* OwnerComponent, float DeltaTime, bool bIsInitialization)
-	{
-		ClothingSimulation->FillContext(OwnerComponent, DeltaTime, ClothingSimulationContext, bIsInitialization);
-	}
+	/** Fill the simulation context and do any other related game-thread initialization. */
+	UE_API void FillContextAndPrepareTick(const USkeletalMeshComponent* OwnerComponent, float DeltaTime, bool bIsInitialization);
 
-	/** Advance the simulation. */
+	/** Advance the simulation. This method may be called asynchronously. */
 	void Simulate()
 	{
-		ClothingSimulation->Simulate(static_cast<const IClothingSimulationContext*>(ClothingSimulationContext));
+		if (ClothingSimulation->ShouldSimulateLOD(CurrentOwnerLODIndex))
+		{
+			ClothingSimulation->Simulate(static_cast<const IClothingSimulationContext*>(ClothingSimulationContext));
+		}
+		else
+		{
+			ClothingSimulation->ForceClothNextUpdateTeleportAndReset();
+		}
 	}
 
-	/** Return the simulation data. */
-	void GetSimulationData(TMap<int32, FClothSimulData>& CurrentSimulationData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* LeaderPoseComponent) const
+	/** Append the simulation data. */
+	void AppendSimulationData(TMap<int32, FClothSimulData>& CurrentSimulationData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* LeaderPoseComponent) const
 	{
-		ClothingSimulation->GetSimulationData(CurrentSimulationData, OwnerComponent, LeaderPoseComponent);
+		if (ClothingSimulation->ShouldSimulateLOD(CurrentOwnerLODIndex))
+		{
+			ClothingSimulation->AppendSimulationData(CurrentSimulationData, OwnerComponent, LeaderPoseComponent);
+		}
 	}
 
-	/** Return whether this simulation has anything to simulate. */
-	bool ShouldSimulate() const
-	{
-		return ClothingSimulation->ShouldSimulate();
-	}
 
 	/** Return this simulation bounds. */
 	FBoxSphereBounds GetBounds(const USkeletalMeshComponent* OwnerComponent) const
 	{
-		return ClothingSimulation->GetBounds(OwnerComponent);
+		if (ClothingSimulation->ShouldSimulateLOD(CurrentOwnerLODIndex))
+		{
+			return ClothingSimulation->GetBounds(OwnerComponent);
+		}
+		return FBoxSphereBounds(ForceInit);
 	}
 
 private:
@@ -187,6 +199,8 @@ private:
 	/** Simulation factory. */
 	UPROPERTY(Transient)
 	TObjectPtr<UClothingSimulationFactory> ClothingSimulationFactory;
+
+	int32 CurrentOwnerLODIndex = INDEX_NONE; // This is populated by FillContextAndPrepareTick
 };
 
 template<>

@@ -60,8 +60,8 @@ namespace UE::Chaos::ClothAsset
 		/** Return the runtime solver property collections. */
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const = 0;
 
-		/** Return true when any of the rendered assets LOD sections has valid Cloth Mapping Data, or false otherwise. */
-		virtual bool HasAnyRenderClothMappingData(int32 LodIndex) const = 0;
+		/** Return true when any of the simulated assets LOD models have valid simulation data, or false otherwise. */
+		virtual bool HasAnySimulationMeshData(int32 LodIndex) const = 0;
 
 	protected:
 		virtual ~IClothComponentAdapter() = default;

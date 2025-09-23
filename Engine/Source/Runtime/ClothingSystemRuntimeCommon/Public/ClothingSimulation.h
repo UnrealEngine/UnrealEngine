@@ -94,7 +94,7 @@ public:
 
 protected:
 	/** Fills in the base data for a clothing simulation */
-	UE_API virtual void FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const override;
+	UE_API virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
 
 protected:
 	/** Maximum physics time, incoming deltas will be clamped down to this value on long frames */

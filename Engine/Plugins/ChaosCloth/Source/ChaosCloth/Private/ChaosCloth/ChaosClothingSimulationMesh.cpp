@@ -55,6 +55,11 @@ bool FClothingSimulationMesh::WrapDeformLOD(
 		GetTransitionUpSkinData(LODIndex) :
 		GetTransitionDownSkinData(LODIndex);
 
+	if (SkinData.Num() != NumPoints)
+	{
+		return false;
+	}
+
 	for (int32 Index = 0; Index < NumPoints; ++Index)  // TODO: Profile for parallel for
 	{
 		const FMeshToMeshVertData& VertData = SkinData[Index];
@@ -95,6 +100,11 @@ bool FClothingSimulationMesh::WrapDeformLOD(
 	const TConstArrayView<FMeshToMeshVertData> SkinData = (PrevLODIndex < LODIndex) ?
 		GetTransitionUpSkinData(LODIndex) :
 		GetTransitionDownSkinData(LODIndex);
+
+	if (SkinData.Num() != NumPoints)
+	{
+		return false;
+	}
 
 	for (int32 Index = 0; Index < NumPoints; ++Index)  // TODO: Profile for parallel for
 	{
@@ -141,6 +151,11 @@ bool FClothingSimulationMesh::WrapDeformLOD(
 	const TConstArrayView<FMeshToMeshVertData> SkinData = (PrevLODIndex < LODIndex) ?
 		GetTransitionUpSkinData(LODIndex) :
 		GetTransitionDownSkinData(LODIndex);
+
+	if (SkinData.Num() != NumPoints)
+	{
+		return false;
+	}
 
 	for (int32 Index = 0; Index < NumPoints; ++Index)  // TODO: Profile for parallel for
 	{
@@ -194,7 +209,7 @@ void FClothingSimulationMesh::Update(
 	check(Solver);
 
 	// Exit if any inputs are missing or not ready, and if the LOD is invalid
-	if (!IsValidLODIndex(LODIndex))
+	if (!IsValidLODIndex(LODIndex) || GetNumPoints(LODIndex) == 0)
 	{
 		return;
 	}
@@ -208,13 +223,17 @@ void FClothingSimulationMesh::Update(
 	// Update old positions after LOD Switching
 	if (LODIndex != PrevLODIndex)
 	{
-		// TODO: Using the more accurate skinning method here would require double buffering the context at the skeletal mesh level
-		const TConstArrayView<FSolverVec3> SrcWrapPositions = Solver->GetOldAnimationPositionsView(PrevParticleRangeId);
-		const TConstArrayView<FSolverVec3> SrcWrapNormals = Solver->GetOldAnimationNormalsView(PrevParticleRangeId);
+		bool bValidWrap = false;
 		TArrayView<FSolverVec3> OutOldPositions = Solver->GetOldAnimationPositionsView(ParticleRangeId);
 		TArrayView<FSolverVec3> OutOldNormals = Solver->GetOldAnimationNormalsView(ParticleRangeId);
+		if (IsValidLODIndex(PrevLODIndex) && GetNumPoints(PrevLODIndex) > 0)
+		{
+			// TODO: Using the more accurate skinning method here would require double buffering the context at the skeletal mesh level
+			const TConstArrayView<FSolverVec3> SrcWrapPositions = Solver->GetOldAnimationPositionsView(PrevParticleRangeId);
+			const TConstArrayView<FSolverVec3> SrcWrapNormals = Solver->GetOldAnimationNormalsView(PrevParticleRangeId);
 
-		const bool bValidWrap = WrapDeformLOD(PrevLODIndex, LODIndex, SrcWrapPositions, SrcWrapNormals, OutOldPositions, OutOldNormals);
+			bValidWrap = WrapDeformLOD(PrevLODIndex, LODIndex, SrcWrapPositions, SrcWrapNormals, OutOldPositions, OutOldNormals);
+		}
 		if (!bValidWrap)
 		{
 			// The previous LOD is invalid, reset old positions with the new LOD

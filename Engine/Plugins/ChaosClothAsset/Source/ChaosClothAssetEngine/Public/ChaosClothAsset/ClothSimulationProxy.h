@@ -60,7 +60,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API virtual void PostConstructor();
 
 		/** Start the simulation if it isn't paused or suspended and return true, or simply update the existing simulation data and return false otherwise. */
-		UE_API bool Tick_GameThread(float DeltaTime, bool bUseParallelTask = true);
+		UE_API bool Tick_GameThread(float DeltaTime);
 
 		/** Wait for the parallel task to complete if one was running, and update the simulation data. */
 		UE_API void CompleteParallelSimulation_GameThread();
@@ -80,6 +80,12 @@ namespace UE::Chaos::ClothAsset
 		UE_API void PostSimulate_GameThread();
 		/** Post setup, required for when the simulation didn't run. For specialized usage when not calling Tick_GameThread. */
 		UE_API void PostProcess_GameThread();
+
+		/* Force a pending cloth reset. For specialized usage when not calling Tick_GameThread. */
+		UE_API void ForcePendingReset_GameThread();
+
+		/** Hard reset the simulation after config changes. */
+		UE_API void HardResetSimulation_GameThread();
 
 		/**
 		 * Return a map of all simulation data as used by the skeletal rendering code.
@@ -140,6 +146,9 @@ namespace UE::Chaos::ClothAsset
 
 		// Internal physics thread object
 		friend class FClothSimulationProxyParallelTask;
+
+		// Allow FSKMClothingSimulation to call private methods like Tick()
+		friend class FSKMClothingSimulation;
 
 		// Reference for the cloth parallel task, to detect whether or not a simulation is running
 		FGraphEventRef ParallelTask;

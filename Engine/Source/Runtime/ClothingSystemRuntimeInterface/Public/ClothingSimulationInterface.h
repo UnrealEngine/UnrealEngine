@@ -67,26 +67,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual IClothingSimulationContext* CreateContext() = 0;
 
 	/**
-	 * Fills an existing context for a single simulation step, called by the engine on the game thread prior to simulation 
+	 * Fills an existing context for a single simulation step and do any other work that needs to be called by the engine on the game thread prior to simulation.
 	 * @param InComponent - The component to fill the context for
 	 * @param InOutContext - The context to fill
 	 * @param bIsInitialization - Whether this fill is occurring as part of the actor creation stage
+	 * @param bForceTeleportResetOnly - Whether ForceClothNextUpdateTeleportAndReset instead of Simulate and AppendSimulationData will be called.
 	 */
-	virtual void FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const
+	// TODO: make this pure virtual in the new interface.
+	virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return const_cast<IClothingSimulation*>(this)->FillContext(InComponent, InDeltaTime, InOutContext, bIsInitialization);
+		return FillContext(const_cast<USkeletalMeshComponent*>(InComponent), InDeltaTime, InOutContext, bIsInitialization);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	UE_DEPRECATED(5.7, "Use const version instead.")
+	UE_DEPRECATED(5.7, "Use FillContextAndPrepareTick instead.")
 	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FillContext(InComponent, InDeltaTime, InOutContext);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	UE_DEPRECATED(5.7, "Use const version instead.")
+	UE_DEPRECATED(5.7, "Use FillContextAndPrepareTick instead.")
 	virtual void FillContext(USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext) {}
 
 	/** Initialize the simulation, will be called before any Simulate calls */
@@ -102,15 +104,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Called by the engine to detect whether or not the simulation should run, essentially
 	 * are there any actors that need to simulate in this simulation
 	 */
-	virtual bool ShouldSimulate() const = 0;
+	UE_DEPRECATED(5.7, "This method has not been used consistently and has been replaced with ShouldSimulateLOD")
+	virtual bool ShouldSimulate() const
+	{
+		return true;
+	}
+
+	/** Called by the engine to determine if this simulation can run this tick at this LOD.
+	 *  ForceClothNextUpdateTeleportAndReset rather than Simulate and AppendSimulationData will be called this tick.
+	 */
+	 // TODO: make this pure virtual in the new interface.
+	virtual bool ShouldSimulateLOD(int32 OwnerLODIndex) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ShouldSimulate();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Run a single tick of the simulation.
 	 * The pointer InContext is guaranteed (when called by the engine) to be the context allocated in
 	 * CreateContext and can be assumed to be safely castable to any derived type allocated there.
 	 * New callers should make care to make sure only the correct context is ever passed through
-	 * @param InContext - The context to use during simulation, will have been filled in FillContext
+	 * @param InContext - The context to use during simulation, will have been filled in FillContextAndPrepareTick
 	 */
+	 // TODO: make this pure virtual in the new interface. Indicate that this can be called asynchronously
 	virtual void Simulate(const IClothingSimulationContext* InContext)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -120,6 +138,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	UE_DEPRECATED(5.7, "Use const argument version instead,")
 	virtual void Simulate(IClothingSimulationContext* InContext) {}
+
+	/** Called instead of Simulate when not ticking.*/
+	 // TODO: make this pure virtual in the new interface. Indicate that this can be called asynchronously
+	virtual void ForceClothNextUpdateTeleportAndReset() {};
+
+	/** Hard reset the simulation without necessarily recreating cloth actors. */
+	// TODO: make this pure virtual in the new interface.
+	virtual void HardResetSimulation(const IClothingSimulationContext* InContext) {};
 
 	/** Simulation should remove all of it's actors when next possible and free them */
 	virtual void DestroyActors() = 0;
@@ -131,19 +157,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void DestroyContext(IClothingSimulationContext* InContext) = 0;
 
 	/** 
-	 * Fill FClothSimulData map for the clothing simulation. Should fill a map pair per-actor 
-	 * @param OutData - The simulation data to write to
+	 * Fill FClothSimulData map for the clothing simulation. Should fill a map pair per-actor. 
+	 * Do not remove InOutData elements which you are not responsible for: they may have been written by a different instance.
+	 * @param InOutData - The simulation data to write to
 	 * @param OwnerComponent - the component that owns the simulation
 	 * @param OverrideComponent - An override component if bound to a leader pose component
 	 */
-	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const
+	// TODO: make this pure virtual in the new interface.
+	virtual void AppendSimulationData(TMap<int32, FClothSimulData>& InOutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const 
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetSimulationData(OutData, const_cast<USkeletalMeshComponent*>(OwnerComponent), const_cast<USkinnedMeshComponent*>(OverrideComponent));
+		GetSimulationData(InOutData, const_cast<USkeletalMeshComponent*>(OwnerComponent), const_cast<USkinnedMeshComponent*>(OverrideComponent));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	UE_DEPRECATED(5.7, "Use const version instead.")
+	UE_DEPRECATED(5.7, "Use AppendSimulationData instead.")
 	virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, USkeletalMeshComponent* InOwnerComponent, USkinnedMeshComponent* InOverrideComponent) const {}
 
 	/** Get the bounds of the simulation mesh in local simulation space */

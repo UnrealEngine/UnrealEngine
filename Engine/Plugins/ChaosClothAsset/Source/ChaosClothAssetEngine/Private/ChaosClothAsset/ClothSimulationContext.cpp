@@ -19,17 +19,16 @@ namespace UE::Chaos::ClothAsset
 		// Set the time
 		DeltaTime = FMath::Min(InDeltaTime, MaxDeltaTime);
 
-		// Set the current LOD index
+		// Set the current LOD index. Do this before exiting early if there is no simulation data.
 		LodIndex = ClothComponentAdapter.GetOwnerComponent().GetPredictedLODLevel();
 
-		// Retrieve the list of assets to simulate
-		const TArray<const UChaosClothAssetBase*> Assets = ClothComponentAdapter.GetAssets();
-
-		// Do not simulate if there's no asset to render
-		if (!bIsInitialization && !ClothComponentAdapter.HasAnyRenderClothMappingData(LodIndex))
+		if (!bIsInitialization && !ClothComponentAdapter.HasAnySimulationMeshData(LodIndex))
 		{
 			return;  // This Lod will not simulate, so no need to update the context.
 		}
+
+		// Retrieve the list of assets to simulate
+		const TArray<const UChaosClothAssetBase*> Assets = ClothComponentAdapter.GetAssets();
 
 		// Set the teleport mode
 		static const IConsoleVariable* const CVarMaxDeltaTimeTeleportMultiplier = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Cloth.MaxDeltaTimeTeleportMultiplier"));

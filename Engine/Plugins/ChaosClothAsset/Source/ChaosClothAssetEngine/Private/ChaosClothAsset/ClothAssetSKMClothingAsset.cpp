@@ -123,6 +123,13 @@ UChaosClothAssetSKMClothingAsset::UChaosClothAssetSKMClothingAsset(const FObject
 	UClothingAssetBase::AssetGuid = FGuid::NewGuid();
 }
 
+void UChaosClothAssetSKMClothingAsset::PostLoad()
+{
+	Super::PostLoad();
+
+	CalculateLODHasAnySimulationMeshData();
+}
+
 #if WITH_EDITOR
 void UChaosClothAssetSKMClothingAsset::SetAsset(const UChaosClothAssetBase* InAsset)
 {
@@ -181,6 +188,10 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged()
 
 		OnModelChanged();
 	}
+	else
+	{
+		CalculateLODHasAnySimulationMeshData();
+	}
 
 	// Reregister components
 	if (const USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
@@ -221,7 +232,8 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 		!ensure(SkeletalMesh == GetOuter()) ||
 		!ensure(SkeletalMesh->GetImportedModel()) ||
 		!ensure(SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(MeshLodIndex)) ||
-		!ensure(SkeletalMesh->GetImportedModel()->LODModels[MeshLodIndex].Sections.IsValidIndex(SectionIndex)))
+		!ensure(SkeletalMesh->GetImportedModel()->LODModels[MeshLodIndex].Sections.IsValidIndex(SectionIndex)) ||
+		!ensure(MeshLodIndex == AssetLodIndex))
 	{
 		return false;
 	}
@@ -419,6 +431,7 @@ void UChaosClothAssetSKMClothingAsset::OnModelChanged()
 		UnbindClothingAndBackup(*SkeletalMesh, *this, ClothingBindings);
 		RestoreClothingFromBackup(*SkeletalMesh, *this, ClothingBindings);
 	}
+	CalculateLODHasAnySimulationMeshData();
 }
 
 FGuid UChaosClothAssetSKMClothingAsset::GetClothSimulationModelGuid() const
@@ -456,6 +469,22 @@ TArray<FString> UChaosClothAssetSKMClothingAsset::GetClothSimulationModelIds() c
 		}
 	}
 	return ClothSimulationModelIds;
+}
+
+void UChaosClothAssetSKMClothingAsset::CalculateLODHasAnySimulationMeshData()
+{
+	LODHasAnySimulationMeshData.Reset();
+	if (Asset && ClothSimulationModelIndex != INDEX_NONE)
+	{
+		if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ClothSimulationModelIndex))
+		{
+			LODHasAnySimulationMeshData.SetNumUninitialized(ClothSimulationModel->GetNumLods());
+			for (int32 LODIndex = 0; LODIndex < ClothSimulationModel->GetNumLods(); ++LODIndex)
+			{
+				LODHasAnySimulationMeshData[LODIndex] = ClothSimulationModel->GetNumVertices(LODIndex) > 0 && ClothSimulationModel->GetNumTriangles(LODIndex) > 0;
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

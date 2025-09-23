@@ -1147,43 +1147,5 @@ static void CalculateMorphTargetWeights(FFinalSkinVertex* DestVertex, FSkeletalM
 	}
 }
 
-bool FDynamicSkelMeshObjectDataCPUSkin::UpdateClothSimulationData(USkinnedMeshComponent* InMeshComponent)
-{
-	USkeletalMeshComponent* SimMeshComponent = Cast<USkeletalMeshComponent>(InMeshComponent);
-
-	if (InMeshComponent->LeaderPoseComponent.IsValid() && (SimMeshComponent && SimMeshComponent->IsClothBoundToLeaderComponent()))
-	{
-		USkeletalMeshComponent* SrcComponent = SimMeshComponent;
-
-		// if I have Leader, override sim component
-		SimMeshComponent = Cast<USkeletalMeshComponent>(InMeshComponent->LeaderPoseComponent.Get());
-
-		// IF we don't have sim component that is skeletalmeshcomponent, just ignore
-		if (!SimMeshComponent)
-		{
-			return false;
-		}
-
-		WorldToLocal = SrcComponent->GetRenderMatrix().InverseFast();
-		ClothBlendWeight = IsSkeletalMeshClothBlendEnabled() ? SrcComponent->ClothBlendWeight : 0.0f;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SimMeshComponent->GetUpdateClothSimulationData(ClothSimulUpdateData, SrcComponent);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		return true;
-	}
-
-	if (SimMeshComponent)
-	{
-		WorldToLocal = SimMeshComponent->GetRenderMatrix().InverseFast();
-		ClothBlendWeight = IsSkeletalMeshClothBlendEnabled() ? SimMeshComponent->ClothBlendWeight : 0.0f;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SimMeshComponent->GetUpdateClothSimulationData(ClothSimulUpdateData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return true;
-	}
-	return false;
-}
-
 
 MSVC_PRAGMA(warning(pop))

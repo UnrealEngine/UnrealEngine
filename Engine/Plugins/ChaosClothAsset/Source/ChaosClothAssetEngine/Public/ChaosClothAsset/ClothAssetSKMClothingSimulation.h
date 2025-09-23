@@ -73,7 +73,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			return new FSKMClothingSimulationContext();
 		}
-		virtual void FillContext(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization) const override;
+		virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
 		virtual void DestroyContext(IClothingSimulationContext* Context) override
 		{
 			delete Context;
@@ -83,9 +83,11 @@ namespace UE::Chaos::ClothAsset
 		virtual void EndCreateActor() override;
 		virtual void DestroyActors() override;
 
-		virtual bool ShouldSimulate() const override;
+		virtual bool ShouldSimulateLOD(int32 OwnerLODIndex) const override;
 		virtual void Simulate(const IClothingSimulationContext* Context) override;
-		virtual void GetSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const override;
+		virtual void ForceClothNextUpdateTeleportAndReset() override;
+		virtual void HardResetSimulation(const IClothingSimulationContext* InContext) override;
+		virtual void AppendSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const override;
 
 		virtual FBoxSphereBounds GetBounds(const USkeletalMeshComponent* OwnerComponent) const override;
 
@@ -129,7 +131,7 @@ namespace UE::Chaos::ClothAsset
 		virtual float GetClothGeometryScale() const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const override;
-		virtual bool HasAnyRenderClothMappingData(int32 LodIndex) const override;
+		virtual bool HasAnySimulationMeshData(int32 LodIndex) const override;
 		//~ End IClothComponentAdapter Interface
 
 		//~ Begin FGCObject Interface
@@ -140,12 +142,16 @@ namespace UE::Chaos::ClothAsset
 		const FChaosClothSimulationProperties* GetSolverProperties() const;
 		const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& GetSolverPropertyFacades() const;
 
+		void CalculateLODHasAnyRenderClothMappingData();
+
 		USkeletalMeshComponent* OwnerComponent = nullptr;
 		TUniquePtr<FCollisionSources> CollisionSources;
 		TSharedPtr<FClothSimulationProxy> ClothSimulationProxy;
 		
 		using FAssetClothSimulationProperties = TPair<const UChaosClothAssetSKMClothingAsset*, FChaosClothSimulationProperties>;
 		TArray<FAssetClothSimulationProperties> AssetClothSimulationProperties;  // Asset properties, matches CreateActor's SimDataIndex, some assets may appear multiple times, some entries might have a null asset
+		
+		TBitArray<> LODHasAnyRenderClothMappingData;
 	
 		bool bNeedsResetRestLengths = false;
 		FString RestLengthsMorphTargetName;

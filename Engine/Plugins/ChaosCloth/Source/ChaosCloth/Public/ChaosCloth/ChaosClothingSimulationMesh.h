@@ -53,6 +53,14 @@ namespace Chaos
 		/* Return the cloth mesh LOD Index. The returned value can then be used to switch LODs on the simulation object. */
 		virtual int32 GetLODIndex() const = 0;
 
+		/* Return the cloth mesh LOD Index for a given owner LOD index. */
+		virtual int32 GetLODIndexFromOwnerLODIndex(int32 OwnerLODIndex) const
+		{
+			// This default implementation assumes OwnerLODIndex == Cloth mesh LOD Index. 
+			// Override this method if you have some other mapping.
+			return IsValidLODIndex(OwnerLODIndex) ? OwnerLODIndex : INDEX_NONE;
+		}
+
 		/* Return the owner component LOD Index from the specified cloth mesh LOD index, or 0 if the owner LOD cannot be determined. The mapping between the cloth mesh LOD and the owner component LOD is not necessarily one to one. */
 		virtual int32 GetOwnerLODIndex(int32 LODIndex) const = 0;
 
