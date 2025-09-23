@@ -5414,6 +5414,18 @@ void UMaterialExpressionCrossProduct::GetCaption(TArray<FString>& OutCaptions) c
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
+static FString BuildStaticComponentMaskOutputText(const bool R, const bool G, const bool B, const bool A)
+{
+	FString Str(TEXT("( "));
+	if (R) Str += TEXT("R ");
+	if (G) Str += TEXT("G ");
+	if (B) Str += TEXT("B ");
+	if (A) Str += TEXT("A ");
+	Str += TEXT(")");
+
+	return Str;
+}
+
 int32 UMaterialExpressionComponentMask::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	if(!Input.GetTracedInput().Expression)
@@ -5432,13 +5444,8 @@ int32 UMaterialExpressionComponentMask::Compile(class FMaterialCompiler* Compile
 
 void UMaterialExpressionComponentMask::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString Str(TEXT("Mask ("));
-	if ( R ) Str += TEXT(" R");
-	if ( G ) Str += TEXT(" G");
-	if ( B ) Str += TEXT(" B");
-	if ( A ) Str += TEXT(" A");
-	Str += TEXT(" )");
-	OutCaptions.Add(Str);
+	const FString Caption = FString(TEXT("Mask ")) + BuildStaticComponentMaskOutputText(R, G, B, A);
+	OutCaptions.Add(Caption);
 }
 #endif // WITH_EDITOR
 
@@ -5467,8 +5474,17 @@ int32 UMaterialExpressionStaticComponentMaskParameter::Compile(class FMaterialCo
 
 void UMaterialExpressionStaticComponentMaskParameter::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(TEXT("Mask Param")); 
-	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
+	const FString Caption = FString(TEXT("Mask ")) + BuildStaticComponentMaskOutputText(DefaultR, DefaultG, DefaultB, DefaultA);
+	OutCaptions.Add(Caption);
+}
+
+void UMaterialExpressionStaticComponentMaskParameter::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	const FString MaskOutput = BuildStaticComponentMaskOutputText(DefaultR, DefaultG, DefaultB, DefaultA);
+
+	OutToolTip.Add(TEXT("Outputs the selected channels."));
+	OutToolTip.Add(TEXT("Note: This DOES create new permutations."));
+	OutToolTip.Add(FString::Printf(TEXT("Current output: %s "), *MaskOutput));
 }
 
 bool  UMaterialExpressionStaticComponentMaskParameter::SetParameterValue(FName InParameterName, bool InR, bool InG, bool InB, bool InA, FGuid InExpressionGuid, EMaterialExpressionSetParameterValueFlags Flags)
@@ -8332,8 +8348,32 @@ void UMaterialExpressionChannelMaskParameter::GetCaption(TArray<FString>& OutCap
 		OutCaptions.Add(TEXT("Alpha")); break;
 	}
 
-	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString())); 
+	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
 }
+
+
+void UMaterialExpressionChannelMaskParameter::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	const TCHAR* Output = nullptr;
+	switch (MaskChannel)
+	{
+	case EChannelMaskParameterColor::Red:
+		Output = TEXT("Red"); break;
+	case EChannelMaskParameterColor::Green:
+		Output = TEXT("Green"); break;
+	case EChannelMaskParameterColor::Blue:
+		Output = TEXT("Blue"); break;
+	case EChannelMaskParameterColor::Alpha:
+		Output = TEXT("Alpha"); break;
+	default:
+		checkf(false, TEXT("Invalid MaskChannel %d"), MaskChannel); break;
+	}
+
+	OutToolTip.Add(TEXT("Outputs the selected channel."));
+	OutToolTip.Add(TEXT("Note: This does NOT create new permutations."));
+	OutToolTip.Add(FString::Printf(TEXT("Current output: %s "), Output));
+}
+
 #endif // WITH_EDITOR
 
 //
