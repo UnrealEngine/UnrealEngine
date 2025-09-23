@@ -1139,19 +1139,20 @@ namespace UnrealBuildTool
 						}
 						else
 						{
-							foreach (UnrealArch Arch in Architectures.Architectures)
+							if (BuildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately && BuildPlatform.Platform == UnrealTargetPlatform.Android)
 							{
-								AddSolutionConfig(Arch, OutSolutionConfigs);
-							}
+								AddSolutionConfig(null, OutSolutionConfigs);
 
-							if (BuildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately)
-							{
-								if (BuildPlatform.Platform == UnrealTargetPlatform.Android)
+								foreach (UnrealArch Arch in BuildPlatform.ArchitectureConfig.AllSupportedArchitectures.Architectures)
 								{
-									foreach (UnrealArch Arch in BuildPlatform.ArchitectureConfig.AllSupportedArchitectures.Architectures)
-									{
-										AddSolutionConfig(Arch, OutSolutionConfigs, true);
-									}
+									AddSolutionConfig(Arch, OutSolutionConfigs, true);
+								}
+							}
+							else
+							{
+								foreach (UnrealArch Arch in Architectures.Architectures)
+								{
+									AddSolutionConfig(Arch, OutSolutionConfigs);
 								}
 							}
 						}
