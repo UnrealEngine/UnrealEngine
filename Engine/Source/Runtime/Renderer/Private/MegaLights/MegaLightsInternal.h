@@ -163,6 +163,7 @@ namespace MegaLights
 
 	bool IsRectLightTileType(ETileType TileType);
 	bool IsTexturedLightTileType(ETileType TileType);
+	bool IsComplexTileType(ETileType TileType);
 	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType);
 	const TCHAR* GetTileTypeString(ETileType TileType);
 };

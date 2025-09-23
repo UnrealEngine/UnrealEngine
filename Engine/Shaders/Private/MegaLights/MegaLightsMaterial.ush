@@ -7,6 +7,9 @@
 
 #include "../HairStrands/HairStrandsVisibilityCommon.ush"
 #include "../HairStrands/HairStrandsVisibilityUtils.ush"
+#include "../HairStrands/HairStrandsCommon.ush"
+#include "../HairStrands/HairStrandsDeepTransmittanceCommon.ush"
+#include "../HairStrands/HairStrandsDeepTransmittanceDualScattering.ush"
 
 #include "../Substrate/Substrate.ush"
 #include "../Substrate/SubstrateEvaluation.ush"
@@ -35,6 +38,7 @@ struct FMegaLightsMaterial
 	bool   bIsHair;
 	bool   bHasBackfaceDiffuse;
 	bool   bNeedsSeparateSubsurfaceLightAccumulation;
+	bool   bNeedsComplexTransmittance;
 	bool   bAllowSpatialFilter;
 	uint   LightingChannelMask; // Not loaded by default
 	float  Coverage;
@@ -116,6 +120,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			Out.bIsHair 		= true;
 			Out.bHasBackfaceDiffuse = false;
 			Out.bNeedsSeparateSubsurfaceLightAccumulation = false;
+			Out.bNeedsComplexTransmittance = true;
 			Out.WorldNormal  	= GBuffer.WorldNormal;
 			Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
 			Out.Depth        	= GBuffer.Depth;
@@ -162,6 +167,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 		// SUBSTRATE_TODO: implement Out.bHasBackfaceDiffuse
 		Out.bHasBackfaceDiffuse	= false;
+		Out.bNeedsComplexTransmittance = false;
 
 		Out.bNeedsSeparateSubsurfaceLightAccumulation = SampledMaterial.bNeedsSeparateSubsurfaceLightAccumulation;
 		Out.DiffuseColor = SampledMaterial.DiffuseAlbedo;
@@ -199,6 +205,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		Out.bIsComplexSpecial = SubstratePixelHeader.IsComplexSpecialMaterial();
 		Out.bIsHair = SubstratePixelHeader.IsHair();
 		Out.bHasBackfaceDiffuse = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
+		Out.bNeedsComplexTransmittance = false;
 
 		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 		Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
@@ -268,6 +275,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.bIsHair = GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
 	Out.bHasBackfaceDiffuse = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE;
 	Out.bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
+	Out.bNeedsComplexTransmittance = GBuffer.ShadingModelID == SHADINGMODELID_HAIR && ShouldUseHairComplexTransmittance(GBuffer);
 	Out.WorldNormal = GBuffer.WorldNormal;
 	Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
 	Out.Depth = GBuffer.Depth;
