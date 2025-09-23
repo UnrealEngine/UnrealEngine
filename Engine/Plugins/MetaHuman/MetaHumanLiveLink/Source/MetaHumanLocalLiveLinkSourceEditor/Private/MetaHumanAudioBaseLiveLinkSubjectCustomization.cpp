@@ -62,6 +62,22 @@ void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 			]
 		];
 
+	TSharedRef<IPropertyHandle> RealtimeAudioMoodProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanAudioBaseLiveLinkSubjectSettings, Mood));
+	IDetailPropertyRow* RealtimeAudioMoodRow = InDetailBuilder.EditDefaultProperty(RealtimeAudioMoodProperty);
+	check(RealtimeAudioMoodRow);
+
+	RealtimeAudioMoodRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	RealtimeAudioMoodRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(SAudioDrivenAnimationMood, false, RealtimeAudioMoodProperty)
+		];
+
 	// Hide the unused calibration, smoothing and head translation
 	IDetailCategoryBuilder& ControlsCategory = InDetailBuilder.EditCategory("Controls", LOCTEXT("Controls", "Controls"));
 	ControlsCategory.SetCategoryVisibility(false);

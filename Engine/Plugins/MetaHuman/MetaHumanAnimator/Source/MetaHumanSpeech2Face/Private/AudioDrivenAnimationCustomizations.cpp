@@ -4,7 +4,6 @@
 
 #include "AudioDrivenAnimationCustomizations.h"
 #include "AudioDrivenAnimationConfig.h"
-#include "SEnumGroupsWidget.h"
 
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
@@ -29,59 +28,12 @@ void FAudioSolveOverridesPropertyTypeCustomization::CustomizeChildren(TSharedRef
 		GET_MEMBER_NAME_CHECKED(FAudioDrivenAnimationSolveOverrides, Mood)
 	).ToSharedRef();
 
-	using MoodGroup = SEnumGroupsWidget<EAudioDrivenAnimationMood>::EnumGroup;
-
-	MoodGroup AutoDetect {FText::FromString("Auto Detect"), {
-		EAudioDrivenAnimationMood::AutoDetect
-	}};
-	MoodGroup Neutral {FText::FromString("Neutral"), {
-		EAudioDrivenAnimationMood::Neutral
-	}};
-	MoodGroup Happiness {FText::FromString("Happy"), {
-		EAudioDrivenAnimationMood::Happiness,
-		EAudioDrivenAnimationMood::Confidence,
-		EAudioDrivenAnimationMood::Excitement,
-		EAudioDrivenAnimationMood::Playfulness
-	}};
-	MoodGroup Sadness {FText::FromString("Sad"), {
-		EAudioDrivenAnimationMood::Sadness,
-		EAudioDrivenAnimationMood::Boredom
-	}};
-	MoodGroup Disgust {FText::FromString("Disgust"), {
-		EAudioDrivenAnimationMood::Disgust
-	}};
-	MoodGroup Anger {FText::FromString("Anger"), {
-		EAudioDrivenAnimationMood::Anger}
-	};
-	MoodGroup Surprise {FText::FromString("Surprise"), {
-		EAudioDrivenAnimationMood::Surprise
-	}};
-	MoodGroup Fear {FText::FromString("Fear"), {
-		EAudioDrivenAnimationMood::Fear,
-		EAudioDrivenAnimationMood::Confusion
-	}};
-	
-	TArray<MoodGroup> EnumGroups = {AutoDetect, Neutral, Happiness, Sadness, Fear, Disgust, Anger, Surprise};
-
-	EAudioDrivenAnimationMood InitialMood = EAudioDrivenAnimationMood::AutoDetect;
-	uint8 MoodPropertyValue;
-	if (const FPropertyAccess::Result Result = MoodPropertyHandle->GetValue(MoodPropertyValue); Result == FPropertyAccess::Success)
-	{
-		InitialMood = static_cast<EAudioDrivenAnimationMood>(MoodPropertyValue);
-	}
-	
 	StructBuilder.AddProperty(MoodPropertyHandle)
 	.CustomWidget()
 	.NameContent()[MoodPropertyHandle->CreatePropertyNameWidget()]
 	.ValueContent()
 	[
-		SNew(SEnumGroupsWidget<EAudioDrivenAnimationMood>)
-		.InitiallySelectedItem(InitialMood)
-		.EnumGroups(EnumGroups)
-		.OnSelectionChanged_Lambda([MoodPropertyHandle](EAudioDrivenAnimationMood SelectedMood)
-		{
-			MoodPropertyHandle->SetValue(static_cast<uint8>(SelectedMood));
-		})
+		SNew(SAudioDrivenAnimationMood, true, MoodPropertyHandle)
 	];
 
 	TSharedRef<IPropertyHandle> MoodIntensityPropertyHandle = StructPropertyHandle->GetChildHandle(
