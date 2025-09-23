@@ -748,7 +748,11 @@ void FLiveLinkClient::RemoveAllSources()
 	check(Collection);
 	Collection->ForEachSource([](FLiveLinkCollectionSourceItem& SourceItem)
 	{
-		SourceItem.bPendingKill = true;
+		// Don't remove virtual subject sources, or restoring Virtual Subjects will fail because their source doesn't exist anymore.
+		if (!SourceItem.bIsVirtualSource)
+		{
+			SourceItem.bPendingKill = true;
+		}
 	});
 }
 
