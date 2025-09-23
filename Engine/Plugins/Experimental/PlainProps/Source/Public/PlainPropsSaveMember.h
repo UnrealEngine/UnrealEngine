@@ -391,7 +391,7 @@ protected:
 	inline void AddBuiltItem(BuiltItemType Item)
 	{
 #if DO_CHECK
-		check(It < End);
+		check(It + sizeof(Item) <= End);
 #endif
 		reinterpret_cast<BuiltItemType&>(*It) = Item;
 		It += sizeof(Item);

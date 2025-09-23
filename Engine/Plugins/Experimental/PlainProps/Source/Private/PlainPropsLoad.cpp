@@ -150,17 +150,22 @@ static uint16 CountEnums(const FStructSchema& Schema)
 	return Num;
 }
 
-static bool HasDifferentSupers(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FStructId> ToStructIds)
+static bool HasIncompatibleSupers(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FStructId> ToStructIds)
 {
 	if (From.Inheritance == ESuper::No)
 	{
 		return To.HasSuper();
 	}
+	else if (From.Inheritance == ESuper::Used)
+	{
+		// From has two super schema ids, dont bother cloning it
+		return true;
+	}
 	else if (To.HasSuper())
 	{
 		FStructId FromSuper = ToStructIds[From.GetSuper().Get().Idx];
 		FStructId ToSuper = To.GetInnerIds()[0].AsStruct();
-		return FromSuper == ToSuper;
+		return FromSuper != ToSuper;
 	}
 
 	return true;
@@ -425,7 +430,7 @@ template<class LoadIdBinder>
 [[nodiscard]] static FLoadStructPlan MakeSchemaLoadPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToMemberIds, TConstArrayView<FStructId> ToStructIds, LoadIdBinder& LoadIds, SubsetByteArray& OutSubsetSchemas)
 {
 	uint16 NumEnums = CountEnums(From);
-	if (From.NumMembers < To.NumMembers || NumEnums || HasDifferentSupers(From, To, ToStructIds))
+	if (From.NumMembers < To.NumMembers || NumEnums || HasIncompatibleSupers(From, To, ToStructIds))
 	{
 		CreateSubsetBindingWithoutEnumIds(From, To, ToMemberIds, NumEnums, LoadIds, OutSubsetSchemas);
 	}

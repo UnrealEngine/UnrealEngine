@@ -57,7 +57,7 @@ struct FReadDiffNode
 	FMemberType				Type;
 	FOptionalStructSchemaId	Struct;
 	FOptionalMemberId		Name;
-	uint64					RangeIdx = ~0u; 
+	uint64					RangeIdx = ~uint64(0); 
 };
 
 struct FReadDiffPath : public TArray<FReadDiffNode, TInlineAllocator<16>> {};

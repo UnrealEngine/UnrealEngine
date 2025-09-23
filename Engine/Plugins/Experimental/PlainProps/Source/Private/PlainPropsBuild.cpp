@@ -13,9 +13,12 @@ namespace PlainProps
 
 uint8* FScratchAllocator::AllocateInNewPage(SIZE_T Size, uint32 Alignment)
 {
-	if (Size >= DataSize || (DataSize - Size) < static_cast<uint32>(PageEnd - Cursor))
+	const uint32 Padding = Alignment > MIN_ALIGNMENT ? Alignment - MIN_ALIGNMENT : 0u;
+
+	if (Size + Padding >= DataSize || (DataSize - Size - Padding) < static_cast<uint32>(PageEnd - Cursor))
 	{
-		SIZE_T LonePageSize = Align(offsetof(FPage, Data) + Size, Alignment);
+		SIZE_T LonePageSize = offsetof(FPage, Data) + Size + Padding;
+
 		FPage*& PrevPage = LastPage ? LastPage->PrevPage : LastPage;
 		FPage Header = { PrevPage };
 		PrevPage = new (FMemory::Malloc(LonePageSize)) FPage { Header };

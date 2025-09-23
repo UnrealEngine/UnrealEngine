@@ -67,7 +67,7 @@ PLAINPROPS_API void							SaveSuperDelta(FMemberBuilder& Out, const void* Super,
 
 inline const void* FBaseline::Get() const
 {
-	// AsLink()->Ptr is untagged, only last link is tagged to mark end and GetSuper() resolves it 
+	// AsLink()->Ptr is untagged, only last link is tagged to mark end and Super() resolves it 
     uint64 Out = (Ptr & TagBit) ? reinterpret_cast<const FDefaultLink*>(Ptr & ~TagBit)->Ptr : Ptr;
     return reinterpret_cast<const void*>(Out);
 }

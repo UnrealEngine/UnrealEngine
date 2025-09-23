@@ -218,7 +218,6 @@ FOptionalMemberId FMemberReader::PeekName() const
 
 FMemberId FMemberReader::PeekNameUnchecked() const
 {
-	checkSlow(!UsesSuper);
 	int32 MemberNameIdx = MemberIdx - UsesSuper;
 	return GetMemberNames()[MemberNameIdx];
 }

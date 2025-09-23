@@ -71,6 +71,7 @@ struct FMemberBinderBase
 
 	void AddRange(TConstArrayView<FRangeBinding> Ranges, FMemberBindType InnermostType, uint32 Offset)
 	{
+		checkSlow(!Ranges.IsEmpty());
 		AddMember(FMemberBindType(Ranges[0].GetSizeType()), Offset);
 
 		for (FRangeBinding Range : Ranges.RightChop(1))

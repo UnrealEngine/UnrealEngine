@@ -1542,7 +1542,7 @@ void PrintDiff(FUtf8Builder& Out, const FBatchIds& Ids, const FReadDiffPath& Dif
 	// print struct members path with range indices
 	for (FReadDiffNode Node : ReverseIterate(Diff))
 	{
-		if (Node.Name || Node.RangeIdx == ~0u)
+		if (Node.Name || Node.RangeIdx == ~uint64(0))
 		{
 			if (bWasName)
 			{

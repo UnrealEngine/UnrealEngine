@@ -73,6 +73,8 @@ FParametricTypeId FParametricTypeIndexer::Index(FParametricTypeView View)
 {
 	using namespace ParametricTypeHash;
 
+	checkSlow(View.NumParameters);
+
 	static constexpr uint32 MinSlack = 4;
 	uint32 WantedSlots = FMath::RoundUpToPowerOfTwo((Types.Num() + MinSlack) * /* 90% load factor */ 10 / 9);
 	if (WantedSlots > NumSlots)

@@ -72,7 +72,7 @@ enum class EMemberPresence : uint8 { RequireAll, AllowSparse };
 
 struct FStructDeclaration
 {
-	mutable std::atomic<int32>		RefCount;
+	mutable std::atomic<int32>		RefCount = {};
 	FDeclId							Id;				// Could be removed, might allow declaration dedup among templated types
 	FOptionalDeclId					Super;
 	uint16							Version;

@@ -362,7 +362,7 @@ static bool DiffLeaf(FLeafView A, FLeafView B)
 
 static bool DiffLeaves(FUnpackedLeafType Leaf, FLeafRangeView A, FLeafRangeView B, uint64& OutIdx)
 {
-	OutIdx = ~0u;
+	OutIdx = ~uint64(0);
 	switch (Leaf.Type)
 	{
 	case ELeafType::Bool:

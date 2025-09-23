@@ -409,7 +409,7 @@ private:
 
 inline void* operator new(std::size_t Size, PlainProps::FScratchAllocator& Scratch)
 {
-	return Scratch.Allocate(Size, 8);
+	return Scratch.Allocate(Size, MIN_ALIGNMENT);
 }
 
 inline void* operator new(std::size_t Size, std::align_val_t Align, PlainProps::FScratchAllocator& Scratch)
