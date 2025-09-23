@@ -33,6 +33,16 @@ namespace ERigVMExplorerElementType
 	};
 }
 
+/** The type of section in the graph explorer */
+enum class ERigVMGraphExplorerSectionType : uint8
+{
+	None,
+	Graphs,
+	Functions,
+	Variables, 
+	LocalVariables
+};
+
 struct FRigVMExplorerElementKey
 {
 
@@ -514,6 +524,8 @@ class SRigVMEditorGraphExplorerItem  : public STableRow<TSharedPtr<FRigVMEditorG
 {
 	DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnAddClickedOnSection, const FRigVMExplorerElementKey&);
 	
+	using FRigVMEdGraphNodeRegistry = UE::RigVMEditor::FRigVMEdGraphNodeRegistry;
+
 public:
 	SLATE_BEGIN_ARGS(SRigVMEditorGraphExplorerItem)
 	{}
@@ -526,18 +538,27 @@ public:
 		TSharedPtr<SRigVMEditorGraphExplorerTreeView> InTreeView);
 
 	TSharedRef<SWidget> CreateIconWidget(const FRigVMExplorerElementKey& Key);
-	TSharedRef<SWidget> CreateTextSlotWidget(const FRigVMExplorerElementKey& Key, const FText& InHighlightText, const FSlateColor& TextColor = FLinearColor::White);
+	TSharedRef<SWidget> CreateTextSlotWidget(const FRigVMExplorerElementKey& Key, const FText& InHighlightText);
 	FText GetDisplayText() const;
 	FText GetItemTooltip() const;
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
 	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 	FReply OnAddButtonClickedOnSection(TSharedRef<FRigVMEditorGraphExplorerTreeElement> InElement);
 	
-	private:
-	
+private:
+	/** Updates OptionalIsUsedInGraph */
+	void UpdateIsUsedInGraph();
+
+	/** Returns a registry for ed graph nodes this item uses, or nullptr if no registry exists */
+	TSharedPtr<FRigVMEdGraphNodeRegistry> GetEdGraphNodeRegistry() const;
+
 	TWeakPtr<FRigVMEditorGraphExplorerTreeElement> WeakExplorerElement;
+	TWeakPtr<SRigVMEditorGraphExplorerTreeView> WeakTreeView;
 	TSharedPtr<SInlineEditableTextBlock> InlineRenameWidget;
 	FRigVMEditorGraphExplorerTreeDelegates Delegates;
+
+	/** If set and true, there are occurences in the graph. Only set for supported types (functions and variables as of 5.7) */
+	TOptional<bool> OptionalIsUsedInGraph;
 
 	FOnAddClickedOnSection OnAddClickedOnSection;
 };
@@ -617,6 +638,12 @@ public:
 	void OnItemClicked(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InElement);
 	void OnItemDoubleClicked(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InElement);
 	FReply OnAddButtonClickedOnSection(const FRigVMExplorerElementKey& InSectionKey);
+
+	/** Returns the type of section the key references, or ERigVMGraphExplorerSectionType::None if the key doesn't reference a section.  */
+	ERigVMGraphExplorerSectionType GetSectionType(const FRigVMExplorerElementKey& Key) const;
+
+	/** Returns the outer graph explorer or nullptr if there is no valid outer graph explorer */
+	TSharedPtr<SRigVMEditorGraphExplorer> GetGraphExplorer() const;
 
 private:
 

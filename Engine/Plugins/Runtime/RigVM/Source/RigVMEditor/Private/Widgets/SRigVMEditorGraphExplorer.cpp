@@ -2,6 +2,7 @@
 
 #include "Widgets/SRigVMEditorGraphExplorer.h"
 
+#include "Editor/RemoveUnusedMembers/RigVMEditorRemoveUnusedMembers.h"
 #include "Editor/RigVMEdGraphNodeRegistry.h"
 #include "Editor/RigVMNewEditor.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
@@ -37,7 +38,6 @@
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 #define LOCTEXT_NAMESPACE "RigVMGraphExplorer"
-
 
 TSharedRef<FRigVMGraphExplorerDragDropOp> FRigVMGraphExplorerDragDropOp::New(const FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint)
 {
@@ -204,7 +204,8 @@ void FRigVMEditorGraphExplorerCommands::RegisterCommands()
 	UI_COMMAND(PasteFunction, "Paste Function", "Pastes the function.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(PasteVariable, "Paste Variable", "Pastes the variable.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(PasteLocalVariable, "Paste Local Variable", "Pastes the local variable.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(RemoveUnusedVariables, "Remove Unused Variables", "Removes variables not used in any graph.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(RemoveUnusedFunctions, "Remove Unused Functions", "Removes unsued functions.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(RemoveUnusedVariables, "Remove Unused Variables", "Removes unused variables.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 
@@ -225,11 +226,11 @@ void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<IRi
 	{
 		Editor->OnRefresh().AddSP(this, &SRigVMEditorGraphExplorer::Refresh);
 
-		// Acquire a registry for variable nodes
+		// Acquire a registry for function and variable nodes
 		if (const TScriptInterface<IRigVMAssetInterface> AssetInterface = Editor->GetRigVMAssetInterface())
 		{
+			EdGraphNodeFunctionRegistry = FRigVMEdGraphNodeRegistry::GetOrCreateRegistry(AssetInterface, URigVMFunctionReferenceNode::StaticClass());
 			EdGraphNodeVariableRegistry = FRigVMEdGraphNodeRegistry::GetOrCreateRegistry(AssetInterface, URigVMVariableNode::StaticClass());
-			EdGraphNodeVariableRegistry->OnPostRegistryUpdated.AddSP(this, &SRigVMEditorGraphExplorer::Refresh);
 		}
 	}
 }
@@ -370,6 +371,12 @@ void SRigVMEditorGraphExplorer::RegisterCommands()
 			FCanExecuteAction(),
 			FIsActionChecked(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanFindReference) );
+
+		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedFunctions,
+			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedFunctions),
+			FCanExecuteAction(),
+			FIsActionChecked(),
+			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanRemoveUnusedFunctions));
 
 		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedVariables,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedVariables),
@@ -1212,13 +1219,14 @@ TArray<TSharedPtr<IPinTypeSelectorFilter>> SRigVMEditorGraphExplorer::GetCustomP
 TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 {
 	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
-	if (!Editor.IsValid())
+	if (!Editor.IsValid() || 
+		!TreeView.IsValid())
 	{
 		return TSharedPtr<SWidget>();
 	}
 
 	FMenuBuilder MenuBuilder(/*Close after selection*/true, Editor->GetToolkitCommands());
-
+	
 	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
 
 	if (Selection.Num() == 1)
@@ -1227,6 +1235,21 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 		{
 			case ERigVMExplorerElementType::Section:
 			{
+				const ERigVMGraphExplorerSectionType SectionType = TreeView->GetSectionType(Selection[0]);
+				if (SectionType == ERigVMGraphExplorerSectionType::Functions)
+				{
+					MenuBuilder.BeginSection("BasicOperations");
+					MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedFunctions);
+					MenuBuilder.EndSection();
+				}
+				else if (SectionType == ERigVMGraphExplorerSectionType::Variables ||
+					SectionType == ERigVMGraphExplorerSectionType::LocalVariables)
+				{
+					MenuBuilder.BeginSection("BasicOperations");
+					MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedVariables);
+					MenuBuilder.EndSection();
+				}
+
 				break;
 			}
 			case ERigVMExplorerElementType::Graph:
@@ -1257,6 +1280,7 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().AddFunctionVariant);
+				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedFunctions);
 				MenuBuilder.EndSection();
 				break;
 			}
@@ -2084,64 +2108,36 @@ bool SRigVMEditorGraphExplorer::CanFindReference() const
 	return true;
 }
 
+void SRigVMEditorGraphExplorer::OnRemoveUnusedFunctions()
+{
+	const TScriptInterface<IRigVMAssetInterface> Asset = RigVMEditor.IsValid() ? RigVMEditor.Pin()->GetRigVMAssetInterface() : nullptr;
+	if (Asset)
+	{
+		UE::RigVMEditor::RemoveUnusedMembersFromAsset<URigVMFunctionReferenceNode>(
+			Asset,
+			LOCTEXT("RemoveUnusedFunctions", "Remove Unused Functions"), 
+			LOCTEXT("AllFunctionsReferencedNotification", "All functions are referenced"));
+
+		Refresh();
+	}
+}
+
+bool SRigVMEditorGraphExplorer::CanRemoveUnusedFunctions() const
+{
+	return true;
+}
+
 void SRigVMEditorGraphExplorer::OnRemoveUnusedVariables()
 {
-	 const TScriptInterface<IRigVMAssetInterface> Asset = RigVMEditor.IsValid() ? RigVMEditor.Pin()->GetRigVMAssetInterface() : nullptr;
-	if (!TreeView.IsValid() ||
-		!Asset)
+	const TScriptInterface<IRigVMAssetInterface> Asset = RigVMEditor.IsValid() ? RigVMEditor.Pin()->GetRigVMAssetInterface() : nullptr;
+	if (Asset)
 	{
-		return;
-	}
-	
-	const TArray<TWeakObjectPtr<URigVMEdGraphNode>> WeakEdGraphNodes = EdGraphNodeVariableRegistry->GetWeakEdGrapNodes();
+		UE::RigVMEditor::RemoveUnusedMembersFromAsset<URigVMVariableNode>(
+			Asset,
+			LOCTEXT("RemoveUnusedVariables", "Remove Unused Variables"),
+			LOCTEXT("AllVariablesReferencedNotification", "All variables are referenced"));
 
-	TArray<FRigVMExplorerElementKey> KeysToRemove;
-	Algo::TransformIf(TreeView->GetKeys(), KeysToRemove,
-		[&WeakEdGraphNodes](const FRigVMExplorerElementKey& Key)
-		{
-			if (Key.Type == ERigVMExplorerElementType::Variable ||
-				Key.Type == ERigVMExplorerElementType::LocalVariable)
-			{
-				const bool bContainedInGraph = WeakEdGraphNodes.ContainsByPredicate(
-					[&Key](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
-					{
-						const URigVMVariableNode* VariableNode = WeakEdGraphNode.IsValid() ? Cast<URigVMVariableNode>(WeakEdGraphNode->GetModelNode()) : nullptr;
-						if (VariableNode)
-						{
-							return VariableNode->GetVariableName() == Key.Name;
-						}
-
-						return false;
-					});
-
-				return !bContainedInGraph;
-			}
-
-			return false;
-		},
-		[](const FRigVMExplorerElementKey& Key)
-		{
-			return Key;
-		});
-
-	if (KeysToRemove.IsEmpty())
-	{
-		FNotificationInfo Info(LOCTEXT("AllVariablesReferencedNotification", "All variables are referenced"));
-		Info.bFireAndForget = true;
-		Info.FadeOutDuration = 5.0f;
-		Info.ExpireDuration = 5.0f;
-
-		FSlateNotificationManager::Get().AddNotification(Info);
-	}
-	else if (Asset->GetObject())
-	{
-		const FScopedTransaction RemoveUnusedVariablesTransaction(LOCTEXT("RemoveUnusedVariables", "Remove Unused Variables"), !GIsTransacting);
-
-		Asset->GetObject()->Modify();
-		for (const FRigVMExplorerElementKey& KeyToRemove : KeysToRemove)
-		{
-			Asset->RemoveMemberVariable(*KeyToRemove.Name);
-		}
+		Refresh();
 	}
 }
 

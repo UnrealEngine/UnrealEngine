@@ -11,7 +11,10 @@ namespace UE::RigVMEditor
 {
 	TMap<FName, TWeakPtr<FRigVMEdGraphNodeRegistry>> FRigVMEdGraphNodeRegistry::TypeIDToRegistryMap;
 
-	TSharedRef<FRigVMEdGraphNodeRegistry> FRigVMEdGraphNodeRegistry::GetOrCreateRegistry(const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass)
+	TSharedRef<FRigVMEdGraphNodeRegistry> FRigVMEdGraphNodeRegistry::GetOrCreateRegistry(
+		const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, 
+		UClass* InRigVMNodeClass,
+		const bool bForceUpdate)
 	{		
 		if (!ensureMsgf(InRigVMNodeClass->IsChildOf(URigVMNode::StaticClass()), TEXT("Node class is not a RigVMNode type, creating empty Rig VM Node Registry")) ||
 			!ensureMsgf(InRigVMAssetInterface, TEXT("Rig VM Asset Interface is invalid, creating empty Rig VM Node Registry")))
@@ -34,13 +37,26 @@ namespace UE::RigVMEditor
 		const TWeakPtr<FRigVMEdGraphNodeRegistry>* InstancePtr = TypeIDToRegistryMap.Find(TypeID);
 		if (InstancePtr && InstancePtr->IsValid())
 		{
+			if (bForceUpdate)
+			{
+				(*InstancePtr).Pin()->ForceUpdate();
+			}
+
 			return (*InstancePtr).Pin().ToSharedRef();
 		}
 		else
 		{
 			const TSharedRef<FRigVMEdGraphNodeRegistry> NewRegistry = MakeShared<FRigVMEdGraphNodeRegistry>(InRigVMAssetInterface, InRigVMNodeClass);
 			NewRegistry->Initialize();
-			NewRegistry->Update();
+			
+			if (bForceUpdate)
+			{
+				NewRegistry->ForceUpdate();
+			}
+			else
+			{
+				NewRegistry->RequestUpdate();
+			}
 
 			TypeIDToRegistryMap.Add(TypeID, NewRegistry);
 
@@ -64,45 +80,6 @@ namespace UE::RigVMEditor
 		ClientPtr->GetPostGraphModified().AddSP(this, &FRigVMEdGraphNodeRegistry::PostGraphModified);
 	}
 
-	void FRigVMEdGraphNodeRegistry::Update()
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMEdGraphNodeRegistry::Update);
-
-		WeakEdGraphNodes.Reset();
-
-		TArray<UEdGraph*> EdGraphs;
-		WeakAssetInterface->GetAllEdGraphs(EdGraphs);
-
-		for (UEdGraph* Graph : EdGraphs)
-		{
-			if (URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(Graph))
-			{
-				TArray<URigVMEdGraphNode*> EdGraphNodes;
-				RigVMEdGraph->GetNodesOfClass<URigVMEdGraphNode>(EdGraphNodes);
-
-				for (URigVMEdGraphNode* EdGraphNode : EdGraphNodes)
-				{
-					if (EdGraphNode->GetModelNode() &&
-						EdGraphNode->GetModelNode()->GetClass() == RigVMNodeClass)
-					{
-						WeakEdGraphNodes.Add(EdGraphNode);
-					}
-				}
-			}
-		}
-
-		OnPostRegistryUpdated.Broadcast();
-	}
-
-	void FRigVMEdGraphNodeRegistry::PostGraphModified(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
-	{
-		if (InNotifType == ERigVMGraphNotifType::NodeAdded ||
-			InNotifType == ERigVMGraphNotifType::NodeRemoved)
-		{
-			RequestUpdate();
-		}
-	}
-
 	void FRigVMEdGraphNodeRegistry::RequestUpdate()
 	{
 		if (!RequestUpdateTimerHandle.IsValid())
@@ -112,10 +89,103 @@ namespace UE::RigVMEditor
 				{
 					if (WeakThis.IsValid())
 					{
-						Update();
-
+						ForceUpdate();
 						RequestUpdateTimerHandle.Invalidate();
 					}
+				});
+		}
+	}
+
+	void FRigVMEdGraphNodeRegistry::ForceUpdate()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMEdGraphNodeRegistry::ForceUpdate);
+
+		if (!WeakAssetInterface.IsValid())
+		{
+			return;
+		}
+
+		TArray<UEdGraph*> EdGraphs;
+		WeakAssetInterface->GetAllEdGraphs(EdGraphs);
+
+		TArray<TWeakObjectPtr<URigVMEdGraphNode>> NewWeakConnectedEdGraphNodes;
+		NewWeakConnectedEdGraphNodes.Reserve(WeakConnectedEdGraphNodes.Num());
+		TArray<TWeakObjectPtr<URigVMEdGraphNode>> NewWeakDisconnectedEdGraphNodes;
+		NewWeakDisconnectedEdGraphNodes.Reserve(WeakDisconnectedEdGraphNodes.Num());
+
+		const bool bOnlyConsiderExecPin = RigVMNodeClass->IsChildOf(URigVMFunctionReferenceNode::StaticClass());
+		for (UEdGraph* Graph : EdGraphs)
+		{
+			if (URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(Graph))
+			{
+				TArray<URigVMEdGraphNode*> EdGraphNodes;
+				RigVMEdGraph->GetNodesOfClass<URigVMEdGraphNode>(EdGraphNodes);
+
+				for (URigVMEdGraphNode* EdGraphNode : EdGraphNodes)
+				{
+					URigVMNode* ModelNode = EdGraphNode->GetModelNode();
+					if (ModelNode &&
+						ModelNode->GetClass() == RigVMNodeClass)
+					{
+						const bool bConnectedNode = IsNodeConnected(*EdGraphNode, bOnlyConsiderExecPin);
+
+						if (bConnectedNode)
+						{
+							NewWeakConnectedEdGraphNodes.Add(EdGraphNode);
+						}
+						else
+						{
+							NewWeakDisconnectedEdGraphNodes.Add(EdGraphNode);
+						}
+					}
+				}
+			}
+		}
+
+		if (NewWeakConnectedEdGraphNodes != WeakConnectedEdGraphNodes ||
+			NewWeakDisconnectedEdGraphNodes != WeakDisconnectedEdGraphNodes)
+		{
+			WeakConnectedEdGraphNodes = NewWeakConnectedEdGraphNodes;
+			WeakDisconnectedEdGraphNodes = NewWeakDisconnectedEdGraphNodes;
+
+			OnPostRegistryUpdated.Broadcast();
+		}
+	}
+
+	void FRigVMEdGraphNodeRegistry::PostGraphModified(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
+	{
+		if (InNotifType == ERigVMGraphNotifType::NodeAdded ||
+			InNotifType == ERigVMGraphNotifType::NodeRemoved ||
+			InNotifType == ERigVMGraphNotifType::LinkAdded ||
+			InNotifType == ERigVMGraphNotifType::LinkRemoved)
+		{
+			RequestUpdate();
+		}
+	}
+
+	bool FRigVMEdGraphNodeRegistry::IsNodeConnected(const URigVMEdGraphNode& EdGraphNode, const bool bOnlyConsiderExecPin) const
+	{
+		if (EdGraphNode.Pins.IsEmpty())
+		{
+			return false;
+		}
+
+		// For functions with exec pins, only consider them connected when an exec pin is connected
+		if (bOnlyConsiderExecPin && 
+			!EdGraphNode.GetExecutePins().IsEmpty())
+		{
+			return EdGraphNode.GetExecutePins().ContainsByPredicate(
+				[](const URigVMPin* Pin)
+				{
+					return Pin && !Pin->GetLinks().IsEmpty();
+				});
+		}
+		else
+		{
+			return EdGraphNode.Pins.ContainsByPredicate(
+				[](const UEdGraphPin* Pin)
+				{
+					return Pin && !Pin->LinkedTo.IsEmpty();
 				});
 		}
 	}
