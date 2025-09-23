@@ -511,6 +511,7 @@ private:
         {
             IrNode->IrSetResultType(AstNode.GetResultType(*_SemanticProgram));
         }
+		IrNode->_Attributes = AstNode._Attributes;
         return IrNode;
     }
 

@@ -296,6 +296,9 @@ public:
 	TMap<FAnsiString, FName> PredictsVarNames;
 
 	UPROPERTY()
+	TMap<FName, FName> PredictsCoercedFunctions;
+
+	UPROPERTY()
 	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
 
 	UPROPERTY()

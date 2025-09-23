@@ -50,6 +50,9 @@ public:
 	// Add session vars
 	virtual void AddSessionVars(UObject* Object, const TArray<FVerseSessionVar>& Vars) = 0;
 
+	// Initialize Predicts state
+	virtual void InitPredictsState(UObject* Object) = 0;
+
 #if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 	virtual void ArchiveType(FStructuredArchive::FSlot Slot, UE::Verse::FRuntimeType*& Type) = 0;
 	virtual UE::Verse::FRuntimeType* ImportRuntimeTypeFromText(const TCHAR*& InputCursor, FOutputDevice* ErrorText) = 0;

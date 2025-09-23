@@ -174,6 +174,11 @@ inline bool VArchetype::VEntry::IsInstanced() const
 	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::IsInstanced);
 }
 
+inline bool VArchetype::VEntry::IsPredicts() const
+{
+	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Predicts);
+}
+
 template <class CppStructType>
 inline VNativeStruct& VClass::NewNativeStruct(FAllocationContext Context, CppStructType&& Struct)
 {

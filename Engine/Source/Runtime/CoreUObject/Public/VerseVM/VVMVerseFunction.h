@@ -71,6 +71,8 @@ public:
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	COREUOBJECT_API static TOptional<FName> MaybeGetUFunctionFName(const Verse::VValue&);
+
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	Verse::TWriteBarrier<Verse::VValue> Callee;
