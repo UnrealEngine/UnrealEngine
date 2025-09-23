@@ -77,6 +77,13 @@ static TAutoConsoleVariable<int32> GCVarVulkanTempBlockSizeKB(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<int32> GCVarVulkanUseMinimalSubmits(
+	TEXT("r.Vulkan.UseMinimalSubmits"),
+	0,
+	TEXT("Can be specified in device profiles to keep submit counts low on devices with a single queue and single RHI thread."),
+	ECVF_RenderThreadSafe
+);
+
 // Mirror GPixelFormats with format information for buffers
 VkFormat GVulkanBufferFormat[PF_MAX];
 
@@ -492,6 +499,16 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 
 	SetupDrawMarkers();
 }
+
+bool FVulkanDevice::UseMinimalSubmits() const
+{
+	return (ActiveQueueFamilies.Num() == 1) && 
+		!GRHIGlobals.SupportsParallelRHIExecute &&
+		!FVulkanDynamicRHI::Get().HasInterruptThread() &&
+		!FVulkanDynamicRHI::Get().HasSubmissionThread() &&
+		GCVarVulkanUseMinimalSubmits.GetValueOnRenderThread();
+}
+
 
 #if VULKAN_ENABLE_DRAW_MARKERS
 TAutoConsoleVariable<int32> CVarVulkanDebugMarkers(

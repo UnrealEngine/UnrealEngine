@@ -35,7 +35,7 @@ class FVulkanRenderQuery;
 class FVulkanDynamicRHI;
 struct FVulkanContextArray;
 
-using FVulkanSyncPoint = FGraphEvent;
+class FVulkanSyncPoint;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
 namespace VulkanRHI
@@ -672,7 +672,7 @@ public:
 		VkImageCompressionControlEXT CompressionControl;
 	};
 
-	// Seperate method for creating VkImageCreateInfo
+	// Separate method for creating VkImageCreateInfo
 	static void GenerateImageCreateInfo(
 		FImageCreateInfo& OutImageCreateInfo,
 		FVulkanDevice& InDevice,

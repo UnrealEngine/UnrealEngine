@@ -12,7 +12,7 @@ class FVulkanCommandListContext;
 class FVulkanBuffer;
 struct FVulkanRayTracingGeometryParameters;
 
-using FVulkanSyncPoint = FGraphEvent;
+class FVulkanSyncPoint;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
 class FVulkanRayTracingPlatform
@@ -336,11 +336,7 @@ public:
 	UE_NONCOPYABLE(FVulkanRayTracingCompactionRequestHandler)
 
 	FVulkanRayTracingCompactionRequestHandler(FVulkanDevice& InDevice);
-	~FVulkanRayTracingCompactionRequestHandler()
-	{
-		check(PendingRequests.IsEmpty());
-		delete QueryPool;
-	}
+	~FVulkanRayTracingCompactionRequestHandler();
 
 	void RequestCompact(FVulkanRayTracingGeometry* InRTGeometry);
 	bool ReleaseRequest(FVulkanRayTracingGeometry* InRTGeometry);

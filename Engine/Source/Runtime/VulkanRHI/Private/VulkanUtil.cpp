@@ -690,7 +690,10 @@ void FVulkanDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdLi
 	check(Fence);
 
 	checkf(!Fence->SubmittedSyncPoint.IsValid() && !Fence->CompletedSyncPoint.IsValid(), TEXT("The fence for the current GPU node has already been issued."));
-	Fence->CompletedSyncPoint = CreateVulkanSyncPoint();
+
+	// When using minimal submits, the simple threading scheme means we can push back when fence results are communicated
+	const EVulkanSyncPointType SyncPointType = Device->UseMinimalSubmits() ? EVulkanSyncPointType::Context : EVulkanSyncPointType::GPUAndCPU;
+	Fence->CompletedSyncPoint = FVulkanSyncPoint::Create(SyncPointType, TEXT("GPUFence"));
 
 	if (Fence->Event)
 	{

@@ -184,11 +184,11 @@ public:
 	}
 
 	// Returns a single sync point for the context that will be inserted when it is finalized
-	FVulkanSyncPoint* GetContextSyncPoint()
+	FVulkanSyncPointRef GetContextSyncPoint()
 	{
 		if (!ContextSyncPoint)
 		{
-			ContextSyncPoint = CreateVulkanSyncPoint();
+			ContextSyncPoint = FVulkanSyncPoint::Create(EVulkanSyncPointType::Context, TEXT("VulkanContextSyncPoint"));
 		}
 		return ContextSyncPoint;
 	}

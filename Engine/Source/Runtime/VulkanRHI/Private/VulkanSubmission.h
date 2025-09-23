@@ -20,14 +20,119 @@ class FVulkanSemaphore;
 class FVulkanTiming;
 class FVulkanDescriptorPoolSetContainer;
 
-// NOTE: typedef to FGraphEvent for now, but eventually move all syncs inside a FVulkanSyncPoint class
-using FVulkanSyncPoint = FGraphEvent;
+
+enum class EVulkanSyncPointType
+{
+	// Sync points of this type do not include an FGraphEvent, so cannot
+	// report completion to the CPU (via either IsComplete() or Wait())
+	// The will resolve into binary or timeline semaphores at submit time.
+	//GPUOnly,  :todo-jn: Move GPU syncs to new FVulkanSyncPoint class
+
+	// Sync points of this type include an FGraphEvent. The IsComplete() and Wait() functions
+	// can be used to poll for completion from the CPU, or block the CPU, respectively.
+	GPUAndCPU,
+
+	// Same as GPUAndCPU but not time critical and can be pushed back up until the end of the frame.
+	// Generally meant to be used for work that can happen at any point after the command buffers
+	// are done executing on the GPU.
+	Context,
+};
+
+class FVulkanSyncPoint;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
-static FVulkanSyncPointRef CreateVulkanSyncPoint()
+//
+// A sync point is a logical point on a GPU queue's timeline that can be awaited by other queues, or the CPU.
+// These are used throughout the RHI as a way to abstract the underlying Vulkan semaphores and fences. 
+// The submission thread manages the underlying semaphores, fences and signaled values, and reports completion 
+// to the relevant sync points via an FGraphEvent.
+//
+// Sync points are one-shot, meaning they represent a single timeline point, and are released after use, via ref-counting.
+// Use FVulkanSyncPoint::Create() to make a new sync point and hold a reference to it via a FVulkanSyncPointRef object.
+//
+class FVulkanSyncPoint final : public FThreadSafeRefCountedObject
 {
-	return FGraphEvent::CreateGraphEvent();
-}
+	friend FVulkanDynamicRHI;
+	friend FVulkanQueue;
+
+	static TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> MemoryPool;
+
+	// No copying or moving
+	FVulkanSyncPoint(FVulkanSyncPoint const&) = delete;
+	FVulkanSyncPoint(FVulkanSyncPoint&&) = delete;
+
+	FVulkanSyncPoint(EVulkanSyncPointType InType, const TCHAR* InDebugName)
+		: Type(InType)
+#if RHI_USE_SYNC_POINT_DEBUG_NAME
+		, DebugName(InDebugName)
+#endif
+	{
+		if ((Type == EVulkanSyncPointType::GPUAndCPU) || (Type == EVulkanSyncPointType::Context))
+		{
+			GraphEvent = FGraphEvent::CreateGraphEvent();
+		}
+	}
+
+public:
+	static FVulkanSyncPointRef Create(EVulkanSyncPointType Type, const TCHAR* InDebugName)
+	{
+		LLM_SCOPE_BYNAME(TEXT("RHIMisc/CreateSyncPoint"));
+		return new FVulkanSyncPoint(Type, InDebugName);
+	}
+
+	bool IsComplete() const
+	{
+		checkf(GraphEvent, TEXT("This sync point was not created with a CPU event. Cannot check completion on the CPU."));
+		return GraphEvent->IsComplete();
+	}
+
+	void Wait() const;
+
+	FGraphEvent* GetGraphEvent() const
+	{
+		checkf(GraphEvent, TEXT("This sync point was not created with a CPU event."));
+		return GraphEvent;
+	}
+
+	EVulkanSyncPointType GetType() const
+	{
+		return Type;
+	}
+
+	void* operator new(size_t Size)
+	{
+		check(Size == sizeof(FVulkanSyncPoint));
+
+		void* Memory = MemoryPool.Pop();
+		if (!Memory)
+		{
+			Memory = FMemory::Malloc(sizeof(FVulkanSyncPoint), alignof(FVulkanSyncPoint));
+		}
+		return Memory;
+	}
+
+	void operator delete(void* Pointer)
+	{
+		MemoryPool.Push(Pointer);
+	}
+
+	inline const TCHAR* GetDebugName() const
+	{
+#if RHI_USE_SYNC_POINT_DEBUG_NAME
+		return DebugName;
+#else
+		return TEXT("SyncPointBusyWait");
+#endif
+	}
+
+private:
+	FGraphEventRef GraphEvent;
+	EVulkanSyncPointType Type;
+
+#if RHI_USE_SYNC_POINT_DEBUG_NAME
+	const TCHAR* DebugName = nullptr;
+#endif
+};
 
 
 

@@ -36,7 +36,7 @@ class FVulkanTexture;
 
 struct FVulkanContextArray;
 
-using FVulkanSyncPoint = FGraphEvent;
+class FVulkanSyncPoint;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
 #if !VULKAN_OBJECT_TRACKING
@@ -908,12 +908,7 @@ namespace VulkanRHI
 	class FStagingManager
 	{
 	public:
-		FStagingManager() :
-			PeakUsedMemory(0),
-			UsedMemory(0),
-			Device(nullptr)
-		{
-		}
+		FStagingManager();
 		~FStagingManager();
 
 		void Init(FVulkanDevice* InDevice)
@@ -929,7 +924,6 @@ namespace VulkanRHI
 		void ReleaseBuffer(FVulkanContextCommon* Context, FStagingBuffer*& StagingBuffer);
 
 		void ProcessPendingFree(bool bImmediately, bool bFreeToOS);
-
 
 		void GetMemoryDump(FResourceHeapStats& Stats);
 		void DumpMemory();
@@ -948,12 +942,12 @@ namespace VulkanRHI
 		};
 		TArray<FFreeEntry> FreeStagingBuffers;
 
-		uint64 PeakUsedMemory;
-		uint64 UsedMemory;
+		uint64 PeakUsedMemory = 0;
+		uint64 UsedMemory = 0;
 
 		void ProcessPendingFreeNoLock(bool bImmediately, bool bFreeToOS);
 
-		FVulkanDevice* Device;
+		FVulkanDevice* Device = nullptr;
 	};
 
 	// Simple temp allocation blocks used for volatile allocations

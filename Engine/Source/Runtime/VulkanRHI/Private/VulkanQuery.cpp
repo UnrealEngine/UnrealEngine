@@ -269,7 +269,7 @@ void FVulkanDynamicRHI::RHIEndRenderQuery_TopOfPipe(FRHICommandListBase& RHICmdL
 	{
 		// Queries issued outside of a batch use one sync point per query.
 //		check(Query->SyncPoint == nullptr);
-		Query->SyncPoint = CreateVulkanSyncPoint();
+		Query->SyncPoint = FVulkanSyncPoint::Create(EVulkanSyncPointType::GPUAndCPU, TEXT("UnbatchedRenderQuerySyncPoint"));
 
 		RHICmdList.EnqueueLambda([SyncPoint = Query->SyncPoint](FRHICommandListBase& ExecutingCmdList)
 		{
@@ -290,7 +290,7 @@ void FVulkanDynamicRHI::RHIBeginRenderQueryBatch_TopOfPipe(FRHICommandListBase& 
 	auto& QueryBatchData = RHICmdList.GetQueryBatchData(QueryType);
 	checkf(QueryBatchData[GPUIndex] == nullptr, TEXT("A query batch for this type has already begun on this command list."));
 
-	FVulkanSyncPointRef SyncPoint = CreateVulkanSyncPoint();
+	FVulkanSyncPointRef SyncPoint = FVulkanSyncPoint::Create(EVulkanSyncPointType::GPUAndCPU, TEXT("BatchedRenderQuerySyncPoint"));
 
 	// Keep a reference in the RHI command list, so we can retrieve it later in BeginQuery/EndQuery/EndBatch.
 	QueryBatchData[GPUIndex] = SyncPoint.GetReference();

@@ -15,7 +15,7 @@ class FVulkanCommandBuffer;
 class FVulkanRenderQuery;
 class FVulkanDynamicRHI;
 
-using FVulkanSyncPoint = FGraphEvent;
+class FVulkanSyncPoint;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
 

@@ -1780,6 +1780,12 @@ FVulkanRayTracingCompactionRequestHandler::FVulkanRayTracingCompactionRequestHan
 	ActiveBLASes.Reserve(GVulkanRayTracingMaxBatchedCompaction);
 }
 
+FVulkanRayTracingCompactionRequestHandler::~FVulkanRayTracingCompactionRequestHandler()
+{
+	check(PendingRequests.IsEmpty());
+	delete QueryPool;
+}
+
 void FVulkanRayTracingCompactionRequestHandler::RequestCompact(FVulkanRayTracingGeometry* InRTGeometry)
 {
 	check(InRTGeometry->AccelerationStructureBuffer);

@@ -328,6 +328,7 @@ public:
 
 	static void SavePipelineCache();
 
+	void ProcessInterruptQueueUntil(FVulkanSyncPointRef SyncPoint);
 	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
 	void EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FVulkanPayload&)> ModifyPayloadCallback = {});
 	void CompletePayload(FVulkanPayload* Payload);
@@ -342,13 +343,24 @@ public:
 	void ProcessInterruptQueueOnGPUCrash();
 	void TerminateOnGPUCrash();
 
+	bool HasInterruptThread() const
+	{
+		return (InterruptThread != nullptr);
+	}
+
+	bool HasSubmissionThread() const
+	{
+		return (SubmissionThread != nullptr);
+	}
+
+	void KickSubmissionThread(bool bForce = false);
+
 protected:
 	void InitializeSubmissionPipe();
 	void ShutdownSubmissionPipe();
 	bool ProcessSubmissionQueue();
 	bool ProcessInterruptQueue();
 	bool WaitAndProcessInterruptQueue();
-	void KickSubmissionThread();
 	void KickInterruptThread();
 
 #if RHI_NEW_GPU_PROFILER
