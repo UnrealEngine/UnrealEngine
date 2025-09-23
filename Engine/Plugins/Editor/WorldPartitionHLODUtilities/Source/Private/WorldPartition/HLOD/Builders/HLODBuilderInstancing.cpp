@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/Builders/HLODBuilderInstancing.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
+
 #include "Serialization/ArchiveCrc32.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -18,39 +20,31 @@ UHLODBuilderInstancingSettings::UHLODBuilderInstancingSettings(const FObjectInit
 {
 }
 
-uint32 UHLODBuilderInstancingSettings::GetCRC() const
+void UHLODBuilderInstancingSettings::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 {
-	UHLODBuilderInstancingSettings& This = *const_cast<UHLODBuilderInstancingSettings*>(this);
-
-	FArchiveCrc32 Ar;
-
 	// Base key, changing this will force a rebuild of all HLODs from this builder
-	FString HLODBaseKey = "5197F75BF850402EABA5D29E4D8BB1DA";
-	Ar << HLODBaseKey;
-
-	Ar << This.bDisallowNanite;
-	UE_LOG(LogHLODBuilder, VeryVerbose, TEXT(" - bDisallowNanite = %d"), Ar.GetCrc());
+	FString HLODBaseKey = TEXT("5197F75BF850402EABA5D29E4D8BB1DA");
+	InHashBuilder.HashField(HLODBaseKey, TEXT("MeshInstancingBaseKey"));
+	InHashBuilder.HashField(bDisallowNanite, TEXT("DissallowNanite"));
 
 	if (InstanceFilteringType != EInstanceFilteringType::FilterNone)
 	{
-		Ar << This.InstanceFilteringType;
+		InHashBuilder.HashField(InstanceFilteringType, TEXT("InstanceFilteringType"));
 		switch (InstanceFilteringType)
 		{
 		case EInstanceFilteringType::FilterMinimumExtent:
-			Ar << This.MinimumExtent;
+			InHashBuilder.HashField(MinimumExtent, TEXT("MinimumExtent"));
 			break;
 		case EInstanceFilteringType::FilterMinimumArea:
-			Ar << This.MinimumArea;
+			InHashBuilder.HashField(MinimumArea, TEXT("MinimumArea"));
 			break;
 		case EInstanceFilteringType::FilterMinimumVolume:
-			Ar << This.MinimumVolume;
+			InHashBuilder.HashField(MinimumVolume, TEXT("MinimumVolume"));
 			break;
 		default:
 			unimplemented();
 		}
 	}
-
-	return Ar.GetCrc();
 }
 
 

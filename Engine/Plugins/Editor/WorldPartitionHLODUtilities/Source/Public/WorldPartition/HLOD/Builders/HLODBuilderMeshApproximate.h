@@ -16,7 +16,7 @@ class UHLODBuilderMeshApproximateSettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	WORLDPARTITIONHLODUTILITIES_API virtual uint32 GetCRC() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const override;
 
 	/** Mesh approximation settings */
 	UPROPERTY(EditAnywhere, Category = HLOD, meta=(EditInline))

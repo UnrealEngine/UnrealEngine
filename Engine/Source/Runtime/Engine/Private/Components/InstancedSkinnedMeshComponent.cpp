@@ -432,26 +432,14 @@ void UInstancedSkinnedMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuild
 {
 	Super::ComputeHLODHash(HashBuilder);
 
-	FHLODHashScope HashScope(HashBuilder, TEXT("UInstancedSkinnedMeshComponent"));
+	HashBuilder.HashField(InstanceData, GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceData));
+	HashBuilder.HashField(GetTransformProvider(), TEXT("TransformProvider"));
+	HashBuilder.HashField(InstanceCustomData, GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceCustomData));
+	HashBuilder.HashField(InstanceMinDrawDistance, GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceMinDrawDistance));
+	HashBuilder.HashField(InstanceStartCullDistance, GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceStartCullDistance));
+	HashBuilder.HashField(InstanceEndCullDistance, GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceEndCullDistance));
 
-	for (const FSkinnedMeshInstanceData& SkinnedMeshInstanceData : InstanceData)
-	{
-		HashBuilder << FTransform(SkinnedMeshInstanceData.Transform);
-		HashBuilder << SkinnedMeshInstanceData.AnimationIndex;
-	}
-	HashBuilder << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceData));
-
-	{
-		UObject* TransformProviderObject = GetTransformProvider();
-		HashBuilder << TransformProviderObject << FHLODHashContext(TEXT("TransformProvider"));
-	}
-
-	HashBuilder << InstanceCustomData << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceCustomData));
-	HashBuilder << InstanceMinDrawDistance << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceMinDrawDistance));
-	HashBuilder << InstanceStartCullDistance << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceStartCullDistance));
-	HashBuilder << InstanceEndCullDistance << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceEndCullDistance));
-		
-	HashBuilder << GetSkinnedAsset() << FHLODHashContext(TEXT("SkinnedAsset"));
+	HashBuilder << GetSkinnedAsset();
 }
 #endif
 

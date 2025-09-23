@@ -22,7 +22,7 @@ class UHLODBuilderInstancingSettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	UE_API virtual uint32 GetCRC() const override;
+	UE_API virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const override;
 
 	/**
      * By definition, instancing means reusing the source assets.

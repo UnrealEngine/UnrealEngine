@@ -16,6 +16,8 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
+#include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/WorldPartition.h"
@@ -245,6 +247,23 @@ FName UHLODLayer::GetRuntimeGrid(uint32 InHLODLevel) const
 	return !IsSpatiallyLoaded() ? NAME_None : GetRuntimeGridName(InHLODLevel, CellSize, LoadingRange);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
+void UHLODLayer::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
+{
+	// HLOD Layer
+	InHashBuilder.HashField(LayerType, GET_MEMBER_NAME_CHECKED(UHLODLayer, LayerType));
+	
+	if (HLODBuilderSettings)
+	{
+		HLODBuilderSettings->ComputeHLODHash(InHashBuilder);
+	}
+
+	if (HLODModifierClass.Get())
+	{
+		InHashBuilder.HashField(HLODModifierClass->GetPathName(), GET_MEMBER_NAME_CHECKED(UHLODLayer, HLODModifierClass));
+	}
+}
+
 #endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

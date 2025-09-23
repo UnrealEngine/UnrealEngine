@@ -78,10 +78,14 @@ public:
 
 	ENGINE_API void BuildHLOD(bool bForceBuild = false);
 	ENGINE_API uint32 GetHLODHash() const;
+	ENGINE_API void SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent);
 
 	ENGINE_API int64 GetStat(FName InStatName) const;
 	void SetStat(FName InStatName, int64 InStatValue) { HLODStats.Add(InStatName, InStatValue); }
 	void ResetStats() { HLODStats.Reset(); }
+
+	ENGINE_API void UpdateHLODBuildReportHeader();
+	ENGINE_API void UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent);
 
 private:
 	const FStats& GetStats() const { return HLODStats; }
@@ -133,6 +137,7 @@ protected:
 private:
 #if WITH_EDITOR
 	ENGINE_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
+	FString GenerateHLODBuildReportHeaderString() const;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -153,6 +158,9 @@ private:
 
 	UPROPERTY()
 	TMap<FName, int64> HLODStats;
+
+	UPROPERTY()
+	FString HLODBuildReport;
 #endif
 
 	UPROPERTY()

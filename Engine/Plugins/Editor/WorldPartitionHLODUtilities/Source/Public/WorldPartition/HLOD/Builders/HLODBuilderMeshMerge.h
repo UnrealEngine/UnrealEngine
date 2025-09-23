@@ -16,7 +16,7 @@ class UHLODBuilderMeshMergeSettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	WORLDPARTITIONHLODUTILITIES_API virtual uint32 GetCRC() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const override;
 
 	/**
      * Merge mesh will only reuse the source materials when not merging the materials. In this case, the created mesh

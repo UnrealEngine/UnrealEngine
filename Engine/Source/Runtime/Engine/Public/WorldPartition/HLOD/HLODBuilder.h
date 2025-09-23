@@ -9,6 +9,7 @@
 #include "HLODBuilder.generated.h"
 
 class AActor;
+class FHLODHashBuilder;
 class UActorComponent;
 class UHLODInstancedStaticMeshComponent;
 class UHLODInstancedSkinnedMeshComponent;
@@ -27,9 +28,10 @@ class UHLODBuilderSettings : public UObject
 public:
 	/**
 	 * Hash the class settings.
-	 * This is used to detect settings changes and trigger an HLOD rebuild if necessarry.
+	 * This is used to detect settings changes and trigger an HLOD rebuild if necessary.
+	 * The provided hash builder state will be updated to reflect the hashed content.
 	 */
-	virtual uint32 GetCRC() const { return 0; }
+	virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const {}
 
 	/**
 	 * Whether these HLOD settings are going to result in the created mesh referencing external materials.
@@ -37,6 +39,9 @@ public:
 	 * By default most HLOD methods are baking down their textures and uses their own unique material instance.
 	 */
 	virtual bool IsReusingSourceMaterials() const { return false; }
+
+	UE_DEPRECATED(5.7, "GetCRC() has been replaced by ComputeHLODHash()")
+	virtual uint32 GetCRC() const final { return 0; }
 #endif // WITH_EDITOR
 };
 
@@ -141,8 +146,10 @@ public:
 	 * Used to detect changes to the source components of an HLOD.
 	 * The base version can only support hashing of static mesh components. HLOD builder subclasses
 	 * should override this method and compute the hash of component types they support as input.
+	 * The provided hash builder state will be updated to reflect the hashed content.
+	 * Will return true if an hash could be computed, false otherwise.
 	 */
-	ENGINE_API virtual uint32 ComputeHLODHash(const UActorComponent* InSourceComponent) const;
+	ENGINE_API virtual bool ComputeHLODHash(class FHLODHashBuilder& InHashBuilder, const UActorComponent* InSourceComponent) const;
 
 	/**
 	 * Components created with this method need to be properly outered & assigned to your target actor.
@@ -151,9 +158,10 @@ public:
 
 	/**
 	 * From a set of components, compute a unique hash from their properties that are relevant to HLOD generation.
-	 * Used to detect changes to the source actors and trigger an HLOD rebuild if necessarry.
+	 * Used to detect changes to the source actors and trigger an HLOD rebuild if necessary.
+	 * The provided hash builder state will be updated to reflect the hashed content.
 	 */
-	static ENGINE_API uint32 ComputeHLODHash(const TArray<UActorComponent*>& InSourceComponents);
+	static ENGINE_API void ComputeHLODHash(class FHLODHashBuilder& HashBuilder, const TArray<UActorComponent*>& InSourceComponents);
 
 	/** 
 	 * Get the InstancedStaticMeshComponent subclass that should be used when creating instanced static mesh HLODs.
@@ -210,7 +218,7 @@ class UNullHLODBuilder : public UHLODBuilder
 
 #if WITH_EDITOR
 	virtual bool RequiresWarmup() const { return false; }
-	virtual uint32 ComputeHLODHash(const UActorComponent* InSourceComponent) const { return 0; }
+	virtual bool ComputeHLODHash(FHLODHashBuilder& HashBuilder, const UActorComponent* InSourceComponent) const { return false; }
 	virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const { return {}; }
 #endif
 };
