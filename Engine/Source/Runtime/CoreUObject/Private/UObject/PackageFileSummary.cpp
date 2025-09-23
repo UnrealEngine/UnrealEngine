@@ -324,6 +324,16 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 
 		Record << SA_VALUE(TEXT("ThumbnailTableOffset"), Sum.ThumbnailTableOffset);
 
+		if (Sum.FileVersionUE >= EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES)
+		{
+			Record << SA_VALUE(TEXT("ImportTypeHierarchiesCount"), Sum.ImportTypeHierarchiesCount) << SA_VALUE(TEXT("ImportTypeHierarchiesOffset"), Sum.ImportTypeHierarchiesOffset);
+		}
+		else
+		{
+			Sum.ImportTypeHierarchiesCount = 0;
+			Sum.ImportTypeHierarchiesOffset = 0;
+		}
+
 		if (Sum.GetFileVersionUE() < EUnrealEngineObjectUE5Version::PACKAGE_SAVED_HASH)
 		{
 			FGuid LegacyGuid;
