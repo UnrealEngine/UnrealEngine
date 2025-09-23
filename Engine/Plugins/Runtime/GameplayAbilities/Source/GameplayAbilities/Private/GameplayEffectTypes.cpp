@@ -18,6 +18,10 @@
 #endif
 
 #include "Iris/Serialization/NetBitStreamUtil.h"
+#include "Iris/Serialization/NetSerializationContext.h"
+#include "Iris/Serialization/NetSerializerDelegates.h"
+#include "Iris/Serialization/PolymorphicNetSerializerImpl.h"
+#include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayEffectTypes)
 
@@ -650,7 +654,7 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 			}
 		}
 	}
-
+	
 	if (DeltaParams.Reader)
 	{
 		FBitReader& Reader = *DeltaParams.Reader;
@@ -664,9 +668,10 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 			for (; NumRemovals > 0; NumRemovals--)
 			{
 				RemovedItem.Tag.NetSerialize(Reader, DeltaParams.Map, bTagSuccess);
-				if (GameplayTagCountMap.Contains(RemovedItem.Tag))
+				int32* Count = GameplayTagCountMap.Find(RemovedItem.Tag);
+				if (Count && *Count > 0)
 				{
-					UpdateTagMap_Internal(RemovedItem.Tag, -GameplayTagCountMap[RemovedItem.Tag], EGameplayTagReplicationState::None);
+					UpdateTagMap_Internal(RemovedItem.Tag, -(*Count), EGameplayTagReplicationState::None);
 				}
 			}
 		}
@@ -683,16 +688,12 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 				NewCount = 1;
 				UpdatedItem.Tag.NetSerialize(Reader, DeltaParams.Map, bTagSuccess);
 				Reader.SerializeBits(&bPackCount, 1);
-				int32& Count = GameplayTagCountMap.FindOrAdd(UpdatedItem.Tag);
 				if (bPackCount)
 				{
 					Reader.SerializeIntPacked(NewCount);
 				}
 
-				if (NewCount != Count)
-				{
-					UpdateTagMap_Internal(UpdatedItem.Tag, NewCount - Count, EGameplayTagReplicationState::None);
-				}
+				SetTagCount(UpdatedItem.Tag, NewCount, EGameplayTagReplicationState::None);
 			}
 		}
 	}
@@ -766,10 +767,21 @@ bool FGameplayTagCountContainer::UpdateExplicitTags(const FGameplayTag& Tag, con
 				ABILITY_LOG(Warning, TEXT("Trying to change existing tag \"%s\" replication state from \"%s\" to \"%s\""), *Tag.ToString(), *UEnum::GetDisplayValueAsText(TagCountItem.ReplicationState).ToString(), *UEnum::GetDisplayValueAsText(TagRepState).ToString());
 			}
 
-			// Some sort of authority check before updating this value?
+			// Promote our rep state to the higher level
 			TagCountItem.ReplicationState = TagRepState > TagCountItem.ReplicationState ? TagRepState : TagCountItem.ReplicationState;
+			TagRepState = TagCountItem.ReplicationState;
 		}
-		TagCountItem.Count += CountDelta;
+
+		// make sure clients only have the 1 tag if it's tag Only.
+		if (Owner && Owner->GetOwnerRole() != ROLE_Authority && CountDelta > 0  && TagCountItem.ReplicationState == EGameplayTagReplicationState::TagOnly)
+		{
+			TagCountItem.Count = 1;
+		}
+		else
+		{
+			TagCountItem.Count += CountDelta;
+		}
+		
 		if (TagCountItem.Count <= 0)
 		{
 			Items.RemoveAtSwap(TagCountIndex);
@@ -790,7 +802,7 @@ bool FGameplayTagCountContainer::UpdateExplicitTags(const FGameplayTag& Tag, con
 	return true;
 }
 
-bool FGameplayTagCountContainer::GatherTagChangeDelegates(const FGameplayTag& Tag, const int32 CountDelta, TArray<FDeferredTagChangeDelegate>& TagChangeDelegates)
+bool FGameplayTagCountContainer::GatherTagChangeDelegates(const FGameplayTag& Tag, const int32 CountDelta, TArray<FDeferredTagChangeDelegate>& TagChangeDelegates, EGameplayTagReplicationState TagRepState)
 {
 	// Check if change delegates are required to fire for the tag or any of its parents based on the count change
 	FGameplayTagContainer TagAndParentsContainer = Tag.GetGameplayTagParents();
@@ -803,10 +815,13 @@ bool FGameplayTagCountContainer::GatherTagChangeDelegates(const FGameplayTag& Ta
 		int32& TagCountRef = GameplayTagCountMap.FindOrAdd(CurTag);
 
 		const int32 OldCount = TagCountRef;
-
+		
+		const bool ClampTagOnlyCount = Owner && Owner->GetOwnerRole() != ROLE_Authority && CountDelta > 0  && TagRepState == EGameplayTagReplicationState::TagOnly;
+		
 		// Apply the delta to the count in the map
 		int32 NewTagCount = FMath::Max(OldCount + CountDelta, 0);
-		TagCountRef = NewTagCount;
+		
+		TagCountRef = ClampTagOnlyCount ? FMath::Min(NewTagCount, 1) : NewTagCount;
 
 		// If a significant change (new addition or total removal) occurred, trigger related delegates
 		const bool SignificantChange = (OldCount == 0 || NewTagCount == 0);
@@ -814,9 +829,9 @@ bool FGameplayTagCountContainer::GatherTagChangeDelegates(const FGameplayTag& Ta
 		if (SignificantChange)
 		{
 			TagChangeDelegates.AddDefaulted();
-			TagChangeDelegates.Last().BindLambda([Delegate = OnAnyTagChangeDelegate, CurTag, NewTagCount]()
+			TagChangeDelegates.Last().BindLambda([Delegate = OnAnyTagChangeDelegate, CurTag, TagCountRef]()
 			{
-				Delegate.Broadcast(CurTag, NewTagCount);
+				Delegate.Broadcast(CurTag, TagCountRef);
 			});
 		}
 
@@ -824,17 +839,17 @@ bool FGameplayTagCountContainer::GatherTagChangeDelegates(const FGameplayTag& Ta
 		if (DelegateInfo)
 		{
 			TagChangeDelegates.AddDefaulted();
-			TagChangeDelegates.Last().BindLambda([Delegate = DelegateInfo->OnAnyChange, CurTag, NewTagCount]()
+			TagChangeDelegates.Last().BindLambda([Delegate = DelegateInfo->OnAnyChange, CurTag, TagCountRef]()
 			{
-				Delegate.Broadcast(CurTag, NewTagCount);
+				Delegate.Broadcast(CurTag, TagCountRef);
 			});
 
 			if (SignificantChange)
 			{
 				TagChangeDelegates.AddDefaulted();
-				TagChangeDelegates.Last().BindLambda([Delegate = DelegateInfo->OnNewOrRemove, CurTag, NewTagCount]()
+				TagChangeDelegates.Last().BindLambda([Delegate = DelegateInfo->OnNewOrRemove, CurTag, TagCountRef]()
 				{
-					Delegate.Broadcast(CurTag, NewTagCount);
+					Delegate.Broadcast(CurTag, TagCountRef);
 				});
 			}
 		}
@@ -849,6 +864,11 @@ bool FGameplayTagCountContainer::UpdateTagMap_Internal(const FGameplayTag& Tag, 
 	{
 		return false;
 	}
+	
+	if (!ensureMsgf(CountDelta != 0, TEXT("FGameplayTagCountContainer Modifying tag count by 0 for tag %s"), *Tag.ToString()))
+	{
+		return false;
+	}
 
 	if (!UpdateExplicitTags(Tag, CountDelta, false, TagRepState))
 	{
@@ -856,7 +876,7 @@ bool FGameplayTagCountContainer::UpdateTagMap_Internal(const FGameplayTag& Tag, 
 	}
 
 	TArray<FDeferredTagChangeDelegate> DeferredTagChangeDelegates;
-	bool bSignificantChange = GatherTagChangeDelegates(Tag, CountDelta, DeferredTagChangeDelegates);
+	bool bSignificantChange = GatherTagChangeDelegates(Tag, CountDelta, DeferredTagChangeDelegates, TagRepState);
 	for (FDeferredTagChangeDelegate& Delegate : DeferredTagChangeDelegates)
 	{
 		Delegate.Execute();
@@ -872,7 +892,7 @@ bool FGameplayTagCountContainer::UpdateTagMapDeferredParentRemoval_Internal(cons
 		return false;
 	}
 
-	return GatherTagChangeDelegates(Tag, CountDelta, DeferredTagChangeDelegates);
+	return GatherTagChangeDelegates(Tag, CountDelta, DeferredTagChangeDelegates, TagRepState);
 }
 
 FGameplayTagBlueprintPropertyMap::FGameplayTagBlueprintPropertyMap()
