@@ -617,7 +617,7 @@ namespace UE::GC
 	/** EInternalObjectFlag value representing a maybe unreachable object */
 	EInternalObjectFlags GMaybeUnreachableObjectFlag = EInternalObjectFlags::ReachabilityFlag2;
 
-	bool GIsIncrementalReachabilityPending = false;
+	TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending = false;
 } // namespace UE::GC
 
 namespace UE::GC::Private
