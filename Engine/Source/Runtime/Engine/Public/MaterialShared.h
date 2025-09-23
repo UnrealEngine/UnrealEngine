@@ -2262,7 +2262,7 @@ public:
 	virtual void GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform,
 		FMaterialShaderMapId& OutId) const
 	{
-		return BuildShaderMapId(OutId, TargetPlatform);
+		BuildShaderMapId(OutId, TargetPlatform);
 	}
 
 	/** Returns the ShaderMapId used in DDC and IncrementalCook for the ShaderMap created for this FMaterial. */
@@ -2276,7 +2276,7 @@ public:
 	void BuildShaderMapId(FMaterialShaderMapId& OutId, const ITargetPlatform* TargetPlatform,
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
 	{
-		return BuildShaderMapIdOverride({
+		BuildShaderMapIdOverride({
 			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags }
 			);
 	}
