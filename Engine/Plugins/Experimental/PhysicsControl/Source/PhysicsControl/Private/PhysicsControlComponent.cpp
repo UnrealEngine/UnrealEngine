@@ -2285,7 +2285,8 @@ bool UPhysicsControlComponent::CreateControlsAndBodyModifiersFromPhysicsControlA
 }
 
 //======================================================================================================================
-bool UPhysicsControlComponent::InvokeControlProfile(FName ProfileName)
+bool UPhysicsControlComponent::InvokeControlProfile(
+	const FName ProfileName, const FName ControlSetMask, const FName BodyModifierSetMask)
 {
 	if (!PhysicsControlAsset.IsValid())
 	{
@@ -2310,31 +2311,43 @@ bool UPhysicsControlComponent::InvokeControlProfile(FName ProfileName)
 		return false;
 	}
 
-	ApplyControlAndModifierUpdates(*ControlAndModifierUpdates);
+	ApplyControlAndModifierUpdates(*ControlAndModifierUpdates, ControlSetMask, BodyModifierSetMask);
 
 	return true;
 }
 
 //======================================================================================================================
 void UPhysicsControlComponent::ApplyControlAndModifierUpdates(
-	const FPhysicsControlControlAndModifierUpdates& ControlAndModifierUpdates)
+	const FPhysicsControlControlAndModifierUpdates& ControlAndModifierUpdates,
+	const FName                                     ControlSetMask, 
+	const FName                                     BodyModifierSetMask)
 {
+	// Danny TODO Note that when we check the masks, we have to do an O(N) check, because the names
+	// are stored in an array. Would it be better to have them in a map, or at least sorted? Also
+	// note that the default empty name will not incur the search cost (i.e. leaving the name blank
+	// is better than saying "All").
+	const TArray<FName>& ControlsInMask = GetControlNamesInSet(ControlSetMask);
+	const TArray<FName>& BodyModifiersInMask = GetBodyModifierNamesInSet(BodyModifierSetMask);
+
 	for (const FPhysicsControlNamedControlParameters& ControlParameters : ControlAndModifierUpdates.ControlUpdates)
 	{
 		TArray<FName> Names = ExpandName(ControlParameters.Name, NameRecords.ControlSets);
 		for (FName Name : Names)
 		{
-			const FPhysicsControlSparseData& ControlData = ControlParameters.Data;
-			if (FPhysicsControlRecord* ControlRecord = ControlRecords.Find(Name))
+			if (ControlsInMask.IsEmpty() || ControlsInMask.FindByKey(Name))
 			{
-				ControlRecord->PhysicsControl.ControlData.UpdateFromSparseData(ControlData);
-			}
-			else
-			{
-				if (bWarnAboutInvalidNames)
+				const FPhysicsControlSparseData& ControlData = ControlParameters.Data;
+				if (FPhysicsControlRecord* ControlRecord = ControlRecords.Find(Name))
 				{
-					UE_LOG(LogPhysicsControl, Warning,
-						TEXT("ApplyControlAndModifierUpdates: Failed to find control with name %s"), *Name.ToString());
+					ControlRecord->PhysicsControl.ControlData.UpdateFromSparseData(ControlData);
+				}
+				else
+				{
+					if (bWarnAboutInvalidNames)
+					{
+						UE_LOG(LogPhysicsControl, Warning,
+							TEXT("ApplyControlAndModifierUpdates: Failed to find control with name %s"), *Name.ToString());
+					}
 				}
 			}
 		}
@@ -2346,17 +2359,20 @@ void UPhysicsControlComponent::ApplyControlAndModifierUpdates(
 		TArray<FName> Names = ExpandName(ControlMultiplierParameters.Name, NameRecords.ControlSets);
 		for (FName Name : Names)
 		{
-			const FPhysicsControlSparseMultiplier& Multiplier = ControlMultiplierParameters.Data;
-			if (FPhysicsControlRecord* ControlRecord = ControlRecords.Find(Name))
+			if (ControlsInMask.IsEmpty() || ControlsInMask.FindByKey(Name))
 			{
-				ControlRecord->PhysicsControl.ControlMultiplier.UpdateFromSparseData(Multiplier);
-			}
-			else
-			{
-				if (bWarnAboutInvalidNames)
+				const FPhysicsControlSparseMultiplier& Multiplier = ControlMultiplierParameters.Data;
+				if (FPhysicsControlRecord* ControlRecord = ControlRecords.Find(Name))
 				{
-					UE_LOG(LogPhysicsControl, Warning,
-						TEXT("ApplyControlAndModifierUpdates: Failed to find control with name %s"), *Name.ToString());
+					ControlRecord->PhysicsControl.ControlMultiplier.UpdateFromSparseData(Multiplier);
+				}
+				else
+				{
+					if (bWarnAboutInvalidNames)
+					{
+						UE_LOG(LogPhysicsControl, Warning,
+							TEXT("ApplyControlAndModifierUpdates: Failed to find control with name %s"), *Name.ToString());
+					}
 				}
 			}
 		}
@@ -2367,15 +2383,18 @@ void UPhysicsControlComponent::ApplyControlAndModifierUpdates(
 		TArray<FName> Names = ExpandName(ModifierParameters.Name, NameRecords.BodyModifierSets);
 		for (FName Name : Names)
 		{
-			const FPhysicsControlModifierSparseData& ModifierData = ModifierParameters.Data;
-			if (FPhysicsBodyModifierRecord* Record = BodyModifierRecords.Find(Name))
+			if (BodyModifiersInMask.IsEmpty() || BodyModifiersInMask.FindByKey(Name))
 			{
-				Record->BodyModifier.ModifierData.UpdateFromSparseData(ModifierData);
-			}
-			else
-			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("InvokeControlProfile: Failed to find modifier with name %s"), *Name.ToString());
+				const FPhysicsControlModifierSparseData& ModifierData = ModifierParameters.Data;
+				if (FPhysicsBodyModifierRecord* Record = BodyModifierRecords.Find(Name))
+				{
+					Record->BodyModifier.ModifierData.UpdateFromSparseData(ModifierData);
+				}
+				else
+				{
+					UE_LOG(LogPhysicsControl, Warning,
+						TEXT("ApplyControlAndModifierUpdates: Failed to find modifier with name %s"), *Name.ToString());
+				}
 			}
 		}
 	}
