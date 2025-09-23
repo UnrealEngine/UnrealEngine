@@ -1177,8 +1177,10 @@ void FTabManager::MakeSpawnerMenuEntry( FMenuBuilder &PopulateMe, const TSharedP
 	// We don't want to add a menu entry for this tab if it is hidden, or if we are in read only mode and it is asking to be hidden
 	if (InSpawnerNode->MenuType.Get() != ETabSpawnerMenuType::Hidden && !(bReadOnly && InSpawnerNode->ReadOnlyBehavior == ETabReadOnlyBehavior::Hidden) )
 	{
+		const FText Label = GetTabLabelBasedOnSpawner(InSpawnerNode);
+
 		PopulateMe.AddMenuEntry(
-			InSpawnerNode->GetDisplayName().IsEmpty() ? FText::FromName(InSpawnerNode->TabType ) : InSpawnerNode->GetDisplayName(),
+			Label,
 			InSpawnerNode->GetTooltipText(),
 			InSpawnerNode->GetIcon(),
 			GetUIActionForTabSpawnerMenuEntry(InSpawnerNode),
@@ -2092,8 +2094,12 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 			}
 
 			NewTabWidget->SetLayoutIdentifier(TabId);
-			NewTabWidget->ProvideDefaultLabel(Spawner->GetDisplayName().IsEmpty() ? FText::FromName(Spawner->TabType) : Spawner->GetDisplayName());
+
+			const FText Label = GetTabLabelBasedOnSpawner(Spawner);
+
+			NewTabWidget->ProvideDefaultLabel(Label);
 			NewTabWidget->ProvideDefaultIcon(Spawner->GetIcon().GetIcon());
+			NewTabWidget->SetIsTabNameHidden(Spawner->IsTabNameHidden());
 
 			// The spawner tracks that last tab it spawned
 			Spawner->SpawnedTabPtr = NewTabWidget;
@@ -2112,8 +2118,9 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 		// 1) Make a dummy tab so that things aren't entirely broken (previous versions of UE did this in all cases).
 		// 2) Do not open the widget and return nullptr, but keep the unknown widget saved in the layout. E.g., applied when calling RestoreFrom() from MainFrameModule.
 
-		FString StringToDisplay = (Spawner.IsValid() && !Spawner->GetDisplayName().IsEmpty() ? Spawner->GetDisplayName().ToString() : TabId.TabType.ToString());
-		if (StringToDisplay.IsEmpty())
+		FString StringToDisplay = GetTabLabelBasedOnSpawner(Spawner).ToString();
+
+		if (StringToDisplay.IsEmpty() && !(Spawner.IsValid() && Spawner->IsTabNameHidden()))
 		{
 			StringToDisplay = FString("Unknown");
 		}
@@ -2292,6 +2299,23 @@ TSharedRef<FTabManager::FArea> FTabManager::GetAreaForTabId(const FTabId& TabId)
 		}
 	}
 	return NewArea( GetDefaultTabWindowSize(TabId) );
+}
+
+FText FTabManager::GetTabLabelBasedOnSpawner(const TSharedPtr<FTabSpawnerEntry>& InSpawnerEntry) const
+{
+	if (!InSpawnerEntry.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	FText Label = FText::GetEmpty();
+
+	if (!InSpawnerEntry->IsTabNameHidden())
+	{
+		Label = InSpawnerEntry->GetDisplayName().IsEmpty() ? FText::FromName(InSpawnerEntry->TabType) : InSpawnerEntry->GetDisplayName();
+	}
+
+	return Label;
 }
 
 void FGlobalTabmanager::SetInitialLayoutSP(TSharedPtr<FTabManager::FLayout> InLayout)

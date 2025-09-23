@@ -651,7 +651,7 @@ void SDockTab::Construct( const FArguments& InArgs )
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(0, 0, 5, 0)
+				.Padding(IsTabNameHidden() ? FMargin(0) : FMargin(0, 0, 5, 0))
 				[
 					SNew(SBorder)
 					// Don't allow active tab overlay to absorb mouse clicks
@@ -706,7 +706,7 @@ void SDockTab::Construct( const FArguments& InArgs )
 
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.HAlign(HAlign_Right)
+				.HAlign(IsTabNameHidden() ? HAlign_Left : HAlign_Right)
 				.VAlign(VAlign_Center)
 				[
 					SNew(SButton)
@@ -1083,4 +1083,14 @@ void SDockTab::SetParentDockTabStackTabWellHidden(bool bIsTabWellHidden)
 			ParentStack->SetTabWellHidden(false);
 		}
 	}
+}
+
+bool SDockTab::IsTabNameHidden() const
+{
+	return bIsTabNameHidden;
+}
+
+void SDockTab::SetIsTabNameHidden(bool bInIsTabNameHidden)
+{
+	bIsTabNameHidden = bInIsTabNameHidden;
 }

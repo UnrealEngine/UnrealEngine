@@ -225,10 +225,15 @@ struct FTabSpawnerEntry : public FWorkspaceItem
 		, MenuType(ETabSpawnerMenuType::Enabled)
 		, bAutoGenerateMenuEntry(true)
 		, bCanSidebarTab(true)
+		, bHiddenTabName(false)
 		, SpawnedTabPtr()
 		, ReadOnlyBehavior(ETabReadOnlyBehavior::Disabled)
-	
 	{
+		// Special treatment for the HomeScreen tab to not have its name displayed, this is currently intended to not be a public feature
+		if (InTabType == FName(TEXT("HomeScreen")))
+		{
+			bHiddenTabName = true;
+		}
 	}
 
 	FTabSpawnerEntry& SetReadOnlyBehavior( const ETabReadOnlyBehavior& InReadOnlyBehavior)
@@ -302,6 +307,11 @@ struct FTabSpawnerEntry : public FWorkspaceItem
 		return bCanSidebarTab;
 	}
 
+	bool IsTabNameHidden() const
+	{
+		return bHiddenTabName;
+	}
+
 	virtual TSharedPtr<FTabSpawnerEntry> AsSpawnerEntry() override
 	{
 		return SharedThis(this);
@@ -329,6 +339,7 @@ private:
 	bool bAutoGenerateMenuEntry;
 	/** Whether or not this tab can ever be in a sidebar */
 	bool bCanSidebarTab;
+	bool bHiddenTabName;
 
 	TWeakPtr<SDockTab> SpawnedTabPtr;
 
@@ -1197,6 +1208,9 @@ protected:
 	 * @param TabId the FTabId for which to find the FArea 
 	 */
 	TSharedRef<FArea> GetAreaForTabId(const FTabId& TabId);
+
+	/** Based on if the tab can have a hidden display name it will return the correct Label to use for the tab */
+	FText GetTabLabelBasedOnSpawner(const TSharedPtr<FTabSpawnerEntry>& InSpawnerEntry) const;
 
 	protected:
 		FTabSpawner TabSpawner;

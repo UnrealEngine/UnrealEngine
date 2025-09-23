@@ -342,6 +342,9 @@ public:
 
 	SLATE_API void SetParentDockTabStackTabWellHidden(bool bIsTabWellHidden);
 
+	/** Get if the TabName should be hidden and not take up space for this Tab */
+	SLATE_API bool IsTabNameHidden() const;
+
 protected:
 	/** Provide a default tab icon. */
 	SLATE_API void ProvideDefaultIcon(const FSlateBrush* InDefaultIcon);
@@ -392,6 +395,9 @@ protected:
 	SLATE_API FMargin GetTabIconBorderPadding() const;
 
 private:
+	/** Set whether the TabName should be hidden and not take up space for this Tab */
+	SLATE_API void SetIsTabNameHidden(bool bInIsTabNameHidden);
+
 	/** Activates the tab in its tab well */
 	SLATE_API EActiveTimerReturnType TriggerActivateTab( double InCurrentTime, float InDeltaTime );
 
@@ -412,6 +418,9 @@ private:
 	/** The handle to the active tab activation tick */
 	TWeakPtr<FActiveTimerHandle> DragDropTimerHandle;
 	TWeakPtr<FActiveTimerHandle> UpdateStyleTimerHandle;
+
+	/** If true the TabName will be hidden and not take up space for this tab */
+	bool bIsTabNameHidden = false;
 protected:
 
 	/** The tab manager that created this tab. */

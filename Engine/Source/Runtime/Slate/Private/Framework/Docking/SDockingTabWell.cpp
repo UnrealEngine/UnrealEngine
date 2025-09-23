@@ -8,6 +8,8 @@
 
 const FVector2D FDockingConstants::MaxMinorTabSize(160.f, 25.0f);
 const FVector2D FDockingConstants::MaxMajorTabSize(210.f, 50.f);
+const float FDockingConstants::MaxTabSizeNoNameWidth(53.f);
+const float FDockingConstants::MaxTabSizeNoNameCantCloseWidth(32.f);
 
 const FVector2D FDockingConstants::GetMaxTabSizeFor( ETabRole TabRole )
 {
@@ -93,16 +95,39 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 
 	// Tabs have a uniform size.
 	const FVector2D ChildSize = ComputeChildSize(AllottedGeometry);
+	const FVector2D ChildSizeNoName = FVector2D(FDockingConstants::MaxTabSizeNoNameWidth, ChildSize.Y);
+	const FVector2D ChildSizeNoNameCantClose = FVector2D(FDockingConstants::MaxTabSizeNoNameCantCloseWidth, ChildSize.Y);
 
+	// Get the correct child size to use for the current tab
+	const auto GetChildSizeToUse = [ChildSize, ChildSizeNoName, ChildSizeNoNameCantClose] (const TSharedPtr<SDockTab>& InCurTab)
+		{
+			if (!InCurTab.IsValid())
+			{
+				return ChildSize;
+			}
 
-	const float DraggedChildCenter = ChildBeingDraggedOffset + ChildSize.X / 2;
+			if (InCurTab->IsTabNameHidden())
+			{
+				if (InCurTab->CanCloseTab())
+				{
+					return ChildSizeNoName;
+				}
+				return ChildSizeNoNameCantClose;
+			}
+			return ChildSize;
+		};
 
 	// Arrange all the tabs left to right.
 	float XOffset = 0;
+
 	for( int32 TabIndex=0; TabIndex < NumChildren; ++TabIndex )
 	{
 		const TSharedRef<SDockTab> CurTab = Tabs[TabIndex];
-		const float ChildWidthWithOverlap = ChildSize.X - CurTab->GetOverlapWidth();
+		FVector2D ChildSizeToUse = GetChildSizeToUse(CurTab);
+
+		const float DraggedChildCenter = ChildBeingDraggedOffset + ChildSizeToUse.X / 2;
+
+		const float ChildWidthWithOverlap = ChildSizeToUse.X - CurTab->GetOverlapWidth();
 
 		// This tab being dragged is arranged later.  It should not be arranged twice
 		if (CurTab == TabBeingDragged)
@@ -117,7 +142,7 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 			XOffset += ChildWidthWithOverlap;
 		}
 
-		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(CurTab, FVector2D(XOffset, 0), ChildSize) );
+		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(CurTab, FVector2D(XOffset, 0), ChildSizeToUse) );
 
 		XOffset += ChildWidthWithOverlap;
 	}
@@ -125,7 +150,8 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 	// Arrange the tab currently being dragged by the user, if any
 	if ( TabBeingDragged.IsValid() )
 	{
-		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild( TabBeingDragged.ToSharedRef(), FVector2D(ChildBeingDraggedOffset,0), ChildSize) );
+		const FVector2D ChildSizeToUse = GetChildSizeToUse(TabBeingDragged);
+		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild( TabBeingDragged.ToSharedRef(), FVector2D(ChildBeingDraggedOffset,0), ChildSizeToUse) );
 	}
 }
 	
@@ -287,7 +313,16 @@ FVector2D SDockingTabWell::ComputeChildSize( const FGeometry& AllottedGeometry )
 float SDockingTabWell::ComputeDraggedTabOffset( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, const FVector2D& InTabGrabOffsetFraction ) const
 {
 	const FVector2D ComputedChildSize = ComputeChildSize(MyGeometry);
-	return MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ).X - InTabGrabOffsetFraction .X * ComputedChildSize.X;
+	const FVector2D ChildSizeNoName = FVector2D(FDockingConstants::MaxTabSizeNoNameWidth, ComputedChildSize.Y);
+	const FVector2D ChildSizeNoNameCantClose = FVector2D(FDockingConstants::MaxTabSizeNoNameCantCloseWidth, ComputedChildSize.Y);
+
+	FVector2D ChildSizeToUse = ComputedChildSize;
+	if (TabBeingDraggedPtr.IsValid() && TabBeingDraggedPtr->IsTabNameHidden())
+	{
+		ChildSizeToUse = TabBeingDraggedPtr->CanCloseTab() ? ChildSizeNoName : ChildSizeNoNameCantClose;
+	}
+
+	return MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ).X - InTabGrabOffsetFraction .X * ChildSizeToUse.X;
 }
 
 
@@ -295,7 +330,31 @@ int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const 
 {
 	const float ChildWidth = ComputeChildSize(MyGeometry).X;
 	const float ChildWidthWithOverlap = ChildWidth - TabBeingDragged->GetOverlapWidth();
-	const float DraggedChildCenter = ChildBeingDraggedOffset + ChildWidth / 2;
+	float DraggedChildCenter = ChildBeingDraggedOffset + ChildWidth / 2;
+
+	// Consider difference in TabSize to adjust the dropped index to the correct one
+	float XOffset = 0.f;
+	for ( int32 TabIndex=0; TabIndex < Tabs.Num(); ++TabIndex )
+	{
+		if (XOffset >= ChildBeingDraggedOffset)
+		{
+			break;
+		}
+
+		XOffset += ChildWidth;
+		const TSharedRef<SDockTab>& SomeTab = Tabs[TabIndex];
+		if (SomeTab->IsTabNameHidden())
+		{
+			if (!SomeTab->CanCloseTab())
+			{
+				DraggedChildCenter += ChildWidth - FDockingConstants::MaxTabSizeNoNameCantCloseWidth;
+			}
+			else
+			{
+				DraggedChildCenter += ChildWidth - FDockingConstants::MaxTabSizeNoNameWidth;
+			}
+		}
+	}
 	const int32 DropLocationIndex = FMath::Clamp(static_cast<int32>(DraggedChildCenter / ChildWidthWithOverlap), 0, Tabs.Num());
 	return DropLocationIndex;
 }
