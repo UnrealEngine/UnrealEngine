@@ -44,6 +44,27 @@
 #include "EditorFramework/AssetImportData.h"
 #endif //WITH_EDITORONLY_DATA
 
+static bool GInterchangeUseHashAsGuid = false;
+static FAutoConsoleVariableRef CCvarInterchangeUseHashAsGuid(
+	TEXT("Interchange.FeatureFlags.Import.UseHashAsGuid"),
+	GInterchangeUseHashAsGuid,
+	TEXT("Whether to enable the bUseHashAsGuid option when importing Static Meshes. Useful to prevent recomputing content already in cache and improve import time."),
+	ECVF_Default);
+
+static bool GInterchangeMarkAsNotHavingNavigationData = false;
+static FAutoConsoleVariableRef CCvarInterchangeMarkAsNotHavingNavigationData(
+	TEXT("Interchange.FeatureFlags.Import.MarkAsNotHavingNavigationData"),
+	GInterchangeMarkAsNotHavingNavigationData,
+	TEXT("If true, newly imported Static Meshes will have \"Has Navigation Data\" option disabled and will be ignored during navmesh generation."),
+	ECVF_Default);
+
+static bool GInterchangeNeverNeedsCookedCollisionData = false;
+static FAutoConsoleVariableRef CCvarInterchangeNeverNeedsCookedCollisionData(
+	TEXT("Interchange.FeatureFlags.Import.NeverNeedsCookedCollisionData"),
+	GInterchangeNeverNeedsCookedCollisionData,
+	TEXT("If true, imported Static Meshes will have \"Never Needs Cooked Collision Data\" option enabled and will prevent them from having a Complex Collision. Only used if Import Collisions setting is disabled."),
+	ECVF_Default);
+
 UClass* UInterchangeStaticMeshFactory::GetFactoryClass() const
 {
 	return UStaticMesh::StaticClass();
@@ -290,6 +311,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Begin
 	if (!ExistingAsset)
 	{
 		StaticMesh = NewObject<UStaticMesh>(Arguments.Parent, *Arguments.AssetName, RF_Public | RF_Standalone);
+
+		if (GInterchangeMarkAsNotHavingNavigationData)
+		{
+			StaticMesh->MarkAsNotHavingNavigationData();
+		}
 	}
 	else
 	{
@@ -806,9 +832,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 		else
 		{
 			//If there is some collision, we remove the original imported collision and add any editor generated collision
-#if WITH_EDITOR
 			ImportAssetObjectData.AggregateGeom.EmptyImportedElements();
-#endif
 
 			for (FKBoxElem& BoxElem : ImportAssetObjectData.AggregateGeom.BoxElems)
 			{
@@ -911,15 +935,22 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 				break;
 			}
 		}
-#endif // WITH_EDITOR
 #if WITH_EDITORONLY_DATA
 		else
 		{
 			StaticMesh->SetCustomizedCollision(true);
 		}
-	}
 #endif // WITH_EDITORONLY_DATA
-#if WITH_EDITOR
+	}
+	else
+	{
+		if (GInterchangeNeverNeedsCookedCollisionData)
+		{
+			// this will prevent the complex collision mesh from being generated
+			StaticMesh->GetBodySetup()->bNeverNeedsCookedCollisionData = true;
+		}
+	}
+
 	//Lod group need to use the static mesh API and cannot use the apply delegate
 	if (!Arguments.ReimportObject)
 	{
@@ -941,8 +972,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 #if WITH_EDITORONLY_DATA
 	// Clear the mesh descriptions to free memory, we don't need them anymore since all the meshes have been committed at this point.
 	StaticMesh->ClearMeshDescriptions();
-#endif
-#endif
+#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 
 	ImportAssetResult.ImportedObject = StaticMesh;
 	return ImportAssetResult;
@@ -960,6 +991,11 @@ void UInterchangeStaticMeshFactory::CommitMeshDescriptions(UStaticMesh& StaticMe
 
 	UStaticMesh::FCommitMeshDescriptionParams CommitMeshDescriptionParams;
 	CommitMeshDescriptionParams.bMarkPackageDirty = false; // Marking packages dirty isn't thread-safe
+
+	if (GInterchangeUseHashAsGuid)
+	{
+		CommitMeshDescriptionParams.bUseHashAsGuid = true;
+	}
 
 	for (int32 LodIndex = 0; LodIndex < LodMeshDescriptions.Num(); ++LodIndex)
 	{

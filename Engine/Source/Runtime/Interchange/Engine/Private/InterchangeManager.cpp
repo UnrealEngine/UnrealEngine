@@ -815,6 +815,8 @@ void UE::Interchange::FImportResult::SetInProgress()
 
 void UE::Interchange::FImportResult::SetDone()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Interchange::FImportResult::SetDone);
+
 	SetInProgress(); // Make sure we always pass through the InProgress state
 
 	EStatus ExpectedStatus = EStatus::InProgress;
