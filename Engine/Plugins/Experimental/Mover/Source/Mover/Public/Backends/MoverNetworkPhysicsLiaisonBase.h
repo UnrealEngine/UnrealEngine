@@ -208,6 +208,7 @@ public:
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// Required for Network Physics Rewind/Resim data
+	// Internal functions, do not use on the game thread
 	UE_API void GetCurrentInputData(OUT FMoverInputCmdContext& InputCmd) const;
 	UE_API void SetCurrentInputData(const FMoverInputCmdContext& InputCmd);
 	UE_API void GetCurrentStateData(OUT FMoverSyncState& SyncState) const;
@@ -297,7 +298,8 @@ protected:
 	 * For the sync state, the server is always the authority. By default, the sync state from the server is only applied on the client after a rewind, but this can be
 	 * changed via PhysicsReplicationCVars::ResimulationCVars::bApplySimProxyStateAtRuntime (or the corresponding override in FNetworkPhysicsSettingsNetworkPhysicsComponent).
 	 */
-	FMoverInputCmdContext LatestInputCmd;
+	// Latest input and state are internal variables, do not use on the game thread
+	mutable FMoverInputCmdContext LatestInputCmd;
 	mutable FMoverSyncState LatestSyncState;
 
 	UPROPERTY(Transient)

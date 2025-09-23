@@ -23,6 +23,13 @@
 
 #define LOCTEXT_NAMESPACE "Mover"
 
+namespace PhysicsMoverCVars
+{
+	// 37.40 fix for input being dropped on the client before being sent (causing jump issues)
+	bool bEnableWriteNetworkInputOnGameThread = false;
+	static FAutoConsoleVariableRef CVarEnableWriteNetworkInputOnGameThread(TEXT("PhysicsMover.EnableWriteNetworkInputOnGameThread"), bEnableWriteNetworkInputOnGameThread, TEXT("Enable writing LatestInputCmd on the Game Thread, even though it is used on the Physics Thread. We are testing turning this off for 37.40 to fix jump issues (dropped inputs), if it has unintended consequences, turn back on."));
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 extern FPhysicsDrivenMotionDebugParams GPhysicsDrivenMotionDebugParams;
@@ -175,21 +182,29 @@ const FString FNetworkPhysicsMoverState::DebugData()
 
 void UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentInputData(OUT FMoverInputCmdContext& InputCmd) const
 {
+	Chaos::EnsureIsInPhysicsThreadContext();
+
 	InputCmd = LatestInputCmd;
 }
 
 void UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentStateData(OUT FMoverSyncState& SyncState) const
 {
+	Chaos::EnsureIsInPhysicsThreadContext();
+
 	SyncState = LatestSyncState;
 }
 
 void UMoverNetworkPhysicsLiaisonComponentBase::SetCurrentInputData(const FMoverInputCmdContext& InputCmd)
 {
+	Chaos::EnsureIsInPhysicsThreadContext();
+
 	LatestInputCmd = InputCmd;
 }
 
 void UMoverNetworkPhysicsLiaisonComponentBase::SetCurrentStateData(const FMoverSyncState& SyncState)
 {
+	Chaos::EnsureIsInPhysicsThreadContext();
+
 	LatestSyncState = SyncState;
 }
 
@@ -547,9 +562,15 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProduceInput_External(int32 Physi
 		{
 			PerformProduceInput_External(DeltaSeconds, Input);
 			
-			// This is the net instance responsible for actually producing the input command, so set LatestInputCmd here to be picked up by the NPC for replication
-			// All other net instances will have LatestInputCmd assigned in PreProcessInput by the NPC and applied as the actual InputCmd to process down in ProcessInputs_Internal
-			LatestInputCmd = Input.InputCmd;
+			// 37.40 fix for input being dropped on the client before being sent (causing jump issues)
+			// LatestInputCmd should not be accessed on the game thread, so ideally bEnableWriteNetworkInputOnGameThread should be turned off
+			// Instead it will be set in ProcessInputs_Internal
+			if (PhysicsMoverCVars::bEnableWriteNetworkInputOnGameThread)
+			{
+				// This is the net instance responsible for actually producing the input command, so set LatestInputCmd here to be picked up by the NPC for replication
+				// All other net instances will have LatestInputCmd assigned in PreProcessInput by the NPC and applied as the actual InputCmd to process down in ProcessInputs_Internal
+				LatestInputCmd = Input.InputCmd;
+			}
 		}
 		
 		UMoverComponent& MoverComp = GetMoverComponent();
@@ -649,12 +670,26 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 	{
 		if (NetworkPhysicsComponent && NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal())
 		{
+			Chaos::FPhysicsSolver* Solver = GetPhysicsSolver();
+			Chaos::FPBDRigidsEvolution* RigidsEvolution = Solver->GetEvolution();
+			const bool bIsSolverResim = RigidsEvolution->IsResimming();
 			const bool bIsInputGenerator = NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->IsLocallyControlled();
-			if (!bIsInputGenerator)
+			if (!bIsInputGenerator || bIsSolverResim)
 			{
-				// If this instance is not generating input for the owning actor, the NPC will have written our LatestInputCmd (via FNetworkPhysicsMoverInputs::ApplyData)
+				// SERVER/SIM PROXY/SIM PROXY RESIM
+				// If this instance is not generating input for the owning actor, the Network Physics Component will have written our LatestInputCmd (via FNetworkPhysicsMoverInputs::ApplyData)
 				// by now as part of PreProcessInput. Applying it as the frame input locally is the final step of replicating the inputs from the generator to everyone else.
+				// AUTONOMOUS PROXY RESIM
+				// If this instance is generating an input and this is a resim, we may have received data from the server in the case the server altered input
+				// (The server may have had to alter input if it didn't receive input for a frame and had to interpolate, or for other reasons)
+				// In this case, we want the async input modified to match what the server did to increase the chances the resim's outcome will match the server's
 				Input.InputCmd = LatestInputCmd;
+			}
+			else if (!PhysicsMoverCVars::bEnableWriteNetworkInputOnGameThread) // 37.40 fix for input being dropped on the client before being sent (causing jump issues)
+			{
+				// AUTONOMOUS PROXY
+				// If this instance did generate input (and this is not a resim), then set LatestInputCmd so it gets picked up by the Network Physics Component via BuildData to be sent to the server
+				LatestInputCmd = Input.InputCmd;
 			}
 
 			// Unlike inputs, there's no case where the server isn't the authority on the sync state. By default, the LatestSyncState is
@@ -662,9 +697,6 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 			// So to account for all possible configs, always establish the initial sync state of the frame based on LatestSyncState on clients (it'd be redundant on servers).
 			if (!NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->IsServer())
 			{
-				Chaos::FPhysicsSolver* Solver = GetPhysicsSolver();
-				Chaos::FPBDRigidsEvolution* RigidsEvolution = Solver->GetEvolution();
-				const bool bIsSolverResim = RigidsEvolution->IsResimming();
 				const bool bIsFirstResimFrame = RigidsEvolution->IsResetting();
 				const bool bIsProxyRepResim = NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->GetPhysicsReplicationMode() == EPhysicsReplicationMode::Resimulation;
 
