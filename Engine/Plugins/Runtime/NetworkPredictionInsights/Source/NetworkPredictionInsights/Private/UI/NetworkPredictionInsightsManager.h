@@ -50,11 +50,8 @@ protected:
 
 public:
 	/**
-	 * @return the global instance of the Networking Profiler (Networking Insights) manager.
-	 * This is an internal singleton and cannot be used outside ProfilerModule.
-	 * For external use:
-	 *     IProfilerModule& ProfilerModule = FModuleManager::Get().LoadModuleChecked<IProfilerModule>("Profiler");
-	 *     ProfilerModule.GetProfilerManager();
+	 * @return the global instance of the Network Prediction Insights manager.
+	 * This is an internal singleton and cannot be used outside NetworkPredictionInsights module.
 	 */
 	static TSharedPtr<FNetworkPredictionInsightsManager> Get();
 

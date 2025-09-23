@@ -24,10 +24,6 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
-#if STATS && defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
-#include "IProfilerModule.h"
-#endif
-
 
 #define LOCTEXT_NAMESPACE "SSessionFrontend"
 
@@ -40,8 +36,6 @@ static const FName SessionBrowserTabId("SessionBrowser");
 static const FName SessionConsoleTabId("SessionConsole");
 static const FName SessionScreenTabId("ScreenComparison");
 static const FName TraceControlTabId("TraceControl");
-
-static const FName ProfilerTabId("Profiler");
 
 
 /* SSessionFrontend interface
@@ -82,13 +76,6 @@ void SSessionFrontend::Construct( const FArguments& InArgs, const TSharedRef<SDo
 		.SetIcon(FSlateIcon(FSessionFrontendStyle::GetStyleSetName(), "SessionFrontEnd.Tabs.ScreenComparison"))
 		.SetGroup(AppMenuGroup);
 
-#if STATS && defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
-	TabManager->RegisterTabSpawner(ProfilerTabId, FOnSpawnTab::CreateRaw(this, &SSessionFrontend::HandleTabManagerSpawnTab, ProfilerTabId))
-		.SetDisplayName(LOCTEXT("ProfilerTabTitle", "Profiler"))
-		.SetIcon(FSlateIcon(FSessionFrontendStyle::GetStyleSetName(), "Profiler.Tab"))
-		.SetGroup(AppMenuGroup);
-#endif
-	
 	// create tab layout
 	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("SessionFrontendLayout_v1.4")
 		->AddArea
@@ -111,9 +98,6 @@ void SSessionFrontend::Construct( const FArguments& InArgs, const TSharedRef<SDo
 						->AddTab(SessionConsoleTabId, ETabState::OpenedTab)
 						->AddTab(AutomationTabId, ETabState::OpenedTab)
 						->AddTab(SessionScreenTabId, ETabState::OpenedTab)
-#if STATS && defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
-						->AddTab(ProfilerTabId, ETabState::OpenedTab)
-#endif
 						->SetSizeCoefficient(0.75f)
 						->SetForegroundTab(TraceControlTabId)
 				)							
@@ -211,13 +195,6 @@ TSharedRef<SDockTab> SSessionFrontend::HandleTabManagerSpawnTab( const FSpawnTab
 
 		AutomationWindowModule.OnShutdown().BindSP(const_cast<SSessionFrontend*>(this), &SSessionFrontend::HandleAutomationModuleShutdown);
 	}
-#if STATS && defined(UE_DEPRECATED_PROFILER_ENABLED) && UE_DEPRECATED_PROFILER_ENABLED
-	else if (TabIdentifier == ProfilerTabId)
-	{
-		IProfilerModule& ProfilerModule = FModuleManager::LoadModuleChecked<IProfilerModule>(TEXT("Profiler"));
-		TabWidget = ProfilerModule.CreateProfilerWindow(SessionManager.ToSharedRef(), DockTab);
-	}
-#endif
 	else if (TabIdentifier == SessionBrowserTabId)
 	{
 		TabWidget = SNew(SSessionBrowser, SessionManager.ToSharedRef());
