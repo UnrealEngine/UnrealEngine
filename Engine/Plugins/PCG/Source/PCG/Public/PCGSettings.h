@@ -351,6 +351,9 @@ public:
 	/** Returns whether the execution dependency pin can be configured to be used for culling. */
 	UFUNCTION()
 	bool CanUseExecutionDependencyPinForCulling() const;
+
+	/** Overridable function for child classes to have a node title sanitization when the title of a node changes. Return true if the name has changed. */
+	virtual bool SanitizeNodeTitle(FName& InOutName) const { return false; }
 #endif // WITH_EDITOR
 
 	/** Derived classes can implement this to expose additional information or context, such as an asset in use by the node. */

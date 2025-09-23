@@ -175,7 +175,7 @@ void FPCGEditorGraphSchemaAction_NewGetParameterElement::PostCreation(UPCGNode* 
 	Settings->PropertyGuid = PropertyDesc.ID;
 	Settings->PropertyName = PropertyDesc.Name;
 
-	NewNode->NodeTitle = Settings->PropertyName;
+	NewNode->SetNodeTitle(Settings->PropertyName, /*bApplySanitization=*/false);
 
 	// We need to set the settings to update the pins.
 	NewNode->SetSettingsInterface(Settings);
@@ -813,7 +813,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cl
 	NewPCGNode->UpdateAfterSettingsChangeDuringCreation();
 
 	CastChecked<UPCGNamedRerouteUsageSettings>(DefaultNodeSettings)->Declaration = Declaration;
-	NewPCGNode->NodeTitle = DeclarationNode->NodeTitle;
+	NewPCGNode->SetNodeTitle(DeclarationNode->NodeTitle, /*bApplySanitization=*/false);
 	NewPCGNode->NodeTitleColor = DeclarationNode->NodeTitleColor;
 
 	// Create edge from the declaration to the new node
