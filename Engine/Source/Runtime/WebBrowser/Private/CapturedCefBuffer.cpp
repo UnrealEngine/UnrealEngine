@@ -4,7 +4,7 @@
 #include "CapturedCefBuffer.h"
 
 
-#if WITH_CEF3
+#if UE_WITH_CAPTURED_CEF_BUFFER
 #include "Runtime/Engine/Public/TextureResource.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/StyleColors.h"
@@ -13,8 +13,8 @@
 
 bool FCapturedCefBuffer::SetBufferAsB8G8R8A8(const void* InBufferB8G8R8A8, const int32 InBufferWidth, const int32 InBufferHeight, const float InViewportDPIScaleFactor, const bool bDoSkipBadBufferTest)
 {
-#if WITH_CEF3
-
+#if UE_WITH_CAPTURED_CEF_BUFFER
+	
 	
 	if (!InBufferB8G8R8A8 || InBufferWidth <= 0 || InBufferHeight <= 0)
 	{
@@ -77,7 +77,7 @@ bool FCapturedCefBuffer::SetBufferAsB8G8R8A8(const void* InBufferB8G8R8A8, const
 
 bool FCapturedCefBuffer::ClearBuffer()
 {
-#if WITH_CEF3
+#if UE_WITH_CAPTURED_CEF_BUFFER
 
 	
 	if (!BufferData.IsEmpty())
@@ -102,8 +102,8 @@ bool FCapturedCefBuffer::ClearBuffer()
 
 bool FCapturedCefBuffer::MaybeUpdatePaintObjects() 
 {
-#if WITH_CEF3
-
+#if UE_WITH_CAPTURED_CEF_BUFFER
+	
 	
 	if (!FSlateApplication::IsInitialized()) // ..safety check
 	{
@@ -165,8 +165,8 @@ bool FCapturedCefBuffer::MaybeUpdatePaintObjects()
 
 bool FCapturedCefBuffer::ClearPaintObjects()
 {
-#if WITH_CEF3
-
+#if UE_WITH_CAPTURED_CEF_BUFFER
+	
 	
 	if (!bHasPaintObjects)
 	{
@@ -207,8 +207,8 @@ bool FCapturedCefBuffer::ClearPaintObjects()
 
 int32 FCapturedCefBuffer::PaintCentered(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const
 {
-#if WITH_CEF3
-
+#if UE_WITH_CAPTURED_CEF_BUFFER
+	
 	
 	if (!bHasPaintObjects || ViewportDPIScaleFactor <= 0.0)
 	{
@@ -242,7 +242,7 @@ int32 FCapturedCefBuffer::PaintCentered(const FGeometry& AllottedGeometry, FSlat
 
 bool FCapturedCefBuffer::HasPaintObjects() const
 {
-#if WITH_CEF3
+#if UE_WITH_CAPTURED_CEF_BUFFER
 	
 	return bHasPaintObjects;
 	
@@ -254,30 +254,18 @@ bool FCapturedCefBuffer::HasPaintObjects() const
 }
 
 
+#if UE_WITH_CAPTURED_CEF_BUFFER
 bool FCapturedCefBuffer::IsBufferValid() const
 {
-#if WITH_CEF3
-
 	return (!BufferData.IsEmpty() && BufferDimensions.X > 0 && BufferDimensions.Y > 0);
-	
-#else
-
-	return false;
-	
-#endif
 }
+#endif
 
 
+#if UE_WITH_CAPTURED_CEF_BUFFER
 uint32 FCapturedCefBuffer::CalculateBufferNumBytes() const
 {
-#if WITH_CEF3
-
 	return (BufferDimensions.X * BufferDimensions.Y * 4/*PF_B8G8R8A8*/);
-	
-#else
-
-	return 0;
-	
-#endif
 }
+#endif
 
