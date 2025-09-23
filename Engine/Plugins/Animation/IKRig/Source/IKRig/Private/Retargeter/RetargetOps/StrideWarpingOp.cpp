@@ -70,6 +70,21 @@ bool FIKRetargetStrideWarpingOpSettings::operator==(const FIKRetargetStrideWarpi
 		&& FMath::IsNearlyEqualByULP(WarpSplay, Other.WarpSplay);
 }
 
+void FIKRetargetStrideWarpingOpSettings::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	FIKRetargetOpSettingsBase::PostLoad(InVersion);
+	
+	if (InVersion < FIKRigObjectVersion::AddedDebugDrawTogglePerOp)
+	{
+		bDebugDraw = bEnableDebugDraw_DEPRECATED;
+	}
+}
+
+bool FIKRetargetStrideWarpingOpSettings::Serialize(FArchive& Ar)
+{
+	return SerializeOpWithVersion(Ar, *this);
+}
+
 bool FIKRetargetStrideWarpingOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -391,14 +406,6 @@ void FIKRetargetStrideWarpingOp::OnParentReinitPropertyEdited(
 	const FPropertyChangedEvent* InPropertyChangedEvent)
 {
 	RegenerateChainSettings(&InParentOp);
-}
-
-void FIKRetargetStrideWarpingOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
-{
-	if (InVersion < FIKRigObjectVersion::AddedDebugDrawTogglePerOp)
-	{
-		Settings.bDebugDraw = Settings.bEnableDebugDraw_DEPRECATED;
-	}
 }
 
 #if WITH_EDITOR

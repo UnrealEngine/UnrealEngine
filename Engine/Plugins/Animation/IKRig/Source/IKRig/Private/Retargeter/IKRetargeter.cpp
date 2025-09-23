@@ -294,8 +294,11 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 		Settings->BlendToSourceTranslationWeights = RootSettings_DEPRECATED->Settings.BlendToSourceWeights;
 		Settings->ScaleHorizontal = RootSettings_DEPRECATED->Settings.ScaleHorizontal;
 		Settings->ScaleVertical = RootSettings_DEPRECATED->Settings.ScaleVertical;
-		Settings->TranslationOffsetGlobal = RootSettings_DEPRECATED->Settings.TranslationOffset;
-		Settings->RotationOffsetLocal = RootSettings_DEPRECATED->Settings.RotationOffset;
+
+		// NOTE: load these into deprecated properties, which are later converted to final properties by FIKRetargetPelvisMotionOp::PostLoad()
+		Settings->TranslationOffset_DEPRECATED = RootSettings_DEPRECATED->Settings.TranslationOffset;
+		Settings->RotationOffset_DEPRECATED = RootSettings_DEPRECATED->Settings.RotationOffset;
+		
 		Settings->AffectIKHorizontal = RootSettings_DEPRECATED->Settings.AffectIKHorizontal;
 		Settings->AffectIKVertical = RootSettings_DEPRECATED->Settings.AffectIKVertical;
 	}
