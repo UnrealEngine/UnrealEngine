@@ -3135,6 +3135,11 @@ namespace UE::Audio::Insights
 			}
 		}
 
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
+		}
+
 		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
 	}
 
