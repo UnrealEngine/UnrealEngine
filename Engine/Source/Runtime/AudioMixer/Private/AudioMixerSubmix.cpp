@@ -75,6 +75,13 @@ UE_TRACE_EVENT_BEGIN(Audio, SubmixHasActivity)
 	UE_TRACE_EVENT_FIELD(bool, HasActivity)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, SubmixEnvelopeFollowerEnabled)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, EnvelopeFollowerEnabled)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, SubmixEnvelopeValues)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
@@ -2300,12 +2307,36 @@ namespace Audio
 			}
 
 			bIsEnvelopeFollowing = true;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+			if (bChannelEnabled && OwningSubmixObject.IsValid())
+			{
+				UE_TRACE_LOG(Audio, SubmixEnvelopeFollowerEnabled, AudioChannel)
+					<< SubmixEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+					<< SubmixEnvelopeFollowerEnabled.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+					<< SubmixEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(true);
+			}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 	}
 
 	void FMixerSubmix::StopEnvelopeFollowing()
 	{
 		bIsEnvelopeFollowing = false;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (bChannelEnabled && OwningSubmixObject.IsValid())
+		{
+			UE_TRACE_LOG(Audio, SubmixEnvelopeFollowerEnabled, AudioChannel)
+				<< SubmixEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+				<< SubmixEnvelopeFollowerEnabled.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+				<< SubmixEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+				<< SubmixEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	void FMixerSubmix::AddEnvelopeFollowerDelegate(const FOnSubmixEnvelopeBP& OnSubmixEnvelopeBP)

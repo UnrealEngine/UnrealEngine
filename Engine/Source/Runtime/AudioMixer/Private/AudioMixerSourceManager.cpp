@@ -291,6 +291,13 @@ UE_TRACE_EVENT_BEGIN(Audio, AudioBusHasActivity)
 	UE_TRACE_EVENT_FIELD(bool, HasActivity)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, AudioBusEnvelopeFollowerEnabled)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, EnvelopeFollowerEnabled)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, AudioBusEnvelopeValues)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
@@ -513,6 +520,17 @@ namespace Audio
 			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
 			{
 				AudioBus->StartEnvelopeFollower(AttackTime, ReleaseTime, MixerDevice->GetSampleRate());
+
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+				if (bChannelEnabled && AudioBus->bIsEnvelopeFollowing)
+				{
+					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioChannel)
+						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
+						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+						<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(true);
+				}
+
 				break;
 			}
 		}
@@ -527,6 +545,17 @@ namespace Audio
 			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
 			{
 				AudioBus->StopEnvelopeFollower();
+
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+				if (bChannelEnabled && !AudioBus->bIsEnvelopeFollowing)
+				{
+					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioChannel)
+						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
+						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+						<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
+				}
+
 				break;
 			}
 		}
