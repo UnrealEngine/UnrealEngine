@@ -2,7 +2,6 @@
 
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
-#include "JsonObjectWrapper.h"
 #include "Internationalization/Culture.h"
 #include "Misc/PackageName.h"
 #include "UObject/ObjectMacros.h"
@@ -14,9 +13,8 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/Package.h"
-#include "UObject/VerseStringProperty.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
-#include "VerseVM/VVMNames.h"
+#include "JsonObjectWrapper.h"
 
 #define LOCTEXT_NAMESPACE "JsonObjectConverter"
 
@@ -310,15 +308,6 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 			// UPropertyToJsonValue may still arrive here.
 			return MakeShared<FJsonValueNull>();
 		}
-	}
-	else if (FVerseStringProperty* VerseStringProperty = CastField<FVerseStringProperty>(Property))
-	{
-		const ::Verse::FNativeString* VerseStringValue = VerseStringProperty->GetPropertyValuePtr(Value);
-		return MakeShared<FJsonValueString>(FString(*VerseStringValue));
-	}
-	else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
-	{
-		return MakeShared<FJsonValueNumber>(ByteProperty->GetPropertyValue(Value));
 	}
 	else
 	{

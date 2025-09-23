@@ -229,7 +229,4 @@ COREUOBJECT_API FStringView RemoveVerseDeadPrefix(FStringView Name);
 
 // Rename the given type to dead and move it to the given new outer
 COREUOBJECT_API void MakeTypeDead(UObject* Object, UObject* NewOuter);
-
-// Get the decorated verse name for a property on a UVerseClass or a UVerseStruct
-COREUOBJECT_API FString GetDecoratedName(FProperty* Property);
 } // namespace Verse::Names

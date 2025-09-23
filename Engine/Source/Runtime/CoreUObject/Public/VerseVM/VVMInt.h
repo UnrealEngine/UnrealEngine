@@ -95,7 +95,6 @@ struct VInt : VValue
 
 	COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context) const;
 	COREUOBJECT_API void AppendHexToString(FUtf8StringBuilderBase& Builder) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FAllocationContext Context) const;
 
 private:
 	VFloat ConvertToFloatSlowPath() const;

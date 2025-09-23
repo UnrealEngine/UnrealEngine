@@ -2,7 +2,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMFalse.h"
-#include "Dom/JsonObject.h"
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMContext.h"
@@ -28,7 +27,7 @@ void VFalse::InitializeGlobals(Verse::FAllocationContext Context)
 	GlobalTruePtr.Set(Context, &VOption::New(Context, True));
 }
 
-void VFalse::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VFalse::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	Builder << UTF8TEXT("false");
 }

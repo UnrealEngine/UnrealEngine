@@ -50,7 +50,6 @@
 #include "VerseVM/VVMHeapInt.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
-#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 
@@ -208,7 +207,7 @@ void VHeapInt::AppendHexToString(FUtf8StringBuilderBase& Builder)
 	Builder.Append(UTF8TEXT("h"));
 }
 
-void VHeapInt::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VHeapInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	if (IsCellFormat(Format))
 	{
@@ -218,17 +217,6 @@ void VHeapInt::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 	{
 		AppendDecimalToString(Builder, Context);
 	}
-}
-
-TSharedPtr<FJsonValue> VHeapInt::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
-{
-	if (IsInt32())
-	{
-		return Int64ToJson(AsInt32());
-	}
-	FUtf8StringBuilderBase Builder;
-	AppendDecimalToString(Builder, Context);
-	return MakeShared<FJsonValueNumberString>(Builder.ToString());
 }
 
 bool VHeapInt::IsInt32() const

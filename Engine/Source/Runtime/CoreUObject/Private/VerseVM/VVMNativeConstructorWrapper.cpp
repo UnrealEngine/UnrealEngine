@@ -23,12 +23,12 @@ void VNativeConstructorWrapper::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(FieldPlaceholders, TEXT("FieldPlaceholders"));
 }
 
-void VNativeConstructorWrapper::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VNativeConstructorWrapper::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	if (IsCellFormat(Format))
 	{
 		Builder << UTF8TEXT("Wrapped object(Value: %s");
-		WrappedObject().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+		WrappedObject().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		Builder << UTF8TEXT(")");
 	}
 }

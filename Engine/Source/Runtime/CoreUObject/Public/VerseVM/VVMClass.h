@@ -51,13 +51,11 @@ enum class EArchetypeEntryFlags : uint8
 	/// If the entry in the archetype will be default-initialized by an expression.
 	HasDefaultValueExpression = 1 << 1,
 	/// If the field's FProperty should have the CPF_InstancedReference flag.
-	Instanced = 1 << 2,
+	IsInstanced = 1 << 2,
 	/// If the field's FProperty for this used the entry's qualified name
 	UseCRCName = 1 << 3,
 	/// If the field has the <predicts> attribute (for data) or effect (for functions)
 	Predicts = 1 << 4,
-	/// If the field is a var
-	Var = 1 << 5
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 
@@ -81,7 +79,6 @@ struct VArchetype : VCell
 		bool HasDefaultValueExpression() const;
 		bool IsInstanced() const;
 		bool IsPredicts() const;
-		bool IsVar() const;
 
 		/// Checks if the entry refers to a method that is unbound (i.e. has no `Self`).
 		COREUOBJECT_API bool IsMethod() const;
@@ -121,7 +118,7 @@ struct VArchetype : VCell
 
 	static VArchetype& New(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
@@ -235,9 +232,6 @@ struct VClass : VNamedType
 	static void SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs);
-	COREUOBJECT_API VValue FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
-
 private:
 	COREUOBJECT_API VClass(
 		FAllocationContext Context,
@@ -265,7 +259,7 @@ private:
 		VArchetype* InNextArchetype,
 		int32& BaseIndex,
 		TFunction<void(int32&)> WalkSuper,
-		TFunction<void(VArchetype::VEntry&, int32, VClass&)> FieldCallbackProc);
+		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	VShape* BindNativeClass(FAllocationContext Context, bool bImported);
