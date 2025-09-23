@@ -52,6 +52,9 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 {
 	using namespace UE::Chaos::OutfitAsset;
 
+	// Unregister dependent components, the context will reregister them at the end of the scope
+	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
+
 	// Stop the rendering
 	ReleaseResources();
 
@@ -188,6 +191,8 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 		TempSkeletalMeshRenderData->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer.Init(0);  //  Required for serialization
 		TempSkeletalMeshRenderData->LODRenderData[0].StaticVertexBuffers.StaticMeshVertexBuffer.Init(0, 0);  //  Required for serialization
 	}
+
+	ReleaseResourcesFence.Wait();  // Make sure the release resources fence has completed before deleting/replacing the render data
 	SetResourceForRendering(MoveTemp(TempSkeletalMeshRenderData));
 
 	CalculateBounds();
@@ -201,8 +206,9 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 		InitResources();
 	}
 
-	// Re-register any components using this asset to restart the simulation and update the leader bone map
-	ReregisterComponents();
+	// Update any components using this asset
+	constexpr bool bReregisterComponents = false;  // Do not reregister twice, this is already done at the function scope
+	OnAssetChanged(bReregisterComponents);
 }
 
 void UChaosOutfitAsset::Serialize(FArchive& Ar)

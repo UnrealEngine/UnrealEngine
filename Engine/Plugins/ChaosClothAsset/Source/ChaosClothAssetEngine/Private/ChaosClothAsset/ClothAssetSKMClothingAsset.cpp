@@ -77,7 +77,7 @@ namespace UE::Chaos::ClothAsset::Private
 	// Modified version of FLODUtilities::RestoreClothingFromBackup to only rebind specified assets
 	static void RestoreClothingFromBackup(USkeletalMesh& SkeletalMesh, const UChaosClothAssetSKMClothingAsset& ClothingAsset, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 	{
-		if (SkeletalMesh.GetImportedModel())
+		if (SkeletalMesh.GetImportedModel() && ClothingAsset.GetClothSimulationModelIndex() != INDEX_NONE)
 		{
 			auto RestoreClothingLODFromBackup = [&SkeletalMesh, &ClothingAsset](const int32 LODIndex, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 				{
@@ -87,11 +87,11 @@ namespace UE::Chaos::ClothAsset::Private
 						FSkeletalMeshLODModel& LODModel = SkeletalMesh.GetImportedModel()->LODModels[LODIndex];
 						for (ClothingAssetUtils::FClothingAssetMeshBinding& Binding : ClothingBindings)
 						{
-							for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+							if (Binding.LODIndex == LODIndex && Binding.Asset == &ClothingAsset)
 							{
-								if (LODModel.Sections[SectionIndex].OriginalDataSectionIndex == Binding.SectionIndex)
+								for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
 								{
-									if (Binding.LODIndex == LODIndex && Binding.Asset == &ClothingAsset)
+									if (LODModel.Sections[SectionIndex].OriginalDataSectionIndex == Binding.SectionIndex)
 									{
 										if (Binding.Asset->BindToSkeletalMesh(&SkeletalMesh, Binding.LODIndex, SectionIndex, Binding.AssetInternalLodIndex))
 										{
@@ -100,8 +100,8 @@ namespace UE::Chaos::ClothAsset::Private
 											SectionUserData.CorrespondClothAssetIndex = LODModel.Sections[SectionIndex].CorrespondClothAssetIndex;
 											SectionUserData.ClothingData = LODModel.Sections[SectionIndex].ClothingData;
 										}
+										break;  // Found the section, next binding
 									}
-									break;  // Found the section, next binding
 								}
 							}
 						}
@@ -140,9 +140,11 @@ void UChaosClothAssetSKMClothingAsset::SetAsset(const UChaosClothAssetBase* InAs
 	}
 }
 
-void UChaosClothAssetSKMClothingAsset::OnAssetChanged()
+void UChaosClothAssetSKMClothingAsset::OnAssetChanged(const bool bReregisterComponents)
 {
 	// If the asset has changed, check whether the current specified model still exists in this new asset, otherwise update the model guid
+	const FGuid ClothSimulationModelGuid = GetClothSimulationModelGuid();
+	FGuid ModelGuid;
 	int32 ModelIndex = INDEX_NONE;
 
 	if (Asset)
@@ -150,10 +152,9 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged()
 		if (const int32 NumClothSimulationModels = Asset->GetNumClothSimulationModels())
 		{
 			// Find a matching model GUID
-			const FGuid ClothSimulationModelGuid = GetClothSimulationModelGuid();
 			for (ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
 			{
-				if (ClothSimulationModelGuid == Asset->GetAssetGuid(ModelIndex))
+				if (Asset->GetAssetGuid(ModelIndex) == ClothSimulationModelGuid)
 				{
 					break;
 				}
@@ -178,11 +179,16 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged()
 					ModelIndex = 0;
 				}
 			}
+
+			if (ModelIndex != INDEX_NONE)
+			{
+				ModelGuid = Asset->GetAssetGuid(ModelIndex);
+			}
 		}
 	}
 
 	// Notify the model has changed
-	if (ClothSimulationModelIndex != ModelIndex)
+	if (ClothSimulationModelIndex != ModelIndex || ClothSimulationModelGuid != ModelGuid)
 	{
 		ClothSimulationModelIndex = ModelIndex;
 
@@ -193,21 +199,23 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged()
 		CalculateLODHasAnySimulationMeshData();
 	}
 
-	// Reregister components
-	if (const USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
+	if (bReregisterComponents)
 	{
-		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		if (const USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
 		{
-			if (USkeletalMeshComponent* const Component = *It)
+			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
 			{
-				if (Component->GetSkeletalMeshAsset() == OwnerMesh)
+				if (USkeletalMeshComponent* const Component = *It)
 				{
-					FComponentReregisterContext Context(Component);
-					// Context goes out of scope, causing Component to be re-registered
+					if (Component->GetSkeletalMeshAsset() == OwnerMesh)
+					{
+						FComponentReregisterContext Context(Component);
+						// Context goes out of scope, causing Component to be re-registered
+					}
 				}
 			}
-		}
-	}  // TODO: Move UClothingAssetCommon::ReregisterComponentsUsingClothing() to a common place (in Utils/ClothingMeshUtils?)
+		}  // TODO: Move UClothingAssetCommon::ReregisterComponentsUsingClothing() to a common place (in Utils/ClothingMeshUtils?)
+	}
 }
 
 void UChaosClothAssetSKMClothingAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

@@ -12,6 +12,7 @@
 class FSkeletalMeshRenderData;
 class FSkinnedAssetCompilationContext;
 class UDataflow;
+class UActorComponent;
 struct FChaosClothSimulationModel;
 struct FManagedArrayCollection;
 
@@ -278,8 +279,15 @@ protected:
 	/** Update all properties for components currently using this asset. */
 	UE_API void OnPropertyChanged() const;
 
+	/** Update all components currently using this asset. */
+	UE_API void OnAssetChanged(const bool bReregisterComponents = true) const;
+
 	/** Reregister all components using this asset to reset the simulation in case anything has changed. */
+	UE_DEPRECATED(5.7, "Use OnAssetChanged instead.")
 	UE_API void ReregisterComponents() const;
+
+	/** Return all components currently using this asset. */
+	UE_API TArray<UActorComponent*> GetDependentComponents() const;
 
 	/** Lock properties that should not be modified/accessed during async build. */
 	template <typename EnumType UE_REQUIRES(TIsEnum<EnumType>::Value)>
