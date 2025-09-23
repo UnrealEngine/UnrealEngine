@@ -16,6 +16,9 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMWriteBarrier.h"
+#if WITH_EDITORONLY_DATA
+#include "VerseVM/VBPVMDynamicProperty.h"
+#endif
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
@@ -76,6 +79,12 @@ FVRestValueProperty::~FVRestValueProperty()
 
 Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
 {
+	if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
+	{
+		const UE::FDynamicallyTypedValue* LegacyValue = DynamicProperty->ContainerPtrToValuePtr<UE::FDynamicallyTypedValue>(Container);
+		return LegacyValue->ToVValue(Context);
+	}
+
 	// Convert type values.  `subtype` with class or interface upper bound and
 	// `subtype` variants use `FVerseClassProperty`, while all other type values
 	// use nullable `FObjectProperty`.  Note `FVerseClassProperty` inherits
@@ -87,55 +96,25 @@ Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationConte
 		return *NativeType.Type;
 	}
 
-	// Special processing of VerseRational legacy BPVM representation for rationals
-	static const FName NAME_VerseRational{ "VerseRational" };
-	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-	{
-		UScriptStruct* Struct = StructProperty->Struct;
-		if (Struct->GetFName() == NAME_VerseRational)
-		{
-			check(Struct->GetPropertiesSize() == 2 * sizeof(int64)
-				&& Struct->ChildProperties
-				&& Struct->ChildProperties->IsA<FInt64Property>()
-				&& Struct->ChildProperties->Next
-				&& Struct->ChildProperties->Next->IsA<FInt64Property>()
-				&& !Struct->ChildProperties->Next->Next);
-			const TPair<int64, int64>& VerseRational = *Property->ContainerPtrToValuePtr<TPair<int64, int64>>(Container);
-			return Verse::VValue(Verse::VRational::New(Context, Verse::VInt(Context, VerseRational.Get<0>()), Verse::VInt(Context, VerseRational.Get<1>())));
-		}
-	}
-
 	return Verse::VValue();
 }
 
 bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Context, void* Container, FProperty* Property, Verse::VValue Value)
 {
-	// Special processing of VerseRational legacy BPVM representation for rationals
-	static const FName NAME_VerseRational{ "VerseRational" };
-	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
 	{
-		UScriptStruct* Struct = StructProperty->Struct;
-		if (Struct->GetFName() == NAME_VerseRational)
-		{
-			check(Struct->GetPropertiesSize() == 2 * sizeof(int64)
-				&& Struct->ChildProperties
-				&& Struct->ChildProperties->IsA<FInt64Property>()
-				&& Struct->ChildProperties->Next
-				&& Struct->ChildProperties->Next->IsA<FInt64Property>()
-				&& !Struct->ChildProperties->Next->Next);
-			TPair<int64, int64>& VerseRational = *Property->ContainerPtrToValuePtr<TPair<int64, int64>>(Container);
-			if (Value.IsInt())
-			{
-				VerseRational = TPair<int64, int64>(Value.AsInt().AsInt64(), 1);
-			}
-			else
-			{
-				Verse::VRational& Rational = Value.StaticCast<Verse::VRational>();
-				VerseRational = TPair<int64, int64>(Rational.Numerator.Get().AsInt64(), Rational.Denominator.Get().AsInt64());
-			}
+		// Leave dynamic values default-initialized. Their deserialization code ignores the old value.
+		return true;
+	}
 
-			return true;
+	if (FObjectProperty* TypeProperty = CastField<FObjectProperty>(Property))
+	{
+		// Leave non-class/struct types default-initialized. BPVM data cannot represent them anyway.
+		if (Verse::VClass* Class = Value.DynamicCast<Verse::VClass>())
+		{
+			TypeProperty->SetObjectPropertyValue_InContainer(Container, Class->GetUETypeChecked<UObject>());
 		}
+		return true;
 	}
 
 	return false;
