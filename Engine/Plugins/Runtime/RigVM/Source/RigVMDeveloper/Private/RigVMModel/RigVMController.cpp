@@ -3936,6 +3936,8 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 	Notify(ERigVMGraphNotifType::NodeAdded, NodeToEject);
 	if (InputPin)
 	{
+		(void)UnbindPinFromVariable(InputPin, false);
+		
 		TArray<URigVMLink*> SourceLinks = InputPin->GetSourceLinks(true);
 		if (SourceLinks.Num() > 0)
 		{
@@ -11278,6 +11280,8 @@ FString URigVMController::AddAggregatePin(URigVMNode* InNode, const FString& InP
 			return FString();
 		}
 
+		(void)EjectAllInjectedNodes(InNode, false);
+		
 		const FString AggregateArg1 = Arg1->GetName();
 		const FString AggregateArg2 = Arg2->GetName();
 		const FString AggregateOppositeArg = ArgOpposite->GetName();

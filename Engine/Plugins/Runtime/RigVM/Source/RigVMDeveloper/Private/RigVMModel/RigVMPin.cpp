@@ -41,7 +41,7 @@ URigVMGraph* URigVMInjectionInfo::GetGraph() const
 
 URigVMPin* URigVMInjectionInfo::GetPin() const
 {
-	return CastChecked<URigVMPin>(GetOuter());
+	return Cast<URigVMPin>(GetOuter());
 }
 
 URigVMInjectionInfo::FWeakInfo URigVMInjectionInfo::GetWeakInfo() const
