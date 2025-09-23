@@ -845,6 +845,15 @@ static bool FindAudioDeviceByPath(SDL_AudioDevice *device, void *userdata)
     return (SDL_strcmp(handle->device_path, path) == 0);
 }
 
+/* EG BEGIN */
+#ifdef SDL_WITH_EPIC_EXTENSIONS
+static void SDLCALL Pulseaudio_AudioDeviceDisconnected_Deferred(void *userdata)
+{
+    SDL_AudioDeviceDisconnected(SDL_FindPhysicalAudioDeviceByCallback(FindAudioDeviceByIndex, userdata));
+}
+#endif /* SDL_WITH_EPIC_EXTENSIONS */
+/* EG END */
+
 // This is called when PulseAudio has a device connected/removed/changed.
 static void HotplugCallback(pa_context *c, pa_subscription_event_type_t t, uint32_t idx, void *data)
 {
@@ -868,8 +877,17 @@ static void HotplugCallback(pa_context *c, pa_subscription_event_type_t t, uint3
         } else if (added && source) {
             PULSEAUDIO_pa_operation_unref(PULSEAUDIO_pa_context_get_source_info_by_index(pulseaudio_context, idx, SourceInfoCallback, NULL));
         } else if (removed && (sink || source)) {
+/* EG BEGIN */
+#ifdef SDL_WITH_EPIC_EXTENSIONS
+            // Due to deadlock issues, do this on the main thread in the event loop
+            SDL_RunOnMainThread(Pulseaudio_AudioDeviceDisconnected_Deferred,
+                    (void*)(uintptr_t)idx,
+                    false);
+#else            
             // removes we can handle just with the device index.
             SDL_AudioDeviceDisconnected(SDL_FindPhysicalAudioDeviceByCallback(FindAudioDeviceByIndex, (void *)(uintptr_t)idx));
+#endif /* SDL_WITH_EPIC_EXTENSIONS */
+/* EG END */
         }
     }
     PULSEAUDIO_pa_threaded_mainloop_signal(pulseaudio_threaded_mainloop, 0);
