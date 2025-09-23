@@ -69,7 +69,8 @@ namespace PixelStreaming2StatNames
 	const FName MimeType = FName(TEXT("mimeType"));
 	const FName Channels = FName(TEXT("channels"));
 	const FName ClockRate = FName(TEXT("clockRate"));
-
+	const FName QualityLimitationReason = FName(TEXT("qualityLimitationReason"));
+	const FName Rid = FName(TEXT("rid"));
 
 	// Data-channel stats
 	const FName DataChannelBytesSent = FName(TEXT("data-channel-bytesSent"));

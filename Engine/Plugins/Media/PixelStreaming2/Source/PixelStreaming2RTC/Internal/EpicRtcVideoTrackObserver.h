@@ -24,9 +24,8 @@ class IPixelStreaming2VideoTrackObserver
 public:
 	virtual void		OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted) = 0;
 	virtual void		OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame) = 0;
-	virtual void		OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack) = 0;
 	virtual void		OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State) = 0;
-	virtual void		OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface*, const EpicRtcEncodedVideoFrame&) = 0;
+	virtual void		OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) = 0;
 	virtual EpicRtcBool Enabled() const = 0;
 };
 
@@ -42,9 +41,8 @@ namespace UE::PixelStreaming2
 		// Begin EpicRtcVideoTrackObserverInterface
 		UE_API virtual void		OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted) override;
 		UE_API virtual void		OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame) override;
-		UE_API virtual void		OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack) override;
 		UE_API virtual void		OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State) override;
-		UE_API virtual void		OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface*, const EpicRtcEncodedVideoFrame&) override;
+		UE_API virtual void		OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override;
 		UE_API virtual EpicRtcBool Enabled() const override;
 		// End EpicRtcVideoTrackObserverInterface
 

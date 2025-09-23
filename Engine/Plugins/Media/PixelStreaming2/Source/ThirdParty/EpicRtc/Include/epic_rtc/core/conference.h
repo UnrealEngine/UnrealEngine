@@ -26,7 +26,7 @@ public:
 
     /**
      * Creates session with specified config.
-     * @param InConfig Session config.
+     * @param inConfig Session config.
      * @return New session.
      */
     virtual EPICRTC_API EpicRtcErrorCode CreateSession(const EpicRtcSessionConfig& inConfig, EpicRtcSessionInterface** outSession) = 0;
@@ -50,6 +50,22 @@ public:
      * Indicates whether there are any observed events that require processing with Tick().
      */
     virtual EPICRTC_API EpicRtcBool NeedsTick() = 0;
+
+    /**
+     * Pushes an audio frame to the conference and performs features (like AGC, AEC, NS, etc)
+     * to all subscribed participants in the conference; for sending raw audio to a single participant
+     * call AudioTrack::PushFrame
+     * @param inFrame the incoming audio frame
+     * @return bool for success or failure
+     */
+    virtual EPICRTC_API EpicRtcBool PushMixedFrame(const EpicRtcAudioFrame& inFrame) = 0;
+
+    /**
+     * Pops a mixed audio frame from the conference
+     * @param outFrame the output mixed audio frame
+     * @return False if error pushing frame
+     */
+    virtual EPICRTC_API EpicRtcBool PopMixedFrame(EpicRtcAudioFrame& outFrame) = 0;
 
     /**
      * Enable stats subsystem

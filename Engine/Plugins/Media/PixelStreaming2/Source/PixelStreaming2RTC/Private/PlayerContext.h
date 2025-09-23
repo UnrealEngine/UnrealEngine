@@ -37,12 +37,8 @@ namespace UE::PixelStreaming2
 	{
 		TRefCountPtr<EpicRtcParticipantInterface> ParticipantInterface;
 
-		TSharedPtr<FEpicRtcAudioSource> AudioSource;
-		TSharedPtr<FEpicRtcAudioSink>	AudioSink;
-
-		TSharedPtr<FEpicRtcVideoSource> VideoSource;
-		TSharedPtr<FEpicRtcVideoSink>	VideoSink;
-
+		TSharedPtr<FEpicRtcAudioSink> AudioSink;
+		TSharedPtr<FEpicRtcVideoSink> VideoSink;
 		TSharedPtr<FEpicRtcDataTrack> DataTrack;
 
 		TSharedPtr<FRTCStatsCollector> StatsCollector;

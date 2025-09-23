@@ -76,5 +76,7 @@ namespace PixelStreaming2StatNames
 	PIXELSTREAMING2RTC_API extern const FName MimeType;
 	PIXELSTREAMING2RTC_API extern const FName Channels;
 	PIXELSTREAMING2RTC_API extern const FName ClockRate;
+	PIXELSTREAMING2RTC_API extern const FName QualityLimitationReason;
+	PIXELSTREAMING2RTC_API extern const FName Rid;
 
 } // namespace PixelStreaming2StatNames

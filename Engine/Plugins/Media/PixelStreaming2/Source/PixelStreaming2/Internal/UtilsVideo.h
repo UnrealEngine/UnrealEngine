@@ -39,19 +39,21 @@ namespace UE::PixelStreaming2
 			int OneThird = MaxBps / 3;
 			int TwoThird = 2 * MaxBps / 3;
 			// Bitrates assignment per layer
-			// 0: 0 -> 1/3
+			// 0: 2/3 -> 3/3
 			// 1: 1/3 -> 2/3
-			// 2: 2/3 -> 3/3
+			// 2: 0 -> 1/3
 			TArray<TTuple<int, int>> Bitrates = {
-				{ MinBps, OneThird },
+				{ TwoThird, MaxBps },
 				{ OneThird, TwoThird },
-				{ TwoThird, MaxBps }
+				{ MinBps, OneThird }
 			};
 
 			for (int i = 0; i < NumSimulcastLayers; i++)
 			{
-				// EpicRtc expects the layers to be added in order of scaling factors from largest to smallest (ie smallest res to largest res)
-				float Scaling = ScalingFactor * (NumSimulcastLayers - i - 1);
+				// By convention, the first layer should be lowest resolution, working its way up to highest. However,
+				// as we add all layers to a p2p connection, we want the first layer to be the highest resolution as 
+				// the first layer is the one that will be used
+				float Scaling = ScalingFactor * i;
 
 				// clang-format off
 				SimulcastParams.Add({

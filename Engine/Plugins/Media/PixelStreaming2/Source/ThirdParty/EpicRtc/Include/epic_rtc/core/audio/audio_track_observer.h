@@ -16,7 +16,6 @@ class EpicRtcAudioTrackObserverInterface : public EpicRtcRefCountInterface
 public:
     virtual void OnAudioTrackMuted(EpicRtcAudioTrackInterface*, EpicRtcBool mute) = 0;
     virtual void OnAudioTrackFrame(EpicRtcAudioTrackInterface*, const EpicRtcAudioFrame&) = 0;
-    virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface*) = 0;
     virtual void OnAudioTrackState(EpicRtcAudioTrackInterface*, const EpicRtcTrackState) = 0;
 };
 

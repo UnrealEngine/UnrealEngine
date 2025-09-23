@@ -24,7 +24,6 @@ class IPixelStreaming2AudioTrackObserver
 public:
 	virtual void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted) = 0;
 	virtual void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame) = 0;
-	virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack) = 0;
 	virtual void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State) = 0;
 };
 
@@ -40,7 +39,6 @@ namespace UE::PixelStreaming2
 		// Begin EpicRtcAudioTrackObserverInterface
 		UE_API virtual void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted) override;
 		UE_API virtual void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame) override;
-		UE_API virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack) override;
 		UE_API virtual void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State) override;
 		// End EpicRtcAudioTrackObserverInterface
 

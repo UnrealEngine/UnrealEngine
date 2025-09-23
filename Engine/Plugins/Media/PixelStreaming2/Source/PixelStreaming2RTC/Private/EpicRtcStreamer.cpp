@@ -321,8 +321,8 @@ namespace UE::PixelStreaming2
 		FString Descriptor = Res.Mid(1);
 
 		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer[\"{0}\"]::OnUIInteraction({1})", StreamerId, Descriptor);
-		InputComponents.Apply([Descriptor](uintptr_t Key, UPixelStreaming2Input* Value) {
-			Value->OnInputEvent.Broadcast(Descriptor);
+		InputComponents.Apply([Descriptor](uintptr_t Key, UPixelStreaming2Input* Value) { 
+			Value->OnInputEvent.Broadcast(Descriptor); 
 		});
 	}
 
@@ -550,13 +550,20 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::RefreshStreamBitrate()
 	{
-		Participants->Apply([this](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-			if (!Participant->ParticipantInterface)
-			{
-				return;
-			}
+		if (!EpicRtcRoom)
+		{
+			return;
+		}
 
-			TRefCountPtr<EpicRtcConnectionInterface> ConnectionInterface = Participant->ParticipantInterface->GetConnection();
+		TRefCountPtr<EpicRtcConnectionInterface> ConnectionInterface;
+		const EpicRtcErrorCode					 Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
+		if (Result != EpicRtcErrorCode::Ok)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::RefreshStreamBitrate: Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+			return;
+		}
+
+		Participants->Apply([this, ConnectionInterface](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
 			if (!ConnectionInterface)
 			{
 				return;
@@ -564,7 +571,8 @@ namespace UE::PixelStreaming2
 
 			// We don't include the starting bitrate during a bitrate refresh as that causes the peer connection
 			// to go back to that value and have to work its way up. This function is also only triggered by changes to min and max
-			ConnectionInterface->SetConnectionRates(GetBitrates(false /* bIncludeStartBitrate */));
+			FUtf8String Utf8PlayerId = *PlayerId;
+			ConnectionInterface->SetConnectionRates(ToEpicRtcStringView(Utf8PlayerId), GetBitrates(false /* bIncludeStartBitrate */));
 		});
 	}
 
@@ -613,28 +621,15 @@ namespace UE::PixelStreaming2
 
 		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::DeletePlayerSession(Participant [{0}])", PlayerId);
 
-		if (ParticipantToDelete->VideoSource)
-		{
-			VideoSourceGroup->RemoveVideoSource(ParticipantToDelete->VideoSource.Get());
-		}
-
 		// FIXME (RTCP-7928): EpicRtc currently isn't broadcasting a stopped track state for remote track
 		if (ParticipantToDelete->VideoSink)
 		{
 			CloseVideoTrack(ParticipantToDelete, PlayerId, true);
 		}
-		if (ParticipantToDelete->VideoSource)
-		{
-			CloseVideoTrack(ParticipantToDelete, PlayerId, false);
-		}
 
 		if (ParticipantToDelete->AudioSink)
 		{
 			CloseAudioTrack(ParticipantToDelete, PlayerId, true);
-		}
-		if (ParticipantToDelete->AudioSource)
-		{
-			CloseAudioTrack(ParticipantToDelete, PlayerId, false);
 		}
 
 		if (ParticipantToDelete->DataTrack)
@@ -786,14 +781,6 @@ namespace UE::PixelStreaming2
 				Participant->AudioSink = nullptr;
 			}
 		}
-		else
-		{
-			if (TSharedPtr<FEpicRtcAudioSource> AudioSource = Participant->AudioSource)
-			{
-				bCallDelegate = !AudioSource->TriggerDisconnectFlag();
-				Participant->AudioSource = nullptr;
-			}
-		}
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get(); bCallDelegate && Delegates)
 		{
@@ -831,14 +818,6 @@ namespace UE::PixelStreaming2
 			{
 				bCallDelegate = !VideoSink->TriggerDisconnectFlag();
 				Participant->VideoSink = nullptr;
-			}
-		}
-		else
-		{
-			if (TSharedPtr<FEpicRtcVideoSource> VideoSource = Participant->VideoSource)
-			{
-				bCallDelegate = !VideoSource->TriggerDisconnectFlag();
-				Participant->VideoSource = nullptr;
 			}
 		}
 
@@ -1138,7 +1117,165 @@ namespace UE::PixelStreaming2
 					break;
 				}
 
-				// TODO (william.belcher): This should move to OnRoomStateUpdate(EpicRtcRoomState::New) once EpicRtc starts broadcasting that state
+				TRefCountPtr<EpicRtcConnectionInterface> ConnectionInterface;
+				Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
+				if (Result != EpicRtcErrorCode::Ok)
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+					break;
+				}
+
+				const EVideoCodec SelectedCodec = GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
+				const bool		  bNegotiateCodecs = UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs.GetValueOnAnyThread();
+				const bool		  bTransmitUEVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo.GetValueOnAnyThread();
+				bool			  bReceiveBrowserVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo.GetValueOnAnyThread();
+
+				// Check if the user has selected only H.264 on a AMD gpu and disable receiving video.
+				// WebRTC does not support using SendRecv if the encoding and decoding do not support the same codec.
+				// AMD GPUs currently have decoding disabled so WebRTC fails to create SDP codecs with SendRecv.
+				// TODO (Eden.Harris) RTCP-8039: This workaround won't be needed once H.264 decoding is enabled with AMD GPUs.
+				if (IsRHIDeviceAMD() && (bNegotiateCodecs || (!bNegotiateCodecs && SelectedCodec == EVideoCodec::H264)))
+				{
+					if (bReceiveBrowserVideo)
+					{
+						bReceiveBrowserVideo = false;
+						UE_LOGFMT(LogPixelStreaming2RTC, Warning, "AMD GPUs do not support receiving H.264 video.");
+					}
+				}
+
+				if (bTransmitUEVideo || bReceiveBrowserVideo)
+				{
+					TArray<EpicRtcVideoEncodingConfig> VideoEncodingConfigs;
+					// We need ensure the Rids have the same lifetime as the VideoEncodingConfigs
+					// to ensure the contents don't get deleted before we can call AddVideoSource
+					TArray<FUtf8String> Rids;
+
+					int MaxFramerate = UPixelStreaming2PluginSettings::CVarWebRTCFps.GetValueOnAnyThread();
+
+					// WebRTC cannot set the bitrate outside the first initial biterate set by the VideoEncodingConfig.
+					// By setting a high value here, the real value can be set by SetConnectionRates which can fit within this range.
+					// Without this, changing the max bitrate at runtime will be capped at the initial max bitrate.
+					// SetConnectionRates below will set the real max bitrate.
+					constexpr uint32 InitialMinBitrate = 1'000;
+					constexpr uint32 InitialMaxBitrate = 1'000'000'000;
+
+					TArray<FPixelStreaming2SimulcastLayer> SimulcastParams = UE::PixelStreaming2::GetSimulcastParameters();
+					if (SimulcastParams.Num() > 1)
+					{
+						for (int i = 0; i < SimulcastParams.Num(); ++i)
+						{
+							const FPixelStreaming2SimulcastLayer& SpatialLayer = SimulcastParams[i];
+
+							Rids.Add(FUtf8String("simulcast") + FUtf8String::FromInt(i));
+
+							EpicRtcVideoEncodingConfig VideoEncodingConfig = {
+								// clang-format off
+							._rid = EpicRtcStringView{._ptr = (const char*)(*(Rids[i])), ._length = static_cast<uint64>(Rids[i].Len()) },
+								// clang-format on
+								._scaleResolutionDownBy = SpatialLayer.Scaling,
+								._scalabilityMode = static_cast<EpicRtcVideoScalabilityMode>(GetEnumFromCVar<EScalabilityMode>(UPixelStreaming2PluginSettings::CVarEncoderScalabilityMode)), // HACK if the Enums become un-aligned
+								._minBitrate = static_cast<uint32>(SpatialLayer.MinBitrate),
+								._maxBitrate = static_cast<uint32>(SpatialLayer.MaxBitrate),
+								._maxFrameRate = static_cast<uint8_t>(MaxFramerate)
+							};
+
+							VideoEncodingConfigs.Add(VideoEncodingConfig);
+						}
+					}
+					else
+					{
+						// Default video config for P2P or if simulcast disabled
+						EpicRtcVideoEncodingConfig VideoEncodingConfig = {
+							// clang-format off
+							// TODO (Migration): RTCP-7027 Maybe bug in EpicRtc? Setting an rid if there's only one config results in no video
+							._rid = EpicRtcStringView{._ptr = nullptr, ._length = 0 },
+							// clang-format on
+							._scaleResolutionDownBy = 1.f,
+							._scalabilityMode = static_cast<EpicRtcVideoScalabilityMode>(GetEnumFromCVar<EScalabilityMode>(UPixelStreaming2PluginSettings::CVarEncoderScalabilityMode)), // HACK if the Enums become un-aligned
+							._minBitrate = InitialMinBitrate,
+							._maxBitrate = InitialMaxBitrate,
+							._maxFrameRate = static_cast<uint8_t>(MaxFramerate)
+						};
+
+						VideoEncodingConfigs.Add(VideoEncodingConfig);
+					}
+
+					EpicRtcVideoEncodingConfigSpan VideoEncodingConfigSpan = {
+						._ptr = VideoEncodingConfigs.GetData(),
+						._size = static_cast<uint64_t>(VideoEncodingConfigs.Num())
+					};
+
+					EpicRtcMediaSourceDirection VideoDirection;
+					if (bTransmitUEVideo && bReceiveBrowserVideo)
+					{
+						VideoDirection = EpicRtcMediaSourceDirection::SendRecv;
+					}
+					else if (bTransmitUEVideo)
+					{
+						VideoDirection = EpicRtcMediaSourceDirection::SendOnly;
+					}
+					else if (bReceiveBrowserVideo)
+					{
+						VideoDirection = EpicRtcMediaSourceDirection::RecvOnly;
+					}
+					else
+					{
+						VideoDirection = EpicRtcMediaSourceDirection::RecvOnly;
+					}
+
+					FUtf8String		   VideoStreamID = GetVideoStreamID();
+					EpicRtcVideoSource RtcVideoSource = {
+						._streamId = ToEpicRtcStringView(VideoStreamID),
+						._encodings = VideoEncodingConfigSpan,
+						._direction = VideoDirection
+					};
+
+					Result = ConnectionInterface->AddVideoSource(RtcVideoSource);
+					if (Result != EpicRtcErrorCode::Ok)
+					{
+						UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to add video source. AddVideoSource returned {0}", *ToString(Result));
+						break;
+					}
+				}
+
+				const bool bTransmitUEAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitAudio.GetValueOnAnyThread();
+				const bool bReceiveBrowserAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveAudio.GetValueOnAnyThread();
+				if (bTransmitUEAudio || bReceiveBrowserAudio)
+				{
+					EpicRtcMediaSourceDirection AudioDirection;
+					if (bTransmitUEAudio && bReceiveBrowserAudio)
+					{
+						AudioDirection = EpicRtcMediaSourceDirection::SendRecv;
+					}
+					else if (bTransmitUEAudio)
+					{
+						AudioDirection = EpicRtcMediaSourceDirection::SendOnly;
+					}
+					else if (bReceiveBrowserAudio)
+					{
+						AudioDirection = EpicRtcMediaSourceDirection::RecvOnly;
+					}
+					else
+					{
+						AudioDirection = EpicRtcMediaSourceDirection::RecvOnly;
+					}
+
+					FUtf8String		   AudioStreamID = GetAudioStreamID();
+					EpicRtcAudioSource RtcAudioSource = {
+						._streamId = ToEpicRtcStringView(AudioStreamID),
+						._bitrate = 510000,
+						._channels = 2,
+						._direction = AudioDirection
+					};
+
+					Result = ConnectionInterface->AddAudioSource(RtcAudioSource);
+					if (Result != EpicRtcErrorCode::Ok)
+					{
+						UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to add audio source. AddAudioSource returned {0}", *ToString(Result));
+						break;
+					}
+				}
+
 				EpicRtcRoom->Join();
 				break;
 			}
@@ -1294,13 +1431,13 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	FUtf8String GetAudioStreamID()
+	FUtf8String FEpicRtcStreamer::GetAudioStreamID()
 	{
 		const bool bSyncVideoAndAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableAudioSync.GetValueOnAnyThread();
 		return bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_audio_stream_id";
 	}
 
-	FUtf8String GetVideoStreamID()
+	FUtf8String FEpicRtcStreamer::GetVideoStreamID()
 	{
 		const bool bSyncVideoAndAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableAudioSync.GetValueOnAnyThread();
 		return bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_video_stream_id";
@@ -1324,154 +1461,20 @@ namespace UE::PixelStreaming2
 			}
 		});
 
+		TRefCountPtr<EpicRtcConnectionInterface> ConnectionInterface;
+		EpicRtcErrorCode						 Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
+		if (Result != EpicRtcErrorCode::Ok)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+			return;
+		}
+
 		TSharedPtr<FPlayerContext>& Participant = Participants->FindOrAdd(ParticipantId);
 		Participant = MakeShared<FPlayerContext>();
 		Participant->ParticipantInterface = ParticipantInterface;
 		Participant->StatsCollector = FRTCStatsCollector::Create(ParticipantId);
 
-		TRefCountPtr<EpicRtcConnectionInterface> ParticipantConnection = ParticipantInterface->GetConnection();
-		ParticipantConnection->SetManualNegotiation(true);
-
-		const EVideoCodec SelectedCodec = GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
-		const bool		  bNegotiateCodecs = UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs.GetValueOnAnyThread();
-		const bool		  bTransmitUEVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo.GetValueOnAnyThread();
-		bool			  bReceiveBrowserVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo.GetValueOnAnyThread();
-
-		// Check if the user has selected only H.264 on a AMD gpu and disable receiving video.
-		// WebRTC does not support using SendRecv if the encoding and decoding do not support the same codec.
-		// AMD GPUs currently have decoding disabled so WebRTC fails to create SDP codecs with SendRecv.
-		// TODO (Eden.Harris) RTCP-8039: This workaround won't be needed once H.264 decoding is enabled with AMD GPUs.
-		if (IsRHIDeviceAMD() && (bNegotiateCodecs || (!bNegotiateCodecs && SelectedCodec == EVideoCodec::H264)))
-		{
-			if (bReceiveBrowserVideo)
-			{
-				bReceiveBrowserVideo = false;
-				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "AMD GPUs do not support receiving H.264 video.");
-			}
-		}
-
-		if (bTransmitUEVideo || bReceiveBrowserVideo)
-		{
-			TArray<EpicRtcVideoEncodingConfig> VideoEncodingConfigs;
-			// We need ensure the Rids have the same lifetime as the VideoEncodingConfigs
-			// to ensure the contents don't get deleted before we can call AddVideoSource
-			TArray<FUtf8String> Rids;
-
-			int MaxFramerate = UPixelStreaming2PluginSettings::CVarWebRTCFps.GetValueOnAnyThread();
-
-			// WebRTC cannot set the bitrate outside the first initial biterate set by the VideoEncodingConfig.
-			// By setting a high value here, the real value can be set by SetConnectionRates which can fit within this range.
-			// Without this, changing the max bitrate at runtime will be capped at the initial max bitrate.
-			// SetConnectionRates below will set the real max bitrate.
-			constexpr uint32 InitialMinBitrate = 1'000;
-			constexpr uint32 InitialMaxBitrate = 1'000'000'000;
-
-			TArray<FPixelStreaming2SimulcastLayer> SimulcastParams = UE::PixelStreaming2::GetSimulcastParameters();
-			if (IsSFU(ParticipantId) && SimulcastParams.Num() > 1)
-			{
-				for (int i = 0; i < SimulcastParams.Num(); ++i)
-				{
-					const FPixelStreaming2SimulcastLayer& SpatialLayer = SimulcastParams[i];
-
-					Rids.Add(FUtf8String("simulcast") + FUtf8String::FromInt(SimulcastParams.Num() - i));
-
-					EpicRtcVideoEncodingConfig VideoEncodingConfig = {
-						// clang-format off
-						._rid = EpicRtcStringView{._ptr = (const char*)(*(Rids[i])), ._length = static_cast<uint64>(Rids[i].Len()) },
-						// clang-format on
-						._scaleResolutionDownBy = SpatialLayer.Scaling,
-						._scalabilityMode = static_cast<EpicRtcVideoScalabilityMode>(GetEnumFromCVar<EScalabilityMode>(UPixelStreaming2PluginSettings::CVarEncoderScalabilityMode)), // HACK if the Enums become un-aligned
-						._minBitrate = static_cast<uint32>(SpatialLayer.MinBitrate),
-						._maxBitrate = static_cast<uint32>(SpatialLayer.MaxBitrate),
-						._maxFrameRate = static_cast<uint8_t>(MaxFramerate)
-					};
-
-					VideoEncodingConfigs.Add(VideoEncodingConfig);
-				}
-			}
-			else
-			{
-				// Default video config for P2P or if simulcast disabled
-				EpicRtcVideoEncodingConfig VideoEncodingConfig = {
-					// clang-format off
-					// TODO (Migration): RTCP-7027 Maybe bug in EpicRtc? Setting an rid if there's only one config results in no video
-					._rid = EpicRtcStringView{._ptr = nullptr, ._length = 0 },
-					// clang-format on
-					._scaleResolutionDownBy = 1.f,
-					._scalabilityMode = static_cast<EpicRtcVideoScalabilityMode>(GetEnumFromCVar<EScalabilityMode>(UPixelStreaming2PluginSettings::CVarEncoderScalabilityMode)), // HACK if the Enums become un-aligned
-					._minBitrate = InitialMinBitrate,
-					._maxBitrate = InitialMaxBitrate,
-					._maxFrameRate = static_cast<uint8_t>(MaxFramerate)
-				};
-
-				VideoEncodingConfigs.Add(VideoEncodingConfig);
-			}
-
-			EpicRtcVideoEncodingConfigSpan VideoEncodingConfigSpan = {
-				._ptr = VideoEncodingConfigs.GetData(),
-				._size = (uint64_t)VideoEncodingConfigs.Num()
-			};
-
-			EpicRtcMediaSourceDirection VideoDirection;
-			if (bTransmitUEVideo && bReceiveBrowserVideo)
-			{
-				VideoDirection = EpicRtcMediaSourceDirection::SendRecv;
-			}
-			else if (bTransmitUEVideo)
-			{
-				VideoDirection = EpicRtcMediaSourceDirection::SendOnly;
-			}
-			else if (bReceiveBrowserVideo)
-			{
-				VideoDirection = EpicRtcMediaSourceDirection::RecvOnly;
-			}
-			else
-			{
-				VideoDirection = EpicRtcMediaSourceDirection::RecvOnly;
-			}
-
-			FUtf8String		   VideoStreamID = GetVideoStreamID();
-			EpicRtcVideoSource VideoSource = {
-				._streamId = ToEpicRtcStringView(VideoStreamID),
-				._encodings = VideoEncodingConfigSpan,
-				._direction = VideoDirection
-			};
-
-			ParticipantConnection->AddVideoSource(VideoSource);
-		}
-
-		const bool bTransmitUEAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitAudio.GetValueOnAnyThread();
-		const bool bReceiveBrowserAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveAudio.GetValueOnAnyThread();
-		if (bTransmitUEAudio || bReceiveBrowserAudio)
-		{
-			EpicRtcMediaSourceDirection AudioDirection;
-			if (bTransmitUEAudio && bReceiveBrowserAudio)
-			{
-				AudioDirection = EpicRtcMediaSourceDirection::SendRecv;
-			}
-			else if (bTransmitUEAudio)
-			{
-				AudioDirection = EpicRtcMediaSourceDirection::SendOnly;
-			}
-			else if (bReceiveBrowserAudio)
-			{
-				AudioDirection = EpicRtcMediaSourceDirection::RecvOnly;
-			}
-			else
-			{
-				AudioDirection = EpicRtcMediaSourceDirection::RecvOnly;
-			}
-
-			FUtf8String		   AudioStreamID = GetAudioStreamID();
-			EpicRtcAudioSource AudioSource = {
-				._streamId = ToEpicRtcStringView(AudioStreamID),
-				._bitrate = 510000,
-				._channels = 2,
-				._direction = AudioDirection
-			};
-
-			ParticipantConnection->AddAudioSource(AudioSource);
-		}
+		FUtf8String Utf8ParticipantId = *ParticipantId;
 
 		if (IsSFU(ParticipantId))
 		{
@@ -1486,12 +1489,17 @@ namespace UE::PixelStreaming2
 				._negotiated = true,
 				._transportChannelId = 1
 			};
-			ParticipantConnection->AddDataSource(RecvDataSource);
+			Result = ConnectionInterface->AddDataSource(ToEpicRtcStringView(Utf8ParticipantId), RecvDataSource);
+			if (Result != EpicRtcErrorCode::Ok)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add recv data source. AddDataSource returned {0}", *ToString(Result));
+				return;
+			}
 
 			FString			  SendLabel(TEXT("send-datachannel"));
 			FUtf8String		  Utf8SendLabel = *SendLabel;
 			EpicRtcDataSource SendDataSource = {
-				._label = ToEpicRtcStringView(Utf8RecvLabel),
+				._label = ToEpicRtcStringView(Utf8SendLabel),
 				._maxRetransmitTime = 0,
 				._maxRetransmits = 0,
 				._isOrdered = true,
@@ -1499,7 +1507,12 @@ namespace UE::PixelStreaming2
 				._negotiated = true,
 				._transportChannelId = 0
 			};
-			ParticipantConnection->AddDataSource(SendDataSource);
+			Result = ConnectionInterface->AddDataSource(ToEpicRtcStringView(Utf8ParticipantId), SendDataSource);
+			if (Result != EpicRtcErrorCode::Ok)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add send data source. AddDataSource returned {0}", *ToString(Result));
+				return;
+			}
 		}
 		else
 		{
@@ -1510,12 +1523,27 @@ namespace UE::PixelStreaming2
 				._isOrdered = true,
 				._protocol = EpicRtcDataSourceProtocol::Sctp
 			};
-			ParticipantConnection->AddDataSource(DataSource);
+			Result = ConnectionInterface->AddDataSource(ToEpicRtcStringView(Utf8ParticipantId), DataSource);
+			if (Result != EpicRtcErrorCode::Ok)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add data source. AddDataSource returned {0}", *ToString(Result));
+				return;
+			}
 		}
 
-		ParticipantConnection->SetConnectionRates(GetBitrates(true /* bIncludeStartBitrate */));
+		Result = ConnectionInterface->SetConnectionRates(ToEpicRtcStringView(Utf8ParticipantId), GetBitrates(true /* bIncludeStartBitrate */));
+		if (Result != EpicRtcErrorCode::Ok)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to set connection rates. SetConnectionRates returned {0}", *ToString(Result));
+			return;
+		}
 
-		ParticipantConnection->StartNegotiation();
+		Result = ConnectionInterface->StartNegotiation(ToEpicRtcStringView(Utf8ParticipantId));
+		if (Result != EpicRtcErrorCode::Ok)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to start negotiation. StartNegotiation returned {0}", *ToString(Result));
+			return;
+		}
 	}
 
 	void FEpicRtcStreamer::OnRoomLeftUpdate(const EpicRtcStringView Participant)
@@ -1533,18 +1561,25 @@ namespace UE::PixelStreaming2
 		const FString AudioTrackId = ToString(AudioTrack->GetId());
 		const bool	  bIsRemote = static_cast<bool>(AudioTrack->IsRemote());
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackUpdate(Participant [{0}], AudioTrack [{1}, IsRemote [{2}]])", ParticipantId, AudioTrackId, bIsRemote);
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackUpdate(Participant [{0}], AudioTrack [{1}], IsRemote [{2}])", ParticipantId, AudioTrackId, bIsRemote);
 
 		AudioTrackPlayerIdMap.Add(reinterpret_cast<uintptr_t>(AudioTrack), ParticipantId);
-		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
+		if (ParticipantId == StreamerId)
 		{
-			if (bIsRemote)
+			AudioSource = FEpicRtcAudioSource::Create(AudioTrack, TickableTasks->GetAudioCapturer());
+		}
+		else
+		{
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 			{
-				Participant->AudioSink = FEpicRtcAudioSink::Create(AudioTrack);
-			}
-			else
-			{
-				Participant->AudioSource = FEpicRtcAudioSource::Create(AudioTrack, TickableTasks->GetAudioCapturer());
+				if (bIsRemote)
+				{
+					Participant->AudioSink = FEpicRtcAudioSink::Create(AudioTrack);
+				}
+				else
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnAudioTrackUpdate: Remote participants shouldn't have local tracks!");
+				}
 			}
 		}
 
@@ -1560,20 +1595,28 @@ namespace UE::PixelStreaming2
 		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnVideoTrackUpdate(Participant [{0}], VideoTrack [{1}], IsRemote[{2}])", ParticipantId, VideoTrackId, bIsRemote);
 
 		VideoTrackPlayerIdMap.Add(reinterpret_cast<uintptr_t>(VideoTrack), ParticipantId);
-		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
+		if (ParticipantId == StreamerId)
 		{
-			if (bIsRemote)
+			VideoSource = FEpicRtcVideoSource::Create(VideoTrack, VideoCapturer, VideoSourceGroup);
+		}
+		else
+		{
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 			{
-				// We received a remote track. We should now create a sink to handle receiving the frames.
-				// NOTE: We pass in nullptr as the track because if we store the track on the sink, EpicRtc will be unable to destroy it
-				// and webrtc will try to flush remaining frames during session removal. 
-				Participant->VideoSink = FEpicRtcVideoSink::Create(nullptr);
-			}
-			else
-			{
-				Participant->VideoSource = FEpicRtcVideoSource::Create(VideoTrack, VideoCapturer, VideoSourceGroup);
+				if (bIsRemote)
+				{
+					// We received a remote track. We should now create a sink to handle receiving the frames.
+					// NOTE: We pass in nullptr as the track because if we store the track on the sink, EpicRtc will be unable to destroy it
+					// and webrtc will try to flush remaining frames during session removal.
+					Participant->VideoSink = FEpicRtcVideoSink::Create(nullptr);
+				}
+				else
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnVideoTrackUpdate: Remote participants shouldn't have local tracks!");
+				}
 			}
 		}
+
 		OnVideoTrackOpen(ParticipantId, bIsRemote);
 	}
 
@@ -1652,8 +1695,22 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		if (AudioTrack->IsRemote())
+		if (PlayerId == StreamerId)
 		{
+			if (AudioSource)
+			{
+				AudioSource->SetMuted(static_cast<bool>(bIsMuted));
+			}
+			return;
+		}
+		else
+		{
+			if (!AudioTrack->IsRemote())
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnAudioTrackMuted: Remote participants shouldn't have local tracks!");
+				return;
+			}
+
 			TSharedPtr<FEpicRtcAudioSink> AudioSink;
 			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
 			{
@@ -1663,19 +1720,6 @@ namespace UE::PixelStreaming2
 			if (AudioSink)
 			{
 				AudioSink->SetMuted(static_cast<bool>(bIsMuted));
-			}
-		}
-		else
-		{
-			TSharedPtr<FEpicRtcAudioSource> AudioSource;
-			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
-			{
-				AudioSource = Participant->AudioSource;
-			}
-
-			if (AudioSource)
-			{
-				AudioSource->SetMuted(static_cast<bool>(bIsMuted));
 			}
 		}
 	}
@@ -1702,12 +1746,6 @@ namespace UE::PixelStreaming2
 		{
 			AudioSink->OnAudioData(Frame._data, Frame._length, Frame._format._numChannels, Frame._format._sampleRate);
 		}
-	}
-
-	void FEpicRtcStreamer::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
-	{
-		// TODO (Eden.Harris) OnAudioTrackRemoved is not hooked up in EpicRtc.
-		UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnAudioTrackRemoved was called. Use OnAudioTrackState with State [EpicRtcTrackState::Stopped]");
 	}
 
 	void FEpicRtcStreamer::OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State)
@@ -1745,8 +1783,22 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		if (VideoTrack->IsRemote())
+		if (PlayerId == StreamerId)
 		{
+			if (VideoSource)
+			{
+				VideoSource->SetMuted(static_cast<bool>(bIsMuted));
+			}
+			return;
+		}
+		else
+		{
+			if (!VideoTrack->IsRemote())
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnVideoTrackMuted: Remote participants shouldn't have local tracks!");
+				return;
+			}
+
 			TSharedPtr<FEpicRtcVideoSink> VideoSink;
 			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
 			{
@@ -1756,19 +1808,6 @@ namespace UE::PixelStreaming2
 			if (VideoSink)
 			{
 				VideoSink->SetMuted(static_cast<bool>(bIsMuted));
-			}
-		}
-		else
-		{
-			TSharedPtr<FEpicRtcVideoSource> VideoSource;
-			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
-			{
-				VideoSource = Participant->VideoSource;
-			}
-
-			if (VideoSource)
-			{
-				VideoSource->SetMuted(static_cast<bool>(bIsMuted));
 			}
 		}
 	}
@@ -1797,12 +1836,6 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcStreamer::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)
-	{
-		// TODO (Eden.Harris) OnVideoTrackRemoved is not hooked up in EpicRtc.
-		UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnVideoTrackRemoved was called. Use OnVideoTrackState with State [EpicRtcTrackState::Stopped]");
-	}
-
 	void FEpicRtcStreamer::OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State)
 	{
 		FString		  PlayerId;
@@ -1825,7 +1858,7 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcStreamer::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
+	void FEpicRtcStreamer::OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
 	{
 	}
 

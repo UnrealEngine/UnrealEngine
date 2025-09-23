@@ -599,10 +599,6 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FPixelStreaming2RTCStreamPlayer::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* InAudioTrack)
-	{
-	}
-
 	void FPixelStreaming2RTCStreamPlayer::OnAudioTrackState(EpicRtcAudioTrackInterface* InAudioTrack, const EpicRtcTrackState State)
 	{
 	}
@@ -633,15 +629,11 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FPixelStreaming2RTCStreamPlayer::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* InVideoTrack)
-	{
-	}
-
 	void FPixelStreaming2RTCStreamPlayer::OnVideoTrackState(EpicRtcVideoTrackInterface* InVideoTrack, const EpicRtcTrackState State)
 	{
 	}
 
-	void FPixelStreaming2RTCStreamPlayer::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* InVideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
+	void FPixelStreaming2RTCStreamPlayer::OnVideoTrackEncodedFrame(EpicRtcStringView InParticipantId, EpicRtcVideoTrackInterface* InVideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
 	{
 	}
 
@@ -671,6 +663,14 @@ namespace UE::PixelStreaming2
 		Samples->AddVideo(VideoSample);
 	}
 
+	void FPixelStreaming2RTCStreamPlayer::OnVideoConsumerAdded()
+	{
+	}
+
+	void FPixelStreaming2RTCStreamPlayer::OnVideoConsumerRemoved()
+	{
+	}
+
 	void FPixelStreaming2RTCStreamPlayer::ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames)
 	{
 		TSharedRef<FPixelStreaming2AudioSample, ESPMode::ThreadSafe> AudioSample = AudioSamplePool->AcquireShared();
@@ -689,11 +689,11 @@ namespace UE::PixelStreaming2
 		Samples->AddAudio(AudioSample);
 	}
 
-	void FPixelStreaming2RTCStreamPlayer::OnConsumerAdded()
+	void FPixelStreaming2RTCStreamPlayer::OnAudioConsumerAdded()
 	{
 	}
 
-	void FPixelStreaming2RTCStreamPlayer::OnConsumerRemoved()
+	void FPixelStreaming2RTCStreamPlayer::OnAudioConsumerRemoved()
 	{
 	}
 

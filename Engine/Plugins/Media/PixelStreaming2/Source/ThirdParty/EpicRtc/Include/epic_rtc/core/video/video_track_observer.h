@@ -15,10 +15,18 @@ class EpicRtcVideoTrackObserverInterface : public EpicRtcRefCountInterface
 {
 public:
     virtual void OnVideoTrackMuted(EpicRtcVideoTrackInterface*, EpicRtcBool mute) = 0;
-    virtual void OnVideoTrackRemoved(EpicRtcVideoTrackInterface*) = 0;
     virtual void OnVideoTrackState(EpicRtcVideoTrackInterface*, const EpicRtcTrackState) = 0;
     virtual void OnVideoTrackFrame(EpicRtcVideoTrackInterface*, const EpicRtcVideoFrame&) = 0;
-    virtual void OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface*, const EpicRtcEncodedVideoFrame&) = 0;
+
+    /**
+     * Fires when encoded frame becomes available.
+     * For local track this event will fire after the frame was encoded, for remote track after the frame has been received and assembled.
+     * @param participantId Id of the participant this track belongs to. In P2P mode the local track will fire this event multiple times for on PushFrame invocation since every
+     *  P2P participant will have their own video encoder.
+     * @param track Video track the frame originated from.
+     * @param frame Encoded video frame.
+     */
+    virtual void OnVideoTrackEncodedFrame(EpicRtcStringView participantId, EpicRtcVideoTrackInterface* track, const EpicRtcEncodedVideoFrame& frame) = 0;
 
     /**
      * Indicates whether the observer is ready to receive messages.

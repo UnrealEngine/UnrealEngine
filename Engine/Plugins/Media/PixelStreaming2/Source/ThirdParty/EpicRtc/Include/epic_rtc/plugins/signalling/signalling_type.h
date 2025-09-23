@@ -12,11 +12,6 @@
 enum class EpicRtcSignallingType : uint8_t
 {
     /**
-     * The reference signalling type. Used for tests
-     */
-    Reference,
-
-    /**
      * The Rtcp compatible signalling type. Used by rtcp applications
      */
     Rtcp,
@@ -30,6 +25,18 @@ enum class EpicRtcSignallingType : uint8_t
      * Signalling for P2P communication using Entropy services.
      */
     EntropyP2P,
+
+#if REFERENCE_PLUGIN_ENABLED
+    /**
+     * The reference signalling type. Used for tests
+     */
+    Reference,
+
+    /**
+     * MediaServer reference signalling used for tests
+     */
+    ReferenceMs,
+#endif  // REFERENCE_PLUGIN_ENABLED
 };
 
 #pragma pack(pop)

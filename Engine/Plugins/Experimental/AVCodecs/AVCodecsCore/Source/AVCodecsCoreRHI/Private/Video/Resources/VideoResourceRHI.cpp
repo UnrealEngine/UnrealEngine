@@ -203,23 +203,30 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::Create(TSharedPtr<FAVDevice> co
 			break;
 		}
 
-		// We have to add a fence here as VulkanRHI adds a fill to the command buffer that might not be dispatched until
-		// after a external decoder API has already copied to the texture. If we had access to Signal Semaphores they could
-		// instead be shared to the other APIs instead.
-		FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence("CreateVideoResourceRHI");
-		
 		// There seems to be an intermitant bug with VulkanRHI that results in crahes if we dont enque the allocation 
 		// of this texture
 		FTextureRHIRef Texture;
-		ENQUEUE_RENDER_COMMAND(CreateTexture)
-			([&Texture, TextureDesc, Fence](FRHICommandListImmediate& RHICmdList) {
-				Texture = RHICmdList.CreateTexture(TextureDesc);
-				RHICmdList.WriteGPUFence(Fence);
+		if (IsInRenderingThread())
+		{
+			Texture = RHICreateTexture(TextureDesc);
+		}
+		else
+		{
+			// We have to add a fence here as VulkanRHI adds a fill to the command buffer that might not be dispatched until
+			// after a external decoder API has already copied to the texture. If we had access to Signal Semaphores they could
+			// instead be shared to the other APIs instead.
+			FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence("CreateVideoResourceRHI");
+					
+			ENQUEUE_RENDER_COMMAND(CreateTexture)
+				([&Texture, TextureDesc, Fence](FRHICommandListImmediate& RHICmdList) {
+					Texture = RHICmdList.CreateTexture(TextureDesc);
+					RHICmdList.WriteGPUFence(Fence);
 				});
 
-		while (!Fence->Poll()) {
-			constexpr float SleepTimeSeconds = 50 * 1E-6;
-			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+			while (!Fence->Poll()) {
+				constexpr float SleepTimeSeconds = 50 * 1E-6;
+				FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+			}
 		}
 
 		return MakeShareable(new FVideoResourceRHI(Device.ToSharedRef(), { Texture, nullptr, 0 }, Descriptor));

@@ -39,10 +39,10 @@ public:
     virtual EPICRTC_API void Leave() = 0;
 
     /**
-     * This is a temporary method to get the global connection in case we are running the MediaServer mode.
-     * @return MediaServer EpicRtcConnectionInterface
+     * Get EpicRtcConnectionInterface associated with this Room
+     * @return EpicRtcErrorCode
      */
-    virtual EPICRTC_API EpicRtcErrorCode GetMediaServerConnection(EpicRtcConnectionInterface** outMediaServerConnection) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode GetConnection(EpicRtcConnectionInterface** outConnection) = 0;
 
     // Prevent copying
     EpicRtcRoomInterface(const EpicRtcRoomInterface&) = delete;

@@ -12,6 +12,7 @@
 
 #include "epic_rtc/common/common.h"
 #include "epic_rtc/containers/epic_rtc_string_view.h"
+#include "epic_rtc/core/stats.h"
 #include "epic_rtc/core/video/video_common.h"
 
 namespace UE::PixelStreaming2
@@ -87,6 +88,33 @@ namespace UE::PixelStreaming2
 			case EpicRtcErrorCode::SessionCannotCreateRoom:
 			{
 				return TEXT("SessionCannotCreateRoom");
+			}
+			default:
+			{
+				return TEXT("Unknown");
+			}
+		}
+	}
+
+	inline FString ToString(EpicRtcQualityLimitationReason Reason)
+	{
+		switch (Reason)
+		{
+			case EpicRtcQualityLimitationReason::None:
+			{
+				return TEXT("None");
+			}
+			case EpicRtcQualityLimitationReason::CPU:
+			{
+				return TEXT("CPU");
+			}
+			case EpicRtcQualityLimitationReason::Bandwidth:
+			{
+				return TEXT("Bandwidth");
+			}
+			case EpicRtcQualityLimitationReason::Other:
+			{
+				return TEXT("Other");
 			}
 			default:
 			{

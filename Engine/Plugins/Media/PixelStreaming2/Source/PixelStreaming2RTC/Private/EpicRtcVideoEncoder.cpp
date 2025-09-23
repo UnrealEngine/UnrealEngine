@@ -735,7 +735,7 @@ namespace UE::PixelStreaming2
 		FPixelCaptureFrameMetadata& FrameMetadata = Frame.Metadata;
 		FrameMetadata.LastEncodeEndTime = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 
-		FStats::Get()->AddFrameTimingStats(FrameMetadata);
+		FStats::Get()->AddFrameTimingStats(FrameMetadata, { Frame.GetWidth(), Frame.GetHeight() });
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
@@ -755,7 +755,7 @@ namespace UE::PixelStreaming2
 		FPixelCaptureFrameMetadata& FrameMetadata = Frame.Metadata;
 		FrameMetadata.LastPacketizationEndTime = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 
-		FStats::Get()->AddFrameTimingStats(FrameMetadata);
+		FStats::Get()->AddFrameTimingStats(FrameMetadata, { Frame.GetWidth(), Frame.GetHeight() });
 	}
 
 	// Explicit specialisation

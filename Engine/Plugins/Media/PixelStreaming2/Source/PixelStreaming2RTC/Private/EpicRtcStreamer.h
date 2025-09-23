@@ -104,6 +104,8 @@ namespace UE::PixelStreaming2
 		void SendLatencyReport(FString PlayerId) const;
 		void HandleRelayStatusMessage(const uint8_t* Data, uint32_t Size, EpicRtcDataTrackInterface* DataTrack);
 		void TriggerMouseLeave(FString InStreamerId);
+		FUtf8String GetAudioStreamID();
+		FUtf8String GetVideoStreamID();
 
 		// Function called on track events. Handles broadcasting of delegates and any other logic not related to the track itself (ie sending protocol)
 		void OnDataTrackOpen(FString PlayerId);
@@ -194,6 +196,9 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FVideoSourceGroup>	  VideoSourceGroup;
 		TSharedPtr<FFreezeFrame>		  FreezeFrame;
 
+		TSharedPtr<FEpicRtcVideoSource> VideoSource;
+		TSharedPtr<FEpicRtcAudioSource> AudioSource;
+
 		TMap<FName, FString>														  ConfigOptions;
 		TMap<uintptr_t /* EpicRtcAudioTrackInterface* */, FString /*participant id*/> AudioTrackPlayerIdMap;
 		TMap<uintptr_t /* EpicRtcVideoTrackInterface* */, FString /*participant id*/> VideoTrackPlayerIdMap;
@@ -223,16 +228,14 @@ namespace UE::PixelStreaming2
 		// Begin IPixelStreaming2AudioTrackObserver
 		virtual void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted) override;
 		virtual void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame) override;
-		virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack) override;
 		virtual void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State) override;
 		// End IPixelStreaming2AudioTrackObserver
 
 		// Begin IPixelStreaming2VideoTrackObserver
 		virtual void		OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted) override;
 		virtual void		OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame) override;
-		virtual void		OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack) override;
 		virtual void		OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State) override;
-		virtual void		OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface*, const EpicRtcEncodedVideoFrame&) override;
+		virtual void		OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override;
 		virtual EpicRtcBool Enabled() const override;
 		// End IPixelStreaming2VideoTrackObserver
 

@@ -21,7 +21,7 @@ namespace UE::PixelStreaming2
 			Iter.RemoveCurrent();
 			if (TStrongPtrVariant<IPixelStreaming2VideoConsumer> PinnedVideoConsumer = VideoConsumer.Pin(); PinnedVideoConsumer.IsValid())
 			{
-				PinnedVideoConsumer.Get()->OnConsumerRemoved();
+				PinnedVideoConsumer.Get()->OnVideoConsumerRemoved();
 			}
 		}
 	}
@@ -35,7 +35,7 @@ namespace UE::PixelStreaming2
 			VideoConsumers.Add(VideoConsumer);
 			if (TStrongPtrVariant<IPixelStreaming2VideoConsumer> PinnedVideoConsumer = VideoConsumer.Pin(); PinnedVideoConsumer.IsValid())
 			{	
-				PinnedVideoConsumer.Get()->OnConsumerAdded();
+				PinnedVideoConsumer.Get()->OnVideoConsumerAdded();
 			}
 		}
 	}
@@ -49,7 +49,7 @@ namespace UE::PixelStreaming2
 
 			if (TStrongPtrVariant<IPixelStreaming2VideoConsumer> PinnedVideoConsumer = VideoConsumer.Pin(); PinnedVideoConsumer.IsValid())
 			{	
-				PinnedVideoConsumer.Get()->OnConsumerRemoved();
+				PinnedVideoConsumer.Get()->OnVideoConsumerRemoved();
 			}
 		}
 	}

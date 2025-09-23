@@ -28,8 +28,14 @@ struct EpicRtcVideoSource
      * Indicates source direction.
      */
     EpicRtcMediaSourceDirection _direction;
+
+    /**
+     * Id that is set on the internal WebRTC track.
+     * If set to null, a default value is used.
+     */
+    EpicRtcStringView _trackId;
 };
 
-static_assert(sizeof(EpicRtcVideoSource) == 40);  // Ensure EpicRtcVideoSource is expected size on all platforms
+static_assert(sizeof(EpicRtcVideoSource) == 56);  // Ensure EpicRtcVideoSource is expected size on all platforms
 
 #pragma pack(pop)

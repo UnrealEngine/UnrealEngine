@@ -82,9 +82,6 @@ namespace UE::PixelStreaming2
 		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnAudioTrackFrame, EpicRtcAudioTrackInterface*, const EpicRtcAudioFrame&);
 		FOnAudioTrackFrame OnAudioTrackFrameNative;
 
-		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnAudioTrackRemoved, EpicRtcAudioTrackInterface*);
-		FOnAudioTrackRemoved OnAudioTrackRemovedNative;
-
 		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnAudioTrackState, EpicRtcAudioTrackInterface*, const EpicRtcTrackState);
 		FOnAudioTrackState OnAudioTrackStateNative;
 		// End IPixelStreaming2AudioTrackObserver
@@ -95,9 +92,6 @@ namespace UE::PixelStreaming2
 
 		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnVideoTrackFrame, EpicRtcVideoTrackInterface*, const EpicRtcVideoFrame&);
 		FOnVideoTrackFrame OnVideoTrackFrameNative;
-
-		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnVideoTrackRemoved, EpicRtcVideoTrackInterface*);
-		FOnVideoTrackRemoved OnVideoTrackRemovedNative;
 
 		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnVideoTrackState, EpicRtcVideoTrackInterface*, const EpicRtcTrackState);
 		FOnVideoTrackState OnVideoTrackStateNative;
@@ -180,10 +174,6 @@ namespace UE::PixelStreaming2
 		{
 			OnAudioTrackFrameNative.Broadcast(AudioTrack, Frame);
 		}
-		virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack) override
-		{
-			OnAudioTrackRemovedNative.Broadcast(AudioTrack);
-		}
 		virtual void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State) override
 		{
 			OnAudioTrackStateNative.Broadcast(AudioTrack, State);
@@ -199,15 +189,11 @@ namespace UE::PixelStreaming2
 		{
 			OnVideoTrackFrameNative.Broadcast(VideoTrack, Frame);
 		}
-		virtual void OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack) override
-		{
-			OnVideoTrackRemovedNative.Broadcast(VideoTrack);
-		}
 		virtual void OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State) override
 		{
 			OnVideoTrackStateNative.Broadcast(VideoTrack, State);
 		}
-		virtual void OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override
+		virtual void OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override
 		{
 		}
 

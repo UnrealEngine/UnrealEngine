@@ -198,13 +198,13 @@ void UPixelStreaming2AudioComponent::ConsumeRawPCM(const int16_t* AudioData, int
 	SoundGenerator->AddAudio(Buffer.GetData(), InSampleRate, Buffer.GetNumChannels(), Buffer.GetNumFrames());
 }
 
-void UPixelStreaming2AudioComponent::OnConsumerAdded()
+void UPixelStreaming2AudioComponent::OnAudioConsumerAdded()
 {
 	SoundGenerator->bShouldGenerateAudio = true;
 	Start();
 }
 
-void UPixelStreaming2AudioComponent::OnConsumerRemoved()
+void UPixelStreaming2AudioComponent::OnAudioConsumerRemoved()
 {
 	Reset();
 }

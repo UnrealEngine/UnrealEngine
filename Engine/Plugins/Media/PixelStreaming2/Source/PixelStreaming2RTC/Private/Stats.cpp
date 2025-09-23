@@ -587,7 +587,7 @@ namespace UE::PixelStreaming2
 		return DeltaMs;
 	}
 
-	void FStats::AddFrameTimingStats(const FPixelCaptureFrameMetadata& FrameMetadata)
+	void FStats::AddFrameTimingStats(const FPixelCaptureFrameMetadata& FrameMetadata, FIntPoint Resolution)
 	{
 		const int Samples = 100;
 
@@ -595,24 +595,24 @@ namespace UE::PixelStreaming2
 		if (UserData)
 		{
 			const double TimeProduce = AddTimeStat(FPlatformTime::ToMilliseconds64(UserData->ProductionEndCycles - UserData->ProductionBeginCycles), FString::Printf(TEXT("%s Frame Production Time"), *(UserData->ProducerName)));
-			GraphValue(*FString::Printf(TEXT("%d Produce Time"), FrameMetadata.Layer), StaticCast<float>(TimeProduce), Samples, 0.0f, 30.0f);
+			GraphValue(*FString::Printf(TEXT("%s Produce Time"), *(UserData->ProducerName)), StaticCast<float>(TimeProduce), Samples, 0.0f, 30.0f);
 		}
 
-		const double TimeCapture = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureEndCyles - FrameMetadata.CaptureStartCyles), FString::Printf(TEXT("%s Layer %d Frame Capture Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
-		const double TimeCPU = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessCPUEndCycles - FrameMetadata.CaptureProcessCPUStartCycles), FString::Printf(TEXT("%s Layer %d Frame Capture CPU Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
-		const double TimeGPUDelay = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessGPUEnqueueEndCycles - FrameMetadata.CaptureProcessGPUEnqueueStartCycles), FString::Printf(TEXT("%s Layer %d Frame Capture GPU Delay Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
-		const double TimeGPU = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessGPUEndCycles - FrameMetadata.CaptureProcessGPUStartCycles), FString::Printf(TEXT("%s Layer %d Frame Capture GPU Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
-		const double TimePostGPU = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessPostGPUEndCycles - FrameMetadata.CaptureProcessPostGPUStartCycles), FString::Printf(TEXT("%s Layer %d Frame Capture Post GPU Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
+		const double TimeCapture = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureEndCyles - FrameMetadata.CaptureStartCyles), FString::Printf(TEXT("%s (%dx%d) Frame Capture Time"), *FrameMetadata.ProcessName, Resolution.X, Resolution.Y));
+		const double TimeCPU = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessCPUEndCycles - FrameMetadata.CaptureProcessCPUStartCycles), FString::Printf(TEXT("%s (%dx%d) Frame Capture CPU Time"), *FrameMetadata.ProcessName, Resolution.X, Resolution.Y));
+		const double TimeGPUDelay = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessGPUEnqueueEndCycles - FrameMetadata.CaptureProcessGPUEnqueueStartCycles), FString::Printf(TEXT("%s (%dx%d) Frame Capture GPU Delay Time"), *FrameMetadata.ProcessName, Resolution.X, Resolution.Y));
+		const double TimeGPU = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessGPUEndCycles - FrameMetadata.CaptureProcessGPUStartCycles), FString::Printf(TEXT("%s (%dx%d) Frame Capture GPU Time"), *FrameMetadata.ProcessName, Resolution.X, Resolution.Y));
+		const double TimePostGPU = AddTimeStat(FPlatformTime::ToMilliseconds64(FrameMetadata.CaptureProcessPostGPUEndCycles - FrameMetadata.CaptureProcessPostGPUStartCycles), FString::Printf(TEXT("%s (%dx%d) Frame Capture Post GPU Time"), *FrameMetadata.ProcessName, Resolution.X, Resolution.Y));
 
-		const FStat UseData({ .Name = FName(*FString::Printf(TEXT("%s Layer %d Frame Uses"), *FrameMetadata.ProcessName, FrameMetadata.Layer)) }, static_cast<double>(FrameMetadata.UseCount));
+		const FStat UseData({ .Name = FName(*FString::Printf(TEXT("%s (%dx%d) Frame Uses"), *FrameMetadata.ProcessName, Resolution.X, Resolution.Y)) }, static_cast<double>(FrameMetadata.UseCount));
 		StoreApplicationStat(UseData);
 
-		GraphValue(*FString::Printf(TEXT("Layer %d Capture Time"), FrameMetadata.Layer), StaticCast<float>(TimeCapture), Samples, 0.0f, 30.0f);
-		GraphValue(*FString::Printf(TEXT("Layer %d CPU Time"), FrameMetadata.Layer), StaticCast<float>(TimeCPU), Samples, 0.0f, 30.0f);
-		GraphValue(*FString::Printf(TEXT("Layer %d GPU Delay Time"), FrameMetadata.Layer), StaticCast<float>(TimeGPUDelay), Samples, 0.0f, 30.0f);
-		GraphValue(*FString::Printf(TEXT("Layer %d GPU Time"), FrameMetadata.Layer), StaticCast<float>(TimeGPU), Samples, 0.0f, 30.0f);
-		GraphValue(*FString::Printf(TEXT("Layer %d Post GPU Time"), FrameMetadata.Layer), StaticCast<float>(TimePostGPU), Samples, 0.0f, 30.0f);
-		GraphValue(*FString::Printf(TEXT("Layer %d Frame Uses"), FrameMetadata.Layer), StaticCast<float>(FrameMetadata.UseCount), Samples, 0.0f, 10.0f);
+		GraphValue(*FString::Printf(TEXT("(%dx%d) Capture Time"), Resolution.X, Resolution.Y), StaticCast<float>(TimeCapture), Samples, 0.0f, 30.0f);
+		GraphValue(*FString::Printf(TEXT("(%dx%d) CPU Time"), Resolution.X, Resolution.Y), StaticCast<float>(TimeCPU), Samples, 0.0f, 30.0f);
+		GraphValue(*FString::Printf(TEXT("(%dx%d) GPU Delay Time"), Resolution.X, Resolution.Y), StaticCast<float>(TimeGPUDelay), Samples, 0.0f, 30.0f);
+		GraphValue(*FString::Printf(TEXT("(%dx%d) GPU Time"), Resolution.X, Resolution.Y), StaticCast<float>(TimeGPU), Samples, 0.0f, 30.0f);
+		GraphValue(*FString::Printf(TEXT("(%dx%d) Post GPU Time"), Resolution.X, Resolution.Y), StaticCast<float>(TimePostGPU), Samples, 0.0f, 30.0f);
+		GraphValue(*FString::Printf(TEXT("(%dx%d) Frame Uses"), Resolution.X, Resolution.Y), StaticCast<float>(FrameMetadata.UseCount), Samples, 0.0f, 10.0f);
 	}
 
 	void FStats::AddCanvasTile(FName Name, const FCanvasTileItem& Tile)

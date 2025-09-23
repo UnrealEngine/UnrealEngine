@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include "memory.h"
 
 #pragma pack(push, 8)
 
@@ -167,6 +168,31 @@ enum class EpicRtcErrorCode : uint32_t
     DataTrackOperationErrorWithData = 2011,
 
     /**
+     * Connection errors 3000 - 3999
+     */
+    ConnectionError = 3000,
+
+    /**
+     * Specified participant not found
+     */
+    ConnectionParticipantNotFoundError = 3001,
+
+    /**
+     * Connection failed to create an EpicRtcDataTrackInterface
+     */
+    ConnectionDataTrackCreationError = 3002,
+
+    /**
+     * PeerConnection factory isn't available
+     */
+    ConnectionPeerConnectionFactoryError = 3003,
+
+    /**
+     * Failed to create a transceiver
+     */
+    ConnectionTransceiverError = 3004,
+
+    /**
      * unknown error occurred.
      */
     Unknown = UINT32_MAX
@@ -178,18 +204,18 @@ enum class EpicRtcErrorCode : uint32_t
 enum class EpicRtcRoomMode : uint8_t
 {
     /**
-     * The mode in which Room has only one media Connection with the MediaGateway.
+     * The mode in which Room has only one media Connection with the Media-Server.
      * Connection holds all the media tracks, both incoming and outgoing.
      */
     MediaServer,
 
     /**
-     * Indicates P2P mode in which Room has a separate media Connection with each Participant and no Connection to MediaGateway.
+     * Indicates P2P mode in which Room has a separate media Connection with each Participant and no Connection to Media-Server.
      */
     P2P,
 
     /**
-     * Indicates Mixed mode. The Room has a Connection to MediaGateway and to some of the Participants.
+     * Indicates Mixed mode. The Room has a Connection to Media-Server and to some of the Participants.
      */
     Mixed,
 };
