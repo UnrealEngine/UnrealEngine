@@ -1246,12 +1246,10 @@ public:
         }
 
         // if the function has a qualifier attached, then the qualifier determines if it should have override or not.
-        SQualifier SimplifiedQualifier = SimplifyQualifier(*Function.GetAstNode(), Function._Qualifier);
-        if (SimplifiedQualifier._Type == SQualifier::EType::NominalType)
+        if (const CNominalType* QualifierNominalType = GetQualifierNominalType(*Function.GetAstNode(), Function._Qualifier))
         {
             // If qualifier is the same as scope then this is a new function, no override
-            if (ULANG_ENSUREF(SimplifiedQualifier.GetNominalType(), "The qualifier was not set correctly during semantic analysis!")
-                && SimplifiedQualifier.GetNominalType() == Function._EnclosingScope.ScopeAsType())
+            if (QualifierNominalType == Function._EnclosingScope.ScopeAsType())
             {
                 if (bHasOverride)
                 {
@@ -1640,13 +1638,17 @@ public:
         ULANG_ASSERTF(MaybeContextType, "Expected a member function");
         const CNominalType* ContextType = *MaybeContextType;
 
-        SQualifier SimplifiedQualifier = SimplifyQualifier(*Function->GetAstNode(), Function->_Qualifier);
-        if (Function->_Qualifier.GetNominalType() == ContextType)
+        const CNominalType* QualifierNominalType = GetQualifierNominalType(*Function->GetAstNode(), Function->_Qualifier);
+        if (QualifierNominalType == ContextType)
         {
             return;
         }
 
-        SmallDefinitionArray OverriddenDefinitions = ContextType->FindInstanceMember(Function->GetName(), EMemberOrigin::Inherited, SimplifiedQualifier, Function->GetPackage());
+        SmallDefinitionArray OverriddenDefinitions = ContextType->FindInstanceMember(
+            Function->GetName(),
+            EMemberOrigin::Inherited,
+            Function->_Qualifier,
+            Function->GetPackage());
 
         // If there are multiple inherited definitions with the same name, verify that this function
         // either overrides exactly one of them, or has a distinct domain from the existing overloads.
@@ -1824,7 +1826,11 @@ public:
         if (DefinitionType != nullptr)
         {
             SQualifier DataDefinitionQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
-            SmallDefinitionArray OverriddenDefinitions = Interface->FindInstanceMember(DataDefinition->GetName(), EMemberOrigin::Inherited, DataDefinitionQualifier, Interface->GetPackage());
+            SmallDefinitionArray OverriddenDefinitions = Interface->FindInstanceMember(
+                DataDefinition->GetName(),
+                EMemberOrigin::Inherited,
+                DataDefinitionQualifier,
+                Interface->GetPackage());
             LinkDataDefinitionOverride(DataDefinition, DefinitionType, Move(OverriddenDefinitions));
         }
     }
@@ -1841,7 +1847,11 @@ public:
         if (DefinitionType != nullptr)
         {
             SQualifier DataDefinitionQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
-            SmallDefinitionArray OverriddenDefinitions = Class->FindInstanceMember(DataDefinition->GetName(), EMemberOrigin::Inherited, DataDefinitionQualifier, Class->GetPackage());
+            SmallDefinitionArray OverriddenDefinitions = Class->FindInstanceMember(
+                DataDefinition->GetName(),
+                EMemberOrigin::Inherited,
+                DataDefinitionQualifier,
+                Class->GetPackage());
             LinkDataDefinitionOverride(DataDefinition, DefinitionType, Move(OverriddenDefinitions));
         }
     }
@@ -5213,9 +5223,12 @@ private:
                 // This must be done after the class hierarchy and data members are in place, and attributes are analyzed.
                 for (const CDataDefinition* DataMember : Class->GetDefinitionsOfKind<CDataDefinition>())
                 {
-                    SQualifier DataDefinitionQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
-                    SmallDefinitionArray OverriddenMembers = Class->FindInstanceMember(DataMember->GetName(), EMemberOrigin::Inherited, DataDefinitionQualifier, Class->GetPackage());
-
+                    SQualifier DataMemberQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
+                    SmallDefinitionArray OverriddenMembers = Class->FindInstanceMember(
+                        DataMember->GetName(),
+                        EMemberOrigin::Inherited,
+                        DataMemberQualifier,
+                        Class->GetPackage());
                     if (OverriddenMembers.Num() == 0)
                     {
                         // if we are not overriding a member, we shouldn't have the <override> attribute on ourselves
@@ -5311,8 +5324,11 @@ private:
                                 continue;
                             }
                             // Check if implementation is required but absent
-                            SQualifier Qualifier = SimplifyQualifier(*DefinitionAst, AbstractFunction->_Qualifier);
-                            const SmallDefinitionArray Definitions = Class->FindInstanceMember(AbstractFunction->GetName(), EMemberOrigin::InheritedOrOriginal, Qualifier, Class->GetPackage());
+                            const SmallDefinitionArray Definitions = Class->FindInstanceMember(
+                                AbstractFunction->GetName(),
+                                EMemberOrigin::InheritedOrOriginal,
+                                AbstractFunction->_Qualifier,
+                                Class->GetPackage());
                             bool bHasFunctionImpl = false;
                             for (const CDefinition* Definition : Definitions)
                             {
@@ -12177,7 +12193,6 @@ private:
             }
             ContextNormalValueType = &SemanticTypeUtils::StripVariableAndConstraints(*ContextNormalValueType);
 
-            SQualifier SimplifiedQualifier = SimplifyQualifier(VstNode, Qualifier);
             if (bIsExplicitlySuperQualified)
             {
                 AppendGlitch(
@@ -12185,12 +12200,12 @@ private:
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Qualifier (%s:) cannot be used when an identifier already has a context.", _SuperName.AsCString()));
             }
-            else if (!SimplifiedQualifier.IsUnspecified() && !IsOkQualifier(SimplifiedQualifier.GetNominalType(), ContextNormalValueType))
+            else if (const CNominalType* QualifierNominalType = GetQualifierNominalType(VstNode, Qualifier); QualifierNominalType && !IsOkQualifier(QualifierNominalType, ContextNormalValueType))
             {
                 AppendGlitch(
                     VstNode,
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
-                    CUTF8String("`%s` is not a subtype of qualifier `%s`.", ContextResultType->AsCode().AsCString(), SimplifiedQualifier.GetNominalType()->AsCode().AsCString()));
+                    CUTF8String("`%s` is not a subtype of qualifier `%s`.", ContextResultType->AsCode().AsCString(), QualifierNominalType->AsCode().AsCString()));
             }
             else
             {
@@ -12231,7 +12246,11 @@ private:
                 }
                 else
                 {
-                    CScope::ResolvedDefnsAppend(&Definitions, ContextNormalValueType->FindInstanceMember(Identifier._Symbol, EMemberOrigin::InheritedOrOriginal, SimplifiedQualifier, _Context._Package));
+                    CScope::ResolvedDefnsAppend(&Definitions, ContextNormalValueType->FindInstanceMember(
+                        Identifier._Symbol,
+                        EMemberOrigin::InheritedOrOriginal,
+                        Qualifier,
+                        _Context._Package));
                     for (auto&& [ResolvedDefinition, _] : Definitions)
                     {
                         const CTypeBase* PositiveScopeType = ResolvedDefinition->_EnclosingScope.ScopeAsType();
@@ -12248,7 +12267,7 @@ private:
                             SmallDefinitionArray NegativeDefinitions = ContextReferenceType->NegativeValueType()->GetNormalType().FindInstanceMember(
                                 Identifier._Symbol,
                                 EMemberOrigin::InheritedOrOriginal,
-                                SimplifiedQualifier,
+                                Qualifier,
                                 _Context._Package);
                             auto EqualsResolvedPrototypeDefinition = [&](const CDefinition* NegativeDefinition) {
                                 return NegativeDefinition->GetPrototypeDefinition() == ResolvedDefinition->GetPrototypeDefinition();
@@ -12289,20 +12308,20 @@ private:
                     if (ExprCtx.ResultContext == ResultIsCalled)
                     {
                         const CSymbol ExtensionName = VerifyAddSymbol(Identifier, _Program->_IntrinsicSymbols.MakeExtensionFieldOpName(Identifier._Symbol));
-                        SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, SimplifiedQualifier, _Context._Package);
+                        SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, Qualifier, _Context._Package);
                         Definitions += ExtensionDefinitions;
                         FilterByPackageVisibility(Definitions);
 
                         if (Definitions.IsEmpty())
                         {
-                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &SimplifiedQualifier](const CLogicalScope& LogicalScope) {
+                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &Qualifier](const CLogicalScope& LogicalScope) {
                                 if (LogicalScope.GetKind() != CScope::EKind::Module)
                                 {
                                     return EVisitResult::Continue;
                                 }
                                 else
                                 {
-                                    OutOfScopeDefinitions = LogicalScope.ResolveDefinition(ExtensionName, SimplifiedQualifier, _Context._Package);
+                                    OutOfScopeDefinitions = LogicalScope.ResolveDefinition(ExtensionName, Qualifier, _Context._Package);
                                     return OutOfScopeDefinitions.Num() ? EVisitResult::Stop : EVisitResult::Continue;
                                 }
                             });
@@ -12573,14 +12592,13 @@ private:
             }
             else
             {
-                SQualifier NewQualifier = SimplifyQualifier(VstNode, Qualifier);
-                Definitions = _Context._Scope->ResolveDefinition(Identifier._Symbol, NewQualifier, _Context._Package);
+                Definitions = _Context._Scope->ResolveDefinition(Identifier._Symbol, Qualifier, _Context._Package);
 
                 // Create context for `ResolveIdentifierToDefinitions()` if matched with local using
                 if (_Context._Self) // Check if there are any extension methods.
                 {
                     const CSymbol ExtensionName = VerifyAddSymbol(Identifier, _Program->_IntrinsicSymbols.MakeExtensionFieldOpName(Identifier._Symbol));
-                    SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, NewQualifier, _Context._Package);
+                    SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, Qualifier, _Context._Package);
                     Definitions += ExtensionDefinitions;
                 }
 
@@ -12691,8 +12709,8 @@ private:
                 {
                     if (const CFunction* CallTargetDefinition = Definitions[0]._Definition->AsNullable<CFunction>())
                     {
-                        SQualifier SimplifiedQualifier = SimplifyQualifier(VstNode, Qualifier);
-                        DetectFunctionOverrideQualifierWarnings(Identifier, SimplifiedQualifier.GetNominalType(), CallTargetDefinition);
+                        const CNominalType* QualifierNominalType = GetQualifierNominalType(VstNode, Qualifier);
+                        DetectFunctionOverrideQualifierWarnings(Identifier, QualifierNominalType, CallTargetDefinition);
                     }
                 }
 
@@ -17251,52 +17269,48 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    SQualifier SimplifyQualifier(const CExpressionBase& AstNode, const SQualifier Qualifier)
+    const CNominalType* GetQualifierNominalType(const CExpressionBase& AstNode, const SQualifier Qualifier)
     {
-        return SimplifyQualifier(FindMappedVstNode(AstNode), Qualifier);
+        return GetQualifierNominalType(FindMappedVstNode(AstNode), Qualifier);
     }
 
-    SQualifier SimplifyQualifier(const Verse::Vst::Node* VstNode, const SQualifier Qualifier)
+    const CNominalType* GetQualifierNominalType(const Verse::Vst::Node* VstNode, const SQualifier Qualifier)
     {
+        if (Qualifier._Type == SQualifier::EType::NominalType)
+        {
+            return Qualifier.GetNominalType();
+        }
         if (Qualifier._Type == SQualifier::EType::LogicalScope)
         {
-            if (const CNominalType* NominalType = LogicalScopeToNominalType(Qualifier.GetLogicalScope()))
-            {
-                return SQualifier::NominalType(NominalType);
-            }
-            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier cannot be used"));
-            return SQualifier::Unknown();
+            return LogicalScopeToNominalType(Qualifier.GetLogicalScope());
         }
-        return Qualifier;
+        return nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
     const CNominalType* LogicalScopeToNominalType(const CLogicalScope* LogicalScope)
     {
-        const CTypeBase* Type = LogicalScope->ScopeAsType();
-        if (!Type)
-        {
-            const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
-            if (Definition->GetKind() == CDefinition::EKind::Function)
-            {
-                const CFunction* Function = static_cast<const CFunction*>(Definition);
-                const CExprDefinition* ExprDefinition = Function->GetAstNode();
-                const CExpressionBase* ValueBase = ExprDefinition->Value().Get();
-                if (ValueBase->GetNodeType() == EAstNodeType::Definition_Class)
-                {
-                    const CExprClassDefinition* ExprClassDefinition = static_cast<const CExprClassDefinition*>(ValueBase);
-                    return &ExprClassDefinition->_Class;
-                }
-                else if (ValueBase->GetNodeType() == EAstNodeType::Definition_Interface)
-                {
-                    const CExprInterfaceDefinition* ExprInterfaceDefinition = static_cast<const CExprInterfaceDefinition*>(ValueBase);
-                    return &ExprInterfaceDefinition->_Interface;
-                }
-            }
-        }
-        if (Type)
+        if (const CTypeBase* Type = LogicalScope->ScopeAsType())
         {
             return Type->GetNormalType().AsNominalType();
+        }
+        const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
+        if (Definition->GetKind() != CDefinition::EKind::Function)
+        {
+            return nullptr;
+        }
+        const CFunction* Function = static_cast<const CFunction*>(Definition);
+        const CExprDefinition* FunctionExpr = Function->GetAstNode();
+        const CExpressionBase* FunctionBody = FunctionExpr->Value().Get();
+        if (FunctionBody->GetNodeType() == EAstNodeType::Definition_Class)
+        {
+            const CExprClassDefinition* ClassExpr = static_cast<const CExprClassDefinition*>(FunctionBody);
+            return &ClassExpr->_Class;
+        }
+        if (FunctionBody->GetNodeType() == EAstNodeType::Definition_Interface)
+        {
+            const CExprInterfaceDefinition* InterfaceExpr = static_cast<const CExprInterfaceDefinition*>(FunctionBody);
+            return &InterfaceExpr->_Interface;
         }
         return nullptr;
     }
@@ -17935,7 +17949,7 @@ private:
 
         // Require that the data definition doesn't shadow any other definitions.
         RequireUnambiguousDefinition(*DataDefinition, "data definition");
-        
+
         // Analyze the data's type expression in a deferred task (if it has one).
         if (DataDefAst->ValueDomain())
         {
@@ -20217,312 +20231,6 @@ private:
         } 
     }
 
-    struct STypeVariablePolarity
-    {
-        const CTypeVariable* TypeVariable;
-        ETypePolarity Polarity;
-
-        friend bool operator<(const STypeVariablePolarity& Left, const STypeVariablePolarity& Right)
-        {
-            if (Left.TypeVariable < Right.TypeVariable)
-            {
-                return true;
-            }
-            if (Right.TypeVariable < Left.TypeVariable)
-            {
-                return false;
-            }
-            return Left.Polarity < Right.Polarity;
-        }
-    };
-
-    using STypeVariablePolarities = TArray<STypeVariablePolarity>;
-
-    struct SPolarNormalType
-    {
-        const CNormalType* NormalType;
-        const ETypePolarity Polarity;
-
-        friend bool operator==(const SPolarNormalType& Left, const SPolarNormalType& Right)
-        {
-            return Left.NormalType == Right.NormalType && Left.Polarity == Right.Polarity;
-        }
-    };
-
-    void FillTypeVariablePolaritiesImpl(
-        const CTypeBase* Type,
-        ETypePolarity Polarity,
-        STypeVariablePolarities& TypeVariablePolarities,
-        TArray<SPolarNormalType>& Visited)
-    {
-        const CNormalType& NormalType = Type->GetNormalType();
-        if (auto Last = Visited.end(); uLang::Find(Visited.begin(), Last, SPolarNormalType{&NormalType, Polarity}) != Last)
-        {
-            return;
-        }
-        Visited.Add({&NormalType, Polarity});
-        switch (NormalType.GetKind())
-        {
-        case ETypeKind::Unknown:
-        case ETypeKind::False:
-        case ETypeKind::True:
-        case ETypeKind::Void:
-        case ETypeKind::Any:
-        case ETypeKind::Comparable:
-        case ETypeKind::Persistable:
-        case ETypeKind::Logic:
-        case ETypeKind::Int:
-        case ETypeKind::Rational:
-        case ETypeKind::Float:
-        case ETypeKind::Char8:
-        case ETypeKind::Char32:
-        case ETypeKind::Path:
-        case ETypeKind::Range:
-        case ETypeKind::Module:
-        case ETypeKind::Enumeration:
-            break;
-        case ETypeKind::Class:
-        {
-            const CClass& Class = NormalType.AsChecked<CClass>();
-            if (Class.GetParentScope()->GetKind() != CScope::EKind::Function)
-            {
-                break;
-            }
-            if (const CClass* Superclass = Class._Superclass)
-            {
-                FillTypeVariablePolaritiesImpl(Superclass, Polarity, TypeVariablePolarities, Visited);
-            }
-            for (const CInterface* SuperInterface : Class._SuperInterfaces)
-            {
-                FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
-            }
-            for (CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
-            {
-                FillTypeVariablePolaritiesImpl(
-                    DataMember->GetType(),
-                    Polarity,
-                    TypeVariablePolarities,
-                    Visited);
-            }
-            for (CFunction* Function : Class.GetDefinitionsOfKind<CFunction>())
-            {
-                FillTypeVariablePolaritiesImpl(
-                    Function->_Signature.GetFunctionType(),
-                    Polarity,
-                    TypeVariablePolarities,
-                    Visited);
-            }
-            break;
-        }
-        case ETypeKind::Array:
-            FillTypeVariablePolaritiesImpl(
-                NormalType.AsChecked<CArrayType>().GetElementType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        case ETypeKind::Generator:
-            FillTypeVariablePolaritiesImpl(
-                NormalType.AsChecked<CGeneratorType>().GetElementType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        case ETypeKind::Map:
-        {
-            const CMapType& MapType = NormalType.AsChecked<CMapType>();
-            FillTypeVariablePolaritiesImpl(
-                MapType.GetKeyType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            FillTypeVariablePolaritiesImpl(
-                MapType.GetValueType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        }
-        case ETypeKind::Pointer:
-        {
-            const CPointerType& PointerType = NormalType.AsChecked<CPointerType>();
-            FillTypeVariablePolaritiesImpl(
-                PointerType.NegativeValueType(),
-                FlipPolarity(Polarity),
-                TypeVariablePolarities,
-                Visited);
-            FillTypeVariablePolaritiesImpl(
-                PointerType.PositiveValueType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        }
-        case ETypeKind::Reference:
-        {
-            const CReferenceType& ReferenceType = NormalType.AsChecked<CReferenceType>();
-            FillTypeVariablePolaritiesImpl(
-                ReferenceType.NegativeValueType(),
-                FlipPolarity(Polarity),
-                TypeVariablePolarities,
-                Visited);
-            FillTypeVariablePolaritiesImpl(
-                ReferenceType.PositiveValueType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        }
-        case ETypeKind::Option:
-            FillTypeVariablePolaritiesImpl(
-                NormalType.AsChecked<COptionType>().GetValueType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        case ETypeKind::Type:
-        {
-            const CTypeType& TypeType = NormalType.AsChecked<CTypeType>();
-            FillTypeVariablePolaritiesImpl(
-                TypeType.NegativeType(),
-                FlipPolarity(Polarity),
-                TypeVariablePolarities,
-                Visited);
-            FillTypeVariablePolaritiesImpl(
-                TypeType.PositiveType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        }
-        case ETypeKind::Castable:
-        {
-            const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
-            FillTypeVariablePolaritiesImpl(
-                &CastableType.SuperType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        }
-        case ETypeKind::Concrete:
-        {
-            const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
-            FillTypeVariablePolaritiesImpl(
-                &ConcreteType.SuperType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        }
-        case ETypeKind::Interface:
-        {
-            const CInterface& Interface = NormalType.AsChecked<CInterface>();
-            if (Interface.GetParentScope()->GetKind() != CScope::EKind::Function)
-            {
-                break;
-            }
-            for (const CInterface* SuperInterface : Interface._SuperInterfaces)
-            {
-                FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
-            }
-            for (const CFunction* Function : Interface.GetDefinitionsOfKind<CFunction>())
-            {
-                FillTypeVariablePolaritiesImpl(
-                    Function->_Signature.GetFunctionType(),
-                    Polarity,
-                    TypeVariablePolarities,
-                    Visited);
-            }
-            break;
-        }
-        case ETypeKind::Tuple:
-        {
-            const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
-            for (const CTypeBase* ElementType : TupleType.GetElements())
-            {
-                FillTypeVariablePolaritiesImpl(
-                    ElementType,
-                    Polarity,
-                    TypeVariablePolarities,
-                    Visited);
-            }
-            break;
-        }
-        case ETypeKind::Function:
-        {
-            const CFunctionType& FunctionType = NormalType.AsChecked<CFunctionType>();
-            FillTypeVariablePolaritiesImpl(
-                &FunctionType.GetParamsType(),
-                FlipPolarity(Polarity),
-                TypeVariablePolarities,
-                Visited);
-            FillTypeVariablePolaritiesImpl(
-                &FunctionType.GetReturnType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        }
-        case ETypeKind::Variable:
-        {
-            const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
-            TypeVariablePolarities.Add({&TypeVariable, Polarity});
-            // Use the same type that instantiation uses (and not `GetType()`).
-            const CTypeBase* NegativeType = TypeVariable.GetNegativeType();
-            if (!NegativeType)
-            {
-                break;
-            }
-            const CTypeType* NegativeTypeType = NegativeType->GetNormalType().AsNullable<CTypeType>();
-            if (!NegativeTypeType)
-            {
-                break;
-            }
-            if (Polarity == ETypePolarity::Negative)
-            {
-                // Recurse with the negative type, i.e. the negative `type`'s
-                // `PositiveType()`, if `Polarity` is negative.
-                FillTypeVariablePolaritiesImpl(
-                    NegativeTypeType->PositiveType(),
-                    ETypePolarity::Negative,
-                    TypeVariablePolarities,
-                    Visited);
-            }
-            else
-            {
-                // Otherwise, recurse with the positive type, i.e. the negative
-                // `type`'s `NegativeType()`.
-                ULANG_ASSERT(Polarity == ETypePolarity::Positive);
-                FillTypeVariablePolaritiesImpl(
-                    NegativeTypeType->NegativeType(),
-                    ETypePolarity::Positive,
-                    TypeVariablePolarities,
-                    Visited);
-            }
-            break;
-        }
-        case ETypeKind::Named:
-            FillTypeVariablePolaritiesImpl(
-                NormalType.AsChecked<CNamedType>().GetValueType(),
-                Polarity,
-                TypeVariablePolarities,
-                Visited);
-            break;
-        default:
-            ULANG_UNREACHABLE();
-        }
-    }
-
-    void FillTypeVariablePolarities(
-        const CTypeBase* Type,
-        ETypePolarity Polarity,
-        STypeVariablePolarities& TypeVariablePolarities)
-    {
-        TArray<SPolarNormalType> Visited;
-        FillTypeVariablePolaritiesImpl(Type, Polarity, TypeVariablePolarities, Visited);
-    }
-
     void AppendUnusedTypeVariableGlitch(const CTypeVariable& TypeVariable, const CAstNode& AstNode)
     {
         AppendGlitch(
@@ -20549,7 +20257,7 @@ private:
         TypeVariables.RemoveAll([](const CTypeVariable* Arg) { return Arg->_ExplicitParam; });
         uLang::Algo::Sort(TypeVariables);
         STypeVariablePolarities TypesVariablePolarities;
-        FillTypeVariablePolarities(&FunctionType, ETypePolarity::Positive, TypesVariablePolarities);
+        SemanticTypeUtils::FillTypeVariablePolarities(&FunctionType, ETypePolarity::Positive, TypesVariablePolarities);
         uLang::Algo::Sort(TypesVariablePolarities);
         auto CurrentTypeVariablePolarity = TypesVariablePolarities.begin();
         auto LastTypeVariablePolarity = TypesVariablePolarities.end();

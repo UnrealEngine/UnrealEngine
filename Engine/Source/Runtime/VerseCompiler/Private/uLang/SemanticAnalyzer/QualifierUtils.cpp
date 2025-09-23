@@ -182,7 +182,7 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
         CUTF8String Result = Scope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
         return Result;
     };
-    static auto GetQualifierPath = [Expr, VstIdentifier](const SQualifier& Qualifier) -> SQualifierResult
+    auto GetQualifierPath = [Expr, VstIdentifier](const SQualifier& Qualifier) -> SQualifierResult
     {
         switch (Qualifier._Type)
         {
@@ -205,9 +205,9 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
         };
     };
 
-    static auto GetDefinitionQualifier = [](const CDefinition& Def) -> SQualifierResult
+    auto GetDefinitionQualifier = [&](const CDefinition& Definition) -> SQualifierResult
     {
-        const CDefinition* PrototypeDefinition = Def.GetPrototypeDefinition();
+        const CDefinition* PrototypeDefinition = Definition.GetBaseOverriddenDefinition().GetPrototypeDefinition();
         if (const CDataDefinition* DataDefinition = PrototypeDefinition->AsNullable<CDataDefinition>(); DataDefinition && DataDefinition->_bNamed)
         {
             return SQualifierResult::NotRequired(); // TODO: Should use the implicit qualifier, but the compiler can't handle that.
@@ -221,7 +221,7 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
         const CTypeType* TypeType = IdentifierTypeAlias->_TypeAlias.GetTypeType();
         const CTypeBase* PositiveType = TypeType->PositiveType();
         if (PositiveType == TypeType->NegativeType()) {
-            if (PositiveType->GetNormalType().GetKind() == Cases < ETypeKind::False, ETypeKind::True, ETypeKind::Void, ETypeKind::Any, ETypeKind::Comparable, ETypeKind::Logic, ETypeKind::Rational, ETypeKind::Char8, ETypeKind::Char32, ETypeKind::Path, ETypeKind::Range, ETypeKind::Persistable>)
+            if (PositiveType->GetNormalType().GetKind() == Cases<ETypeKind::False, ETypeKind::True, ETypeKind::Void, ETypeKind::Any, ETypeKind::Comparable, ETypeKind::Logic, ETypeKind::Rational, ETypeKind::Char8, ETypeKind::Char32, ETypeKind::Path, ETypeKind::Range, ETypeKind::Persistable>)
             {
                 return true;
             }
