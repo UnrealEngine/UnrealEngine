@@ -1931,7 +1931,7 @@ uint32 GetHairStrandsLODMode()
 static TAutoConsoleVariable<int32> CVarSubstrate(
 	TEXT("r.Substrate"),
 	0,
-	TEXT("Enable Substrate materials (Beta)."),
+	TEXT("Enable Substrate materials."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSubstrateProjectGBufferFormat(

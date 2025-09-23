@@ -1202,11 +1202,11 @@ class URendererSettings : public UDeveloperSettings
 		uint32 bSupportCloudShadowOnSingleLayerWater : 1;
 
 	/**
-	"Enable Substrate materials (Beta)."
+	"Enable Substrate materials."
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
-		ConsoleVariable = "r.Substrate", DisplayName = "Substrate materials (Beta)",
-		ToolTip = "Enable Substrate materials (Beta).",
+		ConsoleVariable = "r.Substrate", DisplayName = "Substrate materials",
+		ToolTip = "Enable Substrate materials.",
 		ConfigRestartRequired = true))
 		uint32 bEnableSubstrate : 1;
 
