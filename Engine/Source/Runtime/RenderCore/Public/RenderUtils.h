@@ -633,7 +633,9 @@ namespace Substrate
 	RENDERCORE_API bool IsBackCompatibilityEnabled();
 	RENDERCORE_API bool IsDBufferPassEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsOpaqueRoughRefractionEnabled(EShaderPlatform InPlatform);
+	UE_DEPRECATED(5.7, "Plase use IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform)")
 	RENDERCORE_API bool IsAdvancedVisualizationEnabled();
+	RENDERCORE_API bool IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsMaterialLayeringSupportEnabled();
 
 	RENDERCORE_API bool IsHiddenMaterialAssetConversionEnabled();
